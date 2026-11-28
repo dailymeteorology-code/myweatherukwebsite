@@ -1341,7 +1341,7 @@ export default function LocationForecast() {
             <div className="lw-layout">
               <div id="lw-card-precip" className="lw-slot"><PrecipMemo model={model} /></div>
               <div id="lw-card-hourly" className="lw-slot">
-                <HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} bestFor={bestFor} onBestFor={setBestFor} />
+                <HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} />
               </div>
               {/* the forecast in words, and what matters most today (TodayCard.jsx) */}
               <TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} />
