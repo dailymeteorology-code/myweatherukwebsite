@@ -528,7 +528,14 @@ function prewalkMF(cat) {
 function refreshCatalog() {
   if (catalogBusy) return;
   catalogBusy = true;
-  python(['mdata.catalog'], async (code, err) => {
+  /* a catalogue that hangs (it wrote catalog.json at 18:25 on 30 Nov 2026 and then sat for days, waiting on
+     the network or the failing D: drive) held catalogBusy, so no new run was ever cubed for the Location
+     page: one that runs past 8 minutes is stopped, and the next refresh starts afresh */
+  let done = false;
+  const child = python(['mdata.catalog'], async (code, err) => {
+    if (done) return;
+    done = true;
+    clearTimeout(limit);
     catalogBusy = false;
     if (code) { console.warn(`[modeldata] catalogue failed: ${err.slice(-300)}`); return; }
     try {
@@ -561,6 +568,14 @@ function refreshCatalog() {
       console.warn(`[modeldata] after the catalogue: ${e.message}`);
     }
   });
+  const limit = setTimeout(() => {
+    if (done) return;
+    done = true;
+    catalogBusy = false;
+    console.warn('[modeldata] catalogue ran past 8 min: stopped');
+    try { child.kill(); } catch { /* gone */ }
+  }, 8 * 60 * 1000);
+  limit.unref();
 }
 
 /* ── point cubes for the Location page ───────────────────────────────────── */
@@ -638,7 +653,9 @@ async function refreshPoint(cat) {
          Location pages (made from frames the cube already needed, so quick) */
       if (model === 'ukv' && have) await ensureJobAsync('ukv', tag, 'ptype', true);
       const want = model === 'mo_global' ? r.steps.filter((h) => h >= MOG_FROM).length : r.steps.length;
-      if (have && have.steps.length >= want) continue;                   // built, and the run has not grown since
+      /* built, the run has not grown since, and every field is in it (a cube made by hand before its
+         frames were all made had no rain amounts, so no chances: 30 Nov 2026) */
+      if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v])) continue;
       /* the Mix's step amounts are made from its UKV run's own (the same run, the same tag): those too */
       const need = [...POINT2_VARS[model].map((v) => [model, v]), ...(model === 'mix' ? [['ukv', 'precip_step'], ['ukv', 'snow_step']] : [])];
       const sts = await Promise.all(need.map(([m, v]) => readJsonAsync(path.join(frameDir(m, tag, v), 'status.json'))));

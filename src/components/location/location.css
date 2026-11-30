@@ -154,7 +154,7 @@
 
 /* ── days ── */
 /* a row and, when it is the selected day, its description: one highlighted block */
-.lw-dayrow { border-top: 1px solid var(--line); border-radius: 14px; transition: background 0.2s ease; }
+.lw-dayrow { border-top: 1px solid var(--line); border-radius: 16px; margin: 0 -4px; transition: background 0.2s ease; }
 .lw-title + .lw-dayrow, .lw-dayrow.is-on, .lw-dayrow.is-on + .lw-dayrow { border-top-color: transparent; }
 .lw-dayrow.is-on { background: rgba(255, 255, 255, 0.13); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); }
 .lw-day { display: grid; grid-template-columns: 74px 44px 40px minmax(60px, 1fr) 40px; align-items: center; gap: 8px; width: 100%; padding: 9px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 14px; }
@@ -196,6 +196,7 @@
 .lw-phours span { flex: 1; min-width: 0; text-align: center; font-size: 11px; line-height: 1.35; color: var(--ink3); }
 .lw-phours b { display: block; font-weight: 600; color: var(--ink2); }
 .lw-phours em { font-style: normal; font-weight: 700; color: #8fd0ff; }
+.lw-phours em.is-low { font-weight: 500; color: var(--ink3); opacity: .7; }
 .lw-pnote { margin: 8px 0 0; min-height: 2.7em; font-size: 12.5px; line-height: 1.35; color: var(--ink3); }
 .lw-pnote b { color: var(--ink); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .lw-pbars i { transition: none; } }
@@ -476,7 +477,26 @@
 .lw-updating { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; opacity: 0.85; }
 
 /* the days: a row each (the day's weather, the night's, any snow or thunder, the low and the high) */
-.lw-day.lw-day2 { grid-template-columns: 68px 40px 26px 16px 34px minmax(40px, 1fr) 34px; gap: 6px; padding: 8px 4px; }
+/* 30 Nov 2026: four things a glance can read (the day, its weather and chances, the low to high), with room
+   to breathe; the night, the snow and the thunder are in the words and the opened day */
+.lw-day.lw-day2 { grid-template-columns: 62px 44px minmax(0, 1fr) minmax(116px, 42%) 16px; gap: 10px; padding: 11px 8px 11px 6px; min-height: 60px; }
+.lw-day-say { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lw-day-cond { font-size: 14px; font-weight: 600; line-height: 1.2; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-day-tags { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; font-weight: 700; line-height: 1; color: var(--ink3); }
+.lw-day-tags > span { display: inline-flex; align-items: center; gap: 3px; }
+.lw-day-rain.is-wet { color: #8fd0ff; }
+.lw-day-temps { display: grid; grid-template-columns: 32px minmax(30px, 1fr) 32px; align-items: center; gap: 8px; }
+.lw-day-chev { color: var(--ink3); opacity: 0.7; transition: transform 0.25s ease; }
+.lw-dayrow.is-on .lw-day-chev { transform: rotate(180deg); }
+.lw-day2 .lw-day-icon { display: grid; place-items: center; }
+@media (max-width: 420px) {
+  .lw-day.lw-day2 { grid-template-columns: 50px 38px minmax(0, 1fr) minmax(96px, 40%); gap: 8px; padding: 10px 4px; }
+  .lw-day.lw-day2 .lw-day-chev { display: none; }
+  .lw-day-temps { grid-template-columns: 26px minmax(24px, 1fr) 26px; gap: 6px; }
+  .lw-day-cond { font-size: 13px; }
+  .lw-day2 .lw-day-name { font-size: 15.5px; }
+  .lw-day-lo, .lw-day-hi { font-size: 15.5px; }
+}
 .lw-day2 .lw-day-name { display: flex; flex-direction: column; line-height: 1.15; font-size: 16.5px; }
 .lw-day2 .lw-day-name small { font-size: 11.5px; font-weight: 600; color: var(--ink3); letter-spacing: 0.01em; }
 .lw-day-night { display: grid; place-items: center; opacity: 0.85; }

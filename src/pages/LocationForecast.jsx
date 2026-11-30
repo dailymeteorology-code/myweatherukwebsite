@@ -330,7 +330,22 @@ function PrecipCard({ model }) {
   const [hover, setHover] = useState(null);
   const barsRef = useRef(null);
   const mm = model.minutely;
-  const hs = fromThisHour(model.full).slice(0, 12);
+  /* each hour's rain (and its chance) is what falls in the hour UP TO its time, so the column for
+     18:00-19:00 is the 19:00 step: columns are labelled by their start (30 Nov 2026: the % sat an
+     hour late, under the hour before the rain it was for) */
+  const startOf = (h) => h.t - (h.span > 0 ? h.span : 1) * 36e5;
+  /* twelve one-hour columns from this hour; where the run has only every third hour (past T+54) each
+     hour takes the step it lies in, at that step's hourly rate (before, 12 steps reached 36 hours on) */
+  const hs = [];
+  {
+    const h0 = Math.floor(Date.now() / 36e5) * 36e5;
+    for (let k = 0; k < 12; k++) {
+      const s = h0 + k * 36e5;
+      const e = model.full.find((h) => h.t > s && startOf(h) <= s);
+      if (!e) break;
+      hs.push(e.span > 1 ? { ...e, t: s + 36e5, span: 1, precip: e.precip == null ? null : e.precip / e.span } : e);
+    }
+  }
   const wetHours = hs.slice(1).filter((h) => isWet(h.cond));   // the hours to come; the radar speaks for now
   const wetSoon = !!mm?.mins.some(wetMinute);
   if (!wetSoon && !(wetHours.length && hs.length >= 4)) return null;
@@ -378,13 +393,16 @@ function PrecipCard({ model }) {
     const rate = rateOf;
     const first = wetHours[0];
     const peak = wetHours.length ? wetHours.reduce((a, b) => (rate(b) > rate(a) ? b : a)) : null;
-    const heaviest = !peak || peak === first || peak === hs[0] ? '' : `, heaviest around ${hhmm(peak.t)}`;
+    const heaviest = !peak || peak === first || peak === hs[0] ? '' : `, heaviest around ${hhmm(startOf(peak))}`;
     const head = !wetHours.length ? 'No rain in the next 12 hours.' : nowWet
       ? `${condLabel(model.now.cond, true)} now${heaviest}.`
-      : `${condLabel(first.cond, first.isDay)} from about ${hhmm(first.t)}${heaviest}.`;
+      : `${condLabel(first.cond, first.isDay)} from about ${hhmm(startOf(first))}${heaviest}.`;
     /* an hour's rain is what falls in the hour up to it, so the hour we are in has already fallen */
-    const total = hs.slice(1).reduce((s, h) => s + (h.span > 0 ? h.precip ?? 0 : 0), 0);
+    const total = hs.reduce((s, h) => s + (h.span > 0 ? h.precip ?? 0 : 0), 0);
     const hh = hover == null ? null : hover === 0 ? { ...hs[0], ...model.now } : hs[hover];
+    /* "Now" is the radar's: what is falling now, carried forward this hour (not a model hour's guess) */
+    const radarNow = mm?.mins?.length ? Math.max(...mm.mins.slice(0, 15).map((m) => (m.rate >= 0.1 ? m.chance ?? 100 : 0))) : null;
+    const pOf = (h, k) => (k === 0 && radarNow != null ? Math.max(radarNow, nowWet ? 100 : 0, 0) : h.pRain);
     shown = [...new Set(hs.map((h, k) => (k === 0 ? model.now : h)).filter((h) => rate(h) >= 0.05).map((h) => h.kind))];
     body = (
       <>
@@ -402,11 +420,11 @@ function PrecipCard({ model }) {
         </div>
         <div className="lw-phours">
           {hs.map((h, k) => (
-            <span key={h.t}><b>{k === 0 ? 'Now' : String(hourOf(h.t)).padStart(2, '0')}</b>{h.pRain >= 10 ? <em>{h.pRain}%</em> : ' '}</span>
+            <span key={h.t}><b>{k === 0 ? 'Now' : String(hourOf(startOf(h))).padStart(2, '0')}</b>{pOf(h, k) != null ? <em className={pOf(h, k) < 10 ? 'is-low' : ''}>{pOf(h, k)}%</em> : ' '}</span>
           ))}
         </div>
         <p className="lw-pnote">
-          {hh ? <><b>{hover === 0 ? 'Now' : hhmm(hh.t)}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{hh.pRain != null ? ` · ${hh.pRain}% chance within 10 km` : ''}</>
+          {hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{pOf(hh, hover) != null ? ` · ${pOf(hh, hover)}% chance within 10 km` : ''}</>
             : total >= 0.1 ? `About ${U.fmtRain(total, total >= 10 ? 0 : 1)} in the next 12 hours (Met Office UKV). The % is the chance of precipitation within 10 km.`
               : 'Met Office UKV. The % is the chance of precipitation within 10 km.'}
         </p>
@@ -481,7 +499,7 @@ function PartPanel({ p, isDay, T, U }) {
         </div>
       </div>
       <ul className="lw-part-facts">
-        <li><Umbrella size={13} /><span><b>{pctText(p.pRain)}</b> chance{p.rain >= 0.2 ? ` · ${amountText(p, U)}` : ''}</span></li>
+        {(p.pRain != null || p.rain >= 0.2) && <li><Umbrella size={13} /><span>{p.pRain != null ? <><b>{pctText(p.pRain)}</b> chance of rain</> : null}{p.pRain != null && p.rain >= 0.2 ? ' · ' : ''}{p.rain >= 0.2 ? amountText(p, U) : ''}</span></li>}
         {fr && (fr.chance >= 5 || fr.cm >= 0.2) && (
           <li className="is-frost"><Snowflake size={13} /><span>Snow <b>{pctText(fr.chance)}</b>{fr.cm >= 0.2 ? ` · ${cmText(fr.cm)}` : ''} <em>MWUK FROST</em></span></li>
         )}
@@ -523,8 +541,7 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
             <button type="button" className="lw-day lw-day2" onClick={() => pick(on ? null : d.day)} aria-pressed={on} aria-expanded={on}>
               <span className="lw-day-name">{d.label}<small>{d.date}</small></span>
               <span className="lw-day-icon">
-                <WxIcon cond={lead.cond} day={!!dp} windy={lead.windy} size={30} title={`${dp ? 'Day' : 'Night'}: ${condLabel(lead.cond, !!dp, lead.windy)}`} />
-                {d.pRain >= 20 && (dp ? isWet(dp.cond) : isWet(np.cond)) ? <b>{d.pRain}%</b> : null}
+                <WxIcon cond={lead.cond} day={!!dp} windy={lead.windy} size={36} title={`${dp ? 'Day' : 'Night'}: ${condLabel(lead.cond, !!dp, lead.windy)}`} />
                 {ws.length > 0 && (
                   <span className="lw-day-warn" style={{ background: severityFill(ws[0].severity), color: severityInk(ws[0].severity) }}
                     title={ws.map((w) => `${warningName(w)} ${warningHours(w, d.day)}`).join('; ')}>
@@ -532,19 +549,25 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
                   </span>
                 )}
               </span>
-              <span className="lw-day-night" title={np ? `Night: ${condLabel(np.cond, false, np.windy)}` : undefined}>
-                {dp && np ? <WxIcon cond={np.cond} day={false} windy={np.windy} size={24} /> : null}
+              {/* in words, with the chance of rain and any snow or thunder under it (30 Nov 2026: the row was
+                  seven narrow columns of icons; now four things a glance can read) */}
+              <span className="lw-day-say">
+                <span className="lw-day-cond">{condLabel(lead.cond, !!dp, lead.windy)}</span>
+                <span className="lw-day-tags">
+                  {d.pRain != null && <span className={`lw-day-rain${d.pRain >= 40 ? ' is-wet' : ''}`}><Umbrella size={11} strokeWidth={2.6} />{d.pRain}%</span>}
+                  {snowy && <span className="lw-day-tag" style={{ color: frostLv?.colour || '#e6f2ff' }}><Snowflake size={11} strokeWidth={2.6} />{frostLv ? frostLv.name : `${d.frost.p0}%`}</span>}
+                  {ts && ts.key !== 'TSTM' && <span className="lw-day-tag" style={{ color: ts.colour }}><Zap size={11} strokeWidth={2.6} fill="currentColor" />{ts.word}</span>}
+                </span>
               </span>
-              <span className="lw-day-flags">
-                {snowy && <Snowflake size={13} strokeWidth={2.6} style={{ color: frostLv?.colour || '#e6f2ff' }} aria-label={`MWUK FROST: ${frostLv ? `${frostLv.name} snow risk` : `${d.frost.p0}% chance of snow`}`} />}
-                {ts && ts.key !== 'TSTM' && <Zap size={13} strokeWidth={2.6} fill="currentColor" style={{ color: ts.colour }} aria-label={`${ts.word} thunderstorm risk`} />}
+              <span className="lw-day-temps">
+                <span className="lw-day-lo">{lo == null ? '' : `${Math.round(T(lo))}°`}</span>
+                <span className="lw-range">
+                  <i style={{ left: `${left}%`, width: `${width}%`, background: `linear-gradient(90deg, ${tempColour(lo ?? gLo)}, ${tempColour(hi ?? gHi)})` }} />
+                  {d.isToday && nowT != null && <em style={{ left: `${Math.min(100, Math.max(0, ((nowT - gLo) / span) * 100))}%` }} />}
+                </span>
+                <span className="lw-day-hi">{hi == null ? '' : `${Math.round(T(hi))}°`}</span>
               </span>
-              <span className="lw-day-lo">{lo == null ? '' : `${Math.round(T(lo))}°`}</span>
-              <span className="lw-range">
-                <i style={{ left: `${left}%`, width: `${width}%`, background: `linear-gradient(90deg, ${tempColour(lo ?? gLo)}, ${tempColour(hi ?? gHi)})` }} />
-                {d.isToday && nowT != null && <em style={{ left: `${Math.min(100, Math.max(0, ((nowT - gLo) / span) * 100))}%` }} />}
-              </span>
-              <span className="lw-day-hi">{hi == null ? '' : `${Math.round(T(hi))}°`}</span>
+              <ChevronDown className="lw-day-chev" size={16} />
             </button>
             {on && (
               <div className="lw-day-detail">
@@ -794,7 +817,7 @@ export default function LocationForecast() {
   const [outside, setOutside] = useState(null);
   const [dayIdx, setDayIdx] = useState(0);
   /* the day opened in the days card (its Day and Night): today's at first */
-  const [openDay, setOpenDay] = useState(() => ukDay(Date.now()));
+  const [openDay, setOpenDay] = useState(null);           // the days start closed: one row each (30 Nov 2026)
   /* showing what was last fetched for the place while the fresh forecast loads */
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
@@ -877,7 +900,7 @@ export default function LocationForecast() {
     if (cached?.location) {
       setResp(cached);
       setPlace({ name: cached.location.name, lat: cached.location.lat, lon: cached.location.lon, region: p.region || '' });
-      setDayIdx(0); setOpenDay(ukDay(Date.now())); setLoading(false); setRefreshing(true);
+      setDayIdx(0); setOpenDay(null); setLoading(false); setRefreshing(true);
     }
     try {
       const body = await fetchLocation({ lat: p.lat, lon: p.lon, name }, ac.signal);
@@ -888,7 +911,7 @@ export default function LocationForecast() {
       setPlace({ name: body.location.name, lat: body.location.lat, lon: body.location.lon, region: p.region || '' });
       if (auto) saveHere(body.location);                    // where it found you, shown first next time
       if (!quiet) {
-        if (!cached) { setDayIdx(0); setOpenDay(ukDay(Date.now())); }
+        if (!cached) { setDayIdx(0); setOpenDay(null); }
         rememberSearch(userRef.current, { name: body.location.name, region: p.region || '', lat: body.location.lat, lon: body.location.lon })
           .then((list) => { if (list) setRecent(list); });
       }
@@ -1343,13 +1366,14 @@ export default function LocationForecast() {
               <div id="lw-card-hourly" className="lw-slot">
                 <HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} />
               </div>
-              {/* the forecast in words, and what matters most today (TodayCard.jsx) */}
-              <TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} />
+              {/* the days straight after the hours (30 Nov 2026, the user: the days were "too far down") */}
               <div id="lw-card-days" className="lw-slot">
                 {late && (late.outlook?.days?.length
                   ? <OutlookMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} onWarning={showWarning} />
                   : <DaysMemo model={late} T={T} dayIdx={dayIdx} onDay={pickDay} warnings={warnings} onWarning={showWarning} />)}
               </div>
+              {/* the forecast in words, and what matters most today (TodayCard.jsx) */}
+              <TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} />
               <div id="lw-card-radar" className="lw-slot">
                 <div className="lw-glass lw-card">
                   <div className="lw-title"><Radar />Rain radar</div>
