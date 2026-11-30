@@ -108,7 +108,7 @@ const MODE_INFO = [
   ['prob', 'Chances', 'The chance of rain, wind, frost and more, from ensembles'],
   ['live', 'Live', 'Radar, satellite, lightning and the weather now'],
   ['observed', 'Observed', 'Each day’s highs, lows and totals, kept day by day'],
-  ['long', 'Long range', 'The polar vortex and the MJO, weeks ahead'],
+  ['long', 'Long range', 'MWUK Long Range: the month and three months ahead, and the polar vortex and the MJO'],
 ];
 const MODE_SHORT = { forecast: 'Forecast', prob: 'Chances', live: 'Live', observed: 'Observed', long: 'Long range' };
 /* playback speeds, in words (ms per step) */

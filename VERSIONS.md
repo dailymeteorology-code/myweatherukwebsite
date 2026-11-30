@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.67.002 | 2026-11-30 | Patch | — | Location Weather: the 12-hour rain chances sit under the right hours (they were an hour late), with an hourly column for every hour; the days come straight after the hours, one clear row each; new runs no longer stall when a catalogue hangs | — |
+| 5.68.000 | 2026-11-30 | Update | — | MWUK Long Range on Model Data: the chance of a cold, dry, calm or mild, wet, windy month and three months for the UK and Europe, from every member of five NMME seasonal models and a week of CFSv2 runs, as likelihood boxes, a quick view, maps and month by month | — |
+| 5.67.002 | 2026-11-30 | Patch | 7b00171 | Location Weather: the 12-hour rain chances sit under the right hours (they were an hour late), with an hourly column for every hour; the days come straight after the hours, one clear row each; new runs no longer stall when a catalogue hangs | — |
 | 5.67.001 | 2026-11-28 | Patch | a6d1be9 | Location Weather: removed Best time for from the hourly card | — |
 | 5.67.000 | 2026-11-17 | Update | 208da80 | MWUK goes to 15 days (T+360) and has 69 layers: 28 more of its own (dew point, upper-air temperature, humidity and winds, cloud layers, visibility, sunshine, CAPE, rainfall and snowfall totals...) and the recipes they unlock (wet-bulb, humidex, cloud base, frost risk, K-index, Total Totals...) | — |
 | 5.66.001 | 2026-11-17 | Patch | be89965 | The app's tabs switch without lag (a tab no longer redraws every tab kept behind it); Radar draws itself at most every 120 ms while its frames come in; Home asks for your location in the iPhone app, says how to turn it on if it is off, and looks again when you come back to the app | — |

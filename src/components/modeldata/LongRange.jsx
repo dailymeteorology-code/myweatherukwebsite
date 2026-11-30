@@ -6,11 +6,14 @@
      usual measure of its strength. GFS's analyses for the past 60 days, the newest GFS run to 16 days,
      every one of the 30 GEFS members to 35 days with their mean, and the 1991-2020 normal. Below
      nought the wind has turned easterly: the vortex has broken down (a major sudden warming).
-   - The MJO: the Bureau of Meteorology's RMM index over the past 40 days, as the usual phase diagram.
-     The forecasting centres publish their MJO forecasts only as pictures, so none is drawn.
+   - The MJO: the Bureau of Meteorology's RMM index over the past 40 days, as the usual phase diagram,
+     and (16 Nov 2026) NOAA GEFS's forecast on it, 15 or 35 days of every member and their mean. The
+     centres publish their MJO forecasts only as pictures, so this one is worked out here (mdata/mjo.py:
+     our own RMM patterns, checked against the Bureau's index, with GEFS's winds and OLR put through them).
 
    Every value is the models' own; nothing here is smoothed or invented. */
 import React, { useEffect, useMemo, useState } from 'react';
+import Seasonal from '@/components/modeldata/Seasonal';
 import { Loader2, Map as MapIcon } from 'lucide-react';
 
 const DAY = 86400e3;
@@ -239,16 +242,50 @@ function vortexSummary(v) {
 
 /* ── the MJO ── */
 const PHASE_AT = [202.5, 247.5, 292.5, 337.5, 22.5, 67.5, 112.5, 157.5];   // the middle of each phase's octant, degrees from RMM1
-function MjoChart({ days, t }) {
+const PHASE_PLACE = ['Western Hemisphere and Africa', 'Indian Ocean', 'Indian Ocean', 'Maritime Continent', 'Maritime Continent',
+  'Western Pacific', 'Western Pacific', 'Western Hemisphere and Africa'];
+const phaseOf = (r1, r2) => (Math.floor(((Math.atan2(r2, r1) * 180) / Math.PI + 180) / 45) % 8) + 1;   // the Bureau's phases
+const SURE_DAYS = 21;                                       // after three weeks the mean is drawn dashed
+
+/* The past 40 days (the Bureau of Meteorology's index) and, from 16 Nov 2026 (at the user's request: "MJO
+   forecast from GEFS"), GEFS's forecast carried on from the last observed day: every member's path faint,
+   their mean bold, with its dates every five days. The forecast's index is our own (mdata/mjo.py):
+   Wheeler and Hendon's patterns rebuilt from 1979-2001 and checked against the Bureau's, each member's
+   own winds and OLR projected onto them. */
+function MjoChart({ days, fc, span, t }) {
   const S = 360, C = S / 2;
+  const bg = t.light ? '#fff' : '#0E1624';
   const tail = days.slice(-40);
-  const maxAmp = Math.max(3, ...tail.map((d) => Math.ceil(d[4])));
+  const lastDay = tail.length ? tail[tail.length - 1][0] : '';
+  const first = fc?.days ? fc.days.findIndex((d) => d > lastDay) : -1;   // the forecast's days after the last observed one
+  const end = first >= 0 ? Math.min(fc.days.length, span) : 0;
+  const fdays = first >= 0 ? fc.days.slice(first, end) : [];
+  const mean = first >= 0 ? fc.mean.slice(first, end) : [];
+  const members = first >= 0 ? fc.members.map((m) => m.slice(first, end)) : [];
+  const amps = [...tail.map((d) => d[4]), ...mean.map(([a, b]) => Math.hypot(a, b)), ...members.flat().map(([a, b]) => Math.hypot(a, b))];
+  const maxAmp = Math.min(4, Math.max(3, Math.ceil(Math.max(0, ...amps))));   // a member further out runs off the edge
   const k = (C - 18) / maxAmp;
   const P = (r1, r2) => [C + r1 * k, C - r2 * k];
   const pts = tail.map((d) => P(d[1], d[2]));
+  const last = pts[pts.length - 1];
+  const join = (p) => (last ? [last, ...p] : p);
+  const line = (p) => p.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const meanPts = mean.map(([a, b]) => P(a, b));
+  const sure = Math.max(0, SURE_DAYS - first);              // the mean's last point of the first three weeks
+  const labels = [];                                         // the mean's dates every five days, out from the middle, never on top of each other
+  meanPts.forEach(([x, y], i) => {
+    if ((i + 1) % 5) return;
+    const dx = x - C, dy = y - C, r = Math.hypot(dx, dy);
+    const ux = r > 8 ? dx / r : 0.7, uy = r > 8 ? dy / r : -0.7;
+    const lx = x + ux * 13, ly = y + uy * 13 + 4;
+    if (labels.some((l) => Math.abs(l.x - lx) < 34 && Math.abs(l.y - ly) < 13)) return;
+    labels.push({ x: lx, y: ly, text: fmtDay(dms(fdays[i])), anchor: ux > 0.35 ? 'start' : ux < -0.35 ? 'end' : 'middle' });
+  });
   const lab = (deg, r) => [C + Math.cos((deg * Math.PI) / 180) * r, C - Math.sin((deg * Math.PI) / 180) * r];
   return (
-    <svg viewBox={`0 0 ${S} ${S}`} style={{ width: '100%', maxWidth: 420, height: 'auto', display: 'block', margin: '0 auto' }} role="img" aria-label="The MJO phase diagram">
+    <svg viewBox={`0 0 ${S} ${S}`} style={{ width: '100%', maxWidth: 420, height: 'auto', display: 'block', margin: '0 auto' }} role="img"
+      aria-label={fdays.length ? `The MJO phase diagram: the past 40 days and GEFS's forecast to ${fmtDay(dms(fdays[fdays.length - 1]))}` : 'The MJO phase diagram'}>
+      <defs><clipPath id="mjo-frame"><rect x={1} y={1} width={S - 2} height={S - 2} rx={10} /></clipPath></defs>
       <rect x={1} y={1} width={S - 2} height={S - 2} rx={10} fill="none" stroke={t.line} />
       <line x1={C} x2={C} y1={6} y2={S - 6} stroke={t.line} />
       <line x1={6} x2={S - 6} y1={C} y2={C} stroke={t.line} />
@@ -263,14 +300,54 @@ function MjoChart({ days, t }) {
       <text x={S - 12} y={C + 18} textAnchor="end" fontSize="11" fontWeight="700" fill={t.ink2}>Continent</text>
       <text x={12} y={C - 8} fontSize="11" fontWeight="700" fill={t.ink2}>West. Hem.</text>
       <text x={12} y={C + 18} fontSize="11" fontWeight="700" fill={t.ink2}>and Africa</text>
-      <polyline points={pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')} fill="none" stroke={GEFS_C} strokeWidth={2} strokeLinejoin="round" />
-      {pts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i === pts.length - 1 ? 6 : 2.6} fill={i === pts.length - 1 ? GEFS_C : t.light ? '#fff' : '#0E1624'} stroke={GEFS_C} strokeWidth={1.5} opacity={0.35 + (0.65 * i) / Math.max(1, pts.length - 1)} />)}
+      <g clipPath="url(#mjo-frame)">
+        {members.map((m, i) => <polyline key={i} points={line(join(m.map(([a, b]) => P(a, b))))} fill="none" stroke={GEFS_C} strokeWidth={1} opacity={0.3} strokeLinejoin="round" />)}
+      </g>
+      <polyline points={line(pts)} fill="none" stroke={t.ink} strokeWidth={2} strokeLinejoin="round" />
+      {pts.map(([x, y], i) => i < pts.length - 1 && <circle key={i} cx={x} cy={y} r={2.6} fill={bg} stroke={t.ink} strokeWidth={1.5} opacity={0.35 + (0.65 * i) / Math.max(1, pts.length - 1)} />)}
       {pts.length > 0 && <text x={pts[0][0] + 6} y={pts[0][1] - 6} fontSize="10.5" fill={t.ink2}>{fmtDay(dms(tail[0][0]))}</text>}
+      <g clipPath="url(#mjo-frame)">
+        {/* solid for the first three weeks, dashed after (where any MJO forecast has little skill left) */}
+        {meanPts.length > 0 && <polyline points={line(join(meanPts.slice(0, sure + 1)))} fill="none" stroke={GEFS_C} strokeWidth={3.2} strokeLinejoin="round" strokeLinecap="round" />}
+        {meanPts.length > sure + 1 && <polyline points={line(meanPts.slice(sure))} fill="none" stroke={GEFS_C} strokeWidth={2.6} strokeDasharray="6 5" strokeLinejoin="round" />}
+        {meanPts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={(i + 1) % 5 ? 2.3 : 4.2} fill={GEFS_C} stroke={bg} strokeWidth={1.2} opacity={i > sure ? 0.7 : 1} />)}
+      </g>
+      {last && <circle cx={last[0]} cy={last[1]} r={6} fill={t.ink} stroke={bg} strokeWidth={1.5} />}
+      {labels.map((l) => (
+        <text key={l.text} x={l.x} y={l.y} textAnchor={l.anchor} fontSize="11" fontWeight="750" fill={GEFS_C} stroke={bg} strokeWidth={3} paintOrder="stroke">{l.text}</text>
+      ))}
     </svg>
   );
 }
 
 const strength = (amp) => (amp < 1 ? 'weak' : amp < 2 ? 'active' : 'strong');
+
+/* what GEFS's members say a week and two weeks on (and three and four, when the next 35 days are shown):
+   the members' own phases and strengths, never the mean's (averaging members that disagree pulls the mean
+   towards the middle, so it looks weaker than any of them) */
+function mjoOutlook(fc, span) {
+  if (!fc?.members?.length || !fc.days?.length) return [];
+  const n = fc.members.length;
+  const runAt = dms(fc.run);
+  const lines = [];
+  for (const i of [7, 14, 21, 28]) {
+    if (i >= Math.min(span, fc.days.length)) break;
+    const at = fc.members.map((m) => m[i]).filter(Boolean);
+    const weak = at.filter(([a, b]) => Math.hypot(a, b) < 1).length;
+    const count = new Array(9).fill(0);
+    at.forEach(([a, b]) => { if (Math.hypot(a, b) >= 1) count[phaseOf(a, b)] += 1; });
+    const p = count.indexOf(Math.max(...count.slice(1)), 1);
+    const c = count[p];
+    const when = fmtDay(dms(fc.days[i]));
+    const rest = n - weak - c;                               // active, in the other phases
+    lines.push(weak * 2 > n
+      ? `By ${when}: ${weak} of the ${n} members have it weak${c ? `; the most of the rest (${c}) in phase ${p} (${PHASE_PLACE[p - 1]})` : ''}.`
+      : c * 2 > n
+        ? `By ${when}: ${c} of the ${n} members have it in phase ${p} (${PHASE_PLACE[p - 1]})${weak ? `; ${weak} have it weak` : ''}.`
+        : `By ${when}: the members are split. The most (${c}) have it in phase ${p} (${PHASE_PLACE[p - 1]})${weak ? `, ${weak} have it weak` : ''}${rest ? ` and ${rest} are in other phases` : ''}.`);
+  }
+  return lines.length ? [`GEFS ${fmtDay(runAt)} 00Z run:`, ...lines] : [];
+}
 
 /* the "i" beside each title (15 Nov 2026, at the user's request: "for people who don't know what the
    MJO or a polar vortex is and how to read the graphic"): what it is, how to read the chart, and why
@@ -330,20 +407,31 @@ const VORTEX_INFO = (t, members) => [
     'After a major warming the weather lower down often turns blocked over the next two to six weeks: high pressure near Greenland or Scandinavia, winds from the north or east, and a better chance of cold and snow in the UK. It shifts the odds; it does not guarantee it, and not every warming reaches the ground. A strong vortex tends to mean the opposite: mild, wet and windy westerlies.',
   ]],
 ];
-const MJO_INFO = (t) => [
-  ['What is the MJO?', [
-    'The Madden–Julian Oscillation is a vast area of thunderstorms and heavy rain over the tropics, with a dry, settled area beside it, that drifts east round the globe every 30 to 60 days. As it moves it bends the jet streams thousands of miles away, the North Atlantic’s included.',
-  ]],
-  ['How to read the diagram', [
-    [dot(GEFS_C), 'Each dot is one day; the line joins the past 40 days to show where the MJO has travelled.'],
-    [dot(GEFS_C, true), 'The big dot is the latest day.'],
-    'The eight slices are its phases, 1 to 8, named for where the storms are: the Indian Ocean (phases 2–3), the Maritime Continent, around Indonesia (4–5), the Western Pacific (6–7), and the Western Hemisphere and Africa (8 and 1). It normally travels anticlockwise, 1 → 2 → … → 8 → 1.',
-    'The further from the middle, the stronger it is. Inside the grey circle it is weak and has little effect; beyond 2 it is strong.',
-  ]],
-  ['Why it matters for the UK', [
-    'In winter the MJO’s phase tends to nudge the North Atlantic’s pattern one to two weeks later. Phases 6 and 7 are often followed by more blocking near the UK and a better chance of cold spells; phases 3 and 4 by stronger westerlies, milder and wetter weather. These are tendencies that shift the odds, not rules.',
-  ]],
-];
+const MJO_INFO = (t, fc) => {
+  const n = fc?.members?.length || 31;
+  const v = fc?.validation;
+  return [
+    ['What is the MJO?', [
+      'The Madden–Julian Oscillation is a vast area of thunderstorms and heavy rain over the tropics, with a dry, settled area beside it, that drifts east round the globe every 30 to 60 days. As it moves it bends the jet streams thousands of miles away, the North Atlantic’s included.',
+    ]],
+    ['How to read the diagram', [
+      [dot(t.ink), 'Each dot is one day; the dark line joins the past 40 days to show where the MJO has travelled (the Bureau of Meteorology’s measurements).'],
+      [dot(t.ink, true), 'The big dot is the latest day measured.'],
+      [swatch(GEFS_C, { thin: true }), `The forecast, carried on from there: each faint line is one of the ${n} members of NOAA’s GEFS ensemble, the same model run ${n} times from slightly different starts. Where they fan out the forecast is unsure; where they stay together it is confident.`],
+      [swatch(GEFS_C), 'The bold line is the average of the members, with a dot for each day and its date every five days. As the members spread out their average is pulled towards the middle, so a mean drifting inwards can mean the members disagree, not only that the MJO is fading.'],
+      'The eight slices are its phases, 1 to 8, named for where the storms are: the Indian Ocean (phases 2–3), the Maritime Continent, around Indonesia (4–5), the Western Pacific (6–7), and the Western Hemisphere and Africa (8 and 1). It normally travels anticlockwise, 1 → 2 → … → 8 → 1.',
+      'The further from the middle, the stronger it is. Inside the grey circle it is weak and has little effect; beyond 2 it is strong.',
+    ]],
+    ['Where the forecast comes from', [
+      'No forecasting centre publishes its MJO forecast as numbers anyone can use, so this one is worked out here. The index (Wheeler and Hendon’s RMM) is made from three things measured all the way round the equator: the heat given off by the cloud tops (low where there are towering storms) and the winds near the ground and high up. We rebuilt its patterns ourselves from the 1979–2001 measurements, the same way Wheeler and Hendon did, and put every GEFS member’s own winds and cloud tops through them, day by day.',
+      v ? `It has been checked: over the last three years (${fmtDay(dms(v.from))} ${v.from.slice(0, 4)} to ${fmtDay(dms(v.to))} ${v.to.slice(0, 4)}) our version followed the Bureau of Meteorology’s own index closely, a correlation of ${v.r_rmm1.toFixed(2)} for its first half (RMM1) and ${v.r_rmm2.toFixed(2)} for its second (RMM2), with the same phase on ${Math.round(v.phase_same_when_active * 100)}% of the days the MJO was active.` : null,
+      'GEFS’s cloud tops run a little warmer or colder than the satellites measure, so that difference, worked out from the last 60 days, is taken off. Beyond about three weeks any MJO forecast is weak, which is why the members spread so widely by then.',
+    ].filter(Boolean)],
+    ['Why it matters for the UK', [
+      'In winter the MJO’s phase tends to nudge the North Atlantic’s pattern one to two weeks later. Phases 6 and 7 are often followed by more blocking near the UK and a better chance of cold spells; phases 3 and 4 by stronger westerlies, milder and wetter weather. These are tendencies that shift the odds, not rules.',
+    ]],
+  ];
+};
 
 export default function LongRange({ t, phone, style, onMap }) {
   const [data, err] = useLongRange();
@@ -353,6 +441,8 @@ export default function LongRange({ t, phone, style, onMap }) {
   const v = data?.vortex;
   const mjo = data?.mjo?.days || [];
   const lastMjo = mjo[mjo.length - 1];
+  const fc = data?.mjo?.gefs?.members?.length ? data.mjo.gefs : null;
+  const [mjoSpan, setMjoSpan] = useState(15);              // the forecast's next 15 days, or all 35
   const card = { ...t.glass, borderRadius: 22, padding: phone ? '14px 14px 12px' : '16px 18px 14px', minWidth: 0 };
   const h = { margin: 0, fontSize: phone ? 17 : 19, fontWeight: 800, letterSpacing: '-0.015em', color: t.ink };
   const sub = { margin: '3px 0 10px', fontSize: 12.5, lineHeight: 1.45, color: t.ink2 };
@@ -369,6 +459,8 @@ export default function LongRange({ t, phone, style, onMap }) {
           {!err && <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />}{err || 'Loading the long-range charts…'}
         </div>
       )}
+      {/* MWUK Long Range: the month and three months ahead (components/modeldata/Seasonal, 30 Nov 2026) */}
+      {data?.seasonal?.periods?.length > 0 && <Seasonal sea={data.seasonal} t={t} phone={phone} />}
       {data && (
         <div style={{ display: 'grid', gap: 10, gridTemplateColumns: phone ? '1fr' : 'minmax(0, 1.75fr) minmax(300px, 1fr)', alignItems: 'start' }}>
           <section style={card}>
@@ -407,15 +499,34 @@ export default function LongRange({ t, phone, style, onMap }) {
               <InfoButton t={t} open={info === 'mjo'} onClick={() => toggle('mjo')} label="What is the MJO, and how to read this diagram" />
             </div>
             <p style={sub}>The Madden–Julian Oscillation: a belt of tropical storms that circles the globe every 30 to 60 days. Its phase (where it is) and strength (how far from the middle) steer the weather far beyond the tropics, the UK's included, a week or more later.</p>
-            {info === 'mjo' && <Explainer t={t} sections={MJO_INFO(t)} onClose={() => setInfo(null)} />}
-            {lastMjo ? <MjoChart days={mjo} t={t} /> : <p style={sub}>No MJO data yet.</p>}
+            {info === 'mjo' && <Explainer t={t} sections={MJO_INFO(t, fc)} onClose={() => setInfo(null)} />}
+            {fc && lastMjo && (
+              <div role="group" aria-label="How far ahead to show the GEFS forecast" style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'flex-end', margin: '0 0 6px' }}>
+                {[15, 35].map((d) => (
+                  <button key={d} type="button" onClick={() => setMjoSpan(d)} aria-pressed={mjoSpan === d} style={{
+                    border: 'none', cursor: 'pointer', padding: '5px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 700,
+                    background: mjoSpan === d ? t.on : t.track, color: mjoSpan === d ? t.onInk : t.ink3, boxShadow: mjoSpan === d ? t.onShadow : 'none',
+                  }}>Next {d} days</button>
+                ))}
+              </div>
+            )}
+            {lastMjo ? <MjoChart days={mjo} fc={fc} span={mjoSpan} t={t} /> : <p style={sub}>No MJO data yet.</p>}
+            {lastMjo && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', margin: '8px 0 4px' }}>
+                {key(t.ink, 'Observed (Bureau of Meteorology)')}
+                {fc && key(GEFS_C, 'GEFS mean')}
+                {fc && key(GEFS_C, `GEFS members (${fc.members.length})`, false, true)}
+              </div>
+            )}
             {lastMjo && (
               <p style={{ margin: '8px 0 2px', fontSize: 13, fontWeight: 650, color: t.ink3 }}>
                 {fmtDay(dms(lastMjo[0]))}: phase {lastMjo[3]}, amplitude {lastMjo[4].toFixed(1)} ({strength(lastMjo[4])}).
               </p>
             )}
+            {lastMjo && mjoOutlook(fc, mjoSpan).map((s, i) => <p key={s} style={{ margin: '2px 0', fontSize: 13, fontWeight: i ? 600 : 700, color: i ? t.ink3 : t.ink }}>{s}</p>)}
             <p style={{ ...sub, margin: '6px 0 0', fontSize: 11.5 }}>
-              The past 40 days, from the Bureau of Meteorology's real-time RMM index. Inside the circle the MJO is weak. The forecasting centres publish their MJO forecasts only as pictures, so no forecast is drawn here.
+              The past 40 days, from the Bureau of Meteorology's real-time RMM index. Inside the circle the MJO is weak.
+              {fc ? ` The forecast is worked out here from NOAA GEFS (${fc.run.slice(8, 10)}/${fc.run.slice(5, 7)} 00Z, via AWS) with our own version of the index: the "i" says how.` : ' No GEFS forecast at the moment.'}
             </p>
           </section>
         </div>

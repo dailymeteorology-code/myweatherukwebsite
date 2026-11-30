@@ -13,7 +13,9 @@ the models' own global fields, the mean of the wind all the way round the 60°N 
     normal     the 1991-2020 average for each day of the year (NCEP/NCAR reanalysis daily long-term
                means, NOAA PSL, over OPeNDAP)
 The MJO: the Bureau of Meteorology's real-time RMM index (RMM1, RMM2, its phase and amplitude), the
-past 90 days. There is no open MJO forecast data to draw (the centres publish theirs as pictures).
+past 90 days, and (16 Nov 2026) the MJO forecast from the same GEFS run as the vortex's: every member's
+RMM1 and RMM2, daily to 35 days, with their mean. No centre publishes its MJO forecast as open numbers, so
+it is worked out here (mdata/mjo.py: our own RMM patterns, checked against the Bureau's index).
 """
 from __future__ import annotations
 
@@ -180,7 +182,8 @@ def main():
     except Exception:                                       # noqa: BLE001
         old = {}
     ov = old.get('vortex', {})
-    out = {'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'vortex': {}, 'mjo': old.get('mjo')}
+    out = {'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'vortex': {}, 'mjo': old.get('mjo'),
+           'seasonal': old.get('seasonal')}
     v = out['vortex']
     for name, fn in (('normal', lambda: normal(ov.get('normal'))), ('analysis', lambda: analysis(ov.get('analysis'))),
                      ('gfs', gfs), ('gefs', lambda: gefs(ov.get('gefs')))):
@@ -193,12 +196,36 @@ def main():
         out['mjo'] = mjo()
     except Exception as e:                                  # noqa: BLE001
         print(f'longrange mjo: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+    # the MJO forecast from the vortex's GEFS run (a new run's 31 members take a quarter of an hour to read,
+    # once, so everything else is written first)
+    old_fc = (old.get('mjo') or {}).get('gefs')
+    out['mjo'] = dict(out.get('mjo') or {})
+    out['mjo']['gefs'] = old_fc
+    run = (v.get('gefs') or {}).get('run')
+    if run and (old_fc or {}).get('run') != run:
+        out['seconds'] = round(time.time() - t0, 1)
+        write_json(OUT, out)
+    if run:
+        try:
+            from .mjo import forecast as mjo_forecast
+            out['mjo']['gefs'] = mjo_forecast(datetime.fromisoformat(run[:10]).date())
+        except Exception as e:                              # noqa: BLE001  (keep the last good forecast)
+            print(f'longrange mjo forecast: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+    # MWUK Long Range (mdata/seasonal.py, 30 Nov 2026): the month and three months ahead; its heavy reads
+    # (the climate, a month's NMME) are kept, so after the first time it is the past week's CFSv2 runs only
+    try:
+        from .seasonal import run as seasonal_run
+        out['seasonal'] = seasonal_run()
+    except Exception as e:                                  # noqa: BLE001  (keep the last good one)
+        print(f'longrange seasonal: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     out['seconds'] = round(time.time() - t0, 1)
     write_json(OUT, out)
     g = v.get('gefs') or {}
+    fc = out['mjo'].get('gefs') or {}
     print(f"longrange: analysis {len(v.get('analysis') or [])} days, gfs {len((v.get('gfs') or {}).get('points', []))} points, "
           f"gefs {g.get('run')} {len(g.get('members', []))} members, normal {len(v.get('normal') or [])} days, "
-          f"mjo {len((out.get('mjo') or {}).get('days', []))} days, {out['seconds']} s")
+          f"mjo {len(out['mjo'].get('days', []))} days, mjo forecast {fc.get('run')} {len(fc.get('members', []))} members, "
+          f"{out['seconds']} s")
 
 
 if __name__ == '__main__':
