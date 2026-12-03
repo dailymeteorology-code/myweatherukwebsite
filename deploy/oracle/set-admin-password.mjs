@@ -60,7 +60,17 @@ function ask(question, hidden = false) {
 
 const systemctl = (verb) => execFileSync('systemctl', [verb, SERVICE], { stdio: 'inherit' });
 const readDb = () => JSON.parse(fs.readFileSync(FILE, 'utf8'));
-const adminOf = (db) => (db._users || []).find((u) => u.role === 'admin') || null;
+/* the admin account to change: the one with --email's address if there is one (the server can have more than one
+   admin, e.g. an old local admin@localhost beside the owner's), else the server's ADMIN_EMAIL one, else the first */
+const ADMIN_ENV = String(process.env.ADMIN_EMAIL || adminEnvFromFile() || '').trim().toLowerCase();
+function adminEnvFromFile() {
+  try { return /^ADMIN_EMAIL=['"]?([^'"\r\n]*)/m.exec(fs.readFileSync('/etc/mwuk/mwuk.local.env', 'utf8'))?.[1] || ''; } catch { return ''; }
+}
+const adminOf = (db) => {
+  const admins = (db._users || []).filter((u) => u.role === 'admin');
+  const by = (e) => e && admins.find((u) => String(u.email || '').toLowerCase() === e);
+  return by(EMAIL_ARG) || by(ADMIN_ENV) || admins[0] || null;
+};
 
 if (!SERVICE && !(await stopped())) {
   console.log('The site is running (http://localhost:8787 answers): stop it first, or it will write over this change.');

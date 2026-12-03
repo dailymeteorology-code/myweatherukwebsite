@@ -17,6 +17,7 @@ import express from 'express';
 import db from './db.js';
 import { publicUser } from './base44Server.js';
 import { sendEmail } from './integrations.js';
+import { codeEmail, resetEmail } from './authEmails.js';
 import { clientIp, exhausted, forget, limited, note } from './entityAccess.js';
 import { socialRoutes } from './socialAuth.js';
 import { setSessionCookie } from './accountGate.js';
@@ -166,17 +167,18 @@ export function requireAdmin(req, res, next) {
 /* ── delivery ───────────────────────────────────────────────────────────── */
 
 /**
- * Try to email a code; always print it too. On a local box the console is the
- * reliable channel, and a verification code the operator can't reach would
- * lock them out of their own site.
+ * Email a code or link (server/authEmails.js). Only when it could NOT be sent (no
+ * mail server set up, or the send failed) is it printed to the server's log, so
+ * the operator can still reach it; a sent one never lands in the log.
  */
-async function deliverCode(email, subject, line) {
-  console.log(`\n  [auth] ${subject} for ${email}\n         ${line}\n`);
+async function deliverCode(email, mail, line) {
+  let sent = null;
   try {
-    await sendEmail({ to: email, subject, body: line });
+    sent = await sendEmail({ to: email, subject: mail.subject, body: mail.text, html: mail.html });
   } catch (err) {
     console.warn(`  [auth] (email delivery failed: ${err.message})`);
   }
+  if (!sent?.delivered) console.log(`\n  [auth] ${mail.subject} for ${email} (not emailed)\n         ${line}\n`);
 }
 
 /* what a user's preferences may hold (src/lib/preferences.jsx keeps the same lists) */
@@ -306,7 +308,7 @@ export function authRouter() {
     if (existing) db.updateUser(existing.id, fields);
     else db.createUser(fields);
 
-    await deliverCode(email, 'Your MyWeatherUK verification code', `Code: ${otp}`);
+    await deliverCode(email, codeEmail(otp, OTP_TTL_MS / 60000), `Code: ${otp}`);
     res.json({ ok: true, message: 'Verification code sent' });
   });
 
@@ -355,7 +357,7 @@ export function authRouter() {
     }
     const otp = sixDigits();
     db.updateUser(user.id, { otp_code: otp, otp_expires: Date.now() + OTP_TTL_MS });
-    await deliverCode(email, 'Your MyWeatherUK verification code', `Code: ${otp}`);
+    await deliverCode(email, codeEmail(otp, OTP_TTL_MS / 60000), `Code: ${otp}`);
     res.json({ ok: true });
   });
 
@@ -400,7 +402,7 @@ export function authRouter() {
       const token = crypto.randomBytes(24).toString('hex');
       db.updateUser(user.id, { reset_token: token, reset_expires: Date.now() + RESET_TTL_MS });
       const link = `${process.env.SITE_URL || 'http://localhost:8787'}/reset-password?token=${token}`;
-      await deliverCode(email, 'Reset your MyWeatherUK password', link);
+      await deliverCode(email, resetEmail(link, RESET_TTL_MS / 60000), link);
     }
     res.json({ ok: true, message: 'If that address has an account, a reset link has been sent' });
   });

@@ -1,0 +1,47 @@
+/* The emails the sign-in pages send (3 Dec 2026): the six-figure code that confirms a new account, and the
+   password-reset link. Each is { subject, text, html }: plain text for every mail app, and a simple HTML version
+   (inline styles and a table, the only layout every mail app keeps) with no images, so nothing is blocked or
+   tracked. Sent through server/integrations.js sendEmail (SMTP: deploy/oracle/set-email.sh sets it up). */
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function page({ preview, heading, lead, middle, after }) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(heading)}</title></head>
+<body style="margin:0;padding:0;background:#eef3f9;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(preview)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef3f9;padding:32px 12px;">
+<tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:18px;border:1px solid #dbe5f0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0d2440;">
+<tr><td style="padding:26px 30px 0;font-size:19px;font-weight:800;letter-spacing:-0.01em;">My<span style="color:#0b6fc2;">Weather</span>UK</td></tr>
+<tr><td style="padding:18px 30px 0;font-size:22px;line-height:1.3;font-weight:800;">${esc(heading)}</td></tr>
+<tr><td style="padding:10px 30px 0;font-size:15px;line-height:1.55;color:#3a5574;">${esc(lead)}</td></tr>
+<tr><td style="padding:22px 30px 0;">${middle}</td></tr>
+<tr><td style="padding:22px 30px 28px;font-size:13px;line-height:1.55;color:#6a7f97;">${esc(after)}</td></tr>
+</table>
+<div style="padding:16px 12px 0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;color:#8396ab;">MyWeatherUK · myweatheruk.com</div>
+</td></tr></table>
+</body></html>`;
+}
+
+/** The code that confirms a new account (or signs in an unconfirmed one). */
+export function codeEmail(code, minutes = 15) {
+  const subject = `${code} is your MyWeatherUK code`;
+  const lead = 'Enter this code on MyWeatherUK to confirm your email address and finish making your account.';
+  const after = `The code works for ${minutes} minutes. If you didn't ask for it, you can ignore this email: nothing happens without the code.`;
+  const text = `Your MyWeatherUK code\n\n${lead}\n\n    ${code}\n\n${after}\n\n— MyWeatherUK · myweatheruk.com\n`;
+  const middle = `<div style="font-size:34px;font-weight:800;letter-spacing:0.28em;text-align:center;padding:16px 0;border-radius:12px;background:#eef5fd;color:#0b3d6e;font-family:'SF Mono',Menlo,Consolas,monospace;">${esc(code)}</div>`;
+  return { subject, text, html: page({ preview: `Your code is ${code}`, heading: 'Your MyWeatherUK code', lead, middle, after }) };
+}
+
+/** The link that sets a new password. */
+export function resetEmail(link, minutes = 60) {
+  const subject = 'Reset your MyWeatherUK password';
+  const lead = 'Someone (hopefully you) asked to reset the password for this MyWeatherUK account. Choose a new one with the button below.';
+  const after = `The link works for ${minutes >= 60 ? `${Math.round(minutes / 60)} hour${minutes >= 120 ? 's' : ''}` : `${minutes} minutes`} and only once. If you didn't ask for it, ignore this email: your password stays as it is.`;
+  const text = `Reset your MyWeatherUK password\n\n${lead}\n\n${link}\n\n${after}\n\n— MyWeatherUK · myweatheruk.com\n`;
+  const middle = `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center" style="border-radius:12px;background:#0b6fc2;">
+<a href="${esc(link)}" style="display:block;padding:14px 18px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;">Choose a new password</a></td></tr></table>
+<div style="padding-top:12px;font-size:12px;line-height:1.5;color:#6a7f97;word-break:break-all;">Or open this link: <a href="${esc(link)}" style="color:#0b6fc2;">${esc(link)}</a></div>`;
+  return { subject, text, html: page({ preview: 'Choose a new password for MyWeatherUK', heading: 'Reset your password', lead, middle, after }) };
+}
