@@ -22,8 +22,9 @@ const Badge = ({ icon }) => (
 /**
  * items:   [{ key, label, group, desc, unit, ramp }] in the order they should be listed
  * popular: keys for the Popular category, most-used first (those present)
+ * ready:   the keys of the layers the server has made (a Set), marked with a dot: those open at once
  */
-export default function LayerBrowser({ items, popular = [], selected, onPick, onClose, title, subtitle, note, layout, style, query, setQuery, extra, modelAbout, favs = [], onFav }) {
+export default function LayerBrowser({ items, popular = [], selected, onPick, onClose, title, subtitle, note, layout, style, query, setQuery, extra, modelAbout, favs = [], onFav, ready = null }) {
   const phone = layout === 'phone';
   const [info, setInfo] = useState(null);                  // the card whose "i" is open, or '__model'
   const byKey = useMemo(() => new Map(items.map((it) => [it.key, it])), [items]);
@@ -60,7 +61,7 @@ export default function LayerBrowser({ items, popular = [], selected, onPick, on
     <div key={`${withCat ? 'f' : 'c'}${it.key}`} className="mdb-cardwrap">
       <button type="button" className="mdb-card" aria-pressed={it.key === selected} onClick={() => onPick(it.key)} title={it.desc || it.label}>
         <span className="mdb-card-top">
-          <span className="mdb-name">{it.label}</span>
+          <span className="mdb-name">{ready?.has(it.key) ? <i className="mdb-ready" title="Ready: opens at once" aria-label="Ready" /> : null}{it.label}</span>
           {it.unit ? <span className="mdb-unit">{it.unit}</span> : null}
         </span>
         {withCat && <span className="mdb-cat-tag">{categoryOf(it.group).name}</span>}

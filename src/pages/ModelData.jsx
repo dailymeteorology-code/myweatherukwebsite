@@ -22,10 +22,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   PenLine, Undo2, Loader2, Play, Pause, ChevronLeft, ChevronRight, Download, Film, ImageIcon, ZoomIn, ZoomOut, Maximize,
   Waves, MapPin, ChevronDown, X, Layers, Star, Minus, Plus, Zap, Route, Grid3x3, Navigation, CloudSun, Cloud,
-  Map as MapIcon, CloudLightning, Gauge, Columns2, ArrowLeftRight, TriangleAlert, Clapperboard, Snowflake, Ratio, ChevronsLeft, ChevronsRight, Link2, Share2,
+  Map as MapIcon, CloudLightning, Gauge, Columns2, ArrowLeftRight, TriangleAlert, Clapperboard, Snowflake, Ratio, ChevronsLeft, ChevronsRight, Link2, Share2, Hash,
 } from 'lucide-react';
 import {
-  API, NX, NY, REGIONS, MAP_STYLES, FONT, scaleFor, loadFrame, framePool, runTag, fieldLayer, frameContours, drawScene,
+  API, NX, NY, REGIONS, MAP_STYLES, FONT, scaleFor, loadFrame, framePool, preloadFrames, runTag, fieldLayer, frameContours, drawScene,
   realtimeBasemap, fmtValue, download, makeGif, makeVideo, canMakeVideo, probFrame, loadLive, loadRoads, loadObserved, WX_NAMES, sampleFrame,
   lonLatToGrid, STRIKE_STYLE, GRID, setGrid, staticUrl, pressureLines, pressureCentres, splitFrame, drawPanes, withGrid, viewOnGrid, WARN_COLOURS, diffScaleKey,
   coversMap, SEE_THROUGH, setPalette, scaleSwatch, radarTypeOf, RADAR_FAMILIES,
@@ -527,7 +527,10 @@ const loadImage = (src) => (imgCache[src] ||= new Promise((res, rej) => { const 
    with white type (STRATA's chipOn). The same values reach the CSS of the layer picker and the
    timeline as --md-* variables (components/modeldata/strata.css). ── */
 const BLUR = { backdropFilter: 'blur(20px) saturate(165%)', WebkitBackdropFilter: 'blur(20px) saturate(165%)' };
-function mkTheme(light) {
+/* 3 Dec 2026, at the user's request ("free flowing, no capsules or anything"): on computers and tablets the page is
+   flat. The bars are plain strips across the top and the foot of the map, the map runs edge to edge between them,
+   the modes are tabs, and nothing is a pill: `flat` themes carry that (phones keep the app's glass). */
+function mkTheme(light, flat = false) {
   const glass = light ? {
     ...BLUR,
     background: 'rgba(250,252,255,0.9)',
@@ -542,12 +545,12 @@ function mkTheme(light) {
     color: '#F5F8FC',
   };
   const t = light ? {
-    light, glass, capsule: { ...glass, borderRadius: 999 }, ink: INK, ink2: 'rgba(11,26,49,0.62)', ink3: 'rgba(11,26,49,0.84)', faint: 'rgba(11,26,49,0.42)',
+    light, flat, glass, capsule: { ...glass, borderRadius: flat ? 10 : 999 }, ink: INK, ink2: 'rgba(11,26,49,0.62)', ink3: 'rgba(11,26,49,0.84)', faint: 'rgba(11,26,49,0.42)',
     track: 'rgba(11,26,49,0.055)', trackShadow: 'inset 0 0 0 1px rgba(11,26,49,0.06)', idle: 'rgba(11,26,49,0.05)',
     on: INK, onInk: '#FFFFFF', onShadow: '0 2px 6px rgba(11,26,49,0.25)',
     chip: 'rgba(11,26,49,0.055)', chipShadow: 'none', btn: 'rgba(11,26,49,0.08)', line: 'rgba(11,26,49,0.1)', accent: ACCENT,
   } : {
-    light, glass, capsule: { ...glass, borderRadius: 999 }, ink: '#F5F8FC', ink2: 'rgba(228,236,247,0.68)', ink3: 'rgba(236,242,250,0.88)', faint: 'rgba(228,236,247,0.44)',
+    light, flat, glass, capsule: { ...glass, borderRadius: flat ? 10 : 999 }, ink: '#F5F8FC', ink2: 'rgba(228,236,247,0.68)', ink3: 'rgba(236,242,250,0.88)', faint: 'rgba(228,236,247,0.44)',
     track: 'rgba(255,255,255,0.07)', trackShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)', idle: 'rgba(255,255,255,0.07)',
     on: '#F5F8FC', onInk: INK, onShadow: '0 2px 8px rgba(0,0,0,0.35)',
     chip: 'rgba(255,255,255,0.08)', chipShadow: 'none', btn: 'rgba(255,255,255,0.14)', line: 'rgba(255,255,255,0.12)', accent: '#4DA3FF',
@@ -562,21 +565,24 @@ function mkTheme(light) {
     '--md-solid': light ? '#F6F8FB' : '#0E1624',                   // phones' sheets: solid, no frosted glass
   };
   t.solid = t.vars['--md-solid'];
+  /* a bar of the flat page: a plain strip, no edge of its own but the hairline its place gives it */
+  t.strip = { ...BLUR, color: t.ink, background: light ? 'rgba(251,253,255,0.94)' : 'rgba(9,15,27,0.92)' };
+  t.rad = (n) => (flat ? Math.min(n, 12) : n);
   return t;
 }
-const THEMES = { dark: mkTheme(false), light: mkTheme(true) };
+const THEMES = { dark: mkTheme(false), light: mkTheme(true), darkFlat: mkTheme(false, true), lightFlat: mkTheme(true, true) };
 const ThemeCtx = React.createContext(THEMES.dark);
 
 function Seg({ items, value, onChange, small }) {
   const t = React.useContext(ThemeCtx);
   return (
-    <div style={{ display: 'inline-flex', padding: 3, gap: 2, borderRadius: 999, background: t.track, boxShadow: t.trackShadow }}>
+    <div style={{ display: 'inline-flex', padding: t.flat ? 2 : 3, gap: 2, borderRadius: t.flat ? 8 : 999, background: t.track, boxShadow: t.trackShadow }}>
       {items.map(([k, label, tip]) => {
         const on = k === value;
         return (
           <button key={k} onClick={() => onChange(k)} title={tip} aria-pressed={on} style={{
             border: 'none', cursor: 'pointer', fontFamily: FONT, fontSize: small ? 11.5 : 12.5, fontWeight: 650, letterSpacing: '-0.01em',
-            padding: small ? '5px 10px' : '6px 13px', borderRadius: 999, whiteSpace: 'nowrap', transition: 'all .18s ease',
+            padding: small ? '5px 10px' : '6px 13px', borderRadius: t.flat ? 6 : 999, whiteSpace: 'nowrap', transition: 'all .18s ease',
             color: on ? t.onInk : t.ink2, background: on ? t.on : 'transparent', boxShadow: on ? t.onShadow : 'none',
           }}>{label}</button>
         );
@@ -587,7 +593,10 @@ function Seg({ items, value, onChange, small }) {
 function IconBtn({ on, title, onClick, children, style }) {
   const t = React.useContext(ThemeCtx);
   return (
-    <button title={title} aria-label={title} onClick={onClick} style={{
+    <button title={title} aria-label={title} onClick={onClick} className={t.flat && !on ? 'md-ib' : undefined} style={t.flat ? {
+      border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center',
+      color: on ? t.accent : t.ink3, background: on ? t.vars['--md-accent-soft'] : undefined, ...style, ...(on ? null : { background: undefined, boxShadow: undefined }),
+    } : {
       border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: 999, display: 'grid', placeItems: 'center',
       color: on ? t.onInk : t.ink3, background: on ? t.on : t.idle, boxShadow: on ? t.onShadow : t.trackShadow, ...style,
     }}>{children}</button>
@@ -689,6 +698,8 @@ export default function ModelData() {
   const [smooth, setSmooth] = useState(prefs.smooth ?? true);
   const [showContours, setShowContours] = useState(prefs.showContours ?? true);
   const [showCities, setShowCities] = useState(prefs.showCities ?? true);
+  /* the layer's value beside each place's name (3 Dec 2026): on unless turned off */
+  const [showVals, setShowVals] = useState(prefs.showVals ?? true);
   const [showStar, setShowStar] = useState(!!prefs.showStar);
   const [showRoads, setShowRoads] = useState(!!prefs.showRoads);
   const [showGrid, setShowGrid] = useState(!!prefs.showGrid);
@@ -785,7 +796,16 @@ export default function ModelData() {
   /* The Light map (the STRATA look) is where everyone starts since the redesign of 15 Nov 2026: a choice
      saved before it (prefs without ui: 2, when Dark was the default) is put to Light once. */
   const [style, setStyle] = useState(prefs.ui === 2 && MAP_STYLES[prefs.style] ? prefs.style : 'light');
-  const T = THEMES[style === 'light' ? 'light' : 'dark'];
+  /* phone below 640 px wide, tablet to 1180 px, desktop beyond */
+  const [vw, setVw] = useState(() => (typeof window === 'undefined' ? 1400 : window.innerWidth));
+  useEffect(() => {
+    const on = () => setVw(window.innerWidth);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  /* computers and tablets: the flat page (plain bars, the map edge to edge); phones: the app's glass */
+  const flat = vw >= 640;
+  const T = THEMES[`${style === 'light' ? 'light' : 'dark'}${flat ? 'Flat' : ''}`];
   /* the colour scales for the map's tone (cloud as a grey veil on the light map), set during render
      like the palette, so the layers made below already use them; put back when the page closes */
   setTone(MAP_STYLES[style]?.glass === 'light' ? 'light' : 'dark');
@@ -856,13 +876,6 @@ export default function ModelData() {
     setPin(null);
   }
   const statics = staticsBy[gridName] || null;
-  /* phone below 640 px wide, tablet to 1180 px, desktop beyond */
-  const [vw, setVw] = useState(() => (typeof window === 'undefined' ? 1400 : window.innerWidth));
-  useEffect(() => {
-    const on = () => setVw(window.innerWidth);
-    window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
-  }, []);
   const layout = vw < 640 ? 'phone' : vw < 1180 ? 'tablet' : 'desktop';
   /* a tablet under 1000 px wide: too narrow for the load count and the word Download beside the timeline */
   const tightBar = layout === 'tablet' && vw < 1000;
@@ -877,9 +890,9 @@ export default function ModelData() {
   useEffect(() => {
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify({ ui: 2, mode, modelId, varKey, liveKey, obsKey, style, frameKey, speed, smooth, showContours,
-        showCities, showStar, showRoads, showGrid, showArrows, showWx, showClouds, showLightning, strikeStyle, ov, sn, msl, wn, cmp, extras: extrasBy, layerAlpha, palette, simple }));
+        showCities, showVals, showStar, showRoads, showGrid, showArrows, showWx, showClouds, showLightning, strikeStyle, ov, sn, msl, wn, cmp, extras: extrasBy, layerAlpha, palette, simple }));
     } catch { /* private window: nothing to remember */ }
-  }, [simple, mode, modelId, varKey, liveKey, obsKey, style, frameKey, speed, smooth, showContours, showCities, showStar, showRoads, showGrid, showArrows, showWx, showClouds, showLightning, msl,
+  }, [simple, mode, modelId, varKey, liveKey, obsKey, style, frameKey, speed, smooth, showContours, showCities, showVals, showStar, showRoads, showGrid, showArrows, showWx, showClouds, showLightning, msl,
     strikeStyle, ov, sn, wn, cmp, extrasBy, layerAlpha, palette]);
 
   /* the overlay's runs (the last 48 hours), the newest Main Run chosen unless one already is */
@@ -1002,7 +1015,7 @@ export default function ModelData() {
      room the app keeps at the foot (--app-tabbar-space, components/app/app-tabbar.css). Measured while on show:
      the app keeps this page while another tab is open (App.jsx). */
   const [shellTop, setShellTop] = useState(0);
-  const shellH = phone ? `calc(100dvh - ${shellTop}px)` : `calc(100dvh - var(--app-tabbar-space, 56px) - ${shellTop}px)`;
+  const shellH = phone || vw >= 768 ? `calc(100dvh - ${shellTop}px)` : `calc(100dvh - var(--app-tabbar-space, 56px) - ${shellTop}px)`;
   const sidePanel = isObs && obsPanel && (layout === 'desktop' || (layout === 'tablet' && vw >= 1000));   // docked beside the frame
 
   useEffect(() => {
@@ -1191,6 +1204,43 @@ export default function ModelData() {
   }, [key]);                                              // the key names the run; run.run is read with it
   /* the run grew while its layer is open (the catalogue lists more of it): ask the server again, which tops it up */
   useEffect(() => { pollAgain.current?.(); }, [run?.steps?.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* The run's other layers, brought in ahead of anyone choosing them (lib/modelViewer preloadFrames): once the
+     layer on screen is all in, the ones the server has made, most-used first. Every made layer's hour on screen;
+     on a computer the six hours either side too for the first eight of them (a phone may be on mobile data: the
+     hour on screen of the first ten only, and nothing at all for a visitor who has asked for less data). The
+     picker marks the made ones, so it is plain which open at once. */
+  const [made, setMade] = useState({ run: null, layers: {} });
+  const allIn = !!key && status?.state === 'complete' && Object.keys(frames).length >= (status.done?.length || 1);
+  useEffect(() => {
+    if (!key || !allIn) return undefined;
+    const [m, rt, v] = key.split('/');
+    const ac = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const got = await fetch(`${API}/made/${m}/${rt}`, { signal: ac.signal }).then((r) => r.json());
+        const layers = got?.layers || {};
+        setMade({ run: `${m}/${rt}`, layers });
+        if (navigator.connection?.saveData) return;
+        const use = (k) => { const i = POPULAR.indexOf(k); return i < 0 ? 99 : i; };
+        const ready = Object.keys(layers).filter((k) => k !== v && layers[k].complete).sort((a, b) => use(a) - use(b));
+        const at = Math.max(0, wantStep.current || 0);
+        const near = [...(status.done || [])].sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
+        if (!near.length || !ready.length) return;
+        const small = window.innerWidth < 768;
+        const plan = ready.slice(0, small ? 10 : 40).map((k) => [k, [near[0]]]);
+        if (!small) for (const k of ready.slice(0, 8)) plan.push([k, near.slice(1, 13)]);
+        await preloadFrames(m, rt, plan, ac.signal);
+      } catch { /* the page moved on */ }
+    }, 700);
+    return () => { clearTimeout(t); ac.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, allIn]);
+  const readyLayers = useMemo(() => {
+    const out = new Set();
+    if (key && made.run === key.split('/').slice(0, 2).join('/')) for (const k in made.layers) if (made.layers[k].complete) out.add(k);
+    return out;
+  }, [made, key]);
 
   const liveSrc = isLive ? liveItem.src : null;
   const liveWant = useRef(new Set());
@@ -1466,10 +1516,13 @@ export default function ModelData() {
     if (!c || !st) return null;
     if (bleed) return { x: 0, y: 0, w: c.width, h: c.height };
     const dpr = c.width / Math.max(1, st.clientWidth);
-    const m = 12 * dpr;
+    /* the flat page (computers and tablets): the map fills the room between the bars; a graphic's shape (1:1, 16:9,
+       story) keeps a margin round it, as its frame is the picture that downloads */
+    const edge = flat && frameKey === 'screen';
+    const m = edge ? 0 : 12 * dpr;
     const room = barRoom();
-    const top = (room.top + 10) * dpr + m;
-    const bot = (room.bottom + 10) * dpr + m;
+    const top = (room.top + (edge ? 0 : 10)) * dpr + m;
+    const bot = (room.bottom + (edge ? 0 : 10)) * dpr + m;
     const side = sidePanel ? (OBS_PANEL_W + 20) * dpr : 0;           // the observed panel docks on the left
     const safe = { x: m + side, y: top, w: c.width - 2 * m - side, h: Math.max(80, c.height - top - bot) };
     const a = FRAMES[frameKey].a;
@@ -1477,7 +1530,7 @@ export default function ModelData() {
     const w = Math.min(safe.w, safe.h * a), h = w / a;
     return { x: safe.x + (safe.w - w) / 2, y: safe.y + (safe.h - h) / 2, w, h };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frameKey, size, sidePanel, bleed]);
+  }, [frameKey, size, sidePanel, bleed, flat]);
   /* where the bars sit over a bled frame, in canvas px: the words on the map keep clear of them */
   const bleedInset = useCallback(() => {
     const c = canvasRef.current, st = stageRef.current;
@@ -1853,6 +1906,7 @@ export default function ModelData() {
     const ext = day ? obsSummary[day]?.fields?.[obsKey] : null;
     return {
       style, basemap: basemapFor(raw, P.grid, ms), lines: st?.lines, cities: showCities || wxF ? st?.cities : null,
+      cityValues: showCities && showVals && !wxF && f?.q && !picture && !sc.code && !NO_COLOURS.has(P.scaleKey) ? { frame: f, unit: P.meta?.unit, floor: sc.floor } : null,
       data: underF ? fieldLayer(underF, P.underVar, smooth, C.colour, C.smooth, false) : fieldLayer(f, P.scaleKey, smooth, C.colour, C.smooth, RAINY.has(P.scaleKey)), smooth,
       dataAlpha: layerAlpha * veil(underF ? P.underVar : P.scaleKey) * (coversMap(P.scaleKey) && !picture && stacked.some((x) => x.place === 'under') ? 0.7 : 1), dataBlend: onEarth ? 'screen' : null,
       under: stacked.filter((x) => x.place === 'under'), over: stacked.filter((x) => x.place === 'over'),
@@ -1878,7 +1932,7 @@ export default function ModelData() {
       } : null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [disp, style, basemapFor, staticsBy, showCities, smooth, showContours, fontsOk, showStar, isObs, isLive, showLightning, strikes, showRoads, roadsBy, showGrid, obsSummary, obsKey,
+  }, [disp, style, basemapFor, staticsBy, showCities, showVals, smooth, showContours, fontsOk, showStar, isObs, isLive, showLightning, strikes, showRoads, roadsBy, showGrid, obsSummary, obsKey,
     obsStrikes, strikeStyle, riskFor, gridName, wn, warningsAt, msl, bump, calcTick, layerAlpha, palette, hlRings, drawing, drawLayer]);
   useEffect(() => { colourCache.current.clear(); contourCache.current.clear(); smoothCache.current.clear(); }, [thr, dir, scaleKey]);
   useEffect(() => { Object.values(cachesB).forEach((m) => m.clear()); }, [cachesB, dataB?.key, thr, dir, scaleB]);
@@ -1999,7 +2053,8 @@ export default function ModelData() {
         withGrid(p.grid, () => drawScene(ctx, p.rect, p.view, { ...p.L, ...plain }, { clip, coarse: true, cache: true, u: S.u }));
       });
     } else if (!ins) drawScene(ctx, R, view, { ...L, ...plain }, { clip: full, coarse: true, cache: true });
-    const r = ins ? 0 : 18 * (c.width / Math.max(1, stageRef.current.clientWidth));
+    const edge = flat && frameKey === 'screen';
+    const r = ins || edge ? 0 : 18 * (c.width / Math.max(1, stageRef.current.clientWidth));
     if (!ins) {
       ctx.save();
       // beyond the frame: frosted on the light map, dimmed on the dark ones
@@ -2013,7 +2068,7 @@ export default function ModelData() {
     if (S) drawPanes(ctx, R, S, { round: r, cache: true, interacting });
     else drawScene(ctx, R, view, { ...L, interacting }, ins ? { cache: true } : { round: r, cache: true });
     ctx.save();
-    if (!ins) {
+    if (!ins && !edge) {
       ctx.strokeStyle = T.light ? 'rgba(11,26,49,0.14)' : 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -2441,7 +2496,9 @@ export default function ModelData() {
   const pending = key && status && status.state !== 'complete' ? Math.max(0, steps.length - loadedCount) : 0;
   /* a new set of steps starts the export range afresh */
   useEffect(() => { setExp((e) => (e.from || e.to != null ? { ...e, from: 0, to: null } : e)); }, [mode, key, liveSrc, obsKey]);
-  const sel = { ...T.glass, appearance: 'none', borderRadius: 999, padding: '7px 30px 7px 12px', fontSize: 12.5, fontWeight: 600, fontFamily: FONT, cursor: 'pointer', color: T.ink, background: T.track, boxShadow: T.trackShadow };
+  /* what holds a bar's controls together: a capsule on phones, nothing on the flat page (the bar is a strip) */
+  const pill = flat ? { color: T.ink } : T.capsule;
+  const sel = { ...T.glass, appearance: 'none', borderRadius: flat ? 8 : 999, padding: '7px 30px 7px 12px', fontSize: 12.5, fontWeight: 600, fontFamily: FONT, cursor: 'pointer', color: T.ink, background: T.track, boxShadow: T.trackShadow };
   /* loading notices: under the top bar, or (phones and tablets, where that is the title card) above the bottom bar */
   const room = barRoom();
   const topH = (room.top || 56) + 8, botH = (room.bottom || 66) + 8;
@@ -2533,7 +2590,14 @@ export default function ModelData() {
       <ChevronDown style={{ width: 16, height: 16, opacity: 0.7, flexShrink: 0, transform: varOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
     </button>
   );
-  const modeSeg = <Seg items={MODE_INFO} value={mode} onChange={setModeTo} />;
+  /* the modes: tabs along the bar on the flat page, each underlined when it is the one on show */
+  const modeSeg = flat ? (
+    <div className="md-tabs" role="tablist" aria-label="View">
+      {MODE_INFO.map(([k, label, tip]) => (
+        <button key={k} type="button" role="tab" className="md-tab" aria-selected={k === mode} aria-pressed={k === mode} title={tip} onClick={() => setModeTo(k)}>{label}</button>
+      ))}
+    </div>
+  ) : <Seg items={MODE_INFO} value={mode} onChange={setModeTo} />;
   const modeBtn = (
     <button onClick={() => openPanel('mode')} aria-label="Change view" style={{ ...sel, padding: '0 10px 0 13px', height: 42, display: 'flex', alignItems: 'center', gap: 4, fontWeight: 800,
       flexShrink: 0, background: modeOpen ? T.btn : sel.background }}>
@@ -2784,6 +2848,7 @@ export default function ModelData() {
   const layerRows = (
     <div style={{ display: 'grid', gap: 1 }}>
       <LayerRow icon={<MapPin size={14} />} label="Places" note={wxOn ? 'shown with the weather symbols' : 'more towns and villages as you zoom in (GeoNames)'} on={showCities || wxOn} locked={wxOn} onClick={() => setShowCities((x) => !x)} />
+      <LayerRow icon={<Hash size={14} />} label="Values at places" note="the number beside each name: what the colours say there" on={showVals && (showCities || wxOn) && !wxOn} locked={!showCities || wxOn} onClick={() => setShowVals((x) => !x)} />
       {canWx && <LayerRow icon={<CloudSun size={14} />} label="Weather symbols" note={ownWx ? 'part of this layer' : 'above the places; sun or moon by the real sun'} on={wxOn} locked={ownWx} onClick={() => setShowWx((x) => !x)} />}
       {canArrows && <LayerRow icon={<Navigation size={14} />} label="Wind arrows" note={ownArrows ? 'part of this layer' : 'the way the wind is blowing'} on={arrowsOn} locked={ownArrows} onClick={() => setShowArrows((x) => !x)} />}
       {canMsl && <LayerRow icon={<Gauge size={14} />} label="Sea-level pressure" note={ownMsl ? 'this layer: its isobars, highs and lows' : 'isobars, highs and lows over the layer'} on={mslOn} locked={ownMsl} onClick={() => setMslK('on', !msl.on)} />}
@@ -3122,6 +3187,7 @@ export default function ModelData() {
       modelAbout={model && MODEL_ABOUT[model.id] ? { name: SHORT_NAMES[model.id] || model.label, text: `${MODEL_ABOUT[model.id]}${nr ? ` ${nr.long}` : ''}` } : null}
       favs={favLayers} onFav={(k) => updFavs((f) => toggleLayer(f, `${mode}:${k}`))}
       onPick={pickVar} onClose={closePanels} layout={layout} style={pos} query={q} setQuery={setQ} note={pickerNote} extra={extra}
+      ready={isObs || isLive || isProb || timeSteps ? null : readyLayers}
       title={isObs ? 'Observed' : isLive ? 'Live' : isProb ? 'Chances' : 'Layers'}
       subtitle={!model ? '' : isProb ? `${model.label} · ${model.members} members` : timeSteps ? chipSub
         : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''} · ${browserItems.length} layers`} />
@@ -3387,7 +3453,7 @@ export default function ModelData() {
     const swatch = <span style={{ width: 12, height: 12, borderRadius: 3, flexShrink: 0, background: 'rgba(34,197,94,0.3)', boxShadow: 'inset 0 0 0 2px #16a34a' }} />;
     /* at the top on the right, under the run's badge: the key sits bottom left and the pin card bottom right */
     return (
-      <div style={{ ...T.glass, borderRadius: 18, position: 'absolute', top: topH + (narrow ? 4 : 40), zIndex: 4, padding: '9px 10px 10px 12px', display: 'grid', gap: 3,
+      <div style={{ ...T.glass, borderRadius: T.rad(18), position: 'absolute', top: topH + (narrow ? 4 : 40), zIndex: 4, padding: '9px 10px 10px 12px', display: 'grid', gap: 3,
         ...(narrow ? { left: 10, right: 10, maxWidth: 520, margin: '0 auto' } : { right: 62, width: 330 }) }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {swatch}
@@ -3520,7 +3586,7 @@ export default function ModelData() {
     const [plon, plat] = projection(gridName).fromGrid(pin.gx, pin.gy);
     const savedAt = favs.places.findIndex((p) => Math.hypot(p.lon - plon, p.lat - plat) <= 0.01);
     return (
-      <div style={{ ...T.glass, borderRadius: 20, position: 'absolute', bottom: botH, zIndex: 4, padding: '10px 12px 12px', display: 'grid', gap: 6,
+      <div style={{ ...T.glass, borderRadius: T.rad(20), position: 'absolute', bottom: botH, zIndex: 4, padding: '10px 12px 12px', display: 'grid', gap: 6,
         ...(narrow ? { left: 10, right: 10, maxWidth: 520, margin: '0 auto' } : { right: 10, width: 300 }) }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <MapPin size={14} style={{ color: '#ffd23f', flexShrink: 0 }} />
@@ -3578,7 +3644,7 @@ export default function ModelData() {
 
   /* a card floating over the map (desktops and tablets) */
   const card = (title, note, onClose, body, pos) => (
-    <div role="dialog" aria-label={title} style={{ ...T.glass, borderRadius: 22, position: 'absolute', zIndex: 6, padding: '10px 12px 12px', overflowY: 'auto', overflowX: 'hidden',
+    <div role="dialog" aria-label={title} style={{ ...T.glass, borderRadius: T.rad(22), position: 'absolute', zIndex: 6, padding: '10px 12px 12px', overflowY: 'auto', overflowX: 'hidden',
       scrollbarWidth: 'thin', scrollbarColor: `${T.line} transparent`, maxHeight: `calc(100% - ${topH + botH + 10}px)`, ...pos }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 0 8px 4px' }}>
         <span style={{ flex: 1, fontSize: 12.5, fontWeight: 800 }}>{title}</span>
@@ -3589,7 +3655,7 @@ export default function ModelData() {
     </div>
   );
   const probBar = isProb && cat && (
-    <div style={{ ...T.capsule, padding: '5px 12px 5px 5px', display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'auto', flexBasis: '100%', maxWidth: 680 }}>
+    <div style={{ ...pill, padding: flat ? '2px 4px 8px' : '5px 12px 5px 5px', display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'auto', flexBasis: '100%', maxWidth: 680 }}>
       <Seg small items={[['above', phone ? '≥' : '≥ above'], ['below', phone ? '≤' : '≤ below']]} value={dir} onChange={setDir} />
       <input type="range" className="md-thr" min={Math.min(preset.min, thr)} max={Math.max(preset.max, thr)} step={preset.step} value={thr}
         onChange={(e) => setThr(Number(e.target.value))} style={{ flex: 1, minWidth: 60, accentColor: T.light ? '#1f6fe0' : '#7cc8ff' }} aria-label="Threshold" />
@@ -3691,7 +3757,7 @@ export default function ModelData() {
 
   return (
     <ThemeCtx.Provider value={T}>
-    <div ref={shellRef} className={`md-strata${phone ? ' is-phone' : ''}`} style={{ ...T.vars, height: shellH, marginBottom: phone ? 'calc(-1 * var(--app-tabbar-space, 0px))' : undefined,
+    <div ref={shellRef} className={`md-strata${phone ? ' is-phone' : ''}${flat ? ' md-flat' : ''}`} style={{ ...T.vars, height: shellH, marginBottom: phone ? 'calc(-1 * var(--app-tabbar-space, 0px))' : undefined,
       position: 'relative', overflow: 'hidden', fontFamily: FONT, color: T.ink,
       background: T.light ? 'radial-gradient(120% 80% at 50% 0%, #e9f0f7 0%, #c9d8e7 60%, #b3c7dc 100%)' : 'radial-gradient(120% 80% at 50% 0%, #142238 0%, #070c16 60%, #04070d 100%)' }}>
       <div ref={stageRef} style={{ position: 'absolute', inset: 0 }}>
@@ -3701,14 +3767,17 @@ export default function ModelData() {
       </div>
 
       {/* top bar */}
-      <div ref={topRef} style={{ position: 'absolute', top: phone ? 'calc(env(safe-area-inset-top, 0px) + 8px)' : 10, left: phone ? 8 : 10, right: phone ? 8 : 10,
+      <div ref={topRef} style={flat ? { ...T.strip, position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, padding: '0 12px', borderBottom: `1px solid ${T.line}`,
+        display: 'flex', flexWrap: 'wrap', columnGap: 6, rowGap: 0, alignItems: 'center' }
+        : { position: 'absolute', top: phone ? 'calc(env(safe-area-inset-top, 0px) + 8px)' : 10, left: phone ? 8 : 10, right: phone ? 8 : 10,
         display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', pointerEvents: 'none' }}>
         {layout === 'desktop' ? (
           <>
-            <div className="md-noscroll" style={{ ...T.capsule, padding: 5, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', minWidth: 0, maxWidth: '100%', pointerEvents: 'auto' }}>
+            <div className="md-noscroll" style={{ ...pill, padding: flat ? 0 : 5, display: 'flex', alignItems: 'center', gap: flat ? 2 : 6, flexWrap: 'nowrap', overflowX: 'auto', minWidth: 0, maxWidth: '100%', pointerEvents: 'auto' }}>
               {cat ? (
                 <>
                   {modeSeg}
+                  {flat && !isLong && <span className="md-sep" aria-hidden="true" />}
                   {!isLong && (isObs
                     ? statusField('Archive', chipSub)
                     : isLive
@@ -3726,10 +3795,10 @@ export default function ModelData() {
               )}
             </div>
             <div style={{ flex: 1 }} />
-            {!isLong && <div style={{ ...T.capsule, padding: 7, display: 'flex', alignItems: 'center', gap: 6, pointerEvents: 'auto', flexShrink: 0 }}>{compareBtn}{layersBtn}</div>}
+            {!isLong && <div style={{ ...pill, padding: flat ? 0 : 7, display: 'flex', alignItems: 'center', gap: flat ? 2 : 6, pointerEvents: 'auto', flexShrink: 0 }}>{compareBtn}{layersBtn}</div>}
           </>
         ) : (
-          <div style={{ ...T.capsule, padding: phone ? 4 : 5, display: 'flex', alignItems: 'center', gap: phone ? 6 : 6, pointerEvents: 'auto', flex: 1, minWidth: 0 }}>
+          <div style={{ ...pill, padding: flat ? '5px 0' : phone ? 4 : 5, display: 'flex', alignItems: 'center', gap: phone ? 6 : 6, pointerEvents: 'auto', flex: 1, minWidth: 0 }}>
             {phone ? modeBtn : modeSeg}
             {!isLong && dataChip}
             {!phone && !isLong && compareBtn}
@@ -3739,9 +3808,9 @@ export default function ModelData() {
         {probBar}
         {/* Simple mode: questions to start with, as a row of the top bar (so the map starts below them) */}
         {simple && !isLong && !isLive && !isObs && !isProb && cat && (
-          <div className="md-noscroll" style={{ flexBasis: '100%', display: 'flex', gap: 6, overflowX: 'auto', pointerEvents: 'auto' }}>
+          <div className="md-noscroll" style={{ flexBasis: '100%', display: 'flex', gap: 6, overflowX: 'auto', pointerEvents: 'auto', padding: flat ? '0 0 6px' : 0 }}>
             {QUESTIONS.map((qn) => (
-              <button key={qn.key} type="button" className="md-act" onClick={() => ask(qn)} style={{ flexShrink: 0, ...T.capsule, padding: '7px 13px', fontWeight: 700 }}>{qn.label}</button>
+              <button key={qn.key} type="button" className="md-act" onClick={() => ask(qn)} style={flat ? { flexShrink: 0, fontWeight: 700 } : { flexShrink: 0, ...T.capsule, padding: '7px 13px', fontWeight: 700 }}>{qn.label}</button>
             ))}
           </div>
         )}
@@ -3764,7 +3833,9 @@ export default function ModelData() {
 
       {/* desktop: zoom buttons and regions (phones and tablets pinch, and have Regions on the bottom bar) */}
       {layout === 'desktop' && !isLong && (
-        <div style={{ ...T.capsule, position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', padding: 5, display: 'flex', flexDirection: 'column', gap: 5 }}>
+        <div style={flat ? { ...T.strip, position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)', padding: '6px 5px', display: 'flex', flexDirection: 'column', gap: 3,
+          borderRadius: '10px 0 0 10px', border: `1px solid ${T.line}`, borderRight: 'none' }
+          : { ...T.capsule, position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', padding: 5, display: 'flex', flexDirection: 'column', gap: 5 }}>
           <IconBtn title="Zoom in (+)" onClick={() => zoomBy(1.35)}><ZoomIn size={15} /></IconBtn>
           <IconBtn title="Zoom out (−)" onClick={() => zoomBy(1 / 1.35)}><ZoomOut size={15} /></IconBtn>
           <IconBtn title="UK & Ireland" onClick={() => fit(REGIONS.uk.box)}><Maximize size={14} /></IconBtn>
@@ -3774,7 +3845,7 @@ export default function ModelData() {
         </div>
       )}
       {layout === 'desktop' && regionsOpen && (
-        <div style={{ ...T.glass, borderRadius: 18, position: 'absolute', right: 58, top: '50%', transform: 'translateY(-50%)', padding: 10, zIndex: 6, width: 290, display: 'flex' }}>{regionList}</div>
+        <div style={{ ...T.glass, borderRadius: T.rad(18), position: 'absolute', right: flat ? 50 : 58, top: '50%', transform: 'translateY(-50%)', padding: 10, zIndex: 6, width: 290, display: 'flex' }}>{regionList}</div>
       )}
 
       {hover && layout === 'desktop' && (
@@ -3888,7 +3959,7 @@ export default function ModelData() {
 
       {/* bottom bar */}
       {isLong ? null : layout === 'desktop' ? (
-        <div ref={botRef} style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 10, width: 'min(1180px, calc(100% - 20px))', padding: 5, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div ref={botRef} style={{ ...T.strip, position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 2, padding: '6px 14px', borderTop: `1px solid ${T.line}`, display: 'flex', alignItems: 'center', gap: 4 }}>
           <IconBtn title="Back a day (Shift+←)" onClick={() => stepDay(-1)} style={{ flexShrink: 0 }}><ChevronsLeft size={16} /></IconBtn>
           <IconBtn title="Previous step (←)" onClick={stepBack} style={{ flexShrink: 0 }}><ChevronLeft size={16} /></IconBtn>
           {playBtn}
@@ -3909,7 +3980,7 @@ export default function ModelData() {
           </button>
         </div>
       ) : layout === 'tablet' ? (
-        <div ref={botRef} style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 10, width: 'calc(100% - 20px)', maxWidth: 1060, padding: 5, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div ref={botRef} style={{ ...T.strip, position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 2, padding: '5px 10px', borderTop: `1px solid ${T.line}`, display: 'flex', alignItems: 'center', gap: 4 }}>
           <IconBtn title="Back a day" onClick={() => stepDay(-1)} style={{ width: 34, height: 34, flexShrink: 0 }}><ChevronsLeft size={16} /></IconBtn>
           <IconBtn title="Previous step" onClick={stepBack} style={{ width: 38, height: 38, flexShrink: 0 }}><ChevronLeft size={17} /></IconBtn>
           {playBtn}

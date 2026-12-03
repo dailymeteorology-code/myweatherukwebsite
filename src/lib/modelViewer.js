@@ -176,9 +176,16 @@ const RAIN = [[0.1, '#a9d8f7', 150], [0.5, '#5aa7e8', 200], [1, '#2f6fd4', 215],
   [8, '#efd23a', 235], [16, '#f08b2c', 240], [32, '#dc3a3a', 245], [64, '#a52284', 250], [100, '#f2e6ff', 255]];
 const TOTAL = [[1, '#a9d8f7', 140], [2, '#5aa7e8', 190], [5, '#2f6fd4', 210], [10, '#1d9f8e', 220], [15, '#6cc04a', 228],
   [20, '#efd23a', 235], [30, '#f08b2c', 240], [50, '#dc3a3a', 245], [75, '#a52284', 250], [100, '#5b2a86', 250], [200, '#f2e6ff', 255]];
-const TEMP = [[-25, '#2b1450'], [-15, '#3b2a8f'], [-8, '#3d5fd0'], [-3, '#3d93d8'], [0, '#7fd0e6'], [3, '#9fdfc6'],
-  [6, '#b9e59a'], [10, '#e4e581'], [14, '#f4c45e'], [18, '#f19a48'], [22, '#e6683a'], [26, '#d03b34'], [30, '#a3163c'],
-  [35, '#6b0b33'], [42, '#f5d0e6']].map(([v, c]) => [v, c, 228]);
+/* Temperature (3 Dec 2026, at the user's request: "make the colours ... much much better"): full-strength colours
+   with a new hue every few degrees through the range the UK lives in, so a frosty glen, a mild coast and a warm
+   city read apart at a glance: violet and indigo below -7, blues to freezing, cyan and teal to 4, greens to 10,
+   yellow at 14, orange at 18, reds from 22, crimson to purple beyond 28. The pastel mid-tones it replaces turned
+   a whole winter map one pale blue-green. */
+const TEMP_RICH = [[-30, '#2B0A4F'], [-20, '#4A1A8C'], [-15, '#5A2FC4'], [-10, '#4646DE'], [-7, '#2F5FE6'], [-4, '#1F7FEA'],
+  [-2, '#1E9BEB'], [0, '#22B5E6'], [2, '#27C9D2'], [4, '#22C3A4'], [6, '#27B872'], [8, '#55BF45'], [10, '#93CB2E'],
+  [12, '#CDD625'], [14, '#F2D21F'], [16, '#F9B41F'], [18, '#F8941F'], [20, '#F3721F'], [22, '#EB5422'], [25, '#DD3528'],
+  [28, '#C61F3F'], [32, '#A5176A'], [36, '#7D1583'], [40, '#521066']];
+const TEMP = TEMP_RICH.map(([v, c]) => [v, c, 232]);
 const WIND = [[5, '#1f4e79', 0], [10, '#2a8c99', 150], [20, '#3fb07a', 185], [30, '#a6cf3e', 200], [40, '#f2cf3a', 215],
   [50, '#f29233', 225], [60, '#e2523a', 235], [70, '#c2245a', 240], [85, '#8b2fb8', 245], [100, '#e9d7ff', 250]];
 const CLOUD = [[5, '#ffffff', 0], [25, '#e9eef5', 70], [50, '#f4f7fb', 130], [75, '#fbfcfe', 185], [100, '#ffffff', 225]];
@@ -525,15 +532,12 @@ const LIGHT_SCALES = {
    core/tokens PALETTES.temperature): blues, teals and greens through the UK's usual 0-15 °C, where the
    dark map's pale mid-tones wash out on light land. Layers that shift the scale (850 hPa, 500 hPa…)
    keep their shift. */
-const TEMP_MWUK = [[-20, '#1B1447'], [-14, '#2C2276'], [-9, '#3B34A6'], [-5, '#3F55C9'], [-2, '#3F78DA'],
-  [0, '#3C99E0'], [3, '#39B6DA'], [6, '#43CBC4'], [9, '#74D7AE'], [12, '#B5DE95'],
-  [14, '#DDE08A'], [16, '#F4D27A'], [18, '#F8B864'], [20, '#F59A52'], [22, '#EE7A47'],
-  [25, '#E25A45'], [28, '#CC3D52'], [32, '#A82A68'], [36, '#7D1E73'], [40, '#521660']];
+const TEMP_MWUK = TEMP_RICH;                                  // the same colours on the light map, drawn solid (3 Dec 2026)
 for (const [k, sc] of Object.entries(SCALES)) {
   const s = sc.stops;
   if (LIGHT_SCALES[k] || !Array.isArray(s) || s.length !== TEMP.length || s.some((x, i) => x[1] !== TEMP[i][1])) continue;
   const m = (s[1][0] - s[0][0]) / (TEMP[1][0] - TEMP[0][0]), o = s[0][0] - m * TEMP[0][0];
-  LIGHT_SCALES[k] = { ...sc, stops: TEMP_MWUK.map(([v, c]) => [v * m + o, c, 240]) };
+  LIGHT_SCALES[k] = { ...sc, stops: TEMP_MWUK.map(([v, c]) => [v * m + o, c, 246]) };
 }
 for (const [k, band] of Object.entries(BANDS)) { SCALES[k].band = band; if (LIGHT_SCALES[k]) LIGHT_SCALES[k].band = band; }
 
@@ -666,8 +670,29 @@ function decodeTable(h) {
   return t;
 }
 
+export const frameUrl = (model, runTag, v, step) => `${API}/frames/${model}/${runTag}/${v}/${step}?v=${FRAME_V}${VAR_V[v] ? `.${VAR_V[v]}` : ''}${MODEL_V[model] ? `.m${MODEL_V[model]}` : ''}`;
+
+/** Layers brought in ahead of anyone choosing them (3 Dec 2026, "each variable should be pre loaded"). Once the
+    layer on screen is all in, the page asks which of the run's other layers the server has made (asking starts
+    nothing there) and fetches their frames quietly, two at a time: the hour on screen for each of them, most-used
+    first, then the hours either side for the first few. A frame never changes, so the browser keeps it, and
+    choosing that layer then draws from the browser's own copy instead of waiting on the network. `plan` is
+    [[layer, [steps]], ...] in the order wanted. Stops when `signal` does. */
+export async function preloadFrames(model, runTag, plan, signal) {
+  const urls = [];
+  for (const [v, steps] of plan) for (const s of steps) urls.push(frameUrl(model, runTag, v, s));
+  let i = 0;
+  const lane = async () => {
+    while (i < urls.length && !signal.aborted) {
+      const u = urls[i++];
+      try { const r = await fetch(u, { signal, priority: 'low' }); await r.arrayBuffer(); } catch { /* one that is not there yet, or the page moved on */ }
+    }
+  };
+  await Promise.all([lane(), lane()]);
+}
+
 export async function loadFrame(model, runTag, v, step, signal) {
-  const r = await fetch(`${API}/frames/${model}/${runTag}/${v}/${step}?v=${FRAME_V}${VAR_V[v] ? `.${VAR_V[v]}` : ''}${MODEL_V[model] ? `.m${MODEL_V[model]}` : ''}`, { signal });
+  const r = await fetch(frameUrl(model, runTag, v, step), { signal });
   if (!r.ok) throw new Error(`frame ${step}: ${r.status}`);
   const buf = await r.arrayBuffer();
   const n = new DataView(buf).getUint32(0, true);
@@ -1574,7 +1599,7 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
   const Hl = L.highlight;
   if (G?.frame || A?.frame || K?.areas?.length || Wn?.areas?.length || L.strikes?.length || labels || P || L.cities || T || Hl?.rings?.length) {
     layer('over', [G?.frame, G?.varKey, G?.unit, A?.frame, K?.areas, K?.alpha, Wn?.areas, Wn?.alpha, Wn?.look, Wn?.labels, L.strikes, L.strikesDaily, L.strikeStyle, labels, Hl?.rings,
-      P?.lines, P?.list, P?.symbols, P?.centres, L.cities, Wx?.frame, Wx?.utcMs, T?.frame, T?.unit, T?.floor,
+      P?.lines, P?.list, P?.symbols, P?.centres, L.cities, L.cityValues?.frame, L.cityValues?.unit, Wx?.frame, Wx?.utcMs, T?.frame, T?.unit, T?.floor,
       T?.at?.gx, T?.at?.gy, T?.at?.v, T?.at?.place, !!L.chrome, L.chrome?.sub ? 1 : 0, (L.chrome?.extras || []).length, L.chrome?.brand, L.chrome?.time, L.chrome?.head, L.chrome?.inset?.top, L.chrome?.inset?.bottom, L.style, KEY_SCALE, KEY_FADE], (c) => {
       if (G?.frame) drawValueGrid(c, G, X, Y, ...box, s, u, st);
       if (A?.frame) drawArrows(c, A, X, Y, ...box, s, u, st);
@@ -1584,7 +1609,7 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
       if (L.strikes?.length) drawStrikes(c, L.strikes, X, Y, u, L.strikesDaily, L.strikeStyle);
       if (labels) drawContourLabels(c, labels, X, Y, rect, u, st);
       if (P) drawPressure(c, P, X, Y, rect, u, st);
-      if (L.cities) drawCities(c, L.cities, X, Y, rect, zk, u, st, L.chrome ? chromeTop(rect, u, L.chrome) : rect.y, L.chrome ? chromeFoot(u, L.chrome) : 0, Wx);
+      if (L.cities) drawCities(c, L.cities, X, Y, rect, zk, u, st, L.chrome ? chromeTop(rect, u, L.chrome) : rect.y, L.chrome ? chromeFoot(u, L.chrome) : 0, Wx, L.cityValues);
       if (Wn?.areas?.length && Wn.labels) drawWarningLabels(c, Wn, X, Y, rect, u);
       if (T) {
         /* the highest value in view, kept clear of the title card and the key */
@@ -2354,7 +2379,15 @@ function wxBadge(ctx, code, cx, cy, r, night, u) {
   else drawWxIcon(ctx, code, cx, cy, r * 0.82, night, u);
 }
 
-function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx) {
+/* a value beside a place's name, short enough to read in passing: "8°", "62%", "34", "1.2" (the key says the unit) */
+function placeValue(v, unit) {
+  if (!Number.isFinite(v)) return '';
+  if (unit === '°C' || unit === '°') return `${Math.round(v) === 0 ? 0 : Math.round(v)}°`;
+  if (unit === '%') return `${Math.round(v)}%`;
+  const a = Math.abs(v);
+  return a >= 10 ? String(Math.round(v)) : a >= 1 ? v.toFixed(1).replace(/\.0$/, '') : a >= 0.05 ? v.toFixed(1) : '';
+}
+function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx, vals) {
   /* by map scale (cellPx is screen px per 2 km on either grid), then the bigger places first
      and no label over another: the wide map has far more places than fit when zoomed out */
   const th = themeOf(st);
@@ -2371,7 +2404,14 @@ function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx) {
     const x = X(c.x), y = Y(c.y), big = c.rank === 1, minor = c.rank >= 4;
     if (x < R.x || x > R.x + R.w || y < R.y || y > R.y + R.h) continue;
     ctx.font = big ? `650 ${20 * u}px ${FONT}` : minor ? `${c.rank >= 7 ? 550 : 600} ${(c.rank >= 7 ? 15.5 : 17) * u}px ${FONT}` : `600 ${18.5 * u}px ${FONT}`;
-    const tw = ctx.measureText(c.name).width;
+    /* the layer's value here, after the name (3 Dec 2026): what the colours say, as a number */
+    let val = '';
+    if (vals?.frame && c.rank <= 6) {
+      const v = sampleFrame(vals.frame, c.x, c.y);
+      if (Number.isFinite(v) && (vals.floor == null || v >= vals.floor)) val = placeValue(v, vals.unit);
+    }
+    const nameW = ctx.measureText(c.name).width;
+    const tw = nameW + (val ? 7 * u + ctx.measureText(val).width * 1.12 : 0);
     if (x < R.x + 12 * u || y < top + (wx?.frame ? 52 : 16) * u || x + 14 * u + tw > R.x + R.w - 12 * u || y > R.y + R.h - footer) continue;
     const box = [x - 8 * u, y - (wx?.frame ? 50 : 14) * u, x + 16 * u + tw, y + 14 * u];
     if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
@@ -2385,6 +2425,12 @@ function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx) {
     ctx.beginPath(); ctx.arc(x, y, 5.6 * u * dot, 0, Math.PI * 2); ctx.fillStyle = th.halo; ctx.fill();
     ctx.beginPath(); ctx.arc(x, y, 3.3 * u * dot, 0, Math.PI * 2); ctx.fillStyle = th.ink; ctx.fill();
     inkText(ctx, c.name, x + 11 * u * dot, y + 0.5 * u, c.rank >= 7 ? th.sub : th.ink, th.halo, 4.6 * u);
+    if (val) {
+      const fnt = ctx.font;
+      ctx.font = fnt.replace(/^\d+/, '800');
+      inkText(ctx, val, x + 11 * u * dot + nameW + 7 * u, y + 0.5 * u, th.ink, th.halo, 4.6 * u);
+      ctx.font = fnt;
+    }
   }
   ctx.textBaseline = 'alphabetic';
 }

@@ -21,6 +21,7 @@ import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { resolveEnsPython } from './pastFuture/index.js';
 import { FROST_RUNS } from './tcmFrost.js';
@@ -136,14 +137,22 @@ const running = new Map();            // key -> { worker, prefetch, killed, star
 const queue = [];                     // [{key, args, prefetch, rank, seq, at}]
 let seq = 0;
 /* the order jobs start in, within a lane: someone waiting first, then the Location page's, then the
-   warming, newest run first, the much-used layers before the popular ones before the rest (MWUK's own
-   models, made from the others' layers, with the popular ones), and Met Office Global (whole-globe
-   files, ~7 MB a field a step) after the other models */
+   warming, the much-used layers before the popular ones before the rest (MWUK's own models, made from
+   the others' layers, with the popular ones), the UKV a step ahead of the other models, and Met Office
+   Global (whole-globe files, ~7 MB a field a step) after them all; newest run first */
+/* The warming's order by model (3 Dec 2026, "each variable should be pre loaded"). Every model is warmed in
+   full, and on this PC that is more than a day's work: the queue stood at 510 jobs, and the UKV's run of that
+   morning had 13 of its 92 layers made by the evening, because the layers went model by model in no order of
+   use. Now the model the page opens on comes first and a step ahead of the others: the UKV's much-used layers,
+   then its popular ones and the other models' much-used, then the rest of the UKV with the others' popular
+   ones, and only then the others' rest, each time in this order of use. */
+const WARM_ORDER = ['ukv', 'mix', 'ifs', 'gfs', 'consensus', 'icon_europe', 'arome', 'aifs', 'icon', 'gdps', 'arpege', 'meps', 'aigfs'];
+const warmOrder = (model) => { const i = WARM_ORDER.indexOf(model); return model === 'mo_global' ? 99 : i < 0 ? 50 : i; };
 function rankOf(model, run, v, prefetch) {
   const lane = prefetch === true ? 2 : prefetch === 'point' ? 1 : 0;
-  const tier = OWN_WARM[model] ? 1 : PREFETCH.includes(v) ? 0 : POPULAR.includes(v) ? 1 : 2;
-  const heavy = model === 'mo_global' ? 1 : 0;
-  return [lane, tier, heavy, -tagMs(run)];
+  const use = OWN_WARM[model] ? 2 : PREFETCH.includes(v) ? 1 : POPULAR.includes(v) ? 2 : 3;
+  const tier = model === WARM_ORDER[0] ? use - 1 : use;
+  return [lane, tier, warmOrder(model), -tagMs(run)];
 }
 const before = (a, b) => {
   for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return a.rank[i] - b.rank[i];
@@ -783,11 +792,46 @@ export function mountModelData(app) {
     res.sendFile(f);
   });
 
+  /* The catalogue from memory, compressed (3 Dec 2026): it was read off the data drive for every visitor, 80 kB
+     as it stood, and while that drive was busy with frames it took 1.5-4.5 s to come. */
+  let catWire = { cat: null, raw: null, gz: null, tag: '' };
   app.get('/api/modeldata/catalog', (req, res) => {
-    const f = path.join(DATA, 'catalog.json');
-    if (!fs.existsSync(f)) return res.status(503).json({ error: 'catalogue is being built, try again in a minute' });
+    const cat = catalogNow();
+    if (!cat) return res.status(503).json({ error: 'catalogue is being built, try again in a minute' });
+    if (catWire.cat !== cat) {
+      const raw = Buffer.from(JSON.stringify(cat));
+      catWire = { cat, raw, gz: zlib.gzipSync(raw, { level: 6 }), tag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` };
+    }
+    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: catWire.tag, Vary: 'Accept-Encoding' });
+    if (req.headers['if-none-match'] === catWire.tag) return res.status(304).end();
+    if (/gzip/.test(String(req.headers['accept-encoding'] || ''))) { res.set('Content-Encoding', 'gzip'); return res.end(catWire.gz); }
+    res.end(catWire.raw);
+  });
+
+  /* Which of a run's layers are made (3 Dec 2026). The page asks this once the layer on screen is in, and brings
+     the made ones into the browser ahead of anyone choosing them, so the next layer opens at once. Unlike a
+     layer's status this starts no job: asking about every layer would queue every layer. */
+  const madeCache = new Map();           // model/run -> { at, layers }
+  app.get('/api/modeldata/made/:model/:run', async (req, res) => {
+    const { model, run } = req.params;
+    if (!(MODELS.has(model) || ENS_MODELS.has(model)) || !RUN_RE.test(run)) return res.status(400).json({ error: 'bad request' });
+    const key = `${model}/${run}`;
+    let c = madeCache.get(key);
+    if (!c || Date.now() - c.at > 20000) {
+      const dir = path.dirname(frameDir(model, run, 'x'));
+      const names = (await fs.promises.readdir(dir).catch(() => [])).filter((n) => VAR_RE.test(n));
+      const layers = {};
+      await Promise.all(names.map(async (n) => {
+        const st = await readJsonAsync(path.join(dir, n, 'status.json'));
+        if (st?.done?.length) layers[n] = { done: st.done.length, complete: st.state === 'complete' && !grown(model, run, st) };
+      }));
+      c = { at: Date.now(), layers };
+      madeCache.delete(key);
+      madeCache.set(key, c);
+      while (madeCache.size > 60) madeCache.delete(madeCache.keys().next().value);
+    }
     res.set('Cache-Control', 'no-cache');
-    res.sendFile(f);
+    res.json({ layers: c.layers });
   });
 
   app.get(['/api/modeldata/static/:file', '/api/modeldata/static/:grid/:file'], (req, res) => {

@@ -4,45 +4,69 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
 import NavigationTracker from '@/lib/NavigationTracker'
 import { pagesConfig } from './pages.config'
+import { lazyPage, warmPages } from '@/lib/lazyPage';
 import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import SiteDisabled from '@/pages/SiteDisabled';
 import RestrictedSiteOverlay from '@/components/RestrictedSiteOverlay';
-import AdminSettings from '@/pages/AdminSettings';
+const AdminSettings = lazyPage(() => import('@/pages/AdminSettings'));
 import AdminOnlyRoute from '@/components/AdminOnlyRoute';
-import Lightning from '@/pages/Lightning';
-import WeatherPatterns from '@/pages/WeatherPatterns';
-import TCMOutlooks from '@/pages/TCMOutlooks';
-import TCMFrost from '@/pages/TCMFrost';
-import News from '@/pages/News';
-import ModelData from '@/pages/ModelData';
-import TCMArchive from '@/pages/TCMArchive';
-import MyWeatherArchive from '@/pages/MyWeatherArchive';
-import WeatherScenarios from '@/pages/WeatherScenarios';
-import ForecastVerification from '@/pages/ForecastVerification';
-import GraphicStudio from '@/pages/GraphicStudio';
-import LiveStream from '@/pages/LiveStream';
-import TCMVerification from '@/pages/TCMVerification';
-import NewsletterSignup from '@/pages/NewsletterSignup';
-import Login from '@/pages/Login';
-import Register from '@/pages/Register';
-import ForgotPassword from '@/pages/ForgotPassword';
-import ResetPassword from '@/pages/ResetPassword';
+const Lightning = lazyPage(() => import('@/pages/Lightning'));
+const WeatherPatterns = lazyPage(() => import('@/pages/WeatherPatterns'));
+const TCMOutlooks = lazyPage(() => import('@/pages/TCMOutlooks'));
+const TCMFrost = lazyPage(() => import('@/pages/TCMFrost'));
+const News = lazyPage(() => import('@/pages/News'));
+const ModelData = lazyPage(() => import('@/pages/ModelData'));
+const TCMArchive = lazyPage(() => import('@/pages/TCMArchive'));
+const MyWeatherArchive = lazyPage(() => import('@/pages/MyWeatherArchive'));
+const WeatherScenarios = lazyPage(() => import('@/pages/WeatherScenarios'));
+const ForecastVerification = lazyPage(() => import('@/pages/ForecastVerification'));
+const GraphicStudio = lazyPage(() => import('@/pages/GraphicStudio'));
+const LiveStream = lazyPage(() => import('@/pages/LiveStream'));
+const TCMVerification = lazyPage(() => import('@/pages/TCMVerification'));
+const NewsletterSignup = lazyPage(() => import('@/pages/NewsletterSignup'));
+const Login = lazyPage(() => import('@/pages/Login'));
+const Register = lazyPage(() => import('@/pages/Register'));
+const ForgotPassword = lazyPage(() => import('@/pages/ForgotPassword'));
+const ResetPassword = lazyPage(() => import('@/pages/ResetPassword'));
 import { Navigate } from 'react-router-dom';
 import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import '@/components/app/app-screens.css';
 import { SectionActiveContext } from '@/components/app/sectionActive';
 import ScreenBoundary from '@/components/app/ScreenBoundary';
-import TCMScreen from '@/components/tcm/TCMScreen';
+const TCMScreen = lazyPage(() => import('@/components/tcm/TCMScreen'));
+const HomeClassic = lazyPage(() => import('@/pages/HomeClassic'));
 import { prefetchRadar } from '@/components/radar/radarFeed';
 import { motion, AnimatePresence } from 'framer-motion';
 import { base44 } from '@/api/base44Client';
 
+const PHONE_Q = '(max-width: 767.98px)';
 const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
 const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
+
+/* Each page is a script of its own (3 Dec 2026, lib/lazyPage.jsx). The one the address names is asked for at
+   once, as this file is read and before anything is drawn, so it arrives with the site's own script and not
+   after it; the app's other sections follow once the first page is up and the browser has nothing to do, so
+   going to them afterwards is as instant as it was when everything came in one script. */
+{
+  const first = `/${window.location.pathname.split('/')[1] || ''}`.toLowerCase();
+  const small = window.matchMedia(PHONE_Q).matches;
+  const byPath = {
+    '/': small ? Pages.Home : HomeClassic, '/home': small ? Pages.Home : HomeClassic, '/hub': small ? Pages.Hub : HomeClassic,
+    '/locationweather': Pages.LocationWeather, '/modeldata': ModelData, '/m': ModelData, '/warnings': Pages.Warnings, '/radar': Pages.Radar, '/more': Pages.More,
+    '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks,
+    '/lightning': Lightning, '/tcmfrost': TCMFrost, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News,
+    '/graphicstudio': GraphicStudio, '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
+    '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
+  };
+  byPath[first]?.preload?.();
+  warmPages(small
+    ? [Pages.Home, ModelData, TCMScreen, Pages.Warnings, Pages.Radar, Pages.More]
+    : [HomeClassic, Pages.LocationWeather, ModelData, TCMOutlooks, Lightning, TCMFrost, WeatherPatterns, WeatherScenarios, News]);
+}
 
 const LayoutWrapper = ({ children, currentPageName }) => Layout
   ? <Layout currentPageName={currentPageName}>{children}</Layout>
@@ -65,25 +89,31 @@ const SECTIONS = [
   { id: 'radar', test: (p) => p === '/Radar' },
   { id: 'more', test: (p) => p === '/More' },
 ];
-const sectionOf = (p) => SECTIONS.find((s) => s.test(p))?.id || null;
+/* On a computer (3 Dec 2026, the user: "on PC have the website go back to how it was which was the home page being
+   first not the location weather") "/" is the home page again (pages/HomeClassic.jsx) and Location Weather is a
+   page of its own, kept like the others. Phones keep the app's Home: the weather where you are, at either address. */
+const sectionOf = (p, phone = true) => (!phone && p === '/LocationWeather' ? 'place' : SECTIONS.find((s) => s.test(p))?.id || null);
 /* pages the sections show, so they are not routed twice */
 const IN_SECTIONS = new Set(['Home', 'LocationWeather', 'Warnings', 'Radar', 'More']);
 
 /* the landing page: the admin's choice (SiteSettings.landing_page), else the main page */
-function LandingSection() {
+function LandingSection({ phone }) {
   const [Page, setPage] = useState(() => MainPage);
+  const [named, setNamed] = useState(null);
   useEffect(() => {
     base44.entities.SiteSettings.list().then((list) => {
       const lp = list[0]?.landing_page;
+      setNamed(lp || null);
       setPage(() => (lp && Pages[lp]) || MainPage);
     }).catch(() => {});
   }, []);
+  /* a computer opens on the home page unless the admin's landing-page setting names some other page */
+  if (!phone && (!named || named === 'Home' || named === 'Hub')) return <HomeClassic />;
   return <Page />;
 }
 
 /* the TCM tab: on a phone the app's own screen (components/tcm/TCMScreen.jsx, 17 Nov 2026); computers and tablets
    keep the full TCM V3 and NOVA pages */
-const PHONE_Q = '(max-width: 767.98px)';
 function usePhone() {
   const [phone, setPhone] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(PHONE_Q).matches);
   useEffect(() => {
@@ -107,8 +137,9 @@ function TCMSection() {
   );
 }
 
-function SectionScreen({ id }) {
-  if (id === 'home') return <LandingSection />;
+function SectionScreen({ id, phone }) {
+  if (id === 'home') return <LandingSection phone={phone} />;
+  if (id === 'place') { const Place = Pages.LocationWeather; return <Place />; }
   if (id === 'model') return <ModelData />;
   if (id === 'tcm') return <TCMSection />;
   const Page = Pages[{ warnings: 'Warnings', radar: 'Radar', more: 'More' }[id]];
@@ -119,7 +150,7 @@ function SectionScreen({ id }) {
    every change of address, and each section used to be drawn again with it, every tab kept behind the one on show
    (Home's whole forecast, Model Data, TCM...), on every tap of the tab bar and every address Model Data writes.
    Now a section is drawn again only when it comes on show, goes, or its own address changes. */
-const Section = memo(function Section({ id, loc, on }) {
+const Section = memo(function Section({ id, loc, on, phone }) {
   return (
     /* a hidden section keeps its full size, out of sight (app-screens.css): hidden with display: none, every
        page that measures itself (Model Data's map, the radar, the charts) read a size of nothing and Model
@@ -129,7 +160,7 @@ const Section = memo(function Section({ id, loc, on }) {
       <SectionActiveContext.Provider value={on}>
         <ScreenBoundary>
           <Routes location={loc}>
-            <Route path="*" element={<SectionScreen id={id} />} />
+            <Route path="*" element={<SectionScreen id={id} phone={phone} />} />
           </Routes>
         </ScreenBoundary>
       </SectionActiveContext.Provider>
@@ -139,7 +170,8 @@ const Section = memo(function Section({ id, loc, on }) {
 
 function AppFrame() {
   const location = useLocation();
-  const active = sectionOf(location.pathname);
+  const phone = usePhone();
+  const active = sectionOf(location.pathname, phone);
   /* each section opened so far, with the address it last had */
   const [kept, setKept] = useState(() => (active ? { [active]: location } : {}));
   /* The Radar and TCM tabs made ready unseen once the app has settled (phones, where the tab bar has them; 17 Nov
@@ -180,7 +212,7 @@ function AppFrame() {
 
   return (
     <LayoutWrapper currentPageName={active || location.pathname.slice(1) || 'Home'}>
-      {Object.entries(sections).map(([id, loc]) => <Section key={id} id={id} loc={loc} on={id === active} />)}
+      {Object.entries(sections).map(([id, loc]) => <Section key={id} id={id} loc={loc} on={id === active} phone={phone} />)}
       {!active && (
         <div key={location.pathname} className="app-push">
           <ScreenBoundary resetKey={location.pathname}>

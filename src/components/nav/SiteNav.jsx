@@ -11,6 +11,7 @@ import {
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
 import BannerMarks from '@/components/nav/BannerMarks';
+import { season, winterBar, WinterBarDecor, FestiveWordmark } from '@/components/nav/WinterTheme';
 
 /**
  * Site-wide navigation: a grouped top bar with mega-menu panels on desktop,
@@ -47,10 +48,14 @@ export const GROUPS = [
     id: 'forecast',
     label: 'Forecast',
     items: [
-      /* 17 Nov 2026: the home page is the weather where you are; the old home page is the Hub */
-      { label: 'Home', path: '/', icon: Home, blurb: 'The forecast where you are, or anywhere you search, hour by hour from the Met Office UKV' },
-      { label: 'Hub', path: '/Hub', icon: LayoutGrid, blurb: 'Our graphics, live lightning, the weather across the UK and Ireland and the rain radar' },
-      { label: 'Warnings', path: '/Warnings', icon: AlertTriangle, blurb: 'Met Office and MyWeatherUK warnings in force and upcoming, on a map and in the archive' },
+      /* 17 Nov 2026: in the app (phones) the home page is the weather where you are and the old home page is the
+         Hub. 3 Dec 2026, at the user's request: computers have the old menu back, the home page first and Location
+         Weather a page of its own. `on` says which of the two an entry is for; an entry without it is for both. */
+      { label: 'Home', path: '/', icon: Home, on: 'computer', blurb: 'Warnings, our graphics, live lightning, the weather around the world and the rain radar' },
+      { label: 'Location Weather', path: '/LocationWeather', icon: MapPin, on: 'computer', blurb: 'Hour-by-hour forecast for anywhere in the UK and Ireland, from the Met Office UKV' },
+      { label: 'Home', path: '/', icon: Home, on: 'phone', blurb: 'The forecast where you are, or anywhere you search, hour by hour from the Met Office UKV' },
+      { label: 'Hub', path: '/Hub', icon: LayoutGrid, on: 'phone', blurb: 'Our graphics, live lightning, the weather across the UK and Ireland and the rain radar' },
+      { label: 'Warnings', path: '/Warnings', icon: AlertTriangle, on: 'phone', blurb: 'Met Office and MyWeatherUK warnings in force and upcoming, on a map and in the archive' },
       { label: 'Model Data', path: '/ModelData', icon: Database, blurb: 'Maps from UKV, Met Office Global, ECMWF and GFS, plus live radar and satellite' },
       { label: 'Lightning', path: '/Lightning', icon: CloudLightning, blurb: 'Live strikes worldwide, past days to replay, and AI lightning warnings' },
       { label: 'TCM Outlooks', path: '/TCMOutlooks', icon: Zap, blurb: 'Where thunderstorms are likely in the coming days, from our TCM model' },
@@ -96,8 +101,9 @@ export const ACCOUNT_ITEMS = [
   { label: 'Admin', path: '/AdminSettings', icon: ShieldAlert, blurb: 'Run the site: warnings, graphics, news and settings', adminOnly: true },
 ];
 
-function visible(items, { isAdmin, isBeta, isAuthenticated }) {
+export function visible(items, { isAdmin, isBeta, isAuthenticated, device }) {
   return items.filter((item) => {
+    if (item.on && device && item.on !== device) return false;
     if (item.adminOnly && !isAdmin) return false;
     if (item.betaOnly && !isBeta && !isAdmin) return false;
     if (item.authOnly && !isAuthenticated) return false;
@@ -226,7 +232,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
 
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
-  const groups = GROUPS.map((g) => ({ ...g, items: visible(g.items, roles) })).filter((g) => g.items.length);
+  const groups = GROUPS.map((g) => ({ ...g, items: visible(g.items, { ...roles, device: 'computer' }) })).filter((g) => g.items.length);
   const account = visible(ACCOUNT_ITEMS, roles);
   const openGroup = groups.find((g) => g.id === openId) || (openId === 'account' ? { id: 'account', items: account } : null);
 
@@ -242,7 +248,13 @@ function DesktopBar({ roles, siteName, logoUrl }) {
     closeTimer.current = setTimeout(close, 140);
   };
 
-  const border = isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid #e2e8f0';
+  /* winter dress, December to February (components/nav/WinterTheme.jsx): the bar's own colours while it lasts */
+  const { winter, christmas } = season();
+  const W = winter ? winterBar(isDark) : null;
+  const border = W ? W.border : isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid #e2e8f0';
+  const ink = W ? W.sub : isDark ? '#cbd5e1' : '#475569';
+  const accent = W ? W.accent : isDark ? '#38bdf8' : '#0284c7';
+  const hoverBg = W ? W.hover : isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.05)';
 
   return (
     <div
@@ -260,13 +272,15 @@ function DesktopBar({ roles, siteName, logoUrl }) {
           padding: '0 20px',
           height: 56,
           borderBottom: border,
-          background: isDark ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.92)',
-          backdropFilter: 'blur(14px)',
+          background: W ? W.bg : isDark ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.92)',
+          backdropFilter: W ? undefined : 'blur(14px)',
+          position: 'relative',
         }}
       >
+        {W && <WinterBarDecor isDark={isDark} christmas={christmas} />}
         <Link
           to="/"
-          style={{ display: 'flex', alignItems: 'center', gap: 9, textDecoration: 'none', marginRight: 14 }}
+          style={{ display: 'flex', alignItems: 'center', gap: 9, textDecoration: 'none', marginRight: 14, position: 'relative', zIndex: 1 }}
         >
           {logoUrl && (
             <img
@@ -275,6 +289,10 @@ function DesktopBar({ roles, siteName, logoUrl }) {
               style={{ height: 28, width: 28, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
             />
           )}
+          {W ? (
+            <FestiveWordmark name={siteName} isDark={isDark} christmas={christmas}
+              style={{ fontSize: 16.5, fontWeight: 800, letterSpacing: '-0.015em', marginLeft: christmas ? 3 : 0 }} />
+          ) : (
           <span
             style={{
               fontSize: 14,
@@ -286,6 +304,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
           >
             {siteName}
           </span>
+          )}
           <BannerMarks />
         </Link>
 
@@ -309,8 +328,9 @@ function DesktopBar({ roles, siteName, logoUrl }) {
                 fontSize: 13.5,
                 fontWeight: hasActive || isOpen ? 700 : 600,
                 fontFamily: 'inherit',
-                background: isOpen ? (isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.05)') : 'transparent',
-                color: hasActive || isOpen ? (isDark ? '#38bdf8' : '#0284c7') : isDark ? '#cbd5e1' : '#475569',
+                position: 'relative', zIndex: 1,
+                background: isOpen ? hoverBg : 'transparent',
+                color: hasActive || isOpen ? accent : ink,
               }}
             >
               {group.label}
@@ -328,10 +348,10 @@ function DesktopBar({ roles, siteName, logoUrl }) {
             name (Home.jsx). Clipped rather than ever overlapping the menus (longer translated names). */}
         <div className="hidden min-[1000px]:flex" style={{
           flex: 1, minWidth: 0, overflow: 'hidden', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center',
-          columnGap: 22, rowGap: 1, marginRight: 12, fontSize: 12, lineHeight: 1.25, letterSpacing: '0.02em',
+          columnGap: 22, rowGap: 1, marginRight: 12, fontSize: 12, lineHeight: 1.25, letterSpacing: '0.02em', position: 'relative', zIndex: 1,
         }}>
-          <span style={{ whiteSpace: 'nowrap', fontWeight: 700, color: isDark ? '#cbd5e1' : '#334155' }}>Alert. Aware. Safe</span>
-          <span style={{ whiteSpace: 'nowrap', fontWeight: 500, color: isDark ? '#94a3b8' : '#64748b' }}>For A Brighter Future</span>
+          <span style={{ whiteSpace: 'nowrap', fontWeight: 700, color: W ? W.ink : isDark ? '#cbd5e1' : '#334155' }}>Alert. Aware. Safe</span>
+          <span style={{ whiteSpace: 'nowrap', fontWeight: 500, color: W ? W.faint : isDark ? '#94a3b8' : '#64748b' }}>For A Brighter Future</span>
         </div>
         <div className="min-[1000px]:hidden" style={{ flex: 1 }} />
 
@@ -351,8 +371,9 @@ function DesktopBar({ roles, siteName, logoUrl }) {
               fontSize: 13.5,
               fontWeight: 600,
               fontFamily: 'inherit',
-              background: openId === 'account' ? (isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.05)') : 'transparent',
-              color: isDark ? '#cbd5e1' : '#475569',
+              position: 'relative', zIndex: 1,
+              background: openId === 'account' ? hoverBg : 'transparent',
+              color: ink,
             }}
           >
             <SettingsIcon size={15} />
@@ -378,8 +399,9 @@ function DesktopBar({ roles, siteName, logoUrl }) {
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             width: 32, height: 32, marginLeft: 2,
             borderRadius: 9, border: 'none', cursor: 'pointer',
+            position: 'relative', zIndex: 1,
             background: 'transparent',
-            color: isDark ? '#cbd5e1' : '#475569',
+            color: ink,
             transition: 'background 150ms ease, color 150ms ease',
           }}
         >
@@ -400,7 +422,8 @@ function DesktopBar({ roles, siteName, logoUrl }) {
               right: 0,
               top: 56,
               borderBottom: border,
-              background: isDark ? 'rgba(11,18,32,0.98)' : 'rgba(255,255,255,0.99)',
+              paddingTop: W ? 8 : 0,
+              background: W ? W.panel : isDark ? 'rgba(11,18,32,0.98)' : 'rgba(255,255,255,0.99)',
               backdropFilter: 'blur(14px)',
               boxShadow: isDark ? '0 18px 40px rgba(0,0,0,0.45)' : '0 18px 40px rgba(15,23,42,0.10)',
             }}
@@ -462,7 +485,7 @@ function MobileSheet({ roles }) {
     };
   }, [open]);
 
-  const groups = GROUPS.map((g) => ({ ...g, items: visible(g.items, roles) })).filter((g) => g.items.length);
+  const groups = GROUPS.map((g) => ({ ...g, items: visible(g.items, { ...roles, device: 'phone' }) })).filter((g) => g.items.length);
   const account = visible(ACCOUNT_ITEMS, roles);
 
   return createPortal(

@@ -909,3 +909,21 @@
 /* the smaller cards under it: one column on a phone, two side by side on a computer */
 .lw-smalls { display: flex; flex-direction: column; gap: 14px; }
 @media (min-width: 1024px) { .lw-smalls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+
+/* ── the page on a computer (3 Dec 2026): the hours across the full width, two columns each filled on its own,
+   then the tiles and the small cards across the whole width. On a phone and a tablet the columns are not
+   there (display: contents, above) and the cards keep the order the page was given on 17 and 30 Nov. ── */
+.lw-ord-1 { order: 1; } .lw-ord-2 { order: 2; } .lw-ord-3 { order: 3; } .lw-ord-4 { order: 4; }
+.lw-ord-5 { order: 5; } .lw-ord-6 { order: 6; } .lw-ord-7 { order: 7; } .lw-ord-8 { order: 8; }
+@media (min-width: 1024px) {
+  .lw-wrap { max-width: 1320px; padding-left: 24px; padding-right: 24px; }
+  .lw-layout > .lw-col-wide, .lw-layout > .lw-smalls { grid-column: 1 / -1; }
+  .lw-layout .lw-slot, .lw-layout > .lw-smalls { order: 0; }
+  .lw-layout > .lw-col:not(:has(> .lw-slot:not(:empty))) { display: none; }
+  /* the tiles in one band, the small cards three abreast under them */
+  .lw-smalls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lw-smalls > #lw-card-tiles { grid-column: 1 / -1; }
+  .lw-smalls .lw-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lw-smalls > .lw-situations { display: contents; }
+}
+@media (min-width: 1240px) { .lw-smalls .lw-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }

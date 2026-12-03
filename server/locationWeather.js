@@ -76,7 +76,7 @@ const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
 const frameCache = new Map();
 /* the radar loops alone ask for ~40 frames (the rain and its type, past and next hours), and the
    page's own ~25 (now, today so far, the newest scans) are kept warm beside them */
-const FRAME_CACHE = 80;
+const FRAME_CACHE = 100;                                    // 80 until 3 Dec 2026: yesterday's ten observed frames are kept warm too
 function parseFrame(raw) {
   const n = raw.readUInt32LE(0);
   const head = JSON.parse(raw.subarray(4, 4 + n).toString('utf8'));
@@ -89,9 +89,28 @@ function keep(key, f) {
   while (frameCache.size > FRAME_CACHE) frameCache.delete(frameCache.keys().next().value);
   return f;
 }
+/* When a frame's file was written, looked at once every 45 s at most (3 Dec 2026). A forecast for a place asks
+   after some forty frames (now, the radar, today so far and yesterday), and each look at the data drive, an
+   external one, took 20-700 ms while layers were being made on it: a place nobody had opened in the last
+   minutes took 2-7 s to answer, most of it these looks, and the whole site stood still for each. */
+const fileDates = new Map();                                 // file -> { at, ms } (ms null: not there)
+function dateOf(file) {
+  const hit = fileDates.get(file);
+  if (hit && Date.now() - hit.at < 45e3) return hit.ms;      // the background looks every 30 s (warmLive)
+  let ms = null;
+  try { ms = fs.statSync(file).mtimeMs; } catch { /* not there */ }
+  noteDate(file, ms);
+  return ms;
+}
+function noteDate(file, ms) {
+  fileDates.delete(file);
+  fileDates.set(file, { at: Date.now(), ms });
+  while (fileDates.size > 600) fileDates.delete(fileDates.keys().next().value);
+}
 function frameAt(file) {
-  let st;
-  try { st = fs.statSync(file); } catch { return null; }
+  const ms = dateOf(file);
+  if (ms == null) return null;
+  const st = { mtimeMs: ms };
   const key = `${file}|${st.mtimeMs}`;
   const hit = frameCache.get(key);
   if (hit) { frameCache.delete(key); frameCache.set(key, hit); return hit; }
@@ -102,7 +121,8 @@ function frameAt(file) {
 const gunzip = (buf) => new Promise((ok, no) => zlib.gunzip(buf, (e, r) => (e ? no(e) : ok(r))));
 async function frameAtAsync(file) {
   let st;
-  try { st = await fs.promises.stat(file); } catch { return null; }
+  try { st = await fs.promises.stat(file); } catch { noteDate(file, null); return null; }
+  noteDate(file, st.mtimeMs);                                // the background's look serves the pages' (dateOf)
   const key = `${file}|${st.mtimeMs}`;
   const hit = frameCache.get(key);
   if (hit) { frameCache.delete(key); frameCache.set(key, hit); return hit; }
@@ -258,9 +278,21 @@ function cubeOf(model, tag, man) {
   };
 }
 /** The v2 cubes of a model, newest run first (the listing is looked at again every 20 s at most). */
-async function cubes2(model, fresh = false) {
+const listing2 = new Map();                                                  // model -> the listing under way
+function cubes2(model, fresh = false) {
   const hit = lists2.get(model);
-  if (hit && !fresh && Date.now() - hit.at < 20e3) return hit.list;
+  if (hit && !fresh && Date.now() - hit.at < 20e3) return Promise.resolve(hit.list);
+  /* an older listing answers at once while the new one is read (3 Dec 2026: a listing reads every cube's
+     manifest off the data drive, 1-3 s when it is busy, and each place asked for three of them) */
+  let p = listing2.get(model);
+  if (!p) {
+    p = list2(model).finally(() => listing2.delete(model));
+    listing2.set(model, p);
+  }
+  return hit && !fresh ? Promise.resolve(hit.list) : p;
+}
+async function list2(model) {
+  const hit = lists2.get(model);
   let names = [];
   try { names = (await fs.promises.readdir(path.join(POINT2, model))).filter((t) => RUN_RE.test(t)).sort().reverse(); } catch { /* none yet */ }
   const list = [];
@@ -273,12 +305,98 @@ async function cubes2(model, fresh = false) {
   lists2.set(model, { at: Date.now(), list });
   return list;
 }
+
+/* ── the cubes' copy on a faster drive (3 Dec 2026) ─────────────────────────────────────────────────
+   A place's forecast is one small read out of each of up to six cubes, each up to 1.3 GB, wherever the place's
+   cell falls in it. On the data drive (an external hard disk, busy with the layers being made) each such read
+   took 20-700 ms. With LOCATION_FAST_DIR naming a folder on a faster drive (an SSD), the cubes the page reads
+   from are copied there as they are built, one at a time and only while that drive keeps FAST_SPARE free, and
+   read from there: under a millisecond a read. The copies of cubes no longer read are deleted. Without the
+   setting, or until a copy is whole, the cubes are read where they are. */
+const FAST = process.env.LOCATION_FAST_DIR ? path.resolve(process.env.LOCATION_FAST_DIR, 'point2') : null;
+const FAST_SPARE = (Number(process.env.LOCATION_FAST_SPARE_GB) || 10) * 1e9;
+const fastReady = new Map();                                 // a cube's key -> its copy's path
+let fastBusy = false, fastSaid = '';
+const fastName = (c) => `${c.model}-${c.tag}-${String(c.man.built).replace(/[^0-9A-Za-z]/g, '')}.u8`;
+const sizeOfCube = (c) => c.man.nr * c.man.nc * c.width;
+/* the cubes hoursAt and outlookAt read from, the most wanted first */
+async function cubesRead() {
+  const [u, x, g] = await Promise.all([cubes2('ukv'), cubes2('mix'), cubes2('mo_global')]);
+  const out = [];
+  const add = (c) => { if (c && !out.includes(c)) out.push(c); };
+  add(u[0]); add(x[0]); add(g[0]);
+  add(u.find((c) => c !== u[0] && c.runMs < u[0].runMs)); add(u.find((c) => c.top >= 120));
+  add(x.find((c) => c.top >= 100));
+  return out;
+}
+async function syncFast() {
+  if (!FAST || fastBusy) return;
+  fastBusy = true;
+  try {
+    await fs.promises.mkdir(FAST, { recursive: true });
+    const want = await cubesRead();
+    const names = new Map(want.map((c) => [fastName(c), c]));
+    for (const n of await fs.promises.readdir(FAST)) {
+      const c = names.get(n);
+      if (c) {
+        const st = await fs.promises.stat(path.join(FAST, n)).catch(() => null);
+        if (st?.size === sizeOfCube(c)) fastReady.set(c.key, path.join(FAST, n));
+        continue;
+      }
+      for (const [k, p] of fastReady) if (p === path.join(FAST, n)) fastReady.delete(k);
+      await fs.promises.rm(path.join(FAST, n), { force: true }).catch(() => {});     // a cube no longer read, or a copy cut short
+    }
+    for (const c of want) {
+      if (fastReady.has(c.key)) continue;
+      const size = sizeOfCube(c);
+      const room = await fs.promises.statfs(FAST).then((v) => v.bavail * v.bsize, () => 0);
+      if (room < size + FAST_SPARE) {
+        const say = `[location] no room on ${FAST} for a copy of the ${c.model} ${c.tag} cube (${(room / 1e9).toFixed(1)} GB free)`;
+        if (say !== fastSaid) { fastSaid = say; console.warn(say); }
+        continue;
+      }
+      const to = path.join(FAST, fastName(c)), part = `${to}.part`;
+      try {
+        await fs.promises.copyFile(path.join(c.dir, 'cube.u8'), part);
+        if ((await fs.promises.stat(part)).size !== size) throw new Error('the cube changed while it was copied');
+        await fs.promises.rename(part, to);
+        fastReady.set(c.key, to);
+        console.log(`[location] ${c.model} ${c.tag} cube copied to ${FAST} (${(size / 1e6).toFixed(0)} MB)`);
+      } catch (e) {
+        await fs.promises.rm(part, { force: true }).catch(() => {});
+        console.warn(`[location] ${c.model} ${c.tag} cube not copied: ${e.message}`);
+      }
+    }
+  } catch (e) {
+    console.warn(`[location] the cubes' fast copy: ${e.message}`);
+  } finally {
+    fastBusy = false;
+  }
+}
+if (FAST) {
+  setTimeout(syncFast, 20e3).unref?.();
+  setInterval(syncFast, 2 * 60e3).unref?.();
+}
 /* one cell's block of a cube ([var][step] bytes), or null outside it; a cube rebuilt since it was
    listed (its size no longer matches) is listed again */
 async function readBlock(c, row, col) {
   const m = c.man;
   if (row < m.r0 || col < m.c0 || row >= m.r0 + m.nr || col >= m.c0 + m.nc) return null;
   const k = (row - m.r0) * m.nc + (col - m.c0);
+  const fast = fastReady.get(c.key);                         // its copy on the faster drive, checked whole when made
+  if (fast) {
+    try {
+      const fh = await fs.promises.open(fast, 'r');
+      try {
+        const buf = Buffer.alloc(c.width);
+        const { bytesRead } = await fh.read(buf, 0, c.width, k * c.width);
+        if (bytesRead === c.width) return buf;
+      } finally {
+        await fh.close();
+      }
+    } catch { /* the copy has gone: read the cube itself */ }
+    fastReady.delete(c.key);
+  }
   const fh = await fs.promises.open(path.join(c.dir, 'cube.u8'), 'r');
   try {
     const st = await fh.stat();
@@ -592,6 +710,10 @@ async function warmLive() {
     if (pt) await frameAtAsync(path.join(LIVE, 'now_ptype', `${stampOf(pt)}.bin`));
     const day = londonDay();
     for (const f of OBS_FIELDS) await frameAtAsync(path.join(OBS, day, `${f}.bin`));
+    /* yesterday's too (the page's "against yesterday"): they never change, so once in memory they are only
+       looked at again, and no place's forecast waits on the drive for them */
+    const yday = londonDay(new Date(Date.now() - 864e5));
+    for (const f of OBS_FIELDS) await frameAtAsync(path.join(OBS, yday, `${f}.bin`));
     await Promise.all(['ukv', 'mix', 'mo_global'].map((m) => cubes2(m, true)));
     await frostPoint(52.5, -1.5).catch(() => null);             // a new TCM FROST run's point cube, inflated before anyone asks
   } catch { /* the next round */ }
@@ -685,8 +807,18 @@ const OBS_FIELDS = ['t2_max', 't2_min', 'precip_total', 'gust10_max', 'wind10_ma
 const londonDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 /* a day's observed extremes at the place (today's so far, by default; yesterday's whole day for
    "warmer than yesterday", Phase E) */
-function observedAt(lat, lon, day = londonDay()) {
+/* a day's summary, kept: a minute for today (it grows every 15 minutes), half an hour for a day gone by */
+const obsSums = new Map();                                   // day -> { at, sum }
+function obsSummary(day) {
+  const hit = obsSums.get(day);
+  if (hit && Date.now() - hit.at < (day === londonDay() ? 60e3 : 30 * 60e3)) return hit.sum;
   const sum = readJson(path.join(OBS, day, 'summary.json'));
+  obsSums.set(day, { at: Date.now(), sum });
+  while (obsSums.size > 6) obsSums.delete(obsSums.keys().next().value);
+  return sum;
+}
+function observedAt(lat, lon, day = londonDay()) {
+  const sum = obsSummary(day);
   if (!sum) return null;
   const out = { day, updated: sum.updated, analyses: sum.analyses, expected: sum.expected };
   for (const f of OBS_FIELDS) out[f] = r2(sample(frameAt(path.join(OBS, day, `${f}.bin`)), lon, lat));

@@ -1360,39 +1360,54 @@ export default function LocationForecast() {
                 the hours, the forecast in words, the 7 days, the radar, the detailed forecast, then thunderstorms,
                 snow, the night sky and the two weeks ahead on one card swiped left and right, then the smaller
                 cards. One column; a card with nothing to show takes no room. The cards under the first screen are
-                drawn a moment after it (late, above). */}
+                drawn a moment after it (late, above).
+                On a computer (3 Dec 2026, "make the location weather page much better"): the page was two columns
+                filled row by row, so each row was as tall as its taller card and the other side stood empty, and
+                the small cards sat squeezed into the left half with nothing to their right. Now the hours run the
+                full width (twice as many on show), under them two columns each filled on its own (the rain, the
+                words, the charts and the swiped card; the days and the radar), and under those the tiles and the
+                small cards across the whole width. On a phone the columns are not there at all (display:
+                contents) and each card's order (lw-ord-N) is the one above. */}
             <div className="lw-layout">
-              <div id="lw-card-precip" className="lw-slot"><PrecipMemo model={model} /></div>
-              <div id="lw-card-hourly" className="lw-slot">
-                <HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} />
-              </div>
-              {/* the days straight after the hours (30 Nov 2026, the user: the days were "too far down") */}
-              <div id="lw-card-days" className="lw-slot">
-                {late && (late.outlook?.days?.length
-                  ? <OutlookMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} onWarning={showWarning} />
-                  : <DaysMemo model={late} T={T} dayIdx={dayIdx} onDay={pickDay} warnings={warnings} onWarning={showWarning} />)}
-              </div>
-              {/* the forecast in words, and what matters most today (TodayCard.jsx) */}
-              <TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} />
-              <div id="lw-card-radar" className="lw-slot">
-                <div className="lw-glass lw-card">
-                  <div className="lw-title"><Radar />Rain radar</div>
-                  {late && <RadarMemo lat={late.lat} lon={late.lon} />}
+              <div className="lw-col lw-col-wide">
+                <div id="lw-card-hourly" className="lw-slot lw-ord-2">
+                  <HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} />
                 </div>
               </div>
-              <div id="lw-card-detail" className="lw-slot">{late && <ChartsMemo model={late} dayIdx={dayIdx} onDay={pickDay} />}</div>
-              {late && (
-                <SwipeCards label="Thunderstorms, snow, the night sky and the two weeks ahead" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend']}>
-                  <ThunderMemo model={late} />
-                  <SnowMemo model={late} />
-                  <NightSkyMemo model={late} />
-                  <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
-                    fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />
-                </SwipeCards>
-              )}
+              <div className="lw-col">
+                <div id="lw-card-precip" className="lw-slot lw-ord-1"><PrecipMemo model={model} /></div>
+                {/* the forecast in words, and what matters most today (TodayCard.jsx) */}
+                <div className="lw-slot lw-ord-4"><TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} /></div>
+                <div id="lw-card-detail" className="lw-slot lw-ord-6">{late && <ChartsMemo model={late} dayIdx={dayIdx} onDay={pickDay} />}</div>
+                <div className="lw-slot lw-ord-7">
+                  {late && (
+                    <SwipeCards label="Thunderstorms, snow, the night sky and the two weeks ahead" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend']}>
+                      <ThunderMemo model={late} />
+                      <SnowMemo model={late} />
+                      <NightSkyMemo model={late} />
+                      <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
+                        fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />
+                    </SwipeCards>
+                  )}
+                </div>
+              </div>
+              <div className="lw-col">
+                {/* the days straight after the hours (30 Nov 2026, the user: the days were "too far down") */}
+                <div id="lw-card-days" className="lw-slot lw-ord-3">
+                  {late && (late.outlook?.days?.length
+                    ? <OutlookMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} onWarning={showWarning} />
+                    : <DaysMemo model={late} T={T} dayIdx={dayIdx} onDay={pickDay} warnings={warnings} onWarning={showWarning} />)}
+                </div>
+                <div id="lw-card-radar" className="lw-slot lw-ord-5">
+                  <div className="lw-glass lw-card">
+                    <div className="lw-title"><Radar />Rain radar</div>
+                    {late && <RadarMemo lat={late.lat} lon={late.lon} />}
+                  </div>
+                </div>
+              </div>
               {/* the smaller cards: the tiles, then each that has something to say (lightning near here, heavy
                   rain on its way, road ice and fog, snow settling, event days, the coast, the commute) */}
-              <div className="lw-smalls">
+              <div className="lw-smalls lw-ord-8">
                 <div id="lw-card-tiles" className="lw-slot">{lateTravel && <TilesMemo model={lateTravel} outside={feeds} />}</div>
                 <div id="lw-card-storm" className="lw-slot">{late && <StormMemo model={late} />}</div>
                 <div id="lw-card-situations" className="lw-slot lw-situations">

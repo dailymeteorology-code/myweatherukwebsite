@@ -303,3 +303,50 @@
 .md-dock-time .mdt-time { text-align: left; padding: 0 4px; min-width: 0; }
 .md-dock-time .mdt-time b { font-size: 15px; }
 .md-dock-time .mdt-time > span { font-size: 11px; }
+
+/* ── the flat page (3 Dec 2026, at the user's request: "free flowing, no capsules or anything") ──
+   Computers and tablets: the bars are plain strips across the top and the foot of the map and nothing in them is a
+   pill. The modes are tabs, underlined when on show; MODEL, RUN and LAYER are words under their labels with a
+   hairline between them; the buttons are an icon and a word. Phones keep the app's glass (no .md-flat). */
+.md-flat .md-tabs { display: flex; align-items: stretch; gap: 0; height: 50px; flex-shrink: 0; }
+.md-flat .md-tab { all: unset; box-sizing: border-box; cursor: pointer; position: relative; display: flex; align-items: center; padding: 0 13px;
+  font-size: 13.5px; font-weight: 620; letter-spacing: -0.005em; color: var(--md-muted); white-space: nowrap; transition: color 0.15s ease; }
+.md-flat .md-tab:hover { color: var(--md-ink); }
+.md-flat .md-tab[aria-pressed='true'] { color: var(--md-ink); font-weight: 720; }
+.md-flat .md-tab::after { content: ''; position: absolute; left: 11px; right: 11px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--md-accent);
+  transform: scaleX(0); transition: transform 0.2s ease; }
+.md-flat .md-tab[aria-pressed='true']::after { transform: scaleX(1); }
+.md-flat .md-tab:focus-visible { outline: 2px solid var(--md-accent); outline-offset: -3px; border-radius: 6px; }
+.md-flat .md-sep { flex-shrink: 0; width: 1px; height: 26px; margin: 0 8px; background: var(--md-line); }
+.md-flat .md-field { height: 46px; border-radius: 8px; background: transparent; box-shadow: none; padding-left: 10px; }
+.md-flat .md-field > .md-field-lab { left: 10px; top: 9px; }
+.md-flat .md-field-sel { padding-left: 10px; padding-top: 17px; }
+.md-flat .md-field:hover { background: var(--md-hover); }
+.md-flat .md-field.is-status:hover { background: transparent; }
+.md-flat .md-field:focus-within { box-shadow: inset 0 0 0 2px var(--md-accent); }
+.md-flat .md-field-layer { height: 46px; border-radius: 8px; padding-left: 6px; color: var(--md-ink); background: transparent; box-shadow: none; }
+.md-flat .md-field-layer:hover, .md-flat .md-field-layer[aria-expanded='true'] { background: var(--md-hover); }
+.md-flat .md-field-layer .md-field-lab { color: var(--md-muted); opacity: 1; }
+.md-flat .md-field-layer .md-field-val { color: var(--md-accent); font-weight: 720; }
+.md-flat .md-field-layer .mdb-badge { width: 30px; height: 30px; }
+.md-flat .md-field-layer .mdb-badge img { width: 25px; height: 25px; }
+.md-flat .md-act { height: 38px; padding: 0 11px 0 10px; border-radius: 8px; background: transparent; box-shadow: none; }
+.md-flat .md-act:hover { background: var(--md-hover); color: var(--md-ink); }
+.md-flat .md-act[aria-pressed='true'] { color: var(--md-accent); background: var(--md-accent-soft); box-shadow: none; }
+.md-flat .md-ib { background: transparent; box-shadow: none; }
+.md-flat .md-ib:hover { background: var(--md-hover); }
+.md-flat .mdt-play { width: 40px; height: 40px; border-radius: 10px; box-shadow: none; margin: 0 2px; }
+.md-flat .mdt-tip { border-radius: 6px; }
+.md-flat .mdt-load { padding: 0 8px; }
+/* the panels: squarer, to match */
+.md-flat .mdb { border-radius: 12px; }
+.md-flat .mdb-card { border-radius: 10px; }
+.md-flat .mdb-cat, .md-flat .mdr-row { border-radius: 8px; }
+.md-flat .mdb-search, .md-flat .mdr-search, .md-flat .mdb-x, .md-flat .mdr-back, .md-flat .mdb-jump select { border-radius: 8px; }
+.md-flat .mdb-unit { border-radius: 5px; }
+.md-flat .mdb-info { border-radius: 8px; }
+.md-flat .mdd { border-radius: 12px; }
+.md-flat .mdd-btn, .md-flat .mdd-act, .md-flat .mdr-add { border-radius: 8px; }
+
+/* a layer the server has already made: it opens at once (3 Dec 2026) */
+.mdb-ready { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); vertical-align: 0.1em; }

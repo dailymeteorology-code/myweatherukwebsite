@@ -47,16 +47,19 @@
  *
  * The mainPage value must match a key in the PAGES object exactly.
  */
-import Dashboard from './pages/Dashboard';
-import Hub from './pages/Home';                     // the old home page: the Hub since 17 Nov 2026
-import LocationWeather from './pages/LocationForecast';
-import Warnings from './pages/Warnings';
-import More from './pages/More';
-import Radar from './pages/Radar';                   // the app's Radar tab (17 Nov 2026)
-import RequestAccess from './pages/RequestAccess';
-import Settings from './pages/Settings';
-import Subscription from './pages/Subscription';
+import { lazyPage } from './lib/lazyPage';
 import __Layout from './Layout.jsx';
+
+/* each page a script of its own, fetched when it is first opened (3 Dec 2026, lib/lazyPage.jsx) */
+const Dashboard = lazyPage(() => import('./pages/Dashboard'));
+const Hub = lazyPage(() => import('./pages/Home'));                     // the old home page: the Hub since 17 Nov 2026
+const LocationWeather = lazyPage(() => import('./pages/LocationForecast'));
+const Warnings = lazyPage(() => import('./pages/Warnings'));
+const More = lazyPage(() => import('./pages/More'));
+const Radar = lazyPage(() => import('./pages/Radar'));                  // the app's Radar tab (17 Nov 2026)
+const RequestAccess = lazyPage(() => import('./pages/RequestAccess'));
+const Settings = lazyPage(() => import('./pages/Settings'));
+const Subscription = lazyPage(() => import('./pages/Subscription'));
 
 
 export const PAGES = {
