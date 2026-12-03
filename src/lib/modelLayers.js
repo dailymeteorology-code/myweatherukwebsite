@@ -96,6 +96,19 @@ export const LAYER_DESC = {
   inversion: 'Warmer at 850 hPa than at the ground: an inversion traps fog, frost and pollution',
   lcl: 'Where cloud forms in air lifted from the ground: the base of cumulus',
   precip_6h: 'Rain, sleet and snow (as water) in the 6 hours before',
+  precip_3h: 'Rain, sleet and snow (as water) in the 3 hours before',
+  precip_12h: 'Rain, sleet and snow (as water) in the 12 hours before',
+  precip_48h: 'Rain, sleet and snow (as water) in the 2 days before',
+  precip_72h: 'Rain, sleet and snow (as water) in the 3 days before',
+  snow_acc6: 'Snowfall in the 6 hours before, as a depth (10 cm of snow for each 1 cm of water)',
+  snow_acc24: 'Snowfall in the 24 hours before, as a depth (10 cm of snow for each 1 cm of water)',
+  vis_mi: 'How far you can see, in miles: under two thirds of a mile (1 km) is fog',
+  fog_risk: 'How well the air suits fog, out of 10: close to its dew point with light wind. An estimate for models with no fog of their own',
+  t2_change3: 'How much warmer or colder than 3 hours before: fronts and sea breezes show as sharp bands',
+  vpd: 'Vapour pressure deficit: how fast the air dries plants, soil and washing. Near 0 the air is damp; above 1.5 it dries fast',
+  gust_factor: 'How much stronger the gusts are than the steady wind: above 2 the wind is very gusty',
+  mslp_tend6: 'How much the pressure has risen or fallen in 6 hours: fast falls mark a deepening low',
+  wmaxshear: 'Instability and deep wind shear together: above 500, storms that form can turn severe',
   precip_24h: 'Rain, sleet and snow (as water) in the 24 hours before',
   frost_risk: 'Frost risk: cold, clear and calm (an air frost is high)',
   ice_risk: 'Icy surfaces: rain, sleet or snow near freezing, or a hard frost',
@@ -242,4 +255,15 @@ export function probLine(p, dir, thr, unit, members) {
   if (!p) return '';
   const what = dir === 'below' ? `at or below ${thr}${unit ? ` ${unit}` : ''}` : `at or above ${thr}${unit ? ` ${unit}` : ''}`;
   return `The share of ${members || 'the'} ensemble forecasts ${what}`;
+}
+
+/* The layers picked lately, newest first (kept in the browser): the picker's "Recent" group, so the
+   handful of layers a person goes back to are one press away however long the list grows (3 Dec 2026). */
+const RECENT_KEY = 'md-recent-layers-v1';
+export function recentLayers() {
+  try { const a = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(a) ? a.filter((k) => typeof k === 'string') : []; } catch { return []; }
+}
+export function noteLayer(key) {
+  if (!key) return;
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([key, ...recentLayers().filter((k) => k !== key)].slice(0, 12))); } catch { /* private mode: no list */ }
 }

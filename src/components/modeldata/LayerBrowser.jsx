@@ -5,15 +5,16 @@
    categories, each with one of the website's weather icons on a navy badge; Popular comes first
    with the most-used layers the model has. Typing searches every layer by name, line and category.
 
-   Desktop and tablet: a large card under the top bar, the categories down its side. Phones: a solid
-   sheet from the bottom with every category in one list that scrolls up and down (headings stay in
-   view), a "Jump to" menu beside the search, and nothing that has to be swiped sideways. Esc closes it.
+   Desktop and tablet: a large card under the top bar, the categories down its side, and the chosen
+   category's layers as small cards (four to a row on a wide screen, so even the longest category is
+   in view without scrolling). Narrow windows: the category is a menu beside the search. One category
+   at a time on every screen; "Recent" holds the layers picked lately. Esc closes it.
 
    An "i" on every card says what the layer shows, and one beside the title what the model is (15 Nov
    2026, at the user's request). */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Star, X } from 'lucide-react';
-import { categoryOf } from '@/lib/modelLayers';
+import { categoryOf, recentLayers, noteLayer } from '@/lib/modelLayers';
 
 const Badge = ({ icon }) => (
   <span className="mdb-badge" aria-hidden="true"><img src={`/icons/wx/${icon}.svg`} alt="" draggable={false} /></span>
@@ -34,6 +35,9 @@ export default function LayerBrowser({ items, popular = [], selected, onPick, on
     const out = [];
     const fav = favs.filter((k) => byKey.has(k));
     if (fav.length) out.push({ id: '__favs', name: 'Your favourites', icon: 'mostlyClear', keys: fav });
+    /* the layers picked lately, one press away however long the list is (3 Dec 2026) */
+    const recent = recentLayers().filter((k) => byKey.has(k)).slice(0, 8);
+    if (recent.length >= 2) out.push({ id: '__recent', name: 'Recent', icon: 'sunrise', keys: recent });
     if (pop.length >= 4) out.push({ id: '__popular', name: 'Popular', icon: 'partly', keys: pop });
     const seen = new Map();
     for (const it of items) {
@@ -59,7 +63,7 @@ export default function LayerBrowser({ items, popular = [], selected, onPick, on
 
   const card = (it, withCat) => (
     <div key={`${withCat ? 'f' : 'c'}${it.key}`} className="mdb-cardwrap">
-      <button type="button" className="mdb-card" aria-pressed={it.key === selected} onClick={() => onPick(it.key)} title={it.desc || it.label}>
+      <button type="button" className="mdb-card" aria-pressed={it.key === selected} onClick={() => { noteLayer(it.key); onPick(it.key); }} title={it.desc || it.label}>
         <span className="mdb-card-top">
           <span className="mdb-name">{ready?.has(it.key) ? <i className="mdb-ready" title="Ready: opens at once" aria-label="Ready" /> : null}{it.label}</span>
           {it.unit ? <span className="mdb-unit">{it.unit}</span> : null}
@@ -91,15 +95,8 @@ export default function LayerBrowser({ items, popular = [], selected, onPick, on
   );
   const list = found
     ? (found.length ? <div className="mdb-grid">{found.map((it) => card(it, true))}</div> : <div className="mdb-empty">Nothing called “{query.trim()}”. Try rain, snow, wind or cloud.</div>)
-    : phone ? cats.map(section)                                   // phones: every category in one list that scrolls up and down
-      : shown && section(shown);
-  /* phones: open the list at the layer on show's category, and jump to any other from the menu */
+    : shown && section(shown);                                    // one category at a time, on every screen (3 Dec 2026)
   const cardsRef = useRef(null);
-  const jump = (id, smooth) => {
-    const el = cardsRef.current?.querySelector(`[data-cat="${CSS.escape(id)}"]`);
-    if (el && cardsRef.current) cardsRef.current.scrollTo({ top: el.offsetTop - cardsRef.current.offsetTop, behavior: smooth ? 'smooth' : 'auto' });
-  };
-  useEffect(() => { if (phone && !q) jump(byKey.get(selected)?.group || cats[0]?.id, false); }, [phone]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className={`mdb${phone ? ' is-phone' : ''}`} role="dialog" aria-modal="false" aria-label={title} style={style}>
@@ -119,10 +116,9 @@ export default function LayerBrowser({ items, popular = [], selected, onPick, on
           {query ? <button type="button" className="mdb-x" style={{ width: 24, height: 24 }} onClick={() => setQuery('')} aria-label="Clear the search"><X size={12} /></button> : null}
         </label>
         {phone && (
-          <label className="mdb-jump" title="Jump to a category">
-            <select value="" onChange={(e) => { if (e.target.value) { setQuery(''); requestAnimationFrame(() => jump(e.target.value, true)); } }} aria-label="Jump to a category">
-              <option value="">Jump to…</option>
-              {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <label className="mdb-jump" title="Category">
+            <select value={shown?.id || ''} onChange={(e) => { setQuery(''); setCat(e.target.value); if (cardsRef.current) cardsRef.current.scrollTop = 0; }} aria-label="Category">
+              {cats.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.keys.length})</option>)}
             </select>
           </label>
         )}

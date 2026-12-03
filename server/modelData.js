@@ -71,14 +71,21 @@ const VAR_RE = /^[a-z0-9_]{2,20}$/;
      MODELDATA_WORKERS_UK / _EU    workers a grid at most (2 / 2)
      MODELDATA_BG_WORKERS          of those, for the warming and the Location page's catching up (1)
      MODELDATA_HOT_MB              frames kept in memory, MB (400)
-     MODELDATA_WARM                all | popular (PREFETCH + POPULAR + MWUK's own) | prefetch | off   (all)
+     MODELDATA_WARM                core | all | popular (PREFETCH + POPULAR + MWUK's own) | prefetch | off   (core)
      MODELDATA_MAX_USER_JOBS / _PREFETCH_JOBS / _POINT_JOBS   jobs at once per lane (4 / 2 / 2)
    and, read by each worker (tools/modeldata/mdata/worker.py), MDATA_SOFT_MB / MDATA_HARD_MB (1300 / 2400). */
 const envInt = (name, dflt, min = 1) => {
   const v = Number.parseInt(process.env[name] ?? '', 10);
   return Number.isFinite(v) ? Math.max(min, v) : dflt;
 };
-const WARM = ['all', 'popular', 'prefetch', 'off'].includes(process.env.MODELDATA_WARM) ? process.env.MODELDATA_WARM : 'all';
+/* 3 Dec 2026, at the user's request ("make it so the server only fetches the data when needed than pre loading all
+   the data ... but have popular models like the UKV, ECMWF and GFS with their popular variables pre loaded"): the
+   default is now 'core'. Before anyone asks, only the much-used and popular layers (PREFETCH + POPULAR, 14) of the
+   UKV, ECMWF and GFS are made, for the run on show; every other layer and every other model is fetched and made
+   when someone opens it, the step on screen first. It used to be 'all': every layer of every run (the PC downloaded
+   ~100 layers a model, round the clock, for layers nobody opened). */
+const WARM = ['core', 'all', 'popular', 'prefetch', 'off'].includes(process.env.MODELDATA_WARM) ? process.env.MODELDATA_WARM : 'core';
+const CORE_MODELS = new Set(['ukv', 'ifs', 'gfs']);
 const MAX_USER_JOBS = envInt('MODELDATA_MAX_USER_JOBS', 4);   // what someone is waiting for
 /* background warming: two at a time since the workers (17 Nov 2026). With one, and none at all while anyone
    waited, it never caught up: at 18:00 that day ECMWF's 00Z run had 0 of its 81 layers made, GFS's 12Z 3 of 102 */
@@ -552,10 +559,12 @@ function refreshCatalog() {
       if (cat) catCache = { at: Date.now(), cat };
       noteArrivals(cat);
       const warm = [];
-      /* how much is made before anyone asks (MODELDATA_WARM): all of it; the much-used and popular layers and
-         MWUK's own; the much-used only; or nothing */
+      /* how much is made before anyone asks (MODELDATA_WARM): the popular layers of the UKV, ECMWF and GFS (core,
+         the default); all of it; the much-used and popular layers and MWUK's own; the much-used only; or nothing */
       for (const m of WARM === 'off' ? [] : cat?.models || []) {
         if (MIRRORED.has(m.id) || (NO_WARM.has(m.id) && !(OWN_WARM[m.id] && WARM !== 'prefetch'))) continue;
+        /* 'core': the UKV, ECMWF and GFS only (and the ECMWF ENS mean's two layers, a five-minute wait otherwise) */
+        if (WARM === 'core' && !CORE_MODELS.has(m.id) && !WARM_ONLY[m.id]) continue;
         const r = m.runs?.length ? defaultRun(m) : null;
         if (!r) continue;
         const tag = r.run.replace(/[-:]/g, '').replace(/\+0000$/, 'Z').slice(0, 13) + 'Z';

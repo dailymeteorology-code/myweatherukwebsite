@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Newspaper, Search, X, ArrowLeft, ArrowRight, Calendar, Clock, Share2, Check, ExternalLink, Mail,
+  Newspaper, Search, X, ArrowLeft, ArrowRight, Calendar, Clock, Share2, Check, ExternalLink,
   BarChart3, CloudLightning, Thermometer, CloudSun, Megaphone, ListTree,
 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
@@ -68,12 +68,6 @@ const CSS = `
 .nn-card-text h3 { margin: 0; font-size: 18px; font-weight: 750; letter-spacing: -.015em; line-height: 1.3; }
 .nn-card-text p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ad-text-mid); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .nn-card-text .nn-more { margin-top: auto; padding-top: 4px; }
-.nn-cta { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 22px 24px; }
-.nn-cta > span { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 16px; color: var(--ad-sky); background: color-mix(in srgb, var(--ad-sky) 14%, transparent); }
-.nn-cta > span svg { width: 24px; height: 24px; }
-.nn-cta div { flex: 1 1 240px; }
-.nn-cta b { display: block; font-size: 17px; letter-spacing: -.01em; }
-.nn-cta p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ad-text-mid); }
 .nn-read { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; align-items: start; }
 .nn-read.no-toc { grid-template-columns: minmax(0, 860px); justify-content: center; }
 .nn-article { padding: clamp(20px, 4vw, 48px); min-width: 0; }
@@ -155,16 +149,6 @@ function Art({ a }) {
   );
 }
 
-function NewsletterCta() {
-  return (
-    <section className="nw-glass nn-cta">
-      <span><Mail /></span>
-      <div><b>Get the MyWeatherUK newsletter</b><p>Storm outlooks, forecast stories and high-risk alerts by email. Free, and you can leave any time.</p></div>
-      <Link to="/NewsletterSignup" className="nw-btn is-primary">Sign up<ArrowRight /></Link>
-    </section>
-  );
-}
-
 function StoryList({ articles }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
@@ -241,7 +225,6 @@ function StoryList({ articles }) {
         </section>
       )}
 
-      <NewsletterCta />
     </>
   );
 }
@@ -301,7 +284,6 @@ function Story({ a, articles }) {
           {newer && <Link to={`/News?a=${newer.id}`} className="nw-glass next"><small>Newer story<ArrowRight /></small><b>{newer.title}</b></Link>}
         </nav>
       )}
-      <NewsletterCta />
     </>
   );
 }

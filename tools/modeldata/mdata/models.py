@@ -176,9 +176,9 @@ VARIABLES = {
     'cloud_1000ft': dict(label='Cloud below 1000 ft', unit='%', group='Cloud & visibility', lo=0, hi=100),
     'cloud_base':   dict(label='Cloud base height', unit='m', group='Cloud & visibility', lo=0, hi=5000, scale='sqrt'),
     'vis':          dict(label='Visibility', unit='km', group='Cloud & visibility', lo=0, hi=60, scale='sqrt'),
-    'fog':          dict(label='Fog probability', unit='%', group='Cloud & visibility', lo=0, hi=100),
+    'fog':          dict(label='Fog areas', unit='%', group='Cloud & visibility', lo=0, hi=100),
     # made from the two above (mdata/derived.py fog_visibility): the visibility, in the fog areas only
-    'fog_vis':      dict(label='Fog fraction: visibility in fog', unit='m', group='Cloud & visibility', lo=0, hi=5000, scale='sqrt'),
+    'fog_vis':      dict(label='Visibility in fog', unit='m', group='Cloud & visibility', lo=0, hi=5000, scale='sqrt'),
     # convection
     'cape_mu':      dict(label='CAPE (most unstable)', unit='J/kg', group='Convection', lo=0, hi=5000, scale='sqrt'),
     'cape_sb':      dict(label='CAPE (surface)', unit='J/kg', group='Convection', lo=0, hi=5000, scale='sqrt'),

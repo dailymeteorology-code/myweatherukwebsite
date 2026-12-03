@@ -1,12 +1,12 @@
-/* Situation cards (Location Weather, 15 Nov 2026, Phase B): road ice and fog, whether the snow will
+/* Situation cards (Location Weather, 15 Nov 2026, Phase B): road ice (and fog, now a pop-up of the forecast in words), whether the snow will
    settle, the night sky (stargazing, the aurora, meteor showers) and the weather for event days and
    bank holidays. Each shows only when it has something to say (src/lib/location/situations.js), so on a
    quiet day none of them takes any room. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Car, CloudFog, Snowflake, Telescope, CalendarDays, Sparkles } from 'lucide-react';
+import { Car, Snowflake, Telescope, CalendarDays, Sparkles } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
 import { hhmm, hourOf } from '@/lib/ukvLocation';
-import { roadIce, fogSpells, snowSettle, nightSky, eventsAhead, when } from '@/lib/location/situations';
+import { roadIce, snowSettle, nightSky, eventsAhead, when } from '@/lib/location/situations';
 import { fetchKp, fetchBankHolidays } from '@/lib/location/feeds';
 
 /* the next hours as a strip of cells, coloured by level, with the time every six hours under it */
@@ -24,29 +24,33 @@ function Strip({ cells, colours, label }) {
   );
 }
 
-/* ── road ice and fog: one card, a row for each that matters ── */
+/* ── fog: what the fog pop-up of the forecast in words shows (TodayCard.jsx). It was a card of its own, with
+   road ice, until 3 Dec 2026 (the user: "move the fog section to a pop up for the forecast in words"). ── */
+export function FogPanel({ fog }) {
+  return (
+    <div className="lw-sit-row">
+      <p className="lw-sit-head">{fog.headline}.</p>
+      <Strip cells={fog.cells} colours={{ 1: '#c9ced6', 2: '#8a93a1' }} label={fog.headline} />
+      <div className="lw-sit-key"><i style={{ background: '#c9ced6' }} />Fog, under 1 km<i style={{ background: '#8a93a1' }} />Dense fog, under 200 m</div>
+    </div>
+  );
+}
+
+/* ── road ice ── */
 export function RoadsCard({ model }) {
   const U = useUnits();
   const ice = useMemo(() => roadIce(model), [model]);
-  const fog = useMemo(() => fogSpells(model), [model]);
-  if (!ice && !fog) return null;
+  if (!ice) return null;
   const deg = (c) => `${Math.round(U.temp(c))}${U.tempUnit}`;
   return (
     <div id="lw-card-roads" className="lw-glass lw-card lw-sit">
-      <div className="lw-title">{ice ? <Car /> : <CloudFog />}{ice && fog ? 'Road ice and fog' : ice ? 'Road ice' : 'Fog'}<span className="lw-title-aside">Next 36 hours</span></div>
+      <div className="lw-title"><Car />Road ice<span className="lw-title-aside">Next 36 hours</span></div>
       {ice && (
         <div className="lw-sit-row">
           <p className="lw-sit-head">{ice.headline}.</p>
           <p className="lw-sit-sub">The ground gets down to {deg(ice.cold.v)} around {when(ice.cold.t)}. Treated main roads are usually clear; take care on paths, bridges and side roads.</p>
           <Strip cells={ice.cells} colours={{ 1: '#9fd8ff', 2: '#3d9bff' }} label={ice.headline} />
           <div className="lw-sit-key"><i style={{ background: '#9fd8ff' }} />Frost or ice possible<i style={{ background: '#3d9bff' }} />Icy stretches likely</div>
-        </div>
-      )}
-      {fog && (
-        <div className="lw-sit-row">
-          <p className="lw-sit-head">{fog.headline}.</p>
-          <Strip cells={fog.cells} colours={{ 1: '#c9ced6', 2: '#8a93a1' }} label={fog.headline} />
-          <div className="lw-sit-key"><i style={{ background: '#c9ced6' }} />Fog, under 1 km<i style={{ background: '#8a93a1' }} />Dense fog, under 200 m</div>
         </div>
       )}
     </div>

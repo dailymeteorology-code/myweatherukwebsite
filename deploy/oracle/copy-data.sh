@@ -4,8 +4,11 @@
 #   bash deploy/oracle/copy-data.sh <server-ip> [part ...]
 #
 # parts:
-#   data    the D: drive folders the server keeps (archives, map layers, the studio's terrain ...); the model frames,
-#           caches and live layers are not copied: the server makes its own
+#   needed  what the site cannot make for itself: the Model Data map layers, roads and climate normals, the
+#           studio's and NOVA's terrain; and the Model Data page's past (observed) days and shared links
+#   archives  the history the PC has gathered, which the server would otherwise start again from today: the
+#           lightning archive, the AI lightning warnings' hourly fields, TCM runs, patterns, frost
+#   data    needed + archives. The model frames, caches and live layers are never copied: the server makes its own
 #   local   the files the PC's builds always took from its own copy, not from git (index.html, the static data,
 #           ...), to /srv/mwuk/local: every build on the server lays them over the code
 #   env     .env (the secret keys), to /srv/mwuk/app/.env, readable only by the site
@@ -16,6 +19,7 @@ set -euo pipefail
 IP=${1:?"the server's IP, e.g.  bash deploy/oracle/copy-data.sh 132.145.10.20"}
 shift
 PARTS=${*:-data local env}
+PARTS=${PARTS//data/needed archives}
 KEY=${MWUK_SSH_KEY:-$HOME/.ssh/mwuk_oracle}
 # the login an Oracle image comes with: 'ubuntu' on Ubuntu, 'opc' on Oracle Linux (MWUK_SSH_USER, or found by trying)
 if [ -z "${MWUK_SSH_USER:-}" ]; then
@@ -40,17 +44,19 @@ send() {
 
 for part in $PARTS; do
   case $part in
-    data)
+    needed)
+      send "$N/data" terrain /srv/mwuk/data/tcm-nova/data          # the NOVA page asks for it (/api/nova/terrain)
+      for x in static roads climate shares consensus.json run_arrivals.json kp_forecast.json observed; do
+        send "$D/modeldata" "$x" /srv/mwuk/data/modeldata
+      done
+      send "$D" studio /srv/mwuk/data
+      ;;
+    archives)
       send "$D" lightning /srv/mwuk/data
       send "$D" aiw-env /srv/mwuk/data
-      send "$D" studio /srv/mwuk/data
       send "$D" patterns /srv/mwuk/data
       send "$D" frost /srv/mwuk/data
       send "$D" tcm-archive /srv/mwuk/data
-      for x in observed static shares roads climate consensus.json run_arrivals.json kp_forecast.json; do
-        send "$D/modeldata" "$x" /srv/mwuk/data/modeldata
-      done
-      send "$N/data" terrain /srv/mwuk/data/tcm-nova/data
       send "$N" tcm-v3 /srv/mwuk/data/tcm-nova
       ;;
     local)
@@ -74,7 +80,7 @@ for part in $PARTS; do
         | gzip -1 | "${SSH[@]}" "gunzip | sudo tar -C /srv/mwuk/app/server -xf - && sudo chown -R mwuk:mwuk /srv/mwuk/app/server/data /srv/mwuk/app/server/uploads"
       "${SSH[@]}" "sudo systemctl start mwuk"
       ;;
-    *) echo "unknown part: $part (data, local, env, server)"; exit 1 ;;
+    *) echo "unknown part: $part (needed, archives, data, local, env, server)"; exit 1 ;;
   esac
 done
 echo "copied: $PARTS"

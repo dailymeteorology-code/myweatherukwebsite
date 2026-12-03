@@ -84,6 +84,19 @@ def ice_risk(t2, pr):
     return np.select([wet & (t2 <= 0.5), wet & (t2 <= 2.0), t2 <= -3.0, t2 <= 0.5], [3, 2, 1, 1], 0).astype(np.float32)
 
 
+def fog_risk(t2, td2, w_mph):
+    """How well the air suits fog, 0 to 10, for the models with no fog of their own: the air within a
+    degree or so of its dew point and the wind light (the forecaster's rule of thumb: a spread under
+    about 2.5 C and under 10 mph). An estimate from two ingredients, not a model's own fog."""
+    spread = np.maximum(t2 - td2, 0)
+    return (10.0 * np.clip((3.0 - spread) / 2.5, 0, 1) * np.clip((16.0 - w_mph) / 10.0, 0, 1)).astype(np.float32)
+
+
+def vpd(t2, td2):
+    """Vapour pressure deficit (kPa): how hard the air pulls water out of plants, soil and washing."""
+    return np.clip((_es(t2) - _es(np.minimum(td2, t2))) / 10.0, 0, None)
+
+
 # name: (inputs, function, VARIABLES entry)
 RECIPES = {
     'tw2': (('t2', 'td2'), wet_bulb, dict(label='Wet-bulb temperature (2 m)', unit='°C', group='Temperature', lo=-30, hi=35)),
@@ -100,6 +113,29 @@ RECIPES = {
                   dict(label='Precipitation in the last 6 hours', unit='mm', group='Precipitation', lo=0, hi=200, scale='sqrt')),
     'precip_24h': (('precip_total', ('precip_total', -24)), lambda a, b: np.clip(a - b, 0, None),
                    dict(label='Precipitation in the last 24 hours', unit='mm', group='Precipitation', lo=0, hi=300, scale='sqrt')),
+    # 3 Dec 2026, at the user's request ("as many data layers as possible"): more windows of rain and snow,
+    # visibility in miles, a fog estimate for the models with no fog of their own, and a few ingredients
+    'precip_3h': (('precip_total', ('precip_total', -3)), lambda a, b: np.clip(a - b, 0, None),
+                  dict(label='Precipitation in the last 3 hours', unit='mm', group='Precipitation', lo=0, hi=150, scale='sqrt')),
+    'precip_12h': (('precip_total', ('precip_total', -12)), lambda a, b: np.clip(a - b, 0, None),
+                   dict(label='Precipitation in the last 12 hours', unit='mm', group='Precipitation', lo=0, hi=250, scale='sqrt')),
+    'precip_48h': (('precip_total', ('precip_total', -48)), lambda a, b: np.clip(a - b, 0, None),
+                   dict(label='Precipitation in the last 48 hours', unit='mm', group='Precipitation', lo=0, hi=400, scale='sqrt')),
+    'precip_72h': (('precip_total', ('precip_total', -72)), lambda a, b: np.clip(a - b, 0, None),
+                   dict(label='Precipitation in the last 3 days', unit='mm', group='Precipitation', lo=0, hi=500, scale='sqrt')),
+    'snow_acc6': (('snow_acc', ('snow_acc', -6)), lambda a, b: np.clip(a - b, 0, None),
+                  dict(label='Snowfall in the last 6 hours', unit='cm', group='Snow & ice', lo=0, hi=100, scale='sqrt')),
+    'snow_acc24': (('snow_acc', ('snow_acc', -24)), lambda a, b: np.clip(a - b, 0, None),
+                   dict(label='Snowfall in the last 24 hours', unit='cm', group='Snow & ice', lo=0, hi=150, scale='sqrt')),
+    'vis_mi': (('vis',), lambda v: v * 0.621371, dict(label='Visibility in miles', unit='mi', group='Cloud & visibility', lo=0, hi=40, scale='sqrt')),
+    'fog_risk': (('t2', 'td2', 'wind10'), fog_risk, dict(label='Fog risk (from humidity and wind)', unit='/10', group='Cloud & visibility', lo=0, hi=10)),
+    't2_change3': (('t2', ('t2', -3)), lambda a, b: a - b, dict(label='Temperature change over 3 hours', unit='°C', group='Temperature', lo=-15, hi=15)),
+    'vpd': (('t2', 'td2'), vpd, dict(label='Drying power of the air (VPD)', unit='kPa', group='Temperature', lo=0, hi=5)),
+    'gust_factor': (('gust10', 'wind10'), lambda g, w: np.where(w >= 3, np.clip(g / np.maximum(w, 3), 1, 5), np.nan),
+                    dict(label='Gustiness (gust ÷ mean wind)', unit='×', group='Wind & pressure', lo=1, hi=5)),
+    'mslp_tend6': (('mslp', ('mslp', -6)), lambda a, b: a - b, dict(label='Pressure change over 6 hours', unit='hPa', group='Wind & pressure', lo=-25, hi=25)),
+    'wmaxshear': (('cape_mu', 'shear6'), lambda c, sh: np.sqrt(2.0 * np.clip(c, 0, None)) * (sh / 1.943844),
+                  dict(label='Severe storm ingredient (WMAXSHEAR)', unit='m²/s²', group='Convection', lo=0, hi=2000, scale='sqrt')),
     'frost_risk': (('t2', 'td2', 'wind10', 'tcc'), frost_risk, dict(label='Frost risk', unit='', group='Snow & ice', lo=0, hi=254)),
     'ice_risk': (('t2', 'precip_rate'), ice_risk, dict(label='Icy surfaces risk', unit='', group='Snow & ice', lo=0, hi=254)),
     'sea_effect': (('tskin', 't850'), lambda ts, t8: np.clip(ts - t8, -10, 40),
@@ -138,6 +174,8 @@ except Exception:                                       # noqa: BLE001
     pass
 # code layers (classes, not values): stored lo 0 hi 254 so each class is its own byte; never blended between steps or cells
 CODED = {'frost_risk', 'ice_risk', 'beaufort'}
+# a recipe a model does not take when it has the real thing: the fog estimate, where the model has its own fog
+UNLESS = {'fog_risk': 'fog'}
 
 
 def inputs_of(var):
@@ -173,7 +211,7 @@ def add_recipes(models):
         while changed:                                   # recipes made from recipes (td850 -> tt ...)
             changed = False
             for v in RECIPES:
-                if v not in have and all(i in have for i in inputs_of(v)) and _lags_fit(m, v):
+                if v not in have and UNLESS.get(v) not in own and all(i in have for i in inputs_of(v)) and _lags_fit(m, v):
                     have.add(v)
                     extra.append(v)
                     changed = True

@@ -35,8 +35,13 @@ traffic a month, in the account's home region (UK South, London).
    ```bash
    scp -i ~/.ssh/mwuk_oracle deploy/oracle/setup.sh opc@IP:
    ssh -i ~/.ssh/mwuk_oracle opc@IP "sudo bash setup.sh IP"
-   bash deploy/oracle/copy-data.sh IP data local env
+   bash deploy/oracle/copy-data.sh IP needed local env
    ```
+
+   `needed` is what the site cannot make for itself (map layers, roads, climate normals, terrain) and the Model
+   Data page's past days, about 2.8 GB. `archives` adds the history the PC gathered (lightning, TCM runs, ...);
+   without it the server starts those again from the day it was set up. On 3 Dec 2026 the owner chose `needed`
+   only; the lightning archive went across as well.
 
    copy-data.sh finds the login name itself (`ubuntu` or `opc`). Another key or name: `MWUK_SSH_KEY`, `MWUK_SSH_USER`.
 

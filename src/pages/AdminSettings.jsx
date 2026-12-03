@@ -52,7 +52,6 @@ import ClimateAnomalyGraphicTool from '@/components/ClimateAnomalyGraphicTool';
 import SynopticChartTool from '@/components/synoptic/SynopticChartTool';
 import WeatherTypeMapTool from '@/components/synoptic/WeatherTypeMapTool';
 import AreasOfInterestTool from '@/components/graphics/AreasOfInterestTool';
-import SubscriptionMatrixAdmin from '@/components/SubscriptionMatrixAdmin';
 import NewsletterAdmin from '@/components/NewsletterAdmin';
 
 // ─── Design tokens: the shared admin set (CSS variables, light and dark) ───────
@@ -67,7 +66,6 @@ const NAV = [
   { id: 'general',  label: 'General',        icon: Palette,         group: 'Site',    desc: 'Branding & identity',               color: '#38bdf8', keys: 'logo banner name version social links twitter facebook instagram youtube discord' },
   { id: 'site',     label: 'Site Control',   icon: Activity,        group: 'Site',    desc: 'Status & weather text',             color: '#4ade80', keys: 'maintenance offline countdown summer theme storm sunny request access page' },
   { id: 'news',     label: 'News',           icon: Newspaper,       group: 'Site',    desc: 'Articles & landing page',           color: '#34d399', keys: 'article landing' },
-  { id: 'subscriptions', label: 'Subscriptions', icon: Layers,      group: 'Site',    desc: 'Pricing tiers & API matrix',        color: '#a78bfa', keys: 'pricing tiers plans api' },
   { id: 'warnings', label: 'Warnings',       icon: AlertTriangle,   group: 'Content', desc: 'Manual weather alerts',             color: '#fbbf24', keys: 'alert yellow amber red' },
   { id: 'announce', label: 'Announcements',  icon: Megaphone,       group: 'Content', desc: 'Notices & changelog',               color: '#60a5fa', keys: 'banner notice updates changelog release' },
   // Past & Future Conditions lives inside Graphic Studio: everything under it is a graphic.
@@ -2019,7 +2017,6 @@ export default function AdminSettings() {
     general:  <GeneralTab formData={formData} setFormData={setFormData} saveMutation={saveMutation} handleImageUpload={handleImageUpload} uploadingLogo={uploadingLogo} uploadingBanner={uploadingBanner} setPreviewAnimTier={setPreviewAnimTier} dirty={generalDirty} onDiscard={() => setFormData(formFrom(existingSettings))} />,
     site:     <SiteControlTab />,
     news:     <NewsTab />,
-    subscriptions: <SubscriptionMatrixAdmin />,
     warnings: <ManualWarningsAdmin />,
     announce: <NoticesTab />,
     'storm-graphic': <StormGraphicTab logoUrl={formData.logo_url} />,

@@ -26,7 +26,6 @@ const ForecastVerification = lazyPage(() => import('@/pages/ForecastVerification
 const GraphicStudio = lazyPage(() => import('@/pages/GraphicStudio'));
 const LiveStream = lazyPage(() => import('@/pages/LiveStream'));
 const TCMVerification = lazyPage(() => import('@/pages/TCMVerification'));
-const NewsletterSignup = lazyPage(() => import('@/pages/NewsletterSignup'));
 const Login = lazyPage(() => import('@/pages/Login'));
 const Register = lazyPage(() => import('@/pages/Register'));
 const ForgotPassword = lazyPage(() => import('@/pages/ForgotPassword'));
@@ -244,7 +243,9 @@ function AppFrame() {
             <Route path="/ThunderstormStudio" element={<Navigate to="/GraphicStudio" replace />} />
             <Route path="/ModelFeedback" element={<Navigate to="/ForecastVerification" replace />} />
             <Route path="/TCMVerification" element={<TCMVerification />} />
-            <Route path="/NewsletterSignup" element={<NewsletterSignup />} />
+            {/* the Newsletter and Subscription pages were taken off the site on 3 Dec 2026: old links land somewhere real */}
+            <Route path="/NewsletterSignup" element={<Navigate to="/News" replace />} />
+            <Route path="/Subscription" element={<Navigate to="/" replace />} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>
           </ScreenBoundary>

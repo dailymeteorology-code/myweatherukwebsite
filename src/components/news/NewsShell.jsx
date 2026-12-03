@@ -1,16 +1,9 @@
 /* The News section's page: liquid glass in the site's light and dark themes (the admin glass
-   colours from adminTheme), a bar with the section's two pages, News and the Newsletter, and the
+   colours from adminTheme), and the
    building blocks both use (cards, buttons, chips, fields). */
 import React, { useEffect } from 'react';
-import { NavLink } from 'react-router-dom';
-import { Newspaper, Mail } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { adTokens, ADMIN_FONT } from '@/components/admin/adminTheme';
-
-const PAGES = [
-  { to: '/News', label: 'News', icon: Newspaper },
-  { to: '/NewsletterSignup', label: 'Newsletter', icon: Mail },
-];
 
 const CSS = `
 ${adTokens('.nw-root', '.nw-root.is-light')}
@@ -78,11 +71,6 @@ export default function NewsShell({ title, css = '', children }) {
       <style>{CSS + css}</style>
       <div className="nw-ambient" aria-hidden="true"><i /><i /><i /></div>
       <main className="nw-wrap">
-        <nav className="nw-tabs" aria-label="News">
-          {PAGES.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end className={({ isActive }) => `nw-tab${isActive ? ' active' : ''}`}><Icon />{label}</NavLink>
-          ))}
-        </nav>
         {children}
       </main>
     </div>

@@ -97,3 +97,24 @@
 .ls-info { grid-column: 1 / -1; margin: -4px 14px 12px 60px; font-size: 0.84rem; line-height: 1.45; color: var(--md-sub); }
 .ls-empty { padding: 40px 12px; text-align: center; font-size: 0.92rem; color: var(--md-muted); }
 .ls-note { margin: 18px 16px 0; font-size: 0.76rem; line-height: 1.5; color: var(--md-faint); }
+
+/* ── 3 Dec 2026: two short steps instead of one long list (LayerSheet.jsx) ──
+   the categories wrap, all in view; the chosen one's layers are small tiles, two to a row */
+.ls-chips { flex-wrap: wrap; overflow: visible; margin: 12px 0 0; padding: 0 0 2px; touch-action: auto; }
+.ls-chip { height: 30px; padding: 0 10px 0 5px; font-size: 0.78rem; }
+.ls-chip img { width: 20px; height: 20px; }
+.ls-chip em { font-style: normal; font-size: 0.68rem; font-weight: 700; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.ls-group.is-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; background: none; border-radius: 0; overflow: visible; }
+.ls-group.is-tiles .ls-row { border-radius: 14px; background: var(--ls-group); overflow: hidden; grid-template-columns: minmax(0, 1fr) auto; }
+.ls-group.is-tiles .ls-row::after { display: none; }
+.ls-group.is-tiles .ls-row.is-on { box-shadow: inset 0 0 0 2px var(--md-accent, #0a84ff); }
+.ls-group.is-tiles .ls-row.has-info { grid-column: 1 / -1; }
+.ls-group.is-tiles .ls-pick { grid-template-columns: 22px minmax(0, 1fr); gap: 9px; padding: 9px 0 9px 10px; min-height: 52px; }
+.ls-group.is-tiles .ls-ramp { width: 22px; height: 34px; border-radius: 7px; }
+.ls-group.is-tiles .ls-name { display: block; font-size: 0.86rem; line-height: 1.22; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ls-group.is-tiles .ls-name em { margin-left: 5px; }
+.ls-group.is-tiles .ls-desc, .ls-group.is-tiles .ls-tick { display: none; }
+.ls-group.is-tiles .ls-acts { padding-right: 3px; }
+.ls-group.is-tiles .ls-fav { display: none; }
+.ls-group.is-tiles .ls-row.has-info .ls-fav { display: grid; }
+.ls-group.is-tiles .ls-info { margin: -2px 12px 11px 12px; }

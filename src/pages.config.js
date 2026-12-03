@@ -59,7 +59,6 @@ const More = lazyPage(() => import('./pages/More'));
 const Radar = lazyPage(() => import('./pages/Radar'));                  // the app's Radar tab (17 Nov 2026)
 const RequestAccess = lazyPage(() => import('./pages/RequestAccess'));
 const Settings = lazyPage(() => import('./pages/Settings'));
-const Subscription = lazyPage(() => import('./pages/Subscription'));
 
 
 export const PAGES = {
@@ -74,7 +73,6 @@ export const PAGES = {
     "Warnings": Warnings,
     "RequestAccess": RequestAccess,
     "Settings": Settings,
-    "Subscription": Subscription,
 }
 
 export const pagesConfig = {

@@ -7,8 +7,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Settings as SettingsIcon, Languages, Palette, Ruler, Bell, Mail, User, Monitor, Sun, Moon, Check, Loader2, Cloud, CloudOff,
-  LogOut, LogIn, UserPlus, Trash2, AlertTriangle, ArrowRight, HardDrive,
+  Settings as SettingsIcon, Languages, Palette, Ruler, Bell, User, Monitor, Sun, Moon, Check, Loader2, Cloud, CloudOff,
+  LogOut, LogIn, UserPlus, Trash2, AlertTriangle, HardDrive,
 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
@@ -345,14 +345,10 @@ export default function Settings() {
               <div className="st-example">For example: <b>{U.fmtTemp(18)}</b>, wind <b>{U.fmtWind(12)}</b> gusting <b>{U.fmtWind(31)}</b>, <b>{U.fmtRain(4.6)}</b> of rain and hail up to <b>{U.fmtHail(25)}</b>.</div>
             </Section>
 
-            <Section id="emails" icon={Bell} title="Emails" desc="Outlook alerts and the newsletter.">
+            <Section id="emails" icon={Bell} title="Emails" desc="Outlook alerts.">
               {isLoadingAuth ? <Loader2 className="animate-spin" style={{ width: 20, height: 20, color: 'var(--ad-text-dim)' }} />
                 : user ? <EmailAlerts user={user} />
                   : <p className="st-note">Sign in to get an email when a new severe weather outlook is published.</p>}
-              <div className="st-row" style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--ad-border)' }}>
-                <div><b>The MyWeatherUK newsletter</b><small>Storm outlooks, forecast stories and high-risk alerts. Free.</small></div>
-                <Link to="/NewsletterSignup" className="st-btn"><Mail />Newsletter<ArrowRight /></Link>
-              </div>
             </Section>
 
             <Section id="account" icon={User} title="Account" desc={user ? 'Signed in.' : 'Sign in to keep your settings with your account and get email alerts.'}>

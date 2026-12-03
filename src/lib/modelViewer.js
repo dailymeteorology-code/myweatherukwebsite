@@ -197,17 +197,22 @@ const SNOW = [[0.1, '#dfe9f5', 120], [1, '#c3d3f2', 180], [3, '#9fb0ea', 210], [
   [25, '#e05cb4', 245], [50, '#8e1e6e', 250]];
 const HEIGHT = [[0, '#5b2a86', 210], [300, '#3d5fd0', 200], [600, '#3d93d8', 190], [1000, '#6cc04a', 185],
   [1500, '#efd23a', 190], [2200, '#f08b2c', 200], [3000, '#dc3a3a', 210], [4000, '#f2e6ff', 220]];
-/* visibility: each band its own colour, thick fog the hottest, and the map clearing as it gets better */
-const VIS = [[0, '#7b1fa2', 248], [0.2, '#d6246e', 244], [0.5, '#e5383b', 238], [1, '#f2811d', 230], [2, '#f5c518', 218], [4, '#a9d13f', 200], [7, '#2fb8a6', 170],
-  [10, '#3b8fe0', 130], [20, '#7fb6ea', 90], [40, '#c5dcf0', 50]];
+/* visibility: each band its own colour, the thickest fog a strong blue, through cyan and green to a
+   pale yellow at the edge of fog, then the map clearing in greys as it gets better (3 Dec 2026, the
+   user: like the banded visibility maps on television "but have different colours") */
+const VIS = [[0, '#2b3cff', 250], [0.2, '#1f7ff0', 246], [0.5, '#12bfd6', 240], [1, '#3fd98a', 232], [2, '#b9e86a', 220], [4, '#eeea9a', 196], [7, '#cfd3c4', 150],
+  [10, '#b4bcc6', 110], [20, '#9aa5b3', 70], [40, '#9aa5b3', 30]];
 /* the share of a grid box in fog: pale and cool where it is a small chance, through to hot where
    fog is all but certain, in steps of ten so the map can be read off the key */
-const FOG_CHANCE = [[5, '#d3e4ee', 110], [10, '#aad6ec', 150], [20, '#6eb4e8', 185], [30, '#3b82da', 205], [40, '#17a08c', 214], [50, '#7cc243', 222],
-  [60, '#f0d43a', 228], [70, '#f4a43a', 234], [80, '#e9542f', 240], [90, '#b3246f', 248]];
+/* ...drawn as the fog itself (3 Dec 2026, the user's reference: a white and grey fog map): nothing
+   where there is none, a thin grey veil at a small share, thickening to white where the whole box is
+   in fog. On the light map the same, in slate (LIGHT_SCALES below). */
+const FOG_AREAS = [[5, '#9ea9b5', 0], [15, '#a9b3be', 84], [30, '#bcc5cf', 138], [50, '#d2d9e1', 186], [70, '#e6eaef', 220], [85, '#f4f6f8', 238], [100, '#ffffff', 250]];
+const FOG_AREAS_LIGHT = [[5, '#ffffff', 0], [15, '#c3ccd6', 80], [30, '#a9b4c1', 130], [50, '#8d99a8', 176], [70, '#73808f', 210], [85, '#5d6a7a', 230], [100, '#4a5766', 244]];
 /* visibility inside the fog, each band its own colour: the thicker the fog the hotter. What the fog
    areas don't cover is no data, and the top of the scale is clear, so fog thins away through these */
-const FOG_VIS = [[0, '#7b1fa2', 250], [50, '#c2185b', 248], [100, '#e5383b', 244], [150, '#f2621d', 240], [200, '#f2911d', 236], [300, '#f5c518', 232], [400, '#c5d63d', 228],
-  [500, '#7cc243', 222], [750, '#2fb8a6', 214], [1000, '#3b8fe0', 196], [2000, '#a9cdf0', 160], [5000, '#a9cdf0', 0]];
+const FOG_VIS = [[0, '#2b3cff', 252], [50, '#2257f2', 250], [100, '#1f7ff0', 248], [150, '#18a3ea', 246], [200, '#12bfd6', 244], [300, '#14cfae', 240], [400, '#3fd98a', 236],
+  [500, '#7fe070', 232], [750, '#b9e86a', 226], [1000, '#e2ec7c', 214], [2000, '#f4f1b8', 176], [5000, '#f4f1b8', 0]];
 const RAD = [[0, '#0b1a2b', 0], [50, '#2a3a5c', 140], [200, '#7a4d8c', 180], [400, '#d9643a', 205], [700, '#f2c43a', 225], [1000, '#fff6c2', 240]];
 const JET = [[60, '#5aa7e8', 0], [80, '#5aa7e8', 150], [100, '#2f6fd4', 190], [120, '#1d9f8e', 210], [140, '#efd23a', 225],
   [160, '#f08b2c', 235], [180, '#dc3a3a', 245], [210, '#a52284', 250], [250, '#f2e6ff', 255]];
@@ -257,7 +262,7 @@ const SCALES = {
   mcc: { stops: CLOUD, floor: 5, ticks: [10, 25, 50, 75, 100] },
   hcc: { stops: CLOUD, floor: 5, ticks: [10, 25, 50, 75, 100] },
   cloud_1000ft: { stops: CLOUD, floor: 5, ticks: [10, 25, 50, 75, 100] },
-  fog: { stops: FOG_CHANCE, floor: 5, discrete: true, ticks: [5, 10, 20, 30, 40, 50, 60, 70, 80, 90] },
+  fog: { stops: FOG_AREAS, floor: 5, ticks: [10, 25, 50, 75, 100] },
   fog_vis: { stops: FOG_VIS, discrete: true, keySteps: [0, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 2000], ticks: [0, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 2000] },
   cloud_base: { stops: [[0, '#ffffff', 230], [150, '#e3e6ea', 200], [300, '#b8c4d6', 170], [600, '#8aa0c0', 140], [1200, '#5a7aa8', 100], [2500, '#3d5fd0', 60], [5000, '#2a3a5c', 0]],
     ticks: [0, 150, 300, 600, 1200, 2500] },
@@ -317,6 +322,25 @@ const SCALES = {
   lcl: { stops: [[0, '#5f6b7d', 225], [300, '#8592a4', 205], [600, '#b3becb', 175], [1000, '#dde4ec', 120], [1500, '#eef2f6', 50], [2500, '#ffffff', 0]],
     ticks: [0, 300, 600, 1000, 1500, 2500] },
   precip_6h: { stops: TOTAL, floor: 1, discrete: true, ticks: [1, 2, 5, 10, 15, 20, 30, 50, 75, 100] },
+  /* 3 Dec 2026: more windows of rain and snow, visibility in miles, the fog estimate and a few ingredients (mdata/recipes.py) */
+  precip_3h: { stops: TOTAL, floor: 1, discrete: true, ticks: [1, 2, 5, 10, 15, 20, 30, 50, 75, 100] },
+  precip_12h: { stops: TOTAL, floor: 1, discrete: true, ticks: [1, 2, 5, 10, 15, 20, 30, 50, 75, 100] },
+  precip_48h: { stops: TOTAL, floor: 1, discrete: true, ticks: [1, 2, 5, 10, 15, 20, 30, 50, 75, 100], contours: [20, 50, 100], label: true },
+  precip_72h: { stops: TOTAL, floor: 1, discrete: true, ticks: [1, 2, 5, 10, 15, 20, 30, 50, 75, 100], contours: [20, 50, 100], label: true },
+  snow_acc6: { stops: SNOW, floor: 0.1, discrete: true, ticks: [0.1, 1, 3, 6, 12, 25, 50], contours: [1, 5, 10, 20], label: true },
+  snow_acc24: { stops: SNOW, floor: 0.1, discrete: true, ticks: [0.1, 1, 3, 6, 12, 25, 50], contours: [1, 5, 10, 20], label: true },
+  vis_mi: { stops: [[0, '#2b3cff', 250], [0.1, '#1f7ff0', 246], [0.25, '#12bfd6', 240], [0.5, '#3fd98a', 232], [1, '#b9e86a', 220], [2, '#eeea9a', 196], [4, '#cfd3c4', 150],
+    [6, '#b4bcc6', 110], [10, '#9aa5b3', 70], [20, '#9aa5b3', 30]], discrete: true, keySteps: [0, 0.1, 0.25, 0.5, 1, 2, 4, 6, 10, 20], ticks: [0, 0.1, 0.25, 0.5, 1, 2, 4, 6, 10, 20] },
+  fog_risk: { stops: [[1, '#9ea9b5', 0], [2.5, '#a9b3be', 96], [4, '#bcc5cf', 150], [6, '#d2d9e1', 196], [8, '#e9edf1', 228], [10, '#ffffff', 250]], floor: 1, ticks: [2, 4, 6, 8, 10] },
+  t2_change3: { stops: [[-10, '#1d3fa8', 240], [-5, '#2f6fd4', 222], [-2, '#a9d8f7', 175], [-0.5, '#eef4fb', 0], [0.5, '#fbeee4', 0], [2, '#f9c79a', 175], [5, '#ec6a3a', 222], [10, '#a81d2c', 240]],
+    ticks: [-10, -5, -2, 0, 2, 5, 10] },
+  vpd: { stops: [[0, '#2a5fa8', 200], [0.2, '#4fa3c7', 185], [0.5, '#9fce8a', 170], [1, '#efd23a', 190], [1.8, '#f08b2c', 210], [3, '#dc3a3a', 228], [4.5, '#8c2a2a', 240]], ticks: [0.2, 0.5, 1, 1.8, 3, 4.5] },
+  gust_factor: { stops: [[1.2, '#a9d8f7', 0], [1.5, '#a9d8f7', 130], [1.8, '#3fb07a', 180], [2.2, '#f2cf3a', 205], [2.8, '#f08b2c', 222], [3.5, '#dc3a3a', 236], [4.5, '#a52284', 246]],
+    floor: 1.4, ticks: [1.5, 1.8, 2.2, 2.8, 3.5, 4.5] },
+  mslp_tend6: { stops: [[-18, '#5b2a86', 240], [-10, '#2f6fd4', 222], [-4, '#a9d8f7', 170], [-1, '#eef4fb', 0], [1, '#fbeee4', 0], [4, '#f9c79a', 170], [10, '#ec6a3a', 222], [18, '#a81d2c', 240]],
+    ticks: [-18, -10, -4, 0, 4, 10, 18] },
+  wmaxshear: { stops: [[200, '#e0f3db', 0], [300, '#a8ddb5', 150], [500, '#fed976', 190], [800, '#fd8d3c', 212], [1100, '#e31a1c', 228], [1500, '#800026', 240]],
+    floor: 250, ticks: [300, 500, 800, 1100, 1500] },
   precip_24h: { stops: TOTAL, floor: 1, discrete: true, ticks: [1, 2, 5, 10, 15, 20, 30, 50, 75, 100] },
   frost_risk: { stops: [[1, '#a9d8f7', 195], [2, '#5aa7e8', 222], [3, '#7b5cd6', 240]], floor: 1, discrete: true,
     keySteps: [1, 2, 3], ticks: [1, 2, 3], keyLabel: (v) => ['', 'Low', 'Moderate', 'High'][Math.round(v)] },
@@ -480,7 +504,7 @@ const SCALES = {
    the rain's. The values themselves are untouched: this is only how they are coloured. */
 const BANDS = { t2: 1, t2max: 1, t2min: 1, t2max3: 1, t2min3: 1, td2: 1, tskin: 1, feels: 1, windchill: 1, t925: 1, t850: 1, t700: 1, t500: 2, wbpt850: 1, trop_t: 2,
   rh2: 5, rh700: 5, rh850: 5, wind10: 5, gust10: 5, gust_max: 5, gust_peak: 5, wind100: 5, wind925: 5, wind850: 10, wind700: 10, wind500: 10, wind300: 10, wind250: 10,
-  mslp: 2, z500: 4, z850: 2, thick: 3, trop_p: 25, tcc: 10, lcc: 10, mcc: 10, hcc: 10, cloud_1000ft: 10, conv_cloud: 10, pw: 2, frz: 100, wbfz: 100, hpbl: 100,
+  mslp: 2, z500: 4, z850: 2, thick: 3, trop_p: 25, fog: 5, fog_risk: 0.5, tcc: 10, lcc: 10, mcc: 10, hcc: 10, cloud_1000ft: 10, conv_cloud: 10, pw: 2, frz: 100, wbfz: 100, hpbl: 100,
   cape_mu: 100, cape_sb: 100, cape_ml: 100, cin_sb: 25, cin_mu: 25, cin_ml: 25, li: 1, srh3: 25, sw_down: 50, sw_direct: 50, lw_down: 10, uv_down: 0.1, shf: 25, lhf: 25,
   olr: 10, vort500: 2, w700: 0.25, mwp: 1, pp1d: 1, frozen_pct: 10,
   /* DWD ICON-EU's further fields (15 Nov 2026) */
@@ -525,6 +549,8 @@ const LIGHT_SCALES = {
   ...Object.fromEntries(['tcc', 'lcc', 'mcc', 'hcc', 'cloud_1000ft', 'conv_cloud', 'cloud850', 'cloud700', 'cloud500', 'cloud300']
     .map((k) => [k, { ...SCALES[k], stops: CLOUD_LIGHT }])),
   snow_cover: { ...SCALES.snow_cover, stops: [[5, '#e8e4f4', 90], [25, '#d6cdee', 140], [50, '#c3b5e6', 185], [75, '#ae9bdc', 215], [95, '#9a83d2', 235]] },
+  fog: { ...SCALES.fog, stops: FOG_AREAS_LIGHT },
+  fog_risk: { ...SCALES.fog_risk, stops: [[1, '#ffffff', 0], [2.5, '#c3ccd6', 90], [4, '#a9b4c1', 140], [6, '#8d99a8', 184], [8, '#6c7989', 216], [10, '#4a5766', 244]] },
   sim_ir: { ...SCALES.sim_ir, stops: SAT_PICTURE },
   olr: { ...SCALES.olr, stops: [[100, '#ffffff', 255], [150, '#e8edf4', 250], [190, '#c3ccd8', 245], [220, '#8e99a8', 240], [250, '#5d6876', 236], [280, '#3c4552', 236], [310, '#2a313a', 236]] },
 };
@@ -2479,12 +2505,15 @@ function glassPanel(ctx, x, y, w, h, r, u, theme) {
 /* ── the graphic's furniture, in the STRATA look of the motion graphics (15 Nov 2026) ─────────────
    As mwuk-graphics src/strata/ui.ts: words live in the sky, the data on the land.
      • a soft shade of light (or, on the dark maps, dark) air behind the words at the top: no panel
-     • one brand line: the logo, MyWeather and UK in the accent; on its right the model badge (white:
-       the model and run; the accent: the lead time, LIVE or OBSERVED)
-     • the clock line: the day in the accent, the hour in ink
-     • the layer as the headline (Inter Tight), and one quiet line under it
-     • the keys low on the left on a feathered clearing: thin stepped bars in a white casing
-     • the source, small, low on the right
+     • one brand line: the logo, MyWeather and UK in the accent
+     • the clock line, a little larger than the brand: the short date in the accent ("Thu 4 Dec"),
+       the time on the 24-hour clock in ink
+     • under it, smaller, the layer (and its unit), and one quiet line under that
+     • the keys low on the left on a feathered clearing: thin stepped bars in a white casing. The
+       first key is headed by the model, its run and the lead time ("UKV 15Z  +14") as plain words:
+       the layer is named at the top, so the key need not say it again
+     • low on the right: where the data is from, and under it "VIA myweatheruk.com"
+   (3 Dec 2026, at the user's request: the layer used to be the headline, the run a capsule top right.)
    In a two-window graphic each window is told which of the brand and the clock it carries
    (C.brand, C.time); both have their own headline, badge and key. */
 const STRATA = {
@@ -2521,11 +2550,11 @@ function headLayout(R, u, C) {
   const brand = C.brand !== false, clock = C.time !== false;
   if (C.head === false) return { M, brandBase: null, clockBase: null, headBase: null, subBase: null, bottom: R.y + (C.inset?.top || 0) };
   let y = R.y + M + (C.inset?.top || 0);
-  const brandBase = brand ? (y += 22 * u) : null;
-  const clockBase = clock ? (y += (brand ? 46 : 22) * u) : null;
-  const headBase = (y += (brand || clock ? 58 : 44) * u);
-  const subBase = C.sub ? (y += 31 * u) : null;
-  return { M, brandBase, clockBase, headBase, subBase, bottom: y + 16 * u };
+  const brandBase = brand ? (y += 26 * u) : null;
+  const clockBase = clock ? (y += (brand ? 46 : 28) * u) : null;
+  const headBase = (y += (brand || clock ? 33 : 22) * u);
+  const subBase = C.sub ? (y += 25 * u) : null;
+  return { M, brandBase, clockBase, headBase, subBase, bottom: y + 14 * u };
 }
 /** Where the words at the top of a graphic end: places and the star keep below it. */
 export function chromeTop(R, u, C) { return C ? headLayout(R, u, C).bottom : R.y; }
@@ -2575,7 +2604,7 @@ function drawCatKey(ctx, R, u, K, foot, M, th) {
   const tb = top + 15 * u;
   ctx.font = `650 ${titleSize}px ${FONT}`;
   const shownTitle = fitText(ctx, title, Math.max(60 * u, w - unitW));
-  inkText(ctx, shownTitle, x, tb, th.ink, th.halo, 4 * u);
+  keyTitleText(ctx, K, shownTitle, x, tb, u, th);
   if (K.unit) {
     const at = x + ctx.measureText(shownTitle).width + 8 * u;
     ctx.font = `600 ${labSize}px ${FONT}`;
@@ -2609,54 +2638,28 @@ export function chromeFoot(u, C) {
   return 40 * u + inset + [C, ...(C.extras || [])].reduce((n, K) => n + keyHeight(K, uk) + 16 * uk, 0);
 }
 
-/* the model badge: white for the model and run, the accent for the lead time; returns its left edge */
-function badgeWidth(ctx, u, b) {
-  ctx.font = `720 ${14.5 * u}px ${FONT}`;
-  spacing(ctx, 0.06 * 14.5 * u);
-  const w = (b[0] ? ctx.measureText(b[0]).width + 26 * u : 0) + (b[1] ? ctx.measureText(b[1]).width + 26 * u : 0);
-  spacing(ctx, 0);
-  return w;
-}
-function drawBadge(ctx, xRight, cy, u, b, th) {
-  const [left, right] = b, h = 30 * u, pad = 13 * u;
-  ctx.font = `720 ${14.5 * u}px ${FONT}`;
-  spacing(ctx, 0.06 * 14.5 * u);
-  const wl = left ? ctx.measureText(left).width + 2 * pad : 0, wr = right ? ctx.measureText(right).width + 2 * pad : 0;
-  const x0 = xRight - wl - wr, y = cy - h / 2;
-  ctx.save();
-  ctx.shadowColor = th.shadow; ctx.shadowBlur = 10 * u; ctx.shadowOffsetY = 2 * u;
-  roundRect(ctx, x0, y, wl + wr, h, h / 2);
-  ctx.fillStyle = th.plate;
-  ctx.fill();
-  ctx.restore();
-  if (wr) {
-    ctx.save();
-    roundRect(ctx, x0, y, wl + wr, h, h / 2);
-    ctx.clip();
-    ctx.fillStyle = th.accent;
-    ctx.fillRect(x0 + wl, y, wr, h);
-    ctx.restore();
-  }
-  ctx.lineWidth = Math.max(1, 1.1 * u);
-  ctx.strokeStyle = th.stroke;
-  roundRect(ctx, x0, y, wl + wr, h, h / 2);
-  ctx.stroke();
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  if (left) { ctx.fillStyle = th.ink; ctx.fillText(left, x0 + wl / 2, y + h / 2 + 0.6 * u); }
-  if (right) { ctx.fillStyle = '#ffffff'; ctx.fillText(right, x0 + wl + wr / 2, y + h / 2 + 0.6 * u); }
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  spacing(ctx, 0);
-  return x0;
-}
-
 /* text cut to a width, with an ellipsis */
 function fitText(ctx, t, w) {
   if (ctx.measureText(t).width <= w) return t;
   let n = t.length;
   while (n > 1 && ctx.measureText(`${t.slice(0, n).trimEnd()}…`).width > w) n--;
   return `${t.slice(0, n).trimEnd()}…`;
+}
+
+/* the model, its run and the lead time as plain words for the head of the first key ("UKV 15Z",
+   "+14"; a live layer: "MET OFFICE RADAR", "LIVE"), when the words at the top are drawn */
+function runTitleOf(C) {
+  if (C.head === false || !C.badge) return null;
+  const a = String(C.badge[0] || '').trim(), b = String(C.badge[1] || '').trim().replace(/^T\+/, '+');
+  return a || b ? [a, b] : null;
+}
+/* a key's title, at the current font: the run's two parts in ink and the accent, or one title in ink */
+function keyTitleText(ctx, K, title, x, y, u, th) {
+  const [a, b] = K.runTitle || [];
+  if (K.runTitle && title === K.keyTitle) {
+    if (a) inkText(ctx, a, x, y, th.ink, th.halo, 4 * u);
+    if (b) inkText(ctx, b, x + (a ? ctx.measureText(`${a}  `).width : 0), y, th.accent, th.halo, 4 * u);
+  } else inkText(ctx, title, x, y, th.ink, th.halo, 4 * u);
 }
 
 function drawChrome(ctx, R, u, C, st) {
@@ -2677,74 +2680,58 @@ function drawChrome(ctx, R, u, C, st) {
     ctx.fillRect(R.x, R.y, R.w, airTo - R.y);
   }
 
-  // ── brand line: logo · MyWeather UK, the badge on the right ──
-  let brandRight = R.x + M;
+  // ── brand line: logo · MyWeather UK ──
   if (H.brandBase != null) {
-    const ls = 30 * u, cy = H.brandBase - 9 * u;
+    const ls = 36 * u, cy = H.brandBase - 10 * u;
     let x = R.x + M;
     if (C.logo) {
       ctx.save();
       ctx.beginPath(); ctx.arc(x + ls / 2, cy, ls / 2, 0, Math.PI * 2); ctx.clip();
       ctx.drawImage(C.logo, x, cy - ls / 2, ls, ls);
       ctx.restore();
-      x += ls + 9 * u;
+      x += ls + 10 * u;
     }
-    ctx.font = `760 ${25 * u}px ${DISPLAY}`;
-    spacing(ctx, -0.012 * 25 * u);
+    ctx.font = `760 ${29 * u}px ${DISPLAY}`;
+    spacing(ctx, -0.012 * 29 * u);
     ctx.fillStyle = th.ink; ctx.fillText('MyWeather', x, H.brandBase);
     x += ctx.measureText('MyWeather').width;
     ctx.fillStyle = th.accent; ctx.fillText('UK', x, H.brandBase);
-    brandRight = x + ctx.measureText('UK').width;
     spacing(ctx, 0);
   }
-  /* the badge on the brand line, or on the clock line when the brand leaves no room, or none */
-  let clockRoom = R.x + R.w - M;
-  if (C.head !== false && C.badge && (C.badge[0] || C.badge[1])) {
-    const bw = badgeWidth(ctx, u, C.badge);
-    if (H.brandBase != null && R.x + R.w - M - bw >= brandRight + 18 * u) drawBadge(ctx, R.x + R.w - M, H.brandBase - 9 * u, u, C.badge, th);
-    else if (H.clockBase != null) clockRoom = drawBadge(ctx, R.x + R.w - M, H.clockBase - 8 * u, u, C.badge, th) - 16 * u;
-    else if (R.x + R.w - M - bw >= R.x + M + 220 * u) drawBadge(ctx, R.x + R.w - M, H.headBase - 18 * u, u, C.badge, th);
-  }
+  const clockRoom = R.x + R.w - M;
 
   // ── clock: the day in the accent, the hour in ink ──
   if (H.clockBase != null && C.valid) {
-    const dow = timeFmt(C.valid, { weekday: 'long' }), dn = timeFmt(C.valid, { day: 'numeric' });
-    const day = C.dayOnly ? `${dow} ${dn} ${timeFmt(C.valid, { month: 'long' })}` : `${dow} ${dn}`;
+    /* the short date, "Thu 4 Dec", then the time on the 24-hour clock */
+    const day = `${timeFmt(C.valid, { weekday: 'short' })} ${timeFmt(C.valid, { day: 'numeric' })} ${timeFmt(C.valid, { month: 'short' }).slice(0, 3)}`;
     let x = R.x + M;
     ctx.save();
-    ctx.beginPath(); ctx.rect(R.x, H.clockBase - 30 * u, clockRoom - R.x, 40 * u); ctx.clip();
-    ctx.font = `650 ${23 * u}px ${FONT}`;
+    ctx.beginPath(); ctx.rect(R.x, H.clockBase - 40 * u, clockRoom - R.x, 52 * u); ctx.clip();
+    ctx.font = `700 ${32 * u}px ${DISPLAY}`;
+    spacing(ctx, -0.012 * 32 * u);
     ctx.fillStyle = th.accent; ctx.fillText(day, x, H.clockBase);
     x += ctx.measureText(day).width;
     if (!C.dayOnly) {
-      ctx.fillStyle = th.faint; ctx.fillText('  ·  ', x, H.clockBase);
-      x += ctx.measureText('  ·  ').width;
-      ctx.font = `560 ${23 * u}px ${FONT}`;
-      const hm = timeFmt(C.valid, { hour: '2-digit', minute: '2-digit' });
+      x += 14 * u;
+      ctx.font = `600 ${32 * u}px ${DISPLAY}`;
+      const hm = timeFmt(C.valid, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
       ctx.fillStyle = th.ink; ctx.fillText(hm, x, H.clockBase);
-      x += ctx.measureText(hm).width + 6 * u;
+      x += ctx.measureText(hm).width + 7 * u;
+      spacing(ctx, 0);
       ctx.font = `620 ${16 * u}px ${FONT}`;
       ctx.fillStyle = th.muted; ctx.fillText(ukZone(C.valid), x, H.clockBase);
     }
+    spacing(ctx, 0);
     ctx.restore();
   }
 
-  // ── headline: the layer, as large as fits on one line ──
+  // ── the layer, smaller than the date, with its unit ──
   if (H.headBase != null) {
-  let hs = 50 * u;
-  ctx.font = `650 ${hs}px ${DISPLAY}`;
-  spacing(ctx, -0.022 * hs);
-  const tw = ctx.measureText(C.variable || '').width;
-  if (tw > W) {
-    hs = Math.max(30 * u, hs * (W / tw));
-    ctx.font = `650 ${hs}px ${DISPLAY}`;
-    spacing(ctx, -0.022 * hs);
-  }
-  ctx.fillStyle = th.ink;
-  ctx.fillText(fitText(ctx, C.variable || '', W), R.x + M, H.headBase);
-  spacing(ctx, 0);
+  const layer = `${C.variable || ''}${C.unit && runTitleOf(C) ? ` (${C.unit})` : ''}`;
+  ctx.font = `620 ${22 * u}px ${FONT}`;
+  inkText(ctx, fitText(ctx, layer, W), R.x + M, H.headBase, th.sub, th.halo, 3 * u);
   if (C.sub && H.subBase != null) {
-    ctx.font = `500 ${20 * u}px ${FONT}`;
+    ctx.font = `500 ${17 * u}px ${FONT}`;
     ctx.fillStyle = th.muted;
     ctx.fillText(fitText(ctx, C.sub, W), R.x + M, H.subBase);
   }
@@ -2786,20 +2773,39 @@ function drawChrome(ctx, R, u, C, st) {
     keysTop = r.top; keysRight = r.right;
   } else {
     let foot = footY;
-    for (const K of [C, ...(C.extras || [])]) {
+    /* the first key is headed by the run, in plain words, when the layer is named at the top */
+    const run = runTitleOf(C);
+    for (const K of [run ? { ...C, keyTitle: run.join('  '), runTitle: run, unit: '' } : C, ...(C.extras || [])]) {
       const k = drawKey(ctx, R, uk, K, foot, M, th);
       foot -= k.h + 16 * uk;
       keysRight = Math.max(keysRight, k.right);
     }
     keysTop = foot + 16 * uk;
   }
-  const source = C.source || '';
-  if (source) {
+  /* low on the right: where the data is from, and under it the site's own mark */
+  const source = C.source || '', via = C.via !== false && C.head !== false && C.brand !== false;   // once a graphic: in the window with the brand
+  if (source || via) {
+    const right = R.x + R.w - M, VIA = 'VIA ', SITE = 'myweatheruk.com';
+    ctx.font = `700 ${13 * u}px ${FONT}`;
+    spacing(ctx, 0.08 * 13 * u);
+    const vw = ctx.measureText(VIA).width;
+    spacing(ctx, 0);
+    ctx.font = `720 ${18 * u}px ${FONT}`;
+    const siteW = ctx.measureText(SITE).width, viaW = via ? vw + siteW : 0;
     ctx.font = `600 ${14 * u}px ${FONT}`;
-    const sw = ctx.measureText(source).width;
-    const x = R.x + R.w - M - sw;
-    const y = x > keysRight + 20 * u ? footY : keysTop - 14 * u;
-    inkText(ctx, fitText(ctx, source, R.w - 2 * M), Math.max(R.x + M, x), y, th.muted, th.halo, 4 * u);
+    const sw = source ? Math.min(ctx.measureText(source).width, R.w - 2 * M) : 0;
+    /* beside the keys where there is room, else above them */
+    const base = right - Math.max(sw, viaW) > keysRight + 20 * u ? footY : keysTop - 14 * u;
+    if (source) inkText(ctx, fitText(ctx, source, R.w - 2 * M), Math.max(R.x + M, right - sw), via ? base - 24 * u : base, th.muted, th.halo, 4 * u);
+    if (via) {
+      const x = Math.max(R.x + M, right - viaW);
+      ctx.font = `700 ${13 * u}px ${FONT}`;
+      spacing(ctx, 0.08 * 13 * u);
+      inkText(ctx, VIA, x, base, th.muted, th.halo, 4 * u);
+      spacing(ctx, 0);
+      ctx.font = `720 ${18 * u}px ${FONT}`;
+      inkText(ctx, SITE, x + vw, base, th.ink, th.halo, 4 * u);
+    }
   }
   ctx.restore();
 }
@@ -2866,7 +2872,7 @@ function drawKey(ctx, R, u, K, foot, M, th) {
   const tb = top + 15 * u;
   ctx.font = `650 ${titleSize}px ${FONT}`;
   const shownTitle = fitText(ctx, title, Math.max(60 * u, w - unitW));
-  inkText(ctx, shownTitle, x, tb, th.ink, th.halo, 4 * u);
+  keyTitleText(ctx, K, shownTitle, x, tb, u, th);
   if (K.unit) {
     const at = x + ctx.measureText(shownTitle).width + 8 * u;
     ctx.font = `600 ${tickSize}px ${FONT}`;
@@ -2949,7 +2955,7 @@ function drawFamiliesKey(ctx, R, u, K, foot, M, th) {
   const tb = top + 15 * u;
   ctx.font = `650 ${titleSize}px ${FONT}`;
   const title = fitText(ctx, K.keyTitle || K.variable || '', w);
-  inkText(ctx, title, x, tb, th.ink, th.halo, 4 * u);
+  keyTitleText(ctx, K, title, x, tb, u, th);
   const bx = x + labW;
   const xOf = (r) => bx + (Math.log(r / LO) / Math.log(HI / LO)) * barW;
   let y = tb + 12 * u;

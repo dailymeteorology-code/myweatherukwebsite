@@ -12,11 +12,18 @@
    The server cuts each frame (server/locationWeather.js). Here each one is drawn once, pixel by
    pixel through the grid's ellipsoidal projection, into its own image over the map; playback only
    changes which image shows, so it never flickers. The map and its controls are one unit, dark, or
-   light with `light` (the home page follows its own theme); the rain colours are the same in both. */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+   light with `light` (the home page follows its own theme); the rain colours are the same in both.
+
+   3 Dec 2026 (the user: "make the radar much better"): everything floats on the map. The time stands alone
+   (no "Radar" beside it; a forecast frame still says so, since it is not what the radar saw). The timeline is
+   a glass bar along the foot of the map; the key is a small panel that can be put away; lightning is a round
+   button with a bolt on it; and a button opens the map over the whole screen, where it can be dragged and
+   zoomed freely. Full screen moves the radar's own element to the end of the page and back (the cards it
+   lives in blur what is behind them, and such a card holds a fixed layer inside itself). */
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Pause, Play, Radar, Zap } from 'lucide-react';
+import { Pause, Play, Zap, Maximize2, Minimize2, List, X } from 'lucide-react';
 import {
   laeaInverse, mercHeight, paintRadarCrop, parseRadarCrop, radarBox, radarCropMapping, radarStamp, UK_RADAR_VIEW,
 } from '@/lib/ukRadar';
@@ -54,6 +61,14 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
   const uk = scope === 'uk';
   const cLat = uk ? V.centre[0] : lat, cLon = uk ? V.centre[1] : lon;
   const el = useRef(null), map = useRef(null), pin = useRef(null), layers = useRef([]), boltLayer = useRef(null);
+  const root = useRef(null);
+  const [full, setFull] = useState(false);
+  /* the key: open on a wide screen, put away on a narrow one, and as it was last left */
+  const [keyOpen, setKeyOpen] = useState(() => {
+    try { const v = localStorage.getItem('mwuk-radar-key'); if (v != null) return v === '1'; } catch { /* no storage */ }
+    return typeof window !== 'undefined' && window.innerWidth >= 700;
+  });
+  const toggleKey = () => setKeyOpen((k) => { try { localStorage.setItem('mwuk-radar-key', k ? '0' : '1'); } catch { /* no storage */ } return !k; });
   const [frames, setFrames] = useState([]);
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -91,6 +106,34 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     return () => { ro.disconnect(); m.remove(); map.current = null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* full screen: the radar's element goes to the end of the page (and back to its place after), the map can
+     be dragged and zoomed with the wheel, and Escape leaves */
+  useLayoutEffect(() => {
+    const node = root.current, m = map.current;
+    if (!full || !node || !node.parentNode) return undefined;
+    const place = document.createComment('radar');
+    node.parentNode.insertBefore(place, node);
+    document.body.appendChild(node);
+    document.documentElement.classList.add('lw-radar-full');
+    const touch = L.Browser.mobile;
+    if (m) { m.dragging.enable(); m.scrollWheelZoom.enable(); m.setMinZoom(Math.max(4, V.minZoom - 1)); m.setMaxZoom(V.maxZoom + 1); m.invalidateSize({ animate: false }); }
+    const onKey = (e) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.documentElement.classList.remove('lw-radar-full');
+      if (place.parentNode) { place.parentNode.insertBefore(node, place); place.remove(); }
+      if (map.current) {
+        const mm = map.current;
+        if (!(fill || !touch)) mm.dragging.disable();
+        if (!fill) mm.scrollWheelZoom.disable();
+        mm.setMinZoom(V.minZoom); mm.setMaxZoom(V.maxZoom);
+        mm.invalidateSize({ animate: false });
+      }
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full]);
 
   /* the base map, dark or light, and swapped whole when the page's theme changes. Not setUrl():
      its redraw asks for tiles at the map's fractional zoom ("tile/5.5/…"), which the tile server
@@ -248,53 +291,78 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     return () => clearTimeout(t);
   }, [playing, shown, idx, frames.length, lastPast]);
 
+  const scrub = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (!frames.length || r.width <= 0) return;
+    setPlaying(false);
+    setIdx(Math.min(frames.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * frames.length))));
+  };
   const f = frames[idx];
+  const count = bolts && strikes ? strikes.length : null;
   return (
-    <div className={`lw-radar${uk ? ' is-uk' : ''}${light ? ' is-light' : ''}${fill ? ' is-fill' : ''}`}>
-      {/* the map with only the time and the zoom buttons on it; the controls sit in the dark strip
-          underneath, so nothing overlaps however narrow the screen */}
-      <div className="lw-radar-box">
-        <div className="lw-radar-map" ref={el} />
-        {state !== 'ready' && (
-          <div className="lw-radar-note">{state === 'loading' ? 'Loading radar…' : 'Radar is not available right now.'}</div>
-        )}
-        {f && (
-          <div className="lw-radar-time">
-            <span className={`lw-tag ${f.kind === 'radar' ? 'is-obs' : 'is-fc'}`}>{f.kind === 'radar' ? 'Radar' : 'Forecast'}</span>
-            {hhmm(Date.parse(f.valid))}
+    /* the host keeps the radar's place on the page; the radar itself is the one element inside it, which
+       full screen moves away and back */
+    <div className={`lw-radar-host${fill ? ' is-fill' : ''}`}>
+      <div ref={root} className={`lw-radar${uk ? ' is-uk' : ''}${light ? ' is-light' : ''}${fill ? ' is-fill' : ''}${full ? ' is-full' : ''}`}
+        role={full ? 'dialog' : undefined} aria-modal={full ? 'true' : undefined} aria-label={full ? 'Rain radar, full screen' : undefined}>
+        <div className="lw-radar-box">
+          <div className="lw-radar-map" ref={el} />
+          {state !== 'ready' && (
+            <div className="lw-radar-note">{state === 'loading' ? 'Loading radar…' : 'Radar is not available right now.'}</div>
+          )}
+          {f && (
+            <div className="lw-radar-time">
+              {f.kind !== 'radar' && <span className="lw-tag is-fc">Forecast</span>}
+              {hhmm(Date.parse(f.valid))}
+            </div>
+          )}
+          {/* the buttons, down the right: lightning, the key, the whole screen */}
+          <div className="lw-radar-tools">
+            <button type="button" className={`lw-radar-btn is-round${bolts ? ' is-on' : ''}`} onClick={() => setBolts((b) => !b)} aria-pressed={bolts}
+              aria-label={bolts ? 'Hide lightning strikes' : 'Show lightning strikes of the last three hours'} title="Lightning strikes in the last three hours">
+              <Zap size={17} fill={bolts ? 'currentColor' : 'none'} />
+              {count != null && <b className="lw-radar-count">{count > 999 ? `${Math.round(count / 100) / 10}k` : count}</b>}
+            </button>
+            <button type="button" className={`lw-radar-btn is-round${keyOpen ? ' is-lit' : ''}`} onClick={toggleKey} aria-pressed={keyOpen} aria-label={keyOpen ? 'Hide the key' : 'Show the key'} title="Key">
+              <List size={17} />
+            </button>
+            <button type="button" className="lw-radar-btn is-round" onClick={() => setFull((x) => !x)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'}>
+              {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
           </div>
-        )}
-      </div>
-      <div className="lw-radar-foot">
-        <div className="lw-radar-bar">
-          <button type="button" className="lw-radar-btn" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause radar' : 'Play radar'} disabled={frames.length < 2}>
-            {playing ? <Pause size={15} /> : <Play size={15} />}
-          </button>
-          <div className="lw-radar-ticks" role="slider" aria-label="Radar time" aria-valuemin={0} aria-valuemax={Math.max(0, frames.length - 1)} aria-valuenow={idx}
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowRight') { setPlaying(false); setIdx((i) => Math.min(frames.length - 1, i + 1)); }
-              if (e.key === 'ArrowLeft') { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }
-            }}>
-            {frames.map((fr, i) => (
-              <button key={fr.valid + fr.kind} type="button" tabIndex={-1} onClick={() => { setPlaying(false); setIdx(i); }}
-                className={`lw-tick ${fr.kind === 'radar' ? 'is-obs' : 'is-fc'}${i === idx ? ' is-on' : ''}${i === lastPast ? ' is-now' : ''}`}
-                aria-label={`${fr.kind === 'radar' ? 'Radar' : 'Forecast'} ${hhmm(Date.parse(fr.valid))}`} />
-            ))}
+          {/* the key: a panel of its own on the map, put away with its cross or the key button */}
+          {keyOpen && (
+            <div className="lw-radar-key is-float">
+              <button type="button" className="lw-radar-key-x" onClick={toggleKey} aria-label="Hide the key"><X size={13} /></button>
+              {KIND_ORDER.map((k) => (
+                <span key={k} className="lw-kind">
+                  <b>{RADAR_FAMILIES[k].name}</b>
+                  {STRENGTHS.map((r) => <i key={r} style={{ background: rgb(familyColour(k, r)) }} title={`${RADAR_FAMILIES[k].name}, ${r} mm/h`} />)}
+                </span>
+              ))}
+              <span className="lw-kind-note">light → heavy</span>
+              {bolts && <span className="lw-kind lw-kind-bolt"><b>Lightning</b>{AGE.slice(0, 4).map(([m, c]) => <i key={m} style={{ background: c }} title={`${m} minutes ago or more`} />)}<em>new → 3 h old</em></span>}
+            </div>
+          )}
+          {/* the timeline, floating along the foot of the map */}
+          <div className="lw-radar-dock">
+            <button type="button" className="lw-radar-btn is-round" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause radar' : 'Play radar'} disabled={frames.length < 2}>
+              {playing ? <Pause size={15} /> : <Play size={15} />}
+            </button>
+            <div className="lw-radar-ticks" role="slider" aria-label="Radar time" aria-valuemin={0} aria-valuemax={Math.max(0, frames.length - 1)} aria-valuenow={idx}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight') { setPlaying(false); setIdx((i) => Math.min(frames.length - 1, i + 1)); }
+                if (e.key === 'ArrowLeft') { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }
+              }}
+              onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); scrub(e); }}
+              onPointerMove={(e) => { if (e.buttons || e.pointerType === 'touch') scrub(e); }}>
+              {frames.map((fr, i) => (
+                <i key={fr.valid + fr.kind}
+                  className={`lw-tick ${fr.kind === 'radar' ? 'is-obs' : 'is-fc'}${i === idx ? ' is-on' : ''}${i === lastPast ? ' is-now' : ''}`} />
+              ))}
+            </div>
           </div>
-          <button type="button" className={`lw-radar-btn is-wide${bolts ? ' is-on' : ''}`} onClick={() => setBolts((b) => !b)} aria-pressed={bolts} title="Lightning in the last three hours">
-            <Zap size={14} />{bolts && strikes ? `${strikes.length.toLocaleString()} strike${strikes.length === 1 ? '' : 's'}` : 'Lightning'}
-          </button>
-        </div>
-        <div className="lw-radar-key">
-          <Radar size={12} />
-          {KIND_ORDER.map((k) => (
-            <span key={k} className="lw-kind">
-              <b>{RADAR_FAMILIES[k].name}</b>
-              {STRENGTHS.map((r) => <i key={r} style={{ background: rgb(familyColour(k, r)) }} title={`${RADAR_FAMILIES[k].name}, ${r} mm/h`} />)}
-            </span>
-          ))}
-          <span className="lw-kind-note">light → heavy</span>
         </div>
       </div>
     </div>

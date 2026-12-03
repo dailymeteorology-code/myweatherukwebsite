@@ -2,14 +2,19 @@
    much much better, as the section title is off and the design of it doesn't look good at all; and make it so
    you can pull down to close it").
 
-   An iOS sheet: a handle and a large title, the model and run under it, a search field, and a row of categories
-   that scrolls sideways and keeps up with the list. The layers are grouped lists, as iOS Settings has them: a
-   small capital heading over each group, and a row for each layer with its colours, its name, its unit and a
-   line saying what it shows; a tick on the one on show. Pull the sheet down by its top, or pull the list down
-   when it is at its top, and it closes (a flick is enough). The desktop and tablet picker is LayerBrowser.jsx. */
+   An iOS sheet: a handle and a large title, the model and run under it, a search field, and the categories.
+   Pull the sheet down by its top, or pull the list down when it is at its top, and it closes (a flick is
+   enough). The desktop and tablet picker is LayerBrowser.jsx.
+
+   3 Dec 2026, at the user's request ("make the data selection process much better and simpler, as when there
+   is a lot of data layers, it gets too much for the scrolling way"): it used to be every layer of every
+   category in one long list (92 rows on the UKV). Now it is two short steps: the categories, all in view at
+   once (they wrap, nothing to swipe), and under them only the chosen category's layers, as small tiles two
+   to a row: its colours, its name and its unit. What a layer shows, and the star for your favourites, are
+   behind its "i". "Recent" holds the layers picked lately. Searching still looks through every layer. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Star, X, Check, Info } from 'lucide-react';
-import { categoryOf } from '@/lib/modelLayers';
+import { categoryOf, recentLayers, noteLayer } from '@/lib/modelLayers';
 import './layer-sheet.css';
 
 export default function LayerSheet({ items, popular = [], selected, onPick, onClose, title, subtitle, note, query, setQuery, extra, modelAbout, favs = [], onFav, light = false }) {
@@ -20,6 +25,8 @@ export default function LayerSheet({ items, popular = [], selected, onPick, onCl
     const out = [];
     const fav = favs.filter((k) => byKey.has(k));
     if (fav.length) out.push({ id: '__favs', name: 'Favourites', icon: 'mostlyClear', keys: fav });
+    const recent = recentLayers().filter((k) => byKey.has(k)).slice(0, 8);
+    if (recent.length >= 2) out.push({ id: '__recent', name: 'Recent', icon: 'sunrise', keys: recent });
     if (pop.length >= 4) out.push({ id: '__popular', name: 'Popular', icon: 'partly', keys: pop });
     const seen = new Map();
     for (const it of items) {
@@ -32,36 +39,13 @@ export default function LayerSheet({ items, popular = [], selected, onPick, onCl
   const found = useMemo(() => (!q ? null : items.filter((it) => [it.label, it.desc, categoryOf(it.group).name, it.unit].some((s) => s && s.toLowerCase().includes(q)))), [q, items]);
   const [info, setInfo] = useState(null);                  // the row whose line is open, or '__model'
 
-  /* the list, and the category row keeping up with it */
+  /* one category on show at a time: it opens on the one the layer on show is in */
   const listRef = useRef(null);
-  const chipsRef = useRef(null);
   const [current, setCurrent] = useState(() => byKey.get(selected)?.group || cats[0]?.id);
-  const onScroll = () => {
-    const el = listRef.current;
-    if (!el || found) return;
-    let at = cats[0]?.id;
-    for (const sec of el.querySelectorAll('[data-cat]')) { if (sec.offsetTop - el.offsetTop <= el.scrollTop + 24) at = sec.dataset.cat; }
-    if (at && at !== current) setCurrent(at);
-  };
-  useEffect(() => {
-    const chip = chipsRef.current?.querySelector(`[data-chip="${CSS.escape(current || '')}"]`);
-    chip?.scrollIntoView?.({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-  }, [current]);
-  const jump = (id, smooth = true) => {
-    const el = listRef.current, sec = el?.querySelector(`[data-cat="${CSS.escape(id)}"]`);
-    if (el && sec) el.scrollTo({ top: sec.offsetTop - el.offsetTop - 4, behavior: smooth ? 'smooth' : 'auto' });
-  };
-  /* open at the layer on show */
-  useEffect(() => {
-    const g = byKey.get(selected)?.group;
-    if (!g) return;
-    requestAnimationFrame(() => {
-      const el = listRef.current, row = el?.querySelector(`[data-key="${CSS.escape(selected)}"]`);
-      const sec = el?.querySelector(`[data-cat="${CSS.escape(g)}"]`);
-      if (el && sec) el.scrollTop = Math.max(0, sec.offsetTop - el.offsetTop - 4);
-      if (row && el && row.offsetTop - el.offsetTop > el.scrollTop + el.clientHeight - 80) el.scrollTop = row.offsetTop - el.offsetTop - 120;
-    });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!cats.some((c) => c.id === current)) setCurrent(cats[0]?.id); }, [cats, current]);
+  const shown = cats.find((c) => c.id === current) || cats[0];
+  const choose = (id) => { setCurrent(id); setInfo(null); if (listRef.current) listRef.current.scrollTop = 0; };
+  const pick = (key) => { noteLayer(key); onPick(key); };
 
   /* Escape closes it */
   useEffect(() => {
@@ -122,8 +106,8 @@ export default function LayerSheet({ items, popular = [], selected, onPick, onCl
   const row = (it, i, n, withCat) => {
     const on = it.key === selected, fav = favs.includes(it.key);
     return (
-      <div key={`${withCat ? 'f' : 'c'}${it.key}`} className={`ls-row${on ? ' is-on' : ''}${i === n - 1 ? ' is-last' : ''}`} data-key={it.key}>
-        <button type="button" className="ls-pick" onClick={() => onPick(it.key)} aria-pressed={on}>
+      <div key={`${withCat ? 'f' : 'c'}${it.key}`} className={`ls-row${on ? ' is-on' : ''}${i === n - 1 ? ' is-last' : ''}${info === it.key ? ' has-info' : ''}`} data-key={it.key}>
+        <button type="button" className="ls-pick" onClick={() => pick(it.key)} aria-pressed={on}>
           <span className="ls-ramp" style={it.ramp ? { background: it.ramp } : undefined} aria-hidden="true" />
           <span className="ls-text">
             <span className="ls-name">{it.label}{it.unit ? <em>{it.unit}</em> : null}</span>
@@ -172,17 +156,17 @@ export default function LayerSheet({ items, popular = [], selected, onPick, onCl
             {query ? <button type="button" onClick={() => setQuery('')} aria-label="Clear the search"><X /></button> : null}
           </label>
           {!found && (
-            <div ref={chipsRef} className="ls-chips" role="tablist" aria-label="Categories">
+            <div className="ls-chips" role="tablist" aria-label="Categories">
               {cats.map((c) => (
-                <button key={c.id} type="button" role="tab" data-chip={c.id} aria-selected={c.id === current} className={`ls-chip${c.id === current ? ' is-on' : ''}`}
-                  onClick={() => { setCurrent(c.id); jump(c.id); }}>
-                  <img src={`/icons/wx/${c.icon}.svg`} alt="" draggable={false} />{c.name}
+                <button key={c.id} type="button" role="tab" data-chip={c.id} aria-selected={c.id === shown?.id} className={`ls-chip${c.id === shown?.id ? ' is-on' : ''}`}
+                  onClick={() => choose(c.id)}>
+                  <img src={`/icons/wx/${c.icon}.svg`} alt="" draggable={false} />{c.name}<em>{c.keys.length}</em>
                 </button>
               ))}
             </div>
           )}
         </div>
-        <div ref={listRef} className="ls-list" onScroll={onScroll}>
+        <div ref={listRef} className="ls-list">
           {found ? (
             found.length ? (
               <section className="ls-sec">
@@ -190,15 +174,15 @@ export default function LayerSheet({ items, popular = [], selected, onPick, onCl
                 <div className="ls-group">{found.map((it, i) => row(it, i, found.length, true))}</div>
               </section>
             ) : <p className="ls-empty">Nothing called “{query.trim()}”. Try rain, snow, wind or cloud.</p>
-          ) : cats.map((c) => {
-            const list = c.keys.map((k) => byKey.get(k)).filter(Boolean);
+          ) : shown ? (() => {
+            const list = shown.keys.map((k) => byKey.get(k)).filter(Boolean);
             return (
-              <section key={c.id} className="ls-sec" data-cat={c.id}>
-                <h3><span>{c.name}</span><em>{list.length}</em></h3>
-                <div className="ls-group">{list.map((it, i) => row(it, i, list.length, false))}</div>
+              <section key={shown.id} className="ls-sec" data-cat={shown.id}>
+                <h3><span>{shown.name}</span><em>{list.length}</em></h3>
+                <div className="ls-group is-tiles">{list.map((it, i) => row(it, i, list.length, false))}</div>
               </section>
             );
-          })}
+          })() : null}
           {note && <p className="ls-note">{note}</p>}
         </div>
       </div>
