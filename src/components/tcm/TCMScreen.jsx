@@ -18,6 +18,8 @@ import 'leaflet/dist/leaflet.css';
 import { Layers, X, Loader2, Lock, Download, Star, Check } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useSectionActive } from '@/components/app/sectionActive';
+import { Link } from 'react-router-dom';
+import { useMember, signInHref } from '@/components/auth/AccountGate';
 import { LEVELS, V3_STARTS, NOVA_STARTS, V3_HAZARDS, NOVA_HAZARDS, STYLES, levelOf, loadV3, loadNova, novaField, novaAt, novaPicture } from '@/lib/tcmApp';
 import './tcm-screen.css';
 import '@/components/app/liquid-glass.css';
@@ -47,8 +49,12 @@ export default function TCMScreen() {
   const { isDark } = useTheme();
   const active = useSectionActive();
   const pref = useMemo(readPref, []);
-  /* TCM NOVA to start with, every time (17 Nov 2026, at the user's request) */
+  /* TCM NOVA to start with, every time (17 Nov 2026, at the user's request), for signed-in visitors; anyone else
+     starts on TCM V3, the one TCM model open to everyone (3 Dec 2026, lib/accountAccess.js) */
+  const { member, loading: authLoading } = useMember();
   const [engine, setEngine] = useState('nova');
+  const chose = useRef(false);
+  useEffect(() => { if (!authLoading && !member && !chose.current) setEngine('v3'); }, [authLoading, member]);
   const [v3Hazard, setV3Hazard] = useState(pref.v3Hazard || 'thunderstorm');
   const [novaHazard, setNovaHazard] = useState(pref.novaHazard || 'p_thunder');
   const [style, setStyle] = useState(pref.style === 'hires' ? 'hires' : 'outlook');
@@ -319,7 +325,7 @@ export default function TCMScreen() {
       <div className="tc-engine lq" role="tablist" aria-label="Model" style={{ '--tc-lens': engine === 'nova' ? '0%' : '100%' }}>
         <span className="tc-engine-lens" aria-hidden="true" />
         {[['nova', 'TCM NOVA'], ['v3', 'TCM V3']].map(([id, name]) => (
-          <button key={id} type="button" role="tab" aria-selected={engine === id} className={engine === id ? 'is-on' : ''} onClick={() => { setEngine(id); setDayIdx(0); }}>{name}</button>
+          <button key={id} type="button" role="tab" aria-selected={engine === id} className={engine === id ? 'is-on' : ''} onClick={() => { chose.current = true; setEngine(id); setDayIdx(0); }}>{name}</button>
         ))}
       </div>
 
@@ -365,7 +371,7 @@ export default function TCMScreen() {
       {(loading || error) && (
         <div className="tc-note lq" role="status">
           {error === 'locked'
-            ? <><Lock />TCM NOVA opens to everyone with the next update of the site</>
+            ? <><Lock />TCM NOVA needs a free account. <Link to={signInHref('/TCMNova')}>Sign in</Link></>
             : error ? <>{error}</> : <><Loader2 className="animate-spin" />Loading {engine === 'v3' ? 'TCM V3' : 'TCM NOVA'}…</>}
         </div>
       )}

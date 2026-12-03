@@ -19,6 +19,7 @@ import { publicUser } from './base44Server.js';
 import { sendEmail } from './integrations.js';
 import { clientIp, exhausted, forget, limited, note } from './entityAccess.js';
 import { socialRoutes } from './socialAuth.js';
+import { setSessionCookie } from './accountGate.js';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const OTP_TTL_MS = 15 * 60 * 1000;
@@ -206,7 +207,9 @@ export function authRouter() {
 
   router.get('/me', (req, res) => {
     const user = userFromRequest(req);
-    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    if (!user) { setSessionCookie(req, res, null); return res.status(401).json({ error: 'Not authenticated' }); }
+    /* the same session as a cookie, for the account-only data a page fetches without headers (accountGate.js) */
+    setSessionCookie(req, res, tokenFromRequest(req), SESSION_TTL_MS);
     res.json(publicUser(user));
   });
 
@@ -382,6 +385,7 @@ export function authRouter() {
   router.post('/logout', (req, res) => {
     const token = tokenFromRequest(req);
     if (token) db.destroySession(token);
+    setSessionCookie(req, res, null);
     res.status(204).end();
   });
 

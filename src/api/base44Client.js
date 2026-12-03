@@ -87,6 +87,31 @@ function readToken() {
   }
 }
 
+/* The account lock (3 Dec 2026, server/accountGate.js): the site's own plain fetch() calls to /api/ carry the
+   session too, so account-only data (MWUK and TCM models, the less common Model Data models) loads for a
+   signed-in visitor without each page adding the header. Same-site /api/ requests only, and never in place
+   of an Authorization header a caller set itself. Images and other requests without headers ride on the
+   session cookie the server sets at /api/auth/me. */
+if (typeof window !== 'undefined' && typeof window.fetch === 'function' && !window.__mwukAuthFetch) {
+  const plainFetch = window.fetch.bind(window);
+  window.__mwukAuthFetch = true;
+  window.fetch = (input, init) => {
+    try {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
+      const u = new URL(href, window.location.href);
+      const token = u.origin === window.location.origin && u.pathname.startsWith('/api/') ? readToken() : null;
+      if (token) {
+        const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+        if (!headers.has('Authorization')) {
+          headers.set('Authorization', `Bearer ${token}`);
+          return plainFetch(input instanceof Request ? new Request(input, { headers }) : input, { ...(init || {}), headers });
+        }
+      }
+    } catch { /* anything odd: the request as it was */ }
+    return plainFetch(input, init);
+  };
+}
+
 function writeToken(token) {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);

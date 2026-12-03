@@ -8,6 +8,8 @@ import { lazyPage, warmPages } from '@/lib/lazyPage';
 import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
+import RequireAccount from '@/components/auth/AccountGate';
+import { ACCOUNT_PAGES } from '@/lib/accountAccess';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import SiteDisabled from '@/pages/SiteDisabled';
 import RestrictedSiteOverlay from '@/components/RestrictedSiteOverlay';
@@ -228,21 +230,22 @@ function AppFrame() {
             <Route path="/WeatherCriteria" element={<Navigate to="/" replace />} />
             <Route path="/News" element={<News />} />
             {/* MWUK FROST, MyWeatherUK's snow model (13 Nov 2026) */}
-            <Route path="/TCMFrost" element={<TCMFrost />} />
+            {/* pages for signed-in visitors (3 Dec 2026, lib/accountAccess.js ACCOUNT_PAGES; the server locks their data too) */}
+            <Route path="/TCMFrost" element={<RequireAccount what={ACCOUNT_PAGES.tcmfrost}><TCMFrost /></RequireAccount>} />
             <Route path="/WeatherPatterns" element={<WeatherPatterns />} />
-            <Route path="/TCMArchive" element={<TCMArchive />} />
+            <Route path="/TCMArchive" element={<RequireAccount what={ACCOUNT_PAGES.tcmarchive}><TCMArchive /></RequireAccount>} />
             <Route path="/MyWeatherArchive" element={<MyWeatherArchive />} />
-            <Route path="/WeatherScenarios" element={<WeatherScenarios />} />
-            <Route path="/ForecastVerification" element={<ForecastVerification />} />
+            <Route path="/WeatherScenarios" element={<RequireAccount what={ACCOUNT_PAGES.weatherscenarios}><WeatherScenarios /></RequireAccount>} />
+            <Route path="/ForecastVerification" element={<RequireAccount what={ACCOUNT_PAGES.forecastverification}><ForecastVerification /></RequireAccount>} />
             {/* the graphics in force are on the Hub: these two pages are gone (MyWeatherGraphics drew nothing;
                 Graphics was removed on 22 Oct 2026), and old links land there */}
             <Route path="/MyWeatherGraphics" element={<Navigate to="/Hub" replace />} />
             <Route path="/Graphics" element={<Navigate to="/Hub" replace />} />
-            <Route path="/GraphicStudio" element={<GraphicStudio />} />
+            <Route path="/GraphicStudio" element={<RequireAccount what={ACCOUNT_PAGES.graphicstudio}><GraphicStudio /></RequireAccount>} />
             {/* the public studio was the Thunderstorm Studio until 22 Oct 2026 */}
             <Route path="/ThunderstormStudio" element={<Navigate to="/GraphicStudio" replace />} />
             <Route path="/ModelFeedback" element={<Navigate to="/ForecastVerification" replace />} />
-            <Route path="/TCMVerification" element={<TCMVerification />} />
+            <Route path="/TCMVerification" element={<RequireAccount what={ACCOUNT_PAGES.tcmverification}><TCMVerification /></RequireAccount>} />
             {/* the Newsletter and Subscription pages were taken off the site on 3 Dec 2026: old links land somewhere real */}
             <Route path="/NewsletterSignup" element={<Navigate to="/News" replace />} />
             <Route path="/Subscription" element={<Navigate to="/" replace />} />

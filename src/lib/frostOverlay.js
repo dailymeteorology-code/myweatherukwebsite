@@ -23,6 +23,7 @@ const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOS
     [{ tag, run, created, leads, days, members, sources, engine }]. */
 export async function frostRuns() {
   const r = await fetch('/api/frost/runs', { cache: 'no-cache' });
+  if (r.status === 401) throw new Error('MWUK FROST needs a free account: sign in to see it.');
   if (!r.ok) throw new Error(`MWUK FROST: ${r.status}`);
   return (await r.json()).runs || [];
 }

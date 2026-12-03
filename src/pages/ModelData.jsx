@@ -55,6 +55,8 @@ import { tweenFrame } from '@/lib/modelTween';
 import { GRIDS, gridOfModel, projection } from '@/lib/modelGrids';
 import { useAuth } from '@/lib/AuthContext';
 import { novaRecentRuns, novaRun, runName, riskAreas, RISK_KEY, londonDay } from '@/lib/novaOutlook';
+import { modelNeedsAccount } from '@/lib/accountAccess';
+import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
 import { listStudioGraphics } from '@/components/studio/studioSaves';
 import { boxToLatLon } from '@/components/studio/studioGeo';
 import { frostRuns, frostRunName, snowSpans, snowKeyAt, snowOverlay } from '@/lib/frostOverlay';
@@ -737,6 +739,10 @@ export default function ModelData() {
   /* the risk overlay: on, the source (a NOVA run or a saved outlook), over the day on show or a
      span of dates and times, simplified or detailed, and how strongly it is drawn */
   const { user } = useAuth() || {};
+  /* MWUK, TCM and a few specialist models are for signed-in visitors (lib/accountAccess; the server
+     refuses their frames too): nothing of a locked model is asked for, and the map says how to get in */
+  const auth = useMember();
+  const lockedModel = (m) => !!m && !auth.member && modelNeedsAccount(m.id);
   /* (the development build only: localStorage md-dev-admin = 1 shows the admin's tools, to test them without signing in) */
   const isAdmin = user?.role === 'admin' || (import.meta.env.DEV && (() => { try { return localStorage.getItem('md-dev-admin') === '1'; } catch { return false; } })());
   const [ov, setOv] = useState(() => ({ on: false, src: 'nova', run: null, span: 'day', from: '', to: '', look: 'smooth', outlook: null, alpha: 0.85, ...(prefs.ov || {}) }));
@@ -1142,7 +1148,7 @@ export default function ModelData() {
   const choosePreset = (k) => { const p = PRESET[k]; setPresetKey(k); setThr(p.thr); setDir(p.dir); };
 
   /* frames for this model / run / variable (made on demand on the server) */
-  const key = !timeSteps && run && model ? `${model.id}/${runTag(run.run)}/${fieldKey}` : null;
+  const key = !timeSteps && run && model && !lockedModel(model) ? `${model.id}/${runTag(run.run)}/${fieldKey}` : null;
   /* switching variable, model or run keeps the same valid time: remember it before the
      switch, then land on that time (or the nearest the new run has) once its steps are known */
   const lastValid = useRef(link && link.mode !== 'observed' && link.mode !== 'live' ? link.t : null);    // the address's time, to land on first
@@ -1345,7 +1351,7 @@ export default function ModelData() {
   const twoWin = !!kindB && !diffOn;
   const splitTwo = twoWin && cmp.split !== 'swipe';           // two windows side by side or stacked (a swipe keeps the whole frame)
   const wantStepB = useRef(0);
-  const dataB = useRunFrames(modelB, runB, fieldB, wantStepB, !!modelB);
+  const dataB = useRunFrames(modelB, runB, fieldB, wantStepB, !!modelB && !lockedModel(modelB));
   const framesB = dataB?.frames || EMPTY, statusB = dataB?.status || null;
   const stepsB = useMemo(() => {
     if (!runB) return [];
@@ -1727,11 +1733,11 @@ export default function ModelData() {
     : isLive ? { label: LIVE[v]?.label, unit: RADARS.has(LIVE[v]?.src) ? 'mm/h' : NOW_UNITS[LIVE[v]?.src] ?? '' }
     : isProb ? { label: `Chance of ${(PRESET[v]?.label || '').toLowerCase()} ${PRESET[v]?.dir === 'below' ? '≤' : '≥'} ${fmtThr(PRESET[v]?.thr ?? 0)}${cat?.ens_fields?.[PRESET[v]?.field]?.unit ? ` ${cat.ens_fields[PRESET[v].field].unit}` : ''}`, unit: '%' }
     : cat?.variables?.[v] || { label: v, unit: '' });
-  const useModelExtra = (m, r, i, want) => useRunFrames(!timeSteps ? m : null, r, extras[i] ? extraField(extras[i].v) : null, want, !!extras[i]);
+  const useModelExtra = (m, r, i, want) => useRunFrames(!timeSteps && !lockedModel(m) ? m : null, r, extras[i] ? extraField(extras[i].v) : null, want, !!extras[i]);
   const x0 = useModelExtra(model, run, 0, wantStep), x1 = useModelExtra(model, run, 1, wantStep), x2 = useModelExtra(model, run, 2, wantStep);
-  const y0 = useRunFrames(!timeSteps ? modelB : null, runB, extras[0] ? extraField(extras[0].v) : null, wantStepB, !!extras[0]);
-  const y1 = useRunFrames(!timeSteps ? modelB : null, runB, extras[1] ? extraField(extras[1].v) : null, wantStepB, !!extras[1]);
-  const y2 = useRunFrames(!timeSteps ? modelB : null, runB, extras[2] ? extraField(extras[2].v) : null, wantStepB, !!extras[2]);
+  const y0 = useRunFrames(!timeSteps && !lockedModel(modelB) ? modelB : null, runB, extras[0] ? extraField(extras[0].v) : null, wantStepB, !!extras[0]);
+  const y1 = useRunFrames(!timeSteps && !lockedModel(modelB) ? modelB : null, runB, extras[1] ? extraField(extras[1].v) : null, wantStepB, !!extras[1]);
+  const y2 = useRunFrames(!timeSteps && !lockedModel(modelB) ? modelB : null, runB, extras[2] ? extraField(extras[2].v) : null, wantStepB, !!extras[2]);
   const lv0 = useLiveCompanion(liveCat, isLive && extras[0] ? LIVE[extras[0].v]?.src : null, true);
   const lv1 = useLiveCompanion(liveCat, isLive && extras[1] ? LIVE[extras[1].v]?.src : null, true);
   const lv2 = useLiveCompanion(liveCat, isLive && extras[2] ? LIVE[extras[2].v]?.src : null, true);
@@ -2935,7 +2941,7 @@ export default function ModelData() {
       if (!view || view.cx < box[0] || view.cx > box[2] || view.cy < box[1] || view.cy > box[3]) fit(box);
     }
   };
-  const modelText = (m) => `${SHORT_NAMES[m.id] || m.label} · ${MODEL_INFO[m.id]?.[1] || ''}`;
+  const modelText = (m) => `${SHORT_NAMES[m.id] || m.label} · ${MODEL_INFO[m.id]?.[1] || ''}${lockedModel(m) ? ' (account)' : ''}`;
   const modelOptions = (list) => modelGroups(list).map(([g, ms]) => (
     <optgroup key={g} label={g} style={{ color: '#111' }}>
       {ms.map((m) => <option key={m.id} value={m.id} style={{ color: '#111' }}>{modelText(m)}</option>)}
@@ -3765,6 +3771,17 @@ export default function ModelData() {
           onPointerLeave={(e) => { onUp(e); setHover(null); }}
           style={{ width: '100%', height: '100%', display: 'block', cursor: interacting ? 'grabbing' : 'crosshair', touchAction: 'none' }} />
       </div>
+      {!auth.loading && !timeSteps && (lockedModel(model) || lockedModel(modelB)) && (() => {
+        const lm = lockedModel(model) ? model : modelB, name = SHORT_NAMES[lm.id] || lm.label;
+        return (
+          <div style={{ position: 'absolute', inset: 0, zIndex: 1, display: 'grid', placeItems: 'center', padding: phone ? '96px 14px 120px' : '90px 20px 70px', pointerEvents: 'none' }}>
+            <div style={{ pointerEvents: 'auto', width: '100%', maxWidth: 420 }}>
+              <AccountNeeded compact what={name}
+                why={`${name} is one of the models for MyWeatherUK members. An account is free, and UKV, ECMWF, GFS, ICON and the other main models stay open to everyone.`} />
+            </div>
+          </div>
+        );
+      })()}
 
       {/* top bar */}
       <div ref={topRef} style={flat ? { ...T.strip, position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, padding: '0 12px', borderBottom: `1px solid ${T.line}`,

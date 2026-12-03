@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import db, { isValidEntityName } from './db.js';
 import { setFunctionInvoker } from './base44Server.js';
 import { authRouter, ensureAdminAccount, userFromRequest, requireAdmin, isDirectLocalRequest } from './auth.js';
+import { accountGate } from './accountGate.js';
 import {
   canRead, canWrite, isOwner, visibleRows, redactRows, prepareCreate, prepareUpdate, broadcastable, readLevel, limited, clientIp,
   functionAllowed,
@@ -70,6 +71,9 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '25mb' }));
+/* the account lock: MWUK and TCM data (TCM V3 open) and the less common Model Data models are for signed-in
+   visitors only (server/accountGate.js, src/lib/accountAccess.js); ahead of every route that serves them */
+app.use(accountGate);
 
 /* ── live updates ───────────────────────────────────────────────────────── */
 

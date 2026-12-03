@@ -12,6 +12,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import TCMOutlooksV3 from './TCMOutlooksV3';
 import TCMNova from './TCMNova';
+import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
 
 /* ── palette ─────────────────────────────────────────────────────────────── */
 const C = {
@@ -69,9 +70,10 @@ function Tag({ tone = 'neutral', children, title }) {
    not labelled as though it were. */
 function EngineSwitcher({ engine, setEngine }) {
   const [open, setOpen] = useState(false);
+  const { member } = useMember();
   const row = (id, name, blurb, tone, tag) => {
     const on = engine === id;
-    const locked = false;                                  // NOVA is open to everyone (17 Nov 2026)
+    const locked = false;                                  // NOVA can always be chosen; signed out, it asks for an account (below)
     return (
       <button key={id} type="button" disabled={locked} title={locked ? 'TCM NOVA — coming soon' : undefined}
         onClick={() => { if (!locked) { setEngine(id); setOpen(false); } }}
@@ -123,7 +125,7 @@ function EngineSwitcher({ engine, setEngine }) {
             fontSize: '0.58rem', fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase',
             color: C.faint, margin: '2px 4px 8px', fontFamily: MONO,
           }}>Engine version</div>
-          {row('nova', 'TCM NOVA', 'The thunderstorm model: 2 km Main Run and 1.5 km Hyper-Short.', 'info', 'new')}
+          {row('nova', 'TCM NOVA', 'The thunderstorm model: 2 km Main Run and 1.5 km Hyper-Short.', member ? 'info' : 'neutral', member ? 'new' : 'account')}
           {row('v3', 'TCM V3', 'The risk-area map. Drawn outlooks over the whole country.', 'neutral', 'live')}
         </div>
       )}
@@ -133,6 +135,7 @@ function EngineSwitcher({ engine, setEngine }) {
 
 export default function TCMOutlooks({ forceEngine }) {
   const navigate = useNavigate();
+  const auth = useMember();
   /* V5 is the default because the page is built around it. The choice sticks,
      so someone who works in V3 is not sent back to V5 on every visit — unless
      the URL names an engine, which outranks the preference. */
@@ -158,6 +161,20 @@ export default function TCMOutlooks({ forceEngine }) {
           <EngineSwitcher engine={engine} setEngine={setEngine} />
         </div>
         <TCMOutlooksV3 embedded />
+      </div>
+    );
+  }
+
+  /* TCM NOVA is for signed-in visitors (3 Dec 2026, lib/accountAccess.js); TCM V3 is open to everyone */
+  if (!auth.loading && !auth.member) {
+    return (
+      <div style={{ position: 'relative' }}>
+        <div style={{ position: 'absolute', top: 14, right: 16, zIndex: 70 }}>
+          <EngineSwitcher engine={engine} setEngine={setEngine} />
+        </div>
+        <AccountNeeded what="TCM NOVA" why="TCM NOVA, the 2 km thunderstorm model, is for MyWeatherUK members. An account is free and takes under a minute. TCM V3 is open to everyone.">
+          <p className="acg-more"><button type="button" onClick={() => setEngine('v3')}>View TCM V3 instead</button></p>
+        </AccountNeeded>
       </div>
     );
   }

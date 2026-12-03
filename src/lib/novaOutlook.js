@@ -18,7 +18,7 @@ const authHeaders = () => {
 };
 async function novaGet(url) {
   const r = await fetch(url, { headers: authHeaders() });
-  if (r.status === 401 || r.status === 403) throw new Error('TCM NOVA needs an admin session.');
+  if (r.status === 401 || r.status === 403) throw new Error('TCM NOVA needs a free account: sign in to see it.');
   if (!r.ok) throw new Error(r.status === 404 ? 'No published TCM NOVA run yet.' : `TCM NOVA: ${r.status}`);
   return r;
 }

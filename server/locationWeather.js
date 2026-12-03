@@ -26,6 +26,7 @@ import { MODELDATA_DIR, POINT_DIR, builtCubes } from './modelData.js';
 import { geocode, reverseName } from './functions/getMetOfficeLocationWeather.js';
 import { searchPlaces } from './placeSearch.js';
 import { novaThunderAt } from './novaPoint.js';
+import { accountOf } from './accountGate.js';
 import { frostPoint } from './tcmFrost.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
@@ -1129,7 +1130,9 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     if (country && !COUNTRIES.has(country)) return res.json({ code: 'OUTSIDE_UK', resolvedCountry: country, resolvedName: name });
     /* the hours and days from the v2 cubes, at once with TCM FROST's snow; the v1 cubes while there
        are no v2 ones yet */
-    const frostP = frostPoint(lat, lon).catch(() => null);                    // TCM FROST's snow: never costs the page its forecast
+    /* TCM NOVA's thunder and TCM FROST's snow are for signed-in visitors only (src/lib/accountAccess.js) */
+    const member = !!accountOf(req);
+    const frostP = member ? frostPoint(lat, lon).catch(() => null) : Promise.resolve(null);   // TCM FROST's snow: never costs the page its forecast
     let fc, outlook = null;
     try {
       const pt = await pointAt(lat, lon);
@@ -1144,7 +1147,7 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     try { fc.anchor = anchorToNow(fc, now); } catch { fc.anchor = null; }
     if (outlook) { try { outlook.anchor = anchorToNow(outlook, now); } catch { outlook.anchor = null; } }
     let nova = null;
-    try { nova = novaThunderAt(lat, lon); } catch { nova = null; }           // likewise
+    if (member) { try { nova = novaThunderAt(lat, lon); } catch { nova = null; } }           // likewise
     const frost = await frostP;
     res.set('Cache-Control', 'no-cache');
     return sendJson(req, res, { location: { name, lat, lon, country }, forecast: fc, outlook, now, nowcast: nc, nova, frost, observed: observedAt(lat, lon), yesterday: observedAt(lat, lon, londonDay(new Date(Date.now() - 864e5))), generated: new Date().toISOString() });

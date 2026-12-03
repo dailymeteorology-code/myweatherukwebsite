@@ -149,3 +149,4 @@
 .tc-track.is-idle .tc-rail { opacity: 0.6; }
 .tc-busy { position: absolute; right: 12px; top: 13px; width: 14px; height: 14px; opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) { .tc-layers { animation: none; } .tc-days-lens, .tc-engine-lens, .tc-thumb { transition: none; } }
+.tc-note a { color: inherit; font-weight: 800; text-decoration: underline; margin-left: 4px; }

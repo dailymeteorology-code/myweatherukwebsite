@@ -1,0 +1,37 @@
+/* "Sign in to see …" (components/auth/AccountGate.jsx) */
+.acg {
+  --acg-card: rgba(255, 255, 255, 0.9); --acg-line: rgba(13, 60, 110, 0.12); --acg-ink: #0d2440; --acg-ink-2: #3a5574;
+  --acg-accent: #0b6fc2; --acg-accent-2: #0a5ea6; --acg-accent-ink: #fff; --acg-soft: rgba(11, 111, 194, 0.09);
+  --acg-shadow: 0 24px 60px -28px rgba(13, 45, 90, 0.35);
+  display: grid; place-items: center; min-height: 62vh; padding: 40px 18px;
+}
+.acg.is-dark {
+  --acg-card: rgba(14, 28, 50, 0.82); --acg-line: rgba(150, 190, 240, 0.16); --acg-ink: #eef5ff; --acg-ink-2: #b9cbe3;
+  --acg-accent: #38a6f0; --acg-accent-2: #2490dc; --acg-accent-ink: #04121f; --acg-soft: rgba(56, 166, 240, 0.12);
+  --acg-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7);
+}
+.acg.is-compact { min-height: 0; padding: 0; }
+.acg-card {
+  width: 100%; max-width: 420px; text-align: center; padding: 30px 26px 26px; border-radius: 22px;
+  background: var(--acg-card); border: 1px solid var(--acg-line); box-shadow: var(--acg-shadow); color: var(--acg-ink);
+  backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+.acg.is-compact .acg-card { padding: 22px 20px 20px; }
+.acg-icon { width: 52px; height: 52px; margin: 0 auto 14px; border-radius: 16px; display: grid; place-items: center; background: var(--acg-soft); color: var(--acg-accent); }
+.acg-icon svg { width: 24px; height: 24px; }
+.acg h2 { margin: 0; font-size: 21px; line-height: 1.25; font-weight: 800; letter-spacing: -0.015em; }
+.acg p { margin: 8px 0 20px; font-size: 15px; line-height: 1.5; color: var(--acg-ink-2); }
+.acg-actions { display: grid; gap: 10px; }
+.acg-btn {
+  display: inline-flex; align-items: center; justify-content: center; height: 48px; border-radius: 12px; text-decoration: none;
+  background: var(--acg-accent); color: var(--acg-accent-ink); font-size: 15px; font-weight: 700; transition: background 0.15s;
+}
+.acg-btn:hover { background: var(--acg-accent-2); }
+.acg-btn:focus-visible { outline: 3px solid var(--acg-soft); outline-offset: 2px; }
+.acg-btn.is-quiet { background: transparent; color: var(--acg-ink); border: 1.5px solid var(--acg-line); }
+.acg-btn.is-quiet:hover { background: var(--acg-soft); }
+.acg-more { margin-top: 14px; }
+.acg-more button, .acg-more a { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; font-weight: 650; color: var(--acg-accent); cursor: pointer; text-decoration: none; }
+.acg-more button:hover, .acg-more a:hover { text-decoration: underline; }
+.acg-wait { display: grid; place-items: center; min-height: 50vh; color: #64809e; }
+.acg-wait svg { width: 26px; height: 26px; }
