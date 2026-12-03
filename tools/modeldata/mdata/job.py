@@ -139,44 +139,65 @@ def derived(model, run_s, var, steps, d, status):
     status.pop('_saved', None)
 
 
-def recipe(model, run_s, var, steps, d, status):
-    """A layer made from the model's other layers (mdata/recipes.py, 15 Nov 2026): its inputs first
-    (any already complete are reused; a recipe made from recipes makes those in turn), then each step
-    from their frames. An input h hours earlier needs that step in the run: without it, the step is
-    left out."""
-    import json
+def recipe(model, run_s, var, steps, d, status, first=None):
+    """A layer made from the model's other layers (mdata/recipes.py, 15 Nov 2026). Any input already
+    complete is reused (a recipe made from recipes makes those in turn). An input h hours earlier
+    needs that step in the run: without it, the step is left out.
+
+    3 Dec 2026: the inputs that are not complete are made side by side, the step on screen first, and
+    each frame is written as soon as all of its inputs are there, nearest the step on screen first. It
+    used to make every step of every input before the first frame: over 90 s for a layer of three
+    inputs on a run nobody had opened, when the page must show something within 10."""
+    import concurrent.futures as cf2
     from .common import read_frame
     from .recipes import RECIPES, inputs_of
     run = _utc(run_s)
     ins, fn, _ = RECIPES[var]
-    for v in dict.fromkeys(inputs_of(var)):
-        if not covers(model, run, v, steps):
-            main(model, run_s, v)
+    need = [v for v in dict.fromkeys(inputs_of(var)) if not covers(model, run, v, steps)]
+    pool = cf2.ThreadPoolExecutor(3) if need else None           # three at once at most: each has its own downloads
+    makers = [pool.submit(main, model, run_s, v, first) for v in need] if pool else []
     have = set(steps)
-    for h in steps:
-        if (d / f'{h}.bin').exists():
+    try:
+        at = int(first) if first is not None else None
+    except (TypeError, ValueError):
+        at = None
+    left = sorted(steps, key=lambda h: (abs(h - at), h)) if at is not None else sorted(steps)
+
+    def combine_ready(last=False):
+        nonlocal left
+        rest = []
+        for h in left:
+            if (d / f'{h}.bin').exists():
+                status['done'].append(h)
+                continue
+            paths = []
+            for i in ins:
+                v, lag = (i, 0) if isinstance(i, str) else i
+                paths.append(run_dir(model, run, v) / f'{h + lag}.bin' if (h + lag) in have else None)
+            if any(p is None for p in paths) or (last and not all(p.exists() for p in paths)):
+                status['missing'].append(h)                      # no such step in the run, or its input never came
+                continue
+            if not all(p.exists() for p in paths):
+                rest.append(h)
+                continue
+            vt = run + timedelta(hours=h)
+            args = [read_frame(p)[0] for p in paths]
+            with np.errstate(all='ignore'):
+                a = np.asarray(fn(*args, vt=vt) if getattr(fn, 'wants_time', False) else fn(*args), np.float32)   # an anomaly: its day's normal
+            write_frame(d / f'{h}.bin', a, VARIABLES[var], {'model': model, 'run': run.isoformat(), 'var': var, 'step': h, 'valid': vt.isoformat(),
+                                                            'recipe': list(inputs_of(var))})
             status['done'].append(h)
-            continue
-        args = []
-        for i in ins:
-            v, lag = (i, 0) if isinstance(i, str) else i
-            p = run_dir(model, run, v) / f'{h + lag}.bin'
-            if (h + lag) not in have or not p.exists():
-                args = None
-                break
-            args.append(read_frame(p)[0])
-        if args is None:
-            status['missing'].append(h)
-            continue
-        vt = run + timedelta(hours=h)
-        with np.errstate(all='ignore'):
-            a = np.asarray(fn(*args, vt=vt) if getattr(fn, 'wants_time', False) else fn(*args), np.float32)   # an anomaly: its day's normal
-        write_frame(d / f'{h}.bin', a, VARIABLES[var], {'model': model, 'run': run.isoformat(), 'var': var, 'step': h, 'valid': vt.isoformat(),
-                                                        'recipe': list(inputs_of(var))})
-        status['done'].append(h)
-        if time.time() - status.get('_saved', 0) >= 2.0:
-            status['_saved'] = time.time()
-            write_json(d / 'status.json', status)
+            if len(status['done']) == 1 or time.time() - status.get('_saved', 0) >= 2.0:
+                status['_saved'] = time.time()
+                write_json(d / 'status.json', status)
+        left = rest
+
+    while any(not m.done() for m in makers):
+        combine_ready()
+        time.sleep(0.5)
+    if pool:
+        pool.shutdown(wait=True)
+    combine_ready(last=True)
     status.pop('_saved', None)
 
 
@@ -322,7 +343,7 @@ def main(model, run_s, var, first=None, threads=None):
               'state': 'running', 'started': time.time()}
     write_json(d / 'status.json', status)
     if var in getattr(M, '_recipes', ()):          # a layer made from the model's other layers (mdata/recipes.py)
-        recipe(model, run_s, var, steps, d, status)
+        recipe(model, run_s, var, steps, d, status, first)
         status['state'] = 'complete'
         status['seconds'] = round(time.time() - status['started'], 1)
         write_json(d / 'status.json', status)
