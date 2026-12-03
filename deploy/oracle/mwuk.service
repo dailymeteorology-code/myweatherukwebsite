@@ -9,8 +9,8 @@ Wants=network-online.target
 User=mwuk
 Group=mwuk
 WorkingDirectory=/srv/mwuk/app
-EnvironmentFile=/srv/mwuk/mwuk.env
-EnvironmentFile=-/srv/mwuk/mwuk.local.env
+EnvironmentFile=/etc/mwuk/mwuk.env
+EnvironmentFile=-/etc/mwuk/mwuk.local.env
 ExecStart=/usr/local/bin/node --env-file-if-exists=.env server/index.js
 Restart=always
 RestartSec=5

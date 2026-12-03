@@ -6,13 +6,15 @@ traffic a month, in the account's home region (UK South, London).
 
 ## What runs where
 
-- **The server**, Ubuntu 24.04 on Arm. User `ubuntu` logs in with the key `~/.ssh/mwuk_oracle` on the PC.
+- **The server** (made 3 Dec 2026), Oracle Linux 9 on Arm. User `opc` logs in with the key `~/.ssh/mwuk_oracle` on the PC.
+  - setup.sh also works on Ubuntu 24.04 (user `ubuntu`): it finds out which of the two it is on.
+  - Oracle Linux keeps SELinux enforcing and uses firewalld. setup.sh lets Caddy reach the site and opens 80/443.
   - **Caddy** answers on 80/443 and gets the HTTPS certificates for myweatheruk.com.
   - Caddy passes each request to the site, `node server/index.js` on port 8787: the systemd service `mwuk`, user `mwuk`.
   - The site starts its own Python jobs and workers (`/srv/mwuk/venv`).
 - `/srv/mwuk/app`: the code, a clone of GitHub's `main`. The database (`server/data/db.json`), the uploads and `.env`
   are git-ignored, so they sit in it untouched by updates.
-- `/srv/mwuk/data`: everything the PC keeps on D:. The paths are in `mwuk.env`.
+- `/srv/mwuk/data`: everything the PC keeps on D:. The paths are in `mwuk.env` (on the server: `/etc/mwuk/mwuk.env`).
 - `/srv/mwuk/local`: the files the PC's builds always took from its own copy rather than git (`index.html`, the static
   data, a few more). Every build lays them over the code.
 - **Updates**: `mwuk-update.timer` runs `update.sh` every 10 minutes.
@@ -23,7 +25,7 @@ traffic a month, in the account's home region (UK South, London).
 ## Setting it up (once)
 
 1. In Oracle's console, create the instance:
-   - **VM.Standard.A1.Flex**, 2 OCPUs, 12 GB, image Canonical Ubuntu 24.04, 200 GB boot volume.
+   - **VM.Standard.A1.Flex**, 2 OCPUs, 12 GB, image Oracle Linux 9 (or Canonical Ubuntu 24.04), 200 GB boot volume.
    - A public IPv4 address, and the public key `~/.ssh/mwuk_oracle.pub`.
    - "Out of host capacity" is common on the free tier: try again later.
 2. In the instance's subnet → Security Lists, add **ingress rules**: TCP **80** and **443** from `0.0.0.0/0`.
@@ -31,10 +33,12 @@ traffic a month, in the account's home region (UK South, London).
 3. From the PC (Git Bash, in the site's folder):
 
    ```bash
-   scp -i ~/.ssh/mwuk_oracle deploy/oracle/setup.sh ubuntu@IP:
-   ssh -i ~/.ssh/mwuk_oracle ubuntu@IP "sudo bash setup.sh IP"
+   scp -i ~/.ssh/mwuk_oracle deploy/oracle/setup.sh opc@IP:
+   ssh -i ~/.ssh/mwuk_oracle opc@IP "sudo bash setup.sh IP"
    bash deploy/oracle/copy-data.sh IP data local env
    ```
+
+   copy-data.sh finds the login name itself (`ubuntu` or `opc`). Another key or name: `MWUK_SSH_KEY`, `MWUK_SSH_USER`.
 
 4. Check `http://IP`.
 
@@ -53,9 +57,9 @@ traffic a month, in the account's home region (UK South, London).
 
 ## Everyday
 
-- **Log:** `ssh -i ~/.ssh/mwuk_oracle ubuntu@IP "journalctl -u mwuk -f"`. The updates: `journalctl -u mwuk-update`.
+- **Log:** `ssh -i ~/.ssh/mwuk_oracle opc@IP "sudo journalctl -u mwuk -f"`. The updates: `sudo journalctl -u mwuk-update`.
 - **Restart:** `sudo systemctl restart mwuk`. **Update now:** `sudo bash /srv/mwuk/app/deploy/oracle/update.sh`.
-- **Settings only this server should have:** `/srv/mwuk/mwuk.local.env`, read after `mwuk.env`.
+- **Settings only this server should have:** `/etc/mwuk/mwuk.local.env`, read after `mwuk.env`.
 - **Free-tier rules:**
   - Never upgrade the account.
   - Oracle may take back an instance that idles for a week (its processor, network and memory all under 20 %). This site never idles.

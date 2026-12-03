@@ -16,8 +16,15 @@ set -euo pipefail
 IP=${1:?"the server's IP, e.g.  bash deploy/oracle/copy-data.sh 132.145.10.20"}
 shift
 PARTS=${*:-data local env}
-KEY=$HOME/.ssh/mwuk_oracle
-SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "ubuntu@$IP")
+KEY=${MWUK_SSH_KEY:-$HOME/.ssh/mwuk_oracle}
+# the login an Oracle image comes with: 'ubuntu' on Ubuntu, 'opc' on Oracle Linux (MWUK_SSH_USER, or found by trying)
+if [ -z "${MWUK_SSH_USER:-}" ]; then
+  for u in ubuntu opc; do
+    if ssh -i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=15 -o LogLevel=ERROR "$u@$IP" true 2>/dev/null; then MWUK_SSH_USER=$u; break; fi
+  done
+fi
+: "${MWUK_SSH_USER:?could not log in to $IP as ubuntu or opc with $KEY}"
+SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o LogLevel=ERROR "$MWUK_SSH_USER@$IP")
 SITE=$(cd "$(dirname "$0")/../.." && pwd)
 D=/d/MyWeatherUK-data
 N=/d/TCM-NOVA

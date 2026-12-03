@@ -13,6 +13,7 @@
 #   5. it restarts the site, if the server's code, its Python or these settings changed.
 # --force: all of it, whatever changed.
 set -euo pipefail
+export PATH=/usr/local/bin:$PATH          # Node is there; sudo on Oracle Linux leaves it off the path
 # runs from a copy: the update replaces this very file
 if [ "${MWUK_UPDATE_COPY:-}" != 1 ]; then cp "$0" /tmp/mwuk-update.sh; MWUK_UPDATE_COPY=1 exec bash /tmp/mwuk-update.sh "$@"; fi
 
@@ -44,7 +45,8 @@ if has '^deploy/oracle/requirements\.txt$'; then
   as "$UV" pip install --quiet --python "$ROOT/venv/bin/python" -r deploy/oracle/requirements.txt
 fi
 if has '^deploy/oracle/'; then
-  install -m 644 deploy/oracle/mwuk.env "$ROOT/mwuk.env"
+  mkdir -p /etc/mwuk
+  install -m 644 deploy/oracle/mwuk.env /etc/mwuk/mwuk.env
   install -m 644 deploy/oracle/mwuk.service deploy/oracle/mwuk-update.service deploy/oracle/mwuk-update.timer /etc/systemd/system/
   sed "s/__IP__/$(cat "$ROOT/ip")/" deploy/oracle/Caddyfile > /etc/caddy/Caddyfile
   systemctl daemon-reload
