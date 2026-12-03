@@ -275,7 +275,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
           position: 'relative',
         }}
       >
-        {W && <WinterBarDecor isDark={isDark} christmas={christmas} />}
+        {W && <WinterBarDecor isDark={isDark} />}
         <Link
           to="/"
           style={{ display: 'flex', alignItems: 'center', gap: 9, textDecoration: 'none', marginRight: 14, position: 'relative', zIndex: 1 }}
@@ -288,8 +288,8 @@ function DesktopBar({ roles, siteName, logoUrl }) {
             />
           )}
           {W ? (
-            <FestiveWordmark name={siteName} isDark={isDark} christmas={christmas}
-              style={{ fontSize: 16.5, fontWeight: 800, letterSpacing: '-0.015em', marginLeft: christmas ? 3 : 0 }} />
+            <FestiveWordmark name={siteName} christmas={christmas} ink={W.ink} accent={W.accent}
+              style={{ fontSize: 15, fontWeight: 800, letterSpacing: '-0.01em', marginLeft: christmas ? 2 : 0 }} />
           ) : (
           <span
             style={{

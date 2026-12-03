@@ -901,7 +901,7 @@ export default function HomeClassic() {
                 const name = settings?.site_name || 'MyWeatherUK';
                 /* December to February the name wears its winter dress, as it does in the top bar */
                 const dress = season();
-                if (dress.winter) return <FestiveWordmark name={name} isDark={isDark} christmas={dress.christmas} />;
+                if (dress.christmas) return <FestiveWordmark name={name} christmas />;
                 if (!/UK$/.test(name) || name.length < 3) return name;
                 return (
                   <>

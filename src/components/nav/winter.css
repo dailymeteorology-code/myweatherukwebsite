@@ -1,47 +1,20 @@
-/* The winter dress of the top bar and the site's name (components/nav/WinterTheme.jsx). */
+/* The winter dress of the top bar and the site's name (components/nav/WinterTheme.jsx): kept simple. */
 
-/* ── the site's name ─────────────────────────────────────────────────────── */
+/* ── the site's name: its own plain letters; the hat is placed against it ── */
 .wx-mark { position: relative; display: inline-block; white-space: nowrap; line-height: 1; }
-.wx-mark-ink { position: relative; z-index: 1; background-clip: text; -webkit-background-clip: text; color: transparent; }
-.wx-mark.is-dark .wx-mark-ink { background-image: linear-gradient(180deg, #ffffff 8%, #e3f1ff 46%, #9fd0ff 100%); }
-.wx-mark.is-light .wx-mark-ink { background-image: linear-gradient(180deg, #0b2a4d 10%, #134a86 60%, #1c6fc0 100%); }
-.wx-mark-uk { background-clip: text; -webkit-background-clip: text; color: transparent; }
-.wx-mark.is-dark .wx-mark-uk { background-image: linear-gradient(180deg, #ff8a94 0%, #f43f55 55%, #d81e36 100%); }
-.wx-mark.is-light .wx-mark-uk { background-image: linear-gradient(180deg, #e5263c 0%, #c2152a 100%); }
-/* snow on the letters: the name again, in white, lifted a little, under the ink, so a rim shows along each top */
-.wx-mark-snow { position: absolute; left: 0; top: 0; z-index: 0; color: #ffffff; transform: translateY(-0.075em); user-select: none; pointer-events: none; }
-.wx-mark.is-dark .wx-mark-snow { text-shadow: 0 0 0.35em rgba(170, 215, 255, 0.55); }
-.wx-mark.is-light .wx-mark-snow { text-shadow: 0 -0.02em 0 #ffffff, 0 -0.05em 0.06em rgba(40, 95, 160, 0.55); }
 
-/* ── what the bar wears ──────────────────────────────────────────────────── */
-.wx-decor { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
-.wx-decor > * { position: absolute; }
-.wx-stars { inset: 0; opacity: 0.75;
-  background-image:
-    radial-gradient(1px 1px at 7% 30%, #fff, transparent), radial-gradient(1px 1px at 16% 72%, #cfe6ff, transparent),
-    radial-gradient(1.2px 1.2px at 29% 22%, #fff, transparent), radial-gradient(1px 1px at 41% 64%, #cfe6ff, transparent),
-    radial-gradient(1px 1px at 53% 28%, #fff, transparent), radial-gradient(1.2px 1.2px at 64% 70%, #fff, transparent),
-    radial-gradient(1px 1px at 73% 34%, #cfe6ff, transparent), radial-gradient(1px 1px at 86% 62%, #fff, transparent),
-    radial-gradient(1.2px 1.2px at 94% 26%, #fff, transparent);
-}
-.wx-fall { inset: 0; overflow: hidden; }
+/* ── what the bar wears: a little snow ───────────────────────────────────── */
+.wx-decor { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.wx-fall { position: absolute; inset: 0; }
 .wx-fall i { position: absolute; top: -6px; border-radius: 50%; background: #ffffff; animation: wx-fall linear infinite; will-change: transform; }
-.wx-decor.is-light .wx-fall i { background: #8fbbe8; }
+.wx-decor.is-light .wx-fall i { background: #9cc0e6; }
 @keyframes wx-fall {
   from { transform: translate3d(0, 0, 0); }
   to { transform: translate3d(var(--sway, 0px), 70px, 0); }
 }
-.wx-lights { left: 0; right: 0; top: 0; height: 17px; display: flex; overflow: hidden; }
-.wx-lights svg { flex: none; }
-.wx-glow { opacity: 0.2; animation: wx-glow 2.8s ease-in-out infinite; }
-.wx-bulb { animation: wx-bulb 2.8s ease-in-out infinite; }
-@keyframes wx-glow { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.36; } }
-@keyframes wx-bulb { 0%, 100% { opacity: 0.62; } 50% { opacity: 1; } }
-.wx-drift { left: 0; right: 0; bottom: -10px; height: 20px; display: block; filter: drop-shadow(0 1px 1.5px rgba(10, 40, 80, 0.22)); }
 
 @media (prefers-reduced-motion: reduce) {
-  .wx-fall i, .wx-glow, .wx-bulb { animation: none; }
-  .wx-fall i { top: 40%; }
+  .wx-fall i { animation: none; top: 40%; }
 }
 
 /* the home page's title in its winter dress keeps the title's own size and weight */
