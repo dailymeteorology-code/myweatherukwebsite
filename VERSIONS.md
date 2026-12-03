@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.70.003 | 2026-12-03 | Patch | — | Christmas top bar made simpler: a calm bar with light snow and one small hat on the name | — |
+| 5.70.004 | 2026-12-03 | Patch | — | Admin password script: the site is down only for the moment the change is written | — |
+| 5.70.003 | 2026-12-03 | Patch | fde8a4d | Christmas top bar made simpler: a calm bar with light snow and one small hat on the name | — |
 | 5.70.002 | 2026-12-03 | Patch | d89e265 | Model Data: layers made from other layers fill in step by step, the step on screen first (their inputs are made side by side), instead of after every step of every input | — |
 | 5.70.001 | 2026-12-03 | Patch | 1f2c0b4 | Model Data graphics: myweatheruk.com in the site's own round lettering (drawn, not a font), with uk in the accent | — |
 | 5.70.000 | 2026-12-03 | Update | fed9a48 | Location Weather: 24-hour hourly strip, day cards open an hour-by-hour day view with layers (symbols over a temperature curve, precipitation bars by type, fog layer), fog in a pop-up; radar: free-floating key and timeline, lightning-strike button, full screen. Model Data: fog areas in white and grey, visibility in new colours, 13 new layers, a simpler layer picker (one category at a time, Recent), new graphic labels (short date, 24-hour time, run and +hours as plain text, VIA myweatheruk.com). Only the popular UKV, ECMWF and GFS layers are pre-made; the rest load when opened. Newsletter and Subscription pages removed. | — |

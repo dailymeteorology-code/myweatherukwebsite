@@ -1,18 +1,29 @@
-/* Sets the admin account's sign-in, typed by the owner (deploy/oracle, 17 Nov 2026). On the PC the owner never
-   needed a password (auto-login, server/auth.js); on the Oracle server nobody is signed in automatically, and the
-   site's only account, admin@localhost, has a password that was printed once in a log long ago. The site has no
-   way to change it while signed in and no email to reset it, so this does it on the database file itself.
+/* Sets the admin account's sign-in, typed by the owner (deploy/oracle, 17 Nov 2026; 3 Dec 2026: --email and
+   --service). The site has no way to change the admin's password while signed in and no email to reset it, so
+   this does it on the database file itself.
 
-     node deploy/oracle/set-admin-password.mjs [database file]     (default server/data/db.json)
+     node deploy/oracle/set-admin-password.mjs [--email you@example.com] [--service mwuk] [database file]
+                                                                          (default server/data/db.json)
 
-   It asks for the email to sign in with (Enter keeps admin@localhost) and the new password twice. The password is
-   never shown or stored: only its scrypt hash, made exactly as server/auth.js hashPassword makes it. The site must
-   be stopped while this runs: it keeps the database in memory and would write its own copy over this one. */
+   It asks for the email to sign in with (unless --email gives it; Enter keeps the current one) and the new
+   password twice. The password is never shown or stored: only its scrypt hash, made exactly as server/auth.js
+   hashPassword makes it.
+
+   The site keeps the database in memory and would write its own copy over this one, so it must not run while
+   the file is changed. With --service (run as root: sudo node ...) this script stops that systemd service itself
+   only AFTER the password has been typed, changes the file, and starts the service again: the site is down for
+   a few seconds, not for as long as the typing takes. Without it, the site must already be stopped. */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-const FILE = path.resolve(process.argv[2] || 'server/data/db.json');
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v || null; };
+const EMAIL_ARG = (opt('--email') || '').trim().toLowerCase();
+const SERVICE = opt('--service');
+const FILE = path.resolve(args[0] || 'server/data/db.json');
+const EMAIL_OK = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 async function stopped() {
   try { await fetch('http://localhost:8787/', { signal: AbortSignal.timeout(3000) }); return false; } catch { return true; }
@@ -47,28 +58,67 @@ function ask(question, hidden = false) {
   });
 }
 
-if (!(await stopped())) {
-  console.log('The site on this PC is running (http://localhost:8787 answers): stop it first, or it will write over this change.');
+const systemctl = (verb) => execFileSync('systemctl', [verb, SERVICE], { stdio: 'inherit' });
+const readDb = () => JSON.parse(fs.readFileSync(FILE, 'utf8'));
+const adminOf = (db) => (db._users || []).find((u) => u.role === 'admin') || null;
+
+if (!SERVICE && !(await stopped())) {
+  console.log('The site is running (http://localhost:8787 answers): stop it first, or it will write over this change.');
   process.exit(1);
 }
-const db = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-const admins = (db._users || []).filter((u) => u.role === 'admin');
-if (!admins.length) { console.log(`No admin account in ${FILE}.`); process.exit(1); }
-const user = admins[0];
-console.log(`Admin account: ${user.email}`);
-const email = (await ask('Email to sign in with (Enter to keep it): ')).trim().toLowerCase();
-if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { console.log('That is not an email address; nothing changed.'); process.exit(1); }
-if (email && (db._users || []).some((u) => u !== user && String(u.email).toLowerCase() === email)) { console.log('Another account has that email; nothing changed.'); process.exit(1); }
+if (EMAIL_ARG && !EMAIL_OK(EMAIL_ARG)) { console.log('That --email is not an email address; nothing changed.'); process.exit(1); }
+
+/* everything typed first, while the site is still up */
+const before = adminOf(readDb());
+if (!before) { console.log(`No admin account in ${FILE}.`); process.exit(1); }
+console.log(`Admin account now: ${before.email}`);
+let email = EMAIL_ARG;
+if (email) console.log(`It will sign in as: ${email}`);
+else {
+  email = (await ask('Email to sign in with (Enter to keep it): ')).trim().toLowerCase();
+  if (email && !EMAIL_OK(email)) { console.log('That is not an email address; nothing changed.'); process.exit(1); }
+}
 const a = await ask('New password (hidden, at least 10 characters): ', true);
 if (a.length < 10) { console.log('Too short; nothing changed.'); process.exit(1); }
 const b = await ask('The same again: ', true);
 if (a !== b) { console.log('They differ; nothing changed.'); process.exit(1); }
 
-const salt = crypto.randomBytes(16).toString('hex');
-user.password_salt = salt;
-user.password_hash = crypto.scryptSync(a, salt, 64).toString('hex');
-if (email) user.email = email;
-const tmp = `${FILE}.${process.pid}.tmp`;
-fs.writeFileSync(tmp, JSON.stringify(db));
-fs.renameSync(tmp, FILE);
-console.log(`Saved. Sign in as ${user.email} with that password on the server once this database is copied there.`);
+/* now the few seconds the site is down: stop it, so the file read below is the one it last wrote */
+if (SERVICE) {
+  console.log(`Stopping ${SERVICE} for a moment...`);
+  systemctl('stop');
+}
+let ok = false;
+try {
+  const st = fs.statSync(FILE);
+  const db = readDb();
+  const user = adminOf(db);
+  if (!user) throw new Error(`No admin account in ${FILE}.`);
+  if (email && (db._users || []).some((u) => u !== user && String(u.email).toLowerCase() === email)) {
+    throw new Error('Another account already has that email; nothing changed.');
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  user.password_salt = salt;
+  user.password_hash = crypto.scryptSync(a, salt, 64).toString('hex');
+  user.verified = true;
+  if (email) user.email = email;
+  /* every earlier sign-in of this account ends: whoever knew the old password is signed out */
+  if (db._sessions && typeof db._sessions === 'object') {
+    for (const [token, s] of Object.entries(db._sessions)) if (s?.userId === user.id) delete db._sessions[token];
+  }
+  const tmp = `${FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(db));
+  try { fs.chownSync(tmp, st.uid, st.gid); } catch { /* not root: the file is already ours */ }
+  fs.chmodSync(tmp, st.mode & 0o777);
+  fs.renameSync(tmp, FILE);
+  ok = true;
+  console.log(`Saved. Sign in as ${user.email} with that password.`);
+} catch (err) {
+  console.log(err.message || String(err));
+} finally {
+  if (SERVICE) {
+    systemctl('start');
+    console.log(`${SERVICE} started again.`);
+  }
+}
+process.exit(ok ? 0 : 1);
