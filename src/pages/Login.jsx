@@ -12,7 +12,15 @@ export default function Login() {
   const carry = useCarry();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  /* back from a Google sign-in that did not work (api/base44Client.js leaves its reason here once) */
+  const [error, setError] = useState(() => {
+    let why = '';
+    try { why = sessionStorage.getItem('mwuk_signin_error') || ''; sessionStorage.removeItem('mwuk_signin_error'); } catch { /* storage off */ }
+    if (!why) return '';
+    if (/access_denied/i.test(why)) return 'Google sign-in was cancelled. Try again, or sign in with your email below.';
+    if (/client|secret|redirect_uri|unauthorized|invalid_grant/i.test(why)) return 'Signing in with Google is not working on MyWeatherUK right now. Please sign in with your email below for now.';
+    return 'Signing in with Google did not work. Please try again, or sign in with your email below.';
+  });
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [verify, setVerify] = useState(false);
   const [busy, setBusy] = useState(false);

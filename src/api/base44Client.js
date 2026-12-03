@@ -46,13 +46,22 @@ const appBridge = () => (IN_APP && typeof window !== 'undefined' && window.React
 
 /* back from Google's sign-in on the website: the server hands the session over in the address's
    fragment (#mwuk_token=…), which never reaches any server; keep it and clean the address */
-if (typeof window !== 'undefined' && /[#&]mwuk_token=/.test(window.location.hash || '')) {
+if (typeof window !== 'undefined' && /[#&]mwuk_(token|error)=/.test(window.location.hash || '')) {
   try {
     const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get('mwuk_token');
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    localStorage.removeItem('mwuk_auto_login_off');
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    const failed = params.get('mwuk_error');
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+      localStorage.removeItem('mwuk_auto_login_off');
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } else if (failed) {
+      /* Google said no (3 Dec 2026: it used to land back here silently signed out): back to the sign-in
+         page, which says so in plain words (pages/Login.jsx reads this once) */
+      sessionStorage.setItem('mwuk_signin_error', failed);
+      const here = window.location.pathname + window.location.search;
+      window.location.replace(`/login?from_url=${encodeURIComponent(/^\/login\b/i.test(here) ? '/' : here)}`);
+    }
   } catch { /* storage off: the sign-in is lost, the page still loads */ }
 }
 

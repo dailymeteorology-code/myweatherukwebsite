@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.73.000 | 2026-12-03 | Update | — | The site can send email: proper sign-up code and password-reset emails, and a server script that sets up the IONOS mailbox and sends a test first | — |
+| 5.73.001 | 2026-12-03 | Patch | — | A Google sign-in that fails now says so on the sign-in page, instead of quietly leaving you signed out | — |
+| 5.73.000 | 2026-12-03 | Update | d3878cb | The site can send email: proper sign-up code and password-reset emails, and a server script that sets up the IONOS mailbox and sends a test first | — |
 | 5.72.000 | 2026-12-03 | Update | a4c2514 | Free account needed for MWUK and TCM models (TCM V3 stays open), a few specialist Model Data models, TCM FROST, the TCM Archive and Verification pages, Weather Scenarios and the Graphic Studio | — |
 | 5.71.000 | 2026-12-03 | Update | 106f971 | Sign in and create account rebuilt: one clear page, plain words, light and dark | — |
 | 5.70.004 | 2026-12-03 | Patch | 38c1154 | Admin password script: the site is down only for the moment the change is written | — |
