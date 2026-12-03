@@ -2646,6 +2646,46 @@ function fitText(ctx, t, w) {
   return `${t.slice(0, n).trimEnd()}…`;
 }
 
+/* "myweatheruk.com" in the site's own round lettering (3 Dec 2026, the user: "have the myweatheruk.com text
+   in a custom, round text"). Not a font: every letter is drawn here as one line of even weight with round ends,
+   from circles, arches and straight stems on the same grid (the x-height is 1, the baseline 0), so it is the
+   same on every device and in every export, and belongs to nobody else. "uk" takes the accent, as in the logo. */
+const SITE = 'myweatheruk.com', MARK_W = 0.21, MARK_GAP = 0.34, PI = Math.PI;
+const MARK = {
+  m: [1.32, (c) => { c.moveTo(0, -1); c.lineTo(0, 0); c.moveTo(0, -0.67); c.arc(0.33, -0.67, 0.33, PI, 2 * PI); c.lineTo(0.66, 0); c.moveTo(0.66, -0.67); c.arc(0.99, -0.67, 0.33, PI, 2 * PI); c.lineTo(1.32, 0); }],
+  y: [0.9, (c) => { c.moveTo(0, -1); c.lineTo(0, -0.45); c.arc(0.45, -0.45, 0.45, PI, 0, true); c.moveTo(0.9, -1); c.lineTo(0.9, 0.1); c.arc(0.5, 0.1, 0.4, 0, 0.78 * PI); }],
+  w: [1.32, (c) => { c.moveTo(0, -1); c.lineTo(0, -0.33); c.arc(0.33, -0.33, 0.33, PI, 0, true); c.lineTo(0.66, -1); c.moveTo(0.66, -0.33); c.arc(0.99, -0.33, 0.33, PI, 0, true); c.lineTo(1.32, -1); }],
+  e: [1, (c) => { c.moveTo(0.02, -0.5); c.lineTo(1, -0.5); c.arc(0.5, -0.5, 0.5, 0, 0.27 * PI, true); }],
+  a: [1, (c) => { c.arc(0.5, -0.5, 0.5, 0, 2 * PI); c.moveTo(1, -1); c.lineTo(1, 0); }],
+  t: [0.8, (c) => { c.moveTo(0.3, -1.36); c.lineTo(0.3, -0.3); c.arc(0.6, -0.3, 0.3, PI, 0.32 * PI, true); c.moveTo(0, -1); c.lineTo(0.7, -1); }],
+  h: [0.9, (c) => { c.moveTo(0, -1.45); c.lineTo(0, 0); c.moveTo(0, -0.55); c.arc(0.45, -0.55, 0.45, PI, 2 * PI); c.lineTo(0.9, 0); }],
+  r: [0.7, (c) => { c.moveTo(0, -1); c.lineTo(0, 0); c.moveTo(0, -0.55); c.arc(0.45, -0.55, 0.45, PI, 1.7 * PI); }],
+  u: [0.9, (c) => { c.moveTo(0, -1); c.lineTo(0, -0.45); c.arc(0.45, -0.45, 0.45, PI, 0, true); c.moveTo(0.9, -1); c.lineTo(0.9, 0); }],
+  k: [0.76, (c) => { c.moveTo(0, -1.45); c.lineTo(0, 0); c.moveTo(0.7, -1); c.lineTo(0, -0.4); c.moveTo(0.27, -0.63); c.lineTo(0.76, 0); }],
+  c: [0.9, (c) => { c.arc(0.5, -0.5, 0.5, -0.27 * PI, 0.27 * PI, true); }],
+  o: [1, (c) => { c.arc(0.5, -0.5, 0.5, 0, 2 * PI); }],
+  '.': [0.22, null],
+};
+const siteMarkWidth = (X) => X * ([...SITE].reduce((n, ch) => n + MARK[ch][0], 0) + MARK_GAP * (SITE.length - 1));
+function drawSiteMark(ctx, x, base, X, th, haloW) {
+  const pass = (colourOf, lw) => {
+    let at = 0;
+    [...SITE].forEach((ch, i) => {
+      ctx.save();
+      ctx.translate(x + at * X, base);
+      ctx.scale(X, X);
+      ctx.beginPath();
+      ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (MARK[ch][1]) { MARK[ch][1](ctx); ctx.strokeStyle = colourOf(i); ctx.stroke(); }
+      else { ctx.arc(0.11, -0.03, lw * 0.7, 0, 2 * PI); ctx.fillStyle = colourOf(i); ctx.fill(); }   // the dot
+      ctx.restore();
+      at += MARK[ch][0] + MARK_GAP;
+    });
+  };
+  if (th.halo && haloW > 0) pass(() => th.halo, MARK_W + haloW / X);
+  pass((i) => (i === 9 || i === 10 ? th.accent : th.ink), MARK_W);
+}
+
 /* the model, its run and the lead time as plain words for the head of the first key ("UKV 15Z",
    "+14"; a live layer: "MET OFFICE RADAR", "LIVE"), when the words at the top are drawn */
 function runTitleOf(C) {
@@ -2785,26 +2825,24 @@ function drawChrome(ctx, R, u, C, st) {
   /* low on the right: where the data is from, and under it the site's own mark */
   const source = C.source || '', via = C.via !== false && C.head !== false && C.brand !== false;   // once a graphic: in the window with the brand
   if (source || via) {
-    const right = R.x + R.w - M, VIA = 'VIA ', SITE = 'myweatheruk.com';
+    const right = R.x + R.w - M, VIA = 'VIA', X = 9.6 * u;          // X: the lettering's x-height
     ctx.font = `700 ${13 * u}px ${FONT}`;
     spacing(ctx, 0.08 * 13 * u);
-    const vw = ctx.measureText(VIA).width;
+    const vw = ctx.measureText(VIA).width + 8 * u;
     spacing(ctx, 0);
-    ctx.font = `720 ${18 * u}px ${FONT}`;
-    const siteW = ctx.measureText(SITE).width, viaW = via ? vw + siteW : 0;
+    const siteW = siteMarkWidth(X), viaW = via ? vw + siteW : 0;
     ctx.font = `600 ${14 * u}px ${FONT}`;
     const sw = source ? Math.min(ctx.measureText(source).width, R.w - 2 * M) : 0;
     /* beside the keys where there is room, else above them */
     const base = right - Math.max(sw, viaW) > keysRight + 20 * u ? footY : keysTop - 14 * u;
-    if (source) inkText(ctx, fitText(ctx, source, R.w - 2 * M), Math.max(R.x + M, right - sw), via ? base - 24 * u : base, th.muted, th.halo, 4 * u);
+    if (source) inkText(ctx, fitText(ctx, source, R.w - 2 * M), Math.max(R.x + M, right - sw), via ? base - 25 * u : base, th.muted, th.halo, 4 * u);
     if (via) {
       const x = Math.max(R.x + M, right - viaW);
       ctx.font = `700 ${13 * u}px ${FONT}`;
       spacing(ctx, 0.08 * 13 * u);
       inkText(ctx, VIA, x, base, th.muted, th.halo, 4 * u);
       spacing(ctx, 0);
-      ctx.font = `720 ${18 * u}px ${FONT}`;
-      inkText(ctx, SITE, x + vw, base, th.ink, th.halo, 4 * u);
+      drawSiteMark(ctx, x + vw, base, X, th, 4 * u);
     }
   }
   ctx.restore();
