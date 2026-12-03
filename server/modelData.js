@@ -804,7 +804,7 @@ export function mountModelData(app) {
     }
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: catWire.tag, Vary: 'Accept-Encoding' });
     if (req.headers['if-none-match'] === catWire.tag) return res.status(304).end();
-    if (/gzip/.test(String(req.headers['accept-encoding'] || ''))) { res.set('Content-Encoding', 'gzip'); return res.end(catWire.gz); }
+    if (/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) { res.set('Content-Encoding', 'gzip'); return res.end(catWire.gz); }
     res.end(catWire.raw);
   });
 
