@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.70.004 | 2026-12-03 | Patch | — | Admin password script: the site is down only for the moment the change is written | — |
+| 5.71.000 | 2026-12-03 | Update | — | Sign in and create account rebuilt: one clear page, plain words, light and dark | — |
+| 5.70.004 | 2026-12-03 | Patch | 38c1154 | Admin password script: the site is down only for the moment the change is written | — |
 | 5.70.003 | 2026-12-03 | Patch | fde8a4d | Christmas top bar made simpler: a calm bar with light snow and one small hat on the name | — |
 | 5.70.002 | 2026-12-03 | Patch | d89e265 | Model Data: layers made from other layers fill in step by step, the step on screen first (their inputs are made side by side), instead of after every step of every input | — |
 | 5.70.001 | 2026-12-03 | Patch | 1f2c0b4 | Model Data graphics: myweatheruk.com in the site's own round lettering (drawn, not a font), with uk in the accent | — |
