@@ -436,6 +436,10 @@ function extraFrameOf(map, raw, byTime) {
 const fmtThr = (v) => (Math.abs(v) >= 10 || Number.isInteger(v) ? String(Math.round(v * 10) / 10) : v.toFixed(v < 1 ? 2 : 1));
 
 function defaultRun(m) {
+  /* the run the server says to open on: the one before a new run whose much-used layers are not made yet
+     (server/modelData.js pickShown), so opening ECMWF or GFS as a run lands is never a wait for every layer */
+  const held = m.show && m.runs.find((r) => r.run === m.show);
+  if (held) return held;
   const runs = m.runs.filter((r) => !r.kept);                      // a run kept only for its reach is never the default
   const most = Math.max(0, ...runs.map((r) => r.steps.length));
   return runs.find((r) => r.steps.length >= 0.6 * most) || runs[0] || m.runs[0];
@@ -1201,7 +1205,8 @@ export default function ModelData() {
            ahead): the server tops it up, so keep asking until its status has the new steps (16 Nov 2026: the
            page stopped at "complete" and showed GFS to T+240 of T+384 until a reload) */
         const behind = st.state === 'complete' && (st.steps?.length ?? 0) < runLen.current && behindPolls++ < 300;
-        if ((st.state !== 'complete' || behind) && !timer) timer = setTimeout(poll, behind ? 2000 : 600);
+        /* queued while complete: its missing steps are being tried again (server holeRetryDue) */
+        if ((st.state !== 'complete' || behind || st.queued) && !timer) timer = setTimeout(poll, behind || st.queued ? 2000 : 600);
       } catch { if (alive && !timer) timer = setTimeout(poll, 2000); }
       asking = false;
     };

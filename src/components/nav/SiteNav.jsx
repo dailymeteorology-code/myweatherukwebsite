@@ -6,7 +6,7 @@ import {
   Home, MapPin, Database, CloudLightning, Layers, Zap, LayoutGrid, AlertTriangle,
   Archive, BarChart3, Target,
   Newspaper, Settings as SettingsIcon, ShieldAlert, Bell,
-  ChevronDown, Menu, X, Radar, Sun, Moon, Snowflake,
+  ChevronDown, Menu, X, Radar, Sun, Moon, Snowflake, Activity,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
@@ -68,11 +68,10 @@ export const GROUPS = [
     id: 'graphics',
     label: 'Graphics',
     /* The graphics in force are the first thing on the home page, so the menu has no shortcut to
-       them; the past ones and the public Graphic Studio are here. (The Graphics page is gone:
-       graphics are posted from the home page and made in the admin Graphic Studio.) */
+       them; the past ones are here. (The Graphics page is gone: graphics are posted from the home page
+       and made in the admin Graphic Studio, the only one since 4 Dec 2026.) */
     items: [
       { label: 'Archive', path: '/MyWeatherArchive', icon: Archive, blurb: 'Every graphic we have issued, to look back on once it has ended' },
-      { label: 'Graphic Studio', path: '/GraphicStudio', icon: Zap, blurb: 'Make your own thunderstorm, snow and wind outlook graphics' },
     ],
   },
   {
@@ -97,6 +96,7 @@ export const GROUPS = [
 export const ACCOUNT_ITEMS = [
   { label: 'Notifications', path: '/Notifications', icon: Bell, blurb: 'Forecasts, rain, lightning and warnings on your phone and computer' },
   { label: 'Settings', path: '/Settings', icon: SettingsIcon, blurb: 'Units, language and your account' },
+  { label: 'Status', path: '/Status', icon: Activity, blurb: 'Is every model, live feed and service working? Checked every minute' },
   { label: 'Admin', path: '/AdminSettings', icon: ShieldAlert, blurb: 'Run the site: warnings, graphics, news and settings', adminOnly: true },
 ];
 

@@ -37,8 +37,8 @@ import getMetOfficeLocationWeather from './functions/getMetOfficeLocationWeather
 import worldWarnings, { worldWarningDetail } from './worldWarnings.js';
 import radarPhase from './radarPhase.js';
 import { mountTcmV5 } from './tcmV5.js';
-import { mountTcmNova } from './tcmNova.js';
-import { mountTcmFrost } from './tcmFrost.js';
+import { mountTcmNova, novaHealth } from './tcmNova.js';
+import { mountTcmFrost, frostRuns } from './tcmFrost.js';
 import { mountTcmV3 } from './tcmV3.js';
 import { startAiw } from './aiw/index.js';
 import { mountLightning } from './lightning/index.js';
@@ -53,6 +53,7 @@ import { mountNotify } from './notify/index.js';
 import { launchGate, mountLaunch } from './launch/index.js';
 import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
+import { mountStatus } from './status.js';
 import { mountImageSizes, warmImageSizes } from './imageSizes.js';
 import { fastStatic, assetHeaders } from './staticFast.js';
 
@@ -615,9 +616,11 @@ mountStudioTemperature(app);
 mountLocationWeather(app, { lightning });
 /* notifications on computers and phones: the forecast at chosen times, rain starting and stopping, lightning
    nearby and Met Office warnings (server/notify) */
-mountNotify(app, { lightning, nowcastFor });
+const notify = mountNotify(app, { lightning, nowcastFor });
 mountWorldConditions(app);
 mountPatterns(app);
+/* the status page: is each model, live feed and service working (server/status.js) */
+mountStatus(app, { port: PORT, db, lightning, notify, frostRuns, novaHealth });
 mountImageSizes(app, UPLOAD_DIR);
 startLiveScenarios(app);
 

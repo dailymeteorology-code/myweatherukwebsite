@@ -19,13 +19,13 @@ const Lightning = lazyPage(() => import('@/pages/Lightning'));
 const WeatherPatterns = lazyPage(() => import('@/pages/WeatherPatterns'));
 const TCMOutlooks = lazyPage(() => import('@/pages/TCMOutlooks'));
 const TCMFrost = lazyPage(() => import('@/pages/TCMFrost'));
+const Status = lazyPage(() => import('@/pages/Status'));
 const News = lazyPage(() => import('@/pages/News'));
 const ModelData = lazyPage(() => import('@/pages/ModelData'));
 const TCMArchive = lazyPage(() => import('@/pages/TCMArchive'));
 const MyWeatherArchive = lazyPage(() => import('@/pages/MyWeatherArchive'));
 const WeatherScenarios = lazyPage(() => import('@/pages/WeatherScenarios'));
 const ForecastVerification = lazyPage(() => import('@/pages/ForecastVerification'));
-const GraphicStudio = lazyPage(() => import('@/pages/GraphicStudio'));
 const LiveStream = lazyPage(() => import('@/pages/LiveStream'));
 const TCMVerification = lazyPage(() => import('@/pages/TCMVerification'));
 const Login = lazyPage(() => import('@/pages/Login'));
@@ -62,8 +62,8 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
     '/': small ? Pages.Home : HomeClassic, '/home': small ? Pages.Home : HomeClassic, '/hub': small ? Pages.Hub : HomeClassic,
     '/locationweather': Pages.LocationWeather, '/modeldata': ModelData, '/m': ModelData, '/warnings': Pages.Warnings, '/radar': Pages.Radar, '/more': Pages.More,
     '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks,
-    '/lightning': Lightning, '/tcmfrost': TCMFrost, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News,
-    '/graphicstudio': GraphicStudio, '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
+    '/lightning': Lightning, '/tcmfrost': TCMFrost, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
+    '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
     '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
   };
   byPath[first]?.preload?.();
@@ -172,6 +172,12 @@ const Section = memo(function Section({ id, loc, on, phone }) {
   );
 });
 
+/* the old public Graphic Studio's address: the admin's own studio for the admin, the home page for everyone else */
+function StudioMoved() {
+  const { user } = useAuth() || {};
+  return <Navigate to={user?.role === 'admin' ? '/AdminSettings#storm-graphic' : '/'} replace />;
+}
+
 function AppFrame() {
   const location = useLocation();
   const phone = usePhone();
@@ -238,6 +244,7 @@ function AppFrame() {
             {/* pages for signed-in visitors (3 Dec 2026, lib/accountAccess.js ACCOUNT_PAGES; the server locks their data too) */}
             <Route path="/TCMFrost" element={<RequireAccount what={ACCOUNT_PAGES.tcmfrost}><TCMFrost /></RequireAccount>} />
             <Route path="/WeatherPatterns" element={<WeatherPatterns />} />
+            <Route path="/Status" element={<Status />} />
             <Route path="/TCMArchive" element={<RequireAccount what={ACCOUNT_PAGES.tcmarchive}><TCMArchive /></RequireAccount>} />
             <Route path="/MyWeatherArchive" element={<MyWeatherArchive />} />
             <Route path="/WeatherScenarios" element={<RequireAccount what={ACCOUNT_PAGES.weatherscenarios}><WeatherScenarios /></RequireAccount>} />
@@ -246,9 +253,11 @@ function AppFrame() {
                 Graphics was removed on 22 Oct 2026), and old links land there */}
             <Route path="/MyWeatherGraphics" element={<Navigate to="/Hub" replace />} />
             <Route path="/Graphics" element={<Navigate to="/Hub" replace />} />
-            <Route path="/GraphicStudio" element={<RequireAccount what={ACCOUNT_PAGES.graphicstudio}><GraphicStudio /></RequireAccount>} />
-            {/* the public studio was the Thunderstorm Studio until 22 Oct 2026 */}
-            <Route path="/ThunderstormStudio" element={<Navigate to="/GraphicStudio" replace />} />
+            {/* the public Graphic Studio is gone (4 Dec 2026, the user: "just keep it on the admin page"): graphics
+                are made in Admin Settings → Graphic Studio, and old links land there for the admin, home for
+                everyone else */}
+            <Route path="/GraphicStudio" element={<StudioMoved />} />
+            <Route path="/ThunderstormStudio" element={<StudioMoved />} />
             <Route path="/ModelFeedback" element={<Navigate to="/ForecastVerification" replace />} />
             <Route path="/TCMVerification" element={<RequireAccount what={ACCOUNT_PAGES.tcmverification}><TCMVerification /></RequireAccount>} />
             {/* notifications on computers and phones (4 Dec 2026, server/notify) */}

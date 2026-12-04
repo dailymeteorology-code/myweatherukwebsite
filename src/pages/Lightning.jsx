@@ -597,6 +597,14 @@ export default function Lightning() {
   const feeds = summary?.feeds;
   const others = Object.keys(REGION_LABEL).filter((r) => r !== region);
   const isLiveFeed = feeds?.blitzortung?.status === 'live' || feeds?.metoffice?.status === 'live';
+  const liveNow = mode.kind === 'live' && isLiveFeed;
+  const regionSeg = (cls) => (
+    <div className={cls} role="tablist" aria-label="Area">
+      {Object.entries(REGION_LABEL).map(([id, label]) => (
+        <button key={id} type="button" role="tab" aria-selected={region === id} onClick={() => pickRegion(id)}>{label}</button>
+      ))}
+    </div>
+  );
   const capturedHours = feeds?.blitzortung?.hours?.reduce((a, b) => a + b, 0) ?? null;
 
   return (
@@ -609,16 +617,10 @@ export default function Lightning() {
           <div ref={mapEl} className="lx-map" />
 
           <div className="lx-top">
-            <div className="lx-brand lx-glass">
-              <span className="lx-bolt"><Zap size={15} /></span>
-              <b>Lightning</b>
-              <span className={`lx-live${mode.kind === 'live' && isLiveFeed ? ' is-on' : ''}`}>{mode.kind === 'live' ? (isLiveFeed ? 'Live' : 'Connecting') : 'Replay'}</span>
-            </div>
-            <div className="lx-seg lx-glass" role="tablist" aria-label="View">
-              {Object.entries(REGION_LABEL).map(([id, label]) => (
-                <button key={id} type="button" role="tab" aria-selected={region === id} onClick={() => pickRegion(id)}>{label}</button>
-              ))}
-            </div>
+            {/* live or not, and nothing else (4 Dec 2026, the user: "remove the Lightning text with the symbol, just
+                say if it is Live or not"): a past day being replayed is not live either */}
+            <div className={`lx-status lx-glass${liveNow ? ' is-on' : ''}`} role="status">{liveNow ? 'Live' : mode.kind === 'live' && !feeds ? 'Connecting' : 'Not live'}</div>
+            {regionSeg('lx-seg lx-glass lx-regions')}
             <div className="lx-tools">
               <button type="button" className={`lx-icon lx-glass${layersOpen ? ' is-on' : ''}`} onClick={() => setLayersOpen((o) => !o)} aria-expanded={layersOpen} title="Layers"><Layers size={16} /><span>Layers</span></button>
               <button type="button" className={`lx-icon lx-glass${boxMode ? ' is-on' : ''}`} onClick={() => { setBoxMode((b) => !b); setBoxResult(null); }} title="Count the strikes in an area"><Square size={15} /><span>Count</span></button>
@@ -691,10 +693,11 @@ export default function Lightning() {
 
           {/* ── the time bar ── */}
           <div className={`lx-time lx-glass${mode.kind === 'day' ? ' is-replay' : ''}`}>
+            {/* on a phone the areas are here, in the one dock at the foot of the map, so its top stays clear */}
+            {regionSeg('lx-seg lx-seg-sm lx-dock-regions')}
             {mode.kind === 'live' ? (
               <>
-                <span className="lx-time-label"><i className={isLiveFeed ? 'is-on' : ''} />Live</span>
-                <div className="lx-seg lx-seg-sm">
+                <div className="lx-seg lx-seg-sm lx-windows">
                   {WINDOWS.map((w) => <button key={w.id} type="button" aria-selected={win === w.id} onClick={() => pickWindow(w.id)}>{w.label}</button>)}
                 </div>
               </>
@@ -890,11 +893,10 @@ const CSS = `
 .lx-map .leaflet-container, .lx-map.leaflet-container { background: var(--map-bg); font: inherit; }
 .lx-top { position: absolute; z-index: 1001; top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; pointer-events: none; }
 .lx-top > * { pointer-events: auto; }
-.lx-brand { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 99px; font-size: .9rem; }
-.lx-bolt { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 99px; color: #1a1300; background: linear-gradient(135deg, #fde68a, #facc15 55%, #f59e0b); }
-.lx-live { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; font-size: .68rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); background: var(--glass-fill); border: 1px solid var(--glass-hairline); }
-.lx-live::before { content: ''; width: 7px; height: 7px; border-radius: 99px; background: var(--ink-3); }
-.lx-live.is-on { color: #22c55e; } .lx-live.is-on::before { background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: lx-pulse 1.8s ease-out infinite; }
+.lx-status { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 12px; border-radius: 99px; font-size: .8rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
+.lx-status::before { content: ''; width: 9px; height: 9px; border-radius: 99px; background: var(--ink-3); }
+.lx-status.is-on { color: #22c55e; } .lx-status.is-on::before { background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: lx-pulse 1.8s ease-out infinite; }
+.lx-seg.lx-dock-regions { display: none; }
 @keyframes lx-pulse { to { box-shadow: 0 0 0 8px rgba(34,197,94,0); } }
 .lx-seg { display: inline-flex; gap: 3px; padding: 3px; border-radius: 99px; }
 .lx-seg button { padding: 6px 13px; border: 0; border-radius: 99px; cursor: pointer; font: inherit; font-size: .8rem; font-weight: 650; color: var(--ink-2); background: none; white-space: nowrap; transition: background .18s, color .18s; }
@@ -905,10 +907,11 @@ const CSS = `
 .lx-tools { display: flex; gap: 6px; margin-left: auto; }
 .lx-icon { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 11px; border-radius: 99px; cursor: pointer; font: inherit; font-size: .78rem; font-weight: 650; color: var(--ink-1); }
 .lx-icon.is-on { color: var(--page-bg); background: var(--ink-1); }
-@media (max-width: 767px) { .lx-icon span { display: none; } .lx-icon { width: 36px; padding: 0; justify-content: center; } .lx-top .lx-seg { order: 3; width: 100%; justify-content: space-between; } .lx-top .lx-seg button { flex: 1; padding: 6px 4px; } }
+@media (max-width: 767px) { .lx-icon span { display: none; } .lx-icon { width: 40px; height: 40px; padding: 0; justify-content: center; } .lx-top { top: 10px; left: 10px; right: 10px; flex-wrap: nowrap; }
+  .lx-top .lx-regions { display: none; } .lx-status { height: 40px; } }
 .lx-pop { position: absolute; z-index: 1002; border-radius: 18px; padding: 12px 14px; max-height: calc(100% - 140px); overflow-y: auto; }
 .lx-layers { top: 60px; right: 12px; width: min(300px, calc(100% - 24px)); }
-@media (max-width: 767px) { .lx-layers { top: 104px; } }
+@media (max-width: 767px) { .lx-layers { top: 58px; right: 10px; max-height: calc(100% - 190px); } .lx-days { bottom: 122px; max-height: calc(100% - 190px); } .lx-time.is-replay ~ .lx-days { bottom: 166px; } }
 .lx-days { bottom: 72px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px)); }
 .lx-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .lx-pop-head b { font-size: .9rem; }
@@ -926,11 +929,24 @@ const CSS = `
 .lx-swatches button { width: 26px; height: 26px; border-radius: 99px; cursor: pointer; border: 2px solid var(--glass-hairline); }
 .lx-swatches button[aria-pressed='true'] { border-color: var(--ink-1); box-shadow: 0 0 0 2px var(--page-bg) inset; }
 .lx-time { position: absolute; z-index: 1001; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 99px; max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
-@media (max-width: 767px) { .lx-time { border-radius: 20px; bottom: 10px; } }
+/* a phone (4 Dec 2026, the user: "poorly spaced out and you cant see most of the map properly"): the map fills the
+   screen between the site's bar and the tab bar; one slim row at its top (live or not, the four tools) and one
+   dock at its foot, each control a full row of its own with room for a thumb: the areas, then the hours and the
+   past days (or the day being played) */
+@media (max-width: 767px) {
+  .lx-stage { height: calc(100vh - 66px - var(--app-tabbar-space, 84px)); height: calc(100svh - 66px - var(--app-tabbar-space, 84px)); min-height: 430px; border-radius: 22px; }
+  .lx-time { left: 10px; right: 10px; bottom: 10px; transform: none; max-width: none; border-radius: 20px; padding: 8px; gap: 8px; justify-content: flex-start; }
+  .lx-seg.lx-dock-regions { display: flex; flex: 0 0 100%; }
+  .lx-time .lx-seg-sm { gap: 2px; padding: 3px; }
+  .lx-time .lx-seg-sm button { flex: 1; min-height: 34px; padding: 4px 6px; font-size: .8rem; }
+  .lx-time .lx-windows { flex: 1 1 auto; }
+  .lx-time .lx-btn { min-height: 40px; padding: 5px 12px; font-size: .8rem; }
+  .lx-time .lx-count { margin-left: auto; padding: 0 4px; font-size: .82rem; }
+  .lx-time.is-replay .lx-scrub { flex: 1 1 90px; width: auto; min-width: 0; height: 32px; }
+  .lx-time.is-replay .lx-play { width: 40px; height: 40px; flex: 0 0 auto; }
+  .lx-time.is-replay .lx-speed { min-height: 36px; font-size: .78rem; }
+}
 @media (min-width: 768px) { .lx-time { flex-wrap: nowrap; } .lx-time.is-replay { width: min(760px, calc(100% - 24px)); } .lx-time.is-replay .lx-scrub { flex: 1 1 160px; width: auto; min-width: 90px; } }
-.lx-time-label { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 750; }
-.lx-time-label i { width: 8px; height: 8px; border-radius: 99px; background: var(--ink-3); }
-.lx-time-label i.is-on { background: #22c55e; }
 .lx-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; cursor: pointer; font: inherit; font-size: .76rem; font-weight: 650; color: var(--ink-1); background: var(--glass-fill); border: 1px solid var(--glass-hairline); white-space: nowrap; }
 .lx-btn:hover, .lx-btn.is-on { background: var(--ink-1); color: var(--page-bg); }
 .lx-play { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 99px; border: 0; cursor: pointer; color: #1a1300; background: linear-gradient(135deg, #fde68a, #facc15 55%, #f59e0b); }
@@ -947,7 +963,7 @@ const CSS = `
 .lx-day b { font-size: .86rem; font-variant-numeric: tabular-nums; }
 .lx-day em { grid-column: 1 / -1; font-style: normal; font-size: .68rem; color: var(--ink-3); }
 .lx-hint { position: absolute; z-index: 1001; top: 64px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 99px; font-size: .8rem; white-space: nowrap; }
-@media (max-width: 767px) { .lx-hint { top: 108px; white-space: normal; border-radius: 16px; width: calc(100% - 24px); } }
+@media (max-width: 767px) { .lx-hint { top: 58px; white-space: normal; border-radius: 16px; width: calc(100% - 20px); } }
 .lx-hint button { font: inherit; font-size: .74rem; font-weight: 650; padding: 4px 10px; border-radius: 99px; cursor: pointer; color: var(--ink-1); background: var(--glass-fill); border: 1px solid var(--glass-hairline); }
 .lx-hint .lx-x { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; }
 .lx-err { top: auto; bottom: 74px; color: #f87171; }

@@ -367,8 +367,87 @@ async function ensureJobAsync(model, run, v, prefetch = false, first = null) {
   const now = stepsNow(model, run);
   if (now != null && settled.get(key) >= now) return undefined;
   const st = await readJsonAsync(path.join(frameDir(model, run, v), 'status.json'));
-  if (st?.state === 'complete' && !grown(model, run, st)) settled.set(key, st.steps?.length ?? 0);
+  if (st?.state === 'complete' && !grown(model, run, st)) {
+    if (prefetch === true && holeRetryDue(key, st, run)) return requeue(model, run, v);
+    if (!st.missing?.length || !holesLeft(key, run)) settled.set(key, st.steps?.length ?? 0);
+  }
   return ensureJob(model, run, v, prefetch, first, st);
+}
+
+/* A finished layer's missing steps, tried again (4 Dec 2026, the user: "the ECMWF and GFS are not being pre
+   loaded"). A job ends 'complete' whatever its downloads did, and only a run that had grown was ever topped up:
+   ECMWF's 12Z rain stopped at T+186 that evening (27 steps refused by its bucket, "503 Service Unavailable",
+   while the run was arriving) and GFS's lacked 8 steps its bucket had not listed yet, both for good. Making a
+   layer again fetches only the steps it lacks, so each is asked for again after 10, 20, 40, 80, 160 and 240
+   minutes, then left: a step a model never publishes (the UKV's hours between its 3-hourly ones past T+54) is a
+   quick "not found" each time. Only for runs of the last day and a half; counted in memory, so afresh after a
+   restart. */
+const HOLE_WAITS = [10, 20, 40, 80, 160, 240].map((m) => m * 60e3);
+const HOLE_RUN_MS = 36 * 3600e3;
+const holes = new Map();                 // model/run/var -> { n, next }
+const holeRunOk = (run) => Date.now() - Date.UTC(+run.slice(0, 4), +run.slice(4, 6) - 1, +run.slice(6, 8), +run.slice(9, 11)) < HOLE_RUN_MS;
+const holesLeft = (key, run) => holeRunOk(run) && (holes.get(key)?.n ?? 0) < HOLE_WAITS.length;
+function holeRetryDue(key, st, run) {
+  if (!st?.missing?.length) { holes.delete(key); return false; }
+  if (!holeRunOk(run)) return false;
+  const now = Date.now();
+  let h = holes.get(key);
+  if (!h) {
+    h = { n: 0, next: ((st.started || 0) + (st.seconds || 0)) * 1000 + HOLE_WAITS[0] };   // from when it was last made
+    holes.set(key, h);
+    while (holes.size > 800) holes.delete(holes.keys().next().value);
+  }
+  if (h.n >= HOLE_WAITS.length || now < h.next) return false;
+  h.n += 1;
+  h.next = now + HOLE_WAITS[Math.min(h.n, HOLE_WAITS.length - 1)];
+  return true;
+}
+/* a finished layer back in the queue, as the warming's (ensureJob leaves a finished layer alone) */
+function requeue(model, run, v) {
+  const key = `${model}/${run}/${v}`;
+  if (MIRRORED.has(model) || running.has(key) || queue.some((q) => q.key === key)) return;
+  settled.delete(key);
+  queue.push({ key, args: [model, runIso(run), v], prefetch: true, rank: rankOf(model, run, v, true), seq: seq++, at: Date.now() });
+  pump();
+}
+
+/* The run each much-used model opens on (4 Dec 2026, the same request). The page opened on a run as soon as most
+   of it had been published, hours before any of its layers were made: for those hours every layer of ECMWF or
+   GFS was a wait, as if nothing were ever made ahead. Now the run on show stays the one before until the new
+   one's much-used layers are in (all but one of PREFETCH, most of their steps), three hours at the most; the
+   new run is in the list all the while, marked as arriving. The catalogue carries it as the model's `show`. */
+const shown = new Map();                 // model -> the run on show (its ISO time, as the catalogue has it)
+const heldSince = new Map();             // model/run -> when the new run was first held back
+const HOLD_MS = 3 * 3600e3;
+async function runReady(m, r) {
+  const tag = runTag(r.run);
+  const vs = PREFETCH.filter((x) => m.variables?.includes(x));
+  const ok = await Promise.all(vs.map(async (v) => {
+    if (settled.has(`${m.id}/${tag}/${v}`)) return true;
+    const st = await readJsonAsync(path.join(frameDir(m.id, tag, v), 'status.json'));
+    return (st?.done?.length || 0) >= 0.6 * r.steps.length;
+  }));
+  return ok.filter(Boolean).length >= Math.max(1, vs.length - 1);
+}
+async function pickShown(cat) {
+  if (WARM === 'off') { shown.clear(); return; }
+  for (const m of cat?.models || []) {
+    if (!CORE_MODELS.has(m.id) || !m.runs?.length) continue;
+    const d = defaultRun(m);
+    let show = d.run;
+    const hk = `${m.id}/${d.run}`;
+    if (await runReady(m, d)) heldSince.delete(hk);
+    else {
+      if (!heldSince.has(hk)) { heldSince.set(hk, Date.now()); while (heldSince.size > 40) heldSince.delete(heldSince.keys().next().value); }
+      if (Date.now() - heldSince.get(hk) < HOLD_MS) {
+        const older = m.runs.filter((r) => !r.kept && Date.parse(r.run) < Date.parse(d.run) && r.steps.length >= 0.6 * d.steps.length);
+        let keep = older.find((r) => r.run === shown.get(m.id));
+        if (!keep) for (const r of older.slice(0, 3)) if (await runReady(m, r)) { keep = r; break; }
+        if (keep) show = keep.run;
+      }
+    }
+    shown.set(m.id, show);
+  }
 }
 
 /* has the run published more steps since this variable's frames were made? (a run reaches AWS
@@ -583,6 +662,7 @@ function refreshCatalog() {
       const wanted = new Set(warm.map(([mid, tag, v]) => `${mid}/${tag}/${v}`));
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].prefetch === true && !wanted.has(queue[i].key)) queue.splice(i, 1);
       for (const [mid, tag, v] of warm) await ensureJobAsync(mid, tag, v, true);
+      await pickShown(cat).catch((e) => console.warn(`[modeldata] the run on show: ${e.message}`));
       prewalkMF(cat);
       await refreshPoint(cat);
     } catch (e) {
@@ -806,13 +886,15 @@ export function mountModelData(app) {
 
   /* The catalogue from memory, compressed (3 Dec 2026): it was read off the data drive for every visitor, 80 kB
      as it stood, and while that drive was busy with frames it took 1.5-4.5 s to come. */
-  let catWire = { cat: null, raw: null, gz: null, tag: '' };
+  let catWire = { cat: null, raw: null, gz: null, tag: '', show: '' };
   app.get('/api/modeldata/catalog', (req, res) => {
     const cat = catalogNow();
     if (!cat) return res.status(503).json({ error: 'catalogue is being built, try again in a minute' });
-    if (catWire.cat !== cat) {
-      const raw = Buffer.from(JSON.stringify(cat));
-      catWire = { cat, raw, gz: zlib.gzipSync(raw, { level: 6 }), tag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` };
+    const show = [...shown].join('|');                     // the run each much-used model opens on (pickShown)
+    if (catWire.cat !== cat || catWire.show !== show) {
+      const held = (m) => shown.has(m.id) && m.runs?.some((r) => r.run === shown.get(m.id));
+      const raw = Buffer.from(JSON.stringify(shown.size ? { ...cat, models: (cat.models || []).map((m) => (held(m) ? { ...m, show: shown.get(m.id) } : m)) } : cat));
+      catWire = { cat, show, raw, gz: zlib.gzipSync(raw, { level: 6 }), tag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` };
     }
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: catWire.tag, Vary: 'Accept-Encoding' });
     if (req.headers['if-none-match'] === catWire.tag) return res.status(304).end();
@@ -870,6 +952,7 @@ export function mountModelData(app) {
     const r = running.get(key);
     /* not being made and not finished; or being made in the background while someone now waits for it */
     if (!st || (r ? !bg && r.prefetch && !r.killed : st.state !== 'complete' || grown(model, run, st))) ensureJob(model, run, v, bg, first, st);
+    else if (!r && st.state === 'complete' && holeRetryDue(key, st, run)) requeue(model, run, v);   // its missing steps, tried again
     else if (first != null && st.state !== 'complete' && ENS_MODELS.has(model)) {
       /* a running ensemble job builds around where the viewer is now */
       fs.promises.writeFile(path.join(frameDir(model, run, v), 'focus.json'), JSON.stringify({ step: first })).catch(() => {});

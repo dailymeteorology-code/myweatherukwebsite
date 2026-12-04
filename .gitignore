@@ -58,3 +58,5 @@ server/data/lightning/
 # Python caches of the snow model and Model Data tools
 tools/tcm-frost/**/__pycache__/
 tools/modeldata/**/__pycache__/
+# the status page's record of each day (server/status.js)
+server/data/status/

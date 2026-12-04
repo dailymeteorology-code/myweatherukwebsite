@@ -183,16 +183,28 @@ export function drawMap(ctx, { w, h, dpr, box, ground, field, lines, cities, pin
     const most = s > 2.2 ? 3 : s > 1.4 ? 2 : 1;
     ctx.font = `600 ${11.5 * dpr}px Inter, -apple-system, "Segoe UI", system-ui, sans-serif`;
     ctx.textBaseline = 'middle';
+    /* a name goes to the right of its dot; where that would run into a name already drawn (Glasgow into
+       Edinburgh on a phone), to the left; and where neither fits, the dot stands without its name */
+    const taken = [];
+    const clear = (x0, x1, y) => !taken.some((t) => x0 < t[1] && x1 > t[0] && Math.abs(y - t[2]) < 12 * dpr);
     for (const c of cities) {
       if ((c.rank || 1) > most) continue;
       const x = X(c.x), y = Y(c.y);
       if (x < 0 || y < 0 || x > w * dpr || y > h * dpr) continue;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.beginPath(); ctx.arc(x, y, 2.4 * dpr, 0, 7); ctx.fill();
+      const tw = ctx.measureText(c.name).width, gap = 6 * dpr;
+      /* another town's dot under where the name would go sends it to the other side first */
+      const dotAt = (x0, x1) => cities.some((o) => o !== c && (o.rank || 1) <= most && X(o.x) > x0 && X(o.x) < x1 && Math.abs(Y(o.y) - y) < 9 * dpr);
+      const canR = clear(x - 3 * dpr, x + gap + tw, y), canL = x - gap - tw > 0 && clear(x - gap - tw, x + 3 * dpr, y);
+      const right = canR && !(canL && dotAt(x, x + gap + tw) && !dotAt(x - gap - tw, x)), left = !right && canL;
+      if (!right && !left) { taken.push([x - 3 * dpr, x + 3 * dpr, y]); continue; }
+      const tx = right ? x + gap : x - gap - tw;
+      taken.push([Math.min(tx, x - 3 * dpr), Math.max(tx + tw, x + 3 * dpr), y]);
       ctx.lineWidth = 3 * dpr;
       ctx.strokeStyle = 'rgba(6,12,22,0.75)';
-      ctx.strokeText(c.name, x + 6 * dpr, y);
-      ctx.fillText(c.name, x + 6 * dpr, y);
+      ctx.strokeText(c.name, tx, y);
+      ctx.fillText(c.name, tx, y);
     }
   }
   if (pin) {

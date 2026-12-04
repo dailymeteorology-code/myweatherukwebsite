@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.78.000 | 2026-12-04 | Update | — | Location Weather: fog and mist now come from what the airports report, not the model alone (it read Overcast in thick fog) | — |
+| 5.79.000 | 2026-12-04 | Update | — | New Status page (every model, live feed and service: Operational, Degraded Performance or Major Outage, with 30 days of record); MWUK FROST page rebuilt, app-style on phones; Lightning on phones: the map fills the screen and the top says Live or Not live; Graphic Studio now only in Admin; Location Weather: Tomorrow no longer overlaps the forecast; Model Data: ECMWF and GFS layers with missing hours are fetched again, and a new run is shown once its layers are ready | — |
+| 5.78.000 | 2026-12-04 | Update | 632b400 | Location Weather: fog and mist now come from what the airports report, not the model alone (it read Overcast in thick fog) | — |
 | 5.77.000 | 2026-12-04 | Update | 1b8527c | Launch screen: music and sound effects, with a Sound on/off button (on unless turned off) | — |
 | 5.76.001 | 2026-12-04 | Patch | 470502d | Fix: forecast notifications reach iPhones (Apple refused the notification topic) | — |
 | 5.76.000 | 2026-12-04 | Update | b3fa62b | Launch lock: until Sunday 6 December 7 pm the site shows a countdown, an energy core and a new teaser every three hours to everyone but the admin | — |

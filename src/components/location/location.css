@@ -479,7 +479,8 @@
 /* the days: a row each (the day's weather, the night's, any snow or thunder, the low and the high) */
 /* 30 Nov 2026: four things a glance can read (the day, its weather and chances, the low to high), with room
    to breathe; the night, the snow and the thunder are in the words and the opened day */
-.lw-day.lw-day2 { grid-template-columns: 62px 44px minmax(0, 1fr) minmax(116px, 42%) 16px; gap: 10px; padding: 11px 8px 11px 6px; min-height: 60px; }
+/* 4 Dec 2026: the day column is as wide as its longest word ("Tomorrow"), which used to run under the symbol */
+.lw-day.lw-day2 { grid-template-columns: 84px 44px minmax(0, 1fr) minmax(116px, 40%) 16px; gap: 10px; padding: 11px 8px 11px 6px; min-height: 60px; }
 .lw-day-say { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .lw-day-cond { font-size: 14px; font-weight: 600; line-height: 1.2; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-day-tags { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; font-weight: 700; line-height: 1; color: var(--ink3); }
@@ -490,14 +491,14 @@
 .lw-dayrow.is-on .lw-day-chev { transform: rotate(180deg); }
 .lw-day2 .lw-day-icon { display: grid; place-items: center; }
 @media (max-width: 420px) {
-  .lw-day.lw-day2 { grid-template-columns: 50px 38px minmax(0, 1fr) minmax(96px, 40%); gap: 8px; padding: 10px 4px; }
+  .lw-day.lw-day2 { grid-template-columns: 74px 36px minmax(0, 1fr) minmax(92px, 33%); gap: 8px; padding: 10px 4px; }
   .lw-day.lw-day2 .lw-day-chev { display: none; }
   .lw-day-temps { grid-template-columns: 26px minmax(24px, 1fr) 26px; gap: 6px; }
-  .lw-day-cond { font-size: 13px; }
-  .lw-day2 .lw-day-name { font-size: 15.5px; }
+  .lw-day-cond { font-size: 13px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .lw-day-lo, .lw-day-hi { font-size: 15.5px; }
 }
-.lw-day2 .lw-day-name { display: flex; flex-direction: column; line-height: 1.15; font-size: 16.5px; }
+.lw-day2 .lw-day-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; font-size: 16.5px; white-space: nowrap; }
+@media (max-width: 420px) { .lw-day2 .lw-day-name { font-size: 15px; letter-spacing: -0.01em; } }
 .lw-day2 .lw-day-name small { font-size: 11.5px; font-weight: 600; color: var(--ink3); letter-spacing: 0.01em; }
 .lw-day-night { display: grid; place-items: center; opacity: 0.85; }
 .lw-day-flags { display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -594,9 +595,9 @@
 
 /* ── the Today card (TodayCard.jsx, 15 Nov 2026): the forecast in words, and what matters today ── */
 .lw-today { margin-bottom: 14px; }
-.lw-today-text p { margin: 0 0 7px; font-size: 14.5px; line-height: 1.5; color: var(--ink); }
+.lw-today-text p { display: grid; grid-template-columns: 86px minmax(0, 1fr); align-items: baseline; margin: 0 0 7px; font-size: 14.5px; line-height: 1.5; color: var(--ink); }
 .lw-today-text p:last-child { margin-bottom: 0; }
-.lw-today-text b { display: inline-block; min-width: 74px; margin-right: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink3); }
+.lw-today-text b { font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink3); }
 .lw-today-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .lw-today-chip {
   display: inline-flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; border-radius: 14px; cursor: pointer; text-align: left;

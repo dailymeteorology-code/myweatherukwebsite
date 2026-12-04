@@ -134,6 +134,14 @@ function manifest(product, id) {
   return readJson(path.join(DATA, product, id, 'manifest.json'));
 }
 
+/** For the status page (server/status.js): the newest published run of a product, and how the mirror is doing. */
+export function novaHealth(product) {
+  if (product !== 'main' && product !== 'hyper') return null;
+  const latest = readJson(path.join(DATA, product, 'latest.json'));
+  const m = latest && manifest(product, latest.run_id);
+  return { run_id: m ? latest.run_id : null, init_utc: m?.init_utc || null, mode: MODE, sync: { last: syncState.last, error: syncState.error } };
+}
+
 /* ── cloud sync ────────────────────────────────────────────────────────────
    NOVA_MODE=cloud (default): GitHub Actions (.github/workflows/nova.yml) makes every run,
    so they continue with this PC off; this server only mirrors the published results into

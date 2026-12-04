@@ -32,10 +32,9 @@ export function apiNeedsAccount(path) {
 /* Pages that need an account, and what each is called on the sign-in prompt. TCM Outlooks is open on its TCM V3
    view and asks for an account on TCM NOVA (the page itself decides: pages/TCMOutlooks.jsx). */
 export const ACCOUNT_PAGES = {
-  tcmfrost: 'TCM FROST',
+  tcmfrost: 'MWUK FROST',
   tcmarchive: 'the TCM Archive',
   tcmverification: 'TCM Verification',
   forecastverification: 'Forecast Verification',
   weatherscenarios: 'Weather Scenarios',
-  graphicstudio: 'the Graphic Studio',
 };
