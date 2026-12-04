@@ -4,6 +4,7 @@
      the energy core (components/launch/core.js), which charges up as the next teaser nears
      a new teaser every three hours: the core pulls in, bursts, and the teaser comes out of the flash;
        the ones already out are tiles below it and drift past, blurred, behind everything
+     music and sound effects (components/launch/sound.js), on unless the person turns them off
      at zero: one last burst, and the site opens
 
    The teasers come from the server only when their time has come, so there is nothing to read ahead here.
@@ -12,11 +13,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import {
   Sparkles, Server, MapPin, Radar, AlertTriangle, Zap, Layers, Wind, Languages, CalendarRange, History, Palette,
-  Target, Cpu, Orbit, Snowflake, CloudLightning, BellRing, KeyRound, Lock, X,
+  Target, Cpu, Orbit, Snowflake, CloudLightning, BellRing, KeyRound, Lock, X, Volume2, VolumeX,
 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
 import { createCore } from '@/components/launch/core';
+import { createSound, soundWanted } from '@/components/launch/sound';
 
 const ICONS = {
   sparkles: Sparkles, server: Server, 'map-pin': MapPin, radar: Radar, 'alert-triangle': AlertTriangle, zap: Zap, layers: Layers, wind: Wind,
@@ -57,6 +59,13 @@ const CSS = `
 .ln-flash.go { animation: ln-flash 1.5s ease-out forwards; }
 @keyframes ln-flash { 0% { opacity: 0; } 6% { opacity: 1; } 100% { opacity: 0; } }
 .ln-wrap { position: relative; z-index: 2; min-height: 100%; width: min(1180px, 100%); margin: 0 auto; padding: 18px clamp(14px, 3vw, 28px) 40px; display: flex; flex-direction: column; align-items: center; }
+.ln-top { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ln-sound { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 11px; border-radius: 99px; font: inherit; font-size: 13px; font-weight: 600; color: #dbeafe; cursor: pointer;
+  background: rgba(8,16,36,.6); border: 1px solid rgba(125,211,252,.3); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: border-color .2s ease, color .2s ease; }
+.ln-sound:hover, .ln-sound:focus-visible { border-color: rgba(255,255,255,.7); color: #fff; outline: none; }
+.ln-sound svg { width: 18px; height: 18px; flex-shrink: 0; }
+.ln-sound.is-off { color: rgba(186,230,253,.6); }
+.ln-sound.is-wait { border-color: rgba(125,211,252,.75); color: #fff; animation: ln-glow 1.8s ease-in-out infinite; }
 .ln-brand { display: flex; align-items: center; gap: 10px; font-family: 'Baloo 2', Poppins, sans-serif; font-weight: 800; font-size: 20px; letter-spacing: -.01em; color: #fff; }
 .ln-brand img { width: 34px; height: 34px; border-radius: 9px; }
 .ln-stage { width: 100%; height: clamp(250px, 40vh, 430px); flex-shrink: 0; }
@@ -127,7 +136,7 @@ const CSS = `
 .ln-close svg { width: 18px; height: 18px; }
 .ln-open { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: #fff; color: #06122b; font-size: clamp(26px, 6vw, 56px); font-weight: 800; letter-spacing: -.03em; animation: ln-fade .8s ease both; }
 @media (max-width: 520px) { .ln-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; } .ln-admin { bottom: 8px; } }
-@media (prefers-reduced-motion: reduce) { .ln-bg i, .ln-tile.is-next, .ln-next i { animation: none; } .ln-spot.is-reveal .ln-card { animation: ln-pop .4s ease both; } .ln-flash.go { animation-duration: .6s; } }
+@media (prefers-reduced-motion: reduce) { .ln-bg i, .ln-tile.is-next, .ln-next i, .ln-sound.is-wait { animation: none; } .ln-spot.is-reveal .ln-card { animation: ln-pop .4s ease both; } .ln-flash.go { animation-duration: .6s; } }
 `;
 
 export default function Launch({ info: first = null, preview = false }) {
@@ -142,6 +151,8 @@ export default function Launch({ info: first = null, preview = false }) {
   const sim = useRef(false);                         // the admin looking at another time
   const canvasRef = useRef(null), stageRef = useRef(null), flashRef = useRef(null), core = useRef(null);
   const revealing = useRef(false), holdUntil = useRef(0);
+  const sound = useRef(null), soundLocked = useRef(true), soundCameOn = useRef(0);
+  const [snd, setSnd] = useState(() => ({ on: soundWanted(), locked: true, supported: true }));
 
   const take = useCallback((j) => { offset.current = j.now - Date.now(); setInfo(j); setNow(j.now); return j; }, []);
   const load = useCallback((as = null) => fetchLaunch(as).then(take), [take]);
@@ -153,6 +164,22 @@ export default function Launch({ info: first = null, preview = false }) {
     const id = setInterval(() => setNow(Date.now() + offset.current), 250);
     return () => clearInterval(id);
   }, []);
+
+  /* the sound: on unless turned off; a browser only lets it start once the page has been touched */
+  useEffect(() => {
+    const s = createSound({ onState: (st) => { if (soundLocked.current && !st.locked) soundCameOn.current = Date.now(); soundLocked.current = st.locked; setSnd(st); } });
+    sound.current = s;
+    return () => { sound.current = null; s.destroy(); };
+  }, []);
+  const toggleSound = () => {
+    const s = sound.current;
+    if (!s) return;
+    const st = s.state();
+    /* the tap that starts the sound is not also the tap that turns it off */
+    if (st.on && (st.locked || Date.now() - soundCameOn.current < 600)) { s.unlock(); return; }
+    s.setOn(!st.on);
+  };
+  const closeSpot = () => { sound.current?.close(); setSpot(null); };
 
   /* the core */
   useEffect(() => {
@@ -194,6 +221,7 @@ export default function Launch({ info: first = null, preview = false }) {
       setTimeout(() => { revealing.current = false; }, 2500);
     };
     core.current.burst(flash);
+    sound.current?.burst();
     setTimeout(flash, 2300);                         // a tab that is not being drawn still gets its teaser
   }, []);
 
@@ -212,7 +240,9 @@ export default function Launch({ info: first = null, preview = false }) {
   const toNext = info?.next ? info.next - now : null;
   useEffect(() => {
     if (!info) return;
-    core.current?.setCharge(toNext != null && toNext < 600e3 ? 1 - Math.max(0, toNext) / 600e3 : left != null && left < 600e3 ? 1 - Math.max(0, left) / 600e3 : 0.05);
+    const charge = toNext != null && toNext < 600e3 ? 1 - Math.max(0, toNext) / 600e3 : left != null && left < 600e3 ? 1 - Math.max(0, left) / 600e3 : 0.05;
+    core.current?.setCharge(charge);
+    sound.current?.setCharge(charge);
     if (toNext != null && toNext <= 0 && !revealing.current && Date.now() > holdUntil.current) {
       const want = teasers.length;
       reveal(async () => {
@@ -234,10 +264,15 @@ export default function Launch({ info: first = null, preview = false }) {
     if (!isOpen) return undefined;
     setOpening(true);
     core.current?.burst(() => setFlashN((n) => n + 1));
+    sound.current?.launch();
     if (sim.current || preview) { const id = setTimeout(() => setOpening(false), 4500); return () => clearTimeout(id); }
     const id = setInterval(() => { fetchLaunch().then((j) => { if (!j.locked) window.location.replace('/'); }).catch(() => {}); }, 3000);
     return () => clearInterval(id);
   }, [isOpen, preview]);
+
+  /* the last ten seconds before a teaser, and before the launch, are counted aloud */
+  const lastS = toNext != null && toNext > 0 && toNext <= 10e3 ? Math.ceil(toNext / 1000) : left != null && left > 0 && left <= 10e3 ? Math.ceil(left / 1000) : null;
+  useEffect(() => { if (lastS != null) sound.current?.tick(lastS === 1); }, [lastS]);
 
   const parts = left == null ? null : (() => {
     const s = Math.max(0, Math.floor(left / 1000));
@@ -261,7 +296,16 @@ export default function Launch({ info: first = null, preview = false }) {
       <div key={flashN} ref={flashRef} className={`ln-flash${flashN ? ' go' : ''}`} aria-hidden="true" />
 
       <main className="ln-wrap">
-        <div className="ln-brand"><img src="/logo.png" alt="" />MyWeatherUK</div>
+        <div className="ln-top">
+          <div className="ln-brand"><img src="/logo.png" alt="" />MyWeatherUK</div>
+          {snd.supported && (
+            <button type="button" className={`ln-sound${!snd.on ? ' is-off' : snd.locked ? ' is-wait' : ''}`} aria-pressed={snd.on} onClick={toggleSound}
+              title={snd.on ? 'Turn the music and sound effects off' : 'Turn the music and sound effects on'}>
+              {snd.on ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+              <span>{!snd.on ? 'Sound off' : snd.locked ? 'Tap for sound' : 'Sound on'}</span>
+            </button>
+          )}
+        </div>
         <div ref={stageRef} className="ln-stage" aria-hidden="true" />
         <p className="ln-eyebrow">A new era begins</p>
         <h1 className="ln-title">The new MyWeatherUK</h1>
@@ -284,7 +328,7 @@ export default function Launch({ info: first = null, preview = false }) {
               {teasers.map((t) => {
                 const I = ICONS[t.icon] || Sparkles;
                 return (
-                  <button key={t.id} type="button" className="ln-tile" onClick={() => setSpot({ teaser: t, reveal: false })} aria-label={`Teaser ${t.i + 1}: ${t.title}`}>
+                  <button key={t.id} type="button" className="ln-tile" onClick={() => { sound.current?.open(); setSpot({ teaser: t, reveal: false }); }} aria-label={`Teaser ${t.i + 1}: ${t.title}`}>
                     {t.image ? <img src={t.image} alt="" loading="lazy" /> : <span className="ic"><I /></span>}
                     <span className="n">{two(t.i + 1)}</span>
                     {t.i === teasers.length - 1 && teasers.length > 1 && <span className="new">NEW</span>}
@@ -307,9 +351,9 @@ export default function Launch({ info: first = null, preview = false }) {
       </main>
 
       {spot && (
-        <div className={`ln-spot${spot.reveal ? ' is-reveal' : ''}`} role="dialog" aria-modal="true" aria-label={spot.teaser.title} onClick={(e) => { if (e.target === e.currentTarget) setSpot(null); }}>
+        <div className={`ln-spot${spot.reveal ? ' is-reveal' : ''}`} role="dialog" aria-modal="true" aria-label={spot.teaser.title} onClick={(e) => { if (e.target === e.currentTarget) closeSpot(); }}>
           <div className="ln-card">
-            <button type="button" className="ln-close" onClick={() => setSpot(null)} aria-label="Close"><X /></button>
+            <button type="button" className="ln-close" onClick={closeSpot} aria-label="Close"><X /></button>
             <div className="ln-card-pic">{spot.teaser.image ? <img src={spot.teaser.image} alt="" /> : <SpotIcon />}</div>
             <div className="ln-card-body">
               <small>{spot.reveal ? 'New teaser' : 'Teaser'} · {two(spot.teaser.i + 1)} of {info?.total}</small>
