@@ -50,6 +50,7 @@ import { mountModelData } from './modelData.js';
 import { mountStudioTemperature } from './studioTemperature.js';
 import { mountLocationWeather, nowcastFor } from './locationWeather.js';
 import { mountNotify } from './notify/index.js';
+import { launchGate, mountLaunch } from './launch/index.js';
 import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
 import { mountImageSizes, warmImageSizes } from './imageSizes.js';
@@ -72,6 +73,10 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '25mb' }));
+/* the launch lock: until LAUNCH_AT the site is the admin's alone, everyone else gets the countdown
+   (server/launch); ahead of everything */
+app.use(launchGate);
+mountLaunch(app);
 /* the account lock: MWUK and TCM data (TCM V3 open) and the less common Model Data models are for signed-in
    visitors only (server/accountGate.js, src/lib/accountAccess.js); ahead of every route that serves them */
 app.use(accountGate);

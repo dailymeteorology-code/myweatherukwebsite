@@ -34,6 +34,7 @@ const ForgotPassword = lazyPage(() => import('@/pages/ForgotPassword'));
 const ResetPassword = lazyPage(() => import('@/pages/ResetPassword'));
 const Notifications = lazyPage(() => import('@/pages/Notifications'));
 import NotifyHere from '@/components/notify/NotifyHere';
+const Launch = lazyPage(() => import('@/pages/Launch'));
 import { Navigate } from 'react-router-dom';
 import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import '@/components/app/app-screens.css';
@@ -224,6 +225,8 @@ function AppFrame() {
               <Route key={path} path={`/${path}`} element={<Page />} />
             ))}
             <Route path="/AdminSettings" element={<AdminOnlyRoute><AdminSettings /></AdminOnlyRoute>} />
+            {/* the launch screen, for the admin to look at (everyone else gets it in place of the site while it is locked) */}
+            <Route path="/Launch" element={<AdminOnlyRoute><Launch preview /></AdminOnlyRoute>} />
             <Route path="/Lightning" element={<Lightning />} />
             {/* The page was "TCM Lightning" for its whole life, so every bookmark, share and in-app deep link
                 still points at the old paths. They redirect rather than 404. */}
@@ -436,6 +439,16 @@ const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, user, isAuthenticated } = useAuth();
   const [siteSettings, setSiteSettings] = useState(null);
   const [accessGranted, setAccessGranted] = useState(() => localStorage.getItem('site_access_granted') === 'true');
+  /* the launch lock (server/launch): until the site opens, everyone but the admin gets the countdown. Asked at
+     once, alongside the sign-in check, and again when who is signed in changes. */
+  const [launch, setLaunch] = useState(undefined);
+  useEffect(() => {
+    let alive = true;
+    const token = base44.auth.getToken?.();
+    fetch('/api/launch', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (alive) setLaunch(j); }).catch(() => { if (alive) setLaunch(null); });
+    return () => { alive = false; };
+  }, [user?.id]);
 
   useEffect(() => {
     const checkAndLoad = async () => {
@@ -461,8 +474,19 @@ const AuthenticatedApp = () => {
     return () => clearInterval(interval);
   }, []);
 
-  if (isLoadingPublicSettings || isLoadingAuth) {
+  if (isLoadingPublicSettings || isLoadingAuth || launch === undefined) {
     return <PageLoader note="Loading" />;
+  }
+
+  if (launch?.locked && user?.role !== 'admin') {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="*" element={<Launch info={launch} />} />
+      </Routes>
+    );
   }
 
   if (siteSettings?.site_disabled && (!isAuthenticated || user?.role !== 'admin') && !accessGranted) {
