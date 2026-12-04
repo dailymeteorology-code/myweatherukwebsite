@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.77.000 | 2026-12-04 | Update | — | Launch screen: music and sound effects, with a Sound on/off button (on unless turned off) | — |
+| 5.78.000 | 2026-12-04 | Update | — | Location Weather: fog and mist now come from what the airports report, not the model alone (it read Overcast in thick fog) | — |
+| 5.77.000 | 2026-12-04 | Update | 1b8527c | Launch screen: music and sound effects, with a Sound on/off button (on unless turned off) | — |
 | 5.76.001 | 2026-12-04 | Patch | 470502d | Fix: forecast notifications reach iPhones (Apple refused the notification topic) | — |
 | 5.76.000 | 2026-12-04 | Update | b3fa62b | Launch lock: until Sunday 6 December 7 pm the site shows a countdown, an energy core and a new teaser every three hours to everyone but the admin | — |
 | 5.75.000 | 2026-12-04 | Update | fa9200a | Notifications on computers and phones: your forecast at the times you choose, rain/sleet/snow starting, stopping or coming back, lightning nearby with a map of your circle, Met Office warnings for your spot; quiet hours; admin test sender | — |

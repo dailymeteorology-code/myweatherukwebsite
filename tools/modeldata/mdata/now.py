@@ -15,10 +15,14 @@ Analysis, at each radar time t:
      freezing rain) is half the UKV's own snow share and half the analysed wet bulb's
      (derived.radar_phase); now_ptype is that type wherever the radar has an echo, and radar_type
      the 1 km radar by kind and strength (derived.typed_rate). The weather type adds LEELA lightning
-     (strikes within 15 km in the past 20 minutes), the same snow share, and the UKV visibility.
+     (strikes within 15 km in the past 20 minutes), the same snow share, and the analysed visibility.
   4. Cloud is half what Meteosat saw (sat_cloud below, within half an hour of t) and half the
      UKV's, corrected by the airports' own cloud reports (station_cloud); the UKV alone where
      there is no satellite view.
+  5. Visibility is the UKV's, held to what the airports report (analyse_vis below): each one's
+     ratio to the model, spread over the map and over ground of about its own height, since fog
+     in Britain is very often low cloud sitting on the higher ground. Before 4 Dec 2026 the page's
+     "now" had the model's visibility alone, and read "Overcast" in thick fog.
   Products: live/now_<var>/<YYYYmmddTHHMM>.bin (display grid, k = 1).
 
 Observed days (Europe/London): observed/<YYYY-MM-DD>/ holds the day's highest and lowest of
@@ -63,6 +67,7 @@ NOW = {
     'now_windchill': ('Wind chill', '°C', dict(lo=-45, hi=35), ('min',)),
     'now_feels':     ('Feels like', '°C', dict(lo=-45, hi=45), ('max', 'min')),
     'now_tcc':       ('Cloud cover', '%', dict(lo=0, hi=100), ()),
+    'now_vis':       ('Visibility', 'km', dict(lo=0, hi=60, scale='sqrt'), ()),
     'now_wx':        ('Weather', '', dict(lo=0, hi=254), ()),
     'now_ptype':     ('Precipitation type', '', dict(lo=0, hi=12), ()),
 }
@@ -247,6 +252,108 @@ def _type_nudge(field, st):
     """derived.radar_phase's pull towards what the airports see falling: their residuals spread as
     the temperature's are (the station's own cell 80 % of the way, fading over ~35 km)."""
     return spread(st, field, TYPE_L_KM, 0.25)
+
+
+# ── visibility ───────────────────────────────────────────────────────────────
+VIS_L_KM = 35                                    # how far an airport's visibility is felt
+VIS_NEAR_KM = 12                                 # the second, closer pass
+VIS_H_M = 120                                    # ... and how far up or down the hill
+VIS_H_FOG_UP_M = 250                             # a station in fog speaks for the ground above it further: that ground is in the same cloud
+VIS_CAP = 10.0                                   # a METAR says no more than "10 km or more"
+_OROG = None
+
+
+def _orog():
+    """The height of the ground on the display grid (the UKV's own 2 km orography), kept in
+    static/orog.npy; None where it cannot be had (the visibility is then spread by distance alone)."""
+    global _OROG
+    if _OROG is None:
+        f = STATIC / 'orog.npy'
+        try:
+            _OROG = np.load(f)
+        except Exception:
+            try:
+                from .static import orography
+                _OROG = np.asarray(orography(), np.float32)
+                if _OROG.shape != (NY, NX):
+                    raise ValueError(f'orography {_OROG.shape}')
+                np.save(f, _OROG)
+            except Exception as e:
+                print(f'[now] orography: {type(e).__name__}: {e}', flush=True)
+                _OROG = False
+    return None if _OROG is False else _OROG
+
+
+def metar_vis(o):
+    """The visibility a report gives, km (10 = "10 km or more"); a report of fog with no figure
+    counts as 500 m. Shallow, patchy and nearby fog (MIFG, BCFG, PRFG, VCFG) is not fog at the
+    station, and its figure is the one it gives."""
+    if o.get('vis') is not None:
+        return float(o['vis'])
+    return 0.5 if any(w.lstrip('+-') in ('FG', 'FZFG') for w in str(o.get('wx') or '').split()) else None
+
+
+def _spread_vis(st, L_km, oro):
+    """sum(w r) / (sum(w) + 0.25) for st = [(gx, gy, r, elevation, foggy)]: the weight falls off
+    with distance and with the difference in height between the station and the ground."""
+    global _YX
+    if _YX is None:
+        _YX = (np.arange(NY, dtype=np.float32)[:, None] + 0.5, np.arange(NX, dtype=np.float32)[None, :] + 0.5)
+    num = np.zeros((NY, NX), np.float32)
+    den = np.zeros((NY, NX), np.float32)
+    Lc = L_km / (DX / 1000.0)
+    for x, y, r, z, foggy in st:
+        x0, x1 = int(max(0, x - 3 * Lc)), int(min(NX, x + 3 * Lc + 1))
+        y0, y1 = int(max(0, y - 3 * Lc)), int(min(NY, y + 3 * Lc + 1))
+        w = np.exp(-(((_YX[1][:, x0:x1] - x) ** 2) + ((_YX[0][y0:y1] - y) ** 2)) / (Lc * Lc))
+        if oro is not None and z is not None:
+            dz = oro[y0:y1, x0:x1] - z
+            w = w * np.exp(-(dz / np.where((dz > 0) & foggy, VIS_H_FOG_UP_M, VIS_H_M)) ** 2)
+        num[y0:y1, x0:x1] += w * r
+        den[y0:y1, x0:x1] += w
+    return num / (den + 0.25)
+
+
+def analyse_vis(bg, near, t2, td2, skip=None):
+    """The visibility now, km: the UKV's, held to the airports' reports.
+
+    The model and the reports are compared as ratios (500 m against 5 km is as wrong as 5 km against
+    50), and only up to 10 km, the most a METAR says. Each station's ratio is spread as the
+    temperature's is, in two passes (wide, then close), and less to ground well above or below
+    the station. Air the analysis has dry cannot hold fog, whatever the model says: the dew point
+    2 C under the temperature is no worse than mist, 4 C under is clear.
+
+    4 Dec 2026, 12:20: Luton reported fog at 350 m, as did Leeds Bradford, Bristol and Cardiff;
+    the UKV had 5 km at Dunstable, and the page said "Overcast".
+
+    Scored at 12:30 that day against the 89 airports reporting: the same class as reported (fog under
+    1 km, mist under 5, clear) at 88 with their own report in, 69 with it left out, the UKV alone 69;
+    the size of the error x1.07, x1.50 and x1.69. So it is right where there is an airport within
+    about 30 km at a like height, and a little better than the model elsewhere: fog is patchy, and
+    11 airports in fog did not give each other away. (A rule putting fog wherever the ground reaches
+    the airports' cloud bases was tried and left out: one more fog found, one false one.)
+
+    skip: a station id left out (for scoring the analysis against it)."""
+    known = np.isfinite(bg) if bg is not None else np.isfinite(t2)
+    full = np.nan_to_num(bg, nan=20.0) if bg is not None else np.full((NY, NX), 20.0, np.float32)
+    dep = np.nan_to_num(t2 - td2, nan=0.0)
+    cap = np.maximum(np.clip(full, 0.03, VIS_CAP), np.interp(dep, [1.0, 2.0, 4.0], [0.0, 1.5, 6.0])).astype(np.float32)
+    oro = _orog()
+    obs = []
+    for o in near.values():
+        ob = metar_vis(o)
+        if ob is None or o['id'] == skip or not np.isfinite(at_station(cap, o)):
+            continue
+        obs.append((o['gx'], o['gy'], float(np.clip(ob, 0.03, VIS_CAP)), o.get('elev'), ob < 1.0))
+    if not obs:
+        return np.where(known, np.maximum(full, cap), np.nan).astype(np.float32)
+    first = cap * np.exp(_spread_vis([(x, y, float(np.log(ob / cap[int(y), int(x)])), z, fg) for x, y, ob, z, fg in obs], VIS_L_KM, oro))
+    corr = _spread_vis([(x, y, float(np.log(ob / first[int(y), int(x)])), z, fg) for x, y, ob, z, fg in obs], VIS_NEAR_KM, oro)
+    vis = first * np.exp(corr)
+    # beyond 10 km only the model knows: its own figure where the stations leave it clear
+    total = np.log(np.maximum(vis, 1e-3) / cap)
+    vis = vis + np.maximum(full - VIS_CAP, 0) * np.clip(1 + total, 0, 1)
+    return np.where(known, np.clip(vis, 0.03, 60), np.nan).astype(np.float32)
 
 
 def near_reports(reports, t, minutes=35):
@@ -503,6 +610,7 @@ def analyse(t, reports):
         base, above = ukv_cc, None
     # no view and no model (outside the domain) stays unknown
     A['tcc'] = np.where(np.isnan(base), np.nan, station_cloud(base, above, near)).astype(np.float32)
+    A['vis'] = analyse_vis(B.get('vis'), near, t2, td2)
     r1 = radar_1km(t)
     blocks = None if r1 is None else r1.reshape(NY, 2, NX, 2)
     r2 = None if blocks is None else np.nanmean(blocks, axis=(1, 3))
@@ -513,7 +621,7 @@ def analyse(t, reports):
     code, share = radar_phase(B, t2, td2, reports=list(near.values()), nudge=_type_nudge)
     prn = np.nan_to_num(pr)
     wx = weather_type({'precip_rate': pr, 'snow_rate': np.where(code == 3, 0, share) * prn, 'tcc': A['tcc'], 't2': t2, 'td2': td2,
-                       'vis': B.get('vis', np.full((NY, NX), 99.0))})
+                       'vis': A['vis']})
     thunder = near_mask(strikes_between(t - timedelta(minutes=20), t), 7.5)
     A['wx'] = np.where(thunder, 13, wx).astype(np.float32)
     extra = {}

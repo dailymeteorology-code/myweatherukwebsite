@@ -374,6 +374,9 @@ export function shape(resp) {
     /* the observed cloud has no layers: the forecast hour's would contradict it (an hour the UKV
        had cloudless read "Mostly clear" under the analysis' 64 %) */
     ...(an?.tcc != null ? { lcc: null, mcc: null, hcc: null } : {}),
+    /* the visibility the airports report now (the analysis, 4 Dec 2026), not the forecast hour's: the
+       page read "Overcast" in fog at 350 m. With it, the forecast's chance of fog has no say in "now". */
+    ...(an?.vis != null ? { vis: an.vis, fog: null } : {}),
     precipRate: radarRate ?? cur.precipRate, span: radarRate != null ? 0 : cur.span, precip: radarRate != null ? null : cur.precip,
     sun: sunElevation(nowMs, lat, lon), analysed: !!an,
   };

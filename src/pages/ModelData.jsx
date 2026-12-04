@@ -172,6 +172,7 @@ const LIVE_LIST = [
   ['Now: observed + UKV', 'now_gust10', 'Wind gusts', 'now_gust10', 'gust10'],
   ['Now: observed + UKV', 'now_mslp', 'Pressure', 'now_mslp', 'mslp'],
   ['Now: observed + UKV', 'now_tcc', 'Cloud cover', 'now_tcc', 'tcc'],
+  ['Now: observed + UKV', 'now_vis', 'Visibility', 'now_vis', 'vis'],
   ['Radar & lightning', 'radar', 'Rain radar', 'radar_type', 'radar_type'],                 // rain, snow, sleet and ice
   ['Radar & lightning', 'radar_plain', 'Rain radar: rain colours only', 'radar'],
   ['Satellite', 'sat_clouds', 'Clouds over the map', 'sat_ir'],
@@ -189,7 +190,7 @@ const LIVE_LIST = [
 const LIVE = Object.fromEntries(LIVE_LIST.map((x) => [x.key, x]));
 /* the live layers that are the radar (in mm/h, with clouds beneath if wanted) */
 const RADARS = new Set(['radar', 'radar_type']);
-const NOW_UNITS = { now_t2: '°C', now_feels: '°C', now_windchill: '°C', now_td2: '°C', now_rh2: '%', now_wind10: 'mph', now_gust10: 'mph', now_mslp: 'hPa', now_tcc: '%', now_wx: '' };
+const NOW_UNITS = { now_t2: '°C', now_feels: '°C', now_windchill: '°C', now_td2: '°C', now_rh2: '%', now_wind10: 'mph', now_gust10: 'mph', now_mslp: 'hPa', now_tcc: '%', now_vis: 'km', now_wx: '' };
 
 /* Observed: each day's extremes (mdata/now.py), kept from 20 Oct 2026 onwards. [group, key, label, scale, unit] */
 const OBS_LIST = [

@@ -687,7 +687,7 @@ const tryNowcast = (lat, lon) => { try { return nowcastAt(lat, lon); } catch { r
 export const nowcastFor = tryNowcast;
 
 /* ── now and today so far ──────────────────────────────────────────────────── */
-const NOW_VARS = ['t2', 'td2', 'rh2', 'wind10', 'wdir10', 'gust10', 'mslp', 'feels', 'windchill', 'tcc'];
+const NOW_VARS = ['t2', 'td2', 'rh2', 'wind10', 'wdir10', 'gust10', 'mslp', 'feels', 'windchill', 'tcc', 'vis'];
 const stampOf = (iso) => iso.replace(/[-:]/g, '').slice(0, 13);              // 2026-10-20T17:15 -> 20261020T1715
 let liveCat = { at: 0, v: null };
 const liveCatalog = () => {
@@ -758,7 +758,12 @@ function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
    was already overhead. So the analysis' difference from the forecast at the analysis time is
    carried into the hours after it, fading with the lead: cloud (a timing error) within about two
    hours, wind three, temperature five, dew point six, pressure twelve. [e-folding hours, the
-   largest difference believed]. The past hours are left as forecast. */
+   largest difference believed]. The past hours are left as forecast.
+
+   Visibility is held the same way, as a ratio (4 Dec 2026): fog the airports report now, which the
+   run did not have, is still there in the next hour or two, fading back to the forecast within about
+   three (VIS_EFOLD_H). */
+const VIS_EFOLD_H = 3, VIS_MOST = Math.log(200);
 const ANCHOR = { tcc: [2, 100], wind10: [3, 15], gust10: [3, 20], t2: [5, 5], td2: [6, 5], mslp: [12, 6] };
 const rhOf = (t, td) => Math.min(100, 100 * Math.exp((17.625 * td) / (243.04 + td) - (17.625 * t) / (243.04 + t)));
 function anchorToNow(fc, now) {
@@ -782,6 +787,17 @@ function anchorToNow(fc, now) {
     deltas[v] = r2(d);
     for (let i = k; i < T.length; i++) {
       if (T[i] > t0 && arr[i] != null) arr[i] = r2(arr[i] + d * Math.exp(-(T[i] - t0) / (tau * 3600e3)));
+    }
+  }
+  if (fc.v.vis && now.vis != null) {
+    const f0 = at0(fc.v.vis);
+    if (f0 != null) {
+      /* a report says no more than "10 km or more", so only the part under 10 km is compared */
+      const d = Math.max(-VIS_MOST, Math.min(VIS_MOST, Math.log(Math.max(0.03, Math.min(now.vis, 10)) / Math.max(0.03, Math.min(f0, 10)))));
+      deltas.vis_ratio = r2(Math.exp(d));
+      for (let i = k; i < T.length; i++) {
+        if (T[i] > t0 && fc.v.vis[i] != null) fc.v.vis[i] = r2(Math.max(0.03, fc.v.vis[i] * Math.exp(d * Math.exp(-(T[i] - t0) / (VIS_EFOLD_H * 3600e3)))));
+      }
     }
   }
   /* keep the hours consistent: cloud 0-100 with its layers following it (cloud added has no known
