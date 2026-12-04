@@ -145,6 +145,7 @@ export default function Home() {
         {/* ══ OPENING: the Hub's name, as an iOS tab's first screen has it, and whether any warning is in force,
             which opens the Warnings tab ══ */}
         <LargeTitle
+          back={location.pathname === '/Hub'}
           title="Hub"
           subtitle={<span translate="no">{settings?.site_name || 'MyWeatherUK'} · Alert. Aware. Safe</span>} />
         <div className="mx-auto w-full px-4 sm:px-6" style={{ maxWidth: 1120 }}>

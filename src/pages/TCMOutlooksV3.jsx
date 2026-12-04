@@ -367,12 +367,16 @@ function readHashParams() {
 }
 function writeHashParams(updates) {
   try {
+    /* Only while a TCM page is the one on show: the TCM section is kept in the background (App.jsx), and from there
+       this wrote its day and hazard onto whatever page was open. And the history entry keeps what it holds (it was
+       replaced with nothing, which threw away the step number Back goes by: lib/appBack.js). 4 Dec 2026. */
+    if (!/^\/TCM/.test(window.location.pathname)) return;
     const p = readHashParams();
     for (const [k, v] of Object.entries(updates)) {
       if (v == null || v === '') p.delete(k); else p.set(k, String(v));
     }
     const s = p.toString();
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${s ? '#' + s : ''}`);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${s ? '#' + s : ''}`);
   } catch {}
 }
 

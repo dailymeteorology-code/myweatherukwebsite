@@ -23,7 +23,8 @@
    ?location=Name opens a place directly. */
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/components/useUnits';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
+import { useBack, useBackCloses } from '@/lib/appBack';
 import {
   Clock3, CalendarDays, Radar, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
   Umbrella, Sunrise, Sunset, Zap, Snowflake, Sun, Moon, Wind, Droplets, Eye, Play, Share2, Share, Smartphone, WifiOff,
@@ -321,14 +322,10 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
    heavy (square root up to heavy at 4 mm/h, compressed above), so a downpour reads as one. */
 const barHeight = (r) => { if (!(r > 0)) return 0; const s = Math.sqrt(r); return s < 2 ? s / 3 : Math.min(1, (s + 2) / 6); };
 const BAND_WORDS = ['Dry', 'Light', 'Moderate', 'Heavy'];
-const HEADING = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/* the lines between light, moderate and heavy (the words went on 4 Dec 2026, when the card was made small: a bar
+   pressed says which it is) */
 function PrecipGuides() {
-  return (
-    <>
-      {[1, 4].map((r) => <i key={r} className="lw-pguide" style={{ bottom: `${barHeight(r) * 100}%` }} />)}
-      {BAND_WORDS.slice(1).map((w, k) => <span key={w} className="lw-pband" style={{ bottom: `${(k + 0.5) * (100 / 3)}%` }}>{w}</span>)}
-    </>
-  );
+  return <>{[1, 4].map((r) => <i key={r} className="lw-pguide" style={{ bottom: `${barHeight(r) * 100}%` }} />)}</>;
 }
 function PrecipCard({ model }) {
   const U = useUnits();
@@ -367,12 +364,13 @@ function PrecipCard({ model }) {
   /* each bar in the colours of what is falling (rain, mix, sleet, snow or ice: PRECIP_KINDS) */
   const fill = (kind) => { const k = PRECIP_KINDS[kind] || PRECIP_KINDS.rain; return `linear-gradient(180deg, ${k.top}, ${k.bottom})`; };
   const kindWord = (kind) => (PRECIP_KINDS[kind]?.long || PRECIP_KINDS[kind]?.name || 'Rain').toLowerCase();
-  let body, shown = [];
+  /* `foot`: beside the key, the bar pressed or pointed at; nothing otherwise (4 Dec 2026, the user: "remove the text
+     next to the key it is unnecessary": it was the total, or the radar's time) */
+  let body, foot = null, shown = [];
   if (v === 'hour') {
     const { mins } = mm;
     const word = (b, kind) => (b ? `${BAND_WORDS[b]} ${kindWord(kind)}` : 'Dry');
     const hm = hover != null ? mins[hover] : null;
-    const motion = mm.motion && mm.motion.kmh >= 3 ? `, the rain moving ${HEADING[Math.round(mm.motion.towards / 45) % 8]} at ${U.fmtWind(mm.motion.kmh / 1.609344)}` : '';
     shown = [...new Set(mins.filter((m) => m.rate >= 0.1).map((m) => m.kind))];
     body = (
       <>
@@ -389,12 +387,10 @@ function PrecipCard({ model }) {
           </div>
         </div>
         <div className="lw-paxis"><span>Now</span><span>15 min</span><span>30 min</span><span>45 min</span><span>{mins.length > 55 ? '60 min' : `${mins.length - 1} min`}</span></div>
-        <p className="lw-pnote">
-          {hm ? <><b>{hhmm(hm.t)}</b> · {word(bandOf(hm.rate), hm.kind)}{hm.rate >= 0.1 ? ` · ${U.fmtRate(hm.rate)} · ${hm.chance}% chance` : ''}</>
-            : `Met Office radar at ${hhmm(mm.scan)}, carried forward to now${motion}.`}
-        </p>
       </>
     );
+    foot = hm ? <><b>{hhmm(hm.t)}</b> · {word(bandOf(hm.rate), hm.kind)}{hm.rate >= 0.1 ? ` · ${U.fmtRate(hm.rate)} · ${hm.chance}% chance` : ''}</>
+      : null;
   } else {
     const rate = rateOf;
     const first = wetHours[0];
@@ -403,8 +399,6 @@ function PrecipCard({ model }) {
     const head = !wetHours.length ? 'No rain in the next 12 hours.' : nowWet
       ? `${condLabel(model.now.cond, true)} now${heaviest}.`
       : `${condLabel(first.cond, first.isDay)} from about ${hhmm(startOf(first))}${heaviest}.`;
-    /* an hour's rain is what falls in the hour up to it, so the hour we are in has already fallen */
-    const total = hs.reduce((s, h) => s + (h.span > 0 ? h.precip ?? 0 : 0), 0);
     const hh = hover == null ? null : hover === 0 ? { ...hs[0], ...model.now } : hs[hover];
     /* "Now" is the radar's: what is falling now, carried forward this hour (not a model hour's guess) */
     const radarNow = mm?.mins?.length ? Math.max(...mm.mins.slice(0, 15).map((m) => (m.rate >= 0.1 ? m.chance ?? 100 : 0))) : null;
@@ -426,19 +420,21 @@ function PrecipCard({ model }) {
         </div>
         <div className="lw-phours">
           {hs.map((h, k) => (
-            <span key={h.t}><b>{k === 0 ? 'Now' : String(hourOf(startOf(h))).padStart(2, '0')}</b>{pOf(h, k) != null ? <em className={pOf(h, k) < 10 ? 'is-low' : ''}>{pOf(h, k)}%</em> : ' '}</span>
+            /* the chance under an hour only where there is one worth a number (10% or more) */
+            <span key={h.t}><b>{k === 0 ? 'Now' : String(hourOf(startOf(h))).padStart(2, '0')}</b>{pOf(h, k) != null && pOf(h, k) >= 10 ? <em>{pOf(h, k)}%</em> : null}</span>
           ))}
         </div>
-        <p className="lw-pnote">
-          {hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{pOf(hh, hover) != null ? ` · ${pOf(hh, hover)}% chance within 10 km` : ''}</>
-            : total >= 0.1 ? `About ${U.fmtRain(total, total >= 10 ? 0 : 1)} in the next 12 hours (Met Office UKV). The % is the chance of precipitation within 10 km.`
-              : 'Met Office UKV. The % is the chance of precipitation within 10 km.'}
-        </p>
       </>
     );
+    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{pOf(hh, hover) != null ? ` · ${pOf(hh, hover)}% chance within 10 km` : ''}</>
+      : null;
   }
+  /* 4 Dec 2026 (the user: "make the precipitation forecast much smaller, and only show the precipitation type colour
+     when that precip is in the forecast"): the bars are a strip under one line of words, the note is gone, and
+     the key names only the kinds that are in the bars. */
+  const kinds = KIND_KEYS.filter((k) => shown.includes(k));
   return (
-    <div className="lw-glass lw-card">
+    <div className="lw-glass lw-card lw-precip">
       <div className="lw-title">
         <CloudRain />Precipitation
         {mm && (
@@ -449,14 +445,16 @@ function PrecipCard({ model }) {
         )}
       </div>
       {body}
-      {/* the five kinds, each in its own colour: those in the bars now first, and bright */}
-      <div className="lw-kinds" aria-label="Colours of the bars">
-        {[...KIND_KEYS].sort((a, b) => shown.includes(b) - shown.includes(a)).map((k) => (
-          <span key={k} className={shown.includes(k) ? 'is-on' : ''} title={PRECIP_KINDS[k].long || PRECIP_KINDS[k].name}>
-            <i style={{ background: fill(k) }} />{PRECIP_KINDS[k].name}
-          </span>
-        ))}
-      </div>
+      {(kinds.length > 0 || foot) && (
+        <div className="lw-pfoot">
+          {kinds.length > 0 && (
+            <span className="lw-kinds" aria-label="Colours of the bars">
+              {kinds.map((k) => <span key={k} className="is-on" title={PRECIP_KINDS[k].long || PRECIP_KINDS[k].name}><i style={{ background: fill(k) }} />{PRECIP_KINDS[k].name}</span>)}
+            </span>
+          )}
+          {foot && <span className="lw-pnote">{foot}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -820,7 +818,6 @@ function savedWhen(at) {
 
 export default function LocationForecast() {
   const routerLocation = useLocation();
-  const navigate = useNavigate();
   const [query, setQuery] = useState('');
   /* a link naming a place starts loading at once, rather than flashing the search page first */
   const [loading, setLoading] = useState(() => {
@@ -831,6 +828,9 @@ export default function LocationForecast() {
   const [error, setError] = useState(null);
   const [resp, setResp] = useState(null);
   const [place, setPlace] = useState(null);
+  /* a forecast opened from this page itself (the search, your places, "use my location"), not by a link or by the
+     home page finding you: the phone's or the browser's Back then returns to the search (lib/appBack.js) */
+  const [opened, setOpened] = useState(false);
   const [outside, setOutside] = useState(null);
   const [dayIdx, setDayIdx] = useState(0);
   /* the day opened in the days card (its Day and Night): today's at first */
@@ -903,11 +903,13 @@ export default function LocationForecast() {
   /* auto: the home page's own locate (below): a place outside the UK leaves the search, no dialog */
   /* staleMs: what was fetched for the place up to this long ago is shown while the fresh forecast loads (the home
      page's first place), not only the last 20 minutes' */
-  const run = useCallback(async (p, { quiet = false, auto = false, staleMs = 0 } = {}) => {
+  /* linked: opened by a link or as the installed app's first screen, so Back leaves the page as it came */
+  const run = useCallback(async (p, { quiet = false, auto = false, staleMs = 0, linked = false } = {}) => {
     const name = (p?.name || '').trim();
     const hasCoords = Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
     if (!name && !hasCoords) return;
     if (!auto) chosenRef.current = true;
+    if (!quiet) setOpened(!auto && !linked);
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
@@ -971,7 +973,7 @@ export default function LocationForecast() {
     if (!p) return;
     appStart.current = null;
     setQuery(p.name);
-    run({ lat: p.lat, lon: p.lon, name: p.name, region: p.region });
+    run({ lat: p.lat, lon: p.lon, name: p.name, region: p.region }, { linked: true });
   }, [run]);
   /* the connection back: fetched afresh */
   useEffect(() => {
@@ -1064,10 +1066,10 @@ export default function LocationForecast() {
     const la = Number(q.get('lat')), lo = Number(q.get('lon'));
     if (q.has('lat') && q.has('lon') && Number.isFinite(la) && Number.isFinite(lo)) {
       setQuery(q.get('name') || '');
-      run({ lat: la, lon: lo, name: q.get('name') || '' });
+      run({ lat: la, lon: lo, name: q.get('name') || '' }, { linked: true });
     } else if (q.get('location')) {
       setQuery(q.get('location'));
-      run({ name: q.get('location') });
+      run({ name: q.get('location') }, { linked: true });
     }
   }, [routerLocation.search, run]);
 
@@ -1196,12 +1198,21 @@ export default function LocationForecast() {
   /* (not the tiles or the days: those are the general cards, and a cold-feel or frost chip pointing
      at the tiles would lift fourteen of them up the page) */
 
-  /* back from a forecast goes to the search; from the search, to the previous page */
-  const backOut = () => {
-    if (!model) { navigate(-1); return; }
+  /* Back (4 Dec 2026, "back buttons ... dont work"; lib/appBack.js). The bar's arrow: from a forecast to the search,
+     from the search to the page before (the home page is the Home tab's first screen and has no arrow: there is
+     nowhere back from it). The phone's or the browser's own Back does the same, one step at a time: it closes
+     whatever is open over the page (a day, an hour, the story, sharing, comparing), then leaves a forecast opened
+     from the search for the search, and only then leaves the page. */
+  const toSearch = useCallback(() => {
     abortRef.current?.abort();
-    setResp(null); setPlace(null); setQuery(''); setError(null);
-  };
+    setResp(null); setPlace(null); setQuery(''); setError(null); setOpened(false); setOpenDay(null); setDayLayer(null); setSheetT(null);
+  }, []);
+  const goBack = useBack();
+  const backOut = () => { if (model) toSearch(); else goBack(); };
+  const atTabRoot = routerLocation.pathname === '/' || routerLocation.pathname === '/Home';
+  useBackCloses(opened && !!place, toSearch);
+  const anySheet = openDay != null || sheetT != null || story || sharing || comparing;
+  useBackCloses(anySheet, () => { closeDay(); setSheetT(null); if (story) closeStory(); setSharing(false); setComparing(false); });
 
   /* a day picked on the charts (by its place in the UKV's days) or in the days card (by its date):
      both follow, and the hourly strip scrolls to it where it reaches */
@@ -1220,6 +1231,13 @@ export default function LocationForecast() {
     const i = day ? model?.days.findIndex((d) => d.day === day) : -1;
     if (i >= 0) setDayIdx(i);
   }, [model]);
+  /* a tile pressed (4 Dec 2026, the user: "click or press on the cards towards the bottom to see a hourly overview
+     like pressing on a day"): the day view on that tile's measure, for today or the day travelled to */
+  const openTile = useCallback((layer) => {
+    if (!model?.days.length) return;
+    const day = ukDay(travelT ?? Date.now());
+    openOutlookDay(model.days.some((d) => d.day === day) ? day : model.days[0].day, layer);
+  }, [model, travelT, openOutlookDay]);
 
   /* the sky: the weather now at the place, or a mild default before a search */
   const sky = useMemo(() => {
@@ -1311,9 +1329,11 @@ export default function LocationForecast() {
       {/* one glass bar: back, the search, my location, and a menu for the rest */}
       <div className="lw-head" style={pageHidden ? { visibility: 'hidden' } : undefined}>
         <div className="lw-bar">
-          <button type="button" className="lw-bar-btn" onClick={backOut} aria-label={model ? 'Back to search' : 'Back'}>
-            <ChevronLeft size={22} />
-          </button>
+          {model || !atTabRoot ? (
+            <button type="button" className="lw-bar-btn" onClick={backOut} aria-label={model ? 'Back to search' : 'Back'}>
+              <ChevronLeft size={22} />
+            </button>
+          ) : <span className="lw-bar-gap" aria-hidden="true" />}
           {model || loading || error ? (
             <div className="lw-bar-search">
               <LocationSearchBox size="bar" value={query} onChange={setQuery} onSearch={(p) => run(p)} loading={loading} />
@@ -1412,7 +1432,8 @@ export default function LocationForecast() {
                 <div className="lw-slot lw-ord-4"><TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} onFogDay={openOutlookDay} /></div>
                 <div className="lw-slot lw-ord-7">
                   {late && (
-                    <SwipeCards label="Thunderstorms, snow, the night sky and the two weeks ahead" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend']}>
+                    <SwipeCards label="Thunderstorms, snow, the night sky and the two weeks ahead" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend']}
+                      names={['Thunderstorms', 'Snow', 'Night sky', 'Two weeks ahead']}>
                       <ThunderMemo model={late} />
                       <SnowMemo model={late} />
                       <NightSkyMemo model={late} />
@@ -1439,7 +1460,7 @@ export default function LocationForecast() {
               {/* the smaller cards: the tiles, then each that has something to say (lightning near here, heavy
                   rain on its way, road ice and fog, snow settling, event days, the coast, the commute) */}
               <div className="lw-smalls lw-ord-8">
-                <div id="lw-card-tiles" className="lw-slot">{lateTravel && <TilesMemo model={lateTravel} outside={feeds} />}</div>
+                <div id="lw-card-tiles" className="lw-slot">{lateTravel && <TilesMemo model={lateTravel} outside={feeds} onOpen={openTile} />}</div>
                 <div id="lw-card-storm" className="lw-slot">{late && <StormMemo model={late} />}</div>
                 <div id="lw-card-situations" className="lw-slot lw-situations">
                   {atCommutePlace && <CommuteMemo data={placesData} onChange={changePlaces} />}

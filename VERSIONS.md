@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.79.004 | 2026-12-04 | Patch | — | Model Data: MWUK and MWUK SHORT are made ahead like the UKV, ECMWF and GFS | — |
+| 5.80.000 | 2026-12-04 | Update | — | Location Weather: a much smaller rain card whose key shows only what is forecast, tiles that open hour by hour, a day view with a menu and a swipe to the next day, Back buttons that work, radar full screen that closes, a small radar key | — |
+| 5.79.004 | 2026-12-04 | Patch | e2d25a6 | Model Data: MWUK and MWUK SHORT are made ahead like the UKV, ECMWF and GFS | — |
 | 5.79.003 | 2026-12-04 | Patch | 0b34692 | Status page: TCM V3 no longer shows a false Major Outage after the site restarts | — |
 | 5.79.002 | 2026-12-04 | Patch | 505b1d7 | Every page in Spanish, Polish, Chinese, French and German: 2,200 more pieces of text translated | — |
 | 5.79.001 | 2026-12-04 | Patch | 929fcd9 | ICON-EU and MWUK SHORT update again: DWD moved its open data on 3 Dec | — |

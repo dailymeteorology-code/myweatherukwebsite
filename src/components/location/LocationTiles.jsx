@@ -1,20 +1,32 @@
 /* The square detail tiles of the Location page, in the Apple Weather manner: a label, one big
    number, a small picture of it, and a sentence that says what it means. Every value is the
-   place's own UKV hour (or the 15-minute analysis for "now"); the sentences only describe them. */
+   place's own UKV hour (or the 15-minute analysis for "now"); the sentences only describe them.
+
+   4 Dec 2026 (the user: "click or press on the cards towards the bottom to see a hourly overview like pressing
+   on a day to see the full view"): a tile with a measure that has an hour-by-hour chart opens the day view on
+   that chart (`layer`, one of LocationCharts.jsx's; `onOpen` from the page), by a press, Enter or the space bar.
+   The Moon and the air quality have no such chart and stay as they are. */
 import React from 'react';
 import { useUnits } from '@/components/useUnits';
 import { AirTile } from '@/components/location/OutsideCards';
 import {
-  Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History,
+  Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
 import { beaufort, compass, condLabel, hhmm, moonPhase, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 
-const Tile = ({ icon: Icon, label, children }) => (
-  <div className="lw-glass lw-tile">
-    <div className="lw-title"><Icon />{label}</div>
-    {children}
-  </div>
-);
+const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
+  const go = layer && onOpen ? () => onOpen(layer) : null;
+  const press = go ? {
+    role: 'button', tabIndex: 0, onClick: go,
+    onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } },
+  } : {};
+  return (
+    <div className={`lw-glass lw-tile${go ? ' is-open' : ''}`} {...press}>
+      <div className="lw-title"><Icon />{label}{go && <ChevronRight className="lw-tile-go" aria-hidden="true" />}</div>
+      {children}
+    </div>
+  );
+};
 
 const fmtLen = (h) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, '0')} min`;
 const r1 = (v) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
@@ -88,7 +100,7 @@ function MoonDisc({ phase }) {
   );
 }
 
-export default function LocationTiles({ model, outside = null }) {
+export default function LocationTiles({ model, outside = null, onOpen = null }) {
   const U = useUnits();
   const deg = (c) => (c == null ? '—' : `${Math.round(U.temp(c))}°`);
   /* model.at: an hour the page has travelled to (TimeTravel.jsx), else now */
@@ -133,17 +145,17 @@ export default function LocationTiles({ model, outside = null }) {
 
   return (
     <div className="lw-tiles">
-      <Tile icon={Thermometer} label="Feels like">
+      <Tile icon={Thermometer} label="Feels like" layer="temp" onOpen={onOpen}>
         <div className="lw-big">{deg(now.feels)}</div>
         <div className="lw-foot">{feelText}</div>
       </Tile>
 
-      <Tile icon={Wind} label="Wind">
+      <Tile icon={Wind} label="Wind" layer="wind" onOpen={onOpen}>
         <WindDial dir={now.wdir} speed={U.windSpeed(now.wind)} unit={U.windUnit} />
         <div className="lw-foot">From the {compass(now.wdir) || '—'}, gusts {now.gust == null ? '—' : U.fmtWind(now.gust)} · {beaufort(now.wind).name.toLowerCase()}</div>
       </Tile>
 
-      <Tile icon={Sun} label="UV index">
+      <Tile icon={Sun} label="UV index" layer="sun" onOpen={onOpen}>
         <div className="lw-big">{Math.round(uvNow)}</div>
         <div className="lw-word">{uvWord(uvNow)}</div>
         <div style={{ position: 'relative', height: 6, borderRadius: 9, margin: '10px 0 0', background: 'linear-gradient(90deg,#3ccb5b,#f6d03c,#f59a2b,#ef4444,#a855f7)' }}>
@@ -155,13 +167,13 @@ export default function LocationTiles({ model, outside = null }) {
         </div>
       </Tile>
 
-      <Tile icon={Sunset} label={nextSun[0]}>
+      <Tile icon={Sunset} label={nextSun[0]} layer="sun" onOpen={onOpen}>
         <div className="lw-big">{nextSun[1] ? hhmm(nextSun[1]) : '—'}</div>
         <SunArc rise={st.rise} set={st.set} now={nowMs} />
         <div className="lw-foot">{sunDay.rise ? `${sunDay === st ? 'Today' : 'Tomorrow'}: sunrise ${hhmm(sunDay.rise)}, sunset ${hhmm(sunDay.set)}` : ''}<br />{fmtLen(sunDay.length)} of daylight</div>
       </Tile>
 
-      <Tile icon={Droplets} label="Rain">
+      <Tile icon={Droplets} label="Rain" layer="rain" onOpen={onOpen}>
         <div className="lw-big">{U.precipUnit === 'in' ? U.precip(rain24).toFixed(2) : r1(rain24)}<small>{U.precipUnit}</small></div>
         <div className="lw-mini">in the next 24 hours</div>
         <div className="lw-foot">
@@ -170,25 +182,25 @@ export default function LocationTiles({ model, outside = null }) {
         </div>
       </Tile>
 
-      <Tile icon={Droplets} label="Humidity">
+      <Tile icon={Droplets} label="Humidity" layer="humidity" onOpen={onOpen}>
         <div className="lw-big">{now.rh == null ? '—' : `${Math.round(now.rh)}%`}</div>
         <div className="lw-foot">The dew point is {deg(now.td)} {model.at ? 'then' : 'right now'}{now.rh >= 95 ? ' and the air is close to saturated.' : now.rh <= 45 ? ', fairly dry air.' : '.'}</div>
       </Tile>
 
-      <Tile icon={Eye} label="Visibility">
+      <Tile icon={Eye} label="Visibility" layer="fog" onOpen={onOpen}>
         <div className="lw-big">{cur.vis == null ? '—' : r1(cur.vis)}<small>km</small></div>
         <div className="lw-word">{visWord(cur.vis)}</div>
         <div className="lw-foot">{fogSoon ? `Fog likely by ${hhmm(fogSoon.t)}.` : cur.vis != null && cur.vis >= 20 ? 'A clear view all round.' : 'Haze or low cloud is cutting the view.'}</div>
       </Tile>
 
-      <Tile icon={Gauge} label="Pressure">
+      <Tile icon={Gauge} label="Pressure" layer="pressure" onOpen={onOpen}>
         <PressureGauge hpa={now.mslp} trend={trend} />
         <div className="lw-foot" style={{ textAlign: 'center' }}>{trend > 0 ? 'Rising' : trend < 0 ? 'Falling' : 'Steady'} over the next three hours</div>
       </Tile>
 
       {/* The total is now's (satellite and airports, in the analysis); the layers are the UKV's hour,
           labelled so: they used to sit under the total unexplained, and could disagree with it. */}
-      <Tile icon={Cloud} label="Cloud cover">
+      <Tile icon={Cloud} label="Cloud cover" layer="cloud" onOpen={onOpen}>
         <div className="lw-big">{now.tcc == null ? '—' : `${Math.round(now.tcc)}%`}</div>
         <div className="lw-word">{now.tcc == null ? '' : condLabel(now.tcc < 12 ? 'clear' : now.tcc < 35 ? 'mostlyClear' : now.tcc < 62 ? 'partly' : now.tcc < 85 ? 'mostlyCloudy' : now.tcc < 96 ? 'cloudy' : 'overcast', now.isDay)}</div>
         <div className="lw-mini" style={{ marginTop: 6 }}>{model.analysis?.tcc != null ? 'Now, by satellite and airport reports. Layers, UKV forecast:' : 'Layers, UKV forecast:'}</div>
@@ -205,7 +217,7 @@ export default function LocationTiles({ model, outside = null }) {
       </Tile>
 
       {novaPeak ? (
-        <Tile icon={CloudLightning} label="Thunder">
+        <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
           <div className="lw-big" style={novaLv ? { color: novaLv.colour } : undefined}>{Math.round(novaPeak.p)}<small>%</small></div>
           <div className="lw-mini">highest thunderstorm risk, next 24 h · TCM NOVA</div>
           <div className="lw-foot">
@@ -213,14 +225,14 @@ export default function LocationTiles({ model, outside = null }) {
           </div>
         </Tile>
       ) : (
-        <Tile icon={CloudLightning} label="Thunder">
+        <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
           <div className="lw-big">{thunder}<small>%</small></div>
           <div className="lw-mini">chance of lightning within 16 km, next 24 h</div>
           <div className="lw-foot">{thunder >= 30 ? 'Thunderstorms are possible.' : cape >= 300 ? 'Some storm fuel in the air, but storms are unlikely.' : 'No thunderstorms expected.'} Storm fuel (CAPE) up to {Math.round(cape)} J/kg.</div>
         </Tile>
       )}
 
-      <Tile icon={Snowflake} label="Snow & ice">
+      <Tile icon={Snowflake} label="Snow & ice" layer="snow" onOpen={onOpen}>
         {/* the freezing level as it reads here: the ground itself while the air at the ground is at or
             below freezing (ukvLocation.js freezeLevel), with any milder air above it said in words */}
         <div className="lw-big">{now.freeze == null ? '—' : Math.round(now.freeze / 10) * 10}<small>m</small></div>
@@ -238,13 +250,13 @@ export default function LocationTiles({ model, outside = null }) {
         <div className="lw-foot" style={{ textAlign: 'center' }}>{Math.round(moon.lit * 100)}% lit</div>
       </Tile>
 
-      <Tile icon={SunMedium} label="Sunshine">
+      <Tile icon={SunMedium} label="Sunshine" layer="sun" onOpen={onOpen}>
         <div className="lw-big">{Math.round(cur.sw ?? 0)}<small>W/m²</small></div>
         <div className="lw-mini">solar power at the ground {model.at ? 'then' : 'now'}</div>
         <div className="lw-foot">{swPeak && swPeak.sw > 20 ? `Strongest around ${hhmm(swPeak.t)} at ${Math.round(swPeak.sw)} W/m².` : 'Little sunshine left today.'}</div>
       </Tile>
 
-      <Tile icon={History} label="Today so far">
+      <Tile icon={History} label="Today so far" layer="overview" onOpen={onOpen}>
         {obs ? (
           <div style={{ display: 'grid', gap: 6, fontSize: 14 }}>
             {[['High', deg(obs.t2_max)], ['Low', deg(obs.t2_min)], ['Rain', obs.precip_total == null ? '—' : U.fmtRain(obs.precip_total)], ['Max gust', obs.gust10_max == null ? '—' : U.fmtWind(obs.gust10_max)]].map(([l, v]) => (

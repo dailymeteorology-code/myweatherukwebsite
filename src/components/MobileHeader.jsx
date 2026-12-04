@@ -1,23 +1,20 @@
 import React from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { useLogo } from '@/components/MobileHeaderLogo';
 import BannerMarks from '@/components/nav/BannerMarks';
+import { useBack } from '@/lib/appBack';
 
-/* the app's tabs' first pages have no Back (17 Nov 2026) */
-const ROOT_PATHS = new Set(['/', '/Home', '/ModelData', '/TCMOutlooks', '/Warnings', '/Settings', '/More', '/Hub', '/Lightning', '/WeatherPatterns', '/AdminSettings', '/News']);
+/* The app's tabs' first pages have no Back (17 Nov 2026). Only those: Settings, Lightning, Weather Patterns, News and
+   the admin pages are opened from More, and had no way back to it (4 Dec 2026, "back buttons ... dont work"). */
+const ROOT_PATHS = new Set(['/', '/Home', '/ModelData', '/TCMOutlooks', '/Warnings', '/Radar', '/More']);
 
 export default function MobileHeader({ siteSettings }) {
   const location = useLocation();
-  const navigate = useNavigate();
+  const handleBack = useBack();                 // the page before in this tab, else the tab's first page (lib/appBack.js)
   const isRoot = ROOT_PATHS.has(location.pathname);
   const fallbackLogo = useLogo();
   const logoUrl = siteSettings?.logo_url || fallbackLogo;
-
-  const handleBack = () => {
-    if (window.history.length > 1) navigate(-1);else
-    navigate('/');
-  };
 
   return (
     <header

@@ -7,7 +7,9 @@
    points; temperature stays hourly. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/components/useUnits';
-import { ChartSpline } from 'lucide-react';
+import {
+  ChartSpline, ChevronDown, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
+} from 'lucide-react';
 import { isWet, compass, condLabel, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
@@ -97,9 +99,45 @@ function niceStep(raw) {
    different data layers, with the normal being the weather symbols up top with the temperature in a smooth
    graph below it"). Overview first; fog is a layer of its own (the user: "have it as a layer in day to day"). */
 const METRICS = [
-  ['overview', 'Overview'], ['rain', 'Rain'], ['wind', 'Wind'], ['temp', 'Feels like'], ['fog', 'Fog'], ['cloud', 'Cloud'], ['humidity', 'Humidity'],
-  ['pressure', 'Pressure'], ['sun', 'Sun & UV'], ['thunder', 'Thunder'], ['snow', 'Snow & ice'],
+  ['overview', 'Overview', ChartSpline], ['rain', 'Rain', CloudRain], ['wind', 'Wind', Wind], ['temp', 'Feels like', Thermometer], ['fog', 'Fog', CloudFog],
+  ['cloud', 'Cloud', Cloud], ['humidity', 'Humidity', Droplets], ['pressure', 'Pressure', Gauge], ['sun', 'Sun & UV', Sun],
+  ['thunder', 'Thunder', CloudLightning], ['snow', 'Snow & ice', Snowflake],
 ];
+
+/* What the chart shows, chosen from a drop-down menu (4 Dec 2026, the user: "make it a drop down menu to select the
+   variable"): it was a row of eleven chips that ran off the side of a phone. One button names what is on show;
+   pressing it lists them all, the one on show ticked. A press outside, or Escape, puts the list away (Escape
+   then stops there, so it does not also close the day view). */
+function LayerMenu({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('pointerdown', away);
+    window.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  const cur = METRICS.find(([k]) => k === value) || METRICS[0];
+  const Now = cur[2];
+  return (
+    <div className="lw-pick" ref={box}>
+      <button type="button" className="lw-pick-btn" aria-haspopup="listbox" aria-expanded={open} aria-label="What to show" onClick={() => setOpen((o) => !o)}>
+        <Now size={16} aria-hidden="true" /><b>{cur[1]}</b><ChevronDown size={16} className="lw-pick-chev" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="lw-pick-list" role="listbox" aria-label="What to show">
+          {METRICS.map(([k, l, Icon]) => (
+            <button key={k} type="button" role="option" aria-selected={k === value} className="lw-pick-item" onClick={() => { onChange(k); setOpen(false); }}>
+              <Icon size={16} aria-hidden="true" /><span>{l}</span>{k === value && <Check size={15} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 const ICON = 30;                                         // a weather symbol in the overview's band
 
 const STEP = 15 * 60e3;                                  // the arrow keys move a quarter of an hour
@@ -529,9 +567,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
           {model.days.map((d, i) => <button key={d.day} type="button" className="lw-chip" aria-pressed={i === dayIdx} onClick={() => onDay(i)}>{d.label}</button>)}
         </div>
       )}
-      <div className={`lw-chips${bare ? ' lw-layers' : ' is-wrap'}`} role="group" aria-label="What to show" style={{ marginBottom: 10 }}>
-        {METRICS.map(([k, l]) => <button key={k} type="button" className="lw-chip" aria-pressed={metric === k} onClick={() => setMetric(k)}>{l}</button>)}
-      </div>
+      <LayerMenu value={metric} onChange={setMetric} />
       <div ref={wrap}>
         {plot && <Plot key={`${metric}${day.day}`} width={width} x0={x0} x1={x1} nowMs={nowMs} range={range} {...plot} />}
       </div>

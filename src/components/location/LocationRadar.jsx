@@ -19,17 +19,23 @@
    a glass bar along the foot of the map; the key is a small panel that can be put away; lightning is a round
    button with a bolt on it; and a button opens the map over the whole screen, where it can be dragged and
    zoomed freely. Full screen moves the radar's own element to the end of the page and back (the cards it
-   lives in blur what is behind them, and such a card holds a fixed layer inside itself). */
+   lives in blur what is behind them, and such a card holds a fixed layer inside itself).
+
+   4 Dec 2026 (the user: "the exit full screen button doesnt work"): the element went to the end of the
+   document, outside the app's own root, where none of its buttons could be pressed (React hears presses at
+   the root). It now goes to the end of the root; the phone's or the browser's Back leaves full screen too;
+   and the key is a third of the size. */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Pause, Play, Zap, Maximize2, Minimize2, List, X } from 'lucide-react';
+import { Pause, Play, Zap, Maximize2, Minimize2, List } from 'lucide-react';
 import {
   laeaInverse, mercHeight, paintRadarCrop, parseRadarCrop, radarBox, radarCropMapping, radarStamp, UK_RADAR_VIEW,
 } from '@/lib/ukRadar';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES } from '@/lib/modelViewer';
 import { hhmm } from '@/lib/ukvLocation';
 import { useSectionActive } from '@/components/app/sectionActive';
+import { useBackCloses } from '@/lib/appBack';
 import './location.css';
 
 const VIEWS = {
@@ -48,9 +54,10 @@ const BASEMAP = {
   light: [`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, `${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`],
 };
 
-/* the key: each kind's colours at these rates (mm/h), light to heavy */
+/* the key: each kind's colours at these rates (mm/h), light to heavy, as one small bar */
 const rgb = (c) => (c ? `rgb(${c[0]},${c[1]},${c[2]})` : 'transparent');
-const STRENGTHS = [0.1, 0.4, 1, 2, 4, 8];
+const STRENGTHS = [0.1, 0.4, 1, 2, 4, 8, 16, 32];
+const bar = (colours) => `linear-gradient(90deg, ${colours.join(', ')})`;
 
 const pinIcon = L.divIcon({ className: 'lw-pin', html: '<span class="lw-pin-dot"></span><span class="lw-pin-ring"></span>', iconSize: [22, 22], iconAnchor: [11, 11] });
 
@@ -114,7 +121,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     if (!full || !node || !node.parentNode) return undefined;
     const place = document.createComment('radar');
     node.parentNode.insertBefore(place, node);
-    document.body.appendChild(node);
+    (document.getElementById('root') || document.body).appendChild(node);
     document.documentElement.classList.add('lw-radar-full');
     const touch = L.Browser.mobile;
     if (m) { m.dragging.enable(); m.scrollWheelZoom.enable(); m.setMinZoom(Math.max(4, V.minZoom - 1)); m.setMaxZoom(V.maxZoom + 1); m.invalidateSize({ animate: false }); }
@@ -134,6 +141,8 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [full]);
+
+  useBackCloses(full, () => setFull(false));
 
   /* the base map, dark or light, and swapped whole when the page's theme changes. Not setUrl():
      its redraw asks for tiles at the map's fractional zoom ("tile/5.5/…"), which the tile server
@@ -330,18 +339,17 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
           </div>
-          {/* the key: a panel of its own on the map, put away with its cross or the key button */}
+          {/* the key: one small strip on the map, a bar for each kind from light (left) to heavy (right); the key
+              button puts it away (4 Dec 2026, the user: "way too big": it was a row of six blocks for each kind) */}
           {keyOpen && (
-            <div className="lw-radar-key is-float">
-              <button type="button" className="lw-radar-key-x" onClick={toggleKey} aria-label="Hide the key"><X size={13} /></button>
+            <div className="lw-radar-key is-float" role="group" aria-label="Key">
               {KIND_ORDER.map((k) => (
                 <span key={k} className="lw-kind">
+                  <i style={{ background: bar(STRENGTHS.map((r) => rgb(familyColour(k, r)))) }} />
                   <b>{RADAR_FAMILIES[k].name}</b>
-                  {STRENGTHS.map((r) => <i key={r} style={{ background: rgb(familyColour(k, r)) }} title={`${RADAR_FAMILIES[k].name}, ${r} mm/h`} />)}
                 </span>
               ))}
-              <span className="lw-kind-note">light → heavy</span>
-              {bolts && <span className="lw-kind lw-kind-bolt"><b>Lightning</b>{AGE.slice(0, 4).map(([m, c]) => <i key={m} style={{ background: c }} title={`${m} minutes ago or more`} />)}<em>new → 3 h old</em></span>}
+              {bolts && <span className="lw-kind"><i style={{ background: bar(AGE.map(([, c]) => c)) }} /><b>Lightning</b></span>}
             </div>
           )}
           {/* the timeline, floating along the foot of the map */}

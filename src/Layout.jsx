@@ -5,6 +5,7 @@ import FirstVisitNotices from '@/components/app/FirstVisitNotices';
 import SiteNav from '@/components/nav/SiteNav';
 import MobileHeader from '@/components/MobileHeader';
 import { useTheme } from '@/components/ThemeContext';
+import { useTrail } from '@/lib/appBack';
 
 
 
@@ -12,6 +13,7 @@ import { useTheme } from '@/components/ThemeContext';
 function LayoutContent({ children, currentPageName }) {
   const { isDark } = useTheme();
   const location = useLocation();
+  useTrail();                                   // which page each step of this visit's history holds, for Back (lib/appBack.js)
   const [userRole, setUserRole] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
