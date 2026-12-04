@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.76.000 | 2026-12-04 | Update | — | Launch lock: until Sunday 6 December 7 pm the site shows a countdown, an energy core and a new teaser every three hours to everyone but the admin | — |
+| 5.76.001 | 2026-12-04 | Patch | — | Fix: forecast notifications reach iPhones (Apple refused the notification topic) | — |
+| 5.76.000 | 2026-12-04 | Update | b3fa62b | Launch lock: until Sunday 6 December 7 pm the site shows a countdown, an energy core and a new teaser every three hours to everyone but the admin | — |
 | 5.75.000 | 2026-12-04 | Update | fa9200a | Notifications on computers and phones: your forecast at the times you choose, rain/sleet/snow starting, stopping or coming back, lightning nearby with a map of your circle, Met Office warnings for your spot; quiet hours; admin test sender | — |
 | 5.74.000 | 2026-12-04 | Update | 938900b | MWUK Mix is now MWUK SHORT (its pictures say so too); MWUK and MWUK SHORT have their main layers made ahead on the server so they open quickly; the Weather Patterns run works again on the server | — |
 | 5.73.001 | 2026-12-03 | Patch | 7e5506f | A Google sign-in that fails now says so on the sign-in page, instead of quietly leaving you signed out | — |

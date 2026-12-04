@@ -100,6 +100,11 @@ export function encrypt(sub, text) {
   return Buffer.concat([head, asPub, sealed]);
 }
 
+/** The Topic header for a name of ours ("daily-morning", "lightning"...). Apple's push service only takes a topic
+    that is real URL-safe base64 (it refused "daily-morning" with BadWebPushTopic on 4 Dec 2026), so the name is
+    hashed into 32 such characters: the same name always gives the same topic, which is all a topic is for. */
+export const pushTopic = (name) => crypto.createHash('sha256').update(String(name)).digest('base64url').slice(0, 32);
+
 /** Send one notification. { ok, gone (the browser unsubscribed: forget it), status, detail } */
 export async function sendWebPush(keys, sub, data, { ttl = 3600, urgency = 'normal', topic = null, subject } = {}) {
   if (!validEndpoint(sub?.endpoint)) return { ok: false, gone: true, status: 0, detail: 'not a push service address' };
@@ -109,11 +114,19 @@ export async function sendWebPush(keys, sub, data, { ttl = 3600, urgency = 'norm
     TTL: String(Math.max(0, Math.round(ttl))), Urgency: urgency,
     Authorization: vapidHeader(keys, sub.endpoint, subject || 'https://myweatheruk.com'),
   };
-  if (topic) headers.Topic = String(topic).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  if (topic) headers.Topic = pushTopic(topic);
   try {
-    const r = await fetch(sub.endpoint, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(15000) });
+    const post = () => fetch(sub.endpoint, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(15000) });
+    let r = await post();
+    let detail = r.status >= 200 && r.status < 300 ? '' : (await r.text().catch(() => '')).slice(0, 200);
+    /* a push service that will not take the topic: the notification matters more than replacing an older one */
+    if (r.status === 400 && headers.Topic && /topic/i.test(detail)) {
+      delete headers.Topic;
+      r = await post();
+      detail = r.status >= 200 && r.status < 300 ? '' : (await r.text().catch(() => '')).slice(0, 200);
+    }
     const ok = r.status >= 200 && r.status < 300;
-    return { ok, gone: r.status === 404 || r.status === 410, status: r.status, detail: ok ? '' : (await r.text().catch(() => '')).slice(0, 200) };
+    return { ok, gone: r.status === 404 || r.status === 410, status: r.status, detail };
   } catch (e) {
     return { ok: false, gone: false, status: 0, detail: e.message };
   }
