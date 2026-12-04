@@ -1760,7 +1760,7 @@ SOURCES = {
     'gefs_aer': 'NOAA GEFS-Aerosols 0.25°: dust, smoke, sea salt and fine particles — AWS open data (noaa-gefs-pds, chem)',
     'icon': 'DWD ICON-EU 0.0625° (6.5 km) — Source: Deutscher Wetterdienst (DWD open data, opendata.dwd.de)',
     'icon_europe': 'DWD ICON-EU 0.0625° (6.5 km), its whole area — Source: Deutscher Wetterdienst (DWD open data, opendata.dwd.de)',
-    'mix': 'MWUK Mix: MyWeatherUK blend of the Met Office UKV 2 km (AWS) and DWD ICON-EU 6.5 km (Deutscher Wetterdienst), on the UKV grid',
+    'mix': 'MWUK SHORT: MyWeatherUK blend of the Met Office UKV 2 km (AWS) and DWD ICON-EU 6.5 km (Deutscher Wetterdienst), on the UKV grid',
     **SOURCES_MORE,
 }
 # MWUK Consensus (mdata/consensus.py, 16 Nov 2026): the middle of nine models, on the UKV's grid

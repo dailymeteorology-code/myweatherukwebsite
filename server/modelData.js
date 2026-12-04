@@ -563,8 +563,11 @@ function refreshCatalog() {
          the default); all of it; the much-used and popular layers and MWUK's own; the much-used only; or nothing */
       for (const m of WARM === 'off' ? [] : cat?.models || []) {
         if (MIRRORED.has(m.id) || (NO_WARM.has(m.id) && !(OWN_WARM[m.id] && WARM !== 'prefetch'))) continue;
-        /* 'core': the UKV, ECMWF and GFS only (and the ECMWF ENS mean's two layers, a five-minute wait otherwise) */
-        if (WARM === 'core' && !CORE_MODELS.has(m.id) && !WARM_ONLY[m.id]) continue;
+        /* 'core': the UKV, ECMWF and GFS only (and the ECMWF ENS mean's two layers, a five-minute wait otherwise),
+           and MWUK's own two models' main layers (OWN_WARM). 4 Dec 2026, the user: MWUK "is taking extremely long
+           times to load anything": under 'core' it was never made ahead, so its first open of a layer waited for
+           nine members' whole runs of it, most of them fetched and made right then on the server's two cores. */
+        if (WARM === 'core' && !CORE_MODELS.has(m.id) && !WARM_ONLY[m.id] && !OWN_WARM[m.id]) continue;
         const r = m.runs?.length ? defaultRun(m) : null;
         if (!r) continue;
         const tag = r.run.replace(/[-:]/g, '').replace(/\+0000$/, 'Z').slice(0, 13) + 'Z';

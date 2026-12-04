@@ -620,7 +620,7 @@ const londonAt = (day, hour) => {
   return guess - off * 36e5;
 };
 const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
-const SOURCE_NAMES = { mix: 'MWUK Mix', mo_global: 'Met Office Global', ukv: 'Met Office UKV' };
+const SOURCE_NAMES = { mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV' };
 export const sourceName = (m) => SOURCE_NAMES[m] || m;
 
 function skyCond(list) {

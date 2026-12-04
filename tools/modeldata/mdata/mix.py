@@ -106,7 +106,7 @@ def matched(a, b, w):
 
 
 class MixModel:
-    id, label, res_km = 'mix', 'MWUK Mix (UKV + ICON-EU)', 2.0
+    id, label, res_km = 'mix', 'MWUK SHORT', 2.0              # 4 Dec 2026: was 'MWUK Mix (UKV + ICON-EU)'
     variables = BLEND + ['ptype', 'wx', 'fog_vis', 'gust_peak', 'snow_acc', 'snow_cond']
 
     def __init__(self):

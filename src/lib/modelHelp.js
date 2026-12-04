@@ -15,7 +15,7 @@ export const MODEL_ABOUT = {
   frost: 'MWUK FROST, MyWeatherUK’s own snow model: the chance of snow and how much could settle, on the UKV’s 2 km map.',
   icon: 'DWD’s ICON-EU from Germany, in 6.5 km squares, shown on the UK’s 2 km map. Hourly to three days, then every three hours to five.',
   icon_europe: 'The same DWD ICON-EU over the whole of Europe, North Africa and the eastern Atlantic.',
-  mix: 'The MWUK Mix: MyWeatherUK’s blend of the Met Office UKV and DWD ICON-EU, leaning on the UKV at first. Steadier than either model on its own.',
+  mix: 'MWUK SHORT: MyWeatherUK’s short-range model, three days ahead. A blend of the Met Office UKV and DWD ICON-EU, leaning on the UKV at first, so it is steadier than either model on its own.',
   aigfs: 'NOAA’s AI version of the GFS. It covers the whole world at 0.25°, every six hours to 16 days.',
   gdps: 'Environment and Climate Change Canada’s global model (GDPS), in 15 km squares to ten days.',
   meps: 'MET Norway’s HARMONIE-AROME (MEPS), in 2.5 km squares over Scandinavia, the Baltic, the North Sea and the east of Britain, hourly to 66 hours.',
