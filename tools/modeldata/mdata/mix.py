@@ -52,6 +52,8 @@ BLEND = ['precip_rate', 'rain_rate', 'precip_total', 'snow_rate', 'snow_total', 
          'z850', 'z500', 'thick', 'rh850', 'rh700', 'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'sw_down']
 MATCHED = {'precip_rate', 'rain_rate', 'snow_rate'}
 SOURCES = ('ukv', 'icon')
+# the UKV's alone: ICON-EU's visibility is no longer published (DWD's new open data, 3 Dec 2026)
+UKV_ONLY = {'vis'}
 _LOCK = threading.Lock()
 _POOL = ThreadPoolExecutor(24, thread_name_prefix='mix-source')    # source layers being made here, all at once
 _JOBS = {}                                                          # (model, run iso, var) -> its Future
@@ -147,6 +149,8 @@ class MixModel:
             return snow_cond_inputs(MODELS[src].variables)
         if var == 'frz' and src == 'icon':
             return ['frz', 'orog']
+        if src == 'icon' and var in UKV_ONLY:
+            return []
         return ['wind10', 'wdir10'] if var == 'wdir10' else [var]
 
     def prepare(self, run, var, first=None):
@@ -238,6 +242,8 @@ class MixModel:
             s_i = snow_cond_score({v: self._frame('icon', i_run, v, li) for v in self.inputs(var, 'icon')}, DX / 1000.0)
             return snow_cond_steps(matched(s_u, s_i, w))
         a = self._frame('ukv', u_run, var, lu)
+        if var in UKV_ONLY:
+            return np.asarray(a, np.float32)
         b = self._frame('icon', i_run, var, li)
         if var in ('precip_total', 'snow_total'):            # ICON's totals run from its own start, earlier: from the Mix's
             l0 = (u_run - i_run).total_seconds() / 3600

@@ -15,7 +15,6 @@ UKV IS the display grid and is never resampled.
 """
 from __future__ import annotations
 
-import bz2
 import concurrent.futures as cf
 import io
 import os
@@ -30,6 +29,7 @@ import numpy as np
 from .common import DATA, NC_LOCK, NX, NY, X0, DX, RUN_WINDOW_H, _replace, recent_runs, regular_frac, smooth_sample
 
 from nova.io_aws import decode_grib, ecmwf_index, exists, fetch_ranges, get, open_nc   # noqa: E402
+from nova.io_aws import _codes as _GRIB_LOCK                                           # noqa: E402  (ecCodes: one thread at a time)
 
 MPH = 2.236936
 
@@ -1366,11 +1366,12 @@ class GEFSAerosol(GFS):
 
 # ── DWD ICON-EU (6.5 km) ─────────────────────────────────────────────────────────────────
 # From DWD's own open-data server (not AWS, which does not carry ICON; the user's rule for such
-# models is "anything except Open-Meteo"). One field a file, bz2-compressed GRIB2 (CCSDS packing)
-# on a regular 0.0625° grid: 1377 x 657 cells from 23.5 W to 62.5 E (the first longitude is given
-# as 336.5) and from 29.5 N to 70.5 N, rows south to north. Runs every 3 hours: 00/06/12/18Z hourly
-# to T+78 and 3-hourly to T+120, the others hourly to T+30 then 36/42/48. DWD keeps only the newest
-# run of each hour, so about 24 h of runs. A file is the whole of Europe (about 1 MB), so no part of
+# models is "anything except Open-Meteo"). One field a file (GRIB2, CCSDS packing; how it is laid
+# out now is under "DWD's new layout" below). This reader works on a regular 0.0625° grid: 1377 x 657
+# cells from 23.5 W to 62.5 E (the first longitude is 336.5) and from 29.5 N to 70.5 N, rows south to
+# north. Runs every 3 hours: 00/06/12/18Z hourly to T+78 and 3-hourly to T+120, the others hourly to
+# T+51 (to T+30 then 36/42/48 before 3 Dec 2026). DWD keeps about a day of runs. A file is the whole
+# of Europe (about 1 MB), so no part of
 # it can be read alone: every file fetched is kept on D: (icon_raw, pruned by catalog.py) and the
 # other layers made from the same fields read it from there.
 #
@@ -1381,14 +1382,96 @@ class GEFSAerosol(GFS):
 # downwards; CEILING, HBAS_CON, HTOP_CON, HTOP_DC, HZEROCL and SNOWLMT are above sea level (CEILING
 # sits ~150 m over the model's own hills under low cloud); MH is above the ground. Sentinels:
 # -500 no convective cloud, CIN -999.9 no parcel, SNOWLMT 9999 none, CEILING ~16-20 km no ceiling.
-DWD_ICON = 'https://opendata.dwd.de/weather/nwp/icon-eu/grib'
+#
+# DWD's new layout (found 4 Dec 2026: ICON-EU had stood still on the site since the 3 Dec 03Z run, and
+# MWUK SHORT with it). The old folders (/weather/nwp/icon-eu/grib/<HH>/<field>/...regular-lat-lon...bz2)
+# are gone. A field is now at
+#   /weather/nwp/v1/m/icon-eu/p/<FIELD>/r/<YYYY-MM-DD>T<HH>:00/s/PT<hhh>H00M.grib2
+# with a level between the field and r/: lvt1/100/lv1/<Pa> for a pressure level (85000),
+# lvt1/106/lv1/<m> for a soil depth (0.02). Fixed fields (HSURF, FR_LAND) are a run's PT000H00M. Files
+# are plain GRIB2 (no bz2), and no longer on DWD's regular grid: one value for each of the model's own
+# 768,608 triangles ('unstructured_grid'), whose centres are the fields CLAT and CLON. Each is put
+# back on the regular 0.0625 degree grid the rest of this reader works on by taking, for every cell of
+# that grid, the triangle whose centre is nearest (_icon_regular), so nothing downstream changed.
+DWD_ICON = 'https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p'
 ICON_NI, ICON_NJ, ICON_LAT0, ICON_LON0, ICON_D = 1377, 657, 29.5, 336.5, 0.0625
 ICON_RAW = DATA / 'icon_raw'
 _ICON_LIST = {'at': 0.0, 'runs': None}
 _ICON_LIST_LOCK = threading.Lock()
 _MONTHS = {m: i + 1 for i, m in enumerate(('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'))}
-_ICON_ROW = re.compile(r'href="icon-eu_europe_regular-lat-lon_single-level_(\d{10})_(\d{3})_T_2M\.grib2\.bz2">[^<]*</a>\s+'
-                       r'(\d{2})-(\w{3})-(\d{4}) (\d{2}):(\d{2}):(\d{2})')
+_ICON_RUN = re.compile(r'href="(\d{4}-\d{2}-\d{2}T\d{2})(?:%3A|:)00/"')
+_ICON_ROW = re.compile(r'href="PT(\d{3})H00M\.grib2">[^<]*</a>\s+(\d{2})-(\w{3})-(\d{4}) (\d{2}):(\d{2}):(\d{2})')
+
+
+def _icon_url(run, step, name, kind='single-level', lev=None):
+    """Where DWD keeps a field: `lev` is hPa for a pressure level and cm for a soil depth."""
+    if kind == 'pressure-level':
+        mid = f'/lvt1/100/lv1/{int(lev) * 100}'
+    elif kind == 'soil-level':
+        mid = f"/lvt1/106/lv1/{'0.0' if not lev else f'{lev / 100:g}'}"
+    else:
+        mid = ''
+    return f'{DWD_ICON}/{name}{mid}/r/{run:%Y-%m-%dT%H}%3A00/s/PT{step:03d}H00M.grib2'
+
+
+def _icon_cells(msg):
+    """A GRIB message's values as they are stored, missing ones as NaN, and the id of the grid they
+    are on (DWD's uuidOfHGrid; '' for a file on a regular grid)."""
+    import eccodes
+    with _GRIB_LOCK:
+        h = eccodes.codes_new_from_message(msg)
+        try:
+            vals = eccodes.codes_get_values(h)
+            if eccodes.codes_is_defined(h, 'missingValue') and eccodes.codes_get(h, 'bitmapPresent'):
+                vals = np.where(vals == eccodes.codes_get(h, 'missingValue'), np.nan, vals)
+            uuid = str(eccodes.codes_get(h, 'uuidOfHGrid')) if eccodes.codes_is_defined(h, 'uuidOfHGrid') else ''
+        finally:
+            eccodes.codes_release(h)
+    return vals.astype(np.float32), uuid
+
+
+_ICON_MAP = {}                      # a triangle grid's id -> for each cell of the regular grid, its nearest triangle (-1: none near)
+_ICON_MAP_LOCK = threading.Lock()
+
+
+def _icon_regular(vals, uuid, centres):
+    """Triangle values onto the regular grid, (657, 1377), rows south to north. `centres` gives the
+    triangles' (lat, lon) in degrees when the map for this grid has not been made yet; made once and
+    kept in icon_raw (about 3 s to make, 3.6 MB)."""
+    with _ICON_MAP_LOCK:
+        idx = _ICON_MAP.get(uuid)
+        if idx is None:
+            f = ICON_RAW / f'regrid_{uuid or "grid"}_{vals.size}.npy'
+            try:
+                idx = np.load(f)
+                if idx.shape != (ICON_NJ * ICON_NI,) or int(idx.max()) >= vals.size:
+                    raise ValueError('not this grid')
+            except Exception:
+                from scipy.spatial import cKDTree
+                clat, clon = centres()
+                if clat.size != vals.size or clon.size != vals.size:
+                    raise ValueError('ICON-EU: the grid of CLAT/CLON is not the field\'s')
+
+                def unit(lat, lon):
+                    la, lo = np.radians(lat.astype(np.float64)), np.radians(lon.astype(np.float64))
+                    return np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1)
+                lat = ICON_LAT0 + ICON_D * np.arange(ICON_NJ)
+                lon = (ICON_LON0 - 360.0) + ICON_D * np.arange(ICON_NI)
+                glon, glat = np.meshgrid(lon, lat)
+                dist, near = cKDTree(unit(clat, clon)).query(unit(glat.ravel(), glon.ravel()), workers=-1)
+                idx = np.where(dist <= 12.0 / 6371.0, near, -1).astype(np.int32)       # no triangle within 12 km: nothing there
+                try:
+                    ICON_RAW.mkdir(parents=True, exist_ok=True)
+                    tmp = f.with_name(f'{f.stem}.{os.getpid()}.tmp.npy')
+                    np.save(tmp, idx)
+                    _replace(tmp, f)
+                except OSError:
+                    pass                                          # not kept: made again by the next process
+            _ICON_MAP[uuid] = idx
+    out = vals[np.maximum(idx, 0)]
+    if (idx < 0).any():
+        out = np.where(idx < 0, np.float32(np.nan), out)
+    return out.reshape(ICON_NJ, ICON_NI).astype(np.float32)
 
 
 def _icon_listing():
@@ -1399,21 +1482,28 @@ def _icon_listing():
         if _ICON_LIST['runs'] is not None and time.time() - _ICON_LIST['at'] < 60:
             return _ICON_LIST['runs']
         now = datetime.now(timezone.utc)
+        try:
+            index = get(f'{DWD_ICON}/T_2M/r/', tries=3, timeout=30).decode('utf-8', 'replace')
+        except Exception as e:
+            raise OSError(f'DWD open data is not answering ({e})') from None
+        names = sorted(set(_ICON_RUN.findall(index)))[-10:]
+        if not names:
+            raise OSError('DWD open data lists no ICON-EU run')
 
-        def page(hh):
+        def page(name):
             try:
-                return get(f'{DWD_ICON}/{hh:02d}/t_2m/', tries=3, timeout=30).decode('utf-8', 'replace')
+                return get(f'{DWD_ICON}/T_2M/r/{name}%3A00/s/', tries=3, timeout=30).decode('utf-8', 'replace')
             except Exception:
                 return ''
         with cf.ThreadPoolExecutor(8) as ex:
-            pages = list(ex.map(page, range(0, 24, 3)))
+            pages = list(ex.map(page, names))
         runs = {}
-        for txt in pages:
+        for name, txt in zip(names, pages):
+            run = datetime.strptime(name, '%Y-%m-%dT%H').replace(tzinfo=timezone.utc)
             for m in _ICON_ROW.finditer(txt):
-                at = datetime(int(m[5]), _MONTHS.get(m[4], 1), int(m[3]), int(m[6]), int(m[7]), int(m[8]), tzinfo=timezone.utc)
+                at = datetime(int(m[4]), _MONTHS.get(m[3], 1), int(m[2]), int(m[5]), int(m[6]), int(m[7]), tzinfo=timezone.utc)
                 if (now - at).total_seconds() >= 120:
-                    run = datetime.strptime(m[1], '%Y%m%d%H').replace(tzinfo=timezone.utc)
-                    runs.setdefault(run, set()).add(int(m[2]))
+                    runs.setdefault(run, set()).add(int(m[1]))
         if not any(pages):
             raise OSError('DWD open data is not answering')
         out = sorted(((r, sorted(s)) for r, s in runs.items() if 0 in s), reverse=True)
@@ -1472,7 +1562,7 @@ class ICON:
         't2': ('T_2M', _K), 'td2': ('TD_2M', _K), 'rh2': ('RELHUM_2M', _SAME), 'q2': ('QV_2M', lambda a: a * 1000.0),
         'tskin': ('T_G', _K), 'mslp': ('PMSL', lambda a: a / 100.0), 'sp': ('PS', lambda a: a / 100.0),
         'gust10': ('VMAX_10M', lambda a: a * MPH), 'tcc': ('CLCT', _SAME), 'lcc': ('CLCL', _SAME), 'mcc': ('CLCM', _SAME),
-        'hcc': ('CLCH', _SAME), 'vis': ('VIS', lambda a: a / 1000.0), 'cape_ml': ('CAPE_ML', lambda a: np.maximum(a, 0)),
+        'hcc': ('CLCH', _SAME), 'cape_ml': ('CAPE_ML', lambda a: np.maximum(a, 0)),
         'cape_con': ('CAPE_CON', lambda a: np.maximum(a, 0)), 'cin_ml': ('CIN_ML', lambda a: np.where(a < -900, np.nan, -np.abs(a))),
         'lpi': ('LPI_CON_MAX', lambda a: np.maximum(a, 0)), 'pw': ('TQV', _SAME), 'cloud_water': ('TQC', _SAME),
         'cloud_ice': ('TQI', _SAME), 'col_rain': ('TQR', _SAME), 'col_snow': ('TQS', _SAME), 'hpbl': ('MH', _SAME),
@@ -1501,11 +1591,13 @@ class ICON:
     # soil temperature levels (cm) and moisture layers: key -> (layer tops, total depth in m)
     SOIL_T = {'soil_t': 2, 'soil_t18': 18, 'soil_t54': 54, 'soil_t162': 162}
     SOIL_M = {'soil_m': ((0, 1, 3), 0.09), 'soil_m27': ((9,), 0.18), 'soil_m81': ((27,), 0.54)}
+    # (no visibility since 3 Dec 2026: DWD's new open data does not carry ICON-EU's VIS, so the layer and its
+    # fog map are gone here, and the MWUK SHORT's visibility is the UKV's alone: mix.py)
     variables = [
         'precip_rate', 'rain_rate', 'conv_rain', 'precip_total', 'conv_total', 'ptype', 'col_rain', 'runoff_total',
         't2', 't2max6', 't2min6', 'td2', 'rh2', 'q2', 'tskin', 'feels', 'windchill',
         'wind10', 'wdir10', 'gust10', 'gust_peak', 'mslp', 'sp',
-        'tcc', 'lcc', 'mcc', 'hcc', 'cloud850', 'cloud700', 'cloud500', 'cloud300', 'cloud_base', 'vis', 'fog_vis', 'cloud_water',
+        'tcc', 'lcc', 'mcc', 'hcc', 'cloud850', 'cloud700', 'cloud500', 'cloud300', 'cloud_base', 'cloud_water',
         'cloud_ice', 'sim_ir', 'sim_wv', 'wx',
         'cape_ml', 'cape_con', 'cin_ml', 'li', 'kindex', 'lpi', 'conv_base', 'conv_top', 'thermal_top', 'pw', 'hpbl',
         'snow_rate', 'frozen_pct', 'snow_total', 'snow_acc', 'snow_depth', 'snow_swe', 'snow_line', 'frz', 'col_snow',
@@ -1521,7 +1613,7 @@ class ICON:
         self._inflight = {}
 
     def schedule(self, run):
-        return list(range(0, 79)) + list(range(81, 121, 3)) if run.hour % 6 == 0 else list(range(0, 31)) + [36, 42, 48]
+        return list(range(0, 79)) + list(range(81, 121, 3)) if run.hour % 6 == 0 else list(range(0, 52))
 
     def runs(self, n=None):
         out = []
@@ -1537,12 +1629,11 @@ class ICON:
         file at once share one download."""
         if kind == 'time-invariant':
             p = ICON_RAW / f'static_{name}.grib2'                 # the model's hills and land never change
-            url = f'{DWD_ICON}/{run:%H}/{name.lower()}/icon-eu_europe_regular-lat-lon_time-invariant_{run:%Y%m%d%H}_{name}.grib2.bz2'
+            url = _icon_url(run, 0, name)
         else:
             lv = f'{lev}_' if lev is not None else ''
             p = ICON_RAW / f'{run:%Y%m%d%H}' / f'{kind}_{step:03d}_{lv}{name}.grib2'
-            url = (f'{DWD_ICON}/{run:%H}/{name.lower()}/icon-eu_europe_regular-lat-lon_{kind}_'
-                   f'{run:%Y%m%d%H}_{step:03d}_{lv}{name}.grib2.bz2')
+            url = _icon_url(run, step, name, kind, lev)
         try:
             return p.read_bytes()
         except OSError:
@@ -1559,7 +1650,7 @@ class ICON:
             except OSError:
                 pass                                              # that fetch failed: try again here
         try:
-            blob = bz2.decompress(get(url, tries=4, timeout=120))
+            blob = get(url, tries=4, timeout=120)
             try:
                 p.parent.mkdir(parents=True, exist_ok=True)
                 tmp = p.with_name(f'{p.name}.{os.getpid()}.{threading.get_ident()}.tmp')
@@ -1576,10 +1667,11 @@ class ICON:
 
     def _native(self, run, step, name, kind='single-level', lev=None):
         """A field on ICON's own grid, (657, 1377) float32, rows south to north."""
-        a, meta = decode_grib(self._msg(run, step, name, kind, lev))
-        if a.shape != (ICON_NJ, ICON_NI):
-            raise ValueError(f'ICON-EU {name}: unexpected grid {a.shape}')
-        return a
+        vals, uuid = _icon_cells(self._msg(run, step, name, kind, lev))
+        if vals.size == ICON_NJ * ICON_NI:                        # a file kept from before 3 Dec 2026: DWD's own regular grid
+            return vals.reshape(ICON_NJ, ICON_NI)
+        return _icon_regular(vals, uuid, lambda: (_icon_cells(self._msg(run, 0, 'CLAT', 'time-invariant'))[0],
+                                                  _icon_cells(self._msg(run, 0, 'CLON', 'time-invariant'))[0]))
 
     def _const(self, run, name):
         """A time-invariant field (HSURF the model's ground height, FR_LAND its land share): any run's."""
