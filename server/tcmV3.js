@@ -22,6 +22,12 @@ let state = { last: null, error: null, run: null };
 
 const assets = () => releaseAssets('tcm-v3');
 
+/* the run kept on disk: after a restart nothing has been synced yet, and the status (and the Status
+   page, which read it as "no forecast") must still say which run the site holds */
+function diskRun() {
+  try { return JSON.parse(fs.readFileSync(path.join(DIR, 'latest.json'), 'utf8')).run || null; } catch { return null; }
+}
+
 async function download(a) {
   const r = await fetch(a.browser_download_url, { headers: { 'User-Agent': 'MyWeatherUK-TCM-V3' } });
   if (!r.ok) throw new Error(`${a.name}: ${r.status}`);
@@ -62,6 +68,7 @@ export async function syncTcmV3() {
 }
 
 export function mountTcmV3(app, { sync = true } = {}) {
+  if (!state.run) state = { ...state, run: diskRun() };
   app.get('/api/tcm-v3/latest', (req, res) => {
     const f = path.join(DIR, 'latest.json');
     if (!fs.existsSync(f)) return res.status(404).json({ error: 'no TCM V3 AWS run synced yet', sync: state });
