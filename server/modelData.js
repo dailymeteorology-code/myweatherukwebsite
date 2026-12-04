@@ -157,7 +157,9 @@ const WARM_ORDER = ['ukv', 'mix', 'ifs', 'gfs', 'consensus', 'icon_europe', 'aro
 const warmOrder = (model) => { const i = WARM_ORDER.indexOf(model); return model === 'mo_global' ? 99 : i < 0 ? 50 : i; };
 function rankOf(model, run, v, prefetch) {
   const lane = prefetch === true ? 2 : prefetch === 'point' ? 1 : 0;
-  const use = OWN_WARM[model] ? 2 : PREFETCH.includes(v) ? 1 : POPULAR.includes(v) ? 2 : 3;
+  /* MWUK's own two wait for their members' layers anyway: their much-used go with the others' popular, their
+     popular after */
+  const use = OWN_WARM[model] ? (PREFETCH.includes(v) ? 2 : 3) : PREFETCH.includes(v) ? 1 : POPULAR.includes(v) ? 2 : 3;
   const tier = model === WARM_ORDER[0] ? use - 1 : use;
   return [lane, tier, warmOrder(model), -tagMs(run)];
 }
@@ -432,7 +434,7 @@ async function runReady(m, r) {
 async function pickShown(cat) {
   if (WARM === 'off') { shown.clear(); return; }
   for (const m of cat?.models || []) {
-    if (!CORE_MODELS.has(m.id) || !m.runs?.length) continue;
+    if (!(CORE_MODELS.has(m.id) || OWN_WARM[m.id]) || !m.runs?.length) continue;
     const d = defaultRun(m);
     let show = d.run;
     const hk = `${m.id}/${d.run}`;
@@ -487,9 +489,14 @@ const PREFETCH = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'refc',
 /* next, for every model (the ones warmed with PREFETCH only too): the layers most opened after those (the jobs of
    16-17 Nov 2026, the Location page's own aside) */
 const POPULAR = ['ptype', 'wind10', 't850', 'tcc', 'snow_acc', 'wx', 'td2'];
-/* MWUK's own models are made from the other models' layers, so once those are warmed theirs cost no downloads:
-   these few of each, after the members' much-used ones (17 Nov 2026; before, none were ever warmed) */
-const OWN_WARM = { consensus: ['precip_rate', 't2', 'mslp', 'gust10'], mix: ['precip_rate', 't2', 'mslp', 'gust10'] };
+/* MWUK's own two models, MWUK (the consensus) and MWUK SHORT (the mix), are made from the other models' layers.
+   17 Nov 2026: four layers of each were made ahead (before, none). 4 Dec 2026, the user: "make it so both the
+   MWUK models are preloaded": now the same much-used and popular layers as the UKV, ECMWF and GFS (those each
+   has: 12 of the 14), for the run on show, and like those three a new run is held back until its much-used
+   layers are in (pickShown). The members' layers they are made from are fetched and made for them in the
+   background (mdata/consensus.py, mdata/mix.py). */
+const OWN_LAYERS = [...PREFETCH, ...POPULAR];
+const OWN_WARM = { consensus: OWN_LAYERS, mix: OWN_LAYERS };
 
 /* Two lanes, each one job at a time: 'fast' (radar, lightning, the current-conditions analysis)
    and 'sat' (satellite imagery). Satellite catch-up after the PC has slept is long, and in one job
@@ -643,7 +650,7 @@ function refreshCatalog() {
       for (const m of WARM === 'off' ? [] : cat?.models || []) {
         if (MIRRORED.has(m.id) || (NO_WARM.has(m.id) && !(OWN_WARM[m.id] && WARM !== 'prefetch'))) continue;
         /* 'core': the UKV, ECMWF and GFS only (and the ECMWF ENS mean's two layers, a five-minute wait otherwise),
-           and MWUK's own two models' main layers (OWN_WARM). 4 Dec 2026, the user: MWUK "is taking extremely long
+           and MWUK's own two models' much-used and popular layers (OWN_WARM). 4 Dec 2026, the user: MWUK "is taking extremely long
            times to load anything": under 'core' it was never made ahead, so its first open of a layer waited for
            nine members' whole runs of it, most of them fetched and made right then on the server's two cores. */
         if (WARM === 'core' && !CORE_MODELS.has(m.id) && !WARM_ONLY[m.id] && !OWN_WARM[m.id]) continue;

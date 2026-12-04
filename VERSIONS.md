@@ -18,7 +18,8 @@ the site shows it in the bottom corner of every page.
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.79.003 | 2026-12-04 | Patch | — | Status page: TCM V3 no longer shows a false Major Outage after the site restarts | — |
+| 5.79.004 | 2026-12-04 | Patch | — | Model Data: MWUK and MWUK SHORT are made ahead like the UKV, ECMWF and GFS | — |
+| 5.79.003 | 2026-12-04 | Patch | 0b34692 | Status page: TCM V3 no longer shows a false Major Outage after the site restarts | — |
 | 5.79.002 | 2026-12-04 | Patch | 505b1d7 | Every page in Spanish, Polish, Chinese, French and German: 2,200 more pieces of text translated | — |
 | 5.79.001 | 2026-12-04 | Patch | 929fcd9 | ICON-EU and MWUK SHORT update again: DWD moved its open data on 3 Dec | — |
 | 5.79.000 | 2026-12-04 | Update | ba07837 | New Status page (every model, live feed and service: Operational, Degraded Performance or Major Outage, with 30 days of record); MWUK FROST page rebuilt, app-style on phones; Lightning on phones: the map fills the screen and the top says Live or Not live; Graphic Studio now only in Admin; Location Weather: Tomorrow no longer overlaps the forecast; Model Data: ECMWF and GFS layers with missing hours are fetched again, and a new run is shown once its layers are ready | — |
