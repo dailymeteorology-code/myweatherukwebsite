@@ -83,3 +83,50 @@ async function trim(c) {
   const keys = await c.keys();
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_ASSETS))) await c.delete(k);
 }
+
+/* ── notifications (4 Dec 2026): the Notifications page subscribes this worker; the server (server/notify) sends
+   the forecast at the person's times, rain starting and stopping, lightning nearby (with a small map) and Met
+   Office warnings. Tapping one opens the page it is about, in an open MyWeatherUK tab when there is one. */
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { d = { title: 'MyWeatherUK', body: event.data ? event.data.text() : '' }; }
+  const opts = {
+    body: d.body || '',
+    icon: '/logo.png',
+    badge: '/logo.png',
+    tag: d.kind === 'daily' ? `mwuk-daily-${d.title || ''}` : `mwuk-${d.kind || 'note'}`,
+    renotify: d.kind === 'lightning' || d.kind === 'precip' || d.kind === 'warning',
+    timestamp: d.t || Date.now(),
+    data: { url: d.url || '/' },
+  };
+  if (d.image) opts.image = d.image;
+  event.waitUntil(self.registration.showNotification(d.title || 'MyWeatherUK', opts));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const tab = tabs.find((c) => new URL(c.url).origin === self.location.origin);
+    if (tab) {
+      await tab.focus();
+      if ('navigate' in tab) return tab.navigate(url.href).catch(() => self.clients.openWindow(url.href));
+      return undefined;
+    }
+    return self.clients.openWindow(url.href);
+  })());
+});
+
+/* the browser renewed its push address: tell the site, so notifications keep coming */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const old = event.oldSubscription;
+      const key = old?.options?.applicationServerKey;
+      const sub = event.newSubscription || (key ? await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }) : null);
+      if (sub) await fetch('/api/notify/renew', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ old: old?.endpoint || null, subscription: sub.toJSON() }), credentials: 'include' });
+    } catch { /* the page re-subscribes on the next visit */ }
+  })());
+});

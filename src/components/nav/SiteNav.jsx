@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, MapPin, Database, CloudLightning, Layers, Zap, LayoutGrid, AlertTriangle,
   Archive, BarChart3, Target,
-  Newspaper, Settings as SettingsIcon, ShieldAlert,
+  Newspaper, Settings as SettingsIcon, ShieldAlert, Bell,
   ChevronDown, Menu, X, Radar, Sun, Moon, Snowflake,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
@@ -95,6 +95,7 @@ export const GROUPS = [
 
 /** Account lives apart from the content groups, on the right of the bar. */
 export const ACCOUNT_ITEMS = [
+  { label: 'Notifications', path: '/Notifications', icon: Bell, blurb: 'Forecasts, rain, lightning and warnings on your phone and computer' },
   { label: 'Settings', path: '/Settings', icon: SettingsIcon, blurb: 'Units, language and your account' },
   { label: 'Admin', path: '/AdminSettings', icon: ShieldAlert, blurb: 'Run the site: warnings, graphics, news and settings', adminOnly: true },
 ];

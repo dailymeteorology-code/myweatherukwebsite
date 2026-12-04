@@ -21,7 +21,7 @@ const SECTIONS = [
   { id: 'language', label: 'Language', icon: Languages },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'units', label: 'Units', icon: Ruler },
-  { id: 'emails', label: 'Emails', icon: Bell },
+  { id: 'emails', label: 'Notifications', icon: Bell },
   { id: 'account', label: 'Account', icon: User },
 ];
 const THEME_OPTIONS = [
@@ -345,7 +345,11 @@ export default function Settings() {
               <div className="st-example">For example: <b>{U.fmtTemp(18)}</b>, wind <b>{U.fmtWind(12)}</b> gusting <b>{U.fmtWind(31)}</b>, <b>{U.fmtRain(4.6)}</b> of rain and hail up to <b>{U.fmtHail(25)}</b>.</div>
             </Section>
 
-            <Section id="emails" icon={Bell} title="Emails" desc="Outlook alerts.">
+            <Section id="emails" icon={Bell} title="Emails and notifications" desc="Outlook alerts by email, and notifications on your phone and computer.">
+              <div className="st-row" style={{ marginBottom: 16 }}>
+                <div><b>Notifications</b><small>Your forecast at the times you choose, rain starting or stopping, lightning nearby and Met Office warnings.</small></div>
+                <Link to="/Notifications" className="st-btn"><Bell />Set up</Link>
+              </div>
               {isLoadingAuth ? <Loader2 className="animate-spin" style={{ width: 20, height: 20, color: 'var(--ad-text-dim)' }} />
                 : user ? <EmailAlerts user={user} />
                   : <p className="st-note">Sign in to get an email when a new severe weather outlook is published.</p>}

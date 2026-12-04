@@ -48,7 +48,8 @@ import { startLiveScenarios } from './scenarios/live/index.js';
 import { mountPastFuture } from './pastFuture/index.js';
 import { mountModelData } from './modelData.js';
 import { mountStudioTemperature } from './studioTemperature.js';
-import { mountLocationWeather } from './locationWeather.js';
+import { mountLocationWeather, nowcastFor } from './locationWeather.js';
+import { mountNotify } from './notify/index.js';
 import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
 import { mountImageSizes, warmImageSizes } from './imageSizes.js';
@@ -607,6 +608,9 @@ mountPastFuture(app);
 mountModelData(app);
 mountStudioTemperature(app);
 mountLocationWeather(app, { lightning });
+/* notifications on computers and phones: the forecast at chosen times, rain starting and stopping, lightning
+   nearby and Met Office warnings (server/notify) */
+mountNotify(app, { lightning, nowcastFor });
 mountWorldConditions(app);
 mountPatterns(app);
 mountImageSizes(app, UPLOAD_DIR);

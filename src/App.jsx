@@ -32,6 +32,8 @@ const Login = lazyPage(() => import('@/pages/Login'));
 const Register = lazyPage(() => import('@/pages/Register'));
 const ForgotPassword = lazyPage(() => import('@/pages/ForgotPassword'));
 const ResetPassword = lazyPage(() => import('@/pages/ResetPassword'));
+const Notifications = lazyPage(() => import('@/pages/Notifications'));
+import NotifyHere from '@/components/notify/NotifyHere';
 import { Navigate } from 'react-router-dom';
 import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import '@/components/app/app-screens.css';
@@ -246,6 +248,8 @@ function AppFrame() {
             <Route path="/ThunderstormStudio" element={<Navigate to="/GraphicStudio" replace />} />
             <Route path="/ModelFeedback" element={<Navigate to="/ForecastVerification" replace />} />
             <Route path="/TCMVerification" element={<RequireAccount what={ACCOUNT_PAGES.tcmverification}><TCMVerification /></RequireAccount>} />
+            {/* notifications on computers and phones (4 Dec 2026, server/notify) */}
+            <Route path="/Notifications" element={<RequireAccount what="notifications" why="Get your forecast at the times you choose, and alerts when rain is about to start or stop, lightning is nearby or a Met Office warning covers you. An account is free and takes under a minute."><Notifications /></RequireAccount>} />
             {/* the Newsletter and Subscription pages were taken off the site on 3 Dec 2026: old links land somewhere real */}
             <Route path="/NewsletterSignup" element={<Navigate to="/News" replace />} />
             <Route path="/Subscription" element={<Navigate to="/" replace />} />
@@ -482,6 +486,7 @@ const AuthenticatedApp = () => {
   return (
     <div>
       {isRestrictedUser && <RestrictedSiteOverlay settings={siteSettings} />}
+      <NotifyHere />
 
       {/* The site's version (5.##.###, version.json) is at the foot of More, and nowhere else (17 Nov 2026, at
           the user's request); it used to float in the bottom-left corner of every page. */}

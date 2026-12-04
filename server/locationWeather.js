@@ -683,6 +683,8 @@ function nowcastAt(lat, lon) {
 }
 
 const tryNowcast = (lat, lon) => { try { return nowcastAt(lat, lon); } catch { return null; } };   // never costs the page its forecast
+/* the same nowcast for the rain notifications (server/notify) */
+export const nowcastFor = tryNowcast;
 
 /* ── now and today so far ──────────────────────────────────────────────────── */
 const NOW_VARS = ['t2', 'td2', 'rh2', 'wind10', 'wdir10', 'gust10', 'mslp', 'feels', 'windchill', 'tcc'];
