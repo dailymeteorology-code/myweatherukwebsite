@@ -155,7 +155,7 @@ function Row({ it, keys, now, open, onToggle, phone }) {
           <div className="st-hist">
             <div className="st-hist-top">
               <span>Last 30 days</span>
-              {up && <span>{up.minutes < 120 ? 'The record began today' : `${up.pct}% operational${up.seen < keys.length ? ` over ${up.seen} day${up.seen === 1 ? '' : 's'} of record` : ''}`}</span>}
+              {up && <span>{up.minutes < 120 ? 'The record began today' : `${up.pct}% operational${up.seen >= keys.length ? '' : up.seen === 1 ? ' over 1 day of record' : ` over ${up.seen} days of record`}`}</span>}
             </div>
             <Strip keys={keys} days={it.days} picked={picked} onPick={setPicked} />
             <div className="st-hist-foot">
@@ -174,7 +174,7 @@ function groupWords(g) {
   const deg = g.items.filter((i) => i.state === 'degraded').length;
   if (!out && !deg) return 'All operational';
   const parts = [];
-  if (out) parts.push(`${out} major outage${out === 1 ? '' : 's'}`);
+  if (out) parts.push(out === 1 ? '1 major outage' : `${out} major outages`)   // whole phrases: a language's plural is its own;
   if (deg) parts.push(`${deg} degraded`);
   return parts.join(', ');
 }
@@ -216,8 +216,8 @@ export default function Status() {
   const headState = failed && !snap ? 'outage' : o?.state || 'operational';
   const headline = !snap
     ? (failed ? 'The status check is not answering' : 'Checking every system')
-    : o.outage ? `Major outage on ${o.outage} system${o.outage === 1 ? '' : 's'}`
-      : o.degraded ? `Degraded performance on ${o.degraded} system${o.degraded === 1 ? '' : 's'}`
+    : o.outage ? (o.outage === 1 ? 'Major outage on 1 system' : `Major outage on ${o.outage} systems`)
+      : o.degraded ? (o.degraded === 1 ? 'Degraded performance on 1 system' : `Degraded performance on ${o.degraded} systems`)
         : 'All systems operational';
   const sub = !snap
     ? (failed ? 'The site may be down, or your connection may have dropped. This page will keep trying.' : 'One moment.')
@@ -269,8 +269,8 @@ export default function Status() {
                           <button type="button" className="st-row-head st-more" aria-expanded={allModels} onClick={() => setAllModels((v) => !v)}>
                             {fold && <Mark state="operational" size={phone ? 22 : 20} />}
                             <span className="st-row-main">
-                              <span className="st-row-name">{fold ? `${hidden} model${hidden === 1 ? '' : 's'} up to date` : 'Show fewer'}</span>
-                              {fold && <span className="st-row-sub">Show all {g.items.length} models</span>}
+                              <span className="st-row-name">{fold ? (hidden === 1 ? '1 model up to date' : `${hidden} models up to date`) : 'Show fewer'}</span>
+                              {fold && <span className="st-row-sub">{`Show all ${g.items.length} models`}</span>}
                             </span>
                             <ChevronDown className={`st-chev${allModels ? ' is-up' : ''}`} aria-hidden="true" />
                           </button>
@@ -291,7 +291,7 @@ export default function Status() {
                       <Mark state={e.to} size={18} />
                       <span className="st-row-main">
                         <span className="st-row-name">{e.name}: {STATE[e.to]?.label || e.to}</span>
-                        <span className="st-row-sub">{when(e.t, now)}{e.text ? ` · ${e.text}` : ''} · was {(STATE[e.from]?.label || e.from).toLowerCase()}</span>
+                        <span className="st-row-sub">{when(e.t, now)}{e.text ? ' · ' : ''}{e.text || ''}{' · '}{`was ${(STATE[e.from]?.label || e.from).toLowerCase()}`}</span>
                       </span>
                     </li>
                   ))}

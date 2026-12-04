@@ -329,9 +329,9 @@ export function mountStatus(app, {
     });
     {
       const dbOk = db ? await safe(() => { db.resolveSession('status-check'); return true; }, false) : false;
-      const j = !dbOk ? { state: OUT, text: 'Accounts cannot be read at the moment' } : !providers.ok ? unreachable('Signing in') : { state: OK, text: 'Working' };
+      const j = !dbOk ? { state: OUT, text: 'Accounts cannot be read at the moment' } : !providers.ok ? unreachable('Signing in') : { state: OK, text: 'Working normally' };
       services.push({ id: 'login', name: 'Log in and accounts', blurb: 'Signing in, signing up and your settings', ...j });
-      services.push({ id: 'google', name: 'Sign in with Google', blurb: 'One tap with your Google account', ...(providers.ok && providers.json.google ? { state: OK, text: 'Working' } : { state: OUT, text: 'Not available at the moment' }) });
+      services.push({ id: 'google', name: 'Sign in with Google', blurb: 'One tap with your Google account', ...(providers.ok && providers.json.google ? { state: OK, text: 'Working normally' } : { state: OUT, text: 'Not available at the moment' }) });
     }
     services.push({ id: 'email', name: 'Email', blurb: 'Sign-up codes and password resets', ...(env.SMTP_HOST ? { state: OK, text: 'Ready to send' } : { state: OUT, text: 'Emails cannot be sent at the moment' }) });
     if (notify !== undefined) {

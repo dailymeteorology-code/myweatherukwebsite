@@ -147,6 +147,10 @@ for (const f of fs.readdirSync(path.join(ROOT, 'server')).filter((x) => x.endsWi
   const code = fs.readFileSync(path.join(ROOT, 'server', f), 'utf8');
   for (const m of code.matchAll(/error:\s*'([^'\\]{4,200})'/g)) add(m[1], `server/${f}`);
 }
+/* and the wording the server writes for a page to show as it is (the Status page): a list kept by hand */
+const serverText = JSON.parse(fs.readFileSync(path.join(here, 'server-text.json'), 'utf8'));
+for (const s of serverText.strings) if (!strings.has(s)) strings.set(s, 'server');
+for (const s of serverText.patterns) if (!patterns.has(s)) patterns.set(s, 'server');
 
 const out = {
   made: new Date().toISOString(), files: visited.size,
