@@ -87,20 +87,34 @@ async function trim(c) {
 /* ── notifications (4 Dec 2026): the Notifications page subscribes this worker; the server (server/notify) sends
    the forecast at the person's times, rain starting and stopping, lightning nearby (with a small map) and Met
    Office warnings. Tapping one opens the page it is about, in an open MyWeatherUK tab when there is one. */
+/* 9 Dec 2026: a warning shows a yellow, amber or red warning triangle in place of the logo, rain (sleet, snow,
+   hail) and lightning their own symbols (public/notify), and a warning's own sound is played by an open
+   MyWeatherUK page when the person chose to have the sounds (a browser gives a website no say in the sound of the
+   notification itself: src/lib/notify.js plays it). */
+const ICON = /^(warn-(yellow|amber|red)|wx-(rain|sleet|snow|hail|thunder))$/;
+const BADGE = /^badge-(warn|rain|snow|lightning)$/;
+const SOUND = /^(yellow|amber|red)$/;
 self.addEventListener('push', (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch { d = { title: 'MyWeatherUK', body: event.data ? event.data.text() : '' }; }
   const opts = {
     body: d.body || '',
-    icon: '/logo.png',
-    badge: '/logo.png',
-    tag: d.kind === 'daily' ? `mwuk-daily-${d.title || ''}` : `mwuk-${d.kind || 'note'}`,
-    renotify: d.kind === 'lightning' || d.kind === 'precip' || d.kind === 'warning',
+    icon: ICON.test(d.icon) ? `/notify/${d.icon}.png` : '/logo.png',
+    badge: BADGE.test(d.badge) ? `/notify/${d.badge}.png` : '/logo.png',
+    tag: /^[\w-]{1,60}$/.test(d.tag || '') ? `mwuk-${d.tag}` : d.kind === 'daily' ? `mwuk-daily-${d.title || ''}` : `mwuk-${d.kind || 'note'}`,
+    renotify: d.kind === 'lightning' || d.kind === 'precip' || d.kind === 'warning' || d.kind === 'test',
+    requireInteraction: d.critical === true,
     timestamp: d.t || Date.now(),
     data: { url: d.url || '/' },
   };
   if (d.image) opts.image = d.image;
-  event.waitUntil(self.registration.showNotification(d.title || 'MyWeatherUK', opts));
+  event.waitUntil((async () => {
+    await self.registration.showNotification(d.title || 'MyWeatherUK', opts);
+    if (!SOUND.test(d.sound || '')) return;
+    const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const tab = tabs.find((c) => c.focused) || tabs.find((c) => c.visibilityState === 'visible') || tabs[0];   // one page plays it, not every tab
+    if (tab) tab.postMessage({ type: 'mwuk-warning-sound', sound: d.sound });
+  })());
 });
 
 self.addEventListener('notificationclick', (event) => {

@@ -10,7 +10,8 @@
      DELETE /api/notify/devices/:id       take any of their devices off
      POST   /api/notify/renew             the browser renewed its push address (from the service worker)
      POST   /api/notify/here              where this device is now (when they chose "where I am")
-     POST   /api/notify/test              send one now: hello, the forecast, or what a lightning alert looks like
+     POST   /api/notify/test              send one now: hello, the forecast, what a lightning alert looks like, or a
+                                          made-up yellow, amber or red warning (to see its picture and hear its sound)
      GET    /api/notify/map.png           the lightning map (signed link from a notification, or signed in)
 
    Kept in DATA/notify (notify.json and vapid.json, never in git). */
@@ -23,7 +24,7 @@ import { loadKeys, cleanSubscription } from './webpush.js';
 import { validExpoToken } from './expo.js';
 import { createStore, cleanPrefs, inUK, SLOTS } from './store.js';
 import { createEngine, nearestTown, mapSig } from './engine.js';
-import { dailyText, precipEvent, precipText, warningText, covers } from './texts.js';
+import { dailyText, precipEvent, precipText, warningText, warningAlert, precipLook, LIGHTNING_LOOK, covers } from './texts.js';
 import { lightningMapPng } from './lightningMap.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -139,24 +140,31 @@ export function mountNotify(app, { lightning = null, nowcastFor = null } = {}) {
     return res.json({ place: x.prefs.place });
   });
 
-  /* a test, now. Everyone: hello, the forecast, what a lightning alert looks like. The admin (4 Dec 2026, "when I
-     am logged in as the admin I can send a test notification to my phone"): every kind, to one device they pick. */
+  /* a test, now. Everyone: hello, the forecast, what a lightning alert looks like, and a made-up warning of each
+     level (9 Dec 2026, the user: "they can send a test or preview the sound as well"). The admin (4 Dec 2026, "when
+     I am logged in as the admin I can send a test notification to my phone"): every kind, to one device they pick. */
+  const SAMPLE = {
+    yellow: { severity: 'Yellow', type: 'Rain', description: 'Heavy rain may bring some flooding and travel disruption.' },
+    amber: { severity: 'Amber', type: 'Ice', description: 'Freezing rain and ice are likely to make roads and pavements dangerous.' },
+    red: { severity: 'Red', type: 'Wind', description: 'Extremely strong winds are expected, with a danger to life from flying debris.' },
+  };
   const SITE = () => (process.env.SITE_URL || 'https://myweatheruk.com').replace(/\/$/, '');
   const mapLink = (pl, km) => { const t = Math.round(Date.now() / 1000); return `${SITE()}/api/notify/map.png?lat=${pl.lat}&lon=${pl.lon}&km=${km}&t=${t}&s=${mapSig(keys, pl.lat, pl.lon, km, t)}`; };
   app.post('/api/notify/test', async (req, res) => {
     const u = who(req, res);
     if (!u) return undefined;
     const admin = u.role === 'admin';
-    if (limited(`t${u.id}`, admin ? 30 : 6, 10 * 60e3)) return res.status(429).json({ error: 'That is enough tests for now. Try again in a few minutes.' });
+    if (limited(`t${u.id}`, admin ? 30 : 12, 10 * 60e3)) return res.status(429).json({ error: 'That is enough tests for now. Try again in a few minutes.' });
     const x = store.user(u.id);
     const only = admin && req.body?.device ? String(req.body.device) : null;
     if (!x.devices.length) return res.status(400).json({ error: 'Turn notifications on for this device first.' });
     if (only && !x.devices.some((d) => d.id === only)) return res.status(400).json({ error: 'That device is no longer on your account.' });
     const kind = String(req.body?.kind || 'hello');
-    const allowed = admin ? ['hello', 'daily', 'precip', 'lightning', 'warning'] : ['hello', 'daily', 'lightning'];
+    const levels = ['warning-yellow', 'warning-amber', 'warning-red'];
+    const allowed = admin ? ['hello', 'daily', 'precip', 'lightning', 'warning', ...levels] : ['hello', 'daily', 'lightning', ...levels];
     if (!allowed.includes(kind)) return res.status(403).json({ error: 'That test is for the admin.' });
     const pl = x.prefs.place;
-    if (kind !== 'hello' && !Number.isFinite(pl.lat)) return res.status(400).json({ error: 'Choose where your notifications are for first.' });
+    if (kind !== 'hello' && !levels.includes(kind) && !Number.isFinite(pl.lat)) return res.status(400).json({ error: 'Choose where your notifications are for first.' });
     const now = Date.now();
     let msg, opts = {};
     try {
@@ -169,21 +177,27 @@ export function mountNotify(app, { lightning = null, nowcastFor = null } = {}) {
         msg = {
           title: `Lightning alerts look like this${pl.name ? ` · ${pl.name}` : ''}`,
           body: `A test: you will be told when lightning strikes within ${x.prefs.lightning.km} km of your spot, with a map of your circle like this one.`,
-          image: mapLink(pl, x.prefs.lightning.km), url: '/Lightning',
+          image: mapLink(pl, x.prefs.lightning.km), url: '/Lightning', ...LIGHTNING_LOOK,
         };
         opts = { urgency: 'high' };
       } else if (kind === 'precip') {
         /* the real radar nowcast when it has something to say, a made-up one otherwise */
         const ev = (nowcastFor && precipEvent(nowcastFor(pl.lat, pl.lon), now, 60)) || { type: 'start', at: now + 12 * 60e3, end: now + 47 * 60e3, peak: 1.2, what: 'rain' };
         const t = precipText(ev, now, pl.name);
-        msg = { title: `Test: ${t.title}`, body: t.body };
+        msg = { title: `Test: ${t.title}`, body: t.body, ...precipLook(ev.what) };
         opts = { urgency: 'high' };
       } else if (kind === 'warning') {
         const list = db.list('CachedWarnings')[0]?.all_warnings || [];
         const w = list.find((v) => covers(v, pl.lon, pl.lat)) || list[0]
           || { severity: 'Yellow', type: 'Rain', validFrom: new Date(now + 3 * 3600e3).toISOString(), validTo: new Date(now + 18 * 3600e3).toISOString(), whatToExpect: ['Spray and flooding could make journeys longer.'] };
-        const t = warningText(w, false, now);
-        msg = { title: `Test: ${t.title}`, body: t.body, url: '/Warnings' };
+        const t = warningText(w, false, now, pl.name);
+        const { icon, badge, sound, critical } = warningAlert(w);
+        msg = { title: `Test: ${t.title}`, body: t.body, url: '/Warnings', icon, badge, sound, critical, tag: 'test-warning' };
+      } else if (levels.includes(kind)) {
+        const w = { ...SAMPLE[kind.slice(8)], validFrom: new Date(now + 3 * 3600e3).toISOString(), validTo: new Date(now + 9 * 3600e3).toISOString() };
+        const t = warningText(w, false, now, pl.name || '');
+        const { icon, badge, sound, critical } = warningAlert(w);
+        msg = { title: `Test: ${t.title}`, body: `This is only a test, not a real warning. ${t.body}`, url: '/Notifications', icon, badge, sound, critical, tag: `test-${kind}` };
       } else {
         msg = { title: 'Notifications are on', body: 'MyWeatherUK can send notifications to this device. You can change what you get on the Notifications page.', url: '/Notifications' };
       }

@@ -6,6 +6,8 @@
      precipText(ev)                  that event in words
      lightningText(...)              strikes inside the person's circle
      warningText(w, updated)         a Met Office warning that covers their spot
+     warningAlert(w)                 which picture and which sound a warning comes with
+     precipLook(what)                the picture for rain, sleet, snow or hail
 
    Numbers are the forecast's own, rounded as the site shows them; times are UK clock times. */
 
@@ -200,18 +202,62 @@ export function lightningText(strikes, km, now = Date.now(), place = '') {
 export const LEVEL = { yellow: 1, amber: 2, red: 3 };
 export const levelOf = (w) => { const s = String(w?.severity || '').toLowerCase(); return s.includes('red') ? 3 : s.includes('amber') ? 2 : s.includes('yellow') ? 1 : 0; };
 const LEVEL_NAME = ['', 'Yellow', 'Amber', 'Red'];
-const firstSentence = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); const m = /^(.{20,220}?[.!?])(\s|$)/.exec(t); return m ? m[1] : t.slice(0, 200); };
-const typeWords = (w) => { const t = Array.isArray(w.type) ? w.type.join(', ') : String(w.type || 'weather'); return t.toLowerCase().replace(/_/g, ' '); };
+/* What the warning is of, as the Met Office says it: "wind", "snow and ice", "thunderstorms". */
+export function typeWords(w) {
+  const list = (Array.isArray(w?.type) ? w.type : String(w?.type || '').split(/[,&/]|\band\b/i))
+    .map((t) => String(t).toLowerCase().replace(/_/g, ' ').trim()).filter(Boolean)
+    .map((t) => (t === 'thunderstorm' ? 'thunderstorms' : t));
+  if (!list.length) return 'severe weather';
+  return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+}
+/* a whole sentence: one space between words, a full stop at the end, cut at a word if it runs on */
+function sentence(s, max = 220) {
+  let t = String(s || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  if (t.length > max) t = `${t.slice(0, max).replace(/\s+\S*$/, '').replace(/[,;:]$/, '')}…`;
+  else if (!/[.!?…]$/.test(t)) t += '.';
+  return t;
+}
+const dayName = (ms, now) => (sameDay(ms, now) ? 'today' : sameDay(ms, now + 864e5) ? 'tomorrow'
+  : `on ${new Date(ms).toLocaleDateString('en-GB', { timeZone: TZ, weekday: 'long' })}`);
+/* when it is in force: "From 15:00 to 21:00 today.", "From 21:00 today until 12:00 on Wednesday.",
+   "In force now, until 06:00 tomorrow." */
+function warningSpan(from, to, now) {
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return '';
+  if (from <= now) return `In force now, until ${clock(to)} ${dayName(to, now)}.`;
+  if (sameDay(from, to)) return `From ${clock(from)} to ${clock(to)} ${dayName(from, now)}.`;
+  return `From ${clock(from)} ${dayName(from, now)} until ${clock(to)} ${dayName(to, now)}.`;
+}
 
-export function warningText(w, updated = false, now = Date.now()) {
-  const from = Date.parse(w.validFrom), to = Date.parse(w.validTo);
-  const span = Number.isFinite(from) && Number.isFinite(to) ? `${from > now ? `From ${when(from, now)}` : 'Now'} until ${when(to, now)}. ` : '';
-  const what = firstSentence(w.whatToExpect?.[0] || w.whatToExpect || w.description);
+/** { title, body } of a warning. The words are the Met Office's own headline for it (9 Dec 2026, the user: "make the
+    short description better as sometimes they dont make sense": it was the first of the warning's list of impacts,
+    cut at its first full stop, so a fog warning read "Slower journey times with delays to bus and train services").
+    An update says what the Met Office changed. */
+export function warningText(w, updated = false, now = Date.now(), place = '') {
+  const span = warningSpan(Date.parse(w.validFrom), Date.parse(w.validTo), now);
+  const headline = sentence(w.description || w.headline || (Array.isArray(w.whatToExpect) ? w.whatToExpect[0] : w.whatToExpect));
+  const changed = updated ? sentence(w.updateDescription, 160) : '';
   return {
-    title: `${updated ? 'Updated: ' : ''}${LEVEL_NAME[levelOf(w)] || 'Weather'} warning for ${typeWords(w)}`,
-    body: `${span}${what}`.trim(),
+    title: `${updated ? 'Updated: ' : ''}${LEVEL_NAME[levelOf(w)] || 'Weather'} warning of ${typeWords(w)}${place ? ` · ${place}` : ''}`,
+    body: [changed, span, changed ? '' : headline].filter(Boolean).join(' ') || 'A Met Office warning covers your spot.',
   };
 }
+
+/** The picture and the sound a warning comes with (9 Dec 2026, the user): a red warning, and an amber one of snow,
+    wind, rain or thunderstorms, gets the full alarm and is marked urgent (`critical`); any other amber warning the
+    softer alarm; a yellow one the quiet tone. Neither of those two is ever urgent. */
+const FULL_ALARM = /snow|wind|rain|thunder|lightning/;
+export function warningAlert(w) {
+  const lv = levelOf(w) || 1;
+  const full = lv >= 3 || (lv === 2 && FULL_ALARM.test(typeWords(w)));
+  return { level: ['', 'yellow', 'amber', 'red'][lv], icon: `warn-${['', 'yellow', 'amber', 'red'][lv]}`, badge: 'badge-warn', sound: full ? 'red' : lv === 2 ? 'amber' : 'yellow', critical: full };
+}
+/** The picture for what is falling (rain and lightning notifications show their own symbol, not the logo). */
+export function precipLook(what) {
+  const k = ['rain', 'sleet', 'snow', 'hail'].includes(what) ? what : 'rain';
+  return { icon: `wx-${k}`, badge: k === 'snow' || k === 'sleet' ? 'badge-snow' : 'badge-rain' };
+}
+export const LIGHTNING_LOOK = { icon: 'wx-thunder', badge: 'badge-lightning' };
 
 /** Is [lon, lat] inside a warning's shape (GeoJSON Polygon or MultiPolygon, in w.polygons or w.geometry)? */
 export function covers(w, lon, lat) {

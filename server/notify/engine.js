@@ -12,14 +12,18 @@
                                      spot, and again when it is updated
 
    Rain and lightning wait out their quiet hours; the forecast they asked for and warnings do not. No one is sent
-   more than 30 in a day. Devices whose browser or app says they are gone are forgotten. */
+   more than 30 in a day. Devices whose browser or app says they are gone are forgotten.
+
+   9 Dec 2026 (the user): each kind comes with its own picture in place of the logo (a yellow, amber or red warning
+   triangle; a rain, sleet, snow or hail symbol; a lightning symbol), and a warning with its own sound, for those
+   who chose to have the sounds (texts.js warningAlert says which). */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sendWebPush } from './webpush.js';
 import { sendExpo } from './expo.js';
-import { dailyText, precipEvent, precipText, lightningText, warningText, covers, levelOf, LEVEL } from './texts.js';
+import { dailyText, precipEvent, precipText, lightningText, warningText, warningAlert, precipLook, LIGHTNING_LOOK, covers, levelOf, LEVEL } from './texts.js';
 
 const TZ = 'Europe/London';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -65,6 +69,12 @@ export function nearestTown(lat, lon, maxKm = 12) {
   return best;
 }
 
+/* An iPhone, iPad or Mac that gets its notifications through Safari always shows the site's own icon (Apple's
+   rule: a website cannot change it), so there the picture goes in front of the title as a symbol instead. */
+const SYMBOL = { 'warn-yellow': '⚠️', 'warn-amber': '⚠️', 'warn-red': '⚠️', 'wx-rain': '🌧️', 'wx-hail': '🌧️', 'wx-sleet': '🌨️', 'wx-snow': '🌨️', 'wx-thunder': '⚡' };
+export const isApplePush = (endpoint) => { try { return /(^|\.)push\.apple\.com$/.test(new URL(endpoint).hostname); } catch { return false; } };
+export const forApple = (data) => (SYMBOL[data.icon] && !String(data.title || '').startsWith(SYMBOL[data.icon]) ? { ...data, title: `${SYMBOL[data.icon]} ${data.title}` } : data);
+
 /** The signature on a lightning-map link, so the picture can be fetched by the phone without signing in. */
 export const mapSig = (keys, lat, lon, km, t) => crypto.createHmac('sha256', keys.imageKey).update(`${lat},${lon},${km},${t}`).digest('base64url').slice(0, 32);
 
@@ -78,9 +88,13 @@ export function createEngine({ store, keys, lightning = null, nowcastFor = null,
     if (u.state.count?.day !== today) u.state.count = { day: today, n: 0 };
     if (cap && u.state.count.n >= DAY_CAP) return 0;
     const data = { ...msg, kind, url: msg.url || '/LocationWeather', t: Date.now() };
+    /* the warning sounds, and a warning's urgency with them, only for those who said yes to the sounds */
+    if (u.prefs.sound?.on !== true) { delete data.sound; delete data.critical; }
+    if (data.critical) urgency = 'high';
     let ok = 0;
     for (const dev of u.devices.filter((d) => !only || d.id === only)) {
-      const r = dev.sub ? await sendWebPush(keys, dev.sub, data, { ttl, urgency, topic }) : dev.token ? await sendExpo(dev.token, data, { ttl, urgency }) : { gone: true };
+      const r = dev.sub ? await sendWebPush(keys, dev.sub, isApplePush(dev.sub.endpoint) ? forApple(data) : data, { ttl, urgency, topic })
+        : dev.token ? await sendExpo(dev.token, { ...data, image: data.image || (data.icon ? `${SITE()}/notify/${data.icon}.png` : null) }, { ttl, urgency }) : { gone: true };
       if (r.ok) { ok++; dev.last = new Date().toISOString(); dev.fails = 0; continue; }
       if (r.gone) { store.removeDevice(uid, dev.id); log(`device gone (${r.status || r.detail})`); continue; }
       dev.fails = (dev.fails || 0) + 1;
@@ -140,7 +154,7 @@ export function createEngine({ store, keys, lightning = null, nowcastFor = null,
     if (last && last.type === ev.type && Math.abs(last.at - ev.at) <= 20 * 60e3 && now - last.sent < 90 * 60e3) return;
     if (last && ev.type === 'start' && last.type === 'restart' && Math.abs((last.back || 0) - ev.at) <= 20 * 60e3) return;   // already told it comes back
     u.state.precip = { type: ev.type, at: ev.at, back: ev.back || null, sent: now };
-    await send(uid, precipText(ev, now, pl.name), { kind: 'precip', ttl: Math.max(120, Math.round((ev.at - now) / 1000) + 600), urgency: 'high', topic: 'precip' });
+    await send(uid, { ...precipText(ev, now, pl.name), ...precipLook(ev.what) }, { kind: 'precip', ttl: Math.max(120, Math.round((ev.at - now) / 1000) + 600), urgency: 'high', topic: 'precip' });
   }
 
   /* ── lightning ── */
@@ -167,6 +181,7 @@ export function createEngine({ store, keys, lightning = null, nowcastFor = null,
     const t = Math.round(now / 1000);
     msg.image = `${SITE()}/api/notify/map.png?lat=${pl.lat}&lon=${pl.lon}&km=${lg.km}&t=${t}&s=${mapSig(keys, pl.lat, pl.lon, lg.km, t)}`;
     msg.url = '/Lightning';
+    Object.assign(msg, LIGHTNING_LOOK);
     u.state.ltg = { sent: now, nearest, newest: inside[0].t };
     await send(uid, msg, { kind: 'lightning', ttl: 900, urgency: 'high', topic: 'lightning' });
   }
@@ -199,7 +214,9 @@ export function createEngine({ store, keys, lightning = null, nowcastFor = null,
       next[id] = ver;
       if (seen[id] === ver) continue;
       const updated = id in seen;
-      await send(uid, { ...warningText(w, updated, now), url: '/Warnings' }, { kind: 'warning', ttl: 6 * 3600, urgency: levelOf(w) >= 2 ? 'high' : 'normal', topic: `w${id}`, cap: false });
+      const { icon, badge, sound, critical } = warningAlert(w);
+      await send(uid, { ...warningText(w, updated, now, pl.name), url: '/Warnings', icon, badge, sound, critical, tag: `w-${id.slice(0, 40)}` },
+        { kind: 'warning', ttl: 6 * 3600, urgency: levelOf(w) >= 2 ? 'high' : 'normal', topic: `w${id}`, cap: false });
     }
     u.state.warn = next;
   }

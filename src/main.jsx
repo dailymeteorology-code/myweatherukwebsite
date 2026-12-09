@@ -5,6 +5,7 @@ import '@/index.css'
 import { ThemeProvider } from '@/components/ThemeContext'
 import { PreferencesProvider } from '@/lib/preferences'
 import { LanguageSync } from '@/lib/i18n'
+import { listenForWarningSounds } from '@/lib/notify'
 
 // In dev/preview, tear down any stale service worker BEFORE React mounts.
 // A previously-installed service worker can still be CONTROLLING the page and
@@ -38,6 +39,7 @@ if (IS_DEV && 'serviceWorker' in navigator) {
 }
 
 function renderApp() {
+  listenForWarningSounds();   // a warning's own sound, for those who chose it (src/lib/notify.js)
   ReactDOM.createRoot(document.getElementById('root')).render(
     <PreferencesProvider>
       <LanguageSync />

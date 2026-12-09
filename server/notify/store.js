@@ -21,6 +21,7 @@ export const DEFAULT_PREFS = {
   lightning: { on: true, km: 20 },
   warnings: { on: true, level: 'yellow' },
   quiet: { on: true, from: '22:00', to: '07:00' },                     // no rain or lightning alerts in these hours
+  sound: { on: null },                                                 // the warning sounds: null until the person chooses yes or no
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -62,6 +63,7 @@ export function cleanPrefs(p = {}, old = DEFAULT_PREFS) {
   if (p.quiet && typeof p.quiet === 'object') {
     out.quiet = { on: !!p.quiet.on, from: TIME.test(p.quiet.from) ? p.quiet.from : '22:00', to: TIME.test(p.quiet.to) ? p.quiet.to : '07:00' };
   }
+  if (p.sound && typeof p.sound === 'object') out.sound = { on: p.sound.on === true ? true : p.sound.on === false ? false : null };
   return out;
 }
 

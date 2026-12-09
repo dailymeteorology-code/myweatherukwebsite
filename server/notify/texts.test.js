@@ -2,7 +2,7 @@
     nowcast; a warning's area; the forecast at a chosen time; quiet hours; the lightning text. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { precipEvent, precipText, wetSpells, covers, dailyText, lightningText, warningText } from './texts.js';
+import { precipEvent, precipText, wetSpells, covers, dailyText, lightningText, warningText, warningAlert, typeWords, precipLook } from './texts.js';
 import { inQuiet, distKm, bearing } from './engine.js';
 import { cleanPrefs, DEFAULT_PREFS } from './store.js';
 
@@ -67,9 +67,56 @@ test('a warning covers a spot inside its shape and not one outside', () => {
 
 test('warning words', () => {
   const now = Date.parse('2026-12-04T10:00:00Z');
-  const t = warningText({ severity: 'Amber', type: 'Wind', validFrom: '2026-12-04T15:00:00Z', validTo: '2026-12-05T06:00:00Z', whatToExpect: ['Flying debris is likely and could lead to injuries. More text here.'] }, true, now);
-  assert.equal(t.title, 'Updated: Amber warning for wind');
-  assert.equal(t.body, 'From 15:00 until 06:00 Sat. Flying debris is likely and could lead to injuries.');
+  /* the Met Office's own headline, not the first of its list of impacts */
+  const fog = { severity: 'Yellow', type: 'Fog', validFrom: '2026-12-04T16:30:00Z', validTo: '2026-12-05T06:00:00Z',
+    description: 'Fog, which is dense in places, is likely to affect the evening commute through the Central Belt of Scotland and surrounds.',
+    whatToExpect: ['Slower journey times with delays to bus and train services', 'There is a chance of delays or cancellations to flights'] };
+  const t = warningText(fog, false, now, 'Stirling');
+  assert.equal(t.title, 'Yellow warning of fog · Stirling');
+  assert.equal(t.body, 'From 16:30 today until 06:00 tomorrow. Fog, which is dense in places, is likely to affect the evening commute through the Central Belt of Scotland and surrounds.');
+  /* a headline without its full stop gets one; a day further off is named; in force already */
+  const rain = { severity: 'Yellow', type: 'Rain', validFrom: '2026-12-05T12:00:00Z', validTo: '2026-12-07T12:00:00Z', description: 'Heavy and persistent rain is likely to cause some flooding and disruption' };
+  assert.equal(warningText(rain, false, now).body, 'From 12:00 tomorrow until 12:00 on Monday. Heavy and persistent rain is likely to cause some flooding and disruption.');
+  assert.equal(warningText({ ...rain, validFrom: '2026-12-04T15:00:00Z', validTo: '2026-12-04T21:00:00Z' }, false, now).body.slice(0, 29), 'From 15:00 to 21:00 today. He');
+  assert.equal(warningText({ ...rain, validFrom: '2026-12-04T06:00:00Z' }, false, now).body.slice(0, 43), 'In force now, until 12:00 on Monday. Heavy ');
+  /* an update says what changed */
+  const up = warningText({ severity: 'Amber', type: 'Wind', validFrom: '2026-12-04T15:00:00Z', validTo: '2026-12-05T06:00:00Z', description: 'Very strong winds.',
+    updateDescription: 'Warning likelihood has been increased to Medium.' }, true, now);
+  assert.equal(up.title, 'Updated: Amber warning of wind');
+  assert.equal(up.body, 'Warning likelihood has been increased to Medium. From 15:00 today until 06:00 tomorrow.');
+  /* an update the Met Office gave no reason for still says what the warning is */
+  assert.equal(warningText({ severity: 'Amber', type: 'Wind', validFrom: '2026-12-04T15:00:00Z', validTo: '2026-12-05T06:00:00Z', description: 'Very strong winds.' }, true, now).body, 'From 15:00 today until 06:00 tomorrow. Very strong winds.');
+  /* nothing to go on: still a sentence */
+  assert.equal(warningText({ severity: 'Yellow' }, false, now).title, 'Yellow warning of severe weather');
+  assert.equal(warningText({ severity: 'Yellow' }, false, now).body, 'A Met Office warning covers your spot.');
+  /* a long headline is cut at a word */
+  const long = warningText({ severity: 'Yellow', type: 'Rain', description: 'word '.repeat(80) }, false, now).body;
+  assert.ok(long.length <= 221 && long.endsWith('word…'));
+});
+
+test('what a warning is of', () => {
+  assert.equal(typeWords({ type: 'Thunderstorm' }), 'thunderstorms');
+  assert.equal(typeWords({ type: 'Snow, Ice' }), 'snow and ice');
+  assert.equal(typeWords({ type: ['Wind', 'Rain', 'Snow'] }), 'wind, rain and snow');
+  assert.equal(typeWords({ type: 'EXTREME_HEAT' }), 'extreme heat');
+});
+
+test('the picture and the sound of each warning', () => {
+  const a = (severity, type) => warningAlert({ severity, type });
+  /* red: the full alarm, urgent, whatever it is of */
+  assert.deepEqual(a('Red', 'Fog'), { level: 'red', icon: 'warn-red', badge: 'badge-warn', sound: 'red', critical: true });
+  /* amber of snow, wind, rain or thunderstorms: as a red one */
+  for (const type of ['Snow', 'Wind', 'Rain', 'Thunderstorm', 'Snow, Ice', ['Rain', 'Wind']]) {
+    const x = a('Amber', type);
+    assert.equal(x.icon, 'warn-amber'); assert.equal(x.sound, 'red'); assert.equal(x.critical, true);
+  }
+  /* any other amber: the softer alarm, never urgent */
+  for (const type of ['Fog', 'Ice', 'Extreme heat']) assert.deepEqual(a('Amber', type), { level: 'amber', icon: 'warn-amber', badge: 'badge-warn', sound: 'amber', critical: false });
+  /* yellow: the quiet tone, never urgent, even for wind */
+  assert.deepEqual(a('Yellow', 'Wind'), { level: 'yellow', icon: 'warn-yellow', badge: 'badge-warn', sound: 'yellow', critical: false });
+  assert.deepEqual(precipLook('snow'), { icon: 'wx-snow', badge: 'badge-snow' });
+  assert.deepEqual(precipLook('rain'), { icon: 'wx-rain', badge: 'badge-rain' });
+  assert.deepEqual(precipLook('frogs'), { icon: 'wx-rain', badge: 'badge-rain' });
 });
 
 test('the morning forecast in words', () => {
@@ -124,4 +171,12 @@ test('choices are checked: bad values become the defaults, spots are rounded to 
   assert.equal(p.precip.ahead, 30);
   assert.equal(p.precip.stop, false);
   assert.equal(cleanPrefs({ place: { mode: 'place', lat: 40, lon: -3 } }).place.mode, DEFAULT_PREFS.place.mode, 'Spain is not taken');
+});
+
+test('the warning-sound choice: yes, no, or not chosen yet', () => {
+  assert.deepEqual(cleanPrefs({}).sound, { on: null });
+  assert.deepEqual(cleanPrefs({ sound: { on: true } }).sound, { on: true });
+  assert.deepEqual(cleanPrefs({ sound: { on: false } }, cleanPrefs({ sound: { on: true } })).sound, { on: false });
+  assert.deepEqual(cleanPrefs({ sound: { on: 'yes' } }).sound, { on: null });
+  assert.deepEqual(cleanPrefs({ lightning: { on: false } }, cleanPrefs({ sound: { on: true } })).sound, { on: true }, 'kept when something else changes');
 });

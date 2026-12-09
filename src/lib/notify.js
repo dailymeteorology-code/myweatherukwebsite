@@ -105,3 +105,36 @@ export async function sendHere(ask = false) {
   const p = await position(ask);
   return api('POST', 'here', p);
 }
+
+/* ── the warning sounds (9 Dec 2026) ──
+   One alarm at three strengths, MyWeatherUK's own (public/sounds, made from plain tones): red the full alarm, amber
+   a softer one, yellow a single quiet tone. The Notifications page plays them as a preview. When a warning arrives
+   for someone who chose to have the sounds, the service worker asks one open MyWeatherUK page to play it, as a
+   browser gives a website no say in the sound of the notification itself. */
+export const WARNING_SOUNDS = { red: '/sounds/warning-red.mp3', amber: '/sounds/warning-amber.mp3', yellow: '/sounds/warning-yellow.mp3' };
+let sounding = null;
+export function stopWarningSound() {
+  if (sounding) { try { sounding.pause(); } catch { /* already stopped */ } sounding = null; }
+}
+/** Play one ('red', 'amber' or 'yellow'). Resolves when it ends or is stopped; rejects if the browser will not play it. */
+export function playWarningSound(name) {
+  stopWarningSound();
+  const src = WARNING_SOUNDS[name];
+  if (!src || typeof Audio === 'undefined') return Promise.reject(new Error('This browser cannot play the sound.'));
+  const a = new Audio(src);
+  sounding = a;
+  return new Promise((ok, no) => {
+    a.addEventListener('ended', () => { if (sounding === a) sounding = null; ok(); });
+    a.addEventListener('pause', () => ok());
+    a.addEventListener('error', () => no(new Error('The sound could not be loaded.')));
+    a.play().catch(() => no(new Error('The browser did not allow the sound. Tap the page once, then try again.')));
+  });
+}
+/** Once, when the site starts: play a warning's sound when the service worker asks for it. */
+export function listenForWarningSounds() {
+  try {
+    navigator.serviceWorker?.addEventListener('message', (e) => {
+      if (e.data?.type === 'mwuk-warning-sound') playWarningSound(e.data.sound).catch(() => {});
+    });
+  } catch { /* no service workers here */ }
+}
