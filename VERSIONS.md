@@ -1,20 +1,29 @@
 # MyWeatherUK versions
 
-The site's version is **5.##.###**, numbers only:
+The site's version is **1.##.###**, numbers only:
 
-- **5** is the main version: V5, the site launched in September 2026.
+- **1** is the main version: the site as launched to everyone on 6 December 2026.
 - **##** goes up by one with each big-ish update: a new page, a new model, or a rebuild or redesign of a section.
   The last three digits go back to 000.
 - **###** goes up by one with each smaller patch: a fix, a tweak, polish, speed or work behind the scenes.
 
+The numbering began again at **1.00.000** on 9 December 2026 (it is the launched site, the same code as
+5.80.000). Everything built before the launch was numbered 5.##.### and is listed in the second table.
+
 Every version is a save of the site's code (a git commit, which also has a code of letters and numbers,
-shown here as "Saved as"), and every save from 10 Oct 2026 on is listed below, numbered in order. Versions
-are tagged in git with their number, so `git checkout 5.50.003` opens that version.
+shown here as "Saved as"). Versions are tagged in git with their number, so `git checkout 1.00.000` opens
+that version.
 
 Each save bumps the number in the same commit: `node scripts/version.mjs minor "What changed"` for a big-ish
 update, `node scripts/version.mjs patch "What changed"` for a patch, then after committing
-`node scripts/version.mjs tag` and `git push origin main 5.##.###` (that tag only). The current version is in `version.json`;
-the site shows it in the bottom corner of every page.
+`node scripts/version.mjs tag` and `git push origin main 1.##.###` (that tag only). The current version is in
+`version.json`; the site shows it at the foot of More.
+
+| Version | Date | Kind | Saved as | What changed | Chat |
+|---|---|---|---|---|---|
+| 1.00.000 | 2026-12-09 | Update | — | The numbering begins again at 1.00.000: the site as launched on 6 December 2026 (the same code as 5.80.000) | — |
+
+## Before the launch (5.##.###, every save from 10 Oct 2026 to 4 Dec 2026)
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|

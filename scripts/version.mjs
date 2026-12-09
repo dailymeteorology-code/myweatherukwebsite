@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-/* MyWeatherUK's version number, 5.##.### (numbers only), kept in version.json and listed in VERSIONS.md.
+/* MyWeatherUK's version number, 1.##.### (numbers only), kept in version.json and listed in VERSIONS.md.
+   The numbering began again at 1.00.000 on 9 Dec 2026, the site as it was launched on 6 Dec 2026 (the user:
+   "reset the numbering system at v1.00.000"); the saves before that were 5.##.### and are listed lower in
+   VERSIONS.md. The first number is the main version and is changed by hand in version.json.
 
      node scripts/version.mjs                            the current version
      node scripts/version.mjs minor "What changed" [chat] a big-ish update (a new page, model, or a rebuild or
-                                                         redesign of a section): 5.50.003 -> 5.51.000
+                                                         redesign of a section): 1.02.003 -> 1.03.000
      node scripts/version.mjs patch "What changed" [chat] a smaller patch (a fix, tweak, polish, speed, work
-                                                         behind the scenes): 5.50.003 -> 5.50.004
+                                                         behind the scenes): 1.02.003 -> 1.02.004
      node scripts/version.mjs tag                        after committing: tag that commit with the version
 
    Every chat that saves the site bumps the version in the same commit, then tags it and pushes the tag
@@ -45,7 +48,7 @@ if (!cmd) {
 } else if (cmd === 'minor' || cmd === 'patch') {
   if (!title.trim()) { console.error('Say what changed: node scripts/version.mjs ' + cmd + ' "What changed"'); process.exit(2); }
   const next = cmd === 'minor' ? { ...now, minor: now.minor + 1, patch: 0 } : { ...now, patch: now.patch + 1 };
-  if (next.minor > 99 || next.patch > 999) { console.error(`${show(next)} does not fit 5.##.###: time for the next main version`); process.exit(2); }
+  if (next.minor > 99 || next.patch > 999) { console.error(`${show(next)} does not fit #.##.###: time for the next main version`); process.exit(2); }
   const ver = show(next);
   fs.writeFileSync(VERSION_FILE, `${JSON.stringify({ version: ver, ...next, date: today() }, null, 2)}\n`);
   /* package.json (and its lockfile) carry the same version the way npm wants it (no leading zeros) */
