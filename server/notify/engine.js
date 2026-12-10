@@ -15,8 +15,8 @@
    more than 30 in a day. Devices whose browser or app says they are gone are forgotten.
 
    9 Dec 2026 (the user): each kind comes with its own picture in place of the logo (a yellow, amber or red warning
-   triangle; a rain, sleet, snow or hail symbol; a lightning symbol), and a warning with its own sound, for those
-   who chose to have the sounds (texts.js warningAlert says which). */
+   triangle; a rain, sleet, snow or hail symbol; a lightning symbol: texts.js warningAlert, precipLook), and the
+   device's own notification sound. */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -88,9 +88,6 @@ export function createEngine({ store, keys, lightning = null, nowcastFor = null,
     if (u.state.count?.day !== today) u.state.count = { day: today, n: 0 };
     if (cap && u.state.count.n >= DAY_CAP) return 0;
     const data = { ...msg, kind, url: msg.url || '/LocationWeather', t: Date.now() };
-    /* the warning sounds, and a warning's urgency with them, only for those who said yes to the sounds */
-    if (u.prefs.sound?.on !== true) { delete data.sound; delete data.critical; }
-    if (data.critical) urgency = 'high';
     let ok = 0;
     for (const dev of u.devices.filter((d) => !only || d.id === only)) {
       const r = dev.sub ? await sendWebPush(keys, dev.sub, isApplePush(dev.sub.endpoint) ? forApple(data) : data, { ttl, urgency, topic })
@@ -214,8 +211,8 @@ export function createEngine({ store, keys, lightning = null, nowcastFor = null,
       next[id] = ver;
       if (seen[id] === ver) continue;
       const updated = id in seen;
-      const { icon, badge, sound, critical } = warningAlert(w);
-      await send(uid, { ...warningText(w, updated, now, pl.name), url: '/Warnings', icon, badge, sound, critical, tag: `w-${id.slice(0, 40)}` },
+      const { icon, badge } = warningAlert(w);
+      await send(uid, { ...warningText(w, updated, now, pl.name), url: '/Warnings', icon, badge, tag: `w-${id.slice(0, 40)}` },
         { kind: 'warning', ttl: 6 * 3600, urgency: levelOf(w) >= 2 ? 'high' : 'normal', topic: `w${id}`, cap: false });
     }
     u.state.warn = next;

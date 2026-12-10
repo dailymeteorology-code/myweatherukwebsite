@@ -9,6 +9,7 @@ view has them), then each step's mean is drawn back up onto the display grid, sm
 
     ecmwf_ensm   ECMWF ENS, 50 members, 0.25 deg, 6-hourly to T+240 (T+144 from 06Z and 18Z)
     aifs_ensm    ECMWF AIFS ENS (machine-learned), 50 members, 6-hourly to T+360
+    icon_epsm    DWD ICON-EU-EPS, 40 members, about 20 km, 6-hourly to T+120, Europe only (9 Dec 2026)
 """
 from __future__ import annotations
 
@@ -71,7 +72,10 @@ class EnsStats:
     @property
     def variables(self):
         if not hasattr(self, '_vars'):
-            have = set(self._ens.fields)
+            try:
+                have = set(self._ens.fields)
+            except KeyError:                             # its ensemble's reader did not load: a model with nothing to show
+                have = set()
             self._vars = [v for v, (f, _) in SRC.items() if f in have]
         return self._vars
 
@@ -83,7 +87,10 @@ class EnsStats:
         return self._ens.schedule(run)
 
     def runs(self, n=None):
-        return self._ens.runs(n)
+        try:
+            return self._ens.runs(n)
+        except KeyError:
+            return []
 
     def prepare(self, run, var, first=None):
         """The members of the field this layer is made from, made first if they are not there yet."""
@@ -126,5 +133,7 @@ class EnsStats:
 SOURCES_ENS = {
     'ecmwf_ensm': 'ECMWF ENS 0.25° — the mean of its 50 members (ECMWF open data)',
     'aifs_ensm': 'ECMWF AIFS ENS 0.25° — the mean of its 50 members (ECMWF open data)',
+    'icon_epsm': 'DWD ICON-EU-EPS 20 km — the mean of its 40 members (DWD open data), Europe only',
 }
-MODELS_ENS = [EnsStats('ecmwf_ensm', 'ecmwf_ens', 'ECMWF ENS (mean)'), EnsStats('aifs_ensm', 'aifs_ens', 'ECMWF AIFS ENS (mean)')]
+MODELS_ENS = [EnsStats('ecmwf_ensm', 'ecmwf_ens', 'ECMWF ENS (mean)'), EnsStats('aifs_ensm', 'aifs_ens', 'ECMWF AIFS ENS (mean)'),
+              EnsStats('icon_epsm', 'icon_eps', 'DWD ICON-EU-EPS (mean)')]   # 9 Dec 2026 (mdata/ens_icon.py)

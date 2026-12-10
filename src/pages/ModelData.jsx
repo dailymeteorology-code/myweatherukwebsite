@@ -33,6 +33,7 @@ import {
 } from '@/lib/modelViewer';
 import '@/components/modeldata/strata.css';
 import { useSectionActive } from '@/components/app/sectionActive';
+import { useImmersive } from '@/components/app/immersive';
 import LayerBrowser from '@/components/modeldata/LayerBrowser';
 import LayerSheet from '@/components/modeldata/LayerSheet';
 import Timeline from '@/components/modeldata/Timeline';
@@ -51,6 +52,7 @@ import RouteForecast from '@/components/modeldata/RouteForecast';
 import { AirPath, CrossSection, EnsemblePlume, ModelsAtPoint, Scenarios, Sounding, TRAJ_COLOURS } from '@/components/modeldata/PointTools';
 import { readDrawings, saveDrawings, shapePoints, isClosed } from '@/lib/mapDrawings';
 import LongRange from '@/components/modeldata/LongRange';
+import EnsembleView from '@/components/modeldata/EnsembleView';
 import { tweenFrame } from '@/lib/modelTween';
 import { GRIDS, gridOfModel, projection } from '@/lib/modelGrids';
 import { useAuth } from '@/lib/AuthContext';
@@ -64,7 +66,7 @@ import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES, SNOW_AMOUNT_LEVELS, cmText } from '@
 
 const GROUP_ORDER = ['Precipitation', 'Temperature', 'Wind & pressure', 'Cloud & visibility', 'Convection', 'Snow & ice', 'Sea & waves', 'Air quality', 'Upper air', 'Radiation & surface'];
 const FRAMES = { screen: { label: 'Screen', a: null }, square: { label: '1:1', a: 1 }, wide: { label: '16:9', a: 16 / 9 }, story: { label: '9:16', a: 9 / 16 }, portrait: { label: '4:5', a: 4 / 5 } };
-const SHORT_NAMES = { consensus: 'MWUK', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', replay: 'Storm replays' };
+const SHORT_NAMES = { consensus: 'MWUK', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
 /* models whose runs are fixed moments in the past (the Storm replays: each run is a storm, mdata/replays.py):
    never "newer" or "next", and the tools that read today's GFS are not offered */
 const STATIC_RUNS = new Set(['replay']);
@@ -90,6 +92,8 @@ const MODEL_INFO = {
   arpege: ['Météo-France', '0.1°', 'Météo-France open data', 'Météo-France'], arome: ['Météo-France', '2.5 km', 'Météo-France open data', 'Météo-France'],
   /* the ensembles in Forecast mode: the mean of their 50 members (tools/modeldata/mdata/ensmean.py) */
   ecmwf_ensm: ['ECMWF', '0.25°', 'ECMWF open data, the mean of 50 members', 'ECMWF'], aifs_ensm: ['ECMWF', '0.25°', 'ECMWF open data, the mean of 50 members', 'ECMWF'],
+  /* 9 Dec 2026: DWD's ICON-EU-EPS, 40 members over Europe (tools/modeldata/mdata/ens_icon.py), and its mean */
+  icon_eps: ['DWD', '20 km', 'Source: Deutscher Wetterdienst'], icon_epsm: ['DWD', '20 km', 'Source: Deutscher Wetterdienst, the mean of 40 members', 'DWD'],
   /* 16 Nov 2026: the GFS runs from just before famous storms, from NOAA's archive on AWS */
   replay: ['Past storms', '0.25°', 'NOAA GFS archive via AWS', 'AWS'],
 };
@@ -103,17 +107,18 @@ const compass = (deg) => COMPASS[Math.round(deg / 22.5) % 16];
 /* the viewer's settings, remembered in this browser between visits */
 const PREFS_KEY = 'md-prefs-v1';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
-const MODES = ['forecast', 'prob', 'live', 'observed', 'long'];
+const MODES = ['forecast', 'prob', 'ens', 'live', 'observed', 'long'];
 const OBS_PANEL_W = 320;                                    // the observed side panel, CSS px
 /* the four views: [key, name, what it is] (the phone's view menu says what each one is for) */
 const MODE_INFO = [
   ['forecast', 'Forecast', 'Every model and every layer, run by run'],
   ['prob', 'Chances', 'The chance of rain, wind, frost and more, from ensembles'],
+  ['ens', 'Ensemble', 'Every member of an ensemble: Lows and Highs and their tracks, spaghetti lines and graphs'],
   ['live', 'Live', 'Radar, satellite, lightning and the weather now'],
   ['observed', 'Observed', 'Each day’s highs, lows and totals, kept day by day'],
   ['long', 'Long range', 'MWUK Long Range: the month and three months ahead, and the polar vortex and the MJO'],
 ];
-const MODE_SHORT = { forecast: 'Forecast', prob: 'Chances', live: 'Live', observed: 'Observed', long: 'Long range' };
+const MODE_SHORT = { forecast: 'Forecast', prob: 'Chances', ens: 'Ensemble', live: 'Live', observed: 'Observed', long: 'Long range' };
 /* playback speeds, in words (ms per step) */
 const SPEEDS = [[2000, 'Very slow'], [1300, 'Slower'], [900, 'Slow'], [650, 'Steady'], [450, 'Normal'], [300, 'Fast'], [200, 'Faster'], [120, 'Fastest']];
 const londonToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
@@ -656,7 +661,7 @@ function Sheet({ title, note, onClose, children, tall, clear }) {
             <IconBtn title="Close" onClick={onClose} style={{ width: 32, height: 32 }}><X size={15} /></IconBtn>
           </div>
         </div>
-        <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y', padding: '2px 14px calc(var(--app-tabbar-space, 0px) + 18px)' }}>{children}</div>
+        <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y', padding: '2px 14px 22px' }}>{children}</div>
       </div>
     </>
   );
@@ -733,7 +738,10 @@ export default function ModelData() {
   const isProb = mode === 'prob';
   const isLive = mode === 'live';
   const isObs = mode === 'observed';
-  const isLong = mode === 'long';          // Long range: the polar vortex and the MJO, as charts over the map (components/modeldata/LongRange)
+  /* 9 Dec 2026: Ensemble, every member of an ensemble on its own map with its own controls (components/modeldata/EnsembleView).
+     Like Long range it lies over the forecast map, whose own bars and cards step aside (isLong). */
+  const isEns = mode === 'ens';
+  const isLong = mode === 'long' || isEns;          // Long range: the polar vortex and the MJO, as charts over the map (components/modeldata/LongRange)
   const obsItem = OBS[obsKey];
   const [liveKey, setLiveKey] = useState(LIVE[link?.l] ? link.l : LIVE[prefs.liveKey] ? prefs.liveKey : 'radar');
   const [liveCat, setLiveCat] = useState(null);
@@ -2534,6 +2542,11 @@ export default function ModelData() {
 
   /* panels: on a phone one at a time, as sheets from the bottom; elsewhere as cards */
   const panelOpen = { data: varOpen, layers: mapOpen, compare: cmpOpen, regions: regionsOpen, export: exp.open, summary: obsPanel && !sidePanel, mode: modeOpen, shape: shapeOpen, share: shareOpen };
+  /* 9 Dec 2026 (the user: "when the person goes to choose between the forecast or long range and etc, the
+     navigation bar hides away and do the same when choosing a variable and when in the layers menu and when in the
+     downloads menu"): a phone's sheets came up behind the app's tab bar, which sat over their last rows. While any
+     of them is open the bar steps down out of sight (components/app/immersive.js), and comes back as it closes. */
+  useImmersive(phone && sectionActive && (modeOpen || varOpen || mapOpen || cmpOpen || regionsOpen || shapeOpen || shareOpen || exp.open || (isObs && obsPanel && !sidePanel)));
   const closePanels = () => {
     setVarOpen(false); setMapOpen(false); setCmpOpen(false); setRegionsOpen(false); setModeOpen(false); setShapeOpen(false); setShareOpen(false);
     setExp((e) => (e.open ? { ...e, open: false } : e));
@@ -3889,7 +3902,7 @@ export default function ModelData() {
         const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
         const body = ptool.kind === 'models' ? (
           <ModelsAtPoint t={T} phone={phone} place={ptool.place} lat={ptool.lat} lon={ptool.lon} v={varKey} label={vmeta?.label || varKey} unit={vmeta?.unit || ''} validMs={validMs} onClose={close}
-            names={SHORT_NAMES} models={[...(cat?.models || []).filter((m) => m.runs?.length && m.variables?.includes(varKey) && !['frost', 'gefs_aer', 'ecmwf_ensm', 'aifs_ensm', 'mix'].includes(m.id)).map((m) => m.id)]} />
+            names={SHORT_NAMES} models={[...(cat?.models || []).filter((m) => m.runs?.length && m.variables?.includes(varKey) && !['frost', 'gefs_aer', 'ecmwf_ensm', 'aifs_ensm', 'icon_epsm', 'mix'].includes(m.id)).map((m) => m.id)]} />
         ) : ptool.kind === 'plume' ? (
           <EnsemblePlume t={T} phone={phone} place={ptool.place} data={plume} thr={thr} dir={dir} unit={fmeta?.unit || ''} label={preset.label} ensName={model?.label || ''} validMs={validMs} onClose={close} />
         ) : ptool.kind === 'sounding' ? (
@@ -3975,7 +3988,8 @@ export default function ModelData() {
       <div aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{caption}</div>
 
       {/* Long range: the polar vortex and the MJO, over the map */}
-      {isLong && <LongRange t={T} phone={phone} onMap={showVortex} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
+      {isLong && !isEns && <LongRange t={T} phone={phone} onMap={showVortex} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
+      {isEns && <EnsembleView t={T} phone={phone} cat={cat} mapStyle={style} active={sectionActive} style={{ position: 'absolute', left: phone ? 8 : 10, right: phone ? 8 : 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 8px)' : 10, zIndex: 5 }} />}
 
       {/* desktop: the export card above the timeline */}
       {layout === 'desktop' && exp.open && card('Download', null, () => setExp((e) => ({ ...e, open: false })), exportBody, { right: 10, bottom: botH, width: 'min(380px, calc(100% - 20px))' })}

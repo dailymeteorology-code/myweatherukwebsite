@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 /* Leaflet from the site's own bundle, not the unpkg CDN (a blocked or slow CDN left these blank) */
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { useTheme } from '@/components/ThemeContext';
 import { loadWarningAreas, matchAreas } from '@/lib/ukWarningAreas';

@@ -26,6 +26,7 @@ import { fileURLToPath } from 'url';
 import { resolveEnsPython } from './pastFuture/index.js';
 import { FROST_RUNS } from './tcmFrost.js';
 import { mountModelExtras } from './modelExtras.js';
+import { mountEnsemble } from './ensemble.js';
 import { createWorkers } from './mdWorkers.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -39,6 +40,7 @@ const MODELS = new Set(['ukv', 'mo_global', 'ifs', 'aifs', 'gfs', 'gefs_mean', '
   'aigfs', 'gdps', 'meps',               // 15 Nov 2026: NOAA AIGFS, ECCC GDPS, MET Norway MEPS (mdata/models_more.py)
   'arpege', 'arome',                     // Météo-France ARPEGE (wide grid) and AROME (the UK's 2 km grid): mdata/mf.py
   'ecmwf_ensm', 'aifs_ensm',             // the ensembles' means in Forecast mode, from the Chances view's members (mdata/ensmean.py)
+  'icon_epsm',                           // DWD ICON-EU-EPS's mean, 40 members over Europe (9 Dec 2026, mdata/ens_icon.py)
   'consensus',                           // MWUK Consensus, the middle of nine models (mdata/consensus.py, 16 Nov 2026)
   'replay']);                            // Storm replays: the GFS runs from just before famous storms (mdata/replays.py, 16 Nov 2026)
 /* ICON's files are each the whole of Europe (~1 MB a field a step), so every layer of a run is
@@ -46,7 +48,7 @@ const MODELS = new Set(['ukv', 'mo_global', 'ifs', 'aifs', 'gfs', 'gefs_mean', '
 const WARM_FIRST_ONLY = new Set(['icon', 'icon_europe', 'aigfs', 'gdps', 'meps', 'arpege', 'arome']);   // the new models too: the wide grid is bigger now
 /* MWUK Mix (mdata/mix.py) is made from the UKV's and ICON's own frames when someone opens it: never warmed, so it
    never adds downloads of its own in the background */
-const NO_WARM = new Set(['mix', 'aifs_ensm', 'consensus', 'replay']);   // the Consensus: nine models' layers a field, made only when opened   // the AIFS ensemble mean: 50 members a field, made only when opened
+const NO_WARM = new Set(['mix', 'aifs_ensm', 'icon_epsm', 'consensus', 'replay']);   // the Consensus: nine models' layers a field, made only when opened   // the AIFS ensemble mean: 50 members a field, made only when opened
 /* models warmed with only these layers (15 Nov 2026, "faster ECMWF ENS"): the ECMWF ENS mean's
    temperature and pressure, whose 50 members each (~1.5 GB a field a run) are fetched in the
    background as each run lands, so its first open is not a five-minute wait (the Chances view
@@ -60,7 +62,7 @@ const REPLAY_WARM = ['mslp', 'gust10', 'gust_peak'];
 /* TCM FROST, MyWeatherUK's snow model: its runs come from its own mirror (server/tcmFrost.js),
    already made, on the 2 km grid; nothing is ever fetched for it here */
 const MIRRORED = new Set(['frost']);
-const ENS_MODELS = new Set(['ecmwf_ens', 'aifs_ens', 'gefs']);
+const ENS_MODELS = new Set(['ecmwf_ens', 'aifs_ens', 'gefs', 'icon_eps']);   // icon_eps: DWD ICON-EU-EPS (9 Dec 2026)
 /* each model's grid (mdata/common.py MODEL_GRID): its frames are kept apart, per grid */
 export const gridOf = (model) => (model === 'ukv' || model === 'frost' || model === 'icon' || model === 'mix' || model === 'arome' || model === 'consensus' ? 'uk' : 'eu');
 const GRIDS = new Set(['uk', 'eu']);
@@ -784,6 +786,7 @@ async function refreshPoint(cat) {
 export function mountModelData(app) {
   fs.mkdirSync(DATA, { recursive: true });
   mountModelExtras(app, { DATA });                 // every model at a pin, soundings, cross-sections, the air's path, scenarios, roads (16 Nov 2026)
+  mountEnsemble(app, { frameDir, ensureJob: (m, r, v) => ensureJob(m, r, v), catalog: catalogNow });   // the Ensemble view: Lows and Highs, the control run, every member at a place (9 Dec 2026)
   if (!fs.existsSync(path.join(DATA, 'static', 'sat_day.jpg'))) python(['mdata.static'], (c, e) => c && console.warn(`[modeldata] static build failed: ${e.slice(-300)}`));
   if (!fs.existsSync(path.join(DATA, 'static', 'eu', 'sat_day.jpg'))) {
     python(['mdata.static'], (c, e) => c && console.warn(`[modeldata] wide static build failed: ${e.slice(-300)}`), { MDATA_GRID: 'eu' });

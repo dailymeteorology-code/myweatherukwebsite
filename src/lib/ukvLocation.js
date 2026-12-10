@@ -76,18 +76,21 @@ export function moonPhase(ms) {
 
 /* ── derived quantities ──────────────────────────────────────────────────── */
 /** Met Office-style feels-like: wind chill at 10 °C and below, apparent temperature at 26 °C and above. */
+/* 9 Dec 2026 (the user: "the feels like is incorrect"): the Met Office's way (IMPROVER's feels-like temperature):
+   wind chill up to 10 °C, Steadman's apparent temperature (humidity and wind) from 20 °C, and a straight blend of
+   the two between. Before, it was wind chill to 10 °C and the air temperature itself from there to 26 °C, so a
+   windy 10.0 °C felt like 6 °C and 10.1 °C like 10.1 °C. The same is in tools/modeldata/mdata/models.py _feels. */
 export function feelsLike(t, td, mph) {
   if (t == null) return null;
-  const v = (mph ?? 0) * 1.609344;
-  if (t <= 10) {
-    const p = Math.max(v, 4.8) ** 0.16;
-    return Math.min(13.12 + 0.6215 * t - 11.37 * p + 0.3965 * t * p, t);
-  }
-  if (t >= 26 && td != null) {
-    const e = 6.105 * Math.exp((17.27 * td) / (237.7 + td));
-    return Math.max(t + 0.33 * e - 0.7 * (v / 3.6) - 4, t);
-  }
-  return t;
+  const v = (mph ?? 0) * 1.609344;                                  // km/h
+  const p = Math.max(v, 4.8) ** 0.16;
+  const chill = Math.min(13.12 + 0.6215 * t - 11.37 * p + 0.3965 * t * p, t);
+  const e = td == null ? null : 6.105 * Math.exp((17.27 * td) / (237.7 + td));
+  const apparent = e == null ? t : t + 0.33 * e - 0.7 * (v / 3.6) - 4;
+  if (t <= 10) return chill;
+  if (t >= 20) return apparent;
+  const w = (t - 10) / 10;
+  return (1 - w) * chill + w * apparent;
 }
 /* UKV's surface UV flux is close to the UV-B band: clear-sky noon on 20 Oct 2026 was
    0.34 W/m² at 52°N and 0.25 at 56°N, where the UV index is about 1.9 and 1.4. */
@@ -308,6 +311,41 @@ export function prefetchLocation(p) {
   while (MEM.size > 12) MEM.delete(MEM.keys().next().value);
 }
 
+/* The observed hours at the place (9 Dec 2026): yesterday's and today's whole hours of the live analysis
+   (server/locationWeather.js pastHoursAt), shaped like forecast hours so the charts draw them (dashed) and read
+   them out. Their weather comes from what was seen: the radar's rain over the hour, the analysis' cloud,
+   visibility and type (its weather code: 9 sleet, 10-12 snow, 13 thunder, 14 hail). */
+function pastHours(list, lat, lon) {
+  return (list || []).map((o) => {
+    const rain = o.rain ?? 0, wx = o.wx == null ? null : Math.round(o.wx);
+    const h = {
+      t: o.t, obs: true, span: 1, day: ukDay(o.t),
+      t2: o.t2, td: o.td2, wind: o.wind, gust: o.gust, wdir: o.wdir, mslp: o.mslp, tcc: o.tcc, vis: o.vis,
+      precip: rain, precipRate: rain,
+      snowRate: wx >= 10 && wx <= 12 ? rain : wx === 9 ? rain * 0.6 : 0,
+      snow: wx >= 10 && wx <= 12 ? rain : wx === 9 ? rain * 0.6 : 0,
+      lightning: wx === 13 ? 1 : 0, hailRate: wx === 14 ? 0.1 : 0,
+    };
+    h.rh = h.t2 != null && h.td != null ? Math.min(100, 100 * Math.exp((17.625 * h.td) / (243.04 + h.td) - (17.625 * h.t2) / (243.04 + h.t2))) : null;
+    h.feels = feelsLike(h.t2, h.td, h.wind);
+    h.sun = sunElevation(o.t, lat, lon);
+    h.isDay = h.sun > -0.833;
+    h.cond = classify(h);
+    h.windy = windyOf(h);
+    h.kind = rain >= 0.05 ? kindOf(snowShareOf(h), h.t2, h.hailRate, rain) : null;
+    return h;
+  }).filter((h) => h.t2 != null);
+}
+/* yesterday from its observed hours: its high and low, and the weather that mattered most in its daytime */
+function pastDayOf(past) {
+  const day = ukDay(Date.now() - 864e5);
+  const hs = past.filter((h) => h.day === day);
+  if (hs.length < 6) return null;
+  const t = hs.map((h) => h.t2).filter((x) => x != null);
+  const lit = hs.filter((h) => h.isDay);
+  const pick = (lit.length ? lit : hs).reduce((a, b) => ((RANK[b.cond] ?? 0) > (RANK[a.cond] ?? 0) ? b : a));
+  return { day, label: 'Yesterday', past: true, hi: Math.max(...t), lo: Math.min(...t), cond: pick.cond, windy: hs.some((h) => h.windy), hours: hs };
+}
 export function shape(resp) {
   const { location: loc, forecast: fc, now: an, observed, nova } = resp;
   const { lat, lon } = loc;
@@ -469,10 +507,14 @@ export function shape(resp) {
   /* a day the forecast only touches (the last step at midnight) is no day to show */
   }).filter((d) => d.isToday || (d.hours[d.hours.length - 1].t - d.hours[0].t) >= 6 * 36e5);
 
+  const past = pastHours(resp.past, lat, lon);
   return {
     location: loc, hours: allHours, full: allFull, days, now: nowHour, nowIdx, observed, analysis: an, minutely,
     /* yesterday's observed day at the place (its high, for "colder than yesterday": Phase E) */
     yesterday: resp.yesterday || null,
+    /* yesterday's and today's observed hours (dashed on the charts), and yesterday as a day the day view can
+       step back to */
+    past, pastDay: pastDayOf(past),
     runs: fc.runs, cell: fc.cell, lat, lon, anchor: fc.anchor || null, outlook,
     /* every NOVA hour (not only the UKV's: hourly to the end of the Main Run) */
     nova: novaModel,

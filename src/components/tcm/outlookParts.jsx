@@ -1,0 +1,162 @@
+/* The pieces the Thunderstorm Outlook and the Outlook Archive share (9 Dec 2026): the look (flat on computers, the
+   app's grouped cards on phones, light and dark), UK dates and times, and one day's outlook as a card: the graphic
+   when there was a real chance of thunderstorms, otherwise one plain line and no graphic.
+
+   The outlooks themselves are made on the server once per TCM NOVA Main Run (server/tcmOutlook.js). */
+import React, { useEffect, useState } from 'react';
+import { CloudLightning, Sun, Download } from 'lucide-react';
+
+const UK = 'Europe/London';
+const F_LONG = new Intl.DateTimeFormat('en-GB', { timeZone: UK, weekday: 'long', day: 'numeric', month: 'long' });
+const F_SHORT = new Intl.DateTimeFormat('en-GB', { timeZone: UK, weekday: 'short', day: 'numeric', month: 'short' });
+const F_MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: UK, month: 'long', year: 'numeric' });
+const F_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: UK, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const F_KEY = new Intl.DateTimeFormat('en-CA', { timeZone: UK, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+export const noon = (date) => new Date(`${date}T12:00:00Z`);
+export const longDay = (date) => F_LONG.format(noon(date));
+export const shortDay = (date) => F_SHORT.format(noon(date));
+export const monthOf = (date) => F_MONTH.format(noon(date));
+export const ukToday = () => F_KEY.format(new Date());
+/** "today 17:05", "yesterday 21:10", "Tue 17 Nov 17:05" */
+export function madeAt(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const k = F_KEY.format(d), now = Date.now();
+  const day = k === F_KEY.format(new Date(now)) ? 'today' : k === F_KEY.format(new Date(now - 864e5)) ? 'yesterday' : F_SHORT.format(d);
+  return `${day} ${F_TIME.format(d)}`;
+}
+/** which day of the three the outlook was made for, in words */
+export function dayWord(date) {
+  const t = ukToday();
+  if (date === t) return 'Today';
+  if (date === F_KEY.format(new Date(noon(t).getTime() + 864e5))) return 'Tomorrow';
+  return F_LONG.format(noon(date)).split(' ')[0];
+}
+export const LEAD_WORDS = ['Made on the day', 'Made the day before', 'Made two days before', 'Made three days before'];
+
+export const LEVEL_COLOUR = { low: '#facc15', medium: '#fb923c', high: '#ef4444' };
+export const LEVEL_NAME = { low: 'Low chance', medium: 'Medium chance', high: 'High chance' };
+
+export const graphicUrl = (name) => `/api/tcm-outlook/graphic/${encodeURIComponent(name)}`;
+
+export async function getJson(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+
+export function usePhone() {
+  const q = '(max-width: 767.98px)';
+  const [phone, setPhone] = useState(() => (typeof window !== 'undefined' ? window.matchMedia(q).matches : false));
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setPhone(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return phone;
+}
+
+/** One day's outlook: the graphic, or "No thunderstorms expected" in one line. */
+export function OutlookCard({ issue, title, sub, big = false }) {
+  if (!issue || issue.missing) {
+    return (
+      <article className="ol-card is-none">
+        <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
+        <p className="ol-none">No outlook has been made for this day yet.</p>
+      </article>
+    );
+  }
+  if (!issue.expected) {
+    return (
+      <article className="ol-card is-none">
+        <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
+        <p className="ol-quiet"><Sun aria-hidden="true" />No thunderstorms expected</p>
+        <p className="ol-made">{`Made ${madeAt(issue.made_utc)}`}</p>
+      </article>
+    );
+  }
+  const colour = LEVEL_COLOUR[issue.level] || LEVEL_COLOUR.low;
+  return (
+    <article className={`ol-card is-risk${big ? ' is-big' : ''}`} style={{ '--lv': colour }}>
+      <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
+      <p className="ol-level"><CloudLightning aria-hidden="true" />{LEVEL_NAME[issue.level] || 'Low chance'}</p>
+      {issue.graphic && (
+        <a className="ol-pic" href={graphicUrl(issue.graphic)} target="_blank" rel="noreferrer" title="Open the graphic full size">
+          <img src={graphicUrl(issue.graphic)} alt={issue.text} loading="lazy" width="1080" height="1920" />
+        </a>
+      )}
+      <p className="ol-text">{issue.text}</p>
+      <div className="ol-foot">
+        <span className="ol-made">{`Made ${madeAt(issue.made_utc)}`}</span>
+        {issue.graphic && <a className="ol-dl" href={graphicUrl(issue.graphic)} download={`thunderstorm-outlook-${issue.graphic}`}><Download aria-hidden="true" />Download</a>}
+      </div>
+    </article>
+  );
+}
+
+export const OUTLOOK_CSS = `
+.ol-page { --ol-ink: #f5f7fb; --ol-ink2: rgba(235,238,245,0.68); --ol-ink3: rgba(235,238,245,0.42);
+  --ol-cell: rgba(255,255,255,0.045); --ol-line: rgba(255,255,255,0.1); --ol-press: rgba(255,255,255,0.07); --ol-accent: #7dd3fc;
+  color: var(--ol-ink); min-height: 70vh; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; }
+.ol-page.ol-light { --ol-ink: #0b1220; --ol-ink2: rgba(30,41,59,0.74); --ol-ink3: rgba(30,41,59,0.48);
+  --ol-cell: #ffffff; --ol-line: rgba(15,23,42,0.1); --ol-press: rgba(15,23,42,0.04); --ol-accent: #0369a1; }
+.ol-page *, .ol-page *::before, .ol-page *::after { box-sizing: border-box; }
+.ol-wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
+.ol-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.ol-head h1 { margin: 0; font-size: 2rem; line-height: 1.15; font-weight: 750; letter-spacing: -0.02em; }
+.ol-head p { margin: 6px 0 0; max-width: 720px; font-size: .95rem; line-height: 1.5; color: var(--ol-ink2); }
+.ol-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.ol-link { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--ol-line);
+  background: var(--ol-cell); color: var(--ol-ink); font: inherit; font-size: .9rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ol-link:hover { background: var(--ol-press); }
+.ol-link svg { width: 16px; height: 16px; }
+.ol-note { margin: 18px 0 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--ol-line); background: var(--ol-cell); font-size: .92rem; color: var(--ol-ink2); line-height: 1.5; }
+.ol-days { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 22px; align-items: start; }
+.ol-card { border: 1px solid var(--ol-line); background: var(--ol-cell); border-radius: 14px; padding: 14px; min-width: 0; }
+.ol-card.is-risk { border-color: color-mix(in srgb, var(--lv) 45%, var(--ol-line)); }
+.ol-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ol-card-head h3 { margin: 0; font-size: 1.12rem; font-weight: 720; letter-spacing: -0.01em; }
+.ol-card-head small { font-size: .82rem; color: var(--ol-ink3); text-align: right; }
+.ol-level { display: inline-flex; align-items: center; gap: 7px; margin: 8px 0 10px; padding: 4px 10px 4px 8px; border-radius: 99px; font-size: .84rem; font-weight: 700;
+  color: var(--ol-ink); background: color-mix(in srgb, var(--lv) 22%, transparent); border: 1px solid color-mix(in srgb, var(--lv) 55%, transparent); }
+.ol-level svg { width: 15px; height: 15px; color: var(--lv); }
+.ol-pic { display: block; border-radius: 10px; overflow: hidden; background: #0a3558; aspect-ratio: 1080 / 1920; }
+.ol-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ol-text { margin: 12px 0 0; font-size: .95rem; line-height: 1.5; }
+.ol-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.ol-made { margin: 0; font-size: .82rem; color: var(--ol-ink3); }
+.ol-dl { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 650; color: var(--ol-accent); text-decoration: none; }
+.ol-dl svg { width: 15px; height: 15px; }
+.ol-quiet { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font-size: 1.05rem; font-weight: 650; }
+.ol-quiet svg { width: 22px; height: 22px; color: #fbbf24; flex: none; }
+.ol-none { margin: 14px 0 4px; font-size: .95rem; color: var(--ol-ink2); }
+.ol-rule { margin: 26px 2px 0; font-size: .85rem; line-height: 1.55; color: var(--ol-ink3); max-width: 860px; }
+.ol-error { margin-top: 22px; padding: 16px; border-radius: 12px; border: 1px solid var(--ol-line); background: var(--ol-cell); color: var(--ol-ink2); }
+
+/* the archive */
+.ol-arch { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; margin-top: 22px; align-items: start; }
+.ol-list { border: 1px solid var(--ol-line); background: var(--ol-cell); border-radius: 14px; overflow: hidden; }
+.ol-month { margin: 0; padding: 10px 14px 6px; font-size: .78rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--ol-ink3); }
+.ol-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 8px 14px; border: 0; border-top: 1px solid var(--ol-line);
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ol-row:hover { background: var(--ol-press); }
+.ol-row.is-on { background: color-mix(in srgb, var(--ol-accent) 12%, transparent); }
+.ol-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--ol-line); }
+.ol-row-main { flex: 1; min-width: 0; }
+.ol-row-main b { display: block; font-size: .95rem; font-weight: 650; }
+.ol-row-main span { display: block; font-size: .84rem; color: var(--ol-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ol-issues { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.ol-detail h2 { margin: 0 0 12px; font-size: 1.3rem; font-weight: 720; letter-spacing: -0.015em; }
+.ol-empty { padding: 22px 16px; color: var(--ol-ink2); font-size: .95rem; }
+
+/* phones: the app's look, one column */
+.ol-page.is-phone .ol-wrap { padding: 14px 14px calc(88px + env(safe-area-inset-bottom, 0px)); }
+.ol-page.is-phone .ol-head h1 { font-size: 1.9rem; }
+.ol-page.is-phone .ol-days, .ol-page.is-phone .ol-arch { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ol-page.is-phone .ol-card, .ol-page.is-phone .ol-list { border-radius: 16px; }
+.ol-page.is-phone .ol-issues { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) and (max-width: 1023.98px) { .ol-days { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ol-link:focus-visible, .ol-row:focus-visible, .ol-pic:focus-visible, .ol-dl:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+`;

@@ -315,12 +315,15 @@ def _utc(s):
 
 
 def _feels(t, td, w_mph):
-    """UK Met Office-style feels-like: wind chill below 10 C, heat index above 26 C."""
+    """The Met Office's feels-like (IMPROVER): wind chill up to 10 C, Steadman's apparent temperature from 20 C,
+    a straight blend between (9 Dec 2026; it was wind chill to 10 C and the bare air temperature from there to
+    26 C, a jump of several degrees at 10 C). The same is in src/lib/ukvLocation.js feelsLike."""
     v = w_mph * 1.609344
     wc = 13.12 + 0.6215 * t - 11.37 * np.power(np.maximum(v, 4.8), 0.16) + 0.3965 * t * np.power(np.maximum(v, 4.8), 0.16)
     e = 6.105 * np.exp(17.27 * td / (237.7 + td))
     at = t + 0.33 * e - 0.70 * (v / 3.6) - 4.0
-    return np.where(t <= 10, np.minimum(wc, t), np.where(t >= 26, np.maximum(at, t), t))
+    w = np.clip((t - 10.0) / 10.0, 0.0, 1.0)
+    return (1.0 - w) * np.minimum(wc, t) + w * at
 
 
 def _windchill(t, w_mph):

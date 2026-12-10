@@ -14,13 +14,15 @@
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { Layers, X, Loader2, Lock, Download, Star, Check } from 'lucide-react';
+import { Layers, X, Loader2, Lock, Download, Star, Check, CloudLightning } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { Link } from 'react-router-dom';
 import { useMember, signInHref } from '@/components/auth/AccountGate';
-import { LEVELS, V3_STARTS, NOVA_STARTS, V3_HAZARDS, NOVA_HAZARDS, STYLES, levelOf, loadV3, loadNova, novaField, novaAt, novaPicture } from '@/lib/tcmApp';
+import { apiNeedsAccount } from '@/lib/accountAccess';
+import { LEVELS, V3_STARTS, NOVA_STARTS, V3_HAZARDS, NOVA_HAZARDS, STYLES, levelOf, loadV3, loadNova, novaField, novaAt, novaPicture, novaSoften } from '@/lib/tcmApp';
 import './tcm-screen.css';
 import '@/components/app/liquid-glass.css';
 
@@ -54,7 +56,8 @@ export default function TCMScreen() {
   const { member, loading: authLoading } = useMember();
   const [engine, setEngine] = useState('nova');
   const chose = useRef(false);
-  useEffect(() => { if (!authLoading && !member && !chose.current) setEngine('v3'); }, [authLoading, member]);
+  /* (9 Dec 2026: TCM NOVA is open to everyone again, so this only acts if lib/accountAccess.js locks it once more) */
+  useEffect(() => { if (apiNeedsAccount('/api/nova/main/latest') && !authLoading && !member && !chose.current) setEngine('v3'); }, [authLoading, member]);
   const [v3Hazard, setV3Hazard] = useState(pref.v3Hazard || 'thunderstorm');
   const [novaHazard, setNovaHazard] = useState(pref.novaHazard || 'p_thunder');
   const [style, setStyle] = useState(pref.style === 'hires' ? 'hires' : 'outlook');
@@ -177,7 +180,9 @@ export default function TCMScreen() {
           const fk = `${nova.run_id}|${novaHazard}|${leadNow == null ? `day:${day.date}` : `lead:${leadNow}`}`;
           let data = fields.current.get(fk);
           if (!data) { data = await novaField('main', nova.run_id, novaHazard, leadNow == null ? { day: day.date } : { lead: leadNow }); fields.current.set(fk, data); }
-          pic = { ...(await novaPicture(data, nova.grid, style)), data, grid: nova.grid };
+          /* how far ahead this picture is (a whole day: the middle of it): the later days are drawn smoother */
+          const leadH = (leadNow == null ? day.lead.reduce((x, y) => x + y, 0) / Math.max(1, day.lead.length) : leadNow) / 60;
+          pic = { ...(await novaPicture(data, nova.grid, style, 760, novaSoften(leadH, nova.grid))), data, grid: nova.grid };
         }
         if (!alive) return;
         pics.current.set(picKey, pic);
@@ -314,6 +319,10 @@ export default function TCMScreen() {
           <h1 className="lq-title">TCM</h1>
           <p className="lq-sub">{sub}</p>
         </div>
+        {/* the 3-day Thunderstorm Outlook (9 Dec 2026): a plain link, no touch handling */}
+        <Link to="/TCMOutlook" className="lq lq-btn is-round" aria-label="Thunderstorm Outlook for the next three days" title="Thunderstorm Outlook">
+          <CloudLightning />
+        </Link>
         <button type="button" className="lq lq-btn is-round" onClick={downloadChart} disabled={saving || !picKey} aria-label="Download the chart">
           {saving ? <Loader2 className="animate-spin" /> : <Download />}
         </button>

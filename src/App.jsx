@@ -28,6 +28,8 @@ const WeatherScenarios = lazyPage(() => import('@/pages/WeatherScenarios'));
 const ForecastVerification = lazyPage(() => import('@/pages/ForecastVerification'));
 const LiveStream = lazyPage(() => import('@/pages/LiveStream'));
 const TCMVerification = lazyPage(() => import('@/pages/TCMVerification'));
+const TCMOutlook = lazyPage(() => import('@/pages/TCMOutlook'));
+const TCMOutlookArchive = lazyPage(() => import('@/pages/TCMOutlookArchive'));
 const Login = lazyPage(() => import('@/pages/Login'));
 const Register = lazyPage(() => import('@/pages/Register'));
 const ForgotPassword = lazyPage(() => import('@/pages/ForgotPassword'));
@@ -65,6 +67,7 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
     '/lightning': Lightning, '/tcmfrost': TCMFrost, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
     '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
     '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
+    '/tcmoutlook': TCMOutlook, '/tcmoutlookarchive': TCMOutlookArchive,
   };
   byPath[first]?.preload?.();
   warmPages(small
@@ -246,6 +249,9 @@ function AppFrame() {
             <Route path="/WeatherPatterns" element={<WeatherPatterns />} />
             <Route path="/Status" element={<Status />} />
             <Route path="/TCMArchive" element={<RequireAccount what={ACCOUNT_PAGES.tcmarchive}><TCMArchive /></RequireAccount>} />
+            {/* the 3-day Thunderstorm Outlook from TCM NOVA and its day-by-day archive (9 Dec 2026, server/tcmOutlook.js) */}
+            <Route path="/TCMOutlook" element={<TCMOutlook />} />
+            <Route path="/TCMOutlookArchive" element={<TCMOutlookArchive />} />
             <Route path="/MyWeatherArchive" element={<MyWeatherArchive />} />
             <Route path="/WeatherScenarios" element={<RequireAccount what={ACCOUNT_PAGES.weatherscenarios}><WeatherScenarios /></RequireAccount>} />
             <Route path="/ForecastVerification" element={<RequireAccount what={ACCOUNT_PAGES.forecastverification}><ForecastVerification /></RequireAccount>} />

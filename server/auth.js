@@ -182,7 +182,7 @@ async function deliverCode(email, mail, line) {
 }
 
 /* what a user's preferences may hold (src/lib/preferences.jsx keeps the same lists) */
-const PREF_CHOICES = { language: ['en', 'es', 'pl', 'zh', 'fr', 'de'], theme: ['system', 'light', 'dark'] };
+const PREF_CHOICES = { language: ['en', 'es', 'pl', 'zh', 'fr', 'de'], theme: ['system', 'light', 'dark'], radar: ['type', 'rate'] };
 const UNIT_CHOICES = {
   temperature: ['celsius', 'fahrenheit'], windSpeed: ['mph', 'kmh', 'knots', 'ms'],
   precipitation: ['mm', 'inches'], hail: ['mm', 'inches'],

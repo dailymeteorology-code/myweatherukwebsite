@@ -21,13 +21,14 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.00.000 | 2026-12-09 | Update | — | The numbering begins again at 1.00.000: the site as launched on 6 December 2026 (the same code as 5.80.000) | — |
+| 1.10.000 | 2026-12-10 | Update | — | The first big update: everything open without an account, a new Ensembles page (every member, control and average, Lows and Highs with spaghetti tracks, ensemble-average models incl. ICON-EU), a sharper radar with a rain-rate / rain-sleet-snow choice, the dark line and the Turkey warnings map fixed, Location Weather rebuilt (day graph to slide along with observed hours dashed and yesterday, measure picker, four hourly views, this month against the average, truer feels-like, freezing level and snow-risk fixes), TCM NOVA checked against lightning (no longer far too high, smoother far days) with a 3-day Thunderstorm Outlook and its archive, warning notifications with their own signs (standard sound), the rain panel opening on the next 12 hours, menus that tuck the navigation bar away, and a What's New pop-up | 9-10 Dec 2026 |
+| 1.00.000 | 2026-12-09 | Update | e55b0f3 | The numbering begins again at 1.00.000: the site as launched on 6 December 2026 (the same code as 5.80.000) | — |
 
 ## Before the launch (5.##.###, every save from 10 Oct 2026 to 4 Dec 2026)
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 5.80.000 | 2026-12-04 | Update | — | Location Weather: a much smaller rain card whose key shows only what is forecast, tiles that open hour by hour, a day view with a menu and a swipe to the next day, Back buttons that work, radar full screen that closes, a small radar key | — |
+| 5.80.000 | 2026-12-04 | Update | 200a278 | Location Weather: a much smaller rain card whose key shows only what is forecast, tiles that open hour by hour, a day view with a menu and a swipe to the next day, Back buttons that work, radar full screen that closes, a small radar key | — |
 | 5.79.004 | 2026-12-04 | Patch | e2d25a6 | Model Data: MWUK and MWUK SHORT are made ahead like the UKV, ECMWF and GFS | — |
 | 5.79.003 | 2026-12-04 | Patch | 0b34692 | Status page: TCM V3 no longer shows a false Major Outage after the site restarts | — |
 | 5.79.002 | 2026-12-04 | Patch | 505b1d7 | Every page in Spanish, Polish, Chinese, French and German: 2,200 more pieces of text translated | — |

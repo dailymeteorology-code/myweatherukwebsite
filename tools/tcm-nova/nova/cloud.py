@@ -236,6 +236,21 @@ def fetch_state(light=False):
                 t.extractall(DATA / 'learning', filter='data')
 
 
+def _keep_pair(info):
+    """What goes back into pairs.tar.gz (9 Dec 2026: it had grown to 1 GB, which the nightly job downloaded and
+    held in memory every night): the lightning-only live pairs of the last 70 days and the hindcast caches. The
+    older live pairs counted radar cores as thunder; the lightning calibration never reads them."""
+    import re
+    name = info.name.rsplit('/', 1)[-1]
+    m = re.match(r'^(main|hyper)-(\d{4}-\d{2}-\d{2})(\.[a-z0-9]+)?\.npz$', name)
+    if not m:
+        return info                                          # the directory itself, hindcast caches
+    if m.group(3) != '.l1':
+        return None
+    cut = (datetime.now(timezone.utc) - timedelta(days=70)).date().isoformat()
+    return info if m.group(2) >= cut else None
+
+
 def publish_state():
     ensure_release('nova-state', 'TCM NOVA learning state')
     files = [DATA / f for f in ('skill.json', 'calibration.json', 'nova_ai.json') if (DATA / f).exists()]
@@ -244,7 +259,7 @@ def publish_state():
         if d.exists():
             tgz = DATA / f'{sub}.tar.gz'
             with tarfile.open(tgz, 'w:gz') as t:
-                t.add(d, arcname=sub)
+                t.add(d, arcname=sub, filter=_keep_pair if sub == 'pairs' else None)
             files.append(tgz)
     if (DATA / 'learning' / 'latest.json').exists():
         files.append(DATA / 'learning' / 'latest.json')

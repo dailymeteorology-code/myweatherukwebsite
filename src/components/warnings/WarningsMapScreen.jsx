@@ -16,6 +16,7 @@
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { AlertTriangle, Check, History, SlidersHorizontal, Tag, MapPin, ChevronRight, Download, Loader2 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
@@ -162,6 +163,10 @@ export default function WarningsMapScreen({ warnings = [], loading = false, chec
   const frame = (force = false) => {
     const map = mapRef.current;
     if (!map || (movedRef.current && !force)) return;
+    /* not while the tab is kept out of sight (it has no size then, and a fit to nothing lands anywhere): the
+       map is framed again the moment it has its size back */
+    const box = mapEl.current?.getBoundingClientRect();
+    if (!box || box.width < 2 || box.height < 2) return;
     const f = fitRef.current;
     try { map.fitBounds(f.target, framing(f.side)); } catch { /* not laid out yet */ }
   };
@@ -171,7 +176,8 @@ export default function WarningsMapScreen({ warnings = [], loading = false, chec
     const el = mapEl.current;
     if (!el || mapRef.current) return undefined;
     const map = L.map(el, { center: [54.6, -3.2], zoom: 5, zoomControl: false, attributionControl: false, zoomSnap: 0.25, minZoom: 4, maxZoom: 11 });
-    tilesRef.current = L.tileLayer(basemap(isDark), { maxZoom: 12 }).addTo(map);
+    tilesRef.current = L.tileLayer(basemap(isDark), { maxZoom: 12, detectRetina: true }).addTo(map);
+    if (import.meta.env.DEV) el.__map = map;
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
     mapRef.current = map;
     labelsRef.current = attachPlaceLabels(L, map, { dark: isDark, visible: labelsOn, extraTiers: 1, filter: (lat, lon) => insideGeometries(geomsRef.current, lat, lon) });
@@ -193,7 +199,13 @@ export default function WarningsMapScreen({ warnings = [], loading = false, chec
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    tilesRef.current?.setUrl(basemap(isDark));
+    /* a new layer, never setUrl (9 Dec 2026, "for some reason we are over Turkey, not the UK"): redrawn in place,
+       Leaflet asked for tiles at the map's own zoom, which rests between whole levels here ("tile/5.25/11/18"),
+       and the tile server answered with the Black Sea. lib/leafletMend mends that in Leaflet itself as well. */
+    if (tilesRef.current?._url !== basemap(isDark)) {
+      if (tilesRef.current) map.removeLayer(tilesRef.current);
+      tilesRef.current = L.tileLayer(basemap(isDark), { maxZoom: 12, detectRetina: true }).addTo(map);
+    }
     labelsRef.current?.remove?.();
     labelsRef.current = attachPlaceLabels(L, map, { dark: isDark, visible: labelsOn, extraTiers: 1, filter: (lat, lon) => insideGeometries(geomsRef.current, lat, lon) });
   }, [isDark]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -10,6 +10,8 @@
  * instead of being stuck with a permanently rejected one.
  */
 
+import { fixLeaflet } from '@/lib/leafletMend';
+
 const CSS_ID = 'leaflet-css-shared';
 const JS_ID = 'leaflet-js-shared';
 const SRC = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
@@ -22,13 +24,13 @@ export function ensureLeaflet() {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('Leaflet needs a browser'));
   }
-  if (window.L) return Promise.resolve(window.L);
+  if (window.L) return Promise.resolve(fixLeaflet(window.L));
   if (pending) return pending;
 
   pending = new Promise((resolve, reject) => {
     let poll = null;
     let timer = null;
-    const settle = (fn, arg) => { clearInterval(poll); clearTimeout(timer); fn(arg); };
+    const settle = (fn, arg) => { clearInterval(poll); clearTimeout(timer); fn(fn === resolve ? fixLeaflet(arg) : arg); };
 
     if (!document.getElementById(CSS_ID)) {
       const link = document.createElement('link');

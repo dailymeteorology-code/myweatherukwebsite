@@ -20,12 +20,23 @@
    forecast is the newest UKV run Model Data has made the rain for (/api/modeldata/catalog); pressure lines are
    drawn from that run's sea-level pressure (lib/modelViewer pressureLines); the satellite is EUMETSAT's
    Meteosat GeoColour picture (view.eumetsat.int, the newest).
+
+   9 Dec 2026 (the user: "make the radar and everything much much higher quality when zooming in as it is quite
+   poor", and "choose between seeing just rain rates or precipitation types on the radar"): zoomed in, the part
+   of the map on show is drawn again at the screen's own pixels each time the map comes to rest (lib/radarSharp:
+   smooth outlines and clean colour edges down to street level, where the one stretched picture was a blur), the
+   map goes a level further in, and its coast and place names are drawn at a phone's full sharpness. The Layers
+   panel has a two-way switch, "Rain, sleet & snow" (each kind in its own colours) or "Rain rate" (one scale
+   for everything); it is kept with the visitor's other choices, and the key follows it.
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { Pause, Play, Layers, Loader2, X, CloudRain, Zap, Gauge, Satellite, ChevronDown, ChevronUp } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
+import { usePreferences } from '@/lib/preferences';
+import { SharpRadar } from '@/lib/radarSharp';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { drawRadarFrame, laeaInverse, mercHeight, radarBox, UK_RADAR_VIEW } from '@/lib/ukRadar';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES, loadFrame, loadLive, pressureLines, withGrid } from '@/lib/modelViewer';
@@ -59,12 +70,12 @@ const keyPos = (r) => ((Math.log(r) - KEY_MIN) / (KEY_MAX - KEY_MIN)) * 100;
 
 /* the key's rows, made the first time they are wanted (after the app has set its colours) and kept: drawn again
    with every change of the tab they cost 144 colour look-ups each time */
-let keyRows = null;
-const KEY_ROWS = () => keyRows || (keyRows = (
+const keyRows = {};
+const KEY_ROWS = (rate) => keyRows[rate ? 1 : 0] || (keyRows[rate ? 1 : 0] = (
   <>
-    {KIND_ORDER.map((k) => (
+    {(rate ? [0] : KIND_ORDER).map((k) => (
       <div key={k} className="rs-key-row">
-        <b>{RADAR_FAMILIES[k].name}</b>
+        <b>{rate ? 'Rate' : RADAR_FAMILIES[k].name}</b>
         <span className="rs-key-bar">
           {Array.from({ length: KEY_CELLS }, (_, i) => <i key={i} style={{ background: rgb(familyColour(k, keyRate(i))) }} />)}
         </span>
@@ -128,6 +139,10 @@ export default function RadarScreen() {
   const active = useSectionActive();
   const rootRef = useRef(null), mapEl = useRef(null), mapRef = useRef(null);
   const overlay = useRef(null), canvasEl = useRef(null), pix = useRef(null), drawn = useRef('');
+  const sharp = useRef(null), sharpKey = useRef('');
+  /* what the colours show: each kind of precipitation in its own, or the rate alone (kept with the visitor's choices) */
+  const { prefs, setPref } = usePreferences();
+  const rateOnly = prefs.radar === 'rate';
   const boltLayer = useRef(null), satLayer = useRef(null), isoLayer = useRef(null);
   /* the frames (radarFeed.js): each { kind, valid, url, ready, crop, tcrop, run? } */
   const [feed, setFeed] = useState(null);
@@ -186,16 +201,22 @@ export default function RadarScreen() {
   const frameRef = useRef(null);
   useEffect(() => {
     const el = mapEl.current;
-    const m = L.map(el, { zoomControl: false, attributionControl: true, minZoom: 5, maxZoom: 11, zoomSnap: 0.25 });
+    const m = L.map(el, { zoomControl: false, attributionControl: true, minZoom: 5, maxZoom: 12, zoomSnap: 0.25 });
+    if (import.meta.env.DEV) el.__map = m;
     m.attributionControl.setPrefix(false);
     L.control.zoom({ position: 'topright' }).addTo(m);
     m.createPane('sat'); m.getPane('sat').style.zIndex = 250;
+    /* the rain: the stretched picture of the whole UK, and over it the sharp one of the part on show (which cuts
+       its own hole in the first) */
+    m.createPane('radar'); m.getPane('radar').style.zIndex = 300; m.getPane('radar').style.pointerEvents = 'none';
+    m.createPane('radarSharp'); m.getPane('radarSharp').style.zIndex = 310; m.getPane('radarSharp').style.pointerEvents = 'none';
     m.createPane('isobars'); m.getPane('isobars').style.zIndex = 450; m.getPane('isobars').style.pointerEvents = 'none';
     m.createPane('labels'); m.getPane('labels').style.zIndex = 650; m.getPane('labels').style.pointerEvents = 'none';
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = mercHeight(box, W);
     canvasEl.current = cv;
-    overlay.current = new CanvasOverlay(cv, bounds, { opacity: 0, interactive: false, className: 'rs-frame' }).addTo(m);
+    overlay.current = new CanvasOverlay(cv, bounds, { pane: 'radar', opacity: 0, interactive: false, className: 'rs-frame' }).addTo(m);
+    sharp.current = new SharpRadar({ pane: 'radarSharp', clip: m.getPane('radar'), opacity: 0 }).addTo(m);
     mapRef.current = m;
     const frame = () => {
       const r = rootRef.current?.getBoundingClientRect();
@@ -236,7 +257,7 @@ export default function RadarScreen() {
     if (!m) return undefined;
     const [base, labels] = BASEMAP[isDark ? 'dark' : 'light'];
     const t = [
-      L.tileLayer(base, { attribution: '© Esri · radar and lightning © Met Office · forecast: Met Office UKV' }).addTo(m),
+      L.tileLayer(base, { detectRetina: true, maxNativeZoom: 15, attribution: '© Esri · radar and lightning © Met Office · forecast: Met Office UKV' }).addTo(m),
       L.tileLayer(labels, { pane: 'labels' }).addTo(m),
     ];
     return () => t.forEach((x) => x.remove());
@@ -273,20 +294,23 @@ export default function RadarScreen() {
      stays, faded, and the time says it is loading */
   const f = frames[idx];
   useEffect(() => {
-    const ov = overlay.current, cv = canvasEl.current;
+    const ov = overlay.current, cv = canvasEl.current, sh = sharp.current;
     if (!ov || !cv) return;
-    if (!layers.radar) { ov.setOpacity(0); return; }
-    if (!f?.ready) { ov.setOpacity(drawn.current ? OPACITY * 0.35 : 0); return; }
-    const key = `${f.url}|${f.tcrop ? 1 : 0}`;
+    const fade = (o) => { ov.setOpacity(o); sh?.setOpacity(o); };
+    if (!layers.radar) { fade(0); return; }
+    if (!f?.ready) { fade(drawn.current ? OPACITY * 0.35 : 0); return; }
+    const tcrop = rateOnly ? null : f.tcrop;
+    const key = `${f.url}|${tcrop ? 1 : 0}`;
     if (drawn.current !== key) {
       const ctx = cv.getContext('2d');
       if (!pix.current) pix.current = ctx.createImageData(cv.width, cv.height);
-      drawRadarFrame(pix.current, f.crop, box, f.tcrop);
+      drawRadarFrame(pix.current, f.crop, box, tcrop);
       ctx.putImageData(pix.current, 0, 0);
       drawn.current = key;
     }
-    ov.setOpacity(OPACITY);
-  }, [f, layers.radar, box]);
+    if (sh && sharpKey.current !== key) { sh.setFrame(f.crop, tcrop); sharpKey.current = key; }
+    fade(OPACITY);
+  }, [f, layers.radar, box, rateOnly]);
 
   /* playing (only when asked): a beat a frame, a longer pause on Now and at the end, each frame waited for if it is
      not in yet; it rests while another tab shows */
@@ -504,6 +528,12 @@ export default function RadarScreen() {
               </div>
             );
           })}
+          {/* what the radar's colours show */}
+          <small className="rs-mode-cap">Radar colours</small>
+          <div className="rs-mode" role="group" aria-label="What the radar's colours show">
+            <button type="button" aria-pressed={!rateOnly} onClick={() => setPref('radar', 'type')}>Rain, sleet &amp; snow</button>
+            <button type="button" aria-pressed={rateOnly} onClick={() => setPref('radar', 'rate')}>Rain rate</button>
+          </div>
         </div>
       )}
 
@@ -515,7 +545,7 @@ export default function RadarScreen() {
           </button>
           {keyOpen && (
             <div className="rs-key-body">
-              {KEY_ROWS()}
+              {KEY_ROWS(rateOnly)}
             </div>
           )}
         </div>

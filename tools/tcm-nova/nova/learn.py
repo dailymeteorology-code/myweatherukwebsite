@@ -99,7 +99,10 @@ def analyse_product(product, day, strikes, now):
             if product == 'hyper' and fr['lead_min'] % 60:          # hourly is plenty for learning
                 continue
             r = (fr.get('neighbourhood_km') or (10 + 0.35 * fr['lead_h'])) * 1000 / grid.dx
-            ev = calibrate.observed_events(grid, vt, r, strikes)
+            evl = calibrate.observed_events(grid, vt, r, strikes, radar=False)     # lightning only: what is calibrated
+            ev = calibrate.observed_events(grid, vt, r, strikes)                   # radar cores too: the report's scores
+            if ev is None:
+                ev = evl
             if ev is None:
                 continue
             p = store.read_frame(product, rd.name, fr['lead_min'], 'p_thunder', grid.shape).astype(np.float32)
@@ -112,8 +115,11 @@ def analyse_product(product, day, strikes, now):
             by_win[wi]['p'].append(pp[ok]); by_win[wi]['o'].append(oo[ok])
             env = {f: store.read_frame(product, rd.name, fr['lead_min'], f, grid.shape).astype(np.float32)[::T, ::T].ravel()
                    for f in ai_cal.ENV_FIELDS if f in m['fields']}
-            X = ai_cal.features(pr, fr['lead_h'], env, static, product)[ok]
-            pairs.append((wi, pr[ok], oo[ok].astype(np.float32), X))
+            if evl is not None:
+                cape = env.get('mu_cape')
+                X10 = ai_cal.features(pr[::10], fr['lead_h'], {k: v[::10] for k, v in env.items()},
+                                      {k: v[::10] for k, v in static.items()}, product)
+                pairs.append((float(fr['lead_h']), pr, evl[::T, ::T].ravel(), cape, X10))
             for ri, rn in enumerate(REGIONS):
                 sel = ok & (regs == ri)
                 if sel.any():
@@ -232,16 +238,21 @@ def run(day=None):
         strikes = local
     rep = {'day': str(day), 'generated_utc': now.isoformat(), 'products': {},
            'observations': {'radar': 'Met Office 1 km composite', 'lightning': 'LEELA (48 h) + site archive',
-                            'event': f'radar >= {calibrate.CORE_MMH} mm/h or lightning, within neighbourhood, ±90 min'}}
+                            'event': f'radar >= {calibrate.CORE_MMH} mm/h or lightning, within neighbourhood, ±90 min (scores); '
+                                     f'lightning only (calibration)'}}
     (LDIR / 'pairs').mkdir(parents=True, exist_ok=True)
     for product in ('main', 'hyper'):
         res, pairs = analyse_product(product, day, strikes, now)
         rep['products'][product] = res
         if pairs:
-            np.savez_compressed(LDIR / 'pairs' / f'{product}-{day}.npz',
-                                **{f'{i}_{wi}_p': p for i, (wi, p, o, X) in enumerate(pairs)},
-                                **{f'{i}_{wi}_o': o for i, (wi, p, o, X) in enumerate(pairs)},
-                                **{f'{i}_{wi}_X': X.astype(np.float16) for i, (wi, p, o, X) in enumerate(pairs)})
+            # lightning-only pairs, a few MB a day: raw probability, event, MUCAPE (where known), NOVA-AI features of
+            # every 10th cell (calibrate.live_samples reads them)
+            cols = {'lead': np.array([x[0] for x in pairs], np.float32),
+                    'p': np.stack([x[1] for x in pairs]).astype(np.float16), 'o': np.stack([x[2] for x in pairs]),
+                    'X': np.stack([x[4] for x in pairs]).astype(np.float16)}
+            if all(x[3] is not None for x in pairs):
+                cols['c'] = np.stack([x[3] for x in pairs]).astype(np.float16)
+            np.savez_compressed(LDIR / 'pairs' / f'{product}-{day}.{calibrate.LIVE_FORMAT}.npz', **cols)
     # learning: weights from skill, calibration from hindcasts + live pairs
     before = _read(DATA / 'calibration.json')
     try:
@@ -280,7 +291,13 @@ def _read(p):
 def _cal_summary(before, after):
     out = {}
     for field in ('p_thunder', 'p_lightning', 'hyper_p_thunder'):
-        for wi, c in (after.get(field) or {}).items():
+        a = after.get(field) or {}
+        if a.get('form') == calibrate.FORM:                  # the lightning calibration: one record per field
+            out[field] = {k: a.get(k) for k in ('applied', 'why_not_applied', 'n_days', 'n_lightning_days', 'brier_test_new', 'brier_test_in_force')}
+            continue
+        for wi, c in a.items():
+            if not isinstance(c, dict):
+                continue
             b = (before.get(field) or {}).get(wi, {})
             out[f'{field}/{wi}'] = {'applied': c.get('applied'), 'was_applied': b.get('applied'), 'n_days': c.get('n_days'),
                                    'brier_cv_raw': c.get('brier_raw_cv'), 'brier_cv_calibrated': c.get('brier_calibrated_cv')}

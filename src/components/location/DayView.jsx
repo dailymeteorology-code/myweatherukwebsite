@@ -26,7 +26,8 @@ import { condLabel, longDay } from '@/lib/ukvLocation';
 const PHONE = '(max-width: 640px)';
 
 export default function DayView({ model, day, onDay, onClose, T, layer = null, children }) {
-  const days = model.days;
+  /* yesterday first, from what was observed (9 Dec 2026, the user: "also show the day before with observed data") */
+  const days = model.pastDay ? [model.pastDay, ...model.days] : model.days;
   const i = days.findIndex((d) => d.day === day);
   const d = days[i];
   const [own, setOwn] = useState(layer || 'overview');
@@ -107,7 +108,7 @@ export default function DayView({ model, day, onDay, onClose, T, layer = null, c
   const touch = {
     start: (e) => {
       const t = e.touches[0];
-      swipe.current = e.touches.length === 1 && !e.target.closest?.('.lw-pick-list')
+      swipe.current = e.touches.length === 1 && !e.target.closest?.('.lw-pick-list, .lw-psheet-wrap')
         ? { x: t.clientX, y: t.clientY, t0: performance.now(), chart: !!e.target.closest?.('.lw-chart') } : null;
     },
     end: (e) => {
@@ -134,7 +135,7 @@ export default function DayView({ model, day, onDay, onClose, T, layer = null, c
           {lead?.cond && <WxIcon cond={lead.cond} day={isDay} windy={lead.windy} size={44} title={condLabel(lead.cond, isDay, lead.windy)} />}
           <div className="lw-sh-when">
             <b>{longDay(d.day)}</b>
-            <span>{lead?.cond ? condLabel(lead.cond, isDay, lead.windy) : ''}</span>
+            <span>{d.past ? `Observed${lead?.cond ? ` · ${condLabel(lead.cond, isDay, lead.windy)}` : ''}` : lead?.cond ? condLabel(lead.cond, isDay, lead.windy) : ''}</span>
           </div>
           <div className="lw-sh-temp lw-dv-temp">{deg(hi)}<small>Low {deg(lo)}</small></div>
           <button type="button" className="lw-icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
@@ -144,7 +145,7 @@ export default function DayView({ model, day, onDay, onClose, T, layer = null, c
           <div className="lw-dv-strip" ref={stripRef}>
             {days.map((x) => (
               /* the weekday for today as well, lit: "Today" in French or German is too long a word for a pill */
-              <button key={x.day} type="button" className={`lw-dv-day${x.label === 'Today' ? ' is-today' : ''}`} aria-pressed={x.day === day} title={longDay(x.day)} onClick={() => go(x.day)}>
+              <button key={x.day} type="button" className={`lw-dv-day${x.label === 'Today' ? ' is-today' : ''}${x.past ? ' is-past' : ''}`} aria-pressed={x.day === day} title={longDay(x.day)} onClick={() => go(x.day)}>
                 <span>{short(x.day)}</span><b>{Number(x.day.slice(8))}</b>
               </button>
             ))}

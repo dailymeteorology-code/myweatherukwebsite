@@ -18,6 +18,7 @@
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { UK_IRELAND_COUNTIES } from '@/components/tcm/ukIrelandMask';
+import { fixLeaflet } from '@/lib/leafletMend';
 
 // ── Base-map style registry ──────────────────────────────────────────────────
 export const MAP_STYLES = {
@@ -105,11 +106,11 @@ let leafletPromise = null;
 function loadLeaflet() {
   if (leafletPromise) return leafletPromise;
   leafletPromise = new Promise((resolve) => {
-    if (window.L) { resolve(window.L); return; }
+    if (window.L) { resolve(fixLeaflet(window.L)); return; }
     ensureLeafletCSS();
     const script = document.createElement('script');
     script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.onload = () => resolve(window.L);
+    script.onload = () => resolve(fixLeaflet(window.L));
     document.head.appendChild(script);
   });
   return leafletPromise;

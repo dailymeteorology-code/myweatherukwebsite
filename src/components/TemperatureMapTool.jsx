@@ -19,6 +19,7 @@ import { base44 } from '@/api/base44Client';
 import { StudioLayout, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
 import { loadCounties, loadTowns } from '@/components/studio/studioGeo';
 import { stepReady } from '@/lib/modelGuide';
+import { fixLeaflet } from '@/lib/leafletMend';
 
 /* ── the colour scale (°C) ─────────────────────────────────────────────────────────────────── */
 const TEMP_STOPS = [
@@ -89,7 +90,7 @@ const authHeaders = () => { try { const t = localStorage.getItem('base44_access_
 /* ── Leaflet (pan and zoom only) ───────────────────────────────────────────────────────────── */
 let leafletPromise = null;
 function loadLeaflet() {
-  if (window.L) return Promise.resolve(window.L);
+  if (window.L) return Promise.resolve(fixLeaflet(window.L));
   if (leafletPromise) return leafletPromise;
   leafletPromise = new Promise((resolve, reject) => {
     if (!document.querySelector('link[data-leaflet]')) {
@@ -99,7 +100,7 @@ function loadLeaflet() {
     }
     const script = document.createElement('script');
     script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.onload = () => resolve(window.L); script.onerror = reject;
+    script.onload = () => resolve(fixLeaflet(window.L)); script.onerror = reject;
     document.body.appendChild(script);
   });
   return leafletPromise;

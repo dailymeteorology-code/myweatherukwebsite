@@ -34,6 +34,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 /* Leaflet from the site's own bundle (the home page's radar already ships it), not the unpkg
    CDN: a blocked or slow CDN left this map blank. */
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { useTheme } from '@/components/ThemeContext';
 import { createPortal } from 'react-dom';

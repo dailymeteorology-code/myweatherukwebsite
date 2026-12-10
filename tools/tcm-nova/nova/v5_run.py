@@ -35,7 +35,8 @@ from .config import LEVELS, MAIN
 from .grid import Grid
 from .sources import UKV, log
 from . import v5_bridge as B
-from .calibrate import calibrate_field
+from .calibrate import calibrate_field, spec_for
+from .config import CAL_ERA
 
 from route_ci import MAIN_ENGINE as ENGINE_VERSION   # one definition, shared with the scheduler
 LONDON = ZoneInfo('Europe/London')
@@ -109,7 +110,9 @@ def _manifest(product, init, horizon_h, stride, cycles, extra=None):
                    if blend else 'TCM V5 physics on the latest Met Office UKV 2 km (AWS).'),
         'v5_fixes': __import__('nova.v5x.pipeline', fromlist=['FIXES']).FIXES,
         'v5_stride': stride, 'sources': src_labels, 'unavailable': {},
-        'calibration': 'uncalibrated (TCM V5 links; NOVA learning recalibrates once V5 verification pairs exist)',
+        'calibration': (f'isotonic, against lightning ({CAL_ERA}): the thunderstorm probability is checked against Met Office '
+                        'lightning within the forecast neighbourhood, by lead time and MUCAPE' if spec_for('p_thunder') else 'uncalibrated'),
+        'calibration_era': CAL_ERA if spec_for('p_thunder') else None,
     }, **(extra or {}))
 
 
@@ -201,14 +204,14 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
             srcs = fields.pop('_sources', {})
             fields = to_nova_fields(fields, grid)
             fields['p_thunder_uncal'] = fields['p_thunder']
-            fields['p_thunder'], cal = calibrate_field(fields['p_thunder'], lead, 'p_thunder')
+            fields['p_thunder'], cal = calibrate_field(fields['p_thunder'], lead, 'p_thunder', cape=fields.get('mu_cape'))
             if lead <= 24 and product != 'hyper':
                 save_sources(writer_dir, lead * 60, srcs, grid)
         except Exception:
             traceback.print_exc()
             continue
         fl = getattr(blender, 'fetch_log', {}).pop(vt, {})
-        meta = dict(meta, calibrated='isotonic (V5 era)' if cal else 'uncalibrated', fetch_s=round(t_fetch, 1), seconds=round(time.time() - t0),
+        meta = dict(meta, calibrated=f'isotonic, against lightning ({CAL_ERA})' if cal else 'uncalibrated', fetch_s=round(t_fetch, 1), seconds=round(time.time() - t0),
                     fetch_source_s=fl.get('seconds', {}), fetch_errors=fl.get('errors', {}),
                     fetch_http=fl.get('http', {}), fetch_locks=fl.get('locks', {}), peak_mem_mb=_peak_mem_mb())
         tmp.frame(lead * 60, vt.isoformat(), fields, meta)

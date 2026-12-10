@@ -6,8 +6,7 @@
      Rain, sleet, snow   starting soon, stopping soon, stopping then starting again, and how far ahead
      Lightning           strikes inside a circle they set, with a map of it
      Warnings            Met Office warnings that cover their spot, from the level they choose
-     Warning sounds      (9 Dec 2026) whether a warning plays its own sound: they must say yes or no; each of
-                         the three sounds can be heard here, and a made-up warning of each level sent as a test
+     Test a warning      (9 Dec 2026) a made-up warning of each level sent as a test, to see its sign
      Quiet hours         rain and lightning alerts wait until morning
      Admin               (the admin only) any kind of test, to a device they pick
 
@@ -17,14 +16,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell, BellOff, MapPin, Navigation, Search, Sun, CloudRain, Zap, AlertTriangle, Moon, Clock, Loader2, Check,
-  Smartphone, Monitor, Trash2, Send, ShieldAlert, Share, PlusSquare, Settings as SettingsIcon, Volume2, Play, Square,
+  Smartphone, Monitor, Trash2, Send, ShieldAlert, Share, PlusSquare, Settings as SettingsIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { useTheme } from '@/components/ThemeContext';
 import { adTokens, ADMIN_FONT } from '@/components/admin/adminTheme';
 import {
   api, enableHere, disableHere, currentEndpoint, pushSupported, permission, isIOS, isStandalone,
-  reportsHere, setReportsHere, sendHere, playWarningSound, stopWarningSound,
+  reportsHere, setReportsHere, sendHere,
 } from '@/lib/notify';
 
 const SLOT_INFO = {
@@ -37,12 +36,8 @@ const AHEAD = [[15, '15 min'], [30, '30 min'], [60, '1 hour']];
 const LEVELS = [['yellow', 'Yellow and above'], ['amber', 'Amber and red'], ['red', 'Red only']];
 const TESTS = [['hello', 'Hello'], ['daily', 'Forecast'], ['precip', 'Rain'], ['lightning', 'Lightning'], ['warning', 'Warning'],
   ['warning-yellow', 'Yellow'], ['warning-amber', 'Amber'], ['warning-red', 'Red']];
-/* the three warning sounds: one alarm at three strengths */
-const SOUNDS = [
-  ['red', 'Red warning', 'The full alarm. An amber warning of snow, wind, rain or thunderstorms sounds the same.'],
-  ['amber', 'Amber warning', 'A softer, shorter alarm, for every other amber warning.'],
-  ['yellow', 'Yellow warning', 'One quiet tone.'],
-];
+/* the three warning signs, each sent as a test */
+const SIGNS = [['red', 'Red warning'], ['amber', 'Amber warning'], ['yellow', 'Yellow warning']];
 const KIND_ICON = { daily: Sun, precip: CloudRain, lightning: Zap, warning: AlertTriangle, test: Bell };
 
 const CSS = `
@@ -148,8 +143,6 @@ ${adTokens('.nt-root', '.nt-root.is-light')}
 .nt-sound b { display: block; font-size: 14.5px; }
 .nt-sound small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--ad-text-dim); }
 .nt-sound .nt-btns { flex-shrink: 0; flex-wrap: nowrap; }
-.nt-ask { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; font-weight: 700; color: var(--ad-amber); background: color-mix(in srgb, var(--ad-amber) 12%, transparent); }
-.nt-ask svg { width: 16px; height: 16px; }
 @media (max-width: 600px) { .nt-sound { flex-wrap: wrap; } .nt-sound .nt-btns { width: 100%; padding-left: 56px; } }
 @media (max-width: 600px) { .nt-picks { grid-template-columns: minmax(0, 1fr); } .nt-row.wrap { flex-direction: column; align-items: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .nt-root * { transition: none !important; } }
@@ -311,47 +304,27 @@ function Where({ prefs, change, setMe }) {
   );
 }
 
-/* ── the warning sounds: yes or no, hear each one, send a test of each ── */
-function WarningSounds({ me, setMe, prefs, change }) {
-  const [playing, setPlaying] = useState(null);
+/* ── what a warning looks like: its sign, and a made-up one of each level sent as a test (9 Dec 2026). They sound
+   as the device's own notifications (the warnings' own sounds were taken out again the same evening). ── */
+function WarningTests({ me, setMe }) {
   const [busy, setBusy] = useState(null);
   const [msg, setMsg] = useState(null);
-  const choice = prefs.sound?.on ?? null;
-  useEffect(() => () => stopWarningSound(), []);
-  const hear = (name) => {
-    setMsg(null);
-    if (playing === name) { stopWarningSound(); setPlaying(null); return; }
-    setPlaying(name);
-    playWarningSound(name).catch((e) => setMsg({ error: e.message })).finally(() => setPlaying((p) => (p === name ? null : p)));
-  };
   const test = async (name) => {
     setBusy(name); setMsg(null);
     try {
       const v = await api('POST', 'test', { kind: `warning-${name}` });
       setMe(v);
-      setMsg(v.sent ? { ok: choice === true ? 'Sent. It should arrive in a few seconds, with its sound.' : 'Sent. It should arrive in a few seconds, with your device\'s usual sound, as warning sounds are not turned on.' }
-        : { error: 'It could not be delivered. Turn notifications off and on again for this device.' });
+      setMsg(v.sent ? { ok: 'Sent. It should arrive in a few seconds.' } : { error: 'It could not be delivered. Turn notifications off and on again for this device.' });
     } catch (e) { setMsg({ error: e.message }); }
     setBusy(null);
   };
   return (
-    <Section icon={Volume2} title="Warning sounds" desc="Each warning level has its own sound, so you know how serious it is without looking." k="#ef4444">
-      {choice == null && <p className="nt-ask" role="status"><AlertTriangle />Choose whether warnings play their sound.</p>}
-      <div className="nt-row wrap">
-        <div><b>Play a sound with each warning</b><small>{choice === true ? 'Yes: each warning plays its own sound.' : choice === false ? 'No: warnings arrive with your device\'s usual notification sound.' : 'Not chosen yet.'}</small></div>
-        <div className="nt-seg" role="radiogroup" aria-label="Play a sound with each warning">
-          <button type="button" role="radio" aria-checked={choice === true} className={choice === true ? 'on' : ''} onClick={() => change({ sound: { on: true } }, true)}>Yes, play them</button>
-          <button type="button" role="radio" aria-checked={choice === false} className={choice === false ? 'on' : ''} onClick={() => change({ sound: { on: false } }, true)}>No sounds</button>
-        </div>
-      </div>
-      {SOUNDS.map(([name, label, say]) => (
+    <Section icon={AlertTriangle} title="Test a warning" desc="See how a warning arrives on this device: a made-up one of each level, marked as a test." k="#ef4444">
+      {SIGNS.map(([name, label]) => (
         <div key={name} className="nt-sound" role="group" aria-label={label}>
           <img src={`/notify/warn-${name}.png`} alt="" />
-          <div><b>{label}</b><small>{say}</small></div>
+          <div><b>{label}</b></div>
           <div className="nt-btns">
-            <button type="button" className="nt-btn is-small" onClick={() => hear(name)}>
-              {playing === name ? <Square /> : <Play />}{playing === name ? 'Stop' : 'Hear it'}
-            </button>
             <button type="button" className="nt-btn is-small" onClick={() => test(name)} disabled={!!busy || me.devices.length === 0}>
               {busy === name ? <Loader2 className="animate-spin" /> : <Send />}Send a test
             </button>
@@ -361,7 +334,6 @@ function WarningSounds({ me, setMe, prefs, change }) {
       {msg?.error && <div className="nt-error" role="alert">{msg.error}</div>}
       {msg?.ok && <div className="nt-ok" role="status">{msg.ok}</div>}
       <p className="nt-note">A warning shows a yellow, amber or red warning sign in place of the MyWeatherUK logo. Rain and lightning alerts show their own symbols.</p>
-      <p className="nt-note">On the website, the sound plays while MyWeatherUK is open on the device. With it closed, the notification still arrives, with your device's usual sound. A website is not allowed to sound through silent mode or Do Not Disturb.</p>
     </Section>
   );
 }
@@ -553,7 +525,7 @@ export default function Notifications() {
           </div>
         </Section>
 
-        <WarningSounds me={me} setMe={setMe} prefs={prefs} change={change} />
+        <WarningTests me={me} setMe={setMe} />
 
         <Section icon={Moon} title="Quiet hours" desc="Rain and lightning alerts wait. Warnings and the forecasts you chose still come." k="var(--ad-violet)"
           aside={<Switch on={prefs.quiet.on} label="Quiet hours" onChange={(on) => change({ quiet: { on } })} />}>

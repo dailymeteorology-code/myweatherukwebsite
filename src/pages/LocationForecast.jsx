@@ -27,7 +27,7 @@ import { useLocation } from 'react-router-dom';
 import { useBack, useBackCloses } from '@/lib/appBack';
 import {
   Clock3, CalendarDays, Radar, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
-  Umbrella, Sunrise, Sunset, Zap, Snowflake, Sun, Moon, Wind, Droplets, Eye, Play, Share2, Share, Smartphone, WifiOff,
+  Umbrella, Sunrise, Sunset, Zap, Snowflake, Sun, Moon, Wind, Droplets, Eye, Play, Share2, Share, Smartphone, WifiOff, CloudSun, Gauge,
 } from 'lucide-react';
 import LocationThunder from '@/components/location/LocationThunder';
 import LocationSnow from '@/components/location/LocationSnow';
@@ -54,6 +54,7 @@ import { travelModel, travelSteps, dayRange, travelLabel } from '@/lib/location/
 import { useInstall, useLocationApp } from '@/lib/location/app';
 import { useOutside, AlertsCard, CoastCard } from '@/components/location/OutsideCards';
 import TrendCard from '@/components/location/TrendCard';
+import MonthCard from '@/components/location/MonthCard';
 import { ACTIVITIES, scoreHours, goodSpells } from '@/lib/everydayIndices';
 import { compareWords } from '@/lib/location/outside';
 import { fetchKp } from '@/lib/location/feeds';
@@ -80,6 +81,11 @@ const STRIP_HOURS = 24;                            // the strip stops a day ahea
 /* the best-time finder's activities: Out and about's (src/lib/everydayIndices.js), but cycling, whose score
    needs the way you ride (Out and about asks for it) */
 const BEST_FOR = ACTIVITIES.filter(([k]) => k !== 'cycle');
+/* 9 Dec 2026 (the user: "4 buttons on the hourly forecast to swap between (they are symbols): the current normal
+   view, precipitation (shows amount and intensity), then wind speed and gusts, and pressure") */
+const HOUR_VIEWS = [['normal', 'Weather and temperature', CloudSun], ['precip', 'Precipitation: amount and how heavy', Umbrella], ['wind', 'Wind speed and gusts', Wind], ['pressure', 'Pressure', Gauge]];
+const INTENSITY = ['Dry', 'Light', 'Moderate', 'Heavy'];
+const intensityOf = (r) => (!(r >= 0.1) ? 0 : r < 1 ? 1 : r < 4 ? 2 : 3);
 const spellDay = (t) => {
   const d = ukDay(t), today = ukDay(Date.now());
   if (d === today) return 'today';
@@ -93,6 +99,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
   const U = useUnits();
   /* the hours opened into their quarters (by the hour's time), and each of the next twelve hours' quarters */
   const [open, setOpen] = useState(() => new Set());
+  const [view, setView] = useState('normal');
   const toggle = useCallback((t) => setOpen((s) => { const n = new Set(s); if (n.has(t)) n.delete(t); else n.add(t); return n; }), []);
   const hs = useMemo(() => {
     const all = fromThisHour(model.full);
@@ -133,9 +140,10 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
        the model they come from, three- and six-hourly from there */
     const first = hs.find((h) => h.ext);
     const mark = first ? [{ srcMark: first.src, t: first.t - 1, o: -1 }] : [];
-    /* in time; an hour before its own quarters, a sunrise among the quarters it falls in */
-    return [...hs.map((h) => ({ h, t: h.t, o: 0 })), ...suns, ...qs, ...mark].sort((a, b) => a.t - b.t || a.o - b.o);
-  }, [model, hs, open, quarters]);
+    /* in time; an hour before its own quarters, a sunrise among the quarters it falls in (sunrise and sunset only
+       with the weather: the other views are about one measure) */
+    return [...hs.map((h) => ({ h, t: h.t, o: 0 })), ...(view === 'normal' ? suns : []), ...qs, ...mark].sort((a, b) => a.t - b.t || a.o - b.o);
+  }, [model, hs, open, quarters, view]);
   /* Each warning as a bar in its colour under exactly the columns it covers: an hour column covers
      its hour (three hours beyond T+54), a quarter its fifteen minutes, a sunrise or sunset column its
      moment. One lane per warning, the most severe on top; the label stays in view while the bar is
@@ -157,7 +165,6 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
   }, [items, warnings]);
   const scroll = (dir) => stripRef.current?.scrollBy({ left: dir * stripRef.current.clientWidth * 0.8, behavior: 'smooth' });
   const anyThunder = items.some((it) => thunderRisk((it.h || it.q)?.nova?.p));
-  const anySnow = items.some((it) => snowChance((it.h || it.q)?.snowCond));
   const anyOpen = open.size > 0;
   let lastDay = null;
   return (
@@ -170,6 +177,11 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
         </span>
       </div>
       <p className="lw-summary">{nextHoursText(model, U)}</p>
+      <div className="lw-hview" role="radiogroup" aria-label="What the hours show">
+        {HOUR_VIEWS.map(([k, label, Icon]) => (
+          <button key={k} type="button" role="radio" aria-checked={view === k} aria-label={label} title={label} onClick={() => setView(k)}><Icon size={13} strokeWidth={2.3} /></button>
+        ))}
+      </div>
       {onBestFor && (
         <div className="lw-best">
           <span className="lw-best-label">Best time for</span>
@@ -253,13 +265,50 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           const h = it.h || q, w = k === 0 ? model.now : h;   // "Now" shows the wind now, as it does the weather and temperature
           const pop = h.pRain != null && h.pRain >= 20 && isWet(h.cond) ? `${h.pRain}%` : h.pRain >= 40 ? `${h.pRain}%` : '';
           const ts = thunderRisk(h.nova?.p);
-          const sc = snowChance(h.snowCond);
           const qs = !q && quarters.get(h.t);
           const isOpen = !q && open.has(h.t);
           const lastQ = q && items[k + 1]?.of !== it.of;
           const label = k === 0 ? 'Now' : q ? hhmm(q.t) : h.span > 1 ? hhmm(h.t) : String(hourOf(h.t)).padStart(2, '0');
           const hourT = q ? it.of : h.t;   // a quarter opens the sheet of the hour it belongs to
           const open1 = () => onHour?.(hourT);
+          /* the measure of the view on show (`x`: "Now" is what is happening now) */
+          const x = k === 0 ? { ...h, ...model.now } : h;
+          let body;
+          if (view === 'precip') {
+            const rate = k === 0 ? (model.now.precipRate ?? rateOf(h)) : rateOf(x);
+            const amount = !q && x.span > 0 && x.precip != null ? x.precip : (rate ?? 0) * (q ? 0.25 : 1);
+            const band = intensityOf(rate), kd = PRECIP_KINDS[x.kind] || PRECIP_KINDS.rain;
+            body = (
+              <>
+                <span className="lw-h-meter" title={`${INTENSITY[band]}${band ? `, ${U.fmtRate(rate)}` : ''}`}>
+                  <i style={band ? { height: `${Math.max(12, Math.min(100, (Math.sqrt(rate) / 3) * 100))}%`, background: `linear-gradient(180deg, ${kd.top}, ${kd.bottom})` } : { height: '6%' }} />
+                </span>
+                <span className="lw-h-temp lw-h-amt">{amount >= 0.05 ? U.fmtRain(amount).replace(/ (mm|in)$/, '') : '0'}<small>{U.precipUnit}</small></span>
+                <span className={`lw-h-int is-b${band}`}>{band ? INTENSITY[band] : (h.pRain >= 10 ? `${h.pRain}%` : 'Dry')}</span>
+              </>
+            );
+          } else if (view === 'wind') {
+            body = (
+              <>
+                <svg className="lw-h-arrow" width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true" style={{ transform: `rotate(${(x.wdir ?? 0) + 180}deg)` }}><path d="M0 -10 L6.5 7 L0 3.6 L-6.5 7Z" fill="currentColor" /></svg>
+                <span className="lw-h-temp">{Math.round(U.windSpeed(x.wind))}</span>
+                <span className="lw-h-int" title={`Gusts ${U.fmtWind(x.gust)}`}>{x.gust != null ? `G ${Math.round(U.windSpeed(x.gust))}` : ''}</span>
+                <span className="lw-h-wind">{compass(x.wdir)}</span>
+              </>
+            );
+          } else if (view === 'pressure') {
+            const prev = k > 0 ? (items[k - 1]?.h || items[k - 1]?.q || null) : null;
+            const was = prev ? (k - 1 === 0 ? model.now.mslp ?? prev.mslp : prev.mslp) : null;
+            const d = was != null && x.mslp != null ? x.mslp - was : null;
+            body = (
+              <>
+                <span className="lw-h-prs-arrow">{d == null || Math.abs(d) < 0.3 ? '→' : d > 0 ? '↑' : '↓'}</span>
+                <span className="lw-h-temp">{x.mslp != null ? Math.round(x.mslp) : '—'}</span>
+                <span className="lw-h-int">hPa</span>
+                <span className="lw-h-wind">{d == null ? '' : `${d > 0 ? '+' : ''}${d.toFixed(1)}`}</span>
+              </>
+            );
+          }
           return (
             <div key={q ? `q${q.t}` : h.t}
               className={`lw-hour is-tap${k === 0 ? ' is-now' : ''}${dayStart ? ' is-day-start' : ''}${q ? ' is-quarter' : ''}${lastQ ? ' is-qend' : ''}${isOpen ? ' is-open' : ''}${!q && sheetT === h.t ? ' is-sel' : ''}${!q && best ? ((best.score.get(h.t) ?? 0) >= 0.8 ? ' is-best is-ideal' : (best.score.get(h.t) ?? 0) >= 0.6 ? ' is-best' : '') : ''}`}
@@ -279,23 +328,22 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
                   </button>
                 )}
               </span>
-              <WxIcon cond={k === 0 ? model.now.cond : h.cond} day={k === 0 ? model.now.isDay : h.isDay} windy={k === 0 ? model.now.windy : h.windy} size={q ? 26 : 30}
-                title={k === 0 ? condLabel(model.now.cond, model.now.isDay, model.now.windy) : condLabel(h.cond, h.isDay, h.windy)} />
-              <span className="lw-h-pop">{pop}</span>
-              <span className="lw-h-temp">{Math.round(T(k === 0 ? model.now.t2 : h.t2))}°</span>
-              <span className="lw-h-wind" title={`Wind ${U.fmtWind(w.wind)} from the ${compass(w.wdir)}`}>
-                <svg width="9" height="9" viewBox="-5 -5 10 10" style={{ transform: `rotate(${(w.wdir ?? 0) + 180}deg)` }}><path d="M0 -5 L3.5 3 L0 1.4 L-3.5 3Z" fill="currentColor" /></svg>
-                {Math.round(U.windSpeed(w.wind))}
-              </span>
-              {anyThunder && (
+              {body || (
+                <>
+                  <WxIcon cond={k === 0 ? model.now.cond : h.cond} day={k === 0 ? model.now.isDay : h.isDay} windy={k === 0 ? model.now.windy : h.windy} size={q ? 26 : 30}
+                    title={k === 0 ? condLabel(model.now.cond, model.now.isDay, model.now.windy) : condLabel(h.cond, h.isDay, h.windy)} />
+                  <span className="lw-h-pop">{pop}</span>
+                  <span className="lw-h-temp">{Math.round(T(k === 0 ? model.now.t2 : h.t2))}°</span>
+                  <span className="lw-h-wind" title={`Wind ${U.fmtWind(w.wind)} from the ${compass(w.wdir)}`}>
+                    <svg width="9" height="9" viewBox="-5 -5 10 10" style={{ transform: `rotate(${(w.wdir ?? 0) + 180}deg)` }}><path d="M0 -5 L3.5 3 L0 1.4 L-3.5 3Z" fill="currentColor" /></svg>
+                    {Math.round(U.windSpeed(w.wind))}
+                  </span>
+                </>
+              )}
+              {view === 'normal' && anyThunder && (
                 <span className="lw-h-ts" style={ts ? { color: ts.colour } : undefined}
                   title={ts ? `${ts.word} thunderstorm risk: ${Math.round(h.nova.p)}% (TCM NOVA)` : undefined}>
                   {ts ? <Zap size={11} strokeWidth={2.6} fill="currentColor" /> : ''}
-                </span>
-              )}
-              {anySnow && (
-                <span className="lw-h-sc" title={sc ? `Snow chance: ${sc.word} (MyWeatherUK snow conditions index)` : undefined}>
-                  {sc ? <b style={{ background: sc.colour, color: sc.ink }}><Snowflake size={9} strokeWidth={2.8} />{sc.short}</b> : ''}
                 </span>
               )}
             </div>
@@ -303,12 +351,6 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
         })}
         </div>
       </div>
-      {anySnow && (
-        <p className="lw-hours-note lw-snow-note">
-          <Snowflake size={11} strokeWidth={2.6} />Snow chance each hour from <b>MyWeatherUK&rsquo;s snow conditions index</b>
-          <span className="lw-sc-key">{SNOW_CHANCE.map((s) => <i key={s.level} title={s.word} style={{ background: s.colour }} />)}very low to very high</span>
-        </p>
-      )}
       {!anyOpen && [...quarters.values()].some((x) => x.length) && (
         <p className="lw-hours-note lw-q-hint"><ChevronRight size={12} strokeWidth={2.8} />Tap the arrow by a time for its forecast every 15 minutes (the next 12 hours).</p>
       )}
@@ -350,7 +392,10 @@ function PrecipCard({ model }) {
     }
   }
   const wetHours = hs.slice(1).filter((h) => isWet(h.cond));   // the hours to come; the radar speaks for now
-  const wetSoon = !!mm?.mins.some(wetMinute);
+  /* rain in the next hour counts as the words count it (minutelyText): three wet minutes running, or wet now.
+     9 Dec 2026 (the user): none in the next hour but some in the 12 hours opens on the 12 hours; none in either,
+     no card. A lone wet minute used to open the card on "No rain expected in the next hour." */
+  const wetSoon = !!mm?.mins.some((m, i) => wetMinute(m) && (i === 0 || mm.mins.slice(i, i + 3).length === 3 && mm.mins.slice(i, i + 3).every(wetMinute)));
   if (!wetSoon && !(wetHours.length && hs.length >= 4)) return null;
   const v = mm ? view || (wetSoon || !wetHours.length ? 'hour' : 'day') : 'day';
   const nowWet = isWet(model.now.cond);
@@ -772,6 +817,7 @@ const PlacesMemo = React.memo(PlacesStrip);
 const AlertsMemo = React.memo(AlertsCard);
 const CoastMemo = React.memo(CoastCard);
 const TrendMemo = React.memo(TrendCard);
+const MonthMemo = React.memo(MonthCard);
 const NightSkyMemo = React.memo(NightSkyCard);
 
 /* the installed app opens with ?app=1 (public/location.webmanifest): straight to your Home place, else
@@ -1315,7 +1361,7 @@ export default function LocationForecast() {
       )}
 
       {/* a day hour by hour, with its layers (DayView.jsx): from a day card, or the fog pop-up */}
-      {model && openDay && !hidePage && model.days.some((d) => d.day === openDay) && (
+      {model && openDay && !hidePage && (model.days.some((d) => d.day === openDay) || model.pastDay?.day === openDay) && (
         <DayView model={model} day={openDay} layer={dayLayer} T={T} onDay={setOpenDay} onClose={closeDay}>
           {(() => {
             const od = model.outlook?.days?.find((d) => d.day === openDay);
@@ -1432,13 +1478,14 @@ export default function LocationForecast() {
                 <div className="lw-slot lw-ord-4"><TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} onFogDay={openOutlookDay} /></div>
                 <div className="lw-slot lw-ord-7">
                   {late && (
-                    <SwipeCards label="Thunderstorms, snow, the night sky and the two weeks ahead" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend']}
-                      names={['Thunderstorms', 'Snow', 'Night sky', 'Two weeks ahead']}>
+                    <SwipeCards label="Thunderstorms, snow, the night sky, the two weeks ahead and this month so far" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend', 'lw-card-month']}
+                      names={['Thunderstorms', 'Snow', 'Night sky', 'Two weeks ahead', 'This month']}>
                       <ThunderMemo model={late} />
                       <SnowMemo model={late} />
                       <NightSkyMemo model={late} />
                       <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
                         fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />
+                      <MonthMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />
                     </SwipeCards>
                   )}
                 </div>

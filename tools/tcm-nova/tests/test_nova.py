@@ -25,6 +25,7 @@ def tmp_data(tmp_path, monkeypatch):
     import nova.learn as learn
     monkeypatch.setattr(cal, 'DATA', tmp_path)
     monkeypatch.setattr(cal, 'CAL_FILE', tmp_path / 'calibration.json')
+    monkeypatch.setattr(cal, 'SHIPPED_FILE', tmp_path / 'calibration_lightning.json')
     monkeypatch.setattr(learn, 'DATA', tmp_path)
     monkeypatch.setattr(learn, 'LDIR', tmp_path / 'learning')
     cal._CACHE.clear()
@@ -627,25 +628,66 @@ def test_learning_scores():
 
 
 def test_live_pairs_roundtrip_into_calibration(tmp_data, monkeypatch):
+    """The nightly job's lightning-only pairs -> a lightning calibration that halves a 2x over-forecast where the
+    instability is weak, and leaves the other MUCAPE classes alone."""
     from nova import calibrate
     monkeypatch.setattr(calibrate, 'CAL_SINCE', '2000-01-01')
     (tmp_data / 'learning' / 'pairs').mkdir(parents=True)
     rng = np.random.default_rng(3)
-    from datetime import date
     for d in range(10):
         day = (datetime.now(timezone.utc).date() - timedelta(days=d + 1)).isoformat()
-        p = rng.random(4000).astype(np.float32)
-        o = (rng.random(4000) < 0.5 * p).astype(np.float32)               # model over-forecasts by 2x
-        np.savez_compressed(tmp_data / 'learning' / 'pairs' / f'main-{day}.npz', **{'0_1_p': p, '0_1_o': o})
-    monkey = calibrate.collect
-    calibrate.collect = lambda: {}
-    try:
-        out = calibrate.fit(live_days=60)
-    finally:
-        calibrate.collect = monkey
-    c = out['p_thunder']['1']
-    assert c['n_days'] == 10 and c['applied'] and c['brier_calibrated_cv'] < c['brier_raw_cv']
-    assert abs(calibrate.apply_curve(np.array([0.8]), c)[0] - 0.4) < 0.08
+        p = rng.random((2, 6000)).astype(np.float32)
+        o = rng.random((2, 6000)) < 0.5 * p                               # the model over-forecasts by 2x
+        c = np.full((2, 6000), 50, np.float16)                            # weak instability throughout
+        np.savez_compressed(tmp_data / 'learning' / 'pairs' / f'main-{day}.{calibrate.LIVE_FORMAT}.npz',
+                            lead=np.array([3, 6], np.float32), p=p.astype(np.float16), o=o, c=c)
+    out = calibrate.fit(live_days=60)
+    c = out['p_thunder']
+    assert c['form'] == calibrate.FORM and c['applied'] and c['n_days'] == 10
+    assert c['brier_test_new'] < c['brier_test_in_force']
+    calibrate._CACHE.clear()
+    q, used = calibrate.calibrate_field(np.array([0.8], np.float32), 6, 'p_thunder', cape=np.array([50.0]))
+    assert used and abs(q[0] - 0.4) < 0.08
+    q, _ = calibrate.calibrate_field(np.array([0.8], np.float32), 6, 'p_thunder', cape=np.array([500.0]))
+    assert abs(q[0] - 0.8) < 1e-3                                          # strong instability: left alone
+
+
+def test_lightning_calibration_is_smooth_in_lead_and_never_lifts_zero():
+    from nova import calibrate
+    spec = {'form': calibrate.FORM, 'knots': [0, 0.5, 1], 'lead_nodes': [6, 18, 36, 60, 84], 'cape_edges': [100, 300],
+            'curves': {str(b): {'all': [0, 0.5, 1], '0': [0, 0.5 - 0.1 * b, 0.6 - 0.1 * b]} for b in range(5)}}
+    cape = np.array([50.0, 50.0, np.nan])
+    p = np.array([0.0, 0.5, 0.5], np.float32)
+    a = calibrate.apply_lightning(p, 6, cape, spec)
+    assert a[0] == 0 and abs(a[1] - 0.5) < 1e-6 and abs(a[2] - 0.5) < 1e-6   # unknown MUCAPE -> the 'all' curve
+    m = calibrate.apply_lightning(p, 12, cape, spec)                      # halfway between the 6 h and 18 h curves
+    assert abs(m[1] - 0.45) < 1e-6
+    steps = [calibrate.apply_lightning(p, h, cape, spec)[1] for h in np.arange(60, 90, 0.5)]
+    assert max(abs(np.diff(steps))) < 0.01                                 # no jump at T+72 (or anywhere)
+
+
+def test_shipped_lightning_calibration_lowers_weak_instability(monkeypatch):
+    from nova import calibrate
+    monkeypatch.setattr(calibrate, 'SHIPPED_FILE', ROOT / 'nova' / 'calibration_lightning.json')
+    calibrate._CACHE.clear()
+    spec = calibrate.spec_for('p_thunder')
+    assert spec and spec['form'] == calibrate.FORM
+    p = np.full(3, 0.2, np.float32)
+    for lead in (3, 30, 60, 90):
+        q, used = calibrate.calibrate_field(p, lead, 'p_thunder', cape=np.array([20.0, 200.0, 800.0]))
+        assert used and q[0] < 0.05 and abs(q[1] - 0.2) < 1e-3 and abs(q[2] - 0.2) < 1e-3
+    q, used = calibrate.calibrate_field(np.full(2, 0.2, np.float32), 3, 'hyper_p_thunder')
+    assert not used and np.allclose(q, 0.2)                                # no Hyper-Short curve: as made
+
+
+def test_state_keeps_only_recent_lightning_pairs():
+    import tarfile
+    from nova import cloud
+    today = datetime.now(timezone.utc).date()
+    keep = lambda n: cloud._keep_pair(tarfile.TarInfo('pairs/' + n)) is not None
+    assert keep(f'main-{today}.l1.npz') and keep('hindcast-cache.npz')
+    assert not keep(f'main-{today}.npz')                                   # the old radar-event pairs
+    assert not keep(f'main-{today - timedelta(days=90)}.l1.npz')
 
 
 def test_old_engine_calibration_is_never_applied(tmp_data):

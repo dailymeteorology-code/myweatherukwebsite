@@ -1650,6 +1650,9 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
     const P = projection(GRID.name);
     drawDrawings(ctx, L.drawings.list, (lon, lat) => { const [gx, gy] = P.toGrid(lon, lat); return [X(gx), Y(gy)]; }, u, L.drawings.draft);
   }
+  /* a caller's own drawing over the map, under the title and key (9 Dec 2026: the Ensemble view's tracks and
+     spaghetti lines, components/modeldata/EnsembleView.jsx): grid units to screen with X and Y */
+  if (L.extraDraw) L.extraDraw(ctx, { X, Y, u, s, st, rect, clip });
   if (L.chrome) drawChrome(ctx, rect, u, L.chrome, st);
   ctx.restore();
 }

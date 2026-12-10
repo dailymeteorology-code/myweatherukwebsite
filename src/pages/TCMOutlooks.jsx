@@ -7,12 +7,13 @@
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useEffect, useState } from 'react';
 import {
-  Layers, ChevronDown,
+  Layers, ChevronDown, CloudLightning,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import TCMOutlooksV3 from './TCMOutlooksV3';
 import TCMNova from './TCMNova';
 import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
+import { apiNeedsAccount } from '@/lib/accountAccess';
 
 /* ── palette ─────────────────────────────────────────────────────────────── */
 const C = {
@@ -62,6 +63,21 @@ function Tag({ tone = 'neutral', children, title }) {
       textTransform: 'uppercase', fontFamily: MONO,
       color: fg, background: bg, border: `1px solid ${bd}`, whiteSpace: 'nowrap',
     }}>{children}</span>
+  );
+}
+
+/* the 3-day Thunderstorm Outlook (9 Dec 2026, server/tcmOutlook.js), open to everyone whichever engine is shown */
+function OutlookButton() {
+  return (
+    <Link to="/TCMOutlook" title="Thunderstorm Outlook for the next three days, with a map on the days with a real chance"
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 7, padding: '7px 12px', borderRadius: 10,
+        fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.04em', textDecoration: 'none',
+        background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.42)', color: C.text,
+      }}>
+      <CloudLightning style={{ width: 13, height: 13, color: C.sky }} />
+      Outlook
+    </Link>
   );
 }
 
@@ -157,7 +173,8 @@ export default function TCMOutlooks({ forceEngine }) {
   if (engine === 'v3') {
     return (
       <div style={{ position: 'relative' }}>
-        <div style={{ position: 'absolute', top: 14, right: 16, zIndex: 70 }}>
+        <div style={{ position: 'absolute', top: 14, right: 16, zIndex: 70, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+          <OutlookButton />
           <EngineSwitcher engine={engine} setEngine={setEngine} />
         </div>
         <TCMOutlooksV3 embedded />
@@ -166,7 +183,9 @@ export default function TCMOutlooks({ forceEngine }) {
   }
 
   /* TCM NOVA is for signed-in visitors (3 Dec 2026, lib/accountAccess.js); TCM V3 is open to everyone */
-  if (!auth.loading && !auth.member) {
+  /* 9 Dec 2026 (the user: "remove the thing that you need to log in to see stuff"): open to everyone again; the
+     lock below stays for the day lib/accountAccess.js says NOVA needs an account (apiNeedsAccount) */
+  if (apiNeedsAccount('/api/nova/main/latest') && !auth.loading && !auth.member) {
     return (
       <div style={{ position: 'relative' }}>
         <div style={{ position: 'absolute', top: 14, right: 16, zIndex: 70 }}>

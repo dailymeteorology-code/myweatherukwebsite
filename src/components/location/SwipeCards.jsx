@@ -12,6 +12,9 @@
    the name on show follows the swipe, and is worked out again when a card arrives or goes. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+/* a flick: one finger, mostly sideways, at least FLICK_PX, quicker than FLICK_MS (as DayView's day swipe) */
+const FLICK_PX = 56, FLICK_MS = 320;
+
 export default function SwipeCards({ children, ids = [], names = [], label }) {
   const ref = useRef(null);
   const [pages, setPages] = useState([]);            // the page elements with something in them
@@ -59,6 +62,22 @@ export default function SwipeCards({ children, ids = [], names = [], label }) {
     if (el && p) el.scrollTo({ left: p.offsetLeft, behavior: 'smooth' });
   };
   const nameOf = (p) => names[[...(ref.current?.children || [])].indexOf(p)] || '';
+  /* 9 Dec 2026: a chart keeps a slow sideways slide (it is read that way); a quick flick across it changes the card */
+  const flick = useRef(null);
+  const onTouchStart = (e) => {
+    const t = e.touches[0];
+    flick.current = e.touches.length === 1 && e.target.closest?.('.lw-pchart') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  };
+  const onTouchEnd = (e) => {
+    const f = flick.current;
+    flick.current = null;
+    const t = e.changedTouches[0];
+    if (!f || !t) return;
+    const dx = t.clientX - f.x, dy = t.clientY - f.y;
+    if (Date.now() - f.at > FLICK_MS || Math.abs(dx) < FLICK_PX || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    const next = Math.max(0, Math.min(pages.length - 1, at + (dx < 0 ? 1 : -1)));
+    if (next !== at) go(next);
+  };
 
   return (
     <div className="lw-swipe-wrap">
@@ -69,7 +88,7 @@ export default function SwipeCards({ children, ids = [], names = [], label }) {
           ))}
         </div>
       )}
-      <div ref={ref} className="lw-swipe" onScroll={where} role="group" aria-roledescription="carousel" aria-label={label}
+      <div ref={ref} className="lw-swipe" onScroll={where} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} role="group" aria-roledescription="carousel" aria-label={label}
         style={height ? { height } : undefined}>
         {React.Children.map(children, (child, i) => (
           <div className="lw-swipe-page" id={ids[i] || undefined}>{child}</div>

@@ -287,16 +287,22 @@ function smooth(data, nx, ny, r) {
   }
   return out;
 }
+/* How much a picture `leadH` hours ahead is smoothed, in grid cells (9 Dec 2026, the user: "the slightly worse
+   resolution days ... quite broken"): beyond a day and a half the forecast leans on global models with 10 to 28 km
+   cells, whose square edges showed through as blocks. Nothing up to 30 hours, rising to 12 km each way from 66. */
+export const novaSoften = (leadH, grid) => Math.round((Math.max(0, Math.min(1, ((Number(leadH) || 0) - 30) / 36)) * 12000) / grid.dx_m);
+const smoothTwice = (raw, grid, r) => smooth(smooth(raw, grid.nx, grid.ny, r), grid.nx, grid.ny, r);
 /** A NOVA probability field in a style: the outlook's levels lightly smoothed (the 2 km cells' speckle is not a
-    forecast), or high resolution, every cell on a smooth scale. { url, box, max: { v, lat, lon } } */
-export async function novaPicture(raw, grid, style = 'outlook', W = 760) {
+    forecast), or high resolution, every cell on a smooth scale. `soften` (cells, from novaSoften) smooths the
+    later days more. { url, box, max: { v, lat, lon } } */
+export async function novaPicture(raw, grid, style = 'outlook', W = 760, soften = 0) {
   const hires = style === 'hires';
-  const data = hires ? raw : smooth(raw, grid.nx, grid.ny, 2);
+  const data = soften > 2 ? smoothTwice(raw, grid, soften) : hires ? raw : smooth(raw, grid.nx, grid.ny, 2);
   const { P, fx, fy } = novaPixels(grid, hires ? 1000 : W);
   const lv = new Int8Array(P.W * P.H).fill(-1), fade = new Float32Array(P.W * P.H), vals = new Float32Array(P.W * P.H).fill(NaN);
   let max = { v: -1, lat: 0, lon: 0 };
   for (let k = 0; k < lv.length; k++) {
-    fade[k] = Math.max(0, Math.min(1, Math.min(fx[k], fy[k], grid.nx - 1 - fx[k], grid.ny - 1 - fy[k]) / 4));
+    fade[k] = Math.max(0, Math.min(1, Math.min(fx[k], fy[k], grid.nx - 1 - fx[k], grid.ny - 1 - fy[k]) / 20));   // out over the last 40 km
     const ix = Math.floor(fx[k]), iy = Math.floor(fy[k]);
     if (ix < 0 || iy < 0 || ix >= grid.nx - 1 || iy >= grid.ny - 1) continue;
     const tx = fx[k] - ix, ty = fy[k] - iy, i0 = iy * grid.nx + ix, i1 = i0 + grid.nx;

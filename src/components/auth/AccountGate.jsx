@@ -43,6 +43,7 @@ export function AccountNeeded({ what, why = null, children = null, compact = fal
 
 export default function RequireAccount({ what, why, children }) {
   const { member, loading } = useMember();
+  if (!what) return children;            // a page no longer on the list (lib/accountAccess.js ACCOUNT_PAGES): open
   if (loading) return <div className="acg-wait"><Loader2 className="animate-spin" aria-label="Loading" /></div>;
   if (!member) return <AccountNeeded what={what} why={why} />;
   return children;

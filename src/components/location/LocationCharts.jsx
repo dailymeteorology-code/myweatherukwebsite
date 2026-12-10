@@ -5,10 +5,11 @@
    each line at that moment, and the arrow keys step through the day a quarter of an hour at a
    time. Beyond T+54 UKV is three-hourly for most fields, so those curves simply have fewer
    points; temperature stays hourly. */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useUnits } from '@/components/useUnits';
 import {
-  ChartSpline, ChevronDown, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
+  ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
 import { isWet, compass, condLabel, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
@@ -82,6 +83,10 @@ function domain(vals, { min = null, max = null, span = 1, pad = 0.08 } = {}) {
   if (min != null) lo = Math.min(lo, min);
   if (max != null) hi = Math.max(hi, max);
   if (hi - lo < span) { const c = (hi + lo) / 2; lo = c - span / 2; hi = c + span / 2; }
+  /* a short range widened about its middle must not cross a floor or ceiling (9 Dec 2026: the freezing level's
+     axis went to -200 m and the rain's below 0 when the day's values all sat near the floor) */
+  if (min != null && lo < min) { hi += min - lo; lo = min; }
+  if (max != null && hi > max) { lo = Math.max(min ?? -Infinity, lo - (hi - max)); hi = max; }
   const p = (hi - lo) * pad;
   lo = min != null && lo >= min ? Math.max(min, lo - p) : lo - p;
   hi += p;
@@ -104,38 +109,48 @@ const METRICS = [
   ['thunder', 'Thunder', CloudLightning], ['snow', 'Snow & ice', Snowflake],
 ];
 
-/* What the chart shows, chosen from a drop-down menu (4 Dec 2026, the user: "make it a drop down menu to select the
-   variable"): it was a row of eleven chips that ran off the side of a phone. One button names what is on show;
-   pressing it lists them all, the one on show ticked. A press outside, or Escape, puts the list away (Escape
-   then stops there, so it does not also close the day view). */
+/* What the chart shows (9 Dec 2026, the user: "make the variable selection on the day overview an icon of the
+   variable they chose, and when pressing on it the apple like selection thing pops up"): one round button with
+   the symbol of what is on show; pressing it brings up a sheet of every choice, each a tile with its symbol, the
+   one on show lit. On a phone the sheet rises from the bottom; on a computer it sits in the middle. A press on
+   the dimmed page, Done, or Escape puts it away (Escape stops there, so it does not also close the day view).
+   The sheet is drawn on the page itself (a portal): inside the day view's sliding sheet a fixed layer would be
+   held to that sheet. Its clicks are stopped at the sheet, or they would reach the day view's dimmed page and
+   close the day as well. */
 function LayerMenu({ value, onChange }) {
   const [open, setOpen] = useState(false);
-  const box = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
-    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
     const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
-    document.addEventListener('pointerdown', away);
     window.addEventListener('keydown', key, true);
-    return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('keydown', key, true); };
+    return () => window.removeEventListener('keydown', key, true);
   }, [open]);
   const cur = METRICS.find(([k]) => k === value) || METRICS[0];
   const Now = cur[2];
   return (
-    <div className="lw-pick" ref={box}>
-      <button type="button" className="lw-pick-btn" aria-haspopup="listbox" aria-expanded={open} aria-label="What to show" onClick={() => setOpen((o) => !o)}>
-        <Now size={16} aria-hidden="true" /><b>{cur[1]}</b><ChevronDown size={16} className="lw-pick-chev" aria-hidden="true" />
+    <>
+      <button type="button" className="lw-pick-ico" aria-haspopup="dialog" aria-expanded={open} aria-label={`Showing ${cur[1]}. Choose what to show`} title={cur[1]} onClick={() => setOpen(true)}>
+        <Now size={18} aria-hidden="true" />
       </button>
-      {open && (
-        <div className="lw-pick-list" role="listbox" aria-label="What to show">
-          {METRICS.map(([k, l, Icon]) => (
-            <button key={k} type="button" role="option" aria-selected={k === value} className="lw-pick-item" onClick={() => { onChange(k); setOpen(false); }}>
-              <Icon size={16} aria-hidden="true" /><span>{l}</span>{k === value && <Check size={15} aria-hidden="true" />}
-            </button>
-          ))}
-        </div>
+      {open && createPortal(
+        <div className="lw-psheet-wrap" onClick={(e) => { e.stopPropagation(); setOpen(false); }}
+          onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="lw-psheet" role="dialog" aria-modal="true" aria-label="What to show" onClick={(e) => e.stopPropagation()}>
+            <div className="lw-psheet-grab" aria-hidden="true"><i /></div>
+            <div className="lw-psheet-head"><b>Show on the graph</b><button type="button" onClick={() => setOpen(false)}>Done</button></div>
+            <div className="lw-psheet-grid" role="listbox" aria-label="What to show">
+              {METRICS.map(([k, l, Icon]) => (
+                <button key={k} type="button" role="option" aria-selected={k === value} className="lw-psheet-item" onClick={() => { onChange(k); setOpen(false); }}>
+                  <span className="lw-psheet-ico"><Icon size={20} aria-hidden="true" /></span><span>{l}</span>
+                  {k === value && <Check size={13} strokeWidth={3} className="lw-psheet-tick" aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
-    </div>
+    </>
   );
 }
 const ICON = 30;                                         // a weather symbol in the overview's band
@@ -145,7 +160,11 @@ const ARROW_GAP = 26;                                    // px between wind arro
 
 /* `band`: a strip above the plot for the wind's arrows, so no line can run through them.
    `range`: the times there is data for (the read-out stays inside it). */
-function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, band = 0, icons = null, height = 200 }) {
+/* `head`: what sits above the graph while nobody is reading it (now, or the day). While a finger or the mouse is
+   on the graph, the read-out of that moment takes its place and slides along with it (9 Dec 2026, the user: "when
+   you press and drag, the weather and variable for the hour shows above the graph sliding with the mouse or
+   finger"). */
+function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, head = null, band = 0, icons = null, height = 200 }) {
   const H = height + band, PL = 34, PR = right && !right.hidden ? 38 : 10, PT = 12 + band, PB = 24;
   const iw = Math.max(10, width - PL - PR), ih = H - PT - PB;
   const X = (t) => PL + ((t - x0) / (x1 - x0)) * iw;
@@ -169,12 +188,23 @@ function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, band = 0, 
     setHover(clampT(next));
   };
   const hx = hover != null ? X(hover) : null;
+  const read = useRef(null);
+  /* the read-out centred on the moment, kept inside the graph's width */
+  useLayoutEffect(() => {
+    const el = read.current;
+    if (!el || hx == null) return;
+    el.style.left = `${Math.max(0, Math.min(width - el.offsetWidth, hx - el.offsetWidth / 2))}px`;
+  });
   /* every third hour of the clock, read from the time itself: the day the clocks go back has 25
      hours (and the day they go forward 23), so counting from midnight would mislabel them */
   const xTicks = [];
   for (let t = x0; t <= x1; t += 36e5) if (hourOf(t) % 3 === 0) xTicks.push(t);
   return (
-    <div className="lw-chart" ref={box} tabIndex={0} role="group" aria-label="Chart. Move along it, or use the left and right arrow keys, to read the values."
+    <>
+    <div className="lw-read">
+      {hover != null ? <div ref={read} className="lw-read-tip">{tip(hover)}</div> : head}
+    </div>
+    <div className={`lw-chart${hover != null ? ' is-reading' : ''}`} ref={box} tabIndex={0} role="group" aria-label="Chart. Move along it, or use the left and right arrow keys, to read the values."
       onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} onKeyDown={onKey} onBlur={() => setHover(null)}>
       <svg width={width} height={H} aria-hidden="true">
         <defs><clipPath id={clip}><rect x={PL} y={0} width={iw} height={H} /></clipPath></defs>
@@ -204,10 +234,6 @@ function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, band = 0, 
             }
             if (it.type === 'bars') {
               return <g key={k}>{it.bars.map(([a, b, v, c]) => (v > 0 ? <rect key={a} x={X(a) + 0.8} y={Y(v, ax)} width={Math.max(1.5, X(b) - X(a) - 1.6)} height={Math.max(0, Y(ax.lo, ax) - Y(v, ax))} rx="2" fill={c} opacity={hover != null && !(hover > a && hover <= b) ? 0.55 : 1} /> : null))}</g>;
-            }
-            if (it.type === 'labels') {
-              /* a number over the line at each symbol's time */
-              return <g key={k}>{it.pts.map(([t, val, text]) => <text key={t} className="lw-chart-val" x={Math.min(PL + iw - 2, Math.max(PL + 2, X(t)))} y={Y(val, ax) - 9} textAnchor={X(t) < PL + 12 ? 'start' : X(t) > PL + iw - 12 ? 'end' : 'middle'}>{text}</text>)}</g>;
             }
             if (it.type === 'cells') {
               /* in the band above the plot: each hour's cell in its colour (the snow chance) */
@@ -292,12 +318,8 @@ function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, band = 0, 
           {sub ? <small>{sub}</small> : null}
         </span>
       ))}
-      {hover != null && (
-        <div className="lw-tip" style={{ top: band, ...(hx > width / 2 ? { right: width - hx + 10 } : { left: hx + 10 }) }}>
-          {tip(hover)}
-        </div>
-      )}
     </div>
+    </>
   );
 }
 
@@ -318,13 +340,29 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     return () => ro.disconnect();
   }, []);
 
-  const day = dayKey ? model.days.find((d) => d.day === dayKey) : model.days[Math.min(dayIdx, model.days.length - 1)];
+  const day = dayKey ? (model.days.find((d) => d.day === dayKey) || (model.pastDay?.day === dayKey ? model.pastDay : null)) : model.days[Math.min(dayIdx, model.days.length - 1)];
   if (!day || !model.hours.length) return null;
   const x0 = londonMidnight(day.day), x1 = londonMidnight(nextDay(day.day));
   const near = (h) => h.t >= x0 - 3 * 36e5 && h.t <= x1 + 3 * 36e5;
-  const hs = model.hours.filter(near);
-  const fs = hs.filter((h) => h.full);
   const nowMs = Date.now();
+  /* What was observed before now (9 Dec 2026, the user: "make past times show as a dashed line and the dashed
+     line should show observed data and weather ... the whole entire day, not only from where the model starts").
+     Before now the hours are the observed ones (model.past), drawn dashed; from now on the forecast, solid. The
+     forecast keeps its last hour before now, so its line starts where the observed one ends. */
+  const obs = (model.past || []).filter((h) => near(h) && h.t <= nowMs);
+  const obsEnd = obs.length ? obs[obs.length - 1].t : -Infinity;
+  const fcHours = model.hours.filter(near);
+  const hs = obs.length ? [...obs, ...fcHours.filter((h) => h.t > obsEnd)] : fcHours;
+  const fs = hs.filter((h) => h.full || h.obs);
+  /* a series drawn in two parts: dashed through the observed hours, solid through the forecast */
+  const split = (it, list, f) => {
+    const o = list.filter((h) => h.obs), c = list.filter((h) => !h.obs);
+    const join = o.length && c.length ? [o[o.length - 1]] : [];
+    return [
+      ...(o.length > 1 ? [{ ...it, pts: o.map((h) => [h.t, f(h)]), dash: '4 5', past: true }] : []),
+      { ...it, pts: [...join, ...c].map((h) => [h.t, f(h)]) },
+    ];
+  };
   const T = U.temp;
   const deg = (v) => (v == null ? '—' : `${Math.round(v)}°`);
   const rnd = (v, d = 0) => (v == null ? '—' : d ? v.toFixed(d) : Math.round(v));
@@ -333,15 +371,33 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   /* the hour a moment falls in, for what is not a curve (the weather, rain amounts, direction) */
   const hourAt = (t, list = fs) => (list.length ? list.reduce((best, h) => (Math.abs(h.t - t) < Math.abs(best.t - t) ? h : best), list[0]) : {});
   const range = [Math.max(x0, (hs[0]?.t ?? x0)), Math.min(x1, (hs[hs.length - 1]?.t ?? x1))];
+  /* the weather symbol only with the Overview (the user: "have the weather symbol only show on the overview
+     variable, on no other") */
   const tipHead = (t) => {
     const h = hourAt(t, hs);
     return (
       <div className="lw-tip-head">
-        <b>{hhmm(t)}</b>
-        {h?.cond && <><WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={18} /><span>{condLabel(h.cond, h.isDay, h.windy)}</span></>}
+        <b>{hhmm(t)}</b>{h?.obs && <em className="lw-tip-obs">Observed</em>}
+        {metric === 'overview' && h?.cond && <><WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={22} /><span>{condLabel(h.cond, h.isDay, h.windy)}</span></>}
       </div>
     );
   };
+  /* above the graph, top left: the temperature and weather now (the user, 9 Dec 2026), or on another day its
+     weather, high and low */
+  const today = nowMs >= x0 && nowMs < x1 && model.now?.t2 != null;
+  const head = today ? (
+    <div className="lw-read-now">
+      <WxIcon cond={model.now.cond} day={model.now.isDay} windy={model.now.windy} size={34} title={condLabel(model.now.cond, model.now.isDay, model.now.windy)} />
+      <b>{deg(T(model.now.t2))}</b>
+      <span><em>Now</em>{condLabel(model.now.cond, model.now.isDay, model.now.windy)}</span>
+    </div>
+  ) : (
+    <div className="lw-read-now">
+      {day.cond && <WxIcon cond={day.cond} day windy={day.windy} size={34} title={condLabel(day.cond, true, day.windy)} />}
+      <b>{deg(day.hi == null ? null : T(day.hi))}</b>
+      <span><em>{day.lo != null ? `Low ${deg(T(day.lo))}` : 'High'}</em>{day.cond ? condLabel(day.cond, true, day.windy) : ''}</span>
+    </div>
+  );
 
   let plot = null, legend = [], note = null;
   if (metric === 'overview') {
@@ -367,8 +423,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       items: [
         { type: 'bars', axis: 'right', bars },
         { type: 'area', pts: tPts, colour: '#ffffff', opacity: 0.1 },
-        { type: 'line', pts: tPts, gradient: (x) => tempColour(U.isF ? ((x - 32) * 5) / 9 : x), width: 3.4 },
-        { type: 'labels', pts: marks.filter((h) => h.t2 != null).map((h) => [h.t, T(h.t2), `${Math.round(T(h.t2))}°`]) },
+        ...split({ type: 'line', gradient: (x) => tempColour(U.isF ? ((x - 32) * 5) / 9 : x), width: 3.4 }, hs.filter((h) => h.t2 != null), (h) => T(h.t2)),
       ],
       tip: (t) => {
         const h = hourAt(t), wet = fs.find((x) => x.span > 0 && t > x.t - x.span * 36e5 && t <= x.t);
@@ -409,7 +464,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         /* past T+54 the dew point is three-hourly: drawn through the hours that have it, not broken up */
         { type: 'line', pts: hs.filter((h) => h.td != null).map((h) => [h.t, T(h.td)]), colour: '#7fe0cf', width: 1.6 },
         { type: 'line', pts: hs.filter((h) => h.feels != null).map((h) => [h.t, T(h.feels)]), colour: 'rgba(255,255,255,0.75)', width: 1.8, dash: '4 4' },
-        { type: 'line', pts: hs.map((h) => [h.t, T(h.t2)]), gradient: (x) => tempColour(U.isF ? ((x - 32) * 5) / 9 : x), width: 3.2 },
+        ...split({ type: 'line', gradient: (x) => tempColour(U.isF ? ((x - 32) * 5) / 9 : x), width: 3.2 }, hs, (h) => T(h.t2)),
       ],
       tip: (t) => <>{tipHead(t)}<div>Temperature <b>{deg(v('t2', t, hs, T))}</b></div><div>Feels like {deg(v('feels', t, hs.filter((h) => h.feels != null), T))}</div><div>Dew point {deg(v('td', t, hs.filter((h) => h.td != null), T))}</div></>,
     };
@@ -443,7 +498,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       left, band: 26,
       items: [
         { type: 'area', pts: fs.map((h) => [h.t, U.windSpeed(h.wind)]), colour: '#8fd3ff', opacity: 0.55 },
-        { type: 'line', pts: fs.map((h) => [h.t, U.windSpeed(h.wind)]), colour: '#8fd3ff', width: 2.4 },
+        ...split({ type: 'line', colour: '#8fd3ff', width: 2.4 }, fs, (h) => U.windSpeed(h.wind)),
         { type: 'line', pts: fs.map((h) => [h.t, U.windSpeed(h.gust)]), colour: '#ffffff', width: 1.8, dash: '5 4' },
         { type: 'arrows', pts: fs.map((h) => [h.t, h.wdir, h.wind]) },
       ],
@@ -451,9 +506,10 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     };
     legend = [[`Wind (${U.windUnit})`, '#8fd3ff'], ['Gusts', '#ffffff'], ['Direction (arrows, top)', 'rgba(255,255,255,0.88)']];
   } else if (metric === 'cloud') {
-    const cells = (k) => fs.map((h, i) => [h.t - (i ? (h.t - fs[i - 1].t) / 2 : 18e5), h.t + (i < fs.length - 1 ? (fs[i + 1].t - h.t) / 2 : 18e5), Math.min(1, (h[k] ?? 0) / 100)]);
-    /* the rows named down the left, where a value axis would be */
+    /* the rows named down the left, where a value axis would be; the observed hours have the total alone */
     const layered = fs.some((h) => h.lcc != null || h.mcc != null || h.hcc != null);
+    const cs = layered ? fs.filter((h) => !h.obs) : fs;
+    const cells = (k) => cs.map((h, i) => [h.t - (i ? (h.t - cs[i - 1].t) / 2 : 18e5), h.t + (i < cs.length - 1 ? (cs[i + 1].t - h.t) / 2 : 18e5), Math.min(1, (h[k] ?? 0) / 100)]);
     const left = layered ? { lo: 0, hi: 3, ticks: [0.5, 1.5, 2.5], noGrid: true, fmt: (x) => ({ 2.5: 'High', 1.5: 'Mid', 0.5: 'Low' }[x]) }
       : { lo: 0, hi: 1, ticks: [0.5], noGrid: true, fmt: () => 'Total' };
     plot = {
@@ -468,7 +524,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     const left = { lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100], fmt: (x) => `${x}%` };
     plot = {
       left,
-      items: [{ type: 'area', pts: fs.filter((h) => h.rh != null).map((h) => [h.t, h.rh]), colour: '#7cc4ff', opacity: 0.4 }, { type: 'line', pts: fs.filter((h) => h.rh != null).map((h) => [h.t, h.rh]), colour: '#7cc4ff', width: 2.6 }],
+      items: [{ type: 'area', pts: fs.filter((h) => h.rh != null).map((h) => [h.t, h.rh]), colour: '#7cc4ff', opacity: 0.4 }, ...split({ type: 'line', colour: '#7cc4ff', width: 2.6 }, fs.filter((h) => h.rh != null), (h) => h.rh)],
       tip: (t) => <>{tipHead(t)}<div>Humidity <b>{rnd(v('rh', t))}%</b></div><div>Dew point {deg(v('td', t, fs, T))}</div></>,
     };
     legend = [['Relative humidity', '#7cc4ff']];
@@ -477,7 +533,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     left.fmt = (x) => `${Math.round(x)}`;
     plot = {
       left,
-      items: [{ type: 'line', pts: fs.filter((h) => h.mslp != null).map((h) => [h.t, h.mslp]), colour: '#c9b8ff', width: 2.8 }],
+      items: split({ type: 'line', colour: '#c9b8ff', width: 2.8 }, fs.filter((h) => h.mslp != null), (h) => h.mslp),
       tip: (t) => <>{tipHead(t)}<div>Pressure <b>{rnd(v('mslp', t))} hPa</b></div></>,
     };
     legend = [['Mean sea-level pressure (hPa)', '#c9b8ff']];
@@ -554,6 +610,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       ...(cells.length ? [['Snow chance (top): very low to very high', `linear-gradient(90deg,${SNOW_CHANCE.map((x) => x.colour).join(',')})`]] : [])];
     note = 'The freezing level is measured from the ground: when the air at the ground is at (or within a few tenths of) 0 °C, it is the ground itself. The dashed line shows milder air above freezing ground, where rain can fall and freeze.';
   }
+  if (obs.length && plot) legend.push(['Dashed: observed', 'repeating-linear-gradient(90deg,rgba(255,255,255,0.85) 0 4px,transparent 4px 8px)']);
   /* a day past the UKV (the outlook's Met Office Global): three- and six-hourly, with fewer measures */
   const ext = hs.filter((h) => h.ext);
   if (ext.length && !note) note = `From ${sourceName(ext[0].src)} past the UKV's last hour: every three or six hours, with fewer measures.`;
@@ -567,9 +624,9 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
           {model.days.map((d, i) => <button key={d.day} type="button" className="lw-chip" aria-pressed={i === dayIdx} onClick={() => onDay(i)}>{d.label}</button>)}
         </div>
       )}
-      <LayerMenu value={metric} onChange={setMetric} />
-      <div ref={wrap}>
-        {plot && <Plot key={`${metric}${day.day}`} width={width} x0={x0} x1={x1} nowMs={nowMs} range={range} {...plot} />}
+      <div className="lw-graph" ref={wrap}>
+        <div className="lw-graph-pick"><LayerMenu value={metric} onChange={setMetric} /></div>
+        {plot && <Plot key={`${metric}${day.day}`} width={width} x0={x0} x1={x1} nowMs={nowMs} range={range} head={head} {...plot} />}
       </div>
       <div className="lw-legend">{legend.map(([l, c]) => <span key={l}><i style={{ background: c }} />{l}</span>)}</div>
       {note && <div className="lw-mini" style={{ marginTop: 6 }}>{note}</div>}

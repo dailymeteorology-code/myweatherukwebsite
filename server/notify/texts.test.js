@@ -101,19 +101,11 @@ test('what a warning is of', () => {
   assert.equal(typeWords({ type: 'EXTREME_HEAT' }), 'extreme heat');
 });
 
-test('the picture and the sound of each warning', () => {
+test('the picture of each warning, and no sound of its own', () => {
   const a = (severity, type) => warningAlert({ severity, type });
-  /* red: the full alarm, urgent, whatever it is of */
-  assert.deepEqual(a('Red', 'Fog'), { level: 'red', icon: 'warn-red', badge: 'badge-warn', sound: 'red', critical: true });
-  /* amber of snow, wind, rain or thunderstorms: as a red one */
-  for (const type of ['Snow', 'Wind', 'Rain', 'Thunderstorm', 'Snow, Ice', ['Rain', 'Wind']]) {
-    const x = a('Amber', type);
-    assert.equal(x.icon, 'warn-amber'); assert.equal(x.sound, 'red'); assert.equal(x.critical, true);
-  }
-  /* any other amber: the softer alarm, never urgent */
-  for (const type of ['Fog', 'Ice', 'Extreme heat']) assert.deepEqual(a('Amber', type), { level: 'amber', icon: 'warn-amber', badge: 'badge-warn', sound: 'amber', critical: false });
-  /* yellow: the quiet tone, never urgent, even for wind */
-  assert.deepEqual(a('Yellow', 'Wind'), { level: 'yellow', icon: 'warn-yellow', badge: 'badge-warn', sound: 'yellow', critical: false });
+  assert.deepEqual(a('Red', 'Fog'), { level: 'red', icon: 'warn-red', badge: 'badge-warn' });
+  assert.deepEqual(a('Amber', 'Snow'), { level: 'amber', icon: 'warn-amber', badge: 'badge-warn' });
+  assert.deepEqual(a('Yellow', 'Wind'), { level: 'yellow', icon: 'warn-yellow', badge: 'badge-warn' });
   assert.deepEqual(precipLook('snow'), { icon: 'wx-snow', badge: 'badge-snow' });
   assert.deepEqual(precipLook('rain'), { icon: 'wx-rain', badge: 'badge-rain' });
   assert.deepEqual(precipLook('frogs'), { icon: 'wx-rain', badge: 'badge-rain' });
@@ -173,10 +165,7 @@ test('choices are checked: bad values become the defaults, spots are rounded to 
   assert.equal(cleanPrefs({ place: { mode: 'place', lat: 40, lon: -3 } }).place.mode, DEFAULT_PREFS.place.mode, 'Spain is not taken');
 });
 
-test('the warning-sound choice: yes, no, or not chosen yet', () => {
-  assert.deepEqual(cleanPrefs({}).sound, { on: null });
-  assert.deepEqual(cleanPrefs({ sound: { on: true } }).sound, { on: true });
-  assert.deepEqual(cleanPrefs({ sound: { on: false } }, cleanPrefs({ sound: { on: true } })).sound, { on: false });
-  assert.deepEqual(cleanPrefs({ sound: { on: 'yes' } }).sound, { on: null });
-  assert.deepEqual(cleanPrefs({ lightning: { on: false } }, cleanPrefs({ sound: { on: true } })).sound, { on: true }, 'kept when something else changes');
+test('no warning-sound choice is kept any more', () => {
+  assert.equal(cleanPrefs({}).sound, undefined);
+  assert.equal(cleanPrefs({ sound: { on: true } }).sound, undefined);
 });

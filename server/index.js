@@ -38,6 +38,7 @@ import worldWarnings, { worldWarningDetail } from './worldWarnings.js';
 import radarPhase from './radarPhase.js';
 import { mountTcmV5 } from './tcmV5.js';
 import { mountTcmNova, novaHealth } from './tcmNova.js';
+import { mountTcmOutlook } from './tcmOutlook.js';
 import { mountTcmFrost, frostRuns } from './tcmFrost.js';
 import { mountTcmV3 } from './tcmV3.js';
 import { startAiw } from './aiw/index.js';
@@ -578,6 +579,7 @@ app.get('/api/radar/phase', async (req, res) => {
    service. See tcmV5.js. */
 mountTcmV5(app);
 mountTcmNova(app);
+mountTcmOutlook(app);            // the 3-day Thunderstorm Outlook, made once per NOVA Main Run (9 Dec 2026)
 mountTcmFrost(app);
 mountTcmV3(app);
 

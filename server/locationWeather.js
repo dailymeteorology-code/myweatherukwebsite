@@ -27,6 +27,7 @@ import { geocode, reverseName } from './functions/getMetOfficeLocationWeather.js
 import { searchPlaces } from './placeSearch.js';
 import { novaThunderAt } from './novaPoint.js';
 import { accountOf } from './accountGate.js';
+import { apiNeedsAccount } from '../src/lib/accountAccess.js';
 import { frostPoint } from './tcmFrost.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
@@ -833,8 +834,48 @@ function obsSummary(day) {
   if (hit && Date.now() - hit.at < (day === londonDay() ? 60e3 : 30 * 60e3)) return hit.sum;
   const sum = readJson(path.join(OBS, day, 'summary.json'));
   obsSums.set(day, { at: Date.now(), sum });
-  while (obsSums.size > 6) obsSums.delete(obsSums.keys().next().value);
+  while (obsSums.size > 40) obsSums.delete(obsSums.keys().next().value);
   return sum;
+}
+/* ── the observed hours (9 Dec 2026): yesterday's and today's, each whole hour of the live analysis ──
+   tools/modeldata/mdata/obshours.py keeps them a day to a file, a place's day in one short read
+   (observed/<day>/hours.bin, laid out [row][col][field][slot]). The page draws them dashed before now. */
+const hoursMeta = new Map();                                 // day -> { at, v }
+function hoursOf(day) {
+  const hit = hoursMeta.get(day);
+  if (hit && Date.now() - hit.at < 60e3) return hit.v;
+  let v = null;
+  try { v = JSON.parse(fs.readFileSync(path.join(OBS, day, 'hours.json'), 'utf8')); } catch { /* none yet */ }
+  hoursMeta.set(day, { at: Date.now(), v });
+  while (hoursMeta.size > 8) hoursMeta.delete(hoursMeta.keys().next().value);
+  return v;
+}
+function pastHoursAt(lat, lon) {
+  const out = [];
+  const now = Date.now();
+  for (const day of [londonDay(new Date(now - 864e5)), londonDay()]) {
+    const m = hoursOf(day);
+    if (!m?.have?.length) continue;
+    const [r, c] = cellOf(lon, lat, 2000);
+    if (r < 0 || c < 0 || r >= m.ny || c >= m.nx) continue;
+    const F = m.fields.length, S = m.slots;
+    const buf = Buffer.alloc(F * S);
+    let fd;
+    try {
+      fd = fs.openSync(path.join(OBS, day, 'hours.bin'), 'r');
+      fs.readSync(fd, buf, 0, F * S, (r * m.nx + c) * F * S);
+    } catch { continue; } finally { if (fd != null) try { fs.closeSync(fd); } catch { /* closed */ } }
+    const dec = m.fields.map(([, lo, hi, scale]) => decoder({ lo, hi, scale }));
+    const t0 = Date.parse(m.start);
+    for (const slot of m.have) {
+      const t = t0 + slot * 36e5;
+      if (t > now) continue;
+      const h = { t };
+      m.fields.forEach(([name], k) => { h[name] = r2(dec[k](buf[k * S + slot])); });
+      if (h.t2 != null) out.push(h);
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
 }
 function observedAt(lat, lon, day = londonDay()) {
   const sum = obsSummary(day);
@@ -1103,6 +1144,37 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     } catch (e) { return res.status(500).json({ error: e.message }); }
   });
   /* the two weeks ahead (Phase G): the GEFS ensemble average, built in the background from each new run */
+  /* This month so far (9 Dec 2026, the user: "view the current month stats for rain and temperature compared to
+     average day by day"): each day of the month the observed archive has, its high, low and rain at the place.
+     The frames are read straight from the drive, outside the frame cache (the live frames stay in it), and each
+     answer kept a quarter of an hour per 2 km cell. The averages come with the page's own normals
+     (/api/location/outside). */
+  const months = new Map();
+  app.get('/api/location/month', (req, res) => {
+    const p = point(req, res);
+    if (!p) return undefined;
+    const today = londonDay(), month = today.slice(0, 7);
+    const key = `${month}|${cellOf(p.lon, p.lat, 2000).join(',')}`;
+    const hit = months.get(key);
+    if (hit && Date.now() - hit.at < 15 * 60e3) { res.set('Cache-Control', 'public, max-age=600'); return sendJson(req, res, hit.body); }
+    const days = [];
+    const last = Number(today.slice(8, 10));
+    const read = (day, f) => {
+      try { return r2(sample(parseFrame(zlib.gunzipSync(fs.readFileSync(path.join(OBS, day, `${f}.bin`)))), p.lon, p.lat)); } catch { return null; }
+    };
+    for (let d = 1; d <= last; d++) {
+      const day = `${month}-${String(d).padStart(2, '0')}`;
+      const sum = obsSummary(day);
+      if (!sum) continue;
+      const row = { day, tmax: read(day, 't2_max'), tmin: read(day, 't2_min'), rain: read(day, 'precip_total'), partial: day === today };
+      if (row.tmax != null || row.rain != null) days.push(row);
+    }
+    const body = { month, days };
+    months.set(key, { at: Date.now(), body });
+    while (months.size > 2000) months.delete(months.keys().next().value);
+    res.set('Cache-Control', 'public, max-age=600');
+    return sendJson(req, res, body);
+  });
   app.get('/api/location/trend', (req, res) => {
     const p = point(req, res);
     if (!p) return undefined;
@@ -1148,8 +1220,10 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     if (country && !COUNTRIES.has(country)) return res.json({ code: 'OUTSIDE_UK', resolvedCountry: country, resolvedName: name });
     /* the hours and days from the v2 cubes, at once with TCM FROST's snow; the v1 cubes while there
        are no v2 ones yet */
-    /* TCM NOVA's thunder and TCM FROST's snow are for signed-in visitors only (src/lib/accountAccess.js) */
-    const member = !!accountOf(req);
+    /* TCM NOVA's thunder and TCM FROST's snow follow src/lib/accountAccess.js: open to everyone since 9 Dec 2026
+       (the user: "remove the thing that you need to log in to see stuff"), for signed-in visitors again if listed there */
+    const signedIn = (p) => !apiNeedsAccount(p) || !!accountOf(req);
+    const member = signedIn('/api/frost/'), novaOpen = signedIn('/api/nova/');
     const frostP = member ? frostPoint(lat, lon).catch(() => null) : Promise.resolve(null);   // TCM FROST's snow: never costs the page its forecast
     let fc, outlook = null;
     try {
@@ -1165,10 +1239,10 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     try { fc.anchor = anchorToNow(fc, now); } catch { fc.anchor = null; }
     if (outlook) { try { outlook.anchor = anchorToNow(outlook, now); } catch { outlook.anchor = null; } }
     let nova = null;
-    if (member) { try { nova = novaThunderAt(lat, lon); } catch { nova = null; } }           // likewise
+    if (novaOpen) { try { nova = novaThunderAt(lat, lon); } catch { nova = null; } }           // likewise
     const frost = await frostP;
     res.set('Cache-Control', 'no-cache');
-    return sendJson(req, res, { location: { name, lat, lon, country }, forecast: fc, outlook, now, nowcast: nc, nova, frost, observed: observedAt(lat, lon), yesterday: observedAt(lat, lon, londonDay(new Date(Date.now() - 864e5))), generated: new Date().toISOString() });
+    return sendJson(req, res, { location: { name, lat, lon, country }, forecast: fc, outlook, now, nowcast: nc, nova, frost, observed: observedAt(lat, lon), past: (() => { try { return pastHoursAt(lat, lon); } catch { return []; } })(), yesterday: observedAt(lat, lon, londonDay(new Date(Date.now() - 864e5))), generated: new Date().toISOString() });
   });
 
   app.get('/api/location/search', async (req, res) => {

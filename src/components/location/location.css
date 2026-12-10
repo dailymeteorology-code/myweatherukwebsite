@@ -127,10 +127,28 @@
 .lw-hour .lw-h-temp { font-size: 18px; font-weight: 500; }
 .lw-hour .lw-h-pop { font-size: 11.5px; font-weight: 700; color: #8fd0ff; min-height: 14px; }
 .lw-hour.is-now .lw-h-time { color: #fff; }
-.lw-hour.is-day-start { border-left: 1px solid var(--line); border-radius: 0; }
+/* 9 Dec 2026 (the user: "remove the curve outline between days, just a straight line"): the rounded corners of a
+   pressable hour bent the border into a curve; the line between days is now its own straight 1 px line */
+.lw-hour.is-day-start { border-left: 0; }
+.lw-hour.is-day-start::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 1px; background: var(--line); pointer-events: none; }
 .lw-hour .lw-h-day { font-size: 11px; font-weight: 700; color: var(--ink3); text-transform: uppercase; letter-spacing: 0.04em; min-height: 14px; }
 .lw-hour .lw-h-wind { font-size: 11px; color: var(--ink3); display: inline-flex; align-items: center; gap: 2px; }
 .lw-hours-nav { display: none; }
+/* the four views of the hours (9 Dec 2026): symbols in one row, the one on show lit */
+.lw-hview { display: inline-flex; gap: 1px; padding: 2px; margin: 0 0 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.16); }
+.lw-hview button { display: grid; place-items: center; width: 30px; height: 22px; border: 0; border-radius: 7px; background: transparent; color: var(--ink2); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.lw-hview button:hover { color: #fff; }
+.lw-hview button[aria-checked='true'] { background: rgba(255, 255, 255, 0.92); color: #0b1a2c; }
+.lw-hview button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.8); outline-offset: 1px; }
+.lw-hour .lw-h-meter { position: relative; width: 14px; height: 30px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.lw-hour .lw-h-meter i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 4px; background: rgba(255, 255, 255, 0.22); }
+.lw-hour .lw-h-amt small { margin-left: 1px; font-size: 10.5px; font-weight: 600; color: var(--ink3); }
+.lw-hour .lw-h-int { min-height: 14px; font-size: 11px; font-weight: 700; color: var(--ink3); white-space: nowrap; }
+.lw-hour .lw-h-int.is-b1 { color: #8fd0ff; }
+.lw-hour .lw-h-int.is-b2 { color: #5fb4ff; }
+.lw-hour .lw-h-int.is-b3 { color: #ffd166; }
+.lw-hour .lw-h-arrow { color: #8fd3ff; transition: transform 0.2s; }
+.lw-hour .lw-h-prs-arrow { display: grid; place-items: center; height: 30px; font-size: 20px; font-weight: 700; color: #c9b8ff; }
 /* the columns, and under them a bar for each warning across the hours it covers (columns are a
    fixed 58px, so a bar's place is simple arithmetic) */
 .lw-hours-track { position: relative; display: flex; flex: 0 0 auto; }
@@ -300,6 +318,63 @@
 /* chart choices wrap instead of scrolling sideways, so every one is visible on a phone */
 .lw-chips.is-wrap { flex-wrap: wrap; overflow: visible; }
 .lw-chart { position: relative; touch-action: pan-y; user-select: none; }
+/* 9 Dec 2026: above the day graph, top left: now (or the day); while the graph is read, the read-out of that
+   moment slides along above it. The symbol button of what is on show sits top right. */
+.lw-graph { position: relative; }
+.lw-graph-pick { position: absolute; top: 4px; right: 0; z-index: 3; }
+.lw-read { position: relative; height: 58px; margin-bottom: 4px; }
+.lw-read-now { display: flex; align-items: center; gap: 8px; height: 100%; padding-right: 52px; }
+.lw-read-now b { font-size: 30px; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
+.lw-read-now span { display: flex; flex-direction: column; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lw-read-now em { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink3); }
+.lw-read-tip { position: absolute; top: 0; z-index: 4; pointer-events: none; max-width: 100%; padding: 6px 10px; border-radius: 13px; font-size: 12px; line-height: 1.4; background: rgba(12, 18, 28, 0.8); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.16); white-space: nowrap; overflow: hidden; }
+.lw-read-tip b { font-weight: 700; }
+.lw-read-tip .lw-tip-head { margin-bottom: 1px; }
+/* this month so far (MonthCard.jsx, 9 Dec 2026) */
+.lw-month-sum { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; margin-bottom: 6px; }
+.lw-month-sum b { font-weight: 700; }
+.lw-month-read { min-height: 18px; font-size: 12px; color: var(--ink2); margin-bottom: 4px; }
+.lw-month-read b { color: #fff; }
+.lw-month-svg { display: block; width: 100%; height: auto; touch-action: pan-y; user-select: none; margin-top: 4px; }
+.lw-month-svg text { fill: rgba(255, 255, 255, 0.6); font-size: 9.5px; }
+.lw-month-norm { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.lw-month-norm.lo { stroke: rgba(159, 216, 255, 0.6); }
+.lw-month-cum { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
+.lw-legend i.lw-month-dash { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.75) 0 3px, transparent 3px 6px); }
+.lw-tip-obs { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); color: var(--ink2); }
+.lw-dv-day.is-past { opacity: 0.8; }
+.lw-dv-day.is-past span { font-style: italic; }
+/* while the graph is read, its symbols step back behind the read-out that hangs down over them */
+.lw-chart-icon { transition: opacity 0.15s; }
+.lw-chart.is-reading .lw-chart-icon { opacity: 0.12; }
+.lw-read-tip > div { overflow: hidden; text-overflow: ellipsis; }
+.lw-pick-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.12); color: #fff; cursor: pointer; transition: background 0.15s, transform 0.15s; }
+.lw-pick-ico:hover { background: rgba(255, 255, 255, 0.2); }
+.lw-pick-ico:active { transform: scale(0.94); }
+.lw-pick-ico:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.8); outline-offset: 2px; }
+/* the choices: a sheet in the iPhone manner, from the bottom on a phone, in the middle on a computer */
+.lw-psheet-wrap { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 10, 20, 0.42); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: lw-fade 0.18s ease both; }
+.lw-psheet { width: min(400px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 6px 14px 16px; border-radius: 24px; color: #fff; background: rgba(24, 32, 46, 0.9); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 24px 60px rgba(0, 6, 18, 0.45); animation: lw-psheet-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes lw-psheet-pop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
+@keyframes lw-psheet-up { from { transform: translateY(100%); } to { transform: none; } }
+.lw-psheet-grab { display: none; justify-content: center; padding: 4px 0 6px; }
+.lw-psheet-grab i { width: 38px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.3); }
+.lw-psheet-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 4px 12px; }
+.lw-psheet-head b { font-size: 17px; font-weight: 700; }
+.lw-psheet-head button { border: 0; background: none; color: #6fb6ff; font: inherit; font-size: 16px; font-weight: 650; cursor: pointer; padding: 4px 2px; }
+.lw-psheet-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lw-psheet-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 12px 4px 10px; border-radius: 16px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.07); color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 0.15s, transform 0.12s; }
+.lw-psheet-item:hover { background: rgba(255, 255, 255, 0.13); }
+.lw-psheet-item:active { transform: scale(0.96); }
+.lw-psheet-item[aria-selected='true'] { background: rgba(10, 132, 255, 0.26); border-color: rgba(10, 132, 255, 0.75); }
+.lw-psheet-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: rgba(255, 255, 255, 0.1); }
+.lw-psheet-item[aria-selected='true'] .lw-psheet-ico { background: #0a84ff; }
+.lw-psheet-tick { position: absolute; top: 7px; right: 7px; color: #6fb6ff; }
+@media (max-width: 640px) {
+  .lw-psheet-wrap { align-items: flex-end; padding: 0; }
+  .lw-psheet { width: 100%; max-height: 85dvh; border-radius: 24px 24px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); animation: lw-psheet-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .lw-psheet-grab { display: flex; }
+}
 .lw-chart svg { display: block; overflow: visible; }
 .lw-chart text { fill: rgba(255, 255, 255, 0.62); font-size: 11px; }
 .lw-tip { position: absolute; top: 0; z-index: 2; pointer-events: none; min-width: 120px; padding: 7px 9px; border-radius: 12px; font-size: 12px; line-height: 1.45; background: rgba(12, 18, 28, 0.78); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.16); white-space: nowrap; }
@@ -932,7 +1007,10 @@
 .lw-swipe-tabs button.is-on { background: rgba(255, 255, 255, 0.92); color: #0b1a2c; border-color: transparent; }
 /* in the deck a swipe that begins on a chart's bars moves the deck (the chart kept sideways movement to itself, so
    the thunderstorm and snow cards could not be swiped away); a bar is read by pressing it */
-.lw-swipe .lw-pchart { touch-action: pan-x pan-y; }
+/* 9 Dec 2026 (the user: "unable to see and drag through the snow risk from MWUK Frost view"): a chart in the deck
+   keeps a sideways slide for itself, so a finger read along it; a quick flick across it still changes the card
+   (SwipeCards.jsx), and up and down still scrolls the page */
+.lw-swipe .lw-pchart { touch-action: pan-y; }
 /* the smaller cards under it: one column on a phone, two side by side on a computer */
 .lw-smalls { display: flex; flex-direction: column; gap: 14px; }
 @media (min-width: 1024px) { .lw-smalls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
@@ -1074,6 +1152,25 @@ html.lw-radar-full, html.lw-radar-full body { overflow: hidden; }
 .lw-radar.is-light .lw-radar-dock .lw-radar-btn.is-round { background: rgba(15, 23, 42, 0.07); }
 .lw-radar.is-light .lw-radar-btn.is-round.is-on { color: #854d0e; background: rgba(254, 240, 138, 0.92); border-color: rgba(202, 138, 4, 0.55); }
 .lw-radar.is-light .lw-radar-btn.is-round.is-lit { background: rgba(15, 23, 42, 0.16); }
+/* what the colours show (9 Dec 2026): the two choices side by side above the timeline, the key strip above them */
+.lw-radar-mode {
+  position: absolute; left: 10px; bottom: 74px; z-index: 700; display: flex; gap: 2px; padding: 2px; border-radius: 99px;
+  background: rgba(15, 20, 28, 0.66); border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+}
+.lw-radar-mode button {
+  min-height: 28px; padding: 0 10px; border: 0; border-radius: 99px; cursor: pointer; font: inherit; font-size: 11px; font-weight: 650; white-space: nowrap;
+  color: rgba(255, 255, 255, 0.76); background: transparent;
+}
+.lw-radar-mode button[aria-pressed="true"] { color: #0f172a; background: rgba(255, 255, 255, 0.92); }
+.lw-radar .lw-radar-key.is-float { bottom: 114px; }
+.lw-radar-key.is-float .lw-kind.is-rate i { width: 96px; }
+.lw-radar.is-full .lw-radar-mode { left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+.lw-radar.is-full .lw-radar-mode button { min-height: 32px; padding: 0 13px; font-size: 12.5px; }
+.lw-radar.is-full .lw-radar-key.is-float { bottom: calc(126px + env(safe-area-inset-bottom, 0px)); }
+.lw-radar.is-light .lw-radar-mode { background: rgba(255, 255, 255, 0.8); border-color: rgba(15, 23, 42, 0.12); }
+.lw-radar.is-light .lw-radar-mode button { color: rgba(15, 23, 42, 0.7); }
+.lw-radar.is-light .lw-radar-mode button[aria-pressed="true"] { color: #fff; background: #0f172a; }
 @media (max-width: 560px) {
   .lw-radar .leaflet-control-zoom { display: none; }
 }

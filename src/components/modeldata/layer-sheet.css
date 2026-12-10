@@ -64,7 +64,7 @@
 /* the list: grouped, as iOS Settings */
 .ls-list {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
-  padding: 6px 16px calc(var(--app-tabbar-space, 0px) + 24px); border-top: 1px solid var(--ls-sep);
+  padding: 6px 16px calc(env(safe-area-inset-bottom, 0px) + 24px); border-top: 1px solid var(--ls-sep);   /* the tab bar is out of sight while a sheet is open (ModelData.jsx, useImmersive) */
 }
 .ls-sec { padding-top: 14px; }
 .ls-sec h3 {

@@ -11,7 +11,7 @@
      POST   /api/notify/renew             the browser renewed its push address (from the service worker)
      POST   /api/notify/here              where this device is now (when they chose "where I am")
      POST   /api/notify/test              send one now: hello, the forecast, what a lightning alert looks like, or a
-                                          made-up yellow, amber or red warning (to see its picture and hear its sound)
+                                          made-up yellow, amber or red warning (to see its picture)
      GET    /api/notify/map.png           the lightning map (signed link from a notification, or signed in)
 
    Kept in DATA/notify (notify.json and vapid.json, never in git). */
@@ -191,13 +191,13 @@ export function mountNotify(app, { lightning = null, nowcastFor = null } = {}) {
         const w = list.find((v) => covers(v, pl.lon, pl.lat)) || list[0]
           || { severity: 'Yellow', type: 'Rain', validFrom: new Date(now + 3 * 3600e3).toISOString(), validTo: new Date(now + 18 * 3600e3).toISOString(), whatToExpect: ['Spray and flooding could make journeys longer.'] };
         const t = warningText(w, false, now, pl.name);
-        const { icon, badge, sound, critical } = warningAlert(w);
-        msg = { title: `Test: ${t.title}`, body: t.body, url: '/Warnings', icon, badge, sound, critical, tag: 'test-warning' };
+        const { icon, badge } = warningAlert(w);
+        msg = { title: `Test: ${t.title}`, body: t.body, url: '/Warnings', icon, badge, tag: 'test-warning' };
       } else if (levels.includes(kind)) {
         const w = { ...SAMPLE[kind.slice(8)], validFrom: new Date(now + 3 * 3600e3).toISOString(), validTo: new Date(now + 9 * 3600e3).toISOString() };
         const t = warningText(w, false, now, pl.name || '');
-        const { icon, badge, sound, critical } = warningAlert(w);
-        msg = { title: `Test: ${t.title}`, body: `This is only a test, not a real warning. ${t.body}`, url: '/Notifications', icon, badge, sound, critical, tag: `test-${kind}` };
+        const { icon, badge } = warningAlert(w);
+        msg = { title: `Test: ${t.title}`, body: `This is only a test, not a real warning. ${t.body}`, url: '/Notifications', icon, badge, tag: `test-${kind}` };
       } else {
         msg = { title: 'Notifications are on', body: 'MyWeatherUK can send notifications to this device. You can change what you get on the Notifications page.', url: '/Notifications' };
       }

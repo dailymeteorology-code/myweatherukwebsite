@@ -1,0 +1,73 @@
+# TCM NOVA: the lightning calibration (9 Dec 2026)
+
+The user: "improve the TCM NOVA model much much better as it is predicting values way too high and it is off in some instances".
+
+## What was wrong (131 archived Main Runs, 18 Oct to 9 Dec 2026)
+
+Checked against the Met Office lightning network: a strike within the forecast's own neighbourhood (10 km + 0.35 km per
+hour ahead) within 90 minutes, every 4th cell of every 3-hourly frame.
+
+| | thunderstorm probability as issued | raw V5 probability |
+|---|---|---|
+| all leads | 2.7 times too high | 1.4 times |
+| 24 to 48 h | 5.8 times | 1.9 times |
+| 48 to 72 h | 3.5 times | 1.1 times |
+| December | 28 times | 10.7 times |
+| Ireland | 4.6 times | 2.2 times |
+
+Causes:
+
+1. The 'v5' calibration was fitted once (28 Oct) on 8 to 9 October days, counting radar cores of 25 mm/h or more as
+   thunder. Its 24 to 72 h curve multiplied probabilities by 3 to 4 and lifted 0.5% to 2.4% (the TSTM level); it
+   stopped dead at T+72, so the map jumped there. The Hyper-Short's frozen 6 to 24 h curve multiplied by about 4.
+2. The nightly learning job that should have corrected it failed every night from 28 Oct (it held every NOVA-AI row
+   and every pair in memory, re-joined for each left-out day, after downloading a 1 GB pairs archive).
+3. The raw V5 probability is too high where the instability is weak: with MUCAPE under 100 J/kg, 11.6 times too high
+   in the first day and 4.2 times on the second. Where MUCAPE is 300 J/kg or more it is, if anything, too low.
+
+## The fix
+
+* `nova/calibrate.py`, era `v5-lightning` (`config.CAL_ERA`): the event is lightning only; one isotonic curve per lead
+  bucket (0-12, 12-24, 24-48, 48-72, 72+ h) for the weak-instability cells (MUCAPE under 100 J/kg); everything else is
+  left as V5 makes it; curves pinned at (0, 0), flat beyond the last well-sampled bin, blended linearly in lead (no
+  jump anywhere). Old-era calibration files are ignored automatically.
+* Shipped as `nova/calibration_lightning.json`, fitted by `calfit.py` on the archive. The Main Run passes MUCAPE to it
+  (`v5_run.py`), and the manifest says `calibration_era`. Engine `nova-v5-2.3` (route_ci.py), so the current cycle is
+  re-run with it.
+* The Hyper-Short has no lightning curve yet, so it shows its raw probability (the x4 curve is gone).
+* Nightly job (`learn.py`): stores small lightning-only pairs (`<product>-<day>.l1.npz`, with MUCAPE); `calibrate.fit`
+  works from per-day histograms, refits the curves, and replaces the shipped ones only when its fit beats them on the
+  newest third of the days; NOVA-AI is trained on at most 1.5 million rows. `cloud.publish_state` keeps only the last
+  70 days of lightning-only pairs.
+
+Other forms were tried (curves for every MUCAPE class, by lead alone, Platt scaling, half strength). Fitted on the
+older days, they all learned October's relationships and came out worse than the raw probability on the later days.
+Only the weak-instability correction beat raw in both tests: the held-out late-November/December spell, and leaving
+out each week in turn (Brier 0.002954 against 0.002973 raw).
+
+## Held-out test (fit on days before 16 Nov, scored on 16 Nov to 9 Dec: 20 days, 13 with lightning)
+
+| | mean forecast / observed | Brier skill |
+|---|---|---|
+| as issued | 2.57 times | +0.011 |
+| raw V5 | 1.04 times | +0.042 |
+| **new** | **0.73 times** | **+0.043** |
+
+By lead (as issued -> new): 0-24 h 2.67 -> 1.06; 24-48 h 5.55 -> 0.75; 48-72 h 3.60 -> 0.69; 72-97 h 0.63 -> 0.67.
+December 34 -> 6.8 times. Ireland 7.2 -> 1.6. Scotland 102 -> 18. MUCAPE under 100 J/kg: 8.6 -> 1.7 times.
+
+Whole-day risk words (TSTM 2%, MRGL 5%...) on the held-out days: on the 57 run-days with no lightning anywhere,
+the map at TSTM or above fell from 41% of the area to 0.1%, and the average peak from 7.6% to 1.7%. On lightning
+days, a TSTM area now verifies 8.8% of the time (was 0.4%), MRGL 16% (was 5.7%).
+
+What the record cannot prove: 46 valid days in autumn and early winter, no summer. The 72 h+ lead and strong
+instability are still under-forecast and are left alone rather than guessed. The nightly job will refit as summer
+data arrives.
+
+## The 3-day Thunderstorm Outlook (server/tcmOutlook.js)
+
+Day curve: the whole-day peak of the calibrated probability (smoothed) -> chance of lightning within 10 km that day,
+fitted on 341 run-days. The record never had a well-sampled day above about 15%, so the curve is flat beyond it. A day
+gets a graphic when the 5%-or-more area covers at least 2,000 km2 of land: on the archive that gave 98 outlook days,
+86 with lightning over land, 12 without; 49 lightning days (mostly a few strikes) had none. As issued, the same rule
+would have given 147 days, 68 of them without lightning. These numbers are in-sample for the day curve.

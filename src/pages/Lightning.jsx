@@ -19,6 +19,7 @@
    draw a box to count the strikes in it. Liquid glass, in the site's light and dark themes. */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import {
   Activity, CalendarDays, Globe, Layers, Loader2, Maximize2, Minimize2, Pause, Play, Square, Undo2, Volume2, VolumeX, X, Zap, ShieldAlert,

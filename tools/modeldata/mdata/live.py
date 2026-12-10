@@ -324,6 +324,11 @@ def update(lane='all'):
         except Exception as e:
             nw = f'failed: {type(e).__name__}: {e}'
             traceback.print_exc()
+        try:                                   # its whole hours, kept for Location Weather's past hours (mdata/obshours.py)
+            from . import obshours
+            nw = f'{nw}; {obshours.update()}'
+        except Exception as e:
+            nw = f'{nw}; hours failed: {type(e).__name__}: {e}'
         catalog()
     if lane in ('sat', 'all'):
         with cf.ThreadPoolExecutor(4) as ex:

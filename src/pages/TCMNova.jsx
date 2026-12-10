@@ -15,6 +15,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 /* (the globe, components/tcm/NovaGlobe.jsx, is gone from here: NOVA is UK only for some time, 17 Nov 2026) */
 
@@ -201,7 +202,9 @@ function colourAt(stops, v) {
 }
 
 /* The field as an image over BOUNDS. A layer with `step` is drawn as flat risk levels with a
-   darker edge where a level meets a lower one, the way a forecaster's outlook looks. */
+   darker edge where a level meets a lower one, the way a forecaster's outlook looks. The picture fades out
+   over the last 40 km of the model's area (9 Dec 2026), so it never ends in a straight cut across the sea. */
+const EDGE_FADE_M = 40000;
 function renderCanvas(data, grid, layer) {
   const { xs, ys } = PIXEL_BNG();
   const cv = document.createElement('canvas');
@@ -215,6 +218,7 @@ function renderCanvas(data, grid, layer) {
     const fx = (xs[k] - grid.x0) / grid.dx_m - 0.5, fy = (ys[k] - grid.y0) / grid.dx_m - 0.5;
     const ix = Math.floor(fx), iy = Math.floor(fy);
     if (ix < 0 || iy < 0 || ix >= grid.nx - 1 || iy >= grid.ny - 1) continue;
+    const fade = cat ? 1 : Math.min(1, (Math.min(fx, fy, grid.nx - 1 - fx, grid.ny - 1 - fy) * grid.dx_m) / EDGE_FADE_M);
     let v;
     if (cat) v = data[Math.round(fy) * grid.nx + Math.round(fx)];
     else {
@@ -225,12 +229,12 @@ function renderCanvas(data, grid, layer) {
     }
     const sv = v * (layer.pct ? 1 : mul);
     if (lv) {
-      for (let q = 0; q < layer.stops.length && sv >= layer.stops[q][0]; q += 1) lv[k] = q;
+      if (fade >= 0.5) for (let q = 0; q < layer.stops.length && sv >= layer.stops[q][0]; q += 1) lv[k] = q;
       continue;
     }
     const c = colourAt(layer.stops, sv);
     if (!c) continue;
-    img.data[k * 4] = c[0]; img.data[k * 4 + 1] = c[1]; img.data[k * 4 + 2] = c[2]; img.data[k * 4 + 3] = c[3];
+    img.data[k * 4] = c[0]; img.data[k * 4 + 1] = c[1]; img.data[k * 4 + 2] = c[2]; img.data[k * 4 + 3] = c[3] * fade;
   }
   if (lv) {
     const px = img.data;
@@ -340,8 +344,8 @@ async function combineFrames({ product, manifest, win, field, how, alive, onProg
 /* Risk levels are smoothed over about 6 km before they are drawn, the way a drawn outlook is, so
    the 2 km speckle does not break the edges into fragments. A NaN-aware box blur, twice (close to
    a Gaussian); cells with no data stay empty. Only the picture: the numbers stay unsmoothed. */
-function smoothGrid(data, grid) {
-  const { nx, ny } = grid, r = Math.max(1, Math.round(6000 / grid.dx_m));
+function smoothGrid(data, grid, cells = null) {
+  const { nx, ny } = grid, r = cells || Math.max(1, Math.round(6000 / grid.dx_m));
   let a = data;
   for (let pass = 0; pass < 2; pass += 1) {
     const h = new Float32Array(a.length), out = new Float32Array(a.length);
@@ -365,6 +369,17 @@ function smoothGrid(data, grid) {
   }
   return a;
 }
+
+/* The later days (9 Dec 2026, the user: "the slightly worse resolution days ... quite broken"). In the first day
+   and a half most of the detail comes from the 2 km UKV; after that the picture leans more and more on the global
+   models, whose cells are 10 to 28 km across, and their square edges showed through as blocks. A field that far
+   ahead is drawn smoothed over about the width of those cells: nothing up to 30 hours ahead, rising to 12 km each
+   way (two passes: close to a 40 km Gaussian) from 66 hours. Only the picture: the numbers stay as the model made
+   them. Returns grid cells. */
+const softenCells = (leadH, grid) => {
+  const t = Math.max(0, Math.min(1, ((Number(leadH) || 0) - 30) / 36));
+  return Math.round((t * 12000) / grid.dx_m);
+};
 
 /* the UK-wide extreme of a combined field, when it came, and the area at each risk level or above */
 function windowStats(combo, layer) {
@@ -548,7 +563,7 @@ const putOverlay = (ov, m, url) => {
 /* ── map ─────────────────────────────────────────────────────────────────── */
 /* One frame (or one whole day) of one field. While hours are being combined (`combining`) it
    fetches nothing and shows `combined`, the field the page made, once it is ready. */
-function NovaMap({ product, manifest, lead, day = null, layerKey, onHover, strikes, combining = false, combined = null, busyText = null }) {
+function NovaMap({ product, manifest, lead, day = null, layerKey, onHover, strikes, combining = false, combined = null, busyText = null, leadH = 0 }) {
   const el = useRef(null), map = useRef(null), overlay = useRef(null), dataRef = useRef(null), strikeLayer = useRef(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -589,11 +604,12 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, onHover, strik
     fetchField(product, manifest.run_id, lead, layerKey, day).then((data) => {
       if (!alive) return;
       dataRef.current = { data, grid: manifest.grid };
-      putOverlay(overlay, map.current, renderField(data, manifest.grid, LAYERS[layerKey]));
+      const soft = LAYERS[layerKey].categorical ? 0 : softenCells(leadH, manifest.grid);
+      putOverlay(overlay, map.current, renderField(soft ? smoothGrid(data, manifest.grid, soft) : data, manifest.grid, LAYERS[layerKey]));
     }).catch((e) => { if (alive) { setErr(String(e.message || e)); if (overlay.current) { overlay.current.remove(); overlay.current = null; } dataRef.current = null; } })
       .finally(() => alive && setBusy(false));
     return () => { alive = false; };
-  }, [product, manifest, lead, layerKey, day, combining]);
+  }, [product, manifest, lead, layerKey, day, combining, leadH]);
   return (
     <div style={{ position: 'relative' }}>
       {/* isolation: Leaflet's panes use z-index up to 1000; keep them inside the map so they never cover the sticky bars */}
@@ -708,6 +724,8 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
     if (win.length) return win.reduce((m, x) => { const v = x.f.stats?.[f]?.max; return v == null ? m : Math.max(m ?? v, v); }, null);
     return (dayView && dayMeta?.stats?.[f] ? dayMeta.stats[f].max : fr?.stats?.[f]?.max) ?? null;
   };
+  /* how far ahead the picture on show is (a whole day: the middle of it): later days are drawn smoother */
+  const shownLeadH = product !== 'main' ? 0 : dayView ? dayMeta.lead_min.reduce((x, y) => x + y, 0) / dayMeta.lead_min.length / 60 : (frame?.lead_h || 0);
   const [word, colour] = riskWord(dayMeta?.stats?.p_thunder?.max ?? dayMax);
   const P = PRODUCTS[product];
 
@@ -794,6 +812,7 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
             {runs.map((r) => <option key={r.run_id} value={r.run_id}>{r.init_local} · {r.status}</option>)}
           </select>
           <Link to={`/TCMArchive?product=${product}`} style={{ ...pill(T.soft, T.mid), textDecoration: 'none' }} title="Runs over a day old are kept in the TCM Archive">Older runs</Link>
+          <Link to="/TCMOutlook" style={{ ...pill(T.soft, T.sky), textDecoration: 'none', fontWeight: 800 }} title="Thunderstorm Outlook for the next three days, with a map on the days with a real chance">Outlook</Link>
           <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
           <span style={{ ...pill(T.soft, T.text) }}>{region.name}</span>
           {engineSwitcher}
@@ -961,7 +980,7 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
                 <div style={{ ...card, padding: 8, position: 'relative' }}>
                   <NovaMap product={product} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} onHover={setHover}
                     strikes={showLightning ? lightning?.strikes : null} combining={!!combine} combined={combined}
-                    busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} />
+                    busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} leadH={shownLeadH} />
                   {ended && (
                     <div style={{ position: 'absolute', inset: 8, zIndex: 800, borderRadius: 14, background: 'rgba(15,23,42,0.72)', display: 'grid', placeItems: 'center', color: '#fff', textAlign: 'center', padding: 20 }}>
                       <div>
@@ -978,6 +997,7 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
                   <div style={{ ...card, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <div style={{ fontWeight: 900, fontSize: '0.95rem' }}>{dayView ? `${dayMeta.label} · whole day` : frame ? `${dayName(frame.valid)} ${hhmm(frame.valid)}` : '—'}</div>
                     {dayView && <span style={{ ...pill(T.soft, T.mid) }}>highest value at any time of the day{dayMeta.complete ? '' : ' (part day in this run)'}</span>}
+                    {shownLeadH > 30 && <span style={{ ...pill(T.soft, T.mid) }} title="Beyond about a day and a half the forecast comes mostly from models with 10 to 28 km cells, so the map is drawn smoothed. The numbers are unchanged.">broad areas only this far ahead</span>}
                     {!threeHourly && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
                     <label style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}>
                       <input type="checkbox" checked={threeHourly} onChange={(e) => { setThreeHourly(e.target.checked); setPlaying(false); }} style={{ accentColor: T.sky }} />
@@ -1021,7 +1041,7 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
                   <Info style={{ width: 15, height: 15, flexShrink: 0, color: T.sky }} />
                   <span>
                     {String(manifest.calibration || '').startsWith('isotonic')
-                      ? <>Thunderstorm and lightning probabilities are <b>calibrated</b> against observed storms (radar cores and lightning) from hindcasts; other hazards are not yet.</>
+                      ? (manifest.calibration_era ? <>The thunderstorm probability is <b>calibrated</b> against the Met Office lightning network, by lead time and instability (weak-instability chances are brought down); other hazards are not yet.</> : <>Thunderstorm and lightning probabilities are <b>calibrated</b> against observed storms (radar cores and lightning) from hindcasts; other hazards are not yet.</>)
                       : <>Probabilities are <b>uncalibrated</b>{manifest.calibration === 'pending' ? ' (calibration from hindcasts is being built)' : ''}; risk words (TSTM…HIGH) are banded from them.</>} Probabilities mean “a thunderstorm within about {Math.round(product === 'main' ? 10 + 0.35 * (frame?.lead_h || 0) : frame?.neighbourhood_km || 3)} km”.
                     Tornado layers describe a favourable <b>environment</b>, not a tornado forecast.
                   </span>
@@ -1245,7 +1265,7 @@ function LearningPanel() {
         <select value={day || ''} onChange={(e) => setDay(e.target.value)} aria-label="Learning day" style={{ ...pill(T.soft, T.text), padding: '6px 10px' }}>
           {days.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
-        <span style={{ fontSize: '0.7rem' }}>Every night at 00:00 the day's runs are checked against radar and lightning, then weights and calibration are retrained.</span>
+        <span style={{ fontSize: '0.7rem' }}>Every night at 00:00 the day's runs are checked against radar and lightning, then the weights are retrained; the thunderstorm calibration is refitted against lightning and kept only when it does better.</span>
       </div>
       {!days.length && <p>No learning report yet — the first one is written at midnight.</p>}
       {err && <p>Could not load that report.</p>}
@@ -1279,7 +1299,7 @@ function LearningPanel() {
           <h4 style={{ color: T.text, marginBottom: 4 }}>What the model learned</h4>
           <ul style={{ marginTop: 0, fontSize: '0.72rem' }}>
             {typeof rep.calibration_update === 'object' && Object.entries(rep.calibration_update).map(([k, c]) => (
-              <li key={k}>{k}: calibration {c.applied ? 'applied' : 'not applied'} ({c.n_days} days; cross-validated Brier {c.brier_cv_raw?.toFixed?.(4) ?? '—'} → {c.brier_cv_calibrated?.toFixed?.(4) ?? '—'})</li>
+              <li key={k}>{k}: calibration {c.applied ? 'applied' : 'not applied'} ({c.n_days} days; {c.brier_test_in_force != null ? `Brier on the newest days ${c.brier_test_in_force?.toFixed?.(4) ?? '—'} → ${c.brier_test_new?.toFixed?.(4) ?? '—'}` : `cross-validated Brier ${c.brier_cv_raw?.toFixed?.(4) ?? '—'} → ${c.brier_cv_calibrated?.toFixed?.(4) ?? '—'}`})</li>
             ))}
             {typeof rep.skill_update === 'object' && Object.entries(rep.skill_update).map(([w, m]) => (
               <li key={w}>Model skill {WIN[w] || w}: {Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ')}</li>

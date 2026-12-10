@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import AppTabBar from '@/components/app/AppTabBar';
 import FirstVisitNotices from '@/components/app/FirstVisitNotices';
+import WhatsNew from '@/components/app/WhatsNew';
 import SiteNav from '@/components/nav/SiteNav';
 import MobileHeader from '@/components/MobileHeader';
 import { useTheme } from '@/components/ThemeContext';
@@ -57,6 +58,8 @@ function LayoutContent({ children, currentPageName }) {
         </div>
       <AppTabBar />
       {isHome && <FirstVisitNotices />}
+      {/* the update's news, on the first three visits after it (WhatsNew.jsx) */}
+      <WhatsNew />
     </div>
   );
 }

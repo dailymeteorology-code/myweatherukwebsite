@@ -22,6 +22,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { base44 } from '@/api/base44Client';
 import { loadWarningAreas, matchAreas } from '@/lib/ukWarningAreas';
 import { newestUkRadar } from '@/lib/ukRadar';
+import { fixLeaflet } from '@/lib/leafletMend';
 
 /* ───────────────────────── Brand tokens ──────────────────────────────── */
 const BRAND = {
@@ -341,7 +342,7 @@ function LiveStreamInner() {
         await loadScriptOnce('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'leaflet-js').catch(() => {});
       }
       if (cancelled || !window.L || !mapElRef.current || mapRef.current) return;
-      const L = window.L;
+      const L = fixLeaflet(window.L);
       const map = L.map(mapElRef.current, {
         center: [54.5, -3.0], zoom: 6, zoomControl: false, attributionControl: false,
         preferCanvas: true,

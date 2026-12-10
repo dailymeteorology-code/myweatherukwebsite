@@ -320,6 +320,11 @@ def _span(desc):
 
 
 ENSEMBLES = {m.id: m for m in (ECMWFEns(), AIFSEns(), GEFS())}
+try:                                                 # DWD ICON-EU-EPS, 40 members over Europe (9 Dec 2026, mdata/ens_icon.py)
+    from .ens_icon import ICONEUEps
+    ENSEMBLES[ICONEUEps.id] = ICONEUEps()
+except Exception:                                    # noqa: BLE001  (its reader needs ecCodes: without it the others still work)
+    pass
 
 
 def encode_members(a, enc):

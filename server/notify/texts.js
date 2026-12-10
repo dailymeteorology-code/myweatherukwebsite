@@ -6,7 +6,7 @@
      precipText(ev)                  that event in words
      lightningText(...)              strikes inside the person's circle
      warningText(w, updated)         a Met Office warning that covers their spot
-     warningAlert(w)                 which picture and which sound a warning comes with
+     warningAlert(w)                 which picture a warning comes with
      precipLook(what)                the picture for rain, sleet, snow or hail
 
    Numbers are the forecast's own, rounded as the site shows them; times are UK clock times. */
@@ -243,14 +243,13 @@ export function warningText(w, updated = false, now = Date.now(), place = '') {
   };
 }
 
-/** The picture and the sound a warning comes with (9 Dec 2026, the user): a red warning, and an amber one of snow,
-    wind, rain or thunderstorms, gets the full alarm and is marked urgent (`critical`); any other amber warning the
-    softer alarm; a yellow one the quiet tone. Neither of those two is ever urgent. */
-const FULL_ALARM = /snow|wind|rain|thunder|lightning/;
+/** The picture a warning comes with (9 Dec 2026, the user): its level's warning sign. The warnings' own sounds of
+    that day were taken out again the same evening (the user: "remove custom notification sounds, just keep the
+    standard notification sound"): every notification sounds as the device's own. */
 export function warningAlert(w) {
   const lv = levelOf(w) || 1;
-  const full = lv >= 3 || (lv === 2 && FULL_ALARM.test(typeWords(w)));
-  return { level: ['', 'yellow', 'amber', 'red'][lv], icon: `warn-${['', 'yellow', 'amber', 'red'][lv]}`, badge: 'badge-warn', sound: full ? 'red' : lv === 2 ? 'amber' : 'yellow', critical: full };
+  const level = ['', 'yellow', 'amber', 'red'][lv];
+  return { level, icon: `warn-${level}`, badge: 'badge-warn' };
 }
 /** The picture for what is falling (rain and lightning notifications show their own symbol, not the logo). */
 export function precipLook(what) {

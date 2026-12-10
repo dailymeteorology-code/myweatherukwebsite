@@ -24,9 +24,18 @@
    4 Dec 2026 (the user: "the exit full screen button doesnt work"): the element went to the end of the
    document, outside the app's own root, where none of its buttons could be pressed (React hears presses at
    the root). It now goes to the end of the root; the phone's or the browser's Back leaves full screen too;
-   and the key is a third of the size. */
+   and the key is a third of the size.
+
+   9 Dec 2026 (the user: "make the radar and everything much much higher quality when zooming in as it is quite
+   poor", and "choose between seeing just rain rates or precipitation types on the radar"): each frame's picture
+   was 840 px for 390 km and was stretched as the map was zoomed. The part of the map on show is now drawn again
+   at the screen's own pixels whenever the map comes to rest (lib/radarSharp), over the stretched picture, and
+   the map goes two levels further in. A two-way switch on the map, "Rain, sleet & snow" or "Rain rate", says
+   what the colours show (each kind in its own colours, or one scale for everything); it is kept with the
+   visitor's other choices and the key strip follows it. */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { Pause, Play, Zap, Maximize2, Minimize2, List } from 'lucide-react';
 import {
@@ -36,11 +45,13 @@ import { familyColour, KIND_ORDER, RADAR_FAMILIES } from '@/lib/modelViewer';
 import { hhmm } from '@/lib/ukvLocation';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { useBackCloses } from '@/lib/appBack';
+import { usePreferences } from '@/lib/preferences';
+import { SharpRadar } from '@/lib/radarSharp';
 import './location.css';
 
 const VIEWS = {
-  point: { halfKm: 195, outW: 840, zoom: 8, minZoom: 6, maxZoom: 10 },
-  uk: { halfKm: UK_RADAR_VIEW.halfKm, outW: 820, minZoom: 5, maxZoom: 9, centre: [UK_RADAR_VIEW.lat, UK_RADAR_VIEW.lon], fit: [[49.8, -10.8], [59.3, 2.3]] },
+  point: { halfKm: 195, outW: 840, zoom: 8, minZoom: 6, maxZoom: 12 },
+  uk: { halfKm: UK_RADAR_VIEW.halfKm, outW: 820, minZoom: 5, maxZoom: 10, centre: [UK_RADAR_VIEW.lat, UK_RADAR_VIEW.lon], fit: [[49.8, -10.8], [59.3, 2.3]] },
 };
 
 /* a strike's colour by age: white when new, through yellow and orange, to red after three hours */
@@ -68,7 +79,10 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
   const uk = scope === 'uk';
   const cLat = uk ? V.centre[0] : lat, cLon = uk ? V.centre[1] : lon;
   const el = useRef(null), map = useRef(null), pin = useRef(null), layers = useRef([]), boltLayer = useRef(null);
-  const root = useRef(null);
+  const root = useRef(null), sharp = useRef(null);
+  /* what the colours show: each kind of precipitation in its own, or the rate alone (kept with the visitor's choices) */
+  const { prefs, setPref } = usePreferences();
+  const rateOnly = prefs.radar === 'rate';
   const [full, setFull] = useState(false);
   /* the key: open on a wide screen, put away on a narrow one, and as it was last left */
   const [keyOpen, setKeyOpen] = useState(() => {
@@ -98,6 +112,12 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     m.createPane('labels');
     m.getPane('labels').style.zIndex = 650;
     m.getPane('labels').style.pointerEvents = 'none';
+    /* the rain: each frame's stretched picture, and over them the sharp one of the part on show (which cuts its
+       own hole in the pictures' pane); lightning and the pin stay above both */
+    m.createPane('radar'); m.getPane('radar').style.zIndex = 350; m.getPane('radar').style.pointerEvents = 'none';
+    m.createPane('radarSharp'); m.getPane('radarSharp').style.zIndex = 360; m.getPane('radarSharp').style.pointerEvents = 'none';
+    sharp.current = new SharpRadar({ pane: 'radarSharp', clip: m.getPane('radar'), opacity: 0.88 }).addTo(m);
+    if (import.meta.env.DEV) el.current.__map = m;
     if (scope === 'uk') m.fitBounds(V.fit, { animate: false });
     map.current = m;
     /* the box can change size after the map is made (the page still laying out, a phone turned):
@@ -152,7 +172,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     if (!m) return undefined;
     const [baseUrl, labelUrl] = BASEMAP[light ? 'light' : 'dark'];
     const made = [
-      L.tileLayer(baseUrl, { attribution: '© Esri · radar and lightning © Met Office' }).addTo(m),
+      L.tileLayer(baseUrl, { detectRetina: true, maxNativeZoom: 15, attribution: '© Esri · radar and lightning © Met Office' }).addTo(m),
       L.tileLayer(labelUrl, { pane: 'labels' }).addTo(m),
     ];
     return () => made.forEach((t) => t.remove());
@@ -211,11 +231,11 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               };
               const crop = parseRadarCrop(buf);
               const tcrop = tbuf ? parseRadarCrop(tbuf) : null;
-              const url = await paintRadarCrop(crop, mapFor(crop), W, H, tcrop ? { crop: tcrop, map: mapFor(tcrop) } : null);
+              const url = await paintRadarCrop(crop, mapFor(crop), W, H, tcrop && !rateOnly ? { crop: tcrop, map: mapFor(tcrop) } : null);
               urls.push(url);
-              out[k] = { ...list[k], img: url };
+              out[k] = { ...list[k], img: url, crop, tcrop };
               if (k === newest && alive && map.current && !layers.current.length) {
-                first = L.imageOverlay(url, [[box.latMin, box.lonMin], [box.latMax, box.lonMax]], { opacity: 0.88, interactive: false }).addTo(map.current);
+                first = L.imageOverlay(url, [[box.latMin, box.lonMin], [box.latMax, box.lonMax]], { pane: 'radar', opacity: 0.88, interactive: false }).addTo(map.current);
                 setFrames([out[k]]); setIdx(0); setState('ready');
               }
             } catch { /* a missing frame is skipped */ }
@@ -230,7 +250,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
         const lastPast = ok.map((f) => f.kind).lastIndexOf('radar');
         layers.current.forEach((l) => l.remove());
         made.current.forEach((u) => URL.revokeObjectURL(u));
-        layers.current = ok.map((f, i) => L.imageOverlay(f.img, bounds, { opacity: i === Math.max(0, lastPast) ? 0.88 : 0, interactive: false }).addTo(map.current));
+        layers.current = ok.map((f, i) => L.imageOverlay(f.img, bounds, { pane: 'radar', opacity: i === Math.max(0, lastPast) ? 0.88 : 0, interactive: false }).addTo(map.current));
         made.current = urls.splice(0);
         setFrames(ok);
         setIdx(Math.max(0, lastPast));
@@ -245,7 +265,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
       if (first) first.remove();
       urls.forEach((u) => URL.revokeObjectURL(u));   // drawn for a set that never went up
     };
-  }, [cLat, cLon, box, uk, V.outW, round]);
+  }, [cLat, cLon, box, uk, V.outW, round, rateOnly]);
 
   /* a new radar scan lands every fifteen minutes: look again every five while the page is in view */
   useEffect(() => {
@@ -288,7 +308,9 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
   /* show one frame */
   useEffect(() => {
     layers.current.forEach((l, i) => l.setOpacity(i === idx ? 0.88 : 0));
-  }, [idx, frames]);
+    const fr = frames[idx];
+    sharp.current?.setFrame(fr?.crop || null, rateOnly ? null : fr?.tcrop || null);
+  }, [idx, frames, rateOnly]);
 
   /* play: a beat per frame, a longer pause on the newest radar and at the end */
   const lastPast = frames.map((f) => f.kind).lastIndexOf('radar');
@@ -343,15 +365,20 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               button puts it away (4 Dec 2026, the user: "way too big": it was a row of six blocks for each kind) */}
           {keyOpen && (
             <div className="lw-radar-key is-float" role="group" aria-label="Key">
-              {KIND_ORDER.map((k) => (
-                <span key={k} className="lw-kind">
+              {(rateOnly ? [0] : KIND_ORDER).map((k) => (
+                <span key={k} className={`lw-kind${rateOnly ? ' is-rate' : ''}`}>
                   <i style={{ background: bar(STRENGTHS.map((r) => rgb(familyColour(k, r)))) }} />
-                  <b>{RADAR_FAMILIES[k].name}</b>
+                  <b>{rateOnly ? 'Light to heavy' : RADAR_FAMILIES[k].name}</b>
                 </span>
               ))}
               {bolts && <span className="lw-kind"><i style={{ background: bar(AGE.map(([, c]) => c)) }} /><b>Lightning</b></span>}
             </div>
           )}
+          {/* what the colours show: the two choices side by side, the one in use lit */}
+          <div className="lw-radar-mode" role="group" aria-label="What the radar's colours show">
+            <button type="button" aria-pressed={!rateOnly} onClick={() => setPref('radar', 'type')}>Rain, sleet &amp; snow</button>
+            <button type="button" aria-pressed={rateOnly} onClick={() => setPref('radar', 'rate')}>Rain rate</button>
+          </div>
           {/* the timeline, floating along the foot of the map */}
           <div className="lw-radar-dock">
             <button type="button" className="lw-radar-btn is-round" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause radar' : 'Play radar'} disabled={frames.length < 2}>

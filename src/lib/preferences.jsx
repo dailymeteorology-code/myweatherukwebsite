@@ -23,6 +23,8 @@ export const LANGUAGES = [
   { code: 'de', label: 'Deutsch', english: 'German' },
 ];
 export const THEMES = ['system', 'light', 'dark'];
+/* what the rain radars colour (9 Dec 2026): each kind of precipitation in its own colours, or the rate alone */
+export const RADAR_VIEWS = ['type', 'rate'];
 export const UNIT_CHOICES = {
   temperature: ['celsius', 'fahrenheit'],
   windSpeed: ['mph', 'kmh', 'knots', 'ms'],
@@ -32,6 +34,7 @@ export const UNIT_CHOICES = {
 export const DEFAULTS = {
   language: 'en',
   theme: 'dark',
+  radar: 'type',
   units: { temperature: 'celsius', windSpeed: 'mph', precipitation: 'mm', hail: 'mm' },
 };
 
@@ -41,6 +44,7 @@ function clean(p) {
   if (!p || typeof p !== 'object') return out;
   if (LANGUAGES.some((l) => l.code === p.language)) out.language = p.language;
   if (THEMES.includes(p.theme)) out.theme = p.theme;
+  if (RADAR_VIEWS.includes(p.radar)) out.radar = p.radar;
   for (const [k, ok] of Object.entries(UNIT_CHOICES)) if (ok.includes(p.units?.[k])) out.units[k] = p.units[k];
   return out;
 }

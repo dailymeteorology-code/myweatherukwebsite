@@ -4,6 +4,7 @@
    The wheel scrolls the page; Ctrl (or a trackpad pinch) and the wheel zoom the map. */
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { MAP_BOUNDS } from './novaMaps';
 

@@ -19,11 +19,39 @@
 4. VALIDATION. Leave-one-day-out: each day's Brier score is computed with a mapping fitted
    on the other days. The mapping is only applied if it improves the cross-validated Brier
    score; otherwise the record says "not applied".
+
+THE LIGHTNING CALIBRATION (era 'v5-lightning', 9 Dec 2026; replaces 2-4 above for the Main Run)
+   Why: the published probabilities ran several times too high (the user: "predicting values way too
+   high"). Checked against the Met Office lightning network over 131 archived Main Runs (18 Oct - 9 Dec):
+   the 'v5' curves were fitted once, on 28 Oct from 8-9 October days, with radar cores >= 25 mm/h counted
+   as thunder; the 24-72 h curve multiplied probabilities by 3-4 (and lifted 0.5% to 2.4%), and the
+   nightly job that should have corrected it failed every night from then on (it ran out of memory
+   on the NOVA-AI rows). The raw V5 probability itself runs high where instability is weak (MUCAPE
+   under 100 J/kg: 4-12 times too high in the first two days) and at its top end, and a little low
+   on day 4 where storms are well set up. See tools/tcm-nova/CALIBRATION.md for the numbers.
+   What:
+   - the event is LIGHTNING ONLY: a Met Office strike within the forecast's own neighbourhood
+     (10 km + 0.35 km per hour ahead) within 90 minutes. Radar cores are no longer counted.
+   - an isotonic curve per lead bucket (0-12, 12-24, 24-48, 48-72, 72+ h) for the cells where the
+     instability is weak (MUCAPE under 100 J/kg); everywhere else the probability is left as V5 makes
+     it. Tested on days the fit did not see, that was the only form that beat the raw probability in
+     both tests (a held-out late-November/December spell, and leaving out each week in turn): full
+     curves for every class learned October's relationships and under-forecast later on. Each curve
+     is pinned at (0, 0), so a near-zero value can never be lifted, is flat beyond the highest
+     well-sampled probability, and is shrunk towards no change while it has few lightning days.
+     Curves are blended linearly in lead between the buckets' centres, so a field never jumps from
+     one hour to the next (the old curves stopped dead at T+72).
+   - fitted from per-day histograms (n, sum of p, events per probability bin), so the nightly refit
+     is a few megabytes and leave-days-out tests are cheap.
+   - shipped as nova/calibration_lightning.json (fitted by tools/tcm-nova/calfit.py on the archive,
+     with its held-out test). The nightly job refits from its own lightning-only pairs and replaces
+     the shipped curves only when its fit beats them on the most recent third of the days.
 """
 from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -39,9 +67,22 @@ from . import ai_cal
 from .weights import WINDOWS, window_index
 
 CAL_FILE = DATA / 'calibration.json'
+SHIPPED_FILE = Path(__file__).with_name('calibration_lightning.json')
 THIN = 4
 MIN_DAYS = 8
 CORE_MMH = 25.0
+FORM = 'lightning-v1'
+LEAD_BUCKETS = [(0, 12), (12, 24), (24, 48), (48, 72), (72, 1e9)]
+LEAD_NODES = [6, 18, 36, 60, 84]                  # where each bucket's curve holds fully
+CAPE_EDGES = [100.0, 300.0]                       # MUCAPE classes: under 100, 100-300, 300+ J/kg
+KNOTS = [0, .001, .002, .005, .01, .015, .02, .03, .04, .05, .065, .08, .1, .125, .15, .2, .25, .3, .4, .5, .6, .75, 1.0]
+MIN_BIN_N = 2000                                  # a probability bin thinner than this is pooled with the one below
+TRUST_EVENT_DAYS = 6                              # lightning days before a curve is used at full strength
+CURVE_CLASSES = (0,)                              # the MUCAPE classes that get a curve; the others stay raw
+MIN_EVENT_DAYS = 6                                # lightning days before the nightly job may replace the shipped curves
+LIVE_FORMAT = 'l1'                                # learning/pairs/<product>-<day>.l1.npz: lightning-only events
+AI_MAX_ROWS = 1_500_000                           # NOVA-AI is trained on at most this many rows
+EVENT_TEXT = 'a Met Office lightning strike within the forecast neighbourhood (10 km + 0.35 km per hour ahead), within 90 minutes'
 
 
 def pav(x, y, w=None):
@@ -82,19 +123,166 @@ def apply_curve(p, curve):
 _CACHE = {}
 
 
-def calibrate_field(p, lead_h, field='p_thunder'):
-    """Used by the Main Run: map a raw probability through the fitted curve for its lead window."""
+def _era_file(path):
+    try:
+        d = json.loads(Path(path).read_text())
+    except Exception:
+        return {}
+    return d if d.get('era') == CAL_ERA else {}          # curves of another era (old engines, old event) never apply
+
+
+def spec_for(field):
+    """The calibration in force for a field: the nightly fit when it was accepted, else the shipped one."""
     if 'cal' not in _CACHE:
-        try:
-            _CACHE['cal'] = json.loads(CAL_FILE.read_text())
-        except Exception:
-            _CACHE['cal'] = {}
-        if _CACHE['cal'].get('era') != CAL_ERA:            # curves fitted on the old engines
-            _CACHE['cal'] = {}
-    cur = _CACHE['cal'].get(field, {}).get(str(window_index(lead_h)))
+        _CACHE['cal'], _CACHE['shipped'] = _era_file(CAL_FILE), _era_file(SHIPPED_FILE)
+    s = _CACHE['cal'].get(field)
+    if isinstance(s, dict) and s.get('form') == FORM and not s.get('applied'):
+        s = None                                          # the nightly fit was not good enough: keep the shipped curves
+    return s if s is not None else _CACHE['shipped'].get(field)
+
+
+def calibrate_field(p, lead_h, field='p_thunder', cape=None):
+    """Used by the Main Run: map a raw probability through the curve for its lead time (and, with the lightning
+    calibration, its MUCAPE class: `cape` is the MUCAPE field in J/kg, or None)."""
+    spec = spec_for(field)
+    if not spec:
+        return p, False
+    if spec.get('form') == FORM:
+        return apply_lightning(p, lead_h, cape, spec), True
+    cur = spec.get(str(window_index(lead_h)))             # the older per-window form
     if cur is None and field == 'hyper_p_thunder':
         return p, False
     return apply_curve(p, cur), bool(cur and cur.get('applied'))
+
+
+# ── the lightning calibration ────────────────────────────────────────────────────────────────────
+
+def lead_bucket(lead_h):
+    for i, (a, b) in enumerate(LEAD_BUCKETS):
+        if a <= lead_h < b:
+            return i
+    return len(LEAD_BUCKETS) - 1
+
+
+def cape_class(cape):
+    """0, 1, 2 by CAPE_EDGES; -1 where unknown."""
+    c = np.asarray(cape, np.float32)
+    out = np.searchsorted(np.asarray(CAPE_EDGES, np.float32), np.nan_to_num(c, nan=0.0), side='right').astype(np.int8)
+    out[~np.isfinite(c)] = -1
+    return out
+
+
+def hist_add(H, key, p, o):
+    """Add (p, o) to the histogram H[key] = [n, sum p, events] over the KNOTS bins (NaN left out)."""
+    p = np.asarray(p, np.float64).ravel()
+    o = np.asarray(o).ravel()
+    ok = np.isfinite(p)
+    p, o = p[ok], o[ok].astype(np.float64)
+    m = len(KNOTS) - 1
+    k = np.clip(np.searchsorted(KNOTS, p, side='right') - 1, 0, m - 1)
+    h = H.setdefault(key, np.zeros((3, m)))
+    h[0] += np.bincount(k, minlength=m)
+    h[1] += np.bincount(k, p, minlength=m)
+    h[2] += np.bincount(k, o, minlength=m)
+    return H
+
+
+def curve_from_hist(h):
+    """An isotonic curve on KNOTS from a histogram, through (0, 0), flat beyond the last well-sampled bin."""
+    n, sp, ev = (np.asarray(a, np.float64) for a in h)
+    pm, om, w = [], [], []
+    an = asp = aev = 0.0
+    for k in range(len(n) - 1, -1, -1):                   # pool thin bins downwards from the top
+        an, asp, aev = an + n[k], asp + sp[k], aev + ev[k]
+        if an >= MIN_BIN_N or (k == 0 and an > 0):
+            pm.append(asp / an); om.append(aev / an); w.append(an)
+            an = asp = aev = 0.0
+    if not pm:
+        return np.asarray(KNOTS, np.float64)
+    xs, ys = pav(pm[::-1], om[::-1], w[::-1])
+    return np.interp(KNOTS, np.r_[0.0, xs], np.r_[0.0, ys])
+
+
+def fit_lightning(by_day, days=None):
+    """by_day: {day: {(bucket, cape class): hist}}. Returns the calibration spec for those days."""
+    days = sorted(by_day) if days is None else sorted(days)
+    curves, stats = {}, {}
+    for b in range(len(LEAD_BUCKETS)):
+        tot, cls, ev_days = np.zeros((3, len(KNOTS) - 1)), {}, {}
+        for d in days:
+            for (bb, c), h in by_day.get(d, {}).items():
+                if bb != b:
+                    continue
+                tot += h
+                if c >= 0:
+                    cls[c] = cls.get(c, 0) + h
+                    if h[2].sum() > 0:
+                        ev_days.setdefault(c, set()).add(d)
+        all_days = {d for d in days if any(bb == b and h[2].sum() > 0 for (bb, _), h in by_day.get(d, {}).items())}
+        if len(all_days) < 3:                             # no lightning to learn from: leave this lead alone
+            curves[str(b)] = {'all': list(KNOTS)}
+            stats[str(b)] = {'applied': False, 'lightning_days': len(all_days), 'n': int(tot[0].sum())}
+            continue
+        ident = np.asarray(KNOTS, np.float64)
+        cur = {'all': list(KNOTS)}                        # unknown MUCAPE: left as it is
+        for c in range(len(CAPE_EDGES) + 1):
+            if c not in cls or c not in CURVE_CLASSES:
+                cur[str(c)] = list(KNOTS)
+                continue
+            w = min(1.0, len(ev_days.get(c, ())) / TRUST_EVENT_DAYS)
+            cur[str(c)] = (w * curve_from_hist(cls[c]) + (1 - w) * ident).round(5).tolist()
+        curves[str(b)] = cur
+        stats[str(b)] = {'applied': True, 'lightning_days': len(all_days), 'n': int(tot[0].sum()), 'events': int(tot[2].sum()),
+                         'mean_p': float(tot[1].sum() / max(tot[0].sum(), 1)), 'event_rate': float(tot[2].sum() / max(tot[0].sum(), 1)),
+                         'class_lightning_days': {str(c): len(v) for c, v in ev_days.items()}}
+    return {'form': FORM, 'applied': True, 'knots': list(KNOTS), 'curve_classes': list(CURVE_CLASSES), 'lead_buckets': [list(x) for x in LEAD_BUCKETS[:-1]] + [[72, None]],
+            'lead_nodes': LEAD_NODES, 'cape_edges': CAPE_EDGES, 'curves': curves, 'buckets': stats,
+            'days': [days[0], days[-1]] if days else None, 'n_days': len(days)}
+
+
+def apply_lightning(p, lead_h, cape, spec):
+    """The spec's curves at this lead (two neighbouring buckets blended linearly) and MUCAPE class."""
+    P = np.asarray(spec['knots'], np.float64)
+    nodes = spec['lead_nodes']
+    if lead_h <= nodes[0]:
+        mix = [(0, 1.0)]
+    elif lead_h >= nodes[-1]:
+        mix = [(len(nodes) - 1, 1.0)]
+    else:
+        i = max(k for k in range(len(nodes)) if nodes[k] <= lead_h)
+        f = (lead_h - nodes[i]) / (nodes[i + 1] - nodes[i])
+        mix = [(i, 1 - f), (i + 1, f)]
+    a = np.asarray(p, np.float32)
+    cls = cape_class(cape) if cape is not None else None
+    out = np.zeros(a.shape, np.float64)
+    for b, w in mix:
+        cur = spec['curves'][str(b)]
+        r = np.interp(a, P, cur['all'])
+        if cls is not None:
+            for c in range(len(spec['cape_edges']) + 1):
+                if str(c) in cur:
+                    m = cls == c
+                    r[m] = np.interp(a[m], P, cur[str(c)])
+        out += w * r
+    out[~np.isfinite(a)] = np.nan
+    return np.clip(out, 0, 1).astype(np.float32)
+
+
+def brier_from_hists(hists, spec=None):
+    """Brier score of the raw forecast (spec None) or of a spec's curves, from histograms {(bucket, class): hist};
+    each bin is mapped at its mean probability (the bins are narrow). Returns (brier, n)."""
+    tot = n_all = 0.0
+    for (b, c), (n, sp, ev) in hists.items():
+        pm = np.where(n > 0, sp / np.maximum(n, 1), 0)
+        if spec is None:
+            f = pm
+        else:
+            cur = spec['curves'].get(str(b), {})
+            y = cur.get(str(c), cur.get('all', KNOTS))
+            f = np.interp(pm, spec['knots'], y)
+        tot += float(np.sum(n * f * f - 2 * f * ev + ev))
+        n_all += float(n.sum())
+    return (tot / n_all if n_all else None), n_all
 
 
 # ── hindcast ──────────────────────────────────────────────────────────────────
@@ -115,11 +303,12 @@ def hindcast(days, local_hour=9, horizon=96):
             log(f'hindcast {d} failed: {e}')
 
 
-def observed_events(grid, vt, radius_cells, strikes):
-    """Radar cores (and archived lightning) within ±90 min, dilated by the neighbourhood."""
+def observed_events(grid, vt, radius_cells, strikes, radar=True):
+    """Radar cores (and archived lightning) within ±90 min, dilated by the neighbourhood. radar=False: lightning
+    only (the lightning calibration's event); None when there is no lightning record at all."""
     ev = np.zeros(grid.shape, bool)
     n_ok = 0
-    for m in range(-90, 91, 15):
+    for m in (range(-90, 91, 15) if radar else ()):
         t = vt + timedelta(minutes=m)
         try:
             r = obs.read_radar(t)
@@ -138,7 +327,9 @@ def observed_events(grid, vt, radius_cells, strikes):
             ix, iy = (x // grid.dx).astype(int), (y // grid.dx).astype(int)
             ok = (ix >= 0) & (ix < grid.nx) & (iy >= 0) & (iy < grid.ny)
             ev[iy[ok], ix[ok]] = True
-    if n_ok < 5:
+    if radar and n_ok < 5:
+        return None
+    if not radar and strikes is None:
         return None
     r = max(1, int(radius_cells))
     yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
@@ -255,21 +446,42 @@ def static_thinned(grid):
 
 
 def live_samples(days=60):
-    """Pairs stored by the nightly learning job (learn.py) for the last `days` days."""
+    """Lightning-only pairs stored by the nightly learning job (learn.py) for the last `days` days, as per-day
+    histograms {field: {day: {(bucket, MUCAPE class): hist}}}. NOVA-AI rows (every 10th cell) go to AI_ROWS."""
     out = {}
     cut = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
-    for f in sorted((DATA / 'learning' / 'pairs').glob('*-20??-??-??.npz')):
-        product, day = f.stem.split('-', 1)
+    files = sorted((DATA / 'learning' / 'pairs').glob(f'*-20??-??-??.{LIVE_FORMAT}.npz'))
+    per_file = max(1, AI_MAX_ROWS // max(1, len(files)))
+    rng = np.random.default_rng(7)
+    for f in files:
+        product, day = f.name.split('.')[0].split('-', 1)
         if day < cut or day < CAL_SINCE or product not in ('main', 'hyper'):
             continue
         field = 'p_thunder' if product == 'main' else 'hyper_p_thunder'
         z = np.load(f)
-        for k in z.files:
-            if k.endswith('_p'):
-                i, wi, _ = k.split('_')
-                out.setdefault(field, {}).setdefault(wi, []).append((day, z[k], z[f'{i}_{wi}_o']))
-                if f'{i}_{wi}_X' in z.files:
-                    AI_ROWS.append((day, z[f'{i}_{wi}_X'].astype(np.float32), z[f'{i}_{wi}_o']))
+        H = out.setdefault(field, {}).setdefault(day, {})
+        P, O = z['p'].astype(np.float32), z['o']
+        C = z['c'].astype(np.float32) if 'c' in z.files else None
+        for i, lead in enumerate(z['lead']):
+            b = lead_bucket(float(lead))
+            if C is None:
+                hist_add(H, (b, -1), P[i], O[i])
+                continue
+            cl = cape_class(C[i])
+            for c in (-1, 0, 1, 2):
+                m = cl == c
+                if m.any():
+                    hist_add(H, (b, c), P[i][m], O[i][m])
+        if 'X' in z.files:                                  # NOVA-AI: a capped random share, never the whole store
+            X = z['X']
+            Xa = X.reshape(-1, X.shape[-1]).astype(np.float32)
+            ya = O[:, ::10][:, :X.shape[1]].reshape(-1).astype(np.float32)
+            ok = np.isfinite(Xa).all(1)
+            Xa, ya = Xa[ok], ya[ok]
+            if len(ya) > per_file:
+                k = rng.choice(len(ya), per_file, replace=False)
+                Xa, ya = Xa[k], ya[k]
+            AI_ROWS.append((day, Xa, ya))
     return out
 
 
@@ -315,61 +527,58 @@ def train_skill(products=('hindcast', 'main')):
     return skill
 
 
+def _shipped():
+    return _era_file(SHIPPED_FILE)
+
+
+def choose(field, by_day, reference):
+    """Fit on the older two thirds of the days, test on the newest third against the curves in force (or the raw
+    forecast). Accepted only when it is better there; then refitted on every day."""
+    days = sorted(by_day)
+    ev_days = [d for d in days if any(h[2].sum() > 0 for h in by_day[d].values())]
+    rec = {'form': FORM, 'n_days': len(days), 'n_lightning_days': len(ev_days)}
+    if len(ev_days) < MIN_EVENT_DAYS:
+        return dict(rec, applied=False, why_not_applied=f'{len(ev_days)} days with lightning so far (need {MIN_EVENT_DAYS}); the shipped curves stay')
+    cut = days[len(days) * 2 // 3]
+    train, test = [d for d in days if d < cut], [d for d in days if d >= cut]
+    trial = fit_lightning(by_day, train)
+    th = {}
+    for d in test:
+        for k, h in by_day[d].items():
+            th[k] = th.get(k, 0) + h
+    b_new, n = brier_from_hists(th, trial)
+    b_ref, _ = brier_from_hists(th, reference if reference and reference.get('form') == FORM else None)
+    rec.update(test_days=[test[0], test[-1]], brier_test_new=b_new, brier_test_in_force=b_ref, n_test=int(n))
+    if b_new is None or b_ref is None or b_new >= b_ref:
+        return dict(rec, applied=False, why_not_applied='did not beat the curves in force on the newest days')
+    out = fit_lightning(by_day)
+    out.update({k: v for k, v in rec.items() if k not in out or k.startswith('brier') or k.startswith('test')})
+    return out
+
+
 def fit(live_days=60):
+    """The nightly refit (learn.py): the lightning calibration from the last `live_days` days of lightning-only
+    pairs, kept only when it beats the curves in force; NOVA-AI on a capped sample."""
     AI_ROWS.clear()
-    samples = collect()
-    for field, by_win in live_samples(live_days).items():
-        for wi, rows in by_win.items():
-            samples.setdefault(field, {}).setdefault(wi, []).extend(rows)
-    out = {'era': CAL_ERA, 'event_definition': f'radar >= {CORE_MMH} mm/h (convective-core proxy) or archived lightning, within the forecast neighbourhood, ±90 min',
-           'method': 'isotonic (pool-adjacent-violators) reliability mapping, binned; leave-one-day-out cross-validation',
+    hists = live_samples(live_days)
+    shipped = _shipped()
+    out = {'era': CAL_ERA, 'event_definition': EVENT_TEXT,
+           'method': 'isotonic reliability curves per lead bucket and MUCAPE class from per-day histograms, through (0, 0), '
+                     'blended in lead; accepted only when better than the curves in force on the newest third of the days',
            'fitted_utc': datetime.now(timezone.utc).isoformat(), 'thinning': THIN}
-    for field, by_win in samples.items():
-        out[field] = {}
-        for wi, rows in by_win.items():
-            days = sorted({d for d, _, _ in rows})
-            P = np.concatenate([p for _, p, _ in rows])
-            O = np.concatenate([o for _, _, o in rows])
-            bx, by_, bn = binned(P, O)
-            xs, ys = pav(bx, by_, bn)
-            bs_raw, bs_cv = [], []
-            for d in days:                                 # leave-one-day-out
-                tr = [(p, o) for dd, p, o in rows if dd != d]
-                te = [(p, o) for dd, p, o in rows if dd == d]
-                if not tr or not te:
-                    continue
-                tp, to = np.concatenate([a for a, _ in tr]), np.concatenate([b for _, b in tr])
-                cx, cy = pav(*binned(tp, to)[:2], binned(tp, to)[2])
-                ep, eo = np.concatenate([a for a, _ in te]), np.concatenate([b for _, b in te])
-                bs_raw.append(np.mean((ep - eo) ** 2))
-                bs_cv.append(np.mean((apply_curve(ep, {'applied': True, 'x': cx.tolist(), 'y': cy.tolist()}) - eo) ** 2))
-            clim = float(O.mean())
-            br, bc = (float(np.mean(bs_raw)), float(np.mean(bs_cv))) if bs_raw else (None, None)
-            applied = bool(br is not None and bc < br and len(days) >= MIN_DAYS)
-            out[field][wi] = {
-                'window': f'{WINDOWS[int(wi)][0]}-{WINDOWS[int(wi)][1]} h', 'x': xs.round(4).tolist(), 'y': ys.round(4).tolist(),
-                'n_samples': int(P.size), 'n_days': len(days), 'event_rate': round(clim, 4),
-                'brier_raw_cv': br, 'brier_calibrated_cv': bc,
-                'bss_vs_climatology_cv': None if bc is None or clim in (0, 1) else round(1 - bc / (clim * (1 - clim)), 4),
-                'reliability_bins': {'p': bx.round(3).tolist(), 'obs': by_.round(4).tolist(), 'n': bn.tolist()},
-                'applied': applied,
-                'why_not_applied': None if applied else (f'fewer than {MIN_DAYS} days' if len(days) < MIN_DAYS else 'did not improve cross-validated Brier'),
-            }
-    # NOVA-AI: must beat both the raw forecast and the isotonic curves on day-held-out data
-    iso_cv = [(v['brier_calibrated_cv'], v['n_samples']) for v in out.get('p_thunder', {}).values() if v.get('brier_calibrated_cv') is not None]
-    ai = ai_cal.fit([(d, np.asarray(X, np.float32), np.asarray(y, np.float32)) for d, X, y in AI_ROWS])
+    for field, by_day in hists.items():
+        cur = _era_file(CAL_FILE).get(field)
+        ref = cur if isinstance(cur, dict) and cur.get('form') == FORM and cur.get('applied') else shipped.get(field)
+        out[field] = choose(field, by_day, ref)
+    # NOVA-AI (only the retired main_run.py applies it): never more than AI_MAX_ROWS rows
+    ai = ai_cal.fit([(d, np.asarray(X, np.float32), np.asarray(y, np.float32)) for d, X, y in AI_ROWS if len(y)])
     ai['era'] = CAL_ERA
-    if iso_cv and ai.get('brier_ai_cv') is not None:
-        iso_tot = sum(b * n for b, n in iso_cv) / sum(n for _, n in iso_cv)
-        ai['brier_isotonic_cv'] = iso_tot
-        if ai['applied'] and ai['brier_ai_cv'] >= iso_tot:
-            ai['applied'] = False
-            ai['why_not_applied'] = 'did not beat the isotonic curves on day-held-out Brier'
-            ai.pop('model', None)
     store._write_json(ai_cal.MODEL_FILE, ai)
     ai_cal._LOADED.clear()
+    AI_ROWS.clear()
     out['nova_ai'] = {k: v for k, v in ai.items() if k != 'model'}
     store._write_json(CAL_FILE, out)
+    _CACHE.clear()
     return out
 
 
@@ -393,5 +602,5 @@ if __name__ == '__main__':
         fit()
     else:
         r = fit()
-        print(json.dumps({f: {w: {k: v[k] for k in ('n_days', 'event_rate', 'brier_raw_cv', 'brier_calibrated_cv', 'applied')}
-                              for w, v in d.items()} for f, d in r.items() if isinstance(d, dict) and f.startswith('p_')}, indent=1))
+        print(json.dumps({f: {k: v for k, v in d.items() if k not in ('curves',)} for f, d in r.items()
+                          if isinstance(d, dict) and 'p_thunder' in f}, indent=1, default=str)[:4000])
