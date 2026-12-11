@@ -16,6 +16,12 @@ The MJO: the Bureau of Meteorology's real-time RMM index (RMM1, RMM2, its phase 
 past 90 days, and (16 Nov 2026) the MJO forecast from the same GEFS run as the vortex's: every member's
 RMM1 and RMM2, daily to 35 days, with their mean. No centre publishes its MJO forecast as open numbers, so
 it is worked out here (mdata/mjo.py: our own RMM patterns, checked against the Bureau's index).
+
+The 1.10 update (10 Dec 2026) adds, each kept until its source has something new:
+    seasonal   MWUK Long Range, now calibrated on 15 years of real NMME forecasts (mdata/seasonal.py, lr_hindcast.py)
+    weekly     GEFS's 35-day run, week by week: temperature, rain, pressure, 500 hPa (mdata/lr_gefs.py)
+    indices    the NAO and AO forecast from every GEFS member, our own fit of CPC's indices (mdata/lr_gefs.py)
+    drivers    the ENSO plume (every NMME member's Nino 3.4) and the sea temperatures round the UK (mdata/lr_drivers.py)
 """
 from __future__ import annotations
 
@@ -183,7 +189,7 @@ def main():
         old = {}
     ov = old.get('vortex', {})
     out = {'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'vortex': {}, 'mjo': old.get('mjo'),
-           'seasonal': old.get('seasonal')}
+           'seasonal': old.get('seasonal'), 'weekly': old.get('weekly'), 'indices': old.get('indices'), 'drivers': old.get('drivers')}
     v = out['vortex']
     for name, fn in (('normal', lambda: normal(ov.get('normal'))), ('analysis', lambda: analysis(ov.get('analysis'))),
                      ('gfs', gfs), ('gefs', lambda: gefs(ov.get('gefs')))):
@@ -218,6 +224,23 @@ def main():
         out['seasonal'] = seasonal_run()
     except Exception as e:                                  # noqa: BLE001  (keep the last good one)
         print(f'longrange seasonal: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+    # the drivers (a month's NMME run is read once; the observed sea temperatures once a day)
+    try:
+        from .lr_drivers import run as drivers_run
+        out['drivers'] = drivers_run(old.get('drivers'))
+    except Exception as e:                                  # noqa: BLE001
+        print(f'longrange drivers: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+    out['seconds'] = round(time.time() - t0, 1)
+    write_json(OUT, out)
+    # the weeks ahead and the NAO / AO from the newest complete GEFS 00Z run (read once a run: about 2,500 fields
+    # by byte range, a few minutes; what is already written stays up meanwhile)
+    try:
+        from .lr_gefs import run as gefs_run
+        got = gefs_run({'weekly': old.get('weekly'), 'indices': old.get('indices')})
+        if got:
+            out['weekly'], out['indices'] = got.get('weekly'), got.get('indices')
+    except Exception as e:                                  # noqa: BLE001
+        print(f'longrange weekly: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     out['seconds'] = round(time.time() - t0, 1)
     write_json(OUT, out)
     g = v.get('gefs') or {}
@@ -225,7 +248,8 @@ def main():
     print(f"longrange: analysis {len(v.get('analysis') or [])} days, gfs {len((v.get('gfs') or {}).get('points', []))} points, "
           f"gefs {g.get('run')} {len(g.get('members', []))} members, normal {len(v.get('normal') or [])} days, "
           f"mjo {len(out['mjo'].get('days', []))} days, mjo forecast {fc.get('run')} {len(fc.get('members', []))} members, "
-          f"{out['seconds']} s")
+          f"weekly {(out.get('weekly') or {}).get('run')}, indices {(out.get('indices') or {}).get('run')}, "
+          f"enso {((out.get('drivers') or {}).get('enso') or {}).get('init')}, {out['seconds']} s")
 
 
 if __name__ == '__main__':

@@ -12,6 +12,13 @@
    GET /api/modeldata/ens/point?ens=&run=&f=&lat=&lon=  every member's value at a place through the run, with
        the control's, read from the frames already made (asking starts the field if it is not).
 
+   GET /api/modeldata/ens/regimes?src=all|ecmwf_ens|aifs_ens|gefs[&run=]   (10 Dec 2026) the weather patterns: each
+       member's day matched to one of seven North Atlantic-European patterns (mdata/regimes.py), day by day, with the
+       members' average 500 hPa height (and sea-level pressure) for the patterns most of them have. `all`: the newest
+       long run of each of the three, put together (131 members). While a run's patterns are being worked out (its
+       500 hPa height fetched: a few minutes the first time), the run before's are served, or { state: 'making' }.
+       The newest run of each is also worked out in the background as it lands (ENS_REGIMES_WARM=0: only on asking).
+
    One Python job at a time, and never one a second time while it runs: the tracks of a whole run take a minute
    or two on the server's two cores, then seconds for each batch of new steps (each step's centres are kept). */
 import fs from 'fs';
@@ -31,6 +38,23 @@ const FIELD_RE = /^[a-z0-9_]{2,20}$/;
 const TRACKS_V = 2;                                 // mdata/tracks.py V
 const CONTROL_IN_FRAME = new Set(['gefs']);         // its control is the members' first row
 const HAS_CONTROL_FILE = new Set(['ecmwf_ens', 'aifs_ens']);
+const REGIMES_V = 1;                                // mdata/regimes.py V
+const REGIME_ENS = ['ecmwf_ens', 'aifs_ens', 'gefs'];
+/* AIFS ENS's patterns read about 1.4 GB of 500 hPa height a run and were not seen to finish in testing: off unless
+   ENS_REGIMES_AIFS=1, so one long download never holds up every other ensemble job (they share one queue) */
+const regimeOn = (ens) => ens !== 'aifs_ens' || process.env.ENS_REGIMES_AIFS === '1';
+/* a patterns job that failed (or ran out of time) is not started again for that run for 6 hours */
+const regimeFailed = new Map();
+function regimeJob(ens, tag, isoRun) {
+  const key = `regimes/${ens}/${tag}`;
+  const t = regimeFailed.get(key);
+  if (t && Date.now() - t < 6 * 3600e3) return null;
+  return once(key, 'mdata.regimes', [ens, isoRun]).then((j) => {
+    if (!j || j.error) { regimeFailed.set(key, Date.now()); if (regimeFailed.size > 200) regimeFailed.delete(regimeFailed.keys().next().value); }
+    return j;
+  });
+}
+const REGIME_MODEL = path.join(TOOL, 'mdata', 'regimes_model.json');
 
 /* ── Python, one job at a time ─────────────────────────────────────────────────────────────────── */
 const jobs = new Map();                             // key -> promise
@@ -47,7 +71,7 @@ function pump() {
     child = spawn(py.cmd, ['-m', module, ...args], { cwd: TOOL, windowsHide: true,
       env: { ...process.env, ...py.env, PYTHONIOENCODING: 'utf-8', MDATA_GRID: 'eu', MDATA_LANE: 'background' } });
   } catch (e) { return done({ error: String(e.message || e) }); }
-  const timer = setTimeout(() => child.kill(), 12 * 60e3);
+  const timer = setTimeout(() => child.kill(), (module === 'mdata.regimes' ? 45 : 12) * 60e3);   // the patterns fetch a run's 500 hPa height
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { err = (err + d).slice(-1500); });
   child.on('error', (e) => { clearTimeout(timer); done({ error: String(e.message || e) }); });
@@ -217,4 +241,126 @@ export function mountEnsemble(app, { frameDir, ensureJob, catalog }) {
       res.status(500).json({ error: `Could not read the members here (${String(e.message || e).slice(0, 120)}).` });
     } finally { reading -= 1; }
   });
+
+  /* ── the weather patterns ── */
+  let names = null;
+  const regimeNames = () => {
+    if (names) return names;
+    try {
+      const j = JSON.parse(fs.readFileSync(REGIME_MODEL, 'utf8'));
+      names = { names: j.names || [], byMonth: j.by_month || [], share: j.share || [], mixed: j.mixed_share ?? null, years: j.years, source: j.source };
+    } catch { names = { names: [] }; }
+    return names;
+  };
+  /* the run a pattern is worked out for: the newest that reaches most of the way (ECMWF ENS's 06Z and 18Z stop at 6 days) */
+  const longRuns = (e) => {
+    const most = Math.max(0, ...(e.runs || []).map((r) => r.steps?.length || 0));
+    return (e.runs || []).filter((r) => (r.steps?.length || 0) >= 0.6 * most);
+  };
+  const halfDays = (r) => (r.steps || []).filter((h) => new Date(Date.parse(r.run) + h * 3600e3).getUTCHours() % 12 === 0).length;
+  const files = new Map();                          // file -> { mtime, j }
+  const readRegimes = async (ens, run) => {
+    const f = path.join(frameDir(ens, run, 'z500'), 'regimes.json.gz');
+    let st;
+    try { st = await fs.promises.stat(f); } catch { return null; }
+    const hit = files.get(f);
+    if (hit && hit.mtime === st.mtimeMs) return hit.j;
+    try {
+      const j = JSON.parse(await gunzip(await fs.promises.readFile(f)));
+      if (j.v !== REGIMES_V) return null;
+      files.set(f, { mtime: st.mtimeMs, j });
+      if (files.size > 24) files.delete(files.keys().next().value);
+      return j;
+    } catch { return null; }
+  };
+  const progress = (ens, run) => readJson(path.join(frameDir(ens, run, 'z500'), 'regimes.progress.json'));
+  /* one ensemble's part: the run asked for (or its newest long run), worked out if it is not; the run before's
+     meanwhile */
+  const part = async (ens, runTag) => {
+    const e = (catalog()?.ensembles || []).find((x) => x.id === ens);
+    if (!e || !(e.fields || []).includes('z500') || !regimeOn(ens)) return { ens, state: 'unavailable' };
+    const runs = runTag ? (e.runs || []).filter((r) => tagOf(r.run) === runTag) : longRuns(e);
+    if (!runs.length) return { ens, state: 'unavailable' };
+    const want = runs[0], tag = tagOf(want.run);
+    const j = await readRegimes(ens, tag);
+    const recorded = j ? j.days.reduce((n, d) => n + d.steps.length, 0) + (j.missing || []).length : 0;
+    if (!j || recorded < halfDays(want)) regimeJob(ens, tag, runIso(tag));
+    if (j) return { ens, state: recorded < halfDays(want) ? 'growing' : 'ready', run: want.run, j };
+    const pr = await progress(ens, tag);
+    const making = { ens, state: 'making', run: want.run, done: pr?.done ?? 0, total: pr?.total ?? halfDays(want), stage: pr?.stage || 'waiting' };
+    if (runTag) return making;
+    for (const r of runs.slice(1, 4)) {               // the run before, while this one is made
+      const old = await readRegimes(ens, tagOf(r.run));
+      if (old) return { ...making, state: 'older', run: r.run, j: old, newer: want.run };
+    }
+    return making;
+  };
+  const merged = new Map();                         // key -> { at, body }
+  app.get('/api/modeldata/ens/regimes', async (req, res) => {
+    const src = String(req.query.src || 'all'), run = req.query.run == null ? null : String(req.query.run);
+    if (!(src === 'all' || REGIME_ENS.includes(src)) || (run != null && (src === 'all' || !known(src, run, 'z500')))) {
+      return res.status(400).json({ error: 'That ensemble or run is not one the patterns can be worked out for.' });
+    }
+    if (limited(req)) return res.status(429).json({ error: 'Too many asked for just now: try again in a minute.' });
+    res.set('Cache-Control', 'no-cache');
+    const parts = await Promise.all((src === 'all' ? REGIME_ENS : [src]).map((e) => part(e, run)));
+    const have = parts.filter((p) => p.j);
+    const meta = regimeNames();
+    const about = parts.map(({ j, ...p }) => ({ ...p, members: j?.members ?? null }));
+    if (!have.length) return res.json({ state: parts.some((p) => p.state === 'making') ? 'making' : 'unavailable', parts: about, ...meta });
+    const key = `${src}|${have.map((p) => `${p.ens}/${p.run}/${p.j.made}`).join('|')}`;
+    const hit = merged.get(key);
+    if (hit) return res.json({ ...hit, parts: about });
+    /* the days the parts share, put together: counts added, the average maps weighted by how many members make them */
+    const K = (meta.names || []).length || 7;
+    const byDate = new Map();
+    for (const p of have) for (const d of p.j.days) { if (!byDate.has(d.date)) byDate.set(d.date, []); byDate.get(d.date).push(d); }
+    const avg = (list) => {                            // [[weight, array]] -> array
+      const tot = list.reduce((n, [w]) => n + w, 0);
+      if (!tot) return null;
+      const out = new Array(list[0][1].length).fill(0);
+      for (const [w, a] of list) for (let i = 0; i < a.length; i++) out[i] += (w / tot) * a[i];
+      return out.map((v) => Math.round(v));
+    };
+    const days = [];
+    for (const [date, ds] of [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+      if (ds.length < have.length) continue;          // a day only some of the ensembles reach: left out of a joint answer
+      const n = ds.reduce((s, d) => s + d.n, 0);
+      const counts = new Array(K + 1).fill(0);
+      for (const d of ds) d.counts.forEach((c, i) => { counts[i] += c; });
+      const order = counts.map((c, i) => [c, i]).filter(([c]) => c > 0).sort((a, b) => b[0] - a[0]);
+      const top = order[0]?.[1] ?? K;                 // the most common, Mixed too: never a pattern few members have
+      const shown = order.filter(([c, i]) => i === top || c / n >= 0.15).map(([, i]) => i);
+      const z = { all: avg(ds.map((d) => [d.n, d.z.all])) };
+      const hasP = ds.every((d) => d.p);
+      const pz = hasP ? { all: avg(ds.map((d) => [d.n, d.p.all])) } : null;
+      for (const i of shown) {
+        z[i] = avg(ds.filter((d) => d.z[i]).map((d) => [d.counts[i], d.z[i]]));
+        if (pz) pz[i] = avg(ds.filter((d) => d.p[i]).map((d) => [d.counts[i], d.p[i]]));
+      }
+      days.push({ date, n, counts, top, z, p: pz, normal: ds[0].normal });
+    }
+    const body = { state: parts.every((p) => p.state === 'ready') ? 'ready' : 'partial', src, grid: have[0].j.grid, days, ...meta };
+    merged.set(key, body);
+    if (merged.size > 30) merged.delete(merged.keys().next().value);
+    res.json({ ...body, parts: about });
+  });
+
+  /* the newest long run of each worked out as it lands, so the first to ask need not wait (ENS_REGIMES_WARM=0: off) */
+  if (process.env.ENS_REGIMES_WARM !== '0') {
+    const warm = () => {
+      try {
+        for (const ens of REGIME_ENS) {
+          const e = (catalog()?.ensembles || []).find((x) => x.id === ens);
+          const r = e && regimeOn(ens) && (e.fields || []).includes('z500') ? longRuns(e)[0] : null;
+          if (!r) continue;
+          const tag = tagOf(r.run);
+          fs.promises.access(path.join(frameDir(ens, tag, 'z500'), 'regimes.json.gz'))
+            .catch(() => { if (halfDays(r) >= 20) regimeJob(ens, tag, runIso(tag)); });
+        }
+      } catch { /* the catalogue is not read yet: the next round */ }
+    };
+    setTimeout(warm, 3 * 60e3).unref?.();
+    setInterval(warm, 20 * 60e3).unref?.();
+  }
 }

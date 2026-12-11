@@ -165,3 +165,9 @@
 }
 .rs-thumb.is-fc { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45), 0 0 0 3px var(--rs-fc); }
 @media (prefers-reduced-motion: reduce) { .rs-thumb, .rs-play { transition: none; } .rs-layers { animation: none; } }
+
+/* Storm chase (10 Dec 2026): its button beside Layers; the mode's own look is chase/storm-chase.css */
+.rs-chase-btn { padding: 0 15px; }
+.rs-chase-btn svg { color: #0a84ff; }
+.rs.is-light .rs-chase-btn svg { color: #0a6fd6; }
+@media (max-width: 380px) { .rs-chase-btn { padding: 0 12px; font-size: 0.86rem; } }

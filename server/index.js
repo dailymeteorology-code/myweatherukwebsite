@@ -54,6 +54,7 @@ import { mountNotify } from './notify/index.js';
 import { launchGate, mountLaunch } from './launch/index.js';
 import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
+import { mountStormChase } from './stormChase.js';
 import { mountStatus } from './status.js';
 import { mountImageSizes, warmImageSizes } from './imageSizes.js';
 import { fastStatic, assetHeaders } from './staticFast.js';
@@ -621,6 +622,7 @@ mountLocationWeather(app, { lightning });
 const notify = mountNotify(app, { lightning, nowcastFor });
 mountWorldConditions(app);
 mountPatterns(app);
+mountStormChase(app);            // the Radar's Storm chase: TomTom directions and traffic, key from TOMTOM_KEY (server/stormChase.js)
 /* the status page: is each model, live feed and service working (server/status.js) */
 mountStatus(app, { port: PORT, db, lightning, notify, frostRuns, novaHealth });
 mountImageSizes(app, UPLOAD_DIR);

@@ -5,112 +5,79 @@
    well on a new dedicated ensemble page on the model data page to see what ever model with their individual runs,
    also have a control run and a average show").
 
-   Its own mode of the page, beside Forecast, Chances and Long range, and its own map and controls (nothing of the
-   forecast map's is taken over). One row of choices: the ensemble, its run, the layer, and whose forecast is on the
-   map: the average of all members, the control run, or any one member. Over it:
+   10 Dec 2026, the user: "make the UI spacing and everything on the ensemble page better and more like the forecast
+   one. Also add trends and ensemble graphs for lots of variables like fog density and snow depth and like most
+   likely patterns. Also being able to download and gif/ video each graph and map." So it is laid out as Forecast
+   is: its choices (Ensemble, Run, Layer, On the map) in the page's top bar, the map edge to edge, the time along
+   the bottom with Play and Download; on a computer a panel beside the map, on a phone a column of tools down the
+   right whose panels rise from the bottom. The panel holds:
 
-   - Lows and Highs: every Low and High the members have (server/ensemble.js, mdata/tracks.py). Pick one and each
-     member's track of it is drawn, with its centre and central pressure at the time on the timeline; the control
-     run and the middle track stand out. Beside it: the central pressure against time, a line a member.
-   - Spaghetti: the line of one value (1000 hPa, 0 °C...) through every member at the time on show.
-   - Press the map and the graph beside it is that place: every member's value through the run.
+   - Graphs (ensemble/Graphs.jsx): every member at a place through the run, for every field the ensemble
+     publishes, or the chance of a threshold through the run (frost, a wet day, fog, snow lying...).
+   - Weather patterns (ensemble/Patterns.jsx): the pattern most members have each day, and how they split.
+   - Lows and Highs (server/ensemble.js, mdata/tracks.py): pick one and each member's track of it is drawn, with
+     its centre and central pressure at the time on the timeline; the control run and the middle track stand out.
+
+   Over the map, Spaghetti draws the line of one value (1000 hPa, 0 °C...) through every member. Every graph and
+   the map download as a picture, a GIF or a video (ensemble/save.jsx).
 
    The map draws with the page's own drawing (lib/modelViewer drawScene) on the wide grid; the tracks and lines
    are this file's, handed to it as `extraDraw`. */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Info, Loader2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { BarChart3, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Info, Layers, LineChart, Loader2, Maximize, Pause, Play, Wind, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { MAP_STYLES, drawScene, fieldLayer, fmtValue, scaleFor, scaleRamp, staticUrl, withGrid } from '@/lib/modelViewer';
 import { GRIDS } from '@/lib/modelGrids';
 import { dateTimeWords } from '@/lib/dateFmt';
+import { useImmersive } from '@/components/app/immersive';
 import Timeline from '@/components/modeldata/Timeline';
-import { ENS_FIELDS, ENS_INFO, ensStatus, fromGrid, loadEnsStep, loadPoint, loadTracks, memberColour, spaghetti, toGrid } from '@/lib/ensembleData';
+import { ENS_FIELDS, ENS_INFO, FIRST_GRAPHS, ensStatus, fromGrid, loadEnsStep, loadTracks, memberColour, spaghetti, toGrid } from '@/lib/ensembleData';
+import Graphs, { SOURCE } from './ensemble/Graphs';
+import Patterns from './ensemble/Patterns';
+import GraphCanvas from './ensemble/GraphCanvas';
+import { SaveButton, SaveRow, loadLogo } from './ensemble/save';
+import { dayWords, drawExportFrame, drawPlume, drawReadout, fmtNum, palette, whenWords } from './ensemble/draw';
 import './ensemble.css';
 
 const HOUR = 3600e3;
-const when = (ms) => dateTimeWords(ms, 'en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', '');
-const day = (ms) => dateTimeWords(ms, 'en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+const when = whenWords;
+const day = dayWords;
 const runWords = (iso) => `${dateTimeWords(iso, 'en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit' }).replace(',', '')}Z`;
-const PLACES = [['London', 51.51, -0.13], ['Cardiff', 51.48, -3.18], ['Birmingham', 52.48, -1.9], ['Manchester', 53.48, -2.24], ['Belfast', 54.6, -5.93], ['Edinburgh', 55.95, -3.19], ['Aberdeen', 57.15, -2.1]];
+const runHourZ = (iso) => `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z`;
 const LOW_C = '#d63b3b', HIGH_C = '#2f6fe0';
+/* the units, where the catalogue (made by mdata/ens.py) has not named them yet */
+const UNITS = { mslp: 'hPa', t2: '°C', tmin: '°C', tmax: '°C', td2: '°C', t850: '°C', z500: 'dam', frzl: 'm', wind: 'mph', gust: 'mph', precip_6h: 'mm', precip_24h: 'mm',
+  snow_24h: 'cm', snow_depth: 'cm', cape: 'J/kg', tcc: '%', lcc: '%', vis: 'km', pw: 'mm' };
 const imgs = {};
 const image = (src) => (imgs[src] ||= new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { delete imgs[src]; rej(new Error('image')); }; i.src = src; }));
 const whoName = (who) => (who === 'avg' ? 'Average of all members' : who === 'ctl' ? 'Control run' : `Member ${who}`);
+const PANELS = [['graphs', 'Graphs', LineChart], ['patterns', 'Weather patterns', BarChart3], ['lows', 'Lows and Highs', Wind]];
 
-/* ── a graph: a thin line a member, the control and the average bold ────────────────────────────── */
-function Plume({ t, times, members, control, avg, avgName, unit, digits = 0, nowMs, who, onPick, extra }) {
-  const W = 520, H = 230, L = 46, R = 10, TOP = 10, B = 26;
-  const [hover, setHover] = useState(null);
-  const all = [];
-  for (const m of members) for (const v of m) if (v != null) all.push(v);
-  for (const v of control || []) if (v != null) all.push(v);
-  if (all.length < 2 || times.length < 2) return <p>Not enough of the run is in yet to draw this.</p>;
-  let lo = Infinity, hi = -Infinity;
-  for (const v of all) { if (v < lo) lo = v; if (v > hi) hi = v; }
-  const pad = (hi - lo) * 0.07 || 1, y0 = lo - pad, y1 = hi + pad;
-  const t0 = times[0], t1 = times[times.length - 1];
-  const X = (ms) => L + ((ms - t0) / Math.max(1, t1 - t0)) * (W - L - R);
-  const Y = (v) => TOP + ((y1 - v) / (y1 - y0)) * (H - TOP - B);
-  const path = (vals) => { let d = '', pen = false; vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(times[i]).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; }); return d; };
-  const rough = (y1 - y0) / 5, mag = 10 ** Math.floor(Math.log10(rough || 1)), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= rough) || rough;
-  const ticks = [];
-  for (let y = Math.ceil(y0 / tick) * tick; y <= y1; y += tick) ticks.push(Math.round(y * 1000) / 1000);
-  const days = [];
-  for (let d = Math.ceil(t0 / 864e5) * 864e5; d <= t1; d += 864e5) days.push(d);
-  const every = Math.max(1, Math.ceil(days.length / 8));
-  const at = (e) => {
-    const r = e.currentTarget.getBoundingClientRect(), sx = ((e.clientX - r.left) / r.width) * W;
-    const ms = t0 + Math.max(0, Math.min(1, (sx - L) / (W - L - R))) * (t1 - t0);
-    let best = 0;
-    for (let i = 1; i < times.length; i++) if (Math.abs(times[i] - ms) < Math.abs(times[best] - ms)) best = i;
-    return best;
-  };
-  let nowI = 0;
-  for (let i = 1; i < times.length; i++) if (Math.abs(times[i] - nowMs) < Math.abs(times[nowI] - nowMs)) nowI = i;
-  const shown = hover ?? (Math.abs(times[nowI] - nowMs) < 4 * HOUR ? nowI : null);
-  const f = (v) => (v == null ? 'none' : fmtValue(Math.round(v * 10 ** digits) / 10 ** digits, unit));
-  const row = shown == null ? null : (() => {
-    const v = members.map((m) => m[shown]).filter((x) => x != null).sort((a, b) => a - b);
-    return { ms: times[shown], n: v.length, lo: v[0], hi: v[v.length - 1], avg: avg?.[shown], ctl: control?.[shown], mine: typeof who === 'number' ? members[who - 1]?.[shown] : null };
-  })();
-  const text = !row ? 'Point at the graph, or drag along it, to read the members at a time.'
-    : !row.n ? `${when(row.ms)}: no member has it here.`
-      : `${when(row.ms)} · lowest ${f(row.lo)} · ${avgName.toLowerCase()} ${f(row.avg)} · highest ${f(row.hi)}${control ? ` · control ${f(row.ctl)}` : ''}${typeof who === 'number' ? ` · member ${who} ${f(row.mine)}` : ''}${extra ? extra(shown) : ''}`;
-  return (
+/* a panel rising from the bottom of the screen (phones), as Forecast's are: drag the handle down or tap outside to
+   close. Drawn into the page's own frame, so it covers its top bar as theirs do. */
+function Sheet({ t, host, title, onClose, children, tall }) {
+  const [dy, setDy] = useState(0);
+  const start = useRef(null);
+  const down = (e) => { if (e.target.closest('button')) return; start.current = e.clientY; e.currentTarget.setPointerCapture?.(e.pointerId); };
+  const move = (e) => { if (start.current != null) setDy(Math.max(0, e.clientY - start.current)); };
+  const up = () => { if (start.current == null) return; start.current = null; if (dy > 70) onClose(); setDy(0); };
+  const body = (
     <>
-      <svg className="ens-plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Every member through the run"
-        onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)} onClick={(e) => onPick?.(at(e))}>
-        {ticks.map((y) => (
-          <g key={y}>
-            <line x1={L} x2={W - R} y1={Y(y)} y2={Y(y)} stroke={t.line} strokeWidth="1" />
-            <text x={L - 6} y={Y(y) + 4} textAnchor="end" fontSize="11" fill={t.ink2}>{y}</text>
-          </g>
-        ))}
-        {days.map((d, i) => (
-          <g key={d}>
-            <line x1={X(d)} x2={X(d)} y1={TOP} y2={H - B} stroke={t.line} strokeWidth="1" />
-            {i % every === 0 && <text x={X(d) + 3} y={H - 8} fontSize="10.5" fill={t.ink2}>{dateTimeWords(d + 12 * HOUR, 'en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric' })}</text>}
-          </g>
-        ))}
-        {members.map((m, i) => (who === i + 1 ? null : <path key={i} d={path(m)} fill="none" stroke={memberColour(i + 1, t.light, 0.5)} strokeWidth="1" />))}
-        {avg && <path d={path(avg)} fill="none" stroke={t.accent} strokeWidth="3" strokeLinejoin="round" />}
-        {control && <path d={path(control)} fill="none" stroke={t.ink} strokeWidth="2.4" strokeLinejoin="round" strokeDasharray={who === 'ctl' ? undefined : '7 4'} />}
-        {typeof who === 'number' && members[who - 1] && <path d={path(members[who - 1])} fill="none" stroke={memberColour(who, t.light, 1)} strokeWidth="2.8" strokeLinejoin="round" />}
-        {nowMs >= t0 && nowMs <= t1 && <line x1={X(nowMs)} x2={X(nowMs)} y1={TOP} y2={H - B} stroke={t.ink} strokeWidth="1.4" strokeDasharray="3 3" opacity="0.7" />}
-        {hover != null && <line x1={X(times[hover])} x2={X(times[hover])} y1={TOP} y2={H - B} stroke={t.accent} strokeWidth="1.2" />}
-        <text x={L - 6} y={TOP + 2} textAnchor="end" fontSize="10" fill={t.faint}>{unit}</text>
-      </svg>
-      <div className="ens-read">{text}</div>
-      <div className="ens-legend">
-        <span><svg width="22" height="8"><line x1="1" x2="21" y1="4" y2="4" stroke={memberColour(7, t.light, 0.8)} strokeWidth="1.2" /></svg>Each member</span>
-        <span><svg width="22" height="8"><line x1="1" x2="21" y1="4" y2="4" stroke={t.accent} strokeWidth="3" /></svg>{avgName}</span>
-        {control && <span><svg width="22" height="8"><line x1="1" x2="21" y1="4" y2="4" stroke={t.ink} strokeWidth="2.4" strokeDasharray="7 4" /></svg>Control run</span>}
-        {typeof who === 'number' && <span><svg width="22" height="8"><line x1="1" x2="21" y1="4" y2="4" stroke={memberColour(who, t.light, 1)} strokeWidth="2.8" /></svg>{`Member ${who}`}</span>}
+      <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 44, background: 'rgba(2,6,14,0.45)' }} />
+      <div role="dialog" aria-modal="true" aria-label={title} className="ensx-sheet" style={{ ...t.glass, backdropFilter: 'none', WebkitBackdropFilter: 'none', background: t.solid,
+        maxHeight: tall ? '86%' : '64%', transform: `translateY(${dy}px)`, transition: start.current == null ? 'transform .2s ease' : 'none' }}>
+        <div className="ensx-sheet-head" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <i aria-hidden="true" />
+          <div><span>{title}</span><button type="button" className="ensx-ib" aria-label="Close" title="Close" onClick={onClose}><X size={15} /></button></div>
+        </div>
+        <div className="ensx-sheet-body">{children}</div>
       </div>
     </>
   );
+  return host ? createPortal(body, host) : body;
 }
 
-export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active = true, style }) {
+export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active = true, style, headSlot, top = 64 }) {
   const light = !!t.light;
   const sty = MAP_STYLES[mapStyle]?.base ? mapStyle : light ? 'light' : 'dark';
   const list = useMemo(() => (cat?.ensembles || []).filter((e) => ENS_INFO[e.id] && e.runs?.length), [cat]);
@@ -122,23 +89,37 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   const runMs = run ? Date.parse(run.run) : 0;
   const times = useMemo(() => steps.map((h) => runMs + h * HOUR), [steps, runMs]);
   const fields = useMemo(() => (E?.fields || []).filter((f) => ENS_FIELDS[f]), [E]);
+  const units = useMemo(() => Object.fromEntries(Object.keys(ENS_FIELDS).map((f) => [f, { unit: cat?.ens_fields?.[f]?.unit || UNITS[f] || '' }])), [cat]);
   const [fieldKey, setFieldKey] = useState('mslp');
   const field = fields.includes(fieldKey) ? fieldKey : fields[0] || 'mslp';
   const F = ENS_FIELDS[field];
-  const unit = cat?.ens_fields?.[field]?.unit || '';
+  const unit = units[field]?.unit || '';
   const [who, setWho] = useState('avg');                   // 'avg' | 'ctl' | a member's number
   const [idx, setIdx] = useState(0);
   const step = steps[Math.min(idx, steps.length - 1)] ?? 0;
   const nowMs = runMs + step * HOUR;
+  const [playing, setPlaying] = useState(false);
   const [showLH, setShowLH] = useState(true);
   const [showSpag, setShowSpag] = useState(false);
   const [levels, setLevels] = useState({});
   const level = levels[field] ?? F.level;
   const [selId, setSelId] = useState(null);
   const [pin, setPin] = useState({ name: 'London', lat: 51.51, lon: -0.13 });
-  const [tab, setTab] = useState('map');                   // a phone shows one at a time: 'map' | 'graphs'
+  const [panel, setPanel] = useState('graphs');            // the computer's side panel
+  const [sheet, setSheet] = useState(null);                // a phone's open panel: 'choose' | 'map' | 'graphs' | 'patterns' | 'lows' | 'save' | 'info'
+  const [pop, setPop] = useState(null);                    // a computer's card over the map: 'choose' | 'map' | 'save'
+  /* a tablet (under 1180 wide, as Forecast's): one chip in the top bar for the choices, as on a phone */
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1180);
+  useEffect(() => { const f = () => setNarrow(window.innerWidth < 1180); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   const [info, setInfo] = useState(false);
+  const [shown, setShown] = useState(() => [...FIRST_GRAPHS]);
+  const [setts, setSetts] = useState({});
+  const [saveSys, setSaveSys] = useState(false);
   const members = E?.members ? E.members - (ENS_INFO[E.id].control === 'row' ? 1 : 0) : 0;
+  const rootRef = useRef(null);
+  const [host, setHost] = useState(null);
+  useEffect(() => { setHost(rootRef.current?.closest('.md-strata') || null); }, []);
+  useImmersive(phone && active && !!sheet);
 
   /* a new ensemble or run: start at the time nearest now, nothing picked */
   const runKey = E && run ? `${E.id}|${run.run}` : '';
@@ -148,6 +129,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     times.forEach((ms, i) => { if (Math.abs(ms - Date.now()) < Math.abs(times[best] - Date.now())) best = i; });
     setIdx(best);
     setSelId(null);
+    setPlaying(false);
   }, [runKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the Lows and Highs ── */
@@ -166,7 +148,8 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   }, [runKey, active]);   // eslint-disable-line react-hooks/exhaustive-deps
   const systems = tracks?.systems || null;
   /* the tracks count steps in their own list (the steps made when they were worked out) */
-  const tk = useMemo(() => (systems ? tracks.steps.indexOf(step) : -1), [systems, tracks, step]);
+  const tkOf = useCallback((h) => (systems ? tracks.steps.indexOf(h) : -1), [systems, tracks]);
+  const tk = tkOf(step);
   const sel = systems?.find((s) => s.id === selId) || null;
   const pickSystem = (s) => {
     if (!s || s.id === selId) { setSelId(null); return; }
@@ -183,6 +166,8 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   const [again, setAgain] = useState(0);
   useEffect(() => {
     if (!stepKey || !active) return undefined;
+    const keep = phone ? 3 : 6;
+    const put = (k, got) => { cache.current.set(k, got); while (cache.current.size > keep) cache.current.delete(cache.current.keys().next().value); };
     const hit = cache.current.get(stepKey);
     if (hit) { setEs(hit); setWait(null); return undefined; }
     const ac = new AbortController();
@@ -193,10 +178,12 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
         const st = await ensStatus(E.id, run.run, field, step, ac.signal);
         if ((st.done || []).includes(step)) {
           const got = await loadEnsStep(E.id, run.run, field, step, ac.signal);
-          cache.current.set(stepKey, got);
-          while (cache.current.size > (phone ? 3 : 6)) cache.current.delete(cache.current.keys().next().value);
+          put(stepKey, got);
           setEs(got);
           setWait(null);
+          /* the next time too, ready for Play and the step button */
+          const next = steps[steps.indexOf(step) + 1], nk = `${runKey}|${field}|${next}`;
+          if (next != null && (st.done || []).includes(next) && !cache.current.has(nk)) loadEnsStep(E.id, run.run, field, next, ac.signal).then((g) => put(nk, g)).catch(() => {});
         } else if ((st.missing || []).includes(step)) setWait({ text: 'This layer has no map at this time', stuck: true });
         else if (tries++ < 80) {
           setWait({ text: `The server is fetching the members: ${(st.done || []).length} of ${(st.steps || steps).length} times ready` });
@@ -215,6 +202,12 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     const timer = setTimeout(() => { cache.current.delete(stepKey); setAgain((n) => n + 1); }, 6000);
     return () => clearTimeout(timer);
   }, [controlComing, stepKey, es]);
+  /* Play: on to the next time once this one is on the map */
+  useEffect(() => {
+    if (!playing || !active || (!esNow && !wait?.stuck)) return undefined;
+    const timer = setTimeout(() => setIdx((i) => (i + 1 >= steps.length ? 0 : i + 1)), 650);
+    return () => clearTimeout(timer);
+  }, [playing, active, esNow, wait, steps.length]);
 
   /* ── the map ── */
   const [statics, setStatics] = useState(null);
@@ -237,19 +230,15 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   const pinG = useMemo(() => toGrid(pin.lon, pin.lat), [pin]);
   S.current = { sty, base, statics, es: esNow, who, F, showLH, showSpag, level, systems, sel, tk, light, t, pinG, pin, unit, members };
 
-  const draw = useCallback(() => {
-    raf.current = 0;
-    const c = canvasRef.current, v = view.current;
-    if (!c || !v || !c.width) return;
-    const s = S.current, ctx = c.getContext('2d');
-    const d = c.width / Math.max(1, c.clientWidth);
+  /* the map, into any rectangle at any scale: the screen's canvas, or a download's frame (d: pixels a point) */
+  const paint = useCallback((ctx, rect, v, s, d, chrome, caches) => {
     const ink = s.light ? '#0B1A31' : '#F5F8FC', halo = s.light ? 'rgba(255,255,255,0.9)' : 'rgba(6,10,18,0.85)';
     const extraDraw = (g, { X, Y }) => {
-      const gx0 = (0 - c.width / 2) / v.s + v.cx, gx1 = (c.width / 2) / v.s + v.cx, gy0 = (0 - c.height / 2) / v.s + v.cy, gy1 = (c.height / 2) / v.s + v.cy;
+      const gx0 = -rect.w / 2 / v.s + v.cx, gx1 = rect.w / 2 / v.s + v.cx, gy0 = -rect.h / 2 / v.s + v.cy, gy1 = rect.h / 2 / v.s + v.cy;
       const line = (pts, upto) => { g.beginPath(); let pen = false; for (const p of pts) { if (upto != null && p[0] > upto) break; if (pen) g.lineTo(X(p[4]), Y(p[5])); else { g.moveTo(X(p[4]), Y(p[5])); pen = true; } } g.stroke(); };
-      const label = (txt, x, y, size, colour, weight = 700, alignRight = false) => {
+      const label = (txt, x, y, size, colour, weight = 700) => {
         g.font = `${weight} ${size * d}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`;
-        g.textAlign = alignRight ? 'right' : 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+        g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round';
         g.lineWidth = 3.2 * d; g.strokeStyle = halo; g.strokeText(txt, x, y);
         g.fillStyle = colour; g.fillText(txt, x, y);
       };
@@ -297,9 +286,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
           const sy = s.sel, col = sy.kind === 'L' ? LOW_C : HIGH_C;
           const dots = [];
           for (const [m, pts] of Object.entries(sy.tracks)) {
-            if (m === '0') continue;
-            const mine = s.who === Number(m);
-            if (mine) continue;
+            if (m === '0' || s.who === Number(m)) continue;
             g.lineWidth = 1.1 * d; g.strokeStyle = memberColour(Number(m), s.light, 0.3); line(pts);
             g.strokeStyle = memberColour(Number(m), s.light, 0.85); line(pts, s.tk);
             const now = pts.find((p) => p[0] === s.tk);
@@ -342,49 +329,59 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
           if (mid) badge(X(mid[4]), Y(mid[5]), sy.kind, 9 * d);
         }
       }
-      /* the place the graph is of */
+      /* the place the graphs are of */
       if (s.pinG) {
         const x = X(s.pinG[0]), y = Y(s.pinG[1]);
         g.beginPath(); g.arc(x, y, 5 * d, 0, 6.2832); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2.4 * d; g.strokeStyle = s.t.accent; g.stroke();
         const fr = s.es?.frame(s.who), cellI = fr ? Math.floor(s.pinG[0] / fr.k) : -1, cellJ = fr ? Math.floor(s.pinG[1] / fr.k) : -1;
         const val = fr && cellI >= 0 && cellJ >= 0 && cellI < fr.nx && cellJ < fr.ny ? fr.table[fr.q[cellJ * fr.nx + cellI]] : NaN;
-        label(Number.isNaN(val) ? s.pin.name : `${s.pin.name} · ${fmtValue(Math.round(val * 10 ** s.F.digits) / 10 ** s.F.digits, s.unit)}`, x + 9 * d, y, 12, ink, 750);
+        const name = s.pin.name === 'The place pressed' ? 'Here' : s.pin.name;
+        label(Number.isNaN(val) ? name : `${name} · ${fmtValue(Math.round(val * 10 ** s.F.digits) / 10 ** s.F.digits, s.unit)}`, x + 9 * d, y, 12, ink, 750);
       }
       g.restore();
     };
     withGrid('eu', () => {
       const fr = s.es ? s.es.frame(s.who) : null;
-      const layer = fr ? fieldLayer(fr, s.F.scale, true, colours.current, smooths.current, false) : null;
-      drawScene(ctx, { x: 0, y: 0, w: c.width, h: c.height }, v, { style: s.sty, basemap: s.base, lines: s.statics?.lines, cities: s.statics?.cities,
-        data: layer, dataAlpha: s.showSpag ? 0.4 : 1, smooth: true, extraDraw }, {});
+      const layer = fr ? fieldLayer(fr, s.F.scale, true, caches[0], caches[1], false) : null;
+      drawScene(ctx, rect, v, { style: s.sty, basemap: s.base, lines: s.statics?.lines, cities: s.statics?.cities,
+        data: layer, dataAlpha: s.showSpag ? 0.4 : 1, smooth: true, extraDraw, chrome }, {});
     });
   }, []);
+  const draw = useCallback(() => {
+    raf.current = 0;
+    const c = canvasRef.current, v = view.current;
+    if (!c || !v || !c.width) return;
+    paint(c.getContext('2d'), { x: 0, y: 0, w: c.width, h: c.height }, v, S.current, c.width / Math.max(1, c.clientWidth), null, [colours.current, smooths.current]);
+  }, [paint]);
   const redraw = useCallback(() => { if (!raf.current) raf.current = requestAnimationFrame(draw); }, [draw]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   useEffect(redraw);                                       // after every render: whatever changed is on the map
 
-  /* the canvas as big as its box; the first view: the North Atlantic and Europe */
+  /* the first view: the North Atlantic and Europe (on a phone, from Iceland to the Alps) */
+  const home = useCallback((w, h) => {
+    const box = phone ? [[-25, 44], [15, 44], [-25, 64], [15, 64]] : [[-48, 36], [28, 36], [-48, 70], [28, 70], [-10, 33], [-10, 72]];
+    const pts = box.map(([lo, la]) => toGrid(lo, la));
+    const x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
+    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 + (phone ? (y1 - y0) * 0.06 : 0), s: (phone ? Math.min(w / (x1 - x0), h / (y1 - y0)) : Math.max(w / (x1 - x0), h / (y1 - y0))) * 0.92 };
+  }, [phone]);
   useEffect(() => {
     const box = boxRef.current, c = canvasRef.current;
     if (!box || !c) return undefined;
     const fit = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(box.clientWidth * dpr), h = Math.round(box.clientHeight * dpr);
       if (!w || !h) return;
-      const first = !view.current, was = sized.current;   // (a phone's map is taken away while its graphs show: a new canvas is 300 wide)
+      const first = !view.current, was = sized.current;
       c.width = w; c.height = h;
       sized.current = w;
-      if (first) {
-        const pts = [[-48, 36], [28, 36], [-48, 70], [28, 70], [-10, 33], [-10, 72]].map(([lo, la]) => toGrid(lo, la));
-        const x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
-        view.current = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: Math.max(w / (x1 - x0), h / (y1 - y0)) * 0.92 };
-      } else if (was) view.current.s *= w / was;
+      if (first) view.current = home(w, h);
+      else if (was) view.current.s *= w / was;
       redraw();
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [redraw, tab, phone, runKey === '']);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [redraw, home, runKey === '']);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomAt = useCallback((px, py, f) => {
     const c = canvasRef.current, v = view.current;
@@ -395,6 +392,8 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     view.current = { s: s1, cx: gx - (px - c.width / 2) / s1, cy: gy - (py - c.height / 2) / s1 };
     redraw();
   }, [redraw]);
+  const zoomBy = (f) => { const c = canvasRef.current; if (c) zoomAt(c.width / 2, c.height / 2, f); };
+  const resetView = () => { const c = canvasRef.current; if (c) { view.current = home(c.width, c.height); redraw(); } };
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return undefined;
@@ -405,12 +404,12 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     };
     c.addEventListener('wheel', wheel, { passive: false });
     return () => c.removeEventListener('wheel', wheel);
-  }, [zoomAt, tab, phone, runKey === '']);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zoomAt, runKey === '']);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const ptrs = useRef(new Map()), gest = useRef(null);
   const [dragging, setDragging] = useState(false);
   const press = (px, py) => {
-    /* a member's centre, a Low or High, or else a place for the graph */
+    /* a member's centre, a Low or High, or else a place for the graphs */
     const c = canvasRef.current, v = view.current, s = S.current, d = c.width / Math.max(1, c.clientWidth);
     const X = (gx) => (gx - v.cx) * v.s + c.width / 2, Y = (gy) => (gy - v.cy) * v.s + c.height / 2;
     if (s.showLH && s.systems) {
@@ -431,11 +430,11 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
           const dd = Math.hypot(X(now[4]) - px, Y(now[5]) - py);
           if (dd < 24 * d && (!best || dd < best.dd)) best = { sy, dd };
         }
-        if (best) { setSelId(best.sy.id); return; }
+        if (best) { setSelId(best.sy.id); if (!phone) setPanel('lows'); return; }
       }
     }
     const [lon, lat] = fromGrid((px - c.width / 2) / v.s + v.cx, (py - c.height / 2) / v.s + v.cy);
-    if (lat > -10 && lat < 89) setPin({ name: 'The place pressed', lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100 });
+    if (lat > -10 && lat < 89) { setPin({ name: 'The place pressed', lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100 }); if (!phone) setPanel('graphs'); }
   };
   const pt = (e) => { const c = canvasRef.current, r = c.getBoundingClientRect(), d = c.width / r.width; return [(e.clientX - r.left) * d, (e.clientY - r.top) * d]; };
   const down = (e) => {
@@ -471,27 +470,6 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     setDragging(false);
   };
 
-  /* ── every member at the place pinned ── */
-  const [point, setPoint] = useState(null);
-  const graphsOn = active && (!phone || tab === 'graphs');
-  const pointKey = runKey ? `${runKey}|${field}|${pin.lat}|${pin.lon}` : '';
-  useEffect(() => {
-    if (!pointKey || !graphsOn) return undefined;
-    const ac = new AbortController();
-    let timer = 0;
-    setPoint(null);
-    const load = () => loadPoint(E.id, run.run, field, pin.lat, pin.lon, ac.signal).then((j) => {
-      setPoint(j);
-      if (j.state !== 'complete') timer = setTimeout(load, j.members ? 30000 : 6000);
-    }).catch((e) => { if (e.name !== 'AbortError') setPoint({ error: e.message }); });
-    timer = setTimeout(load, 350);                          // a moment, so that a run of presses asks once
-    return () => { ac.abort(); clearTimeout(timer); };
-  }, [pointKey, graphsOn]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const pointAvg = useMemo(() => (!point?.members ? null : point.times.map((_, i) => {
-    const v = point.members.map((m) => m[i]).concat(point.control ? [point.control[i]] : []).filter((x) => x != null);
-    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-  })), [point]);
-
   /* the Low or High picked: each member's central pressure through its life, by the tracks' own steps */
   const sysPlot = useMemo(() => {
     if (!sel || !tracks?.steps) return null;
@@ -500,7 +478,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     const col = (pts) => { const by = new Map((pts || []).map((p) => [p[0], p[3]])); return ks.map((k) => by.get(k) ?? null); };
     const n = tracks.members;
     return { ks, times: ks.map((k) => runMs + tracks.steps[k] * HOUR), members: Array.from({ length: n }, (_, i) => col(sel.tracks[i + 1])),
-      control: sel.tracks['0'] ? col(sel.tracks['0']) : null, avg: col(sel.median), count: new Map(sel.median.map((p) => [p[0], p[6]])) };
+      control: sel.tracks['0'] ? col(sel.tracks['0']) : null, mean: col(sel.median), count: new Map(sel.median.map((p) => [p[0], p[6]])) };
   }, [sel, tracks, runMs]);
   /* each member's pressure in it now */
   const nowCells = useMemo(() => {
@@ -511,143 +489,233 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     for (let m = 1; m <= (tracks.members || 0); m++) out.push({ who: m, name: `Member ${m}`, p: at(m) });
     return out;
   }, [sel, tk, tracks]);
+  const [sysHover, setSysHover] = useState(null);
 
-  /* over the forecast map, as Long range is: the page's own colour, so nothing of the map behind shows round it */
-  const shell = { ...style, background: light ? 'rgba(226,235,245,0.96)' : 'rgba(6,11,20,0.96)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)',
-    borderRadius: phone ? 22 : 12, padding: phone ? 0 : 8, boxSizing: 'border-box' };
+  /* the whole page over the forecast map, its own colour behind, so nothing of the map behind shows round it */
+  const shell = { ...style, background: light ? '#E2EBF5' : '#060B14', boxSizing: 'border-box' };
+  const head = (el) => (headSlot ? createPortal(el, headSlot) : null);
   if (!E || !run) {
-    return <div className={`ens${phone ? ' is-phone' : ''}`} style={shell}><div className="ens-card"><h3>Ensemble</h3><p>No ensemble run is ready yet: back in a few minutes.</p></div></div>;
+    return (
+      <div ref={rootRef} className={`ensx${phone ? ' is-phone' : ''}`} style={{ ...shell, display: 'grid', placeItems: 'center', padding: 16 }}>
+        <div className="ens-card" style={{ maxWidth: 420 }}><h3>Ensemble</h3><p>No ensemble run is ready yet: back in a few minutes.</p></div>
+      </div>
+    );
   }
 
+  const name = ENS_INFO[E.id].name;
   const sysName = (s) => `${s.kind === 'L' ? 'Low' : 'High'} ${s.id.slice(1)}`;
   const sysLine = (s) => `${s.kind === 'L' ? 'Deepest' : 'Strongest'} ${Math.round(s.peak[1])} hPa near ${s.near}, ${day(runMs + tracks.steps[s.peak[0]] * HOUR)}`;
   const onNow = (s) => tk >= s.first && tk <= s.last;
-  const stepWho = (dir) => {
-    const order = ['avg', ...(esNow?.control || ENS_INFO[E.id].control ? ['ctl'] : []), ...Array.from({ length: members }, (_, i) => i + 1)];
-    const i = order.indexOf(who);
-    setWho(order[(i + dir + order.length) % order.length]);
-  };
+  const whoList = ['avg', ...(ENS_INFO[E.id].control ? ['ctl'] : []), ...Array.from({ length: members }, (_, i) => i + 1)];
+  const stepWho = (dir) => { const i = whoList.indexOf(who); setWho(whoList[(i + dir + whoList.length) % whoList.length]); };
   const ramp = (() => { try { return scaleRamp(F.scale); } catch { return null; } })();
   const keyTicks = scaleFor(F.scale).ticks || [];
   const noControl = who === 'ctl' && esNow && !esNow.control;
   const total = members + (ENS_INFO[E.id].control ? 1 : 0);
+  const chooseEns = (id) => { setEnsId(id); setRunIso(null); setWho('avg'); };
+  const stepDay = (dir) => {
+    const target = nowMs + dir * 24 * HOUR;
+    let best = idx;
+    times.forEach((ms, i) => { if (Math.abs(ms - target) < Math.abs(times[best] - target)) best = i; });
+    if (best === idx) best = Math.max(0, Math.min(times.length - 1, idx + dir));
+    setPlaying(false); setIdx(best);
+  };
+  const goTo = (h) => { const i = steps.indexOf(h); if (i >= 0) { setPlaying(false); setIdx(i); } };
+  const goToDay = (date) => {
+    const target = Date.parse(`${date}T12:00:00Z`);
+    let best = -1;
+    times.forEach((ms, i) => { if (Math.abs(ms - target) <= 6 * HOUR && (best < 0 || Math.abs(ms - target) < Math.abs(times[best] - target))) best = i; });
+    if (best >= 0) { setPlaying(false); setIdx(best); }
+  };
 
-  const bar = (
-    <div className="ens-bar">
-      {phone && (
-        <div className="ens-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'map'} className={tab === 'map' ? 'is-on' : ''} onClick={() => setTab('map')}>Map</button>
-          <button role="tab" aria-selected={tab === 'graphs'} className={tab === 'graphs' ? 'is-on' : ''} onClick={() => setTab('graphs')}>Graphs</button>
-        </div>
-      )}
-      <label className="ens-f"><span>Ensemble</span>
-        <select value={E.id} onChange={(e) => { setEnsId(e.target.value); setRunIso(null); setWho('avg'); }}>
-          {list.map((e) => <option key={e.id} value={e.id}>{ENS_INFO[e.id].name}</option>)}
-        </select>
-      </label>
-      <label className="ens-f"><span>Run</span>
-        <select value={run.run} onChange={(e) => setRunIso(e.target.value)}>
-          {E.runs.map((r) => <option key={r.run} value={r.run}>{runWords(r.run)}</option>)}
-        </select>
-      </label>
-      <label className="ens-f"><span>Layer</span>
-        <select value={field} onChange={(e) => setFieldKey(e.target.value)}>
-          {fields.map((f) => <option key={f} value={f}>{ENS_FIELDS[f].name}</option>)}
-        </select>
-      </label>
-      <div className="ens-f"><span>On the map</span>
-        <div className="ens-row">
-          <button type="button" className="ens-btn is-sq" aria-label="The one before" onClick={() => stepWho(-1)}><ChevronLeft size={16} /></button>
-          <select value={String(who)} onChange={(e) => setWho(e.target.value === 'avg' || e.target.value === 'ctl' ? e.target.value : Number(e.target.value))} aria-label="Whose forecast is on the map">
-            <option value="avg">Average of all members</option>
-            {ENS_INFO[E.id].control && <option value="ctl">Control run</option>}
-            {Array.from({ length: members }, (_, i) => <option key={i + 1} value={i + 1}>{`Member ${i + 1}`}</option>)}
-          </select>
-          <button type="button" className="ens-btn is-sq" aria-label="The next one" onClick={() => stepWho(1)}><ChevronRight size={16} /></button>
-        </div>
-      </div>
-      <div className="ens-f"><span>Over it</span>
-        <div className="ens-row">
-          <button type="button" className={`ens-btn${showLH ? ' is-on' : ''}`} aria-pressed={showLH} onClick={() => setShowLH((o) => !o)}>Lows and Highs</button>
-          <button type="button" className={`ens-btn${showSpag ? ' is-on' : ''}`} aria-pressed={showSpag} onClick={() => setShowSpag((o) => !o)}>Spaghetti</button>
-          {showSpag && (
-            <select value={level} onChange={(e) => setLevels((o) => ({ ...o, [field]: Number(e.target.value) }))} aria-label="The value the spaghetti lines follow">
-              {F.levels.map((l) => <option key={l} value={l}>{`${l} ${unit}`}</option>)}
-            </select>
-          )}
-        </div>
-      </div>
-      <span className="ens-grow" />
-      <button type="button" className={`ens-btn is-sq${info ? ' is-on' : ''}`} aria-label="What this shows" aria-pressed={info} onClick={() => { if (phone && !info) setTab('graphs'); setInfo((o) => !o); }}><Info size={16} /></button>
+  /* ── downloads of the map: the picture on show, or the times from it on, each frame its own members ── */
+  const mapSave = async (job, say) => {
+    const c = canvasRef.current, v = view.current;
+    if (!c || !v) return null;
+    const logo = await loadLogo();
+    const W = phone ? 1080 : 1600, H = Math.round(Math.max(0.56, Math.min(phone ? 1.78 : 1, c.height / c.width)) * W / 2) * 2;
+    const k = W / c.width;
+    const v2 = { cx: v.cx, cy: v.cy, s: v.s * k * Math.max(1, (c.height / c.width) / (H / W)) };
+    const d = W / Math.max(1, c.clientWidth);
+    const base0 = { ...S.current };
+    let list = [step];
+    if (job !== 'png') {
+      say?.('Finding the times that are ready');
+      const st = await ensStatus(E.id, run.run, field, step);
+      const done = new Set(st.done || []);
+      list = steps.slice(idx).filter((h) => done.has(h)).slice(0, 40);
+      if (list.length < 2) throw new Error('Not enough of the run is ready after this time for an animation.');
+    }
+    const caches = [new Map(), new Map()];
+    const got = new Map([[step, esNow]]);
+    const sub = base0.showSpag ? `Spaghetti: where each member has ${base0.level} ${unit}` : base0.sel ? `${sysName(base0.sel)}: every member's track` : `${name} · ${total} members`;
+    return {
+      name: `MyWeatherUK_ensemble_${E.id}_${run.run.slice(0, 13).replace(/[-:T]/g, '')}Z_${field}_${who}_${job === 'png' ? `T${step}` : `T${list[0]}-T${list[list.length - 1]}`}`,
+      W, H, gifScale: 0.62, count: list.length, hold: 700, still: 0,
+      render: async (i, ctx, w, h) => {
+        const hh = list[i];
+        let e = got.get(hh);
+        if (!e) { e = await loadEnsStep(E.id, run.run, field, hh); got.clear(); got.set(hh, e); }
+        const s = { ...base0, es: e, tk: tkOf(hh) };
+        const ms = runMs + hh * HOUR;
+        const kk = w / W;
+        paint(ctx, { x: 0, y: 0, w, h }, { ...v2, s: v2.s * kk }, s, d * kk, {
+          variable: `${F.name} · ${whoName(who)}`, unit, valid: new Date(ms).toISOString(), logo, scale: scaleFor(F.scale), sub,
+          source: `Data: ${SOURCE[E.id] || 'open data'}`, badge: [`${ENS_INFO[E.id].short} ${runHourZ(run.run)}`, `T+${hh}`] }, caches);
+      },
+    };
+  };
+  /* the Low or High picked: its central pressure graph */
+  const sysSave = async (job) => {
+    if (!sysPlot) return null;
+    const logo = await loadLogo();
+    const n = sysPlot.times.length;
+    return {
+      name: `MyWeatherUK_ensemble_${E.id}_${run.run.slice(0, 13).replace(/[-:T]/g, '')}Z_${sel.id}_pressure`, W: 1600, H: 1000, gifScale: 0.6, count: n, hold: 260,
+      render: (i, ctx, W, H) => {
+        const anim = job !== 'png';
+        drawExportFrame(ctx, W, H, { logo, title: `${sysName(sel)}: central pressure in every member`, sub: `${name} · run ${runWords(run.run)} · ${sysLine(sel)}`, light, accent: t.accent,
+          source: `Data: ${SOURCE[E.id] || 'open data'}`, when: anim ? when(sysPlot.times[i]) : `${day(sysPlot.times[0])} to ${day(sysPlot.times[n - 1])}` }, (cx, box, PP, u) => {
+          drawPlume(cx, { x: box.x, y: box.y, w: box.w, h: box.h - 40 * u }, { ...sysPlot, unit: 'hPa' }, PP, { s: 1.6 * u, upto: anim ? i : null, cursor: anim ? i : null });
+          drawReadout(cx, box, anim ? sysRead(i) : 'Each thin line is one member; the bold line is the middle track; the dashed line the control run.', PP, 1.5 * u);
+        });
+      },
+    };
+  };
+  function sysRead(i) {
+    if (i == null || !sysPlot) return 'Point at the graph to read the members at a time.';
+    const v = sysPlot.members.map((m) => m[i]).filter((x) => x != null).sort((a, b) => a - b);
+    const have = sysPlot.count.get(sysPlot.ks[i]) || 0;
+    if (!v.length) return `${when(sysPlot.times[i])}: no member has it then.`;
+    return `${when(sysPlot.times[i])} · ${have} have it · lowest ${fmtNum(v[0], 'hPa')} · middle ${fmtNum(sysPlot.mean[i], 'hPa')} · highest ${fmtNum(v[v.length - 1], 'hPa')}${sysPlot.control ? ` · control ${fmtNum(sysPlot.control[i], 'hPa')}` : ''}`;
+  }
+
+  /* ── the choices ── */
+  const fieldOpts = fields.map((f) => <option key={f} value={f}>{ENS_FIELDS[f].name}</option>);
+  const whoOpts = whoList.map((w) => <option key={w} value={String(w)}>{whoName(w)}</option>);
+  const setWhoText = (v) => setWho(v === 'avg' || v === 'ctl' ? v : Number(v));
+  const badge = <span className="mdb-badge" aria-hidden="true"><img src={`/icons/wx/${F.icon}.svg`} alt="" draggable={false} /></span>;
+  const field_ = (label, text, el, title) => (
+    <div className="md-field" title={title}>
+      <span className="md-field-lab">{label}</span>
+      <span className="md-field-size" aria-hidden="true">{text}</span>
+      {el}
+      <ChevronDown className="md-field-chev" />
     </div>
   );
-
-  const chips = systems && showLH && (
-    <div className="ens-chips">
-      {systems.map((s) => (
-        <button key={s.id} type="button" className={`ens-chip${s.id === selId ? ' is-on' : ''}${onNow(s) ? '' : ' is-off'}`} aria-pressed={s.id === selId} onClick={() => pickSystem(s)}>
-          <i className={`ens-lh is-${s.kind}`}>{s.kind}</i>{`${sysName(s)} · ${Math.round(s.peak[1])} hPa · ${dateTimeWords(runMs + tracks.steps[s.peak[0]] * HOUR, 'en-GB', { timeZone: 'Europe/London', weekday: 'short' })}`}
-        </button>
-      ))}
-    </div>
-  );
-
-  const mapPart = (
+  const topFields = (
     <>
-      <div className="ens-map" ref={boxRef}>
-        <canvas ref={canvasRef} className={dragging ? 'is-drag' : ''} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-        <div className="ens-tag">
-          {`${ENS_INFO[E.id].name} · ${whoName(who)} · ${F.name}`}
-          <small>{sel ? `${sysName(sel)}: ${onNow(sel) ? `${nowCells ? nowCells.filter((c) => c.p != null).length : 0} of ${total} have it now` : `not there at this time (it lasts ${day(runMs + tracks.steps[sel.first] * HOUR)} to ${day(runMs + tracks.steps[sel.last] * HOUR)})`}`
-            : showSpag ? `Each line: where one member has ${level} ${unit}` : showLH && systems ? 'Press an L or H for every member’s track of it' : 'Press the map for a place’s graph'}</small>
-        </div>
-        {(wait || noControl) && <div className="ens-wait">{noControl ? (esNow.controlComing ? 'The server is fetching the control run' : 'The control run is not held for this time') : wait.text}{(wait && !wait.stuck && !noControl) || (noControl && esNow.controlComing) ? '…' : ''}</div>}
-        {ramp && esNow && !noControl && (
-          <div className="ens-key"><b>{`${F.name} (${unit})`}</b><i style={{ background: ramp }} /><div><span>{keyTicks[0]}</span><span>{keyTicks[Math.floor(keyTicks.length / 2)]}</span><span>{keyTicks[keyTicks.length - 1]}</span></div></div>
-        )}
-        <div className="ens-zoom">
-          <button type="button" aria-label="Zoom in" onClick={() => { const c = canvasRef.current; zoomAt(c.width / 2, c.height / 2, 1.5); }}>+</button>
-          <button type="button" aria-label="Zoom out" onClick={() => { const c = canvasRef.current; zoomAt(c.width / 2, c.height / 2, 1 / 1.5); }}>−</button>
-        </div>
-      </div>
-      {phone && chips}
-      <div className="ens-foot">
-        <div className="ens-when">{when(nowMs)}<small>{`${step} hours into the run`}</small></div>
-        <button type="button" className="ens-btn is-sq" aria-label="The time before" onClick={() => setIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={16} /></button>
-        <Timeline times={times} idx={Math.min(idx, times.length - 1)} onPick={setIdx} loaded={() => true} label={when} />
-        <button type="button" className="ens-btn is-sq" aria-label="The time after" onClick={() => setIdx((i) => Math.min(times.length - 1, i + 1))}><ChevronRight size={16} /></button>
-      </div>
+      {t.flat && <span className="md-sep" aria-hidden="true" />}
+      {field_('Ensemble', name, <select className="md-field-sel" value={E.id} onChange={(e) => chooseEns(e.target.value)} aria-label="Ensemble">
+        {list.map((e) => <option key={e.id} value={e.id}>{ENS_INFO[e.id].name}</option>)}</select>, ENS_INFO[E.id].about)}
+      {field_('Run', runWords(run.run), <select className="md-field-sel" value={run.run} onChange={(e) => setRunIso(e.target.value)} aria-label="Run">
+        {E.runs.map((r) => <option key={r.run} value={r.run}>{runWords(r.run)}</option>)}</select>)}
+      <label className="md-field-layer ensx-layer" title="Choose what the map shows">
+        {badge}
+        <span style={{ minWidth: 0 }}><span className="md-field-lab">Layer</span><span className="md-field-val">{F.name}</span></span>
+        <ChevronDown className="md-field-chev" />
+        <select value={field} onChange={(e) => setFieldKey(e.target.value)} aria-label="Layer">{fieldOpts}</select>
+      </label>
+      {field_('On the map', whoName(who), <select className="md-field-sel" value={String(who)} onChange={(e) => setWhoText(e.target.value)} aria-label="Whose forecast is on the map">{whoOpts}</select>,
+        'The average of every member, the control run, or any one member')}
     </>
   );
+  const phoneChip = (
+    <button type="button" className="md-layer-btn ensx-chip" onClick={() => (phone ? setSheet('choose') : setPop((o) => (o === 'choose' ? null : 'choose')))} aria-expanded={phone ? sheet === 'choose' : pop === 'choose'} aria-label="Choose the ensemble, run, layer and member" style={{ background: t.chip || undefined }}>
+      {badge}
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <b>{F.name}</b>
+        <small>{`${ENS_INFO[E.id].short} · ${who === 'avg' ? 'Average' : who === 'ctl' ? 'Control' : `Member ${who}`} · run ${runHourZ(run.run)} ${day(runMs).split(' ').slice(0, 2).join(' ')}`}</small>
+      </span>
+      <ChevronDown size={16} style={{ opacity: 0.7, flexShrink: 0 }} />
+    </button>
+  );
 
-  const infoCard = info && (
+  const chooser = (
+    <div className="ensx-choose">
+      <div className="ensx-sub">Ensemble</div>
+      <div className="ensx-list">
+        {list.map((e) => (
+          <button key={e.id} type="button" className={e.id === E.id ? 'is-on' : ''} aria-pressed={e.id === E.id} onClick={() => chooseEns(e.id)}>
+            <b>{ENS_INFO[e.id].name}</b><small>{`${e.members} members · ${(e.fields || []).filter((f) => ENS_FIELDS[f]).length} fields`}</small>
+          </button>
+        ))}
+      </div>
+      <label className="ensx-line"><span>Run</span><select value={run.run} onChange={(e) => setRunIso(e.target.value)}>{E.runs.map((r) => <option key={r.run} value={r.run}>{runWords(r.run)}</option>)}</select></label>
+      <div className="ensx-line"><span>On the map</span>
+        <div className="ensx-row-c">
+          <button type="button" className="ensx-ib" aria-label="The one before" onClick={() => stepWho(-1)}><ChevronLeft size={16} /></button>
+          <select value={String(who)} onChange={(e) => setWhoText(e.target.value)} aria-label="Whose forecast is on the map">{whoOpts}</select>
+          <button type="button" className="ensx-ib" aria-label="The next one" onClick={() => stepWho(1)}><ChevronRight size={16} /></button>
+        </div>
+      </div>
+      <div className="ensx-sub">Layer</div>
+      <div className="ensx-layers">
+        {fields.map((f) => (
+          <button key={f} type="button" className={f === field ? 'is-on' : ''} aria-pressed={f === field} onClick={() => { setFieldKey(f); setSheet(null); setPop(null); }}>
+            <span className="mdb-badge" aria-hidden="true"><img src={`/icons/wx/${ENS_FIELDS[f].icon}.svg`} alt="" draggable={false} /></span>{ENS_FIELDS[f].name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const mapSettings = (
+    <div className="ensx-set">
+      <div className="ensx-sub">Over the map</div>
+      <button type="button" className={`ensx-row${showLH ? ' is-on' : ''}`} aria-pressed={showLH} onClick={() => setShowLH((o) => !o)}>
+        <span><b>Lows and Highs</b><small>Where the members put each Low and High; pick one for its tracks</small></span><i className="ensx-switch" />
+      </button>
+      <button type="button" className={`ensx-row${showSpag ? ' is-on' : ''}`} aria-pressed={showSpag} onClick={() => setShowSpag((o) => !o)}>
+        <span><b>Spaghetti</b><small>One value's line in every member at once</small></span><i className="ensx-switch" />
+      </button>
+      {showSpag && (
+        <label className="ensx-line"><span>The line follows</span>
+          <select value={level} onChange={(e) => setLevels((o) => ({ ...o, [field]: Number(e.target.value) }))} aria-label="The value the spaghetti lines follow">
+            {F.levels.map((l) => <option key={l} value={l}>{`${l} ${unit}`}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="ensx-sub">The view</div>
+      <div className="ensx-btns">
+        <button type="button" className="ensx-btn" onClick={resetView}><Maximize size={14} />North Atlantic and Europe</button>
+      </div>
+    </div>
+  );
+
+  const infoCard = (
     <div className="ens-card ens-info">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}><h3 style={{ flex: 1 }}>What an ensemble is</h3>
-        <button type="button" className="ens-btn is-sq" aria-label="Close" onClick={() => setInfo(false)}><X size={15} /></button></div>
+      <div className="ensx-head"><h3>What an ensemble is</h3><button type="button" className="ensx-icon" aria-label="Close" onClick={() => (phone ? setSheet(null) : setInfo(false))}><X size={15} /></button></div>
       <h4>What it is</h4>
       <p>One forecast model run many times over, each run (a member) started from a slightly different picture of today’s weather. Where the members agree, the forecast is firm; where they fan out, it is not.</p>
       <h4>How to read it</h4>
-      <p>The average smooths the members into the likeliest broad pattern, but hides the storms that only some of them have. The control run is the member started from the best picture of today. On the map, pick an L or an H to see where each member takes that Low or High and how deep it makes it; switch on Spaghetti to see one pressure or temperature line in every member at once. Tight lines mean agreement, a tangle means doubt.</p>
+      <p>The average smooths the members into the likeliest broad pattern, but hides the storms that only some of them have. The control run is the member started from the best picture of today. On the map, pick an L or an H to see where each member takes that Low or High and how deep it makes it; switch on Spaghetti (in Map) to see one pressure or temperature line in every member at once. Tight lines mean agreement, a tangle means doubt. Graphs shows every member at one place, or the chance of frost, rain, fog or snow through the run.</p>
       <h4>Why it matters for the UK</h4>
       <p>Our weather turns on where Atlantic Lows track and how deep they get. A Low that passes north of Scotland in most members but crosses England in a few is a storm risk worth watching, days before any single forecast can settle it.</p>
       <h4>Which ensembles are here</h4>
-      <p>{`${ENS_INFO[E.id].name}: ${ENS_INFO[E.id].about}`}</p>
-      <p style={{ marginTop: 6 }}>Shown: ECMWF ENS, ECMWF AIFS ENS, NOAA GEFS and DWD ICON-EU-EPS. The Met Office’s ensemble (MOGREPS) is not published as open data, so it cannot be shown.</p>
+      <p>{`${name}: ${ENS_INFO[E.id].about}`}</p>
+      <p style={{ marginTop: 6 }}>Shown: ECMWF ENS, ECMWF AIFS ENS, NOAA GEFS and DWD ICON-EU-EPS, all from their open data. Each publishes its own list of fields, so some graphs are only for some of them. The Met Office’s ensemble (MOGREPS) is not published as open data, so it cannot be shown.</p>
       <h4>How the Lows and Highs are found</h4>
       <p>In every member, a Low is a place where the pressure is lower than everywhere within about 200 km and at least 3 hPa lower than 300 km away. Centres are joined through time into tracks, and tracks that stay close to each other in different members are counted as the same Low. One that fewer than a fifth of the members have is left out.</p>
     </div>
   );
 
-  const side = (
+  const lowsPanel = (
     <>
-      {infoCard}
       {sel && sysPlot && (
         <div className="ens-card">
-          <h3>{`${sysName(sel)}: central pressure`}</h3>
+          <div className="ensx-head"><i className={`ens-lh is-${sel.kind}`}>{sel.kind}</i><h3>{`${sysName(sel)}: central pressure`}</h3><SaveButton on={saveSys} onClick={() => setSaveSys((o) => !o)} /></div>
           <p>{`${sysLine(sel)}. Closest to the UK: about ${sel.uk[1].toLocaleString('en-GB')} km, ${day(runMs + tracks.steps[sel.uk[0]] * HOUR)}. ${sel.n} of ${tracks.members + (tracks.control ? 1 : 0)} have it.`}</p>
-          <Plume t={t} times={sysPlot.times} members={sysPlot.members} control={sysPlot.control} avg={sysPlot.avg} avgName="Middle member" unit="hPa" nowMs={nowMs} who={who}
-            onPick={(i) => { const j = steps.indexOf(tracks.steps[sysPlot.ks[i]]); if (j >= 0) setIdx(j); }}
-            extra={(i) => ` · ${sysPlot.count.get(sysPlot.ks[i]) || 0} have it`} />
+          {saveSys && <SaveRow make={sysSave} onClose={() => setSaveSys(false)} />}
+          <GraphCanvas height={phone ? 180 : 200} label={`${sysName(sel)}: central pressure`} deps={[sysPlot, who, nowMs, sysHover, light]}
+            draw={(ctx, box) => drawPlume(ctx, box, { ...sysPlot, unit: 'hPa' }, palette(light, t.accent), { who, cursor: sysHover, nowMs })}
+            onHover={setSysHover} onPick={(i) => goTo(tracks.steps[sysPlot.ks[i]])} />
+          <div className="ens-read">{sysRead(sysHover ?? (() => { const k = sysPlot.ks.indexOf(tk); return k < 0 ? null : k; })())}</div>
+          <div className="ens-legend">
+            <span><i className="ensx-key" style={{ background: t.accent, height: 3 }} />Middle track</span>
+            {sysPlot.control && <span><i className="ensx-key is-dash" />Control run</span>}
+            <span><i className="ensx-key" style={{ background: 'hsla(200,70%,55%,0.7)', height: 1 }} />Each member</span>
+          </div>
         </div>
       )}
       {sel && nowCells && (
@@ -665,10 +733,11 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
         </div>
       )}
       <div className="ens-card">
-        <h3>Lows and Highs</h3>
-        {!tracks ? <p><Loader2 size={13} className="animate-spin" style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />Loading the tracks…</p>
-          : tracks.error ? <p>{tracks.error}</p>
-            : !systems ? <p>{tracks.tracking ? 'Working out the tracks from every member’s pressure: a minute or two the first time a run is opened.' : `This run’s pressure is still being fetched: ${tracks.done || 0} of ${tracks.total || steps.length} times ready.`}</p>
+        <div className="ensx-head"><h3>Lows and Highs</h3>
+          {!showLH && <button type="button" className="ensx-btn" onClick={() => setShowLH(true)}>Show on the map</button>}</div>
+        {!tracks ? <p className="ensx-wait"><Loader2 size={13} className="animate-spin" />Loading the tracks…</p>
+          : tracks.error ? <p className="ensx-wait">{tracks.error}</p>
+            : !systems ? <p className="ensx-wait">{tracks.tracking ? 'Working out the tracks from every member’s pressure: a minute or two the first time a run is opened.' : `This run’s pressure is still being fetched: ${tracks.done || 0} of ${tracks.total || steps.length} times ready.`}</p>
               : (
                 <>
                   <p>{`${systems.length} found in this run. Pick one for every member’s track of it. Faded ones are not there at the time on show.`}</p>
@@ -676,7 +745,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
                     {systems.map((s) => (
                       <button key={s.id} type="button" className={`ens-sys${s.id === selId ? ' is-on' : ''}${onNow(s) ? '' : ' is-off'}`} aria-pressed={s.id === selId} onClick={() => pickSystem(s)}>
                         <i className={`ens-lh is-${s.kind}`}>{s.kind}</i>
-                        <span style={{ opacity: 1 }}><b>{sysName(s)}</b><span>{sysLine(s)}</span></span>
+                        <span><b>{sysName(s)}</b><span>{sysLine(s)}</span></span>
                         <em>{`${s.n} of ${tracks.members + (tracks.control ? 1 : 0)}`}</em>
                       </button>
                     ))}
@@ -684,34 +753,162 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
                 </>
               )}
       </div>
-      <div className="ens-card">
-        <h3>{`${F.name} at ${pin.name === 'The place pressed' ? `${Math.abs(pin.lat).toFixed(2)}°${pin.lat >= 0 ? 'N' : 'S'} ${Math.abs(pin.lon).toFixed(2)}°${pin.lon >= 0 ? 'E' : 'W'}` : pin.name}`}</h3>
-        <p>Every member through the run. Press the map to move the place, or pick one:</p>
-        <div className="ens-places">
-          {PLACES.map(([name, lat, lon]) => <button key={name} type="button" className={pin.name === name ? 'is-on' : ''} onClick={() => setPin({ name, lat, lon })}>{name}</button>)}
-        </div>
-        {!point ? <p style={{ marginTop: 10 }}><Loader2 size={13} className="animate-spin" style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />Reading every member here…</p>
-          : point.error ? <p style={{ marginTop: 10 }}>{point.error}</p>
-            : !point.members ? <p style={{ marginTop: 10 }}>{`The server is fetching this layer’s members: ${point.done || 0} of ${point.total || steps.length} times ready.`}</p>
-              : <Plume t={t} times={point.times} members={point.members} control={point.control} avg={pointAvg} avgName="Average" unit={unit} digits={F.digits} nowMs={nowMs} who={who}
-                  onPick={(i) => { const j = steps.indexOf(point.steps[i]); if (j >= 0) setIdx(j); }} />}
+    </>
+  );
+  const graphsPanel = (on) => (
+    <Graphs t={t} phone={phone} E={E} list={list} units={units} run={run} steps={steps} nowMs={nowMs} who={who} pin={pin} setPin={setPin}
+      shown={shown.filter((f) => fields.includes(f)).length ? shown : fields.slice(0, 2)} setShown={setShown} setts={setts} setSetts={setSetts} onTime={goTo} active={on} />
+  );
+  const patternsPanel = (on) => <Patterns t={t} phone={phone} list={list} lines={statics?.lines} nowMs={nowMs} onDay={goToDay} active={on} />;
+
+  /* ── the map's words: what is on it, a key, and what is still coming ── */
+  const tagText = sel ? `${sysName(sel)}: ${onNow(sel) ? `${nowCells ? nowCells.filter((c) => c.p != null).length : 0} of ${total} have it now` : `not there at this time (it lasts ${day(runMs + tracks.steps[sel.first] * HOUR)} to ${day(runMs + tracks.steps[sel.last] * HOUR)})`}`
+    : showSpag ? `Each line: where one member has ${level} ${unit}` : showLH && systems ? 'Press an L or H for every member’s track of it' : 'Press the map for a place’s graphs';
+  const timeLabel = (
+    <span className="mdt-time">
+      <b><i>{day(nowMs)}</i>{` · ${dateTimeWords(nowMs, 'en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}`}</b>
+      <span>{`T+${step} · ${ENS_INFO[E.id].short} ${runHourZ(run.run)}`}</span>
+    </span>
+  );
+  const playBtn = (
+    <button type="button" className="mdt-play" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pause' : 'Play'} aria-label={playing ? 'Pause' : 'Play'} style={phone ? { width: 38, height: 38 } : undefined}>
+      {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: 2 }} />}
+    </button>
+  );
+  const slider = <Timeline times={times} idx={Math.min(idx, times.length - 1)} onPick={(i) => { setPlaying(false); setIdx(i); }} loaded={() => true} label={when} />;
+  const mapBits = (
+    <>
+      <canvas ref={canvasRef} className={dragging ? 'is-drag' : ''} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+      <div className="ensx-tag" style={phone ? { top: top + 4, right: 62 } : null}>
+        <b>{`${whoName(who)} · ${F.name}`}</b>
+        <small>{tagText}</small>
       </div>
+      {(wait || noControl) && (
+        <div className="ensx-wait-map" style={phone ? { top: top + 64 } : null}>
+          {!(wait?.stuck) && <Loader2 size={13} className="animate-spin" />}
+          {noControl ? (esNow.controlComing ? 'The server is fetching the control run' : 'The control run is not held for this time') : wait.text}
+        </div>
+      )}
+      {ramp && esNow && !noControl && (
+        <div className="ensx-mkey" style={phone ? { bottom: 'calc(var(--app-tabbar-space, 0px) + 114px)' } : null}>
+          <b>{`${F.short || F.name} (${unit})`}</b><i style={{ background: ramp }} /><div><span>{keyTicks[0]}</span><span>{keyTicks[Math.floor(keyTicks.length / 2)]}</span><span>{keyTicks[keyTicks.length - 1]}</span></div>
+        </div>
+      )}
     </>
   );
 
+  /* ── a phone: the map edge to edge, tools down the right, the time at the foot, panels from the bottom ── */
+  if (phone) {
+    const tool = (icon, label, key) => (
+      <button key={key} type="button" onClick={() => setSheet((o) => (o === key ? null : key))} aria-pressed={sheet === key} aria-label={label} title={label} className={`md-ptool${sheet === key ? ' is-on' : ''}`}>{icon}</button>
+    );
+    const sheets = {
+      choose: ['Ensemble, run and layer', (
+        chooser
+      ), true],
+      map: ['Map', mapSettings, false],
+      graphs: ['Graphs', <div className="ensx-stack">{graphsPanel(sheet === 'graphs')}</div>, true],
+      patterns: ['Weather patterns', <div className="ensx-stack">{patternsPanel(sheet === 'patterns')}</div>, true],
+      lows: ['Lows and Highs', <div className="ensx-stack">{lowsPanel}</div>, true],
+      save: ['Download', (
+        <div className="ensx-stack">
+          <p className="ensx-fine" style={{ marginTop: 0 }}>The map as it is now, with the logo, the time and the key. An animation runs from the time on show (up to 40 times). Each graph has its own download button.</p>
+          <SaveRow make={mapSave} />
+        </div>
+      ), false],
+      info: ['About ensembles', infoCard, true],
+    };
+    const open = sheet && sheets[sheet];
+    return (
+      <div ref={rootRef} className="ensx is-phone" style={shell}>
+        {head(phoneChip)}
+        <div className="ensx-map" ref={boxRef}>{mapBits}</div>
+        <div className="md-ptools" style={{ ...t.capsule, position: 'absolute', right: 8, top, zIndex: 3 }}>
+          {tool(<Layers size={18} />, 'Map', 'map')}
+          {tool(<LineChart size={18} />, 'Graphs', 'graphs')}
+          {tool(<BarChart3 size={18} />, 'Weather patterns', 'patterns')}
+          {tool(<Wind size={18} />, 'Lows and Highs', 'lows')}
+          {tool(<Download size={18} />, 'Download', 'save')}
+          {tool(<Info size={18} />, 'About ensembles', 'info')}
+        </div>
+        <div className="md-phone-bar md-dock" style={{ ...t.glass, position: 'absolute', left: 8, right: 8, bottom: 'calc(var(--app-tabbar-space, 0px) + 8px)', borderRadius: 22, padding: '6px 8px 4px 6px', display: 'grid', gap: 0, zIndex: 3 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {playBtn}
+            <div className="md-dock-time" style={{ flex: 1, minWidth: 0 }}>{timeLabel}</div>
+            <button type="button" className="ensx-ib is-round" aria-label="Previous time" title="Previous time" onClick={() => { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }}><ChevronLeft size={18} /></button>
+            <button type="button" className="ensx-ib is-round" aria-label="Next time" title="Next time" onClick={() => { setPlaying(false); setIdx((i) => Math.min(times.length - 1, i + 1)); }}><ChevronRight size={18} /></button>
+          </div>
+          <div style={{ display: 'flex', minWidth: 0, padding: '0 2px' }}>{slider}</div>
+        </div>
+        {open && <Sheet t={t} host={host} title={open[0]} tall={open[2]} onClose={() => setSheet(null)}>{open[1]}</Sheet>}
+      </div>
+    );
+  }
+
+  /* ── a computer: the choices in the top bar, the map beside a panel, the time along the foot ── */
+  const ib = (title, onClick, icon) => <button type="button" className="ensx-ib" title={title} aria-label={title} onClick={onClick}>{icon}</button>;
   return (
-    <div className={`ens${phone ? ' is-phone' : ''}`} style={{ ...shell, ...(phone ? { gridTemplateRows: 'auto minmax(0, 1fr)' } : null) }}>
-      {phone ? (
-        <>
-          {bar}
-          {tab === 'map' ? <div className="ens-main">{mapPart}</div> : <div className="ens-side">{side}</div>}
-        </>
-      ) : (
-        <>
-          <div className="ens-main">{bar}{mapPart}</div>
-          <div className="ens-side">{side}</div>
-        </>
-      )}
+    <div ref={rootRef} className={`ensx${t.flat ? ' is-flat' : ''}`} style={shell}>
+      {head(narrow ? phoneChip : topFields)}
+      {!headSlot && <div className="ensx-bar" style={{ ...t.strip }}>{narrow ? phoneChip : topFields}</div>}
+      <div className="ensx-map" ref={boxRef}>
+        {mapBits}
+        <div className="ensx-zoom" style={{ ...t.strip }}>
+          {ib('Zoom in', () => zoomBy(1.4), <ZoomIn size={15} />)}
+          {ib('Zoom out', () => zoomBy(1 / 1.4), <ZoomOut size={15} />)}
+          {ib('North Atlantic and Europe', resetView, <Maximize size={14} />)}
+        </div>
+        {pop === 'choose' && (
+          <div className="ensx-pop" style={{ ...t.glass, background: t.solid, top: 10, left: 10, width: 380 }}>
+            <div className="ensx-head"><h3>Ensemble, run and layer</h3><button type="button" className="ensx-icon" aria-label="Close" onClick={() => setPop(null)}><X size={15} /></button></div>
+            {chooser}
+          </div>
+        )}
+        {pop === 'map' && (
+          <div className="ensx-pop" style={{ ...t.glass, background: t.solid, bottom: 10, right: 54 }}>
+            <div className="ensx-head"><h3>Map</h3><button type="button" className="ensx-icon" aria-label="Close" onClick={() => setPop(null)}><X size={15} /></button></div>
+            {mapSettings}
+          </div>
+        )}
+        {pop === 'save' && (
+          <div className="ensx-pop" style={{ ...t.glass, background: t.solid, bottom: 10, right: 54 }}>
+            <div className="ensx-head"><h3>Download the map</h3><button type="button" className="ensx-icon" aria-label="Close" onClick={() => setPop(null)}><X size={15} /></button></div>
+            <p className="ensx-fine" style={{ marginTop: 0 }}>The map as it is now, with the logo, the time and the key. An animation runs from the time on show (up to 40 times). Each graph in the panel has its own download button.</p>
+            <SaveRow make={mapSave} />
+          </div>
+        )}
+      </div>
+      <div className="ensx-side" style={{ ...t.strip }}>
+        <div className="ensx-side-head">
+          <div className="ensx-seg is-panel" role="tablist" aria-label="Panel">
+            {PANELS.map(([k, l, Icon]) => (
+              <button key={k} type="button" role="tab" aria-selected={panel === k} className={panel === k ? 'is-on' : ''} onClick={() => setPanel(k)}><Icon size={14} />{l}</button>
+            ))}
+          </div>
+          <button type="button" className={`ensx-icon${info ? ' is-on' : ''}`} aria-pressed={info} aria-label="What an ensemble is" title="What an ensemble is" onClick={() => setInfo((o) => !o)}><Info size={16} /></button>
+        </div>
+        <div className="ensx-side-body">
+          {info && infoCard}
+          {panel === 'graphs' && graphsPanel(active)}
+          {panel === 'patterns' && patternsPanel(active)}
+          {panel === 'lows' && lowsPanel}
+        </div>
+      </div>
+      <div className="ensx-foot" style={{ ...t.strip }}>
+        {ib('Back a day', () => stepDay(-1), <ChevronsLeft size={16} />)}
+        {ib('Previous time', () => { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }, <ChevronLeft size={16} />)}
+        {playBtn}
+        {ib('Next time', () => { setPlaying(false); setIdx((i) => Math.min(times.length - 1, i + 1)); }, <ChevronRight size={16} />)}
+        {ib('On a day', () => stepDay(1), <ChevronsRight size={16} />)}
+        <div style={{ flex: 1, minWidth: 160, display: 'flex', padding: '0 8px' }}>{slider}</div>
+        {timeLabel}
+        <button type="button" className="md-act" aria-pressed={pop === 'map'} title="Over the map: Lows and Highs, spaghetti" onClick={() => setPop((o) => (o === 'map' ? null : 'map'))}>
+          <Layers size={16} />Map
+        </button>
+        <button type="button" className="md-act" aria-pressed={pop === 'save'} title="Download the map: a picture (PNG), a GIF or a video" onClick={() => setPop((o) => (o === 'save' ? null : 'save'))}>
+          <Download size={16} />Download
+        </button>
+      </div>
     </div>
   );
 }

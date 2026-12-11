@@ -24,6 +24,15 @@ spread for model error, and the members' categories averaged (each model one vot
 them). Long-range forecasts are over-confident as they come, so each is then drawn part way back to the normal
 chance by how skilful such forecasts have been over Europe (reliability weights below, from published
 verification of seasonal systems: temperature most, wind least).
+
+Calibrated (10 Dec 2026, the 1.10 update): temperature and precipitation no longer use those fixed weights. Each is
+fitted to how the same models have really done (mdata/lr_hindcast.py: every real-time NMME forecast CPC has kept
+since August 2011, checked against what happened, leave-one-year-out): the model families' ensemble means (weighted
+by their own record), the observed trend since 1991 where it helps, a fitted offset and slope, and the spread of the
+real errors, per place and time of year (mdata/lr_calibration.json). That calibrated forecast, the old fixed-weight
+one and the observed trend alone are then blended in the proportions that scored best in the same test (temperature:
+mostly the trend; rain: mostly the old one, which stays close to normal). The wind keeps the old way (no open record
+of past wind forecasts to fit it to) and says so.
 """
 from __future__ import annotations
 
@@ -47,6 +56,7 @@ import numpy as np
 from .common import DATA, write_json
 
 OUT = DATA / 'seasonal.json'
+CAL_FILE = Path(__file__).resolve().parent / 'lr_calibration.json'
 CACHE = DATA / 'seasonal'
 NMME = 'https://ftp.cpc.ncep.noaa.gov/NMME/realtime_anom'
 CFS = 'https://noaa-cfs-pds.s3.amazonaws.com'
@@ -455,6 +465,31 @@ def _enc(a, lo, hi):
     return base64.b64encode(q.tobytes()).decode()
 
 
+def _verification(cal):
+    """What the fit's leave-one-year-out check found, before (the fixed weights) and after, for the page."""
+    if not cal:
+        return None
+    out = {'source': cal.get('source'), 'made': cal.get('made'), 'vars': {}}
+    for k, v in cal.get('vars', {}).items():
+        sc = v.get('scores', {})
+        out['vars'][k] = {'years': v.get('years'), 'cases': v.get('cases'), 'use_trend': v.get('use_trend'), 'weights': v.get('weights'),
+                          **{n: {a: sc.get(n, {}).get(a) for a in ('uk', 'europe', 'uk_winter') if sc.get(n, {}).get(a)} for n in ('before', 'trend_only', 'after')},
+                          'uk_by_month': sc.get('after_uk_by_month')}
+    return out
+
+
+def _calibration():
+    try:
+        return json.loads(CAL_FILE.read_text())
+    except Exception:                                   # noqa: BLE001  (not fitted yet: the old way)
+        return None
+
+
+def _fam(name):
+    from .lr_hindcast import FAMILY
+    return FAMILY.get(name, name)
+
+
 def run():
     logging.disable(logging.NOTSET)
     t0 = time.time()
@@ -519,7 +554,95 @@ def run():
 
     out_periods = []
     land = clim['land']
-    def one(var, yms, label):
+    cal = _calibration()
+
+    def calibrated(var, yms, pkey):
+        """The fitted forecast (mdata/lr_hindcast.py) -> (P low, P high, expected anomaly, agreement, sources, info)
+        or None when there is no fit for it."""
+        from .lr_hindcast import unpack
+        C = (cal or {}).get('vars', {}).get(f'{var}_{pkey}')
+        n = len(yms)
+        Nm = (cal or {}).get('normal', {}).get(f'{var}{1 if n == 1 else 3}')
+        if not C or not Nm:
+            return None
+        m0 = int(yms[0][4:]) - 1
+        year = int(yms[0][:4])
+        sd_pred = clim[f'{var}_s1'][m0] if n == 1 else clim[f'{var}_s3'][m0]
+        fam = {}
+        srcs = []
+        cfs_nmme = None
+        for name, mod in nm.items():
+            tg = mod['targets']
+            ks = [tg.index(month_idx(ym)) for ym in yms if month_idx(ym) in tg]
+            if len(ks) != n:
+                continue
+            a = mod[var][:, ks].mean(1)
+            a = a[np.isfinite(a).reshape(a.shape[0], -1).any(1)]
+            if not len(a):
+                continue
+            em = a.mean(0)
+            if name == 'CFSv2':
+                cfs_nmme = em
+            fam.setdefault(_fam(name), []).append(em / sd_pred)
+            srcs.append({'name': name.replace('_', ' '), 'members': int(len(a))})
+        # CFSv2's runs of the past week: half of the NCEP family's vote (fresher than the NMME run)
+        lag, lw = [], []
+        c_, tg = cclim.get(var, (None, None))
+        if c_ is not None and all(month_idx(ym) in tg for ym in yms):
+            for r, got_ in runs.items():
+                lag.append(np.mean([got_[ym][var] - c_[tg.index(month_idx(ym))] for ym in yms], 0))
+                lw.append(np.exp(-(now - r).total_seconds() / 86400 / 3.5))
+        if lag:
+            lagm = np.tensordot(np.asarray(lw) / np.sum(lw), np.stack(lag), 1)
+            base = fam.get('NCEP', [])
+            fam['NCEP'] = [0.5 * np.nanmean(base, 0) + 0.5 * lagm / sd_pred] if base else [lagm / sd_pred]
+            srcs.append({'name': 'CFSv2 (past week)', 'members': len(lag)})
+        if not fam:
+            return None
+        W_ = C['weights']
+        num = np.zeros((NY, NX)); den = np.zeros((NY, NX))
+        fx = {}
+        for f_, xs in fam.items():
+            x = np.nanmean(xs, 0)
+            fx[f_] = x
+            wv = W_.get(f_, min(W_.values()))
+            ok = np.isfinite(x)
+            num += np.where(ok, x, 0) * wv
+            den += ok * wv
+        x = np.where(den > 0, num / np.maximum(den, 1e-9), 0.0)
+        mu_z, sd_z = unpack(Nm['mu'])[m0], unpack(Nm['sd'])[m0]
+        trend = unpack(Nm['trend_a'])[m0] + unpack(Nm['trend_b'])[m0] / 100 * (year - 2010.0)
+        from scipy.special import ndtr
+
+        def unit(mu, s_):
+            """the expected value against the 1991-2020 normal, in the weather's own units (P: % of normal,
+            from the square-root scale it was fitted on)"""
+            if var == 't':
+                return mu * sd_z
+            e = (mu_z + mu * sd_z) ** 2 + (s_ * sd_z) ** 2
+            nrm = mu_z ** 2 + sd_z ** 2
+            return np.where(nrm > 0.05, 100 * (e - nrm) / np.maximum(nrm, 0.05), np.nan)
+        parts = {}
+        bl = C.get('blend', {'old': 0.0, 'trend': 0.0, 'model': 1.0})
+        if bl.get('model') and 'c' in C:
+            c, b, s_ = (unpack(C[k])[m0] for k in ('c', 'b', 's'))
+            mu = (0.0 if C.get('no_trend') else trend) + c + b * x
+            parts['model'] = (ndtr((-Z20 - mu) / s_), 1 - ndtr((Z20 - mu) / s_), unit(mu, s_))
+        if bl.get('trend') and 'c0' in C:
+            c0, s0 = unpack(C['c0'])[m0], unpack(C['s0'])[m0]
+            mu = trend + c0
+            parts['trend'] = (ndtr((-Z20 - mu) / s0), 1 - ndtr((Z20 - mu) / s0), unit(mu, s0))
+        sign = np.sign(x)
+        agree = np.mean([np.sign(v) == sign for v in fx.values()], 0)
+        skill = unpack(C['skill'])[0]
+        by_m = C['scores'].get('after_uk_by_month') or []
+        info = {'method': 'calibrated', 'skill_uk': by_m[m0] if len(by_m) == 12 else None, 'blend': bl,
+                'skill': _enc(np.clip(skill, -0.2, 0.5), -0.2, 0.5), 'skill_range': [-0.2, 0.5]}
+        return parts, bl, agree, srcs, info
+
+    def fixed(var, yms):
+        """The way MWUK Long Range worked until Dec 2026: every member, drawn back towards normal by a fixed
+        weight. -> (lo, hi, anom in the weather's units, agreement, sources, weight) or None."""
         got = members(var, yms)
         if got is None:
             return None
@@ -529,22 +652,35 @@ def run():
         lo = tw * lo + (1 - tw) * 0.2
         hi = tw * hi + (1 - tw) * 0.2
         anom = (z * sd * (w / w.sum())[:, None, None]).sum(0)
+        if var == 'p':
+            anom = np.where(mu > 0.05, 100 * anom / np.maximum(mu, 0.05), np.nan)
         # agreement: the sources leaning the same way as the blend (by their means)
         sign = np.sign(hi - lo)
         agree = np.mean([np.sign(s['mean']) == sign for s in srcs], 0)
-        rec = {'var': var, 'lo': _enc(lo * 100, 0, 100), 'hi': _enc(hi * 100, 0, 100), 'agree': _enc(agree * 100, 0, 100),
-               'sources': [{'name': s['name'], 'members': s['members']} for s in srcs], 'trust': tw}
-        if var == 'p':
-            pct = np.where(mu > 0.05, 100 * anom / np.maximum(mu, 0.05), np.nan)
-            rec['anom'] = _enc(np.clip(pct, -100, 150), -100, 150)
-            rec['anom_range'] = [-100, 150]
-        elif var == 't':
-            rec['anom'] = _enc(np.clip(anom, -5, 5), -5, 5)
-            rec['anom_range'] = [-5, 5]
-        else:
-            rec['anom'] = _enc(np.clip(anom, -4, 4), -4, 4)
-            rec['anom_range'] = [-4, 4]
-        return rec
+        return lo, hi, anom, agree, [{'name': s['name'], 'members': s['members']} for s in srcs], tw
+
+    def one(var, yms, label):
+        pkey = label if label in ('month', 'season') else {0: 'month', 1: 'm2', 2: 'm3'}[three.index(yms[0])] if len(yms) == 1 else 'season'
+        rng = {'p': [-100, 150], 't': [-5, 5], 'w': [-4, 4]}[var]
+        cb = calibrated(var, yms, pkey) if var in ('t', 'p') else None
+        old = fixed(var, yms) if (cb is None or cb[1].get('old')) else None
+        if cb is not None and (cb[0] or old is not None):
+            parts, bl, agree, srcs, info = cb
+            if old is not None:
+                parts['old'] = old[:3]
+            tot = sum(bl.get(k, 0) for k in parts) or 1.0
+            lo = sum(bl.get(k, 0) * p[0] for k, p in parts.items()) / tot
+            hi = sum(bl.get(k, 0) * p[1] for k, p in parts.items()) / tot
+            anom = sum(bl.get(k, 0) * p[2] for k, p in parts.items()) / tot
+            return {'var': var, 'lo': _enc(lo * 100, 0, 100), 'hi': _enc(hi * 100, 0, 100), 'agree': _enc(agree * 100, 0, 100),
+                    'sources': srcs, **info, 'anom': _enc(np.clip(anom, *rng), *rng), 'anom_range': rng}
+        if old is None:
+            old = fixed(var, yms)
+        if old is None:
+            return None
+        lo, hi, anom, agree, srcs, tw = old
+        return {'var': var, 'lo': _enc(lo * 100, 0, 100), 'hi': _enc(hi * 100, 0, 100), 'agree': _enc(agree * 100, 0, 100),
+                'sources': srcs, 'trust': tw, 'method': 'fixed', 'anom': _enc(np.clip(anom, *rng), *rng), 'anom_range': rng}
 
     for key, yms in (('month', [first]), ('season', three)):
         p = {'key': key, 'months': yms, 'vars': {}}
@@ -560,7 +696,7 @@ def run():
         for var in ('t', 'p', 'w'):
             r = one(var, [ym], ym)
             if r:
-                p['vars'][var] = {k: r[k] for k in ('lo', 'hi', 'anom', 'anom_range')}
+                p['vars'][var] = {k: r[k] for k in ('lo', 'hi', 'anom', 'anom_range', 'method', 'skill_uk') if k in r}
         by_month.append(p)
     nm_names = [k for k in nm]
     out = {
@@ -573,6 +709,7 @@ def run():
         'categories': {'low': 20, 'mid': 60, 'high': 20},
         'periods': out_periods,
         'months': by_month,
+        'verification': _verification(cal),
         'seconds': round(time.time() - t0, 1),
     }
     write_json(OUT, out)

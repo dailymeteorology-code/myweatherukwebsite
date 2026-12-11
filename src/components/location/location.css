@@ -1152,25 +1152,43 @@ html.lw-radar-full, html.lw-radar-full body { overflow: hidden; }
 .lw-radar.is-light .lw-radar-dock .lw-radar-btn.is-round { background: rgba(15, 23, 42, 0.07); }
 .lw-radar.is-light .lw-radar-btn.is-round.is-on { color: #854d0e; background: rgba(254, 240, 138, 0.92); border-color: rgba(202, 138, 4, 0.55); }
 .lw-radar.is-light .lw-radar-btn.is-round.is-lit { background: rgba(15, 23, 42, 0.16); }
-/* what the colours show (9 Dec 2026): the two choices side by side above the timeline, the key strip above them */
-.lw-radar-mode {
-  position: absolute; left: 10px; bottom: 74px; z-index: 700; display: flex; gap: 2px; padding: 2px; border-radius: 99px;
-  background: rgba(15, 20, 28, 0.66); border: 1px solid rgba(255, 255, 255, 0.14);
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+/* what the colours show (10 Dec 2026): one button down the right opens a small menu (it was two buttons side by
+   side above the timeline, "too much space"); and a slimmer timeline */
+.lw-radar-modewrap { position: relative; }
+.lw-radar-menu {
+  position: absolute; top: 0; right: 44px; z-index: 720; width: 208px; padding: 6px; border-radius: 14px; display: grid; gap: 2px;
+  color: #fff; background: rgba(15, 20, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  animation: lw-radar-menu-in 0.16s ease-out;
 }
-.lw-radar-mode button {
-  min-height: 28px; padding: 0 10px; border: 0; border-radius: 99px; cursor: pointer; font: inherit; font-size: 11px; font-weight: 650; white-space: nowrap;
-  color: rgba(255, 255, 255, 0.76); background: transparent;
+@keyframes lw-radar-menu-in { from { opacity: 0; transform: translateX(6px) scale(0.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lw-radar-menu { animation: none; } }
+.lw-radar-menu > b { padding: 4px 8px 5px; font-size: 10.5px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; }
+.lw-radar-menu button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 9px;
+  cursor: pointer; font: inherit; text-align: left; color: inherit; background: transparent;
 }
-.lw-radar-mode button[aria-pressed="true"] { color: #0f172a; background: rgba(255, 255, 255, 0.92); }
-.lw-radar .lw-radar-key.is-float { bottom: 114px; }
+.lw-radar-menu button:hover { background: rgba(255, 255, 255, 0.08); }
+.lw-radar-menu button.is-on { background: rgba(255, 255, 255, 0.12); }
+.lw-radar-menu button span { display: grid; gap: 1px; min-width: 0; }
+.lw-radar-menu strong { font-size: 13px; font-weight: 650; }
+.lw-radar-menu small { font-size: 11px; opacity: 0.66; }
+.lw-radar.is-light .lw-radar-menu { color: #0f172a; background: rgba(255, 255, 255, 0.94); border-color: rgba(15, 23, 42, 0.12); }
+.lw-radar.is-light .lw-radar-menu button:hover { background: rgba(15, 23, 42, 0.06); }
+.lw-radar.is-light .lw-radar-menu button.is-on { background: rgba(15, 23, 42, 0.09); }
 .lw-radar-key.is-float .lw-kind.is-rate i { width: 96px; }
-.lw-radar.is-full .lw-radar-mode { left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
-.lw-radar.is-full .lw-radar-mode button { min-height: 32px; padding: 0 13px; font-size: 12.5px; }
-.lw-radar.is-full .lw-radar-key.is-float { bottom: calc(126px + env(safe-area-inset-bottom, 0px)); }
-.lw-radar.is-light .lw-radar-mode { background: rgba(255, 255, 255, 0.8); border-color: rgba(15, 23, 42, 0.12); }
-.lw-radar.is-light .lw-radar-mode button { color: rgba(15, 23, 42, 0.7); }
-.lw-radar.is-light .lw-radar-mode button[aria-pressed="true"] { color: #fff; background: #0f172a; }
+/* the slimmer timeline */
+.lw-radar-dock { bottom: 12px; gap: 8px; padding: 3px 10px 3px 3px; }
+.lw-radar-dock .lw-radar-btn.is-round { width: 26px; height: 26px; }
+.lw-radar-dock .lw-radar-btn.is-round svg { width: 13px; height: 13px; }
+.lw-radar-ticks { height: 20px; gap: 2px; }
+.lw-radar-dock .lw-tick { height: 6px; }
+.lw-radar-dock .lw-tick.is-on { height: 11px; }
+.lw-radar .lw-radar-key.is-float { bottom: 50px; }
+.lw-radar .leaflet-control-zoom { margin-bottom: 52px !important; }
+.lw-radar.is-full .lw-radar-dock { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: min(620px, calc(100% - 24px)); }
+.lw-radar.is-full .lw-radar-key.is-float { bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
+.lw-radar.is-full .leaflet-control-zoom { margin-bottom: calc(60px + env(safe-area-inset-bottom, 0px)) !important; }
 @media (max-width: 560px) {
   .lw-radar .leaflet-control-zoom { display: none; }
 }

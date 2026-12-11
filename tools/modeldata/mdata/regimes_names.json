@@ -1,0 +1,9 @@
+[
+ {"key": "zonal", "name": "Westerly (zonal)"},
+ {"key": "uk_high", "name": "High over the UK"},
+ {"key": "scand_high", "name": "Scandinavian high"},
+ {"key": "atl_trough", "name": "Atlantic trough"},
+ {"key": "atl_ridge", "name": "Atlantic ridge"},
+ {"key": "euro_trough", "name": "Trough over the UK and Europe"},
+ {"key": "greenland_block", "name": "Greenland block"}
+]

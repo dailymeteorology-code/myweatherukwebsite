@@ -66,6 +66,13 @@ FIELDS = {
     'pw':         dict(label='Precipitable water', unit='mm', lo=0, hi=80),
     'srh3':       dict(label='Storm-relative helicity 0-3 km', unit='m²/s²', lo=-200, hi=800),
     'ceiling':    dict(label='Cloud base (ceiling)', unit='m', lo=0, hi=5000, scale='sqrt'),
+    # added 10 Dec 2026 for the Ensemble view's graphs and its weather patterns (mdata/regimes.py): only where an
+    # ensemble publishes the field itself (ECMWF ENS: 2d, sd + rsn, t/gh at 850/500 hPa, lcc, tcwv; AIFS ENS: 2d,
+    # t/z at 850/500 hPa, lcc; GEFS: TMP 850, HGT 500, HGT at the 0 C isotherm; ICON-EU-EPS: T/FI at 850/500, TQV)
+    'z500':       dict(label='500 hPa height', unit='dam', lo=460, hi=600),
+    't850':       dict(label='Temperature at 850 hPa', unit='°C', lo=-45, hi=35),
+    'frzl':       dict(label='Freezing level', unit='m', lo=0, hi=6000),
+    'lcc':        dict(label='Low cloud', unit='%', lo=0, hi=100),
 }
 
 
@@ -112,7 +119,9 @@ class ECMWFEns:
     id, label, members = 'ecmwf_ens', 'ECMWF ENS', 50
     hosts = ('https://storage.googleapis.com/ecmwf-open-data', 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com')
     PARAMS = {'gust': ['10fg'], 'wind': ['10u', '10v'], 't2': ['2t'], 'precip_6h': ['tp'], 'precip_24h': ['tp'],
-              'snow_24h': ['sf'], 'runoff_24h': ['ro'], 'cape': ['mucape'], 'mslp': ['msl'], 'tcc': ['tcc']}
+              'snow_24h': ['sf'], 'runoff_24h': ['ro'], 'cape': ['mucape'], 'mslp': ['msl'], 'tcc': ['tcc'],
+              # 10 Dec 2026: 'name@level' is a pressure level (hPa)
+              'td2': ['2d'], 'snow_depth': ['sd', 'rsn'], 't850': ['t@850'], 'z500': ['gh@500'], 'lcc': ['lcc'], 'pw': ['tcwv']}
     fields = list(PARAMS)
 
     def __init__(self):
@@ -151,8 +160,10 @@ class ECMWFEns:
         idx = self.index(run, h)
         names = param if isinstance(param, tuple) else (param,)          # e.g. 10fg / 10fg3 / 10fg6 by lead time
         have = {r.get('param') for r in idx}
-        param = next((n for n in names if n in have), names[0])
-        recs = sorted((r for r in idx if r.get('param') == param and r.get('levtype') == 'sfc'), key=lambda r: int(r.get('number', 0)))
+        param = next((n for n in names if n.split('@')[0] in have), names[0])
+        name, _, lev = param.partition('@')                               # 't@850': a pressure level
+        recs = sorted((r for r in idx if r.get('param') == name and (r.get('levtype') == 'pl' and str(r.get('levelist')) == lev if lev
+                       else r.get('levtype') == 'sfc')), key=lambda r: int(r.get('number', 0)))
         if not recs:
             raise KeyError(f'{param} not at T+{h}')
         want = [(r['_offset'], r['_offset'] + r['_length'] - 1, i) for i, r in enumerate(recs)]
@@ -177,9 +188,22 @@ class ECMWFEns:
             return raw_at(h, 'msl') / 100.0
         if f == 'cape':
             return raw_at(h, 'mucape')
-        if f == 'tcc':
-            a = raw_at(h, 'tcc')
+        if f in ('tcc', 'lcc'):
+            a = raw_at(h, f)
             return a * 100.0 if np.nanmax(a) <= 1.01 else a
+        if f == 'td2':
+            return raw_at(h, '2d') - 273.15
+        if f == 't850':
+            return raw_at(h, 't@850') - 273.15
+        if f == 'z500':                                    # gpm (ENS gh) or geopotential (AIFS z) -> dam
+            p = P[0]
+            return raw_at(h, p) / (98.0665 if p.startswith('z@') else 10.0)
+        if f == 'pw':
+            return raw_at(h, 'tcwv')
+        if f == 'snow_depth':                              # metres of water and the snow's density -> cm of snow
+            sd, rsn = raw_at(h, 'sd'), raw_at(h, 'rsn')
+            with np.errstate(all='ignore'):
+                return np.where((sd > 0) & (rsn > 1), sd * 1000.0 / np.maximum(rsn, 1.0) * 100.0, 0.0).astype(np.float32)
         # accumulations (metres since T+0) -> window totals
         win = 6 if f == 'precip_6h' else 24
         if h == 0:
@@ -194,7 +218,8 @@ class ECMWFEns:
 class AIFSEns(ECMWFEns):
     id, label, members = 'aifs_ens', 'ECMWF AIFS ENS (AI)', 50
     PARAMS = {'wind': ['10u', '10v'], 't2': ['2t'], 'precip_6h': ['tp'], 'precip_24h': ['tp'], 'snow_24h': ['sf'],
-              'mslp': ['msl'], 'tcc': ['tcc']}
+              'mslp': ['msl'], 'tcc': ['tcc'],
+              'td2': ['2d'], 't850': ['t@850'], 'z500': ['z@500'], 'lcc': ['lcc']}      # 10 Dec 2026
     fields = list(PARAMS)
 
     def base(self, run, h, host):
@@ -228,17 +253,21 @@ class GEFS:
            'icep': [('CICEP', 'surface')], 'rain': [('CRAIN', 'surface')], 'td2': [('DPT', '2 m above ground')],
            'tmax': [('TMAX', '2 m above ground')], 'tmin': [('TMIN', '2 m above ground')],
            'pw': [('PWAT', 'entire atmosphere (considered as a single layer)')], 'srh3': [('HLCY', '3000-0 m above ground')],
-           'ceiling': [('HGT', 'cloud ceiling')]}
+           'ceiling': [('HGT', 'cloud ceiling')],
+           # 10 Dec 2026: in the 0.5 deg files only ('a': 850 and 500 hPa; 'b': the freezing level), at every lead time
+           't850': [('TMP', '850 mb')], 'z500': [('HGT', '500 mb')], 'frzl': [('HGT', '0C isotherm')]}
     fields = list(REC)
+    HALF_ONLY = {('TMP', '850 mb'), ('HGT', '500 mb'), ('HGT', '0C isotherm')}
 
     def __init__(self):
         self._idx, self._ll = {}, {}
 
-    def url(self, run, h, m, kind='a'):
+    def url(self, run, h, m, kind='a', half=False):
         """A member's file: the 0.25 deg one to T+240; after that only the 0.5 deg files exist, the much-used
-        fields in 'a' and the rest (gusts, CAPE, visibility, dew point, helicity, cloud ceiling) in 'b'."""
+        fields in 'a' and the rest (gusts, CAPE, visibility, dew point, helicity, cloud ceiling) in 'b'.
+        half: the 0.5 deg files at any lead time (the upper air is only in those)."""
         mem = 'gec00' if m == 0 else f'gep{m:02d}'
-        if h <= 240:
+        if h <= 240 and not half:
             return f'{self.BUCKET}/gefs.{run:%Y%m%d}/{run:%H}/atmos/pgrb2sp25/{mem}.t{run:%H}z.pgrb2s.0p25.f{h:03d}'
         return f'{self.BUCKET}/gefs.{run:%Y%m%d}/{run:%H}/atmos/pgrb2{kind}p5/{mem}.t{run:%H}z.pgrb2{kind}.0p50.f{h:03d}'
 
@@ -248,10 +277,10 @@ class GEFS:
     def runs(self, n=None):
         return recent_runs(lambda r, h: exists(self.url(r, h, 30) + '.idx'), self.schedule, n=n)
 
-    def _recs(self, run, h, m, kind='a'):
-        k = (run, h, m, kind if h > 240 else 's')
+    def _recs(self, run, h, m, kind='a', half=False):
+        k = (run, h, m, kind if h > 240 or half else 's')
         if k not in self._idx:
-            lines = [l for l in get(self.url(run, h, m, kind) + '.idx', tries=3, timeout=30).decode().splitlines() if l.strip()]
+            lines = [l for l in get(self.url(run, h, m, kind, half) + '.idx', tries=3, timeout=30).decode().splitlines() if l.strip()]
             recs = []
             for i, l in enumerate(lines):
                 p = l.split(':')
@@ -264,18 +293,20 @@ class GEFS:
         """(members, CNY, CNX) for one record (var, level), all 31 members in parallel."""
         var, level = key
 
+        upper = key in self.HALF_ONLY
+
         def one(m):
             kind = 'a'
-            recs = self._recs(run, h, m)
+            recs = self._recs(run, h, m, 'a', upper)
             c = [r for r in recs if r['var'] == var and r['level'] == level]
-            if not c and h > 240:                           # past T+240: the 0.5 deg 'b' file holds the rest
+            if not c and (h > 240 or upper):                # the 0.5 deg 'b' file holds the rest
                 kind = 'b'
-                recs = self._recs(run, h, m, 'b')
+                recs = self._recs(run, h, m, 'b', upper)
                 c = [r for r in recs if r['var'] == var and r['level'] == level]
             if not c:
                 raise KeyError(f'{var} at T+{h}')
             r = c[-1] if var != 'APCP' else min(c, key=lambda r: _span(r['desc']))   # APCP: the shortest bucket
-            blob = get(self.url(run, h, m, kind), (r['start'], r['end']), tries=3, timeout=60)
+            blob = get(self.url(run, h, m, kind, upper), (r['start'], r['end']), tries=3, timeout=60)
             a, meta = decode_grib(blob)
             return regrid(a, meta, self._ll), r['desc']
         with cf.ThreadPoolExecutor(16) as ex:
@@ -289,8 +320,13 @@ class GEFS:
             if f == 'wind':
                 return np.hypot(raw_at(h, R[0]), raw_at(h, R[1])) * MPH
             return raw_at(h, R[0]) * MPH
-        if f in ('t2', 'td2', 'tmax', 'tmin'):
+        if f in ('t2', 'td2', 'tmax', 'tmin', 't850'):
             return raw_at(h, R[0]) - 273.15
+        if f == 'z500':
+            return raw_at(h, R[0]) / 10.0                   # gpm -> dam
+        if f == 'frzl':                                     # no 0 C level (all below freezing): at the ground
+            a = raw_at(h, R[0])
+            return np.where(np.isfinite(a) & (a < 1e5), np.maximum(a, 0.0), 0.0).astype(np.float32)
         if f == 'ceiling':                                  # no cloud has no ceiling: as high as can be, not missing
             a = raw_at(h, R[0])
             return np.where(np.isfinite(a) & (a < 1e5), a, 20000.0).astype(np.float32)

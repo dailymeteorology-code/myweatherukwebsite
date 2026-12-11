@@ -29,11 +29,15 @@ _MAP, _MAP_LOCK = {}, threading.Lock()
 class ICONEUEps:
     id, label, members = 'icon_eps', 'DWD ICON-EU-EPS', 40
     REC = {'mslp': ['PMSL'], 't2': ['T_2M'], 'wind': ['U_10M', 'V_10M'], 'gust': ['VMAX_10M'], 'precip_6h': ['TOT_PREC'],
-           'precip_24h': ['TOT_PREC'], 'snow_24h': ['SNOW_GSP', 'SNOW_CON'], 'cape': ['CAPE_ML'], 'tcc': ['CLCT']}
+           'precip_24h': ['TOT_PREC'], 'snow_24h': ['SNOW_GSP', 'SNOW_CON'], 'cape': ['CAPE_ML'], 'tcc': ['CLCT'],
+           # 10 Dec 2026: 'NAME@Pa' is a pressure level (DWD publishes FI and T at 300, 500 and 850 hPa)
+           'z500': ['FI@50000'], 't850': ['T@85000'], 'pw': ['TQV']}
     fields = list(REC)
 
     def url(self, run, h, m, name):
-        return f'{BASE}/{name}/r/{run:%Y-%m-%dT%H}%3A00/e/{m:02d}/s/PT{h:03d}H00M.grib2'
+        name, _, pa = name.partition('@')
+        lev = f'/lvt1/100/lv1/{pa}' if pa else ''
+        return f'{BASE}/{name}{lev}/r/{run:%Y-%m-%dT%H}%3A00/e/{m:02d}/s/PT{h:03d}H00M.grib2'
 
     def schedule(self, run):
         return list(range(0, 121, 6))                    # the four main runs: every hour at first, every 6 h to T+120
@@ -109,8 +113,12 @@ class ICONEUEps:
             if h == 0:
                 raise KeyError('no gust at T+0')
             return raw_at(h, 'VMAX_10M') * MPH
-        if f in ('cape', 'tcc'):
+        if f in ('cape', 'tcc', 'pw'):
             return raw_at(h, R[0])
+        if f == 't850':
+            return raw_at(h, R[0]) - 273.15
+        if f == 'z500':                                     # geopotential -> dam
+            return raw_at(h, R[0]) / 98.0665
         # totals since T+0 (kg m-2 = mm) -> the window's
         if h == 0:
             raise KeyError('no accumulation at T+0')

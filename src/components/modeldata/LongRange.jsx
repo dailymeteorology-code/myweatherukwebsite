@@ -11,9 +11,17 @@
      centres publish their MJO forecasts only as pictures, so this one is worked out here (mdata/mjo.py:
      our own RMM patterns, checked against the Bureau's index, with GEFS's winds and OLR put through them).
 
+   From 10 Dec 2026 (the 1.10 update) one picker, "Show", chooses among every outlook, map, driver and index, and
+   each downloads as a picture, animation or video.
+
    Every value is the models' own; nothing here is smoothed or invented. */
 import React, { useEffect, useMemo, useState } from 'react';
-import Seasonal from '@/components/modeldata/Seasonal';
+import { OutlookView, ChanceMapsView, SkillView, REGIONS } from '@/components/modeldata/Seasonal';
+import LrPicker from '@/components/modeldata/longrange/LrPicker';
+import LrDownload from '@/components/modeldata/longrange/LrDownload';
+import { WeeklyMaps, SstMaps } from '@/components/modeldata/longrange/MapViews';
+import { IndexView, EnsoView } from '@/components/modeldata/longrange/IndexCharts';
+import { drawChart, issuedText } from '@/components/modeldata/longrange/lrCommon';
 import { Loader2, Map as MapIcon } from 'lucide-react';
 
 const DAY = 86400e3;
@@ -68,7 +76,7 @@ function pointNear(pts, ms) {
 /* Point at a line (or press on it, on a phone or tablet: 15 Nov 2026, at the user's request) to pick
    it out: that member's whole path in purple, the others faded, and a label with what it says that day,
    its lowest and highest, whether it reverses the winds, and the other lines on the same day. */
-function VortexChart({ v, t, phone, touch }) {
+function VortexChart({ v, t, phone, touch, upto, exportMode }) {
   const W = phone ? 480 : 760, H = phone ? 330 : 340, L = 44, R = 14, TOP = 16, B = 30;   // narrower on phones: its words larger
   const now = useMemo(() => Date.now(), [v]);
   const gefs = v?.gefs, gfs = v?.gfs;
@@ -95,7 +103,8 @@ function VortexChart({ v, t, phone, touch }) {
   const yMax = Math.max(40, Math.ceil(Math.max(...all, 0) / 10) * 10);
   const X = (ms) => L + ((ms - x0) / (x1 - x0)) * (W - L - R);
   const Y = (u) => TOP + ((yMax - u) / (yMax - yMin)) * (H - TOP - B);
-  const path = (pts) => pts.filter(([x]) => x >= x0 && x <= x1).map(([x, u], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(u).toFixed(1)}`).join('');
+  const cut = upto == null ? Infinity : now + upto * DAY;    // the downloads' frames: the forecasts drawn to this day
+  const path = (pts) => pts.filter(([x]) => x >= x0 && x <= Math.min(x1, cut)).map(([x, u], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(u).toFixed(1)}`).join('');
   const months = [];
   for (let d = new Date(x0); d.getTime() <= x1; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
     const ms = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
@@ -187,7 +196,8 @@ function VortexChart({ v, t, phone, touch }) {
         <line x1={X(now)} x2={X(now)} y1={TOP} y2={H - B} stroke={t.ink} strokeWidth={1} opacity={0.5} />
         <text x={X(now) + 4} y={TOP + 11} fontSize="11" fontWeight="700" fill={t.ink}>Today</text>
         <text x={L} y={TOP - 4} fontSize="11" fill={t.ink2}>m/s</text>
-        {picked && (
+        {exportMode && upto != null && cut < x1 && <line x1={X(cut)} x2={X(cut)} y1={TOP} y2={H - B} stroke={GEFS_C} strokeWidth={1.5} strokeDasharray="4 3" />}
+        {picked && !exportMode && (
           <g pointerEvents="none">
             <path d={path(picked.pts)} fill="none" stroke={picked.colour} strokeWidth={picked.kind === 'member' ? 2.8 : 4} strokeDasharray={picked.kind === 'normal' ? '5 4' : undefined} />
             <line x1={X(pick.ms)} x2={X(pick.ms)} y1={TOP} y2={H - B} stroke={picked.colour} strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />
@@ -433,17 +443,77 @@ const MJO_INFO = (t, fc) => {
   ];
 };
 
+/* the downloads' frame readouts: every number in a frame is the one drawn in it */
+function vortexReadout(v, i) {
+  const g = v?.gefs;
+  if (!g?.days?.[i]) return '';
+  const n = g.members?.length || 0;
+  const rev = (g.members || []).filter((m) => m[i] != null && m[i] < 0).length;
+  const mean = g.mean?.[i];
+  return `${fmtDay(dms(g.days[i]))}: GEFS mean ${mean != null ? `${mean.toFixed(1)} m/s` : '–'}; ${rev} of ${n} members with the winds reversed`;
+}
+function mjoReadout(days, fc, k) {
+  const tail = days.slice(-40);
+  const lastDay = tail.length ? tail[tail.length - 1][0] : '';
+  const first = fc?.days ? fc.days.findIndex((d) => d > lastDay) : -1;
+  if (first < 0 || !fc.mean[first + k - 1]) return '';
+  const [a, b] = fc.mean[first + k - 1];
+  const amp = Math.hypot(a, b);
+  return `${fmtDay(dms(fc.days[first + k - 1]))}: the GEFS mean in phase ${phaseOf(a, b)}, amplitude ${amp.toFixed(1)} (${strength(amp)})`;
+}
+
+/* the picker's list: what can be shown, grouped (1.10 update, 10 Dec 2026) */
+const VIEW_KEY = 'mwuk.longrange.view';
+function groupsFor(data) {
+  const sea = data?.seasonal;
+  const has = (x) => !!x;
+  return [
+    { label: 'Outlooks', items: [
+      { id: 'month', label: '1-month outlook', hint: 'Cold or mild, dry or wet, calm or windy: the month ahead', disabled: !sea?.periods?.length },
+      { id: 'season', label: '3-month outlook', hint: 'The three months ahead, and month by month', disabled: !sea?.periods?.length },
+      { id: 'skill', label: 'How accurate are the outlooks?', hint: 'Tested on 15 years of real forecasts', disabled: !sea?.verification },
+    ] },
+    { label: 'Maps', items: [
+      { id: 'map-t', label: 'Temperature chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
+      { id: 'map-p', label: 'Rain chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
+      { id: 'map-w', label: 'Wind chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
+      { id: 'week-t', label: 'Temperature week by week', hint: 'GEFS, the next five weeks', disabled: !has(data?.weekly) },
+      { id: 'week-p', label: 'Rain week by week', hint: 'GEFS, the next five weeks', disabled: !has(data?.weekly) },
+      { id: 'week-m', label: 'Pressure week by week', hint: 'GEFS, the next five weeks', disabled: !has(data?.weekly) },
+      { id: 'week-z', label: 'Upper air (500 hPa) week by week', hint: 'GEFS, the next five weeks: ridges and troughs', disabled: !has(data?.weekly) },
+    ] },
+    { label: 'Drivers', items: [
+      { id: 'vortex', label: 'The polar vortex', hint: 'The winds round the Arctic, 30 km up', disabled: !data?.vortex },
+      { id: 'mjo', label: 'The MJO', hint: 'The tropical storm belt that circles the globe', disabled: !data?.mjo?.days?.length },
+      { id: 'enso', label: 'El Niño and La Niña', hint: 'The Pacific sea temperature, the NMME plume', disabled: !data?.drivers?.enso },
+      { id: 'sst', label: 'Sea temperatures', hint: 'Round the UK and the North Atlantic', disabled: !data?.drivers?.sst },
+    ] },
+    { label: 'Indices', items: [
+      { id: 'nao', label: 'The NAO forecast', hint: 'North Atlantic Oscillation, every GEFS member', disabled: !data?.indices?.nao },
+      { id: 'ao', label: 'The AO forecast', hint: 'Arctic Oscillation, every GEFS member', disabled: !data?.indices?.ao },
+    ] },
+  ];
+}
+
 export default function LongRange({ t, phone, style, onMap }) {
   const [data, err] = useLongRange();
   const [info, setInfo] = useState(null);                 // 'vortex' | 'mjo': the explanation open under that title
   const touch = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none)').matches, []);   // phones and tablets: press, not point
   const toggle = (k) => setInfo((o) => (o === k ? null : k));
+  const [view, setViewRaw] = useState(() => { try { return localStorage.getItem(VIEW_KEY) || 'season'; } catch { return 'season'; } });
+  const setView = (id) => { setViewRaw(id); setInfo(null); try { localStorage.setItem(VIEW_KEY, id); } catch { /* private mode */ } };
+  const [sheet, setSheet] = useState(false);
+  const [place, setPlace] = useState(REGIONS[0]);
+  const places = place.id === 'pt' ? [...REGIONS, place] : REGIONS;
   const v = data?.vortex;
   const mjo = data?.mjo?.days || [];
   const lastMjo = mjo[mjo.length - 1];
   const fc = data?.mjo?.gefs?.members?.length ? data.mjo.gefs : null;
   const [mjoSpan, setMjoSpan] = useState(15);              // the forecast's next 15 days, or all 35
-  const card = { ...t.glass, borderRadius: 22, padding: phone ? '14px 14px 12px' : '16px 18px 14px', minWidth: 0 };
+  const groups = useMemo(() => groupsFor(data), [data]);
+  const allItems = groups.flatMap((g) => g.items);
+  const cur = allItems.find((i) => i.id === view && !i.disabled) || allItems.find((i) => !i.disabled) || allItems[0];
+  const card = { ...t.glass, borderRadius: t.flat ? t.rad?.(14) ?? 14 : 22, padding: phone ? '14px 14px 12px' : '16px 18px 14px', minWidth: 0 };
   const h = { margin: 0, fontSize: phone ? 17 : 19, fontWeight: 800, letterSpacing: '-0.015em', color: t.ink };
   const sub = { margin: '3px 0 10px', fontSize: 12.5, lineHeight: 1.45, color: t.ink2 };
   const key = (c, label, dash, thin) => (
@@ -451,85 +521,131 @@ export default function LongRange({ t, phone, style, onMap }) {
       <svg width="22" height="8"><line x1="1" x2="21" y1="4" y2="4" stroke={c} strokeWidth={thin ? 1.2 : 2.6} strokeDasharray={dash ? '4 3' : undefined} opacity={thin ? 0.6 : 1} /></svg>{label}
     </span>
   );
+  const vortexSpec = () => {
+    const n = v?.gefs?.days?.length || 1;
+    const now = Date.now();
+    return {
+      name: `Polar_vortex_${(v?.gefs?.run || '').slice(0, 10)}`, W: 1600, H: 1000, light: t.light, count: n, current: n - 1, delay: (i) => (i === n - 1 ? 2500 : 250),
+      title: 'The polar vortex: the westerly wind at 60°N, 10 hPa', label: (i) => vortexReadout(v, i),
+      source: `Observed: GFS analyses. Forecast: GFS and every GEFS member (NOAA via AWS). Normal 1991–2020: NCEP/NCAR reanalysis (NOAA PSL).`,
+      issued: issuedText(v?.gefs?.run), body: (ctx, i, b) => drawChart(ctx, b, <VortexChart v={v} t={t} phone={false} upto={(dms(v.gefs.days[i]) - now) / DAY + 0.01} exportMode />),
+    };
+  };
+  const mjoSpec = () => {
+    const n = Math.min(mjoSpan, fc?.days?.length || 1);
+    return {
+      name: `MJO_${(fc?.run || '').slice(0, 10)}`, W: 1080, H: 1350, light: t.light, count: n, current: n - 1, delay: (i) => (i === n - 1 ? 2500 : 300),
+      title: 'The MJO: the past 40 days and the GEFS forecast', label: (i) => mjoReadout(mjo, fc, i + 1),
+      source: "Observed: the Bureau of Meteorology's RMM index. Forecast: NOAA GEFS (via AWS), on MyWeatherUK's own version of the index.",
+      issued: issuedText(fc?.run), body: (ctx, i, b) => drawChart(ctx, b, <MjoChart days={mjo} fc={fc} span={i + 1} t={t} />),
+    };
+  };
+  const id = cur?.id;
+  const sea = data?.seasonal;
+  let body = null;
+  if (data) {
+    if (id === 'month' || id === 'season') body = <OutlookView sea={sea} t={t} phone={phone} span={id} place={place.id === 'pt' ? place : place} setPlace={setPlace} places={places} />;
+    else if (id === 'skill') body = <SkillView sea={sea} t={t} phone={phone} />;
+    else if (id?.startsWith('map-')) body = <ChanceMapsView sea={sea} t={t} phone={phone} varKey={id.slice(4)} place={place} setPlace={setPlace} />;
+    else if (id?.startsWith('week-')) body = <WeeklyMaps key={id} t={t} phone={phone} data={data.weekly} varKey={id.slice(5)} />;
+    else if (id === 'enso') body = <EnsoView t={t} phone={phone} e={data.drivers?.enso} />;
+    else if (id === 'sst') body = <SstMaps t={t} phone={phone} data={data.drivers?.sst} />;
+    else if (id === 'nao' || id === 'ao') body = <IndexView key={id} t={t} phone={phone} d={data.indices} k={id} />;
+    else if (id === 'vortex') body = (
+      <>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 style={h}>The polar vortex</h2>
+              <InfoButton t={t} open={info === 'vortex'} onClick={() => toggle('vortex')} label="What is the polar vortex, and how to read this chart" />
+            </div>
+            <p style={sub}>The westerly wind all the way round the Arctic at 60°N, 10 hPa (about 30 km up): the usual measure of the vortex's strength. A weak or broken vortex often brings colder, blocked weather to the UK two to six weeks later.</p>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {onMap && (
+              <button type="button" className="md-act" onClick={onMap} title="The 10 hPa winds on the map (GFS)" style={{ flexShrink: 0 }}>
+                <MapIcon size={15} />See it on the map
+              </button>
+            )}
+            {v?.gefs?.days?.length > 0 && <LrDownload t={t} getSpec={vortexSpec} />}
+          </div>
+        </div>
+        {info === 'vortex' && <Explainer t={t} sections={VORTEX_INFO(t, v?.gefs?.members?.length || 30)} onClose={() => setInfo(null)} />}
+        <VortexChart v={v} t={t} phone={phone} touch={touch} />
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', margin: '6px 0 8px' }}>
+          {key(t.ink, 'Observed (GFS analyses)')}
+          {key(GFS_C, 'GFS')}
+          {key(GEFS_C, 'GEFS mean')}
+          {key(GEFS_C, `GEFS members (${v?.gefs?.members?.length || 30})`, false, true)}
+          {key(t.ink2, 'Normal (1991–2020)', true)}
+        </div>
+        <p style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 650, color: t.accent }}>{touch ? 'Press on any line to see what that member (or line) says.' : 'Point at any line to see what that member (or line) says.'}</p>
+        {vortexSummary(v).map((s) => <p key={s} style={{ margin: '2px 0', fontSize: 13, fontWeight: 600, color: t.ink3 }}>{s}</p>)}
+        <p style={{ ...sub, margin: '8px 0 0', fontSize: 11.5 }}>
+          {v?.gfs?.run ? `GFS ${v.gfs.run.slice(8, 10)}/${v.gfs.run.slice(5, 7)} ${v.gfs.run.slice(11, 13)}Z` : ''}{v?.gefs?.run ? ` · GEFS ${v.gefs.run.slice(8, 10)}/${v.gefs.run.slice(5, 7)} 00Z` : ''} · NOAA via AWS · normal: NCEP/NCAR reanalysis, NOAA PSL
+        </p>
+      </>
+    );
+    else if (id === 'mjo') body = (
+      <>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 style={h}>The MJO</h2>
+              <InfoButton t={t} open={info === 'mjo'} onClick={() => toggle('mjo')} label="What is the MJO, and how to read this diagram" />
+            </div>
+            <p style={sub}>The Madden–Julian Oscillation: a belt of tropical storms that circles the globe every 30 to 60 days. Its phase (where it is) and strength (how far from the middle) steer the weather far beyond the tropics, the UK's included, a week or more later.</p>
+          </div>
+          {fc && lastMjo && <LrDownload t={t} getSpec={mjoSpec} />}
+        </div>
+        {info === 'mjo' && <Explainer t={t} sections={MJO_INFO(t, fc)} onClose={() => setInfo(null)} />}
+        {fc && lastMjo && (
+          <div role="group" aria-label="How far ahead to show the GEFS forecast" style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'flex-end', margin: '0 0 6px' }}>
+            {[15, 35].map((d) => (
+              <button key={d} type="button" onClick={() => setMjoSpan(d)} aria-pressed={mjoSpan === d} style={{
+                border: 'none', cursor: 'pointer', padding: '5px 10px', borderRadius: t.flat ? 8 : 999, fontSize: 11.5, fontWeight: 700,
+                background: mjoSpan === d ? t.on : t.track, color: mjoSpan === d ? t.onInk : t.ink3, boxShadow: mjoSpan === d ? t.onShadow : 'none',
+              }}>Next {d} days</button>
+            ))}
+          </div>
+        )}
+        {lastMjo ? <MjoChart days={mjo} fc={fc} span={mjoSpan} t={t} /> : <p style={sub}>No MJO data yet.</p>}
+        {lastMjo && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', margin: '8px 0 4px' }}>
+            {key(t.ink, 'Observed (Bureau of Meteorology)')}
+            {fc && key(GEFS_C, 'GEFS mean')}
+            {fc && key(GEFS_C, `GEFS members (${fc.members.length})`, false, true)}
+          </div>
+        )}
+        {lastMjo && (
+          <p style={{ margin: '8px 0 2px', fontSize: 13, fontWeight: 650, color: t.ink3 }}>
+            {fmtDay(dms(lastMjo[0]))}: phase {lastMjo[3]}, amplitude {lastMjo[4].toFixed(1)} ({strength(lastMjo[4])}).
+          </p>
+        )}
+        {lastMjo && mjoOutlook(fc, mjoSpan).map((s, i) => <p key={s} style={{ margin: '2px 0', fontSize: 13, fontWeight: i ? 600 : 700, color: i ? t.ink3 : t.ink }}>{s}</p>)}
+        <p style={{ ...sub, margin: '6px 0 0', fontSize: 11.5 }}>
+          The past 40 days, from the Bureau of Meteorology's real-time RMM index. Inside the circle the MJO is weak.
+          {fc ? ` The forecast is worked out here from NOAA GEFS (${fc.run.slice(8, 10)}/${fc.run.slice(5, 7)} 00Z, via AWS) with our own version of the index: the "i" says how.` : ' No GEFS forecast at the moment.'}
+        </p>
+      </>
+    );
+  }
   return (
-    <div className="md-noscroll" style={{ ...style, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', borderRadius: 24, padding: phone ? 0 : 0,
+    <div className="md-noscroll" style={{ ...style, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', borderRadius: t.flat ? 0 : 24,
       background: t.light ? 'rgba(226,235,245,0.94)' : 'rgba(6,11,20,0.94)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' }}>
       {!data && (
         <div style={{ ...card, display: 'flex', gap: 10, alignItems: 'center', fontSize: 13, color: t.ink2 }}>
           {!err && <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />}{err || 'Loading the long-range charts…'}
         </div>
       )}
-      {/* MWUK Long Range: the month and three months ahead (components/modeldata/Seasonal, 30 Nov 2026) */}
-      {data?.seasonal?.periods?.length > 0 && <Seasonal sea={data.seasonal} t={t} phone={phone} />}
       {data && (
-        <div style={{ display: 'grid', gap: 10, gridTemplateColumns: phone ? '1fr' : 'minmax(0, 1.75fr) minmax(300px, 1fr)', alignItems: 'start' }}>
-          <section style={card}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <h2 style={h}>The polar vortex</h2>
-                  <InfoButton t={t} open={info === 'vortex'} onClick={() => toggle('vortex')} label="What is the polar vortex, and how to read this chart" />
-                </div>
-                <p style={sub}>The westerly wind all the way round the Arctic at 60°N, 10 hPa (about 30 km up): the usual measure of the vortex's strength. A weak or broken vortex often brings colder, blocked weather to the UK two to six weeks later.</p>
-              </div>
-              {onMap && (
-                <button type="button" className="md-act" onClick={onMap} title="The 10 hPa winds on the map (GFS)" style={{ flexShrink: 0 }}>
-                  <MapIcon size={15} />See it on the map
-                </button>
-              )}
-            </div>
-            {info === 'vortex' && <Explainer t={t} sections={VORTEX_INFO(t, v?.gefs?.members?.length || 30)} onClose={() => setInfo(null)} />}
-            <VortexChart v={v} t={t} phone={phone} touch={touch} />
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', margin: '6px 0 8px' }}>
-              {key(t.ink, 'Observed (GFS analyses)')}
-              {key(GFS_C, 'GFS')}
-              {key(GEFS_C, 'GEFS mean')}
-              {key(GEFS_C, `GEFS members (${v?.gefs?.members?.length || 30})`, false, true)}
-              {key(t.ink2, 'Normal (1991–2020)', true)}
-            </div>
-            <p style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 650, color: t.accent }}>{touch ? 'Press on any line to see what that member (or line) says.' : 'Point at any line to see what that member (or line) says.'}</p>
-            {vortexSummary(v).map((s) => <p key={s} style={{ margin: '2px 0', fontSize: 13, fontWeight: 600, color: t.ink3 }}>{s}</p>)}
-            <p style={{ ...sub, margin: '8px 0 0', fontSize: 11.5 }}>
-              {v?.gfs?.run ? `GFS ${v.gfs.run.slice(8, 10)}/${v.gfs.run.slice(5, 7)} ${v.gfs.run.slice(11, 13)}Z` : ''}{v?.gefs?.run ? ` · GEFS ${v.gefs.run.slice(8, 10)}/${v.gefs.run.slice(5, 7)} 00Z` : ''} · NOAA via AWS · normal: NCEP/NCAR reanalysis, NOAA PSL
-            </p>
-          </section>
-          <section style={card}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h2 style={h}>The MJO</h2>
-              <InfoButton t={t} open={info === 'mjo'} onClick={() => toggle('mjo')} label="What is the MJO, and how to read this diagram" />
-            </div>
-            <p style={sub}>The Madden–Julian Oscillation: a belt of tropical storms that circles the globe every 30 to 60 days. Its phase (where it is) and strength (how far from the middle) steer the weather far beyond the tropics, the UK's included, a week or more later.</p>
-            {info === 'mjo' && <Explainer t={t} sections={MJO_INFO(t, fc)} onClose={() => setInfo(null)} />}
-            {fc && lastMjo && (
-              <div role="group" aria-label="How far ahead to show the GEFS forecast" style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'flex-end', margin: '0 0 6px' }}>
-                {[15, 35].map((d) => (
-                  <button key={d} type="button" onClick={() => setMjoSpan(d)} aria-pressed={mjoSpan === d} style={{
-                    border: 'none', cursor: 'pointer', padding: '5px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 700,
-                    background: mjoSpan === d ? t.on : t.track, color: mjoSpan === d ? t.onInk : t.ink3, boxShadow: mjoSpan === d ? t.onShadow : 'none',
-                  }}>Next {d} days</button>
-                ))}
-              </div>
-            )}
-            {lastMjo ? <MjoChart days={mjo} fc={fc} span={mjoSpan} t={t} /> : <p style={sub}>No MJO data yet.</p>}
-            {lastMjo && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', margin: '8px 0 4px' }}>
-                {key(t.ink, 'Observed (Bureau of Meteorology)')}
-                {fc && key(GEFS_C, 'GEFS mean')}
-                {fc && key(GEFS_C, `GEFS members (${fc.members.length})`, false, true)}
-              </div>
-            )}
-            {lastMjo && (
-              <p style={{ margin: '8px 0 2px', fontSize: 13, fontWeight: 650, color: t.ink3 }}>
-                {fmtDay(dms(lastMjo[0]))}: phase {lastMjo[3]}, amplitude {lastMjo[4].toFixed(1)} ({strength(lastMjo[4])}).
-              </p>
-            )}
-            {lastMjo && mjoOutlook(fc, mjoSpan).map((s, i) => <p key={s} style={{ margin: '2px 0', fontSize: 13, fontWeight: i ? 600 : 700, color: i ? t.ink3 : t.ink }}>{s}</p>)}
-            <p style={{ ...sub, margin: '6px 0 0', fontSize: 11.5 }}>
-              The past 40 days, from the Bureau of Meteorology's real-time RMM index. Inside the circle the MJO is weak.
-              {fc ? ` The forecast is worked out here from NOAA GEFS (${fc.run.slice(8, 10)}/${fc.run.slice(5, 7)} 00Z, via AWS) with our own version of the index: the "i" says how.` : ' No GEFS forecast at the moment.'}
-            </p>
-          </section>
-        </div>
+        <section style={{ ...card, maxWidth: 1180, width: '100%', justifySelf: 'center', boxSizing: 'border-box' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+            <div style={{ fontSize: phone ? 18 : 20, fontWeight: 850, letterSpacing: '-0.015em', color: t.ink }}>Long range</div>
+            <LrPicker t={t} phone={phone} groups={groups} value={cur?.id} onChange={setView} open={sheet} setOpen={setSheet} />
+          </div>
+          {body}
+        </section>
       )}
     </div>
   );

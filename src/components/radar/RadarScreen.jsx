@@ -28,12 +28,21 @@
    map goes a level further in, and its coast and place names are drawn at a phone's full sharpness. The Layers
    panel has a two-way switch, "Rain, sleet & snow" (each kind in its own colours) or "Rain rate" (one scale
    for everything); it is kept with the visitor's other choices, and the key follows it.
+
+   10 Dec 2026 (the 1.10 update; the user: "introduce storm chasing mode onto the radar ... it actually has
+   navigation, with real time traffic and real time narration"): a Storm chase button opens chase/StormChase.jsx
+   over this same map. In it the map follows you, the radar stays on the newest scan, the timeline, key and Layers
+   step aside, and directions with live traffic, the storms round you and on your route, and a voice take over.
+
+   A press anywhere on the map goes to onMapPress(lat, lon) (below): the place for the sounding viewer
+   (src/components/sounding, built separately). It does nothing yet, and nothing in Storm chase, where pressing
+   and holding the map picks where to go.
    ════════════════════════════════════════════════════════════════════════════ */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { Pause, Play, Layers, Loader2, X, CloudRain, Zap, Gauge, Satellite, ChevronDown, ChevronUp } from 'lucide-react';
+import { Pause, Play, Layers, Loader2, X, CloudRain, Zap, Gauge, Satellite, ChevronDown, ChevronUp, Navigation2 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { usePreferences } from '@/lib/preferences';
 import { SharpRadar } from '@/lib/radarSharp';
@@ -45,6 +54,10 @@ import { localPlaces } from '@/lib/location/places';
 import { loadRadar, subscribeRadar } from './radarFeed';
 import './radar-screen.css';
 import '@/components/app/liquid-glass.css';
+
+/* Storm chase (10 Dec 2026): directions, live traffic and the storms round you, over this map; loaded when opened */
+const StormChase = lazy(() => import('./chase/StormChase'));
+const SoundingSheet = lazy(() => import('@/components/sounding/SoundingSheet'));   // the air above a pressed place, 2D and 3D (10 Dec 2026)
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
 const BASEMAP = {
@@ -158,6 +171,15 @@ export default function RadarScreen() {
   const [strikes, setStrikes] = useState(null);
   const [layers, setLayers] = useState(readLayers);
   const [layersOpen, setLayersOpen] = useState(false);
+  /* Storm chase mode (chase/StormChase.jsx) */
+  const [chase, setChase] = useState(false);
+  const chaseRef = useRef(false);
+  chaseRef.current = chase;
+  /* a press on the map opens the sounding there (the air above it, 2D and 3D: components/sounding), for the time on show */
+  const [sounding, setSounding] = useState(null);
+  const onMapPress = (lat, lon) => setSounding({ lat, lon, t: shownAt.current || undefined });
+  const onMapPressRef = useRef(onMapPress);
+  onMapPressRef.current = onMapPress;
   useEffect(() => { try { localStorage.setItem(LAYERS_KEY, JSON.stringify(layers)); } catch { /* blocked */ } }, [layers]);
   const flip = (id) => setLayers((l) => ({ ...l, [id]: !l[id] }));
   const [keyOpen, setKeyOpen] = useState(() => { try { return localStorage.getItem('mwuk_radar_key') !== '0'; } catch { return true; } });
@@ -233,9 +255,11 @@ export default function RadarScreen() {
       } catch { /* not laid out */ }
     };
     frameRef.current = frame;
+    /* a press anywhere: onMapPress (not in Storm chase) */
+    m.on('click', (e) => { if (!chaseRef.current) onMapPressRef.current(e.latlng.lat, e.latlng.lng); });
     const mine = () => { movedRef.current = true; };
     ['mousedown', 'touchstart', 'wheel'].forEach((ev) => el.addEventListener(ev, mine, { passive: true }));
-    const ro = new ResizeObserver(() => { m.invalidateSize({ animate: false }); if (!movedRef.current) frame(); });
+    const ro = new ResizeObserver(() => { m.invalidateSize({ animate: false }); if (!movedRef.current && !chaseRef.current) frame(); });
     ro.observe(el);
     requestAnimationFrame(frame);
     return () => { ro.disconnect(); ['mousedown', 'touchstart', 'wheel'].forEach((ev) => el.removeEventListener(ev, mine)); m.remove(); mapRef.current = null; };
@@ -246,7 +270,7 @@ export default function RadarScreen() {
     const m = mapRef.current;
     if (!m || !me) return undefined;
     const dot = L.marker(me, { icon: L.divIcon({ className: 'rs-me', iconSize: [20, 20], html: '<i></i>' }), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(m);
-    if (!movedRef.current) frameRef.current?.();
+    if (!movedRef.current && !chaseRef.current) frameRef.current?.();
     return () => dot.remove();
   }, [me]);
 
@@ -289,6 +313,13 @@ export default function RadarScreen() {
     follow.current = !play && i === lastPast;
     setIdx(i);
   };
+  /* in Storm chase the radar is always the newest scan (and stays on it as new ones come in) */
+  useEffect(() => {
+    if (!chase) return;
+    setPlaying(false);
+    follow.current = true;
+    if (frames.length) setIdx(Math.max(0, newestScan(frames)));
+  }, [chase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the frame on show, drawn into the map's canvas when it changes; while one is still on its way the last picture
      stays, faded, and the time says it is loading */
@@ -297,7 +328,7 @@ export default function RadarScreen() {
     const ov = overlay.current, cv = canvasEl.current, sh = sharp.current;
     if (!ov || !cv) return;
     const fade = (o) => { ov.setOpacity(o); sh?.setOpacity(o); };
-    if (!layers.radar) { fade(0); return; }
+    if (!layers.radar && !chase) { fade(0); return; }
     if (!f?.ready) { fade(drawn.current ? OPACITY * 0.35 : 0); return; }
     const tcrop = rateOnly ? null : f.tcrop;
     const key = `${f.url}|${tcrop ? 1 : 0}`;
@@ -310,7 +341,7 @@ export default function RadarScreen() {
     }
     if (sh && sharpKey.current !== key) { sh.setFrame(f.crop, tcrop); sharpKey.current = key; }
     fade(OPACITY);
-  }, [f, layers.radar, box, rateOnly]);
+  }, [f, layers.radar, box, rateOnly, chase]);
 
   /* playing (only when asked): a beat a frame, a longer pause on Now and at the end, each frame waited for if it is
      not in yet; it rests while another tab shows */
@@ -498,7 +529,7 @@ export default function RadarScreen() {
 
   return (
     /* touches are not stopped here: the map follows a pinch from the document (Leaflet's TouchZoom listens there) */
-    <div ref={rootRef} className={`rs${isDark ? '' : ' is-light'}`} style={{ '--rs-top': `${topOffset}px` }}>
+    <div ref={rootRef} className={`rs${isDark ? '' : ' is-light'}${chase ? ' is-chase' : ''}`} style={{ '--rs-top': `${topOffset}px` }}>
       <div ref={mapEl} className="rs-map" aria-label="Rain radar map of the UK and Ireland" />
 
       {/* "Radar" on the map, a word under it, and the layers in glass beside it */}
@@ -507,6 +538,9 @@ export default function RadarScreen() {
           <h1 className="lq-title">Radar</h1>
           <p className="lq-sub">{state === 'none' ? 'Not available just now' : 'Live radar · UKV forecast'}</p>
         </div>
+        <button type="button" className="lq lq-btn rs-chase-btn" onClick={() => { setLayersOpen(false); setChase(true); }}>
+          <Navigation2 aria-hidden="true" /><span>Storm chase</span>
+        </button>
         <button type="button" className={`lq lq-btn is-round${layersOpen ? ' is-on' : ''}`} onClick={() => setLayersOpen((o) => !o)} aria-expanded={layersOpen} aria-label="Map layers">
           <Layers />
         </button>
@@ -582,6 +616,17 @@ export default function RadarScreen() {
           </div>
         </div>
       </div>
+
+      {chase && mapRef.current && (
+        <Suspense fallback={null}>
+          <StormChase map={mapRef.current} frames={frames} isDark={isDark} onEnd={() => setChase(false)} />
+        </Suspense>
+      )}
+      {sounding && !chase && (
+        <Suspense fallback={null}>
+          <SoundingSheet {...sounding} onClose={() => setSounding(null)} />
+        </Suspense>
+      )}
     </div>
   );
 }

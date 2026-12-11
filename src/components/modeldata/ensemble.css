@@ -1,96 +1,223 @@
-/* Model Data's Ensemble view (components/modeldata/EnsembleView.jsx, 9 Dec 2026). Colours come from the page's
-   --md-* variables (ModelData.jsx mkTheme), so it follows the light and dark maps; computers are flat (no pills),
-   phones keep the app's rounded look (.is-phone). */
-.ens { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 10px; min-height: 0; color: var(--md-ink);
-  font-family: -apple-system, BlinkMacSystemFont, Inter, 'Segoe UI', sans-serif; }
-.ens.is-phone { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.ens-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
-.ens-side { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: grid; gap: 10px; align-content: start; scrollbar-width: thin; }
-.ens-card { background: var(--md-plate); border: 1px solid var(--md-stroke); border-radius: 10px; padding: 12px 14px; min-width: 0; }
-.is-phone .ens-card { border-radius: 18px; padding: 12px; }
-.ens-card h3 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
-.ens-card p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--md-muted); }
-
-/* the bar: one labelled row of choices */
-.ens-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; background: var(--md-plate); border: 1px solid var(--md-stroke); border-radius: 10px; padding: 8px 12px; }
-.is-phone .ens-bar { border-radius: 18px; padding: 8px 10px; gap: 6px 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.is-phone .ens-bar::-webkit-scrollbar { display: none; }
-.ens-f { display: grid; gap: 3px; flex: none; }
-.ens-f > span { font-size: 10px; font-weight: 720; letter-spacing: 0.09em; text-transform: uppercase; color: var(--md-faint); }
-.ens-f select, .ens-btn { height: 32px; border-radius: 8px; border: 1px solid var(--md-stroke); background: var(--md-track); color: var(--md-ink);
-  font: 650 13px -apple-system, BlinkMacSystemFont, Inter, sans-serif; padding: 0 9px; cursor: pointer; max-width: 210px; }
-.ens-f select option { color: #0b1a31; background: #fff; }
-.ens-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.ens-btn.is-on { background: var(--md-on); color: var(--md-on-ink); border-color: transparent; }
-.ens-btn.is-sq { width: 32px; padding: 0; justify-content: center; }
-.ens-row { display: flex; align-items: center; gap: 4px; }
-.ens-grow { flex: 1; min-width: 0; }
-.ens-tabs { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--md-track); flex: none; }
-.ens-tabs button { border: 0; cursor: pointer; padding: 6px 14px; border-radius: 999px; font: 650 13px -apple-system, BlinkMacSystemFont, Inter, sans-serif; color: var(--md-muted); background: transparent; }
-.ens-tabs button.is-on { background: var(--md-on); color: var(--md-on-ink); }
+/* Model Data's Ensemble view (components/modeldata/EnsembleView.jsx and ensemble/, 9-10 Dec 2026). Laid out as
+   Forecast is (strata.css): computers flat, a panel beside the map and the time along the foot; phones the app's
+   rounded look, tools down the right and panels from the bottom. Colours come from the page's --md-* variables
+   (ModelData.jsx mkTheme), so it follows the light and dark maps. */
+.ensx { color: var(--md-ink); font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; display: grid; min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 392px; grid-template-rows: minmax(0, 1fr) auto; }
+.ensx.is-phone { display: block; }
+.ensx-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--md-line); overflow-x: auto; }
 
 /* the map */
-.ens-map { position: relative; flex: 1; min-height: 180px; border-radius: 10px; overflow: hidden; border: 1px solid var(--md-stroke); background: #0e1b2a; }
-.is-phone .ens-map { border-radius: 18px; }
-.ens-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
-.ens-map canvas.is-drag { cursor: grabbing; }
-.ens-tag { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 20px); padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 650; line-height: 1.35;
-  background: var(--md-plate); border: 1px solid var(--md-stroke); color: var(--md-ink); pointer-events: none; }
-.ens-tag small { display: block; font-weight: 500; color: var(--md-muted); font-size: 11.5px; }
-.ens-wait { position: absolute; right: 10px; top: 10px; padding: 5px 9px; border-radius: 8px; font-size: 12px; font-weight: 600; background: var(--md-plate); border: 1px solid var(--md-stroke); color: var(--md-muted); pointer-events: none; }
-.ens-key { position: absolute; left: 10px; bottom: 10px; width: min(250px, 60%); padding: 6px 9px 5px; border-radius: 8px; background: var(--md-plate); border: 1px solid var(--md-stroke); pointer-events: none; }
-.ens-key b { display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
-.ens-key i { display: block; height: 8px; border-radius: 4px; }
-.ens-key div { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--md-muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
-.ens-zoom { position: absolute; right: 10px; bottom: 10px; display: grid; gap: 4px; }
-.ens-zoom button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--md-stroke); background: var(--md-plate); color: var(--md-ink); font: 700 17px/1 -apple-system, sans-serif; cursor: pointer; }
+.ensx-map { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #0e1b2a; }
+.ensx.is-phone .ensx-map { position: absolute; inset: 0; }
+.ensx-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
+.ensx-map canvas.is-drag { cursor: grabbing; }
+.ensx-tag { position: absolute; left: 10px; top: 10px; max-width: min(460px, calc(100% - 80px)); padding: 7px 11px; border-radius: 10px; line-height: 1.3; pointer-events: none;
+  background: var(--md-plate); border: 1px solid var(--md-stroke); box-shadow: 0 2px 10px rgba(11, 26, 49, 0.12); }
+.ensx-tag b { display: block; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ensx-tag small { display: block; font-size: 11.5px; font-weight: 520; color: var(--md-muted); }
+.ensx.is-phone .ensx-tag { left: 8px; border-radius: 14px; padding: 6px 10px; }
+.ensx.is-phone .ensx-tag b { font-size: 12.5px; }
+.ensx.is-phone .ensx-tag small { font-size: 11px; }
+.ensx-wait-map { position: absolute; left: 10px; top: 66px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 620;
+  background: var(--md-plate); border: 1px solid var(--md-stroke); color: var(--md-muted); pointer-events: none; max-width: calc(100% - 80px); }
+.ensx.is-phone .ensx-wait-map { left: 8px; }
+.ensx-mkey { position: absolute; left: 10px; bottom: 10px; width: min(250px, 55%); padding: 7px 10px 6px; border-radius: 10px; background: var(--md-plate); border: 1px solid var(--md-stroke); pointer-events: none; }
+.ensx.is-phone .ensx-mkey { left: 8px; border-radius: 14px; width: min(220px, 58%); }
+.ensx-mkey b { display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+.ensx-mkey i { display: block; height: 8px; border-radius: 4px; }
+.ensx-mkey div { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--md-muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.ensx-zoom { position: absolute; right: 0; top: 50%; transform: translateY(-50%); padding: 6px 5px; display: flex; flex-direction: column; gap: 3px;
+  border-radius: 10px 0 0 10px; border: 1px solid var(--md-line); border-right: none; }
+.ensx-pop { position: absolute; z-index: 4; width: 330px; max-height: calc(100% - 20px); overflow-y: auto; border-radius: 14px; padding: 12px 14px 14px; box-sizing: border-box; }
 
-/* the foot: the timeline and its time */
-.ens-foot { display: flex; align-items: center; gap: 12px; background: var(--md-plate); border: 1px solid var(--md-stroke); border-radius: 10px; padding: 4px 12px; }
-.is-phone .ens-foot { border-radius: 18px; padding: 4px 10px; gap: 8px; }
-.ens-when { flex: none; font-size: 13px; font-weight: 720; font-variant-numeric: tabular-nums; min-width: 118px; }
-.ens-when small { display: block; font-size: 11px; font-weight: 500; color: var(--md-muted); }
-.is-phone .ens-when { min-width: 92px; font-size: 12.5px; }
-.is-phone .ens-when small { font-size: 10.5px; }
+/* the panel beside the map */
+.ensx-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--md-line); }
+.ensx-side-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px 8px; border-bottom: 1px solid var(--md-line); }
+.ensx-side-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: grid; gap: 10px; align-content: start; scrollbar-width: thin; grid-template-columns: minmax(0, 1fr); }
+.ensx-stack { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 
-/* the Lows and Highs: chips on a phone's map, a list in the side panel */
-.ens-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 1px; flex: none; }
-.ens-chips::-webkit-scrollbar { display: none; }
-.ens-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 5px; border-radius: 999px; border: 1px solid var(--md-stroke); background: var(--md-plate);
-  color: var(--md-ink); font: 650 12.5px -apple-system, BlinkMacSystemFont, Inter, sans-serif; cursor: pointer; white-space: nowrap; }
-.ens-chip.is-on { background: var(--md-on); color: var(--md-on-ink); border-color: transparent; }
-.ens-chip.is-off { opacity: 0.55; }
-.ens-lh { width: 22px; height: 22px; border-radius: 99px; display: inline-grid; place-items: center; font: 800 12px/1 -apple-system, sans-serif; color: #fff; flex: none; }
+/* the foot: the time */
+.ensx-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; padding: 6px 14px; border-top: 1px solid var(--md-line); min-width: 0; }
+
+/* buttons */
+.ensx-ib { border: none; cursor: pointer; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0; padding: 0;
+  color: var(--md-sub); background: transparent; }
+.ensx-ib:hover { background: var(--md-hover); }
+.ensx-ib.is-round { width: 34px; height: 34px; border-radius: 999px; background: var(--md-track); }
+.ensx-icon { border: none; cursor: pointer; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0; padding: 0; color: var(--md-sub); background: transparent; }
+.ensx-icon:hover { background: var(--md-hover); }
+.ensx-icon.is-on { color: var(--md-accent); background: var(--md-accent-soft, var(--md-track)); }
+.is-phone .ensx-icon, .ensx-sheet .ensx-icon { border-radius: 999px; }
+.ensx-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--md-stroke); background: var(--md-track); color: var(--md-ink);
+  font: 650 12.5px Inter, -apple-system, sans-serif; cursor: pointer; white-space: nowrap; }
+.ensx-btn:hover:not(:disabled) { background: var(--md-hover); }
+.ensx-btn:disabled { opacity: 0.45; cursor: default; }
+.ensx-btn.is-sq { width: 32px; padding: 0; justify-content: center; }
+.is-phone .ensx-btn, .ensx-sheet .ensx-btn { border-radius: 999px; height: 36px; padding: 0 14px; }
+.ensx-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.ensx-seg { display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--md-track); margin-top: 9px; }
+.ensx-seg button { flex: 1 1 auto; min-width: 0; border: 0; cursor: pointer; padding: 6px 9px; border-radius: 7px; font: 650 12.5px Inter, -apple-system, sans-serif; color: var(--md-muted); background: transparent;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.ensx-seg button:hover { color: var(--md-ink); }
+.ensx-seg button.is-on { background: var(--md-plate); color: var(--md-ink); box-shadow: 0 1px 4px rgba(11, 26, 49, 0.14); }
+.ensx-seg.is-panel { flex: 1; margin: 0; min-width: 0; }
+.ensx-seg.is-small { margin: 0; display: inline-flex; }
+.ensx-seg.is-small button { padding: 5px 9px; font-size: 12px; }
+.is-phone .ensx-seg, .ensx-sheet .ensx-seg { border-radius: 999px; }
+.is-phone .ensx-seg button, .ensx-sheet .ensx-seg button { border-radius: 999px; padding: 7px 10px; }
+
+/* the top bar's Layer field: the page's own, its list a hidden select over it */
+.ensx-layer { cursor: pointer; }
+.ensx-layer select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; appearance: none; -webkit-appearance: none; border: 0; }
+.ensx-layer select option { color: #111; }
+.ensx-layer:focus-within { outline: 2px solid var(--md-accent); outline-offset: 2px; }
+
+/* a phone's chip in the page's top capsule */
+.ensx-chip { all: unset; box-sizing: border-box; flex: 1; min-width: 0; height: 42px; padding: 5px 12px 5px 5px; display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer;
+  border-radius: 999px; background: var(--md-track); }
+.ensx-chip b { display: block; font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--md-ink); }
+.ensx-chip small { display: block; font-size: 11px; font-weight: 600; color: var(--md-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* a phone's panels */
+.ensx-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 45; border-radius: 22px 22px 0 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom, 0px); color: var(--md-ink);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; }
+.ensx-sheet-head { padding: 8px 14px; touch-action: none; cursor: grab; flex-shrink: 0; }
+.ensx-sheet-head > i { display: block; width: 40px; height: 5px; border-radius: 5px; background: var(--md-stroke); margin: 0 auto 10px; }
+.ensx-sheet-head > div { display: flex; align-items: center; gap: 8px; }
+.ensx-sheet-head span { flex: 1; font-size: 15px; font-weight: 800; }
+.ensx-sheet-head .ensx-ib { border-radius: 999px; background: var(--md-track); }
+.ensx-sheet-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 2px 14px 22px; }
+.ensx-sheet .ens-card { padding: 12px; border-radius: 18px; }
+.ensx-choose { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
+.ensx-list { display: grid; gap: 6px; }
+.ensx-list button { all: unset; box-sizing: border-box; cursor: pointer; padding: 10px 14px; border-radius: 14px; background: var(--md-track); }
+.ensx-list button b { display: block; font-size: 14.5px; font-weight: 760; }
+.ensx-list button small { display: block; font-size: 12px; color: var(--md-muted); margin-top: 1px; }
+.ensx-list button.is-on { background: var(--md-on); color: var(--md-on-ink); }
+.ensx-list button.is-on small { color: inherit; opacity: 0.78; }
+.ensx-layers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ensx-layers button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 5px; border-radius: 999px; background: var(--md-track);
+  font-size: 12.5px; font-weight: 650; line-height: 1.2; min-width: 0; }
+.ensx-layers button .mdb-badge { width: 28px; height: 28px; }
+.ensx-layers button .mdb-badge img { width: 24px; height: 24px; }
+.ensx-layers button.is-on { background: var(--md-on); color: var(--md-on-ink); }
+.ensx-line { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; font-weight: 650; color: var(--md-sub); }
+.ensx-line > span { flex: none; min-width: 84px; }
+.ensx-line select { flex: 1; min-width: 0; height: 36px; border-radius: 10px; border: 1px solid var(--md-stroke); background: var(--md-track); color: var(--md-ink); font: 650 13px Inter, sans-serif; padding: 0 9px; }
+.ensx-line select option { color: #111; background: #fff; }
+.is-phone .ensx-line select, .ensx-sheet .ensx-line select { border-radius: 999px; padding: 0 12px; }
+.ensx-row-c { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ensx-row-c select { flex: 1; }
+
+/* Map: switches */
+.ensx-set { display: grid; gap: 4px; }
+.ensx-sub { font-size: 10.5px; font-weight: 720; letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-muted); margin: 10px 0 5px; }
+.ensx-set .ensx-sub:first-child { margin-top: 2px; }
+.ensx-row { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 8px 8px; border-radius: 10px; }
+.ensx-row:hover { background: var(--md-hover); }
+.ensx-row > span { flex: 1; min-width: 0; }
+.ensx-row b { display: block; font-size: 13px; font-weight: 700; }
+.ensx-row small { display: block; font-size: 11.5px; color: var(--md-muted); margin-top: 1px; }
+.ensx-switch { width: 34px; height: 20px; border-radius: 999px; flex-shrink: 0; position: relative; background: var(--md-track); box-shadow: inset 0 0 0 1px var(--md-stroke); transition: background 0.18s; }
+.ensx-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: left 0.18s; }
+.ensx-row.is-on .ensx-switch { background: var(--md-accent); box-shadow: none; }
+.ensx-row.is-on .ensx-switch::after { left: 16px; }
+
+/* cards */
+.ens-card { background: var(--md-plate); border: 1px solid var(--md-stroke); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.is-phone .ens-card { border-radius: 18px; padding: 12px; }
+.ens-card h3 { margin: 0; font-size: 14.5px; font-weight: 780; letter-spacing: -0.01em; }
+.ens-card p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--md-muted); }
+.ensx-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.ensx-head h3 { flex: 1; min-width: 0; }
+.ensx-badge { width: 28px !important; height: 28px !important; }
+.ensx-badge img { width: 24px !important; height: 24px !important; }
+.ensx-wait { display: flex; align-items: center; gap: 7px; margin-top: 10px !important; }
+.ensx-fine { font-size: 11.5px !important; color: var(--md-faint, var(--md-muted)) !important; margin-top: 8px !important; }
+.ensx-graph { margin-top: 10px; position: relative; }
+.ensx-graph canvas { display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.ensx-thr { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.ensx-num { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; background: var(--md-track); }
+.ensx-num button { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--md-ink); cursor: pointer; display: grid; place-items: center; }
+.ensx-num button:hover { background: var(--md-hover); }
+.ensx-num b { min-width: 72px; text-align: center; font-size: 13px; font-weight: 720; font-variant-numeric: tabular-nums; }
+.is-phone .ensx-num, .ensx-sheet .ensx-num { border-radius: 999px; }
+.is-phone .ensx-num button, .ensx-sheet .ensx-num button { border-radius: 999px; }
+.ensx-key { display: inline-block; width: 20px; height: 2px; border-radius: 2px; flex: none; }
+.ensx-key.is-band { height: 10px; background: linear-gradient(180deg, var(--md-accent-soft, rgba(10, 111, 219, 0.15)), var(--md-accent-soft, rgba(10, 111, 219, 0.3))); opacity: 0.9;
+  box-shadow: inset 0 0 0 3px rgba(10, 111, 219, 0.12); }
+.ensx-key.is-dash { height: 0; border-top: 2px dashed var(--md-ink); border-radius: 0; }
+.ensx-trends { display: grid; gap: 4px; margin-top: 6px; }
+.ensx-trends div { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--md-sub); }
+.ensx-trends i { width: 14px; height: 4px; border-radius: 2px; flex: none; }
+.ensx-trends span { flex: 1; min-width: 0; }
+.ensx-trends b { font-variant-numeric: tabular-nums; color: var(--md-ink); min-width: 36px; text-align: right; }
+
+/* downloads */
+.ensx-save { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.ensx-save-busy { position: relative; flex: 1; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 4px 0 10px; border-radius: 9px; background: var(--md-track); font-size: 12.5px; font-weight: 620;
+  overflow: hidden; }
+.ensx-save-busy span { flex: 1; min-width: 0; }
+.ensx-save-busy > i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--md-accent); transition: width 0.2s; }
+.ensx-save-note { flex-basis: 100%; font-size: 11.5px; color: var(--md-muted); line-height: 1.4; }
+
+/* the weather patterns */
+.ensx-top { display: flex; align-items: center; gap: 11px; margin-top: 12px; }
+.ensx-top > i { width: 14px; align-self: stretch; border-radius: 4px; flex: none; }
+.ensx-top small { display: block; font-size: 10.5px; font-weight: 720; letter-spacing: 0.08em; text-transform: uppercase; color: var(--md-muted); }
+.ensx-top b { display: block; font-size: 19px; font-weight: 780; letter-spacing: -0.015em; margin-top: 2px; }
+.ensx-top span { display: block; font-size: 12.5px; font-weight: 600; color: var(--md-sub); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.ensx-top + .ensx-graph canvas { border-radius: 8px; cursor: default; }
+.ensx-anom { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 11px; color: var(--md-muted); }
+.ensx-anom i { flex: 1; height: 7px; border-radius: 4px; }
+.ensx-also { font-weight: 600; color: var(--md-sub) !important; }
+.ensx-keys { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.ensx-keys button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: var(--md-track); color: var(--md-ink); border-radius: 999px; padding: 4px 9px 4px 7px;
+  font: 620 12px Inter, -apple-system, sans-serif; cursor: pointer; }
+.ensx-keys button:disabled { cursor: default; opacity: 0.7; }
+.ensx-keys button.is-on { border-color: var(--md-ink); }
+.ensx-keys button i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.ensx-keys button b { font-weight: 720; color: var(--md-muted); font-variant-numeric: tabular-nums; }
+.ensx-reg h4 { display: flex; align-items: center; gap: 7px; }
+.ensx-reg h4 i { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+.ensx-reg p + p { margin-top: 3px !important; }
+
+/* the Lows and Highs list, each member's pressure, the graphs' words */
+.ens-lh { width: 22px; height: 22px; border-radius: 99px; display: inline-grid; place-items: center; font: 800 12px/1 -apple-system, sans-serif; font-style: normal; color: #fff; flex: none; }
 .ens-lh.is-L { background: #d63b3b; }
 .ens-lh.is-H { background: #2f6fe0; }
 .ens-list { display: grid; gap: 4px; margin-top: 10px; }
 .ens-sys { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 9px; align-items: center; text-align: left; padding: 7px 9px; border-radius: 8px; border: 0; cursor: pointer;
   background: var(--md-track); color: var(--md-ink); font: inherit; }
+.is-phone .ens-sys, .ensx-sheet .ens-sys { border-radius: 12px; }
 .ens-sys:hover { background: var(--md-hover); }
 .ens-sys.is-on { background: var(--md-on); color: var(--md-on-ink); }
 .ens-sys.is-off { opacity: 0.6; }
 .ens-sys b { display: block; font-size: 13px; font-weight: 720; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ens-sys span { display: block; font-size: 11.5px; opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ens-sys span { display: block; font-size: 11.5px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ens-sys span span { opacity: 0.85; }
 .ens-sys em { font-style: normal; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0.85; }
-
-/* every member's pressure at the time on show */
 .ens-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 4px; margin-top: 10px; }
 .ens-cell { border: 0; border-radius: 7px; padding: 4px 6px; cursor: pointer; text-align: left; background: var(--md-track); color: var(--md-ink); font: inherit; border-left: 3px solid transparent; }
 .ens-cell.is-on { background: var(--md-on); color: var(--md-on-ink); }
 .ens-cell.is-none { opacity: 0.38; }
 .ens-cell small { display: block; font-size: 10px; opacity: 0.7; white-space: nowrap; }
 .ens-cell b { font-size: 12.5px; font-weight: 720; font-variant-numeric: tabular-nums; }
-
-/* graphs */
-.ens-plot { display: block; width: 100%; height: auto; margin-top: 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
 .ens-read { min-height: 34px; margin-top: 6px; font-size: 12px; line-height: 1.4; color: var(--md-sub); font-variant-numeric: tabular-nums; }
-.ens-read b { color: var(--md-ink); }
 .ens-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 11.5px; color: var(--md-muted); }
 .ens-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ens-places { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
-.ens-places button { border: 1px solid var(--md-stroke); background: var(--md-track); color: var(--md-ink); border-radius: 999px; padding: 4px 10px; font: 600 12px -apple-system, BlinkMacSystemFont, Inter, sans-serif; cursor: pointer; }
+.ens-places button { display: inline-flex; align-items: center; white-space: nowrap; border: 1px solid var(--md-stroke); background: var(--md-track); color: var(--md-ink); border-radius: 999px; padding: 4px 10px; font: 600 12px Inter, -apple-system, sans-serif; cursor: pointer; }
+.ens-places button:hover { background: var(--md-hover); }
 .ens-places button.is-on { background: var(--md-on); color: var(--md-on-ink); border-color: transparent; }
 .ens-info { font-size: 12.5px; line-height: 1.5; color: var(--md-sub); }
 .ens-info h4 { margin: 10px 0 2px; font-size: 12.5px; font-weight: 760; color: var(--md-ink); }
-.ens-info h4:first-child { margin-top: 0; }
 .ens-info p { margin: 0; color: var(--md-sub); font-size: 12.5px; }
+
+/* a tablet: a narrower panel; its choices in one chip (EnsembleView `narrow`) */
+@media (max-width: 1179px) {
+  .ensx { grid-template-columns: minmax(0, 1fr) 340px; }
+  .ensx-seg.is-panel svg { display: none; }
+  .ensx-seg.is-panel button { padding: 6px 6px; font-size: 12px; }
+}

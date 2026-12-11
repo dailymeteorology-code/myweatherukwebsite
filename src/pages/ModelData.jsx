@@ -741,6 +741,7 @@ export default function ModelData() {
   /* 9 Dec 2026: Ensemble, every member of an ensemble on its own map with its own controls (components/modeldata/EnsembleView).
      Like Long range it lies over the forecast map, whose own bars and cards step aside (isLong). */
   const isEns = mode === 'ens';
+  const [ensHead, setEnsHead] = useState(null);   // the Ensemble view's choices go into the top bar (EnsembleView.jsx)
   const isLong = mode === 'long' || isEns;          // Long range: the polar vortex and the MJO, as charts over the map (components/modeldata/LongRange)
   const obsItem = OBS[obsKey];
   const [liveKey, setLiveKey] = useState(LIVE[link?.l] ? link.l : LIVE[prefs.liveKey] ? prefs.liveKey : 'radar');
@@ -3804,9 +3805,9 @@ export default function ModelData() {
       })()}
 
       {/* top bar */}
-      <div ref={topRef} style={flat ? { ...T.strip, position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, padding: '0 12px', borderBottom: `1px solid ${T.line}`,
+      <div ref={topRef} style={flat ? { ...T.strip, position: 'absolute', top: 0, left: 0, right: 0, zIndex: isEns ? 6 : 2, padding: '0 12px', borderBottom: `1px solid ${T.line}`,
         display: 'flex', flexWrap: 'wrap', columnGap: 6, rowGap: 0, alignItems: 'center' }
-        : { position: 'absolute', top: phone ? 'calc(env(safe-area-inset-top, 0px) + 8px)' : 10, left: phone ? 8 : 10, right: phone ? 8 : 10,
+        : { position: 'absolute', top: phone ? 'calc(env(safe-area-inset-top, 0px) + 8px)' : 10, left: phone ? 8 : 10, right: phone ? 8 : 10, zIndex: isEns ? 6 : undefined,
         display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', pointerEvents: 'none' }}>
         {layout === 'desktop' ? (
           <>
@@ -3814,6 +3815,7 @@ export default function ModelData() {
               {cat ? (
                 <>
                   {modeSeg}
+                  {isEns && <div ref={setEnsHead} style={{ display: 'contents' }} />}
                   {flat && !isLong && <span className="md-sep" aria-hidden="true" />}
                   {!isLong && (isObs
                     ? statusField('Archive', chipSub)
@@ -3837,6 +3839,7 @@ export default function ModelData() {
         ) : (
           <div style={{ ...pill, padding: flat ? '5px 0' : phone ? 4 : 5, display: 'flex', alignItems: 'center', gap: phone ? 6 : 6, pointerEvents: 'auto', flex: 1, minWidth: 0 }}>
             {phone ? modeBtn : modeSeg}
+            {isEns && <div ref={setEnsHead} style={{ display: 'contents' }} />}
             {!isLong && dataChip}
             {!phone && !isLong && compareBtn}
             {!phone && !isLong && layersBtn}
@@ -3989,7 +3992,8 @@ export default function ModelData() {
 
       {/* Long range: the polar vortex and the MJO, over the map */}
       {isLong && !isEns && <LongRange t={T} phone={phone} onMap={showVortex} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
-      {isEns && <EnsembleView t={T} phone={phone} cat={cat} mapStyle={style} active={sectionActive} style={{ position: 'absolute', left: phone ? 8 : 10, right: phone ? 8 : 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 8px)' : 10, zIndex: 5 }} />}
+      {isEns && <EnsembleView t={T} phone={phone} cat={cat} mapStyle={style} active={sectionActive} headSlot={ensHead} top={topH}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: phone ? 0 : topH - 8, zIndex: 5 }} />}
 
       {/* desktop: the export card above the timeline */}
       {layout === 'desktop' && exp.open && card('Download', null, () => setExp((e) => ({ ...e, open: false })), exportBody, { right: 10, bottom: botH, width: 'min(380px, calc(100% - 20px))' })}

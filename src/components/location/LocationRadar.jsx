@@ -37,7 +37,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { Pause, Play, Zap, Maximize2, Minimize2, List } from 'lucide-react';
+import { Pause, Play, Zap, Maximize2, Minimize2, List, Palette, Check } from 'lucide-react';
 import {
   laeaInverse, mercHeight, paintRadarCrop, parseRadarCrop, radarBox, radarCropMapping, radarStamp, UK_RADAR_VIEW,
 } from '@/lib/ukRadar';
@@ -89,6 +89,18 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     try { const v = localStorage.getItem('mwuk-radar-key'); if (v != null) return v === '1'; } catch { /* no storage */ }
     return typeof window !== 'undefined' && window.innerWidth >= 700;
   });
+  /* what the colours show, in a small menu behind one button (10 Dec 2026, the user: the two buttons side by side
+     "take up too much space") */
+  const [modeOpen, setModeOpen] = useState(false);
+  const modeRef = useRef(null);
+  useEffect(() => {
+    if (!modeOpen) return undefined;
+    const away = (e) => { if (!modeRef.current?.contains(e.target)) setModeOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setModeOpen(false); } };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true); };
+  }, [modeOpen]);
   const toggleKey = () => setKeyOpen((k) => { try { localStorage.setItem('mwuk-radar-key', k ? '0' : '1'); } catch { /* no storage */ } return !k; });
   const [frames, setFrames] = useState([]);
   const [idx, setIdx] = useState(0);
@@ -347,7 +359,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               {hhmm(Date.parse(f.valid))}
             </div>
           )}
-          {/* the buttons, down the right: lightning, the key, the whole screen */}
+          {/* the buttons, down the right: lightning, the key, the colours, the whole screen */}
           <div className="lw-radar-tools">
             <button type="button" className={`lw-radar-btn is-round${bolts ? ' is-on' : ''}`} onClick={() => setBolts((b) => !b)} aria-pressed={bolts}
               aria-label={bolts ? 'Hide lightning strikes' : 'Show lightning strikes of the last three hours'} title="Lightning strikes in the last three hours">
@@ -357,6 +369,27 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
             <button type="button" className={`lw-radar-btn is-round${keyOpen ? ' is-lit' : ''}`} onClick={toggleKey} aria-pressed={keyOpen} aria-label={keyOpen ? 'Hide the key' : 'Show the key'} title="Key">
               <List size={17} />
             </button>
+            <div className="lw-radar-modewrap" ref={modeRef}>
+              <button type="button" className={`lw-radar-btn is-round${modeOpen ? ' is-lit' : ''}`} onClick={() => setModeOpen((o) => !o)}
+                aria-haspopup="menu" aria-expanded={modeOpen} aria-label="Radar colours" title="Radar colours">
+                <Palette size={16} />
+              </button>
+              {modeOpen && (
+                <div className="lw-radar-menu" role="menu" aria-label="Radar colours">
+                  <b>Radar colours</b>
+                  {[['type', 'Rain, sleet & snow', 'Each kind in its own colour'], ['rate', 'Rain rate', 'How heavy, whatever is falling']].map(([v, name, say]) => {
+                    const on = v === 'rate' ? rateOnly : !rateOnly;
+                    return (
+                      <button key={v} type="button" role="menuitemradio" aria-checked={on} className={on ? 'is-on' : ''}
+                        onClick={() => { setPref('radar', v); setModeOpen(false); }}>
+                        <span><strong>{name}</strong><small>{say}</small></span>
+                        {on && <Check size={15} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <button type="button" className="lw-radar-btn is-round" onClick={() => setFull((x) => !x)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'}>
               {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
@@ -374,11 +407,6 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               {bolts && <span className="lw-kind"><i style={{ background: bar(AGE.map(([, c]) => c)) }} /><b>Lightning</b></span>}
             </div>
           )}
-          {/* what the colours show: the two choices side by side, the one in use lit */}
-          <div className="lw-radar-mode" role="group" aria-label="What the radar's colours show">
-            <button type="button" aria-pressed={!rateOnly} onClick={() => setPref('radar', 'type')}>Rain, sleet &amp; snow</button>
-            <button type="button" aria-pressed={rateOnly} onClick={() => setPref('radar', 'rate')}>Rain rate</button>
-          </div>
           {/* the timeline, floating along the foot of the map */}
           <div className="lw-radar-dock">
             <button type="button" className="lw-radar-btn is-round" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause radar' : 'Play radar'} disabled={frames.length < 2}>
