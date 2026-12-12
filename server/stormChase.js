@@ -12,7 +12,10 @@
      GET /api/chase/route?from=lat,lon&to=lat,lon[&heading=deg]
                                                     TomTom Calculate Route (Routing API v1) with live traffic:
                                                     the line, the time and delay, en-GB turn instructions and the
-                                                    traffic sections (queues, roadworks, closures) on the way
+                                                    traffic sections (queues, roadworks, closures) on the way;
+                                                    since 12 Dec 2026 up to three routes (routes[], the fastest
+                                                    first, also as `route`), with lane guidance and motorway
+                                                    sections, still one call against the allowance
      GET /api/chase/traffic/{z}/{x}/{y}.png[?dark=1] TomTom Traffic Flow raster tiles (v4, relative0 styles)
      GET /api/chase/incidents?bbox=w,s,e,n           TomTom Traffic Incident Details (v5) in a box near the route
 
@@ -123,8 +126,14 @@ function dailyBudget(file, limits, now) {
 /* ── TomTom requests, exactly as their documentation gives them ─────────── */
 
 /** Calculate Route (Routing API, TomTom Maps, version 1): car, fastest, live traffic, en-GB text instructions,
-    the full line, the traffic sections, and the travel time with and without traffic. */
-export function routeUrl(key, from, to, heading = null) {
+    the full line, the traffic sections, and the travel time with and without traffic.
+    12 Dec 2026 (the user: "make it so the person can choose between 3 routes"): up to two alternatives in the
+    same request (maxAlternatives=2, still one call against the allowance), and the lane guidance and motorway
+    sections for the junction view and the motorway camera (sectionType given once per kind, as TomTom takes a
+    list). `extras: false` asks for exactly the 10 Dec request (traffic sections only), the fallback if TomTom
+    ever refuses the extra section types. */
+export const ROUTE_ALTERNATIVES = 2;
+export function routeUrl(key, from, to, heading = null, { extras = true, alternatives = ROUTE_ALTERNATIVES } = {}) {
   const q = new URLSearchParams({
     key,
     traffic: 'true',
@@ -136,8 +145,9 @@ export function routeUrl(key, from, to, heading = null) {
     language: 'en-GB',
     computeTravelTimeFor: 'all',
     sectionType: 'traffic',
-    maxAlternatives: '0',
+    maxAlternatives: String(alternatives),
   });
+  if (extras) { q.append('sectionType', 'lanes'); q.append('sectionType', 'motorway'); }
   if (Number.isInteger(heading)) q.set('vehicleHeading', String(heading));
   const f = (p) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
   return `${TOMTOM}/routing/1/calculateRoute/${f(from)}:${f(to)}/json?${q}`;
@@ -168,33 +178,51 @@ export function incidentsUrl(key, box) {
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 const CATEGORY = { JAM: 'queue', ROAD_WORK: 'roadworks', ROAD_CLOSURE: 'closure', OTHER: 'other' };
 
-/** One Calculate Route answer -> what the page needs (or null when it has no route). */
-export function compactRoute(j) {
-  const r = j?.routes?.[0];
+const LANE_DIRS = new Set(['STRAIGHT', 'SLIGHT_RIGHT', 'RIGHT', 'SHARP_RIGHT', 'RIGHT_U_TURN', 'SLIGHT_LEFT', 'LEFT', 'SHARP_LEFT', 'LEFT_U_TURN']);
+
+/** One route of a Calculate Route answer -> what the page needs (or null when it has no line). The repeated
+    points TomTom sometimes sends are dropped, and every index into the line (instructions, sections) is moved
+    to match, so a section still starts and ends where TomTom put it. */
+export function compactOneRoute(r) {
   if (!r) return null;
   const points = [];
+  const at = [];                                    // TomTom's point index -> ours
   for (const leg of r.legs || []) {
     for (const p of leg.points || []) {
       const q = [r5(p.latitude), r5(p.longitude)];
       const last = points[points.length - 1];
       if (!last || last[0] !== q[0] || last[1] !== q[1]) points.push(q);
+      at.push(points.length - 1);
     }
   }
   if (points.length < 2) return null;
+  const ix = (i) => (Number.isInteger(i) && i >= 0 ? at[Math.min(i, at.length - 1)] : null);
   const s = r.summary || {};
-  const traffic = (r.sections || []).filter((x) => x.sectionType === 'TRAFFIC').map((x) => ({
-    from: x.startPointIndex,
-    to: x.endPointIndex,
+  const sections = r.sections || [];
+  const traffic = sections.filter((x) => x.sectionType === 'TRAFFIC').map((x) => ({
+    from: ix(x.startPointIndex),
+    to: ix(x.endPointIndex),
     kind: CATEGORY[x.simpleCategory] || 'other',
     delayS: Math.max(0, Math.round(x.delayInSeconds || 0)),
     magnitude: Number.isInteger(x.magnitudeOfDelay) ? x.magnitudeOfDelay : 0,
     speedKmh: Number.isFinite(x.effectiveSpeedInKmh) ? x.effectiveSpeedInKmh : null,
-  }));
+  })).filter((x) => x.from != null && x.to != null);
+  /* lane guidance: each lane's arrows, and the ones to be in (follow) */
+  const lanes = sections.filter((x) => x.sectionType === 'LANES' && Array.isArray(x.lanes) && x.lanes.length).map((x) => ({
+    from: ix(x.startPointIndex),
+    to: ix(x.endPointIndex),
+    lanes: x.lanes.slice(0, 12).map((l) => ({
+      dirs: (Array.isArray(l?.directions) ? l.directions : []).filter((d) => LANE_DIRS.has(d)),
+      follow: LANE_DIRS.has(l?.follow) ? l.follow : null,
+    })),
+  })).filter((x) => x.from != null && x.to != null);
+  const motorway = sections.filter((x) => x.sectionType === 'MOTORWAY').map((x) => ({ from: ix(x.startPointIndex), to: ix(x.endPointIndex) }))
+    .filter((x) => x.from != null && x.to != null);
   const instructions = (r.guidance?.instructions || []).map((x) => ({
     offsetM: Math.round(x.routeOffsetInMeters || 0),
     timeS: Math.round(x.travelTimeInSeconds || 0),
     at: x.point ? [r5(x.point.latitude), r5(x.point.longitude)] : null,
-    index: Number.isInteger(x.pointIndex) ? x.pointIndex : null,
+    index: ix(x.pointIndex),
     type: x.instructionType || null,
     maneuver: x.maneuver || null,
     message: String(x.message || '').replace(/<[^>]+>/g, '').trim(),
@@ -204,6 +232,8 @@ export function compactRoute(j) {
     roundaboutExit: x.roundaboutExitNumber || null,
     signpost: x.signpostText || null,
     side: x.drivingSide || null,
+    junction: x.junctionType || null,
+    angle: Number.isFinite(x.turnAngleInDecimalDegrees) ? x.turnAngleInDecimalDegrees : null,
   }));
   return {
     points,
@@ -214,8 +244,19 @@ export function compactRoute(j) {
     departure: s.departureTime || null,
     arrival: s.arrivalTime || null,
     traffic,
+    lanes,
+    motorway,
     instructions,
   };
+}
+
+/** One Calculate Route answer -> its first route, as the page needs it (or null). */
+export const compactRoute = (j, i = 0) => compactOneRoute(j?.routes?.[i]);
+
+/** One Calculate Route answer -> all its routes (the fastest first, then up to two alternatives), each compact;
+    an alternative TomTom sends with no line is left out. */
+export function compactRoutes(j) {
+  return (Array.isArray(j?.routes) ? j.routes : []).slice(0, 1 + ROUTE_ALTERNATIVES).map(compactOneRoute).filter(Boolean);
 }
 
 const ICON = { 0: 'Unknown', 1: 'Accident', 2: 'Fog', 3: 'Dangerous conditions', 4: 'Rain', 5: 'Ice', 6: 'Queue', 7: 'Lane closed', 8: 'Road closed', 9: 'Roadworks', 10: 'Wind', 11: 'Flooding', 14: 'Broken-down vehicle' };
@@ -275,6 +316,9 @@ export function snapBox(s) {
 
 /* ── the routes ─────────────────────────────────────────────────────────── */
 
+/* TomTom's 400s that are answers about the places (no road there, no way through), not about the request */
+const ROUTE_ANSWERS = new Set(['MAP_MATCHING_FAILURE', 'NO_ROUTE_FOUND', 'CANNOT_RESTORE_BASEROUTE', 'BAD_INPUT_ROUTE_TOO_LONG']);
+
 const intEnv = (env, k, d) => { const v = Number(env[k]); return Number.isFinite(v) && v >= 0 ? Math.floor(v) : d; };
 
 /** The Storm chase routes on an Express router. Options (tests): env, fetchImpl, now, budgetFile. */
@@ -293,6 +337,7 @@ export function createStormChase({ env = process.env, fetchImpl = (...a) => fetc
   const routes = ttlCache(400), tiles = ttlCache(3000), incidents = ttlCache(300);
   const inflight = new Map();
   let warned = 0;
+  let extrasRefused = false;          // TomTom once refused the lane / motorway sections: asked without them since
   /* one call to TomTom at a time for the same thing; anything that goes wrong is told without the key */
   const once = (k, job) => {
     if (!inflight.has(k)) inflight.set(k, job().finally(() => inflight.delete(k)));
@@ -345,15 +390,25 @@ export function createStormChase({ env = process.env, fetchImpl = (...a) => fetc
     try {
       const out = await once(`r|${ck}`, async () => {
         if (!budget.take('route')) return { spent: true };
-        const r = await call(routeUrl(key, from, to, heading), 'application/json');
-        const j = await r.json().catch(() => null);
+        let r = await call(routeUrl(key, from, to, heading, { extras: !extrasRefused }), 'application/json');
+        let j = await r.json().catch(() => null);
+        /* TomTom refusing the request itself (400, not a place it cannot route): asked once more exactly as on
+           10 Dec (traffic sections only), and the extras left off from then on, so directions never stop
+           working for the sake of the lane arrows */
+        if (r.status === 400 && !extrasRefused && !ROUTE_ANSWERS.has(j?.detailedError?.code || j?.error?.code || '') && budget.take('route')) {
+          extrasRefused = true;
+          note('route', 'TomTom refused the lane and motorway sections; asking without them from now on');
+          r = await call(routeUrl(key, from, to, heading, { extras: false }), 'application/json');
+          j = await r.json().catch(() => null);
+        }
         if (!r.ok) {
           const code = j?.detailedError?.code || j?.error?.code || '';
           return { status: r.status, code };
         }
-        const route = compactRoute(j);
-        if (!route) return { status: 404, code: 'NO_ROUTE_FOUND' };
-        const body = { route, fetchedAt: new Date(now()).toISOString(), attribution: ATTRIBUTION };
+        const all = compactRoutes(j);
+        if (!all.length) return { status: 404, code: 'NO_ROUTE_FOUND' };
+        /* `route` (the fastest) stays for pages loaded before the alternatives came in */
+        const body = { route: all[0], routes: all, fetchedAt: new Date(now()).toISOString(), attribution: ATTRIBUTION };
         routes.set(ck, body, 45e3, now());
         return { body };
       });

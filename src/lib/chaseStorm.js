@@ -289,3 +289,12 @@ export function assess({ scan, motion, strikes = [], me, ahead = null, now = Dat
 
 /** "Heavy rain" / "Heavy snow" / "Freezing rain" */
 export const heavyWord = (kind) => (kind === 3 ? 'Freezing rain' : `Heavy ${KIND_WORD[kind] || 'rain'}`);
+
+/** The most serious storm on a route as assess() found it (its .route), for a route card (12 Dec 2026, the
+    routes to choose from): { k: 'hail' | 'heavy' | 'ltg', text, inS } or null when the radar sees none. */
+export function routeRisk(rt) {
+  if (rt?.hail) return { k: 'hail', text: 'Possible hail', inS: rt.hail.inS };
+  if (rt?.heavy) return { k: 'heavy', text: heavyWord(rt.heavy.kind), inS: rt.heavy.inS };
+  if (rt?.lightning) return { k: 'ltg', text: 'Lightning', inS: rt.lightning.inS };
+  return null;
+}

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import {
-  createStormChase, routeUrl, flowTileUrl, incidentsUrl, compactRoute, compactIncidents, snapBox, parsePoint, redact, INCIDENT_FIELDS,
+  createStormChase, routeUrl, flowTileUrl, incidentsUrl, compactRoute, compactRoutes, compactIncidents, snapBox, parsePoint, redact, INCIDENT_FIELDS,
 } from './stormChase.js';
 
 const KEY = 'TEST-KEY-not-real-123';
@@ -82,11 +82,16 @@ test('request URLs are exactly TomTom’s documented ones', () => {
   const u = new URL(routeUrl(KEY, { lat: 51.885911, lon: -0.520912 }, { lat: 52.04, lon: -0.76 }, 274));
   assert.equal(u.origin, 'https://api.tomtom.com');
   assert.equal(u.pathname, '/routing/1/calculateRoute/51.885911,-0.520912:52.040000,-0.760000/json');
-  assert.deepEqual(Object.fromEntries(u.searchParams), {
-    key: KEY, traffic: 'true', travelMode: 'car', routeType: 'fastest', departAt: 'now', routeRepresentation: 'polyline',
-    instructionsType: 'text', language: 'en-GB', computeTravelTimeFor: 'all', sectionType: 'traffic', maxAlternatives: '0', vehicleHeading: '274',
-  });
+  assert.deepEqual([...u.searchParams], [
+    ['key', KEY], ['traffic', 'true'], ['travelMode', 'car'], ['routeType', 'fastest'], ['departAt', 'now'], ['routeRepresentation', 'polyline'],
+    ['instructionsType', 'text'], ['language', 'en-GB'], ['computeTravelTimeFor', 'all'], ['sectionType', 'traffic'], ['maxAlternatives', '2'],
+    ['sectionType', 'lanes'], ['sectionType', 'motorway'], ['vehicleHeading', '274'],
+  ]);
   assert.equal(new URL(routeUrl(KEY, { lat: 51, lon: -1 }, { lat: 52, lon: -1 })).searchParams.has('vehicleHeading'), false);
+  /* the fallback: exactly the 10 Dec request but for the alternatives */
+  const plain = new URL(routeUrl(KEY, { lat: 51, lon: -1 }, { lat: 52, lon: -1 }, null, { extras: false }));
+  assert.deepEqual(plain.searchParams.getAll('sectionType'), ['traffic']);
+  assert.equal(plain.searchParams.get('maxAlternatives'), '2');
 
   const t = new URL(flowTileUrl(KEY, 12, 2041, 1360, true));
   assert.equal(t.pathname, '/traffic/map/4/tile/flow/relative0-dark/12/2041/1360.png');
@@ -120,7 +125,13 @@ test('compact route keeps the line, times, traffic and instructions', () => {
   assert.equal(r.points.length, 5);                          // the repeated point dropped
   assert.deepEqual(r.points[0], [51.88591, -0.52091]);
   assert.equal(r.lengthM, 8123); assert.equal(r.timeS, 840); assert.equal(r.delayS, 120); assert.equal(r.noTrafficS, 700);
-  assert.deepEqual(r.traffic, [{ from: 3, to: 4, kind: 'queue', delayS: 120, magnitude: 2, speedKmh: 12 }]);
+  /* TomTom's indices moved past the dropped point (12 Dec 2026: they were left as sent, one point late after it):
+     its points 3-4 are ours 2-3, its point 4 (the arrival) ours 3 */
+  assert.deepEqual(r.traffic, [{ from: 2, to: 3, kind: 'queue', delayS: 120, magnitude: 2, speedKmh: 12 }]);
+  assert.deepEqual(r.points[r.traffic[0].from], [51.887, -0.50001]);
+  assert.equal(r.instructions[2].index, 3);
+  assert.deepEqual(r.points[r.instructions[2].index], [51.88301, -0.45012]);
+  assert.deepEqual(r.lanes, []); assert.deepEqual(r.motorway, []);
   assert.equal(r.instructions.length, 3);
   assert.equal(r.instructions[0].message, 'Leave from High Street North');   // tags taken out
   assert.equal(r.instructions[1].maneuver, 'TURN_RIGHT');
@@ -262,4 +273,97 @@ test('the day’s allowance survives a restart', async () => {
   const three = createStormChase({ env: { TOMTOM_KEY: KEY, TOMTOM_ROUTE_DAY: '5' }, fetchImpl: tt.impl, budgetFile: file, now: () => t });
   t += 86400e3;
   assert.equal(three.budget.left('route'), 5);
+});
+
+/* 12 Dec 2026: three routes in one answer, lane guidance and motorway sections (shaped as TomTom's Calculate
+   Route documents them: routes[] fastest first, sections LANES with lanes[].directions / follow, MOTORWAY) */
+const alt = (dLon, time, extra = {}) => ({
+  summary: { lengthInMeters: 9000 + dLon * 1e5, travelTimeInSeconds: time, trafficDelayInSeconds: 0, noTrafficTravelTimeInSeconds: time },
+  legs: [{ points: [
+    { latitude: 51.88591, longitude: -0.52091 }, { latitude: 51.893, longitude: -0.50 + dLon }, { latitude: 51.89, longitude: -0.45 + dLon }, { latitude: 51.87901, longitude: -0.41720 },
+  ] }],
+  sections: [{ startPointIndex: 0, endPointIndex: 3, sectionType: 'TRAVEL_MODE', travelMode: 'car' }, ...(extra.sections || [])],
+  guidance: { instructions: [
+    { routeOffsetInMeters: 0, travelTimeInSeconds: 0, pointIndex: 0, instructionType: 'LOCATION_DEPARTURE', maneuver: 'DEPART', message: 'Leave' },
+    { routeOffsetInMeters: 3000, travelTimeInSeconds: 200, pointIndex: 1, instructionType: 'TURN', maneuver: 'TAKE_EXIT', roadNumbers: ['M1', 'E13'], exitNumber: '10', signpostText: 'Luton/Airport', junctionType: 'BIFURCATION', turnAngleInDecimalDegrees: 20, message: 'Take exit 10 onto M1 toward Luton' },
+    { routeOffsetInMeters: 9000, travelTimeInSeconds: time, pointIndex: 3, instructionType: 'LOCATION_ARRIVAL', maneuver: 'ARRIVE', message: 'You have arrived' },
+  ] },
+});
+const THREE = {
+  formatVersion: '0.0.12',
+  routes: [
+    alt(0, 700, { sections: [
+      { startPointIndex: 0, endPointIndex: 1, sectionType: 'LANES', lanes: [{ directions: ['STRAIGHT'] }, { directions: ['STRAIGHT', 'SLIGHT_LEFT'], follow: 'SLIGHT_LEFT' }, { directions: ['WIBBLE'], follow: 'WIBBLE' }], laneSeparators: ['SOLID', 'LONG_DASHED', 'SOLID', 'SOLID'] },
+      { startPointIndex: 1, endPointIndex: 2, sectionType: 'MOTORWAY' },
+    ] }),
+    alt(0.01, 760),
+    alt(-0.01, 820),
+  ],
+};
+
+test('three routes: compacted in order, with lanes and motorway sections', () => {
+  const all = compactRoutes(THREE);
+  assert.equal(all.length, 3);
+  assert.deepEqual(all.map((r) => r.timeS), [700, 760, 820]);
+  assert.deepEqual(all[0].lanes, [{ from: 0, to: 1, lanes: [{ dirs: ['STRAIGHT'], follow: null }, { dirs: ['STRAIGHT', 'SLIGHT_LEFT'], follow: 'SLIGHT_LEFT' }, { dirs: [], follow: null }] }]);
+  assert.deepEqual(all[0].motorway, [{ from: 1, to: 2 }]);
+  const x = all[0].instructions[1];
+  assert.equal(x.exit, '10'); assert.equal(x.signpost, 'Luton/Airport'); assert.equal(x.junction, 'BIFURCATION'); assert.equal(x.angle, 20);
+  assert.deepEqual(x.roads, ['M1', 'E13']);
+  assert.deepEqual(all[1].lanes, []);
+  /* an alternative with no line is left out; more than three are not passed on */
+  assert.equal(compactRoutes({ routes: [THREE.routes[0], { legs: [] }, THREE.routes[1]] }).length, 2);
+  assert.equal(compactRoutes({ routes: [...THREE.routes, ...THREE.routes] }).length, 3);
+  assert.deepEqual(compactRoutes(null), []);
+});
+
+test('route: all three routes for one call against the allowance', async () => {
+  const tt = fakeTomTom({ body: THREE });
+  const s = await serve({ env: { TOMTOM_KEY: KEY }, fetchImpl: tt.impl });
+  try {
+    const a = await s.get('/api/chase/route?from=51.88591,-0.52091&to=51.87901,-0.41720');
+    assert.equal(a.status, 200);
+    assert.equal(a.body.routes.length, 3);
+    assert.deepEqual(a.body.route, a.body.routes[0]);               // the fastest, for pages loaded before
+    assert.equal(tt.calls.length, 1);
+    assert.equal(s.chase.budget.snapshot().route.used, 1);
+    const u = new URL(tt.calls[0]);
+    assert.equal(u.searchParams.get('maxAlternatives'), '2');
+    assert.deepEqual(u.searchParams.getAll('sectionType'), ['traffic', 'lanes', 'motorway']);
+    assert.ok(!JSON.stringify(a.body).includes(KEY));
+  } finally { await s.close(); }
+});
+
+test('route: a refused request is asked once more without the extras, and they stay off', async () => {
+  const calls = [];
+  const impl = async (url) => {
+    calls.push(String(url));
+    const extras = new URL(url).searchParams.getAll('sectionType').length > 1;
+    if (extras) return new Response(JSON.stringify({ formatVersion: '0.0.12', detailedError: { code: 'INVALID_REQUEST', message: 'sectionType lanes is not supported' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify(ROUTE), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const logged = [];
+  const warn = console.warn;
+  console.warn = (...a) => logged.push(a.join(' '));
+  const s = await serve({ env: { TOMTOM_KEY: KEY }, fetchImpl: impl });
+  try {
+    const a = await s.get('/api/chase/route?from=51.88591,-0.52091&to=51.87901,-0.41720');
+    assert.equal(a.status, 200);
+    assert.equal(a.body.routes.length, 1);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(new URL(calls[1]).searchParams.getAll('sectionType'), ['traffic']);
+    /* the next trip goes straight to the plain request */
+    const b = await s.get('/api/chase/route?from=51.80,-0.52&to=51.87901,-0.41720');
+    assert.equal(b.status, 200);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(new URL(calls[2]).searchParams.getAll('sectionType'), ['traffic']);
+    assert.ok(logged.every((l) => !l.includes(KEY)), logged.join('\n'));
+  } finally { console.warn = warn; await s.close(); }
+  /* a place TomTom cannot route is an answer, not a refusal: no second call */
+  const tt = fakeTomTom({ status: 400, body: { formatVersion: '0.0.12', detailedError: { code: 'MAP_MATCHING_FAILURE', message: 'Destination' } } });
+  const s2 = await serve({ env: { TOMTOM_KEY: KEY }, fetchImpl: tt.impl });
+  try {
+    assert.equal((await s2.get('/api/chase/route?from=51.88,-0.52&to=52.04,-0.76')).status, 422);
+    assert.equal(tt.calls.length, 1);
+  } finally { await s2.close(); }
 });

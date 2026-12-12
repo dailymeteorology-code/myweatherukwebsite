@@ -1,15 +1,35 @@
-/* Storm chase on the Radar (components/radar/chase/StormChase.jsx, 10 Dec 2026). Phones: the app's Liquid Glass,
-   large touch targets, big type for the next turn. Computers (768 px and wider): the classic flat look, solid
-   panels at the left. Light and dark follow the Radar (.rs.is-light). */
+/* Storm chase on the Radar (components/radar/chase/StormChase.jsx, 10 Dec 2026; the panel, routes and driving
+   camera 12 Dec 2026). Phones: the app's Liquid Glass, large touch targets, big type for the next turn.
+   Computers (768 px and wider): the classic flat look, solid panels at the left. Light and dark follow the Radar
+   (.rs.is-light). */
 .sc {
   --sc-ink: #f4f7fc; --sc-ink2: rgba(236, 241, 250, 0.72); --sc-line: rgba(255, 255, 255, 0.14);
   --sc-go: #0a84ff; --sc-red: #ff453a; --sc-amber: #ff9f0a; --sc-yellow: #ffd60a; --sc-flat: #1b2230;
+  --sc-fill: rgba(255, 255, 255, 0.1); --sc-sky: #0b1322;
   position: absolute; inset: 0; z-index: 20; pointer-events: none; color: var(--sc-ink);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, sans-serif;
 }
-.rs.is-light .sc { --sc-ink: #0b1220; --sc-ink2: rgba(15, 23, 42, 0.68); --sc-line: rgba(15, 23, 42, 0.1); --sc-go: #0a6fd6; --sc-red: #d70015; --sc-amber: #c25e00; --sc-yellow: #8a6d00; --sc-flat: #ffffff; }
+.rs.is-light .sc {
+  --sc-ink: #0b1220; --sc-ink2: rgba(15, 23, 42, 0.68); --sc-line: rgba(15, 23, 42, 0.1); --sc-go: #0a6fd6; --sc-red: #d70015;
+  --sc-amber: #c25e00; --sc-yellow: #8a6d00; --sc-flat: #ffffff; --sc-fill: rgba(15, 23, 42, 0.06); --sc-sky: #dbe7f3;
+}
 .sc > * { pointer-events: auto; }
 .sc svg { flex: none; }
+
+/* ── the sky beyond the tilted map, and you on it ── */
+.sc > .sc-sky {
+  position: absolute; left: 0; right: 0; top: 0; height: 0; opacity: 0; pointer-events: none;
+  background: linear-gradient(180deg, var(--sc-sky) 0%, var(--sc-sky) calc(100% - 64px), transparent 100%);
+}
+.sc > .sc-puck { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform; }
+.sc-puck i {
+  position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 99px;
+  background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 0 0 9px rgba(10, 132, 255, 0.16), 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+.sc-puck i::after {
+  content: ''; position: absolute; left: 11px; top: 7px; width: 22px; height: 28px; background: #0a84ff;
+  clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+}
 
 /* ── the top ── */
 .sc-top {
@@ -21,25 +41,29 @@
 .sc-turn-icon { width: 58px; height: 58px; flex: none; display: grid; place-items: center; border-radius: 18px; background: var(--sc-go); color: #fff; }
 .sc-turn-icon svg { width: 38px; height: 38px; stroke-width: 2.6; }
 .sc-turn.is-arrived .sc-turn-icon { background: #30d158; }
-.sc-turn-text { display: grid; gap: 2px; min-width: 0; }
+.sc-turn-text { display: grid; gap: 1px; min-width: 0; }
 .sc-turn-text b { font-size: 1.9rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.sc-turn-text span { font-size: 1.05rem; font-weight: 650; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sc-turn-text span { font-size: 1.08rem; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sc-turn-text small { font-size: 0.86rem; font-weight: 600; line-height: 1.25; color: var(--sc-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.sc-search { position: relative; display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 6px 0 16px; border-radius: 27px; }
-.sc-search > svg { width: 19px; height: 19px; opacity: 0.75; }
-.sc-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: inherit; font-family: inherit; font-weight: 600; font-size: 1.05rem; line-height: 1; }
-.sc-search input::placeholder { color: var(--sc-ink2); }
-.sc-close { width: 44px; height: 44px; border: 0; border-radius: 99px; display: grid; place-items: center; cursor: pointer; color: inherit; background: rgba(255, 255, 255, 0.14); }
-.rs.is-light .sc-close { background: rgba(15, 23, 42, 0.08); }
-.sc-close svg { width: 20px; height: 20px; }
-.sc-hint { margin: -2px 0 0 18px; font-size: 0.8rem; font-weight: 650; color: var(--sc-ink); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); }
-.rs.is-light .sc-hint { text-shadow: 0 1px 6px rgba(255, 255, 255, 0.95); }
-.sc-results { list-style: none; margin: 0; padding: 6px; border-radius: 22px; position: relative; max-height: 46vh; overflow: auto; }
-.sc-results button { width: 100%; min-height: 52px; padding: 8px 12px; border: 0; border-radius: 14px; display: grid; gap: 2px; text-align: left; cursor: pointer; color: inherit; background: transparent; font: inherit; }
-.sc-results button:active, .sc-results button:hover { background: rgba(255, 255, 255, 0.12); }
-.rs.is-light .sc-results button:active, .rs.is-light .sc-results button:hover { background: rgba(15, 23, 42, 0.06); }
-.sc-results b { font-size: 1rem; font-weight: 700; }
-.sc-results small { font-size: 0.78rem; color: var(--sc-ink2); }
+/* the junction coming up: the signs and the lanes */
+.sc-junction { position: relative; display: grid; gap: 8px; padding: 10px 12px; border-radius: 20px; }
+.sc-junction-signs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sc-shield {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 8px; border-radius: 5px; font-weight: 800; font-size: 0.95rem;
+  letter-spacing: 0.01em; line-height: 1; color: #fff; background: #0067b1; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+.sc-shield.is-a { color: #ffd200; background: #00703c; }
+.sc-shield.is-b { color: #111; background: #fff; box-shadow: inset 0 0 0 1.5px #111; }
+.sc-shield.is-j { color: #fff; background: #111; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9); }
+.sc-rbt { font-weight: 800; font-size: 0.95rem; }
+.sc-sign { font-weight: 750; font-size: 1rem; min-width: 0; }
+.sc-lanes { display: flex; gap: 4px; justify-content: center; padding: 4px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); }
+.rs.is-light .sc-lanes { background: rgba(15, 23, 42, 0.8); }
+.sc-lane { display: grid; place-items: center; width: 38px; height: 42px; border-radius: 8px; }
+.sc-lane svg { width: 30px; height: 30px; fill: none; stroke: rgba(255, 255, 255, 0.38); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.sc-lane.is-on { background: rgba(255, 255, 255, 0.12); }
+.sc-lane .is-follow path { stroke: #fff; }
 
 /* the alert under the top: red for possible hail, amber for heavy rain, yellow for lightning */
 .sc-alert {
@@ -50,66 +74,152 @@
 .sc-alert.is-hail, .sc-alert.is-warn-red { background: #d70015; }
 .sc-alert.is-ltg, .sc-alert.is-warn-yellow { background: #ffd60a; color: #1d1600; }
 .sc-alert.is-warn-amber { background: #ff8a00; color: #1d1000; }
+.sc-said {
+  align-self: flex-start; max-width: 100%; margin: 0; padding: 4px 10px; border-radius: 10px; font-size: 0.8rem; font-style: italic; line-height: 1.3;
+  color: #fff; background: rgba(0, 0, 0, 0.45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rs.is-light .sc-said { color: #0b1220; background: rgba(255, 255, 255, 0.82); }
 
-/* ── recentre ── */
+/* leaving the mode, before a route is started (top right) */
+.sc-leave {
+  position: absolute; right: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); width: 44px; height: 44px; border: 0; border-radius: 99px;
+  display: grid; place-items: center; cursor: pointer; color: inherit;
+}
+.sc-leave svg { width: 20px; height: 20px; }
+
+/* ── the panel: the arrow, the trip, and the menu under it ── */
+.sc-panel {
+  position: absolute; left: 8px; right: 8px; bottom: calc(var(--rs-tabbar, 0px) + 8px);
+  display: flex; flex-direction: column; border-radius: 26px;
+}
+/* what rides on top of the panel: the map's credits and Re-centre */
+.sc-above {
+  position: absolute; left: 4px; right: 0; bottom: calc(100% + 8px); display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+  pointer-events: none;
+}
+.sc-above > * { pointer-events: auto; }
+.sc-credit {
+  margin: 0; flex: 1; min-width: 0; font-size: 9px; line-height: 1.3; color: var(--sc-ink2); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.rs.is-light .sc-credit { text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9); }
 .sc-recentre {
-  position: absolute; right: 12px; bottom: calc(var(--rs-tabbar, 0px) + var(--sc-dock-h, 220px) + 20px);
-  display: inline-flex; align-items: center; gap: 8px; height: 56px; padding: 0 20px; border: 0; border-radius: 28px; cursor: pointer;
+  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 18px; border: 0; border-radius: 26px; cursor: pointer; flex: none;
   font-family: inherit; font-weight: 750; font-size: 1rem; line-height: 1; color: inherit;
 }
 .sc-recentre svg { width: 22px; height: 22px; color: var(--sc-go); }
 
-/* ── the dock ── */
-.sc-dock {
-  position: absolute; left: 10px; right: 10px; bottom: calc(var(--rs-tabbar, 0px) + 8px);
-  display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 26px; max-height: 70%; overflow: auto;
+.sc-head { position: relative; display: grid; gap: 2px; padding: 4px 12px 10px; }
+.sc-handle {
+  justify-self: center; display: grid; place-items: center; width: 64px; height: 30px; margin-bottom: -2px; border: 0; border-radius: 99px; cursor: pointer;
+  color: var(--sc-ink2); background: transparent;
 }
-.sc-sheet { display: grid; gap: 6px; padding: 2px 4px 6px; border-bottom: 1px solid var(--sc-line); }
-.sc-sheet > b { font-size: 1.2rem; font-weight: 800; letter-spacing: -0.02em; }
-.sc-sheet > small { font-size: 0.82rem; color: var(--sc-ink2); }
-.sc-sheet-btns { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 4px; }
+.sc-handle svg { width: 26px; height: 26px; stroke-width: 2.6; transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sc-panel.is-open .sc-handle svg { transform: rotate(180deg); }
+.sc-handle:focus-visible { outline: 2px solid var(--sc-go); outline-offset: 1px; }
+
+.sc-trip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; text-align: center; }
+.sc-trip span { display: grid; gap: 1px; min-width: 0; }
+.sc-trip b { font-size: 1.22rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-trip b i { font-style: normal; font-size: 0.68em; font-weight: 700; margin-left: 1px; }
+.sc-trip small { font-size: 0.7rem; font-weight: 650; color: var(--sc-ink2); }
+.sc-trip .is-delay b { color: var(--sc-amber); }
+.sc-status {
+  display: grid; gap: 3px; width: 100%; padding: 2px 4px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit;
+}
+.sc-status b { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-status small { display: flex; align-items: center; gap: 6px; font-size: 0.84rem; font-weight: 600; color: var(--sc-ink2); }
+.sc-status small svg { width: 15px; height: 15px; }
+
+/* the menu opens by its row growing (0fr to 1fr), so the trip above it is pushed up as it grows */
+.sc-menuwrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sc-panel.is-open .sc-menuwrap { grid-template-rows: 1fr; }
+.sc-menu { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s linear 0.34s; }
+.sc-panel.is-open .sc-menu { visibility: visible; transition-delay: 0s; }
+.sc-menu-in {
+  max-height: min(44vh, calc(100dvh - var(--rs-tabbar, 0px) - 300px)); overflow-y: auto; overscroll-behavior: contain;
+  display: grid; gap: 14px; padding: 2px 12px 14px; border-top: 1px solid var(--sc-line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-menuwrap, .sc-menu, .sc-handle svg { transition: none; }
+}
+
+.sc-sec { display: grid; gap: 8px; padding-top: 10px; }
+.sc-h { margin: 0; font-size: 0.74rem; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sc-ink2); }
+.sc-search { position: relative; display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 6px 0 14px; border-radius: 16px; background: var(--sc-fill); }
+.sc-search > svg { width: 19px; height: 19px; opacity: 0.75; }
+.sc-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: inherit; font-family: inherit; font-weight: 600; font-size: 1.05rem; line-height: 1; }
+.sc-search input::placeholder { color: var(--sc-ink2); }
+.sc-search:focus-within { box-shadow: 0 0 0 2px var(--sc-go); }
+.sc-clear { width: 40px; height: 40px; border: 0; border-radius: 99px; display: grid; place-items: center; cursor: pointer; color: inherit; background: transparent; }
+.sc-clear svg { width: 18px; height: 18px; }
+.sc-hint { margin: 0; font-size: 0.84rem; font-weight: 600; color: var(--sc-ink2); }
+.sc-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.sc-results button { width: 100%; min-height: 50px; padding: 8px 12px; border: 0; border-radius: 12px; display: grid; gap: 2px; text-align: left; cursor: pointer; color: inherit; background: transparent; font: inherit; }
+.sc-results button:active, .sc-results button:hover { background: var(--sc-fill); }
+.sc-results b { font-size: 1rem; font-weight: 700; }
+.sc-results small { font-size: 0.78rem; color: var(--sc-ink2); }
+.sc-card { display: grid; gap: 4px; }
+.sc-card > b { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; }
+.sc-card > small { font-size: 0.82rem; color: var(--sc-ink2); }
 .sc-note, .sc-off, .sc-warnline { margin: 0; font-size: 0.88rem; font-weight: 600; line-height: 1.35; }
 .sc-note svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
 .sc-off { color: var(--sc-amber); }
 .sc-warnline { padding: 8px 10px; border-radius: 12px; color: #fff; background: #c46a00; }
 .sc-warnline.is-hail { background: #d70015; }
 .sc-warnline.is-ltg { background: #ffd60a; color: #1d1600; }
-.sc-trip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; text-align: center; }
-.sc-trip span { display: grid; gap: 1px; min-width: 0; }
-.sc-trip b { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sc-trip small { font-size: 0.7rem; font-weight: 650; color: var(--sc-ink2); }
-.sc-trip .is-delay b { color: var(--sc-amber); }
-.sc-trip.is-driving b { font-size: 1.35rem; }
 
-.sc-storm-line {
-  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 14px; cursor: pointer; text-align: left;
-  font-family: inherit; font-weight: 650; font-size: 0.92rem; line-height: 1.25; color: inherit; background: rgba(255, 255, 255, 0.08);
+/* the routes to choose from */
+.sc-routes { display: grid; gap: 8px; }
+.sc-route {
+  display: grid; gap: 3px; width: 100%; padding: 10px 12px; border: 0; border-radius: 16px; text-align: left; cursor: pointer; color: inherit; font: inherit;
+  background: var(--sc-fill); box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow 0.15s;
 }
-.rs.is-light .sc-storm-line { background: rgba(15, 23, 42, 0.05); }
-.sc-storm-line > span { flex: 1; min-width: 0; }
-.sc-storm-line svg { width: 18px; height: 18px; }
-.sc-storm { display: grid; gap: 0; padding: 0 6px; }
+.sc-route.is-on { box-shadow: inset 0 0 0 2.5px var(--sc-go); }
+.sc-route:focus-visible { outline: 2px solid var(--sc-go); outline-offset: 2px; }
+.sc-route-top { display: flex; align-items: baseline; gap: 8px; }
+.sc-route-top b { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.sc-route-top em { font-style: normal; font-size: 0.74rem; font-weight: 800; padding: 2px 7px; border-radius: 99px; color: #fff; background: #1f9d45; }
+.sc-route-top em.is-slower { color: var(--sc-ink2); background: var(--sc-fill); }
+.sc-route-line { font-size: 0.86rem; font-weight: 600; color: var(--sc-ink2); }
+.sc-route-line.is-delay { color: var(--sc-amber); }
+.sc-risk { justify-self: start; margin-top: 2px; padding: 2px 8px; border-radius: 99px; font-size: 0.78rem; font-weight: 750; color: #fff; background: #c46a00; }
+.sc-risk.is-hail { background: #d70015; }
+.sc-risk.is-ltg { background: #ffd60a; color: #1d1600; }
+.sc-risk.is-none { color: var(--sc-ink2); background: transparent; padding-left: 0; font-weight: 650; }
+
+.sc-stormline { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 700; font-size: 0.95rem; line-height: 1.3; }
+.sc-stormline svg { width: 18px; height: 18px; }
+.sc-storm { display: grid; gap: 0; }
 .sc-storm-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 0.86rem; border-bottom: 1px solid var(--sc-line); }
 .sc-storm-row span { color: var(--sc-ink2); flex: none; }
 .sc-storm-row b { font-weight: 700; text-align: right; }
 .sc-storm-foot { display: block; padding: 6px 0 2px; font-size: 0.72rem; color: var(--sc-ink2); }
-.sc-said { margin: 0; padding: 0 6px; font-size: 0.8rem; font-style: italic; color: var(--sc-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.sc-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.sc-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.sc-row-text { display: grid; gap: 2px; min-width: 0; }
+.sc-row-text b { font-size: 0.98rem; font-weight: 700; }
+.sc-row-text small { font-size: 0.78rem; color: var(--sc-ink2); line-height: 1.3; }
+.sc-row.is-off { opacity: 0.55; }
+.sc-voice { display: grid; gap: 6px; }
+.sc-voice label { font-size: 0.86rem; font-weight: 650; color: var(--sc-ink2); }
+.sc-voice-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.sc-voice select {
+  min-width: 0; height: 48px; padding: 0 10px; border: 0; border-radius: 14px; font: 600 0.95rem/1.2 inherit; font-family: inherit;
+  color: inherit; background: var(--sc-fill);
+}
+.sc-voice select option { color: #0b1220; background: #fff; }
+
+.sc-btns2 { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 2px; }
 .sc-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 52px; padding: 0 10px; border: 0; border-radius: 16px; cursor: pointer;
-  font-family: inherit; font-weight: 750; font-size: 0.92rem; line-height: 1.1; color: inherit; background: rgba(255, 255, 255, 0.14);
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 50px; padding: 0 14px; border: 0; border-radius: 16px; cursor: pointer;
+  font-family: inherit; font-weight: 750; font-size: 0.95rem; line-height: 1.1; color: inherit; background: rgba(255, 255, 255, 0.14);
 }
 .rs.is-light .sc-btn { background: rgba(15, 23, 42, 0.07); }
 .sc-btn svg { width: 20px; height: 20px; }
-.sc-btn[aria-pressed='true'] { background: rgba(255, 255, 255, 0.26); }
-.rs.is-light .sc-btn[aria-pressed='true'] { background: rgba(15, 23, 42, 0.14); }
 .sc-btn:disabled { opacity: 0.45; cursor: default; }
 .sc-btn.is-go, .rs.is-light .sc-btn.is-go { color: #fff; background: var(--sc-go); font-size: 1.05rem; }
 .sc-btn.is-end, .rs.is-light .sc-btn.is-end { color: #fff; background: #e5322d; }
-/* the three along the bottom: the icon over its word, so each fits a phone and stays a big target */
-.sc-btns .sc-btn { flex-direction: column; gap: 3px; min-height: 58px; font-size: 0.8rem; }
-.sc-btns .sc-btn svg { width: 22px; height: 22px; }
+.sc-btn.is-wide { width: 100%; }
 .sc-btn:active { transform: scale(0.97); }
 
 /* ── the safety note ── */
@@ -149,21 +259,37 @@
 .sc-meet.is-hail span { color: #fff; background: #d70015; }
 .sc-meet.is-ltg span { background: #ffd60a; }
 
-/* the Radar's own pieces step aside in the mode */
+/* the tilted map (chaseCamera.js): you are drawn over it upright, so its own marker is hidden */
+.sc-3d .sc-me { visibility: hidden; }
+/* the street map made calm and soft (12 Dec 2026, the user: a clean, gentle look): its strong beige and orange
+   toned down in the day; at night the light map turned to night, the roads still clear */
+.rs.is-light .sc-street { filter: saturate(0.5) brightness(1.05) contrast(0.9) hue-rotate(-8deg); }
+.rs:not(.is-light) .sc-street { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.86) saturate(0.45); }
+/* the rain over the streets: thinner, so the roads under it still show */
+.rs.is-chase .leaflet-radar-pane, .rs.is-chase .leaflet-radarSharp-pane { opacity: 0.62; }
+
+/* the Radar's own pieces step aside in the mode; the map's credits are written by the panel instead (they would
+   tilt with the map) */
 .rs.is-chase .rs-top, .rs.is-chase .rs-dock, .rs.is-chase .rs-key, .rs.is-chase .rs-layers, .rs.is-chase .rs-me { display: none; }
-.rs.is-chase .leaflet-bottom.leaflet-right { bottom: calc(var(--rs-tabbar) + var(--sc-dock-h, 220px) + 14px); }
+.rs.is-chase .leaflet-control-container { display: none; }
+/* the tilted map is a big square past the screen's edges: the Radar must never scroll to it (a focus or a tap
+   brought into view would otherwise slide the whole screen up) */
+.rs.is-chase { overflow: clip; }
 
 /* ── computers: the classic flat look ── */
 @media (min-width: 768px) {
   .sc .lq { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--sc-flat); color: var(--sc-ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); border: 1px solid var(--sc-line); }
   .sc .lq::before { display: none; }
   .sc-top { left: 14px; right: auto; top: 14px; width: 400px; }
-  .sc-turn, .sc-search, .sc-results, .sc-dock { border-radius: 8px; }
-  .sc-turn-icon { border-radius: 8px; }
-  .sc-dock { left: 14px; right: auto; bottom: 14px; width: 400px; }
-  .sc-btn, .sc-storm-line, .sc-warnline, .sc-close { border-radius: 6px; }
-  .sc-alert { border-radius: 6px; }
-  .sc-recentre { right: 60px; bottom: 24px; border-radius: 8px; }
-  .rs.is-chase .leaflet-bottom.leaflet-right { bottom: 6px; }
-  .sc-safety-card { border-radius: 10px; }
+  .sc-turn, .sc-junction, .sc-panel { border-radius: 16px; }
+  .sc-turn-icon { border-radius: 12px; }
+  .sc-panel { left: 14px; right: auto; bottom: 14px; width: 400px; }
+  /* the credits and Re-centre to the right of the panel, along the bottom of the map */
+  .sc-above { left: calc(100% + 14px); right: auto; bottom: 0; width: calc(100vw - 470px); max-width: 1100px; align-items: flex-end; }
+  .sc-recentre { order: -1; }
+  .sc-credit { flex: 1; max-width: 560px; margin-left: auto; text-align: right; }
+  .sc-btn, .sc-search, .sc-route, .sc-voice select, .sc-warnline { border-radius: 10px; }
+  .sc-leave, .sc-alert, .sc-recentre { border-radius: 99px; }
+  .sc-safety-card { border-radius: 16px; }
+  .sc-menu-in { max-height: max(180px, min(56vh, calc(100dvh - 450px))); }
 }

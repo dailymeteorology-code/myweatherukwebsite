@@ -275,17 +275,18 @@ export default function RadarScreen() {
   }, [me]);
 
   /* the base map and its place names, dark or light with the app (swapped whole: setUrl asks for tiles at a
-     fractional zoom, which the tile server reads wrongly) */
+     fractional zoom, which the tile server reads wrongly). Not in Storm chase (12 Dec 2026), which puts its own
+     street-level map under the radar and takes it away again when it ends. */
   useEffect(() => {
     const m = mapRef.current;
-    if (!m) return undefined;
+    if (!m || chase) return undefined;
     const [base, labels] = BASEMAP[isDark ? 'dark' : 'light'];
     const t = [
       L.tileLayer(base, { detectRetina: true, maxNativeZoom: 15, attribution: '© Esri · radar and lightning © Met Office · forecast: Met Office UKV' }).addTo(m),
       L.tileLayer(labels, { pane: 'labels' }).addTo(m),
     ];
     return () => t.forEach((x) => x.remove());
-  }, [isDark]);
+  }, [isDark, chase]);
 
   /* the frames (radarFeed.js): everything the timeline needs whenever the tab comes on show (the newest scan is
      usually in already), and the list of scans read again every five minutes while it shows */
