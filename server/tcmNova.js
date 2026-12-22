@@ -1,9 +1,10 @@
 /**
  * TCM NOVA — run scheduler and data API.
  *
- * Two products, kept apart end to end (separate directories, routes and jobs):
+ * Three products, kept apart end to end (separate directories, routes and jobs):
  *   main   TCM Main Run   2 km, 03/09/15/21 Europe/London, AWS multi-model blend
- *   hyper  TCM Hyper-Short 1.5 km, every hour, 24 h at 30 min, observations only
+ *   europe TCM NOVA Europe  the whole continent on 10 km, at the Main Run's times, with an index of its own
+ *   hyper  TCM Hyper-Short 1.5 km, for every radar picture (15 min), 24 h ahead: radar, lightning, latest UKV
  *
  * The forecasts are made by the Python package in tools/tcm-nova; this file only
  * starts those jobs on the clock and serves what they have PUBLISHED. Data lives
@@ -18,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { requireAdmin } from './auth.js';
 import { releaseAssets } from './githubReleases.js';
+import { placeOf } from './hyperPlace.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(here, '..', 'tools', 'tcm-nova');
@@ -30,11 +32,13 @@ const PY = process.env.NOVA_PYTHON || (() => {
 
 export const PRODUCTS = {
   main: { module: 'nova.main_run', cycles: ['03:00', '09:00', '15:00', '21:00'], timeoutMin: 300 },
-  hyper: { module: 'nova.hyper.run', everyMinutes: 60, timeoutMin: 58 },
+  europe: { module: 'nova.europe.run', cycles: ['03:00', '09:00', '15:00', '21:00'], timeoutMin: 300 },
+  hyper: { module: 'nova.hyper.run', everyMinutes: 15, timeoutMin: 14, noInit: true },
   /* nightly learning: verify the day just ended, retrain weights, recalibrate, write the report */
   learning: { module: 'nova.learn', cycles: ['00:00'], timeoutMin: 240, noInit: true },
 };
-const SAFE_ID = /^(main|hyper)-\d{8}T\d{4}Z$/;
+const SHOWN = ['main', 'europe', 'hyper'];           // the products with runs to show
+const SAFE_ID = /^(main|europe|hyper)-\d{8}T\d{4}Z$/;
 const SAFE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_FIELD = /^[a-z0-9_]{1,40}$/;
 
@@ -64,13 +68,10 @@ export function nextMainCycle(from = new Date(), cycles = PRODUCTS.main.cycles) 
   return null;
 }
 
-/** Next Hyper-Short initialisation: top of the next London clock hour. */
+/** The time of the next radar picture, which the next Hyper-Short run starts from. */
 export function nextHyperCycle(from = new Date()) {
-  let t = new Date(Math.floor(from.getTime() / 900000) * 900000 + 900000);
-  for (let i = 0; i < 8; i += 1, t = new Date(t.getTime() + 900000)) {
-    if (londonParts(t).mi === 0) return t;
-  }
-  return null;
+  const q = PRODUCTS.hyper.everyMinutes * 60000;
+  return new Date(Math.floor(from.getTime() / q) * q + q);
 }
 
 /* ── job runner ───────────────────────────────────────────────────────────── */
@@ -136,7 +137,7 @@ function manifest(product, id) {
 
 /** For the status page (server/status.js): the newest published run of a product, and how the mirror is doing. */
 export function novaHealth(product) {
-  if (product !== 'main' && product !== 'hyper') return null;
+  if (!SHOWN.includes(product)) return null;
   const latest = readJson(path.join(DATA, product, 'latest.json'));
   const m = latest && manifest(product, latest.run_id);
   return { run_id: m ? latest.run_id : null, init_utc: m?.init_utc || null, mode: MODE, sync: { last: syncState.last, error: syncState.error } };
@@ -200,8 +201,9 @@ function replaced(a, runDir) {
    and after the site was offline overnight on 19-20 Oct the mirror spent the morning
    fetching every missed hour oldest-first, so the newest run never arrived. Older copies on
    D: beyond LOCAL_KEEP are removed (they stay in the GitHub release while it keeps them). */
-const MIRROR_NEWEST = { main: 3, hyper: 1 };
-const LOCAL_KEEP = { main: 28, hyper: 48 };    // a week of Main Runs, two days of Hyper-Short
+const MIRROR_NEWEST = { main: 3, europe: 1, hyper: 1 };
+const LOCAL_KEEP = { main: 28, europe: 6, hyper: 12 };    // a week of Main Runs; a day and a half of Europe's (each some 270 MB); three hours of Hyper-Short, and besides (below) one run an hour of two days
+const HYPER_HOURS = 48;
 let syncing = null;
 
 export function syncFromGitHub() {
@@ -209,12 +211,73 @@ export function syncFromGitHub() {
   return syncing;
 }
 
+/** The runs of a product to take off the drive, given the ids there are (exported for tests). */
+export function oldRuns(product, ids) {
+  const runs = [...ids].sort(), old = runs.slice(0, Math.max(0, runs.length - LOCAL_KEEP[product]));
+  if (product !== 'hyper') return old;
+  const firsts = new Map();                                  // the first run of each hour
+  for (const n of runs) if (!firsts.has(n.slice(0, -3))) firsts.set(n.slice(0, -3), n);
+  const keep = new Set([...firsts.values()].slice(-HYPER_HOURS));
+  return old.filter((n) => !keep.has(n));
+}
+
 function pruneLocal(product) {
   const dir = path.join(DATA, product);
-  const runs = fs.readdirSync(dir).filter((n) => SAFE_ID.test(n) && n.startsWith(`${product}-`)).sort();
+  const runs = fs.readdirSync(dir).filter((n) => SAFE_ID.test(n) && n.startsWith(`${product}-`));
   const latest = readJson(path.join(dir, 'latest.json'))?.run_id;
-  for (const n of runs.slice(0, Math.max(0, runs.length - LOCAL_KEEP[product]))) {
-    if (n !== latest) fs.rmSync(path.join(dir, n), { recursive: true, force: true });
+  for (const n of oldRuns(product, runs)) if (n !== latest) fs.rmSync(path.join(dir, n), { recursive: true, force: true });
+}
+
+/** Downloads one run's archive and puts it in its place; `stamp` says which upload it is (null: not known). */
+async function bring(product, id, url, stamp) {
+  const runDir = path.join(DATA, product, id);
+  const tgz = path.join(DATA, '_dl', `${id}.tar.gz`);
+  await fetchTo(url, tgz);
+  /* unpack beside, then swap: a re-run must not leave the old engine's fields behind */
+  const tmp = path.join(DATA, '_dl', `x-${id}`);
+  await fs.promises.rm(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  const code = await untar(tgz, tmp);
+  await fs.promises.rm(tgz, { force: true });
+  const ok = code === 0 && fs.existsSync(path.join(tmp, id, 'manifest.json'));
+  if (ok) {
+    await fs.promises.rm(runDir, { recursive: true, force: true });
+    await fs.promises.rename(path.join(tmp, id), runDir);
+    if (stamp) fs.writeFileSync(path.join(runDir, '.release-asset'), stamp);
+  }
+  await fs.promises.rm(tmp, { recursive: true, force: true });
+  return ok;
+}
+
+/* the newest whole run becomes the one the pages open; older ones make room */
+function settle(product) {
+  const dir = path.join(DATA, product);
+  const runs = fs.readdirSync(dir).filter((n) => SAFE_ID.test(n) && fs.existsSync(path.join(dir, n, 'manifest.json'))).sort();
+  const newest = runs.reverse().find((n) => ['published', 'degraded'].includes(readJson(path.join(dir, n, 'manifest.json'))?.status));
+  if (newest) fs.writeFileSync(path.join(dir, 'latest.json'), JSON.stringify({ run_id: newest }));
+  pruneLocal(product);
+}
+
+/* A Hyper-Short run is made for every radar picture and is old within the hour, so its note is read every two minutes.
+   Files of a release are fetched from github.com itself, which does not count against the hourly limit of GitHub's API. */
+export function syncHyper() {
+  if (!syncing) syncing = newestHyper().finally(() => { syncing = null; });
+  return syncing;
+}
+async function newestHyper() {
+  try {
+    const at = `https://github.com/${REPO}/releases/download/nova-hyper`;
+    const r = await fetch(`${at}/latest.json`, { headers: { 'User-Agent': 'MyWeatherUK-NOVA' }, signal: AbortSignal.timeout(30000) });
+    if (!r.ok) return;                                       // it is being replaced just now, or there is none yet
+    const id = (await r.json()).run_id;
+    if (!SAFE_ID.test(id) || !id.startsWith('hyper-') || fs.existsSync(path.join(DATA, 'hyper', id, 'manifest.json'))) return;
+    fs.mkdirSync(path.join(DATA, 'hyper'), { recursive: true });
+    if (!(await bring('hyper', id, `${at}/${id}.tar.gz`, null))) return;
+    settle('hyper');
+    syncState = { ...syncState, downloaded: [id] };
+    console.log(`[nova] new Hyper-Short run: ${id}`);
+  } catch (e) {
+    console.warn(`[nova] Hyper-Short: ${e.message}`);        // the next look is two minutes away
   }
 }
 
@@ -222,37 +285,19 @@ async function syncOnce() {
   const got = [];
   try {
     await fs.promises.rm(path.join(DATA, '_dl'), { recursive: true, force: true });   // leftovers of an interrupted sync
-    for (const product of ['main', 'hyper']) {
+    for (const product of SHOWN) {
       const dir = path.join(DATA, product);
       fs.mkdirSync(dir, { recursive: true });
       const assets = (await releaseAssets(`nova-${product}`))
-        .filter((a) => /^(main|hyper)-\d{8}T\d{4}Z\.tar\.gz$/.test(a.name))
+        .filter((a) => a.name.endsWith('.tar.gz') && SAFE_ID.test(a.name.slice(0, -7)))
         .sort((a, b) => b.name.localeCompare(a.name))
         .slice(0, MIRROR_NEWEST[product]);
       for (const a of assets) {
-        const m = /^((main|hyper)-\d{8}T\d{4}Z)\.tar\.gz$/.exec(a.name);
-        const runDir = path.join(dir, m[1]);
+        const id = a.name.slice(0, -7), runDir = path.join(dir, id);
         if (fs.existsSync(path.join(runDir, 'manifest.json')) && !replaced(a, runDir)) continue;
-        const tgz = path.join(DATA, '_dl', a.name);
-        await fetchTo(a.browser_download_url, tgz);
-        /* unpack beside, then swap: a re-run must not leave the old engine's fields behind */
-        const tmp = path.join(DATA, '_dl', `x-${m[1]}`);
-        await fs.promises.rm(tmp, { recursive: true, force: true });
-        fs.mkdirSync(tmp, { recursive: true });
-        const code = await untar(tgz, tmp);
-        await fs.promises.rm(tgz, { force: true });
-        if (code === 0 && fs.existsSync(path.join(tmp, m[1], 'manifest.json'))) {
-          await fs.promises.rm(runDir, { recursive: true, force: true });
-          await fs.promises.rename(path.join(tmp, m[1]), runDir);
-          fs.writeFileSync(path.join(runDir, '.release-asset'), assetStamp(a));
-          got.push(m[1]);
-        }
-        await fs.promises.rm(tmp, { recursive: true, force: true });
+        if (await bring(product, id, a.browser_download_url, assetStamp(a))) got.push(id);
       }
-      const runs = fs.readdirSync(dir).filter((n) => SAFE_ID.test(n) && fs.existsSync(path.join(dir, n, 'manifest.json'))).sort();
-      const newest = runs.reverse().find((n) => ['published', 'degraded'].includes(readJson(path.join(dir, n, 'manifest.json'))?.status));
-      if (newest) fs.writeFileSync(path.join(dir, 'latest.json'), JSON.stringify({ run_id: newest }));
-      pruneLocal(product);
+      settle(product);
     }
     for (const a of await releaseAssets('nova-state')) {
       if (a.name.endsWith('.json') && a.name !== 'latest.json') await fetchTo(a.browser_download_url, path.join(DATA, a.name));
@@ -362,7 +407,7 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
 
   const prod = (req, res) => {
     const p = req.params.product;
-    if (p !== 'main' && p !== 'hyper') { res.status(400).json({ error: 'product must be "main" or "hyper"' }); return null; }
+    if (!SHOWN.includes(p)) { res.status(400).json({ error: `product must be one of ${SHOWN.join(', ')}` }); return null; }
     return p;
   };
 
@@ -397,12 +442,31 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     if (!Number.isInteger(leadMin) || leadMin < 0 || leadMin > m.horizon_h * 60) {
       return res.status(416).json({ error: `lead outside this run's ${m.horizon_h} h horizon` });
     }
-    if (!m.frames.some((f) => f.lead_min === leadMin)) return res.status(404).json({ error: 'no frame at that lead' });
+    const frame = m.frames.find((f) => f.lead_min === leadMin);
+    if (!frame) return res.status(404).json({ error: 'no frame at that lead' });
     if (!SAFE_FIELD.test(field) || !m.fields[field]) return res.status(404).json({ error: 'unknown field' });
-    const file = path.join(DATA, p, id, 'frames', String(leadMin), `${field}.bin`);
-    if (!fs.existsSync(file)) return res.status(404).json({ error: 'field not in this frame' });
+    /* Hyper-Short keeps the state of the air by the hour, its rain by the quarter: a frame names the one that has its air (`env_lead`) */
+    const at = (l) => path.join(DATA, p, id, 'frames', String(l), `${field}.bin`);
+    const file = [leadMin, frame.env_lead].filter(Number.isInteger).map(at).find((f) => fs.existsSync(f));
+    if (!file) return res.status(404).json({ error: 'field not in this frame' });
     res.set({ 'Content-Type': 'application/octet-stream', 'X-Nova-Dtype': m.fields[field], 'Cache-Control': 'public, max-age=86400, immutable' });
     fs.createReadStream(file).pipe(res);
+  });
+
+  /* the next hours at a place, from a Hyper-Short run (hyperPlace.js); 416 off the map */
+  app.get('/api/nova/hyper/runs/:id/point', async (req, res) => {
+    const m = manifest('hyper', req.params.id);
+    if (!m) return res.status(404).json({ error: 'no such run for this product' });
+    const lat = Number(req.query.lat), lon = Number(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || req.query.lat === '' || req.query.lon === '') return res.status(400).json({ error: 'give lat and lon' });
+    try {
+      const d = await placeOf(path.join(DATA, 'hyper', m.run_id), m, lat, lon);
+      if (!d) return res.status(416).json({ error: 'off the map of this run' });
+      res.set('Cache-Control', 'public, max-age=600');
+      return res.json(d);
+    } catch (e) {
+      return res.status(500).json({ error: e.message });
+    }
   });
 
   // whole-UK-day summaries (max over the day's frames; total for accumulation), Main Run V5
@@ -416,7 +480,7 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     if (!SAFE_FIELD.test(field) || !d.fields.includes(field)) return res.status(404).json({ error: 'field not summarised for this day' });
     const file = path.join(DATA, p, id, 'days', date, `${field}.bin`);
     if (!fs.existsSync(file)) return res.status(404).json({ error: 'missing' });
-    res.set({ 'Content-Type': 'application/octet-stream', 'X-Nova-Dtype': 'float16', 'Cache-Control': 'public, max-age=86400, immutable' });
+    res.set({ 'Content-Type': 'application/octet-stream', 'X-Nova-Dtype': d.dtypes?.[field] || 'float16', 'Cache-Control': 'public, max-age=86400, immutable' });
     fs.createReadStream(file).pipe(res);
   });
 
@@ -425,7 +489,7 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     const st = readJson(path.join(DATA, p, 'status.json')) || {};
     res.json({
       ...st, product: p, running: running[p] || null, mode: MODE, sync: syncState,
-      next_cycle_utc: (p === 'main' ? nextMainCycle() : nextHyperCycle())?.toISOString(),
+      next_cycle_utc: (p === 'hyper' ? nextHyperCycle() : nextMainCycle())?.toISOString(),
     });
   });
 
@@ -437,9 +501,11 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
   if (schedule && MODE === 'cloud') {
     syncFromGitHub();
     setInterval(syncFromGitHub, 10 * 60000);
+    setInterval(syncHyper, 2 * 60000);
     console.log(`[nova] cloud mode: runs are made by GitHub Actions; mirroring ${REPO} releases into ${DATA} every 10 min`);
   } else if (schedule) {
     scheduleLoop('main', nextMainCycle);
+    scheduleLoop('europe', nextMainCycle);
     scheduleLoop('hyper', nextHyperCycle);
     scheduleLoop('learning', (from) => nextMainCycle(from, PRODUCTS.learning.cycles));
     console.log(`[nova] scheduler armed: main next ${nextMainCycle()?.toISOString()}, hyper next ${nextHyperCycle()?.toISOString()}, learning next ${nextMainCycle(new Date(), PRODUCTS.learning.cycles)?.toISOString()} (data ${DATA})`);

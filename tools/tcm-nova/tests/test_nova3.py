@@ -191,6 +191,33 @@ def test_chances_stay_bounded_nested_and_say_how_they_were_made(spec):
     assert {'ukv_flash_share', 'ukv_flash_wide'} <= set(out)
 
 
+def air(ny=30, nx=40, **k):
+    """A frame with the ingredients a storm's dangers are read from: showers in cold Atlantic air, unless said otherwise."""
+    v = dict(mu_cape=200, ml_cape=120, dcape=150, shear_0_1km=6, shear_0_6km=20, srh_0_1km=60, srh_0_3km=90, lapse_700_500=7, freezing_level=800, ml_lcl_z=600,
+             u10=10, v10=0, steer_u=20, steer_v=0)
+    v.update(k)
+    f = fields(ny, nx, v5=0.4)
+    f.update({n: np.full((ny, nx), x, np.float32) for n, x in v.items()})
+    f.update({n: np.full((ny, nx), 0.4, np.float32) for n in N3.HAZARDS})                      # V5: every storm brings everything
+    return f
+
+
+def test_what_a_storm_brings_depends_on_the_air_it_grows_in(spec):
+    def share(k, **a):
+        out, _ = N3.apply(air(**a), 12, shares(0.2), grid_stub())
+        assert (out[k] <= out['p_thunder'] + 1e-6).all()
+        return float(out[k][5, 5] / out['p_thunder'][5, 5])
+    assert share('p_hail') < 0.01 and share('p_hail_sig') < 1e-3                               # no large hail from winter showers, however strong the shear
+    assert share('p_hail', shear_0_6km=45) < 0.03
+    plume = dict(mu_cape=2000, ml_cape=1200, dcape=900, shear_0_6km=22, srh_0_3km=220, srh_0_1km=120, lapse_700_500=7.4, freezing_level=3600, ml_lcl_z=1100, steer_u=18)
+    assert 0.3 < share('p_hail', **plume) < 0.7 and share('p_hail_sig', **plume) < share('p_hail', **plume) / 3
+    assert share('p_wind_damaging', steer_u=34, u10=16) > 5 * share('p_wind_damaging') > 0      # a gale aloft brings gusts down
+    assert share('p_tornado_env') < 0.05 < share('p_tornado_env', **plume)
+    out, _ = N3.apply(air(**plume), 12, shares(0.2), grid_stub())
+    assert (out['p_severe'] >= np.maximum(out['p_hail'], out['p_wind_damaging']) - 1e-6).all() and (out['p_severe'] <= out['p_thunder'] + 1e-6).all()
+    assert out['p_heavy_rain'][5, 5] == pytest.approx(out['p_thunder'][5, 5], rel=1e-3)        # V5's own share of heavy rain is kept
+
+
 def test_beyond_the_ukv_the_equation_uses_its_other_half(spec):
     a, how = N3.apply(fields(), 60, lambda kind: [None] * 5, grid_stub())
     assert how['ukv_lightning_runs'] == 0 and 'ukv_flash_share' not in a
@@ -215,16 +242,6 @@ def test_shipped_equation_is_sane():
     quiet = N3.signals(s, lead_h=24, low=np.full((1, 1), -11.0), v5=np.zeros((1, 1)), cape=np.zeros((1, 1)), flash={k: np.zeros((1, 1)) for k in s['sigmas_km']['flash']})
     busy = N3.signals(s, lead_h=24, low=np.full((1, 1), -2.5), v5=np.full((1, 1), 0.3), cape=np.full((1, 1), 500.0), flash={k: np.full((1, 1), 0.05) for k in s['sigmas_km']['flash']})
     assert float(N3.thunder(quiet, s)[0, 0]) < 0.002 and float(N3.thunder(busy, s)[0, 0]) > 0.1
-
-
-def test_heavy_radar_rain_counts_as_thunder_only_where_the_air_is_unstable():
-    from nova.hyper import engine2 as E2
-    c = N3.core_share(np.array([0.0, 0.0011, 0.01, 0.166, 0.5]))
-    assert c[0] == 0 and c[1] < 0.02 and 0.05 < c[2] < 0.12 and c[3] == c[4] == pytest.approx(0.459)
-    rain, light = np.zeros((60, 60), np.float32), np.zeros((60, 60), np.float32)
-    rain[25:35, 25:35] = 40.0
-    p = lambda share: float(E2.probabilities(None, rain, light, 0, 1500.0, 10.0, core_share=share)['p_thunder'].max())      # noqa: E731
-    assert p(N3.core_share(np.full((60, 60), 0.0002))) == 0 and p(0.5) == pytest.approx(0.5, abs=0.01)
 
 
 def test_any_hail_follows_the_ukv_in_the_cold_months_only():
@@ -285,25 +302,39 @@ def test_learning_waits_for_enough_days(tmp_path, monkeypatch):
 
 # ── runs published with gaps (GitHub jobs lost) ─────────────────────────────
 
-def _route(monkeypatch, main=None, env=None):
-    """What the route would start at 15:40 on 22 Dec 2026, given the published notes."""
+def _route(monkeypatch, main=None, env=None, europe=None, busy=(), at=(15, 40)):
+    """What the route would start at 15:40 on 22 Dec 2026, given the published notes and the jobs running (`busy`)."""
     import route_ci as R
     from datetime import datetime, timezone
     whole = {'nova-main': {'run_id': 'main-20261222T1500Z', 'status': 'published', 'engine': R.MAIN_ENGINE, 'frames': 33, 'expected': 33, 'tries': 1},
              'nova-ukvenv': {'cycle': '2026-12-22T12:00:00+00:00', 'engine': R.UKV_ENV_ENGINE, 'hours': R.ENV_HOURS, 'tries': 1},
+             'nova-europe': {'run_id': 'europe-20261222T1500Z', 'status': 'published', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33, 'tries': 1},
              'nova-hyper': {'run_id': 'hyper-20261222T1500Z'}, 'nova-state': {'day': '2026-12-21'}}
     whole['nova-main'].update(main or {})
     whole['nova-ukvenv'].update(env or {})
+    whole['nova-europe'].update(europe or {})
     notes = {t: {k: v for k, v in n.items() if v is not None} for t, n in whole.items()}
     monkeypatch.setattr(R, 'latest', lambda tag: notes[tag])
     monkeypatch.setattr(R, 'latest_ukv_cycle', lambda now, reach_h=27: datetime(2026, 12, 22, 12, tzinfo=timezone.utc))
-    monkeypatch.setattr(R, 'in_progress', lambda prefix: False)
-    out = R.decide(datetime(2026, 12, 22, 15, 40, tzinfo=timezone.utc))
-    return out['main'], out['ukv_env'], out['hyper'], out['learning']
+    monkeypatch.setattr(R, 'in_progress', lambda prefix: prefix in busy)
+    monkeypatch.setattr(R, 'newest_radar', lambda now: datetime(2026, 12, 22, 15, 0, tzinfo=timezone.utc))
+    out = R.decide(datetime(2026, 12, 22, *at, tzinfo=timezone.utc))
+    return out['main'], out['ukv_env'], out['hyper'], out['learning'], out['europe']
 
 
 def test_route_leaves_finished_work_alone(monkeypatch):
-    assert _route(monkeypatch) == ('false', 'false', 'false', 'false')
+    assert _route(monkeypatch) == ('false',) * 5
+
+
+def test_europe_follows_the_uks_run(monkeypatch):
+    before = {'run_id': 'europe-20261222T0900Z'}
+    assert _route(monkeypatch, europe=before)[4] == 'true'                                 # the UK's is out: now Europe
+    assert _route(monkeypatch, europe=before, busy=('europe',))[4] == 'false'              # already being made
+    old = {'run_id': 'main-20261222T0900Z'}
+    assert _route(monkeypatch, main=old, europe=before)[4] == 'false'                      # the UK's is still to come: Europe waits for it ...
+    assert _route(monkeypatch, main=old, europe=before, busy=('main',))[4] == 'false'
+    assert _route(monkeypatch, main=old, europe=before, busy=('main',), at=(16, 25))[4] == 'true'      # ... but not for ever
+    assert _route(monkeypatch, europe={'frames': 28})[4] == 'true' and _route(monkeypatch, europe={'frames': 28, 'tries': 3})[4] == 'false'
 
 
 def test_route_makes_a_run_with_gaps_again_but_not_for_ever(monkeypatch):

@@ -5,11 +5,13 @@
                 three days of thunderstorm, hail, tornado and lightning risk. The old page fetched every run ever
                 kept (about 15 MB, twice, and again every minute) before it drew a thing.
      TCM NOVA   the newest Main Run's manifest (~290 KB) and then one field at a time (~200 KB, deflated float16)
-                on the British National Grid at 2 km: a whole day's summary, or a 3-hourly frame.
+                on the British National Grid at 2 km: a whole day's summary, or a 3-hourly frame. Its Europe run is
+                the same on Europe's own 10 km map (lib/stormArea.js).
 
    Each is drawn once into a picture over the map: per pixel, the field at that place (bilinear), banded into the
    outlook's levels with a darker edge where a level meets a lower one, the way a forecaster's outlook looks. */
 import { base44 } from '@/api/base44Client';
+import { AREAS, areaOf, projectionOf } from '@/lib/stormArea';
 
 /* ── the outlook levels both models share ─────────────────────────────────────────────────────── */
 export const LEVELS = [
@@ -69,14 +71,14 @@ function paintLevels(lv, W, H, alpha = 150, fade = null) {
    orange and red to purple, more opaque as it rises), the levels' starts at the same places */
 const RAMP = [[0, [56, 189, 248, 0]], [1, [56, 189, 248, 100]], [2, [74, 222, 128, 140]], [3, [250, 204, 21, 160]],
   [4, [249, 115, 22, 175]], [5, [239, 68, 68, 185]], [6, [192, 38, 211, 195]]];
-function rampAt(t) {                                       // t: 0 at the first level's start, 1 per level after
+export function rampAt(t) {                                       // t: 0 at the first level's start, 1 per level after
   if (!(t > 0)) return null;
   if (t >= 6) return RAMP[6][1];
   const k = Math.floor(t), u = t - k, a = RAMP[k][1], b = RAMP[k + 1][1];
   return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u];
 }
 /* a value as a position on the ramp: 0 below the first level, k + fraction between level k and k + 1 */
-function rampPos(v, starts) {
+export function rampPos(v, starts) {
   if (!(v >= starts[0] * 0.5)) return 0;
   if (v < starts[0]) return (v / starts[0] - 0.5) * 2 * 0.999;          // fading in below the first level
   for (let k = 0; k < starts.length - 1; k++) if (v < starts[k + 1]) return 1 + k + (v - starts[k]) / (starts[k + 1] - starts[k]);
@@ -170,6 +172,7 @@ export async function loadV3() {
 export const NOVA_HAZARDS = [
   { id: 'p_thunder', name: 'Thunderstorms' },
   { id: 'p_lightning', name: 'Lightning within 10 km' },
+  { id: 'p_hail_any', name: 'Hail of any size' },
   { id: 'p_hail', name: 'Hail (2 cm+)' },
   { id: 'p_wind_damaging', name: 'Damaging gusts' },
   { id: 'p_heavy_rain', name: 'Heavy rain' },
@@ -180,11 +183,11 @@ export const NOVA_HAZARDS = [
 const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
 const novaGet = (url) => fetch(url, { headers: authHeaders() });
 
-/** The newest NOVA run of a product ('main' or 'hyper'): its manifest. Throws { locked } when only admins may see it. */
+/** The newest NOVA run of a product ('main', 'europe' or 'hyper'): its manifest. Throws { locked } when only admins may see it. */
 export async function loadNova(product = 'main') {
   const r = await novaGet(`/api/nova/${product}/latest`);
   if (r.status === 401 || r.status === 403) { const e = new Error('TCM NOVA is not open yet'); e.locked = true; throw e; }
-  if (!r.ok) throw new Error(`No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
+  if (!r.ok) throw new Error(product === 'europe' ? 'The first run for Europe is on its way' : `No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
   return r.json();
 }
 
@@ -206,24 +209,7 @@ export async function novaField(product, runId, field, { lead = null, day = null
   return out;
 }
 
-/* WGS84 lat/lon -> British National Grid (transverse Mercator on Airy 1830, no datum shift: ~100 m off, far below
-   the 2 km cells) */
-export function toBNG(lat, lon) {
-  const a = 6377563.396, b = 6356256.909, F0 = 0.9996012717, lat0 = 49 * D, lon0 = -2 * D;
-  const N0 = -100000, E0 = 400000, e2 = 1 - (b * b) / (a * a), n = (a - b) / (a + b);
-  const p = lat * D, l = lon * D;
-  const sp = Math.sin(p), cp = Math.cos(p), tp = Math.tan(p);
-  const nu = (a * F0) / Math.sqrt(1 - e2 * sp * sp), rho = (a * F0 * (1 - e2)) / (1 - e2 * sp * sp) ** 1.5, eta2 = nu / rho - 1;
-  const dp = p - lat0, sp2 = p + lat0;
-  const M = b * F0 * ((1 + n + 1.25 * n * n + 1.25 * n ** 3) * dp - (3 * n + 3 * n * n + 2.625 * n ** 3) * Math.sin(dp) * Math.cos(sp2)
-    + (1.875 * n * n + 1.875 * n ** 3) * Math.sin(2 * dp) * Math.cos(2 * sp2) - (35 / 24) * n ** 3 * Math.sin(3 * dp) * Math.cos(3 * sp2));
-  const I = M + N0, II = (nu / 2) * sp * cp, III = (nu / 24) * sp * cp ** 3 * (5 - tp * tp + 9 * eta2), IIIA = (nu / 720) * sp * cp ** 5 * (61 - 58 * tp * tp + tp ** 4);
-  const IV = nu * cp, V = (nu / 6) * cp ** 3 * (nu / rho - tp * tp), VI = (nu / 120) * cp ** 5 * (5 - 18 * tp * tp + tp ** 4 + 14 * eta2 - 58 * tp * tp * eta2);
-  const dl = l - lon0;
-  return [E0 + IV * dl + V * dl ** 3 + VI * dl ** 5, I + II * dl ** 2 + III * dl ** 4 + IIIA * dl ** 6];
-}
-
-export const NOVA_BOX = [[49.5, -11.6], [61.2, 2.4]];
+export const NOVA_BOX = AREAS.uk.box;
 /* Each picture pixel's place on the grid, worked out once per grid. Only every 8th pixel each way goes through the
    projection; the pixels between are drawn from those (the projection is smooth: a few metres off at most, against
    2 km cells). Every pixel through it took 1.2 s on a phone before the first picture showed (17 Nov 2026, the
@@ -233,13 +219,13 @@ const NET = 8;
 function novaPixels(grid, W) {
   const key = `${grid.x0}|${grid.y0}|${grid.dx_m}|${W}`;
   if (gridPixels.has(key)) return gridPixels.get(key);
-  const P = pixelsOf(NOVA_BOX, W);
+  const P = pixelsOf(areaOf(grid).box, W), project = projectionOf(grid);
   const nw = Math.ceil(P.W / NET) + 1, nh = Math.ceil(P.H / NET) + 1;
   const gx = new Float64Array(nw * nh), gy = new Float64Array(nw * nh);
   for (let r = 0; r < nh; r++) {
     const lat = P.lat(r * NET);
     for (let c = 0; c < nw; c++) {
-      const [x, y] = toBNG(lat, P.lon(c * NET));
+      const [x, y] = project(lat, P.lon(c * NET));
       gx[r * nw + c] = (x - grid.x0) / grid.dx_m - 0.5; gy[r * nw + c] = (y - grid.y0) / grid.dx_m - 0.5;
     }
   }
@@ -259,7 +245,7 @@ function novaPixels(grid, W) {
 }
 /** A NOVA field at a place (bilinear; NaN where it has no data). */
 export function novaAt(data, grid, lat, lon) {
-  const [x, y] = toBNG(lat, lon);
+  const [x, y] = projectionOf(grid)(lat, lon);
   const fx = (x - grid.x0) / grid.dx_m - 0.5, fy = (y - grid.y0) / grid.dx_m - 0.5;
   const ix = Math.floor(fx), iy = Math.floor(fy);
   if (ix < 0 || iy < 0 || ix >= grid.nx - 1 || iy >= grid.ny - 1) return NaN;
@@ -295,14 +281,15 @@ const smoothTwice = (raw, grid, r) => smooth(smooth(raw, grid.nx, grid.ny, r), g
 /** A NOVA probability field in a style: the outlook's levels lightly smoothed (the 2 km cells' speckle is not a
     forecast), or high resolution, every cell on a smooth scale. `soften` (cells, from novaSoften) smooths the
     later days more. { url, box, max: { v, lat, lon } } */
-export async function novaPicture(raw, grid, style = 'outlook', W = 760, soften = 0) {
-  const hires = style === 'hires';
-  const data = soften > 2 ? smoothTwice(raw, grid, soften) : hires ? raw : smooth(raw, grid.nx, grid.ny, 2);
-  const { P, fx, fy } = novaPixels(grid, hires ? 1000 : W);
+export async function novaPicture(raw, grid, style = 'outlook', soften = 0) {
+  const hires = style === 'hires', area = areaOf(grid), rim = area.rim / grid.dx_m;
+  const light = grid.dx_m > 5000 ? 1 : 2;                                                 // cells: Europe's are 10 km already
+  const data = soften > light ? smoothTwice(raw, grid, soften) : hires ? raw : smooth(raw, grid.nx, grid.ny, light);
+  const { P, fx, fy } = novaPixels(grid, hires ? area.sharp : area.wide);
   const lv = new Int8Array(P.W * P.H).fill(-1), fade = new Float32Array(P.W * P.H), vals = new Float32Array(P.W * P.H).fill(NaN);
   let max = { v: -1, lat: 0, lon: 0 };
   for (let k = 0; k < lv.length; k++) {
-    fade[k] = Math.max(0, Math.min(1, Math.min(fx[k], fy[k], grid.nx - 1 - fx[k], grid.ny - 1 - fy[k]) / 20));   // out over the last 40 km
+    fade[k] = Math.max(0, Math.min(1, Math.min(fx[k], fy[k], grid.nx - 1 - fx[k], grid.ny - 1 - fy[k]) / rim));  // out over the last 40 km (Europe: 80)
     const ix = Math.floor(fx[k]), iy = Math.floor(fy[k]);
     if (ix < 0 || iy < 0 || ix >= grid.nx - 1 || iy >= grid.ny - 1) continue;
     const tx = fx[k] - ix, ty = fy[k] - iy, i0 = iy * grid.nx + ix, i1 = i0 + grid.nx;
@@ -315,5 +302,5 @@ export async function novaPicture(raw, grid, style = 'outlook', W = 760, soften 
   }
   if (max.k != null) { const py = Math.floor(max.k / P.W), px = max.k % P.W; max = { v: max.v, lat: P.lat(py), lon: P.lon(px) }; }
   const cv = hires ? paintRamp(vals, NOVA_STARTS, P.W, P.H, fade) : paintLevels(lv, P.W, P.H, 150, fade);
-  return { url: await toUrl(cv), box: NOVA_BOX, max };
+  return { url: await toUrl(cv), box: area.box, max };
 }

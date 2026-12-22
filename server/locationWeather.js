@@ -32,6 +32,7 @@ import { frostPoint } from './tcmFrost.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
 import { mountOutside } from './location/outside.js';
+import { mountDayRecord } from './dayRecord.js';
 import { projection } from '../src/lib/modelGrids.js';
 
 const LIVE = path.join(MODELDATA_DIR, 'live');
@@ -59,7 +60,7 @@ function laea(lon, lat) {
 }
 /* the grid's outer edge; a cell of size dx is centred dx/2 inside it (2 km frames, 1 km radar) */
 const EDGE_X = -1159000, EDGE_Y = 903000;
-function cellOf(lon, lat, dx) {
+export function cellOf(lon, lat, dx) {
   const [x, y] = laea(lon, lat);
   return [Math.round((EDGE_Y - y) / dx - 0.5), Math.round((x - EDGE_X) / dx - 0.5)];
 }
@@ -1144,36 +1145,20 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     } catch (e) { return res.status(500).json({ error: e.message }); }
   });
   /* the two weeks ahead (Phase G): the GEFS ensemble average, built in the background from each new run */
-  /* This month so far (9 Dec 2026, the user: "view the current month stats for rain and temperature compared to
-     average day by day"): each day of the month the observed archive has, its high, low and rain at the place.
-     The frames are read straight from the drive, outside the frame cache (the live frames stay in it), and each
-     answer kept a quarter of an hour per 2 km cell. The averages come with the page's own normals
-     (/api/location/outside). */
-  const months = new Map();
-  app.get('/api/location/month', (req, res) => {
-    const p = point(req, res);
-    if (!p) return undefined;
-    const today = londonDay(), month = today.slice(0, 7);
-    const key = `${month}|${cellOf(p.lon, p.lat, 2000).join(',')}`;
-    const hit = months.get(key);
-    if (hit && Date.now() - hit.at < 15 * 60e3) { res.set('Cache-Control', 'public, max-age=600'); return sendJson(req, res, hit.body); }
-    const days = [];
-    const last = Number(today.slice(8, 10));
-    const read = (day, f) => {
-      try { return r2(sample(parseFrame(zlib.gunzipSync(fs.readFileSync(path.join(OBS, day, `${f}.bin`)))), p.lon, p.lat)); } catch { return null; }
-    };
-    for (let d = 1; d <= last; d++) {
-      const day = `${month}-${String(d).padStart(2, '0')}`;
-      const sum = obsSummary(day);
-      if (!sum) continue;
-      const row = { day, tmax: read(day, 't2_max'), tmin: read(day, 't2_min'), rain: read(day, 'precip_total'), partial: day === today };
-      if (row.tmax != null || row.rain != null) days.push(row);
-    }
-    const body = { month, days };
-    months.set(key, { at: Date.now(), body });
-    while (months.size > 2000) months.delete(months.keys().next().value);
-    res.set('Cache-Control', 'public, max-age=600');
-    return sendJson(req, res, body);
+  /* Every day at the place since 1 January 2025 (22 Dec 2026): the day record (dayRecord.js), and for the days it does
+     not have yet the site's own observed archive, whose frames are read straight from the drive, outside the frame
+     cache (the live frames stay in it). The averages come with the page's own normals (/api/location/outside). */
+  const readObs = (day, f, lat, lon) => {
+    try { return r2(sample(parseFrame(zlib.gunzipSync(fs.readFileSync(path.join(OBS, day, `${f}.bin`)))), lon, lat)); } catch { return null; }
+  };
+  mountDayRecord(app, {
+    cellOf: (lon, lat) => cellOf(lon, lat, 2000),
+    observed: (day, lat, lon) => {
+      const s = obsSummary(day);
+      /* a day the site watched for less than three quarters of has no true highest or lowest (today is so far) */
+      if (!s || (day !== londonDay() && s.expected && s.analyses < 0.75 * s.expected)) return null;
+      return [readObs(day, 't2_max', lat, lon), readObs(day, 't2_min', lat, lon), readObs(day, 'precip_total', lat, lon)];
+    },
   });
   app.get('/api/location/trend', (req, res) => {
     const p = point(req, res);

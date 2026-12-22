@@ -91,8 +91,9 @@ class _HTTPFile(io.RawIOBase):
         return len(data)
 
 
-def read_window(url, lat_lim=(47.0, 63.0), lon_lim=(-14.0, 5.5), p_min_pa=19_900.0):
-    """(values (nlev, ny, nx) float32 with NaN fill, lat axis, lon axis, levels Pa or None)."""
+def read_window(url, lat_lim=(47.0, 63.0), lon_lim=(-14.0, 5.5), p_min_pa=19_900.0, keep=None):
+    """(values (nlev, ny, nx) float32 with NaN fill, lat axis, lon axis, levels Pa or None). keep: only these levels (hPa),
+    in this order."""
     import h5py
     with h5py.File(io.BufferedReader(_HTTPFile(url), 1 << 14), 'r') as h:
         name = next(k for k, v in h.items() if isinstance(v, h5py.Dataset) and v.ndim >= 2
@@ -108,7 +109,8 @@ def read_window(url, lat_lim=(47.0, 63.0), lon_lim=(-14.0, 5.5), p_min_pa=19_900
         if d.ndim == 3:
             if 'pressure' in h:
                 lev = h['pressure'][:].astype(float)
-                kidx = [int(k) for k in np.flatnonzero(lev >= p_min_pa)]
+                kidx = ([int(np.flatnonzero(np.abs(lev - p * 100) < 50)[0]) for p in keep] if keep is not None
+                        else [int(k) for k in np.flatnonzero(lev >= p_min_pa)])
             else:
                 kidx = list(range(d.shape[0]))
         cy, cx = d.chunks[-2:]
@@ -148,8 +150,8 @@ def read_window(url, lat_lim=(47.0, 63.0), lon_lim=(-14.0, 5.5), p_min_pa=19_900
 _POOL = {}
 
 
-def read_windows(urls: dict):
-    """read_window for several files at once, one process each: finding the chunks costs
+def read_windows(urls: dict, each=None):
+    """read_window for several files at once (each: its other arguments, by the same names), one process each: finding the chunks costs
     ~130 small latency-bound reads per file, and h5py serialises them across threads. The
     processes are kept for the whole job (a fresh spawn re-imports the run's whole module
     tree, per file, for every time step)."""
@@ -164,7 +166,7 @@ def read_windows(urls: dict):
             ex = cf.ProcessPoolExecutor(len(urls), mp_context=mp.get_context('spawn'))
             _POOL.update(ex=ex, n=len(urls))
     try:
-        futs = {k: ex.submit(read_window, u) for k, u in urls.items()}
+        futs = {k: ex.submit(read_window, u, **((each or {}).get(k) or {})) for k, u in urls.items()}
         return {k: f.result() for k, f in futs.items()}
     except cf.process.BrokenProcessPool:
         _POOL.pop('ex', None)

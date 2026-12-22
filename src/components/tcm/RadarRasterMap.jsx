@@ -23,6 +23,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Play, Pause, SkipBack, Gauge, ChevronLeft, ChevronRight } from 'lucide-react';
 import TCMLeafletBase from '@/components/tcm/TCMLeafletBase';
+import { StrikeMarks, stepWindow } from '@/components/tcm/strikeOverlay';
 import {
   NWS_RADAR_PALETTE,
   HAIL_RADAR_PALETTE,
@@ -146,6 +147,7 @@ export default function RadarRasterMap({
   data, region, run, REGIONS,
   TOTAL_STEPS = 32, STEPS_PER_DAY = 8,
   dayIdx = 0,
+  strikes = null, strikeColour = null, strikeEdge = undefined, strikeSteps = false,
   onInspect,
   pin = null,
   enableSearch = false,
@@ -381,6 +383,7 @@ export default function RadarRasterMap({
                   </text>
                 </g>
               )}
+              <StrikeMarks projector={projector} S={strikes} colour={strikeColour} edge={strikeEdge} {...stepWindow(run, step, strikeSteps)} />
             </svg>
           );
         }}

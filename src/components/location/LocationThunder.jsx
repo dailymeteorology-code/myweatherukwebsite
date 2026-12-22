@@ -46,6 +46,21 @@ export default function LocationThunder({ model }) {
   const top = Math.max(20, ...hs.map((h) => h.p * 1.15));               // the scale: at least to Slight
   const guides = THUNDER_LEVELS.filter((l) => l.min >= 5 && l.min < top).reverse();
   const byDay = model.days.filter((d) => d.thunderPeak);
+  /* nothing in sight: only the sentence, as the snow card does (22 Dec 2026, the user: "have the Thunderstorm outlook
+     show the same as the snow risk outlook ... if there is no risk") */
+  const ahead = nova.hours.filter((h) => h.t >= start);
+  if (!ahead.some((h) => thunderRisk(h.p)) && !byDay.some((d) => thunderRisk(d.thunderPeak.p))) {
+    const days = Math.max(1, Math.round((ahead[ahead.length - 1].t - start) / 864e5));
+    return (
+      <div className="lw-glass lw-card lw-thunder">
+        <div className="lw-title">
+          <CloudLightning />Thunderstorm risk
+          <span className="lw-nova-badge" title="MyWeatherUK's own thunderstorm model"><Zap size={11} strokeWidth={2.6} />TCM NOVA</span>
+        </div>
+        <p className="lw-summary lw-psum">{days > 1 ? `No thunderstorms expected in the next ${['', '', 'two', 'three', 'four', 'five', 'six', 'seven'][days] || days} days.` : 'No thunderstorms expected in the next 24 hours.'}</p>
+      </div>
+    );
+  }
   const pick = (e) => {
     const r = barsRef.current?.getBoundingClientRect();
     if (r) setHover(Math.max(0, Math.min(hs.length - 1, Math.floor(((e.clientX - r.left) / r.width) * hs.length))));

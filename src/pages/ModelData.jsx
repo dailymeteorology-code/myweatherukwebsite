@@ -1585,7 +1585,9 @@ export default function ModelData() {
     if (!v || !R || !NX || !NY) return v;
     const ins = bleedInset();
     const I = ins ? { x: R.x, y: R.y + ins.top, w: R.w, h: Math.max(80, R.h - ins.top - ins.bottom) } : R;
-    const s = Math.max(Math.min(I.w / NX, I.h / NY), Math.min(30, v.s));
+    /* a square or a tall picture is always full of map, with no empty band above and below it (22 Dec 2026) */
+    const whole = ['square', 'portrait', 'story'].includes(frameKey) ? Math.max(I.w / NX, I.h / NY) : Math.min(I.w / NX, I.h / NY);
+    const s = Math.max(whole, Math.min(30, v.s));
     /* along one side: a map longer than the view moves until its edge meets the view's edge; a shorter one sits
        in the middle of the view (`o` is the frame's middle, where the view's centre is drawn) */
     const along = (c, n, lo, len, o) => (n * s <= len
@@ -1594,7 +1596,7 @@ export default function ModelData() {
     const cx = along(v.cx, NX, I.x, I.w, R.x + R.w / 2);
     const cy = along(v.cy, NY, I.y, I.h, R.y + R.h / 2);
     return cx === v.cx && cy === v.cy && s === v.s ? v : { cx, cy, s };
-  }, [windowRects, bleedInset]);
+  }, [windowRects, bleedInset, frameKey]);
   /* fit a grid box into the frame; `tight` fills it (a re-framing), otherwise leaves room
      for the title card and the key (on a bled phone map, between the bars) */
   const fit = useCallback((box, tight) => {

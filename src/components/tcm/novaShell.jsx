@@ -9,6 +9,7 @@ import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { runWhen } from '@/lib/runWords';
+import { AREAS } from '@/lib/stormArea';
 
 /* ── look (V3 light card style) ───────────────────────────────────────────── */
 export const T = {
@@ -209,27 +210,33 @@ export function TimeBar({ title, badges, count, index, onIndex, playing, setPlay
 }
 
 /* ── the map ──────────────────────────────────────────────────────────────── */
-const VIEW = [[50.0, -10.6], [58.9, 1.9]];
-/* the grey UK map with its place names over the field. Returns [ref for the div, ref to the Leaflet map]; `onMap`
-   gets the map once, when it is made */
-export function useUkMap(onMap) {
-  const el = useRef(null), map = useRef(null);
+/* the grey map with its place names over the field, opened on an area (lib/stormArea.js: the UK and Ireland, or
+   Europe). Returns [ref for the div, ref to the Leaflet map]; `onMap` gets the map once, when it is made */
+export function useAreaMap(onMap, area = AREAS.uk) {
+  const el = useRef(null), map = useRef(null), on = useRef(area);
   useEffect(() => {
     if (map.current) return;
-    const m = L.map(el.current, { zoomControl: true, attributionControl: true, minZoom: 5, maxZoom: 10, zoomSnap: 0.25, scrollWheelZoom: 'center' }).fitBounds(VIEW);
-    setTimeout(() => { try { m.invalidateSize(); m.fitBounds(VIEW); } catch { /* the view was left */ } }, 250);
+    const m = L.map(el.current, { zoomControl: true, attributionControl: true, minZoom: on.current.minZoom, maxZoom: 10, zoomSnap: 0.25, scrollWheelZoom: 'center' }).fitBounds(on.current.view);
+    setTimeout(() => { try { m.invalidateSize(); m.fitBounds(on.current.view); } catch { /* the view was left */ } }, 250);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { attribution: '© Esri' }).addTo(m);
     m.createPane('labels'); m.getPane('labels').style.zIndex = 650; m.getPane('labels').style.pointerEvents = 'none';
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { pane: 'labels' }).addTo(m);
     map.current = m;
     onMap?.(m);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /* the other area picked */
+  useEffect(() => {
+    if (!map.current || on.current === area) return;
+    on.current = area;
+    map.current.setMinZoom(area.minZoom);
+    map.current.fitBounds(area.view);
+  }, [area]);
   return [el, map];
 }
 /* isolation: Leaflet's panes use z-index up to 1000; keep them inside the map so they never cover the sticky bars */
 export const MAP_BOX = { height: 'min(72vh, 760px)', minHeight: 460, borderRadius: 14, overflow: 'hidden', background: '#e5e7eb', isolation: 'isolate', zIndex: 0, position: 'relative' };
 /* the field's picture on the map: replaced in place, made on first use */
 export function putOverlay(ov, m, url, bounds) {
-  if (ov.current) ov.current.setUrl(url);
+  if (ov.current) { ov.current.setBounds(L.latLngBounds(bounds)); ov.current.setUrl(url); }
   else ov.current = L.imageOverlay(url, bounds, { opacity: 0.85, interactive: false }).addTo(m);
 }

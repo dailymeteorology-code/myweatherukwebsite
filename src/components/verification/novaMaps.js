@@ -120,7 +120,7 @@ export const FIELDS = {
   p_heavy_rain: { label: 'Heavy rain', long: 'Heavy rain probability', pct: true, stops: PROB, risk: true },
   p_severe: { label: 'Severe (any)', long: 'Severe-weather probability', pct: true, stops: PROB, risk: true },
   p_initiation: { label: 'Initiation', long: 'Storm initiation probability', pct: true, stops: PROB, risk: true },
-  p_rain: { label: 'Rain', long: 'Rain of 1 mm/h or more', pct: true, stops: PROB, risk: true },
+  p_rain: { label: 'Rain', long: 'Chance of rain', pct: true, stops: PROB, risk: true },
   flash_density: { label: 'Flash density', long: 'Lightning flash density', unit: '/km²/h', stops: FLASH },
   lightning_jump: { label: 'Lightning jump', long: 'Lightning jump (rising flash rate)', unit: '/km²/h', stops: FLASH },
   precip: { label: 'Rain rate', long: 'Precipitation rate', unit: 'mm/h', stops: [[0.1, [147, 197, 253, 0]], [0.3, [96, 165, 250, 170]], [1, [37, 99, 235, 200]], [4, [250, 204, 21, 210]], [10, [249, 115, 22, 220]], [25, [220, 38, 38, 230]], [50, [168, 85, 247, 235]]] },

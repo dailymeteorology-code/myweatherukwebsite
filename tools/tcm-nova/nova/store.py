@@ -47,6 +47,14 @@ QUANTA = [(re.compile(p), q) for p, q in (
     (r'^pw$', 0.1),                                        # mm
     (r'^lapse', 0.02),                                     # K/km
     (r'^(stp|scp)$', 0.01),                                # composite indices
+    # Europe's own (europe/storm.py)
+    (r'^(lifted_index|t850|sea_air|dthe|front|warm_adv|mslp|kindex)$', 0.1),
+    (r'^(moisture|conv10|moisture_conv|upslope|div300|vort_adv|lpi)$', 0.02),
+    (r'^(rh_mid|htop_con|ground_rough|coast_km)$', 1.0),
+    (r'^(flash_density)$', 0.0002),
+    (r'^(hail_size_max_cm|x_usual)$', 0.05),
+    (r'^(sun|q[cirg]_path|slw_max_gm3)$', 0.005),
+    (r'^(droplet_re_um|ice_re_um|charging_index)$', 0.1),
 )]
 
 
@@ -104,6 +112,13 @@ class RunWriter:
                            'nan_frac': float(1 - fin.size / a.size), 'dtype': dt}
             self.manifest['fields'].setdefault(name, dt)
         self.manifest['frames'].append(dict(meta, lead_min=lead_min, lead_h=lead_min / 60, valid=valid, stats=stats))
+
+    def packed(self, lead_min, name, buf, dtype):
+        """A field that is bytes already (hyper/reel.py), beside a frame's others; `dtype` is the name of its form."""
+        d = self.dir / 'frames' / str(lead_min)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f'{name}.bin').write_bytes(zlib.compress(buf, 9))
+        self.manifest['fields'].setdefault(name, dtype)
 
     def publish(self, status):
         self.manifest['status'] = status

@@ -239,7 +239,7 @@ export function mountStatus(app, {
       const h = novaHealth ? novaHealth(product) : null;
       if (!h) return null;
       const at = Date.parse(h.init_utc);
-      if (product === 'hyper' && !Number.isFinite(at)) return null;          // never published here: not offered
+      if (product !== 'main' && !Number.isFinite(at)) return null;           // never published here: not offered
       const state = byAge(now - at, okH * H, badH * H);
       let text = state === OK ? 'Up to date' : Number.isFinite(at) ? `No new run for ${span(now - at)}` : 'No forecast is available';
       let st = state;
@@ -248,7 +248,9 @@ export function mountStatus(app, {
     };
     const main = await safe(() => nova('main', 'nova', 'TCM NOVA', 'Thunderstorm outlooks from seven models, four times a day', 13, 25));
     if (main) tcm.push(main);
-    const hyper = await safe(() => nova('hyper', 'nova-hyper', 'TCM NOVA Hyper-Short', 'The next few hours of storms, every hour', 4, 12));
+    const europe = await safe(() => nova('europe', 'nova-europe', 'TCM NOVA Europe', 'Thunderstorm outlooks for the whole continent, four times a day', 14, 26));
+    if (europe) tcm.push(europe);
+    const hyper = await safe(() => nova('hyper', 'nova-hyper', 'TCM NOVA Hyper-Short', 'The next few hours of rain and storms, every 15 minutes', 2, 6));
     if (hyper) tcm.push(hyper);
     {
       const at = Date.parse(v3.json?.run);

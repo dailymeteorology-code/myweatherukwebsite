@@ -19,9 +19,9 @@
 | 7 | **AIFS Single** | ~0.25°, 13 p-levels, no CAPE | 4×/day to 360 h | full | ✔ `…/aifs-single` | supplementary large scale (AI) |
 | 8 | **AIFS ENS** | 50 members ~31 km *(verify)* | 00/06/12/18 | full | ✔ `…/aifs-ens`, tp per member | supplementary probabilities (AI) |
 | 9 | ICON Global | 13 km | 4×/day | full | ✘ not on AWS (DWD opendata) | — |
-| 10 | ICON-EU | 6.5 km | 8×/day to 120 h | full | ✘ not on AWS | renormalised away |
-| 11 | ICON-D2 | 2.2 km | 8×/day to 48 h | **does not cover most of GB** (central Europe domain) | ✘ | Europe expansion only |
-| 12 | **ICON-EU-EPS** | 40 members, 13.2 km icosahedral | 4×/day to 120 h | full | ✔ **opendata.dwd.de**, tot_prec + cape_ml per member, IDW from the icosahedral grid | probabilities |
+| 10 | **ICON-EU** | 6.5 km | 8×/day; 00/06/12/18 to 120 h, the others to about 51 h | full | ✔ **opendata.dwd.de** (`/weather/nwp/v1/m`), one value for each of its own triangles (`nova/sources_dwd.py`) | profiles, CAPE, convective rain |
+| 11 | ICON-D2 | 2.2 km | 8×/day to 48 h | the south-east of England only (central Europe domain) | ✔ the same address | the UK run, where it reaches |
+| 12 | **ICON-EU-EPS** | 40 members, about 20 km as published | 4×/day to 120 h | full | ✔ the same address, rain and CAPE of every member | probabilities |
 | 13 | ICON-D2-EPS | 20 members, 2.2 km | | no GB coverage | ✘ | Europe expansion only |
 | 14 | AROME (France) | 1.3 km | hourly | edges of SE England only | ✘ | France profile |
 | 15 | PEAROME | 25 members, 2.5 km *(verify)* | | France | ✘ | France profile |
@@ -36,6 +36,8 @@
 | 26 | WRF | a framework, not a forecast | — | — | — | **zero weight** until a defined, verified configuration exists |
 
 **Data rule (updated 18 Oct 2026).** The user widened the rule to "any source except Open-Meteo" for models AWS doesn't carry. ICON-EU and ICON-EU-EPS now come from DWD's open-data server, so **10 of 14** baseline sources are live.
+
+**DWD moved on 3 December 2026** to a new address and a new form, and all three German models were missing from every run until 22 December 2026, when `nova/sources_dwd.py` learned it. The run's manifest lists a missing source under `unavailable`: look there first when a run seems off.
 
 The remaining four need accounts the user must create; NOVA can't create accounts for them:
 - **MOGREPS-UK and MOGREPS-G**: Met Office Weather DataHub *Atmospheric Models* plan. The current key returns 403 on that API: it's subscribed to site-specific only.

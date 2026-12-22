@@ -48,11 +48,6 @@ PL = (1000, 925, 850, 700, 500, 400, 300, 250, 200)
 HL = (10, 50, 100, 250, 500, 1000, 2000, 3000, 4000, 5000, 6000)
 
 
-def _es(T, ice):
-    Tc = T - 273.15
-    return np.where(ice, 6.112 * np.exp(22.46 * Tc / (Tc + 272.62)), 6.112 * np.exp(17.67 * Tc / (Tc + 243.5)))
-
-
 class _Writer:
     def __init__(self, run, fh):
         self.run, self.fh, self.n = run, fh, 0
@@ -106,10 +101,8 @@ def ingest(run: datetime, fh: int, src: UKV | None = None) -> int:
     plev = plev / 100.0 if plev.max() > 2000 else plev
     rh = a('relative_humidity_on_pressure_levels')
     if rh is not None:
-        # AWS UKV RH is a fraction relative to ICE below 0 C; V5 wants % over water.
-        ice = T < 273.15
-        e = np.clip(np.nan_to_num(rh), 0, 1.6) * _es(T, ice)
-        rh = np.clip(100.0 * e / _es(T, np.zeros_like(ice)), 0, 100)
+        # AWS UKV RH is a fraction, over water at every temperature (sources.mo_vapour); V5 wants %.
+        rh = np.clip(100.0 * np.nan_to_num(rh), 0, 100)
     ws, wd = a('wind_speed_on_pressure_levels'), a('wind_direction_on_pressure_levels')
     u = v = None
     if ws is not None and wd is not None:

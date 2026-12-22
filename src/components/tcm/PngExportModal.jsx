@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom';
 
 export default function PngExportModal({
   open, onClose, onExport,
-  data, region, riskType, dayIdx, run, strikes,
+  data, region, riskType, dayIdx, run, strikes, strikeText = null,
   captureMapImage, buildCanvas,
   REGIONS, PNG_COLOUR_PRESETS,
   AlertTriangle, Zap, CloudSnow, CloudRain, X, Download, Loader2,
@@ -47,7 +47,7 @@ export default function PngExportModal({
           opts: { darkMode, showKey, showRiskBar: false, showActivityBar: false,
                   showLightningDots, colourPreset,
                   showOverlaySVR, showOverlayLightning, showOverlayHail, showOverlayFloodFlashing },
-          data, dayIdx, riskType, region, run, strikes, scale: 1, adminOutlooksMeta: [],
+          data, dayIdx, riskType, region, run, strikes, strikeText, scale: 1, adminOutlooksMeta: [],
         });
         setPreviewUrl(c.toDataURL('image/png'));
       } catch (e) { console.warn('preview err', e); }
@@ -56,7 +56,7 @@ export default function PngExportModal({
     return () => clearTimeout(timerRef.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, darkMode, showKey, showLightningDots, showOverlaySVR, showOverlayLightning,
-      showOverlayHail, showOverlayFloodFlashing, colourPreset, region, dayIdx, riskType]);
+      showOverlayHail, showOverlayFloodFlashing, colourPreset, region, dayIdx, riskType, showLightningDots ? strikes : null]);
 
   if (!open) return null;
 
@@ -137,7 +137,7 @@ export default function PngExportModal({
               <SectionLabel>Map Options</SectionLabel>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <Toggle val={showKey}           set={setShowKey}           label="Risk Scale Key"     desc="Show all risk levels along the top" />
-                <Toggle val={showLightningDots} set={setShowLightningDots} label="Lightning Strikes"  desc="Plot recent strike locations" />
+                <Toggle val={showLightningDots} set={setShowLightningDots} label="Lightning strikes"  desc={strikeText ? `${strikeText.count} ${strikeText.when}` : "On the picture"} />
               </div>
             </div>
             <div>

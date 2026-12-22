@@ -24,7 +24,7 @@ import { snowRiskLevel } from '@/lib/frostKey';
 import { runWhen } from '@/lib/runWords';
 import {
   T, MONO, card, pill, SectionTitle, HeaderBar, RunPicker, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
-  WholeDayBar, TimeBar, useUkMap, MAP_BOX, putOverlay,
+  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, putOverlay,
 } from '@/components/tcm/novaShell';
 import { FROST_BOX, LAYERS, cellAt, frostField, frostPicture, highestIn, keyOf, loadTerrain, valueAt } from '@/components/frost/frostMap';
 import { clock, dateShort, dayLabel, dayLong, dayShort, hourText, nextRunAt, outlookLine, runDays, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
@@ -42,7 +42,7 @@ function FrostMap({ run, layer, lead, day, pick, onPick, onHover }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const heightAt = (p) => ground.current?.h[cellAt(p.lat, p.lng)];
-  const [el, map] = useUkMap((m) => {
+  const [el, map] = useAreaMap((m) => {
     m.on('mousemove', ({ latlng }) => {
       const v = field.current ? valueAt(field.current, latlng.lat, latlng.lng) : null;
       onHover(v == null ? null : { v, lat: latlng.lat, lon: latlng.lng, z: heightAt(latlng) });

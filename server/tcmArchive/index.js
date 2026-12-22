@@ -2,15 +2,16 @@
  * TCM Archive — every TCM NOVA run, kept after the TCM page has moved on.
  *
  * The NOVA mirror (tcmNova.js) keeps about a week of Main Runs and two days of Hyper-Short on
- * D:, and the TCM page shows only the last 24 hours of them. This keeps each published run for
- * good, from the moment it is published, in its own folder on the same drive:
+ * D:, and the TCM page shows only the last 24 hours of them. This keeps each published run (of
+ * Hyper-Short, made every quarter of an hour, the first of each hour) for good, from the moment it
+ * is published, in its own folder on the same drive:
  *
  *   D:/MyWeatherUK-data/tcm-archive/{main,hyper}/<run id>/
  *     manifest.json            the run's manifest, trimmed to the fields kept here
  *     frames/<lead>/<field>.bin, days/<date>/<field>.bin, summary/max_<field>.bin
  *
  * Only the hazard fields (and a few ingredients for the Main Run) are kept: a whole Hyper-Short
- * run is over 500 MB, its hazards about 70 MB. The files are hard links to NOVA's own, so a run
+ * run is over 100 MB, its hazards about half of that. The files are hard links to NOVA's own, so a run
  * costs nothing extra until NOVA deletes its copy, and then only what is kept here. When the
  * drive gets low the oldest Hyper-Short runs go first, then the oldest Main Runs.
  *
@@ -48,7 +49,7 @@ export const KEEP = {
     'p_heavy_rain', 'p_severe', 'p_initiation', 'uncertainty', 'confidence', 'flash_density', 'precip', 'precip_accum',
     'mu_cape', 'shear_0_6km', 'gust_max'],
   hyper: ['p_thunder', 'p_lightning', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain',
-    'p_severe', 'p_rain', 'precip', 'flash_density', 'lightning_jump'],
+    'p_severe', 'p_rain', 'precip'],
 };
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -111,6 +112,17 @@ function trimManifest(m, keep, stamp) {
     days: (m.days || []).map((d) => ({ ...d, fields: (d.fields || []).filter((x) => keep.includes(x)), stats: pick(d.stats, keep) })),
     archive: { stamp, archived_utc: new Date().toISOString(), fields: keep },
   };
+}
+
+/** The runs of a product to keep, given the ids there are and those already kept: all of the Main Runs, and of
+    Hyper-Short the first of each hour (exported for tests). */
+export function worthKeeping(product, ids, kept = []) {
+  const runs = [...new Set(ids)].sort();
+  if (product !== 'hyper') return runs;
+  const hours = new Map();
+  for (const n of [...kept].sort()) if (!hours.has(n.slice(0, -3))) hours.set(n.slice(0, -3), n);
+  for (const n of runs) if (!hours.has(n.slice(0, -3))) hours.set(n.slice(0, -3), n);
+  return runs.filter((n) => hours.get(n.slice(0, -3)) === n);
 }
 
 /** Keeps run `id` if it is published and not yet kept in this version; its trimmed manifest when it was. */
@@ -227,7 +239,8 @@ async function pass(verifier) {
       await fs.promises.mkdir(path.join(ROOT, product), { recursive: true });
       let names = [];
       try { names = await fs.promises.readdir(path.join(NOVA, product)); } catch { continue; }
-      for (const id of names.filter((n) => SAFE_ID.test(n) && n.startsWith(`${product}-`)).sort()) {
+      const there = names.filter((n) => SAFE_ID.test(n) && n.startsWith(`${product}-`));
+      for (const id of worthKeeping(product, there, index[product].keys())) {
         const kept = await archiveRun(product, id);
         if (kept) { remember(product, id, kept); added += 1; }
       }

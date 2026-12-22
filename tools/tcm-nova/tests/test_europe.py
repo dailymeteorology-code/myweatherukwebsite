@@ -1,0 +1,289 @@
+"""TCM NOVA Europe (nova/europe) and what it shares with the UK's run: the winds' turning, the humidity, DWD's addresses, a storm's
+ingredients and where they meet, the ensembles, the whole days, and when a run is due.
+
+    python -m pytest tools/tcm-nova/tests/test_europe.py -q
+"""
+import json
+import sys
+import zlib
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+UTC = timezone.utc
+
+
+# ── the winds, the humidity and the files both runs read ─────────────────────
+@pytest.mark.parametrize('name', ['gb2km', 'eu10km'])
+def test_winds_are_turned_onto_the_map_the_right_way(name):
+    from pyproj import Transformer
+    from nova.config import GRIDS
+    from nova.grid import Grid, earth_to_grid_wind
+    g = Grid.get(name)
+    lon, lat = g.lonlat
+    to = Transformer.from_crs('EPSG:4326', GRIDS[name]['crs'], always_xy=True)
+    ny, nx = g.shape
+    for j, i in ((5, 5), (5, nx - 6), (ny // 2, nx // 2), (ny - 6, 5), (ny - 6, nx - 6)):
+        lo, la = float(lon[j, i]), float(lat[j, i])
+        x0, y0 = to.transform(lo, la)
+        x1, y1 = to.transform(lo, la + 1e-3)                                        # a step towards the north pole
+        want = 10 * np.array([x1 - x0, y1 - y0]) / np.hypot(x1 - x0, y1 - y0)
+        u, v = earth_to_grid_wind(np.float32(0), np.float32(10), g.grid_convergence[j, i])
+        assert np.allclose([u, v], want, atol=0.03), (name, la, lo, (float(u), float(v)), want)
+
+
+def test_a_north_wind_between_359_and_1_degrees_stays_a_north_wind():
+    from nova.sources import bearing
+    halfway = lambda a: (a[0] + a[1]) / 2                                            # noqa: E731
+    b = float(bearing(halfway, np.array([359.0, 1.0])))
+    assert min(b, 360 - b) < 0.01
+    assert abs(float(bearing(halfway, np.array([170.0, 190.0]))) - 180) < 0.01
+
+
+def test_met_office_humidity_is_over_water_however_cold_it_is():
+    from nova.sources import mo_vapour
+    assert mo_vapour(np.array([1.0]), np.array([243.15]))[0] == pytest.approx(0.509, abs=0.01)      # over ice it would be 0.380
+    assert mo_vapour(np.array([1.2]), np.array([273.15]))[0] == pytest.approx(6.112, abs=0.01)      # never more than full
+
+
+def test_the_german_models_are_asked_for_at_their_address_since_december_2026():
+    import nova.sources                                                              # noqa: F401  (first: the two import each other)
+    from nova.sources_dwd import ICONEU, ICONEUEPS
+    run = datetime(2026, 12, 22, 6, tzinfo=UTC)
+    base = 'https://opendata.dwd.de/weather/nwp/v1/m'
+    assert ICONEU().url(run, 3, 'T_2M') == f'{base}/{ICONEU().model}/p/T_2M/r/2026-12-22T06%3A00/s/PT003H00M.grib2'
+    assert ICONEU().url(run, 48, 'T', 850) == f'{base}/{ICONEU().model}/p/T/lvt1/100/lv1/85000/r/2026-12-22T06%3A00/s/PT048H00M.grib2'
+    assert '/e/' in ICONEUEPS().url(run, 6, 'TOT_PREC', member=7) and '/e/' not in ICONEU().url(run, 6, 'TOT_PREC')
+
+
+# ── the ingredients of one column ────────────────────────────────────────────
+def column(t_sfc=299.0, td_sfc=292.0, lapse=7.2, rh_up=45.0, wind=lambda z: (0.0, 0.0), rain=1.0):
+    """Air that cools `lapse` K a km up to the tropopause, moist near the ground. -> the ingredients by name."""
+    from nova.europe import ingredients as I
+    p = np.asarray(I.LEV, float)
+    z = lambda q: 44330.0 * (1 - (q / 1013.0) ** 0.1903)                              # noqa: E731
+    T = np.maximum(t_sfc - lapse * z(p) / 1000, 216.0)
+    e = 6.112 * np.exp(17.67 * (td_sfc - 273.15) / (td_sfc - 29.65))
+    es = 6.112 * np.exp(17.67 * (T - 273.15) / (T - 29.65))
+    rh = np.where(p >= 850, np.minimum(100 * e * (p / 1013) / es, 98), rh_up)
+    U, V = np.array([wind(z(float(q))) for q in I.WLEV]).T
+    one = lambda a: np.asarray(a, np.float32).reshape(-1, 1)                          # noqa: E731
+    f = lambda a: np.full(1, a, np.float32)                                           # noqa: E731
+    u0, v0 = wind(10.0)
+    out = I.columns(one(T), one(rh), one(U), one(V), f(1013), f(t_sfc), f(td_sfc), f(t_sfc + 1), f(u0), f(v0), f(rain))
+    return dict(zip(I.NAMES, out[:, 0].astype(float)))
+
+
+def test_warm_moist_air_under_cold_air_is_unstable_and_a_winter_high_is_not():
+    hot, cold = column(), column(t_sfc=272.0, td_sfc=268.0, lapse=3.5, rh_up=20.0)
+    assert 1200 < hot['mu_cape'] < 4500 and hot['li'] < -3 and hot['el_z'] > 8000 and hot['cape_cold'] > 100
+    assert cold['mu_cape'] < 1 and cold['li'] > 3 and cold['cape_cold'] == 0
+    assert hot['r_ml'] == pytest.approx(12.5, abs=2.5) and cold['r_ml'] < 3
+
+
+def test_more_moisture_or_colder_air_aloft_means_more_energy():
+    a = column()['mu_cape']
+    assert column(td_sfc=294.0)['mu_cape'] > a + 200 and column(td_sfc=288.0)['mu_cape'] < a - 200
+    assert column(lapse=7.8)['mu_cape'] > a + 200
+
+
+def test_wind_shear_and_turning_with_height():
+    straight = column(wind=lambda z: (min(z, 6000) / 6000 * 30, 0.0))
+    assert straight['shear_06'] == pytest.approx(29, abs=1.5) and straight['shear_01'] == pytest.approx(5, abs=1)
+
+    def veering(z):                                                                   # from the south-east near the ground to the west aloft
+        a = np.radians(135 + 135 * min(z, 3000) / 3000)
+        s = 10 + 15 * min(z, 6000) / 6000
+        return -s * np.sin(a), -s * np.cos(a)
+    turn = column(wind=veering)
+    back = column(wind=lambda z: (-veering(z)[0], veering(z)[1]))
+    assert turn['srh_03'] > 100 and back['srh_03'] < turn['srh_03'] - 100
+
+
+def test_columns_without_air_stay_empty():
+    from nova.europe import ingredients as I
+    n = np.full((len(I.LEV), 2), np.nan, np.float32)
+    w = np.full((len(I.WLEV), 2), np.nan, np.float32)
+    o = np.full(2, np.nan, np.float32)
+    assert np.isnan(I.columns(n, n, w, w, o, o, o, o, o, o, o)[I.NAMES.index('mu_cape')]).all()
+
+
+# ── where they meet ──────────────────────────────────────────────────────────
+def maps(ny=40, nx=50, dx=10e3, **k):
+    y, x = np.mgrid[0:ny, 0:nx].astype(np.float32) * dx
+    z = np.zeros((ny, nx), np.float32)
+    m = {n: z for n in ('u10', 'v10', 'u850', 'v850', 'u500', 'v500', 'u300', 'v300')}
+    m |= {'t850': z + 280, 't500': z + 255, 'r850': z + 0.006, 'r2': z + 0.008, 'mslp': z + 1000, 'f': z + 1.1e-4}
+    return m, x, y
+
+
+def test_winds_that_meet_fronts_and_hills():
+    from nova.europe import fields as F
+    m, x, y = maps()
+    m |= {'u10': 10 - 2e-5 * x, 'u850': 0 * x + 12, 't850': 280 + 4e-5 * x}
+    gx = np.full(x.shape, 0.01, np.float32)
+    d = dict(zip(F.DYN, F.dynamics(m, gx, 0 * gx, 10e3, 10e3, k=2)))
+    mid = (20, 25)
+    assert d['conv10'][mid] == pytest.approx(2.0, abs=0.02)                          # 2 in 100,000 a second
+    assert d['mfc'][mid] == pytest.approx(16.0, abs=0.3)                             # times 8 g/kg
+    assert d['tadv850'][mid] == pytest.approx(-12 * 4e-5 * 86400, rel=0.01)          # a west wind out of the colder side
+    assert d['front'][mid] > 4 * 1.0                                                 # 4 K per 100 km and more: moist air counts for more
+    u = 0.5 * (10 - 2e-5 * x[mid] + 12)
+    assert d['upslope'][mid] == pytest.approx(u, rel=0.01)                           # cm/s on a slope of 1 in 100
+
+
+def test_on_a_map_in_degrees_the_meridians_count():
+    from nova.europe import fields as F
+    m, x, y = maps()
+    m |= {'v10': 0 * x + 10}
+    assert abs(F.dynamics(m, 0 * x, 0 * x, 1e4, 1e4)[0]).max() < 1e-6
+    lat = np.radians(60.0)
+    got = F.dynamics(m | {'tan': np.tan(lat) / 6371e3 + 0 * x}, 0 * x, 0 * x, 1e4, 1e4)[0]
+    assert got[20, 25] == pytest.approx(10 * np.tan(lat) / 6371e3 * 1e5, rel=1e-3)   # a south wind is squeezed towards the pole
+
+
+def test_the_sun_and_the_usual_lightning_of_a_place():
+    from nova.europe import fields as F
+    from nova.europe import storm as S
+    s = F.sun(np.array([52.0]), np.array([0.0]), datetime(2026, 6, 21, 12, tzinfo=UTC))
+    assert s[0][0] == pytest.approx(np.cos(np.radians(52 - 23.44)), abs=0.01) and s[1][0] >= s[0][0]
+    a, b = S.usual(datetime(2026, 12, 31, 12), '_freq'), S.usual(datetime(2026, 1, 1, 12), '_freq')
+    assert np.nanmax(np.abs(a - b)) < 0.02                                           # the year joins up
+    g = S.ground()
+    at = lambda la, lo: np.unravel_index(np.argmin((g['lat'] - la) ** 2 + (g['lon'] - lo) ** 2), g['lat'].shape)      # noqa: E731
+    july, january = S.usual(datetime(2026, 7, 15), '_freq'), S.usual(datetime(2026, 1, 15), '_freq')
+    assert july[at(46.0, 11.5)] > 5 * january[at(46.0, 11.5)]                        # the Alps in summer
+    assert january[at(39.0, 19.5)] > january[at(52.0, 20.0)] * 3                     # the Ionian Sea in winter, not Poland
+    assert july[at(46.0, 11.5)] > 3 * july[at(62.0, -25.0)]
+
+
+def test_the_ground_is_where_it_should_be():
+    from nova.europe import storm as S
+    g = S.ground()
+    at = lambda la, lo: np.unravel_index(np.argmin((g['lat'] - la) ** 2 + (g['lon'] - lo) ** 2), g['lat'].shape)      # noqa: E731
+    assert g['h'][at(46.5, 9.5)] > 1200 and g['h'][at(52.3, 5.0)] < 60 and g['h'][at(40.3, -3.7)] > 450
+    assert g['land'][at(48.5, 10.0)] > 0.95 and g['land'][at(56.0, 3.0)] < 0.05
+    assert g['coast'][at(50.0, 20.0)] > 300 and g['coast'][at(58.0, -20.0)] < -300   # km, minus at sea
+
+
+# ── the ensembles, the four ingredients, the calibration ─────────────────────
+def test_an_ensembles_chance_is_the_mean_of_its_members():
+    from nova.europe import storm as S
+    L = np.stack([np.full((4, 5), -6 + 1.5 * k, np.float32) for k in range(len(S.RATES))])
+    rain = np.stack([np.full((4, 5), r, np.float32) for r in (0.0, S.RATES[3], S.RATES[-1], 50.0)])
+    want = np.mean([S.sig(-6.0), S.sig(-6 + 4.5), S.sig(L[-1][0, 0]), S.sig(L[-1][0, 0])])
+    assert np.allclose(S.of_members(L, rain), want, atol=1e-4)
+    gap = rain.copy()
+    gap[1] = np.nan                                                                  # a member with no map is left out, not counted as dry
+    assert np.allclose(S.of_members(L, gap), np.mean([S.sig(-6.0), S.sig(L[-1][0, 0]), S.sig(L[-1][0, 0])]), atol=1e-4)
+
+
+def test_models_are_pooled_only_where_they_reach():
+    from nova.europe import storm as S
+    a, b = np.array([1.0, 1.0, np.nan]), np.array([3.0, np.nan, np.nan])
+    got = S.pooled({'a': a, 'b': b}, {'a': 3, 'b': 1})
+    assert got[0] == pytest.approx(1.5) and got[1] == 1 and np.isnan(got[2])
+
+
+def test_the_four_ingredients_are_counted_one_by_one():
+    from nova.europe import storm as S
+    z = np.zeros((2, 2), np.float32)
+    P = {'sunmax': z + 0.9}
+    E = {'r_ml': z, 'cape_cold': z, 'shear_06': z}
+    from nova.europe import fields as F
+    still = dict({k: z for k in F.DYN}, conv10=z - 5)
+    assert (S.present(E, still, P) == 0).all()
+    assert (S.present({'r_ml': z + 14, 'cape_cold': z + 900, 'shear_06': z + 25}, dict(still, conv10=z + 12), P) == 15).all()
+    assert (S.present(E, dict(still, upslope=z + 40), P) == S.LIFT).all()                       # a hill is lift enough
+
+
+# ── a whole run ──────────────────────────────────────────────────────────────
+def field(run, *path):
+    raw = zlib.decompress(run.joinpath(*path).read_bytes())
+    return np.frombuffer(raw, np.int8 if len(raw) == 420 * 510 else np.float16).reshape(420, 510)
+
+
+def test_the_days_of_a_run_are_put_together(tmp_path, monkeypatch):
+    from nova import store
+    from nova.europe import run as R
+    monkeypatch.setattr(store, 'DATA', tmp_path)
+    init = datetime(2026, 12, 22, 9, tzinfo=UTC)
+    d = tmp_path / 'europe' / 'europe-20261222T0900Z.partial'
+    (d / 'frames').mkdir(parents=True)
+    w = store.RunWriter.__new__(store.RunWriter)
+    w.dir, w.manifest = d, {'frames': [], 'fields': {}}
+    one = np.ones((420, 510), np.float32)
+    for lead, p, rain, cin, bits in ((0, .1, 1.0, -5.0, 1), (3, .4, 2.0, -60.0, 7), (6, .2, 0.0, -20.0, 8), (9, .3, 4.0, -10.0, 3), (12, .05, 1.0, -1.0, 0), (15, .6, 1.0, 0.0, 15)):
+        w.frame(lead * 60, (init + timedelta(hours=lead)).isoformat(),
+                {'p_thunder': one * p, 'precip': one * rain, 'ml_cin': one * cin, 'p_usual': one * .02, 'ingredients': (one * bits).astype(np.int8)}, {'models': {}, 'ensembles': {}})
+    out = R.finish(init, d, w.manifest['frames'], {}, {}, 0.0)
+    m = json.loads((out / 'manifest.json').read_text())
+    assert m['status'] == 'degraded' and m['frames_expected'] == 33 and 'maps made' in m['degraded_because'][0]
+    assert [x['date'] for x in m['days']] == ['2026-12-22', '2026-12-23']
+    day = m['days'][0]
+    assert day['lead_min'] == [0, 180, 360, 540, 720] and day['dtypes']['ingredients'] == 'int8'
+    at = lambda name: float(field(out, 'days', '2026-12-22', f'{name}.bin')[200, 200])                                 # noqa: E731
+    assert at('p_thunder') == pytest.approx(.4, abs=.002) and at('ml_cin') == pytest.approx(-60, abs=.5)
+    assert at('precip_accum') == pytest.approx(3 * (1 + 2 + 0 + 4 + 1), abs=.05) and at('ingredients') == 7            # the time with the most of them
+    assert at('x_usual') == pytest.approx(20, abs=.5)
+    assert field(out, 'frames', '180', 'p_initiation.bin')[0, 0] == pytest.approx(.3, abs=.002) and field(out, 'frames', '360', 'p_initiation.bin')[0, 0] == 0
+    # the ground is kept once, and every time points to it
+    assert (out / 'frames' / '0' / 'ground_height.bin').exists() and not (out / 'frames' / '180' / 'ground_height.bin').exists()
+    assert {f['env_lead'] for f in m['frames']} == {0} and 'ground_height' in m['fields'] and 'coast_km' in day['fields']
+    assert json.loads((tmp_path / 'europe' / 'latest.json').read_text())['run_id'] == 'europe-20261222T0900Z'
+
+
+def test_the_maps_names_match_what_the_page_asks_for():
+    """Every layer of the computers' page is a map the engine writes."""
+    import re
+    from nova.europe import run as R
+    js = (ROOT.parents[1] / 'src/components/tcm/europeLayers.js').read_text(encoding='utf-8')
+    asked = set(re.findall(r"'([a-z][a-z0-9_]+)'", js[js.index('EUROPE_LAYER_GROUPS'):js.index('/* names that differ')]))
+    src = ''.join((ROOT / f).read_text(encoding='utf-8') for f in ('nova/europe/storm.py', 'nova/dangers.py'))
+    made = {n for n in asked if re.search(rf"'{n}'", src)} | {'x_usual', 'precip_accum', 'p_initiation'}
+    assert asked <= made, asked - made
+    assert set(R.DAY_MIN) == set(re.findall(r"'([a-z0-9_]+)'", re.search(r'europe: \[([^\]]+)\] };', (ROOT.parents[1] / 'src/pages/TCMNova.jsx').read_text(encoding='utf-8')).group(1)))
+
+
+# ── when a run is due ────────────────────────────────────────────────────────
+@pytest.fixture
+def route(monkeypatch):
+    import route_ci as R
+    now = datetime(2026, 12, 22, 9, 40, tzinfo=UTC)
+    cyc = R.main_cycle(now)
+    out = {'nova-main': {'run_id': f'main-{cyc:%Y%m%dT%H%MZ}', 'engine': R.MAIN_ENGINE, 'frames': 33, 'expected': 33}}
+    busy = []
+    monkeypatch.setattr(R, 'latest', lambda tag: out.get(tag, {}))
+    monkeypatch.setattr(R, 'in_progress', lambda p: any(n.startswith(p) for n in busy))
+    monkeypatch.setattr(R, 'latest_ukv_cycle', lambda *a, **k: None)
+    monkeypatch.setattr(R, 'newest_radar', lambda *a: None)
+    return R, now, cyc, out, busy
+
+
+def test_europe_follows_the_uk_run_from_the_same_start(route):
+    R, now, cyc, out, busy = route
+    d = R.decide(now)
+    assert d['europe'] == 'true' and d['europe_init'] == cyc.isoformat() == d['main_init']
+    leads = [int(x) for c in json.loads(d['europe_chunks']) for x in c.split(',')]
+    assert leads == list(range(0, 97, 3))                                            # every time once, neighbours together
+    busy.append('main-chunk (0,17)')
+    assert R.decide(now)['europe'] == 'false'                                        # the UK's run first
+    busy[:] = ['europe-chunk (0,3,6)']
+    assert R.decide(now)['europe'] == 'false'                                        # never twice at once
+    busy.clear()
+    out['nova-europe'] = {'run_id': f'europe-{cyc:%Y%m%dT%H%MZ}', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33}
+    assert R.decide(now)['europe'] == 'false'
+    out['nova-europe']['engine'] = 'an older one'
+    assert R.decide(now)['europe'] == 'true'
+
+
+def test_europe_does_not_wait_for_ever_for_the_uk_run(route):
+    R, now, cyc, out, busy = route
+    out['nova-main']['run_id'] = 'main-20261222T0300Z'
+    busy.append('main-chunk (0,17)')
+    assert R.decide(cyc + timedelta(minutes=30))['europe'] == 'false'
+    assert R.decide(cyc + R.EUROPE_WAIT)['europe'] == 'true'

@@ -62,7 +62,7 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
   const byPath = {
     '/': small ? Pages.Home : HomeClassic, '/home': small ? Pages.Home : HomeClassic, '/hub': small ? Pages.Hub : HomeClassic,
     '/locationweather': Pages.LocationWeather, '/modeldata': ModelData, '/m': ModelData, '/warnings': Pages.Warnings, '/radar': Pages.Radar, '/more': Pages.More,
-    '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks, '/tcmfrost': small ? TCMScreen : TCMOutlooks,
+    '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks, '/tcmfrost': small ? TCMScreen : TCMOutlooks, '/tcmhyper': small ? TCMScreen : TCMOutlooks,
     '/lightning': Lightning, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
     '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
     '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
@@ -90,7 +90,7 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout
 const SECTIONS = [
   { id: 'home', test: (p) => p === '/' || p === '/Home' || p === '/LocationWeather' },
   { id: 'model', test: (p) => p === '/ModelData' },
-  { id: 'tcm', test: (p) => /^\/tcm(outlooks|nova|v5|frost)\/?$/i.test(p) },
+  { id: 'tcm', test: (p) => /^\/tcm(outlooks|nova|hyper|v5|frost)\/?$/i.test(p) },
   { id: 'warnings', test: (p) => p === '/Warnings' },
   { id: 'radar', test: (p) => p === '/Radar' },
   { id: 'more', test: (p) => p === '/More' },
@@ -138,6 +138,7 @@ function TCMSection() {
     <Routes>
       <Route path="/TCMNova" element={<TCMOutlooks forceEngine="nova" />} />
       <Route path="/TCMV5" element={<TCMOutlooks forceEngine="nova" />} />
+      <Route path="/TCMHyper" element={<TCMOutlooks forceEngine="nova" product="hyper" />} />
       <Route path="/TCMFrost" element={<TCMOutlooks forceEngine="frost" />} />
       <Route path="*" element={<TCMOutlooks />} />
     </Routes>

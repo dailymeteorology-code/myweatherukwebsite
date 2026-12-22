@@ -102,8 +102,9 @@ def analyse_product(product, day, strikes, now):
             if product == 'hyper' and fr['lead_min'] % 60:          # hourly is plenty for learning
                 continue
             r = (fr.get('neighbourhood_km') or (10 + 0.35 * fr['lead_h'])) * 1000 / grid.dx
-            evl = calibrate.observed_events(grid, vt, r, strikes, radar=False)     # lightning only: what is calibrated
-            ev = calibrate.observed_events(grid, vt, r, strikes)                   # radar cores too: the report's scores
+            win = fr.get('window_min') or 90
+            evl = calibrate.observed_events(grid, vt, r, strikes, radar=False, window_min=win)     # lightning only: what is calibrated
+            ev = calibrate.observed_events(grid, vt, r, strikes, window_min=win)                   # radar cores too: the report's scores
             if ev is None:
                 ev = evl
             if ev is None:

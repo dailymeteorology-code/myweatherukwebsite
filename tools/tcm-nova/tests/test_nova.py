@@ -77,89 +77,7 @@ def test_main_cycles_configured():
     assert MAIN['cycles_local'] == ['03:00', '09:00', '15:00', '21:00']
 
 
-# 6-8 hyper horizon / frames ---------------------------------------------------
-def test_hyper_produces_49_half_hour_frames():
-    from nova.hyper import engine2 as E2
-    rain = np.zeros((60, 60), np.float32)
-    rain[20:30, 20:30] = 10
-    z = np.zeros_like(rain)
-    leads = [l for l, *_ in E2.nowcast(rain, z, z, z, z, 45.0, 40.0, 1500, range(0, 1441, 30))]
-    assert leads == list(range(0, 1441, 30)) and len(leads) == 49
-
-
-def test_hyper_advection_moves_and_decays():
-    from nova.hyper import engine2 as E2
-    rain = np.zeros((40, 80), np.float32)
-    rain[18:22, 10:14] = 20
-    z = np.zeros_like(rain)
-    u = np.full_like(rain, 1 / 300.0)                    # 1 cell per 5 min eastwards
-    out = {l: (r, m) for l, r, _, m, _ in E2.nowcast(rain, z, u * 0.2, z, z, 45.0, 40.0, 1500, [0, 30, 300, 720])}
-    c0 = np.average(np.arange(80), weights=out[0][0].sum(0))
-    c300 = np.average(np.arange(80), weights=out[300][0].sum(0) + 1e-9)
-    assert 10 < c300 - c0 < 14                           # ~12 cells in 300 min at 0.2 cell / 5 min
-    assert abs(out[30][0].sum() / out[0][0].sum() - 1) < 0.05     # no blanket decay inside 6 h
-    assert out[720][0].sum() < 0.5 * out[0][0].sum()     # fades beyond the ensemble window
-    assert out[30][1] is not None and len(out[30][1]) == E2.ENSEMBLE
-
-
-def test_hyper_extrapolation_does_not_smear():
-    """One sampling per output time: a sharp cell stays sharp after 3 h of motion."""
-    from nova.hyper import engine2 as E2
-    rain = np.zeros((40, 200), np.float32)
-    rain[18:22, 10:14] = 1.0
-    z = np.zeros_like(rain)
-    u = np.full_like(rain, 1 / 300.0)
-    adv = E2.advance(rain, u, z, 180)                    # 36 cells east
-    assert abs(np.argmax(adv.sum(0)) - 47.5) <= 1.5
-    assert adv.max() > 0.95 and (adv > 0.05).sum() <= 25
-
-
-def test_blend_weight_hands_over_where_nowcast_meets_ukv_skill():
-    import math
-    from nova.hyper import engine2 as E2
-    from nova.hyper.ukv_env import env_hours
-    tau = 120.0
-    assert E2.blend_weight(0, tau, 0.5) == 1.0
-    t_cross = -tau * math.log(0.5)                       # where exp(-t/tau) = UKV skill
-    assert abs(E2.blend_weight(t_cross, tau, 0.5) - 0.5) < 1e-6
-    ws = [E2.blend_weight(t, tau, 0.5) for t in range(0, 361, 30)]
-    assert all(a >= b for a, b in zip(ws, ws[1:])) and ws[-1] < 0.05
-    assert E2.blend_weight(60, tau, 0.8) < E2.blend_weight(60, tau, 0.3)   # good UKV day -> earlier hand-over
-    assert env_hours()[0] == 0 and env_hours()[-1] == 24
-
-
-def test_radar_cleaning_drops_speckle_keeps_persistent_showers():
-    from nova.hyper import engine2 as E2
-    prev = np.zeros((50, 50), np.float32)
-    prev[10, 10] = 3.0                                   # a small shower already there
-    cur = np.zeros_like(prev)
-    cur[10, 11] = 3.0                                    # ... moved one cell
-    cur[40, 40] = 5.0                                    # isolated speckle, new
-    cur[20:25, 20:25] = 2.0                              # a real rain area
-    out = E2.clean_radar(cur, prev)
-    assert out[10, 11] == 3.0 and out[40, 40] == 0.0 and out[20:25, 20:25].min() == 2.0
-
-
-def test_motion_follows_steering_wind_where_dry():
-    from datetime import datetime, timedelta
-    from nova.hyper import engine2 as E2
-    t0 = datetime(2026, 10, 19, 12)
-    rains = [np.zeros((80, 80), np.float32) for _ in range(3)]
-    su = np.full((80, 80), 15.0, np.float32)             # 15 m/s westerly steering
-    u, v, info = E2.motion_multi(rains, [t0 + timedelta(minutes=5 * i) for i in range(3)], 1500, su, su * 0)
-    assert info['steering'] and abs(float(u.mean()) * 1500 - 15.0) < 0.5 and abs(float(v.mean())) < 1e-6
-
-
-def test_motion_field_recovers_shift():
-    from nova.hyper import engine
-    rng = np.random.default_rng(1)
-    a = (rng.random((128, 128)) > 0.8).astype(np.float32) * 5
-    from scipy import ndimage
-    a = ndimage.gaussian_filter(a, 2) * 10
-    b = np.roll(a, 3, axis=1)
-    u, v, n = engine.motion_field(a, b, 1500, 900, block_km=96)
-    assert n >= 3 and abs(np.median(u) * 900 - 3) < 0.6 and abs(np.median(v) * 900) < 0.6
-
+# 6-8: Hyper-Short has its own tests (test_hyper3.py)
 
 # 9 & 18 storage separation / no overwrite -------------------------------------
 def test_storage_namespaces_and_no_overwrite(tmp_data):
@@ -311,7 +229,7 @@ def test_a_stalled_range_is_asked_again_and_logged(monkeypatch):
     http, _ = A.net_summary(t0, time.time())
     assert http['ifs_ens']['requests'] == 2 and http['ifs_ens']['failed'] == {'slow': 1}
     assert A.source_of('https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261020/12/atmos/x') == 'gfs'
-    assert A.source_of('https://opendata.dwd.de/weather/nwp/icon-eu-eps/grib/12/x') == 'icon_eps'
+    assert A.source_of('https://opendata.dwd.de/weather/nwp/v1/m/icon-eu-eps/p/TOT_PREC/r/x') == 'icon_eps'
 
 
 def test_net_summary_windows_by_model_and_reports_lock_use():

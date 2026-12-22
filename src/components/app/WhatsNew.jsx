@@ -6,24 +6,27 @@
    what changed (a coloured symbol, a bold line, a sentence), and one Continue button. It opens once a visit (a
    browser session), on the first three visits after the update reaches the reader, whichever page they arrive on;
    Continue, the cross or Escape puts it away for that visit. The counts are kept per update (KEY), so the next
-   update's list shows three times again. Shown for UPDATE's whole series (1.11.###): the small fixes after it
+   update's list shows three times again. Shown for UPDATE's whole series (1.12.###): the small fixes after it
    carry the same news. */
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './whats-new.css';
-import { X, Zap, Snowflake, Gauge, CalendarRange, Navigation } from 'lucide-react';
+import { X, Zap, CloudRain, CloudLightning, Wind, CalendarDays, Snowflake, Gauge } from 'lucide-react';
 
-const UPDATE = '1.11';
+const UPDATE = '1.12';
 const KEY = `mwuk-whatsnew-${UPDATE}`;
 const TIMES = 3;
 
-/* 1.11 (22 Dec 2026). The Day Ahead and Forecast Confidence graphics are admin tools, so they are not listed. */
+/* 1.12 (22 Dec 2026), with the two pages of 1.11, which came out the same day. The Graphic Studio's tools are the admins', so they
+   are not listed. */
 const ITEMS = [
-  [Zap, '#ffd60a', 'TCM NOVA, rebuilt', 'A new way of working out the chance of thunder, made for weak winter storms as well as big summer ones. In tests against real lightning it had almost twice the skill for the day ahead.'],
+  [Zap, '#ffd60a', 'TCM NOVA for all of Europe', 'The chance of thunderstorms up to four days ahead, from Iceland to Turkey, worked out for each region’s own hills, seas and seasons. See what a storm needs, one ingredient at a time.'],
+  [CloudRain, '#64d2ff', 'A new Hyper-Short', 'Rain and storms for the next 24 hours, starting from the newest radar picture and made again several times an hour. It is now on phones too, on the TCM & MWUK page.'],
+  [CloudLightning, '#ff9f0a', 'Lightning on the storm maps', 'Switch on lightning strikes to see where it has really struck, on top of the forecast.'],
+  [Wind, '#5e5ce6', 'Truer hail and wind chances', 'Large hail and damaging gusts are now given only where a storm could really bring them, and TCM NOVA has the three German weather models back.'],
+  [CalendarDays, '#ff375f', 'This month and this year', 'On Location Weather, see how warm, cold and wet every day and every month has been where you are, beside what is usual.'],
   [Snowflake, '#64d2ff', 'TCM & MWUK', 'Our snow model, MWUK FROST, now sits beside TCM NOVA and TCM V3 on one page, with the same maps, days and layers.'],
   [Gauge, '#30d158', 'Forecast confidence', 'A new graph on Weather Patterns shows how well all the weather models agree, day by day for two weeks: green when the forecast is surer than usual, red when it is less sure.'],
-  [CalendarRange, '#5e5ce6', 'Weather patterns', 'A clearer page and a more accurate outlook, now made twice a day: the most likely pattern for each of the next two weeks, what it means for the UK, and what has changed since the day before.'],
-  [Navigation, '#ff375f', 'Storm chase', 'Choose from up to three routes, see the traffic along the way, and follow a close-up view that changes for motorways and junctions, with a more natural voice.'],
 ];
 
 function shouldShow() {

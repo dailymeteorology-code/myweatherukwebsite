@@ -28,22 +28,34 @@
 .tc-heading .lq-sub { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .tc-heading .tc-run { min-height: 1.2em; margin-top: 1px; font-weight: 700; overflow: visible; }
 
-/* NOVA, V3 or FROST: a segmented switch of glass under the heading, its lens sliding */
+/* NOVA, Hyper-Short, V3 or FROST: a segmented switch of glass under the heading, its lens sliding */
 .tc-engine {
   position: absolute; z-index: 10; top: calc(82px + env(safe-area-inset-top, 0px)); left: 12px; max-width: calc(100% - 24px);
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 3px; border-radius: 99px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 3px; border-radius: 99px;
 }
 .tc-engine-lens {
-  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 99px; pointer-events: none;
+  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4); border-radius: 99px; pointer-events: none;
   transform: translateX(var(--tc-lens)); transition: transform 0.45s cubic-bezier(0.26, 1.38, 0.4, 1);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.1)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 3px 10px rgba(0, 0, 0, 0.18);
 }
 .tc.is-light .tc-engine-lens { background: linear-gradient(180deg, #fff, rgba(234, 239, 247, 0.9)); box-shadow: inset 0 1px 0 #fff, 0 3px 10px rgba(15, 23, 42, 0.12); }
 .tc-engine button {
-  position: relative; z-index: 1; height: 32px; padding: 0 9px; border: 0; border-radius: 99px; cursor: pointer; background: transparent; color: inherit; opacity: 0.72;
-  font: 650 min(0.8rem, 3.5vw) -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap; transition: opacity 0.2s;
+  position: relative; z-index: 1; height: 32px; padding: 0 2px; border: 0; border-radius: 99px; cursor: pointer; background: transparent; color: inherit; opacity: 0.72;
+  font: 650 min(0.78rem, 3.1vw) -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap; transition: opacity 0.2s;
 }
 .tc-engine button.is-on { opacity: 1; }
+
+/* UK & Ireland or Europe, for a model made for both: a smaller switch under the models */
+.tc-area {
+  position: absolute; z-index: 9; top: calc(125px + env(safe-area-inset-top, 0px)); left: 12px;
+  display: flex; gap: 2px; padding: 3px; border-radius: 99px;
+}
+.tc-area button {
+  height: 28px; padding: 0 13px; border: 0; border-radius: 99px; cursor: pointer; background: transparent; color: inherit; opacity: 0.72;
+  font: 650 min(0.75rem, 3vw) -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap;
+}
+.tc-area button.is-on { opacity: 1; background: rgba(255, 255, 255, 0.22); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32); }
+.tc.is-light .tc-area button.is-on { background: #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14); }
 
 /* what to show */
 .tc-layers {
@@ -72,6 +84,11 @@
 .tc-switch-row { display: flex; align-items: center; gap: 9px; padding: 6px 4px 0 8px; font: 600 0.88rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
 .tc-switch-row > svg { width: 17px; height: 17px; color: #ffd60a; }
 .tc-switch-row span { flex: 1; }
+/* which lightning strikes, and how many there are */
+.tc-seg.is-three { grid-template-columns: repeat(3, 1fr); }
+.tc-seg.is-three button { padding: 0 2px; font-size: 0.74rem; }
+.tc-strike-words { margin: 0; padding: 1px 8px 2px; font-size: 0.78rem; line-height: 1.35; }
+.tc-strike-words span { opacity: 0.7; }
 .tc-layers .tc-layer svg.lucide-chevron-right { color: inherit; opacity: 0.5; }
 .tc-run-row { display: flex; align-items: center; gap: 10px; padding: 4px 4px 2px 12px; font: 600 0.88rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
 .tc-run-row select { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 0; border-radius: 10px; color: inherit; font: inherit; font-size: 0.82rem; background: rgba(255, 255, 255, 0.14); }
@@ -88,6 +105,8 @@
 .tc.is-light .tc-key { background: radial-gradient(farthest-side at 60% 50%, rgba(240, 244, 250, 0.82), rgba(240, 244, 250, 0.45) 65%, rgba(240, 244, 250, 0)); text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8); }
 .tc-key em { font-style: normal; opacity: 0.8; }
 .tc-key span { display: flex; align-items: center; gap: 6px; }
+.tc-key .tc-key-strikes { gap: 4px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.tc-key-strikes svg { width: 14px; height: 13px; margin-right: 2px; color: #facc15; fill: #facc15; stroke: rgba(8, 14, 28, 0.85); stroke-width: 1.6; }
 .tc-key i { width: 14px; height: 8px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
 
 /* the star on the highest risk */
@@ -104,6 +123,7 @@
   display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% - 92px); padding: 3px 4px 3px 12px; border: 0; border-radius: 99px;
   color: inherit; font: 600 0.84rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap;
 }
+.tc-area ~ .tc-probe { top: calc(168px + env(safe-area-inset-top, 0px)); }
 .tc-probe i { width: 12px; height: 12px; border-radius: 4px; flex: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
 .tc-probe b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .tc-probe small { opacity: 0.72; font-variant-numeric: tabular-nums; }
@@ -163,6 +183,21 @@
 .tc-ticks span { position: absolute; transform: translateX(-50%); font: 650 0.62rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; opacity: 0.6; font-variant-numeric: tabular-nums; }
 .tc-ticks span.is-on { opacity: 1; font-weight: 800; }
 .tc-track.is-idle .tc-rail { opacity: 0.6; }
+/* Hyper-Short: a play button, the time in words and one slider */
+.tc-dock.tc-hyper { flex-direction: row; align-items: center; gap: 6px; padding: 8px 8px 6px 10px; }
+.tc-hyper-main { flex: 1; min-width: 0; }
+.tc-hyper-line { display: flex; align-items: baseline; gap: 7px; padding: 0 9px; font: 600 0.8rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap; }
+.tc-hyper-line b { font-size: 1.12rem; font-weight: 750; font-variant-numeric: tabular-nums; min-width: 2.9em; }
+.tc-hyper-line span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; }
+.tc-hyper-line em { font-style: normal; font-size: 0.72rem; font-weight: 700; opacity: 0.8; }
+.tc-hyper .tc-busy { right: 14px; top: auto; bottom: 9px; }
+.tc-place {
+  position: absolute; z-index: 11; left: 12px; top: calc(126px + env(safe-area-inset-top, 0px)); width: min(290px, calc(100% - 92px));
+  display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 8px; border-radius: 20px;
+}
+.tc-place b { padding-right: 26px; font: 700 0.9rem/1.3 -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
+.tc-place > button { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 99px; cursor: pointer; color: inherit; background: transparent; }
+.tc-place > button svg { width: 14px; height: 14px; opacity: 0.65; }
 .tc-busy { position: absolute; right: 12px; top: 13px; width: 14px; height: 14px; opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) { .tc-layers { animation: none; } .tc-days-lens, .tc-engine-lens, .tc-thumb { transition: none; } }
 .tc-note a { color: inherit; font-weight: 800; text-decoration: underline; margin-left: 4px; }

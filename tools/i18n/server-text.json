@@ -97,6 +97,10 @@
   "Highest in the next {0} days: high on high ground, {1}.", "{0}: high snow risk somewhere", "A high risk of snow {0}: a {1} chance of 1 cm or more{2}.",
   "Highest in the next {0} days: severe, {1}.", "Highest in the next {0} days: severe on high ground, {1}.", "{0}: severe snow risk somewhere",
   "A severe risk of snow {0}: a {1} chance of 1 cm or more{2}.",
-  "{0} MAPS MISSING", "{0} of {1} maps made"
+  "{0} MAPS MISSING", "{0} of {1} maps made",
+  "{0} from about {1} until {2}", "{0} from about {1}, heavier around {2}", "{0} from about {1} until {2}, heavier around {3}", "{0} until about {1}, heavier around {2}",
+  "No thunderstorms expected in the next two days.", "No thunderstorms expected in the next three days.", "No thunderstorms expected in the next four days.",
+  "No thunderstorms expected in the next five days.", "No thunderstorms expected in the next six days.", "No thunderstorms expected in the next seven days.",
+  "Usual for a year", "since midnight", "in the last hour", "no strikes yet", "shows the strikes of its own three hours"
  ]
 }

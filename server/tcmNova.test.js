@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-'));
 process.env.NOVA_DATA = tmp;
-const { nextMainCycle, nextHyperCycle, londonParts, mountTcmNova } = await import('./tcmNova.js');
+const { nextMainCycle, nextHyperCycle, londonParts, mountTcmNova, oldRuns } = await import('./tcmNova.js');
 
 const hm = (d) => { const p = londonParts(d); return `${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`; };
 
@@ -32,11 +32,22 @@ test('learning runs at 00:00 London time in BST and GMT', () => {
   assert.equal(nextMainCycle(new Date('2026-12-01T12:00:00Z'), ['00:00']).toISOString(), '2026-12-02T00:00:00.000Z');
 });
 
-test('hyper runs at the top of every London hour, 24 a day even on DST days', () => {
+test('hyper runs with every radar picture, on DST days too', () => {
   let t = new Date('2026-10-25T00:10:00Z'); const runs = [];
-  while (runs.length < 25) { t = nextHyperCycle(t); runs.push(t); }
-  assert.ok(runs.every((r) => londonParts(r).mi === 0));
-  assert.equal(new Set(runs.map((r) => r.getTime())).size, 25);
+  while (runs.length < 96) { t = nextHyperCycle(t); runs.push(t); }
+  assert.equal(runs[0].toISOString(), '2026-10-25T00:15:00.000Z');
+  assert.ok(runs.every((r, i) => londonParts(r).mi % 15 === 0 && (!i || r - runs[i - 1] === 900e3)));
+});
+
+test('of the Hyper-Short the newest dozen stay, and the first run of each hour of two days', () => {
+  const at = (q) => `hyper-${new Date(Date.UTC(2026, 11, 22, 18, 15) - q * 900e3).toISOString().replace(/[-:]/g, '').slice(0, 13)}Z`;
+  const ids = Array.from({ length: 4 * 72 }, (_, q) => at(q)), gone = new Set(oldRuns('hyper', ids)), left = ids.filter((n) => !gone.has(n)).sort();
+  assert.deepEqual(left.slice(-12), [...ids].sort().slice(-12));
+  const hourly = left.slice(0, -12);
+  assert.ok(hourly.every((n) => n.endsWith('00Z')));
+  assert.equal(new Set(hourly.map((n) => n.slice(0, -3))).size, hourly.length);
+  assert.ok(hourly.length >= 44 && hourly.length <= 48);
+  assert.equal(oldRuns('main', Array.from({ length: 30 }, (_, d) => `main-202612${String(d + 1).padStart(2, '0')}T0300Z`)).length, 2);
 });
 
 function fakeRun(product, id, horizon) {
@@ -68,4 +79,99 @@ test('API keeps products apart and enforces the horizon', async () => {
   assert.equal(beyond.code, 416);                              // past T+24 h
   const bad = await call('/api/nova/:product/runs', { product: 'ukv' });
   assert.equal(bad.code, 400);
+});
+
+/* a Hyper-Short 3 run on four by four cells round 52 N, 1 W */
+async function reelRun(id) {
+  const { toBNG } = await import('./novaPoint.js');
+  const [x, y] = toBNG(52, -1), dir = path.join(tmp, 'hyper', id);
+  const grid = { nx: 4, ny: 4, dx_m: 1500, x0: x - 3000, y0: y - 3000 }, n = 16;       // the place is where the four middle cells meet
+  const write = (lead, name, buf) => { fs.mkdirSync(path.join(dir, 'frames', String(lead)), { recursive: true }); fs.writeFileSync(path.join(dir, 'frames', String(lead), `${name}.bin`), zlib.deflateSync(buf)); };
+  const half = (v) => { const b = Buffer.alloc(n * 2); for (let k = 0; k < n; k++) b.writeUInt16LE({ 0: 0, 0.25: 0x3400, 0.5: 0x3800 }[v], k * 2); return b; };
+  const byte = (mmh) => Math.round((Math.log1p(10 * mmh) / Math.log1p(1600)) * 255);
+  [[0, 2, 0], [15, 0, 0.25], [60, 8, 0.5]].forEach(([lead, mmh, p]) => {
+    write(lead, 'reel', Buffer.concat([Buffer.alloc(n, byte(mmh)), Buffer.alloc(n, 51)]));
+    write(lead, 'p_rain', half(p));
+    write(lead, 'p_thunder', half(p));
+  });
+  write(0, 'mu_cape', half(0.5));
+  const at = Date.UTC(2026, 11, 22, 18, 15), when = (m) => new Date(at + m * 60e3).toISOString();
+  const m = { run_id: id, product: 'hyper', status: 'published', horizon_h: 24, init_utc: when(0), published_utc: when(6), grid, reel: { nx: 4, ny: 4 },
+    frames: [0, 15, 60].map((lead) => ({ lead_min: lead, valid: when(lead), env_lead: 0, window_min: 30 })), fields: { reel: 'reel', p_rain: 'float16', p_thunder: 'float16', mu_cape: 'float16' } };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  return { dir, m, at };
+}
+
+test('the next hours at a place: rain, snow and chances from a run', async () => {
+  const { placeOf } = await import('./hyperPlace.js');
+  const { dir, m, at } = await reelRun('hyper-20261222T1815Z');
+  const d = await placeOf(dir, m, 52, -1);
+  assert.deepEqual(d.t, [at, at + 15 * 60e3, at + 60 * 60e3]);
+  assert.ok(Math.abs(d.rain[0] - 2) < 0.06 && d.rain[1] === 0 && Math.abs(d.rain[2] - 8) < 0.25, String(d.rain));
+  assert.deepEqual([d.snow[0], d.snow[1]], [0.2, 0]);
+  assert.deepEqual(d.p_rain, [0, 0.25, 0.5]);
+  assert.deepEqual(d.p_thunder, [0, 0.25, 0.5]);
+  assert.equal(await placeOf(dir, m, 40, -1), null);
+});
+
+test('a frame without its own state of the air gives that of the frame it names; a place needs lat and lon', async () => {
+  await reelRun('hyper-20261222T1815Z');
+  const express = (await import('express')).default, app = express();
+  mountTcmNova(app, { schedule: false, adminOnly: false });
+  const srv = app.listen(0), base = `http://127.0.0.1:${srv.address().port}/api/nova/hyper/runs/hyper-20261222T1815Z`;
+  try {
+    assert.equal((await fetch(`${base}/frame/15/mu_cape`)).status, 200);
+    assert.equal((await fetch(`${base}/frame/60/reel`)).headers.get('x-nova-dtype'), 'reel');
+    assert.equal((await fetch(`${base}/frame/15/p_hail`)).status, 404);
+    assert.equal((await fetch(`${base}/point?lat=52&lon=-1`)).status, 200);
+    assert.equal((await fetch(`${base}/point?lat=52`)).status, 400);
+    assert.equal((await fetch(`${base}/point?lat=40&lon=-1`)).status, 416);
+    assert.equal((await fetch(`${base.replace('1815', '1830')}/point?lat=52&lon=-1`)).status, 404);
+  } finally { srv.close(); }
+});
+
+/* a Europe run on two by two cells: a day's map of flags is whole numbers, the others half floats */
+test('Europe is a product of its own, with its maps, its days and its runs kept apart', async () => {
+  const id = 'europe-20261222T0900Z', dir = path.join(tmp, 'europe', id), put = (rel, buf) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), zlib.deflateSync(buf)); };
+  put('frames/0/p_thunder.bin', Buffer.alloc(8)); put('frames/0/ground_height.bin', Buffer.alloc(8)); put('frames/180/p_thunder.bin', Buffer.alloc(8));
+  put('days/2026-12-22/p_thunder.bin', Buffer.alloc(8)); put('days/2026-12-22/ingredients.bin', Buffer.alloc(4));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ run_id: id, product: 'europe', status: 'published', horizon_h: 96, init_utc: '2026-12-22T09:00:00Z', grid: { name: 'eu10km', nx: 2, ny: 2 },
+    frames: [0, 180].map((lead) => ({ lead_min: lead, valid: 'x', env_lead: 0 })), fields: { p_thunder: 'float16', ground_height: 'float16' },
+    days: [{ date: '2026-12-22', fields: ['p_thunder', 'ingredients'], dtypes: { ingredients: 'int8' }, lead_min: [0, 180] }] }));
+  fs.writeFileSync(path.join(tmp, 'europe', 'latest.json'), JSON.stringify({ run_id: id }));
+  const express = (await import('express')).default, app = express();
+  mountTcmNova(app, { schedule: false, adminOnly: false });
+  const srv = app.listen(0), base = `http://127.0.0.1:${srv.address().port}/api/nova/europe`;
+  try {
+    const latest = await (await fetch(`${base}/latest`)).json();
+    assert.equal(latest.run_id, id);
+    assert.equal((await fetch(`${base}/runs/${id}/frame/180/p_thunder`)).status, 200);
+    assert.equal((await fetch(`${base}/runs/${id}/frame/180/ground_height`)).status, 200);          // kept once, with the first time
+    assert.equal((await fetch(`${base}/runs/${id}/frame/${97 * 60}/p_thunder`)).status, 416);         // past four days
+    const flags = await fetch(`${base}/runs/${id}/day/2026-12-22/ingredients`), chance = await fetch(`${base}/runs/${id}/day/2026-12-22/p_thunder`);
+    assert.deepEqual([flags.headers.get('x-nova-dtype'), chance.headers.get('x-nova-dtype')], ['int8', 'float16']);
+    assert.equal((await fetch(`${base.replace('europe', 'main')}/runs/${id}`)).status, 404);          // not one of the UK's
+    assert.equal(oldRuns('europe', Array.from({ length: 9 }, (_, d) => `europe-202612${String(d + 1).padStart(2, '0')}T0300Z`)).length, 3);
+  } finally { srv.close(); }
+});
+
+test("the location page's hour takes three of the Hyper-Short's one-hour chances", async () => {
+  const { threeHours } = await import('./novaPoint.js');
+  const H = 3600e3, f = (h, p) => ({ t: h * H, p, nb: 15 });
+  const even = threeHours([f(9, 0.1), f(10, 0.1), f(11, 0.1)], 10 * H).p;
+  assert.ok(even > 0.2 && even < 0.22, String(even));                           // a little over twice the chance of a single hour
+  assert.equal(Math.round(threeHours([f(10, 0.3)], 10 * H).p * 1000), 300);     // alone, as it is
+  assert.equal(threeHours([f(10, 0.3)], 11 * H), null);                         // nothing within half an hour of it
+  assert.ok(threeHours([f(10, 0), f(11, 0.4)], 10 * H).p > 0.3);                // storms in the hour after count
+  assert.equal(threeHours([f(10.25, 0), f(10.5, 0)], 10 * H).p, 0);
+});
+
+test('the archive keeps the first Hyper-Short of each hour', async () => {
+  process.env.TCM_ARCHIVE = path.join(tmp, 'archive');
+  const { worthKeeping } = await import('./tcmArchive/index.js');
+  const ids = ['hyper-20261222T1830Z', 'hyper-20261222T1815Z', 'hyper-20261222T1845Z', 'hyper-20261222T1900Z'];
+  assert.deepEqual(worthKeeping('hyper', ids), ['hyper-20261222T1815Z', 'hyper-20261222T1900Z']);
+  assert.deepEqual(worthKeeping('hyper', ids, ['hyper-20261222T1800Z']), ['hyper-20261222T1900Z']);       // that hour has one already
+  assert.deepEqual(worthKeeping('hyper', ids, ['hyper-20261222T1815Z']), ['hyper-20261222T1815Z', 'hyper-20261222T1900Z']);
+  assert.deepEqual(worthKeeping('main', ['main-20261222T0900Z', 'main-20261222T0300Z']), ['main-20261222T0300Z', 'main-20261222T0900Z']);
 });

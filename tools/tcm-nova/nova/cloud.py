@@ -2,14 +2,15 @@
 
     python -m nova.cloud fetch-static          # terrain etc. from release nova-static (build + upload if missing)
     python -m nova.cloud fetch-state           # skill / calibration / NOVA-AI / learning pairs
-    python -m nova.cloud publish main|hyper    # tar the newest run(s) and upload, prune old assets
+    python -m nova.cloud publish main|europe|hyper    # tar the newest run(s) and upload, prune old assets
     python -m nova.cloud publish-state         # upload skill / calibration / NOVA-AI / pairs / reports
     python -m nova.cloud fetch-runs main|hyper --day YYYY-MM-DD   # runs valid on a day (for learning)
     python -m nova.cloud lightning             # archive LEELA strikes per UK day (release nova-lightning)
 
 Releases (tags) used, all in this public repo:
-    nova-static     terrain-*.npz/json, pseudo-adiabat table, ICON-EPS mapping   (rarely changes)
+    nova-static     terrain-*.npz/json, pseudo-adiabat table, maps of DWD's triangles   (rarely changes)
     nova-main       <run_id>.tar.gz  (+ <run_id>.sources.tar.gz)                   latest 8 runs
+    nova-europe     <run_id>.tar.gz                                                latest 6 runs
     nova-hyper      <run_id>.tar.gz                                                latest 36 runs
     nova-state      skill.json, calibration.json, nova_ai.json, pairs.tar.gz, reports.tar.gz
     nova-lightning  YYYY-MM-DD.json   (UK & Ireland strikes per UK calendar day)
@@ -29,7 +30,7 @@ from zoneinfo import ZoneInfo
 from .config import CACHE, DATA
 from .io_aws import log
 
-KEEP = {'nova-main': 8, 'nova-hyper': 36}
+KEEP = {'nova-main': 8, 'nova-europe': 6, 'nova-hyper': 8}      # Hyper-Short: besides the first run of each hour of the last 50, for the nightly learning
 
 
 def gh(*args, check=True, capture=False):
@@ -71,7 +72,7 @@ def fetch_static():
     ensure_release('nova-static', 'TCM NOVA static data')
     ok = download('nova-static', 'gb*-terrain-*', DATA / 'terrain')
     download('nova-static', 'pseudoadiabat_*.npy', CACHE)
-    download('nova-static', 'icon_eu_eps_map_*.npz', CACHE)
+    download('nova-static', 'dwd_*.npz', CACHE)               # DWD's triangles to our grids (sources_dwd.py)
     from . import terrain
     from . import v5_blend  # noqa: F401  (registers the V5 grid)
     need = [g for g in ('gb2km', 'gb1p5km', 'gb_v5laea2km') if not (DATA / 'terrain' / f'{g}-{terrain.TERRAIN_VERSION}.npz').exists()]
@@ -131,7 +132,7 @@ def publish(product):
     have = {a['name'] for a in assets(tag)}
     runs = sorted(p for p in (DATA / product).glob(f'{product}-*') if p.is_dir() and not p.name.endswith('.partial'))
     latest = DATA / product / 'latest.json'
-    if product == 'main' and latest.exists():
+    if product in ('main', 'europe') and latest.exists():
         note = json.loads(latest.read_text())
         note['tries'], before = attempt(tag, note, ('run_id', 'engine'))
         if before and before.get('frames') and (note.get('frames') or 0) <= before['frames']:
@@ -164,9 +165,28 @@ def publish(product):
     prune(tag)
 
 
+def first_of_hour(names):
+    """{'2026122218': the name of the first run that started in that hour}."""
+    out = {}
+    for n in sorted(n for n in names if n.endswith('Z.tar.gz')):
+        out.setdefault(n.split('-')[1].replace('T', '')[:10], n)
+    return out
+
+
+def old_runs(tag, names, now=None):
+    """The runs to take off a release: all but the newest, and for Hyper-Short the first of each hour of the last 50."""
+    names = sorted(names)
+    old = names[:-KEEP.get(tag, 10)]
+    if tag == 'nova-hyper':
+        since = f"{(now or datetime.now(timezone.utc)) - timedelta(hours=50):%Y%m%d%H}"
+        keep = {n for h, n in first_of_hour(names).items() if h >= since}
+        old = [n for n in old if n not in keep]
+    return old
+
+
 def prune(tag):
-    names = sorted(a['name'] for a in assets(tag) if a['name'].endswith('.tar.gz') and not a['name'].endswith('.sources.tar.gz'))
-    for n in names[:-KEEP.get(tag, 10)]:
+    names = [a['name'] for a in assets(tag) if a['name'].endswith('.tar.gz') and not a['name'].endswith('.sources.tar.gz')]
+    for n in old_runs(tag, names):
         for victim in (n, n.replace('.tar.gz', '.sources.tar.gz')):
             gh('release', 'delete-asset', tag, victim, '--yes', check=False)
 
@@ -298,7 +318,9 @@ def fetch_runs(product, day):
     tag = f'nova-{product}'
     d0 = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo('Europe/London'))
     lo, hi = (d0 - timedelta(days=4 if product == 'main' else 1)), d0 + timedelta(days=1)
-    for a in assets(tag):
+    have = assets(tag)
+    hourly = first_of_hour(a['name'] for a in have)
+    for a in have:
         n = a['name']
         if not n.endswith('.tar.gz'):
             continue
@@ -306,6 +328,8 @@ def fetch_runs(product, day):
             init = datetime.strptime(n.split('-')[1][:14], '%Y%m%dT%H%MZ').replace(tzinfo=timezone.utc)
         except Exception:
             continue
+        if product == 'hyper' and n != hourly.get(f'{init:%Y%m%d%H}'):
+            continue                                     # one an hour is plenty to learn from
         if lo <= init <= hi:
             if download(tag, n, DATA / '_dl'):
                 with tarfile.open(DATA / '_dl' / n) as t:

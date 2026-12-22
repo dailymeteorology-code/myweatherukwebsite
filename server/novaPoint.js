@@ -1,17 +1,17 @@
 /* TCM NOVA's thunderstorm risk at one place, hour by hour, for the Location page.
 
    NOVA (server/tcmNova.js runs or mirrors it into D:/TCM-NOVA/data) has two products:
-   - the Hyper-Short: every hour, 24 h ahead in 30-minute frames at 1.5 km. The radar and the
-     lightning carried forward, handed over to TCM V5 on the latest UKV as the nowcast fades
-     (its own manifest: the two weigh equally after about an hour, the nowcast is gone by ~6 h);
+   - the Hyper-Short: for every radar picture, 24 h ahead at 1.5 km. The radar and the lightning
+     carried forward, handed over to the latest UKV as that fades (gone by about 7 h);
    - the Main Run: four times a day, 96 h in 3-hour frames at 2 km, seven models through TCM V5.
    So an hour takes the Hyper-Short up to 4 h ahead, the Main Run from 7 h, and a blend between,
-   moving from one to the other. A Hyper-Short hour is the highest of its frames within half an
-   hour; a Main Run hour between two frames lies on the line between them.
+   moving from one to the other. A Main Run hour between two frames lies on the line between them.
 
-   p_thunder is the chance of a thunderstorm within the frame's neighbourhood: 3 km at the start
-   of the Hyper-Short, 10 km plus 0.35 km an hour of lead in the Main Run (the placement error
-   grows). The value here is the mean of the 3 x 3 cells round the place.
+   p_thunder is the chance of lightning near the place. In the Main Run: within 10 km, plus 0.35 km
+   an hour of lead (the placement error grows), and an hour and a half either side of the frame's
+   time. In the Hyper-Short: within 15 km and half an hour either side, so an hour takes three of
+   its frames, those of the hour before, the hour itself and the hour after, to say the same thing
+   (`threeHours`). The value here is the mean of the 3 x 3 cells round the place.
 
    This reads NOVA's files directly, so /api/nova stays admin-only. Fields are zlib-compressed
    float16 on the British National Grid (lower-left corner at x0, y0; row 0 = south). */
@@ -114,6 +114,20 @@ function series(run, lat, lon) {
   return out.length ? out : null;
 }
 
+/** The Hyper-Short's chance over the hour and a half either side of `t`: of lightning in at least one of three one-hour
+    windows. Lightning in one makes it likelier in the next, so they do not count in full: with 0.74 of each, the chance has
+    the ratio to a single hour that was counted on the strikes of autumn 2026. Exported for tests. */
+export function threeHours(frames, t) {
+  const near = (at) => {
+    const f = frames.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a));
+    return Math.abs(f.t - at) <= 30 * 60e3 ? f : null;
+  };
+  const mid = near(t);
+  if (!mid) return null;
+  const all = [...new Set([near(t - HOUR), mid, near(t + HOUR)].filter(Boolean))];
+  return { t, p: 1 - all.reduce((q, f) => q * (1 - Math.min(1, Math.max(0, f.p))) ** (all.length > 1 ? 0.74 : 1), 1), nb: mid.nb };
+}
+
 const pointCache = new Map();
 /** The thunderstorm risk at a place for every hour from the start of this hour to the end of
     the Main Run: { times, p (0-100), src ('hyper' | 'blend' | 'main'), nb_km, runs } or null. */
@@ -127,11 +141,7 @@ export function novaThunderAt(lat, lon) {
   if (pointCache.has(key)) return pointCache.get(key);
 
   const H = hyper && series(hyper, lat, lon), M = main && series(main, lat, lon);
-  const hyperAt = (t) => {
-    if (!H) return null;
-    const near = H.filter((f) => Math.abs(f.t - t) <= 30 * 60e3);
-    return near.length ? near.reduce((a, b) => (b.p > a.p ? b : a)) : null;
-  };
+  const hyperAt = (t) => (H ? threeHours(H, t) : null);
   const mainAt = (t) => {
     if (!M) return null;
     const k = M.findIndex((f) => f.t >= t);

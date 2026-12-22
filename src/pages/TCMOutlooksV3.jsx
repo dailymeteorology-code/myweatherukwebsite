@@ -14,6 +14,8 @@ import { X, AlertTriangle, Clock, ShieldAlert, CloudLightning,
 import { base44 } from '@/api/base44Client';
 import TCMApiStatus from '@/components/tcm/TCMApiStatus';
 import TCMLeafletBase from '@/components/tcm/TCMLeafletBase';
+import { SHADES, SPANS, boxTransform, paintStrikes, strikeWords, ukDay } from '@/lib/stormStrikes';
+import { StrikeMarks, useStormStrikes } from '@/components/tcm/strikeOverlay';
 import useBlitzortung from '@/components/tcm/useBlitzortung';
 import AIAuthCard from '@/components/tcm/AIAuthCard';
 import { smoothBlobPath } from '@/components/tcm/smoothBlobPath';
@@ -776,7 +778,7 @@ function snapGridStep(v) {
 
 // ── Strike colour options — identical to TCM page ────────────────────────────
 const LIVE_STRIKE_COLOUR_OPTIONS = [
-  { id: 'age',    label: 'Age',    preview: 'linear-gradient(90deg,#fff,#facc15,#f97316,#ef4444,#7c3aed,#4c1d95)' },
+  { id: 'age',    label: 'Age',    preview: `linear-gradient(90deg,${SHADES.join(',')})` },
   { id: 'yellow', label: 'Yellow', hex: '#facc15' },
   { id: 'white',  label: 'White',  hex: '#ffffff' },
   { id: 'cyan',   label: 'Cyan',   hex: '#22d3ee' },
@@ -940,9 +942,10 @@ async function captureMapImage(captureRef, bbox, lightMode, mapStyle) {
   const botRightLat = _tileYToLat(tyMax + 1, z);
 
   const cropX = Math.round(((bbox.lonMin - topLeftLon) / (botRightLon - topLeftLon)) * stitchW);
-  const cropY = Math.round(((topLeftLat - bbox.latMax) / (topLeftLat - botRightLat)) * stitchH);
+  const yOf = (lat) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z); };   // in tiles, from the top of the world
+  const cropY = Math.round((yOf(bbox.latMax) - tyMin) * TILE_SIZE);
   const cropW = Math.round(((bbox.lonMax - bbox.lonMin) / (botRightLon - topLeftLon)) * stitchW);
-  const cropH = Math.round(((bbox.latMax - bbox.latMin) / (topLeftLat - botRightLat)) * stitchH);
+  const cropH = Math.round((yOf(bbox.latMin) - yOf(bbox.latMax)) * TILE_SIZE);
 
   // ── VECTOR 'counties' basemap export: white paper + black county outlines ──
   // No tiles are fetched; we draw the UK_IRELAND_COUNTIES polygons directly onto
@@ -1322,7 +1325,7 @@ function TCMLogoWatermark() {
 /* ═══════════════════════════════════════════════════════════════════════════
    OUTLOOK MAP
 ═══════════════════════════════════════════════════════════════════════════ */
-const OutlookMap = React.memo(function OutlookMap({ data, region, riskType, dayIdx, onClickPoint, onInspect, pin = null, enableSearch = false, enableLocate = false, enableFullscreen = false, captureRef, showLightning, strikeColour = 'age', strikeStroke = 'none', forceLight, overlayMode = 'none', variant = 'outlook', drawnOutlooks = [], hideAutoLayers = false }) {
+const OutlookMap = React.memo(function OutlookMap({ data, region, riskType, dayIdx, onClickPoint, onInspect, pin = null, enableSearch = false, enableLocate = false, enableFullscreen = false, captureRef, strikes = null, strikeColour = null, strikeEdge = undefined, forceLight, overlayMode = 'none', variant = 'outlook', drawnOutlooks = [], hideAutoLayers = false }) {
   const { lightMode: originalLight } = useTCMTheme();
   const lightMode = forceLight || originalLight;
   const bbox = REGIONS[region]?.bbox;
@@ -1588,7 +1591,7 @@ const OutlookMap = React.memo(function OutlookMap({ data, region, riskType, dayI
                 })
               )}
               {/* Lightning overlay — rendered LAST so it sits above all risk polygons and admin outlooks */}
-              {showLightning && <LightningOverlay projector={projector} bbox={bbox} containerW={w} containerH={h} strikeColour={strikeColour} strikeStroke={strikeStroke} />}
+              <StrikeMarks projector={projector} S={strikes} colour={strikeColour} edge={strikeEdge} />
             </svg>);
 
         }}
@@ -1611,7 +1614,7 @@ const OutlookMap = React.memo(function OutlookMap({ data, region, riskType, dayI
 /* ═══════════════════════════════════════════════════════════════════════════
    PROBABILITY MAP
 ═══════════════════════════════════════════════════════════════════════════ */
-const ProbabilityMap = React.memo(function ProbabilityMap({ data, region, riskType, dayIdx, onClickPoint, onInspect, pin = null, enableSearch = false, enableLocate = false, enableFullscreen = false, captureRef, showLightning, strikeColour = 'age', strikeStroke = 'none', forceLight, overlayMode = 'none', drawnOutlooks = [] }) {
+const ProbabilityMap = React.memo(function ProbabilityMap({ data, region, riskType, dayIdx, onClickPoint, onInspect, pin = null, enableSearch = false, enableLocate = false, enableFullscreen = false, captureRef, strikes = null, strikeColour = null, strikeEdge = undefined, forceLight, overlayMode = 'none', drawnOutlooks = [] }) {
 
   const { lightMode: originalLight } = useTCMTheme();
   const lightMode = forceLight || originalLight;
@@ -1789,7 +1792,7 @@ const ProbabilityMap = React.memo(function ProbabilityMap({ data, region, riskTy
                 {forceLight && <TitleCard w={Math.max(180, Math.min(340, w - 250))} x={10} y={10}
                   title={`${RISK_TYPES.find((tt) => tt.id === riskType)?.label} Risk`}
                   sub={`${(REGIONS[region] ?? {}).label ?? region} · Day ${dayIdx + 1} · Probability`} />}
-                {showLightning && <LightningOverlay projector={projector} bbox={bbox} containerW={w} containerH={h} strikeColour={strikeColour} strikeStroke={strikeStroke} />}
+                <StrikeMarks projector={projector} S={strikes} colour={strikeColour} edge={strikeEdge} />
                 {(() => {
                   // Clean rectangular frame around the UK & Ireland data region.
                   const B = bbox || UK_IE_DATA_BOX;
@@ -1867,7 +1870,7 @@ const ProbabilityMap = React.memo(function ProbabilityMap({ data, region, riskTy
               {forceLight && <TitleCard w={Math.max(180, Math.min(340, w - 250))} x={10} y={10}
               title={`${RISK_TYPES.find((tt) => tt.id === riskType)?.label} Risk`}
               sub={`${(REGIONS[region] ?? {}).label ?? region} · Day ${dayIdx + 1} · Probability`} />}
-              {showLightning && <LightningOverlay projector={projector} bbox={bbox} containerW={w} containerH={h} strikeColour={strikeColour} strikeStroke={strikeStroke} />}
+              <StrikeMarks projector={projector} S={strikes} colour={strikeColour} edge={strikeEdge} />
             </svg>);
 
         }}
@@ -2375,7 +2378,7 @@ function _dayMaxima(data, dayIdx) {
   };
 }
 
-async function _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, run, strikes, scale = 1, adminOutlooksMeta = [] }) {
+async function _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, run, strikes, strikeText = null, scale = 1, adminOutlooksMeta = [] }) {
   const {
     showKey, showLightningDots, colourPreset,
     showOverlaySVR, showOverlayLightning, showOverlayHail, showOverlayFloodFlashing,
@@ -2412,6 +2415,7 @@ async function _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, 
   canvas.height = H * RENDER_SCALE * scale;
   const ctx = canvas.getContext('2d');
   ctx.scale(RENDER_SCALE * scale, RENDER_SCALE * scale);
+  const PAD = 18;   // set before anything uses it (the strikes' count did not have it, so a picture with strikes failed)
 
   // ── Draw map ─────────────────────────────────────────────────────────
   if (mapImg) {
@@ -2440,29 +2444,14 @@ async function _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, 
   vgB.addColorStop(0, 'rgba(0,0,0,0)'); vgB.addColorStop(1, 'rgba(0,0,0,0.82)');
   ctx.fillStyle = vgB; ctx.fillRect(0, 0, W, H);
 
-  // ── Lightning strike dots — solid filled circles, no halo or stroke ────
-  if (showLightningDots && strikes?.length) {
+  // ── Lightning strikes, placed as the map is drawn (22 Dec 2026: they were spaced evenly by latitude, up to 50 km out) ──
+  if (showLightningDots && strikes?.t?.length) {
     const bbox2 = (REGIONS[region] ?? {}).bbox;
     if (bbox2) {
-      const lw2 = bbox2.lonMax - bbox2.lonMin, lh2 = bbox2.latMax - bbox2.latMin;
-      for (const s of strikes) {
-        if (s.lat < bbox2.latMin || s.lat > bbox2.latMax || s.lon < bbox2.lonMin || s.lon > bbox2.lonMax) continue;
-        const px = ((s.lon - bbox2.lonMin) / lw2) * W;
-        const py = ((bbox2.latMax - s.lat)  / lh2) * H;
-        // Age-coloured: <10min white, <30min yellow, <60min amber, older orange
-        const ageMin = (Date.now() - (s.time || 0)) / 60000;
-        const col = ageMin < 10 ? '#ffffff' : ageMin < 30 ? '#fde047' : ageMin < 60 ? '#f59e0b' : '#fb923c';
-        const r   = ageMin < 10 ? 2.8 : ageMin < 30 ? 2.4 : 2.0;
-        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fillStyle = col; ctx.fill();
-      }
+      const visCount = paintStrikes(ctx, strikes, boxTransform(bbox2, W, H), { W, H, k: Math.max(0.95, W / 820) });
       // ── Strike counter pill — bottom-right of the map ──
-      const visCount = strikes.filter(s =>
-        s.lat >= bbox2.latMin && s.lat <= bbox2.latMax &&
-        s.lon >= bbox2.lonMin && s.lon <= bbox2.lonMax
-      ).length;
       if (visCount > 0) {
-        const label = `⚡ ${visCount >= 1000 ? (visCount / 1000).toFixed(1) + 'k' : visCount} strikes`;
+        const label = `⚡ ${visCount.toLocaleString('en-GB')} strikes ${strikeText?.when || ''}`.trim();
         ctx.font = 'bold 14px monospace';
         const tw = ctx.measureText(label).width;
         const PW = tw + 24, PH = 30;
@@ -2483,7 +2472,6 @@ async function _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, 
   }
 
   // ── Panel drawing helper ─────────────────────────────────────────────
-  const PAD = 18;
 
   function glassPanel(x, y, w, h, r = 12, { alpha = 0.87, border = 'rgba(255,255,255,0.13)', accentStrip = null } = {}) {
     ctx.save();
@@ -2773,8 +2761,8 @@ async function _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, 
 }
 
 
-async function _compositeAndDownload({ mapDataUrl, opts, data, dayIdx, riskType, region, run, strikes, adminOutlooksMeta = [] }) {
-  const canvas = await _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, run, strikes, scale: 1, adminOutlooksMeta });
+async function _compositeAndDownload({ mapDataUrl, opts, data, dayIdx, riskType, region, run, strikes, strikeText = null, adminOutlooksMeta = [] }) {
+  const canvas = await _buildCanvas({ mapDataUrl, opts, data, dayIdx, riskType, region, run, strikes, strikeText, scale: 1, adminOutlooksMeta });
   const link = document.createElement('a');
   const rl  = (RISK_TYPES.find(t => t.id === riskType)?.label ?? riskType).toLowerCase().replace(/\s+/g, '-');
   const d0  = new Date(run || Date.now()); d0.setDate(d0.getDate() + dayIdx);
@@ -2887,20 +2875,18 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
   // with the base view (you can't overlay a layer onto itself).
   const [overlayMode,  setOverlayMode]  = useState('none');
   const [exporting,    setExporting]    = useState(false);
-  const [showLightning, setShowLightning] = useState(false);
-  const [strikeColour, setStrikeColour] = useState(() => {
-    try { return localStorage.getItem('wp_strike_colour') || 'age'; } catch { return 'age'; }
-  });
-  const [strikeStroke, setStrikeStroke] = useState(() => {
-    try { return localStorage.getItem('wp_strike_stroke') || 'none'; } catch { return 'none'; }
-  });
+  /* lightning strikes over the maps: on or off, which ones, their colour and their edge */
+  const [showLightning, setShowLightning] = useState(() => { try { return localStorage.getItem('wp_strikes_on') === '1'; } catch { return false; } });
+  const [strikeSpan, setStrikeSpan] = useState(() => { try { const v = localStorage.getItem('wp_strike_span'); return SPANS.some((x) => x.id === v) ? v : 'today'; } catch { return 'today'; } });
+  const [strikeColour, setStrikeColour] = useState(() => { try { return localStorage.getItem('wp_strike_colour') || 'age'; } catch { return 'age'; } });
+  const [strikeStroke, setStrikeStroke] = useState(() => { try { return localStorage.getItem('wp_strike_edge') || 'black'; } catch { return 'black'; } });
   const [showColourPicker, setShowColourPicker] = useState(false);
   useEffect(() => {
-    try { localStorage.setItem('wp_strike_colour', strikeColour); } catch {}
-  }, [strikeColour]);
-  useEffect(() => {
-    try { localStorage.setItem('wp_strike_stroke', strikeStroke); } catch {}
-  }, [strikeStroke]);
+    try {
+      localStorage.setItem('wp_strikes_on', showLightning ? '1' : '0'); localStorage.setItem('wp_strike_span', strikeSpan);
+      localStorage.setItem('wp_strike_colour', strikeColour); localStorage.setItem('wp_strike_edge', strikeStroke);
+    } catch { /* blocked */ }
+  }, [showLightning, strikeSpan, strikeColour, strikeStroke]);
   // Close colour picker on outside click
   useEffect(() => {
     if (!showColourPicker) return;
@@ -2930,13 +2916,19 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
   const overlayVisible = viewMode !== 'radar' && viewMode !== 'admin-outlook' && !isTempView && !isHocoView;
   const VM_SHORT = { probability: 'Prob', outlook: 'Outlook', 'admin-outlook': 'Admin', hires: 'Hi-Res', animated: 'Anim', radar: 'Radar', 'temp-max': 'Max °C', 'temp-min': 'Min °C', hoco: 'HOCO' };
 
-  // Load live strikes — used for PNG export lightning dots
+  /* the strikes: the day the map is for (for the animation and the radar, the whole run, each step showing its own
+     three hours), the last hour's, or today's. The picture to save reads them too. */
   const bbox = REGIONS[region]?.bbox;
-  const liveStrikes = useMemo(
-    () => loadTodayStrikes(bbox),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [region]  // re-read when region changes; loadTodayStrikes reads localStorage fresh each call
-  );
+  const stepped = viewMode === 'animated' || viewMode === 'radar';
+  const mapTime = useMemo(() => {
+    const t0 = new Date(run || Date.now()).getTime();
+    return stepped ? { from: t0, to: t0 + TOTAL_STEPS * HOURS_PER_STEP * 3600e3 } : { day: ukDay(t0 + dayIdx * 864e5) };
+  }, [run, dayIdx, stepped]);
+  const strikes = useStormStrikes({ on: showLightning || pngModalOpen, span: strikeSpan, map: mapTime, region: bbox && bbox.lonMax < 10 ? 'uk' : 'europe' });
+  const strikesDrawn = showLightning ? strikes : null;
+  const strikeText = stepped && strikeSpan === 'map' ? { count: 'Each step', when: 'shows the strikes of its own three hours' } : strikeWords(strikes, strikeSpan);
+  const strikeHex = strikeColour === 'age' ? null : LIVE_STRIKE_COLOUR_OPTIONS.find((o) => o.id === strikeColour)?.hex || null;
+  const strikeEdge = strikeStroke === 'none' ? null : strikeStroke === 'white' ? 'rgba(255,255,255,0.95)' : 'rgba(8,14,28,0.92)';
 
   const handleExport = async () => {
     setExporting(true);
@@ -2964,7 +2956,7 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
       mapDataUrl,
       opts: { ...opts, viewLabel: 'Outlook' },
       data, dayIdx, riskType, region, run,
-      strikes: liveStrikes,
+      strikes, strikeText,
       adminOutlooksMeta: opts.selectedOutlooks || [],
     });
 
@@ -2973,17 +2965,17 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
   return (
     <>
     <div style={{ position:'relative', borderRadius:16, overflow:'hidden', border:`1px solid ${t.cardBorder}`, background:t.cardBg, boxShadow:t.cardShadow }}>
-      {viewMode==='outlook'        && <OutlookMap     data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} showLightning={showLightning} strikeColour={strikeColour} strikeStroke={strikeStroke} overlayMode={overlayMode} variant="outlook" forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay} hideAutoLayers={false} />}
-      {viewMode==='admin-outlook'  && <OutlookMap     data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} showLightning={showLightning} strikeColour={strikeColour} strikeStroke={strikeStroke} overlayMode="none"   variant="outlook" forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay} hideAutoLayers={true} />}
-      {viewMode==='hires'          && <OutlookMap     data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} showLightning={showLightning} strikeColour={strikeColour} strikeStroke={strikeStroke} overlayMode={overlayMode} variant="hires"  forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay} hideAutoLayers={false} />}
-      {viewMode==='probability'    && <ProbabilityMap data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} showLightning={showLightning} strikeColour={strikeColour} strikeStroke={strikeStroke} overlayMode={overlayMode} forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay}/>}
-      {viewMode==='animated'    && <AnimatedMap    data={data} region={region} riskType={riskType} dayIdx={dayIdx} run={run} overlayMode={overlayMode}
+      {viewMode==='outlook'        && <OutlookMap     data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} strikes={strikesDrawn} strikeColour={strikeHex} strikeEdge={strikeEdge} overlayMode={overlayMode} variant="outlook" forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay} hideAutoLayers={false} />}
+      {viewMode==='admin-outlook'  && <OutlookMap     data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} strikes={strikesDrawn} strikeColour={strikeHex} strikeEdge={strikeEdge} overlayMode="none"   variant="outlook" forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay} hideAutoLayers={true} />}
+      {viewMode==='hires'          && <OutlookMap     data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} strikes={strikesDrawn} strikeColour={strikeHex} strikeEdge={strikeEdge} overlayMode={overlayMode} variant="hires"  forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay} hideAutoLayers={false} />}
+      {viewMode==='probability'    && <ProbabilityMap data={data} region={region} riskType={riskType} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} strikes={strikesDrawn} strikeColour={strikeHex} strikeEdge={strikeEdge} overlayMode={overlayMode} forceLight={forceExportLight||undefined} drawnOutlooks={drawnForDay}/>}
+      {viewMode==='animated'    && <AnimatedMap    data={data} region={region} riskType={riskType} dayIdx={dayIdx} run={run} overlayMode={overlayMode} strikes={strikesDrawn} strikeColour={strikeHex} strikeEdge={strikeEdge} strikeSteps={strikeSpan === 'map'}
           REGIONS={REGIONS} RISK_TYPES={RISK_TYPES} LEVEL_OPACITY={LEVEL_OPACITY} TOTAL_STEPS={TOTAL_STEPS} STEPS_PER_DAY={STEPS_PER_DAY}
           buildOutlookLayersForStep={buildOutlookLayersForStep} buildOutlookLayers={buildOutlookLayers} buildFineGrid={buildFineGrid}
           getRiskScore={getRiskScore} scoreToLevel={scoreToLevel} isInUKIreland={isInUKIreland} detectGridStep={detectGridStep}
           clusterToPath={clusterToPath} ringToSvgPath={ringToSvgPath} getPalette={getPalette} stepLabel={stepLabel}
           TitleCard={TitleCard} OutlookLegend={OutlookLegend} useTCMTheme={useTCMTheme} />}
-      {viewMode==='radar' && <RadarRasterMap data={data} region={region} run={run} dayIdx={dayIdx} REGIONS={REGIONS} TOTAL_STEPS={TOTAL_STEPS} STEPS_PER_DAY={STEPS_PER_DAY} useTCMTheme={useTCMTheme} stepLabel={stepLabel} regionLabel={(REGIONS[region]||{}).label||region} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} />}
+      {viewMode==='radar' && <RadarRasterMap data={data} region={region} run={run} dayIdx={dayIdx} strikes={strikesDrawn} strikeColour={strikeHex} strikeEdge={strikeEdge} strikeSteps={strikeSpan === 'map'} REGIONS={REGIONS} TOTAL_STEPS={TOTAL_STEPS} STEPS_PER_DAY={STEPS_PER_DAY} useTCMTheme={useTCMTheme} stepLabel={stepLabel} regionLabel={(REGIONS[region]||{}).label||region} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} />}
       {isTempView && <TemperatureMap data={data} region={region} dayIdx={dayIdx} tempMode={viewMode==='temp-min'?'min':'max'} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} showLocations={showTempLocations} showGrid={showTempGrid} showExtreme={showTempExtreme} />}
       {isHocoView && <HOCOMap region={region} dayIdx={dayIdx} onClickPoint={onClickPoint} onInspect={setPin} pin={pin} enableSearch enableLocate enableFullscreen captureRef={mapCaptureRef} />}
 
@@ -3050,10 +3042,16 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
               </>)}
               {!isTempView && !isHocoView && (
               <button onClick={() => setShowLightning(s => !s)} style={{ display:'flex', alignItems:'center', gap:7, padding:'7px 9px', borderRadius:8, cursor:'pointer', background: showLightning?'rgba(245,158,11,0.20)':'rgba(255,255,255,0.05)', border:`1px solid ${showLightning?'#f59e0b':'rgba(255,255,255,0.10)'}`, color:'#f59e0b', fontSize:'0.72rem', fontWeight:800 }}>
-                <Zap style={{ width:12, height:12 }} /> {showLightning ? 'Lightning On' : 'Lightning Off'}
+                <Zap style={{ width:12, height:12 }} /> {showLightning ? 'Lightning strikes on' : 'Lightning strikes off'}
               </button>
               )}
               {!isTempView && !isHocoView && showLightning && (<>
+                <div role="radiogroup" aria-label="Which strikes" style={{ display:'flex', gap:4 }}>
+                  {SPANS.map(x => (
+                    <button key={x.id} role="radio" aria-checked={strikeSpan===x.id} onClick={() => setStrikeSpan(x.id)} style={{ flex:1, padding:'6px 4px', borderRadius:7, fontSize:'0.66rem', fontWeight:750, cursor:'pointer', whiteSpace:'nowrap', background: strikeSpan===x.id?'rgba(245,158,11,0.22)':'rgba(255,255,255,0.05)', color: strikeSpan===x.id?'#fbbf24':'#94a3b8', border:`1px solid ${strikeSpan===x.id?'rgba(245,158,11,0.5)':'rgba(255,255,255,0.08)'}` }}>{x.name}</button>
+                  ))}
+                </div>
+                <p role="status" style={{ margin:0, fontSize:'0.68rem', lineHeight:1.4, color:'#94a3b8' }}><b style={{ color:'#e2e8f0' }}>{strikeText.count}</b> <span>{strikeText.when}</span></p>
                 <div style={{ fontSize:'0.58rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.10em', marginTop:2 }}>Strike colour</div>
                 <div style={{ display:'flex', flexWrap:'wrap', gap:5 }}>
                   {LIVE_STRIKE_COLOUR_OPTIONS.map(opt => (
@@ -3095,14 +3093,13 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
       riskType={riskType}
       dayIdx={dayIdx}
       run={run}
-      strikes={liveStrikes}
+      strikes={strikes} strikeText={strikeText}
       savedOutlooks={savedOutlooks}
     />
     </>
   );
 }
 
-/* Tiny overlay that renders today's lightning strikes on top of any map */
 // ── Today's UK & Ireland strikes from the Met Office LEELA feed (same source as TCM NOVA).
 // Covers the whole UK day since 00:00 regardless of whether anyone had the page open;
 // merged with the live Blitzortung stream for the newest seconds.
@@ -3113,125 +3110,6 @@ async function fetchLeelaToday() {
   return (d.strikes || []).map(([t, lat, lon]) => ({
     time: t, lat, lon, provider: 'metoffice-leela', dedup_key: `${Math.round(t / 1000)}_${lat.toFixed(3)}_${lon.toFixed(3)}`,
   }));
-}
-
-function LightningOverlay({ projector, bbox, containerW, containerH, strikeColour = 'age', strikeStroke = 'none' }) {
-  const [strikes, setStrikes] = useState([]);
-  const [now, setNow] = useState(Date.now());
-
-  // Merge an array of server strikes into the shared localStorage cache + state
-  const mergeServerStrikes = useCallback((serverStrikes) => {
-    if (!serverStrikes?.length) return;
-    setStrikes(prev => {
-      const merged = new Map();
-      for (const s of [...prev, ...serverStrikes]) {
-        if (!s || s.lat == null || s.lon == null || !s.time) continue;
-        const k = s.dedup_key || `${Math.round(s.time/1000)}_${(s.lat).toFixed(3)}_${(s.lon).toFixed(3)}`;
-        if (!merged.has(k)) merged.set(k, s);
-      }
-      const out = [...merged.values()].sort((a,b) => a.time - b.time);
-      // Write merged result back so subsequent loads are fast
-      saveTodayStrikes(out);
-      return bbox
-        ? out.filter(s => s.lat >= bbox.latMin && s.lat <= bbox.latMax && s.lon >= bbox.lonMin && s.lon <= bbox.lonMax)
-        : out;
-    });
-  }, [bbox]);
-
-  const reload = useCallback(() => {
-    setStrikes(loadTodayStrikes(bbox));
-    setNow(Date.now());
-  }, [bbox]);
-
-  useEffect(() => {
-    // 1. Load from localStorage immediately
-    reload();
-
-    // 2. Every UK & Ireland strike since 00:00 from the Met Office feed (as TCM NOVA), plus
-    //    the server's own archive for other regions; refreshed every 3 minutes.
-    let cancelled = false;
-    const region = bbox && bbox.lonMax < 10 ? 'uk' : 'europe';
-    const pullServer = () => {
-      if (region === 'uk') fetchLeelaToday().then((srv) => { if (!cancelled) mergeServerStrikes(srv); }).catch(() => {});
-      base44.functions.invoke('historicalLightning', { region, daysBack: 0 })
-        .then(res => { if (!cancelled) mergeServerStrikes(res?.data?.strikes || res?.strikes || []); })
-        .catch(() => {});
-    };
-    pullServer();
-    const ivServer = setInterval(pullServer, 3 * 60_000);
-
-    // 3. Poll localStorage every 10s to pick up TCM live WS strikes
-    const iv = setInterval(reload, 10_000);
-
-    // 4. Refresh immediately when TCM writes to localStorage (same tab cross-component,
-    //    or cross-tab via storage event)
-    const onStorage = (e) => {
-      if (e.key === STRIKE_CACHE_KEY || e.key === 'tcm_today_strikes') reload();
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      cancelled = true;
-      clearInterval(iv);
-      clearInterval(ivServer);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, [reload, mergeServerStrikes, bbox]);
-
-  // Refresh age-colours every 60s without hitting localStorage
-  useEffect(() => {
-    const iv = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(iv);
-  }, []);
-
-  if (!projector || !strikes.length) return null;
-
-  const count = strikes.length;
-  const pillX = (containerW || 600) - 12;
-  const pillY = 12;
-  const pillW = count >= 10000 ? 90 : count >= 1000 ? 80 : count >= 100 ? 72 : 64;
-  const pillH = 22;
-  const pillAccent = strikeColour === 'age' ? '#f97316'
-    : (LIVE_STRIKE_COLOUR_OPTIONS.find(o => o.id === strikeColour)?.hex || '#f97316');
-
-  // Stroke attrs
-  const strokeColor = strikeStroke === 'black' ? 'rgba(0,0,0,0.85)'
-    : strikeStroke === 'white' ? 'rgba(255,255,255,0.90)'
-    : 'transparent';
-  const strokeW = strikeStroke === 'none' ? 0 : 0.8;
-
-  return (
-    <g pointerEvents="none">
-      {strikes.map((s, i) => {
-        const [x, y] = projector.project(s.lat, s.lon);
-        const col = getStrikeColor(s.time, strikeColour);
-        const ageMin = (now - s.time) / 60000;
-        const r = ageMin < 5 ? 3.2 : ageMin < 30 ? 2.6 : 2.0;
-        return (
-          <circle
-            key={`ls-${s.time}-${i}`}
-            cx={x.toFixed(1)} cy={y.toFixed(1)}
-            r={r} fill={col} opacity={0.92}
-            stroke={strokeColor} strokeWidth={strokeW}
-          />
-        );
-      })}
-      {/* Strike counter pill */}
-      <rect
-        x={pillX - pillW} y={pillY}
-        width={pillW} height={pillH} rx={11}
-        fill="rgba(6,10,24,0.82)" stroke={pillAccent + '99'} strokeWidth={1}
-      />
-      <text
-        x={pillX - pillW / 2} y={pillY + pillH / 2}
-        textAnchor="middle" dominantBaseline="middle"
-        fontSize={10} fontWeight={700} fontFamily="DM Mono,monospace"
-        fill={pillAccent} letterSpacing="0.04em"
-      >
-        {`⚡ ${count >= 1000 ? (count / 1000).toFixed(1) + 'k' : count}`}
-      </text>
-    </g>
-  );
 }
 
 // DaySelector now lives in components/tcm/DaySelectorCards.jsx

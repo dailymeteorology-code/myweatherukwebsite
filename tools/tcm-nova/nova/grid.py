@@ -55,7 +55,7 @@ class Grid:
 
     @cached_property
     def grid_convergence(self):
-        """Angle (rad) from true north to grid north; rotates earth winds to grid winds."""
+        """Angle (rad), clockwise, from the map's up to true north; turns earth winds onto the map."""
         lon, lat = self.lonlat
         tr = Transformer.from_crs('EPSG:4326', self.crs, always_xy=True)
         x1, y1 = tr.transform(lon, lat + 0.01)
@@ -69,8 +69,10 @@ class Grid:
 
 
 def earth_to_grid_wind(u, v, gamma):
+    """Winds towards east and north -> along the map's x and y, `gamma` being Grid.grid_convergence. (Until 22 December 2026 this
+    turned them the wrong way, twice the angle off: up to 9 degrees over the British Isles, 60 at the edges of Europe.)"""
     c, s = np.cos(gamma), np.sin(gamma)
-    return u * c - v * s, u * s + v * c
+    return u * c + v * s, v * c - u * s
 
 
 class Bilinear:

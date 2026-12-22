@@ -54,7 +54,7 @@ import { travelModel, travelSteps, dayRange, travelLabel } from '@/lib/location/
 import { useInstall, useLocationApp } from '@/lib/location/app';
 import { useOutside, AlertsCard, CoastCard } from '@/components/location/OutsideCards';
 import TrendCard from '@/components/location/TrendCard';
-import MonthCard from '@/components/location/MonthCard';
+import PastCard from '@/components/location/PastCard';
 import { ACTIVITIES, scoreHours, goodSpells } from '@/lib/everydayIndices';
 import { compareWords } from '@/lib/location/outside';
 import { fetchKp } from '@/lib/location/feeds';
@@ -817,7 +817,7 @@ const PlacesMemo = React.memo(PlacesStrip);
 const AlertsMemo = React.memo(AlertsCard);
 const CoastMemo = React.memo(CoastCard);
 const TrendMemo = React.memo(TrendCard);
-const MonthMemo = React.memo(MonthCard);
+const PastMemo = React.memo(PastCard);
 const NightSkyMemo = React.memo(NightSkyCard);
 
 /* the installed app opens with ?app=1 (public/location.webmanifest): straight to your Home place, else
@@ -1478,14 +1478,13 @@ export default function LocationForecast() {
                 <div className="lw-slot lw-ord-4"><TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} onFogDay={openOutlookDay} /></div>
                 <div className="lw-slot lw-ord-7">
                   {late && (
-                    <SwipeCards label="Thunderstorms, snow, the night sky, the two weeks ahead and this month so far" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend', 'lw-card-month']}
-                      names={['Thunderstorms', 'Snow', 'Night sky', 'Two weeks ahead', 'This month']}>
+                    <SwipeCards label="Thunderstorms, snow, the night sky and the two weeks ahead" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend']}
+                      names={['Thunderstorms', 'Snow', 'Night sky', 'Two weeks ahead']}>
                       <ThunderMemo model={late} />
                       <SnowMemo model={late} />
                       <NightSkyMemo model={late} />
                       <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
                         fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />
-                      <MonthMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />
                     </SwipeCards>
                   )}
                 </div>
@@ -1504,9 +1503,13 @@ export default function LocationForecast() {
                   </div>
                 </div>
               </div>
+              {/* this month and this year, day by day (22 Dec 2026): its own card, since its days slide sideways */}
+              <div className="lw-col lw-col-wide">
+                <div className="lw-slot lw-ord-8">{late && <PastMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />}</div>
+              </div>
               {/* the smaller cards: the tiles, then each that has something to say (lightning near here, heavy
                   rain on its way, road ice and fog, snow settling, event days, the coast, the commute) */}
-              <div className="lw-smalls lw-ord-8">
+              <div className="lw-smalls lw-ord-9">
                 <div id="lw-card-tiles" className="lw-slot">{lateTravel && <TilesMemo model={lateTravel} outside={feeds} onOpen={openTile} />}</div>
                 <div id="lw-card-storm" className="lw-slot">{late && <StormMemo model={late} />}</div>
                 <div id="lw-card-situations" className="lw-slot lw-situations">

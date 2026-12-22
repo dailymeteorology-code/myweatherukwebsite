@@ -10,6 +10,7 @@
 
    A graphic can be two windows in one frame with a white line between them (splitFrame,
    drawPanes), each on its own grid if it needs to be (withGrid). */
+import { ICE_STEPS, RADAR_STEPS, SLEET_STEPS, SNOW_STEPS } from '@/lib/rainColours';
 import { ukZone } from '@/lib/ukZone';
 import { GRIDS, projection } from '@/lib/modelGrids';
 import { drawDrawings } from '@/lib/mapDrawings';
@@ -110,16 +111,7 @@ export function viewOnGrid(view, from, to) {
 export const onGrid = (f) => !f || (f.head?.grid || 'uk') === GRID.name;
 
 /* ── colour scales (our own) ──────────────────────────────────────────────── */
-/* The radar palette of the MyWeatherUK motion graphics (mwuk-graphics RADAR_STEPS), mm/h lower
-   bounds, stepped; light drizzle a little translucent, as there. */
-const RADAR_STEPS = [
-  [0.05, '#B4F0FA'], [0.2, '#96D2FA'], [0.4, '#78B9FA'], [0.6, '#3C96F5'], [0.8, '#1E6EEB'],
-  [1, '#483CC8'], [1.2, '#2D1EA5'], [1.4, '#32AD2B'], [1.8, '#46CE3F'], [2.2, '#5ED958'],
-  [2.5, '#78E673'], [3, '#95F391'], [3.5, '#AAFDA6'], [4, '#F6FF00'], [5, '#FFBA00'],
-  [6, '#FF7000'], [7, '#FF0000'], [8, '#DE0000'], [9, '#BF0000'], [10, '#990000'],
-  [12, '#BF5D5D'], [14, '#DEA1A1'], [16, '#F2CFCF'], [20, '#FCE3E3'], [25, '#D6CAE4'],
-  [30, '#BAA6D0'], [40, '#9B7EB9'],
-];
+/* (the rain colours themselves are in lib/rainColours.js; light drizzle a little translucent, as in the graphics) */
 const RADAR_STOPS = RADAR_STEPS.map(([v, c]) => [v, c, Math.round(255 * (v < 0.2 ? 0.78 : v < 0.6 ? 0.865 : 0.95))]);
 const RADAR_KEY = { stops: RADAR_STOPS, floor: 0.05, discrete: true, keySteps: RADAR_STEPS.map(([v]) => v),
   ticks: [0.2, 0.6, 1, 1.4, 2.2, 3, 4, 6, 8, 10, 14, 20, 30] };
@@ -141,12 +133,9 @@ const rtAlpha = (v) => Math.round(255 * (v < 0.2 ? 0.8 : v < 0.6 ? 0.88 : 0.95))
 const family = (steps) => ({ stops: steps.map(([v, c]) => [v, c, rtAlpha(v)]), floor: 0.05, discrete: true });
 export const RADAR_FAMILIES = [
   { name: 'Rain', short: 'rain', scale: RADAR_KEY },
-  { name: 'Sleet', short: 'sleet', scale: family([[0.05, '#B9F3E6'], [0.2, '#8FEBD9'], [0.4, '#5FDFCB'], [0.8, '#33D0BA'], [1.4, '#17BCA6'], [2.5, '#0BA392'],
-    [4, '#078A7D'], [7, '#067168'], [12, '#055B55'], [20, '#044744'], [40, '#033533']]) },
-  { name: 'Snow', short: 'snow', scale: family([[0.05, '#F9DDF6'], [0.2, '#F2BEEE'], [0.4, '#E99CE6'], [0.8, '#DC7ADD'], [1.4, '#CB5DD3'], [2.5, '#B545C3'],
-    [4, '#9C33B0'], [7, '#82249B'], [12, '#691884'], [20, '#520F6C'], [40, '#3D0A55']]) },
-  { name: 'Ice', short: 'ice', scale: family([[0.05, '#FFE2C4'], [0.2, '#FFCA95'], [0.4, '#FFB066'], [0.8, '#FF963B'], [1.4, '#F77D1D'], [2.5, '#E5660E'],
-    [4, '#C95209'], [7, '#A84307'], [12, '#883506'], [20, '#6A2905'], [40, '#4F1F04']]) },
+  { name: 'Sleet', short: 'sleet', scale: family(SLEET_STEPS) },
+  { name: 'Snow', short: 'snow', scale: family(SNOW_STEPS) },
+  { name: 'Ice', short: 'ice', scale: family(ICE_STEPS) },
 ];
 /** The kinds in the order the keys list them. */
 export const KIND_ORDER = [0, 2, 1, 3];                        // rain, snow, sleet, ice
@@ -1618,7 +1607,7 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
       c.restore();
     });
   }
-  edgeFade(ctx, X(0), Y(0), NX * s, NY * s, 36 * s, st.bg);
+  edgeFade(ctx, X(0), Y(0), NX * s, NY * s, 30 * s, 8 * s, st.bg);
   const box = [Math.max(0, gx0), Math.max(0, gy0), Math.min(gx1, NX), Math.min(gy1, NY)];
   const G = L.grid, A = L.arrows, K = L.risk, P = L.pressure, T = L.star, Wx = L.wx, Wn = L.warnings;
   const labels = L.contours && L.contourLabels ? L.contours : null;
@@ -1720,21 +1709,22 @@ export function diffScaleKey(unit, span) {
   return key;
 }
 
-/* the domain's edge melts into the background instead of ending in a hard line */
-function edgeFade(ctx, x, y, w, h, f, bg) {
+/* the domain's edge melts into the background instead of ending in a hard line: over `f` at the sides, over the much
+   shorter `g` at the top and the bottom */
+function edgeFade(ctx, x, y, w, h, f, g, bg) {
   const c = hex(bg);
   const solid = `rgba(${c[0]},${c[1]},${c[2]},1)`, clear = `rgba(${c[0]},${c[1]},${c[2]},0)`;
   const band = (x0, y0, x1, y1, rx, ry, rw, rh) => {
-    const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    g.addColorStop(0, solid);
-    g.addColorStop(1, clear);
-    ctx.fillStyle = g;
+    const gr = ctx.createLinearGradient(x0, y0, x1, y1);
+    gr.addColorStop(0, solid);
+    gr.addColorStop(1, clear);
+    ctx.fillStyle = gr;
     ctx.fillRect(rx, ry, rw, rh);
   };
   band(x, 0, x + f, 0, x, y, f, h);
   band(x + w, 0, x + w - f, 0, x + w - f, y, f, h);
-  band(0, y, 0, y + f, x, y, w, f);
-  band(0, y + h, 0, y + h - f, x, y + h - f, w, f);
+  band(0, y, 0, y + g, x, y, w, g);
+  band(0, y + h, 0, y + h - g, x, y + h - g, w, g);
 }
 
 /* strikes = [[gx, gy, age minutes]] (a day's strikes have no age), every one a circle. By age the
@@ -2507,13 +2497,14 @@ function glassPanel(ctx, x, y, w, h, r, u, theme) {
 
 /* ── the graphic's furniture, in the STRATA look of the motion graphics (15 Nov 2026) ─────────────
    As mwuk-graphics src/strata/ui.ts: words live in the sky, the data on the land.
-     • a soft shade of light (or, on the dark maps, dark) air behind the words at the top: no panel
+     • only a trace of light (or, on the dark maps, dark) air behind the words at the top, each with a thin outline: no panel
      • one brand line: the logo, MyWeather and UK in the accent
      • the clock line, a little larger than the brand: the short date in the accent ("Thu 4 Dec"),
        the time on the 24-hour clock in ink
      • under it, smaller, the layer (and its unit), and one quiet line under that
-     • the keys low on the left on a feathered clearing: thin stepped bars in a white casing. The
-       first key is headed by the model, its run and the lead time ("UKV 15Z  +14") as plain words:
+     • the keys low on the left, straight on the map: a clear stepped bar in a thin casing, a tick and a number where
+       each colour begins, the unit at its end (22 Dec 2026, at the user's request: "make the keys better and dial down
+       on the white fading on the top and bottom"). The first key is headed by the model, its run and the lead time ("UKV 15Z  +14") as plain words:
        the layer is named at the top, so the key need not say it again
      • low on the right: where the data is from, and under it "VIA myweatheruk.com"
    (3 Dec 2026, at the user's request: the layer used to be the headline, the run a capsule top right.)
@@ -2521,10 +2512,10 @@ function glassPanel(ctx, x, y, w, h, r, u, theme) {
    (C.brand, C.time); both have their own headline, badge and key. */
 const STRATA = {
   light: { ink: '#0B1A31', sub: 'rgba(11,26,49,0.84)', muted: 'rgba(11,26,49,0.64)', faint: 'rgba(11,26,49,0.4)', air: '236,242,249', halo: 'rgba(255,255,255,0.92)',
-    plate: '#ffffff', stroke: 'rgba(11,26,49,0.14)', clearing: 'rgba(246,249,253,0.68)', casing: 'rgba(255,255,255,0.96)', shadow: 'rgba(11,26,49,0.22)', accent: ACCENT,
+    plate: '#ffffff', stroke: 'rgba(11,26,49,0.14)', clearing: 'rgba(246,249,253,0.2)', casing: 'rgba(255,255,255,0.96)', shadow: 'rgba(11,26,49,0.22)', accent: ACCENT,
     ring: 'rgba(11,26,49,0.36)' },
   dark: { ink: '#F5F8FC', sub: 'rgba(236,242,250,0.86)', muted: 'rgba(228,236,247,0.74)', faint: 'rgba(228,236,247,0.46)', air: '6,10,20', halo: 'rgba(0,0,0,0.62)',
-    plate: 'rgba(10,16,28,0.84)', stroke: 'rgba(255,255,255,0.2)', clearing: 'rgba(6,10,20,0.52)', casing: 'rgba(0,0,0,0.55)', shadow: 'rgba(0,0,0,0.4)', accent: '#56C8FF',
+    plate: 'rgba(10,16,28,0.84)', stroke: 'rgba(255,255,255,0.2)', clearing: 'rgba(6,10,20,0.22)', casing: 'rgba(0,0,0,0.55)', shadow: 'rgba(0,0,0,0.4)', accent: '#56C8FF',
     ring: 'rgba(255,255,255,0.45)' },
 };
 const themeOf = (st) => STRATA[st.glass === 'light' ? 'light' : 'dark'];
@@ -2562,12 +2553,14 @@ function headLayout(R, u, C) {
 /** Where the words at the top of a graphic end: places and the star keep below it. */
 export function chromeTop(R, u, C) { return C ? headLayout(R, u, C).bottom : R.y; }
 
+/* a row of the families' key, and of a key of named classes */
+const FAM_ROW = 24, CAT_ROW = 28;
 /* one key's height (the families' key is a row per kind) */
 function keyHeight(K, u) {
   const sc = K.scale || {};
-  if (sc.families) return 34 * u + familyGroups(sc).reduce((n, g) => n + g.fams.length * 21 * u + 17 * u, 0);
-  if (isCatKey(sc)) return 23 * u + catRows(sc, u).length * 24 * u;
-  return (sc.keySteps || sc.ticks || []).length > 1 ? 64 * u : 30 * u;
+  if (sc.families) return 32 * u + familyGroups(sc).reduce((n, g) => n + g.fams.length * FAM_ROW * u + 27 * u, 0);
+  if (isCatKey(sc)) return 26 * u + catRows(sc, u).length * CAT_ROW * u;
+  return (sc.keySteps || sc.ticks || []).length > 1 ? 74 * u : 30 * u;
 }
 
 /* a key of named classes (the snow conditions index, MWUK FROST's snow risk, the weather type): a swatch
@@ -2578,8 +2571,8 @@ const isCatKey = (sc) => !!(sc.discrete && sc.keyLabel && (sc.keySteps || sc.tic
 let measureCtx = null;
 function catRows(sc, u) {
   measureCtx ||= document.createElement('canvas').getContext('2d');
-  measureCtx.font = `600 ${15 * u}px ${FONT}`;
-  const sw = 16 * u, gap = 7 * u, pad = 18 * u, maxW = KEY_W * u;
+  measureCtx.font = `650 ${18 * u}px ${FONT}`;
+  const sw = 22 * u, gap = 8 * u, pad = 20 * u, maxW = KEY_W * u;
   const rows = [[]];
   let at = 0;
   for (const v of sc.keySteps || sc.ticks) {
@@ -2594,40 +2587,22 @@ function catRows(sc, u) {
 }
 function drawCatKey(ctx, R, u, K, foot, M, th) {
   const sc = K.scale, rows = catRows(sc, u), kh = keyHeight(K, u);
-  const titleSize = 18 * u, labSize = 15 * u, sw = 16 * u, sh = 11 * u, gap = 7 * u, rowH = 24 * u;
-  ctx.font = `650 ${titleSize}px ${FONT}`;
-  const title = K.keyTitle || K.variable || '';
-  const titleW = ctx.measureText(title).width;
-  ctx.font = `600 ${labSize}px ${FONT}`;
-  const unitW = K.unit ? ctx.measureText(K.unit).width + 8 * u : 0;
+  const sw = 22 * u, sh = 15 * u, gap = 8 * u, rowH = CAT_ROW * u;
+  ctx.font = `720 ${20 * u}px ${FONT}`;
+  const headW = ctx.measureText(`${K.keyTitle || K.variable || ''}  ${K.unit || ''}`).width;
   const rowsW = Math.max(0, ...rows.map((r) => (r.length ? r[r.length - 1].x + r[r.length - 1].w : 0)));
-  const w = Math.min(Math.min(R.w - 2 * M, KEY_W * u), Math.max(rowsW, titleW + unitW));
-  const x = R.x + M, top = foot - kh;
-  clearing(ctx, x - 14 * u, top - 10 * u, w + 28 * u, kh + 18 * u, u, th);
-  const tb = top + 15 * u;
-  ctx.font = `650 ${titleSize}px ${FONT}`;
-  const shownTitle = fitText(ctx, title, Math.max(60 * u, w - unitW));
-  keyTitleText(ctx, K, shownTitle, x, tb, u, th);
-  if (K.unit) {
-    const at = x + ctx.measureText(shownTitle).width + 8 * u;
-    ctx.font = `600 ${labSize}px ${FONT}`;
-    inkText(ctx, K.unit, at, tb, th.muted, th.halo, 4 * u);
-  }
-  ctx.font = `600 ${labSize}px ${FONT}`;
+  const w = Math.min(Math.min(R.w - 2 * M, KEY_W * u), Math.max(rowsW, headW));
+  const x = R.x + M, top = foot - kh, tb = top + 16 * u;
+  clearing(ctx, x - 10 * u, top - 6 * u, w + 20 * u, kh + 12 * u, u, th);
+  keyHead(ctx, K, x, tb, w, u, th);
+  ctx.font = `650 ${18 * u}px ${FONT}`;
   rows.forEach((row, ri) => {
-    const cy = tb + 20 * u + ri * rowH;
+    const cy = tb + 24 * u + ri * rowH;
     for (const it of row) {
-      const c = colourAt({ ...sc, floor: null }, it.v) || [120, 130, 140, 255];
-      const sx = x + it.x;
-      ctx.save();
-      ctx.shadowColor = th.shadow; ctx.shadowBlur = 3 * u; ctx.shadowOffsetY = 1 * u;
-      roundRect(ctx, sx, cy - sh / 2, sw, sh, 3.5 * u);
-      ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-      ctx.fill();
-      ctx.restore();
-      roundRect(ctx, sx, cy - sh / 2, sw, sh, 3.5 * u);
-      ctx.lineWidth = 1.2 * u; ctx.strokeStyle = th.ring; ctx.stroke();
-      inkText(ctx, it.txt, sx + sw + gap, cy + 5.2 * u, th.sub, th.halo, 3.5 * u);
+      const c = colourAt({ ...sc, floor: null }, it.v) || [120, 130, 140, 255], sx = x + it.x;
+      casing(ctx, sx, cy - sh / 2, sw, sh, 3 * u, u, th);
+      roundRect(ctx, sx, cy - sh / 2, sw, sh, 3 * u); ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; ctx.fill();
+      inkText(ctx, it.txt, sx + sw + gap, cy + 6.3 * u, th.ink, th.halo, 4 * u);
     }
   });
   return { h: kh, right: x + w };
@@ -2696,13 +2671,39 @@ function runTitleOf(C) {
   const a = String(C.badge[0] || '').trim(), b = String(C.badge[1] || '').trim().replace(/^T\+/, '+');
   return a || b ? [a, b] : null;
 }
-/* a key's title, at the current font: the run's two parts in ink and the accent, or one title in ink */
-function keyTitleText(ctx, K, title, x, y, u, th) {
-  const [a, b] = K.runTitle || [];
-  if (K.runTitle && title === K.keyTitle) {
-    if (a) inkText(ctx, a, x, y, th.ink, th.halo, 4 * u);
-    if (b) inkText(ctx, b, x + (a ? ctx.measureText(`${a}  `).width : 0), y, th.accent, th.halo, 4 * u);
-  } else inkText(ctx, title, x, y, th.ink, th.halo, 4 * u);
+/* a key's title row: the run's two parts in ink and the accent, or one title in ink; the unit over the end of the
+   colours (`w` along), or after the title when there is no room there */
+function keyHead(ctx, K, x, y, w, u, th) {
+  const title = K.keyTitle || K.variable || '', big = `720 ${20 * u}px ${FONT}`, small = `650 ${16.5 * u}px ${FONT}`;
+  ctx.font = small;
+  const uw = K.unit ? ctx.measureText(K.unit).width : 0;
+  ctx.font = big;
+  const shown = fitText(ctx, title, Math.max(60 * u, w - (uw ? uw + 12 * u : 0))), [a, b] = K.runTitle && shown === K.keyTitle ? K.runTitle : [shown, ''];
+  if (a) inkText(ctx, a, x, y, th.ink, th.halo, 4.5 * u);
+  if (b) inkText(ctx, b, x + (a ? ctx.measureText(`${a}  `).width : 0), y, th.accent, th.halo, 4.5 * u);
+  const tw = ctx.measureText(shown).width;
+  if (uw) { ctx.font = small; inkText(ctx, K.unit, Math.max(x + tw + 9 * u, x + w - uw), y, th.sub, th.halo, 4 * u); }
+}
+/* the casing of a band of colours: a thin light (or dark) edge, and a fine line round that, so the palest and the
+   deepest colours both end somewhere on any map */
+function casing(ctx, x, y, w, h, r, u, th) {
+  roundRect(ctx, x - 3 * u, y - 3 * u, w + 6 * u, h + 6 * u, r + 3 * u); ctx.fillStyle = th.stroke; ctx.fill();
+  roundRect(ctx, x - 2 * u, y - 2 * u, w + 4 * u, h + 4 * u, r + 2 * u); ctx.fillStyle = th.casing; ctx.fill();
+}
+/* the numbers under a band: a tick where the colour begins and the number under it, none over another.
+   list = [[text, x]]; they stay between x0 and x1 */
+function keyNumbers(ctx, list, y, x0, x1, u, th) {
+  ctx.font = `680 ${18 * u}px ${FONT}`;
+  let last = -Infinity;
+  for (const [t, at] of list) {
+    const w = ctx.measureText(t).width, cx = Math.max(x0, Math.min(x1 - w, at - w / 2));
+    if (cx < last + 7 * u) continue;
+    last = cx + w;
+    const tx = Math.max(x0 + u, Math.min(x1 - u, at));
+    ctx.fillStyle = th.halo; ctx.fillRect(tx - 2 * u, y + 3 * u, 4 * u, 6 * u);
+    ctx.fillStyle = th.sub; ctx.fillRect(tx - u, y + 2 * u, 2 * u, 6 * u);
+    inkText(ctx, t, cx, y + 25 * u, th.ink, th.halo, 4 * u);
+  }
 }
 
 function drawChrome(ctx, R, u, C, st) {
@@ -2714,10 +2715,9 @@ function drawChrome(ctx, R, u, C, st) {
 
   // ── the air behind the words ──
   if (C.head !== false) {
-    const airTo = H.bottom + 60 * u;
+    const airTo = H.bottom + 20 * u;
     const g = ctx.createLinearGradient(0, R.y, 0, airTo);
-    g.addColorStop(0, `rgba(${th.air},0.9)`);
-    g.addColorStop(0.55, `rgba(${th.air},0.6)`);
+    g.addColorStop(0, `rgba(${th.air},0.3)`);
     g.addColorStop(1, `rgba(${th.air},0)`);
     ctx.fillStyle = g;
     ctx.fillRect(R.x, R.y, R.w, airTo - R.y);
@@ -2736,9 +2736,9 @@ function drawChrome(ctx, R, u, C, st) {
     }
     ctx.font = `760 ${29 * u}px ${DISPLAY}`;
     spacing(ctx, -0.012 * 29 * u);
-    ctx.fillStyle = th.ink; ctx.fillText('MyWeather', x, H.brandBase);
+    inkText(ctx, 'MyWeather', x, H.brandBase, th.ink, th.halo, 4 * u);
     x += ctx.measureText('MyWeather').width;
-    ctx.fillStyle = th.accent; ctx.fillText('UK', x, H.brandBase);
+    inkText(ctx, 'UK', x, H.brandBase, th.accent, th.halo, 4 * u);
     spacing(ctx, 0);
   }
   const clockRoom = R.x + R.w - M;
@@ -2752,17 +2752,17 @@ function drawChrome(ctx, R, u, C, st) {
     ctx.beginPath(); ctx.rect(R.x, H.clockBase - 40 * u, clockRoom - R.x, 52 * u); ctx.clip();
     ctx.font = `700 ${32 * u}px ${DISPLAY}`;
     spacing(ctx, -0.012 * 32 * u);
-    ctx.fillStyle = th.accent; ctx.fillText(day, x, H.clockBase);
+    inkText(ctx, day, x, H.clockBase, th.accent, th.halo, 4 * u);
     x += ctx.measureText(day).width;
     if (!C.dayOnly) {
       x += 14 * u;
       ctx.font = `600 ${32 * u}px ${DISPLAY}`;
       const hm = timeFmt(C.valid, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-      ctx.fillStyle = th.ink; ctx.fillText(hm, x, H.clockBase);
+      inkText(ctx, hm, x, H.clockBase, th.ink, th.halo, 4 * u);
       x += ctx.measureText(hm).width + 7 * u;
       spacing(ctx, 0);
       ctx.font = `620 ${16 * u}px ${FONT}`;
-      ctx.fillStyle = th.muted; ctx.fillText(ukZone(C.valid), x, H.clockBase);
+      inkText(ctx, ukZone(C.valid), x, H.clockBase, th.sub, th.halo, 3.5 * u);
     }
     spacing(ctx, 0);
     ctx.restore();
@@ -2770,13 +2770,12 @@ function drawChrome(ctx, R, u, C, st) {
 
   // ── the layer, smaller than the date, with its unit ──
   if (H.headBase != null) {
-  const layer = `${C.variable || ''}${C.unit && runTitleOf(C) ? ` (${C.unit})` : ''}`;
+  const layer = `${C.variable || ''}${C.unit && !C.scale?.families && runTitleOf(C) ? ` (${C.unit})` : ''}`;
   ctx.font = `620 ${22 * u}px ${FONT}`;
-  inkText(ctx, fitText(ctx, layer, W), R.x + M, H.headBase, th.sub, th.halo, 3 * u);
+  inkText(ctx, fitText(ctx, layer, W), R.x + M, H.headBase, th.sub, th.halo, 4 * u);
   if (C.sub && H.subBase != null) {
     ctx.font = `500 ${17 * u}px ${FONT}`;
-    ctx.fillStyle = th.muted;
-    ctx.fillText(fitText(ctx, C.sub, W), R.x + M, H.subBase);
+    inkText(ctx, fitText(ctx, C.sub, W), R.x + M, H.subBase, th.sub, th.halo, 3.5 * u);
   }
   }
 
@@ -2806,8 +2805,7 @@ function drawChrome(ctx, R, u, C, st) {
     const top = footY - keysH - 36 * u;
     const g2 = ctx.createLinearGradient(0, top, 0, R.y + R.h);
     g2.addColorStop(0, `rgba(${th.air},0)`);
-    g2.addColorStop(0.4, `rgba(${th.air},0.5)`);
-    g2.addColorStop(1, `rgba(${th.air},0.82)`);
+    g2.addColorStop(1, `rgba(${th.air},0.24)`);
     ctx.fillStyle = g2;
     ctx.fillRect(R.x, top, R.w, R.y + R.h - top);
   }
@@ -2818,7 +2816,7 @@ function drawChrome(ctx, R, u, C, st) {
     let foot = footY;
     /* the first key is headed by the run, in plain words, when the layer is named at the top */
     const run = runTitleOf(C);
-    for (const K of [run ? { ...C, keyTitle: run.join('  '), runTitle: run, unit: '' } : C, ...(C.extras || [])]) {
+    for (const K of [run ? { ...C, keyTitle: run.join('  '), runTitle: run } : C, ...(C.extras || [])]) {
       const k = drawKey(ctx, R, uk, K, foot, M, th);
       foot -= k.h + 16 * uk;
       keysRight = Math.max(keysRight, k.right);
@@ -2895,39 +2893,19 @@ function drawKey(ctx, R, u, K, foot, M, th) {
   const sc = K.scale || {};
   if (sc.families) return drawFamiliesKey(ctx, R, u, K, foot, M, th);
   if (isCatKey(sc)) return drawCatKey(ctx, R, u, K, foot, M, th);
-  const ticks = sc.ticks || [];
-  const steps = sc.keySteps || ticks;
-  const hasBar = steps.length > 1;
-  const titleSize = 18 * u, tickSize = 15 * u;
-  const kh = keyHeight(K, u);
-  const maxW = Math.min(R.w - 2 * M, 620 * u);
-  const barW = hasBar ? Math.min(maxW, Math.max(330 * u, Math.min(580 * u, steps.length * (sc.keySteps ? 22 : 56) * u))) : 0;
-  ctx.font = `650 ${titleSize}px ${FONT}`;
-  const title = K.keyTitle || K.variable || '';
-  const titleW = ctx.measureText(title).width;
-  ctx.font = `600 ${tickSize}px ${FONT}`;
-  const unitW = K.unit ? ctx.measureText(K.unit).width + 8 * u : 0;
-  const w = Math.max(barW, Math.min(maxW, titleW + unitW));
-  const x = R.x + M, top = foot - kh;
-  clearing(ctx, x - 14 * u, top - 10 * u, w + 28 * u, kh + 18 * u, u, th);
-  const tb = top + 15 * u;
-  ctx.font = `650 ${titleSize}px ${FONT}`;
-  const shownTitle = fitText(ctx, title, Math.max(60 * u, w - unitW));
-  keyTitleText(ctx, K, shownTitle, x, tb, u, th);
-  if (K.unit) {
-    const at = x + ctx.measureText(shownTitle).width + 8 * u;
-    ctx.font = `600 ${tickSize}px ${FONT}`;
-    inkText(ctx, K.unit, at, tb, th.muted, th.halo, 4 * u);
-  }
+  const ticks = sc.ticks || [], steps = sc.keySteps || ticks, hasBar = steps.length > 1, kh = keyHeight(K, u);
+  const maxW = Math.min(R.w - 2 * M, KEY_W * u);
+  const barW = hasBar ? Math.min(maxW, Math.max(400 * u, steps.length * (sc.keySteps ? 28 : 62) * u)) : 0;
+  ctx.font = `720 ${20 * u}px ${FONT}`;
+  const w = Math.max(barW, Math.min(maxW, ctx.measureText(`${K.keyTitle || K.variable || ''}  ${K.unit || ''}`).width));
+  const x = R.x + M, top = foot - kh, tb = top + 16 * u;
+  clearing(ctx, x - 10 * u, top - 6 * u, w + 20 * u, kh + 12 * u, u, th);
+  keyHead(ctx, K, x, tb, w, u, th);
   if (hasBar) {
-    const by = tb + 12 * u, bh = 8 * u, n = steps.length, seg = barW / n;
+    const by = tb + 13 * u, bh = 13 * u, n = steps.length, seg = barW / n;
+    casing(ctx, x, by, barW, bh, 4 * u, u, th);
     ctx.save();
-    ctx.shadowColor = th.shadow; ctx.shadowBlur = 4 * u; ctx.shadowOffsetY = 1 * u;
-    roundRect(ctx, x - 1.5 * u, by - 1.5 * u, barW + 3 * u, bh + 3 * u, (bh + 3 * u) / 2);
-    ctx.fillStyle = th.casing; ctx.fill();
-    ctx.restore();
-    ctx.save();
-    roundRect(ctx, x, by, barW, bh, bh / 2);
+    roundRect(ctx, x, by, barW, bh, 4 * u);
     ctx.clip();
     if (sc.discrete) {
       for (let i = 0; i < n; i++) {
@@ -2949,18 +2927,9 @@ function drawKey(ctx, R, u, K, foot, M, th) {
       ctx.fillRect(x, by, barW, bh);
     }
     ctx.restore();
-    ctx.font = `600 ${tickSize}px ${FONT}`;
     const labelled = new Set(ticks.map((v) => +v));
-    let lastEnd = -Infinity;
-    for (let i = 0; i < n; i++) {
-      if (sc.keySteps && !labelled.has(+steps[i])) continue;
-      const txt = String(sc.keyLabel ? sc.keyLabel(steps[i]) : +(+steps[i]).toFixed(2));
-      const tw2 = ctx.measureText(txt).width;
-      const cx = sc.discrete ? x + i * seg : x + (i + 0.5) * seg - tw2 / 2;
-      if (cx < lastEnd + 6 * u || cx + tw2 > x + barW + 4 * u) continue;
-      inkText(ctx, txt, cx, by + bh + 18 * u, th.muted, th.halo, 3.5 * u);
-      lastEnd = cx + tw2;
-    }
+    keyNumbers(ctx, steps.map((v, i) => [sc.keySteps && !labelled.has(+v) ? null : String(sc.keyLabel ? sc.keyLabel(v) : +(+v).toFixed(2)).replace(/^-/, '−'), x + (sc.discrete ? i : i + 0.5) * seg])
+      .filter(([t]) => t != null), by + bh, x, x + barW, u, th);
   }
   return { h: kh, right: x + w };
 }
@@ -2982,65 +2951,43 @@ function familyGroups(sc) {
 }
 function drawFamiliesKey(ctx, R, u, K, foot, M, th) {
   const groups = familyGroups(K.scale), fams = groups.flatMap((g) => g.fams);
-  const LO = 0.05, HI = 40;
-  const rowH = 21 * u, barH = 8 * u, titleSize = 18 * u, tickSize = 15 * u, tickH = 17 * u;
-  const kh = keyHeight(K, u);
-  ctx.font = `650 ${17 * u}px ${FONT}`;
+  const LO = 0.05, HI = 40, rowH = FAM_ROW * u, barH = 12 * u, kh = keyHeight(K, u);
+  ctx.font = `700 ${18.5 * u}px ${FONT}`;
   const nameW = Math.max(...fams.map((f) => ctx.measureText(f.name).width));
-  ctx.font = `600 ${13 * u}px ${FONT}`;
+  ctx.font = `620 ${15 * u}px ${FONT}`;
   const unitW = Math.max(...fams.map((f) => ctx.measureText(FAMILY_UNITS[f.short] || 'mm/h').width));
-  const labW = nameW + 8 * u + unitW + 12 * u;
-  const barW = Math.max(160 * u, Math.min(R.w - 2 * M - labW - 20 * u, 330 * u));
-  const x = R.x + M, top = foot - kh, w = labW + barW + 12 * u;
-  clearing(ctx, x - 14 * u, top - 10 * u, w + 28 * u, kh + 18 * u, u, th);
-  const tb = top + 15 * u;
-  ctx.font = `650 ${titleSize}px ${FONT}`;
-  const title = fitText(ctx, K.keyTitle || K.variable || '', w);
-  keyTitleText(ctx, K, title, x, tb, u, th);
-  const bx = x + labW;
+  const labW = nameW + 8 * u + unitW + 14 * u;
+  const barW = Math.max(160 * u, Math.min(R.w - 2 * M - labW, 400 * u));
+  const x = R.x + M, top = foot - kh, w = labW + barW, tb = top + 16 * u, bx = x + labW;
+  clearing(ctx, x - 10 * u, top - 6 * u, w + 20 * u, kh + 12 * u, u, th);
+  keyHead(ctx, { ...K, unit: '' }, x, tb, w, u, th);
   const xOf = (r) => bx + (Math.log(r / LO) / Math.log(HI / LO)) * barW;
-  let y = tb + 12 * u;
+  let y = tb + 9 * u;
   for (const gp of groups) {
     for (const f of gp.fams) {
-      drawFamilyRow(ctx, f, x, bx, y + rowH / 2, nameW, barW, barH, LO, HI, u, th);
+      const yc = y + rowH / 2;
+      ctx.font = `700 ${18.5 * u}px ${FONT}`;
+      inkText(ctx, f.name, x, yc + 6.5 * u, th.ink, th.halo, 4.5 * u);
+      ctx.font = `620 ${15 * u}px ${FONT}`;
+      inkText(ctx, FAMILY_UNITS[f.short] || 'mm/h', x + nameW + 8 * u, yc + 6 * u, th.sub, th.halo, 4 * u);
+      casing(ctx, bx, yc - barH / 2, barW, barH, 4 * u, u, th);
+      ctx.save();
+      roundRect(ctx, bx, yc - barH / 2, barW, barH, 4 * u);
+      ctx.clip();
+      const N = 140;
+      for (let k = 0; k < N; k++) {
+        const c = colourAt({ ...f.scale, floor: null }, LO * (HI / LO) ** ((k + 0.5) / N)) || [120, 130, 140, 255];
+        ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+        ctx.fillRect(bx + (k / N) * barW, yc - barH / 2, barW / N + 0.6, barH);
+      }
+      ctx.restore();
       y += rowH;
     }
-    // this run's ticks, in its own unit (each row names its unit)
-    ctx.font = `600 ${tickSize}px ${FONT}`;
-    const per = gp.g === 'in' ? 25.4 : 1;
-    let lastEnd = -Infinity;
-    for (const v of GROUP_TICKS[gp.g]) {
-      const txt = String(v), tw2 = ctx.measureText(txt).width;
-      const cx = Math.min(xOf(v * per) - tw2 / 2, bx + barW - tw2);
-      if (cx < lastEnd + 5 * u) continue;
-      inkText(ctx, txt, cx, y + 13 * u, th.muted, th.halo, 3.5 * u);
-      lastEnd = cx + tw2;
-    }
-    y += tickH;
+    /* this run's numbers, in its own unit (each row names its unit) */
+    keyNumbers(ctx, GROUP_TICKS[gp.g].map((v) => [String(v), xOf(v * (gp.g === 'in' ? 25.4 : 1))]), y - rowH / 2 + barH / 2, bx, bx + barW, u, th);
+    y += 27 * u;
   }
   return { h: kh, right: x + w };
-}
-/* one kind's row of the key: its name and unit, then its stepped colours on the shared log axis */
-function drawFamilyRow(ctx, f, x, bx, yc, nameW, barW, barH, LO, HI, u, th) {
-  ctx.font = `650 ${17 * u}px ${FONT}`;
-  inkText(ctx, f.name, x, yc + 6 * u, th.ink, th.halo, 4 * u);
-  ctx.font = `600 ${13 * u}px ${FONT}`;
-  inkText(ctx, FAMILY_UNITS[f.short] || 'mm/h', x + nameW + 8 * u, yc + 5 * u, th.muted, th.halo, 3.5 * u);
-  ctx.save();
-  ctx.shadowColor = th.shadow; ctx.shadowBlur = 4 * u; ctx.shadowOffsetY = 1 * u;
-  roundRect(ctx, bx - 1.5 * u, yc - barH / 2 - 1.5 * u, barW + 3 * u, barH + 3 * u, (barH + 3 * u) / 2);
-  ctx.fillStyle = th.casing; ctx.fill();
-  ctx.restore();
-  ctx.save();
-  roundRect(ctx, bx, yc - barH / 2, barW, barH, barH / 2);
-  ctx.clip();
-  const N = 140;
-  for (let k = 0; k < N; k++) {
-    const c = colourAt({ ...f.scale, floor: null }, LO * (HI / LO) ** ((k + 0.5) / N)) || [120, 130, 140, 255];
-    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-    ctx.fillRect(bx + (k / N) * barW, yc - barH / 2, barW / N + 0.6, barH);
-  }
-  ctx.restore();
 }
 
 function roundRect(ctx, x, y, w, h, r) {

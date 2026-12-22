@@ -13,7 +13,7 @@ day. Checked against the Met Office lightning network:
 * On 12 to 22 December the engine ranked places barely better than a coin toss (0.56 for the first day; 0.5 is chance)
   and forecast 5.6 times too much. The correction added on 9 December (2.3) brought the amount down, not the ranking.
 * Nothing read the lightning the UKV forecasts itself, apart from one map of a single hour in every three.
-* The hourly Hyper-Short had no correction for its UKV half (4.9 times too much in December), and counted half of all
+* The Hyper-Short of then had no correction for its UKV half (4.9 times too much in December), and counted half of all
   radar rain of 25 mm/h or more as thunder. In stable winter air none of it is.
 
 ## What NOVA 3 does
@@ -44,8 +44,12 @@ Two more layers for the cold season: `p_hail_any`, the chance of hail of any siz
 against airport reports (October to April only; V5's `p_hail` is 2 cm or more), and `sherb`, the severity a storm could reach where
 CAPE is small and the wind strong (Sherburn & Parker 2014; not checked here).
 
+**What a storm brings** (engine 3.1, later on 22 December 2026): large hail, damaging gusts, rotation and tornadoes are the chance of a
+storm times the share of storms that bring them in such air, from `nova/dangers.py`, the same for the UK, Hyper-Short and Europe.
+V5 gave hail of 2 cm to a third and more of the showers of a cold December day; now it is one in five hundred.
+
 **Hyper-Short** gets the same for its UKV half from the latest UKV run alone (the index on the UKV's own profile, that
-run's lightning), and heavy radar rain counts as thunder only as often as it is in air like this (`radar_core`).
+run's lightning). Since engine 3 (`docs/HYPER_SHORT.md`) its own equations, fitted to radar and strikes, lead for the first hours.
 
 ## The tests
 
@@ -97,7 +101,7 @@ cold-air weighting was added, which changed little there: it was not cold enough
   run); live it is pooled over up to seven models, which the check above says is better, not worse. The nightly refit
   settles any difference as live days build up.
 * Its record of the Met Office network is one autumn and early winter. Spring and summer rest on the 2025 fit (WWLLN).
-* Large hail, wind and tornado environment are still V5's and are not checked against observations. The any-size hail chance is
+* Large hail, wind and tornado shares follow published studies and are not checked against reports: none are open. The any-size hail chance is
   checked for November to March (AUC 0.919, 234 reports at 43 airports) and has no summer version: 32 reports were too few,
   and showed no skill.
 

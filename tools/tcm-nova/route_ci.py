@@ -5,8 +5,8 @@ GitHub drops or delays a large share of scheduled triggers (on 19 Oct 2026 only 
 state instead -- the latest run in each release and any run already in progress -- and
 starts whatever is missing. A dropped trigger is then simply caught by the next one.
 
-Writes GitHub step outputs: main, main_init, main_chunks, main_publisher, hyper, hyper_init,
-ukv_env, ukv_env_cycle, ukv_env_chunks, learning, learning_day.
+Writes GitHub step outputs: main, main_init, main_chunks, main_publisher, europe, europe_init, europe_chunks,
+hyper, hyper_init, ukv_env, ukv_env_cycle, ukv_env_chunks, learning, learning_day.
 """
 from __future__ import annotations
 
@@ -22,12 +22,17 @@ REPO = os.environ.get('GITHUB_REPOSITORY', 'dailymeteorology-code/myweatherukweb
 LONDON = ZoneInfo('Europe/London')
 MAIN_CYCLES = (3, 9, 15, 21)                 # UK wall clock
 #: Bump when the Main Run engine changes: the current cycle is then re-run with it.
-MAIN_ENGINE = 'nova-v5-3.0'          # 3.0 (22 Dec 2026): TCM NOVA 3, the thunder chance rebuilt for low CAPE (nova/nova3.py)
+MAIN_ENGINE = 'nova-v5-3.1'          # 3.1 (22 Dec 2026): the German models back, winds and humidity read right, hail and gusts by nova/dangers.py
 #: The same for the UKV half of Hyper-Short (hyper/v5env.py): the current cycle's files are then made again.
-UKV_ENV_ENGINE = 'nova3.1'           # 3.1: each hour's file says which engine made it
+UKV_ENV_ENGINE = 'nova3.2'           # 3.2: hail, gusts and the rest of a storm's dangers by nova/dangers.py
+#: The same for TCM NOVA Europe (nova/europe/).
+EUROPE_ENGINE = 'nova-europe-1.0'
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17
+EUROPE_JOBS = 6
+EUROPE_WAIT = timedelta(minutes=80)          # Europe starts when the UK's Main Run is out, or this long after their shared start
 UKV_BUCKET = 'https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com'
+RADAR_BUCKET = 'https://met-office-radar-obs-data.s3.eu-west-2.amazonaws.com'
 HYPER_ENV_HOURS = list(range(0, 13)) + list(range(15, 25, 3))
 ENV_JOBS = 6
 ENV_HOURS = 27                               # the hours of each UKV cycle made for Hyper-Short
@@ -126,6 +131,20 @@ def latest_ukv_cycle(now, reach_h=27):
     return None
 
 
+def newest_radar(now):
+    """The time of the newest radar picture on AWS (one every 15 minutes, there some 5 minutes after its time), or None."""
+    t = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+    for k in range(4):
+        at = t - timedelta(minutes=15 * k)
+        url = f'{RADAR_BUCKET}/radar/{at:%Y/%m/%d}/{at:%Y%m%d%H%M}_ODIM_ng_radar_rainrate_composite_1km_UK.h5'
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, method='HEAD'), timeout=20)
+            return at
+        except Exception:
+            continue
+    return None
+
+
 def chunks(items, n):
     n = max(1, min(n, len(items)))
     out = [[] for _ in range(n)]
@@ -134,8 +153,19 @@ def chunks(items, n):
     return [','.join(str(v) for v in c) for c in out if c]
 
 
+def stretches(items, n):
+    """n pieces of neighbours, for work whose neighbouring times share their downloads."""
+    k, r = divmod(len(items), n)
+    out, i = [], 0
+    for j in range(n):
+        m = k + (j < r)
+        out.append(','.join(str(v) for v in items[i:i + m]))
+        i += m
+    return [c for c in out if c]
+
+
 def decide(now, force=''):
-    out = {'main': 'false', 'hyper': 'false', 'ukv_env': 'false', 'learning': 'false'}
+    out = {'main': 'false', 'europe': 'false', 'hyper': 'false', 'ukv_env': 'false', 'learning': 'false'}
     # Main Run
     cyc = main_cycle(now)
     lm = latest('nova-main')
@@ -151,6 +181,16 @@ def decide(now, force=''):
     out['main_publisher'] = min(reversed(mc), key=lambda c: len(c.split(',')))
     if force == 'main' or ((have is None or have < cyc) and not in_progress('main')):
         out['main'] = 'true'
+    # Europe, from the same start time, after the UK's run (whose seventeen jobs take nearly all the machines there are)
+    le = latest('nova-europe')
+    eu = run_init(le.get('run_id', ''))
+    if eu is not None and eu >= cyc and (le.get('engine') != EUROPE_ENGINE or unfinished(le, le.get('frames'), le.get('expected') or len(MAIN_LEADS))):
+        eu = None
+    out['europe_init'] = cyc.isoformat()
+    out['europe_chunks'] = json.dumps(stretches(MAIN_LEADS, EUROPE_JOBS))
+    free = out['main'] == 'false' and not in_progress('main') and (have is not None and have >= cyc) or now - cyc >= EUROPE_WAIT
+    if force == 'europe' or ((eu is None or eu < cyc) and free and not in_progress('europe')):
+        out['europe'] = 'true'
     # UKV V5 environment for Hyper-Short: as soon as a newer UKV cycle is on AWS
     ukv = latest_ukv_cycle(now)
     env = latest('nova-ukvenv')
@@ -164,11 +204,11 @@ def decide(now, force=''):
         out['ukv_env_chunks'] = json.dumps(chunks(hours, ENV_JOBS))
         if force == 'ukv_env' or (env_have != ukv.isoformat() and not in_progress('ukv-env')):
             out['ukv_env'] = 'true'
-    # Hyper-Short: once per UTC hour
-    hour = now.replace(minute=0, second=0, microsecond=0)
+    # Hyper-Short: a run starts from a radar picture (its time is the picture's), so one is due whenever there is a newer one
+    radar = newest_radar(now)
     hh = run_init(latest('nova-hyper').get('run_id', ''))
-    out['hyper_init'] = hour.isoformat()
-    if force == 'hyper' or ((hh is None or hh < hour) and not in_progress('hyper')):
+    out['hyper_init'] = radar.isoformat() if radar else ''
+    if force == 'hyper' or (radar is not None and (hh is None or hh < radar) and not in_progress('hyper')):
         out['hyper'] = 'true'
     # Nightly learning (yesterday, UK day), from 00:20 UK time
     loc = now.astimezone(LONDON)

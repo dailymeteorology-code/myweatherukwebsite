@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+from . import dangers as DG
 from . import lowcape as LC
 from .config import CAL_ERA, DATA, LEVELS, MODELS
 
@@ -325,9 +326,14 @@ HAZARDS = ('p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_
 
 
 def nest_hazards(fields, p_new, p_old):
-    """V5's hazards are its thunder chance times "given a storm, this hazard". The second part is kept, the first is replaced."""
+    """What a storm could bring: the new chance of one, times how many bring it in air like this (dangers.py). Heavy rain keeps V5's
+    own share; so does all of it in a frame without the ingredients (V5 gives large hail to far too many winter showers)."""
+    G = DG.of_uk(fields)
+    if G:
+        fields.update({k: np.clip(p_new * G[k], 0, 1).astype(np.float32) for k in HAZARDS if k in G and k in fields})
+        fields['p_severe'] = DG.severe(fields).astype(np.float32)
     scale = np.where(p_old > 1e-4, p_new / np.maximum(p_old, 1e-4), 0.0)
-    for k in HAZARDS:
+    for k in ('p_heavy_rain',) if G else HAZARDS:
         if k in fields:
             fields[k] = np.clip(np.minimum(np.nan_to_num(fields[k]) * scale, p_new), 0, 1).astype(np.float32)
     return fields

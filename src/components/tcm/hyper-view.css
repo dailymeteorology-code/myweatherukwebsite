@@ -1,0 +1,29 @@
+/* Hyper-Short's slider, play button, storm labels and a place's bars (hyperView.jsx): on the phone's glass and on the
+   computers' flat cards. Colours come from the text around them. */
+.hv-track { position: relative; flex: 1; min-width: 0; padding: 10px 9px 2px; touch-action: none; cursor: pointer; outline: none; -webkit-user-select: none; user-select: none; }
+.hv-track:focus-visible .hv-thumb { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4), 0 0 0 5px rgba(10, 132, 255, 0.55); }
+.hv-rail { position: relative; height: 5px; border-radius: 99px; background: color-mix(in srgb, currentColor 20%, transparent); }
+.hv-rail span { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 99px; }
+.hv-rail .hv-seen { background: color-mix(in srgb, currentColor 42%, transparent); }
+.hv-rail .hv-done { width: calc(var(--hv-at, 0) * 100%); background: #0a84ff; }
+.hv-rail .hv-thumb {
+  top: 50%; bottom: auto; left: calc(var(--hv-at, 0) * 100%); width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none;
+  background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4), 0 0 0 2.5px #0a84ff;
+}
+.hv-ticks { position: relative; height: 15px; margin-top: 6px; }
+.hv-ticks span { position: absolute; transform: translateX(-50%); font: 650 0.64rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; opacity: 0.62; font-variant-numeric: tabular-nums; }
+.hv-play { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 99px; cursor: pointer; color: #fff; background: #0a84ff; }
+.hv-play svg { width: 17px; height: 17px; stroke-width: 1; }
+.hv-storm span {
+  position: absolute; transform: translate(8px, -50%); display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 99px; white-space: nowrap;
+  background: rgba(11, 18, 32, 0.82); color: #fff; font: 700 10px/15px -apple-system, BlinkMacSystemFont, Inter, sans-serif; font-variant-numeric: tabular-nums;
+}
+.hv-storm.left span { transform: translate(calc(-100% - 8px), -50%); }
+.hv-storm.off span { display: none; }
+.hv-bars { width: 100%; }
+.hv-bars-row { display: flex; align-items: flex-end; gap: 2px; height: 34px; }
+.hv-bars-row i { flex: 1; min-width: 0; border-radius: 2px 2px 0 0; background: color-mix(in srgb, currentColor 26%, transparent); }
+.hv-bars-hours { position: relative; height: 14px; margin-top: 3px; }
+.hv-bars-hours span { position: absolute; transform: translateX(-50%); font: 650 0.62rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.hv-how { display: flex; flex-direction: column; gap: 11px; font-size: 0.92rem; line-height: 1.5; }
+.hv-how p { margin: 0; }

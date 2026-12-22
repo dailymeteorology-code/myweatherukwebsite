@@ -116,10 +116,9 @@ export default function ConfidenceGraphicTool({ siteLogoUrl }) {
         </div>
         <p className="sg-note">How well all the models and their ensembles agree, day by day: 100 is full agreement. Green is above what is usual that many days ahead, red is below it.</p>
       </Section>
-      <Section id="conf-look" icon={Type} color="#a78bfa" title="Words and look">
+      <Section id="conf-look" icon={Type} color="#a78bfa" title="Words and layout">
         <Field label="Title"><input className="sg-input" value={title} maxLength={34} placeholder={TITLE} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Sentence (empty: written for you)"><textarea className="sg-input" rows={3} maxLength={190} value={words} placeholder={auto} onChange={(e) => setWords(e.target.value)} /></Field>
-        <div><span className="sg-label">Colours</span><Seg value={look} onChange={setLook} options={[['dark', 'Dark', Moon], ['light', 'Light', Sun]]} /></div>
         <div><span className="sg-label">Layout</span><Seg value={safe ? 'safe' : 'full'} onChange={(v) => setSafe(v === 'safe')} options={[['safe', 'TikTok safe'], ['full', 'Full picture']]} /></div>
       </Section>
       <Section id="conf-files" icon={Download} color="#0284c7" title="Download" sub={`${GW} × ${GH} px, GIF ${GW / 2} × ${GH / 2}`}>
@@ -141,6 +140,7 @@ export default function ConfidenceGraphicTool({ siteLogoUrl }) {
   const preview = (
     <div style={{ width: 480, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className="sg-toolbar">
+        <Seg value={look} onChange={setLook} options={[['dark', 'Dark', Moon], ['light', 'Light', Sun]]} />
         <Btn sm icon={Play} disabled={!ready} onClick={play}>Play</Btn>
         <span className="sg-grow" />
         <Btn sm icon={saving === 'busy' ? Loader2 : saving === 'done' ? Check : Bookmark} disabled={!!saving || !opts} onClick={save}>{saving === 'done' ? 'Saved it' : 'Save'}</Btn>

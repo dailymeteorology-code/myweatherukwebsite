@@ -37,7 +37,8 @@ Causes:
 * Shipped as `nova/calibration_lightning.json`, fitted by `calfit.py` on the archive. The Main Run passes MUCAPE to it
   (`v5_run.py`), and the manifest says `calibration_era`. Engine `nova-v5-2.3` (route_ci.py), so the current cycle is
   re-run with it.
-* The Hyper-Short has no lightning curve yet, so it shows its raw probability (the x4 curve is gone).
+* The Hyper-Short had no lightning curve then, so it showed its raw probability (the x4 curve was gone). Since 22 December 2026 it has
+  its own fitted equations: `docs/HYPER_SHORT.md`.
 * Nightly job (`learn.py`): stores small lightning-only pairs (`<product>-<day>.l1.npz`, with MUCAPE); `calibrate.fit`
   works from per-day histograms, refits the curves, and replaces the shipped ones only when its fit beats them on the
   newest third of the days; NOVA-AI is trained on at most 1.5 million rows. `cloud.publish_state` keeps only the last

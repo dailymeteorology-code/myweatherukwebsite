@@ -14,13 +14,19 @@
 
    MWUK FROST, the snow model, had a page of its own; here it is the same screen with its own layers, its ten days in
    the dock and its frames from components/frost. A tap also opens the spot's ten days, and Layers has snow by place,
-   how the model works and its earlier runs. Each model has its address (/TCMFrost, /TCMNova, /TCMOutlooks).
+   how the model works and its earlier runs. Each model has its address (/TCMFrost, /TCMNova, /TCMHyper, /TCMOutlooks).
+
+   TCM Hyper-Short, the next 24 hours, is the fourth (22 Dec 2026): the rain moves on the map, so its dock has a play
+   button and one slider over every moment instead of days (hyperView.jsx).
+
+   A model made for the whole of Europe too (AREA_MODELS) has a second switch under the first: UK & Ireland or Europe
+   (22 Dec 2026). Europe is a run of its own, on its own map (lib/stormArea.js).
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { Layers, X, Loader2, Lock, Download, Star, Check, CloudLightning, ChevronRight } from 'lucide-react';
+import { Layers, X, Loader2, Lock, Download, Star, Check, CloudLightning, ChevronRight, Route, Zap } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -32,7 +38,11 @@ import { snowRiskLevel } from '@/lib/frostKey';
 import { LAYERS as SNOW_LAYERS, colourOf, frostField, frostPicture, keyOf, valueAt } from '@/components/frost/frostMap';
 import { dayLong as longDay, hourText, runDays, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns } from '@/components/frost/frostModel';
 import { HowBody, PlacesList, PointBody, Sheet, SourcesList, pickSub, pickTitle } from '@/components/frost/frostParts';
+import { HyperHow, HyperTrack, PlaceBars, PlayButton, hyperLayers, placeWords, tracksNow, useHyperClock, useHyperMap, useHyperPlace, useHyperPlay, useHyperRun, useHyperWords, useStormTracks } from '@/components/tcm/hyperView';
+import { SPANS, strikeWords } from '@/lib/stormStrikes';
+import { useStormStrikes, useStrikeLayer } from '@/components/tcm/strikeOverlay';
 import { LEVELS, V3_STARTS, NOVA_STARTS, V3_HAZARDS, NOVA_HAZARDS, STYLES, levelOf, loadV3, loadNova, novaField, novaAt, novaPicture, novaSoften } from '@/lib/tcmApp';
+import { AREAS } from '@/lib/stormArea';
 import './tcm-screen.css';
 import '@/components/app/liquid-glass.css';
 
@@ -41,7 +51,9 @@ const BASEMAP = {
   dark: [`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, `${ESRI}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`],
   light: [`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, `${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`],
 };
-const UK = [[49.9, -10.6], [59.0, 2.0]];
+const VIEWS = { uk: [[49.9, -10.6], [59.0, 2.0]], europe: AREAS.europe.view };
+/* the models with a run for the whole of Europe beside the UK's */
+const AREA_MODELS = ['nova'];
 const TZ = 'Europe/London';
 /* 'Today', 'Tmrw' or the weekday, by the UK's calendar (a run's first day can be yesterday) */
 const dayWord = (dateStr) => {
@@ -53,16 +65,17 @@ const dayWord = (dateStr) => {
 };
 const dayLong = (dateStr) => new Date(`${dateStr}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
 const hourOf = (iso) => new Date(iso).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-/* the three models: each has its address, so a link, a notification or Back lands on the right one */
+/* the models: each has its address, so a link, a notification or Back lands on the right one */
 const MODELS = [
   { id: 'nova', name: 'TCM NOVA', path: '/TCMNova' },
+  { id: 'hyper', name: 'Hyper-Short', path: '/TCMHyper' },
   { id: 'v3', name: 'TCM V3', path: '/TCMOutlooks' },
   { id: 'frost', name: 'MWUK FROST', path: '/TCMFrost' },
 ];
-const modelAt = (pathname) => (/^\/tcmfrost\/?$/i.test(pathname) ? 'frost' : /^\/tcm(nova|v5)\/?$/i.test(pathname) ? 'nova' : null);
+const modelAt = (pathname) => (/^\/tcmfrost\/?$/i.test(pathname) ? 'frost' : /^\/tcmhyper\/?$/i.test(pathname) ? 'hyper' : /^\/tcm(nova|v5)\/?$/i.test(pathname) ? 'nova' : null);
 const SNOW = Object.entries(SNOW_LAYERS).map(([id, l]) => ({ id, name: l.label }));
 /* does a model ask for an account? (none since 9 Dec 2026: lib/accountAccess.js) */
-const needsAccount = (id) => (id === 'nova' ? apiNeedsAccount('/api/nova/main/latest') : id === 'frost' && (!!ACCOUNT_PAGES.tcmfrost || apiNeedsAccount('/api/frost/runs')));
+const needsAccount = (id) => (id === 'nova' ? apiNeedsAccount('/api/nova/main/latest') : id === 'hyper' ? apiNeedsAccount('/api/nova/hyper/latest') : id === 'frost' && (!!ACCOUNT_PAGES.tcmfrost || apiNeedsAccount('/api/frost/runs')));
 const PREF = 'mwuk_tcm_app';
 const readPref = () => { try { return JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch { return {}; } };
 
@@ -73,7 +86,7 @@ export default function TCMScreen() {
   /* TCM NOVA to start with, every time (17 Nov 2026, at the user's request), for signed-in visitors; anyone else
      starts on TCM V3, the one TCM model open to everyone (3 Dec 2026, lib/accountAccess.js) */
   const { member, loading: authLoading } = useMember();
-  const { pathname, key: visit } = useLocation();
+  const { pathname, search, key: visit } = useLocation();
   const navigate = useNavigate();
   const [engine, setEngine] = useState(() => modelAt(pathname) || 'nova');
   const chose = useRef(!!modelAt(pathname));
@@ -87,24 +100,39 @@ export default function TCMScreen() {
   const pickModel = (m) => { chose.current = true; setEngine(m.id); setDayIdx(0); navigate(m.path, { replace: true }); };
   /* (9 Dec 2026: TCM NOVA is open to everyone again, so this only acts if lib/accountAccess.js locks it once more) */
   useEffect(() => { if (needsAccount('nova') && !authLoading && !member && !chose.current) setEngine('v3'); }, [authLoading, member]);
+  /* the area: the one the address asks for (?area=europe), or the one last looked at */
+  const [area, setArea] = useState(() => { const a = new URLSearchParams(search).get('area'); return AREAS[a] ? a : AREAS[pref.area] ? pref.area : 'uk'; });
+  useEffect(() => { const a = new URLSearchParams(search).get('area'); if (AREAS[a]) setArea(a); }, [search, visit]);
+  const areaNow = AREA_MODELS.includes(engine) ? area : 'uk';
+  const product = areaNow === 'europe' ? 'europe' : 'main';
   const [v3Hazard, setV3Hazard] = useState(pref.v3Hazard || 'thunderstorm');
-  const [novaHazard, setNovaHazard] = useState(pref.novaHazard || 'p_thunder');
+  const [novaPick, setNovaHazard] = useState(pref.novaHazard || 'p_thunder');
   const [snowLayer, setSnowLayer] = useState(SNOW_LAYERS[pref.snowLayer] ? pref.snowLayer : 'risk');
+  const [hyperLayer, setHyperLayer] = useState(pref.hyperLayer || 'rain');
+  const [tracksOn, setTracksOn] = useState(pref.tracks !== false);                                 // Hyper-Short's storm tracks
+  const [playing, setPlaying] = useState(false);
   const [style, setStyle] = useState(pref.style === 'hires' ? 'hires' : 'outlook');
   const [starOn, setStarOn] = useState(!!pref.star);
+  const [strikesOn, setStrikesOn] = useState(!!pref.strikes);                                       // lightning over the storm models
+  const [strikeSpan, setStrikeSpan] = useState(SPANS.some((s) => s.id === pref.strikeSpan) ? pref.strikeSpan : 'today');
   const [layersOpen, setLayersOpen] = useState(false);
   const [dayIdx, setDayIdx] = useState(0);
   const [lead, setLead] = useState(null);                // NOVA: a 3-hourly frame, or null for the whole day
   const [v3, setV3] = useState(null);
-  const [nova, setNova] = useState(null);
+  const [novas, setNovas] = useState({});                // TCM NOVA's newest runs: { main, europe }
+  const nova = novas[product] || null;
+  /* the layers this run has: hail of any size is only made from October to April, supercells only for Europe */
+  const novaChoices = useMemo(() => NOVA_HAZARDS.filter((h) => !nova?.fields || h.id in nova.fields), [nova]);
+  const novaHazard = novaChoices.some((h) => h.id === novaPick) ? novaPick : 'p_thunder';
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState(null);              // what is on the map: { key, max, data, grid }
   const [probe, setProbe] = useState(null);              // a tap: { lat, lon }
   const [saving, setSaving] = useState(false);
-  useEffect(() => { try { localStorage.setItem(PREF, JSON.stringify({ v3Hazard, novaHazard, snowLayer, style, star: starOn })); } catch { /* blocked */ } }, [v3Hazard, novaHazard, snowLayer, style, starOn]);
+  useEffect(() => { try { localStorage.setItem(PREF, JSON.stringify({ area, v3Hazard, novaHazard: novaPick, snowLayer, hyperLayer, tracks: tracksOn, style, star: starOn, strikes: strikesOn, strikeSpan })); } catch { /* blocked */ } }, [area, v3Hazard, novaPick, snowLayer, hyperLayer, tracksOn, style, starOn, strikesOn, strikeSpan]);
 
   const rootRef = useRef(null), mapEl = useRef(null), mapRef = useRef(null), overlay = useRef(null);
+  const view = useRef({ area: areaNow, moved: false, fit: null });          // the area on show, and whether a visitor has moved the map
   /* the screen's height: all of it below whatever sits above, measured while on show */
   const [topOffset, setTopOffset] = useState(0);
   useEffect(() => {
@@ -117,26 +145,34 @@ export default function TCMScreen() {
   /* the map, made once */
   useEffect(() => {
     const el = mapEl.current;
-    const m = L.map(el, { zoomControl: false, attributionControl: true, minZoom: 5, maxZoom: 10, zoomSnap: 0.25 });
+    const m = L.map(el, { zoomControl: false, attributionControl: true, minZoom: AREAS[view.current.area].minZoom, maxZoom: 10, zoomSnap: 0.25 });
     m.attributionControl.setPrefix(false);
     m.createPane('labels'); m.getPane('labels').style.zIndex = 650; m.getPane('labels').style.pointerEvents = 'none';
-    overlay.current = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACw=', UK, { opacity: 0, interactive: false, className: 'tc-field' }).addTo(m);
+    overlay.current = L.imageOverlay('data:image/gif;base64,R0lGODlhAQABAAAAACw=', VIEWS.uk, { opacity: 0, interactive: false, className: 'tc-field' }).addTo(m);
     mapRef.current = m;
     const frame = () => {
       const r = rootRef.current?.getBoundingClientRect();
-      const head = rootRef.current?.querySelector('.tc-engine')?.getBoundingClientRect();
+      const head = (rootRef.current?.querySelector('.tc-area') || rootRef.current?.querySelector('.tc-engine'))?.getBoundingClientRect();
       const dock = rootRef.current?.querySelector('.tc-dock')?.getBoundingClientRect();
-      try { m.fitBounds(UK, { animate: false, paddingTopLeft: [4, r && head ? head.bottom - r.top + 2 : 120], paddingBottomRight: [4, r && dock ? r.bottom - dock.top + 4 : 160] }); } catch { /* not laid out */ }
+      try { m.fitBounds(VIEWS[view.current.area], { animate: false, paddingTopLeft: [4, r && head ? head.bottom - r.top + 2 : 120], paddingBottomRight: [4, r && dock ? r.bottom - dock.top + 4 : 160] }); } catch { /* not laid out */ }
     };
-    let moved = false;
-    const mine = () => { moved = true; };
+    view.current.fit = frame;
+    const mine = () => { view.current.moved = true; };
     ['mousedown', 'touchstart', 'wheel'].forEach((ev) => el.addEventListener(ev, mine, { passive: true }));
-    const ro = new ResizeObserver(() => { m.invalidateSize({ animate: false }); if (!moved) frame(); });
+    const ro = new ResizeObserver(() => { m.invalidateSize({ animate: false }); if (!view.current.moved) frame(); });
     ro.observe(el);
     requestAnimationFrame(frame);
     m.on('click', (e) => setProbe({ lat: e.latlng.lat, lon: e.latlng.lng }));
     return () => { ro.disconnect(); ['mousedown', 'touchstart', 'wheel'].forEach((ev) => el.removeEventListener(ev, mine)); m.remove(); mapRef.current = null; };
   }, []);
+  /* the other area: its own view, and how far out the map goes */
+  useEffect(() => {
+    const v = view.current, m = mapRef.current;
+    if (!m || v.area === areaNow) return;
+    v.area = areaNow; v.moved = false;
+    m.setMinZoom(AREAS[areaNow].minZoom);
+    requestAnimationFrame(() => v.fit?.());
+  }, [areaNow]);
   /* the base map (its tiles open to a picture: the downloaded chart draws them) */
   useEffect(() => {
     const m = mapRef.current;
@@ -166,10 +202,10 @@ export default function TCMScreen() {
   useEffect(() => {
     if (engine !== 'nova' || (nova && round === nova.round)) return undefined;
     let alive = true;
-    loadNova('main').then((m) => { if (alive) { setNova({ ...m, round }); setErr((e) => ({ ...e, nova: null })); } })
+    loadNova(product).then((m) => { if (alive) { setNovas((x) => ({ ...x, [product]: { ...m, round } })); setErr((e) => ({ ...e, nova: null })); } })
       .catch((e) => { if (alive) setErr((x) => ({ ...x, nova: e.locked ? 'locked' : (e.message || 'TCM NOVA could not be read') })); });
     return () => { alive = false; };
-  }, [engine, round]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [engine, round, product]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* MWUK FROST: its runs (the last 48 hours), its ten days and each one's highest risk */
   const frostLocked = needsAccount('frost') && !member;
@@ -185,11 +221,24 @@ export default function TCMScreen() {
   const places = useFrostPlaces(snowRun, sheet === 'places');
   const closeSheet = useCallback(() => setSheet(null), []);
   useBackCloses(!!sheet, closeSheet);
-  useEffect(() => { if (!active || engine !== 'frost') setSheet(null); }, [active, engine]);   // the sheet is over the whole app: never left behind
+  useEffect(() => { if (!active || (engine !== 'frost' && engine !== 'hyper')) setSheet(null); }, [active, engine]);   // the sheet is over the whole app: never left behind
+
+  /* Hyper-Short: its run, the clock that says which of its moments is on show, and the map that listens to it */
+  const isHyper = engine === 'hyper';
+  const hyper = useHyperRun(isHyper && active);
+  const clock = useHyperClock(hyper.moments);
+  const hyperAt = useHyperWords(clock, hyper.moments);
+  const hyperChoices = useMemo(() => hyperLayers(hyper.run), [hyper.run]);
+  const hyperShown = hyperChoices.some((l) => l.id === hyperLayer) ? hyperLayer : 'rain';
+  const hyperMap = useHyperMap({ mapRef, on: isHyper, run: hyper.run, moments: hyper.moments, layer: hyperShown, style, clock, playing });
+  useHyperPlay({ clock, moments: hyper.moments, playing: playing && isHyper && active, has: hyperMap.has });
+  useStormTracks(mapRef, hyper.run, isHyper && tracksOn && tracksNow(hyper.run, hyperAt));
+  const hyperPlace = useHyperPlace(isHyper ? hyper.run : null, probe);
+  useEffect(() => { if (!isHyper) setPlaying(false); }, [isHyper]);
 
   /* the days on offer, and the hours in the day on show (NOVA and FROST) */
   /* worked out when the model or the run changes, not at every drawing (each day's name is a date-format call) */
-  const days = useMemo(() => (engine === 'v3'
+  const days = useMemo(() => (engine === 'hyper' ? [] : engine === 'v3'
     ? (v3?.days || []).map((d) => ({ key: d.date, label: dayWord(d.date), date: d.date }))
     : engine === 'frost' ? snowDays.map((d) => ({ ...d, key: d.date, lead: d.leads }))
     : (nova?.days || []).map((d) => ({ key: d.date, label: dayWord(d.date), date: d.date, lead: d.lead_min || [], fields: d.fields || [] }))), [engine, v3, nova, snowDays]);
@@ -198,7 +247,7 @@ export default function TCMScreen() {
   const hours = !day ? [] : engine === 'nova' ? day.lead.map((lm) => ({ lead: lm, valid: nova.frames.find((x) => x.lead_min === lm)?.valid })).filter((h) => h.valid).map((h) => ({ ...h, text: hourOf(h.valid) }))
     : engine === 'frost' ? day.lead.map((l) => ({ lead: l, text: hourText(snowRun, l, day) })) : [];
   const allDay = engine === 'frost' || (engine === 'nova' && !!day?.fields?.includes(novaHazard));
-  useEffect(() => { setLead(null); }, [engine, dayIdx]);
+  useEffect(() => { setLead(null); }, [engine, dayIdx, areaNow]);
   /* NOVA: with no whole-day summary for this hazard, the day's first hour */
   const leadNow = engine !== 'v3' && day ? (hours.some((h) => h.lead === lead) ? lead : allDay ? null : hours[0]?.lead ?? 0) : null;
 
@@ -235,10 +284,10 @@ export default function TCMScreen() {
         else {
           const fk = `${nova.run_id}|${novaHazard}|${leadNow == null ? `day:${day.date}` : `lead:${leadNow}`}`;
           let data = fields.current.get(fk);
-          if (!data) { data = await novaField('main', nova.run_id, novaHazard, leadNow == null ? { day: day.date } : { lead: leadNow }); fields.current.set(fk, data); }
+          if (!data) { data = await novaField(product, nova.run_id, novaHazard, leadNow == null ? { day: day.date } : { lead: leadNow }); fields.current.set(fk, data); }
           /* how far ahead this picture is (a whole day: the middle of it): the later days are drawn smoother */
           const leadH = (leadNow == null ? day.lead.reduce((x, y) => x + y, 0) / Math.max(1, day.lead.length) : leadNow) / 60;
-          pic = { ...(await novaPicture(data, nova.grid, style, 760, novaSoften(leadH, nova.grid))), data, grid: nova.grid };
+          pic = { ...(await novaPicture(data, nova.grid, style, novaSoften(leadH, nova.grid))), data, grid: nova.grid };
         }
         if (!alive) return;
         pics.current.set(picKey, pic);
@@ -266,8 +315,17 @@ export default function TCMScreen() {
     }).addTo(m);
   }, [shown, starOn, engine]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* the strikes over it: those of the time the map is for (a day, or the hour and a half either side of a frame),
+     the last hour's, or today's */
+  const frameAt = leadNow == null ? null : hours.find((h) => h.lead === leadNow)?.valid || null;
+  const hyperNow = isHyper ? hyperAt?.at : null;
+  const mapTime = useMemo(() => (hyperNow ? { from: hyperNow - 450e3, to: hyperNow + 450e3 } : !day ? null : frameAt ? { from: Date.parse(frameAt) - 90 * 60e3, to: Date.parse(frameAt) + 90 * 60e3 } : { day: day.date }), [day?.date, frameAt, hyperNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const strikes = useStormStrikes({ on: strikesOn && active && engine !== 'frost', span: strikeSpan, map: mapTime, region: AREAS[areaNow].strikes });
+  useStrikeLayer(mapRef, strikes);
+  const strikeText = strikeWords(strikes, strikeSpan);
+
   /* a tap: the level there */
-  useEffect(() => { setProbe(null); }, [engine, v3Hazard, novaHazard]);
+  useEffect(() => { setProbe(null); }, [engine, areaNow, v3Hazard, novaHazard]);
   const probeText = (() => {
     if (!probe) return null;
     if (engine === 'v3' && v3) {
@@ -281,7 +339,7 @@ export default function TCMScreen() {
     }
     if (engine === 'nova' && shown?.data) {
       const v = novaAt(shown.data, shown.grid, probe.lat, probe.lon);
-      if (!Number.isFinite(v)) return { text: 'Outside NOVA', value: '' };
+      if (!Number.isFinite(v)) return { text: areaNow === 'europe' ? 'Off this map' : 'Outside NOVA', value: '' };
       const q = levelOf(v, NOVA_STARTS);
       return { rgb: LEVELS[q]?.rgb, text: q >= 0 ? `${LEVELS[q].name} (${LEVELS[q].code})` : 'No risk', value: `${Math.round(v * 100)}%` };
     }
@@ -295,18 +353,18 @@ export default function TCMScreen() {
     probeMarker.current = L.marker([probe.lat, probe.lon], { icon: L.divIcon({ className: 'tc-pin', iconSize: [16, 16], html: '<i></i>' }), interactive: false, keyboard: false }).addTo(m);
   }, [probe]);
 
-  const [hazards, hazard, setHazard] = { v3: [V3_HAZARDS, v3Hazard, setV3Hazard], nova: [NOVA_HAZARDS, novaHazard, setNovaHazard], frost: [SNOW, snowLayer, setSnowLayer] }[engine];
+  const [hazards, hazard, setHazard] = { v3: [V3_HAZARDS, v3Hazard, setV3Hazard], nova: [novaChoices, novaHazard, setNovaHazard], hyper: [hyperChoices, hyperShown, setHyperLayer], frost: [SNOW, snowLayer, setSnowLayer] }[engine];
   const hazardName = hazards.find((h) => h.id === hazard)?.name || '';
-  const whenText = !day ? '' : `${dayLong(day.date)}${engine === 'v3' ? '' : leadNow == null ? ', all day' : `, ${hours.find((h) => h.lead === leadNow)?.text || ''}`}`;
-  const modelName = MODELS.find((m) => m.id === engine).name;
+  const whenText = isHyper ? (hyperAt ? `${hyperAt.day} ${hyperAt.time}` : '') : !day ? '' : `${dayLong(day.date)}${engine === 'v3' ? '' : leadNow == null ? ', all day' : `, ${hours.find((h) => h.lead === leadNow)?.text || ''}`}`;
+  const modelName = `${MODELS.find((m) => m.id === engine).name}${areaNow === 'europe' ? ' Europe' : ''}`;
   /* the run on show: the last one made, unless an earlier FROST run is picked */
-  const runAt = engine === 'v3' ? v3?.run : engine === 'frost' ? snowRun?.run : nova?.init_utc;
+  const runAt = isHyper ? hyper.run?.init_utc : engine === 'v3' ? v3?.run : engine === 'frost' ? snowRun?.run : nova?.init_utc;
   const runText = runAt ? `${engine === 'frost' && snowRun !== snow.runs[0] ? 'Earlier run' : 'Latest run'}: ${runWhen(runAt)}` : '';
-  const error = engine === 'frost' ? (frostLocked && !authLoading ? 'locked' : err.frost || (!snowRun && (snow.error || (snow.runs && 'The first MWUK FROST run is on its way')))) : err[engine];
-  const loading = !error && (engine === 'v3' ? !v3 : engine === 'frost' ? !snowRun : !nova);
+  const error = isHyper ? hyper.error || hyperMap.error || (hyper.run && !hyperMap.map && 'This browser cannot draw the moving map') : engine === 'frost' ? (frostLocked && !authLoading ? 'locked' : err.frost || (!snowRun && (snow.error || (snow.runs && 'The first MWUK FROST run is on its way')))) : err[engine];
+  const loading = !error && (isHyper ? !hyper.run : engine === 'v3' ? !v3 : engine === 'frost' ? !snowRun : !nova);
   /* the key: the outlook's levels, or the snow layer's own steps */
-  const keyItems = engine === 'frost' ? keyOf(snowLayer, !isDark) : LEVELS.map((l) => ({ label: l.code, rgb: l.rgb }));
-  const keyUnit = engine === 'frost' ? SNOW_LAYERS[snowLayer].unit : null;
+  const keyItems = isHyper ? hyperMap.look.key : engine === 'frost' ? keyOf(snowLayer, !isDark) : LEVELS.map((l) => ({ label: l.code, rgb: l.rgb }));
+  const keyUnit = isHyper ? hyperMap.look.unit : engine === 'frost' ? SNOW_LAYERS[snowLayer].unit : null;
 
   /* ── the chart as a picture: the map as it is on screen, the field, the place names, a title and the key ── */
   const downloadChart = async () => {
@@ -314,6 +372,8 @@ export default function TCMScreen() {
     if (!box || saving) return;
     setSaving(true);
     try {
+      /* the risk's own picture first: a chart saved before it had drawn would look like no risk at all */
+      await Promise.all([...mapEl.current.querySelectorAll('img.tc-field')].map((i) => i.decode().catch(() => {})));
       const S = Math.min(2, window.devicePixelRatio || 1), W = Math.round(box.width * S), H = Math.round(box.height * S);
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const ctx = cv.getContext('2d');
@@ -327,31 +387,34 @@ export default function TCMScreen() {
       };
       mapEl.current.querySelectorAll('.leaflet-tile-pane img.leaflet-tile').forEach((i) => draw(i));
       mapEl.current.querySelectorAll('.leaflet-overlay-pane img.tc-field').forEach((i) => draw(i));
+      mapEl.current.querySelectorAll('canvas.rain-gl, canvas.sx-strikes').forEach((c) => { const r = c.getBoundingClientRect(); if (c.width) ctx.drawImage(c, (r.left - box.left) * S, (r.top - box.top) * S, r.width * S, r.height * S); });
       mapEl.current.querySelectorAll('.leaflet-labels-pane img.leaflet-tile').forEach((i) => draw(i));
-      /* the title along the top, on a fade, and the key along the foot */
+      /* the title along the top and the key along the foot, each outlined on only a trace of a fade (22 Dec 2026) */
+      const write = (t, x, y) => { ctx.save(); ctx.lineJoin = 'round'; ctx.lineWidth = 3.4 * S; ctx.strokeStyle = isDark ? 'rgba(6,10,20,0.85)' : 'rgba(255,255,255,0.9)'; ctx.strokeText(t, x, y); ctx.restore(); ctx.fillText(t, x, y); };
       const ink = isDark ? '#fff' : '#0b1220', air = isDark ? '6,10,20' : '236,242,249';
       let g = ctx.createLinearGradient(0, 0, 0, 120 * S);
-      g.addColorStop(0, `rgba(${air},0.92)`); g.addColorStop(1, `rgba(${air},0)`);
+      g.addColorStop(0, `rgba(${air},0.4)`); g.addColorStop(1, `rgba(${air},0)`);
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, 120 * S);
       ctx.fillStyle = ink; ctx.font = `800 ${26 * S}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`;
-      ctx.fillText(modelName, 16 * S, 40 * S);
+      write(modelName, 16 * S, 40 * S);
       ctx.font = `600 ${14 * S}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`;
-      ctx.fillText(`${hazardName} · ${whenText}`, 16 * S, 62 * S);
-      ctx.globalAlpha = 0.7; ctx.fillText(`Run made ${new Date(runAt).toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', weekday: 'short', day: 'numeric', month: 'short' })} · MyWeatherUK`, 16 * S, 82 * S); ctx.globalAlpha = 1;
+      write(`${hazardName} · ${whenText}`, 16 * S, 62 * S);
+      ctx.globalAlpha = 0.85; write(`Run made ${new Date(runAt).toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', weekday: 'short', day: 'numeric', month: 'short' })} · MyWeatherUK`, 16 * S, 82 * S); ctx.globalAlpha = 1;
       g = ctx.createLinearGradient(0, H - 70 * S, 0, H);
-      g.addColorStop(0, `rgba(${air},0)`); g.addColorStop(1, `rgba(${air},0.9)`);
+      g.addColorStop(0, `rgba(${air},0)`); g.addColorStop(1, `rgba(${air},0.35)`);
       ctx.fillStyle = g; ctx.fillRect(0, H - 70 * S, W, 70 * S);
       let x = 16 * S;
       ctx.font = `700 ${12 * S}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`;
       for (const l of keyItems) {
         ctx.fillStyle = `rgb(${l.rgb.join(',')})`; ctx.fillRect(x, H - 30 * S, 18 * S, 10 * S);
-        ctx.fillStyle = ink; ctx.fillText(l.label, x + 22 * S, H - 21 * S);
+        ctx.fillStyle = ink; write(l.label, x + 22 * S, H - 21 * S);
         x += (30 + ctx.measureText(l.label).width / S) * S;
       }
-      if (keyUnit) ctx.fillText(keyUnit, x, H - 21 * S);
+      if (keyUnit) write(keyUnit, x, H - 21 * S);
+      if (strikes?.t.length) write(`Lightning: ${strikeText.count} ${strikeText.when}`, 16 * S, H - 44 * S);      // on a line of its own, over the key
       const blob = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
       if (!blob) throw new Error('The chart could not be made');
-      const name = `tcm-${engine}-${hazard}-${day?.date || 'chart'}.png`;
+      const name = `tcm-${engine}${areaNow === 'europe' ? '-europe' : ''}-${hazard}-${isHyper ? `${whenText.replace(/\W+/g, '-').toLowerCase()}` : day?.date || 'chart'}.png`;
       const file = new File([blob], name, { type: 'image/png' });
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `${modelName}: ${hazardName}` }).catch(() => {});
       else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
@@ -388,20 +451,29 @@ export default function TCMScreen() {
         <Link to="/TCMOutlook" className="lq lq-btn is-round" aria-label="Thunderstorm Outlook for the next three days" title="Thunderstorm Outlook">
           <CloudLightning />
         </Link>
-        <button type="button" className="lq lq-btn is-round" onClick={downloadChart} disabled={saving || !picKey} aria-label="Download the chart">
+        <button type="button" className="lq lq-btn is-round" onClick={downloadChart} disabled={saving || (isHyper ? !hyper.run || hyperMap.busy : !picKey || shown?.key !== picKey) || (strikesOn && engine !== 'frost' && !strikes)} aria-label="Download the chart">
           {saving ? <Loader2 className="animate-spin" /> : <Download />}
         </button>
         <button type="button" className={`lq lq-btn is-round${layersOpen ? ' is-on' : ''}`} onClick={() => setLayersOpen((o) => !o)} aria-expanded={layersOpen} aria-label="What to show">
           <Layers />
         </button>
       </div>
-      {/* the model: NOVA, V3 or FROST */}
+      {/* the model: NOVA, Hyper-Short, V3 or FROST */}
       <div className="tc-engine lq" role="tablist" aria-label="Model" style={{ '--tc-lens': `${MODELS.findIndex((m) => m.id === engine) * 100}%` }}>
         <span className="tc-engine-lens" aria-hidden="true" />
         {MODELS.map((m) => (
           <button key={m.id} type="button" role="tab" aria-selected={engine === m.id} className={engine === m.id ? 'is-on' : ''} onClick={() => pickModel(m)}>{m.name}</button>
         ))}
       </div>
+
+      {/* the area, for a model made for both */}
+      {AREA_MODELS.includes(engine) && (
+        <div className="tc-area lq" role="radiogroup" aria-label="Area">
+          {Object.values(AREAS).map((a) => (
+            <button key={a.id} type="button" role="radio" aria-checked={areaNow === a.id} className={areaNow === a.id ? 'is-on' : ''} onClick={() => { setArea(a.id); setDayIdx(0); }}>{a.name}</button>
+          ))}
+        </div>
+      )}
 
       {layersOpen && (
         <div className="tc-layers lq" role="dialog" aria-label="What to show">
@@ -414,16 +486,48 @@ export default function TCMScreen() {
               </button>
             ))}
           </div>
-          <span className="tc-layers-label">Style</span>
-          <div className="tc-seg" role="radiogroup" aria-label="Style">
-            {STYLES.map((st) => (
-              <button key={st.id} type="button" role="radio" aria-checked={style === st.id} className={style === st.id ? 'is-on' : ''} onClick={() => setStyle(st.id)} title={st.note}>{st.name}</button>
-            ))}
-          </div>
-          <div className="tc-switch-row">
-            <Star aria-hidden="true" /><span>Highest risk</span>
-            <button type="button" role="switch" aria-checked={starOn} aria-label="Mark the highest risk with a star" className="lq-switch" onClick={() => setStarOn((v) => !v)} />
-          </div>
+          {!(isHyper && hyperShown === 'rain') && (
+            <>
+              <span className="tc-layers-label">Style</span>
+              <div className="tc-seg" role="radiogroup" aria-label="Style">
+                {STYLES.map((st) => (
+                  <button key={st.id} type="button" role="radio" aria-checked={style === st.id} className={style === st.id ? 'is-on' : ''} onClick={() => setStyle(st.id)} title={st.note}>{st.name}</button>
+                ))}
+              </div>
+            </>
+          )}
+          {isHyper ? hyper.run?.storms && (
+            <div className="tc-switch-row">
+              <Route aria-hidden="true" /><span>Storm tracks</span>
+              <button type="button" role="switch" aria-checked={tracksOn} aria-label="Show where each storm is heading" className="lq-switch" onClick={() => setTracksOn((v) => !v)} />
+            </div>
+          ) : (
+            <div className="tc-switch-row">
+              <Star aria-hidden="true" /><span>Highest risk</span>
+              <button type="button" role="switch" aria-checked={starOn} aria-label="Mark the highest risk with a star" className="lq-switch" onClick={() => setStarOn((v) => !v)} />
+            </div>
+          )}
+          {engine !== 'frost' && (
+            <>
+              <div className="tc-switch-row">
+                <Zap aria-hidden="true" /><span>Lightning strikes</span>
+                <button type="button" role="switch" aria-checked={strikesOn} aria-label="Show lightning strikes on the map" className="lq-switch" onClick={() => setStrikesOn((v) => !v)} />
+              </div>
+              {strikesOn && (
+                <>
+                  <div className="tc-seg is-three" role="radiogroup" aria-label="Which strikes">
+                    {SPANS.map((s) => (
+                      <button key={s.id} type="button" role="radio" aria-checked={strikeSpan === s.id} className={strikeSpan === s.id ? 'is-on' : ''} onClick={() => setStrikeSpan(s.id)}>{s.name}</button>
+                    ))}
+                  </div>
+                  <p className="tc-strike-words" role="status"><b>{strikeText.count}</b> <span>{strikeText.when}</span></p>
+                </>
+              )}
+            </>
+          )}
+          {isHyper && (
+            <div className="tc-layers-group"><button type="button" className="tc-layer" onClick={() => { setLayersOpen(false); setSheet('hyper'); }}>How it works<ChevronRight /></button></div>
+          )}
           {engine === 'frost' && (
             <>
               <span className="tc-layers-label">More from MWUK FROST</span>
@@ -449,6 +553,7 @@ export default function TCMScreen() {
         <div className="tc-key" aria-label="Key">
           {keyUnit && <em>{keyUnit}</em>}
           {keyItems.map((l) => <span key={l.label}><i style={{ background: `rgb(${l.rgb.join(',')})` }} />{l.label}</span>)}
+          {strikes && !strikes.error && <span className="tc-key-strikes" title={`${strikeText.count} ${strikeText.when}`}><Zap aria-hidden="true" />{strikes.future ? 0 : strikes.total.toLocaleString('en-GB')}</span>}
         </div>
       )}
 
@@ -462,6 +567,15 @@ export default function TCMScreen() {
         </div>
       )}
 
+      {/* Hyper-Short: the rain to come where the map was tapped */}
+      {isHyper && probe && hyperPlace && (
+        <div className="tc-place lq" role="status">
+          <button type="button" onClick={() => setProbe(null)} aria-label="Close"><X /></button>
+          <b>{hyperPlace.off ? 'Outside Hyper-Short' : hyperPlace.error ? 'This place could not be read' : placeWords(hyperPlace)}</b>
+          {hyperPlace.t && <PlaceBars d={hyperPlace} />}
+        </div>
+      )}
+
       {(loading || error) && (
         <div className="tc-note lq" role="status">
           {error === 'locked'
@@ -472,6 +586,16 @@ export default function TCMScreen() {
 
       {/* the days, a lens sliding between them (FROST's ten: the weekday over the date, each with its risk's colour);
           the hours a slider under them */}
+      {isHyper ? (
+        <div className="tc-dock tc-hyper lq">
+          <PlayButton playing={playing} setPlaying={setPlaying} />
+          <div className="tc-hyper-main">
+            <div className="tc-hyper-line"><b>{hyperAt?.time || '--:--'}</b><span>{hyperAt ? `${hyperAt.day}, ${hyperAt.rel}` : ''}</span><em>{hyperAt ? (hyperAt.seen ? 'Radar' : 'Forecast') : ''}</em></div>
+            <HyperTrack clock={clock} moments={hyper.moments} words={hyperAt} onGrab={() => setPlaying(false)} />
+          </div>
+          {hyper.run && hyperMap.busy && <Loader2 className="tc-busy animate-spin" aria-hidden="true" />}
+        </div>
+      ) : (
       <div className="tc-dock lq">
         <div className={`tc-days${engine === 'frost' ? ' is-many' : ''}`} role="tablist" aria-label="Day" style={{ '--tc-n': Math.max(1, days.length), '--tc-at': lensDays }}>
           {days.length > 0 && <span className="tc-days-lens" aria-hidden="true" />}
@@ -516,9 +640,11 @@ export default function TCMScreen() {
         )}
         {busy && <Loader2 className="tc-busy animate-spin" aria-hidden="true" />}
       </div>
+      )}
 
       {spot && <Sheet title={pickTitle(spot)} sub={pickSub(spot)} light={!isDark} onClose={closeSheet}><PointBody pick={spot} point={spotPoint} /></Sheet>}
       {sheet === 'places' && <Sheet title="Snow by place" sub={`MWUK FROST · ${runText}`} light={!isDark} onClose={closeSheet}><PlacesList rows={places} onPick={setSheet} /></Sheet>}
+      {sheet === 'hyper' && <Sheet title="How Hyper-Short works" sub="TCM Hyper-Short · the next 24 hours" light={!isDark} onClose={closeSheet}><HyperHow /></Sheet>}
       {sheet === 'how' && <Sheet title="How MWUK FROST works" sub="MyWeatherUK’s own snow model" light={!isDark} onClose={closeSheet}><div className="fr-how"><HowBody run={snowRun} /><h3>What went into this run</h3><SourcesList run={snowRun} /></div></Sheet>}
     </div>
   );

@@ -27,7 +27,7 @@ runs:
     - uses: actions/cache@v4
       with:
         path: /tmp/numba
-        key: nova-kernels-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/v5x/*.py', 'tools/tcm-nova/nova/hyper/engine2.py', 'tools/tcm-nova/requirements.txt') }}
+        key: nova-kernels-${{ runner.os }}-v5x-${{ hashFiles('tools/tcm-nova/nova/v5x/*.py', 'tools/tcm-nova/requirements.txt') }}
     - uses: actions/cache@v4
       with:
         path: /tmp/nova/cache/v5_pseudoadiabat_rk4_v1.npy

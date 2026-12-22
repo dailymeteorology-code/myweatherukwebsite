@@ -8,9 +8,7 @@ precipitation and gust fields. Diagnostics are computed on UKV's own ~2 km colum
 real resolution) on the NOVA 2 km grid, then remapped bilinearly to the 1.5 km grid —
 1.5 km output does not pretend UKV has 1.5 km detail.
 
-Blending with the observation nowcast is engine2.blend_weight: STEPS skill weights, the
-hand-over coming where the nowcast's measured correlation falls to UKV's current skill
-against the radar (Bowler et al. 2006).
+How the observations and the UKV are put together is written in engine3.py and chances.py.
 """
 from __future__ import annotations
 
@@ -22,14 +20,18 @@ from scipy import ndimage
 from ..grid import Grid
 from ..io_aws import log
 from ..sources import UKV
+from .. import dangers as DG
 from .. import nova3 as N3
+from ..europe import index as EU
 
 ENV_FIELDS = ['mu_cape', 'sb_cape', 'ml_cape', 'ml_cin', 'mu_cin', 'dcape', 'ml_lcl_z', 'mu_lfc_z', 'mu_el_z', 'lifted_index',
               'freezing_level', 'wbz', 'pw', 'shear_0_1km', 'shear_0_6km', 'srh_0_1km', 'srh_0_3km', 'esrh', 'scp', 'stp',
               'storm_u', 'storm_v', 'lapse_700_500', 'pbl_height', 'sherb']
+GIVEN = ('p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env', 'p_hail_any')
 
 
 def env_hours(horizon_h=24):
+    """The whole hours the state of the air is read for, from the hour the run starts in."""
     return list(range(0, 13)) + list(range(15, horizon_h + 1, 3))
 
 
@@ -58,7 +60,7 @@ class UKVEnvironment:
 
     def __init__(self, init):
         from ..config import CACHE
-        self.init = init
+        self.init = init.replace(minute=0, second=0, microsecond=0)     # its hours are whole ones, whenever the run starts
         self.fine = Grid.get('gb1p5km')
         self.reader = UKV()
         self.cache = {}
@@ -66,7 +68,7 @@ class UKVEnvironment:
         self.run = None
         d = CACHE / 'ukvenv'
         if d.exists():
-            need = [init + timedelta(hours=h) for h in env_hours()]
+            need = [self.init + timedelta(hours=h) for h in env_hours()]
             for c in sorted((p.name for p in d.iterdir() if p.is_dir() and any(p.glob('*.npz'))), reverse=True):
                 cyc = datetime.strptime(c, '%Y%m%dT%H%MZ').replace(tzinfo=timezone.utc)
                 have = sum((d / c / f'{vt:%Y%m%dT%H%MZ}.npz').exists() for vt in need)
@@ -104,22 +106,26 @@ class UKVEnvironment:
                     if k == 'precip':
                         name = 'ukv_precip'
                     out[name] = a
+                G = DG.of_uk(f)                                          # of the storms in this air, how many bring large hail, damaging gusts ...
+                if G:
+                    out.update({'given_' + k: G[k].astype(np.float32) for k in GIVEN if k in G})
+                    if 't500' in f:
+                        out['given_p_hail_any'] = DG.any_hail({'t500': f['t500'], 'fzl': f['freezing_level']}, EU.spec().get('hazards')).astype(np.float32)
         if len(self.cache) > 2:
             self.cache.pop(min(self.cache))
         self.cache[vt] = out
         return out
 
-    def at(self, vt):
-        """Environment at any valid time: exact UKV hour or linear in time between the
-        bracketing computed hours (never beyond the run's last available hour)."""
+    def at(self, vt, only=None):
+        """Environment at any valid time: the UKV hour, or linear in time between the hours read on either side (after the
+        last one, that one held). only: just these fields."""
         hrs = [self.init + timedelta(hours=h) for h in env_hours()]
-        if vt in hrs:
-            e = self.at_hour(vt)
-            return dict(e) if e else None
-        lo = max(h for h in hrs if h <= vt)
-        hi = min(h for h in hrs if h >= vt)
-        a, b = self.at_hour(lo), self.at_hour(hi)
+        lo = max((h for h in hrs if h <= vt), default=hrs[0])
+        hi = min((h for h in hrs if h >= vt), default=lo)
+        a = self.at_hour(lo)
+        b = a if hi == lo else self.at_hour(hi)
         if not a or not b:
-            return None
-        w = (vt - lo).total_seconds() / (hi - lo).total_seconds()
-        return {k: (a[k] * (1 - w) + b[k] * w).astype(np.float32) for k in a if k in b}
+            return dict(a or b) if a or b else None
+        w = (vt - lo).total_seconds() / (hi - lo).total_seconds() if hi != lo else 0.0
+        names = [k for k in a if k in b and (only is None or k in only)]
+        return {k: a[k] for k in names} if w == 0 else {k: (a[k] * (1 - w) + b[k] * w).astype(np.float32) for k in names}

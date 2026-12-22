@@ -23,7 +23,7 @@ import {
   Check, Info, RefreshCw, Bell, Layers, Activity, Clock,
   Newspaper, History, FileImage, Plus, Trash2, Edit, Thermometer, Radio,
   Pen, Map as MapIcon, Wind, Snowflake, CloudSnow, Target, Search, LayoutDashboard,
-  ExternalLink, Users, Archive, Satellite, Gauge,
+  ExternalLink, Users, Archive, Satellite, Gauge, BarChart3,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
@@ -48,6 +48,7 @@ import TrafficLightGraphicTool from '@/components/TrafficLightGraphicTool';
 import TemperatureMapTool from '@/components/TemperatureMapTool';
 import DayAheadGraphicTool from '@/components/DayAheadGraphicTool';
 import ConfidenceGraphicTool from '@/components/ConfidenceGraphicTool';
+import ClimateGraphTool from '@/components/ClimateGraphTool';
 import SolarEclipseGraphicTool from '@/components/SolarEclipseGraphicTool';
 import ScenarioForecastTool from '@/components/scenario/ScenarioForecastTool';
 import ClimateAnomalyGraphicTool from '@/components/ClimateAnomalyGraphicTool';
@@ -1811,6 +1812,7 @@ const STUDIO_TOOLS = [
   { id: 'temp',     label: 'Temperature Map',      icon: Thermometer,    color: '#f59e0b', desc: 'Live UK temperature surface' },
   { id: 'dayahead', label: 'Day Ahead',            icon: Clock,          color: '#f97316', desc: 'Animated: weather, temperature, wind & pressure through the day' },
   { id: 'confidence', label: 'Forecast Confidence', icon: Gauge,       color: '#22a06b', desc: 'How well all the models agree, day by day, against the average' },
+  { id: 'climate',  label: 'Climate Graph',        icon: BarChart3,      color: '#0ea5e9', desc: 'A month, a year or any period day by day, month by month or year by year' },
   { id: 'interest', label: 'Areas of Interest',    icon: Target,         color: '#22c55e', desc: 'Draw areas to keep an eye on, with what and when' },
   { id: 'mapdraw',  label: 'Map Drawing',          icon: Pen,            color: '#6366f1', desc: 'Synoptic charts & weather-type areas' },
   { id: 'pastfut',  label: 'Past & Future',        icon: History,        color: '#06b6d4', desc: 'Climate anomalies, likelihood & scenarios' },
@@ -1836,6 +1838,7 @@ function StormGraphicTab({ logoUrl }) {
         {sub === 'temp'     && <TemperatureMapTool siteLogoUrl={logoUrl} />}
         {sub === 'dayahead' && <DayAheadGraphicTool siteLogoUrl={logoUrl} />}
         {sub === 'confidence' && <ConfidenceGraphicTool siteLogoUrl={logoUrl} />}
+        {sub === 'climate' && <ClimateGraphTool siteLogoUrl={logoUrl} />}
         {sub === 'interest' && <AreasOfInterestTool siteLogoUrl={logoUrl} />}
         {sub === 'mapdraw'  && <MapDrawingSection logoUrl={logoUrl} />}
         {sub === 'pastfut'  && <PastFutureTools logoUrl={logoUrl} />}

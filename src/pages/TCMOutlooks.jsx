@@ -8,6 +8,7 @@
 
    Each has its address, so it can be linked to and Back means something:
    /TCMNova, /TCMFrost, and /TCMOutlooks, which opens the model last looked at.
+   /TCMHyper opens TCM NOVA with its Hyper-Short picked (on phones it is a model of its own).
    Phones have a screen of their own: components/tcm/TCMScreen.jsx.
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useEffect, useState } from 'react';
@@ -21,7 +22,7 @@ import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
 import { ACCOUNT_PAGES, apiNeedsAccount } from '@/lib/accountAccess';
 
 const MODELS = [
-  { id: 'nova', name: 'TCM NOVA', what: 'Thunderstorms, 2 km', path: '/TCMNova' },
+  { id: 'nova', name: 'TCM NOVA', what: 'Thunderstorms, UK and Europe', path: '/TCMNova' },
   { id: 'v3', name: 'TCM V3', what: 'Thunderstorm risk areas', path: '/TCMOutlooks' },
   { id: 'frost', name: 'MWUK FROST', what: 'Snow, ten days', path: '/TCMFrost' },
 ];
@@ -62,7 +63,7 @@ function ModelBar({ engine, setEngine }) {
   );
 }
 
-export default function TCMOutlooks({ forceEngine }) {
+export default function TCMOutlooks({ forceEngine, product }) {
   const navigate = useNavigate();
   const auth = useMember();
   /* the address names a model, or the one last looked at: TCM V3 for a first visit */
@@ -94,7 +95,7 @@ export default function TCMOutlooks({ forceEngine }) {
         <p className="acg-more"><button type="button" onClick={() => setEngine('v3')}>View TCM V3 instead</button></p>
       </AccountNeeded>
     );
-  } else view = engine === 'frost' ? <TCMFrost /> : <TCMNova />;
+  } else view = engine === 'frost' ? <TCMFrost /> : <TCMNova product={product} />;
 
   return (
     <>

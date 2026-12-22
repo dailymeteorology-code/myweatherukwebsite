@@ -9,8 +9,8 @@ import os
 from pathlib import Path
 
 ENGINE_VERSION = 'nova-1.0.0'
-HYPER_ENGINE_VERSION = 'nova-hyper-2.1.0'      # Hyper-Short 2 (hyper/engine2.py); 2.1: its UKV half has NOVA 3's thunder chance
-ANALYSIS_VERSION = 'nova-obsan-2.0.0'
+HYPER_ENGINE_VERSION = 'nova-hyper-3.0.0'      # Hyper-Short 3 (hyper/engine3.py, 22 Dec 2026): fitted on past rain and lightning
+ANALYSIS_VERSION = 'nova-obsan-3.0.0'
 
 # Calibration era. Curves and NOVA-AI fitted on runs of the OLD engines must never be
 # applied to the new ones: everything learned is stamped with CAL_ERA, only runs whose
@@ -19,7 +19,7 @@ ANALYSIS_VERSION = 'nova-obsan-2.0.0'
 # forecasts go out uncalibrated -- which the manifests say.
 CAL_ERA = 'nova3-lightning'               # 22 Dec 2026: NOVA 3's equation (nova3.py), fitted to lightning; before it 'v5-lightning', curves on V5's probability
 CAL_SINCE = '2026-12-23'                  # the first day whose Main Runs are NOVA 3's
-CAL_ENGINES = {'main': 'nova-v5', 'hyper': 'nova-hyper-2', 'hindcast': 'nova-v5'}
+CAL_ENGINES = {'main': 'nova-v5', 'hyper': 'nova-hyper-3', 'hindcast': 'nova-v5'}
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
@@ -34,12 +34,14 @@ TZ = 'Europe/London'
 # British National Grid (EPSG:27700): metres, so grid spacing is a real 2 000 m /
 # 1 500 m and cell edges are identical from cycle to cycle. Domain covers Great
 # Britain AND Ireland (x from -230 km reaches Dunmore Head, -180 km) incl. Scilly, Shetland
-# and the surrounding sea (cells over sea are kept: storms form there too). Europe will get
-# its own LAEA (EPSG:3035) grid entry. Grid names are unchanged so URLs stay stable; the
-# terrain version records the extent.
+# and the surrounding sea (cells over sea are kept: storms form there too). Grid names are
+# unchanged so URLs stay stable; the terrain version records the extent.
+# Europe (europe/, 22 Dec 2026) is on the EU's own equal-area map, EPSG:3035: Iceland to the
+# Caucasus, Cyprus to the North Cape, at 10 km -- as fine as the finest model that covers it all.
 GRIDS = {
     'gb2km':   {'crs': 'EPSG:27700', 'x0': -230000.0, 'y0': 0.0, 'dx': 2000.0, 'nx': 465, 'ny': 625},
     'gb1p5km': {'crs': 'EPSG:27700', 'x0': -230000.0, 'y0': 0.0, 'dx': 1500.0, 'nx': 620, 'ny': 834},
+    'eu10km':  {'crs': 'EPSG:3035', 'x0': 2400000.0, 'y0': 1300000.0, 'dx': 10000.0, 'nx': 510, 'ny': 420},
 }
 
 # ── products ─────────────────────────────────────────────────────────────────
@@ -56,9 +58,9 @@ HYPER = {
     'product': 'hyper',
     'name': 'TCM Hyper-Short',
     'grid': 'gb1p5km',
-    'every_minutes': 60,
+    'every_minutes': 15,                      # a run for every radar picture (route_ci.py)
     'horizon_h': 24,
-    'step_min': 30,
+    'step_min': 15,
     'max_obs_age_min': 45,
     'min_radar_coverage': 0.6,
 }
@@ -79,9 +81,9 @@ MODELS = {
     'ifs_ens':    dict(label='ECMWF IFS ENS',                   family='ecmwf',     kind='ens', res_km=9.0,  aws='ecmwf-forecasts/ifs/0p25/enfo', max_lead_h=360, members=50),
     'aifs':       dict(label='ECMWF AIFS Single',               family='ecmwf',     kind='det', res_km=28.0, aws='ecmwf-forecasts/aifs-single/0p25/oper', max_lead_h=360, profile=True, ai=True),
     'aifs_ens':   dict(label='ECMWF AIFS ENS',                  family='ecmwf',     kind='ens', res_km=31.0, aws='ecmwf-forecasts/aifs-ens/0p25/enfo', max_lead_h=360, members=50, ai=True),
-    'icon_eu':    dict(label='DWD ICON-EU deterministic',       family='dwd',       kind='det', res_km=6.5,  aws='opendata.dwd.de/weather/nwp/icon-eu', max_lead_h=120, profile=True),
-    'icon_d2':    dict(label='DWD ICON-D2 (convection-permitting)', family='dwd',     kind='det', res_km=2.2,  aws='opendata.dwd.de/weather/nwp/icon-d2', max_lead_h=48, profile=True),
-    'icon_eps':   dict(label='DWD ICON-EU-EPS (EU nest)',       family='dwd',       kind='ens', res_km=13.2, aws='opendata.dwd.de/weather/nwp/icon-eu-eps', max_lead_h=120, members=40),
+    'icon_eu':    dict(label='DWD ICON-EU deterministic',       family='dwd',       kind='det', res_km=6.5,  aws='opendata.dwd.de/weather/nwp/v1/m/icon-eu', max_lead_h=120, profile=True),
+    'icon_d2':    dict(label='DWD ICON-D2 (convection-permitting)', family='dwd',     kind='det', res_km=2.2,  aws='opendata.dwd.de/weather/nwp/v1/m/icon-d2', max_lead_h=48, profile=True),
+    'icon_eps':   dict(label='DWD ICON-EU-EPS (EU nest)',       family='dwd',       kind='ens', res_km=13.2, aws='opendata.dwd.de/weather/nwp/v1/m/icon-eu-eps', max_lead_h=120, members=40),
     'gfs':        dict(label='NOAA GFS deterministic',          family='noaa',      kind='det', res_km=13.0, aws='noaa-gfs-bdp-pds', max_lead_h=384, profile=True),
     'gefs':       dict(label='NOAA GEFS ensemble',              family='noaa',      kind='ens', res_km=25.0, aws='noaa-gefs-pds/pgrb2ap5', max_lead_h=384, members=30),
     'arpege':     dict(label='Météo-France ARPEGE',             family='mf',        kind='det', res_km=10.0, aws=None, max_lead_h=102),

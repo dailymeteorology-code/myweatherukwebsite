@@ -164,7 +164,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
     <div className="sg-panel">
       {runPicker}
       <span className="sg-note">
-        <b>{runName(m)}</b> · {m.horizon_h} h{m.product === 'hyper' ? `, every ${m.step_min || 30} min` : ', 3-hourly'}
+        <b>{runName(m)}</b> · {m.horizon_h} h{m.product === 'hyper' ? (m.step_min === 15 ? ', every 15 min at first, hourly later' : `, every ${m.step_min || 30} min`) : ', 3-hourly'}
         {m.calibration && /uncal/i.test(m.calibration) ? ' · uncalibrated' : ''}
       </span>
       <div>
@@ -180,7 +180,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
           <Field label="To"><input type="datetime-local" className="sg-input" value={custom.to} min={custom.from} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} /></Field>
         </div>
       )}
-      {span === 'custom' && <p className="sg-note">This run goes from {toLocalInput(init).replace('T', ' ')} for {m.horizon_h} hours, in {m.product === 'hyper' ? `${m.step_min || 30}-minute` : '3-hour'} steps.</p>}
+      {span === 'custom' && <p className="sg-note">This run goes from {toLocalInput(init).replace('T', ' ')} for {m.horizon_h} hours, in steps of {m.product === 'hyper' ? (m.step_min === 15 ? '15 minutes at first and an hour later' : `${m.step_min || 30} minutes`) : '3 hours'}.</p>}
       <div className="sg-row">
         <div>
           <span className="sg-label">Value</span>

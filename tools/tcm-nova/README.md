@@ -1,32 +1,33 @@
 # TCM NOVA
 
-MyWeatherUK's thunderstorm model. It has two separate products.
+MyWeatherUK's thunderstorm model. It has three separate products.
 
-| | TCM Main Run | TCM Hyper-Short |
-|---|---|---|
-| Grid | 2 km, British National Grid | 1.5 km, BNG |
-| Runs | 03:00 / 09:00 / 15:00 / 21:00 Europe/London | every hour |
-| Range | 120 h at 3 h (configurable) | 24 h at 30 min (49 frames) |
-| Inputs | 8 AWS-published models: UKV, MO Global, IFS, IFS ENS, AIFS, AIFS ENS, GFS, GEFS | radar and lightning observations only |
-| Method | deterministic multi-model blend, then downscaling (no AI) | observation analysis plus TCM stage-1 kinematic engine |
-| Code | `nova/main_run.py` | `nova/hyper/` |
+| | Main Run | Europe | Hyper-Short |
+|---|---|---|---|
+| Where | UK and Ireland, 2 km | Europe, 10 km | UK and Ireland, 1.5 km |
+| Runs | 03:00 / 09:00 / 15:00 / 21:00 Europe/London | the same | every 15 minutes |
+| Range | 96 h, every 3 h | 96 h, every 3 h | 24 h, every 15 min at first |
+| Inputs | eleven models: UKV, ICON-D2, ICON-EU, the Met Office's, ECMWF's and NOAA's global models and their ensembles | ICON-EU, the Met Office's, ECMWF's and NOAA's global models and four ensembles | radar, lightning, and the UKV only |
+| Method | TCM V5 on the blend, then NOVA 3's thunder chance | 40 ingredients of each model's air, then a storm index trained on five years of lightning over Europe | the radar carried forward, handed over to the UKV |
+| Code | `nova/main_run.py` | `nova/europe/` | `nova/hyper/` |
 
 ## Docs
 
-- `NOVA3.md`: how the thunder chance is made since 22 December 2026 (engine nova-v5-3.0): the low-CAPE index, the UKV's own
+- `NOVA3.md`: how the UK's thunder chance is made since 22 December 2026 (engine nova-v5-3.1): the low-CAPE index, the UKV's own
   lightning, the equation that joins them, and every test behind them. Start here. `fit3/` holds the scripts that fitted it
 - `CALIBRATION.md`: how the engine before it was calibrated (9 December 2026)
 - `docs/MODELS.md`: model research, weights and ensemble strategy
 - `docs/VARIABLES.md`: every requested variable, classified, with its status
 - `docs/TERRAIN.md`: terrain science, DEM choice, pipeline and features
 - `docs/DOWNSCALING.md`: Main Run method, configuration and how to run it
-- `docs/HYPER_SHORT.md`: what Hyper-Short does now, and the staged plan for a 3-D engine
+- `docs/EUROPE.md`: how the storms of Europe are made, region by region and season by season, and how well it does
+- `docs/HYPER_SHORT.md`: how Hyper-Short works, and how well it does
 
 ## Data
 
 Runs, terrain and caches live on `D:/TCM-NOVA` (override with `NOVA_DATA` / `NOVA_CACHE`).
 
-The website (`server/tcmNova.js`) schedules the jobs and serves `/api/nova/{main|hyper}/…`.
+GitHub Actions makes the runs (`route_ci.py`, `.github/workflows/nova.yml`); the website (`server/tcmNova.js`) mirrors them and serves `/api/nova/{main|europe|hyper}/…`.
 
 ## Tests
 

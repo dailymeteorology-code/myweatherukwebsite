@@ -49,8 +49,9 @@ def read_radar(t):
     return {'rate': rate, 'x': xs, 'y': ys, 'projdef': projdef, 'time': t}
 
 
-def latest_radar(now, n=3, max_age_min=45):
-    """Newest n consecutive composites, newest last. Raises if the newest is too old."""
+def latest_radar(now, n=3, max_age_min=45, gaps=False):
+    """Newest n consecutive composites, newest last. Raises if the newest is too old. gaps=True: the ones there are of the
+    newest and the n - 1 quarter-hours before it, whichever is missing."""
     t = now.replace(second=0, microsecond=0)
     t -= timedelta(minutes=t.minute % RADAR_STEP_MIN)
     frames = []
@@ -61,10 +62,10 @@ def latest_radar(now, n=3, max_age_min=45):
         try:
             frames.append(read_radar(tt))
         except Exception:
-            if frames:
+            if frames and not gaps:
                 break
             continue
-        if len(frames) == n:
+        if len(frames) == n or (gaps and frames[0]['time'] - tt >= timedelta(minutes=RADAR_STEP_MIN * (n - 1))):
             break
     if not frames:
         raise RuntimeError(f'no radar composite newer than {max_age_min} min')

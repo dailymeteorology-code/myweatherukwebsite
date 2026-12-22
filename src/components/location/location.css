@@ -330,16 +330,76 @@
 .lw-read-tip { position: absolute; top: 0; z-index: 4; pointer-events: none; max-width: 100%; padding: 6px 10px; border-radius: 13px; font-size: 12px; line-height: 1.4; background: rgba(12, 18, 28, 0.8); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.16); white-space: nowrap; overflow: hidden; }
 .lw-read-tip b { font-weight: 700; }
 .lw-read-tip .lw-tip-head { margin-bottom: 1px; }
-/* this month so far (MonthCard.jsx, 9 Dec 2026) */
-.lw-month-sum { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; margin-bottom: 6px; }
-.lw-month-sum b { font-weight: 700; }
-.lw-month-read { min-height: 18px; font-size: 12px; color: var(--ink2); margin-bottom: 4px; }
-.lw-month-read b { color: #fff; }
-.lw-month-svg { display: block; width: 100%; height: auto; touch-action: pan-y; user-select: none; margin-top: 4px; }
-.lw-month-svg text { fill: rgba(255, 255, 255, 0.6); font-size: 9.5px; }
-.lw-month-norm { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.2; stroke-dasharray: 3 3; }
-.lw-month-norm.lo { stroke: rgba(159, 216, 255, 0.6); }
-.lw-month-cum { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
+/* this month and this year (PastCard.jsx) and the days that slide under a marker (DayStrip.jsx), 22 Dec 2026 */
+.lw-past .lw-title .lw-seg { margin-left: auto; }
+.lw-past-sum { display: grid; gap: 7px 22px; font-size: 14px; line-height: 1.35; margin: 2px 0 12px; }
+.lw-past-sum > div:not(.lw-past-bar) { display: flex; align-items: center; gap: 8px; }
+.lw-past-sum svg { flex: 0 0 auto; color: var(--ink2); }
+.lw-past-sum p { margin: 0; }
+.lw-past-sum b { font-weight: 700; }
+.lw-past-bar { position: relative; display: flex; justify-content: space-between; gap: 12px; padding-top: 15px; font-size: 11.5px; color: var(--ink2); }
+.lw-past-bar::before, .lw-past-bar > i { content: ''; position: absolute; left: 0; top: 0; height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); width: 100%; }
+.lw-past-bar > i { background: #5aa9ff; }
+.lw-past-bar > b { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; border-radius: 2px; background: #fff; }
+.lw-past-years { display: flex; gap: 6px; margin-bottom: 10px; }
+.lw-past-wait { margin: 18px 0; font-size: 13.5px; color: var(--ink2); }
+.lw-past-act { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; font-size: 13.5px; font-weight: 600; }
+.lw-past-act > span { margin-right: auto; }
+.lw-past-act .lw-chip.is-x { padding: 6px 8px; }
+.lw-past-src { margin: 12px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--ink2); }
+.lw-past-months { position: relative; }
+.lw-past-months svg { display: block; }
+.lw-past-months text { text-anchor: middle; fill: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: rgba(12, 26, 58, 0.85); stroke-width: 3px; stroke-linejoin: round; }
+.lw-past-months text.lw-past-lo { fill: rgba(255, 255, 255, 0.84); font-weight: 600; }
+.lw-past-months text.lw-past-mm { fill: #cfe5ff; font-size: 11.5px; font-weight: 600; }
+.lw-past-months text.lw-past-m { fill: var(--ink2); font-size: 11px; font-weight: 600; }
+.lw-past-months text.lw-past-m.is-on { fill: #fff; font-weight: 800; }
+.lw-past-usual { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.lw-past-usual.is-lo { stroke: #bfe3ff; }
+@media (min-width: 720px) { .lw-past-months text { font-size: 14px; } .lw-past-months text.lw-past-mm, .lw-past-months text.lw-past-m { font-size: 13px; } }
+.lw-past-hits { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(12, 1fr); }
+.lw-past-hits button { border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 10px; }
+.lw-past-hits button:disabled { cursor: default; }
+.lw-past-hits button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+@media (hover: hover) { .lw-past-hits button:not(:disabled):hover { background: rgba(255, 255, 255, 0.07); } }
+.lw-dstrip-read { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: end; gap: 14px; padding: 10px 12px; border-radius: 14px; background: rgba(8, 16, 30, 0.34); font-variant-numeric: tabular-nums; }
+.lw-dstrip-day { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.lw-dstrip-day b { font-size: 16px; font-weight: 700; }
+.lw-dstrip-day span { font-size: 12px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lw-dstrip-num { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
+.lw-dstrip-num em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--ink2); }
+.lw-dstrip-num b { font-size: 21px; font-weight: 700; }
+.lw-dstrip-num small { font-size: 11px; line-height: 1.35; color: var(--ink2); white-space: nowrap; }
+.lw-dstrip-num.is-rain b { color: #cfe5ff; }
+.lw-dstrip-num { min-width: 46px; }
+.lw-dstrip-frame { position: relative; margin: 8px -14px 0; }
+.lw-dstrip-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; cursor: grab; outline: none; }
+.lw-dstrip-scroll::-webkit-scrollbar { display: none; }
+.lw-dstrip-scroll.is-fit { scroll-snap-type: none; overflow: hidden; cursor: default; }
+.lw-dstrip-scroll.is-dragged { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+.lw-dstrip-scroll:focus-visible { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.8); border-radius: 12px; }
+.lw-dstrip-snap { position: absolute; top: 0; width: 1px; height: 1px; scroll-snap-align: center; }
+.lw-dstrip svg { display: block; }
+.lw-dstrip-scroll text { text-anchor: middle; fill: #fff; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; user-select: none; paint-order: stroke; stroke: rgba(12, 26, 58, 0.85); stroke-width: 3px; stroke-linejoin: round; }
+.lw-dstrip-ghost { opacity: 0.45; }
+.lw-dstrip-scroll text.lw-dstrip-lo { fill: rgba(255, 255, 255, 0.84); font-weight: 600; }
+.lw-dstrip-scroll text.lw-dstrip-mm { fill: #cfe5ff; font-size: 11px; font-weight: 600; }
+.lw-dstrip-scroll text.lw-dstrip-wd { fill: var(--ink2); font-size: 11px; font-weight: 600; }
+.lw-dstrip-scroll text.lw-dstrip-d { fill: var(--ink2); font-size: 12px; font-weight: 600; }
+.lw-dstrip-scroll text.lw-dstrip-d.is-on { fill: #fff; font-weight: 800; }
+.lw-dstrip-scroll text.lw-dstrip-month { text-anchor: start; font-size: 12.5px; }
+.lw-dstrip-on { fill: rgba(255, 255, 255, 0.17); }
+.lw-dstrip-avg { fill: none; stroke: rgba(255, 255, 255, 0.9); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.lw-dstrip-avg.is-lo { stroke: #bfe3ff; }
+.lw-dstrip-base { stroke: rgba(255, 255, 255, 0.3); stroke-width: 1; }
+.lw-dstrip-mline { stroke: rgba(255, 255, 255, 0.22); stroke-width: 1; }
+.lw-dstrip-go { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .lw-dstrip-go { position: absolute; top: 50%; margin-top: -17px; width: 34px; height: 34px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.24); background: rgba(10, 18, 32, 0.72); color: #fff; display: grid; place-items: center; cursor: pointer; }
+  .lw-dstrip-go.is-l { left: 10px; } .lw-dstrip-go.is-r { right: 10px; }
+  .lw-dstrip-go:disabled { opacity: 0; pointer-events: none; }
+}
+@media (min-width: 720px) { .lw-past-sum { grid-template-columns: auto 1fr; } .lw-past-bar { grid-column: 1 / -1; } }
 .lw-legend i.lw-month-dash { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.75) 0 3px, transparent 3px 6px); }
 .lw-tip-obs { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); color: var(--ink2); }
 .lw-dv-day.is-past { opacity: 0.8; }
@@ -1019,7 +1079,7 @@
    then the tiles and the small cards across the whole width. On a phone and a tablet the columns are not
    there (display: contents, above) and the cards keep the order the page was given on 17 and 30 Nov. ── */
 .lw-ord-1 { order: 1; } .lw-ord-2 { order: 2; } .lw-ord-3 { order: 3; } .lw-ord-4 { order: 4; }
-.lw-ord-5 { order: 5; } .lw-ord-6 { order: 6; } .lw-ord-7 { order: 7; } .lw-ord-8 { order: 8; }
+.lw-ord-5 { order: 5; } .lw-ord-6 { order: 6; } .lw-ord-7 { order: 7; } .lw-ord-8 { order: 8; } .lw-ord-9 { order: 9; }
 @media (min-width: 1024px) {
   .lw-wrap { max-width: 1320px; padding-left: 24px; padding-right: 24px; }
   .lw-layout > .lw-col-wide, .lw-layout > .lw-smalls { grid-column: 1 / -1; }

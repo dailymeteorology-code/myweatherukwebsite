@@ -33,6 +33,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { motion } from 'framer-motion';
 import { Play, Pause, SkipBack, Gauge, ChevronLeft, ChevronRight } from 'lucide-react';
 import TCMLeafletBase from '@/components/tcm/TCMLeafletBase';
+import { StrikeMarks, stepWindow } from '@/components/tcm/strikeOverlay';
 import {
   NWS_RADAR_PALETTE, HAIL_RADAR_PALETTE,
 } from '@/components/tcm/tcmEngine';
@@ -129,6 +130,7 @@ export default function AnimatedMap({
   isInUKIreland, detectGridStep,
   clusterToPath, ringToSvgPath, getPalette, stepLabel,
   TitleCard, OutlookLegend, useTCMTheme,
+  strikes = null, strikeColour = null, strikeEdge = undefined, strikeSteps = false,
 }) {
   const { lightMode } = useTCMTheme();
   const [playing, setPlaying]   = useState(true);
@@ -488,6 +490,7 @@ export default function AnimatedMap({
                   fontFamily="DM Sans">No significant risk at this time</text>
               }
 
+              <StrikeMarks projector={projector} S={strikes} colour={strikeColour} edge={strikeEdge} {...stepWindow(run, step, strikeSteps)} />
               <TitleCard
                 w={Math.min(300, w - 140)} x={10} y={10}
                 title={isRadar ? radarTitle : `${REGIONS[region].label} — ${RISK_TYPES.find((tt) => tt.id === riskType)?.label}`}

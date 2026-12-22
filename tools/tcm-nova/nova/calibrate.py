@@ -307,12 +307,14 @@ def hindcast(days, local_hour=9, horizon=96):
             log(f'hindcast {d} failed: {e}')
 
 
-def observed_events(grid, vt, radius_cells, strikes, radar=True):
-    """Radar cores (and archived lightning) within ±90 min, dilated by the neighbourhood. radar=False: lightning
-    only (the lightning calibration's event); None when there is no lightning record at all."""
+def observed_events(grid, vt, radius_cells, strikes, radar=True, window_min=90):
+    """Radar cores (and archived lightning) within ±window_min (90; a Hyper-Short frame says its own), dilated by the
+    neighbourhood. radar=False: lightning only (the lightning calibration's event); None when there is no lightning
+    record at all."""
     ev = np.zeros(grid.shape, bool)
     n_ok = 0
-    for m in (range(-90, 91, 15) if radar else ()):
+    window_min = int(window_min)
+    for m in (range(-window_min, window_min + 1, 15) if radar else ()):
         t = vt + timedelta(minutes=m)
         try:
             r = obs.read_radar(t)
@@ -325,13 +327,13 @@ def observed_events(grid, vt, radius_cells, strikes, radar=True):
         from pyproj import Transformer
         tr = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True)
         tt = strikes[:, 0]
-        sel = np.abs(tt - vt.timestamp()) <= 5400
+        sel = np.abs(tt - vt.timestamp()) <= window_min * 60
         if sel.any():
             x, y = tr.transform(strikes[sel, 2], strikes[sel, 1])
             ix, iy = (x // grid.dx).astype(int), (y // grid.dx).astype(int)
             ok = (ix >= 0) & (ix < grid.nx) & (iy >= 0) & (iy < grid.ny)
             ev[iy[ok], ix[ok]] = True
-    if radar and n_ok < 5:
+    if radar and n_ok < min(5, 2 * (window_min // 15)):
         return None
     if not radar and strikes is None:
         return None

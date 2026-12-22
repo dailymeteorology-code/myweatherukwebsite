@@ -1,7 +1,7 @@
 /* TCM Archive: every TCM NOVA run once it is a day old (the TCM page shows the last 24 hours).
 
-   The Main Run (2 km, four a day, four days ahead) and the Hyper-Short (1.5 km, hourly, 24 hours at
-   30 minutes) are kept for good by server/tcmArchive, hazards only. Pick a day on the calendar (its
+   The Main Run (2 km, four a day, four days ahead) and the first Hyper-Short of each hour (1.5 km, 24 hours
+   ahead) are kept for good by server/tcmArchive, hazards only. Pick a day on the calendar (its
    colour is how the day-ahead Main Run saw it), then a run, then play it through, a frame at a time
    or a whole day at once, with the lightning that was recorded at the time on top.
 
@@ -19,7 +19,7 @@ import {
 
 const PRODUCTS = {
   main: { label: 'Main Run', blurb: '2 km · four a day · four days ahead' },
-  hyper: { label: 'Hyper-Short', blurb: '1.5 km · every hour · 24 hours at 30 min' },
+  hyper: { label: 'Hyper-Short', blurb: '1.5 km · one run an hour kept · 24 hours ahead' },
 };
 const TOP_LAYERS = ['p_thunder', 'p_lightning', 'p_hail', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain', 'p_severe'];
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -160,7 +160,8 @@ function Viewer({ product, manifest, dark }) {
   const frame = manifest.frames[Math.min(idx, manifest.frames.length - 1)];
   const day = dayView ? manifest.days.find((d) => d.date === dayView) : null;
   const useDay = !!(day && day.fields.includes(layer));
-  const stepMin = product === 'main' ? (manifest.step_h || 3) * 60 : (manifest.step_min || 30);
+  /* the time a frame's chance speaks of; a frame that does not say so stands for the step it is in */
+  const stepMin = frame.window_min ? frame.window_min * 2 : product === 'main' ? (manifest.step_h || 3) * 60 : (manifest.step_min || 30);
   const url = (f, lead) => `/api/tcm-archive/${product}/runs/${id}/frame/${lead}/${f}`;
 
   /* the field on show */

@@ -38,6 +38,23 @@ def _uv(speed, direction_from_deg):
     return -speed * np.sin(r), -speed * np.cos(r)
 
 
+def bearing(S, deg):
+    """A wind direction (degrees) through a sampler, by its sine and cosine. Sampled as a number, a place between one that
+    has 359 and one that has 1 came out as 180: a north wind turned round (Met Office models, until 22 December 2026)."""
+    r = np.deg2rad(np.asarray(deg, np.float32))
+    return np.mod(np.rad2deg(np.arctan2(S(np.sin(r)), S(np.cos(r)))), 360).astype(np.float32)
+
+
+def mo_vapour(rh, T):
+    """Vapour pressure (hPa) from the relative humidity in the Met Office's files, a fraction of what the air would hold over
+    WATER at every temperature, never more than that. Checked 22 December 2026 on both models: it stays at 1.0 and below in the
+    wettest air down to -16 C, agrees with the wet-bulb potential temperature the UKV publishes, and with ECMWF's humidity up
+    to 250 hPa. It had been taken as over ice below freezing, which made the air at 500 hPa a fifth too dry."""
+    c = np.asarray(T) - 273.15
+    es = 6.112 * np.exp(17.67 * c / (c + 243.5))
+    return np.clip(np.nan_to_num(rh), 0, 1) * es
+
+
 class Source:
     key = ''
     cycle_h = 6
@@ -117,7 +134,7 @@ class MetOffice(Source):
                     lev = np.asarray(ds.variables[c][:], float)
             ds.close()
         LOCKS['netcdf'].append((t_ask, t_got, time.time()))
-        return S(a), lev, S.valid
+        return bearing(S, a) if name.startswith('wind_direction') else S(a), lev, S.valid
 
     def accum_rate(self, run, vt, grid, dt_h, name='precipitation_accumulation-PT01H'):
         """Mean rate (mm/h) over (vt-dt, vt] from hourly accumulations; falls back to the
@@ -221,16 +238,10 @@ class UKV(MetOffice):
             return None
         lev_hpa = lev / 100.0 if lev.max() > 2000 else lev
         u, v = _uv(got['ws'], got['wd'])
-        # UKV publishes RH as a FRACTION (units "1"), relative to ICE below 0 °C and to water
-        # above (values up to ~1.5 over ice). Convert to specific humidity directly so nothing
-        # downstream mistakes it for a percentage or for RH over water.
+        # UKV publishes RH as a FRACTION (units "1"). Convert to specific humidity directly so
+        # nothing downstream mistakes it for a percentage.
         T = got['t']
-        rh = np.clip(np.nan_to_num(got['rh']), 0, 1.6)
-        Tc = T - 273.15
-        es_w = 6.112 * np.exp(17.67 * Tc / (Tc + 243.5))
-        es_i = 6.112 * np.exp(22.46 * Tc / (Tc + 272.62))
-        e = rh * np.where(T < 273.15, es_i, es_w)
-        e = np.minimum(e, es_w)                                    # never supersaturated w.r.t. water
+        e = mo_vapour(got['rh'], T)
         p3 = lev_hpa[:, None, None]
         r = 0.622 * e / np.maximum(p3 - e, 1e-3)
         q = (r / (1 + r)).astype(np.float32)
@@ -266,18 +277,14 @@ class MOGlobal(MetOffice):
             return None
         a, lat, lon, lev = got['t']
         S = regular_sampler(grid, lat, lon)
-        vals = {k: S(v[0]) for k, v in got.items()}
+        vals = {k: bearing(S, v[0]) if k == 'wd' else S(v[0]) for k, v in got.items()}
         lev_hpa = np.asarray(lev, float) / 100.0
         u, v = _uv(vals['ws'], vals['wd'])
         T = vals['t']
         rh = np.nan_to_num(vals['rh'])
         if np.nanmax(rh) > 3.0:                     # percent -> fraction
             rh = rh / 100.0
-        rh = np.clip(rh, 0, 1.6)
-        Tc = T - 273.15
-        es_w = 6.112 * np.exp(17.67 * Tc / (Tc + 243.5))
-        es_i = 6.112 * np.exp(22.46 * Tc / (Tc + 272.62))
-        e = np.minimum(rh * np.where(T < 273.15, es_i, es_w), es_w)      # Met Office RH is w.r.t. ice below 0 C
+        e = mo_vapour(rh, T)
         p3 = lev_hpa[:, None, None]
         r = 0.622 * e / np.maximum(p3 - e, 1e-3)
         q = (r / (1 + r)).astype(np.float32)

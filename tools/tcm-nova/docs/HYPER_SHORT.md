@@ -1,102 +1,96 @@
-# TCM Hyper-Short: what exists, what doesn't, and the staged plan
+# TCM Hyper-Short 3
 
-> **Hyper-Short 2 (19 Oct 2026, `nova/hyper/engine2.py`, engine `nova-hyper-2.0.0`).** It replaces the stage-1 engine described below, which `engine.py` still holds; v2 reuses its block motion estimator. What changed:
->
-> - **Radar:** the last 90 min (7 composites at 15 min, not 5). Speckle is removed unless it was also there in the previous frame.
-> - **Motion:**
->   - Estimated from every consecutive pair and from the whole sequence, weighted by evidence.
->   - Where echoes are sparse, it blends to the TCM V5 850–500 hPa steering wind from UKV. v1 returned zero motion there.
-> - **Extrapolation:** backward trajectories that sample the analysis once per output time. v1 re-interpolated every 5 min, which blurred cells into smudges by T+3 h.
-> - **Growth and decay:**
->   - The Lagrangian intensity trend is measured from the radar sequence and extrapolated with 30-min damping.
->   - Storm lifetimes come from V5 MUCAPE (30–105 min). A rising lightning flash rate lengthens them.
-> - **Ensemble:** 16 members (speed ±12 %, direction ±10°, growth ±50 %) to T+6 h. Probabilities are neighbourhood member frequencies.
-> - **Lightning:** recency-weighted, with a published `lightning_jump` layer showing where the flash rate is rising.
-> - **Blend with UKV:** STEPS skill weights (Bowler et al. 2006). The hand-over comes where the nowcast's expected FSS falls to UKV's current FSS against the radar. The nowcast's decay comes from today's radar sequence forecasting itself (1 mm/h, 20 km). It is not at a fixed 90 min.
-> - **Calibration:** none until new-engine verification pairs exist. The old-engine curves and NOVA-AI are stamped out by `config.CAL_ERA`.
->
-> **Verified (19 Oct 2026, 7 inits 06–15Z, a showery day).** Mean FSS against the radar that fell:
->
-> | | T+30 | T+60 | T+90 | T+120 | T+180 |
-> |---|---|---|---|---|---|
-> | **1 mm/h, 10 km:** persistence | 0.68 | 0.49 | 0.38 | 0.33 | 0.24 |
-> | **1 mm/h, 10 km:** v1 | 0.69 | 0.48 | 0.36 | 0.30 | 0.19 |
-> | **1 mm/h, 10 km:** v2 | 0.73 | 0.53 | 0.42 | 0.36 | 0.25 |
-> | **4 mm/h, 30 km:** persistence | 0.69 | 0.44 | 0.34 | 0.24 | 0.15 |
-> | **4 mm/h, 30 km:** v1 | 0.56 | 0.20 | 0.08 | 0.01 | 0.00 |
-> | **4 mm/h, 30 km:** v2 | 0.74 | 0.51 | 0.39 | 0.31 | 0.22 |
->
-> The same test showed:
-> - v2's motion alone beats v1's.
-> - Decaying the cells (v1, and an early v2) loses to persistence for heavy rain.
->
-> So v2 carries the cells with their measured growth and no blanket decay, leaving the uncertainty to the ensemble and the UKV hand-over. On the test run, today's hand-over to UKV was at about T+2 h.
+The next hours, from what is seen now and the Met Office's UKV. Observations and the UKV only: no other model enters it
+(`tests/test_nova.py` holds it to that). Rebuilt on 22 December 2026 (engine `nova-hyper-3.0.0`, `nova/hyper/`); versions 1
+and 2 are in the repository's history.
 
-> **Update 18 Oct 2026, by the user's instruction:** Hyper-Short now also uses the **latest UKV run**, and only UKV, for everything observations can't provide. The rest of this document describes the observation part.
->
-> `hyper/ukv_env.py` computes the 3-D environment (CAPE/CIN/LCL/LFC/shear/SRH/DCAPE/freezing levels) and UKV hazard probabilities:
-> - on UKV's own ~2 km columns, through the same code as the Main Run, then remapped to 1.5 km
-> - hourly to T+12 and 3-hourly to T+24, time-interpolated between
->
-> The observation nowcast and UKV are blended with nowcast weight exp(−lead/90 min). `test_hyper_lineage_is_obs_plus_ukv_only` enforces "observations + UKV, nothing else".
+| | |
+|---|---|
+| Runs | every quarter of an hour, as soon as a new radar picture is out (5-6 minutes after its time) |
+| Grid | 1.5 km, British National Grid, 467 x 834 |
+| Frames | 49: every 15 min to 6 h, every 30 min to 12 h, every hour to 24 h |
+| Seen | Met Office 1 km radar (the last 90 min, every 15 min), Met Office lightning (the last hour) |
+| UKV | the rain of its last four hourly runs, its own lightning and snow; the newest run through TCM V5 and NOVA 3 for the state of the air |
 
-## Implemented (stage 1): `nova/hyper`
+## How the rain is made (`engine3.py`)
 
-- **Schedule.** Every London clock hour, from `server/tcmNova.js`. DST-safe and tested; 24 runs a day including transition days.
-- **Grid.** BNG 1.5 km (467 × 834).
-- **Frames.** 49 frames, T+0 to T+24:00 every 30 min. The Node API rejects any lead beyond T+24 (HTTP 416).
-- **Observation ingestion (`obs.py`)**, observations only:
-  - Met Office 1 km radar composite: every 15 min, ~10 min latency, AWS.
-  - LEELA lightning (last 48 h).
-  - Freshness check: the newest radar must be ≤ 45 min old, or the run fails and the last valid run stays published.
-  - Coverage check: ≥ 60 % of the domain.
-  - QC: rates > 250 mm/h discarded.
-- **Analysis.** Radar is conservatively remapped to 1.5 km. Lightning density (strikes/km²/h, last 30 min) is gridded. A motion field comes from phase correlation between composites 60 min apart, with sub-cell refinement. The analysis is advected from radar time to init time.
-- **Engine.** Semi-Lagrangian advection, with large-scale rain (>20 km, e-folding 6 h) and small-scale convective structure (e-folding 45 min) decaying separately, and lightning (e-folding 40 min). Probabilities come from a neighbourhood that widens with lead and speed.
-- **Lineage enforcement.** `tests/test_nova.py::test_hyper_has_no_nwp_lineage` parses every Hyper module and fails on any import of model readers or any model-bucket string. Each manifest lists `nwp_inputs: []`.
-- **Honesty in the product.**
-  - The manifest's `unavailable` names every field not produced.
-  - `skill_horizon` says useful to ~T+3 h.
-  - Frames after T+3 h carry `beyond_skill_horizon` and the page shows a notice.
+1. **Motion.** Every pair of the last hour's pictures is laid over the next with a coarse-to-fine least-squares fit: one smooth
+   field that fits them all.
+2. **Carrying.** The newest picture is carried along it in one step from now, turning with the flow. (Stepping it frame by frame
+   blurs showers into smudges.)
+3. **The UKV put in its place.** Each of its four runs is fitted to the radar's last hour the same way, and moved to where the
+   radar shows its rain to be. The correction travels with the rain and wears off over two hours.
+4. **Blending by size.** Everything is taken apart into seven pieces, from under 3 km to over 96 km. The radar knows a small
+   shower's place for half an hour and a wide band's for three hours; the UKV knows the wide band later on. So each piece has its
+   own weights for its size and lead (`hyper3_fit.json`), and gets back the contrast that averaging takes away.
+5. **Amounts.** The result keeps its pattern but takes its rates, rank for rank, from the radar's and the UKV's own, so blending
+   neither washes heavy rain out nor adds drizzle.
 
-**Measured on the first run** (16:00 BST 18 Oct 2026):
-- radar 0 min old, 85 % coverage
-- 170 motion blocks
-- 49 frames in 220 s
-- 43 MB on disk
+Where the radar cannot see, or could not have seen what is arriving, the UKV stands in.
 
-## Why stage 1 is not a 24-hour NWP
+## The chances (`chances.py`)
 
-Radar and lightning don't determine the 3-D temperature, humidity and wind. The keyless real-time feeds for those don't exist for GB:
-- SYNOP/AWS: the Met Office DataPoint observations API is retired; DataHub obs is keyed.
-- Radiosondes: no keyless real-time GB source.
-- AMDAR: restricted.
-- EUMETSAT satellite: registration.
-- E-GVAP GNSS: not open.
+| Name | What it is the chance of |
+|---|---|
+| `p_rain` | 0.2 mm/h or more at the place at that time |
+| `p_heavy_rain` | 8 mm/h or more within 10 km of it at that time |
+| `p_thunder` | lightning within 15 km of it, within half an hour of that time |
+| `p_lightning` | lightning within 10 km of it, within a quarter of an hour of that time |
 
-Without them, an "independent 3-D solver" would have to invent its initial state. The brief prohibits that, and using a model background is also prohibited. So stage 1 forecasts what the observations determine, and says so. It can't create new storms; that's what stages 2–3 add.
+Logistic equations on how much of the ground around the place has rain (or lightning) in the carried radar and in each UKV run, near
+by (in discs, not squares) and further out; for lightning also the strikes of the last hour moved with their storms, the UKV's own
+lightning and how unstable its air is. After two to four hours the chance of a storm passes to TCM NOVA 3's on the latest UKV. Hail,
+wind and tornado are the chance of a storm times the share of storms that bring them in such air (`nova/dangers.py`).
 
-## Stage 2: observation analysis in 3-D (no model background)
+`storms.py` follows each heavy shower: where it was over the last hour, and where it should be in the next. Close to the edge of what the
+radar sees a shower can seem to race, because it is only coming into view; such motions count for less there.
 
-1. **Ingest:** surface stations (needs a DataHub *observations* key or WOW), radiosondes (Met Office DataHub / WMO GTS via a licensed feed), Mode-S EHS aircraft winds/temperatures (licensed), and EUMETSAT MTG FCI/IRS (registration; IRS gives temperature/humidity profiles).
-2. **Background:** a climatological profile set (from historical radiosondes) plus persistence of NOVA's *own* previous Hyper-Short analysis. This is legal under the rule because it's NOVA's own analysis, not another model's forecast.
-3. **Objective analysis:** 3-D Barnes / optimal interpolation with observation-error and representativeness covariances, plus analysis-error variance output (the "uncertainty where obs are sparse" requirement).
-4. **Outputs:** T, q, u, v profiles, so CAPE/CIN/shear can be computed with the existing `thermo.py`.
+## How well it does
 
-## Stage 3: dynamical core
+Fitted and tested on past hours since January 2025, picked at random among hours with some rain, plus hours with lightning since
+20 October 2026, when our archive of strikes begins: 130 in all. Every number below is on cases the weights had not seen.
 
-- Non-hydrostatic, compressible, terrain-following (Gal-Chen) equations on the 1.5 km grid.
-- Split-explicit RK3 (Wicker & Skamarock 2002).
-- Single-moment ice microphysics (Kessler warm rain + graupel), Smagorinsky/TKE turbulence, bulk surface fluxes, and a fast two-stream radiation scheme.
-- Domain extended to ≈ 50°W–10°E with relaxation boundaries towards the *observed* analysis, held persistent. No external lateral boundary forecasts.
+**Rain in the right place**, the fractions skill score within 10 km on 12 cases (1 is perfect):
 
-Expected limitation, stated up front: with persistent boundaries, systems entering from the Atlantic after ~6–12 h will be misrepresented. Skill must be measured by lead against persistence and the stage-1 kinematic forecast, and the product must report it.
+| 1 mm/h or more, minutes ahead | 15 | 30 | 45 | 60 | 90 | 120 | 180 | 240 | 300 | 360 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Hyper-Short 2 | .784 | .666 | .579 | .533 | .490 | .472 | .436 | .405 | .396 | .361 |
+| **Hyper-Short 3** | **.881** | **.780** | **.698** | **.634** | **.536** | **.480** | .421 | .402 | .378 | .361 |
+| The radar carried forward | .890 | .795 | .705 | .635 | .525 | .439 | .314 | .248 | .177 | .137 |
+| The newest UKV | .416 | .410 | .400 | .403 | .417 | .414 | .402 | .394 | .386 | .358 |
 
-## Verification plan
+Clearly better in the first two hours, and no better from about three hours on, where all it has is the UKV. For heavy rain (10 mm/h,
+30 km): .699 against .646 at 15 min, .543 against .313 at 30, .357 against .138 at 45.
 
-Per lead (0.5 h bins):
-- radar FSS at 1/4/10 mm/h
-- lightning Brier/BSS and POD/FAR/CSI
-- comparison against persistence and against the stage-1 engine
+**How much rain.** Version 2 covered 1.13 to 1.39 times the radar's area at 0.2 mm/h, and 1.2 to 2.0 times at 10 mm/h; version 3
+covers 0.98 to 1.05 and 0.85 to 1.39 times.
 
-Reported with sample sizes. No skill is claimed yet.
+**The chances**, better than always saying the usual one by (1 is perfect, 0 no better):
+
+| Minutes ahead | 0 | 15 | 30 | 45 | 60 | 90 | 120 | 180 | 240 | 360 | 480 | 720 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Rain (Brier score) | .90 | .73 | .64 | .56 | .51 | .44 | .40 | .35 | .32 | .26 | .23 | .22 |
+| Heavy rain (Brier score) | .72 | .35 | .22 | .15 | .10 | .06 | .04 | .02 | .02 | .02 | | |
+| Lightning within 15 km (log score) | .50 | .44 | .35 | .34 | .23 | .19 | .18 | .17 | .14 | | | |
+| Lightning within 10 km (log score) | .67 | .47 | .30 | .29 | .26 | .17 | .15 | .15 | .12 | | | |
+
+**What it cannot do.**
+
+- Say where a single shower will be more than about an hour ahead. Heavy rain at a place is close to a guess after 90 minutes.
+- The lightning equations rest on 64 situations since October. On cases left out they said 1.0 to 1.3 times as much as came in the
+  first three hours. No summer storm has been seen yet: fit them again when there are some.
+- Hail, wind and tornado have never been checked against reports.
+
+## Fitting it again
+
+`fit3/`, from that folder, with `HYPER3` naming the folder of cases (`D:/TCM-NOVA/hyper3`):
+
+1. `hyper_cases.py random|blind|storm`: radar before and after, and every UKV run that was out by then
+2. `hyper_moments.py`, `hyper_weights.py`: the blend's weights, `hyper3_fit.json`
+3. `hyper_chances.py read`, then `fit`: the chances, `hyper3_chances.json`
+
+## Files of a run
+
+`manifest.json` (frames, checks, `storms`, `seen`, what went in); a folder a frame. `reel` is the moving picture the screens play
+(rain, how much of it is snow, and where it is going: `reel.py`, read by `src/lib/hyperRun.js`); the state of the air is kept for the
+frames named by `env_lead`. A run is about 160 MB.

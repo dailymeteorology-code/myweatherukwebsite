@@ -1,7 +1,10 @@
-"""TCM Hyper-Short run: hourly, 1.5 km, 24 h at 30-min frames; radar + lightning nowcast
-(engine2) blended with TCM V5 on the latest UKV.
+"""TCM Hyper-Short run: for every radar picture, 1.5 km, the next 24 hours, starting from the newest one.
 
     python -m nova.hyper.run [--init 2026-10-18T16:00]
+
+What each step does is written where it is done: engine3.py (the rain), chances.py (how likely), storms.py (the tracks),
+ukv_rain.py and ukv_env.py (what the UKV gives), reel.py (the moving map). docs/HYPER_SHORT.md tells the whole of it, with
+how well it does. Observations and the latest UKV only.
 """
 from __future__ import annotations
 
@@ -15,189 +18,208 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 from pyproj import Transformer
+from scipy import ndimage
 
-from .. import nova3 as N3, store
+from .. import dangers as DG, store
 from ..calibrate import calibrate_field
 from ..config import ANALYSIS_VERSION, HYPER, HYPER_ENGINE_VERSION
 from ..grid import Grid, coarsen_sampler
 from ..io_aws import log
-from . import engine2 as E2
-from . import obs
-from .ukv_env import ENV_FIELDS, UKVEnvironment
+from . import chances as C, engine3 as E3, obs, reel, storms
+from .ukv_env import ENV_FIELDS, GIVEN, UKVEnvironment
+from .ukv_rain import UKVRain
 
+LEADS = tuple(range(0, 361, 15)) + tuple(range(390, 721, 30)) + tuple(range(780, 1441, 60))      # 49 frames
+AIR = tuple(range(0, 721, 60)) + (900, 1080, 1260, 1440)      # the frames that carry the state of the air (CAPE, shear ...)
+SEEN = (60, 45, 30, 15)                                  # the radar pictures before the start that the moving map keeps
+TO_UKV = (120, 240)                                      # minutes over which the chance of a storm passes to NOVA 3's on the latest UKV
 UNAVAILABLE = {
     'hydrometeor mixing ratios': 'UKV does not publish them on AWS, and Hyper-Short may only use UKV',
 }
 
 
-def hour_init(now=None):
-    now = now or datetime.now(timezone.utc)
-    return now.replace(minute=0, second=0, microsecond=0)
+def snow_share(t2, td2):
+    """How much of what falls is snow (0-1), from the wet-bulb temperature near the ground (t2, td2 in K)."""
+    t = np.asarray(t2, np.float32) - 273.15
+    td = np.minimum(np.asarray(td2, np.float32) - 273.15, t)
+    rh = np.clip(100 * np.exp(17.625 * td / (243.04 + td) - 17.625 * t / (243.04 + t)), 5, 100)
+    tw = (t * np.arctan(0.151977 * np.sqrt(rh + 8.313659)) + np.arctan(t + rh) - np.arctan(rh - 1.676331)
+          + 0.00391838 * rh ** 1.5 * np.arctan(0.023101 * rh) - 4.686035)                          # Stull 2011
+    return (1 / (1 + np.exp(np.clip((tw - SNOW_AT) / SNOW_OVER, -30, 30)))).astype(np.float32)
 
 
-def _ukv_skill(E0, radar, dx_m):
-    """UKV's skill right now: FSS of its precipitation against the radar analysis (1 mm/h,
-    on the TAU_SCALE_KM neighbourhood the nowcast's own predictability is measured on), over
-    the radar's coverage. None when neither has rain."""
-    if not E0 or 'ukv_precip' not in E0:
-        return None
-    seen = np.isfinite(radar)
-    return E2.fss(np.where(seen, np.nan_to_num(E0['ukv_precip']), 0), np.where(seen, radar, 0), 1.0,
-                  max(3, int(round(E2.TAU_SCALE_KM * 1000 / dx_m))))
+SNOW_AT, SNOW_OVER = 0.9, 0.35                           # C of wet bulb: half of it snow, and how sharply that changes
 
 
-def run(init=None):
-    init = init or hour_init()
+def how_much_snow(E, ukv, grid):
+    """The share of the rain that falls as snow, everywhere (also where it is dry now: a shower may come): the UKV's own where
+    it has rain or snow within some 10 km, which knows the air the flakes fall through, and the wet bulb's elsewhere."""
+    s = snow_share(E['t2'], E['td2']) if E and 't2' in E else np.zeros(grid.shape, np.float32)
+    s = np.nan_to_num(s)
+    if ukv is None:
+        return s
+    wet = np.isfinite(ukv).astype(np.float32)
+    g = lambda a: ndimage.gaussian_filter(a, 5000 / grid.dx)
+    den = g(wet)
+    w = np.clip(den / 0.15, 0, 1)
+    return (w * g(np.nan_to_num(ukv)) / np.maximum(den, 1e-6) + (1 - w) * s).astype(np.float32)
+
+
+def pictures(now, n=7):
+    """The newest radar pictures on the grid, 15 minutes apart, oldest first, cleaned; one that is missing is all NaN.
+    -> (their times, the pictures)"""
     grid = Grid.get(HYPER['grid'])
+    got = {f['time']: f for f in obs.latest_radar(now, n=n, max_age_min=HYPER['max_obs_age_min'], gaps=True)}
+    init = max(got)
+    times = [init - timedelta(minutes=15 * k) for k in range(n - 1, -1, -1)]
+    f = got[init]
+    to_grid = coarsen_sampler(grid, f['projdef'], f['x'], f['y'])
+    out, prev = [], None
+    for t in times:
+        if t not in got:
+            out.append(np.full(grid.shape, np.nan, np.float32))
+            continue
+        r = got[t]['rate']
+        r[r > 250] = np.nan                                              # no rain falls that hard here: an echo of something else
+        prev = E3.clean_radar(to_grid(r), prev)
+        out.append(prev)
+    return times, out
+
+
+def run(at=None):
+    at = at or datetime.now(timezone.utc)
+    grid, t0 = Grid.get(HYPER['grid']), time.time()
+    store.set_status('hyper', state='collecting')
+    # 1. what is seen: the last 90 minutes of radar, and the lightning of the last hour
+    times, past = pictures(at)
+    init = times[-1]
     rid = store.run_id('hyper', init)
-    store.set_status('hyper', state='collecting', run_id=rid, init_utc=init.isoformat())
-    t0 = time.time()
-    # 1. observations: the last 90 minutes of radar (7 composites, 15-min), QC'd and de-speckled
-    frames = obs.latest_radar(init, n=7, max_age_min=HYPER['max_obs_age_min'])
-    newest = frames[-1]
-    age_min = (init - newest['time']).total_seconds() / 60
-    to_grid = coarsen_sampler(grid, newest['projdef'], newest['x'], newest['y'])
-    rains, prev = [], None
-    for f in frames:
-        r = f['rate'].copy()
-        r[r > 250] = np.nan                                # QC: physically implausible rates
-        r = E2.clean_radar(to_grid(r), prev)
-        rains.append(r)
-        prev = r
-    times = [f['time'] for f in frames]
-    cur = rains[-1]
-    coverage = float(np.isfinite(cur).mean())
-    store.set_status('hyper', state='analysing', run_id=rid)
+    if (store.DATA / 'hyper' / rid / 'manifest.json').exists():
+        raise FileExistsError(f'{rid} already exists: no newer radar picture yet')
+    store.set_status('hyper', state='analysing', run_id=rid, init_utc=init.isoformat())
+    coverage = float(np.isfinite(past[-1]).mean())
     if coverage < HYPER['min_radar_coverage']:
         raise RuntimeError(f'radar covers only {coverage:.0%} of the domain')
     try:
-        strikes, lt_update = obs.lightning(init, 60)
+        raw, lt_update = obs.lightning(at, 75)
         lt_ok = True
     except Exception as e:
-        strikes, lt_update, lt_ok = [], None, False
+        raw, lt_update, lt_ok = [], None, False
         log(f'lightning feed unavailable: {e}')
-    tr = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True)
-    lt, lt_trend = E2.lightning_analysis(strikes, init, grid, tr)
-    # 2. the environment: TCM V5 on the latest UKV (steering wind, CAPE, UKV's own hazards)
+    to_xy, to_ll = (Transformer.from_crs(a, b, always_xy=True) for a, b in (('EPSG:4326', grid.crs), (grid.crs, 'EPSG:4326')))
+    rows = []
+    for t, la, lo in raw:
+        x, y = to_xy.transform(lo, la)
+        rows.append(((init - t).total_seconds() / 60, (y - grid.y0) / grid.dx - 0.5, (x - grid.x0) / grid.dx - 0.5))
+    rows = [r for r in rows if -10 <= r[0] <= 60]
+    # 2. what the UKV says: the rain of its last four runs, its lightning, and the state of the air
+    uk = UKVRain(init, grid, LEADS)
     env = UKVEnvironment(init)
-    E0 = env.at(init)
-    steer_u = E0.get('ukv_steer_u') if E0 else None
-    steer_v = E0.get('ukv_steer_v') if E0 else None
-    # 3. motion: every radar pair + the whole sequence, steering wind where echoes are sparse
-    u, v, minfo = E2.motion_multi(rains, times, grid.dx, steer_u, steer_v)
-    speed = float(np.hypot(u, v).mean() * grid.dx)
-    # 4. growth/decay trend and today's own predictability time, from the radar sequence
-    g, tau_now = E2.growth_and_memory(rains, times, u, v, grid.dx)
-    # 5. carry the analysis from radar time to the run init (radar is ~10-15 min old);
-    #    the lightning analysis is already referenced to the init
-    rain0 = np.nan_to_num(cur)
-    lag_min = (init - newest['time']).total_seconds() / 60
-    if lag_min > 0:
-        rain0, g = E2.advance(rain0, u, v, lag_min), E2.advance(g, u, v, lag_min)
-    # 6. lifetimes from the environment; a rising flash rate lengthens a storm's life
-    tau_small, tau_light = E2.lifetimes(E0.get('mu_cape') if E0 else None)
-    jump = np.clip(lt_trend / (lt + 0.05), -1, 1)
-    tau_light = (np.asarray(tau_light, np.float32) * (1 + 0.4 * jump)).astype(np.float32)
-    tau_small = (np.asarray(tau_small, np.float32) * (1 + 0.2 * np.clip(jump, 0, 1))).astype(np.float32)
-    skill = _ukv_skill(E0, cur, grid.dx)
-    s_used = skill if skill is not None else 0.5
+    # 3. how the rain moves, and how each UKV run has to be moved to lie on it
+    F = E3.Forecast(past, uk.runs, dx_km=grid.dx / 1000)
+    strikes = C.Strikes(rows, F, grid.dx / 1000)
+    speed = float(np.hypot(F.dy, F.dx_).mean() * grid.dx / 900)
+    where = lambda i, j: to_ll.transform(grid.x0 + (j + 0.5) * grid.dx, grid.y0 + (i + 0.5) * grid.dx)
+    tracks = storms.follow(F, past, rows, where, grid.dx / 1000)
+    log(f"hyper {rid}: {len(uk.runs)} UKV runs, likeness to the radar {[f'{a:.2f}>{b:.2f}' for a, b in F.skill]}; {len(rows)} strikes, {len(tracks)} storms ({time.time() - t0:.0f} s)")
     analysis = {
-        'version': ANALYSIS_VERSION, 'radar_times': [t.isoformat() for t in times],
-        'radar_age_min': round(age_min, 1), 'radar_coverage': round(coverage, 3),
-        'motion_pairs': minfo['pairs'], 'motion_blocks': minfo['blocks'],
-        'motion_steering_blend': minfo['steering'], 'radar_motion_fraction': minfo.get('radar_motion_fraction'),
-        'mean_motion_ms': round(speed, 1), 'predictability_min': round(tau_now),
-        'ukv_fss_now': None if skill is None else round(skill, 3),
-        'lightning_feed': 'ok' if lt_ok else 'unavailable',
-        'lightning_strikes_60min': len(strikes), 'lightning_last_update': lt_update,
-        'uncertainty': 'radar-unobserved cells (NaN) treated as dry; lightning detection efficiency not modelled',
+        'version': ANALYSIS_VERSION, 'radar_times': [t.isoformat() for t, p in zip(times, past) if np.isfinite(p).any()],
+        'radar_age_min': round((at - init).total_seconds() / 60, 1), 'radar_coverage': round(coverage, 3), 'mean_motion_ms': round(speed, 1),
+        'ukv_runs': [{'cycle': c.isoformat(), 'like_radar_before': round(a, 3), 'like_radar_after': round(b, 3)} for c, (a, b) in zip((uk.cycles[k] for k in F.kept), F.skill)],
+        'ukv_files_missing': uk.missing, 'lightning_feed': 'ok' if lt_ok else 'unavailable', 'lightning_strikes_60min': len(rows), 'lightning_last_update': lt_update,
     }
+    fit = C.spec()
     manifest = {
         'name': HYPER['name'], 'engine_version': HYPER_ENGINE_VERSION, 'analysis_version': ANALYSIS_VERSION,
         'init_utc': init.isoformat(), 'init_local': init.astimezone(ZoneInfo('Europe/London')).strftime('%Y-%m-%d %H:%M %Z'),
-        'grid': grid.meta(), 'resolution_m': grid.dx, 'horizon_h': 24, 'step_min': 30,
-        'inputs': {'radar': 's3://met-office-radar-obs-data (observations, 7 composites over 90 min)',
-                   'lightning': 'Met Office LEELA (observations)',
-                   'ukv': 'latest UKV run (s3://met-office-atmospheric-model-data/uk-deterministic-2km) through TCM V5'},
-        'nwp_inputs': ['ukv'] if env.run else [], 'ukv_cycle_utc': env.run.isoformat() if env.run else None,
-        'analysis': analysis, 'unavailable': UNAVAILABLE,
-        'calibration': ('fitted to lightning for the UKV half (NOVA 3, UKV alone); the nowcast half comes straight from radar and lightning'
-                        if env.nova3 else 'uncalibrated'),
-        'method': ('TCM Hyper-Short 2. Observation nowcast: the last 90 min of radar (7 composites, de-speckled) and '
-                   'recency-weighted LEELA lightning; motion from every radar pair and the whole sequence, blended '
-                   'towards the TCM V5 850-500 hPa steering wind where echoes are sparse; backward-trajectory '
-                   'extrapolation that samples the analysis once per output time (no cumulative smoothing); measured '
-                   'Lagrangian growth/decay; storm lifetimes from V5 MUCAPE and the lightning trend; a 16-member '
-                   'ensemble (speed, direction, growth) for probabilities to T+6 h. Blended with TCM V5 on the latest '
-                   'UKV using STEPS skill weights: the hand-over comes where the nowcast\'s measured correlation falls '
-                   'to UKV\'s current skill against the radar. UKV\'s half of the thunder chance is TCM NOVA 3\'s: the '
-                   'low-CAPE lightning index on UKV\'s own profile and UKV\'s own lightning, joined by an equation fitted '
-                   'to the Met Office lightning network. No other model.'),
-        'skill_horizon': (f'nowcast and UKV weigh equally at about T+{-tau_now * math.log(min(max(s_used, 0.15), 0.9)) / 60:.1f} h today '
-                          f'(radar predictability {tau_now:.0f} min, UKV FSS {s_used:.2f}); later frames are mainly UKV'),
+        'grid': grid.meta(), 'resolution_m': grid.dx, 'horizon_h': 24, 'step_min': 15, 'reel': reel.meta(*grid.shape),
+        'inputs': {'radar': 's3://met-office-radar-obs-data (observations, 7 composites over 90 min)', 'lightning': 'Met Office LEELA (observations)',
+                   'ukv': 'the last four UKV runs (s3://met-office-atmospheric-model-data/uk-deterministic-2km): rain and lightning; the newest through TCM V5: the state of the air'},
+        'nwp_inputs': ['ukv'] if uk.runs or env.run else [], 'ukv_cycle_utc': env.run.isoformat() if env.run else None, 'analysis': analysis, 'unavailable': UNAVAILABLE,
+        'calibration': f"the chances of rain and lightning are fitted on {fit['cases']['rain']} rainy and {fit['cases']['storms']} stormy situations since 2025 (radar and the Met Office lightning network)",
+        'events': C.EVENTS, 'storms': tracks,
+        'method': ('TCM Hyper-Short 3. The newest radar picture is carried along the motion of the last hour. The last four UKV runs are moved to where the '
+                   'radar shows their rain to be and take over piece by piece, small showers first and wide bands last, with weights fitted on past rain; the '
+                   'amounts keep the rates of the radar and the UKV. The chances are logistic equations on how much of the ground around a place has rain or '
+                   'lightning in the radar, the strikes of the last hour and each UKV run. After two to four hours the chance of a storm is TCM NOVA 3\'s on '
+                   'the latest UKV. Hail, wind and tornado: how likely a storm there would bring them (TCM V5 on the latest UKV), times the chance of a storm. No other model.'),
+        'skill_horizon': f"radar and UKV weigh the same for a band 25-50 km wide after about {F.handover():.1f} h",
     }
     writer = store.RunWriter('hyper', init, manifest)
     store.set_status('hyper', state='running', run_id=rid)
-    acc = np.zeros(grid.shape, np.float32)
-    prev = None
-    motion = {'motion_u': (u * grid.dx).astype(np.float32), 'motion_v': (v * grid.dx).astype(np.float32)}
-    seed = int(init.timestamp() // 3600)
-    stream = E2.nowcast(rain0, lt, u, v, g, tau_small, tau_light, grid.dx, range(0, 24 * 60 + 1, 30), seed=seed,
-                        extra={'lightning_jump': (np.clip(lt_trend, 0, None), 30.0)})
-    for lead, rain, light, members, carried in stream:
-        vt = init + timedelta(minutes=lead)
-        E = env.at(vt) if lead else E0
-        share = N3.core_share(E['ukv_p_lowcape']) if E and 'ukv_p_lowcape' in E else 0.5
-        P = E2.probabilities(members, rain, light, lead, grid.dx, speed, core_share=share)
-        wn = E2.blend_weight(lead, tau_now, s_used) if E else 1.0
-        out = dict(motion, lightning_jump=carried['lightning_jump'])
-        if E:
-            def mix(now, mod):
-                return np.clip(wn * now + (1 - wn) * np.nan_to_num(mod), 0, None).astype(np.float32)
-            z = np.zeros(grid.shape, np.float32)
-            ukv_rain = np.nan_to_num(E.get('ukv_precip', z))
-            out.update(precip=mix(rain, ukv_rain), flash_density=mix(light, E.get('ukv_flash_density', z)),
-                       p_rain=np.clip(mix(P['p_rain'], (ukv_rain >= 1.0).astype(np.float32)), 0, 1),
-                       p_thunder=np.clip(mix(P['p_thunder'], E.get('ukv_p_thunder', z)), 0, 1),
-                       p_lightning=np.clip(mix(P['p_lightning'], E.get('ukv_p_lightning', z)), 0, 1),
-                       p_heavy_rain=np.clip(mix(P['p_heavy_rain'], E.get('ukv_p_heavy_rain', z)), 0, 1))
-            for k in ('p_hail', 'p_hail_any', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env', 'p_severe', 'p_initiation'):
-                if 'ukv_' + k in E:
-                    out[k] = np.clip(np.nan_to_num(E['ukv_' + k]), 0, 1).astype(np.float32)
-            if 'ukv_gust_max' in E:
-                out['gust_max'] = E['ukv_gust_max']
-            for k in ENV_FIELDS + ['t2', 'td2', 'u10', 'v10']:
-                if k in E:
-                    out[k] = E[k]
-            ukv_conf = float(np.nanmean(E['ukv_confidence'])) if 'ukv_confidence' in E else 0.5
-            conf = float(wn * math.exp(-lead / (2 * tau_now)) + (1 - wn) * ukv_conf)
-        else:
-            out.update(precip=rain, flash_density=light, p_rain=P['p_rain'], p_thunder=P['p_thunder'],
-                       p_lightning=P['p_lightning'], p_heavy_rain=P['p_heavy_rain'])
-            conf = float(math.exp(-lead / (2 * tau_now)))
-        out['p_thunder_uncal'] = out['p_thunder']
-        out['p_thunder'], used = calibrate_field(out['p_thunder'], lead / 60, 'hyper_p_thunder')   # new-era curves only
-        cal_t = 'isotonic, against lightning' if used else 'UKV half fitted to lightning' if env.nova3 else 'uncalibrated'
-        acc = acc + 0.25 * (prev + out['precip']) if lead else acc          # trapezoid over 30 min, mm
-        prev = out['precip']
+    acc, before, snow_max = np.zeros(grid.shape, np.float32), None, 0.0
+    ms = grid.dx / 900                                                    # cells a quarter of an hour -> m/s
+    valid = [init + timedelta(minutes=m) for m in LEADS]
+    rain, d = F.rain(0, detail=True)
+    first, whole = (F.dy, F.dx_), True
+    for n, (lead, vt) in enumerate(zip(LEADS, valid)):
+        air = lead in AIR
+        if n + 1 < len(LEADS):
+            nxt, d_nxt = F.rain(LEADS[n + 1], detail=True)
+            whole = d_nxt['radar'] is not None or bool(d_nxt['runs'])     # neither radar nor UKV: the forecast ends here
+            q = (LEADS[n + 1] - lead) / 15
+            f = E3.fit_shift([rain], [nxt], levels=(32, 16, 8), win_km=(160, 90, 60), iters=(4, 4, 3), reg=0.05, first=(first[0] * q, first[1] * q), dx_km=grid.dx / 1000)
+            flow = (f[0] / q, f[1] / q)
+        E = env.at(vt, None if air else ('t2', 'td2', 'mu_cape', 'ukv_p_thunder', 'ukv_p_hail_any', *('given_' + k for k in GIVEN)))
+        snow = how_much_snow(E, uk.snow.get(lead), grid)
+        snow_max = max(snow_max, float(np.percentile(snow[rain >= 0.1], 99)) if (rain >= 0.1).any() else 0.0)
+        hour = (vt - init.replace(minute=0, second=0, microsecond=0)).total_seconds() / 3600
+        out = {'precip': rain, 'p_rain': C.chance('p_rain', C.rain_inputs(d, rain, C.EVENTS['p_rain']['mmh']), lead),
+               'p_heavy_rain': C.chance('p_heavy_rain', C.rain_inputs(d, rain, C.EVENTS['p_heavy_rain']['mmh']), lead)}
+        x = C.thunder_inputs(F, d, lead, strikes, uk, hour) if lead < TO_UKV[1] else None
+        for name in ('p_thunder', 'p_lightning'):
+            own = C.chance(name, x, lead) if x is not None else None
+            ukv = C.ukv_chance(name, E['ukv_p_thunder'], lead) if E and 'ukv_p_thunder' in E else None
+            out[name] = C.hand_over(own, ukv, lead, TO_UKV) if own is not None or ukv is not None else np.zeros(grid.shape, np.float32)
+        out['p_thunder'], used = calibrate_field(out['p_thunder'], lead / 60, 'hyper_p_thunder')       # the nightly learning's curve, once there is one
+        if E and 'given_p_hail' in E:                                     # a storm's own dangers: the chance of one, times how many bring it in such air
+            out.update({k: out['p_thunder'] * E['given_' + k] for k in GIVEN if k != 'p_hail_any'})
+            out['p_severe'] = DG.severe(out).astype(np.float32)
+        if E and 'given_p_hail_any' in E:                                 # soft hail comes from heavy showers without a flash, too; later on the UKV's own hail tells
+            shower = np.maximum(out['p_thunder'], out['p_heavy_rain'] * DG.ramp(E['mu_cape'], 10, 100))
+            late = np.nan_to_num(E.get('ukv_p_hail_any', np.float32(0))) * float(np.clip(lead / TO_UKV[1], 0, 1))
+            out['p_hail_any'] = np.maximum(shower * E['given_p_hail_any'], late).astype(np.float32)
+        if air and E:
+            out.update({k: E[k] for k in ENV_FIELDS + ['t2', 'td2', 'u10', 'v10'] if k in E})
+            out.update({k: E['ukv_' + k] for k in ('gust_max', 'p_initiation') if 'ukv_' + k in E})
+        if lead:
+            acc = acc + (rain + before) / 2 * (lead - LEADS[n - 1]) / 60
+        before = rain
         pk = [k for k in out if k.startswith('p_')]
         writer.frame(lead, vt.isoformat(), dict(out, precip_accum=acc), {
             'checks': {'prob_out_of_range': int(sum(((out[k] < 0) | (out[k] > 1)).sum() for k in pk)),
-                       'negative_precip': int((out['precip'] < 0).sum()), 'nan_frac_core': float(np.isnan(out['precip']).mean())},
-            'confidence': round(conf, 3), 'neighbourhood_km': round(P['neighbourhood_km'], 1),
-            'nowcast_weight': round(wn, 3), 'ensemble_members': len(members) if members else 1,
-            'ukv_environment': bool(E), 'calibrated': cal_t})
-        log(f'hyper T+{lead / 60:4.1f} h  nowcast w={wn:.2f}  ukv={bool(E)}  pmax={out["p_thunder"].max():.2f}')
+                       'negative_precip': int((rain < 0).sum()), 'nan_frac_core': float(np.isnan(rain).mean())},
+            'env_lead': min(AIR, key=lambda a: abs(a - lead)), 'confidence': F.trust(lead),
+            'neighbourhood_km': C.EVENTS['p_thunder']['km'], 'window_min': C.EVENTS['p_thunder']['min'], 'nowcast_weight': round(d['share'], 3),
+            'ukv_runs': len(d['runs']), 'ukv_environment': bool(E), 'calibrated': 'fitted to radar and lightning' + (', then the nightly curve' if used else '')})
+        writer.packed(lead, 'reel', reel.pack(rain, snow, flow[1] * ms, flow[0] * ms), 'reel')
+        if n == 0:                                                       # the radar before it, in the first frame's folder
+            seen = []
+            for m in SEEN:
+                p = past[-1 - m // 15]
+                if np.isfinite(p).any():
+                    writer.packed(0, f'seen_{m}', reel.pack(np.nan_to_num(p), snow, F.dx_ * ms, F.dy * ms), 'reel')
+                    seen.append({'lead_min': -m, 'valid': (init - timedelta(minutes=m)).isoformat(), 'field': f'seen_{m}'})
+            writer.manifest['seen'] = seen
+        if n + 1 < len(LEADS):
+            rain, d, first = nxt, d_nxt, flow
+        if not whole:
+            log(f'hyper: no UKV rain after T+{lead / 60:.2f} h, the forecast ends there')
+            writer.manifest['horizon_h'] = lead // 60
+            break
+        if lead % 60 == 0:
+            log(f"hyper T+{lead / 60:4.1f} h  radar's part {writer.manifest['frames'][-1]['nowcast_weight']:.2f}  UKV runs {len(d['runs'])}  storm {out['p_thunder'].max():.2f}  ({time.time() - t0:.0f} s)")
+    writer.manifest['snow_max'] = round(snow_max, 2)
     store.set_status('hyper', state='validating', run_id=rid)
     fr = writer.manifest['frames']
-    leads = [f['lead_min'] for f in fr]
     checks = [
-        {'name': 'frames', 'ok': leads == list(range(0, 24 * 60 + 1, 30)), 'detail': f'{len(leads)} frames (49 expected)'},
+        {'name': 'frames', 'ok': [f['lead_min'] for f in fr] == list(LEADS[:len(fr)]) and fr[-1]['lead_min'] >= 360, 'detail': f'{len(fr)} frames ({len(LEADS)} expected)'},
         {'name': 'grid', 'ok': grid.dx == 1500.0, 'detail': f'dx={grid.dx}'},
-        {'name': 'ukv_environment', 'ok': True,
-         'detail': f"{sum(1 for f in fr if f.get('ukv_environment'))}/{len(fr)} frames with UKV environment"},
-        {'name': 'bounded', 'ok': all(f['checks']['prob_out_of_range'] == 0 and f['checks']['negative_precip'] == 0 for f in fr), 'detail': 'p in [0,1], rain >= 0'},
-        {'name': 'fresh_obs', 'ok': age_min <= HYPER['max_obs_age_min'], 'detail': f'radar {age_min:.0f} min old'},
+        {'name': 'ukv_runs', 'ok': True, 'detail': f'{len(uk.runs)} of 4 UKV runs, {uk.missing} files missing'},
+        {'name': 'ukv_environment', 'ok': True, 'detail': f"{sum(1 for f in fr if f.get('ukv_environment'))}/{len(fr)} frames with UKV environment"},
+        {'name': 'bounded', 'ok': all(f['checks']['prob_out_of_range'] == 0 and f['checks']['negative_precip'] == 0 and f['checks']['nan_frac_core'] == 0 for f in fr),
+         'detail': 'p in [0,1], rain >= 0 and everywhere'},
+        {'name': 'fresh_obs', 'ok': analysis['radar_age_min'] <= HYPER['max_obs_age_min'], 'detail': f"radar {analysis['radar_age_min']:.0f} min old"},
     ]
     writer.manifest['validation'] = checks
     writer.manifest['runtime_s'] = round(time.time() - t0)
@@ -205,7 +227,7 @@ def run(init=None):
         writer.abandon('; '.join(c['detail'] for c in checks if not c['ok']))
         store.set_status('hyper', state='failed', run_id=rid, detail=checks)
         return None
-    status = 'published' if lt_ok and env.run else 'degraded'
+    status = 'published' if lt_ok and env.run and uk.runs and len(fr) == len(LEADS) else 'degraded'
     p = writer.publish(status)
     store.set_status('hyper', state=status, run_id=rid, last_published=rid)
     store.prune('hyper', keep=48)
@@ -214,7 +236,7 @@ def run(init=None):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('--init')
+    ap.add_argument('--init', help='start from the newest radar at this London time (default: now)')
     a = ap.parse_args()
     init = datetime.fromisoformat(a.init).replace(tzinfo=ZoneInfo('Europe/London')).astimezone(timezone.utc) if a.init else None
     try:

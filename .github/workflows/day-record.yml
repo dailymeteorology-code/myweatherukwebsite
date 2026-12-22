@@ -1,0 +1,69 @@
+# The day record: every UK day's highest and lowest temperature and its rain, at 2 km, from 1 January 2025 on, for
+# "This month" and "This year" on Location Weather and the Climate Graph in the Graphic Studio (tools/dayrecord).
+#
+# The plan step asks the release `day-record` which months still lack days: all of them the first time (a job a month,
+# five at a time), after that only the month we are in, once a day. GitHub fires this repository's cron irregularly, so
+# there are several a day; a run that finds nothing to do ends at once. The site mirrors the release (server/dayRecord.js)
+# and fills in the last day or two from its own observed archive.
+name: Day record
+
+on:
+  schedule:
+    - cron: '23 3,5,8,12 * * *'
+  push:
+    branches: [main]
+    paths: ['tools/dayrecord/**', '.github/workflows/day-record.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: { group: day-record, cancel-in-progress: false }
+
+env:
+  PYTHONPATH: tools/dayrecord:tools/tcm-nova:tools/modeldata
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  MODELDATA_DIR: /tmp/dayrecord/modeldata
+  MDATA_GRID: uk
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      months: ${{ steps.plan.outputs.months }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/frost-setup
+      - id: plan
+        run: python tools/dayrecord/plan.py "$GH_REPO" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.cells != ''
+        run: |
+          gh release view day-record > /dev/null 2>&1 || gh release create day-record --title "Day record" \
+            --notes "Every UK day's highest and lowest temperature and its rain at 2 km, from 1 January 2025. One asset per month."
+          python tools/dayrecord/build.py --cells --out /tmp/dayrecord/out
+          gh release upload day-record /tmp/dayrecord/out/cells.bin.gz --clobber
+
+  month:
+    needs: plan
+    if: needs.plan.outputs.months != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        month: ${{ fromJSON(needs.plan.outputs.months) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/frost-setup
+      - name: The days already made
+        run: |
+          mkdir -p /tmp/dayrecord/have
+          gh release download day-record -p "days-${{ matrix.month }}.bin.gz" -D /tmp/dayrecord/have || echo "none yet"
+      - run: python tools/dayrecord/build.py --month ${{ matrix.month }} --have /tmp/dayrecord/have/days-${{ matrix.month }}.bin.gz --out /tmp/dayrecord/out --workers 4
+      - name: Publish
+        run: |
+          f=/tmp/dayrecord/out/days-${{ matrix.month }}
+          if [ -f "$f.bin.gz" ]; then gh release upload day-record "$f.bin.gz#$(cat "$f.label")" --clobber; fi

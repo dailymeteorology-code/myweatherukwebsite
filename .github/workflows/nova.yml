@@ -9,14 +9,16 @@
 #   main       03/09/15/21 UK time   TCM Main Run on the TCM V5 engine, 3-hourly to 4 days.
 #                                    17 jobs side by side, two lead times each; the one-lead
 #                                    job then gathers the others as they finish and publishes.
+#   europe     the same four times   TCM NOVA Europe on 10 km (nova/europe/), after the UK's run is out:
+#                                    6 jobs side by side, then one that puts them together and publishes.
 #   ukv-env    each new UKV cycle    Hyper-Short's UKV half (TCM V5 on UKV), computed as soon
 #                                    as the cycle reaches AWS, 6 jobs side by side.
-#   hyper      every hour            TCM Hyper-Short (radar + lightning nowcast + UKV/V5),
-#                                    then the UK & Ireland lightning archive.
+#   hyper      each radar picture    TCM Hyper-Short (radar + lightning + the latest UKV) from every new picture
+#                                    (15 minutes apart), then the UK & Ireland lightning archive.
 #   learning   00:20 UK time         verify yesterday, retrain weights + calibration + NOVA-AI
 #   train      on demand             historical training, one parallel job per day
 #
-# Results are GitHub Release assets (nova-main, nova-hyper, nova-ukvenv, nova-state,
+# Results are GitHub Release assets (nova-main, nova-europe, nova-hyper, nova-ukvenv, nova-state,
 # nova-lightning); the self-hosted site mirrors them. All inputs are public open data.
 name: TCM NOVA
 
@@ -28,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: 'auto | main | hyper | ukv_env | learning | train'
+        description: 'auto | main | europe | hyper | ukv_env | learning | train'
         required: true
         default: auto
       train_start: { description: 'train: first day (YYYY-MM-DD)', required: false, default: '2026-06-01' }
@@ -69,6 +71,9 @@ jobs:
       main_init: ${{ steps.r.outputs.main_init }}
       main_chunks: ${{ steps.r.outputs.main_chunks }}
       main_publisher: ${{ steps.r.outputs.main_publisher }}
+      europe: ${{ steps.r.outputs.europe }}
+      europe_init: ${{ steps.r.outputs.europe_init }}
+      europe_chunks: ${{ steps.r.outputs.europe_chunks }}
       hyper: ${{ steps.r.outputs.hyper }}
       ukv_env: ${{ steps.r.outputs.ukv_env }}
       ukv_env_cycle: ${{ steps.r.outputs.ukv_env_cycle }}
@@ -147,12 +152,12 @@ jobs:
             gh release download nova-state -R "$GITHUB_REPOSITORY" -D "$NOVA_DATA" -p '*.json'
             touch "$NOVA_PREFETCH" ) > /tmp/nova/prefetch.log 2>&1 &
       - uses: ./.github/actions/nova-setup
-      # ICON-EU-EPS icosahedral cells -> the 2 km grid (otherwise rebuilt from DWD's grid
+      # The three DWD models' triangles -> the 2 km grid (otherwise made again from DWD's grid
       # files inside every chunk's first download)
       - uses: actions/cache@v4
         with:
-          path: /tmp/nova/cache/icon_eu_eps_map_gb_v5laea2km.npz
-          key: nova-iconeps-map-gb_v5laea2km-v1
+          path: /tmp/nova/cache/dwd_*_gb_v5laea2km_*.npz
+          key: nova-dwd-maps-gb_v5laea2km-v1
       - name: TCM V5 frames T+${{ matrix.leads }}
         run: python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --leads "${{ matrix.leads }}" --chunk
       - uses: actions/upload-artifact@v4
@@ -195,6 +200,54 @@ jobs:
       - if: steps.done.outputs.published != 'true'
         run: python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --assemble && python -m nova.cloud publish main
 
+  # ── TCM NOVA Europe (nova/europe/): the whole continent at 10 km ────────────
+  europe-chunk:
+    needs: route
+    if: needs.route.outputs.europe == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        leads: ${{ fromJSON(needs.route.outputs.europe_chunks) }}
+    env:
+      NUMBA_CACHE_DIR: /tmp/numba-europe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nova-setup
+      - run: |
+          mkdir -p "$NOVA_DATA" "$NOVA_CACHE"
+          gh release download nova-static -R "$GITHUB_REPOSITORY" -D "$NOVA_CACHE" -p 'pseudoadiabat_*.npy' || true
+      - uses: actions/cache@v4             # DWD's triangles -> the 10 km map
+        with:
+          path: /tmp/nova/cache/dwd_*_eu10km_*.npz
+          key: nova-dwd-maps-eu10km-v1
+      - uses: actions/cache@v4             # its own compiled kernel, apart from the UK engine's
+        with:
+          path: /tmp/numba-europe
+          key: nova-europe-kernel-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/europe/ingredients.py', 'tools/tcm-nova/requirements.txt') }}
+      - name: Europe T+${{ matrix.leads }}
+        run: python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --leads "${{ matrix.leads }}" --chunk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: europe-chunk-${{ strategy.job-index }}
+          path: /tmp/nova/data/europe/
+          retention-days: 2
+          compression-level: 0
+
+  europe-publish:
+    needs: [route, europe-chunk]
+    if: always() && needs.route.outputs.europe == 'true' && needs.europe-chunk.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency: { group: nova-europe-publish, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nova-setup
+      - uses: actions/download-artifact@v4
+        with: { pattern: europe-chunk-*, merge-multiple: true, path: /tmp/nova/data/europe/ }
+      - run: python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --assemble && python -m nova.cloud publish europe
+
   # ── Hyper-Short's UKV environment (TCM V5 on UKV), per new UKV cycle ────────
   ukv-env:
     needs: route
@@ -232,16 +285,22 @@ jobs:
         with: { pattern: ukv-env-*, merge-multiple: true, path: /tmp/nova/cache/ukvenv/ }
       - run: pip install -q numpy && python -m nova.cloud publish-ukvenv "${{ needs.route.outputs.ukv_env_cycle }}"
 
-  # ── Hyper-Short, hourly ─────────────────────────────────────────────────────
+  # ── Hyper-Short, for each new radar picture ─────────────────────────────────
   hyper:
     needs: route
     if: needs.route.outputs.hyper == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency: { group: nova-hyper, cancel-in-progress: false }
+    env:
+      NUMBA_CACHE_DIR: /tmp/numba-hyper            # its own compiled kernels: a saved cache holds only what the job that saved it had compiled
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/nova-setup
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/numba-hyper
+          key: nova-hyper-kernel-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/hyper/*.py', 'tools/tcm-nova/requirements.txt') }}
       - run: python -m nova.cloud fetch-static
       - run: python -m nova.cloud fetch-state
       - run: python -m nova.cloud fetch-ukvenv
