@@ -17,6 +17,7 @@ on:
   schedule:
     - cron: '17,47 * * * *'
   push:
+    branches: [main]                 # a version tag would start it with that tag's code
     paths: ['tools/tcm-frost/**', '.github/workflows/frost.yml', '.github/actions/frost-setup/**']
   workflow_dispatch:
     inputs:

@@ -12,7 +12,7 @@ on:
     - cron: '23 3,5,8,12 * * *'
   push:
     branches: [main]
-    paths: ['tools/dayrecord/**', '.github/workflows/day-record.yml']
+    paths: ['tools/dayrecord/**', '.github/workflows/day-record.yml', 'tools/tcm-frost/requirements.txt']
   workflow_dispatch:
 
 permissions:

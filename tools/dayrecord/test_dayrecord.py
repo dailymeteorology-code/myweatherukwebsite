@@ -102,6 +102,38 @@ def test_the_plan_asks_only_for_what_is_missing():
     assert P.due([], datetime(2025, 3, 1, 2, tzinfo=UTC)) == ['2025-02', '2025-01']
 
 
+BARE = """
+import importlib.abc, importlib.metadata as M, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+norm = lambda s: re.sub('[-_.]+', '-', re.match('[A-Za-z0-9._-]+', s.strip()).group(0)).lower()
+have, todo = {'tzdata'}, [norm(l) for l in open(root / 'tools/tcm-frost/requirements.txt') if l.strip() and l[0] != '#']   # (Linux has its own time zones)
+while todo:                                            # and whatever those packages bring along
+    p = todo.pop()
+    if p not in have:
+        have.add(p)
+        try:
+            todo += [norm(r) for r in M.requires(p) or [] if 'extra ==' not in r]
+        except M.PackageNotFoundError:
+            pass
+owner = {m: {norm(d) for d in ds} for m, ds in M.packages_distributions().items()}
+class Only(importlib.abc.MetaPathFinder):
+    def find_spec(self, mod, path=None, target=None):
+        if '.' not in mod and mod in owner and not owner[mod] & have:
+            raise ModuleNotFoundError(f'{mod} is not in requirements.txt')
+sys.meta_path.insert(0, Only())
+for p in ('dayrecord', 'tcm-nova', 'modeldata', 'tcm-frost'):
+    sys.path.insert(0, str(root / 'tools' / p))
+import build, plan, mdata.common, mdata.live, mdata.now, netCDF4, scipy.ndimage
+"""
+
+
+def test_only_the_packages_github_installs():
+    """The jobs on GitHub have the packages of tcm-frost/requirements.txt and no others (their first run lacked Pillow)."""
+    import subprocess
+    r = subprocess.run([sys.executable, '-c', BARE, str(Path(__file__).resolve().parents[2])], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-800:]
+
+
 if __name__ == '__main__':
     n = 0
     for k, f in list(globals().items()):

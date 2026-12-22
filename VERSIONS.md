@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.000 | 2026-12-22 | Update | — | TCM NOVA for all of Europe, a new Hyper-Short, lightning on the storm maps, This month and This year | Europe and winter storms |
+| 1.12.001 | 2026-12-22 | Patch | — | The day record gets the package it lacked on GitHub, and version tags no longer start old code there | Europe and winter storms |
+| 1.12.000 | 2026-12-22 | Update | b770e11 | TCM NOVA for all of Europe, a new Hyper-Short, lightning on the storm maps, This month and This year | Europe and winter storms |
 | 1.11.001 | 2026-12-22 | Patch | 240d633 | TCM NOVA runs keep all their hours when GitHub's package servers fail, and a run with gaps is made again by itself | TCM NOVA storm model upgrade |
 | 1.11.000 | 2026-12-22 | Update | 3c058a5 | TCM NOVA rebuilt for weak and winter storms, MWUK FROST beside it on TCM & MWUK, a forecast confidence index, the Day Ahead and confidence graphics, better weather patterns | TCM NOVA storm model upgrade |
 | 1.10.002 | 2026-12-12 | Patch | a06d55b | Storm chase: a more natural voice (best voice on the device, UK sat-nav wording in miles and yards, a voice picker), the navigation tucked into a menu behind an arrow with the trip bar sliding up, up to 3 routes to choose from, the route coloured by traffic, and a close-up tilted heading-up camera that changes by itself for motorways, junctions (with a junction card and lanes) and queues, with a Re-centre button | 12 Dec 2026 |

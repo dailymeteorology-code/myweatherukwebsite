@@ -14,6 +14,7 @@ on:
   # and on any change to this file (as nova.yml), and from TCM NOVA's route job, which runs far more often: GitHub
   # fired none of these every-20-minute triggers between 11:41 and 19:30 UTC on 17 Nov 2026
   push:
+    branches: [main]                 # a version tag would start it with that tag's code
     paths: ['.github/workflows/tcm-v3.yml']
   workflow_dispatch: {}
 

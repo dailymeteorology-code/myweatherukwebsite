@@ -26,6 +26,7 @@ on:
   schedule:
     - cron: '3,13,23,33,43,53 * * * *'
   push:
+    branches: [main]                 # a version tag would start it with that tag's code
     paths: ['tools/tcm-nova/TRAIN_REQUEST.json', '.github/workflows/nova.yml']
   workflow_dispatch:
     inputs:

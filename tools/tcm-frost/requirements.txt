@@ -5,3 +5,5 @@ eccodes==2.48.0
 eccodeslib==2.50.0.34; sys_platform == "linux"
 netCDF4>=1.7
 h5py>=3.11
+numba>=0.60
+pillow>=10
