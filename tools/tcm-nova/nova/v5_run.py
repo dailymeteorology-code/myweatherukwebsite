@@ -312,10 +312,10 @@ def finish(product, init, horizon_h, stride, d: Path, frames, cycles, t0, extra=
         store._write_json(d / 'manifest.json', man)
         store.set_status(product, state='failed', run_id=rid)
         return None
-    n_expected = horizon_h // step + 1
+    n_expected = man['frames_expected'] = horizon_h // step + 1
     status = 'published' if len(frames) >= n_expected - 1 else 'degraded'
     if status == 'degraded':
-        man['degraded_because'] = [f'{len(frames)} of {n_expected} frames produced']
+        man['degraded_because'] = [f'{len(frames)} of {n_expected} maps made']
     w = store.RunWriter.__new__(store.RunWriter)
     w.product, w.id, w.root, w.dir, w.final, w.manifest = product, rid, store.DATA / product, d, store.DATA / product / rid, man
     path = w.publish(status)

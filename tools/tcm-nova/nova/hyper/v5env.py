@@ -34,6 +34,12 @@ FIELDS_OUT = ('p_thunder', 'p_lightning', 'p_hail', 'p_hail_sig', 'p_wind_damagi
               'srh_0_3km', 'pbl_height', 't2', 'td2', 'u10', 'v10', 'precip', 'flash_density', 'gust_max',
               'steer_u', 'steer_v', 'p_lowcape', 'sherb', 't500')
 SHARES = {'flash': 'n3_flash', 'hail': 'n3_hail'}            # not on the V5 grid: never remapped
+ENGINE = 'engine'                                             # which engine made the file (route_ci.UKV_ENV_ENGINE)
+
+
+def engine():
+    from route_ci import UKV_ENV_ENGINE
+    return UKV_ENV_ENGINE
 
 
 def path(cycle, vt):
@@ -66,7 +72,7 @@ def compute(cycle, vt):
             keep[name] = a.astype(np.float32)
     p = path(cycle, vt)
     p.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(p, **keep)
+    np.savez_compressed(p, **keep, **{ENGINE: np.array(engine())})
     return keep
 
 
@@ -74,7 +80,9 @@ def load(cycle, vt, compute_missing=True):
     p = path(cycle, vt)
     if p.exists():
         z = np.load(p)
-        return {k: z[k] for k in z.files}
+        if ENGINE in z.files and str(z[ENGINE]) == engine():
+            return {k: z[k] for k in z.files if k != ENGINE}
+        log(f'hyper: UKV hour {vt:%d %HZ} was made by another engine: not used')
     return compute(cycle, vt) if compute_missing else None
 
 

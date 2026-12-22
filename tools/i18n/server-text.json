@@ -96,6 +96,7 @@
   "A moderate risk of snow {0}: a {1} chance of 1 cm or more{2}.", "Highest in the next {0} days: high, {1}.",
   "Highest in the next {0} days: high on high ground, {1}.", "{0}: high snow risk somewhere", "A high risk of snow {0}: a {1} chance of 1 cm or more{2}.",
   "Highest in the next {0} days: severe, {1}.", "Highest in the next {0} days: severe on high ground, {1}.", "{0}: severe snow risk somewhere",
-  "A severe risk of snow {0}: a {1} chance of 1 cm or more{2}."
+  "A severe risk of snow {0}: a {1} chance of 1 cm or more{2}.",
+  "{0} MAPS MISSING", "{0} of {1} maps made"
  ]
 }

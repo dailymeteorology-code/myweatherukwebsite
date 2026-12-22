@@ -274,7 +274,7 @@ export default function TCMFrost() {
                 <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
                   <h3 style={{ margin: '0 0 6px', color: T.text, fontWeight: 800 }}>Run status</h3>
                   <div style={{ color: T.text, fontSize: '0.9rem', fontWeight: 800 }}>{runLine(run.run, onLatest)}</div>
-                  <div>Finished at {runWhen(run.created)} · {run.members} forecasts · {run.leads.length} times, to ten days ahead · {run.engine}</div>
+                  <div>Finished at {runWhen(run.created)} · {run.members} forecasts · {run.leads.length} times, to ten days ahead · {String(run.engine || '').replace('tcm-frost-', 'MWUK FROST ')}</div>
                   {(run.sources || []).some((s) => s.problems) && <div>With gaps: {run.sources.filter((s) => s.problems).map((s) => s.label).join(', ')}</div>}
                   <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}`, fontSize: '0.72rem', color: T.faint }}>
                     {nextRun > Date.now() ? `Next run due about ${runWhen(nextRun)}, UK time` : 'The next run is being made'}

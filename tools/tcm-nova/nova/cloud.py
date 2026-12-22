@@ -110,11 +110,36 @@ def ensure_main_inputs(wait_s=90):
         fetch_state(light=True)
 
 
+def attempt(tag, note, same):
+    """(which attempt at this work `note` is, the note published by the one before it or None). A run published with
+    gaps is made again by the route job (route_ci.unfinished), which reads the count."""
+    tmp = DATA / '_published'
+    before = {}
+    if download(tag, 'latest.json', tmp):
+        try:
+            before = json.loads((tmp / 'latest.json').read_text())
+        except Exception:
+            pass
+    if not before or any(before.get(k) != note.get(k) for k in same):
+        return 1, None
+    return before.get('tries', 1) + 1, before
+
+
 def publish(product):
     tag = f'nova-{product}'
     ensure_release(tag, f'TCM NOVA {product} runs')
     have = {a['name'] for a in assets(tag)}
     runs = sorted(p for p in (DATA / product).glob(f'{product}-*') if p.is_dir() and not p.name.endswith('.partial'))
+    latest = DATA / product / 'latest.json'
+    if product == 'main' and latest.exists():
+        note = json.loads(latest.read_text())
+        note['tries'], before = attempt(tag, note, ('run_id', 'engine'))
+        if before and before.get('frames') and (note.get('frames') or 0) <= before['frames']:
+            log(f"cloud: attempt {note['tries']} at {note['run_id']} has {note.get('frames')} frames, the published one {before['frames']}: that one stays")
+            latest.write_text(json.dumps({**before, 'tries': note['tries']}, indent=1))
+            upload(tag, latest)
+            return
+        latest.write_text(json.dumps(note, indent=1))
     for rd in runs[-2:]:
         name = f'{rd.name}.tar.gz'
         if name in have and rd != runs[-1]:
@@ -134,7 +159,6 @@ def publish(product):
             upload(tag, stg)
             stg.unlink()
         log(f'cloud: published {name}')
-    latest = DATA / product / 'latest.json'
     if latest.exists():
         upload(tag, latest)
     prune(tag)
@@ -336,14 +360,19 @@ def publish_ukvenv(cycle_iso):
         t.unlink()
     latest = d / 'latest.json'
     from route_ci import UKV_ENV_ENGINE
-    latest.write_text(json.dumps({'cycle': cyc.isoformat(), 'hours': len(files), 'engine': UKV_ENV_ENGINE}))
+    note = {'cycle': cyc.isoformat(), 'engine': UKV_ENV_ENGINE}
+    note['tries'], before = attempt(tag, note, ('cycle', 'engine'))
+    # an earlier attempt's hours are still in the release: between them they may have the lot
+    note['have'] = sorted({f.stem for f in files} | set((before or {}).get('have') or []))
+    note['hours'] = len(note['have'])
+    latest.write_text(json.dumps(note))
     upload(tag, latest)
     keep = sorted({a['name'].split('_')[0] for a in assets(tag) if a['name'].endswith('.npz')})[-2:]
     for a in assets(tag):
         n = a['name']
         if n.endswith('.npz') and n.split('_')[0] not in keep:
             gh('release', 'delete-asset', tag, n, '--yes', check=False)
-    log(f'cloud: published UKV environment {d.name} ({len(files)} hours)')
+    log(f"cloud: published UKV environment {d.name} ({len(files)} hours, {note['hours']} in all)")
 
 
 def fetch_ukvenv():

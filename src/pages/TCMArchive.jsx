@@ -130,7 +130,7 @@ function RunList({ product, setProduct, date, runs, runId, setRunId }) {
               const L = levelOf(r.peak.p_thunder);
               return (
                 <button key={r.run_id} type="button" className={`ar-run${r.run_id === runId ? ' on' : ''}`} onClick={() => setRunId(r.run_id)}>
-                  <span><b>{hhmm(r.init_utc)}</b><small>{r.frames} frames · to T+{r.horizon_h}{r.status === 'degraded' ? ' · degraded' : ''}</small></span>
+                  <span><b>{hhmm(r.init_utc)}</b><small>{r.frames} frames · to T+{r.horizon_h}{r.status === 'degraded' ? ' · with gaps' : ''}</small></span>
                   <span className="vf-chip" style={{ '--k': L ? levelColour(L) : undefined }} title="Peak thunderstorm probability in the run">{L ? L.key : 'none'} · {pct(r.peak.p_thunder)}</span>
                 </button>
               );
@@ -258,7 +258,7 @@ function Viewer({ product, manifest, dark }) {
         <Stat label="Made" value={hhmm(manifest.init_utc)} note={london(manifest.init_utc, { weekday: 'long', day: 'numeric', month: 'long' })} />
         <Stat label="Reaches" value={`T+${manifest.horizon_h} h`} note={`${manifest.frames.length} frames`} />
         <Stat label="Grid" value={`${(manifest.resolution_m || manifest.grid.dx_m) / 1000} km`} note={manifest.grid.name} />
-        <Stat label="Engine" value={manifest.engine_version || '—'} note={manifest.status === 'degraded' ? 'published degraded' : 'published'} />
+        <Stat label="Engine" value={manifest.engine_version || '—'} note={manifest.status === 'degraded' ? 'published with gaps' : 'published'} />
       </div>
       <div className="vf-body" style={{ paddingTop: 0 }}>
         <div className="vf-legend">

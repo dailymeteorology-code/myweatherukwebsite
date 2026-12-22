@@ -281,3 +281,124 @@ def test_learning_waits_for_enough_days(tmp_path, monkeypatch):
     NL = _world(tmp_path, monkeypatch, shift=-1.0, days=6)
     r = NL.refit()
     assert not r['applied'] and 'needs' in r['why_not_applied']
+
+
+# ── runs published with gaps (GitHub jobs lost) ─────────────────────────────
+
+def _route(monkeypatch, main=None, env=None):
+    """What the route would start at 15:40 on 22 Dec 2026, given the published notes."""
+    import route_ci as R
+    from datetime import datetime, timezone
+    whole = {'nova-main': {'run_id': 'main-20261222T1500Z', 'status': 'published', 'engine': R.MAIN_ENGINE, 'frames': 33, 'expected': 33, 'tries': 1},
+             'nova-ukvenv': {'cycle': '2026-12-22T12:00:00+00:00', 'engine': R.UKV_ENV_ENGINE, 'hours': R.ENV_HOURS, 'tries': 1},
+             'nova-hyper': {'run_id': 'hyper-20261222T1500Z'}, 'nova-state': {'day': '2026-12-21'}}
+    whole['nova-main'].update(main or {})
+    whole['nova-ukvenv'].update(env or {})
+    notes = {t: {k: v for k, v in n.items() if v is not None} for t, n in whole.items()}
+    monkeypatch.setattr(R, 'latest', lambda tag: notes[tag])
+    monkeypatch.setattr(R, 'latest_ukv_cycle', lambda now, reach_h=27: datetime(2026, 12, 22, 12, tzinfo=timezone.utc))
+    monkeypatch.setattr(R, 'in_progress', lambda prefix: False)
+    out = R.decide(datetime(2026, 12, 22, 15, 40, tzinfo=timezone.utc))
+    return out['main'], out['ukv_env'], out['hyper'], out['learning']
+
+
+def test_route_leaves_finished_work_alone(monkeypatch):
+    assert _route(monkeypatch) == ('false', 'false', 'false', 'false')
+
+
+def test_route_makes_a_run_with_gaps_again_but_not_for_ever(monkeypatch):
+    assert _route(monkeypatch, main={'frames': 29, 'status': 'degraded'})[0] == 'true'
+    assert _route(monkeypatch, main={'frames': 32})[0] == 'true'                          # one time missing: published, still redone
+    assert _route(monkeypatch, main={'frames': 29, 'status': 'degraded', 'tries': 2})[0] == 'true'
+    assert _route(monkeypatch, main={'frames': 29, 'status': 'degraded', 'tries': 3})[0] == 'false'
+    # a note from before the count was kept: its status tells
+    assert _route(monkeypatch, main={'frames': None, 'expected': None, 'tries': None, 'status': 'degraded'})[0] == 'true'
+    assert _route(monkeypatch, main={'frames': None, 'expected': None, 'tries': None})[0] == 'false'
+
+
+def test_route_does_the_same_for_the_ukv_half(monkeypatch):
+    assert _route(monkeypatch, env={'hours': 23, 'tries': None})[1] == 'true'
+    assert _route(monkeypatch, env={'hours': 23, 'tries': 3})[1] == 'false'
+    assert _route(monkeypatch, env={'engine': 'nova3'})[1] == 'true'                      # another engine's: the whole cycle again
+
+
+def _cloud(monkeypatch, tmp_path, published):
+    """nova.cloud with a pretend GitHub: what is published, and what gets uploaded."""
+    import json
+    from nova import cloud
+    sent = []
+    monkeypatch.setattr(cloud, 'DATA', tmp_path)
+    monkeypatch.setattr(cloud, 'CACHE', tmp_path / 'cache')
+    monkeypatch.setattr(cloud, 'ensure_release', lambda *a: None)
+    monkeypatch.setattr(cloud, 'assets', lambda tag: [])
+    monkeypatch.setattr(cloud, 'prune', lambda tag: None)
+
+    def download(tag, pattern, dest):
+        if published is None or pattern != 'latest.json':
+            return False
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / 'latest.json').write_text(json.dumps(published))
+        return True
+    monkeypatch.setattr(cloud, 'download', download)
+    monkeypatch.setattr(cloud, 'upload', lambda tag, *files, required=True: sent.extend((f.name, f.read_text() if f.suffix == '.json' else None) for f in files))
+    return cloud, sent
+
+
+def _main_run(tmp_path, frames, engine='e2'):
+    import json
+    rd = tmp_path / 'main' / 'main-20261222T1500Z'
+    rd.mkdir(parents=True, exist_ok=True)
+    (rd / 'manifest.json').write_text('{}')
+    (tmp_path / 'main' / 'latest.json').write_text(json.dumps({'run_id': rd.name, 'status': 'published', 'engine': engine, 'frames': frames, 'expected': 33}))
+
+
+@pytest.mark.parametrize('before, frames, up, tries', [
+    (None, 33, True, 1),                                                                  # the first run there is
+    ({'run_id': 'main-20261222T0900Z', 'engine': 'e2', 'frames': 33}, 29, True, 1),       # a new cycle, gaps or not
+    ({'run_id': 'main-20261222T1500Z', 'engine': 'e1', 'frames': 33}, 29, True, 1),       # the same cycle on a new engine
+    ({'run_id': 'main-20261222T1500Z', 'engine': 'e2', 'frames': 29, 'tries': 1}, 33, True, 2),    # the gaps are filled
+    ({'run_id': 'main-20261222T1500Z', 'engine': 'e2', 'frames': 29, 'tries': 1}, 27, False, 2),   # a poorer attempt
+    ({'run_id': 'main-20261222T1500Z', 'engine': 'e2', 'frames': 29, 'tries': 2}, 29, False, 3),   # no better: the last attempt
+    ({'run_id': 'main-20261222T1500Z', 'engine': 'e2', 'status': 'degraded'}, 31, True, 2),        # a note without the count
+])
+def test_a_poorer_attempt_never_replaces_a_fuller_run(monkeypatch, tmp_path, before, frames, up, tries):
+    import json
+    cloud, sent = _cloud(monkeypatch, tmp_path, before)
+    _main_run(tmp_path, frames)
+    cloud.publish('main')
+    names = [n for n, _ in sent]
+    assert ('main-20261222T1500Z.tar.gz' in names) == up
+    note = json.loads(dict(sent)['latest.json'])
+    assert note['tries'] == tries and names[-1] == 'latest.json'
+    assert note.get('frames') == (frames if up else before['frames'])
+
+
+def test_the_ukv_half_counts_the_hours_of_every_attempt(monkeypatch, tmp_path):
+    import json
+    import route_ci as R
+    had = [f'20261222T{h:02d}00Z' for h in (15, 16, 17)]
+    cloud, sent = _cloud(monkeypatch, tmp_path, {'cycle': '2026-12-22T09:00:00+00:00', 'engine': R.UKV_ENV_ENGINE, 'hours': 3, 'have': had, 'tries': 1})
+    d = tmp_path / 'cache' / 'ukvenv' / '20261222T0900Z'
+    d.mkdir(parents=True)
+    for h in (17, 18):
+        (d / f'20261222T{h}00Z.npz').write_bytes(b'x')
+    cloud.publish_ukvenv('2026-12-22T09:00:00+00:00')
+    note = json.loads(dict(sent)['latest.json'])
+    assert note['hours'] == 4 and note['tries'] == 2 and note['have'] == had + ['20261222T1800Z']
+
+
+def test_an_hour_made_by_another_engine_is_not_used(monkeypatch, tmp_path):
+    from datetime import datetime, timezone
+    from nova.hyper import v5env
+    monkeypatch.setattr(v5env, 'CACHE', tmp_path)
+    cyc, vt = datetime(2026, 12, 22, 9, tzinfo=timezone.utc), datetime(2026, 12, 22, 19, tzinfo=timezone.utc)
+    p = v5env.path(cyc, vt)
+    p.parent.mkdir(parents=True)
+    a = np.ones((2, 2), np.float32)
+    np.savez_compressed(p, p_thunder=a, engine=np.array(v5env.engine()))
+    got = v5env.load(cyc, vt, compute_missing=False)
+    assert list(got) == ['p_thunder'] and (got['p_thunder'] == 1).all()
+    np.savez_compressed(p, p_thunder=a, engine=np.array('nova2'))
+    assert v5env.load(cyc, vt, compute_missing=False) is None
+    np.savez_compressed(p, p_thunder=a)                                                   # from before files said so
+    assert v5env.load(cyc, vt, compute_missing=False) is None

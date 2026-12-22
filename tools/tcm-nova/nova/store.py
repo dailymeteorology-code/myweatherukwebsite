@@ -112,7 +112,9 @@ class RunWriter:
         os.replace(self.dir, self.final)
         if status in ('published', 'degraded'):
             _write_json(self.root / 'latest.json', {'run_id': self.id, 'status': status, 'init': self.manifest['init_utc'],
-                                                    'engine': self.manifest.get('engine_version')})
+                                                    'engine': self.manifest.get('engine_version'),
+                                                    'frames': len(self.manifest.get('frames') or []),
+                                                    'expected': self.manifest.get('frames_expected')})
         return self.final
 
     def abandon(self, reason):

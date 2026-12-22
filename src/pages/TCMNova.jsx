@@ -770,7 +770,7 @@ function NovaModel({ region }) {
 
   return (
     <div style={{ minHeight: '100vh', background: T.bg, color: T.text, fontFamily: 'inherit' }}>
-      <HeaderBar icon={CloudLightning} title="TCM NOVA" status={manifest ? manifest.status.toUpperCase() : 'NO RUN'} good={manifest?.status === 'published'} sub="MYWEATHERUK · THUNDERSTORM MODEL">
+      <HeaderBar icon={CloudLightning} title="TCM NOVA" status={runWord(manifest)} good={manifest?.status === 'published'} sub="MYWEATHERUK · THUNDERSTORM MODEL">
         {/* product selector */}
         <div role="tablist" aria-label="Forecast product" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
           {Object.entries(PRODUCTS).map(([k, v]) => (
@@ -1104,6 +1104,14 @@ function Overview({ manifest, frame, product }) {
   );
 }
 
+/** The word beside the model's name. A run that lost some of its maps says how many, in plain words. */
+function runWord(m) {
+  if (!m) return 'NO RUN';
+  if (m.status !== 'degraded') return m.status.toUpperCase();
+  const lost = (m.frames_expected || (m.product === 'main' ? m.horizon_h / 3 + 1 : 0)) - m.frames.length;
+  return lost > 1 ? `${lost} MAPS MISSING` : 'MAPS MISSING';
+}
+
 function StatusPanel({ manifest, status, latest }) {
   return (
     <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
@@ -1111,7 +1119,7 @@ function StatusPanel({ manifest, status, latest }) {
       {manifest && (
         <>
           <div style={{ color: T.text, fontSize: '0.9rem', fontWeight: 800 }}>{runLine(manifest.init_utc, latest)}</div>
-          <div>{manifest.run_id} · {manifest.status} · {manifest.frames.length} frames{manifest.runtime_s ? ` · made in ${Math.round(manifest.runtime_s / 60)} min` : ''}</div>
+          <div>{manifest.run_id} · {manifest.status === 'degraded' ? 'with gaps' : manifest.status} · {manifest.frames.length} frames{manifest.runtime_s >= 60 ? ` · made in ${Math.round(manifest.runtime_s / 60)} min` : ''}</div>
         </>
       )}
       {/* the run still to come: on a line of its own, after the one on show */}
@@ -1120,10 +1128,11 @@ function StatusPanel({ manifest, status, latest }) {
       </div>
       {manifest && (
         <>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Validation</h4>
-          <ul style={{ marginTop: 0 }}>{(manifest.validation || []).map((c) => <li key={c.name}>{c.ok ? '✔' : '✘'} {c.name}: {c.detail}</li>)}</ul>
+          {manifest.validation?.length > 0 && (
+            <><h4 style={{ color: T.text, marginBottom: 4 }}>Validation</h4><ul style={{ marginTop: 0 }}>{manifest.validation.map((c) => <li key={c.name}>{c.ok ? '✔' : '✘'} {c.name}: {c.detail}</li>)}</ul></>
+          )}
           {manifest.degraded_because?.length > 0 && (
-            <><h4 style={{ color: '#b45309', marginBottom: 4 }}>Degraded because</h4><ul style={{ marginTop: 0 }}>{manifest.degraded_because.map((d) => <li key={d}>{d}</li>)}</ul></>
+            <><h4 style={{ color: '#b45309', marginBottom: 4 }}>What is missing</h4><ul style={{ marginTop: 0 }}>{manifest.degraded_because.map((d) => <li key={d}>{d}</li>)}</ul></>
           )}
         </>
       )}

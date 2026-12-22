@@ -24,12 +24,15 @@ MAIN_CYCLES = (3, 9, 15, 21)                 # UK wall clock
 #: Bump when the Main Run engine changes: the current cycle is then re-run with it.
 MAIN_ENGINE = 'nova-v5-3.0'          # 3.0 (22 Dec 2026): TCM NOVA 3, the thunder chance rebuilt for low CAPE (nova/nova3.py)
 #: The same for the UKV half of Hyper-Short (hyper/v5env.py): the current cycle's files are then made again.
-UKV_ENV_ENGINE = 'nova3'
+UKV_ENV_ENGINE = 'nova3.1'           # 3.1: each hour's file says which engine made it
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17
 UKV_BUCKET = 'https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com'
 HYPER_ENV_HOURS = list(range(0, 13)) + list(range(15, 25, 3))
 ENV_JOBS = 6
+ENV_HOURS = 27                               # the hours of each UKV cycle made for Hyper-Short
+#: Work published with gaps (a job lost on GitHub's side) is made again, up to this many attempts in all.
+TRIES = 3
 
 
 def latest(tag):
@@ -39,6 +42,14 @@ def latest(tag):
             return json.loads(r.read())
     except Exception:
         return {}
+
+
+def unfinished(note, got, want):
+    """True if what is published has gaps and there is an attempt left to fill them. `note` is its latest.json;
+    `got` is None in one written before the count was kept, whose status alone tells."""
+    if got is None:
+        got = 0 if note.get('status') == 'degraded' else want
+    return got < want and note.get('tries', 1) < TRIES
 
 
 def run_init(run_id):
@@ -131,6 +142,8 @@ def decide(now, force=''):
     have = run_init(lm.get('run_id', ''))
     if have is not None and have >= cyc and lm.get('engine') != MAIN_ENGINE:
         have = None                                  # made by an older engine: redo this cycle
+    elif have is not None and have >= cyc and unfinished(lm, lm.get('frames'), lm.get('expected') or len(MAIN_LEADS)):
+        have = None                                  # made with gaps: redo it
     out['main_init'] = cyc.isoformat()
     mc = chunks(MAIN_LEADS, MAIN_JOBS)
     out['main_chunks'] = json.dumps(mc)
@@ -141,13 +154,13 @@ def decide(now, force=''):
     # UKV V5 environment for Hyper-Short: as soon as a newer UKV cycle is on AWS
     ukv = latest_ukv_cycle(now)
     env = latest('nova-ukvenv')
-    env_have = env.get('cycle') if env.get('engine') == UKV_ENV_ENGINE else None
+    env_have = env.get('cycle') if env.get('engine') == UKV_ENV_ENGINE and not unfinished(env, env.get('hours'), ENV_HOURS) else None
     if ukv is not None:
         out['ukv_env_cycle'] = ukv.isoformat()
         hour = now.replace(minute=0, second=0, microsecond=0)
         # every valid hour the next three hourly Hyper-Short runs can ask for (hour .. hour+26)
         first = int((hour - ukv).total_seconds() // 3600)
-        hours = list(range(first, first + 27))   # the cycle reaches first + 27 (checked)
+        hours = list(range(first, first + ENV_HOURS))   # the cycle reaches that far (checked)
         out['ukv_env_chunks'] = json.dumps(chunks(hours, ENV_JOBS))
         if force == 'ukv_env' or (env_have != ukv.isoformat() and not in_progress('ukv-env')):
             out['ukv_env'] = 'true'

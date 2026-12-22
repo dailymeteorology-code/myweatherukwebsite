@@ -180,8 +180,11 @@ jobs:
       - id: done                         # normally the gathering chunk has published already
         run: |
           RID="main-$(date -u -d '${{ needs.route.outputs.main_init }}' +%Y%m%dT%H%MZ)"
-          gh release view nova-main -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > /tmp/assets.txt || true
-          if grep -qx "$RID.tar.gz" /tmp/assets.txt; then echo "published=true" >> "$GITHUB_OUTPUT"; echo "$RID is published"; fi
+          SINCE=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json startedAt --jq .startedAt || true)
+          # latest.json is written last, and also when a poorer second attempt left the first one up
+          AT=$(gh release view nova-main -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name == "latest.json") | .updatedAt' || true)
+          echo "$RID: this run started $SINCE, last published $AT"
+          if [ -n "$SINCE" ] && [[ "$AT" > "$SINCE" ]]; then echo "published=true" >> "$GITHUB_OUTPUT"; echo "published by this run"; fi
       - if: steps.done.outputs.published != 'true'
         uses: actions/checkout@v4
       - if: steps.done.outputs.published != 'true'

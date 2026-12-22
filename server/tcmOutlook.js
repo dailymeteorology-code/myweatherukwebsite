@@ -462,7 +462,9 @@ export function createOutlook({ novaData, dir, log = () => {} }) {
       const stepH = m.step_h || 3, covered = (dd.lead_min || []).length, full = Math.round(24 / stepH);
       const file = readJson(dayFile(date)) || { date, issues: {} };
       if (covered < full / 2) { if (!file.final && Object.keys(file.issues).length) { file.final = true; writeFile(dayFile(date), JSON.stringify(file)); } continue; }
-      if (!force && Object.values(file.issues).some((x) => x.run_id === runId && (!x.run_made || x.run_made === m.published_utc))) continue;
+      /* done from this very run already? One made before issues kept `run_made` counts if it is no older than the run */
+      const fromThis = (x) => x.run_id === runId && (x.run_made ? x.run_made === m.published_utc : !m.published_utc || Date.parse(x.made_utc) >= Date.parse(m.published_utc));
+      if (!force && Object.values(file.issues).some(fromThis)) continue;
       const field = readField(path.join(rd, 'days', date, 'p_thunder.bin'), n);
       if (!field) continue;
       const frames = [];

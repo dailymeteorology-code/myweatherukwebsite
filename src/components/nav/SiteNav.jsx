@@ -60,7 +60,7 @@ export const GROUPS = [
       { label: 'Model Data', path: '/ModelData', icon: Database, blurb: 'Maps from UKV, Met Office Global, ECMWF and GFS, plus live radar and satellite' },
       { label: 'Lightning', path: '/Lightning', icon: CloudLightning, blurb: 'Live strikes worldwide, past days to replay, and AI lightning warnings' },
       { label: 'TCM & MWUK', path: '/TCMOutlooks', also: ['/TCMNova', '/TCMV5', '/TCMFrost'], icon: Zap, blurb: 'Our own models: thunderstorms from TCM NOVA and TCM V3, and snow for the next ten days from MWUK FROST' },
-      { label: 'Weather Patterns', path: '/WeatherPatterns', icon: Layers, blurb: 'The three ways each of the next two weeks could go, with the chance of each' },
+      { label: 'Weather Patterns', path: '/WeatherPatterns', icon: Layers, blurb: 'The pattern most likely for each of the next two weeks, and how sure the forecast is' },
       { label: 'Weather Scenarios', path: '/WeatherScenarios', icon: Radar, blurb: 'A library of the weather the UK can get, month by month and region by region' },
     ],
   },
