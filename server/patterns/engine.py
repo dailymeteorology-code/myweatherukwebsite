@@ -1,6 +1,6 @@
-"""Weather Patterns: the likeliest weather patterns for each of the next two weeks, from ECMWF and GFS blended.
+"""Weather Patterns: the likeliest weather patterns for each of the next two weeks, from the ECMWF's and NOAA's models blended.
 
-Started once a day at 12:00 UK time by server/patterns/index.js (or by an admin from the page):
+Started at 12:00 and 21:30 UK time by server/patterns/index.js (or by an admin from the page):
 
     python engine.py <out-dir> <cache-dir>
 
@@ -8,30 +8,31 @@ Progress goes to stdout as lines of `@progress {json}`. Everything else is writt
     building.json      the issue being made, rewritten as each week is finished, so the page can
                        show week 1 while week 2 is still being worked out
     latest.json        the last finished issue (building.json, renamed when the run completes)
-    issues/<id>.json   the last 30 finished issues
+    issues/<id>.json   the last 60 finished issues
     land.json          the land-sea mask the page draws its maps from (ECMWF, 0.25°)
 
-MODELS: the newest complete 00 or 12 UTC run of each.
-    ECMWF ENS    50 perturbed members, 0.25°    ECMWF open data (Google mirror, AWS fallback)
-    ECMWF HRES   the main run, 0.25°            same place; it reaches 10 days, so week 1 only
-    GFS          the main run, 0.25°            NOAA open data on AWS
-    GEFS         control + 30 members, 0.5°     NOAA open data on AWS
+MODELS: the newest 00 or 12 UTC run whose ECMWF ensemble is complete, and the others' runs nearest to it.
+    ECMWF ENS    50 runs, 0.25°                 ECMWF open data (Google mirror, AWS fallback)
+    AIFS ENS     the ECMWF's AI ensemble, 50    same place
+    GEFS         control + 30 runs, 0.5°        NOAA open data on AWS
+    ECMWF HRES, AIFS and GFS                    their main runs
 Each field is cut out of the global file with an HTTP range request found from the step's index,
 decoded with ecCodes and reduced to one shared 0.5° grid over the Atlantic and Europe, then cached
 on disk so a run that stops halfway can carry on.
 
-THE BLEND: every run gets a weight, so a model counts for its own share however many members it has.
-    week 1   ECMWF ENS 45%, GEFS 28%, ECMWF HRES 15%, GFS 12%
-    week 2   ECMWF ENS 60%, GEFS 34%, GFS 6%
-ECMWF leads because it verifies best in the medium range; the main runs count for less in week 2,
-where a single run has little skill left.
+THE BLEND: every run gets a weight, so a model counts for its own share however many runs it has. The
+shares and the corrections to each model's temperatures and rain were measured on past forecasts that
+the fit had not seen: calibration.json holds them with the dates used and what each one gained. Pulling
+the chances towards what is usual for the season was tried as well and did not help, so it is off
+(`pull` in calibration.json; chances).
 
 PATTERNS: each of a run's seven 12 UTC charts of mean sea-level pressure is named: Atlantic
 westerlies, a Scandinavian high, northern blocking, a mid-Atlantic ridge, a high over the UK or
 over the continent, a trough over the UK, lows to the south, or plainly by its flow (classify).
 The run's week is the pattern on most of its days (week_pattern). The runs are grouped by pattern;
 each week shows up to three, the likeliest first, and a pattern's chance is the summed weight of
-its runs. Every pattern found is listed with its chance. It is all told week by week: the page
+its runs.
+Every pattern found is listed with its chance. It is all told week by week: the page
 shows no single day.
 
 For each scenario: its pattern chart (its runs on the days with the pattern) with its highs and
@@ -49,13 +50,12 @@ import concurrent.futures as cf
 import json
 import math
 import os
-import re
 import shutil
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
+from http.client import HTTPSConnection
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -82,21 +82,33 @@ LAND = {'lon0': -28.0, 'lat0': 43.0, 'd': 0.25, 'nx': 209, 'ny': 105}
 SPREAD_BOX = (45.0, 62.0, -22.0, 10.0)
 UK = (54.5, -3.5)
 WEEKS = 2
-KEEP_ISSUES = 30
+KEEP_ISSUES = 60
+# changed when the outlook itself changes: index.js then makes a new issue at once instead of at the next run time
+ENGINE = 'patterns-2'
 
+# each model's weight in week 1 and week 2, and the corrections to its numbers, are measured on past
+# forecasts: calibration.json says how, on which dates, and what they gained
+CAL = json.loads((HERE / 'calibration.json').read_text(encoding='utf-8'))
 MODELS = {
-    'ens': {'name': 'ECMWF ensemble', 'short': 'ECMWF ENS', 'members': list(range(1, 51)), 'weight': (0.45, 0.60)},
-    'hres': {'name': 'ECMWF main run', 'short': 'ECMWF HRES', 'members': [0], 'weight': (0.15, 0.0)},
-    'gfs': {'name': 'GFS main run', 'short': 'GFS', 'members': [0], 'weight': (0.12, 0.06)},
-    'gefs': {'name': 'GFS ensemble', 'short': 'GEFS', 'members': list(range(0, 31)), 'weight': (0.28, 0.34)},
+    'ens': {'name': 'ECMWF ensemble', 'short': 'ECMWF ENS', 'members': list(range(1, 51))},
+    'aifs_ens': {'name': 'ECMWF AI ensemble', 'short': 'AIFS ENS', 'members': list(range(1, 51))},
+    'gefs': {'name': 'GFS ensemble', 'short': 'GEFS', 'members': list(range(0, 31))},
+    'hres': {'name': 'ECMWF main run', 'short': 'ECMWF HRES', 'members': [0]},
+    'aifs': {'name': 'ECMWF AI main run', 'short': 'AIFS', 'members': [0]},
+    'gfs': {'name': 'GFS main run', 'short': 'GFS', 'members': [0]},
 }
-ECMWF_PARAM = {'msl': 'msl', 'tmax3': 'mx2t3', 'tmax6': 'mx2t6', 'tmin3': 'mn2t3', 'tmin6': 'mn2t6', 'tpcum': 'tp'}
-UNIT = {'msl': 'pa', 'tmax3': 'k', 'tmax6': 'k', 'tmin3': 'k', 'tmin6': 'k', 'tpcum': 'm', 'apcp6': 'mm', 'lsm': 'one'}
+for _m in MODELS:
+    MODELS[_m]['weight'] = tuple(CAL['weights'].get(_m, (0, 0)))
+# where the four ECMWF systems are on the open-data mirror: folder, file ending, stream
+ECMWF_DIR = {'ens': ('ifs/0p25/enfo', 'enfo-ef', 'pf'), 'hres': ('ifs/0p25/oper', 'oper-fc', 'fc'),
+             'aifs_ens': ('aifs-ens/0p25/enfo', 'enfo-pf', 'pf'), 'aifs': ('aifs-single/0p25/oper', 'oper-fc', 'fc')}
+ECMWF_PARAM = {'msl': 'msl', 'tmax3': 'mx2t3', 'tmax6': 'mx2t6', 'tmin3': 'mn2t3', 'tmin6': 'mn2t6', 'tpcum': 'tp', 't2': '2t'}
+UNIT = {'msl': 'pa', 'tmax3': 'k', 'tmax6': 'k', 'tmin3': 'k', 'tmin6': 'k', 't2': 'k', 'tpcum': 'm', 'apcp6': 'mm', 'lsm': 'one'}
 
 
 def unit_of(model, kind):
-    """ECMWF gives rain in metres of water, NOAA in kg/m² (millimetres)."""
-    return 'mm' if kind == 'tpcum' and model in ('gfs', 'gefs') else UNIT[kind]
+    """The ECMWF's physics model gives rain in metres of water, its AI models and NOAA in kg/m² (millimetres)."""
+    return 'mm' if kind == 'tpcum' and model not in ('ens', 'hres') else UNIT[kind]
 
 _codes = threading.Lock()          # ecCodes is not thread-safe
 
@@ -111,26 +123,49 @@ def log(*a):
 
 # ── downloads ────────────────────────────────────────────────────────────────
 
+_conn = threading.local()          # each thread keeps its connections open: a run is thousands of small requests
+
+
+def http_once(url, rng=None, timeout=90):
+    """One GET over this thread's kept-open connection to the host. -> (HTTP status, body)"""
+    u = urllib.parse.urlsplit(url)
+    pool = _conn.__dict__.setdefault('hosts', {})
+    h = {'User-Agent': UA}
+    if rng:
+        h['Range'] = f'bytes={rng[0]}-{"" if rng[1] is None else rng[1]}'
+    for fresh in (False, True):                  # a kept connection may have been closed at the far end: once more, anew
+        c = None if fresh else pool.get(u.netloc)
+        reused = c is not None
+        try:
+            if c is None:
+                c = pool[u.netloc] = HTTPSConnection(u.netloc, timeout=timeout)
+            c.request('GET', u.path + (f'?{u.query}' if u.query else ''), headers=h)
+            r = c.getresponse()
+            return r.status, r.read()
+        except Exception:
+            pool.pop(u.netloc, None)
+            if c is not None:
+                c.close()
+            if not reused:
+                raise
+
+
 def http(urls, rng=None, tries=5):
     """GET the first of `urls` that answers (mirrors), retrying; `rng` is (start, end or None)."""
     last = None
     for i in range(tries):
         missing = 0
         for u in urls:
-            h = {'User-Agent': UA}
-            if rng:
-                h['Range'] = f'bytes={rng[0]}-{"" if rng[1] is None else rng[1]}'
             try:
-                with urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=90) as r:
-                    data = r.read()
+                code, data = http_once(u, rng)
+                if code in (403, 404):
+                    missing += 1
+                if code not in (200, 206):
+                    raise RuntimeError(f'HTTP {code}')
                 if rng and rng[1] is not None and len(data) != rng[1] - rng[0] + 1:
                     raise RuntimeError('short read')
                 return data
-            except urllib.error.HTTPError as e:
-                last = e
-                if e.code in (403, 404):
-                    missing += 1
-            except Exception as e:  # timeouts, resets, short reads
+            except Exception as e:  # timeouts, resets, short reads, server errors
                 last = e
         if missing == len(urls):
             break                     # not there on any mirror: retrying only wastes time
@@ -221,22 +256,24 @@ def hours(a, b):
 
 
 class Ecmwf:
-    """ENS (stream enfo) or HRES (stream oper) of one run."""
+    """One run of an ECMWF system: ENS, HRES, or their AI counterparts AIFS ENS and AIFS."""
 
     def __init__(self, model, run):
         self.model, self.run = model, run
-        self.stream = 'enfo' if model == 'ens' else 'oper'
-        self.kind = 'ef' if model == 'ens' else 'fc'
+        self.dir, self.tail, self.type = ECMWF_DIR[model]
+        self.ai = model.startswith('aifs')
         self.idx, self.lock = {}, threading.Lock()
 
     def path(self, step):
         r = self.run
-        return f'{r:%Y%m%d}/{r:%H}z/ifs/0p25/{self.stream}/{r:%Y%m%d%H}0000-{step}h-{self.stream}-{self.kind}'
+        return f'{r:%Y%m%d}/{r:%H}z/{self.dir}/{r:%Y%m%d%H}0000-{step}h-{self.tail}'
 
     def max_step(self):
-        return 360 if self.model == 'ens' else 240
+        return 360
 
     def valid(self, s):
+        if self.ai:
+            return 0 <= s <= 360 and s % 6 == 0
         return 0 <= s <= self.max_step() and ((s <= 144 and s % 3 == 0) or (s > 144 and s % 6 == 0))
 
     def load(self, step):
@@ -249,13 +286,13 @@ class Ecmwf:
             if not line.strip():
                 continue
             r = json.loads(line)
-            if r.get('param') not in ('msl', 'mx2t3', 'mx2t6', 'mn2t3', 'mn2t6', 'tp', 'lsm'):
+            if r.get('param') not in ('msl', 'mx2t3', 'mx2t6', 'mn2t3', 'mn2t6', '2t', 'tp', 'lsm'):
                 continue
             if r.get('levtype') not in (None, 'sfc'):
                 continue
-            num = int(r.get('number', 0)) if self.model == 'ens' else 0
-            if self.model == 'ens' and r.get('type') != 'pf':
+            if r.get('type') != self.type:
                 continue
+            num = int(r.get('number', 0))
             recs[(r['param'], num)] = (int(r['_offset']), int(r['_length']))
         with self.lock:
             self.idx[step] = recs
@@ -267,7 +304,7 @@ class Ecmwf:
             recs = self.load(last_step)
         except RuntimeError:
             return False
-        want = 50 if self.model == 'ens' else 1
+        want = len(MODELS[self.model]['members'])
         return sum(1 for (p, _) in recs if p == 'msl') >= want
 
     def locate(self, member, kind, step):
@@ -342,10 +379,10 @@ class Noaa:
         return None
 
 
-def pick_runs(now):
-    """The newest ECMWF run that reaches the end of week 2, then GFS and GEFS runs as close to it
-    as possible (the same cycle, or up to a day older)."""
-    t = now.replace(minute=0, second=0, microsecond=0, hour=12 if now.hour >= 12 else 0)
+def pick_runs(now, at=None):
+    """The newest 00 or 12 UTC cycle whose ECMWF ensemble reaches the end of week 2, then every other
+    model's run as close to it as possible (the same cycle, or up to 18 hours older)."""
+    t = at or now.replace(minute=0, second=0, microsecond=0, hour=12 if now.hour >= 12 else 0)
     for k in range(6):
         run = t - timedelta(hours=12 * k)
         if now - run < timedelta(hours=6, minutes=30):
@@ -355,17 +392,19 @@ def pick_runs(now):
         ens = Ecmwf('ens', run)
         if not ens.ready(hours(last, run)):
             continue
-        hres = Ecmwf('hres', run)
-        runs = {'ens': ens, 'hres': hres if hres.ready(hours(first + timedelta(days=7), run)) else None}
-        for m in ('gfs', 'gefs'):
+        runs = {'ens': ens}
+        for m in MODELS:
+            if m == 'ens' or not any(MODELS[m]['weight']):
+                continue
             runs[m] = None
-            for back in range(0, 4):
-                r = run - timedelta(hours=6 * back)
-                src = Noaa(m, r)
-                if hours(last, r) <= 384 and src.ready(hours(last, r) - hours(last, r) % 6):
+            for back in (0, 12) if m == 'hres' else (0, 6, 12, 18):
+                r = run - timedelta(hours=back)
+                src = Noaa(m, r) if m in ('gfs', 'gefs') else Ecmwf(m, r)
+                h = hours(last, r)
+                if h <= src.max_step() and src.ready(h):
                     runs[m] = src
                     break
-        return run, first, runs
+        return run, first, {m: runs.get(m) for m in MODELS}
     raise RuntimeError('no ECMWF ensemble run reaching two weeks ahead is available yet')
 
 
@@ -376,8 +415,9 @@ def day_plan(src, day):
     00-06 UTC minimum and the day's rain (00-24 UTC)."""
     t0 = datetime.combine(day, datetime.min.time(), timezone.utc)
     s = lambda h: hours(t0 + timedelta(hours=h), src.run)
-    ec = isinstance(src, Ecmwf)
-    if ec:
+    if src.model.startswith('aifs'):                    # no highest and lowest in the AI models' files: the 6-hourly values
+        tmax, tmin = [('t2', s(12)), ('t2', s(18))], [('t2', s(0)), ('t2', s(6))]
+    elif isinstance(src, Ecmwf):
         tmax = [('tmax3', s(15)), ('tmax3', s(18))] if s(18) <= 144 else [('tmax6', s(18))]
         tmin = [('tmin3', s(3)), ('tmin3', s(6))] if s(6) <= 144 else [('tmin6', s(6))]
     else:
@@ -451,7 +491,7 @@ def gather(srcs, days, cache, week, base_pct, span_pct):
     if jobs:
         chunks = [jobs[i:i + 24] for i in range(0, len(jobs), 24)]
         done = 0
-        workers = max(1, min(3, (os.cpu_count() or 4) - 1))      # light on CPU: the site shares this PC
+        workers = max(1, min(2, (os.cpu_count() or 4) - 1))      # light on CPU: the site shares this PC
         with cf.ProcessPoolExecutor(workers) as ex:
             futs = [ex.submit(fetch_chunk, c) for c in chunks]
             for fut in cf.as_completed(futs):
@@ -678,7 +718,8 @@ def classify(f):
         key = 'northern_block'
     elif pU >= 1021 and pU >= max(pS, pM, pC) - 1.5 and Z < 0:
         key = 'uk_high'
-    elif pM >= 1020 and pM - pS >= 6 and pM >= pU + 2 and d in ('N', 'NW', 'NE', 'W'):
+    elif pM >= 1020 and pM - pS >= 6 and pM >= pU + 2 and d in ('N', 'NW', 'NE'):
+        # with the flow from the west it is a strong Azores high with westerlies over the top of it, not a ridge
         key = 'atlantic_ridge'
     elif pC >= 1020 and pC - pU >= 3 and pC - pM >= 3 and d in ('S', 'SW', 'SE'):
         key = 'euro_high'
@@ -711,7 +752,60 @@ def week_pattern(msl):
     return top, fams
 
 
-# ── grouping the runs ────────────────────────────────────────────────────────
+# ── what past forecasts taught ────────────────────────────────────────────────
+
+def by_month(vals, d):
+    """Twelve monthly values at a date, joined between month middles."""
+    t = (d.timetuple().tm_yday - 15.2) / 30.4375
+    k = math.floor(t)
+    return vals[k % 12] * (1 - (t - k)) + vals[(k + 1) % 12] * (t - k)
+
+
+def correction(m, field, wk, d, where):
+    """What to take off a model's temperature (°C), or to divide its rain by, at each UK point (`where`
+    is each point's district) in this week at this time of year: its own drift so many days ahead, and
+    how the ECMWF's first day differs from the Met Office's HadUK-Grid, which the 1991-2020 averages
+    are from."""
+    drift = CAL.get('drift', {}).get(m, {}).get(field)
+    had = CAL.get('haduk', {}).get(field)
+    if field == 'rain':
+        return np.full(len(where), (drift[wk - 1] if drift else 1.0) * (by_month(had['months'], d) if had else 1.0))
+    at = np.array([had['districts'].get(k, 0.0) for k in where]) if had else np.zeros(len(where))
+    return at + (drift[wk - 1] if drift else 0.0) + (by_month(had['months'], d) if had else 0.0)
+
+
+def chances(weight_of, wk, d):
+    """The runs' shares as chances: pulled towards how often each pattern comes at this time of year."""
+    pull, freq = CAL.get('pull', [0, 0])[wk - 1], CAL.get('frequency')
+    if not pull or not freq:
+        return dict(weight_of)
+    f = {k: by_month(v, d) for k, v in freq.items()}
+    t = sum(f.values())
+    out = {k: (1 - pull) * weight_of.get(k, 0) + pull * f.get(k, 0) / t for k in {*weight_of, *f}}
+    return {k: out[k] for k in sorted(out)}
+
+
+def normal_cdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def three_way(vals, w, lo, hi, sd):
+    """The chances of below `lo`, between, and above `hi`: each run counts as a spread of `sd` round its
+    value, as wide as past forecasts missed by."""
+    sd = max(sd, 1e-6)
+    below = float(sum(a * normal_cdf((lo - v) / sd) for a, v in zip(w, vals)))
+    above = float(sum(a * (1 - normal_cdf((hi - v) / sd)) for a, v in zip(w, vals)))
+    n = [round(100 * below), 0, round(100 * above)]
+    n[1] = 100 - n[0] - n[2]
+    return n
+
+
+def spread_of(vals, w, q):
+    """Weighted quantiles."""
+    o = np.argsort(vals)
+    c = np.cumsum(np.asarray(w)[o])
+    return [float(np.asarray(vals)[o][min(len(o) - 1, int(np.searchsorted(c, x * c[-1])))]) for x in q]
+
 
 # ── words ────────────────────────────────────────────────────────────────────
 
@@ -770,9 +864,10 @@ def regime(day):
     return 'changeable'
 
 
-def describe(days, charts_c, normals, month_word, warm_season):
+def describe(days, charts_c, normals, month_word, warm_season, gale_any=0.0, frosty=0.0):
     """Chips and the write-up of one scenario's week, as a whole: no single day is named (the page
-    puts the pattern's own sentence first)."""
+    puts the pattern's own sentence first). `gale_any` is the chance of a gale on at least one of its days,
+    `frosty` the nights with frost over a third of the UK, both counted run by run."""
     for d in days:
         d['regime'] = regime(d)
     n = len(days)
@@ -798,10 +893,12 @@ def describe(days, charts_c, normals, month_word, warm_season):
     exposed = {'N': 'in the north and down eastern coasts', 'NE': 'down eastern coasts', 'E': 'in the south and east',
                'SE': 'in the south and west', 'S': 'in the west', 'SW': 'in the north and west', 'W': 'in the north and west',
                'NW': 'in the north and west'}[gd['dir']]
-    if gd['G'] >= 30 or gd['gale'] >= 0.4:
+    gales = gd['G'] >= 30 or gd['gale'] >= 0.4 or gale_any >= 0.6
+    if gales:
         low = main_centre(charts_c[gi], 'L')
-        deep = f', as a deep low ({low["p"]} hPa) sits {where(low)}' if low and low['p'] <= 985 else ''
-        s3 = f'Gales are possible at times, especially {exposed}{deep}.'
+        deep = f' A deep low ({low["p"]} hPa) sits {where(low)}.' if low and low['p'] <= 985 else ''
+        sure = 'Gales' if gale_any >= 0.95 else 'Gales are likely' if gale_any >= 0.6 else 'Gales are possible'
+        s3 = f'{sure} at times, especially {exposed}.{deep}'
     elif gd['G'] >= 22:
         s3 = f'Windy at times, especially {exposed}.'
     elif gd['G'] >= 14:
@@ -813,30 +910,32 @@ def describe(days, charts_c, normals, month_word, warm_season):
     amax = float(np.mean([d['tmaxAnom'] for d in days]))
     amin = float(np.mean([d['tminAnom'] for d in days]))
     mild, coldw = ('warm', 'cool') if warm_season else ('mild', 'cold')
-    tword = (f'well above normal' if amax >= 3 else 'above normal' if amax >= 1.2 else 'close to normal' if amax > -1.2
+    tword = ('well above normal' if amax >= 3 else 'above normal' if amax >= 1.2 else 'close to normal' if amax > -1.2
              else 'below normal' if amax > -3 else 'well below normal')
     hl = normals['regionHigh']
     h_lo, h_hi = round(min(hl.values())), round(max(hl.values()))
     highs = f'highs around {h_lo}°C' if h_lo == h_hi else f'highs of {h_lo}–{h_hi}°C'
-    s4 = f'Temperatures {tword} for {month_word}, with {highs}'
+    # each thing its own short sentence: easier to read, and the site can put every one in the reader's language
+    s4 = f'Temperatures {tword} for {month_word}, with {highs}.'
     early = float(np.mean([d['tmaxAnom'] for d in days[:3]]))
     late = float(np.mean([d['tmaxAnom'] for d in days[-3:]]))
     if late - early >= 2.5:
-        s4 += ', turning milder later' if not warm_season else ', turning warmer later'
+        s4 += ' It turns milder later in the week.' if not warm_season else ' It turns warmer later in the week.'
     elif early - late >= 2.5:
-        s4 += ', turning colder later'
+        s4 += ' It turns colder later in the week.' if not warm_season else ' It turns cooler later in the week.'
     frost = float(np.mean([d['frost'] for d in days]))
     settled_share = sum(1 for d in days if d['regime'] == 'settled') / n
-    if frost >= 0.3:
-        s4 += '; frost on many nights'
+    if frosty >= 3.5:
+        s4 += ' Frost on many nights.'
+    elif frosty >= 1.5:
+        s4 += ' Frost on some nights.'
     elif frost >= 0.08:
-        s4 += '; a touch of frost in places'
+        s4 += ' A touch of frost in places.'
     elif amin >= 2:
-        s4 += f'; {mild} nights'
+        s4 += f' Nights are {mild}.'
     fog_season = not warm_season
     if fog_season and settled_share >= 0.5 and max(d['G'] for d in days) < 20:
-        s4 += ', and fog patches could be slow to clear'
-    s4 += '.'
+        s4 += ' Fog patches could be slow to clear.'
     wint = max(d['wintry'] for d in days)
     s5 = ''
     if wint >= 0.15:
@@ -846,8 +945,8 @@ def describe(days, charts_c, normals, month_word, warm_season):
 
     chips = [
         'Very wet' if pct >= 200 else 'Wet' if pct >= 130 else 'Changeable' if pct >= 70 else 'Mostly dry' if pct >= 35 else 'Dry',
-        'Gales' if (gd['G'] >= 30 or gd['gale'] >= 0.4) else 'Windy' if gd['G'] >= 22 else 'Breezy' if gd['G'] >= 14 else 'Light winds',
-        (cap(mild) if amax >= 1.2 else 'Near normal' if amax > -1.2 else cap(coldw)) + (' · frosty nights' if frost >= 0.3 else ''),
+        'Gales' if gales else 'Windy' if gd['G'] >= 22 else 'Breezy' if gd['G'] >= 14 else 'Light winds',
+        (cap(mild) if amax >= 1.2 else 'Near normal' if amax > -1.2 else cap(coldw)) + (' · frosty nights' if frosty >= 3.5 else ''),
     ]
     text = ' '.join(x for x in (s2, s3, s4, s5) if x)
     return chips, text
@@ -855,14 +954,14 @@ def describe(days, charts_c, normals, month_word, warm_season):
 
 def support_line(mix):
     parts = []
-    for m in ('ens', 'gefs'):
+    for m in ('ens', 'aifs_ens', 'gefs'):
         x = mix.get(m)
         if x and x['of']:
             parts.append(f'{x["n"]} of {x["of"]} {MODELS[m]["name"]} runs')
-    mains = [MODELS[m]['name'] for m in ('hres', 'gfs') if mix.get(m) and mix[m]['n']]
+    mains = [MODELS[m]['name'] for m in ('hres', 'aifs', 'gfs') if mix.get(m) and mix[m]['n']]
     s = 'Backed by ' + (listing(parts) if parts else 'no ensemble runs')
     if mains:
-        s += f', plus the {listing(mains)}' if len(mains) == 1 else f', plus both main runs ({listing(mains)})'
+        s += f', plus the {listing(mains)}' if len(mains) == 1 else f', plus the main runs of {len(mains)} models ({listing(mains)})'
     return s + '.'
 
 
@@ -872,6 +971,7 @@ def build_week(wk, days, runs, cache, pts, base_pct, span_pct):
     srcs = {m: r for m, r in runs.items() if r is not None and MODELS[m]['weight'][wk - 1] > 0}
     fields = gather(srcs, days, cache, wk, base_pct, span_pct)
     lat, lon, dist, names = pts
+    home = [names[k] for k in dist]
     sample = Sampler(lat, lon)
     coslat = np.cos(np.radians(lat))
     wpt = coslat / coslat.sum()
@@ -886,14 +986,14 @@ def build_week(wk, days, runs, cache, pts, base_pct, span_pct):
         for mem in MODELS[m]['members']:
             try:
                 msl, tmax, tmin, rain = [], [], [], []
-                for plan in plans:
+                for d, plan in zip(days, plans):
                     got = {name: [fields[(m, mem, k, s)] for k, s in parts] for name, parts in plan}
                     msl.append(got['msl'][0])
-                    tmax.append(sample(np.maximum.reduce(got['tmax'])))
-                    tmin.append(sample(np.minimum.reduce(got['tmin'])))
+                    tmax.append(sample(np.maximum.reduce(got['tmax'])) - correction(m, 'tmax', wk, d, home))
+                    tmin.append(sample(np.minimum.reduce(got['tmin'])) - correction(m, 'tmin', wk, d, home))
                     r = got['rain']
                     rr = np.sum(r, axis=0) if m == 'gefs' else r[1] - r[0]
-                    rain.append(np.clip(sample(rr), 0, None))
+                    rain.append(np.clip(sample(rr), 0, None) / correction(m, 'rain', wk, d, home))
             except KeyError:
                 continue                               # a field this run is missing: leave the run out
             members.append({'model': m, 'member': mem, 'msl': np.stack(msl), 'tmax': np.stack(tmax),
@@ -926,6 +1026,8 @@ def build_week(wk, days, runs, cache, pts, base_pct, span_pct):
     if len(groups) < 2:
         groups += [k for k in order if k not in groups and (fam == k).sum() >= 3][:2 - len(groups)]
     groups = groups or order[:1]
+    chance_of = chances(weight_of, wk, days[len(days) // 2])
+    groups.sort(key=lambda k: -chance_of[k])
 
     # normals at every point for every day
     nm = json.loads(NORMALS.read_text(encoding='utf-8'))['series']
@@ -987,12 +1089,16 @@ def build_week(wk, days, runs, cache, pts, base_pct, span_pct):
             reg_rain[names[k]] = float(rain_m[:, sel].sum(0).mean())
             reg_high[names[k]] = float(tmax_m[:, sel].mean())
         normals = {'rain': float((nrain @ wpt).sum()), 'regionRain': reg_rain, 'regionHigh': reg_high}
-        chips, text = describe(day_out, charts_c, normals, month_word, warm_season)
+        # gales and frosty nights are counted in each run and then averaged, as for the week as a whole
+        gales = np.array([sum(d['G'] >= 30 for d in r) for r in per_run], float)
+        gale_any, gale_days = float(cw @ (gales > 0)), float(cw @ gales)
+        frosty = float(cw @ ((tmin < 0) @ wpt >= 0.3).sum(1))
+        chips, text = describe(day_out, charts_c, normals, month_word, warm_season, gale_any, frosty)
         wdisp = week_chart[2:2 + 2 * MAP['ny']:2, 4:4 + 2 * MAP['nx']:2]
         for d in day_out:
             d['date'] = d['date'].isoformat()
         scen.append({
-            'weight': float(w[idx].sum()), 'runs': int(len(idx)), 'pattern': pkey, 'title': PATTERNS[pkey][0],
+            'weight': float(chance_of[key]), 'runs': int(len(idx)), 'pattern': pkey, 'title': PATTERNS[pkey][0],
             'about': PATTERNS[pkey][1], 'chips': chips, 'description': text,
             'weekMsl': [round(float(v), 1) for v in wdisp.ravel()], 'weekCentres': week_cs, 'patternDays': round(held, 1),
             'support': support_line(mix), 'mix': mix, 'spread': round(spread, 1),
@@ -1002,12 +1108,16 @@ def build_week(wk, days, runs, cache, pts, base_pct, span_pct):
                      'highRegions': {k: round(v, 1) for k, v in reg_high.items()},
                      'tmaxAnom': round(float(np.mean([d['tmaxAnom'] for d in day_out])), 1),
                      'tminAnom': round(float(np.mean([d['tminAnom'] for d in day_out])), 1),
-                     'galeDays': sum(1 for d in day_out if d['gale'] >= 0.4 or d['G'] >= 30),
-                     'frostNights': sum(1 for d in day_out if d['frost'] >= 0.3)},
+                     'galeDays': max(round(gale_days), int(gale_any >= 0.6)), 'frostNights': round(frosty)},
             'days': day_out,
         })
     scen.sort(key=lambda s: -s['weight'])
-    pct = [int(round(100 * s['weight'])) for s in scen]   # each pattern's own chance: the rest is in `patterns`
+    # whole percentages that add up to 100: the largest remainders are the ones rounded up
+    whole = {k: int(100 * c) for k, c in chance_of.items()}
+    for k in sorted(chance_of, key=lambda k: whole[k] - 100 * chance_of[k])[:max(0, 100 - sum(whole.values()))]:
+        whole[k] += 1
+    pct = [whole[FAMILY.get(s['pattern'], s['pattern'])] for s in scen]   # each pattern's own chance: the rest is in `patterns`
+    title = {FAMILY.get(s['pattern'], s['pattern']): s['title'] for s in scen}
     for k, (s, p) in enumerate(zip(scen, pct)):
         s['rank'], s['chance'] = k + 1, p
         if k == 0:
@@ -1016,11 +1126,27 @@ def build_week(wk, days, runs, cache, pts, base_pct, span_pct):
             s['likelihood'] = 'Possible' if p >= 20 else 'Less likely'
         del s['weight']
     counts = {m: present.get(m, 0) for m in MODELS}
-    patterns = [{'key': k, 'name': PATTERNS[k][0], 'chance': round(100 * weight_of[k], 1), 'runs': int((fam == k).sum()),
-                 'shown': k in groups} for k in order]
+    patterns = [{'key': k, 'name': title.get(k, PATTERNS[k][0]), 'chance': round(100 * c, 1), 'pct': whole[k], 'runs': int((fam == k).sum()), 'shown': k in groups}
+                for k, c in sorted(chance_of.items(), key=lambda t: -t[1]) if c >= 0.005]
+
+    # the week as a whole, from every run whatever its pattern
+    tmean = np.array([((x['tmax'] - nmax).mean(0) @ wpt + (x['tmin'] - nmin).mean(0) @ wpt) / 2 for x in members])
+    wet = np.array([x['rain'].sum(0) @ wpt for x in members])
+    usual = float((nrain @ wpt).sum())
+    gale = np.array([max(weather_type(f)['G'] for f in x['msl']) >= 30 for x in members], float)
+    cold = np.array([sum(float((t < 0) @ wpt) >= 0.3 for t in x['tmin']) for x in members], float)
+    sd_t, sd_r = CAL.get('spread', {}).get('temp', [0, 0])[wk - 1], CAL.get('spread', {}).get('rain', [0, 0])[wk - 1]
+    t10, t50, t90 = spread_of(tmean, w, (0.1, 0.5, 0.9))
+    r10, r50, r90 = spread_of(wet, w, (0.1, 0.5, 0.9))
+    outlook = {
+        'temp': {'anomaly': round(float(w @ tmean), 1), 'low': round(t10, 1), 'high': round(t90, 1), 'chances': three_way(tmean, w, -1, 1, sd_t)},
+        'rain': {'mm': round(float(w @ wet), 1), 'normal': round(usual, 1), 'percent': round(100 * float(w @ wet) / max(0.1, usual)),
+                 'low': round(r10, 1), 'high': round(r90, 1), 'chances': three_way(wet / max(0.1, usual), w, 0.7, 1.3, sd_r)},
+        'gale': round(100 * float(w @ gale)), 'frostNights': round(float(w @ cold), 1),
+    }
     return {'n': wk, 'start': days[0].isoformat(), 'end': days[-1].isoformat(), 'runs': len(members),
             'models': {m: {'runs': counts[m], 'weight': round(share.get(m, 0) / tot, 3)} for m in MODELS if counts[m]},
-            'patterns': patterns, 'scenarios': scen}
+            'outlook': outlook, 'patterns': patterns, 'scenarios': scen}
 
 
 # ── output ───────────────────────────────────────────────────────────────────
@@ -1086,6 +1212,34 @@ def prune(cache, out):
             f.unlink(missing_ok=True)
 
 
+def day_before(out, now):
+    """The issue from about a day ago (18 to 54 hours), to say what has changed since."""
+    for f in sorted((out / 'issues').glob('*.json'), reverse=True):
+        try:
+            t = datetime.strptime(f.stem, '%Y%m%d%H%M').replace(tzinfo=timezone.utc)
+            if timedelta(hours=18) <= now - t <= timedelta(hours=54):
+                return json.loads(f.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def what_changed(week, before):
+    """This week against the same week of yesterday's issue (which began a day earlier)."""
+    old = next((w for w in (before or {}).get('weeks', []) if w['n'] == week['n']), None)
+    if not old or not old.get('patterns') or not old.get('scenarios'):
+        return None
+    top, was = week['scenarios'][0], old['scenarios'][0]
+    if not was.get('pattern'):
+        return None
+    key = FAMILY.get(top['pattern'], top['pattern'])
+    out = {'id': before['id'], 'issued': before['issued'], 'same': key == FAMILY.get(was['pattern'], was['pattern']), 'chance': top['chance'],
+           'chanceWas': round(next((p.get('pct', p['chance']) for p in old['patterns'] if p['key'] == key), 0)), 'topWas': was['title'], 'topWasChance': was['chance']}
+    if old.get('outlook'):
+        out['tempWas'], out['rainWas'] = old['outlook']['temp']['anomaly'], old['outlook']['rain']['percent']
+    return out
+
+
 def main():
     out, cache = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
@@ -1097,15 +1251,20 @@ def main():
         log(f'prune skipped: {e}')
     now = datetime.now(timezone.utc)
     progress(stage='runs', pct=1)
-    run, first, runs = pick_runs(now)
+    at = None
+    if '--cycle' in sys.argv:                        # an older cycle, as it would have been issued
+        at = datetime.strptime(sys.argv[sys.argv.index('--cycle') + 1], '%Y%m%d%H').replace(tzinfo=timezone.utc)
+        now = min(now, at + timedelta(hours=12))
+    run, first, runs = pick_runs(now, at)
+    before = day_before(out, now)
     log('runs: ' + ', '.join(f'{m} {r.run:%Y-%m-%d %HZ}' for m, r in runs.items() if r))
     write_land(out, runs['hres'] or runs['ens'])
     pts = uk_points()
     log(f'{len(pts[0])} UK points')
     issue = {
-        'id': now.strftime('%Y%m%d%H%M'), 'issued': now.isoformat(), 'status': 'building',
+        'id': now.strftime('%Y%m%d%H%M'), 'issued': now.isoformat(), 'status': 'building', 'engine': ENGINE,
         'runs': {m: (r.run.isoformat() if r else None) for m, r in runs.items()},
-        'modelInfo': {m: {'name': v['name'], 'short': v['short'], 'members': len(v['members'])} for m, v in MODELS.items()},
+        'modelInfo': {m: {'name': v['name'], 'short': v['short'], 'members': len(v['members'])} for m, v in MODELS.items() if runs[m]},
         'map': MAP, 'weeks': [],
         'source': 'ECMWF open data (© ECMWF, CC BY 4.0); NOAA GFS and GEFS (public domain)',
     }
@@ -1114,7 +1273,9 @@ def main():
     for wk in range(1, WEEKS + 1):
         days = [first.date() + timedelta(days=7 * (wk - 1) + k) for k in range(7)]
         base = 2 + 49 * (wk - 1)
-        issue['weeks'].append(build_week(wk, days, runs, cache, pts, base, 44))
+        week = build_week(wk, days, runs, cache, pts, base, 44)
+        week['changed'] = what_changed(week, before)
+        issue['weeks'].append(week)
         progress(stage='week', week=wk, pct=base + 49)
         write_json(building, issue)
     issue['status'] = 'done'

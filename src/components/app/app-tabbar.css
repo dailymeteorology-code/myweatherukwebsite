@@ -107,14 +107,17 @@ html[data-immersive] .atb { translate: 0 calc(100% + 40px); opacity: 0; pointer-
   position: relative; z-index: 1; flex: 1 1 0; min-width: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   color: var(--atb-ink); text-decoration: none; border-radius: 26px;
-  font: 600 9.5px/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; letter-spacing: -0.02em;
+  /* a little smaller on narrow phones, so the longest name ("TCM & MWUK") shows whole */
+  font: 600 min(9.5px, 2.42vw)/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; letter-spacing: -0.02em;
   transition: color 0.25s ease;
 }
 .atb-item[aria-current="page"] { color: var(--atb-tint); }
 .atb-item svg { width: 22px; height: 22px; stroke-width: 2; transition: scale 0.18s ease; }
 .atb-item[aria-current="page"] svg { stroke-width: 2.3; }
 .atb-item svg, .atb-item span { transition: scale 0.25s cubic-bezier(0.3, 1.6, 0.45, 1); }
-.atb-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atb-item span { white-space: nowrap; }
+/* the longest name, a touch tighter so it never meets its neighbours */
+.atb-item[data-tab='tcm'] span { font-size: 0.92em; letter-spacing: -0.035em; }
 .atb-item:focus-visible { outline: 2px solid var(--atb-tint); outline-offset: -3px; }
 
 @media (prefers-reduced-motion: reduce) {

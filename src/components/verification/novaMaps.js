@@ -111,7 +111,7 @@ const FLASH = [[0.005, [250, 204, 21, 0]], [0.02, [250, 204, 21, 170]], [0.1, [2
 /** Every field the archive keeps: its name, unit and colours. `risk` fields can be drawn as levels. */
 export const FIELDS = {
   p_thunder: { label: 'Thunderstorms', long: 'Thunderstorm probability', pct: true, stops: PROB, risk: true },
-  p_lightning: { label: 'Lightning', long: 'Lightning probability', pct: true, stops: PROB, risk: true },
+  p_lightning: { label: 'Lightning', long: 'Lightning within 10 km', pct: true, stops: PROB, risk: true },
   p_hail: { label: 'Hail', long: 'Hail of 2 cm or more', pct: true, stops: PROB, risk: true },
   p_hail_sig: { label: 'Large hail', long: 'Hail of 4 cm or more', pct: true, stops: PROB, risk: true },
   p_wind_damaging: { label: 'Damaging gusts', long: 'Damaging gust probability', pct: true, stops: PROB, risk: true },

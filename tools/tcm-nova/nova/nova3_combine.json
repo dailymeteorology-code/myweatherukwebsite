@@ -1,0 +1,264 @@
+{
+ "era": "nova3-lightning",
+ "form": "nova3-1",
+ "what": "TCM NOVA 3: the equation that joins the low-CAPE index, the UKV's own lightning and TCM V5's probability into the chance of lightning within the frame's neighbourhood (10 km + 0.35 km per hour ahead) within 90 minutes",
+ "fitted": {
+  "on": "93 Main Runs, 19 October to 22 December 2026, against the Met Office lightning network; starting from weights learned on every day of 2025 (UKV lightning and the index against WWLLN)",
+  "utc": "2026-12-22"
+ },
+ "runs": 5,
+ "floors": {
+  "20": 0.001,
+  "80": 0.0003
+ },
+ "sigmas_km": {
+  "flash": [
+   20,
+   80
+  ],
+  "hail": []
+ },
+ "main": {
+  "const": -5.8739,
+  "coef": {
+   "low": 0.7061,
+   "low*cold": 0.6229,
+   "flash20warm": 0.2097,
+   "flash80warm": 0.4091,
+   "nouk": 0.5538,
+   "low*nouk": 0.1117,
+   "lead": 0.8977,
+   "low*lead": -0.2153,
+   "flash20warm*lead": 0.1134,
+   "v5": 0.0406,
+   "v5*lead": 0.2498
+  }
+ },
+ "ukv": {
+  "const": -5.8907,
+  "coef": {
+   "low": 0.6866,
+   "low*cold": 0.6099,
+   "flash20warm": 0.226,
+   "flash80warm": 0.4375,
+   "nouk": 0.767,
+   "low*nouk": 0.307,
+   "lead": 0.8134,
+   "low*lead": 0.1084
+  }
+ },
+ "within_10km": {
+  "lead_h": [
+   0,
+   12,
+   24,
+   36,
+   48,
+   60,
+   72,
+   84,
+   96
+  ],
+  "share": [
+   1.0,
+   0.645,
+   0.443,
+   0.327,
+   0.255,
+   0.204,
+   0.168,
+   0.144,
+   0.124
+  ]
+ },
+ "tests": {
+  "19 October to 11 December, each week left out in turn": {
+   "as issued": {
+    "auc": 0.863,
+    "bss": 0.014,
+    "lss": 0.149,
+    "ratio": 0.82,
+    "rate": 0.266,
+    "n": 13636.0
+   },
+   "nova3": {
+    "auc": 0.899,
+    "bss": 0.039,
+    "lss": 0.242,
+    "ratio": 0.955,
+    "rate": 0.266,
+    "n": 13636.0
+   },
+   "0-24 h": {
+    "as issued": {
+     "auc": 0.899,
+     "bss": -0.014,
+     "lss": 0.186,
+     "ratio": 1.533,
+     "rate": 0.105,
+     "n": 2649.0
+    },
+    "nova3": {
+     "auc": 0.949,
+     "bss": 0.053,
+     "lss": 0.352,
+     "ratio": 1.085,
+     "rate": 0.105,
+     "n": 2649.0
+    }
+   },
+   "24-54 h": {
+    "as issued": {
+     "auc": 0.826,
+     "bss": 0.012,
+     "lss": 0.112,
+     "ratio": 0.972,
+     "rate": 0.251,
+     "n": 1703.0
+    },
+    "nova3": {
+     "auc": 0.887,
+     "bss": 0.035,
+     "lss": 0.239,
+     "ratio": 0.81,
+     "rate": 0.251,
+     "n": 1703.0
+    }
+   },
+   "54-99 h": {
+    "as issued": {
+     "auc": 0.82,
+     "bss": 0.021,
+     "lss": 0.099,
+     "ratio": 0.588,
+     "rate": 0.486,
+     "n": 9284.0
+    },
+    "nova3": {
+     "auc": 0.818,
+     "bss": 0.033,
+     "lss": 0.165,
+     "ratio": 0.944,
+     "rate": 0.486,
+     "n": 9284.0
+    }
+   }
+  },
+  "12 to 22 December 2026, not used in this fit (but looked at before the cold-air weighting was added)": {
+   "as issued": {
+    "auc": 0.695,
+    "bss": -0.006,
+    "lss": -0.022,
+    "ratio": 1.097,
+    "rate": 0.19,
+    "n": 3488.0
+   },
+   "nova3": {
+    "auc": 0.786,
+    "bss": -0.01,
+    "lss": 0.051,
+    "ratio": 1.306,
+    "rate": 0.19,
+    "n": 3488.0
+   },
+   "0-24 h": {
+    "as issued": {
+     "auc": 0.786,
+     "bss": -0.017,
+     "lss": 0.004,
+     "ratio": 1.806,
+     "rate": 0.075,
+     "n": 549.0
+    },
+    "nova3": {
+     "auc": 0.932,
+     "bss": 0.007,
+     "lss": 0.201,
+     "ratio": 0.888,
+     "rate": 0.075,
+     "n": 549.0
+    }
+   },
+   "24-54 h": {
+    "as issued": {
+     "auc": 0.731,
+     "bss": -0.003,
+     "lss": 0.015,
+     "ratio": 1.033,
+     "rate": 0.162,
+     "n": 710.0
+    },
+    "nova3": {
+     "auc": 0.812,
+     "bss": 0.008,
+     "lss": 0.103,
+     "ratio": 0.691,
+     "rate": 0.162,
+     "n": 710.0
+    }
+   },
+   "54-99 h": {
+    "as issued": {
+     "auc": 0.504,
+     "bss": -0.005,
+     "lss": -0.086,
+     "ratio": 0.943,
+     "rate": 0.333,
+     "n": 2229.0
+    },
+    "nova3": {
+     "auc": 0.59,
+     "bss": -0.021,
+     "lss": -0.053,
+     "ratio": 1.604,
+     "rate": 0.333,
+     "n": 2229.0
+    }
+   }
+  }
+ },
+ "radar_core": {
+  "what": "the share of radar rain of 25 mm/h or more with lightning within 8 km and 20 minutes, by the low-CAPE index at the time (2,348 cells at 367 moments, 19 October to 22 December 2026)",
+  "index": [
+   0.0003,
+   0.0011,
+   0.0035,
+   0.01,
+   0.033,
+   0.081,
+   0.166
+  ],
+  "share": [
+   0.0,
+   0.009,
+   0.064,
+   0.079,
+   0.153,
+   0.262,
+   0.459
+  ]
+ },
+ "any_hail": {
+  "what": "the chance of hail of any size at a place within about 90 minutes, from how much of the ground nearby the UKV gives hail or graupel; against hail and small-hail reports at 43 airports, December 2024 to December 2026 (214,862 airport-hours, 266 with hail). November to March, months unseen: AUC 0.919, forecast/observed 0.93. April to October has too few reports to say (32, no skill), so it is made from October to April only",
+  "sigma_km": 20,
+  "floor": 0.001,
+  "const": -8.4871,
+  "slope": 0.887,
+  "months": [
+   10,
+   11,
+   12,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ "cold_air": {
+  "t500": [
+   -40,
+   -25
+  ],
+  "what": "the UKV's lightning (\"flash..warm\") counts in full where it is -25 C or warmer at 500 hPa, fading to nothing at -40 C, and the index then counts for more (\"cold\"): its scheme makes too few flashes in shallow cold showers. Found on 2025: each two months unseen, log skill 0.435 to 0.441 over the year, 0.366 to 0.379 from November to March (98% likely to be a real gain)"
+ }
+}

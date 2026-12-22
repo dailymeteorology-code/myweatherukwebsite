@@ -149,13 +149,14 @@ export function mountStatus(app, {
   if (timers) setInterval(() => { const n = Date.now(); lagMax = Math.max(lagMax, n - beat - 1000); beat = n; }, 1000).unref();
 
   async function collect(now = Date.now()) {
-    const [cat, next, workers, live, long, patterns, aiw, v3, providers, place, lsum] = await Promise.all([
+    const [cat, next, workers, live, long, patterns, confidence, aiw, v3, providers, place, lsum] = await Promise.all([
       get('/api/modeldata/catalog'),
       get('/api/modeldata/nextruns'),
       get('/api/modeldata/workers'),
       get('/api/modeldata/live/catalog'),
       get('/api/modeldata/longrange', 10 * MIN, 20e3),
       get('/api/patterns', 10 * MIN, 20e3),
+      get('/api/confidence', 10 * MIN, 20e3),
       get('/api/aiw/status'),
       get('/api/tcm-v3/status'),
       get('/api/auth/providers', 5 * MIN),
@@ -200,17 +201,21 @@ export function mountStatus(app, {
       }
       mwuk.push({ id: 'longrange', name: 'MWUK Long Range', blurb: 'Next month and next season, in honest chances', ...j, at: iso(at), atLabel: 'Last made' });
     }
-    {
-      const at = Date.parse(patterns.json?.issue?.issued);
+    /* made twice a day, at 12:00 and 21:30, the confidence index right after the patterns */
+    for (const [r, id, name, blurb] of [
+      [patterns, 'patterns', 'Weather Patterns', 'The ways each of the next two weeks could go'],
+      [confidence, 'confidence', 'Forecast Confidence', 'How well all the models agree, day by day'],
+    ]) {
+      const at = Date.parse(r.json?.issue?.issued);
       let j;
-      if (!patterns.ok) j = unreachable('Weather Patterns');
+      if (!r.ok) j = unreachable(name);
+      else if (!r.json?.issue) j = { state: DEG, text: 'The first one is being made' };
       else {
-        const state = byAge(now - at, 30 * H, 54 * H);
-        const err = patterns.json?.meta?.status?.lastError;
+        const state = byAge(now - at, 18 * H, 42 * H);
         j = { state, text: state === OK ? 'Up to date' : `Last issued ${span(now - at)} ago` };
-        if (state === OK && err) j = { state: DEG, text: 'The last update did not finish' };
+        if (state === OK && r.json?.meta?.status?.lastError) j = { state: DEG, text: 'The last update did not finish' };
       }
-      mwuk.push({ id: 'patterns', name: 'Weather Patterns', blurb: 'The ways each of the next two weeks could go', ...j, at: iso(at), atLabel: 'Last issued', next: j.state === OK ? patterns.json?.meta?.next || null : null });
+      mwuk.push({ id, name, blurb, ...j, at: iso(at), atLabel: 'Last issued', next: j.state === OK ? r.json?.meta?.next || null : null });
     }
     {
       let j; let at = NaN;

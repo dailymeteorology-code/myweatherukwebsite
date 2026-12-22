@@ -13,10 +13,12 @@ For the UK calendar day that just ended:
      0–6 km shear, terrain ascent, landform, source disagreement, nowcast weight, lead)
      — "why it was right or wrong", quantified.
   5. LEARN (statistics only, never a language model):
-       - append the day's thinned (p_raw, event) pairs to the learning store;
+       - store a sample of the day's Main Run cells, what NOVA 3's equation read there and
+         whether lightning came (nova3_learn.py), and Hyper-Short's (p, event) pairs;
        - retrain source skill -> dynamic model weights;
-       - refit the calibration curves on hindcasts + the rolling 60 days of live pairs,
-         per product, accepted only if the leave-one-day-out Brier score improves.
+       - refit NOVA 3's equation on the last 90 days, pulled towards the shipped one, and
+         Hyper-Short's curve on the last 60; each is used only if it does better on the
+         newest third of the days than what is in force.
   6. EXPLAIN: a written analysis. If ANTHROPIC_API_KEY is set, Claude writes it from the
      numbers in step 3–5 (it cannot change any model setting); otherwise a rule-based
      summary is written. Report -> <DATA>/learning/reports/<day>.json.
@@ -32,7 +34,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from . import ai_cal, calibrate, store, terrain
+from . import ai_cal, calibrate, nova3_learn, store, terrain
 from .regions import REGIONS, region_map
 from .config import DATA, REPO
 from .grid import Grid
@@ -83,6 +85,7 @@ def analyse_product(product, day, strikes, now):
     static = {k: np.asarray(v)[::calibrate.THIN, ::calibrate.THIN].ravel() for k, v in ai_cal.static_fields(terr, reg_full).items()}
     regs = static['region']
     by_win, pairs, groups = {}, [], {'hit': {}, 'miss': {}, 'false_alarm': {}}
+    rows, rng = [], np.random.default_rng(int(f'{day:%Y%m%d}'))          # NOVA 3's sample of the day
     by_region = {}
     peak_fc, peak_ob = {}, {}
     for rd in sorted((DATA / product).glob(f'{product}-*')):
@@ -115,7 +118,10 @@ def analyse_product(product, day, strikes, now):
             by_win[wi]['p'].append(pp[ok]); by_win[wi]['o'].append(oo[ok])
             env = {f: store.read_frame(product, rd.name, fr['lead_min'], f, grid.shape).astype(np.float32)[::T, ::T].ravel()
                    for f in ai_cal.ENV_FIELDS if f in m['fields']}
-            if evl is not None:
+            if evl is not None and product == 'main':
+                if 'p_lowcape' in m['fields']:
+                    rows.append(nova3_learn.sample(lambda f: _frame(product, rd.name, fr['lead_min'], f, grid.shape), fr['lead_h'], evl, rng))
+            elif evl is not None:
                 cape = env.get('mu_cape')
                 X10 = ai_cal.features(pr[::10], fr['lead_h'], {k: v[::10] for k, v in env.items()},
                                       {k: v[::10] for k, v in static.items()}, product)
@@ -163,7 +169,15 @@ def analyse_product(product, day, strikes, now):
     region_scores = {rn: score(np.concatenate(d['p']), np.concatenate(d['o']).astype(bool)) for rn, d in by_region.items()}
     return {'scores_by_window': scores, 'scores_by_region': region_scores, 'diagnosis': diag,
             'peak_timing_error_h': {'mean': float(np.mean(timing)), 'n_runs': len(timing)} if timing else None,
-            'observed_peak_utc': max(peak_ob, key=peak_ob.get).isoformat() if peak_ob else None}, pairs
+            'observed_peak_utc': max(peak_ob, key=peak_ob.get).isoformat() if peak_ob else None}, pairs, rows
+
+
+def _frame(product, rid, lead_min, field, shape):
+    """A stored field, or None where this frame does not have it (the UKV's lightning ends at T+54)."""
+    try:
+        return store.read_frame(product, rid, lead_min, field, shape).astype(np.float32)
+    except FileNotFoundError:
+        return None
 
 
 def rule_based_explanation(rep):
@@ -242,8 +256,10 @@ def run(day=None):
                                      f'lightning only (calibration)'}}
     (LDIR / 'pairs').mkdir(parents=True, exist_ok=True)
     for product in ('main', 'hyper'):
-        res, pairs = analyse_product(product, day, strikes, now)
+        res, pairs, rows = analyse_product(product, day, strikes, now)
         rep['products'][product] = res
+        if rows:
+            nova3_learn.store(day.isoformat(), rows)
         if pairs:
             # lightning-only pairs, a few MB a day: raw probability, event, MUCAPE (where known), NOVA-AI features of
             # every 10th cell (calibrate.live_samples reads them)
@@ -260,16 +276,18 @@ def run(day=None):
         rep['skill_update'] = {wi: {m: round(v['fss'], 3) for m, v in d.items()} for wi, d in skill.get('thunder', {}).items()}
     except Exception as e:
         rep['skill_update'] = f'failed: {e}'
+    rep['calibration_update'] = {}
+    try:
+        rep['calibration_update']['p_thunder'] = nova3_learn.refit()
+    except Exception as e:                                               # one failing must not lose the other, or the report
+        rep['calibration_update_failed'] = f'NOVA 3: {type(e).__name__}: {e}'
+        log(rep['calibration_update_failed'])
     try:
         cal = calibrate.fit(live_days=60)
-        rep['calibration_update'] = _cal_summary(before, cal)
+        rep['calibration_update'].update({k: v for k, v in _cal_summary(before, cal).items() if k.startswith('hyper')})
     except Exception as e:
-        rep['calibration_update'] = f'failed: {e}'
-    try:
-        rep['nova_ai'] = json.loads((DATA / 'nova_ai.json').read_text())
-        rep['nova_ai'].pop('model', None)
-    except Exception:
-        rep['nova_ai'] = None
+        rep['calibration_update_failed'] = f'{rep.get("calibration_update_failed", "")} Hyper-Short: {type(e).__name__}: {e}'.strip()
+        log(rep['calibration_update_failed'])
     rep['rule_based_analysis'] = rule_based_explanation(rep)
     rep['ai_analysis'] = ai_explanation(rep)
     rep['ai_analysis_status'] = 'written by Claude from the verification numbers' if rep['ai_analysis'] else \

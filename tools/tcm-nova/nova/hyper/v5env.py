@@ -1,10 +1,14 @@
-"""Hyper-Short's UKV environment on the TCM V5 engine.
+"""Hyper-Short's UKV environment on the TCM V5 engine and NOVA 3's low-CAPE index.
 
 Hyper-Short blends an observation nowcast with the latest UKV. The UKV half is now the
 same TCM V5 chain as the Main Run (one model: UKV), computed AS SOON AS a new UKV cycle
 lands on AWS -- in parallel GitHub jobs, one valid hour per task -- and published to the
 `nova-ukvenv` release. The hourly Hyper-Short run then only reads it, so it is not slowed
 by the physics. Anything missing is computed on the spot.
+
+The same file carries what NOVA 3 needs for the UKV half's thunder chance (nova3.py, its `ukv` equation): the
+low-CAPE index on UKV's own profile, and UKV's own lightning and hail round the hour, from this run only
+(`n3_flash`, `n3_hail`: shares on ukv_flash's 8 km blocks). ukv_env.py puts them together on the fine grid.
 
     python -m nova.hyper.v5env --cycle 2026-10-19T12:00Z --hours 4,10,16
 
@@ -28,7 +32,8 @@ FIELDS_OUT = ('p_thunder', 'p_lightning', 'p_hail', 'p_hail_sig', 'p_wind_damagi
               'mu_cape', 'sb_cape', 'ml_cape', 'ml_cin', 'mu_cin', 'dcape', 'ml_lcl_z', 'mu_lfc_z', 'mu_el_z',
               'freezing_level', 'wbz', 'pw', 'lapse_700_500', 'shear_0_1km', 'shear_0_6km', 'srh_0_1km',
               'srh_0_3km', 'pbl_height', 't2', 'td2', 'u10', 'v10', 'precip', 'flash_density', 'gust_max',
-              'steer_u', 'steer_v')
+              'steer_u', 'steer_v', 'p_lowcape', 'sherb', 't500')
+SHARES = {'flash': 'n3_flash', 'hail': 'n3_hail'}            # not on the V5 grid: never remapped
 
 
 def path(cycle, vt):
@@ -37,7 +42,7 @@ def path(cycle, vt):
 
 def compute(cycle, vt):
     """The V5 chain on UKV `cycle` at valid time `vt`. Saves and returns the fields."""
-    from .. import terrain, v5_blend as VB
+    from .. import nova3 as N3, terrain, ukv_flash as UF, v5_blend as VB
     from ..main_run import SourceCache
     from ..sources import UKV
     from ..v5x import pipeline as PL
@@ -51,7 +56,14 @@ def compute(cycle, vt):
     out, meta = PL.run_frame({'ukv': f}, lead, {'ukv': cycle}, terr, g, run=cycle, valid_time=vt, workers=1)
     if out is None:
         return None
+    low, _ = N3.low_cape({'ukv': f}, {'ukv': 1.0}, terr['h_mean'], g.dx / 1000, log=log)
+    out.update(low or {})
     keep = {k: np.asarray(out[k], np.float32) for k in FIELDS_OUT if k in out}
+    own = UF.Lagged(cycle + timedelta(hours=UF.LATENCY_H), runs=1)            # this run only: Hyper-Short reads the latest UKV
+    for kind, name in SHARES.items():
+        a = own.at(kind, vt)[0]
+        if a is not None:
+            keep[name] = a.astype(np.float32)
     p = path(cycle, vt)
     p.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(p, **keep)

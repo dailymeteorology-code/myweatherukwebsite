@@ -1,0 +1,254 @@
+{
+ "weights": {
+  "ens": [
+   0.3,
+   0.3
+  ],
+  "aifs_ens": [
+   0.55,
+   0.55
+  ],
+  "gefs": [
+   0.15,
+   0.15
+  ]
+ },
+ "drift": {
+  "ens": {
+   "tmax": [
+    -0.36,
+    -0.93
+   ],
+   "tmin": [
+    -0.16,
+    -0.4
+   ],
+   "rain": [
+    0.98,
+    0.951
+   ]
+  },
+  "aifs_ens": {
+   "tmax": [
+    -0.32,
+    -0.56
+   ],
+   "tmin": [
+    0.55,
+    0.3
+   ],
+   "rain": [
+    0.94,
+    0.945
+   ]
+  },
+  "gefs": {
+   "tmax": [
+    -0.19,
+    -0.52
+   ],
+   "tmin": [
+    -0.75,
+    -1.01
+   ],
+   "rain": [
+    0.81,
+    0.777
+   ]
+  }
+ },
+ "spread": {
+  "temp": [
+   0.1,
+   0.2
+  ],
+  "rain": [
+   0.05,
+   0.05
+  ]
+ },
+ "haduk": {
+  "tmax": {
+   "months": [
+    -0.61,
+    -0.76,
+    -1.01,
+    -1.27,
+    -1.48,
+    -1.59,
+    -1.56,
+    -1.41,
+    -1.17,
+    -0.9,
+    -0.69,
+    -0.58
+   ],
+   "districts": {
+    "England_SE_and_Central_S": -0.09,
+    "England_NW_and_N_Wales": -0.27,
+    "England_E_and_NE": 0.08,
+    "Midlands": 0.18,
+    "England_SW_and_S_Wales": -0.14,
+    "East_Anglia": -0.26,
+    "Scotland_E": -0.02,
+    "Scotland_W": 0.26,
+    "Scotland_N": 0.15,
+    "Northern_Ireland": 0.1
+   }
+  },
+  "tmin": {
+   "months": [
+    1.68,
+    1.47,
+    1.22,
+    0.99,
+    0.85,
+    0.83,
+    0.93,
+    1.14,
+    1.39,
+    1.62,
+    1.76,
+    1.78
+   ],
+   "districts": {
+    "England_SE_and_Central_S": 0.09,
+    "England_NW_and_N_Wales": -0.39,
+    "England_E_and_NE": -0.11,
+    "Midlands": -0.46,
+    "England_SW_and_S_Wales": 0.15,
+    "East_Anglia": 0.02,
+    "Scotland_E": 0.0,
+    "Scotland_W": -0.01,
+    "Scotland_N": 0.38,
+    "Northern_Ireland": 0.11
+   }
+  },
+  "rain": {
+   "months": [
+    0.936,
+    1.02,
+    1.126,
+    1.224,
+    1.29,
+    1.305,
+    1.265,
+    1.18,
+    1.075,
+    0.976,
+    0.91,
+    0.896
+   ]
+  }
+ },
+ "pull": [
+  0,
+  0
+ ],
+ "how": {
+  "starts": 132,
+  "dates": [
+   "2025-07-02",
+   "2026-12-08"
+  ],
+  "every": "4 days",
+  "truth": "the ECMWF first 24 hours of each day (706 days)",
+  "scored": "each start date with a fit made only on dates more than 15 days from it",
+  "gained": {
+   "pattern of the week, Brier score (lower is better)": {
+    "week 1": {
+     "before": 0.422,
+     "now": 0.363
+    },
+    "week 2": {
+     "before": 0.762,
+     "now": 0.73
+    }
+   },
+   "pattern of the week, log score": {
+    "week 1": {
+     "before": 0.85,
+     "now": 0.721
+    },
+    "week 2": {
+     "before": 1.737,
+     "now": 1.661
+    }
+   },
+   "UK mean temperature, mean miss in C": {
+    "week 1": {
+     "before": 0.45,
+     "now": 0.33
+    },
+    "week 2": {
+     "before": 1.17,
+     "now": 1.01
+    }
+   },
+   "UK mean rain, mean miss in mm": {
+    "week 1": {
+     "before": 3.82,
+     "now": 3.4
+    },
+    "week 2": {
+     "before": 8.76,
+     "now": 8.45
+    }
+   }
+  },
+  "tried and left out": [
+   "pulling the chances towards what is usual for the season (worse in week 1, no better in week 2)",
+   "the main runs (no gain once the AI ensemble is in)",
+   "counting each day of a run separately (worse)"
+  ],
+  "haduk": "the ECMWF first day against HadUK-Grid district values over 15 months: its highs are too low and its lows too high, because it is read from 12 to 18 and 0 to 6 UTC and the climate record covers whole days",
+  "naming": "A week with high pressure to the west and the flow from the west counts as westerlies, not a mid-Atlantic ridge. That alone took the Brier score from 0.397 to 0.363 in week 1 and from 0.738 to 0.730 in week 2 (skill over the usual frequency 0.551 to 0.587 and 0.165 to 0.168).",
+  "when it said": {
+   "week 1": {
+    "80% or more": {
+     "weeks": 57,
+     "said": 0.92,
+     "came": 0.93
+    },
+    "60 to 80%": {
+     "weeks": 30,
+     "said": 0.71,
+     "came": 0.7
+    },
+    "40 to 60%": {
+     "weeks": 31,
+     "said": 0.5,
+     "came": 0.58
+    },
+    "under 40%": {
+     "weeks": 14,
+     "said": 0.34,
+     "came": 0.29
+    }
+   },
+   "week 2": {
+    "60% or more": {
+     "weeks": 8,
+     "said": 0.71,
+     "came": 0.62
+    },
+    "40 to 60%": {
+     "weeks": 57,
+     "said": 0.48,
+     "came": 0.54
+    },
+    "under 40%": {
+     "weeks": 65,
+     "said": 0.32,
+     "came": 0.22
+    }
+   },
+   "top pattern right": {
+    "week 1": 0.73,
+    "week 2": 0.38,
+    "the usual one, week 1": 0.22,
+    "the usual one, week 2": 0.21
+   }
+  }
+ }
+}

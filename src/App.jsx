@@ -18,7 +18,6 @@ import AdminOnlyRoute from '@/components/AdminOnlyRoute';
 const Lightning = lazyPage(() => import('@/pages/Lightning'));
 const WeatherPatterns = lazyPage(() => import('@/pages/WeatherPatterns'));
 const TCMOutlooks = lazyPage(() => import('@/pages/TCMOutlooks'));
-const TCMFrost = lazyPage(() => import('@/pages/TCMFrost'));
 const Status = lazyPage(() => import('@/pages/Status'));
 const News = lazyPage(() => import('@/pages/News'));
 const ModelData = lazyPage(() => import('@/pages/ModelData'));
@@ -63,8 +62,8 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
   const byPath = {
     '/': small ? Pages.Home : HomeClassic, '/home': small ? Pages.Home : HomeClassic, '/hub': small ? Pages.Hub : HomeClassic,
     '/locationweather': Pages.LocationWeather, '/modeldata': ModelData, '/m': ModelData, '/warnings': Pages.Warnings, '/radar': Pages.Radar, '/more': Pages.More,
-    '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks,
-    '/lightning': Lightning, '/tcmfrost': TCMFrost, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
+    '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks, '/tcmfrost': small ? TCMScreen : TCMOutlooks,
+    '/lightning': Lightning, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
     '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
     '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
     '/tcmoutlook': TCMOutlook, '/tcmoutlookarchive': TCMOutlookArchive,
@@ -72,7 +71,7 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
   byPath[first]?.preload?.();
   warmPages(small
     ? [Pages.Home, ModelData, TCMScreen, Pages.Warnings, Pages.Radar, Pages.More]
-    : [HomeClassic, Pages.LocationWeather, ModelData, TCMOutlooks, Lightning, TCMFrost, WeatherPatterns, WeatherScenarios, News]);
+    : [HomeClassic, Pages.LocationWeather, ModelData, TCMOutlooks, Lightning, WeatherPatterns, WeatherScenarios, News]);
 }
 
 const LayoutWrapper = ({ children, currentPageName }) => Layout
@@ -91,7 +90,7 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout
 const SECTIONS = [
   { id: 'home', test: (p) => p === '/' || p === '/Home' || p === '/LocationWeather' },
   { id: 'model', test: (p) => p === '/ModelData' },
-  { id: 'tcm', test: (p) => p === '/TCMOutlooks' || p === '/TCMNova' || p === '/TCMV5' },
+  { id: 'tcm', test: (p) => /^\/tcm(outlooks|nova|v5|frost)\/?$/i.test(p) },
   { id: 'warnings', test: (p) => p === '/Warnings' },
   { id: 'radar', test: (p) => p === '/Radar' },
   { id: 'more', test: (p) => p === '/More' },
@@ -119,8 +118,8 @@ function LandingSection({ phone }) {
   return <Page />;
 }
 
-/* the TCM tab: on a phone the app's own screen (components/tcm/TCMScreen.jsx, 17 Nov 2026); computers and tablets
-   keep the full TCM V3 and NOVA pages */
+/* the TCM & MWUK tab: on a phone the app's own screen (components/tcm/TCMScreen.jsx, 17 Nov 2026); computers and
+   tablets have the full TCM NOVA, TCM V3 and MWUK FROST views (pages/TCMOutlooks.jsx) */
 function usePhone() {
   const [phone, setPhone] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(PHONE_Q).matches);
   useEffect(() => {
@@ -139,6 +138,7 @@ function TCMSection() {
     <Routes>
       <Route path="/TCMNova" element={<TCMOutlooks forceEngine="nova" />} />
       <Route path="/TCMV5" element={<TCMOutlooks forceEngine="nova" />} />
+      <Route path="/TCMFrost" element={<TCMOutlooks forceEngine="frost" />} />
       <Route path="*" element={<TCMOutlooks />} />
     </Routes>
   );
@@ -243,9 +243,8 @@ function AppFrame() {
             <Route path="/TCM" element={<Navigate to="/Lightning" replace />} />
             <Route path="/WeatherCriteria" element={<Navigate to="/" replace />} />
             <Route path="/News" element={<News />} />
-            {/* MWUK FROST, MyWeatherUK's snow model (13 Nov 2026) */}
-            {/* pages for signed-in visitors (3 Dec 2026, lib/accountAccess.js ACCOUNT_PAGES; the server locks their data too) */}
-            <Route path="/TCMFrost" element={<RequireAccount what={ACCOUNT_PAGES.tcmfrost}><TCMFrost /></RequireAccount>} />
+            {/* pages for signed-in visitors (3 Dec 2026, lib/accountAccess.js ACCOUNT_PAGES; the server locks their data too).
+                /TCMFrost, the snow model, is a view of the TCM & MWUK section above since 17 Dec 2026, which holds to the same list */}
             <Route path="/WeatherPatterns" element={<WeatherPatterns />} />
             <Route path="/Status" element={<Status />} />
             <Route path="/TCMArchive" element={<RequireAccount what={ACCOUNT_PAGES.tcmarchive}><TCMArchive /></RequireAccount>} />

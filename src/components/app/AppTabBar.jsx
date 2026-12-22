@@ -1,5 +1,5 @@
 /* The app's tab bar (17 Nov 2026, at the user's request: "build it like an apple app", in "that liquid glass theme
-   like on apple"): Home, Model Data, TCM, Warnings, Radar and More, where everything else lives (Settings among it).
+   like on apple"): Home, Model Data, TCM & MWUK, Warnings, Radar and More, where everything else lives (Settings among it).
    Phones only; the look is in app-tabbar.css.
 
    The lens under the chosen tab moves as iOS's Liquid Glass one does ("more pronounced ... the official apple one"):
@@ -18,7 +18,7 @@ import './app-tabbar.css';
 export const APP_TABS = [
   { id: 'home', name: 'Home', icon: House, path: '/', match: (p) => p === '/' || p === '/Home' || p.startsWith('/LocationWeather') },
   { id: 'model', name: 'Model Data', icon: Layers, path: '/ModelData', match: (p) => p.startsWith('/ModelData') },
-  { id: 'tcm', name: 'TCM', icon: Zap, path: '/TCMOutlooks', match: (p) => /^\/TCM/.test(p) },
+  { id: 'tcm', name: 'TCM & MWUK', icon: Zap, path: '/TCMOutlooks', match: (p) => /^\/TCM/.test(p) },
   { id: 'warnings', name: 'Warnings', icon: TriangleAlert, path: '/Warnings', match: (p) => p.startsWith('/Warnings') },
   { id: 'radar', name: 'Radar', icon: Radar, path: '/Radar', match: (p) => p.startsWith('/Radar') },
   { id: 'more', name: 'More', icon: Ellipsis, path: '/More', match: () => true },
@@ -123,7 +123,7 @@ export default function AppTabBar() {
           <Link
             key={tab.id}
             to={destination(tab)}
-            className={`atb-item${i === under && (lift || dragX != null) ? ' is-under' : ''}`}
+            data-tab={tab.id} className={`atb-item${i === under && (lift || dragX != null) ? ' is-under' : ''}`}
             aria-current={on ? 'page' : undefined}
             draggable={false}
             onClick={(e) => {

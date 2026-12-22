@@ -1,5 +1,5 @@
-/* The TCM tab on a phone (components/tcm/TCMScreen.jsx, 17 Nov 2026): the map fills the screen under the tab bar;
-   "TCM" is written on it, and the model switch, the buttons, the day dock and a tap's answer are Liquid Glass
+/* The TCM & MWUK tab on a phone (components/tcm/TCMScreen.jsx, 17 Nov 2026): the map fills the screen under the tab
+   bar; "TCM & MWUK" is written on it, and the model switch, the buttons, the day dock and a tap's answer are Liquid Glass
    (components/app/liquid-glass.css). The days' lens slides as the tab bar's does. */
 .tc {
   --tc-tabbar: var(--app-tabbar-space, 56px);
@@ -24,22 +24,24 @@
 }
 .tc-top > * { pointer-events: auto; }
 .tc-heading { flex: 1; min-width: 0; }
-.tc-heading .lq-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-heading .lq-title { font-size: min(1.62rem, 10.6vw - 14px); white-space: nowrap; }
+.tc-heading .lq-sub { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.tc-heading .tc-run { min-height: 1.2em; margin-top: 1px; font-weight: 700; overflow: visible; }
 
-/* NOVA or V3: a segmented switch of glass under the heading, its lens sliding */
+/* NOVA, V3 or FROST: a segmented switch of glass under the heading, its lens sliding */
 .tc-engine {
-  position: absolute; z-index: 10; top: calc(78px + env(safe-area-inset-top, 0px)); left: 14px;
-  display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 99px;
+  position: absolute; z-index: 10; top: calc(82px + env(safe-area-inset-top, 0px)); left: 12px; max-width: calc(100% - 24px);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 3px; border-radius: 99px;
 }
 .tc-engine-lens {
-  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 99px; pointer-events: none;
+  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 99px; pointer-events: none;
   transform: translateX(var(--tc-lens)); transition: transform 0.45s cubic-bezier(0.26, 1.38, 0.4, 1);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.1)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 3px 10px rgba(0, 0, 0, 0.18);
 }
 .tc.is-light .tc-engine-lens { background: linear-gradient(180deg, #fff, rgba(234, 239, 247, 0.9)); box-shadow: inset 0 1px 0 #fff, 0 3px 10px rgba(15, 23, 42, 0.12); }
 .tc-engine button {
-  position: relative; z-index: 1; height: 32px; padding: 0 14px; border: 0; border-radius: 99px; cursor: pointer; background: transparent; color: inherit; opacity: 0.72;
-  font: 650 0.8rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap; transition: opacity 0.2s;
+  position: relative; z-index: 1; height: 32px; padding: 0 9px; border: 0; border-radius: 99px; cursor: pointer; background: transparent; color: inherit; opacity: 0.72;
+  font: 650 min(0.8rem, 3.5vw) -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap; transition: opacity 0.2s;
 }
 .tc-engine button.is-on { opacity: 1; }
 
@@ -70,15 +72,21 @@
 .tc-switch-row { display: flex; align-items: center; gap: 9px; padding: 6px 4px 0 8px; font: 600 0.88rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
 .tc-switch-row > svg { width: 17px; height: 17px; color: #ffd60a; }
 .tc-switch-row span { flex: 1; }
+.tc-layers .tc-layer svg.lucide-chevron-right { color: inherit; opacity: 0.5; }
+.tc-run-row { display: flex; align-items: center; gap: 10px; padding: 4px 4px 2px 12px; font: 600 0.88rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
+.tc-run-row select { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 0; border-radius: 10px; color: inherit; font: inherit; font-size: 0.82rem; background: rgba(255, 255, 255, 0.14); }
+.tc.is-light .tc-run-row select { background: rgba(15, 23, 42, 0.07); }
+.tc-run-row option { color: #111; }
 
-/* the key: the outlook's levels, small in the top right */
+/* the key: the outlook's levels, small on the right under the model switch */
 .tc-key {
-  position: absolute; z-index: 10; right: 8px; top: calc(66px + env(safe-area-inset-top, 0px));
+  position: absolute; z-index: 10; right: 8px; top: calc(126px + env(safe-area-inset-top, 0px));
   display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 16px;
   background: radial-gradient(farthest-side at 60% 50%, rgba(6, 10, 20, 0.6), rgba(6, 10, 20, 0.3) 65%, rgba(6, 10, 20, 0));
   font: 700 0.62rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; letter-spacing: 0.04em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
 }
 .tc.is-light .tc-key { background: radial-gradient(farthest-side at 60% 50%, rgba(240, 244, 250, 0.82), rgba(240, 244, 250, 0.45) 65%, rgba(240, 244, 250, 0)); text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8); }
+.tc-key em { font-style: normal; opacity: 0.8; }
 .tc-key span { display: flex; align-items: center; gap: 6px; }
 .tc-key i { width: 14px; height: 8px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
 
@@ -92,14 +100,17 @@
 
 /* a tap's answer */
 .tc-probe {
-  position: absolute; z-index: 11; left: 50%; transform: translateX(-50%); top: calc(124px + env(safe-area-inset-top, 0px));
-  display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 8px 12px; border: 0; border-radius: 99px; cursor: pointer;
+  position: absolute; z-index: 11; left: 12px; top: calc(126px + env(safe-area-inset-top, 0px));
+  display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% - 92px); padding: 3px 4px 3px 12px; border: 0; border-radius: 99px;
   color: inherit; font: 600 0.84rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap;
 }
 .tc-probe i { width: 12px; height: 12px; border-radius: 4px; flex: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
 .tc-probe b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .tc-probe small { opacity: 0.72; font-variant-numeric: tabular-nums; }
 .tc-probe svg { width: 14px; height: 14px; opacity: 0.6; flex: none; }
+.tc-probe button { display: inline-flex; align-items: center; justify-content: center; gap: 2px; flex: none; min-width: 32px; height: 32px; padding: 0; border: 0; border-radius: 99px; cursor: pointer; color: inherit; font: inherit; background: transparent; }
+.tc-probe .tc-probe-go { padding: 0 8px 0 11px; font-weight: 700; color: #fff; background: #0a84ff; }
+.tc-probe .tc-probe-go svg { opacity: 0.9; }
 .tc-pin { pointer-events: none; }
 .tc-pin i { position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 2.5px #0a84ff, 0 2px 6px rgba(0, 0, 0, 0.4); }
 
@@ -128,13 +139,18 @@
   font: 650 0.8rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; white-space: nowrap; transition: opacity 0.2s;
 }
 .tc-day.is-on { opacity: 1; }
+/* ten days: the weekday over the date, and the colour of the day's highest risk under it */
+.tc-days.is-many .tc-day { height: 47px; padding: 4px 0 0; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 0.86rem; line-height: 1.1; border-radius: 15px; }
+.tc-days.is-many .tc-day small { font-size: 0.62rem; font-weight: 600; line-height: 1.2; }
+.tc-days.is-many .tc-day i { width: 16px; height: 4px; margin-top: 3px; border-radius: 99px; background: rgba(128, 140, 160, 0.4); }
+.tc-days.is-many .tc-days-lens { border-radius: 15px; }
 .tc-time { display: flex; align-items: center; gap: 8px; padding: 0 6px 2px 4px; }
 .tc-allday {
   flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 99px; cursor: pointer; color: inherit; opacity: 0.75;
   font: 700 0.7rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; background: rgba(255, 255, 255, 0.1);
 }
 .tc.is-light .tc-allday { background: rgba(15, 23, 42, 0.06); }
-.tc-allday.is-on { opacity: 1; color: #fff; background: #0a84ff; }
+.tc .tc-allday.is-on { opacity: 1; color: #fff; background: #0a84ff; }
 .tc-track { position: relative; flex: 1; min-width: 0; padding: 9px 8px 2px; touch-action: none; cursor: pointer; outline: none; -webkit-user-select: none; user-select: none; }
 .tc-rail { position: relative; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.22); }
 .tc.is-light .tc-rail { background: rgba(15, 23, 42, 0.14); }

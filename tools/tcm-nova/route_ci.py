@@ -22,7 +22,9 @@ REPO = os.environ.get('GITHUB_REPOSITORY', 'dailymeteorology-code/myweatherukweb
 LONDON = ZoneInfo('Europe/London')
 MAIN_CYCLES = (3, 9, 15, 21)                 # UK wall clock
 #: Bump when the Main Run engine changes: the current cycle is then re-run with it.
-MAIN_ENGINE = 'nova-v5-2.3'          # 2.3 (9 Dec 2026): the lightning calibration (nova/calibrate.py)
+MAIN_ENGINE = 'nova-v5-3.0'          # 3.0 (22 Dec 2026): TCM NOVA 3, the thunder chance rebuilt for low CAPE (nova/nova3.py)
+#: The same for the UKV half of Hyper-Short (hyper/v5env.py): the current cycle's files are then made again.
+UKV_ENV_ENGINE = 'nova3'
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17
 UKV_BUCKET = 'https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com'
@@ -138,7 +140,8 @@ def decide(now, force=''):
         out['main'] = 'true'
     # UKV V5 environment for Hyper-Short: as soon as a newer UKV cycle is on AWS
     ukv = latest_ukv_cycle(now)
-    env_have = latest('nova-ukvenv').get('cycle')
+    env = latest('nova-ukvenv')
+    env_have = env.get('cycle') if env.get('engine') == UKV_ENV_ENGINE else None
     if ukv is not None:
         out['ukv_env_cycle'] = ukv.isoformat()
         hour = now.replace(minute=0, second=0, microsecond=0)

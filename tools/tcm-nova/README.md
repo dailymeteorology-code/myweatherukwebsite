@@ -13,6 +13,9 @@ MyWeatherUK's thunderstorm model. It has two separate products.
 
 ## Docs
 
+- `NOVA3.md`: how the thunder chance is made since 22 December 2026 (engine nova-v5-3.0): the low-CAPE index, the UKV's own
+  lightning, the equation that joins them, and every test behind them. Start here. `fit3/` holds the scripts that fitted it
+- `CALIBRATION.md`: how the engine before it was calibrated (9 December 2026)
 - `docs/MODELS.md`: model research, weights and ensemble strategy
 - `docs/VARIABLES.md`: every requested variable, classified, with its status
 - `docs/TERRAIN.md`: terrain science, DEM choice, pipeline and features

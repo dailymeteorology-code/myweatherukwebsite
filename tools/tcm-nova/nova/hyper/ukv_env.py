@@ -22,10 +22,11 @@ from scipy import ndimage
 from ..grid import Grid
 from ..io_aws import log
 from ..sources import UKV
+from .. import nova3 as N3
 
 ENV_FIELDS = ['mu_cape', 'sb_cape', 'ml_cape', 'ml_cin', 'mu_cin', 'dcape', 'ml_lcl_z', 'mu_lfc_z', 'mu_el_z', 'lifted_index',
               'freezing_level', 'wbz', 'pw', 'shear_0_1km', 'shear_0_6km', 'srh_0_1km', 'srh_0_3km', 'esrh', 'scp', 'stp',
-              'storm_u', 'storm_v', 'lapse_700_500', 'pbl_height']
+              'storm_u', 'storm_v', 'lapse_700_500', 'pbl_height', 'sherb']
 
 
 def env_hours(horizon_h=24):
@@ -61,6 +62,7 @@ class UKVEnvironment:
         self.fine = Grid.get('gb1p5km')
         self.reader = UKV()
         self.cache = {}
+        self.nova3 = False               # the thunder chance is NOVA 3's (fitted to lightning), not V5's own
         self.run = None
         d = CACHE / 'ukvenv'
         if d.exists():
@@ -88,12 +90,20 @@ class UKVEnvironment:
                 log(f'hyper: V5 UKV environment failed for {vt:%d %HZ}: {e!r}')
                 f = None
             if f:
+                shares = {kind: f.pop(name, None) for kind, name in v5env.SHARES.items()}
+                f = {k: B.to_nova(a, self.fine).astype(np.float32) for k, a in f.items()}
+                # NOVA 3's thunder chance for the UKV half, from UKV alone
+                f, how = N3.apply(f, (vt - self.run).total_seconds() / 3600, lambda kind: [shares[kind]], self.fine, part='ukv')
+                self.nova3 = self.nova3 or bool(how)
+                hail = N3.any_hail(lambda kind: [shares[kind]], vt, self.fine)
+                if hail is not None:
+                    f['p_hail_any'] = hail
                 out = {}
                 for k, a in f.items():
                     name = k if k in ENV_FIELDS or k in ('t2', 'td2', 'u10', 'v10') else 'ukv_' + k
                     if k == 'precip':
                         name = 'ukv_precip'
-                    out[name] = B.to_nova(a, self.fine).astype(np.float32)
+                    out[name] = a
         if len(self.cache) > 2:
             self.cache.pop(min(self.cache))
         self.cache[vt] = out

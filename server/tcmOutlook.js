@@ -9,7 +9,7 @@
  * ONCE PER MAIN RUN, for today and the two days after it (UK dates):
  *   1  the run's whole-day thunderstorm probability (the highest of its 3-hourly probabilities at each place,
  *      already checked against observed lightning by NOVA's calibration) is averaged to 4 km and smoothed;
- *   2  it is turned into the CHANCE OF LIGHTNING WITHIN 10 KM AT SOME TIME IN THE DAY (DAY_CURVE below: fitted on
+ *   2  it is turned into the CHANCE OF LIGHTNING WITHIN 10 KM AT SOME TIME IN THE DAY (DAY_CURVES below: fitted on
  *      the archived runs against the Met Office lightning network, see tools/tcm-nova/CALIBRATION.md);
  *   3  three risk areas are drawn from it over land and the coasts: Low (from 5%), Medium (from 10%), High (from 20%);
  *   4  THERE IS A REAL CHANCE, AND A GRAPHIC IS MADE, when the Low area or higher covers at least MIN_AREA_KM2 of
@@ -37,11 +37,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
 /* ── what the outlook means: the numbers below are the whole definition ────────────────────────────────────── */
-export const ERAS = ['v5-lightning'];                 // the calibrations the day curve was fitted with
-/* whole-day probability on the map (highest 3-hourly value) -> chance of lightning within 10 km that day */
-/* fitted 9 Dec 2026 on 341 run-days (131 Main Runs, 18 Oct - 9 Dec) by tools/tcm-nova/calfit.py; the record never had a
- * well-sampled day above about 15%, so the curve is flat beyond it rather than guessed */
-export const DAY_CURVE = { x: [0, 0.0017, 0.007, 0.0139, 0.0244, 0.0347, 0.0447, 0.0589, 0.0823, 0.1359, 1], y: [0, 0.0008, 0.0032, 0.0103, 0.0246, 0.0514, 0.0795, 0.0937, 0.1033, 0.1464, 0.1464] };
+/* whole-day probability on the map (highest 3-hourly value) -> chance of lightning within 10 km that day. One curve for
+ * each way the maps have been calibrated (manifest.calibration_era); a run of any other kind is not used.
+ * v5-lightning: fitted 9 Dec 2026 on 341 run-days (131 Main Runs, 18 Oct - 9 Dec) by tools/tcm-nova/calfit.py.
+ * nova3-lightning: TCM NOVA 3, fitted 22 Dec 2026 by tools/tcm-nova/fit3 (see tools/tcm-nova/NOVA3.md).
+ * Neither record has a well-sampled day above the curve's last point, so it is flat beyond it rather than guessed */
+export const DAY_CURVES = {
+  'nova3-lightning': { x: [0.0, 0.0009, 0.0035, 0.007, 0.0122, 0.0173, 0.0244, 0.0344, 0.0467, 0.0638, 0.086, 0.1158, 0.1658, 0.2408, 0.4114, 1.0], y: [0.0, 0.0009, 0.0029, 0.0061, 0.0112, 0.0177, 0.025, 0.0363, 0.0515, 0.0682, 0.0969, 0.1123, 0.2077, 0.3134, 0.3991, 0.3991] },
+  'v5-lightning': { x: [0, 0.0017, 0.007, 0.0139, 0.0244, 0.0347, 0.0447, 0.0589, 0.0823, 0.1359, 1], y: [0, 0.0008, 0.0032, 0.0103, 0.0246, 0.0514, 0.0795, 0.0937, 0.1033, 0.1464, 0.1464] },
+};
+export const ERAS = Object.keys(DAY_CURVES);
 export const LEVELS = [
   { id: 'low', from: 0.05, name: 'Low chance', colour: '#facc15', words: 'A few thunderstorms are possible' },
   { id: 'medium', from: 0.10, name: 'Medium chance', colour: '#fb923c', words: 'Scattered thunderstorms are possible' },
@@ -68,7 +73,7 @@ const interp = (v, xs, ys) => {
   for (let i = 1; i < xs.length; i += 1) if (v <= xs[i]) return ys[i - 1] + ((ys[i] - ys[i - 1]) * (v - xs[i - 1])) / (xs[i] - xs[i - 1]);
   return ys[ys.length - 1];
 };
-export const dayChance = (p) => interp(p, DAY_CURVE.x, DAY_CURVE.y);
+export const dayChance = (p, era = ERAS[0]) => interp(p, DAY_CURVES[era].x, DAY_CURVES[era].y);
 const ukDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const ukHour = (iso) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)));
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -272,16 +277,16 @@ const PARTS = [[0, 6, 'overnight'], [6, 12, 'in the morning'], [12, 18, 'in the 
  * The outlook for one day from one run's whole-day field.
  * @param {Float32Array} field  the run's whole-day thunderstorm probability on its grid
  * @param {object} grid  manifest.grid
- * @param {object} o  { leadH: hours ahead of the middle of the day, frames: [{ valid, data }] for when in the day }
+ * @param {object} o  { leadH: hours ahead of the middle of the day, frames: [{ valid, data }] for when in the day, era: the run's calibration }
  * @returns {object} { expected, level, chance (Float32Array on the outlook grid), geo, areas, ... }
  */
-export function assess(field, grid, { leadH = 0, frames = [] } = {}) {
+export function assess(field, grid, { leadH = 0, frames = [], era = ERAS[0] } = {}) {
   const g = geo(grid);
   /* smoothed over 8 km each way, and wider for the later days, whose detail is not real (as the TCM page draws them) */
   const soft = 2 + Math.round((Math.max(0, Math.min(1, (leadH - 30) / 36)) * 12) / g.cell);
   const p = blur(coarsen(field, grid, g), g.nx, g.ny, soft);
   const chance = new Float32Array(p.length);
-  for (let i = 0; i < p.length; i += 1) chance[i] = dayChance(p[i]) * g.weight[i];
+  for (let i = 0; i < p.length; i += 1) chance[i] = dayChance(p[i], era) * g.weight[i];
   const km2 = g.cell * g.cell;
   const area = LEVELS.map((l) => { let n = 0; for (let i = 0; i < chance.length; i += 1) if (g.land[i] && chance[i] >= l.from) n += 1; return n * km2; });
   let peak = 0, at = -1;
@@ -457,7 +462,7 @@ export function createOutlook({ novaData, dir, log = () => {} }) {
       const stepH = m.step_h || 3, covered = (dd.lead_min || []).length, full = Math.round(24 / stepH);
       const file = readJson(dayFile(date)) || { date, issues: {} };
       if (covered < full / 2) { if (!file.final && Object.keys(file.issues).length) { file.final = true; writeFile(dayFile(date), JSON.stringify(file)); } continue; }
-      if (!force && Object.values(file.issues).some((x) => x.run_id === runId)) continue;
+      if (!force && Object.values(file.issues).some((x) => x.run_id === runId && (!x.run_made || x.run_made === m.published_utc))) continue;
       const field = readField(path.join(rd, 'days', date, 'p_thunder.bin'), n);
       if (!field) continue;
       const frames = [];
@@ -467,10 +472,10 @@ export function createOutlook({ novaData, dir, log = () => {} }) {
         if (data) frames.push({ valid: fr.valid, data });
       }
       const leadH = (dd.lead_min || []).reduce((s, v) => s + v, 0) / Math.max(1, covered) / 60;
-      const a = assess(field, m.grid, { leadH, frames });
+      const a = assess(field, m.grid, { leadH, frames, era: m.calibration_era });
       const w = words(a), made = now.toISOString();
       const issue = {
-        date, lead_day: lead, run_id: runId, run_init_utc: m.init_utc, made_utc: made, whole_day: covered >= full - 1,
+        date, lead_day: lead, run_id: runId, run_init_utc: m.init_utc, run_made: m.published_utc || null, made_utc: made, whole_day: covered >= full - 1,
         expected: a.expected, level: a.level >= 0 ? LEVELS[a.level].id : null, headline: w.headline, text: w.text,
         peak_pct: a.expected ? pct(a.peak) : Math.round(a.peak * 100), peak_near: a.near, areas: a.names, timing: a.timing,
         area_km2: Object.fromEntries(LEVELS.map((l, q) => [l.id, Math.round(a.area[q])])), graphic: null,
@@ -490,16 +495,18 @@ export function createOutlook({ novaData, dir, log = () => {} }) {
       for (const i of done) index.days[i.date] = { expected: i.expected, level: i.level, headline: i.headline, peak_pct: i.peak_pct, made_utc: i.made_utc, lead_day: i.lead_day };
       writeFile(path.join(dir, 'index.json'), JSON.stringify(index));
     }
-    writeFile(path.join(dir, 'state.json'), JSON.stringify({ run_id: runId, checked_utc: now.toISOString(), made: done.length }));
+    writeFile(path.join(dir, 'state.json'), JSON.stringify({ run_id: runId, run_made: m.published_utc || null, checked_utc: now.toISOString(), made: done.length }));
     if (done.length) log(`[tcm-outlook] ${runId}: ${done.map((i) => `${i.date} ${i.expected ? i.level : 'nothing'}`).join(', ')}`);
     return { run_id: runId, made: done.length, days: done.map((i) => i.date) };
   }
 
-  /** The newest run, when it has not been worked through yet. */
+  /** The newest run, when it has not been worked through yet. A run made again under the same id (a new engine re-runs
+      the current cycle) counts as new: its manifest carries the time it was published. */
   function check(now = new Date()) {
     const id = newestRun();
     if (!id) return { skipped: 'no Main Run' };
-    if (readJson(path.join(dir, 'state.json'))?.run_id === id) return { run_id: id, skipped: 'done already' };
+    const state = readJson(path.join(dir, 'state.json'));
+    if (state?.run_id === id && (state.run_made || null) === (readJson(path.join(novaData, 'main', id, 'manifest.json'))?.published_utc || null)) return { run_id: id, skipped: 'done already' };
     try { return build(id, { now }); } catch (e) { log(`[tcm-outlook] ${id}: ${e.message}`); return { run_id: id, error: e.message }; }
   }
 

@@ -1,0 +1,115 @@
+# TCM NOVA 3 (22 December 2026)
+
+The user: "re work the TCM NOVA model, as I have seen it does pretty bad in low end set ups and bad in low CAPE season
+like now in winter ... rebuild everything from the ground up if you want to."
+
+## What was wrong
+
+NOVA ran TCM V5's engines, whose thresholds describe summer storms. Triggering expects daytime heating and 5 to 11 g/kg
+of moisture, organisation 250 to 1,500 J/kg of CAPE, lightning a storm 3 to 8 km deep. British winter thunder is none
+of that: cold air crosses a warmer sea, MUCAPE is 50 to 300 J/kg, the cloud is 4 to 6 km deep, and night is as good as
+day. Checked against the Met Office lightning network:
+
+* On 12 to 22 December the engine ranked places barely better than a coin toss (0.56 for the first day; 0.5 is chance)
+  and forecast 5.6 times too much. The correction added on 9 December (2.3) brought the amount down, not the ranking.
+* Nothing read the lightning the UKV forecasts itself, apart from one map of a single hour in every three.
+* The hourly Hyper-Short had no correction for its UKV half (4.9 times too much in December), and counted half of all
+  radar rain of 25 mm/h or more as thunder. In stable winter air none of it is.
+
+## What NOVA 3 does
+
+The V5 chain still runs for every model (organisation, hail, wind, the environment fields). The thunder chance is new:
+
+1. **The low-CAPE index** (`nova/lowcape.py`, `nova/nova3.py`, `nova/nova3_index.json`), for every model with a profile.
+   What decides whether a shower flashes is whether its updraught carries water through the charging zone, about -10 to
+   -30 C. So it works out, for the most unstable of the 2 m, 925 and 850 hPa air: CAPE, the part of it in that zone, the
+   temperature and depth of the shower's top, how buoyant it is at 500 hPa and at its best, the cloud base temperature;
+   and the lapse rates, the sea or ground against 850 and 500 hPa, humidity low, middle and high, shear, wind and rain
+   rate. Four small networks (22 inputs, 48 units) turn those into the chance of lightning. Each model's index is pooled
+   with the run's own model weights. Trained on GFS forecasts against WWLLN lightning (WGLC, Kaplan & Lau 2021, CC BY
+   4.0): 1,640 days, April 2021 to December 2025.
+2. **The UKV's own lightning** (`nova/ukv_flash.py`) from its last five three-hourly runs, every hour round the frame,
+   as a small lagged ensemble: the share of ground struck nearby, spread over 20 and 80 km. Its scheme makes too few flashes
+   in shallow cold showers, so it counts in full only where it is -25 C or warmer at 500 hPa, fades to nothing at -40 C, and
+   the index counts for more as it does.
+3. **One equation** (`nova/nova3_combine.json`) joins the two with V5's probability and the lead time. Its weights start
+   from a fit on every day of 2025 and are adjusted on 93 Main Runs of autumn 2026 against the Met Office network. Its
+   answer is already a checked probability, so no calibration curve follows it.
+
+`p_lightning` is now the chance of lightning **within 10 km** (`p_thunder` is within 10 km + 0.35 km an hour ahead); the
+factor between them is measured. V5's hazards keep their "given a storm" part and are nested under the new chance.
+V5's own probability is kept as `p_thunder_uncal`.
+
+Two more layers for the cold season: `p_hail_any`, the chance of hail of any size at a place, from the UKV's own hail and checked
+against airport reports (October to April only; V5's `p_hail` is 2 cm or more), and `sherb`, the severity a storm could reach where
+CAPE is small and the wind strong (Sherburn & Parker 2014; not checked here).
+
+**Hyper-Short** gets the same for its UKV half from the latest UKV run alone (the index on the UKV's own profile, that
+run's lightning), and heavy radar rain counts as thunder only as often as it is in air like this (`radar_core`).
+
+## The tests
+
+**The index**, each season scored by networks that never saw it (1.26 million cell-days, 15,322 with lightning). AUC is
+how well it ranks places (1 is perfect, 0.5 is chance); log skill is the share of the uncertainty it removes.
+
+| | AUC, CAPE alone | AUC, index | log skill | forecast / observed |
+|---|---|---|---|---|
+| all | 0.842 | **0.953** | 0.402 | 1.03 |
+| November to March | 0.879 | **0.947** | 0.361 | 1.03 |
+| November to March, CAPE under 100 J/kg | 0.757 | **0.942** | 0.304 | 1.26 |
+| April to October | 0.825 | **0.955** | 0.420 | 1.03 |
+
+**On models it was not trained on**, through the live code, 15 past moments (267,000 places, 0.67% with lightning): AUC 0.938
+on GFS, 0.933 ECMWF, 0.952 Met Office Global, 0.920 UKV, with no model reading more than 0.27 (in logits) away from GFS.
+Pooled, the four score 0.949 and a log skill of 0.340 against 0.287 for GFS alone.
+
+With the UKV's lightning added, all of 2025 (each two months unseen): log skill 0.409 to 0.435. It adds most from June to
+August (0.375 to 0.433) and, taken as it comes, takes away from November to March (0.372 to 0.366). Fading it out in cold
+air gives 0.441 over the year and 0.379 from November to March, better in every season (98% likely to be a real gain, by
+resampling five-day blocks). Letting it count for more in warm air as well did better on 2025 and worse on autumn 2026, so
+it was not done.
+
+**The whole thunder chance**, on NOVA's own runs against the Met Office network. The December days were looked at once before the
+cold-air weighting was added, which changed little there: it was not cold enough aloft (-20 C on the 15th).
+
+| | 2.3: AUC | log skill | fc/obs | NOVA 3: AUC | log skill | fc/obs |
+|---|---|---|---|---|---|---|
+| 19 Oct to 11 Dec, each week unseen | 0.863 | 0.149 | 0.82 | **0.899** | **0.242** | 0.95 |
+| first day | 0.899 | 0.186 | 1.53 | **0.949** | **0.352** | 1.08 |
+| 24 to 54 h | 0.826 | 0.112 | 0.97 | **0.887** | **0.239** | 0.81 |
+| 54 to 99 h | 0.820 | 0.099 | 0.59 | 0.818 | **0.165** | 0.94 |
+| 12 to 22 Dec, not in the fit: first day | 0.786 | 0.004 | 1.81 | **0.932** | **0.201** | 0.89 |
+| 12 to 22 Dec: 24 to 54 h | 0.731 | 0.015 | 1.03 | **0.812** | **0.103** | 0.69 |
+| 12 to 22 Dec: 54 to 99 h | 0.504 | -0.086 | 0.94 | 0.590 | -0.053 | 1.60 |
+
+**The whole-day map** (229 run-days): where it peaks at 2.4, 6.4, 16.6 or 41% there was lightning within 10 km that day on
+2.5, 6.8, 20.8 and 39.9% of occasions. Areas of 15% or more saw lightning in 29% of their area (2.3: 9%).
+
+**The UKV half of Hyper-Short**, first 30 h: 12 to 22 December AUC 0.554 to 0.931, forecast/observed 4.9 to 0.85.
+
+**Radar rain of 25 mm/h or more** with lightning within 8 km and 20 minutes: 0% where the index is under 0.05%, 6% at
+0.35%, 8% at 1%, 15% at 3%, 26% at 8%, 46% at 17%.
+
+## What it cannot do
+
+* Two to four days ahead in December neither version had real skill. The map there is a guide to the airmass.
+* The equation was fitted with the index from GFS alone (the other models' past profiles were too big to fetch for every
+  run); live it is pooled over up to seven models, which the check above says is better, not worse. The nightly refit
+  settles any difference as live days build up.
+* Its record of the Met Office network is one autumn and early winter. Spring and summer rest on the 2025 fit (WWLLN).
+* Large hail, wind and tornado environment are still V5's and are not checked against observations. The any-size hail chance is
+  checked for November to March (AUC 0.919, 234 reports at 43 airports) and has no summer version: 32 reports were too few,
+  and showed no skill.
+
+## How it keeps learning
+
+Every night `learn.py` stores a sample of the day's cells, what the equation read there and whether lightning came
+(`nova/nova3_learn.py`, `main-<day>.n3.npz`, 100 days kept), and refits the equation on the last 90 days, pulled towards
+the shipped numbers. The new numbers are used only if they do better on the newest third of the days.
+
+## Changing it
+
+Bump `MAIN_ENGINE` in `route_ci.py` (and `UKV_ENV_ENGINE` for Hyper-Short's half): the current cycle is then made again
+under the same run id, so it shows as the latest run, not the next one. If the equation's meaning changes, change
+`config.CAL_ERA` too and give `server/tcmOutlook.js` a day curve for it. The scripts that made the training data and the
+fits are kept in `fit3/`.

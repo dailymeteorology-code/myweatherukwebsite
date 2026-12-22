@@ -1,7 +1,9 @@
 """TCM NOVA runs powered by TCM V5.
 
-  Main Run    every model on AWS/DWD, downscaled to 2 km and blended (v5_blend), then V5
-              Stages 3-8 on the blend. 3-hourly to 4 days, plus whole-day summaries.
+  Main Run    every model on AWS/DWD, downscaled to 2 km and run through V5's chain (v5_blend,
+              v5x), then NOVA 3 (nova3.py) works out the thunder chance: the low-CAPE index of
+              every model, the UKV's own lightning from its last five runs, and V5's chance.
+              3-hourly to 4 days, plus whole-day summaries.
   Hyper-Short the latest UKV only (v5_bridge.ingest), hourly to T+3.
 
 V5 output is remapped to the NOVA grid and written with NOVA's RunWriter: same run ids,
@@ -35,7 +37,7 @@ from .config import LEVELS, MAIN
 from .grid import Grid
 from .sources import UKV, log
 from . import v5_bridge as B
-from .calibrate import calibrate_field, spec_for
+from . import nova3 as N3
 from .config import CAL_ERA
 
 from route_ci import MAIN_ENGINE as ENGINE_VERSION   # one definition, shared with the scheduler
@@ -50,9 +52,9 @@ PARAM_FIELDS = {'mucape': 'mu_cape', 'sbcape': 'sb_cape', 'mlcape': 'ml_cape', '
                 'shear_0_6km': 'shear_0_6km', 'srh_0_1km': 'srh_0_1km', 'srh_0_3km': 'srh_0_3km',
                 'pbl_depth': 'pbl_height', 'lcl': 'ml_lcl_z', 'lfc': 'mu_lfc_z', 'el': 'mu_el_z'}
 # fields summarised over each whole UK day: maximum (probabilities, intensities) or total
-DAY_MAX = ['p_thunder', 'p_lightning', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env',
+DAY_MAX = ['p_thunder', 'p_lightning', 'p_hail', 'p_hail_any', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env',
            'p_heavy_rain', 'p_severe', 'flash_density', 'gust_max', 'mu_cape', 'dcape', 'shear_0_6km', 'srh_0_1km',
-           'precip', 'pw', 'lapse_700_500', 'p_initiation', 'uncertainty']
+           'precip', 'pw', 'lapse_700_500', 'p_initiation', 'uncertainty', 'sherb']
 DAY_MIN = ['ml_cin']
 
 
@@ -106,13 +108,18 @@ def _manifest(product, init, horizon_h, stride, cycles, extra=None):
                    'bit-identical to V5; the twelve V5 engines and the V5 probability chain vectorised and verified '
                    'against V5 cell by cell. Models combined by V5 linear pooling with the NOVA-V5 weights '
                    '(continuous-lead baseline, resolution credit, cycle freshness, verified skill, family caps); '
-                   'hazards pooled with the same weights and nested under the thunderstorm probability.'
+                   'hazards pooled with the same weights. TCM NOVA 3 then works out the thunderstorm probability: '
+                   'a low-CAPE lightning index for every model (how much of a shower\'s updraught is in the cold part '
+                   'of the cloud where charge separates, how cold its top gets, how steep the air is above the sea or '
+                   'ground, how moist it is higher up), trained on five years of lightning; the UKV\'s own lightning '
+                   'and hail from its last five runs; and V5\'s probability, joined by one equation fitted to the Met '
+                   'Office lightning network. The hazards are nested under the result.'
                    if blend else 'TCM V5 physics on the latest Met Office UKV 2 km (AWS).'),
         'v5_fixes': __import__('nova.v5x.pipeline', fromlist=['FIXES']).FIXES,
         'v5_stride': stride, 'sources': src_labels, 'unavailable': {},
-        'calibration': (f'isotonic, against lightning ({CAL_ERA}): the thunderstorm probability is checked against Met Office '
-                        'lightning within the forecast neighbourhood, by lead time and MUCAPE' if spec_for('p_thunder') else 'uncalibrated'),
-        'calibration_era': CAL_ERA if spec_for('p_thunder') else None,
+        'calibration': (f'fitted to lightning ({CAL_ERA}): the thunderstorm probability is worked out so that it matches how often the '
+                        'Met Office network recorded lightning within the forecast neighbourhood' if N3.ready() else 'uncalibrated'),
+        'calibration_era': CAL_ERA if N3.ready() else None,
     }, **(extra or {}))
 
 
@@ -173,6 +180,8 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
     if pool:
         pool.submit(int).result()
     lon = blender.g.lonlat[0]
+    from .ukv_flash import Lagged
+    lagged = Lagged(init)                           # the UKV's own lightning, from its last five runs
     started = {}                                     # valid time -> {model: Future of its V5 chain}
 
     def fetch(vt):
@@ -202,16 +211,22 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
                 log(f'T+{lead}: {meta}')
                 continue
             srcs = fields.pop('_sources', {})
+            low, low_from = N3.low_cape(got, meta['weights_environment'].get('final', {}), blender.terr['h_mean'],
+                                        blender.g.dx / 1000, log=log)
+            fields.update(low or {})
             fields = to_nova_fields(fields, grid)
-            fields['p_thunder_uncal'] = fields['p_thunder']
-            fields['p_thunder'], cal = calibrate_field(fields['p_thunder'], lead, 'p_thunder', cape=fields.get('mu_cape'))
+            fields, cal = N3.apply(fields, lead, lambda kind: lagged.at(kind, vt), grid)
+            hail = N3.any_hail(lambda kind: lagged.at(kind, vt), vt, grid)
+            if hail is not None:
+                fields['p_hail_any'] = hail
             if lead <= 24 and product != 'hyper':
                 save_sources(writer_dir, lead * 60, srcs, grid)
         except Exception:
             traceback.print_exc()
             continue
         fl = getattr(blender, 'fetch_log', {}).pop(vt, {})
-        meta = dict(meta, calibrated=f'isotonic, against lightning ({CAL_ERA})' if cal else 'uncalibrated', fetch_s=round(t_fetch, 1), seconds=round(time.time() - t0),
+        meta = dict(meta, calibrated=f'fitted to lightning ({CAL_ERA})' if cal else 'uncalibrated', nova3=cal,
+                    low_cape_models=low_from, fetch_s=round(t_fetch, 1), seconds=round(time.time() - t0),
                     fetch_source_s=fl.get('seconds', {}), fetch_errors=fl.get('errors', {}),
                     fetch_http=fl.get('http', {}), fetch_locks=fl.get('locks', {}), peak_mem_mb=_peak_mem_mb())
         tmp.frame(lead * 60, vt.isoformat(), fields, meta)

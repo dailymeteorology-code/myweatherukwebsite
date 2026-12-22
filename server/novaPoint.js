@@ -11,8 +11,7 @@
 
    p_thunder is the chance of a thunderstorm within the frame's neighbourhood: 3 km at the start
    of the Hyper-Short, 10 km plus 0.35 km an hour of lead in the Main Run (the placement error
-   grows). The value here is the mean of the 3 x 3 cells round the place. NOVA's probabilities
-   are not calibrated yet; the page says so.
+   grows). The value here is the mean of the 3 x 3 cells round the place.
 
    This reads NOVA's files directly, so /api/nova stays admin-only. Fields are zlib-compressed
    float16 on the British National Grid (lower-left corner at x0, y0; row 0 = south). */
@@ -56,27 +55,32 @@ function f16(u) {
   return s * 2 ** (e - 15) * (1 + f / 1024);
 }
 
-/* the newest published run of a product, with its manifest */
+/* the newest published run of a product, with its manifest. A run made again under the same id (a new engine
+   re-runs the current cycle) is a different run here: `stamp`, its manifest's time, is part of every key below */
 const runCache = new Map();
 function latest(product) {
   const id = readJson(path.join(DATA, product, 'latest.json'))?.run_id;
   if (!id || !/^[a-z]+-\d{8}T\d{4}Z$/.test(id)) return null;
-  if (runCache.get(product)?.id !== id) {
-    const m = readJson(path.join(DATA, product, id, 'manifest.json'));
+  const file = path.join(DATA, product, id, 'manifest.json');
+  let stamp;
+  try { stamp = fs.statSync(file).mtimeMs; } catch { return null; }
+  const hit = runCache.get(product);
+  if (hit?.id !== id || hit.stamp !== stamp) {
+    const m = readJson(file);
     if (!m?.frames?.length || !m.grid) return null;
-    runCache.set(product, { id, m, init: Date.parse(m.init_utc) });
+    runCache.set(product, { id, m, stamp, init: Date.parse(m.init_utc) });
   }
   return runCache.get(product);
 }
 
 /* frames, inflated once and kept (a Hyper-Short field is 1 MB, a Main Run field 0.6 MB) */
 const frames = new Map();
-function field(product, id, leadMin, name) {
-  const file = path.join(DATA, product, id, 'frames', String(leadMin), `${name}.bin`);
-  if (frames.has(file)) { const b = frames.get(file); frames.delete(file); frames.set(file, b); return b; }
+function field(product, run, leadMin, name) {
+  const file = path.join(DATA, product, run.id, 'frames', String(leadMin), `${name}.bin`), key = `${run.stamp}|${file}`;
+  if (frames.has(key)) { const b = frames.get(key); frames.delete(key); frames.set(key, b); return b; }
   let buf = null;
   try { buf = zlib.inflateSync(fs.readFileSync(file)); } catch { buf = null; }
-  frames.set(file, buf);
+  frames.set(key, buf);
   while (frames.size > 90) frames.delete(frames.keys().next().value);
   return buf;
 }
@@ -103,7 +107,7 @@ function series(run, lat, lon) {
   if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return null;
   const out = [];
   for (const f of run.m.frames) {
-    const p = at(field(run.m.product || (run.id.startsWith('hyper') ? 'hyper' : 'main'), run.id, f.lead_min, 'p_thunder'), g, i, j);
+    const p = at(field(run.m.product || (run.id.startsWith('hyper') ? 'hyper' : 'main'), run, f.lead_min, 'p_thunder'), g, i, j);
     if (p == null) continue;
     out.push({ t: Date.parse(f.valid), p, nb: f.neighbourhood_km ?? 10 + 0.35 * (f.lead_h ?? f.lead_min / 60) });
   }
@@ -119,7 +123,7 @@ export function novaThunderAt(lat, lon) {
   if (hyper && now - hyper.init > HYPER_STALE_H * HOUR) hyper = null;
   if (main && now - main.init > MAIN_STALE_H * HOUR) main = null;
   if (!hyper && !main) return null;
-  const key = `${hyper?.id}|${main?.id}|${lat.toFixed(2)}|${lon.toFixed(2)}`;
+  const key = `${hyper?.id}|${hyper?.stamp}|${main?.id}|${main?.stamp}|${lat.toFixed(2)}|${lon.toFixed(2)}`;
   if (pointCache.has(key)) return pointCache.get(key);
 
   const H = hyper && series(hyper, lat, lon), M = main && series(main, lat, lon);

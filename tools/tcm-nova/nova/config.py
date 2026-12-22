@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 ENGINE_VERSION = 'nova-1.0.0'
-HYPER_ENGINE_VERSION = 'nova-hyper-2.0.0'      # Hyper-Short 2 (hyper/engine2.py) on the TCM V5 UKV environment
+HYPER_ENGINE_VERSION = 'nova-hyper-2.1.0'      # Hyper-Short 2 (hyper/engine2.py); 2.1: its UKV half has NOVA 3's thunder chance
 ANALYSIS_VERSION = 'nova-obsan-2.0.0'
 
 # Calibration era. Curves and NOVA-AI fitted on runs of the OLD engines must never be
@@ -17,8 +17,8 @@ ANALYSIS_VERSION = 'nova-obsan-2.0.0'
 # engine_version starts with CAL_ENGINES[product] are learned from, and live pairs from
 # before CAL_SINCE are ignored. Until enough new-era days exist (calibrate.MIN_DAYS), the
 # forecasts go out uncalibrated -- which the manifests say.
-CAL_ERA = 'v5-lightning'                  # 9 Dec 2026: calibrated against lightning only (was 'v5': radar cores too)
-CAL_SINCE = '2026-12-10'                  # the first day of lightning-only learning pairs
+CAL_ERA = 'nova3-lightning'               # 22 Dec 2026: NOVA 3's equation (nova3.py), fitted to lightning; before it 'v5-lightning', curves on V5's probability
+CAL_SINCE = '2026-12-23'                  # the first day whose Main Runs are NOVA 3's
 CAL_ENGINES = {'main': 'nova-v5', 'hyper': 'nova-hyper-2', 'hindcast': 'nova-v5'}
 
 ROOT = Path(__file__).resolve().parents[1]

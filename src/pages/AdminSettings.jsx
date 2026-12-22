@@ -23,7 +23,7 @@ import {
   Check, Info, RefreshCw, Bell, Layers, Activity, Clock,
   Newspaper, History, FileImage, Plus, Trash2, Edit, Thermometer, Radio,
   Pen, Map as MapIcon, Wind, Snowflake, CloudSnow, Target, Search, LayoutDashboard,
-  ExternalLink, Users, Archive, Satellite,
+  ExternalLink, Users, Archive, Satellite, Gauge,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
@@ -46,6 +46,8 @@ import StormOutlookGraphicTool from '@/components/StormOutlookGraphicTool';
 import SnowOutlookGraphicTool from '@/components/SnowOutlookGraphicTool';
 import TrafficLightGraphicTool from '@/components/TrafficLightGraphicTool';
 import TemperatureMapTool from '@/components/TemperatureMapTool';
+import DayAheadGraphicTool from '@/components/DayAheadGraphicTool';
+import ConfidenceGraphicTool from '@/components/ConfidenceGraphicTool';
 import SolarEclipseGraphicTool from '@/components/SolarEclipseGraphicTool';
 import ScenarioForecastTool from '@/components/scenario/ScenarioForecastTool';
 import ClimateAnomalyGraphicTool from '@/components/ClimateAnomalyGraphicTool';
@@ -69,7 +71,7 @@ const NAV = [
   { id: 'warnings', label: 'Warnings',       icon: AlertTriangle,   group: 'Content', desc: 'Manual weather alerts',             color: '#fbbf24', keys: 'alert yellow amber red' },
   { id: 'announce', label: 'Announcements',  icon: Megaphone,       group: 'Content', desc: 'Notices & changelog',               color: '#60a5fa', keys: 'banner notice updates changelog release' },
   // Past & Future Conditions lives inside Graphic Studio: everything under it is a graphic.
-  { id: 'storm-graphic', label: 'Graphic Studio', icon: FileImage, group: 'Content', desc: 'Social media & broadcast graphics', color: '#ec4899', keys: 'thunderstorm outlook snow wind temperature areas interest synoptic eclipse climate scenario likelihood' },
+  { id: 'storm-graphic', label: 'Graphic Studio', icon: FileImage, group: 'Content', desc: 'Social media & broadcast graphics', color: '#ec4899', keys: 'thunderstorm outlook day ahead gif snow wind temperature areas interest synoptic eclipse climate scenario likelihood' },
   { id: 'newsletter', label: 'Newsletter',   icon: Bell,            group: 'Content', desc: 'Subscribers & weekly email',        color: '#2dd4bf', keys: 'email subscribers' },
   { id: 'access',   label: 'Access',         icon: Lock,            group: 'Access',  desc: 'Codes & requests',                  color: '#f472b6', keys: 'invite invitation code request approve' },
 ];
@@ -1807,6 +1809,8 @@ const STUDIO_TOOLS = [
   { id: 'snowrisk', label: 'Snow Risk',            icon: CloudSnow,      color: '#a78bfa', desc: 'Snow disruption risk map with timeline & drawing' },
   { id: 'wind',     label: 'Wind Gusts',           icon: Wind,           color: '#fb923c', desc: 'Gust map (mph) with timeline & drawing' },
   { id: 'temp',     label: 'Temperature Map',      icon: Thermometer,    color: '#f59e0b', desc: 'Live UK temperature surface' },
+  { id: 'dayahead', label: 'Day Ahead',            icon: Clock,          color: '#f97316', desc: 'Animated: weather, temperature, wind & pressure through the day' },
+  { id: 'confidence', label: 'Forecast Confidence', icon: Gauge,       color: '#22a06b', desc: 'How well all the models agree, day by day, against the average' },
   { id: 'interest', label: 'Areas of Interest',    icon: Target,         color: '#22c55e', desc: 'Draw areas to keep an eye on, with what and when' },
   { id: 'mapdraw',  label: 'Map Drawing',          icon: Pen,            color: '#6366f1', desc: 'Synoptic charts & weather-type areas' },
   { id: 'pastfut',  label: 'Past & Future',        icon: History,        color: '#06b6d4', desc: 'Climate anomalies, likelihood & scenarios' },
@@ -1830,6 +1834,8 @@ function StormGraphicTab({ logoUrl }) {
         {sub === 'snowrisk' && <SnowOutlookGraphicTool key="risk" variant="risk" myWeatherLogoUrl={logoUrl} />}
         {sub === 'wind'     && <SnowOutlookGraphicTool key="wind" variant="wind" myWeatherLogoUrl={logoUrl} />}
         {sub === 'temp'     && <TemperatureMapTool siteLogoUrl={logoUrl} />}
+        {sub === 'dayahead' && <DayAheadGraphicTool siteLogoUrl={logoUrl} />}
+        {sub === 'confidence' && <ConfidenceGraphicTool siteLogoUrl={logoUrl} />}
         {sub === 'interest' && <AreasOfInterestTool siteLogoUrl={logoUrl} />}
         {sub === 'mapdraw'  && <MapDrawingSection logoUrl={logoUrl} />}
         {sub === 'pastfut'  && <PastFutureTools logoUrl={logoUrl} />}

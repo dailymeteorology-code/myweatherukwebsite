@@ -666,18 +666,18 @@ def test_lightning_calibration_is_smooth_in_lead_and_never_lifts_zero():
     assert max(abs(np.diff(steps))) < 0.01                                 # no jump at T+72 (or anywhere)
 
 
-def test_shipped_lightning_calibration_lowers_weak_instability(monkeypatch):
-    from nova import calibrate
+def test_the_retired_curves_are_never_put_on_top_of_nova3(monkeypatch):
+    """2.3's curves corrected V5's own probability. NOVA 3's equation is already fitted to lightning: no curve may follow it."""
+    from nova import calibrate, nova3
     monkeypatch.setattr(calibrate, 'SHIPPED_FILE', ROOT / 'nova' / 'calibration_lightning.json')
     calibrate._CACHE.clear()
-    spec = calibrate.spec_for('p_thunder')
-    assert spec and spec['form'] == calibrate.FORM
+    assert calibrate.spec_for('p_thunder') is None and calibrate.spec_for('hyper_p_thunder') is None
     p = np.full(3, 0.2, np.float32)
-    for lead in (3, 30, 60, 90):
-        q, used = calibrate.calibrate_field(p, lead, 'p_thunder', cape=np.array([20.0, 200.0, 800.0]))
-        assert used and q[0] < 0.05 and abs(q[1] - 0.2) < 1e-3 and abs(q[2] - 0.2) < 1e-3
-    q, used = calibrate.calibrate_field(np.full(2, 0.2, np.float32), 3, 'hyper_p_thunder')
-    assert not used and np.allclose(q, 0.2)                                # no Hyper-Short curve: as made
+    q, used = calibrate.calibrate_field(p, 24, 'p_thunder', cape=np.array([20.0, 200.0, 800.0]))
+    assert not used and (q == p).all()
+    assert nova3.shipped_spec()['era'] == calibrate.CAL_ERA
+    calibrate._CACHE.clear()
+
 
 
 def test_state_keeps_only_recent_lightning_pairs():

@@ -54,6 +54,7 @@ import { mountNotify } from './notify/index.js';
 import { launchGate, mountLaunch } from './launch/index.js';
 import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
+import { mountConfidence } from './confidence/index.js';
 import { mountStormChase } from './stormChase.js';
 import { mountStatus } from './status.js';
 import { mountImageSizes, warmImageSizes } from './imageSizes.js';
@@ -622,6 +623,7 @@ mountLocationWeather(app, { lightning });
 const notify = mountNotify(app, { lightning, nowcastFor });
 mountWorldConditions(app);
 mountPatterns(app);
+mountConfidence(app);             // the Forecast Confidence Index, worked out after every patterns run (17 Dec 2026)
 mountStormChase(app);            // the Radar's Storm chase: TomTom directions and traffic, key from TOMTOM_KEY (server/stormChase.js)
 /* the status page: is each model, live feed and service working (server/status.js) */
 mountStatus(app, { port: PORT, db, lightning, notify, frostRuns, novaHealth });

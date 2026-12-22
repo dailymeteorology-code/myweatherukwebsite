@@ -1,5 +1,8 @@
 # TCM NOVA: the lightning calibration (9 Dec 2026)
 
+**Since 22 December 2026 the Main Run's thunder chance is made by NOVA 3 and needs no curve after it: see `NOVA3.md`.
+This page is the record of the engine before it, and of how its curves were fitted.**
+
 The user: "improve the TCM NOVA model much much better as it is predicting values way too high and it is off in some instances".
 
 ## What was wrong (131 archived Main Runs, 18 Oct to 9 Dec 2026)

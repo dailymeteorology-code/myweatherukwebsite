@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 from pyproj import Transformer
 
-from .. import store
+from .. import nova3 as N3, store
 from ..calibrate import calibrate_field
 from ..config import ANALYSIS_VERSION, HYPER, HYPER_ENGINE_VERSION
 from ..grid import Grid, coarsen_sampler
@@ -121,7 +121,8 @@ def run(init=None):
                    'ukv': 'latest UKV run (s3://met-office-atmospheric-model-data/uk-deterministic-2km) through TCM V5'},
         'nwp_inputs': ['ukv'] if env.run else [], 'ukv_cycle_utc': env.run.isoformat() if env.run else None,
         'analysis': analysis, 'unavailable': UNAVAILABLE,
-        'calibration': 'uncalibrated (new engine; NOVA learning recalibrates once its own verification pairs exist)',
+        'calibration': ('fitted to lightning for the UKV half (NOVA 3, UKV alone); the nowcast half comes straight from radar and lightning'
+                        if env.nova3 else 'uncalibrated'),
         'method': ('TCM Hyper-Short 2. Observation nowcast: the last 90 min of radar (7 composites, de-speckled) and '
                    'recency-weighted LEELA lightning; motion from every radar pair and the whole sequence, blended '
                    'towards the TCM V5 850-500 hPa steering wind where echoes are sparse; backward-trajectory '
@@ -129,7 +130,9 @@ def run(init=None):
                    'Lagrangian growth/decay; storm lifetimes from V5 MUCAPE and the lightning trend; a 16-member '
                    'ensemble (speed, direction, growth) for probabilities to T+6 h. Blended with TCM V5 on the latest '
                    'UKV using STEPS skill weights: the hand-over comes where the nowcast\'s measured correlation falls '
-                   'to UKV\'s current skill against the radar. No machine learning, no other model.'),
+                   'to UKV\'s current skill against the radar. UKV\'s half of the thunder chance is TCM NOVA 3\'s: the '
+                   'low-CAPE lightning index on UKV\'s own profile and UKV\'s own lightning, joined by an equation fitted '
+                   'to the Met Office lightning network. No other model.'),
         'skill_horizon': (f'nowcast and UKV weigh equally at about T+{-tau_now * math.log(min(max(s_used, 0.15), 0.9)) / 60:.1f} h today '
                           f'(radar predictability {tau_now:.0f} min, UKV FSS {s_used:.2f}); later frames are mainly UKV'),
     }
@@ -142,9 +145,10 @@ def run(init=None):
     stream = E2.nowcast(rain0, lt, u, v, g, tau_small, tau_light, grid.dx, range(0, 24 * 60 + 1, 30), seed=seed,
                         extra={'lightning_jump': (np.clip(lt_trend, 0, None), 30.0)})
     for lead, rain, light, members, carried in stream:
-        P = E2.probabilities(members, rain, light, lead, grid.dx, speed)
         vt = init + timedelta(minutes=lead)
         E = env.at(vt) if lead else E0
+        share = N3.core_share(E['ukv_p_lowcape']) if E and 'ukv_p_lowcape' in E else 0.5
+        P = E2.probabilities(members, rain, light, lead, grid.dx, speed, core_share=share)
         wn = E2.blend_weight(lead, tau_now, s_used) if E else 1.0
         out = dict(motion, lightning_jump=carried['lightning_jump'])
         if E:
@@ -157,7 +161,7 @@ def run(init=None):
                        p_thunder=np.clip(mix(P['p_thunder'], E.get('ukv_p_thunder', z)), 0, 1),
                        p_lightning=np.clip(mix(P['p_lightning'], E.get('ukv_p_lightning', z)), 0, 1),
                        p_heavy_rain=np.clip(mix(P['p_heavy_rain'], E.get('ukv_p_heavy_rain', z)), 0, 1))
-            for k in ('p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env', 'p_severe', 'p_initiation'):
+            for k in ('p_hail', 'p_hail_any', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env', 'p_severe', 'p_initiation'):
                 if 'ukv_' + k in E:
                     out[k] = np.clip(np.nan_to_num(E['ukv_' + k]), 0, 1).astype(np.float32)
             if 'ukv_gust_max' in E:
@@ -173,7 +177,7 @@ def run(init=None):
             conf = float(math.exp(-lead / (2 * tau_now)))
         out['p_thunder_uncal'] = out['p_thunder']
         out['p_thunder'], used = calibrate_field(out['p_thunder'], lead / 60, 'hyper_p_thunder')   # new-era curves only
-        cal_t = 'isotonic (V5 era)' if used else 'uncalibrated'
+        cal_t = 'isotonic, against lightning' if used else 'UKV half fitted to lightning' if env.nova3 else 'uncalibrated'
         acc = acc + 0.25 * (prev + out['precip']) if lead else acc          # trapezoid over 30 min, mm
         prev = out['precip']
         pk = [k for k in out if k.startswith('p_')]

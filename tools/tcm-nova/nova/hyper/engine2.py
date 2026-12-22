@@ -273,9 +273,10 @@ def nowcast(rain0, light0, u, v, g, tau_small, tau_light, dx_m, leads_min, seed=
         yield lead, R0, L0, (out_members if n_mem > 1 else None), carried
 
 
-def probabilities(members, control_rain, control_light, lead_min, dx_m, speed_ms):
+def probabilities(members, control_rain, control_light, lead_min, dx_m, speed_ms, core_share=0.5):
     """Neighbourhood member frequencies (ensemble), or a widening neighbourhood on the
-    control beyond the ensemble horizon."""
+    control beyond the ensemble horizon. core_share: how much of rain of 25 mm/h or more is
+    thundery in this air (a number or a field; nova3.core_share)."""
     if members:
         r_km = 3.0 + 0.02 * lead_min
     else:
@@ -296,7 +297,7 @@ def probabilities(members, control_rain, control_light, lead_min, dx_m, speed_ms
     p_heavy = freq(lambda m: m[0] >= 10.0)
     p_light = np.clip(freq(lambda m: m[1] > 0.01) * 1.3, 0, 1)
     core = freq(lambda m: m[0] >= 25.0)
-    p_thunder = np.clip(np.maximum(p_light, 0.5 * core), 0, 1)
+    p_thunder = np.clip(np.maximum(p_light, core_share * core), 0, 1).astype(np.float32)
     return {'p_rain': p_rain, 'p_heavy_rain': p_heavy, 'p_lightning': p_light, 'p_thunder': p_thunder,
             'neighbourhood_km': r_km}
 

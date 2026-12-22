@@ -33,7 +33,12 @@ STATES = ['scheduled', 'collecting', 'analysing', 'running', 'validating', 'publ
 # heights to 0.5 m) that zlib cannot compress: a Hyper-Short frame was 23 MB and a run 1.1 GB,
 # more than the site's mirror could fetch every hour. Rounded, a frame is ~9 MB.
 QUANTA = [(re.compile(p), q) for p, q in (
+    (r'^p_lowcape$', 0.0001),                              # NOVA 3's index: its low values matter to the nightly learning
+    (r'^ukv_flash', 0.00005),                              # share of the ground nearby with UKV lightning
     (r'^p_|^confidence$|^uncertainty$', 0.0005),          # probability, 0-1
+    (r'^sherb$', 0.01),
+    (r'^(cape_cold)$', 1.0),                               # J/kg colder than -10 C
+    (r'^(el_temp|t500)$', 0.1),                            # C
     (r'cape|cin$', 1.0),                                   # J/kg
     (r'^srh', 1.0),                                        # m2/s2
     (r'^precip', 0.01),                                    # mm, mm/h

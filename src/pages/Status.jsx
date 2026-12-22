@@ -24,9 +24,9 @@ const ORDER = ['operational', 'degraded', 'outage'];
 
 /* where each part lives on the site */
 const PAGE = {
-  frost: ['/TCMFrost', 'MWUK FROST'], longrange: ['/ModelData', 'Model Data'], patterns: ['/WeatherPatterns', 'Weather Patterns'],
-  aiw: ['/Lightning', 'Lightning'], nova: ['/TCMOutlooks', 'TCM Outlooks'], 'nova-hyper': ['/TCMOutlooks', 'TCM Outlooks'],
-  'tcm-v3': ['/TCMOutlooks', 'TCM Outlooks'], 'lightning-uk': ['/Lightning', 'Lightning'], 'lightning-world': ['/Lightning', 'Lightning'],
+  frost: ['/TCMFrost', 'MWUK FROST'], longrange: ['/ModelData', 'Model Data'], patterns: ['/WeatherPatterns', 'Weather Patterns'], confidence: ['/WeatherPatterns', 'Weather Patterns'],
+  aiw: ['/Lightning', 'Lightning'], nova: ['/TCMNova', 'TCM & MWUK'], 'nova-hyper': ['/TCMNova', 'TCM & MWUK'],
+  'tcm-v3': ['/TCMOutlooks', 'TCM & MWUK'], 'lightning-uk': ['/Lightning', 'Lightning'], 'lightning-world': ['/Lightning', 'Lightning'],
   radar: ['/Radar', 'Radar'], satellite: ['/ModelData', 'Model Data'], conditions: ['/ModelData', 'Model Data'],
   warnings: ['/Warnings', 'Warnings'], location: ['/LocationWeather', 'Location Weather'], modeldata: ['/ModelData', 'Model Data'],
   login: ['/Settings', 'Settings'], notify: ['/Notifications', 'Notifications'],

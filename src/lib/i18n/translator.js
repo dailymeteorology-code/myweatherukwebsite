@@ -63,6 +63,11 @@ function lowered(d, s) {
 const DATEISH = /^[\p{L}\s\d,.:–\-/()+]+$/u;
 function dateWords(d, s) {
   if (!d.wordRe || !DATEISH.test(s)) return null;
+  /* a date the code wrote in capitals ("TUE 22 DEC"); without a number it could be a name ("SAT") */
+  if (/\d/.test(s) && /[A-Z]{3}/.test(s) && s === s.toUpperCase()) {
+    const out = dateWords(d, s.replace(/[A-Z]{3,}/g, (w) => w[0] + w.slice(1).toLowerCase()));
+    return out && out.toUpperCase();
+  }
   const rest = s.replace(d.wordRe, '').replace(/\b(at|am|pm|BST|GMT|UTC)\b/gi, '');
   if (/\p{L}/u.test(rest)) return null;
   d.wordRe.lastIndex = 0;

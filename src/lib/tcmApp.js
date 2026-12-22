@@ -169,7 +169,7 @@ export async function loadV3() {
 /* ── TCM NOVA ─────────────────────────────────────────────────────────────────────────────────── */
 export const NOVA_HAZARDS = [
   { id: 'p_thunder', name: 'Thunderstorms' },
-  { id: 'p_lightning', name: 'Lightning' },
+  { id: 'p_lightning', name: 'Lightning within 10 km' },
   { id: 'p_hail', name: 'Hail (2 cm+)' },
   { id: 'p_wind_damaging', name: 'Damaging gusts' },
   { id: 'p_heavy_rain', name: 'Heavy rain' },

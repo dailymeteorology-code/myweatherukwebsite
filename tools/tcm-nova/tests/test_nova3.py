@@ -1,0 +1,283 @@
+"""TCM NOVA 3: the low-CAPE index, the UKV's own lightning, the equation, and its nightly learning."""
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from nova import lowcape as LC, nova3 as N3, thermo as th, ukv_flash as UF          # noqa: E402
+from nova.config import CAL_ERA                                                       # noqa: E402
+
+SPEC = {'era': CAL_ERA, 'form': 'test', 'runs': 5, 'floors': {'20': 1e-3, '80': 3e-4}, 'sigmas_km': {'flash': [20, 80], 'hail': []},
+        'within_10km': {'lead_h': [0, 96], 'share': [1.0, 0.2]},
+        'cold_air': {'t500': [-40, -25]},
+        'main': {'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.2, 'flash80warm': 0.4, 'nouk': 0.3, 'low*nouk': 0.1, 'lead': 1.0, 'v5': 0.1}},
+        'ukv': {'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.3, 'flash80warm': 0.4, 'nouk': 0.3}}}
+
+
+def column(t2, td2, t850, t700, t500, t300, rh=(95, 90, 85, 75, 65, 60, 50, 40, 40), skt=None, precip=1.0, ps=1005.0):
+    """INPUTS for one column from a few temperatures (deg C)."""
+    p = np.array(LC.STD, float)
+    T = np.interp(-np.log(p), -np.log([1000, 850, 700, 500, 300, 250]), [t2 - 0.3, t850, t700, t500, t300, t300 - 6]) + 273.15
+    v = dict(ps=ps, t2=t2 + 273.15, td2=td2 + 273.15, skt=(t2 if skt is None else skt) + 273.15, u10=8.0, v10=4.0, u500=25.0, v500=10.0, precip=precip)
+    return np.concatenate([T, np.array(rh, float), [v[k] for k in N3.INPUTS[18:]]]).astype(np.float32)[:, None]
+
+
+POLAR = column(6.0, 3.0, -6.0, -17.5, -38.0, -52.0, skt=11.0, precip=1.5)            # cold showers over a warm sea: MUCAPE a few hundred at most
+HIGH = column(4.0, 1.0, 5.0, 0.0, -14.0, -42.0, rh=(90, 40, 15, 10, 10, 10, 10, 10, 10), precip=0.0, ps=1032.0)      # winter high, inversion
+FRONT = column(10.0, 9.5, 7.0, -1.0, -17.0, -43.0, rh=(98, 98, 98, 97, 95, 95, 90, 80, 70), precip=3.0)            # mild frontal rain, stable
+
+
+def f(I, name):
+    return float(N3.features_of(I)[N3.NAMES_ALL.index(name), 0])
+
+
+# ── the ingredients ────────────────────────────────────────────────────────────
+def test_cold_showers_have_cold_cape_and_stable_air_has_none():
+    assert 50 < f(POLAR, 'cape') < 1500
+    assert f(POLAR, 'cape_cold') > 20 and f(POLAR, 'el_t') < -25
+    assert f(HIGH, 'cape') < 5 and f(FRONT, 'cape') < 20
+    assert f(POLAR, 'lapse_850_500') == pytest.approx(32.0, abs=0.2)
+
+
+def test_cape_agrees_with_novas_own_parcels():
+    """The same most-unstable parcel through nova.thermo's column code: within a quarter, on a finer profile."""
+    I = POLAR
+    p, T, RH = np.array(LC.STD, float), I[:9, 0], I[9:18, 0]
+    e = RH / 100 * th.es_hpa(T)
+    q = (lambda r: r / (1 + r))(th.mixing_ratio(e, p))
+    z = np.r_[0, np.cumsum(29.27 * 0.5 * (T[1:] + T[:-1]) * np.log(p[:-1] / p[1:]))] + 40
+    es = th.es_hpa(I[N3.INPUTS.index('td2'), 0])
+    q2 = (lambda r: r / (1 + r))(th.mixing_ratio(es, 1005.0))
+    one = lambda a: np.asarray(a, np.float32)[:, None]                       # noqa: E731
+    C = th.build_columns(np.array(LC.STD, float), one(T), one(q), one(np.zeros(9)), one(np.zeros(9)), one(z), np.array([1005.0]), np.array([I[N3.INPUTS.index('t2'), 0]]),
+                         np.array([q2]), np.array([0.0]), np.array([0.0]), np.array([0.0]))
+    MU = th.parcels(C)[2]
+    mu = float(np.asarray(MU['cape'])[0])
+    assert f(I, 'cape') == pytest.approx(mu, rel=0.35, abs=60)
+
+
+def test_missing_columns_stay_missing():
+    I = np.concatenate([POLAR, np.full_like(POLAR, np.nan)], 1)
+    F = N3.features_of(I)
+    assert np.isfinite(F[0, 0]) and np.isnan(F[:, 1]).all()
+
+
+def test_sherb_picks_out_strong_shear_with_steep_lapse_rates():
+    I = POLAR.copy()
+    v = float(N3.sherb(I)[0])
+    shear = np.hypot(25 - 8, 10 - 4)
+    assert v == pytest.approx(shear / 27 * (8.1 / 5.2) * (8.4 / 5.6), rel=0.08)          # by hand: 8.1 K/km in the lowest 3 km, 8.4 from 700 to 500 hPa
+    I[N3.INPUTS.index('u500')] = 55.0
+    assert float(N3.sherb(I)[0]) > 1.5 > 0.5 > float(N3.sherb(HIGH)[0])
+    I[N3.INPUTS.index('ps')] = 900.0                                            # high ground: the levels under it add nothing
+    assert np.isfinite(N3.sherb(I)).all()
+
+
+# ── the shipped index ──────────────────────────────────────────────────────────
+def test_shipped_index_knows_winter_showers_from_a_winter_high():
+    p = lambda I: float(N3.expit(N3.index_logit(N3.features_of(I)))[0])        # noqa: E731
+    assert p(POLAR) > 0.004                                                     # a 0.5 deg cell, six hours: this is a thundery airmass
+    assert p(HIGH) < 1e-4 and p(FRONT) < p(POLAR) / 10
+
+
+def test_index_file_says_what_it_is():
+    j = json.loads(N3.INDEX_FILE.read_text())
+    assert set(j['names']) <= set(N3.NAMES_ALL) and len(j['nets']) >= 1 and j['test_each_season_unseen']['Nov-Mar']['auc'] > 0.93
+    for n in j['nets']:
+        assert np.shape(n['W'][0]) == (len(j['names']), len(n['b'][0])) and len(n['lo']) == len(j['names'])
+
+
+# ── the UKV's lightning ────────────────────────────────────────────────────────
+def test_a_struck_cell_lands_in_the_right_place():
+    from pyproj import Transformer
+    lon, lat = -1.9, 52.48                                                      # Birmingham
+    x, y = Transformer.from_crs('EPSG:4326', '+proj=laea +lat_0=54.9 +lon_0=-2.5 +a=6378137 +b=6356752.31414036 +units=m', always_xy=True).transform(lon, lat)
+    a = np.zeros((970, 1042), np.float32)
+    a[int(round((y + 1036000) / 2000)), int(round((x + 1158000) / 2000))] = 1.0
+    b = UF.to_blocks(a, 1e-9)
+    assert b.sum() == pytest.approx(1 / 16, rel=0.35)
+    g = UF.to_grid(UF.spread([b], 20), -230000, 0, 2000, (625, 465))
+    j, i = np.unravel_index(g.argmax(), g.shape)
+    e, n = Transformer.from_crs('EPSG:4326', 'EPSG:27700', always_xy=True).transform(lon, lat)
+    assert np.hypot(-230000 + 2000 * (i + .5) - e, 2000 * (j + .5) - n) < 9000
+
+
+def test_runs_are_pooled_and_a_missing_run_is_left_out():
+    a, z = np.zeros((UF.NY, UF.NX), np.float32), np.zeros((UF.NY, UF.NX), np.float32)
+    a[80, 60] = 1.0
+    both, one = UF.spread([a, z], 40), UF.spread([a, None], 40)
+    assert both.max() == pytest.approx(one.max() / 2, rel=1e-5)
+    assert UF.spread([None, None], 40) is None
+    assert UF.spread([a, z], 40, half_h=3).max() == pytest.approx(one.max() / 1.5, rel=1e-5)
+
+
+def test_lagged_runs_are_the_ones_that_were_out():
+    L = UF.Lagged(datetime(2026, 12, 19, 15, tzinfo=timezone.utc))
+    assert [r.hour for r in L.runs] == [12, 9, 6, 3, 0]
+    L = UF.Lagged(datetime(2026, 7, 1, 2, tzinfo=timezone.utc))                 # 03:00 summer time
+    assert L.runs[0] == datetime(2026, 6, 30, 21, tzinfo=timezone.utc)
+
+
+def test_the_window_covers_ninety_minutes_each_side(monkeypatch):
+    L = UF.Lagged(datetime(2026, 12, 19, 15, tzinfo=timezone.utc), runs=1)
+    asked = []
+    monkeypatch.setattr(L, 'hour', lambda kind, run, lead: asked.append(lead) or np.full((UF.NY, UF.NX), float(lead), np.float32))
+    a = L.at('flash', datetime(2026, 12, 19, 21, tzinfo=timezone.utc))[0]       # T+9
+    assert sorted(asked) == [8, 9, 10, 11] and a[0, 0] == pytest.approx((8 * .5 + 9 + 10 + 11 * .5) / 3)
+    monkeypatch.setattr(L, 'hour', lambda kind, run, lead: None if lead > 54 else np.zeros((UF.NY, UF.NX), np.float32))
+    assert L.at('flash', L.runs[0] + timedelta(hours=57))[0] is None
+
+
+# ── the equation ───────────────────────────────────────────────────────────────
+def grid_stub(ny=30, nx=40):
+    class G:
+        x0, y0, dx, shape = 200000.0, 200000.0, 2000.0, (ny, nx)
+    return G
+
+
+def fields(ny=30, nx=40, low=0.01, v5=0.05):
+    return {'p_lowcape': np.full((ny, nx), low, np.float32), 'p_thunder': np.full((ny, nx), v5, np.float32), 'mu_cape': np.full((ny, nx), 150.0, np.float32),
+            'p_hail': np.full((ny, nx), v5 / 2, np.float32), 'p_severe': np.full((ny, nx), v5 / 4, np.float32)}
+
+
+@pytest.fixture
+def spec(monkeypatch):
+    monkeypatch.setattr(N3, 'combine_spec', lambda: SPEC)
+
+
+def shares(v):
+    a = np.full((UF.NY, UF.NX), v, np.float32)
+    return lambda kind: [a, a, None, None, None]
+
+
+def test_more_of_either_signal_means_more_chance(spec):
+    p = lambda low, fl: float(N3.apply(fields(low=low), 12, shares(fl), grid_stub())[0]['p_thunder'].mean())         # noqa: E731
+    assert p(0.001, 0) < p(0.01, 0) < p(0.05, 0)
+    assert p(0.01, 0) < p(0.01, 0.01) < p(0.01, 0.1) < 1
+
+
+def test_the_colder_it_is_aloft_the_less_the_ukvs_lightning_counts(spec):
+    def p(t500, fl, low=0.05, lead=12):
+        f0 = fields(low=low)
+        f0['t500'] = np.full_like(f0['p_thunder'], t500)
+        return float(N3.apply(f0, lead, shares(fl), grid_stub())[0]['p_thunder'].mean())
+    assert p(-20, 0) < p(-20, 0.1) and p(-42, 0) == pytest.approx(p(-42, 0.1), rel=1e-3)      # cold: its flashes change nothing
+    assert p(-20, 0) < p(-33, 0) < p(-42, 0)                                                   # and its silence holds nothing back
+    assert p(-25, 0.05) == pytest.approx(p(-10, 0.05), rel=1e-5)                               # as before in milder air
+    plain = float(N3.apply(fields(low=0.05), 12, shares(0.05), grid_stub())[0]['p_thunder'].mean())
+    assert plain == pytest.approx(p(-20, 0.05), rel=1e-5)                                      # a frame without the field: as in milder air
+    beyond = [float(N3.apply(dict(fields(), t500=np.full_like(fields()['p_thunder'], t)), 60, lambda kind: [None] * 5, grid_stub())[0]['p_thunder'].mean()) for t in (-42, -15)]
+    assert beyond[0] == pytest.approx(beyond[1], rel=1e-5)                                     # with no UKV there is nothing to fade
+
+
+def test_chances_stay_bounded_nested_and_say_how_they_were_made(spec):
+    f0 = fields(low=0.3, v5=0.4)
+    f0['p_thunder'][0, 0] = np.nan
+    out, how = N3.apply(f0, 30, shares(0.2), grid_stub())
+    p = out['p_thunder']
+    assert np.isfinite(p).all() and p.min() >= 0 and p.max() <= 1 and p[0, 0] == 0
+    assert (out['p_hail'] <= p + 1e-6).all() and out['p_hail'][5, 5] == pytest.approx(p[5, 5] / 2, rel=1e-3)
+    assert (out['p_lightning'] <= p + 1e-6).all()
+    assert how['ukv_lightning_runs'] == 2 and out['p_thunder_uncal'][5, 5] == pytest.approx(0.4)
+    assert {'ukv_flash_share', 'ukv_flash_wide'} <= set(out)
+
+
+def test_beyond_the_ukv_the_equation_uses_its_other_half(spec):
+    a, how = N3.apply(fields(), 60, lambda kind: [None] * 5, grid_stub())
+    assert how['ukv_lightning_runs'] == 0 and 'ukv_flash_share' not in a
+    S = N3.signals(SPEC, lead_h=60, low=np.full((2, 2), N3.logit(np.float32(0.01), 1e-6)), v5=np.full((2, 2), 0.05), flash=None)
+    assert float(S['nouk'].min()) == 1.0 and a['p_thunder'][3, 3] == pytest.approx(float(N3.thunder(S, SPEC)[0, 0]), rel=1e-4)
+
+
+def test_without_the_fitted_files_nothing_is_changed(monkeypatch):
+    monkeypatch.setattr(N3, 'combine_spec', lambda: None)
+    f0 = fields()
+    out, how = N3.apply(f0, 12, None, grid_stub())
+    assert how is None and out is f0
+
+
+def test_shipped_equation_is_sane():
+    s = json.loads(N3.COMBINE_FILE.read_text())
+    assert s['era'] == CAL_ERA and s['main']['coef']['low'] > 0.3
+    for part in ('main', 'ukv'):
+        assert s[part]['coef']['flash20warm'] >= 0 and s[part]['coef']['flash80warm'] > 0 and s[part]['coef']['low*cold'] > 0
+    share = s['within_10km']['share']
+    assert all(0 < x <= 1 for x in share) and share == sorted(share, reverse=True)
+    quiet = N3.signals(s, lead_h=24, low=np.full((1, 1), -11.0), v5=np.zeros((1, 1)), cape=np.zeros((1, 1)), flash={k: np.zeros((1, 1)) for k in s['sigmas_km']['flash']})
+    busy = N3.signals(s, lead_h=24, low=np.full((1, 1), -2.5), v5=np.full((1, 1), 0.3), cape=np.full((1, 1), 500.0), flash={k: np.full((1, 1), 0.05) for k in s['sigmas_km']['flash']})
+    assert float(N3.thunder(quiet, s)[0, 0]) < 0.002 and float(N3.thunder(busy, s)[0, 0]) > 0.1
+
+
+def test_heavy_radar_rain_counts_as_thunder_only_where_the_air_is_unstable():
+    from nova.hyper import engine2 as E2
+    c = N3.core_share(np.array([0.0, 0.0011, 0.01, 0.166, 0.5]))
+    assert c[0] == 0 and c[1] < 0.02 and 0.05 < c[2] < 0.12 and c[3] == c[4] == pytest.approx(0.459)
+    rain, light = np.zeros((60, 60), np.float32), np.zeros((60, 60), np.float32)
+    rain[25:35, 25:35] = 40.0
+    p = lambda share: float(E2.probabilities(None, rain, light, 0, 1500.0, 10.0, core_share=share)['p_thunder'].max())      # noqa: E731
+    assert p(N3.core_share(np.full((60, 60), 0.0002))) == 0 and p(0.5) == pytest.approx(0.5, abs=0.01)
+
+
+def test_any_hail_follows_the_ukv_in_the_cold_months_only():
+    g, on = grid_stub(), lambda v: (lambda kind: [np.full((UF.NY, UF.NX), v, np.float32), None])
+    jan, jul = datetime(2027, 1, 5, 12, tzinfo=timezone.utc), datetime(2027, 7, 5, 12, tzinfo=timezone.utc)
+    p = lambda v: float(N3.any_hail(on(v), jan, g).mean())                     # noqa: E731
+    assert p(0.0) < 0.0005 < p(0.05) < p(0.5) and 0.03 < p(0.5) < 0.12
+    assert N3.any_hail(on(0.5), jul, g) is None and N3.any_hail(lambda kind: [None, None], jan, g) is None
+
+
+# ── the nightly learning ───────────────────────────────────────────────────────
+def _world(tmp, monkeypatch, shift, days=30):
+    """`days` of stored cells from a world whose true equation is the shipped one plus `shift` on the constant."""
+    from nova import nova3_learn as NL
+    monkeypatch.setattr(NL, 'PAIRS', tmp / 'pairs')
+    monkeypatch.setattr(NL, 'THIN', 1)
+    monkeypatch.setattr(N3, 'LIVE_FILE', tmp / 'nova3_combine.json')
+    monkeypatch.setattr(N3, 'shipped_spec', lambda: SPEC)
+    monkeypatch.setattr(N3, 'combine_spec', lambda: SPEC)
+    rng = np.random.default_rng(1)
+    today = datetime.now(timezone.utc).date()
+    for d in range(days):
+        rows = []
+        for lead in (12, 36, 72):
+            n = (150, 200)
+            low = np.exp(rng.normal(-3.2 + rng.normal(0, 1.2), 1.0, n)).clip(1e-6, .5).astype(np.float32)
+            f20 = (rng.random(n) < .1) * rng.random(n) * .1 if lead < 54 else None
+            g = {'p_lowcape': low, 'p_thunder_uncal': (low * 3).clip(0, .9), 'mu_cape': np.full(n, 100.0), 't500': rng.uniform(-45, -10, n).astype(np.float32), 'ukv_flash_share': f20, 'ukv_flash_wide': None if f20 is None else f20 / 3}
+            S = N3.signals(SPEC, lead_h=lead, low=N3.logit(low, 1e-6), v5=g['p_thunder_uncal'], cape=g['mu_cape'],
+                           flash=None if f20 is None else {20: g['ukv_flash_share'], 80: g['ukv_flash_wide']}, t500=g['t500'])
+            truth = N3.expit(N3.equation(S, SPEC['main']) + shift)
+            rows.append(NL.sample(g.get, lead, rng.random(n) < truth, rng))
+        NL.store((today - timedelta(days=d + 1)).isoformat(), rows)
+    return NL
+
+
+def test_learning_corrects_an_equation_that_forecasts_too_much(tmp_path, monkeypatch):
+    NL = _world(tmp_path, monkeypatch, shift=-1.0)
+    r = NL.refit()
+    assert r['applied'] and r['loss_test_new'] < r['loss_test_in_force']
+    new = json.loads((tmp_path / 'nova3_combine.json').read_text())
+    x = {'low': 2.0, 'lead': 0.5, 'nouk': 0.0, 'cold': 0.0, 'flash20warm': 0.0, 'flash80warm': 0.0, 'v5': 2.0}
+    at = lambda s: N3.equation({**x}, s['main'])                               # noqa: E731
+    assert -1.4 < at(new) - at(SPEC) < -0.6 and new['ukv'] == SPEC['ukv']
+
+
+def test_learning_leaves_a_good_equation_alone(tmp_path, monkeypatch):
+    NL = _world(tmp_path, monkeypatch, shift=0.0)
+    r = NL.refit()
+    assert not r['applied'] and not (tmp_path / 'nova3_combine.json').exists()
+
+
+def test_learning_waits_for_enough_days(tmp_path, monkeypatch):
+    NL = _world(tmp_path, monkeypatch, shift=-1.0, days=6)
+    r = NL.refit()
+    assert not r['applied'] and 'needs' in r['why_not_applied']

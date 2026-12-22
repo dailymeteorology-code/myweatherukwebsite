@@ -1,4 +1,4 @@
-// TCM Outlooks, V3 view (formerly pages/WeatherPatterns.jsx; that route is now the Weather Patterns page)
+// TCM & MWUK, TCM V3 view (formerly pages/WeatherPatterns.jsx; that route is now the Weather Patterns page)
 
 import React, { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext } from 'react';
 import { useSectionActive } from '@/components/app/sectionActive';
@@ -40,6 +40,7 @@ import useTCMData from '@/components/tcm/useTCMData';
 import OMDataSourcePanel from '@/components/tcm/OMDataSourcePanel';
 
 import MapHoverTooltip from '@/components/tcm/MapHoverTooltip';
+import { runWhen } from '@/lib/runWords';
 import { setLastFetch, isCurrentUserAdmin } from '@/lib/tcmFetchPolicy'; import { fwdWheel } from '@/lib/forwardWheelToMap'; import RunWaitCountdown from '@/components/tcm/RunWaitCountdown';
 /* ═══════════════════════════════════════════════════════════════════════════
    CONSTANTS
@@ -453,6 +454,14 @@ function utcRunForDate(d) {
 }
 
 
+/* The run a payload really is. The site's runs are made on GitHub at 03:00 and 15:00 UK time, so the newest one is
+   not the 00/06/12/18 slot the clock is in: naming the slot called the last run by the next one's time
+   (17 Dec 2026, the user: "have it be marked as the last model run not the next"). */
+function runOf(payload, fallback) {
+  const t = Date.parse(payload?.run || '');
+  return Number.isFinite(t) ? new Date(t) : fallback;
+}
+
 function fmtRun(d) {
   return `${d.getUTCDate().toString().padStart(2, '0')}/${(d.getUTCMonth() + 1).toString().padStart(2, '0')} ${d.getUTCHours().toString().padStart(2, '0')}Z`;
 }
@@ -634,9 +643,10 @@ async function runTCM({ region, run, onProgress, force = false, maxDay = 3 }) {
   if (force) {
     onProgress?.(0.05);
     const payload = await doFetch({ region, run, onProgress, fastMode: true, maxDay });
-    saveRunToCache(region, run, payload);
+    const made = runOf(payload, run);
+    saveRunToCache(region, made, payload);
     try {
-      await saveTCMRunToDB(region, run, payload);
+      await saveTCMRunToDB(region, made, payload);
       console.info('[TCM] archived admin refresh to RiskGridCache (write-only)');
     } catch (e) {
       console.warn('[TCM] DB archive failed (data still served locally):', e?.message);
@@ -662,7 +672,7 @@ async function runTCM({ region, run, onProgress, force = false, maxDay = 3 }) {
     try {
       const payload = await doFetch({ region, run, onProgress, fastMode: false });
       setLastFetch(region, Date.now());
-      saveRunToCache(region, run, payload);
+      saveRunToCache(region, runOf(payload, run), payload);
       return payload;
     } finally {
       _bgRefreshInFlight.delete(region);
@@ -4322,10 +4332,10 @@ function AdminDrawCanvas({ map, projector, color, borderColor, onShapeComplete }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    DB-BACKED RUN SELECTOR
-   Shows only admin-saved runs from the database (not fixed 6-hourly slots).
-   Auto-refreshes every 60 s so new admin runs appear without page reload.
+   Shows only the runs in the database (not fixed 6-hourly slots), newest first.
+   `value` is the run on show: the payload's own time (runOf), not the clock's.
 ═══════════════════════════════════════════════════════════════════════════ */
-function RunSelector({ region, value, onChange, isAdmin }) {
+function RunSelector({ region, value, latest, onPick, onNewest, isAdmin }) {
   const { t } = useTCMTheme();
   const [open, setOpen] = useState(false);
   const [dbRuns, setDbRuns] = useState([]);
@@ -4337,6 +4347,7 @@ function RunSelector({ region, value, onChange, isAdmin }) {
     try {
       const runs = await listRunsFromDB(region);
       setDbRuns(runs);
+      onNewest?.(runs.reduce((a, r) => Math.max(a, Date.parse(r.runISO || '') || 0), 0));
     } catch {}
     setLoadingRuns(false);
   }, [region]);
@@ -4363,15 +4374,12 @@ function RunSelector({ region, value, onChange, isAdmin }) {
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [dbRuns]);
 
-  const selectedLabel = value
-    ? `${value.toISOString().slice(0,10)} ${value.getUTCHours().toString().padStart(2,'0')}Z`
-    : 'Select run';
+  const selectedLabel = value ? `${latest ? 'Latest run' : 'Earlier run'}: ${runWhen(value)}` : 'Select run';
 
   const handleDelete = async (r) => {
     try {
       await base44.entities.RiskGridCache.delete(r.id);
       await refresh();
-      if (value && r.runISO && new Date(r.runISO).getTime() === value.getTime()) onChange(null);
     } catch {}
     setDeleteConfirm(null);
   };
@@ -4381,16 +4389,16 @@ function RunSelector({ region, value, onChange, isAdmin }) {
       <button onClick={() => { setOpen(o => !o); if (!open) refresh(); }}
         style={{ padding:'7px 12px', borderRadius:9, background:'rgba(99,102,241,0.10)', border:'1px solid rgba(99,102,241,0.25)', color:'#818cf8', fontSize:'0.72rem', fontWeight:700, cursor:'pointer', display:'flex', alignItems:'center', gap:6 }}>
         <Clock style={{ width:12, height:12 }} />
-        {loadingRuns ? <Loader2 className="animate-spin" style={{width:11,height:11}}/> : selectedLabel}
+        {selectedLabel}{loadingRuns && <Loader2 className="animate-spin" style={{width:11,height:11}}/>}
         <ChevronDown style={{ width:12, height:12, transform:open?'rotate(180deg)':'none', transition:'transform .2s' }} />
       </button>
       <AnimatePresence>
         {open &&
         <motion.div initial={{ opacity:0, y:-6 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-6 }}
-          style={{ position:'absolute', top:'calc(100% + 6px)', right:0, zIndex:9999, minWidth:260, background:'rgba(10,16,32,0.97)', backdropFilter:'blur(14px)', border:'1px solid rgba(99,102,241,0.3)', borderRadius:13, padding:8, maxHeight:340, overflowY:'auto', boxShadow:'0 16px 48px rgba(0,0,0,0.6)' }}>
+          style={{ position:'absolute', top:'calc(100% + 6px)', right:0, zIndex:9999, minWidth:290, background:'rgba(10,16,32,0.97)', backdropFilter:'blur(14px)', border:'1px solid rgba(99,102,241,0.3)', borderRadius:13, padding:8, maxHeight:340, overflowY:'auto', boxShadow:'0 16px 48px rgba(0,0,0,0.6)' }}>
           <div style={{ padding:'4px 8px 8px', display:'flex', alignItems:'center', gap:8, borderBottom:'1px solid rgba(255,255,255,0.06)', marginBottom:6 }}>
             <Database style={{width:11,height:11,color:'#a78bfa'}}/>
-            <span style={{ fontSize:'0.6rem', fontWeight:800, color:'#a78bfa', textTransform:'uppercase', letterSpacing:'0.1em' }}>Admin Model Runs</span>
+            <span style={{ fontSize:'0.6rem', fontWeight:800, color:'#a78bfa', textTransform:'uppercase', letterSpacing:'0.1em' }}>Model runs</span>
             <span style={{ fontSize:'0.58rem', color:'#475569' }}>{dbRuns.length} saved</span>
             <div style={{flex:1}}/>
             <button onClick={refresh} style={{ background:'none', border:'none', cursor:'pointer', color:'#475569', padding:2 }} title="Refresh">
@@ -4410,29 +4418,19 @@ function RunSelector({ region, value, onChange, isAdmin }) {
               {runs.map(r => {
                 const runDate = r.runISO ? new Date(r.runISO) : null;
                 const isActive = runDate && value && runDate.getTime() === value.getTime();
-                const genLabel = r.generatedAt
-                  ? new Date(r.generatedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}) + ' UTC'
-                  : '';
+                const genLabel = r.generatedAt ? `published ${new Date(r.generatedAt).toLocaleTimeString('en-GB', { timeZone:'Europe/London', hour:'2-digit', minute:'2-digit' })}` : '';
                 return (
                   <div key={r.cacheKey} style={{ display:'flex', alignItems:'center', gap:3 }}>
                     <button
                       onClick={async () => {
                         if (!r.runISO) return;
-                        const runObj = new Date(r.runISO);
-                        onChange(runObj);
-                        // Load payload from DB if not in local cache
-                        const local = loadRunFromCache(region, runObj);
-                        if (!local && r.cacheKey) {
-                          const dbPayload = await loadRunByKeyFromDB(r.cacheKey);
-                          if (dbPayload) {
-                            saveRunToCache(region, runObj, dbPayload);
-                          }
-                        }
                         setOpen(false);
+                        const payload = loadRunFromCache(region, new Date(r.runISO)) || (r.cacheKey ? await loadRunByKeyFromDB(r.cacheKey) : null);
+                        if (payload) onPick(payload);
                       }}
                       style={{ flex:1, padding:'6px 8px', textAlign:'left', background:isActive?'rgba(56,189,248,0.15)':'transparent', border:'none', borderRadius:6, color:isActive?'#38bdf8':'#cbd5e1', fontSize:'0.74rem', fontWeight:600, cursor:'pointer' }}>
                       <span style={{ fontFamily:"'DM Mono',monospace" }}>
-                        {runDate ? runDate.getUTCHours().toString().padStart(2,'0')+'Z UTC' : r.cacheKey}
+                        {runDate ? runWhen(runDate) : r.cacheKey}
                       </span>
                       {genLabel && <span style={{ fontSize:'0.58rem', color:'#475569', marginLeft:6 }}>{genLabel}</span>}
                       <span style={{ fontSize:'0.6rem', color:'#334155', marginLeft:6 }}>{r.points} pts</span>
@@ -4509,7 +4507,7 @@ class WeatherPatternsErrorBoundary extends React.Component {
 /**
  * The V3 engine's page.
  *
- * `embedded` is set when TCM Outlooks renders this as its V3 view: that page
+ * `embedded` is set when TCM & MWUK renders this as its V3 view: that page
  * owns the engine switcher, so this one hides its own rather than showing two
  * that disagree about which engine is selected.
  */
@@ -4594,9 +4592,13 @@ function TCMPageContent({ embedded = false }) {
   ];
   const [outlookPeak24h, setOutlookPeak24h] = useState(DEFAULT_PEAK_24H_WP);
 
-  const { data, setData, loading, setLoading, progress, setProgress, error: dataError, retry: retryFetch, dataSource } = useTCMData({
+  const { data, setData, loading, setLoading, progress, setProgress, error: dataError, retry: retryFetch } = useTCMData({
     region, run
   });
+  /* the run on show, named by its own time; and the newest one kept (RunSelector), to say whether this is the latest */
+  const shownRun = useMemo(() => runOf(data, run), [data, run]);
+  const [newestRun, setNewestRun] = useState(0);
+  const onLatestRun = shownRun.getTime() >= newestRun;
 
   useEffect(() => {isCurrentUserAdmin().then(setIsAdmin);}, []);
   // Load admin-drawn outlooks — show from localStorage immediately, then refresh from DB
@@ -4668,9 +4670,11 @@ function TCMPageContent({ embedded = false }) {
   // Regular users always see the most recent admin-approved run loaded from
   // localStorage or the DB — never auto-triggered Open-Meteo fetches.
 
+  /* each day by the calendar: the first day of a run made yesterday afternoon is yesterday, not today */
+  const dayNameOf = (x) => { const k = Math.round((new Date(x).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / 86400_000); return k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : k === -1 ? 'Yesterday' : x.toLocaleDateString(undefined, { weekday: 'long' }); };
   const dayLabels = [0, 1, 2].map((d) => {
-    const x = new Date(run);x.setDate(x.getDate() + d);
-    return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : x.toLocaleDateString(undefined, { weekday: 'long' });
+    const x = new Date(shownRun);x.setDate(x.getDate() + d);
+    return dayNameOf(x);
   });
 
   const [runStatus, setRunStatus] = useState(null); // null | 'running' | 'done' | 'error'
@@ -4701,9 +4705,10 @@ function TCMPageContent({ embedded = false }) {
       const payload = await runTCM({ region, run, onProgress: setProgress, force: true, maxDay: 2 });
 
       if (!payload?.grid?.length) throw new Error('Model run returned empty grid — try again');
+      const made = runOf(payload, run);
 
       // 1. Save to localStorage cache so this user sees it instantly on reload
-      saveRunToCache(region, run, payload);
+      saveRunToCache(region, made, payload);
       setLastFetch(region, Date.now());
 
       // 2. Render NOW — the moment the data is ready. The DB publish (step 3)
@@ -4718,7 +4723,7 @@ function TCMPageContent({ embedded = false }) {
         time: new Date().toISOString(),
         region: (REGIONS[region] ?? {}).label ?? region,
         points: payload.grid.length,
-        runLabel: fmtRun(run),
+        runLabel: fmtRun(made),
         dbSaved: null,            // pending — updated by the publish below
         dbSaveError: null,
       });
@@ -4733,9 +4738,9 @@ function TCMPageContent({ embedded = false }) {
         let dbSaveError = null;
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
-            await saveTCMRunToDB(region, run, payload);
+            await saveTCMRunToDB(region, made, payload);
             dbSaved = true;
-            console.info(`[TCM] Admin run published — ${run.toISOString()} (${payload.grid.length} pts)`);
+            console.info(`[TCM] Admin run published — ${made.toISOString()} (${payload.grid.length} pts)`);
             break;
           } catch (dbErr) {
             dbSaveError = dbErr?.message || String(dbErr);
@@ -4745,7 +4750,7 @@ function TCMPageContent({ embedded = false }) {
         }
         setLastRunInfo(prev => ({ ...(prev || {}), dbSaved, dbSaveError }));
         setSaveMsg(dbSaved
-          ? { ok: true, text: `Published ${fmtRun(run)} to all devices · ${payload.grid.length} pts` }
+          ? { ok: true, text: `Published ${fmtRun(made)} to all devices · ${payload.grid.length} pts` }
           : { ok: false, text: `Publish failed: ${dbSaveError || 'DB write failed'} — saved on this device. Use “Save & Publish” to retry.` });
       })();
 
@@ -4772,7 +4777,8 @@ function TCMPageContent({ embedded = false }) {
     setSaveMsg(null);
     try {
       // Keep this browser's caches current with what we publish.
-      saveRunToCache(region, run, data);
+      const made = runOf(data, run);
+      saveRunToCache(region, made, data);
       setLastFetch(region, Date.now());
 
       // Publish to the DB (slimmed inside saveTCMRunToDB) so every device sees it.
@@ -4780,7 +4786,7 @@ function TCMPageContent({ embedded = false }) {
       let lastErr = null;
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-          await saveTCMRunToDB(region, run, data);
+          await saveTCMRunToDB(region, made, data);
           lastErr = null;
           break;
         } catch (e) {
@@ -4790,13 +4796,13 @@ function TCMPageContent({ embedded = false }) {
       }
       if (lastErr) throw lastErr;
 
-      setSaveMsg({ ok: true, text: `Published ${fmtRun(run)} to all devices · ${data.grid.length} pts` });
+      setSaveMsg({ ok: true, text: `Published ${fmtRun(made)} to all devices · ${data.grid.length} pts` });
       setLastRunInfo(prev => ({
         ...(prev || {}),
         time: new Date().toISOString(),
         region: (REGIONS[region] ?? {}).label ?? region,
         points: data.grid.length,
-        runLabel: fmtRun(run),
+        runLabel: fmtRun(made),
         dbSaved: true,
         dbSaveError: null,
       }));
@@ -4844,8 +4850,8 @@ function TCMPageContent({ embedded = false }) {
       // Persist locally and render immediately, then publish to the DB in the
       // background so a slow write never freezes the UI at 100%.
       extended.region = region;
-      extended.run = run.toISOString();
-      saveRunToCache(region, run, extended);
+      extended.run = shownRun.toISOString();
+      saveRunToCache(region, shownRun, extended);
 
       setData(extended);
       setDayIdx(nextDay);          // jump the map to the day we just revealed
@@ -4856,7 +4862,7 @@ function TCMPageContent({ embedded = false }) {
         time:   new Date().toISOString(),
         region: (REGIONS[region] ?? {}).label ?? region,
         points: extended.grid.length,
-        runLabel: fmtRun(run),
+        runLabel: fmtRun(shownRun),
         daysAvailable: extended.daysAvailable,
         dbSaved: null,
         dbSaveError: null,
@@ -4868,7 +4874,7 @@ function TCMPageContent({ embedded = false }) {
         let dbSaveError = null;
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
-            await saveTCMRunToDB(region, run, extended);
+            await saveTCMRunToDB(region, shownRun, extended);
             dbSaved = true;
             console.info(`[TCM] Continue → Day ${nextDay + 1} published (${extended.grid.length} pts)`);
             break;
@@ -4892,8 +4898,8 @@ function TCMPageContent({ embedded = false }) {
         try {
           setLoading(true);
           const full = await runTCM({ region, run, onProgress: setProgress, force: true, maxDay: 2 });
-          saveRunToCache(region, run, full);
-          try { await saveTCMRunToDB(region, run, full); } catch {}
+          saveRunToCache(region, runOf(full, run), full);
+          try { await saveTCMRunToDB(region, runOf(full, run), full); } catch {}
           setData(full);
           setDayIdx(Math.min(3, (data.maxDay ?? 0) + 1));
           setRunStatus('done');
@@ -5095,7 +5101,7 @@ function TCMPageContent({ embedded = false }) {
 
           <div className="tcmx-cmd-right">
             {!embedded && <TcmVersionSwitcher />}
-            <RunSelector region={region} value={run} onChange={(r) => { if (r) setRun(r); }} isAdmin={isAdmin} />
+            <RunSelector region={region} value={shownRun} latest={onLatestRun} onPick={(payload) => { setData(payload); setDayIdx(0); }} onNewest={setNewestRun} isAdmin={isAdmin} />
 
             {/* Model sources popover */}
             <div style={{ position:'relative' }}>
@@ -5152,6 +5158,7 @@ function TCMPageContent({ embedded = false }) {
                 <span style={{ color:activeRiskMeta.color }}>{activeRiskMeta.label}</span>
                 <span style={{ color:t.cardBorder }}>◇</span>
                 <span>Day {dayIdx + 1} · {dayLabels[dayIdx]}</span>
+                {data && <><span style={{ color:t.cardBorder }}>◇</span><span style={{ color:t.textPrimary }}>{onLatestRun ? 'Latest run' : 'Earlier run'}: {runWhen(shownRun)}</span></>}
               </div>
               <h1 className="tcmx-hl-title" style={{ color:t.textPrimary }}>
                 <activeRiskMeta.icon style={{ width:30, height:30, color:activeRiskMeta.color, flexShrink:0 }} />
@@ -5189,8 +5196,8 @@ function TCMPageContent({ embedded = false }) {
                 const lv = scoreToLevel(sc);
                 const col = levelColor(riskType, lv);
                 const locked = d >= daysAvailableUI;
-                const date = new Date(run); date.setDate(date.getDate() + d);
-                const name = d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : date.toLocaleDateString(undefined, { weekday:'long' });
+                const date = new Date(shownRun); date.setDate(date.getDate() + d);
+                const name = dayNameOf(date);
                 const dstr = date.toLocaleDateString(undefined, { day:'numeric', month:'short' });
                 const active = dayIdx === d;
                 return (
@@ -5293,15 +5300,6 @@ function TCMPageContent({ embedded = false }) {
               </div>
             </Card>
           }
-          {!loading && data && dataSource === 'db' && (
-            <Card style={{ padding:'10px 14px', border:'1px solid rgba(56,189,248,0.30)', background:'rgba(56,189,248,0.07)' }}>
-              <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
-                <Database style={{ width:14, height:14, color:'#38bdf8' }} />
-                <span style={{ fontSize:'0.76rem', fontWeight:700, color:'#38bdf8' }}>Showing latest admin-published run</span>
-                <span style={{ fontSize:'0.7rem', color:t.textMuted }}>{data.builtAt ? `· Published ${new Date(data.builtAt).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false })} UTC` : ''}</span>
-              </div>
-            </Card>
-          )}
           {!loading && !dataError && !data &&
             <Card style={{ padding:28, border:'1px solid rgba(99,102,241,0.20)', background:'rgba(99,102,241,0.05)', textAlign:'center' }}>
               <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:12 }}>
@@ -5367,7 +5365,7 @@ function TCMPageContent({ embedded = false }) {
                     region={region}
                     riskType={riskType}
                     dayIdx={dayIdx}
-                    run={run}
+                    run={shownRun}
                     onClickPoint={setClickPoint}
                     summary={currentSummary}
                     refreshStartTime={refreshStartTime}
@@ -5535,7 +5533,7 @@ function TCMPageContent({ embedded = false }) {
                 regionLabel={(REGIONS[region] ?? {}).label ?? region}
                 dayLabel={dayLabels[dayIdx]}
                 dayIdx={dayIdx}
-                run={run} />
+                run={shownRun} />
             </div>
           )}
 
@@ -5890,6 +5888,6 @@ function TCMPageContent({ embedded = false }) {
         </main>
       </div>
 
-      <LocationPanel data={data} riskType={riskType} dayIdx={dayIdx} run={run} point={clickPoint} onClose={() => setClickPoint(null)} />
+      <LocationPanel data={data} riskType={riskType} dayIdx={dayIdx} run={shownRun} point={clickPoint} onClose={() => setClickPoint(null)} />
     </div>);
 }

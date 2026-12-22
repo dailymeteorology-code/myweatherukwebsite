@@ -5,15 +5,17 @@
  *                                 While a run is going and has finished at least one week, the new
  *                                 issue is shown as it builds (its unfinished week flagged); a run
  *                                 that fails leaves the last good issue in place.
- *        ?issue=<id>              an earlier issue (the last 30 are kept)
+ *        ?issue=<id>              an earlier issue (the last 60 are kept)
  *   GET  /api/patterns/land       the land-sea mask the maps are drawn from
  *   POST /api/patterns/run        admins: start a run now
  *
- * The run starts every day at 12:00 UK time, and on start-up when the last one was missed. The
- * engine writes its files itself (see engine.py); this side only starts it, follows its progress
- * lines and serves the files, gzipped (an issue is a few hundred kB of pressure charts).
+ * The run starts twice a day, at 12:00 UK time (the models' midnight runs) and 21:30 (their midday
+ * runs), and on start-up when the last one was missed. The engine writes its files itself (see
+ * engine.py); this side only starts it, follows its progress lines and serves the files, gzipped.
+ * The Forecast Confidence Index (server/confidence) follows every run: onPatternsFinished.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
@@ -24,7 +26,9 @@ import { resolvePython } from '../python.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.PATTERNS_DIR || (fs.existsSync('D:/') ? 'D:/MyWeatherUK-data/patterns' : path.join(HERE, '..', 'data', 'patterns'));
 const CACHE = process.env.PATTERNS_CACHE || (fs.existsSync('D:/') ? 'D:/MyWeatherUK-data/patterns-cache' : path.join(HERE, '..', 'data', 'patterns-cache'));
-const RUN_HOUR = 12;                        // UK time
+/* the engine's own version: an issue made by another one is replaced as soon as the server starts */
+const ENGINE = (() => { try { return /^ENGINE = '([^']+)'/m.exec(fs.readFileSync(path.join(HERE, 'engine.py'), 'utf8'))?.[1] || null; } catch { return null; } })();
+const RUN_TIMES = [[12, 0], [21, 30]];      // UK time: the 00 and the 12 UTC ensembles are out by then, summer and winter
 const TIMEOUT = 75 * 60e3;
 const ID_RE = /^\d{12}$/;
 
@@ -36,26 +40,27 @@ function ukParts(d) {
   }).formatToParts(d).map((x) => [x.type, x.value]));
   return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, min: +p.minute };
 }
-/** The instant of hh:00 UK time on a UK calendar day (the offset is found by trying both). */
-function ukInstant(y, m, d, hh) {
+/** The instant of hh:mm UK time on a UK calendar day (the offset is found by trying both). */
+function ukInstant(y, m, d, hh, mm) {
   for (const off of [0, 1]) {
-    const t = new Date(Date.UTC(y, m - 1, d, hh - off));
+    const t = new Date(Date.UTC(y, m - 1, d, hh - off, mm));
     const p = ukParts(t);
     if (p.h === hh && p.d === d) return t;
   }
-  return new Date(Date.UTC(y, m - 1, d, hh));
+  return new Date(Date.UTC(y, m - 1, d, hh, mm));
 }
-/** The most recent 12:00 UK slot at or before `now`, and the next one after it. */
+/** The most recent run time at or before `now`, and the next one after it. */
 function slots(now = new Date()) {
-  const p = ukParts(now);
-  let last = ukInstant(p.y, p.m, p.d, RUN_HOUR);
-  if (last > now) {
-    const y = new Date(now.getTime() - 86400e3), q = ukParts(y);
-    last = ukInstant(q.y, q.m, q.d, RUN_HOUR);
+  const all = [];
+  for (const k of [-1, 0, 1]) {
+    const p = ukParts(new Date(now.getTime() + k * 86400e3));
+    for (const [h, m] of RUN_TIMES) all.push(ukInstant(p.y, p.m, p.d, h, m));
   }
-  const n = ukParts(new Date(last.getTime() + 24 * 3600e3));     // midday or so the next day, whatever the clocks did
-  return { last, next: ukInstant(n.y, n.m, n.d, RUN_HOUR) };
+  all.sort((x, y) => x - y);
+  return { last: all.filter((t) => t <= now).pop(), next: all.find((t) => t > now) };
 }
+export const lastSlot = () => slots().last;
+export const nextSlot = () => slots().next;
 
 /* ── files ──────────────────────────────────────────────────────────────── */
 
@@ -89,6 +94,9 @@ function issueList() {
 
 const status = { running: false, startedAt: null, stage: null, week: null, pct: 0, lastError: null, lastFinished: null, lastSeconds: null };
 let timer = null;
+const followers = [];                       // called after every run, finished or failed
+export const patternsBusy = () => status.running;
+export const onPatternsFinished = (fn) => { followers.push(fn); };
 
 function startRun(reason) {
   if (status.running) return false;
@@ -97,7 +105,8 @@ function startRun(reason) {
   console.log(`  [patterns] run started (${reason})`);
   fs.mkdirSync(DATA, { recursive: true });
   const p = spawn(py.cmd, [path.join(HERE, 'engine.py'), DATA, CACHE], { windowsHide: true, env: { ...process.env, ...py.env } });
-  let buf = '', err = '';
+  try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: no matter */ }
+  let buf = '', err = '', over = false;
   const t0 = Date.now();
   const kill = setTimeout(() => { status.lastError = 'the run took too long and was stopped'; p.kill(); }, TIMEOUT);
   p.stdout.on('data', (d) => {
@@ -115,6 +124,8 @@ function startRun(reason) {
   });
   p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
   const done = (code) => {
+    if (over) return;
+    over = true;
     clearTimeout(kill);
     status.running = false;
     status.lastSeconds = Math.round((Date.now() - t0) / 1000);
@@ -129,6 +140,7 @@ function startRun(reason) {
       // the half-built issue is not shown once its run has died
       try { fs.renameSync(path.join(DATA, 'building.json'), path.join(DATA, 'failed.json')); } catch { /* none */ }
     }
+    for (const fn of followers) try { fn(code === 0); } catch (e) { console.warn(`  [patterns] ${e.message}`); }
   };
   p.on('error', (e) => { status.lastError = `could not start Python (${e.message}); set PATTERNS_PYTHON`; done(1); });
   p.on('close', (code) => done(code));
@@ -138,16 +150,18 @@ function startRun(reason) {
 function schedule() {
   clearTimeout(timer);
   const { next } = slots();
-  timer = setTimeout(() => { startRun('12:00 run'); schedule(); }, Math.max(1000, next - Date.now()));
+  timer = setTimeout(() => { startRun('daily run'); schedule(); }, Math.max(1000, next - Date.now()));
   timer.unref?.();
 }
 
-/** On start-up: run soon if the last 12:00 slot has no issue (the server was off at noon). */
+/** On start-up: run soon if the last run time has no issue (the server was off then), or if the outlook was made by an
+    older engine (the site has just been updated). */
 function catchUp() {
   const latest = readIssue(path.join(DATA, 'latest.json'))?.json;
   const { last } = slots();
-  if (!latest || new Date(latest.issued) < last) {
-    const t = setTimeout(() => startRun(latest ? 'missed 12:00 run' : 'first run'), 90e3);
+  const updated = !!latest && !!ENGINE && latest.engine !== ENGINE;
+  if (!latest || updated || new Date(latest.issued) < last) {
+    const t = setTimeout(() => startRun(!latest ? 'first run' : updated ? 'the engine was updated' : 'missed run'), 90e3);
     t.unref?.();
   }
 }
@@ -180,7 +194,7 @@ export function mountPatterns(app) {
       entry = building?.json.weeks?.length && (!latest || building.json.issued > latest.json.issued) ? building : latest;
     }
     const meta = JSON.stringify({
-      status: { ...status }, next: next.toISOString(), runHour: RUN_HOUR, issues,
+      status: { ...status }, last: readIssue(path.join(DATA, 'latest.json'))?.json.issued || null, next: next.toISOString(), issues,
     });
     const body = entry ? `{"meta":${meta},"issue":${entry.text}}` : `{"meta":${meta},"issue":null}`;
     return send(req, res, body);

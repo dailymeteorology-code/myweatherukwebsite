@@ -6,7 +6,7 @@ import {
   Home, MapPin, Database, CloudLightning, Layers, Zap, LayoutGrid, AlertTriangle,
   Archive, BarChart3, Target,
   Newspaper, Settings as SettingsIcon, ShieldAlert, Bell,
-  ChevronDown, Menu, X, Radar, Sun, Moon, Snowflake, Activity,
+  ChevronDown, Menu, X, Radar, Sun, Moon, Activity,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
@@ -34,14 +34,15 @@ import { season, winterBar, WinterBarDecor, FestiveWordmark } from '@/components
 
 /* ── the map of the site ────────────────────────────────────────────────────
  * `blurb` is what makes a mega-menu worth having over a flat list: a visitor
- * can tell TCM Outlooks from Weather Patterns without clicking both. Each one
+ * can tell TCM & MWUK from Weather Patterns without clicking both. Each one
  * says what you will find on the page and where it comes from, in a line or
  * two — and has to be kept true when the page changes: several had drifted
  * (Model Data has not been "UKMO, UKV and ECMWF" since it moved to five
  * models; Lightning is worldwide, recorded round the clock, with AI warnings).
  * `unavailable` dims an entry and badges it "Issues", for a page that is
  * reachable but known to be showing bad data. Nothing carries it at the
- * moment — Lightning Map and TCM Outlooks did, and no longer do.
+ * moment — Lightning Map and TCM Outlooks (now TCM & MWUK) did, and no longer do.
+ * `also` names the page's other addresses, so the menu marks it on those too.
  */
 export const GROUPS = [
   {
@@ -58,8 +59,7 @@ export const GROUPS = [
       { label: 'Warnings', path: '/Warnings', icon: AlertTriangle, on: 'phone', blurb: 'Met Office and MyWeatherUK warnings in force and upcoming, on a map and in the archive' },
       { label: 'Model Data', path: '/ModelData', icon: Database, blurb: 'Maps from UKV, Met Office Global, ECMWF and GFS, plus live radar and satellite' },
       { label: 'Lightning', path: '/Lightning', icon: CloudLightning, blurb: 'Live strikes worldwide, past days to replay, and AI lightning warnings' },
-      { label: 'TCM Outlooks', path: '/TCMOutlooks', icon: Zap, blurb: 'Where thunderstorms are likely in the coming days, from our TCM model' },
-      { label: 'MWUK FROST', path: '/TCMFrost', icon: Snowflake, blurb: 'The chance, risk and amount of snow for the next ten days, from our own 2 km snow model' },
+      { label: 'TCM & MWUK', path: '/TCMOutlooks', also: ['/TCMNova', '/TCMV5', '/TCMFrost'], icon: Zap, blurb: 'Our own models: thunderstorms from TCM NOVA and TCM V3, and snow for the next ten days from MWUK FROST' },
       { label: 'Weather Patterns', path: '/WeatherPatterns', icon: Layers, blurb: 'The three ways each of the next two weeks could go, with the chance of each' },
       { label: 'Weather Scenarios', path: '/WeatherScenarios', icon: Radar, blurb: 'A library of the weather the UK can get, month by month and region by region' },
     ],
@@ -110,8 +110,8 @@ export function visible(items, { isAdmin, isBeta, isAuthenticated, device }) {
   });
 }
 
-const isActivePath = (pathname, path) =>
-  path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
+const isActivePath = (pathname, { path, also }) =>
+  path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`) || !!also?.includes(pathname);
 
 /* ── one link, shared by the desktop panel and the mobile sheet ──────────── */
 
@@ -235,7 +235,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
   const account = visible(ACCOUNT_ITEMS, roles);
   const openGroup = groups.find((g) => g.id === openId) || (openId === 'account' ? { id: 'account', items: account } : null);
 
-  const groupHasActive = (items) => items.some((i) => isActivePath(location.pathname, i.path));
+  const groupHasActive = (items) => items.some((i) => isActivePath(location.pathname, i));
 
   // Hovering between the button and its panel shouldn't flicker the panel shut.
   const hoverOpen = (id) => {
@@ -442,7 +442,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
                   key={item.path}
                   item={item}
                   isDark={isDark}
-                  active={isActivePath(location.pathname, item.path)}
+                  active={isActivePath(location.pathname, item)}
                   onNavigate={close}
                 />
               ))}
@@ -563,7 +563,7 @@ function MobileSheet({ roles }) {
                         key={item.path}
                         item={item}
                         isDark={isDark}
-                        active={isActivePath(location.pathname, item.path)}
+                        active={isActivePath(location.pathname, item)}
                         onNavigate={() => setOpen(false)}
                       />
                     ))}

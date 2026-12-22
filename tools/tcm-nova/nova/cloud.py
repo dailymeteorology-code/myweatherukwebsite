@@ -238,22 +238,24 @@ def fetch_state(light=False):
 
 def _keep_pair(info):
     """What goes back into pairs.tar.gz (9 Dec 2026: it had grown to 1 GB, which the nightly job downloaded and
-    held in memory every night): the lightning-only live pairs of the last 70 days and the hindcast caches. The
-    older live pairs counted radar cores as thunder; the lightning calibration never reads them."""
+    held in memory every night): the lightning-only live pairs of the last 70 days (`l1`: Hyper-Short), NOVA 3's
+    samples of the last 100 (`n3`: the Main Run, nova3_learn.py) and the hindcast caches. The older live pairs
+    counted radar cores as thunder; nothing reads them."""
     import re
     name = info.name.rsplit('/', 1)[-1]
     m = re.match(r'^(main|hyper)-(\d{4}-\d{2}-\d{2})(\.[a-z0-9]+)?\.npz$', name)
     if not m:
         return info                                          # the directory itself, hindcast caches
-    if m.group(3) != '.l1':
+    keep_days = {'.l1': 70, '.n3': 100}.get(m.group(3))
+    if not keep_days:
         return None
-    cut = (datetime.now(timezone.utc) - timedelta(days=70)).date().isoformat()
+    cut = (datetime.now(timezone.utc) - timedelta(days=keep_days)).date().isoformat()
     return info if m.group(2) >= cut else None
 
 
 def publish_state():
     ensure_release('nova-state', 'TCM NOVA learning state')
-    files = [DATA / f for f in ('skill.json', 'calibration.json', 'nova_ai.json') if (DATA / f).exists()]
+    files = [DATA / f for f in ('skill.json', 'calibration.json', 'nova3_combine.json') if (DATA / f).exists()]
     for sub in ('pairs', 'reports'):
         d = DATA / 'learning' / sub
         if d.exists():
@@ -333,7 +335,8 @@ def publish_ukvenv(cycle_iso):
     for t in staged:
         t.unlink()
     latest = d / 'latest.json'
-    latest.write_text(json.dumps({'cycle': cyc.isoformat(), 'hours': len(files)}))
+    from route_ci import UKV_ENV_ENGINE
+    latest.write_text(json.dumps({'cycle': cyc.isoformat(), 'hours': len(files), 'engine': UKV_ENV_ENGINE}))
     upload(tag, latest)
     keep = sorted({a['name'].split('_')[0] for a in assets(tag) if a['name'].endswith('.npz')})[-2:]
     for a in assets(tag):

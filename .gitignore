@@ -60,3 +60,4 @@ tools/tcm-frost/**/__pycache__/
 tools/modeldata/**/__pycache__/
 # the status page's record of each day (server/status.js)
 server/data/status/
+server/**/__pycache__/

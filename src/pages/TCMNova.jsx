@@ -9,14 +9,19 @@
      TCM Main Run    2 km, 03/09/15/21 UK time, AWS multi-model blend
      TCM Hyper-Short 1.5 km, hourly, 24 h at 30 min, observations only
    Switching product changes the API path the page reads from, not just a label.
-   The map timeline shows VALID times; the selected run's INIT time is shown
-   separately so an old run with late valid times is never mistaken for new.
+   The map timeline shows VALID times; the run on show is named apart from them
+   ("Latest run: 15:00 today"), and a run still to come only under Run status.
+   The page itself (header, days, columns, map) is components/tcm/novaShell.jsx,
+   shared with MWUK FROST's view (TCMFrost.jsx).
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
-import '@/lib/leafletFixes';
-import 'leaflet/dist/leaflet.css';
+import { runWhen } from '@/lib/runWords';
+import {
+  T, MONO, card, pill, btn, SectionTitle, HeaderBar, RunPicker, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
+  WholeDayBar, TimeBar, useUkMap, MAP_BOX, putOverlay,
+} from '@/components/tcm/novaShell';
 /* (the globe, components/tcm/NovaGlobe.jsx, is gone from here: NOVA is UK only for some time, 17 Nov 2026) */
 
 /* NOVA's data API is admin-only; send the session token with every request. */
@@ -25,28 +30,20 @@ const authHeaders = () => {
 };
 const novaFetch = (url) => fetch(url, { headers: authHeaders() });
 import {
-  CloudLightning, Zap, CloudRain, Wind, Tornado, Snowflake, AlertTriangle, Play, Pause,
-  ChevronLeft, ChevronRight, Layers, Clock, Database, Activity, Map as MapIcon, Info, RefreshCw, TrendingUp,
+  CloudLightning, Zap, CloudRain, Wind, Tornado, Snowflake, AlertTriangle,
+  Layers, Clock, Database, Activity, Map as MapIcon, Info, RefreshCw, TrendingUp,
   CalendarRange, Download, X,
 } from 'lucide-react';
 
-/* ── look (V3 light card style) ───────────────────────────────────────────── */
-const T = {
-  bg: '#eef2f7', card: '#ffffff', border: 'rgba(15,23,42,0.09)', text: '#0f172a', mid: '#475569',
-  faint: '#94a3b8', sky: '#0284c7', orange: '#ea580c', soft: '#f8fafc',
-};
-const MONO = "'DM Mono',ui-monospace,monospace";
-const card = { background: T.card, border: `1px solid ${T.border}`, borderRadius: 16, boxShadow: '0 1px 3px rgba(15,23,42,0.05)' };
-
 const PRODUCTS = {
-  main: { label: 'TCM Main Run', res: '2 km', blurb: 'Four runs a day · 7 models each run through TCM V5 at 2 km' },
-  hyper: { label: 'TCM Hyper-Short', res: '1.5 km', blurb: 'Hourly · 24 h at 30 min · 16-member radar & lightning nowcast blended with TCM V5 on the latest UKV' },
+  main: { label: 'TCM Main Run', res: '2 km', blurb: 'Four runs a day · 7 models at 2 km, with a low-CAPE lightning index and the UKV’s own lightning' },
+  hyper: { label: 'TCM Hyper-Short', res: '1.5 km', blurb: 'Hourly · 24 h at 30 min · 16-member radar & lightning nowcast blended with the latest UKV' },
 };
 
 /* hazards shown in the left column: field, label, icon */
 const HAZARDS = [
   { f: 'p_thunder', label: 'Thunderstorm', icon: CloudLightning },
-  { f: 'p_lightning', label: 'Lightning', icon: Zap },
+  { f: 'p_lightning', label: 'Lightning within 10 km', icon: Zap },
   { f: 'p_hail', label: 'Hail', icon: Snowflake },
   { f: 'p_wind_damaging', label: 'Damaging wind', icon: Wind },
   { f: 'p_supercell', label: 'Supercell', icon: Activity },
@@ -63,8 +60,9 @@ const PROB = [[0.02, [56, 189, 248, 0]], [0.05, [56, 189, 248, 95]], [0.15, [74,
   [0.45, [249, 115, 22, 168]], [0.6, [239, 68, 68, 176]], [0.75, [219, 39, 119, 182]], [0.9, [192, 38, 211, 186]]];
 const LAYERS = {
   p_thunder: { label: 'Thunderstorm probability', unit: '%', stops: PROB, pct: true },
-  p_lightning: { label: 'Lightning probability', unit: '%', stops: PROB, pct: true },
+  p_lightning: { label: 'Lightning within 10 km', unit: '%', stops: PROB, pct: true },
   p_hail: { label: 'Hail ≥2 cm probability', unit: '%', stops: PROB, pct: true },
+  p_hail_any: { label: 'Hail of any size, at the place (October to April)', unit: '%', pct: true, stops: [[0.005, [186, 230, 253, 0]], [0.01, [125, 211, 252, 130]], [0.02, [59, 130, 246, 165]], [0.04, [99, 102, 241, 190]], [0.07, [168, 85, 247, 210]], [0.12, [219, 39, 119, 225]]] },
   p_hail_sig: { label: 'Large hail ≥4 cm probability', unit: '%', stops: PROB, pct: true },
   p_wind_damaging: { label: 'Damaging gust probability', unit: '%', stops: PROB, pct: true },
   p_downburst: { label: 'Downburst probability', unit: '%', stops: PROB, pct: true },
@@ -107,21 +105,27 @@ const LAYERS = {
   charging_index: { label: 'Graupel–ice charging index (relative)', unit: '', stops: [[0.5, [254, 240, 138, 0]], [2, [250, 204, 21, 160]], [8, [249, 115, 22, 200]], [20, [220, 38, 38, 225]]] },
   lpi: { label: 'ICON-EU lightning potential index', unit: 'J/kg', stops: [[0.5, [254, 240, 138, 0]], [1, [250, 204, 21, 160]], [4, [249, 115, 22, 200]], [10, [220, 38, 38, 225]]] },
   htop_con: { label: 'Convective cloud top (ICON-EU)', unit: 'm', stops: [[2000, [203, 213, 225, 110]], [5000, [125, 211, 252, 150]], [8000, [250, 204, 21, 190]], [11000, [220, 38, 38, 220]]] },
-  p_thunder_uncal: { label: 'Thunderstorm probability (raw, before calibration)', unit: '%', stops: PROB, pct: true },
+  p_thunder_uncal: { label: 'TCM V5’s own thunderstorm probability (before NOVA 3)', unit: '%', stops: PROB, pct: true },
+  p_lowcape: { label: 'Low-CAPE lightning index', unit: '%', pct: true, stops: [[0.0005, [56, 189, 248, 0]], [0.002, [56, 189, 248, 95]], [0.006, [74, 222, 128, 135]], [0.015, [250, 204, 21, 155]], [0.04, [249, 115, 22, 168]], [0.1, [239, 68, 68, 176]], [0.25, [192, 38, 211, 186]]] },
+  ukv_flash_share: { label: 'UKV lightning nearby (its last five runs)', unit: '%', pct: true, stops: [[0.002, [254, 240, 138, 0]], [0.01, [250, 204, 21, 150]], [0.04, [249, 115, 22, 185]], [0.12, [220, 38, 38, 210]], [0.3, [168, 85, 247, 225]]] },
+  cape_cold: { label: 'CAPE in the cold part of the cloud (−10 to −30 °C)', unit: 'J/kg', stops: [[5, [254, 240, 138, 0]], [20, [254, 240, 138, 150]], [60, [251, 191, 36, 180]], [150, [249, 115, 22, 200]], [350, [220, 38, 38, 215]], [800, [168, 85, 247, 230]]] },
+  sherb: { label: 'Severity if a storm forms, for weak-CAPE days (SHERB)', unit: '', stops: [[0.5, [148, 163, 184, 0]], [0.8, [125, 211, 252, 150]], [1, [250, 204, 21, 190]], [1.5, [249, 115, 22, 210]], [2.2, [220, 38, 38, 225]]] },
+  t500: { label: 'Temperature about 5.5 km up (500 hPa)', unit: '°C', stops: [[-40, [126, 34, 206, 190]], [-35, [79, 70, 229, 175]], [-30, [59, 130, 246, 160]], [-25, [56, 189, 248, 140]], [-20, [110, 231, 183, 120]], [-10, [253, 224, 71, 110]]] },
+  el_temp: { label: 'Temperature at the top of the showers', unit: '°C', stops: [[-60, [168, 85, 247, 220]], [-45, [220, 38, 38, 210]], [-33, [249, 115, 22, 190]], [-22, [250, 204, 21, 160]], [-12, [125, 211, 252, 110]], [-4, [148, 163, 184, 0]]] },
   conv_10m: { label: '10 m convergence', unit: '10⁻⁵/s', mul: 1e5, stops: [[0, [255, 255, 255, 0]], [3, [250, 204, 21, 140]], [8, [249, 115, 22, 200]], [15, [220, 38, 38, 220]]] },
 };
 const MAIN_LAYER_GROUPS = [
-  ['Hazards', ['p_thunder', 'p_lightning', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env', 'p_heavy_rain', 'p_training', 'p_severe', 'p_initiation', 'uncertainty', 'confidence']],
+  ['Hazards', ['p_thunder', 'p_lightning', 'p_hail_any', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env', 'p_heavy_rain', 'p_training', 'p_severe', 'p_initiation', 'uncertainty', 'confidence']],
   ['Estimates', ['precip', 'precip_accum', 'flash_density', 'hail_size_max_cm', 'gust_max']],
-  ['Environment', ['mu_cape', 'ml_cin', 'dcape', 'shear_0_6km', 'srh_0_1km', 'scp', 'stp', 'lapse_700_500', 'pw', 'wbz', 'conv_10m']],
+  ['Environment', ['mu_cape', 'ml_cin', 'dcape', 'shear_0_6km', 'srh_0_1km', 'sherb', 'scp', 'stp', 'lapse_700_500', 'pw', 'wbz', 'conv_10m']],
   ['Cloud microphysics', ['qc_path', 'qi_path', 'qr_path', 'qg_path', 'slw_max_gm3', 'droplet_re_um', 'ice_re_um', 'charging_index', 'lpi', 'htop_con']],
   ['Terrain diagnostics', ['w_oro', 'windward_exposure', 'p_ci_orographic', 'terrain_modulation']],
-  ['Calibration', ['p_thunder_uncal']],
+  ['How the thunder chance is made', ['p_lowcape', 'ukv_flash_share', 'cape_cold', 'el_temp', 't500', 'p_thunder_uncal']],
 ];
 const HYPER_LAYER_GROUPS = [
   ['Nowcast + UKV', ['p_thunder', 'p_lightning', 'p_rain', 'p_heavy_rain', 'precip', 'precip_accum', 'flash_density', 'lightning_jump']],
-  ['UKV hazards', ['p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env', 'p_severe', 'p_initiation', 'hail_size_max_cm', 'gust_max']],
-  ['UKV environment', ['mu_cape', 'ml_cin', 'dcape', 'shear_0_6km', 'srh_0_1km', 'scp', 'stp', 'lapse_700_500', 'pw', 'wbz']],
+  ['UKV hazards', ['p_hail_any', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env', 'p_severe', 'p_initiation', 'hail_size_max_cm', 'gust_max']],
+  ['UKV environment', ['mu_cape', 'ml_cin', 'dcape', 'shear_0_6km', 'srh_0_1km', 'sherb', 'scp', 'stp', 'lapse_700_500', 'pw', 'wbz']],
 ];
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
@@ -554,36 +558,21 @@ function useLightningToday(on) {
   return d;
 }
 
-/* the overlay image: replaced in place, created on first use */
-const putOverlay = (ov, m, url) => {
-  if (ov.current) ov.current.setUrl(url);
-  else ov.current = L.imageOverlay(url, BOUNDS, { opacity: 0.85, interactive: false }).addTo(m);
-};
-
 /* ── map ─────────────────────────────────────────────────────────────────── */
 /* One frame (or one whole day) of one field. While hours are being combined (`combining`) it
    fetches nothing and shows `combined`, the field the page made, once it is ready. */
 function NovaMap({ product, manifest, lead, day = null, layerKey, onHover, strikes, combining = false, combined = null, busyText = null, leadH = 0 }) {
-  const el = useRef(null), map = useRef(null), overlay = useRef(null), dataRef = useRef(null), strikeLayer = useRef(null);
+  const overlay = useRef(null), dataRef = useRef(null), strikeLayer = useRef(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-  useEffect(() => {
-    if (map.current) return;
-    const m = L.map(el.current, { zoomControl: true, attributionControl: true, minZoom: 5, maxZoom: 10, zoomSnap: 0.25, scrollWheelZoom: 'center' }).fitBounds([[50.0, -10.6], [58.9, 1.9]]);
-    setTimeout(() => { m.invalidateSize(); m.fitBounds([[50.0, -10.6], [58.9, 1.9]]); }, 250);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { attribution: '© Esri' }).addTo(m);
-    m.createPane('labels'); m.getPane('labels').style.zIndex = 650; m.getPane('labels').style.pointerEvents = 'none';
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { pane: 'labels' }).addTo(m);
-    m.on('mousemove', (e) => {
-      const d = dataRef.current; if (!d) return;
-      const [x, y] = toBNG(e.latlng.lat, e.latlng.lng);
-      const g = d.grid; const ix = Math.floor((x - g.x0) / g.dx_m), iy = Math.floor((y - g.y0) / g.dx_m);
-      if (ix < 0 || iy < 0 || ix >= g.nx || iy >= g.ny) { onHover(null); return; }
-      const i = iy * g.nx + ix;
-      onHover({ v: d.data[i], lat: e.latlng.lat, lon: e.latlng.lng, when: d.at && d.at[i] !== 255 ? d.times[d.at[i]] : null });
-    });
-    map.current = m;
-  }, [onHover]);
+  const [el, map] = useUkMap((m) => m.on('mousemove', (e) => {
+    const d = dataRef.current; if (!d) return;
+    const [x, y] = toBNG(e.latlng.lat, e.latlng.lng);
+    const g = d.grid; const ix = Math.floor((x - g.x0) / g.dx_m), iy = Math.floor((y - g.y0) / g.dx_m);
+    if (ix < 0 || iy < 0 || ix >= g.nx || iy >= g.ny) { onHover(null); return; }
+    const i = iy * g.nx + ix;
+    onHover({ v: d.data[i], lat: e.latlng.lat, lon: e.latlng.lng, when: d.at && d.at[i] !== 255 ? d.times[d.at[i]] : null });
+  }));
   useEffect(() => {
     if (!map.current) return;
     if (strikes && strikes.length) {
@@ -594,7 +583,7 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, onHover, strik
   useEffect(() => {
     if (!combining || !combined || !map.current) return;
     dataRef.current = combined;
-    putOverlay(overlay, map.current, renderField(combined.shown, combined.grid, combined.layer));
+    putOverlay(overlay, map.current, renderField(combined.shown, combined.grid, combined.layer), BOUNDS);
   }, [combining, combined]);
   useEffect(() => {
     if (combining) { setBusy(false); setErr(null); return undefined; }
@@ -605,21 +594,19 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, onHover, strik
       if (!alive) return;
       dataRef.current = { data, grid: manifest.grid };
       const soft = LAYERS[layerKey].categorical ? 0 : softenCells(leadH, manifest.grid);
-      putOverlay(overlay, map.current, renderField(soft ? smoothGrid(data, manifest.grid, soft) : data, manifest.grid, LAYERS[layerKey]));
+      putOverlay(overlay, map.current, renderField(soft ? smoothGrid(data, manifest.grid, soft) : data, manifest.grid, LAYERS[layerKey]), BOUNDS);
     }).catch((e) => { if (alive) { setErr(String(e.message || e)); if (overlay.current) { overlay.current.remove(); overlay.current = null; } dataRef.current = null; } })
       .finally(() => alive && setBusy(false));
     return () => { alive = false; };
   }, [product, manifest, lead, layerKey, day, combining, leadH]);
   return (
     <div style={{ position: 'relative' }}>
-      {/* isolation: Leaflet's panes use z-index up to 1000; keep them inside the map so they never cover the sticky bars */}
-      <div ref={el} style={{ height: 'min(72vh, 760px)', minHeight: 460, borderRadius: 14, overflow: 'hidden', background: '#e5e7eb', isolation: 'isolate', zIndex: 0, position: 'relative' }} />
+      <div ref={el} style={MAP_BOX} />
       {(busyText || busy) && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fff', T.mid) }}>{busyText || 'Loading field…'}</div>}
       {err && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>Not in this run: {LAYERS[layerKey].label}</div>}
     </div>
   );
 }
-const pill = (bg, color) => ({ background: bg, color, border: `1px solid ${T.border}`, borderRadius: 99, padding: '4px 10px', fontSize: '0.7rem', fontWeight: 700 });
 
 function Legend({ layerKey, layer = LAYERS[layerKey] }) {
   const l = layer;
@@ -640,11 +627,11 @@ function Legend({ layerKey, layer = LAYERS[layerKey] }) {
 /* NOVA is open to everyone (17 Nov 2026, at the user's request), straight onto the UK: the globe that came first
    is gone, as NOVA covers only the UK and Ireland for some time. */
 const UK_REGION = { name: 'UK & Ireland' };
-export default function TCMNova({ engineSwitcher = null }) {
-  return <NovaModel engineSwitcher={engineSwitcher} region={UK_REGION} onChangeRegion={null} />;
+export default function TCMNova() {
+  return <NovaModel region={UK_REGION} />;
 }
 
-function NovaModel({ engineSwitcher, region, onChangeRegion }) {
+function NovaModel({ region }) {
   const [product, setProductState] = useState(() => { try { return localStorage.getItem('nova_product') === 'hyper' ? 'hyper' : 'main'; } catch { return 'main'; } });
   const setProduct = (p) => { setProductState(p); try { localStorage.setItem('nova_product', p); } catch { /* blocked */ } };
   const { runs, latest, stale, status, reload } = useRuns(product);
@@ -728,6 +715,13 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
   const shownLeadH = product !== 'main' ? 0 : dayView ? dayMeta.lead_min.reduce((x, y) => x + y, 0) / dayMeta.lead_min.length / 60 : (frame?.lead_h || 0);
   const [word, colour] = riskWord(dayMeta?.stats?.p_thunder?.max ?? dayMax);
   const P = PRODUCTS[product];
+  /* the run on show is the newest one published */
+  const onLatest = !!manifest && (!pinned || manifest.run_id === latest?.run_id);
+  const dayCards = days.map((d) => {
+    const [w, c] = riskWord(d.max);
+    return { ...d, word: w, colour: c, on: combine ? win.some((x) => x.day === d.key) : d.key === curDay };
+  });
+  const pickDay = (d) => { if (combine) dayWindow(d.key); else { setIdx(d.first); setEnded(false); } };
 
   /* a newer run that no longer covers the window: start again from its first frame */
   useEffect(() => { if (combine && slots.length && !win.length) setCombine((c) => c && { ...c, ...spanFrom(slots, 0, 12) }); }, [combine, slots, win.length]);
@@ -766,7 +760,7 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
         title: layerKey === 'p_thunder' ? 'THUNDERSTORM RISK' : LAYERS[layerKey].label.toUpperCase(),
         lines: [`${dayName(a)} ${hhmm(a)}  →  ${dayName(b)} ${hhmm(b)}`, howText(layerKey, how, LAYERS[layerKey].pct)],
         layer: combined.layer,
-        footer: `TCM NOVA · ${P.label} · run initialised ${manifest.init_local}`,
+        footer: `TCM NOVA · ${P.label} · run made ${manifest.init_local}`,
         file: `nova-${layerKey}-${stamp(a)}-${stamp(b)}.png`,
       });
     } catch (e) {
@@ -776,158 +770,63 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
 
   return (
     <div style={{ minHeight: '100vh', background: T.bg, color: T.text, fontFamily: 'inherit' }}>
-      {/* header bar */}
-      {/* Docks under the site's own sticky nav (56 px on desktop) and stays beneath its
-          menus (z 45); on phones the site has a floating menu button top-right, so the
-          bar leaves room for it rather than sliding under it. */}
-      <style>{`.nova-bar{position:sticky;top:56px;z-index:40}.nova-bar-inner{padding:10px 16px}
-        @media (max-width:767px){.nova-bar{top:0}.nova-bar-inner{padding:10px 56px 10px 12px}}`}</style>
-      <div className="nova-bar" style={{ background: 'rgba(255,255,255,0.94)', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${T.border}` }}>
-        <div className="nova-bar-inner" style={{ maxWidth: 1360, margin: '0 auto', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ width: 34, height: 34, borderRadius: 10, background: 'linear-gradient(135deg,#0ea5e9,#6366f1)', display: 'grid', placeItems: 'center' }}>
-            <CloudLightning style={{ width: 18, height: 18, color: '#fff' }} />
-          </div>
-          <div>
-            <div style={{ fontWeight: 900, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-              TCM NOVA
-              <span style={{ ...pill(manifest?.status === 'published' ? '#dcfce7' : '#fef3c7', manifest?.status === 'published' ? '#15803d' : '#b45309'), padding: '1px 8px', fontSize: '0.6rem' }}>
-                {manifest ? manifest.status.toUpperCase() : 'NO RUN'}
-              </span>
-            </div>
-            <div style={{ fontSize: '0.6rem', letterSpacing: '0.14em', color: T.faint, fontFamily: MONO }}>MYWEATHERUK · THUNDERSTORM MODEL</div>
-          </div>
-          {/* product selector */}
-          <div role="tablist" aria-label="Forecast product" style={{ display: 'inline-flex', marginLeft: 'auto', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
-            {Object.entries(PRODUCTS).map(([k, v]) => (
-              <button key={k} role="tab" aria-selected={product === k} onClick={() => setProduct(k)} type="button"
-                style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 14px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
-                  background: product === k ? 'linear-gradient(135deg,#0ea5e9,#6366f1)' : 'transparent', color: product === k ? '#fff' : T.mid }}>
-                {v.label} <span style={{ opacity: 0.75, fontWeight: 600 }}>· {v.res}</span>
-              </button>
-            ))}
-          </div>
-          <select value={pinned || ''} onChange={(e) => { setPinned(e.target.value || null); setIdx(0); }} aria-label="Run"
-            style={{ ...pill(T.soft, T.text), padding: '7px 10px', fontFamily: MONO, cursor: 'pointer' }}>
-            <option value="">Latest run{latest ? ` (${latest.init_local})` : ''}</option>
-            {runs.map((r) => <option key={r.run_id} value={r.run_id}>{r.init_local} · {r.status}</option>)}
-          </select>
-          <Link to={`/TCMArchive?product=${product}`} style={{ ...pill(T.soft, T.mid), textDecoration: 'none' }} title="Runs over a day old are kept in the TCM Archive">Older runs</Link>
-          <Link to="/TCMOutlook" style={{ ...pill(T.soft, T.sky), textDecoration: 'none', fontWeight: 800 }} title="Thunderstorm Outlook for the next three days, with a map on the days with a real chance">Outlook</Link>
-          <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
-          <span style={{ ...pill(T.soft, T.text) }}>{region.name}</span>
-          {engineSwitcher}
+      <HeaderBar icon={CloudLightning} title="TCM NOVA" status={manifest ? manifest.status.toUpperCase() : 'NO RUN'} good={manifest?.status === 'published'} sub="MYWEATHERUK · THUNDERSTORM MODEL">
+        {/* product selector */}
+        <div role="tablist" aria-label="Forecast product" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
+          {Object.entries(PRODUCTS).map(([k, v]) => (
+            <button key={k} role="tab" aria-selected={product === k} onClick={() => setProduct(k)} type="button"
+              style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 14px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
+                background: product === k ? 'linear-gradient(135deg,#0ea5e9,#6366f1)' : 'transparent', color: product === k ? '#fff' : T.mid }}>
+              {v.label} <span style={{ opacity: 0.75, fontWeight: 600 }}>· {v.res}</span>
+            </button>
+          ))}
         </div>
-      </div>
+        <RunPicker value={pinned} onChange={(id) => { setPinned(id); setIdx(0); }} latestAt={latest?.init_utc}
+          runs={runs.filter((r) => r.run_id !== latest?.run_id).map((r) => ({ id: r.run_id, at: r.init_utc }))} />
+        <Link to={`/TCMArchive?product=${product}`} style={{ ...pill(T.soft, T.mid), textDecoration: 'none' }} title="Runs over a day old are kept in the TCM Archive">Older runs</Link>
+        <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs" aria-label="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
+        <span style={{ ...pill(T.soft, T.text) }}>{region.name}</span>
+      </HeaderBar>
 
-      {product === 'main' && days.length > 0 && (
-        <div style={{ background: '#fff', borderBottom: `1px solid ${T.border}` }}>
-          <div role="tablist" aria-label="Forecast day" style={{ maxWidth: 1360, margin: '0 auto', padding: '8px 16px', display: 'flex', gap: 6, overflowX: 'auto' }}>
-            {days.slice(0, 4).map((d, i) => {
-              const [w, c] = riskWord(d.max);
-              const on = combine ? win.some((x) => x.day === d.key) : d.key === curDay;
-              return (
-                <button key={d.key} type="button" role="tab" aria-selected={on} onClick={() => { if (combine) dayWindow(d.key); else { setIdx(d.first); setEnded(false); } }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
-                    border: `1px solid ${on ? '#0f172a' : T.border}`, background: on ? '#0f172a' : T.soft, color: on ? '#fff' : T.text }}>
-                  <span style={{ fontFamily: MONO, fontSize: '0.62rem', opacity: 0.75 }}>DAY {i + 1}</span>
-                  <span style={{ fontWeight: 800, fontSize: '0.8rem' }}>{d.label}</span>
-                  <span style={{ width: 8, height: 8, borderRadius: 99, background: c }} title={w} />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {product === 'main' && days.length > 0 && <DayTabs days={dayCards.slice(0, 4)} onPick={pickDay} />}
       <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
-        {/* hero */}
-        <div style={{ ...card, padding: '18px 22px', marginBottom: 16, background: `linear-gradient(120deg, ${colour}1f, #ffffff 60%)`, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: 260 }}>
-            <div style={{ fontSize: '0.66rem', fontFamily: MONO, letterSpacing: '0.12em', color: T.faint }}>
-              {region.name.toUpperCase()} · {P.label.toUpperCase()} · {frame ? dayName(frame.valid).toUpperCase() : '—'}
-            </div>
-            <h1 style={{ margin: '4px 0 2px', fontSize: '1.9rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: 10 }}>
-              <CloudLightning style={{ color: colour, width: 28, height: 28 }} />
-              {dayMax >= 0.02 ? `${word} thunderstorm risk` : 'No significant thunderstorm risk'}
-            </h1>
-            <div style={{ fontSize: '0.8rem', color: T.mid }}>
-              {manifest ? <>Run initialised <b>{manifest.init_local}</b> · {P.blurb}</> : 'Waiting for the first published run of this product.'}
-            </div>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ ...pill('#fff', colour), fontSize: '0.8rem', fontWeight: 900 }}>{word}</div>
-            <div style={{ fontSize: '2.2rem', fontWeight: 900, fontFamily: MONO, marginTop: 4 }}>{Math.round(dayMax * 100)}<span style={{ fontSize: '0.9rem', color: T.faint }}>%</span></div>
-            <div style={{ fontSize: '0.58rem', color: T.faint, letterSpacing: '0.12em' }}>PEAK P(THUNDER) · DAY</div>
-          </div>
-        </div>
+        <HeadlineCard icon={CloudLightning} colour={colour} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()} · ${frame ? dayName(frame.valid).toUpperCase() : '—'}`}
+          title={dayMax >= 0.02 ? `${word} thunderstorm risk` : 'No significant thunderstorm risk'}
+          text={manifest ? <><b>{runLine(manifest.init_utc, onLatest)}</b> · {P.blurb}</> : 'Waiting for the first published run of this product.'}
+          chip={word} value={Math.round(dayMax * 100)} unit="%" valueLabel="PEAK P(THUNDER) · DAY" />
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 300px) 1fr', gap: 16 }} className="nova-grid">
-          <style>{'@media (max-width: 900px){ .nova-grid{ grid-template-columns: 1fr !important; } }'}</style>
-          {/* left column */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ ...card, padding: 12 }}>
-              <SectionTitle icon={Clock} text={product === 'main' ? 'Forecast days' : 'Forecast window'} />
-              {product === 'main' ? days.map((d, i) => {
-                const [w, c] = riskWord(d.max);
-                const on = combine ? win.some((x) => x.day === d.key) : d.key === curDay;
-                return (
-                  <button key={d.key} type="button" onClick={() => { if (combine) dayWindow(d.key); else { setIdx(d.first); setEnded(false); } }}
-                    style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, padding: '9px 10px', marginTop: 6, borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit',
-                      background: on ? '#f1f5f9' : '#fff', border: `1px solid ${on ? '#334155' : T.border}`, textAlign: 'left' }}>
-                    <span style={{ ...pill(T.soft, T.mid), fontFamily: MONO, fontSize: '0.6rem' }}>DAY {i + 1}</span>
-                    <span style={{ flex: 1, fontWeight: 800, fontSize: '0.82rem' }}>{d.label}</span>
-                    <span style={{ fontSize: '0.62rem', fontWeight: 800, color: c }}>{w}</span>
-                  </button>
-                );
-              }) : (
-                <div style={{ fontSize: '0.76rem', color: T.mid, lineHeight: 1.6, marginTop: 6 }}>
-                  24 hours from the selected hourly run, every 30 minutes (49 frames).<br />
-                  Observation analysis: <b>{manifest?.analysis ? `radar ${manifest.analysis.radar_age_min} min old, ${Math.round(manifest.analysis.radar_coverage * 100)}% coverage, lightning ${manifest.analysis.lightning_feed}` : '—'}</b>
-                </div>
-              )}
-            </div>
-            <div style={{ ...card, padding: 12 }}>
-              <SectionTitle icon={AlertTriangle} text={combine ? 'Hazards · peak in window' : dayView ? 'Hazards · whole day' : 'Hazards · this frame'} />
-              {HAZARDS.map(({ f, label, icon: Icon }) => {
-                const v = fieldMax(f);
-                const avail = v != null;
-                const on = layerKey === f;
-                return (
-                  <button key={f} type="button" disabled={!avail} onClick={() => setLayerKey(f)}
-                    title={avail ? '' : 'Not produced by this product'}
-                    style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, padding: '9px 10px', marginTop: 6, borderRadius: 12, fontFamily: 'inherit',
-                      cursor: avail ? 'pointer' : 'not-allowed', opacity: avail ? 1 : 0.45, textAlign: 'left',
-                      background: on ? '#fff7ed' : '#fff', border: `1px solid ${on ? '#fdba74' : T.border}` }}>
-                    <Icon style={{ width: 16, height: 16, color: on ? T.orange : T.mid }} />
-                    <span style={{ flex: 1, fontWeight: 700, fontSize: '0.8rem' }}>{label}</span>
-                    <span style={{ width: 50, height: 5, borderRadius: 9, background: '#e2e8f0', overflow: 'hidden' }}>
-                      <span style={{ display: 'block', height: '100%', width: `${Math.round((v || 0) * 100)}%`, background: riskWord(v || 0)[1] }} />
-                    </span>
-                    <span style={{ fontFamily: MONO, fontSize: '0.72rem', width: 32, textAlign: 'right' }}>{avail ? Math.round(v * 100) : '—'}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* right column */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-            <div style={{ ...card, padding: 6, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-              {[['map', 'Map', MapIcon], ['overview', 'Sources & method', Database], ['learning', 'Learning', TrendingUp], ['status', 'Run status', Activity]].map(([k, l, I]) => (
-                <button key={k} type="button" onClick={() => setTab(k)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 11, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: '0.8rem',
-                    border: 'none', background: tab === k ? '#e0f2fe' : 'transparent', color: tab === k ? T.sky : T.mid }}>
-                  <I style={{ width: 14, height: 14 }} />{l}
-                </button>
-              ))}
-            </div>
+        <Columns
+          left={(
+            <>
+              <div style={{ ...card, padding: 12 }}>
+                <SectionTitle icon={Clock} text={product === 'main' ? 'Forecast days' : 'Forecast window'} />
+                {product === 'main' ? <DayList days={dayCards} onPick={pickDay} /> : (
+                  <div style={{ fontSize: '0.76rem', color: T.mid, lineHeight: 1.6, marginTop: 6 }}>
+                    24 hours from the selected hourly run, every 30 minutes (49 frames).<br />
+                    Observation analysis: <b>{manifest?.analysis ? `radar ${manifest.analysis.radar_age_min} min old, ${Math.round(manifest.analysis.radar_coverage * 100)}% coverage, lightning ${manifest.analysis.lightning_feed}` : '—'}</b>
+                  </div>
+                )}
+              </div>
+              <div style={{ ...card, padding: 12 }}>
+                <SectionTitle icon={AlertTriangle} text={combine ? 'Hazards · peak in window' : dayView ? 'Hazards · whole day' : 'Hazards · this frame'} />
+                <LayerList current={layerKey} onPick={setLayerKey} items={HAZARDS.map(({ f, label, icon }) => {
+                  const v = fieldMax(f);
+                  return { key: f, label, icon, value: v == null ? null : Math.round(v * 100), share: v || 0, colour: riskWord(v || 0)[1] };
+                })} />
+              </div>
+            </>
+          )}
+          right={(
+            <>
+            <TabRow tab={tab} setTab={setTab} tabs={[['map', 'Map', MapIcon], ['overview', 'Sources & method', Database], ['learning', 'Learning', TrendingUp], ['status', 'Run status', Activity]]} />
 
             {!manifest && (
               <div style={{ ...card, padding: 28, textAlign: 'center', color: T.mid }}>
                 <Database style={{ width: 22, height: 22, color: T.sky }} />
                 <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{stale ? `No ${P.label} in the last 24 hours` : `No published ${P.label} run yet`}</div>
                 <div style={{ fontSize: '0.78rem', marginTop: 4 }}>
-                  {stale && <>The newest, from {stale.init_local}, is in the <Link to={`/TCMArchive?product=${product}&run=${stale.run_id}&date=${stale.init_local.slice(0, 10)}`} style={{ color: T.sky, fontWeight: 800 }}>TCM Archive</Link>. </>}
-                  {status?.state ? `Current job: ${status.state}. ` : ''}Next scheduled run {status?.next_cycle_utc ? london(status.next_cycle_utc, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—'} UK time.
+                  {stale && <>The latest run, {runWhen(stale.init_utc)}, is in the <Link to={`/TCMArchive?product=${product}&run=${stale.run_id}&date=${stale.init_local.slice(0, 10)}`} style={{ color: T.sky, fontWeight: 800 }}>TCM Archive</Link>. </>}
+                  {status?.state ? `Current job: ${status.state}. ` : ''}Next run due {status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—'}, UK time.
                 </div>
               </div>
             )}
@@ -994,43 +893,33 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
                 </div>
                 {/* timeline */}
                 {!combine && product === 'main' && manifest?.days?.length > 0 && (
-                  <div style={{ ...card, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <div style={{ fontWeight: 900, fontSize: '0.95rem' }}>{dayView ? `${dayMeta.label} · whole day` : frame ? `${dayName(frame.valid)} ${hhmm(frame.valid)}` : '—'}</div>
-                    {dayView && <span style={{ ...pill(T.soft, T.mid) }}>highest value at any time of the day{dayMeta.complete ? '' : ' (part day in this run)'}</span>}
-                    {shownLeadH > 30 && <span style={{ ...pill(T.soft, T.mid) }} title="Beyond about a day and a half the forecast comes mostly from models with 10 to 28 km cells, so the map is drawn smoothed. The numbers are unchanged.">broad areas only this far ahead</span>}
-                    {!threeHourly && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
-                    <label style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={threeHourly} onChange={(e) => { setThreeHourly(e.target.checked); setPlaying(false); }} style={{ accentColor: T.sky }} />
-                      3-hourly view
-                    </label>
-                  </div>
+                  <WholeDayBar title={dayView ? `${dayMeta.label} · whole day` : frame ? `${dayName(frame.valid)} ${hhmm(frame.valid)}` : '—'}
+                    checked={threeHourly} onChange={(v) => { setThreeHourly(v); setPlaying(false); }} label="3-hourly view"
+                    notes={(
+                      <>
+                        {dayView && <span style={{ ...pill(T.soft, T.mid) }}>highest value at any time of the day{dayMeta.complete ? '' : ' (part day in this run)'}</span>}
+                        {shownLeadH > 30 && <span style={{ ...pill(T.soft, T.mid) }} title="Beyond about a day and a half the forecast comes mostly from models with 10 to 28 km cells, so the map is drawn smoothed. The numbers are unchanged.">broad areas only this far ahead</span>}
+                        {!threeHourly && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
+                      </>
+                    )} />
                 )}
                 {!combine && (product !== 'main' || threeHourly || !manifest?.days?.length) && (
-                <div style={{ ...card, padding: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <button type="button" onClick={prev} aria-label="Previous frame" style={btn}><ChevronLeft style={{ width: 16, height: 16 }} /></button>
-                    <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause' : 'Play'} style={btn}>
-                      {playing ? <Pause style={{ width: 16, height: 16 }} /> : <Play style={{ width: 16, height: 16 }} />}
-                    </button>
-                    <button type="button" onClick={next} aria-label="Next frame" style={btn}><ChevronRight style={{ width: 16, height: 16 }} /></button>
-                    <div style={{ fontWeight: 900, fontSize: '0.95rem', marginLeft: 6 }}>{frame ? `${dayName(frame.valid)} ${hhmm(frame.valid)}` : '—'}</div>
-                    <span style={{ ...pill(T.soft, T.mid), fontFamily: MONO }}>valid · {frame ? leadText(frame.lead_min) : '—'}</span>
-                    <span style={{ ...pill('#eef2ff', '#4338ca'), fontFamily: MONO, marginLeft: 'auto' }}>init {manifest.init_local}</span>
-                    {!pinned && <span style={{ ...pill('#dcfce7', '#15803d') }}>latest run</span>}
-                  </div>
-                  <input type="range" min={0} max={Math.max(frames.length - 1, 0)} value={Math.min(idx, frames.length - 1)} aria-label="Forecast time"
-                    onChange={(e) => { setIdx(Number(e.target.value)); setEnded(false); }} style={{ width: '100%', marginTop: 10, accentColor: T.sky }} />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.62rem', color: T.faint, fontFamily: MONO }}>
-                    <span>{frames[0] && `${hhmm(frames[0].valid)} T+0`}</span>
-                    <span>{product === 'hyper' ? 'ends T+24:00 · every 30 min' : `every ${manifest.step_h} h to T+${manifest.horizon_h}`}</span>
-                    <span>{frames.length > 0 && `${dayName(frames[frames.length - 1].valid)} ${hhmm(frames[frames.length - 1].valid)}`}</span>
-                  </div>
+                <TimeBar title={frame ? `${dayName(frame.valid)} ${hhmm(frame.valid)}` : '—'} count={frames.length} index={idx} onIndex={(i) => { setIdx(i); setEnded(false); }}
+                  playing={playing} setPlaying={setPlaying} onPrev={prev} onNext={next}
+                  badges={(
+                    <>
+                      <span style={{ ...pill(T.soft, T.mid), fontFamily: MONO }}>valid · {frame ? leadText(frame.lead_min) : '—'}</span>
+                      <span style={{ ...pill(onLatest ? '#dcfce7' : '#eef2ff', onLatest ? '#15803d' : '#4338ca'), marginLeft: 'auto' }}>{runLine(manifest.init_utc, onLatest)}</span>
+                    </>
+                  )}
+                  ends={[frames[0] && `${hhmm(frames[0].valid)} T+0`, product === 'hyper' ? 'ends T+24:00 · every 30 min' : `every ${manifest.step_h} h to T+${manifest.horizon_h}`,
+                    frames.length > 0 && `${dayName(frames[frames.length - 1].valid)} ${hhmm(frames[frames.length - 1].valid)}`]}>
                   {product === 'hyper' && frame?.nowcast_weight != null && (
                     <div style={{ marginTop: 8, fontSize: '0.72rem', color: T.mid }}>
                       This frame: {Math.round(frame.nowcast_weight * 100)}% observation nowcast, {100 - Math.round(frame.nowcast_weight * 100)}% latest UKV{frame.ukv_environment ? '' : ' (UKV not available for this time)'}.
                     </div>
                   )}
-                </div>
+                </TimeBar>
                 )}
                 {combine && (
                   <CombinePanel slots={slots} days={days} combine={combine} setCombine={setCombine} win={win} stats={comboStats} prog={comboProg} err={comboErr}
@@ -1040,9 +929,13 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
                 <div style={{ ...card, padding: 12, fontSize: '0.72rem', color: T.mid, lineHeight: 1.6, display: 'flex', gap: 8 }}>
                   <Info style={{ width: 15, height: 15, flexShrink: 0, color: T.sky }} />
                   <span>
-                    {String(manifest.calibration || '').startsWith('isotonic')
-                      ? (manifest.calibration_era ? <>The thunderstorm probability is <b>calibrated</b> against the Met Office lightning network, by lead time and instability (weak-instability chances are brought down); other hazards are not yet.</> : <>Thunderstorm and lightning probabilities are <b>calibrated</b> against observed storms (radar cores and lightning) from hindcasts; other hazards are not yet.</>)
-                      : <>Probabilities are <b>uncalibrated</b>{manifest.calibration === 'pending' ? ' (calibration from hindcasts is being built)' : ''}; risk words (TSTM…HIGH) are banded from them.</>} Probabilities mean “a thunderstorm within about {Math.round(product === 'main' ? 10 + 0.35 * (frame?.lead_h || 0) : frame?.neighbourhood_km || 3)} km”.
+                    {String(manifest.calibration || '').startsWith('fitted to lightning')
+                      ? (product === 'hyper'
+                        ? <>The first hours come straight from the radar and the lightning seen now. The part from the UKV is <b>checked against real lightning</b> from the Met Office network, weak winter showers included.</>
+                        : <>The thunderstorm probability is <b>checked against real lightning</b> from the Met Office network: 10% means it has happened about one time in ten. It is worked out for weak winter showers as well as summer storms, and has little skill beyond about two days in winter.</>)
+                      : String(manifest.calibration || '').startsWith('isotonic')
+                        ? <>The thunderstorm probability is <b>calibrated</b> against the Met Office lightning network, by lead time and instability; other hazards are not yet.</>
+                        : <>Probabilities are <b>uncalibrated</b>; risk words (TSTM…HIGH) are banded from them.</>} Probabilities mean “a thunderstorm within about {Math.round(product === 'main' ? 10 + 0.35 * (frame?.lead_h || 0) : frame?.neighbourhood_km || 3)} km”.
                     Tornado layers describe a favourable <b>environment</b>, not a tornado forecast.
                   </span>
                 </div>
@@ -1050,10 +943,10 @@ function NovaModel({ engineSwitcher, region, onChangeRegion }) {
             )}
 
             {manifest && tab === 'overview' && <Overview manifest={manifest} frame={frame} product={product} />}
-            {tab === 'status' && <StatusPanel manifest={manifest} status={status} />}
+            {tab === 'status' && <StatusPanel manifest={manifest} status={status} latest={onLatest} />}
             {tab === 'learning' && <LearningPanel />}
-          </div>
-        </div>
+            </>
+          )} />
       </div>
     </div>
   );
@@ -1170,16 +1063,6 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
     </div>
   );
 }
-const btn = { display: 'grid', placeItems: 'center', width: 34, height: 34, borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.text };
-
-function SectionTitle({ icon: Icon, text }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase', color: T.faint, fontFamily: MONO, padding: '2px 4px' }}>
-      <Icon style={{ width: 13, height: 13 }} />{text}
-    </div>
-  );
-}
-
 function Overview({ manifest, frame, product }) {
   const w = frame?.weights_environment;
   return (
@@ -1188,7 +1071,7 @@ function Overview({ manifest, frame, product }) {
       <p style={{ marginTop: 0 }}>{manifest.method}</p>
       {product === 'main' ? (
         <>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Sources used (all read from AWS)</h4>
+          <h4 style={{ color: T.text, marginBottom: 4 }}>Models used</h4>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem' }}>
             <thead><tr style={{ textAlign: 'left', color: T.faint }}><th>Model</th><th>Cycle (UTC)</th><th>Baseline %</th><th>Used % this frame</th></tr></thead>
             <tbody>
@@ -1221,15 +1104,22 @@ function Overview({ manifest, frame, product }) {
   );
 }
 
-function StatusPanel({ manifest, status }) {
+function StatusPanel({ manifest, status, latest }) {
   return (
     <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
       <h3 style={{ margin: '0 0 6px', color: T.text }}>Run status</h3>
-      <div>Job state: <b>{status?.state || '—'}</b> {status?.running ? `(running since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })})` : ''}</div>
-      <div>Next scheduled run: <b>{status?.next_cycle_utc ? london(status.next_cycle_utc, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</b> UK time</div>
       {manifest && (
         <>
-          <div>Selected run: <b>{manifest.run_id}</b> · {manifest.status} · {manifest.frames.length} frames · {manifest.runtime_s ? `${Math.round(manifest.runtime_s / 60)} min` : ''}</div>
+          <div style={{ color: T.text, fontSize: '0.9rem', fontWeight: 800 }}>{runLine(manifest.init_utc, latest)}</div>
+          <div>{manifest.run_id} · {manifest.status} · {manifest.frames.length} frames{manifest.runtime_s ? ` · made in ${Math.round(manifest.runtime_s / 60)} min` : ''}</div>
+        </>
+      )}
+      {/* the run still to come: on a line of its own, after the one on show */}
+      <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}`, fontSize: '0.72rem', color: T.faint }}>
+        Next run due {status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—'}, UK time{status?.running ? ` · making a run since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}` : ''}
+      </div>
+      {manifest && (
+        <>
           <h4 style={{ color: T.text, marginBottom: 4 }}>Validation</h4>
           <ul style={{ marginTop: 0 }}>{(manifest.validation || []).map((c) => <li key={c.name}>{c.ok ? '✔' : '✘'} {c.name}: {c.detail}</li>)}</ul>
           {manifest.degraded_because?.length > 0 && (
@@ -1265,7 +1155,7 @@ function LearningPanel() {
         <select value={day || ''} onChange={(e) => setDay(e.target.value)} aria-label="Learning day" style={{ ...pill(T.soft, T.text), padding: '6px 10px' }}>
           {days.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
-        <span style={{ fontSize: '0.7rem' }}>Every night at 00:00 the day's runs are checked against radar and lightning, then the weights are retrained; the thunderstorm calibration is refitted against lightning and kept only when it does better.</span>
+        <span style={{ fontSize: '0.7rem' }}>Every night at 00:00 the day's runs are checked against radar and lightning, then the weights are retrained; the equation behind the thunderstorm probability is refitted against lightning and kept only when it does better.</span>
       </div>
       {!days.length && <p>No learning report yet — the first one is written at midnight.</p>}
       {err && <p>Could not load that report.</p>}

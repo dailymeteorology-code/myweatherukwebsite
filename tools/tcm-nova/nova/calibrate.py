@@ -1,5 +1,9 @@
 """Probability calibration for TCM NOVA.
 
+Since NOVA 3 (22 Dec 2026) the Main Run's thunder chance comes from nova3.py's equation, which is fitted to lightning
+itself; the curves below are no longer applied to it. They stay for Hyper-Short (`hyper_p_thunder`, refitted nightly
+from its own lightning-only pairs, used once a curve beats no curve) and as the record of how 2.3 was made.
+
     python -m nova.calibrate hindcast 2026-07-01 2026-10-15 --every 5     # build the sample
     python -m nova.calibrate fit                                            # fit + cross-validate
 
@@ -570,13 +574,7 @@ def fit(live_days=60):
         cur = _era_file(CAL_FILE).get(field)
         ref = cur if isinstance(cur, dict) and cur.get('form') == FORM and cur.get('applied') else shipped.get(field)
         out[field] = choose(field, by_day, ref)
-    # NOVA-AI (only the retired main_run.py applies it): never more than AI_MAX_ROWS rows
-    ai = ai_cal.fit([(d, np.asarray(X, np.float32), np.asarray(y, np.float32)) for d, X, y in AI_ROWS if len(y)])
-    ai['era'] = CAL_ERA
-    store._write_json(ai_cal.MODEL_FILE, ai)
-    ai_cal._LOADED.clear()
-    AI_ROWS.clear()
-    out['nova_ai'] = {k: v for k, v in ai.items() if k != 'model'}
+    AI_ROWS.clear()                                      # NOVA-AI is no longer trained: only the retired main_run.py ever applied it
     store._write_json(CAL_FILE, out)
     _CACHE.clear()
     return out

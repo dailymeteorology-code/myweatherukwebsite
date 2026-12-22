@@ -1,0 +1,18 @@
+# How TCM NOVA 3 was fitted
+
+Working scripts, kept so the fit can be repeated or extended; NOVA itself never imports them. Run them from this folder with
+the project's Python. Data goes to `D:/TCM-NOVA/winter` (`work/` for the joined tables). In order:
+
+1. `wglc.py`, `wglc_get.py`: the UK part of the WGLC daily lightning record (WWLLN, 2010-2025), by byte range from Zenodo.
+2. `gfs_get.py START END OUT`: GFS 0.5 deg round the UK, four short-lead times a day (NOAA on AWS).
+3. `s1v2_data.py`, `s1v2_tune.py`, `ship2.py test|final|write`, `ship_eval.py`: the low-CAPE index: its table, the choice of size,
+   the season-by-season test, the four networks that ship (`nova/nova3_index.json`). `stage1_fit.py` holds the small network class.
+4. `ukv_flash_get.py`: the UKV's own lightning and hail on 8 km blocks. `build_b.py`, `fit_b4.py`: all of 2025, index + UKV lightning.
+5. `pairs.py`: archived Main Runs against Met Office strikes. `gfs_live.py`, `combine.py`, `relow.py`, `build_c.py`: the same signals for them.
+   `fit_c.py`, `fitlib.py`, `combo.py`, `final_c.py`, `last_test.py`: the choice of signals, the final equation and its one look at 12-22 December.
+6. `within.py` (the 10 km factor), `relow_all.py`, `daypeak.py`, `daycurve.py` (the whole-day curve of the 3-day outlook), `core_check.py`
+   (how much of heavy radar rain is thundery).
+7. `ukv_2025_cold.py 0..4` (the UKV's lightning fading out in cold air, on 2025), `t500_rows.py`, `combine_autumn_cold.py` (the same on
+   autumn 2026), `ship_combine.py`: writes the equation that ships (`nova/nova3_combine.json`).
+8. `any_hail_data.py`, `any_hail_fit.py`: the chance of hail of any size, from the UKV's hail against airport reports (METARs of 70
+   British and Irish airports, Iowa State University's archive, one CSV each in `D:/TCM-NOVA/winter/metar`).
