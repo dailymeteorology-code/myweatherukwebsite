@@ -41,6 +41,7 @@ export const AREAS = {
   uk: { id: 'uk', name: 'UK & Ireland', project: toBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
   europe: { id: 'europe', name: 'Europe', project: toETRS, box: [[33.6, -26], [71.8, 46]], view: [[34.2, -11], [66.5, 33]], frame: [[35, -12], [67, 34]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'europe' },
 };
-export const areaOf = (grid) => (grid?.crs === 'EPSG:3035' ? AREAS.europe : AREAS.uk);
+/** Where a grid's map is. One that is on neither of those projections brings its own `area` along (TCM V3's half degrees, MWUK FROST's 2 km). */
+export const areaOf = (grid) => grid?.area || (grid?.crs === 'EPSG:3035' ? AREAS.europe : AREAS.uk);
 /** The projection a run's grid is on. */
 export const projectionOf = (grid) => areaOf(grid).project;

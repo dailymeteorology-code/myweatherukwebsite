@@ -91,7 +91,7 @@ def test_agreement():
 # ── the strikes already seen ───────────────────────────────────────────────────
 G = Grid.get('gb2km')
 INIT = datetime(2026, 12, 23, 9, tzinfo=UTC)
-NEAR = lambda q: N3.lightning_10km(q, 0, SPEC)                         # noqa: E731
+NEAR = lambda q: N3.lightning_10km(q, SPEC)                         # noqa: E731
 
 
 def storm(n, minutes, lat=57.5, lon=-6.0, whole=True):
@@ -106,14 +106,14 @@ def at(a, lat, lon):
     return float(a[i])
 
 
-def test_a_run_shows_the_lightning_that_is_already_there():
+def test_the_lightning_already_seen_raises_the_chance_about_it_and_is_no_forecast_of_itself():
     p, w = np.full(G.shape, .06, np.float32), np.zeros(G.shape, np.float32)
     q, r = SE.chance(storm(80, (2, 80)), INIT, 0, G, w, w, SPEC['seen'], NEAR)(p)
-    assert at(q, 57.5, -6.0) > .97 and at(r, 57.5, -6.0) > .9 and at(q, 52.0, -1.0) < .06 and (r <= q + 1e-6).all()
-    assert at(q, 57.5 + 38 / 111, -6.0) > .5 > at(q, 57.5 + 70 / 111, -6.0)                    # within 40 km, not further
-    assert at(r, 57.5 + 30 / 111, -6.0) < .5
+    assert .12 < at(q, 57.5, -6.0) < .6 and at(q, 57.5, -6.0) > 5 * at(q, 52.0, -1.0) and (r <= q + 1e-6).all()
+    s = [at(q, 57.5 + km / 111, -6.0) for km in range(0, 121, 10)]                             # falling away from it, with no edge anywhere
+    assert all(b <= a + 1e-4 and b > .6 * a for a, b in zip(s, s[1:])) and s[-1] < .5 * s[0]
     one, _ = SE.chance(storm(1, (30, 30)), INIT, 0, G, w, w, SPEC['seen'], NEAR)(p)
-    assert .3 < at(one, 57.5, -6.0) < .7                                                       # a lone strike is not a certainty
+    assert at(q, 52.0, -1.0) < at(one, 57.5, -6.0) <= at(q, 57.5, -6.0) + .02                  # a lone strike says less
     assert SE.chance(storm(80, (2, 80)), INIT, 6, G, w, w, SPEC['seen'], NEAR) is None and SE.chance(None, INIT, 0, G, w, w, SPEC['seen'], NEAR) is None
 
 
@@ -164,6 +164,7 @@ def test_the_record_is_read_week_by_week_and_a_silent_network_noticed(monkeypatc
 # ── the UK run put together ────────────────────────────────────────────────────
 def test_the_uk_run_is_put_together_with_whole_day_chances(tmp_path, monkeypatch):
     from nova import store, v5_run as R
+    from route_ci import MAIN_ENGINE
     monkeypatch.setattr(store, 'DATA', tmp_path)
     init = datetime(2026, 12, 23, 21, tzinfo=UTC)
     d = tmp_path / 'main' / 'main-20261223T2100Z.partial'
@@ -181,7 +182,7 @@ def test_the_uk_run_is_put_together_with_whole_day_chances(tmp_path, monkeypatch
                        'stats': {k: {'min': float(a.min()), 'max': float(a.max()), 'nan_frac': 0.0, 'dtype': 'float16'} for k, a in F.items()}})
     out = R.finish('main', init, 96, 3, d, frames, {}, 0.0)
     m = json.loads((Path(out) / 'manifest.json').read_text())
-    assert m['status'] == 'published' and m['engine_version'].startswith('nova-v5-3.2')
+    assert m['status'] == 'published' and m['engine_version'].startswith(MAIN_ENGINE)
     assert m['chance']['km'] == 40 and m['chance']['near_km'] == 10 and m['chance']['day']['thunder'] == SPEC['day']['thunder']
     read = lambda day, k: np.frombuffer(zlib.decompress((Path(out) / 'days' / day / f'{k}.bin').read_bytes()), np.float16).reshape(G.shape)    # noqa: E731
     whole = float(read('2026-12-25', 'p_thunder').max())

@@ -171,7 +171,7 @@ test("the location page's hour is the chance within 40 km in three hours, from t
   assert.ok(threeHours([f(10, 0), f(11, 0.1)], 10 * H).p > 0.4);                // storms in the hour after count
   assert.ok(threeHours([f(9, 0.7), f(10, 0.7), f(11, 0.7)], 10 * H).p > 0.999); // storms on the spot
   assert.equal(threeHours([f(10.25, 0), f(10.5, 0)], 10 * H).p, 0);
-  assert.deepEqual(threeHours([{ t: 10 * H, p: 0.2, nb: 40 }, { t: 11 * H, p: 0.6, nb: 40 }], 10 * H), { t: 10 * H, p: 0.2, nb: 40 });   // a run that says it itself
+  assert.deepEqual(threeHours([{ t: 10 * H, p: 0.2, s: 0.04, nb: 40 }, { t: 11 * H, p: 0.6, s: 0.2, nb: 40 }], 10 * H), { t: 10 * H, p: 0.2, s: 0.04, nb: 40 });   // a run that says it itself
 });
 
 test('the archive keeps the first Hyper-Short of each hour', async () => {
@@ -220,7 +220,9 @@ test("the archive keeps Europe's runs too, and a run's moving rain", async () =>
     const brief = (await (await fetch(`${base}/europe/runs?brief=1`)).json()).runs;                     // what a list to pick a run from needs
     assert.deepEqual(brief.find((r) => r.run_id === eu), { run_id: eu, status: 'published', init_utc: made, chance: false });
     const m = await (await fetch(`${base}/europe/runs/${eu}`)).json();
-    assert.deepEqual(Object.keys(m.fields).sort(), ['ingredients', 'p_thunder']);
+    assert.deepEqual(Object.keys(m.fields).sort(), ['ingredients', 'p_thunder', 'risk']);                // the levels, worked out from its chances
+    const risk = await fetch(`${base}/europe/runs/${eu}/frame/0/risk`);
+    assert.deepEqual([risk.status, risk.headers.get('x-nova-dtype'), (await risk.arrayBuffer()).byteLength > 0], [200, 'risk8', true]);
     const flags = await fetch(`${base}/europe/runs/${eu}/frame/0/ingredients`);
     assert.deepEqual([flags.status, flags.headers.get('x-nova-dtype')], [200, 'int8']);
     const h = await (await fetch(`${base}/hyper/runs/${hy}`)).json();

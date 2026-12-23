@@ -19,6 +19,8 @@
   background: rgba(11, 18, 32, 0.82); color: #fff; font: 700 10px/15px -apple-system, BlinkMacSystemFont, Inter, sans-serif; font-variant-numeric: tabular-nums;
 }
 .hv-storm.left span { transform: translate(calc(-100% - 8px), -50%); }
+.hv-storm.above span { transform: translate(-50%, calc(-50% - 18px)); }
+.hv-storm.below span { transform: translate(-50%, calc(-50% + 18px)); }
 .hv-storm.off span { display: none; }
 .hv-bars { width: 100%; }
 .hv-bars-row { display: flex; align-items: flex-end; gap: 2px; height: 34px; }

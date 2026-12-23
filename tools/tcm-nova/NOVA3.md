@@ -38,6 +38,7 @@ The V5 chain still runs for every model (organisation, hail, wind, the environme
 
 `p_thunder` is the chance of lightning **within 40 km (25 miles)** in the three hours round a map's time, `p_lightning` the chance
 **within 10 km** (since engine 3.2; see "25 miles, both networks" below. To 3.1, `p_thunder` meant 10 km + 0.35 km an hour ahead).
+Only what is still to come when the run is made counts (engine 3.3).
 V5's hazards keep their "given a storm" part and are nested under the new chance.
 V5's own probability is kept as `p_thunder_uncal`.
 
@@ -50,7 +51,7 @@ storm times the share of storms that bring them in such air, from `nova/dangers.
 V5 gave hail of 2 cm to a third and more of the showers of a cold December day; now it is one in five hundred.
 
 **Hyper-Short** gets the same for its UKV half from the latest UKV run alone (the index on the UKV's own profile, that
-run's lightning). Since engine 3 (`docs/HYPER_SHORT.md`) its own equations, fitted to radar and strikes, lead for the first hours.
+run's lightning). What it makes of it, with the radar and the strikes, is in `docs/HYPER_SHORT.md`.
 
 ## 25 miles, both networks (engine 3.2, 23 December 2026)
 
@@ -68,7 +69,8 @@ Now (`nova/chance.py`, `nova/seen.py`, fitted by `fit3/within40.py`):
 1. **One yardstick at every hour ahead**: within 40 km in three hours, and from it the chance within 10 km.
 2. **A day is a day**: the chance at any time of it, from its hours: 1 - exp(-exp(a) rate^b), rate the sum of -log(1 - p).
 3. **Both networks** in the fit, the nightly learning and the verification; and the CAPE beside the index.
-4. **The strikes already seen**: those of the three hours before a run, carried on with the wind, speak in its first two maps.
+4. **The strikes already seen**: those of the three hours before a run, carried on with the wind, speak in its first two maps (as they do
+   since engine 3.3: next section).
 
 Each week judged by numbers that have not seen it (93 runs, 19 October to 21 December 2026):
 
@@ -77,8 +79,6 @@ Each week judged by numbers that have not seen it (93 runs, 19 October to 21 Dec
 | within 40 km in three hours | 1.04 | .877 | .258 | .152 |
 | within 10 km in three hours | 1.00 | .928 | .292 | |
 | within 40 km in the day (221 days of runs) | .98 | .846 | .235 | .180, its likeliest three hours |
-| the run's own time, with the strikes seen | .89 | .958 | .649 | .354, without them |
-| three hours on, with the strikes seen | .96 | .898 | .337 | .302, without them |
 
 | It said, three hours | 3.1 % | 6.9 % | 12 % | 17 % | 24 % | 34 % | 44 % | 55 % | 66 % |
 |---|---|---|---|---|---|---|---|---|---|
@@ -91,7 +91,41 @@ middle one is 3.5 %.
 **Runs made before this keep the numbers they were published with.** A manifest with a `chance` block has the new meaning; the
 site's pages say so of a run without one.
 
-**Hyper-Short's surroundings** (`ukv` in nova3_combine.json) keep the earlier meaning, which its own numbers are fitted to.
+**Hyper-Short** means the same by its chance of a storm since its engine 4 (later the same day): within 40 km, in the three hours round the time.
+
+## The levels of risk, and lightning already over (engine 3.3, the same evening)
+
+The user: "the TCM NOVA is most clearly over exaggerating risk and there are like weird like large blobs of high risk area." There were
+two reasons.
+
+**The levels.** "High" was a 60 % chance of *any* lightning within 25 miles. Over a warm sea in winter, and over a third of Europe on a
+summer's day, that is ordinary: on 434 days of 2021 to 2025 Europe's map had it on every summer day, on average over 2.5 million km2.
+Now the upper levels are for severe storms (hail of 2 cm, damaging gusts, a tornado), as in the outlooks of the weather services, and
+lightning alone reaches Slight at most. The one table is `src/lib/stormRisk.js`:
+
+| | Lightning within 25 miles | or a severe storm | How much of Europe's map, winter / spring / summer / autumn |
+|---|---|---|---|
+| General thunderstorms ("Low") | 3 % | 2 % | 16 / 34 / 48 / 27 % |
+| Marginal | 40 % | 5 % | 4 / 10 / 19 / 7 % |
+| Slight | 80 % | 15 % | 1.6 / 3.7 / 8.2 / 3.1 % |
+| Enhanced | | 30 % | somewhere on 22 days a year |
+| Moderate | | 45 % | 5 days a year |
+| High | | 60 % | 1 day a year |
+
+It starts at 3 % because the strikes that were missed lay in weak risk. On the UK's archived runs, each week unseen, a day's "Low" or
+higher held 97 % of the strikes on a sixth of the map (day two 96 %, day three 95 %), and three hours' 91 % on 3.5 % of it.
+
+**Lightning already over.** The three hours round a run's own time began an hour and a half before it, and a strike in that hour and a half
+stood on the first map as a near-certain disc 80 km across, and so on its whole day. Now only what is still to come counts, and the
+strikes seen are what they are: a sign of more. How good a sign, over the first twelve hours of 90 archived runs, each week unseen:
+
+| | Log skill, forecast alone | With the strikes | AUC | Said / came |
+|---|---|---|---|---|
+| The next hour and a half (1,050 times) | .348 | **.460** | .923 to .949 | 1.01 |
+| The three hours after that (1,059 times) | .356 | **.394** | .920 to .928 | .96 |
+
+Close to a strike of the last hour, where the forecast alone had said under 1 %, 1 to 3, 3 to 10, 10 to 30 and more than 30 %, lightning
+came again within 40 km in 18, 19, 33, 59 and 84 % of cases; the equation says 17, 22, 29, 53 and 76 %.
 
 ## The tests
 
@@ -154,9 +188,18 @@ cold-air weighting was added, which changed little there: it was not cold enough
 ## How it keeps learning
 
 Every night `learn.py` stores a sample of the day's cells, what the equation read there and whether lightning came
-(`nova/nova3_learn.py`, `main-<day>.n4.npz`, 100 days kept; lightning within 40 km, both networks; a day on which one of them was
+(`nova/nova3_learn.py`, `main-<day>.n5.npz`, 100 days kept; lightning within 40 km, both networks; a day on which one of them was
 silent for long is left out), and refits the equation on the last 90 days, pulled towards the shipped numbers. The new numbers are
 used only if they do better on the newest third of the days.
+
+**A fault found on 23 December 2026.** `calibrate.observed_events` had forgotten that the map's corner lies 230 km west of the British
+grid's origin, so since October the nightly job had looked for every strike 230 km too far west: London's on the Welsh border. The scores
+on the Learning tab were wrong by that, and from mid-January the refit would have started to pull the equation towards nonsense (it
+waits for 21 days of its own samples; none had been used). The samples kept so far are dropped (`n5` starts afresh), strikes just beyond
+the map's edge now count for the places near it, and lightning that was over when a run was made is neither a hit nor a miss.
+`tests/test_hyper.py` holds the positions to the map. The fits themselves (`fit3/`) never went through this function.
+
+Hyper-Short has no curve of its own any more: it works out its chance of a storm by this equation, so what is learned reaches both.
 
 ## Changing it
 

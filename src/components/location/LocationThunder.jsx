@@ -1,12 +1,12 @@
 /* The thunderstorm risk at the place, hour by hour, from MyWeatherUK's own TCM NOVA model
    (server/novaPoint.js): its Hyper-Short nowcast for the next few hours, then its Main Run.
 
-   A bar per hour for the next two days, coloured by NOVA's risk bands (Low, Marginal, Slight,
-   Enhanced, Moderate, High: the TCM NOVA page's TSTM to HIGH), then each day's chance, and the
-   source said plainly: NOVA's, not the Met Office's. A bar is the chance of lightning within 25
-   miles in the three hours round its time, a day's that at any time of it, as on the TCM page. */
+   A bar per hour for the next two days: as high as the chance of lightning within 25 miles in the
+   three hours round its time, and in the colour of the risk level (Low to High: lib/stormRisk.js, the
+   levels of the TCM NOVA maps, where the upper ones are for severe storms). Then each day's, at any
+   time of it, and the source said plainly: NOVA's, not the Met Office's. */
 import React, { useRef, useState } from 'react';
-import { CloudLightning, Zap } from 'lucide-react';
+import { CloudLightning, Info, Zap } from 'lucide-react';
 import { THUNDER_LEVELS, thunderOver, thunderRisk, riskOfThunder, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
 
 const runHour = (iso) => (iso ? `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z` : '');
@@ -21,13 +21,13 @@ const when = (t) => {
 function headline(hs, k) {
   const next = hs.filter((h) => h.t <= Date.now() + 24 * 3600e3);
   if (!next.length) return '';
-  const peak = thunderOver(next, k), lv = thunderRisk(peak.p);
+  const peak = thunderOver(next, k), lv = thunderRisk(peak);
   if (!lv) return 'No thunderstorms expected in the next 24 hours.';
   /* the spell round the likeliest hour: a small risk hours before or after it, with a gap between, is not part of it */
   const i = next.findIndex((h) => h.t === peak.t);
   let a = i, b = i;
-  while (a > 0 && thunderRisk(next[a - 1].p)) a--;
-  while (b < next.length - 1 && thunderRisk(next[b + 1].p)) b++;
+  while (a > 0 && thunderRisk(next[a - 1])) a--;
+  while (b < next.length - 1 && thunderRisk(next[b + 1])) b++;
   const from = next[a], to = next[b];
   /* "A slight risk of thunderstorms (16%) from about 10:00 to 14:00 tomorrow, mainly around 12:00.": the day said once */
   const sameDay = ukDay(from.t) === ukDay(to.t);
@@ -40,18 +40,19 @@ function headline(hs, k) {
 export default function LocationThunder({ model }) {
   const nova = model.nova;
   const [hover, setHover] = useState(null);
+  const [info, setInfo] = useState(false);
   const barsRef = useRef(null);
   if (!nova?.hours?.length) return null;
   const start = Math.floor(Date.now() / 3600e3) * 3600e3;
   const hs = nova.hours.filter((h) => h.t >= start).slice(0, 48);
   if (!hs.length) return null;
-  const top = Math.max(20, ...hs.map((h) => h.p * 1.15));               // the scale: at least to Slight
-  const guides = THUNDER_LEVELS.filter((l) => l.min >= 5 && l.min < top).reverse();
+  const top = Math.max(20, ...hs.map((h) => h.p * 1.15));               // the scale, in per cent
+  const step = top <= 24 ? 5 : top <= 48 ? 10 : 25, guides = [1, 2, 3, 4].map((k) => k * step).filter((v) => v < top * 0.97);
   const byDay = model.days.filter((d) => d.thunderPeak);
   /* nothing in sight: only the sentence, as the snow card does (22 Dec 2026, the user: "have the Thunderstorm outlook
      show the same as the snow risk outlook ... if there is no risk") */
   const ahead = nova.hours.filter((h) => h.t >= start);
-  if (!ahead.some((h) => thunderRisk(h.p)) && !byDay.some((d) => thunderRisk(d.thunderPeak.p))) {
+  if (!ahead.some(thunderRisk) && !byDay.some((d) => thunderRisk(d.thunderPeak))) {
     const days = Math.max(1, Math.round((ahead[ahead.length - 1].t - start) / 864e5));
     return (
       <div className="lw-glass lw-card lw-thunder">
@@ -68,7 +69,7 @@ export default function LocationThunder({ model }) {
     if (r) setHover(Math.max(0, Math.min(hs.length - 1, Math.floor(((e.clientX - r.left) / r.width) * hs.length))));
   };
   const hh = hover != null ? hs[hover] : null;
-  const hlv = hh && thunderRisk(hh.p);
+  const hlv = thunderRisk(hh);
 
   return (
     <div className="lw-glass lw-card lw-thunder">
@@ -79,15 +80,15 @@ export default function LocationThunder({ model }) {
       <p className="lw-summary lw-psum">{headline(hs, nova.day)}</p>
       <div className="lw-pchart lw-tchart" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHover(null)}
         role="img" aria-label={`Thunderstorm risk each hour for the next ${hs.length} hours, from TCM NOVA. ${headline(hs, nova.day)}`}>
-        {guides.map((l) => (
-          <React.Fragment key={l.key}>
-            <i className="lw-pguide" style={{ bottom: `${(l.min / top) * 100}%`, borderTopColor: `${l.colour}66` }} />
-            <span className="lw-pband" style={{ bottom: `${(l.min / top) * 100}%`, transform: 'translateY(50%)', color: l.colour }}>{l.word}</span>
+        {guides.map((v) => (
+          <React.Fragment key={v}>
+            <i className="lw-pguide" style={{ bottom: `${(v / top) * 100}%` }} />
+            <span className="lw-pband" style={{ bottom: `${(v / top) * 100}%` }}>{v}%</span>
           </React.Fragment>
         ))}
         <div className="lw-pbars lw-tbars" ref={barsRef}>
           {hs.map((h, k) => {
-            const lv = thunderRisk(h.p);
+            const lv = thunderRisk(h);
             const newDay = k > 0 && hourOf(h.t) === 0;
             return (
               <i key={h.t} className={`${lv ? '' : 'is-dry'}${hover === k ? ' is-on' : ''}${newDay ? ' is-day' : ''}`}
@@ -105,13 +106,13 @@ export default function LocationThunder({ model }) {
         ) : null))}
       </div>
       <p className="lw-pnote">
-        {hh ? <><b>{when(hh.t)}</b> · {pct(hh.p)} chance of lightning within 25 miles{hlv ? ` · ${hlv.word} risk` : ''} · {hh.src === 'hyper' ? 'Hyper-Short nowcast' : hh.src === 'blend' ? 'nowcast handing over to the Main Run' : 'Main Run'}</>
+        {hh ? <><b>{when(hh.t)}</b> · {pct(hh.p)} chance of lightning within 25 miles{hh.s >= 1.5 ? `, ${pct(hh.s)} of severe storms` : ''}{hlv ? ` · ${hlv.word} risk` : ''} · {hh.src === 'hyper' ? 'Hyper-Short nowcast' : hh.src === 'blend' ? 'nowcast handing over to the Main Run' : 'Main Run'}</>
           : 'The chance of lightning within 25 miles, in the three hours round each time.'}
       </p>
       {byDay.length > 1 && (
         <div className="lw-tdays" aria-label="The chance of lightning within 25 miles, each day">
           {byDay.map((d) => {
-            const lv = thunderRisk(d.thunderPeak.p);
+            const lv = thunderRisk(d.thunderPeak);
             return (
               <span key={d.day} className="lw-day-fact" style={lv ? { boxShadow: `inset 0 0 0 1.5px ${lv.colour}` } : undefined}>
                 <b>{d.label}</b>{lv ? <><i style={{ background: lv.colour }} />{lv.word} · {pct(d.thunderPeak.p)}</> : 'No risk'}
@@ -121,8 +122,15 @@ export default function LocationThunder({ model }) {
         </div>
       )}
       <div className="lw-tlegend">
-        {[...THUNDER_LEVELS].reverse().map((l) => <span key={l.key}><i style={{ background: l.colour }} />{l.word} {l.min}%+</span>)}
+        {THUNDER_LEVELS.map((l) => <span key={l.key}><i style={{ background: l.colour }} />{l.word}</span>)}
+        <button type="button" className="lw-tinfo" onClick={() => setInfo((v) => !v)} aria-expanded={info} aria-label="What the risk levels mean"><Info size={14} strokeWidth={2.4} /></button>
       </div>
+      {info && (
+        <div className="lw-tmeans">
+          <dl>{THUNDER_LEVELS.map((l) => <div key={l.key}><dt><i style={{ background: l.colour }} />{l.word}</dt><dd>{l.means}</dd></div>)}</dl>
+          <p>Severe storms bring hail of 2 cm or more, damaging gusts or a tornado. Lightning alone, however likely, is never more than a slight risk.</p>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-"""Hyper-Short 3 (nova/hyper): the rain, the chances, the tracks, the moving map's files and when a run is due.
+"""Hyper-Short 4 (nova/hyper): the rain, the chances, the tracks, the moving map's files and when a run is due.
 
-    python -m pytest tools/tcm-nova/tests/test_hyper3.py -q
+    python -m pytest tools/tcm-nova/tests/test_hyper.py -q
 """
 import json
 import sys
@@ -37,12 +37,12 @@ def world():
     """Showers that move steadily; a UKV with the same showers 9 cells too far west, in three runs."""
     def truth(m, shift=(0.0, 0.0)):
         return blobs(*SHAPE, [(i + STEP[0] * m / 15 + shift[0], j + STEP[1] * m / 15 + shift[1]) for i, j in PLACES])
-    from nova.hyper import engine3 as E3
+    from nova.hyper import engine4 as E4
     past = [truth(m) for m in range(-90, 1, 15)]
     leads = [-60, -30, 0] + list(range(15, 481, 15))
     run = {m: truth(m, (0, -9)) for m in leads}
     runs = [run, {m: truth(m, (1, -8)) for m in leads}, {m: truth(m, (0, -10)) for m in leads}]
-    return SimpleNamespace(truth=truth, past=past, runs=runs, F=E3.Forecast(past, runs), E3=E3)
+    return SimpleNamespace(truth=truth, past=past, runs=runs, F=E4.Forecast(past, runs), E4=E4)
 
 
 # ── the rain ─────────────────────────────────────────────────────────────────
@@ -59,11 +59,11 @@ def test_a_ukv_out_of_place_is_moved_to_where_the_radar_shows_its_rain(world):
     before, after = F.skill[0]
     assert after > before + 0.1
     wet = world.past[-1] > 0.5
-    assert 5 < np.median(F.shift[0][1][wet]) < 12                  # about 9 cells, eastwards
+    assert 5 < np.median(F.shift[0][1][world.E4.down(wet, world.E4.B) > 0.5]) < 12                  # about 9 cells, eastwards
 
 
 def test_without_the_ukv_or_without_the_radar_there_is_still_a_forecast(world):
-    F = world.E3.Forecast(world.past, [])
+    F = world.E4.Forecast(world.past, [])
     assert np.isfinite(F.rain(60)).all() and F.rain(60).max() > 1
     r, d = world.F.rain(480, detail=True)                          # the radar's part has run out
     assert d['radar'] is None and d['share'] == 0 and np.isfinite(r).all() and r.max() > 1
@@ -73,54 +73,127 @@ def test_where_the_radar_cannot_see_the_ukv_stands_in(world):
     past = [p.copy() for p in world.past]
     for p in past:
         p[:, 150:] = np.nan
-    F = world.E3.Forecast(past, world.runs)
+    F = world.E4.Forecast(past, world.runs)
     r = F.rain(0)
     assert np.isfinite(r).all()
     assert r[100:150, 160:].max() > 1                              # the shower at (120, 160), from the UKV
-    ok = np.isfinite(past[-1]) & (np.arange(SHAPE[1]) < 130)
-    assert np.allclose(r[ok], past[-1][ok], atol=0.06)             # and the radar itself wherever it sees
+    ok = np.isfinite(past[-1]) & (np.arange(SHAPE[1]) < 80)
+    assert np.allclose(r[ok], past[-1][ok], atol=0.06)             # and the radar itself wherever it sees well
+    seen = np.isfinite(past[-1])
+    assert (r[seen] >= past[-1][seen] - 0.06).all()                # near the limit of its sight it misses rain: that is added, never taken away
+
+
+def test_near_the_limit_of_its_sight_the_radar_is_not_taken_at_its_word(world):
+    """There it shows a fifth of the rain: a dry picture is no sign of dry ground. Well inside it is."""
+    E4, past = world.E4, [np.zeros(SHAPE, np.float32) for _ in range(7)]
+    for p in past:
+        p[:, 150:] = np.nan
+    rows = range(16, 180, 27)
+    u = blobs(*SHAPE, [(i, j) for i in rows for j in (60, 142)])   # 90 cells (135 km) inside the limit, and 8 (12 km)
+    F = E4.Forecast(past, [{m: u for m in [-60, -30, 0] + list(range(15, 481, 15))}])
+    r = F.rain(0)
+    assert sum(r[i, 142] > 1 for i in rows) >= 4 and r[:, :75].max() == 0          # which of them is drawn by lot
+    assert (np.diff(F.shows[0, :150]) <= 1e-6).all() and F.shows[0, 20] == 1 and F.shows[0, 149] < 0.1
 
 
 def test_a_missing_picture_does_not_stop_it(world):
     past = [p.copy() for p in world.past]
     past[4][:] = np.nan
-    r = world.E3.Forecast(past, world.runs).rain(30)
+    r = world.E4.Forecast(past, world.runs).rain(30)
     assert np.corrcoef(r.ravel(), world.truth(30).ravel())[0, 1] > 0.9
 
 
 def test_the_radar_hands_over_to_the_ukv_step_by_step(world):
+    share = [world.F.rain(l, detail=True)[1]['share'] for l in (15, 60, 120, 180, 240, 300)]
+    assert share[0] > 0.7 and share[-1] == 0 and all(a >= b for a, b in zip(share, share[1:])) and 0.2 < share[3] < 0.8
+    assert 1.5 < world.F.handover() < 4
+    trust = [world.F.trust(l) for l in range(0, 1441, 15)]
+    assert trust[0] == 1 and all(a >= b for a, b in zip(trust, trust[1:])) and trust[-1] > 0
+
+
+def test_a_shower_passes_as_a_whole(world):
+    """A shower has one time to pass at, and so has the ground round it; wide rain keeps the times of its places."""
     F = world.F
-    w = [F.weights(l) for l in range(15, 481, 15)]
-    share = np.array([[a[k, 0] / a[k].sum() for a in w] for k in range(7)])
-    assert (share[:, 0] == 1).all() and (share[:, -1] == 0).all()
-    assert share[4, 3] > share[4, 11] > share[4, 23]              # an hour, three hours, six hours
-    assert 1.5 < F.handover() < 4
-    s = np.array([F.shares(a) for a in w])
-    assert ((0 <= s) & (s <= 1)).all() and s[-1].max() == 0
+    t = np.add.outer(np.arange(SHAPE[0]), np.arange(SHAPE[1])).astype(np.float32)
+    wet = np.zeros(SHAPE, bool)
+    wet[50:56, 50:56] = True                                       # 9 km across
+    a = F.whole(wet, t)
+    assert np.ptp(a[48:58, 48:58]) < 0.6 and abs(a[52, 52] - 105) < 1 and np.allclose(a[:30, :30], t[:30, :30])
+    wide = np.zeros(SHAPE, bool)
+    wide[40:140, 40:140] = True                                    # 150 km
+    assert np.allclose(F.whole(wide, t), t, atol=1e-3)
 
 
-def test_an_hourly_run_gives_way_to_the_one_that_goes_further():
-    from nova.hyper.engine3 import Forecast
-    F = Forecast.__new__(Forecast)
-    F.reach = [480, 1440, 420]
-    assert F.lead_run(120, [0, 1, 2]) == {0: 1.0}
-    mid = F.lead_run(435, [0, 1])
-    assert set(mid) == {0, 1} and abs(sum(mid.values()) - 1) < 1e-6 and mid[0] == 0.5
-    assert F.lead_run(480, [0, 1]) == {1: 1.0} and F.lead_run(900, [1]) == {1: 1.0}
+def test_what_passes_leaves_no_gap(world):
+    """Where both have rain, the one turns into the other: at no time is there less than the lesser of the two."""
+    a, b, t = np.full((5, 5), 2.0, np.float32), np.full((5, 5), 1.0, np.float32), np.full((5, 5), 100.0, np.float32)
+    P = world.F._pass_on
+    got = [float(P(a, b, t, t, l)[0, 0]) for l in range(60, 141, 5)]
+    assert got[0] == 2 and got[-1] == 1 and all(x >= y - 1e-6 for x, y in zip(got, got[1:]))
+    dry = np.full((5, 5), -3.0, np.float32)
+    assert (P(a, dry, t, t, 60) == 2).all() and (P(a, dry, t, t, 140) < 0).all() and (P(dry, b, t, t, 60) < 0).all() and (P(dry, b, t, t, 140) == 1).all()
 
 
-def test_amounts_keep_the_rates_they_should():
-    from nova.hyper import engine3 as E3
-    rng = np.random.default_rng(2)
+def test_an_hourly_run_gives_way_to_the_one_that_goes_further(world):
+    far = {m: world.truth(m, (0, -9)) * 3 for m in [-60, -30, 0] + list(range(15, 721, 15))}
+    F = world.E4.Forecast(world.past, [world.runs[0], far])
+    top = lambda l: float(world.E4.unlog(F.ukv(l)).max())         # noqa: E731
+    assert F.reach == [480, 720] and top(300) < 6 and top(480) > 9 and top(720) > 9
+    assert world.F.ukv(495) is None                                # nothing goes that far here
+
+
+def test_what_moves_in_from_beyond_the_map_is_there(world):
+    """With a margin the forecast is the map's part of the same one made on the wider ground: nothing is cut or smeared at the map's edge."""
+    m, E4 = 24, world.E4
+    inner = lambda a: a[m:-m, m:-m]                                # noqa: E731
+    F = E4.Forecast(world.past, world.runs, margin=m)
+    assert F.shape == inner(world.past[0]).shape and F.dy.shape == F.shape
+    for l in (0, 30, 180, 480):
+        r, d = F.rain(l, detail=True)
+        other = inner(world.F.rain(l))
+        assert r.shape == F.shape and np.corrcoef(r.ravel(), other.ravel())[0, 1] > (0.98 if l < 60 else 0.85), l
+        if l == 0:
+            assert np.allclose(r, other, atol=0.05)
+        assert all(a.shape == F.shape for a in [b for _, b in d['runs']] + ([d['radar']] if d['radar'] is not None else []))
+    one = np.zeros(SHAPE, np.float32)
+    one[60, m - 2] = 1                                             # two cells off the map's western edge, an hour later ten inside it
+    i, j = np.unravel_index(F.carried(one, 60).argmax(), F.shape)
+    assert abs(i - (60 - m + 4 * STEP[0])) <= 1.5 and abs(j - (4 * STEP[1] - 2)) <= 1.5
+
+
+def test_the_same_day_draws_the_same_lots(world):
+    a, b, c = (world.E4.Forecast(world.past, world.runs, seed=s).rain(150) for s in (20261223, 20261223, 7))
+    assert (a == b).all() and (a != c).any()
+
+
+def test_amounts_keep_the_rates_they_should(world):
+    E4, rng = world.E4, np.random.default_rng(2)
     f, t = rng.random((60, 70)).astype(np.float32), np.sort(rng.gamma(0.3, 2.0, 60 * 70)).astype(np.float32)
-    m = E3.match(f, t)
-    assert np.allclose(np.sort(m.ravel()), t, atol=1e-4) and (np.argsort(m.ravel(), kind='stable') == np.argsort(f.ravel(), kind='stable')).mean() > 0.99
-    z = rng.random((130, 140)).astype(np.float32)
-    assert np.allclose(E3.split(z).sum(0), z, atol=1e-4)            # the pieces make up the whole
+    m = E4.match(f, t)
+    assert np.allclose(np.sort(m.ravel()), t, atol=2e-2 * t.max()) and (np.argsort(m.ravel(), kind='stable') == np.argsort(f.ravel(), kind='stable')).mean() > 0.9
+    assert abs(m.mean() - t.mean()) < 0.01 * t.mean()
+    L = E4.latent(E4.lograin(world.past[-1]))
+    assert np.allclose(E4.unlog(E4.rain_of(L)), world.past[-1], atol=0.01) and L.min() >= -E4.FAR_KM / E4.DRY_KM
+    wet = [float((E4.widened(L, c) > 0).mean()) for c in (-1, 0, 0.4)]
+    assert wet[0] < wet[1] < wet[2] and abs(E4.widened(L, 0.4).max() / L.max() - 1) < 0.01             # wider, its peaks the same
+
+
+def test_the_distances_are_exact():
+    from scipy import ndimage
+    from nova.hyper import engine4 as E4
+    rng = np.random.default_rng(5)
+    ok = rng.random((70, 90)) > 0.995
+    assert np.allclose(E4.distance(ok), ndimage.distance_transform_edt(~ok), atol=1e-3)
+    lab, n = ndimage.label(ok)
+    d, who = E4._near(lab.astype(np.int32))
+    i, j = ndimage.distance_transform_edt(lab == 0, return_indices=True)[1]
+    mine = np.array([[np.hypot(*(np.argwhere(lab == who[a, b]) - (a, b)).T).min() for b in range(0, 90, 7)] for a in range(0, 70, 7)])
+    assert np.allclose(mine, d[::7, ::7], atol=1e-3) and (lab[i, j] > 0).all()
+    assert E4.distance(np.zeros((9, 9), bool)).min() > 1e5
 
 
 def test_speckle_goes_and_small_showers_stay():
-    from nova.hyper.engine3 import clean_radar
+    from nova.hyper.engine4 import clean_radar
     prev = np.zeros((50, 50), np.float32)
     prev[10, 10] = 3.0
     cur = np.zeros_like(prev)
@@ -146,37 +219,60 @@ def test_the_shipped_equations_make_sense():
     """Every equation gives chances in [0, 1] that rise with rain, or lightning, near by; and it beats knowing nothing on days it had not seen."""
     from nova.hyper import chances as C
     s = C.spec()
-    for name in C.EVENTS:
+    for name in ('p_rain', 'p_heavy_rain', 'p_lightning'):
         for lead in (0, 30, 60, 120, 240, 360):
             n = len(s[name]['radar']['coef'][0]) - 1
             none = [np.full((2, 2), -5.5 if name.startswith('p_') and i not in range(0) else 0, np.float32) for i in range(n)]
-            if name in ('p_thunder', 'p_lightning'):
-                quiet = [np.full((2, 2), v, np.float32) for v in (-3.9, -3.9, -3.9, -5.5, -5.5, -5.5, -5.5, 0.0, 0.0)]
-                busy = [np.full((2, 2), v, np.float32) for v in (2.0, 2.0, 2.0, -1.0, -2.0, 1.0, -0.5, 2.0, 9.0)]
+            if name == 'p_lightning':
+                quiet = [np.full((2, 2), v, np.float32) for v in (-3.9, -3.9, -3.9, -5.5, -5.5, -5.5, -5.5, 0.0, 0.0, 0.0)]
+                busy = [np.full((2, 2), v, np.float32) for v in (2.0, 2.0, 2.0, -1.0, -2.0, 1.0, -0.5, 2.0, 9.0, 6.5)]
             else:
                 quiet, busy = none, [np.full((2, 2), 3.0, np.float32) for _ in range(n)]
             a, b = C.chance(name, quiet, lead), C.chance(name, busy, lead)
             assert (a >= 0).all() and (b <= 1).all() and a.max() < 0.05 and b.min() > 5 * a.max(), (name, lead, a.max(), b.min())
         # lightning is so rare that the squared error says little of its chances: they are judged by the log score, as they were fitted
-        by = 'log' if name in ('p_thunder', 'p_lightning') else 'brier'
+        by = 'log' if name == 'p_lightning' else 'brier'
         assert min(c[by] for c in s[name]['checked'] if c['lead'] <= 240) > 0
 
 
-def test_a_chance_passes_from_the_radar_to_nova3():
+def test_a_chance_passes_from_the_radar_to_the_ukv():
     from nova.hyper import chances as C
     a, b = np.full((2, 2), 0.4, np.float32), np.full((2, 2), 0.1, np.float32)
     assert (C.hand_over(a, b, 60, (180, 420)) == a).all() and (C.hand_over(a, b, 600, (180, 420)) == b).all()
     mid = C.hand_over(a, b, 300, (180, 420))
     assert 0.1 < mid[0, 0] < 0.4
     assert C.hand_over(None, b, 60, (180, 420)) is b and C.hand_over(a, None, 900, (180, 420)) is a
-    p = C.ukv_chance('p_thunder', np.array([[0.5, np.nan]], np.float32), 600)
-    assert 0.1 < p[0, 0] < 0.3 and p[0, 1] == 0                    # an hour's chance is less than three hours'
+    p = C.close_by(np.array([[0.5, 0.1, 0.0]], np.float32))
+    assert 0.3 > p[0, 0] > p[0, 1] > 0.001 and p[0, 2] == 0        # 10 km and a quarter of an hour is far less than 40 km and three hours
+
+
+def test_the_chance_of_a_storm_is_novas_with_the_strikes_seen(world):
+    """What it means is the Main Run's; near strikes it is raised, where they are carried to; after four and a half hours it is NOVA's alone."""
+    from nova.grid import Grid
+    from nova.hyper import chances as C
+    from nova.nova3 import combine_spec
+    G, k = Grid('t', 'EPSG:27700', 300000.0, 300000.0, 1500.0, SHAPE[1], SHAPE[0]), combine_spec()['seen']
+    init = datetime(2026, 12, 23, 18, tzinfo=UTC)
+    from pyproj import Transformer
+    lon, lat = Transformer.from_crs(G.crs, 'EPSG:4326', always_xy=True).transform(G.x0 + 60 * G.dx, G.y0 + 60 * G.dx)
+    seen = {'strikes': np.array([[init.timestamp() - 60 * a, lat, lon] for a in (2, 5, 9, 14, 20, 26)]), 'whole': True}
+    nova = np.full(SHAPE, 0.05, np.float32)
+    now, soon, late = (C.storm(nova, seen, init, l, world.F, G, k) for l in (0, 180, 285))
+    assert 0.6 > now[60, 60] > 0.12 and now[190, 200] < 0.05 and soon[60 + 12 * 1, 60 + 12 * 3] > 0.1 > soon[190, 200] and (late == nova).all()
+    assert (C.storm(nova, None, init, 0, world.F, G, k) == nova).all()              # no strikes to be had
+    assert C.EVENTS['p_thunder'] == {'km': 40.0, 'min': 90}
+    from nova import seen as SN
+    for l, w in ((0, '0'), (180, '3')):                                            # at the Main Run's own times, its own numbers
+        n = SN.numbers(k, l)
+        assert all(abs(n[a] - k['maps'][w][a]) < 1e-9 for a in n)
 
 
 def test_strikes_are_moved_with_their_storms(world):
     from nova.hyper import chances as C
     s = C.Strikes([(60, 60 - 4 * STEP[0], 120 - 4 * STEP[1]), (5, 110, 70), (90, 10, 10), (3, -5, 7)], world.F)
-    assert s.n == 2                                                # one too old, one off the map
+    assert s.n == 2                                                # one too old, one off the ground that is read
+    wide = C.Strikes([(3, -5, 7)], world.E4.Forecast(world.past, world.runs, margin=24))
+    assert wide.n == 1 and wide.new.shape == SHAPE                 # in the margin it counts: it may move in
     i, j = np.unravel_index(s.old.argmax(), s.old.shape)
     assert abs(i - 60) <= 1.5 and abs(j - 120) <= 1.5 and abs(s.old.max() - 1) < 0.1
 
@@ -323,6 +419,31 @@ def test_lightning_learning_uses_the_frames_own_window(monkeypatch):
     s = np.array([[(vt + timedelta(minutes=50)).timestamp(), 52.5, -1.5]])
     assert calibrate.observed_events(g, vt, 10, s, radar=False).any()
     assert not calibrate.observed_events(g, vt, 10, s, radar=False, window_min=30).any()
+
+
+def test_learning_puts_a_strike_where_it_was_and_counts_only_what_was_still_to_come():
+    from pyproj import Transformer
+    from nova import calibrate, verify
+    from nova.grid import Grid
+    vt = datetime(2026, 12, 22, 18, tzinfo=UTC)
+    at = lambda la, lo, minutes: np.array([[(vt + timedelta(minutes=minutes)).timestamp(), la, lo]])       # noqa: E731
+    for name in ('gb2km', 'gb1p5km'):
+        g = Grid.get(name)
+        for la, lo in ((51.5, -0.12), (57.3, -6.3), (52.6, 1.3)):                           # London, Skye, Norwich
+            x, y = Transformer.from_crs('EPSG:4326', g.crs, always_xy=True).transform(lo, la)
+            i, j = np.argwhere(calibrate.observed_events(g, vt, 20, at(la, lo, 5), radar=False)).mean(0)
+            assert abs(i + 0.5 - (y - g.y0) / g.dx) < 1 and abs(j + 0.5 - (x - g.x0) / g.dx) < 1, (name, la, lo, i, j)
+    g = Grid.get('gb2km')
+    early, late = at(52.5, -1.5, -20), at(52.5, -1.5, 20)                                   # a run made at vt: the first was over by then
+    assert calibrate.observed_events(g, vt, 20, early, radar=False).any() and not calibrate.observed_events(g, vt, 20, early, radar=False, since=vt).any()
+    assert calibrate.observed_events(g, vt, 20, late, radar=False, since=vt).any()
+    assert (verify.struck(g, late, vt, 40, since=vt) == calibrate.observed_events(g, vt, 20, late, radar=False)).all()
+    outside = at(52.5, 5.6, 0)                                                              # Holland: beyond the map's edge
+    x, _ = Transformer.from_crs('EPSG:4326', g.crs, always_xy=True).transform(5.6, 52.5)
+    beyond = (x - g.x0) / g.dx - g.nx
+    assert 0 < beyond, beyond
+    got = calibrate.observed_events(g, vt, int(beyond) + 6, outside, radar=False)
+    assert got[:, -1].any() and not got[:, :-20].any()
 
 
 def test_a_ukv_file_that_never_came_takes_its_neighbour():

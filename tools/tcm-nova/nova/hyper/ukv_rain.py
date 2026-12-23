@@ -1,4 +1,4 @@
-"""What the Met Office's UKV says about the next hours, for Hyper-Short 3: the rain of its last four hourly runs every
+"""What the Met Office's UKV says about the next hours, for Hyper-Short 4: the rain of its last four hourly runs every
 quarter of an hour, how much of it falls as snow, its own lightning, and how unstable its air is.
 
 Met Office open data on AWS (CC BY-SA 4.0), uk-deterministic-2km: every hour a run to T+12, every third hour one that goes
@@ -52,12 +52,13 @@ def hold(run, want, most=60):
 
 
 class UKVRain:
-    """runs: [{lead (minutes): mm/h}] newest first, for Forecast; flash[(k, h)]: run k's lightning in the hour ending h
+    """runs: [{lead (minutes): mm/h}] newest first, for Forecast, reaching `margin` cells beyond the grid; flash[(k, h)]: run k's lightning in the hour ending h
     hours after the start (flashes a km2); cape[h]: the newest run's most-unstable CAPE; snow[lead]: how much of the rain
     is snow (0-1, NaN where that run is dry); cycles: the runs' times."""
 
-    def __init__(self, init, grid, leads, workers=16, runs=None):
-        self.init, self.grid = init, grid
+    def __init__(self, init, grid, leads, workers=16, runs=None, margin=0):
+        self.init, self.grid = init, grid.wider(margin)
+        inner = (slice(margin, -margin or None),) * 2
         self.cycles = runs or newest_runs(init)
         self._to = None
         want = [-60, -30, 0] + [l for l in leads if l > 0]
@@ -81,10 +82,11 @@ class UKVRain:
                 elif what == 'snow':
                     rain = self.runs[k].get(l)
                     if rain is not None:
+                        a, rain = a[inner], rain[inner]
                         with np.errstate(invalid='ignore', divide='ignore'):
                             self.snow[l] = np.where(rain > 0.05, np.clip(a / rain, 0, 1), np.nan).astype(np.float32)
                 else:
-                    getattr(self, what)[(k, l) if what == 'flash' else l] = a
+                    getattr(self, what)[(k, l) if what == 'flash' else l] = a[inner]
         self.held = sum(hold(u, [l for l in want if at(l) >= c and reach(c, at(l))]) for c, u in zip(self.cycles, self.runs))
         log(f"hyper: UKV rain from {', '.join(f'{c:%d %HZ}' for c in self.cycles)}; {len(jobs) - self.missing} of {len(jobs)} files")
 

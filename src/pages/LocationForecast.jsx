@@ -164,7 +164,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
     return out;
   }, [items, warnings]);
   const scroll = (dir) => stripRef.current?.scrollBy({ left: dir * stripRef.current.clientWidth * 0.8, behavior: 'smooth' });
-  const anyThunder = items.some((it) => thunderRisk((it.h || it.q)?.nova?.p));
+  const anyThunder = items.some((it) => thunderRisk((it.h || it.q)?.nova));
   const anyOpen = open.size > 0;
   let lastDay = null;
   return (
@@ -264,7 +264,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           const q = it.q;
           const h = it.h || q, w = k === 0 ? model.now : h;   // "Now" shows the wind now, as it does the weather and temperature
           const pop = h.pRain != null && h.pRain >= 20 && isWet(h.cond) ? `${h.pRain}%` : h.pRain >= 40 ? `${h.pRain}%` : '';
-          const ts = thunderRisk(h.nova?.p);
+          const ts = thunderRisk(h.nova);
           const qs = !q && quarters.get(h.t);
           const isOpen = !q && open.has(h.t);
           const lastQ = q && items[k + 1]?.of !== it.of;
@@ -531,7 +531,7 @@ function partText(p, isDay, U) {
   return bits.join(' · ');
 }
 function PartPanel({ p, isDay, T, U }) {
-  const ts = thunderRisk(p.thunder?.p);
+  const ts = thunderRisk(p.thunder);
   const fr = p.frost;
   const temp = isDay ? p.hi : p.lo;
   return (
@@ -604,7 +604,7 @@ function OutlookDayDetail({ d, T, warnings, onWarning }) {
 function UkvDayDetail({ d, warnings, onWarning }) {
   const U = useUnits();
   const ws = warnings.filter((w) => onDay(w, d.day));
-  const tr = thunderRisk(d.thunderPeak?.p);
+  const tr = thunderRisk(d.thunderPeak);
   return (
     <div className="lw-day-detail lw-dv-detail">
       <p className="lw-day-text">{dayText(d, U)}</p>
@@ -650,7 +650,7 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
         const lead = dp || np;
         const frostLv = snowRiskLevel(d.frost?.risk);
         const snowy = frostLv || (d.frost?.p0 ?? 0) >= 20;
-        const ts = thunderRisk(d.thunder?.p);
+        const ts = thunderRisk(d.thunder);
         return (
           <div key={d.day} className={`lw-dayrow${on ? ' is-on' : ''}`}>
             <button type="button" className="lw-day lw-day2" onClick={() => pick(d.day)} aria-haspopup="dialog" aria-label={`${d.label} ${d.date}: the day hour by hour`}>

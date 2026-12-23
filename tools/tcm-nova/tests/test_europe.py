@@ -264,7 +264,7 @@ def test_the_maps_names_match_what_the_page_asks_for():
     src = ''.join((ROOT / f).read_text(encoding='utf-8') for f in ('nova/europe/storm.py', 'nova/dangers.py'))
     made = {n for n in asked if re.search(rf"'{n}'", src)} | {'x_usual', 'precip_accum', 'p_initiation'}
     assert asked <= made, asked - made
-    assert set(R.DAY_MIN) == set(re.findall(r"'([a-z0-9_]+)'", re.search(r'europe: \[([^\]]+)\] };', (ROOT.parents[1] / 'src/pages/TCMNova.jsx').read_text(encoding='utf-8')).group(1)))
+    assert set(R.DAY_MIN) == set(re.findall(r"'([a-z0-9_]+)'", re.search(r'europe: \[([^\]]+)\] };', (ROOT.parents[1] / 'src/lib/stormLayers.js').read_text(encoding='utf-8')).group(1)))
 
 
 # ── when a run is due ────────────────────────────────────────────────────────

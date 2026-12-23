@@ -1,14 +1,14 @@
 {
  "era": "nova3-lightning",
  "form": "nova3-2",
- "what": "TCM NOVA 3: the equation that joins the low-CAPE index, the UKV's own lightning, TCM V5's probability and the CAPE. `main`: the chance of lightning within 40 km (25 miles) in the three hours round the time, however far ahead, and from it `near`, the chance within 10 km, and `day`, the chance over a whole day (chance.py). `ukv` (Hyper-Short's surroundings): lightning within 10 km + 0.35 km per hour ahead within 90 minutes, as it was first fitted",
+ "what": "TCM NOVA 3: the equation that joins the low-CAPE index, the UKV's own lightning, TCM V5's probability and the CAPE. `main`: the chance of lightning within 40 km (25 miles) in the three hours round the time, however far ahead, and from it `near`, the chance within 10 km, and `day`, the chance over a whole day (chance.py). Hyper-Short uses the same numbers on the UKV alone",
  "target": {
   "km": 40,
   "near_km": 10,
   "minutes": 90
  },
  "fitted": {
-  "on": "main: 93 Main Runs, 19 October to 21 December 2026, against the strikes of the Met Office and Blitzortung networks together (each misses a quarter of the places the other finds); it starts from the weights learned on every day of 2025. ukv: the same runs' first 30 hours against the Met Office network",
+  "on": "main: 93 Main Runs, 19 October to 21 December 2026, against the strikes of the Met Office and Blitzortung networks together (each misses a quarter of the places the other finds); it starts from the weights learned on every day of 2025",
   "utc": "2026-12-23"
  },
  "runs": 5,
@@ -50,43 +50,6 @@
    "b": 1.189
   }
  },
- "ukv": {
-  "const": -5.8907,
-  "coef": {
-   "low": 0.6866,
-   "low*cold": 0.6099,
-   "flash20warm": 0.226,
-   "flash80warm": 0.4375,
-   "nouk": 0.767,
-   "low*nouk": 0.307,
-   "lead": 0.8134,
-   "low*lead": 0.1084
-  },
-  "within_10km": {
-   "lead_h": [
-    0,
-    12,
-    24,
-    36,
-    48,
-    60,
-    72,
-    84,
-    96
-   ],
-   "share": [
-    1.0,
-    0.645,
-    0.443,
-    0.327,
-    0.255,
-    0.204,
-    0.168,
-    0.144,
-    0.124
-   ]
-  }
- },
  "day": {
   "thunder": {
    "a": -0.18,
@@ -99,44 +62,51 @@
   "what": "from the times of a day to the day: 1 - exp(-exp(a) * rate ** b), rate = the sum of -log(1 - p) over its hours, three to a time; never below its likeliest time"
  },
  "seen": {
-  "what": "the lightning of the three hours before a run, carried on with the wind, in its first two maps (seen.py). `maps`: by the hours ahead, a logistic equation on the chance above (its logit) and on how much of the ground about has lightning once carried there, log(1 + share / eps), at two spreads",
+  "what": "the lightning of the three hours before a run, carried on with the wind, in its first maps (seen.py). `maps`, by the hours ahead: a logistic equation on the chance above (its logit) and on how many cells of `cell_km` about have had lightning, by age (`ages_min`, weighted by `weights`) and at two spreads, log(1 + cells / eps). `low_`: what counts for more where that chance is small, from a logit of -2 down to -6. `top`: above `top_from` the equation rises by this much only",
   "cell_km": 8,
-  "hours": [
+  "ages_min": [
+   15,
+   60,
+   180
+  ],
+  "weights": [
    1,
-   0.7,
+   0.8,
    0.5
   ],
   "spread_km": [
-   25,
-   70
+   30,
+   75
   ],
-  "eps": [
-   0.003,
-   0.001
-  ],
+  "eps": 0.3,
+  "low": {
+   "from": -2,
+   "over": 4
+  },
+  "top_from": -1.5,
   "maps": {
    "0": {
     "carry_h": 0.75,
-    "const": -2.384,
-    "p": 0.779,
-    "near": 0.171,
-    "wide": 0.769
+    "const": -1.602,
+    "p": 0.964,
+    "fresh": 0.937,
+    "near": 0.072,
+    "wide": 0.386,
+    "low_near": -0.093,
+    "low_wide": 1.072,
+    "top": 0.6
    },
    "3": {
     "carry_h": 3,
-    "const": -0.957,
-    "p": 0.859,
-    "near": 0.242,
-    "wide": 0.53
+    "const": -0.348,
+    "p": 1.044,
+    "fresh": 0.425,
+    "near": -0.245,
+    "wide": 0.493,
+    "low_near": -0.164,
+    "low_wide": 0.543,
+    "top": 1.0
    }
-  },
-  "top": {
-   "from": -1.0,
-   "slope": 0.6
-  },
-  "past": {
-   "minutes": 90,
-   "per_strike": 0.5
   }
  },
  "radar_core": {

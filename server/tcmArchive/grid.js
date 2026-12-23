@@ -2,14 +2,15 @@
    numbers, and a strike's lat/lon as a cell of the British National Grid the runs are made on. */
 import zlib from 'node:zlib';
 
-function half(u) {
+/** What one stored half float (its 16 bits) comes to. */
+export function halfOf(u) {
   const s = (u & 0x8000) ? -1 : 1, e = (u >> 10) & 0x1f, f = u & 0x3ff;
   if (e === 0) return s * 2 ** -14 * (f / 1024);
   if (e === 31) return f ? NaN : s * Infinity;
   return s * 2 ** (e - 15) * (1 + f / 1024);
 }
 /* every float16 value, once */
-const HALF = (() => { const t = new Float32Array(65536); for (let u = 0; u < 65536; u += 1) t[u] = half(u); return t; })();
+const HALF = (() => { const t = new Float32Array(65536); for (let u = 0; u < 65536; u += 1) t[u] = halfOf(u); return t; })();
 
 /** A stored field file as a Float32Array. */
 export function decodeField(buf, dtype = 'float16') {

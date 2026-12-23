@@ -36,6 +36,11 @@ class Grid:
         g = GRIDS[name]
         return cls(name, g['crs'], g['x0'], g['y0'], g['dx'], g['nx'], g['ny'])
 
+    def wider(self, cells):
+        """The same grid with this many cells more on every side."""
+        m = int(cells)
+        return Grid(f'{self.name}+{m}', self.crs, self.x0 - m * self.dx, self.y0 - m * self.dx, self.dx, self.nx + 2 * m, self.ny + 2 * m) if m else self
+
     @property
     def shape(self):
         return (self.ny, self.nx)                 # row 0 = south

@@ -22,12 +22,12 @@ REPO = os.environ.get('GITHUB_REPOSITORY', 'dailymeteorology-code/myweatherukweb
 LONDON = ZoneInfo('Europe/London')
 MAIN_CYCLES = (3, 9, 15, 21)                 # UK wall clock
 #: Bump when the Main Run engine changes: the current cycle is then re-run with it.
-MAIN_ENGINE = 'nova-v5-3.2'          # 3.2 (23 Dec 2026): a chance is that of lightning within 40 km, in three hours or in the day (nova/chance.py), fitted
+MAIN_ENGINE = 'nova-v5-3.3'          # 3.3 (23 Dec 2026, evening): lightning that is over is no forecast (nova/seen.py), a day's hazards never below an hour's. 3.2: a chance is that of lightning within 40 km, in three hours or in the day (nova/chance.py), fitted
                                      # to both networks, with the strikes already seen in the first two maps. 3.1: the German models back, nova/dangers.py
 #: The same for the UKV half of Hyper-Short (hyper/v5env.py): the current cycle's files are then made again.
 UKV_ENV_ENGINE = 'nova3.2'           # 3.2: hail, gusts and the rest of a storm's dangers by nova/dangers.py
 #: The same for TCM NOVA Europe (nova/europe/).
-EUROPE_ENGINE = 'nova-europe-1.1'
+EUROPE_ENGINE = 'nova-europe-1.2'
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17
 EUROPE_JOBS = 6

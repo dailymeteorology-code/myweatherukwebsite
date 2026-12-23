@@ -286,8 +286,8 @@ def settle(x, top):
     return np.where(x > top['from'], top['from'] + top['slope'] * (x - top['from']), x) if top else x
 
 
-def thunder(S, spec, part='main'):
-    return expit(settle(equation(S, spec[part]), spec[part].get('top'))).astype(np.float32)
+def thunder(S, spec):
+    return expit(settle(equation(S, spec['main']), spec['main'].get('top'))).astype(np.float32)
 
 
 def flash_fields(shares_of, spec, grid):
@@ -310,12 +310,10 @@ def flash_fields(shares_of, spec, grid):
     return out['flash'], out['hail'], n
 
 
-def lightning_10km(p, lead_h, spec, part='main'):
+def lightning_10km(p, spec):
     """The chance of lightning within 10 km from the chance within the map's own distance: how much rarer the smaller target is,
-    measured on the same record (the busier it is, the less so; for `ukv`, whose distance grows with the lead, by the lead)."""
-    t = spec[part]['within_10km']
-    if 'share' in t:
-        return (p * np.interp(lead_h, t['lead_h'], t['share'])).astype(np.float32)
+    measured on the same record (the busier it is, the less so)."""
+    t = spec['main']['within_10km']
     return np.where(p > 0, np.minimum(expit(t['a'] + t['b'] * logit(p, 1e-6)), p), 0).astype(np.float32)
 
 
@@ -366,11 +364,12 @@ def nest_hazards(fields, p_new, p_old, wet=None):
     return fields
 
 
-def apply(fields, lead_h, shares_of, grid, part='main', each=None, wet=None, seen=None):
+def apply(fields, lead_h, shares_of, grid, each=None, wet=None, seen=None, density=True):
     """NOVA 3 on one frame's fields (BNG grid): replaces the thunder, lightning and hazard probabilities. shares_of: see flash_fields,
     or None without the UKV. each: {model: (its own index, V5's chance from it alone)}, for how far apart the models are; wet: a function
     giving the share of ensemble members with heavy rain, for a chance of a storm; seen: what the strikes before the run make of a chance
-    (seen.chance), for its first maps. Returns (fields, how it was made) or, where the low-CAPE index is missing, the fields untouched and None."""
+    (seen.chance), for its first maps; density: how much lightning, too. Returns (fields, how it was made) or, where the low-CAPE index is
+    missing, the fields untouched and None."""
     spec = combine_spec()
     if not ready() or 'p_lowcape' not in fields:
         return fields, None
@@ -378,9 +377,9 @@ def apply(fields, lead_h, shares_of, grid, part='main', each=None, wet=None, see
     v5 = fields['p_thunder']
     S = signals(spec, lead_h=lead_h, low=logit(fields['p_lowcape'], 1e-6), v5=v5, cape=fields.get('mu_cape'), flash=flash, hail=hail,
                 t500=fields.get('t500'))
-    p = thunder(S, spec, part)
+    p = thunder(S, spec)
     ok = np.where(np.isfinite(v5), p, 0)
-    ok, near = seen(ok) if seen else (ok, lightning_10km(ok, lead_h, spec, part))
+    ok, near = seen(ok) if seen else (ok, lightning_10km(ok, spec))
     fields = nest_hazards(dict(fields), ok, np.nan_to_num(v5), wet(ok) if wet else None)
     fields['p_thunder_uncal'] = v5
     fields['p_thunder'] = ok.astype(np.float32)
@@ -388,10 +387,10 @@ def apply(fields, lead_h, shares_of, grid, part='main', each=None, wet=None, see
     if each:                                                                # what the equation says of each model by itself
         own = []
         for a, b in each.values():
-            q = thunder(dict(S, low=np.clip(logit(np.nan_to_num(a), 1e-6), LOW_FLOOR, 6) + 5.0, v5=logit(np.nan_to_num(b), 1e-4) + 5.0), spec, part)
+            q = thunder(dict(S, low=np.clip(logit(np.nan_to_num(a), 1e-6), LOW_FLOOR, 6) + 5.0, v5=logit(np.nan_to_num(b), 1e-4) + 5.0), spec)
             own.append(np.where(np.isfinite(a) & np.isfinite(b), seen(q)[0] if seen else q, np.nan))
         fields['uncertainty'], fields['confidence'] = CH.agreement(own, lead_h)
-    if part == 'main':
+    if density:
         from .europe.index import strikes_of_uk
         dens = strikes_of_uk(fields)
         if dens is not None:

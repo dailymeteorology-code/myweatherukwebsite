@@ -74,7 +74,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
   const falling = rate >= 0.1 || (x.precip ?? 0) >= 0.1;
   const kind = PRECIP_KINDS[x.kind] || PRECIP_KINDS.rain;
   const sc = snowChance(x.snowCond);
-  const ts = x.nova ? thunderRisk(x.nova.p) : null;
+  const ts = thunderRisk(x.nova);
   const bf = beaufort(x.wind);
   const moon = moonPhase(h.t);
   const when = isNow ? 'Now' : `${dayLabel(h.day)} ${hhmm(h.t)}`;

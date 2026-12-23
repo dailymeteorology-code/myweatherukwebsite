@@ -134,7 +134,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const cape = n24.reduce((m, h) => Math.max(m, h.cape ?? 0), 0);
   /* the next 24 hours by TCM NOVA, MyWeatherUK's thunderstorm model */
   const novaPeak = thunderOver((model.nova?.hours || []).filter((x) => x.t > nowMs - 30 * 60e3 && x.t <= nowMs + 24 * 36e5), model.nova?.day);
-  const novaLv = novaPeak && thunderRisk(novaPeak.p);
+  const novaLv = thunderRisk(novaPeak);
   const frost = next(18).reduce((a, h) => (h.ground != null && (a == null || h.ground < a.ground) ? h : a), null);
   const lying = model.hours[model.nowIdx]?.snowLying ?? 0;
   const moon = moonPhase(nowMs);

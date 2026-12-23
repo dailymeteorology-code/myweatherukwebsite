@@ -1,16 +1,19 @@
-"""How likely rain, heavy rain and lightning are at a place, for Hyper-Short 3.
+"""How likely rain, heavy rain and lightning are at a place, for Hyper-Short 4.
 
 A forecast that shows a shower five miles from where it falls is wrong there and nearly right. So a chance never asks one
-cell: it asks how much of the ground around a place has rain, in the radar carried forward (engine3) and in each of the
+cell: it asks how much of the ground around a place has rain, in the radar carried forward (engine4) and in each of the
 UKV's runs, close by and further out, and a logistic equation fitted on past days turns that into a chance. The same for
-lightning, which adds the strikes of the last hour, moved with the storms that made them, the UKV's own lightning, and how
-unstable its air is. The equations and how well they did on days they had not seen are in hyper3_chances.json (made by
+lightning close by, which adds the strikes of the last hour, moved with the storms that made them, and what TCM NOVA makes of the
+UKV's air and lightning. The equations and how well they did on days they had not seen are in hyper4_chances.json (made by
 tools/tcm-nova/fit3/hyper_chances.py).
+
+The chance of a storm means what it means in the Main Run, so that the two can be laid side by side: it is NOVA's own on the latest
+UKV, and up to four and a half hours ahead it counts the strikes already seen, carried on with the rain (`storm`, ../seen.py).
 
 What each one means (`EVENTS`; the manifest repeats it):
   p_rain        rain of 0.2 mm/h or more at the place at that time
   p_heavy_rain  rain of 8 mm/h or more within 10 km of it, at that time
-  p_thunder     lightning within 15 km of it, within half an hour of that time
+  p_thunder     lightning within 40 km (25 miles) of it in the three hours round that time, as far as they are still to come
   p_lightning   lightning within 10 km of it, within a quarter of an hour of that time
 """
 from __future__ import annotations
@@ -21,10 +24,10 @@ from pathlib import Path
 import numpy as np
 from scipy import fft as sfft, ndimage
 
-from .engine3 import lograin, sample, mesh
+from .. import chance as CH, seen as SN
 
-FILE = Path(__file__).with_name('hyper3_chances.json')
-EVENTS = {'p_rain': {'mmh': 0.2, 'km': 0}, 'p_heavy_rain': {'mmh': 8.0, 'km': 10}, 'p_thunder': {'km': 15, 'min': 30}, 'p_lightning': {'km': 10, 'min': 15}}
+FILE = Path(__file__).with_name('hyper4_chances.json')
+EVENTS = {'p_rain': {'mmh': 0.2, 'km': 0}, 'p_heavy_rain': {'mmh': 8.0, 'km': 10}, 'p_thunder': {'km': CH.KM, 'min': CH.MINUTES}, 'p_lightning': {'km': 10, 'min': 15}}
 FLASH = 1e-3                                             # flashes a km2 in an hour: from here a UKV cell has lightning
 _SPEC, _DISC = {}, {}
 
@@ -80,21 +83,19 @@ def rain_inputs(d, r, mmh):
 
 # ── lightning ────────────────────────────────────────────────────────────
 class Strikes:
-    """The strikes up to the start, moved to where their storms are at the start: how thick and how recent they lie."""
+    """The strikes up to the start, moved to where their storms are at the start: how thick and how recent they lie. Over all the
+    ground the forecast reads (`F.over`), the margin round the map with it."""
 
     def __init__(self, rows, F, dx=1.5):
-        """rows: (minutes before the start, row, column) of each strike, on the grid (fractions)."""
-        ny, nx = F.shape
-        new, old = np.zeros(F.shape, np.float32), np.zeros(F.shape, np.float32)
-        self.n = 0
-        for age, i, j in rows:
-            if not -10 <= age <= 60 or not (0 <= i <= ny - 1 and 0 <= j <= nx - 1):
-                continue
-            a, b = int(round(i)), int(round(j))
-            i2, j2 = int(round(i + F.dy[a, b] * age / 15)), int(round(j + F.dx_[a, b] * age / 15))
-            if 0 <= i2 < ny and 0 <= j2 < nx:
-                (new if age <= 20 else old)[i2, j2] += 1
-                self.n += 1
+        """rows: (minutes before the start, row, column) of each strike, in cells of the map (fractions; it may lie beyond it)."""
+        r = np.array([q for q in rows if -15 <= q[0] <= 60], np.float32).reshape(-1, 3)
+        dy, dx_ = F.motion_at(r[:, 1], r[:, 2])
+        new, old = np.zeros(F.over, np.float32), np.zeros(F.over, np.float32)
+        i, j = (np.rint(a + d * r[:, 0] / 15).astype(int) + F.margin for a, d in ((r[:, 1], dy), (r[:, 2], dx_)))
+        on = (i >= 0) & (j >= 0) & (i < F.over[0]) & (j < F.over[1])
+        self.n = int(on.sum())
+        for a, m in ((new, r[:, 0] <= 20), (old, r[:, 0] > 20)):
+            np.add.at(a, (i[on & m], j[on & m]), 1)
         g = lambda a, km: ndimage.gaussian_filter(a, km / dx) * (2 * np.pi * (km / dx) ** 2)      # strikes near by, those at the place itself counting 1
         self.new, self.old, self.wide = g(new, 7), g(old, 7), g(new + old, 25)
 
@@ -115,8 +116,9 @@ def flashes(uk, hour, shape):
     return tot / got if got else None
 
 
-def thunder_inputs(F, d, lead, strikes, uk, hour):
-    """The inputs of a lightning equation, or None where the UKV has none of its part."""
+def thunder_inputs(F, d, lead, strikes, uk, hour, nova):
+    """The inputs of the equation for lightning close by, or None where the UKV has none of its part. nova: the chance of a storm that
+    TCM NOVA gives on the latest UKV."""
     z = d['radar']
     c8, c20 = (share(z >= float(np.log1p(10 * v)), 15) for v in (8, 20)) if z is not None else (np.zeros(F.shape, np.float32),) * 2
     f = flashes(uk, hour, F.shape)
@@ -128,7 +130,24 @@ def thunder_inputs(F, d, lead, strikes, uk, hour):
     s = [F.carried(a, lead) for a in (strikes.new, strikes.old, strikes.wide)]
     lg = lambda a: np.log(a + 0.02).astype(np.float32)
     x8 = odds(c8)
-    return [lg(s[0]), lg(s[1]), lg(s[2]), x8, odds(c20), odds(near), odds(wide), cape, (x8 + 5.5) * np.minimum(cape, 2.0)]
+    return [lg(s[0]), lg(s[1]), lg(s[2]), x8, odds(c20), odds(near), odds(wide), cape, (x8 + 5.5) * np.minimum(cape, 2.0), log_odds(nova)]
+
+
+def log_odds(p):
+    """A chance as log odds, counted from 0.1 %."""
+    p = np.clip(np.nan_to_num(p), 1e-3, 1 - 1e-3)
+    return (np.log(p / (1 - p)) + np.log(999.0)).astype(np.float32)
+
+
+def storm(nova, seen, init, lead, F, grid, numbers):
+    """The chance of lightning within 40 km in the three hours round `lead` (minutes): NOVA's on the latest UKV and, up to four and a
+    half hours ahead, the strikes seen (seen.before), carried on with the rain. numbers: nova3_combine.json's `seen`."""
+    f = None
+    if seen is not None and lead < 270:
+        ms = grid.dx / 900                               # cells a quarter of an hour -> m/s
+        f = SN.chance(seen, init, lead / 60, grid, F.dx_ * ms, F.dy * ms, numbers, lambda q: q, by=SN.numbers(numbers, lead))
+    p = np.nan_to_num(nova)
+    return np.asarray(f(p)[0] if f else p, np.float32)
 
 
 # ── the equations ────────────────────────────────────────────────────────────
@@ -150,12 +169,11 @@ def chance(name, x, lead):
     return (1 / (1 + np.exp(-np.clip(q, -14, 14)))).astype(np.float32)
 
 
-def ukv_chance(name, p, lead):
-    """NOVA 3's chance of lightning on the latest UKV as one of these. NOVA 3 means within 10 km (and 0.35 km more an hour
-    ahead) and an hour and a half; how much of such ground had lightning within the distance and time meant here was counted
-    on every strike since October 2026."""
-    t = spec()['from_nova3']
-    return (np.clip(np.nan_to_num(p), 0, 1) * float(np.interp(10 + 0.35 * lead / 60, t['km'], t[name]))).astype(np.float32)
+def close_by(p):
+    """The chance of lightning within 10 km and a quarter of an hour, from that within 40 km and an hour and a half: counted on every
+    strike since October 2026."""
+    t = spec()['close_by']
+    return np.where(p > 0, 1 / (1 + np.exp(-np.clip(t['const'] + t['slope'] * log_odds(p), -14, 14))), 0).astype(np.float32)
 
 
 def hand_over(own, ukv, lead, over):

@@ -1,8 +1,12 @@
 /* TCM NOVA for the thunderstorm graphic (and the risk overlay on Model Data): a Main Run or a
-   Hyper-Short run turned into what the graphic is made of. Its thunderstorm probability becomes
-   editable risk areas (contoured at the graphic's own key, so an area marked SLGT 22-34% really
-   is 22-34% in NOVA), its frames fill the timeline, and its hazard probabilities give the Hazards
-   card its percentages.
+   Hyper-Short run turned into what the graphic is made of. Its risk becomes editable areas, one for
+   each level (or its chance of lightning, contoured at the graphic's own key, so that an area marked
+   SLGT 22-34% is 22-34% in NOVA), its frames fill the timeline, and its hazard probabilities give the
+   Hazards card its percentages.
+
+   The risk (lib/stormRisk.js) is made of the chance of lightning and that of severe storms, and its upper
+   levels are kept for severe storms. By the chance of lightning alone the graphic's HIGH began at 65%, which
+   since 23 December 2026, when that chance came to speak of 25 miles, any showery day over a warm sea reaches.
 
    NOVA's fields sit on a British National Grid (2 km Main Run, 1.5 km Hyper-Short; row 0 =
    south) and come from /api/nova
@@ -15,6 +19,7 @@ import { contours } from 'd3-contour';
 import { coarsenMax, detectEvents, timeRing } from '@/lib/areaEvents';
 import { anyTime, hoursOf, isChance, meansDay } from '@/lib/novaChance';
 import { fieldUrl, halves } from '@/lib/novaRuns';
+import { RISKS, RISK_DTYPE, fromByte, riskMap } from '@/lib/stormRisk';
 
 const authHeaders = () => {
   try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; }
@@ -65,6 +70,7 @@ export function novaField(m, { day = null, lead = null }, name) {
     const dtype = r.headers.get('X-Nova-Dtype');
     const buf = await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
     if (dtype === 'int8') return Float32Array.from(new Int8Array(buf));
+    if (dtype === RISK_DTYPE) return Float32Array.from(new Uint8Array(buf), fromByte);
     const h = halves(), u = new Uint16Array(buf), out = new Float32Array(u.length);
     for (let i = 0; i < u.length; i++) out[i] = h[u[i]];
     return out;
@@ -73,6 +79,13 @@ export function novaField(m, { day = null, lead = null }, name) {
   p.catch(() => FIELDS.delete(url));
   while (FIELDS.size > 48) FIELDS.delete(FIELDS.keys().next().value);
   return p;
+}
+
+/** The risk of one frame ({ lead }) or day ({ day }), 0 to 6.9: the run's own map of it, or made from its two chances. */
+export async function riskField(m, at) {
+  if (m.fields?.risk) return novaField(m, at, 'risk');
+  const env = at.lead == null ? null : m.frames?.find((f) => f.lead_min === at.lead)?.env_lead;
+  return riskMap(...await Promise.all([novaField(m, at, 'p_thunder'), m.fields?.p_severe ? novaField(m, env == null ? at : { lead: env }, 'p_severe') : null]));
 }
 
 /* ── British National Grid (Airy 1830 transverse Mercator, no datum shift: ~100 m, far
@@ -192,7 +205,7 @@ function simplify(ring, tol) {
 }
 const ringArea = (r) => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(s / 2); };
 
-/** Contours a probability field (0..1) at each level's threshold: [{ id, areas: [{ ring: [[lat,
+/** Contours a field (a chance, 0..1, or the risk, 0..6.9) at each level's `min`: [{ id, areas: [{ ring: [[lat,
     lon]], from?, to? }] }], lowest level first, shaped by SHAPES[shape]. Outside the mask counts
     as zero, so areas close at the view's edge. With `timing` (timingFrames), each area is matched
     with the run's frames to give its first and last times, and an area two separate spells share
@@ -230,7 +243,7 @@ export function contourLevels(data, grid, levels, mask = null, shape = 'detailed
 export async function timingFrames(m, frames, name, mask = null, whole = null) {
   if (frames.length < 2) return null;
   const { nx, ny } = m.grid, c = 4, w = Math.ceil(nx / c), h = Math.ceil(ny / c);
-  const data = await Promise.all(frames.map(async (f) => ({ t: f.t, data: coarsenMax(await novaField(m, { lead: f.lead }, name), nx, ny, c, w, h) })));
+  const data = await Promise.all(frames.map(async (f) => ({ t: f.t, data: coarsenMax(await (name === 'risk' ? riskField(m, f) : novaField(m, { lead: f.lead }, name)), nx, ny, c, w, h) })));
   if (whole) {
     const all = coarsenMax(whole, nx, ny, c, w, h);
     for (let i = 0; i < all.length; i++) {
@@ -248,6 +261,15 @@ export function peak(data, mask = null) {
   let best = 0;
   for (let i = 0; i < data.length; i++) { const x = data[i]; if (x > best && (!mask || mask[i])) best = x; }
   return best;
+}
+
+/** The highest of the levels ({ id, min }, lowest first) that a map reaches over some ground, not in a few cells: its id, or null. */
+export function levelOver(data, grid, levels, mask = null, km2 = 500) {
+  const n = new Array(levels.length).fill(0), least = km2 / (grid.dx_m / 1000) ** 2;
+  for (let i = 0; i < data.length; i++) if (!mask || mask[i]) for (let k = 0; k < levels.length && data[i] >= levels[k].min; k++) n[k]++;
+  let id = null;
+  levels.forEach((l, k) => { if (n[k] >= least) id = l.id; });
+  return id;
 }
 
 /** Frames whose valid time falls in [from, to) ms, or the nearest within 3 h for a short window. */
@@ -277,8 +299,13 @@ export async function framesStat(m, frames, name, how = 'peak') {
 /** A field over a span of time as one map: `day` (a London day), or [from, to) in ms; null when the run does not reach it.
     how 'peak': a chance as that of it happening at any time of the span, anything else as its highest value; 'mean': the
     average of the maps inside. A run whose chances do not say what they mean (made before 23 December 2026) gives its
-    highest value for all of them. */
+    highest value for all of them. The risk is made of its two chances over the span, as a day's own is. */
 export async function spanField(m, { day = null, from, to }, name, how = 'peak') {
+  if (name === 'risk') {
+    if (day && how === 'peak' && (m.days || []).some((d) => d.date === day && d.fields?.includes('risk'))) return novaField(m, { day }, 'risk');
+    const p = await spanField(m, { day, from, to }, 'p_thunder', how);
+    return p && riskMap(p, m.fields?.p_severe ? await spanField(m, { day, from, to }, 'p_severe', how) : null);
+  }
   if (day && how === 'peak' && (m.days || []).some((d) => d.date === day && d.fields?.includes(name))) return novaField(m, { day }, name);
   if (day) [from, to] = [londonMidnight(day), londonMidnight(nextDay(day))];
   if (how === 'peak' && meansDay(m) && isChance(name)) {
@@ -293,8 +320,10 @@ export async function spanField(m, { day = null, from, to }, name, how = 'peak')
 
 /* ── the risk overlay on Model Data ───────────────────────────────────────────────────────── */
 
-/** The outlook graphics' key: each level's lower bound and colour (TSTM 5 % … HIGH 65 %). */
-export const RISK_KEY = [
+/** NOVA's risk levels, as `contourLevels` takes them. */
+export const NOVA_LEVELS = RISKS.map((r, i) => ({ id: r.key, min: i + 1, short: r.word, colour: r.colour }));
+/** The outlook graphics' own key: each level's lower bound and colour (TSTM 5 % … HIGH 65 %). */
+export const OUTLOOK_KEY = [
   { id: 'Very Low', short: 'TSTM', min: 0.05, colour: '#60a5fa' },
   { id: 'Low', short: 'MRGL', min: 0.12, colour: '#86efac' },
   { id: 'Marginal', short: 'SLGT', min: 0.22, colour: '#facc15' },
@@ -312,13 +341,13 @@ const londonMidnight = (day) => {
 };
 const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
 
-/** A run's thunderstorm risk at the graphic key over a London `day` or a span [from, to) (ms):
-    { peak, levels: [{ id, colour, areas: [{ ring: [[lat, lon]] }] }] }, lowest level first, or
-    null when the run does not reach that time: the chance at any time of it (spanField). `shape`:
-    'smooth' (the graphics' look) or 'detailed' (NOVA's own outlines). */
+/** A run's thunderstorm risk over a London `day` or a span [from, to) (ms), at any time of it (spanField):
+    { level (the highest there is some ground of: its word, or null), levels: [{ id, colour, areas: [{ ring: [[lat, lon]] }] }] },
+    lowest level first, or null when the run does not reach that time. `shape`: 'smooth' (the graphics' look) or 'detailed'
+    (NOVA's own outlines). */
 export async function riskAreas(m, when, shape = 'smooth') {
-  const data = await spanField(m, when, 'p_thunder');
+  const data = await spanField(m, when, 'risk');
   if (!data) return null;
-  const levels = contourLevels(data, m.grid, RISK_KEY.map(({ id, min }) => ({ id, min })), null, shape);
-  return { peak: peak(data), levels: levels.map((l) => ({ ...l, colour: RISK_KEY.find((k) => k.id === l.id).colour })) };
+  const at = Object.fromEntries(NOVA_LEVELS.map((l) => [l.id, l]));
+  return { level: at[levelOver(data, m.grid, NOVA_LEVELS)]?.short || null, levels: contourLevels(data, m.grid, NOVA_LEVELS, null, shape).map((l) => ({ ...l, colour: at[l.id].colour })) };
 }

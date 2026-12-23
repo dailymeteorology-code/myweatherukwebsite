@@ -4,7 +4,7 @@ Until then the equation spoke of 10 km + 0.35 km an hour ahead, was fitted to th
 with hundreds of strikes. This fits it again to both networks at one yardstick, the one the risk levels were made for, and works out
 what goes with it: the chance within 10 km, the whole day's, and what the strikes seen just before a run add to its first two maps.
 
-    WITHIN40=<folder> python within40.py rows | equation | maps | chances | near10 | days | carry | seen 0 | seen 3
+    WITHIN40=<folder> python within40.py rows | equation | maps | chances | near10 | days | carry | seen_rows | seen 0 | seen 1
 
 The folder starts with `strikes/<date>.json`, one file a day from the site's own record of both networks
 (/api/lightning/strikes?day=<date>&region=uk&uk=all). The signals are those of the first fit, from D:/TCM-NOVA/winter: the joined table
@@ -26,6 +26,7 @@ from scipy import ndimage
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 from fitlib import expit, fit  # noqa: E402
+from nova import seen as SE  # noqa: E402
 
 DIR = os.environ.get('WITHIN40', 'D:/TCM-NOVA/winter/study/uk4').rstrip('/') + '/'
 WINTER = 'D:/TCM-NOVA/winter/'
@@ -332,55 +333,78 @@ def carry():
     print(len(W), 'winds')
 
 
-def seen(lead):
-    """T+0: what the last hour and a half saw, or the next hour and a half brings; T+3: 1.5 to 4.5 hours on."""
-    from nova import seen as SN
-    spec = json.loads((Path(__file__).resolve().parents[1] / 'nova' / 'nova3_combine.json').read_text(encoding='utf-8'))['seen']
-    q, W, back = load('px.npz'), load('wind.npz'), Transformer.from_crs('EPSG:27700', 'EPSG:4326', always_xy=True)
-    x, (t, sx, sy) = tempered(q['x']), strikes()
-    hours, span, wk0 = (.75, (0., 1.5), 0) if lead == 0 else (3., (1.5, 4.5), 0)
-    cell = lambda v, o: np.floor((v + o) / 8000).astype(int) + PAD                       # noqa: E731
-    F = {k: [] for k in ('x', 'near', 'wide', 'next', 'whole', 'past', 'week', 'just')}
-    for i in np.flatnonzero(q['lead'] == lead):
-        t0, w, g3 = q['run'][i], W.get(f'{int(q["run"][i])}_{hours}'), 0
-        for h, weight in enumerate(spec['hours']):
-            m = (t >= t0 - (h + 1) * 3600) & (t < t0 - h * 3600)
-            g, px, py = np.zeros((NY + 2 * PAD, NX + 2 * PAD), 'f4'), sx[m], sy[m]
-            if w is not None and m.any():
+HOURLY = range(0, 720, 60)                                 # minutes after a run that `seen_rows` looks from
+_run = {}
+
+
+def _seen_run(run):
+    """One run's first twelve hours: every hour, the chance it gave, the strikes seen by then, and what came in the hour and a half after
+    (0) and in the three hours after that (1). Every second cell."""
+    if not _run:
+        _run.update(q=load('px.npz'), wind=load('wind.npz'), spec=json.loads((Path(__file__).resolve().parents[1] / 'nova' / 'nova3_combine.json').read_text(encoding='utf-8'))['seen'])
+    q, spec, w = _run['q'], _run['spec'], _run['wind'].get(f'{int(run)}_3.0')
+    t, sx, sy = strikes()
+    back, X, out = Transformer.from_crs('EPSG:27700', 'EPSG:4326', always_xy=True), {}, []
+    for i in np.flatnonzero((q['run'] == run) & (q['lead'] <= 18)):
+        X[q['lead'][i]] = tempered(q['x'][i][THIN, THIN])
+    inner, ages = (slice(PAD, -PAD),) * 2, [-1e9] + spec['ages_min']
+    for mins in HOURLY:
+        t0 = run + 60 * mins
+        m = (t >= t0 - 60 * ages[-1]) & (t < t0)
+        for part, (carry, a, b) in enumerate(((.75, 0, 1.5), (3., 1.5, 4.5))):
+            h = mins / 60 + carry if mins or part else 0.                                     # a run's first map is made for its own time
+            l0 = 3 * int(h // 3)
+            if l0 not in X or l0 + 3 not in X or w is None:
+                continue
+            x, px, py, ago = X[l0] + (X[l0 + 3] - X[l0]) * (h - l0) / 3, sx[m], sy[m], (t0 - t[m]) / 60
+            if m.any():
                 lo, la = back.transform(px, py)
-                at, age = [np.clip((63 - la) / .5, 0, 32), np.clip((lo + 16) / .5, 0, 44)], hours * 3600 + t0 - t[m]
-                px, py = px + ndimage.map_coordinates(w[0].astype(float), at, order=1) * age, py + ndimage.map_coordinates(w[1].astype(float), at, order=1) * age
-            a, b = cell(py, 0), cell(px, 230000)
-            ok = (a >= 0) & (b >= 0) & (a < g.shape[0]) & (b < g.shape[1])
-            g[a[ok], b[ok]] = 1
-            g3 = g3 + weight * g
-        inner = (slice(PAD, -PAD),) * 2
-        for k, km in zip(('near', 'wide'), spec['spread_km']):
-            F[k].append(ndimage.gaussian_filter(np.minimum(g3, 1), km / CELL, mode='constant')[inner][THIN, THIN])
-        m, n = (t >= t0 - 5400) & (t < t0), np.zeros((NY + 2 * PAD, NX + 2 * PAD), 'f4')
-        a, b = cell(sy[m], 0), cell(sx[m], 230000)
-        ok = (a >= 0) & (b >= 0) & (a < n.shape[0]) & (b < n.shape[1])
-        np.add.at(n, (a[ok], b[ok]), 1)
-        F['past'].append(ndimage.convolve(n, SN._disc(34, 46), mode='constant')[inner][THIN, THIN])
-        F['just'].append(dist(t0 - 5400, t0)[THIN, THIN] <= 40)
-        F['next'].append(dist(t0 + span[0] * 3600, t0 + span[1] * 3600)[THIN, THIN] <= 40)
-        F['whole'].append(dist(q['vt'][i] - 5400, q['vt'][i] + 5400)[THIN, THIN] <= 40)
-        F['x'].append(x[i][THIN, THIN])
-        F['week'].append(np.full(F['x'][-1].shape, weeks(q['vt'][i], q['vt'].min()) + wk0))
-    F = {k: np.stack(v).ravel() for k, v in F.items()}
-    use = ~F['just'] if lead == 0 else np.ones(len(F['x']), bool)                         # at T+0 the equation is for the ground nothing has struck yet
-    X = np.stack([F['x']] + [np.log1p(F[k] / e) for k, e in zip(('near', 'wide'), spec['eps'])], 1).astype('f4')
-    z, b = left_out(X, F['next'], F['week'], use=use, l2=2., prior=np.array([0, 1, 0, 0.]), inf=40.)
-    top = spec['top']
-    p = expit(np.where(z > top['from'], top['from'] + top['slope'] * (z - top['from']), z))
-    if lead == 0:
-        p = 1 - np.exp(-spec['past']['per_strike'] * F['past']) * (1 - p)
-    print(f'T+{lead}: the equation alone {score(expit(F["x"]), F["whole"])}\n     with the strikes {score(p, F["whole"])}\n    said->came {said_came(p, F["whole"])}')
-    print('   ', json.dumps({str(lead): {'carry_h': hours, **{k: round(float(v), 3) for k, v in zip(('const', 'p', 'near', 'wide'), b)}}}))
+                at, dt = [np.clip((63 - la) / .5, 0, 32), np.clip((lo + 16) / .5, 0, 44)], 3600 * carry + 60 * ago
+                px, py = px + ndimage.map_coordinates(w[0].astype(float), at, order=1) * dt, py + ndimage.map_coordinates(w[1].astype(float), at, order=1) * dt
+            i, j = np.floor(py / 8000).astype(int) + PAD, np.floor((px + 230000) / 8000).astype(int) + PAD
+            on = (i >= 0) & (j >= 0) & (i < NY + 2 * PAD) & (j < NX + 2 * PAD)
+
+            def count(k):
+                g, s = np.zeros((NY + 2 * PAD, NX + 2 * PAD), np.float32), on & (ago > ages[k]) & (ago <= ages[k + 1])
+                g[i[s], j[s]] = 1
+                return g
+            M = SE.signs(count, spec)
+            out.append((part, x, *(M[n][inner][THIN, THIN] for n in ('fresh', 'near', 'wide')), dist(t0 + a * 3600, t0 + b * 3600)[THIN, THIN] <= 40))
+    return run, out
+
+
+def seen_rows():
+    """Everything `seen` is fitted to -> seen_rows.npz."""
+    from multiprocessing import Pool
+    runs, F, week, part = np.unique(load('px.npz')['run']), [], [], []
+    with Pool(4) as p:
+        for run, out in p.imap(_seen_run, runs):
+            for o in out:
+                part.append(o[0]); F.append(np.stack(o[1:]).astype('f4')); week.append(weeks(run, runs[0]))
+    np.savez_compressed(DIR + 'seen_rows.npz', part=np.array(part), week=np.array(week), F=np.stack(F).astype('f2'))
+
+
+def seen(part):
+    """0: the hour and a half to come; 1: the three hours after that. The equation of nova/seen.py (`logit_of`), scored on weeks left out."""
+    spec, z = json.loads((Path(__file__).resolve().parents[1] / 'nova' / 'nova3_combine.json').read_text(encoding='utf-8'))['seen'], load('seen_rows.npz')
+    F, top = z['F'][z['part'] == part].astype('f4'), {0: .6, 1: 1.}[part]
+    week, F = np.repeat(z['week'][z['part'] == part], F[0, 0].size), np.moveaxis(F, 1, 0).reshape(5, -1)
+    x, fresh, near, wide, y = F[0], F[1], F[2], F[3], F[4] > .5
+    low = np.clip((spec['low']['from'] - x) / spec['low']['over'], 0, 1)
+    X, names = np.stack([x, fresh, near, wide, low * near, low * wide], 1), ('const', 'p', 'fresh', 'near', 'wide', 'low_near', 'low_wide')
+    has = wide > .07
+    use = has | (np.random.default_rng(0).random(len(x)) < .12)                              # far from any strike the rows are all alike
+    q, b = left_out(X, y, week, use=use, wt=np.where(has, 1., 1 / .12), l2=2., prior=np.r_[0, 1, np.zeros(5)], inf=40.)
+    t = spec['top_from']
+    p, alone = expit(np.where(q > t, t + top * (q - t), q)), expit(x - (np.log(2) if part == 0 else 0))
+    print(f'part {part}, {(z["part"] == part).sum()} times: the forecast alone {score(alone, y)}\n     with the strikes {score(p, y)}\n    said->came {said_came(p, y)}')
+    hot = fresh + near > 2 * np.log1p(.5 / spec['eps'])
+    print('    close to a strike, by the chance alone:', '  '.join(f'<{hi:.0%} {p[m].mean():.0%}->{y[m].mean():.0%} ({m.sum()})' for lo, hi in ((0, .01), (.01, .03), (.03, .1), (.1, .3), (.3, 1)) if (m := hot & (alone >= lo) & (alone < hi)).sum() > 50))
+    print('   ', json.dumps({str(3 * part): {'carry_h': (.75, 3)[part], **{k: round(float(v), 3) for k, v in zip(names, b)}, 'top': top}}))
 
 
 if __name__ == '__main__':
-    PARTS = {f.__name__: f for f in (rows, equation, maps, chances, near10, days, carry)}
+    PARTS = {f.__name__: f for f in (rows, equation, maps, chances, near10, days, carry, seen_rows)}
     part = sys.argv[1] if len(sys.argv) > 1 else ''
     if part == 'seen':
         seen(int(sys.argv[2]))

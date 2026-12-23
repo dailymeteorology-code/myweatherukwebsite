@@ -26,9 +26,10 @@ Over the UK and Ireland the map shows the UK run's own forecast, so a place read
 5. **The members** (`storm.py`): each model says how unstable the air is, but not surely where the showers will be. So the same air is
    met by the rain of each of 170 ensemble members. That chance is worth 60 % of the whole at first and all of it after four days.
 6. **Set against what happened**: the result is the chance of lightning within 40 km (25 miles) in the three hours around the time, and on
-   a whole-day map at any time of that day (UK time), as often as it says. It is the UK run's yardstick, the one the risk levels were made
-   for (`nova/chance.py`); the whole day is worked out with the same two numbers as the UK's, which did as well here as numbers of its own.
+   a whole-day map at any time of that day (UK time), as often as it says. It is the UK run's yardstick (`nova/chance.py`), and the levels of
+   risk drawn from it are the UK's too (`src/lib/stormRisk.js`; `NOVA3.md`, "The levels of risk"); the whole day is worked out with the same two numbers as the UK's, which did as well here as numbers of its own.
 7. **The strikes already seen** (`nova/seen.py`): those of the three hours before the run, carried on with the wind, speak in its first two maps.
+   Lightning that is over counts only as a sign of more: the maps speak of what is still to come.
 8. **What a storm would bring there** (`nova/dangers.py`): the chance of a storm, times the share of storms that bring large hail,
    damaging gusts, rotation or a tornado in such air.
 
@@ -103,7 +104,8 @@ and the Met Office), each week judged by numbers fitted without it:
 
 The whole day: 65 days, skill .311, against .229 for its likeliest three hours alone.
 
-The strikes seen before the run, in Europe (91 runs): the skill of its own time rises from .217 to .629, three hours on from .217 to .241.
+What the strikes seen before a run are worth was measured on the UK's runs (`NOVA3.md`): skill .348 to .460 for the hour and a half to
+come, .356 to .394 for the three hours after that. Europe's first two maps use the same numbers.
 
 Over the UK the index scored .277 (log skill) where the UK run's own equation scored .374: one more reason to show the UK run there.
 

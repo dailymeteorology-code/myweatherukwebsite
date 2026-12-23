@@ -26,6 +26,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { userFromRequest } from '../auth.js';
+import { riskFrom, sendRisk, withRisk } from '../novaRisk.js';
+import { NAMES_DAY_KM2 } from '../../src/lib/stormRisk.js';
 import { createVerifier } from './verify.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -217,6 +219,22 @@ export function dayAheadRun(day) {
   return during ? { run: during, same_day: true } : null;
 }
 
+/* the risk level that names a day of a kept Main Run: worked out once, from its two maps */
+const levels = new Map();
+async function dayLevel(run, date) {
+  const k = `${run.run_id}|${stamps.main.get(run.run_id)}|${date}`;
+  if (!levels.has(k)) {
+    let n = null;
+    try {
+      const r = riskFrom(path.join(ROOT, 'main', run.run_id, 'days', date));
+      if (r) n = r.cells.filter((c) => (c * run.resolution_m ** 2) / 1e6 >= NAMES_DAY_KM2.main).length;
+    } catch { /* not kept, or being replaced */ }
+    levels.set(k, n);
+    await new Promise((ok) => { setImmediate(ok); });          // a month of them would hold the site up
+  }
+  return levels.get(k);
+}
+
 /* ── housekeeping ── */
 /** Whether a run is old enough to make room: over a month; when the drive is nearly full, ten days for the Hyper-Short
     (24 runs a day, some 40 GB a month). */
@@ -297,7 +315,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
   });
 
   /* each London day of a month: how many runs were made, and how the day-ahead Main Run saw it */
-  app.get('/api/tcm-archive/calendar', (req, res) => {
+  app.get('/api/tcm-archive/calendar', async (req, res) => {
     const month = SAFE_MONTH.test(req.query.month || '') ? req.query.month : londonDay(Date.now()).slice(0, 7);
     const days = new Map();
     for (const p of PRODUCTS) {
@@ -311,7 +329,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     for (const d of days.values()) {
       const da = dayAheadRun(d.date);
       const s = da?.run.days.find((x) => x.date === d.date);
-      d.outlook = s ? { run_id: da.run.run_id, same_day: da.same_day, p_thunder: s.p_thunder, p_lightning: s.p_lightning } : null;
+      d.outlook = s ? { run_id: da.run.run_id, same_day: da.same_day, p_thunder: s.p_thunder, p_lightning: s.p_lightning, level: await dayLevel(da.run, d.date) } : null;
     }
     const all = new Set();
     for (const p of PRODUCTS) for (const r of archivedRuns(p)) all.add(londonDay(Date.parse(r.init_utc)).slice(0, 7));
@@ -331,7 +349,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
   app.get('/api/tcm-archive/:product/runs/:id', (req, res) => {
     const p = prod(req, res); if (!p) return;
     const m = archivedManifest(p, req.params.id);
-    return openTo(req, m) ? res.json(m) : res.status(404).json({ error: 'no such run in the archive' });
+    return openTo(req, m) ? res.json(withRisk(m, path.join(ROOT, p, m.run_id))) : res.status(404).json({ error: 'no such run in the archive' });
   });
 
   app.get('/api/tcm-archive/:product/runs/:id/frame/:lead/:field', (req, res) => {
@@ -339,7 +357,9 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     const { id, lead, field } = req.params;
     const m = archivedManifest(p, id);
     if (!openTo(req, m)) return res.status(404).json({ error: 'no such run in the archive' });
-    if (!SAFE_FIELD.test(field) || !m.fields[field] || !m.frames.some((f) => String(f.lead_min) === lead)) return res.status(404).json({ error: 'no such field or frame' });
+    const at = m.frames.find((f) => String(f.lead_min) === lead);
+    if (field === 'risk' && at && !m.fields.risk) return sendRisk(res, `${id}|${m.published_utc}`, 'private, max-age=86400, immutable', ...[at.lead_min, at.env_lead].filter(Number.isInteger).map((l) => path.join(ROOT, p, id, 'frames', String(l))));
+    if (!SAFE_FIELD.test(field) || !m.fields[field] || !at) return res.status(404).json({ error: 'no such field or frame' });
     return sendBin(res, path.join(ROOT, p, id, 'frames', lead, `${field}.bin`), m.fields[field]);
   });
 
@@ -348,9 +368,11 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     const { id, date, field } = req.params;
     const m = archivedManifest(p, id);
     const d = m?.days?.find((x) => x.date === date);
-    if (!d || !SAFE_DAY.test(date) || !SAFE_FIELD.test(field) || !d.fields.includes(field)) return res.status(404).json({ error: 'no such day or field' });
+    const risk = field === 'risk' && d?.fields.includes('p_thunder') && !d.fields.includes('risk');
+    if (!d || !SAFE_DAY.test(date) || !SAFE_FIELD.test(field) || !(risk || d.fields.includes(field))) return res.status(404).json({ error: 'no such day or field' });
     /* a younger run's day only once that day is over: what it said, not what is still to come */
     if (!openTo(req, m) && londonDayBounds(date)[1] > Date.now()) return res.status(404).json({ error: 'no such day or field' });
+    if (risk) return sendRisk(res, `${id}|${m.published_utc}`, 'private, max-age=86400, immutable', path.join(ROOT, p, id, 'days', date));
     return sendBin(res, path.join(ROOT, p, id, 'days', date, `${field}.bin`), 'float16');
   });
 

@@ -8,10 +8,11 @@
    their rain and their one motion. Row 0 is the south.
    ════════════════════════════════════════════════════════════════════════════ */
 import { toBNG } from '@/lib/stormArea';
-import { halves, newestRun, novaFetch, openRun, readRaw } from '@/lib/novaRuns';
+import { halves, novaFetch, readRaw } from '@/lib/novaRuns';
+import { loadNova } from '@/lib/tcmApp';
 
 /** The newest run, or an earlier one by its id. Throws { locked } when only admins may see it. */
-export const loadHyper = (id = null) => (id ? openRun('hyper', id) : newestRun('hyper'));
+export const loadHyper = (id = null) => loadNova('hyper', id);
 
 /* ── the moments of a run ─────────────────────────────────────────────────── */
 /** Every moment, oldest first: the radar pictures the run started from (seen), then the forecast.
@@ -45,9 +46,8 @@ const TOP = Math.log1p(1600);                                    // 160 mm/h is 
 /** A rain rate (mm/h) as a byte, and back. */
 export const rainCode = (r) => (r > 0 ? Math.min(255, Math.round((Math.log1p(10 * r) / TOP) * 255)) : 0);
 export const rateOf = (c) => Math.expm1((c / 255) * TOP) / 10;
-let RAIN = null, SHARE = null;
+let RAIN = null;
 const rainCodes = () => { if (!RAIN) { const h = halves(); RAIN = Uint8Array.from({ length: 65536 }, (_, u) => rainCode(h[u])); } return RAIN; };
-const shareCodes = () => { if (!SHARE) { const h = halves(); SHARE = Uint8Array.from({ length: 65536 }, (_, u) => (h[u] > 0 ? Math.min(255, Math.round(h[u] * 255)) : 0)); } return SHARE; };
 
 /* the one motion of a run made before Hyper-Short 3, on every 16th cell */
 const oldFlow = new Map();
@@ -82,12 +82,6 @@ export async function rainOf(m, mo) {
   const u = new Uint16Array(r), C = rainCodes();
   for (let i = 0; i < n; i++) data[i * 2] = C[u[i]];
   return { data, flow };
-}
-/** A chance (0-1) of a moment in the same form: the chance as a byte, 0 to 255. */
-export async function chanceOf(m, mo, field) {
-  const u = new Uint16Array(await raw(m, mo.at, field)), C = shareCodes(), data = new Uint8Array(u.length * 2);
-  for (let i = 0; i < u.length; i++) data[i * 2] = C[u[i]];
-  return { data, flow: null };
 }
 
 /* ── at a place ───────────────────────────────────────────────────────────── */

@@ -77,7 +77,7 @@ def test_main_cycles_configured():
     assert MAIN['cycles_local'] == ['03:00', '09:00', '15:00', '21:00']
 
 
-# 6-8: Hyper-Short has its own tests (test_hyper3.py)
+# 6-8: Hyper-Short has its own tests (test_hyper.py)
 
 # 9 & 18 storage separation / no overwrite -------------------------------------
 def test_storage_namespaces_and_no_overwrite(tmp_data):
@@ -602,10 +602,11 @@ def test_state_keeps_only_recent_lightning_pairs():
     import tarfile
     from nova import cloud
     today = datetime.now(timezone.utc).date()
+    from nova.nova3_learn import TAG
     keep = lambda n: cloud._keep_pair(tarfile.TarInfo('pairs/' + n)) is not None
-    assert keep(f'main-{today}.l1.npz') and keep('hindcast-cache.npz')
-    assert not keep(f'main-{today}.npz')                                   # the old radar-event pairs
-    assert not keep(f'main-{today - timedelta(days=90)}.l1.npz')
+    assert keep(f'main-{today}.{TAG}.npz') and keep('hindcast-cache.npz')
+    assert not any(keep(f'main-{today}{old}.npz') for old in ('', '.l1', '.n3', '.n4'))       # another event, or the strikes in the wrong place
+    assert not keep(f'main-{today - timedelta(days=101)}.{TAG}.npz')
 
 
 def test_old_engine_calibration_is_never_applied(tmp_data):

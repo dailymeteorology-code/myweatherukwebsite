@@ -193,8 +193,6 @@ const DRAW_VB = `${(-DRAW_PAD / 450) * 1000} ${(-DRAW_PAD / 666) * 1000} ${((450
 const GRAPHIC_BG = '#06040f';
 /* whole days from one 'YYYY-MM-DD' to another */
 const dayDiff = (a, b) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 864e5);
-/* NOVA's own word bands (TSTM 2% … HIGH 60%), for importing by them instead of the key's */
-const NOVA_WORD_MIN = { 'Very Low': 0.02, Low: 0.05, Marginal: 0.15, Slight: 0.3, Moderate: 0.45, High: 0.6 };
 /* the NOVA field behind each hazard on the card */
 const NOVA_HAZARD_FIELDS = { lightning: 'p_lightning', hail: 'p_hail', flood: 'p_heavy_rain', tornado: 'p_tornado_env', wind: 'p_wind_damaging', severe: 'p_severe' };
 
@@ -1560,7 +1558,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           {!basic && <Btn on={showNovaPanel} color="#818cf8" icon={DownloadCloud} onClick={() => setShowNovaPanel((v) => !v)}>Import from TCM NOVA</Btn>}
           {showNovaPanel && !basic && (
             <NovaImportPanel view={view} timeline={timeline} validDate={validDate} hazardFields={NOVA_HAZARD_FIELDS} onImport={applyNova}
-              levels={GRAPHIC_LEVELS.filter((l) => !isSevereId(l.id) && !isCondSevereId(l.id)).map((l) => ({ id: l.id, keyMin: (LEVEL_RANGE[l.id]?.[0] ?? 0) / 100, novaMin: NOVA_WORD_MIN[l.id] ?? 0 }))} />
+              levels={GRAPHIC_LEVELS.filter((l) => !isSevereId(l.id) && !isCondSevereId(l.id)).map((l) => ({ id: l.id, short: l.short, keyMin: (LEVEL_RANGE[l.id]?.[0] ?? 0) / 100 }))} />
           )}
         </Section>
       )}

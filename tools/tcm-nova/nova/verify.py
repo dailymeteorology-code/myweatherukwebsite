@@ -27,6 +27,7 @@ from scipy import ndimage
 
 from . import store
 from .config import DATA
+from .calibrate import observed_events
 from .grid import Grid, block_mean, coarsen_sampler
 from .hyper import obs
 from .seen import site_strikes
@@ -48,17 +49,9 @@ def radar_on(grid, vt):
     return coarsen_sampler(grid, r['projdef'], r['x'], r['y'])(r['rate'])
 
 
-def struck(grid, strikes, vt, km):
-    """Where one of the strikes (n, 3: time s, latitude, longitude) came within `km` of a cell and 90 minutes of vt."""
-    from pyproj import Transformer
-    hit = np.zeros(grid.shape, bool)
-    s = strikes[np.abs(strikes[:, 0] - vt.timestamp()) <= 5400] if len(strikes) else strikes
-    if len(s):
-        x, y = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True).transform(s[:, 2], s[:, 1])
-        i, j = np.floor((y - grid.y0) / grid.dx).astype(int), np.floor((x - grid.x0) / grid.dx).astype(int)
-        ok = (i >= 0) & (j >= 0) & (i < grid.ny) & (j < grid.nx)
-        hit[i[ok], j[ok]] = True
-    return ndimage.distance_transform_edt(~hit) <= max(1, int(km * 1000 / grid.dx)) + 1e-6 if hit.any() else hit
+def struck(grid, strikes, vt, km, since=None):
+    """Where one of the strikes (n, 3: time s, latitude, longitude) came within `km` of a cell and 90 minutes of vt, and not before `since`."""
+    return observed_events(grid, vt, km * 1000 / grid.dx, strikes, radar=False, since=since)
 
 
 def run_verification(now=None):
@@ -110,7 +103,7 @@ def run_verification(now=None):
             except Exception:
                 continue
             grown = 10 + 0.35 * fr['lead_h']
-            obs_ev = struck(grid, every, vt, fr.get('neighbourhood_km') or grown).astype(np.float32)
+            obs_ev = struck(grid, every, vt, fr.get('neighbourhood_km') or grown, since=init).astype(np.float32)
             # each model's own TCM V5 probability against the Met Office's lightning, at 10 km
             oev = block_mean(struck(grid, strikes, vt, grown).astype(np.float32), COARSE) > 0
             ce = float(oev.mean())

@@ -2,15 +2,15 @@
 
     python -m nova.hyper.run [--init 2026-10-18T16:00]
 
-What each step does is written where it is done: engine3.py (the rain), chances.py (how likely), storms.py (the tracks),
+What each step does is written where it is done: engine4.py (the rain), chances.py (how likely), storms.py (the tracks),
 ukv_rain.py and ukv_env.py (what the UKV gives), reel.py (the moving map). docs/HYPER_SHORT.md tells the whole of it, with
 how well it does. Observations and the latest UKV only.
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures as cf
 import json
-import math
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -20,19 +20,20 @@ import numpy as np
 from pyproj import Transformer
 from scipy import ndimage
 
-from .. import dangers as DG, store
-from ..calibrate import calibrate_field
+from .. import chance as CH, dangers as DG, nova3 as N3, seen as SN, store
 from ..config import ANALYSIS_VERSION, HYPER, HYPER_ENGINE_VERSION
 from ..grid import Grid, coarsen_sampler
 from ..io_aws import log
-from . import chances as C, engine3 as E3, obs, reel, storms
+from . import chances as C, engine4 as E4, obs, reel, storms
 from .ukv_env import ENV_FIELDS, GIVEN, UKVEnvironment
 from .ukv_rain import UKVRain
 
 LEADS = tuple(range(0, 361, 15)) + tuple(range(390, 721, 30)) + tuple(range(780, 1441, 60))      # 49 frames
 AIR = tuple(range(0, 721, 60)) + (900, 1080, 1260, 1440)      # the frames that carry the state of the air (CAPE, shear ...)
 SEEN = (60, 45, 30, 15)                                  # the radar pictures before the start that the moving map keeps
-TO_UKV = (120, 240)                                      # minutes over which the chance of a storm passes to NOVA 3's on the latest UKV
+TO_UKV = (120, 240)                                      # minutes over which the chance of lightning close by passes to what NOVA makes of the latest UKV
+MARGIN = 64                                              # cells (96 km) read beyond the map on every side, for the rain and the storms that move in
+UNKNOWN = np.float32(0.005)                              # the chance of a storm where the UKV's air could not be had
 UNAVAILABLE = {
     'hydrometeor mixing ratios': 'UKV does not publish them on AWS, and Hyper-Short may only use UKV',
 }
@@ -65,10 +66,10 @@ def how_much_snow(E, ukv, grid):
     return (w * g(np.nan_to_num(ukv)) / np.maximum(den, 1e-6) + (1 - w) * s).astype(np.float32)
 
 
-def pictures(now, n=7):
-    """The newest radar pictures on the grid, 15 minutes apart, oldest first, cleaned; one that is missing is all NaN.
-    -> (their times, the pictures)"""
-    grid = Grid.get(HYPER['grid'])
+def pictures(now, n=7, margin=MARGIN):
+    """The newest radar pictures on the grid and `margin` cells round it, 15 minutes apart, oldest first, cleaned; one that is missing
+    is all NaN. -> (their times, the pictures)"""
+    grid = Grid.get(HYPER['grid']).wider(margin)
     got = {f['time']: f for f in obs.latest_radar(now, n=n, max_age_min=HYPER['max_obs_age_min'], gaps=True)}
     init = max(got)
     times = [init - timedelta(minutes=15 * k) for k in range(n - 1, -1, -1)]
@@ -81,97 +82,119 @@ def pictures(now, n=7):
             continue
         r = got[t]['rate']
         r[r > 250] = np.nan                                              # no rain falls that hard here: an echo of something else
-        prev = E3.clean_radar(to_grid(r), prev)
+        prev = E4.clean_radar(to_grid(r), prev)
         out.append(prev)
     return times, out
+
+
+def lightning(at, init):
+    """What both networks heard in the three hours before the start and since (the site's own record), or the Met Office's own feed
+    where that cannot be had. -> (as seen.before gives it, or None; whose; when that was last brought up to date)"""
+    since = max(0.0, (at - init).total_seconds() / 60)
+    s = SN.before(init, 'uk', extra_min=since)
+    if s is not None:
+        return s, 'Met Office and Blitzortung', at.isoformat()
+    try:
+        raw, update = obs.lightning(at, 75 + int(since))
+    except Exception as e:
+        log(f'lightning feed unavailable: {e}')
+        return None, None, None
+    return {'strikes': np.array([(t.timestamp(), la, lo) for t, la, lo in raw], np.float64).reshape(-1, 3), 'whole': False}, 'Met Office', update
+
+
+def one(F, lead):
+    """The rain at `lead` and how likely it is; what the threads work out."""
+    rain, d = F.rain(lead, detail=True)
+    d.update({k: C.chance(k, C.rain_inputs(d, rain, C.EVENTS[k]['mmh']), lead) for k in ('p_rain', 'p_heavy_rain')})
+    return rain, d
 
 
 def run(at=None):
     at = at or datetime.now(timezone.utc)
     grid, t0 = Grid.get(HYPER['grid']), time.time()
     store.set_status('hyper', state='collecting')
-    # 1. what is seen: the last 90 minutes of radar, and the lightning of the last hour
+    # 1. what is seen: the last 90 minutes of radar, and the lightning of the last three hours
     times, past = pictures(at)
     init = times[-1]
     rid = store.run_id('hyper', init)
     if (store.DATA / 'hyper' / rid / 'manifest.json').exists():
         raise FileExistsError(f'{rid} already exists: no newer radar picture yet')
     store.set_status('hyper', state='analysing', run_id=rid, init_utc=init.isoformat())
-    coverage = float(np.isfinite(past[-1]).mean())
+    coverage = float(np.isfinite(past[-1][MARGIN:-MARGIN, MARGIN:-MARGIN]).mean())
     if coverage < HYPER['min_radar_coverage']:
         raise RuntimeError(f'radar covers only {coverage:.0%} of the domain')
-    try:
-        raw, lt_update = obs.lightning(at, 75)
-        lt_ok = True
-    except Exception as e:
-        raw, lt_update, lt_ok = [], None, False
-        log(f'lightning feed unavailable: {e}')
+    heard, network, lt_update = lightning(at, init)
+    lt_ok = heard is not None
     to_xy, to_ll = (Transformer.from_crs(a, b, always_xy=True) for a, b in (('EPSG:4326', grid.crs), (grid.crs, 'EPSG:4326')))
-    rows = []
-    for t, la, lo in raw:
-        x, y = to_xy.transform(lo, la)
-        rows.append(((init - t).total_seconds() / 60, (y - grid.y0) / grid.dx - 0.5, (x - grid.x0) / grid.dx - 0.5))
-    rows = [r for r in rows if -10 <= r[0] <= 60]
+    s = heard['strikes'] if lt_ok else np.zeros((0, 3))
+    s = s[s[:, 0] >= init.timestamp() - 3600]
+    x, y = to_xy.transform(s[:, 2], s[:, 1])
+    rows = list(zip((init.timestamp() - s[:, 0]) / 60, (y - grid.y0) / grid.dx - 0.5, (x - grid.x0) / grid.dx - 0.5))
+    here = sum(0 <= i <= grid.ny - 1 and 0 <= j <= grid.nx - 1 for _, i, j in rows)
     # 2. what the UKV says: the rain of its last four runs, its lightning, and the state of the air
-    uk = UKVRain(init, grid, LEADS)
+    uk = UKVRain(init, grid, LEADS, margin=MARGIN)
     env = UKVEnvironment(init)
     # 3. how the rain moves, and how each UKV run has to be moved to lie on it
-    F = E3.Forecast(past, uk.runs, dx_km=grid.dx / 1000)
+    F = E4.Forecast(past, uk.runs, dx_km=grid.dx / 1000, margin=MARGIN, seed=int(f'{init:%Y%m%d}'))
+    past = [F.cut(p) for p in past]                                       # what follows is about the map itself
     strikes = C.Strikes(rows, F, grid.dx / 1000)
     speed = float(np.hypot(F.dy, F.dx_).mean() * grid.dx / 900)
     where = lambda i, j: to_ll.transform(grid.x0 + (j + 0.5) * grid.dx, grid.y0 + (i + 0.5) * grid.dx)
     tracks = storms.follow(F, past, rows, where, grid.dx / 1000)
-    log(f"hyper {rid}: {len(uk.runs)} UKV runs, likeness to the radar {[f'{a:.2f}>{b:.2f}' for a, b in F.skill]}; {len(rows)} strikes, {len(tracks)} storms ({time.time() - t0:.0f} s)")
+    log(f"hyper {rid}: {len(uk.runs)} UKV runs, likeness to the radar {[f'{a:.2f}>{b:.2f}' for a, b in F.skill]}; {here} strikes, {len(tracks)} storms ({time.time() - t0:.0f} s)")
     analysis = {
         'version': ANALYSIS_VERSION, 'radar_times': [t.isoformat() for t, p in zip(times, past) if np.isfinite(p).any()],
         'radar_age_min': round((at - init).total_seconds() / 60, 1), 'radar_coverage': round(coverage, 3), 'mean_motion_ms': round(speed, 1),
         'ukv_runs': [{'cycle': c.isoformat(), 'like_radar_before': round(a, 3), 'like_radar_after': round(b, 3)} for c, (a, b) in zip((uk.cycles[k] for k in F.kept), F.skill)],
-        'ukv_files_missing': uk.missing, 'lightning_feed': 'ok' if lt_ok else 'unavailable', 'lightning_strikes_60min': len(rows), 'lightning_last_update': lt_update,
+        'ukv_files_missing': uk.missing, 'lightning_feed': 'ok' if lt_ok else 'unavailable', 'lightning_strikes_60min': here, 'lightning_networks': network, 'lightning_last_update': lt_update,
     }
-    fit = C.spec()
+    fit, numbers = C.spec(), N3.combine_spec()['seen']
     manifest = {
         'name': HYPER['name'], 'engine_version': HYPER_ENGINE_VERSION, 'analysis_version': ANALYSIS_VERSION,
         'init_utc': init.isoformat(), 'init_local': init.astimezone(ZoneInfo('Europe/London')).strftime('%Y-%m-%d %H:%M %Z'),
         'grid': grid.meta(), 'resolution_m': grid.dx, 'horizon_h': 24, 'step_min': 15, 'reel': reel.meta(*grid.shape),
-        'inputs': {'radar': 's3://met-office-radar-obs-data (observations, 7 composites over 90 min)', 'lightning': 'Met Office LEELA (observations)',
+        'inputs': {'radar': 's3://met-office-radar-obs-data (observations, 7 composites over 90 min)', 'lightning': f'{network or "none"} (observations)',
                    'ukv': 'the last four UKV runs (s3://met-office-atmospheric-model-data/uk-deterministic-2km): rain and lightning; the newest through TCM V5: the state of the air'},
         'nwp_inputs': ['ukv'] if uk.runs or env.run else [], 'ukv_cycle_utc': env.run.isoformat() if env.run else None, 'analysis': analysis, 'unavailable': UNAVAILABLE,
-        'calibration': f"the chances of rain and lightning are fitted on {fit['cases']['rain']} rainy and {fit['cases']['storms']} stormy situations since 2025 (radar and the Met Office lightning network)",
+        'calibration': f"the chances of rain and of lightning close by are fitted on {fit['cases']['rain']} rainy and {fit['cases']['storms']} stormy situations since 2025 (radar and both lightning networks); the chance of a storm is TCM NOVA's",
         'events': C.EVENTS, 'storms': tracks,
-        'method': ('TCM Hyper-Short 3. The newest radar picture is carried along the motion of the last hour. The last four UKV runs are moved to where the '
-                   'radar shows their rain to be and take over piece by piece, small showers first and wide bands last, with weights fitted on past rain; the '
-                   'amounts keep the rates of the radar and the UKV. The chances are logistic equations on how much of the ground around a place has rain or '
-                   'lightning in the radar, the strikes of the last hour and each UKV run. After two to four hours the chance of a storm is TCM NOVA 3\'s on '
-                   'the latest UKV. Hail, wind and tornado: how likely a storm there would bring them (TCM V5 on the latest UKV), times the chance of a storm. No other model.'),
-        'skill_horizon': f"radar and UKV weigh the same for a band 25-50 km wide after about {F.handover():.1f} h",
+        'chance': {'km': CH.KM, 'near_km': C.EVENTS['p_lightning']['km'], 'near_minutes': C.EVENTS['p_lightning']['min'], 'minutes': CH.MINUTES, 'day': N3.combine_spec().get('day'),
+                   'means': 'The chance of lightning within 40 km (25 miles) of a place in the three hours round the time of the map. "Lightning": within 10 km and a quarter of an hour of that time. Only what is still to come when the run is made counts.'},
+        'method': ('TCM Hyper-Short 4. The newest radar picture is carried along the motion of the last hour and a half. The newest UKV run is moved to where the '
+                   'radar shows its rain to be, and takes over shower by shower between one and four hours ahead, and wide rain in pieces; near the limit of the '
+                   'radar\'s sight, where it misses most of the rain, the UKV fills in from the start. The amounts keep the rates of the two. The chances of rain and '
+                   'of lightning close by are logistic equations on how much of the ground around a place has rain or lightning in the radar, the strikes of the last hour '
+                   'and the last four UKV runs. The chance of a storm is TCM NOVA\'s on the latest UKV, with the strikes already seen carried on with the rain. '
+                   'Hail, wind and tornado: how likely a storm there would bring them (TCM V5 on the latest UKV), times the chance of a storm. No other model.'),
+        'skill_horizon': f"as much of the rain is the UKV's as the radar's after about {F.handover():.1f} h",
     }
     writer = store.RunWriter('hyper', init, manifest)
     store.set_status('hyper', state='running', run_id=rid)
     acc, before, snow_max = np.zeros(grid.shape, np.float32), None, 0.0
     ms = grid.dx / 900                                                    # cells a quarter of an hour -> m/s
     valid = [init + timedelta(minutes=m) for m in LEADS]
-    rain, d = F.rain(0, detail=True)
+    pool = cf.ThreadPoolExecutor(3)                                       # the rain of several times side by side: none waits for another
+    made = pool.map(lambda lead: one(F, lead), LEADS)
+    rain, d = next(made)
     first, whole = (F.dy, F.dx_), True
     for n, (lead, vt) in enumerate(zip(LEADS, valid)):
         air = lead in AIR
         if n + 1 < len(LEADS):
-            nxt, d_nxt = F.rain(LEADS[n + 1], detail=True)
+            nxt, d_nxt = next(made)
             whole = d_nxt['radar'] is not None or bool(d_nxt['runs'])     # neither radar nor UKV: the forecast ends here
             q = (LEADS[n + 1] - lead) / 15
-            f = E3.fit_shift([rain], [nxt], levels=(32, 16, 8), win_km=(160, 90, 60), iters=(4, 4, 3), reg=0.05, first=(first[0] * q, first[1] * q), dx_km=grid.dx / 1000)
+            f = E4.fit_shift([rain], [nxt], levels=(32, 16, 8), win_km=(160, 90, 60), iters=(4, 4, 3), reg=0.05, first=(first[0] * q, first[1] * q), dx_km=grid.dx / 1000)
             flow = (f[0] / q, f[1] / q)
         E = env.at(vt, None if air else ('t2', 'td2', 'mu_cape', 'ukv_p_thunder', 'ukv_p_hail_any', *('given_' + k for k in GIVEN)))
         snow = how_much_snow(E, uk.snow.get(lead), grid)
         snow_max = max(snow_max, float(np.percentile(snow[rain >= 0.1], 99)) if (rain >= 0.1).any() else 0.0)
         hour = (vt - init.replace(minute=0, second=0, microsecond=0)).total_seconds() / 3600
-        out = {'precip': rain, 'p_rain': C.chance('p_rain', C.rain_inputs(d, rain, C.EVENTS['p_rain']['mmh']), lead),
-               'p_heavy_rain': C.chance('p_heavy_rain', C.rain_inputs(d, rain, C.EVENTS['p_heavy_rain']['mmh']), lead)}
-        x = C.thunder_inputs(F, d, lead, strikes, uk, hour) if lead < TO_UKV[1] else None
-        for name in ('p_thunder', 'p_lightning'):
-            own = C.chance(name, x, lead) if x is not None else None
-            ukv = C.ukv_chance(name, E['ukv_p_thunder'], lead) if E and 'ukv_p_thunder' in E else None
-            out[name] = C.hand_over(own, ukv, lead, TO_UKV) if own is not None or ukv is not None else np.zeros(grid.shape, np.float32)
-        out['p_thunder'], used = calibrate_field(out['p_thunder'], lead / 60, 'hyper_p_thunder')       # the nightly learning's curve, once there is one
+        out = {'precip': rain, 'p_rain': d['p_rain'], 'p_heavy_rain': d['p_heavy_rain']}
+        nova = E['ukv_p_thunder'] if E and 'ukv_p_thunder' in E else np.full(grid.shape, UNKNOWN)
+        out['p_thunder'] = C.storm(nova, heard, init, lead, F, grid, numbers)
+        x = C.thunder_inputs(F, d, lead, strikes, uk, hour, nova) if lead < TO_UKV[1] else None
+        near = C.hand_over(C.chance('p_lightning', x, lead) if x is not None else None, C.close_by(out['p_thunder']), lead, TO_UKV)
+        out['p_lightning'] = np.minimum(near, out['p_thunder'])
         if E and 'given_p_hail' in E:                                     # a storm's own dangers: the chance of one, times how many bring it in such air
             out.update({k: out['p_thunder'] * E['given_' + k] for k in GIVEN if k != 'p_hail_any'})
             out['p_severe'] = DG.severe(out).astype(np.float32)
@@ -191,7 +214,7 @@ def run(at=None):
                        'negative_precip': int((rain < 0).sum()), 'nan_frac_core': float(np.isnan(rain).mean())},
             'env_lead': min(AIR, key=lambda a: abs(a - lead)), 'confidence': F.trust(lead),
             'neighbourhood_km': C.EVENTS['p_thunder']['km'], 'window_min': C.EVENTS['p_thunder']['min'], 'nowcast_weight': round(d['share'], 3),
-            'ukv_runs': len(d['runs']), 'ukv_environment': bool(E), 'calibrated': 'fitted to radar and lightning' + (', then the nightly curve' if used else '')})
+            'ukv_runs': len(d['runs']), 'ukv_environment': bool(E), 'calibrated': 'fitted to radar and lightning'})
         writer.packed(lead, 'reel', reel.pack(rain, snow, flow[1] * ms, flow[0] * ms), 'reel')
         if n == 0:                                                       # the radar before it, in the first frame's folder
             seen = []
@@ -204,6 +227,7 @@ def run(at=None):
         if n + 1 < len(LEADS):
             rain, d, first = nxt, d_nxt, flow
         if not whole:
+            pool.shutdown(cancel_futures=True)
             log(f'hyper: no UKV rain after T+{lead / 60:.2f} h, the forecast ends there')
             writer.manifest['horizon_h'] = lead // 60
             break

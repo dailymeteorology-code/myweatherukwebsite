@@ -2,11 +2,18 @@
 
 The models do not know which showers are sparking now. The strikes of the last three hours do: carried on with the wind they say a good
 deal about the next hour and a half, and something about the hours from there to four and a half hours on. After that they added
-nothing on the archived runs, so the later maps go without. On 90 runs, each week judged by numbers fitted without it, log skill rose
-from 0.35 to 0.65 for a run's own time (half of which is past by then) and from 0.30 to 0.34 three hours on.
+nothing on the archived runs, so the later maps go without. Over the first twelve hours of 90 archived runs, hour by hour (1,050 times, 465
+of them with strikes to go by), each week judged by numbers fitted without it, log skill rose from 0.35 to 0.46 for the hour and a half to
+come and from 0.36 to 0.39 for the three hours after that.
 
-For the run's own time the map also counts what has come: its three hours began an hour and a half before the run. A lone strike there
-counts for 39 %, not for certain, since one now and then is a stray fix; four of them for 86 %.
+A storm that is sparking where no lightning was expected counts for more than one where it was: of the places within a dozen km of a
+strike in the last hour, 18 in 100 had more within 40 km in the next hour and a half even where the forecast had said less than 1 %.
+
+Only what is still to come counts. The three hours round a run's own time began an hour and a half before it, and for part of 23 December
+2026 a strike in that hour and a half stood as a near-certain disc 80 km across on the first map, and so on its whole day: large patches
+of high risk where the lightning was already over. A strike seen is a reason to expect more, and no longer a forecast of itself.
+
+Hyper-Short, which starts again every quarter of an hour, uses the same numbers for all its times up to four and a half hours: `numbers`.
 
 Where the strikes cannot be had, or a network was silent, nothing is held back on their account. All numbers are in nova3_combine.json,
 `seen`, from fit3/within40.py.
@@ -27,6 +34,7 @@ CELL = 8.0                                                # km: the lattice the 
 PAD = 40                                                  # of its cells round the map, for what is still on its way in
 HOURS = 3
 LEADS = (0, 3)
+COEF = ('const', 'p', 'fresh', 'near', 'wide', 'low_near', 'low_wide', 'top')
 NETWORKS = {'uk': ('metoffice', 'blitzortung'), 'europe': ('blitzortung',)}
 
 
@@ -51,10 +59,11 @@ def silent(region='uk'):
     return [n for n in NETWORKS[region] if f.get(n, {}).get('status') != 'live']
 
 
-def before(init, region='uk'):
-    """The strikes of the three hours before a run: {'strikes', 'whole': no network was silent}, or None."""
+def before(init, region='uk', extra_min=0):
+    """The strikes of the three hours before a run (and, with `extra_min`, of the minutes after it that have passed by now):
+    {'strikes', 'whole': no network was silent}, or None."""
     try:
-        s = site_strikes(init - timedelta(hours=HOURS), init, region)
+        s = site_strikes(init - timedelta(hours=HOURS), init + timedelta(minutes=extra_min), region)
         now = datetime.now(timezone.utc)
         off = silent(region) if now - init < timedelta(hours=3) else []           # of an older run the record is what it is
     except Exception as e:
@@ -62,64 +71,76 @@ def before(init, region='uk'):
         return None
     if off:
         log(f'  not heard at the moment: {", ".join(off)}')
-    return {'strikes': s[s[:, 0] < init.timestamp()], 'whole': not off}
+    return {'strikes': s[s[:, 0] < init.timestamp() + 60 * extra_min], 'whole': not off}
 
 
-def _disc(full, none):
-    """A soft-edged disc on the lattice: 1 up to `full` km from its middle, 0 from `none` km."""
-    n = int(none // CELL) + 1
-    y, x = np.mgrid[-n:n + 1, -n:n + 1]
-    return np.clip((none - np.hypot(y, x) * CELL) / (none - full), 0, 1)
+def numbers(spec, minutes):
+    """The numbers for a map `minutes` after a start: those of T+0 and T+3 h by where the middle of what is still to come of its three
+    hours lies, and nothing any more by four and a half hours. The constant also counts how much of the three hours that is: T+0's was
+    fitted to the hour and a half still to come, half of the three."""
+    past = max(0, 90 - minutes)
+    mid = (max(0, minutes - 90) + minutes + 90) / 2
+    a, b = spec['maps']['0'], spec['maps']['3']
+    u, v = (float(np.clip(x, 0, 1)) for x in ((mid / 60 - a['carry_h']) / (b['carry_h'] - a['carry_h']), (mid - 60 * b['carry_h']) / 90))
+    k = {n: (a[n] * (1 - u) + b[n] * u) * (1 - v) + v * (n in ('p', 'top')) for n in COEF}
+    k['const'] += (np.log(2) * (1 - u) + np.log((180 - past) / 180)) * (1 - v)
+    return {**k, 'carry_h': mid / 60}
 
 
-def maps(st, init, lead_h, grid, u, v, spec):
-    """What the strikes say on the map of T+lead: {'near', 'wide': how much of the ground about has lightning once they are carried
-    there; 'past40', 'past10': how many came within 40 and 10 km in the hour and a half before the run (T+0 only)}. u, v: m/s."""
-    k = spec['maps'][str(int(lead_h))]
+def signs(count, spec):
+    """What is made of the strikes: count(j), for each of the spans of age in `ages_min`, the cells (CELL km) that have had lightning.
+    -> {'fresh', 'near', 'wide'}: how many such cells lie about, in all and in the last quarter of an hour, on a log scale."""
+    c = [np.minimum(count(j), 1) for j in range(len(spec['ages_min']))]
+    about = lambda a, km: ndimage.gaussian_filter(a, km / CELL, mode='constant', truncate=3.0) * np.float32(2 * np.pi * (km / CELL) ** 2)        # noqa: E731
+    lg = lambda a: np.log1p(np.maximum(a, 0) / spec['eps']).astype(np.float32)                                                                 # noqa: E731
+    every, (close, far) = sum(np.float32(w) * a for w, a in zip(spec['weights'], c)), spec['spread_km']
+    return {'fresh': lg(about(c[0], close)), 'near': lg(about(every, close)), 'wide': lg(about(every, far))}
+
+
+def logit_of(x, M, k, spec):
+    """The equation: x, the logit of the chance without the strikes; M, `signs` on the same places."""
+    low = np.clip((spec['low']['from'] - x) / spec['low']['over'], 0, 1)                 # lightning that was not expected counts for more
+    z = k['const'] + k['p'] * x + k['fresh'] * M['fresh'] + (k['near'] + k['low_near'] * low) * M['near'] + (k['wide'] + k['low_wide'] * low) * M['wide']
+    t = spec['top_from']
+    return np.where(z > t, t + k['top'] * (z - t), z)
+
+
+def maps(st, init, lead_h, grid, u, v, spec, by=None):
+    """What the strikes say on the map of T+lead, carried there: `signs`. u, v: m/s. by: its numbers, from `numbers`, where it is not one
+    of the Main Run's."""
+    k = by or spec['maps'][str(int(lead_h))]
     to = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True)
     ny, nx = (int(np.ceil(n * grid.dx / 1000 / CELL)) + 2 * PAD for n in grid.shape)
     age, la, lo = init.timestamp() - st[:, 0], st[:, 1], st[:, 2]
     x, y = to.transform(lo, la)
 
-    def cells(x, y, m, count=False):
+    def cells(x, y, m):
         g = np.zeros((ny, nx), np.float32)
         i, j = np.floor((y[m] - grid.y0) / 1000 / CELL).astype(int) + PAD, np.floor((x[m] - grid.x0) / 1000 / CELL).astype(int) + PAD
         ok = (i >= 0) & (j >= 0) & (i < ny) & (j < nx)
-        np.add.at(g, (i[ok], j[ok]), 1)
-        return g if count else np.minimum(g, 1)
+        g[i[ok], j[ok]] = 1
+        return g
     at = np.meshgrid((np.arange(grid.shape[0]) + .5) * grid.dx / 1000 / CELL - .5 + PAD, (np.arange(grid.shape[1]) + .5) * grid.dx / 1000 / CELL - .5 + PAD, indexing='ij')
     fine = lambda a: ndimage.map_coordinates(a, at, order=1, mode='nearest').astype(np.float32)        # noqa: E731
     i, j = (np.clip(np.floor((c - c0) / grid.dx).astype(int), 0, n - 1) for c, c0, n in ((y, grid.y0, grid.shape[0]), (x, grid.x0, grid.shape[1])))
     dt = age + 3600 * k['carry_h']
     x2, y2 = to.transform(lo + np.nan_to_num(u[i, j]) * dt / (111195 * np.cos(np.radians(la))), la + np.nan_to_num(v[i, j]) * dt / 111195)
-    c = np.minimum(sum(w * cells(x2, y2, (age > 3600 * h) & (age <= 3600 * (h + 1))) for h, w in enumerate(spec['hours'])), 1)
-    out = {n: fine(ndimage.gaussian_filter(c, km / CELL, mode='constant')) for n, km in zip(('near', 'wide'), spec['spread_km'])}
-    if lead_h == 0:
-        m = age <= 60 * spec['past']['minutes']
-        n = cells(x, y, m, count=True)
-        out.update(past40=fine(ndimage.convolve(n, _disc(34, 46), mode='constant')), past10=fine(ndimage.convolve(n, _disc(6, 14), mode='constant')))
-    return out
+    ages = [-1e9] + [60 * m for m in spec['ages_min']]
+    return {n: fine(a) for n, a in signs(lambda q: cells(x2, y2, (age > ages[q]) & (age <= ages[q + 1])), spec).items()}
 
 
-def chance(st, init, lead_h, grid, u, v, spec, near_of):
+def chance(st, init, lead_h, grid, u, v, spec, near_of, by=None):
     """-> f(p): the chance within 40 km (and the one within 10) once the strikes seen are counted, from the equation's own p; or None where
-    they have no say. near_of: turns a chance within 40 km into one within 10."""
-    if st is None or not spec or str(int(lead_h)) not in spec['maps']:
+    they have no say. near_of: turns a chance within 40 km into one within 10. by: see `maps`."""
+    if st is None or not spec or not (by or str(int(lead_h)) in spec['maps']):
         return None
-    M, k = maps(st['strikes'], init, lead_h, grid, u, v, spec), spec['maps'][str(int(lead_h))]
-    z0 = k['const'] + sum(k[n] * np.log1p(M[n] / e) for n, e in zip(('near', 'wide'), spec['eps']))
-    top = spec['top']
+    M, k = maps(st['strikes'], init, lead_h, grid, u, v, spec, by), by or spec['maps'][str(int(lead_h))]
 
     def f(p):
         q = np.clip(np.nan_to_num(p), 1e-6, 1 - 1e-6)
-        z = z0 + k['p'] * np.log(q / (1 - q))
-        z = np.where(z > top['from'], top['from'] + top['slope'] * (z - top['from']), z)
-        q = 1 / (1 + np.exp(-np.clip(z, -30, 30)))
+        q = 1 / (1 + np.exp(-np.clip(logit_of(np.log(q / (1 - q)), M, k, spec), -30, 30)))
         if not st['whole']:                               # what a silent network did not hear is no sign of quiet
             q = np.maximum(q, np.nan_to_num(p))
-        q, r = np.where(np.nan_to_num(p) > 0, q, 0), near_of(q)
-        if 'past40' in M:
-            a = spec['past']['per_strike']
-            q, r = (1 - (1 - c) * np.exp(-a * M[n]) for c, n in ((q, 'past40'), (r, 'past10')))
-        return np.asarray(q, np.float32), np.minimum(r, q).astype(np.float32)
+        q = np.where(np.nan_to_num(p) > 0, q, 0)
+        return np.asarray(q, np.float32), np.minimum(near_of(q), q).astype(np.float32)
     return f

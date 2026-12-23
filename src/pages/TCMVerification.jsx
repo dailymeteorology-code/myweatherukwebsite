@@ -5,7 +5,8 @@
    any other Main Run that covered the day can be picked instead. server/tcmArchive/verify.js works
    out, per risk level, the area it covered, the strikes that fell inside it and how much of it saw
    lightning near by. What a run's day map says, and so what it is checked against, changed on 23
-   December 2026: a result carries its `field`, `near_km` and which strikes counted (`strikes.net`). */
+   December 2026: a result carries its `field`, `near_km`, which strikes counted (`strikes.net`), and
+   whether its levels are the risk's (`risk`) or those of the older chance of lightning within 10 km. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Target, Zap, ChevronLeft, ChevronRight, Loader2, CloudLightning, Info } from 'lucide-react';
@@ -13,17 +14,20 @@ import { useTheme } from '@/components/ThemeContext';
 import VfPage, { Stat } from '@/components/verification/VfPage';
 import VfMap, { strikeColour } from '@/components/verification/VfMap';
 import { loadLand, mercator, traceRings } from '@/components/verification/landOutline';
-import {
-  archiveJson, fetchField, renderField, valueAt, FIELDS, LEVELS, levelOf, levelColour, fetchStrikes,
-  london, hhmm, dayShort, dayLong, MAP_BOUNDS,
-} from '@/components/verification/novaMaps';
+import { archiveJson, checkedLook, fetchField, valueAt, LEVEL, levelColour, fetchStrikes, london, hhmm, dayShort, dayLong } from '@/components/verification/novaMaps';
+import { useMapStyle } from '@/components/tcm/novaShell';
+import { STYLES, boxAt, paint, ready } from '@/lib/outlookPaint';
+import { AREAS } from '@/lib/stormArea';
+import { levelOfRisk } from '@/lib/stormRisk';
 
-/* results kept from before 23 December 2026 have no field: they are of the 10 km chance */
-const fieldOf = (v) => v?.field || 'p_lightning';
+/* the map a result was worked out from: the risk, or for a run from before 23 December 2026 its chance of lightning within 10 km */
+const mapOf = (v) => (v.risk ? 'risk' : v.field || 'p_lightning');
+const dayMap = (v) => fetchField({ run_id: v.run.run_id, product: 'main', archive: true, grid: v.run.grid, fields: { risk: v.risk } }, mapOf(v), { day: v.date });
 const netOf = (v) => v?.strikes?.net || 'mo';
 const near = (km) => (km === 40 ? '25 miles' : `${km} km`);
-const BOX = { west: MAP_BOUNDS[0][1], east: MAP_BOUNDS[1][1], north: MAP_BOUNDS[1][0], south: MAP_BOUNDS[0][0] };
-const TW = 228, TH = 300;
+/* a day's small map */
+const [[south, west], [north, east]] = AREAS.uk.box, BOX = { west, east, north, south };
+const TW = 228, { at: THUMB, h: TH } = boxAt(AREAS.uk.box, TW);
 
 const CSS = `
 .tv-detail { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 16px; padding: 14px; }
@@ -47,6 +51,7 @@ const CSS = `
 .tv-card b { font-size: 14px; }
 .tv-card small { font-size: 12px; color: var(--ad-text-dim); }
 .tv-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tv-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; flex: none; }
 .tv-split { display: flex; height: 6px; border-radius: 4px; overflow: hidden; background: var(--ad-surface2); }
 .tv-split i { display: block; height: 100%; }
 @media (max-width: 1050px) { .tv-detail { grid-template-columns: minmax(0, 1fr); } }
@@ -63,7 +68,7 @@ function summary(v) {
   if (!v.strikes.data) return <>There is no lightning record for this day, so it cannot be checked.</>;
   if (!n) {
     return ts.area_km2
-      ? <>No lightning was recorded on the map. The outlook had <b>{km2(ts.area_km2)}</b> at General thunder or above{mr.area_km2 ? <>, <b>{km2(mr.area_km2)}</b> of it Marginal or higher</> : null}: a false alarm.</>
+      ? <>No lightning was recorded on the map. The outlook had <b>{km2(ts.area_km2)}</b> at Low or above{mr.area_km2 ? <>, <b>{km2(mr.area_km2)}</b> of it Marginal or higher</> : null}: a false alarm.</>
       : <>No lightning was recorded and the outlook had no risk area: a quiet day called right.</>;
   }
   return (
@@ -89,7 +94,7 @@ function Thumb({ v, dark }) {
     let alive = true;
     Promise.all([
       loadLand(),
-      fetchField(`/api/tcm-archive/main/runs/${v.run.run_id}/day/${v.date}/${fieldOf(v)}`),
+      dayMap(v),
       v.strikes.on_grid ? fetchStrikes(v.date, undefined, netOf(v)) : Promise.resolve({ strikes: [] }),
     ]).then(([land, data, s]) => {
       if (!alive || !ref.current) return;
@@ -100,7 +105,7 @@ function Thumb({ v, dark }) {
       ctx.fillStyle = dark ? '#1b2637' : '#ffffff';
       traceRings(ctx, land.context, P, 0.8); ctx.fill();
       traceRings(ctx, land.counties, P, 0.8); ctx.fill();
-      ctx.drawImage(renderField(data, v.run.grid, FIELDS[fieldOf(v)], { w: TW, h: TH, levels: true }), 0, 0);
+      ctx.drawImage(paint(ready(data, v.run.grid, checkedLook(v), { style: 'outlook' }), THUMB, TW, TH, { line: 1.1 }), 0, 0);
       ctx.strokeStyle = dark ? 'rgba(226,232,240,.35)' : 'rgba(15,23,42,.3)';
       ctx.lineWidth = 0.5;
       traceRings(ctx, land.counties, P, 0.8); ctx.stroke();
@@ -120,18 +125,18 @@ function DayCard({ v, on, onPick, dark }) {
   if (v.pending) {
     return <div className="tv-card"><div className="vf-skel" style={{ aspectRatio: `${TW} / ${TH}`, borderRadius: 0 }} /><div><b>{dayShort(v.date)}</b><small>Being worked out…</small></div></div>;
   }
-  const L = levelOf(v.peak.p), n = v.strikes.on_grid;
+  const L = LEVEL[v.peak.level], n = v.strikes.on_grid;
   const mr = v.levels[1].strikes, ts = v.levels[0].strikes;
   return (
     <button type="button" className={`tv-card${on ? ' on' : ''}`} onClick={onPick}>
       <Thumb v={v} dark={dark} />
       <div>
-        <div className="tv-row"><b>{dayShort(v.date)}</b><span style={{ flex: 1 }} /><span className="vf-chip" style={{ '--k': L ? levelColour(L) : undefined }}>{L ? L.key : 'No risk'}</span></div>
+        <div className="tv-row"><b>{dayShort(v.date)}</b><span style={{ flex: 1 }} /><span className="vf-chip"><i className="tv-dot" style={{ background: levelColour(L, L ? 1 : 0.4) }} />{L ? L.word : 'No risk'}</span></div>
         <small><Zap style={{ width: 12, height: 12, verticalAlign: -2, color: '#facc15' }} /> {v.strikes.data ? `${n.toLocaleString()} strike${n === 1 ? '' : 's'}` : 'no lightning record'}{n ? ` · ${pct(v.levels[1].strikes_frac)} inside Marginal+` : ''}</small>
         {n > 0 && (
-          <div className="tv-split" title="Strikes inside Marginal or higher · inside General thunder only · outside the outlook">
-            <i style={{ width: `${(mr / n) * 100}%`, background: levelColour(LEVELS[1]) }} />
-            <i style={{ width: `${((ts - mr) / n) * 100}%`, background: levelColour(LEVELS[0]) }} />
+          <div className="tv-split" title="Strikes inside Marginal or higher · inside Low only · outside the outlook">
+            <i style={{ width: `${(mr / n) * 100}%`, background: LEVEL.MRGL.colour }} />
+            <i style={{ width: `${((ts - mr) / n) * 100}%`, background: LEVEL.TSTM.colour }} />
           </div>
         )}
       </div>
@@ -145,7 +150,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
   const [data, setData] = useState(null);
   const [strikes, setStrikes] = useState(null);
   const [show, setShow] = useState(true);
-  const [levels, setLevels] = useState(true);
+  const [style, setStyle] = useMapStyle();
   const [hover, setHover] = useState(null);
 
   useEffect(() => {
@@ -157,7 +162,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
   useEffect(() => {
     if (!v) return undefined;
     let alive = true;
-    fetchField(`/api/tcm-archive/main/runs/${v.run.run_id}/day/${date}/${fieldOf(v)}`)
+    dayMap(v)
       .then((d) => { if (alive) setData(d); }).catch(() => { if (alive) setErr('The forecast map could not be loaded.'); });
     return () => { alive = false; };
   }, [v, date]);
@@ -171,15 +176,15 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
   }, [date, net]);
 
   const grid = v?.run.grid;
-  const canvas = useMemo(() => (data && grid ? renderField(data, grid, FIELDS[fieldOf(v)], { levels }) : null), [data, grid, levels, v]);
+  const field = useMemo(() => (data && grid ? ready(data, grid, checkedLook(v), { style }) : null), [data, grid, style, v]);
   const read = hover && data && grid ? valueAt(data, grid, hover[0], hover[1]) : null;
-  const L = v ? levelOf(v.peak.p) : null;
+  const L = v ? LEVEL[v.peak.level] : null, levelAt = (x) => (v.risk ? levelOfRisk(x) : LEVEL[[...v.levels].reverse().find((l) => x >= l.p)?.key]);
 
   return (
     <section className="vf-glass vf-card">
       <div className="vf-head"><CloudLightning />
         <h2>{dayLong(date)}</h2>
-        {L && <span className="vf-chip" style={{ '--k': levelColour(L) }}>Peak {L.key} · {pct(v.peak.p)}</span>}
+        {v && <span className="vf-chip"><i className="tv-dot" style={{ background: levelColour(L, L ? 1 : 0.4) }} />{L ? `${L.word} risk` : 'No risk'}</span>}
         <span className="vf-sp" />
         <button type="button" className="vf-btn is-icon" disabled={!prev} onClick={() => go(prev)} aria-label="Day before"><ChevronLeft /></button>
         <button type="button" className="vf-btn is-icon" disabled={!next} onClick={() => go(next)} aria-label="Day after"><ChevronRight /></button>
@@ -188,9 +193,9 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
       {!err && (
         <div className="tv-detail">
           <div style={{ position: 'relative', minWidth: 0 }}>
-            <VfMap dark={dark} overlay={canvas} strikes={show ? strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(70vh, 660px)" />
-            {hover && read != null && <div className="vf-read">Chance of lightning: <b>{pct(read)}</b>{levelOf(read) ? ` · ${levelOf(read).key}` : ''}</div>}
-            {(!canvas || strikes === null) && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
+            <VfMap dark={dark} field={field} strikes={show ? strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(70vh, 660px)" />
+            {hover && read != null && <div className="vf-read"><b>{levelAt(read) ? `${levelAt(read).word} risk` : 'No risk'}</b>{v.risk ? '' : ` · chance of lightning ${pct(read)}`}</div>}
+            {(!field || strikes === null) && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
           </div>
           <div className="tv-side">
             <div>
@@ -202,9 +207,8 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
               </select>
             </div>
             <div className="tv-row">
-              <div className="vf-seg">
-                <button type="button" className={levels ? 'on' : ''} onClick={() => setLevels(true)}>Risk levels</button>
-                <button type="button" className={!levels ? 'on' : ''} onClick={() => setLevels(false)}>Shades</button>
+              <div className="vf-seg" role="radiogroup" aria-label="Style">
+                {STYLES.map((s) => <button key={s.id} type="button" role="radio" aria-checked={style === s.id} title={s.note} className={style === s.id ? 'on' : ''} onClick={() => setStyle(s.id)}>{s.name}</button>)}
               </div>
               <button type="button" className={`vf-btn${show ? ' is-on' : ''}`} style={{ '--c': '#facc15' }} onClick={() => setShow((s) => !s)} aria-pressed={show}><Zap />Strikes{strikes ? ` · ${strikes.length.toLocaleString()}` : ''}</button>
             </div>
@@ -220,13 +224,13 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
                   <thead><tr><th>Level</th><th>Area</th><th>Strikes inside</th><th>Saw lightning</th></tr></thead>
                   <tbody>
                     {v.levels.map((x) => {
-                      const Lx = LEVELS.find((y) => y.key === x.key);
+                      const Lx = LEVEL[x.key];
                       return (
                         <tr key={x.key}>
-                          <td><span className="vf-chip" style={{ '--k': levelColour(Lx) }}>{x.key}</span></td>
+                          <td><span className="vf-chip"><i className="tv-dot" style={{ background: Lx.colour }} />{Lx.word}</span></td>
                           <td>{x.area_km2 ? km2(x.area_km2) : '—'}</td>
-                          <td>{x.strikes.toLocaleString()}<small>{pct(x.strikes_frac)}</small><div className="tv-bar" style={{ '--k': levelColour(Lx) }}><i style={{ width: `${(x.strikes_frac || 0) * 100}%` }} /></div></td>
-                          <td>{x.area_km2 ? pct(x.lit_frac) : '—'}<div className="tv-bar" style={{ '--k': levelColour(Lx) }}><i style={{ width: `${(x.lit_frac || 0) * 100}%` }} /></div></td>
+                          <td>{x.strikes.toLocaleString()}<small>{pct(x.strikes_frac)}</small><div className="tv-bar" style={{ '--k': Lx.colour }}><i style={{ width: `${(x.strikes_frac || 0) * 100}%` }} /></div></td>
+                          <td>{x.area_km2 ? pct(x.lit_frac) : '—'}<div className="tv-bar" style={{ '--k': Lx.colour }}><i style={{ width: `${(x.lit_frac || 0) * 100}%` }} /></div></td>
                         </tr>
                       );
                     })}
@@ -234,7 +238,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
                 </table>
                 <p className="vf-note" style={{ margin: 0 }}>
                   <Info style={{ width: 13, height: 13, verticalAlign: -2 }} /> The map is from the run made {runName(v.run)}, {v.same_day ? 'on the day itself' : `${v.run.lead_h} hours before the day began`}:
-                  {' '}{fieldOf(v) === 'p_thunder' ? 'the chance of lightning within 25 miles at any time of the day.' : 'the chance of lightning within 10 km, the highest each place reached in any three hours of the day (the way maps were made until 23 December 2026).'} <b>Strikes inside</b> is how much of the day’s lightning each level caught;
+                  {' '}{v.risk ? 'the risk at any time of the day, from the chances of lightning and of severe storms within 25 miles.' : 'the chance of lightning within 10 km, the highest each place reached in any three hours of the day (the way maps were made until 23 December 2026).'} {v.strikes.from_utc ? `Only lightning after ${hhmm(v.strikes.from_utc)} counts, when the run was made. ` : ''}<b>Strikes inside</b> is how much of the day’s lightning each level caught;
                   <b> saw lightning</b> is how much of the level had a strike within {near(v.near_km)}. {v.final ? '' : 'The day’s lightning is still settling, so these can change for a few hours.'}
                 </p>
               </>
@@ -287,7 +291,7 @@ export default function TCMVerification() {
       <Stat label="Days checked" value={totals.days} note={`${totals.lit} with lightning`} />
       <Stat label="Strikes" value={totals.n.toLocaleString()} note="in the forecast area" />
       <Stat label="Inside Marginal+" value={pct(totals.mr)} note="of all the strikes" />
-      <Stat label="Inside any risk" value={pct(totals.ts)} note="General thunder or above" />
+      <Stat label="Inside any risk" value={pct(totals.ts)} note="Low or above" />
     </div>
   );
 

@@ -13,7 +13,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CloudLightning, Zap, CloudRain, History, ShieldAlert } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { hhmm, thunderOver, thunderRisk } from '@/lib/ukvLocation';
+import { hhmm, thunderOver, thunderRisk, worthSaying } from '@/lib/ukvLocation';
 import { lightningNear, stormNear, aiwCheck, runChanges, lightningSummary, stormType, hailSize, changeWords, dir8, when } from '@/lib/location/storm';
 
 /* a feed, read now and every minute while the page is in view; a failed read keeps the last answer */
@@ -79,7 +79,7 @@ export function StormWatch({ model }) {
   }, [model]);
   const shear = storm?.env?.shear0_6kmKmh ?? null;
   const cape = env.peak?.cape ?? storm?.env?.cape ?? null;
-  const showsEnv = (env.risk?.p ?? 0) >= 15 || (cape ?? 0) >= 300;
+  const showsEnv = worthSaying(env.risk) || (cape ?? 0) >= 300;
   const type = showsEnv ? stormType(cape, shear) : null;
   const hail = showsEnv ? hailSize(cape, shear, env.peak?.frz) : null;
 
@@ -140,7 +140,7 @@ export function StormWatch({ model }) {
 
       {type && (
         <div className="lw-sit-row">
-          <p className="lw-sit-head">{type.type}{env.risk && env.risk.p >= 5 ? ` · ${thunderRisk(env.risk.p)?.word || 'Low'} thunderstorm risk, mainly around ${when(env.risk.t)}` : ''}</p>
+          <p className="lw-sit-head">{type.type}{thunderRisk(env.risk) ? ` · ${thunderRisk(env.risk).word} thunderstorm risk, mainly around ${when(env.risk.t)}` : ''}</p>
           <p className="lw-sit-sub">
             {type.words[0].toUpperCase() + type.words.slice(1)}. Storm energy (CAPE) up to {Math.round(cape)} J/kg{env.peak ? ` around ${when(env.peak.t)}` : ''}; wind shear now {Math.round(shear)} km/h.
             {hail ? ` ${hail}.` : ''}

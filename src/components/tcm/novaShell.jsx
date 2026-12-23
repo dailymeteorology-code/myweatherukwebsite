@@ -3,13 +3,14 @@
    the header bar with the run picker, the day tabs, the headline card, the days and layers down the left, the tabs
    over the right-hand column, the bars under the map, and the UK map itself. pages/TCMNova.jsx and
    pages/TCMFrost.jsx fill them in; nothing here knows either model. */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { runWhen } from '@/lib/runWords';
 import { AREAS } from '@/lib/stormArea';
+import { STYLES, styleOf } from '@/lib/outlookPaint';
 
 /* ── look (V3 light card style) ───────────────────────────────────────────── */
 export const T = {
@@ -228,8 +229,43 @@ export function useAreaMap(onMap, area = AREAS.uk) {
 }
 /* isolation: Leaflet's panes use z-index up to 1000; keep them inside the map so they never cover the sticky bars */
 export const MAP_BOX = { height: 'min(72vh, 760px)', minHeight: 460, borderRadius: 14, overflow: 'hidden', background: '#e5e7eb', isolation: 'isolate', zIndex: 0, position: 'relative' };
-/* the field's picture on the map: replaced in place, made on first use */
-export function putOverlay(ov, m, url, bounds) {
-  if (ov.current) { ov.current.setBounds(L.latLngBounds(bounds)); ov.current.setUrl(url); }
-  else ov.current = L.imageOverlay(url, bounds, { opacity: 0.85, interactive: false }).addTo(m);
+
+/* ── how the levels are drawn ─────────────────────────────────────────────── */
+/** Broad, Outlook or High resolution (lib/outlookPaint.js), kept for the next visit and shared by the pages. */
+export function useMapStyle() {
+  const [style, setStyle] = useState(() => { try { return styleOf(localStorage.getItem('tcm_map_style')); } catch { return styleOf(); } });
+  useEffect(() => { try { localStorage.setItem('tcm_map_style', style); } catch { /* blocked */ } }, [style]);
+  return [style, setStyle];
+}
+export function StylePick({ value, onPick }) {
+  return (
+    <div role="radiogroup" aria-label="Style" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 10, padding: 2 }}>
+      {STYLES.map((s) => (
+        <button key={s.id} type="button" role="radio" aria-checked={value === s.id} title={s.note} onClick={() => onPick(s.id)}
+          style={{ border: 0, borderRadius: 8, padding: '5px 11px', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.72rem', fontWeight: 750,
+            background: value === s.id ? '#fff' : 'transparent', color: value === s.id ? T.text : T.mid, boxShadow: value === s.id ? '0 1px 3px rgba(15,23,42,0.16)' : 'none' }}>{s.name}</button>
+      ))}
+    </div>
+  );
+}
+/** What the map says under the mouse: on the map itself, bottom left, so nothing on the page moves when it comes and goes. */
+export function UnderMouse({ children }) {
+  return (
+    <div style={{ position: 'absolute', left: 18, bottom: 18, zIndex: 700, pointerEvents: 'none', maxWidth: 'calc(100% - 220px)', background: 'rgba(255,255,255,0.96)', color: T.text, border: `1px solid ${T.border}`,
+      borderRadius: 10, padding: '6px 11px', fontSize: '0.76rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums', boxShadow: '0 2px 10px rgba(15,23,42,0.14)' }}>{children}</div>
+  );
+}
+/** A map's key. items: [{ label, css }] */
+export function KeyRow({ name, items, unit = null }) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px' }}>
+      <span style={{ fontSize: '0.76rem', fontWeight: 800, color: T.text, marginRight: 2 }}>{name}</span>
+      {items.map((k) => (
+        <span key={k.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 600, color: T.mid, fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ width: 18, height: 11, borderRadius: 3, background: k.css }} />{k.label}
+        </span>
+      ))}
+      {unit && <span style={{ fontSize: '0.72rem', color: T.mid }}>{unit}</span>}
+    </div>
+  );
 }

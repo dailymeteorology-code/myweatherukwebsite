@@ -4,6 +4,8 @@
    A model's newer runs are in its own store (/api/nova: a week of the Main Runs, for the UK and for Europe, and two days of
    Hyper-Short), every run there has been in the archive (/api/tcm-archive), with its main maps. Both answer the same questions
    at two addresses, so a run is opened by its name alone and read from wherever its manifest came from. */
+import { RISK_DTYPE, fromByte } from './stormRisk.js';
+
 const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
 export const novaFetch = (url) => fetch(url, { headers: authHeaders() });
 
@@ -73,6 +75,7 @@ export function halves() {
 export async function readField(m, field, at) {
   const { dtype, buf } = await readRaw(m, field, at);
   if (dtype === 'int8') return Float32Array.from(new Int8Array(buf));
+  if (dtype === RISK_DTYPE) return Float32Array.from(new Uint8Array(buf), fromByte);
   const h = halves(), u = new Uint16Array(buf), out = new Float32Array(u.length);
   for (let i = 0; i < u.length; i++) out[i] = h[u[i]];
   return out;

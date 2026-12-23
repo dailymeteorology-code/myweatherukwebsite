@@ -1,7 +1,6 @@
-/* MWUK FROST's maps: its runs and frames from the site's own API, and a frame (or a whole day) of a layer drawn as a
-   picture over a web map, the same box as TCM NOVA's pictures (lib/tcmApp.js NOVA_BOX), so FROST's view is the same
-   map as the TCM models' (17 Dec 2026; it had a map of its own before). Computers: pages/TCMFrost.jsx. Phones:
-   components/tcm/TCMScreen.jsx.
+/* MWUK FROST's maps: its runs and frames from the site's own API, and a frame (or a whole day) of a layer made ready to be
+   drawn as the storm models' maps are, so FROST's view is the same map as theirs (17 Dec 2026; it had a map of its own
+   before). Computers: pages/TCMFrost.jsx. Phones: components/tcm/TCMScreen.jsx.
 
    The snow model is made on Model Data's 'uk' grid (Lambert equal-area, 2 km cells counted from the grid's north-west
    corner, cell i spanning [i, i+1]). Its colours are lib/frostKey's and Model Data's own; on a light map the palest
@@ -9,7 +8,9 @@
    `light` says which: the key beside the map must ask for the same. */
 import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES, cmText } from '@/lib/frostKey';
 import { projection } from '@/lib/modelGrids';
-import { NOVA_BOX } from '@/lib/tcmApp';
+import { AREAS } from '@/lib/stormArea';
+import { ready } from '@/lib/outlookPaint';
+import { look, steps } from '@/lib/stormLooks';
 
 export const NX = 1042, NY = 970;
 const P_UK = projection('uk');
@@ -144,78 +145,27 @@ export function loadTerrain() {
   return terrainP;
 }
 
-/* ── the picture: a box in Web Mercator ── */
-export const FROST_BOX = NOVA_BOX;
-const D = Math.PI / 180, W = 1000;
-const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * D) / 2));
-/* each pixel's place on the grid, worked out once: every 8th goes through the projection and the ones between are
-   drawn from those (it is smooth: a few metres off at most, against 2 km cells) */
-let pixels = null;
-function pixelGrid() {
-  if (pixels) return pixels;
-  const [[latS, lonW], [latN, lonE]] = FROST_BOX, yt = mercY(latN), yb = mercY(latS), NET = 8;
-  const H = Math.round((W * (yt - yb)) / ((lonE - lonW) * D));
-  const nw = Math.ceil(W / NET) + 1, nh = Math.ceil(H / NET) + 1, nx = new Float64Array(nw * nh), ny = new Float64Array(nw * nh);
-  for (let r = 0; r < nh; r++) {
-    const lat = (2 * Math.atan(Math.exp(yt - ((r * NET + 0.5) / H) * (yt - yb))) - Math.PI / 2) / D;
-    for (let c = 0; c < nw; c++) { const g = P_UK.toGrid(lonW + ((c * NET + 0.5) / W) * (lonE - lonW), lat); nx[r * nw + c] = g[0]; ny[r * nw + c] = g[1]; }
+/* ── drawn: as every storm map is (lib/outlookPaint.js, components/tcm/outlookLayer.js) ── */
+const AREA = { ...AREAS.uk, project: (lat, lon) => { const [x, y] = P_UK.toGrid(lon, lat); return [x * 2000, (NY - y) * 2000]; }, rim: 4e3 };
+const GRID = { crs: 'frost', area: AREA, x0: 0, y0: 0, dx_m: 2000, nx: NX, ny: NY };
+/* the hills hold much of the snow, on ground a few km across: less smoothing than a storm's chance has */
+const SOFT = { broad: [18, 500], outlook: [2.6, 24], hires: [0, 0] };
+const LOOKS = new Map();
+/** A layer's look (lib/stormLooks.js) on a dark map or on a light one. */
+export function snowLook(layer, light = false) {
+  const id = `snow-${layer}-${light ? 'light' : 'dark'}`;
+  if (!LOOKS.has(id)) {
+    const stops = LAYERS[layer][light ? 'light' : 'dark'], colours = stops.map((s) => hex(s[1])), strengths = stops.map((s) => s[2] / 255);
+    const more = { id, strengths, soft: SOFT };
+    /* the risk is a level, not an amount: half way between two cells it is the nearer one's, and it has no colours in between */
+    if (layer === 'risk') LOOKS.set(id, look((v) => (v !== v ? NaN : v >= 1 ? v + 0.5 : 0), colours, [], { ...more, colourAt: (x) => { const k = Math.min(colours.length, Math.floor(x)) - 1; return k < 0 ? null : [...colours[k], strengths[k] * 255]; } }));
+    else LOOKS.set(id, look(steps(stops.map((s) => s[0])), colours, [], more));
   }
-  const gx = new Float32Array(W * H), gy = new Float32Array(W * H);
-  for (let py = 0; py < H; py++) {
-    const r = Math.floor(py / NET), v = (py - r * NET) / NET;
-    for (let px = 0; px < W; px++) {
-      const c = Math.floor(px / NET), u = (px - c * NET) / NET, a = r * nw + c, b = a + nw, k = py * W + px;
-      gx[k] = (nx[a] * (1 - u) + nx[a + 1] * u) * (1 - v) + (nx[b] * (1 - u) + nx[b + 1] * u) * v;
-      gy[k] = (ny[a] * (1 - u) + ny[a + 1] * u) * (1 - v) + (ny[b] * (1 - u) + ny[b + 1] * u) * v;
-    }
-  }
-  pixels = { H, gx, gy };
-  return pixels;
+  return LOOKS.get(id);
 }
-const toUrl = (cv) => new Promise((ok) => cv.toBlob((b) => ok(b ? URL.createObjectURL(b) : cv.toDataURL()), 'image/png'));
-/** A field as a picture over FROST_BOX, in one of the TCM page's two styles (lib/tcmApp.js STYLES): 'outlook', the
-    steps drawn smoothly with a darker line where one meets a lower one; 'hires', every 2 km cell as it is.
-    { url, box, max } */
-export async function frostPicture(f, layer, { style = 'outlook', light = false } = {}) {
-  const { H, gx, gy } = pixelGrid(), { q, table } = f;
-  const stops = LAYERS[layer][light ? 'light' : 'dark'], rgb = stops.map((s) => hex(s[1])), cells = style === 'hires';
-  /* the risk is a level, not an amount: between two cells it is the nearer one's, so one cell at Severe shows as Severe */
-  const half = layer === 'risk' ? 0.5 : 1e-4;
-  const lv = new Int8Array(W * H).fill(-2);                        // the step at each pixel: -1 below the first, -2 off the model
-  for (let k = 0; k < lv.length; k++) {
-    if (cells) {
-      const x = Math.floor(gx[k]), y = Math.floor(gy[k]);
-      if (x < 0 || y < 0 || x >= NX || y >= NY) continue;
-      const b = q[y * NX + x];
-      if (b !== 255) lv[k] = stepOf(stops, table[b]);
-      continue;
-    }
-    const fx = gx[k] - 0.5, fy = gy[k] - 0.5, x = Math.floor(fx), y = Math.floor(fy);
-    if (x < 0 || y < 0 || x >= NX - 1 || y >= NY - 1) continue;
-    const i = y * NX + x, b0 = q[i], b1 = q[i + 1], b2 = q[i + NX], b3 = q[i + NX + 1];
-    if (b0 === 255 && b1 === 255 && b2 === 255 && b3 === 255) continue;
-    const tx = fx - x, ty = fy - y, w0 = (1 - tx) * (1 - ty), w1 = tx * (1 - ty), w2 = (1 - tx) * ty, w3 = tx * ty;
-    let s = 0, w = 0;                                              // along the coast: from the land cells alone
-    if (b0 !== 255) { s += table[b0] * w0; w += w0; }
-    if (b1 !== 255) { s += table[b1] * w1; w += w1; }
-    if (b2 !== 255) { s += table[b2] * w2; w += w2; }
-    if (b3 !== 255) { s += table[b3] * w3; w += w3; }
-    if (w >= 0.5) lv[k] = stepOf(stops, s / w + half);
-  }
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), px = img.data;
-  const under = (k, l) => lv[k] > -2 && lv[k] < l;
-  /* a speck a cell or two across is too small for a line round it: it would be all line */
-  const broad = (k, l) => lv[k - 4] >= l || lv[k + 4] >= l || lv[k - 4 * W] >= l || lv[k + 4 * W] >= l;
-  for (let k = 0; k < lv.length; k++) {
-    const l = lv[k];
-    if (l < 0) continue;
-    const i = k % W, c = rgb[l];
-    const edge = !cells && ((i > 0 && under(k - 1, l)) || (i < W - 1 && under(k + 1, l)) || (k >= W && under(k - W, l)) || (k + W < lv.length && under(k + W, l))) && broad(k, l);
-    const m = edge ? 0.62 : 1;
-    px[k * 4] = c[0] * m; px[k * 4 + 1] = c[1] * m; px[k * 4 + 2] = c[2] * m; px[k * 4 + 3] = edge ? 240 : stops[l][2];
-  }
-  ctx.putImageData(img, 0, 0);
-  return { url: await toUrl(cv), box: FROST_BOX, max: highestIn(f) };
+/** A field made ready to be drawn, in one of the styles (lib/outlookPaint.js STYLES). */
+export function frostReady(f, layer, { style = 'outlook', light = false } = {}) {
+  const raw = new Float32Array(NX * NY);
+  for (let y = 0; y < NY; y++) for (let x = 0, i = y * NX, o = (NY - 1 - y) * NX; x < NX; x++, i++, o++) raw[o] = f.table[f.q[i]];      // row 0 = south
+  return ready(raw, GRID, snowLook(layer, light), { style });
 }

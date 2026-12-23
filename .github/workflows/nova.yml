@@ -160,7 +160,7 @@ jobs:
           path: /tmp/nova/cache/dwd_*_gb_v5laea2km_*.npz
           key: nova-dwd-maps-gb_v5laea2km-v1
       - name: TCM V5 frames T+${{ matrix.leads }}
-        run: python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --leads "${{ matrix.leads }}" --chunk
+        run: bash tools/tcm-nova/again.sh 14m python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --leads "${{ matrix.leads }}" --chunk
       - uses: actions/upload-artifact@v4
         with:
           name: main-chunk-${{ strategy.job-index }}
@@ -178,7 +178,7 @@ jobs:
   # of a finished chunk); when every chunk succeeded the run is published and this is skipped.
   main-publish:
     needs: [route, main-chunk]
-    if: always() && needs.route.outputs.main == 'true' && needs.main-chunk.result == 'failure'
+    if: ${{ !cancelled() && needs.route.outputs.main == 'true' && needs.main-chunk.result != 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency: { group: nova-main-publish, cancel-in-progress: false }
@@ -228,7 +228,7 @@ jobs:
           path: /tmp/numba-europe
           key: nova-europe-kernel-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/europe/ingredients.py', 'tools/tcm-nova/requirements.txt') }}
       - name: Europe T+${{ matrix.leads }}
-        run: python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --leads "${{ matrix.leads }}" --chunk
+        run: bash tools/tcm-nova/again.sh 14m python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --leads "${{ matrix.leads }}" --chunk
       - uses: actions/upload-artifact@v4
         with:
           name: europe-chunk-${{ strategy.job-index }}
@@ -238,7 +238,8 @@ jobs:
 
   europe-publish:
     needs: [route, europe-chunk]
-    if: always() && needs.route.outputs.europe == 'true' && needs.europe-chunk.result != 'cancelled'
+    # (a part that ran out of time counts as cancelled: what the others made still goes out)
+    if: ${{ !cancelled() && needs.route.outputs.europe == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency: { group: nova-europe-publish, cancel-in-progress: false }
@@ -264,7 +265,7 @@ jobs:
       - uses: ./.github/actions/nova-setup
       - run: python -m nova.cloud fetch-static
       - name: TCM V5 on UKV ${{ needs.route.outputs.ukv_env_cycle }} T+${{ matrix.hours }}
-        run: python -m nova.hyper.v5env --cycle "${{ needs.route.outputs.ukv_env_cycle }}" --hours "${{ matrix.hours }}"
+        run: bash tools/tcm-nova/again.sh 10m python -m nova.hyper.v5env --cycle "${{ needs.route.outputs.ukv_env_cycle }}" --hours "${{ matrix.hours }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ukv-env-${{ strategy.job-index }}
@@ -273,7 +274,7 @@ jobs:
 
   ukv-env-publish:
     needs: [route, ukv-env]
-    if: always() && needs.route.outputs.ukv_env == 'true' && needs.ukv-env.result != 'cancelled'
+    if: ${{ !cancelled() && needs.route.outputs.ukv_env == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: { group: nova-ukvenv-publish, cancel-in-progress: false }

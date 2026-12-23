@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { requireAdmin } from './auth.js';
 import { releaseAssets } from './githubReleases.js';
 import { placeOf } from './hyperPlace.js';
+import { sendRisk, withRisk } from './novaRisk.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(here, '..', 'tools', 'tcm-nova');
@@ -432,14 +433,14 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     const m = latest && manifest(p, latest.run_id);
     if (!m) return res.status(404).json({ error: `no published ${p} run yet`, status: readJson(path.join(DATA, p, 'status.json')) });
     res.set('Cache-Control', 'no-cache');
-    res.json(m);
+    res.json(withRisk(m, path.join(DATA, p, m.run_id)));
   });
 
   app.get('/api/nova/:product/runs/:id', (req, res) => {
     const p = prod(req, res); if (!p) return;
     const m = manifest(p, req.params.id);
     if (!m) return res.status(404).json({ error: 'no such run for this product' });
-    res.json(m);
+    res.json(withRisk(m, path.join(DATA, p, m.run_id)));
   });
 
   /* one field of one frame: raw zlib-compressed float16/int8, row 0 = south */
@@ -454,6 +455,8 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     }
     const frame = m.frames.find((f) => f.lead_min === leadMin);
     if (!frame) return res.status(404).json({ error: 'no frame at that lead' });
+    /* the risk levels, worked out from the chances (novaRisk.js) */
+    if (field === 'risk' && !m.fields.risk) return sendRisk(res, `${id}|${m.published_utc}`, 'public, max-age=86400, immutable', ...[leadMin, frame.env_lead].filter(Number.isInteger).map((l) => path.join(DATA, p, id, 'frames', String(l))));
     if (!SAFE_FIELD.test(field) || !m.fields[field]) return res.status(404).json({ error: 'unknown field' });
     /* Hyper-Short keeps the state of the air by the hour, its rain by the quarter: a frame names the one that has its air (`env_lead`) */
     const at = (l) => path.join(DATA, p, id, 'frames', String(l), `${field}.bin`);
@@ -487,6 +490,7 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     if (!m) return res.status(404).json({ error: 'no such run for this product' });
     const d = (m.days || []).find((x) => x.date === date);
     if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(404).json({ error: 'no such day in this run' });
+    if (field === 'risk' && !d.fields.includes('risk')) return sendRisk(res, `${id}|${m.published_utc}`, 'public, max-age=86400, immutable', path.join(DATA, p, id, 'days', date));
     if (!SAFE_FIELD.test(field) || !d.fields.includes(field)) return res.status(404).json({ error: 'field not summarised for this day' });
     const file = path.join(DATA, p, id, 'days', date, `${field}.bin`);
     if (!fs.existsSync(file)) return res.status(404).json({ error: 'missing' });

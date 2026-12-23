@@ -1,8 +1,9 @@
 """What a chance means, the same on every map of TCM NOVA, the UK's and Europe's (23 December 2026).
 
 A time's map: the chance of lightning within 40 km (25 miles) of the place in the three hours round that time. A day's map: within
-40 km at any time of that day (UK time), or of what is left of it. "Lightning": within 10 km. That is the yardstick the risk levels
-(2, 5, 15, 30, 45 and 60 %) were made for, and it stays put however far ahead the map is.
+40 km at any time of that day (UK time). "Lightning": within 10 km. It stays put however far ahead the map is. Only what is still to come
+when the run begins counts. The levels of the risk map are worked out from this chance and that of a severe storm, by the site and the
+server alike, from one table: src/lib/stormRisk.js.
 
 Until then a map three hours ahead spoke of 11 km round the place and one four days ahead of 44 km, and a day's map was only its
 likeliest three hours: days with hundreds of strikes read 1 to 12 %, below the levels they were drawn in.
@@ -25,7 +26,7 @@ LONDON = ZoneInfo('Europe/London')
 DAY = {'a': -0.18, 'b': 1.087}                            # used where the fitted file has none
 NEAR_DAY = {'a': -1.457, 'b': 1.326}
 MEANS = ('The chance of lightning within 40 km (25 miles) of a place in the three hours round the time of the map; on a whole-day map, at any time of '
-         'that day. "Lightning": within 10 km.')
+         'that day. "Lightning": within 10 km. Only what is still to come when the run is made counts.')
 # what a storm brings: its share of the storms, not a chance of its own; and the chances that stand by themselves
 OF_STORMS = ('p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env', 'p_training')
 ALONE = ('p_hail_any', 'p_heavy_rain', 'p_air', 'p_ens')
@@ -68,6 +69,11 @@ def _of_rate(lam, k):
         return np.where(lam > 1e-7, -np.expm1(-np.exp(np.clip(k['a'] + k['b'] * np.log(np.maximum(lam, 1e-7)), -30, 5))), 0.0)
 
 
+def highest(maps):
+    """The highest of several maps, some of which may be missing; 0 where none says anything."""
+    return np.max([np.nan_to_num(a) for a in maps if a is not None], 0).astype(np.float32)
+
+
 def whole_day(read, hours, spec=None):
     """A day's chances from its times. read(i, field) -> that map or None; hours: {i: hours}, as day_hours gives them; spec: the fitted
     numbers ({'thunder': .., 'within_10km': ..}). -> {field: map}, for those of FIELDS the times have."""
@@ -88,15 +94,15 @@ def whole_day(read, hours, spec=None):
         a = [read(i, f) for i in ids]
         if any(x is not None for x in a):
             s = sum(q * np.clip(np.nan_to_num(x) / np.maximum(np.nan_to_num(p), 1e-6), 0, 1) for q, x, p in zip(lam, a, ps) if x is not None) / tot
-            out[f] = (out['p_thunder'] * s).astype(np.float32)
+            out[f] = np.maximum(out['p_thunder'] * s, highest(a)).astype(np.float32)        # never below its likeliest time
     for f in ALONE:
         a = [(read(i, f), hours[i]) for i in ids]
         a = [(x, h) for x, h in a if x is not None]
         if a:
             out[f] = together([x for x, _ in a], [h for _, h in a], spec.get('thunder'))
     if 'p_severe' in out or read(ids[0], 'p_severe') is not None:
-        out['p_severe'] = np.asarray(DG.severe(out), np.float32) if all(k in out for k in ('p_hail', 'p_wind_damaging', 'p_tornado_env')) else \
-            np.max([np.nan_to_num(read(i, 'p_severe')) for i in ids], 0).astype(np.float32)
+        top = highest([read(i, 'p_severe') for i in ids])
+        out['p_severe'] = np.maximum(DG.severe(out), top).astype(np.float32) if all(k in out for k in ('p_hail', 'p_wind_damaging', 'p_tornado_env')) else top
     off = ~np.isfinite(np.stack(ps)).any(0)               # off the models' map: nothing to say
     if off.any():
         for f in out:

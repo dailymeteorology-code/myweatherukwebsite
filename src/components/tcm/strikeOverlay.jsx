@@ -1,7 +1,8 @@
 /* The strikes over the storm models' maps: the hook that reads and follows them, and the Leaflet layer that draws
    them, for the phone's TCM & MWUK screen, TCM NOVA and TCM V3 (22 Dec 2026; the drawing is in lib/stormStrikes.js).
-   The strikes come from this site's own archive (server/lightning): the Met Office's network over the UK and Ireland,
-   Blitzortung's beyond it. */
+   The strikes come from this site's own archive (server/lightning), of both networks over the UK and Ireland, each strike
+   once: the Met Office's alone hears a good quarter fewer of the places that had lightning, and the models are made and
+   checked with both (23 Dec 2026). Beyond, Blitzortung's. */
 import React, { useEffect, useState } from 'react';
 import L from 'leaflet';
 import { addStrikes, dropBefore, emptyStrikes, paintStrikes, projectorTransform, strikePaths, strikeWindow } from '@/lib/stormStrikes';
@@ -19,7 +20,7 @@ export function useStormStrikes({ on, span, map, region = 'uk' }) {
     const show = () => { if (alive) setS({ ...set }); };                       // the same columns in a new object, so the map redraws
     const read = async () => {
       const q = span === 'hour' ? strikeWindow('hour').query : w.query;
-      const r = await fetch(`/api/lightning/strikes?${q}&region=${region}&uk=mo`);
+      const r = await fetch(`/api/lightning/strikes?${q}&region=${region}&uk=all`);
       if (!r.ok) throw new Error(`${r.status}`);
       const j = await r.json();
       if (!alive) return;
@@ -32,7 +33,7 @@ export function useStormStrikes({ on, span, map, region = 'uk' }) {
     const follow = async () => {
       if (document.visibilityState !== 'visible') return;
       if (!set) { await read(); return; }
-      const r = await fetch(`/api/lightning/live?after=${seq}&region=${region}&uk=mo`);
+      const r = await fetch(`/api/lightning/live?after=${seq}&region=${region}&uk=all`);
       if (!r.ok) return;
       const j = await r.json();
       if (!alive) return;

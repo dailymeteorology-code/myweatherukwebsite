@@ -37,8 +37,8 @@ Causes:
 * Shipped as `nova/calibration_lightning.json`, fitted by `calfit.py` on the archive. The Main Run passes MUCAPE to it
   (`v5_run.py`), and the manifest says `calibration_era`. Engine `nova-v5-2.3` (route_ci.py), so the current cycle is
   re-run with it.
-* The Hyper-Short had no lightning curve then, so it showed its raw probability (the x4 curve was gone). Since 22 December 2026 it has
-  its own fitted equations: `docs/HYPER_SHORT.md`.
+* The Hyper-Short had no lightning curve then, so it showed its raw probability (the x4 curve was gone). Since 23 December 2026 its chance of
+  a storm is TCM NOVA's own with the strikes seen, and the others have fitted equations: `docs/HYPER_SHORT.md`.
 * Nightly job (`learn.py`): stores small lightning-only pairs (`<product>-<day>.l1.npz`, with MUCAPE); `calibrate.fit`
   works from per-day histograms, refits the curves, and replaces the shipped ones only when its fit beats them on the
   newest third of the days; NOVA-AI is trained on at most 1.5 million rows. `cloud.publish_state` keeps only the last
@@ -71,7 +71,7 @@ data arrives.
 ## The 3-day Thunderstorm Outlook (server/tcmOutlook.js)
 
 **The rule since 23 December 2026.** The outlook reads the Main Run's own whole-day map: the chance of lightning within 40 km (25 miles) at
-some time in the day (`NOVA3.md`, "25 miles, both networks"). Its areas are Low from 15 %, Medium from 30 % and High from 45 %, and a day gets a
+some time in the day (`NOVA3.md`, "25 miles, both networks"). Its areas are Low from 15 %, Medium from 35 % and High from 60 %, and a day gets a
 graphic when the Low area or higher covers at least 2,000 km2 of land. A run made before that day, whose manifest has no `chance` block, is
 not used for a new outlook.
 
@@ -85,7 +85,8 @@ land of both networks (22 of the 47 days had some, 9 of them over 1,000 km2 or m
 | two days before | 11 | 10 | 10 of 21 | 5 |
 | the rule before, the same day | 10 | 9 | 9 of 22 | 6 |
 
-On the same day lightning came within 40 km over 37 % of the Low ground, 44 % of the Medium and 55 % of the High.
+Lightning came within 40 km over 36 % of the Low ground, 53 % of the Medium and 76 % of the High on the same day, 34, 57 and 66 % the day
+before, and 31, 25 and 30 % two days before, when Medium and High are rare and no surer than Low.
 
 **The rule before** (9 to 23 December): a day curve turned the smoothed whole-day peak into the chance of lightning within 10 km that day,
 fitted on 341 run-days; areas from 5, 10 and 20 %. The record never had a well-sampled day above about 15 %, so the curve was flat beyond it.

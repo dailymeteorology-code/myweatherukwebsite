@@ -580,6 +580,15 @@
 .lw-tdays .lw-day-fact b { font-weight: 700; margin-right: 3px; }
 .lw-tdays .lw-day-fact i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .lw-tlegend { display: flex; flex-wrap: wrap; gap: 4px 11px; margin-top: 10px; font-size: 11px; color: var(--ink3); }
+.lw-tinfo { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: -7px 0 -7px auto; border-radius: 50%; color: var(--ink2); background: rgba(255, 255, 255, 0.1); }
+.lw-tinfo:hover, .lw-tinfo[aria-expanded="true"] { color: var(--ink); background: rgba(255, 255, 255, 0.2); }
+.lw-tmeans { margin-top: 12px; padding: 11px 13px; border-radius: 14px; background: rgba(255, 255, 255, 0.07); font-size: 12.5px; line-height: 1.4; color: var(--ink2); }
+.lw-tmeans dl { display: grid; gap: 6px; margin: 0; }
+.lw-tmeans dl > div { display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
+.lw-tmeans dt { font-weight: 650; color: var(--ink); }
+.lw-tmeans dt i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.lw-tmeans dd { margin: 0; }
+.lw-tmeans p { margin: 9px 0 0; color: var(--ink3); }
 .lw-tlegend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: -1px; }
 .lw-nova-note { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding: 9px 11px; border-radius: 12px; background: rgba(255, 209, 102, 0.12); border: 1px solid rgba(255, 209, 102, 0.3); font-size: 12px; line-height: 1.45; color: var(--ink2); }
 .lw-nova-note svg { flex: 0 0 auto; margin-top: 2px; color: #ffd166; }

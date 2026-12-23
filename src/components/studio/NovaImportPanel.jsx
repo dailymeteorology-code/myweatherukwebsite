@@ -1,11 +1,12 @@
 /* Imports a TCM NOVA run into the thunderstorm graphic (the newest Main Run, or any Main Run or
-   Hyper-Short run of the last 48 hours): its thunderstorm probability
-   as editable risk areas, optionally its severe probability as Severe areas, its 3-hourly frames
-   as the timeline, and its hazard probabilities as the Hazards card's percentages.
+   Hyper-Short run of the last 48 hours): its risk as editable areas, level for level (TSTM to HIGH;
+   or its chance of lightning, cut at the graphic's own percentages), optionally its severe
+   probability as Severe areas, its 3-hourly frames as the timeline, and its hazard probabilities as
+   the Hazards card's percentages.
 
-   Each is over a London day, the timeline's window or any dates and times: the chance at any time
-   of it (lib/novaOutlook.js spanField) or the average of its maps, inside the map view, and the areas come Detailed (NOVA's own look), Smooth or Broad (fewer,
-   rounder areas, the way an outlook is drawn by hand).
+   Each is over a London day, the timeline's window or any dates and times: at any time of it
+   (lib/novaOutlook.js spanField) or the average of its maps, inside the map view, and the areas come
+   Detailed (NOVA's own look), Smooth or Broad (fewer, rounder areas, the way an outlook is drawn by hand).
 
    "Split by time" matches the areas with the run's 3-hourly frames (lib/areaEvents): each gets
    its first and last hours, an area two separate spells share is cut in two, and the graphic
@@ -13,7 +14,7 @@
 import React, { useEffect, useState } from 'react';
 import { DownloadCloud, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { novaRecentRuns, novaRun, runName, novaField, boxMask, contourLevels, peak, framesIn, spanField, timingFrames, SHAPES } from '@/lib/novaOutlook';
+import { NOVA_LEVELS, novaRecentRuns, novaRun, runName, novaField, riskField, boxMask, contourLevels, levelOver, peak, framesIn, spanField, timingFrames, SHAPES } from '@/lib/novaOutlook';
 import { meansDay } from '@/lib/novaChance';
 import { buildCells, shiftTimeline, parseLocal, toLocalInput, hourKey, marksFromStamps, periodTimeline, periodDays } from '@/components/studio/studioTimeline';
 import { Btn, Seg, Field } from '@/components/studio/StudioUI';
@@ -32,8 +33,8 @@ const runKey = (r) => `${r.product}|${r.run_id}`;
 const PREF_KEY = 'mwuk_studio_import';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } };
 
-/** `levels`: the graphic's base ladder, lowest first, each with `keyMin` (its key's lower bound)
-    and `novaMin` (NOVA's own word band), both 0..1. `hazardFields`: { hazardId: NOVA field }. */
+/** `levels`: the graphic's base ladder, lowest first, each with its `short` code (TSTM … HIGH, as
+    NOVA's levels have them) and `keyMin` (its key's lower bound, 0..1). `hazardFields`: { hazardId: NOVA field }. */
 export default function NovaImportPanel({ view, timeline, validDate, levels, hazardFields, onImport }) {
   const [runs, setRuns] = useState(null);       // the last 48 hours' runs, newest first
   const [pick, setPick] = useState(null);       // the run chosen ('main|main-20261023T1400Z')
@@ -41,7 +42,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
   const [err, setErr] = useState(null);
   const [span, setSpan] = useState('day0');
   const [custom, setCustom] = useState(() => ({ from: timeline.from, to: timeline.to }));
-  const [prefs, setPrefs] = useState(() => ({ bands: 'key', stat: 'peak', shape: 'smooth', timed: true, ...readPrefs() }));
+  const [prefs, setPrefs] = useState(() => ({ by: 'risk', stat: 'peak', shape: 'smooth', timed: true, ...readPrefs() }));
   const [want, setWant] = useState({ areas: true, severe: false, timeline: true, hazards: true });
   const [busy, setBusy] = useState(false);
   const pref = (k) => (v) => setPrefs((p) => { const n = { ...p, [k]: v }; try { localStorage.setItem(PREF_KEY, JSON.stringify({ ...readPrefs(), ...n })); } catch { /* storage blocked */ } return n; });
@@ -84,8 +85,9 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
 
   const days = runDays(m).slice(0, 4);
   const day = span.startsWith('day') ? days[Number(span.slice(3))]?.date : null;
-  const thr = levels.map((l) => ({ id: l.id, min: prefs.bands === 'key' ? l.keyMin : l.novaMin }));
-  const levelOf = (p) => { let id = null; for (const t of thr) if (p >= t.min) id = t.id; return id; };
+  /* by NOVA's risk levels, or by its chance of lightning at the key's percentages */
+  const byRisk = prefs.by !== 'key', source = byRisk ? 'risk' : 'p_thunder';
+  const thr = levels.map((l) => ({ id: l.id, min: byRisk ? NOVA_LEVELS.find((n) => n.id === l.short)?.min ?? Infinity : l.keyMin }));
   const init = new Date(m.init_utc);
   const toggle = (k) => setWant((w) => ({ ...w, [k]: !w[k] }));
   const statWord = prefs.stat === 'mean' ? 'average' : 'chance', any = meansDay(m) ? 'At any time' : 'Highest';
@@ -120,13 +122,14 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
         const p = await fieldOver('p_thunder');
         if (!p) throw new Error('Those dates are outside this NOVA run.');
         out.peak = peak(p, mask);
+        const shown = byRisk ? await fieldOver('risk') : p;
         /* each level's areas in time order, so the first in the day is the first on the graphic */
         const asAreas = (levels) => levels.flatMap((l) => l.areas
           .map((a) => ({ riskLevel: l.id, ring: a.ring, ...(a.from != null ? { from: hourKey(a.from), to: hourKey(a.to), t: a.from } : {}) }))
           .sort((a, b) => (a.t ?? 0) - (b.t ?? 0)))
           .map(({ t, ...a }) => a);
         const timing = async (name, whole) => (prefs.timed ? timingFrames(m, spanFrames, name, mask, prefs.stat === 'mean' ? null : whole) : null);
-        if (want.areas) out.areas = asAreas(contourLevels(p, m.grid, thr, mask, prefs.shape, await timing('p_thunder', p)));
+        if (want.areas) out.areas = asAreas(contourLevels(shown, m.grid, thr, mask, prefs.shape, await timing(source, shown)));
         if (want.severe) {
           const s = await fieldOver('p_severe');
           out.areas = [...(out.areas || []), ...asAreas(contourLevels(s, m.grid, [{ id: 'Severe', min: 0.15 }], mask, prefs.shape, await timing('p_severe', s)))];
@@ -135,12 +138,10 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
       if (want.timeline && cells.length) {
         /* each stamp takes the frames within 90 minutes of it (NOVA is 3-hourly) */
         const winFrames = framesIn(m, cells[0].ms - 90 * 60e3, cells[cells.length - 1].ms + 90 * 60e3 + 1);
-        const peaks = await Promise.all(winFrames.map(async (f) => ({ t: f.t, v: peak(await novaField(m, { lead: f.lead }, 'p_thunder'), mask) })));
-        const stampLv = cells.map((c) => {
-          const near = peaks.filter((p) => Math.abs(p.t - c.ms) <= 90 * 60e3);
-          return near.length ? levelOf(Math.max(...near.map((p) => p.v))) : null;
-        });
-        out.timeline = { ...tl, v: 2, risk: marksFromStamps(cells, stampLv, Object.fromEntries(thr.map((t, i) => [t.id, i]))) };
+        const order = Object.fromEntries(thr.map((t, i) => [t.id, i]));
+        const tops = await Promise.all(winFrames.map(async (f) => ({ t: f.t, id: levelOver(await (byRisk ? riskField(m, { lead: f.lead }) : novaField(m, { lead: f.lead }, 'p_thunder')), m.grid, thr, mask) })));
+        const stampLv = cells.map((c) => tops.filter((p) => p.id && Math.abs(p.t - c.ms) <= 90 * 60e3).reduce((best, p) => (best == null || order[p.id] > order[best] ? p.id : best), null));
+        out.timeline = { ...tl, v: 2, risk: marksFromStamps(cells, stampLv, order) };
       }
       if (want.hazards && (day || spanFrames.length)) {
         const entries = await Promise.all(Object.entries(hazardFields).map(async ([id, f]) => { const d = await fieldOver(f); return [id, d ? Math.round(100 * peak(d, mask)) : 0]; }));
@@ -149,7 +150,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
       onImport(out);
       const n = out.areas?.length || 0;
       const spells = new Set((out.areas || []).filter((a) => a.from).map((a) => `${a.from}|${a.to}`)).size;
-      toast.success(`TCM NOVA imported: ${n} area${n === 1 ? '' : 's'}${spells > 1 ? ` in ${spells} spells, first to last` : ''}${out.peak != null ? `, highest ${statWord} ${Math.round(out.peak * 100)}%` : ''}${out.timeline ? ', timeline filled' : ''}${out.hazards ? ', hazard chances set' : ''}`);
+      toast.success(`TCM NOVA imported: ${n} area${n === 1 ? '' : 's'}${spells > 1 ? ` in ${spells} spells, first to last` : ''}${out.peak != null ? `, highest ${statWord} of lightning ${Math.round(out.peak * 100)}%` : ''}${out.timeline ? ', timeline filled' : ''}${out.hazards ? ', hazard chances set' : ''}`);
     } catch (e) {
       console.error('[nova import]', e);
       toast.error(e.message || 'TCM NOVA import failed');
@@ -190,8 +191,8 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
         </div>
       </div>
       <div>
-        <span className="sg-label">Bands</span>
-        <Seg value={prefs.bands} onChange={pref('bands')} color="#818cf8" options={[['key', 'Graphic key (5/12/22/35/50/65%)'], ['nova', 'NOVA words (2/5/15/30/45/60%)']]} />
+        <span className="sg-label">Levels</span>
+        <Seg value={byRisk ? 'risk' : 'key'} onChange={pref('by')} color="#818cf8" options={[['risk', 'NOVA’s risk levels'], ['key', 'Chance of lightning, by the key’s %']]} />
       </div>
       <div className="sg-row">
         <Btn sm on={want.areas} color="#818cf8" onClick={() => toggle('areas')}>Risk areas</Btn>
@@ -206,6 +207,8 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
       </div>
       <p className="sg-note">
         {view && !view.whole ? `Inside the ${view.label} view only. ` : ''}
+        {byRisk ? 'NOVA’s risk levels: TSTM from a 3% chance of lightning, MRGL from 40% (or 5% of a severe storm), SLGT from 80% (or 15%); ENH, MDT and HIGH only for severe storms, from 30, 45 and 60%. '
+          : 'By the key’s percentages: the chance of lightning within 25 miles, so a showery day with no severe storms can reach HIGH. '}
         {prefs.stat === 'mean' ? 'Average: the mean of the 3-hourly frames at each place, so it shows how long a risk lasts. ' : meansDay(m) ? 'At any time: the chance that it happens at some point in those hours. ' : 'Highest: the highest chance of any of the maps in those hours. '}
         {prefs.shape === 'detailed' ? 'Detailed keeps NOVA\'s own outlines.' : prefs.shape === 'smooth' ? 'Smooth gives fewer, rounder areas.' : 'Broad gives a few big, simple areas, the way an outlook is drawn by hand.'}
         {prefs.timed ? ' Split by time gives each area its own hours (first, second…) and outlines them white to grey, cutting an area that two spells share.' : ''}

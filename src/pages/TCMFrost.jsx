@@ -24,10 +24,11 @@ import { snowRiskLevel } from '@/lib/frostKey';
 import { runWhen } from '@/lib/runWords';
 import {
   T, MONO, card, pill, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
-  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, putOverlay,
+  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, useMapStyle, StylePick, KeyRow, UnderMouse,
 } from '@/components/tcm/novaShell';
 import { PastRun, RunButton } from '@/components/tcm/runList';
-import { FROST_BOX, LAYERS, cellAt, frostField, frostPicture, highestIn, keyOf, loadTerrain, valueAt } from '@/components/frost/frostMap';
+import { LAYERS, cellAt, frostField, frostReady, highestIn, keyOf, loadTerrain, valueAt } from '@/components/frost/frostMap';
+import { showOn } from '@/components/tcm/outlookLayer';
 import { clock, dateShort, dayLabel, dayLong, dayShort, hourText, nextRunAt, outlookLine, runDays, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
 import { HowBody, PlacesList, PointBody, SourcesList, pickSub, pickTitle } from '@/components/frost/frostParts';
 
@@ -38,10 +39,11 @@ const INK = [NONE, '#3b82c4', '#1c7ed6', '#7048e8', '#d6336c'];
 const wordOf = (risk) => (risk == null ? '…' : snowRiskLevel(risk)?.name || 'None');
 
 /* ── the map: one time, or one whole day, of one layer ───────────────────── */
-function FrostMap({ run, layer, lead, day, pick, onPick, onHover }) {
+function FrostMap({ run, layer, style, lead, day, pick, onPick, onHover }) {
   const overlay = useRef(null), field = useRef(null), ground = useRef(null), pin = useRef(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [got, setGot] = useState(null);                     // the field read, and which layer it is
   const heightAt = (p) => ground.current?.h[cellAt(p.lat, p.lng)];
   const [el, map] = useAreaMap((m) => {
     m.on('mousemove', ({ latlng }) => {
@@ -57,17 +59,15 @@ function FrostMap({ run, layer, lead, day, pick, onPick, onHover }) {
     if (!run || (!day && lead == null)) return undefined;
     let alive = true;
     setBusy(true); setErr(null);
-    frostField(run.tag, layer, { lead, day }).then(async (f) => {
-      const pic = await frostPicture(f, layer, { light: true });
-      if (!alive) { URL.revokeObjectURL(pic.url); return; }
+    frostField(run.tag, layer, { lead, day }).then((f) => {
+      if (!alive) return;
       field.current = f;
-      const old = overlay.current?._url;
-      putOverlay(overlay, map.current, pic.url, FROST_BOX);
-      if (old) setTimeout(() => URL.revokeObjectURL(old), 4000);
-    }).catch((e) => { if (alive) { setErr(String(e.message || e)); overlay.current?.remove(); overlay.current = null; field.current = null; } })
+      setGot({ f, layer });
+    }).catch((e) => { if (alive) { setErr(String(e.message || e)); setGot(null); field.current = null; } })
       .finally(() => alive && setBusy(false));
     return () => { alive = false; };
   }, [run?.tag, run?.created, layer, what]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { showOn(overlay, map.current, got && frostReady(got.f, got.layer, { style, light: true })); }, [got, style, map]);
   useEffect(() => {
     pin.current?.remove(); pin.current = null;
     if (!pick || !map.current) return;
@@ -84,19 +84,8 @@ function FrostMap({ run, layer, lead, day, pick, onPick, onHover }) {
   );
 }
 
-function Key({ layer }) {
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-      <span style={{ fontSize: '0.72rem', fontWeight: 800, color: T.text, marginRight: 4 }}>{LAYERS[layer].label}</span>
-      {keyOf(layer, true).map((k) => (
-        <span key={k.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.66rem', color: T.mid, fontFamily: MONO }}>
-          <span style={{ width: 14, height: 10, borderRadius: 3, background: `rgb(${k.rgb.join(',')})` }} />
-          {k.label}{LAYERS[layer].unit ? ` ${LAYERS[layer].unit}` : ''}
-        </span>
-      ))}
-    </div>
-  );
-}
+/* the key: the layer's steps, each with its unit */
+const keyItems = (layer) => keyOf(layer, true).map((k) => ({ label: `${k.label}${LAYERS[layer].unit ? ` ${LAYERS[layer].unit}` : ''}`, css: `rgb(${k.rgb.join(',')})` }));
 
 /* ── page ────────────────────────────────────────────────────────────────── */
 export default function TCMFrost() {
@@ -110,6 +99,7 @@ export default function TCMFrost() {
   const peaks = useFrostPeaks(run, days);
   const [tab, setTab] = useState('map');
   const [layer, setLayer] = useState('risk');
+  const [style, setStyle] = useMapStyle();
   const [date, setDate] = useState(null);                   // the day on show, kept from run to run; null = the first
   const [stepped, setStepped] = useState(() => { try { return localStorage.getItem('frost_3h') === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('frost_3h', stepped ? '1' : '0'); } catch { /* blocked */ } }, [stepped]);
@@ -216,16 +206,14 @@ export default function TCMFrost() {
                         style={{ ...pill('#fff', T.text), padding: '7px 10px', cursor: 'pointer', fontFamily: 'inherit' }}>
                         {Object.entries(LAYERS).map(([k, l]) => <option key={k} value={k}>{l.label}</option>)}
                       </select>
-                      {hover ? (
-                        <span style={{ ...pill(T.soft, T.text), fontFamily: MONO }}>
-                          {L0.text(hover.v)}{hover.z > 0 ? ` · about ${Math.round(hover.z / 10) * 10} m up` : ''} · {hover.lat.toFixed(2)}, {hover.lon.toFixed(2)}
-                        </span>
-                      ) : <span style={{ fontSize: '0.72rem', color: T.mid }}>Click the map for a spot’s ten days</span>}
+                      <StylePick value={style} onPick={setStyle} />
+                      <span style={{ fontSize: '0.72rem', color: T.mid }}>Click the map for a spot’s ten days</span>
                     </div>
-                    <Key layer={layer} />
+                    <KeyRow name={LAYERS[layer].label} items={keyItems(layer)} />
                   </div>
                   <div style={{ ...card, padding: 8, position: 'relative' }}>
-                    <FrostMap run={run} layer={layer} lead={leadNow} day={leadNow == null ? day : null} pick={pick} onPick={setPick} onHover={setHover} />
+                    <FrostMap run={run} layer={layer} style={style} lead={leadNow} day={leadNow == null ? day : null} pick={pick} onPick={setPick} onHover={setHover} />
+                    {hover && <UnderMouse>{`${L0.text(hover.v)}${hover.z > 0 ? ` · about ${Math.round(hover.z / 10) * 10} m up` : ''} · ${hover.lat.toFixed(2)}, ${hover.lon.toFixed(2)}`}</UnderMouse>}
                     {pick && (
                       <section className="fr-vars fr-light fr-spot" aria-label={pickTitle(pick)}>
                         <header>

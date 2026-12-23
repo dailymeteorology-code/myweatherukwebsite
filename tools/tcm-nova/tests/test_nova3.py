@@ -18,8 +18,7 @@ from nova.config import CAL_ERA                                                 
 
 SPEC = {'era': CAL_ERA, 'form': 'test', 'runs': 5, 'floors': {'20': 1e-3, '80': 3e-4}, 'sigmas_km': {'flash': [20, 80], 'hail': []},
         'cold_air': {'t500': [-40, -25]},
-        'main': {'within_10km': {'a': -1.2, 'b': 1.2}, 'top': {'from': -1.5, 'slope': 0.6}, 'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.2, 'flash80warm': 0.4, 'nouk': 0.3, 'low*nouk': 0.1, 'lead': 1.0, 'v5': 0.1}},
-        'ukv': {'within_10km': {'lead_h': [0, 96], 'share': [1.0, 0.2]}, 'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.3, 'flash80warm': 0.4, 'nouk': 0.3}}}
+        'main': {'within_10km': {'a': -1.2, 'b': 1.2}, 'top': {'from': -1.5, 'slope': 0.6}, 'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.2, 'flash80warm': 0.4, 'nouk': 0.3, 'low*nouk': 0.1, 'lead': 1.0, 'v5': 0.1}}}
 
 
 def column(t2, td2, t850, t700, t500, t300, rh=(95, 90, 85, 75, 65, 60, 50, 40, 40), skt=None, precip=1.0, ps=1005.0):
@@ -234,12 +233,10 @@ def test_without_the_fitted_files_nothing_is_changed(monkeypatch):
 def test_shipped_equation_is_sane():
     s = json.loads(N3.COMBINE_FILE.read_text())
     assert s['era'] == CAL_ERA and s['main']['coef']['low'] > 0.3
-    for part in ('main', 'ukv'):
-        assert s[part]['coef']['flash20warm'] >= 0 and s[part]['coef']['flash80warm'] > 0 and s[part]['coef']['low*cold'] > 0
-    share = s['ukv']['within_10km']['share']                                                   # Hyper-Short's surroundings keep the meaning they were fitted to
-    assert all(0 < x <= 1 for x in share) and share == sorted(share, reverse=True) and 'top' not in s['ukv']
+    assert s['main']['coef']['flash20warm'] >= 0 and s['main']['coef']['flash80warm'] > 0 and s['main']['coef']['low*cold'] > 0
+    assert 'ukv' not in s                                                                      # Hyper-Short goes by the same numbers: one meaning everywhere
     p = np.linspace(0.001, 0.95, 60).astype(np.float32)
-    near = N3.lightning_10km(p, 24, s)
+    near = N3.lightning_10km(p, s)
     assert (np.diff(near) > 0).all() and (near < p).all() and near[0] < 0.2 * p[0] and near[-1] > 0.5 * p[-1]
     assert s['target'] == {'km': 40, 'near_km': 10, 'minutes': 90}
     quiet = N3.signals(s, lead_h=24, low=np.full((1, 1), -11.0), v5=np.zeros((1, 1)), cape=np.zeros((1, 1)), flash={k: np.zeros((1, 1)) for k in s['sigmas_km']['flash']})
@@ -312,7 +309,7 @@ def test_learning_corrects_an_equation_that_forecasts_too_much(tmp_path, monkeyp
     new = json.loads((tmp_path / 'nova3_combine.json').read_text())
     x = {'low': 2.0, 'lead': 0.5, 'nouk': 0.0, 'cold': 0.0, 'flash20warm': 0.0, 'flash80warm': 0.0, 'v5': 2.0}
     at = lambda s: N3.equation({**x}, s['main'])                               # noqa: E731
-    assert -1.4 < at(new) - at(SPEC) < -0.6 and new['ukv'] == SPEC['ukv']
+    assert -1.4 < at(new) - at(SPEC) < -0.6
     assert new['main']['top'] == SPEC['main']['top'] and new['main']['within_10km'] == SPEC['main']['within_10km']
 
 

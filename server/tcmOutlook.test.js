@@ -56,7 +56,7 @@ test('a real chance over land has its level, its words and its graphic', () => {
   assert.equal(w.o.check(at('15:16')).made, 1);
   const i = w.issue();
   assert.equal(i.expected, true);
-  assert.equal(i.level, 'medium');                                          // 30% and more; 15% is Low, 45% High
+  assert.equal(i.level, 'medium');                                          // 35% and more; 15% is Low, 60% High
   assert.match(i.headline, /^Medium chance of thunderstorms: .*the Midlands/);
   assert.match(i.text, /The chance of lightning within 25 miles is up to about 35%/);
   assert.match(i.text, /mostly in the afternoon and in the evening/);       // 15:00 and 18:00

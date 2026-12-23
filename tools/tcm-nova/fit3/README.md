@@ -20,8 +20,8 @@ the project's Python. Data goes to `D:/TCM-NOVA/winter` (`work/` for the joined 
 9. `any_hail_data.py`, `any_hail_fit.py`: the chance of hail of any size, from the UKV's hail against airport reports (METARs of 70
    British and Irish airports, Iowa State University's archive, one CSV each in `D:/TCM-NOVA/winter/metar`).
 
-**Hyper-Short 3** (`HYPER3` names the folder of cases, `D:/TCM-NOVA/hyper3`): `hyper_cases.py`, `hyper_moments.py`, `hyper_weights.py`,
-`hyper_chances.py`. What each does is in `../docs/HYPER_SHORT.md`.
+**Hyper-Short 4** (`HYPER3` names the folder of cases, `D:/TCM-NOVA/hyper3`, `HYPER4` that of what is made of them, `D:/TCM-NOVA/hyper4`):
+`hyper_cases.py`, `hyper_chances.py`. What each does is in `../docs/HYPER_SHORT.md`.
 
 **TCM NOVA Europe** (`EUROPE_FIT` and `EUROPE_BIG` name the folders): `europe_fit.py nets | cal_table | cal | air | seasons | rest | notes`. Its head
 says what each part reads and writes; the tests behind it are in `../docs/EUROPE.md`.

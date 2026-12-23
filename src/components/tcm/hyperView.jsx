@@ -8,10 +8,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Pause, Play } from 'lucide-react';
-import { RainLayer, rainPalette, sharePalette } from '@/components/tcm/rainLayer';
+import { RainLayer, rainPalette } from '@/components/tcm/rainLayer';
+import { OutlookLayer } from '@/components/tcm/outlookLayer';
 import { RADAR_STEPS, SLEET_STEPS, SNOW_STEPS } from '@/lib/rainColours';
-import { cellOf, chanceOf, loadHyper, loadPlace, momentsOf, posOf, rainOf, rateOf, spellOf, timeAt } from '@/lib/hyperRun';
-import { LEVELS, NOVA_STARTS, rampAt, rampPos } from '@/lib/tcmApp';
+import { cellOf, loadHyper, loadPlace, momentsOf, posOf, rainOf, rateOf, spellOf, timeAt } from '@/lib/hyperRun';
+import { chancesOf, novaField } from '@/lib/tcmApp';
+import { ready } from '@/lib/outlookPaint';
+import { lookOfChance } from '@/lib/stormLooks';
+import { riskOf } from '@/lib/stormRisk';
 import { toBNG } from '@/lib/stormArea';
 import './hyper-view.css';
 
@@ -23,12 +27,13 @@ const rgbOf = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), 
 /* ── what it can show ─────────────────────────────────────────────────────── */
 export const HYPER_LAYERS = [
   { id: 'rain', name: 'Rain', field: 'precip' },
+  { id: 'risk', name: 'Thunderstorm risk', field: 'risk' },
   { id: 'p_rain', name: 'Chance of rain', field: 'p_rain' },
-  { id: 'p_heavy_rain', name: 'Heavy rain', field: 'p_heavy_rain' },
-  { id: 'p_thunder', name: 'Thunderstorms', field: 'p_thunder' },
-  { id: 'p_lightning', name: 'Lightning within 10 km', field: 'p_lightning' },
+  { id: 'p_heavy_rain', name: 'Chance of heavy rain', field: 'p_heavy_rain' },
+  { id: 'p_thunder', name: 'Lightning within 25 miles', field: 'p_thunder' },
+  { id: 'p_lightning', name: 'Lightning within 6 miles', field: 'p_lightning' },
   { id: 'p_hail_any', name: 'Hail of any size', field: 'p_hail_any' },
-  { id: 'p_hail', name: 'Hail (2 cm+)', field: 'p_hail' },
+  { id: 'p_hail', name: 'Hail, 2 cm or more', field: 'p_hail' },
   { id: 'p_wind_damaging', name: 'Damaging gusts', field: 'p_wind_damaging' },
 ];
 /** The layers a run has. */
@@ -38,23 +43,22 @@ const RAIN_KEY = [0.2, 1, 2, 4, 6, 8, 16, 30];
 const rainRgb = (r, steps = RADAR_STEPS) => { let c = steps[0][1]; for (const [v, h] of steps) if (r >= v) c = h; return rgbOf(c); };
 /** The colour of a rain rate, by how much of it is snow. */
 export const rainColour = (rate, snow = 0) => rainRgb(rate, snow > 0.7 ? SNOW_STEPS : snow > 0.25 ? SLEET_STEPS : RADAR_STEPS);
-const CHANCE = [[0.1, [190, 224, 255], 105], [0.3, [122, 184, 250], 150], [0.5, [62, 138, 240], 180], [0.7, [38, 92, 212], 200], [0.9, [72, 50, 176], 215]];
-/** How a layer is coloured: { px, levels } for the map and { key: [{ label, rgb }], unit } for its key. */
-export function lookOf(layer, style, run) {
+/** How a layer is coloured: the rain's { px } for its own layer, a chance's or the risk's { look } (lib/stormLooks.js), and
+    { key: [{ label, rgb }], unit } for the key beside the map. */
+export function lookOf(layer, run) {
   if (layer === 'rain') {
     const key = RAIN_KEY.map((v, i) => ({ label: `${v}${i === RAIN_KEY.length - 1 ? '+' : ''}`, rgb: rainRgb(v) }));
     if ((run?.snow_max ?? 0) > 0.25) key.push({ label: 'Sleet', rgb: rainRgb(1.4, SLEET_STEPS) }, { label: 'Snow', rgb: rainRgb(1.4, SNOW_STEPS) });
-    return { px: rainPalette(), levels: null, key, unit: 'mm/h' };
+    return { px: rainPalette(), key, unit: 'mm/h' };
   }
-  if (layer === 'p_rain') {
-    const colour = style === 'hires'
-      ? (v) => { if (v < 0.04) return null; let k = 0; while (k < CHANCE.length - 1 && v >= CHANCE[k + 1][0]) k += 1; const a = CHANCE[k], b = CHANCE[Math.min(CHANCE.length - 1, k + 1)], u = b === a ? 0 : Math.max(0, Math.min(1, (v - a[0]) / (b[0] - a[0]))); return [...a[1].map((c, i) => c + (b[1][i] - c) * u), (a[2] + (b[2] - a[2]) * u) * Math.min(1, (v - 0.04) / 0.06)]; }
-      : (v) => { let c = null; for (const s of CHANCE) if (v >= s[0]) c = [...s[1], s[2]]; return c; };
-    return { px: sharePalette(colour), levels: style === 'hires' ? null : CHANCE.map((s) => s[0]), key: CHANCE.map((s) => ({ label: `${Math.round(s[0] * 100)}%`, rgb: s[1] })), unit: null };
-  }
-  const colour = style === 'hires' ? (v) => rampAt(rampPos(v, NOVA_STARTS))
-    : (v) => { let q = -1; NOVA_STARTS.forEach((s, i) => { if (v >= s) q = i; }); return q < 0 ? null : [...LEVELS[q].rgb, 158]; };
-  return { px: sharePalette(colour), levels: style === 'hires' ? null : NOVA_STARTS, key: LEVELS.map((l) => ({ label: l.code, rgb: l.rgb })), unit: null };
+  const look = lookOfChance(layer);
+  return { look, key: look.key, unit: null };
+}
+/* a chance on cells twice as wide: it is smooth over dozens of them, and a phone gets it ready four times as fast */
+function wider(raw, g) {
+  const nx = g.nx >> 1, ny = g.ny >> 1, out = new Float32Array(nx * ny);
+  for (let y = 0, k = 0; y < ny; y += 1) for (let x = 0, i = 2 * y * g.nx; x < nx; x += 1, k += 1, i += 2) out[k] = (raw[i] + raw[i + 1] + raw[i + g.nx] + raw[i + g.nx + 1]) / 4;
+  return [out, { ...g, dx_m: g.dx_m * 2, nx, ny }];
 }
 
 /* ── the run and the clock ────────────────────────────────────────────────── */
@@ -122,18 +126,27 @@ export function useHyperWords(clock, moments) {
 
 /* ── the map ──────────────────────────────────────────────────────────────── */
 const EMPTY = { busy: false, error: null, map: true };
-/** Draws the run on a Leaflet map at the clock's moment, reading the pictures it needs: the two on show first, then the
-    next few, or all of them once playing. Returns { busy, error, map: can this browser draw it, has(i) }. */
+/** Draws the run on a Leaflet map at the clock's moment, reading the maps it needs: the two on show first, then the next
+    few, or all of them once playing. The rain moves along its own paths (rainLayer.js); the risk and the chances are drawn
+    as TCM NOVA's are (outlookLayer.js), each melting into the next. Returns { busy, error, map: can this browser draw the
+    rain, has(i), look }. */
 export function useHyperMap({ mapRef, on, run, moments, layer, style, clock, playing, opacity = 0.92 }) {
-  const lay = useRef(null), S = useRef({ key: '', pics: new Map(), reading: 0 }), args = useRef({});
-  args.current = { run, moments, layer, playing };
+  const lay = useRef(null), out = useRef(null), S = useRef({ key: '', pics: new Map(), reading: 0 }), args = useRef({});
+  args.current = { run, moments, layer, style, playing };
   const [state, setState] = useState(EMPTY);
   const tell = (s) => setState((o) => (Object.keys(s).every((k) => o[k] === s[k]) ? o : { ...o, ...s }));
 
   const draw = useCallback(() => {
-    const l = lay.current, s = S.current, { moments: ms } = args.current;
+    const l = lay.current, s = S.current, { moments: ms, layer: ly } = args.current;
     if (!l || !ms?.length) return;
     const i = Math.min(ms.length - 1, Math.floor(clock.pos)), f = clock.pos - i, A = s.pics.get(i), B = f > 0.001 ? s.pics.get(i + 1) : null;
+    if (ly !== 'rain') {
+      const a = A?.field, b = B?.field, none = A?.failed && (!B || B.failed);
+      if (a && (b || f <= 0.001)) out.current.show(a, b ? { to: b, t: f } : { melt: 0 });
+      else out.current.show(a || b || null, { melt: 0 });
+      tell({ busy: !none && !(a && (b || f <= 0.001)) });
+      return;
+    }
     const can = (x) => !!x?.pic && (!!x.pic.data || l.holds(x.pic.key)), okA = can(A), okB = can(B);
     if (okA && (okB || f <= 0.001)) { l.show(A.pic, okB ? B.pic : null, f, A.flow, okB ? (ms[i + 1].t - ms[i].t) / 1000 : 0); tell({ busy: false }); }
     else if (okA || okB) { l.show(okA ? A.pic : B.pic); tell({ busy: true }); }
@@ -141,7 +154,7 @@ export function useHyperMap({ mapRef, on, run, moments, layer, style, clock, pla
   }, [clock]);
 
   const pump = useCallback(() => {
-    const l = lay.current, s = S.current, { run: r, moments: ms, layer: ly, playing: pl } = args.current;
+    const l = lay.current, s = S.current, { run: r, moments: ms, layer: ly, style: st, playing: pl } = args.current;
     if (!l || !r || !ms.length) return;
     const i = Math.min(ms.length - 1, Math.floor(clock.pos)), order = [i, i + 1];
     for (let k = 2; k <= (pl ? ms.length : 5); k++) order.push(pl ? (i + k) % ms.length : i + k);
@@ -149,16 +162,17 @@ export function useHyperMap({ mapRef, on, run, moments, layer, style, clock, pla
     for (const k of order) {
       if (s.reading >= 3) return;
       if (k < 0 || k >= ms.length || s.pics.has(k)) continue;
-      const mine = s.key, slot = { pic: null, flow: null };
+      const mine = s.key, slot = { pic: null, flow: null, field: null }, mo = ms[k];
       s.pics.set(k, slot); s.reading += 1;
-      const field = HYPER_LAYERS.find((x) => x.id === ly)?.field, mo = ms[k];
-      const read = ly === 'rain' ? rainOf(r, mo) : mo.frame ? Promise.all([chanceOf(r, mo, field), rainOf(r, mo).catch(() => null)]).then(([c, q]) => ({ data: c.data, flow: q?.flow || null })) : Promise.reject(new Error('radar only'));
-      read.then((got) => {
+      const read = ly === 'rain' ? rainOf(r, mo).then((got) => {
         if (S.current.key !== mine || !lay.current) return;
         slot.pic = { key: `${mine}|${k}`, data: got.data }; slot.flow = got.flow;
         if (lay.current.ready(slot.pic).holds(slot.pic.key)) slot.pic.data = null;      // on the graphics card now
-        tell({ error: null });
-      }).catch((e) => { if (S.current.key === mine) { slot.failed = true; if (mo.frame) tell({ error: e.message || 'The map could not be drawn' }); } })
+      }) : mo.frame ? novaField(r, HYPER_LAYERS.find((x) => x.id === ly).field, { lead: mo.at }).then((raw) => {
+        if (S.current.key === mine) slot.field = ready(...wider(raw, r.grid), lookOfChance(ly), { style: st });
+      }) : Promise.reject(new Error('seen by the radar: there is no chance to show'));
+      read.then(() => { if (S.current.key === mine) tell({ error: null }); })
+        .catch((e) => { if (S.current.key === mine) { slot.failed = true; if (mo.frame) tell({ error: e.message || 'The map could not be drawn' }); } })
         .finally(() => { if (S.current.key === mine) { s.reading -= 1; draw(); pump(); } });
     }
   }, [clock, draw]);
@@ -167,36 +181,41 @@ export function useHyperMap({ mapRef, on, run, moments, layer, style, clock, pla
   useEffect(() => {
     if (!on || !gridKey || !mapRef.current) return undefined;
     const again = () => { S.current = { key: S.current.key, pics: new Map(), reading: 0 }; pump(); };
-    const l = lay.current = new RainLayer(grid, toBNG, { opacity, onrestore: again }).addTo(mapRef.current);
+    const l = lay.current = new RainLayer(grid, toBNG, { opacity, onrestore: again }).addTo(mapRef.current), o = out.current = new OutlookLayer().addTo(mapRef.current);
     mapRef.current.whenReady(() => { tell({ map: l.works() }); draw(); });        // a layer waits for its map's first view
-    return () => { l.remove(); lay.current = null; S.current = { key: '', pics: new Map(), reading: 0 }; };
+    return () => { l.remove(); o.remove(); lay.current = null; out.current = null; S.current = { key: '', pics: new Map(), reading: 0 }; };
   }, [on, gridKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const look = useMemo(() => lookOf(layer, style, run), [layer, style, run]);
-  useEffect(() => { lay.current?.setLook(look.px, look.levels); }, [look, on, gridKey]);
-  const key = run ? `${run.run_id}|${run.published_utc}|${layer}` : '';
+  const look = useMemo(() => lookOf(layer, run), [layer, run]);
+  useEffect(() => { if (look.px) lay.current?.setLook(look.px); }, [look, on, gridKey]);
+  const key = run ? `${run.run_id}|${run.published_utc}|${layer}|${layer === 'rain' ? '' : style}` : '';
   useEffect(() => {
     if (!on || !key || !lay.current) return undefined;
-    if (S.current.key !== key) { S.current = { key, pics: new Map(), reading: 0 }; lay.current.show(null); lay.current.keep(new Set()); }
+    if (S.current.key !== key) {
+      if (S.current.key.split('|')[2] !== layer) { lay.current.show(null); out.current.show(null); }      // another style: the one on show stays until it is there
+      S.current = { key, pics: new Map(), reading: 0 }; lay.current.keep(new Set());
+    }
     draw(); pump();
     return clock.on(() => { draw(); pump(); });
-  }, [on, key, moments, clock, draw, pump, gridKey]);
+  }, [on, key, moments, clock, draw, pump, gridKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (playing) pump(); }, [playing, pump]);
-  const has = useCallback((i) => { const p = S.current.pics.get(i); return !!p && (p.failed || !!p.pic); }, []);
+  const has = useCallback((i) => { const p = S.current.pics.get(i); return !!p && (p.failed || !!p.pic || !!p.field); }, []);
   return { ...state, look, has, layer: lay };
 }
-/** What the map says at a point, for a mouse on it: { v (mm/h or 0-1), snow, t } of the moment nearest the clock, or null. The
-    moment's file is read again (the browser still has it) the first time, then kept until another moment is asked for. */
+/** What the map says at a point, for a mouse or a finger on it: { v (mm/h, 0-1, or the risk), p, s (the risk's two chances),
+    snow, t } of the moment nearest the clock, or null. The moment's file is read again (the browser still has it) the first
+    time, then kept until another moment is asked for. */
 export function useHyperRead({ run, moments, layer, clock }) {
   const kept = useRef({ key: '', got: null });
   return useCallback(async (lat, lon) => {
     const i = Math.min(moments.length - 1, Math.round(clock.pos)), mo = moments[i], c = run && mo && cellOf(run.grid, lat, lon);
     if (!c) return null;
-    const key = `${run.run_id}|${run.published_utc}|${layer}|${i}`;
-    if (kept.current.key !== key) kept.current = { key, got: layer === 'rain' ? rainOf(run, mo) : mo.frame ? chanceOf(run, mo, HYPER_LAYERS.find((x) => x.id === layer)?.field) : Promise.resolve(null) };
-    const d = (await kept.current.got.catch(() => null))?.data;
+    const key = `${run.run_id}|${run.published_utc}|${layer}|${i}`, at = { lead: mo.at };
+    if (kept.current.key !== key) kept.current = { key, got: layer === 'rain' ? rainOf(run, mo) : !mo.frame ? Promise.resolve(null) : layer === 'risk' ? chancesOf(run, at) : novaField(run, HYPER_LAYERS.find((x) => x.id === layer).field, at) };
+    const d = await kept.current.got.catch(() => null), k = Math.round(c.j) * run.grid.nx + Math.round(c.i);
     if (!d) return null;
-    const k = (Math.round(c.j) * run.grid.nx + Math.round(c.i)) * 2;
-    return { v: layer === 'rain' ? rateOf(d[k]) : d[k] / 255, snow: d[k + 1] / 255, t: mo.t };
+    if (layer === 'rain') return { v: rateOf(d.data[k * 2]), snow: d.data[k * 2 + 1] / 255, t: mo.t };
+    if (layer === 'risk') { const p = d[0][k], s = d[1]?.[k] || 0; return { v: riskOf(p, s), p, s, t: mo.t }; }
+    return { v: d[k], t: mo.t };
   }, [run, moments, layer, clock]);
 }
 /** Plays the clock: a moment of 15 minutes takes 0.42 s, the later longer ones a little more; it waits for a picture that
@@ -234,17 +253,25 @@ export function useStormTracks(mapRef, run, on) {
       if (past.length > 1) line(past, { color: '#fff', weight: 2, opacity: 0.75, dashArray: '1 6' });
       line(next, { color: '#0b1220', weight: 5, opacity: 0.75 }); line(next, { color: '#fff', weight: 2.4 });
       for (const p of s.next) if (p[2] % 30 === 0) L.circleMarker([p[0], p[1]], { pane: 'storms', interactive: false, radius: 3, color: '#0b1220', weight: 1.4, fillColor: '#fff', fillOpacity: 1 }).addTo(g);
-      tags.push([here, s.strikes ? 72 : 60, L.marker(here, { pane: 'storms', interactive: false, keyboard: false, icon: L.divIcon({ className: 'hv-storm', iconSize: [0, 0], html: `<span>${s.strikes ? '<svg viewBox="0 0 24 24" width="11" height="11"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="#facc15" stroke="#1c1300" stroke-width="1.6" stroke-linejoin="round"/></svg>' : ''}<b>${s.mph} mph</b></span>` }) }).addTo(g)]);
+      tags.push([here, [...past, ...next.slice(1)], s.strikes ? 74 : 60, L.marker(here, { pane: 'storms', interactive: false, keyboard: false, icon: L.divIcon({ className: 'hv-storm', iconSize: [0, 0], html: `<span>${s.strikes ? '<svg viewBox="0 0 24 24" width="11" height="11"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="#facc15" stroke="#1c1300" stroke-width="1.6" stroke-linejoin="round"/></svg>' : ''}<b>${s.mph} mph</b></span>` }) }).addTo(g)]);
     }
-    /* the speeds, the worst storm's first: right of its storm, or left of it, or not at all where another is in the way
-       or it would run off the map */
+    /* the speeds, the worst storm's first: on whichever side of it is clear of every track and of the speeds already
+       there, or not at all where there is no such place on the map */
+    const SIDES = ['right', 'left', 'above', 'below'];
     const place = () => {
-      const taken = [], wide = m.getSize().x;
-      for (const [here, w, tag] of tags) {
+      const wide = m.getSize().x, taken = [], paths = [];
+      for (const [, pts] of tags) {                            // each track, past and to come, as points a few pixels apart
+        const px = pts.map((p) => m.latLngToContainerPoint(p));
+        for (let i = 1; i < px.length; i++) { const n = Math.ceil(px[i].distanceTo(px[i - 1]) / 4) || 1; for (let k = 0; k <= n; k++) paths.push([px[i - 1].x + ((px[i].x - px[i - 1].x) * k) / n, px[i - 1].y + ((px[i].y - px[i - 1].y) * k) / n]); }
+      }
+      for (const [here, , w, tag] of tags) {
         const { x, y } = m.latLngToContainerPoint(here), el = tag.getElement();
-        const side = [x + 6, x - w - 6].findIndex((l) => l > 2 && l + w < wide - 2 && taken.every((t) => l + w < t[0] || l > t[0] + t[1] || Math.abs(y - t[2]) > 19));
-        if (side >= 0) taken.push([side ? x - w - 6 : x + 6, w, y]);
-        el?.classList.toggle('left', side === 1); el?.classList.toggle('off', side < 0);
+        const at = { left: [x - w - 8, y], right: [x + 8, y], above: [x - w / 2, y - 18], below: [x - w / 2, y + 18] };     // its left end and its middle line
+        const side = SIDES.find((k) => { const [l, c] = at[k];
+          return l > 2 && l + w < wide - 2 && taken.every((t) => l + w < t[0] || l > t[0] + t[1] || Math.abs(c - t[2]) > 20) && !paths.some(([a, b]) => a > l - 2 && a < l + w + 2 && Math.abs(b - c) < 12); });
+        if (side) taken.push([at[side][0], w, at[side][1]]);
+        for (const k of SIDES) el?.classList.toggle(k, side === k);
+        el?.classList.toggle('off', !side);
       }
     };
     let gone = false;
@@ -294,14 +321,16 @@ export function PlayButton({ playing, setPlaying, className = '' }) {
   );
 }
 
-/** How it is made, in plain words. */
-export function HyperHow() {
+/** How it is made, in plain words. run: the one on show, if it is there. */
+export function HyperHow({ run }) {
   return (
     <div className="hv-how">
-      <p><b>It starts from what is happening.</b> The newest radar picture, 1.5 km across a square, and the lightning of the last hour are its starting point.</p>
-      <p><b>It follows the rain.</b> The last pictures show how every part of the rain is moving, and whether it is growing or fading. Each area is carried on along its own path.</p>
-      <p><b>The UKV takes over bit by bit.</b> Radar cannot see new showers coming. So the Met Office’s UKV model joins in, moved to where the radar shows its rain to be: small showers change over within the first hour, wide bands of rain hours later.</p>
+      <p><b>It starts from what is happening.</b> The newest radar picture, 1.5 km across a square, and the lightning of the last hours are its starting point.</p>
+      <p><b>It follows the rain.</b> The last pictures show how every part of the rain is moving. Each shower and each band of rain is carried on along its own path.</p>
+      <p><b>The UKV takes over bit by bit.</b> Radar cannot see new showers coming. So the Met Office’s UKV model joins in, moved to where the radar shows its rain to be. Between one and four hours ahead, one shower after another passes from the radar to the UKV, and wide bands of rain piece by piece.</p>
+      <p><b>Far out, the radar misses rain.</b> Near the end of its range it shows only part of what falls. There the UKV fills in the rest from the start.</p>
       <p><b>Storm tracks</b> show where each heavy shower or storm has come from and where it should be in the next hour, with a dot every 30 minutes.</p>
+      {run?.chance && <p><b>The chance of thunderstorms</b> is the chance of lightning within 25 miles in the three hours around the time, as on the TCM NOVA map. Storms that are already flashing are carried ahead along their path. Only the lightning still to come counts.</p>}
       <p>The first two hours are the most certain. After that, look at the chances more than at the exact place of a shower.</p>
     </div>
   );

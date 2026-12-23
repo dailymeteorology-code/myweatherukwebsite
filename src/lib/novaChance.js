@@ -57,8 +57,8 @@ export async function anyTime(m, field, leads, get, hours = windowHours(leads, m
   const k = m.chance.day, maps = (f) => Promise.all(leads.map((l) => get(l, f)));
   if (ALONE.has(field)) return together(await maps(field), hours, k.thunder);
   if (field === 'p_severe' && ['p_hail', 'p_wind_damaging', 'p_tornado_env'].every((f) => m.fields?.[f])) {
-    const [h, w, t] = await Promise.all(['p_hail', 'p_wind_damaging', 'p_tornado_env'].map((f) => anyTime(m, f, leads, get, hours)));
-    return h.map((v, i) => 1 - (1 - v) * (1 - w[i]) * (1 - 0.3 * t[i]));
+    const [h, w, t, { top }] = await Promise.all([...['p_hail', 'p_wind_damaging', 'p_tornado_env'].map((f) => anyTime(m, f, leads, get, hours)), maps(field).then((a) => sum(a, hours))]);
+    return h.map((v, i) => Math.max(top[i] || 0, 1 - (1 - v) * (1 - w[i]) * (1 - 0.3 * t[i])));
   }
   const [x, p] = await Promise.all([maps(field), maps('p_thunder')]), { lam, top } = sum(p, hours), n = lam.length, out = new Float32Array(n);
   if (field === 'p_lightning') {
@@ -66,12 +66,12 @@ export async function anyTime(m, field, leads, get, hours = windowHours(leads, m
     for (let i = 0; i < n; i += 1) out[i] = Math.min(Math.max(top[i], ofRate(lam[i], k.thunder)), Math.max(high[i], ofRate(lam[i], k.within_10km || k.thunder)));
     return out;
   }
-  /* the share of the window's storms that bring it, the stormiest hours counting most */
-  const share = new Float32Array(n);
+  /* the share of the window's storms that bring it, the stormiest hours counting most; never below its likeliest time */
+  const share = new Float32Array(n), high = sum(x, hours).top;
   for (let q = 0; q < p.length; q += 1) {
     const a = x[q], b = p[q], h = hours[q] / 3;
     for (let i = 0; i < n; i += 1) if (b[i] > 0 && a[i] > 0) share[i] += rate(b[i]) * h * Math.min(1, a[i] / b[i]);
   }
-  for (let i = 0; i < n; i += 1) out[i] = top[i] !== top[i] ? NaN : lam[i] > 0 ? (Math.max(top[i], ofRate(lam[i], k.thunder)) * share[i]) / lam[i] : 0;
+  for (let i = 0; i < n; i += 1) out[i] = top[i] !== top[i] ? NaN : Math.max(high[i] || 0, lam[i] > 0 ? (Math.max(top[i], ofRate(lam[i], k.thunder)) * share[i]) / lam[i] : 0);
   return out;
 }

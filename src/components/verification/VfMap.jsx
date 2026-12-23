@@ -1,12 +1,12 @@
 /* The Verification pages' map: Leaflet over the UK & Ireland, or Europe, with a basemap in the site's light or
-   dark theme, one forecast image (a canvas from novaMaps.renderField) and the lightning strikes on
+   dark theme, a forecast field drawn as the storm maps are (components/tcm/outlookLayer.js) and the lightning strikes on
    top, coloured from the period's first strike (dark red) to its last (pale yellow) or all yellow.
    The wheel scrolls the page; Ctrl (or a trackpad pinch) and the wheel zoom the map. */
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { MAP_BOUNDS } from './novaMaps';
+import { showOn } from '@/components/tcm/outlookLayer';
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
 const tiles = (dark) => [`${ESRI}/World_${dark ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`, `${ESRI}/World_${dark ? 'Dark' : 'Light'}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`];
@@ -55,11 +55,11 @@ const StrikeLayer = L.Layer.extend({
 });
 
 /**
- * overlay   a canvas (or null) drawn over `bounds` (the UK & Ireland's box unless given)
+ * field     a field made ready to be drawn (lib/outlookPaint.js), or null
  * strikes   [[t, lat, lon], …] in time order
  * onHover   (lat, lon) | null, as the pointer moves
  */
-export default function VfMap({ dark, overlay = null, opacity = 0.85, strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK, bounds = MAP_BOUNDS }) {
+export default function VfMap({ dark, field = null, strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK }) {
   const el = useRef(null), map = useRef(null), base = useRef([]), img = useRef(null), sl = useRef(null), hover = useRef(onHover);
   hover.current = onHover;
   const [hint, setHint] = useState(false);
@@ -106,14 +106,7 @@ export default function VfMap({ dark, overlay = null, opacity = 0.85, strikes = 
     ];
   }, [dark, interactive]);
 
-  useEffect(() => {
-    const m = map.current;
-    if (!m) return;
-    if (!overlay) { img.current?.remove(); img.current = null; return; }
-    const url = overlay.toDataURL();
-    if (img.current) { img.current.setUrl(url); img.current.setOpacity(opacity); }
-    else img.current = L.imageOverlay(url, bounds, { opacity, interactive: false }).addTo(m);
-  }, [overlay, opacity, interactive]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { showOn(img, map.current, field); }, [field, interactive]);
 
   useEffect(() => {
     const m = map.current;

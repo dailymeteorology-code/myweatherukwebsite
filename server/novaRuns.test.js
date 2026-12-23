@@ -16,9 +16,9 @@ test('a window of hours comes to what the model makes of them (tools/tcm-nova/no
   const get = async (lead, f) => Float32Array.from(maps[f][leads.indexOf(lead)]);
   /* the numbers whole_day() gives for the same three maps, standing for 1.5, 3 and 1.5 hours */
   const want = {
-    p_thunder: [0.1, 0.47437, 0.001, 0.70756], p_lightning: [0.04, 0.18, 0.0004, 0.31153], p_hail: [0.02476, 0.11927, 0.00005, 0.15885],
+    p_thunder: [0.1, 0.47437, 0.001, 0.70756], p_lightning: [0.04, 0.18, 0.0004, 0.31153], p_hail: [0.03, 0.135, 0.00005, 0.18],
     p_wind_damaging: [0.02, 0.09487, 0.0002, 0.14151], p_tornado_env: [0.005, 0.02372, 0.00005, 0.03538], p_heavy_rain: [0.05, 0.22858, 0.0005, 0.3646],
-    p_severe: [0.0457, 0.2085, 0.00027, 0.28555],
+    p_severe: [0.05083, 0.22264, 0.0003, 0.30351],
   };
   for (const [f, w] of Object.entries(want)) {
     assert.ok(isChance(f), f);

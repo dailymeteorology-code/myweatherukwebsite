@@ -103,7 +103,10 @@
   "Storm-force south-easterly winds", "Storm-force southerly winds", "Storm-force south-westerly winds", "Storm-force westerly winds", "Storm-force north-westerly winds",
   "Hurricane-force northerly winds", "Hurricane-force north-easterly winds", "Hurricane-force easterly winds", "Hurricane-force south-easterly winds", "Hurricane-force southerly winds",
   "Hurricane-force south-westerly winds", "Hurricane-force westerly winds", "Hurricane-force north-westerly winds", "Clear spells", "A frosty start", "with more later", "staying cloudy",
-  "Dense fog slow to clear", "Fog patches slow to clear"
+  "Dense fog slow to clear", "Fog patches slow to clear",
+  "Low risk", "Marginal risk", "Slight risk", "Enhanced risk", "Moderate risk", "High risk",
+  "Low thunderstorm risk", "Marginal thunderstorm risk", "Slight thunderstorm risk", "Enhanced thunderstorm risk", "Moderate thunderstorm risk", "High thunderstorm risk",
+  "Low thunderstorm risk somewhere", "Marginal thunderstorm risk somewhere", "Slight thunderstorm risk somewhere", "Enhanced thunderstorm risk somewhere", "Moderate thunderstorm risk somewhere", "High thunderstorm risk somewhere"
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",
@@ -148,6 +151,7 @@
   "A high risk of thunderstorms ({0}) from about {1} to {2}, mainly around {3}.", "A high risk of thunderstorms ({0}) from about {1} to {2}.", "A high risk of thunderstorms ({0}) around {1}.",
   "A high risk of thunderstorms, mainly around {0}.", "High risk, mainly around {0}.", "High thunderstorm risk ({0}%), mainly around {1} · TCM NOVA", "· High thunderstorm risk, mainly around {0}",
   "with {0} from about {1}", "heaviest around {0}", "clearing by {0}", "then {0}", "around {0} in all", "{0} cm of snow possible", "{0} and dry", "with lows of {0}", "lows of {0}",
-  "gusting {0}", "{0}, with {1}", "{0} at times throughout", "Highs of {0}", "feeling more like {0} in the wind", "Dense fog forming by {0}", "Fog patches forming by {0}"
+  "gusting {0}", "{0}, with {1}", "{0} at times throughout", "Highs of {0}", "feeling more like {0} in the wind", "Dense fog forming by {0}", "Fog patches forming by {0}",
+  "Severe storms {0}", "{0}, at {1}"
  ]
 }

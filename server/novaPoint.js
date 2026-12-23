@@ -9,9 +9,12 @@
 
    The chance here is that of lightning within 40 km (25 miles) of the place in the three hours round
    the hour, as on the TCM page (23 Dec 2026). A run whose manifest has `chance` says just that, and
-   the value is the mean of the 3 x 3 cells round the place. The Hyper-Short speaks of 15 km and half
-   an hour either side, so an hour takes the ground within 40 km in three of its frames, those of the
-   hour before, the hour itself and the hour after (`threeHours`).
+   the value is the mean of the 3 x 3 cells round the place. A Hyper-Short from before version 4 (without
+   `chance`) speaks of 15 km and half an hour either side, so an hour takes the ground within 40 km in
+   three of its frames, those of the hour before, the hour itself and the hour after (`threeHours`).
+
+   `s` is the chance of a severe storm there in the same three hours (hail of 2 cm or more, damaging gusts, a
+   tornado). The levels of the risk are made of the two together: src/lib/stormRisk.js.
 
    This reads NOVA's files directly, so /api/nova stays admin-only. Fields are zlib-compressed
    float16 on the British National Grid (lower-left corner at x0, y0; row 0 = south). */
@@ -117,7 +120,7 @@ function rateAround(buf, g, i, j) {
   return n ? s / n : null;
 }
 
-/* one product's chance at the place, frame by frame: [{ t, p, nb }], or [{ t, rate }] for threeHours */
+/* one product's chances at the place, frame by frame: [{ t, p, s, nb }], or [{ t, rate }] for threeHours */
 function series(run, lat, lon) {
   const g = run.m.grid, product = run.m.product || (run.id.startsWith('hyper') ? 'hyper' : 'main'), wide = product === 'hyper' && !run.m.chance;
   const [E, N] = toBNG(lat, lon);
@@ -127,7 +130,9 @@ function series(run, lat, lon) {
   for (const f of run.m.frames) {
     const buf = field(product, run, f.lead_min, 'p_thunder'), v = wide ? rateAround(buf, g, i, j) : at(buf, g, i, j);
     if (v == null) continue;
-    out.push(wide ? { t: Date.parse(f.valid), rate: v } : { t: Date.parse(f.valid), p: v, nb: run.m.chance ? KM : f.neighbourhood_km ?? 10 + 0.35 * (f.lead_h ?? f.lead_min / 60) });
+    if (wide) { out.push({ t: Date.parse(f.valid), rate: v }); continue; }
+    const severe = at(field(product, run, f.lead_min, 'p_severe'), g, i, j) ?? (f.env_lead == null ? null : at(field(product, run, f.env_lead, 'p_severe'), g, i, j));
+    out.push({ t: Date.parse(f.valid), p: v, s: Math.min(v, severe ?? 0), nb: run.m.chance ? KM : f.neighbourhood_km ?? 10 + 0.35 * (f.lead_h ?? f.lead_min / 60) });
   }
   return out.length ? out : null;
 }
@@ -144,14 +149,14 @@ export function threeHours(frames, t) {
   };
   const mid = near(t);
   if (!mid) return null;
-  if (mid.p != null) return { t, p: mid.p, nb: mid.nb };          // a run that says it itself
+  if (mid.p != null) return { t, p: mid.p, s: mid.s, nb: mid.nb };   // a run that says it itself
   const all = [...new Set([near(t - HOUR), mid, near(t + HOUR)].filter(Boolean))];
   return { t, p: -Math.expm1((-WIDER * all.reduce((s, f) => s + f.rate, 0)) / all.length), nb: KM };
 }
 
 const pointCache = new Map();
 /** The thunderstorm risk at a place for every hour from the start of this hour to the end of
-    the Main Run: { times, p (0-100), src ('hyper' | 'blend' | 'main'), nb_km, day (how a span's hours make one
+    the Main Run: { times, p and s (0-100: lightning, severe storms), src ('hyper' | 'blend' | 'main'), nb_km, day (how a span's hours make one
     chance: src/lib/ukvLocation.js thunderOver), runs } or null. */
 export function novaThunderAt(lat, lon) {
   const now = Date.now();
@@ -170,9 +175,9 @@ export function novaThunderAt(lat, lon) {
     if (k < 0) return null;
     if (M[k].t === t || k === 0) return M[k].t - t <= 90 * 60e3 ? M[k] : null;
     const a = M[k - 1], b = M[k], w = (t - a.t) / (b.t - a.t);
-    return { t, p: a.p + (b.p - a.p) * w, nb: a.nb + (b.nb - a.nb) * w };
+    return { t, p: a.p + (b.p - a.p) * w, s: a.s + (b.s - a.s) * w, nb: a.nb + (b.nb - a.nb) * w };
   };
-  const out = { times: [], p: [], src: [], nb_km: [] };
+  const out = { times: [], p: [], s: [], src: [], nb_km: [] }, percent = (x) => Math.round(Math.min(1, Math.max(0, x)) * 1000) / 10;
   const start = Math.floor(now / HOUR) * HOUR;
   const end = Math.max(M?.at(-1)?.t ?? 0, H?.at(-1)?.t ?? 0);
   for (let t = start; t <= end; t += HOUR) {
@@ -185,7 +190,8 @@ export function novaThunderAt(lat, lon) {
        December 2026 some three times too little. Until its runs say what their chance means, it never takes the Main Run's down. */
     const own = wh > 0 && m && !hyper.m.chance && m.p > p;
     out.times.push(t);
-    out.p.push(Math.round(Math.min(1, Math.max(0, own ? m.p : p)) * 1000) / 10);
+    out.p.push(percent(own ? m.p : p));
+    out.s.push(percent(own ? m.s : wh * (h?.s ?? m?.s ?? 0) + (1 - wh) * (m?.s ?? 0)));      // a converted Hyper-Short has none: the Main Run's
     out.src.push(own || wh === 0 ? 'main' : wh === 1 ? 'hyper' : 'blend');
     out.nb_km.push(Math.round(own ? m.nb : wh * (h?.nb ?? 0) + (1 - wh) * (m?.nb ?? 0)));
   }

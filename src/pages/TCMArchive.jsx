@@ -12,19 +12,23 @@ import { Archive, CalendarDays, ChevronLeft, ChevronRight, Play, Pause, Zap, Lay
 import { useTheme } from '@/components/ThemeContext';
 import VfPage, { Stat } from '@/components/verification/VfPage';
 import VfMap from '@/components/verification/VfMap';
-import {
-  archiveJson, fetchField, renderField, valueAt, boundsOf, fieldOf, FIELDS, LEVELS, levelOf, levelColour, valueText, fetchStrikes,
-  london, hhmm, dayShort, dayLong,
-} from '@/components/verification/novaMaps';
+import { archived, archiveJson, fetchField, valueAt, levelNo, levelColour, fetchStrikes, london, hhmm, dayShort, dayLong } from '@/components/verification/novaMaps';
+import { useMapStyle } from '@/components/tcm/novaShell';
+import { GROUPS, keyItems, layerOf, valueText } from '@/lib/stormLayers';
+import { STYLES, ready } from '@/lib/outlookPaint';
 import { areaOf } from '@/lib/stormArea';
-import { fieldUrl } from '@/lib/novaRuns';
+import { RISKS } from '@/lib/stormRisk';
+import { isChance, meansDay } from '@/lib/novaChance';
 
 const PRODUCTS = {
   main: { label: 'Main Run', blurb: '2 km · four a day · four days ahead' },
   europe: { label: 'Europe', blurb: '10 km · four a day · four days ahead' },
   hyper: { label: 'Hyper-Short', blurb: '1.5 km · one run an hour kept · 24 hours ahead' },
 };
-const TOP_LAYERS = ['p_thunder', 'p_lightning', 'p_hail', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain', 'p_severe'];
+/* the layers with a button, the first of them open; the others are in the list beside them */
+const STORM = ['risk', 'p_thunder', 'p_severe', 'p_hail', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain'];
+const TOP_LAYERS = { main: STORM, europe: STORM, hyper: ['precip', 'risk', 'p_thunder', 'p_severe', 'p_rain', 'p_heavy_rain'] };
+const SHORT = { risk: 'Risk', p_thunder: 'Lightning', p_severe: 'Severe', p_hail: 'Hail', p_wind_damaging: 'Gusts', p_tornado_env: 'Tornado', p_heavy_rain: 'Heavy rain', precip: 'Rain', p_rain: 'Chance of rain' };
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const CSS = `
@@ -59,10 +63,14 @@ const CSS = `
 .ar-when b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
 .ar-when small { font-size: 11.5px; color: var(--ad-text-dim); }
 .ar-days { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 18px 12px; }
+.ar-key { padding: 0 18px 14px; }
+.ar-key b { color: var(--ad-text); margin-right: 2px; }
+.ar-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.ar-old { margin: 0; padding: 0 18px 16px; }
 .ar-peaks { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 18px 16px; }
 .ar-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 0 18px 18px; }
 @media (max-width: 1100px) { .ar-grid { grid-template-columns: minmax(0, 1fr); } .ar-side { position: static; } .ar-runs { max-height: 260px; } }
-@media (max-width: 640px) { .ar-tools, .ar-time, .ar-days, .ar-peaks, .ar-meta { padding-left: 12px; padding-right: 12px; } .ar-mapbox { padding: 8px; } }
+@media (max-width: 640px) { .ar-tools, .ar-time, .ar-days, .ar-peaks, .ar-meta, .ar-key, .ar-old { padding-left: 12px; padding-right: 12px; } .ar-mapbox { padding: 8px; } }
 `;
 
 const monthName = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -94,11 +102,11 @@ function Calendar({ cal, month, setMonth, date, setDate }) {
           {monthCells(month).map((d, i) => {
             if (!d) return <span key={`b${i}`} />;
             const x = byDate.get(d);
-            const L = x?.outlook ? levelOf(x.outlook.p_thunder ?? 0) : null;
+            const L = levelNo(x?.outlook?.level);
             return (
               <button key={d} type="button" disabled={!x} className={`ar-day${d === date ? ' on' : ''}`} onClick={() => setDate(d)}
                 style={{ '--k': L ? levelColour(L) : 'transparent' }}
-                title={x ? `${dayLong(d)}: ${x.main} Main Run${x.main === 1 ? '' : 's'}, ${x.europe || 0} for Europe, ${x.hyper} Hyper-Short${x.outlook ? ` · day-ahead peak ${pct(x.outlook.p_thunder)} (${L ? L.key : 'below TSTM'})` : ''}` : undefined}>
+                title={x ? `${dayLong(d)}: ${x.main} Main Run${x.main === 1 ? '' : 's'}, ${x.europe || 0} for Europe, ${x.hyper} Hyper-Short${x.outlook ? ` · seen the evening before: ${L ? `${L.word} risk` : 'no risk'}` : ''}` : undefined}>
                 {Number(d.slice(8))}
                 <i />
                 {x && <em>{x.main}·{x.europe || 0}·{x.hyper}</em>}
@@ -107,7 +115,7 @@ function Calendar({ cal, month, setMonth, date, setDate }) {
           })}
         </div>
         <div className="vf-legend" style={{ marginTop: 12 }}>
-          {LEVELS.map((L) => <span key={L.key}><i style={{ background: levelColour(L) }} />{L.key}</span>)}
+          {RISKS.map((L) => <span key={L.key}><i style={{ background: L.colour }} />{L.word}</span>)}
         </div>
         <p className="vf-note" style={{ margin: '10px 0 0' }}>The bar under a day is the thunderstorm risk the Main Run gave it the evening before. The small numbers are the runs made that day: Main Run · Europe · Hyper-Short.</p>
       </div>
@@ -129,15 +137,12 @@ function RunList({ product, setProduct, date, runs, runId, setRunId }) {
         {date && runs?.length === 0 && <p className="vf-note" style={{ margin: 0 }}>No {PRODUCTS[product].label} from {dayShort(date)} in the archive.</p>}
         {date && runs?.length > 0 && (
           <div className="ar-runs">
-            {runs.map((r) => {
-              const L = levelOf(r.peak.p_thunder);
-              return (
-                <button key={r.run_id} type="button" className={`ar-run${r.run_id === runId ? ' on' : ''}`} onClick={() => setRunId(r.run_id)}>
-                  <span><b>{hhmm(r.init_utc)}</b><small>{r.frames} frames · to T+{r.horizon_h}{r.status === 'degraded' ? ' · with gaps' : ''}</small></span>
-                  <span className="vf-chip" style={{ '--k': L ? levelColour(L) : undefined }} title="Peak thunderstorm probability in the run">{L ? L.key : 'none'} · {pct(r.peak.p_thunder)}</span>
-                </button>
-              );
-            })}
+            {runs.map((r) => (
+              <button key={r.run_id} type="button" className={`ar-run${r.run_id === runId ? ' on' : ''}`} onClick={() => setRunId(r.run_id)}>
+                <span><b>{hhmm(r.init_utc)}</b><small>{r.frames} frames · to T+{r.horizon_h}{r.status === 'degraded' ? ' · with gaps' : ''}</small></span>
+                <span className="vf-chip" title="The highest chance of lightning anywhere in the run"><Zap />{`up to ${pct(r.peak.p_thunder)}`}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -146,10 +151,12 @@ function RunList({ product, setProduct, date, runs, runId, setRunId }) {
 }
 
 function Viewer({ product, manifest, dark }) {
+  const run = useMemo(() => archived(product, manifest), [product, manifest]);
+  const fields = useMemo(() => GROUPS[product].flatMap(([, ks]) => ks).filter((f) => run.fields[f]), [product, run]);
   const [idx, setIdx] = useState(0);
   const [dayView, setDayView] = useState(null);
-  const [layer, setLayer] = useState('p_thunder');
-  const [levels, setLevels] = useState(true);
+  const [layer, setLayer] = useState(() => TOP_LAYERS[product].find((f) => fields.includes(f)) || fields[0]);
+  const [style, setStyle] = useMapStyle();
   const [showStrikes, setShowStrikes] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [data, setData] = useState(null);
@@ -157,26 +164,24 @@ function Viewer({ product, manifest, dark }) {
   const [err, setErr] = useState(null);
   const [strikes, setStrikes] = useState(null);
   const [hover, setHover] = useState(null);
-  const id = manifest.run_id;
-  const F = useMemo(() => fieldOf(manifest, layer), [manifest, layer]), area = areaOf(manifest.grid), days = product !== 'hyper' ? manifest.days || [] : [];
-  const fields = useMemo(() => Object.keys(FIELDS).filter((f) => manifest.fields[f]), [manifest]);
-  useEffect(() => { if (!fields.includes(layer)) setLayer(fields[0] || 'p_thunder'); }, [fields, layer]);
-  const frame = manifest.frames[Math.min(idx, manifest.frames.length - 1)];
+  /* runs from before 23 December 2026: their chances spoke of about 10 km */
+  const old = !meansDay(run), F = useMemo(() => layerOf(product, layer, old), [product, layer, old]);
+  const area = areaOf(run.grid), days = product !== 'hyper' ? run.days || [] : [];
+  const frame = run.frames[Math.min(idx, run.frames.length - 1)];
   const day = dayView ? days.find((d) => d.date === dayView) : null;
   const useDay = !!(day && day.fields.includes(layer));
   /* the time a frame's chance speaks of; a frame that does not say so stands for the step it is in */
-  const stepMin = frame.window_min ? frame.window_min * 2 : product === 'hyper' ? (manifest.step_min || 30) : (manifest.step_h || 3) * 60;
-  const url = (f, at) => fieldUrl({ ...manifest, archive: true, product }, f, at);
+  const stepMin = frame.window_min ? frame.window_min * 2 : product === 'hyper' ? (run.step_min || 30) : (run.step_h || 3) * 60;
 
   /* the field on show */
   useEffect(() => {
     let alive = true;
     setBusy(true); setErr(null);
-    fetchField(url(layer, useDay ? { day: dayView } : { lead: frame.lead_min })).then((d) => { if (alive) { setData(d); setBusy(false); } }).catch((e) => { if (alive) { setErr(e.message); setBusy(false); } });
+    fetchField(run, layer, useDay ? { day: dayView } : { lead: frame.lead_min }).then((d) => { if (alive) { setData({ d, F }); setBusy(false); } }).catch((e) => { if (alive) { setErr(e.message); setBusy(false); } });
     /* the next frame, ready for playing */
-    if (!useDay) { const nx = manifest.frames[idx + 1]; if (nx) fetchField(url(layer, { lead: nx.lead_min })).catch(() => {}); }
+    if (!useDay) { const nx = run.frames[idx + 1]; if (nx) fetchField(run, layer, { lead: nx.lead_min }).catch(() => {}); }
     return () => { alive = false; };
-  }, [product, id, layer, frame.lead_min, useDay, dayView]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [run, layer, frame.lead_min, useDay, dayView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the lightning recorded at the time: the whole day, or the frame's own step around its time */
   useEffect(() => {
@@ -190,45 +195,49 @@ function Viewer({ product, manifest, dark }) {
 
   useEffect(() => {
     if (!playing) return undefined;
-    const t = setInterval(() => setIdx((i) => (i + 1 >= manifest.frames.length ? 0 : i + 1)), 1100);
+    const t = setInterval(() => setIdx((i) => (i + 1 >= run.frames.length ? 0 : i + 1)), 1100);
     return () => clearInterval(t);
-  }, [playing, manifest.frames.length]);
+  }, [playing, run.frames.length]);
 
-  const asLevels = levels && F.risk;
-  const canvas = useMemo(() => (data ? renderField(data, manifest.grid, F, { levels: asLevels }) : null), [data, manifest.grid, F, asLevels]);
-  const read = hover && data ? valueAt(data, manifest.grid, hover[0], hover[1]) : null;
-  const stats = useDay ? day.stats : frame.stats;
+  /* drawn with the layer it was read for, until the new one is in */
+  const leadH = (useDay ? (Date.parse(`${dayView}T12:00:00Z`) - Date.parse(run.init_utc)) / 36e5 : frame.lead_min / 60);
+  const field = useMemo(() => (data ? ready(data.d, run.grid, data.F.look, { style, leadH }) : null), [data, run.grid, style]); // eslint-disable-line react-hooks/exhaustive-deps
+  const read = hover && data ? valueAt(data.d, run.grid, hover[0], hover[1]) : null;
+  const stats = useDay ? day.stats : frame.stats, dayLevel = day ? levelNo(day.level) : null;
 
   return (
     <section className="vf-glass vf-card">
       <div className="vf-head"><CloudLightning />
-        <h2>{PRODUCTS[product].label} · {london(manifest.init_utc, { weekday: 'short', day: 'numeric', month: 'short' })} {hhmm(manifest.init_utc)}</h2>
+        <h2>{PRODUCTS[product].label} · {london(run.init_utc, { weekday: 'short', day: 'numeric', month: 'short' })} {hhmm(run.init_utc)}</h2>
         <small>{PRODUCTS[product].blurb}</small>
       </div>
       <div className="ar-tools">
-        {TOP_LAYERS.filter((f) => fields.includes(f)).map((f) => (
-          <button key={f} type="button" className={`vf-btn${layer === f ? ' is-on' : ''}`} onClick={() => setLayer(f)}>{FIELDS[f].label}</button>
+        {TOP_LAYERS[product].filter((f) => fields.includes(f)).map((f) => (
+          <button key={f} type="button" className={`vf-btn${layer === f ? ' is-on' : ''}`} onClick={() => setLayer(f)}>{SHORT[f]}</button>
         ))}
-        <select className="vf-input" style={{ width: 'auto', padding: '7px 10px', fontSize: 13 }} value={TOP_LAYERS.includes(layer) ? '' : layer} onChange={(e) => e.target.value && setLayer(e.target.value)} aria-label="More layers">
+        <select className="vf-input" style={{ width: 'auto', padding: '7px 10px', fontSize: 13 }} value={TOP_LAYERS[product].includes(layer) ? '' : layer} onChange={(e) => e.target.value && setLayer(e.target.value)} aria-label="More layers">
           <option value="">More…</option>
-          {fields.filter((f) => !TOP_LAYERS.includes(f)).map((f) => <option key={f} value={f}>{fieldOf(manifest, f).long}</option>)}
+          {fields.filter((f) => !TOP_LAYERS[product].includes(f)).map((f) => <option key={f} value={f}>{layerOf(product, f, old).label}</option>)}
         </select>
         <span style={{ flex: 1 }} />
-        {F.risk && (
-          <div className="vf-seg">
-            <button type="button" className={levels ? 'on' : ''} onClick={() => setLevels(true)}>Risk levels</button>
-            <button type="button" className={!levels ? 'on' : ''} onClick={() => setLevels(false)}>Shades</button>
-          </div>
-        )}
+        <div className="vf-seg" role="radiogroup" aria-label="Style">
+          {STYLES.map((s) => <button key={s.id} type="button" role="radio" aria-checked={style === s.id} title={s.note} className={style === s.id ? 'on' : ''} onClick={() => setStyle(s.id)}>{s.name}</button>)}
+        </div>
         <button type="button" className={`vf-btn${showStrikes ? ' is-on' : ''}`} style={{ '--c': '#facc15' }} onClick={() => setShowStrikes((v) => !v)} aria-pressed={showStrikes}>
           <Zap />Strikes{showStrikes && strikes ? ` · ${strikes.total.toLocaleString()}` : ''}
         </button>
       </div>
       <div className="ar-mapbox">
-        <VfMap dark={dark} overlay={canvas} bounds={boundsOf(manifest.grid)} fit={area.view} strikes={showStrikes ? strikes?.strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(68vh, 680px)" />
-        {hover && read != null && <div className="vf-read">{F.long}: <b>{valueText(read, F)}</b></div>}
+        <VfMap dark={dark} field={field} fit={area.view} strikes={showStrikes ? strikes?.strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(68vh, 680px)" />
+        {hover && read != null && <div className="vf-read">{F.label}: <b>{F.text ? F.text(read) : valueText(read, F)}</b></div>}
         {busy && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
         {err && !busy && <div className="vf-busy" style={{ color: 'var(--ad-red)' }}>Not in this run</div>}
+      </div>
+      <div className="ar-key vf-legend">
+        <b>{F.label}</b>
+        {keyItems(F, false).map((k) => <span key={k.label}><i style={{ background: k.css }} />{k.label}</span>)}
+        {!F.look.key && F.unit && <span>{F.unit}</span>}
+        {showStrikes && <span><i style={{ background: 'linear-gradient(90deg,#dc2626,#f97316,#facc15,#fffbe6)' }} />strikes, earliest to latest</span>}
       </div>
       {days.length > 0 && (
         <div className="ar-days">
@@ -236,7 +245,7 @@ function Viewer({ product, manifest, dark }) {
           {days.map((d) => (
             <button key={d.date} type="button" className={`vf-btn${dayView === d.date ? ' is-on' : ''}`} onClick={() => { setDayView(d.date); setPlaying(false); }}
               title={d.complete === false ? 'Only part of this day is in the run' : 'All of this day’s frames combined'}>
-              {dayShort(d.date)}{d.complete === false ? ' (part)' : ''}
+              <i className="ar-dot" style={{ background: levelColour(levelNo(d.level), d.level ? 1 : 0.4) }} />{dayShort(d.date)}{d.complete === false ? ' (part)' : ''}
             </button>
           ))}
         </div>
@@ -245,30 +254,29 @@ function Viewer({ product, manifest, dark }) {
         <div className="ar-time">
           <button type="button" className="vf-btn is-icon" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause /> : <Play />}</button>
           <button type="button" className="vf-btn is-icon" onClick={() => { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }} aria-label="Previous frame"><ChevronLeft /></button>
-          <button type="button" className="vf-btn is-icon" onClick={() => { setPlaying(false); setIdx((i) => Math.min(manifest.frames.length - 1, i + 1)); }} aria-label="Next frame"><ChevronRight /></button>
-          <div className="ar-when"><b>{london(frame.valid, { weekday: 'short', day: 'numeric', month: 'short' })} {hhmm(frame.valid)}</b><small>T+{Math.floor(frame.lead_min / 60)}{frame.lead_min % 60 ? `:${String(frame.lead_min % 60).padStart(2, '0')}` : ''} h · frame {idx + 1} of {manifest.frames.length}</small></div>
-          <input type="range" min={0} max={manifest.frames.length - 1} value={idx} onChange={(e) => { setPlaying(false); setIdx(Number(e.target.value)); }} aria-label="Frame" />
+          <button type="button" className="vf-btn is-icon" onClick={() => { setPlaying(false); setIdx((i) => Math.min(run.frames.length - 1, i + 1)); }} aria-label="Next frame"><ChevronRight /></button>
+          <div className="ar-when"><b>{london(frame.valid, { weekday: 'short', day: 'numeric', month: 'short' })} {hhmm(frame.valid)}</b><small>T+{Math.floor(frame.lead_min / 60)}{frame.lead_min % 60 ? `:${String(frame.lead_min % 60).padStart(2, '0')}` : ''} h · frame {idx + 1} of {run.frames.length}</small></div>
+          <input type="range" min={0} max={run.frames.length - 1} value={idx} onChange={(e) => { setPlaying(false); setIdx(Number(e.target.value)); }} aria-label="Frame" />
         </div>
       )}
-      {dayView && <div className="ar-time"><div className="ar-when"><b>{dayLong(dayView)}</b><small>{useDay ? (F.pct && manifest.chance?.day ? 'The chance at any time of the day' : 'The day’s frames combined: the highest value each place reached') : `This layer has no whole-day map; showing ${hhmm(frame.valid)}`}</small></div></div>}
+      {dayView && (
+        <div className="ar-time"><div className="ar-when">
+          <b>{dayLong(dayView)}{dayLevel ? ` · ${dayLevel.word} risk` : ''}</b>
+          <small>{!useDay ? `This layer has no whole-day map; showing ${hhmm(frame.valid)}` : F.risk ? 'The risk at any time of the day' : isChance(layer) && !old ? 'The chance at any time of the day' : 'The day’s frames combined: the highest value each place reached'}</small>
+        </div></div>
+      )}
       <div className="ar-peaks">
-        {['p_thunder', 'p_lightning', 'p_hail', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain'].filter((f) => stats?.[f]).map((f) => {
-          const v = stats[f].max, L = levelOf(v);
-          return <span key={f} className="vf-chip" style={{ '--k': L ? levelColour(L) : undefined }}>{FIELDS[f].label} {pct(v)}</span>;
+        {['p_thunder', 'p_severe', 'p_hail', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain'].filter((f) => stats?.[f]).map((f) => {
+          const v = stats[f].max, l = layerOf(product, f, old), k = Math.min(l.look.key.length, Math.floor(l.look.place(v) + 1e-6));
+          return <span key={f} className="vf-chip" title={`Highest anywhere: ${l.label}`}><i className="ar-dot" style={{ background: k ? `rgb(${l.look.key[k - 1].rgb.join(',')})` : levelColour(null, 0.4) }} />{`${SHORT[f]} ${pct(v)}`}</span>;
         })}
       </div>
+      {old && <p className="vf-note ar-old">Made before 23 December 2026: its chances read lower than those of newer runs.</p>}
       <div className="ar-meta">
-        <Stat label="Made" value={hhmm(manifest.init_utc)} note={london(manifest.init_utc, { weekday: 'long', day: 'numeric', month: 'long' })} />
-        <Stat label="Reaches" value={`T+${manifest.horizon_h} h`} note={`${manifest.frames.length} frames`} />
-        <Stat label="Grid" value={`${(manifest.resolution_m || manifest.grid.dx_m) / 1000} km`} note={manifest.grid.name} />
-        <Stat label="Engine" value={manifest.engine_version || '—'} note={manifest.status === 'degraded' ? 'published with gaps' : 'published'} />
-      </div>
-      <div className="vf-body" style={{ paddingTop: 0 }}>
-        <div className="vf-legend">
-          {asLevels ? LEVELS.map((L) => <span key={L.key}><i style={{ background: levelColour(L, 0.75) }} />{L.key} {Math.round(L.p * 100)}%+</span>)
-            : <span>{F.long}{F.unit ? ` (${F.unit})` : ''}: {F.stops.slice(1).map((s) => <span key={s[0]} style={{ marginLeft: 8 }}><i style={{ background: `rgba(${s[1].slice(0, 3).join(',')},.85)` }} />{F.pct ? `${Math.round(s[0] * 100)}%` : s[0]}</span>)}</span>}
-          {showStrikes && <span><i style={{ background: 'linear-gradient(90deg,#dc2626,#f97316,#facc15,#fffbe6)' }} />strikes, earliest to latest</span>}
-        </div>
+        <Stat label="Made" value={hhmm(run.init_utc)} note={london(run.init_utc, { weekday: 'long', day: 'numeric', month: 'long' })} />
+        <Stat label="Reaches" value={`T+${run.horizon_h} h`} note={`${run.frames.length} frames`} />
+        <Stat label="Grid" value={`${(run.resolution_m || run.grid.dx_m) / 1000} km`} note={run.grid.name} />
+        <Stat label="Engine" value={run.engine_version || '—'} note={run.status === 'degraded' ? 'published with gaps' : 'published'} />
       </div>
     </section>
   );

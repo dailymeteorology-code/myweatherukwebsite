@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 ENGINE_VERSION = 'nova-1.0.0'
-HYPER_ENGINE_VERSION = 'nova-hyper-3.0.0'      # Hyper-Short 3 (hyper/engine3.py, 22 Dec 2026): fitted on past rain and lightning
+HYPER_ENGINE_VERSION = 'nova-hyper-4.0.0'      # Hyper-Short 4 (hyper/engine4.py, 23 Dec 2026): whole showers, the rim of the radar, the storm chance as the Main Run means it
 ANALYSIS_VERSION = 'nova-obsan-3.0.0'
 
 # Calibration era. Curves and NOVA-AI fitted on runs of the OLD engines must never be
@@ -19,7 +19,7 @@ ANALYSIS_VERSION = 'nova-obsan-3.0.0'
 # forecasts go out uncalibrated -- which the manifests say.
 CAL_ERA = 'nova3-lightning'               # 22 Dec 2026: NOVA 3's equation (nova3.py), fitted to lightning; before it 'v5-lightning', curves on V5's probability
 CAL_SINCE = '2026-12-23'                  # the first day whose Main Runs are NOVA 3's
-CAL_ENGINES = {'main': 'nova-v5', 'hyper': 'nova-hyper-3', 'hindcast': 'nova-v5'}
+CAL_ENGINES = {'main': 'nova-v5', 'hyper': 'nova-hyper-4', 'hindcast': 'nova-v5'}
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]

@@ -147,7 +147,7 @@ def _manifest(product, init, horizon_h, stride, cycles, extra=None):
         'v5_fixes': __import__('nova.v5x.pipeline', fromlist=['FIXES']).FIXES,
         'v5_stride': stride, 'sources': src_labels, 'unavailable': {},
         'calibration': ('fitted to lightning: the chance is worked out so that it matches how often lightning came within 40 km (25 miles) in the three '
-                        'hours round the time, and on a whole-day map at any time of the day' if N3.ready() else 'uncalibrated'),
+                        'hours round the time, and on a whole-day map at any time of the day, counting only what is still to come' if N3.ready() else 'uncalibrated'),
         'chance': {'km': CH.KM, 'near_km': CH.NEAR_KM, 'minutes': CH.MINUTES, 'means': CH.MEANS, 'day': (N3.combine_spec() or {}).get('day')} if N3.ready() else None,
         'calibration_era': CAL_ERA if N3.ready() else None,
     }, **(extra or {}))
@@ -252,7 +252,7 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
             rain = fields.get('precip')
             wet = (lambda p: lifted(share, p)) if share is not None else (lambda p: DG.ramp(rain * (1 + 0.8 * p), 2, 6)) if rain is not None else None
             spec = N3.combine_spec() or {}
-            seen = SE.chance(st, init, lead, grid, fields['steer_u'], fields['steer_v'], spec.get('seen'), lambda q: N3.lightning_10km(q, lead, spec)) if st and 'steer_u' in fields else None
+            seen = SE.chance(st, init, lead, grid, fields['steer_u'], fields['steer_v'], spec.get('seen'), lambda q: N3.lightning_10km(q, spec)) if st and 'steer_u' in fields else None
             fields, cal = N3.apply(fields, lead, lambda kind: lagged.at(kind, vt), grid, each=each, wet=wet, seen=seen)
             if seen and cal:
                 cal['strikes_seen'] = {'strikes': len(st['strikes']), 'every_network_heard': st['whole']}

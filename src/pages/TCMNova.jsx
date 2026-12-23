@@ -25,19 +25,24 @@ import { runWhen } from '@/lib/runWords';
 import { SHADES, SPANS, paintStrikes, strikeWords } from '@/lib/stormStrikes';
 import { useStormStrikes, useStrikeLayer } from '@/components/tcm/strikeOverlay';
 import { AREAS, areaOf } from '@/lib/stormArea';
-import { EUROPE_LAYERS, EUROPE_LAYER_GROUPS, INGREDIENTS } from '@/components/tcm/europeLayers';
+import { paint, peakOf, ready } from '@/lib/outlookPaint';
+import { GROUPS, keyItems, layerOf, pctText, valueText } from '@/lib/stormLayers';
+import { RISKS, levelOfRisk, riskMap } from '@/lib/stormRisk';
+import { showOn } from '@/components/tcm/outlookLayer';
+import { KeyWords } from '@/components/tcm/riskWords';
+import { INGREDIENTS } from '@/components/tcm/europeLayers';
 import {
   HyperHow, HyperTrack, PlaceBars, PlayButton, barsOf, lookOf, placeWords, tracksNow, useHyperClock, useHyperMap, useHyperPlace, useHyperPlay, useHyperRead, useHyperWords, useStormTracks,
 } from '@/components/tcm/hyperView';
 import { momentsOf } from '@/lib/hyperRun';
 import {
   T, MONO, card, pill, btn, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
-  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, putOverlay,
+  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, useMapStyle, StylePick, KeyRow, UnderMouse,
 } from '@/components/tcm/novaShell';
 import { PastRun, RunButton } from '@/components/tcm/runList';
 import { anyTime, isChance, meansDay } from '@/lib/novaChance';
 import { frameNear, idAt, listRuns, newestRun, novaFetch, olderRuns, openRun, readField, runKey, sameRun, timeOf } from '@/lib/novaRuns';
-import { LEVELS } from '@/lib/tcmApp';
+import { chancesOf, novaField, withRisk } from '@/lib/tcmApp';
 import {
   CloudLightning, Zap, CloudRain, Wind, Tornado, Snowflake, AlertTriangle,
   Layers, Clock, Database, Activity, Map as MapIcon, Info, RefreshCw, TrendingUp,
@@ -50,111 +55,25 @@ const PRODUCTS = {
   hyper: { label: 'TCM Hyper-Short', res: '1.5 km', area: 'uk', blurb: 'A new run every 15 minutes · radar and lightning, handing over to the latest UKV · 24 hours ahead' },
 };
 
-/* hazards shown in the left column: field, label, icon */
+/* what the left column lists: field, label, icon */
 const HAZARDS = [
-  { f: 'p_thunder', label: 'Thunderstorm', icon: CloudLightning },
-  { f: 'p_lightning', label: 'Lightning within 10 km', icon: Zap },
-  { f: 'p_hail', label: 'Hail', icon: Snowflake },
-  { f: 'p_wind_damaging', label: 'Damaging wind', icon: Wind },
-  { f: 'p_supercell', label: 'Supercell', icon: Activity },
-  { f: 'p_tornado_env', label: 'Tornado environment', icon: Tornado },
+  { f: 'risk', label: 'Thunderstorm risk', icon: CloudLightning },
+  { f: 'p_thunder', label: 'Lightning within 25 miles', icon: Zap },
+  { f: 'p_lightning', label: 'Lightning within 6 miles', icon: Zap },
+  { f: 'p_severe', label: 'Any severe weather', icon: AlertTriangle },
+  { f: 'p_hail', label: 'Hail, 2 cm or more', icon: Snowflake },
+  { f: 'p_wind_damaging', label: 'Damaging gusts', icon: Wind },
+  { f: 'p_tornado_env', label: 'Tornado set-up', icon: Tornado },
+  { f: 'p_supercell', label: 'Supercells', icon: Activity },
   { f: 'p_heavy_rain', label: 'Heavy rain', icon: CloudRain },
-  { f: 'p_severe', label: 'Severe (any)', icon: AlertTriangle },
 ];
 
-/* palettes: [value, rgba] stops; kind 'p' = probability 0..1 */
-/* One continuous ramp with opacity that levels off: high values deepen in hue instead of
-   turning into an opaque block, so the basemap and the surrounding bands stay readable and
-   the top band blends out of the red rather than jumping to a flat purple. */
-const PROB = [[0.02, [56, 189, 248, 0]], [0.05, [56, 189, 248, 95]], [0.15, [74, 222, 128, 135]], [0.3, [250, 204, 21, 155]],
-  [0.45, [249, 115, 22, 168]], [0.6, [239, 68, 68, 176]], [0.75, [219, 39, 119, 182]], [0.9, [192, 38, 211, 186]]];
-const LAYERS = {
-  p_thunder: { label: 'Thunderstorm probability', unit: '%', stops: PROB, pct: true },
-  p_lightning: { label: 'Lightning within 10 km', unit: '%', stops: PROB, pct: true },
-  p_hail: { label: 'Hail ≥2 cm probability', unit: '%', stops: PROB, pct: true },
-  p_hail_any: { label: 'Hail of any size, at the place', unit: '%', pct: true, stops: [[0.005, [186, 230, 253, 0]], [0.01, [125, 211, 252, 130]], [0.02, [59, 130, 246, 165]], [0.04, [99, 102, 241, 190]], [0.07, [168, 85, 247, 210]], [0.12, [219, 39, 119, 225]]] },
-  p_hail_sig: { label: 'Large hail ≥4 cm probability', unit: '%', stops: PROB, pct: true },
-  p_wind_damaging: { label: 'Damaging gust probability', unit: '%', stops: PROB, pct: true },
-  p_downburst: { label: 'Downburst probability', unit: '%', stops: PROB, pct: true },
-  p_supercell: { label: 'Supercell probability', unit: '%', stops: PROB, pct: true },
-  p_tornado_env: { label: 'Tornado-environment probability', unit: '%', stops: PROB, pct: true },
-  p_heavy_rain: { label: 'Heavy rain probability', unit: '%', stops: PROB, pct: true },
-  p_training: { label: 'Cell-training probability', unit: '%', stops: PROB, pct: true },
-  p_severe: { label: 'Severe-weather probability', unit: '%', stops: PROB, pct: true },
-  p_initiation: { label: 'New storms: chance up since the time before', unit: '%', stops: PROB, pct: true },
-  p_ci_orographic: { label: 'Orographic initiation (terrain part)', unit: '%', stops: PROB, pct: true },
-  p_rain: { label: 'Chance of rain', unit: '%', stops: PROB, pct: true },
-  precip: { label: 'Precipitation rate', unit: 'mm/h', stops: [[0.1, [147, 197, 253, 0]], [0.3, [96, 165, 250, 170]], [1, [37, 99, 235, 200]], [4, [250, 204, 21, 210]], [10, [249, 115, 22, 220]], [25, [220, 38, 38, 230]], [50, [168, 85, 247, 235]]] },
-  precip_accum: { label: 'Accumulated precipitation', unit: 'mm', stops: [[0.5, [147, 197, 253, 0]], [2, [96, 165, 250, 160]], [10, [37, 99, 235, 195]], [25, [250, 204, 21, 205]], [50, [239, 68, 68, 220]], [100, [168, 85, 247, 230]]] },
-  lightning_jump: { label: 'Lightning jump (rising flash rate)', unit: '/km²/h', stops: [[0.005, [250, 204, 21, 0]], [0.02, [250, 204, 21, 160]], [0.1, [249, 115, 22, 200]], [0.5, [220, 38, 38, 220]], [2, [168, 85, 247, 235]]] },
-  flash_density: { label: 'Lightning flash density', unit: '/km²/h', stops: [[0.005, [250, 204, 21, 0]], [0.02, [250, 204, 21, 170]], [0.1, [249, 115, 22, 200]], [0.5, [220, 38, 38, 220]], [2, [168, 85, 247, 235]]] },
-  hail_size_max_cm: { label: 'Max hail size estimate', unit: 'cm', stops: [[0.5, [125, 211, 252, 0]], [1, [125, 211, 252, 170]], [2, [250, 204, 21, 200]], [3, [249, 115, 22, 215]], [5, [220, 38, 38, 230]]] },
-  gust_max: { label: 'Max gust estimate', unit: 'mph', mul: 2.237, stops: [[25, [148, 163, 184, 0]], [35, [125, 211, 252, 150]], [45, [250, 204, 21, 190]], [58, [249, 115, 22, 210]], [70, [220, 38, 38, 225]]] },
-  mu_cape: { label: 'MUCAPE', unit: 'J/kg', stops: [[50, [254, 240, 138, 0]], [150, [254, 240, 138, 150]], [400, [251, 191, 36, 180]], [800, [249, 115, 22, 200]], [1500, [220, 38, 38, 215]], [2500, [168, 85, 247, 230]]] },
-  ml_cin: { label: 'MLCIN', unit: 'J/kg', stops: [[-400, [30, 64, 175, 210]], [-200, [59, 130, 246, 180]], [-75, [147, 197, 253, 140]], [-25, [191, 219, 254, 60]], [-5, [255, 255, 255, 0]]] },
-  dcape: { label: 'DCAPE', unit: 'J/kg', stops: [[200, [203, 213, 225, 0]], [400, [148, 163, 184, 150]], [700, [250, 204, 21, 190]], [1000, [249, 115, 22, 210]], [1400, [220, 38, 38, 225]]] },
-  shear_0_6km: { label: '0–6 km bulk shear', unit: 'kt', mul: 1.944, stops: [[10, [203, 213, 225, 0]], [20, [125, 211, 252, 150]], [30, [74, 222, 128, 175]], [40, [250, 204, 21, 195]], [50, [249, 115, 22, 210]], [60, [220, 38, 38, 225]]] },
-  srh_0_1km: { label: '0–1 km SRH', unit: 'm²/s²', stops: [[25, [203, 213, 225, 0]], [50, [125, 211, 252, 150]], [100, [250, 204, 21, 190]], [150, [249, 115, 22, 210]], [250, [220, 38, 38, 225]]] },
-  scp: { label: 'Supercell composite', unit: '', stops: [[0.25, [203, 213, 225, 0]], [0.5, [125, 211, 252, 150]], [1, [250, 204, 21, 190]], [2, [249, 115, 22, 210]], [4, [220, 38, 38, 225]]] },
-  stp: { label: 'Significant tornado parameter', unit: '', stops: [[0.1, [203, 213, 225, 0]], [0.3, [125, 211, 252, 150]], [0.6, [250, 204, 21, 190]], [1, [249, 115, 22, 210]], [2, [220, 38, 38, 225]]] },
-  lapse_700_500: { label: '700–500 hPa lapse rate', unit: 'K/km', stops: [[5, [203, 213, 225, 0]], [6, [125, 211, 252, 140]], [6.5, [250, 204, 21, 180]], [7, [249, 115, 22, 205]], [8, [220, 38, 38, 225]]] },
-  pw: { label: 'Precipitable water', unit: 'mm', stops: [[10, [203, 213, 225, 0]], [18, [125, 211, 252, 140]], [25, [74, 222, 128, 170]], [32, [250, 204, 21, 195]], [40, [220, 38, 38, 220]]] },
-  wbz: { label: 'Wet-bulb zero height', unit: 'm', stops: [[500, [59, 130, 246, 160]], [1500, [125, 211, 252, 140]], [2500, [250, 204, 21, 150]], [3500, [249, 115, 22, 170]]] },
-  w_oro: { label: 'Orographic ascent (terrain diag.)', unit: 'm/s', stops: [[-0.6, [59, 130, 246, 200]], [-0.15, [147, 197, 253, 120]], [-0.03, [255, 255, 255, 0]], [0.03, [255, 255, 255, 0]], [0.15, [250, 204, 21, 140]], [0.6, [220, 38, 38, 210]]] },
-  windward_exposure: { label: 'Windward (+) / lee (−) exposure', unit: '', stops: [[-1, [59, 130, 246, 180]], [-0.2, [147, 197, 253, 80]], [0, [255, 255, 255, 0]], [0.2, [250, 204, 21, 80]], [1, [234, 88, 12, 190]]] },
-  terrain_modulation: { label: 'Terrain modulation factor', unit: '×', stops: [[0.6, [59, 130, 246, 190]], [0.95, [147, 197, 253, 60]], [1, [255, 255, 255, 0]], [1.05, [250, 204, 21, 60]], [1.5, [234, 88, 12, 200]]] },
-  uncertainty: { label: 'How far apart the models are', unit: '%', pct: true, stops: [[0.1, [74, 222, 128, 0]], [0.3, [250, 204, 21, 120]], [0.5, [249, 115, 22, 170]], [0.7, [220, 38, 38, 210]]] },
-  confidence: { label: 'Forecast confidence', unit: '%', pct: true, stops: [[0, [239, 68, 68, 140]], [0.4, [250, 204, 21, 110]], [0.7, [74, 222, 128, 90]], [1, [74, 222, 128, 0]]] },
-  qc_path: { label: 'Cloud liquid water path', unit: 'kg/m²', stops: [[0.01, [186, 230, 253, 0]], [0.05, [125, 211, 252, 150]], [0.2, [59, 130, 246, 185]], [0.5, [99, 102, 241, 205]], [1, [168, 85, 247, 220]], [2, [219, 39, 119, 230]]] },
-  qi_path: { label: 'Cloud ice water path', unit: 'kg/m²', stops: [[0.01, [186, 230, 253, 0]], [0.05, [125, 211, 252, 150]], [0.2, [59, 130, 246, 185]], [0.5, [99, 102, 241, 205]], [1, [168, 85, 247, 220]], [2, [219, 39, 119, 230]]] },
-  qg_path: { label: 'Graupel water path (GFS)', unit: 'kg/m²', stops: [[0.01, [186, 230, 253, 0]], [0.05, [125, 211, 252, 150]], [0.2, [59, 130, 246, 185]], [0.5, [99, 102, 241, 205]], [1, [168, 85, 247, 220]], [2, [219, 39, 119, 230]]] },
-  qr_path: { label: 'Rain water path', unit: 'kg/m²', stops: [[0.01, [186, 230, 253, 0]], [0.05, [125, 211, 252, 150]], [0.2, [59, 130, 246, 185]], [0.5, [99, 102, 241, 205]], [1, [168, 85, 247, 220]], [2, [219, 39, 119, 230]]] },
-  slw_max_gm3: { label: 'Max supercooled liquid water', unit: 'g/m³', stops: [[0.01, [186, 230, 253, 0]], [0.05, [125, 211, 252, 150]], [0.2, [59, 130, 246, 185]], [0.5, [99, 102, 241, 205]], [1, [168, 85, 247, 220]], [2, [219, 39, 119, 230]]] },
-  droplet_re_um: { label: 'Cloud droplet effective radius (assumed Nd)', unit: 'µm', stops: [[4, [186, 230, 253, 120]], [8, [125, 211, 252, 160]], [12, [74, 222, 128, 180]], [16, [250, 204, 21, 200]], [22, [249, 115, 22, 215]]] },
-  ice_re_um: { label: 'Ice effective radius', unit: 'µm', stops: [[10, [186, 230, 253, 120]], [25, [125, 211, 252, 160]], [40, [167, 139, 250, 190]], [60, [168, 85, 247, 215]]] },
-  charging_index: { label: 'Graupel–ice charging index (relative)', unit: '', stops: [[0.5, [254, 240, 138, 0]], [2, [250, 204, 21, 160]], [8, [249, 115, 22, 200]], [20, [220, 38, 38, 225]]] },
-  lpi: { label: 'ICON-EU lightning potential index', unit: 'J/kg', stops: [[0.5, [254, 240, 138, 0]], [1, [250, 204, 21, 160]], [4, [249, 115, 22, 200]], [10, [220, 38, 38, 225]]] },
-  htop_con: { label: 'Convective cloud top (ICON-EU)', unit: 'm', stops: [[2000, [203, 213, 225, 110]], [5000, [125, 211, 252, 150]], [8000, [250, 204, 21, 190]], [11000, [220, 38, 38, 220]]] },
-  p_thunder_uncal: { label: 'TCM V5’s own thunderstorm probability (before NOVA 3)', unit: '%', stops: PROB, pct: true },
-  p_lowcape: { label: 'Low-CAPE lightning index', unit: '%', pct: true, stops: [[0.0005, [56, 189, 248, 0]], [0.002, [56, 189, 248, 95]], [0.006, [74, 222, 128, 135]], [0.015, [250, 204, 21, 155]], [0.04, [249, 115, 22, 168]], [0.1, [239, 68, 68, 176]], [0.25, [192, 38, 211, 186]]] },
-  ukv_flash_share: { label: 'UKV lightning nearby (its last five runs)', unit: '%', pct: true, stops: [[0.002, [254, 240, 138, 0]], [0.01, [250, 204, 21, 150]], [0.04, [249, 115, 22, 185]], [0.12, [220, 38, 38, 210]], [0.3, [168, 85, 247, 225]]] },
-  cape_cold: { label: 'CAPE in the cold part of the cloud (−10 to −30 °C)', unit: 'J/kg', stops: [[5, [254, 240, 138, 0]], [20, [254, 240, 138, 150]], [60, [251, 191, 36, 180]], [150, [249, 115, 22, 200]], [350, [220, 38, 38, 215]], [800, [168, 85, 247, 230]]] },
-  sherb: { label: 'Severity if a storm forms, for weak-CAPE days (SHERB)', unit: '', stops: [[0.5, [148, 163, 184, 0]], [0.8, [125, 211, 252, 150]], [1, [250, 204, 21, 190]], [1.5, [249, 115, 22, 210]], [2.2, [220, 38, 38, 225]]] },
-  t500: { label: 'Temperature about 5.5 km up (500 hPa)', unit: '°C', stops: [[-40, [126, 34, 206, 190]], [-35, [79, 70, 229, 175]], [-30, [59, 130, 246, 160]], [-25, [56, 189, 248, 140]], [-20, [110, 231, 183, 120]], [-10, [253, 224, 71, 110]]] },
-  el_temp: { label: 'Temperature at the top of the showers', unit: '°C', stops: [[-60, [168, 85, 247, 220]], [-45, [220, 38, 38, 210]], [-33, [249, 115, 22, 190]], [-22, [250, 204, 21, 160]], [-12, [125, 211, 252, 110]], [-4, [148, 163, 184, 0]]] },
-  conv_10m: { label: '10 m convergence', unit: '10⁻⁵/s', mul: 1e5, stops: [[0, [255, 255, 255, 0]], [3, [250, 204, 21, 140]], [8, [249, 115, 22, 200]], [15, [220, 38, 38, 220]]] },
-};
-/* Europe's own maps; a chance with no colours of its own has the ones every chance has */
-for (const [k, l] of Object.entries(EUROPE_LAYERS)) LAYERS[k] = { stops: PROB, ...l };
-const MAIN_LAYER_GROUPS = [
-  ['Hazards', ['p_thunder', 'p_lightning', 'p_hail_any', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env', 'p_heavy_rain', 'p_training', 'p_severe', 'p_initiation', 'uncertainty', 'confidence']],
-  ['Estimates', ['precip', 'precip_accum', 'flash_density', 'hail_size_max_cm', 'gust_max']],
-  ['Environment', ['mu_cape', 'ml_cin', 'dcape', 'shear_0_6km', 'srh_0_1km', 'sherb', 'scp', 'stp', 'lapse_700_500', 'pw', 'wbz', 'conv_10m']],
-  ['Cloud microphysics', ['qc_path', 'qi_path', 'qr_path', 'qg_path', 'slw_max_gm3', 'droplet_re_um', 'ice_re_um', 'charging_index', 'lpi', 'htop_con']],
-  ['Terrain diagnostics', ['w_oro', 'windward_exposure', 'p_ci_orographic', 'terrain_modulation']],
-  ['How the thunder chance is made', ['p_lowcape', 'ukv_flash_share', 'cape_cold', 'el_temp', 't500', 'p_thunder_uncal']],
-];
-const HYPER_LAYER_GROUPS = [
-  ['Rain', ['precip', 'p_rain', 'p_heavy_rain', 'precip_accum']],
-  ['Storms', ['p_thunder', 'p_lightning', 'flash_density', 'lightning_jump']],
-  ['UKV hazards', ['p_hail_any', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env', 'p_severe', 'p_initiation', 'hail_size_max_cm', 'gust_max']],
-  ['UKV environment', ['mu_cape', 'ml_cin', 'dcape', 'shear_0_6km', 'srh_0_1km', 'sherb', 'scp', 'stp', 'lapse_700_500', 'pw', 'wbz']],
-];
-/* Hyper-Short's own layers, drawn on the graphics card so they can play smoothly (components/tcm/hyperView.jsx); its other
-   layers are pictures, as the Main Run's are */
-const HYPER_DRAWN = { precip: 'rain', p_rain: 'p_rain', p_heavy_rain: 'p_heavy_rain', p_thunder: 'p_thunder', p_lightning: 'p_lightning', p_hail: 'p_hail', p_wind_damaging: 'p_wind_damaging' };
+/* Hyper-Short's own layers, which play smoothly from one time to the next (components/tcm/hyperView.jsx); its other layers show
+   one time, as the Main Run's do */
+const HYPER_DRAWN = { precip: 'rain', risk: 'risk', p_rain: 'p_rain', p_heavy_rain: 'p_heavy_rain', p_thunder: 'p_thunder', p_lightning: 'p_lightning', p_hail_any: 'p_hail_any', p_hail: 'p_hail', p_wind_damaging: 'p_wind_damaging' };
 const NO_MOMENTS = [];
 /* what the storm maps and Hyper-Short open on */
-const FIRST_LAYER = { storm: 'p_thunder', hyper: 'precip' };
-const HYPER_NAMES = { precip: 'Rain', p_rain: 'Chance of rain', p_heavy_rain: 'Chance of heavy rain within 10 km', precip_accum: 'Rain total' };
-const GROUPS = { main: MAIN_LAYER_GROUPS, europe: EUROPE_LAYER_GROUPS, hyper: HYPER_LAYER_GROUPS };
-/* fields whose worst value is the lowest: the whole-day maps of each product keep the same ones (nova/europe/run.py DAY_MIN) */
-const LOWEST = { main: ['ml_cin'], hyper: ['ml_cin'], europe: ['ml_cin', 'mu_cin', 'lifted_index', 'el_temp', 't500', 'cloud_base_height', 'confidence'] };
-/* what some layers were in runs made before 23 December 2026 (lib/novaChance.js) */
-const V5_NAMES = { p_initiation: 'Initiation probability (V5 realisation stage)', uncertainty: 'Forecast uncertainty (TCM V5)', confidence: 'Forecast confidence (TCM V5, capped until calibrated)' };
-const OLD_NAMES = { main: V5_NAMES, hyper: V5_NAMES, europe: { p_thunder: 'Thunderstorms within 25 km' } };
-/* a layer as one product shows it: its name there, and whether low is what matters */
-const layerOf = (product, k, old = false) => ({ ...LAYERS[k], label: (product === 'hyper' && HYPER_NAMES[k]) || (old && OLD_NAMES[product][k]) || LAYERS[k].label, low: LOWEST[product].includes(k) });
+const FIRST_LAYER = { storm: 'risk', hyper: 'precip' };
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
 const london = (iso, opts) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/London', ...opts });
@@ -163,124 +82,23 @@ const dayName = (iso) => london(iso, { weekday: 'short', day: 'numeric', month: 
 const ukDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
 const leadText = (m) => `T+${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
-/* the pixels of a picture of an area (uniform in Web Mercator) -> metres on the area's own map, worked out once for each */
-const PIXELS = new Map();
-function pixelsOf(area) {
-  let p = PIXELS.get(area.id);
-  if (p) return p;
-  const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
-  const [[south, west], [north, east]] = area.box, y0 = merc(south), y1 = merc(north);
-  const W = area.wide, H = Math.round((W * (y1 - y0)) / (((east - west) * Math.PI) / 180));
-  const xs = new Float64Array(W * H), ys = new Float64Array(W * H);
-  for (let j = 0; j < H; j += 1) {
-    const my = y1 - (j + 0.5) / H * (y1 - y0);
-    const lat = (2 * Math.atan(Math.exp(my)) - Math.PI / 2) * 180 / Math.PI;
-    for (let i = 0; i < W; i += 1) {
-      const [x, y] = area.project(lat, west + (i + 0.5) / W * (east - west));
-      xs[j * W + i] = x; ys[j * W + i] = y;
-    }
-  }
-  p = { xs, ys, W, H };
-  PIXELS.set(area.id, p);
-  return p;
-}
-
-function colourAt(stops, v) {
-  if (!Number.isFinite(v) || v < stops[0][0]) return null;
-  for (let k = stops.length - 1; k >= 0; k -= 1) {
-    if (v >= stops[k][0]) {
-      if (k === stops.length - 1) return stops[k][1];
-      const [a, ca] = stops[k], [b, cb] = stops[k + 1], t = (v - a) / (b - a);
-      return ca.map((c, i) => c + (cb[i] - c) * t);
-    }
-  }
-  return null;
-}
-
-/* The field as an image over its area's box. A layer with `step` is drawn as flat risk levels with a
-   darker edge where a level meets a lower one, the way a forecaster's outlook looks. The picture fades out
-   over the last 40 km of the model's area (9 Dec 2026; Europe: 80), so it never ends in a straight cut across the sea. */
-function renderCanvas(data, grid, layer) {
-  const area = areaOf(grid), { xs, ys, W: OUT_W, H: OUT_H } = pixelsOf(area);
-  const cv = document.createElement('canvas');
-  cv.width = OUT_W; cv.height = OUT_H;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(OUT_W, OUT_H);
-  const mul = layer.mul || 1;
-  const lv = layer.step ? new Int8Array(xs.length).fill(-1) : null;     // risk level per pixel
-  for (let k = 0; k < xs.length; k += 1) {
-    const fx = (xs[k] - grid.x0) / grid.dx_m - 0.5, fy = (ys[k] - grid.y0) / grid.dx_m - 0.5;
-    const ix = Math.floor(fx), iy = Math.floor(fy);
-    if (ix < 0 || iy < 0 || ix >= grid.nx - 1 || iy >= grid.ny - 1) continue;
-    const fade = Math.min(1, (Math.min(fx, fy, grid.nx - 1 - fx, grid.ny - 1 - fy) * grid.dx_m) / area.rim);
-    const tx = fx - ix, ty = fy - iy, i0 = iy * grid.nx + ix, i1 = i0 + grid.nx;
-    const a = data[i0], b = data[i0 + 1], c2 = data[i1], d = data[i1 + 1];
-    const v = Number.isFinite(a + b + c2 + d) ? (a * (1 - tx) + b * tx) * (1 - ty) + (c2 * (1 - tx) + d * tx) * ty
-      : data[Math.round(fy) * grid.nx + Math.round(fx)];
-    const sv = v * (layer.pct ? 1 : mul);
-    if (lv) {
-      if (fade >= 0.5) for (let q = 0; q < layer.stops.length && sv >= layer.stops[q][0]; q += 1) lv[k] = q;
-      continue;
-    }
-    const c = colourAt(layer.stops, sv);
-    if (!c) continue;
-    img.data[k * 4] = c[0]; img.data[k * 4 + 1] = c[1]; img.data[k * 4 + 2] = c[2]; img.data[k * 4 + 3] = c[3] * fade;
-  }
-  if (lv) {
-    const px = img.data;
-    for (let k = 0; k < lv.length; k += 1) {
-      const q = lv[k];
-      if (q < 0) continue;
-      const i = k % OUT_W;
-      const edge = (i > 0 && lv[k - 1] < q) || (i < OUT_W - 1 && lv[k + 1] < q) || (k >= OUT_W && lv[k - OUT_W] < q) || (k + OUT_W < lv.length && lv[k + OUT_W] < q);
-      const c = layer.stops[q][1], f = edge ? 0.62 : 1;
-      px[k * 4] = c[0] * f; px[k * 4 + 1] = c[1] * f; px[k * 4 + 2] = c[2] * f; px[k * 4 + 3] = edge ? 235 : c[3];
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return cv;
-}
-const renderField = (data, grid, layer) => renderCanvas(data, grid, layer).toDataURL();
-/* a field ready to draw: counted if its layer counts (Europe's ingredients), softened the further ahead it is */
-function toShow(data, grid, layer, leadH) {
-  if (layer.of) return smoothGrid(Float32Array.from(data, layer.of), grid, 1);
-  const soft = softenCells(leadH, grid);
-  return soft ? smoothGrid(data, grid, soft) : data;
-}
-
-/* the risk level of a chance: of the whole per cent the page shows (`exact` where it shows decimals), so "5%" is never called
-   less than the key's 5% */
-function riskWord(chance, exact) {
-  const p = exact ? chance : Math.round(chance * 100) / 100;
-  if (p >= 0.6) return ['HIGH', '#a855f7'];
-  if (p >= 0.45) return ['MDT', '#ef4444'];
-  if (p >= 0.3) return ['ENH', '#f97316'];
-  if (p >= 0.15) return ['SLGT', '#eab308'];
-  if (p >= 0.05) return ['MRGL', '#22c55e'];
-  if (p >= 0.02) return ['TSTM', '#38bdf8'];
-  return ['No Risk', '#94a3b8'];
-}
-
 /* ── combining hours ─────────────────────────────────────────────────────── */
-/* outlook risk levels: the riskWord bands as flat colours [from, rgba, name] */
-const RISK_LEVELS = [[0.02, [56, 189, 248, 120], 'TSTM'], [0.05, [34, 197, 94, 140], 'MRGL'], [0.15, [234, 179, 8, 150], 'SLGT'],
-  [0.3, [249, 115, 22, 160], 'ENH'], [0.45, [239, 68, 68, 165], 'MDT'], [0.6, [168, 85, 247, 170], 'HIGH']];
-
-/* a chance in %, with its decimals where they are most of it */
-const pctText = (v) => `${Number((v * 100).toFixed(v < 0.00995 ? 2 : v < 0.0995 ? 1 : 0))}%`;
-const valueText = (v, layer) => {
-  if (layer.pct) return layer.stops[0][0] < 0.015 ? pctText(v) : `${Math.round(v * 100)}%`;
-  const x = v * (layer.mul || 1);
-  return `${Math.abs(x) >= 100 ? Math.round(x).toLocaleString('en-GB') : (Math.abs(x) < 0.05 ? 0 : x).toFixed(1)} ${layer.unit}`.trim();
-};
-/* the words beside a colour of a key: a risk level's name, a count, or the value it starts at */
-const keyText = (layer, [v, , name], i, from = '≥') => (name ? `${name} ${from}${Math.round(v * 100)}%` : layer.words ? layer.words[i]
-  : layer.pct ? (layer.stops[0][0] < 0.015 ? pctText(v) : `${Math.round(v * 100)}%`) : `${v}${layer.unit && from ? ` ${layer.unit}` : ''}`);
+/* the levels as text on white, and what a day is called */
+const INK = ['#0284c7', '#16a34a', '#a16207', '#c2410c', '#dc2626', '#a21caf'], NONE = '#94a3b8';
+const levelWords = (n) => (n >= 1 ? { word: RISKS[n - 1].word, colour: RISKS[n - 1].colour, ink: INK[n - 1], title: `${RISKS[n - 1].word} thunderstorm risk` } : { word: 'No risk', colour: NONE, ink: '#64748b', title: 'No significant thunderstorm risk' });
 const weekday = (iso) => london(iso, { weekday: 'short' });
+/* what is under the mouse, in words */
+function hoverText(h, layer, { combine, avg, any, rain }) {
+  const value = `${avg ? 'avg ' : ''}${layer.text ? (combine ? layer.counted : layer.text)(h.v) : valueText(h.v, layer)}`;
+  const chances = layer.risk && Number.isFinite(h.p) ? ` · Lightning ${pctText(h.p)}${h.s >= 0.005 ? ` · Severe storms ${pctText(h.s)}` : ''}` : '';
+  const kind = rain && h.v >= 0.1 && h.snow > 0.25 ? (h.snow > 0.7 ? ' snow' : ' sleet') : '';
+  const when = h.when ? `, ${any ? 'likeliest about' : 'at'} ${weekday(h.when)} ${hhmm(h.when)}` : '';
+  return `${value}${kind}${when}${chances} · ${h.lat.toFixed(2)}, ${h.lon.toFixed(2)}`;
+}
 const stamp = (iso) => london(iso, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(/[^0-9A-Za-z]/g, '');
 const fmtArea = (km2) => (km2 >= 1e6 ? `${(km2 / 1e6).toFixed(1)} million km²` : km2 >= 1e4 ? `${Math.round(km2 / 1000).toLocaleString()}k km²` : `${Math.round(km2).toLocaleString()} km²`);
 const howText = (field, how, layer, any) => (field === 'precip_accum' ? 'Total that falls in the window'
-  : how === 'mean' ? 'Average over the window' : any ? 'Chance at any time in the window'
+  : how === 'mean' ? 'Average over the window' : any ? (layer.risk ? 'Risk at any time in the window' : 'Chance at any time in the window')
     : layer.low ? 'Lowest at any time in the window' : `Highest ${layer.pct ? 'chance' : 'value'} at any time in the window`);
 
 /* from slot i, every frame up to `hours` later */
@@ -311,6 +129,12 @@ function cachedField(manifest, lead, field) {
    that falls inside the window instead. */
 async function combineFrames({ product, manifest, win, field, layer, how, any, alive, onProgress }) {
   const n = manifest.grid.nx * manifest.grid.ny;
+  if (field === 'risk') {
+    /* made as a whole day's is: from the chance of lightning and that of severe weather, each put together first */
+    const both = manifest.fields.p_severe ? 2 : 1, one = (f, k) => combineFrames({ product, manifest, win, field: f, layer: layerOf(product, f), how, any, alive, onProgress: (d, of) => onProgress(k * of + d, both * of) });
+    const p = await one('p_thunder', 0), s = both > 1 && alive() ? await one('p_severe', 1) : null;
+    return { data: riskMap(p.data, s?.data || null), at: p.at, chances: [p.data, s?.data || null] };
+  }
   if (field === 'precip_accum') {
     /* the running total at the end less the total before the window: Main Run holds each frame's
        rate over its 3 h (the whole-day totals add the same way), Hyper-Short integrates between frames */
@@ -355,61 +179,21 @@ async function combineFrames({ product, manifest, win, field, layer, how, any, a
   return { data: whole ? await readField(manifest, field, { day: whole.date }) : await anyTime(manifest, field, leads, (l, f) => cachedField(manifest, l, f)), at };
 }
 
-/* Risk levels are smoothed over about 6 km before they are drawn, the way a drawn outlook is, so
-   the 2 km speckle does not break the edges into fragments. A NaN-aware box blur, twice (close to
-   a Gaussian); cells with no data stay empty. Only the picture: the numbers stay unsmoothed. */
-function smoothGrid(data, grid, cells = null) {
-  const { nx, ny } = grid, r = cells || Math.max(1, Math.round(6000 / grid.dx_m));
-  let a = data;
-  for (let pass = 0; pass < 2; pass += 1) {
-    const h = new Float32Array(a.length), out = new Float32Array(a.length);
-    for (let y = 0; y < ny; y += 1) {
-      const o = y * nx;
-      for (let x = 0; x < nx; x += 1) {
-        let s = 0, c = 0;
-        for (let k = Math.max(0, x - r), e = Math.min(nx - 1, x + r); k <= e; k += 1) { const v = a[o + k]; if (v === v) { s += v; c += 1; } }
-        h[o + x] = c ? s / c : NaN;
-      }
-    }
-    for (let x = 0; x < nx; x += 1) {
-      for (let y = 0; y < ny; y += 1) {
-        let s = 0, c = 0;
-        for (let k = Math.max(0, y - r), e = Math.min(ny - 1, y + r); k <= e; k += 1) { const v = h[k * nx + x]; if (v === v) { s += v; c += 1; } }
-        const i = y * nx + x;
-        out[i] = c && data[i] === data[i] ? s / c : NaN;
-      }
-    }
-    a = out;
-  }
-  return a;
-}
-
-/* The later days (9 Dec 2026, the user: "the slightly worse resolution days ... quite broken"). In the first day
-   and a half most of the detail comes from the 2 km UKV; after that the picture leans more and more on the global
-   models, whose cells are 10 to 28 km across, and their square edges showed through as blocks. A field that far
-   ahead is drawn smoothed over about the width of those cells: nothing up to 30 hours ahead, rising to 12 km each
-   way (two passes: close to a 40 km Gaussian) from 66 hours. Only the picture: the numbers stay as the model made
-   them. Returns grid cells. */
-const softenCells = (leadH, grid) => {
-  const t = Math.max(0, Math.min(1, ((Number(leadH) || 0) - 30) / 36));
-  return Math.round((t * 12000) / grid.dx_m);
-};
-
 /* the extreme anywhere on the map of a combined field, when it came, and the area at each risk level or above */
 function windowStats(combo, layer) {
-  const { data, at, times, grid } = combo;
-  const { low } = layer;
+  const { data, at, times, grid } = combo, { low, look: { place, colours, key } } = layer;
   let best = NaN, bi = -1;
-  const count = RISK_LEVELS.map(() => 0);
+  const count = new Float64Array(key ? colours.length : 0);
   for (let i = 0; i < data.length; i += 1) {
     const v = data[i];
     if (!Number.isFinite(v)) continue;
     if (bi < 0 || (low ? v < best : v > best)) { best = v; bi = i; }
-    if (layer.pct) for (let q = RISK_LEVELS.length - 1; q >= 0; q -= 1) if (v >= RISK_LEVELS[q][0]) { count[q] += 1; break; }
+    const q = key ? Math.min(colours.length, Math.floor(place(v) + 1e-6)) : 0;
+    if (q >= 1) count[q - 1] += 1;
   }
   for (let q = count.length - 2; q >= 0; q -= 1) count[q] += count[q + 1];          // this level or higher
   const cell = grid.cell_area_km2 || (grid.dx_m / 1000) ** 2;
-  return { best: bi < 0 ? null : best, when: at && bi >= 0 && at[bi] !== 255 ? times[at[bi]] : null, areas: count.map((c) => c * cell) };
+  return { best: bi < 0 ? null : best, when: at && bi >= 0 && at[bi] !== 255 ? times[at[bi]] : null, areas: Array.from(count, (c) => c * cell) };
 }
 
 /* ── the combined window as a 1080×1920 image ────────────────────────────── */
@@ -424,13 +208,13 @@ const loadImg = (src, cors) => new Promise((ok) => {
 const greyTile = (part, z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_${part}/MapServer/tile/${z}/${y}/${x}`;
 const FONT = "Inter, 'Segoe UI', system-ui, sans-serif";
 
-async function saveWindowPng({ overlay, area, title, lines, layer, strikes = null, strikeText = null, footer, file }) {
+async function saveWindowPng({ field, area, title, lines, layer, strikes = null, strikeText = null, footer, file }) {
   const W = 1080, H = 1920, MY = 250, MH = 1450;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
   /* the map, full width: the area centred, grey base, the field, then place names */
-  const [[south, west], [north, east]] = area.frame, [[boxS, boxW], [boxN, boxE]] = area.box;
+  const [[south, west], [north, east]] = area.frame;
   const bx0 = mercX(west), bx1 = mercX(east), by0 = mercY(north), by1 = mercY(south);
   const sc = Math.min(W / (bx1 - bx0), MH / (by1 - by0));                    // px per world unit
   const vx0 = (bx0 + bx1) / 2 - W / 2 / sc, vy0 = (by0 + by1) / 2 - MH / 2 / sc;
@@ -449,9 +233,7 @@ async function saveWindowPng({ overlay, area, title, lines, layer, strikes = nul
   ctx.beginPath(); ctx.rect(0, MY, W, MH); ctx.clip();
   ctx.fillStyle = '#e5e7eb'; ctx.fillRect(0, MY, W, MH);
   draw(base);
-  ctx.globalAlpha = 0.85;
-  ctx.drawImage(overlay, X(mercX(boxW)), Y(mercY(boxN)), (mercX(boxE) - mercX(boxW)) * sc, (mercY(boxS) - mercY(boxN)) * sc);
-  ctx.globalAlpha = 1;
+  ctx.drawImage(paint(field, { x0: vx0, y0: vy0, scale: sc }, W, MH, { line: 2.6 }), 0, MY);
   if (strikes?.t.length) paintStrikes(ctx, strikes, { ax: sc, bx: -vx0 * sc, ay: sc, by: MY - vy0 * sc }, { W, H, k: 2.1 });
   draw(names);
   ctx.restore();
@@ -471,17 +253,17 @@ async function saveWindowPng({ overlay, area, title, lines, layer, strikes = nul
   ctx.fillStyle = '#334155'; fit(lines[0], 700, 34); ctx.fillText(lines[0], 56, 168);
   ctx.fillStyle = '#64748b'; fit(lines[1], 500, 27); ctx.fillText(lines[1], 56, 210);
   /* the key */
-  const items = layer.stops.map((q, i) => [q[1], keyText(layer, q, i, '')]).filter(([c]) => c[3] > 0);
+  const items = keyItems(layer, false);
   ctx.fillStyle = '#0f172a'; ctx.font = `800 26px ${FONT}`;
-  ctx.fillText(layer.step && layer.pct ? 'Risk level (chance at or above)' : `${layer.label}${!layer.pct && layer.unit ? ` (${layer.unit})` : ''}`, 56, MY + MH + 52);
+  ctx.fillText(layer.risk ? 'Risk level' : `${layer.label}${!layer.pct && layer.unit ? ` (${layer.unit})` : ''}`, 56, MY + MH + 52);
   let kx = 56, ky = MY + MH + 76;
   ctx.font = `700 24px ${FONT}`;
-  for (const [c, label] of items) {
-    const w = 40 + 10 + ctx.measureText(label).width + 28;
+  for (const { css, label } of items) {
+    const w = 32 + 9 + ctx.measureText(label).width + 22;
     if (kx + w > W - 56) { kx = 56; ky += 42; }
-    ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${Math.min(1, c[3] / 170)})`;
-    ctx.fillRect(kx, ky, 40, 26);
-    ctx.fillStyle = '#334155'; ctx.fillText(label, kx + 50, ky + 22);
+    ctx.fillStyle = css;
+    ctx.fillRect(kx, ky, 32, 26);
+    ctx.fillStyle = '#334155'; ctx.fillText(label, kx + 41, ky + 22);
     kx += w;
   }
   ctx.fillStyle = '#94a3b8'; ctx.font = `600 22px ${FONT}`;
@@ -503,7 +285,7 @@ const NO_RUNS = [];
 function useRuns(product) {
   const [got, setGot] = useState({});
   const load = useCallback(async () => {
-    const [runs, latest, status] = await Promise.all([listRuns(product).catch(() => null), newestRun(product).catch(() => null),
+    const [runs, latest, status] = await Promise.all([listRuns(product).catch(() => null), newestRun(product).then(withRisk).catch(() => null),
       novaFetch(`/api/nova/${product}/status`).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
     setGot((g) => {
       const was = g[product] || {};
@@ -520,7 +302,7 @@ function useOldRun(product, id) {
   useEffect(() => {
     if (!id) return undefined;
     let alive = true;
-    openRun(product, id).then((run) => alive && setGot({ id, run })).catch((e) => alive && setGot({ id, error: e.message || 'This run could not be read' }));
+    openRun(product, id).then(withRisk).then((run) => alive && setGot({ id, run })).catch((e) => alive && setGot({ id, error: e.message || 'This run could not be read' }));
     return () => { alive = false; };
   }, [product, id]);
   return !id ? null : got?.id === id ? got : { id };
@@ -529,12 +311,13 @@ function useOldRun(product, id) {
 /* ── map ─────────────────────────────────────────────────────────────────── */
 /* One frame (or one whole day) of one field. While hours are being combined (`combining`) it
    fetches nothing and shows `combined`, the field the page made, once it is ready. */
-function NovaMap({ product, manifest, lead, day = null, layerKey, layer, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null }) {
+function NovaMap({ product, manifest, lead, day = null, layerKey, layer, style, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null }) {
   const overlay = useRef(null), dataRef = useRef(null), hy = useRef(null), pin = useRef(null);
   const drawn = hyper?.drawn && !combining ? hyper.drawn : null;           // which of Hyper-Short's own layers is on show
   hy.current = hyper;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [got, setGot] = useState(null);                                    // the field read, and which layer it is
   const [el, map] = useAreaMap((m) => m.on('click', (e) => hy.current?.onPick({ lat: e.latlng.lat, lon: e.latlng.lng })).on('mousemove', (e) => {
     if (hy.current?.drawn && !dataRef.current) {
       const { lat, lng: lon } = e.latlng, asked = hy.current.read;
@@ -546,10 +329,10 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, layer, onHover
     const g = d.grid; const ix = Math.floor((x - g.x0) / g.dx_m), iy = Math.floor((y - g.y0) / g.dx_m);
     if (ix < 0 || iy < 0 || ix >= g.nx || iy >= g.ny) { onHover(null); return; }
     const i = iy * g.nx + ix;
-    onHover({ v: d.data[i], lat: e.latlng.lat, lon: e.latlng.lng, when: d.at && d.at[i] !== 255 ? d.times[d.at[i]] : null });
+    onHover({ v: d.data[i], p: d.chances?.[0]?.[i], s: d.chances?.[1]?.[i], lat: e.latlng.lat, lon: e.latlng.lng, when: d.at && d.at[i] !== 255 ? d.times[d.at[i]] : null });
   }), AREAS[PRODUCTS[product].area]);
   useStrikeLayer(map, strikes);
-  const live = useHyperMap({ mapRef: map, on: !!drawn, run: hyper?.run, moments: hyper?.moments || NO_MOMENTS, layer: drawn || 'rain', style: 'levels', clock: hyper?.clock, playing: !!hyper?.playing });
+  const live = useHyperMap({ mapRef: map, on: !!drawn, run: hyper?.run, moments: hyper?.moments || NO_MOMENTS, layer: drawn || 'rain', style, clock: hyper?.clock, playing: !!hyper?.playing });
   useHyperPlay({ clock: hyper?.clock, moments: hyper?.moments || NO_MOMENTS, playing: !!drawn && !!hyper?.playing, has: live.has });
   useStormTracks(map, hyper?.run, !!hyper?.tracks && !combining);
   /* the place that was clicked */
@@ -560,27 +343,27 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, layer, onHover
     return () => { pin.current.remove(); };
   }, [at, map]);
   useEffect(() => {
-    if (!drawn) return;
-    overlay.current?.remove(); overlay.current = null; dataRef.current = null; setErr(null); setBusy(false);
-  }, [drawn]);
-  useEffect(() => {
-    if (!combining || !combined || !map.current) return;
-    dataRef.current = combined;
-    putOverlay(overlay, map.current, renderField(combined.shown, combined.grid, combined.layer), areaOf(combined.grid).box);
-  }, [combining, combined]);
-  useEffect(() => {
     if (combining || drawn) { setBusy(false); setErr(null); return undefined; }
     if (!manifest || lead == null || manifest.product !== product) return undefined;   // a product switch, before its run arrives
     let alive = true;
+    const when = day ? { day } : { lead }, grid = manifest.grid;
     setBusy(true); setErr(null);
-    readField(manifest, layerKey, day ? { day } : { lead }).then((data) => {
+    novaField(manifest, layerKey, when).then((data) => {
       if (!alive) return;
-      dataRef.current = { data, grid: manifest.grid };
-      putOverlay(overlay, map.current, renderField(toShow(data, manifest.grid, layer, leadH), manifest.grid, layer), areaOf(manifest.grid).box);
-    }).catch((e) => { if (alive) { setErr(String(e.message || e)); if (overlay.current) { overlay.current.remove(); overlay.current = null; } dataRef.current = null; } })
+      const mine = { data, grid, layer, leadH };
+      dataRef.current = mine; setGot(mine);
+      /* the risk is told with the two chances it is made of */
+      if (layer.risk) chancesOf(manifest, when).then((x) => { mine.chances = x; }).catch(() => { /* the level alone */ });
+    }).catch((e) => { if (alive) { setErr(String(e.message || e)); dataRef.current = null; setGot(null); } })
       .finally(() => alive && setBusy(false));
     return () => { alive = false; };
   }, [product, manifest, lead, layerKey, layer, day, combining, leadH, drawn]);
+  /* what lies on the map: the field read, or the hours put together; Hyper-Short draws its own (above) */
+  useEffect(() => {
+    if (drawn) { dataRef.current = null; setGot(null); showOn(overlay, map.current, null); return; }
+    if (combining) { if (combined) { dataRef.current = combined; showOn(overlay, map.current, ready(combined.data, combined.grid, combined.layer.look, { style, leadH: combined.leadH })); } return; }
+    showOn(overlay, map.current, got && ready(got.data, got.grid, got.layer.look, { style, leadH: got.leadH }));
+  }, [drawn, combining, combined, got, style, map]);
   return (
     <div style={{ position: 'relative' }}>
       <div ref={el} style={MAP_BOX} />
@@ -592,34 +375,10 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, layer, onHover
   );
 }
 
-/* the key of a layer Hyper-Short draws itself: the same bands as its map */
-function DrawnLegend({ layerKey, layer, run }) {
-  const look = useMemo(() => lookOf(HYPER_DRAWN[layerKey], 'levels', run), [layerKey, run]);
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-      <span style={{ fontSize: '0.72rem', fontWeight: 800, color: T.text, marginRight: 4 }}>{layer.label}</span>
-      {look.key.map((k) => (
-        <span key={k.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.66rem', color: T.mid, fontFamily: MONO }}>
-          <span style={{ width: 14, height: 10, borderRadius: 3, background: `rgb(${k.rgb.join(',')})` }} />{k.label}
-        </span>
-      ))}
-      {look.unit && <span style={{ fontSize: '0.66rem', color: T.mid }}>{look.unit}</span>}
-    </div>
-  );
-}
-
-function Legend({ layer: l }) {
-  return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-      <span style={{ fontSize: '0.72rem', fontWeight: 800, color: T.text, marginRight: 4 }}>{l.label}</span>
-      {l.stops.map((s, i) => [s[0], s[1], keyText(l, s, i)]).filter(([, c]) => c[3] > 0).map(([v, c, words]) => (
-        <span key={v} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.66rem', color: T.mid, fontFamily: MONO }}>
-          <span style={{ width: 14, height: 10, borderRadius: 3, background: `rgba(${c[0]},${c[1]},${c[2]},${Math.min(1, c[3] / 200)})` }} />
-          {words}
-        </span>
-      ))}
-    </div>
-  );
+/* the key: Hyper-Short's rain has the radar's colours */
+function Legend({ layer, rain, run }) {
+  const drawn = useMemo(() => (rain ? lookOf('rain', run) : null), [rain, run]);
+  return <KeyRow name={layer.label} items={drawn ? drawn.key.map((k) => ({ label: k.label, css: `rgb(${k.rgb.join(',')})` })) : keyItems(layer)} unit={drawn?.unit} />;
 }
 
 /* ── page ────────────────────────────────────────────────────────────────── */
@@ -659,6 +418,7 @@ function NovaModel({ asked }) {
   const [pick, setPick] = useState(null);              // Hyper-Short: the place clicked on the map
   const [tracks, setTracks] = useState(() => { try { return localStorage.getItem('nova_tracks') !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem('nova_tracks', tracks ? '1' : '0'); } catch { /* blocked */ } }, [tracks]);
+  const [style, setStyle] = useMapStyle();
   const [hover, setHover] = useState(null);
   const [showLightning, setShowLightning] = useState(() => { try { return localStorage.getItem('nova_lightning') === '1'; } catch { return false; } });
   const [strikeSpan, setStrikeSpan] = useState(() => { try { const v = localStorage.getItem('nova_strike_span'); return SPANS.some((s) => s.id === v) ? v : 'today'; } catch { return 'today'; } });
@@ -668,8 +428,6 @@ function NovaModel({ asked }) {
   useEffect(() => { try { localStorage.setItem('nova_lightning', showLightning ? '1' : '0'); localStorage.setItem('nova_strike_span', strikeSpan); } catch { /* blocked */ } }, [showLightning, strikeSpan]);
   /* combining hours: one map from a start time to an end time, which may be on another day */
   const [combine, setCombine] = useState(null);             // { from, to, how }: valid times (ms), or null when off
-  const [combineStyle, setCombineStyle] = useState(() => { try { return localStorage.getItem('nova_combine_style') === 'shades' ? 'shades' : 'levels'; } catch { return 'levels'; } });
-  useEffect(() => { try { localStorage.setItem('nova_combine_style', combineStyle); } catch { /* blocked */ } }, [combineStyle]);
   const [combo, setCombo] = useState(null);                  // the combined field
   const [comboProg, setComboProg] = useState(null);          // [frames done, of] while combining
   const [comboErr, setComboErr] = useState(null);
@@ -717,27 +475,33 @@ function NovaModel({ asked }) {
 
   const groups = GROUPS[product], before = !!manifest && !meansDay(manifest);       // a run from before its chances meant what they do now
   const layer = useMemo(() => layerOf(product, layerKey, before), [product, layerKey, before]);
-  const any = how === 'peak' && !before && isChance(layerKey);                     // the hours put together as a chance at any time in them
+  const any = how === 'peak' && !before && (layerKey === 'risk' || isChance(layerKey));                     // the hours put together as a chance at any time in them
 
-  /* day cards (Main): the highest thunderstorm chance anywhere on each UK calendar day, at any time of it */
+  /* each UK calendar day: the highest chance of lightning anywhere, and its level of risk (0 to 6) */
   const days = useMemo(() => {
     const m = new Map();
     frames.forEach((f, i) => {
-      const k = ukDay(f.valid), d = m.get(k) || { key: k, label: dayName(f.valid), first: i, max: 0 };
+      const k = ukDay(f.valid), d = m.get(k) || { key: k, label: dayName(f.valid), first: i, max: 0, level: 0 };
       d.max = Math.max(d.max, f.stats?.p_thunder?.max || 0);
+      d.level = Math.max(d.level, Math.min(RISKS.length, Math.floor((f.stats?.risk?.max || 0) + 1e-6)));
       m.set(k, d);
     });
-    if (meansDay(manifest)) for (const d of m.values()) d.max = manifest.days?.find((x) => x.date === d.key)?.stats?.p_thunder?.max ?? d.max;
+    for (const d of m.values()) {
+      const whole = manifest?.days?.find((x) => x.date === d.key);
+      if (meansDay(manifest)) d.max = whole?.stats?.p_thunder?.max ?? d.max;
+      d.level = whole?.level ?? d.level;
+    }
     return [...m.values()];
   }, [frames, manifest]);
   const curDay = frame ? ukDay(frame.valid) : null;
-  const dayMax = days.find((d) => d.key === curDay)?.max || 0;
+  const today = days.find((d) => d.key === curDay), dayMax = today?.max || 0, headline = levelWords(today?.level || 0);
   const dayMeta = frame ? (manifest?.days || []).find((d) => d.lead_min?.includes(frame.lead_min)) : null;
   const dayView = !isHyper && !threeHourly && !!dayMeta && dayMeta.fields.includes(layerKey);
   const fieldMax = (f, fr = frame) => {
     if (win.length) return win.reduce((m, x) => { const v = x.f.stats?.[f]?.max; return v == null ? m : Math.max(m ?? v, v); }, null);
     return (dayView && dayMeta?.stats?.[f] ? dayMeta.stats[f].max : fr?.stats?.[f]?.max) ?? null;
   };
+  const highest = fieldMax(layerKey);
   /* how far ahead the picture on show is (a whole day: the middle of it): later days are drawn smoother */
   const shownLeadH = isHyper ? 0 : dayView ? dayMeta.lead_min.reduce((x, y) => x + y, 0) / dayMeta.lead_min.length / 60 : (frame?.lead_h || 0);
   /* the lightning over the map: "the map's time" is the whole day, the combined hours, or half a step either side of a frame */
@@ -747,14 +511,10 @@ function NovaModel({ asked }) {
     : dayView ? { day: dayMeta.date } : frame ? { from: Date.parse(frame.valid) - halfStep, to: Date.parse(frame.valid) + halfStep } : null;
   const strikes = useStormStrikes({ on: showLightning && tab === 'map', span: strikeSpan, map: mapTime, region: region.strikes });
   const strikeText = strikeWords(strikes, strikeSpan);
-  const [word, colour] = riskWord(dayMeta?.stats?.p_thunder?.max ?? dayMax);
   const P = PRODUCTS[product];
   /* the run on show is the newest one published */
   const onLatest = !!manifest && manifest.run_id === latest?.run_id;
-  const dayCards = days.map((d) => {
-    const [w, c] = riskWord(d.max);
-    return { ...d, word: w, colour: c, on: combine ? win.some((x) => x.day === d.key) : d.key === curDay };
-  });
+  const dayCards = days.map((d) => ({ ...d, ...levelWords(d.level), on: combine ? win.some((x) => x.day === d.key) : d.key === curDay }));
   const pickDay = (d) => { if (combine) dayWindow(d.key); else setIdx(d.first); };
 
   /* a newer run that no longer covers the window: start again from its first frame */
@@ -770,9 +530,8 @@ function NovaModel({ asked }) {
       .finally(() => { if (alive) setComboProg(null); });
     return () => { alive = false; };
   }, [product, manifest, layerKey, layer, how, any, winKey]);
-  const comboLayer = useMemo(() => (combineStyle === 'levels' && layer.pct ? { ...layer, stops: RISK_LEVELS, step: true } : layer), [layer, combineStyle]);
-  const combined = useMemo(() => (combo && combo.field === layerKey && combo.how === how
-    ? { ...combo, layer: comboLayer, shown: comboLayer.step ? smoothGrid(combo.data, combo.grid) : combo.data } : null), [combo, comboLayer, layerKey, how]);
+  const comboLead = win.length ? win.reduce((x, y) => x + y.f.lead_min, 0) / win.length / 60 : 0;
+  const combined = useMemo(() => (combo && combo.field === layerKey && combo.how === how ? { ...combo, layer, leadH: isHyper ? 0 : comboLead } : null), [combo, layer, layerKey, how, comboLead, isHyper]);
   const comboStats = useMemo(() => (combined ? windowStats(combined, layer) : null), [combined, layer]);
   /* open on the frame (or the whole day) being looked at, 12 hours long */
   const openCombine = () => {
@@ -790,10 +549,10 @@ function NovaModel({ asked }) {
     setSaving(true);
     try {
       await saveWindowPng({
-        overlay: renderCanvas(combined.shown, combined.grid, combined.layer), area: areaOf(combined.grid),
-        title: layerKey === 'p_thunder' ? 'THUNDERSTORM RISK' : layer.label.toUpperCase(),
+        field: ready(combined.data, combined.grid, layer.look, { style, leadH: combined.leadH }), area: areaOf(combined.grid),
+        title: layer.label.toUpperCase(),
         lines: [`${dayName(a)} ${hhmm(a)}  →  ${dayName(b)} ${hhmm(b)}${product === 'europe' ? '  (UK time)' : ''}`, howText(layerKey, how, layer, any)],
-        layer: combined.layer, strikes: showLightning ? strikes : null, strikeText,
+        layer, strikes: showLightning ? strikes : null, strikeText,
         footer: `TCM NOVA${product === 'europe' ? ' Europe' : ''} · ${P.label} · run made ${manifest.init_local}`,
         file: `nova-${product === 'europe' ? 'europe-' : ''}${layerKey}-${stamp(a)}-${stamp(b)}.png`,
       });
@@ -826,10 +585,10 @@ function NovaModel({ asked }) {
       <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
         {old && !old.error && <PastRun at={pickedAt} onLatest={() => pickRun(null)} />}
         {old?.error && manifest && <PastRun at={pickedAt} onLatest={() => pickRun(null)} missing={region.name} />}
-        <HeadlineCard icon={CloudLightning} colour={colour} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()} · ${frame ? dayName(frame.valid).toUpperCase() : '—'}`}
-          title={dayMax >= 0.02 ? `${LEVELS.find((l) => l.code === word)?.name.replace('thunderstorms', '').trim() || word} thunderstorm risk` : 'No significant thunderstorm risk'}
+        <HeadlineCard icon={CloudLightning} colour={headline.ink} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()} · ${frame ? dayName(frame.valid).toUpperCase() : '—'}`}
+          title={headline.title}
           text={manifest ? <><b>{runLine(manifest.init_utc, onLatest)}</b> · {P.blurb}</> : 'Waiting for the first published run of this product.'}
-          chip={word} value={Math.round(dayMax * 100)} unit="%" valueLabel={before ? 'HIGHEST CHANCE AT ONE TIME · DAY' : 'HIGHEST CHANCE ANYWHERE · DAY'} />
+          chip={headline.word} value={Math.round(dayMax * 100)} unit="%" valueLabel={before ? 'HIGHEST CHANCE AT ONE TIME · DAY' : 'HIGHEST CHANCE OF LIGHTNING · DAY'} />
 
         <Columns
           left={(
@@ -839,10 +598,11 @@ function NovaModel({ asked }) {
                 {isHyper ? <PlaceCard pick={pick} place={place} run={run} onClear={() => setPick(null)} /> : <DayList days={dayCards} onPick={pickDay} />}
               </div>
               <div style={{ ...card, padding: 12 }}>
-                <SectionTitle icon={AlertTriangle} text={combine ? 'Hazards · highest at one time' : dayView ? 'Hazards · whole day' : 'Hazards · this frame'} />
-                <LayerList current={layerKey} onPick={setLayerKey} items={HAZARDS.map(({ f, label, icon }) => {
-                  const v = fieldMax(f);
-                  return { key: f, label, icon, value: v == null ? null : Math.round(v * 100), share: v || 0, colour: riskWord(v || 0)[1] };
+                <SectionTitle icon={AlertTriangle} text={combine ? 'Highest at one time' : dayView ? 'Highest · whole day' : 'Highest · this time'} />
+                <LayerList current={layerKey} onPick={setLayerKey} valueWidth={58} barWidth={34} items={HAZARDS.map(({ f, label, icon }) => {
+                  const v = fieldMax(f), l = layerOf(product, f), k = v == null ? 0 : Math.floor(l.look.place(v) + 1e-6);
+                  return { key: f, label: before && f === 'p_thunder' ? layerOf(product, f, true).label : label, icon, value: v == null ? null : l.risk ? levelOfRisk(v)?.word || 'None' : `${Math.round(v * 100)}%`, share: l.risk ? (v || 0) / RISKS.length : v || 0,
+                    colour: k >= 1 ? `rgb(${l.look.colours[Math.min(l.look.colours.length, k) - 1].join(',')})` : NONE };
                 })} />
               </div>
             </>
@@ -874,6 +634,7 @@ function NovaModel({ asked }) {
                         <optgroup key={g} label={g}>{ks.map((k) => <option key={k} value={k}>{layerOf(product, k, before).label}</option>)}</optgroup>
                       ))}
                     </select>
+                    {drawn !== 'rain' && !layer.look.smooth && <StylePick value={style} onPick={setStyle} />}
                     <button type="button" onClick={() => setShowLightning((v) => !v)} aria-pressed={showLightning}
                       style={{ ...pill(showLightning ? '#fef9c3' : '#fff', showLightning ? '#854d0e' : T.mid), cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5,
                         borderColor: showLightning ? '#facc15' : T.border }}>
@@ -891,11 +652,6 @@ function NovaModel({ asked }) {
                         <Route style={{ width: 13, height: 13 }} /> Storm tracks
                       </button>
                     )}
-                    {hover && Number.isFinite(hover.v) && (
-                      <span style={{ ...pill(T.soft, T.text), fontFamily: MONO }}>
-                        {combine && how === 'mean' && layerKey !== 'precip_accum' ? 'avg ' : ''}{layer.text ? (combine ? layer.counted : layer.text)(hover.v) : valueText(hover.v, layer)}{drawn === 'rain' && hover.v >= 0.1 && hover.snow > 0.25 ? (hover.snow > 0.7 ? ' snow' : ' sleet') : ''}{hover.when ? `${any ? ', likeliest about' : ' at'} ${weekday(hover.when)} ${hhmm(hover.when)}` : ''} · {hover.lat.toFixed(2)}, {hover.lon.toFixed(2)}
-                      </span>
-                    )}
                   </div>
                   {product === 'europe' && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.72rem', color: T.mid }}>
@@ -906,10 +662,11 @@ function NovaModel({ asked }) {
                       ))}
                     </div>
                   )}
-                  {drawn ? <DrawnLegend layerKey={layerKey} layer={layer} run={run} /> : <Legend layer={combine ? comboLayer : layer} />}
-                  {!combine && drawn !== 'rain' && frame?.stats?.[layerKey] && frame.stats[layerKey].max != null && frame.stats[layerKey].max * (layer.pct ? 1 : (layer.mul || 1)) < layer.stops[0][0] && (
+                  <Legend layer={layer} rain={drawn === 'rain'} run={run} />
+                  {!combine && drawn !== 'rain' && highest != null && !layer.low && !layer.of && layer.look.place(highest) < 1 && (
                     <div style={{ fontSize: '0.72rem', color: T.mid }}>
-                      Nothing to show for this frame: {layer.pct ? `the highest value anywhere is ${Math.round((frame.stats[layerKey].max || 0) * 100)}%` : 'the field stays below the lowest colour band everywhere'}. The layer is working; there is simply no {layer.label.toLowerCase()} signal at this time.
+                      {layer.risk ? `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(fieldMax('p_thunder') || 0)}.`
+                        : layer.pct ? `Nothing to show at this time: the highest chance anywhere is ${pctText(highest)}.` : 'Nothing to show at this time: the values stay below the lowest colour everywhere.'}
                     </div>
                   )}
                   {showLightning && (
@@ -933,10 +690,11 @@ function NovaModel({ asked }) {
                   )}
                 </div>
                 <div style={{ ...card, padding: 8, position: 'relative' }}>
-                  <NovaMap product={product} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} layer={layer} onHover={setHover}
+                  <NovaMap product={product} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} layer={layer} style={style} onHover={setHover}
                     strikes={strikes} combining={!!combine} combined={combined}
                     busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} leadH={shownLeadH}
                     hyper={isHyper ? { run, moments, clock, playing, drawn, tracks: tracks && tracksNow(run, words), pick, onPick: setPick, read: readAt } : null} />
+                  {hover && Number.isFinite(hover.v) && <UnderMouse>{hoverText(hover, layer, { combine, avg: combine && how === 'mean' && layerKey !== 'precip_accum', any, rain: drawn === 'rain' })}</UnderMouse>}
                 </div>
                 {/* timeline */}
                 {!combine && !isHyper && manifest?.days?.length > 0 && (
@@ -944,7 +702,7 @@ function NovaModel({ asked }) {
                     checked={threeHourly} onChange={(v) => { setThreeHourly(v); setPlaying(false); }} label="3-hourly view"
                     notes={(
                       <>
-                        {dayView && <span style={{ ...pill(T.soft, T.mid) }}>{!before && isChance(layerKey) ? 'chance at any time of the day' : layer.low ? 'lowest value at any time of the day' : 'highest value at any time of the day'}{dayMeta.complete ? '' : ' (part day in this run)'}</span>}
+                        {dayView && <span style={{ ...pill(T.soft, T.mid) }}>{!before && layer.risk ? 'risk at any time of the day' : !before && isChance(layerKey) ? 'chance at any time of the day' : layer.low ? 'lowest value at any time of the day' : 'highest value at any time of the day'}{dayMeta.complete ? '' : ' (part day in this run)'}</span>}
                         {product === 'main' && shownLeadH > 30 && <span style={{ ...pill(T.soft, T.mid) }} title="Beyond about a day and a half the forecast comes mostly from models with 10 to 28 km cells, so the map is drawn smoothed. The numbers are unchanged.">broad areas only this far ahead</span>}
                         {!threeHourly && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
                       </>
@@ -965,7 +723,7 @@ function NovaModel({ asked }) {
                     {!words.seen && words.frame?.nowcast_weight != null && (
                       <div style={{ marginTop: 6, fontSize: '0.72rem', color: T.mid }}>
                         {words.frame.nowcast_weight >= 0.995 ? 'This picture comes from the radar.' : words.frame.nowcast_weight <= 0.005 ? 'This picture comes from the UKV.'
-                          : <>About <b>{Math.round(words.frame.nowcast_weight * 100)}%</b> of this picture comes from the radar, the rest from the UKV.</>}
+                          : `About ${Math.round(words.frame.nowcast_weight * 100)}% of this picture comes from the radar, the rest from the UKV.`}
                       </div>
                     )}
                   </div>
@@ -984,13 +742,19 @@ function NovaModel({ asked }) {
                 )}
                 {combine && (
                   <CombinePanel slots={slots} days={days} combine={combine} setCombine={setCombine} win={win} stats={comboStats} prog={comboProg} err={comboErr}
-                    layerKey={layerKey} layer={layer} any={any} softKm={Math.max(6, Math.round(manifest.grid.dx_m / 1000))} combineStyle={combineStyle} setCombineStyle={setCombineStyle} saving={saving} canSave={!!combined && !comboProg}
+                    layerKey={layerKey} layer={layer} any={any} saving={saving} canSave={!!combined && !comboProg}
                     onSave={saveImage} onClose={() => setCombine(null)} dayTabs={!isHyper} />
                 )}
                 {isHyper && (
                   <details style={{ ...card, padding: '12px 14px', fontSize: '0.82rem', color: T.mid }}>
                     <summary style={{ cursor: 'pointer', fontWeight: 800, color: T.text }}>How Hyper-Short works</summary>
-                    <div style={{ marginTop: 10, maxWidth: 760 }}><HyperHow /></div>
+                    <div style={{ marginTop: 10, maxWidth: 760 }}><HyperHow run={run} /></div>
+                  </details>
+                )}
+                {drawn !== 'rain' && (layer.risk || layer.pct) && layer.look.key && (
+                  <details className="rw-fold" style={{ ...card, padding: '12px 14px' }}>
+                    <summary><Info />What the colours mean</summary>
+                    <KeyWords engine={isHyper ? 'hyper' : 'nova'} layer={layerKey} run={manifest} items={layer.look.key} />
                   </details>
                 )}
                 {!isHyper && <ChanceNote manifest={manifest} product={product} leadH={frame?.lead_h || 0} />}
@@ -1027,7 +791,7 @@ function ChanceNote({ manifest, product, leadH }) {
       {meansDay(manifest) ? (
         <span>
           <b>What the thunderstorm chance means:</b> the chance of lightning within 25 miles (40 km). On a whole-day map it is for any time of that day, on a 3-hourly map for the three hours around the time.
-          It is checked against real lightning: 10% means it has happened about one time in ten. The first two maps also use the lightning seen just before the run.
+          It is checked against real lightning: 10% means it has happened about one time in ten. The first two maps also carry ahead the storms already flashing when the run is made. Only the lightning still to come counts.
           {europe ? ' Over the UK and Ireland this map shows the same as the UK’s own.' : ' In winter it says little beyond about two days ahead.'} Tornado layers show air that favours tornadoes, not a tornado forecast.{europe ? ' Times are UK time.' : ''}
         </span>
       ) : (
@@ -1057,7 +821,7 @@ function PlaceCard({ pick, place, run, onClear }) {
               <>
                 <div style={{ fontWeight: 800, fontSize: '0.9rem', lineHeight: 1.35, margin: '2px 0 8px' }}>{placeWords(place)}</div>
                 <PlaceBars d={place} />
-                <div style={{ fontSize: '0.7rem', color: T.mid, marginTop: 6 }}>{barsOf(place).hours === 6 ? 'The next 6 hours. Taller is heavier, paler is less certain.' : 'The next 24 hours. Taller is heavier, paler is less certain.'}{peak >= 0.05 ? ` Chance of thunder within 15 km: up to ${Math.round(peak * 100)}%.` : ''}</div>
+                <div style={{ fontSize: '0.7rem', color: T.mid, marginTop: 6 }}>{barsOf(place).hours === 6 ? 'The next 6 hours. Taller is heavier, paler is less certain.' : 'The next 24 hours. Taller is heavier, paler is less certain.'}{peak >= 0.05 ? (run?.chance ? ` Chance of thunder within 25 miles: up to ${Math.round(peak * 100)}%.` : ` Chance of thunder within 15 km: up to ${Math.round(peak * 100)}%.`) : ''}</div>
               </>
             )}
     </div>
@@ -1066,7 +830,7 @@ function PlaceCard({ pick, place, run, onClear }) {
 
 /* Combine hours: the start and the end (day and time), quick windows, how to combine, and what
    came out of it: the highest value, when it came and the area at each risk level. */
-function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err, layerKey, layer, any, softKm, combineStyle, setCombineStyle, saving, canSave, onSave, onClose, dayTabs }) {
+function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err, layerKey, layer, any, saving, canSave, onSave, onClose, dayTabs }) {
   if (!win.length) return null;
   const accum = layerKey === 'precip_accum';
   const a = win[0], b = win[win.length - 1];
@@ -1088,10 +852,10 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
   const picker = (label, s, dayList, times, onPick, minT) => (
     <div role="group" aria-label={label} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.12em', color: T.faint, fontFamily: MONO, width: 34 }}>{label.toUpperCase()}</span>
-      <select value={s.day} aria-label={`${label} day`} onChange={(e) => onPick(near(e.target.value, s.mins, minT))} style={sel}>
+      <select value={s.day} aria-label={label === 'From' ? 'First day' : 'Last day'} onChange={(e) => onPick(near(e.target.value, s.mins, minT))} style={sel}>
         {dayList.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
       </select>
-      <select value={s.t} aria-label={`${label} time`} onChange={(e) => onPick(Number(e.target.value))} style={{ ...sel, fontFamily: MONO }}>
+      <select value={s.t} aria-label={label === 'From' ? 'First time' : 'Last time'} onChange={(e) => onPick(Number(e.target.value))} style={{ ...sel, fontFamily: MONO }}>
         {times.map((x) => <option key={x.t} value={x.t}>{hhmm(x.f.valid)}</option>)}
       </select>
     </div>
@@ -1105,8 +869,7 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
   );
   const hours = Math.round(((b.t - a.t) / 36e5) * 10) / 10;
   const best = stats?.best;
-  const [word, colour] = layer.pct && best != null ? riskWord(best, layer.stops[0][0] < 0.015) : [null, T.text];
-  const what = layerKey === 'p_thunder' ? 'thunderstorm risk' : layer.label.toLowerCase();
+  const at = best == null || !stats.areas.length ? 0 : Math.min(stats.areas.length, Math.floor(layer.look.place(best) + 1e-6)), css = (q) => `rgb(${layer.look.colours[q].join(',')})`;
   return (
     <div style={{ ...card, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1136,7 +899,6 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         {accum ? <span style={{ ...pill(T.soft, T.mid) }}>Rain total in the window</span>
           : group('How to combine', [['peak', any ? 'At any time' : layer.low ? 'Lowest' : 'Peak'], ['mean', 'Average']], combine.how, (k) => setCombine((c) => ({ ...c, how: k })))}
-        {layer.pct && group('Map style', [['levels', 'Risk levels'], ['shades', 'Shades']], combineStyle, setCombineStyle)}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 900, fontSize: '0.95rem' }}>{dayName(a.f.valid)} {hhmm(a.f.valid)} → {dayName(b.f.valid)} {hhmm(b.f.valid)}</div>
@@ -1145,21 +907,21 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
       </div>
       {err && <div style={{ fontSize: '0.74rem', color: '#b91c1c' }}>{err}</div>}
       {!prog && best != null && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, background: layer.pct ? `${colour}14` : T.soft, border: `1px solid ${T.border}` }}>
-          {word && <span style={{ ...pill('#fff', colour), fontWeight: 900 }}>{word}</span>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, background: T.soft, border: `1px solid ${T.border}` }}>
+          {at >= 1 && <span style={{ width: 14, height: 14, borderRadius: 4, background: css(at - 1) }} />}
           <span style={{ fontFamily: MONO, fontWeight: 900, fontSize: '1.35rem' }}>{layer.counted ? layer.counted(best) : valueText(best, layer)}</span>
           <span style={{ fontSize: '0.78rem', color: T.mid }}>
-            {accum ? 'the most rain anywhere in the window' : any ? 'the highest chance anywhere in the window' : `${combine.how === 'mean' ? 'highest average' : layer.low ? 'lowest' : 'highest'} ${what} in the window`}
-            {stats.when ? <>, {any ? 'likeliest about' : 'at'} <b style={{ color: T.text }}>{dayName(stats.when)} {hhmm(stats.when)}</b></> : null}
+            {accum ? 'the most rain anywhere in the window' : layer.risk ? 'the highest anywhere in the window' : any ? 'the highest chance anywhere in the window' : combine.how === 'mean' ? 'the highest average anywhere in the window' : layer.low ? 'the lowest value anywhere in the window' : 'the highest value anywhere in the window'}
+            {stats.when ? (any ? `, likeliest about ${dayName(stats.when)} ${hhmm(stats.when)}` : `, at ${dayName(stats.when)} ${hhmm(stats.when)}`) : null}
           </span>
         </div>
       )}
-      {!prog && layer.pct && stats && stats.areas.some((x) => x > 0) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.7rem', color: T.mid }}>
+      {!prog && layer.look.key && stats && stats.areas.some((x) => x > 0) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px 12px', flexWrap: 'wrap', fontSize: '0.74rem', color: T.mid }}>
           <b style={{ color: T.text }}>Area at each level or above</b>
-          {RISK_LEVELS.map(([, c, name], q) => stats.areas[q] > 0 && (
-            <span key={name} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: MONO }}>
-              <span style={{ width: 10, height: 10, borderRadius: 3, background: `rgb(${c[0]},${c[1]},${c[2]})` }} />{name} {fmtArea(stats.areas[q])}
+          {layer.look.key.map(({ label }, q) => stats.areas[q] > 0 && (
+            <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontVariantNumeric: 'tabular-nums' }}>
+              <span style={{ width: 11, height: 11, borderRadius: 3, background: css(q) }} />{label}: {fmtArea(stats.areas[q])}
             </span>
           ))}
         </div>
@@ -1168,9 +930,11 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
         {accum ? 'The rain that falls between the first and the last time, from the run’s rain rate (Main Run frames hold for 3 h each).'
           : combine.how === 'mean'
             ? `Average: the mean of the ${win.length} frames at every point. It shows how long a risk lasts and always sits at or below the peak.`
+            : layer.risk ? 'At any time: the risk at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chances at a point and the likeliest time.'
             : any ? 'At any time: the chance at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chance at a point and its likeliest time.'
-            : `Peak: the ${layer.low ? 'lowest' : 'highest'} value at every point at any one time in the window.${layer.pct ? ' The chance of a storm at some point in a long window is higher than any one time’s chance, so read a long window as a floor.' : ''} Hover the map for the value at a point and when it came.`}
-        {combineStyle === 'levels' && layer.pct ? ` Risk levels are smoothed over about ${softKm} km like a drawn outlook; the numbers are not.` : ''}
+            : layer.low ? 'Lowest: the lowest value at every point at any one time in the window. Hover the map for the value at a point and when it came.'
+            : 'Peak: the highest value at every point at any one time in the window. Hover the map for the value at a point and when it came.'}
+        {!accum && !any && combine.how !== 'mean' && layer.pct ? ' The chance of a storm at some point in a long window is higher than any one time’s chance, so read a long window as a floor.' : ''}
         {dayTabs ? ' The days the window touches are highlighted above; click a day to combine all of it.' : ''}
       </div>
     </div>
@@ -1202,7 +966,7 @@ function EuropeOverview({ manifest, frame }) {
       {table(['Model', 'Run (UTC)', 'Share at this time'], keys.filter((k) => manifest.sources[k].kind !== 'ens').map((k) => row(k, on[k] != null ? `${Math.round((on[k] / all) * 100)}%` : '—')))}
       <h4 style={{ color: T.text, margin: '16px 0 4px' }}>Ensembles whose every member’s rain is counted</h4>
       {table(['Ensemble', 'Run (UTC)', 'Members at this time'], keys.filter((k) => manifest.sources[k].kind === 'ens').map((k) => row(k, ens[k] ?? '—')))}
-      <p style={{ fontSize: '0.74rem' }}>At this time the ensembles make up {Math.round((frame?.ens_share || 0) * 100)}% of the chance, and more with every day ahead.</p>
+      <p style={{ fontSize: '0.74rem' }}>{`At this time the ensembles make up ${Math.round((frame?.ens_share || 0) * 100)}% of the chance, and more with every day ahead.`}</p>
       {missing.length > 0 && (
         <><h4 style={{ color: T.text, margin: '16px 0 4px' }}>Not used in this run</h4><ul style={{ marginTop: 0 }}>{missing.map(([k, why]) => <li key={k}><b>{SAY[k] || k}</b>: {why}</li>)}</ul></>
       )}
@@ -1230,23 +994,23 @@ function Overview({ manifest, frame, product }) {
               ))}
             </tbody>
           </table>
-          <p style={{ fontSize: '0.72rem' }}>Lead window {w?.window}. Weights are the baseline table for this window, renormalised over the sources that are available and cover each cell,
-            moved towards verified skill as the record grows, and capped per modelling centre so one family cannot dominate.</p>
+          <p style={{ fontSize: '0.72rem' }}>The weights start from a table for this part of the forecast ({w?.window}). They are shared out again among the models that are there, moved towards those that have done better, and capped for each forecasting centre so that no one family of models rules.</p>
           <h4 style={{ color: T.text, marginBottom: 4 }}>Not used in this run</h4>
           <ul style={{ marginTop: 0 }}>{Object.entries(manifest.unavailable || {}).map(([k, why]) => <li key={k}><b>{k}</b>: {why}</li>)}</ul>
         </>
       ) : (
         <>
           <h4 style={{ color: T.text, marginBottom: 4 }}>Inputs</h4>
-          <p style={{ marginTop: 0 }}>Observations (radar, lightning) drive the first hours; the latest UKV run ({manifest.ukv_cycle_utc ? manifest.ukv_cycle_utc.slice(0, 16).replace('T', ' ') + ' UTC' : 'not available'}) supplies the 3-D environment and takes over with lead time. Nowcast weight this frame: {frame?.nowcast_weight != null ? Math.round(frame.nowcast_weight * 100) + '%' : '—'}.</p>
+          <p style={{ marginTop: 0 }}>The radar and the lightning drive the first hours. The latest UKV run gives the state of the air and takes over as the forecast goes on.
+            {manifest.ukv_cycle_utc ? ` UKV run: ${manifest.ukv_cycle_utc.slice(0, 16).replace('T', ' ')} UTC.` : ''}{frame?.nowcast_weight != null ? ` The radar’s part in this picture: ${Math.round(frame.nowcast_weight * 100)}%.` : ''}</p>
           <h4 style={{ color: T.text, marginBottom: 4 }}>Sources</h4>
           <ul style={{ marginTop: 0 }}>{Object.entries(manifest.inputs || {}).map(([k, v]) => <li key={k}><b>{k}</b>: {v}</li>)}</ul>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Not produced by this engine yet</h4>
+          <h4 style={{ color: T.text, marginBottom: 4 }}>Not made by this model yet</h4>
           <ul style={{ marginTop: 0 }}>{Object.entries(manifest.unavailable || {}).map(([k, why]) => <li key={k}><b>{k}</b>: {why}</li>)}</ul>
-          <p><b>Skill horizon:</b> {manifest.skill_horizon}</p>
+          <p><b>How long the radar leads:</b> {manifest.skill_horizon}</p>
         </>
       )}
-      <p style={{ fontSize: '0.72rem' }}>Grid {manifest.grid.crs} · {manifest.grid.dx_m} m · {manifest.grid.nx}×{manifest.grid.ny} · engine {manifest.engine_version} · calibration: {manifest.calibration}</p>
+      <p style={{ fontSize: '0.72rem' }}>{`Grid: ${manifest.grid.crs}, ${manifest.grid.dx_m} m, ${manifest.grid.nx} × ${manifest.grid.ny} · Version: ${manifest.engine_version}`}{manifest.calibration ? <><br />{manifest.calibration}</> : null}</p>
     </div>
   );
 }
@@ -1266,12 +1030,12 @@ function StatusPanel({ manifest, status, latest }) {
       {manifest && (
         <>
           <div style={{ color: T.text, fontSize: '0.9rem', fontWeight: 800 }}>{runLine(manifest.init_utc, latest)}</div>
-          <div>{manifest.run_id} · {manifest.status === 'degraded' ? 'with gaps' : manifest.status} · {manifest.frames.length} frames{manifest.runtime_s >= 60 ? ` · made in ${Math.round(manifest.runtime_s / 60)} min` : ''}</div>
+          <div>{manifest.run_id} · {[manifest.status === 'degraded' ? 'With gaps' : 'Complete', `${manifest.frames.length} maps`, manifest.runtime_s >= 60 ? `made in ${Math.round(manifest.runtime_s / 60)} min` : ''].filter(Boolean).join(' · ')}</div>
         </>
       )}
       {/* the run still to come: on a line of its own, after the one on show */}
       <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}`, fontSize: '0.72rem', color: T.faint }}>
-        Next run due {status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—'}, UK time{status?.running ? ` · making a run since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}` : ''}
+        {`Next run due ${status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—'}, UK time.`}{status?.running ? ` A run is being made since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}.` : ''}
       </div>
       {manifest && (
         <>
@@ -1319,7 +1083,7 @@ function LearningPanel() {
         <>
           <h4 style={{ color: T.text, marginBottom: 4 }}>Analysis</h4>
           <p style={{ marginTop: 0, whiteSpace: 'pre-wrap', color: T.text }}>{rep.ai_analysis || rep.rule_based_analysis || 'Nothing to analyse for this day.'}</p>
-          <p style={{ fontSize: '0.68rem', marginTop: -6 }}>{rep.ai_analysis ? 'Written by Claude from the verification numbers below — it cannot change model settings.' : 'Rule-based summary (' + rep.ai_analysis_status + ').'}</p>
+          <p style={{ fontSize: '0.68rem', marginTop: -6 }}>{rep.ai_analysis ? 'Written by Claude from the verification numbers below — it cannot change model settings.' : 'Written by rules from the verification numbers below.'}</p>
           {Object.entries(rep.products || {}).map(([prod, r]) => (
             <div key={prod} style={{ marginTop: 12 }}>
               <h4 style={{ color: T.text, margin: '0 0 4px' }}>{prod === 'main' ? 'TCM Main Run' : 'TCM Hyper-Short'}</h4>
@@ -1336,7 +1100,7 @@ function LearningPanel() {
               {r.diagnosis && Object.keys(r.diagnosis).length > 0 && (
                 <div style={{ fontSize: '0.7rem', marginTop: 6 }}>
                   {Object.entries(r.diagnosis).map(([g, d]) => (
-                    <div key={g}><b>{g.replace('_', ' ')}</b> ({d.n} cells): MUCAPE {d.mu_cape ?? '—'} J/kg · MLCIN {d.ml_cin ?? '—'} · 0–6 km shear {d.shear_0_6km ?? '—'} m/s · terrain ascent {d.w_oro ?? '—'} m/s · lead {d.lead_h ?? '—'} h</div>
+                    <div key={g}><b>{g.replace('_', ' ')}</b> {`(${d.n}) · MUCAPE ${d.mu_cape ?? '—'} J/kg · MLCIN ${d.ml_cin ?? '—'} J/kg · 0–6 km shear ${d.shear_0_6km ?? '—'} m/s · ascent over hills ${d.w_oro ?? '—'} m/s · ${d.lead_h ?? '—'} h ahead`}</div>
                   ))}
                 </div>
               )}

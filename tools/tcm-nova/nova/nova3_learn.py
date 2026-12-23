@@ -21,7 +21,7 @@ from .calibrate import THIN
 from .config import CAL_ERA, DATA
 from .io_aws import log
 
-TAG = 'n4'                            # learning/pairs/main-<day>.n4.npz (n3, to 23 December 2026: within 10 km + 0.35 km an hour, Met Office network alone)
+TAG = 'n5'                            # learning/pairs/main-<day>.n5.npz (n3: another event; n4, to 23 December 2026: every strike 230 km too far west)
 KEEP = 0.06                           # the share of cells without lightning that is kept
 FIELDS = {'low': 'p_lowcape', 'v5': 'p_thunder_uncal', 'cape': 'mu_cape', 't500': 't500', 'f_near': 'ukv_flash_share',
           'f_wide': 'ukv_flash_wide'}

@@ -19,14 +19,13 @@ uniform vec4 T; uniform vec2 S; varying vec2 st;
 void main() { st = q; vec2 c = p * T.xy + T.zw; gl_Position = vec4(c.x / S.x * 2.0 - 1.0, 1.0 - c.y / S.y * 2.0, 0.0, 1.0); }`;
 /* the rain is read with a Catmull-Rom filter in nine linear reads: rounder than linear, and as sharp as the cells */
 const FRAG = `
-#extension GL_OES_standard_derivatives : enable
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
 precision mediump float;
 #endif
 varying vec2 st;
-uniform sampler2D A, B, F, P; uniform vec2 N; uniform vec2 M; uniform float t, alpha, stroke, L[6];
+uniform sampler2D A, B, F, P; uniform vec2 N; uniform vec2 M; uniform float t, alpha;
 vec2 cell(sampler2D s, vec2 uv) {
   vec2 x = uv * N, c = floor(x - 0.5) + 0.5, f = x - c;
   vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
@@ -41,11 +40,6 @@ void main() {
   float snow = v.x > 0.004 ? (a.x * a.y * (1.0 - t) + b.x * b.y * t) / max(a.x * (1.0 - t) + b.x * t, 0.004) : 0.0;
   float row = snow > 0.7 ? 0.8333 : snow > 0.25 ? 0.5 : 0.1667;
   vec4 c = texture2D(P, vec2(v.x, row));
-  if (stroke > 0.0) {                                                    // the outlook's look: a dark line where a level starts
-    float w = max(fwidth(v.x), 0.0005), n = 9.0;
-    for (int i = 0; i < 6; i++) if (v.x >= L[i]) n = min(n, (v.x - L[i]) / w);
-    if (n < stroke) c = vec4(c.rgb * 0.55, 0.94);
-  }
   vec2 e = min(st, 1.0 - st) * N;
   float k = c.a * alpha * clamp(min(e.x, e.y) / 20.0, 0.0, 1.0);
   gl_FragColor = vec4(c.rgb * k, k);
@@ -67,15 +61,6 @@ export function rainPalette() {
       px[o + 3] = Math.round(255 * (r < 0.1 ? 0.5 : r < 0.2 ? 0.72 : r < 0.6 ? 0.84 : 0.93));
     }
   });
-  return px;
-}
-/** A palette for a 0-1 field from `colour(value)` → [r, g, b, a 0-255] or null. */
-export function sharePalette(colour) {
-  const px = new Uint8Array(LUT * 3 * 4);
-  for (let i = 0; i < LUT; i++) {
-    const c = colour(i / (LUT - 1));
-    if (c) for (let row = 0; row < 3; row++) px.set(c.map(Math.round), (row * LUT + i) * 4);
-  }
   return px;
 }
 const mercY = (lat) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
@@ -142,8 +127,8 @@ export const RainLayer = L.Layer.extend({
     return this;
   },
   setOpacity(o) { this.options.opacity = o; this._draw(); return this; },
-  /** The colours: a palette (rainPalette, sharePalette) and, for the outlook's look, where its levels start (0-1). */
-  setLook(px, levels = null) { this._look = { px, levels }; if (this._gl) { this._colours(); this._draw(); } return this; },
+  /** The colours: a palette (rainPalette). */
+  setLook(px) { this._look = px; if (this._gl) { this._colours(); this._draw(); } return this; },
   holds(key) { return this._tex.has(key); },
   /** Put a picture on the card before it is wanted, so that showing it takes no time. */
   ready(pic) { if (this._gl && pic.data) this._picTex(pic); return this; },
@@ -153,7 +138,7 @@ export const RainLayer = L.Layer.extend({
   _start() {
     const gl = this._gl = this._c.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
     if (!gl) return;
-    gl.getExtension('OES_standard_derivatives'); this._ft = null; this._flow = null;
+    this._ft = null; this._flow = null;
     const make = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
     const pr = this._pr = gl.createProgram();
     gl.attachShader(pr, make(gl.VERTEX_SHADER, VERT)); gl.attachShader(pr, make(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(pr); gl.useProgram(pr);
@@ -163,20 +148,18 @@ export const RainLayer = L.Layer.extend({
     const p = gl.getAttribLocation(pr, 'p'), q = gl.getAttribLocation(pr, 'q');
     gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 16, 0);
     gl.enableVertexAttribArray(q); gl.vertexAttribPointer(q, 2, gl.FLOAT, false, 16, 8);
-    this._u = Object.fromEntries(['T', 'S', 'A', 'B', 'F', 'P', 'N', 'M', 't', 'alpha', 'stroke', 'L'].map((n) => [n, gl.getUniformLocation(pr, n)]));
+    this._u = Object.fromEntries(['T', 'S', 'A', 'B', 'F', 'P', 'N', 'M', 't', 'alpha'].map((n) => [n, gl.getUniformLocation(pr, n)]));
     gl.uniform1i(this._u.A, 0); gl.uniform1i(this._u.B, 1); gl.uniform1i(this._u.F, 2); gl.uniform1i(this._u.P, 3);
     gl.uniform2f(this._u.N, this._grid.nx, this._grid.ny);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    this._pt = gl.createTexture(); this._look = this._look || { px: rainPalette(), levels: null }; this._colours();
+    this._pt = gl.createTexture(); this._look = this._look || rainPalette(); this._colours();
     this._still = this._flowTex({ nx: 1, ny: 1, uv: new Int8Array(2) });
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   },
   _colours() {
-    const gl = this._gl, { px, levels } = this._look;
+    const gl = this._gl;
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this._pt);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LUT, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); this._params(gl.NEAREST);
-    gl.uniform1f(this._u.stroke, levels ? 1.6 : 0);
-    if (levels) gl.uniform1fv(this._u.L, Float32Array.from({ length: 6 }, (_, i) => levels[i] ?? 9));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LUT, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._look); this._params(gl.NEAREST);
   },
   _params(f) { const gl = this._gl; for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); },
   _picTex(pic) {

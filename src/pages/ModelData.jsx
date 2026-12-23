@@ -56,7 +56,7 @@ import EnsembleView from '@/components/modeldata/EnsembleView';
 import { tweenFrame } from '@/lib/modelTween';
 import { GRIDS, gridOfModel, projection } from '@/lib/modelGrids';
 import { useAuth } from '@/lib/AuthContext';
-import { novaRecentRuns, novaRun, runName, riskAreas, RISK_KEY, londonDay } from '@/lib/novaOutlook';
+import { novaRecentRuns, novaRun, runName, riskAreas, NOVA_LEVELS, OUTLOOK_KEY, londonDay } from '@/lib/novaOutlook';
 import { modelNeedsAccount } from '@/lib/accountAccess';
 import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
 import { listStudioGraphics } from '@/components/studio/studioSaves';
@@ -219,10 +219,10 @@ const OBS = Object.fromEntries(OBS_LIST.map((x) => [x.key, x]));
 const dayMs = (d) => Date.parse(`${d}T12:00:00Z`);
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-/* The risk overlay (admins only, as TCM NOVA itself is): a NOVA run's thunderstorm risk at the
-   outlook graphics' key, or an outlook saved in the Graphic Studio, over any layer. */
-const OUTLOOK_ORDER = [...RISK_KEY.map((k) => k.id), 'Conditional Severe', 'Severe'];
-const OUTLOOK_COLOURS = { ...Object.fromEntries(RISK_KEY.map((k) => [k.id, k.colour])), 'Conditional Severe': '#a5b4fc', Severe: '#a5b4fc' };
+/* The risk overlay (admins only): a NOVA run's thunderstorm risk in its own levels, or an outlook saved
+   in the Graphic Studio in the graphics' key, over any layer. */
+const OUTLOOK_ORDER = [...OUTLOOK_KEY.map((k) => k.id), 'Conditional Severe', 'Severe'];
+const OUTLOOK_COLOURS = { ...Object.fromEntries(OUTLOOK_KEY.map((k) => [k.id, k.colour])), 'Conditional Severe': '#a5b4fc', Severe: '#a5b4fc' };
 const toGridRing = (ring) => ring.map(([lat, lon]) => lonLatToGrid(lon, lat));
 const isOutlookState = (st) => !st._scenarioTool && (!st.tool || st.tool === 'outlook');
 /** A saved outlook's drawn areas on the display grid, lowest level first (Severe hatched). */
@@ -939,7 +939,7 @@ export default function ModelData() {
     if (!ovRun) return undefined;
     let live = true;
     setOvAreas({}); setOvErr(null);
-    const asOverlay = (r) => (r ? { peak: r.peak, areas: r.levels.flatMap((l) => l.areas.map((a) => ({ colour: l.colour, rings: [toGridRing(a.ring)] }))) } : null);
+    const asOverlay = (r) => (r ? { level: r.level, areas: r.levels.flatMap((l) => l.areas.map((a) => ({ colour: l.colour, rings: [toGridRing(a.ring)] }))) } : null);
     (async () => {
       if (ov.span === 'custom') {
         const from = Date.parse(ov.from), to = Date.parse(ov.to);           // datetime-local: local time
@@ -2727,11 +2727,11 @@ export default function ModelData() {
     if (ovErr) return ovErr;
     if (ov.src === 'outlook') return !ovOutlooks ? 'Loading your saved outlooks…' : ovOutlooks.length ? `${outlookShown?.length || 0} area${outlookShown?.length === 1 ? '' : 's'}, drawn as saved` : 'No outlook saved in the Graphic Studio yet.';
     if (!ovRun) return 'Loading the run…';
-    if (ov.span === 'custom') return !('custom' in ovAreas) ? 'Working out the span…' : ovAreas.custom ? `Up to ${Math.round(ovAreas.custom.peak * 100)}% in those hours.` : null;
+    if (ov.span === 'custom') return !('custom' in ovAreas) ? 'Working out the span…' : ovAreas.custom ? (ovAreas.custom.level ? `Highest risk in those hours: ${ovAreas.custom.level}` : 'No thunderstorm risk in those hours.') : null;
     if (!shownDay) return null;
     if (!ovDays.has(shownDay)) return `${dayLabel(shownDay)} is outside this run.`;
     const a = ovAreas[shownDay];
-    return a === undefined ? `Working out ${dayLabel(shownDay)}…` : a ? `${dayLabel(shownDay)}: up to ${Math.round(a.peak * 100)}%` : `Nothing for ${dayLabel(shownDay)}.`;
+    return a === undefined ? `Working out ${dayLabel(shownDay)}…` : !a ? `Nothing for ${dayLabel(shownDay)}.` : a.level ? `${dayLabel(shownDay)}: highest risk ${a.level}` : `${dayLabel(shownDay)}: no thunderstorm risk`;
   })();
   /* a span starts as the day on show */
   const pickSpan = (v) => setOv((o) => {
@@ -2764,7 +2764,7 @@ export default function ModelData() {
       )}
       <label style={subRow}>Strength <input type="range" min={0.3} max={1} step={0.05} value={ov.alpha} onChange={(e) => setOvK('alpha', Number(e.target.value))} style={{ flex: 1, minWidth: 90 }} /></label>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-        {RISK_KEY.map((k) => (
+        {(ov.src === 'nova' ? NOVA_LEVELS : OUTLOOK_KEY).map((k) => (
           <span key={k.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: T.ink2 }}><i style={{ width: 12, height: 8, borderRadius: 3, background: k.colour }} />{k.short}</span>
         ))}
       </div>

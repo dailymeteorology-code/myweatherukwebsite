@@ -12,6 +12,8 @@
    the hours that have the whole picture.
    ════════════════════════════════════════════════════════════════════════════ */
 
+import { RISKS, levelOfChances } from './stormRisk.js';
+
 const D = Math.PI / 180;
 
 /* ── calendar and clock, always in UK time ───────────────────────────────── */
@@ -214,29 +216,31 @@ export async function fetchLocation(params, signal, raw = false) {
 }
 
 /* ── TCM NOVA thunderstorm risk ─────────────────────────────────────────────
-   MyWeatherUK's own thunderstorm model (server/novaPoint.js): the chance of lightning within 25
-   miles of the place in the three hours round each hour, in the bands the TCM NOVA page uses. */
-export const THUNDER_LEVELS = [
-  { min: 60, key: 'HIGH', word: 'High', colour: '#c084fc' },
-  { min: 45, key: 'MDT', word: 'Moderate', colour: '#f87171' },
-  { min: 30, key: 'ENH', word: 'Enhanced', colour: '#fb923c' },
-  { min: 15, key: 'SLGT', word: 'Slight', colour: '#facc15' },
-  { min: 5, key: 'MRGL', word: 'Marginal', colour: '#4ade80' },
-  { min: 2, key: 'TSTM', word: 'Low', colour: '#7dd3fc' },
-];
-/** The band for a chance (%): { key, word, colour }, or null under 2 %. Of the whole number the page shows, so that "5%" is
-    never called less than the key's "5%+". */
-export const thunderRisk = (p) => (p == null ? null : THUNDER_LEVELS.find((l) => Math.round(p) >= l.min) || null);
-/** "A slight risk of thunderstorms", "An enhanced risk of thunderstorms": how a sentence on a band begins. */
+   MyWeatherUK's own thunderstorm model (server/novaPoint.js): the chance of lightning (`p`) and of severe storms (`s`)
+   within 25 miles of the place in the three hours round each hour, in the levels the TCM NOVA maps use. */
+/** From the lowest: RISKS of lib/stormRisk.js, the two darkest colours lightened for words on this page's dark glass. */
+export const THUNDER_LEVELS = RISKS.map((l) => ({ ...l, colour: { MDT: '#f87171', HIGH: '#e07bf0' }[l.key] || l.colour }));
+/** The level of an hour or a span ({ p, s } in per cent, as thunderOver gives them): { key, word, colour, means }, or null under
+    3 %. Of the whole numbers the page shows. */
+export const thunderRisk = (x) => {
+  const l = x?.p == null ? null : levelOfChances(x.p, x.s);
+  return l && THUNDER_LEVELS.find((q) => q.key === l.key);
+};
+/** Whether a span's storms are worth a sentence: lightning at 15 % or more, or a chance of severe storms. */
+export const worthSaying = (x) => !!x && (x.p >= 15 || (x.s ?? 0) >= 5);
+/** "A slight risk of thunderstorms", "An enhanced risk of thunderstorms": how a sentence on a level begins. */
 export const riskOfThunder = (lv) => `${lv.key === 'ENH' ? 'An' : 'A'} ${lv.word.toLowerCase()} risk of thunderstorms`;
 /** The chance (%) at any time in some of NOVA's hours, each of which says the chance in the three hours round it, and the
-    likeliest of them: { p, t }, or null without any. Never below the likeliest hour, and made as the TCM page's whole-day
-    maps are (lib/novaChance.js), so a day reads the same on both. k: the server's `nova.day`. */
+    likeliest of them: { p, s, t }, or null without any. Never below the likeliest hour, and made as the TCM page's whole-day
+    maps are (lib/novaChance.js), so a day reads the same on both. s: that of severe storms, the share of the storms that are,
+    the stormiest hours counting most. k: the server's `nova.day`. */
 export function thunderOver(hours, k) {
   if (!hours.length) return null;
   const top = hours.reduce((a, b) => (b.p > a.p ? b : a));
-  const rate = k ? hours.reduce((s, h) => s - Math.log1p(-Math.min(h.p, 99.99) / 100), 0) / 3 : 0;
-  return { t: top.t, p: rate > 1e-7 ? Math.max(top.p, -100 * Math.expm1(-Math.exp(k.a + k.b * Math.log(rate)))) : top.p };
+  const of = (h) => -Math.log1p(-Math.min(h.p, 99.99) / 100), sum = hours.reduce((s, h) => s + of(h), 0), rate = k ? sum / 3 : 0;
+  const p = rate > 1e-7 ? Math.max(top.p, -100 * Math.expm1(-Math.exp(k.a + k.b * Math.log(rate)))) : top.p;
+  const share = sum > 1e-7 ? hours.reduce((s, h) => s + (of(h) * Math.min(h.s ?? 0, h.p)) / Math.max(h.p, 1e-6), 0) / sum : 0;
+  return { t: top.t, p, s: Math.max(p * share, ...hours.map((h) => h.s ?? 0)) };
 }
 
 /* ── the snow chance each hour: MyWeatherUK's snow conditions index ─────────────────────────────
@@ -364,7 +368,8 @@ export function shape(resp) {
   const V = fc.v;
   if (!fc.times.length) throw new Error('This forecast has no hours yet. Try again in a few minutes.');
   const at = (k, i) => (V[k] ? V[k][i] : null);
-  const novaAt = new Map((nova?.times || []).map((t, k) => [t, { p: nova.p[k], src: nova.src[k], nb: nova.nb_km[k] }]));
+  const novaHours = (nova?.times || []).map((t, k) => ({ t, p: nova.p[k], s: nova.s?.[k] ?? 0, src: nova.src[k], nb: nova.nb_km[k] }));
+  const novaAt = new Map(novaHours.map((h) => [h.t, h]));
   const hours = fc.times.map((t, i) => {
     const h = {
       t, i, day: ukDay(t), run: fc.src[i], span: fc.span[i],
@@ -448,7 +453,7 @@ export function shape(resp) {
 
   /* the days, Day and Night: the MWUK Mix, then the Met Office Global (outlookOf), from the UKV's own
      hours (for the UV), TCM NOVA, MWUK FROST and today so far */
-  const novaModel = nova ? { ...nova, hours: nova.times.map((t, k) => ({ t, p: nova.p[k], src: nova.src[k], nb: nova.nb_km[k] })) } : null;
+  const novaModel = nova ? { ...nova, hours: novaHours } : null;
   let outlook = null;
   try { outlook = outlookOf(resp, { hours, nova: novaModel, frost: resp.frost || null, observed }, nowMs); } catch { outlook = null; }
   /* The hours past the UKV's end (T+120): the outlook's own steps, three- and six-hourly from the Met
@@ -506,7 +511,7 @@ export function shape(resp) {
     const max = (k) => { const v = fullHs.map((h) => h[k]).filter((x) => x != null); return v.length ? Math.max(...v) : null; };
     const strongest = fullHs.reduce((a, b) => ((b.wind ?? 0) > (a?.wind ?? -1) ? b : a), null);
     /* the day's thunderstorm risk: over its NOVA hours still to come (every hour of the day, the 3-hourly UKV hours too) */
-    const dayNova = (nova?.times || []).map((t, k) => ({ t, p: nova.p[k] })).filter((x) => ukDay(x.t) === day && x.t >= nowMs - 60 * 60e3);
+    const dayNova = novaHours.filter((x) => ukDay(x.t) === day && x.t >= nowMs - 60 * 60e3);
     const thunderPeak = thunderOver(dayNova, nova?.day);
     const windyHours = pool.filter((h) => h.windy).length;
     return {
@@ -875,7 +880,7 @@ export function nextHoursText(m, U) {
   const gusty = hs.reduce((a, b) => ((b.gust ?? 0) > (a.gust ?? 0) ? b : a));
   const frost = hs.find((h) => (h.ground ?? 9) <= 0 || (h.t2 ?? 9) <= 0);
   let more = '';
-  if (storm && storm.p >= 15 && !first.startsWith('Thunder')) more = `${riskOfThunder(thunderRisk(storm.p))}, mainly around ${whenSaid(storm.t)}.`;
+  if (worthSaying(storm) && !first.startsWith('Thunder')) more = `${riskOfThunder(thunderRisk(storm))}, mainly around ${whenSaid(storm.t)}.`;
   else if ((gusty.gust ?? 0) >= 35) more = `Gusts up to ${windSaid(gusty.gust, U)} around ${whenSaid(gusty.t)}.`;
   else if (frost) more = `${(frost.t2 ?? 9) <= 0 ? 'Freezing' : 'A ground frost'} by ${whenSaid(frost.t)}.`;
   return more ? `${first} ${more}` : first;

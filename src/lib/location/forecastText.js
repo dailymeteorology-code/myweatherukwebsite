@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay } from '@/lib/ukvLocation';
+import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay } from '@/lib/ukvLocation';
 import { daqiWord } from '@/lib/location/outside';
 import { roadIce, fogSpells } from '@/lib/location/situations';
 
@@ -124,7 +124,7 @@ function partWords(model, part, from, to, U) {
   const icy = hs.find((h, i) => (h.ground ?? 9) <= 0 && hs.slice(Math.max(0, i - 3), i + 1).some((x) => (x.precip ?? 0) >= 0.2 || (x.rh ?? 0) >= 97));
   const fog = hs.find((h) => h.vis != null && h.vis < 1);
   const uv = isDay && hs.length ? Math.max(...hs.map((h) => h.uvi ?? 0)) : 0;
-  if (storm && storm.p >= 15) out.push(`${riskOfThunder(thunderRisk(storm.p))}, mainly around ${clock(storm.t)}.`);
+  if (worthSaying(storm)) out.push(`${riskOfThunder(thunderRisk(storm))}, mainly around ${clock(storm.t)}.`);
   else if (sc && sc.level >= 3 && !(wet && wet.spell.some((h) => h.kind === 'snow'))) out.push(`A ${sc.word.toLowerCase()} chance of snow.`);
   else if (icy) out.push(`Icy patches on untreated surfaces from about ${clock(icy.t)}.`);
   else if (fog) out.push(`${fog.vis < 0.2 ? 'Dense fog' : 'Fog patches'} ${isDay && fog.t <= from + 4 * 36e5 ? 'slow to clear' : `forming by ${clock(fog.t)}`}.`);
@@ -191,7 +191,7 @@ export function mattersToday(model, warnings, U, outside = null) {
   if (aq && aq.v >= 4) out.push({ key: 'air', kind: 'air', label: `Air quality ${daqiWord(aq.v).toLowerCase()}`, sub: `index ${aq.v} of 10`, card: 'tiles', rank: aq.v >= 7 ? 1.6 : 9.5 });
   if (!hs.length) return out.sort((a, b) => a.rank - b.rank).slice(0, 3);
   const storm = thunderOver((model.nova?.hours || []).filter((x) => x.t > nowMs - 36e5 && x.t <= end), model.nova?.day);
-  if (storm && storm.p >= 15) out.push({ key: 'thunder', kind: 'thunder', label: `Thunderstorms: ${thunderRisk(storm.p).word.toLowerCase()} risk`, sub: `around ${clock(storm.t)}`, card: 'thunder', rank: 1 });
+  if (worthSaying(storm)) out.push({ key: 'thunder', kind: 'thunder', label: `Thunderstorms: ${thunderRisk(storm).word.toLowerCase()} risk`, sub: `around ${clock(storm.t)}`, card: 'thunder', rank: 1 });
   const scH = maxBy(hs, (h) => h.snowCond ?? 0);
   const sc = snowChance(scH?.snowCond);
   if (sc && sc.level >= 3) out.push({ key: 'snow', kind: 'snow', label: `Snow: ${sc.word.toLowerCase()} chance`, sub: `around ${clock(scH.t)}`, card: 'settle|snow', rank: 2 });

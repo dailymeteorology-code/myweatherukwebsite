@@ -8,7 +8,7 @@ precipitation and gust fields. Diagnostics are computed on UKV's own ~2 km colum
 real resolution) on the NOVA 2 km grid, then remapped bilinearly to the 1.5 km grid —
 1.5 km output does not pretend UKV has 1.5 km detail.
 
-How the observations and the UKV are put together is written in engine3.py and chances.py.
+How the observations and the UKV are put together is written in engine4.py and chances.py.
 """
 from __future__ import annotations
 
@@ -94,8 +94,8 @@ class UKVEnvironment:
             if f:
                 shares = {kind: f.pop(name, None) for kind, name in v5env.SHARES.items()}
                 f = {k: B.to_nova(a, self.fine).astype(np.float32) for k, a in f.items()}
-                # NOVA 3's thunder chance for the UKV half, from UKV alone
-                f, how = N3.apply(f, (vt - self.run).total_seconds() / 3600, lambda kind: [shares[kind]], self.fine, part='ukv')
+                # the Main Run's chance of a storm, by its own numbers, from the UKV alone
+                f, how = N3.apply(f, (vt - self.run).total_seconds() / 3600, lambda kind: [shares[kind]], self.fine, density=False)
                 self.nova3 = self.nova3 or bool(how)
                 hail = N3.any_hail(lambda kind: [shares[kind]], vt, self.fine)
                 if hail is not None:

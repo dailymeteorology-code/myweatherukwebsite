@@ -9,8 +9,9 @@
  * ONCE PER MAIN RUN, for today and the two days after it (UK dates):
  *   1  the run's whole-day map, THE CHANCE OF LIGHTNING WITHIN 40 KM (25 MILES) AT ANY TIME IN THE DAY, is averaged to
  *      4 km and smoothed. It is the very number the TCM page shows for the day (tools/tcm-nova/nova/chance.py);
- *   2  three risk areas are drawn from it over land and the coasts: Low from 15 %, Medium from 30 %, High from 45 %: where
- *      the TCM page says Slight, Enhanced and Moderate or more;
+ *   2  three areas are drawn from it over land and the coasts: Low from 15 %, Medium from 35 %, High from 60 %. They speak of
+ *      lightning alone. (Until 23 December 2026 High began at 45 %, a chance under evens.) How severe the storms could be is
+ *      in the TCM page's own levels: src/lib/stormRisk.js;
  *   3  THERE IS A REAL CHANCE, AND A GRAPHIC IS MADE, when the Low area or higher covers at least MIN_AREA_KM2 of
  *      the UK and Ireland. Otherwise the day says "No thunderstorms expected" and no graphic exists for it.
  *
@@ -41,13 +42,13 @@ const require = createRequire(import.meta.url);
 export const usable = (m) => !!m?.chance?.day;
 export const LEVELS = [
   { id: 'low', from: 0.15, name: 'Low chance', colour: '#facc15', words: 'A few thunderstorms are possible' },
-  { id: 'medium', from: 0.30, name: 'Medium chance', colour: '#fb923c', words: 'Scattered thunderstorms are possible' },
-  { id: 'high', from: 0.45, name: 'High chance', colour: '#ef4444', words: 'Thunderstorms are likely' },
+  { id: 'medium', from: 0.35, name: 'Medium chance', colour: '#fb923c', words: 'Scattered thunderstorms are possible' },
+  { id: 'high', from: 0.60, name: 'High chance', colour: '#ef4444', words: 'Thunderstorms are likely' },
 ];
 /* Low or higher over at least this much: a real chance. On 46 days of 19 October to 21 December 2026 (runs of the day before;
  * each week from an equation fitted without it) that gives 13 outlooks, 12 of them with lightning over land; of the 21 days
  * with lightning over land it has 12, and 8 of the 10 with it over 1,000 km2 or more. Low, Medium and High areas had lightning
- * within 40 km over 41, 51 and 62 % of their ground. The rule before (within 10 km, from 5 %) had 9 of the 21 */
+ * within 40 km over 34, 57 and 66 % of their ground. The rule before (within 10 km, from 5 %) had 9 of the 21 */
 export const MIN_AREA_KM2 = 2000;
 const LEVEL_MIN_KM2 = 400;                            // a level names the day only when it covers this much
 const CELL_KM = 4;                                    // the outlook's own grid

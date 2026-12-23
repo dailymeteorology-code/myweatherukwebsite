@@ -1,8 +1,8 @@
 """Probability calibration for TCM NOVA.
 
 Since NOVA 3 (22 Dec 2026) the Main Run's thunder chance comes from nova3.py's equation, which is fitted to lightning
-itself; the curves below are no longer applied to it. They stay for Hyper-Short (`hyper_p_thunder`, refitted nightly
-from its own lightning-only pairs, used once a curve beats no curve) and as the record of how 2.3 was made.
+itself, and since Hyper-Short 4 (the 23rd) so does Hyper-Short's: the curves below are no longer applied to either. They stay as the
+record of how 2.3 was made; `observed_events` and `train_skill` are still at work every night (learn.py).
 
     python -m nova.calibrate hindcast 2026-07-01 2026-10-15 --every 5     # build the sample
     python -m nova.calibrate fit                                            # fit + cross-validate
@@ -307,10 +307,12 @@ def hindcast(days, local_hour=9, horizon=96):
             log(f'hindcast {d} failed: {e}')
 
 
-def observed_events(grid, vt, radius_cells, strikes, radar=True, window_min=90):
+def observed_events(grid, vt, radius_cells, strikes, radar=True, window_min=90, since=None):
     """Radar cores (and archived lightning) within ±window_min (90; a Hyper-Short frame says its own), dilated by the
-    neighbourhood. radar=False: lightning only (the lightning calibration's event); None when there is no lightning
-    record at all."""
+    neighbourhood; a strike beyond the edge of the map counts for the cells near it. radar=False: lightning only (the lightning
+    calibration's event); None when there is no lightning record at all. since: only strikes from then on, for a run is no
+    forecast of what was over when it was made. (To 23 December 2026 the map's own corner was forgotten here, and
+    every strike stood 230 km too far west.)"""
     ev = np.zeros(grid.shape, bool)
     n_ok = 0
     window_min = int(window_min)
@@ -328,11 +330,19 @@ def observed_events(grid, vt, radius_cells, strikes, radar=True, window_min=90):
         tr = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True)
         tt = strikes[:, 0]
         sel = np.abs(tt - vt.timestamp()) <= window_min * 60
+        if since is not None:
+            sel &= tt >= since.timestamp()
         if sel.any():
             x, y = tr.transform(strikes[sel, 2], strikes[sel, 1])
-            ix, iy = (x // grid.dx).astype(int), (y // grid.dx).astype(int)
-            ok = (ix >= 0) & (ix < grid.nx) & (iy >= 0) & (iy < grid.ny)
-            ev[iy[ok], ix[ok]] = True
+            m = max(1, int(radius_cells)) + 1                            # so many cells round the map
+            ix, iy = (np.floor((c - c0) / grid.dx).astype(int) + m for c, c0 in ((x, grid.x0), (y, grid.y0)))
+            wide = np.pad(ev, m)
+            ok = (ix >= 0) & (ix < wide.shape[1]) & (iy >= 0) & (iy < wide.shape[0])
+            wide[iy[ok], ix[ok]] = True
+            if not radar:
+                near = ndimage.distance_transform_edt(~wide) <= max(1, int(radius_cells)) + 1e-6 if wide.any() else wide
+                return near[m:-m, m:-m]
+            ev = wide[m:-m, m:-m]
     if radar and n_ok < min(5, 2 * (window_min // 15)):
         return None
     if not radar and strikes is None:
