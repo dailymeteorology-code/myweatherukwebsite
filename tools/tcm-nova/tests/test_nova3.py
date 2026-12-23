@@ -336,7 +336,8 @@ def _route(monkeypatch, main=None, env=None, europe=None, busy=(), at=(15, 40)):
     from datetime import datetime, timezone
     whole = {'nova-main': {'run_id': 'main-20261222T1500Z', 'status': 'published', 'engine': R.MAIN_ENGINE, 'frames': 33, 'expected': 33, 'tries': 1},
              'nova-ukvenv': {'cycle': '2026-12-22T12:00:00+00:00', 'engine': R.UKV_ENV_ENGINE, 'hours': R.ENV_HOURS, 'tries': 1},
-             'nova-europe': {'run_id': 'europe-20261222T1500Z', 'status': 'published', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33, 'tries': 1},
+             'nova-europe': {'run_id': 'europe-20261222T1500Z', 'status': 'published', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33, 'tries': 1,
+                             'uk': 'main-20261222T1500Z'},
              'nova-hyper': {'run_id': 'hyper-20261222T1500Z'}, 'nova-state': {'day': '2026-12-21'}}
     whole['nova-main'].update(main or {})
     whole['nova-ukvenv'].update(env or {})
@@ -430,6 +431,21 @@ def test_a_poorer_attempt_never_replaces_a_fuller_run(monkeypatch, tmp_path, bef
     note = json.loads(dict(sent)['latest.json'])
     assert note['tries'] == tries and names[-1] == 'latest.json'
     assert note.get('frames') == (frames if up else before['frames'])
+
+
+@pytest.mark.parametrize('was, now, up', [(None, 'main-20261222T1500Z', True), ('main-20261222T0900Z', 'main-20261222T1500Z', True),
+                                          ('main-20261222T1500Z', 'main-20261222T1500Z', False), (None, None, False)])
+def test_europe_with_the_uk_run_inside_replaces_the_one_without(monkeypatch, tmp_path, was, now, up):
+    import json
+    cloud, sent = _cloud(monkeypatch, tmp_path, {'run_id': 'europe-20261222T1500Z', 'engine': 'e2', 'frames': 33, 'tries': 1, 'uk': was})
+    d = tmp_path / 'europe' / 'europe-20261222T1500Z'
+    d.mkdir(parents=True)
+    (d / 'manifest.json').write_text('{}')
+    (tmp_path / 'europe' / 'latest.json').write_text(json.dumps({'run_id': d.name, 'engine': 'e2', 'frames': 33, 'uk': now}))
+    cloud.publish('europe')
+    assert ('europe-20261222T1500Z.tar.gz' in [n for n, _ in sent]) == up
+    note = json.loads(dict(sent)['latest.json'])
+    assert note['tries'] == 2 and note['uk'] == (now if up else was)
 
 
 def test_the_ukv_half_counts_the_hours_of_every_attempt(monkeypatch, tmp_path):

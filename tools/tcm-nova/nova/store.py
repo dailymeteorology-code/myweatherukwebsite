@@ -129,7 +129,9 @@ class RunWriter:
             _write_json(self.root / 'latest.json', {'run_id': self.id, 'status': status, 'init': self.manifest['init_utc'],
                                                     'engine': self.manifest.get('engine_version'),
                                                     'frames': len(self.manifest.get('frames') or []),
-                                                    'expected': self.manifest.get('frames_expected')})
+                                                    'expected': self.manifest.get('frames_expected'),
+                                                    # Europe's: the UK run laid into it (route_ci.py makes it again when that comes late)
+                                                    **({'uk': (self.manifest['uk'] or {}).get('run_id')} if 'uk' in self.manifest else {})})
         return self.final
 
     def abandon(self, reason):

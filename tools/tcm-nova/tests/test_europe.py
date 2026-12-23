@@ -293,10 +293,39 @@ def test_europe_follows_the_uk_run_from_the_same_start(route):
     busy[:] = ['europe-chunk (0,3,6)']
     assert R.decide(now)['europe'] == 'false'                                        # never twice at once
     busy.clear()
-    out['nova-europe'] = {'run_id': f'europe-{cyc:%Y%m%dT%H%MZ}', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33}
+    out['nova-europe'] = {'run_id': f'europe-{cyc:%Y%m%dT%H%MZ}', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33, 'uk': out['nova-main']['run_id']}
     assert R.decide(now)['europe'] == 'false'
     out['nova-europe']['engine'] = 'an older one'
     assert R.decide(now)['europe'] == 'true'
+
+
+def test_europe_is_made_again_once_the_uk_run_it_lacks_is_out(route):
+    R, now, cyc, out, busy = route
+    eu = out['nova-europe'] = {'run_id': f'europe-{cyc:%Y%m%dT%H%MZ}', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33, 'uk': None, 'tries': 1}
+    assert R.decide(now)['europe'] == 'true'                                         # it went out without the UK's in it
+    eu['uk'] = 'main-20261222T0300Z'
+    assert R.decide(now)['europe'] == 'true'                                         # or with an older one
+    eu['tries'] = R.TRIES
+    assert R.decide(now)['europe'] == 'false'                                        # but not for ever
+    eu.update(tries=1, uk=out['nova-main']['run_id'])
+    assert R.decide(now)['europe'] == 'false'
+
+
+def test_when_both_are_to_be_made_again_the_uk_run_is_still_first(route):
+    """A new engine in the middle of a cycle (23 December 2026): Europe's started with the UK's, and went out a minute before it."""
+    R, now, cyc, out, busy = route
+    later = cyc + 2 * R.EUROPE_WAIT
+    out['nova-main']['engine'] = 'an older one'
+    out['nova-europe'] = {'run_id': f'europe-{cyc:%Y%m%dT%H%MZ}', 'engine': 'an older one', 'frames': 33, 'expected': 33}
+    d = R.decide(later)
+    assert d['main'] == 'true' and d['europe'] == 'false'
+    busy.append('main-chunk (0,17)')
+    d = R.decide(later)
+    assert d['main'] == 'false' and d['europe'] == 'false'
+    busy.clear()
+    out['nova-main']['engine'] = R.MAIN_ENGINE
+    d = R.decide(later)
+    assert d['main'] == 'false' and d['europe'] == 'true'
 
 
 def test_europe_does_not_wait_for_ever_for_the_uk_run(route):

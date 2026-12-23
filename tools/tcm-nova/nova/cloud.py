@@ -135,7 +135,8 @@ def publish(product):
     if product in ('main', 'europe') and latest.exists():
         note = json.loads(latest.read_text())
         note['tries'], before = attempt(tag, note, ('run_id', 'engine'))
-        if before and before.get('frames') and (note.get('frames') or 0) <= before['frames']:
+        gained = note.get('uk') and note['uk'] != (before or {}).get('uk')               # Europe's, now with the UK's own run inside
+        if before and before.get('frames') and (note.get('frames') or 0) + (0.5 if gained else 0) <= before['frames']:
             log(f"cloud: attempt {note['tries']} at {note['run_id']} has {note.get('frames')} frames, the published one {before['frames']}: that one stays")
             latest.write_text(json.dumps({**before, 'tries': note['tries']}, indent=1))
             upload(tag, latest)

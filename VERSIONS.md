@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.003 | 2026-12-23 | Patch | — | TCM NOVA shows the real thunder risk (lightning within 25 miles, at any time of the day), Europe's map shows the UK's own run over the UK and Ireland, and past runs can be picked | Europe and winter storms |
+| 1.12.004 | 2026-12-23 | Patch | — | Europe's storm map always carries the UK's own forecast over the UK, also when a run is made again | Europe and winter storms |
+| 1.12.003 | 2026-12-23 | Patch | 3b123c5 | TCM NOVA shows the real thunder risk (lightning within 25 miles, at any time of the day), Europe's map shows the UK's own run over the UK and Ireland, and past runs can be picked | Europe and winter storms |
 | 1.12.002 | 2026-12-23 | Patch | 94e8b28 | The radar runs on into MWUK SHORT, whose rain now covers what the radar's does | Europe and winter storms |
 | 1.12.001 | 2026-12-22 | Patch | 603a37b | The day record gets the package it lacked on GitHub, and version tags no longer start old code there | Europe and winter storms |
 | 1.12.000 | 2026-12-22 | Update | b770e11 | TCM NOVA for all of Europe, a new Hyper-Short, lightning on the storm maps, This month and This year | Europe and winter storms |

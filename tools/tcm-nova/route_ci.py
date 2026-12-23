@@ -31,7 +31,7 @@ EUROPE_ENGINE = 'nova-europe-1.1'
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17
 EUROPE_JOBS = 6
-EUROPE_WAIT = timedelta(minutes=80)          # Europe starts when the UK's Main Run is out, or this long after their shared start
+EUROPE_WAIT = timedelta(minutes=80)          # Europe starts when the UK's Main Run is out; a new start waits for it no longer than this
 UKV_BUCKET = 'https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com'
 RADAR_BUCKET = 'https://met-office-radar-obs-data.s3.eu-west-2.amazonaws.com'
 HYPER_ENV_HOURS = list(range(0, 13)) + list(range(15, 25, 3))
@@ -182,15 +182,20 @@ def decide(now, force=''):
     out['main_publisher'] = min(reversed(mc), key=lambda c: len(c.split(',')))
     if force == 'main' or ((have is None or have < cyc) and not in_progress('main')):
         out['main'] = 'true'
-    # Europe, from the same start time, after the UK's run (whose seventeen jobs take nearly all the machines there are)
+    # Europe, from the same start time, after the UK's run: that one is laid into it (nova/europe/uk_run.py), and its seventeen jobs take
+    # nearly all the machines there are
     le = latest('nova-europe')
     eu = run_init(le.get('run_id', ''))
-    if eu is not None and eu >= cyc and (le.get('engine') != EUROPE_ENGINE or unfinished(le, le.get('frames'), le.get('expected') or len(MAIN_LEADS))):
+    uk_out = out['main'] == 'false' and not in_progress('main') and have is not None and have >= cyc
+    there = eu is not None and eu >= cyc                                     # something of this start is out, whichever engine made it
+    if there and (le.get('engine') != EUROPE_ENGINE or unfinished(le, le.get('frames'), le.get('expected') or len(MAIN_LEADS))):
         eu = None
+    elif there and uk_out and le.get('uk') != lm['run_id'] and le.get('tries', 1) < TRIES:
+        eu = None                                                             # made before the UK's was out: again, with it inside
     out['europe_init'] = cyc.isoformat()
     out['europe_chunks'] = json.dumps(stretches(MAIN_LEADS, EUROPE_JOBS))
-    free = out['main'] == 'false' and not in_progress('main') and (have is not None and have >= cyc) or now - cyc >= EUROPE_WAIT
-    if force == 'europe' or ((eu is None or eu < cyc) and free and not in_progress('europe')):
+    late = now - cyc >= EUROPE_WAIT and not there                             # one that is only to be made again has time: the old one is still up
+    if force == 'europe' or ((eu is None or eu < cyc) and (uk_out or late) and not in_progress('europe')):
         out['europe'] = 'true'
     # UKV V5 environment for Hyper-Short: as soon as a newer UKV cycle is on AWS
     ukv = latest_ukv_cycle(now)
