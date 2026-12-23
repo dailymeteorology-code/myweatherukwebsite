@@ -5,21 +5,22 @@
 
    The map fills the screen. "Radar" is written on it, and beside it a Layers button of Liquid Glass turns on the
    rain radar, lightning, pressure lines and satellite. The Met Office's 1 km rain radar for the last three hours
-   (every 15 minutes) and then the newest UKV run's rain for up to nine hours ahead (every hour) are one timeline
-   in a small glass dock above the tab bar: play, RADAR or UKV, the time, and a thin slider you can grab anywhere,
+   (every 15 minutes) and then the forecast's rain for up to nine hours ahead (every hour) are one timeline
+   in a small glass dock above the tab bar: play, the time and which it is, and a thin slider you can grab anywhere,
    green for the radar and blue for the forecast with Now between them. The key sits small in the top right.
 
    Sharp and quick (17 Nov 2026, the user: "significantly faster, to a point it is basically instant", and "stopped
    at the current latest scan, it doesn't move unless the user wants to"): the frames come from radarFeed.js, which
    fetches the newest scan before the tab is first opened; each frame is drawn at 1200 px across from the 1 km radar
-   (the UKV's own 2 km grid ahead) straight into one canvas on the map when it is shown, about 20 ms, with no
+   (the forecast's own 2 km grid ahead) straight into one canvas on the map when it is shown, about 20 ms, with no
    picture files made. The tab opens paused on the newest scan, stays on the newest as new scans come in, and moves
    only when play is pressed or the slider is moved.
 
-   The data are the Location page's radar (server/locationWeather.js /api/location/radar and its frames); the
-   forecast is the newest UKV run Model Data has made the rain for (/api/modeldata/catalog); pressure lines are
-   drawn from that run's sea-level pressure (lib/modelViewer pressureLines); the satellite is EUMETSAT's
-   Meteosat GeoColour picture (view.eumetsat.int, the newest).
+   The data are the Location page's radar (server/locationWeather.js /api/location/radar and its frames), and so
+   is the forecast: MWUK SHORT's newest run since 23 Dec 2026 (the user: "make it so the MWUK SHORT model replaces
+   the UKV model for the radar forecast"); pressure lines are drawn from that run's sea-level pressure
+   (lib/modelViewer pressureLines); the satellite is EUMETSAT's Meteosat GeoColour picture (view.eumetsat.int, the
+   newest).
 
    9 Dec 2026 (the user: "make the radar and everything much much higher quality when zooming in as it is quite
    poor", and "choose between seeing just rain rates or precipitation types on the radar"): zoomed in, the part
@@ -47,7 +48,7 @@ import { useTheme } from '@/components/ThemeContext';
 import { usePreferences } from '@/lib/preferences';
 import { SharpRadar } from '@/lib/radarSharp';
 import { useSectionActive } from '@/components/app/sectionActive';
-import { drawRadarFrame, laeaInverse, mercHeight, radarBox, UK_RADAR_VIEW } from '@/lib/ukRadar';
+import { drawRadarFrame, laeaInverse, mercHeight, radarBox, UK_EDGE, UK_RADAR_VIEW } from '@/lib/ukRadar';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES, loadFrame, loadLive, pressureLines, withGrid } from '@/lib/modelViewer';
 import { projection } from '@/lib/modelGrids';
 import { localPlaces } from '@/lib/location/places';
@@ -102,9 +103,9 @@ const KEY_ROWS = (rate) => keyRows[rate ? 1 : 0] || (keyRows[rate ? 1 : 0] = (
 
 /* what can be on the map, and whether it is to start with */
 const LAYERS = [
-  { id: 'radar', name: 'Rain radar', note: 'Met Office radar, then the UKV', icon: CloudRain, on: true },
+  { id: 'radar', name: 'Rain radar', note: 'Radar, then MWUK SHORT', icon: CloudRain, on: true },
   { id: 'lightning', name: 'Lightning', note: 'Strikes in the last 3 hours', icon: Zap, on: false },
-  { id: 'pressure', name: 'Pressure lines', note: 'Isobars every 4 hPa, from the UKV', icon: Gauge, on: false },
+  { id: 'pressure', name: 'Pressure lines', note: 'Isobars every 4 hPa', icon: Gauge, on: false },
   { id: 'satellite', name: 'Satellite', note: 'Meteosat, the newest picture', icon: Satellite, on: false },
 ];
 const LAYERS_KEY = 'mwuk_radar_layers';
@@ -162,7 +163,7 @@ export default function RadarScreen() {
   useEffect(() => subscribeRadar(setFeed), []);
   const frames = feed?.frames || [];
   const state = feed?.state || 'loading';
-  const ukvRun = feed?.run || null;                       // { tag, runMs, steps } of the forecast part
+  const fcRun = feed?.run || null;                        // { model, name, tag, runMs } of the forecast part
   const [idx, setIdx] = useState(-1);
   const [playing, setPlaying] = useState(false);
   /* on the newest scan until moved by hand; back on it when left there */
@@ -282,7 +283,7 @@ export default function RadarScreen() {
     if (!m || chase) return undefined;
     const [base, labels] = BASEMAP[isDark ? 'dark' : 'light'];
     const t = [
-      L.tileLayer(base, { detectRetina: true, maxNativeZoom: 15, attribution: '© Esri · radar and lightning © Met Office · forecast: Met Office UKV' }).addTo(m),
+      L.tileLayer(base, { detectRetina: true, maxNativeZoom: 15, attribution: '© Esri · weather data © Met Office and Deutscher Wetterdienst' }).addTo(m),
       L.tileLayer(labels, { pane: 'labels' }).addTo(m),
     ];
     return () => t.forEach((x) => x.remove());
@@ -336,7 +337,7 @@ export default function RadarScreen() {
     if (drawn.current !== key) {
       const ctx = cv.getContext('2d');
       if (!pix.current) pix.current = ctx.createImageData(cv.width, cv.height);
-      drawRadarFrame(pix.current, f.crop, box, tcrop);
+      drawRadarFrame(pix.current, f.crop, box, tcrop, UK_EDGE);
       ctx.putImageData(pix.current, 0, 0);
       drawn.current = key;
     }
@@ -414,15 +415,15 @@ export default function RadarScreen() {
       if (alive && p?.times) setMslNow(new Map(p.times.map((t) => [Date.parse(t), t])));
     }).catch(() => {});
     const look = async () => {
-      if (!ukvRun?.tag) return;
-      const st = await fetch(`/api/modeldata/frames/ukv/${ukvRun.tag}/mslp/status?first=0`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      if (!fcRun?.tag) return;
+      const st = await fetch(`/api/modeldata/frames/${fcRun.model}/${fcRun.tag}/mslp/status?first=0`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (!alive) return;
-      setFcMsl({ tag: ukvRun.tag, done: new Set(st?.done || []) });
+      setFcMsl({ model: fcRun.model, tag: fcRun.tag, done: new Set(st?.done || []) });
       if (st?.state !== 'complete') timer = setTimeout(look, 20000);
     };
     look();
     return () => { alive = false; clearTimeout(timer); };
-  }, [layers.pressure, active, ukvRun?.tag]);
+  }, [layers.pressure, active, fcRun?.model, fcRun?.tag]);
   const isoCache = useRef(new Map());                    // key -> lines (null while on its way)
   const isoFailed = useRef(new Set());
   /* a frame's pressure: its key, and how to fetch it */
@@ -434,9 +435,9 @@ export default function RadarScreen() {
       if (!at && mslNow) { let best = 45 * 6e4 + 1; for (const [ms, iso] of mslNow) { const d = Math.abs(ms - fr.valid); if (d < best) { best = d; at = iso; } } }
       return at ? { key: `now/${at}`, load: () => loadLive('now_mslp', at, 'bin') } : null;
     }
-    if (!fcMsl || !ukvRun?.runMs) return null;
-    const h = Math.round((fr.valid - ukvRun.runMs) / 36e5);
-    return fcMsl.done.has(h) ? { key: `${fcMsl.tag}/${h}`, load: () => loadFrame('ukv', fcMsl.tag, 'mslp', h) } : null;
+    if (!fcMsl || !fcRun?.runMs || fcMsl.tag !== fcRun.tag) return null;
+    const h = Math.round((fr.valid - fcRun.runMs) / 36e5);
+    return fcMsl.done.has(h) ? { key: `${fcMsl.model}/${fcMsl.tag}/${h}`, load: () => loadFrame(fcMsl.model, fcMsl.tag, 'mslp', h) } : null;
   };
   const isoKey = layers.pressure ? isoFor(f)?.key || null : null;
   const [isoTick, setIsoTick] = useState(0);
@@ -526,7 +527,7 @@ export default function RadarScreen() {
   const pct = (i) => (n < 2 ? 0 : (i / (n - 1)) * 100);
   const split = lastPast >= 0 ? pct(lastPast) : 100;     // where the radar ends and the forecast begins
   const isLive = f?.kind === 'radar';
-  const runText = f?.run ? `${f.run.slice(9, 11)}Z run` : '';
+  const runText = f?.run ? `${fcRun?.name || 'MWUK SHORT'} ${f.run.slice(9, 11)}Z` : '';
 
   return (
     /* touches are not stopped here: the map follows a pinch from the document (Leaflet's TouchZoom listens there) */
@@ -537,7 +538,7 @@ export default function RadarScreen() {
       <div className="rs-top">
         <div className="rs-heading">
           <h1 className="lq-title">Radar</h1>
-          <p className="lq-sub">{state === 'none' ? 'Not available just now' : 'Live radar · UKV forecast'}</p>
+          <p className="lq-sub">{state === 'none' ? 'Not available just now' : fcRun?.model === 'ukv' ? 'Live radar · UKV forecast' : 'Live radar · MWUK\u00a0SHORT\u00a0forecast'}</p>
         </div>
         <button type="button" className="lq lq-btn rs-chase-btn" onClick={() => { setLayersOpen(false); setChase(true); }}>
           <Navigation2 aria-hidden="true" /><span>Storm chase</span>
@@ -587,7 +588,7 @@ export default function RadarScreen() {
       )}
 
       {/* the time, as little as it can be (17 Nov 2026, at the user's request): play, the time and how long ago (or
-          ahead, and which UKV run) on the left, and the slider, green for the radar and blue for the forecast */}
+          ahead, and which model run) on the left, and the slider, green for the radar and blue for the forecast */}
       <div className="rs-dock lq">
         <div className="rs-now">
           <button type="button" className="rs-play" onClick={togglePlay} disabled={n < 2} aria-label={playing ? 'Pause' : 'Play'}>
@@ -597,7 +598,7 @@ export default function RadarScreen() {
             <>
               <b className={`rs-time ${isLive ? 'is-live' : 'is-fc'}`}>{hhmm(f.valid)}</b>
               <small className="rs-rel">
-                {f.ready ? <>{relative(f.valid, now)}{!isLive && runText ? ` · UKV ${runText.replace(' run', '')}` : ''}</> : <><Loader2 className="animate-spin" />Loading</>}
+                {f.ready ? <>{relative(f.valid, now)}{!isLive && runText ? ` · ${runText}` : ''}</> : <><Loader2 className="animate-spin" />Loading</>}
               </small>
             </>
           ) : (
@@ -606,7 +607,7 @@ export default function RadarScreen() {
         </div>
         <div ref={track} className="rs-track" role="slider" tabIndex={0} aria-label="Time"
           aria-valuemin={0} aria-valuemax={Math.max(0, n - 1)} aria-valuenow={idx}
-          aria-valuetext={f ? `${isLive ? 'Live radar' : 'UKV forecast'} ${hhmm(f.valid)}` : 'Loading'}
+          aria-valuetext={f ? `${isLive ? 'Live radar' : 'Forecast'} ${hhmm(f.valid)}` : 'Loading'}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onKeyDown={onKey}
           style={{ '--rs-split': `${split}%`, '--rs-at': `${pct(idx)}%` }}>
           <div className="rs-rail">

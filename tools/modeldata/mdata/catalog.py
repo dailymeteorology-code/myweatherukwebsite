@@ -112,9 +112,9 @@ def mix_entry(models):
     by = {m['id']: m for m in models}
     if not by.get('ukv', {}).get('runs') or not by.get('icon', {}).get('runs'):
         return None
-    m = MixModel()
+    m = MODELS.get('mix') or MixModel()                         # the one its extra layers were added to (mdata/recipes.py)
     return {'id': 'mix', 'label': m.label, 'res_km': m.res_km, 'grid': grid_of('mix'), 'source': SOURCES['mix'], 'variables': m.variables,
-            'runs': pairs(by['ukv']['runs'], by['icon']['runs'])}
+            'made': m.made, 'runs': pairs(by['ukv']['runs'], by['icon']['runs'])}
 
 
 KEEP_ALL = {'replay'}

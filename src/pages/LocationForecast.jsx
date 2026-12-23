@@ -17,7 +17,7 @@
        below freezing, more of it and on more cards the colder it is (CardFrost), and drops on every
        card's glass, as on a window (WindowRain)
      • the days, with their ranges on one shared scale
-     • the Met Office radar for the past three hours and UKV rain for the next hours
+     • the Met Office radar for the past three hours and MWUK SHORT's rain for the next hours
      • fourteen detail tiles and ten interactive charts
    The route key stays "LocationWeather" (pages.config.js), so every old link still works;
    ?location=Name opens a place directly. */

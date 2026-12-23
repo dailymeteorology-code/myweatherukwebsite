@@ -10,9 +10,9 @@
                                                                 radar nowcast minute by minute for 90 minutes
      GET /api/location/search?q=                                place suggestions as you type (server/placeSearch.js)
      GET /api/location/now?p=lat,lon|lat,lon…                   now at up to 12 places (the landing cards)
-     GET /api/location/radar?lat=&lon=                          past radar times, next hours' UKV rain
+     GET /api/location/radar                                    past radar times, the next hours' rain (MWUK SHORT's)
      GET /api/location/radar/frame?src=radar&t=YYYYmmddTHHMM&lat=&lon=
-     GET /api/location/radar/frame?src=ukv&run=YYYYmmddTHHMMZ&h=N&lat=&lon=
+     GET /api/location/radar/frame?src=mix|ukv&run=YYYYmmddTHHMMZ&h=N&lat=&lon=
                                                                 a 400 km crop round the place, gzip
      GET /api/location/lightning?lat=&lon=                      strikes within 60 km in the last hour
      GET /api/location/storm?lat=&lon=                          the nearest heavy cell coming this way (radar), and
@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { MODELDATA_DIR, POINT_DIR, builtCubes } from './modelData.js';
+import { MODELDATA_DIR, POINT_DIR, builtCubes, radarAhead } from './modelData.js';
 import { geocode, reverseName } from './functions/getMetOfficeLocationWeather.js';
 import { searchPlaces } from './placeSearch.js';
 import { novaThunderAt } from './novaPoint.js';
@@ -964,20 +964,35 @@ async function radarIndex() {
   const past = radar.slice(-12);                                             // the last three hours, every 15 min
   /* which of them have their precipitation type (mdata/now.py now_ptype) */
   const typed = new Set(liveIndex('now_ptype')?.times || []);
-  /* the next hours: the freshest UKV cube's run (version 2, else version 1) */
+  /* the next hours: MWUK SHORT's newest run with its rain made (server/modelData.js radarAhead). Should it have none, or
+     nothing newer than six hours (ICON-EU not arriving), the newest UKV cube's run, and the page says so */
+  const from = past.length ? Date.parse(past[past.length - 1]) : Date.now();
+  const short = await radarAhead(from).catch(() => null);
+  const forecast = (model, name, run, runMs, steps) => ({
+    past, pastTyped: past.filter((t) => typed.has(t)),
+    forecast: { model, name, run, init: new Date(runMs).toISOString() },
+    future: steps.map(({ h, ms, typed: kind }) => ({ src: model, run, h, valid: new Date(ms).toISOString(), typed: kind })),
+  });
+  if (short && from - short.runMs <= 6 * 3600e3) return forecast(short.model, short.name, short.run, short.runMs, short.steps);
   const c = (await cubes2('ukv'))[0] || cubes()[0];
-  const future = [];
-  if (c) {
-    const st = await readJsonAsync(path.join(FRAMES, 'ukv', c.tag, 'precip_rate', 'status.json'));
-    const done = new Set(st?.done || []);
+  if (c && (!short || c.runMs > short.runMs)) {
+    const done = new Set((await readJsonAsync(path.join(FRAMES, 'ukv', c.tag, 'precip_rate', 'status.json')))?.done || []);
     const types = new Set((await readJsonAsync(path.join(FRAMES, 'ukv', c.tag, 'ptype', 'status.json')))?.done || []);
-    const from = past.length ? Date.parse(past[past.length - 1]) : Date.now();
-    for (const h of c.man.steps) {
-      const t = c.runMs + h * 3600e3;
-      if (t > from && t <= from + 9 * 3600e3 && done.has(h)) future.push({ run: c.tag, h, valid: new Date(t).toISOString(), typed: types.has(h) });
-    }
+    const steps = c.man.steps.map((h) => ({ h, ms: c.runMs + h * 3600e3, typed: types.has(h) })).filter(({ h, ms }) => ms > from && ms <= from + 9 * 3600e3 && done.has(h));
+    if (steps.length) return forecast('ukv', 'UKV', c.tag, c.runMs, steps);
   }
-  return { past, pastTyped: past.filter((t) => typed.has(t)), future };
+  if (short) return forecast(short.model, short.name, short.run, short.runMs, short.steps);
+  return { past, pastTyped: past.filter((t) => typed.has(t)), forecast: null, future: [] };
+}
+/* asked for by every visitor's radar about once a minute: worked out once in 15 seconds */
+let radarList = { at: 0, p: null };
+function radarNow() {
+  if (!radarList.p || Date.now() - radarList.at > 15e3) {
+    const p = radarIndex();
+    radarList = { at: Date.now(), p };
+    p.catch(() => { if (radarList.p === p) radarList = { at: 0, p: null }; });
+  }
+  return radarList.p;
 }
 /* A square of a frame round a point, optionally coarsened: each `step` x `step` block keeps its
    strongest value (so a small heavy shower survives), and 255 (no data) only where all of it is. */
@@ -1249,19 +1264,19 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
 
   app.get('/api/location/radar', async (req, res) => {
     res.set('Cache-Control', 'no-cache');
-    try { res.json(await radarIndex()); } catch { res.json({ past: [], pastTyped: [], future: [] }); }
+    try { res.json(await radarNow()); } catch { res.json({ past: [], pastTyped: [], forecast: null, future: [] }); }
   });
 
   /* kind=type: the precipitation type at the same time (2 km ECMWF codes): the analysis's for the
-     radar (now_ptype), the UKV's own for its rain (ptype) */
+     radar (now_ptype), the model's own for its rain (ptype): src=mix is MWUK SHORT, src=ukv the UKV */
   app.get('/api/location/radar/frame', async (req, res) => {
     const lat = Number(req.query.lat), lon = Number(req.query.lon);
     if (req.query.scope !== 'uk' && (!Number.isFinite(lat) || !Number.isFinite(lon))) return res.status(400).end();
     const type = req.query.kind === 'type';
     let file;
     if (req.query.src === 'radar' && /^\d{8}T\d{4}$/.test(String(req.query.t))) file = path.join(LIVE, type ? 'now_ptype' : 'radar', `${req.query.t}.bin`);
-    else if (req.query.src === 'ukv' && RUN_RE.test(String(req.query.run)) && /^\d{1,3}$/.test(String(req.query.h))) {
-      file = path.join(FRAMES, 'ukv', String(req.query.run), type ? 'ptype' : 'precip_rate', `${req.query.h}.bin`);
+    else if (['mix', 'ukv'].includes(req.query.src) && RUN_RE.test(String(req.query.run)) && /^\d{1,3}$/.test(String(req.query.h))) {
+      file = path.join(FRAMES, req.query.src, String(req.query.run), type ? 'ptype' : 'precip_rate', `${req.query.h}.bin`);
     } else return res.status(400).end();
     const uk = req.query.scope === 'uk';
     /* km=1: the radar at its own 1 km over the whole of the UK (the app's Radar tab, 17 Nov 2026: "significantly

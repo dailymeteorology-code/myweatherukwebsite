@@ -469,11 +469,20 @@ function catalogNow() {
   return catCache.cat;
 }
 function grown(model, run, st) {
+  if (outdated(model, st)) return true;
   const cat = catalogNow();
   const m = [...(cat?.models || []), ...(cat?.ensembles || [])].find((x) => x.id === model);
   const r = m?.runs?.find((x) => x.run.replace(/[-:]/g, '').slice(0, 13) + 'Z' === run);
   return !!r && Array.isArray(st.steps) && r.steps.length > st.steps.length;
 }
+
+/* Were these frames made another way than the layer is made now (23 Dec 2026: MWUK SHORT's rain, the catalogue's
+   `made`; mdata/mix.py)? Then they are never shown: the layer reads as not made yet, and its job makes it again. */
+export const madeOtherwise = (cat, model, st) => {
+  const way = cat?.models?.find((x) => x.id === model)?.made?.[st?.var];
+  return way != null && !!st && st.made !== way;
+};
+const outdated = (model, st) => madeOtherwise(catalogNow(), model, st);
 
 /* the run the page opens on: the newest run that reaches most of the way (UKV runs every
    hour, but only some go beyond T+12) */
@@ -752,20 +761,58 @@ async function pruneLegacy() {
   for (const t of await builtCubesAsync()) await fs.promises.rm(path.join(POINT_DIR, t), { recursive: true, force: true }).catch(() => {});
 }
 
+/* The radar's hours ahead (23 Dec 2026, the user: "make it so the MWUK SHORT model replaces the UKV model for the radar
+   forecast"). MWUK SHORT has a run for each of the UKV's, every hour. The rain of its newest and what kind it is are made
+   as soon as the run is listed, before anyone opens a radar (and the UKV's own kind beside them: the iPhone app draws the
+   UKV ahead until its next version). */
+const AHEAD_H = 9;
+async function keepAhead(cat) {
+  const r = cat?.models?.find((x) => x.id === 'mix')?.runs?.[0];
+  if (!r) return;
+  for (const [m, v] of [['mix', 'precip_rate'], ['mix', 'ptype'], ['ukv', 'ptype']]) await ensureJobAsync(m, runTag(r.run), v, 'point');
+}
+/** Which run the radar goes on with after `from` (ms): the newest whose rain is made for nearly all of the hours ahead,
+    or the one with the most of them. `runs`: [{ run, steps }], newest first; `made(tag)`: a Set of the steps its rain is
+    made for. { tag, runMs, steps } or null. */
+export async function pickAhead(runs, made, from, hours = AHEAD_H) {
+  let best = null;
+  for (const r of runs.slice(0, 8)) {
+    const runMs = Date.parse(r.run), tag = runTag(r.run);
+    const want = r.steps.filter((h) => runMs + h * 3600e3 > from && runMs + h * 3600e3 <= from + hours * 3600e3);
+    if (want.length < 3) continue;
+    const done = await made(tag);
+    const steps = want.filter((h) => done.has(h));
+    if (steps.length >= 3 && steps.length > (best?.steps.length || 0)) best = { tag, runMs, steps };
+    if (steps.length >= hours - 2) break;
+  }
+  return best;
+}
+const stepsMade = async (model, tag, v) => {
+  const st = await readJsonAsync(path.join(frameDir(model, tag, v), 'status.json'));
+  return new Set(st && !outdated(model, st) ? st.done || [] : []);
+};
+/** The radar's hours after its newest scan: { model, name, run, steps: [{ h, ms, typed }] } from MWUK SHORT, or null. */
+export async function radarAhead(from) {
+  const m = catalogNow()?.models?.find((x) => x.id === 'mix');
+  const got = m && await pickAhead(m.runs || [], (tag) => stepsMade('mix', tag, 'precip_rate'), from);
+  if (!got) return null;
+  const typed = await stepsMade('mix', got.tag, 'ptype');
+  return { model: 'mix', name: m.label, run: got.tag, runMs: got.runMs, steps: got.steps.map((h) => ({ h, ms: got.runMs + h * 3600e3, typed: typed.has(h) })) };
+}
+
 let pointBusy = false;
 async function refreshPoint(cat) {
+  await keepAhead(cat);
   for (const model of ['ukv', 'mix', 'mo_global']) {
     const built = await built2(model);
     for (const r of targets2(cat, model, built)) {
       const tag = runTag(r.run);
       const have = built.find((x) => x.tag === tag)?.man;
-      /* a built UKV cube's run: its precipitation type too, for the radar's next hours on the home and
-         Location pages (made from frames the cube already needed, so quick) */
-      if (model === 'ukv' && have) await ensureJobAsync('ukv', tag, 'ptype', true);
       const want = model === 'mo_global' ? r.steps.filter((h) => h >= MOG_FROM).length : r.steps.length;
       /* built, the run has not grown since, and every field is in it (a cube made by hand before its
          frames were all made had no rain amounts, so no chances: 30 Nov 2026) */
-      if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v])) continue;
+      const way = cat?.models?.find((x) => x.id === model)?.made?.precip_rate;                // (nor has the way its rain is made changed)
+      if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v]) && (way == null || have.made === way)) continue;
       /* the Mix's step amounts are made from its UKV run's own (the same run, the same tag): those too */
       const need = [...POINT2_VARS[model].map((v) => [model, v]), ...(model === 'mix' ? [['ukv', 'precip_step'], ['ukv', 'snow_step']] : [])];
       const sts = await Promise.all(need.map(([m, v]) => readJsonAsync(path.join(frameDir(m, tag, v), 'status.json'))));
@@ -927,7 +974,7 @@ export function mountModelData(app) {
       const layers = {};
       await Promise.all(names.map(async (n) => {
         const st = await readJsonAsync(path.join(dir, n, 'status.json'));
-        if (st?.done?.length) layers[n] = { done: st.done.length, complete: st.state === 'complete' && !grown(model, run, st) };
+        if (st?.done?.length && !outdated(model, st)) layers[n] = { done: st.done.length, complete: st.state === 'complete' && !grown(model, run, st) };
       }));
       c = { at: Date.now(), layers };
       madeCache.delete(key);
@@ -968,7 +1015,7 @@ export function mountModelData(app) {
       fs.promises.writeFile(path.join(frameDir(model, run, v), 'focus.json'), JSON.stringify({ step: first })).catch(() => {});
     }
     res.set('Cache-Control', 'no-cache');
-    res.json(st ? { ...st, queued: queue.some((q) => q.key === key) } : { state: 'queued', done: [], missing: [] });
+    res.json(st && !outdated(model, st) ? { ...st, queued: queue.some((q) => q.key === key) } : { state: 'queued', done: [], missing: [] });
   });
 
   /* live layers: satellite images, radar frames, lightning */

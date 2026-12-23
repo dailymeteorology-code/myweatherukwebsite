@@ -287,39 +287,31 @@ def _direct(model, run, steps, all_steps, var, r0, r1, c0, c1):
     return out
 
 
-MIX_AMOUNTS = {'precip_step': 'precip_rate', 'snow_step': 'snow_rate'}
+MIX_AMOUNTS = ('precip_step', 'snow_step')
 
 
 def _mix_amounts(run, var, steps, all_steps, r0, r1, c0, c1):
-    """The MWUK Mix's amount over each of its steps (what falls since the step before), made here from
-    its two models' own, as the Mix makes its rates (mdata/mix.py weight and matched): the UKV's own
-    step amount, and ICON-EU's over the same hours, its mean rates over its own steps times their
-    lengths (ICON's rates are its totals differenced, so this is its amount to rounding). Where ICON's
-    steps do not fill the hours (the edge of its run) the UKV's amount stands alone."""
-    from .common import FRAMES, encode
-    from .mix import MixModel, matched, weight
-    read = MixModel._read                                        # reads again when a frame is caught half-written
-    u_run, i_run = MixModel().pair(run)
-    off = (u_run - i_run).total_seconds() / 3600.0                # ICON's lead at a Mix lead: this much more
-    idir = FRAMES / 'icon' / f'{i_run:%Y%m%dT%H%MZ}' / MIX_AMOUNTS[var]
-    isteps = sorted(int(p.stem) for p in idir.glob('*.bin') if p.stem.isdigit())
-    iprev = {s: (isteps[k - 1] if k else None) for k, s in enumerate(isteps)}
-    udir = FRAMES / 'ukv' / f'{u_run:%Y%m%dT%H%MZ}' / var
+    """MWUK SHORT's amount over each of its steps (what falls since the step before), as its totals are
+    added up from (mdata/mix.py MixModel.amount); a step whose UKV amount is not there stays empty."""
+    import concurrent.futures as cf
+    from .common import encode
+    from .mix import MixModel
+    M = MixModel()
+    M.pair(run)                                                   # the pair once, before the threads ask for it
     prev = {h: (all_steps[i - 1] if i else None) for i, h in enumerate(all_steps)}
     enc = VARIABLES[var]
     out = np.full((len(steps), r1 - r0, c1 - c0), 255, np.uint8)
-    for i, h in enumerate(steps):
-        p = udir / f'{h}.bin'                                     # the Mix's run is its UKV run: the same lead
-        if not p.exists():
-            continue
-        a = read(p)
-        b, p0 = None, prev[h]
-        if p0 is not None:
-            lo, hi = p0 + off, h + off
-            parts = [s for s in isteps if lo < s <= hi]
-            if parts and iprev[parts[0]] is not None and abs(iprev[parts[0]] - lo) < 1e-6 and abs(parts[-1] - hi) < 1e-6:
-                b = sum(read(idir / f'{s}.bin') * (s - iprev[s]) for s in parts)
-        out[i] = encode(a if b is None else matched(a, b, weight(h)), enc)[r0:r1, c0:c1]
+
+    def one(i):
+        try:
+            return i, encode(M.amount(run, steps[i], prev[steps[i]], var), enc)[r0:r1, c0:c1]
+        except FileNotFoundError:
+            return i, None
+
+    with cf.ThreadPoolExecutor(2) as ex:
+        for i, q in ex.map(one, range(len(steps))):
+            if q is not None:
+                out[i] = q
     return out
 
 
@@ -362,7 +354,9 @@ def cube2(model, run_s):
            'nb': {k: spec[k] for k in ('rain_km', 'bolt_km', 'sky_km') if k in spec}, 'vars': {}, 'order': []}
     if model == 'mix':
         from .mix import MixModel
+        from .models import MODELS
         man['pair'] = MixModel().entry(run)['pair']
+        man['made'] = MODELS['mix'].made.get('precip_rate')      # the way its rain was made: made another way, built again
 
     def put(v, q, enc, have):
         np.ascontiguousarray(q.reshape(nstep, ncell).T).tofile(tmp / f'{v}.u8')

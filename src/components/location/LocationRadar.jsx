@@ -1,9 +1,9 @@
 /* Met Office rain radar: the 1 km composite from the AWS bucket for the past three hours (the
-   same radar and the same colours as the Model Data page), then the UKV model's rain for the
-   next hours, played as one loop, with the Met Office's LEELA lightning on top if wanted.
+   same radar and the same colours as the Model Data page), then MWUK SHORT's rain for the
+   next hours (the UKV's until 23 Dec 2026), played as one loop, with the Met Office's LEELA lightning on top if wanted.
    Each frame is coloured by what is falling, rain, snow, sleet or ice, each kind with its own
    colours from light to heavy (the radar's type from the current-conditions analysis, the
-   forecast's from the UKV itself), and a key row for each.
+   forecast's from the model itself), and a key row for each.
 
      scope="point"  round a searched place (the Location page): a 400 km square at 1 km
      scope="uk"     the UK and Ireland (the home page): the radar coarsened to 2 km, keeping each
@@ -39,7 +39,7 @@ import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { Pause, Play, Zap, Maximize2, Minimize2, List, Palette, Check } from 'lucide-react';
 import {
-  laeaInverse, mercHeight, paintRadarCrop, parseRadarCrop, radarBox, radarCropMapping, radarStamp, UK_RADAR_VIEW,
+  laeaInverse, mercHeight, paintRadarCrop, parseRadarCrop, radarBox, radarCropMapping, radarStamp, UK_EDGE, UK_RADAR_VIEW,
 } from '@/lib/ukRadar';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES } from '@/lib/modelViewer';
 import { hhmm } from '@/lib/ukvLocation';
@@ -184,7 +184,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     if (!m) return undefined;
     const [baseUrl, labelUrl] = BASEMAP[light ? 'light' : 'dark'];
     const made = [
-      L.tileLayer(baseUrl, { detectRetina: true, maxNativeZoom: 15, attribution: '© Esri · radar and lightning © Met Office' }).addTo(m),
+      L.tileLayer(baseUrl, { detectRetina: true, maxNativeZoom: 15, attribution: '© Esri · weather data © Met Office and Deutscher Wetterdienst' }).addTo(m),
       L.tileLayer(labelUrl, { pane: 'labels' }).addTo(m),
     ];
     return () => made.forEach((t) => t.remove());
@@ -217,8 +217,8 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
             typeUrl: typed.has(t) ? `/api/location/radar/frame?src=radar&t=${radarStamp(t)}&kind=type&${at}` : null,
           })),
           ...index.future.map((f) => ({
-            kind: 'ukv', valid: f.valid, url: `/api/location/radar/frame?src=ukv&run=${f.run}&h=${f.h}&${at}`,
-            typeUrl: f.typed ? `/api/location/radar/frame?src=ukv&run=${f.run}&h=${f.h}&kind=type&${at}` : null,
+            kind: 'ahead', valid: f.valid, url: `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&${at}`,
+            typeUrl: f.typed ? `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&kind=type&${at}` : null,
           })),
         ];
         if (!list.length) { if (!layers.current.length) setState('none'); return; }
@@ -243,7 +243,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               };
               const crop = parseRadarCrop(buf);
               const tcrop = tbuf ? parseRadarCrop(tbuf) : null;
-              const url = await paintRadarCrop(crop, mapFor(crop), W, H, tcrop && !rateOnly ? { crop: tcrop, map: mapFor(tcrop) } : null);
+              const url = await paintRadarCrop(crop, mapFor(crop), W, H, tcrop && !rateOnly ? { crop: tcrop, map: mapFor(tcrop) } : null, uk ? UK_EDGE : 0);
               urls.push(url);
               out[k] = { ...list[k], img: url, crop, tcrop };
               if (k === newest && alive && map.current && !layers.current.length) {

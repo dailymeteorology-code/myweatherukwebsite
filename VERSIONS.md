@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.001 | 2026-12-22 | Patch | — | The day record gets the package it lacked on GitHub, and version tags no longer start old code there | Europe and winter storms |
+| 1.12.002 | 2026-12-23 | Patch | — | The radar runs on into MWUK SHORT, whose rain now covers what the radar's does | Europe and winter storms |
+| 1.12.001 | 2026-12-22 | Patch | 603a37b | The day record gets the package it lacked on GitHub, and version tags no longer start old code there | Europe and winter storms |
 | 1.12.000 | 2026-12-22 | Update | b770e11 | TCM NOVA for all of Europe, a new Hyper-Short, lightning on the storm maps, This month and This year | Europe and winter storms |
 | 1.11.001 | 2026-12-22 | Patch | 240d633 | TCM NOVA runs keep all their hours when GitHub's package servers fail, and a run with gaps is made again by itself | TCM NOVA storm model upgrade |
 | 1.11.000 | 2026-12-22 | Update | 3c058a5 | TCM NOVA rebuilt for weak and winter storms, MWUK FROST beside it on TCM & MWUK, a forecast confidence index, the Day Ahead and confidence graphics, better weather patterns | TCM NOVA storm model upgrade |

@@ -1,0 +1,104 @@
+// node --test server/radarAhead.test.js
+// The radar's hours ahead come from MWUK SHORT (23 Dec 2026, the user: "make it so the MWUK SHORT model replaces the UKV
+// model for the radar forecast"), and rain made the old way (far too wide) is never shown as if it were today's.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ahead-'));
+process.env.MODELDATA_DIR = tmp;
+const { pickAhead, radarAhead, madeOtherwise } = await import('./modelData.js');
+const { mountLocationWeather } = await import('./locationWeather.js');
+
+const H = 3600e3;
+const tagOf = (iso) => `${iso.replace(/[-:]/g, '').slice(0, 13)}Z`;
+const span = (n) => Array.from({ length: n + 1 }, (_, h) => h);
+const put = (p, o) => { const f = path.join(tmp, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o)); };
+/* a layer's status file, as mdata/job.py writes it */
+const layer = (model, run, v, done, more = {}) => put(`frames/${model}/${tagOf(run)}/${v}/status.json`, { model, run, var: v, steps: done, done, missing: [], state: 'complete', ...more });
+
+const T0 = Date.parse('2026-12-23T12:00:00Z');
+const runAt = (k) => new Date(T0 + k * H).toISOString().replace('.000Z', '+00:00');
+
+test('the newest run whose rain is made for nearly all of the hours ahead', async () => {
+  const runs = [{ run: runAt(1), steps: span(12) }, { run: runAt(0), steps: span(54) }, { run: runAt(-1), steps: span(12) }];
+  const from = T0 + 3.75 * H;                                                     // the 15:45 scan: 16:00 to 00:00 are ahead
+  const made = { [tagOf(runAt(1))]: new Set(span(12)), [tagOf(runAt(0))]: new Set(span(54)) };
+  const got = await pickAhead(runs, async (t) => made[t] || new Set(), from);
+  assert.equal(got.tag, tagOf(runAt(1)));
+  assert.deepEqual(got.steps, [3, 4, 5, 6, 7, 8, 9, 10, 11]);                      // nine hours after the scan
+  /* it is still being made: the run before stands until it is */
+  made[tagOf(runAt(1))] = new Set([0, 1, 2, 3, 4]);
+  const before = await pickAhead(runs, async (t) => made[t] || new Set(), from);
+  assert.equal(before.tag, tagOf(runAt(0)));
+  assert.deepEqual(before.steps, [4, 5, 6, 7, 8, 9, 10, 11, 12]);
+});
+
+test('an hourly run ends twelve hours on: a little short is better than an hour older, far too short is not', async () => {
+  const runs = [{ run: runAt(0), steps: span(12) }, { run: runAt(-3), steps: span(54) }];
+  const all = async () => new Set(span(54));
+  assert.equal((await pickAhead(runs, all, T0 + 4.75 * H)).tag, tagOf(runAt(0)));   // 8 of 9 hours
+  assert.equal((await pickAhead(runs, all, T0 + 4.75 * H)).steps.length, 8);
+  assert.equal((await pickAhead(runs, all, T0 + 7.75 * H)).tag, tagOf(runAt(-3)));  // only 5 are left
+});
+
+test('nothing made, nothing given', async () => {
+  assert.equal(await pickAhead([{ run: runAt(0), steps: span(54) }], async () => new Set(), T0 + H), null);
+  assert.equal(await pickAhead([], async () => new Set(span(54)), T0), null);
+  assert.equal(await pickAhead([{ run: runAt(-60), steps: span(54) }], async () => new Set(span(54)), T0), null);   // long over
+});
+
+test('frames made another way than now are not the layer', () => {
+  const cat = { models: [{ id: 'mix', made: { precip_rate: 2, ptype: 2 } }, { id: 'ukv' }] };
+  assert.equal(madeOtherwise(cat, 'mix', { var: 'precip_rate' }), true);            // before 23 Dec 2026: no number at all
+  assert.equal(madeOtherwise(cat, 'mix', { var: 'precip_rate', made: 1 }), true);
+  assert.equal(madeOtherwise(cat, 'mix', { var: 'precip_rate', made: 2 }), false);
+  assert.equal(madeOtherwise(cat, 'mix', { var: 't2' }), false);                    // a layer with no number
+  assert.equal(madeOtherwise(cat, 'ukv', { var: 'precip_rate' }), false);
+  assert.equal(madeOtherwise(cat, 'mix', null), false);                             // nothing made yet
+  assert.equal(madeOtherwise(null, 'mix', { var: 'precip_rate' }), false);
+});
+
+test('the radar list: the scans, then MWUK SHORT; frames of the old rain are passed over', async () => {
+  const scan = T0 + 4.5 * H;                                                       // 16:30
+  const times = Array.from({ length: 20 }, (_, i) => new Date(scan - (19 - i) * 15 * 60e3).toISOString().replace('.000Z', '+00:00'));
+  put('live/radar/index.json', { times });
+  put('live/now_ptype/index.json', { times: times.slice(-3) });
+  put('catalog.json', { models: [
+    { id: 'ukv', runs: [{ run: runAt(0), steps: span(54) }] },
+    { id: 'mix', label: 'MWUK SHORT', made: { precip_rate: 2, ptype: 2 }, runs: [{ run: runAt(1), steps: span(12) }, { run: runAt(0), steps: span(54) }] },
+  ] });
+  layer('mix', runAt(1), 'precip_rate', span(12));                                 // the newest, but made the old way
+  layer('mix', runAt(1), 'ptype', span(12));
+  layer('mix', runAt(0), 'precip_rate', span(54), { made: 2 });
+  layer('mix', runAt(0), 'ptype', span(8), { made: 2, state: 'running' });
+  const a = await radarAhead(scan);
+  assert.equal(a.run, tagOf(runAt(0)));
+  assert.equal(a.name, 'MWUK SHORT');
+
+  const routes = {};
+  mountLocationWeather({ get: (p, f) => { routes[p] = f; }, post: () => {}, use: () => {} });
+  const ask = async (p, query = {}) => {
+    const out = { status: 200, head: {} };
+    const res = { set: (k, v) => { Object.assign(out.head, typeof k === 'string' ? { [k]: v } : k); return res; }, status: (n) => { out.status = n; return res; }, json: (b) => { out.body = b; }, end: (b) => { out.body = b; } };
+    await routes[p]({ query, headers: {} }, res);
+    return out;
+  };
+  const { body } = await ask('/api/location/radar');
+  assert.equal(body.past.length, 12);
+  assert.equal(body.past.at(-1), times.at(-1));
+  assert.equal(body.pastTyped.length, 3);
+  assert.deepEqual(body.forecast, { model: 'mix', name: 'MWUK SHORT', run: tagOf(runAt(0)), init: '2026-12-23T12:00:00.000Z' });
+  assert.deepEqual(body.future.map((f) => f.valid.slice(11, 16)), ['17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00', '00:00', '01:00']);
+  assert.ok(body.future.every((f) => f.src === 'mix' && f.run === tagOf(runAt(0))));
+  assert.deepEqual(body.future.map((f) => f.typed), [true, true, true, true, false, false, false, false, false]);   // its kinds are made to T+8
+
+  /* a frame of either model may be asked for (the iPhone app still draws the UKV), of no other */
+  assert.equal((await ask('/api/location/radar/frame', { src: 'mix', run: tagOf(runAt(0)), h: '6', scope: 'uk' })).status, 404);   // no such file here
+  assert.equal((await ask('/api/location/radar/frame', { src: 'gfs', run: tagOf(runAt(0)), h: '6', scope: 'uk' })).status, 400);
+  assert.equal((await ask('/api/location/radar/frame', { src: 'mix', run: '../../x', h: '6', scope: 'uk' })).status, 400);
+});
+
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

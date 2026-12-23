@@ -216,7 +216,7 @@ export default function Home() {
         {/* ══ RADAR ═════════════════════════════════════════════════════════════ */}
         <Section id="liveRadar">
           <SectionHeader eyebrow="Met Office" title="Rain radar" />
-          {/* The Met Office 1 km radar for the last three hours, then the UKV's rain for the next
+          {/* The Met Office 1 km radar for the last three hours, then MWUK SHORT's rain for the next
               few, in the Model Data page's colours, light or dark with the page (it brings its own
               ground and controls, so the pane only gives it an edge and a shadow). */}
           <Pane pad={false}>

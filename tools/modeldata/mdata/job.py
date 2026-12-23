@@ -72,17 +72,23 @@ def run_dir(model, run, var):
     return FRAMES / model / f'{run:%Y%m%dT%H%MZ}' / var
 
 
+def made_now(model, var):
+    """The number of the way a layer is made now, where it has one (mdata/mix.py MixModel.made), else None."""
+    return (getattr(MODELS[model], 'made', None) or {}).get(var)
+
+
 def covers(model, run, var, steps):
     """Is a source layer finished for every step wanted? 'complete' alone is not enough: a layer made before
     its run grew (a run still arriving, or a model listed further ahead, as GFS and ECMWF were on 16 Nov 2026)
     is complete for its old steps only, and a layer made from it would be marked complete with the new steps
-    missing, for good. Making the source again only fetches the steps it lacks."""
+    missing, for good. Making the source again only fetches the steps it lacks. Nor is a layer made another way
+    than now (made_now)."""
     import json
     try:
         st = json.loads((run_dir(model, run, var) / 'status.json').read_text())
     except Exception:
         return False
-    return st.get('state') == 'complete' and set(steps) <= set(st.get('steps') or [])
+    return st.get('state') == 'complete' and set(steps) <= set(st.get('steps') or []) and st.get('made') == made_now(model, var)
 
 
 def steps_for(model, run):
@@ -341,6 +347,17 @@ def main(model, run_s, var, first=None, threads=None):
     d.mkdir(parents=True, exist_ok=True)
     status = {'model': model, 'run': run.isoformat(), 'var': var, 'steps': steps, 'done': [], 'missing': [],
               'state': 'running', 'started': time.time()}
+    made = made_now(model, var)
+    if made is not None:                           # frames of this layer made another way: thrown away, and made again
+        import json
+        try:
+            was = json.loads((d / 'status.json').read_text()).get('made')
+        except Exception:
+            was = None
+        if was != made:
+            for p in d.glob('*.bin'):
+                p.unlink(missing_ok=True)
+        status['made'] = made
     write_json(d / 'status.json', status)
     if var in getattr(M, '_recipes', ()):          # a layer made from the model's other layers (mdata/recipes.py)
         recipe(model, run_s, var, steps, d, status, first)
@@ -360,7 +377,7 @@ def main(model, run_s, var, first=None, threads=None):
         status['seconds'] = round(time.time() - status['started'], 1)
         write_json(d / 'status.json', status)
         return
-    accum = var in ACCUM and model in ('ukv', 'mo_global')
+    accum = var in ACCUM and model in ('ukv', 'mo_global', 'mix')
     diff = (model, var) in DIFFERENCED
     chain = (model, var) in SNOW_CHAIN
     buckets = (model, var) in BUCKET_CHAIN

@@ -103,7 +103,7 @@ export function radarImage(frame, bbox, W, H, smooth = true) {
 }
 
 /* ── frames cut by the server (/api/location/radar/frame) ─────────────────────────────────────
-   A crop of one radar scan or UKV rain step: a JSON head (valid time, value encoding, cell size,
+   A crop of one radar scan or forecast rain step: a JSON head (valid time, value encoding, cell size,
    the centre of its north-west cell on the grid) then one byte a cell, 255 = no data. Drawn into
    a lon/lat Mercator box the same way radarImage() is, with the Model Data page's colours. Used by
    the Location and home radar (LocationRadar), the Lightning page and the live stream. */
@@ -147,11 +147,21 @@ export function radarCropMapping(head, box, W, H) {
   return { idx, tx, ty };
 }
 
+/** How wide the rain thins out along the edges of the UK's picture, as a share of its width (about 60 km), rather
+    than being cut off in a straight line in the North Sea (23 Dec 2026). Along the top a third of that: Shetland
+    is close to it. */
+export const UK_EDGE = 0.045;
+/* how much of a pixel's colour is left that near the edge of the picture (W x H) or of its crop (nx x ny cells) */
+const edgeWeight = (fade, px, py, W, H, i, j, nx, ny) => Math.min(
+  Math.min(px, W - 1 - px, H - 1 - py, 3 * py) / (fade * W), Math.min(i, nx - 2 - i, ny - 2 - j, 3 * j) / (fade * nx),
+);
+const thin = (c, w) => (c & 0xffffff) | (Math.round((c >>> 24) * Math.max(0, w)) << 24);
+
 /** A crop painted through its mapping: resolves to an object URL of a PNG (revoke it when done).
     `type`: { crop, map } of the precipitation type at the same time (2 km: ECMWF's codes for the
     radar's analysis, the kind-and-strength bytes of a model's ptype), each pixel then in its kind's
-    colours (rain in the radar's own). */
-export function paintRadarCrop(crop, map, W, H, type = null) {
+    colours (rain in the radar's own). `fade`: UK_EDGE for the picture of the whole UK. */
+export function paintRadarCrop(crop, map, W, H, type = null, fade = 0) {
   const { luts, famOf } = radarColours(crop.head, type?.crop.head);
   const lut = luts[0];
   const tq = type?.crop.q, tmap = type?.map, tnx = type?.crop.head.nx || 0;
@@ -160,8 +170,13 @@ export function paintRadarCrop(crop, map, W, H, type = null) {
   const ctx = cv.getContext('2d');
   const img = ctx.createImageData(W, H);
   const out = new Uint32Array(img.data.buffer);
-  const { q } = crop, nx = crop.head.nx;
+  const { q } = crop, { nx, ny } = crop.head;
   const qv = (k) => (q[k] === 255 ? 0 : q[k]);
+  const faded = (c, k, i0) => {
+    if (!fade || !c) return c;
+    const w = edgeWeight(fade, k % W, Math.floor(k / W), W, H, i0 % nx, Math.floor(i0 / nx), nx, ny);
+    return w < 1 ? thin(c, w) : c;
+  };
   for (let k = 0; k < out.length; k++) {
     const i0 = map.idx[k];
     if (i0 < 0) continue;
@@ -170,10 +185,10 @@ export function paintRadarCrop(crop, map, W, H, type = null) {
     if (famOf && lut[v]) {
       const j0 = tmap.idx[k];
       const f = j0 < 0 ? 0 : famOf[tq[j0 + (tmap.tx[k] >= 0.5 ? 1 : 0) + (tmap.ty[k] >= 0.5 ? tnx : 0)]];
-      out[k] = luts[f][v];
+      out[k] = faded(luts[f][v], k, i0);
       continue;
     }
-    out[k] = lut[v];
+    out[k] = faded(lut[v], k, i0);
   }
   ctx.putImageData(img, 0, 0);
   return new Promise((ok) => cv.toBlob((bl) => ok(bl ? URL.createObjectURL(bl) : cv.toDataURL()), 'image/png'));
@@ -241,8 +256,8 @@ function projectedNet(box, W, H) {
 }
 
 /** A crop (and its precipitation type, a crop too, or null) drawn into `img`, an ImageData covering the lon/lat
-    Mercator `box`; every pixel is written, so one ImageData can be used for frame after frame. */
-export function drawRadarFrame(img, crop, box, type = null) {
+    Mercator `box`; every pixel is written, so one ImageData can be used for frame after frame. `fade` as above. */
+export function drawRadarFrame(img, crop, box, type = null, fade = 0) {
   const W = img.width, H = img.height;
   const N = projectedNet(box, W, H), nn = N.nx;
   const { luts, famOf } = radarColours(crop.head, type?.head);
@@ -281,6 +296,10 @@ export function drawRadarFrame(img, crop, box, type = null) {
           const f = famOf[tq[tj * tnx + ti + (gx - ti >= 0.5 ? 1 : 0) + (gy - tj >= 0.5 ? tnx : 0)]];
           if (f) col = luts[f][val];
         }
+      }
+      if (fade && col) {
+        const w = edgeWeight(fade, px, py, W, H, i, j, nx, ny);
+        if (w < 1) col = thin(col, w);
       }
       out[k] = col;
     }
