@@ -12,6 +12,7 @@
    outlook's levels with a darker edge where a level meets a lower one, the way a forecaster's outlook looks. */
 import { base44 } from '@/api/base44Client';
 import { AREAS, areaOf, projectionOf } from '@/lib/stormArea';
+import { newestRun, openRun, readField } from '@/lib/novaRuns';
 
 /* ── the outlook levels both models share ─────────────────────────────────────────────────────── */
 export const LEVELS = [
@@ -108,11 +109,17 @@ export const V3_HAZARDS = [
   { id: 'tornado', name: 'Tornado' },
 ];
 
-/** The newest V3 run: { run, builtAt, runStartMs, days, grid, box, at(lat, lon, day, hazard) } */
-export async function loadV3() {
-  const rows = await base44.entities.RiskGridCache.filter({ cache_key: 'tcm_uk_latest' }, '-generated_at', 1);
+/** V3's runs, newest first: [{ id (its key), at }]. */
+export async function listV3(region = 'uk') {
+  const r = await fetch(`/api/tcm-v3/runs?region=${region}`);
+  if (!r.ok) throw new Error('The runs could not be listed');
+  return ((await r.json()).runs || []).map((x) => ({ id: x.key, at: Date.parse(x.run) })).filter((x) => x.at);
+}
+/** The newest V3 run, or an earlier one by its key: { run, builtAt, runStartMs, days, grid, box, at(lat, lon, day, hazard) } */
+export async function loadV3(key = null) {
+  const rows = await base44.entities.RiskGridCache.filter({ cache_key: key || 'tcm_uk_latest' }, '-generated_at', 1);
   const g = rows?.[0]?.grid_data;
-  if (!g?.grid?.length) throw new Error('No TCM V3 run has been published yet');
+  if (!g?.grid?.length) throw new Error(key ? 'This run is no longer kept' : 'No TCM V3 run has been published yet');
   const step = g.gridStep || 0.5;
   const lats = g.grid.map((p) => p.lat), lons = g.grid.map((p) => p.lon);
   const lat0 = Math.min(...lats), lon0 = Math.min(...lons);
@@ -180,34 +187,12 @@ export const NOVA_HAZARDS = [
   { id: 'p_tornado_env', name: 'Tornado set-up' },
   { id: 'p_severe', name: 'Any severe' },
 ];
-const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
-const novaGet = (url) => fetch(url, { headers: authHeaders() });
 
-/** The newest NOVA run of a product ('main', 'europe' or 'hyper'): its manifest. Throws { locked } when only admins may see it. */
-export async function loadNova(product = 'main') {
-  const r = await novaGet(`/api/nova/${product}/latest`);
-  if (r.status === 401 || r.status === 403) { const e = new Error('TCM NOVA is not open yet'); e.locked = true; throw e; }
-  if (!r.ok) throw new Error(product === 'europe' ? 'The first run for Europe is on its way' : `No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
-  return r.json();
-}
-
-function f16(u) {
-  const s = (u & 0x8000) ? -1 : 1, e = (u >> 10) & 0x1f, f = u & 0x3ff;
-  if (e === 0) return s * 2 ** -14 * (f / 1024);
-  if (e === 31) return f ? NaN : s * Infinity;
-  return s * 2 ** (e - 15) * (1 + f / 1024);
-}
-/** One field of a run (a frame at `lead` minutes, or a whole day's summary): Float32Array, row 0 = south. */
-export async function novaField(product, runId, field, { lead = null, day = null } = {}) {
-  const r = await novaGet(day ? `/api/nova/${product}/runs/${runId}/day/${day}/${field}` : `/api/nova/${product}/runs/${runId}/frame/${lead}/${field}`);
-  if (!r.ok) throw new Error(`${field}: ${r.status}`);
-  const dtype = r.headers.get('X-Nova-Dtype');
-  const buf = await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
-  if (dtype === 'int8') return Float32Array.from(new Int8Array(buf));
-  const u = new Uint16Array(buf), out = new Float32Array(u.length);
-  for (let i = 0; i < u.length; i++) out[i] = f16(u[i]);
-  return out;
-}
+/** A NOVA run of a product ('main' or 'europe'): its manifest; the newest, or an earlier one by its id. Throws { locked } when
+    only admins may see it. */
+export const loadNova = (product = 'main', id = null) => (id ? openRun(product, id) : newestRun(product));
+/** One field of a run (a frame at `lead` minutes, or a whole day's): Float32Array, row 0 = south. */
+export const novaField = readField;
 
 export const NOVA_BOX = AREAS.uk.box;
 /* Each picture pixel's place on the grid, worked out once per grid. Only every 8th pixel each way goes through the

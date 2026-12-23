@@ -6,10 +6,13 @@ Order of work, for each time:
   2. each model's chance of lightning from them (index.py), joined by the models' weights: `p_air`;
   3. the same air met by each ensemble member's rain, so that not knowing where the showers fall is part of the chance: `p_ens`;
   4. the two joined, the ensembles counting more with every day ahead, and set so that a chance means what it says
-     (europe_index.json, `cal`): the chance of thunder within 25 km in the three hours around the time;
+     (europe_index.json, `cal`): the chance of lightning within 40 km in the three hours around the time (chance.py), the first
+     two times also by the strikes already seen when the run began (seen.py);
   5. what a storm could bring there: hail, gusts, rotation, heavy rain, from the environment it would grow in.
 
-Nothing here is drawn from the UK run: Europe has its own index, its own ground and its own seasons.
+Nothing here is drawn from the UK run: Europe has its own index, its own ground and its own seasons. What a chance means, the dangers,
+the strikes seen and how sure it all is are worked out by the same code as the UK's, and at the end the UK run's own maps are laid
+over the UK and Ireland (uk_run.py), so that a place reads the same on both.
 """
 from __future__ import annotations
 
@@ -22,7 +25,10 @@ import numpy as np
 
 from ..config import GRIDS
 from ..grid import Grid
+from .. import chance as CH
 from .. import dangers as DG
+from .. import nova3 as N3
+from .. import seen as SE
 from ..dangers import ramp, sig
 from . import fields as F
 from . import index as IX
@@ -35,6 +41,7 @@ RATES = (0.0, 0.03, 0.08, 0.2, 0.5, 1.2, 3.0, 8.0)        # mm/h at which the po
 CELLS = 5                                                 # the index learned from half-degree cells: five of ours
 WIDE = 7                                                  # its ground was coarser still: seven match it best (correlation 0.94 to 1.00)
 STEP_H = 3
+NO_BUOYANCY = 10.0                                        # J/kg: with less CAPE than this there is nothing for a lid to hold down
 CLIM_LAT, CLIM_LON = 72.75, -25.75                        # the first cell of the half-degree lattice of usual lightning
 # the four things a storm needs, as bits of the `ingredients` map
 MOISTURE, INSTABILITY, LIFT, SHEAR = 1, 2, 4, 8
@@ -187,15 +194,30 @@ def calibrated(L, lead_h, P, which='thunder'):
     return sig(at('a') + at('b') * L + at('c') * (P['sunmax'] - 0.5))
 
 
+def within_10km(p, lead_h):
+    """The chance of lightning within 10 km that goes with a chance within 40 km, by the two fits of `cal`."""
+    c = IX.spec()['cal']
+    a, b, a2, b2 = (np.interp(lead_h, c[w]['leads'], c[w][k]) for w in ('thunder', 'lightning') for k in 'ab')
+    return sig(a2 + b2 * (logit(p) - a) / b)
+
+
+def seen_already(st, init, lead_h, winds):
+    """What the strikes seen when the run began say of this time (seen.py), as f(p): (within 40 km, within 10 km), or None. winds: the
+    steering wind along the map's x and y."""
+    g = Grid.get(GRID)
+    c, s, (x, y) = np.cos(g.grid_convergence), np.sin(g.grid_convergence), winds
+    return SE.chance(st, init, lead_h, g, x * c - y * s, y * c + x * s, (N3.combine_spec() or {}).get('seen'), lambda p: within_10km(p, lead_h))
+
+
 def hazards(p, E, D, m, wet, P):
     """What a storm could bring, from the air it would grow in: the chance of thunder times the share of storms that bring it in such
     air (dangers.py, the same for all of TCM NOVA). E: pooled ingredients by name, D: dynamics by name, m: pooled winds."""
     G = DG.given_storm(dict(E, um=m['u850'], vm=m['v850'], **{k: m[k] for k in ('u10', 'v10', 'w700')}))
     o = {k: p * G[k] for k in DG.SHARES}
     o.update({'scp': G['scp'], 'stp': G['stp'], 'gust_storm': np.where(p > 0.05, G['gust'], 0), 'hail_size_max_cm': np.where(p > 0.05, G['hail_cm'], 0)})
-    o['p_hail_any'] = p * DG.any_hail(E, IX.spec().get('hazards'))                       # at the place itself, as the airports saw it; the others: within 25 km
+    o['p_hail_any'] = p * DG.any_hail(E, IX.spec().get('hazards'))                       # at the place itself, as the airports saw it; the others: within 40 km
     o['p_severe'] = DG.severe(o)
-    o['p_heavy_rain'] = np.clip(np.maximum(wet['p'], p * ramp(E['pw'], 28, 45) * ramp(E['rh_mid'], 45, 75) * 0.6), 0, 1)
+    o['p_heavy_rain'] = DG.heavy_rain(p, wet, E['pw'], E['rh_mid'])
     slow = np.hypot(m['mean_u'] - m['u850'], m['mean_v'] - m['v850'])                    # new storms forming upwind as fast as old ones move off
     o['p_training'] = p * ramp(-slow, -10, -3) * ramp(E['pw'], 18, 32)
     return o
@@ -229,8 +251,9 @@ def rain_3h(now, after, k='rain'):
     return b if a is None else a if b is None else 0.5 * (a + b)
 
 
-def frame(det, det_after, ens, vt, lead_h, wdet, wens):
-    """det, det_after: {model: maps at vt, and three hours on}, ens: {ensemble: rain (members, y, x) around vt}. -> (fields, meta)."""
+def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
+    """det, det_after: {model: maps at vt, and three hours on}, ens: {ensemble: rain (members, y, x) around vt}, st: the strikes of the
+    three hours before the run began at `init` (seen.before). -> (fields, meta)."""
     P = place(vt)
     skts = [m['skt'] for m in det.values() if 'skt' in m]
     skt = np.nanmean(np.stack(skts), 0) if skts else None
@@ -263,14 +286,20 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens):
     out = {'p_thunder': calibrated(Lall, lead_h, P), 'p_lightning': calibrated(Lall, lead_h, P, 'lightning'), 'p_air': calibrated(Ld, lead_h, P, 'air')}
     if ens:
         out['p_ens'] = calibrated(np.where(np.isfinite(Le), Le, np.nan), lead_h, P, 'ens')
+    mean = lambda fn: pooled({k: fn(m) for k, m in det.items() if k in L}, w)             # noqa: E731
+    wl = {p: i for i, p in enumerate(I.WLEV)}
+    steer = [mean(lambda m, c=c: m[c][[wl[p] for p in (850, 700, 500)]].mean(0)) for c in 'UV']
+    said = seen_already(st, init, lead_h, steer) if st is not None else None
+    if said:
+        blank = np.isnan(out['p_thunder'])
+        out['p_thunder'], out['p_lightning'] = (np.where(blank, np.nan, a) for a in said(out['p_thunder']))
+    out['p_lightning'] = np.minimum(out['p_lightning'], out['p_thunder'])
     # the usual chance of thunder on a day at this time of the year: the share of days with recorded lightning, times how many
     # as many a denser network of receivers finds (our own archive, November and December 2026)
     out['p_usual'] = 1 - (1 - np.clip(usual(vt, '_freq'), 0, 0.95)) ** IX.spec().get('usual_scale', 1.6)
     # the environment, at full detail
     E = dict(zip(I.NAMES, pooled(raw, w)))
     D = dict(zip(F.DYN, pooled(dyn, w)))
-    mean = lambda fn: pooled({k: fn(m) for k, m in det.items() if k in L}, w)             # noqa: E731
-    wl = {p: i for i, p in enumerate(I.WLEV)}
     W = {'u10': mean(lambda m: m['u10']), 'v10': mean(lambda m: m['v10']), 'u850': mean(lambda m: m['U'][wl[850]]), 'v850': mean(lambda m: m['V'][wl[850]]),
          'w700': mean(lambda m: np.hypot(m['U'][wl[700]], m['V'][wl[700]])),
          'mean_u': mean(lambda m: m['U'][[wl[p] for p in (850, 700, 500, 300)]].mean(0)), 'mean_v': mean(lambda m: m['V'][[wl[p] for p in (850, 700, 500, 300)]].mean(0))}
@@ -278,19 +307,16 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens):
     big_rain = [smooth(r, 3) for r in ens.values()]
     n = sum(r.shape[0] for r in big_rain)
     lift = 1 + 0.8 * np.nan_to_num(p)                                                     # a map this coarse smears the heart of a shower out
-    wet = {'p': sum(((np.nan_to_num(r) * lift) >= 10 / 3).sum(0) for r in big_rain).astype(np.float32) / n if n else ramp(E['precip'] * lift, 2, 6)}
+    wet = sum(((np.nan_to_num(r) * lift) >= 10 / 3).sum(0) for r in big_rain).astype(np.float32) / n if n else ramp(E['precip'] * lift, 2, 6)
     out.update(hazards(p, E, D, W, wet, P))
-    c = IX.spec().get('flash')
-    dens = 10 ** (c['c'] + sum(c['w'][q] * IX.transform(np.nan_to_num(E[q])[..., None], (q,))[..., 0] for q in c['w'])) if c else 0.02 + 0.05 * ramp(E['mu_cape'], 100, 2500)
-    out['flash_density'] = p * dens / STEP_H                                              # strikes per km2 and hour
+    dens = IX.strikes(E)
+    if dens is not None:
+        out['flash_density'] = CH.within_25km(p, out['p_lightning']) * dens / STEP_H      # strikes per km2 and hour
     g = [m['gust'] for k, m in det.items() if 'gust' in m and k in L]
     out['gust_max'] = np.fmax(np.nanmean(np.stack(g), 0) if g else 0, out.pop('gust_storm'))
     out['precip'] = E.pop('precip')
     out['ingredients'] = present(E, D, P)
-    v = np.stack([calibrated(a, lead_h, P, 'air') for a in L.values()] + [calibrated(logit(a), lead_h, P, 'ens') for a in pe.values()])
-    sp = np.nanstd(v, 0)
-    out['uncertainty'] = sp
-    out['confidence'] = np.clip(1 - sp / 0.3, 0, 1) * (1 - 0.003 * lead_h)
+    out['uncertainty'], out['confidence'] = CH.agreement([calibrated(a, lead_h, P, 'air') for a in L.values()] + [calibrated(logit(a), lead_h, P, 'ens') for a in pe.values()], lead_h)
     names = {'mu_cape': 'mu_cape', 'ml_cape': 'ml_cape', 'sb_cape': 'sb_cape', 'mu_cin': 'mu_cin', 'ml_cin': 'ml_cin', 'cape_cold': 'cape_cold', 'cape_03': 'cape_0_3km',
              'el_t': 'el_temp', 'el_z': 'el_height', 'lcl_z': 'cloud_base_height', 'li': 'lifted_index', 'lapse_03': 'lapse_0_3km', 'lapse_75': 'lapse_700_500',
              't500': 't500', 't850': 't850', 'skt_t850': 'sea_air', 'r_ml': 'moisture', 'pw': 'pw', 'rh_mid': 'rh_mid', 'dthe': 'dthe', 'dcape': 'dcape',
@@ -298,7 +324,9 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens):
     out.update({b: E[a] for a, b in names.items()})
     out.update({'conv10': D['conv10'], 'moisture_conv': D['mfc'], 'front': D['front'], 'upslope': D['upslope'], 'warm_adv': D['tadv850'],
                 'vort_adv': D['vadv500'], 'div300': D['div300'], 'mslp': mean(lambda m: m['mslp'])})
-    out['wbz'] = np.clip(E['fzl'] - 120 * np.clip(E['lcl_z'] / 125, 0, 12), 0, None)       # about 120 m lower for every degree the air can be cooled by rain
+    out['wbz'] = mean(lambda m: I.wet_bulb_zero(m['T'], m['RH'], m['ps'], m['t2'], m['d2']))
+    for a, b in (('mu_cin', 'mu_cape'), ('ml_cin', 'ml_cape')):
+        out[a] = np.where(np.nan_to_num(out[b]) >= NO_BUOYANCY, out[a], np.nan)
     i = det.get('icon_eu') or {}
     out.update({k: i[k] for k in ('lpi', 'htop_con') if k in i})
     out.update({k: v for k, v in (det.get('gfs') or {}).items() if k in ('qc_path', 'qi_path', 'qr_path', 'qg_path', 'slw_max_gm3', 'droplet_re_um', 'ice_re_um', 'charging_index')})
@@ -306,7 +334,10 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens):
     for k in out:
         if k.startswith('p_') or k == 'confidence':
             out[k] = np.where(np.isfinite(out[k]), np.clip(out[k], 0, 1), np.nan)
-    meta = {'models': {k: round(float(v), 1) for k, v in w.items()}, 'ensembles': {k: int(r.shape[0]) for k, r in ens.items()}, 'ens_share': round(share_ens(lead_h), 2) if ens else 0}
+    meta = {'models': {k: round(float(v), 1) for k, v in w.items()}, 'ensembles': {k: int(r.shape[0]) for k, r in ens.items()}, 'ens_share': round(share_ens(lead_h), 2) if ens else 0,
+            'neighbourhood_km': CH.KM, 'window_min': CH.MINUTES}
+    if said:
+        meta['strikes_seen'] = {'strikes': len(st['strikes']), 'every_network_heard': st['whole']}
     return {k: v if v.dtype == np.int8 else np.asarray(v, np.float32) for k, v in out.items()}, meta
 
 

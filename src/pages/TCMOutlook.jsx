@@ -54,7 +54,7 @@ export default function TCMOutlook() {
 
         {failed && !data && <p className="ol-error">The outlook could not be loaded just now. Try again in a minute.</p>}
         {data?.waiting_for_model && data.waiting && (
-          <p className="ol-note">The newest TCM NOVA run was made before its thunderstorm chances were checked against lightning, so no outlook is made from it. The next run will make one.</p>
+          <p className="ol-note">The newest TCM NOVA run was made before its maps gave the chance for a whole day, so no outlook is made from it. The next run will make one.</p>
         )}
 
         {data && (
@@ -67,7 +67,7 @@ export default function TCMOutlook() {
 
         {data && (
           <p className="ol-rule">
-            {`${data.rule} The chances come from TCM NOVA's Main Run, checked against the Met Office lightning network. Each day's outlook is renewed with every new run until the day is half over.`}
+            {`${data.rule} The chances come from TCM NOVA's Main Run, checked against the Met Office and Blitzortung lightning networks. Each day's outlook is renewed with every new run until the day is half over.`}
             {data.checked_utc ? ` Last checked ${madeAt(data.checked_utc)}.` : ''}
           </p>
         )}

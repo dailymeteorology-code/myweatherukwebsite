@@ -6,8 +6,10 @@ For every published Main Run whose early frames are now in the past:
     against the Met Office radar composite with the Fractions Skill Score
     (Roberts & Lean 2008; threshold 1 mm/h, 30 km neighbourhood) — a neighbourhood
     score, so a slightly displaced storm is not counted as a total miss;
-  * NOVA's own p_thunder is scored against LEELA lightning (any strike within the
-    frame's neighbourhood, ±90 min): Brier score, reliability bins, POD/FAR/CSI at 30 %.
+  * NOVA's own p_thunder is scored against the lightning both networks recorded within the
+    distance the frame speaks of, ±90 min: Brier score, reliability bins, POD/FAR/CSI at 30 %.
+    Each model's own V5 chance keeps the measure its weights have been built on: the Met
+    Office's strikes within 10 km + 0.35 km an hour.
 Results go to <DATA>/skill.json (per hazard, lead window, model: running mean, n)
 and <DATA>/verification.json (per run). Only observations valid BEFORE a later run's
 initialisation can influence that run's weights: skill is read at run start.
@@ -27,6 +29,7 @@ from . import store
 from .config import DATA
 from .grid import Grid, block_mean, coarsen_sampler
 from .hyper import obs
+from .seen import site_strikes
 from .weights import SKILL_FILE, window_index
 
 COARSE = 5            # 2 km -> 10 km for the saved source fields
@@ -45,6 +48,19 @@ def radar_on(grid, vt):
     return coarsen_sampler(grid, r['projdef'], r['x'], r['y'])(r['rate'])
 
 
+def struck(grid, strikes, vt, km):
+    """Where one of the strikes (n, 3: time s, latitude, longitude) came within `km` of a cell and 90 minutes of vt."""
+    from pyproj import Transformer
+    hit = np.zeros(grid.shape, bool)
+    s = strikes[np.abs(strikes[:, 0] - vt.timestamp()) <= 5400] if len(strikes) else strikes
+    if len(s):
+        x, y = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True).transform(s[:, 2], s[:, 1])
+        i, j = np.floor((y - grid.y0) / grid.dx).astype(int), np.floor((x - grid.x0) / grid.dx).astype(int)
+        ok = (i >= 0) & (j >= 0) & (i < grid.ny) & (j < grid.nx)
+        hit[i[ok], j[ok]] = True
+    return ndimage.distance_transform_edt(~hit) <= max(1, int(km * 1000 / grid.dx)) + 1e-6 if hit.any() else hit
+
+
 def run_verification(now=None):
     now = now or datetime.now(timezone.utc)
     grid = Grid.get('gb2km')
@@ -52,9 +68,13 @@ def run_verification(now=None):
     vfile = DATA / 'verification.json'
     ver = json.loads(vfile.read_text()) if vfile.exists() else {}
     try:
-        strikes, _ = obs.lightning(now, 2880)
+        strikes = np.array([(t.timestamp(), la, lo) for t, la, lo in obs.lightning(now, 2880)[0]]).reshape(-1, 3)
     except Exception:
-        strikes = []
+        strikes = np.zeros((0, 3))
+    try:
+        every = site_strikes(now - timedelta(days=5), now)
+    except Exception:
+        every = strikes
     for rd in sorted((DATA / 'main').glob('main-*')):
         if rd.name.endswith('.partial') or rd.name in ver:
             continue
@@ -89,20 +109,10 @@ def run_verification(now=None):
                 p = store.read_frame('main', rd.name, fr['lead_min'], 'p_thunder', grid.shape).astype(np.float32)
             except Exception:
                 continue
-            hit = np.zeros(grid.shape, np.float32)
-            from pyproj import Transformer
-            tr = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True)
-            for t, la, lo in strikes:
-                if abs((t - vt).total_seconds()) <= 5400:
-                    x, y = tr.transform(lo, la)
-                    ix, iy = int(x // grid.dx), int(y // grid.dx)
-                    if 0 <= ix < grid.nx and 0 <= iy < grid.ny:
-                        hit[iy, ix] = 1
-            r = max(1, int((10 + 0.35 * fr['lead_h']) * 1000 / grid.dx))
-            yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
-            obs_ev = ndimage.maximum_filter(hit, footprint=(xx * xx + yy * yy) <= r * r)
-            # each model's own TCM V5 probability against the same lightning, at 10 km
-            oev = block_mean(obs_ev.astype(np.float32), COARSE) > 0
+            grown = 10 + 0.35 * fr['lead_h']
+            obs_ev = struck(grid, every, vt, fr.get('neighbourhood_km') or grown).astype(np.float32)
+            # each model's own TCM V5 probability against the Met Office's lightning, at 10 km
+            oev = block_mean(struck(grid, strikes, vt, grown).astype(np.float32), COARSE) > 0
             ce = float(oev.mean())
             for f in sd.glob('*.pthunder.bin') if sd.exists() else []:
                 pm = np.frombuffer(zlib.decompress(f.read_bytes()), np.float16).astype(np.float32).reshape(oev.shape)

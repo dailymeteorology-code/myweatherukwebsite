@@ -23,9 +23,10 @@ import { useSectionActive } from '@/components/app/sectionActive';
 import { snowRiskLevel } from '@/lib/frostKey';
 import { runWhen } from '@/lib/runWords';
 import {
-  T, MONO, card, pill, SectionTitle, HeaderBar, RunPicker, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
+  T, MONO, card, pill, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
   WholeDayBar, TimeBar, useAreaMap, MAP_BOX, putOverlay,
 } from '@/components/tcm/novaShell';
+import { PastRun, RunButton } from '@/components/tcm/runList';
 import { FROST_BOX, LAYERS, cellAt, frostField, frostPicture, highestIn, keyOf, loadTerrain, valueAt } from '@/components/frost/frostMap';
 import { clock, dateShort, dayLabel, dayLong, dayShort, hourText, nextRunAt, outlookLine, runDays, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
 import { HowBody, PlacesList, PointBody, SourcesList, pickSub, pickTitle } from '@/components/frost/frostParts';
@@ -105,30 +106,33 @@ export default function TCMFrost() {
   const run = runs?.length ? runs.find((r) => r.tag === pinned) || runs[0] : null;
   const onLatest = !!run && run === runs[0];
   const runKey = run ? `${run.tag}|${run.created}` : '';
-  const days = useMemo(() => runDays(run), [runKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const days = useMemo(() => runDays(run, !onLatest), [runKey, onLatest]); // eslint-disable-line react-hooks/exhaustive-deps
   const peaks = useFrostPeaks(run, days);
   const [tab, setTab] = useState('map');
   const [layer, setLayer] = useState('risk');
-  const [date, setDate] = useState(null);                   // the day on show; null = the first
+  const [date, setDate] = useState(null);                   // the day on show, kept from run to run; null = the first
   const [stepped, setStepped] = useState(() => { try { return localStorage.getItem('frost_3h') === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('frost_3h', stepped ? '1' : '0'); } catch { /* blocked */ } }, [stepped]);
-  const [lead, setLead] = useState(null);                   // stepping through the run: the time on show
+  const [at, setAt] = useState(null);                       // stepping through the run: the time on show (ms)
   const [playing, setPlaying] = useState(false);
   const [hover, setHover] = useState(null);
   const [pick, setPick] = useState(null);
   const point = useFrostPoint(pick, run);
   const places = useFrostPlaces(run, tab === 'places');
 
-  const day = days.find((d) => d.date === date) || days[0] || null;
+  /* (a day the run does not have: its last, or its first if that is later) */
+  const day = days.find((d) => d.date === date) || (date && days.length && date > days[days.length - 1].date ? days[days.length - 1] : days[0]) || null;
   /* every time from the first day on show to the last day's end */
   const leads = useMemo(() => days.flatMap((d) => d.leads), [days]);
-  const leadNow = !stepped || !day ? null : day.leads.includes(lead) ? lead : day.leads[0];
+  const leadNow = !stepped || !day ? null : day.leads.find((l) => validOf(run, l) === at) ?? day.leads[0];
   const li = leads.indexOf(leadNow);
   const goLead = useCallback((i) => {
     const to = leads[Math.max(0, Math.min(leads.length - 1, i))];
     if (to == null) return;
-    setLead(to); setDate(days.find((d) => d.leads.includes(to)).date);
-  }, [leads, days]);
+    setAt(validOf(run, to)); setDate(days.find((d) => d.leads.includes(to)).date);
+  }, [leads, days]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* another run: the day and the time on show stay */
+  const pickRun = (id) => { if (day) setDate(day.date); if (leadNow != null) setAt(validOf(run, leadNow)); setPlaying(false); setPinned(id); };
   useEffect(() => {
     if (!playing || !stepped || !active) return undefined;
     const t = setTimeout(() => goLead(li + 1 < leads.length ? li + 1 : 0), 900);
@@ -151,7 +155,7 @@ export default function TCMFrost() {
     const p = peaks[d.date], l = p && snowRiskLevel(p.risk);
     return { key: d.date, label: dayLabel(d.date), short: dayShort(d.date), word: wordOf(p?.risk), colour: l?.colour || '#cbd5e1', ink: INK[p?.risk || 0], on: d.date === day?.date };
   });
-  const pickDay = (d) => { setDate(d.key); setLead(null); setPlaying(false); };
+  const pickDay = (d) => { setDate(d.key); setAt(null); setPlaying(false); };
   const layerItems = Object.entries(LAYERS).map(([k, l]) => {
     /* the run's total is never less than one day of it: the two are stored a rounding apart */
     const v = k === 'total' && tops.day > tops.total ? tops.day : tops[k], cmLayer = !!l.unit;
@@ -164,14 +168,14 @@ export default function TCMFrost() {
   return (
     <div style={{ minHeight: '100vh', background: T.bg, color: T.text, fontFamily: 'inherit' }}>
       <HeaderBar icon={Snowflake} title="MWUK FROST" status={run ? 'PUBLISHED' : runs ? 'NO RUN' : 'LOADING'} good={!!run} sub="MYWEATHERUK · SNOW MODEL">
-        <RunPicker value={onLatest ? null : run?.tag} onChange={(id) => { setPinned(id); setLead(null); }} latestAt={runs?.[0]?.run}
-          runs={(runs || []).slice(1).map((r) => ({ id: r.tag, at: r.run }))} />
+        <RunButton runs={(runs || []).map((r) => ({ id: r.tag, at: Date.parse(r.run) }))} value={!run || onLatest ? null : run.tag} onPick={pickRun} />
         <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs" aria-label="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
         <span style={{ ...pill(T.soft, T.text) }}>UK & Ireland</span>
       </HeaderBar>
 
       {cards.length > 0 && <DayTabs days={cards} onPick={pickDay} />}
       <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
+        {run && !onLatest && <PastRun at={Date.parse(run.run)} onLatest={() => pickRun(null)} />}
         <HeadlineCard icon={Snowflake} colour={lv ? INK[lv.level] : NONE} eyebrow={`UK & IRELAND · MWUK FROST · ${day ? dayLabel(day.date).toUpperCase() : '—'}`}
           title={!pk ? (error && !run ? 'MWUK FROST could not be loaded' : 'Reading the run…') : lv ? `${lv.name} snow risk${pk.high ? ' on high ground' : ''}` : 'No snow risk'}
           text={run ? <><b>{runLine(run.run, onLatest)}</b> · {run.members} forecasts from eight models and their ensembles, blended at 2 km{line && <><br />{line}</>}</> : error || 'Waiting for the first published run.'}
@@ -234,7 +238,7 @@ export default function TCMFrost() {
                   </div>
                   {day && (
                     <WholeDayBar title={leadNow == null ? `${dayLong(day.date)} · whole day` : `${dayLabel(day.date)} ${hourText(run, leadNow, day)}`}
-                      checked={stepped} onChange={(v) => { setStepped(v); setPlaying(false); setLead(null); }} label="3-hourly view"
+                      checked={stepped} onChange={(v) => { setStepped(v); setPlaying(false); setAt(null); }} label="3-hourly view"
                       notes={<span style={{ ...pill(T.soft, T.mid) }}>{leadNow == null ? L0.day : L0.what}{leadNow == null && day.part ? ' (part day in this run)' : ''}</span>} />
                   )}
                   {leadNow != null && (

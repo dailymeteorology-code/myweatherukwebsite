@@ -10,9 +10,14 @@ it does well (organisation, hail, wind, the severe hazards) and works out the he
   2  EXPLICIT LIGHTNING. The UKV forecasts flashes from its own ice and graupel (to T+54). Its last five runs' flashes are
      spread over the distances showers are misplaced by. It makes too few in shallow cold showers, so it counts for less,
      and the index for more, the colder it is at 500 hPa.
-  3  THE COMBINATION. One logistic equation joins the low-CAPE index, the UKV's lightning, V5's probability and how far
-     ahead it is, fitted on archived NOVA runs against the Met Office lightning network. Its answer is already a checked
+  3  THE COMBINATION. One logistic equation joins the low-CAPE index, the UKV's lightning, V5's probability, the CAPE and how
+     far ahead it is, fitted on archived NOVA runs against the strikes that came. Its answer is already a checked
      probability, so no calibration curve comes after it.
+
+Since 23 December 2026 the chance is that of lightning within 40 km in the three hours round the time, however far ahead (chance.py
+says why), and it is fitted to both networks, the Met Office's and Blitzortung: each misses a quarter of the places the other finds.
+Hyper-Short's surroundings (`ukv`) keep the earlier meaning, 10 km and 0.35 km more for every hour ahead, which its own numbers are
+fitted to.
 
 Everything fitted is in nova3_index.json and nova3_combine.json, written by tools/tcm-nova/fit3/, with the tests.
 """
@@ -24,6 +29,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+from . import chance as CH
 from . import dangers as DG
 from . import lowcape as LC
 from .config import CAL_ERA, DATA, LEVELS, MODELS
@@ -194,14 +200,15 @@ def model_features(key, f, h_mean, dx_km, skt=None):
     return None if I is None else features_of(I)
 
 
-def low_cape(got, weights, h_mean, dx_km, log=print):
+def low_cape(got, weights, h_mean, dx_km, log=print, each=None):
     """Every model's low-CAPE index, pooled with the run's own model weights. {key: frame}, {key: scalar weight} ->
-    {'p_lowcape', 'cape_cold', 'el_temp', 'sherb', 't500' (C)} on the full grid, and the models used."""
+    {'p_lowcape', 'cape_cold', 'el_temp', 'sherb', 't500' (C), 'rh_mid' (%, 3 to 5 km up)} on the full grid, and the models used.
+    each: a dict to be filled with every model's own index, {key: map}."""
     shape = np.shape(h_mean)
     skts = [f['sfc']['skt'] for f in got.values() if 'skt' in f.get('sfc', {})]
     skt = np.nanmean(np.stack(skts), 0) if skts else None                    # models without a surface temperature borrow it
-    num = den = cc = el = sv = t5 = 0.0
-    used = []
+    num = den = cc = el = sv = t5 = rh = 0.0
+    used, own = [], {}
     for k, f in got.items():
         w = float(weights.get(k, 0))
         if 'pl' not in f or w <= 0:
@@ -219,12 +226,17 @@ def low_cape(got, weights, h_mean, dx_km, log=print):
         num = num + w * p; den = den + w * ok
         cc = cc + w * np.where(ok, F[LC.NAMES.index('cape_cold')], 0); el = el + w * np.where(ok, F[LC.NAMES.index('el_t')], 0)
         sv = sv + w * np.nan_to_num(np.where(ok, sherb(I), 0)); t5 = t5 + w * np.where(ok, I[INPUTS.index('t500')] - 273.15, 0)
+        rh = rh + w * np.where(ok, 0.5 * (I[INPUTS.index('rh700')] + I[INPUTS.index('rh600')]), 0)
         used.append(k)
+        own[k] = np.where(ok, p, np.nan)
     if not used:
         return None, []
-    out = {n: np.where(den > 0, a / np.maximum(den, 1e-9), np.nan) for n, a in (('p_lowcape', num), ('cape_cold', cc), ('el_temp', el), ('sherb', sv), ('t500', t5))}
-    zoom = lambda a: ndimage.map_coordinates(np.nan_to_num(a), np.meshgrid(                          # noqa: E731
-        np.arange(shape[0]) / STRIDE, np.arange(shape[1]) / STRIDE, indexing='ij'), order=1, mode='nearest').astype(np.float32)
+    out = {n: np.where(den > 0, a / np.maximum(den, 1e-9), np.nan) for n, a in (('p_lowcape', num), ('cape_cold', cc), ('el_temp', el), ('sherb', sv), ('t500', t5), ('rh_mid', rh))}
+    at = np.meshgrid(np.arange(shape[0]) / STRIDE, np.arange(shape[1]) / STRIDE, indexing='ij')
+    zoom = lambda a: ndimage.map_coordinates(np.nan_to_num(a), at, order=1, mode='nearest').astype(np.float32)           # noqa: E731
+    if each is not None:
+        off = lambda a: ndimage.map_coordinates(np.isnan(a).astype(np.float32), at, order=1, mode='nearest') > 0.5       # noqa: E731
+        each.update({k: np.where(off(a), np.nan, zoom(a)).astype(np.float32) for k, a in own.items()})
     return {n: zoom(a) for n, a in out.items()}, used
 
 
@@ -269,8 +281,13 @@ def equation(S, part):
     return x
 
 
+def settle(x, top):
+    """The equation is too sure of itself on the stormiest days: from `from` on, its logit climbs at `slope` only."""
+    return np.where(x > top['from'], top['from'] + top['slope'] * (x - top['from']), x) if top else x
+
+
 def thunder(S, spec, part='main'):
-    return expit(equation(S, spec[part])).astype(np.float32)
+    return expit(settle(equation(S, spec[part]), spec[part].get('top'))).astype(np.float32)
 
 
 def flash_fields(shares_of, spec, grid):
@@ -293,11 +310,13 @@ def flash_fields(shares_of, spec, grid):
     return out['flash'], out['hail'], n
 
 
-def lightning_10km(p, lead_h, spec):
-    """The chance of lightning within 10 km, from the chance within the frame's own neighbourhood (10 km + 0.35 km an hour):
-    how much rarer the smaller target is, measured on the same record."""
-    t = spec['within_10km']
-    return (p * np.interp(lead_h, t['lead_h'], t['share'])).astype(np.float32)
+def lightning_10km(p, lead_h, spec, part='main'):
+    """The chance of lightning within 10 km from the chance within the map's own distance: how much rarer the smaller target is,
+    measured on the same record (the busier it is, the less so; for `ukv`, whose distance grows with the lead, by the lead)."""
+    t = spec[part]['within_10km']
+    if 'share' in t:
+        return (p * np.interp(lead_h, t['lead_h'], t['share'])).astype(np.float32)
+    return np.where(p > 0, np.minimum(expit(t['a'] + t['b'] * logit(p, 1e-6)), p), 0).astype(np.float32)
 
 
 def any_hail(shares_of, vt, grid):
@@ -325,23 +344,33 @@ def core_share(p_lowcape):
 HAZARDS = ('p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env', 'p_heavy_rain', 'p_severe')
 
 
-def nest_hazards(fields, p_new, p_old):
-    """What a storm could bring: the new chance of one, times how many bring it in air like this (dangers.py). Heavy rain keeps V5's
-    own share; so does all of it in a frame without the ingredients (V5 gives large hail to far too many winter showers)."""
+def nest_hazards(fields, p_new, p_old, wet=None):
+    """What a storm could bring: the new chance of one, times how many bring it in air like this (dangers.py). Heavy rain as on Europe's
+    map where the ensembles' share `wet` is known; else V5's own share is kept, and so is all of it in a frame without the ingredients
+    (V5 gives large hail to far too many winter showers)."""
     G = DG.of_uk(fields)
     if G:
         fields.update({k: np.clip(p_new * G[k], 0, 1).astype(np.float32) for k in HAZARDS if k in G and k in fields})
         fields['p_severe'] = DG.severe(fields).astype(np.float32)
+        if wet is not None:                                                  # the whole Main Run: the storm's own numbers too, as on Europe's map
+            fields['p_supercell'] = (p_new * G['p_supercell']).astype(np.float32)
+            fields.update({k: np.asarray(G[k], np.float32) for k in ('scp', 'stp')})
+            fields['hail_size_max_cm'] = np.where(p_new > 0.05, G['hail_cm'], 0).astype(np.float32)
+    rain = wet is not None and 'pw' in fields and 'rh_mid' in fields
+    if rain:
+        fields['p_heavy_rain'] = DG.heavy_rain(p_new, wet, fields['pw'], fields['rh_mid']).astype(np.float32)
     scale = np.where(p_old > 1e-4, p_new / np.maximum(p_old, 1e-4), 0.0)
-    for k in ('p_heavy_rain',) if G else HAZARDS:
+    for k in () if G and rain else ('p_heavy_rain',) if G else HAZARDS:
         if k in fields:
             fields[k] = np.clip(np.minimum(np.nan_to_num(fields[k]) * scale, p_new), 0, 1).astype(np.float32)
     return fields
 
 
-def apply(fields, lead_h, shares_of, grid, part='main'):
+def apply(fields, lead_h, shares_of, grid, part='main', each=None, wet=None, seen=None):
     """NOVA 3 on one frame's fields (BNG grid): replaces the thunder, lightning and hazard probabilities. shares_of: see flash_fields,
-    or None without the UKV. Returns (fields, how it was made) or, where the low-CAPE index is missing, the fields untouched and None."""
+    or None without the UKV. each: {model: (its own index, V5's chance from it alone)}, for how far apart the models are; wet: a function
+    giving the share of ensemble members with heavy rain, for a chance of a storm; seen: what the strikes before the run make of a chance
+    (seen.chance), for its first maps. Returns (fields, how it was made) or, where the low-CAPE index is missing, the fields untouched and None."""
     spec = combine_spec()
     if not ready() or 'p_lowcape' not in fields:
         return fields, None
@@ -350,12 +379,23 @@ def apply(fields, lead_h, shares_of, grid, part='main'):
     S = signals(spec, lead_h=lead_h, low=logit(fields['p_lowcape'], 1e-6), v5=v5, cape=fields.get('mu_cape'), flash=flash, hail=hail,
                 t500=fields.get('t500'))
     p = thunder(S, spec, part)
-    p = np.where(np.isfinite(v5), p, np.nan)
-    ok = np.nan_to_num(p)
-    fields = nest_hazards(dict(fields), ok, np.nan_to_num(v5))
+    ok = np.where(np.isfinite(v5), p, 0)
+    ok, near = seen(ok) if seen else (ok, lightning_10km(ok, lead_h, spec, part))
+    fields = nest_hazards(dict(fields), ok, np.nan_to_num(v5), wet(ok) if wet else None)
     fields['p_thunder_uncal'] = v5
     fields['p_thunder'] = ok.astype(np.float32)
-    fields['p_lightning'] = lightning_10km(ok, lead_h, spec)
+    fields['p_lightning'] = near
+    if each:                                                                # what the equation says of each model by itself
+        own = []
+        for a, b in each.values():
+            q = thunder(dict(S, low=np.clip(logit(np.nan_to_num(a), 1e-6), LOW_FLOOR, 6) + 5.0, v5=logit(np.nan_to_num(b), 1e-4) + 5.0), spec, part)
+            own.append(np.where(np.isfinite(a) & np.isfinite(b), seen(q)[0] if seen else q, np.nan))
+        fields['uncertainty'], fields['confidence'] = CH.agreement(own, lead_h)
+    if part == 'main':
+        from .europe.index import strikes_of_uk
+        dens = strikes_of_uk(fields)
+        if dens is not None:
+            fields['flash_density'] = (CH.within_25km(ok, near) * dens / 3).astype(np.float32)          # strikes for each km2 and hour
     if flash:                                                               # kept for the page, and for the nightly refit
         near, wide = spec['sigmas_km']['flash'][0], spec['sigmas_km']['flash'][-1]
         fields['ukv_flash_share'], fields['ukv_flash_wide'] = flash[near], flash[wide]

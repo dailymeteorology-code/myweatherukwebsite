@@ -104,6 +104,20 @@ def test_wind_shear_and_turning_with_height():
     assert turn['srh_03'] > 100 and back['srh_03'] < turn['srh_03'] - 100
 
 
+def test_where_hail_and_snow_begin_to_melt():
+    """Rain that falls through dry air chills it, so ice lasts further down than the freezing level: to where the wet bulb is at freezing."""
+    from nova.europe import ingredients as I
+    p = np.asarray(I.LEV, np.float32)
+    z = 44330.0 * (1 - (p / 1013.0) ** 0.1903)
+    T = (285.0 - 6.5 * z / 1000).reshape(-1, 1).astype(np.float32)                    # freezing at 1.82 km
+    f = lambda a: np.full(1, a, np.float32)                                           # noqa: E731
+    at = lambda rh, t2=285.0: float(I.wet_bulb_zero(T, np.full_like(T, rh), f(1013.0), f(t2), f(t2 - (100 - rh) / 5))[0])      # noqa: E731
+    assert at(99.0) == pytest.approx(1820, abs=60)                                    # full air: nothing left to evaporate
+    assert 350 < at(99.0) - at(50.0) < 900                                            # half full: some 3 C colder when wet
+    assert I.wet_bulb_zero(T - 20, np.full_like(T, 80), f(1013.0), f(265.0), f(263.0))[0] == 0
+    assert np.isnan(I.wet_bulb_zero(T * np.nan, T, f(1013.0), f(285.0), f(280.0))[0])
+
+
 def test_columns_without_air_stay_empty():
     from nova.europe import ingredients as I
     n = np.full((len(I.LEV), 2), np.nan, np.float32)
@@ -212,6 +226,7 @@ def test_the_days_of_a_run_are_put_together(tmp_path, monkeypatch):
     from nova.europe import run as R
     monkeypatch.setattr(store, 'DATA', tmp_path)
     init = datetime(2026, 12, 22, 9, tzinfo=UTC)
+    monkeypatch.setattr(R.uk_run, '_runs', lambda: {})                               # no UK run to lay in
     d = tmp_path / 'europe' / 'europe-20261222T0900Z.partial'
     (d / 'frames').mkdir(parents=True)
     w = store.RunWriter.__new__(store.RunWriter)
@@ -227,9 +242,12 @@ def test_the_days_of_a_run_are_put_together(tmp_path, monkeypatch):
     day = m['days'][0]
     assert day['lead_min'] == [0, 180, 360, 540, 720] and day['dtypes']['ingredients'] == 'int8'
     at = lambda name: float(field(out, 'days', '2026-12-22', f'{name}.bin')[200, 200])                                 # noqa: E731
-    assert at('p_thunder') == pytest.approx(.4, abs=.002) and at('ml_cin') == pytest.approx(-60, abs=.5)
+    from nova import chance as CH
+    want = CH.together([np.float32(p) for p in (.1, .4, .2, .3, .05, .6)], (1.5, 3, 3, 3, 3, 1.5), m['chance']['day']['thunder'])      # midnight's hours are shared
+    assert .7 < want < .8 and at('p_thunder') == pytest.approx(float(want), abs=.002)     # at any time of the day, not its likeliest three hours
+    assert at('ml_cin') == pytest.approx(-60, abs=.5) and m['uk'] is None and m['chance']['km'] == 40
     assert at('precip_accum') == pytest.approx(3 * (1 + 2 + 0 + 4 + 1), abs=.05) and at('ingredients') == 7            # the time with the most of them
-    assert at('x_usual') == pytest.approx(20, abs=.5)
+    assert at('x_usual') == pytest.approx(float(want) / .02, abs=.5)
     assert field(out, 'frames', '180', 'p_initiation.bin')[0, 0] == pytest.approx(.3, abs=.002) and field(out, 'frames', '360', 'p_initiation.bin')[0, 0] == 0
     # the ground is kept once, and every time points to it
     assert (out / 'frames' / '0' / 'ground_height.bin').exists() and not (out / 'frames' / '180' / 'ground_height.bin').exists()
@@ -242,7 +260,7 @@ def test_the_maps_names_match_what_the_page_asks_for():
     import re
     from nova.europe import run as R
     js = (ROOT.parents[1] / 'src/components/tcm/europeLayers.js').read_text(encoding='utf-8')
-    asked = set(re.findall(r"'([a-z][a-z0-9_]+)'", js[js.index('EUROPE_LAYER_GROUPS'):js.index('/* names that differ')]))
+    asked = set(re.findall(r"'([a-z][a-z0-9_]+)'", js[js.index('EUROPE_LAYER_GROUPS'):js.index('export const INGREDIENTS')]))
     src = ''.join((ROOT / f).read_text(encoding='utf-8') for f in ('nova/europe/storm.py', 'nova/dangers.py'))
     made = {n for n in asked if re.search(rf"'{n}'", src)} | {'x_usual', 'precip_accum', 'p_initiation'}
     assert asked <= made, asked - made

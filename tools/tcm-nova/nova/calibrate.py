@@ -337,9 +337,9 @@ def observed_events(grid, vt, radius_cells, strikes, radar=True, window_min=90):
         return None
     if not radar and strikes is None:
         return None
-    r = max(1, int(radius_cells))
-    yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
-    return ndimage.binary_dilation(ev, structure=(xx * xx + yy * yy) <= r * r)
+    if not ev.any():
+        return ev
+    return ndimage.distance_transform_edt(~ev) <= max(1, int(radius_cells)) + 1e-6
 
 
 def local_strikes():

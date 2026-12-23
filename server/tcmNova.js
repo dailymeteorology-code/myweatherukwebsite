@@ -115,19 +115,29 @@ function scheduleLoop(product, nextFn) {
 
 /* ── data access ──────────────────────────────────────────────────────────── */
 
+/* A run's line in the list, kept for as long as its manifest stays the same: a manifest is some 300 kB, and the list of
+   runs to pick from holds a week of them. */
+const lines = new Map();
+function lineOf(product, id) {
+  const file = path.join(DATA, product, id, 'manifest.json');
+  let stamp;
+  try { const s = fs.statSync(file); stamp = `${s.mtimeMs}|${s.size}`; } catch { lines.delete(id); return null; }
+  if (lines.get(id)?.stamp === stamp) return lines.get(id).line;
+  const m = readJson(file);
+  const line = m && {
+    run_id: id, product, status: m.status, init_utc: m.init_utc, init_local: m.init_local,
+    horizon_h: m.horizon_h, resolution_m: m.resolution_m, frames: m.frames?.length || 0,
+    chance: !!m.chance?.day,                                  // its chances are for within 40 km, and a day's for the whole day
+  };
+  if (line) lines.set(id, { stamp, line });
+  return line;
+}
 function listRuns(product) {
-  const dir = path.join(DATA, product);
   let names = [];
-  try { names = fs.readdirSync(dir); } catch { return []; }
-  return names.filter((n) => SAFE_ID.test(n) && n.startsWith(product + '-'))
-    .sort().reverse()
-    .map((id) => {
-      const m = readJson(path.join(dir, id, 'manifest.json'));
-      return m && {
-        run_id: id, product, status: m.status, init_utc: m.init_utc, init_local: m.init_local,
-        horizon_h: m.horizon_h, resolution_m: m.resolution_m, frames: m.frames?.length || 0,
-      };
-    }).filter(Boolean);
+  try { names = fs.readdirSync(path.join(DATA, product)); } catch { return []; }
+  const ids = names.filter((n) => SAFE_ID.test(n) && n.startsWith(product + '-')).sort().reverse(), there = new Set(ids);
+  for (const id of lines.keys()) if (id.startsWith(product + '-') && !there.has(id)) lines.delete(id);
+  return ids.map((id) => lineOf(product, id)).filter(Boolean);
 }
 
 function manifest(product, id) {
@@ -202,7 +212,7 @@ function replaced(a, runDir) {
    fetching every missed hour oldest-first, so the newest run never arrived. Older copies on
    D: beyond LOCAL_KEEP are removed (they stay in the GitHub release while it keeps them). */
 const MIRROR_NEWEST = { main: 3, europe: 1, hyper: 1 };
-const LOCAL_KEEP = { main: 28, europe: 6, hyper: 12 };    // a week of Main Runs; a day and a half of Europe's (each some 270 MB); three hours of Hyper-Short, and besides (below) one run an hour of two days
+const LOCAL_KEEP = { main: 28, europe: 28, hyper: 12 };   // a week of Main Runs, of Europe's too (each some 270 MB): any of them can be picked on the page; three hours of Hyper-Short, and besides (below) one run an hour of two days
 const HYPER_HOURS = 48;
 let syncing = null;
 

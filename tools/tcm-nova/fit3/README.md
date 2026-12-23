@@ -14,7 +14,10 @@ the project's Python. Data goes to `D:/TCM-NOVA/winter` (`work/` for the joined 
    (how much of heavy radar rain is thundery).
 7. `ukv_2025_cold.py 0..4` (the UKV's lightning fading out in cold air, on 2025), `t500_rows.py`, `combine_autumn_cold.py` (the same on
    autumn 2026), `ship_combine.py`: writes the equation that ships (`nova/nova3_combine.json`).
-8. `any_hail_data.py`, `any_hail_fit.py`: the chance of hail of any size, from the UKV's hail against airport reports (METARs of 70
+8. `within40.py` (23 December 2026): the chance as it is now, lightning within 40 km in three hours by both networks: the equation, how sure it may
+   be at the top, the 10 km chance, the whole day's, and the strikes seen before a run. Its head says what it reads; it prints the
+   numbers of `nova/nova3_combine.json`. (`within.py`, `daypeak.py` and `daycurve.py` belong to the meaning before it.)
+9. `any_hail_data.py`, `any_hail_fit.py`: the chance of hail of any size, from the UKV's hail against airport reports (METARs of 70
    British and Irish airports, Iowa State University's archive, one CSV each in `D:/TCM-NOVA/winter/metar`).
 
 **Hyper-Short 3** (`HYPER3` names the folder of cases, `D:/TCM-NOVA/hyper3`): `hyper_cases.py`, `hyper_moments.py`, `hyper_weights.py`,

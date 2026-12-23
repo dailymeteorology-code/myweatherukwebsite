@@ -25,6 +25,11 @@ const seen = new Set();      // text nodes and elements changed, to put back (pr
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/* German writes its nouns with a capital even inside a sentence, its adjectives without: the first words that lose theirs */
+const DE_SMALL = /^(?:sehr|meist|überwiegend|teilweise|zeitweise|vereinzelt|sonnig|heiter|wolkig|klar|bewölkt|bedeckt|neblig|dicht|heiß|warm|mild|kühl|kalt|trocken|windig|gefrierend|gefühlt|leicht|schwach|gering|niedrig|mäßig|frisch|stark|kräftig|heftig|hoh|erhöht)(?:e[rsnm]?)?(?=[\s,.]|$)/i;
+/* a value that runs on into the sentence's next clause ("rain, clearing by 21:00") */
+const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gusting|staying|\d)/;
+
 /** A dictionary, ready to use: patterns as regular expressions, bucketed by their first word.
     code is the language: German keeps a capital where English had lower case (its nouns), and
     Chinese has no case. */
@@ -35,7 +40,13 @@ export function compile(raw, code) {
   for (const [src, out] of Object.entries(raw.patterns || {})) {
     const re = new RegExp(`^${src.split(/(\{\d+\})/).map((p) => (/^\{\d+\}$/.test(p) ? '(.*?)' : esc(p))).join('')}$`, 's');
     const order = [...src.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1]));
-    const entry = { re, out, order, fixed: src.replace(/\{\d+\}/g, '').length };
+    /* a phrase whose last value ends it ("Light {0}") is not for a whole sentence ("Light rain, clearing by 21:00."):
+       only a value after a stop or a colon may be one ("From TCM NOVA. {1}") */
+    const phrase = /\{\d+\}$/.test(src) && !/(^|[.!?:;·(–—]\s*)\{\d+\}$/.test(src);
+    const pieces = src.split(/\{\d+\}/);
+    /* its longest fixed piece: a text without it cannot match, and that is quick to see */
+    const must = pieces.reduce((a, b) => (b.length > a.length ? b : a), '');
+    const entry = { re, out, order, phrase, must, fixed: pieces.join('').length };
     const first = src.match(/^[^{\s]+/)?.[0];
     if (first) { if (!buckets.has(first)) buckets.set(first, []); buckets.get(first).push(entry); } else leading.push(entry);
   }
@@ -44,7 +55,9 @@ export function compile(raw, code) {
   for (const list of buckets.values()) list.sort(bySpecific);
   leading.sort(bySpecific);
   const wordRe = Object.keys(words).length ? new RegExp(`\\b(${Object.keys(words).sort((a, b) => b.length - a.length).map(esc).join('|')})\\b`, 'g') : null;
-  return { text, words, wordRe, buckets, leading, lowerFirst: !['de', 'zh'].includes(code), comma: code === 'zh' ? '，' : ', ', cache: new Map() };
+  return { text, words, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
+    /* Polish: midnight's ending after "until", "from" and "about" */
+    fix: code === 'pl' ? (s) => s.replace(/(^| )(do|od|około) północ(?!y)/g, '$1$2 północy') : null, cache: new Map() };
 }
 
 /* a lowercase English word that is not a unit or a time ("the", "next"; not "min" or "pm") */
@@ -56,7 +69,7 @@ function lowered(d, s) {
   if (!/^[a-z]/.test(s)) return null;
   const out = d.text.get(s.charAt(0).toUpperCase() + s.slice(1));
   if (out == null) return null;
-  return d.lowerFirst ? out.charAt(0).toLowerCase() + out.slice(1) : out;
+  return d.small?.test(out) ? out.charAt(0).toLowerCase() + out.slice(1) : out;
 }
 
 /* dates and times as the browser writes them: only names, numbers and punctuation */
@@ -86,15 +99,18 @@ export function translate(d, s) {
     if (out == null) {
       const first = core.match(/^[^\s]+/)?.[0];
       for (const e of [...(d.buckets.get(first) || []), ...d.leading]) {
-        const m = core.match(e.re);
+        const m = core.includes(e.must) && core.match(e.re);
         if (!m) continue;
         /* each value is translated too, when it is text ("{0} Risk" with "High"). A value running
            across a " · " or into the next sentence (those are for the splits below), or still
            holding English words, means the pattern is too loose for this text: the next is tried */
         const vals = e.order.map((_, k) => m[k + 1] ?? '');
+        if (e.phrase && /[.!?]$/.test(vals[vals.length - 1])) continue;
         const done = vals.map((v) => translate(d, v));
+        if (e.phrase && done[done.length - 1] != null && NEXT_CLAUSE.test(vals[vals.length - 1])) continue;
         if (vals.some((v, k) => v.includes(' · ') || /[.!?] [A-Z]/.test(v) || (done[k] == null && englishLeft(v)))) continue;
         out = e.out.replace(/\{(\d+)\}/g, (_, i) => { const k = e.order.indexOf(Number(i)); return done[k] ?? vals[k]; });
+        if (d.fix) out = d.fix(out);
         break;
       }
     }
@@ -111,7 +127,13 @@ export function translate(d, s) {
       const done = parts.map((p) => translate(d, p));
       if (done.some((t) => t != null)) out = parts.map((p, i) => done[i] ?? p).reduce((a, b) => a + (/[。！？]$/.test(a) ? '' : ' ') + b);
     }
-    /* a list joined with ", " ("peak CAPE around 501 J/kg, gusts near 63 mph"): only when every item has a translation */
+    /* one sentence without a translation of its own: its words without the full stop */
+    if (out == null && /[^.]\.$/.test(core)) {
+      const t = translate(d, core.slice(0, -1));
+      if (t != null) out = t + d.stop;
+    }
+    /* a list, or a sentence's clauses, joined with ", " ("peak CAPE around 501 J/kg, gusts near 63 mph", "Sunny spells, with
+       light rain from about 09:00, clearing by 14:00"): only when every one of them has a translation */
     if (out == null && core.includes(', ')) {
       const done = core.split(', ').map((p) => translate(d, p));
       if (done.every((t) => t != null)) out = done.join(d.comma);

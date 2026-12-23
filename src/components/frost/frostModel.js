@@ -46,8 +46,9 @@ export const PLACES = [
 ];
 
 /** The UK's days a run covers to their end, from today on, ten at most: { date, end (the lead at the day's end: the 24
-    hours to it are the day), leads (every time in the day), part (the run started during it) }. */
-export function runDays(run) {
+    hours to it are the day), leads (every time in the day), part (the run started during it) }. `all`: from the run's own
+    first day, for an earlier run that was picked. */
+export function runDays(run, all = false) {
   if (!run?.leads?.length) return [];
   const t0 = Date.parse(run.run), last = validOf(run, run.leads[run.leads.length - 1]), today = londonDay(Date.now()), out = [];
   let from = 0;                                                   // the lead the day before ended at
@@ -58,7 +59,7 @@ export function runDays(run) {
     out.push({ date: d, end, leads: run.leads.filter((L) => L > from && L <= end), part: londonMidnight(d) < t0 });
     from = end;
   }
-  return out.filter((d) => d.date >= today && d.leads.length).slice(0, 10);
+  return out.filter((d) => (all || d.date >= today) && d.leads.length).slice(0, 10);
 }
 
 /** The runs kept (the last 48 hours), newest first, read again every ten minutes while `on`. */

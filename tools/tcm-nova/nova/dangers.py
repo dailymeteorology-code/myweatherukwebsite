@@ -66,6 +66,13 @@ def any_hail(E, spec):
     return np.clip(ramp(-E['t500'], 18, 32) * 0.35 * ramp(3200 - E['fzl'], 0, 2200), 0, 1)
 
 
+def heavy_rain(p, wet, pw, rh_mid):
+    """The chance of 10 mm or more in three hours: the share of ensemble members that bring it (`wet`; a map this coarse smears the heart of a
+    shower out, so theirs is raised a little where storms are likely before it is counted), or the chance of a storm in air moist enough to
+    rain hard, whichever is more."""
+    return np.clip(np.maximum(np.nan_to_num(wet), p * ramp(pw, 28, 45) * ramp(rh_mid, 45, 75) * 0.6), 0, 1)
+
+
 def severe(o):
     """The chance of at least one of the dangers, large hail, damaging gusts or (three in ten of its environment) a tornado."""
     return 1 - (1 - o['p_hail']) * (1 - o['p_wind_damaging']) * (1 - 0.3 * o['p_tornado_env'])

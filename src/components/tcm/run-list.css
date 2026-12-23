@@ -1,0 +1,64 @@
+/* A model's runs to pick from (runList.jsx): in a panel under the run button on computers, in a sheet on phones. The greys are
+   made from the text's own colour, so the list sits on light and dark alike. */
+.rl { --rl-on: #0a84ff; display: flex; flex-direction: column; gap: 2px; }
+.rl-latest, .rl-time, .rl-more, .rl-button, .rl-past button { font-family: inherit; line-height: 1.2; cursor: pointer; }
+.rl-latest, .rl-time, .rl-more, .rl-button { color: inherit; }
+.rl-latest {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 6px 14px; border: 0; border-radius: 14px;
+  text-align: left; background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.rl-latest span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; }
+.rl-latest b { font-size: 0.95rem; font-weight: 750; }
+.rl-latest small { font-size: 0.82rem; opacity: 0.75; }
+.rl-latest svg { width: 17px; height: 17px; flex: none; }
+.rl .rl-latest.is-on { color: #fff; background: var(--rl-on); }
+.rl-latest.is-on small { opacity: 0.9; }
+.rl-day { display: grid; grid-template-columns: 5.9em 1fr; align-items: center; gap: 8px; padding: 7px 0 7px 4px; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.rl-day > b, .rl-day summary b { font-size: 0.86rem; font-weight: 700; }
+.rl-day.is-many { grid-template-columns: 1fr; gap: 6px; padding-bottom: 10px; }
+.rl-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px; }
+.rl-time {
+  min-width: 0; height: 36px; padding: 0; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 11px;
+  background: color-mix(in srgb, currentColor 4%, transparent); font-size: 0.84rem; font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.rl-time:hover { background: color-mix(in srgb, currentColor 11%, transparent); }
+.rl .rl-time.is-on { color: #fff; background: var(--rl-on); border-color: var(--rl-on); }
+.rl-day.is-folded { display: block; }
+.rl-day summary { display: flex; align-items: center; gap: 9px; min-height: 30px; padding-right: 6px; cursor: pointer; list-style: none; }
+.rl-day summary::-webkit-details-marker { display: none; }
+.rl-day summary small { font-size: 0.78rem; opacity: 0.65; }
+.rl-day summary svg { width: 16px; height: 16px; margin-left: auto; opacity: 0.55; transition: transform 0.2s; }
+.rl-day[open] summary svg { transform: rotate(180deg); }
+.rl-day.is-folded .rl-times { padding: 8px 0 6px; }
+.rl-more { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; margin-top: 8px; border: 0; border-radius: 13px; font-size: 0.88rem; font-weight: 700; background: color-mix(in srgb, currentColor 7%, transparent); }
+.rl-more svg, .rl-none svg { width: 15px; height: 15px; flex: none; }
+.rl-none { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 10px 0 4px; font-size: 0.82rem; opacity: 0.75; }
+.rl-foot { display: block; margin-top: 10px; text-align: center; font-size: 0.8rem; font-weight: 700; color: inherit; }
+
+/* the button in a computer's header, and the panel under it */
+.rl-box { position: relative; color: #0f172a; }
+.rl-button {
+  display: inline-flex; align-items: center; gap: 6px; height: 33px; padding: 0 10px 0 13px; border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 99px;
+  background: #f8fafc; font-size: 0.74rem; font-weight: 700; white-space: nowrap;
+}
+.rl-button svg { width: 14px; height: 14px; opacity: 0.6; transition: transform 0.2s; }
+.rl-button[aria-expanded='true'] svg { transform: rotate(180deg); }
+.rl-button.is-past { color: #3730a3; background: #eef2ff; border-color: #a5b4fc; }
+.rl-panel {
+  position: absolute; z-index: 60; top: calc(100% + 8px); right: 0; width: 380px; max-width: calc(100vw - 24px); max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 12px; border: 1px solid rgba(15, 23, 42, 0.12); border-radius: 16px; background: #fff; box-shadow: 0 18px 44px rgba(15, 23, 42, 0.2);
+}
+.rl-panel .rl { --rl-on: #0f172a; }
+/* the header's things wrap on a narrow page: the button may then be at its left */
+@media (max-width: 760px) { .rl-panel { right: auto; left: 0; } }
+
+/* an earlier run is on show */
+.rl-past {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 10px 10px 10px 14px; border: 1px solid #a5b4fc; border-radius: 14px;
+  color: #312e81; background: #eef2ff; font-size: 0.82rem; line-height: 1.45;
+}
+.rl-past > svg { width: 17px; height: 17px; flex: none; }
+.rl-past span { flex: 1; min-width: 0; }
+.rl-past button { flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 99px; color: #fff; background: #4338ca; font-size: 0.78rem; font-weight: 750; }
+@media (max-width: 560px) { .rl-past { flex-wrap: wrap; } .rl-past button { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .rl-day summary svg, .rl-button svg { transition: none; } }

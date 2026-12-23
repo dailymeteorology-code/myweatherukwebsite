@@ -17,10 +17,9 @@ from nova import lowcape as LC, nova3 as N3, thermo as th, ukv_flash as UF      
 from nova.config import CAL_ERA                                                       # noqa: E402
 
 SPEC = {'era': CAL_ERA, 'form': 'test', 'runs': 5, 'floors': {'20': 1e-3, '80': 3e-4}, 'sigmas_km': {'flash': [20, 80], 'hail': []},
-        'within_10km': {'lead_h': [0, 96], 'share': [1.0, 0.2]},
         'cold_air': {'t500': [-40, -25]},
-        'main': {'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.2, 'flash80warm': 0.4, 'nouk': 0.3, 'low*nouk': 0.1, 'lead': 1.0, 'v5': 0.1}},
-        'ukv': {'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.3, 'flash80warm': 0.4, 'nouk': 0.3}}}
+        'main': {'within_10km': {'a': -1.2, 'b': 1.2}, 'top': {'from': -1.5, 'slope': 0.6}, 'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.2, 'flash80warm': 0.4, 'nouk': 0.3, 'low*nouk': 0.1, 'lead': 1.0, 'v5': 0.1}},
+        'ukv': {'within_10km': {'lead_h': [0, 96], 'share': [1.0, 0.2]}, 'const': -6.0, 'coef': {'low': 0.8, 'low*cold': 0.5, 'flash20warm': 0.3, 'flash80warm': 0.4, 'nouk': 0.3}}}
 
 
 def column(t2, td2, t850, t700, t500, t300, rh=(95, 90, 85, 75, 65, 60, 50, 40, 40), skt=None, precip=1.0, ps=1005.0):
@@ -237,11 +236,39 @@ def test_shipped_equation_is_sane():
     assert s['era'] == CAL_ERA and s['main']['coef']['low'] > 0.3
     for part in ('main', 'ukv'):
         assert s[part]['coef']['flash20warm'] >= 0 and s[part]['coef']['flash80warm'] > 0 and s[part]['coef']['low*cold'] > 0
-    share = s['within_10km']['share']
-    assert all(0 < x <= 1 for x in share) and share == sorted(share, reverse=True)
+    share = s['ukv']['within_10km']['share']                                                   # Hyper-Short's surroundings keep the meaning they were fitted to
+    assert all(0 < x <= 1 for x in share) and share == sorted(share, reverse=True) and 'top' not in s['ukv']
+    p = np.linspace(0.001, 0.95, 60).astype(np.float32)
+    near = N3.lightning_10km(p, 24, s)
+    assert (np.diff(near) > 0).all() and (near < p).all() and near[0] < 0.2 * p[0] and near[-1] > 0.5 * p[-1]
+    assert s['target'] == {'km': 40, 'near_km': 10, 'minutes': 90}
     quiet = N3.signals(s, lead_h=24, low=np.full((1, 1), -11.0), v5=np.zeros((1, 1)), cape=np.zeros((1, 1)), flash={k: np.zeros((1, 1)) for k in s['sigmas_km']['flash']})
     busy = N3.signals(s, lead_h=24, low=np.full((1, 1), -2.5), v5=np.full((1, 1), 0.3), cape=np.full((1, 1), 500.0), flash={k: np.full((1, 1), 0.05) for k in s['sigmas_km']['flash']})
-    assert float(N3.thunder(quiet, s)[0, 0]) < 0.002 and float(N3.thunder(busy, s)[0, 0]) > 0.1
+    assert float(N3.thunder(quiet, s)[0, 0]) < 0.002 and 0.4 < float(N3.thunder(busy, s)[0, 0]) < 0.9
+
+
+def test_a_winter_shower_the_ukv_gives_no_lightning_still_shows_a_risk():
+    """22-23 December 2026: 315 strikes off western Scotland, no lightning at all in the UKV, and a map that peaked at 2 %."""
+    s = json.loads(N3.COMBINE_FILE.read_text())
+    none = {k: np.zeros((1, 1)) for k in s['sigmas_km']['flash']}
+    p = lambda low: float(N3.thunder(N3.signals(s, lead_h=9, low=N3.logit(np.full((1, 1), low)), v5=np.full((1, 1), 0.01), cape=np.full((1, 1), 130.0), flash=none, t500=np.full((1, 1), -24.0)), s)[0, 0])        # noqa: E731
+    assert p(0.002) < 0.02 < 0.05 < p(0.03) < p(0.1) and p(0.1) > 0.1
+
+
+def test_the_top_of_the_equation_is_held_back():
+    x = np.array([-3.0, -1.5, -0.5, 1.0])
+    assert N3.settle(x, None) is x and np.allclose(N3.settle(x, {'from': -1.5, 'slope': 0.6}), [-3.0, -1.5, -0.9, 0.0])
+
+
+def test_the_models_own_spread_makes_the_confidence(spec):
+    f0 = fields(low=0.05)
+    a = f0['p_lowcape']
+    apart, _ = N3.apply(f0, 12, shares(0.0), grid_stub(), each={'x': (a * 0 + 0.001, a * 0 + 0.01), 'y': (a * 0 + 0.3, a * 0 + 0.5)})
+    alike, _ = N3.apply(f0, 12, shares(0.0), grid_stub(), each={'x': (a, a), 'y': (a, a)})
+    assert float(alike['uncertainty'].max()) < 1e-6 and float(alike['confidence'].min()) == pytest.approx(1 - 0.003 * 12, abs=1e-5)
+    assert float(apart['uncertainty'].min()) > 0.02 and float(apart['confidence'].max()) < float(alike['confidence'].min())
+    lone, _ = N3.apply(dict(f0, confidence=a * 0 + 0.7), 12, shares(0.0), grid_stub())
+    assert 'uncertainty' not in lone and float(lone['confidence'].min()) == pytest.approx(0.7)
 
 
 def test_any_hail_follows_the_ukv_in_the_cold_months_only():
@@ -272,7 +299,7 @@ def _world(tmp, monkeypatch, shift, days=30):
             g = {'p_lowcape': low, 'p_thunder_uncal': (low * 3).clip(0, .9), 'mu_cape': np.full(n, 100.0), 't500': rng.uniform(-45, -10, n).astype(np.float32), 'ukv_flash_share': f20, 'ukv_flash_wide': None if f20 is None else f20 / 3}
             S = N3.signals(SPEC, lead_h=lead, low=N3.logit(low, 1e-6), v5=g['p_thunder_uncal'], cape=g['mu_cape'],
                            flash=None if f20 is None else {20: g['ukv_flash_share'], 80: g['ukv_flash_wide']}, t500=g['t500'])
-            truth = N3.expit(N3.equation(S, SPEC['main']) + shift)
+            truth = N3.expit(N3.settle(N3.equation(S, SPEC['main']) + shift, SPEC['main']['top']))
             rows.append(NL.sample(g.get, lead, rng.random(n) < truth, rng))
         NL.store((today - timedelta(days=d + 1)).isoformat(), rows)
     return NL
@@ -286,6 +313,7 @@ def test_learning_corrects_an_equation_that_forecasts_too_much(tmp_path, monkeyp
     x = {'low': 2.0, 'lead': 0.5, 'nouk': 0.0, 'cold': 0.0, 'flash20warm': 0.0, 'flash80warm': 0.0, 'v5': 2.0}
     at = lambda s: N3.equation({**x}, s['main'])                               # noqa: E731
     assert -1.4 < at(new) - at(SPEC) < -0.6 and new['ukv'] == SPEC['ukv']
+    assert new['main']['top'] == SPEC['main']['top'] and new['main']['within_10km'] == SPEC['main']['within_10km']
 
 
 def test_learning_leaves_a_good_equation_alone(tmp_path, monkeypatch):

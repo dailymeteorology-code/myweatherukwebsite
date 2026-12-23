@@ -56,16 +56,6 @@ export function HeaderBar({ icon: Icon, title, status, good, sub, children }) {
   );
 }
 
-/* the run on show: the latest one, or an older one picked from those kept. runs: [{ id, at }], newest first */
-export function RunPicker({ value, onChange, latestAt, runs }) {
-  return (
-    <select value={value || ''} onChange={(e) => onChange(e.target.value || null)} aria-label="Model run"
-      style={{ ...pill(T.soft, T.text), padding: '7px 10px', fontFamily: 'inherit', fontSize: '0.74rem', cursor: 'pointer' }}>
-      <option value="">{latestAt ? `Latest run: ${runWhen(latestAt)}` : 'Latest run'}</option>
-      {runs.map((r) => <option key={r.id} value={r.id}>{`Earlier run: ${runWhen(r.at)}`}</option>)}
-    </select>
-  );
-}
 /* "Latest run: 15:00 today", or which earlier run is on show */
 export const runLine = (at, latest) => `${latest ? 'Latest run' : 'Earlier run'}: ${runWhen(at)}`;
 
@@ -228,8 +218,11 @@ export function useAreaMap(onMap, area = AREAS.uk) {
   useEffect(() => {
     if (!map.current || on.current === area) return;
     on.current = area;
-    map.current.setMinZoom(area.minZoom);
-    map.current.fitBounds(area.view);
+    /* at once, and the closer limit last: set first, it starts a zoom of its own, and Leaflet drops a view asked for meanwhile */
+    const m = map.current;
+    m.setMinZoom(Math.min(m.getMinZoom(), area.minZoom));
+    m.fitBounds(area.view, { animate: false });
+    m.setMinZoom(area.minZoom);
   }, [area]);
   return [el, map];
 }

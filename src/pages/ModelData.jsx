@@ -2727,11 +2727,11 @@ export default function ModelData() {
     if (ovErr) return ovErr;
     if (ov.src === 'outlook') return !ovOutlooks ? 'Loading your saved outlooks…' : ovOutlooks.length ? `${outlookShown?.length || 0} area${outlookShown?.length === 1 ? '' : 's'}, drawn as saved` : 'No outlook saved in the Graphic Studio yet.';
     if (!ovRun) return 'Loading the run…';
-    if (ov.span === 'custom') return !('custom' in ovAreas) ? 'Working out the span…' : ovAreas.custom ? `Peak over the span: ${Math.round(ovAreas.custom.peak * 100)}%` : null;
+    if (ov.span === 'custom') return !('custom' in ovAreas) ? 'Working out the span…' : ovAreas.custom ? `Up to ${Math.round(ovAreas.custom.peak * 100)}% in those hours.` : null;
     if (!shownDay) return null;
     if (!ovDays.has(shownDay)) return `${dayLabel(shownDay)} is outside this run.`;
     const a = ovAreas[shownDay];
-    return a === undefined ? `Working out ${dayLabel(shownDay)}…` : a ? `${dayLabel(shownDay)}: peak ${Math.round(a.peak * 100)}%` : `Nothing for ${dayLabel(shownDay)}.`;
+    return a === undefined ? `Working out ${dayLabel(shownDay)}…` : a ? `${dayLabel(shownDay)}: up to ${Math.round(a.peak * 100)}%` : `Nothing for ${dayLabel(shownDay)}.`;
   })();
   /* a span starts as the day on show */
   const pickSpan = (v) => setOv((o) => {

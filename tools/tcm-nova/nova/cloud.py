@@ -283,14 +283,14 @@ def fetch_state(light=False):
 def _keep_pair(info):
     """What goes back into pairs.tar.gz (9 Dec 2026: it had grown to 1 GB, which the nightly job downloaded and
     held in memory every night): the lightning-only live pairs of the last 70 days (`l1`: Hyper-Short), NOVA 3's
-    samples of the last 100 (`n3`: the Main Run, nova3_learn.py) and the hindcast caches. The older live pairs
+    samples of the last 100 (`n4`: the Main Run, nova3_learn.py) and the hindcast caches. The older live pairs
     counted radar cores as thunder; nothing reads them."""
     import re
     name = info.name.rsplit('/', 1)[-1]
     m = re.match(r'^(main|hyper)-(\d{4}-\d{2}-\d{2})(\.[a-z0-9]+)?\.npz$', name)
     if not m:
         return info                                          # the directory itself, hindcast caches
-    keep_days = {'.l1': 70, '.n3': 100}.get(m.group(3))
+    keep_days = {'.l1': 70, '.n4': 100}.get(m.group(3))
     if not keep_days:
         return None
     cut = (datetime.now(timezone.utc) - timedelta(days=keep_days)).date().isoformat()

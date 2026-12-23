@@ -2,11 +2,12 @@
    (server/novaPoint.js): its Hyper-Short nowcast for the next few hours, then its Main Run.
 
    A bar per hour for the next two days, coloured by NOVA's risk bands (Low, Marginal, Slight,
-   Enhanced, Moderate, High: the TCM NOVA page's TSTM to HIGH), the riskiest hour of each day
-   after that, and the source said plainly: NOVA's, not the Met Office's. */
+   Enhanced, Moderate, High: the TCM NOVA page's TSTM to HIGH), then each day's chance, and the
+   source said plainly: NOVA's, not the Met Office's. A bar is the chance of lightning within 25
+   miles in the three hours round its time, a day's that at any time of it, as on the TCM page. */
 import React, { useRef, useState } from 'react';
 import { CloudLightning, Zap } from 'lucide-react';
-import { THUNDER_LEVELS, thunderRisk, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
+import { THUNDER_LEVELS, thunderOver, thunderRisk, riskOfThunder, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
 
 const runHour = (iso) => (iso ? `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z` : '');
 const pct = (p) => (p < 1 ? '<1%' : `${Math.round(p)}%`);
@@ -16,23 +17,24 @@ const when = (t) => {
   return label === 'Today' ? hhmm(t) : `${hhmm(t)} ${label === 'Tomorrow' ? 'tomorrow' : label}`;
 };
 
-/** One sentence for the next 24 hours. */
-function headline(hs) {
+/** One sentence for the next 24 hours. k: the server's `nova.day` (thunderOver). */
+function headline(hs, k) {
   const next = hs.filter((h) => h.t <= Date.now() + 24 * 3600e3);
   if (!next.length) return '';
-  const peak = next.reduce((a, b) => (b.p > a.p ? b : a));
-  const lv = thunderRisk(peak.p);
+  const peak = thunderOver(next, k), lv = thunderRisk(peak.p);
   if (!lv) return 'No thunderstorms expected in the next 24 hours.';
-  const on = next.filter((h) => h.p >= 2);
-  const from = on[0], to = on[on.length - 1];
-  /* the day said once: "from about 10:00 to 14:00 tomorrow, highest around 12:00 at 6%" */
+  /* the spell round the likeliest hour: a small risk hours before or after it, with a gap between, is not part of it */
+  const i = next.findIndex((h) => h.t === peak.t);
+  let a = i, b = i;
+  while (a > 0 && thunderRisk(next[a - 1].p)) a--;
+  while (b < next.length - 1 && thunderRisk(next[b + 1].p)) b++;
+  const from = next[a], to = next[b];
+  /* "A slight risk of thunderstorms (16%) from about 10:00 to 14:00 tomorrow, mainly around 12:00.": the day said once */
   const sameDay = ukDay(from.t) === ukDay(to.t);
   const span = from.t === to.t ? `around ${when(peak.t)}`
     : sameDay ? `from about ${hhmm(from.t)} to ${when(to.t)}` : `from about ${when(from.t)} to ${when(to.t)}`;
   const peakAt = sameDay ? hhmm(peak.t) : when(peak.t);
-  return lv.key === 'TSTM'
-    ? `A low risk of a thunderstorm ${span}, at most ${pct(peak.p)}.`
-    : `A ${lv.word.toLowerCase()} risk of thunderstorms ${span}${from.t === to.t ? '' : `, highest around ${peakAt}`} at ${pct(peak.p)}.`;
+  return `${riskOfThunder(lv)} (${pct(peak.p)}) ${span}${from.t === to.t || lv.key === 'TSTM' ? '' : `, mainly around ${peakAt}`}.`;
 }
 
 export default function LocationThunder({ model }) {
@@ -74,9 +76,9 @@ export default function LocationThunder({ model }) {
         <CloudLightning />Thunderstorm risk
         <span className="lw-nova-badge" title="MyWeatherUK's own thunderstorm model"><Zap size={11} strokeWidth={2.6} />TCM NOVA</span>
       </div>
-      <p className="lw-summary lw-psum">{headline(hs)}</p>
+      <p className="lw-summary lw-psum">{headline(hs, nova.day)}</p>
       <div className="lw-pchart lw-tchart" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHover(null)}
-        role="img" aria-label={`Thunderstorm risk each hour for the next ${hs.length} hours, from TCM NOVA. ${headline(hs)}`}>
+        role="img" aria-label={`Thunderstorm risk each hour for the next ${hs.length} hours, from TCM NOVA. ${headline(hs, nova.day)}`}>
         {guides.map((l) => (
           <React.Fragment key={l.key}>
             <i className="lw-pguide" style={{ bottom: `${(l.min / top) * 100}%`, borderTopColor: `${l.colour}66` }} />
@@ -103,11 +105,11 @@ export default function LocationThunder({ model }) {
         ) : null))}
       </div>
       <p className="lw-pnote">
-        {hh ? <><b>{when(hh.t)}</b> · {pct(hh.p)} chance of a thunderstorm within about {hh.nb} km{hlv ? ` · ${hlv.word} risk` : ''} · {hh.src === 'hyper' ? 'Hyper-Short nowcast' : hh.src === 'blend' ? 'nowcast handing over to the Main Run' : 'Main Run'}</>
-          : '\u00a0'}
+        {hh ? <><b>{when(hh.t)}</b> · {pct(hh.p)} chance of lightning within 25 miles{hlv ? ` · ${hlv.word} risk` : ''} · {hh.src === 'hyper' ? 'Hyper-Short nowcast' : hh.src === 'blend' ? 'nowcast handing over to the Main Run' : 'Main Run'}</>
+          : 'The chance of lightning within 25 miles, in the three hours round each time.'}
       </p>
       {byDay.length > 1 && (
-        <div className="lw-tdays" aria-label="The riskiest hour of each day">
+        <div className="lw-tdays" aria-label="The chance of lightning within 25 miles, each day">
           {byDay.map((d) => {
             const lv = thunderRisk(d.thunderPeak.p);
             return (

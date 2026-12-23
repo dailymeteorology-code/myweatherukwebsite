@@ -7,11 +7,11 @@
    So an hour takes the Hyper-Short up to 4 h ahead, the Main Run from 7 h, and a blend between,
    moving from one to the other. A Main Run hour between two frames lies on the line between them.
 
-   p_thunder is the chance of lightning near the place. In the Main Run: within 10 km, plus 0.35 km
-   an hour of lead (the placement error grows), and an hour and a half either side of the frame's
-   time. In the Hyper-Short: within 15 km and half an hour either side, so an hour takes three of
-   its frames, those of the hour before, the hour itself and the hour after, to say the same thing
-   (`threeHours`). The value here is the mean of the 3 x 3 cells round the place.
+   The chance here is that of lightning within 40 km (25 miles) of the place in the three hours round
+   the hour, as on the TCM page (23 Dec 2026). A run whose manifest has `chance` says just that, and
+   the value is the mean of the 3 x 3 cells round the place. The Hyper-Short speaks of 15 km and half
+   an hour either side, so an hour takes the ground within 40 km in three of its frames, those of the
+   hour before, the hour itself and the hour after (`threeHours`).
 
    This reads NOVA's files directly, so /api/nova stays admin-only. Fields are zlib-compressed
    float16 on the British National Grid (lower-left corner at x0, y0; row 0 = south). */
@@ -25,6 +25,8 @@ const DATA = process.env.NOVA_DATA || (fs.existsSync('D:/') ? 'D:/TCM-NOVA/data'
 const HOUR = 3600e3;
 const HYPER_ONLY_H = 4, MAIN_ONLY_H = 7;                // the hand-over, hours after the Hyper-Short's start
 const HYPER_STALE_H = 3, MAIN_STALE_H = 18;              // older runs than this are left out
+const KM = 40;                                           // lightning within this of the place
+const DAY = { a: -0.18, b: 1.087 };                      // from hours to a day: a Main Run's `chance.day.thunder`, where it has none
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
 /* ── British National Grid (Airy 1830 transverse Mercator; WGS84 taken as OSGB36, ~100 m out,
@@ -99,24 +101,42 @@ function at(buf, g, i, j) {
   return n ? s / n : null;
 }
 
-/* one product's p_thunder at the place, frame by frame: [{ t, p, nb }] */
+/* the mean of -log(1 - chance) over the ground within KM of (i, j), a cell every 9 km or so, NaN left out */
+function rateAround(buf, g, i, j) {
+  if (!buf) return null;
+  const step = Math.max(1, Math.round(9000 / g.dx_m)), r = Math.floor((KM * 1000) / g.dx_m / step);
+  let s = 0, n = 0;
+  for (let b = -r; b <= r; b++) {
+    for (let a = -r; a <= r; a++) {
+      const x = i + a * step, y = j + b * step;
+      if (Math.hypot(a, b) * step * g.dx_m > KM * 1000 || x < 0 || y < 0 || x >= g.nx || y >= g.ny) continue;
+      const v = f16(buf.readUInt16LE((y * g.nx + x) * 2));
+      if (v === v) { s -= Math.log1p(-Math.min(0.999, Math.max(0, v))); n++; }
+    }
+  }
+  return n ? s / n : null;
+}
+
+/* one product's chance at the place, frame by frame: [{ t, p, nb }], or [{ t, rate }] for threeHours */
 function series(run, lat, lon) {
-  const g = run.m.grid;
+  const g = run.m.grid, product = run.m.product || (run.id.startsWith('hyper') ? 'hyper' : 'main'), wide = product === 'hyper' && !run.m.chance;
   const [E, N] = toBNG(lat, lon);
   const i = Math.floor((E - g.x0) / g.dx_m), j = Math.floor((N - g.y0) / g.dx_m);
   if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return null;
   const out = [];
   for (const f of run.m.frames) {
-    const p = at(field(run.m.product || (run.id.startsWith('hyper') ? 'hyper' : 'main'), run, f.lead_min, 'p_thunder'), g, i, j);
-    if (p == null) continue;
-    out.push({ t: Date.parse(f.valid), p, nb: f.neighbourhood_km ?? 10 + 0.35 * (f.lead_h ?? f.lead_min / 60) });
+    const buf = field(product, run, f.lead_min, 'p_thunder'), v = wide ? rateAround(buf, g, i, j) : at(buf, g, i, j);
+    if (v == null) continue;
+    out.push(wide ? { t: Date.parse(f.valid), rate: v } : { t: Date.parse(f.valid), p: v, nb: run.m.chance ? KM : f.neighbourhood_km ?? 10 + 0.35 * (f.lead_h ?? f.lead_min / 60) });
   }
   return out.length ? out : null;
 }
 
-/** The Hyper-Short's chance over the hour and a half either side of `t`: of lightning in at least one of three one-hour
-    windows. Lightning in one makes it likelier in the next, so they do not count in full: with 0.74 of each, the chance has
-    the ratio to a single hour that was counted on the strikes of autumn 2026. Exported for tests. */
+/** The Hyper-Short's chance made that of lightning within 40 km in the three hours round `t`, from what it says of the ground
+    there in the hour before, at and after. The ground within 40 km of lightning in three hours is 8.7 times that within
+    15 km in one, and the Met Office's strikes, which its chances were fitted to, are 1.6 times too few: both counted on the
+    55,664 strikes of the two networks from 18 October to 23 December 2026. Exported for tests. */
+const WIDER = 8.7 * 1.6;
 export function threeHours(frames, t) {
   const near = (at) => {
     const f = frames.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a));
@@ -124,13 +144,15 @@ export function threeHours(frames, t) {
   };
   const mid = near(t);
   if (!mid) return null;
+  if (mid.p != null) return { t, p: mid.p, nb: mid.nb };          // a run that says it itself
   const all = [...new Set([near(t - HOUR), mid, near(t + HOUR)].filter(Boolean))];
-  return { t, p: 1 - all.reduce((q, f) => q * (1 - Math.min(1, Math.max(0, f.p))) ** (all.length > 1 ? 0.74 : 1), 1), nb: mid.nb };
+  return { t, p: -Math.expm1((-WIDER * all.reduce((s, f) => s + f.rate, 0)) / all.length), nb: KM };
 }
 
 const pointCache = new Map();
 /** The thunderstorm risk at a place for every hour from the start of this hour to the end of
-    the Main Run: { times, p (0-100), src ('hyper' | 'blend' | 'main'), nb_km, runs } or null. */
+    the Main Run: { times, p (0-100), src ('hyper' | 'blend' | 'main'), nb_km, day (how a span's hours make one
+    chance: src/lib/ukvLocation.js thunderOver), runs } or null. */
 export function novaThunderAt(lat, lon) {
   const now = Date.now();
   let hyper = latest('hyper'), main = latest('main');
@@ -159,13 +181,16 @@ export function novaThunderAt(lat, lon) {
     const wh = !h ? 0 : !m ? 1 : lead <= HYPER_ONLY_H ? 1 : lead >= MAIN_ONLY_H ? 0 : (MAIN_ONLY_H - lead) / (MAIN_ONLY_H - HYPER_ONLY_H);
     if (!h && !m) continue;
     const p = wh * (h?.p ?? 0) + (1 - wh) * (m?.p ?? 0);
+    /* a Hyper-Short whose chance is only converted (threeHours) says too little of storms that are yet to form: on 22 and 23
+       December 2026 some three times too little. Until its runs say what their chance means, it never takes the Main Run's down. */
+    const own = wh > 0 && m && !hyper.m.chance && m.p > p;
     out.times.push(t);
-    out.p.push(Math.round(Math.min(1, Math.max(0, p)) * 1000) / 10);
-    out.src.push(wh === 1 ? 'hyper' : wh === 0 ? 'main' : 'blend');
-    out.nb_km.push(Math.round(wh * (h?.nb ?? 0) + (1 - wh) * (m?.nb ?? 0)));
+    out.p.push(Math.round(Math.min(1, Math.max(0, own ? m.p : p)) * 1000) / 10);
+    out.src.push(own || wh === 0 ? 'main' : wh === 1 ? 'hyper' : 'blend');
+    out.nb_km.push(Math.round(own ? m.nb : wh * (h?.nb ?? 0) + (1 - wh) * (m?.nb ?? 0)));
   }
   const res = out.times.length ? {
-    ...out,
+    ...out, day: main?.m.chance?.day?.thunder || DAY,
     runs: {
       hyper: hyper && H ? { run: hyper.m.init_utc, engine: hyper.m.engine_version } : null,
       main: main && M ? { run: main.m.init_utc, engine: main.m.engine_version } : null,

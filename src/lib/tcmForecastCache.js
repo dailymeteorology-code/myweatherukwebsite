@@ -19,6 +19,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { base44 } from '@/api/base44Client';
+import { novaFetch } from '@/lib/novaRuns';
 
 const CACHE_PREFIX  = 'tcm_forecast_v4';
 const LATEST_PREFIX = 'tcm_forecast_v4_latest';
@@ -300,27 +301,13 @@ export async function saveTCMRunToDB(region, run, payload) {
   return { ok: true, keys, points: payload.grid.length };
 }
 
-/** List all admin-saved model runs for a region, newest first. */
+/** A region's model runs, newest first, without their maps: a run is some 440 kB and reading the rows themselves to list them
+    was 55 MB (23 Dec 2026, server/tcmV3.js). `ids`: every copy kept of it (under its hour, and as a snapshot). */
 export async function listRunsFromDB(region) {
   try {
-    const rows = await base44.entities.RiskGridCache.list('-generated_at', 200);
-    if (!Array.isArray(rows)) return [];
-    const all = rows.filter(r =>
-      r.cache_key?.startsWith(`tcm_${region}_`) &&
-      !r.cache_key.endsWith('_latest') &&
-      !r.cache_key.startsWith('tcm_drawn_'));
-    // Prefer the immutable archive snapshots (each run once, incl. overridden).
-    const archived = all.filter(r => r.cache_key.startsWith(`tcm_${region}_archive_`));
-    const source = archived.length ? archived : all.filter(r => !r.cache_key.startsWith(`tcm_${region}_archive_`));
-    return source.map(r => ({
-      id: r.id,
-      cacheKey: r.cache_key,
-      runISO: r.grid_data?.run || null,
-      generatedAt: r.generated_at,
-      points: r.diagnostics?.points || r.grid_data?.grid?.length || 0,
-      source: r.grid_data?.source || 'open-meteo',
-      modelRun: r.model_run || r.cache_key,
-    }));
+    const r = await novaFetch(`/api/tcm-v3/runs?region=${region}`);
+    if (!r.ok) return [];
+    return ((await r.json()).runs || []).map((x) => ({ id: x.id, ids: x.ids, cacheKey: x.key, runISO: x.run, generatedAt: x.made, points: x.points, source: x.source || 'open-meteo' }));
   } catch { return []; }
 }
 
@@ -423,19 +410,17 @@ export async function saveAdminDrawnOutlook(region, isoDate, drawnData) {
 export async function listAdminDrawnOutlooks(region) {
   const lsCached = _loadDrawnFromLS(region);
   try {
-    const rows = await base44.entities.RiskGridCache.list('-generated_at', 200);
-    if (Array.isArray(rows)) {
-      const dbRows = rows
-        .filter(r => r.cache_key?.startsWith(`tcm_drawn_${region}_`) && !r.cache_key.endsWith('_latest'))
-        .map(r => ({
-          id: r.id, cacheKey: r.cache_key,
-          isoDate: r.grid_data?.isoDate || r.cache_key.split('_')[3],
-          generatedAt: r.generated_at,
-          shapes: r.grid_data?.shapes || [], label: r.grid_data?.label || '',
-          createdAt: r.grid_data?.createdAt || 0,
-          forecastType: r.grid_data?.forecastType || 'initial',
-          data: r.grid_data,
-        }));
+    const got = await novaFetch(`/api/tcm-v3/drawn?region=${region}`);        // these rows alone, without the model runs' (server/tcmV3.js)
+    if (got.ok) {
+      const dbRows = (await got.json()).map(r => ({
+        id: r.id, cacheKey: r.cache_key,
+        isoDate: r.grid_data?.isoDate || r.cache_key.split('_')[3],
+        generatedAt: r.generated_at,
+        shapes: r.grid_data?.shapes || [], label: r.grid_data?.label || '',
+        createdAt: r.grid_data?.createdAt || 0,
+        forecastType: r.grid_data?.forecastType || 'initial',
+        data: r.grid_data,
+      }));
       _saveDrawnToLS(region, dbRows);
       return dbRows;
     }

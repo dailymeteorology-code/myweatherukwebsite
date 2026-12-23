@@ -36,8 +36,9 @@ The V5 chain still runs for every model (organisation, hail, wind, the environme
    from a fit on every day of 2025 and are adjusted on 93 Main Runs of autumn 2026 against the Met Office network. Its
    answer is already a checked probability, so no calibration curve follows it.
 
-`p_lightning` is now the chance of lightning **within 10 km** (`p_thunder` is within 10 km + 0.35 km an hour ahead); the
-factor between them is measured. V5's hazards keep their "given a storm" part and are nested under the new chance.
+`p_thunder` is the chance of lightning **within 40 km (25 miles)** in the three hours round a map's time, `p_lightning` the chance
+**within 10 km** (since engine 3.2; see "25 miles, both networks" below. To 3.1, `p_thunder` meant 10 km + 0.35 km an hour ahead).
+V5's hazards keep their "given a storm" part and are nested under the new chance.
 V5's own probability is kept as `p_thunder_uncal`.
 
 Two more layers for the cold season: `p_hail_any`, the chance of hail of any size at a place, from the UKV's own hail and checked
@@ -51,7 +52,50 @@ V5 gave hail of 2 cm to a third and more of the showers of a cold December day; 
 **Hyper-Short** gets the same for its UKV half from the latest UKV run alone (the index on the UKV's own profile, that
 run's lightning). Since engine 3 (`docs/HYPER_SHORT.md`) its own equations, fitted to radar and strikes, lead for the first hours.
 
+## 25 miles, both networks (engine 3.2, 23 December 2026)
+
+The user: "fix the UK model as it showing little to no risk ever tho there is a lot of lightning strikes." They were right: of the 525
+strikes in the forecast area on 14 stormy days of December, 2 % fell inside any risk area. Three things were wrong.
+
+* **The meaning.** A map spoke of 10 km round a place three hours ahead and of 44 km four days ahead, and a day's map showed only its
+  likeliest three hours. The risk levels (2, 5, 15, 30, 45 and 60 %) were made for lightning within 25 miles at any time of the day.
+* **The strikes.** The equation was fitted to the Met Office network alone, which misses more than a quarter of the ground the two
+  networks find together.
+* **A "no" that was none.** The UKV made no lightning at all in the cold showers of 22 and 23 December, and the equation believed it.
+
+Now (`nova/chance.py`, `nova/seen.py`, fitted by `fit3/within40.py`):
+
+1. **One yardstick at every hour ahead**: within 40 km in three hours, and from it the chance within 10 km.
+2. **A day is a day**: the chance at any time of it, from its hours: 1 - exp(-exp(a) rate^b), rate the sum of -log(1 - p).
+3. **Both networks** in the fit, the nightly learning and the verification; and the CAPE beside the index.
+4. **The strikes already seen**: those of the three hours before a run, carried on with the wind, speak in its first two maps.
+
+Each week judged by numbers that have not seen it (93 runs, 19 October to 21 December 2026):
+
+| | said/came | AUC | log skill | the equation before |
+|---|---|---|---|---|
+| within 40 km in three hours | 1.04 | .877 | .258 | .152 |
+| within 10 km in three hours | 1.00 | .928 | .292 | |
+| within 40 km in the day (221 days of runs) | .98 | .846 | .235 | .180, its likeliest three hours |
+| the run's own time, with the strikes seen | .89 | .958 | .649 | .354, without them |
+| three hours on, with the strikes seen | .96 | .898 | .337 | .302, without them |
+
+| It said, three hours | 3.1 % | 6.9 % | 12 % | 17 % | 24 % | 34 % | 44 % | 55 % | 66 % |
+|---|---|---|---|---|---|---|---|---|---|
+| Lightning came | 3.0 % | 7.6 % | 13 % | 18 % | 25 % | 38 % | 49 % | 53 % | 66 % |
+
+The highest chance the last run before each day would have shown: 94 % on 22 October, 98 % on 17 and 18 November, 49 % on 15 December,
+74 % on 19 December. On the weakest days it is still low: 5 % on 14 December, 2 to 4 % on 3 to 5 December. On quiet days the
+middle one is 3.5 %.
+
+**Runs made before this keep the numbers they were published with.** A manifest with a `chance` block has the new meaning; the
+site's pages say so of a run without one.
+
+**Hyper-Short's surroundings** (`ukv` in nova3_combine.json) keep the earlier meaning, which its own numbers are fitted to.
+
 ## The tests
+
+(Of the index, and of the equation as it was on 22 December; the equation of today is in the section above.)
 
 **The index**, each season scored by networks that never saw it (1.26 million cell-days, 15,322 with lightning). AUC is
 how well it ranks places (1 is perfect, 0.5 is chance); log skill is the share of the uncertainty it removes.
@@ -100,7 +144,9 @@ cold-air weighting was added, which changed little there: it was not cold enough
 * The equation was fitted with the index from GFS alone (the other models' past profiles were too big to fetch for every
   run); live it is pooled over up to seven models, which the check above says is better, not worse. The nightly refit
   settles any difference as live days build up.
-* Its record of the Met Office network is one autumn and early winter. Spring and summer rest on the 2025 fit (WWLLN).
+* Its record of the two networks is one autumn and early winter. Spring and summer rest on the 2025 fit (WWLLN).
+* A storm the models do not see stays unseen until it strikes: some 300 strikes came round midnight on 23 December where the run of the
+  evening before said 2 %.
 * Large hail, wind and tornado shares follow published studies and are not checked against reports: none are open. The any-size hail chance is
   checked for November to March (AUC 0.919, 234 reports at 43 airports) and has no summer version: 32 reports were too few,
   and showed no skill.
@@ -108,12 +154,14 @@ cold-air weighting was added, which changed little there: it was not cold enough
 ## How it keeps learning
 
 Every night `learn.py` stores a sample of the day's cells, what the equation read there and whether lightning came
-(`nova/nova3_learn.py`, `main-<day>.n3.npz`, 100 days kept), and refits the equation on the last 90 days, pulled towards
-the shipped numbers. The new numbers are used only if they do better on the newest third of the days.
+(`nova/nova3_learn.py`, `main-<day>.n4.npz`, 100 days kept; lightning within 40 km, both networks; a day on which one of them was
+silent for long is left out), and refits the equation on the last 90 days, pulled towards the shipped numbers. The new numbers are
+used only if they do better on the newest third of the days.
 
 ## Changing it
 
 Bump `MAIN_ENGINE` in `route_ci.py` (and `UKV_ENV_ENGINE` for Hyper-Short's half): the current cycle is then made again
-under the same run id, so it shows as the latest run, not the next one. If the equation's meaning changes, change
-`config.CAL_ERA` too and give `server/tcmOutlook.js` a day curve for it. The scripts that made the training data and the
-fits are kept in `fit3/`.
+under the same run id, so it shows as the latest run, not the next one. If the chance's meaning changes, change `nova/chance.py`:
+it is written into every manifest (`chance`), and the server and the pages read it from there (`server/tcmOutlook.js`,
+`server/novaPoint.js`, `src/lib/novaChance.js`). The learning files need a new `TAG` then (`nova3_learn.py`). The scripts that made
+the training data and the fits are kept in `fit3/`.

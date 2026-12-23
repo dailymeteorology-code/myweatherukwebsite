@@ -621,7 +621,7 @@ function UkvDayDetail({ d, warnings, onWarning }) {
         {d.pRain != null && d.pRain >= 20 && <span className="lw-day-fact"><Umbrella size={13} />{d.pRain}% chance of rain</span>}
         {tr && (
           <span className="lw-day-fact" title="TCM NOVA, MyWeatherUK's thunderstorm model" style={{ boxShadow: `inset 0 0 0 1.5px ${tr.colour}` }}>
-            <Zap size={13} />{tr.word} thunderstorm risk · {Math.round(d.thunderPeak.p)}% around {hhmm(d.thunderPeak.t)} · TCM NOVA
+            <Zap size={13} />{`${tr.word} thunderstorm risk (${Math.round(d.thunderPeak.p)}%), mainly around ${hhmm(d.thunderPeak.t)} · TCM NOVA`}
           </span>
         )}
         {d.sun?.rise && <span className="lw-day-fact"><Sunrise size={13} />{hhmm(d.sun.rise)}</span>}

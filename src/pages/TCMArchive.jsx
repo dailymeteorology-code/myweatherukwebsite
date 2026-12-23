@@ -1,9 +1,9 @@
-/* TCM Archive: every TCM NOVA run once it is a day old (the TCM page shows the last 24 hours).
+/* TCM Archive: every TCM NOVA run once it is a day old (the TCM page has the newer ones, and opens these too).
 
-   The Main Run (2 km, four a day, four days ahead) and the first Hyper-Short of each hour (1.5 km, 24 hours
-   ahead) are kept for good by server/tcmArchive, hazards only. Pick a day on the calendar (its
-   colour is how the day-ahead Main Run saw it), then a run, then play it through, a frame at a time
-   or a whole day at once, with the lightning that was recorded at the time on top.
+   The Main Run (2 km, four a day, four days ahead), Europe's (10 km, since 22 December 2026) and the first
+   Hyper-Short of each hour (1.5 km, 24 hours ahead) are kept by server/tcmArchive, their main maps only. Pick a
+   day on the calendar (its colour is how the day-ahead Main Run saw it), then a run, then play it through, a
+   frame at a time or a whole day at once, with the lightning that was recorded at the time on top.
 
    Open to everyone, while the TCM NOVA page itself stays admin-only. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -13,12 +13,15 @@ import { useTheme } from '@/components/ThemeContext';
 import VfPage, { Stat } from '@/components/verification/VfPage';
 import VfMap from '@/components/verification/VfMap';
 import {
-  archiveJson, fetchField, renderField, valueAt, FIELDS, LEVELS, levelOf, levelColour, valueText, fetchStrikes,
+  archiveJson, fetchField, renderField, valueAt, boundsOf, fieldOf, FIELDS, LEVELS, levelOf, levelColour, valueText, fetchStrikes,
   london, hhmm, dayShort, dayLong,
 } from '@/components/verification/novaMaps';
+import { areaOf } from '@/lib/stormArea';
+import { fieldUrl } from '@/lib/novaRuns';
 
 const PRODUCTS = {
   main: { label: 'Main Run', blurb: '2 km · four a day · four days ahead' },
+  europe: { label: 'Europe', blurb: '10 km · four a day · four days ahead' },
   hyper: { label: 'Hyper-Short', blurb: '1.5 km · one run an hour kept · 24 hours ahead' },
 };
 const TOP_LAYERS = ['p_thunder', 'p_lightning', 'p_hail', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain', 'p_severe'];
@@ -95,10 +98,10 @@ function Calendar({ cal, month, setMonth, date, setDate }) {
             return (
               <button key={d} type="button" disabled={!x} className={`ar-day${d === date ? ' on' : ''}`} onClick={() => setDate(d)}
                 style={{ '--k': L ? levelColour(L) : 'transparent' }}
-                title={x ? `${dayLong(d)}: ${x.main} Main Run${x.main === 1 ? '' : 's'}, ${x.hyper} Hyper-Short${x.outlook ? ` · day-ahead peak ${pct(x.outlook.p_thunder)} (${L ? L.key : 'below TSTM'})` : ''}` : undefined}>
+                title={x ? `${dayLong(d)}: ${x.main} Main Run${x.main === 1 ? '' : 's'}, ${x.europe || 0} for Europe, ${x.hyper} Hyper-Short${x.outlook ? ` · day-ahead peak ${pct(x.outlook.p_thunder)} (${L ? L.key : 'below TSTM'})` : ''}` : undefined}>
                 {Number(d.slice(8))}
                 <i />
-                {x && <em>{x.main}·{x.hyper}</em>}
+                {x && <em>{x.main}·{x.europe || 0}·{x.hyper}</em>}
               </button>
             );
           })}
@@ -106,7 +109,7 @@ function Calendar({ cal, month, setMonth, date, setDate }) {
         <div className="vf-legend" style={{ marginTop: 12 }}>
           {LEVELS.map((L) => <span key={L.key}><i style={{ background: levelColour(L) }} />{L.key}</span>)}
         </div>
-        <p className="vf-note" style={{ margin: '10px 0 0' }}>The bar under a day is the thunderstorm risk the Main Run gave it the evening before. The small numbers are the Main Runs · Hyper-Short runs made that day.</p>
+        <p className="vf-note" style={{ margin: '10px 0 0' }}>The bar under a day is the thunderstorm risk the Main Run gave it the evening before. The small numbers are the runs made that day: Main Run · Europe · Hyper-Short.</p>
       </div>
     </section>
   );
@@ -155,23 +158,23 @@ function Viewer({ product, manifest, dark }) {
   const [strikes, setStrikes] = useState(null);
   const [hover, setHover] = useState(null);
   const id = manifest.run_id;
+  const F = useMemo(() => fieldOf(manifest, layer), [manifest, layer]), area = areaOf(manifest.grid), days = product !== 'hyper' ? manifest.days || [] : [];
   const fields = useMemo(() => Object.keys(FIELDS).filter((f) => manifest.fields[f]), [manifest]);
   useEffect(() => { if (!fields.includes(layer)) setLayer(fields[0] || 'p_thunder'); }, [fields, layer]);
   const frame = manifest.frames[Math.min(idx, manifest.frames.length - 1)];
-  const day = dayView ? manifest.days.find((d) => d.date === dayView) : null;
+  const day = dayView ? days.find((d) => d.date === dayView) : null;
   const useDay = !!(day && day.fields.includes(layer));
   /* the time a frame's chance speaks of; a frame that does not say so stands for the step it is in */
-  const stepMin = frame.window_min ? frame.window_min * 2 : product === 'main' ? (manifest.step_h || 3) * 60 : (manifest.step_min || 30);
-  const url = (f, lead) => `/api/tcm-archive/${product}/runs/${id}/frame/${lead}/${f}`;
+  const stepMin = frame.window_min ? frame.window_min * 2 : product === 'hyper' ? (manifest.step_min || 30) : (manifest.step_h || 3) * 60;
+  const url = (f, at) => fieldUrl({ ...manifest, archive: true, product }, f, at);
 
   /* the field on show */
   useEffect(() => {
     let alive = true;
     setBusy(true); setErr(null);
-    const src = useDay ? `/api/tcm-archive/${product}/runs/${id}/day/${dayView}/${layer}` : url(layer, frame.lead_min);
-    fetchField(src).then((d) => { if (alive) { setData(d); setBusy(false); } }).catch((e) => { if (alive) { setErr(e.message); setBusy(false); } });
+    fetchField(url(layer, useDay ? { day: dayView } : { lead: frame.lead_min })).then((d) => { if (alive) { setData(d); setBusy(false); } }).catch((e) => { if (alive) { setErr(e.message); setBusy(false); } });
     /* the next frame, ready for playing */
-    if (!useDay) { const nx = manifest.frames[idx + 1]; if (nx) fetchField(url(layer, nx.lead_min)).catch(() => {}); }
+    if (!useDay) { const nx = manifest.frames[idx + 1]; if (nx) fetchField(url(layer, { lead: nx.lead_min })).catch(() => {}); }
     return () => { alive = false; };
   }, [product, id, layer, frame.lead_min, useDay, dayView]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -180,10 +183,10 @@ function Viewer({ product, manifest, dark }) {
     if (!showStrikes) { setStrikes(null); return undefined; }
     let alive = true;
     const t = Date.parse(frame.valid);
-    const q = dayView ? fetchStrikes(dayView) : fetchStrikes(t - (stepMin / 2) * 60e3, t + (stepMin / 2) * 60e3);
+    const q = dayView ? fetchStrikes(dayView, undefined, 'all', area.strikes) : fetchStrikes(t - (stepMin / 2) * 60e3, t + (stepMin / 2) * 60e3, 'all', area.strikes);
     q.then((s) => { if (alive) setStrikes(s); }).catch(() => { if (alive) setStrikes({ strikes: [], total: 0 }); });
     return () => { alive = false; };
-  }, [showStrikes, dayView, frame.valid, stepMin]);
+  }, [showStrikes, dayView, frame.valid, stepMin, area.strikes]);
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -191,7 +194,6 @@ function Viewer({ product, manifest, dark }) {
     return () => clearInterval(t);
   }, [playing, manifest.frames.length]);
 
-  const F = FIELDS[layer];
   const asLevels = levels && F.risk;
   const canvas = useMemo(() => (data ? renderField(data, manifest.grid, F, { levels: asLevels }) : null), [data, manifest.grid, F, asLevels]);
   const read = hover && data ? valueAt(data, manifest.grid, hover[0], hover[1]) : null;
@@ -209,7 +211,7 @@ function Viewer({ product, manifest, dark }) {
         ))}
         <select className="vf-input" style={{ width: 'auto', padding: '7px 10px', fontSize: 13 }} value={TOP_LAYERS.includes(layer) ? '' : layer} onChange={(e) => e.target.value && setLayer(e.target.value)} aria-label="More layers">
           <option value="">More…</option>
-          {fields.filter((f) => !TOP_LAYERS.includes(f)).map((f) => <option key={f} value={f}>{FIELDS[f].long}</option>)}
+          {fields.filter((f) => !TOP_LAYERS.includes(f)).map((f) => <option key={f} value={f}>{fieldOf(manifest, f).long}</option>)}
         </select>
         <span style={{ flex: 1 }} />
         {F.risk && (
@@ -223,15 +225,15 @@ function Viewer({ product, manifest, dark }) {
         </button>
       </div>
       <div className="ar-mapbox">
-        <VfMap dark={dark} overlay={canvas} strikes={showStrikes ? strikes?.strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(68vh, 680px)" />
+        <VfMap dark={dark} overlay={canvas} bounds={boundsOf(manifest.grid)} fit={area.view} strikes={showStrikes ? strikes?.strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(68vh, 680px)" />
         {hover && read != null && <div className="vf-read">{F.long}: <b>{valueText(read, F)}</b></div>}
         {busy && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
         {err && !busy && <div className="vf-busy" style={{ color: 'var(--ad-red)' }}>Not in this run</div>}
       </div>
-      {product === 'main' && manifest.days?.length > 0 && (
+      {days.length > 0 && (
         <div className="ar-days">
           <button type="button" className={`vf-btn${!dayView ? ' is-on' : ''}`} onClick={() => setDayView(null)}><Clock />Frame by frame</button>
-          {manifest.days.map((d) => (
+          {days.map((d) => (
             <button key={d.date} type="button" className={`vf-btn${dayView === d.date ? ' is-on' : ''}`} onClick={() => { setDayView(d.date); setPlaying(false); }}
               title={d.complete === false ? 'Only part of this day is in the run' : 'All of this day’s frames combined'}>
               {dayShort(d.date)}{d.complete === false ? ' (part)' : ''}
@@ -248,7 +250,7 @@ function Viewer({ product, manifest, dark }) {
           <input type="range" min={0} max={manifest.frames.length - 1} value={idx} onChange={(e) => { setPlaying(false); setIdx(Number(e.target.value)); }} aria-label="Frame" />
         </div>
       )}
-      {dayView && <div className="ar-time"><div className="ar-when"><b>{dayLong(dayView)}</b><small>{useDay ? 'The day’s frames combined: the highest value each place reached' : `This layer has no whole-day map; showing ${hhmm(frame.valid)}`}</small></div></div>}
+      {dayView && <div className="ar-time"><div className="ar-when"><b>{dayLong(dayView)}</b><small>{useDay ? (F.pct && manifest.chance?.day ? 'The chance at any time of the day' : 'The day’s frames combined: the highest value each place reached') : `This layer has no whole-day map; showing ${hhmm(frame.valid)}`}</small></div></div>}
       <div className="ar-peaks">
         {['p_thunder', 'p_lightning', 'p_hail', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain'].filter((f) => stats?.[f]).map((f) => {
           const v = stats[f].max, L = levelOf(v);
@@ -275,7 +277,7 @@ function Viewer({ product, manifest, dark }) {
 export default function TCMArchive() {
   const { isDark } = useTheme();
   const [params, setParams] = useSearchParams();
-  const product = params.get('product') === 'hyper' ? 'hyper' : 'main';
+  const product = PRODUCTS[params.get('product')] ? params.get('product') : 'main';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') ? params.get('date') : null;
   const runId = params.get('run') || null;
   const set = (patch) => setParams((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(patch)) { if (v == null) n.delete(k); else n.set(k, v); } return n; }, { replace: true });
@@ -329,16 +331,17 @@ export default function TCMArchive() {
   const hero = status && (
     <div className="vf-stats">
       <Stat label="Main Runs" value={status.main.runs.toLocaleString()} note={status.main.oldest ? `since ${london(status.main.oldest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'none yet'} />
+      {status.europe && <Stat label="Runs for Europe" value={status.europe.runs.toLocaleString()} note={status.europe.oldest ? `since ${london(status.europe.oldest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'none yet'} />}
       <Stat label="Hyper-Short runs" value={status.hyper.runs.toLocaleString()} note={status.hyper.oldest ? `since ${london(status.hyper.oldest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'none yet'} />
-      <Stat label="Joins the archive" value={`${status.age_h} h old`} note="newer runs are on the TCM page" />
+      <Stat label="Joins the archive" value={`${status.age_h} h old`} note="newer runs are on the TCM & MWUK page" />
     </div>
   );
 
   return (
     <VfPage title="TCM Archive" accent="#38bdf8" accent2="#a78bfa" css={CSS} hero={hero}
-      lede="Every TCM NOVA run once it is a day old: the Main Run and the Hyper-Short, kept for good. Pick a day, pick a run, and play it through with the lightning that was recorded at the time.">
+      lede="TCM NOVA’s runs once they are a day old: the Main Run, Europe’s and the Hyper-Short. Pick a day, pick a run, and play it through with the lightning that was recorded at the time.">
       {err && <div className="vf-error">{err}</div>}
-      {!err && status && status.main.runs + status.hyper.runs === 0 && (
+      {!err && status && status.main.runs + (status.europe?.runs || 0) + status.hyper.runs === 0 && (
         <section className="vf-glass vf-card"><div className="vf-empty"><Archive /><b>The archive is filling up</b><p>Runs arrive here once they are a day old. Check back tomorrow.</p></div></section>
       )}
       {!err && month && (cal?.days.length > 0) && (
@@ -351,7 +354,7 @@ export default function TCMArchive() {
             : (
               <section className="vf-glass vf-card">
                 <div className="vf-empty"><Layers /><b>{date ? (runs?.length === 0 ? 'No run to show' : 'Opening the run…') : 'Pick a day'}</b>
-                  <p>{date ? `Choose a ${PRODUCTS[product].label} from ${dayShort(date)}, or switch to the ${product === 'main' ? 'Hyper-Short' : 'Main Run'}.` : 'Days with runs are lit on the calendar.'}</p>
+                  <p>{date ? `Choose a run from ${dayShort(date)}, or switch to another model above the list.` : 'Days with runs are lit on the calendar.'}</p>
                 </div>
               </section>
             )}

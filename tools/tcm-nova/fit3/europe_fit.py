@@ -3,8 +3,10 @@
     python europe_fit.py nets     the networks, from the ingredients of 434 days of GFS (April 2021 to December 2025, every fourth day)
                                   against that day's lightning in half-degree cells (WGLC, Kaplan & Lau, CC BY 4.0)
     python europe_fit.py cal      from the index to a chance, by hours ahead: GFS forecasts and the GFS ensemble's rain of November and
-                                  December 2026 against the strikes recorded within 25 and 10 km in the three hours around the time;
-                                  and by season, against five years of airports' thunder reports
+                                  December 2026 against the strikes recorded within 40 and 10 km (nova/chance.py) in the three hours
+                                  around the time; and by season, against five years of airports' thunder reports
+    python europe_fit.py day      from the hours to the whole day: whether the numbers found over the UK hold for the continent (they do)
+    python europe_fit.py seen     the same of the strikes already seen when a run starts
     python europe_fit.py rest     what a storm needs, by how high the sun gets; strikes for each km2; hail and gusts with thunder
     python europe_fit.py notes    what the page says of it: write these anew when the numbers of docs/EUROPE.md change
 
@@ -21,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
+from nova import chance as CH                # noqa: E402
 from nova.europe import fields as F          # noqa: E402
 from nova.europe import index as IX          # noqa: E402
 from nova.europe import ingredients as I     # noqa: E402
@@ -142,7 +145,7 @@ UTC = timezone.utc
 
 def cal_table():
     """Each GFS forecast of cal/ through the index, and what was recorded: cal_L.npz with, for every time and cell of the map's area
-    our archive covers, the index with the forecast's own rain and at each of storm.RATES, and strikes within 25 and 10 km."""
+    our archive covers, the index with the forecast's own rain and at each of storm.RATES, and strikes within 40 and 10 km."""
     from nova.europe import storm as S
     g, s = Lattice(), recorded()
     ok = g.inside & (g.lat > 35) & (g.lat < 71.5) & (g.lon > -24) & (g.lon < 44)
@@ -167,7 +170,7 @@ def cal_table():
             M[k] = r
             LR.append(IX.logit(M).ravel()[j])
         at = s[a:b, 1:]
-        rows.append((lead, vt.timestamp(), L, np.stack(LR), struck(g.lat, g.lon, at, 25).ravel()[j], struck(g.lat, g.lon, at, 10).ravel()[j], M[IX.NAMES.index('sunmax')].ravel()[j]))
+        rows.append((lead, vt.timestamp(), L, np.stack(LR), struck(g.lat, g.lon, at, CH.KM).ravel()[j], struck(g.lat, g.lon, at, CH.NEAR_KM).ravel()[j], M[IX.NAMES.index('sunmax')].ravel()[j]))
         if n % 40 == 0:
             print(n, f.stem, round(time.time() - t0), 's', flush=True)
     c = list(zip(*rows))
@@ -176,23 +179,50 @@ def cal_table():
     print(len(rows), 'times,', j.size, 'cells; thunder', np.mean(np.stack(c[4])).round(4), 'lightning', np.mean(np.stack(c[5])).round(4), flush=True)
 
 
+def struck_again():
+    """What was recorded, looked up anew for the times and cells cal_L.npz already has (the distances have changed)."""
+    q, s = dict(np.load(D / 'cal_L.npz')), recorded()
+    for name, km in (('thunder', CH.KM), ('lightning', CH.NEAR_KM)):
+        rows = []
+        for t in q['t']:
+            a, b = np.searchsorted(s[:, 0], [t - 60 * CH.MINUTES, t + 60 * CH.MINUTES])
+            rows.append(struck(q['lat'], q['lon'], s[a:b, 1:], km))
+        q[name] = np.stack(rows)
+        print(name, 'within', km, 'km at', q[name].mean().round(4), 'of the times and places')
+    np.savez(D / 'cal_L.npz', **q)
+
+
 def hat(x, knots):
     """The weights of a straight line between knots: (len(x), len(knots))."""
     return np.stack([np.interp(x, knots, np.eye(len(knots))[i]) for i in range(len(knots))], 1)
 
 
 def logistic(X, o, w=None, prior=None, ridge=0.0, off=0.0, steps=40):
-    """Newton's method. `prior`, `ridge`: pulled to these coefficients by that much. `off`: a part of the logit that is given."""
+    """Newton's method, each step halved until the loss falls, so that it cannot run away. `prior`, `ridge`: pulled to these coefficients by
+    that much. `off`: a part of the logit that is given."""
     w = np.ones(len(o)) if w is None else w
     b = np.zeros(X.shape[1]) if prior is None else np.array(prior, float)
     p0, r = b.copy(), np.broadcast_to(np.asarray(ridge, float), b.shape)
+
+    def at(b):
+        z = np.clip(X @ b + off, -30, 30)
+        return z, float((w * (np.logaddexp(0, z) - o * z)).sum() + .5 * (r * (b - p0) ** 2).sum())
+    z, f = at(b)
     for _ in range(steps):
-        p = 1 / (1 + np.exp(-np.clip(X @ b + off, -30, 30)))
+        p = 1 / (1 + np.exp(-z))
         g = X.T @ (w * (o - p)) - r * (b - p0)
         H = (X * (w * p * (1 - p))[:, None]).T @ X + np.diag(r) + 1e-9 * np.eye(len(b))
         d = np.linalg.solve(H, g)
-        b = b + np.clip(d, -2, 2)
-        if np.abs(d).max() < 1e-7:
+        for _ in range(30):
+            z2, f2 = at(b + d)
+            if f2 <= f:
+                break
+            d = d / 2
+        else:
+            break
+        done = np.abs(d).max() < 1e-6 or f - f2 < 1e-9 * abs(f)
+        b, z, f = b + d, z2, f2
+        if done:
             break
     return b
 
@@ -409,6 +439,105 @@ def cal():
     put(cal=out, ens_share={'leads': [12, 90], 'share': list(share)})
 
 
+# ── the whole day, and the strikes already seen ────────────────────────────────
+def cloglog(lam, o, k0, pull=20.0):
+    """P = 1 - exp(-exp(a) * rate ** b), a and b pulled to k0 by that many cases."""
+    from scipy.optimize import minimize
+    x = np.log(np.maximum(lam, 1e-7))
+
+    def nll(c):
+        p = np.clip(-np.expm1(-np.exp(np.clip(c[0] + c[1] * x, -30, 5))), 1e-9, 1 - 1e-9)
+        return -(o * np.log(p) + (1 - o) * np.log(1 - p)).sum() / 200 + pull / 200 * ((c - k0) ** 2).sum()
+    return minimize(nll, k0, method='Nelder-Mead', options={'xatol': 1e-3, 'fatol': 1e-6}).x
+
+
+def day():
+    """Whether the UK's way from the hours to the day (nova3_combine.json, `day`) holds for the continent: the forecasts of cal/, whose times are
+    six hours apart, their index drawn straight between them, against strikes within 40 and 10 km at any time of the day. It does (skill 0.311
+    against 0.308 for numbers of its own), so both maps use the UK's and nothing is written."""
+    q, s = dict(np.load(D / 'cal_L.npz')), recorded()
+    c, uk = json.loads(OUT.read_text())['cal'], json.loads((Path(IX.FILE).parents[1] / 'nova3_combine.json').read_text())['day']
+    run = np.round((q['t'] - q['lead'] * 3600.0) / 3600).astype(int)
+    lat, lon = q['lat'][::SHARE], q['lon'][::SHARE]
+    P, O, N, when, first = [], [], [], [], []
+    for r in np.unique(run):
+        at = {int(h): i for h, i in zip(q['lead'][run == r], np.flatnonzero(run == r))}
+        for d in (24, 48, 72):
+            if any(d + h not in at for h in (0, 6, 12, 18, 24)):
+                continue
+            L = {h: q['L'][at[d + h]][::SHARE] for h in (0, 6, 12, 18, 24)}
+            L.update({h: .5 * (L[h - 3] + L[h + 3]) for h in (3, 9, 15, 21)})
+            sun = q['sunmax'][at[d + 12]][::SHARE]
+            k = lambda n, w, lead: np.interp(lead, c[w]['leads'], c[w][n])                               # noqa: E731
+            p = [1 / (1 + np.exp(-(k('a', 'air', d + h) + k('b', 'air', d + h) * L[h] + k('c', 'air', d + h) * (sun - .5)))) for h in range(0, 25, 3)]
+            P.append(sum(CH.rate(x) * (.5 if i in (0, 8) else 1) for i, x in enumerate(p)))
+            first.append(np.max(p, 0))
+            t0 = r * 3600.0 + d * 3600
+            a, b = np.searchsorted(s[:, 0], [t0, t0 + 86400])
+            O.append(struck(lat, lon, s[a:b, 1:], CH.KM))
+            N.append(struck(lat, lon, s[a:b, 1:], CH.NEAR_KM))
+            when.append(t0 / 86400)
+    P, when, first = np.stack(P), np.array(when), np.stack(first)
+    fold = (when // BLOCK_D).astype(int) % 5
+    for name, o, k0 in (('thunder', np.stack(O).astype(float), uk['thunder']), ('within_10km', np.stack(N).astype(float), uk['within_10km'])):
+        k0 = np.array([k0['a'], k0['b']])
+        f = lambda c, x: -np.expm1(-np.exp(np.clip(c[0] + c[1] * np.log(np.maximum(x, 1e-7)), -30, 5)))        # noqa: E731
+        print(name, len(P), 'days by', P.shape[1], 'places')
+        print('  the likeliest three hours alone:', scores(first.ravel(), o.ravel()))
+        print('  with the UK\'s numbers', np.round(k0, 3), ':', scores(f(k0, P).ravel(), o.ravel()), 'loss', round(loss(f(k0, P), o), 5))
+        p = np.empty(P.shape)
+        for k in range(5):
+            p[fold == k] = f(cloglog(P[fold != k].ravel(), o[fold != k].ravel(), k0), P[fold == k])
+        b = cloglog(P.ravel(), o.ravel(), k0)
+        print('  with its own', np.round(b, 3), ', on days left out:', scores(p.ravel(), o.ravel()), 'loss', round(loss(p, o), 5))
+        for nm, x in (('UK', f(k0, P).ravel()), ('own', p.ravel())):
+            i, e = np.digitize(x, [0, .02, .05, .1, .15, .3, .45, .6, 1]) - 1, o.ravel()
+            print('  said -> came,', nm + ':', ' '.join(f'{x[i == j].mean():.3f}->{e[i == j].mean():.3f} ({(i == j).sum()})' for j in range(8) if (i == j).sum() > 100))
+
+
+def seen():
+    """Whether what the strikes before a run say of its first maps over the UK (nova3_combine.json, `seen`; nova/seen.py) holds for the continent.
+    The forecasts of cal/ to T+24 stand in for a run's own time and the one three hours on: their chance, the strikes of the three hours before,
+    and the wind that carries them, against what came."""
+    from nova import seen as SE
+    from nova.grid import Grid, regular_sampler
+    q, s, g, grid = dict(np.load(D / 'cal_L.npz')), recorded(), Lattice(), Grid.get('eu10km')
+    c, spec = json.loads(OUT.read_text())['cal'], json.loads((Path(IX.FILE).parents[1] / 'nova3_combine.json').read_text())['seen']
+    to_map, winds = regular_sampler(grid, g.lat[:, 0], g.lon[0]), regular_sampler(grid, g.g['lat'][:, 0], g.g['lon'][0])
+    from pyproj import Transformer
+    x, y = Transformer.from_crs('EPSG:4326', grid.crs, always_xy=True).transform(q['lon'], q['lat'])
+    at = np.clip(((y - grid.y0) / grid.dx).astype(int), 0, grid.ny - 1), np.clip(((x - grid.x0) / grid.dx).astype(int), 0, grid.nx - 1)
+    logit, sig = lambda p: np.log(p / (1 - p)), lambda z: 1 / (1 + np.exp(-z))                            # noqa: E731
+    for ahead in SE.LEADS:
+        rows = {k: [] for k in ('p', 'q', 'o', 'p10', 'q10', 'o10')}
+        for i in np.flatnonzero(q['lead'] <= 24):
+            lead, t = int(q['lead'][i]), float(q['t'][i])
+            k = {w: [np.interp(lead, c[w]['leads'], c[w][n]) for n in 'abc'] for w in ('air', 'air_lightning')}
+            off = k['air'][2] * (q['sunmax'][i] - .5)
+            p = sig(k['air'][0] + k['air'][1] * q['L'][i] + off)
+            m = np.full(g.lat.size, np.nan, 'f4')
+            m[q['cell']] = p
+            f = D / f"cal/{datetime.fromtimestamp(t, UTC) - timedelta(hours=lead):%Y%m%d}_{lead:03d}.npz"
+            z = np.load(f)
+            u, v = (winds(np.mean([z['a'][list(z['names']).index(f'{n}{h}')] for h in (850, 700, 500)], 0)) for n in 'uv')
+            init = datetime.fromtimestamp(t, UTC) - timedelta(hours=ahead)
+            a, b = np.searchsorted(s[:, 0], [init.timestamp() - 3600 * SE.HOURS, init.timestamp()])
+            near = lambda x, w=k: sig(w['air_lightning'][0] + w['air_lightning'][1] * (logit(np.clip(x, 1e-6, 1 - 1e-6)) - w['air'][0]) / w['air'][1])      # noqa: E731
+            fn = SE.chance({'strikes': s[a:b], 'whole': True}, init, ahead, grid, u, v, spec, near)
+            P = to_map(m.reshape(g.lat.shape))
+            Q, R10 = fn(P)
+            ok = np.isfinite(P[at])
+            for n, x in zip(rows, (P[at], Q[at], q['thunder'][i], near(P[at]), R10[at], q['lightning'][i])):
+                rows[n].append(np.asarray(x, float)[ok])
+        r = {n: np.concatenate(x) for n, x in rows.items()}
+        print(f'T+{ahead}:', len(rows['p']), 'times')
+        for nm, a, b, o in (('within 40 km', r['p'], r['q'], r['o']), ('within 10 km', r['p10'], r['q10'], r['o10'])):
+            base = loss(np.full(len(o), o.mean()), o)
+            for w, x in (('without the strikes', a), ('with them', b)):
+                e = np.digitize(x, [0, .02, .05, .1, .2, .35, .5, .7, .9, 1.01]) - 1
+                print(f'  {nm}, {w}:', scores(x, o), 'log skill', round(1 - loss(x, o) / base, 3), '| said -> came:', ' '.join(f'{x[e == j].mean():.2f}->{o[e == j].mean():.2f}' for j in range(9) if (e == j).sum() > 80))
+
+
 # ── what a storm needs, and what it brings ─────────────────────────────────────
 def rest():
     s = json.loads(OUT.read_text())
@@ -463,7 +592,7 @@ def rest():
 
 
 def brings(s):
-    """Hail of any size at an airport within an hour and a half: the chance of thunder within 25 km times the share of such times that bring it,
+    """Hail of any size at an airport within an hour and a half: the chance of thunder within 40 km times the share of such times that bring it,
     given the air. Fitted on every report, thunder or not, so that the product means what it says. Gusts of 25 m/s with thunder are too few
     there to fit (18 in 137 days); those of 18 m/s are only shown, to check the slope storm.hazards has."""
     from scipy.optimize import minimize
@@ -473,7 +602,7 @@ def brings(s):
     ok = np.isfinite(r['ts']) & np.isfinite(q['L']) & np.isfinite(q['E']).all(-1)
     p = 1 / (1 + np.exp(-(c['a'][0] + c['b'][0] * q['L'] + c['c'][0] * (sun - 0.5))[ok].astype(float)))
     day = np.broadcast_to(np.arange(len(q['days']))[:, None, None], q['L'].shape)[ok]
-    print('airport times', ok.sum(), '| thunder there', int(r['ts'][ok].sum()), 'the chance within 25 km sums to', round(p.sum()))
+    print('airport times', ok.sum(), '| thunder there', int(r['ts'][ok].sum()), 'the chance within 40 km sums to', round(p.sum()))
     out = {}
     for name, o, xs in (('any_hail', r['hail'][ok] > 0, ('t500', 'fzl')), ('with CAPE', r['hail'][ok] > 0, ('t500', 'fzl', 'ml_cape')), ('with cold CAPE', r['hail'][ok] > 0, ('t500', 'fzl', 'cape_cold')),
                         ('gust18', (r['gust'][ok] >= 18) & (r['ts'][ok] > 0), ('gust',))):
@@ -504,7 +633,7 @@ def brings(s):
 
 def denser():
     """Our archive (Blitzortung and the Met Office, every strike) against the learning record's usual for the same weeks: how many times
-    the strikes, and the days a place has lightning within 25 km."""
+    the strikes, and the days a place has lightning within 40 km."""
     g, r = Lattice(), recorded()
     j = np.flatnonzero((g.inside & (g.lat > 35) & (g.lat < 60) & (g.lon > -12) & (g.lon < 30)).ravel())
     st = np.load(Path(__file__).resolve().parents[1] / 'nova/europe/static.npz')
@@ -525,7 +654,7 @@ def denser():
         np.add.at(m, row[ok] * 152 + col[ok], 1)
         ours += m[j].sum()
         usual += (C * area).sum()
-        d_ours += struck(g.lat, g.lon, at, 25).ravel()[j].sum()
+        d_ours += struck(g.lat, g.lon, at, CH.KM).ravel()[j].sum()
         d_usual += F.sum()
     p = d_ours / d_usual
     print('  days with lightning: ours', int(d_ours), 'usual', int(d_usual), '| strikes', int(ours), 'usual', int(usual))
@@ -536,11 +665,13 @@ def notes():
     put(cal_note='set against the strikes recorded from 7 November to 21 December 2026, and by season against thunder reports from about 1,000 airports',
         checked=('It learned from 434 days of recorded lightning between 2021 and 2025, and was tested on each year with that year left out: a place '
                  'that was struck ranked above one that was not 97 times in 100. Past forecasts for 7 November to 21 December 2026 were then set against the '
-                 'strikes that came. Where it said 14%, there was thunder 14% of the time; where it said 38%, 34%. The first day is the surest, and the '
+                 'strikes that came. Where a 3-hourly map said 14%, lightning came within 25 miles 15% of the time; where it said 38%, 32%. Where a '
+                 'whole-day map said 21%, it came on 24% of the days; where it said 79%, on 71%. The first day is the surest, and the '
                  'fourth is still of use. In those weeks it said too little for the coasts of Norway and the North Sea and too much for the Atlantic west '
-                 'of Ireland. For the rest of the year it leans on five years of thunder reports from airports: between 0.93 and 1.16 times what they saw '
-                 'in every month. Hail and wind follow published studies, because no open record of them covers Europe.'))
+                 'of Ireland. Over the UK and Ireland the map is the UK run\'s own, which did better there. For the rest of the year it leans on five years '
+                 'of thunder reports from airports: between 0.93 and 1.16 times what they saw in every month. Hail and wind follow published studies, '
+                 'because no open record of them covers Europe.'))
 
 
 if __name__ == '__main__':
-    {'nets': nets, 'cal_table': cal_table, 'cal': cal, 'air': air, 'seasons': seasons, 'rest': rest, 'notes': notes}[sys.argv[1]]()
+    {'nets': nets, 'cal_table': cal_table, 'struck': struck_again, 'cal': cal, 'day': day, 'seen': seen, 'air': air, 'seasons': seasons, 'rest': rest, 'notes': notes}[sys.argv[1]]()

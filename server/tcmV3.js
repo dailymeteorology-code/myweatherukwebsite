@@ -6,13 +6,17 @@
  *     "Run Model"/due-check path reads this — Open-Meteo is no longer used), and
  *   - upserts the RiskGridCache rows V3's own saveTCMRunToDB produced on GitHub, so every
  *     visitor's normal DB read shows the new run even if no admin opens the page.
+ *
+ * /api/tcm-v3/runs names the runs there are without their maps: a run is some 440 kB, so reading
+ * the rows themselves to list them was 55 MB for everyone who opened the V3 page (23 Dec 2026).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
-import { isDirectLocalRequest } from './auth.js';
+import { isDirectLocalRequest, userFromRequest } from './auth.js';
+import { visibleRows } from './entityAccess.js';
 import { releaseAssets } from './githubReleases.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -67,8 +71,33 @@ export async function syncTcmV3() {
   }
 }
 
+/** The V3 runs of a region among the database's rows, newest first, one line a run without its map: its newest copy (each
+    run is kept under its hour and again as a snapshot), and the ids of all its copies. */
+export function runLines(rows, region = 'uk') {
+  const runs = new Map();
+  for (const r of rows) {
+    const key = r.cache_key || '', g = r.grid_data, at = Date.parse(g?.run || '');
+    if (!key.startsWith(`tcm_${region}_`) || key.endsWith('_latest') || !Number.isFinite(at) || !g.grid?.length) continue;
+    const was = runs.get(at), line = { key, id: r.id, run: new Date(at).toISOString(), made: r.generated_at, points: r.diagnostics?.points || g.grid.length, source: g.source || null, days: g.daysAvailable || null };
+    runs.set(at, { ...(was && was.made > line.made ? was : line), ids: [...(was?.ids || []), r.id] });
+  }
+  return [...runs.entries()].sort((a, b) => b[0] - a[0]).map(([, line]) => line);
+}
+
 export function mountTcmV3(app, { sync = true } = {}) {
   if (!state.run) state = { ...state, run: diskRun() };
+  const regionOf = (req) => (/^[a-z]{2}$/.test(req.query.region || '') ? req.query.region : 'uk');
+  app.get('/api/tcm-v3/runs', (req, res) => {
+    const region = regionOf(req);
+    res.set('Cache-Control', 'no-cache');
+    res.json({ region, runs: runLines(visibleRows('RiskGridCache', db.list('RiskGridCache'), userFromRequest(req)), region) });
+  });
+  /* the outlooks an admin drew by hand, without the runs that sit in the same collection */
+  app.get('/api/tcm-v3/drawn', (req, res) => {
+    const start = `tcm_drawn_${regionOf(req)}_`, rows = db.list('RiskGridCache', { sort: '-generated_at' }).filter((r) => r.cache_key?.startsWith(start) && !r.cache_key.endsWith('_latest'));
+    res.set('Cache-Control', 'no-cache');
+    res.json(visibleRows('RiskGridCache', rows, userFromRequest(req)));
+  });
   app.get('/api/tcm-v3/latest', (req, res) => {
     const f = path.join(DIR, 'latest.json');
     if (!fs.existsSync(f)) return res.status(404).json({ error: 'no TCM V3 AWS run synced yet', sync: state });

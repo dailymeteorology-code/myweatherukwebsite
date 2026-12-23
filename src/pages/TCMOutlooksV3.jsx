@@ -37,12 +37,13 @@ import { fetchOpenMeteoTCM, continueTCM, estimateRunSeconds } from '@/lib/openMe
 // URL documented in lib/openMeteoTCM.js. saveTCMRunToDB is retained purely
 // as a write-only archival hook so admin refreshes can still be persisted
 // for verification, but it is never read back as a data source.
-import { loadRunFromCache, loadLatestRunFromCache, saveRunToCache, pruneOldForecastRuns, saveTCMRunToDB, listRunsFromDB, loadRunByKeyFromDB, saveAdminDrawnOutlook, deleteAdminDrawnOutlook, loadLatestAdminOutlookFromDB, updateAdminDrawnOutlook, loadLatestTCMFromDB } from '@/lib/tcmForecastCache';
+import { loadRunFromCache, loadLatestRunFromCache, saveRunToCache, pruneOldForecastRuns, saveTCMRunToDB, listRunsFromDB, loadRunByKeyFromDB, listAdminDrawnOutlooks, saveAdminDrawnOutlook, deleteAdminDrawnOutlook, loadLatestAdminOutlookFromDB, updateAdminDrawnOutlook, loadLatestTCMFromDB } from '@/lib/tcmForecastCache';
 import useTCMData from '@/components/tcm/useTCMData';
 import OMDataSourcePanel from '@/components/tcm/OMDataSourcePanel';
 
 import MapHoverTooltip from '@/components/tcm/MapHoverTooltip';
 import { runWhen } from '@/lib/runWords';
+import { PastRun } from '@/components/tcm/runList';
 import { setLastFetch, isCurrentUserAdmin } from '@/lib/tcmFetchPolicy'; import { fwdWheel } from '@/lib/forwardWheelToMap'; import RunWaitCountdown from '@/components/tcm/RunWaitCountdown';
 /* ═══════════════════════════════════════════════════════════════════════════
    CONSTANTS
@@ -3942,46 +3943,23 @@ function TCMLightningVerification({ data, region, dayIdx, riskType, captureRef, 
 
 /* ═══════════════════════════════════════════════════════════════════════════
    ARCHIVE
-   Reads model runs from RiskGridCache (saved by admin's "Run Model" button).
-   Each time admin runs the model, saveTCMRunToDB writes two keys:
-     tcm_<region>_<YYYY-MM-DDTHH>Z  — per-run snapshot
-     tcm_<region>_latest             — always-current latest
-   This component lists the per-run entries so there's a real history.
+   Every run kept (server/tcmV3.js), newest first. Pressing one puts it on the page's maps, as the run button at the top does.
 ═══════════════════════════════════════════════════════════════════════════ */
-function TCMArchive({ region }) {
+function TCMArchive({ region, shown, onOpen }) {
   const { t } = useTCMTheme();
-  const [modelRuns, setModelRuns] = useState([]);
-  const [loadingRuns, setLoadingRuns] = useState(true);
+  const [runs, setRuns] = useState(null);
+  const [all, setAll] = useState(false);
+  const [opening, setOpening] = useState(null);
 
   useEffect(() => {
-    let cancelled = false;
-    setLoadingRuns(true);
-    (async () => {
-      try {
-        // Load the most recent 40 RiskGridCache rows, then filter to this region's
-        // per-run entries (exclude the _latest sentinel key).
-        const rows = await base44.entities.RiskGridCache.list('-generated_at', 60);
-        if (cancelled || !Array.isArray(rows)) return;
-        const all = rows.filter(r => r.cache_key?.startsWith(`tcm_${region}_`) && !r.cache_key?.endsWith('_latest') && !r.cache_key?.startsWith(`tcm_drawn_`));
-        const archived = all.filter(r => r.cache_key?.startsWith(`tcm_${region}_archive_`));
-        const regionRows = archived.length ? archived : all.filter(r => !r.cache_key?.startsWith(`tcm_${region}_archive_`));
-        setModelRuns(regionRows.map(r => ({
-          cacheKey: r.cache_key,
-          generatedAt: r.generated_at,
-          modelRun: r.model_run,
-          points: r.diagnostics?.points || r.grid_data?.grid?.length || 0,
-          source: r.grid_data?.source || 'open-meteo',
-        })));
-      } catch (e) {
-        console.warn('[TCMArchive] Model run load failed:', e?.message);
-      } finally {
-        if (!cancelled) setLoadingRuns(false);
-      }
-    })();
-    return () => { cancelled = true; };
+    let alive = true;
+    setRuns(null);
+    listRunsFromDB(region).then((r) => alive && setRuns(r));
+    return () => { alive = false; };
   }, [region]);
 
-  const recent = modelRuns.slice(0, 6);
+  const open = async (r) => { setOpening(r.cacheKey); await onOpen(r); setOpening(null); };
+  const list = all ? runs || [] : (runs || []).slice(0, 8);
 
   return (
     <Card style={{ padding: 0, marginBottom: 20, overflow: 'hidden' }}>
@@ -3989,42 +3967,37 @@ function TCMArchive({ region }) {
         <div style={{ width:28, height:28, borderRadius:8, background:'rgba(167,139,250,0.14)', border:'1px solid rgba(167,139,250,0.25)', display:'flex', alignItems:'center', justifyContent:'center' }}>
           <Clock style={{ width:13, height:13, color:'#a78bfa' }} />
         </div>
-        <span style={{ fontSize:'0.86rem', fontWeight:700, color:t.textPrimary }}>Model Run Archive</span>
+        <span style={{ fontSize:'0.86rem', fontWeight:700, color:t.textPrimary }}>Earlier runs</span>
         <span style={{ fontSize: '0.68rem', fontWeight: 600, color: t.textMuted, marginLeft: 4 }}>
-          {loadingRuns ? '…' : `${modelRuns.length} run${modelRuns.length !== 1 ? 's' : ''} saved`}
+          {runs ? `${runs.length} run${runs.length !== 1 ? 's' : ''} kept` : '…'}
         </span>
       </div>
       <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {loadingRuns ? (
+        {!runs ? (
           <div style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 4px' }}>
             <Loader2 className="animate-spin" style={{ width:14, height:14, color:'#38bdf8' }} />
-            <span style={{ fontSize:'0.76rem', color:t.textMuted }}>Loading archived runs…</span>
+            <span style={{ fontSize:'0.76rem', color:t.textMuted }}>Loading the runs…</span>
           </div>
-        ) : recent.length === 0 ? (
-          <p style={{ margin: 0, fontSize: '0.78rem', color: t.textMuted, textAlign: 'center', padding: '8px 0' }}>
-            No archived model runs yet — admin must press "Run Model" to save a run to the archive.
-          </p>
-        ) : (
-          recent.map((entry, idx) => {
-            const genDate = entry.generatedAt ? new Date(entry.generatedAt) : null;
-            const label = genDate
-              ? genDate.toLocaleString('en-GB', { weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false }) + ' UTC'
-              : (entry.modelRun || entry.cacheKey);
-            return (
-              <div key={idx} style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 12px', borderRadius:10, background:'rgba(255,255,255,0.03)', border:`1px solid ${t.cardBorder}` }}>
-                <CheckCircle style={{ width:14, height:14, color:'#22c55e', flexShrink:0 }} />
-                <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ fontSize:'0.8rem', fontWeight:700, color:t.textPrimary, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{label}</div>
-                  <div style={{ fontSize:'0.66rem', color:t.textMuted, fontFamily:"'DM Mono',monospace", marginTop:2 }}>
-                    {entry.points > 0 ? `${entry.points} grid points` : ''}{entry.source ? ` · ${entry.source}` : ''}
-                  </div>
-                </div>
-                <span style={{ fontSize:'0.64rem', color:'#38bdf8', fontFamily:"'DM Mono',monospace", flexShrink:0 }}>
-                  {REGIONS[region]?.flag}
-                </span>
-              </div>
-            );
-          })
+        ) : !runs.length ? (
+          <p style={{ margin: 0, fontSize: '0.78rem', color: t.textMuted, textAlign: 'center', padding: '8px 0' }}>No runs are kept for this area yet.</p>
+        ) : list.map((r, i) => {
+          const on = Date.parse(r.runISO) === shown.getTime();
+          return (
+            <button key={r.cacheKey} type="button" onClick={() => open(r)} disabled={!!opening} aria-pressed={on}
+              style={{ display:'flex', alignItems:'center', gap:10, width:'100%', padding:'10px 12px', borderRadius:10, textAlign:'left', cursor:'pointer', color:'inherit', font:'inherit', background: on ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.03)', border:`1px solid ${on ? 'rgba(56,189,248,0.45)' : t.cardBorder}` }}>
+              {opening === r.cacheKey ? <Loader2 className="animate-spin" style={{ width:14, height:14, color:'#38bdf8', flexShrink:0 }} /> : <CheckCircle style={{ width:14, height:14, color: on ? '#38bdf8' : '#22c55e', flexShrink:0 }} />}
+              <span style={{ flex:1, minWidth:0 }}>
+                <span style={{ display:'block', fontSize:'0.8rem', fontWeight:700, color:t.textPrimary }}>{runWhen(r.runISO)}{i === 0 ? ' (latest)' : ''}</span>
+                <span style={{ display:'block', fontSize:'0.66rem', color:t.textMuted, marginTop:2 }}>{r.generatedAt ? `Published ${runWhen(r.generatedAt)}` : ''}{r.points > 0 ? ` · ${r.points.toLocaleString('en-GB')} grid points` : ''}</span>
+              </span>
+              <span style={{ fontSize:'0.7rem', fontWeight:700, color: on ? '#38bdf8' : t.textMuted, flexShrink:0 }}>{on ? 'On show' : 'Open'}</span>
+            </button>
+          );
+        })}
+        {runs?.length > 8 && (
+          <button type="button" onClick={() => setAll((a) => !a)} style={{ padding:'9px 12px', borderRadius:10, border:`1px solid ${t.cardBorder}`, background:'transparent', color:t.textPrimary, fontSize:'0.76rem', fontWeight:700, cursor:'pointer' }}>
+            {all ? 'Show fewer' : `Show all ${runs.length}`}
+          </button>
         )}
       </div>
     </Card>
@@ -4213,7 +4186,7 @@ function AdminDrawCanvas({ map, projector, color, borderColor, onShapeComplete }
    Shows only the runs in the database (not fixed 6-hourly slots), newest first.
    `value` is the run on show: the payload's own time (runOf), not the clock's.
 ═══════════════════════════════════════════════════════════════════════════ */
-function RunSelector({ region, value, latest, onPick, onNewest, isAdmin }) {
+function RunSelector({ region, value, latest, onOpen, onNewest, isAdmin }) {
   const { t } = useTCMTheme();
   const [open, setOpen] = useState(false);
   const [dbRuns, setDbRuns] = useState([]);
@@ -4230,8 +4203,7 @@ function RunSelector({ region, value, latest, onPick, onNewest, isAdmin }) {
     setLoadingRuns(false);
   }, [region]);
 
-  // Load on mount + when region changes; look again every 5 min while the page is on show (17 Nov 2026: it read the
-  // whole ~15 MB run list every minute, even from a hidden tab)
+  // Load on mount + when region changes; look again every 5 min while the page is on show
   const sectionActive = useSectionActive();
   useEffect(() => {
     if (!sectionActive) return undefined;
@@ -4256,7 +4228,7 @@ function RunSelector({ region, value, latest, onPick, onNewest, isAdmin }) {
 
   const handleDelete = async (r) => {
     try {
-      await base44.entities.RiskGridCache.delete(r.id);
+      for (const id of r.ids || [r.id]) await base44.entities.RiskGridCache.delete(id);     // a run is kept under its hour and as a snapshot
       await refresh();
     } catch {}
     setDeleteConfirm(null);
@@ -4300,12 +4272,7 @@ function RunSelector({ region, value, latest, onPick, onNewest, isAdmin }) {
                 return (
                   <div key={r.cacheKey} style={{ display:'flex', alignItems:'center', gap:3 }}>
                     <button
-                      onClick={async () => {
-                        if (!r.runISO) return;
-                        setOpen(false);
-                        const payload = loadRunFromCache(region, new Date(r.runISO)) || (r.cacheKey ? await loadRunByKeyFromDB(r.cacheKey) : null);
-                        if (payload) onPick(payload);
-                      }}
+                      onClick={() => { setOpen(false); onOpen(r); }}
                       style={{ flex:1, padding:'6px 8px', textAlign:'left', background:isActive?'rgba(56,189,248,0.15)':'transparent', border:'none', borderRadius:6, color:isActive?'#38bdf8':'#cbd5e1', fontSize:'0.74rem', fontWeight:600, cursor:'pointer' }}>
                       <span style={{ fontFamily:"'DM Mono',monospace" }}>
                         {runDate ? runWhen(runDate) : r.cacheKey}
@@ -4470,13 +4437,30 @@ function TCMPageContent({ embedded = false }) {
   ];
   const [outlookPeak24h, setOutlookPeak24h] = useState(DEFAULT_PEAK_24H_WP);
 
-  const { data, setData, loading, setLoading, progress, setProgress, error: dataError, retry: retryFetch } = useTCMData({
+  const { data: newestData, setData: setNewestData, loading, setLoading, progress, setProgress, error: dataError, retry: retryFetch } = useTCMData({
     region, run
   });
+  /* an earlier run picked stays on show whatever arrives meanwhile (its maps; null: the latest is followed) */
+  const [pastRun, setPastRun] = useState(null);
+  const data = pastRun || newestData;
+  const setData = useCallback((d) => { setPastRun(null); setNewestData(d); }, [setNewestData]);
+  useEffect(() => { setPastRun(null); }, [region]);
   /* the run on show, named by its own time; and the newest one kept (RunSelector), to say whether this is the latest */
   const shownRun = useMemo(() => runOf(data, run), [data, run]);
   const [newestRun, setNewestRun] = useState(0);
   const onLatestRun = shownRun.getTime() >= newestRun;
+  /* another run on the maps, with the day that was on show if it has it */
+  const showRun = (payload) => {
+    const day = new Date(shownRun); day.setDate(day.getDate() + dayIdx);
+    const first = runOf(payload, run), i = Math.round((new Date(day).setHours(12, 0, 0, 0) - new Date(first).setHours(12, 0, 0, 0)) / 86400_000);
+    setDayIdx(i >= 0 && i < (payload.daysAvailable ?? 3) ? i : 0);
+    setPastRun(newestData && runOf(newestData, run).getTime() === first.getTime() ? null : payload);
+  };
+  const openRun = async (r) => {
+    const payload = loadRunFromCache(region, new Date(r.runISO)) || await loadRunByKeyFromDB(r.cacheKey);
+    if (payload) showRun(payload);
+    return !!payload;
+  };
 
   useEffect(() => {isCurrentUserAdmin().then(setIsAdmin);}, []);
   // Load admin-drawn outlooks — show from localStorage immediately, then refresh from DB
@@ -4494,29 +4478,9 @@ function TCMPageContent({ embedded = false }) {
     // Phase 2: Refresh from DB — only update state if DB returns actual rows
     (async () => {
       try {
-        const rows = await Promise.race([
-          (async () => {
-            const dbRows = await base44.entities.RiskGridCache.list('-generated_at', 200);
-            if (!Array.isArray(dbRows)) return null;
-            return dbRows
-              .filter(r => r.cache_key?.startsWith(`tcm_drawn_${region}_`) && !r.cache_key.endsWith('_latest'))
-              .map(r => ({
-                id:          r.id,
-                cacheKey:    r.cache_key,
-                isoDate:     r.grid_data?.isoDate || r.cache_key.split('_')[3],
-                generatedAt: r.generated_at,
-                shapes:      r.grid_data?.shapes || [],
-                label:       r.grid_data?.label || '',
-                createdAt:   r.grid_data?.createdAt || 0,
-                forecastType: r.grid_data?.forecastType || 'initial',
-                data:        r.grid_data,
-              }));
-          })(),
-          new Promise(res => setTimeout(() => res(null), 8000)),
-        ]);
+        const rows = await Promise.race([listAdminDrawnOutlooks(region), new Promise(res => setTimeout(() => res(null), 8000))]);
         if (!cancelled && Array.isArray(rows) && rows.length > 0) {
           setSavedOutlooks(rows);
-          try { localStorage.setItem(`tcm_drawn_outlooks_${region}`, JSON.stringify(rows)); } catch {}
         } else if (!cancelled && !hasLSData) {
           // Phase 3: Nothing in full list or LS — try the latest-sentinel as last resort
           // This covers first-time visitors on a new browser
@@ -4979,7 +4943,7 @@ function TCMPageContent({ embedded = false }) {
 
           <div className="tcmx-cmd-right">
             {!embedded && <TcmVersionSwitcher />}
-            <RunSelector region={region} value={shownRun} latest={onLatestRun} onPick={(payload) => { setData(payload); setDayIdx(0); }} onNewest={setNewestRun} isAdmin={isAdmin} />
+            <RunSelector region={region} value={shownRun} latest={onLatestRun} onOpen={openRun} onNewest={setNewestRun} isAdmin={isAdmin} />
 
             {/* Model sources popover */}
             <div style={{ position:'relative' }}>
@@ -5024,6 +4988,7 @@ function TCMPageContent({ embedded = false }) {
 
       {/* ══ Risk headline ════════════════════════════════════════════════════ */}
       <div className="tcmx-headline">
+        {pastRun && <PastRun at={shownRun.getTime()} onLatest={() => (newestData ? showRun(newestData) : setPastRun(null))} />}
         <Card className="wp-fade-in" style={{ borderRadius:20 }}>
           <div className="tcmx-hl-card" style={{ background:`linear-gradient(120deg, ${activeRiskMeta.color}1c 0%, transparent 60%)` }}>
             <div aria-hidden style={{ position:'absolute', top:-80, right:-40, width:280, height:280, borderRadius:'50%', background:`radial-gradient(circle, ${levelColor(riskType, activeLevel)}22 0%, transparent 70%)`, filter:'blur(30px)', pointerEvents:'none' }} />
@@ -5437,7 +5402,7 @@ function TCMPageContent({ embedded = false }) {
           {/* ═══ ARCHIVE TAB ═══ */}
           {tab === 'archive' && (
             <div className="wp-fade-in">
-              <TCMArchive region={region} />
+              <TCMArchive region={region} shown={shownRun} onOpen={async (r) => { if (await openRun(r)) window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
             </div>
           )}
 

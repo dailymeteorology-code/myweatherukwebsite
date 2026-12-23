@@ -80,7 +80,7 @@ export const GROUPS = [
     items: [
       { label: 'Forecast Verification', path: '/ForecastVerification', icon: BarChart3, blurb: 'Our forecast graphics with the lightning that followed drawn on top' },
       { label: 'TCM Verification', path: '/TCMVerification', icon: Target, blurb: 'Each day’s TCM NOVA lightning risk against the lightning that came' },
-      { label: 'TCM Archive', path: '/TCMArchive', icon: Archive, blurb: 'Every TCM NOVA run over a day old: the Main Run and the Hyper-Short' },
+      { label: 'TCM Archive', path: '/TCMArchive', icon: Archive, blurb: 'TCM NOVA’s runs over a day old: the Main Run, Europe and the Hyper-Short' },
     ],
   },
   {

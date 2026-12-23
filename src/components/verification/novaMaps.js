@@ -1,7 +1,8 @@
 /* The TCM NOVA maps for the Verification pages: an archived field, read from /api/tcm-archive,
-   drawn as an image over the UK & Ireland in Web Mercator (the projection of the Leaflet maps it
-   sits on), and the value at a point. A field is float16, zlib-compressed, on the British National
-   Grid, row 0 = south. */
+   drawn as an image over the UK & Ireland or Europe in Web Mercator (the projection of the Leaflet
+   maps it sits on), and the value at a point. A field is float16, zlib-compressed, on the run's own
+   grid (lib/stormArea.js), row 0 = south. */
+import { AREAS, areaOf } from '@/lib/stormArea';
 
 /* the session goes with every archive request: an admin also gets runs under a day old */
 export const authHeaders = () => {
@@ -43,47 +44,32 @@ export function fetchField(url) {
 }
 
 /* ── where things are ── */
-/* WGS84 lat/lon to British National Grid metres (OS transverse Mercator on Airy 1830, no datum
-   shift: about 100 m out, far inside a 1.5–2 km cell) */
-export function toBNG(lat, lon) {
-  const a = 6377563.396, b = 6356256.909, F0 = 0.9996012717, phi0 = 49 * Math.PI / 180, lam0 = -2 * Math.PI / 180;
-  const e2 = 1 - (b * b) / (a * a), n = (a - b) / (a + b);
-  const phi = lat * Math.PI / 180, lam = lon * Math.PI / 180;
-  const s = Math.sin(phi), c = Math.cos(phi), t = Math.tan(phi);
-  const nu = a * F0 / Math.sqrt(1 - e2 * s * s), rho = a * F0 * (1 - e2) / (1 - e2 * s * s) ** 1.5, eta2 = nu / rho - 1;
-  const d = phi - phi0, p = phi + phi0;
-  const M = b * F0 * ((1 + n + 1.25 * n ** 2 + 1.25 * n ** 3) * d - (3 * n + 3 * n ** 2 + 2.625 * n ** 3) * Math.sin(d) * Math.cos(p)
-    + (1.875 * n ** 2 + 1.875 * n ** 3) * Math.sin(2 * d) * Math.cos(2 * p) - (35 / 24) * n ** 3 * Math.sin(3 * d) * Math.cos(3 * p));
-  const L = lam - lam0;
-  const N = M - 100000 + nu / 2 * s * c * L ** 2 + nu / 24 * s * c ** 3 * (5 - t * t + 9 * eta2) * L ** 4 + nu / 720 * s * c ** 5 * (61 - 58 * t * t + t ** 4) * L ** 6;
-  const E = 400000 + nu * c * L + nu / 6 * c ** 3 * (nu / rho - t * t) * L ** 3 + nu / 120 * c ** 5 * (5 - 18 * t * t + t ** 4 + 14 * eta2 - 58 * t * t * eta2) * L ** 5;
-  return [E, N];
-}
-
 /** The field's value at a point (nearest cell), or null off the grid. */
 export function valueAt(data, grid, lat, lon) {
-  const [x, y] = toBNG(lat, lon);
+  const [x, y] = areaOf(grid).project(lat, lon);
   const i = Math.floor((x - grid.x0) / grid.dx_m), j = Math.floor((y - grid.y0) / grid.dx_m);
   if (i < 0 || j < 0 || i >= grid.nx || j >= grid.ny) return null;
   const v = data[j * grid.nx + i];
   return Number.isFinite(v) ? v : null;
 }
 
-/** The box the field images cover: [[south, west], [north, east]]. */
-export const MAP_BOUNDS = [[49.5, -11.6], [61.2, 2.4]];
+/** The box a field's image covers, [[south, west], [north, east]]: the UK & Ireland's, and that of any run's own map. */
+export const MAP_BOUNDS = AREAS.uk.box;
+export const boundsOf = (grid) => areaOf(grid).box;
+const SIZE = { uk: [760, 1000], europe: [1100, 1060] };
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
-/* each image pixel's BNG position, worked out once per image size */
+/* each image pixel's position on the area's map, worked out once per image size */
 const pixelCache = new Map();
-function pixelsBNG(w, h) {
-  const key = `${w}x${h}`;
+function pixelsOn(area, w, h) {
+  const key = `${area.id}|${w}x${h}`;
   if (pixelCache.has(key)) return pixelCache.get(key);
-  const [[s, west], [n, east]] = MAP_BOUNDS;
+  const [[s, west], [n, east]] = area.box;
   const y0 = merc(s), y1 = merc(n);
   const xs = new Float64Array(w * h), ys = new Float64Array(w * h);
   for (let j = 0; j < h; j += 1) {
     const lat = (2 * Math.atan(Math.exp(y1 - ((j + 0.5) / h) * (y1 - y0))) - Math.PI / 2) * 180 / Math.PI;
     for (let i = 0; i < w; i += 1) {
-      const [x, y] = toBNG(lat, west + ((i + 0.5) / w) * (east - west));
+      const [x, y] = area.project(lat, west + ((i + 0.5) / w) * (east - west));
       xs[j * w + i] = x; ys[j * w + i] = y;
     }
   }
@@ -110,12 +96,15 @@ const PROB = [[0.02, [56, 189, 248, 0]], [0.05, [56, 189, 248, 95]], [0.15, [74,
 const FLASH = [[0.005, [250, 204, 21, 0]], [0.02, [250, 204, 21, 170]], [0.1, [249, 115, 22, 200]], [0.5, [220, 38, 38, 220]], [2, [168, 85, 247, 235]]];
 /** Every field the archive keeps: its name, unit and colours. `risk` fields can be drawn as levels. */
 export const FIELDS = {
-  p_thunder: { label: 'Thunderstorms', long: 'Thunderstorm probability', pct: true, stops: PROB, risk: true },
+  p_thunder: { label: 'Thunderstorms', long: 'Thunderstorm chance', pct: true, stops: PROB, risk: true },
   p_lightning: { label: 'Lightning', long: 'Lightning within 10 km', pct: true, stops: PROB, risk: true },
+  p_hail_any: { label: 'Hail of any size', long: 'Hail of any size, at the place', pct: true,
+    stops: [[0.005, [186, 230, 253, 0]], [0.01, [125, 211, 252, 130]], [0.02, [59, 130, 246, 165]], [0.04, [99, 102, 241, 190]], [0.07, [168, 85, 247, 205]], [0.12, [236, 72, 153, 220]]] },
   p_hail: { label: 'Hail', long: 'Hail of 2 cm or more', pct: true, stops: PROB, risk: true },
   p_hail_sig: { label: 'Large hail', long: 'Hail of 4 cm or more', pct: true, stops: PROB, risk: true },
   p_wind_damaging: { label: 'Damaging gusts', long: 'Damaging gust probability', pct: true, stops: PROB, risk: true },
   p_downburst: { label: 'Downbursts', long: 'Downburst probability', pct: true, stops: PROB, risk: true },
+  p_supercell: { label: 'Supercells', long: 'Supercell probability', pct: true, stops: PROB, risk: true },
   p_tornado_env: { label: 'Tornado environment', long: 'Tornado-environment probability', pct: true, stops: PROB, risk: true },
   p_heavy_rain: { label: 'Heavy rain', long: 'Heavy rain probability', pct: true, stops: PROB, risk: true },
   p_severe: { label: 'Severe (any)', long: 'Severe-weather probability', pct: true, stops: PROB, risk: true },
@@ -131,6 +120,10 @@ export const FIELDS = {
   uncertainty: { label: 'Uncertainty', long: 'Forecast uncertainty', pct: true, stops: [[0.1, [74, 222, 128, 0]], [0.3, [250, 204, 21, 120]], [0.5, [249, 115, 22, 170]], [0.7, [220, 38, 38, 210]]] },
   confidence: { label: 'Confidence', long: 'Forecast confidence', pct: true, stops: [[0, [239, 68, 68, 140]], [0.4, [250, 204, 21, 110]], [0.7, [74, 222, 128, 90]], [1, [74, 222, 128, 0]]] },
 };
+/* what two fields are in the runs made since 23 December 2026 */
+const NOW = { p_initiation: 'New storms: chance up since the time before', uncertainty: 'How far apart the models are' };
+/** A field as a run has it. */
+export const fieldOf = (m, k) => (m?.chance?.day && NOW[k] ? { ...FIELDS[k], long: NOW[k] } : FIELDS[k]);
 export const valueText = (v, f) => (v == null ? '—' : f.pct ? `${Math.round(v * 100)}%` : `${(v * (f.mul || 1)).toFixed(v * (f.mul || 1) >= 10 ? 0 : 1)} ${f.unit}`);
 
 function rampAt(stops, v) {
@@ -145,10 +138,12 @@ function rampAt(stops, v) {
   return null;
 }
 
-/** The field as a canvas over MAP_BOUNDS, `w` x `h`. As `levels`, a probability is drawn in the
-    TCM risk levels with a darker edge where one meets a lower one, like a drawn outlook. */
-export function renderField(data, grid, field, { w = 760, h = 1000, levels = false } = {}) {
-  const { xs, ys } = pixelsBNG(w, h);
+/** The field as a canvas over its map's box (boundsOf), `w` x `h`. As `levels`, a probability is drawn
+    in the TCM risk levels with a darker edge where one meets a lower one, like a drawn outlook. */
+export function renderField(data, grid, field, { w, h, levels = false } = {}) {
+  const area = areaOf(grid);
+  w ??= SIZE[area.id][0]; h ??= SIZE[area.id][1];
+  const { xs, ys } = pixelsOn(area, w, h);
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d');
@@ -191,10 +186,11 @@ export const hhmm = (iso) => london(iso, { hour: '2-digit', minute: '2-digit', h
 export const dayLong = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const dayShort = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-/** Strikes from the lightning archive (Met Office over the UK & Ireland) between two times, as [t, lat, lon]. */
-export async function fetchStrikes(from, to) {
+/** Strikes from the lightning archive between two times (or on a day), over the UK & Ireland or Europe, as [t, lat, lon]. net:
+    'all' the Met Office's and Blitzortung's, each strike once, 'mo' the Met Office's alone (it misses a good part of the UK's). */
+export async function fetchStrikes(from, to, net = 'all', region = 'uk') {
   const q = typeof from === 'string' ? `day=${from}` : `from=${from}&to=${to}`;
-  const r = await fetch(`/api/lightning/strikes?${q}&uk=mo&region=uk`);
+  const r = await fetch(`/api/lightning/strikes?${q}&uk=${net}&region=${region}`);
   if (!r.ok) throw new Error(`${r.status}`);
   const j = await r.json();
   const out = [];

@@ -2,7 +2,7 @@
    top. An admin uploads a graphic, gives the period it forecast and lines its map up with the coast
    (verification/GraphicEditor); every visitor can then see where the lightning of that period fell
    on it, replay it hour by hour and download the result. Strikes come from the site's lightning
-   archive (the Met Office over the UK & Ireland). Records are GraphicVerification entities: read by
+   archive (the Met Office's and Blitzortung's strikes over the UK & Ireland). Records are GraphicVerification entities: read by
    everyone, written by admins. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -124,7 +124,7 @@ async function download(it, strikes, byTime, dot, color) {
   drawStrikes(ctx, strikes, it.bounds, w, h, { byTime, dot, color });
   const pad = Math.round(w * 0.018), fs = Math.round(w * 0.019);
   ctx.font = `700 ${fs}px -apple-system, 'Segoe UI', Roboto, sans-serif`;
-  const label = `⚡ ${strikes.length.toLocaleString()} strikes · ${period(it)} · Met Office lightning`;
+  const label = `⚡ ${strikes.length.toLocaleString()} strikes · ${period(it)} · Met Office and Blitzortung lightning`;
   const tw = ctx.measureText(label).width;
   ctx.fillStyle = 'rgba(8,12,22,0.72)';
   ctx.beginPath(); ctx.roundRect(pad, pad, tw + fs * 1.4, fs * 2.1, fs * 0.6); ctx.fill();
@@ -223,7 +223,7 @@ function Detail({ it, admin, onEdit, onDelete, onCount, prev, next, go }) {
             {admin && <button type="button" className="vf-btn" onClick={onEdit}><Pencil />Edit</button>}
             {admin && <button type="button" className="vf-btn is-danger" onClick={onDelete}><Trash2 />Delete</button>}
           </div>
-          <p className="vf-note" style={{ margin: 0 }}>Lightning recorded by the Met Office over the UK &amp; Ireland during the graphic’s period, placed on its map.</p>
+          <p className="vf-note" style={{ margin: 0 }}>Lightning recorded over the UK &amp; Ireland by the Met Office and Blitzortung networks during the graphic’s period, placed on its map.</p>
         </div>
       </div>
     </section>
@@ -313,7 +313,7 @@ export default function ForecastVerification() {
 
   return (
     <VfPage title="Forecast Verification" accent="#22d3ee" accent2="#a78bfa" css={CSS} hero={hero}
-      lede="Our forecast graphics with the lightning that followed drawn on top: every strike the Met Office recorded during the period, where it fell on the map. Replay it through the period, or download it.">
+      lede="Our forecast graphics with the lightning that followed drawn on top: every strike the Met Office and Blitzortung networks recorded during the period, where it fell on the map. Replay it through the period, or download it.">
       {err && <div className="vf-error">{err}</div>}
       {(editing || current) && (
         <div ref={top} className="fv-top">

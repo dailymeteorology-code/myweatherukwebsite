@@ -151,19 +151,27 @@ test('Europe is a product of its own, with its maps, its days and its runs kept 
     const flags = await fetch(`${base}/runs/${id}/day/2026-12-22/ingredients`), chance = await fetch(`${base}/runs/${id}/day/2026-12-22/p_thunder`);
     assert.deepEqual([flags.headers.get('x-nova-dtype'), chance.headers.get('x-nova-dtype')], ['int8', 'float16']);
     assert.equal((await fetch(`${base.replace('europe', 'main')}/runs/${id}`)).status, 404);          // not one of the UK's
-    assert.equal(oldRuns('europe', Array.from({ length: 9 }, (_, d) => `europe-202612${String(d + 1).padStart(2, '0')}T0300Z`)).length, 3);
+    assert.equal(oldRuns('europe', Array.from({ length: 30 }, (_, d) => `europe-202612${String(d + 1).padStart(2, '0')}T0300Z`)).length, 2);   // a week of them
+    const list = async () => (await (await fetch(`${base}/runs`)).json()).runs;
+    const file = path.join(tmp, 'europe', id, 'manifest.json'), m = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual((await list()).map((r) => [r.run_id, r.status, r.chance]), [[id, m.status, false]]);
+    fs.writeFileSync(file, JSON.stringify({ ...m, status: 'degraded', chance: { km: 40, day: { thunder: { a: -0.18, b: 1.087 } } } }));
+    assert.deepEqual((await list()).map((r) => [r.status, r.chance]), [['degraded', true]]);            // published again: the list says so, and what its chances mean
   } finally { srv.close(); }
 });
 
-test("the location page's hour takes three of the Hyper-Short's one-hour chances", async () => {
+test("the location page's hour is the chance within 40 km in three hours, from the Hyper-Short's too", async () => {
   const { threeHours } = await import('./novaPoint.js');
-  const H = 3600e3, f = (h, p) => ({ t: h * H, p, nb: 15 });
-  const even = threeHours([f(9, 0.1), f(10, 0.1), f(11, 0.1)], 10 * H).p;
-  assert.ok(even > 0.2 && even < 0.22, String(even));                           // a little over twice the chance of a single hour
-  assert.equal(Math.round(threeHours([f(10, 0.3)], 10 * H).p * 1000), 300);     // alone, as it is
+  const H = 3600e3, f = (h, rate) => ({ t: h * H, rate });
+  const even = threeHours([f(9, 0.01), f(10, 0.01), f(11, 0.01)], 10 * H);
+  assert.ok(even.p > 0.12 && even.p < 0.14, String(even.p));                    // a 1% chance within 15 km in an hour, everywhere round
+  assert.equal(even.nb, 40);
+  assert.equal(threeHours([f(10, 0.01)], 10 * H).p, even.p);                    // alone, for the three of them
   assert.equal(threeHours([f(10, 0.3)], 11 * H), null);                         // nothing within half an hour of it
-  assert.ok(threeHours([f(10, 0), f(11, 0.4)], 10 * H).p > 0.3);                // storms in the hour after count
+  assert.ok(threeHours([f(10, 0), f(11, 0.1)], 10 * H).p > 0.4);                // storms in the hour after count
+  assert.ok(threeHours([f(9, 0.7), f(10, 0.7), f(11, 0.7)], 10 * H).p > 0.999); // storms on the spot
   assert.equal(threeHours([f(10.25, 0), f(10.5, 0)], 10 * H).p, 0);
+  assert.deepEqual(threeHours([{ t: 10 * H, p: 0.2, nb: 40 }, { t: 11 * H, p: 0.6, nb: 40 }], 10 * H), { t: 10 * H, p: 0.2, nb: 40 });   // a run that says it itself
 });
 
 test('the archive keeps the first Hyper-Short of each hour', async () => {
@@ -174,4 +182,64 @@ test('the archive keeps the first Hyper-Short of each hour', async () => {
   assert.deepEqual(worthKeeping('hyper', ids, ['hyper-20261222T1800Z']), ['hyper-20261222T1900Z']);       // that hour has one already
   assert.deepEqual(worthKeeping('hyper', ids, ['hyper-20261222T1815Z']), ['hyper-20261222T1815Z', 'hyper-20261222T1900Z']);
   assert.deepEqual(worthKeeping('main', ['main-20261222T0900Z', 'main-20261222T0300Z']), ['main-20261222T0300Z', 'main-20261222T0900Z']);
+  assert.deepEqual(worthKeeping('europe', ['europe-20261222T0900Z', 'europe-20261222T0300Z']), ['europe-20261222T0300Z', 'europe-20261222T0900Z']);
+});
+
+test('the archive makes room only when its own drive is low', async () => {
+  const { leastFree, mayGo } = await import('./tcmArchive/index.js');
+  const GB = 2 ** 30, day = 86400e3;
+  assert.equal(leastFree(1900 * GB), 120 * GB);
+  assert.equal(leastFree(183 * GB) / GB, 22.875);              // the Oracle server: 64 GB free was "low" when the least was 120 GB
+  assert.deepEqual(['hyper', 'europe', 'main'].map((p) => mayGo(p, 31 * day, 20 * GB, 23 * GB)), [true, true, true]);
+  assert.deepEqual(['hyper', 'europe', 'main'].map((p) => mayGo(p, 29 * day, 20 * GB, 23 * GB)), [false, false, false]);      // never the last month
+  assert.deepEqual(['hyper', 'europe', 'main'].map((p) => mayGo(p, 11 * day, 9 * GB, 23 * GB)), [true, false, false]);        // nearly full
+  assert.equal(mayGo('hyper', 9 * day, 9 * GB, 23 * GB), false);
+});
+
+test("the archive keeps Europe's runs too, and a run's moving rain", async () => {
+  const { mountTcmArchive } = await import('./tcmArchive/index.js');
+  /* three days old: listed in the archive, and too young to make room for others on a nearly full drive */
+  const made = `${new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 13)}:00:00Z`, stamp = `${made.slice(0, 13).replace(/-/g, '')}00Z`;
+  const eu = `europe-${stamp}`, hy = `hyper-${stamp}`;
+  const put = (product, id, fields, more = {}) => {
+    const dir = path.join(tmp, product, id);
+    fs.mkdirSync(path.join(dir, 'frames', '0'), { recursive: true });
+    for (const f of Object.keys(fields)) fs.writeFileSync(path.join(dir, 'frames', '0', `${f}.bin`), zlib.deflateSync(Buffer.alloc(8)));
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ run_id: id, product, status: 'published', horizon_h: 24, init_utc: made,
+      fields, frames: [{ lead_min: 0, valid: 'x', stats: {} }], ...more }));
+  };
+  put('europe', eu, { p_thunder: 'float16', ingredients: 'int8', conv10: 'float16' });
+  put('hyper', hy, { precip: 'float16', reel: 'reel', seen_15: 'reel', t2: 'float16' }, { reel: { nx: 2, ny: 2 }, seen: [{ lead_min: -15, field: 'seen_15' }] });
+  const express = (await import('express')).default, app = express();
+  const archive = mountTcmArchive(app, { schedule: false, lightning: { collect: () => ({ strikes: [] }) } });
+  await archive.pass();
+  const srv = app.listen(0), base = `http://127.0.0.1:${srv.address().port}/api/tcm-archive`;
+  try {
+    const runs = (await (await fetch(`${base}/europe/runs`)).json()).runs;
+    assert.ok(runs.some((r) => r.run_id === eu && r.days && r.chance === false));
+    const brief = (await (await fetch(`${base}/europe/runs?brief=1`)).json()).runs;                     // what a list to pick a run from needs
+    assert.deepEqual(brief.find((r) => r.run_id === eu), { run_id: eu, status: 'published', init_utc: made, chance: false });
+    const m = await (await fetch(`${base}/europe/runs/${eu}`)).json();
+    assert.deepEqual(Object.keys(m.fields).sort(), ['ingredients', 'p_thunder']);
+    const flags = await fetch(`${base}/europe/runs/${eu}/frame/0/ingredients`);
+    assert.deepEqual([flags.status, flags.headers.get('x-nova-dtype')], [200, 'int8']);
+    const h = await (await fetch(`${base}/hyper/runs/${hy}`)).json();
+    assert.deepEqual([Object.keys(h.fields).sort(), !!h.reel, h.seen.length], [['precip', 'reel', 'seen_15'], true, 1]);
+    assert.equal((await fetch(`${base}/hyper/runs/${hy}/frame/0/seen_15`)).status, 200);
+  } finally { srv.close(); }
+});
+
+test('the V3 runs are listed one line each, without their maps', async () => {
+  const { runLines } = await import('./tcmV3.js');
+  const row = (id, cache_key, run, generated_at, n = 3) => ({ id, cache_key, generated_at, grid_data: { run, source: 'aws', daysAvailable: 3, grid: Array(n).fill({ lat: 50, lon: 0 }) } });
+  const rows = [
+    row('a', 'tcm_uk_latest', '2026-12-23T15:00:00.000Z', '2026-12-23T15:39:09Z'), row('b', 'tcm_uk_2026-12-23T15Z', '2026-12-23T15:00:00.000Z', '2026-12-23T15:39:09Z'),
+    row('c', 'tcm_uk_archive_1', '2026-12-23T15:00:00.000Z', '2026-12-23T15:39:09Z'), row('d', 'tcm_uk_2026-12-23T03Z', '2026-12-23T03:00:00.000Z', '2026-12-23T03:23:35Z'),
+    row('e', 'tcm_fr_2026-12-23T03Z', '2026-12-23T03:00:00.000Z', '2026-12-23T03:23:35Z'), row('f', 'tcm_uk_2026-12-22T15Z', '2026-12-22T15:00:00.000Z', '2026-12-22T15:20:00Z', 0),
+    { id: 'g', cache_key: 'tcm_drawn_uk_2026-12-23_5', generated_at: '2026-12-23T10:00:00Z', grid_data: { shapes: [] } },
+  ];
+  const got = runLines(rows, 'uk');
+  assert.deepEqual(got.map((r) => [r.run, r.ids, r.points]), [['2026-12-23T15:00:00.000Z', ['b', 'c'], 3], ['2026-12-23T03:00:00.000Z', ['d'], 3]]);
+  assert.ok(!('grid_data' in got[0]) && JSON.stringify(got).length < 700);
+  assert.deepEqual(runLines(rows, 'fr').map((r) => r.id), ['e']);
 });

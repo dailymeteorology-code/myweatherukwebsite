@@ -1,4 +1,4 @@
-/* The Verification pages' map: Leaflet over the UK & Ireland with a basemap in the site's light or
+/* The Verification pages' map: Leaflet over the UK & Ireland, or Europe, with a basemap in the site's light or
    dark theme, one forecast image (a canvas from novaMaps.renderField) and the lightning strikes on
    top, coloured from the period's first strike (dark red) to its last (pale yellow) or all yellow.
    The wheel scrolls the page; Ctrl (or a trackpad pinch) and the wheel zoom the map. */
@@ -55,11 +55,11 @@ const StrikeLayer = L.Layer.extend({
 });
 
 /**
- * overlay   a canvas (or null) drawn over MAP_BOUNDS
+ * overlay   a canvas (or null) drawn over `bounds` (the UK & Ireland's box unless given)
  * strikes   [[t, lat, lon], …] in time order
  * onHover   (lat, lon) | null, as the pointer moves
  */
-export default function VfMap({ dark, overlay = null, opacity = 0.85, strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK }) {
+export default function VfMap({ dark, overlay = null, opacity = 0.85, strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK, bounds = MAP_BOUNDS }) {
   const el = useRef(null), map = useRef(null), base = useRef([]), img = useRef(null), sl = useRef(null), hover = useRef(onHover);
   hover.current = onHover;
   const [hint, setHint] = useState(false);
@@ -68,7 +68,7 @@ export default function VfMap({ dark, overlay = null, opacity = 0.85, strikes = 
     const m = L.map(el.current, {
       zoomControl: interactive, attributionControl: interactive, dragging: interactive, scrollWheelZoom: false,
       doubleClickZoom: interactive, touchZoom: interactive, boxZoom: false, keyboard: interactive,
-      minZoom: 4, maxZoom: 11, zoomSnap: 0.25,
+      minZoom: 3, maxZoom: 11, zoomSnap: 0.25,
     });
     m.fitBounds(fit);
     m.createPane('strikes').style.zIndex = 640;
@@ -112,8 +112,8 @@ export default function VfMap({ dark, overlay = null, opacity = 0.85, strikes = 
     if (!overlay) { img.current?.remove(); img.current = null; return; }
     const url = overlay.toDataURL();
     if (img.current) { img.current.setUrl(url); img.current.setOpacity(opacity); }
-    else img.current = L.imageOverlay(url, MAP_BOUNDS, { opacity, interactive: false }).addTo(m);
-  }, [overlay, opacity, interactive]);
+    else img.current = L.imageOverlay(url, bounds, { opacity, interactive: false }).addTo(m);
+  }, [overlay, opacity, interactive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const m = map.current;

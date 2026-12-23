@@ -81,7 +81,8 @@ class Clock {
 
   on(f) { this.subs.add(f); return () => { this.subs.delete(f); }; }
 }
-/** The clock of a run: starts at the present time, and keeps its time when a newer run arrives. */
+/** The clock of a run: starts at the present time (an earlier run that was over by now: at its own start), and keeps its time
+    when another run is shown. */
 export function useHyperClock(moments) {
   const clock = useRef(null);
   if (!clock.current) clock.current = new Clock();
@@ -90,7 +91,8 @@ export function useHyperClock(moments) {
     if (!moments.length) return undefined;
     const c = clock.current;
     c.n = moments.length;
-    c.set(posOf(moments, at.current && at.current > moments[0].t ? at.current : Date.now()));
+    const last = moments[moments.length - 1].t, inside = (t) => t > moments[0].t && t <= last;
+    c.set(posOf(moments, inside(at.current) ? at.current : inside(Date.now()) ? Date.now() : (moments.filter((x) => x.seen).pop() || moments[0]).t));
     return c.on((p) => { at.current = timeAt(moments, p); });
   }, [moments]);
   return clock.current;
@@ -103,8 +105,10 @@ export function useHyperWords(clock, moments) {
     const at = Math.round(t / 300e3) * 300e3, d = Math.round((at - Date.now()) / 300e3) * 5, a = Math.abs(d), h = Math.floor(a / 60), mi = a % 60;
     const long = `${h ? `${h} h` : ''}${h && mi ? ' ' : ''}${mi || !h ? `${mi} min` : ''}`;
     const i = Math.min(moments.length - 1, Math.round(clock.pos)), today = dayKey(Date.now()), day = dayKey(at);
-    return { at, time: hm(at), i, seen: moments[i].seen, frame: moments[i].frame, rel: a < 8 ? 'now' : d < 0 ? `${long} ago` : `in ${long}`,
-      day: day === today ? 'Today' : day === dayKey(Date.now() + 864e5) ? 'Tomorrow' : new Date(at).toLocaleDateString('en-GB', { timeZone: TZ, weekday: 'long' }) };
+    /* (an earlier run can be weeks old: its day by date, how long ago in days) */
+    return { at, time: hm(at), i, seen: moments[i].seen, frame: moments[i].frame, rel: a < 8 ? 'now' : d < -2880 ? `${Math.round(a / 1440)} days ago` : d < 0 ? `${long} ago` : `in ${long}`,
+      day: day === today ? 'Today' : day === dayKey(Date.now() + 864e5) ? 'Tomorrow' : day === dayKey(Date.now() - 864e5) ? 'Yesterday'
+        : new Date(at).toLocaleDateString('en-GB', { timeZone: TZ, ...(d < 0 ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long' }) }) };
   }, [clock, moments]);
   const [words, setWords] = useState(say);
   useEffect(() => {
@@ -317,8 +321,9 @@ export function useHyperPlace(run, pick) {
   return got;
 }
 /** What is coming to a place, in one line: "Rain from about 18:45 until 20:15". */
-export function placeWords(d, now = Date.now()) {
+export function placeWords(d, at = Date.now()) {
   if (!d?.t) return '';
+  const now = at > d.t[d.t.length - 1] ? d.t[0] : at;                   // an earlier run that is over: what it said from its start
   const from = Math.max(0, d.t.findIndex((t) => t > now) - 1), s = d.t.slice(from).map((t, i) => ({ t: Math.max(t, now), rate: d.rain[from + i] })), sp = spellOf(s);
   if (sp?.from == null) return `No rain expected before ${hm(d.t[d.t.length - 1])}${dayKey(d.t[d.t.length - 1]) === dayKey(now) ? '' : ' tomorrow'}`;
   const k = d.t.findIndex((t) => t >= sp.mostAt), sn = d.snow?.[k] || 0, what = sn > 0.7 ? 'Snow' : sn > 0.25 ? 'Sleet' : 'Rain';

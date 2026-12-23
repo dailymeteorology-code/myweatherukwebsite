@@ -70,6 +70,24 @@ def logit(M, valid=None, chunk=200_000):
     return out.reshape(M.shape[1:])
 
 
+def strikes(E):
+    """How many strikes each km2 has in the three hours where there is lightning, in such air (E: raw ingredients by name)."""
+    c = spec().get('flash')
+    if not c:
+        return None
+    return 10 ** (c['c'] + sum(w * transform(np.nan_to_num(E[q])[..., None], (q,))[..., 0] for q, w in c['w'].items()))
+
+
+UK = {'mu_cape': 'mu_cape', 'cape_cold': 'cape_cold', 'precip': 'precip', 'pw': 'pw', 'el_t': 'el_temp', 'rh_mid': 'rh_mid', 'lapse_75': 'lapse_700_500'}
+
+
+def strikes_of_uk(f):
+    """strikes() from the fields of a UK frame; None where one of them is missing."""
+    if any(k not in f for k in (*UK.values(), 'ml_cape', 'shear_0_6km')):
+        return None
+    return strikes(dict({a: f[b] for a, b in UK.items()}, wmaxshear=np.sqrt(2 * np.clip(np.nan_to_num(f['ml_cape']), 0, None)) * np.nan_to_num(f['shear_0_6km'])))
+
+
 def lite_logit(cape, rain, G):
     """The same from no more than an ensemble member has, its instability and its rain, with the place and the season (G: dict of maps)."""
     s = spec()['lite']

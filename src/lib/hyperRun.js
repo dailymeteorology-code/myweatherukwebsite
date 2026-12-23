@@ -8,17 +8,10 @@
    their rain and their one motion. Row 0 is the south.
    ════════════════════════════════════════════════════════════════════════════ */
 import { toBNG } from '@/lib/stormArea';
-
-const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
-const get = (url) => fetch(url, { headers: authHeaders() });
+import { halves, newestRun, novaFetch, openRun, readRaw } from '@/lib/novaRuns';
 
 /** The newest run, or an earlier one by its id. Throws { locked } when only admins may see it. */
-export async function loadHyper(id = null) {
-  const r = await get(id ? `/api/nova/hyper/runs/${id}` : '/api/nova/hyper/latest');
-  if (r.status === 401 || r.status === 403) { const e = new Error('Hyper-Short is not open yet'); e.locked = true; throw e; }
-  if (!r.ok) throw new Error('No Hyper-Short run yet');
-  return r.json();
-}
+export const loadHyper = (id = null) => (id ? openRun('hyper', id) : newestRun('hyper'));
 
 /* ── the moments of a run ─────────────────────────────────────────────────── */
 /** Every moment, oldest first: the radar pictures the run started from (seen), then the forecast.
@@ -29,7 +22,8 @@ export function momentsOf(m) {
   const fc = (m.frames || []).filter((f) => f.valid).sort((a, b) => a.lead_min - b.lead_min)
     .map((f) => ({ t: Date.parse(f.valid), lead: f.lead_min, seen: f.lead_min === 0, at: f.lead_min, reel: 'reel', frame: f }));
   if (!fc.length) return [];
-  const before = (m.seen || []).map((s) => ({ t: Date.parse(s.valid), lead: Math.round((Date.parse(s.valid) - init) / 60e3), seen: true, at: fc[0].at, reel: s.field, frame: null }))
+  /* (runs archived before 23 December 2026 name their radar pictures without having kept them) */
+  const before = (m.seen || []).filter((s) => !m.fields || m.fields[s.field]).map((s) => ({ t: Date.parse(s.valid), lead: Math.round((Date.parse(s.valid) - init) / 60e3), seen: true, at: fc[0].at, reel: s.field, frame: null }))
     .filter((s) => s.t < fc[0].t);
   return [...before, ...fc].sort((a, b) => a.t - b.t);
 }
@@ -46,29 +40,14 @@ export function timeAt(moments, pos) {
 }
 
 /* ── reading fields ───────────────────────────────────────────────────────── */
-async function raw(m, lead, field) {
-  const r = await get(`/api/nova/hyper/runs/${m.run_id}/frame/${lead}/${field}`);
-  if (!r.ok) throw new Error(`${field}: ${r.status}`);
-  return new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
-}
-/* half floats, looked up: 65,536 of them once is quicker than working each cell out */
-let HALF = null;
-function half() {
-  if (HALF) return HALF;
-  HALF = new Float32Array(65536);
-  for (let u = 0; u < 65536; u++) {
-    const s = u & 0x8000 ? -1 : 1, e = (u >> 10) & 31, f = u & 1023;
-    HALF[u] = e === 0 ? s * 2 ** -14 * (f / 1024) : e === 31 ? NaN : s * 2 ** (e - 15) * (1 + f / 1024);
-  }
-  return HALF;
-}
+const raw = async (m, lead, field) => (await readRaw(m, field, { lead })).buf;
 const TOP = Math.log1p(1600);                                    // 160 mm/h is byte 255 (reel.py has the same)
 /** A rain rate (mm/h) as a byte, and back. */
 export const rainCode = (r) => (r > 0 ? Math.min(255, Math.round((Math.log1p(10 * r) / TOP) * 255)) : 0);
 export const rateOf = (c) => Math.expm1((c / 255) * TOP) / 10;
 let RAIN = null, SHARE = null;
-const rainCodes = () => { if (!RAIN) { const h = half(); RAIN = Uint8Array.from({ length: 65536 }, (_, u) => rainCode(h[u])); } return RAIN; };
-const shareCodes = () => { if (!SHARE) { const h = half(); SHARE = Uint8Array.from({ length: 65536 }, (_, u) => (h[u] > 0 ? Math.min(255, Math.round(h[u] * 255)) : 0)); } return SHARE; };
+const rainCodes = () => { if (!RAIN) { const h = halves(); RAIN = Uint8Array.from({ length: 65536 }, (_, u) => rainCode(h[u])); } return RAIN; };
+const shareCodes = () => { if (!SHARE) { const h = halves(); SHARE = Uint8Array.from({ length: 65536 }, (_, u) => (h[u] > 0 ? Math.min(255, Math.round(h[u] * 255)) : 0)); } return SHARE; };
 
 /* the one motion of a run made before Hyper-Short 3, on every 16th cell */
 const oldFlow = new Map();
@@ -77,7 +56,7 @@ function flowOld(m) {
   if (!oldFlow.has(m.run_id)) {
     oldFlow.clear();
     oldFlow.set(m.run_id, Promise.all(['motion_u', 'motion_v'].map((f) => raw(m, m.frames[0].lead_min, f))).then(([a, b]) => {
-      const h = half(), u = new Uint16Array(a), v = new Uint16Array(b), { nx, ny } = m.grid, fnx = Math.ceil(nx / 16), fny = Math.ceil(ny / 16), uv = new Int8Array(fnx * fny * 2);
+      const h = halves(), u = new Uint16Array(a), v = new Uint16Array(b), { nx, ny } = m.grid, fnx = Math.ceil(nx / 16), fny = Math.ceil(ny / 16), uv = new Int8Array(fnx * fny * 2);
       const q = (x) => Math.max(-127, Math.min(127, Math.round((x || 0) * 2)));
       for (let j = 0; j < fny; j++) for (let i = 0; i < fnx; i++) {
         const k = Math.min(ny - 1, j * 16 + 8) * nx + Math.min(nx - 1, i * 16 + 8);
@@ -92,7 +71,7 @@ function flowOld(m) {
     flow: { nx, ny, uv: Int8Array [east, north] in half metres a second } or null }. */
 export async function rainOf(m, mo) {
   const n = m.grid.nx * m.grid.ny, data = new Uint8Array(n * 2);
-  if (m.reel) {
+  if (m.reel && m.fields?.reel) {
     const b = new Uint8Array(await raw(m, mo.at, mo.reel)), { fnx, fny } = m.reel, k = fnx * fny, uv = new Int8Array(k * 2);
     for (let i = 0; i < n; i++) { data[i * 2] = b[i]; data[i * 2 + 1] = b[n + i]; }
     const s = new Int8Array(b.buffer, 2 * n);
@@ -119,7 +98,7 @@ export function cellOf(grid, lat, lon) {
 }
 /** The next hours at a place (server/tcmNova.js): { t: [ms], rain: [mm/h], snow, p_rain, p_thunder } or null off the map. */
 export async function loadPlace(m, lat, lon) {
-  const r = await get(`/api/nova/hyper/runs/${m.run_id}/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  const r = await novaFetch(`/api/nova/hyper/runs/${m.run_id}/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
   if (r.status === 416) return null;
   if (!r.ok) throw new Error('This place could not be read');
   return r.json();

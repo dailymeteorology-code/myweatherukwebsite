@@ -7,20 +7,20 @@
  * drawn outlooks, the TCM Archive or the Graphic Studio, and it has no database, sign-in or Python of its own.
  *
  * ONCE PER MAIN RUN, for today and the two days after it (UK dates):
- *   1  the run's whole-day thunderstorm probability (the highest of its 3-hourly probabilities at each place,
- *      already checked against observed lightning by NOVA's calibration) is averaged to 4 km and smoothed;
- *   2  it is turned into the CHANCE OF LIGHTNING WITHIN 10 KM AT SOME TIME IN THE DAY (DAY_CURVES below: fitted on
- *      the archived runs against the Met Office lightning network, see tools/tcm-nova/CALIBRATION.md);
- *   3  three risk areas are drawn from it over land and the coasts: Low (from 5%), Medium (from 10%), High (from 20%);
- *   4  THERE IS A REAL CHANCE, AND A GRAPHIC IS MADE, when the Low area or higher covers at least MIN_AREA_KM2 of
+ *   1  the run's whole-day map, THE CHANCE OF LIGHTNING WITHIN 40 KM (25 MILES) AT ANY TIME IN THE DAY, is averaged to
+ *      4 km and smoothed. It is the very number the TCM page shows for the day (tools/tcm-nova/nova/chance.py);
+ *   2  three risk areas are drawn from it over land and the coasts: Low from 15 %, Medium from 30 %, High from 45 %: where
+ *      the TCM page says Slight, Enhanced and Moderate or more;
+ *   3  THERE IS A REAL CHANCE, AND A GRAPHIC IS MADE, when the Low area or higher covers at least MIN_AREA_KM2 of
  *      the UK and Ireland. Otherwise the day says "No thunderstorms expected" and no graphic exists for it.
  *
  * A day's outlook is renewed by every run that still covers at least half of that day; after that it is final. What
  * was said two days before, the day before and on the day are all kept, so the Outlook Archive can show each day
  * as it was forecast (days with nothing expected included).
  *
- * Only runs made with the lightning-checked calibration (manifest.calibration_era, set by nova/v5_run.py) are used:
- * the day curve belongs to that calibration, and the runs before it read several times too high.
+ * Only runs whose maps say what their chance means (manifest.chance, since 23 December 2026) are used. Until then a day's
+ * map was the likeliest three hours' chance within 10 km, and a fitted curve turned it into the day's; the outlooks kept from
+ * those days (Low from 5 %, Medium from 10 %, High from 20 % within 10 km) say so in their own words and on their graphics.
  *
  * Files (never under the code): <dir>/days/<date>.json (every issue for that day), <dir>/graphics/<date>-d<n>.svg,
  * <dir>/index.json (the archive's list), <dir>/state.json (the run last worked through).
@@ -37,23 +37,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
 /* ── what the outlook means: the numbers below are the whole definition ────────────────────────────────────── */
-/* whole-day probability on the map (highest 3-hourly value) -> chance of lightning within 10 km that day. One curve for
- * each way the maps have been calibrated (manifest.calibration_era); a run of any other kind is not used.
- * v5-lightning: fitted 9 Dec 2026 on 341 run-days (131 Main Runs, 18 Oct - 9 Dec) by tools/tcm-nova/calfit.py.
- * nova3-lightning: TCM NOVA 3, fitted 22 Dec 2026 by tools/tcm-nova/fit3 (see tools/tcm-nova/NOVA3.md).
- * Neither record has a well-sampled day above the curve's last point, so it is flat beyond it rather than guessed */
-export const DAY_CURVES = {
-  'nova3-lightning': { x: [0.0, 0.0009, 0.0035, 0.007, 0.0122, 0.0173, 0.0244, 0.0344, 0.0467, 0.0638, 0.086, 0.1158, 0.1658, 0.2408, 0.4114, 1.0], y: [0.0, 0.0009, 0.0029, 0.0061, 0.0112, 0.0177, 0.025, 0.0363, 0.0515, 0.0682, 0.0969, 0.1123, 0.2077, 0.3134, 0.3991, 0.3991] },
-  'v5-lightning': { x: [0, 0.0017, 0.007, 0.0139, 0.0244, 0.0347, 0.0447, 0.0589, 0.0823, 0.1359, 1], y: [0, 0.0008, 0.0032, 0.0103, 0.0246, 0.0514, 0.0795, 0.0937, 0.1033, 0.1464, 0.1464] },
-};
-export const ERAS = Object.keys(DAY_CURVES);
+/* A run whose day maps are the chance at any time in the day. */
+export const usable = (m) => !!m?.chance?.day;
 export const LEVELS = [
-  { id: 'low', from: 0.05, name: 'Low chance', colour: '#facc15', words: 'A few thunderstorms are possible' },
-  { id: 'medium', from: 0.10, name: 'Medium chance', colour: '#fb923c', words: 'Scattered thunderstorms are possible' },
-  { id: 'high', from: 0.20, name: 'High chance', colour: '#ef4444', words: 'Thunderstorms are likely' },
+  { id: 'low', from: 0.15, name: 'Low chance', colour: '#facc15', words: 'A few thunderstorms are possible' },
+  { id: 'medium', from: 0.30, name: 'Medium chance', colour: '#fb923c', words: 'Scattered thunderstorms are possible' },
+  { id: 'high', from: 0.45, name: 'High chance', colour: '#ef4444', words: 'Thunderstorms are likely' },
 ];
-/* Low or higher over at least this much: a real chance. On the archive this gave 98 outlook days, 86 of them with
- * lightning over land (the day curve was fitted on the same days); 49 lightning days, mostly a few strikes, had none */
+/* Low or higher over at least this much: a real chance. On 46 days of 19 October to 21 December 2026 (runs of the day before;
+ * each week from an equation fitted without it) that gives 13 outlooks, 12 of them with lightning over land; of the 21 days
+ * with lightning over land it has 12, and 8 of the 10 with it over 1,000 km2 or more. Low, Medium and High areas had lightning
+ * within 40 km over 41, 51 and 62 % of their ground. The rule before (within 10 km, from 5 %) had 9 of the 21 */
 export const MIN_AREA_KM2 = 2000;
 const LEVEL_MIN_KM2 = 400;                            // a level names the day only when it covers this much
 const CELL_KM = 4;                                    // the outlook's own grid
@@ -73,7 +67,6 @@ const interp = (v, xs, ys) => {
   for (let i = 1; i < xs.length; i += 1) if (v <= xs[i]) return ys[i - 1] + ((ys[i] - ys[i - 1]) * (v - xs[i - 1])) / (xs[i] - xs[i - 1]);
   return ys[ys.length - 1];
 };
-export const dayChance = (p, era = ERAS[0]) => interp(p, DAY_CURVES[era].x, DAY_CURVES[era].y);
 const ukDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const ukHour = (iso) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)));
 const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -275,18 +268,18 @@ const PARTS = [[0, 6, 'overnight'], [6, 12, 'in the morning'], [12, 18, 'in the 
 
 /**
  * The outlook for one day from one run's whole-day field.
- * @param {Float32Array} field  the run's whole-day thunderstorm probability on its grid
+ * @param {Float32Array} field  the run's whole-day thunderstorm chance on its grid
  * @param {object} grid  manifest.grid
- * @param {object} o  { leadH: hours ahead of the middle of the day, frames: [{ valid, data }] for when in the day, era: the run's calibration }
+ * @param {object} o  { leadH: hours ahead of the middle of the day, frames: [{ valid, data }] for when in the day }
  * @returns {object} { expected, level, chance (Float32Array on the outlook grid), geo, areas, ... }
  */
-export function assess(field, grid, { leadH = 0, frames = [], era = ERAS[0] } = {}) {
+export function assess(field, grid, { leadH = 0, frames = [] } = {}) {
   const g = geo(grid);
   /* smoothed over 8 km each way, and wider for the later days, whose detail is not real (as the TCM page draws them) */
   const soft = 2 + Math.round((Math.max(0, Math.min(1, (leadH - 30) / 36)) * 12) / g.cell);
   const p = blur(coarsen(field, grid, g), g.nx, g.ny, soft);
   const chance = new Float32Array(p.length);
-  for (let i = 0; i < p.length; i += 1) chance[i] = dayChance(p[i], era) * g.weight[i];
+  for (let i = 0; i < p.length; i += 1) chance[i] = p[i] * g.weight[i];
   const km2 = g.cell * g.cell;
   const area = LEVELS.map((l) => { let n = 0; for (let i = 0; i < chance.length; i += 1) if (g.land[i] && chance[i] >= l.from) n += 1; return n * km2; });
   let peak = 0, at = -1;
@@ -355,7 +348,7 @@ function words(a) {
   if (!a.expected) return { headline: 'No thunderstorms expected', text: 'No thunderstorms expected.' };
   const L = LEVELS[a.level], where = listWords(a.names);
   const headline = `${L.name} of thunderstorms: ${where}`;
-  const text = `${L.words} in ${where}${a.timing ? `, ${a.timing}` : ''}. The chance of lightning within 10 km is up to about ${pct(a.peak)}%${a.near ? `, highest near ${a.near}` : ''}.`
+  const text = `${L.words} in ${where}${a.timing ? `, ${a.timing}` : ''}. The chance of lightning within 25 miles is up to about ${pct(a.peak)}%${a.near ? `, highest near ${a.near}` : ''}.`
     + (a.level === 0 ? ' Most places will stay free of thunder.' : '');
   return { headline, text };
 }
@@ -449,7 +442,7 @@ export function createOutlook({ novaData, dir, log = () => {} }) {
     const rd = path.join(novaData, 'main', runId);
     const m = readJson(path.join(rd, 'manifest.json'));
     if (!m || (m.status !== 'published' && m.status !== 'degraded')) return { run_id: runId, skipped: 'the run is not published' };
-    if (!ERAS.includes(m.calibration_era)) return { run_id: runId, skipped: 'made before the lightning-checked calibration' };
+    if (!usable(m)) return { run_id: runId, skipped: 'made before a day map was the chance for the whole day' };
     const init = Date.parse(m.init_utc), n = m.grid.nx * m.grid.ny;
     const today = ukDate(now);
     const done = [];
@@ -474,7 +467,7 @@ export function createOutlook({ novaData, dir, log = () => {} }) {
         if (data) frames.push({ valid: fr.valid, data });
       }
       const leadH = (dd.lead_min || []).reduce((s, v) => s + v, 0) / Math.max(1, covered) / 60;
-      const a = assess(field, m.grid, { leadH, frames, era: m.calibration_era });
+      const a = assess(field, m.grid, { leadH, frames });
       const w = words(a), made = now.toISOString();
       const issue = {
         date, lead_day: lead, run_id: runId, run_init_utc: m.init_utc, run_made: m.published_utc || null, made_utc: made, whole_day: covered >= full - 1,
@@ -527,9 +520,9 @@ export function createOutlook({ novaData, dir, log = () => {} }) {
     const m = newestRun() ? readJson(path.join(novaData, 'main', newestRun(), 'manifest.json')) : null;
     return {
       days, run_id: state?.run_id || null, checked_utc: state?.checked_utc || null,
-      waiting: days.every((d) => d.missing), waiting_for_model: !!m && !ERAS.includes(m.calibration_era),
+      waiting: days.every((d) => d.missing), waiting_for_model: !!m && !usable(m),
       levels: LEVELS.map((l) => ({ id: l.id, name: l.name, from_pct: Math.round(l.from * 100), colour: l.colour })),
-      rule: `A graphic is made when the Low area or higher (a ${Math.round(LEVELS[0].from * 100)}% or greater chance of lightning within 10 km at some time in the day) covers at least ${MIN_AREA_KM2.toLocaleString('en-GB')} km² of the UK and Ireland.`,
+      rule: `A graphic is made when the Low area or higher (a ${Math.round(LEVELS[0].from * 100)}% or greater chance of lightning within 25 miles at some time in the day) covers at least ${MIN_AREA_KM2.toLocaleString('en-GB')} km² of the UK and Ireland.`,
     };
   }
   function archive() {

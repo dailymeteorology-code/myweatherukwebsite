@@ -1,10 +1,15 @@
 {
  "era": "nova3-lightning",
- "form": "nova3-1",
- "what": "TCM NOVA 3: the equation that joins the low-CAPE index, the UKV's own lightning and TCM V5's probability into the chance of lightning within the frame's neighbourhood (10 km + 0.35 km per hour ahead) within 90 minutes",
+ "form": "nova3-2",
+ "what": "TCM NOVA 3: the equation that joins the low-CAPE index, the UKV's own lightning, TCM V5's probability and the CAPE. `main`: the chance of lightning within 40 km (25 miles) in the three hours round the time, however far ahead, and from it `near`, the chance within 10 km, and `day`, the chance over a whole day (chance.py). `ukv` (Hyper-Short's surroundings): lightning within 10 km + 0.35 km per hour ahead within 90 minutes, as it was first fitted",
+ "target": {
+  "km": 40,
+  "near_km": 10,
+  "minutes": 90
+ },
  "fitted": {
-  "on": "93 Main Runs, 19 October to 22 December 2026, against the Met Office lightning network; starting from weights learned on every day of 2025 (UKV lightning and the index against WWLLN)",
-  "utc": "2026-12-22"
+  "on": "main: 93 Main Runs, 19 October to 21 December 2026, against the strikes of the Met Office and Blitzortung networks together (each misses a quarter of the places the other finds); it starts from the weights learned on every day of 2025. ukv: the same runs' first 30 hours against the Met Office network",
+  "utc": "2026-12-23"
  },
  "runs": 5,
  "floors": {
@@ -19,19 +24,30 @@
   "hail": []
  },
  "main": {
-  "const": -5.8739,
+  "const": -4.1356,
   "coef": {
-   "low": 0.7061,
-   "low*cold": 0.6229,
-   "flash20warm": 0.2097,
-   "flash80warm": 0.4091,
-   "nouk": 0.5538,
-   "low*nouk": 0.1117,
-   "lead": 0.8977,
-   "low*lead": -0.2153,
-   "flash20warm*lead": 0.1134,
-   "v5": 0.0406,
-   "v5*lead": 0.2498
+   "low": 0.6125,
+   "low*cold": 0.7371,
+   "flash20warm": 0.1351,
+   "flash80warm": 0.6853,
+   "nouk": 0.345,
+   "low*nouk": 0.0506,
+   "lead": -0.3452,
+   "low*lead": -0.1931,
+   "flash20warm*lead": -0.3043,
+   "v5": -0.1181,
+   "v5*lead": 0.1897,
+   "cape": 0.3648,
+   "cape*lead": 0.5298
+  },
+  "top": {
+   "from": -1.45,
+   "slope": 0.6,
+   "what": "above 19 % the equation was too sure of itself (69 % said, 52 % came): from there its logit climbs at this slope only"
+  },
+  "within_10km": {
+   "a": -1.235,
+   "b": 1.189
   }
  },
  "ukv": {
@@ -45,176 +61,82 @@
    "low*nouk": 0.307,
    "lead": 0.8134,
    "low*lead": 0.1084
+  },
+  "within_10km": {
+   "lead_h": [
+    0,
+    12,
+    24,
+    36,
+    48,
+    60,
+    72,
+    84,
+    96
+   ],
+   "share": [
+    1.0,
+    0.645,
+    0.443,
+    0.327,
+    0.255,
+    0.204,
+    0.168,
+    0.144,
+    0.124
+   ]
   }
  },
- "within_10km": {
-  "lead_h": [
-   0,
-   12,
-   24,
-   36,
-   48,
-   60,
-   72,
-   84,
-   96
-  ],
-  "share": [
-   1.0,
-   0.645,
-   0.443,
-   0.327,
-   0.255,
-   0.204,
-   0.168,
-   0.144,
-   0.124
-  ]
+ "day": {
+  "thunder": {
+   "a": -0.18,
+   "b": 1.087
+  },
+  "within_10km": {
+   "a": -1.457,
+   "b": 1.326
+  },
+  "what": "from the times of a day to the day: 1 - exp(-exp(a) * rate ** b), rate = the sum of -log(1 - p) over its hours, three to a time; never below its likeliest time"
  },
- "tests": {
-  "19 October to 11 December, each week left out in turn": {
-   "as issued": {
-    "auc": 0.863,
-    "bss": 0.014,
-    "lss": 0.149,
-    "ratio": 0.82,
-    "rate": 0.266,
-    "n": 13636.0
+ "seen": {
+  "what": "the lightning of the three hours before a run, carried on with the wind, in its first two maps (seen.py). `maps`: by the hours ahead, a logistic equation on the chance above (its logit) and on how much of the ground about has lightning once carried there, log(1 + share / eps), at two spreads",
+  "cell_km": 8,
+  "hours": [
+   1,
+   0.7,
+   0.5
+  ],
+  "spread_km": [
+   25,
+   70
+  ],
+  "eps": [
+   0.003,
+   0.001
+  ],
+  "maps": {
+   "0": {
+    "carry_h": 0.75,
+    "const": -2.384,
+    "p": 0.779,
+    "near": 0.171,
+    "wide": 0.769
    },
-   "nova3": {
-    "auc": 0.899,
-    "bss": 0.039,
-    "lss": 0.242,
-    "ratio": 0.955,
-    "rate": 0.266,
-    "n": 13636.0
-   },
-   "0-24 h": {
-    "as issued": {
-     "auc": 0.899,
-     "bss": -0.014,
-     "lss": 0.186,
-     "ratio": 1.533,
-     "rate": 0.105,
-     "n": 2649.0
-    },
-    "nova3": {
-     "auc": 0.949,
-     "bss": 0.053,
-     "lss": 0.352,
-     "ratio": 1.085,
-     "rate": 0.105,
-     "n": 2649.0
-    }
-   },
-   "24-54 h": {
-    "as issued": {
-     "auc": 0.826,
-     "bss": 0.012,
-     "lss": 0.112,
-     "ratio": 0.972,
-     "rate": 0.251,
-     "n": 1703.0
-    },
-    "nova3": {
-     "auc": 0.887,
-     "bss": 0.035,
-     "lss": 0.239,
-     "ratio": 0.81,
-     "rate": 0.251,
-     "n": 1703.0
-    }
-   },
-   "54-99 h": {
-    "as issued": {
-     "auc": 0.82,
-     "bss": 0.021,
-     "lss": 0.099,
-     "ratio": 0.588,
-     "rate": 0.486,
-     "n": 9284.0
-    },
-    "nova3": {
-     "auc": 0.818,
-     "bss": 0.033,
-     "lss": 0.165,
-     "ratio": 0.944,
-     "rate": 0.486,
-     "n": 9284.0
-    }
+   "3": {
+    "carry_h": 3,
+    "const": -0.957,
+    "p": 0.859,
+    "near": 0.242,
+    "wide": 0.53
    }
   },
-  "12 to 22 December 2026, not used in this fit (but looked at before the cold-air weighting was added)": {
-   "as issued": {
-    "auc": 0.695,
-    "bss": -0.006,
-    "lss": -0.022,
-    "ratio": 1.097,
-    "rate": 0.19,
-    "n": 3488.0
-   },
-   "nova3": {
-    "auc": 0.786,
-    "bss": -0.01,
-    "lss": 0.051,
-    "ratio": 1.306,
-    "rate": 0.19,
-    "n": 3488.0
-   },
-   "0-24 h": {
-    "as issued": {
-     "auc": 0.786,
-     "bss": -0.017,
-     "lss": 0.004,
-     "ratio": 1.806,
-     "rate": 0.075,
-     "n": 549.0
-    },
-    "nova3": {
-     "auc": 0.932,
-     "bss": 0.007,
-     "lss": 0.201,
-     "ratio": 0.888,
-     "rate": 0.075,
-     "n": 549.0
-    }
-   },
-   "24-54 h": {
-    "as issued": {
-     "auc": 0.731,
-     "bss": -0.003,
-     "lss": 0.015,
-     "ratio": 1.033,
-     "rate": 0.162,
-     "n": 710.0
-    },
-    "nova3": {
-     "auc": 0.812,
-     "bss": 0.008,
-     "lss": 0.103,
-     "ratio": 0.691,
-     "rate": 0.162,
-     "n": 710.0
-    }
-   },
-   "54-99 h": {
-    "as issued": {
-     "auc": 0.504,
-     "bss": -0.005,
-     "lss": -0.086,
-     "ratio": 0.943,
-     "rate": 0.333,
-     "n": 2229.0
-    },
-    "nova3": {
-     "auc": 0.59,
-     "bss": -0.021,
-     "lss": -0.053,
-     "ratio": 1.604,
-     "rate": 0.333,
-     "n": 2229.0
-    }
-   }
+  "top": {
+   "from": -1.0,
+   "slope": 0.6
+  },
+  "past": {
+   "minutes": 90,
+   "per_strike": 0.5
   }
  },
  "radar_core": {
@@ -260,5 +182,301 @@
    -25
   ],
   "what": "the UKV's lightning (\"flash..warm\") counts in full where it is -25 C or warmer at 500 hPa, fading to nothing at -40 C, and the index then counts for more (\"cold\"): its scheme makes too few flashes in shallow cold showers. Found on 2025: each two months unseen, log skill 0.435 to 0.441 over the year, 0.366 to 0.379 from November to March (98% likely to be a real gain)"
+ },
+ "tests": {
+  "each week left out in turn, 19 October to 21 December 2026, both networks": {
+   "within 40 km in 3 hours": {
+    "said_over_came": 1.04,
+    "auc": 0.877,
+    "bss": 0.091,
+    "lss": 0.258,
+    "lss_of_the_equation_before": 0.152,
+    "said_and_came_%": [
+     [
+      1.4,
+      1.4
+     ],
+     [
+      3.1,
+      3.0
+     ],
+     [
+      6.9,
+      7.6
+     ],
+     [
+      12.1,
+      13.4
+     ],
+     [
+      17.4,
+      17.8
+     ],
+     [
+      23.9,
+      24.8
+     ],
+     [
+      34.3,
+      37.7
+     ],
+     [
+      44.4,
+      48.6
+     ],
+     [
+      54.5,
+      52.9
+     ],
+     [
+      65.6,
+      65.5
+     ]
+    ]
+   },
+   "within 10 km in 3 hours": {
+    "said_over_came": 1.0,
+    "auc": 0.928,
+    "lss": 0.292,
+    "said_and_came_%": [
+     [
+      3.0,
+      3.3
+     ],
+     [
+      6.7,
+      5.9
+     ],
+     [
+      12.1,
+      11.6
+     ],
+     [
+      17.2,
+      16.3
+     ],
+     [
+      24.2,
+      22.4
+     ]
+    ]
+   },
+   "within 40 km in the day (221 days of runs)": {
+    "said_over_came": 0.98,
+    "auc": 0.846,
+    "bss": 0.15,
+    "lss": 0.235,
+    "lss_of_its_likeliest_three_hours_alone": 0.18,
+    "said_and_came_%": [
+     [
+      3.0,
+      3.8
+     ],
+     [
+      7.0,
+      8.5
+     ],
+     [
+      12.3,
+      12.0
+     ],
+     [
+      17.4,
+      16.6
+     ],
+     [
+      24.3,
+      25.6
+     ],
+     [
+      34.5,
+      34.0
+     ],
+     [
+      44.6,
+      41.4
+     ],
+     [
+      54.6,
+      49.7
+     ],
+     [
+      67.5,
+      64.6
+     ],
+     [
+      88,
+      66
+     ]
+    ]
+   },
+   "within 10 km in the day": {
+    "said_over_came": 0.83,
+    "auc": 0.908,
+    "lss": 0.272
+   },
+   "the first two maps with the strikes seen before the run (90 runs)": {
+    "the run's own time": {
+     "lss": 0.649,
+     "lss_without": 0.354,
+     "bss": 0.539,
+     "bss_without": 0.156,
+     "said_over_came": 0.89
+    },
+    "three hours on": {
+     "lss": 0.337,
+     "lss_without": 0.302,
+     "bss": 0.155,
+     "bss_without": 0.094,
+     "said_over_came": 0.96
+    }
+   }
+  },
+  "before 23 December 2026 (10 km + 0.35 km an hour, Met Office network)": {
+   "19 October to 11 December, each week left out in turn": {
+    "as issued": {
+     "auc": 0.863,
+     "bss": 0.014,
+     "lss": 0.149,
+     "ratio": 0.82,
+     "rate": 0.266,
+     "n": 13636.0
+    },
+    "nova3": {
+     "auc": 0.899,
+     "bss": 0.039,
+     "lss": 0.242,
+     "ratio": 0.955,
+     "rate": 0.266,
+     "n": 13636.0
+    },
+    "0-24 h": {
+     "as issued": {
+      "auc": 0.899,
+      "bss": -0.014,
+      "lss": 0.186,
+      "ratio": 1.533,
+      "rate": 0.105,
+      "n": 2649.0
+     },
+     "nova3": {
+      "auc": 0.949,
+      "bss": 0.053,
+      "lss": 0.352,
+      "ratio": 1.085,
+      "rate": 0.105,
+      "n": 2649.0
+     }
+    },
+    "24-54 h": {
+     "as issued": {
+      "auc": 0.826,
+      "bss": 0.012,
+      "lss": 0.112,
+      "ratio": 0.972,
+      "rate": 0.251,
+      "n": 1703.0
+     },
+     "nova3": {
+      "auc": 0.887,
+      "bss": 0.035,
+      "lss": 0.239,
+      "ratio": 0.81,
+      "rate": 0.251,
+      "n": 1703.0
+     }
+    },
+    "54-99 h": {
+     "as issued": {
+      "auc": 0.82,
+      "bss": 0.021,
+      "lss": 0.099,
+      "ratio": 0.588,
+      "rate": 0.486,
+      "n": 9284.0
+     },
+     "nova3": {
+      "auc": 0.818,
+      "bss": 0.033,
+      "lss": 0.165,
+      "ratio": 0.944,
+      "rate": 0.486,
+      "n": 9284.0
+     }
+    }
+   },
+   "12 to 22 December 2026, not used in this fit (but looked at before the cold-air weighting was added)": {
+    "as issued": {
+     "auc": 0.695,
+     "bss": -0.006,
+     "lss": -0.022,
+     "ratio": 1.097,
+     "rate": 0.19,
+     "n": 3488.0
+    },
+    "nova3": {
+     "auc": 0.786,
+     "bss": -0.01,
+     "lss": 0.051,
+     "ratio": 1.306,
+     "rate": 0.19,
+     "n": 3488.0
+    },
+    "0-24 h": {
+     "as issued": {
+      "auc": 0.786,
+      "bss": -0.017,
+      "lss": 0.004,
+      "ratio": 1.806,
+      "rate": 0.075,
+      "n": 549.0
+     },
+     "nova3": {
+      "auc": 0.932,
+      "bss": 0.007,
+      "lss": 0.201,
+      "ratio": 0.888,
+      "rate": 0.075,
+      "n": 549.0
+     }
+    },
+    "24-54 h": {
+     "as issued": {
+      "auc": 0.731,
+      "bss": -0.003,
+      "lss": 0.015,
+      "ratio": 1.033,
+      "rate": 0.162,
+      "n": 710.0
+     },
+     "nova3": {
+      "auc": 0.812,
+      "bss": 0.008,
+      "lss": 0.103,
+      "ratio": 0.691,
+      "rate": 0.162,
+      "n": 710.0
+     }
+    },
+    "54-99 h": {
+     "as issued": {
+      "auc": 0.504,
+      "bss": -0.005,
+      "lss": -0.086,
+      "ratio": 0.943,
+      "rate": 0.333,
+      "n": 2229.0
+     },
+     "nova3": {
+      "auc": 0.59,
+      "bss": -0.021,
+      "lss": -0.053,
+      "ratio": 1.604,
+      "rate": 0.333,
+      "n": 2229.0
+     }
+    }
+   }
+  }
  }
 }

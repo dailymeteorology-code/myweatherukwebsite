@@ -1,9 +1,10 @@
 """TCM NOVA 3 learns from its own forecasts, every night.
 
 learn.py stores, for the day that has just ended, a sample of the cells of every Main Run frame that covered it: what
-the equation read there (the low-CAPE index, the UKV's lightning, V5's chance, MUCAPE, how far ahead) and whether the
-Met Office network recorded lightning in that cell's neighbourhood within 90 minutes. All the cells with lightning are
-kept, and one in seventeen of the others, weighted to stand for the rest: about a megabyte a day.
+the equation read there (the low-CAPE index, the UKV's lightning, V5's chance, MUCAPE, how far ahead) and whether either
+network, the Met Office's or Blitzortung, recorded lightning within 40 km of the cell and 90 minutes of the time (chance.py).
+All the cells with lightning are kept, and one in seventeen of the others, weighted to stand for the rest: about a megabyte a day.
+A day on which only one network could be read teaches nothing: it would make the forecast too low.
 
 refit() then fits the equation again on the last 90 days. It starts from the shipped numbers (which rest on all of
 2025 as well) and is pulled back towards them, so a quiet month cannot make it forget storms. The new numbers replace
@@ -11,7 +12,6 @@ the ones in force only if, fitted on the older two thirds of the days, they do b
 """
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -21,7 +21,7 @@ from .calibrate import THIN
 from .config import CAL_ERA, DATA
 from .io_aws import log
 
-TAG = 'n3'                            # learning/pairs/main-<day>.n3.npz
+TAG = 'n4'                            # learning/pairs/main-<day>.n4.npz (n3, to 23 December 2026: within 10 km + 0.35 km an hour, Met Office network alone)
 KEEP = 0.06                           # the share of cells without lightning that is kept
 FIELDS = {'low': 'p_lowcape', 'v5': 'p_thunder_uncal', 'cape': 'mu_cape', 't500': 't500', 'f_near': 'ukv_flash_share',
           'f_wide': 'ukv_flash_wide'}
@@ -101,21 +101,23 @@ def design(R, spec, names):
     return X
 
 
-def _loss(b, X, o, w):
-    z = b[0] + X @ b[1:]
+def _loss(b, X, o, w, top=None):
+    z = N3.settle(b[0] + X @ b[1:], top)
     return w * (np.logaddexp(0, z) - o * z)
 
 
-def fit(X, o, w, prior, pull=PULL, iters=60):
-    """Penalised logistic regression, each Newton step halved until the loss falls (so it cannot run away)."""
+def fit(X, o, w, prior, pull=PULL, iters=60, top=None):
+    """Penalised logistic regression, each Newton step halved until the loss falls (so it cannot run away). top: the knee above which
+    the equation's logit climbs more slowly (nova3.settle), kept as it is."""
     X1 = np.c_[np.ones(len(X)), X]
     b, D = prior.astype(float).copy(), np.r_[0.05, np.full(X.shape[1], pull)]
-    total = lambda q: _loss(q, X, o, w).sum() / CLUSTER + 0.5 * (D * (q - prior) ** 2).sum()           # noqa: E731
+    total = lambda q: _loss(q, X, o, w, top).sum() / CLUSTER + 0.5 * (D * (q - prior) ** 2).sum()      # noqa: E731
     f = total(b)
     for _ in range(iters):
-        p = N3.expit(X1 @ b)
-        g = X1.T @ (w * (p - o)) / CLUSTER + D * (b - prior)
-        H = (X1 * (w * p * (1 - p))[:, None]).T @ X1 / CLUSTER + np.diag(D)
+        z = X1 @ b
+        p, s1 = N3.expit(N3.settle(z, top)), np.where(z > top['from'], top['slope'], 1.0) if top else 1.0
+        g = X1.T @ (w * (p - o) * s1) / CLUSTER + D * (b - prior)
+        H = (X1 * (w * p * (1 - p) * s1 ** 2)[:, None]).T @ X1 / CLUSTER + np.diag(D)
         s, a = np.linalg.solve(H, g), 1.0
         while a > 1e-6 and total(b - a * s) > f:
             a /= 2
@@ -141,17 +143,17 @@ def refit(days=90):
     names = list(shipped['main']['coef'])
     vec = lambda s: np.r_[s['main']['const'], [s['main']['coef'].get(n, 0.0) for n in names]]            # noqa: E731
     X, o, w = design(R, shipped, names), R['o'].astype(float), R['w']
-    cut = ds[len(ds) * 2 // 3]
+    cut, top = ds[len(ds) * 2 // 3], shipped['main'].get('top')
     old, new = R['day'] < cut, R['day'] >= cut
-    trial = fit(X[old], o[old], w[old], vec(shipped))
-    score = lambda b: float(_loss(b, X[new], o[new], w[new]).sum() / w[new].sum())                      # noqa: E731
+    trial = fit(X[old], o[old], w[old], vec(shipped), top=top)
+    score = lambda b: float(_loss(b, X[new], o[new], w[new], top).sum() / w[new].sum())                 # noqa: E731
     a, b = score(trial), score(vec(force))
-    brier = lambda q: float((w[new] * (N3.expit(q[0] + X[new] @ q[1:]) - o[new]) ** 2).sum() / w[new].sum())  # noqa: E731
+    brier = lambda q: float((w[new] * (N3.expit(N3.settle(q[0] + X[new] @ q[1:], top)) - o[new]) ** 2).sum() / w[new].sum())  # noqa: E731
     rec.update(test_days=[int(ds[ds >= cut][0]), int(ds[-1])], loss_test_new=a, loss_test_in_force=b, brier_test_new=brier(trial), brier_test_in_force=brier(vec(force)))
     if not a < b * 0.998:
         return dict(rec, applied=False, why_not_applied='not better than the numbers in force on the newest days')
-    out = fit(X, o, w, vec(shipped))
-    spec = dict(shipped, main={'const': round(float(out[0]), 5), 'coef': {n: round(float(c), 5) for n, c in zip(names, out[1:])}},
+    out = fit(X, o, w, vec(shipped), top=top)
+    spec = dict(shipped, main=dict(shipped['main'], const=round(float(out[0]), 5), coef={n: round(float(c), 5) for n, c in zip(names, out[1:])}),
                 fitted={'on': [int(ds[0]), int(ds[-1])], 'utc': datetime.now(timezone.utc).isoformat(), **rec})
     from .store import _write_json
     _write_json(N3.LIVE_FILE, spec)

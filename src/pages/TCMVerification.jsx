@@ -1,11 +1,11 @@
-/* TCM Verification: each finished day, the TCM NOVA Main Run's lightning risk for the whole day
-   (its frames combined: the highest probability each place reached) with the lightning the Met
-   Office recorded that day on top.
+/* TCM Verification: each finished day, the TCM NOVA Main Run's thunderstorm risk for the whole day
+   with the lightning recorded that day on top.
 
    The forecast is the run made the evening before (the first run of the day where there is none);
    any other Main Run that covered the day can be picked instead. server/tcmArchive/verify.js works
    out, per risk level, the area it covered, the strikes that fell inside it and how much of it saw
-   lightning within 10 km. Open to everyone, while the TCM NOVA page itself stays admin-only. */
+   lightning near by. What a run's day map says, and so what it is checked against, changed on 23
+   December 2026: a result carries its `field`, `near_km` and which strikes counted (`strikes.net`). */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Target, Zap, ChevronLeft, ChevronRight, Loader2, CloudLightning, Info } from 'lucide-react';
@@ -18,7 +18,10 @@ import {
   london, hhmm, dayShort, dayLong, MAP_BOUNDS,
 } from '@/components/verification/novaMaps';
 
-const F = FIELDS.p_lightning;
+/* results kept from before 23 December 2026 have no field: they are of the 10 km chance */
+const fieldOf = (v) => v?.field || 'p_lightning';
+const netOf = (v) => v?.strikes?.net || 'mo';
+const near = (km) => (km === 40 ? '25 miles' : `${km} km`);
 const BOX = { west: MAP_BOUNDS[0][1], east: MAP_BOUNDS[1][1], north: MAP_BOUNDS[1][0], south: MAP_BOUNDS[0][0] };
 const TW = 228, TH = 300;
 
@@ -67,7 +70,7 @@ function summary(v) {
     <>
       <b>{mr.strikes.toLocaleString()}</b> of the <b>{n.toLocaleString()}</b> strikes ({pct(mr.strikes_frac)}) fell inside the Marginal-or-higher area,
       and <b>{ts.strikes.toLocaleString()}</b> ({pct(ts.strikes_frac)}) inside any risk area.
-      {mr.area_km2 ? <> Lightning came within {v.near_km} km of <b>{pct(mr.lit_frac)}</b> of the Marginal area.</> : <> The outlook had no Marginal area.</>}
+      {mr.area_km2 ? <> Lightning came within {near(v.near_km)} of <b>{pct(mr.lit_frac)}</b> of the Marginal area.</> : <> The outlook had no Marginal area.</>}
     </>
   );
 }
@@ -86,8 +89,8 @@ function Thumb({ v, dark }) {
     let alive = true;
     Promise.all([
       loadLand(),
-      fetchField(`/api/tcm-archive/main/runs/${v.run.run_id}/day/${v.date}/p_lightning`),
-      v.strikes.on_grid ? fetchStrikes(v.date) : Promise.resolve({ strikes: [] }),
+      fetchField(`/api/tcm-archive/main/runs/${v.run.run_id}/day/${v.date}/${fieldOf(v)}`),
+      v.strikes.on_grid ? fetchStrikes(v.date, undefined, netOf(v)) : Promise.resolve({ strikes: [] }),
     ]).then(([land, data, s]) => {
       if (!alive || !ref.current) return;
       const cv = ref.current, ctx = cv.getContext('2d');
@@ -97,7 +100,7 @@ function Thumb({ v, dark }) {
       ctx.fillStyle = dark ? '#1b2637' : '#ffffff';
       traceRings(ctx, land.context, P, 0.8); ctx.fill();
       traceRings(ctx, land.counties, P, 0.8); ctx.fill();
-      ctx.drawImage(renderField(data, v.run.grid, F, { w: TW, h: TH, levels: true }), 0, 0);
+      ctx.drawImage(renderField(data, v.run.grid, FIELDS[fieldOf(v)], { w: TW, h: TH, levels: true }), 0, 0);
       ctx.strokeStyle = dark ? 'rgba(226,232,240,.35)' : 'rgba(15,23,42,.3)';
       ctx.lineWidth = 0.5;
       traceRings(ctx, land.counties, P, 0.8); ctx.stroke();
@@ -154,19 +157,21 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
   useEffect(() => {
     if (!v) return undefined;
     let alive = true;
-    fetchField(`/api/tcm-archive/main/runs/${v.run.run_id}/day/${date}/p_lightning`)
+    fetchField(`/api/tcm-archive/main/runs/${v.run.run_id}/day/${date}/${fieldOf(v)}`)
       .then((d) => { if (alive) setData(d); }).catch(() => { if (alive) setErr('The forecast map could not be loaded.'); });
     return () => { alive = false; };
   }, [v, date]);
+  const net = v ? netOf(v) : null;
   useEffect(() => {
+    if (!net) return undefined;
     let alive = true;
     setStrikes(null);
-    fetchStrikes(date).then((s) => { if (alive) setStrikes(s.strikes); }).catch(() => { if (alive) setStrikes([]); });
+    fetchStrikes(date, undefined, net).then((s) => { if (alive) setStrikes(s.strikes); }).catch(() => { if (alive) setStrikes([]); });
     return () => { alive = false; };
-  }, [date]);
+  }, [date, net]);
 
   const grid = v?.run.grid;
-  const canvas = useMemo(() => (data && grid ? renderField(data, grid, F, { levels }) : null), [data, grid, levels]);
+  const canvas = useMemo(() => (data && grid ? renderField(data, grid, FIELDS[fieldOf(v)], { levels }) : null), [data, grid, levels, v]);
   const read = hover && data && grid ? valueAt(data, grid, hover[0], hover[1]) : null;
   const L = v ? levelOf(v.peak.p) : null;
 
@@ -184,7 +189,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
         <div className="tv-detail">
           <div style={{ position: 'relative', minWidth: 0 }}>
             <VfMap dark={dark} overlay={canvas} strikes={show ? strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(70vh, 660px)" />
-            {hover && read != null && <div className="vf-read">Lightning chance: <b>{pct(read)}</b>{levelOf(read) ? ` · ${levelOf(read).key}` : ''}</div>}
+            {hover && read != null && <div className="vf-read">Chance of lightning: <b>{pct(read)}</b>{levelOf(read) ? ` · ${levelOf(read).key}` : ''}</div>}
             {(!canvas || strikes === null) && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
           </div>
           <div className="tv-side">
@@ -228,9 +233,9 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
                   </tbody>
                 </table>
                 <p className="vf-note" style={{ margin: 0 }}>
-                  <Info style={{ width: 13, height: 13, verticalAlign: -2 }} /> The map is the lightning chance from the run made {runName(v.run)}, {v.same_day ? 'on the day itself' : `${v.run.lead_h} hours before the day began`},
-                  with the day’s 3-hourly frames combined: each place shows the highest chance it reached. <b>Strikes inside</b> is how much of the day’s lightning each level caught;
-                  <b> saw lightning</b> is how much of the level had a strike within {v.near_km} km. {v.final ? '' : 'The day’s lightning is still settling, so these can change for a few hours.'}
+                  <Info style={{ width: 13, height: 13, verticalAlign: -2 }} /> The map is from the run made {runName(v.run)}, {v.same_day ? 'on the day itself' : `${v.run.lead_h} hours before the day began`}:
+                  {' '}{fieldOf(v) === 'p_thunder' ? 'the chance of lightning within 25 miles at any time of the day.' : 'the chance of lightning within 10 km, the highest each place reached in any three hours of the day (the way maps were made until 23 December 2026).'} <b>Strikes inside</b> is how much of the day’s lightning each level caught;
+                  <b> saw lightning</b> is how much of the level had a strike within {near(v.near_km)}. {v.final ? '' : 'The day’s lightning is still settling, so these can change for a few hours.'}
                 </p>
               </>
             )}
@@ -288,7 +293,7 @@ export default function TCMVerification() {
 
   return (
     <VfPage title="TCM Verification" accent="#facc15" accent2="#f97316" css={CSS} hero={hero}
-      lede="Each finished day: the lightning risk TCM NOVA gave for the whole day, with the lightning the Met Office recorded drawn over it. How much of the lightning fell inside the risk areas, and how much of the risk areas saw any.">
+      lede="Each finished day: the thunderstorm risk TCM NOVA gave for the whole day, with the lightning recorded that day drawn over it. How much of the lightning fell inside the risk areas, and how much of the risk areas saw any.">
       {err && <div className="vf-error">{err}</div>}
       {!err && days === null && <div className="vf-skel" style={{ height: 420, borderRadius: 24 }} />}
       {!err && days?.length === 0 && (

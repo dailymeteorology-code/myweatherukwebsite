@@ -1,23 +1,22 @@
 /**
  * TCM Archive — every TCM NOVA run, kept after the TCM page has moved on.
  *
- * The NOVA mirror (tcmNova.js) keeps about a week of Main Runs and two days of Hyper-Short on
- * D:, and the TCM page shows only the last 24 hours of them. This keeps each published run (of
- * Hyper-Short, made every quarter of an hour, the first of each hour) for good, from the moment it
- * is published, in its own folder on the same drive:
+ * The NOVA mirror (tcmNova.js) keeps about a week of Main Runs, for the UK and for Europe, and two
+ * days of Hyper-Short whole. This keeps each published run (of Hyper-Short, made every quarter of
+ * an hour, the first of each hour) for good, from the moment it is published, in its own folder on
+ * the same drive. The TCM page's list of earlier runs goes on into these (src/lib/novaRuns.js):
  *
- *   D:/MyWeatherUK-data/tcm-archive/{main,hyper}/<run id>/
+ *   D:/MyWeatherUK-data/tcm-archive/{main,europe,hyper}/<run id>/
  *     manifest.json            the run's manifest, trimmed to the fields kept here
  *     frames/<lead>/<field>.bin, days/<date>/<field>.bin, summary/max_<field>.bin
  *
  * Only the hazard fields (and a few ingredients for the Main Run) are kept: a whole Hyper-Short
  * run is over 100 MB, its hazards about half of that. The files are hard links to NOVA's own, so a run
  * costs nothing extra until NOVA deletes its copy, and then only what is kept here. When the
- * drive gets low the oldest Hyper-Short runs go first, then the oldest Main Runs.
+ * drive gets low the oldest Hyper-Short runs go first, then Europe's, then the oldest Main Runs.
  *
- * Runs are listed here once they are a day old (younger ones are on the TCM page). The archive
- * also verifies each finished day: the Main Run's whole-day lightning risk against the strikes
- * the Met Office recorded that day (verify.js).
+ * Runs are listed here once they are a day old. The archive also verifies each finished day: the
+ * Main Run's whole-day thunderstorm risk against the strikes recorded that day (verify.js).
  *
  * The archive is open to everyone while TCM NOVA's own page stays admin-only, so a visitor only
  * ever gets what is no longer a forecast: runs a day old or more (the ones the TCM page has let
@@ -33,23 +32,29 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const NOVA = process.env.NOVA_DATA || (fs.existsSync('D:/') ? 'D:/TCM-NOVA/data' : path.join(here, '..', 'data', 'tcm-nova'));
 export const ROOT = process.env.TCM_ARCHIVE || (fs.existsSync('D:/') ? 'D:/MyWeatherUK-data/tcm-archive' : path.join(here, '..', 'data', 'tcm-archive'));
 
-const PRODUCTS = ['main', 'hyper'];
-const SAFE_ID = /^(main|hyper)-\d{8}T\d{4}Z$/;
+const PRODUCTS = ['main', 'europe', 'hyper'];
+const SAFE_ID = /^(main|europe|hyper)-\d{8}T\d{4}Z$/;
 const SAFE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_MONTH = /^\d{4}-\d{2}$/;
 const SAFE_FIELD = /^[a-z0-9_]{1,40}$/;
 /** A run is listed in the archive once it is this old; the TCM page shows the younger ones. */
 export const ARCHIVE_AGE_MS = 24 * 3600e3;
 const PASS_MS = 10 * 60e3;
-const MIN_FREE = 120 * 2 ** 30;                 // below this the oldest runs make room
+/* below this the oldest runs make room: an eighth of the drive, 120 GB of a big one. (It was 120 GB on any drive, more than
+   the Oracle server has free at all: every run there would have gone at a month old.) */
+export const leastFree = (total) => Math.min(120 * 2 ** 30, total / 8);
 
 /* what is kept of each product */
 export const KEEP = {
-  main: ['p_thunder', 'p_lightning', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env',
-    'p_heavy_rain', 'p_severe', 'p_initiation', 'uncertainty', 'confidence', 'flash_density', 'precip', 'precip_accum',
-    'mu_cape', 'shear_0_6km', 'gust_max'],
+  main: ['p_thunder', 'p_lightning', 'p_hail_any', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell',
+    'p_tornado_env', 'p_heavy_rain', 'p_severe', 'p_initiation', 'uncertainty', 'confidence', 'flash_density', 'precip',
+    'precip_accum', 'mu_cape', 'shear_0_6km', 'gust_max'],
+  europe: ['p_thunder', 'p_lightning', 'p_hail_any', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell',
+    'p_tornado_env', 'p_heavy_rain', 'p_severe', 'p_initiation', 'uncertainty', 'confidence', 'flash_density', 'precip',
+    'precip_accum', 'ingredients', 'mu_cape', 'shear_0_6km', 'gust_max'],
+  /* `reel` and `seen_…` are its moving rain (nova/hyper/reel.py): some 4 MB a run, and the run plays as it did */
   hyper: ['p_thunder', 'p_lightning', 'p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_tornado_env', 'p_heavy_rain',
-    'p_severe', 'p_rain', 'precip'],
+    'p_severe', 'p_rain', 'precip', 'reel', 'seen_60', 'seen_45', 'seen_30', 'seen_15'],
 };
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -107,6 +112,7 @@ async function place(from, to) {
 function trimManifest(m, keep, stamp) {
   return {
     ...m,
+    ...(m.reel && !keep.includes('reel') ? { reel: undefined, seen: undefined } : {}),
     fields: pick(m.fields, keep),
     frames: (m.frames || []).map((f) => ({ ...f, stats: pick(f.stats, keep) })),
     days: (m.days || []).map((d) => ({ ...d, fields: (d.fields || []).filter((x) => keep.includes(x)), stats: pick(d.stats, keep) })),
@@ -160,9 +166,9 @@ async function archiveRun(product, id) {
 }
 
 /* ── the index: one line per archived run, kept in memory ── */
-const index = { main: new Map(), hyper: new Map() };
+const index = { main: new Map(), europe: new Map(), hyper: new Map() };
 /* which published version of each run is kept, so a pass need not read a manifest to know */
-const stamps = { main: new Map(), hyper: new Map() };
+const stamps = { main: new Map(), europe: new Map(), hyper: new Map() };
 let indexReady = Promise.resolve();
 
 function summarise(m) {
@@ -170,7 +176,7 @@ function summarise(m) {
   return {
     run_id: m.run_id, product: m.product, status: m.status, engine_version: m.engine_version,
     init_utc: m.init_utc, init_local: m.init_local, horizon_h: m.horizon_h, frames: m.frames?.length || 0,
-    resolution_m: m.resolution_m, peak: { p_thunder: peak('p_thunder'), p_lightning: peak('p_lightning') },
+    resolution_m: m.resolution_m, chance: !!m.chance?.day, peak: { p_thunder: peak('p_thunder'), p_lightning: peak('p_lightning') },
     days: (m.days || []).map((d) => ({ date: d.date, complete: d.complete !== false, p_thunder: d.stats?.p_thunder?.max ?? null, p_lightning: d.stats?.p_lightning?.max ?? null, has_lightning: (d.fields || []).includes('p_lightning') })),
   };
 }
@@ -212,14 +218,17 @@ export function dayAheadRun(day) {
 }
 
 /* ── housekeeping ── */
+/** Whether a run is old enough to make room: over a month; when the drive is nearly full, ten days for the Hyper-Short
+    (24 runs a day, some 40 GB a month). */
+export const mayGo = (product, age, free, least) => age >= (product === 'hyper' && free < least / 2 ? 10 : 30) * 86400e3;
 async function makeRoom() {
-  let free;
-  try { const s = await fs.promises.statfs(ROOT); free = s.bavail * s.bsize; } catch { return; }
-  for (const product of ['hyper', 'main']) {
+  let free, least;
+  try { const s = await fs.promises.statfs(ROOT); free = s.bavail * s.bsize; least = leastFree(s.blocks * s.bsize); } catch { return; }
+  for (const product of ['hyper', 'europe', 'main']) {
     const oldest = archivedRuns(product, { all: true }).reverse();
-    while (free < MIN_FREE && oldest.length > 1) {
+    while (free < least && oldest.length > 1) {
       const r = oldest.shift();
-      if (Date.now() - Date.parse(r.init_utc) < 30 * 86400e3) break;          // never the last month
+      if (!mayGo(product, Date.now() - Date.parse(r.init_utc), free, least)) break;
       await fs.promises.rm(path.join(ROOT, product, r.run_id), { recursive: true, force: true });
       remember(product, r.run_id, null);
       console.warn(`[tcm-archive] drive low: removed ${r.run_id}`);
@@ -276,7 +285,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
 
   const prod = (req, res) => {
     if (PRODUCTS.includes(req.params.product)) return req.params.product;
-    res.status(400).json({ error: 'product must be "main" or "hyper"' });
+    res.status(400).json({ error: `product must be one of ${PRODUCTS.join(', ')}` });
     return null;
   };
 
@@ -284,7 +293,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     let free = null;
     try { const s = await fs.promises.statfs(ROOT); free = s.bavail * s.bsize; } catch { /* unknown */ }
     const of = (p) => { const r = archivedRuns(p); return { runs: r.length, newest: r[0]?.init_utc || null, oldest: r.at(-1)?.init_utc || null }; };
-    res.json({ age_h: ARCHIVE_AGE_MS / 3600e3, main: of('main'), hyper: of('hyper'), free_gb: free == null ? null : Math.round(free / 2 ** 30), pass: state });
+    res.json({ age_h: ARCHIVE_AGE_MS / 3600e3, main: of('main'), europe: of('europe'), hyper: of('hyper'), free_gb: free == null ? null : Math.round(free / 2 ** 30), pass: state });
   });
 
   /* each London day of a month: how many runs were made, and how the day-ahead Main Run saw it */
@@ -295,7 +304,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
       for (const r of archivedRuns(p)) {
         const d = londonDay(Date.parse(r.init_utc));
         if (!d.startsWith(month)) continue;
-        if (!days.has(d)) days.set(d, { date: d, main: 0, hyper: 0 });
+        if (!days.has(d)) days.set(d, { date: d, main: 0, europe: 0, hyper: 0 });
         days.get(d)[p] += 1;
       }
     }
@@ -314,6 +323,8 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     let runs = archivedRuns(p);
     if (SAFE_DAY.test(req.query.date || '')) runs = runs.filter((r) => londonDay(Date.parse(r.init_utc)) === req.query.date);
     else if (SAFE_MONTH.test(req.query.month || '')) runs = runs.filter((r) => londonDay(Date.parse(r.init_utc)).startsWith(req.query.month));
+    /* ?brief: only what a list to pick a run from needs (the whole of Hyper-Short's is some 140 kB) */
+    if (req.query.brief != null) runs = runs.map((r) => pick(r, ['run_id', 'status', 'init_utc', 'chance']));
     res.json({ product: p, runs });
   });
 
@@ -359,7 +370,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
   if (schedule) {
     setTimeout(() => runPass(verifier), 20e3);
     setInterval(() => runPass(verifier), PASS_MS);
-    indexReady.then(() => console.log(`[tcm-archive] keeping TCM NOVA runs in ${ROOT} (${index.main.size} Main, ${index.hyper.size} Hyper-Short so far)`));
+    indexReady.then(() => console.log(`[tcm-archive] keeping TCM NOVA runs in ${ROOT} (${index.main.size} Main, ${index.europe.size} for Europe, ${index.hyper.size} Hyper-Short so far)`));
   }
   return { pass: () => runPass(verifier) };
 }

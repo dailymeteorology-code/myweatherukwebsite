@@ -4,9 +4,8 @@
 
 For the UK calendar day that just ended:
   1. COLLECT every Main Run and Hyper-Short frame valid during the day.
-  2. OBSERVE: radar convective cores (>= 25 mm/h) and Met Office LEELA lightning
-     (the feed holds 48 h, so at midnight the whole day is available), within each
-     frame's neighbourhood and ±90 min.
+  2. OBSERVE: the lightning both networks recorded, the Met Office's and Blitzortung (from the site's own record; the
+     Met Office feed alone, which holds 48 h, if that cannot be read), within each frame's own distance and time.
   3. SCORE per product and lead window: Brier, BSS, POD/FAR/CSI at 30 %, reliability
      bins, bias; peak-timing error; per-source FSS (Main Run).
   4. DIAGNOSE: compare the environment at hits, misses and false alarms (MUCAPE, MLCIN,
@@ -34,7 +33,8 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from . import ai_cal, calibrate, nova3_learn, store, terrain
+from . import ai_cal, calibrate, chance, nova3_learn, store, terrain
+from .seen import site_strikes
 from .regions import REGIONS, region_map
 from .config import DATA, REPO
 from .grid import Grid
@@ -65,6 +65,17 @@ def leela_array(now):
     return np.array([(t.timestamp(), la, lo) for t, la, lo in strikes])
 
 
+def every_strike(day, now):
+    """-> ((n, 3) time s, latitude, longitude; True if both networks are in it) for the day and the hours either side of it."""
+    a, b = day_bounds(day)
+    try:
+        return site_strikes(a - timedelta(hours=2), min(b + timedelta(hours=2), now)), True
+    except Exception as e:
+        log(f'learn: the site\'s record of strikes could not be read ({type(e).__name__}: {e}): the Met Office alone')
+    parts = [s for s in (leela_array(now), calibrate.local_strikes()) if s is not None]
+    return (np.concatenate(parts) if parts else None), False
+
+
 def score(p, ev):
     yes = p >= 0.3
     a, b, c = int((yes & ev).sum()), int((yes & ~ev).sum()), int((~yes & ev).sum())
@@ -76,7 +87,7 @@ def score(p, ev):
             'csi': a / (a + b + c) if a + b + c else None}
 
 
-def analyse_product(product, day, strikes, now):
+def analyse_product(product, day, strikes, now, both=True):
     t0, t1 = day_bounds(day)
     grid = Grid.get(GRIDS[product])
     terr = terrain.load(grid.name)
@@ -103,10 +114,7 @@ def analyse_product(product, day, strikes, now):
                 continue
             r = (fr.get('neighbourhood_km') or (10 + 0.35 * fr['lead_h'])) * 1000 / grid.dx
             win = fr.get('window_min') or 90
-            evl = calibrate.observed_events(grid, vt, r, strikes, radar=False, window_min=win)     # lightning only: what is calibrated
-            ev = calibrate.observed_events(grid, vt, r, strikes, window_min=win)                   # radar cores too: the report's scores
-            if ev is None:
-                ev = evl
+            ev = evl = calibrate.observed_events(grid, vt, r, strikes, radar=False, window_min=win)
             if ev is None:
                 continue
             p = store.read_frame(product, rd.name, fr['lead_min'], 'p_thunder', grid.shape).astype(np.float32)
@@ -119,10 +127,11 @@ def analyse_product(product, day, strikes, now):
             by_win[wi]['p'].append(pp[ok]); by_win[wi]['o'].append(oo[ok])
             env = {f: store.read_frame(product, rd.name, fr['lead_min'], f, grid.shape).astype(np.float32)[::T, ::T].ravel()
                    for f in ai_cal.ENV_FIELDS if f in m['fields']}
-            if evl is not None and product == 'main':
-                if 'p_lowcape' in m['fields']:
-                    rows.append(nova3_learn.sample(lambda f: _frame(product, rd.name, fr['lead_min'], f, grid.shape), fr['lead_h'], evl, rng))
-            elif evl is not None:
+            if product == 'main':
+                if 'p_lowcape' in m['fields'] and both:                          # the equation's own yardstick, whatever the map's was
+                    e40 = calibrate.observed_events(grid, vt, chance.KM * 1000 / grid.dx, strikes, radar=False, window_min=chance.MINUTES)
+                    rows.append(nova3_learn.sample(lambda f: _frame(product, rd.name, fr['lead_min'], f, grid.shape), fr['lead_h'], e40, rng))
+            else:
                 cape = env.get('mu_cape')
                 X10 = ai_cal.features(pr[::10], fr['lead_h'], {k: v[::10] for k, v in env.items()},
                                       {k: v[::10] for k, v in static.items()}, product)
@@ -223,7 +232,7 @@ def ai_explanation(rep):
     if not key:
         return None
     prompt = ('You are the verification analyst for TCM NOVA, a UK thunderstorm forecasting model. Below is the '
-              'objective verification of yesterday\'s forecasts against radar convective cores and lightning, with the '
+              'objective verification of yesterday\'s forecasts against the lightning two networks recorded, with the '
               'environment at hits, misses and false alarms, and what the statistical learning step changed. Write a '
               'concise analysis (max 250 words) for the forecaster: what went right, what went wrong and the most likely '
               'physical reasons, citing the numbers. Do not invent data beyond what is given. You cannot change model '
@@ -245,19 +254,13 @@ def run(day=None):
     now = datetime.now(timezone.utc)
     day = day or (now.astimezone(LONDON) - timedelta(days=1)).date()
     store.set_status('learning', state='running', day=str(day))
-    strikes = leela_array(now)
-    local = calibrate.local_strikes()
-    if strikes is not None and local is not None:
-        strikes = np.concatenate([strikes, local])
-    elif strikes is None:
-        strikes = local
+    strikes, both = every_strike(day, now)
     rep = {'day': str(day), 'generated_utc': now.isoformat(), 'products': {},
-           'observations': {'radar': 'Met Office 1 km composite', 'lightning': 'LEELA (48 h) + site archive',
-                            'event': f'radar >= {calibrate.CORE_MMH} mm/h or lightning, within neighbourhood, ±90 min (scores); '
-                                     f'lightning only (calibration)'}}
+           'observations': {'lightning': 'Met Office and Blitzortung networks' if both else 'Met Office network alone',
+                            'event': 'lightning within the distance and time each map speaks of (the Main Run: 40 km, 90 minutes either side)'}}
     (LDIR / 'pairs').mkdir(parents=True, exist_ok=True)
     for product in ('main', 'hyper'):
-        res, pairs, rows = analyse_product(product, day, strikes, now)
+        res, pairs, rows = analyse_product(product, day, strikes, now, both)
         rep['products'][product] = res
         if rows:
             nova3_learn.store(day.isoformat(), rows)

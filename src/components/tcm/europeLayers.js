@@ -66,10 +66,5 @@ export const EUROPE_LAYER_GROUPS = [
   ['Inside the cloud', ['qc_path', 'qi_path', 'qr_path', 'qg_path', 'slw_max_gm3', 'droplet_re_um', 'ice_re_um', 'charging_index', 'lpi', 'htop_con']],
   ['How the chance is made', ['p_air', 'p_ens']],
 ];
-/* names that differ from the UK run's */
-export const EUROPE_NAMES = {
-  p_thunder: 'Thunderstorms within 25 km', p_hail_any: 'Hail of any size', p_initiation: 'New storms: chance up since the time before', uncertainty: 'How far apart the models are',
-  confidence: 'Forecast confidence',
-};
 /* the four, each with the map that shows it best */
 export const INGREDIENTS = [['ingredients', 'All four together'], ['moisture', 'Moisture'], ['cape_cold', 'Unstable air'], ['conv10', 'Lift'], ['shear_0_6km', 'Wind shear']];

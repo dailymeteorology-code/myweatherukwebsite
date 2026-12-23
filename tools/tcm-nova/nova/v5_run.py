@@ -33,11 +33,14 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from . import store
-from .config import LEVELS, MAIN
+from .config import MAIN
 from .grid import Grid
-from .sources import UKV, log
+from .sources import log
+from . import chance as CH
+from . import dangers as DG
 from . import v5_bridge as B
 from . import nova3 as N3
+from . import seen as SE
 from .config import CAL_ERA
 
 from route_ci import MAIN_ENGINE as ENGINE_VERSION   # one definition, shared with the scheduler
@@ -51,11 +54,12 @@ PARAM_FIELDS = {'mucape': 'mu_cape', 'sbcape': 'sb_cape', 'mlcape': 'ml_cape', '
                 'wet_bulb_zero': 'wbz', 'freezing_level': 'freezing_level', 'shear_0_1km': 'shear_0_1km',
                 'shear_0_6km': 'shear_0_6km', 'srh_0_1km': 'srh_0_1km', 'srh_0_3km': 'srh_0_3km',
                 'pbl_depth': 'pbl_height', 'lcl': 'ml_lcl_z', 'lfc': 'mu_lfc_z', 'el': 'mu_el_z'}
-# fields summarised over each whole UK day: maximum (probabilities, intensities) or total
-DAY_MAX = ['p_thunder', 'p_lightning', 'p_hail', 'p_hail_any', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_tornado_env',
-           'p_heavy_rain', 'p_severe', 'flash_density', 'gust_max', 'mu_cape', 'dcape', 'shear_0_6km', 'srh_0_1km',
-           'precip', 'pw', 'lapse_700_500', 'p_initiation', 'uncertainty', 'sherb']
-DAY_MIN = ['ml_cin']
+# fields summarised over each whole UK day: the chances by chance.whole_day, these by the greatest (or least) of its times, rain by its total
+DAY_MAX = ['flash_density', 'hail_size_max_cm', 'gust_max', 'mu_cape', 'ml_cape', 'cape_cold', 'dcape', 'shear_0_1km', 'shear_0_6km', 'srh_0_1km',
+           'srh_0_3km', 'scp', 'stp', 'precip', 'pw', 'lapse_700_500', 'p_initiation', 'uncertainty', 'sherb']
+DAY_MIN = ['ml_cin', 'mu_cin', 'el_temp', 't500', 'confidence']
+NO_BUOYANCY = 10.0                                        # J/kg: with less CAPE than this there is nothing for a lid to hold down
+LIFTS = (1.0, 1.4, 1.8)
 
 
 def to_nova_fields(fields, grid):
@@ -69,6 +73,31 @@ def to_nova_fields(fields, grid):
             v = np.clip(np.nan_to_num(v), 0, 1)
         out[k] = v.astype(np.float32)
     return out
+
+
+def heavy_members(got, grid):
+    """The share of ensemble members with 10 mm or more in three hours round the time, their rain raised by each of LIFTS, on the NOVA grid
+    (europe/storm.py counts them the same way). None without an ensemble."""
+    tot = n = 0.0
+    for g in got.values():
+        m = (g or {}).get('members')
+        if not m or 'precip' not in m:
+            continue
+        r = np.asarray(m['precip'], np.float32)
+        ok = np.isfinite(r).all(0) & np.asarray(g.get('valid', True), bool)
+        tot = tot + np.stack([np.where(ok, (np.nan_to_num(r) * k >= 10 / 3).sum(0), 0) for k in LIFTS]).astype(np.float32)
+        n = n + r.shape[0] * ok
+    if np.ndim(n) == 0:
+        return None
+    return np.stack([np.clip(np.nan_to_num(B.to_nova(np.where(n > 0, a / np.maximum(n, 1), 0).astype('float64'), grid)), 0, 1) for a in tot]).astype(np.float32)
+
+
+def lifted(share, p):
+    """heavy_members() where a storm of chance `p` lifts the members' rain by 1 + 0.8 p."""
+    x = np.clip((0.8 * np.nan_to_num(p)) / (LIFTS[1] - LIFTS[0]), 0, len(LIFTS) - 1.001)
+    i = x.astype(int)
+    a = np.take_along_axis(share, i[None], 0)[0]
+    return a + (np.take_along_axis(share, i[None] + 1, 0)[0] - a) * (x - i)
 
 
 def save_sources(writer_dir, lead_min, srcs, grid):
@@ -112,13 +141,14 @@ def _manifest(product, init, horizon_h, stride, cycles, extra=None):
                    'a low-CAPE lightning index for every model (how much of a shower\'s updraught is in the cold part '
                    'of the cloud where charge separates, how cold its top gets, how steep the air is above the sea or '
                    'ground, how moist it is higher up), trained on five years of lightning; the UKV\'s own lightning '
-                   'and hail from its last five runs; and V5\'s probability, joined by one equation fitted to the Met '
-                   'Office lightning network. The hazards are nested under the result.'
+                   'and hail from its last five runs; V5\'s probability and the CAPE, joined by one equation fitted to the '
+                   'strikes of the Met Office and Blitzortung networks. The hazards are nested under the result.'
                    if blend else 'TCM V5 physics on the latest Met Office UKV 2 km (AWS).'),
         'v5_fixes': __import__('nova.v5x.pipeline', fromlist=['FIXES']).FIXES,
         'v5_stride': stride, 'sources': src_labels, 'unavailable': {},
-        'calibration': (f'fitted to lightning ({CAL_ERA}): the thunderstorm probability is worked out so that it matches how often the '
-                        'Met Office network recorded lightning within the forecast neighbourhood' if N3.ready() else 'uncalibrated'),
+        'calibration': ('fitted to lightning: the chance is worked out so that it matches how often lightning came within 40 km (25 miles) in the three '
+                        'hours round the time, and on a whole-day map at any time of the day' if N3.ready() else 'uncalibrated'),
+        'chance': {'km': CH.KM, 'near_km': CH.NEAR_KM, 'minutes': CH.MINUTES, 'means': CH.MEANS, 'day': (N3.combine_spec() or {}).get('day')} if N3.ready() else None,
         'calibration_era': CAL_ERA if N3.ready() else None,
     }, **(extra or {}))
 
@@ -174,7 +204,6 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
     # while slower models are still downloading (a frame used to wait for the slowest
     # download before any physics began). The pool's processes are forked here, before
     # any download thread exists.
-    import os
     W = max(1, (os.cpu_count() or 2) // 2)          # run_frame's own default
     pool = PL.pool(W) if W > 1 else None
     if pool:
@@ -182,6 +211,7 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
     lon = blender.g.lonlat[0]
     from .ukv_flash import Lagged
     lagged = Lagged(init)                           # the UKV's own lightning, from its last five runs
+    st = SE.before(init) if product != 'hyper' and N3.ready() and any(q in SE.LEADS for q in leads) else None
     started = {}                                     # valid time -> {model: Future of its V5 chain}
 
     def fetch(vt):
@@ -211,11 +241,24 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
                 log(f'T+{lead}: {meta}')
                 continue
             srcs = fields.pop('_sources', {})
+            each = {}
             low, low_from = N3.low_cape(got, meta['weights_environment'].get('final', {}), blender.terr['h_mean'],
-                                        blender.g.dx / 1000, log=log)
+                                        blender.g.dx / 1000, log=log, each=each)
             fields.update(low or {})
+            fields.pop('p_initiation', None)                 # worked out from the times themselves, in finish()
+            each = {k: (B.to_nova(a.astype('float64'), grid), B.to_nova(np.asarray(srcs[k]['p_thunder'], 'float64'), grid)) for k, a in each.items() if k in srcs}
+            share = heavy_members(got, grid)
             fields = to_nova_fields(fields, grid)
-            fields, cal = N3.apply(fields, lead, lambda kind: lagged.at(kind, vt), grid)
+            rain = fields.get('precip')
+            wet = (lambda p: lifted(share, p)) if share is not None else (lambda p: DG.ramp(rain * (1 + 0.8 * p), 2, 6)) if rain is not None else None
+            spec = N3.combine_spec() or {}
+            seen = SE.chance(st, init, lead, grid, fields['steer_u'], fields['steer_v'], spec.get('seen'), lambda q: N3.lightning_10km(q, lead, spec)) if st and 'steer_u' in fields else None
+            fields, cal = N3.apply(fields, lead, lambda kind: lagged.at(kind, vt), grid, each=each, wet=wet, seen=seen)
+            if seen and cal:
+                cal['strikes_seen'] = {'strikes': len(st['strikes']), 'every_network_heard': st['whole']}
+            for a, b in (('ml_cin', 'ml_cape'), ('mu_cin', 'mu_cape')):
+                if a in fields and b in fields:
+                    fields[a] = np.where(np.nan_to_num(fields[b]) >= NO_BUOYANCY, fields[a], np.nan).astype(np.float32)
             hail = N3.any_hail(lambda kind: lagged.at(kind, vt), vt, grid)
             if hail is not None:
                 fields['p_hail_any'] = hail
@@ -229,6 +272,8 @@ def compute(product, init, leads, stride, workers, writer_dir: Path, cycles_out:
                     low_cape_models=low_from, fetch_s=round(t_fetch, 1), seconds=round(time.time() - t0),
                     fetch_source_s=fl.get('seconds', {}), fetch_errors=fl.get('errors', {}),
                     fetch_http=fl.get('http', {}), fetch_locks=fl.get('locks', {}), peak_mem_mb=_peak_mem_mb())
+        if cal:
+            meta.update(neighbourhood_km=CH.KM, window_min=CH.MINUTES)      # what this map's chance is of: the nightly checks read it
         tmp.frame(lead * 60, vt.isoformat(), fields, meta)
         log(f'T+{lead:3d} {vt:%a %HZ} p_thunder max={fields["p_thunder"].max():.2f} '
             f'(waited {t_fetch:.0f}s for data, total {time.time() - t0:.0f}s, models {meta["sources"]})')
@@ -253,18 +298,26 @@ def finish(product, init, horizon_h, stride, d: Path, frames, cycles, t0, extra=
     for f in frames:
         for k, s in f['stats'].items():
             fields.setdefault(k, s['dtype'])
-    # running precipitation total (each frame's rate held over its step)
+    # running precipitation total (each frame's rate held over its step), and new storms: the chance up since the time before
     step = 1 if product == 'hyper' else 3
     acc = np.zeros(shape, np.float32)
+    before = None
     for f in frames:
+        p = _read(d, f['lead_min'], 'p_thunder', shape)
+        new = store.quantise('p_initiation', np.clip(p - (before if before is not None else p), 0, 1))
+        before = p
+        (d / 'frames' / str(f['lead_min']) / 'p_initiation.bin').write_bytes(zlib.compress(new.astype(np.float16).tobytes(), 6))
+        f['stats']['p_initiation'] = {'min': 0.0, 'max': float(np.nanmax(new)), 'nan_frac': 0.0, 'dtype': 'float16'}
         pr = _read(d, f['lead_min'], 'precip', shape)
-        if pr is not None:
+        if pr is not None and f['lead_min'] > 0:               # from the start of the run on: its first map's hours are over by then
             acc = acc + np.nan_to_num(np.clip(pr, 0, None)) * step
         (d / 'frames' / str(f['lead_min']) / 'precip_accum.bin').write_bytes(
             zlib.compress(acc.astype(np.float16).tobytes(), 6))
         f['stats']['precip_accum'] = {'min': 0.0, 'max': float(acc.max()), 'nan_frac': 0.0, 'dtype': 'float16'}
-    fields['precip_accum'] = 'float16'
+    fields['precip_accum'] = fields['p_initiation'] = 'float16'
     # whole-day summaries (UK local days) and run peaks
+    spec = (N3.combine_spec() or {}).get('day')
+    hours = CH.day_hours([datetime.fromisoformat(f['valid']) for f in frames], init)
     days = {}
     for f in frames:
         day = datetime.fromisoformat(f['valid']).astimezone(LONDON).date().isoformat()
@@ -275,8 +328,11 @@ def finish(product, init, horizon_h, stride, d: Path, frames, cycles, t0, extra=
         dd = d / 'days' / day
         dd.mkdir(parents=True, exist_ok=True)
         got, dstats = [], {}
-        for k in DAY_MAX + DAY_MIN + ['precip_accum_day']:
-            if k == 'precip_accum_day':
+        chances = CH.whole_day(lambda i, k: _read(d, frames[i]['lead_min'], k, shape), hours.get(datetime.fromisoformat(day).date(), {}), spec)
+        for k in list(chances) + DAY_MAX + DAY_MIN + ['precip_accum_day']:
+            if k in chances:
+                a = store.quantise(k, chances[k])
+            elif k == 'precip_accum_day':
                 arrs = [_read(d, m, 'precip', shape) for m in mins]
                 arrs = [np.nan_to_num(np.clip(a, 0, None)) * step for a in arrs if a is not None]
                 a = np.sum(arrs, 0) if arrs else None

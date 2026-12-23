@@ -88,7 +88,6 @@ def _lift(k0, T0, Td0, p, lp, te, tve, z, K, tab, res):
             zl = z[k] + (z[k + 1] - z[k]) * (lp[k] - math.log(pl)) / (lp[k] - lp[k + 1])
             break
     b0 = _tv(T0, r0) - tve[k0]
-    neg = min(b0, 0.0) * 0.0
     cape = cold = low = 0.0
     run = run_cold = run_low = 0.0                        # the buoyant layer being climbed
     best = best_neg = 0.0
@@ -309,6 +308,28 @@ def _columns(T, RH, U, V, ps, t2, d2, skt, u10, v10, pr, PL, WP, tab, out):
         o[37] = math.hypot(U[3, n], V[3, n])
         o[38] = math.sqrt(2.0 * max(ml[0], 0.0)) * s6
         o[39] = max(pr[n], 0.0)
+
+
+def wet_bulb_zero(T, RH, ps, t2, d2):
+    """How high above the ground (m) the wet-bulb temperature last falls through freezing: air into which rain evaporates cools no further
+    than that, so hail and snow begin to melt there. Where it is at freezing, e + 0.00066 p t = 6.112 (hPa; t in C). 0 where the ground
+    itself is colder. Shapes as in `columns`."""
+    es = lambda t: 6.112 * np.exp(17.67 * (t - 273.15) / (t - 29.65))                    # noqa: E731
+    tv = lambda t, e, p: t * (1 + 0.378 * e / p)                                         # noqa: E731
+    above = lambda t, e, p: e + 6.6e-4 * p * (t - 273.15) - 6.112                        # noqa: E731
+    e0 = es(np.minimum(d2, t2))
+    at = [np.zeros_like(ps), above(t2, e0, ps), tv(t2, e0, ps), ps]                      # height, wet bulb above freezing, virtual temperature, pressure
+    out = np.zeros_like(ps)
+    for k, p in enumerate(LEV):
+        e = es(T[k]) * np.clip(RH[k], 1, 100) / 100
+        ok = (p < ps - 4) & np.isfinite(e)
+        now = [None, above(T[k], e, p), tv(T[k], e, p), np.full_like(ps, p)]
+        with np.errstate(invalid='ignore', divide='ignore'):
+            now[0] = at[0] + 29.27 * 0.5 * (at[2] + now[2]) * np.log(at[3] / p)
+            cross = ok & (at[1] > 0) & (now[1] <= 0)
+            out = np.where(cross, at[0] + (now[0] - at[0]) * at[1] / (at[1] - now[1]), out)
+        at = [np.where(ok, b, a) for a, b in zip(at, now)]
+    return np.where(np.isfinite(ps + t2 + d2 + T[LEV.index(850)]), out, np.nan).astype(np.float32)
 
 
 def columns(T, RH, U, V, ps, t2, d2, skt, u10, v10, precip):

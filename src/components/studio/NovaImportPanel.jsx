@@ -3,8 +3,8 @@
    as editable risk areas, optionally its severe probability as Severe areas, its 3-hourly frames
    as the timeline, and its hazard probabilities as the Hazards card's percentages.
 
-   Each is the peak or the average over a London day, the timeline's window or any dates and times,
-   inside the map view, and the areas come Detailed (NOVA's own look), Smooth or Broad (fewer,
+   Each is over a London day, the timeline's window or any dates and times: the chance at any time
+   of it (lib/novaOutlook.js spanField) or the average of its maps, inside the map view, and the areas come Detailed (NOVA's own look), Smooth or Broad (fewer,
    rounder areas, the way an outlook is drawn by hand).
 
    "Split by time" matches the areas with the run's 3-hourly frames (lib/areaEvents): each gets
@@ -13,7 +13,8 @@
 import React, { useEffect, useState } from 'react';
 import { DownloadCloud, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { novaRecentRuns, novaRun, runName, novaField, boxMask, contourLevels, peak, framesIn, framesStat, timingFrames, SHAPES } from '@/lib/novaOutlook';
+import { novaRecentRuns, novaRun, runName, novaField, boxMask, contourLevels, peak, framesIn, spanField, timingFrames, SHAPES } from '@/lib/novaOutlook';
+import { meansDay } from '@/lib/novaChance';
 import { buildCells, shiftTimeline, parseLocal, toLocalInput, hourKey, marksFromStamps, periodTimeline, periodDays } from '@/components/studio/studioTimeline';
 import { Btn, Seg, Field } from '@/components/studio/StudioUI';
 import { MAP_BBOX } from '@/components/studio/studioGeo';
@@ -22,8 +23,8 @@ const dayDiff = (a, b) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`
 const dayName = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const padBox = (b) => (b ? { lonMin: b.lonMin - 0.5, lonMax: b.lonMax + 0.5, latMin: b.latMin - 0.35, latMax: b.latMax + 0.35 } : null);
 const dayBounds = (d) => { const a = new Date(`${d}T00:00:00`), b = new Date(a); b.setDate(b.getDate() + 1); return [a.getTime(), b.getTime()]; };
-/* the days a run covers: its day summaries (Main Run), else the days of its frames (Hyper-Short) */
-const runDays = (m) => (m.days?.length ? m.days.map((d) => ({ ...d, summary: true }))
+/* the days a run covers: its day maps (Main Run), else the days of its frames (Hyper-Short) */
+const runDays = (m) => (m.days?.length ? m.days
   : [...new Set((m.frames || []).filter((f) => f.valid).map((f) => new Date(f.valid).toLocaleDateString('en-CA')))].map((date) => ({ date })));
 const runKey = (r) => `${r.product}|${r.run_id}`;
 
@@ -87,7 +88,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
   const levelOf = (p) => { let id = null; for (const t of thr) if (p >= t.min) id = t.id; return id; };
   const init = new Date(m.init_utc);
   const toggle = (k) => setWant((w) => ({ ...w, [k]: !w[k] }));
-  const statWord = prefs.stat === 'mean' ? 'average' : 'peak';
+  const statWord = prefs.stat === 'mean' ? 'average' : 'chance', any = meansDay(m) ? 'At any time' : 'Highest';
 
   const run = async (mode) => {
     setBusy(true);
@@ -113,10 +114,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
       if (!(from < to)) throw new Error('The end has to be after the start.');
       const spanFrames = framesIn(m, from, to);
       if (span === 'custom' && !spanFrames.length) throw new Error('Those dates and times are outside this NOVA run.');
-      /* a day's peak is in a Main Run's day summaries; anything else is worked out from the frames */
-      const summary = day && days.find((d) => d.date === day)?.summary;
-      const fieldOver = (name) => (summary && prefs.stat === 'peak' ? novaField(m, { day }, name)
-        : spanFrames.length ? framesStat(m, spanFrames, name, prefs.stat) : null);
+      const fieldOver = (name) => spanField(m, day ? { day } : { from, to }, name, prefs.stat);
 
       if (want.areas || want.severe) {
         const p = await fieldOver('p_thunder');
@@ -127,11 +125,11 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
           .map((a) => ({ riskLevel: l.id, ring: a.ring, ...(a.from != null ? { from: hourKey(a.from), to: hourKey(a.to), t: a.from } : {}) }))
           .sort((a, b) => (a.t ?? 0) - (b.t ?? 0)))
           .map(({ t, ...a }) => a);
-        const timing = async (name) => (prefs.timed ? timingFrames(m, spanFrames, name, mask) : null);
-        if (want.areas) out.areas = asAreas(contourLevels(p, m.grid, thr, mask, prefs.shape, await timing('p_thunder')));
+        const timing = async (name, whole) => (prefs.timed ? timingFrames(m, spanFrames, name, mask, prefs.stat === 'mean' ? null : whole) : null);
+        if (want.areas) out.areas = asAreas(contourLevels(p, m.grid, thr, mask, prefs.shape, await timing('p_thunder', p)));
         if (want.severe) {
           const s = await fieldOver('p_severe');
-          out.areas = [...(out.areas || []), ...asAreas(contourLevels(s, m.grid, [{ id: 'Severe', min: 0.15 }], mask, prefs.shape, await timing('p_severe')))];
+          out.areas = [...(out.areas || []), ...asAreas(contourLevels(s, m.grid, [{ id: 'Severe', min: 0.15 }], mask, prefs.shape, await timing('p_severe', s)))];
         }
       }
       if (want.timeline && cells.length) {
@@ -184,7 +182,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
       <div className="sg-row">
         <div>
           <span className="sg-label">Value</span>
-          <Seg value={prefs.stat} onChange={pref('stat')} color="#818cf8" options={[['peak', 'Peak'], ['mean', 'Average']]} />
+          <Seg value={prefs.stat} onChange={pref('stat')} color="#818cf8" options={[['peak', any], ['mean', 'Average']]} />
         </div>
         <div>
           <span className="sg-label">Shapes</span>
@@ -208,10 +206,10 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
       </div>
       <p className="sg-note">
         {view && !view.whole ? `Inside the ${view.label} view only. ` : ''}
-        {prefs.stat === 'mean' ? 'Average: the mean of the 3-hourly frames at each place, so it shows how long a risk lasts. ' : 'Peak: the highest chance at any time. '}
+        {prefs.stat === 'mean' ? 'Average: the mean of the 3-hourly frames at each place, so it shows how long a risk lasts. ' : meansDay(m) ? 'At any time: the chance that it happens at some point in those hours. ' : 'Highest: the highest chance of any of the maps in those hours. '}
         {prefs.shape === 'detailed' ? 'Detailed keeps NOVA\'s own outlines.' : prefs.shape === 'smooth' ? 'Smooth gives fewer, rounder areas.' : 'Broad gives a few big, simple areas, the way an outlook is drawn by hand.'}
         {prefs.timed ? ' Split by time gives each area its own hours (first, second…) and outlines them white to grey, cutting an area that two spells share.' : ''}
-        {' '}The timeline always takes each hour's peak. Areas stay editable.
+        {' '}The timeline always takes each hour's highest chance. Areas stay editable.
         {day ? ' Picking a day moves the outlook day (and the timeline) to it.' : ''}
         {span === 'custom' ? ' The dates and times become the timeline on the graphic, and its outlook day or days.' : ''}
       </p>

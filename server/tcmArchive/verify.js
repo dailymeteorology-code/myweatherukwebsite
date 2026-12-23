@@ -1,15 +1,20 @@
 /* TCM Verification: how a day's lightning risk forecast did against the lightning that came.
    For a London day:
 
-   - Forecast: the Main Run's whole-day lightning probability, the day's frames combined (their
-     peak), from the run made the evening before; the first run of the day where there is none.
-   - Observed: every strike the Met Office recorded over the UK & Ireland that day.
+   - Forecast: the Main Run's whole-day thunderstorm chance, from the run made the evening before; the
+     first run of the day where there is none.
+   - Observed: every strike the Met Office and Blitzortung recorded over the UK & Ireland that day.
 
    It gives, for each risk level (the TCM levels, TSTM 2% up to HIGH 60%), how much of the map it
-   covered, how many of the day's strikes fell inside it, and how much of it saw lightning within
-   10 km. Strikes inside is how much of the lightning the outlook caught; area that saw lightning is
-   how much of the outlook was needed. A day's strikes settle three hours after it ends; from then
-   its result is written to disk and kept. */
+   covered, how many of the day's strikes fell inside it, and how much of it saw lightning within the
+   distance the chance speaks of. Strikes inside is how much of the lightning the outlook caught; area
+   that saw lightning is how much of the outlook was needed. A day's strikes settle three hours after it
+   ends; from then its result is written to disk and kept.
+
+   What a run's day map says (`wayOf`): since 23 December 2026 (its manifest has `chance`) the chance of
+   lightning within 40 km at any time in the day, which is what the levels were made for. Older runs kept
+   the likeliest three hours' chance within 10 km, checked against the Met Office's strikes alone, and are
+   still checked by that. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodeField, cellOf } from './grid.js';
@@ -22,33 +27,27 @@ export const LEVELS = [
   { key: 'MDT', label: 'Moderate', p: 0.45 },
   { key: 'HIGH', label: 'High', p: 0.6 },
 ];
-const NEAR_KM = 10;
+export const wayOf = (m) => (m?.chance?.day
+  ? { field: 'p_thunder', km: m.chance.km || 40, net: 'all', source: 'Met Office and Blitzortung' }
+  : { field: 'p_lightning', km: 10, net: 'mo', source: 'Met Office (LEELA)' });
 const SETTLE_MS = 3 * 3600e3;
 const LIVE_MS = 10 * 60e3;                       // how long an unsettled day's result is reused
 const VERSION = 2;
 
 const levelOf = (p) => { let k = null; for (const L of LEVELS) if (p >= L.p) k = L.key; return k; };
 
-/* cells within r cells of a set cell (a square), in two running-sum passes */
-function dilate(mask, nx, ny, r) {
-  const rows = new Uint8Array(mask.length), out = new Uint8Array(mask.length);
+/** 1 for the cells within r cells of a set one (a disc): along each row how far its nearest set cell is, then down the columns.
+    Exported for tests. */
+export function dilate(mask, nx, ny, r) {
+  const along = new Float32Array(mask.length).fill(Infinity), out = new Uint8Array(mask.length);
   for (let j = 0; j < ny; j += 1) {
-    let n = 0;
-    const o = j * nx;
-    for (let i = 0; i < Math.min(r, nx); i += 1) n += mask[o + i];
-    for (let i = 0; i < nx; i += 1) {
-      if (i + r < nx) n += mask[o + i + r];
-      if (i - r - 1 >= 0) n -= mask[o + i - r - 1];
-      rows[o + i] = n > 0 ? 1 : 0;
-    }
+    for (let i = 0, d = Infinity; i < nx; i += 1) { d = mask[j * nx + i] ? 0 : d + 1; along[j * nx + i] = d; }
+    for (let i = nx - 1, d = Infinity; i >= 0; i -= 1) { d = mask[j * nx + i] ? 0 : d + 1; if (d < along[j * nx + i]) along[j * nx + i] = d; }
   }
-  for (let i = 0; i < nx; i += 1) {
-    let n = 0;
-    for (let j = 0; j < Math.min(r, ny); j += 1) n += rows[j * nx + i];
-    for (let j = 0; j < ny; j += 1) {
-      if (j + r < ny) n += rows[(j + r) * nx + i];
-      if (j - r - 1 >= 0) n -= rows[(j - r - 1) * nx + i];
-      out[j * nx + i] = n > 0 ? 1 : 0;
+  for (let v = -Math.floor(r); v <= r; v += 1) {
+    const w = Math.sqrt(r * r - v * v);                      // half the disc's width this many rows from its middle
+    for (let j = Math.max(0, v); j < Math.min(ny, ny + v); j += 1) {
+      for (let k = j * nx, q = (j - v) * nx, e = k + nx; k < e; k += 1, q += 1) if (along[q] <= w) out[k] = 1;
     }
   }
   return out;
@@ -65,13 +64,13 @@ export function createVerifier({ root, lightning, dayAheadRun, archivedRuns, arc
 
   function compute(date, runId) {
     const m = archivedManifest('main', runId);
-    const d = m?.days?.find((x) => x.date === date);
-    if (!d || !(d.fields || []).includes('p_lightning')) return null;
+    const d = m?.days?.find((x) => x.date === date), way = wayOf(m);
+    if (!d || !(d.fields || []).includes(way.field)) return null;
     let field;
-    try { field = decodeField(fs.readFileSync(path.join(root, 'main', runId, 'days', date, 'p_lightning.bin'))); } catch { return null; }
+    try { field = decodeField(fs.readFileSync(path.join(root, 'main', runId, 'days', date, `${way.field}.bin`))); } catch { return null; }
     const g = m.grid;
     const [t0, t1] = londonDayBounds(date);
-    const strikes = lightning ? lightning.collect(t0, t1, 'uk', 'mo', 5e6) : { strikes: [], total: 0 };
+    const strikes = lightning ? lightning.collect(t0, t1, 'uk', way.net, 5e6) : { strikes: [], total: 0 };
     const flat = strikes.strikes;
     const N = g.nx * g.ny;
     const hit = new Uint8Array(N);
@@ -85,7 +84,7 @@ export function createVerifier({ root, lightning, dayAheadRun, archivedRuns, arc
       const v = field[c];
       for (let q = 0; q < LEVELS.length && v >= LEVELS[q].p; q += 1) inside[q] += 1;
     }
-    const near = dilate(hit, g.nx, g.ny, Math.max(1, Math.round(NEAR_KM * 1000 / g.dx_m)));
+    const near = dilate(hit, g.nx, g.ny, Math.max(1, Math.round(way.km * 1000 / g.dx_m)));
     const area = new Array(LEVELS.length).fill(0), lit = new Array(LEVELS.length).fill(0);
     for (let c = 0; c < N; c += 1) {
       const v = field[c];
@@ -93,13 +92,13 @@ export function createVerifier({ root, lightning, dayAheadRun, archivedRuns, arc
       for (let q = 0; q < LEVELS.length && v >= LEVELS[q].p; q += 1) { area[q] += 1; if (near[c]) lit[q] += 1; }
     }
     const cellKm2 = g.cell_area_km2 || (g.dx_m / 1000) ** 2;
-    const peak = d.stats?.p_lightning?.max ?? 0;
+    const peak = d.stats?.[way.field]?.max ?? 0;
     return {
       v: VERSION, date, final: Date.now() > t1 + SETTLE_MS, computed_utc: new Date().toISOString(),
       run: { run_id: runId, init_utc: m.init_utc, init_local: m.init_local, lead_h: Math.round((t0 - Date.parse(m.init_utc)) / 3600e3), engine_version: m.engine_version, grid: g },
-      strikes: { total: strikes.total, on_grid: onGrid, data: hasStrikeData(date), source: 'Met Office (LEELA)' },
+      strikes: { total: strikes.total, on_grid: onGrid, data: hasStrikeData(date), source: way.source, net: way.net },
       peak: { p: peak, level: levelOf(peak) },
-      near_km: NEAR_KM,
+      near_km: way.km, field: way.field,
       levels: LEVELS.map((L, q) => ({
         ...L, area_km2: Math.round(area[q] * cellKm2), strikes: inside[q],
         strikes_frac: onGrid ? inside[q] / onGrid : null, lit_frac: area[q] ? lit[q] / area[q] : null,

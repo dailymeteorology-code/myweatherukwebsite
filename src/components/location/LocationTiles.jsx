@@ -12,7 +12,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
-import { beaufort, compass, condLabel, hhmm, moonPhase, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { beaufort, compass, condLabel, hhmm, moonPhase, sunTimes, thunderOver, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
   const go = layer && onOpen ? () => onOpen(layer) : null;
@@ -132,9 +132,8 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const fogSoon = n12.find((h) => h.cond === 'fog');
   const thunder = n24.reduce((m, h) => Math.max(m, h.pThunder ?? 0), 0);
   const cape = n24.reduce((m, h) => Math.max(m, h.cape ?? 0), 0);
-  /* the riskiest hour of the next 24 by TCM NOVA, MyWeatherUK's thunderstorm model */
-  const novaNext = (model.nova?.hours || []).filter((x) => x.t > nowMs - 30 * 60e3 && x.t <= nowMs + 24 * 36e5);
-  const novaPeak = novaNext.length ? novaNext.reduce((a, b) => (b.p > a.p ? b : a)) : null;
+  /* the next 24 hours by TCM NOVA, MyWeatherUK's thunderstorm model */
+  const novaPeak = thunderOver((model.nova?.hours || []).filter((x) => x.t > nowMs - 30 * 60e3 && x.t <= nowMs + 24 * 36e5), model.nova?.day);
   const novaLv = novaPeak && thunderRisk(novaPeak.p);
   const frost = next(18).reduce((a, h) => (h.ground != null && (a == null || h.ground < a.ground) ? h : a), null);
   const lying = model.hours[model.nowIdx]?.snowLying ?? 0;
@@ -219,9 +218,9 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       {novaPeak ? (
         <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
           <div className="lw-big" style={novaLv ? { color: novaLv.colour } : undefined}>{Math.round(novaPeak.p)}<small>%</small></div>
-          <div className="lw-mini">highest thunderstorm risk, next 24 h · TCM NOVA</div>
+          <div className="lw-mini">thunderstorm risk, next 24 h · TCM NOVA</div>
           <div className="lw-foot">
-            {novaLv ? `${novaLv.word} risk, highest around ${hhmm(novaPeak.t)}.` : 'No thunderstorms expected.'} Storm fuel (CAPE) up to {Math.round(cape)} J/kg.
+            {novaLv ? `${novaLv.word} risk, mainly around ${hhmm(novaPeak.t)}.` : 'No thunderstorms expected.'} Storm fuel (CAPE) up to {Math.round(cape)} J/kg.
           </div>
         </Tile>
       ) : (

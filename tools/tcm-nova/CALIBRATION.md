@@ -70,8 +70,22 @@ data arrives.
 
 ## The 3-day Thunderstorm Outlook (server/tcmOutlook.js)
 
-Day curve: the whole-day peak of the calibrated probability (smoothed) -> chance of lightning within 10 km that day,
-fitted on 341 run-days. The record never had a well-sampled day above about 15%, so the curve is flat beyond it. A day
-gets a graphic when the 5%-or-more area covers at least 2,000 km2 of land: on the archive that gave 98 outlook days,
-86 with lightning over land, 12 without; 49 lightning days (mostly a few strikes) had none. As issued, the same rule
-would have given 147 days, 68 of them without lightning. These numbers are in-sample for the day curve.
+**The rule since 23 December 2026.** The outlook reads the Main Run's own whole-day map: the chance of lightning within 40 km (25 miles) at
+some time in the day (`NOVA3.md`, "25 miles, both networks"). Its areas are Low from 15 %, Medium from 30 % and High from 45 %, and a day gets a
+graphic when the Low area or higher covers at least 2,000 km2 of land. A run made before that day, whose manifest has no `chance` block, is
+not used for a new outlook.
+
+Judged on the archived runs of 19 October to 21 December 2026, by equations fitted without the week in question, against the strikes on
+land of both networks (22 of the 47 days had some, 9 of them over 1,000 km2 or more):
+
+| | outlooks | with lightning on land | lightning days caught | of the 9 larger ones |
+|---|---|---|---|---|
+| the same day | 13 | 12 | 12 of 22 | 7 |
+| the day before | 13 | 12 | 12 of 21 | 8 of 10 |
+| two days before | 11 | 10 | 10 of 21 | 5 |
+| the rule before, the same day | 10 | 9 | 9 of 22 | 6 |
+
+On the same day lightning came within 40 km over 37 % of the Low ground, 44 % of the Medium and 55 % of the High.
+
+**The rule before** (9 to 23 December): a day curve turned the smoothed whole-day peak into the chance of lightning within 10 km that day,
+fitted on 341 run-days; areas from 5, 10 and 20 %. The record never had a well-sampled day above about 15 %, so the curve was flat beyond it.
