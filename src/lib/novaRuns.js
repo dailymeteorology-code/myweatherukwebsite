@@ -1,7 +1,7 @@
 /* The runs of the storm models: which there are, and where each one's maps are read from (23 Dec 2026, the user: "make it so I
    can select past models, not only the current model").
 
-   A model's newer runs are in its own store (/api/nova: a week of the Main Runs, for the UK and for Europe, and two days of
+   A model's newer runs are in its own store (/api/nova: a week of the UK's Main Runs, four days of Europe's and two days of
    Hyper-Short), every run there has been in the archive (/api/tcm-archive), with its main maps. Both answer the same questions
    at two addresses, so a run is opened by the time it was made for and read from wherever its manifest came from.
 
@@ -37,7 +37,8 @@ export const olderRuns = async (product, listed = []) => {
 /* The day a run began in, whole (server/novaDay.js): the hours before the run was made come from the runs before it. That day's
    level and highest values are then the whole day's; `own` keeps what the run itself says of the rest of it. */
 export const ofPages = (m) => (m.days?.some((d) => d.whole) ? { ...m, days: m.days.map((d) => (d.whole
-  ? { ...d, level: d.whole.level, stats: { ...d.stats, ...d.whole.stats }, own: { level: d.level, stats: d.stats } } : d)) } : m);
+  ? { ...d, level: d.whole.level, stats: { ...d.stats, ...d.whole.stats }, own: { level: d.level, stats: d.stats, areas: d.areas },
+    ...(d.whole.areas && { areas: Object.fromEntries(Object.entries(d.whole.areas).map(([a, v]) => [a, { ...d.areas?.[a], ...v }])) }) } : d)) } : m);
 
 /** The newest run of a product ('main', 'europe' or 'hyper'): its manifest. Throws { locked } when only admins may see it. */
 export async function newestRun(product) {

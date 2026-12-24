@@ -27,13 +27,14 @@ MAIN_ENGINE = 'nova-v5-3.3'          # 3.3 (23 Dec 2026, evening): lightning tha
 #: The same for the UKV half of Hyper-Short (hyper/v5env.py): the current cycle's files are then made again.
 UKV_ENV_ENGINE = 'nova3.2'           # 3.2: hail, gusts and the rest of a storm's dangers by nova/dangers.py
 #: The same for TCM NOVA Europe (nova/europe/).
-EUROPE_ENGINE = 'nova-europe-1.3'    # 1.3 (24 Dec 2026): keeps what the hours are made from (nova/hourly.py): the chance before the strikes, the steering wind, a storm's gust
+EUROPE_ENGINE = 'nova-europe-2.0'    # 2.0 (24 Dec 2026, evening): from the middle of the Atlantic to the Urals and from Svalbard to the Sahel; trees and networks that see what lies round a
+                                     # place too, ICON-EU's own lightning, and what our strikes say of each part of the map (docs/EUROPE.md). 1.3: keeps what the hours are made from (nova/hourly.py)
 #: The same for the forecasts made every hour from the newest of those two (nova/hourly.py).
-HOURLY_ENGINE = 'nova-hourly-1.0'
+HOURLY_ENGINE = 'nova-hourly-1.1'    # 1.1 (24 Dec 2026, evening): Europe's on its wider map
 HOURLY_WAIT = timedelta(minutes=25)          # at the Main Run's own hours the one made from it waits for it, but no longer than this
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17
-EUROPE_JOBS = 6
+EUROPE_JOBS = 11
 EUROPE_WAIT = timedelta(minutes=80)          # Europe starts when the UK's Main Run is out; a new start waits for it no longer than this
 UKV_BUCKET = 'https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com'
 RADAR_BUCKET = 'https://met-office-radar-obs-data.s3.eu-west-2.amazonaws.com'

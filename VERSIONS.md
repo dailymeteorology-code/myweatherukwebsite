@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.017 | 2026-12-24 | Patch | — | North Africa on the lightning page | Europe and winter storms |
+| 1.12.018 | 2026-12-24 | Patch | — | TCM NOVA for all of Europe, the Atlantic and North Africa, with a new model | Europe and winter storms |
+| 1.12.017 | 2026-12-24 | Patch | a9d4c3c | North Africa on the lightning page | Europe and winter storms |
 | 1.12.016 | 2026-12-24 | Patch | 375bda9 | The thunderstorm risk hour by hour: a bar for every half hour of the next twelve hours and every hour after, on computers and phones | Europe and winter storms |
 | 1.12.015 | 2026-12-24 | Patch | 178cf00 | TCM NOVA hour by hour: a forecast made every hour, for every half hour of the next twelve and every hour after | Europe and winter storms |
 | 1.12.014 | 2026-12-24 | Patch | 9f14d3a | The snow model's own page now covers Europe, with every map it makes and what snow needs | Europe and winter storms |

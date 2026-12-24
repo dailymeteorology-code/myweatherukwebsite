@@ -1,0 +1,154 @@
+/* Europe's storm map looked at by its areas: Europe with the Atlantic, and North Africa (src/lib/novaAreas.js and what the server adds). */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { AREAS, fromETRS } from '../src/lib/stormArea.js';
+import { EUROPE_PART, LOWEST, areasOf, cellsOf, inArea, partOf, reachesArea, within } from '../src/lib/novaAreas.js';
+import { PER_LEVEL, riskOf } from '../src/lib/stormRisk.js';
+import { ofPages } from '../src/lib/novaRuns.js';
+import { joined, stepOf } from './novaHours.js';
+import { levelsOf, withLevels } from './novaLevels.js';
+import { pack, wholeDays } from './novaDay.js';
+import { withRisk } from './novaRisk.js';
+import { decodeField } from './tcmArchive/grid.js';
+
+const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const WIDE = { name: 'wide10km', crs: 'EPSG:3035', x0: 700000, y0: -900000, dx_m: 10000, nx: 680, ny: 670, cell_area_km2: 100 };
+/* a small map across the line between the two: 60 cells from Tunisia to the middle of Italy */
+const SMALL = { name: 'small', crs: 'EPSG:3035', x0: 4300000, y0: 1000000, dx_m: 50000, nx: 3, ny: 20, cell_area_km2: 2500 };
+const latOf = (g, i) => fromETRS(g.x0 + ((i % g.nx) + 0.5) * g.dx_m, g.y0 + (Math.floor(i / g.nx) + 0.5) * g.dx_m)[0];
+
+test('the areas have the limits the engine has, and the same lowest fields', () => {
+  const py = read('tools/tcm-nova/nova/europe/areas.py'), of = (name, k) => Number(new RegExp(`${name} = \\{[^}]*'${k}': (-?[\\d.]+)`).exec(py)[1]);
+  const e = AREAS.europe.holds, a = AREAS.nafrica.holds, [s, n, w, x] = [of('EUROPE', 'south'), of('NAFRICA', 'north'), of('NAFRICA', 'west'), of('NAFRICA', 'east')];
+  assert.deepEqual([e(s, 0), e(s - 0.01, 0), e(75, -44), a(n, 0), a(n + 0.01, 0), a(20, w), a(20, w - 0.01), a(20, x), a(20, x + 0.01)], [true, false, true, true, false, true, false, true, false]);
+  assert.deepEqual([...LOWEST].sort(), [.../LOWEST = \{([^}]+)\}/.exec(py)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]).sort());
+  assert.deepEqual([...LOWEST].sort(), [.../europe: \[([^\]]+)\] \};/.exec(read('src/lib/stormLayers.js'))[1].matchAll(/'(\w+)'/g)].map((m) => m[1]).sort());
+});
+
+test('every cell of the map is where it belongs', () => {
+  const c = cellsOf(WIDE);
+  assert.deepEqual(c.names, ['europe', 'nafrica']);
+  let wrong = 0, both = 0;
+  for (let i = 0; i < c.bits.length; i += 7) {
+    const [lat, lon] = fromETRS(WIDE.x0 + ((i % WIDE.nx) + 0.5) * WIDE.dx_m, WIDE.y0 + (Math.floor(i / WIDE.nx) + 0.5) * WIDE.dx_m);
+    const want = (AREAS.europe.holds(lat, lon) ? 1 : 0) + (AREAS.nafrica.holds(lat, lon) ? 2 : 0);
+    if (want === 3) both += 1;
+    if (want !== c.bits[i]) { wrong += 1; assert.ok(Math.min(Math.abs(lat - 34), Math.abs(lat - 37.6), Math.abs(lon + 26), Math.abs(lon - 40)) < 0.01, `${lat} ${lon}`); }
+  }
+  assert.ok(wrong < 5 && both > 1000, `${wrong} ${both}`);
+  assert.equal(cellsOf(WIDE), c);                                                    // kept
+  assert.deepEqual(areasOf({ crs: 'EPSG:27700' }), []);
+  assert.equal(cellsOf({ crs: 'EPSG:27700' }), null);
+  assert.equal(within({ crs: 'EPSG:27700' }, 'uk'), null);
+  const f = within(WIDE, 'nafrica');
+  assert.ok(f(300 * 680) === 0 && f(100 * 680 + 340) === 1 && f(600 * 680 + 340) === 0);      // the open Atlantic, the Sahara, Norway
+});
+
+/* a run on the small map with a storm in the south and a lesser one in the north */
+const N = SMALL.nx * SMALL.ny, LAT = Array.from({ length: N }, (_, i) => latOf(SMALL, i)), NORTH = LAT.map((v) => v >= 34), SOUTH = LAT.map((v) => v <= 37.6);
+const pick = (north, south, rest = 0) => Float32Array.from(LAT, (v) => (v > 38 ? north : v < 33.5 ? south : rest));
+const top = (a, on) => Number(Math.max(...a.filter((v, i) => on[i] && v === v)).toPrecision(4));
+const low = (a, on) => Number(Math.min(...a.filter((v, i) => on[i] && v === v)).toPrecision(4));
+const T0 = Date.UTC(2026, 11, 24, 3), HOUR = 3600e3;
+const MAPS = { p_thunder: pick(0.5, 0.9, 0.01), p_severe: pick(0.01, 0.35), mu_cape: pick(400, 2500, 10), lifted_index: pick(-1, -7, 5) };
+const noteOf = (maps) => Object.fromEntries(['europe', 'nafrica'].map((a) => { const on = a === 'europe' ? NORTH : SOUTH; return [a, Object.fromEntries(Object.entries(maps).map(([f, v]) => [f, LOWEST.has(f) ? low([...v], on) : top([...v], on)]))]; }));
+const whole = (maps) => Object.fromEntries(Object.entries(maps).map(([f, v]) => [f, { min: Math.min(...v), max: Math.max(...v) }]));
+async function store(root, t, spec, more = {}) {
+  const id = `europe-${new Date(t).toISOString().slice(0, 13).replace(/[-:]/g, '')}00Z`, dir = path.join(root, id), date = '2026-12-24', put = async (where, maps) => {
+    fs.mkdirSync(path.join(dir, where), { recursive: true });
+    for (const [f, a] of Object.entries(maps)) fs.writeFileSync(path.join(dir, where, `${f}.bin`), await pack(a));
+  };
+  const leads = [0, 180, 360];
+  for (const l of leads) await put(`frames/${l}`, MAPS);
+  await put(`days/${date}`, MAPS);
+  return { dir, m: { run_id: id, product: 'europe', grid: SMALL, init_utc: new Date(t).toISOString(), published_utc: new Date(t + HOUR).toISOString(), step_h: 3, chance: { km: 40, day: spec.day },
+    fields: Object.fromEntries(Object.keys(MAPS).map((f) => [f, 'float16'])), frames: leads.map((l) => ({ lead_min: l, lead_h: l / 60, valid: new Date(t + l * 60e3).toISOString(), stats: whole(MAPS), areas: noteOf(MAPS) })),
+    days: [{ date, lead_min: leads, fields: Object.keys(MAPS), stats: whole(MAPS), areas: noteOf(MAPS) }], ...more } };
+}
+const spec = JSON.parse(read('tools/tcm-nova/nova/nova3_combine.json'));
+
+test('a storm in the Sahara is not a level for Europe', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'areas-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { dir, m } = await store(root, T0, spec), r = withRisk(m, dir);
+  assert.equal(r.days[0].level, 4);                                                  // the whole of the map: 35 % severe
+  assert.deepEqual([r.days[0].areas.europe.level, r.days[0].areas.nafrica.level], [2, 4]);
+  assert.ok(Math.abs(r.days[0].areas.europe.risk - riskOf(0.5, 0.01)) < 0.02 && Math.abs(r.frames[1].areas.nafrica.risk - riskOf(0.9, 0.35)) < 0.02);
+  const lv = await levelsOf(r, dir, 20000), w = withLevels(r, lv);
+  assert.deepEqual([w.frames[0].level, w.frames[0].areas.europe.level, w.frames[0].areas.nafrica.level], [4, 2, 4]);
+  const e = inArea(w, 'europe'), a = inArea(w, 'nafrica');
+  assert.deepEqual([e.frames[0].level, a.frames[0].level, e.days[0].level, a.days[0].level], [2, 4, 2, 4]);
+  assert.ok(Math.abs(e.days[0].stats.p_thunder.max - 0.5) < 1e-3 && Math.abs(a.days[0].stats.p_thunder.max - 0.9) < 1e-3);
+  assert.deepEqual([e.frames[2].stats.lifted_index.min, a.frames[2].stats.lifted_index.min, e.frames[2].stats.mu_cape.max], [-1, -7, 400]);
+  assert.equal(inArea(w, 'europe'), e);                                              // made once
+  assert.equal(e.run_id, m.run_id);
+  assert.equal(inArea({ ...m, frames: m.frames.map(({ areas, ...f }) => f) }, 'europe').area, undefined);       // an older run stays as it is
+});
+
+test('the whole day of a run knows its areas too', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'areas-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const a = await store(root, T0, spec), b = await store(root, T0 + 6 * HOUR, spec), runs = new Map([a.m, b.m].map((m) => [m.run_id, m]));
+  const days = wholeDays({ rootOf: () => root, read: (_, id) => runs.get(id) || null, before: (m) => [...runs.keys()].filter((id) => id < m.run_id), dayOf: () => [Date.UTC(2026, 11, 24), Date.UTC(2026, 11, 25)], dateOf: (ms) => new Date(ms).toISOString().slice(0, 10) });
+  const m = await days.withWhole(withRisk(b.m, b.dir), 20000), w = m.days[0].whole;
+  assert.ok(w?.areas, 'it is whole');
+  const p = await days.field(m, '2026-12-24', 'p_thunder'), v = decodeField(p.buf, p.dtype);
+  for (const [k, on] of [['europe', NORTH], ['nafrica', SOUTH]]) assert.ok(Math.abs(w.areas[k].p_thunder - top([...v], on)) < 1e-3, k);
+  assert.ok(w.areas.europe.p_thunder > 0.5 && w.areas.nafrica.p_thunder > w.areas.europe.p_thunder);
+  assert.deepEqual([w.areas.europe.lifted_index, w.areas.nafrica.mu_cape], [-1, 2500]);
+  const q = [...new Uint8Array(zlib.inflateSync((await days.field(m, '2026-12-24', 'risk')).buf))], levelIn = (on) => Math.floor(Math.max(...q.filter((x, i) => on[i] && x < 255)) / PER_LEVEL);
+  assert.deepEqual([w.areas.europe.level, w.areas.nafrica.level, w.level], [levelIn(NORTH), levelIn(SOUTH), levelIn(SOUTH)]);
+  assert.ok(w.areas.europe.level < w.level);
+  /* on a page */
+  const page = inArea(ofPages(m), 'europe').days[0];
+  assert.equal(page.level, w.areas.europe.level);
+  assert.ok(Math.abs(page.stats.p_thunder.max - w.areas.europe.p_thunder) < 1e-6 && page.stats.lifted_index.min === -1);
+  assert.deepEqual([page.own.level, page.own.stats.mu_cape.max], [2, 400]);           // the rest of the day alone
+});
+
+test('an hourly run takes the areas of the full run for the maps it has not made', () => {
+  const at = (v) => ({ europe: { mu_cape: v, p_thunder: 0.3 }, nafrica: { mu_cape: 10 * v, p_thunder: 0.6 } });
+  const base = { run_id: 'b', fields: { p_thunder: 'float16', mu_cape: 'float16' }, frames: [0, 180].map((l) => ({ lead_min: l, stats: { mu_cape: { min: 0, max: 1000 + l } }, areas: at(100 + l) })),
+    days: [{ date: 'd', fields: ['p_thunder', 'mu_cape'], stats: { mu_cape: { max: 1180 } }, areas: at(280), whole: { stats: { mu_cape: { max: 1500 } }, areas: at(300) } }] };
+  const mine = { europe: { p_thunder: 0.2 }, nafrica: { p_thunder: 0.4 } };
+  const m = joined({ fields: { p_thunder: 'float16' }, frames: [{ lead_min: 60, base: [0, 180, 1 / 3], stats: {}, areas: mine, three_in: { europe: { p_thunder: 0.35, p_severe: 0 }, nafrica: { p_thunder: 0.55, p_severe: 0.4 } }, three: { p_thunder: 0.55, p_severe: 0.4 } }],
+    days: [{ date: 'd', fields: ['p_thunder'], stats: {}, areas: mine, whole: { stats: {}, areas: mine } }] }, base);
+  assert.deepEqual(m.frames[0].areas, { europe: { mu_cape: 160, p_thunder: 0.2 }, nafrica: { mu_cape: 1600, p_thunder: 0.4 } });
+  assert.deepEqual([m.days[0].areas.nafrica, m.days[0].whole.areas.europe], [{ mu_cape: 2800, p_thunder: 0.4 }, { mu_cape: 300, p_thunder: 0.2 }]);
+  /* its levels are told by the three hours round a time, in each area */
+  const r = withRisk(m, null), e = inArea(r, 'europe').frames[0];
+  assert.ok(Math.abs(r.frames[0].areas.europe.risk - riskOf(0.35, 0)) < 0.02 && Math.abs(r.frames[0].areas.nafrica.risk - riskOf(0.55, 0.4)) < 0.02);
+  assert.deepEqual(e.three, { p_thunder: 0.35, p_severe: 0 });
+});
+
+test('a map between two times is kept to the steps the engine keeps', () => {
+  const steps = [...read('tools/tcm-nova/nova/store.py').matchAll(/^ {4}\(r'([^']+)', ([\d.]+)\),/gm)].map((m) => [new RegExp(m[1]), Number(m[2])]);
+  assert.ok(steps.length > 15);
+  const names = [...new Set([...read('src/components/tcm/europeLayers.js'), ''].join('').match(/'([a-z][a-z0-9_]+)'/g).map((s) => s.slice(1, -1)))].filter((n) => /_|cape|cin|wbz|^t\d|pw|scp|stp|front|kindex|mslp|precip|dthe|conv|div|moisture|upslope|lpi|sun/.test(n));
+  assert.ok(names.length > 50);
+  for (const n of [...names, 'mu_el_z', 'pbl_height', 'freezing_level', 'sherb', 'u10', 'steer_u', 'p_model']) assert.equal(stepOf(n), (steps.find(([re]) => re.test(n)) || [null, 0])[1], n);
+});
+
+test('the map the model had until then reaches Europe but not North Africa, and is Europe\'s part of the wide one', () => {
+  const old = { ...WIDE, name: 'eu10km', ...EUROPE_PART };
+  assert.deepEqual([reachesArea(old, 'europe'), reachesArea(old, 'nafrica'), reachesArea(WIDE, 'europe'), reachesArea(WIDE, 'nafrica')], [true, false, true, true]);
+  assert.equal(reachesArea({ name: 'gb2km', crs: 'EPSG:27700', x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 }, 'uk'), true);
+  assert.equal(partOf(old, EUROPE_PART).grid, old);
+  const { grid, cut } = partOf(WIDE, EUROPE_PART), all = new Uint16Array(WIDE.nx * WIDE.ny).map((_, i) => i % 65521), part = cut(all);
+  assert.deepEqual([grid.x0, grid.y0, grid.nx, grid.ny, part.length, part.constructor], [2400000, 1300000, 510, 420, 510 * 420, Uint16Array]);
+  for (const [c, r] of [[0, 0], [509, 0], [0, 419], [509, 419], [77, 300]]) assert.equal(part[r * 510 + c], ((r + 220) * 680 + c + 170) % 65521);
+  assert.equal(cut(null), null);
+});
+
+test('the archive keeps each area\'s values of the maps it keeps', async () => {
+  const { trimManifest } = await import('./tcmArchive/index.js');
+  const v = { p_thunder: 0.4, mu_cape: 900, sun: 0.7 }, x = { stats: { p_thunder: { max: 0.4 }, mu_cape: { max: 900 }, sun: { max: 0.7 } }, areas: { europe: v, nafrica: { ...v, p_thunder: 0.1 } } };
+  const t = trimManifest({ run_id: 'europe-20261224T1500Z', fields: { p_thunder: 'float16', mu_cape: 'float16', sun: 'float16' }, frames: [{ lead_min: 0, ...x }, { lead_min: 180, stats: x.stats }], days: [{ date: '2026-12-25', fields: ['p_thunder', 'sun'], ...x }] }, ['p_thunder', 'mu_cape'], 's');
+  assert.deepEqual(t.frames[0].areas, { europe: { p_thunder: 0.4, mu_cape: 900 }, nafrica: { p_thunder: 0.1, mu_cape: 900 } });
+  assert.equal('areas' in t.frames[1], false);
+  assert.deepEqual([t.days[0].fields, t.days[0].areas.nafrica], [['p_thunder'], { p_thunder: 0.1, mu_cape: 900 }]);
+});

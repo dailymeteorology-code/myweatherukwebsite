@@ -16,8 +16,9 @@ import { archived, archiveJson, fetchField, valueAt, levelNo, levelColour, fetch
 import { useMapStyle } from '@/components/tcm/novaShell';
 import { GROUPS, keyItems, layerOf, valueText } from '@/lib/stormLayers';
 import { STYLES, ready } from '@/lib/outlookPaint';
-import { areaOf } from '@/lib/stormArea';
-import { RISKS } from '@/lib/stormRisk';
+import { AREAS, areaOf } from '@/lib/stormArea';
+import { areasOf, inArea, reachesArea } from '@/lib/novaAreas';
+import { RISKS, inPct } from '@/lib/stormRisk';
 import { isChance, meansDay } from '@/lib/novaChance';
 
 const PRODUCTS = {
@@ -74,7 +75,7 @@ const CSS = `
 `;
 
 const monthName = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const pct = (p) => (p == null ? '—' : `${Math.round(p * 100)}%`);
+const pct = (p) => (p == null ? '—' : inPct(p));
 
 /** The days of `month` laid out Monday-first, with blanks before the 1st. */
 function monthCells(month) {
@@ -140,7 +141,7 @@ function RunList({ product, setProduct, date, runs, runId, setRunId }) {
             {runs.map((r) => (
               <button key={r.run_id} type="button" className={`ar-run${r.run_id === runId ? ' on' : ''}`} onClick={() => setRunId(r.run_id)}>
                 <span><b>{hhmm(r.init_utc)}</b><small>{r.frames} frames · to T+{r.horizon_h}{r.status === 'degraded' ? ' · with gaps' : ''}</small></span>
-                <span className="vf-chip" title="The highest chance of lightning anywhere in the run"><Zap />{`up to ${pct(r.peak.p_thunder)}`}</span>
+                <span className="vf-chip" title={product === 'europe' ? 'The highest chance of lightning this run gave for Europe' : 'The highest chance of lightning anywhere in the run'}><Zap />{r.peak.p_thunder >= 0.955 ? 'over 95%' : `up to ${pct(r.peak.p_thunder)}`}</span>
               </button>
             ))}
           </div>
@@ -151,7 +152,11 @@ function RunList({ product, setProduct, date, runs, runId, setRunId }) {
 }
 
 function Viewer({ product, manifest, dark }) {
-  const run = useMemo(() => archived(product, manifest), [product, manifest]);
+  /* Europe's run is looked at as Europe or as North Africa, each with its own highest values (lib/novaAreas.js) */
+  const all = useMemo(() => archived(product, manifest), [product, manifest]);
+  const places = useMemo(() => areasOf(all.grid).filter((a) => reachesArea(all.grid, a)), [all]);
+  const [where, setWhere] = useState(null);
+  const area = places.length > 1 ? AREAS[where || places[0]] : areaOf(all.grid), run = inArea(all, area.id);
   const fields = useMemo(() => GROUPS[product].flatMap(([, ks]) => ks).filter((f) => run.fields[f]), [product, run]);
   const [idx, setIdx] = useState(0);
   const [dayView, setDayView] = useState(null);
@@ -166,7 +171,7 @@ function Viewer({ product, manifest, dark }) {
   const [hover, setHover] = useState(null);
   /* runs from before 23 December 2026: their chances spoke of about 10 km */
   const old = !meansDay(run), F = useMemo(() => layerOf(product, layer, old), [product, layer, old]);
-  const area = areaOf(run.grid), days = product !== 'hyper' ? run.days || [] : [];
+  const days = product !== 'hyper' ? run.days || [] : [];
   const frame = run.frames[Math.min(idx, run.frames.length - 1)];
   const day = dayView ? days.find((d) => d.date === dayView) : null;
   const useDay = !!(day && day.fields.includes(layer));
@@ -220,6 +225,11 @@ function Viewer({ product, manifest, dark }) {
           {fields.filter((f) => !TOP_LAYERS[product].includes(f)).map((f) => <option key={f} value={f}>{layerOf(product, f, old).label}</option>)}
         </select>
         <span style={{ flex: 1 }} />
+        {places.length > 1 && (
+          <div className="vf-seg" role="radiogroup" aria-label="Area">
+            {places.map((a) => <button key={a} type="button" role="radio" aria-checked={area.id === a} className={area.id === a ? 'on' : ''} onClick={() => setWhere(a)}>{AREAS[a].name}</button>)}
+          </div>
+        )}
         <div className="vf-seg" role="radiogroup" aria-label="Style">
           {STYLES.map((s) => <button key={s.id} type="button" role="radio" aria-checked={style === s.id} title={s.note} className={style === s.id ? 'on' : ''} onClick={() => setStyle(s.id)}>{s.name}</button>)}
         </div>

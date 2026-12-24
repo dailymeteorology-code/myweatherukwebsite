@@ -70,6 +70,7 @@ import {
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
 } from '@/lib/ukvLocation';
 import { snowRiskLevel, cmText } from '@/lib/frostKey';
+import { inPct } from '@/lib/stormRisk';
 
 const REFRESH_MS = 5 * 60e3;                       // a new radar scan every 15 minutes: the next hour follows each one
 
@@ -342,7 +343,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
               )}
               {view === 'normal' && anyThunder && (
                 <span className="lw-h-ts" style={ts ? { color: ts.colour } : undefined}
-                  title={ts ? `${ts.word} thunderstorm risk: ${Math.round(h.nova.p)}% (TCM NOVA)` : undefined}>
+                  title={ts ? `${ts.word} thunderstorm risk: ${inPct(h.nova.p / 100)} (TCM NOVA)` : undefined}>
                   {ts ? <Zap size={11} strokeWidth={2.6} fill="currentColor" /> : ''}
                 </span>
               )}

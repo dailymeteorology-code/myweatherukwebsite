@@ -20,7 +20,7 @@ from nova.nest import Nest                   # noqa: E402
 
 UTC = timezone.utc
 INIT = datetime(2026, 12, 22, 9, tzinfo=UTC)
-FINE, WIDE = Grid.get('gb2km'), Grid.get('eu10km')
+FINE, WIDE = Grid.get('gb2km'), Grid.get('wide10km')
 
 
 def at(grid, a, lat, lon):

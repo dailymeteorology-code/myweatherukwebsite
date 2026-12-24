@@ -207,7 +207,7 @@ jobs:
       - if: steps.done.outputs.published != 'true'
         run: python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --assemble && python -m nova.cloud publish main
 
-  # ── TCM NOVA Europe (nova/europe/): the whole continent at 10 km ────────────
+  # ── TCM NOVA Europe (nova/europe/): Europe, the Atlantic beside it and North Africa at 10 km ──
   europe-chunk:
     needs: route
     if: needs.route.outputs.europe == 'true'
@@ -227,12 +227,12 @@ jobs:
           gh release download nova-static -R "$GITHUB_REPOSITORY" -D "$NOVA_CACHE" -p 'pseudoadiabat_*.npy' || true
       - uses: actions/cache@v4             # DWD's triangles -> the 10 km map
         with:
-          path: /tmp/nova/cache/dwd_*_eu10km_*.npz
-          key: nova-dwd-maps-eu10km-v1
+          path: /tmp/nova/cache/dwd_*_wide10km_*.npz
+          key: nova-dwd-maps-wide10km-v1
       - uses: actions/cache@v4             # its own compiled kernel, apart from the UK engine's
         with:
           path: /tmp/numba-europe
-          key: nova-europe-kernel-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/europe/ingredients.py', 'tools/tcm-nova/requirements.txt') }}
+          key: nova-europe-kernel-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/europe/ingredients.py', 'tools/tcm-nova/nova/europe/trees.py', 'tools/tcm-nova/requirements.txt') }}
       - name: Europe T+${{ matrix.leads }}
         run: bash tools/tcm-nova/again.sh 14m python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --leads "${{ matrix.leads }}" --chunk
       - uses: actions/upload-artifact@v4

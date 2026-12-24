@@ -151,7 +151,7 @@ test('Europe is a product of its own, with its maps, its days and its runs kept 
     const flags = await fetch(`${base}/runs/${id}/day/2026-12-22/ingredients`), chance = await fetch(`${base}/runs/${id}/day/2026-12-22/p_thunder`);
     assert.deepEqual([flags.headers.get('x-nova-dtype'), chance.headers.get('x-nova-dtype')], ['int8', 'float16']);
     assert.equal((await fetch(`${base.replace('europe', 'main')}/runs/${id}`)).status, 404);          // not one of the UK's
-    assert.equal(oldRuns('europe', Array.from({ length: 30 }, (_, d) => `europe-202612${String(d + 1).padStart(2, '0')}T0300Z`)).length, 2);   // a week of them
+    assert.equal(oldRuns('europe', Array.from({ length: 30 }, (_, d) => `europe-202612${String(d + 1).padStart(2, '0')}T0300Z`)).length, 14);  // four days of them
     const list = async () => (await (await fetch(`${base}/runs`)).json()).runs;
     const file = path.join(tmp, 'europe', id, 'manifest.json'), m = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.deepEqual((await list()).map((r) => [r.run_id, r.status, r.chance]), [[id, m.status, false]]);

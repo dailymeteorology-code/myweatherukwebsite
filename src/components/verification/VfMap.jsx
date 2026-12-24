@@ -58,9 +58,10 @@ const StrikeLayer = L.Layer.extend({
  * field     a field made ready to be drawn (lib/outlookPaint.js), or null
  * strikes   [[t, lat, lon], …] in time order
  * onHover   (lat, lon) | null, as the pointer moves
+ * fit       the bounds shown at first; other ones move the map (give the same array for the same area)
  */
 export default function VfMap({ dark, field = null, strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK }) {
-  const el = useRef(null), map = useRef(null), base = useRef([]), img = useRef(null), sl = useRef(null), hover = useRef(onHover);
+  const el = useRef(null), map = useRef(null), base = useRef([]), img = useRef(null), sl = useRef(null), hover = useRef(onHover), fitted = useRef(fit);
   hover.current = onHover;
   const [hint, setHint] = useState(false);
 
@@ -105,6 +106,9 @@ export default function VfMap({ dark, field = null, strikes = null, byTime = tru
       L.tileLayer(r, { pane: 'labels', maxZoom: 16 }).addTo(m),
     ];
   }, [dark, interactive]);
+
+  /* another area: the same map moves there */
+  useEffect(() => { if (fitted.current !== fit) { fitted.current = fit; map.current?.fitBounds(fit); } }, [fit]);
 
   useEffect(() => { showOn(img, map.current, field); }, [field, interactive]);
 

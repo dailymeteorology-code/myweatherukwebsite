@@ -18,7 +18,7 @@ UTC = timezone.utc
 
 
 # ── the winds, the humidity and the files both runs read ─────────────────────
-@pytest.mark.parametrize('name', ['gb2km', 'eu10km'])
+@pytest.mark.parametrize('name', ['gb2km', 'eu10km', 'wide10km'])
 def test_winds_are_turned_onto_the_map_the_right_way(name):
     from pyproj import Transformer
     from nova.config import GRIDS
@@ -173,6 +173,9 @@ def test_the_sun_and_the_usual_lightning_of_a_place():
     assert july[at(46.0, 11.5)] > 5 * january[at(46.0, 11.5)]                        # the Alps in summer
     assert january[at(39.0, 19.5)] > january[at(52.0, 20.0)] * 3                     # the Ionian Sea in winter, not Poland
     assert july[at(46.0, 11.5)] > 3 * july[at(62.0, -25.0)]
+    august = S.usual(datetime(2026, 8, 15), '_freq')
+    assert august[at(14.0, 0.0)] > 10 * max(january[at(14.0, 0.0)], .002)            # the rains of the Sahel
+    assert np.isfinite(january).all()                                                # out over the Atlantic too
 
 
 def test_the_ground_is_where_it_should_be():
@@ -182,18 +185,137 @@ def test_the_ground_is_where_it_should_be():
     assert g['h'][at(46.5, 9.5)] > 1200 and g['h'][at(52.3, 5.0)] < 60 and g['h'][at(40.3, -3.7)] > 450
     assert g['land'][at(48.5, 10.0)] > 0.95 and g['land'][at(56.0, 3.0)] < 0.05
     assert g['coast'][at(50.0, 20.0)] > 300 and g['coast'][at(58.0, -20.0)] < -300   # km, minus at sea
+    assert g['h'][at(31.06, -7.9)] > 1500 and g['land'][at(25.0, 10.0)] > 0.95 and g['land'][at(38.0, -35.0)] < 0.05      # the High Atlas, the Sahara, the Atlantic
+    assert all(np.isfinite(g[k]).all() for k in ('h', 'rough', 'land', 'coast', 'rel', 'gx', 'gy'))
+
+
+def test_the_new_map_holds_the_first_one_cell_for_cell():
+    from nova.grid import Grid
+    old, new = Grid.get('eu10km'), Grid.get('wide10km')
+    assert np.allclose(new.lonlat[1][220:640, 170:680], old.lonlat[1]) and np.allclose(new.lonlat[0][220:640, 170:680], old.lonlat[0])
+
+
+def test_each_area_of_the_map_has_its_own_highest_values(tmp_path, monkeypatch):
+    from nova import store
+    from nova.europe import areas as AR
+    from nova.grid import Grid
+    monkeypatch.setattr(store, 'DATA', tmp_path)
+    where = AR.masks('wide10km')
+    lon, lat = Grid.get('wide10km').lonlat
+    assert set(where) == {'europe', 'nafrica'} and AR.masks('gb2km') == {}
+    for name, la, lo, at in (('europe', 60, 10, True), ('europe', 33, 10, False), ('nafrica', 20, 10, True), ('nafrica', 45, 10, False), ('nafrica', 25, -35, False), ('europe', 45, -35, True),
+                             ('europe', 36, 0, True), ('nafrica', 36, 0, True)):
+        i = np.unravel_index(np.argmin((lat - la) ** 2 + (lon - lo) ** 2), lat.shape)
+        assert where[name][i] == at, (name, la, lo)
+    storm = np.where(lat < 20, 3000, np.where(lat > 50, 900, 100)).astype(np.float32)
+    storm[lat > 70] = np.nan
+    w = store.RunWriter('europe', datetime(2026, 12, 22, 9, tzinfo=UTC), {})
+    w.areas = where
+    w.frame(0, 'now', {'mu_cape': storm, 'lifted_index': -storm / 100, 'ingredients': (storm > 500).astype(np.int8), 'lpi': np.full(lat.shape, np.nan, np.float32)}, {'models': {}})
+    f = w.manifest['frames'][0]
+    assert f['stats']['mu_cape']['max'] == 3000 and f['areas'] == {
+        'europe': {'mu_cape': 900.0, 'lifted_index': -9.0, 'ingredients': 1.0, 'lpi': None}, 'nafrica': {'mu_cape': 3000.0, 'lifted_index': -30.0, 'ingredients': 1.0, 'lpi': None}}
+    w.abandon('only a test')
 
 
 # ── the ensembles, the four ingredients, the calibration ─────────────────────
+def numbers(ny=6, nx=7, seed=0):
+    """Maps of the index's inputs, somewhere among those it learned from."""
+    from nova.europe import index as IX
+    s, r = IX.learned(), np.random.default_rng(seed)
+    z = np.clip(r.normal(0, 1, (len(IX.NAMES), ny, nx)), -2.5, 2.5) * s['std'][:, None, None] + s['mean'][:, None, None]
+    back = lambda a, n: np.square(np.clip(a, 0, None)) if n in IX.SQRT else np.clip(np.exp(a) - .02, 0, None) if n in IX.LOG else -np.square(np.clip(a, None, 0)) if n in IX.NEG else a      # noqa: E731
+    return np.stack([back(a, n) for a, n in zip(z, IX.NAMES)]).astype(np.float32)
+
+
+def test_the_trees_and_the_networks_say_what_they_learned():
+    """The quick way (trees.py) against the plain one."""
+    from nova.europe import index as IX
+    s, X = IX.learned(), numbers()
+    x = X.reshape(len(X), -1)
+    want = np.full(x.shape[1], s['base'])
+    for f, c, v in zip(s['F'], s['C'], s['V']):
+        m = np.zeros(x.shape[1], int)
+        for d in range(6):
+            k = (1 << d) - 1 + m
+            m = 2 * m + (x[f[k], np.arange(x.shape[1])] > c[k])
+        want += v[m]
+    Z = IX.even(x)
+    nets = [np.tanh(Z.T @ n['W'] + n['b']) @ n['v'] + n['c'] for n in s['nets']]
+    assert np.abs(Z).max() < 12 and np.allclose(IX.logit(X).ravel(), (2 * want + nets[0] + nets[1]) / 4, atol=2e-3)
+    X[:, 2, 3] = np.nan                                                              # a column no model has stays empty, and touches no other
+    got = IX.logit(X)
+    assert np.isnan(got[2, 3]) and np.isfinite(got).sum() == got.size - 1
+
+
 def test_an_ensembles_chance_is_the_mean_of_its_members():
-    from nova.europe import storm as S
-    L = np.stack([np.full((4, 5), -6 + 1.5 * k, np.float32) for k in range(len(S.RATES))])
-    rain = np.stack([np.full((4, 5), r, np.float32) for r in (0.0, S.RATES[3], S.RATES[-1], 50.0)])
-    want = np.mean([S.sig(-6.0), S.sig(-6 + 4.5), S.sig(L[-1][0, 0]), S.sig(L[-1][0, 0])])
-    assert np.allclose(S.of_members(L, rain), want, atol=1e-4)
+    from nova.europe import index as IX
+    X, sig = numbers(), lambda z: 1 / (1 + np.exp(-z))                                # noqa: E731
+    i = [IX.NAMES.index(n) for n in IX.RAIN]
+    n = IX.learned()['nets'][1]
+    rain = np.random.default_rng(3).gamma(.4, 2.0, (5, len(i), X[0].size)).astype(np.float32)
+    rain[1] = 0
+    each = []
+    for r in rain:
+        Y = X.reshape(len(X), -1).copy()
+        Y[i] = r
+        each.append(sig(np.tanh(IX.even(Y).T @ n['W'] + n['b']) @ n['v'] + n['c']))
+    m = IX.Members(X)
+    assert np.allclose(m.chance([rain[:2], rain[2:]]).ravel(), np.mean(each, 0), atol=3e-4)
     gap = rain.copy()
-    gap[1] = np.nan                                                                  # a member with no map is left out, not counted as dry
-    assert np.allclose(S.of_members(L, gap), np.mean([S.sig(-6.0), S.sig(L[-1][0, 0]), S.sig(L[-1][0, 0])]), atol=1e-4)
+    gap[3] = np.nan                                                                  # a member with no map is left out, not counted as dry
+    assert np.allclose(m.chance([gap]).ravel(), np.mean([p for k, p in enumerate(each) if k != 3], 0), atol=3e-4)
+
+
+def test_what_lies_round_about_is_read_from_half_degree_cells():
+    from nova.europe import ingredients as I
+    from nova.europe import storm as S
+    g = S.ground()
+    X = np.zeros((len(I.NAMES),) + g['lat'].shape, np.float32)
+    X[I.NAMES.index('precip')] = 2.0
+    X[I.NAMES.index('mu_cape')] = 400.0
+    d = np.hypot((g['lat'] - 48) * 111, (g['lon'] - 10) * 111 * np.cos(np.radians(48)))
+    X[I.NAMES.index('cape_cold')] = np.where(d < 60, 900.0, 0.0)                      # one storm-ready patch in southern Germany
+    a = dict(zip(S.IX.AROUND, S.surroundings(X)))
+    assert np.allclose(a['rain3'], 2) and np.allclose(a['rain5'], 2) and np.allclose(a['rainx'], 2) and np.allclose(a['cape3'], 20)
+    mid, far = np.unravel_index(d.argmin(), d.shape), np.unravel_index(np.abs(d - 400).argmin(), d.shape)
+    assert a['coldx'][mid] == pytest.approx(30, abs=1) and 3 < a['cold3'][mid] < 25 and a['coldx'][far] == 0 == a['cold3'][far]
+    X[:, :, :300] = np.nan                                                            # where a model does not reach it counts for nothing, not as dry
+    assert np.nanmin(S.surroundings(X)[0]) == pytest.approx(2)
+
+
+def test_the_german_models_fade_out_before_their_edge():
+    from nova.europe import storm as S
+    g = S.ground()
+    at = lambda la, lo: np.unravel_index(np.argmin((g['lat'] - la) ** 2 + (g['lon'] - lo) ** 2), g['lat'].shape)      # noqa: E731
+    w = S.share('icon_eu', 28.0)
+    assert w[at(50, 10)] == 28 and w[at(20, 10)] == 0 == w[at(45, -30)] and 0 < w[at(30.8, 10)] < 28 and S.share('ifs', 26.0) == 26.0
+    a, b = np.ones_like(w), np.where(w > 0, 3.0, np.nan)
+    p = S.pooled({'ifs': a, 'icon_eu': b}, {'ifs': 26.0, 'icon_eu': w})
+    assert np.isfinite(p).all() and np.abs(np.diff(p, axis=0)).max() < .1             # no edge where it ends
+
+
+def test_icons_own_lightning_moves_the_chance_only_where_it_says_something_new():
+    from nova.europe import index as IX
+    from nova.europe import storm as S
+    c = IX.spec()['lpi']
+    p, usual = .2, float(np.exp(np.interp(np.log(.2 / .8), c['z'], c['x'])) - c['eps'])
+    P = np.full(S.ground()['lat'].shape, p, np.float32)
+    at = lambda lpi, h=12: S.flashing(P, np.full_like(P, lpi), h)                     # noqa: E731
+    mid = (400, 340)
+    assert at(usual)[mid] == pytest.approx(p, abs=.002) and at(20 * usual + 5)[mid] > p + .03 and at(0)[mid] < p - .02
+    assert at(20 * usual + 5, 96)[mid] < at(20 * usual + 5, 6)[mid]                   # it says less from day to day
+    assert (at(50.0)[S.ground()['_icon'] == 0] == np.float32(p)).all() and S.flashing(P, None, 12) is P
+
+
+def test_the_same_air_means_more_lightning_in_some_places_than_in_others():
+    from nova.europe import storm as S
+    step = S.here()
+    assert step.shape == S.ground()['lat'].shape and np.isfinite(step).all() and -2.5 < step.min() < 0 < step.max() < 2.5
+    p = S.calibrated(np.full(step.shape, -1., np.float32), 24, {'sunmax': np.full(step.shape, .5, np.float32)})
+    even = S.logit(p) - step
+    assert np.ptp(even) < 2e-3 and (p > 0).all() and (p < 1).all()                    # nothing but the place's step tells two places apart
+    assert max(np.abs(np.diff(step, axis=k)).max() for k in (0, 1)) < .25             # and it changes little from one cell to the next: no patches
 
 
 def test_models_are_pooled_only_where_they_reach():
@@ -218,7 +340,7 @@ def test_the_four_ingredients_are_counted_one_by_one():
 # ── a whole run ──────────────────────────────────────────────────────────────
 def field(run, *path):
     raw = zlib.decompress(run.joinpath(*path).read_bytes())
-    return np.frombuffer(raw, np.int8 if len(raw) == 420 * 510 else np.float16).reshape(420, 510)
+    return np.frombuffer(raw, np.int8 if len(raw) == 670 * 680 else np.float16).reshape(670, 680)
 
 
 def test_the_days_of_a_run_are_put_together(tmp_path, monkeypatch):
@@ -230,8 +352,9 @@ def test_the_days_of_a_run_are_put_together(tmp_path, monkeypatch):
     d = tmp_path / 'europe' / 'europe-20261222T0900Z.partial'
     (d / 'frames').mkdir(parents=True)
     w = store.RunWriter.__new__(store.RunWriter)
-    w.dir, w.manifest = d, {'frames': [], 'fields': {}}
-    one = np.ones((420, 510), np.float32)
+    from nova.europe import areas as AR
+    w.dir, w.manifest, w.areas = d, {'frames': [], 'fields': {}}, AR.masks('wide10km')
+    one = np.ones((670, 680), np.float32)
     for lead, p, rain, cin, bits in ((0, .1, 1.0, -5.0, 1), (3, .4, 2.0, -60.0, 7), (6, .2, 0.0, -20.0, 8), (9, .3, 4.0, -10.0, 3), (12, .05, 1.0, -1.0, 0), (15, .6, 1.0, 0.0, 15)):
         w.frame(lead * 60, (init + timedelta(hours=lead)).isoformat(),
                 {'p_thunder': one * p, 'precip': one * rain, 'ml_cin': one * cin, 'p_usual': one * .02, 'ingredients': (one * bits).astype(np.int8)}, {'models': {}, 'ensembles': {}})
@@ -252,6 +375,10 @@ def test_the_days_of_a_run_are_put_together(tmp_path, monkeypatch):
     # the ground is kept once, and every time points to it
     assert (out / 'frames' / '0' / 'ground_height.bin').exists() and not (out / 'frames' / '180' / 'ground_height.bin').exists()
     assert {f['env_lead'] for f in m['frames']} == {0} and 'ground_height' in m['fields'] and 'coast_km' in day['fields']
+    # each area of the map has its own values, of the times and of the days
+    assert m['frames'][1]['areas']['europe']['p_thunder'] == m['frames'][1]['areas']['nafrica']['p_thunder'] == pytest.approx(.4)
+    assert m['frames'][1]['areas']['europe']['p_initiation'] == pytest.approx(.3, abs=.001) and day['areas']['nafrica']['ml_cin'] == -60
+    assert day['areas']['europe']['p_thunder'] == pytest.approx(day['stats']['p_thunder']['max'], abs=.001) and day['areas']['europe']['precip_accum'] == pytest.approx(24, abs=.05)
     assert json.loads((tmp_path / 'europe' / 'latest.json').read_text())['run_id'] == 'europe-20261222T0900Z'
 
 

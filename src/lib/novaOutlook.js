@@ -21,6 +21,7 @@ import { anyTime, hoursOf, isChance, meansDay } from '@/lib/novaChance';
 import { airLead, fieldUrl, halves } from '@/lib/novaRuns';
 import { RISKS, RISK_DTYPE, fromByte, riskMap } from '@/lib/stormRisk';
 import { areaOf, fromBNG } from '@/lib/stormArea';
+import { EUROPE_PART, partOf } from '@/lib/novaAreas';
 
 export { fromBNG };
 
@@ -50,9 +51,11 @@ export async function novaRecentRuns(hours = 48, products = ['main', 'hyper']) {
     .sort((a, b) => Date.parse(b.init_utc) - Date.parse(a.init_utc));
 }
 
-/** One run's manifest (a Main Run's or a Hyper-Short run's), knowing its product. */
+/** One run's manifest (a Main Run's or a Hyper-Short run's), knowing its product. Of Europe's run only Europe's part of its map: `grid` is
+    that part's, and novaField cuts every map to it. */
 export async function novaRun(product, id) {
-  return { product, ...(await (await novaGet(`/api/nova/${product}/runs/${id}`)).json()) };
+  const m = { product, ...(await (await novaGet(`/api/nova/${product}/runs/${id}`)).json()) };
+  return product === 'europe' ? { ...m, ...partOf(m.grid, EUROPE_PART) } : m;
 }
 
 /** "Main Run 14Z Thu 23 Oct" / "Europe 15Z Thu 23 Oct" / "Hyper-Short 15:30Z Thu 23 Oct" */
@@ -65,17 +68,17 @@ export function runName(r) {
 
 const FIELDS = new Map();
 /** One field: a day summary ({ day }; `own`: of the day the run began in, only the hours it covers itself) or one frame ({ lead }),
-    decoded to Float32Array. */
+    decoded to Float32Array, on the run's `grid`. */
 export function novaField(m, { day = null, lead = null, own = false }, name) {
   const url = fieldUrl({ ...m, product: m.product || 'main' }, name, { day, lead, own });
   if (FIELDS.has(url)) return FIELDS.get(url);
   const p = (async () => {
     const r = await novaGet(url);
     const dtype = r.headers.get('X-Nova-Dtype');
-    const buf = await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
-    if (dtype === 'int8') return Float32Array.from(new Int8Array(buf));
-    if (dtype === RISK_DTYPE) return Float32Array.from(new Uint8Array(buf), fromByte);
-    const h = halves(), u = new Uint16Array(buf), out = new Float32Array(u.length);
+    const buf = await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(), cut = m.cut || ((a) => a);
+    if (dtype === 'int8') return Float32Array.from(cut(new Int8Array(buf)));
+    if (dtype === RISK_DTYPE) return Float32Array.from(cut(new Uint8Array(buf)), fromByte);
+    const h = halves(), u = cut(new Uint16Array(buf)), out = new Float32Array(u.length);
     for (let i = 0; i < u.length; i++) out[i] = h[u[i]];
     return out;
   })();

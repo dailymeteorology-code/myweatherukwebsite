@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { userFromRequest } from '../auth.js';
 import { riskFrom, sendRisk, withRisk } from '../novaRisk.js';
 import { NAMES_DAY_KM2 } from '../../src/lib/stormRisk.js';
+import { inArea } from '../../src/lib/novaAreas.js';
 import { createVerifier } from './verify.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,13 +112,14 @@ async function place(from, to) {
 }
 
 /** The run's manifest as the archive keeps it: only the kept fields, and where it came from. */
-function trimManifest(m, keep, stamp) {
+export function trimManifest(m, keep, stamp) {
+  const own = (x) => (x.areas ? { areas: Object.fromEntries(Object.entries(x.areas).map(([k, a]) => [k, pick(a, keep)])) } : null);        // each area's highest values (src/lib/novaAreas.js)
   return {
     ...m,
     ...(m.reel && !keep.includes('reel') ? { reel: undefined, seen: undefined } : {}),
     fields: pick(m.fields, keep),
-    frames: (m.frames || []).map((f) => ({ ...f, stats: pick(f.stats, keep) })),
-    days: (m.days || []).map((d) => ({ ...d, fields: (d.fields || []).filter((x) => keep.includes(x)), stats: pick(d.stats, keep) })),
+    frames: (m.frames || []).map((f) => ({ ...f, stats: pick(f.stats, keep), ...own(f) })),
+    days: (m.days || []).map((d) => ({ ...d, fields: (d.fields || []).filter((x) => keep.includes(x)), stats: pick(d.stats, keep), ...own(d) })),
     archive: { stamp, archived_utc: new Date().toISOString(), fields: keep },
   };
 }
@@ -173,7 +175,8 @@ const index = { main: new Map(), europe: new Map(), hyper: new Map() };
 const stamps = { main: new Map(), europe: new Map(), hyper: new Map() };
 let indexReady = Promise.resolve();
 
-function summarise(m) {
+function summarise(run) {
+  const m = inArea(run, 'europe');                 // of Europe's runs what they said for Europe, not for the Sahel
   const peak = (f) => Math.max(0, ...(m.frames || []).map((x) => x.stats?.[f]?.max ?? 0));
   return {
     run_id: m.run_id, product: m.product, status: m.status, engine_version: m.engine_version,

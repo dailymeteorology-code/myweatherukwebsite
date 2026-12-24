@@ -13,7 +13,8 @@
    The models: TCM NOVA (to start with), TCM Hyper-Short (the rain moves on the map, so its dock is a player: hyperView.jsx), MWUK
    FROST (the snow model, with a spot's ten days and snow by place) and TCM V3. Each is one small download (lib/tcmApp.js,
    components/frost), keeps every map it has read, and has an address of its own (/TCMNova, /TCMHyper, /TCMFrost, /TCMOutlooks).
-   A model made for more than one area (AREA_MODELS) has them in the sheet; each is a run of its own on its own map. The maps
+   A model made for more than one area (AREAS_OF) has them in the sheet: the UK and Ireland a run of its own on its own map,
+   Europe another, which is looked at as North Africa too (lib/novaAreas.js). The maps
    are drawn on the graphics card in one of three styles, as fine zoomed in as out (outlookLayer.js).
 
    Any of a model's runs can be picked (runList.jsx). The day, the hour and the map on show stay as they are when the run, the
@@ -52,8 +53,9 @@ import { isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
 import { V3_HAZARDS, NOVA_HAZARDS, listV3, loadV3, loadNova, newerNova, chancesOf, novaField, novaAt, readAhead } from '@/lib/tcmApp';
 import { STYLES, peakOf, ready, styleOf } from '@/lib/outlookPaint';
 import { V3_LOOK, lookOfChance } from '@/lib/stormLooks';
-import { RISKS, levelOfChances, levelOfRisk } from '@/lib/stormRisk';
-import { AREAS } from '@/lib/stormArea';
+import { RISKS, inPct, levelOfChances, levelOfRisk } from '@/lib/stormRisk';
+import { AREAS, SNOW_AREAS, STORM_AREAS } from '@/lib/stormArea';
+import { inArea, reachesArea, within } from '@/lib/novaAreas';
 import './tcm-screen.css';
 import '@/components/app/liquid-glass.css';
 
@@ -63,8 +65,8 @@ const BASEMAP = {
   light: [`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, `${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`],
 };
 const VIEWS = { uk: [[49.9, -10.6], [59.0, 2.0]] };                            // the others: their own (lib/stormArea.js)
-/* the models with a run for more areas than the UK and Ireland */
-const AREA_MODELS = ['nova', 'frost'];
+/* the models with a run for more areas than the UK and Ireland, and which */
+const AREAS_OF = { nova: STORM_AREAS, frost: SNOW_AREAS };
 const TZ = 'Europe/London';
 const ukToday = (at = Date.now()) => new Date(at).toLocaleDateString('en-CA', { timeZone: TZ });
 /* 'Today' or the weekday, by the UK's calendar (a run's first day can be yesterday) */
@@ -84,7 +86,7 @@ const needsAccount = (id) => (id === 'nova' ? apiNeedsAccount('/api/nova/main/la
 /* keep the last `n` of what a Map holds: maps of run after run add up */
 const trim = (map, n) => { for (const [k] of [...map].slice(0, Math.max(0, map.size - n))) map.delete(k); };
 /* a chance in whole per cent; under one, said so */
-const pct = (v) => (v > 0 && v < 0.005 ? 'under 1%' : `${Math.round(v * 100)}%`);
+const pct = (v) => (v > 0 && v < 0.005 ? 'under 1%' : inPct(v));
 
 const PREF = 'mwuk_tcm_app';
 /* what was looked at last. Until 23 December 2026 the first map was the chance of lightning, in the risk's colours: whoever had
@@ -153,8 +155,9 @@ export default function TCMScreen() {
   /* the area: the one the address asks for (?area=europe), or the one last looked at */
   const [area, setArea] = useState(() => { const a = new URLSearchParams(search).get('area'); return AREAS[a] ? a : AREAS[pref.area] ? pref.area : 'uk'; });
   useEffect(() => { const a = new URLSearchParams(search).get('area'); if (AREAS[a]) setArea(a); }, [search, visit]);
-  const areaNow = AREA_MODELS.includes(engine) ? area : 'uk';
-  const product = areaNow === 'europe' ? 'europe' : 'main';
+  /* (North Africa has no snow model: Europe's then) */
+  const areaNow = !AREAS_OF[engine] ? 'uk' : AREAS_OF[engine].includes(AREAS[area]) ? area : 'europe';
+  const product = AREAS[areaNow].product;
   const [v3Hazard, setV3Hazard] = useState(pref.v3Hazard || 'thunderstorm');
   const [novaPick, setNovaHazard] = useState(pref.novaHazard || 'risk');
   const [snowPick, setSnowLayer] = useState(SNOW_LAYERS[pref.snowLayer] ? pref.snowLayer : 'risk');
@@ -172,12 +175,14 @@ export default function TCMScreen() {
   const [picked, setPicked] = useState({});
   const [v3s, setV3s] = useState({});                    // TCM V3's runs read so far, by key ('latest': the newest)
   const v3 = v3s[picked.v3 || 'latest'] || null;
-  const [novas, setNovas] = useState({});                // TCM NOVA's newest runs: { main, europe }
+  const [novas, setNovas] = useState({});                // TCM NOVA's newest runs: { main, europe } (Europe's has North Africa in it)
   const [olds, setOlds] = useState({});                  // and the earlier ones opened, by id: the manifest, or { error }
   const askedId = picked.nova ? idAt(product, picked.nova) : null, oldId = askedId && picked.nova !== timeOf(novas[product]?.run_id) && !olds[askedId]?.error ? askedId : null;
   const lastNova = useRef(null);                         // while an earlier run is being read, the one on show stays
-  const nova = (oldId ? olds[oldId] || (lastNova.current?.product === product ? lastNova.current : null) : novas[product]) || null;
-  lastNova.current = nova;
+  const novaRun = (oldId ? olds[oldId] || (lastNova.current?.product === product ? lastNova.current : null) : novas[product]) || null;
+  lastNova.current = novaRun;
+  /* and as the area on show sees it: its own highest values and levels (lib/novaAreas.js) */
+  const nova = inArea(novaRun, areaNow);
   /* the maps this run has: hail of any size is only made from October to April, supercells only for Europe */
   const novaChoices = useMemo(() => NOVA_HAZARDS.filter((h) => !nova?.fields || h.id in nova.fields), [nova]);
   const novaHazard = novaChoices.some((h) => h.id === novaPick) ? novaPick : novaChoices[0]?.id || 'risk';
@@ -371,7 +376,7 @@ export default function TCMScreen() {
   /* the map: read, made ready to be drawn (lib/outlookPaint.js) and kept, so going back to one is instant. `what`: the run and
      the layer, less the time and the style; while another time or style of the same is on its way, the one on show stays */
   const made = useRef(new Map()), last = useRef(''), scrub = useRef(null);
-  const what = !day ? null : engine === 'v3' ? (v3 ? `v3|${v3.run}|${v3Hazard}` : null) : engine === 'frost' ? `frost|${snowKey}|${snowLayer}` : nova ? `nova|${runKey(nova)}|${novaHazard}` : null;
+  const what = !day ? null : engine === 'v3' ? (v3 ? `v3|${v3.run}|${v3Hazard}` : null) : engine === 'frost' ? `frost|${snowKey}|${snowLayer}` : nova ? `nova|${areaNow}|${runKey(nova)}|${novaHazard}` : null;
   const whatDrawn = engine === 'frost' ? (isDark ? 'dark' : 'light') : '';
   const picKey = what && `${what}|${day.date}|${leadNow ?? 'day'}|${style}|${whatDrawn}`;
   useEffect(() => {
@@ -400,11 +405,11 @@ export default function TCMScreen() {
           if (!alive) return;
           /* how far ahead this map is (a whole day: the middle of it): the later days are drawn smoother */
           const leadH = (leadNow == null ? day.lead.reduce((p, q) => p + q, 0) / Math.max(1, day.lead.length) : leadNow) / 60;
-          x = { raw, grid: nova.grid, max: peakOf(raw, nova.grid), field: ready(raw, nova.grid, lookOfChance(novaHazard), { style, leadH }) };
+          x = { raw, grid: nova.grid, max: peakOf(raw, nova.grid, false, within(nova.grid, areaNow)), field: ready(raw, nova.grid, lookOfChance(novaHazard), { style, leadH }) };
         }
         if (!alive) return;
         made.current.set(picKey, x);
-        trim(made.current, engine === 'frost' ? 10 : 30);
+        trim(made.current, engine === 'frost' ? 10 : Math.min(30, Math.floor(60e6 / (8 * x.grid.nx * x.grid.ny))));                // Europe's are larger
         show(x); ahead();
         setErr((e) => (e[engine] ? { ...e, [engine]: null } : e));
       } catch (e) {
@@ -514,15 +519,15 @@ export default function TCMScreen() {
   }, [probe, answered, !!answer?.bars]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── in words ── */
-  const model = MODELS.find((m) => m.id === engine), manyAreas = AREA_MODELS.includes(engine);
+  const model = MODELS.find((m) => m.id === engine), itsAreas = AREAS_OF[engine];
   const [maps, map, setMap] = { v3: [V3_HAZARDS, v3Hazard, setV3Hazard], nova: [novaChoices, novaHazard, setNovaHazard], hyper: [hyperChoices, hyperShown, setHyperLayer], frost: [snowGroups.flatMap(([, l]) => l), snowLayer, setSnowLayer] }[engine];
   const mapName = maps.find((h) => h.id === map)?.name || '';
   const mapButton = (h) => <button key={h.id} type="button" role="radio" aria-checked={h.id === map} className={`tc-map-pick${h.id === map ? ' is-on' : ''}`} onClick={() => { setMap(h.id); closeAll(); }}><span>{h.name}</span>{h.id === map && <Check aria-hidden="true" />}</button>;
   const whenText = isHyper ? (hyperAt ? `${hyperAt.day} ${hyperAt.time}` : '') : !day ? '' : `${dayLong(day.date)}${engine === 'v3' ? '' : leadNow == null ? ', all day' : `, ${hours.find((h) => h.lead === leadNow)?.text || ''}`}`;
-  const modelName = `${model.name}${areaNow === 'europe' ? ' Europe' : ''}`;
+  const modelName = `${model.name}${areaNow === 'uk' ? '' : ` ${AREAS[areaNow].name}`}`;
   /* the run on show: the last one made, unless an earlier one is picked */
   const runAt = isHyper ? hyper.run?.init_utc : engine === 'v3' ? v3?.run : engine === 'frost' ? snowRun?.run : nova?.init_utc;
-  const past = engine === 'nova' ? !!oldId && !!nova && nova === olds[oldId] : engine === 'frost' ? snowOld : !!picked[engine];
+  const past = engine === 'nova' ? !!oldId && !!novaRun && novaRun === olds[oldId] : engine === 'frost' ? snowOld : !!picked[engine];
   const runWords = !runAt ? '' : Date.now() - Date.parse(runAt) < 864e5 ? `${hourOf(runAt)} run` : `Run of ${runWhen(runAt)}`;
   const error = isHyper ? hyper.error || hyperMap.error || (hyper.run && !hyperMap.map && hyperShown === 'rain' && 'This browser cannot draw the moving map') : engine === 'frost' ? (frostLocked && !authLoading ? 'locked' : err.frost || (!snowRun && (snow.error || (snow.runs && 'The first MWUK FROST run is on its way')))) : err[engine];
   const loading = !error && (isHyper ? !hyper.run : engine === 'v3' ? !v3 : engine === 'frost' ? !snowRun : !nova);
@@ -617,7 +622,7 @@ export default function TCMScreen() {
       <div className="tc-top">
         <button type="button" className="tc-cap lq" onClick={() => setChoosing(true)} aria-haspopup="dialog" aria-expanded={choosing} title="What to show">
           <span className="tc-cap-words">
-            <span><b>{model.name}</b>{manyAreas && <em>{AREAS[areaNow].name}</em>}</span>
+            <span><b>{model.name}</b>{itsAreas && <em>{AREAS[areaNow].name}</em>}</span>
             <small><span>{mapName}</span>{runWords && !past && <><i aria-hidden="true">·</i><span>{runWords}</span></>}</small>
           </span>
           <ChevronDown aria-hidden="true" />
@@ -636,6 +641,9 @@ export default function TCMScreen() {
       {/* the run picked was not made for this area too: a passing word, and its latest on show */}
       {engine === 'nova' && nova && olds[askedId]?.error && (
         <div key={askedId} className="tc-note lq is-passing" role="status">{`There is no run for ${AREAS[areaNow].name} from ${runWhen(picked.nova)}. This is its latest.`}</div>
+      )}
+      {engine === 'nova' && nova && !reachesArea(nova.grid, areaNow) && (
+        <div key={`${nova.run_id}|${areaNow}`} className="tc-note lq is-passing" role="status">This run’s map ends at the Mediterranean coast. Newer runs reach all of North Africa.</div>
       )}
       {past && runOld && (
         <div key={nova.run_id} className="tc-note lq is-passing" role="status">Made before 23 December 2026: its chances read lower than those of newer runs.</div>
@@ -725,7 +733,7 @@ export default function TCMScreen() {
               {MODELS.map((m) => <button key={m.id} type="button" role="radio" aria-checked={engine === m.id} className={`tc-tile${engine === m.id ? ' is-on' : ''}`} onClick={() => pickModel(m)}><b>{m.name}</b><small>{m.what}</small></button>)}
             </div>
           </Group>
-          {manyAreas && <Group name="Area"><Pick label="Area" items={Object.values(AREAS)} value={areaNow} onPick={(a) => { setArea(a); closeAll(); }} /></Group>}
+          {itsAreas && <Group name="Area"><Pick label="Area" items={itsAreas} value={areaNow} onPick={(a) => { setArea(a); closeAll(); }} /></Group>}
           <Group name="Map">
             <div className="tc-maps" role="radiogroup" aria-label="Map">
               {(engine === 'frost' ? snowGroups[0]?.[1] || [] : maps).map(mapButton)}
@@ -763,8 +771,10 @@ export default function TCMScreen() {
               {engine === 'frost' && <Row icon={MapPin} name="Snow by place" onClick={() => openSheet('places')} />}
               {(isHyper || engine === 'frost') && <Row icon={Info} name="How it works" onClick={() => openSheet(isHyper ? 'hyper' : 'how')} />}
               <Row icon={saving ? Loader2 : Download} name="Save this map" onClick={() => { closeAll(); saveMap(); }} disabled={!canSave} />
-              <Row icon={engine === 'frost' ? CloudSnow : CloudLightning} name={engine === 'frost' ? 'Snow Outlook' : 'Thunderstorm Outlook'} note="Our forecast for the next three days"
-                onClick={() => leaveTo(`/${engine === 'frost' ? 'SnowOutlook' : 'TCMOutlook'}${areaNow === 'europe' ? '?area=europe' : ''}`)} />
+              {areaNow !== 'nafrica' && (
+                <Row icon={engine === 'frost' ? CloudSnow : CloudLightning} name={engine === 'frost' ? 'Snow Outlook' : 'Thunderstorm Outlook'} note="Our forecast for the next three days"
+                  onClick={() => leaveTo(`/${engine === 'frost' ? 'SnowOutlook' : 'TCMOutlook'}${areaNow === 'europe' ? '?area=europe' : ''}`)} />
+              )}
             </div>
           </Group>
         </Choices>

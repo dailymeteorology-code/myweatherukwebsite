@@ -11,11 +11,13 @@
  * happening, not to show the whole of Europe"): there is thunder somewhere in Europe on almost every day, so a graphic needs an event: a
  * Marginal or higher risk over `event` of land (about the size of Wales). It shows the part of the map that event is in (`frame`), and its
  * level, its times, its hazards and its words are those of that part; a risk elsewhere is named in one sentence. Its areas are drawn as
- * broadly on the graphic as the UK's are.
+ * broadly on the graphic as the UK's are. The storm model's own map reaches from the Sahel to the Arctic since the end of December 2026:
+ * the outlook looks at Europe's `part` of it, or a storm over Chad would be the event of the day.
  */
 import { BROAD } from './shapes.js';
 import { regionsIn, townNear, ukGeo } from './ukPlaces.js';
 import { countriesIn, euGeo, frameOf, landsUnder, placeNear } from './euPlaces.js';
+import { EUROPE_PART } from '../../src/lib/novaAreas.js';
 
 export const MAPS = {
   uk: {
@@ -29,6 +31,7 @@ export const MAPS = {
   europe: {
     id: 'europe', product: 'europe', geo: euGeo, named: countriesIn, near: placeNear,
     broad: { close: 60, grow: 25, thin: 55, widen: 22, round: 50, inside: 20, least: [9000, 5000, 4000, 4000, 4000, 4000], hole: 45000, gap: 32 },
+    part: EUROPE_PART,
     from: 0.15, km2: 5000, level: 2, event: 20000, sea: [200, 350], coast: 60, shore: 30, peak: 1000, soft: [1, 1], block: 1,
     frame: frameOf, lands: landsUnder,
   },

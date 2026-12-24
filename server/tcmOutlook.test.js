@@ -14,6 +14,7 @@ import { toETRS } from '../src/lib/stormArea.js';
 
 const GRID = { name: 'gb2km', x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 };
 const EUROPE = { name: 'eu10km', crs: 'EPSG:3035', x0: 2400000, y0: 1300000, dx_m: 10000, nx: 510, ny: 420 };
+const WIDE = { name: 'wide10km', crs: 'EPSG:3035', x0: 700000, y0: -900000, dx_m: 10000, nx: 680, ny: 670 };          // the storm model's since the end of December 2026
 const ID = 'main-20261222T1500Z', DAY = '2026-12-23', INIT = '2026-12-22T15:00:00+00:00';
 const at = (hhmm) => new Date(`2026-12-22T${hhmm}:00Z`);
 /** A float16 map: the value `value(easting, northing)` gives each cell (km). */
@@ -28,9 +29,9 @@ const storms = (p, e, n, r) => field((x, y) => (Math.hypot(x - e, y - n) < r ? p
 
 /** A published run with one whole day in it, and the outlook that reads it. `day`: that day's maps by name (or its chance of
     thunderstorms alone); `frame` (hours ahead): the chance at that time; `region`: uk (the Main Run) or europe. */
-function world({ day = QUIET, frame = () => QUIET, chance = { km: 40, day: { thunder: { a: -0.18, b: 1.087 } } }, region = 'uk' } = {}) {
+function world({ day = QUIET, frame = () => QUIET, chance = { km: 40, day: { thunder: { a: -0.18, b: 1.087 } } }, region = 'uk', grid = region === 'uk' ? GRID : EUROPE } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'outlook-')), novaData = path.join(tmp, 'data'), dir = path.join(tmp, 'outlook'), product = region === 'uk' ? 'main' : region;
-  const run = ID.replace('main', product), grid = region === 'uk' ? GRID : EUROPE;
+  const run = ID.replace('main', product);
   const rd = path.join(novaData, product, run), leads = [9, 12, 15, 18, 21, 24, 27, 30].map((h) => h * 60);
   const put = (f, b) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); };
   const publish = (hhmm) => put(path.join(rd, 'manifest.json'), JSON.stringify({
@@ -135,7 +136,8 @@ test('a certain day is never said to be certain', () => {
 /* ── Europe ── */
 const NONE = field(() => 0, EUROPE), spot = (lat, lon) => toETRS(lat, lon).map((v) => v / 1000), MILAN = spot(45.46, 9.19);
 /** The highest of several rounds: [chance, km across, [lat, lon]]. */
-const rounds = (...list) => { const L = list.map(([p, r, q]) => [p, r, spot(...q)]); return field((x, y) => Math.max(0, ...L.map(([p, r, [a, b]]) => (Math.hypot(x - a, y - b) < r ? p : 0))), EUROPE); };
+const roundsOn = (G, ...list) => { const L = list.map(([p, r, q]) => [p, r, spot(...q)]); return field((x, y) => Math.max(0, ...L.map(([p, r, [a, b]]) => (Math.hypot(x - a, y - b) < r ? p : 0))), G); };
+const rounds = (...list) => roundsOn(EUROPE, ...list);
 const inBox = ([w, s, e, n], lat, lon) => lon > w && lon < e && lat > s && lat < n;
 
 test('Europe\'s outlook shows the part of the map the event is in, and says what else there is', async () => {
@@ -155,6 +157,14 @@ test('Europe\'s outlook shows the part of the map the event is in, and says what
   assert.deepEqual(d.stamps.filter((s) => s.level).map((s) => `${s.label} ${s.level}`), ['15 SLGT']);
   assert.ok(Math.hypot(...spot(d.near.lat, d.near.lon).map((v, k) => v - MILAN[k])) < 270, d.near.name);
   assert.equal(w.o.latest(at('15:20')).from_km2, 20000);
+});
+
+test('it looks only at Europe on the model\'s wide map: storms over Chad change nothing', async () => {
+  const event = [[0.85, 260, [45.46, 9.19]], [0.5, 180, [49.5, 31]]], one = rounds(...event), all = roundsOn(WIDE, ...event, [0.99, 700, [14.5, 18]], [0.99, 400, [22, 0]]), none = field(() => 0, WIDE);
+  const a = world({ region: 'europe', day: one, frame: (h) => (h === 24 ? one : NONE) }), b = world({ region: 'europe', grid: WIDE, day: all, frame: (h) => (h === 24 ? all : none) });
+  for (const w of [a, b]) { w.publish('15:09'); assert.equal((await w.o.check(at('15:16'))).made, 1); }
+  assert.equal(a.issue().level, 'SLGT');
+  assert.deepEqual(b.issue(), a.issue());
 });
 
 test('a small area far to the east does not win over a wide one nearer home; a small one alone is no event', async () => {

@@ -36,12 +36,15 @@ TZ = 'Europe/London'
 # Britain AND Ireland (x from -230 km reaches Dunmore Head, -180 km) incl. Scilly, Shetland
 # and the surrounding sea (cells over sea are kept: storms form there too). Grid names are
 # unchanged so URLs stay stable; the terrain version records the extent.
-# Europe (europe/, 22 Dec 2026) is on the EU's own equal-area map, EPSG:3035: Iceland to the
-# Caucasus, Cyprus to the North Cape, at 10 km -- as fine as the finest model that covers it all.
+# Europe (europe/, 22 Dec 2026) is on the EU's own equal-area map, EPSG:3035, at 10 km -- as fine as
+# the finest model that covers most of it. Since 24 Dec 2026 it reaches from the middle of the Atlantic
+# to the Urals and from Svalbard to the Sahel (wide10km): the first map (eu10km: Iceland to the Caucasus,
+# Cyprus to the North Cape) is its columns 170 to 679, rows 220 to 639. The snow model still uses eu10km.
 GRIDS = {
     'gb2km':   {'crs': 'EPSG:27700', 'x0': -230000.0, 'y0': 0.0, 'dx': 2000.0, 'nx': 465, 'ny': 625},
     'gb1p5km': {'crs': 'EPSG:27700', 'x0': -230000.0, 'y0': 0.0, 'dx': 1500.0, 'nx': 620, 'ny': 834},
     'eu10km':  {'crs': 'EPSG:3035', 'x0': 2400000.0, 'y0': 1300000.0, 'dx': 10000.0, 'nx': 510, 'ny': 420},
+    'wide10km': {'crs': 'EPSG:3035', 'x0': 700000.0, 'y0': -900000.0, 'dx': 10000.0, 'nx': 680, 'ny': 670},
 }
 
 # ── products ─────────────────────────────────────────────────────────────────

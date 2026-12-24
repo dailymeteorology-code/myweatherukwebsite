@@ -1,6 +1,7 @@
 /* The areas the storm and snow models are made for, and how a place on the earth lands on each one's map (22 Dec 2026,
    the user: "fully expand TCM NOVA across the whole of Europe"). The UK and Ireland are on the British National Grid,
-   Europe on ETRS89 / LAEA Europe (EPSG:3035); a run's manifest says which of them its maps are on. */
+   Europe on ETRS89 / LAEA Europe (EPSG:3035); a run's manifest says which of them its maps are on. North Africa is the
+   southern part of the storm model's map of Europe (24 Dec 2026; lib/novaAreas.js). */
 const D = Math.PI / 180;
 
 /* WGS84 lat/lon -> British National Grid (transverse Mercator on Airy 1830, no datum shift: ~100 m off, far below
@@ -65,13 +66,18 @@ export function fromETRS(x, y) {
   return [lat / D, 10 + Math.atan2(X * sc, r * cb * cc - Y * sb * sc) / D];
 }
 
-/* project: (lat, lon) -> [x, y] in metres on the area's map; back: the other way round; box: what a picture of the area covers, [[south, west], [north,
-   east]]; view: what a map opens on; frame: what a saved picture shows; wide: a picture's width in pixels; rim: metres over
-   which a field fades out at the edge of its map; strikes: the lightning archive's name for the area */
+/* product: the storm model's runs that hold it; project: (lat, lon) -> [x, y] in metres on the area's map; back: the other way round; box: what a
+   picture of the area covers, [[south, west], [north, east]]; view: what a map opens on; frame: what a saved picture shows; wide: a picture's
+   width in pixels; rim: metres over which a field fades out at the edge of its map; strikes: the lightning archive's name for the area;
+   holds: (lat, lon) -> whether a place on that map counts as the area's (the same limits as in tools/tcm-nova/nova/europe/areas.py) */
 export const AREAS = {
-  uk: { id: 'uk', name: 'UK & Ireland', project: toBNG, back: fromBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
-  europe: { id: 'europe', name: 'Europe', project: toETRS, back: fromETRS, box: [[33.6, -26], [71.8, 46]], view: [[34.2, -11], [66.5, 33]], frame: [[35, -12], [67, 34]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'europe' },
+  uk: { id: 'uk', product: 'main', name: 'UK & Ireland', holds: () => true, project: toBNG, back: fromBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
+  europe: { id: 'europe', product: 'europe', name: 'Europe', holds: (lat) => lat >= 34, project: toETRS, back: fromETRS, box: [[34, -45], [74.5, 60]], view: [[34.2, -11], [66.5, 33]], frame: [[35, -12], [67, 34]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'northern' },
+  nafrica: { id: 'nafrica', product: 'europe', name: 'North Africa', holds: (lat, lon) => lat <= 37.6 && lon >= -26 && lon <= 40, project: toETRS, back: fromETRS,
+    box: [[13, -26], [37.6, 40]], view: [[14.5, -18.5], [38, 37.5]], frame: [[13.5, -19], [38, 38]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'nafrica' },
 };
+/** The areas there is a storm model for, and those there is a snow model for. */
+export const STORM_AREAS = [AREAS.uk, AREAS.europe, AREAS.nafrica], SNOW_AREAS = [AREAS.uk, AREAS.europe];
 /** Where a grid's map is. One that is on neither of those projections brings its own `area` along (TCM V3's half degrees, MWUK FROST's 2 km). */
 export const areaOf = (grid) => grid?.area || (grid?.crs === 'EPSG:3035' ? AREAS.europe : AREAS.uk);
 /** The projection a run's grid is on. */

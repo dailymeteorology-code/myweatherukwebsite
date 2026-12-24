@@ -23,7 +23,7 @@ from nova.grid import Grid                   # noqa: E402
 
 UTC = timezone.utc
 INIT = datetime(2026, 12, 22, 9, tzinfo=UTC)
-FINE, WIDE = Grid.get('gb2km'), Grid.get('eu10km')
+FINE, WIDE = Grid.get('gb2km'), Grid.get('wide10km')
 
 
 # ── the times ────────────────────────────────────────────────────────────────
@@ -90,8 +90,9 @@ def test_a_time_between_two_of_the_run():
     p = N3.expit(H.one_hour(x))
     assert np.isnan(f['p_thunder'][:5]).all() and f['p_thunder'][5:] == pytest.approx(p, abs=1e-5) and f['p_heavy_rain'][9, 9] == pytest.approx(.3)
     # the three hours' chances that go with it, by which the site names the risk
-    assert set(note) == {'three'} and note['three']['p_thunder'] == pytest.approx(N3.expit(x), abs=1e-3)
-    assert note['three']['p_severe'] == pytest.approx(f['p_severe'][9, 9] * N3.expit(x) / p, abs=1e-3)
+    most = H.highest_three(f, False, FINE)
+    assert not note and set(most) == {'three'} and most['three']['p_thunder'] == pytest.approx(N3.expit(x), abs=1e-3)
+    assert most['three']['p_severe'] == pytest.approx(f['p_severe'][9, 9] * N3.expit(x) / p, abs=1e-3)
     assert f['p_hail'][9, 9] == pytest.approx(.1 * p, abs=1e-5) and (f['p_lightning'][5:] < f['p_thunder'][5:]).all()
     assert f['p_severe'][9, 9] == pytest.approx(DG.severe({k: float(f[k][9, 9]) for k in H.SHARES}), abs=1e-5)
     assert set(f) == set(H.FIELDS)
@@ -211,6 +212,14 @@ def test_a_run_for_europe_has_the_uk_s_inside(data):
         a, b = field(d, WIDE, 'frames', lead, 'p_thunder.bin'), field(uk, FINE, 'frames', lead, 'p_thunder.bin')
         assert at(a, 52.5, -1.5) == pytest.approx(float(b[300, 200]), abs=.01)
         assert at(a, 41, 20) == pytest.approx(N3.expit(H.one_hour(np.log(.04 / .96))), abs=.002)                  # its own, before the strikes had their say
+    # each area of Europe's map has its own highest values, and the three hours round a time that its level goes by
+    f = next(x for x in m['frames'] if x['lead_min'] == 900)
+    assert set(f['areas']) == set(f['three_in']) == {'europe', 'nafrica'} and set(f['areas']['europe']) == set(m['fields'])
+    assert f['areas']['nafrica']['p_thunder'] < .05 < f['areas']['europe']['p_thunder'] and f['three_in']['nafrica']['p_thunder'] < .06 < f['three_in']['europe']['p_thunder'] == f['three']['p_thunder']
+    ours = next(x for x in json.loads((uk / 'manifest.json').read_text())['frames'] if x['lead_min'] == 900)
+    assert f['three']['p_thunder'] == pytest.approx(ours['three']['p_thunder'], abs=.03)                          # the UK's is the highest, and it is counted
+    assert all(x['areas']['europe']['p_thunder'] > 2 * x['areas']['nafrica']['p_thunder'] for x in m['days'] if x['lead_min'])
+    assert 'three_in' not in json.loads((uk / 'manifest.json').read_text())['frames'][0]
     q = field(d, WIDE, 'frames', '900', 'p_training.bin')
     assert at(q, 41, 20) == pytest.approx(.1 * at(field(d, WIDE, 'frames', '900', 'p_thunder.bin'), 41, 20), abs=.002)
 

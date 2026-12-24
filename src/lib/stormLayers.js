@@ -3,7 +3,7 @@
    lightning (pages/TCMArchive.jsx, TCMVerification.jsx) show them alike. */
 import { EUROPE_LAYERS, EUROPE_LAYER_GROUPS } from '@/components/tcm/europeLayers';
 import { look, lookOfChance, scaleLook, steps } from '@/lib/stormLooks';
-import { levelOfRisk } from '@/lib/stormRisk';
+import { inPct, levelOfRisk } from '@/lib/stormRisk';
 
 /* The maps: each one's name, its unit and, for all but the risk and the chances, its colours: [value, rgba] stops. The risk and
    the chances are drawn in the levels every page shows them in (lib/stormLooks.js). */
@@ -103,9 +103,9 @@ export const layerOf = (product, k, old = false) => ({ ...LAYERS[k], label: (pro
 
 /* ── words ── */
 /* a chance in %, with its decimals where they are most of it */
-export const pctText = (v) => `${Number((v * 100).toFixed(v < 0.00995 ? 2 : v < 0.0995 ? 1 : 0))}%`;
+export const pctText = (v) => (v < 0.0995 ? `${Number((v * 100).toFixed(v < 0.00995 ? 2 : 1))}%` : inPct(v));
 const fine = (l) => (l.look.steps || [l.stops?.[0][0] ?? 1])[0] < 0.015;
-export const chanceText = (v, l) => (fine(l) ? pctText(v) : `${Math.round(v * 100)}%`);
+export const chanceText = (v, l) => (fine(l) ? pctText(v) : inPct(v));
 export const riskText = (v) => { const r = levelOfRisk(v); return r ? `${r.word} risk` : 'No risk'; };
 export const valueText = (v, layer) => {
   if (layer.risk) return riskText(v);

@@ -2,13 +2,13 @@
 
 MyWeatherUK's thunderstorm model. It has three separate products.
 
-| | Main Run | Europe | Hyper-Short |
+| | Main Run | Europe and North Africa | Hyper-Short |
 |---|---|---|---|
-| Where | UK and Ireland, 2 km | Europe, 10 km | UK and Ireland, 1.5 km |
+| Where | UK and Ireland, 2 km | the middle of the Atlantic to the Urals, Svalbard to the Sahel, 10 km | UK and Ireland, 1.5 km |
 | Runs | 03:00 / 09:00 / 15:00 / 21:00 Europe/London | the same | every 15 minutes |
 | Range | 96 h, every 3 h | 96 h, every 3 h | 24 h, every 15 min at first |
 | Inputs | eleven models: UKV, ICON-D2, ICON-EU, the Met Office's, ECMWF's and NOAA's global models and their ensembles | ICON-EU, the Met Office's, ECMWF's and NOAA's global models and four ensembles | radar, lightning, and the UKV only |
-| Method | TCM V5 on the blend, then NOVA 3's thunder chance | 40 ingredients of each model's air, then a storm index trained on five years of lightning over Europe | the radar carried forward, handed over to the UKV |
+| Method | TCM V5 on the blend, then NOVA 3's thunder chance | 40 ingredients of each model's air, where they meet, the ground, the season and what lies round about, then trees and networks that learned from five years of lightning | the radar carried forward, handed over to the UKV |
 | Code | `nova/main_run.py` | `nova/europe/` | `nova/hyper/` |
 
 From the newest Main Run and the newest run for Europe a forecast **hour by hour** is made every full hour: every half hour of the first twelve hours, then every
@@ -23,7 +23,7 @@ hour, with the lightning of the newest UKV runs and of the last three hours (`no
 - `docs/VARIABLES.md`: every requested variable, classified, with its status
 - `docs/TERRAIN.md`: terrain science, DEM choice, pipeline and features
 - `docs/DOWNSCALING.md`: Main Run method, configuration and how to run it
-- `docs/EUROPE.md`: how the storms of Europe are made, region by region and season by season, and how well it does
+- `docs/EUROPE.md`: how the storms of Europe, the Atlantic and North Africa are made, by place and season, and how well it does
 - `docs/HYPER_SHORT.md`: how Hyper-Short works, and how well it does
 - `docs/HOUR_BY_HOUR.md`: how the forecast for every half hour and hour is made from the newest run, and how well it does
 

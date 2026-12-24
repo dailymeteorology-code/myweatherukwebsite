@@ -24,7 +24,7 @@ import { Activity, CloudSnow, Clock, Database, Info, Layers, Loader2, Map as Map
 import { useSectionActive } from '@/components/app/sectionActive';
 import { snowRiskLevel } from '@/lib/frostKey';
 import { runWhen } from '@/lib/runWords';
-import { AREAS } from '@/lib/stormArea';
+import { AREAS, SNOW_AREAS } from '@/lib/stormArea';
 import {
   T, MONO, card, pill, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
   WholeDayBar, TimeBar, useAreaMap, MAP_BOX, useMapStyle, AreaSwitch, StylePick, KeyRow, UnderMouse,
@@ -99,11 +99,12 @@ function FrostMap({ area, run, layer, style, lead, day, pick, onPick, onHover })
 const keyItems = (layer) => keyOf(layer, true).map((k) => ({ label: `${k.label}${unitOf(layer) === 'cm' ? ' cm' : ''}`, css: k.a == null ? `rgb(${k.rgb.join(',')})` : `rgba(${k.rgb.join(',')},${k.a})` }));
 
 /* ── page ────────────────────────────────────────────────────────────────── */
+const areaId = (id) => SNOW_AREAS.find((a) => a.id === id)?.id || null;
 export default function TCMFrost() {
   const active = useSectionActive();
   /* the area: the one the address asks for (?area=europe), or the one last looked at */
-  const asked = AREAS[new URLSearchParams(useLocation().search).get('area')]?.id;
-  const [region, setRegion] = useState(() => { if (asked) return asked; try { return AREAS[localStorage.getItem('frost_area')]?.id || 'uk'; } catch { return 'uk'; } });
+  const asked = areaId(new URLSearchParams(useLocation().search).get('area'));
+  const [region, setRegion] = useState(() => { if (asked) return asked; try { return areaId(localStorage.getItem('frost_area')) || 'uk'; } catch { return 'uk'; } });
   useEffect(() => { if (asked) setRegion(asked); }, [asked]);
   const pickArea = (id) => { setRegion(id); setPick(null); setPlaying(false); try { localStorage.setItem('frost_area', id); } catch { /* blocked */ } };
   const area = AREAS[region], europe = region === 'europe';
@@ -180,7 +181,7 @@ export default function TCMFrost() {
       <HeaderBar icon={Snowflake} title="MWUK FROST" status={run ? 'PUBLISHED' : runs ? 'NO RUN' : 'LOADING'} good={!!run} sub="MYWEATHERUK · SNOW MODEL">
         <RunButton runs={(runs || []).map((r) => ({ id: r.tag, at: Date.parse(r.run) }))} value={!run || onLatest ? null : run.tag} onPick={pickRun} />
         <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs" aria-label="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
-        <AreaSwitch area={region} onPick={pickArea} />
+        <AreaSwitch areas={SNOW_AREAS} area={region} onPick={pickArea} />
       </HeaderBar>
 
       {cards.length > 0 && <DayTabs days={cards} onPick={pickDay} />}

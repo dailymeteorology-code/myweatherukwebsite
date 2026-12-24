@@ -2,15 +2,18 @@
 
 Order of work, for each time:
 
-  1. every model's own ingredients (ingredients.py) and where they meet (fields.py), at the scale the index learned them at;
+  1. every model's own ingredients (ingredients.py), where they meet (fields.py) and what lies round about, at the scale the index
+     learned them at;
   2. each model's chance of lightning from them (index.py), joined by the models' weights: `p_air`;
   3. the same air met by each ensemble member's rain, so that not knowing where the showers fall is part of the chance: `p_ens`;
   4. the two joined, the ensembles counting more with every day ahead, and set so that a chance means what it says
-     (europe_index.json, `cal`): the chance of lightning within 40 km in the three hours around the time (chance.py), the first
-     two times also by the strikes already seen when the run began (seen.py);
-  5. what a storm could bring there: hail, gusts, rotation, heavy rain, from the environment it would grow in.
+     (europe_index.json, `cal`): the chance of lightning within 40 km in the three hours around the time (chance.py);
+  5. ICON-EU's own lightning potential, which sees the ice and water that charge a cloud, moves it up or down (`lpi`), and at the first
+     two times the strikes already seen when the run began (seen.py);
+  6. what a storm could bring there: hail, gusts, rotation, heavy rain, from the environment it would grow in.
 
-Nothing here is drawn from the UK run: Europe has its own index, its own ground and its own seasons. What a chance means, the dangers,
+ICON-EU and its ensemble end at 23.5 W, 62.5 E, 29.5 N and 70.5 N: over the last 300 km before that their share fades to nothing, so that
+the map shows no edge there. Nothing here is drawn from the UK run: Europe has its own index, its own ground and its own seasons. What a chance means, the dangers,
 the strikes seen and how sure it all is are worked out by the same code as the UK's, and at the end the UK run's own maps are laid
 over the UK and Ireland (uk_run.py), so that a place reads the same on both.
 """
@@ -22,6 +25,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+from pyproj import Transformer
+from scipy import ndimage
 
 from ..config import GRIDS
 from ..grid import Grid
@@ -33,17 +38,20 @@ from ..dangers import ramp, sig
 from . import fields as F
 from . import index as IX
 from . import ingredients as I
+from . import trees as T
 from .models import smooth
 
-GRID = 'eu10km'
-STATIC = Path(__file__).with_name('static.npz')
-RATES = (0.0, 0.03, 0.08, 0.2, 0.5, 1.2, 3.0, 8.0)        # mm/h at which the pooled air is asked for its chance of lightning
+GRID = 'wide10km'
+STATIC = Path(__file__).with_name('ground.npz')
 CELLS = 5                                                 # the index learned from half-degree cells: five of ours
 WIDE = 7                                                  # its ground was coarser still: seven match it best (correlation 0.94 to 1.00)
 STEP_H = 3
 STEER_H = 21                                              # the hours ahead to which the steering wind is kept
 NO_BUOYANCY = 10.0                                        # J/kg: with less CAPE than this there is nothing for a lid to hold down
-CLIM_LAT, CLIM_LON = 72.75, -25.75                        # the first cell of the half-degree lattice of usual lightning
+LAT, LON, ROWS, COLS = 76.25, -62.75, 139, 284             # the cells of half a degree the index learned its surroundings from: the first one's middle
+ICON = (29.5, 70.5, -23.5, 62.5)                          # south, north, west, east of what ICON-EU and its ensemble cover
+FADE_KM = 300.0                                           # over which they fade out before that
+BATCH = 12                                                # members of an ensemble worked out together
 # the four things a storm needs, as bits of the `ingredients` map
 MOISTURE, INSTABILITY, LIFT, SHEAR = 1, 2, 4, 8
 
@@ -59,11 +67,33 @@ def ground():
     o['lat'], o['lon'] = lat.astype(np.float32), lon.astype(np.float32)
     o['f'] = (2 * 7.292e-5 * np.sin(np.radians(lat))).astype(np.float32)
     o['_clim'], o['_freq'] = z['clim'].astype(np.float32) / 1000, z['freq'].astype(np.float32)
-    from scipy import ndimage
-    at = [(CLIM_LAT - lat) / 0.5, (lon - CLIM_LON) / 0.5]
+    at = [(z['first'][0] - lat) / 0.5, (lon - z['first'][1]) / 0.5]                      # on the half-degree lattice of usual lightning
     o['_at'] = lambda a: ndimage.map_coordinates(a, at, order=1, mode='nearest').astype(np.float32)
     o['_wide'] = {k: smooth(o[k], WIDE) for k in ('h', 'rough', 'land', 'coast', 'rel')}
+    s, n, w, e = ICON
+    k = 111.2 * np.cos(np.radians(lat))
+    o['_icon'] = np.clip(np.minimum.reduce([(lat - s) * 111.2, (n - lat) * 111.2, (lon - w) * k, (e - lon) * k]) / FADE_KM, 0, 1).astype(np.float32)
     return o
+
+
+@lru_cache(1)
+def lattice():
+    """The way from the map to the half-degree cells and back, for trees.around: ((neighbour, weights, columns), (neighbour, weights))."""
+    g = Grid.get(GRID)
+    x, y = Transformer.from_crs('EPSG:4326', g.crs, always_xy=True).transform(*np.meshgrid(LON + 0.5 * np.arange(COLS), LAT - 0.5 * np.arange(ROWS)))
+    lon, lat = g.lonlat
+
+    def corner(row, col, ny, nx):
+        there = (row > -0.5) & (row < ny - 0.5) & (col > -0.5) & (col < nx - 0.5)
+        row, col = np.clip(row, 0, ny - 1.001), np.clip(col, 0, nx - 1.001)
+        j, i = np.floor(row).astype(np.int32), np.floor(col).astype(np.int32)
+        return np.where(there, j * nx + i, -1).ravel().astype(np.int32), (row - j).ravel().astype(np.float32), (col - i).ravel().astype(np.float32)
+    return (*corner((y - g.y0) / g.dx - 0.5, (x - g.x0) / g.dx - 0.5, *g.shape), g.nx), corner((LAT - lat) / 0.5, (lon - LON) / 0.5, ROWS, COLS)
+
+
+def share(key, w):
+    """A model's weight as a map: ICON-EU's and its ensemble's fades out before their edge."""
+    return w * ground()['_icon'] if key.startswith('icon') else w
 
 
 def usual(when, what='_clim'):
@@ -140,13 +170,23 @@ def learnt_scale(X):
     return out
 
 
+def surroundings(X):
+    """What lies round about, from the ingredients at the learned scale (`learnt_scale`): the rain of the half-degree cells three by three and five by
+    five, and the most of the three by three; how buoyant the air is round about, and how much of that where the cloud is cold enough to
+    charge. In the order of index.AROUND."""
+    root = lambda k: np.sqrt(np.clip(X[I.NAMES.index(k)], 0, None))                      # noqa: E731
+    R = np.stack([X[I.NAMES.index('precip')], root('mu_cape'), root('cape_cold')]).astype(np.float32)
+    a = T.around(R.reshape(3, -1), *lattice(), (ROWS, COLS))
+    return np.stack([a[0, 0], a[0, 1], a[0, 2], a[1, 0], a[2, 1], a[2, 2]]).reshape((len(IX.AROUND),) + X.shape[1:])
+
+
 def logit(p):
     p = np.clip(p, 1e-6, 1 - 1e-6)
     return np.log(p / (1 - p))
 
 
 def pooled(parts, weights):
-    """The weighted mean of maps, each counted only where it has a value."""
+    """The weighted mean of maps, each counted only where it has a value. weights: numbers, or maps themselves (`share`)."""
     num = den = 0.0
     for k, a in parts.items():
         ok = np.isfinite(a)
@@ -156,43 +196,35 @@ def pooled(parts, weights):
         return np.where(den > 0, num / den, np.nan).astype(np.float32)
 
 
-def by_rain(air, P):
-    """The chance of lightning of the pooled air at each of RATES, as logits: (len(RATES), y, x)."""
-    M = np.concatenate([air, still(P)])
-    k = IX.NAMES.index('precip')
-    out = []
-    for r in RATES:
-        M[k] = np.where(np.isfinite(M[0]), r, np.nan)
-        out.append(IX.logit(M))
-    return np.stack(out)
+def with_surroundings(rain):
+    """An ensemble's rain (members, y, x; mm/h), a few members at a time, at the learned scale and with what of it lies round about: the numbers
+    index.RAIN, as index.Members.chance wants them."""
+    for k in range(0, len(rain), BATCH):
+        r = T.boxes(np.asarray(rain[k:k + BATCH], np.float32), CELLS)
+        r = r.reshape(len(r), -1)
+        yield np.concatenate([r[:, None], T.around(r, *lattice(), (ROWS, COLS))], 1)
 
 
-def of_members(L, rain):
-    """The mean chance over an ensemble: each member's rain (members, y, x) read off the pooled air's chances `L`."""
-    x = np.log(np.asarray(RATES) + 0.02)
-    tot = np.zeros(L.shape[1:], np.float32)
-    n = np.zeros(L.shape[1:], np.float32)
-    for m in rain:
-        v = np.log(np.clip(np.nan_to_num(m), 0, RATES[-1]) + 0.02)
-        i = np.clip(np.searchsorted(x, v, side='right') - 1, 0, len(x) - 2)
-        w = ((v - x[i]) / (x[i + 1] - x[i])).astype(np.float32)
-        a = np.take_along_axis(L, i[None], 0)[0] * (1 - w) + np.take_along_axis(L, i[None] + 1, 0)[0] * w
-        ok = np.isfinite(m) & np.isfinite(a)
-        tot += np.where(ok, sig(np.nan_to_num(a)), 0)
-        n += ok
-    with np.errstate(invalid='ignore', divide='ignore'):
-        return np.where(n > 0, tot / n, np.nan).astype(np.float32)
+@lru_cache(1)
+def here():
+    """How much oftener or less often than elsewhere lightning comes round each place for the same index, as a step in the odds (europe_index.json
+    `place`, every second degree): what no model gets right everywhere, found by setting past forecasts against the strikes that came."""
+    p, g = IX.spec().get('place'), ground()
+    if not p:
+        return np.float32(0)
+    at = [(p['north'] - g['lat']) / p['step'], (g['lon'] - p['west']) / p['step']]
+    return ndimage.map_coordinates(np.asarray(p['odds'], np.float32), at, order=1, mode='nearest')
 
 
 def calibrated(L, lead_h, P, which='thunder'):
-    """The index -> a chance that means what it says: europe_index.json `cal`, by lead (hours) and by how high the sun gets. which: 'thunder' or
-    'lightning' for the models and ensembles together, 'air' for single runs alone, 'ens' for the ensembles' members alone."""
+    """The index -> a chance that means what it says: europe_index.json `cal`, by lead (hours) and by how high the sun gets, and `place`. which:
+    'thunder' or 'lightning' for the models and ensembles together, 'air' for single runs alone, 'ens' for the ensembles' members alone."""
     c = IX.spec().get('cal', {})
     c = c.get(which) or c.get('thunder')
     if not c:
         return sig(L)
     at = lambda k: np.interp(lead_h, c['leads'], c[k])                                   # noqa: E731
-    return sig(at('a') + at('b') * L + at('c') * (P['sunmax'] - 0.5))
+    return sig(at('a') + at('b') * L + at('c') * (P['sunmax'] - 0.5) + here())
 
 
 def within_10km(p, lead_h):
@@ -200,6 +232,20 @@ def within_10km(p, lead_h):
     c = IX.spec()['cal']
     a, b, a2, b2 = (np.interp(lead_h, c[w]['leads'], c[w][k]) for w in ('thunder', 'lightning') for k in 'ab')
     return sig(a2 + b2 * (logit(p) - a) / b)
+
+
+def flashing(p, lpi, lead_h):
+    """The chance `p` once ICON-EU's lightning potential within 40 km has had its say (europe_index.json, `lpi`): more where it is more than usual for
+    such a chance, less where it is less. It is worked out from the water, the soft hail and the updraught in the model's own clouds,
+    which nothing else here knows."""
+    c = IX.spec().get('lpi')
+    if lpi is None or not c:
+        return p
+    n = 2 * int(CH.KM * 1000 / GRIDS[GRID]['dx']) + 1
+    x = np.log(ndimage.maximum_filter(np.nan_to_num(np.clip(lpi, 0, None)), n) + c['eps'])
+    z = logit(p)
+    w = np.interp(lead_h, c['leads'], c['w']) * ground()['_icon']
+    return np.where(np.isfinite(lpi) & np.isfinite(p), sig(z + w * (x - np.interp(z, c['z'], c['x']))), p).astype(np.float32)
 
 
 def to_earth(winds):
@@ -261,9 +307,9 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
     """det, det_after: {model: maps at vt, and three hours on}, ens: {ensemble: rain (members, y, x) around vt}, st: the strikes of the
     three hours before the run began at `init` (seen.before). -> (fields, meta)."""
     P = place(vt)
-    skts = [m['skt'] for m in det.values() if 'skt' in m]
-    skt = np.nanmean(np.stack(skts), 0) if skts else None
-    raw, big, dyn, L = {}, {}, {}, {}
+    weights, wdet, wens = wdet, {k: share(k, v) for k, v in wdet.items()}, {k: share(k, v) for k, v in wens.items()}
+    skt = pooled({k: m['skt'] for k, m in det.items() if 'skt' in m}, wdet) if any('skt' in m for m in det.values()) else None
+    raw, big, dyn, by, L = {}, {}, {}, {}, {}
     geo = still(P)
     for k, m in det.items():
         rain = rain_3h(m, det_after.get(k))
@@ -272,24 +318,25 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
         raw[k] = ingredients(m, rain, skt)
         big[k] = learnt_scale(raw[k])
         dyn[k] = meeting(m)
-        L[k] = IX.logit(np.concatenate([big[k], dyn[k], geo]))
+        by[k] = surroundings(big[k])
+        L[k] = IX.logit(np.concatenate([big[k], dyn[k], geo, by[k]]))
     if not L:
         return None, {'why': 'no model had this time'}
     w = {k: wdet[k] for k in L}
     Ld = pooled(L, w)
     # the ensembles: each member's rain in the pooled air
-    air = np.concatenate([pooled(big, w), pooled(dyn, w)])
     pe = {}
     if ens:
-        LR = by_rain(air, P)
+        met = IX.Members(np.concatenate([pooled(big, w), pooled(dyn, w), geo, pooled(by, w)]))
         for k, r in ens.items():
-            pe[k] = of_members(LR, smooth(r, CELLS))
+            pe[k] = met.chance(with_surroundings(r))
         Le = logit(pooled(pe, wens))
         s = np.where(np.isfinite(Le), share_ens(lead_h), 0)
         Lall = (1 - s) * Ld + s * np.nan_to_num(Le)
     else:
         Lall = Ld
-    out = {'p_thunder': calibrated(Lall, lead_h, P), 'p_lightning': calibrated(Lall, lead_h, P, 'lightning'), 'p_air': calibrated(Ld, lead_h, P, 'air')}
+    out = {'p_thunder': flashing(calibrated(Lall, lead_h, P), (det.get('icon_eu') or {}).get('lpi'), lead_h), 'p_air': calibrated(Ld, lead_h, P, 'air')}
+    out['p_lightning'] = within_10km(out['p_thunder'], lead_h)
     if ens:
         out['p_ens'] = calibrated(np.where(np.isfinite(Le), Le, np.nan), lead_h, P, 'ens')
     mean = lambda fn: pooled({k: fn(m) for k, m in det.items() if k in L}, w)             # noqa: E731
@@ -313,16 +360,21 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
          'w700': mean(lambda m: np.hypot(m['U'][wl[700]], m['V'][wl[700]])),
          'mean_u': mean(lambda m: m['U'][[wl[p] for p in (850, 700, 500, 300)]].mean(0)), 'mean_v': mean(lambda m: m['V'][[wl[p] for p in (850, 700, 500, 300)]].mean(0))}
     p = out['p_thunder']
-    big_rain = [smooth(r, 3) for r in ens.values()]
-    n = sum(r.shape[0] for r in big_rain)
     lift = 1 + 0.8 * np.nan_to_num(p)                                                     # a map this coarse smears the heart of a shower out
-    wet = sum(((np.nan_to_num(r) * lift) >= 10 / 3).sum(0) for r in big_rain).astype(np.float32) / n if n else ramp(E['precip'] * lift, 2, 6)
+    wet = ramp(E['precip'] * lift, 2, 6)
+    if ens:                                                                               # the share of all the members that reach here
+        some, every = np.zeros(p.shape, np.float32), np.zeros(p.shape, np.float32)
+        for k, r in ens.items():
+            r, u = T.boxes(np.asarray(r, np.float32), 3), share(k, np.float32(1))
+            some += (r * lift >= 10 / 3).sum(0) * u
+            every += np.isfinite(r).sum(0) * u
+        wet = np.where(every > 0, some / np.maximum(every, 1e-6), wet)
     out.update(hazards(p, E, D, W, wet, P))
     dens = IX.strikes(E)
     if dens is not None:
         out['flash_density'] = CH.within_25km(p, out['p_lightning']) * dens / STEP_H      # strikes per km2 and hour
-    g = [m['gust'] for k, m in det.items() if 'gust' in m and k in L]
-    out['gust_max'] = np.fmax(np.nanmean(np.stack(g), 0) if g else 0, np.where(p > 0.05, out['storm_gust'], 0))
+    g = {k: m['gust'] for k, m in det.items() if 'gust' in m and k in L}
+    out['gust_max'] = np.fmax(pooled(g, w) if g else 0, np.where(p > 0.05, out['storm_gust'], 0))
     out['precip'] = E.pop('precip')
     out['ingredients'] = present(E, D, P)
     out['uncertainty'], out['confidence'] = CH.agreement([calibrated(a, lead_h, P, 'air') for a in L.values()] + [calibrated(logit(a), lead_h, P, 'ens') for a in pe.values()], lead_h)
@@ -343,7 +395,7 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
     for k in out:
         if k.startswith('p_') or k == 'confidence':
             out[k] = np.where(np.isfinite(out[k]), np.clip(out[k], 0, 1), np.nan)
-    meta = {'models': {k: round(float(v), 1) for k, v in w.items()}, 'ensembles': {k: int(r.shape[0]) for k, r in ens.items()}, 'ens_share': round(share_ens(lead_h), 2) if ens else 0,
+    meta = {'models': {k: round(float(weights[k]), 1) for k in w}, 'ensembles': {k: int(r.shape[0]) for k, r in ens.items()}, 'ens_share': round(share_ens(lead_h), 2) if ens else 0,
             'neighbourhood_km': CH.KM, 'window_min': CH.MINUTES}
     if said:
         meta['strikes_seen'] = {'strikes': len(st['strikes']), 'every_network_heard': st['whole']}

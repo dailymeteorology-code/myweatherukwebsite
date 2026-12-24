@@ -327,7 +327,7 @@ def test_stored_fields_are_rounded_and_compress(tmp_data):
     rng = np.random.default_rng(1)
     p = (rng.random((200, 200)) * 1e-3).astype(np.float32)               # near-zero probabilities
     z = (1000 + rng.random((200, 200)) * 3000).astype(np.float32)        # heights, m
-    for name, a, q in (('p_thunder', p, 0.0005), ('freezing_level', z, 5.0)):
+    for name, a, q in (('p_thunder', p, 0.0005), ('freezing_level', z, 20.0)):
         assert np.abs(store.quantise(name, a) - a).max() <= q / 2 + 1e-6
     size = lambda a: len(zlib.compress(a.astype(np.float16).tobytes(), 6))
     assert size(store.quantise('p_thunder', p)) < 0.2 * size(p)

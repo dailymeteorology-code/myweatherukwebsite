@@ -49,10 +49,11 @@ export const REGIONS = {
   uk: { s: 48.5, n: 61.8, w: -13.5, e: 4.5 },
   europe: { s: 34, n: 72, w: -25, e: 45 },
   nafrica: { s: 14, n: 37.6, w: -26, e: 40 },
-  storm: { s: 13, n: 75, w: -46, e: 62 },                 // everything the thunderstorm model's wide map covers; no view of its own
+  northern: { s: 34, n: 75, w: -46, e: 62 },              // Europe with the Atlantic beside it, as far as the thunderstorm model's map goes
+  storm: { s: 13, n: 75, w: -46, e: 62 },                 // everything on that map
   world: { s: -90, n: 90, w: -180, e: 180 },
 };
-/** The views that are counted: on the page, and for each past day. */
+/** The views of the Lightning page, which are counted: for now, and for each past day. */
 const COUNTED = ['uk', 'europe', 'nafrica', 'world'];
 const MEMORY_MS = 48 * 3600e3;
 const CLOUD = { repo: 'dailymeteorology-code/myweatherukwebsite', tag: 'lightning-archive' };

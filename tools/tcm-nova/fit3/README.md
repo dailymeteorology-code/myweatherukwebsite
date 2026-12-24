@@ -25,5 +25,14 @@ the project's Python. Data goes to `D:/TCM-NOVA/winter` (`work/` for the joined 
 **Hyper-Short 4** (`HYPER3` names the folder of cases, `D:/TCM-NOVA/hyper3`, `HYPER4` that of what is made of them, `D:/TCM-NOVA/hyper4`):
 `hyper_cases.py`, `hyper_chances.py`. What each does is in `../docs/HYPER_SHORT.md`.
 
-**TCM NOVA Europe** (`EUROPE_FIT` and `EUROPE_BIG` name the folders): `europe_fit.py nets | cal_table | cal | air | seasons | rest | notes`. Its head
-says what each part reads and writes; the tests behind it are in `../docs/EUROPE.md`.
+**TCM NOVA for Europe, the Atlantic and North Africa** (engine 2.0, 24 December 2026; data in `D:/TCM-NOVA/wide`; the tests behind it are in `../docs/EUROPE.md`):
+
+1. `wide_data/`: `wglc_wide.py` (the lightning record 2010-2025), `gfs_wide.py` (434 days of GFS), `geo_wide.py`, `make_ground.py` (heights, coasts, usual lightning;
+   writes `nova/europe/ground.npz`), `ing_wide.py` (the ingredients), `feat_wide.py` and `feat_wide.py join` (the learning set); `fc_autumn.py`, `gefs_wide.py` (this
+   autumn's forecasts and ensemble rain), `ours_wide.py` (the strikes the site recorded).
+2. `wide_learn.py learn [YEAR] | ship`: trees and two networks, `nova/europe/storm_index.npz`; with a year, that year is left out and scored.
+3. `wide_fit.py table | places | shares | air | season | cal | day | needs | notes`: what their answer means, by hours ahead, place and season
+   (`nova/europe/europe_index.json`). After `cal` always run `notes`.
+
+`europe_fit.py` fitted the engines before it (1.0 to 1.3; `EUROPE_FIT` and `EUROPE_BIG` name the folders). Its shares of hail, gusts and strikes (`flash`, `usual_scale`,
+`hazards`) are still in use. The parts that ask the old index (`nets`, `cal_table`, `cal`, `air`, `seasons`, `rest`) need the engine as it was: `git checkout 1.12.017`.

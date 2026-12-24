@@ -1,4 +1,5 @@
-"""Fits Europe's storm index and what is made of it: nova/europe/europe_index.json, a part at a time.
+"""The fit of Europe's first storm index (engines 1.0 to 1.3), a part at a time. Engine 2.0 is fitted by wide_learn.py and wide_fit.py; of this one
+`flash`, `usual_scale` and `hazards` are still in use. The parts that ask the old index need the engine as it was: git checkout 1.12.017.
 
     python europe_fit.py nets     the networks, from the ingredients of 434 days of GFS (April 2021 to December 2025, every fourth day)
                                   against that day's lightning in half-degree cells (WGLC, Kaplan & Lau, CC BY 4.0)

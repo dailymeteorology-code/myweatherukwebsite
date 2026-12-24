@@ -35,7 +35,7 @@ PAD = 40                                                  # of its cells round t
 HOURS = 3
 LEADS = (0, 3)
 COEF = ('const', 'p', 'fresh', 'near', 'wide', 'low_near', 'low_wide', 'top')
-NETWORKS = {'uk': ('metoffice', 'blitzortung'), 'europe': ('blitzortung',)}
+NETWORKS = {'uk': ('metoffice', 'blitzortung'), 'europe': ('blitzortung',), 'storm': ('blitzortung',)}      # the site's regions: `storm` is all of Europe's map
 
 
 def site_strikes(t0, t1, region='uk'):

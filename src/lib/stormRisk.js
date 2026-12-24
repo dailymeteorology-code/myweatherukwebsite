@@ -61,6 +61,8 @@ export function riskMap(p, severe) {
 
 /* as the server sends it: a byte a cell, 36 steps a level, 255 where the map says nothing */
 export const RISK_DTYPE = 'risk8', PER_LEVEL = 36;
+/** A chance (0 to 1) in per cent. No forecast is certain: from 95.5 on it is "more than 95". */
+export const inPct = (p) => (p >= 0.955 ? '>95%' : `${Math.round(100 * p)}%`);
 export const toByte = (r) => (r === r ? Math.min(254, Math.round(r * PER_LEVEL)) : 255);
 export const fromByte = (b) => (b === 255 ? NaN : b / PER_LEVEL);
 /** The ground a level must cover to name a whole day: a few cells do not make an outlook. */

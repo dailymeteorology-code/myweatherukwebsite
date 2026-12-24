@@ -35,6 +35,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { RISKS, fromByte } from '../src/lib/stormRisk.js';
+import { partOf } from '../src/lib/novaAreas.js';
 import { decodeRaw } from './tcmArchive/grid.js';
 import { riskFrom } from './novaRisk.js';
 import { blur, coarsen, drawAreas } from './outlook/shapes.js';
@@ -229,13 +230,13 @@ export function docOf(a, { date, made, text }) {
 const RUN_ID = /^(?:main|europe)-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/;
 const initOf = (id) => { const p = RUN_ID.exec(id); return p ? Date.UTC(+p[1], p[2] - 1, +p[3], +p[4], +p[5]) : NaN; };
 
-/* one day of a run, read from its files: what `assess` needs, or null */
-async function dayOf(runs, m, date, note) {
+/* one day of a run, read from its files: what `assess` needs, or null. part: outlook/maps.js */
+async function dayOf(runs, m, date, note, part) {
   const own = path.join(runs, m.run_id, 'days', date), dirs = note ? [path.join(own, 'whole'), own] : [own];
-  const risk = riskOfDir(...dirs), chance = await fieldFrom('p_thunder', ...dirs);
+  const { grid, cut } = partOf(m.grid, part), risk = cut(riskOfDir(...dirs)), chance = cut(await fieldFrom('p_thunder', ...dirs));
   if (!risk || !chance) return null;
   const maps = {};
-  for (const f of [...HAZARDS.slice(1).map((h) => h[1]), 'confidence']) maps[f] = await fieldFrom(f, ...dirs);
+  for (const f of [...HAZARDS.slice(1).map((h) => h[1]), 'confidence']) maps[f] = cut(await fieldFrom(f, ...dirs));
   /* the times it is made of: of the hours before the run, the runs' before it */
   const d0 = ukTime(date, 0) - 60e3, d1 = ukTime(date, 24) + 60e3;
   const list = note ? note.parts.map((p) => ({ ms: initOf(p.run) + p.lead * 60e3, dir: path.join(runs, p.run, 'frames', String(p.lead)) }))
@@ -243,16 +244,16 @@ async function dayOf(runs, m, date, note) {
   const times = [];
   for (const t of list) {
     if (!(t.ms >= d0 && t.ms <= d1)) continue;
-    const r = riskOfDir(t.dir), c = await fieldFrom('p_thunder', t.dir);
+    const r = cut(riskOfDir(t.dir)), c = cut(await fieldFrom('p_thunder', t.dir));
     if (r && c) times.push({ ms: t.ms, risk: r, chance: c });
   }
-  return { grid: m.grid, risk, chance, maps, times, date, leadH: (ukTime(date, 12) - Date.parse(m.init_utc)) / HOUR };
+  return { grid, risk, chance, maps, times, date, leadH: (ukTime(date, 12) - Date.parse(m.init_utc)) / HOUR };
 }
 /* what is said of each day of a run: [{ date, expected, … }] (in a thread of its own) */
 async function sayOf({ region, runs, m, days, made }) {
   const out = [];
   for (const { date, note } of days) {
-    const x = await dayOf(runs, m, date, note);
+    const x = await dayOf(runs, m, date, note, MAPS[region].part);
     if (!x) continue;
     const a = assess({ ...x, region }), w = words(a);
     out.push({

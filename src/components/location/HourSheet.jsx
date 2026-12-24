@@ -13,6 +13,7 @@ import {
   condLabel, hhmm, hourOf, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
   sourceName, fromThisHour, onward,
 } from '@/lib/ukvLocation';
+import { inPct } from '@/lib/stormRisk';
 
 /* ── a moment in a link: the UK's own date and clock time, 2026-11-21T15:00 ── */
 export const momentParam = (t) => `${ukDay(t)}T${hhmm(t)}`;
@@ -148,7 +149,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
             <Row icon={Umbrella} label="Rain" value="Dry" sub={x.pRain != null ? `chance ${x.pRain}%` : null} />
           )}
           {sc && <Row icon={Snowflake} label="Snow chance" value={sc.word}><i className="lw-sh-kind" style={{ background: sc.colour }} /></Row>}
-          {ts && <Row icon={Zap} label="Thunderstorms" value={`${Math.round(x.nova.p)}%`} sub={`${ts.word} risk · TCM NOVA`} />}
+          {ts && <Row icon={Zap} label="Thunderstorms" value={inPct(x.nova.p / 100)} sub={`${ts.word} risk · TCM NOVA`} />}
           <Row icon={Wind} label="Wind" value={`${U.fmtWind(x.wind)} ${compass(x.wdir)}`} sub={`gusts ${U.fmtWind(x.gust)} · ${bf.name.toLowerCase()}`}>
             <svg className="lw-sh-arrow" width="14" height="14" viewBox="-5 -5 10 10" style={{ transform: `rotate(${(x.wdir ?? 0) + 180}deg)` }} aria-hidden="true"><path d="M0 -5 L3.5 3 L0 1.4 L-3.5 3Z" fill="currentColor" /></svg>
           </Row>

@@ -22,7 +22,7 @@ import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
 import { ACCOUNT_PAGES, apiNeedsAccount } from '@/lib/accountAccess';
 
 const MODELS = [
-  { id: 'nova', name: 'TCM NOVA', what: 'Thunderstorms, UK and Europe', path: '/TCMNova' },
+  { id: 'nova', name: 'TCM NOVA', what: 'Thunderstorms: UK, Europe, North Africa', path: '/TCMNova' },
   { id: 'v3', name: 'TCM V3', what: 'Thunderstorm risk areas', path: '/TCMOutlooks' },
   { id: 'frost', name: 'MWUK FROST', what: 'Snow, ten days', path: '/TCMFrost' },
 ];

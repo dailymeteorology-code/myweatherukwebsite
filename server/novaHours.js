@@ -30,12 +30,15 @@ const INNER = new Set(['p_model', 'storm_gust', 'steer_u', 'steer_v', 'ukv_flash
 
 /* the steps values are kept to (tools/tcm-nova/nova/store.py QUANTA): between two maps they would fall on every number there is,
    and take three times the room */
-const STEP = [[/^p_|^confidence$|^uncertainty$/, 0.0005], [/^(sherb|stp|scp)$|^precip/, 0.01], [/^(el_temp|t500|t850|pw|lifted_index|sea_air|dthe|front|warm_adv|mslp|kindex|droplet_re_um|ice_re_um|charging_index)$/, 0.1],
-  [/cape|cin$|^srh|^(rh_mid|htop_con|ground_rough|coast_km)$/, 1], [/^(u10|v10|gust|shear)|^hail_size|^x_usual$/, 0.05], [/_z$|height|level$|^wbz$/, 5],
-  [/^lapse|^(moisture|conv10|moisture_conv|upslope|div300|vort_adv|lpi)$/, 0.02], [/^flash_density$/, 0.0002], [/^sun$|_path$|^slw/, 0.005]];
-const stepOf = (f) => (STEP.find(([re]) => re.test(f)) || [null, 0])[1];
+const STEP = [[/^p_|^confidence$|^uncertainty$/, 0.0005], [/^precip_accum$|^lapse|^(u10|v10|moisture|conv10|upslope|div300|lpi|hail_size_max_cm|x_usual)$/, 0.05], [/^(sherb|stp|scp)$|^precip/, 0.01],
+  [/^(gust|shear|steer_)|^(lifted_index|front|mslp|charging_index|moisture_conv|vort_adv)$/, 0.1], [/^(el_temp|t500|t850|pw|sea_air|dthe|warm_adv|kindex|storm_gust)$/, 0.2], [/^(droplet_re_um|ice_re_um)$/, 0.5],
+  [/^(dcape|wmaxshear|ground_height)$/, 5], [/cape|cin$|^(ground_rough|coast_km)$/, 1], [/^srh|^rh_mid$/, 2], [/^htop_con$/, 50], [/_z$|height|level$|^wbz$/, 20],
+  [/^flash_density$/, 0.0002], [/^sun$|_path$|^slw/, 0.005]];
+export const stepOf = (f) => (STEP.find(([re]) => re.test(f)) || [null, 0])[1];
 
 const mix = (a, b, g) => (a == null ? b : b == null ? a : a + (b - a) * g);
+/* what each area of Europe's map has of the fields in `more` (src/lib/novaAreas.js), beside the hourly run's own: `from(area, field)` */
+const beside = (own, more, from) => (own ? { areas: Object.fromEntries(Object.entries(own).map(([a, v]) => [a, { ...Object.fromEntries(more.map((f) => [f, from(a, f)]).filter(([, x]) => x != null)), ...v }])) } : null);
 /* what a time says of how it was made: the page's "Sources & method" */
 const MADE = ['weights_environment', 'models', 'ensembles', 'ens_share'];
 
@@ -54,14 +57,15 @@ export function joined(m, b) {
         const x = A?.[k], y = B?.[k], one = (q) => { const v = mix(x?.[q], y?.[q], g); return v == null ? null : Math.round(v * 1e4) / 1e4; };
         if (x || y) stats[k] = { min: one('min'), max: one('max'), about: true };
       }
-      return { ...Object.fromEntries(MADE.filter((k) => by[k] != null).map((k) => [k, by[k]])), ...f, stats: { ...stats, ...f.stats } };
+      const p = at.get(la)?.areas, q = at.get(lb)?.areas;
+      return { ...Object.fromEntries(MADE.filter((k) => by[k] != null).map((k) => [k, by[k]])), ...f, stats: { ...stats, ...f.stats }, ...beside(f.areas, extra, (a, k) => { const v = mix(p?.[a]?.[k], q?.[a]?.[k], g); return v == null ? null : Number(v.toPrecision(4)); }) };
     }),
     days: m.days.map((d) => {
       const o = days.get(d.date);
       if (!o) return d;
       const more = o.fields.filter((f) => !d.fields.includes(f) && f !== 'risk'), of = (s) => Object.fromEntries(more.filter((f) => s?.[f]).map((f) => [f, s[f]]));
-      return { ...d, fields: [...d.fields, ...more], stats: { ...of(o.stats), ...d.stats },
-        ...(d.whole && { whole: { ...d.whole, stats: { ...of(o.stats), ...of(o.whole?.stats), ...d.whole.stats } } }) };
+      return { ...d, fields: [...d.fields, ...more], stats: { ...of(o.stats), ...d.stats }, ...beside(d.areas, more, (a, k) => o.areas?.[a]?.[k]),
+        ...(d.whole && { whole: { ...d.whole, stats: { ...of(o.stats), ...of(o.whole?.stats), ...d.whole.stats }, ...beside(d.whole.areas, more, (a, k) => o.whole?.areas?.[a]?.[k] ?? o.areas?.[a]?.[k]) } }) };
     }),
   };
 }

@@ -1,8 +1,8 @@
 # TCM NOVA hour by hour
 
 A new forecast every full hour: every half hour of the first twelve hours, then every hour to the end of the run it is made from
-(engine `nova-hourly-1.0`, `nova/hourly.py`, 24 December 2026). Two products: `mainh` for the UK and Ireland on the Main Run's 2 km
-grid, `europeh` for Europe on its 10 km grid.
+(engine `nova-hourly-1.1`, `nova/hourly.py`, 24 December 2026). Two products: `mainh` for the UK and Ireland on the Main Run's 2 km
+grid, `europeh` for Europe, the Atlantic and North Africa on their 10 km grid.
 
 The Main Run and Europe's take every model apart level by level and need some forty machines between them. They stay as they are, four
 times a day in steps of three hours. What changes from one hour to the next is much less than that, and most of what it brings can be
@@ -26,7 +26,7 @@ had at once: the newest UKV run and the lightning of the last hours.
 6. **What a storm could bring** is its share of the storms, as in the full runs (`nova/dangers.py`), between the same two times. Heavy rain (10 mm in three hours) keeps the
    full run's three hours: no hour's share of that means anything.
 7. **Whole days** are put together from the hours as from the three-hourly maps (`chance.whole_day`), after each hour has been turned back into three.
-8. **Over the UK and Ireland** Europe's map is the UK's own of the same hour.
+8. **Over the UK and Ireland** Europe's map is the UK's own of the same hour, and the level that names an hour counts it (since 1.1).
 
 A run takes two to four minutes on one machine and holds only what changes: 6 to 12 MB. Every other map of the page (CAPE, shear, rain, clouds) is the full
 run's, between its times (`server/novaHours.js`).

@@ -23,15 +23,16 @@ import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { LOWEST, cellsOf } from '../src/lib/novaAreas.js';
 import { anyTime, asThree, hoursOf, isChance, isHourly, reachOf } from '../src/lib/novaChance.js';
 import { NAMES_DAY_KM2, PER_LEVEL, RISK_DTYPE, RISKS, riskOf, toByte } from '../src/lib/stormRisk.js';
+import { byArea, levelOver } from './novaRisk.js';
 import { decodeRaw } from './tcmArchive/grid.js';
 
 const inflate = promisify(zlib.inflate), deflate = promisify(zlib.deflate);
 const HOUR = 3600e3;
 const productOf = (id) => id.split('-')[0];
-/* of these the lowest of the day counts; these are the same all day; of these the time with the most of them together */
-const LOWEST = new Set(['ml_cin', 'mu_cin', 'lifted_index', 'el_temp', 't500', 'cloud_base_height', 'confidence']);
+/* (LOWEST: of these the lowest of the day counts;) these are the same all day; of these the time with the most of them together */
 const STILL = new Set(['ground_height', 'ground_rough', 'coast_km', 'p_usual']);
 const BITS = 'ingredients';
 
@@ -90,10 +91,11 @@ async function mapOf(roots, p, field) {
 }
 
 /* ── the making (in a thread of its own) ── */
-async function make({ roots, threes, run, date, parts, fields, chance, all, cell, least, note }) {
+async function make({ roots, threes, run, date, parts, fields, chance, all, cell, least, note, grid }) {
   const at = path.join(roots[productOf(run)], run, 'days', date, 'whole'), tmp = `${at}.${process.pid}.${Date.now()}`;
   await fs.promises.mkdir(tmp, { recursive: true });
   const ids = parts.map((_, i) => i), hours = parts.map((p) => p.hours), stats = {}, made = [];
+  const where = grid && cellsOf(grid), areas = where && Object.fromEntries(where.names.map((a) => [a, {}]));       // (a map that is looked at by areas)
   let held = new Map();                                    // the maps of this field, and of the storms, which each hazard needs
   const hours1 = new Map();
   const get = async (i, f) => {
@@ -111,6 +113,11 @@ async function make({ roots, threes, run, date, parts, fields, chance, all, cell
     let hi = -Infinity, lo = Infinity;
     for (let i = 0; i < a.length; i += 1) { const v = a[i]; if (v > hi) hi = v; if (v < lo) lo = v; }
     stats[f] = { min: hi === -Infinity ? null : lo, max: hi === -Infinity ? null : hi };
+    if (where) where.names.forEach((name, k) => {
+      let top = -Infinity;
+      for (let i = 0; i < a.length; i += 1) if ((where.bits[i] >> k) & 1 && a[i] > top) top = a[i];
+      areas[name][f] = top === -Infinity ? null : Number(top.toPrecision(4));
+    });
     await fs.promises.writeFile(path.join(tmp, `${f}.bin`), await pack(a, step));
     made.push(f);
   };
@@ -138,14 +145,15 @@ async function make({ roots, threes, run, date, parts, fields, chance, all, cell
     } catch { /* the run's own */ }
   }
   /* the risk: from the chance of lightning and that of severe storms, and the level that names the day */
-  const risk = new Uint8Array(thunder.length), n = new Array(RISKS.length + 1).fill(0);
+  const risk = new Uint8Array(thunder.length), n = new Array(RISKS.length).fill(0);
   for (let i = 0; i < risk.length; i += 1) {
     risk[i] = toByte(thunder[i] === thunder[i] ? riskOf(thunder[i], severe && severe[i] > 0 ? severe[i] : 0) : NaN);
-    if (risk[i] !== 255) for (let k = Math.min(RISKS.length, Math.floor(risk[i] / PER_LEVEL)); k > 0; k -= 1) n[k] += 1;
+    if (risk[i] !== 255) for (let k = Math.min(RISKS.length, Math.floor(risk[i] / PER_LEVEL)); k > 0; k -= 1) n[k - 1] += 1;
   }
   await fs.promises.writeFile(path.join(tmp, 'risk.bin'), await deflate(risk, { level: 6 }));
   stats.risk = { max: riskOf(stats.p_thunder.max || 0, stats.p_severe?.max || 0) };
-  const out = { ...note, fields: ['risk', ...made], stats, level: n.slice(1).filter((c) => c * cell >= least).length };
+  if (where) for (const [a, c] of Object.entries(byArea(risk, where))) Object.assign(areas[a], { risk: riskOf(areas[a].p_thunder || 0, areas[a].p_severe || 0), level: levelOver(c, cell, least) });
+  const out = { ...note, fields: ['risk', ...made], stats, level: levelOver(n, cell, least), ...(where && { areas }) };
   await fs.promises.writeFile(path.join(tmp, 'note.json'), JSON.stringify(out));
   await fs.promises.rm(at, { recursive: true, force: true });
   await fs.promises.rename(tmp, at);
@@ -179,6 +187,7 @@ export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
         roots: Object.fromEntries(all.map((r) => [productOf(r.run_id), rootOf(productOf(r.run_id))])), threes: Object.fromEntries(all.filter((r) => r.chance.three).map((r) => [r.run_id, r.chance.three])),
         run: m.run_id, date, parts: p.parts, fields: own.fields.filter((f) => f !== 'risk'), all: Object.keys(m.fields), chance: m.chance,
         cell: m.grid.cell_area_km2 || (m.grid.dx_m / 1000) ** 2, least: NAMES_DAY_KM2[m.product] || 500,
+        grid: own.areas ? m.grid : null,
         note: { stamp, since: new Date(p.since).toISOString(), runs: p.runs.map((r) => r.run_id), parts: p.parts },
       };
       making.set(key, new Promise((ok) => {
@@ -198,7 +207,7 @@ export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
     let x = null;
     try { x = await of(m, wait); } catch (e) { console.warn(`[nova] the whole day of ${m?.run_id}: ${e.message}`); }
     if (!x) return m;
-    const { note } = x, own = m.days.find((d) => d.date === x.date), stats = { ...note.stats };
+    const { note } = x, own = m.days.find((d) => d.date === x.date), stats = { ...note.stats }, areas = note.areas && Object.fromEntries(Object.entries(note.areas).map(([a, v]) => [a, { ...v }]));
     /* the others need no map to be read: the highest of the day is the highest of its times */
     const at = new Map([m, ...note.runs.map((id) => read(productOf(id), id))].filter(Boolean).map((r) => [r.run_id, r]));
     for (const f of own.fields) {
@@ -208,8 +217,14 @@ export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
       if (v == null) continue;
       for (const p of note.parts) { const y = at.get(p.run)?.frames.find((q) => q.lead_min === p.lead)?.stats?.[f]?.[k]; if (y != null) v = low ? Math.min(v, y) : Math.max(v, y); }
       stats[f] = { ...own.stats[f], [k]: v };
+      for (const [a, s] of Object.entries(areas || {})) {
+        let w = own.areas?.[a]?.[f];
+        if (w == null) continue;
+        for (const p of note.parts) { const y = at.get(p.run)?.frames.find((q) => q.lead_min === p.lead)?.areas?.[a]?.[f]; if (y != null) w = low ? Math.min(w, y) : Math.max(w, y); }
+        s[f] = w;
+      }
     }
-    const whole = { stamp: note.stamp, since: note.since, runs: note.runs, stats, level: note.level };
+    const whole = { stamp: note.stamp, since: note.since, runs: note.runs, stats, level: note.level, ...(areas && { areas }) };
     return { ...m, days: m.days.map((d) => (d === own ? { ...d, whole } : d)) };
   }
 

@@ -214,8 +214,8 @@ export function TimeBar({ title, badges, count, index, onIndex, playing, setPlay
 }
 
 /* ── the map ──────────────────────────────────────────────────────────────── */
-/* the grey map with its place names over the field, opened on an area (lib/stormArea.js: the UK and Ireland, or
-   Europe). Returns [ref for the div, ref to the Leaflet map]; `onMap` gets the map once, when it is made */
+/* the grey map with its place names over the field, opened on an area (lib/stormArea.js: the UK and Ireland, Europe
+   or North Africa). Returns [ref for the div, ref to the Leaflet map]; `onMap` gets the map once, when it is made */
 export function useAreaMap(onMap, area = AREAS.uk) {
   const el = useRef(null), map = useRef(null), on = useRef(area);
   useEffect(() => {
@@ -261,11 +261,11 @@ export function StylePick({ value, onPick }) {
     </div>
   );
 }
-/** The areas a model is made for. */
-export function AreaSwitch({ area, onPick }) {
+/** The areas a model is made for (lib/stormArea.js STORM_AREAS, SNOW_AREAS). area: the id of the one on show. */
+export function AreaSwitch({ areas, area, onPick }) {
   return (
     <div role="radiogroup" aria-label="Area" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
-      {Object.values(AREAS).map((a) => (
+      {areas.map((a) => (
         <button key={a.id} type="button" role="radio" aria-checked={area === a.id} onClick={() => onPick(a.id)}
           style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 13px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
             background: area === a.id ? '#0f172a' : 'transparent', color: area === a.id ? '#fff' : T.mid }}>{a.name}</button>

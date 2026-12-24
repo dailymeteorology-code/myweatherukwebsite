@@ -7,7 +7,8 @@
 
    Three products, never mixed:
      TCM Main Run    2 km, 03/09/15/21 UK time, AWS multi-model blend, for the UK and Ireland
-     the same for Europe (`europe`), 10 km: an engine of its own (tools/tcm-nova/nova/europe/), picked with the area switch
+     the same for Europe (`europe`), 10 km: an engine of its own (tools/tcm-nova/nova/europe/), picked with the area switch. Its
+                     map goes from the Sahel to the Arctic, and is looked at as Europe or as North Africa (lib/novaAreas.js)
                      and of both, every hour in between, a run for every half hour of the next twelve hours and every hour
                      after them (tools/tcm-nova/nova/hourly.py), which is what the page opens on
      TCM Hyper-Short 1.5 km, a run for every radar picture, 24 h ahead: radar, lightning, the latest UKV
@@ -27,10 +28,11 @@ import L from 'leaflet';
 import { runWhen } from '@/lib/runWords';
 import { SHADES, SPANS, paintStrikes, strikeWords } from '@/lib/stormStrikes';
 import { useStormStrikes, useStrikeLayer } from '@/components/tcm/strikeOverlay';
-import { AREAS, areaOf } from '@/lib/stormArea';
+import { AREAS, STORM_AREAS, areaOf } from '@/lib/stormArea';
+import { inArea, reachesArea, within } from '@/lib/novaAreas';
 import { paint, ready } from '@/lib/outlookPaint';
 import { GROUPS, keyItems, layerOf, pctText, valueText } from '@/lib/stormLayers';
-import { RISKS, levelOfRisk, riskMap } from '@/lib/stormRisk';
+import { RISKS, inPct, levelOfRisk, riskMap } from '@/lib/stormRisk';
 import { showOn } from '@/components/tcm/outlookLayer';
 import { KeyWords } from '@/components/tcm/riskWords';
 import { INGREDIENTS } from '@/components/tcm/europeLayers';
@@ -54,10 +56,13 @@ import {
 } from 'lucide-react';
 
 const PRODUCTS = {
-  main: { label: 'TCM Main Run', res: '2 km', area: 'uk', blurb: 'A new run every hour · seven models at 2 km, the UKV’s own lightning and the lightning of the last three hours' },
-  europe: { label: 'TCM Main Run', res: '10 km', area: 'europe', blurb: 'A new run every hour · five models and four ensembles, with the ground, the season and the usual lightning of every part of Europe' },
-  hyper: { label: 'TCM Hyper-Short', res: '1.5 km', area: 'uk', blurb: 'A new run every 15 minutes · radar and lightning, handing over to the latest UKV · 24 hours ahead' },
+  main: { label: 'TCM Main Run', res: '2 km', blurb: 'A new run every hour · seven models at 2 km, the UKV’s own lightning and the lightning of the last three hours' },
+  europe: { label: 'TCM Main Run', res: '10 km', blurb: 'A new run every hour · five models and four ensembles, with the ground, the season and the usual lightning of every place' },
+  hyper: { label: 'TCM Hyper-Short', res: '1.5 km', blurb: 'A new run every 15 minutes · radar and lightning, handing over to the latest UKV · 24 hours ahead' },
 };
+
+/* what the page can be switched to: the Main Run for an area, or Hyper-Short; and which product's runs that reads */
+const VIEWS = { ...Object.fromEntries(STORM_AREAS.map((a) => [a.id, a.product])), hyper: 'hyper' };
 
 /* what the left column lists: field, label, icon */
 const HAZARDS = [
@@ -173,14 +178,15 @@ async function combineFrames({ product, manifest, win, field, layer, how, any, a
   return { data: await anyTime(manifest, field, few, (l, f) => heldField(manifest, f, { lead: l })), at };
 }
 
-/* the extreme anywhere on the map of a combined field, when it came, and the area at each risk level or above */
-function windowStats(combo, layer) {
+/* the extreme anywhere on the map of a combined field, when it came, and the area at each risk level or above. inside: which of its cells
+   count (lib/novaAreas.js; null: all) */
+function windowStats(combo, layer, inside = null) {
   const { data, at, times, grid } = combo, { low, look: { place, colours, key } } = layer;
   let best = NaN, bi = -1;
   const count = new Float64Array(key ? colours.length : 0);
   for (let i = 0; i < data.length; i += 1) {
     const v = data[i];
-    if (!Number.isFinite(v)) continue;
+    if (!Number.isFinite(v) || (inside && !inside(i))) continue;
     if (bi < 0 || (low ? v < best : v > best)) { best = v; bi = i; }
     const q = key ? Math.min(colours.length, Math.floor(place(v) + 1e-6)) : 0;
     if (q >= 1) count[q - 1] += 1;
@@ -310,7 +316,7 @@ function useOldRun(product, t) {
 const NOVA_MAP = { ...MAP_BOX, height: 'clamp(420px, calc(100vh - 372px), 760px)', minHeight: 420 };
 /* One frame (or one whole day) of one field. While hours are being combined (`combining`) it
    fetches nothing and shows `combined`, the field the page made, once it is ready. */
-function NovaMap({ product, manifest, lead, day = null, layerKey, layer, style, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null }) {
+function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer, style, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null }) {
   const overlay = useRef(null), dataRef = useRef(null), hy = useRef(null), pin = useRef(null);
   const drawn = hyper?.drawn && !combining ? hyper.drawn : null;           // which of Hyper-Short's own layers is on show
   hy.current = hyper;
@@ -329,7 +335,7 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, layer, style, 
     if (ix < 0 || iy < 0 || ix >= g.nx || iy >= g.ny) { onHover(null); return; }
     const i = iy * g.nx + ix;
     onHover({ v: d.data[i], p: d.chances?.[0]?.[i], s: d.chances?.[1]?.[i], lat: e.latlng.lat, lon: e.latlng.lng, when: d.at && d.at[i] !== 255 ? d.times[d.at[i]] : null });
-  }), AREAS[PRODUCTS[product].area]);
+  }), region);
   useStrikeLayer(map, strikes);
   const live = useHyperMap({ mapRef: map, on: !!drawn, run: hyper?.run, moments: hyper?.moments || NO_MOMENTS, layer: drawn || 'rain', style, clock: hyper?.clock, playing: !!hyper?.playing });
   useHyperPlay({ clock: hyper?.clock, moments: hyper?.moments || NO_MOMENTS, playing: !!drawn && !!hyper?.playing, has: live.has });
@@ -383,21 +389,24 @@ function Legend({ layer, rain, run }) {
 }
 
 /* ── page ────────────────────────────────────────────────────────────────── */
-/* NOVA is open to everyone (17 Nov 2026, at the user's request): the UK and Ireland, and Europe since 22 Dec 2026. */
+/* NOVA is open to everyone (17 Nov 2026, at the user's request): the UK and Ireland, Europe since 22 Dec 2026 and North Africa since
+   24 Dec 2026. */
 export default function TCMNova({ product }) {
-  /* the product: the one the address asks for (/TCMHyper, or ?area=europe), or the one last looked at */
+  /* the view: the one the address asks for (/TCMHyper, or ?area=europe), or the one last looked at */
   const { search } = useLocation();
   const area = new URLSearchParams(search).get('area');
-  return <NovaModel asked={product || (AREAS[area] ? (area === 'europe' ? 'europe' : 'main') : null)} />;
+  return <NovaModel asked={product || (VIEWS[area] && AREAS[area] ? area : null)} />;
 }
+/* the view last looked at (until 24 December 2026 it was kept as the product's name) */
+const lastView = () => { try { const v = localStorage.getItem('nova_product'); return VIEWS[v] ? v : 'uk'; } catch { return 'uk'; } };
 
 function NovaModel({ asked }) {
-  const [product, setProductState] = useState(() => { if (asked) return asked; try { return PRODUCTS[localStorage.getItem('nova_product')] ? localStorage.getItem('nova_product') : 'main'; } catch { return 'main'; } });
-  const setProduct = (p) => { setProductState(p); try { localStorage.setItem('nova_product', p); } catch { /* blocked */ } };
-  useEffect(() => { if (asked) setProductState(asked); }, [asked]);
-  const region = AREAS[PRODUCTS[product].area];
-  const lastMain = useRef('main');                      // the Main Run goes back to the area it was last on
-  if (product !== 'hyper') lastMain.current = product;
+  const [view, setViewState] = useState(() => asked || lastView());
+  const setView = (v) => { setViewState(v); try { localStorage.setItem('nova_product', v); } catch { /* blocked */ } };
+  useEffect(() => { if (asked) setViewState(asked); }, [asked]);
+  const product = VIEWS[view], region = AREAS[view] || AREAS.uk;
+  const lastMain = useRef('uk');                        // the Main Run goes back to the area it was last on
+  if (view !== 'hyper') lastMain.current = view;
   const isHyper = product === 'hyper', kind = isHyper ? 'hyper' : 'storm';
   const { runs, latest, status, read, reload } = useRuns(product);
   /* the run picked, as the time it was made for, so that the other area shows its run of the same time; none: the latest is
@@ -406,8 +415,10 @@ function NovaModel({ asked }) {
   const pickedAt = picked[kind] ?? null;
   const old = useOldRun(product, pickedAt && pickedAt !== timeOf(latest?.run_id) && (runs.length || read) ? pickedAt : null);
   const kept = useRef(null);                            // while a picked run is being read, the one on show stays
-  const manifest = old ? old.run || (old.error ? latest : kept.current?.product === product ? kept.current : null) : latest;
-  kept.current = manifest;
+  const shown = old ? old.run || (old.error ? latest : kept.current?.product === product ? kept.current : null) : latest;
+  kept.current = shown;
+  /* and as the area on show sees it: its own highest values and levels (lib/novaAreas.js) */
+  const manifest = inArea(shown, region.id);
   /* the time on the map (ms), the same from run to run and from area to area; null: the run's first */
   const [at, setAt] = useState(null);
   const [playing, setPlaying] = useState(false);
@@ -435,7 +446,7 @@ function NovaModel({ asked }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => { setCombine(null); setPick(null); }, [kind]);
-  useEffect(() => { setPlaying(false); setHover(null); }, [product]);
+  useEffect(() => { setPlaying(false); setHover(null); }, [view]);
   useEffect(() => { if (product === 'europe') setTab((t) => (t === 'learning' ? 'map' : t)); }, [product]);      // its own learning is not nightly
 
   const frames = useMemo(() => (manifest?.frames || []).filter((f) => f.valid).sort((a, b) => a.lead_min - b.lead_min), [manifest]), hourly = isHourly(manifest);
@@ -546,7 +557,7 @@ function NovaModel({ asked }) {
   }, [product, manifest, layerKey, layer, how, any, winKey]);
   const comboLead = win.length ? win.reduce((x, y) => x + y.f.lead_min, 0) / win.length / 60 : 0;
   const combined = useMemo(() => (combo && combo.field === layerKey && combo.how === how ? { ...combo, layer, leadH: isHyper ? 0 : comboLead } : null), [combo, layer, layerKey, how, comboLead, isHyper]);
-  const comboStats = useMemo(() => (combined ? windowStats(combined, layer) : null), [combined, layer]);
+  const comboStats = useMemo(() => (combined ? windowStats(combined, layer, within(combined.grid, region.id)) : null), [combined, layer, region.id]);
   /* open on the frame (or the whole day) being looked at, 12 hours long */
   const openCombine = () => {
     const d = dayView ? days.find((x) => x.key === curDay) : null;
@@ -563,12 +574,12 @@ function NovaModel({ asked }) {
     setSaving(true);
     try {
       await saveWindowPng({
-        field: ready(combined.data, combined.grid, layer.look, { style, leadH: combined.leadH }), area: areaOf(combined.grid),
+        field: ready(combined.data, combined.grid, layer.look, { style, leadH: combined.leadH }), area: region,
         title: layer.label.toUpperCase(),
-        lines: [`${dayName(a)} ${hhmm(a)}  →  ${dayName(b)} ${hhmm(b)}${product === 'europe' ? '  (UK time)' : ''}`, howText(layerKey, how, layer, any)],
+        lines: [`${dayName(a)} ${hhmm(a)}  →  ${dayName(b)} ${hhmm(b)}${region.id === 'uk' ? '' : '  (UK time)'}`, howText(layerKey, how, layer, any)],
         layer, strikes: showLightning ? strikes : null, strikeText,
-        footer: `TCM NOVA${product === 'europe' ? ' Europe' : ''} · ${P.label} · run made ${manifest.init_local}`,
-        file: `nova-${product === 'europe' ? 'europe-' : ''}${layerKey}-${stamp(a)}-${stamp(b)}.png`,
+        footer: `TCM NOVA${region.id === 'uk' ? '' : ` ${region.name}`} · ${P.label} · run made ${manifest.init_local}`,
+        file: `nova-${region.id === 'uk' ? '' : `${region.id}-`}${layerKey}-${stamp(a)}-${stamp(b)}.png`,
       });
     } catch (e) {
       setComboErr(`The image could not be saved (${e.message || e}).`);
@@ -581,15 +592,15 @@ function NovaModel({ asked }) {
         {/* product selector */}
         <div role="tablist" aria-label="Forecast product" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
           {[lastMain.current, 'hyper'].map((k) => (
-            <button key={k} role="tab" aria-selected={product === k} onClick={() => setProduct(k)} type="button"
+            <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} type="button"
               style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 14px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
-                background: product === k ? 'linear-gradient(135deg,#0ea5e9,#6366f1)' : 'transparent', color: product === k ? '#fff' : T.mid }}>
-              {PRODUCTS[k].label} <span style={{ opacity: 0.75, fontWeight: 600 }}>· {PRODUCTS[k].res}</span>
+                background: view === k ? 'linear-gradient(135deg,#0ea5e9,#6366f1)' : 'transparent', color: view === k ? '#fff' : T.mid }}>
+              {PRODUCTS[VIEWS[k]].label} <span style={{ opacity: 0.75, fontWeight: 600 }}>· {PRODUCTS[VIEWS[k]].res}</span>
             </button>
           ))}
         </div>
         {/* its area: Hyper-Short is made for the UK and Ireland alone */}
-        {isHyper ? <span style={{ ...pill(T.soft, T.text) }}>{region.name}</span> : <AreaSwitch area={region.id} onPick={(a) => setProduct(a === 'europe' ? 'europe' : 'main')} />}
+        {isHyper ? <span style={{ ...pill(T.soft, T.text) }}>{region.name}</span> : <AreaSwitch areas={STORM_AREAS} area={region.id} onPick={setView} />}
         <RunButton runs={runs} value={old && !old.error ? runs.find((r) => r.at === pickedAt)?.id ?? old.id : null} at={pickedAt} onPick={pickRun} older={older}
           foot={<Link to={`/TCMArchive?product=${product}`} className="rl-foot">Every run on a calendar</Link>} />
         <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs" aria-label="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
@@ -602,7 +613,7 @@ function NovaModel({ asked }) {
         <HeadlineCard icon={CloudLightning} colour={headline.ink} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()} · ${frame ? dayName(frame.valid).toUpperCase() : '—'}`}
           title={headline.title}
           text={manifest ? <><b>{runLine(manifest.init_utc, onLatest)}</b> · {P.blurb}</> : 'Waiting for the first published run of this product.'}
-          chip={headline.word} value={Math.round(dayMax * 100)} unit="%" valueLabel={before ? 'HIGHEST CHANCE AT ONE TIME · DAY' : 'HIGHEST CHANCE OF LIGHTNING · DAY'} />
+          chip={headline.word} value={inPct(dayMax).slice(0, -1)} unit="%" valueLabel={before ? 'HIGHEST CHANCE AT ONE TIME · DAY' : 'HIGHEST CHANCE OF LIGHTNING · DAY'} />
 
         <Columns
           left={(
@@ -628,7 +639,7 @@ function NovaModel({ asked }) {
             {!manifest && (
               <div style={{ ...card, padding: 28, textAlign: 'center', color: T.mid }}>
                 {read && !old ? <Database style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} /> : <Loader2 className="animate-spin" style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} />}
-                <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{!read || old ? 'Loading the run…' : product === 'europe' ? 'The first run for Europe is on its way' : `No published ${P.label} run yet`}</div>
+                <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{!read || old ? 'Loading the run…' : product === 'europe' ? `The first run for ${region.name} is on its way` : `No published ${P.label} run yet`}</div>
                 {read && !old && (
                   <div style={{ fontSize: '0.78rem', marginTop: 4 }}>
                     {status?.state ? `Current job: ${status.state}. ` : ''}<NextRun status={status} />
@@ -677,6 +688,7 @@ function NovaModel({ asked }) {
                     </div>
                   )}
                   <Legend layer={layer} rain={drawn === 'rain'} run={run} />
+                  {!reachesArea(manifest.grid, region.id) && <div role="status" style={{ fontSize: '0.72rem', color: '#b45309' }}>This run’s map ends at the Mediterranean coast. Newer runs reach all of North Africa.</div>}
                   {!combine && drawn !== 'rain' && highest != null && !layer.low && !layer.of && layer.look.place(highest) < 1 && (
                     <div style={{ fontSize: '0.72rem', color: T.mid }}>
                       {layer.risk ? (three ? `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(frame.three?.p_thunder ?? three(fieldMax('p_thunder') || 0))} in three hours.`
@@ -705,7 +717,7 @@ function NovaModel({ asked }) {
                   )}
                 </div>
                 <div style={{ ...card, padding: 8, position: 'relative' }}>
-                  <NovaMap product={product} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} layer={layer} style={style} onHover={setHover}
+                  <NovaMap product={product} region={region} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} layer={layer} style={style} onHover={setHover}
                     strikes={strikes} combining={!!combine} combined={combined}
                     busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} leadH={shownLeadH}
                     hyper={isHyper ? { run, moments, clock, playing, drawn, tracks: tracks && tracksNow(run, words), pick, onPick: setPick, read: readAt } : null} />
@@ -774,7 +786,7 @@ function NovaModel({ asked }) {
                     <KeyWords engine={isHyper ? 'hyper' : 'nova'} layer={layerKey} run={manifest} items={layer.look.key} />
                   </details>
                 )}
-                {!isHyper && <ChanceNote manifest={manifest} product={product} leadH={frame?.lead_h || 0} />}
+                {!isHyper && <ChanceNote manifest={manifest} area={region.id} leadH={frame?.lead_h || 0} />}
               </>
             )}
 
@@ -798,8 +810,8 @@ function RowNote({ frames, hourly, step }) {
   );
 }
 /* what a chance on the map means: the same on the UK's map and on Europe's */
-function ChanceNote({ manifest, product, leadH }) {
-  const europe = product === 'europe';
+function ChanceNote({ manifest, area, leadH }) {
+  const europe = area !== 'uk';
   return (
     <div style={{ ...card, padding: 12, fontSize: '0.72rem', color: T.mid, lineHeight: 1.6, display: 'flex', gap: 8 }}>
       <Info style={{ width: 15, height: 15, flexShrink: 0, color: T.sky }} />
@@ -808,7 +820,7 @@ function ChanceNote({ manifest, product, leadH }) {
           <b>What the thunderstorm chance means:</b> the chance of lightning within 25 miles (40 km). {isHourly(manifest) ? 'On a whole-day map it is for any time of that day, on an hour’s map for the half hour before and after its time. The risk colours mean the same on both: an hour’s go by the three hours around it.'
             : 'On a whole-day map it is for any time of that day, on a 3-hourly map for the three hours around the time.'}
           {' '}It is checked against real lightning: 10% means it has happened about one time in ten. {isHourly(manifest) ? 'The first hours also carry on the storms already flashing when the run is made.' : 'The first two maps also carry ahead the storms already flashing when the run is made.'} Only the lightning still to come counts.
-          {europe ? ' Over the UK and Ireland this map shows the same as the UK’s own.' : ' In winter it says little beyond about two days ahead.'} Tornado layers show air that favours tornadoes, not a tornado forecast.{europe ? ' Times are UK time.' : ''}
+          {area === 'europe' ? ' Over the UK and Ireland this map shows the same as the UK’s own.' : europe ? '' : ' In winter it says little beyond about two days ahead.'} Tornado layers show air that favours tornadoes, not a tornado forecast.{europe ? ' Times are UK time.' : ''}
         </span>
       ) : (
         <span>

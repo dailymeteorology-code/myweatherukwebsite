@@ -13,6 +13,7 @@ import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
 import { beaufort, compass, condLabel, hhmm, moonPhase, sunTimes, thunderOver, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { inPct } from '@/lib/stormRisk';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
   const go = layer && onOpen ? () => onOpen(layer) : null;
@@ -217,7 +218,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
 
       {novaPeak ? (
         <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
-          <div className="lw-big" style={novaLv ? { color: novaLv.colour } : undefined}>{Math.round(novaPeak.p)}<small>%</small></div>
+          <div className="lw-big" style={novaLv ? { color: novaLv.colour } : undefined}>{inPct(novaPeak.p / 100).slice(0, -1)}<small>%</small></div>
           <div className="lw-mini">thunderstorm risk, next 24 h · TCM NOVA</div>
           <div className="lw-foot">
             {novaLv ? `${novaLv.word} risk, mainly around ${hhmm(novaPeak.t)}.` : 'No thunderstorms expected.'} Storm fuel (CAPE) up to {Math.round(cape)} J/kg.

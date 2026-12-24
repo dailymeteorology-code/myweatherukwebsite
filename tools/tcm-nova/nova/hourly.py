@@ -50,6 +50,7 @@ from . import nova3 as N3
 from . import seen as SE
 from . import store
 from . import ukv_flash as UF
+from .europe import areas as AR
 from .grid import Grid
 from .io_aws import BUCKETS, exists, log
 
@@ -337,8 +338,7 @@ def between(a, b, g):
 
 def compose(A, B, g, minutes, init, grid, st, near3):
     """The maps of a time `minutes` ahead that lies g of the way between two of the base run's (`uk_time` or `europe_time`). st: the strikes
-    of the last three hours (seen.before) or None; near3: a three-hour chance within 40 km -> that within 10. -> (fields, note); the note's
-    `three` has the highest of the three-hour chances, of lightning and of a severe storm, by which the site names the risk of the time."""
+    of the last three hours (seen.before) or None; near3: a three-hour chance within 40 km -> that within 10. -> (fields, note)."""
     first, spec = minutes == 0, hour_spec()
     x = between(A['x'], B['x'], g)
     off = ~np.isfinite(x)
@@ -360,11 +360,22 @@ def compose(A, B, g, minutes, init, grid, st, near3):
         o['p_hail_any'] = spec['any_hail_share'] * between(A['hail'], B['hail'], g) * (0.5 if first else 1)
     o['p_severe'] = DG.severe(o)
     o['p_heavy_rain'] = between(A['rain'], B['rain'], g)                                 # ten millimetres in three hours: no hour's share of that means anything
-    on = ~off
-    note['three'] = {'p_thunder': round(float(p3[on].max(initial=0)), 4), 'p_severe': round(float((o['p_severe'] * p3 / np.maximum(p, 1e-6))[on].clip(0, 1).max(initial=0)), 4)}
     o['flash_density'] = CH.within_25km(p3, near3(p3)) * between(A['dens'], B['dens'], g) / 3          # strikes for each km2 and hour, however long the time looked at
     o = {n: np.where(off, np.nan, a).astype(np.float32) for n, a in o.items()}
     return o, note
+
+
+def highest_three(o, first, grid, spec=None):
+    """The highest of the three-hour chances that go with a time's maps, of lightning and of a severe storm, by which the site names the risk
+    of the time: `three` of the whole map, `three_in` of each area Europe's is looked at by. Of the maps as they go out, the UK's laid in."""
+    p = o['p_thunder']
+    on = p > 0                                                                           # (not where there is none: NaN)
+    q = np.clip(np.where(on, p, 0.5), 1e-6, 1 - 1e-6)
+    p3 = np.where(on, N3.expit(three_hours(np.log(q / (1 - q)), first, spec)), 0)
+    worst = np.where(on, o['p_severe'] * p3 / q, 0).clip(0, 1)
+    top = lambda m: {'p_thunder': round(float(p3[m].max(initial=0)), 4), 'p_severe': round(float(worst[m].max(initial=0)), 4)}      # noqa: E731
+    where = AR.masks(grid.name)
+    return {'three': top(on), **({'three_in': {k: top(on & m) for k, m in where.items()}} if where else {})}
 
 
 def as_three(f, first, near3, spec=None):
@@ -422,7 +433,7 @@ def run(product, init=None, base=None, strikes=None, uk=None, workers=None, fres
         return None
     grid, end = base.grid, int((at[-1][0] - init).total_seconds() // 60)
     leads = steps(min(end, horizon) if horizon else end)
-    st = strikes if strikes is not None else just_seen(init, 'uk' if product == 'mainh' else 'europe')
+    st = strikes if strikes is not None else just_seen(init, 'uk' if product == 'mainh' else 'storm')
     if product == 'mainh':
         fresh = fresh or Fresh(init)
         reach = np.isfinite(base.read(at[0][1], 'mslp'))
@@ -446,6 +457,7 @@ def run(product, init=None, base=None, strikes=None, uk=None, workers=None, fres
     elif uk:
         man['uk'] = uk.note(0)
     w = store.RunWriter(product, init, man)
+    w.areas = AR.masks(grid.name)
     laid = 0
 
     def make(m, A, B, i):
@@ -456,7 +468,7 @@ def run(product, init=None, base=None, strikes=None, uk=None, workers=None, fres
         o, note = compose(A, B, g, m, init, grid, st, near3)
         if uk:
             note['uk'] = uk_in(uk, o, vt)
-        note.update(base=[a[1], b[1], round(g, 4)], neighbourhood_km=CH.KM, window_min=MINUTES, ukv_lightning_runs=max(A['n'], B['n']) or None)
+        note.update(highest_three(o, m == 0, grid), base=[a[1], b[1], round(g, 4)], neighbourhood_km=CH.KM, window_min=MINUTES, ukv_lightning_runs=max(A['n'], B['n']) or None)
         w.frame(m, vt.isoformat(), o, note)
         return note.get('uk', False)
     A, i = ends(0), 0
@@ -538,7 +550,7 @@ def whole_days(product, w, base, uk):
         return kept[i].get(name)
     notes, peaks = [], {}
     for day, mins in sorted(days.items()):
-        iso, got, st = day.isoformat(), [], {}
+        iso, got, st, by = day.isoformat(), [], {}, {}
         d = w.dir / 'days' / iso
         d.mkdir(parents=True, exist_ok=True)
         for name, a in CH.whole_day(read, hours.get(day, {}), spec).items():
@@ -549,8 +561,9 @@ def whole_days(product, w, base, uk):
             fin = a[np.isfinite(a)]
             st[name] = {'min': float(fin.min()) if fin.size else None, 'max': float(fin.max()) if fin.size else None}
             peaks[name] = max(peaks.get(name, 0), st[name]['max'] or 0)
+            AR.note(by, name, a, w.areas)
         end = datetime(day.year, day.month, day.day, tzinfo=LONDON) + timedelta(days=1)
-        notes.append({'date': iso, 'label': datetime(day.year, day.month, day.day).strftime('%A %d %B'), 'lead_min': mins, 'fields': got, 'stats': st,
+        notes.append({'date': iso, 'label': datetime(day.year, day.month, day.day).strftime('%A %d %B'), 'lead_min': mins, 'fields': got, 'stats': st, **by,
                       'complete': sum(hours.get(day, {}).values()) >= (end - datetime(day.year, day.month, day.day, tzinfo=LONDON)).total_seconds() / 3600 - 3})
     w.manifest['days'] = notes
     w.manifest['peaks'] = {k: round(v, 3) for k, v in peaks.items() if k in ('p_thunder', 'p_lightning', 'p_hail', 'p_wind_damaging', 'p_severe')}

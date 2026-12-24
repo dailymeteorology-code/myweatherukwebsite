@@ -1,17 +1,20 @@
-# TCM NOVA Europe
+# TCM NOVA for Europe, the Atlantic and North Africa
 
-Thunderstorms for the whole of Europe, four times a day, four days ahead (engine `nova-europe-1.3`, `nova/europe/`, 22 to 24 December 2026).
-It has its own index, its own ground and its own seasons: the UK run's equations were fitted to the UK alone and are not used outside it.
-Over the UK and Ireland the map shows the UK run's own forecast, so a place reads the same on both.
-Every hour a forecast for each half hour and hour ahead is made from its newest run ([HOUR_BY_HOUR.md](HOUR_BY_HOUR.md)); since engine 1.3 it keeps what that needs
-(the chance before the strikes just seen, the steering wind, a storm's gust).
+Thunderstorms from the middle of the Atlantic to the Urals and from Svalbard to the Sahel, four times a day, four days ahead (engine
+`nova-europe-2.0`, `nova/europe/`, 24 December 2026). It has its own index, its own ground and its own seasons: the UK run's equations were
+fitted to the UK alone and are not used outside it. Over the UK and Ireland the map shows the UK run's own forecast, so a place reads the
+same on both. Every hour a forecast for each half hour and hour ahead is made from its newest run ([HOUR_BY_HOUR.md](HOUR_BY_HOUR.md)).
 
 | | |
 |---|---|
 | Runs | 03:00, 09:00, 15:00 and 21:00 Europe/London, 33 maps, every 3 hours to 96 h |
-| Map | 10 km squares of equal area (EPSG:3035), 510 x 420: Iceland and Portugal to western Russia and Turkey, the North Cape to the coast of Africa |
+| Map | 10 km squares of equal area (EPSG:3035), 680 x 670, `wide10km`. Until 24 December 2026 it was 510 x 420 of these and ended at the African coast |
 | Air from | ICON-EU, ECMWF IFS, Met Office Global, GFS, ECMWF AIFS |
 | Members' rain from | ECMWF ensemble (50), AIFS ensemble (50), ICON-EU ensemble (40), GEFS (30) |
+
+The user, 23 December 2026: "the outlook should be going out as far as the current Europe Lightning does, so it covers the whole of Europe and
+the Atlantic, Also add Northern Africa to the options, with its lightning as well. [...] make the model even more accurate as it is still missing
+out on quite a few lightning strikes and areas. [...] you need it to have seasonal impacts, where it is, and so so much more".
 
 ## How a map is made
 
@@ -22,99 +25,113 @@ Every hour a forecast for each half hour and hour ahead is made from its newest 
 2. **Where they meet** (`fields.py`): 12 measures from the maps themselves. Winds coming together near the ground and at 1.5 km,
    air spreading out at 9 km, moisture gathering, fronts, warm and cold air arriving, lift ahead of a trough, spin, and the wind
    being lifted by the ground it meets, dry and moist.
-3. **The place and the season**: height, roughness, land or sea, distance to the coast, height against the country around it,
-   latitude, the usual lightning of that week of the year; how high the sun stands now and at noon, the day of the year, the local hour.
-4. **The index** (`index.py`): three small neural networks turn those 65 numbers into the chance of lightning.
-5. **The members** (`storm.py`): each model says how unstable the air is, but not surely where the showers will be. So the same air is
-   met by the rain of each of 170 ensemble members. That chance is worth 60 % of the whole at first and all of it after four days.
-6. **Set against what happened**: the result is the chance of lightning within 40 km (25 miles) in the three hours around the time, and on
-   a whole-day map at any time of that day (UK time), as often as it says. It is the UK run's yardstick (`nova/chance.py`), and the levels of
-   risk drawn from it are the UK's too (`src/lib/stormRisk.js`; `NOVA3.md`, "The levels of risk"); the whole day is worked out with the same two numbers as the UK's, which did as well here as numbers of its own.
-7. **The strikes already seen** (`nova/seen.py`): those of the three hours before the run, carried on with the wind, speak in its first two maps.
-   Lightning that is over counts only as a sign of more: the maps speak of what is still to come.
-8. **What a storm would bring there** (`nova/dangers.py`): the chance of a storm, times the share of storms that bring large hail,
-   damaging gusts, rotation or a tornado in such air.
+3. **The place and the season**: 13. Height, roughness, land or sea, distance to the coast, height against the country around it, latitude, the
+   usual lightning of that week of the year there; how high the sun stands now and at noon, the day of the year, the local hour.
+4. **What lies round about** (`storm.surroundings`): 6. The rain and the buoyant energy of the next hundreds of kilometres. A single column of a
+   global model misplaces its shower by some tens of kilometres; the country round it says that there are showers.
+5. **The index** (`index.py`, `trees.py`, `storm_index.npz`): 320 decision trees, each correcting those before it, and two small neural
+   networks turn those 71 numbers into the chance of lightning. Trees and networks err in different ways: the mean is better than either.
+6. **The members** (`storm.py`): each model says how unstable the air is, but not surely where the showers will be. So the same air is met by the
+   rain of each of 170 ensemble members, with what that member has round about. The share this has in the chance grows from a fifth at first to three
+   fifths after four days.
+7. **ICON-EU's own lightning** (its lightning potential, from the ice and water that charge a cloud) moves the chance up or down, most on the first day.
+   ICON-EU covers 29.5 to 70.5 N and 23.5 W to 62.5 E: over the last 300 km its share fades out, so that no edge shows.
+8. **Set against what happened** (`europe_index.json`): the chance of lightning within 40 km (25 miles) in the three hours around the time, and on
+   a whole-day map at any time of that day (UK time), as often as it says. Hours ahead, the season and the place each have their say, see below. It
+   is the UK run's yardstick (`nova/chance.py`), and the levels of risk drawn from it are the UK's too (`src/lib/stormRisk.js`).
+9. **The strikes already seen** (`nova/seen.py`): those of the three hours before the run, carried on with the wind, speak in its first two maps.
+10. **What a storm would bring there** (`nova/dangers.py`): the chance of a storm, times the share of storms that bring large hail,
+    damaging gusts, rotation or a tornado in such air.
 
-`ingredients` on the map says which of the four things a storm needs are there at a place: moisture, unstable air, lift, wind shear.
-How much moisture and cold-cloud energy count as "there" changes with the height of the sun, because a winter storm over a warm sea
-gets by on far less than one in July.
+`ingredients` on the map says which of the four things a storm needs are there at a place: moisture, unstable air, lift, wind shear. How much
+moisture and cold-cloud energy count as "there" changes with the height of the sun, because a winter storm over a warm sea gets by on far less than
+one in July. On the learning days 12 % of all places had moist and unstable air, and 19 % of those were struck, against 1.6 % of the others; with
+lift as well 24 %, without 12 %.
+
+## Its areas
+
+The run is one map; the page shows it as Europe (north of 34 N) or as North Africa (south of 37.6 N, 26 W to 40 E). A day or a time is named by
+the area on show: a storm over Chad does not make a day High for Europe. `areas.py` notes the highest value of every map in each area
+(`areas` beside `stats` in the manifest), `src/lib/novaAreas.js` and `server/novaRisk.js` do the rest. The automatic outlook and the drawing
+tools look only at the first map's part of it (`EUROPE_PART`).
 
 ## The UK and Ireland inside it
 
 The user (23 December 2026): "when I switch to the EU view it shows completely different data for the UK". Two forecasts had been made for the
-same ground, from different models, on different maps, and some layers of one name were worked out in two ways: Europe's height of the
-wet-bulb freezing level lay some 500 m too low in showers.
+same ground, from different models, on different maps, and some layers of one name were worked out in two ways.
 
 * `europe/uk_run.py` fetches the newest UK run of the same cycle (or one at most 12 hours older, and says which). Europe's run waits for it.
 * `nest.py` lays every layer the UK run has into Europe's map: in each 10 km square the mean of the UK's 2 km squares. Beyond the edge of the UK's
   map the difference between the two is carried outwards and fades over 200 km, so that no line shows where one ends.
 * What only Europe's run has (its own ingredients, for one) stays Europe's everywhere.
-* The manifest's `uk` names the run that was laid in and the layers.
-
-Checked on the runs of 23 December, 09:00: at T+0, T+3 and T+6 and over the whole day the two maps agree on every shared layer to within
-rounding (the chance of thunder to within 0.02 of a percentage point).
+* The manifest's `uk` names the run that was laid in and the layers. An hour of the hourly run gets the UK's own hour the same way, and is named
+  with it (`hourly.highest_three`).
 
 ## What it learned from
 
-434 days of GFS (every fourth day, April 2021 to December 2025, four times a day) against that day's lightning in half-degree cells: the
-WGLC record of Kaplan and Lau, from the WWLLN network (CC BY 4.0).
+434 days of GFS (every fourth day, April 2021 to December 2025, four times a day) against that day's lightning in half-degree cells from 5 to
+75 N and 45 W to 60 E: the WGLC record of Kaplan and Lau, from the WWLLN network (CC BY 4.0). 835,000 cells and days, 305,000 of them struck.
 
-**Tested a year at a time, on the year left out.** Ranking: how often a struck place is ranked above one that was not (.5 is a coin,
-1 is perfect). Skill: how much better than always saying the average (log score).
+**Tested on 2023, a year left out.** Ranking: how often a struck place is ranked above one that was not (.5 is a coin, 1 is perfect). Skill:
+how much better than always saying the average (log score).
 
-| | Ranking | Skill |
-|---|---|---|
-| The usual lightning of the week and the place | .848 | .081 |
-| Buoyant energy and rain | .923 | .269 |
-| All 40 measures of the column | .965 | .397 |
-| and where they meet | .967 | .407 |
-| **and the ground and the season (what is used)** | **.971** | **.435** |
-
-| Season | Ranking | Skill | | Season | Ranking | Skill |
-|---|---|---|---|---|---|---|
-| December to February | .981 | .420 | | June to August | .955 | .438 |
-| March to May | .970 | .400 | | September to November | .975 | .436 |
-
-| Region | Ranking | Skill | | Region | Ranking | Skill |
-|---|---|---|---|---|---|---|
-| Britain and Ireland | .959 | .178 | | Western Mediterranean | .944 | .407 |
-| Nordic countries | .977 | .375 | | Italy and the Adriatic | .942 | .464 |
-| France, Low Countries | .956 | .380 | | Balkans and Greece | .959 | .510 |
-| Germany, Poland, Czechia | .951 | .376 | | Turkey and Cyprus | .957 | .490 |
-| Alps and north Italy | .949 | .467 | | Ukraine, west Russia | .965 | .441 |
-| Iberia | .951 | .395 | | Iceland | .943 | .042 |
+| Area | Skill | | Season | Skill |
+|---|---|---|---|---|
+| All (ranking .974) | .558 | | December to February | .605 |
+| Europe | .563 | | March to May | .574 |
+| its land | .555 | | June to August | .515 |
+| Britain and Ireland | .435 | | September to November | .523 |
+| Atlantic | .461 | | North Africa's land | .566 |
+| | | | Sahara and Sahel | .507 |
 
 ## Set against forecasts
 
-GFS forecasts from 7 November to 21 December 2026, made up to four days before, against the strikes recorded within 40 km (Blitzortung
-and the Met Office), each week judged by numbers fitted without it:
+258 to 516 times of GFS forecasts from 19 October to 24 December 2026, 6 to 96 hours ahead, against 1.7 million strikes recorded by Blitzortung and
+the Met Office within 40 km. Every number below is from days left out of the fit.
 
-| | Day 1 | Day 2 | Day 3 | Day 4 |
+**Against the engine before it** (1.3), the same forecasts and strikes, on the first map's area:
+
+| Skill, three-hour maps | All | Land | Britain, Ireland | North Sea, Norway | Mediterranean | N Atlantic | North Africa's coast | East of 35 E |
+|---|---|---|---|---|---|---|---|---|
+| Engine 1.3 | .428 | .414 | .244 | .324 | .390 | .187 | .395 | .389 |
+| **Engine 2.0** | **.457** | **.434** | **.297** | **.350** | **.404** | **.275** | **.430** | **.458** |
+
+| | Engine 1.3 | Engine 2.0 |
+|---|---|---|
+| Ranking | .960 | .969 |
+| Struck places inside "3 % or more" (share of the map that is) | 80.7 % (5.0 %) | 85.4 % (5.5 %) |
+| the same over Britain and Ireland | 44.8 % (2.1 %) | 58.8 % (3.9 %) |
+| Struck places inside "10 % or more" | 62.1 % (2.2 %) | 66.4 % (2.3 %) |
+
+**The whole of the new map**, by hours ahead:
+
+| Skill, three-hour maps | to 12 h | to 30 h | to 54 h | to 96 h |
 |---|---|---|---|---|
-| Skill, one model | .216 | .172 | .152 | .110 |
-| Skill, with the ensemble | .257 | .164 | .129 | .132 |
-| Ranking, one model | .968 | .957 | .956 | .937 |
+| All | .444 | .417 | .417 | .356 |
+| Europe's land | .501 | .461 | .477 | .405 |
+| Britain and Ireland | .426 | .214 | .402 | .230 |
 
-| It said, three hours | 1.4 % | 3 % | 7 % | 14 % | 24 % | 38 % | 60 % |
-|---|---|---|---|---|---|---|---|
-| Lightning came, one model | 1.4 % | 3.4 % | 8.0 % | 15 % | 25 % | 34 % | 53 % |
-| Lightning came, with the ensemble | 1.5 % | 3.6 % | 8.3 % | 15 % | 23 % | 32 % | 53 % |
+| It said, three hours | 1.7 % | 4.2 % | 7.7 % | 14 % | 24 % | 36 % | 51 % | 66 % |
+|---|---|---|---|---|---|---|---|---|
+| Lightning came | 1.3 % | 3.7 % | 7.3 % | 14 % | 25 % | 37 % | 54 % | 71 % |
 
-| It said, the whole day | 3 % | 7 % | 12 % | 21 % | 37 % | 52 % | 79 % |
-|---|---|---|---|---|---|---|---|
-| Lightning came that day | 3.4 % | 8.5 % | 15 % | 24 % | 38 % | 53 % | 71 % |
+| It said, the whole day | 4 % | 8 % | 14 % | 25 % | 37 % | 52 % | 69 % | 90 % |
+|---|---|---|---|---|---|---|---|---|
+| Lightning came that day | 3.4 % | 6.1 % | 12 % | 22 % | 33 % | 47 % | 65 % | 87 % |
 
-The whole day: 65 days, skill .311, against .229 for its likeliest three hours alone.
+The whole day: 95 days, skill .403 (day 2 .428, day 3 .409, day 4 .372). It is worked out with the UK's two numbers, which hold here too.
 
-What the strikes seen before a run are worth was measured on the UK's runs (`NOVA3.md`): skill .348 to .460 for the hour and a half to
-come, .356 to .394 for the three hours after that. Europe's first two maps use the same numbers.
+**The place.** With one line for all places the skill was .362, with a step for each .398. The strikes we have come from a volunteer network that hears
+well over Europe (north of 36 N, 12 W to 32 E) and less well over the far Atlantic, Africa and the lands east of the Black Sea. There a place that
+seems to get fewer strikes than the index says may only be heard less, so a step down counts half; a step up counts whole everywhere.
 
-Over the UK the index scored .277 (log skill) where the UK run's own equation scored .374: one more reason to show the UK run there.
+**The seasons.** Those weeks are autumn and early winter, so the rest of the year rests on airports: 1.35 million three-hour spells at about 1,000
+airports on the learning days, thunder reported in 14,900 of them. The index means somewhat more thunder under a high sun than under a low one
+(`season`, .3 per unit of the noon sun's sine). With that and the places in, spring, summer and autumn each come within a tenth of what was reported.
+In winter airports report a third less than the index says, while the strikes recorded in those weeks agree with it: the strikes are followed.
 
-**The seasons.** Those weeks are winter, so the rest of the year rests on airports: 1.24 million three-hour spells at about 1,000
-airports on 361 of the learning days, thunder reported in 14,023 of them. The same index means somewhat more thunder under a high sun
-than under a low one; with that put in, it says between 0.93 and 1.16 times what was reported in every month of the year (without
-it, 1.57 times in January and 0.87 in June).
+**ICON-EU's lightning** could be tried on the runs of two days only (the German weather service keeps no more), so it moves the chance carefully: skill
+.421 to .458 for the first six hours, .496 to .507 to 15 h, .530 to .540 to 27 h.
 
 ## What a storm brings
 
@@ -134,14 +151,17 @@ a gale 0, 0, 22 %; a hot, sheared day in the Po valley 76 %, 18 %, and gusts lik
 
 ## What it cannot do
 
-- In the weeks it was checked it said too little for the coasts of Norway (a third to a half of what came) and for the countries round the North Sea
-  (about half); and three to six times too much over the Atlantic west of Ireland. Six weeks are too few to correct single regions by.
-- It has been checked as a forecast in early winter only. Summer rests on the learning days and the airports.
-- Iceland has so little lightning that the index is hardly better there than its average.
+- It has been checked as a forecast in autumn and early winter only. Summer rests on the learning days and the airports.
+- South of 25 N it is little better than the season's average so far (skill .04): few of the strikes there are heard, and the storms of the Sahel run
+  along lines that a global model does not have.
+- Over the Atlantic it says a fifth to a quarter too much, as far as the strikes heard there can tell.
+- The replay used one model. What five models and four ensembles say together should be surer; the numbers will be set again on the model's own runs.
 - 10 km squares show where storms are likely, not the single storm.
 - When a model is late or missing the others carry on; the run says which were used.
 
 ## Making it again
 
-`fit3/europe_fit.py`, a part at a time: `nets`, `cal_table`, `cal`, `air`, `seasons`, `rest`, `notes`. Its head says what each needs. After
-`seasons` always run `cal` and `rest` again; `notes` holds the words the page says of it. Tests: `tests/test_europe.py`, `tests/test_nest.py`, `tests/test_chance.py`.
+In `fit3/`: `wide_data/` (what it learns from: GFS from NOAA's open archive, the lightning record, the ground, this autumn's forecasts), `wide_learn.py` (trees and networks, into
+`storm_index.npz`), `wide_fit.py` (what their answer means: `table`, `places`, `shares`, `air`, `season`, `cal`, `day`, `needs`, `notes`, into
+`europe_index.json`; after `cal` always run `notes`, which holds the words the page says of it), `europe_fit.py` (the shares of hail, from airports). Tests:
+`tests/test_europe.py`, `tests/test_nest.py`, `tests/test_chance.py`.

@@ -115,11 +115,12 @@ export function ready(raw, grid, look, { style = 'outlook', leadH = 0 } = {}) {
   if (style !== 'hires' && !look.smooth) tidy(p, nx, ny, look.colours.length, ground / (km * km));
   return { p, nx, ny, grid, look, style: look.smooth ? 'hires' : style };
 }
-/** The highest value of a field on its map and where: { v, lat, lon }, its rim left out; null when it has none. low: the lowest. */
-export function peakOf(raw, grid, low = false) {
+/** The highest value of a field on its map and where: { v, lat, lon }, its rim left out; null when it has none. low: the lowest;
+    inside: (cell) => whether it counts (lib/novaAreas.js `within`; null: every one does). */
+export function peakOf(raw, grid, low = false, inside = null) {
   const { nx, ny } = grid, r = Math.round(areaOf(grid).rim / grid.dx_m / 2);
   let k = -1;
-  for (let y = r; y < ny - r; y += 1) for (let x = r, i = y * nx + r; x < nx - r; x += 1, i += 1) if (raw[i] === raw[i] && (k < 0 || (low ? raw[i] < raw[k] : raw[i] > raw[k]))) k = i;
+  for (let y = r; y < ny - r; y += 1) for (let x = r, i = y * nx + r; x < nx - r; x += 1, i += 1) if (raw[i] === raw[i] && (!inside || inside(i)) && (k < 0 || (low ? raw[i] < raw[k] : raw[i] > raw[k]))) k = i;
   if (k < 0) return null;
   const [lat, lon] = placeOn(grid, (k % nx) + 0.5, Math.floor(k / nx) + 0.5);
   return { v: raw[k], lat, lon };

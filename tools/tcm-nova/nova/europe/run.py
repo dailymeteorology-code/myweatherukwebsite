@@ -1,7 +1,7 @@
-"""TCM NOVA Europe: the storm forecast for the whole continent on one 10 km map, every three hours to four days ahead, four times
-a day at the UK run's own start times.
+"""TCM NOVA Europe: the storm forecast for the whole continent, the Atlantic beside it and North Africa on one 10 km map, every three
+hours to four days ahead, four times a day at the UK run's own start times.
 
-    python -m nova.europe.run --init ISO --leads 0-15 --chunk      some of the times (GitHub computes six such parts at once)
+    python -m nova.europe.run --init ISO --leads 0-6 --chunk       some of the times (GitHub computes eleven such parts at once)
     python -m nova.europe.run --init ISO --assemble                puts the parts together and publishes the run
     python -m nova.europe.run [--init ISO]                         the whole run here
 
@@ -32,6 +32,7 @@ from .. import store
 from ..config import MODELS
 from ..grid import Grid
 from ..sources import READERS, log
+from . import areas as AR
 from . import index as IX
 from . import storm as S
 from . import uk_run
@@ -89,7 +90,7 @@ def compute(init, leads, d: Path, only=None):
     ens = [k for k in ENS if k in runs]
     log('europe: ' + ', '.join(f'{k} {f"{near[k]:%d %HZ} then " if k in near else ""}{r:%d %HZ}' for k, r in runs.items()))
     errors = {}
-    st = SE.before(init, 'europe') if any(h in SE.LEADS for h in leads) else None          # the strikes of the three hours before
+    st = SE.before(init, 'storm') if any(h in SE.LEADS for h in leads) else None           # the strikes of the three hours before
 
     def fetch(vt):
         t0, a, b, secs = time.time(), {}, {}, {}
@@ -110,7 +111,7 @@ def compute(init, leads, d: Path, only=None):
             b = {k: r for k, f in fb.items() if (r := f.result()) is not None}
         return a, b, round(time.time() - t0, 1), secs
     w = store.RunWriter.__new__(store.RunWriter)            # a writer of maps only
-    w.dir, w.manifest = d, {'frames': [], 'fields': {}}
+    w.dir, w.manifest, w.areas = d, {'frames': [], 'fields': {}}, AR.masks(S.GRID)
     (d / 'frames').mkdir(parents=True, exist_ok=True)
     every = sorted({h for lead in leads for h in (lead, lead + STEP_H)})                 # each time needs the rain of the three hours after it too
     pool = cf.ThreadPoolExecutor(1)
@@ -185,6 +186,7 @@ def lay_in_uk(uk, d, f, shape):
         a = store.quantise(name, a)
         _write(d / 'frames' / str(m) / f'{name}.bin', a)
         f['stats'][name] = _stats(np.asarray(a, np.float32))
+        AR.note(f, name, a, AR.masks(S.GRID))
         changed.append(name)
     for name in list(f['stats']):
         own = _read(d, m, name, shape)
@@ -227,6 +229,7 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
             a = store.quantise(name, as_uk(name, a, vt=vt) if uk and uk.whole_days else a)             # a run that began earlier counts its rain from then
             _write(at / f'{name}.bin', a)
             f['stats'][name] = _stats(np.asarray(a, np.float32))
+            AR.note(f, name, a, AR.masks(S.GRID))
     fields = {}
     for f in frames:
         for k, s in f['stats'].items():
@@ -243,13 +246,14 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
     for f in frames:
         days.setdefault(datetime.fromisoformat(f['valid']).astimezone(LONDON).date().isoformat(), []).append(f['lead_min'])
     for day, mins in sorted(days.items()):
-        got, st = [], {}
+        got, st, by = [], {}, {}
 
         def keep(name, a, uk_day=day):
             a = as_uk(name, a, day=uk_day) if a.dtype != np.int8 else a
             _write(d / 'days' / uk_day / f'{name}.bin', a)
             got.append(name)
             st[name] = {k: v for k, v in _stats(a).items() if k in ('min', 'max')}
+            AR.note(by, name, a, AR.masks(S.GRID))
             if name in PEAKS:
                 peak[name] = np.fmax(peak.get(name, np.zeros(shape, np.float32)), a)
             return a
@@ -280,7 +284,7 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
         if us is not None and top is not None:
             keep('x_usual', store.quantise('x_usual', np.clip(top / np.maximum(us.astype(np.float32), 0.004), 0, 60)))
         notes.append({'date': day, 'label': datetime.fromisoformat(day).strftime('%A %d %B'), 'lead_min': mins, 'fields': got, 'stats': st,
-                      'dtypes': {'ingredients': 'int8'},
+                      'dtypes': {'ingredients': 'int8'}, **by,
                       'complete': len(mins) >= 24 // STEP_H - 1})
     for k, a in peak.items():
         _write(d / 'summary' / f'max_{k}.bin', a)
@@ -291,11 +295,12 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
         'horizon_h': horizon_h, 'step_h': STEP_H, 'sources': {k: {'label': MODELS[k]['label'], 'cycle_utc': (near or {}).get(k, r).isoformat(), 'kind': MODELS[k]['kind'],
                                                              **({'then_utc': r.isoformat()} if k in (near or {}) else {})} for k, r in runs.items()},
         'unavailable': {k: 'no run reached the end of this one' for k in DET + ENS if k not in runs}, 'errors': {k: v[:6] for k, v in errors.items()},
-        'method': ('Every model that covers the continent is brought to one 10 km map. From each: 40 ingredients of a storm (moisture, buoyancy, inhibition, cold cloud, '
-                   'wind shear, dry air aloft and more), 12 measures of where they meet (converging winds, fronts, hills lifting the wind, warm and cold air on the '
-                   'move), the ground (height, roughness, land and sea, coast) and the season (sun, time of day and year, the usual lightning of the place). Networks '
-                   'trained on five years of European lightning give each model\'s chance; the rain of every ensemble member spreads it; it is set against the '
-                   'strikes that were recorded; and the first two maps also use the strikes of the three hours before the run.'
+        'method': ('Every model is brought to one 10 km map, from the middle of the Atlantic to the Urals and from Svalbard to the Sahel. From each: 40 ingredients of a storm '
+                   '(moisture, buoyancy, inhibition, cold cloud, wind shear, dry air aloft and more), 12 measures of where they meet (converging winds, fronts, hills lifting the '
+                   'wind, warm and cold air on the move), the ground (height, roughness, land and sea, coast), the season (sun, time of day and year, the usual lightning of the '
+                   'place) and what lies round about. Decision trees and two small networks that learned from five years of recorded lightning give each model\'s chance; the rain of '
+                   'every ensemble member spreads it; ICON-EU\'s own lightning moves it up or down; it is set, by hours ahead, season and place, against the strikes that were '
+                   'recorded; and the first two maps also use the strikes of the three hours before the run.'
                    + (' Over the UK and Ireland every map the UK run has too is the UK run\'s own, so a place reads the same on both.' if laid else '')),
         'uk': uk.note(laid) if uk and laid else None,
         'chance': {'km': CH.KM, 'near_km': CH.NEAR_KM, 'minutes': CH.MINUTES, 'means': CH.MEANS, 'day': spec},

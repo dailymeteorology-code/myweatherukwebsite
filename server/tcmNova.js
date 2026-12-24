@@ -255,7 +255,7 @@ function replaced(a, runDir) {
    fetching every missed hour oldest-first, so the newest run never arrived. Older copies on
    D: beyond LOCAL_KEEP are removed (they stay in the GitHub release while it keeps them). */
 const MIRROR_NEWEST = { main: 3, europe: 1, hyper: 1 };
-const LOCAL_KEEP = { mainh: 26, europeh: 26, main: 28, europe: 28, hyper: 12 };   // a week of Main Runs, of Europe's too (each some 270 MB): any of them can be picked on the page; three hours of Hyper-Short, and besides (below) one run an hour of two days
+const LOCAL_KEEP = { mainh: 26, europeh: 26, main: 28, europe: 16, hyper: 12 };   // a week of Main Runs, four days of Europe's (each some 400 MB): any of them can be picked on the page, with all its maps; three hours of Hyper-Short, and besides (below) one run an hour of two days
 const HYPER_HOURS = 48;
 let syncing = null;
 

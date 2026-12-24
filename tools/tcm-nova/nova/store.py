@@ -38,24 +38,33 @@ QUANTA = [(re.compile(p), q) for p, q in (
     (r'^p_|^confidence$|^uncertainty$', 0.0005),          # probability, 0-1
     (r'^sherb$', 0.01),
     (r'^(cape_cold)$', 1.0),                               # J/kg colder than -10 C
-    (r'^(el_temp|t500)$', 0.1),                            # C
+    (r'^(el_temp|t500)$', 0.2),                            # C
+    (r'^dcape$', 5.0),                                     # J/kg
     (r'cape|cin$', 1.0),                                   # J/kg
-    (r'^srh', 1.0),                                        # m2/s2
-    (r'^precip', 0.01),                                    # mm, mm/h
-    (r'^(u10|v10|gust|shear|motion)', 0.05),               # m/s
-    (r'^(steer_[uv]|storm_gust)$', 0.1),                   # m/s
-    (r'_z$|height|level$|^wbz$', 5.0),                     # m
-    (r'^pw$', 0.1),                                        # mm
-    (r'^lapse', 0.02),                                     # K/km
+    (r'^srh', 2.0),                                        # m2/s2
+    (r'^precip_accum$', 0.05),                             # mm
+    (r'^precip', 0.01),                                    # mm/h
+    (r'^(u10|v10|motion)', 0.05),                          # m/s
+    (r'^(gust|shear|steer_[uv]$)', 0.1),                   # m/s
+    (r'^storm_gust$', 0.2),                                # m/s
+    (r'^ground_height$', 5.0),                             # m
+    (r'_z$|height|level$|^wbz$', 20.0),                    # m
+    (r'^pw$', 0.2),                                        # mm
+    (r'^lapse', 0.05),                                     # K/km
     (r'^(stp|scp)$', 0.01),                                # composite indices
-    # Europe's own (europe/storm.py)
-    (r'^(lifted_index|t850|sea_air|dthe|front|warm_adv|mslp|kindex)$', 0.1),
-    (r'^(moisture|conv10|moisture_conv|upslope|div300|vort_adv|lpi)$', 0.02),
-    (r'^(rh_mid|htop_con|ground_rough|coast_km)$', 1.0),
+    # Europe's own (europe/storm.py), whose map has 456,000 cells: with these a time is 11 MB and not 15 (24 Dec 2026)
+    (r'^(lifted_index|front|mslp|charging_index)$', 0.1),
+    (r'^(t850|sea_air|dthe|warm_adv|kindex)$', 0.2),
+    (r'^(moisture|conv10|upslope|div300|lpi)$', 0.05),
+    (r'^(moisture_conv|vort_adv)$', 0.1),
+    (r'^wmaxshear$', 5.0),
+    (r'^htop_con$', 50.0),
+    (r'^rh_mid$', 2.0),
+    (r'^(ground_rough|coast_km)$', 1.0),
     (r'^(flash_density)$', 0.0002),
     (r'^(hail_size_max_cm|x_usual)$', 0.05),
     (r'^(sun|q[cirg]_path|slw_max_gm3)$', 0.005),
-    (r'^(droplet_re_um|ice_re_um|charging_index)$', 0.1),
+    (r'^(droplet_re_um|ice_re_um)$', 0.5),
 )]
 
 
@@ -97,10 +106,12 @@ class RunWriter:
         (self.dir / 'frames').mkdir(parents=True)
         self.manifest = dict(manifest, run_id=self.id, product=product, frames=[], fields={})
 
+    areas = None                             # {area: which cells are in it}, for a map that is looked at by areas (europe/areas.py)
+
     def frame(self, lead_min, valid, fields: dict, meta: dict):
         d = self.dir / 'frames' / str(lead_min)
         d.mkdir(parents=True, exist_ok=True)
-        stats = {}
+        stats, meta = {}, dict(meta)
         for name, a in fields.items():
             a = np.asarray(a)
             if a.dtype.kind in 'iub':
@@ -112,6 +123,9 @@ class RunWriter:
             stats[name] = {'min': float(fin.min()) if fin.size else None, 'max': float(fin.max()) if fin.size else None,
                            'nan_frac': float(1 - fin.size / a.size), 'dtype': dt}
             self.manifest['fields'].setdefault(name, dt)
+            if self.areas:
+                from .europe.areas import note
+                note(meta, name, a, self.areas)
         self.manifest['frames'].append(dict(meta, lead_min=lead_min, lead_h=lead_min / 60, valid=valid, stats=stats))
 
     def packed(self, lead_min, name, buf, dtype):
