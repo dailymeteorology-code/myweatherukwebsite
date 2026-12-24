@@ -25,7 +25,7 @@ import { runWhen } from '@/lib/runWords';
 import { SHADES, SPANS, paintStrikes, strikeWords } from '@/lib/stormStrikes';
 import { useStormStrikes, useStrikeLayer } from '@/components/tcm/strikeOverlay';
 import { AREAS, areaOf } from '@/lib/stormArea';
-import { paint, peakOf, ready } from '@/lib/outlookPaint';
+import { paint, ready } from '@/lib/outlookPaint';
 import { GROUPS, keyItems, layerOf, pctText, valueText } from '@/lib/stormLayers';
 import { RISKS, levelOfRisk, riskMap } from '@/lib/stormRisk';
 import { showOn } from '@/components/tcm/outlookLayer';
@@ -37,7 +37,7 @@ import {
 import { momentsOf } from '@/lib/hyperRun';
 import {
   T, MONO, card, pill, btn, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
-  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, useMapStyle, StylePick, KeyRow, UnderMouse,
+  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, useMapStyle, AreaSwitch, StylePick, KeyRow, UnderMouse,
 } from '@/components/tcm/novaShell';
 import { PastRun, RunButton } from '@/components/tcm/runList';
 import { anyTime, isChance, meansDay } from '@/lib/novaChance';
@@ -767,18 +767,6 @@ function NovaModel({ asked }) {
             </>
           )} />
       </div>
-    </div>
-  );
-}
-/* the Main Run's two areas */
-function AreaSwitch({ area, onPick }) {
-  return (
-    <div role="radiogroup" aria-label="Area" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
-      {Object.values(AREAS).map((a) => (
-        <button key={a.id} type="button" role="radio" aria-checked={area === a.id} onClick={() => onPick(a.id)}
-          style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 13px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
-            background: area === a.id ? '#0f172a' : 'transparent', color: area === a.id ? '#fff' : T.mid }}>{a.name}</button>
-      ))}
     </div>
   );
 }

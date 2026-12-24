@@ -78,11 +78,13 @@ export const lookOfChance = (field) => (field === 'risk' ? RISK_LOOK : field ===
     first (its unit). A scale whose first colour is not see-through goes on below it. */
 export function scaleLook(stops, of = null) {
   const n = stops.length, on = stops[0][1][3] > 0;
+  /* a scale that is painted from its first colour on is kept a hair above it: at the very step it was half see-through (24 Dec 2026) */
+  const least = on ? 1.02 : 0;
   const place = (raw) => {
     const v = of ? of(raw) : raw;
     if (v !== v) return NaN;
-    if (v < stops[0][0]) return on ? 1 : 0;
-    for (let k = 1; k < n; k += 1) if (v < stops[k][0]) return k + (v - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0]);
+    if (v < stops[0][0]) return least;
+    for (let k = 1; k < n; k += 1) if (v < stops[k][0]) return Math.max(least, k + (v - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0]));
     return n;
   };
   const colourAt = (x) => {

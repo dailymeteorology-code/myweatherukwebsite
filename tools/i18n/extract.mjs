@@ -30,7 +30,7 @@ const SKIP = new Set([
   'components/tcm/cityDB.jsx', 'components/tcm/ukIrelandMask.jsx',
 ]);
 const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label', 'blurb', 'desc', 'description', 'text',
-  'tooltip', 'subtitle', 'heading', 'caption', 'hint', 'note', 'message', 'empty', 'what', 'lede', 'busyText', 'backLabel',
+  'tooltip', 'subtitle', 'heading', 'caption', 'hint', 'note', 'message', 'empty', 'what', 'dayWords', 'lede', 'busyText', 'backLabel',
   'prefix', 'suffix']);
 const TEXT_KEYS = new Set([...TEXT_ATTRS, 'name', 'short', 'long', 'summary', 'detail', 'headline', 'tip', 'help', 'body', 'cta', 'action', 'word', 'reason', 'error']);
 

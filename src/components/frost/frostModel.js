@@ -2,7 +2,7 @@
    (components/tcm/TCMScreen.jsx). The maps are frostMap.js. */
 import { useEffect, useState } from 'react';
 import { snowRiskLevel } from '@/lib/frostKey';
-import { fetchRuns, frostFrame, highestIn, loadTerrain, riskOver } from './frostMap';
+import { fetchRuns, frostField, highestIn, loadTerrain, riskOver } from './frostMap';
 
 const H = 3600e3, TZ = 'Europe/London';
 export const londonDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
@@ -38,17 +38,25 @@ export const settles = (run) => !/^tcm-/.test(run?.engine || '');
 export const hourText = (run, lead, day) => { const t = validOf(run, lead), c = clock(t); return c === '00:00' && londonDay(t) !== day.date ? '24:00' : c; };
 
 /* towns and snowy spots for "Snow by place", north to south */
-export const PLACES = [
+export const PLACES = { uk: [
   ['Lerwick', 60.155, -1.145], ['Kirkwall', 58.981, -2.96], ['Inverness', 57.478, -4.224], ['Aviemore', 57.195, -3.825],
   ['Braemar', 57.006, -3.397], ['Aberdeen', 57.149, -2.094], ['Fort William', 56.82, -5.105], ['Glasgow', 55.861, -4.251],
   ['Edinburgh', 55.953, -3.188], ['Leadhills', 55.42, -3.76], ['Newcastle', 54.978, -1.617], ['Alston', 54.811, -2.438],
   ['Belfast', 54.597, -5.93], ['Leeds', 53.8, -1.549], ['Manchester', 53.481, -2.242], ['Buxton', 53.259, -1.911],
   ['Dublin', 53.349, -6.26], ['Birmingham', 52.486, -1.89], ['Brecon', 51.946, -3.388], ['Cardiff', 51.481, -3.179],
   ['London', 51.507, -0.128], ['Princetown', 50.544, -3.99],
-];
+], europe: [
+  ['Tromsø', 69.649, 18.956], ['Rovaniemi', 66.503, 25.727], ['Reykjavik', 64.147, -21.94], ['Trondheim', 63.43, 10.395], ['Helsinki', 60.17, 24.938],
+  ['Oslo', 59.913, 10.752], ['Tallinn', 59.437, 24.754], ['Stockholm', 59.329, 18.069], ['Riga', 56.95, 24.105], ['Edinburgh', 55.953, -3.188],
+  ['Moscow', 55.756, 37.617], ['Copenhagen', 55.676, 12.568], ['Vilnius', 54.687, 25.28], ['Minsk', 53.904, 27.561], ['Berlin', 52.52, 13.405],
+  ['Warsaw', 52.23, 21.012], ['London', 51.507, -0.128], ['Brussels', 50.85, 4.352], ['Kyiv', 50.45, 30.524], ['Prague', 50.076, 14.438],
+  ['Zakopane', 49.299, 19.949], ['Paris', 48.857, 2.352], ['Vienna', 48.208, 16.374], ['Munich', 48.137, 11.575], ['Budapest', 47.498, 19.04],
+  ['Zurich', 47.377, 8.541], ['Innsbruck', 47.269, 11.404], ['Davos', 46.803, 9.836], ['Chamonix', 45.924, 6.87], ['Brașov', 45.657, 25.601],
+  ['Milan', 45.464, 9.19], ['Sarajevo', 43.857, 18.413], ['Sofia', 42.698, 23.322], ['Andorra la Vella', 42.506, 1.522], ['Istanbul', 41.008, 28.978], ['Madrid', 40.417, -3.704],
+] };
 
-/** The UK's days a run covers to their end, from today on, ten at most: { date, end (the lead at the day's end: the 24
-    hours to it are the day), leads (every time in the day), part (the run started during it) }. `all`: from the run's own
+/** The UK's days a run covers to their end, from today on, ten at most: { date, from (the lead the day before ended at), end (the lead at the
+    day's end: the 24 hours to it are the day), leads (every time in the day), part (the run started during it) }. `all`: from the run's own
     first day, for an earlier run that was picked. */
 export function runDays(run, all = false) {
   if (!run?.leads?.length) return [];
@@ -58,28 +66,29 @@ export function runDays(run, all = false) {
     const stop = londonMidnight(nextDay(d)), gap = (L) => Math.abs(validOf(run, L) - stop);
     if (stop > last + 1.5 * H) break;
     const end = run.leads.reduce((a, b) => (gap(b) < gap(a) ? b : a));
-    out.push({ date: d, end, leads: run.leads.filter((L) => L > from && L <= end), part: londonMidnight(d) < t0 });
+    out.push({ date: d, from, end, leads: run.leads.filter((L) => L > from && L <= end), part: londonMidnight(d) < t0 });
     from = end;
   }
   return out.filter((d) => (all || d.date >= today) && d.leads.length).slice(0, 10);
 }
 
-/** The runs kept (the last 48 hours), newest first, read again every ten minutes while `on`. */
-export function useFrostRuns(on = true) {
-  const [runs, setRuns] = useState(null);
+/** A region's runs that are kept (the last day or two), newest first, read again every ten minutes while `on`. */
+export function useFrostRuns(on = true, region = 'uk') {
+  const [got, setGot] = useState({ region, runs: null });
   const [error, setError] = useState(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (!on) return undefined;
     let live = true;
-    const get = () => fetchRuns().then((rs) => { if (live) { setRuns(rs); setError(null); } }).catch((e) => live && setError(e.message));
+    setError(null);
+    const get = () => fetchRuns(region).then((runs) => { if (live) { setGot({ region, runs }); setError(null); } }).catch((e) => live && setError(e.message));
     get();
     const t = setInterval(() => { if (document.visibilityState === 'visible') get(); }, 10 * 60e3);
     return () => { live = false; clearInterval(t); };
-  }, [on, round]);
-  return { runs, error, reload: () => setRound((r) => r + 1) };
+  }, [on, round, region]);
+  return { runs: got.region === region ? got.runs : null, error, reload: () => setRound((r) => r + 1) };
 }
-const keyOfRun = (run) => (run ? `${run.tag}|${run.created}` : '');
+export const keyOfRun = (run) => (run ? `${run.region}|${run.tag}|${run.created}|${run.air?.created || ''}` : '');
 
 /** Each day's risk (the level that names it, the highest anywhere, and whether it is only on high ground: riskOver) and the most snow anywhere:
     { [date]: { risk, spot, high, cm } }, filled in as the days are read, three at a time. */
@@ -94,7 +103,7 @@ export function useFrostPeaks(run, days) {
       for (let d = left.shift(); d && live; d = left.shift()) {
         const day = d;
         try {
-          const [r, a, t] = await Promise.all([frostFrame(run.tag, 'snow_risk', day.end), frostFrame(run.tag, 'snow_24h', day.end), loadTerrain().catch(() => null)]);
+          const [r, a, t] = await Promise.all([frostField(run, 'risk', { day }), frostField(run, 'day', { day }), loadTerrain(run.region).catch(() => null)]);
           if (live) setPeaks((p) => ({ ...p, [day.date]: { ...riskOver(r, t), cm: highestIn(a).v } }));
         } catch { /* a day still to come in a run being mirrored */ }
       }
@@ -115,8 +124,8 @@ export function outlookLine(days, peaks) {
 }
 
 /** A place's ten days from a run (null where the model has none: the sea). */
-export async function pointAt(lat, lon, tag) {
-  const r = await fetch(`/api/frost/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${tag ? `&run=${tag}` : ''}`);
+export async function pointAt(lat, lon, run) {
+  const r = await fetch(`/api/frost/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&run=${run.tag}&region=${run.region === 'europe' ? 'eu' : 'uk'}`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`MWUK FROST: ${r.status}`);
   return r.json();
@@ -129,7 +138,7 @@ export function useFrostPoint(pick, run) {
     if (!key) return undefined;
     let live = true;
     setPoint({ data: null, loading: true, error: null });
-    pointAt(pick.lat, pick.lon, run.tag).then((p) => live && setPoint({ data: p, loading: false, error: null }))
+    pointAt(pick.lat, pick.lon, run).then((p) => live && setPoint({ data: p, loading: false, error: null }))
       .catch((e) => live && setPoint({ data: null, loading: false, error: e.message }));
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -142,11 +151,11 @@ export function useFrostPlaces(run, on) {
   useEffect(() => {
     if (!on || !key || got.key === key) return undefined;
     let live = true;
-    Promise.all(PLACES.map(([name, lat, lon]) => pointAt(lat, lon, run.tag).then((p) => ({ name, lat, lon, p })).catch(() => ({ name, lat, lon, p: null }))))
+    Promise.all(PLACES[run.region].map(([name, lat, lon]) => pointAt(lat, lon, run).then((p) => ({ name, lat, lon, p })).catch(() => ({ name, lat, lon, p: null }))))
       .then((rows) => live && setGot({ key, rows }));
     return () => { live = false; };
   }, [key, on]); // eslint-disable-line react-hooks/exhaustive-deps
   return got.key === key ? got.rows : null;
 }
-/** About when the next run should be here: a run takes about 8¾ hours from its time to reach the site. */
-export const nextRunAt = (runs) => (runs?.length ? Date.parse(runs[0].run) + (6 + 8.75) * H : null);
+/** About when the next run should be here: a run takes about nine hours from its time to reach the site, Europe's some ten. */
+export const nextRunAt = (runs) => (runs?.length ? Date.parse(runs[0].run) + (6 + (runs[0].region === 'europe' ? 10 : 9)) * H : null);

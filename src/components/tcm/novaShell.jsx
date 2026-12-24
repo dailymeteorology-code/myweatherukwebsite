@@ -248,6 +248,18 @@ export function StylePick({ value, onPick }) {
     </div>
   );
 }
+/** The areas a model is made for. */
+export function AreaSwitch({ area, onPick }) {
+  return (
+    <div role="radiogroup" aria-label="Area" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
+      {Object.values(AREAS).map((a) => (
+        <button key={a.id} type="button" role="radio" aria-checked={area === a.id} onClick={() => onPick(a.id)}
+          style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 13px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
+            background: area === a.id ? '#0f172a' : 'transparent', color: area === a.id ? '#fff' : T.mid }}>{a.name}</button>
+      ))}
+    </div>
+  );
+}
 /** What the map says under the mouse: on the map itself, bottom left, so nothing on the page moves when it comes and goes. */
 export function UnderMouse({ children }) {
   return (

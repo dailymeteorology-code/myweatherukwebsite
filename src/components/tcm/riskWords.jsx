@@ -4,7 +4,7 @@ import React from 'react';
 import { RISKS } from '@/lib/stormRisk';
 import { V3_STARTS } from '@/lib/stormLooks';
 import { SNOW_RISK_LEVELS } from '@/lib/frostKey';
-import { LAYERS as SNOW_LAYERS } from '@/components/frost/frostMap';
+import { LAYERS as SNOW_LAYERS } from '@/components/frost/frostLayers';
 import './risk-words.css';
 
 /* what each map of the storm models says, in a sentence */
@@ -32,7 +32,8 @@ export function KeyWords({ engine, layer, run, items = [] }) {
   );
   if (engine === 'frost') return (
     <div className="rw">
-      <p>{`The colours show ${SNOW_LAYERS[layer].what}. A whole day shows ${SNOW_LAYERS[layer].day}.`}</p>
+      <p>{SNOW_LAYERS[layer].about}</p>
+      <p>{SNOW_LAYERS[layer].what === SNOW_LAYERS[layer].dayWords ? `The colours show ${SNOW_LAYERS[layer].what}.` : `The colours show ${SNOW_LAYERS[layer].what}. A whole day shows ${SNOW_LAYERS[layer].dayWords}.`}</p>
       {layer === 'risk' && <dl>{SNOW_RISK_LEVELS.map((r) => <div key={r.level}><dt><i style={{ background: r.colour }} />{r.name}</dt><dd>{`At least ${r.rule}`}</dd></div>)}</dl>}
     </div>
   );
