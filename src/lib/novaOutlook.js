@@ -18,7 +18,7 @@
 import { contours } from 'd3-contour';
 import { coarsenMax, detectEvents, timeRing } from '@/lib/areaEvents';
 import { anyTime, hoursOf, isChance, meansDay } from '@/lib/novaChance';
-import { fieldUrl, halves } from '@/lib/novaRuns';
+import { airLead, fieldUrl, halves } from '@/lib/novaRuns';
 import { RISKS, RISK_DTYPE, fromByte, riskMap } from '@/lib/stormRisk';
 
 const authHeaders = () => {
@@ -61,9 +61,10 @@ export function runName(r) {
 }
 
 const FIELDS = new Map();
-/** One field: a day summary ({ day }) or one frame ({ lead }), decoded to Float32Array. */
-export function novaField(m, { day = null, lead = null }, name) {
-  const url = fieldUrl({ ...m, product: m.product || 'main' }, name, { day, lead });
+/** One field: a day summary ({ day }; `own`: of the day the run began in, only the hours it covers itself) or one frame ({ lead }),
+    decoded to Float32Array. */
+export function novaField(m, { day = null, lead = null, own = false }, name) {
+  const url = fieldUrl({ ...m, product: m.product || 'main' }, name, { day, lead, own });
   if (FIELDS.has(url)) return FIELDS.get(url);
   const p = (async () => {
     const r = await novaGet(url);
@@ -84,8 +85,7 @@ export function novaField(m, { day = null, lead = null }, name) {
 /** The risk of one frame ({ lead }) or day ({ day }), 0 to 6.9: the run's own map of it, or made from its two chances. */
 export async function riskField(m, at) {
   if (m.fields?.risk) return novaField(m, at, 'risk');
-  const env = at.lead == null ? null : m.frames?.find((f) => f.lead_min === at.lead)?.env_lead;
-  return riskMap(...await Promise.all([novaField(m, at, 'p_thunder'), m.fields?.p_severe ? novaField(m, env == null ? at : { lead: env }, 'p_severe') : null]));
+  return riskMap(...await Promise.all([novaField(m, at, 'p_thunder'), m.fields?.p_severe ? novaField(m, at.lead == null ? at : { lead: airLead(m, at.lead) }, 'p_severe') : null]));
 }
 
 /* ── British National Grid (Airy 1830 transverse Mercator, no datum shift: ~100 m, far
@@ -299,14 +299,15 @@ export async function framesStat(m, frames, name, how = 'peak') {
 /** A field over a span of time as one map: `day` (a London day), or [from, to) in ms; null when the run does not reach it.
     how 'peak': a chance as that of it happening at any time of the span, anything else as its highest value; 'mean': the
     average of the maps inside. A run whose chances do not say what they mean (made before 23 December 2026) gives its
-    highest value for all of them. The risk is made of its two chances over the span, as a day's own is. */
-export async function spanField(m, { day = null, from, to }, name, how = 'peak') {
+    highest value for all of them. The risk is made of its two chances over the span, as a day's own is. The day the run began
+    in is the whole of it, as the TCM NOVA page shows it, unless only the run's `own` hours are asked for. */
+export async function spanField(m, { day = null, from, to, own = false }, name, how = 'peak') {
   if (name === 'risk') {
-    if (day && how === 'peak' && (m.days || []).some((d) => d.date === day && d.fields?.includes('risk'))) return novaField(m, { day }, 'risk');
-    const p = await spanField(m, { day, from, to }, 'p_thunder', how);
-    return p && riskMap(p, m.fields?.p_severe ? await spanField(m, { day, from, to }, 'p_severe', how) : null);
+    if (day && how === 'peak' && (m.days || []).some((d) => d.date === day && d.fields?.includes('risk'))) return novaField(m, { day, own }, 'risk');
+    const p = await spanField(m, { day, from, to, own }, 'p_thunder', how);
+    return p && riskMap(p, m.fields?.p_severe ? await spanField(m, { day, from, to, own }, 'p_severe', how) : null);
   }
-  if (day && how === 'peak' && (m.days || []).some((d) => d.date === day && d.fields?.includes(name))) return novaField(m, { day }, name);
+  if (day && how === 'peak' && (m.days || []).some((d) => d.date === day && d.fields?.includes(name))) return novaField(m, { day, own }, name);
   if (day) [from, to] = [londonMidnight(day), londonMidnight(nextDay(day))];
   if (how === 'peak' && meansDay(m) && isChance(name)) {
     const fr = (m.frames || []).filter((f) => f.valid && (!f.fields || f.fields.includes(name))), hours = hoursOf(fr.map((f) => Date.parse(f.valid)), from, to);

@@ -116,7 +116,7 @@ export default function NovaImportPanel({ view, timeline, validDate, levels, haz
       if (!(from < to)) throw new Error('The end has to be after the start.');
       const spanFrames = framesIn(m, from, to);
       if (span === 'custom' && !spanFrames.length) throw new Error('Those dates and times are outside this NOVA run.');
-      const fieldOver = (name) => spanField(m, day ? { day } : { from, to }, name, prefs.stat);
+      const fieldOver = (name) => spanField(m, day ? { day, own: true } : { from, to }, name, prefs.stat);        // the hours still to come
 
       if (want.areas || want.severe) {
         const p = await fieldOver('p_thunder');

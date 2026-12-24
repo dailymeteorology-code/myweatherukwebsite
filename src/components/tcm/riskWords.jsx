@@ -48,6 +48,7 @@ export function KeyWords({ engine, layer, run, items = [] }) {
             </>
           )}
       {layer !== 'rain' && <p>{engine === 'hyper' ? 'The storm maps are for the three hours around the time.' : 'A day’s map is for any time of that day, a time’s map for the three hours around it.'}</p>}
+      {engine === 'nova' && run?.days?.some((d) => d.whole) && <p>Hours before the run was made are shown as they were forecast just before they came.</p>}
       {old && layer !== 'rain' && <p><b>This run was made before 23 December 2026.</b> Its chances were for a smaller area, so they read lower than those of newer runs.</p>}
       {items.length > 0 && layer !== 'risk' && <dl className="is-short">{items.map((k) => <div key={k.label}><dt><i style={{ background: `rgb(${k.rgb.join(',')})` }} />{k.label}</dt></div>)}</dl>}
     </div>

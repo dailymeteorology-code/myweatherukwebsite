@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { requireAdmin } from './auth.js';
 import { releaseAssets } from './githubReleases.js';
 import { placeOf } from './hyperPlace.js';
+import { wholeDays } from './novaDay.js';
 import { sendRisk, withRisk } from './novaRisk.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -145,6 +146,17 @@ function manifest(product, id) {
   if (!SAFE_ID.test(id) || !id.startsWith(product + '-')) return null;
   return readJson(path.join(DATA, product, id, 'manifest.json'));
 }
+
+/* the day a run began in, whole: the hours before it as the runs before it saw them (novaDay.js) */
+const whole = wholeDays({
+  rootOf: (product) => path.join(DATA, product),
+  before: (m) => listRuns(m.product).filter((r) => r.run_id < m.run_id && ['published', 'degraded'].includes(r.status)).map((r) => r.run_id),
+  read: manifest,
+  dayOf: londonDayBounds,
+  dateOf: (ms) => { const p = londonParts(new Date(ms)); return `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`; },
+});
+/** A manifest as the pages read it: with the risk, and the whole of the day it began in (Hyper-Short looks a day ahead, and has none). */
+const forPages = (product, m) => (product === 'hyper' ? Promise.resolve(m) : whole.withWhole(m)).then((x) => withRisk(x, path.join(DATA, product, m.run_id)));
 
 /** For the status page (server/status.js): the newest published run of a product, and how the mirror is doing. */
 export function novaHealth(product) {
@@ -309,6 +321,9 @@ async function syncOnce() {
         if (await bring(product, id, a.browser_download_url, assetStamp(a))) got.push(id);
       }
       settle(product);
+      /* its day is put together before anybody asks for it */
+      const newest = product !== 'hyper' && manifest(product, readJson(path.join(dir, 'latest.json'))?.run_id || '');
+      if (newest) await whole.of(newest, 60000).catch(() => {});
     }
     for (const a of await releaseAssets('nova-state')) {
       if (a.name.endsWith('.json') && a.name !== 'latest.json') await fetchTo(a.browser_download_url, path.join(DATA, a.name));
@@ -427,20 +442,20 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     res.json({ product: p, runs: listRuns(p) });
   });
 
-  app.get('/api/nova/:product/latest', (req, res) => {
+  app.get('/api/nova/:product/latest', async (req, res) => {
     const p = prod(req, res); if (!p) return;
     const latest = readJson(path.join(DATA, p, 'latest.json'));
     const m = latest && manifest(p, latest.run_id);
     if (!m) return res.status(404).json({ error: `no published ${p} run yet`, status: readJson(path.join(DATA, p, 'status.json')) });
     res.set('Cache-Control', 'no-cache');
-    res.json(withRisk(m, path.join(DATA, p, m.run_id)));
+    try { res.json(await forPages(p, m)); } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
-  app.get('/api/nova/:product/runs/:id', (req, res) => {
+  app.get('/api/nova/:product/runs/:id', async (req, res) => {
     const p = prod(req, res); if (!p) return;
     const m = manifest(p, req.params.id);
     if (!m) return res.status(404).json({ error: 'no such run for this product' });
-    res.json(withRisk(m, path.join(DATA, p, m.run_id)));
+    try { return res.json(await forPages(p, m)); } catch (e) { return res.status(500).json({ error: e.message }); }
   });
 
   /* one field of one frame: raw zlib-compressed float16/int8, row 0 = south */
@@ -482,14 +497,24 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     }
   });
 
-  // whole-UK-day summaries (max over the day's frames; total for accumulation), Main Run V5
-  app.get('/api/nova/:product/runs/:id/day/:date/:field', (req, res) => {
+  /* a whole UK day of a run: the chance at any time of it, the highest value, the rain that falls. ?whole: of the day the run
+     began in, the hours before it too, from the runs before it; without it, what the run itself says of the rest of that day */
+  app.get('/api/nova/:product/runs/:id/day/:date/:field', async (req, res) => {
     const p = prod(req, res); if (!p) return;
     const { id, date, field } = req.params;
     const m = manifest(p, id);
     if (!m) return res.status(404).json({ error: 'no such run for this product' });
     const d = (m.days || []).find((x) => x.date === date);
     if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(404).json({ error: 'no such day in this run' });
+    if (req.query.whole && p !== 'hyper' && SAFE_FIELD.test(field)) {
+      try {
+        const x = await whole.field(m, date, field);
+        if (x) {
+          res.set({ 'Content-Type': 'application/octet-stream', 'X-Nova-Dtype': x.dtype, 'Cache-Control': 'public, max-age=86400, immutable' });
+          return res.end(x.buf);
+        }
+      } catch (e) { console.warn(`[nova] the whole day of ${id}, ${field}: ${e.message}`); }                              // the run's own, then
+    }
     if (field === 'risk' && !d.fields.includes('risk')) return sendRisk(res, `${id}|${m.published_utc}`, 'public, max-age=86400, immutable', path.join(DATA, p, id, 'days', date));
     if (!SAFE_FIELD.test(field) || !d.fields.includes(field)) return res.status(404).json({ error: 'field not summarised for this day' });
     const file = path.join(DATA, p, id, 'days', date, `${field}.bin`);

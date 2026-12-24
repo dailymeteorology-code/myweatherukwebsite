@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { anyTime, isChance, meansDay, windowHours } from '../src/lib/novaChance.js';
-import { fieldUrl, frameNear, idAt, runKey, sameRun, timeOf } from '../src/lib/novaRuns.js';
+import { airLead, fieldUrl, frameNear, idAt, ofPages, runKey, sameRun, timeOf } from '../src/lib/novaRuns.js';
 
 const day = JSON.parse(fs.readFileSync(new URL('../tools/tcm-nova/nova/nova3_combine.json', import.meta.url), 'utf8')).day;
 
@@ -40,8 +40,23 @@ test('a run by its time, the same on both maps, and its files', () => {
   const v = Math.round(Date.parse(m.published_utc) / 1000).toString(36);
   assert.equal(fieldUrl(m, 'p_thunder', { lead: 0 }), `/api/nova/main/runs/main-20261223T0900Z/frame/0/p_thunder?v=${v}`);
   assert.equal(fieldUrl({ ...m, archive: {} }, 'p_hail', { day: '2026-12-24' }), `/api/tcm-archive/main/runs/main-20261223T0900Z/day/2026-12-24/p_hail?v=${v}`);
+  /* the day the run began in is read whole where the server has it so, unless the run's own hours are asked for */
+  const days = [{ date: '2026-12-23', level: 1, stats: { p_thunder: { max: 0.1 }, mu_cape: { max: 40 } }, whole: { stamp: 'abc', level: 2, stats: { p_thunder: { max: 0.5 } } } }, { date: '2026-12-24', level: 0, stats: {} }];
+  const w = ofPages({ ...m, days });
+  assert.ok(fieldUrl(w, 'risk', { day: '2026-12-23' }).endsWith(`/day/2026-12-23/risk?v=${v}&whole=abc`));
+  for (const x of [fieldUrl(w, 'risk', { day: '2026-12-23', own: true }), fieldUrl(w, 'risk', { day: '2026-12-24' }), fieldUrl(w, 'risk', { lead: 0 }), fieldUrl({ ...w, archive: {} }, 'risk', { day: '2026-12-23' })]) assert.ok(!x.includes('whole'), x);
+  assert.deepEqual([w.days[0].level, w.days[0].stats, w.days[0].own.level, w.days[1]], [2, { p_thunder: { max: 0.5 }, mu_cape: { max: 40 } }, 1, days[1]]);
+  assert.equal(ofPages(m), m);
   assert.ok(sameRun(m, { ...m }) && !sameRun(m, { ...m, published_utc: '2026-12-23T10:00:00Z' }) && !sameRun(null, null));
   assert.notEqual(runKey(m), runKey({ ...m, published_utc: '2026-12-23T10:00:00Z' }));
+});
+
+test('the chance of severe storms at a time is of that time', () => {
+  const frames = [0, 15, 60, 75].map((lead) => ({ lead_min: lead, env_lead: lead < 60 ? 0 : 60 }));
+  assert.deepEqual([0, 15, 60, 75].map((l) => airLead({ product: 'hyper', frames }, l)), [0, 0, 60, 60]);         // kept by the hour
+  /* Europe's frames name the first as the keeper of the ground: that is no word on the storms */
+  assert.deepEqual([0, 180, 360].map((l) => airLead({ product: 'europe', frames: [0, 180, 360].map((lead) => ({ lead_min: lead, env_lead: 0 })) }, l)), [0, 180, 360]);
+  assert.equal(airLead({ product: 'main', frames: [{ lead_min: 180 }] }, 180), 180);
 });
 
 test('the map keeps its time from run to run', () => {

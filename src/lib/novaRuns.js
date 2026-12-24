@@ -28,18 +28,23 @@ export const olderRuns = async (product, listed = []) => {
   return (await lines(`/api/tcm-archive/${product}/runs?brief=1`)).filter((r) => !there.has(r.id) && r.at < oldest);
 };
 
+/* The day a run began in, whole (server/novaDay.js): the hours before the run was made come from the runs before it. That day's
+   level and highest values are then the whole day's; `own` keeps what the run itself says of the rest of it. */
+export const ofPages = (m) => (m.days?.some((d) => d.whole) ? { ...m, days: m.days.map((d) => (d.whole
+  ? { ...d, level: d.whole.level, stats: { ...d.stats, ...d.whole.stats }, own: { level: d.level, stats: d.stats } } : d)) } : m);
+
 /** The newest run of a product ('main', 'europe' or 'hyper'): its manifest. Throws { locked } when only admins may see it. */
 export async function newestRun(product) {
   const r = await novaFetch(`/api/nova/${product}/latest`);
   if (r.status === 401 || r.status === 403) { const e = new Error(`${product === 'hyper' ? 'Hyper-Short' : 'TCM NOVA'} is not open yet`); e.locked = true; throw e; }
   if (!r.ok) throw new Error(product === 'europe' ? 'The first run for Europe is on its way' : `No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
-  return r.json();
+  return ofPages(await r.json());
 }
 /** A run by its name: its manifest, from the store or else the archive. */
 export async function openRun(product, id) {
   for (const at of ['nova', 'tcm-archive']) {
     const r = await novaFetch(`/api/${at}/${product}/runs/${id}`);
-    if (r.ok) return r.json();
+    if (r.ok) return ofPages(await r.json());
     if (r.status !== 404) throw new Error('This run could not be read');
   }
   throw new Error('This run is no longer kept');
@@ -49,10 +54,12 @@ export const sameRun = (a, b) => !!a && !!b && a.run_id === b.run_id && a.publis
 export const runKey = (m) => (m ? `${m.run_id}|${m.published_utc || ''}` : '');
 
 /** The address of one of a run's files: a field of a frame (`lead`, minutes) or of a whole day. A run made again has the same
-    name, so when it was published is part of the address: a browser that kept the old file asks for the new one. */
-export function fieldUrl(m, field, { lead = null, day = null } = {}) {
-  const v = Date.parse(m.published_utc || '') || 0;
-  return `/api/${m.archive ? 'tcm-archive' : 'nova'}/${m.product}/runs/${m.run_id}/${day ? `day/${day}` : `frame/${lead}`}/${field}${v ? `?v=${Math.round(v / 1000).toString(36)}` : ''}`;
+    name, so when it was published is part of the address: a browser that kept the old file asks for the new one. The day the
+    run began in is read whole where the server has it so; `own`: only what this run says of the rest of it. */
+export function fieldUrl(m, field, { lead = null, day = null, own = false } = {}) {
+  const v = Date.parse(m.published_utc || '') || 0, whole = day && !own && !m.archive ? m.days?.find((d) => d.date === day)?.whole?.stamp : null;
+  const q = [v && `v=${Math.round(v / 1000).toString(36)}`, whole && `whole=${whole}`].filter(Boolean).join('&');
+  return `/api/${m.archive ? 'tcm-archive' : 'nova'}/${m.product}/runs/${m.run_id}/${day ? `day/${day}` : `frame/${lead}`}/${field}${q ? `?${q}` : ''}`;
 }
 /** A file's bytes. */
 export async function readRaw(m, field, at) {
@@ -80,6 +87,11 @@ export async function readField(m, field, at) {
   for (let i = 0; i < u.length; i++) out[i] = h[u[i]];
   return out;
 }
+
+/** The frame that has the chance of severe storms, and the state of the air, for the one at `lead` (minutes): Hyper-Short keeps
+    them by the hour, its rain and lightning by the quarter. In the other models every frame has its own (theirs name the frame
+    that keeps the ground, which is the same all through a run). */
+export const airLead = (m, lead) => (m.product === 'hyper' ? m.frames?.find((f) => f.lead_min === lead)?.env_lead ?? lead : lead);
 
 /** The frame of a run nearest a time (ms): its place in `frames`. With no time asked for, the one the clock is at (a run made
     last night opens on today); the first when the run does not reach the time. */

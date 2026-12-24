@@ -10,7 +10,7 @@
    How a map is drawn is in lib/outlookPaint.js, its colours and key in lib/stormLooks.js. */
 import { base44 } from '@/api/base44Client';
 import { AREAS, projectionOf } from '@/lib/stormArea';
-import { newestRun, openRun, readField } from '@/lib/novaRuns';
+import { airLead, newestRun, openRun, readField } from '@/lib/novaRuns';
 import { V3_LOOK } from '@/lib/stormLooks';
 import { RISKS, riskMap, riskOf } from '@/lib/stormRisk';
 
@@ -99,8 +99,7 @@ export const loadNova = async (product = 'main', id = null) => withRisk(await (i
 export const novaField = async (run, field, at) => (field !== 'risk' || (run.fields?.risk && run.fields.risk !== MADE) ? readField(run, field, at) : riskMap(...await chancesOf(run, at)));
 /** The two chances the risk is made of: [of lightning, of severe weather or null]. (Hyper-Short's severe chances are by the hour.) */
 export function chancesOf(run, at) {
-  const env = at.lead == null ? null : run.frames?.find((f) => f.lead_min === at.lead)?.env_lead;
-  return Promise.all([readField(run, 'p_thunder', at), run.fields?.p_severe ? readField(run, 'p_severe', env == null ? at : { lead: env }) : null]);
+  return Promise.all([readField(run, 'p_thunder', at), run.fields?.p_severe ? readField(run, 'p_severe', at.lead == null ? at : { lead: airLead(run, at.lead) }) : null]);
 }
 /** A map's value at a place (between its cells; NaN where it has none). */
 export function novaAt(data, grid, lat, lon) {

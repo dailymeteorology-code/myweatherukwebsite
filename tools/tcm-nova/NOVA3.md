@@ -127,6 +127,12 @@ strikes seen are what they are: a sign of more. How good a sign, over the first 
 Close to a strike of the last hour, where the forecast alone had said under 1 %, 1 to 3, 3 to 10, 10 to 30 and more than 30 %, lightning
 came again within 40 km in 18, 19, 33, 59 and 84 % of cases; the equation says 17, 22, 29, 53 and 76 %.
 
+**Today, whole.** A run looks ahead from the time it was made, so the last run of a day has only three hours of it, and laid under the
+strikes since midnight its map seemed to have missed most of them. On the pages the map of the day a run began in is therefore the
+whole day: each hour as the newest run before it forecast it, put together by the rules a run makes its own days by. Nothing is
+changed with hindsight, and the page says from which hour on the run itself speaks. The verification, the outlook graphics and the
+archive read the run's own part of the day (`server/novaDay.js`; without `?whole=` the day's address gives that too).
+
 ## The tests
 
 (Of the index, and of the equation as it was on 22 December; the equation of today is in the section above.)

@@ -13,8 +13,9 @@ export function halfOf(u) {
 const HALF = (() => { const t = new Float32Array(65536); for (let u = 0; u < 65536; u += 1) t[u] = halfOf(u); return t; })();
 
 /** A stored field file as a Float32Array. */
-export function decodeField(buf, dtype = 'float16') {
-  const raw = zlib.inflateSync(buf);
+export const decodeField = (buf, dtype = 'float16') => decodeRaw(zlib.inflateSync(buf), dtype);
+/** The same from its bytes once inflated. */
+export function decodeRaw(raw, dtype = 'float16') {
   if (dtype === 'int8') return Float32Array.from(new Int8Array(raw.buffer, raw.byteOffset, raw.length));
   const out = new Float32Array(raw.length >> 1);
   for (let i = 0; i < out.length; i += 1) out[i] = HALF[raw[2 * i] | (raw[2 * i + 1] << 8)];

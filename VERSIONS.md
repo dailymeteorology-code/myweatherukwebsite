@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.005 | 2026-12-23 | Patch | — | TCM NOVA's risk levels no longer exaggerate (Enhanced and higher need severe storms), smooth outlooks with a Broad style, simpler storm pages on phones, Hyper-Short 4, and the nightly learning puts strikes in their right place | Europe and winter storms |
+| 1.12.006 | 2026-12-24 | Patch | — | The storm map of today covers the whole day, with its earlier hours as they were forecast | Europe and winter storms |
+| 1.12.005 | 2026-12-23 | Patch | 737220e | TCM NOVA's risk levels no longer exaggerate (Enhanced and higher need severe storms), smooth outlooks with a Broad style, simpler storm pages on phones, Hyper-Short 4, and the nightly learning puts strikes in their right place | Europe and winter storms |
 | 1.12.004 | 2026-12-23 | Patch | 8b86b99 | Europe's storm map always carries the UK's own forecast over the UK, also when a run is made again | Europe and winter storms |
 | 1.12.003 | 2026-12-23 | Patch | 3b123c5 | TCM NOVA shows the real thunder risk (lightning within 25 miles, at any time of the day), Europe's map shows the UK's own run over the UK and Ireland, and past runs can be picked | Europe and winter storms |
 | 1.12.002 | 2026-12-23 | Patch | 94e8b28 | The radar runs on into MWUK SHORT, whose rain now covers what the radar's does | Europe and winter storms |

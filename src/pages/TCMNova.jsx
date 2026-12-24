@@ -176,7 +176,7 @@ async function combineFrames({ product, manifest, win, field, layer, how, any, a
   if (!any || !alive()) return { data: out, at };
   /* the hours of one whole day: the run has its map already */
   const leads = win.map((f) => f.lead_min), whole = (manifest.days || []).find((d) => d.fields?.includes(field) && d.lead_min?.length === leads.length && d.lead_min.every((l, i) => l === leads[i]));
-  return { data: whole ? await readField(manifest, field, { day: whole.date }) : await anyTime(manifest, field, leads, (l, f) => cachedField(manifest, l, f)), at };
+  return { data: whole ? await readField(manifest, field, { day: whole.date, own: true }) : await anyTime(manifest, field, leads, (l, f) => cachedField(manifest, l, f)), at };
 }
 
 /* the extreme anywhere on the map of a combined field, when it came, and the area at each risk level or above */
@@ -702,7 +702,7 @@ function NovaModel({ asked }) {
                     checked={threeHourly} onChange={(v) => { setThreeHourly(v); setPlaying(false); }} label="3-hourly view"
                     notes={(
                       <>
-                        {dayView && <span style={{ ...pill(T.soft, T.mid) }}>{!before && layer.risk ? 'risk at any time of the day' : !before && isChance(layerKey) ? 'chance at any time of the day' : layer.low ? 'lowest value at any time of the day' : 'highest value at any time of the day'}{dayMeta.complete ? '' : ' (part day in this run)'}</span>}
+                        {dayView && <span style={{ ...pill(T.soft, T.mid) }}>{!before && layer.risk ? 'risk at any time of the day' : !before && isChance(layerKey) ? 'chance at any time of the day' : layer.low ? 'lowest value at any time of the day' : 'highest value at any time of the day'}{dayMeta.whole ? ` (before ${hhmm(manifest.init_utc)} from earlier runs)` : dayMeta.complete ? '' : ' (part day in this run)'}</span>}
                         {product === 'main' && shownLeadH > 30 && <span style={{ ...pill(T.soft, T.mid) }} title="Beyond about a day and a half the forecast comes mostly from models with 10 to 28 km cells, so the map is drawn smoothed. The numbers are unchanged.">broad areas only this far ahead</span>}
                         {!threeHourly && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
                       </>
