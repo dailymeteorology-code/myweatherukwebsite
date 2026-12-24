@@ -11,9 +11,12 @@
  *      from the runs before them, each as it was forecast just before (novaDay.js);
  *   2  the graphic's other parts are read from the same maps: the timeline (a level for every three hours), the hazards with their
  *      chances, how sure the models are, and a few plain words;
- *   3  THERE IS A REAL CHANCE, AND A GRAPHIC IS MADE, when the chance of lightning within 25 miles is GRAPHIC_FROM or more over at
- *      least MIN_AREA_KM2 of the UK and Ireland, or the risk over land is Marginal or higher. Otherwise the day has one line.
+ *   3  THERE IS A REAL CHANCE, AND A GRAPHIC IS MADE, when the chance of lightning within 25 miles or the risk is high enough over enough
+ *      land (outlook/maps.js has the rule and how it did). Otherwise the day has one line.
  * The maps are read and the areas drawn in a thread of their own, so nobody on the site waits for them.
+ *
+ * EUROPE has the same outlooks from its own run (24 Dec 2026, the user: "introduce a European graphic, but have it only show in the broad
+ * region where the thunderstorm event is happening"): the main event of each day, the part of the map it is in, in words by country.
  *
  * What is kept is not a picture but what it shows (`doc`): the page draws it with the pieces of the hand-made graphic
  * (src/components/graphics/OutlookGraphic.jsx), at any size. The outlooks from before 24 December 2026 keep their SVG pictures.
@@ -23,7 +26,7 @@
  * the day the page shows a newer one (`now`), which the archive does not count.
  *
  * Files (never under the code): <dir>/days/<date>.json (every issue for that day), <dir>/graphics/<date>-d<n>.svg (the old
- * pictures), <dir>/index.json (the archive's list), <dir>/state.json (the run last worked through).
+ * pictures), <dir>/index.json (the archive's list), <dir>/state.json (the run last worked through); Europe's in <dir>/europe/.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +38,7 @@ import { RISKS, fromByte } from '../src/lib/stormRisk.js';
 import { decodeRaw } from './tcmArchive/grid.js';
 import { riskFrom } from './novaRisk.js';
 import { blur, coarsen, drawAreas } from './outlook/shapes.js';
-import { regionsIn, townNear, ukGeo } from './outlook/ukPlaces.js';
+import { MAPS } from './outlook/maps.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const inflate = promisify(zlib.inflate);
@@ -43,15 +46,9 @@ const inflate = promisify(zlib.inflate);
 /* ── what the outlook means: the numbers below are the whole definition ────────────────────────────────────── */
 /* A run whose day maps are the chance at any time in the day, within 40 km (25 miles). */
 export const usable = (m) => !!m?.chance?.day;
-/* A real chance: this much over at least this much ground. On 41 to 43 days of 19 October to 21 December 2026 (each week from an equation
- * fitted without it) that makes a graphic for 16 of the days themselves, 17 of the days before and 20 two days before, with lightning over
- * land on 13, 14 and 15 of them, and for every day whose lightning reached 8,000 km2 of land (10, 8 and 9). The rule until 24 December
- * 2026, 15 % over 2,000 km2, made 11, 10 and 9 with 10, 9 and 8 right, and had none for 2, 2 and 3 of those larger days. */
-export const GRAPHIC_FROM = 0.08;
-export const MIN_AREA_KM2 = 500;                      // as much as names a day's level on the TCM page
-const SEA_KM = [35, 110];                             // the areas run out over the sea this far as they are, and are gone by the second
-const COAST_KM = 40;                                  // the chance on the coasts counts this far out, then less over 40 km more
-const PEAK_KM2 = 200;                                 // "up to": reached over this much ground, not in one cell
+/* A real chance: outlook/maps.js. */
+export const GRAPHIC_FROM = MAPS.uk.from;
+export const MIN_AREA_KM2 = MAPS.uk.km2;
 /* a hazard is on the graphic from this chance at its highest; lightning always is. Of the storms in air that could make a tornado three
  * in ten are counted as one, as the model's own chance of severe storms counts them (tools/tcm-nova/nova/dangers.py) */
 const HAZARDS = [['lightning', 'p_thunder', 0], ['hail', 'p_hail', 0.05], ['wind', 'p_wind_damaging', 0.05], ['rain', 'p_heavy_rain', 0.10], ['tornado', 'p_tornado_env', 0.01, 0.3], ['severe', 'p_severe', 0.15]];
@@ -135,36 +132,48 @@ const PAIRS = { '0,1': 'mostly overnight and in the morning', '1,2': 'mostly in 
  * @param {object[]} o.times  the times the day is made of: [{ ms, risk, chance }]
  * @param {number} o.leadH  hours from the run to the middle of the day
  * @param {string} o.date   the UK date
+ * @param {string} o.region  uk or europe (outlook/maps.js)
  */
-export function assess({ grid, risk, chance, maps = {}, times = [], leadH = 0, date }) {
-  const g = ukGeo(grid), n = g.nx * g.ny, km2 = g.cell * g.cell, later = Math.max(0, Math.min(1, (leadH - 30) / 36));
+export function assess({ grid, risk, chance, maps = {}, times = [], leadH = 0, date, region = 'uk' }) {
+  const M = MAPS[region], g = M.geo(grid), n = g.nx * g.ny, km2 = g.cell * g.cell, later = Math.max(0, Math.min(1, (leadH - 30) / 36));
   /* smoothed a little, and more for the later days, whose detail is not real (as the TCM page draws them) */
-  const R = blur(coarsen(risk, grid.nx, g), g.nx, g.ny, 1 + Math.round((later * 8) / g.cell));
-  const P = blur(coarsen(chance, grid.nx, g), g.nx, g.ny, 2 + Math.round((later * 12) / g.cell));
-  const land = g.land, coast = new Uint8Array(n);
+  const R = blur(coarsen(risk, grid.nx, g), g.nx, g.ny, M.soft[0] + Math.round((later * 8) / g.cell));
+  const P = blur(coarsen(chance, grid.nx, g), g.nx, g.ny, M.soft[1] + Math.round((later * 12) / g.cell));
+  for (let i = 0; i < n; i += 1) { R[i] *= fade(g.off[i], M.sea[0], M.sea[1]); P[i] *= fade(g.off[i], M.coast, 2 * M.coast); }
+  const { areas, shape } = drawAreas(R, g, M.broad);
+  /* the part of the map it is about: all of the UK's, of Europe's the part the main event is in */
+  let view = M.frame ? M.frame(g, shape, R) : null, land = view ? g.land.map((v, i) => v & view.inside[i]) : g.land;
+  const coast = new Uint8Array(n);
   let area = 0;
   for (let i = 0; i < n; i += 1) {
-    R[i] *= fade(g.off[i], SEA_KM[0], SEA_KM[1]);
-    P[i] *= fade(g.off[i], COAST_KM, 2 * COAST_KM);
-    coast[i] = g.off[i] <= 12 ? 1 : 0;
-    if (land[i] && P[i] >= GRAPHIC_FROM) area += km2;
+    coast[i] = g.off[i] <= M.shore && (!view || view.inside[i]) ? 1 : 0;
+    if (land[i] && P[i] >= M.from) area += km2;
   }
-  const { areas, shape } = drawAreas(R, g);
   /* the level that names the day, and the ground on land each has */
   const ground = RISKS.map((_, q) => { const s = shape[q + 1]; let c = 0; if (s) for (let i = 0; i < n; i += 1) if (s[i] && land[i]) c += 1; return c * km2; });
   let level = 0;
-  ground.forEach((a, q) => { if (a >= MIN_AREA_KM2) level = q + 1; });
+  ground.forEach((a, q) => { if (a >= M.km2) level = q + 1; });
+  const expected = M.event ? level >= M.level && ground[M.level - 1] >= M.event : level >= M.level && (area >= M.km2 || level >= 2);
+  if (!expected && view) { view = null; land = g.land; }              // no event: the highest chance anywhere on the map
   let peak = 0, at = -1;
   for (let i = 0; i < n; i += 1) if (land[i] && P[i] > peak) { peak = P[i]; at = i; }
-  const near = at >= 0 ? townNear(g.x0 + ((at % g.nx) + 0.5) * g.cell, g.y0 + (Math.floor(at / g.nx) + 0.5) * g.cell) : null;
-  const expected = level > 0 && (area >= MIN_AREA_KM2 || level >= 2);
-  const out = { expected, level: expected ? level : 0, area, ground, near, geo: g, peak_pct: Math.min(99, Math.round(100 * peakOver(P, land, km2, PEAK_KM2))) };
+  const near = at >= 0 ? M.near(g.x0 + ((at % g.nx) + 0.5) * g.cell, g.y0 + (Math.floor(at / g.nx) + 0.5) * g.cell) : null;
+  const out = { region, expected, level: expected ? level : 0, area, ground, near, geo: g, peak_pct: Math.min(99, Math.round(100 * peakOver(P, land, km2, M.peak))) };
   if (!expected) return out;
 
   /* where: the ground of the highest level; where that is the lowest, the part of it with a real chance */
-  const main = new Uint8Array(n), wide = new Uint8Array(n), from = Math.min(GRAPHIC_FROM, 0.6 * peak);
+  const main = new Uint8Array(n), wide = new Uint8Array(n), from = Math.min(M.from, 0.6 * peak);
   for (let i = 0; i < n; i += 1) { wide[i] = land[i] && P[i] >= from ? 1 : 0; main[i] = level >= 2 ? shape[level][i] && land[i] : wide[i]; }
-  const names = regionsIn(g, main, P), lower = level >= 2 ? regionsIn(g, wide, P, names.used) : { words: [] };
+  const names = M.named(g, main, P), lower = level >= 2 ? M.named(g, wide, P, names.used) : { words: [] };
+  /* Europe: which countries the drawn areas lie on, and where else on the map there is a Marginal or higher risk */
+  let lands = null, beyond = [];
+  if (view) {
+    lands = M.lands(g, shape[1], view.box);
+    const rest = new Uint8Array(n), seen = new Set([...names.used, ...(lower.used || [])]);
+    let some = 0;
+    for (let i = 0; i < n; i += 1) if (shape[2]?.[i] && g.land[i] && !view.inside[i]) { rest[i] = 1; some += km2; }
+    if (some >= M.km2) beyond = M.named(g, rest, R, seen).words.slice(0, 3);
+  }
 
   /* the hazards inside the areas, over land and the coasts */
   const inside = new Uint8Array(n);
@@ -173,7 +182,7 @@ export function assess({ grid, risk, chance, maps = {}, times = [], leadH = 0, d
   for (const [id, f, least, share = 1] of HAZARDS) {
     const a = id === 'lightning' ? P : maps[f] && coarsen(maps[f], grid.nx, g);
     if (!a) continue;
-    top[id] = id === 'lightning' ? out.peak_pct / 100 : share * peakOver(a, inside, km2, PEAK_KM2);
+    top[id] = id === 'lightning' ? out.peak_pct / 100 : share * peakOver(a, inside, km2, M.peak);
     if (id === 'lightning' || top[id] >= least) hazards.push({ id, pct: top[id] >= 0.955 ? '>95' : Math.max(1, Math.round(100 * top[id])) });
   }
   /* how sure: the models' agreement over the areas, the likeliest ground counting most */
@@ -185,10 +194,10 @@ export function assess({ grid, risk, chance, maps = {}, times = [], leadH = 0, d
     if (w > 0) confidence = CONFIDENCE.find(([x]) => s / w >= x)[1];
   }
 
-  /* when: a stamp every three hours from midnight to midnight, on ground 8 km wide */
-  const k = 2 * g.k, nx = Math.floor(grid.nx / k), ny = Math.floor(grid.ny / k), cell8 = (2 * g.cell) ** 2, land8 = new Uint8Array(nx * ny), main8 = new Uint8Array(nx * ny);
-  for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) for (const q of [0, 1, g.nx, g.nx + 1]) {
-    const i = (2 * y + g.pad) * g.nx + 2 * x + g.pad + q;
+  /* when: a stamp every three hours from midnight to midnight, on ground some 8 to 10 km wide */
+  const b = M.block, k = b * g.k, nx = Math.floor(grid.nx / k), ny = Math.floor(grid.ny / k), cell8 = (b * g.cell) ** 2, land8 = new Uint8Array(nx * ny), main8 = new Uint8Array(nx * ny);
+  for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) for (let q = 0; q < b * b; q += 1) {
+    const i = (b * y + g.pad + Math.floor(q / b)) * g.nx + b * x + g.pad + (q % b);
     if (land[i]) land8[y * nx + x] = 1;
     if (main[i]) main8[y * nx + x] = 1;
   }
@@ -198,7 +207,7 @@ export function assess({ grid, risk, chance, maps = {}, times = [], leadH = 0, d
     const most = Math.max(0, ...each.map((t) => t.risk[i]));
     if (most > 0 && day[i] > most) for (const t of each) t.risk[i] *= day[i] / most;
   }
-  const levelAt = (t) => { let q = 0; for (let l = 1; l <= level; l += 1) { let c = 0; for (let i = 0; i < land8.length; i += 1) if (land8[i] && t.risk[i] >= l) c += 1; if (c * cell8 >= MIN_AREA_KM2) q = l; } return q; };
+  const levelAt = (t) => { let q = 0; for (let l = 1; l <= level; l += 1) { let c = 0; for (let i = 0; i < land8.length; i += 1) if (land8[i] && t.risk[i] >= l) c += 1; if (c * cell8 >= (view ? M.km2 / 2 : M.km2)) q = l; } return q; };
   const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24], stamp = hours.map((h) => {
     const ms = ukTime(date, h), on = each.filter((t) => Math.abs(t.ms - ms) <= 90 * 60e3);
     return { ms, q: on.length ? Math.max(...on.map(levelAt)) : 0, on };
@@ -215,12 +224,15 @@ export function assess({ grid, risk, chance, maps = {}, times = [], leadH = 0, d
     : on.length === 3 ? `through much of the day, least likely ${PARTS[score.findIndex((s) => s < 0.6 * most)][2]}`
       : on.length === 2 ? PAIRS[on.join(',')] : `mostly ${PARTS[on[0]][2]}`;
 
-  return { ...out, areas, names: names.words, lower: lower.words, hazards, top, confidence, stamps, timing };
+  return { ...out, areas, view: view && { box: view.box, lands }, names: names.words, lower: lower.words, beyond, hazards, top, confidence, stamps, timing };
 }
 
 /** What the outlook says: { headline, text }. Each sentence stands alone, so the site's other languages can put it in theirs. */
 export function words(a) {
   const chance = `The chance of lightning within 25 miles is ${a.peak_pct > 95 ? 'more than 95' : `up to ${a.peak_pct}`}%${a.near ? `, highest near ${a.near.name}` : ''}.`;
+  if (!a.expected && a.region === 'europe') {
+    return { headline: 'No larger area of thunderstorms expected', text: `No larger area of thunderstorms is expected in Europe. ${chance}` };
+  }
   if (!a.expected) {
     return a.peak_pct >= 3 ? { headline: 'Thunderstorms are unlikely', text: `Thunderstorms are unlikely. ${chance}` } : { headline: 'No thunderstorms expected', text: 'No thunderstorms expected.' };
   }
@@ -233,6 +245,7 @@ export function words(a) {
     ...(a.lower.length ? [`Lower risk: ${listWords(a.lower)}.`] : []),
     chance,
     ...(a.level >= 4 ? [] : S >= 0.15 ? ['Some storms could be severe.'] : S >= 0.05 ? ['One or two storms could be severe.'] : a.level === 1 ? ['Most places will stay free of thunder.'] : []),
+    ...(a.beyond?.length ? [`Also at risk, outside this map: ${listWords(a.beyond)}.`] : []),
   ].join(' ');
   return { headline: `${RISKS[a.level - 1].word} risk of thunderstorms: ${listWords(a.names)}`, text };
 }
@@ -240,16 +253,20 @@ export function words(a) {
 /** What the graphic shows, for the page to draw (OutlookGraphic.jsx). */
 export function docOf(a, { date, made, text }) {
   const at = (x) => Math.round(x * 1000) / 1000;
+  let areas = a.areas.map((s) => ({ level: RISKS[s.level - 1].key, rings: s.rings.map((r) => r.map(([x, y]) => a.geo.lonLat(x, y).map(at))) }));
+  if (a.view) {                                              // those in or near the part of the map that is shown
+    const [w, s, e, n] = a.view.box, dx = 0.6 * (e - w), dy = 0.4 * (n - s);
+    areas = areas.filter(({ rings: [r] }) => r.some(([x]) => x > w - dx) && r.some(([x]) => x < e + dx) && r.some(([, y]) => y > s - dy) && r.some(([, y]) => y < n + dy));
+  }
   return {
-    v: V, kind: 'storm', region: 'uk', date, issued: made, until: new Date(ukTime(addDays(date, 1), 0)).toISOString(), view: null,
-    areas: a.areas.map((s) => ({ level: RISKS[s.level - 1].key, rings: s.rings.map((r) => r.map(([x, y]) => a.geo.lonLat(x, y).map(at))) })),
+    v: V, kind: 'storm', region: a.region, date, issued: made, until: new Date(ukTime(addDays(date, 1), 0)).toISOString(), view: a.view || null, areas,
     stamps: a.stamps, hazards: a.hazards, confidence: a.confidence, near: a.near && { name: a.near.name, lon: a.near.lon, lat: a.near.lat }, text,
   };
 }
 
 /* ── making and keeping ─────────────────────────────────────────────────────────────────────────────────────── */
 const SAFE_DAY = /^\d{4}-\d{2}-\d{2}$/;
-const RUN_ID = /^main-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/;
+const RUN_ID = /^(?:main|europe)-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/;
 const initOf = (id) => { const p = RUN_ID.exec(id); return p ? Date.UTC(+p[1], p[2] - 1, +p[3], +p[4], +p[5]) : NaN; };
 
 /* one day of a run, read from its files: what `assess` needs, or null */
@@ -272,12 +289,12 @@ async function dayOf(runs, m, date, note) {
   return { grid: m.grid, risk, chance, maps, times, date, leadH: (ukTime(date, 12) - Date.parse(m.init_utc)) / HOUR };
 }
 /* what is said of each day of a run: [{ date, expected, … }] (in a thread of its own) */
-async function sayOf({ runs, m, days, made }) {
+async function sayOf({ region, runs, m, days, made }) {
   const out = [];
   for (const { date, note } of days) {
     const x = await dayOf(runs, m, date, note);
     if (!x) continue;
-    const a = assess(x), w = words(a);
+    const a = assess({ ...x, region }), w = words(a);
     out.push({
       date, expected: a.expected, level: a.expected ? RISKS[a.level - 1].key : null, headline: w.headline, text: w.text, peak_pct: a.peak_pct, peak_near: a.near?.name || null,
       areas: a.names || [], timing: a.timing || null, area_km2: Object.fromEntries(RISKS.map((r, q) => [r.key, Math.round(a.ground[q])])),
@@ -297,14 +314,14 @@ const inThread = (job) => new Promise((ok, no) => {
 });
 
 /** novaData: the storm model's runs; dir: where the outlooks are kept; whole(m, wait): the whole of the day a run began in
-    ({ date, note }, novaDay.js), or null. */
-export function createOutlook({ novaData, dir, whole = async () => null, log = () => {} }) {
-  const runs = path.join(novaData, 'main');
+    ({ date, note }, novaDay.js), or null; region: uk or europe (outlook/maps.js). */
+export function createOutlook({ novaData, dir, whole = async () => null, log = () => {}, region = 'uk' }) {
+  const M = MAPS[region], runs = path.join(novaData, M.product), mine = (id) => RUN_ID.test(id || '') && id.startsWith(`${M.product}-`);
   const dayFile = (date) => path.join(dir, 'days', `${date}.json`);
   const graphicFile = (date, lead) => path.join(dir, 'graphics', `${date}-d${lead}.svg`);
   const newestRun = () => {
     const id = readJson(path.join(runs, 'latest.json'))?.run_id;
-    return RUN_ID.test(id || '') ? id : null;
+    return mine(id) ? id : null;
   };
 
   /** Work a run through: today and the two days after it. Returns what it did, or why it did nothing. */
@@ -312,7 +329,7 @@ export function createOutlook({ novaData, dir, whole = async () => null, log = (
     const m = readJson(path.join(runs, runId, 'manifest.json'));
     if (!m || (m.status !== 'published' && m.status !== 'degraded')) return { run_id: runId, skipped: 'the run is not published' };
     if (!usable(m)) return { run_id: runId, skipped: 'made before a day map was the chance for the whole day' };
-    m.product = 'main';
+    m.product = M.product;
     const init = Date.parse(m.init_utc), today = ukDate(now), made = now.toISOString(), todo = [], done = [];
     for (let k = 0; k < 3; k += 1) {
       const date = addDays(today, k), dd = (m.days || []).find((d) => d.date === date);
@@ -331,7 +348,7 @@ export function createOutlook({ novaData, dir, whole = async () => null, log = (
       todo.push({ date, lead, note, late, whole_day: !!note || covered >= full - 1 });
     }
     const slim = { run_id: runId, grid: m.grid, init_utc: m.init_utc, frames: m.frames.map((f) => ({ valid: f.valid, lead_min: f.lead_min })) };
-    const said = todo.length ? await inThread({ runs, m: slim, days: todo.map(({ date, note }) => ({ date, note: note && { parts: note.parts } })), made }) : [];
+    const said = todo.length ? await inThread({ region, runs, m: slim, days: todo.map(({ date, note }) => ({ date, note: note && { parts: note.parts } })), made }) : [];
     for (const { date, lead, late, whole_day } of todo) {
       const x = said.find((s) => s.date === date);
       if (!x) continue;
@@ -389,7 +406,7 @@ export function createOutlook({ novaData, dir, whole = async () => null, log = (
     const m = newestRun() ? readJson(path.join(runs, newestRun(), 'manifest.json')) : null;
     return {
       days, run_id: state?.run_id || null, checked_utc: state?.checked_utc || null,
-      waiting: days.every((d) => d.missing), waiting_for_model: !!m && !usable(m), from_pct: Math.round(GRAPHIC_FROM * 100), from_km2: MIN_AREA_KM2,
+      region, waiting: days.every((d) => d.missing), waiting_for_model: !!m && !usable(m), from_pct: Math.round(M.from * 100), from_km2: M.event || M.km2,
     };
   }
   function archive() {
@@ -404,18 +421,20 @@ export function createOutlook({ novaData, dir, whole = async () => null, log = (
 export function mountTcmOutlook(app, opts = {}) {
   const novaData = opts.novaData || process.env.NOVA_DATA || (fs.existsSync('D:/') ? 'D:/TCM-NOVA/data' : path.join(here, 'data', 'tcm-nova'));
   const dir = opts.dir || process.env.TCM_OUTLOOK_DIR || path.join(novaData, '..', 'outlook');
-  const o = createOutlook({ novaData, dir, whole: opts.whole, log: opts.log || console.log });
+  const given = { novaData, whole: opts.whole, log: opts.log || console.log };
+  const o = createOutlook({ ...given, dir }), eu = createOutlook({ ...given, dir: path.join(dir, 'europe'), region: 'europe' });
+  const of = (req) => (req.query?.region === 'europe' ? eu : o);
   const clock = opts.now || (() => new Date());
-  const look = () => o.check(clock()).catch((e) => ({ error: e.message }));
+  const look = (x) => x.check(clock()).catch((e) => ({ error: e.message }));
   app.get('/api/tcm-outlook/latest', async (req, res) => {
     /* a run that arrived since the last look is worked through first, unless that takes long */
-    await Promise.race([look(), new Promise((ok) => { setTimeout(ok, opts.wait ?? 5000).unref?.(); })]);
+    await Promise.race([look(of(req)), new Promise((ok) => { setTimeout(ok, opts.wait ?? 5000).unref?.(); })]);
     res.set('Cache-Control', 'no-store');
-    res.json(o.latest(clock()));
+    res.json(of(req).latest(clock()));
   });
-  app.get('/api/tcm-outlook/days', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ days: o.archive() }); });
+  app.get('/api/tcm-outlook/days', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ days: of(req).archive() }); });
   app.get('/api/tcm-outlook/day/:date', (req, res) => {
-    const d = o.day(req.params.date);
+    const d = of(req).day(req.params.date);
     if (!d) return res.status(404).json({ error: 'No outlook was made for that day' });
     res.set('Cache-Control', 'no-store');
     return res.json(d);
@@ -428,8 +447,9 @@ export function mountTcmOutlook(app, opts = {}) {
     return fs.createReadStream(f).pipe(res);
   });
   if (opts.schedule !== false) {
-    setTimeout(look, 20000).unref?.();
-    setInterval(look, 120000).unref?.();
+    const both = () => look(o).then(() => look(eu));
+    setTimeout(both, 20000).unref?.();
+    setInterval(both, 120000).unref?.();
   }
   return o;
 }

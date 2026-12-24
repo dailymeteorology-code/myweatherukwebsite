@@ -273,6 +273,43 @@ function useTowns() {
   return t;
 }
 
+/** Which places of a list ({ name, x, y } in one unit, the ones to label first first) can be labelled without any two labels touching, and on
+    which side of its dot each name goes: [{ c, x, y, side, box }]. `size`: of the letters, `wide` and `room`: a letter's width and the space round a name, in
+    sizes; `apart`: the least from dot to dot; `bounds`: [x0, y0, x1, y1] a name must stay inside. */
+export function placeLabels(pool, { max = 24, size = 7, apart = 0, wide = 0.56, room = 0.2, bounds = null, sides = () => ['right', 'left', 'up', 'down'] }) {
+  const off = (size * 6) / 7, cw = size * wide, h = size * 1.15, gap = size * room, dot = (size * 4) / 7, boxes = [], out = [];
+  const hit = (a, b) => !(a.x2 + gap < b.x1 || a.x1 - gap > b.x2 || a.y2 + gap < b.y1 || a.y1 - gap > b.y2);
+  for (const c of pool) {
+    if (out.length >= max) break;
+    const { x: X, y: Y } = c, w = c.name.length * cw;
+    if (apart && out.some((o) => Math.hypot(o.x - X, o.y - Y) < apart)) continue;
+    for (const side of sides(c)) {
+      const bx = side === 'right' ? X + off : side === 'left' ? X - off - w : X - w / 2;
+      const by = side === 'up' ? Y - off - h : side === 'down' ? Y + off : Y - h * 0.55;
+      const box = { x1: Math.min(bx, X - dot), y1: Math.min(by, Y - dot), x2: Math.max(bx + w, X + dot), y2: Math.max(by + h, Y + dot) };
+      if (bounds && (box.x1 < bounds[0] || box.y1 < bounds[1] || box.x2 > bounds[2] || box.y2 > bounds[3])) continue;
+      if (boxes.some((b) => hit(box, b))) continue;
+      boxes.push(box);
+      out.push({ c, x: X, y: Y, side, box });
+      break;
+    }
+  }
+  return out;
+}
+/** Those places as marks with their names, `s` times the size they have on the UK's map. */
+export const PlaceMarks = ({ kept, s = 1 }) => kept.map(({ c, x, y, side }) => (
+  <g key={c.name + x}>
+    <circle cx={x} cy={y} r={3.5 * s} fill="none" stroke="#000" strokeWidth={1.1 * s} opacity={0.9} />
+    <circle cx={x} cy={y} r={1.7 * s} fill="#111827" stroke="#fff" strokeWidth={0.8 * s} />
+    <text x={side === 'right' ? x + 6 * s : side === 'left' ? x - 6 * s : x}
+      y={side === 'up' ? y - 6 * s : side === 'down' ? y + 12.5 * s : y + 2.6 * s}
+      fontSize={7 * s} fontWeight={800} textAnchor={side === 'right' ? 'start' : side === 'left' ? 'end' : 'middle'}
+      fontFamily="'Archivo','DM Sans',sans-serif" fill="#111827" stroke="#ffffff" strokeWidth={2 * s} paintOrder="stroke" strokeLinejoin="round">
+      {c.name}
+    </text>
+  </g>
+));
+
 /** `also`: places ({ name, lon, lat }) labelled before the others, on the whole map. */
 export function TownLabels({ data, view, k = 1, max = 24, zIndex = 4, also = null }) {
   const towns = useTowns();
@@ -289,41 +326,15 @@ export function TownLabels({ data, view, k = 1, max = 24, zIndex = 4, also = nul
     }
     /* de-clutter on screen (view units x zoom, labels a constant size): bigger places first,
        each tries right, left, above and below before it is dropped */
-    const K = Math.max(1, k), fs = 7, off = 6, cw = fs * 0.56, h = fs * 1.15;
-    const boxes = [], out = [];
-    const hit = (a, b) => !(a.x2 + 1.4 < b.x1 || a.x1 - 1.4 > b.x2 || a.y2 + 1.4 < b.y1 || a.y1 - 1.4 > b.y2);
-    for (const c of pool) {
-      if (out.length >= (view.whole ? 99 : max)) break;
-      const [px, py] = projectPt(c.lon, c.lat);
-      const X = px * K, Y = py * K, w = c.name.length * cw;
-      const sides = c.up ? ['up'] : c.flip ? ['left'] : view.whole ? [px > VIEW_W - 48 ? 'left' : 'right'] : ['right', 'left', 'up', 'down'];
-      for (const side of sides) {
-        const bx = side === 'right' ? X + off : side === 'left' ? X - off - w : X - w / 2;
-        const by = side === 'up' ? Y - off - h : side === 'down' ? Y + off : Y - h * 0.55;
-        const box = { x1: Math.min(bx, X - 4), y1: Math.min(by, Y - 4), x2: Math.max(bx + w, X + 4), y2: Math.max(by + h, Y + 4) };
-        if (boxes.some((b) => hit(box, b))) continue;
-        boxes.push(box);
-        out.push({ c, x: px, y: py, side });
-        break;
-      }
-    }
-    return out;
+    const K = Math.max(1, k);
+    const at = pool.map((c) => { const [x, y] = projectPt(c.lon, c.lat); return { ...c, px: x, py: y, x: x * K, y: y * K }; });
+    return placeLabels(at, { max: view.whole ? 99 : max, sides: (c) => (c.up ? ['up'] : c.flip ? ['left'] : view.whole ? [c.px > VIEW_W - 48 ? 'left' : 'right'] : ['right', 'left', 'up', 'down']) })
+      .map((o) => ({ ...o, x: o.c.px, y: o.c.py }));
   }, [data, view, towns, k, max, also]);
   const s = 1 / Math.max(1, k);
   return (
     <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} preserveAspectRatio="xMidYMid meet" style={{ ...svgFill, zIndex }}>
-      {kept.map(({ c, x, y, side }) => (
-        <g key={c.name + x}>
-          <circle cx={x} cy={y} r={3.5 * s} fill="none" stroke="#000" strokeWidth={1.1 * s} opacity={0.9} />
-          <circle cx={x} cy={y} r={1.7 * s} fill="#111827" stroke="#fff" strokeWidth={0.8 * s} />
-          <text x={side === 'right' ? x + 6 * s : side === 'left' ? x - 6 * s : x}
-            y={side === 'up' ? y - 6 * s : side === 'down' ? y + 12.5 * s : y + 2.6 * s}
-            fontSize={7 * s} fontWeight={800} textAnchor={side === 'right' ? 'start' : side === 'left' ? 'end' : 'middle'}
-            fontFamily="'Archivo','DM Sans',sans-serif" fill="#111827" stroke="#ffffff" strokeWidth={2 * s} paintOrder="stroke" strokeLinejoin="round">
-            {c.name}
-          </text>
-        </g>
-      ))}
+      <PlaceMarks kept={kept} s={s} />
     </svg>
   );
 }

@@ -7,29 +7,33 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CloudLightning, ChevronLeft } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
-import { OUTLOOK_CSS, OutlookCard, getJson, usePhone, longDay, shortDay, monthOf, LEAD_WORDS, LEVEL_COLOUR } from '@/components/tcm/outlookParts';
+import { OUTLOOK_CSS, OutlookAreas, OutlookCard, getJson, longDay, shortDay, monthOf, outlookApi, outlookPage, useOutlookArea, usePhone, LEAD_WORDS, LEVEL_COLOUR } from '@/components/tcm/outlookParts';
 
 export default function TCMOutlookArchive() {
   const { isDark } = useTheme();
   const phone = usePhone();
   const [params, setParams] = useSearchParams();
+  const [area, setArea] = useOutlookArea();
   const [list, setList] = useState(null);
   const [failed, setFailed] = useState(false);
   const [day, setDay] = useState(null);
   const picked = params.get('date');
 
   useEffect(() => {
-    getJson('/api/tcm-outlook/days').then((j) => setList(j.days || [])).catch(() => setFailed(true));
-  }, []);
+    let live = true;
+    setList(null); setFailed(false);
+    getJson(outlookApi('days', area)).then((j) => live && setList(j.days || [])).catch(() => live && setFailed(true));
+    return () => { live = false; };
+  }, [area]);
   /* on a computer the newest day is open from the start; on a phone the list comes first */
   const date = picked || (!phone && list?.length ? list[0].date : null);
   useEffect(() => {
     if (!date) { setDay(null); return; }
     let live = true;
     setDay(null);
-    getJson(`/api/tcm-outlook/day/${date}`).then((j) => { if (live) setDay(j); }).catch(() => { if (live) setDay({ date, issues: {} }); });
+    getJson(outlookApi(`day/${date}`, area)).then((j) => { if (live) setDay(j); }).catch(() => { if (live) setDay({ date, issues: {} }); });
     return () => { live = false; };
-  }, [date]);
+  }, [date, area]);
 
   const months = useMemo(() => {
     const out = [];
@@ -40,7 +44,7 @@ export default function TCMOutlookArchive() {
     }
     return out;
   }, [list]);
-  const open = (d) => setParams(d ? { date: d } : {});
+  const open = (d) => setParams((p) => { const q = new URLSearchParams(p); if (d) q.set('date', d); else q.delete('date'); return q; });
   const issues = Object.entries(day?.issues || {}).sort((a, b) => Number(b[0]) - Number(a[0]));
 
   const detail = date && (
@@ -89,9 +93,10 @@ export default function TCMOutlookArchive() {
             <p>Every Thunderstorm Outlook, day by day, with what was said two days before, the day before and on the day.</p>
           </div>
           <div className="ol-links">
-            <Link className="ol-link" to="/TCMOutlook"><CloudLightning aria-hidden="true" />Thunderstorm Outlook</Link>
+            <Link className="ol-link" to={outlookPage('TCMOutlook', area)}><CloudLightning aria-hidden="true" />Thunderstorm Outlook</Link>
           </div>
         </header>
+        <OutlookAreas area={area} onPick={setArea} />
         {phone
           ? <div className="ol-arch">{date ? detail : listView}</div>
           : <div className="ol-arch">{listView}{detail || <p className="ol-empty">Pick a day.</p>}</div>}

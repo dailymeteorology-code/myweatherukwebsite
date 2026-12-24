@@ -735,7 +735,7 @@ export default function TCMScreen() {
               {engine === 'frost' && <Row icon={MapPin} name="Snow by place" onClick={() => openSheet('places')} />}
               {(isHyper || engine === 'frost') && <Row icon={Info} name="How it works" onClick={() => openSheet(isHyper ? 'hyper' : 'how')} />}
               <Row icon={saving ? Loader2 : Download} name="Save this map" onClick={() => { closeAll(); saveMap(); }} disabled={!canSave} />
-              <Row icon={CloudLightning} name="Thunderstorm Outlook" note="Our forecast for the next three days" onClick={() => leaveTo('/TCMOutlook')} />
+              <Row icon={CloudLightning} name="Thunderstorm Outlook" note="Our forecast for the next three days" onClick={() => leaveTo(areaNow === 'europe' ? '/TCMOutlook?area=europe' : '/TCMOutlook')} />
             </div>
           </Group>
         </Choices>

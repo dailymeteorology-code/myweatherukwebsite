@@ -1,0 +1,79 @@
+Albania: *Tirana 41.33 19.82 560; Shkodër 42.07 19.51 80; Vlorë 40.47 19.49 80
+Algeria: *Algiers 36.75 3.06 3400; Oran 35.70 -0.63 900; Constantine 36.37 6.61 450; Annaba 36.90 7.77 350; Béjaïa 36.75 5.08 180; Batna 35.56 6.17 290; Djelfa 34.67 3.25 265; Tlemcen 34.88 -1.32 140; Biskra 34.85 5.73 200; Ghardaïa 32.49 3.67 95; Ouargla 31.95 5.33 130; Béchar 31.62 -2.22 165; El Menia 30.58 2.88 30; In Salah 27.19 2.46 30; Tamanrasset 22.79 5.53 75; Adrar 27.87 -0.29 60; Tindouf 27.67 -8.15 45; Djanet 24.55 9.48 15
+Andorra: *Andorra la Vella 42.51 1.52 22
+Armenia: *Yerevan 40.18 44.51 1090
+Austria: *Vienna 48.21 16.37 1900; Graz 47.07 15.44 290; Linz 48.31 14.29 205; Salzburg 47.80 13.04 155; Innsbruck 47.27 11.39 130; Klagenfurt 46.62 14.31 100
+Azerbaijan: *Baku 40.41 49.87 2300; Ganja 40.68 46.36 330
+Bahrain: *Manama 26.22 50.58 600
+Belarus: *Minsk 53.90 27.57 2000; Gomel 52.43 30.98 500; Brest 52.10 23.70 340; Vitebsk 55.19 30.20 360; Grodno 53.68 23.83 370; Mogilev 53.90 30.34 350
+Belgium: *Brussels 50.85 4.35 1200; Antwerp 51.22 4.40 530; Liège 50.63 5.57 200; Ghent 51.05 3.72 260
+Bosnia and Herzegovina: *Sarajevo 43.86 18.41 275; Banja Luka 44.77 17.19 140; Mostar 43.34 17.81 105
+Bulgaria: *Sofia 42.70 23.32 1240; Plovdiv 42.15 24.75 345; Varna 43.21 27.92 335; Burgas 42.50 27.47 200; Ruse 43.85 25.97 145; Pleven 43.42 24.61 95
+Cape Verde: *Praia 14.92 -23.51 160; Mindelo 16.89 -24.98 70
+Chad: Faya-Largeau 17.93 19.11 15
+Croatia: *Zagreb 45.81 15.98 770; Split 43.51 16.44 160; Rijeka 45.33 14.44 110; Osijek 45.55 18.69 95; Zadar 44.12 15.23 70; Dubrovnik 42.65 18.09 42; Pula 44.87 13.85 52
+Cyprus: *Nicosia 35.17 33.36 330; Limassol 34.68 33.04 200; Paphos 34.77 32.42 63
+Czechia: *Prague 50.08 14.44 1300; Brno 49.20 16.61 380; Ostrava 49.83 18.28 285; Plzeň 49.75 13.38 175; České Budějovice 48.97 14.47 95; Liberec 50.77 15.06 105; Olomouc 49.59 17.25 100
+Denmark: *Copenhagen 55.68 12.57 1300; Aarhus 56.16 10.20 285; Odense 55.40 10.39 180; Aalborg 57.05 9.92 120; Esbjerg 55.48 8.45 72; Rønne 55.10 14.70 14
+Egypt: *Cairo 30.04 31.24 10000; Alexandria 31.20 29.92 5200; Port Said 31.26 32.30 760; Suez 29.97 32.55 740; Luxor 25.69 32.64 500; Aswan 24.09 32.90 320; Asyut 27.18 31.18 460; Marsa Matruh 31.35 27.24 120; Hurghada 27.26 33.81 250; Sharm el-Sheikh 27.92 34.33 73; Siwa 29.20 25.52 25; Minya 28.11 30.75 245
+Eritrea: *Asmara 15.32 38.93 900
+Estonia: *Tallinn 59.44 24.75 440; Tartu 58.38 26.72 92; Pärnu 58.39 24.50 40
+Faroe Islands: *Tórshavn 62.01 -6.77 20
+Finland: *Helsinki 60.17 24.94 650; Tampere 61.50 23.79 240; Turku 60.45 22.27 190; Oulu 65.01 25.47 205; Jyväskylä 62.24 25.75 143; Kuopio 62.89 27.68 118; Vaasa 63.10 21.62 67; Rovaniemi 66.50 25.73 63; Lappeenranta 61.06 28.19 72; Joensuu 62.60 29.76 76
+France: *Paris 48.86 2.35 11000; Marseille 43.30 5.37 1600; Lyon 45.76 4.84 1650; Toulouse 43.60 1.44 1000; Nice 43.70 7.27 940; Nantes 47.22 -1.55 650; Strasbourg 48.58 7.75 470; Montpellier 43.61 3.88 450; Bordeaux 44.84 -0.58 980; Lille 50.63 3.06 1050; Rennes 48.11 -1.68 360; Reims 49.26 4.03 210; Le Havre 49.49 0.11 235; Dijon 47.32 5.04 240; Grenoble 45.19 5.72 450; Clermont-Ferrand 45.78 3.08 270; Brest 48.39 -4.49 200; Limoges 45.83 1.26 185; Tours 47.39 0.69 360; Perpignan 42.69 2.89 200; Caen 49.18 -0.37 200; Nancy 48.69 6.18 285; Bayonne 43.49 -1.47 240; Ajaccio 41.92 8.74 70; Bastia 42.70 9.45 65; La Rochelle 46.16 -1.15 130; Bourges 47.08 2.40 82; Orléans 47.90 1.91 280; Poitiers 46.58 0.34 130; Avignon 43.95 4.81 460; Metz 49.12 6.18 285; Besançon 47.24 6.02 137; Amiens 49.89 2.30 165; Rouen 49.44 1.10 470
+Georgia: *Tbilisi 41.72 44.79 1200; Batumi 41.65 41.64 170; Kutaisi 42.27 42.70 135; Sukhumi 43.00 41.02 65
+Germany: *Berlin 52.52 13.41 3700; Hamburg 53.55 9.99 1900; Munich 48.14 11.58 1500; Cologne 50.94 6.96 1080; Frankfurt 50.11 8.68 770; Stuttgart 48.78 9.18 630; Düsseldorf 51.23 6.78 620; Leipzig 51.34 12.37 610; Dortmund 51.51 7.47 590; Bremen 53.08 8.80 570; Dresden 51.05 13.74 560; Hanover 52.37 9.73 535; Nuremberg 49.45 11.08 520; Münster 51.96 7.63 320; Kiel 54.32 10.13 245; Rostock 54.09 12.14 210; Erfurt 50.98 11.03 215; Freiburg 47.99 7.85 235; Karlsruhe 49.01 8.40 310; Kassel 51.32 9.50 200; Augsburg 48.37 10.90 300; Regensburg 49.02 12.10 155; Saarbrücken 49.24 7.00 180; Magdeburg 52.13 11.63 240; Würzburg 49.79 9.95 128; Ulm 48.40 9.99 128; Cottbus 51.76 14.33 98; Passau 48.57 13.46 53; Chemnitz 50.83 12.92 245; Göttingen 51.54 9.92 117
+Greece: *Athens 37.98 23.73 3150; Thessaloniki 40.64 22.94 815; Patras 38.25 21.73 170; Heraklion 35.34 25.14 180; Larissa 39.64 22.42 150; Ioannina 39.66 20.85 65; Corfu 39.62 19.92 40; Rhodes 36.43 28.22 55; Kalamata 37.04 22.11 55; Chania 35.51 24.02 55; Alexandroupoli 40.85 25.87 58; Kavala 40.94 24.41 54; Mytilene 39.11 26.55 30
+Hungary: *Budapest 47.50 19.04 1750; Debrecen 47.53 21.63 200; Szeged 46.25 20.15 160; Pécs 46.07 18.23 140; Győr 47.69 17.63 130; Miskolc 48.10 20.78 150; Szombathely 47.23 16.62 78; Kecskemét 46.91 19.69 110
+Iceland: *Reykjavik 64.15 -21.94 235; Akureyri 65.68 -18.10 19; Höfn 64.25 -15.21 2; Egilsstaðir 65.27 -14.40 3
+Iran: *Tehran 35.69 51.39 9000; Tabriz 38.08 46.29 1600; Rasht 37.28 49.58 680; Urmia 37.55 45.08 740; Ahvaz 31.32 48.67 1200; Isfahan 32.65 51.67 2000; Shiraz 29.59 52.58 1600; Kermanshah 34.31 47.07 950; Hamadan 34.80 48.51 550
+Iraq: *Baghdad 33.31 44.37 7000; Mosul 36.34 43.13 1700; Basra 30.51 47.78 1400; Erbil 36.19 44.01 900; Kirkuk 35.47 44.39 1000; Najaf 32.00 44.34 750
+Ireland: *Dublin 53.35 -6.26 1250; Cork 51.90 -8.47 220; Galway 53.27 -9.05 85; Limerick 52.66 -8.62 100; Waterford 52.26 -7.11 60; Sligo 54.28 -8.48 20
+Isle of Man: Douglas 54.15 -4.48 27
+Israel: Jerusalem 31.78 35.22 950; Tel Aviv 32.08 34.78 4000; Haifa 32.79 34.99 900; Beersheba 31.25 34.79 210; Eilat 29.56 34.95 52
+Italy: *Rome 41.90 12.50 2800; Milan 45.46 9.19 3100; Naples 40.85 14.27 2200; Turin 45.07 7.69 1700; Palermo 38.12 13.36 850; Genoa 44.41 8.93 570; Bologna 44.49 11.34 390; Florence 43.77 11.25 700; Bari 41.12 16.87 590; Catania 37.50 15.09 590; Venice 45.44 12.32 400; Verona 45.44 10.99 255; Trieste 45.65 13.78 200; Cagliari 39.22 9.12 400; Pescara 42.46 14.21 300; Ancona 43.62 13.51 100; Perugia 43.11 12.39 165; Reggio Calabria 38.11 15.65 175; Sassari 40.73 8.56 125; Trento 46.07 11.12 118; Bolzano 46.50 11.35 107; Udine 46.06 13.24 98; Parma 44.80 10.33 197; Foggia 41.46 15.54 150; Taranto 40.46 17.25 190; Lecce 40.35 18.17 95; Cosenza 39.30 16.25 65; Potenza 40.64 15.80 66; Olbia 40.92 9.50 60; Rimini 44.06 12.57 150; Livorno 43.55 10.31 155; Campobasso 41.56 14.66 48; Aosta 45.74 7.32 34; Syracuse 37.08 15.29 118; Trapani 38.02 12.51 66; Cuneo 44.39 7.55 56
+Jersey: St Helier 49.19 -2.10 33
+Jordan: *Amman 31.95 35.93 4000; Aqaba 29.53 35.01 190
+Kazakhstan: Aktau 43.65 51.16 190; Atyrau 47.12 51.88 300; Oral 51.23 51.37 250; Aktobe 50.28 57.21 500
+Kosovo: *Pristina 42.66 21.17 210
+Kuwait: *Kuwait City 29.38 47.99 3000
+Latvia: *Riga 56.95 24.11 610; Liepāja 56.51 21.01 68; Daugavpils 55.87 26.54 80
+Lebanon: *Beirut 33.89 35.50 2200
+Libya: *Tripoli 32.89 13.19 1150; Benghazi 32.12 20.07 650; Misrata 32.38 15.09 400; Sabha 27.04 14.43 130; Tobruk 32.08 23.96 120; Sirte 31.21 16.59 80; Ghadames 30.13 9.50 10; Kufra 24.20 23.30 60; Ghat 24.96 10.18 23
+Lithuania: *Vilnius 54.69 25.28 590; Kaunas 54.90 23.90 300; Klaipėda 55.71 21.14 150; Šiauliai 55.93 23.32 100
+Luxembourg: *Luxembourg 49.61 6.13 135
+Mali: Timbuktu 16.77 -3.01 35; Gao 16.27 -0.04 90; Kidal 18.44 1.41 25; Taoudenni 22.68 -3.98 3
+Malta: *Valletta 35.90 14.51 400
+Mauritania: *Nouakchott 18.08 -15.98 1200; Nouadhibou 20.94 -17.03 120; Atar 20.52 -13.05 25; Zouérat 22.73 -12.47 45; Néma 16.62 -7.26 20; Kiffa 16.62 -11.40 75
+Moldova: *Chișinău 47.01 28.86 640; Bălți 47.76 27.93 100
+Montenegro: *Podgorica 42.44 19.26 175
+Morocco: *Rabat 34.02 -6.84 1900; Casablanca 33.57 -7.59 3700; Marrakesh 31.63 -8.00 970; Fez 34.03 -5.00 1150; Tangier 35.77 -5.80 950; Agadir 30.42 -9.60 420; Oujda 34.68 -1.91 500; Nador 35.17 -2.93 160; Errachidia 31.93 -4.43 90; Ouarzazate 30.92 -6.89 70; Safi 32.30 -9.24 310
+Netherlands: *Amsterdam 52.37 4.90 1150; Rotterdam 51.92 4.48 1000; Groningen 53.22 6.57 235; Eindhoven 51.44 5.47 235; Utrecht 52.09 5.12 360; Enschede 52.22 6.89 160; Maastricht 50.85 5.69 120
+Niger: Agadez 16.97 7.99 110; Arlit 18.74 7.39 80; Bilma 18.69 12.92 4
+North Macedonia: *Skopje 42.00 21.43 530; Bitola 41.03 21.33 70
+Norway: *Oslo 59.91 10.75 1000; Bergen 60.39 5.32 290; Trondheim 63.43 10.40 210; Stavanger 58.97 5.73 235; Kristiansand 58.15 8.00 115; Tromsø 69.65 18.96 77; Bodø 67.28 14.40 53; Ålesund 62.47 6.15 67; Hammerfest 70.66 23.68 11; Lillehammer 61.12 10.47 28
+Palestine: Gaza 31.50 34.47 600
+Poland: *Warsaw 52.23 21.01 1790; Kraków 50.06 19.94 780; Łódź 51.76 19.46 670; Wrocław 51.11 17.04 640; Poznań 52.41 16.93 535; Gdańsk 54.35 18.65 750; Szczecin 53.43 14.55 400; Lublin 51.25 22.57 340; Katowice 50.26 19.02 700; Białystok 53.13 23.16 297; Rzeszów 50.04 22.00 195; Olsztyn 53.78 20.48 172; Bydgoszcz 53.12 18.01 345; Kielce 50.87 20.63 195; Koszalin 54.19 16.17 107; Zielona Góra 51.94 15.51 141
+Portugal: *Lisbon 38.72 -9.14 2900; Porto 41.15 -8.61 1700; Faro 37.02 -7.93 65; Coimbra 40.21 -8.43 140; Braga 41.55 -8.43 190; Évora 38.57 -7.91 56; Bragança 41.81 -6.76 35; Castelo Branco 39.82 -7.49 55; Funchal 32.65 -16.91 110; Ponta Delgada 37.74 -25.67 68; Horta 38.54 -28.63 15
+Qatar: *Doha 25.29 51.53 1200
+Romania: *Bucharest 44.43 26.10 1800; Cluj-Napoca 46.77 23.60 290; Timișoara 45.75 21.23 250; Iași 47.16 27.59 270; Constanța 44.18 28.64 265; Craiova 44.32 23.80 235; Brașov 45.65 25.61 240; Galați 45.44 28.05 220; Oradea 47.06 21.93 185; Sibiu 45.80 24.15 135; Bacău 46.57 26.91 135; Suceava 47.65 26.26 85
+Russia: *Moscow 55.76 37.62 12600; Saint Petersburg 59.93 30.34 5400; Nizhny Novgorod 56.33 44.00 1250; Kazan 55.79 49.11 1260; Samara 53.20 50.15 1150; Rostov-on-Don 47.23 39.72 1130; Volgograd 48.71 44.51 1010; Voronezh 51.66 39.20 1050; Krasnodar 45.04 38.98 950; Saratov 51.53 46.03 840; Perm 58.01 56.25 1050; Ufa 54.74 55.97 1130; Murmansk 68.97 33.08 270; Arkhangelsk 64.54 40.54 345; Kaliningrad 54.71 20.51 490; Pskov 57.82 28.33 200; Smolensk 54.78 32.05 320; Bryansk 53.24 34.36 400; Sochi 43.60 39.73 410; Astrakhan 46.35 48.04 530; Makhachkala 42.98 47.50 600; Petrozavodsk 61.79 34.35 280; Vologda 59.22 39.89 310; Syktyvkar 61.67 50.81 245; Kirov 58.60 49.65 500; Yaroslavl 57.63 39.87 600; Kursk 51.73 36.19 450; Stavropol 45.04 41.97 450; Orenburg 51.77 55.10 565; Penza 53.20 45.00 520; Tver 56.86 35.91 425; Grozny 43.32 45.69 300; Ryazan 54.63 39.74 540; Elista 46.31 44.26 100
+Saudi Arabia: *Riyadh 24.71 46.68 7500; Jeddah 21.49 39.19 4700; Medina 24.47 39.61 1400; Mecca 21.39 39.86 2000; Tabuk 28.38 36.57 650; Hail 27.52 41.69 600; Dammam 26.42 50.09 1500; Arar 30.98 41.04 200; Abha 18.22 42.51 1100
+Senegal: *Dakar 14.72 -17.47 3100; Saint-Louis 16.03 -16.49 250
+Serbia: *Belgrade 44.79 20.45 1370; Novi Sad 45.26 19.83 280; Niš 43.32 21.90 185; Subotica 46.10 19.67 95; Kragujevac 44.01 20.92 145
+Slovakia: *Bratislava 48.15 17.11 475; Košice 48.72 21.26 230; Žilina 49.22 18.74 82; Banská Bystrica 48.74 19.15 76; Poprad 49.06 20.30 50
+Slovenia: *Ljubljana 46.06 14.51 290; Maribor 46.56 15.65 95
+Spain: *Madrid 40.42 -3.70 6700; Barcelona 41.39 2.17 5600; Valencia 39.47 -0.38 1600; Seville 37.39 -5.98 1500; Zaragoza 41.65 -0.89 680; Málaga 36.72 -4.42 970; Murcia 37.99 -1.13 650; Palma 39.57 2.65 420; Bilbao 43.26 -2.93 1030; Alicante 38.35 -0.48 470; Valladolid 41.65 -4.72 295; Vigo 42.24 -8.72 295; Gijón 43.54 -5.66 270; A Coruña 43.36 -8.41 245; Granada 37.18 -3.60 230; Córdoba 37.89 -4.78 325; Pamplona 42.81 -1.65 205; Santander 43.46 -3.80 172; Burgos 42.34 -3.70 175; Badajoz 38.88 -6.97 150; Salamanca 40.97 -5.66 143; Almería 36.84 -2.46 200; Albacete 38.99 -1.86 173; Lleida 41.62 0.62 140; Girona 41.98 2.82 104; León 42.60 -5.57 122; Cáceres 39.47 -6.37 96; Teruel 40.34 -1.11 36; Cádiz 36.53 -6.29 113; Toledo 39.86 -4.02 85; Las Palmas 28.12 -15.43 380; Santa Cruz de Tenerife 28.46 -16.25 210; Ibiza 38.91 1.43 50; Castellón 39.99 -0.04 172; Logroño 42.47 -2.45 150; Melilla 35.29 -2.94 85; Huesca 42.14 -0.41 54
+Sudan: *Khartoum 15.50 32.56 6000; Port Sudan 19.62 37.22 500; Dongola 19.17 30.48 50; Atbara 17.70 33.99 130; Wadi Halfa 21.80 31.35 15
+Sweden: *Stockholm 59.33 18.07 1600; Gothenburg 57.71 11.97 600; Malmö 55.60 13.00 345; Uppsala 59.86 17.64 180; Linköping 58.41 15.62 115; Örebro 59.27 15.21 126; Umeå 63.83 20.26 92; Sundsvall 62.39 17.31 58; Luleå 65.58 22.15 49; Kiruna 67.86 20.23 17; Östersund 63.18 14.64 51; Karlstad 59.38 13.50 65; Visby 57.64 18.29 25; Kalmar 56.66 16.36 42; Jönköping 57.78 14.16 98; Gävle 60.67 17.14 77; Mora 61.00 14.54 13
+Switzerland: *Bern 46.95 7.45 420; Zurich 47.38 8.54 1400; Geneva 46.20 6.15 600; Basel 47.56 7.59 550; Lausanne 46.52 6.63 420; Lugano 46.00 8.95 63; Lucerne 47.05 8.31 82; Sion 46.23 7.36 35; Chur 46.85 9.53 38
+Syria: *Damascus 33.51 36.28 2100; Aleppo 36.20 37.16 2100; Homs 34.73 36.72 775; Latakia 35.53 35.79 700; Deir ez-Zor 35.34 40.14 270
+Tunisia: *Tunis 36.81 10.17 2400; Sfax 34.74 10.76 330; Sousse 35.83 10.64 270; Gabès 33.88 10.10 130; Gafsa 34.43 8.78 110; Bizerte 37.27 9.87 140; Tataouine 32.93 10.45 65; Tozeur 33.92 8.13 40; Kairouan 35.68 10.10 140
+Turkey: Istanbul 41.01 28.98 15500; *Ankara 39.93 32.86 5700; Izmir 38.42 27.14 3000; Bursa 40.19 29.06 2100; Antalya 36.89 30.71 1400; Adana 37.00 35.32 1800; Konya 37.87 32.48 1400; Gaziantep 37.07 37.38 1750; Kayseri 38.73 35.49 1200; Samsun 41.29 36.33 700; Trabzon 41.00 39.72 330; Erzurum 39.90 41.27 420; Van 38.49 43.38 525; Diyarbakır 37.91 40.24 1100; Sivas 39.75 37.02 380; Eskişehir 39.78 30.52 800; Malatya 38.35 38.31 480; Edirne 41.68 26.56 180; Zonguldak 41.45 31.79 100; Bodrum 37.03 27.43 45; Şanlıurfa 37.16 38.79 600; Kars 40.60 43.10 90; Mersin 36.80 34.63 1000; Denizli 37.78 29.09 650; Çanakkale 40.15 26.41 140
+Turkmenistan: *Ashgabat 37.95 58.38 1000; Turkmenbashi 40.02 52.96 90
+Ukraine: *Kyiv 50.45 30.52 2950; Kharkiv 49.99 36.23 1430; Odesa 46.48 30.73 1010; Dnipro 48.46 35.04 980; Lviv 49.84 24.03 720; Donetsk 48.02 37.80 900; Zaporizhzhia 47.84 35.14 720; Vinnytsia 49.23 28.47 370; Chernihiv 51.50 31.29 285; Uzhhorod 48.62 22.29 115; Ivano-Frankivsk 48.92 24.71 238; Chernivtsi 48.29 25.94 265; Rivne 50.62 26.25 245; Zhytomyr 50.25 28.66 263; Poltava 49.59 34.55 280; Sumy 50.91 34.80 260; Kherson 46.64 32.62 280; Mykolaiv 46.97 32.00 470; Simferopol 44.95 34.10 340; Sevastopol 44.62 33.53 400; Cherkasy 49.44 32.06 270; Ternopil 49.55 25.59 225; Luhansk 48.57 39.31 400; Mariupol 47.10 37.55 400; Kropyvnytskyi 48.51 32.26 220; Lutsk 50.75 25.33 215
+United Arab Emirates: *Abu Dhabi 24.45 54.38 1500; Dubai 25.20 55.27 3400
+United Kingdom: *London 51.51 -0.13 9000; Birmingham 52.48 -1.90 2600; Manchester 53.48 -2.24 2700; Glasgow 55.86 -4.25 1200; Newcastle 54.98 -1.61 800; Leeds 53.80 -1.55 1800; Bristol 51.45 -2.59 670; Cardiff 51.48 -3.18 480; Edinburgh 55.95 -3.19 540; Belfast 54.60 -5.93 640; Plymouth 50.37 -4.14 265; Southampton 50.91 -1.40 850; Norwich 52.63 1.30 215; Aberdeen 57.15 -2.10 225; Inverness 57.48 -4.22 60; Stornoway 58.21 -6.39 7; Lerwick 60.15 -1.14 7; Carlisle 54.89 -2.93 75; Hull 53.74 -0.34 320; Exeter 50.72 -3.53 130; Aberystwyth 52.41 -4.08 15
+Uzbekistan: Nukus 42.46 59.60 320
+Western Sahara: Laayoune 27.15 -13.20 220; Dakhla 23.69 -15.94 105
+Yemen: *Sanaa 15.35 44.21 3000

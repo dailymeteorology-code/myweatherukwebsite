@@ -6,6 +6,7 @@
    2026 what they show is kept and drawn here in the hand-made graphic (graphics/OutlookGraphic); those from before are
    pictures. */
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CloudLightning, Sun, Download, Loader2 } from 'lucide-react';
 import OutlookGraphic, { pictureName, pictureOf } from '@/components/graphics/OutlookGraphic';
 import PictureViewer from '@/components/graphics/PictureViewer';
@@ -65,6 +66,24 @@ export function usePhone() {
   return phone;
 }
 
+/* the outlooks' two maps (24 Dec 2026): the UK and Ireland, and the part of Europe where the storms are. The address says which (?area=europe) */
+const OUTLOOK_AREAS = [['uk', 'UK & Ireland'], ['europe', 'Europe']];
+export function useOutlookArea() {
+  const [params, setParams] = useSearchParams(), area = params.get('area') === 'europe' ? 'europe' : 'uk';
+  const pick = useCallback((a) => setParams((p) => { const q = new URLSearchParams(p); if (a === 'europe') q.set('area', a); else q.delete('area'); return q; }, { replace: true }), [setParams]);
+  return [area, pick];
+}
+/** An outlooks' address for an area, and a page's. */
+export const outlookApi = (what, area) => `/api/tcm-outlook/${what}${area === 'europe' ? '?region=europe' : ''}`;
+export const outlookPage = (page, area) => `/${page}${area === 'europe' ? '?area=europe' : ''}`;
+export function OutlookAreas({ area, onPick }) {
+  return (
+    <div className="ol-seg" role="radiogroup" aria-label="Area">
+      {OUTLOOK_AREAS.map(([id, name]) => <button key={id} type="button" role="radio" aria-checked={area === id} onClick={() => onPick(id)}>{name}</button>)}
+    </div>
+  );
+}
+
 /* the graphic of an outlook, its large view and its download */
 function DrawnOutlook({ issue, phone }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), { doc } = issue;
@@ -106,7 +125,7 @@ export function OutlookCard({ issue, title, sub, phone = false }) {
       <article className="ol-card is-none">
         <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
         <p className="ol-quiet"><Sun aria-hidden="true" />{issue.v >= 2 ? issue.headline : 'No thunderstorms expected'}</p>
-        {issue.v >= 2 && issue.peak_pct >= 3 && <p className="ol-text">{issue.text.slice(issue.headline.length + 2)}</p>}
+        {issue.v >= 2 && issue.peak_pct >= 3 && <p className="ol-text">{issue.text.split('. ').slice(1).join('. ')}</p>}
         <p className="ol-made">{`Made ${madeAt(issue.made_utc)}`}</p>
       </article>
     );
@@ -136,10 +155,10 @@ export function OutlookCard({ issue, title, sub, phone = false }) {
 
 export const OUTLOOK_CSS = `
 .ol-page { --ol-ink: #f5f7fb; --ol-ink2: rgba(235,238,245,0.68); --ol-ink3: rgba(235,238,245,0.42);
-  --ol-cell: rgba(255,255,255,0.045); --ol-line: rgba(255,255,255,0.1); --ol-press: rgba(255,255,255,0.07); --ol-accent: #7dd3fc;
+  --ol-cell: rgba(255,255,255,0.045); --ol-line: rgba(255,255,255,0.1); --ol-press: rgba(255,255,255,0.07); --ol-accent: #7dd3fc; --ol-back: #0b1220;
   color: var(--ol-ink); min-height: 70vh; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; }
 .ol-page.ol-light { --ol-ink: #0b1220; --ol-ink2: rgba(30,41,59,0.74); --ol-ink3: rgba(30,41,59,0.48);
-  --ol-cell: #ffffff; --ol-line: rgba(15,23,42,0.1); --ol-press: rgba(15,23,42,0.04); --ol-accent: #0369a1; }
+  --ol-cell: #ffffff; --ol-line: rgba(15,23,42,0.1); --ol-press: rgba(15,23,42,0.04); --ol-accent: #0369a1; --ol-back: #ffffff; }
 .ol-page *, .ol-page *::before, .ol-page *::after { box-sizing: border-box; }
 .ol-wrap { max-width: 1440px; margin: 0 auto; padding: 28px 24px 56px; }
 .ol-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -150,6 +169,13 @@ export const OUTLOOK_CSS = `
   background: var(--ol-cell); color: var(--ol-ink); font: inherit; font-size: .9rem; font-weight: 600; text-decoration: none; cursor: pointer; }
 .ol-link:hover { background: var(--ol-press); }
 .ol-link svg { width: 16px; height: 16px; }
+.ol-seg { display: inline-flex; gap: 2px; margin-top: 18px; padding: 3px; border-radius: 11px; border: 1px solid var(--ol-line); background: var(--ol-cell); }
+.ol-seg button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: none; color: var(--ol-ink2); font: inherit; font-size: .9rem; font-weight: 650; cursor: pointer; }
+.ol-seg button:hover { color: var(--ol-ink); }
+.ol-seg button[aria-checked=true] { background: var(--ol-ink); color: var(--ol-back); }
+.ol-seg button:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+.ol-page.is-phone .ol-seg { display: flex; margin-top: 14px; }
+.ol-page.is-phone .ol-seg button { flex: 1; min-height: 40px; padding: 0 4px; font-size: .84rem; }
 .ol-note { margin: 18px 0 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--ol-line); background: var(--ol-cell); font-size: .92rem; color: var(--ol-ink2); line-height: 1.5; }
 /* the days in their order; one with a graphic gets the room for it, one without only what its line needs */
 .ol-days { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 22px; align-items: flex-start; }

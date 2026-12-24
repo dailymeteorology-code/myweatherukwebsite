@@ -115,7 +115,14 @@
   "through much of the day, least likely in the afternoon", "through much of the day, least likely in the evening", "The chance of lightning within 25 miles is more than 95%.",
   "Thunderstorms are unlikely", "Thunderstorms are unlikely.", "Some storms could be severe.", "One or two storms could be severe.", "Most places will stay free of thunder.",
   "southern Scotland", "north-west England", "north-east England", "eastern England", "south-west England", "central southern England", "south-east England", "northern England",
-  "southern England", "much of the UK and Ireland", "other areas"
+  "southern England", "much of the UK and Ireland", "other areas",
+  "No larger area of thunderstorms expected", "No larger area of thunderstorms is expected in Europe.", "Afghanistan", "Albania", "Algeria", "Andorra", "Armenia", "Austria",
+  "Azerbaijan", "Bahrain", "Belarus", "Belgium", "Bosnia and Herzegovina", "Bosnia", "Bulgaria", "Chad", "Croatia", "Cyprus", "Czechia", "Denmark", "Egypt", "Estonia",
+  "Faroe Islands", "the Faroe Islands", "Finland", "Georgia", "Germany", "Greece", "Greenland", "Guernsey", "Hungary", "Iceland", "Iran", "Iraq", "Isle of Man", "the Isle of Man",
+  "Israel", "Italy", "Jersey", "Jordan", "Kazakhstan", "Kosovo", "Kuwait", "Latvia", "Lebanon", "Libya", "Liechtenstein", "Lithuania", "Luxembourg", "Mali", "Malta", "Mauritania",
+  "Moldova", "Montenegro", "Morocco", "Netherlands", "the Netherlands", "Niger", "North Macedonia", "Norway", "Palestine", "Poland", "Portugal", "Qatar", "Romania", "Russia",
+  "San Marino", "Saudi Arabia", "Senegal", "Serbia", "Slovakia", "Slovenia", "Spain", "Sudan", "Sweden", "Switzerland", "Syria", "Tunisia", "Turkey", "Turkmenistan", "Ukraine", "UAE",
+  "the UAE", "Uzbekistan", "Western Sahara", "other countries", "centre"
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",
@@ -168,6 +175,8 @@
   "The chance of lightning within 25 miles is more than 95%, highest near {0}.", "Low risk of thunderstorms: {0}", "Marginal risk of thunderstorms: {0}",
   "Slight risk of thunderstorms: {0}", "Enhanced risk of thunderstorms: {0}", "Moderate risk of thunderstorms: {0}", "High risk of thunderstorms: {0}", "Areas most at risk: {0}.",
   "Lower risk: {0}.",
-  "{0} and Ireland", "{0} and Northern Ireland"
+  "{0} and Ireland", "{0} and Northern Ireland",
+  "Also at risk, outside this map: {0}.", "{0} (north)", "{0} (south)", "{0} (east)", "{0} (west)", "{0} (north-east)", "{0} (north-west)", "{0} (south-east)", "{0} (south-west)",
+  "{0} (centre)", "{0} and Italy", "{0} and Iceland", "{0} and Israel", "{0} and Iran", "{0} and Iraq"
  ]
 }

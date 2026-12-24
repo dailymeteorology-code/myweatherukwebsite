@@ -5,40 +5,44 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { createOutlook, words } from './tcmOutlook.js';
+import { createOutlook, mountTcmOutlook, words } from './tcmOutlook.js';
 import { coarsen, drawAreas } from './outlook/shapes.js';
 import { regionsIn, townNear, ukGeo } from './outlook/ukPlaces.js';
+import { countriesIn, euGeo, placeNear } from './outlook/euPlaces.js';
 import { RISKS } from '../src/lib/stormRisk.js';
+import { toETRS } from '../src/lib/stormArea.js';
 
 const GRID = { name: 'gb2km', x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 };
+const EUROPE = { name: 'eu10km', crs: 'EPSG:3035', x0: 2400000, y0: 1300000, dx_m: 10000, nx: 510, ny: 420 };
 const ID = 'main-20261222T1500Z', DAY = '2026-12-23', INIT = '2026-12-22T15:00:00+00:00';
 const at = (hhmm) => new Date(`2026-12-22T${hhmm}:00Z`);
 /** A float16 map: the value `value(easting, northing)` gives each cell (km). */
-function field(value) {
-  const u = new Uint16Array(GRID.nx * GRID.ny), half = (p) => { if (!(p > 0)) return 0; const e = Math.floor(Math.log2(p)); return ((e + 15) << 10) | Math.round((p / 2 ** e - 1) * 1024); };
-  for (let j = 0; j < GRID.ny; j += 1) for (let i = 0; i < GRID.nx; i += 1) u[j * GRID.nx + i] = half(value(i * 2 + 1 - 230, j * 2 + 1));
+function field(value, G = GRID) {
+  const u = new Uint16Array(G.nx * G.ny), half = (p) => { if (!(p > 0)) return 0; const e = Math.floor(Math.log2(p)); return ((e + 15) << 10) | Math.round((p / 2 ** e - 1) * 1024); };
+  for (let j = 0; j < G.ny; j += 1) for (let i = 0; i < G.nx; i += 1) u[j * G.nx + i] = half(value((G.x0 + (i + 0.5) * G.dx_m) / 1000, (G.y0 + (j + 0.5) * G.dx_m) / 1000));
   return zlib.deflateSync(Buffer.from(u.buffer));
 }
 const QUIET = field(() => 0);
 /** `p` within `r` km of (easting, northing) in km, nothing anywhere else. */
 const storms = (p, e, n, r) => field((x, y) => (Math.hypot(x - e, y - n) < r ? p : 0));
 
-/** A published Main Run with one whole day in it, and the outlook that reads it. `day`: that day's maps by name (or its chance of
-    thunderstorms alone); `frame` (hours ahead): the chance at that time. */
-function world({ day = QUIET, frame = () => QUIET, chance = { km: 40, day: { thunder: { a: -0.18, b: 1.087 } } } } = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'outlook-')), novaData = path.join(tmp, 'data'), dir = path.join(tmp, 'outlook');
-  const rd = path.join(novaData, 'main', ID), leads = [9, 12, 15, 18, 21, 24, 27, 30].map((h) => h * 60);
+/** A published run with one whole day in it, and the outlook that reads it. `day`: that day's maps by name (or its chance of
+    thunderstorms alone); `frame` (hours ahead): the chance at that time; `region`: uk (the Main Run) or europe. */
+function world({ day = QUIET, frame = () => QUIET, chance = { km: 40, day: { thunder: { a: -0.18, b: 1.087 } } }, region = 'uk' } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'outlook-')), novaData = path.join(tmp, 'data'), dir = path.join(tmp, 'outlook'), product = region === 'uk' ? 'main' : region;
+  const run = ID.replace('main', product), grid = region === 'uk' ? GRID : EUROPE;
+  const rd = path.join(novaData, product, run), leads = [9, 12, 15, 18, 21, 24, 27, 30].map((h) => h * 60);
   const put = (f, b) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); };
   const publish = (hhmm) => put(path.join(rd, 'manifest.json'), JSON.stringify({
-    run_id: ID, status: 'published', chance, init_utc: INIT, published_utc: at(hhmm).toISOString(), step_h: 3, grid: GRID,
+    run_id: run, status: 'published', chance, init_utc: INIT, published_utc: at(hhmm).toISOString(), step_h: 3, grid,
     frames: leads.map((m) => ({ lead_min: m, valid: new Date(Date.parse(INIT) + m * 6e4).toISOString() })), days: [{ date: DAY, lead_min: leads, fields: ['p_thunder'] }],
   }));
-  put(path.join(novaData, 'main', 'latest.json'), JSON.stringify({ run_id: ID }));
+  put(path.join(novaData, product, 'latest.json'), JSON.stringify({ run_id: run }));
   for (const [name, b] of Object.entries(Buffer.isBuffer(day) ? { p_thunder: day } : day)) put(path.join(rd, 'days', DAY, `${name}.bin`), b);
   for (const m of leads) put(path.join(rd, 'frames', String(m), 'p_thunder.bin'), frame(m / 60));
   const file = path.join(dir, 'days', `${DAY}.json`);
   return {
-    o: createOutlook({ novaData, dir, log: () => {} }), publish, dir,
+    o: createOutlook({ novaData, dir, region, log: () => {} }), publish, dir, novaData,
     issue: () => Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).issues)[0],
     old: (hhmm) => put(file, JSON.stringify({ date: DAY, issues: { 1: { date: DAY, lead_day: 1, run_id: ID, made_utc: at(hhmm).toISOString(), headline: 'from the old engine' } } })),
   };
@@ -126,6 +130,78 @@ test('a certain day is never said to be certain', () => {
   const a = { expected: true, level: 6, peak_pct: 99, near: { name: 'Leeds' }, top: { lightning: 0.99, severe: 0.6 }, names: ['northern England'], lower: [], timing: null };
   assert.match(words(a).text, /within 25 miles is more than 95%, highest near Leeds\.$/);
   assert.equal(words(a).headline, 'High risk of thunderstorms: northern England');
+});
+
+/* ── Europe ── */
+const NONE = field(() => 0, EUROPE), spot = (lat, lon) => toETRS(lat, lon).map((v) => v / 1000), MILAN = spot(45.46, 9.19);
+/** The highest of several rounds: [chance, km across, [lat, lon]]. */
+const rounds = (...list) => { const L = list.map(([p, r, q]) => [p, r, spot(...q)]); return field((x, y) => Math.max(0, ...L.map(([p, r, [a, b]]) => (Math.hypot(x - a, y - b) < r ? p : 0))), EUROPE); };
+const inBox = ([w, s, e, n], lat, lon) => lon > w && lon < e && lat > s && lat < n;
+
+test('Europe\'s outlook shows the part of the map the event is in, and says what else there is', async () => {
+  const day = rounds([0.85, 260, [45.46, 9.19]], [0.5, 180, [49.5, 31]]), w = world({ region: 'europe', day, frame: (h) => (h === 24 ? day : NONE) });
+  w.publish('15:09');
+  assert.equal((await w.o.check(at('15:16'))).made, 1);
+  const i = w.issue(), d = i.doc, [west, south, east, north] = d.view.box;
+  assert.equal(i.level, 'SLGT');
+  assert.equal(d.region, 'europe');
+  assert.match(i.text, /Areas most at risk: Italy \(north-west\)/);
+  assert.match(i.text, /Also at risk, outside this map: Ukraine/);
+  /* round Milan, not the whole of Europe, and in the graphic's own shape */
+  assert.ok(inBox(d.view.box, 45.46, 9.19) && !inBox(d.view.box, 49.5, 31), d.view.box.join(' '));
+  assert.ok(east - west < 22 && north - south < 17, d.view.box.join(' '));
+  assert.ok(d.view.lands.includes('Italy') && d.view.lands.includes('Switzerland') && !d.view.lands.includes('Ukraine'));
+  assert.ok(d.areas.every((a) => a.rings.flat().every(([lon]) => lon < 25)), 'the area over Ukraine is not drawn');
+  assert.deepEqual(d.stamps.filter((s) => s.level).map((s) => `${s.label} ${s.level}`), ['15 SLGT']);
+  assert.ok(Math.hypot(...spot(d.near.lat, d.near.lon).map((v, k) => v - MILAN[k])) < 270, d.near.name);
+  assert.equal(w.o.latest(at('15:20')).from_km2, 20000);
+});
+
+test('a small area far to the east does not win over a wide one nearer home; a small one alone is no event', async () => {
+  const far = world({ region: 'europe', day: rounds([0.99, 75, [56.3, 44]], [0.9, 330, [50.5, 15]]) }), small = world({ region: 'europe', day: rounds([0.9, 60, [45.46, 9.19]]) });
+  for (const w of [far, small]) { w.publish('15:09'); await w.o.check(at('15:16')); }
+  assert.ok(inBox(far.issue().doc.view.box, 50.5, 15) && !inBox(far.issue().doc.view.box, 56.3, 44), far.issue().doc.view.box.join(' '));
+  assert.equal(small.issue().expected, false);
+  assert.equal(small.issue().doc, null);
+  assert.match(small.issue().text, /^No larger area of thunderstorms is expected in Europe\. The chance of lightning within 25 miles is up to 90%, highest near /);
+});
+
+test('an event at the edge of the model\'s map keeps the graphic on it', async () => {
+  const w = world({ region: 'europe', day: rounds([0.9, 200, [33.6, 24]]) });
+  w.publish('15:09');
+  await w.o.check(at('15:16'));
+  const { doc, expected } = w.issue(), g = euGeo(EUROPE);
+  if (!expected) return;                                     // over the sea alone it is none
+  const [west, south, east] = doc.view.box, row = Array.from({ length: g.nx }, (_, i) => i).filter((i) => g.lon[i] > west && g.lon[i] < east);
+  assert.ok(row.every((i) => g.lat[i] <= south + 0.05), `${south}`);
+});
+
+test('the parts of Europe are called by their own names', () => {
+  const g = euGeo(EUROPE), mask = (f) => { const m = new Uint8Array(g.nx * g.ny); for (let i = 0; i < m.length; i += 1) if (g.land[i] && f(g.lat[i], g.lon[i])) m[i] = 1; return m; };
+  const by = new Float32Array(g.nx * g.ny).fill(1), say = (f) => countriesIn(g, mask(f), by).words;
+  assert.deepEqual(say((la, lo) => la > 36 && la < 38.5 && lo > -7 && lo < -1), ['Spain (south)']);
+  assert.ok(say((la, lo) => la > 51 && la < 53.4 && lo > 4.2 && lo < 6.6).includes('the Netherlands'));
+  assert.deepEqual(say((la, lo) => la > 51.2 && la < 54 && lo > -1.5 && lo < 1.8), ['the UK (east)']);
+  const all = say(() => true);
+  assert.equal(all.length, 5);
+  assert.equal(all[4], 'other countries');
+  assert.equal(placeNear(...spot(48.2, 16.4)).name, 'Vienna');
+});
+
+test('the two maps are kept apart', async () => {
+  const day = rounds([0.85, 260, [45.46, 9.19]]), eu = world({ region: 'europe', day }), routes = {};
+  eu.publish('15:09');
+  mountTcmOutlook({ get: (p, f) => { routes[p] = f; } }, { novaData: eu.novaData, dir: eu.dir, schedule: false, log: () => {}, now: () => at('15:16'), wait: 60000 });
+  const ask = (p, query = {}, params = {}) => new Promise((ok) => { const r = { code: 200, set: () => r, status: (c) => { r.code = c; return r; }, json: (j) => ok([r.code, j]) }; routes[p]({ query, params }, r); });
+  const [, e] = await ask('/api/tcm-outlook/latest', { region: 'europe' }), [, u] = await ask('/api/tcm-outlook/latest');
+  assert.equal(e.region, 'europe');
+  assert.equal(e.days[1].level, 'SLGT');
+  assert.equal(u.region, 'uk');
+  assert.ok(u.days.every((d) => d.missing));
+  assert.equal((await ask('/api/tcm-outlook/day/:date', { region: 'europe' }, { date: DAY }))[1].date, DAY);
+  assert.equal((await ask('/api/tcm-outlook/day/:date', {}, { date: DAY }))[0], 404);
+  assert.equal((await ask('/api/tcm-outlook/days', { region: 'europe' }))[1].days.length, 1);
+  assert.equal((await ask('/api/tcm-outlook/days'))[1].days.length, 0);
 });
 
 /* ── the areas ── */

@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.008 | 2026-12-24 | Patch | — | Automatic thunderstorm outlooks are drawn in the hand-made graphic, with the storm map's own risk levels in broad, rounded areas | Europe and winter storms |
+| 1.12.009 | 2026-12-24 | Patch | — | Automatic thunderstorm outlooks for Europe, framed on the part of it where the storms are | Europe and winter storms |
+| 1.12.008 | 2026-12-24 | Patch | 7402bc6 | Automatic thunderstorm outlooks are drawn in the hand-made graphic, with the storm map's own risk levels in broad, rounded areas | Europe and winter storms |
 | 1.12.007 | 2026-12-24 | Patch | 63a542c | Location Weather: the day's real high and low | Europe and winter storms |
 | 1.12.006 | 2026-12-24 | Patch | 1d67068 | The storm map of today covers the whole day, with its earlier hours as they were forecast | Europe and winter storms |
 | 1.12.005 | 2026-12-23 | Patch | 737220e | TCM NOVA's risk levels no longer exaggerate (Enhanced and higher need severe storms), smooth outlooks with a Broad style, simpler storm pages on phones, Hyper-Short 4, and the nightly learning puts strikes in their right place | Europe and winter storms |

@@ -46,7 +46,9 @@ export function compile(raw, code) {
     const pieces = src.split(/\{\d+\}/);
     /* its longest fixed piece: a text without it cannot match, and that is quick to see */
     const must = pieces.reduce((a, b) => (b.length > a.length ? b : a), '');
-    const entry = { re, out, order, phrase, must, fixed: pieces.join('').length };
+    /* "the A14": one thing, not a list that begins with one ("the Netherlands, Belgium and Germany (west)") */
+    const single = src === 'the {0}';
+    const entry = { re, out, order, phrase, must, single, fixed: pieces.join('').length };
     const first = src.match(/^[^{\s]+/)?.[0];
     if (first) { if (!buckets.has(first)) buckets.set(first, []); buckets.get(first).push(entry); } else leading.push(entry);
   }
@@ -106,6 +108,7 @@ export function translate(d, s) {
            holding English words, means the pattern is too loose for this text: the next is tried */
         const vals = e.order.map((_, k) => m[k + 1] ?? '');
         if (e.phrase && /[.!?]$/.test(vals[vals.length - 1])) continue;
+        if (e.single && /,| and |\(/.test(vals[0])) continue;
         const done = vals.map((v) => translate(d, v));
         if (e.phrase && done[done.length - 1] != null && NEXT_CLAUSE.test(vals[vals.length - 1])) continue;
         if (vals.some((v, k) => v.includes(' · ') || /[.!?] [A-Z]/.test(v) || (done[k] == null && englishLeft(v)))) continue;
