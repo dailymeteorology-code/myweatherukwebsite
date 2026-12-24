@@ -6,8 +6,9 @@
  * Differences: snow risk palette and labels, snow hazards, a drawn snowy
  * backdrop, no lightning, and "From the models" builds risk areas from the
  * Model Data page's own model fields (UKV, ECMWF and AIFS from the AWS open
- * data: studio/ModelGuidePanel) instead of the thunderstorm model. Saved
- * graphics carry their variant's tool id so each keeps its own list. */
+ * data, DWD's ICON-EU on a map of Europe: studio/ModelGuidePanel) instead of
+ * the thunderstorm model. Saved graphics carry their variant's tool id so each
+ * keeps its own list. The map is the UK's or a part of Europe (studio/graphicMap). */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Download, Eraser, Eye, EyeOff, Clock, Pen, MousePointer, Undo2, X,
@@ -22,23 +23,26 @@ import { toast } from 'sonner';
 import { glass, GlassSheen, GlassBackdropContext, GraphicFooter, ukZone } from '@/components/studio/graphicGlass';
 /* what the graphic is drawn from, shared with the storm tool and with the outlooks the site makes by itself (graphics/OutlookGraphic) */
 import {
-  GRAPHIC_W, GRAPHIC_H, DRAW_VB, drawBox, mapBox, drawZoomOf, dayDiff, darkenColor, pointInPolygon, smoothPoints, pointsToPath,
+  GRAPHIC_W, GRAPHIC_H, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
   COND_SEVERE_ID, COND_SEVERE, isSevereId, isCondSevereId, STORM_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
-  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea,
+  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskAreas, AREA_COVER,
   waitForImages, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { base44 } from '@/api/base44Client';
 import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
 import { SnowBackgroundPicker, readSnowBgId } from '@/lib/snowBackgrounds';
-import { variantOf } from '@/lib/graphicVariants';
+import { onMap, variantOf } from '@/lib/graphicVariants';
+import { snowCounts, windCounts } from '@/lib/europeFrame';
 import { RADAR_BANDS, UKRadarLayer } from '@/lib/ukRadar';
-import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, useCounties, resolveView, viewZoom, CountyLand, TownLabels } from '@/components/studio/studioGeo';
+import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, CountyLand, TownLabels } from '@/components/studio/studioGeo';
+import { EuropeLabels, EuropeLand, loadEurope } from '@/components/studio/europeGeo';
+import { DrawLayer, frameOfAreas, inShape, isEurope, landsUnder, moved, useGraphicMap } from '@/components/studio/graphicMap';
 import { GRANS, defaultTimeline, buildCells, cellLevels, markCells, shiftTimeline, savedTimeline, markedSpan, parseLocal } from '@/components/studio/studioTimeline';
 import { StudioLayout, Section, Btn, Seg, Field, Swatches, SavedList, Popover } from '@/components/studio/StudioUI';
 import MapViewPicker from '@/components/studio/MapViewPicker';
-import ModelOverlay from '@/components/studio/ModelOverlay';
+import ModelOverlay, { EuropeOverlay } from '@/components/studio/ModelOverlay';
 import useHistory from '@/components/studio/useHistory';
-import ModelGuidePanel, { UkvPeriod, useUkvHours } from '@/components/studio/ModelGuidePanel';
+import ModelGuidePanel, { ModelPeriod, useModelHours } from '@/components/studio/ModelGuidePanel';
 import { SHAPES } from '@/lib/novaOutlook';
 import { useStudioUser, saveStudioGraphic, listStudioGraphics, deleteStudioGraphic } from '@/components/studio/studioSaves';
 import { AreaTimingPanel, shadeColor, timedActive, shiftTiming, timingOrder, shadeByTiming, timingRings, isTimed } from '@/components/studio/areaTiming';
@@ -75,9 +79,8 @@ const ANNOTATION_SIZES = [
 ];
 const ANNOTATION_SIZE_PX = Object.fromEntries(ANNOTATION_SIZES.map(s => [s.id, s.px]));
 
-/* the map box on the graphic (graphics/outlookKit): 2 px from its top, or lower where the variant sits it (V.mapDy: applyVariant) */
+/* the UK's map box on the graphic (graphics/outlookKit): 2 px from its top, or lower where the variant sits it (V.mapDy: applyVariant) */
 let MAP_TOP = 2;
-let DRAW_BOX = drawBox(MAP_TOP);
 /* The graphic's own base colour, used behind the export so a JPEG's opaque
    corners match the frame rather than going black. */
 const GRAPHIC_BG = '#07101f';
@@ -97,7 +100,6 @@ function applyVariant(V) {
   LEVEL_LOOKUP = { ...RADAR_BY_ID, ...RISK_BY_ID };
   HAZARDS = V.hazards;
   MAP_TOP = 2 + (V.mapDy || 0);
-  DRAW_BOX = drawBox(MAP_TOP);
 }
 const variantBg = (V, id) => V.backgrounds.find((b) => b.id === id) || V.backgrounds[0];
 
@@ -148,7 +150,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const [overnightStart, setOvernightStart]     = useState('21:00');
   const [overnightEnd, setOvernightEnd]         = useState('09:00');
   const [drawMode, setDrawMode]         = useState(true);
-  const [drawOpacity, setDrawOpacity]   = useState(0.7);
+  const [drawOpacity, setDrawOpacity]   = useState(AREA_COVER);
   const [shapes, setShapes]             = useState([]);   // { riskLevel, points:[[x,y]0..1] }
   const [currentPath, setCurrentPath]   = useState([]);
   const [showShapes, setShowShapes]     = useState(true);
@@ -181,11 +183,14 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const [discussionEnabled, setDiscussionEnabled] = useState(false);
   const [discussionText, setDiscussionText] = useState('');
 
-  // --- Map view (studio/studioGeo): a preset id ('uk' = everything) or 'custom' with the
-  // chosen county ids, and whether the land outside it stays on the map in grey ---
+  // --- Map view (studio/graphicMap): a preset id ('uk' = everything) or 'custom' with the
+  // chosen county ids, and whether the land outside it stays on the map in grey; or a part of
+  // Europe ('eu…'), with its white countries and the frame it is seen in when it has its own ---
   const [outlookRegion, setOutlookRegion] = useState('uk');
   const [mapAreas, setMapAreas] = useState([]);
+  const [mapFrame, setMapFrame] = useState(null);
   const [mapContext, setMapContext] = useState(true);
+  const setMapView = ({ region, areas, frame = null }) => { setOutlookRegion(region); setMapAreas(areas); setMapFrame(frame); };
 
   // --- On-map text annotations ---
   // Each: { id, x, y, text, color, size:'sm'|'md'|'lg', pill:bool, leader:bool, lx, ly }
@@ -216,12 +221,13 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const [showGuidePanel, setShowGuidePanel] = useState(false);
 
   // --- Undo / redo (studio/useHistory): what the graphic is made of, a step per settled change ---
-  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapContext, confidence }),
-    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapContext, confidence]);
+  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, mapContext, confidence, discussionEnabled, discussionText }),
+    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, mapContext, confidence, discussionEnabled, discussionText]);
   const history = useHistory(docSnap, (d) => {
     setShapes(d.shapes); setAnnotations(d.annotations); setArrows(d.arrows); setTimeline(d.timeline);
     setHazards(d.hazards); setHazardPct(d.hazardPct); setValidDate(d.validDate); setOutlookRegion(d.outlookRegion);
-    setMapAreas(d.mapAreas); setMapContext(d.mapContext); setConfidence(d.confidence);
+    setMapAreas(d.mapAreas); setMapFrame(d.mapFrame); setMapContext(d.mapContext); setConfidence(d.confidence);
+    setDiscussionEnabled(d.discussionEnabled); setDiscussionText(d.discussionText);
   });
   /* the area picked with the Select tool (an index into shapes), the one under a chip, and a drag */
   const [selectedShape, setSelectedShape] = useState(null);
@@ -234,7 +240,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     forecastType, updateNumber, overnightEnabled, overnightStart, overnightEnd,
     drawOpacity, shapes, showShapes, showCities, graphicMode, showModel, modelSpan, modelLook,
     confidence, validUntil, discussionEnabled, discussionText,
-    outlookRegion, mapAreas, mapContext, annotations, arrows, bgId,
+    outlookRegion, mapAreas, mapFrame, mapContext, annotations, arrows, bgId,
   });
 
   /* a name when none is typed: the graphic, its days and when it was saved
@@ -319,6 +325,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     if (s.discussionText !== undefined) setDiscussionText(s.discussionText);
     setOutlookRegion(s.outlookRegion || 'uk');
     setMapAreas(Array.isArray(s.mapAreas) ? s.mapAreas : []);
+    setMapFrame(Array.isArray(s.mapFrame) && s.mapFrame.length === 4 ? s.mapFrame : null);
     setMapContext(s.mapContext !== false);
     if (s.annotations !== undefined) setAnnotations(s.annotations);
     if (s.arrows !== undefined) setArrows(s.arrows);
@@ -331,6 +338,25 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const levels = isRadar ? RADAR_LEVELS : GRAPHIC_LEVELS.filter((l) => usesSevere || !(isSevereId(l.id) || isCondSevereId(l.id)));
   const pickLevels = isRadar ? RADAR_LEVELS : GRAPHIC_LEVELS;
   const hazardList = isRadar ? RADAR_HAZARDS : HAZARDS;
+
+  // --- The map (studio/graphicMap) --------------------------------------------------------------
+  // The UK's zooms to the chosen counties, Europe's lies on the whole graphic; what is drawn and
+  // the pointer go through it, so everything stays on its ground at any zoom.
+  const map = useGraphicMap({ region: outlookRegion, areas: mapAreas, frame: mapFrame, ukOnly: isRadar, top: MAP_TOP, inset: 0 });
+  const { counties, view, zoom: outlookZoom, box: viewBox } = map;       // box: what is on screen, for the radar and the model's layer
+  const mapRef = useRef(map);
+  mapRef.current = map;                                                    // for the handlers of a drag that is under way
+  /* the part of Europe the event drawn is in: its frame, and the countries under it in white. Snow and gales count the less the more usual
+     they are (lib/europeFrame): Norway's are no event beside Spain's. */
+  const riskShapes = (list) => list.filter((s) => !isSevereId(s.riskLevel) && !isCondSevereId(s.riskLevel));
+  const fitFrame = async (list) => frameOfAreas(await loadEurope(), riskShapes(list), (id) => SEV[id] ?? -1, variant === 'wind' ? windCounts : snowCounts);
+  const showFrame = async (frame, list) => {
+    const lands = landsUnder(await loadEurope(), frame, riskShapes(list));
+    setMapView(lands.length ? { region: 'eu:own', areas: lands, frame } : { region: 'eu', areas: [], frame });
+  };
+  const fitToAreas = () => fitFrame(shapes).then((f) => f && showFrame(f, shapes)).catch(() => toast.error('The map of Europe could not be loaded.'));
+  /* to Europe: straight to the event when one is drawn already */
+  const goToEurope = () => { setMapView({ region: 'eu', areas: [], frame: null }); fitToAreas(); };
 
   /* BST or GMT, for the footer's times */
   const tzAbbr = ukZone();   // now (worked out each render: a page left open through the clock change follows it)
@@ -382,7 +408,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     return Math.max(0, Math.min(1, activeAt(i0) + (activeAt(i1) - activeAt(i0)) * ease)) * drawOpacity;
   };
 
-  const shapePaths = useMemo(() => shapes.map((s) => pointsToPath(s.points)), [shapes]);
+  const shapePaths = useMemo(() => shapes.map((s) => map.path(s)), [shapes, map]);
 
   const handleExportVideo = async () => {
     if (!graphicRef.current) return;
@@ -471,34 +497,13 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   // --- Vector drawing handlers (Photo-Outlook style) ---
   const mapWrapRef = useRef(null);
   const isPointerDown = useRef(false);
-  /* Holds the current outlookZoom for eventToNormPoint below, which needs it to
-     undo the region zoom when converting a pointer event to drawing space.
-     Declared here, ahead of that reader; outlookZoom itself is computed much
-     further down, so the ref starts empty and is refreshed on every render at
-     its definition. Empty is safe — the only reader runs from an event handler,
-     long after the first render has filled it, and guards for null anyway. */
-  const outlookZoomRef = useRef(null);
-
+  /* where on the map: in the map box's 0..1 space, which goes on past its edges. Anywhere on the
+     graphic counts, not only over the box, out to the graphic's edges. */
   const eventToNormPoint = (e) => {
-    const wrap = mapWrapRef.current;
-    if (!wrap) return null;
-    const rect = wrap.getBoundingClientRect();
+    const g = graphicRef.current?.getBoundingClientRect(), rect = mapWrapRef.current?.getBoundingClientRect() || g;
+    if (!g) return null;
     const src = e.touches?.[0] || e;
-    /* Anywhere on the graphic, not only over the map's box: the point is in the box's 0..1 space
-       and may lie outside it, out to the graphic's edges. */
-    const g = graphicRef.current?.getBoundingClientRect() || rect;
-    let x = (Math.max(g.left, Math.min(g.right, src.clientX)) - rect.left) / rect.width;
-    let y = (Math.max(g.top, Math.min(g.bottom, src.clientY)) - rect.top) / rect.height;
-    // When zoomed into a region the map layer is CSS-transformed (translate +
-    // scale about origin 0,0). The drawn shapes render INSIDE that zoomed layer,
-    // so we must invert the zoom here or the shape lands double-transformed.
-    // Inverse of  visible = 0.5 + (norm - centre)*k  ⇒  norm = centre + (visible-0.5)/k.
-    const z = outlookZoomRef.current;
-    if (z && z.zoomed) {
-      x = z.cx + (x - 0.5) / z.k;
-      y = z.cy + (y - 0.5) / z.k;
-    }
-    return [x, y];
+    return mapRef.current.from(Math.max(g.left, Math.min(g.right, src.clientX)), Math.max(g.top, Math.min(g.bottom, src.clientY)), g, rect);
   };
 
   // Whether the map surface should currently capture pointer drawing. Text-drop
@@ -510,7 +515,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     for (let i = shapes.length - 1; i >= 0; i--) {
       const sh = shapes[i];
       if (plainOnly && (isSevereId(sh.riskLevel) || isCondSevereId(sh.riskLevel))) continue;
-      if (pointInPolygon(pt, smoothPoints(sh.points))) return i;
+      if (inShape(pt, sh, true)) return i;
     }
     return -1;
   };
@@ -553,7 +558,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
       setAnnotations(prev => [...prev, {
         id, x: pt[0], y: pt[1], text,
         color: annColor, size: annSize, pill: annPill,
-        leader: annLeader, lx: pt[0], ly: Math.min(1, pt[1] + 0.10),
+        leader: annLeader, lx: pt[0], ly: map.europe ? pt[1] + 0.07 * map.unit : Math.min(1, pt[1] + 0.10),
       }]);
       setEditingAnnId(id);
       return;
@@ -582,7 +587,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
       const { idx, last } = dragRef.current;
       const dx = pt[0] - last[0], dy = pt[1] - last[1];
       dragRef.current.last = pt;
-      setShapes((prev) => prev.map((sh, j) => (j === idx ? { ...sh, points: sh.points.map(([x, y]) => [x + dx, y + dy]) } : sh)));
+      setShapes((prev) => prev.map((sh, j) => (j === idx ? moved(sh, dx, dy) : sh)));
       return;
     }
     if (mapTool === 'arrow') {
@@ -603,7 +608,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     if (mapTool === 'select') { dragRef.current = null; return; }
     if (mapTool === 'arrow') {
       setArrowDraft(d => {
-        if (d && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 0.03) {
+        if (d && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 0.03 * map.unit) {
           setArrows(prev => [...prev, { id: `ar-${Date.now()}`, ...d, color: arrowColor }]);
         }
         return null;
@@ -612,7 +617,8 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     }
     if (mapTool !== 'draw' || !drawMode) { setCurrentPath([]); return; }
     if (currentPath.length > 2) {
-      setShapes(prev => [...prev, { riskLevel: activeRisk, points: currentPath }]);
+      const made = map.drawn(currentPath);
+      if (made.points.length > 2) setShapes(prev => [...prev, { riskLevel: activeRisk, ...made }]);
     }
     setCurrentPath([]);
   };
@@ -642,7 +648,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   };
   const duplicateSelected = () => {
     if (sel == null) return;
-    setShapes((prev) => [...prev, { ...prev[sel], points: prev[sel].points.map(([x, y]) => [x + 0.02, y + 0.02]) }]);
+    setShapes((prev) => [...prev, moved(prev[sel], 0.02 * map.unit, 0.02 * map.unit)]);
     setSelectedShape(shapes.length);
   };
   /* "Pick on the timeline" for the selected area (studio/areaTiming): the next stamp clicked is
@@ -676,12 +682,14 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   // studio/ModelGuidePanel builds areas from the Model Data page's fields (lat/lon rings), contoured
   // at this graphic's key; they come in as ordinary editable areas. Areas split by time come with
   // their hours, and get outline shades from white (first) to grey (last). A period of time comes
-  // with its own timeline window (and, for gusts, each stamp's level) and its day or days.
-  const applyGuide = ({ mode, day, day2, timeline: tl, areas }) => {
+  // with its own timeline window (and, for gusts, each stamp's level) and its day or days. On a map
+  // of Europe: `frame`, the part of it the event is in.
+  const applyGuide = ({ mode, day, day2, timeline: tl, areas, frame }) => {
     if (tl) { setValidDate(day); setValidDate2(day2); setTimeline(tl); }
     else if (day && day !== validDate) changeDay(day);
-    const mapped = areas.map(({ riskLevel, ring, from, to }) => ({ riskLevel, points: ring.map(([lat, lon]) => latLonToBox(lat, lon)), ...(from ? { from, to } : {}) }))
+    const mapped = areas.map(({ riskLevel, ring, from, to }) => ({ riskLevel, points: ring.map(([lat, lon]) => latLonToBox(lat, lon)), ...(map.europe ? { fine: true } : {}), ...(from ? { from, to } : {}) }))
       .filter((s) => s.points.length >= 3);
+    if (frame) showFrame(frame, mapped).catch(() => setMapView({ region: 'eu', areas: [], frame }));
     setShapes((prev) => {
       const next = mode === 'append' ? [...prev, ...mapped] : mapped;
       return Math.max(0, ...timingOrder(mapped)) > 1 ? shadeByTiming(next) : next;
@@ -811,21 +819,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const visibleHazards = hazardList.filter(h => hazards.includes(h.id));
   const activeMeta = LEVEL_LOOKUP[activeRisk] || levels[0];
 
-  // --- Map view + zoom (studio/studioGeo) ----------------------------------------
-  // The view is a set of counties; anything but the whole map zooms to fit them. The same
-  // transform is applied to the map AND to the drawn areas, towns and labels so everything stays
-  // registered, and eventToNormPoint inverts it so drawing works at any zoom.
-  const counties = useCounties();
-  const view = useMemo(() => resolveView(counties, outlookRegion, mapAreas), [counties, outlookRegion, mapAreas]);
-  const regional = !!view && !view.whole;
-  const outlookZoom = useMemo(() => viewZoom(view), [view]);
-  outlookZoomRef.current = outlookZoom;   // ref declared above eventToNormPoint
-  /* the same zoom, for the graphic-wide drawing layers (in DRAW_VB's units) */
-  const drawZoom = drawZoomOf(outlookZoom);
-  /* the lon/lat box on screen, for the radar and the UKV layer */
-  const viewBox = regional ? view.box : null;
-
-  // --- Timeline: the span of what is marked, and the hour the UKV layer shows ------------
+  // --- Timeline: the span of what is marked, and the hour the model's layer shows ------------
   const timelineValid = useMemo(() => markedSpan(timelineStamps, stampRisks, stampOverlays), [timelineStamps, stampRisks, stampOverlays]);
   const windowBad = (() => { const a = parseLocal(timeline.from), b = parseLocal(timeline.to); return !a || !b || b <= a; })();
   const firstMarked = stampRisks.findIndex(Boolean);
@@ -833,13 +827,14 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     ? Math.min(timelineStamps.length - 1, Math.floor(playhead))
     : Math.min(timelineStamps.length - 1, overlayCell ?? Math.max(0, firstMarked));
   const overlayTime = timelineStamps[overlayIdx]?.ms;
-  const ukv = useUkvHours(showModel && !!V.overlay?.period && !!modelSpan);
+  const covers = useModelHours(showModel && !!V.overlay?.period && !!modelSpan, map.europe ? 'icon_europe' : 'ukv');
   const overlaySpan = useMemo(() => {
     const a = parseLocal(modelSpan?.from)?.getTime(), b = parseLocal(modelSpan?.to)?.getTime();
     return V.overlay?.period && a < b ? { from: a, to: b } : null;
   }, [modelSpan, V]);
-  /* the UKV field this graphic shows, in its key's colours */
-  const MODEL_FIELD = useMemo(() => (V.overlay ? { v: V.overlay.v, scale: V.overlay.scale, bands: V.levels.map((l, i) => ({ min: V.overlay.mins[i], color: l.color })) } : null), [V]);
+  /* the model field this graphic shows, in its key's colours: the UKV's, or ICON-EU's on a map of Europe */
+  const overlay = useMemo(() => onMap(V.overlay, map.europe), [V, map.europe]);
+  const MODEL_FIELD = useMemo(() => (overlay ? { v: overlay.v, scale: overlay.scale, bands: V.levels.map((l, i) => ({ min: overlay.mins[i], color: l.color })) } : null), [V, overlay]);
 
   // --- Lead time -> "Extended" title ---------------------------------------
   // Day-count between today (local) and the outlook day. 3+ days out flips the
@@ -979,12 +974,12 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
         </div>
       </Section>
 
-      <Section id="snow-map" icon={MapIcon} color="#38bdf8" title="Map" sub={view?.label || 'UK & Ireland'}>
-        <MapViewPicker region={outlookRegion} areas={mapAreas} context={mapContext}
-          onChange={({ region, areas }) => { setOutlookRegion(region); setMapAreas(areas); }} onContext={setMapContext} />
+      <Section id="snow-map" icon={MapIcon} color="#38bdf8" title="Map" sub={map.label}>
+        <MapViewPicker map={isRadar ? null : map} onEurope={goToEurope} europe={{ frame: mapFrame, onFit: riskShapes(shapes).length ? fitToAreas : null }}
+          region={isRadar && isEurope(outlookRegion) ? 'uk' : outlookRegion} areas={mapAreas} context={mapContext} onChange={setMapView} onContext={setMapContext} />
         <div className="sg-row">
           <Btn on={showCities} icon={MapPin} onClick={() => setShowCities((v) => !v)}>Towns</Btn>
-          {!isRadar && MODEL_FIELD && !basic && <Btn on={showModel} icon={Layers} onClick={() => setShowModel((v) => !v)}>{V.overlay.label}</Btn>}
+          {!isRadar && MODEL_FIELD && !basic && <Btn on={showModel} icon={Layers} onClick={() => setShowModel((v) => !v)}>{overlay.label}</Btn>}
         </div>
         {showModel && !isRadar && MODEL_FIELD && !basic && (
           <div className="sg-panel">
@@ -995,7 +990,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                   options={[['hour', 'One hour'], ['period', 'A period (its peak)']]} />
               </div>
             )}
-            {modelSpan ? <UkvPeriod {...ukv} value={modelSpan} onChange={setModelSpan} /> : (
+            {modelSpan ? <ModelPeriod {...covers} value={modelSpan} onChange={setModelSpan} /> : (
               <div className="sg-row">
                 <span className="sg-label" style={{ margin: 0 }}>{V.overlay.period ? 'Hour' : 'Shows'}</span>
                 <select className="sg-input" style={{ width: 'auto', flex: 1 }} value={overlayCell ?? ''} onChange={(e) => setOverlayCell(e.target.value === '' ? null : Number(e.target.value))}>
@@ -1009,7 +1004,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               <Seg value={modelLook} onChange={setModelLook} color="#38bdf8" options={Object.entries(SHAPES).map(([id, sh]) => [id, sh.label])} />
             </div>
             {modelStatus && <span className="sg-status" style={{ '--c': modelStatus.state === 'ok' ? '#4ade80' : modelStatus.state === 'error' || modelStatus.state === 'none' ? '#f87171' : '#facc15' }}><i />{modelStatus.text}</span>}
-            <p className="sg-note">{V.overlay.note} In this graphic's key colours, from {V.overlay.mins[0]} upwards; {modelSpan ? 'a period shows the strongest of all its hours, and stays put while the timeline plays' : 'it follows the timeline while it plays'}. Smooth and Broad round the bands into fewer, bigger areas, the way the TCM NOVA import shapes its areas.</p>
+            <p className="sg-note">{overlay.note} In this graphic's key colours, from {overlay.mins[0]} upwards; {modelSpan ? 'a period shows the strongest of all its hours, and stays put while the timeline plays' : 'it follows the timeline while it plays'}. Smooth and Broad round the bands into fewer, bigger areas, the way the TCM NOVA import shapes its areas.</p>
           </div>
         )}
       </Section>
@@ -1131,7 +1126,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
             </div>
           )}
           {V.guide && !basic && <Btn on={showGuidePanel} color="#38bdf8" icon={DownloadCloud} onClick={() => setShowGuidePanel((v) => !v)}>From the models</Btn>}
-          {showGuidePanel && V.guide && !basic && <ModelGuidePanel guide={V.guide} levels={V.levels} view={view} validDate={validDate} timeline={timeline} onImport={applyGuide} />}
+          {showGuidePanel && V.guide && !basic && <ModelGuidePanel key={map.europe ? 'europe' : 'uk'} guide={onMap(V.guide, map.europe)} levels={V.levels} view={view} europe={map.europe ? { box: map.box, fit: fitFrame } : null} validDate={validDate} timeline={timeline} onImport={applyGuide} />}
         </Section>
       )}
 
@@ -1343,7 +1338,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                     ? <><Radar style={{ width: 28, height: 28, color: '#7dd3fc' }} strokeWidth={2.2} /> Radar</>
                     : <>{isExtended ? 'Extended ' : ''}<V.Icon style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} /> {V.title}</>}</GraphicTitle>
 
-                  {!isRadar && <DayChips from={validDate} to={validDate2 || null} extended={isExtended ? leadDays : null} />}
+                  {!isRadar && <DayChips from={validDate} to={validDate2 || null} extended={isExtended ? leadDays : null}>{map.europe && <EuropeChips />}</DayChips>}
 
                   {isRadar && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
@@ -1405,14 +1400,14 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
 
             {/* Hazards card — hidden while the lightning overlay is active, since
                 lightning mode is a verification view, not a hazard forecast. */}
-            {visibleHazards.length > 0 && <HazardsCard hazards={visibleHazards} pct={hazardPct} title={isRadar ? 'Conditions' : 'Hazards'} mode={glassMode} />}
+            {visibleHazards.length > 0 && <HazardsCard hazards={visibleHazards} pct={hazardPct} title={isRadar ? 'Conditions' : 'Hazards'} width={map.europe ? 170 : undefined} mode={glassMode} />}
 
             {/* Forecast discussion card — forecaster narrative, left column.
                 Display-only; inherits the header's pointer-events:none. Width
                 matches the other cards so it clears the centred map, and the
                 body is line-clamped so a long discussion can't run under the
                 footer or off the bottom of the graphic. */}
-            {!isRadar && discussionEnabled && discussionText.trim() && <DiscussionCard text={discussionText.trim()} mode={glassMode} />}
+            {!isRadar && discussionEnabled && discussionText.trim() && <DiscussionCard text={discussionText.trim()} {...(map.europe ? { width: 170, size: 9.6, lines: 15 } : {})} mode={glassMode} />}
           </div>
           </div>{/* /header auto-fit scaler */}
           </div>{/* /header bottom-anchored wrapper */}
@@ -1421,10 +1416,12 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               The map sits in its box; what is drawn can go anywhere on the graphic. The box's two map
               layers (the ground, then rain, cities and lightning) clip to it as before. The drawings
               between and above them keep the box's 0..1 coordinates, so they stay registered with the
-              map, but are drawn on layers that reach far past the box on every side (DRAW_BOX /
-              DRAW_VB): an area can run out over the sea, under the cards or into the corners. The
-              pointer is taken on the whole graphic (its root's handlers), not only over the box. */}
-          <div ref={mapWrapRef} style={mapBox(MAP_TOP)}>
+              map, but are drawn on layers that reach far past the box on every side (studio/graphicMap
+              DrawLayer): an area can run out over the sea, under the cards or into the corners. The
+              pointer is taken on the whole graphic (its root's handlers), not only over the box.
+              Europe's land is the whole graphic itself, faded out under the cards. */}
+          {map.europe && <EuropeLand data={map.data} zoom={outlookZoom} marked={map.marked} context={mapContext} />}
+          {!map.europe && <div ref={mapWrapRef} style={mapBox(MAP_TOP)}>
            <div style={{
              position: 'absolute', inset: 0,
              transform: outlookZoom.transform, transformOrigin: '0 0',
@@ -1434,29 +1431,31 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
             {isRadar && <UKRadarLayer opacity={0.88} projectPt={projectPt} viewW={VIEW_W} viewH={VIEW_H} bbox={viewBox ? { lonMin: viewBox.lonMin - 0.6, lonMax: viewBox.lonMax + 0.6, latMin: viewBox.latMin - 0.4, latMax: viewBox.latMax + 0.4 } : MAP_BBOX} />}
             {isRadar && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2, backgroundImage: 'repeating-linear-gradient(0deg, rgba(0,0,0,0.07) 0px, rgba(0,0,0,0.07) 1px, transparent 1px, transparent 3px)' }} />}
            </div>
-          </div>
+          </div>}
           {showShapes && (
-              <svg viewBox={DRAW_VB} preserveAspectRatio="none"
-                style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
-                <g transform={drawZoom}>
-                <defs><SevereHatch /></defs>
-                {shapes.map((s, i) => <RiskArea key={i} level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} />)}
+              <DrawLayer map={map} faded>
+                <defs><SevereHatch s={map.s} /></defs>
+                <RiskAreas cover={drawOpacity} s={map.s} areas={shapes.map((s, i) => ({ level: s.riskLevel, rank: SEV[s.riskLevel] ?? -1, m: LEVEL_LOOKUP[s.riskLevel] || activeMeta, d: shapePaths[i], cond: !!s.cond, stroke: s.stroke, holes: !!s.holes, shown: animOpacityFor(s) / drawOpacity }))} />
                 {/* the selected area (dashed white) and the one under a chip (dotted), never exported */}
                 {!exportMode && [[hoverShape, false], [sel, true]].map(([idx, main]) => (idx != null && shapes[idx] && (main || idx !== sel) ? (
-                  <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={main ? 4.5 : 3}
-                    strokeDasharray={main ? '11 7' : '3 6'} strokeLinejoin="round" strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 3px rgba(0,0,0,0.9))' }} />
+                  <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={(main ? 4.5 : 3) * map.s}
+                    strokeDasharray={main ? dashes(11, 7, map.s) : dashes(3, 6, map.s)} strokeLinejoin="round" strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 3px rgba(0,0,0,0.9))' }} />
                 ) : null))}
                 {currentPath.length > 1 && (
-                  <path d={pointsToPath(currentPath)}
+                  <path d={map.draft(currentPath)}
                     fill={activeMeta.fill} stroke={activeMeta.border}
-                    strokeWidth={3} strokeDasharray="6 4"
+                    strokeWidth={3 * map.s} strokeDasharray={dashes(6, 4, map.s)}
                     strokeLinejoin="round" strokeLinecap="round" opacity={0.85}
                   />
                 )}
-              </g>
-              </svg>
+              </DrawLayer>
             )}
-          <div style={{ ...mapBox(MAP_TOP), pointerEvents: 'none' }}>
+          {map.europe ? (
+            <>
+              {MODEL_FIELD && <EuropeOverlay map={map} enabled={showModel && !isRadar} field={MODEL_FIELD} timeMs={overlayTime} span={showModel ? overlaySpan : null} look={modelLook} onStatus={setModelStatus} />}
+              {showCities && <EuropeLabels data={map.data} zoom={outlookZoom} marked={map.marked} />}
+            </>
+          ) : <div style={{ ...mapBox(MAP_TOP), pointerEvents: 'none' }}>
            <div style={{
              position: 'absolute', inset: 0,
              transform: outlookZoom.transform, transformOrigin: '0 0',
@@ -1465,12 +1464,10 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
             {MODEL_FIELD && <ModelOverlay enabled={showModel && !isRadar} field={MODEL_FIELD} timeMs={overlayTime} span={showModel && !isRadar ? overlaySpan : null} look={modelLook} box={viewBox} k={outlookZoom.k} onStatus={setModelStatus} />}
             {showCities && <TownLabels data={counties} view={view} k={outlookZoom.k} />}
            </div>
-          </div>
+          </div>}
           {/* -- STORM-MOTION ARROWS -- */}
             {(arrows.length > 0 || arrowDraft) && (
-              <svg viewBox={DRAW_VB} preserveAspectRatio="none"
-                style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
-                <g transform={drawZoom}>
+              <DrawLayer map={map} over>
                 <defs>
                   {[...arrows, ...(arrowDraft ? [{ id: 'draft', color: arrowColor }] : [])].map(a => (
                     <marker key={`mk-${a.id}`} id={`arrowhead-${a.id}`} markerWidth="9" markerHeight="9"
@@ -1480,7 +1477,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                   ))}
                 </defs>
                 {arrows.map(a => {
-                  const x1 = a.x1 * 1000, y1 = a.y1 * 1000, x2 = a.x2 * 1000, y2 = a.y2 * 1000;
+                  const [x1, y1] = map.at([a.x1, a.y1]), [x2, y2] = map.at([a.x2, a.y2]);
                   // gentle curve: control point offset perpendicular to the line
                   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
                   const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
@@ -1488,46 +1485,47 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                   const d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
                   return (
                     <g key={a.id}>
-                      <path d={d} fill="none" stroke="rgba(0,0,0,0.5)" strokeWidth={9} strokeLinecap="round" />
-                      <path d={d} fill="none" stroke={a.color} strokeWidth={5} strokeLinecap="round"
+                      <path d={d} fill="none" stroke="rgba(0,0,0,0.5)" strokeWidth={9 * map.s} strokeLinecap="round" />
+                      <path d={d} fill="none" stroke={a.color} strokeWidth={5 * map.s} strokeLinecap="round"
                         markerEnd={`url(#arrowhead-${a.id})`} />
                     </g>
                   );
                 })}
                 {arrowDraft && (() => {
-                  const { x1, y1, x2, y2 } = arrowDraft;
-                  const d = `M ${x1 * 1000} ${y1 * 1000} L ${x2 * 1000} ${y2 * 1000}`;
-                  return <path d={d} fill="none" stroke={arrowColor} strokeWidth={5} strokeLinecap="round"
-                    strokeDasharray="10 8" opacity={0.85} markerEnd="url(#arrowhead-draft)" />;
+                  const [x1, y1] = map.at([arrowDraft.x1, arrowDraft.y1]), [x2, y2] = map.at([arrowDraft.x2, arrowDraft.y2]);
+                  const d = `M ${x1} ${y1} L ${x2} ${y2}`;
+                  return <path d={d} fill="none" stroke={arrowColor} strokeWidth={5 * map.s} strokeLinecap="round"
+                    strokeDasharray={dashes(10, 8, map.s)} opacity={0.85} markerEnd="url(#arrowhead-draft)" />;
                 })()}
-              </g>
-              </svg>
+              </DrawLayer>
             )}
 
           {/* -- ON-MAP TEXT ANNOTATIONS -- leader lines on a drawing layer, labels over the box */}
           {annotations.some(a => a.leader) && (
-            <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
-              <g transform={drawZoom}>
-                {annotations.filter(a => a.leader).map(a => (
+            <DrawLayer map={map} over>
+                {annotations.filter(a => a.leader).map(a => {
+                  const [x, y] = map.at([a.x, a.y]), [lx, ly] = map.at([a.lx, a.ly]);
+                  return (
                       <g key={`ld-${a.id}`}>
-                        <line x1={a.x * 1000} y1={a.y * 1000} x2={a.lx * 1000} y2={a.ly * 1000}
-                          stroke="rgba(0,0,0,0.55)" strokeWidth={4} strokeLinecap="round" />
-                        <line x1={a.x * 1000} y1={a.y * 1000} x2={a.lx * 1000} y2={a.ly * 1000}
-                          stroke={a.color} strokeWidth={2} strokeLinecap="round" />
-                        <circle cx={a.lx * 1000} cy={a.ly * 1000} r={5} fill={a.color} stroke="rgba(0,0,0,0.5)" strokeWidth={1.5} />
+                        <line x1={x} y1={y} x2={lx} y2={ly}
+                          stroke="rgba(0,0,0,0.55)" strokeWidth={4 * map.s} strokeLinecap="round" />
+                        <line x1={x} y1={y} x2={lx} y2={ly}
+                          stroke={a.color} strokeWidth={2 * map.s} strokeLinecap="round" />
+                        <circle cx={lx} cy={ly} r={5 * map.s} fill={a.color} stroke="rgba(0,0,0,0.5)" strokeWidth={1.5 * map.s} />
                       </g>
-                    ))}
-              </g>
-            </svg>
+                  );
+                })}
+            </DrawLayer>
           )}
           {annotations.length > 0 && (
-            <div style={{ position: 'absolute', top: MAP_TOP, left: '50%', marginLeft: -130, width: 450, height: 666, zIndex: 3, pointerEvents: 'none' }}>
+            /* the UK's labels grow with the map's zoom; Europe's are as large on every part of it */
+            <div style={map.europe ? { position: 'absolute', inset: 0, zIndex: 4, pointerEvents: 'none' } : { position: 'absolute', top: MAP_TOP, left: '50%', marginLeft: -130, width: 450, height: 666, zIndex: 3, pointerEvents: 'none' }}>
            <div style={{
              position: 'absolute', inset: 0,
-             transform: outlookZoom.transform, transformOrigin: '0 0',
-             transition: 'transform 0.25s ease',
+             ...(map.europe ? {} : { transform: outlookZoom.transform, transformOrigin: '0 0', transition: 'transform 0.25s ease' }),
            }}>
                 {annotations.map(a => {
+                  const at = map.europe ? map.at([a.x, a.y]) : [`${a.x * 100}%`, `${a.y * 100}%`];
                   const px = ANNOTATION_SIZE_PX[a.size] || 17;
                   const dark = a.color === '#111827' || a.color === '#ffffff';
                   return (
@@ -1543,7 +1541,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                         window.addEventListener('mouseup', onUp);
                       }}
                       style={{
-                        position: 'absolute', left: `${a.x * 100}%`, top: `${a.y * 100}%`,
+                        position: 'absolute', left: at[0], top: at[1], ...(map.europe ? { width: 'max-content' } : {}),
                         transform: 'translate(-50%, -50%)',
                         pointerEvents: exportMode ? 'none' : 'auto',
                         cursor: exportMode ? 'default' : 'move',
@@ -1574,7 +1572,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
           {/* -- FOOTER: the logo in the bottom-left corner, a glass card in the bottom-right -- */}
           <GraphicFooter logoUrl={siteLogoUrl} FallbackIcon={CloudLightning} handle={handle} version={basic ? null : version} madeWith={basic} radar={isRadar}
             caption={V.caption === false ? '' : footerText} forecastLabel={forecastLabel} update={forecastType === 'update'} validDate={validDate} validUntil={validUntil}
-            tzAbbr={tzAbbr} regionLabel={view?.label || 'UK & Ireland'} />
+            tzAbbr={tzAbbr} regionLabel={map.label} notice={map.europe ? EUROPE_NOTICE : undefined} />
         </div>
         </GlassBackdropContext.Provider>
       </div>

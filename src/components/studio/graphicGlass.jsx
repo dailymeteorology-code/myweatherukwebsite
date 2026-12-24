@@ -92,9 +92,9 @@ export function GlassSheen() {
 }
 
 /** The graphic drawn without its glass and blurred the way the glass blurs, as a data URL. */
-export async function captureBackdrop(node, { width, height, backgroundColor }) {
+export async function captureBackdrop(node, { width, height, backgroundColor, fontEmbedCSS }) {
   const c = await toCanvas(node, {
-    width, height, pixelRatio: 2, backgroundColor, cacheBust: true,
+    width, height, pixelRatio: 2, backgroundColor, cacheBust: true, fontEmbedCSS,
     style: { transform: 'none', transformOrigin: 'top left', margin: '0' },
     filter: (n) => !(n?.style?.getPropertyValue && n.style.getPropertyValue('--glass')),
   });

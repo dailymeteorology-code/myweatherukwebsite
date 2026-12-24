@@ -17,9 +17,8 @@ import { ASPECT, eventFrame, groundCounts, latitude } from '@/lib/europeFrame';
 import { distanceFrom, rasterise } from '@/lib/landGrid';
 import { fromETRS, toETRS } from '@/lib/stormArea';
 
-export const MAP_TOP = 20;                              // the map box on the graphic (graphics/outlookKit mapBox)
+export const MAP_TOP = 20;                              // the map box on the graphic (graphics/outlookKit mapBox), and Europe's on every graphic
 const BORDER = 3;                                       // the graphic's own frame, which its layers lie inside
-const DRAW_BOX = drawBox(MAP_TOP);
 
 /* ── the parts of Europe to choose from ────────────────────────────────────────────────────────────────────────── */
 export const isEurope = (region) => /^eu(:|$)/.test(region || '');
@@ -105,13 +104,14 @@ function groundOf(data, areas, rank) {
   return { nx, ny, cell: CELL, lon, lat, land: country.map((q) => (q ? 1 : 0)), country, risk };
 }
 /** The frame round the event some areas make, by the rule of the outlooks the site makes by itself (lib/europeFrame eventFrame): the part of the
-    map with the most of the highest levels' ground. The lowest level counts only where there is no other. rank(level): higher is more. */
-export function frameOfAreas(data, shapes, rank) {
+    map with the most of the highest levels' ground. The lowest level counts only where there is no other. rank(level): higher is more;
+    counts: how much the ground of a country or the sea is worth (groundCounts, or snowCounts). */
+export function frameOfAreas(data, shapes, rank, counts = groundCounts) {
   const areas = shapes.filter((s) => s.points?.length >= 3);
   if (!data || !areas.length) return null;
   const least = Math.min(...areas.map((s) => rank(s.riskLevel)), 0), more = areas.filter((s) => rank(s.riskLevel) > least), g = groundOf(data, more.length ? more : areas, rank);
   const off = distanceFrom(g.land, g.nx, g.ny, 8), here = g.risk.map((r) => (r >= 0 ? 1 : 0));
-  const f = eventFrame(g, here, g.risk, (i) => groundCounts(g.country[i] && data.countries[g.country[i] - 1].name, off[i] * CELL));
+  const f = eventFrame(g, here, g.risk, (i) => counts(g.country[i] && data.countries[g.country[i] - 1].name, off[i] * CELL));
   if (!f) return null;
   const deg = 180 / Math.PI, x = f.mx * deg, half = (f.high * ASPECT * deg) / 2;
   return reframe([x - half, latitude(f.my - f.high / 2), x + half, latitude(f.my + f.high / 2)]);
@@ -153,14 +153,15 @@ export function landsUnder(data, [w, s, e, n], shapes) {
       at(pt)        a point (0..1 of the box) in the drawing layer's units; from(event place, the graphic's and the map box's rectangles)
       path(shape)   its outline, with its gaps. A shape that is `fine` has its points as far apart as they should be already
       drawn(points), draft(points)   a line just drawn by hand as a shape's points, and as an outline while it is drawn
-   ukOnly: the radar's graphic, whose picture is the UK's alone. */
-export function useGraphicMap({ region, areas, frame = null, ukOnly = false }) {
+   ukOnly: the radar's graphic, whose picture is the UK's alone. Of the UK's map only: `top`, where its box begins on the graphic, and
+   `inset`, how much of its foot a zoomed view leaves free. */
+export function useGraphicMap({ region, areas, frame = null, ukOnly = false, top = MAP_TOP, inset = 36 }) {
   const europe = isEurope(region) && !ukOnly, counties = useCounties(), data = useEurope(europe);
   return useMemo(() => {
     if (!europe) {
-      const view = resolveView(counties, region, areas), regional = !!view && !view.whole, zoom = viewZoom(view, { bottomInset: regional ? 36 : 0 });
+      const view = resolveView(counties, region, areas), regional = !!view && !view.whole, zoom = viewZoom(view, { bottomInset: regional ? inset : 0 });
       return {
-        europe, counties, view, zoom, box: regional ? view.box : null, label: view?.label || 'UK & Ireland', unit: 1, s: 1, transform: drawZoomOf(zoom),
+        europe, counties, view, zoom, top, box: regional ? view.box : null, label: view?.label || 'UK & Ireland', unit: 1, s: 1, transform: drawZoomOf(zoom),
         at: ([x, y]) => [x * 1000, y * 1000],
         path: (s) => [s.points, ...(s.holes || [])].map((p) => pointsToPath(p, s.fine ? 0 : undefined)).join(''), drawn: (p) => ({ points: p }), draft: (p) => pointsToPath(p),
         from: (X, Y, g, rect) => {
@@ -183,7 +184,7 @@ export function useGraphicMap({ region, areas, frame = null, ukOnly = false }) {
       path: (s) => [s.points, ...(s.holes || [])].map((p) => line(s.fine ? p : thinPoints(p))).join(''), drawn: (p) => ({ points: thin(p), fine: true }), draft: (p) => line(thin(p)),
       from: (X, Y, g) => { const u = g.width / GRAPHIC_W; return back([(X - g.left) / u - BORDER, (Y - g.top) / u - BORDER]); },
     };
-  }, [europe, counties, data, region, areas, frame]);
+  }, [europe, counties, data, region, areas, frame, top, inset]);
 }
 
 /** A layer of the graphic that is drawn on: its children are in the units of `map.at`. On Europe's map only: `faded`, gone under the
@@ -191,7 +192,7 @@ export function useGraphicMap({ region, areas, frame = null, ukOnly = false }) {
 export function DrawLayer({ map, faded = false, over = false, children }) {
   const uid = useId().replace(/:/g, '');
   if (!map.europe) {
-    return <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}><g transform={map.transform}>{children}</g></svg>;
+    return <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...drawBox(map.top), pointerEvents: 'none', zIndex: 3 }}><g transform={map.transform}>{children}</g></svg>;
   }
   return (
     <svg viewBox={`0 0 ${GRAPHIC_W} ${GRAPHIC_H}`} style={{ position: 'absolute', left: 0, top: 0, width: GRAPHIC_W, height: GRAPHIC_H, pointerEvents: 'none', zIndex: over ? 4 : 3 }}>

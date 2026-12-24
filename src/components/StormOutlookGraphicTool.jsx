@@ -17,7 +17,7 @@ import {
   GRAPHIC_W, GRAPHIC_H, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
   COND_SEVERE_ID, isSevereId, isCondSevereId, STORM_LEVELS as GRAPHIC_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
   STORM_HAZARDS as HAZARDS, STORM_BG_URL, HailIcon, FloodHouseIcon,
-  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea,
+  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea, RiskAreas, AREA_COVER,
   waitForImages, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { base44 } from '@/api/base44Client';
@@ -178,7 +178,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const [overnightStart, setOvernightStart]     = useState('21:00');
   const [overnightEnd, setOvernightEnd]         = useState('09:00');
   const [drawMode, setDrawMode]         = useState(true);
-  const [drawOpacity, setDrawOpacity]   = useState(0.7);
+  const [drawOpacity, setDrawOpacity]   = useState(AREA_COVER);
   const [shapes, setShapes]             = useState([]);   // { riskLevel, points:[[x,y]0..1] }
   const [currentPath, setCurrentPath]   = useState([]);
   const [showShapes, setShowShapes]     = useState(true);
@@ -1661,7 +1661,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           {showShapes && (
               <DrawLayer map={map} faded>
                 <defs><SevereHatch s={map.s} /></defs>
-                {shapes.map((s, i) => <RiskArea key={i} level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} s={map.s} holes={!!s.holes} />)}
+                <RiskAreas cover={drawOpacity} s={map.s} areas={shapes.map((s, i) => ({ level: s.riskLevel, rank: SEV[s.riskLevel] ?? -1, m: LEVEL_LOOKUP[s.riskLevel] || activeMeta, d: shapePaths[i], cond: !!s.cond, stroke: s.stroke, holes: !!s.holes, shown: animOpacityFor(s) / drawOpacity }))} />
                 {/* the selected area (dashed white) and the one under a chip (dotted), never exported */}
                 {!exportMode && [[hoverShape, false], [sel, true]].map(([idx, main]) => (idx != null && shapes[idx] && (main || idx !== sel) ? (
                   <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={(main ? 4.5 : 3) * map.s}

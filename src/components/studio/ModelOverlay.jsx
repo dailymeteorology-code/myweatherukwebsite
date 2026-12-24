@@ -17,7 +17,7 @@
    come out as fewer, rounder areas. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { laea } from '@/lib/ukRadar';
-import { FINE as GRID, runCovering, waitFrame, decode, detStat, maxWithin, blur } from '@/lib/modelGuide';
+import { FINE as GRID, runCovering, waitFrame, decode, detStat, maxWithin, blur, nameOf } from '@/lib/modelGuide';
 import { GRIDS, projection } from '@/lib/modelGrids';
 import { SHAPES } from '@/lib/novaOutlook';
 import { GRAPHIC_W } from '@/components/graphics/outlookKit';
@@ -82,13 +82,11 @@ function paint(data, bands, scale, box, W, H, alpha) {
 
 const when = (ms, o) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', ...o });
 
-/* the models an overlay can be of: their name, how far their runs go, and the first step that says something (ICON's rain is that of the hour
-   before: its runs begin without any) */
-const MODELS = { ukv: { name: 'UKV', reach: 120, first: 0 }, icon_europe: { name: 'ICON-EU', reach: 120, first: 1 } };
+const REACH = 120;                                     // how far the runs of both models an overlay can be of go, in hours
 
 /* a model's field at an hour, or its highest over a span: { data } (its display grid), or null; what it says goes to onStatus */
 function useModelField(model, { enabled, field, timeMs, span, onStatus }) {
-  const { name, reach, first } = MODELS[model];
+  const name = nameOf(model);
   const [frame, setFrame] = useState(null);
   const statusRef = useRef(onStatus);
   statusRef.current = onStatus;
@@ -112,9 +110,9 @@ function useModelField(model, { enabled, field, timeMs, span, onStatus }) {
           return;
         }
         const valid = Math.round(timeMs / HOUR) * HOUR;
-        const at = await runCovering(model, [valid], first);
+        const at = await runCovering(model, [valid]);
         if (!live) return;
-        if (!at) { setFrame(null); say({ state: 'none', text: `That time is beyond the newest ${name} runs (up to T+${reach}).` }); return; }
+        if (!at) { setFrame(null); say({ state: 'none', text: `That time is beyond the newest ${name} runs (up to T+${REACH}).` }); return; }
         const f = await waitFrame(model, at.tag, field.v, at.steps[0], { alive: () => live, onStatus: (text) => say({ state: 'building', text }) });
         if (!live) return;
         setFrame(f ? { data: decode(f) } : null);

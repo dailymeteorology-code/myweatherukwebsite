@@ -6,7 +6,7 @@
    confidence meter, the hazards, the discussion, the areas with their rounded outlines, and the export to a picture. What one of
    them shows, the other shows alike. The glass, the footer, the timeline pill and the map are shared already
    (studio/graphicGlass, tcm/StormOutlookTimelinePill, studio/studioGeo). */
-import React from 'react';
+import React, { useId } from 'react';
 import { toCanvas } from 'html-to-image';
 import { AlertTriangle, CloudLightning, FileText, Tornado, Wind } from 'lucide-react';
 import { glass, GlassSheen, captureBackdrop } from '@/components/studio/graphicGlass';
@@ -463,6 +463,44 @@ export function RiskArea({ level, m, d, cond = false, stroke = null, opacity = 1
   );
 }
 
+/* a level's own colour without its transparency, and how see-through it is */
+const solidOf = (fill) => String(fill || '').replace(/^rgba\(([^,]+),([^,]+),([^,]+),[^)]*\)$/, 'rgb($1,$2,$3)');
+const alphaOf = (fill) => { const m = /^rgba\([^,]+,[^,]+,[^,]+,([^)]+)\)$/.exec(String(fill || '')); return m ? Number(m[1]) : 1; };
+/** The areas are drawn a little see-through, so that the map shows under them. */
+export const AREA_COVER = 0.7;
+/** Every risk area of a graphic, each in the colour its level has in the key. Laid over one another as they are, the see-through areas mixed:
+    on the map Marginal came out teal and the highest level in the colour of the one below it. So what lies under a higher area is cut out of
+    the lower ones, and the higher one is filled as densely as the pile of them was.
+    areas: [{ level: its id, rank: its place in the key, m: its colours, d: its path, cond, stroke, holes, shown: 0..1 while the timeline
+    plays }], in the order drawn; `cover`: how strong they are, 0..1; `s`: the size of the lines (RiskArea). */
+export function RiskAreas({ areas, cover = AREA_COVER, s = 1 }) {
+  const uid = useId().replace(/:/g, '');
+  const plain = areas.filter((a) => !isSevereId(a.level) && !isCondSevereId(a.level));
+  const rule = (a) => (a.holes ? 'evenodd' : undefined), seen = (a) => a.shown ?? 1;
+  let through = 1;
+  const layers = [...new Set(plain.map((a) => a.rank))].sort((a, b) => a - b).map((rank) => {
+    const own = plain.filter((a) => a.rank === rank);
+    through *= 1 - alphaOf(own[0].m.fill) * cover;
+    return { rank, own, above: plain.filter((a) => a.rank > rank), alpha: 1 - through };
+  });
+  return (
+    <>
+      {layers.map(({ rank, own, above, alpha }) => (
+        <g key={rank} opacity={alpha} mask={above.length ? `url(#ra${uid}-${rank})` : undefined}>
+          {above.length > 0 && (
+            <mask id={`ra${uid}-${rank}`}>
+              <rect x="-20000" y="-20000" width="40000" height="40000" fill="#fff" />
+              {above.map((a, i) => <path key={i} d={a.d} fill="#000" fillRule={rule(a)} opacity={seen(a)} />)}
+            </mask>
+          )}
+          {own.map((a, i) => <path key={i} d={a.d} fill={solidOf(a.m.fill)} fillRule={rule(a)} opacity={seen(a)} />)}
+        </g>
+      ))}
+      {areas.map((a, i) => <RiskArea key={i} lines={!isSevereId(a.level) && !isCondSevereId(a.level)} level={a.level} m={a.m} d={a.d} cond={a.cond} stroke={a.stroke} opacity={seen(a) * cover} s={s} holes={a.holes} />)}
+    </>
+  );
+}
+
 /* ── the picture ───────────────────────────────────────────────────────────────────────────────────────────────── */
 /* Wait until every <img> inside `root` has finished loading (or errored): a half-loaded image serialises as a blank box. Each gets
    2 s, so a slow or blocked one can't hang the export. */
@@ -495,15 +533,52 @@ function hasContent(canvas) {
 }
 const twoFrames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
+/* The graphics' font, to go inside each picture: a picture is drawn from a file that can load nothing of its own. The library would read
+   it afresh for every picture, and once a slow line has cost it one of the files it leaves the font out of every picture that follows; so
+   it is read here, tried three times over, and kept once it is whole. Null when it cannot be had: the library then tries its own way. */
+const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&display=swap';
+let fontInside = null;
+const dataUrl = (blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
+async function read(url, how) {
+  const r = await fetch(url, { signal: AbortSignal.timeout?.(12000) });
+  if (!r.ok) throw new Error(`${r.status} for ${url}`);
+  return r[how]();
+}
+async function graphicFont() {
+  for (let go = 0; !fontInside && go < 3; go++) {
+    try {
+      const faces = new Map();                                   // each file, for one part of the alphabet, holds every weight
+      for (const [, part, body] of (await read(FONT_CSS, 'text')).matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*{([^}]*)}/g)) {
+        const url = body.match(/url\(([^)]+)\)/)?.[1], w = Number(body.match(/font-weight:\s*(\d+)/)?.[1]);
+        if (!/^latin/.test(part) || !url || !w) continue;
+        const f = faces.get(url) || { range: body.match(/unicode-range:\s*([^;]+)/)?.[1], w: [] };
+        f.w.push(w); faces.set(url, f);
+      }
+      if (!faces.size) throw new Error('no font in the stylesheet');
+      /* a face for each weight, as the page has them: one for all would draw the weights between them (650, 750) thinner than on screen */
+      const css = await Promise.all([...faces].map(async ([url, f]) => {
+        const file = await dataUrl(await read(url, 'blob'));
+        return f.w.map((w) => `@font-face{font-family:'Archivo';font-style:normal;font-weight:${w};src:url(${file}) format('woff2');${f.range ? `unicode-range:${f.range};` : ''}}`);
+      }));
+      fontInside = css.flat().join('\n');
+    } catch (err) {
+      console.warn('[graphic export] the font could not be read:', err?.message || err);
+      await new Promise(r => setTimeout(r, 400 * (go + 1)));
+    }
+  }
+  return fontInside;
+}
+
 /** The finished graphic as a canvas, drawn by the browser itself (html-to-image: an SVG foreignObject), so its pixels are what the
     preview shows. The caller has already switched its panels to their export look; `setBackdrop` hands them the graphic without its
     glass, blurred, to lay in behind each (studio/graphicGlass). `scales`: largest first; a size the browser cannot draw comes back
     blank rather than failing, so each is checked before it is taken. */
 export async function drawGraphic(node, { background, setBackdrop, scales = [8, 6, 4], width = GRAPHIC_W, height = GRAPHIC_H }) {
+  const fontEmbedCSS = (await graphicFont()) || undefined;
   await twoFrames();
   await waitForImages(node);
   try {
-    setBackdrop(await captureBackdrop(node, { width, height, backgroundColor: background }));
+    setBackdrop(await captureBackdrop(node, { width, height, backgroundColor: background, fontEmbedCSS }));
     await twoFrames();
     await waitForImages(node);
   } catch (err) {
@@ -516,6 +591,7 @@ export async function drawGraphic(node, { background, setBackdrop, scales = [8, 
         backgroundColor: background,                                                    // JPEG has no alpha: the corners outside the frame
         style: { transform: 'none', transformOrigin: 'top left', margin: '0' },         // the preview is scaled to fit; the export is not
         cacheBust: true,                                                                // past any cached picture that lacks CORS headers
+        fontEmbedCSS,
       });
       if (hasContent(c)) return c;
       console.warn(`[graphic export] blank raster at ${pixelRatio}x, stepping down`);

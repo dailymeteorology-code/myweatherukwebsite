@@ -1,5 +1,5 @@
 {
- "made": "2026-12-24T13:13:42.360Z",
+ "made": "2026-12-24T14:47:27.884Z",
  "files": 317,
  "strings": [
   "— options",
@@ -3118,6 +3118,7 @@
   "No finished days yet",
   "No fog expected at this place on this day.",
   "No fog forecast this far ahead.",
+  "no font in the stylesheet",
   "No forecast data yet",
   "No forecast for this period yet.",
   "No forecast here",
@@ -6182,6 +6183,7 @@
   "{0} due now",
   "{0} every {1} s",
   "{0} flood warnings",
+  "{0} for {1}",
   "{0} for the next {1} hours.",
   "{0} for this place",
   "{0} forecasts in this run",

@@ -43,11 +43,16 @@ export const WIND_BACKGROUNDS = [
 
 /* What each graphic takes from the models. `overlay`: the UKV field drawn under the drawing
    (studio/ModelOverlay), in the key's colours from each `mins`. `guide`: how "From the models"
-   builds areas (studio/ModelGuidePanel), contoured at `mins` (one per level, lowest first). */
+   builds areas (studio/ModelGuidePanel), contoured at `mins` (one per level, lowest first).
+   `europe` in either: what differs on a map of Europe, where DWD's ICON-EU is used for the UKV. */
 const pct = (v) => `${Math.round(v * 100)}%`;
 const cm = (v) => (v < 1 ? `${Math.round(v * 10) / 10} cm` : `${Math.round(v)} cm`);
 const mph = (v) => `${Math.round(v)} mph`;
-const SNOWFALL_OVERLAY = { v: 'snow_rate', scale: 1, mins: [0.1, 0.3, 0.6, 1, 2, 4], label: 'UKV snowfall', note: 'Met Office UKV 2 km snowfall rate (cm an hour at 10:1) from the AWS open data.' };
+const DWD = 'from the German weather service’s open data';
+const SNOWFALL_OVERLAY = {
+  v: 'snow_rate', scale: 1, mins: [0.1, 0.3, 0.6, 1, 2, 4], label: 'UKV snowfall', note: 'Met Office UKV 2 km snowfall rate (cm an hour at 10:1) from the AWS open data.',
+  europe: { label: 'ICON-EU snowfall', note: `DWD ICON-EU 7 km snowfall rate (cm an hour at 10:1) ${DWD}.` },
+};
 const CHANCE_GUIDE = (threshold, title) => ({
   kind: 'chance', threshold, title, fmt: pct, mins: [0.05, 0.12, 0.22, 0.35, 0.5, 0.65],
   note: `The share of the 100 ECMWF ENS and AIFS ENS members giving ${threshold} cm or more of snow in 24 hours, the highest within about 15 miles.`,
@@ -79,11 +84,16 @@ export const GRAPHIC_VARIANTS = {
     ]),
     severe: { short: 'SVRE', range: '30+ CM' },
     radar: true,
-    overlay: { v: 'snow_swe', scale: 1, mins: [0.3, 1, 2, 5, 10, 20], label: 'UKV lying snow', note: 'Met Office UKV 2 km lying snow (its water content, shown as depth at 10:1) from the AWS open data.' },
+    overlay: { v: 'snow_swe', scale: 1, mins: [0.3, 1, 2, 5, 10, 20], label: 'UKV lying snow', note: 'Met Office UKV 2 km lying snow (its water content, shown as depth at 10:1) from the AWS open data.',
+      europe: { v: 'snow_depth', label: 'ICON-EU lying snow', note: `DWD ICON-EU 7 km snow depth (the model’s own, in cm) ${DWD}.` } },
     guide: {
       kind: 'amount', title: 'Snowfall.', fmt: cm, mins: [0.3, 1, 2, 5, 10, 20],
       note: 'The ECMWF ENS median (50 members, 16 km), or the UKV 2 km for the next two to five days.',
       sources: [['ens', 'ECMWF ENS median'], ['ukv', 'UKV 2 km']],
+      europe: {
+        sources: [['ens', 'ECMWF ENS median'], ['icon_europe', 'ICON-EU 7 km']],
+        note: 'The ECMWF ENS median (50 members, 16 km), or ICON-EU (7 km) for the next two to five days.',
+      },
     },
   },
   risk: {
@@ -113,13 +123,20 @@ export const GRAPHIC_VARIANTS = {
     ]),
     severe: { short: 'SVRE', range: 'SVR WIND' },
     radar: false,
-    overlay: { v: 'gust_max', scale: 1, mins: [40, 50, 60, 70, 80, 90], label: 'UKV gusts', period: true, note: 'Met Office UKV 2 km strongest gust in the hour (mph) from the AWS open data.' },
+    overlay: { v: 'gust_max', scale: 1, mins: [40, 50, 60, 70, 80, 90], label: 'UKV gusts', period: true, note: 'Met Office UKV 2 km strongest gust in the hour (mph) from the AWS open data.',
+      europe: { v: 'gust10', label: 'ICON-EU gusts', note: `DWD ICON-EU 7 km strongest gust in the hour (mph) ${DWD}.` } },
     guide: {
       kind: 'gust', title: 'Gusts.', fmt: mph, mins: [40, 50, 60, 70, 80, 90],
       note: 'The UKV 2 km strongest gust in each hour, or the ECMWF ENS median of each 6-hour maximum.',
       sources: [['ukv', 'UKV 2 km'], ['ens', 'ECMWF ENS median']],
+      europe: {
+        sources: [['icon_europe', 'ICON-EU 7 km'], ['ens', 'ECMWF ENS median']],
+        note: 'ICON-EU’s strongest gust in each hour (7 km), or the ECMWF ENS median of each 6-hour maximum.',
+      },
     },
   },
 };
 
 export const variantOf = (id) => GRAPHIC_VARIANTS[id] || GRAPHIC_VARIANTS.chance;
+/** A variant's `overlay` or `guide` on a map: the UK's, or with what differs on one of Europe. */
+export const onMap = (what, europe) => (what && europe ? { ...what, ...what.europe } : what);

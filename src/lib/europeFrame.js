@@ -62,3 +62,14 @@ export function eventFrame({ nx, ny, cell, lon, lat, land }, here, risk, share) 
 }
 /** How much a cell's ground counts: its country's (a name), else by how far out to sea it is (km). */
 export const groundCounts = (country, off) => (country ? COUNTS[country] ?? 1 : off <= 60 ? 0.4 : 0.1);
+/** The same for snow, which is less of an event the more usual it is: the days a year it has fallen on at the middle place of each country
+    (April 2021 to December 2025, MWUK FROST's static/usual.npz), against 20. Without it every winter's map would be one of Norway. */
+const SNOW_DAYS = {
+  Iceland: 151, Greenland: 135, Norway: 132, Finland: 115, Russia: 97, Sweden: 92, Estonia: 81, Latvia: 74, Belarus: 63, Lithuania: 57, Armenia: 54, Switzerland: 52, Austria: 49, Georgia: 49, Ukraine: 42,
+  Montenegro: 41, Czechia: 41, Slovakia: 39, Poland: 39, 'Bosnia and Herzegovina': 28, Kosovo: 27, Serbia: 26, Romania: 26, Turkey: 26, Germany: 24, Azerbaijan: 24, 'North Macedonia': 22, Iran: 22, Moldova: 22,
+  Denmark: 21, Slovenia: 19, Bulgaria: 18, Luxembourg: 17, Hungary: 15, Croatia: 14, Belgium: 11, Albania: 11, Netherlands: 10, 'United Kingdom': 9, Greece: 8, Ireland: 6, France: 6, Lebanon: 4, Italy: 4, Spain: 2,
+};
+/** The same for wind: over the open sea and in the windiest places of the north there is a gale most weeks of a winter. */
+const WINDY = { Greenland: 0.02, Iceland: 0.3, 'Faroe Islands': 0.3, Norway: 0.4 };
+export const windCounts = (country, off) => (country ? WINDY[country] ?? COUNTS[country] ?? 1 : off <= 60 ? 0.15 : 0.02);
+export const snowCounts = (country, off) => (country ? (COUNTS[country] ?? 1) / (1 + (SNOW_DAYS[country] ?? 0) / 20) : off <= 60 ? 0.1 : 0.02);

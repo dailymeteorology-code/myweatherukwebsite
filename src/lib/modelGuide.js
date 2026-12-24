@@ -6,6 +6,7 @@
      its peak or its average.
    - An amount: the ensemble median, or the UKV's own 2 km field while the span is in its range.
    - Gusts: the peak or the average over the span's hours (UKV) or 6-hour steps (ECMWF ENS median).
+   On a map of Europe DWD's ICON-EU (7 km) stands in the UKV's place.
 
    A field the server has not built for a run yet is queued (the status call does that) and read
    once its step is ready, which for an ensemble can take a few minutes the first time. */
@@ -17,6 +18,11 @@ import { coarsenMax, detectEvents, timeRing } from '@/lib/areaEvents';
 
 export const FINE = { nx: 1042, ny: 970, dx: 2000, x0: -1158000, yTop: 902000 };   // the 2 km display grid
 const HOUR = 3600e3;
+/* what a model is called, and the first step of its runs that says something (ICON's rain, snow and gusts are those of the hour before:
+   its runs begin without any) */
+const NAMES = { ukv: 'UKV', icon_europe: 'ICON-EU' }, FIRST = { icon_europe: 1 };
+export const nameOf = (id) => NAMES[id] || id.toUpperCase().replace('_', ' ');
+const firstOf = (id) => FIRST[id] || 0;
 
 let catalogAt = 0, catalogP = null;
 export function modelCatalog() {
@@ -30,9 +36,9 @@ export function modelCatalog() {
 const runsOf = (c, id) => [...((c.models || []).find((m) => m.id === id)?.runs || (c.ensembles || []).find((m) => m.id === id)?.runs || [])]
   .sort((a, b) => Date.parse(b.run) - Date.parse(a.run));
 
-/** The newest run of a model holding every one of the valid times (ms), none of them before its `first` step: { run, tag, steps } or null. */
-export async function runCovering(id, times, first = 0) {
-  const c = await modelCatalog();
+/** The newest run of a model holding every one of the valid times (ms): { run, tag, steps } or null. */
+export async function runCovering(id, times) {
+  const c = await modelCatalog(), first = firstOf(id);
   for (const r of runsOf(c, id)) {
     const t0 = Date.parse(r.run);
     const steps = times.map((t) => (t - t0) / HOUR);
@@ -48,7 +54,7 @@ export async function runSpanning(id, from, to, minSteps = 1) {
     const t0 = Date.parse(r.run);
     const last = t0 + Math.max(...r.steps) * HOUR;
     if (last < to - 3 * HOUR) continue;
-    const steps = r.steps.filter((s) => t0 + s * HOUR > from && t0 + s * HOUR <= to);
+    const steps = r.steps.filter((s) => s >= firstOf(id) && t0 + s * HOUR > from && t0 + s * HOUR <= to);
     if (steps.length >= minSteps) return { run: r.run, tag: runTag(r.run), steps };
   }
   return null;
@@ -78,11 +84,11 @@ export async function stepReady(model, tag, v, step, { alive = () => true, onSta
     if (st?.done?.includes(step)) return true;
     /* built and still not there; a run that has grown since its last build is rebuilt, so wait for that */
     if (st?.missing?.includes(step) || (st?.state === 'complete' && st.steps?.includes(step))) return false;
-    if (st?.state === 'failed') throw new Error(`${model} ${v} could not be built`);
-    onStatus?.(`Building ${model.toUpperCase().replace('_', ' ')} ${v.replace('_', ' ')}${st?.done?.length ? ` (${st.done.length} steps ready)` : ''}…`);
+    if (st?.state === 'failed') throw new Error(`${nameOf(model)} ${v.replace('_', ' ')} could not be built`);
+    onStatus?.(`Building ${nameOf(model)} ${v.replace('_', ' ')}${st?.done?.length ? ` (${st.done.length} steps ready)` : ''}…`);
     await sleep(tries < 10 ? 2500 : 5000);
   }
-  if (alive()) throw new Error(`${model} ${v} is taking too long to build; try again shortly`);
+  if (alive()) throw new Error(`${nameOf(model)} ${v.replace('_', ' ')} is taking too long to build; try again shortly`);
   return false;
 }
 
@@ -170,36 +176,40 @@ export async function ensMedian(id, v, times, how, opts) {
   return { ...grid, data: out, used: [`${id.replace('_ens', '').toUpperCase()} ENS ${at.run.slice(11, 13)}Z median`] };
 }
 
+/* the step of a run at `s` hours, or the nearest within `slack` of it; null when it has none (the later steps are three hours apart, and a
+   day of summer begins between two of them) */
+const stepAt = (steps, s, slack) => { const n = steps.reduce((b, x) => (Math.abs(x - s) < Math.abs(b - s) ? x : b), steps[0]); return Math.abs(n - s) <= slack ? n : null; };
 /** A deterministic model's change in an accumulating field over [from, to] (snowfall that fell),
     from the newest run reaching `to`; one that starts part-way through counts from its start. */
 export async function detAccum(id, v, from, to, opts) {
-  const c = await modelCatalog();
-  for (const r of runsOf(c, id)) {
+  const c = await modelCatalog(), runs = runsOf(c, id).filter((r) => r.steps?.length);
+  for (const [r, slack] of [...runs.map((x) => [x, 0]), ...runs.map((x) => [x, 1])]) {
     const t0 = Date.parse(r.run);
-    const sEnd = (to - t0) / HOUR, sStart = Math.max(0, (from - t0) / HOUR);
-    if (!r.steps.includes(sEnd) || (sStart > 0 && !r.steps.includes(sStart))) continue;
+    const sEnd = stepAt(r.steps, (to - t0) / HOUR, slack), sStart = from <= t0 ? 0 : stepAt(r.steps, (from - t0) / HOUR, slack);
+    if (sEnd == null || sStart == null || sEnd <= sStart) continue;
     const tag = runTag(r.run);
     const fEnd = await waitFrame(id, tag, v, sEnd, opts);
     const fStart = sStart > 0 ? await waitFrame(id, tag, v, sStart, opts) : null;
     if (!fEnd || (sStart > 0 && !fStart)) continue;
     const end = decode(fEnd);
     if (fStart) { const st = decode(fStart); for (let i = 0; i < end.length; i++) end[i] = Math.max(0, end[i] - st[i]); }
-    return { nx: FINE.nx, ny: FINE.ny, k: 1, data: end, used: [`${id.toUpperCase()} ${r.run.slice(11, 13)}Z`] };
+    return { ...gridOf(fEnd), data: end, used: [`${nameOf(id)} ${r.run.slice(11, 13)}Z`] };
   }
   return null;
 }
 
 /** A deterministic model's peak ('peak') or average ('mean') of a field over its steps inside [from, to].
-    `opts.onStep` gets each step's field ({ t, data }) as it is read, to be used there and then. */
+    `opts.onStep` gets each step's field ({ t, data, nx, ny }) as it is read, to be used there and then. */
 export async function detStat(id, v, from, to, how, opts) {
   const at = await runSpanning(id, from, to, 3);
   if (!at) return null;
-  let out = null, used = 0;
+  let out = null, grid = null, used = 0;
   for (const step of at.steps) {
     const f = await waitFrame(id, at.tag, v, step, opts);
     if (!f) continue;
     const d = decode(f);
-    opts?.onStep?.({ t: Date.parse(at.run) + step * HOUR, data: d });
+    grid = gridOf(f);
+    opts?.onStep?.({ t: Date.parse(at.run) + step * HOUR, data: d, nx: grid.nx, ny: grid.ny });
     used++;
     if (!out) out = d;
     else if (how === 'mean') for (let i = 0; i < d.length; i++) out[i] += d[i];
@@ -207,7 +217,7 @@ export async function detStat(id, v, from, to, how, opts) {
   }
   if (!out) return null;
   if (how === 'mean') for (let i = 0; i < out.length; i++) out[i] /= used;
-  return { nx: FINE.nx, ny: FINE.ny, k: 1, data: out, used: [`${id.toUpperCase()} ${at.run.slice(11, 13)}Z`] };
+  return { ...grid, data: out, used: [`${nameOf(id)} ${at.run.slice(11, 13)}Z`] };
 }
 
 /* ── shaping and contouring ──────────────────────────────────────────────────────────────── */
@@ -280,21 +290,39 @@ function simplify(ring, tol) {
   return ring.filter((_, i) => keep[i]);
 }
 
+/* Past the edge of a model's own map a field goes on for `reach` cells, less and less: an area that runs off it closes in a curve, not in a
+   straight cut along the edge. */
+function past(data, nx, ny, reach) {
+  const v = Float32Array.from(data), base = Float32Array.from(data), empty = Uint8Array.from(data, (x) => (x === x ? 0 : 1));   // 1 nothing there, 2 next
+  const round = (i, f) => { const x = i % nx, y = (i - x) / nx; for (let b = Math.max(0, y - 1); b <= Math.min(ny - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(nx - 1, x + 1); a++) f(b * nx + a); };
+  let edge = [];
+  for (let i = 0; i < v.length; i++) if (empty[i]) { const x = i % nx; if ((x && !empty[i - 1]) || (x < nx - 1 && !empty[i + 1]) || (i >= nx && !empty[i - nx]) || (i + nx < v.length && !empty[i + nx])) edge.push(i); }
+  for (let k = 1; k <= reach && edge.length; k++) {
+    for (const i of edge) { let s = 0, n = 0; round(i, (j) => { if (!empty[j]) { s += base[j]; n++; } }); base[i] = s / n; v[i] = base[i] * (1 - k / (reach + 1)); }
+    for (const i of edge) empty[i] = 0;
+    const next = [];
+    for (const i of edge) round(i, (j) => { if (empty[j] === 1) { empty[j] = 2; next.push(j); } });
+    edge = next;
+  }
+  return v;
+}
+const PAST_KM = 250;
+
 /** Contours a field at each level's `min`: [{ id, areas: [{ ring: [[lat, lon]], from?, to? }] }],
-    lowest first, shaped like the NOVA import (SHAPES: Detailed, Smooth or Broad). Cells outside
-    the mask count as nothing, so the areas close at the view's edge. With `timing` (from
-    ukvTiming / ensTiming), each area gets its first and last times and an area two separate
-    spells share is cut in two (lib/areaEvents); `timing.thr(i, min)` is the threshold that makes
-    level i "on" in the timing frames. */
-export function contourField(f, levels, mask = null, shape = 'detailed', timing = null) {
-  const sh = SHAPES[shape] || SHAPES.detailed, cellKm = cellKmOf(f);
+    lowest first, shaped like the NOVA import (SHAPES: Detailed, Smooth or Broad; `wide` times
+    wider on a map of Europe). Cells outside the mask count as nothing, so the areas close at the
+    view's edge. With `timing` (from detTiming / ensTiming), each area gets its first and last
+    times and an area two separate spells share is cut in two (lib/areaEvents); `timing.thr(i,
+    min)` is the threshold that makes level i "on" in the timing frames. */
+export function contourField(f, levels, mask = null, shape = 'detailed', timing = null, wide = 1) {
+  const sh = SHAPES[shape] || SHAPES.detailed, cellKm = cellKmOf(f) / wide;
   const r = (km) => Math.round(km / cellKm / 2);
   let g = f;
   if (r(sh.grow) >= 1) g = maxWithin(g, r(sh.grow));
   if (r(sh.blur) >= 1) g = blur(g, r(sh.blur));
-  const { nx, ny } = g;
+  const { nx, ny } = g, data = wide > 1 ? past(g.data, nx, ny, Math.round(PAST_KM / cellKmOf(f))) : g.data;
   const v = new Float64Array(nx * ny);
-  for (let i = 0; i < v.length; i++) { const x = g.data[i]; v[i] = (mask && !mask[i]) || !(x === x) ? -1e9 : x; }
+  for (let i = 0; i < v.length; i++) { const x = data[i]; v[i] = (mask && !mask[i]) || !(x === x) ? -1e9 : x; }
   const gen = contours().size([nx, ny]).smooth(true);
   const minCells = Math.max(1.5, sh.minKm2 / (cellKm * cellKm)), tol = Math.max(0.25, sh.tolKm / cellKm);
   const out = [];
@@ -325,25 +353,44 @@ export function contourField(f, levels, mask = null, shape = 'detailed', timing 
 }
 
 /* ── timing: frames through the span on the field's grid coarsened to about 8 km ──────────── */
-/* coarsened to about 8 km (4 UKV cells; a wide-grid or ensemble cell is already that or more) */
-const timingGrid = (into) => { const k = into.k || 1, c = Math.max(1, Math.round(8 / cellKmOf(into))); return { c, w: Math.ceil(into.nx / c), h: Math.ceil(into.ny / c), f: c * k }; };
+/* coarsened to about 8 km (4 UKV cells; a wide-grid or ensemble cell is already that or more), `wide` times that on a map of Europe */
+const timingGrid = (into, wide = 1) => { const k = into.k || 1, c = Math.max(1, Math.round((8 * wide) / cellKmOf(into))); return { c, w: Math.ceil(into.nx / c), h: Math.ceil(into.ny / c), f: c * k }; };
 
-/** The UKV's hourly frames of `v` through [from, to] for timing the areas of a field (`into`):
-    null when no UKV run reaches that far or it has fewer than two of them. */
-export async function ukvTiming(v, from, to, into, thr, opts) {
-  const at = await runSpanning('ukv', from, to, 2);
+/* Where a model's own cells lie on a timing grid: for each, the timing cell its centre is in, or -1. The two may be on different maps (an
+   ensemble's areas on the wide 10 km grid, timed by the UKV on its own 2 km one). */
+const ON = new Map();
+function cellsOn(from, into, g) {
+  const key = `${from.grid}|${from.k}|${from.nx}|${into.grid || 'uk'}|${g.f}|${g.w}`;
+  if (ON.has(key)) return ON.get(key);
+  const out = new Int32Array(from.nx * from.ny).fill(-1), same = from.grid === (into.grid || 'uk'), { toGrid } = projection(into.grid || 'uk');
+  for (let j = 0; j < from.ny; j++) for (let i = 0; i < from.nx; i++) {
+    const [x, y] = same ? [(i + 0.5) * from.k, (j + 0.5) * from.k] : toGrid(...cellLonLat(from, i, j));
+    const ci = Math.floor(x / g.f), cj = Math.floor(y / g.f);
+    if (ci >= 0 && cj >= 0 && ci < g.w && cj < g.h) out[j * from.nx + i] = cj * g.w + ci;
+  }
+  ON.set(key, out);
+  if (ON.size > 4) ON.delete(ON.keys().next().value);
+  return out;
+}
+/** A model's own hourly frames of `v` through [from, to] for timing the areas of a field (`into`), the highest in each timing cell:
+    null when none of its runs reaches that far or has two of them. */
+export async function detTiming(id, v, from, to, into, thr, opts, wide = 1) {
+  const at = await runSpanning(id, from, to, 2);
   if (!at) return null;
-  const g = timingGrid(into), t0 = Date.parse(at.run), frames = [];
+  const g = timingGrid(into, wide), t0 = Date.parse(at.run), frames = [];
   for (const step of at.steps) {
-    const fr = await waitFrame('ukv', at.tag, v, step, opts);
-    if (fr) frames.push({ t: t0 + step * HOUR, data: coarsenMax(decode(fr), FINE.nx, FINE.ny, g.f, g.w, g.h) });
+    const fr = await waitFrame(id, at.tag, v, step, opts);
+    if (!fr) continue;
+    const data = decode(fr), cell = cellsOn(gridOf(fr), into, g), top = new Float32Array(g.w * g.h).fill(NaN);
+    for (let i = 0; i < data.length; i++) { const k = cell[i], x = data[i]; if (k >= 0 && x === x && !(top[k] >= x)) top[k] = x; }
+    frames.push({ t: t0 + step * HOUR, data: top });
   }
   return frames.length >= 2 ? { frames, c: g.c, w: g.w, h: g.h, thr } : null;
 }
 /** Timing from fields already at each time on the field's own grid ([{ t, data }]). */
-export function ensTiming(steps, into, thr) {
+export function ensTiming(steps, into, thr, wide = 1) {
   if (!steps || steps.length < 2) return null;
-  const g = timingGrid(into);
+  const g = timingGrid(into, wide);
   return { frames: steps.map((s) => ({ t: s.t, data: g.c === 1 ? s.data : coarsenMax(s.data, into.nx, into.ny, g.c, g.w, g.h) })), c: g.c, w: g.w, h: g.h, thr };
 }
 

@@ -14,7 +14,7 @@ import { CloudLightning, Droplets, Zap } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import {
   GRAPHIC_W, GRAPHIC_H, FONT, DRAW_VB, SHEET_S, EUROPE_NOTICE, STORM_LEVELS, STORM_HAZARDS, STORM_BG_URL, mapBox, drawBox, drawZoomOf,
-  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, RiskArea, drawGraphic, jpegOf,
+  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, RiskAreas, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { GlassBackdropContext, GraphicFooter } from '@/components/studio/graphicGlass';
 import { CountyLand, TownLabels, latLonToBox, loadCounties, resolveView, useCounties, viewZoom } from '@/components/studio/studioGeo';
@@ -59,17 +59,19 @@ function curve(ring, to = inLayer) {
   return `${d}Z`;
 }
 
+const asArea = (a, d) => ({ level: a.level.id, rank: a.rank, m: a.level, d, holes: true });
+
 /* the UK and Ireland: the counties, the areas over them, the towns */
 function UkMap({ doc, areas, near }) {
   const counties = useCounties(), view = useMemo(() => resolveView(counties, 'uk'), [counties]), zoom = useMemo(() => viewZoom(view), [view]);
-  const drawn = useMemo(() => areas.map((a) => ({ ...a, d: a.rings.map((r) => curve(r)).join('') })), [areas]);
+  const drawn = useMemo(() => areas.map((a) => asArea(a, a.rings.map((r) => curve(r)).join(''))), [areas]);
   return (
     <>
       <div style={mapBox(MAP_TOP)}>
         <div style={{ position: 'absolute', inset: 0, transform: zoom.transform, transformOrigin: '0 0' }}><CountyLand data={counties} view={view} k={zoom.k} /></div>
       </div>
       <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...drawBox(MAP_TOP), pointerEvents: 'none', zIndex: 3 }}>
-        <g transform={drawZoomOf(zoom)}>{drawn.map((a, i) => <RiskArea key={i} level={a.level.id} m={a.level} d={a.d} holes />)}</g>
+        <g transform={drawZoomOf(zoom)}><RiskAreas areas={drawn} /></g>
       </svg>
       <div style={{ ...mapBox(MAP_TOP), pointerEvents: 'none' }}>
         <div style={{ position: 'absolute', inset: 0, transform: zoom.transform, transformOrigin: '0 0' }}><TownLabels data={counties} view={view} k={zoom.k} also={near} /></div>
@@ -89,14 +91,14 @@ function within(areas, lon, lat) {
 /* the part of Europe the event is in: the countries it lies on in white, the ones round them grey */
 function EuropeMap({ doc, areas, near }) {
   const uid = useId().replace(/:/g, ''), europe = useEurope(), zoom = useMemo(() => europeZoom(doc.view.box, MAP_TOP), [doc]), marked = useMemo(() => new Set(doc.view.lands || []), [doc]);
-  const drawn = useMemo(() => { const to = graphicPoint(zoom); return areas.map((a) => ({ ...a, d: a.rings.map((r) => curve(r, to)).join('') })); }, [areas, zoom]);
+  const drawn = useMemo(() => { const to = graphicPoint(zoom); return areas.map((a) => asArea(a, a.rings.map((r) => curve(r, to)).join(''))); }, [areas, zoom]);
   const inside = useMemo(() => { const from = Math.min(1, areas.length ? Math.max(...areas.map((a) => a.rank)) : 0), some = areas.filter((a) => a.rank >= from); return (lon, lat) => within(some, lon, lat); }, [areas]);
   return (
     <>
       <EuropeLand data={europe} zoom={zoom} marked={marked} />
       <svg viewBox={`0 0 ${GRAPHIC_W} ${GRAPHIC_H}`} style={{ position: 'absolute', left: 0, top: 0, width: GRAPHIC_W, height: GRAPHIC_H, pointerEvents: 'none', zIndex: 3 }}>
         <defs><Fading id={`oa${uid}`} /></defs>
-        <g mask={`url(#oa${uid})`}>{drawn.map((a, i) => <RiskArea key={i} level={a.level.id} m={a.level} d={a.d} s={SHEET_S} holes />)}</g>
+        <g mask={`url(#oa${uid})`}><RiskAreas areas={drawn} s={SHEET_S} /></g>
       </svg>
       <EuropeLabels data={europe} zoom={zoom} marked={marked} first={near} inside={inside} />
     </>
