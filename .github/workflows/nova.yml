@@ -11,6 +11,9 @@
 #                                    job then gathers the others as they finish and publishes.
 #   europe     the same four times   TCM NOVA Europe on 10 km (nova/europe/), after the UK's run is out:
 #                                    6 jobs side by side, then one that puts them together and publishes.
+#   hourly     every full hour       TCM NOVA hour by hour (nova/hourly.py), the UK and then Europe: every half hour of
+#                                    the first twelve and every hour after, from the newest of those runs, the UKV's
+#                                    newest lightning and the lightning of the last three hours. Again when a newer run is out.
 #   ukv-env    each new UKV cycle    Hyper-Short's UKV half (TCM V5 on UKV), computed as soon
 #                                    as the cycle reaches AWS, 6 jobs side by side.
 #   hyper      each radar picture    TCM Hyper-Short (radar + lightning + the latest UKV) from every new picture
@@ -18,8 +21,8 @@
 #   learning   00:20 UK time         verify yesterday, retrain weights + calibration + NOVA-AI
 #   train      on demand             historical training, one parallel job per day
 #
-# Results are GitHub Release assets (nova-main, nova-europe, nova-hyper, nova-ukvenv, nova-state,
-# nova-lightning); the self-hosted site mirrors them. All inputs are public open data.
+# Results are GitHub Release assets (nova-main, nova-europe, nova-mainh, nova-europeh, nova-hyper, nova-ukvenv,
+# nova-state, nova-lightning); the self-hosted site mirrors them. All inputs are public open data.
 name: TCM NOVA
 
 on:
@@ -31,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: 'auto | main | europe | hyper | ukv_env | learning | train'
+        description: 'auto | main | europe | hourly | hyper | ukv_env | learning | train'
         required: true
         default: auto
       train_start: { description: 'train: first day (YYYY-MM-DD)', required: false, default: '2026-06-01' }
@@ -75,6 +78,8 @@ jobs:
       europe: ${{ steps.r.outputs.europe }}
       europe_init: ${{ steps.r.outputs.europe_init }}
       europe_chunks: ${{ steps.r.outputs.europe_chunks }}
+      hourly: ${{ steps.r.outputs.hourly }}
+      hourly_init: ${{ steps.r.outputs.hourly_init }}
       hyper: ${{ steps.r.outputs.hyper }}
       ukv_env: ${{ steps.r.outputs.ukv_env }}
       ukv_env_cycle: ${{ steps.r.outputs.ukv_env_cycle }}
@@ -173,6 +178,7 @@ jobs:
           python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --assemble \
             --collect '${{ needs.route.outputs.main_chunks }}' --own "${{ matrix.leads }}"
           python -m nova.cloud publish main
+          gh workflow run nova.yml -R "$GITHUB_REPOSITORY" -f job=auto || true      # the one made from it hour by hour has been waiting for this
 
   # Runs only when a chunk failed (the gathering chunk fails rather than publish a run short
   # of a finished chunk); when every chunk succeeded the run is published and this is skipped.
@@ -249,6 +255,23 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: europe-chunk-*, merge-multiple: true, path: /tmp/nova/data/europe/ }
       - run: python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --assemble && python -m nova.cloud publish europe
+      - run: gh workflow run nova.yml -R "$GITHUB_REPOSITORY" -f job=auto || true      # this hour's, made from the run before it, is made again from this one
+
+  # ── hour by hour, the UK and then Europe (nova/hourly.py) ───────────────────
+  hourly:
+    needs: route
+    if: needs.route.outputs.hourly == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency: { group: nova-hourly, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nova-setup
+      - name: The UK and Ireland
+        run: python -m nova.hourly uk --init "${{ needs.route.outputs.hourly_init }}" --state --publish
+      - name: Europe
+        if: ${{ !cancelled() }}
+        run: python -m nova.hourly europe --init "${{ needs.route.outputs.hourly_init }}" --publish
 
   # ── Hyper-Short's UKV environment (TCM V5 on UKV), per new UKV cycle ────────
   ukv-env:

@@ -64,4 +64,4 @@ export const RISK_DTYPE = 'risk8', PER_LEVEL = 36;
 export const toByte = (r) => (r === r ? Math.min(254, Math.round(r * PER_LEVEL)) : 255);
 export const fromByte = (b) => (b === 255 ? NaN : b / PER_LEVEL);
 /** The ground a level must cover to name a whole day: a few cells do not make an outlook. */
-export const NAMES_DAY_KM2 = { main: 500, hyper: 500, europe: 2500 };
+export const NAMES_DAY_KM2 = { main: 500, mainh: 500, hyper: 500, europe: 2500, europeh: 2500 };

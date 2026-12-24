@@ -11,6 +11,9 @@ MyWeatherUK's thunderstorm model. It has three separate products.
 | Method | TCM V5 on the blend, then NOVA 3's thunder chance | 40 ingredients of each model's air, then a storm index trained on five years of lightning over Europe | the radar carried forward, handed over to the UKV |
 | Code | `nova/main_run.py` | `nova/europe/` | `nova/hyper/` |
 
+From the newest Main Run and the newest run for Europe a forecast **hour by hour** is made every full hour: every half hour of the first twelve hours, then every
+hour, with the lightning of the newest UKV runs and of the last three hours (`nova/hourly.py`, products `mainh` and `europeh`).
+
 ## Docs
 
 - `NOVA3.md`: how the UK's thunder chance is made since 22 December 2026 (engine nova-v5-3.3 since the 23rd): the low-CAPE index, the UKV's own
@@ -22,6 +25,7 @@ MyWeatherUK's thunderstorm model. It has three separate products.
 - `docs/DOWNSCALING.md`: Main Run method, configuration and how to run it
 - `docs/EUROPE.md`: how the storms of Europe are made, region by region and season by season, and how well it does
 - `docs/HYPER_SHORT.md`: how Hyper-Short works, and how well it does
+- `docs/HOUR_BY_HOUR.md`: how the forecast for every half hour and hour is made from the newest run, and how well it does
 
 ## Data
 

@@ -1,8 +1,10 @@
 # TCM NOVA Europe
 
-Thunderstorms for the whole of Europe, four times a day, four days ahead (engine `nova-europe-1.1`, `nova/europe/`, 22 and 23 December 2026).
+Thunderstorms for the whole of Europe, four times a day, four days ahead (engine `nova-europe-1.3`, `nova/europe/`, 22 to 24 December 2026).
 It has its own index, its own ground and its own seasons: the UK run's equations were fitted to the UK alone and are not used outside it.
 Over the UK and Ireland the map shows the UK run's own forecast, so a place reads the same on both.
+Every hour a forecast for each half hour and hour ahead is made from its newest run ([HOUR_BY_HOUR.md](HOUR_BY_HOUR.md)); since engine 1.3 it keeps what that needs
+(the chance before the strikes just seen, the steering wind, a storm's gust).
 
 | | |
 |---|---|

@@ -9,7 +9,8 @@ names them); hail of any size is fitted to airport reports (europe/europe_index.
 large hail or damaging gusts: no open record of those covers Europe.
 
 E, what each cell's air is like: mu_cape, ml_cape, dcape [J/kg], shear_01, shear_06 [m/s], srh_01, srh_03 [m2/s2], lapse_75 [K/km],
-fzl, lcl_z [m above ground], u10, v10 and um, vm (the wind some 1.5 km up) and w700 [m/s]; wmaxshear and cape_03 if known.
+fzl, lcl_z [m above ground], u10, v10 and um, vm (the wind some 1.5 km up) and w700 [m/s]; wmaxshear and cape_03 if known. In place of the
+winds and w700, `gust` [m/s], the gust a storm would bring, where it was worked out before.
 """
 from __future__ import annotations
 
@@ -37,9 +38,12 @@ def given_storm(E):
     o['p_hail'] = sig(-6.7 + 0.18 * wms + 0.5 * (lapse - 6.5) - 0.9 * warm) * ramp(cape, 100, 1000)
     o['p_hail_sig'] = np.minimum(sig(-9.8 + 0.19 * wms + 0.5 * (lapse - 6.5) - 0.9 * warm) * ramp(cape, 400, 1800), o['p_hail'])
     # gusts: the rain-cooled air coming down (DCAPE) with the wind it brings from higher up
-    down = 0.4 * np.sqrt(2 * np.clip(n['dcape'], 0, None))
-    mean = np.hypot(0.5 * (n['u10'] + n['um']), 0.5 * (n['v10'] + n['vm']))
-    o['gust'] = np.sqrt(down ** 2 + mean ** 2 + 0.25 * np.clip(n['w700'], 0, None) ** 2)
+    if 'gust' in n:
+        o['gust'] = n['gust']
+    else:
+        down = 0.4 * np.sqrt(2 * np.clip(n['dcape'], 0, None))
+        mean = np.hypot(0.5 * (n['u10'] + n['um']), 0.5 * (n['v10'] + n['vm']))
+        o['gust'] = np.sqrt(down ** 2 + mean ** 2 + 0.25 * np.clip(n['w700'], 0, None) ** 2)
     o['p_wind_damaging'] = sig(-9.6 + 0.30 * o['gust'])
     o['p_downburst'] = ramp(n['dcape'], 400, 1200) * (0.35 + 0.65 * ramp(n['lcl_z'], 700, 2000)) * 0.6
     scp = np.clip(cape / 1000, 0, 4) * np.clip(n['srh_03'], 0, None) / 100 * np.clip((shear - 8) / 12, 0, 1.6)
@@ -82,6 +86,9 @@ def severe(o):
 UK = {'mu_cape': 'mu_cape', 'ml_cape': 'ml_cape', 'dcape': 'dcape', 'shear_01': 'shear_0_1km', 'shear_06': 'shear_0_6km', 'srh_01': 'srh_0_1km', 'srh_03': 'srh_0_3km',
       'lapse_75': 'lapse_700_500', 'fzl': 'freezing_level', 'lcl_z': 'ml_lcl_z', 'u10': 'u10', 'v10': 'v10'}
 STEER = ('steer_u', 'steer_v')                            # the mean wind between 850 and 500 hPa, some 3 km up
+# and under those Europe's runs do
+EUROPE = {'mu_cape': 'mu_cape', 'ml_cape': 'ml_cape', 'dcape': 'dcape', 'shear_01': 'shear_0_1km', 'shear_06': 'shear_0_6km', 'srh_01': 'srh_0_1km', 'srh_03': 'srh_0_3km',
+          'lapse_75': 'lapse_700_500', 'fzl': 'freezing_height', 'lcl_z': 'cloud_base_height', 'wmaxshear': 'wmaxshear', 'cape_03': 'cape_0_3km', 'gust': 'storm_gust'}
 
 
 def of_uk(fields):
@@ -92,3 +99,8 @@ def of_uk(fields):
     u, v = (np.nan_to_num(fields[k]) for k in STEER)
     E.update(um=0.8 * u, vm=0.8 * v, w700=np.hypot(u, v))                                # the wind at 850 hPa is some four fifths of it
     return given_storm(E)
+
+
+def of_europe(fields):
+    """given_storm() from the fields of a frame of Europe's; None where one of the ingredients is not among them."""
+    return None if any(b not in fields for b in EUROPE.values()) else given_storm({a: fields[b] for a, b in EUROPE.items()})

@@ -43,6 +43,7 @@ QUANTA = [(re.compile(p), q) for p, q in (
     (r'^srh', 1.0),                                        # m2/s2
     (r'^precip', 0.01),                                    # mm, mm/h
     (r'^(u10|v10|gust|shear|motion)', 0.05),               # m/s
+    (r'^(steer_[uv]|storm_gust)$', 0.1),                   # m/s
     (r'_z$|height|level$|^wbz$', 5.0),                     # m
     (r'^pw$', 0.1),                                        # mm
     (r'^lapse', 0.02),                                     # K/km
@@ -126,12 +127,14 @@ class RunWriter:
         _write_json(self.dir / 'manifest.json', self.manifest)
         os.replace(self.dir, self.final)
         if status in ('published', 'degraded'):
-            _write_json(self.root / 'latest.json', {'run_id': self.id, 'status': status, 'init': self.manifest['init_utc'],
+            _write_json(self.root / 'latest.json', {'run_id': self.id, 'status': status, 'init': self.manifest['init_utc'], 'published': self.manifest['published_utc'],
                                                     'engine': self.manifest.get('engine_version'),
                                                     'frames': len(self.manifest.get('frames') or []),
                                                     'expected': self.manifest.get('frames_expected'),
                                                     # Europe's: the UK run laid into it (route_ci.py makes it again when that comes late)
-                                                    **({'uk': (self.manifest['uk'] or {}).get('run_id')} if 'uk' in self.manifest else {})})
+                                                    **({'uk': (self.manifest['uk'] or {}).get('run_id')} if 'uk' in self.manifest else {}),
+                                                    # hour by hour: the run it was made from
+                                                    **({'base': self.manifest['base']['run_id']} if 'base' in self.manifest else {})})
         return self.final
 
     def abandon(self, reason):

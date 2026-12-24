@@ -97,10 +97,13 @@ def signs(count, spec):
     return {'fresh': lg(about(c[0], close)), 'near': lg(about(every, close)), 'wide': lg(about(every, far))}
 
 
-def logit_of(x, M, k, spec):
-    """The equation: x, the logit of the chance without the strikes; M, `signs` on the same places."""
-    low = np.clip((spec['low']['from'] - x) / spec['low']['over'], 0, 1)                 # lightning that was not expected counts for more
+def logit_of(x, M, k, spec, expected=None):
+    """The equation: x, the logit of the chance without the strikes; M, `signs` on the same places. expected: the logit that says how far
+    lightning was expected there, where that is not x itself (an hour's chance is less than the three hours', hourly.py)."""
+    low = np.clip((spec['low']['from'] - (x if expected is None else expected)) / spec['low']['over'], 0, 1)         # lightning that was not expected counts for more
     z = k['const'] + k['p'] * x + k['fresh'] * M['fresh'] + (k['near'] + k['low_near'] * low) * M['near'] + (k['wide'] + k['low_wide'] * low) * M['wide']
+    if 'any' in k:                                                             # whether there was any about at all, beside how much (the hours' maps)
+        z = z + (k['any'] + k['low_any'] * low) * (1 - np.exp(-M['wide'] / spec['fills']))
     t = spec['top_from']
     return np.where(z > t, t + k['top'] * (z - t), z)
 

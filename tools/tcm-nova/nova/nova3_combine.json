@@ -109,6 +109,175 @@
    }
   }
  },
+ "hour": {
+  "what": "the chance of one hour (nova/hourly.py): a + b * the logit of the three hours' chance, rising by `slope` only above `from`; `within_10km`: from that of 40 km, in the same hour; `any_hail_share`: how much of the UKV's three hours of hail an hour has; `ukv_hourly`: how many of the UKV's runs between its three-hourly ones count. `seen`: the strikes of the last three hours, as in `seen` above, by the hours ahead, and between those by a straight line; `any` and `low_any`: whether there was lightning about at all, 1 - exp(-wide / fills). Fitted by fit3/hourly.py on 93 runs of autumn 2026",
+  "a": -0.519,
+  "b": 1.116,
+  "from": -1.0,
+  "slope": 0.55,
+  "within_10km": {
+   "a": -1.451,
+   "b": 1.111
+  },
+  "any_hail_share": 0.4,
+  "ukv_hourly": 3,
+  "seen": {
+   "cell_km": 8,
+   "ages_min": [
+    15,
+    60,
+    180
+   ],
+   "weights": [
+    1,
+    0.8,
+    0.5
+   ],
+   "spread_km": [
+    30,
+    75
+   ],
+   "eps": 0.3,
+   "low": {
+    "from": -2,
+    "over": 4
+   },
+   "fills": 0.3,
+   "top_from": -1.0,
+   "ahead_h": [
+    0.0,
+    0.5,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    8.0,
+    10.0
+   ],
+   "top": [
+    0.5,
+    0.6,
+    0.6,
+    0.6,
+    0.8,
+    0.8,
+    1.0,
+    1.0,
+    1.0,
+    0.55
+   ],
+   "const": [
+    -2.871,
+    -2.354,
+    -1.899,
+    -1.33,
+    -0.945,
+    -0.805,
+    -0.62,
+    -0.57,
+    -0.341,
+    0
+   ],
+   "p": [
+    0.736,
+    0.773,
+    0.828,
+    0.892,
+    0.936,
+    0.941,
+    0.97,
+    0.974,
+    1.01,
+    1
+   ],
+   "fresh": [
+    1.001,
+    0.922,
+    0.686,
+    0.566,
+    0.351,
+    0.303,
+    0.18,
+    0.376,
+    0.346,
+    0
+   ],
+   "near": [
+    0.458,
+    0.327,
+    0.221,
+    -0.016,
+    -0.028,
+    -0.172,
+    -0.116,
+    -0.198,
+    -0.109,
+    0
+   ],
+   "wide": [
+    0.013,
+    0.087,
+    0.11,
+    0.222,
+    0.209,
+    0.299,
+    0.288,
+    0.242,
+    0.044,
+    0
+   ],
+   "low_near": [
+    0.238,
+    0.165,
+    0.025,
+    -0.028,
+    0.003,
+    -0.131,
+    -0.151,
+    0.032,
+    0.088,
+    0
+   ],
+   "low_wide": [
+    0.69,
+    0.626,
+    0.604,
+    0.488,
+    0.276,
+    0.22,
+    0.302,
+    0.281,
+    0.371,
+    0
+   ],
+   "any": [
+    1.302,
+    1.091,
+    0.83,
+    0.432,
+    0.295,
+    0.189,
+    0.115,
+    0.261,
+    0.605,
+    0
+   ],
+   "low_any": [
+    0.712,
+    0.904,
+    1.011,
+    0.929,
+    0.97,
+    0.52,
+    0.36,
+    0.069,
+    0.091,
+    0
+   ]
+  }
+ },
  "radar_core": {
   "what": "the share of radar rain of 25 mm/h or more with lightning within 8 km and 20 minutes, by the low-CAPE index at the time (2,348 cells at 367 moments, 19 October to 22 December 2026)",
   "index": [

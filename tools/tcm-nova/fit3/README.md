@@ -19,6 +19,8 @@ the project's Python. Data goes to `D:/TCM-NOVA/winter` (`work/` for the joined 
    numbers of `nova/nova3_combine.json`. (`within.py`, `daypeak.py` and `daycurve.py` belong to the meaning before it.)
 9. `any_hail_data.py`, `any_hail_fit.py`: the chance of hail of any size, from the UKV's hail against airport reports (METARs of 70
    British and Irish airports, Iowa State University's archive, one CSV each in `D:/TCM-NOVA/winter/metar`).
+10. `hourly.py ukv | hours | seen | fit <folder>` (24 December 2026): the forecast hour by hour: one hour's chance from three, whether the UKV's own hour and its newest runs
+   help, and what the lightning just seen says for each of the next hours. It goes on from `within40.py` and writes `hour` of `nova/nova3_combine.json`; `../docs/HOUR_BY_HOUR.md` has the results.
 
 **Hyper-Short 4** (`HYPER3` names the folder of cases, `D:/TCM-NOVA/hyper3`, `HYPER4` that of what is made of them, `D:/TCM-NOVA/hyper4`):
 `hyper_cases.py`, `hyper_chances.py`. What each does is in `../docs/HYPER_SHORT.md`.

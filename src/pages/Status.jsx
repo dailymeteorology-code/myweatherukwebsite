@@ -25,7 +25,7 @@ const ORDER = ['operational', 'degraded', 'outage'];
 /* where each part lives on the site */
 const PAGE = {
   frost: ['/TCMFrost', 'MWUK FROST'], longrange: ['/ModelData', 'Model Data'], patterns: ['/WeatherPatterns', 'Weather Patterns'], confidence: ['/WeatherPatterns', 'Weather Patterns'],
-  aiw: ['/Lightning', 'Lightning'], nova: ['/TCMNova', 'TCM & MWUK'], 'nova-europe': ['/TCMNova?area=europe', 'TCM & MWUK'], 'nova-hyper': ['/TCMHyper', 'TCM & MWUK'],
+  aiw: ['/Lightning', 'Lightning'], nova: ['/TCMNova', 'TCM & MWUK'], 'nova-europe': ['/TCMNova?area=europe', 'TCM & MWUK'], 'nova-hours': ['/TCMNova', 'TCM & MWUK'], 'nova-hours-europe': ['/TCMNova?area=europe', 'TCM & MWUK'], 'nova-hyper': ['/TCMHyper', 'TCM & MWUK'],
   'tcm-v3': ['/TCMOutlooks', 'TCM & MWUK'], 'lightning-uk': ['/Lightning', 'Lightning'], 'lightning-world': ['/Lightning', 'Lightning'],
   radar: ['/Radar', 'Radar'], satellite: ['/ModelData', 'Model Data'], conditions: ['/ModelData', 'Model Data'],
   warnings: ['/Warnings', 'Warnings'], location: ['/LocationWeather', 'Location Weather'], modeldata: ['/ModelData', 'Model Data'],

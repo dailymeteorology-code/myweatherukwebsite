@@ -41,6 +41,7 @@ RATES = (0.0, 0.03, 0.08, 0.2, 0.5, 1.2, 3.0, 8.0)        # mm/h at which the po
 CELLS = 5                                                 # the index learned from half-degree cells: five of ours
 WIDE = 7                                                  # its ground was coarser still: seven match it best (correlation 0.94 to 1.00)
 STEP_H = 3
+STEER_H = 21                                              # the hours ahead to which the steering wind is kept
 NO_BUOYANCY = 10.0                                        # J/kg: with less CAPE than this there is nothing for a lid to hold down
 CLIM_LAT, CLIM_LON = 72.75, -25.75                        # the first cell of the half-degree lattice of usual lightning
 # the four things a storm needs, as bits of the `ingredients` map
@@ -201,12 +202,17 @@ def within_10km(p, lead_h):
     return sig(a2 + b2 * (logit(p) - a) / b)
 
 
+def to_earth(winds):
+    """A wind along the map's x and y -> towards east and north."""
+    g = Grid.get(GRID)
+    c, s, (x, y) = np.cos(g.grid_convergence), np.sin(g.grid_convergence), winds
+    return x * c - y * s, y * c + x * s
+
+
 def seen_already(st, init, lead_h, winds):
     """What the strikes seen when the run began say of this time (seen.py), as f(p): (within 40 km, within 10 km), or None. winds: the
     steering wind along the map's x and y."""
-    g = Grid.get(GRID)
-    c, s, (x, y) = np.cos(g.grid_convergence), np.sin(g.grid_convergence), winds
-    return SE.chance(st, init, lead_h, g, x * c - y * s, y * c + x * s, (N3.combine_spec() or {}).get('seen'), lambda p: within_10km(p, lead_h))
+    return SE.chance(st, init, lead_h, Grid.get(GRID), *to_earth(winds), (N3.combine_spec() or {}).get('seen'), lambda p: within_10km(p, lead_h))
 
 
 def hazards(p, E, D, m, wet, P):
@@ -214,7 +220,7 @@ def hazards(p, E, D, m, wet, P):
     air (dangers.py, the same for all of TCM NOVA). E: pooled ingredients by name, D: dynamics by name, m: pooled winds."""
     G = DG.given_storm(dict(E, um=m['u850'], vm=m['v850'], **{k: m[k] for k in ('u10', 'v10', 'w700')}))
     o = {k: p * G[k] for k in DG.SHARES}
-    o.update({'scp': G['scp'], 'stp': G['stp'], 'gust_storm': np.where(p > 0.05, G['gust'], 0), 'hail_size_max_cm': np.where(p > 0.05, G['hail_cm'], 0)})
+    o.update({'scp': G['scp'], 'stp': G['stp'], 'storm_gust': G['gust'], 'hail_size_max_cm': np.where(p > 0.05, G['hail_cm'], 0)})
     o['p_hail_any'] = p * DG.any_hail(E, IX.spec().get('hazards'))                       # at the place itself, as the airports saw it; the others: within 40 km
     o['p_severe'] = DG.severe(o)
     o['p_heavy_rain'] = DG.heavy_rain(p, wet, E['pw'], E['rh_mid'])
@@ -289,9 +295,12 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
     mean = lambda fn: pooled({k: fn(m) for k, m in det.items() if k in L}, w)             # noqa: E731
     wl = {p: i for i, p in enumerate(I.WLEV)}
     steer = [mean(lambda m, c=c: m[c][[wl[p] for p in (850, 700, 500)]].mean(0)) for c in 'UV']
+    if lead_h <= STEER_H:                                 # kept for the hours made from this run (nova/hourly.py), towards east and north
+        out['steer_u'], out['steer_v'] = to_earth(steer)
     said = seen_already(st, init, lead_h, steer) if st is not None else None
     if said:
         blank = np.isnan(out['p_thunder'])
+        out['p_model'] = out['p_thunder']                                                 # the chance before the strikes had their say
         out['p_thunder'], out['p_lightning'] = (np.where(blank, np.nan, a) for a in said(out['p_thunder']))
     out['p_lightning'] = np.minimum(out['p_lightning'], out['p_thunder'])
     # the usual chance of thunder on a day at this time of the year: the share of days with recorded lightning, times how many
@@ -313,7 +322,7 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
     if dens is not None:
         out['flash_density'] = CH.within_25km(p, out['p_lightning']) * dens / STEP_H      # strikes per km2 and hour
     g = [m['gust'] for k, m in det.items() if 'gust' in m and k in L]
-    out['gust_max'] = np.fmax(np.nanmean(np.stack(g), 0) if g else 0, out.pop('gust_storm'))
+    out['gust_max'] = np.fmax(np.nanmean(np.stack(g), 0) if g else 0, np.where(p > 0.05, out['storm_gust'], 0))
     out['precip'] = E.pop('precip')
     out['ingredients'] = present(E, D, P)
     out['uncertainty'], out['confidence'] = CH.agreement([calibrated(a, lead_h, P, 'air') for a in L.values()] + [calibrated(logit(a), lead_h, P, 'ens') for a in pe.values()], lead_h)

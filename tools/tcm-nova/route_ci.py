@@ -6,7 +6,7 @@ state instead -- the latest run in each release and any run already in progress 
 starts whatever is missing. A dropped trigger is then simply caught by the next one.
 
 Writes GitHub step outputs: main, main_init, main_chunks, main_publisher, europe, europe_init, europe_chunks,
-hyper, hyper_init, ukv_env, ukv_env_cycle, ukv_env_chunks, learning, learning_day.
+hourly, hourly_init, hyper, hyper_init, ukv_env, ukv_env_cycle, ukv_env_chunks, learning, learning_day.
 """
 from __future__ import annotations
 
@@ -27,7 +27,10 @@ MAIN_ENGINE = 'nova-v5-3.3'          # 3.3 (23 Dec 2026, evening): lightning tha
 #: The same for the UKV half of Hyper-Short (hyper/v5env.py): the current cycle's files are then made again.
 UKV_ENV_ENGINE = 'nova3.2'           # 3.2: hail, gusts and the rest of a storm's dangers by nova/dangers.py
 #: The same for TCM NOVA Europe (nova/europe/).
-EUROPE_ENGINE = 'nova-europe-1.2'
+EUROPE_ENGINE = 'nova-europe-1.3'    # 1.3 (24 Dec 2026): keeps what the hours are made from (nova/hourly.py): the chance before the strikes, the steering wind, a storm's gust
+#: The same for the forecasts made every hour from the newest of those two (nova/hourly.py).
+HOURLY_ENGINE = 'nova-hourly-1.0'
+HOURLY_WAIT = timedelta(minutes=25)          # at the Main Run's own hours the one made from it waits for it, but no longer than this
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17
 EUROPE_JOBS = 6
@@ -166,7 +169,7 @@ def stretches(items, n):
 
 
 def decide(now, force=''):
-    out = {'main': 'false', 'europe': 'false', 'hyper': 'false', 'ukv_env': 'false', 'learning': 'false'}
+    out = {'main': 'false', 'europe': 'false', 'hourly': 'false', 'hyper': 'false', 'ukv_env': 'false', 'learning': 'false'}
     # Main Run
     cyc = main_cycle(now)
     lm = latest('nova-main')
@@ -197,6 +200,21 @@ def decide(now, force=''):
     late = now - cyc >= EUROPE_WAIT and not there                             # one that is only to be made again has time: the old one is still up
     if force == 'europe' or ((eu is None or eu < cyc) and (uk_out or late) and not in_progress('europe')):
         out['europe'] = 'true'
+    # Hour by hour, for the UK and Europe, just after every full hour, from the newest of those runs; and again when a newer one of them is out
+    hour = now.replace(minute=0, second=0, microsecond=0)
+
+    def due(tag, base, engine):
+        if base.get('engine') != engine:
+            return False                                                      # the run it would be made from is about to be made again itself
+        note, newest = latest(tag), run_init(base.get('run_id', ''))
+        t, was = run_init(note.get('run_id', '')), run_init(note.get('base') or '')
+        if t is None or t < hour or note.get('engine') != HOURLY_ENGINE:
+            return True
+        return newest is not None and was is not None and was < newest <= t and note.get('tries', 1) < TRIES
+    out['hourly_init'] = hour.isoformat()
+    waits = cyc == hour and (have is None or have < cyc) and now - hour < HOURLY_WAIT
+    if force == 'hourly' or (not waits and (due('nova-mainh', lm, MAIN_ENGINE) or due('nova-europeh', le, EUROPE_ENGINE)) and not in_progress('hourly')):
+        out['hourly'] = 'true'
     # UKV V5 environment for Hyper-Short: as soon as a newer UKV cycle is on AWS
     ukv = latest_ukv_cycle(now)
     env = latest('nova-ukvenv')

@@ -30,7 +30,8 @@ from zoneinfo import ZoneInfo
 from .config import CACHE, DATA
 from .io_aws import log
 
-KEEP = {'nova-main': 8, 'nova-europe': 6, 'nova-hyper': 8}      # Hyper-Short: besides the first run of each hour of the last 50, for the nightly learning
+KEEP = {'nova-main': 8, 'nova-europe': 6, 'nova-hyper': 8,      # Hyper-Short: besides the first run of each hour of the last 50, for the nightly learning
+        'nova-mainh': 14, 'nova-europeh': 14}                    # hour by hour
 
 
 def gh(*args, check=True, capture=False):
@@ -132,10 +133,11 @@ def publish(product):
     have = {a['name'] for a in assets(tag)}
     runs = sorted(p for p in (DATA / product).glob(f'{product}-*') if p.is_dir() and not p.name.endswith('.partial'))
     latest = DATA / product / 'latest.json'
-    if product in ('main', 'europe') and latest.exists():
+    if product != 'hyper' and latest.exists():
         note = json.loads(latest.read_text())
-        note['tries'], before = attempt(tag, note, ('run_id', 'engine'))
-        gained = note.get('uk') and note['uk'] != (before or {}).get('uk')               # Europe's, now with the UK's own run inside
+        hourly = product.endswith('h')                                                   # hour by hour: made again from a newer run it is a new one, from the same it has newer lightning
+        note['tries'], before = attempt(tag, note, ('run_id', 'engine', 'base') if hourly else ('run_id', 'engine'))
+        gained = hourly or (note.get('uk') and note['uk'] != (before or {}).get('uk'))   # Europe's, now with the UK's own run inside
         if before and before.get('frames') and (note.get('frames') or 0) + (0.5 if gained else 0) <= before['frames']:
             log(f"cloud: attempt {note['tries']} at {note['run_id']} has {note.get('frames')} frames, the published one {before['frames']}: that one stays")
             latest.write_text(json.dumps({**before, 'tries': note['tries']}, indent=1))

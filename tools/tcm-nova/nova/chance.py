@@ -37,12 +37,14 @@ def day_of(t):
     return t.astimezone(LONDON).date()
 
 
-def day_hours(valid, init):
+def day_hours(valid, init, reach=None):
     """How many hours of each UK day every time stands for: {date: {position in `valid`: hours}}. A time speaks for the hour and a half
-    on either side of it, so midnight's belongs half to each day; nothing before the run began counts."""
+    on either side of it, so midnight's belongs half to each day; nothing before the run began counts. reach: the minutes before and after
+    each time, where they are others (the runs made hour by hour, hourly.py)."""
     out = {}
     for i, v in enumerate(valid):
-        a, b = max(v - timedelta(minutes=MINUTES), init), v + timedelta(minutes=MINUTES)
+        before, after = reach[i] if reach else (MINUTES, MINUTES)
+        a, b = max(v - timedelta(minutes=before), init), v + timedelta(minutes=after)
         d = day_of(a)
         while a < b:
             n = d + timedelta(days=1)
@@ -74,40 +76,71 @@ def highest(maps):
     return np.max([np.nan_to_num(a) for a in maps if a is not None], 0).astype(np.float32)
 
 
+class Day:
+    """A day's chances put together one time after another, in any order: `add` each time's maps with the hours it stands for, then `maps`.
+    spec: the fitted numbers ({'thunder': .., 'within_10km': ..})."""
+
+    def __init__(s, spec=None):
+        s.spec, s.n, s.near, s.sums, s.top, s.on = spec or {}, 0, 0, {}, {}, False
+
+    def add(s, f, hours):
+        p = np.asarray(f['p_thunder'], np.float32)
+        q, r = np.nan_to_num(p), rate(p) * hours
+        s.n, s.on = s.n + 1, s.on | np.isfinite(p)
+
+        def more(k, a):
+            s.sums[k] = s.sums.get(k, 0) + a
+
+        def most(k, a):
+            s.top[k] = np.maximum(s.top.get(k, 0), np.nan_to_num(a))
+        more('p_thunder', r)
+        most('p_thunder', q)
+        if f.get('p_lightning') is not None:
+            s.near += 1
+            most('p_lightning', f['p_lightning'])
+        for k in OF_STORMS:
+            if f.get(k) is not None:
+                more(k, r * np.clip(np.nan_to_num(f[k]) / np.maximum(q, 1e-6), 0, 1))
+                most(k, f[k])
+        for k in ALONE:
+            if f.get(k) is not None:
+                more(k, rate(f[k]) * hours)
+                most(k, f[k])
+        if f.get('p_severe') is not None:
+            most('p_severe', f['p_severe'])
+
+    def maps(s):
+        """-> {field: map}, for those of FIELDS the times have."""
+        if not s.n:
+            return {}
+        k = s.spec.get('thunder') or DAY
+        whole = lambda f: np.maximum(_of_rate(s.sums[f] / 3.0, k), s.top[f]).astype(np.float32)          # noqa: E731
+        out = {'p_thunder': whole('p_thunder')}
+        tot = np.maximum(s.sums['p_thunder'], 1e-9)
+        if s.near == s.n:
+            p = np.maximum(_of_rate(tot / 3.0, s.spec.get('within_10km') or NEAR_DAY), s.top['p_lightning'])
+            out['p_lightning'] = np.minimum(p, out['p_thunder']).astype(np.float32)
+        for f in OF_STORMS:                               # the share of the day's storms that bring it, the stormiest hours counting most
+            if f in s.sums:
+                out[f] = np.maximum(out['p_thunder'] * (s.sums[f] / tot), s.top[f]).astype(np.float32)   # never below its likeliest time
+        out.update({f: whole(f) for f in ALONE if f in s.sums})
+        if 'p_severe' in s.top:
+            top = s.top['p_severe'].astype(np.float32)
+            out['p_severe'] = np.maximum(DG.severe(out), top).astype(np.float32) if all(q in out for q in ('p_hail', 'p_wind_damaging', 'p_tornado_env')) else top
+        if not s.on.all():                                # off the models' map: nothing to say
+            out = {f: np.where(s.on, a, np.nan).astype(np.float32) for f, a in out.items()}
+        return out
+
+
 def whole_day(read, hours, spec=None):
     """A day's chances from its times. read(i, field) -> that map or None; hours: {i: hours}, as day_hours gives them; spec: the fitted
-    numbers ({'thunder': .., 'within_10km': ..}). -> {field: map}, for those of FIELDS the times have."""
-    spec = spec or {}
-    ids = [i for i in sorted(hours) if read(i, 'p_thunder') is not None]
-    if not ids:
-        return {}
-    w = [hours[i] for i in ids]
-    ps = [np.asarray(read(i, 'p_thunder'), np.float32) for i in ids]
-    out = {'p_thunder': together(ps, w, spec.get('thunder'))}
-    lam = [rate(p) * h for p, h in zip(ps, w)]
-    tot = np.maximum(sum(lam), 1e-9)
-    near = [read(i, 'p_lightning') for i in ids]
-    if all(a is not None for a in near):
-        p = np.maximum(_of_rate(tot / 3.0, spec.get('within_10km') or NEAR_DAY), np.max([np.nan_to_num(a) for a in near], 0))
-        out['p_lightning'] = np.minimum(p, out['p_thunder']).astype(np.float32)
-    for f in OF_STORMS:                                   # the share of the day's storms that bring it, the stormiest hours counting most
-        a = [read(i, f) for i in ids]
-        if any(x is not None for x in a):
-            s = sum(q * np.clip(np.nan_to_num(x) / np.maximum(np.nan_to_num(p), 1e-6), 0, 1) for q, x, p in zip(lam, a, ps) if x is not None) / tot
-            out[f] = np.maximum(out['p_thunder'] * s, highest(a)).astype(np.float32)        # never below its likeliest time
-    for f in ALONE:
-        a = [(read(i, f), hours[i]) for i in ids]
-        a = [(x, h) for x, h in a if x is not None]
-        if a:
-            out[f] = together([x for x, _ in a], [h for _, h in a], spec.get('thunder'))
-    if 'p_severe' in out or read(ids[0], 'p_severe') is not None:
-        top = highest([read(i, 'p_severe') for i in ids])
-        out['p_severe'] = np.maximum(DG.severe(out), top).astype(np.float32) if all(k in out for k in ('p_hail', 'p_wind_damaging', 'p_tornado_env')) else top
-    off = ~np.isfinite(np.stack(ps)).any(0)               # off the models' map: nothing to say
-    if off.any():
-        for f in out:
-            out[f] = np.where(off, np.nan, out[f]).astype(np.float32)
-    return out
+    numbers. -> {field: map}, for those of FIELDS the times have."""
+    d = Day(spec)
+    for i in sorted(hours):
+        f = {k: a for k in FIELDS if (a := read(i, k)) is not None}
+        if 'p_thunder' in f:
+            d.add(f, hours[i])
+    return d.maps()
 
 
 def within_25km(p, near):

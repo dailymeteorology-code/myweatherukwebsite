@@ -49,14 +49,15 @@ def read(p, shape):
 class UkRun:
     """A published UK run in the folder `d`, for a run of Europe's that starts at `init`."""
 
-    def __init__(s, d: Path, wide: Grid, init):
+    def __init__(s, d: Path, wide: Grid, init, blank='mslp'):
         s.dir, s.man = d, json.loads((d / 'manifest.json').read_text())
         g = s.man['grid']
         s.fine = Grid(g['name'], g['crs'], g['x0'], g['y0'], g['dx_m'], g['nx'], g['ny'])
         s.id, s.init = s.man['run_id'], datetime.fromisoformat(s.man['init_utc'])
         s.whole_days = s.init == init
         s.times = {datetime.fromisoformat(f['valid']): f['lead_min'] for f in s.man['frames']}
-        first = read(d / 'frames' / str(min(s.times.values())) / 'mslp.bin', s.fine.shape)                 # its chances are 0, not blank, where its models end
+        # `blank`: a map with nothing where its models end (the chances of a Main Run are 0 there)
+        first = read(d / 'frames' / str(min(s.times.values())) / f'{blank}.bin', s.fine.shape)
         s.nest = Nest(s.fine, wide, np.isfinite(first))
 
     def _mean(s, d, name):

@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.014 | 2026-12-24 | Patch | — | The snow model's own page now covers Europe, with every map it makes and what snow needs | Europe and winter storms |
+| 1.12.015 | 2026-12-24 | Patch | — | TCM NOVA hour by hour: a forecast made every hour, for every half hour of the next twelve and every hour after | Europe and winter storms |
+| 1.12.014 | 2026-12-24 | Patch | 9f14d3a | The snow model's own page now covers Europe, with every map it makes and what snow needs | Europe and winter storms |
 | 1.12.013 | 2026-12-24 | Patch | 8f52ab0 | Automatic snow outlooks for the UK and Europe, with a page and an archive beside the thunderstorm ones | Europe and winter storms |
 | 1.12.012 | 2026-12-24 | Patch | 9cc4822 | MWUK FROST 2: a new snow model for the UK and Europe, with what settles, melts and is usual fitted to measurements | Europe and winter storms |
 | 1.12.011 | 2026-12-24 | Patch | 3f5731e | Snow and wind graphics for the part of Europe the event is in; map colours match the key | Europe and winter storms |

@@ -6,6 +6,9 @@
  * for all of it: the hours already gone as the newest run before each of them saw them, the rest from the run itself. Nothing is
  * changed with hindsight: every hour stays as it was forecast just before it came.
  *
+ * Since that evening a run is made every hour besides (tools/tcm-nova/nova/hourly.py). Its day is put together the same way: of the
+ * hours gone, each as the run made just before it had it, and of the full runs where there was none.
+ *
  * It is made by the rules a run makes its own days by (src/lib/novaChance.js, tools/tcm-nova/nova/chance.py), once for a run, in
  * a thread of its own, and kept beside the run's own map of the day, which stays as it was:
  *
@@ -20,12 +23,13 @@ import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { anyTime, isChance } from '../src/lib/novaChance.js';
+import { anyTime, asThree, hoursOf, isChance, isHourly, reachOf } from '../src/lib/novaChance.js';
 import { NAMES_DAY_KM2, PER_LEVEL, RISK_DTYPE, RISKS, riskOf, toByte } from '../src/lib/stormRisk.js';
 import { decodeRaw } from './tcmArchive/grid.js';
 
 const inflate = promisify(zlib.inflate), deflate = promisify(zlib.deflate);
-const HOUR = 3600e3, HALF_STEP = 90 * 60e3;               // a map speaks for the hour and a half on either side of its time
+const HOUR = 3600e3;
+const productOf = (id) => id.split('-')[0];
 /* of these the lowest of the day counts; these are the same all day; of these the time with the most of them together */
 const LOWEST = new Set(['ml_cin', 'mu_cin', 'lifted_index', 'el_temp', 't500', 'cloud_base_height', 'confidence']);
 const STILL = new Set(['ground_height', 'ground_rough', 'coast_km', 'p_usual']);
@@ -39,10 +43,10 @@ export function partsOf(m, [d0, d1], earlier) {
   if (!(t0 > d0) || !(t0 < d1) || !m.chance?.day || !m.fields?.p_thunder) return null;
   const parts = [], runs = [];
   const add = (r, from, to) => {
-    for (const f of r.frames || []) {
-      const v = Date.parse(f.valid), hours = (Math.min(v + HALF_STEP, to) - Math.max(v - HALF_STEP, from)) / HOUR;
-      if (hours > 0) parts.push({ run: r.run_id, lead: f.lead_min, hours });
-    }
+    /* of the half hours of an hourly run, those that have an hour each to themselves */
+    const once = (f) => !isHourly(r) || f.lead_min % 60 === 30 || f.lead_min >= 60 * (r.half_hours_to_h || 0);
+    const frames = (r.frames || []).filter(once).sort((a, b) => a.lead_min - b.lead_min), hours = hoursOf(frames.map((f) => Date.parse(f.valid)), from, to, reachOf(r));
+    frames.forEach((f, i) => { if (hours[i] > 1e-9) parts.push({ run: r.run_id, lead: f.lead_min, hours: hours[i] }); });
   };
   const alike = (r) => r.chance?.day && r.grid && ['nx', 'ny', 'x0', 'y0', 'dx_m'].every((k) => r.grid[k] === m.grid[k]);
   let end = t0;
@@ -78,25 +82,28 @@ export async function pack(a, step = 0) {
   return deflate(Buffer.from(u.buffer), { level: 6 });
 }
 
-const fileOf = (root, p, field) => path.join(root, p.run, 'frames', String(p.lead), `${field}.bin`);
-async function mapOf(root, p, field) {
-  const f = fileOf(root, p, field);
+/* roots: where the runs of each product are */
+const fileOf = (roots, p, field) => path.join(roots[productOf(p.run)], p.run, 'frames', String(p.lead), `${field}.bin`);
+async function mapOf(roots, p, field) {
+  const f = fileOf(roots, p, field);
   return fs.existsSync(f) ? decodeRaw(await inflate(await fs.promises.readFile(f))) : null;
 }
 
 /* ── the making (in a thread of its own) ── */
-async function make({ root, run, date, parts, fields, chance, all, cell, least, note }) {
-  const at = path.join(root, run, 'days', date, 'whole'), tmp = `${at}.${process.pid}.${Date.now()}`;
+async function make({ roots, threes, run, date, parts, fields, chance, all, cell, least, note }) {
+  const at = path.join(roots[productOf(run)], run, 'days', date, 'whole'), tmp = `${at}.${process.pid}.${Date.now()}`;
   await fs.promises.mkdir(tmp, { recursive: true });
   const ids = parts.map((_, i) => i), hours = parts.map((p) => p.hours), stats = {}, made = [];
   let held = new Map();                                    // the maps of this field, and of the storms, which each hazard needs
+  const hours1 = new Map();
   const get = async (i, f) => {
     const k = `${f}|${i}`;
     if (!held.has(k)) {
       if (f !== 'p_thunder') for (const q of held.keys()) if (!q.startsWith('p_thunder|') && !q.startsWith(`${f}|`)) held.delete(q);
-      const a = await mapOf(root, parts[i], f);
+      const a = await mapOf(roots, parts[i], f), hourly = threes[parts[i].run];
       if (!a) throw new Error(`${parts[i].run} has no ${f} at ${parts[i].lead} min`);
-      held.set(k, a);
+      if (hourly && f === 'p_thunder') hours1.set(i, a);                       // the hour's own chance, which its hazards are shares of
+      held.set(k, hourly ? asThree(hourly, f, parts[i].lead === 0, a, hours1.get(i) || (await get(i, 'p_thunder'), hours1.get(i))) : a);
     }
     return held.get(k);
   };
@@ -107,7 +114,7 @@ async function make({ root, run, date, parts, fields, chance, all, cell, least, 
     await fs.promises.writeFile(path.join(tmp, `${f}.bin`), await pack(a, step));
     made.push(f);
   };
-  const m = { chance, fields: Object.fromEntries(all.map((f) => [f, 1])) };
+  const m = { chance: { day: chance.day }, fields: Object.fromEntries(all.map((f) => [f, 1])) };     // every map is a three-hour one by now
   let thunder = null, severe = null;
   for (const f of ['p_thunder', ...fields.filter((x) => isChance(x) && x !== 'p_thunder')]) {
     try {
@@ -117,12 +124,12 @@ async function make({ root, run, date, parts, fields, chance, all, cell, least, 
       await keep(f, a, 0.0005);
     } catch (e) { if (f === 'p_thunder') throw e; }        // a hazard one of the runs did not keep: the run's own stands
   }
-  held = new Map();
+  held = new Map(); hours1.clear();
   if (fields.includes('precip_accum')) {                   // the rain that falls: each time's rate over the hours it stands for
     try {
       let sum = null;
       for (const [i, p] of parts.entries()) {
-        const a = await mapOf(root, p, 'precip');
+        const a = await mapOf(roots, p, 'precip');
         if (!a) throw new Error('no rain');
         sum ||= new Float32Array(a.length);
         for (let q = 0; q < a.length; q += 1) if (a[q] > 0) sum[q] += a[q] * hours[i];
@@ -149,8 +156,8 @@ if (!isMainThread && workerData?.novaDay) {
 }
 
 /* ── the server's side ── */
-/** rootOf(product): where its runs are; before(m): the names of the runs of its product made before it, newest first; read(product, id):
-    a run's manifest; dayOf(date): the start and end of a day of ours (ms); dateOf(ms): the day a time is in. */
+/** rootOf(product): where its runs are; before(m): the names of the runs made before it that its day can be put together from, newest
+    first; read(product, id): a run's manifest; dayOf(date): the start and end of a day of ours (ms); dateOf(ms): the day a time is in. */
 export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
   const making = new Map(), failed = new Set();
   const readNote = (dir, date) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'days', date, 'whole', 'note.json'), 'utf8')); } catch { return null; } };
@@ -159,7 +166,7 @@ export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
   async function of(m, wait = 6000) {
     const date = dateOf(Date.parse(m.init_utc)), own = m.days?.find((d) => d.date === date), root = rootOf(m.product);
     if (!own) return null;
-    const earlier = function* earlier() { for (const id of before(m)) { const r = read(m.product, id); if (r) yield r; } };
+    const earlier = function* earlier() { for (const id of before(m)) { const r = read(productOf(id), id); if (r) yield r; } };
     const p = partsOf(m, dayOf(date), earlier());
     if (!p) return null;
     const stamp = [m, ...p.runs].map((r) => Math.round((Date.parse(r.published_utc || r.init_utc) || 0) / 1000).toString(36)).join('');
@@ -167,8 +174,10 @@ export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
     if (there?.stamp === stamp) return { date, note: there };
     if (failed.has(key)) return null;
     if (!making.has(key)) {
+      const all = [m, ...p.runs];
       const job = {
-        root, run: m.run_id, date, parts: p.parts, fields: own.fields.filter((f) => f !== 'risk'), all: Object.keys(m.fields), chance: m.chance,
+        roots: Object.fromEntries(all.map((r) => [productOf(r.run_id), rootOf(productOf(r.run_id))])), threes: Object.fromEntries(all.filter((r) => r.chance.three).map((r) => [r.run_id, r.chance.three])),
+        run: m.run_id, date, parts: p.parts, fields: own.fields.filter((f) => f !== 'risk'), all: Object.keys(m.fields), chance: m.chance,
         cell: m.grid.cell_area_km2 || (m.grid.dx_m / 1000) ** 2, least: NAMES_DAY_KM2[m.product] || 500,
         note: { stamp, since: new Date(p.since).toISOString(), runs: p.runs.map((r) => r.run_id), parts: p.parts },
       };
@@ -191,7 +200,7 @@ export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
     if (!x) return m;
     const { note } = x, own = m.days.find((d) => d.date === x.date), stats = { ...note.stats };
     /* the others need no map to be read: the highest of the day is the highest of its times */
-    const at = new Map([m, ...note.runs.map((id) => read(m.product, id))].filter(Boolean).map((r) => [r.run_id, r]));
+    const at = new Map([m, ...note.runs.map((id) => read(productOf(id), id))].filter(Boolean).map((r) => [r.run_id, r]));
     for (const f of own.fields) {
       if (stats[f] || STILL.has(f) || f === BITS || f === 'x_usual') continue;
       const low = LOWEST.has(f), k = low ? 'min' : 'max';
@@ -222,7 +231,7 @@ export function wholeDays({ rootOf, before, read, dayOf, dateOf }) {
       out = dtype === 'int8' ? new Int8Array(raw.buffer, raw.byteOffset, raw.length).slice() : decodeRaw(raw);
       const count = (b) => (b & 1) + ((b >> 1) & 1) + ((b >> 2) & 1) + ((b >> 3) & 1);
       for (const p of note.parts.filter((x) => x.run !== m.run_id)) {
-        const f = fileOf(root, p, name);
+        const f = fileOf({ [productOf(p.run)]: rootOf(productOf(p.run)) }, p, name);
         if (!fs.existsSync(f)) continue;
         const r = await inflate(await fs.promises.readFile(f));
         if (dtype === 'int8') { const a = new Int8Array(r.buffer, r.byteOffset, r.length); for (let i = 0; i < out.length; i += 1) if (count(a[i]) > count(out[i])) out[i] = a[i]; continue; }

@@ -335,6 +335,8 @@ def _route(monkeypatch, main=None, env=None, europe=None, busy=(), at=(15, 40)):
              'nova-ukvenv': {'cycle': '2026-12-22T12:00:00+00:00', 'engine': R.UKV_ENV_ENGINE, 'hours': R.ENV_HOURS, 'tries': 1},
              'nova-europe': {'run_id': 'europe-20261222T1500Z', 'status': 'published', 'engine': R.EUROPE_ENGINE, 'frames': 33, 'expected': 33, 'tries': 1,
                              'uk': 'main-20261222T1500Z'},
+             'nova-mainh': {'run_id': 'mainh-20261222T1500Z', 'engine': R.HOURLY_ENGINE, 'base': 'main-20261222T1500Z'},
+             'nova-europeh': {'run_id': 'europeh-20261222T1500Z', 'engine': R.HOURLY_ENGINE, 'base': 'europe-20261222T1500Z'},
              'nova-hyper': {'run_id': 'hyper-20261222T1500Z'}, 'nova-state': {'day': '2026-12-21'}}
     whole['nova-main'].update(main or {})
     whole['nova-ukvenv'].update(env or {})

@@ -250,6 +250,10 @@ export function mountStatus(app, {
     if (main) tcm.push(main);
     const europe = await safe(() => nova('europe', 'nova-europe', 'TCM NOVA Europe', 'Thunderstorm outlooks for the whole continent, four times a day', 14, 26));
     if (europe) tcm.push(europe);
+    const hours = await safe(() => nova('mainh', 'nova-hours', 'TCM NOVA hour by hour', 'The chance of storms for every half hour and hour ahead, made again every hour', 3, 8));
+    if (hours) tcm.push(hours);
+    const hoursEu = await safe(() => nova('europeh', 'nova-hours-europe', 'TCM NOVA Europe hour by hour', 'The same for the whole continent, every hour', 3, 8));
+    if (hoursEu) tcm.push(hoursEu);
     const hyper = await safe(() => nova('hyper', 'nova-hyper', 'TCM NOVA Hyper-Short', 'The next few hours of rain and storms, every 15 minutes', 2, 6));
     if (hyper) tcm.push(hyper);
     {
