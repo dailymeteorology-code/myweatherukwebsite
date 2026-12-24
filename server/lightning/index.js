@@ -16,7 +16,7 @@
  * seconds) on D:, Blitzortung kept 45 days and the Met Office 400. The last 48 hours of both are
  * held in memory in typed arrays (a busy day is a million strikes worldwide).
  *
- * While this PC is off, GitHub keeps listening (.github/workflows/lightning.yml) and stores each
+ * While this server is off, GitHub keeps listening (.github/workflows/lightning.yml) and stores each
  * day in the `lightning-archive` release. This server logs when it is running (uptime.json); on
  * start-up and every 20 minutes it downloads only the days that cover time it was off and merges them
  * in, a strike heard by both counted once — so the archive has no holes either way.
@@ -48,8 +48,12 @@ export const UKI = { s: 49.0, n: 61.5, w: -11.5, e: 2.5 };
 export const REGIONS = {
   uk: { s: 48.5, n: 61.8, w: -13.5, e: 4.5 },
   europe: { s: 34, n: 72, w: -25, e: 45 },
+  nafrica: { s: 14, n: 37.6, w: -26, e: 40 },
+  storm: { s: 13, n: 75, w: -46, e: 62 },                 // everything the thunderstorm model's wide map covers; no view of its own
   world: { s: -90, n: 90, w: -180, e: 180 },
 };
+/** The views that are counted: on the page, and for each past day. */
+const COUNTED = ['uk', 'europe', 'nafrica', 'world'];
 const MEMORY_MS = 48 * 3600e3;
 const CLOUD = { repo: 'dailymeteorology-code/myweatherukwebsite', tag: 'lightning-archive' };
 const RETAIN_DAYS = { bz: 45, mo: 400 };
@@ -409,7 +413,7 @@ export function createLightning({ ingest } = {}) {
     const BIN = 15 * 60e3, nb = 96;
     const binStart = Math.floor(now / BIN) * BIN - (nb - 1) * BIN;     // 96 bars ending with the current quarter-hour
     const regions = {};
-    for (const r of Object.keys(REGIONS)) regions[r] = { last5: 0, last15: 0, lastHour: 0, today: 0, last24: 0, bins: new Array(nb).fill(0), newest: null };
+    for (const r of COUNTED) regions[r] = { last5: 0, last15: 0, lastHour: 0, today: 0, last24: 0, bins: new Array(nb).fill(0), newest: null };
     const hoursSeen = new Set();
     const cells = uk === 'all' ? bzCells() : null;            // both networks: Blitzortung's, met first (src 0)
     for (const src of [0, 1]) {
@@ -419,7 +423,7 @@ export function createLightning({ ingest } = {}) {
         if (src === 0 && t >= now - 24 * 3600e3) hoursSeen.add(Math.floor(t / 3600e3));
         if (!keep(src, la, lo, uk) || t > now + 60e3) continue;
         if (cells) { if (src === 0) cells.add(t, la, lo); else if (cells.has(t, la, lo)) continue; }
-        for (const r of Object.keys(REGIONS)) {
+        for (const r of COUNTED) {
           if (!inBox(REGIONS[r], la, lo)) continue;
           const g = regions[r];
           if (t >= now - 5 * 60e3) g.last5 += 1;
@@ -490,7 +494,11 @@ export function createLightning({ ingest } = {}) {
   function dayTotals(day, uk = 'mo') {
     const cache = loadDayCache();
     const key = `${day}|${uk}`;
-    if (cache[key]) return cache[key];
+    if (cache[key]) {
+      // counted before North Africa was a view of its own: again, while the day's strikes are still kept
+      if (cache[key].nafrica == null && Date.parse(day) > Date.now() - (RETAIN_DAYS.bz - 1) * 86400e3) queueDay(day, uk);
+      return cache[key];
+    }
     const [, t1] = ukDayBounds(day);
     if (t1 >= Date.now() - 2 * 3600e3) return countDay(day, uk);       // today (and just after midnight): live
     queueDay(day, uk);
@@ -499,14 +507,13 @@ export function createLightning({ ingest } = {}) {
   function countDay(day, uk) {
     const [t0, t1] = ukDayBounds(day);
     const complete = t1 < Date.now() - 2 * 3600e3;
-    const totals = { day, uk: 0, europe: 0, world: 0, bzHours: 0 };
+    const totals = { day, bzHours: 0 };
+    for (const r of COUNTED) totals[r] = 0;
     const { strikes } = collect(t0, t1, 'world', uk, Infinity);
     const hours = new Set();
     for (let i = 0; i < strikes.length; i += 4) {
       const la = strikes[i + 1], lo = strikes[i + 2];
-      totals.world += 1;
-      if (inBox(REGIONS.europe, la, lo)) totals.europe += 1;
-      if (inBox(REGIONS.uk, la, lo)) totals.uk += 1;
+      for (const r of COUNTED) if (inBox(REGIONS[r], la, lo)) totals[r] += 1;
       if (strikes[i + 3] === 0) hours.add(Math.floor(strikes[i] / 3600e3));
     }
     totals.bzHours = hours.size;

@@ -41,13 +41,16 @@ import WarningDetail from '@/components/aiw/WarningDetail';
 /* the AI-warnings map layer draws with the global Leaflet */
 if (typeof window !== 'undefined' && !window.L) window.L = L;
 
-const VIEWS = { uk: { center: [54.6, -3.8], zoom: 6 }, europe: { center: [50.5, 10], zoom: 4 }, world: { center: [22, 10], zoom: 2 } };
+const VIEWS = { uk: { center: [54.6, -3.8], zoom: 6 }, europe: { center: [50.5, 10], zoom: 4 }, nafrica: { center: [27.5, 9], zoom: 4 }, world: { center: [22, 10], zoom: 2 } };
 /* on a narrow screen the UK view is fitted to the UK and Ireland (at zoom 6 a phone showed a slice of them) */
 const UK_FIT = [[49.8, -10.6], [58.8, 1.9]];
+const FIT = { uk: UK_FIT, nafrica: [[15.5, -17.5], [37.2, 37.5]] };
 const narrow = (m) => m.getSize().x < 700;
-const REGION_LABEL = { uk: 'UK & Ireland', europe: 'Europe', world: 'World' };
+const REGION_LABEL = { uk: 'UK & Ireland', europe: 'Europe', nafrica: 'North Africa', world: 'World' };
+/* the countries of the North Africa view, for the AI warnings counted there */
+const N_AFRICA = ['MA', 'EH', 'DZ', 'TN', 'LY', 'EG', 'MR', 'ML', 'NE', 'TD', 'SD', 'SN', 'GM', 'BF', 'ER', 'CV'];
 const WINDOWS = [{ id: '1h', label: '1 h', mins: 60 }, { id: '3h', label: '3 h', mins: 180 }, { id: 'today', label: 'Today' }, { id: '24h', label: '24 h', mins: 1440 }];
-const DEFAULT_WINDOW = { uk: 'today', europe: '3h', world: '1h' };
+const DEFAULT_WINDOW = { uk: 'today', europe: '3h', nafrica: '3h', world: '1h' };
 const LAYERS = [
   { id: 'strikes', label: 'Strikes' }, { id: 'heat', label: 'Strike density' }, { id: 'radar', label: 'Rain radar' },
   { id: 'aiw', label: 'AI warnings' }, { id: 'aiwTrack', label: 'AI warnings: 30-minute track' },
@@ -227,7 +230,7 @@ export default function Lightning() {
     });
     m.on('contextmenu', (e) => setPanel({ kind: 'here', lat: e.latlng.lat, lon: e.latlng.lng }));
     map.current = m;
-    if (live.current.region === 'uk' && narrow(m)) m.fitBounds(UK_FIT, { animate: false, padding: [6, 6] });
+    if (FIT[live.current.region] && narrow(m)) m.fitBounds(FIT[live.current.region], { animate: false, padding: [6, 6] });
     setMapReady(true);
     return () => { m.remove(); map.current = null; setMapReady(false); };
   }, []);
@@ -255,7 +258,7 @@ export default function Lightning() {
     const m = map.current;
     if (!m || viewOf.current === region) return;
     viewOf.current = region;
-    if (region === 'uk' && narrow(m)) { m.flyToBounds(UK_FIT, { duration: 0.9, padding: [6, 6] }); return; }
+    if (FIT[region] && narrow(m)) { m.flyToBounds(FIT[region], { duration: 0.9, padding: [6, 6] }); return; }
     const v = VIEWS[region];
     m.flyTo(v.center, v.zoom, { duration: 0.9 });
   }, [region, mapReady]);
@@ -529,6 +532,7 @@ export default function Lightning() {
     onSelect: (w) => { setAiwSelected(w.id); setPanel({ kind: 'aiw', w }); }, lightMode: light,
   });
   const inRegion = (w) => (region === 'world' ? true : region === 'europe' ? (w.continents || []).includes('Europe')
+    : region === 'nafrica' ? (w.countryCodes || []).some((c) => N_AFRICA.includes(c))
     : (w.countryCodes || []).some((c) => ['GB', 'IE', 'IM', 'JE', 'GG'].includes(c)));
   const aiwCount = aiw.active.filter((w) => !w.isTest && inRegion(w)).length;
   const showAiw = useCallback((w) => {
@@ -728,7 +732,7 @@ export default function Lightning() {
                   {days.map((d) => (
                     <button key={d.day} type="button" className="lx-day" aria-pressed={mode.kind === 'day' && mode.day === d.day} onClick={() => pickDay(d.day)}>
                       <span>{dayLabel(d.day)}</span>
-                      <b>{d.pending ? '…' : fmtN(d[region])}</b>
+                      <b>{d.pending || d[region] == null ? '…' : fmtN(d[region])}</b>
                       {!d.pending && d.bzHours < 24 && region !== 'uk' && <em title="Hours this server was recording Blitzortung">{d.bzHours}/24 h recorded</em>}
                     </button>
                   ))}
@@ -774,14 +778,14 @@ export default function Lightning() {
                 </div>
                 <div className="lx-feed">
                   <i className={feeds?.cloud?.latestUpload && Date.now() - feeds.cloud.latestUpload < 45 * 60e3 ? 'is-on' : ''} />
-                  <div><b>Backup recorder</b><span>on GitHub, while this PC is off · {feeds?.cloud?.latestUpload ? <Ago t={feeds.cloud.latestUpload} prefix="last saved " /> : feeds?.cloud?.lastError || (feeds?.cloud?.lastCheckAt ? 'waiting for its first save' : 'not checked yet')}</span></div>
+                  <div><b>Backup recorder</b><span>on GitHub, while this site is off · {feeds?.cloud?.latestUpload ? <Ago t={feeds.cloud.latestUpload} prefix="last saved " /> : feeds?.cloud?.lastError || (feeds?.cloud?.lastCheckAt ? 'waiting for its first save' : 'not checked yet')}</span></div>
                 </div>
                 {feeds?.blitzortung?.hours && (
                   <>
                     <div className="lx-hours" title="Each block is an hour: filled when Blitzortung was being recorded, here or by the backup recorder">
                       {feeds.blitzortung.hours.map((h, i) => <i key={i} className={h ? 'is-on' : ''} />)}
                     </div>
-                    <p className="lx-fine">Blitzortung recorded for {capturedHours} of the last 24 hours. While this PC is off a recorder on GitHub keeps listening, and its strikes are added here when the site is back (within 20 minutes).{prefs.uk === 'bz' ? '' : prefs.uk === 'all' ? ' In the UK & Ireland the Met Office’s strikes are added too; its own 48-hour feed fills any gap.' : ' UK & Ireland strikes come from the Met Office, whose own 48-hour feed fills any gap.'}{lastLive ? <> Map updated <Ago t={lastLive} />.</> : ''}</p>
+                    <p className="lx-fine">Blitzortung recorded for {capturedHours} of the last 24 hours. While this site is off a recorder on GitHub keeps listening, and its strikes are added here when the site is back (within 20 minutes).{prefs.uk === 'bz' ? '' : prefs.uk === 'all' ? ' In the UK & Ireland the Met Office’s strikes are added too; its own 48-hour feed fills any gap.' : ' UK & Ireland strikes come from the Met Office, whose own 48-hour feed fills any gap.'}{lastLive ? <> Map updated <Ago t={lastLive} />.</> : ''}</p>
                   </>
                 )}
               </section>
