@@ -23,6 +23,8 @@ export const mapBox = (top) => ({ position: 'absolute', top, left: '50%', margin
 export const drawBox = (top) => ({ position: 'absolute', top: top - DRAW_PAD, left: `calc(50% - ${130 + DRAW_PAD}px)`, width: 450 + 2 * DRAW_PAD, height: 666 + 2 * DRAW_PAD });
 export const DRAW_VB = `${(-DRAW_PAD / 450) * 1000} ${(-DRAW_PAD / 666) * 1000} ${((450 + 2 * DRAW_PAD) / 450) * 1000} ${((666 + 2 * DRAW_PAD) / 666) * 1000}`;
 export const FONT = "'Archivo','DM Sans',system-ui,sans-serif";
+/** The size of the drawing layer's lines in a layer that is in the graphic's own px (the map of Europe's): its units are .45 px by .67. */
+export const SHEET_S = 0.56;
 /** A map view's zoom (studioGeo.viewZoom) for the drawing layers, in DRAW_VB's units. */
 export const drawZoomOf = (z) => (z.zoomed
   ? `translate(${(1000 * (0.5 - z.cx * z.k)).toFixed(1)} ${(1000 * (0.5 - z.cy * z.k)).toFixed(1)}) scale(${z.k.toFixed(3)})` : undefined);
@@ -71,7 +73,7 @@ export function pointInPolygon(pt, poly) {
 
 /* An area's outline, rounded: the points are thinned to about 1 % of the map apart (what a pointer or a model's grid adds between
    them is jitter), every corner is cut three times over (Chaikin, on the closed ring), and a spline runs through what is left. */
-function decimatePoints(pts, minDist = 0.010) {
+export function thinPoints(pts, minDist = 0.010) {
   if (!pts || pts.length < 2) return pts || [];
   const out = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
@@ -99,7 +101,7 @@ function chaikinClosed(pts, iterations = 3) {
 }
 export function smoothPoints(pts, minDist = 0.010) {
   if (!pts || pts.length < 4) return pts || [];
-  const dec = decimatePoints(pts, minDist);
+  const dec = thinPoints(pts, minDist);
   if (dec.length < 4) return dec;
   return chaikinClosed(dec, 3);
 }
@@ -259,6 +261,15 @@ export function DayChips({ from, to = null, extended = null, children }) {
     </div>
   );
 }
+
+/** Beside the day on a graphic of Europe: that it is one, and whose clock its times are on. */
+export const EuropeChips = () => (
+  <>
+    <span style={{ ...chip, background: 'rgba(125,140,232,0.24)', color: '#c7d2fe', border: '1px solid rgba(125,140,232,0.5)', letterSpacing: '0.13em' }}>Europe</span>
+    <span style={{ ...chip, background: 'none', borderColor: 'transparent', padding: '2px 2px', color: 'rgba(226,232,240,0.72)', letterSpacing: '0.10em' }}>UK time</span>
+  </>
+);
+export const EUROPE_NOTICE = 'Not official · Guidance only · Refer to national weather services';
 
 const cardHead = {
   position: 'relative', zIndex: 1, borderBottom: '1px solid rgba(255,255,255,0.10)',
@@ -426,26 +437,28 @@ export function DiscussionCard({ text, width = 220, lines = 9, size = 11, mode =
   );
 }
 
-/** The Severe tier's hatch: diagonal lines only, so what lies under it still shows. Goes in the drawing layer's <defs>. */
-export const SevereHatch = () => (
-  <pattern id="severeHatch" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45)">
-    <line x1="0" y1="0" x2="0" y2="10" stroke="#312e81" strokeWidth="4" strokeOpacity="0.85" />
+/** The Severe tier's hatch: diagonal lines only, so what lies under it still shows. Goes in the drawing layer's <defs>. `s`: as RiskArea's. */
+export const SevereHatch = ({ s = 1 }) => (
+  <pattern id="severeHatch" patternUnits="userSpaceOnUse" width={10 * s} height={10 * s} patternTransform="rotate(45)">
+    <line x1="0" y1="0" x2="0" y2={10 * s} stroke="#312e81" strokeWidth={4 * s} strokeOpacity="0.85" />
   </pattern>
 );
-/** One risk area in the drawing layer. m: its level ({ fill, border }); d: its path; `s`: how much wider its lines are drawn (a map
-    zoomed out draws them thinner by its zoom); `lines`: its outline alone; `holes`: its path has gaps inside it. */
+/** A dash pattern at a line size `s`. */
+export const dashes = (a, b, s = 1) => (s === 1 ? `${a} ${b}` : `${(a * s).toFixed(1)} ${(b * s).toFixed(1)}`);
+/** One risk area in the drawing layer. m: its level ({ fill, border }); d: its path; `s`: the size of its lines, 1 in the units of DRAW_VB
+    (a layer in the graphic's own px takes SHEET_S); `lines`: its outline alone; `holes`: its path has gaps inside it. */
 export function RiskArea({ level, m, d, cond = false, stroke = null, opacity = 1, s = 1, lines = false, holes = false }) {
   const severe = isSevereId(level), condSevere = isCondSevereId(level), areaCond = cond && !severe && !condSevere;
   return (
     <g opacity={opacity}>
-      {condSevere && <path d={d} fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth={8 * s} strokeLinejoin="round" strokeLinecap="round" strokeDasharray="12 9" />}
+      {condSevere && <path d={d} fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth={8 * s} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={dashes(12, 9, s)} />}
       {severe && !lines && <path d={d} fill="url(#severeHatch)" stroke="none" />}
       <path d={d}
         fill={severe || lines ? 'none' : m.fill} fillRule={holes ? 'evenodd' : undefined}
         stroke={stroke != null ? shadeColor(stroke) : darkenColor(m.border, areaCond ? 0.4 : 0.2)}
         strokeWidth={(severe ? 6 : condSevere ? 5.5 : areaCond ? 5 : 4) * s}
         strokeLinejoin="round" strokeLinecap="round"
-        strokeDasharray={condSevere ? '12 9' : areaCond ? '13 8' : 'none'} />
+        strokeDasharray={condSevere ? dashes(12, 9, s) : areaCond ? dashes(13, 8, s) : 'none'} />
     </g>
   );
 }

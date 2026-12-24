@@ -1,12 +1,27 @@
 /* Picks an outlook graphic's map view: a preset region, or any counties of the UK and Ireland,
    clicked on a small map or ticked in a list (Cornwall, Devon and Cork, say, or the whole of
-   Scotland bar the islands). The graphic then zooms to them, with the rest of the land in grey. */
+   Scotland bar the islands). The graphic then zooms to them, with the rest of the land in grey.
+   With `map` (studio/graphicMap) there is Europe beside it (studio/EuropePicker). */
 import React, { useMemo, useState } from 'react';
 import { Search, X, Check } from 'lucide-react';
 import { MAP_PRESETS, VIEW_W, VIEW_H, presetIds, useCounties, COUNTRY_ORDER } from '@/components/studio/studioGeo';
 import { Btn, Seg } from '@/components/studio/StudioUI';
+import EuropePicker from '@/components/studio/EuropePicker';
 
-export default function MapViewPicker({ region, areas = [], context = true, onChange, onContext }) {
+/** With `map`: onChange is also given the `frame` of a map of Europe, and onEurope() is asked for the first one when Europe is chosen;
+    `europe`: what EuropePicker takes besides ({ frame, onFit, fitWord }). */
+export default function MapViewPicker({ map = null, europe = null, onEurope = null, ...rest }) {
+  if (!map || !onEurope) return <Counties {...rest} />;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <Seg value={map.europe ? 'europe' : 'uk'} color="#38bdf8" options={[['uk', 'UK & Ireland'], ['europe', 'Europe']]}
+        onChange={(v) => { if (v === 'europe') { if (!map.europe) onEurope(); } else if (map.europe) rest.onChange({ region: 'uk', areas: [], frame: null }); }} />
+      {map.europe ? <EuropePicker map={map} {...rest} {...europe} /> : <Counties {...rest} />}
+    </div>
+  );
+}
+
+function Counties({ region, areas = [], context = true, onChange, onContext }) {
   const data = useCounties();
   const [open, setOpen] = useState(region === 'custom');
   const [q, setQ] = useState('');

@@ -13,8 +13,8 @@ import { flushSync } from 'react-dom';
 import { CloudLightning, Droplets, Zap } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import {
-  GRAPHIC_W, GRAPHIC_H, FONT, DRAW_VB, STORM_LEVELS, STORM_HAZARDS, STORM_BG_URL, mapBox, drawBox, drawZoomOf,
-  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, KeyCard, HazardsCard, DiscussionCard, RiskArea, drawGraphic, jpegOf,
+  GRAPHIC_W, GRAPHIC_H, FONT, DRAW_VB, SHEET_S, EUROPE_NOTICE, STORM_LEVELS, STORM_HAZARDS, STORM_BG_URL, mapBox, drawBox, drawZoomOf,
+  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, RiskArea, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { GlassBackdropContext, GraphicFooter } from '@/components/studio/graphicGlass';
 import { CountyLand, TownLabels, latLonToBox, loadCounties, resolveView, useCounties, viewZoom } from '@/components/studio/studioGeo';
@@ -23,7 +23,6 @@ import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
 import { RISKS } from '@/lib/stormRisk';
 
 const BACK = '#06040f', MAP_TOP = 20;
-const CHIP = { padding: '2px 9px', borderRadius: 5, fontSize: 9, fontWeight: 800, textTransform: 'uppercase', background: 'rgba(125,140,232,0.24)', color: '#c7d2fe', border: '1px solid rgba(125,140,232,0.5)' };
 /* the key's levels, named by the storm map's own words: its levels are not steps of one chance, so the key has no per cents */
 const KINDS = {
   storm: {
@@ -97,7 +96,7 @@ function EuropeMap({ doc, areas, near }) {
       <EuropeLand data={europe} zoom={zoom} marked={marked} />
       <svg viewBox={`0 0 ${GRAPHIC_W} ${GRAPHIC_H}`} style={{ position: 'absolute', left: 0, top: 0, width: GRAPHIC_W, height: GRAPHIC_H, pointerEvents: 'none', zIndex: 3 }}>
         <defs><Fading id={`oa${uid}`} /></defs>
-        <g mask={`url(#oa${uid})`}>{drawn.map((a, i) => <RiskArea key={i} level={a.level.id} m={a.level} d={a.d} s={0.56} holes />)}</g>
+        <g mask={`url(#oa${uid})`}>{drawn.map((a, i) => <RiskArea key={i} level={a.level.id} m={a.level} d={a.d} s={SHEET_S} holes />)}</g>
       </svg>
       <EuropeLabels data={europe} zoom={zoom} marked={marked} first={near} inside={inside} />
     </>
@@ -139,7 +138,7 @@ const Sheet = React.forwardRef(function Sheet({ doc, logo, picture = false, back
           <div ref={head} style={{ transformOrigin: 'top left', transform: fit < 1 ? `scale(${fit})` : 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <GraphicTitle size={31}><Icon style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} fill="#ffffff" /> {K.title}</GraphicTitle>
-              <DayChips from={doc.date}>{europe && <><span style={{ ...CHIP, letterSpacing: '0.13em' }}>Europe</span><span style={{ ...CHIP, background: 'none', borderColor: 'transparent', padding: '2px 2px', color: 'rgba(226,232,240,0.72)', letterSpacing: '0.10em' }}>UK time</span></>}</DayChips>
+              <DayChips from={doc.date}>{europe && <EuropeChips />}</DayChips>
             </div>
             {stamps.length > 0 && <TimelinePill stamps={stamps} stampRisks={doc.stamps.map((s) => s.level)} levels={K.levels} validLabel={valid} exportMode={picture} />}
             <KeyCard levels={K.levels} confidence={doc.confidence} mode={glassMode} words />
@@ -151,7 +150,7 @@ const Sheet = React.forwardRef(function Sheet({ doc, logo, picture = false, back
         <Map doc={doc} areas={areas} near={near} />
         <GraphicFooter logoUrl={logo} FallbackIcon={CloudLightning} handle="@MyWeatherUK" version={K.madeBy} caption={K.caption} forecastLabel="Automatic" update
           validDate={doc.date} validUntil={doc.until} issuedAt={doc.issued} regionLabel={europe ? 'Europe' : 'UK & Ireland'}
-          notice={europe ? 'Not official · Guidance only · Refer to national weather services' : undefined} />
+          notice={europe ? EUROPE_NOTICE : undefined} />
       </div>
     </GlassBackdropContext.Provider>
   );

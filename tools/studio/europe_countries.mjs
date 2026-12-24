@@ -25,7 +25,10 @@ const NAME = { 'Bosnia and Herz.': 'Bosnia and Herzegovina', Macedonia: 'North M
 const homeOf = (name, outer) => (name === 'Russia' && outer.every(([x, y]) => x > 32 && x < 37 && y > 44 && y < 46.5) ? 'Ukraine' : name);
 
 const { scale: [kx, ky], translate: [tx, ty] } = topo.transform;
-const lines = topo.arcs.map((a) => { let x = 0, y = 0; return a.map(([dx, dy]) => { x += dx; y += dy; return [x * kx + tx, y * ky + ty]; }); });
+/* The source has no cut at the date line: Russia's coast goes from 180 straight on at -180, which on a flat map would be a band across all of
+   it. Here it goes on past 180 (the Americas are not used). */
+const east = (x) => (x < -100 ? x + 360 : x);
+const lines = topo.arcs.map((a) => { let x = 0, y = 0; return a.map(([dx, dy]) => { x += dx; y += dy; return [east(x * kx + tx), y * ky + ty]; }); });
 const inBox = ([x, y], m = 0) => x >= BOX.w - m && x <= BOX.e + m && y >= BOX.s - m && y <= BOX.n + m;
 
 /* Douglas and Peucker, distances as they are on the ground (longitudes shrink towards the pole) */

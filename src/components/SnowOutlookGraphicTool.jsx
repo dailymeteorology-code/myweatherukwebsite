@@ -898,30 +898,25 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
 
-  /* Dependency keys for the header measurement below. Extracted rather than
-     written inline: an expression in a dependency array cannot be checked
-     statically, so the exhaustive-deps rule can no longer tell whether the
-     effect actually tracks what it reads. Naming them restores that. */
-  const visibleHazardKey = visibleHazards.map(h => h.id).join(',');
-  const hazardPctKey = JSON.stringify(hazardPct);
-
   // Measure the header's natural height and scale it down to fit the space
   // above the footer. The scaler div keeps a fixed layout width (transform only
   // affects paint, not layout), so scrollHeight is a stable natural-height
-  // measure independent of the applied scale — no feedback loop.
+  // measure independent of the applied scale — no feedback loop. Whatever makes
+  // the cards taller (words, a card that comes with the strikes) is seen.
   useLayoutEffect(() => {
     const el = headerScaleRef.current;
-    if (!el) return;
-    const natural = el.scrollHeight;
-    const next = natural > HEADER_AVAIL_H ? Math.max(0.62, HEADER_AVAIL_H / natural) : 1;
-    setHeaderScale(prev => (Math.abs(next - prev) > 0.005 ? next : prev));
-  }, [
-    HEADER_AVAIL_H, isRadar,
-    discussionEnabled, discussionText, overnightEnabled, overnightLabel,
-    timelineStamps, stampRisks, stampOverlays,
-    confidence, timelineValid, outlookTitle, isExtended, validDate2,
-    visibleHazardKey, hazardPctKey,
-  ]);
+    if (!el) return undefined;
+    const measure = () => {
+      const natural = el.scrollHeight;
+      const next = natural > HEADER_AVAIL_H ? Math.max(0.62, HEADER_AVAIL_H / natural) : 1;
+      setHeaderScale(prev => (Math.abs(next - prev) > 0.005 ? next : prev));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [HEADER_AVAIL_H]);
 
   /* ── the controls: titled glass sections beside the graphic (studio/StudioUI) ───────────── */
   const controls = (

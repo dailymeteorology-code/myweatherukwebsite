@@ -14,7 +14,9 @@ import { BOX_H, BOX_W, PlaceMarks, latLonToBox, placeLabels } from '@/components
 const W = 640, H = 760, LEFT = 190;                     // the graphic, and the left edge of its map box (graphics/outlookKit mapBox)
 const [B0, T0] = latLonToBox(0, 0), [B1] = latLonToBox(0, 1), T1 = latLonToBox(45, 0)[1];
 const DEG = B1 - B0;                                   // the box's width to a degree of longitude
-const merc = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+/* the Mercator map's own degrees: as long everywhere as a degree of longitude */
+export const merc = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+export const unmerc = (m) => ((2 * Math.atan(Math.exp((m * Math.PI) / 180)) - Math.PI / 2) * 180) / Math.PI;
 const DOWN = (T1 - T0) / merc(45);                      // its height to a degree of the Mercator map (north is up: less than nothing)
 
 /* ── the land ─────────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -53,6 +55,9 @@ export function useEurope(on = true) {
   return d;
 }
 
+/** A ring's points, [longitude, Mercator latitude]: its lines end to end. */
+export const ringOf = (data, ring) => ring.flatMap((n) => { const { x, y } = data.lines[n < 0 ? ~n : n], p = Array.from(x, (v, i) => [v, y[i]]); return n < 0 ? p.reverse() : p; });
+
 /* even-odd over a country's rings: is a place in it? */
 export const countryAt = (data, lon, lat) => countryAtMap(data, lon, merc(lat));
 function countryAtMap(data, lon, m) {
@@ -82,15 +87,24 @@ export function europeZoom(box, top = 20) {
 /** A box in longitude and latitude made as wide as it is high in the graphic's own shape, with `room` round it. */
 export function shaped([w, s, e, n], room = 0.08, least = 9) {
   const y0 = merc(s), y1 = merc(n), high = Math.max((y1 - y0) / (1 - 2 * room), (e - w) / (1 - 2 * room) / ASPECT, least), wide = high * ASPECT;
-  const mx = (w + e) / 2, my = (y0 + y1) / 2, back = (m) => ((2 * Math.atan(Math.exp((m * Math.PI) / 180)) - Math.PI / 2) * 180) / Math.PI;
-  return [mx - wide / 2, back(my - high / 2), mx + wide / 2, back(my + high / 2)];
+  const mx = (w + e) / 2, my = (y0 + y1) / 2;
+  return [mx - wide / 2, unmerc(my - high / 2), mx + wide / 2, unmerc(my + high / 2)];
 }
 /* longitude and the Mercator map's degrees -> px on the graphic: x = a lon + b, y = c m + d */
 const onGraphic = (z) => ({ a: BOX_W * z.k * DEG, b: LEFT + BOX_W * (0.5 + (B0 - z.cx) * z.k), c: BOX_H * z.k * DOWN, d: z.top + BOX_H * (0.5 + (T0 - z.cy) * z.k) });
 /** (lon, lat) -> [x, y] px on the graphic. */
 export function graphicPoint(z) { const { a, b, c, d } = onGraphic(z); return (lon, lat) => [a * lon + b, c * merc(lat) + d]; }
+/** A point of the map box's 0..1 -> [x, y] px on the graphic, and back. */
+export const onSheet = (z) => ([x, y]) => [LEFT + BOX_W * (0.5 + (x - z.cx) * z.k), z.top + BOX_H * (0.5 + (y - z.cy) * z.k)];
+export const offSheet = (z) => ([X, Y]) => [z.cx + ((X - LEFT) / BOX_W - 0.5) / z.k, z.cy + ((Y - z.top) / BOX_H - 0.5) / z.k];
 
-/* the lines in px, thinned to what shows; each on its own, so that neighbours still share theirs */
+/* the lines in px, thinned to what shows; each on its own, so that neighbours still share theirs. Kept as long as its view is. */
+const PATHS = new WeakMap();
+export function landPaths(data, z) {
+  let p = PATHS.get(z);
+  if (!p) PATHS.set(z, (p = pathsOf(data, z)));
+  return p;
+}
 function pathsOf(data, z, gap = 0.3) {
   const { a, b, c, d } = onGraphic(z), M = 60;
   const drawn = data.lines.map(({ x, y }) => {
@@ -120,7 +134,7 @@ function pathsOf(data, z, gap = 0.3) {
 /** The land of a view on the whole graphic: the countries in `marked` (names; none: all) white with a black coast, the others grey. */
 export function EuropeLand({ data, zoom, marked = null, context = true }) {
   const uid = useId().replace(/:/g, '');
-  const { land, border } = useMemo(() => (data && zoom ? pathsOf(data, zoom) : { land: {}, border: '' }), [data, zoom]);
+  const { land, border } = useMemo(() => (data && zoom ? landPaths(data, zoom) : { land: {}, border: '' }), [data, zoom]);
   const names = Object.keys(land), on = (n) => !marked || marked.has(n);
   const own = names.filter(on).map((n) => land[n]).join(''), rest = context ? names.filter((n) => !on(n)).map((n) => land[n]).join('') : '';
   return (
@@ -139,6 +153,18 @@ export function EuropeLand({ data, zoom, marked = null, context = true }) {
         <path d={border} fill="none" stroke="#000" strokeOpacity="0.62" strokeWidth="1.1" clipPath={`url(#eo${uid})`} />
         <path d={rest ? border : ''} fill="none" stroke="#1f2633" strokeOpacity="0.7" strokeWidth="0.7" />
       </g>
+    </svg>
+  );
+}
+/** The coasts and borders alone, heavier, for over a layer that would hide them (the lightning's dots). */
+export function EuropeLines({ data, zoom, marked = null }) {
+  const uid = useId().replace(/:/g, '');
+  const { land, border } = useMemo(() => (data && zoom ? landPaths(data, zoom) : { land: {}, border: '' }), [data, zoom]);
+  const own = Object.keys(land).filter((n) => !marked || marked.has(n)).map((n) => land[n]).join('');
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, pointerEvents: 'none', zIndex: 4 }}>
+      <defs><Fading id={`ln${uid}`} /></defs>
+      <g mask={`url(#ln${uid})`} fill="none" stroke="#000" strokeOpacity="0.8" strokeWidth="1.1" strokeLinejoin="round"><path d={own} /><path d={border} strokeOpacity="0.45" strokeWidth="0.8" /></g>
     </svg>
   );
 }

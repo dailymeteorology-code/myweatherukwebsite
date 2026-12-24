@@ -30,13 +30,13 @@ export function modelCatalog() {
 const runsOf = (c, id) => [...((c.models || []).find((m) => m.id === id)?.runs || (c.ensembles || []).find((m) => m.id === id)?.runs || [])]
   .sort((a, b) => Date.parse(b.run) - Date.parse(a.run));
 
-/** The newest run of a model holding every one of the valid times (ms): { run, tag, steps } or null. */
-export async function runCovering(id, times) {
+/** The newest run of a model holding every one of the valid times (ms), none of them before its `first` step: { run, tag, steps } or null. */
+export async function runCovering(id, times, first = 0) {
   const c = await modelCatalog();
   for (const r of runsOf(c, id)) {
     const t0 = Date.parse(r.run);
     const steps = times.map((t) => (t - t0) / HOUR);
-    if (steps.every((s) => s >= 0 && r.steps.includes(s))) return { run: r.run, tag: runTag(r.run), steps };
+    if (steps.every((s) => s >= first && r.steps.includes(s))) return { run: r.run, tag: runTag(r.run), steps };
   }
   return null;
 }

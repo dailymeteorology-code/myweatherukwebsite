@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fromETRS, toETRS } from '../../src/lib/stormArea.js';
-import { ASPECT } from '../../src/lib/europeFrame.js';
-import { distanceFrom, rasterise } from './land.js';
+import { ASPECT, eventFrame, groundCounts, latitude as back, mercator } from '../../src/lib/europeFrame.js';
+import { distanceFrom, rasterise } from '../../src/lib/landGrid.js';
 
 const GEO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'geo');
 const read = (f) => JSON.parse(fs.readFileSync(path.join(GEO, f), 'utf8'));
@@ -123,57 +123,16 @@ export function placeNear(x, y) {
 }
 
 /* ── the frame ──────────────────────────────────────────────────────────────────────────────────────────────── */
-const HEIGHTS = [1050, 1300, 1600, 1950, 2400];       // km, from the closest view to the widest
-const MIN_KM = 1050, MAX_KM = 2400, MARGIN = 0.17, TOP_KM2 = 10000;
-/* ground far to the east or in the desert counts less than its size: a storm near Nizhny Novgorod is not Europe's main event while half of
-   Germany and Poland has some */
-const COUNTS = {
-  Russia: 0.15, Kazakhstan: 0.1, Turkmenistan: 0.1, Uzbekistan: 0.1, Iran: 0.1, Iraq: 0.1, Kuwait: 0.1, 'Saudi Arabia': 0.1, Jordan: 0.3, Syria: 0.4, Lebanon: 0.6, Israel: 0.6, Palestine: 0.6,
-  Georgia: 0.4, Armenia: 0.4, Azerbaijan: 0.3, Belarus: 0.7, Ukraine: 0.8, Turkey: 0.8, Egypt: 0.4, Libya: 0.3, Algeria: 0.5, Tunisia: 0.7, Morocco: 0.6, 'Western Sahara': 0.2, Greenland: 0.2,
-};
-const mercator = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2)), back = (m) => (2 * Math.atan(Math.exp(m)) - Math.PI / 2) / RAD;
-
 /** The part of the map the main event is in. On a summer's day half of Europe has some risk, so ground counts by how near it is to the day's
     highest risk (the one TOP_KM2 of ground reach): a level below it, a hundredth; and by where it is (COUNTS). The smallest frame that holds
     most of what the widest could, fitted to what counts in it. shape: the cells of each level's areas (outlook/shapes.js); risk: 0 to 6.9.
     { box: [west, south, east, north], inside: a mask of its cells }, or null where no Marginal area is. */
 export function frameOf(g, shape, risk) {
-  const { nx, ny, cell } = g, n = nx * ny, worth = new Float32Array(n), here = shape[2];
+  const { nx, ny } = g, n = nx * ny, here = shape[2];
   if (!here) return null;
-  g.counts ||= lands().map((c) => COUNTS[c.name] ?? 1);
-  const share = (i) => (g.land[i] ? g.counts[g.country[i] - 1] : g.off[i] <= 60 ? 0.4 : 0.1), some = [];
-  for (let i = 0; i < n; i += 1) if (here[i] && g.land[i]) some.push(i);
-  if (!some.length) for (let i = 0; i < n; i += 1) if (here[i]) some.push(i);
-  some.sort((a, b) => risk[b] - risk[a]);
-  let top = risk[some[some.length - 1]], ground = 0;
-  for (const i of some) { ground += share(i) * cell * cell; if (ground >= TOP_KM2) { top = risk[i]; break; } }
-  for (let i = 0; i < n; i += 1) if (here[i]) worth[i] = 10 ** (2 * (Math.min(risk[i], top) - top)) * share(i);
-  const W = nx + 1, sum = new Float64Array(W * (ny + 1));
-  for (let y = 0; y < ny; y += 1) { let row = 0; for (let x = 0; x < nx; x += 1) { row += worth[y * nx + x]; sum[(y + 1) * W + x + 1] = sum[y * W + x + 1] + row; } }
-  const best = HEIGHTS.map((height) => {
-    const h = Math.min(ny, Math.round(height / cell)), w = Math.min(nx, Math.round((height * ASPECT) / cell));
-    let most = { s: -1 };
-    for (let y = 0; y + h <= ny; y += 2) for (let x = 0; x + w <= nx; x += 2) {
-      const s = sum[(y + h) * W + x + w] - sum[y * W + x + w] - sum[(y + h) * W + x] + sum[y * W + x];
-      if (s > most.s) most = { s, x, y, w, h };
-    }
-    return most;
-  });
-  const pick = best.find((b) => b.s >= 0.8 * best[best.length - 1].s), xs = [], ys = [];
-  let total = 0;
-  for (let y = pick.y; y < pick.y + pick.h; y += 1) for (let x = pick.x; x < pick.x + pick.w; x += 1) {
-    const i = y * nx + x;
-    if (!(worth[i] > 0)) continue;
-    xs.push([g.lon[i] * RAD, worth[i]]); ys.push([mercator(g.lat[i]), worth[i]]); total += worth[i];
-  }
-  const ends = (a) => {                                    // all but the outermost 2 % of what counts
-    a.sort((p, q) => p[0] - q[0]);
-    let s = 0, lo = null, hi = null;
-    for (const [q, w] of a) { s += w; if (lo === null && s >= 0.02 * total) lo = q; if (hi === null && s >= 0.98 * total) hi = q; }
-    return [lo, hi];
-  };
-  const [x0, x1] = ends(xs), [y0, y1] = ends(ys), mx = (x0 + x1) / 2, my = (y0 + y1) / 2, unit = Math.cos(back(my) * RAD) * 6371;   // km to a unit of the map there
-  const high = Math.max(MIN_KM / unit, Math.min(MAX_KM / unit, Math.max(y1 - y0, (x1 - x0) / ASPECT) / (1 - 2 * MARGIN)));
+  const names = lands(), f = eventFrame(g, here, risk, (i) => groundCounts(g.country[i] && names[g.country[i] - 1].name, g.off[i]));
+  if (!f) return null;
+  const { mx, my, high } = f;
   /* moved, where it would reach past the model's own map, back onto it */
   const wide = high * ASPECT, side = (cells, of, lo, hi, best) => { let q = null; for (const i of cells) if (of[i] >= lo && of[i] <= hi) q = q === null ? best[0][i] : best[1](q, best[0][i]); return q; };
   const row = (y) => Array.from({ length: nx }, (_, x) => y * nx + x), col = (x) => Array.from({ length: ny }, (_, y) => y * nx + x);

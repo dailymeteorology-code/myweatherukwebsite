@@ -9,7 +9,7 @@
    since 23 December 2026, when that chance came to speak of 25 miles, any showery day over a warm sea reaches.
 
    NOVA's fields sit on a British National Grid (2 km Main Run, 1.5 km Hyper-Short; row 0 =
-   south) and come from /api/nova
+   south), Europe's runs on the 10 km LAEA one (lib/stormArea), and come from /api/nova
    (admin only, like the NOVA page): zlib-compressed float16, or int8. Everything here is over a
    whole London day (which comes straight from the run's day maps), the timeline's window or any
    span of dates and times: a chance as that of it happening at any time of it (lib/novaChance.js),
@@ -20,7 +20,7 @@ import { coarsenMax, detectEvents, timeRing } from '@/lib/areaEvents';
 import { anyTime, hoursOf, isChance, meansDay } from '@/lib/novaChance';
 import { airLead, fieldUrl, halves } from '@/lib/novaRuns';
 import { RISKS, RISK_DTYPE, fromByte, riskMap } from '@/lib/stormRisk';
-import { fromBNG } from '@/lib/stormArea';
+import { areaOf, fromBNG } from '@/lib/stormArea';
 
 export { fromBNG };
 
@@ -39,12 +39,12 @@ export async function novaLatest() {
   return (await novaGet('/api/nova/main/latest')).json();
 }
 
-/** Every Main Run and Hyper-Short run made in the last `hours`, newest first:
+/** Every Main Run and Hyper-Short run (or those of the `products` asked for: 'europe') made in the last `hours`, newest first:
     [{ product, run_id, init_utc, horizon_h, frames }]. */
-export async function novaRecentRuns(hours = 48) {
+export async function novaRecentRuns(hours = 48, products = ['main', 'hyper']) {
   const since = Date.now() - hours * 3600e3;
-  const lists = await Promise.all(['main', 'hyper'].map(async (p) => {
-    try { return (await (await novaGet(`/api/nova/${p}/runs`)).json()).runs || []; } catch { return []; }
+  const lists = await Promise.all(products.map(async (p) => {
+    try { return ((await (await novaGet(`/api/nova/${p}/runs`)).json()).runs || []).map((r) => ({ product: p, ...r })); } catch { return []; }
   }));
   return lists.flat().filter((r) => r.status !== 'failed' && Date.parse(r.init_utc) >= since)
     .sort((a, b) => Date.parse(b.init_utc) - Date.parse(a.init_utc));
@@ -55,12 +55,12 @@ export async function novaRun(product, id) {
   return { product, ...(await (await novaGet(`/api/nova/${product}/runs/${id}`)).json()) };
 }
 
-/** "Main Run 14Z Thu 23 Oct" / "Hyper-Short 15:30Z Thu 23 Oct" */
+/** "Main Run 14Z Thu 23 Oct" / "Europe 15Z Thu 23 Oct" / "Hyper-Short 15:30Z Thu 23 Oct" */
 export function runName(r) {
   const t = new Date(r.init_utc);
   const hh = String(t.getUTCHours()).padStart(2, '0'), mm = t.getUTCMinutes();
   const at = r.product === 'hyper' ? `${hh}:${String(mm).padStart(2, '0')}Z` : `${hh}Z`;
-  return `${r.product === 'hyper' ? 'Hyper-Short' : 'Main Run'} ${at} ${t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  return `${r.product === 'hyper' ? 'Hyper-Short' : r.product === 'europe' ? 'Europe' : 'Main Run'} ${at} ${t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
 }
 
 const FIELDS = new Map();
@@ -97,11 +97,11 @@ export function boxMask(grid, box) {
   const key = box ? `${grid.name}|${box.lonMin}|${box.lonMax}|${box.latMin}|${box.latMax}` : null;
   if (!key) return null;
   if (MASKS.has(key)) return MASKS.get(key);
-  const { nx, ny, x0, y0, dx_m: dx } = grid;
+  const { nx, ny, x0, y0, dx_m: dx } = grid, { back } = areaOf(grid);
   const m = new Uint8Array(nx * ny);
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
-      const [lat, lon] = fromBNG(x0 + (i + 0.5) * dx, y0 + (j + 0.5) * dx);
+      const [lat, lon] = back(x0 + (i + 0.5) * dx, y0 + (j + 0.5) * dx);
       if (lon >= box.lonMin && lon <= box.lonMax && lat >= box.latMin && lat <= box.latMax) m[j * nx + i] = 1;
     }
   }
@@ -155,12 +155,16 @@ function grow(data, grid, r) {
 /** How imported areas are shaped, in km: `grow` spreads each area out first, `blur` smooths the
     field, areas under `minKm2` are dropped and outlines are simplified to about `tolKm`.
     Detailed is NOVA's own look (about 6 km smoothing); Smooth and Broad are what a forecaster
-    draws by hand, fewer and rounder areas that cover a little more ground. */
+    draws by hand, fewer and rounder areas that cover a little more ground. On a map of Europe,
+    seen from two to five times as far, all of it is EUROPE_WIDE times wider. */
 export const SHAPES = {
   detailed: { label: 'Detailed', grow: 0, blur: 8, minKm2: 120, tolKm: 1.1 },
   smooth: { label: 'Smooth', grow: 4, blur: 18, minKm2: 500, tolKm: 2.5 },
   broad: { label: 'Broad', grow: 12, blur: 36, minKm2: 1800, tolKm: 4.5 },
 };
+
+export const EUROPE_WIDE = 2.5;
+const wideOf = (grid) => (grid.dx_m >= 5000 ? EUROPE_WIDE : 1);
 
 /* Douglas-Peucker in grid cells */
 function simplify(ring, tol) {
@@ -190,7 +194,7 @@ const ringArea = (r) => { let s = 0; for (let i = 0, j = r.length - 1; i < r.len
     with the run's frames to give its first and last times, and an area two separate spells share
     is cut in two (lib/areaEvents). */
 export function contourLevels(data, grid, levels, mask = null, shape = 'detailed', timing = null) {
-  const sh = SHAPES[shape] || SHAPES.detailed, km = grid.dx_m / 1000;
+  const sh = SHAPES[shape] || SHAPES.detailed, wide = wideOf(grid), km = grid.dx_m / 1000 / wide, { back } = areaOf(grid);
   const cells = (k) => Math.round(k / km / 2);          // a radius for a width in km
   const sm = smooth(grow(data, grid, cells(sh.grow)), grid, Math.max(1, cells(sh.blur)));
   const v = new Float64Array(data.length);
@@ -207,7 +211,7 @@ export function contourLevels(data, grid, levels, mask = null, shape = 'detailed
       if (!outer || outer.length < 4 || ringArea(outer) < minArea) continue;   // speckle, not an outlook area
       const parts = events ? timeRing(outer, events, { v, nx: grid.nx, ny: grid.ny, c: timing.c, w: timing.w, h: timing.h, thr: lv.min, minArea: minArea / 2 }) : [{ ring: outer }];
       for (const p of parts) {
-        areas.push({ ring: simplify(p.ring, sh.tolKm / km).map(([x, y]) => fromBNG(grid.x0 + x * grid.dx_m, grid.y0 + y * grid.dx_m)), from: p.from, to: p.to });
+        areas.push({ ring: simplify(p.ring, sh.tolKm / km).map(([x, y]) => back(grid.x0 + x * grid.dx_m, grid.y0 + y * grid.dx_m)), from: p.from, to: p.to });
       }
     }
     if (areas.length) out.push({ id: lv.id, areas });
@@ -215,13 +219,13 @@ export function contourLevels(data, grid, levels, mask = null, shape = 'detailed
   return out;
 }
 
-/** A run's frames of a field through a span, coarsened 4 times (8 km) for timing areas: null
+/** A run's frames of a field through a span, coarsened 4 times (8 km; Europe's 10 km are kept) for timing areas: null
     with fewer than two frames, when there is nothing to tell apart. `whole`: the span's own map. The
     chance over a span is above that of any three hours of it, so the frames are raised, place by
     place, until the highest of them is the span's: an area's hours are then its likeliest ones. */
 export async function timingFrames(m, frames, name, mask = null, whole = null) {
   if (frames.length < 2) return null;
-  const { nx, ny } = m.grid, c = 4, w = Math.ceil(nx / c), h = Math.ceil(ny / c);
+  const { nx, ny } = m.grid, c = m.grid.dx_m >= 5000 ? 1 : 4, w = Math.ceil(nx / c), h = Math.ceil(ny / c);
   const data = await Promise.all(frames.map(async (f) => ({ t: f.t, data: coarsenMax(await (name === 'risk' ? riskField(m, f) : novaField(m, { lead: f.lead }, name)), nx, ny, c, w, h) })));
   if (whole) {
     const all = coarsenMax(whole, nx, ny, c, w, h);
@@ -232,7 +236,7 @@ export async function timingFrames(m, frames, name, mask = null, whole = null) {
   }
   const cm = mask ? coarsenMax(Float32Array.from(mask), nx, ny, c, w, h).map((x) => (x > 0 ? 1 : 0)) : null;
   const km = (m.grid.dx_m / 1000) * c;
-  return { frames: data, c, w, h, opts: { link: Math.max(1, Math.round(24 / km)), mask: cm, minCells: 2 } };
+  return { frames: data, c, w, h, opts: { link: Math.max(1, Math.round((24 * wideOf(m.grid)) / km)), mask: cm, minCells: 2 } };
 }
 
 /** The highest value of a field inside the mask (or anywhere). */

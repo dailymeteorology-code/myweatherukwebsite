@@ -5,7 +5,7 @@ import {
   Download, Eraser, Eye, EyeOff, Clock, Pen, MousePointer, Undo2, X, Zap,
   CloudLightning, AlertTriangle, ShieldAlert, MapPin,
   CloudRain, CloudDrizzle, CloudRainWind, Radar, Save, FolderOpen, Check, Loader2, Circle, RefreshCw,
-  Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2, Target,
+  Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2, Target, Wand2,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { toast } from 'sonner';
@@ -14,31 +14,43 @@ import { toast } from 'sonner';
 import { glass, GlassSheen, GlassBackdropContext, GraphicFooter } from '@/components/studio/graphicGlass';
 /* what the graphic is drawn from, shared with the outlooks the site makes by itself (graphics/OutlookGraphic) */
 import {
-  GRAPHIC_W, GRAPHIC_H, DRAW_VB, drawBox, mapBox, drawZoomOf, dayDiff, darkenColor, pointInPolygon, smoothPoints, pointsToPath,
+  GRAPHIC_W, GRAPHIC_H, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
   COND_SEVERE_ID, isSevereId, isCondSevereId, STORM_LEVELS as GRAPHIC_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
   STORM_HAZARDS as HAZARDS, STORM_BG_URL, HailIcon, FloodHouseIcon,
-  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea,
+  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea,
   waitForImages, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { base44 } from '@/api/base44Client';
 import { LEVEL_RANGE } from '@/components/tcm/riskConfig';
 import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
 import { RADAR_BANDS, UKRadarLayer } from '@/lib/ukRadar';
-import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, useCounties, resolveView, viewZoom, CountyLand, TownLabels } from '@/components/studio/studioGeo';
-import { GRANS, defaultTimeline, buildCells, cellLevels, markCells, shiftTimeline, savedTimeline, markedSpan, parseLocal, keyMs } from '@/components/studio/studioTimeline';
+import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, CountyLand, TownLabels } from '@/components/studio/studioGeo';
+import { EuropeLabels, EuropeLand, EuropeLines, loadEurope } from '@/components/studio/europeGeo';
+import { DrawLayer, EuropeStrikes, MAP_TOP, frameOfAreas, inShape, isEurope, landsUnder, moved, shapesOfRings, useGraphicMap } from '@/components/studio/graphicMap';
+import { GRANS, defaultTimeline, buildCells, cellLevels, markCells, marksFromStamps, shiftTimeline, savedTimeline, markedSpan, parseLocal, keyMs } from '@/components/studio/studioTimeline';
 import { StudioLayout, Section, Btn, Seg, Field, Swatches, SavedList, Popover } from '@/components/studio/StudioUI';
 import MapViewPicker from '@/components/studio/MapViewPicker';
-import ModelOverlay from '@/components/studio/ModelOverlay';
+import ModelOverlay, { EuropeOverlay } from '@/components/studio/ModelOverlay';
 import useHistory from '@/components/studio/useHistory';
 import NovaImportPanel from '@/components/studio/NovaImportPanel';
+import AutoOutlookPanel from '@/components/studio/AutoOutlookPanel';
 import { useStudioUser, saveStudioGraphic, listStudioGraphics, deleteStudioGraphic } from '@/components/studio/studioSaves';
 import { AreaTimingPanel, shadeColor, timedActive, shiftTiming, timingOrder, shadeByTiming, timingRings, isTimed } from '@/components/studio/areaTiming';
+import { RISKS } from '@/lib/stormRisk';
 
 /* the caption under the graphic; a graphic saved with the old wording takes the new one */
 const FOOTER_CAPTION = 'Risk of Lightning in a 15 mile radius';
 const OLD_FOOTER_CAPTION = 'Risk of Thunderstorms in a 15 mile radius';
+const AUTO_FOOTER_CAPTION = 'Risk of Lightning in a 25 mile radius';   // what the model's own levels speak of
 
 const RISK_BY_ID = Object.fromEntries(GRAPHIC_LEVELS.map(l => [l.id, l]));
+/* what the key says beside each level: its share of a chance, or its word. The model's levels are not steps of one chance (the upper
+   ones are for severe storms alone), so areas made from them take the words. */
+const WORD_OF = Object.fromEntries(RISKS.map((r) => [r.key, r.word]));
+const inWords = (l) => (WORD_OF[l.short] ? { ...l, range: WORD_OF[l.short] } : l);
+/* the automatic outlook's names (server/tcmOutlook.js) for the levels and hazards here */
+const LEVEL_OF_CODE = Object.fromEntries(GRAPHIC_LEVELS.map((l) => [l.short, l.id]));
+const HAZARD_OF = { rain: 'flood' };
 
 // --- Radar mode: rain-rate colour levels + radar hazards ---
 // The radar is the Met Office 1 km composite (lib/ukRadar: the same radar and palette as the
@@ -67,8 +79,6 @@ const ANNOTATION_SIZES = [
 ];
 const ANNOTATION_SIZE_PX = Object.fromEntries(ANNOTATION_SIZES.map(s => [s.id, s.px]));
 
-/* the map box on the graphic (graphics/outlookKit): 20 px from its top */
-const MAP_TOP = 20, DRAW_BOX = drawBox(MAP_TOP);
 /* The graphic's own base colour, used behind the export so a JPEG's opaque
    corners match the frame rather than going black. */
 const GRAPHIC_BG = '#06040f';
@@ -204,11 +214,15 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const [discussionEnabled, setDiscussionEnabled] = useState(false);
   const [discussionText, setDiscussionText] = useState('');
 
-  // --- Map view (studio/studioGeo): a preset id ('uk' = everything) or 'custom' with the
-  // chosen county ids, and whether the land outside it stays on the map in grey ---
+  // --- Map view (studio/graphicMap): a preset id ('uk' = everything) or 'custom' with the
+  // chosen county ids, and whether the land outside it stays on the map in grey; or a part of
+  // Europe ('eu…'), with its white countries and the frame it is seen in when it has its own ---
   const [outlookRegion, setOutlookRegion] = useState('uk');
   const [mapAreas, setMapAreas] = useState([]);
+  const [mapFrame, setMapFrame] = useState(null);
   const [mapContext, setMapContext] = useState(true);
+  const setMapView = ({ region, areas, frame = null }) => { setOutlookRegion(region); setMapAreas(areas); setMapFrame(frame); };
+  const [keyWords, setKeyWords] = useState(false);       // the key's levels in words, not per cents
 
   // --- On-map text annotations ---
   // Each: { id, x, y, text, color, size:'sm'|'md'|'lg', pill:bool, leader:bool, lx, ly }
@@ -235,16 +249,18 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const [timelineRangeMode, setTimelineRangeMode] = useState(false);
   const [rangeAnchor, setRangeAnchor] = useState(null); // first-clicked cell index, or null
 
-  // --- TCM NOVA import panel (studio/NovaImportPanel) ---
+  // --- TCM NOVA import panel (studio/NovaImportPanel), or the automatic outlook's (AutoOutlookPanel) ---
   const [showNovaPanel, setShowNovaPanel] = useState(false);
+  const [showAutoPanel, setShowAutoPanel] = useState(false);
 
   // --- Undo / redo (studio/useHistory): what the graphic is made of, a step per settled change ---
-  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapContext, confidence }),
-    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapContext, confidence]);
+  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, mapContext, confidence, keyWords, discussionEnabled, discussionText }),
+    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, mapContext, confidence, keyWords, discussionEnabled, discussionText]);
   const history = useHistory(docSnap, (d) => {
     setShapes(d.shapes); setAnnotations(d.annotations); setArrows(d.arrows); setTimeline(d.timeline);
     setHazards(d.hazards); setHazardPct(d.hazardPct); setValidDate(d.validDate); setOutlookRegion(d.outlookRegion);
-    setMapAreas(d.mapAreas); setMapContext(d.mapContext); setConfidence(d.confidence);
+    setMapAreas(d.mapAreas); setMapFrame(d.mapFrame); setMapContext(d.mapContext); setConfidence(d.confidence);
+    setKeyWords(d.keyWords); setDiscussionEnabled(d.discussionEnabled); setDiscussionText(d.discussionText);
   });
   /* the area picked with the Select tool (an index into shapes), the one under a chip, and a drag */
   const [selectedShape, setSelectedShape] = useState(null);
@@ -258,7 +274,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     drawOpacity, shapes, showShapes, showCities, graphicMode, showModel,
     lightningColor, lightningOutline, lightningOutlineColor, lightningWindow, windowMinutes,
     confidence, validUntil, discussionEnabled, discussionText,
-    outlookRegion, mapAreas, mapContext, annotations, arrows,
+    outlookRegion, mapAreas, mapFrame, mapContext, keyWords, annotations, arrows,
   });
 
   /* a name when none is typed: the outlook's days and when it was saved
@@ -347,7 +363,9 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     if (s.discussionText !== undefined) setDiscussionText(s.discussionText);
     setOutlookRegion(s.outlookRegion || 'uk');
     setMapAreas(Array.isArray(s.mapAreas) ? s.mapAreas : []);
+    setMapFrame(Array.isArray(s.mapFrame) && s.mapFrame.length === 4 ? s.mapFrame : null);
     setMapContext(s.mapContext !== false);
+    setKeyWords(!!s.keyWords);
     if (s.annotations !== undefined) setAnnotations(s.annotations);
     if (s.arrows !== undefined) setArrows(s.arrows);
     setShowLoadPanel(false);
@@ -361,12 +379,32 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const pickLevels = isRadar ? RADAR_LEVELS : GRAPHIC_LEVELS;
   const hazardList = isRadar ? RADAR_HAZARDS : HAZARDS;
 
+  // --- The map (studio/graphicMap) --------------------------------------------------------------
+  // The UK's zooms to the chosen counties, Europe's lies on the whole graphic; what is drawn, the
+  // pointer and the strikes all go through it, so everything stays on its ground at any zoom.
+  const map = useGraphicMap({ region: outlookRegion, areas: mapAreas, frame: mapFrame, ukOnly: isRadar });
+  const { counties, view, zoom: outlookZoom, box: viewBox } = map;       // box: what is on screen, for the radar and the model's rain
+  const mapRef = useRef(map);
+  mapRef.current = map;                                                    // for the handlers of a drag that is under way
+  /* the part of Europe the event drawn is in: its frame, and the countries under it in white */
+  const riskShapes = (list) => list.filter((s) => !isSevereId(s.riskLevel) && !isCondSevereId(s.riskLevel));
+  const fitFrame = async (list) => frameOfAreas(await loadEurope(), riskShapes(list), (id) => SEV[id] ?? 0);
+  const showFrame = async (frame, list) => {
+    const lands = landsUnder(await loadEurope(), frame, riskShapes(list));
+    setMapView(lands.length ? { region: 'eu:own', areas: lands, frame } : { region: 'eu', areas: [], frame });
+  };
+  const fitToAreas = async () => {
+    try { const f = await fitFrame(shapes); if (f) await showFrame(f, shapes); } catch { toast.error('The map of Europe could not be loaded.'); }
+  };
+  /* to Europe: straight to the event when one is drawn already */
+  const goToEurope = () => { setMapView({ region: 'eu', areas: [], frame: null }); fitToAreas(); };
+
   // --- Lightning overlay (hook) + timeline animation ------------------------
   const {
     showLightning, setShowLightning, strikes, loadingStrikes, lightningError,
     liveStatus, toggleLightning, refreshLightning, lightningStats, fmtHour, tzAbbr,
     stopLightning,
-  } = useStormLightning({ lightningWindow, setLightningWindow, windowMinutes, setWindowMinutes });
+  } = useStormLightning({ lightningWindow, setLightningWindow, windowMinutes, setWindowMinutes, region: map.europe ? 'europe' : 'uk', within: map.europe ? viewBox : null });
 
   // --- Timeline animation: hour-by-hour playback + WebM export ---
   const [isAnimating, setIsAnimating] = useState(false);
@@ -415,7 +453,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     return Math.max(0, Math.min(1, activeAt(i0) + (activeAt(i1) - activeAt(i0)) * ease)) * drawOpacity;
   };
 
-  const shapePaths = useMemo(() => shapes.map((s) => pointsToPath(s.points)), [shapes]);
+  const shapePaths = useMemo(() => shapes.map((s) => map.path(s)), [shapes, map]);
 
   const handleExportVideo = async () => {
     if (!graphicRef.current) return;
@@ -510,34 +548,13 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   // --- Vector drawing handlers (Photo-Outlook style) ---
   const mapWrapRef = useRef(null);
   const isPointerDown = useRef(false);
-  /* Holds the current outlookZoom for eventToNormPoint below, which needs it to
-     undo the region zoom when converting a pointer event to drawing space.
-     Declared here, ahead of that reader; outlookZoom itself is computed much
-     further down, so the ref starts empty and is refreshed on every render at
-     its definition. Empty is safe — the only reader runs from an event handler,
-     long after the first render has filled it, and guards for null anyway. */
-  const outlookZoomRef = useRef(null);
-
+  /* where on the map: in the map box's 0..1 space, which goes on past its edges. Anywhere on the
+     graphic counts, not only over the box, out to the graphic's edges. */
   const eventToNormPoint = (e) => {
-    const wrap = mapWrapRef.current;
-    if (!wrap) return null;
-    const rect = wrap.getBoundingClientRect();
+    const g = graphicRef.current?.getBoundingClientRect(), rect = mapWrapRef.current?.getBoundingClientRect() || g;
+    if (!g) return null;
     const src = e.touches?.[0] || e;
-    /* Anywhere on the graphic, not only over the map's box: the point is in the box's 0..1 space
-       and may lie outside it, out to the graphic's edges. */
-    const g = graphicRef.current?.getBoundingClientRect() || rect;
-    let x = (Math.max(g.left, Math.min(g.right, src.clientX)) - rect.left) / rect.width;
-    let y = (Math.max(g.top, Math.min(g.bottom, src.clientY)) - rect.top) / rect.height;
-    // When zoomed into a region the map layer is CSS-transformed (translate +
-    // scale about origin 0,0). The drawn shapes render INSIDE that zoomed layer,
-    // so we must invert the zoom here or the shape lands double-transformed.
-    // Inverse of  visible = 0.5 + (norm - centre)*k  ⇒  norm = centre + (visible-0.5)/k.
-    const z = outlookZoomRef.current;
-    if (z && z.zoomed) {
-      x = z.cx + (x - 0.5) / z.k;
-      y = z.cy + (y - 0.5) / z.k;
-    }
-    return [x, y];
+    return mapRef.current.from(Math.max(g.left, Math.min(g.right, src.clientX)), Math.max(g.top, Math.min(g.bottom, src.clientY)), g, rect);
   };
 
   // Whether the map surface should currently capture pointer drawing. Text-drop
@@ -549,7 +566,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     for (let i = shapes.length - 1; i >= 0; i--) {
       const sh = shapes[i];
       if (plainOnly && (isSevereId(sh.riskLevel) || isCondSevereId(sh.riskLevel))) continue;
-      if (pointInPolygon(pt, smoothPoints(sh.points))) return i;
+      if (inShape(pt, sh, true)) return i;
     }
     return -1;
   };
@@ -592,7 +609,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
       setAnnotations(prev => [...prev, {
         id, x: pt[0], y: pt[1], text,
         color: annColor, size: annSize, pill: annPill,
-        leader: annLeader, lx: pt[0], ly: Math.min(1, pt[1] + 0.10),
+        leader: annLeader, lx: pt[0], ly: map.europe ? pt[1] + 0.07 * map.unit : Math.min(1, pt[1] + 0.10),
       }]);
       setEditingAnnId(id);
       return;
@@ -621,7 +638,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
       const { idx, last } = dragRef.current;
       const dx = pt[0] - last[0], dy = pt[1] - last[1];
       dragRef.current.last = pt;
-      setShapes((prev) => prev.map((sh, j) => (j === idx ? { ...sh, points: sh.points.map(([x, y]) => [x + dx, y + dy]) } : sh)));
+      setShapes((prev) => prev.map((sh, j) => (j === idx ? moved(sh, dx, dy) : sh)));
       return;
     }
     if (mapTool === 'arrow') {
@@ -642,7 +659,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     if (mapTool === 'select') { dragRef.current = null; return; }
     if (mapTool === 'arrow') {
       setArrowDraft(d => {
-        if (d && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 0.03) {
+        if (d && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 0.03 * map.unit) {
           setArrows(prev => [...prev, { id: `ar-${Date.now()}`, ...d, color: arrowColor }]);
         }
         return null;
@@ -651,7 +668,8 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     }
     if (mapTool !== 'draw' || !drawMode) { setCurrentPath([]); return; }
     if (currentPath.length > 2) {
-      setShapes(prev => [...prev, { riskLevel: activeRisk, points: currentPath }]);
+      const made = map.drawn(currentPath);
+      if (made.points.length > 2) setShapes(prev => [...prev, { riskLevel: activeRisk, ...made }]);
     }
     setCurrentPath([]);
   };
@@ -681,7 +699,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   };
   const duplicateSelected = () => {
     if (sel == null) return;
-    setShapes((prev) => [...prev, { ...prev[sel], points: prev[sel].points.map(([x, y]) => [x + 0.02, y + 0.02]) }]);
+    setShapes((prev) => [...prev, moved(prev[sel], 0.02 * map.unit, 0.02 * map.unit)]);
     setSelectedShape(shapes.length);
   };
   /* "Pick on the timeline" for the selected area (studio/areaTiming): the next stamp clicked is
@@ -712,11 +730,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   }, [selectedShape]);
 
   // --- TCM NOVA -----------------------------------------------------------------
-  // The newest Main Run, imported by studio/NovaImportPanel: risk areas (lat/lon rings into the
-  // drawing space), a timeline already moved to the imported day, and hazard chances (%) by
-  // hazard id. A hazard NOVA gives 10% or more is ticked as well. Areas split by time come with
-  // their hours, and get outline shades from white (first) to grey (last).
-  const applyNova = ({ mode, day, day2, areas, timeline: tl, hazards: hz }) => {
+  // A run, imported by studio/NovaImportPanel: risk areas (lat/lon rings into the drawing space), a
+  // timeline already moved to the imported day, and hazard chances (%) by hazard id. A hazard NOVA
+  // gives 10% or more is ticked as well. Areas split by time come with their hours, and get outline
+  // shades from white (first) to grey (last). `words`: the areas are NOVA's risk levels, which the
+  // key names in words. On a map of Europe: `frame`, the part of it the event is in.
+  const applyNova = ({ mode, day, day2, areas, timeline: tl, hazards: hz, words, frame }) => {
     const n = day && day !== validDate ? dayDiff(validDate, day) : 0;
     if (n) {
       setValidDate(day);
@@ -725,8 +744,10 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     if (day2 !== undefined) setValidDate2(day2);   // chosen dates and times: the outlook's days are theirs
     if (tl) setTimeline(tl);
     if (areas) {
-      const mapped = areas.map(({ riskLevel, ring, from, to }) => ({ riskLevel, points: ring.map(([lat, lon]) => latLonToBox(lat, lon)), ...(from ? { from, to } : {}) }))
+      const mapped = areas.map(({ riskLevel, ring, from, to }) => ({ riskLevel, points: ring.map(([lat, lon]) => latLonToBox(lat, lon)), ...(map.europe ? { fine: true } : {}), ...(from ? { from, to } : {}) }))
         .filter((s) => s.points.length >= 3);
+      if (words != null) setKeyWords(words);
+      if (frame) showFrame(frame, mapped).catch(() => setMapView({ region: 'eu', areas: [], frame }));
       setShapes((prev) => {
         const next = mode === 'append' ? [...prev.map((s) => shiftTiming(s, n)), ...mapped] : mapped;
         return Math.max(0, ...timingOrder(mapped)) > 1 ? shadeByTiming(next) : next;
@@ -740,6 +761,24 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
       });
       setHazards((h) => [...new Set([...h, ...Object.entries(hz).filter(([, v]) => v >= 10).map(([id]) => id)])]);
     }
+  };
+  /* the outlook the site made by itself for a day (AutoOutlookPanel; server/tcmOutlook.js `doc`), as the start of one by hand */
+  const applyAuto = (doc) => {
+    const next = new Date(`${doc.date}T12:00:00`);
+    next.setDate(next.getDate() + 1);
+    const tl = { v: 2, from: `${doc.date}T00:00`, to: `${next.toLocaleDateString('en-CA')}T00:00`, gran: '3h', risk: {}, over: {} };
+    setTimeline({ ...tl, risk: marksFromStamps(buildCells(tl), (doc.stamps || []).map((s) => LEVEL_OF_CODE[s.level] || null), SEV) });
+    setValidDate(doc.date); setValidDate2('');
+    setShapes((doc.areas || []).flatMap((a) => shapesOfRings(a.rings).map((s) => ({ riskLevel: LEVEL_OF_CODE[a.level], ...s }))).filter((s) => s.riskLevel));
+    setSelectedShape(null); setAnnotations([]); setArrows([]);
+    const hz = (doc.hazards || []).map((h) => [HAZARD_OF[h.id] || h.id, h.pct]);
+    setHazards(hz.map(([id]) => id)); setHazardPct(Object.fromEntries(hz));
+    setConfidence(doc.confidence || null);
+    setDiscussionText(doc.text || ''); setDiscussionEnabled(!!doc.text);
+    setKeyWords(true);
+    setFooterText((t) => (t === FOOTER_CAPTION ? AUTO_FOOTER_CAPTION : t));
+    setMapView(doc.view ? { region: 'eu:own', areas: doc.view.lands || [], frame: doc.view.box } : { region: 'uk', areas: [] });
+    toast.success(`The automatic outlook for ${new Date(`${doc.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} is on the graphic: change anything you like.`);
   };
   /* moving the outlook day carries the timeline window (and its marks) with it */
   const changeDay = (d) => {
@@ -864,20 +903,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
 
   const visibleHazards = hazardList.filter(h => hazards.includes(h.id));
   const activeMeta = LEVEL_LOOKUP[activeRisk] || levels[0];
-
-  // --- Map view + zoom (studio/studioGeo) ----------------------------------------
-  // The view is a set of counties; anything but the whole map zooms to fit them. The same
-  // transform is applied to the map AND to the drawn areas, towns and labels so everything stays
-  // registered, and eventToNormPoint inverts it so drawing works at any zoom.
-  const counties = useCounties();
-  const view = useMemo(() => resolveView(counties, outlookRegion, mapAreas), [counties, outlookRegion, mapAreas]);
-  const regional = !!view && !view.whole;
-  const outlookZoom = useMemo(() => viewZoom(view, { bottomInset: regional ? 36 : 0 }), [view, regional]);
-  outlookZoomRef.current = outlookZoom;   // ref declared above eventToNormPoint
-  /* the same zoom, for the graphic-wide drawing layers (in DRAW_VB's units) */
-  const drawZoom = drawZoomOf(outlookZoom);
-  /* the lon/lat box on screen, for the radar and the UKV layer */
-  const viewBox = regional ? view.box : null;
+  const words = keyWords && !isRadar, said = (l) => (words ? inWords(l) : l).range;       // what the key says beside a level
 
   /* How well the areas caught the lightning, for the card under the Lightning one. Of the strikes on
      the map (in a regional view, that region's), the share inside a risk area, at that area's own
@@ -909,7 +935,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
       areas.forEach((s, i) => {
         const b = boxes[i];
         if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) return;
-        if (timedActive(s, st.t, 3600e3) === false || !pointInPolygon(p, s.points)) return;
+        if (timedActive(s, st.t, 3600e3) === false || !inShape(p, s)) return;
         hit = true;
         seen[i] = true;
       });
@@ -988,40 +1014,35 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
 
-  /* Dependency keys for the header measurement below. Extracted rather than
-     written inline: an expression in a dependency array cannot be checked
-     statically, so the exhaustive-deps rule can no longer tell whether the
-     effect actually tracks what it reads. Naming them restores that. */
-  const visibleHazardKey = visibleHazards.map(h => h.id).join(',');
-  const hazardPctKey = JSON.stringify(hazardPct);
-
   // Measure the header's natural height and scale it down to fit the space
   // above the footer. The scaler div keeps a fixed layout width (transform only
   // affects paint, not layout), so scrollHeight is a stable natural-height
-  // measure independent of the applied scale — no feedback loop.
+  // measure independent of the applied scale — no feedback loop. Whatever makes
+  // the cards taller (words, a card that comes with the strikes) is seen.
   useLayoutEffect(() => {
     const el = headerScaleRef.current;
-    if (!el) return;
-    const natural = el.scrollHeight;
-    const next = natural > HEADER_AVAIL_H ? Math.max(0.62, HEADER_AVAIL_H / natural) : 1;
-    setHeaderScale(prev => (Math.abs(next - prev) > 0.005 ? next : prev));
-  }, [
-    HEADER_AVAIL_H, isRadar, showLightning,
-    discussionEnabled, discussionText, overnightEnabled, overnightLabel,
-    timelineStamps, stampRisks, stampOverlays,
-    confidence, timelineValid, outlookTitle, isExtended, validDate2,
-    visibleHazardKey, hazardPctKey,
-  ]);
+    if (!el) return undefined;
+    const measure = () => {
+      const natural = el.scrollHeight;
+      const next = natural > HEADER_AVAIL_H ? Math.max(0.62, HEADER_AVAIL_H / natural) : 1;
+      setHeaderScale(prev => (Math.abs(next - prev) > 0.005 ? next : prev));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [HEADER_AVAIL_H]);
 
   /* ── the controls: titled glass sections beside the graphic (studio/StudioUI) ───────────── */
   const lightningPanel = showLightning && (
     <div className="sg-panel">
       <div className="sg-row">
-        <span className="sg-status" style={{ '--c': liveStatus === 'connected' ? '#4ade80' : liveStatus === 'unavailable' ? '#f87171' : '#facc15' }} title="Met Office lightning, checked every minute">
+        <span className="sg-status" style={{ '--c': liveStatus === 'connected' ? '#4ade80' : liveStatus === 'unavailable' ? '#f87171' : '#facc15' }} title={map.europe ? 'The lightning record: Blitzortung, and the Met Office over the UK and Ireland, checked every minute' : 'Met Office lightning, checked every minute'}>
           <i />{liveStatus === 'connected' ? 'Live feed' : liveStatus === 'unavailable' ? 'Live feed off' : 'Connecting…'}
         </span>
         <Btn sm icon={RefreshCw} disabled={loadingStrikes} onClick={refreshLightning} title="Re-pull today's strikes and merge any new ones">Refresh</Btn>
-        <span className="sg-note"><b>{lightningStats.count.toLocaleString()}</b> UK &amp; Ireland strikes {lightningWindow ? 'in the window' : 'today'}
+        <span className="sg-note"><b>{lightningStats.count.toLocaleString()}</b> {map.europe ? 'strikes in this view' : 'UK & Ireland strikes'} {lightningWindow ? 'in the window' : 'today'}
           {lightningStats.count > 0 && lightningStats.peakHour != null ? <> · peak <b>{fmtHour(lightningStats.peakHour)}–{fmtHour((lightningStats.peakHour + 1) % 24)} {lightningStats.peakZone}</b></> : ''}</span>
       </div>
       {lightningError && <p className="sg-note" style={{ color: 'var(--sg-amber)' }}>{lightningError}</p>}
@@ -1108,12 +1129,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
         </div>
       </Section>
 
-      <Section id="storm-map" icon={MapIcon} color="#38bdf8" title="Map" sub={view?.label || 'UK & Ireland'}>
-        <MapViewPicker region={outlookRegion} areas={mapAreas} context={mapContext}
-          onChange={({ region, areas }) => { setOutlookRegion(region); setMapAreas(areas); }} onContext={setMapContext} />
+      <Section id="storm-map" icon={MapIcon} color="#38bdf8" title="Map" sub={map.label}>
+        <MapViewPicker map={isRadar ? null : map} onEurope={goToEurope} europe={{ frame: mapFrame, onFit: riskShapes(shapes).length ? fitToAreas : null }}
+          region={isRadar && isEurope(outlookRegion) ? 'uk' : outlookRegion} areas={mapAreas} context={mapContext} onChange={setMapView} onContext={setMapContext} />
         <div className="sg-row">
           <Btn on={showCities} icon={MapPin} onClick={() => setShowCities((v) => !v)}>Towns</Btn>
-          {!isRadar && !basic && <Btn on={showModel} icon={CloudRain} onClick={() => setShowModel((v) => !v)}>UKV rain</Btn>}
+          {!isRadar && !basic && <Btn on={showModel} icon={CloudRain} onClick={() => setShowModel((v) => !v)}>{map.europe ? 'ICON-EU rain' : 'UKV rain'}</Btn>}
           {!isRadar && !basic && <Btn on={showLightning} color={lightningColor === '#ffffff' ? '#facc15' : lightningColor} icon={loadingStrikes ? Loader2 : Zap} onClick={toggleLightning}>{loadingStrikes ? 'Loading strikes…' : 'Lightning'}</Btn>}
         </div>
         {showModel && !isRadar && (
@@ -1126,7 +1147,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               </select>
             </div>
             {modelStatus && <span className="sg-status" style={{ '--c': modelStatus.state === 'ok' ? '#4ade80' : modelStatus.state === 'error' || modelStatus.state === 'none' ? '#f87171' : '#facc15' }}><i />{modelStatus.text}</span>}
-            <p className="sg-note">Met Office UKV 2 km rain rate from the AWS open data, in the radar key's colours. It follows the timeline while it plays.</p>
+            <p className="sg-note">{map.europe ? 'DWD ICON-EU rain rate (7 km) from the German weather service’s open data' : 'Met Office UKV 2 km rain rate from the AWS open data'}, in the radar key's colours. It follows the timeline while it plays.</p>
           </div>
         )}
         {!isRadar && lightningPanel}
@@ -1139,10 +1160,14 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
             <div className="sg-row">
               {pickLevels.map((r) => (
                 <button key={r.id} type="button" className="sg-level" aria-pressed={activeRisk === r.id} style={{ '--c': r.id === COND_SEVERE_ID ? '#94a3b8' : r.color }} onClick={() => setActiveRisk(r.id)}>
-                  <i />{r.short}<small>{r.range}</small>
+                  <i />{r.short}<small>{said(r)}</small>
                 </button>
               ))}
             </div>
+          </div>
+          <div className="sg-row" style={{ justifyContent: 'space-between' }}>
+            <span className="sg-note">Beside each level the key says</span>
+            <Seg value={words ? 'words' : 'pct'} onChange={(v) => setKeyWords(v === 'words')} options={[['pct', 'Per cents'], ['words', 'Words']]} />
           </div>
           <div>
             <span className="sg-label">On the map</span>
@@ -1248,9 +1273,15 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               })}
             </div>
           )}
-          {!basic && <Btn on={showNovaPanel} color="#818cf8" icon={DownloadCloud} onClick={() => setShowNovaPanel((v) => !v)}>Import from TCM NOVA</Btn>}
+          {!basic && (
+            <div className="sg-row">
+              <Btn on={showNovaPanel} color="#818cf8" icon={DownloadCloud} onClick={() => { setShowNovaPanel((v) => !v); setShowAutoPanel(false); }}>Import from TCM NOVA</Btn>
+              <Btn on={showAutoPanel} color="#38bdf8" icon={Wand2} onClick={() => { setShowAutoPanel((v) => !v); setShowNovaPanel(false); }}>Start from the automatic outlook</Btn>
+            </div>
+          )}
+          {showAutoPanel && !basic && <AutoOutlookPanel europe={map.europe} onStart={applyAuto} />}
           {showNovaPanel && !basic && (
-            <NovaImportPanel view={view} timeline={timeline} validDate={validDate} hazardFields={NOVA_HAZARD_FIELDS} onImport={applyNova}
+            <NovaImportPanel key={map.europe ? 'europe' : 'uk'} view={view} europe={map.europe ? { box: map.box, fit: fitFrame } : null} timeline={timeline} validDate={validDate} hazardFields={NOVA_HAZARD_FIELDS} onImport={applyNova}
               levels={GRAPHIC_LEVELS.filter((l) => !isSevereId(l.id) && !isCondSevereId(l.id)).map((l) => ({ id: l.id, short: l.short, keyMin: (LEVEL_RANGE[l.id]?.[0] ?? 0) / 100 }))} />
           )}
         </Section>
@@ -1301,7 +1332,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                   {h.label}
                 </Btn>
                 {on && !isRadar && (
-                  <input type="number" className="sg-input" min={0} max={100} step={5} placeholder="%" value={hazardPct[h.id] ?? ''} title={`${h.label}: chance (%), optional`}
+                  <input type="number" className="sg-input" min={0} max={100} step={5} placeholder={typeof hazardPct[h.id] === 'string' ? hazardPct[h.id] : '%'} value={typeof hazardPct[h.id] === 'string' ? '' : hazardPct[h.id] ?? ''} title={`${h.label}: chance (%), optional`}
                     style={{ width: 56, minHeight: 28, padding: '3px 6px', borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 0 }}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -1359,7 +1390,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           <Btn sm on={penOn} color="#a78bfa" icon={penOn ? Pen : MousePointer} onClick={() => { if (mapTool !== 'draw') { setMapTool('draw'); setDrawMode(true); } else setDrawMode((d) => !d); }}>{penOn ? 'Drawing' : 'Draw'}</Btn>
           <span className="sg-row" style={{ gap: 3 }}>
             {pickLevels.filter((l) => !isCondSevereId(l.id)).map((r) => (
-              <button key={r.id} type="button" title={sel != null ? `Make the selected area ${r.short}` : `${r.short} · ${r.range}`} aria-pressed={activeRisk === r.id}
+              <button key={r.id} type="button" title={sel != null ? `Make the selected area ${r.short}` : `${r.short} · ${said(r)}`} aria-pressed={activeRisk === r.id}
                 onClick={() => { setActiveRisk(r.id); if (sel != null) patchSelected({ riskLevel: r.id, ...(layerOf(r.id) === 'over' ? { cond: false } : {}) }); }}
                 style={{ width: 22, height: 22, borderRadius: 7, cursor: 'pointer', padding: 0, background: isSevereId(r.id) ? 'repeating-linear-gradient(45deg, #312e81 0 3px, transparent 3px 6px)' : r.color,
                   border: activeRisk === r.id ? '2px solid var(--sg-text)' : '2px solid transparent', boxShadow: '0 0 0 1px rgba(0,0,0,0.25)' }} />
@@ -1467,7 +1498,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                     : showLightning ? 'Outlook Lightning Verification'
                     : <>{isExtended ? 'Extended ' : ''}<Zap style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} fill="#ffffff" /> Thunderstorm Outlook</>}</GraphicTitle>
 
-                  {!isRadar && <DayChips from={validDate} to={validDate2 || null} extended={isExtended ? leadDays : null} />}
+                  {!isRadar && <DayChips from={validDate} to={validDate2 || null} extended={isExtended ? leadDays : null}>{map.europe && <EuropeChips />}</DayChips>}
 
                   {isRadar && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
@@ -1524,12 +1555,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               </div>
             )}
 
-            <KeyCard levels={levels} title={isRadar ? 'Rain Rate' : 'Risk Key'} radar={isRadar} confidence={confidence} mode={glassMode}
+            <KeyCard levels={words ? levels.map(inWords) : levels} words={words} title={isRadar ? 'Rain Rate' : 'Risk Key'} radar={isRadar} confidence={confidence} mode={glassMode}
               note={isRadar ? 'Source: Met Office radar & lightning' : usesSevere ? 'SVRE = Severe Tstorm risk · COND = conditional' : null} />
 
             {/* Hazards card — hidden while the lightning overlay is active, since
                 lightning mode is a verification view, not a hazard forecast. */}
-            {!showLightning && visibleHazards.length > 0 && <HazardsCard hazards={visibleHazards} pct={hazardPct} title={isRadar ? 'Conditions' : 'Hazards'} mode={glassMode} />}
+            {!showLightning && visibleHazards.length > 0 && <HazardsCard hazards={visibleHazards} pct={hazardPct} title={isRadar ? 'Conditions' : 'Hazards'} width={map.europe ? 170 : undefined} mode={glassMode} />}
 
             {/* Lightning verification stats card — shown on the graphic itself
                 (and in exports) only while the lightning overlay is active.
@@ -1602,7 +1633,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                 matches the other cards so it clears the centred map, and the
                 body is line-clamped so a long discussion can't run under the
                 footer or off the bottom of the graphic. */}
-            {!isRadar && discussionEnabled && discussionText.trim() && <DiscussionCard text={discussionText.trim()} mode={glassMode} />}
+            {!isRadar && discussionEnabled && discussionText.trim() && <DiscussionCard text={discussionText.trim()} {...(map.europe ? { width: 170, size: 9.6, lines: 15 } : {})} mode={glassMode} />}
           </div>
           </div>{/* /header auto-fit scaler */}
           </div>{/* /header bottom-anchored wrapper */}
@@ -1611,10 +1642,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               The map sits in its box; what is drawn can go anywhere on the graphic. The box's two map
               layers (the ground, then rain, cities and lightning) clip to it as before. The drawings
               between and above them keep the box's 0..1 coordinates, so they stay registered with the
-              map, but are drawn on layers that reach far past the box on every side (DRAW_BOX /
-              DRAW_VB): an area can run out over the sea, under the cards or into the corners. The
-              pointer is taken on the whole graphic (its root's handlers), not only over the box. */}
-          <div ref={mapWrapRef} style={mapBox(MAP_TOP)}>
+              map, but are drawn on layers that reach far past the box on every side (studio/graphicMap
+              DrawLayer): an area can run out over the sea, under the cards or into the corners. The
+              pointer is taken on the whole graphic (its root's handlers), not only over the box.
+              Europe's land is the whole graphic itself, faded out under the cards. */}
+          {map.europe && <EuropeLand data={map.data} zoom={outlookZoom} marked={map.marked} context={mapContext} />}
+          {!map.europe && <div ref={mapWrapRef} style={mapBox(MAP_TOP)}>
            <div style={{
              position: 'absolute', inset: 0,
              transform: outlookZoom.transform, transformOrigin: '0 0',
@@ -1624,29 +1657,32 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
             {isRadar && <UKRadarLayer opacity={0.88} projectPt={projectPt} viewW={VIEW_W} viewH={VIEW_H} bbox={viewBox ? { lonMin: viewBox.lonMin - 0.6, lonMax: viewBox.lonMax + 0.6, latMin: viewBox.latMin - 0.4, latMax: viewBox.latMax + 0.4 } : MAP_BBOX} />}
             {isRadar && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2, backgroundImage: 'repeating-linear-gradient(0deg, rgba(0,0,0,0.07) 0px, rgba(0,0,0,0.07) 1px, transparent 1px, transparent 3px)' }} />}
            </div>
-          </div>
+          </div>}
           {showShapes && (
-              <svg viewBox={DRAW_VB} preserveAspectRatio="none"
-                style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
-                <g transform={drawZoom}>
-                <defs><SevereHatch /></defs>
-                {shapes.map((s, i) => <RiskArea key={i} level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} />)}
+              <DrawLayer map={map} faded>
+                <defs><SevereHatch s={map.s} /></defs>
+                {shapes.map((s, i) => <RiskArea key={i} level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} s={map.s} holes={!!s.holes} />)}
                 {/* the selected area (dashed white) and the one under a chip (dotted), never exported */}
                 {!exportMode && [[hoverShape, false], [sel, true]].map(([idx, main]) => (idx != null && shapes[idx] && (main || idx !== sel) ? (
-                  <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={main ? 4.5 : 3}
-                    strokeDasharray={main ? '11 7' : '3 6'} strokeLinejoin="round" strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 3px rgba(0,0,0,0.9))' }} />
+                  <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={(main ? 4.5 : 3) * map.s}
+                    strokeDasharray={main ? dashes(11, 7, map.s) : dashes(3, 6, map.s)} strokeLinejoin="round" strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 3px rgba(0,0,0,0.9))' }} />
                 ) : null))}
                 {currentPath.length > 1 && (
-                  <path d={pointsToPath(currentPath)}
+                  <path d={map.draft(currentPath)}
                     fill={activeMeta.fill} stroke={activeMeta.border}
-                    strokeWidth={3} strokeDasharray="6 4"
+                    strokeWidth={3 * map.s} strokeDasharray={dashes(6, 4, map.s)}
                     strokeLinejoin="round" strokeLinecap="round" opacity={0.85}
                   />
                 )}
-              </g>
-              </svg>
+              </DrawLayer>
             )}
-          <div style={{ ...mapBox(MAP_TOP), pointerEvents: 'none' }}>
+          {map.europe ? (
+            <>
+              <EuropeOverlay map={map} enabled={showModel && !isRadar} field={MODEL_FIELD} timeMs={overlayTime} onStatus={setModelStatus} />
+              {showLightning && strikes && <EuropeStrikes map={map} strikes={strikes} color={lightningColor} outline={lightningOutline} outlineColor={lightningOutlineColor} />}
+              {showLightning && <EuropeLines data={map.data} zoom={outlookZoom} marked={map.marked} />}
+            </>
+          ) : <div style={{ ...mapBox(MAP_TOP), pointerEvents: 'none' }}>
            <div style={{
              position: 'absolute', inset: 0,
              transform: outlookZoom.transform, transformOrigin: '0 0',
@@ -1658,20 +1694,18 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
             {/* County outlines drawn ON TOP of the lightning dots so the borders stay visible over the strike overlay. */}
             {showLightning && <CountyLand data={counties} view={view} k={outlookZoom.k} linesOnly zIndex={5.5} />}
            </div>
-          </div>
+          </div>}
           {/* the outlines again over the strikes, exactly as they are drawn without them */}
           {showShapes && showLightning && shapes.length > 0 && (
-              <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
-                <g transform={drawZoom}>
-                {shapes.map((s, i) => <RiskArea key={i} lines level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} />)}
-              </g>
-              </svg>
+              <DrawLayer map={map} faded over>
+                {shapes.map((s, i) => <RiskArea key={i} lines level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} s={map.s} />)}
+              </DrawLayer>
             )}
+          {/* Europe's names stay over the coasts, the strikes and the outlines */}
+          {map.europe && showCities && <EuropeLabels data={map.data} zoom={outlookZoom} marked={map.marked} />}
           {/* -- STORM-MOTION ARROWS -- */}
             {(arrows.length > 0 || arrowDraft) && (
-              <svg viewBox={DRAW_VB} preserveAspectRatio="none"
-                style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
-                <g transform={drawZoom}>
+              <DrawLayer map={map} over>
                 <defs>
                   {[...arrows, ...(arrowDraft ? [{ id: 'draft', color: arrowColor }] : [])].map(a => (
                     <marker key={`mk-${a.id}`} id={`arrowhead-${a.id}`} markerWidth="9" markerHeight="9"
@@ -1681,7 +1715,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                   ))}
                 </defs>
                 {arrows.map(a => {
-                  const x1 = a.x1 * 1000, y1 = a.y1 * 1000, x2 = a.x2 * 1000, y2 = a.y2 * 1000;
+                  const [x1, y1] = map.at([a.x1, a.y1]), [x2, y2] = map.at([a.x2, a.y2]);
                   // gentle curve: control point offset perpendicular to the line
                   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
                   const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
@@ -1689,46 +1723,47 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                   const d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
                   return (
                     <g key={a.id}>
-                      <path d={d} fill="none" stroke="rgba(0,0,0,0.5)" strokeWidth={9} strokeLinecap="round" />
-                      <path d={d} fill="none" stroke={a.color} strokeWidth={5} strokeLinecap="round"
+                      <path d={d} fill="none" stroke="rgba(0,0,0,0.5)" strokeWidth={9 * map.s} strokeLinecap="round" />
+                      <path d={d} fill="none" stroke={a.color} strokeWidth={5 * map.s} strokeLinecap="round"
                         markerEnd={`url(#arrowhead-${a.id})`} />
                     </g>
                   );
                 })}
                 {arrowDraft && (() => {
-                  const { x1, y1, x2, y2 } = arrowDraft;
-                  const d = `M ${x1 * 1000} ${y1 * 1000} L ${x2 * 1000} ${y2 * 1000}`;
-                  return <path d={d} fill="none" stroke={arrowColor} strokeWidth={5} strokeLinecap="round"
-                    strokeDasharray="10 8" opacity={0.85} markerEnd="url(#arrowhead-draft)" />;
+                  const [x1, y1] = map.at([arrowDraft.x1, arrowDraft.y1]), [x2, y2] = map.at([arrowDraft.x2, arrowDraft.y2]);
+                  const d = `M ${x1} ${y1} L ${x2} ${y2}`;
+                  return <path d={d} fill="none" stroke={arrowColor} strokeWidth={5 * map.s} strokeLinecap="round"
+                    strokeDasharray={dashes(10, 8, map.s)} opacity={0.85} markerEnd="url(#arrowhead-draft)" />;
                 })()}
-              </g>
-              </svg>
+              </DrawLayer>
             )}
 
           {/* -- ON-MAP TEXT ANNOTATIONS -- leader lines on a drawing layer, labels over the box */}
           {annotations.some(a => a.leader) && (
-            <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
-              <g transform={drawZoom}>
-                {annotations.filter(a => a.leader).map(a => (
+            <DrawLayer map={map} over>
+                {annotations.filter(a => a.leader).map(a => {
+                  const [x, y] = map.at([a.x, a.y]), [lx, ly] = map.at([a.lx, a.ly]);
+                  return (
                       <g key={`ld-${a.id}`}>
-                        <line x1={a.x * 1000} y1={a.y * 1000} x2={a.lx * 1000} y2={a.ly * 1000}
-                          stroke="rgba(0,0,0,0.55)" strokeWidth={4} strokeLinecap="round" />
-                        <line x1={a.x * 1000} y1={a.y * 1000} x2={a.lx * 1000} y2={a.ly * 1000}
-                          stroke={a.color} strokeWidth={2} strokeLinecap="round" />
-                        <circle cx={a.lx * 1000} cy={a.ly * 1000} r={5} fill={a.color} stroke="rgba(0,0,0,0.5)" strokeWidth={1.5} />
+                        <line x1={x} y1={y} x2={lx} y2={ly}
+                          stroke="rgba(0,0,0,0.55)" strokeWidth={4 * map.s} strokeLinecap="round" />
+                        <line x1={x} y1={y} x2={lx} y2={ly}
+                          stroke={a.color} strokeWidth={2 * map.s} strokeLinecap="round" />
+                        <circle cx={lx} cy={ly} r={5 * map.s} fill={a.color} stroke="rgba(0,0,0,0.5)" strokeWidth={1.5 * map.s} />
                       </g>
-                    ))}
-              </g>
-            </svg>
+                  );
+                })}
+            </DrawLayer>
           )}
           {annotations.length > 0 && (
-            <div style={{ position: 'absolute', top: 20, left: '50%', marginLeft: -130, width: 450, height: 666, zIndex: 3, pointerEvents: 'none' }}>
+            /* the UK's labels grow with the map's zoom; Europe's are as large on every part of it */
+            <div style={map.europe ? { position: 'absolute', inset: 0, zIndex: 4, pointerEvents: 'none' } : { position: 'absolute', top: 20, left: '50%', marginLeft: -130, width: 450, height: 666, zIndex: 3, pointerEvents: 'none' }}>
            <div style={{
              position: 'absolute', inset: 0,
-             transform: outlookZoom.transform, transformOrigin: '0 0',
-             transition: 'transform 0.25s ease',
+             ...(map.europe ? {} : { transform: outlookZoom.transform, transformOrigin: '0 0', transition: 'transform 0.25s ease' }),
            }}>
                 {annotations.map(a => {
+                  const at = map.europe ? map.at([a.x, a.y]) : [`${a.x * 100}%`, `${a.y * 100}%`];
                   const px = ANNOTATION_SIZE_PX[a.size] || 17;
                   const dark = a.color === '#111827' || a.color === '#ffffff';
                   return (
@@ -1744,7 +1779,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                         window.addEventListener('mouseup', onUp);
                       }}
                       style={{
-                        position: 'absolute', left: `${a.x * 100}%`, top: `${a.y * 100}%`,
+                        position: 'absolute', left: at[0], top: at[1], ...(map.europe ? { width: 'max-content' } : {}),
                         transform: 'translate(-50%, -50%)',
                         pointerEvents: exportMode ? 'none' : 'auto',
                         cursor: exportMode ? 'default' : 'move',
@@ -1775,7 +1810,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           {/* -- FOOTER: the logo in the bottom-left corner, a glass card in the bottom-right -- */}
           <GraphicFooter logoUrl={siteLogoUrl} FallbackIcon={CloudLightning} handle={handle} version={basic ? null : version} madeWith={basic} radar={isRadar}
             caption={footerText} forecastLabel={forecastLabel} update={forecastType === 'update'} validDate={validDate} validUntil={validUntil}
-            tzAbbr={tzAbbr} regionLabel={view?.label || 'UK & Ireland'} />
+            tzAbbr={tzAbbr} regionLabel={map.label} notice={map.europe ? EUROPE_NOTICE : undefined} />
         </div>
         </GlassBackdropContext.Provider>
       </div>
