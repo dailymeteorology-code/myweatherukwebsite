@@ -18,6 +18,9 @@
 
    Any of a model's runs can be picked (runList.jsx). The day, the hour and the map on show stay as they are when the run, the
    area or the model is changed, where the other one has them.
+
+   TCM NOVA is made again every hour, for every half hour of the next twelve and every hour after them (24 Dec 2026): the slider's
+   own rail has the colour of the risk at each time of the day, and a step for each.
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -43,9 +46,10 @@ import { SPANS, strikeWords } from '@/lib/stormStrikes';
 import { useStormStrikes, useStrikeLayer } from '@/components/tcm/strikeOverlay';
 import { RunList } from '@/components/tcm/runList';
 import { KeyWords, about } from '@/components/tcm/riskWords';
+import { labelled, levelOfTime } from '@/components/tcm/hourRow';
 import { idAt, listRuns, olderRuns, runKey, timeOf } from '@/lib/novaRuns';
-import { meansDay } from '@/lib/novaChance';
-import { V3_HAZARDS, NOVA_HAZARDS, listV3, loadV3, loadNova, chancesOf, novaField, novaAt } from '@/lib/tcmApp';
+import { isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
+import { V3_HAZARDS, NOVA_HAZARDS, listV3, loadV3, loadNova, newerNova, chancesOf, novaField, novaAt, readAhead } from '@/lib/tcmApp';
 import { STYLES, peakOf, ready, styleOf } from '@/lib/outlookPaint';
 import { V3_LOOK, lookOfChance } from '@/lib/stormLooks';
 import { RISKS, levelOfChances, levelOfRisk } from '@/lib/stormRisk';
@@ -170,7 +174,7 @@ export default function TCMScreen() {
   const v3 = v3s[picked.v3 || 'latest'] || null;
   const [novas, setNovas] = useState({});                // TCM NOVA's newest runs: { main, europe }
   const [olds, setOlds] = useState({});                  // and the earlier ones opened, by id: the manifest, or { error }
-  const askedId = picked.nova ? idAt(product, picked.nova) : null, oldId = askedId && askedId !== novas[product]?.run_id && !olds[askedId]?.error ? askedId : null;
+  const askedId = picked.nova ? idAt(product, picked.nova) : null, oldId = askedId && picked.nova !== timeOf(novas[product]?.run_id) && !olds[askedId]?.error ? askedId : null;
   const lastNova = useRef(null);                         // while an earlier run is being read, the one on show stays
   const nova = (oldId ? olds[oldId] || (lastNova.current?.product === product ? lastNova.current : null) : novas[product]) || null;
   lastNova.current = nova;
@@ -264,13 +268,14 @@ export default function TCMScreen() {
     return () => t.forEach((x) => x.remove());
   }, [isDark]);
 
-  /* the models: each read once when first wanted, and again every ten minutes while the tab is on show */
+  /* the models: each read once when first wanted, and looked for again while the tab is on show: TCM NOVA, of which there is a new
+     run every hour, every three minutes, the others every ten */
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (!active) return undefined;
-    const t = setInterval(() => { if (document.visibilityState === 'visible') setRound((r) => r + 1); }, 10 * 60e3);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') setRound((r) => r + 1); }, (engine === 'nova' ? 3 : 10) * 60e3);
     return () => clearInterval(t);
-  }, [active]);
+  }, [active, engine]);
   useEffect(() => {
     if (engine !== 'v3' || (v3 && (picked.v3 || round === v3.round))) return undefined;
     let alive = true;
@@ -281,7 +286,8 @@ export default function TCMScreen() {
   useEffect(() => {
     if (engine !== 'nova' || (novas[product] && round === novas[product].round)) return undefined;
     let alive = true;
-    loadNova(product).then((m) => { if (alive) { setNovas((x) => ({ ...x, [product]: { ...m, round } })); setErr((e) => ({ ...e, nova: null })); } })
+    const have = novas[product];
+    (have ? newerNova(product, have) : loadNova(product)).then((m) => { if (alive) { setNovas((x) => ({ ...x, [product]: { ...(m || have), round } })); setErr((e) => ({ ...e, nova: null })); } })
       .catch((e) => { if (alive) setErr((x) => ({ ...x, nova: e.locked ? 'locked' : (e.message || 'TCM NOVA could not be read') })); });
     return () => { alive = false; };
   }, [engine, round, product]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -289,7 +295,7 @@ export default function TCMScreen() {
   useEffect(() => {
     if (engine !== 'nova' || !oldId || olds[oldId]) return undefined;
     let alive = true;
-    loadNova(product, oldId).then((m) => alive && setOlds((x) => ({ ...x, [oldId]: m }))).catch((e) => alive && setOlds((x) => ({ ...x, [oldId]: { error: e.message || 'This run could not be read' } })));
+    loadNova(product, picked.nova).then((m) => alive && setOlds((x) => ({ ...x, [oldId]: m }))).catch((e) => alive && setOlds((x) => ({ ...x, [oldId]: { error: e.message || 'This run could not be read' } })));
     return () => { alive = false; };
   }, [engine, product, oldId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -323,7 +329,7 @@ export default function TCMScreen() {
 
   /* Hyper-Short: its run, the clock that says which of its moments is on show, and the map that listens to it */
   const isHyper = engine === 'hyper';
-  const hyper = useHyperRun(isHyper && active, picked.hyper ? idAt('hyper', picked.hyper) : null);
+  const hyper = useHyperRun(isHyper && active, picked.hyper || null);
   const clock = useHyperClock(hyper.moments);
   const hyperAt = useHyperWords(clock, hyper.moments);
   const hyperChoices = useMemo(() => hyperLayers(hyper.run), [hyper.run]);
@@ -354,15 +360,17 @@ export default function TCMScreen() {
   const dayI = dayAt >= 0 ? dayAt : date && days.length && date > days[days.length - 1].key ? days.length - 1 : 0;
   const day = days[dayI];
   const pickDay = (d) => { setDate(d.key); setHour(null); };
-  const hours = !day ? [] : engine === 'nova' ? day.lead.map((lm) => ({ lead: lm, valid: nova.frames.find((x) => x.lead_min === lm)?.valid })).filter((h) => h.valid).map((h) => ({ ...h, t: Date.parse(h.valid), text: hourOf(h.valid) }))
-    : engine === 'frost' ? day.lead.map((l) => ({ lead: l, t: validOf(snowRun, l), text: hourText(snowRun, l, day) })) : [];
+  const hours = useMemo(() => (!day ? [] : engine === 'nova' ? day.lead.map((lm) => nova.frames.find((x) => x.lead_min === lm)).filter((f) => f?.valid).map((f) => ({ lead: f.lead_min, valid: f.valid, t: Date.parse(f.valid), text: hourOf(f.valid), level: levelOfTime(f) }))
+    : engine === 'frost' ? day.lead.map((l) => ({ lead: l, t: validOf(snowRun, l), text: hourText(snowRun, l, day) })) : []), [engine, day, nova, snowRun]);
+  /* which of them have their hour written under the slider, some 250 px long: every one, or every third where there is one an hour */
+  const ticks = useMemo(() => labelled(hours.map((h) => ({ hour: h.text.endsWith(':00') ? Number(h.text.slice(0, 2)) : null })), 250, 26), [hours]);
   const allDay = engine === 'frost' || (engine === 'nova' && !!day?.fields?.includes(novaHazard));
   /* a time that is not one of the day's: the whole day; NOVA, with no whole-day map for this hazard: the day's first hour */
   const leadNow = engine !== 'v3' && day ? (hours.find((h) => h.t === hour)?.lead ?? (allDay ? null : hours[0]?.lead ?? 0)) : null;
 
   /* the map: read, made ready to be drawn (lib/outlookPaint.js) and kept, so going back to one is instant. `what`: the run and
      the layer, less the time and the style; while another time or style of the same is on its way, the one on show stays */
-  const made = useRef(new Map()), raws = useRef(new Map()), last = useRef('');
+  const made = useRef(new Map()), last = useRef(''), scrub = useRef(null);
   const what = !day ? null : engine === 'v3' ? (v3 ? `v3|${v3.run}|${v3Hazard}` : null) : engine === 'frost' ? `frost|${snowKey}|${snowLayer}` : nova ? `nova|${runKey(nova)}|${novaHazard}` : null;
   const whatDrawn = engine === 'frost' ? (isDark ? 'dark' : 'light') : '';
   const picKey = what && `${what}|${day.date}|${leadNow ?? 'day'}|${style}|${whatDrawn}`;
@@ -372,9 +380,13 @@ export default function TCMScreen() {
     let alive = true;
     const show = (x) => { showOn(layer, mapRef.current, x.field); setShown({ key: picKey, ...x }); };
     const kept = made.current.get(picKey);
-    if (kept) { show(kept); return undefined; }
-    setBusy(true);
+    /* the times that may be next: an hour's map is a few kB */
+    const ahead = () => { if (engine === 'nova' && leadNow != null) { const i = hours.findIndex((h) => h.lead === leadNow); readAhead(nova, novaHazard, [1, 2, 3, -1, 4].map((k) => hours[i + k]?.lead).filter((l) => l != null), () => alive); } };
+    if (kept) { show(kept); ahead(); return () => { alive = false; }; }
+    const slow = setTimeout(() => setBusy(true), 220);                                     // one that is there at once needs no word about it
     (async () => {
+      if (scrub.current != null) await new Promise((r) => { setTimeout(r, 70); });         // a finger passing over a time does not ask for its map
+      if (!alive) return;
       try {
         let x;
         if (engine === 'v3') {
@@ -384,9 +396,7 @@ export default function TCMScreen() {
           const f = await frostField(snowRun, snowLayer, leadNow == null ? { day } : { lead: leadNow });
           x = { snow: f, max: SNOW_LAYERS[snowLayer].low || SNOW_LAYERS[snowLayer].bare ? null : highestIn(f), field: frostReady(f, snowLayer, { style, light: !isDark }) };
         } else {
-          const fk = `${runKey(nova)}|${novaHazard}|${leadNow == null ? `day:${day.date}` : `lead:${leadNow}`}`;
-          let raw = raws.current.get(fk);
-          if (!raw) { raw = await novaField(nova, novaHazard, leadNow == null ? { day: day.date } : { lead: leadNow }); raws.current.set(fk, raw); trim(raws.current, 24); }
+          const raw = await novaField(nova, novaHazard, leadNow == null ? { day: day.date } : { lead: leadNow });
           if (!alive) return;
           /* how far ahead this map is (a whole day: the middle of it): the later days are drawn smoother */
           const leadH = (leadNow == null ? day.lead.reduce((p, q) => p + q, 0) / Math.max(1, day.lead.length) : leadNow) / 60;
@@ -395,13 +405,13 @@ export default function TCMScreen() {
         if (!alive) return;
         made.current.set(picKey, x);
         trim(made.current, engine === 'frost' ? 10 : 30);
-        show(x);
+        show(x); ahead();
         setErr((e) => (e[engine] ? { ...e, [engine]: null } : e));
       } catch (e) {
         if (alive) setErr((o) => ({ ...o, [engine]: e.message || 'The map could not be drawn' }));
-      } finally { if (alive) setBusy(false); }
+      } finally { if (alive) { clearTimeout(slow); setBusy(false); } }
     })();
-    return () => { alive = false; };
+    return () => { alive = false; clearTimeout(slow); };
   }, [picKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const onShow = shown?.key === picKey ? shown : null;
   /* a map with nothing on it says so: it is not one that failed to load */
@@ -431,11 +441,11 @@ export default function TCMScreen() {
     return () => m.off('moveend', clear);
   }, [onShow, starOn, engine, probe]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* the strikes over it: those of the time the map is for (a day, or the hour and a half either side of a frame),
-     the last hour's, or today's */
+  /* the strikes over it: those of the time the map is for (a day, or so long either side of a time as its map speaks for: of a run
+     made every hour half an hour, and nothing from before it was made), the last hour's, or today's */
   const frameAt = leadNow == null ? null : hours.find((h) => h.lead === leadNow)?.valid || null;
-  const hyperNow = isHyper ? hyperAt?.at : null;
-  const mapTime = useMemo(() => (hyperNow ? { from: hyperNow - 450e3, to: hyperNow + 450e3 } : !day ? null : frameAt ? { from: Date.parse(frameAt) - 90 * 60e3, to: Date.parse(frameAt) + 90 * 60e3 } : { day: day.date }), [day?.date, frameAt, hyperNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hyperNow = isHyper ? hyperAt?.at : null, reach = engine === 'nova' && nova ? reachOf(nova) : 90, before = engine === 'nova' && isHourly(nova) && leadNow === 0 ? 0 : reach;
+  const mapTime = useMemo(() => (hyperNow ? { from: hyperNow - 450e3, to: hyperNow + 450e3 } : !day ? null : frameAt ? { from: Date.parse(frameAt) - before * 60e3, to: Date.parse(frameAt) + reach * 60e3 } : { day: day.date }), [day?.date, frameAt, hyperNow, reach, before]); // eslint-disable-line react-hooks/exhaustive-deps
   const canStrike = engine !== 'frost';
   const strikes = useStormStrikes({ on: strikesOn && active && canStrike, span: strikeSpan, map: mapTime, region: AREAS[areaNow].strikes });
   useStrikeLayer(mapRef, strikes);
@@ -453,9 +463,12 @@ export default function TCMScreen() {
       .catch(() => { if (alive) setHere({ key: hereKey, p: NaN, s: 0 }); });
     return () => { alive = false; };
   }, [hereKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const riskWords = (p, s) => {
-    const lv = levelOfChances(p * 100, (s || 0) * 100);
-    return { colour: lv?.colour, text: lv ? `${lv.word} risk` : 'No risk', more: s >= 0.005 ? `Lightning ${pct(p)}, severe storms ${pct(s)}` : `Lightning ${pct(p)}` };
+  /* three: on the map of an hour, what turns its chance into that of the three hours round it, by which its risk is told */
+  const riskWords = (p, s, three = null) => {
+    const q = three && p > 0 ? three(p) : p, t = q === p ? s || 0 : Math.min(1, ((s || 0) * q) / p), lv = levelOfChances(q * 100, t * 100);
+    const more = !three ? (t >= 0.005 ? `Lightning ${pct(q)}, severe storms ${pct(t)}` : `Lightning ${pct(q)}`)
+      : `Lightning ${pct(p)} in the hour, ${pct(q)} in three hours${t >= 0.005 ? `. Severe storms ${pct(t)} in three hours` : ''}`;
+    return { colour: lv?.colour, text: lv ? `${lv.word} risk` : 'No risk', more };
   };
   const rgbText = (c) => (c ? `rgb(${c.join(',')})` : null);
   const colourIn = (look, v) => { const k = Math.min(look.colours.length, Math.floor(look.place(v) + 1e-6)); return k >= 1 ? rgbText(look.colours[k - 1]) : null; };
@@ -474,7 +487,7 @@ export default function TCMScreen() {
       if (!Number.isFinite(v)) return { text: 'Off this map' };
       if (novaHazard !== 'risk') return { colour: colourIn(lookOfChance(novaHazard), v), text: pct(v), more: about(engine, novaHazard) };
       if (here?.key !== hereKey) return { text: 'Reading…' };
-      return Number.isFinite(here.p) ? riskWords(here.p, here.s) : { text: 'Off this map' };
+      return Number.isFinite(here.p) ? riskWords(here.p, here.s, isHourly(nova) && leadNow != null ? threeHours(nova.chance.three, leadNow === 0) : null) : { text: 'Off this map' };
     }
     if (isHyper && hyperPlace) {
       const base = { text: hyperPlace.off ? 'Off this map' : hyperPlace.error ? 'This place could not be read' : placeWords(hyperPlace), bars: hyperPlace.t ? hyperPlace : null };
@@ -509,7 +522,7 @@ export default function TCMScreen() {
   const modelName = `${model.name}${areaNow === 'europe' ? ' Europe' : ''}`;
   /* the run on show: the last one made, unless an earlier one is picked */
   const runAt = isHyper ? hyper.run?.init_utc : engine === 'v3' ? v3?.run : engine === 'frost' ? snowRun?.run : nova?.init_utc;
-  const past = engine === 'nova' ? !!oldId && nova?.run_id === oldId : engine === 'frost' ? snowOld : !!picked[engine];
+  const past = engine === 'nova' ? !!oldId && !!nova && nova === olds[oldId] : engine === 'frost' ? snowOld : !!picked[engine];
   const runWords = !runAt ? '' : Date.now() - Date.parse(runAt) < 864e5 ? `${hourOf(runAt)} run` : `Run of ${runWhen(runAt)}`;
   const error = isHyper ? hyper.error || hyperMap.error || (hyper.run && !hyperMap.map && hyperShown === 'rain' && 'This browser cannot draw the moving map') : engine === 'frost' ? (frostLocked && !authLoading ? 'locked' : err.frost || (!snowRun && (snow.error || (snow.runs && 'The first MWUK FROST run is on its way')))) : err[engine];
   const loading = !error && (isHyper ? !hyper.run : engine === 'v3' ? !v3 : engine === 'frost' ? !snowRun : !nova);
@@ -576,8 +589,9 @@ export default function TCMScreen() {
   };
 
   /* ── the hours: a slider you can drag, one step a frame ── */
-  const track = useRef(null), scrub = useRef(null);
+  const track = useRef(null);
   const hourIdx = leadNow == null ? -1 : hours.findIndex((h) => h.lead === leadNow);
+  const along = (i) => (hours.length < 2 ? 0 : (i / (hours.length - 1)) * 100), risky = engine === 'nova' && hours.length > 1;
   const goHour = (i) => { setDate(day.key); setHour(hours[i].t); };
   const pickHour = (x) => {
     const r = track.current.getBoundingClientRect(), n = hours.length;
@@ -677,7 +691,7 @@ export default function TCMScreen() {
                 )}
                 <div ref={track} className={`tc-track${leadNow == null ? ' is-idle' : ''}`} role="slider" tabIndex={0} aria-label="Time"
                   aria-valuemin={0} aria-valuemax={hours.length - 1} aria-valuenow={Math.max(0, hourIdx)}
-                  aria-valuetext={leadNow == null ? 'All day' : hours[Math.max(0, hourIdx)]?.text}
+                  aria-valuetext={leadNow == null ? 'All day' : `${hours[Math.max(0, hourIdx)]?.text}${risky ? `: ${hours[hourIdx]?.level >= 1 ? `${RISKS[hours[hourIdx].level - 1].word} risk` : 'No risk'}` : ''}`}
                   onPointerDown={(e) => { scrub.current = e.pointerId; try { track.current.setPointerCapture(e.pointerId); } catch { /* fine */ } pickHour(e.clientX); }}
                   onPointerMove={(e) => { if (scrub.current === e.pointerId) pickHour(e.clientX); }}
                   onPointerUp={() => { scrub.current = null; }} onPointerCancel={() => { scrub.current = null; }}
@@ -685,13 +699,16 @@ export default function TCMScreen() {
                     if (e.key === 'ArrowLeft' && hourIdx > 0) goHour(hourIdx - 1);
                     if (e.key === 'ArrowRight') goHour(Math.min(hours.length - 1, hourIdx + 1));
                   }}
-                  style={{ '--tc-pos': `${hours.length < 2 ? 0 : (Math.max(0, hourIdx) / (hours.length - 1)) * 100}%` }}>
-                  <div className="tc-rail">
-                    {hours.map((h, i) => <i key={h.lead} style={{ left: `${hours.length < 2 ? 0 : (i / (hours.length - 1)) * 100}%` }} />)}
+                  style={{ '--tc-pos': `${along(Math.max(0, hourIdx))}%` }}>
+                  {/* TCM NOVA's: each time's piece of it in the colour of its risk; the snow model's: a dot a time */}
+                  <div className={`tc-rail${risky ? ' is-risk' : ''}`}>
+                    {risky ? <div className="tc-rail-risk">{hours.map((h, i) => <i key={h.lead} style={{ left: `${along(i - 0.5)}%`, width: `${along(1)}%`, background: h.level >= 1 ? RISKS[h.level - 1].colour : undefined }} />)}</div>
+                      : hours.map((h, i) => <i key={h.lead} style={{ left: `${along(i)}%` }} />)}
                     {leadNow != null && <span className="tc-thumb" />}
                   </div>
                   <div className="tc-ticks" aria-hidden="true">
-                    {hours.map((h, i) => <span key={h.lead} className={i === hourIdx ? 'is-on' : ''} style={{ left: `${hours.length < 2 ? 0 : (i / (hours.length - 1)) * 100}%` }}>{h.text.slice(0, 2)}</span>)}
+                    {ticks.filter((i) => hourIdx < 0 || (i !== hourIdx && Math.abs(along(i) - along(hourIdx)) >= 13)).map((i) => <span key={hours[i].lead} style={{ left: `${along(i)}%` }}>{hours[i].text.slice(0, 2)}</span>)}
+                    {hourIdx >= 0 && <span className="is-on" style={{ left: `clamp(9px, ${along(hourIdx)}%, calc(100% - 9px))` }}>{hours[hourIdx].text}</span>}
                   </div>
                 </div>
               </div>
@@ -755,7 +772,7 @@ export default function TCMScreen() {
 
       {sheet === 'runs' && (
         <Sheet title="Model runs" sub={modelName} light={!isDark} onClose={closeAll}>
-          {choices.runs ? <RunList runs={choices.runs} value={past ? (engine === 'nova' ? oldId : isHyper ? hyper.run?.run_id : picked[engine]) : null} onPick={pickRun} older={engine === 'nova' || isHyper ? older : null} />
+          {choices.runs ? <RunList runs={choices.runs} value={past ? (engine === 'nova' ? choices.runs.find((r) => r.at === picked.nova)?.id ?? oldId : isHyper ? hyper.run?.run_id : picked[engine]) : null} onPick={pickRun} older={engine === 'nova' || isHyper ? older : null} />
             : <p className="rl-none">{choices.error || <><Loader2 className="animate-spin" />Loading…</>}</p>}
         </Sheet>
       )}

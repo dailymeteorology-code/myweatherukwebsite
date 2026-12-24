@@ -25,6 +25,7 @@ import { releaseAssets } from './githubReleases.js';
 import { placeOf } from './hyperPlace.js';
 import { wholeDays } from './novaDay.js';
 import { FULL, HOURLY, joined, mapBetween } from './novaHours.js';
+import { levelsOf, withLevels } from './novaLevels.js';
 import { sendRisk, withRisk } from './novaRisk.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -131,7 +132,7 @@ function lineOf(product, id) {
   if (lines.get(id)?.stamp === stamp) return lines.get(id).line;
   const m = readJson(file);
   const line = m && {
-    run_id: id, product, status: m.status, init_utc: m.init_utc, init_local: m.init_local,
+    run_id: id, product, status: m.status, init_utc: m.init_utc, init_local: m.init_local, published_utc: m.published_utc || null,
     horizon_h: m.horizon_h, resolution_m: m.resolution_m, frames: m.frames?.length || 0,
     chance: !!m.chance?.day,                                  // its chances are for within 40 km, and a day's for the whole day
   };
@@ -179,7 +180,9 @@ export const wholeDayOf = (m, wait) => whole.of(m, wait);
 /** A manifest as the pages read it: with the risk, and the whole of the day it began in (Hyper-Short looks a day ahead, and has none).
     An hourly run is one of the product it was made from, with its maps besides its own; `store`: where its files are asked for. */
 async function forPages(product, m) {
-  const x = withRisk(product === 'hyper' ? m : await whole.withWhole(m), path.join(DATA, product, m.run_id));
+  const dir = path.join(DATA, product, m.run_id);
+  if (product === 'hyper') return withRisk(m, dir);
+  const [day, levels] = await Promise.all([whole.withWhole(m), levelsOf(m, dir)]), x = withLevels(withRisk(day, dir), levels);
   if (!FULL[product]) return x;
   const b = baseOf(m);
   return { ...joined(x, b && await whole.withWhole(b)), product: FULL[product], store: product };
@@ -308,6 +311,13 @@ function settle(product) {
   pruneLocal(product);
 }
 
+/* what takes a while is made before anybody asks for it: the whole of the run's first day, and the level that names each of its times */
+async function prepare(product, m) {
+  if (!m) return;
+  await whole.of(m, 60000).catch(() => {});
+  await levelsOf(m, path.join(DATA, product, m.run_id), 60000).catch(() => {});
+}
+
 /* A Hyper-Short run is made for every radar picture and is old within the hour, and one of the hourly runs every hour, so their
    notes are read every two minutes. Files of a release are fetched from github.com itself, which does not count against the
    hourly limit of GitHub's API. */
@@ -332,7 +342,7 @@ async function newestOf(product) {
     settle(product);
     syncState = { ...syncState, downloaded: [id] };
     console.log(`[nova] new ${CALLED[product]} run: ${id}`);
-    if (full) await whole.of(manifest(product, id), 60000).catch(() => {});                  // its day is put together before anybody asks for it
+    if (full) await prepare(product, manifest(product, id));
   } catch (e) {
     console.warn(`[nova] ${CALLED[product]}: ${e.message}`);        // the next look is two minutes away
   }
@@ -355,9 +365,8 @@ async function syncOnce() {
         if (await bring(product, id, a.browser_download_url, assetStamp(a))) got.push(id);
       }
       settle(product);
-      /* its day is put together before anybody asks for it */
       const newest = product !== 'hyper' && manifest(product, readJson(path.join(dir, 'latest.json'))?.run_id || '');
-      if (newest) await whole.of(newest, 60000).catch(() => {});
+      if (newest) await prepare(product, newest);
     }
     for (const a of await releaseAssets('nova-state')) {
       if (a.name.endsWith('.json') && a.name !== 'latest.json') await fetchTo(a.browser_download_url, path.join(DATA, a.name));

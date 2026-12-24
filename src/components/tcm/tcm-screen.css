@@ -151,10 +151,15 @@
   position: absolute; top: 50%; left: var(--tc-pos); width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 99px; pointer-events: none;
   background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4), 0 0 0 2.5px #0a84ff; transition: left 0.18s cubic-bezier(0.3, 1.3, 0.5, 1);
 }
+/* the storm model's: as thick as shows the colour of each time's risk */
+.tc-rail.is-risk { height: 8px; }
+.tc-rail-risk { position: absolute; inset: 0; overflow: hidden; border-radius: 99px; }
+.tc-rail-risk i { top: 0; height: 100%; margin: 0; border-radius: 0; background: transparent; opacity: 1; box-shadow: inset -1px 0 0 rgba(10, 16, 28, 0.28); }
+.tc.is-light .tc-rail-risk i { box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.75); }
 .tc-ticks { position: relative; height: 16px; margin-top: 7px; }
 .tc-ticks span { position: absolute; transform: translateX(-50%); font: 650 0.68rem/1 var(--tc-face); opacity: 0.65; font-variant-numeric: tabular-nums; }
 .tc-ticks span.is-on { opacity: 1; font-weight: 800; }
-.tc-track.is-idle .tc-rail { opacity: 0.6; }
+.tc-track.is-idle .tc-rail:not(.is-risk) { opacity: 0.6; }
 /* Hyper-Short: a play button, the time in words and one slider */
 .tc-player { display: flex; align-items: center; gap: 7px; padding: 3px 5px 0 6px; }
 .tc-player-main { flex: 1; min-width: 0; }

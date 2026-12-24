@@ -120,6 +120,10 @@ test('a level on the map of an hour means what it means on the map of three', as
   }
   const m = await (await fetch(`${at}/mainh/runs/${hourly.run_id}`)).json();
   near(m.frames[1].stats.risk.max, riskOf(0.3, 0.06), 0.02);
+  /* and each time is named by a level that covers some ground: one of these cells (400 km²) is too little, two are enough */
+  assert.deepEqual(m.frames.map((f) => f.level), m.frames.map(() => 1));
+  assert.ok(m.frames[1].stats.risk.max >= 2);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(tmp, 'mainh', hourly.run_id, 'levels.json'), 'utf8')).levels), ['0', '30', '60', '90', '120', '180']);
 });
 
 test('an hour\'s chance goes to three hours\' and its hazards with it', () => {

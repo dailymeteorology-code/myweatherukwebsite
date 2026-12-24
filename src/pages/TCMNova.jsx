@@ -8,9 +8,12 @@
    Three products, never mixed:
      TCM Main Run    2 km, 03/09/15/21 UK time, AWS multi-model blend, for the UK and Ireland
      the same for Europe (`europe`), 10 km: an engine of its own (tools/tcm-nova/nova/europe/), picked with the area switch
+                     and of both, every hour in between, a run for every half hour of the next twelve hours and every hour
+                     after them (tools/tcm-nova/nova/hourly.py), which is what the page opens on
      TCM Hyper-Short 1.5 km, a run for every radar picture, 24 h ahead: radar, lightning, the latest UKV
    Switching product changes the API path the page reads from, not just a label.
-   The map timeline shows VALID times; the run on show is named apart from them
+   A day opens as its whole-day map; the row under the map (components/tcm/hourRow.jsx) has a bar for every single time.
+   The times are VALID times; the run on show is named apart from them
    ("Latest run: 15:00 today"), and a run still to come only under Run status.
    Any run there has been can be picked (components/tcm/runList.jsx, lib/novaRuns.js).
    The day or hour on the map, the layer and the run stay as they are when the run or
@@ -37,21 +40,22 @@ import {
 import { momentsOf } from '@/lib/hyperRun';
 import {
   T, MONO, card, pill, btn, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
-  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, useMapStyle, AreaSwitch, StylePick, KeyRow, UnderMouse,
+  Switch, useAreaMap, MAP_BOX, useMapStyle, AreaSwitch, StylePick, KeyRow, UnderMouse,
 } from '@/components/tcm/novaShell';
+import { HourRow } from '@/components/tcm/hourRow';
 import { PastRun, RunButton } from '@/components/tcm/runList';
-import { anyTime, isChance, meansDay } from '@/lib/novaChance';
-import { frameNear, idAt, listRuns, newestRun, novaFetch, olderRuns, openRun, readField, runKey, sameRun, timeOf } from '@/lib/novaRuns';
-import { chancesOf, novaField, withRisk } from '@/lib/tcmApp';
+import { anyTime, isChance, isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
+import { frameNear, heldField, idAt, listRuns, newerRun, novaFetch, olderRuns, openRun, readField, sameRun, timeOf } from '@/lib/novaRuns';
+import { chancesOf, hasField, novaField, readAhead, withRisk } from '@/lib/tcmApp';
 import {
   CloudLightning, Zap, CloudRain, Wind, Tornado, Snowflake, AlertTriangle,
   Layers, Clock, Database, Activity, Map as MapIcon, Info, RefreshCw, TrendingUp,
-  CalendarRange, Download, X, MapPin, Route, Loader2,
+  CalendarRange, ChevronLeft, ChevronRight, Download, X, MapPin, Route, Loader2,
 } from 'lucide-react';
 
 const PRODUCTS = {
-  main: { label: 'TCM Main Run', res: '2 km', area: 'uk', blurb: 'Four runs a day · 7 models at 2 km, with a low-CAPE lightning index and the UKV’s own lightning' },
-  europe: { label: 'TCM Main Run', res: '10 km', area: 'europe', blurb: 'Four runs a day · five models and four ensembles, with the ground, the season and the usual lightning of every part of Europe' },
+  main: { label: 'TCM Main Run', res: '2 km', area: 'uk', blurb: 'A new run every hour · seven models at 2 km, the UKV’s own lightning and the lightning of the last three hours' },
+  europe: { label: 'TCM Main Run', res: '10 km', area: 'europe', blurb: 'A new run every hour · five models and four ensembles, with the ground, the season and the usual lightning of every part of Europe' },
   hyper: { label: 'TCM Hyper-Short', res: '1.5 km', area: 'uk', blurb: 'A new run every 15 minutes · radar and lightning, handing over to the latest UKV · 24 hours ahead' },
 };
 
@@ -80,17 +84,18 @@ const london = (iso, opts) => new Date(iso).toLocaleString('en-GB', { timeZone: 
 const hhmm = (iso) => london(iso, { hour: '2-digit', minute: '2-digit' });
 const dayName = (iso) => london(iso, { weekday: 'short', day: 'numeric', month: 'short' });
 const ukDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
-const leadText = (m) => `T+${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 /* ── combining hours ─────────────────────────────────────────────────────── */
 /* the levels as text on white, and what a day is called */
 const INK = ['#0284c7', '#16a34a', '#a16207', '#c2410c', '#dc2626', '#a21caf'], NONE = '#94a3b8';
 const levelWords = (n) => (n >= 1 ? { word: RISKS[n - 1].word, colour: RISKS[n - 1].colour, ink: INK[n - 1], title: `${RISKS[n - 1].word} thunderstorm risk` } : { word: 'No risk', colour: NONE, ink: '#64748b', title: 'No significant thunderstorm risk' });
 const weekday = (iso) => london(iso, { weekday: 'short' });
-/* what is under the mouse, in words */
-function hoverText(h, layer, { combine, avg, any, rain }) {
+/* what is under the mouse, in words. three: on the map of an hour, what turns its chance into that of the three hours round it, by
+   which its risk is told */
+function hoverText(h, layer, { combine, avg, any, rain, three }) {
   const value = `${avg ? 'avg ' : ''}${layer.text ? (combine ? layer.counted : layer.text)(h.v) : valueText(h.v, layer)}`;
-  const chances = layer.risk && Number.isFinite(h.p) ? ` · Lightning ${pctText(h.p)}${h.s >= 0.005 ? ` · Severe storms ${pctText(h.s)}` : ''}` : '';
+  const p = three && h.p > 0 ? three(h.p) : h.p, s = p === h.p ? h.s : Math.min(1, (h.s * p) / h.p), long = three ? ' in three hours' : '';
+  const chances = layer.risk && Number.isFinite(h.p) ? ` · Lightning ${three ? `${pctText(h.p)} in the hour, ` : ''}${pctText(p)}${long}${s >= 0.005 ? ` · Severe storms ${pctText(s)}${long}` : ''}` : '';
   const kind = rain && h.v >= 0.1 && h.snow > 0.25 ? (h.snow > 0.7 ? ' snow' : ' sleet') : '';
   const when = h.when ? `, ${any ? 'likeliest about' : 'at'} ${weekday(h.when)} ${hhmm(h.when)}` : '';
   return `${value}${kind}${when}${chances} · ${h.lat.toFixed(2)}, ${h.lon.toFixed(2)}`;
@@ -109,26 +114,12 @@ function spanFrom(slots, i, hours) {
   return { from: a.t, to: inside[inside.length - 1].t };
 }
 
-/* fields already fetched, most recently used last; about 60 MB of decoded fields at most */
-const FIELD_CACHE = new Map();
-function cachedField(manifest, lead, field) {
-  const k = `${runKey(manifest)}|${lead}|${field}`;
-  let p = FIELD_CACHE.get(k);
-  if (p) { FIELD_CACHE.delete(k); FIELD_CACHE.set(k, p); return p; }
-  p = readField(manifest, field, { lead });
-  FIELD_CACHE.set(k, p);
-  p.catch(() => FIELD_CACHE.delete(k));
-  const cap = Math.max(12, Math.floor(60e6 / (4 * manifest.grid.nx * manifest.grid.ny)));
-  while (FIELD_CACHE.size > cap) FIELD_CACHE.delete(FIELD_CACHE.keys().next().value);
-  return p;
-}
-
 /* One field over a window of frames, cell by cell: the peak (and which frame it came in) or the
    average; for a chance (`any`) the chance at any time in the window, as the model makes a day's
    map from its hours (lib/novaChance.js), and the likeliest frame. Accumulated rain is the total
    that falls inside the window instead. */
 async function combineFrames({ product, manifest, win, field, layer, how, any, alive, onProgress }) {
-  const n = manifest.grid.nx * manifest.grid.ny;
+  const n = manifest.grid.nx * manifest.grid.ny, uneven = product === 'hyper' || isHourly(manifest);         // the times are not all as far apart
   if (field === 'risk') {
     /* made as a whole day's is: from the chance of lightning and that of severe weather, each put together first */
     const both = manifest.fields.p_severe ? 2 : 1, one = (f, k) => combineFrames({ product, manifest, win, field: f, layer: layerOf(product, f), how, any, alive, onProgress: (d, of) => onProgress(k * of + d, both * of) });
@@ -136,13 +127,13 @@ async function combineFrames({ product, manifest, win, field, layer, how, any, a
     return { data: riskMap(p.data, s?.data || null), at: p.at, chances: [p.data, s?.data || null] };
   }
   if (field === 'precip_accum') {
-    /* the running total at the end less the total before the window: Main Run holds each frame's
-       rate over its 3 h (the whole-day totals add the same way), Hyper-Short integrates between frames */
+    /* the running total at the end less the total before the window: a run of three-hourly maps holds each one's
+       rate over its 3 h (the whole-day totals add the same way), the others count on from time to time */
     const all = (manifest.frames || []).filter((f) => f.valid).sort((x, y) => x.lead_min - y.lead_min);
     const i0 = all.findIndex((f) => f.lead_min === win[0].lead_min);
-    const base = product === 'hyper' && win.length > 1 ? win[0] : all[i0 - 1] || null;
-    const [end, start] = await Promise.all([cachedField(manifest, win[win.length - 1].lead_min, field),
-      base ? cachedField(manifest, base.lead_min, field) : null]);
+    const base = uneven && win.length > 1 ? win[0] : all[i0 - 1] || null;
+    const [end, start] = await Promise.all([heldField(manifest, field, { lead: win[win.length - 1].lead_min }),
+      base ? heldField(manifest, field, { lead: base.lead_min }) : null]);
     onProgress(win.length, win.length);
     const out = new Float32Array(n);
     for (let i = 0; i < n; i += 1) out[i] = Math.max(0, end[i] - (start ? start[i] : 0));
@@ -151,9 +142,9 @@ async function combineFrames({ product, manifest, win, field, layer, how, any, a
   const { low, of } = layer;
   const out = new Float32Array(n).fill(NaN);
   const cnt = how === 'mean' ? new Float32Array(n) : null;
-  /* an average counts every frame by the time it stands for: Hyper-Short's are 15 minutes apart at first and an hour later on */
+  /* an average counts every frame by the time it stands for: they are closer together at first than later on */
   const mins = win.map((f) => f.lead_min), last = mins.length - 1;
-  const share = mins.map((_, j) => (product === 'hyper' && last > 0 ? (mins[Math.min(last, j + 1)] - mins[Math.max(0, j - 1)]) / 2 : 1));
+  const share = mins.map((_, j) => (uneven && last > 0 ? (mins[Math.min(last, j + 1)] - mins[Math.max(0, j - 1)]) / 2 : 1));
   const at = cnt ? null : new Uint8Array(n).fill(255);
   const fold = (a, j) => {
     for (let i = 0; i < n; i += 1) {
@@ -166,7 +157,7 @@ async function combineFrames({ product, manifest, win, field, layer, how, any, a
   const worker = async () => {
     while (next < win.length && alive()) {
       const j = next; next += 1;
-      const a = await cachedField(manifest, win[j].lead_min, field);
+      const a = await heldField(manifest, field, { lead: win[j].lead_min });
       if (!alive()) return;
       fold(a, j); done += 1; onProgress(done, win.length);
     }
@@ -176,7 +167,10 @@ async function combineFrames({ product, manifest, win, field, layer, how, any, a
   if (!any || !alive()) return { data: out, at };
   /* the hours of one whole day: the run has its map already */
   const leads = win.map((f) => f.lead_min), whole = (manifest.days || []).find((d) => d.fields?.includes(field) && d.lead_min?.length === leads.length && d.lead_min.every((l, i) => l === leads[i]));
-  return { data: whole ? await readField(manifest, field, { day: whole.date, own: true }) : await anyTime(manifest, field, leads, (l, f) => cachedField(manifest, l, f)), at };
+  if (whole) return { data: await readField(manifest, field, { day: whole.date, own: true }), at };
+  /* of many half hours the full ones do, each for the hour round it */
+  const few = isHourly(manifest) && leads.length > 14 ? leads.filter((l, i) => l % 60 === 0 || i === 0 || i === last) : leads;
+  return { data: await anyTime(manifest, field, few, (l, f) => heldField(manifest, f, { lead: l })), at };
 }
 
 /* the extreme anywhere on the map of a combined field, when it came, and the area at each risk level or above */
@@ -279,14 +273,16 @@ async function saveWindowPng({ field, area, title, lines, layer, strikes = null,
 }
 
 /* ── data hooks ──────────────────────────────────────────────────────────── */
-/* A product's runs, newest first, the newest one's manifest and the job's status, read again every two minutes. What was read of
-   the other products stays, so going back to one shows it at once. */
+/* A product's runs, newest first, the newest one's manifest and the job's status, read again every two minutes (the manifest, which
+   is large, only when there is a newer one). What was read of the other products stays, so going back to one shows it at once. */
 const NO_RUNS = [];
 function useRuns(product) {
-  const [got, setGot] = useState({});
+  const [got, setGot] = useState({}), now = useRef(got);
+  now.current = got;
   const load = useCallback(async () => {
-    const [runs, latest, status] = await Promise.all([listRuns(product).catch(() => null), newestRun(product).then(withRisk).catch(() => null),
-      novaFetch(`/api/nova/${product}/status`).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
+    const list = listRuns(product).catch(() => null), have = now.current[product]?.latest;
+    const newest = newerRun(product, have, list).then((m) => m && withRisk(m)).catch(() => null);
+    const [runs, latest, status] = await Promise.all([list, newest, novaFetch(`/api/nova/${product}/status`).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
     setGot((g) => {
       const was = g[product] || {};
       return { ...g, [product]: { runs: runs || was.runs, latest: latest && !sameRun(latest, was.latest) ? latest : was.latest, status: status || was.status, read: true } };
@@ -296,19 +292,22 @@ function useRuns(product) {
   const { runs = NO_RUNS, latest = null, status = null, read = false } = got[product] || {};
   return { runs, latest, status, read, reload: load };
 }
-/* A run that is not the latest, by its name (null: none wanted): { id, run }, { id, error }, or { id } while it is read. */
-function useOldRun(product, id) {
-  const [got, setGot] = useState(null);
+/* A run that is not the latest, by the time it was made for (ms; null: none wanted): { id, run }, { id, error }, or { id } while it is
+   read. id: its name among the full runs, which names the time for any of them. */
+function useOldRun(product, t) {
+  const [got, setGot] = useState(null), id = t && idAt(product, t);
   useEffect(() => {
     if (!id) return undefined;
     let alive = true;
-    openRun(product, id).then(withRisk).then((run) => alive && setGot({ id, run })).catch((e) => alive && setGot({ id, error: e.message || 'This run could not be read' }));
+    openRun(product, timeOf(id)).then(withRisk).then((run) => alive && setGot({ id, run })).catch((e) => alive && setGot({ id, error: e.message || 'This run could not be read' }));
     return () => { alive = false; };
   }, [product, id]);
   return !id ? null : got?.id === id ? got : { id };
 }
 
 /* ── map ─────────────────────────────────────────────────────────────────── */
+/* as high as leaves the row of times in sight under it */
+const NOVA_MAP = { ...MAP_BOX, height: 'clamp(420px, calc(100vh - 372px), 760px)', minHeight: 420 };
 /* One frame (or one whole day) of one field. While hours are being combined (`combining`) it
    fetches nothing and shows `combined`, the field the page made, once it is ready. */
 function NovaMap({ product, manifest, lead, day = null, layerKey, layer, style, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null }) {
@@ -345,18 +344,20 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, layer, style, 
   useEffect(() => {
     if (combining || drawn) { setBusy(false); setErr(null); return undefined; }
     if (!manifest || lead == null || manifest.product !== product) return undefined;   // a product switch, before its run arrives
-    let alive = true;
+    let alive = true, later;
     const when = day ? { day } : { lead }, grid = manifest.grid;
-    setBusy(true); setErr(null);
+    const slow = setTimeout(() => setBusy(true), 220);                                 // a map that is there at once needs no word about it
+    setErr(null);
     novaField(manifest, layerKey, when).then((data) => {
       if (!alive) return;
       const mine = { data, grid, layer, leadH };
       dataRef.current = mine; setGot(mine);
-      /* the risk is told with the two chances it is made of */
-      if (layer.risk) chancesOf(manifest, when).then((x) => { mine.chances = x; }).catch(() => { /* the level alone */ });
+      /* the times that may be next, and once it stays, the two chances the risk is made of, to tell it with */
+      if (!day) { const f = manifest.frames, i = f.findIndex((x) => x.lead_min === lead); readAhead(manifest, layerKey, [1, 2, 3, 4, 5, 6, -1].map((k) => f[(i + k + f.length) % f.length].lead_min), () => alive); }
+      if (layer.risk) later = setTimeout(() => chancesOf(manifest, when).then((x) => { mine.chances = x; }).catch(() => { /* the level alone */ }), 300);
     }).catch((e) => { if (alive) { setErr(String(e.message || e)); dataRef.current = null; setGot(null); } })
-      .finally(() => alive && setBusy(false));
-    return () => { alive = false; };
+      .finally(() => { if (alive) { clearTimeout(slow); setBusy(false); } });
+    return () => { alive = false; clearTimeout(slow); clearTimeout(later); };
   }, [product, manifest, lead, layerKey, layer, day, combining, leadH, drawn]);
   /* what lies on the map: the field read, or the hours put together; Hyper-Short draws its own (above) */
   useEffect(() => {
@@ -366,7 +367,7 @@ function NovaMap({ product, manifest, lead, day = null, layerKey, layer, style, 
   }, [drawn, combining, combined, got, style, map]);
   return (
     <div style={{ position: 'relative' }}>
-      <div ref={el} style={MAP_BOX} />
+      <div ref={el} style={NOVA_MAP} />
       {(busyText || busy || (drawn && live.busy)) && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fff', T.mid) }}>{busyText || 'Loading field…'}</div>}
       {drawn && !live.map && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>This browser cannot draw this map (WebGL is off)</div>}
       {drawn && live.map && live.error && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>This map could not be loaded</div>}
@@ -402,8 +403,8 @@ function NovaModel({ asked }) {
   /* the run picked, as the time it was made for, so that the other area shows its run of the same time; none: the latest is
      followed. The Main Run's and Hyper-Short's each stay picked while the other is looked at. */
   const [picked, setPicked] = useState({});
-  const pickedAt = picked[kind] ?? null, wantId = pickedAt == null ? null : idAt(product, pickedAt);
-  const old = useOldRun(product, wantId && wantId !== latest?.run_id && (runs.length || read) ? wantId : null);
+  const pickedAt = picked[kind] ?? null;
+  const old = useOldRun(product, pickedAt && pickedAt !== timeOf(latest?.run_id) && (runs.length || read) ? pickedAt : null);
   const kept = useRef(null);                            // while a picked run is being read, the one on show stays
   const manifest = old ? old.run || (old.error ? latest : kept.current?.product === product ? kept.current : null) : latest;
   kept.current = manifest;
@@ -422,9 +423,9 @@ function NovaModel({ asked }) {
   const [hover, setHover] = useState(null);
   const [showLightning, setShowLightning] = useState(() => { try { return localStorage.getItem('nova_lightning') === '1'; } catch { return false; } });
   const [strikeSpan, setStrikeSpan] = useState(() => { try { const v = localStorage.getItem('nova_strike_span'); return SPANS.some((s) => s.id === v) ? v : 'today'; } catch { return 'today'; } });
-  /* Main Run: a day opens as its WHOLE-DAY risk (max over the day); 3-hourly frames are opt-in */
-  const [threeHourly, setThreeHourly] = useState(() => { try { return localStorage.getItem('nova_3h') === '1'; } catch { return false; } });
-  useEffect(() => { try { localStorage.setItem('nova_3h', threeHourly ? '1' : '0'); } catch { /* blocked */ } }, [threeHourly]);
+  /* the Main Run: a day opens as the risk at any time of it; single times are a press away */
+  const [single, setSingle] = useState(() => { try { return localStorage.getItem('nova_3h') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('nova_3h', single ? '1' : '0'); } catch { /* blocked */ } }, [single]);
   useEffect(() => { try { localStorage.setItem('nova_lightning', showLightning ? '1' : '0'); localStorage.setItem('nova_strike_span', strikeSpan); } catch { /* blocked */ } }, [showLightning, strikeSpan]);
   /* combining hours: one map from a start time to an end time, which may be on another day */
   const [combine, setCombine] = useState(null);             // { from, to, how }: valid times (ms), or null when off
@@ -437,7 +438,7 @@ function NovaModel({ asked }) {
   useEffect(() => { setPlaying(false); setHover(null); }, [product]);
   useEffect(() => { if (product === 'europe') setTab((t) => (t === 'learning' ? 'map' : t)); }, [product]);      // its own learning is not nightly
 
-  const frames = useMemo(() => (manifest?.frames || []).filter((f) => f.valid).sort((a, b) => a.lead_min - b.lead_min), [manifest]);
+  const frames = useMemo(() => (manifest?.frames || []).filter((f) => f.valid).sort((a, b) => a.lead_min - b.lead_min), [manifest]), hourly = isHourly(manifest);
   /* Hyper-Short: one clock for its map, its slider and the words beside it; the frame on show follows it */
   const run = isHyper && manifest?.product === 'hyper' ? manifest : null;
   const moments = useMemo(() => (run ? momentsOf(run) : NO_MOMENTS), [run]);
@@ -448,13 +449,18 @@ function NovaModel({ asked }) {
   const idx = isHyper ? Math.max(0, frames.indexOf(words?.frame)) : frameNear(frames, at);
   const frame = frames[idx];
   const setIdx = (i) => { const f = frames[Math.max(0, Math.min(frames.length - 1, i))]; if (f) setAt(Date.parse(f.valid)); };
-  const onward = useRef(null);
-  onward.current = () => (isHyper ? clock.set(clock.pos >= moments.length - 1 ? 0 : Math.floor(clock.pos + 1e-6) + 1) : setIdx(idx + 1 < frames.length ? idx + 1 : 0));
+  const onward = useRef(null), waited = useRef(0);
+  onward.current = () => {
+    if (isHyper) { clock.set(clock.pos >= moments.length - 1 ? 0 : Math.floor(clock.pos + 1e-6) + 1); return; }
+    const to = idx + 1 < frames.length ? idx + 1 : 0;
+    if (waited.current < 12 && !hasField(manifest, layerKey, frames[to].lead_min)) { waited.current += 1; return; }        // its map is on its way
+    waited.current = 0; setIdx(to);
+  };
   useEffect(() => {
     if (!playing || drawn) return undefined;
-    const t = setInterval(() => onward.current(), 900);
+    const t = setInterval(() => onward.current(), hourly ? 480 : 900);
     return () => clearInterval(t);
-  }, [playing, drawn]);
+  }, [playing, drawn, hourly]);
   const next = () => setIdx(idx + 1);
   const prev = () => setIdx(idx - 1);
   /* another run: the day or the hour on the map stays */
@@ -496,7 +502,7 @@ function NovaModel({ asked }) {
   const curDay = frame ? ukDay(frame.valid) : null;
   const today = days.find((d) => d.key === curDay), dayMax = today?.max || 0, headline = levelWords(today?.level || 0);
   const dayMeta = frame ? (manifest?.days || []).find((d) => d.lead_min?.includes(frame.lead_min)) : null;
-  const dayView = !isHyper && !threeHourly && !!dayMeta && dayMeta.fields.includes(layerKey);
+  const dayView = !isHyper && !single && !!dayMeta && dayMeta.fields.includes(layerKey);
   const fieldMax = (f, fr = frame) => {
     if (win.length) return win.reduce((m, x) => { const v = x.f.stats?.[f]?.max; return v == null ? m : Math.max(m ?? v, v); }, null);
     return (dayView && dayMeta?.stats?.[f] ? dayMeta.stats[f].max : fr?.stats?.[f]?.max) ?? null;
@@ -504,18 +510,26 @@ function NovaModel({ asked }) {
   const highest = fieldMax(layerKey);
   /* how far ahead the picture on show is (a whole day: the middle of it): later days are drawn smoother */
   const shownLeadH = isHyper ? 0 : dayView ? dayMeta.lead_min.reduce((x, y) => x + y, 0) / dayMeta.lead_min.length / 60 : (frame?.lead_h || 0);
-  /* the lightning over the map: "the map's time" is the whole day, the combined hours, or half a step either side of a frame */
-  const halfStep = frames.length > 1 ? ((frames[1].lead_min - frames[0].lead_min) / 2) * 60e3 : 0;
-  const mapTime = win.length ? { from: win[0].t - halfStep, to: win[win.length - 1].t + halfStep }
+  /* the lightning over the map: "the map's time" is the whole day, the combined hours, or what a time's map speaks for: so long
+     before and after it, but of an hourly run nothing from before it was made */
+  const reach = isHyper ? (frames.length > 1 ? (frames[1].lead_min - frames[0].lead_min) / 2 : 0) * 60e3 : reachOf(manifest) * 60e3;
+  const since = (t, f) => (hourly && f.lead_min === 0 ? t : t - reach);
+  const mapTime = win.length ? { from: since(win[0].t, win[0].f), to: win[win.length - 1].t + reach }
     : isHyper ? (words ? { from: words.at - 7.5 * 60e3, to: words.at + 7.5 * 60e3 } : null)
-    : dayView ? { day: dayMeta.date } : frame ? { from: Date.parse(frame.valid) - halfStep, to: Date.parse(frame.valid) + halfStep } : null;
+    : dayView ? { day: dayMeta.date } : frame ? { from: since(Date.parse(frame.valid), frame), to: Date.parse(frame.valid) + reach } : null;
   const strikes = useStormStrikes({ on: showLightning && tab === 'map', span: strikeSpan, map: mapTime, region: region.strikes });
   const strikeText = strikeWords(strikes, strikeSpan);
   const P = PRODUCTS[product];
   /* the run on show is the newest one published */
   const onLatest = !!manifest && manifest.run_id === latest?.run_id;
   const dayCards = days.map((d) => ({ ...d, ...levelWords(d.level), on: combine ? win.some((x) => x.day === d.key) : d.key === curDay }));
-  const pickDay = (d) => { if (combine) dayWindow(d.key); else setIdx(d.first); };
+  /* a day: its whole map, or while single times are looked at the same time of that day */
+  const pickDay = (d) => {
+    if (combine) { dayWindow(d.key); return; }
+    const mins = slots[idx]?.mins ?? 0, that = slots.filter((x) => x.day === d.key);
+    setIdx(single && that.length ? slots.indexOf(that.reduce((b, x) => (Math.abs(x.mins - mins) < Math.abs(b.mins - mins) ? x : b))) : d.first);
+  };
+  const three = useMemo(() => (hourly && !combine && !dayView && frame ? threeHours(manifest.chance.three, frame.lead_min === 0) : null), [hourly, combine, dayView, frame, manifest]);
 
   /* a newer run that no longer covers the window: start again from its first frame */
   useEffect(() => { if (combine && slots.length && !win.length) setCombine((c) => c && { ...c, ...spanFrom(slots, 0, 12) }); }, [combine, slots, win.length]);
@@ -576,7 +590,7 @@ function NovaModel({ asked }) {
         </div>
         {/* its area: Hyper-Short is made for the UK and Ireland alone */}
         {isHyper ? <span style={{ ...pill(T.soft, T.text) }}>{region.name}</span> : <AreaSwitch area={region.id} onPick={(a) => setProduct(a === 'europe' ? 'europe' : 'main')} />}
-        <RunButton runs={runs} value={old && !old.error ? wantId : null} at={pickedAt} onPick={pickRun} older={older}
+        <RunButton runs={runs} value={old && !old.error ? runs.find((r) => r.at === pickedAt)?.id ?? old.id : null} at={pickedAt} onPick={pickRun} older={older}
           foot={<Link to={`/TCMArchive?product=${product}`} className="rl-foot">Every run on a calendar</Link>} />
         <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs" aria-label="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
       </HeaderBar>
@@ -617,7 +631,7 @@ function NovaModel({ asked }) {
                 <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{!read || old ? 'Loading the run…' : product === 'europe' ? 'The first run for Europe is on its way' : `No published ${P.label} run yet`}</div>
                 {read && !old && (
                   <div style={{ fontSize: '0.78rem', marginTop: 4 }}>
-                    {status?.state ? `Current job: ${status.state}. ` : ''}{`Next run due ${status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—'}, UK time.`}
+                    {status?.state ? `Current job: ${status.state}. ` : ''}<NextRun status={status} />
                   </div>
                 )}
               </div>
@@ -665,7 +679,8 @@ function NovaModel({ asked }) {
                   <Legend layer={layer} rain={drawn === 'rain'} run={run} />
                   {!combine && drawn !== 'rain' && highest != null && !layer.low && !layer.of && layer.look.place(highest) < 1 && (
                     <div style={{ fontSize: '0.72rem', color: T.mid }}>
-                      {layer.risk ? `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(fieldMax('p_thunder') || 0)}.`
+                      {layer.risk ? (three ? `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(frame.three?.p_thunder ?? three(fieldMax('p_thunder') || 0))} in three hours.`
+                        : `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(fieldMax('p_thunder') || 0)}.`)
                         : layer.pct ? `Nothing to show at this time: the highest chance anywhere is ${pctText(highest)}.` : 'Nothing to show at this time: the values stay below the lowest colour everywhere.'}
                     </div>
                   )}
@@ -694,19 +709,33 @@ function NovaModel({ asked }) {
                     strikes={strikes} combining={!!combine} combined={combined}
                     busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} leadH={shownLeadH}
                     hyper={isHyper ? { run, moments, clock, playing, drawn, tracks: tracks && tracksNow(run, words), pick, onPick: setPick, read: readAt } : null} />
-                  {hover && Number.isFinite(hover.v) && <UnderMouse>{hoverText(hover, layer, { combine, avg: combine && how === 'mean' && layerKey !== 'precip_accum', any, rain: drawn === 'rain' })}</UnderMouse>}
+                  {hover && Number.isFinite(hover.v) && <UnderMouse>{hoverText(hover, layer, { combine, avg: combine && how === 'mean' && layerKey !== 'precip_accum', any, rain: drawn === 'rain', three })}</UnderMouse>}
                 </div>
-                {/* timeline */}
-                {!combine && !isHyper && manifest?.days?.length > 0 && (
-                  <WholeDayBar title={dayView ? `${dayMeta.label} · whole day` : frame ? `${dayName(frame.valid)} ${hhmm(frame.valid)}` : '—'}
-                    checked={threeHourly} onChange={(v) => { setThreeHourly(v); setPlaying(false); }} label="3-hourly view"
-                    notes={(
+                {/* the times: a whole day, or one by one */}
+                {!combine && !isHyper && frame && (
+                  <div style={{ ...card, padding: '12px 14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      {manifest.days?.length > 0 && <Switch label="What the map shows" items={[{ id: 'day', name: 'Whole day' }, { id: 'time', name: hourly ? 'Hour by hour' : 'Every 3 hours' }]} value={single ? 'time' : 'day'}
+                        onPick={(v) => { setSingle(v === 'time'); setPlaying(false); }} />}
+                      {!dayView && (
+                        <span style={{ display: 'inline-flex', gap: 5 }}>
+                          <button type="button" onClick={prev} aria-label="Previous time" style={btn}><ChevronLeft style={{ width: 16, height: 16 }} /></button>
+                          <PlayButton playing={playing} setPlaying={setPlaying} className="is-small" />
+                          <button type="button" onClick={next} aria-label="Next time" style={btn}><ChevronRight style={{ width: 16, height: 16 }} /></button>
+                        </span>
+                      )}
+                      <div style={{ fontWeight: 900, fontSize: '0.98rem', fontVariantNumeric: 'tabular-nums' }}>{dayView ? `${dayMeta.label} · whole day` : `${dayName(frame.valid)} ${hhmm(frame.valid)}`}</div>
                       <>
                         {dayView && <span style={{ ...pill(T.soft, T.mid) }}>{!before && layer.risk ? 'risk at any time of the day' : !before && isChance(layerKey) ? 'chance at any time of the day' : layer.low ? 'lowest value at any time of the day' : 'highest value at any time of the day'}{dayMeta.whole ? ` (before ${hhmm(manifest.init_utc)} from earlier runs)` : dayMeta.complete ? '' : ' (part day in this run)'}</span>}
                         {product === 'main' && shownLeadH > 30 && <span style={{ ...pill(T.soft, T.mid) }} title="Beyond about a day and a half the forecast comes mostly from models with 10 to 28 km cells, so the map is drawn smoothed. The numbers are unchanged.">broad areas only this far ahead</span>}
-                        {!threeHourly && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
+                        {!single && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
                       </>
-                    )} />
+                      <span style={{ ...pill(onLatest ? '#dcfce7' : '#eef2ff', onLatest ? '#15803d' : '#4338ca'), marginLeft: 'auto' }}>{runLine(manifest.init_utc, onLatest)}</span>
+                    </div>
+                    <HourRow frames={frames} index={idx} whole={dayView ? dayMeta.date : null} onTime={(i) => { setPlaying(false); setSingle(true); setIdx(i); }}
+                      onDay={(key) => { const d = days.find((x) => x.key === key); setPlaying(false); setSingle(false); if (d) setIdx(d.first); }} />
+                    <div style={{ marginTop: 6, fontSize: '0.7rem', color: T.mid }}><RowNote frames={frames} hourly={hourly} step={manifest.step_h} /></div>
+                  </div>
                 )}
                 {!combine && isHyper && words && (
                   <div style={{ ...card, padding: '12px 14px', color: T.text }}>
@@ -728,21 +757,9 @@ function NovaModel({ asked }) {
                     )}
                   </div>
                 )}
-                {!combine && !isHyper && (threeHourly || !manifest?.days?.length) && (
-                <TimeBar title={frame ? `${dayName(frame.valid)} ${hhmm(frame.valid)}` : '—'} count={frames.length} index={idx} onIndex={setIdx}
-                  playing={playing} setPlaying={setPlaying} onPrev={prev} onNext={next}
-                  badges={(
-                    <>
-                      <span style={{ ...pill(T.soft, T.mid), fontFamily: MONO }}>valid · {frame ? leadText(frame.lead_min) : '—'}</span>
-                      <span style={{ ...pill(onLatest ? '#dcfce7' : '#eef2ff', onLatest ? '#15803d' : '#4338ca'), marginLeft: 'auto' }}>{runLine(manifest.init_utc, onLatest)}</span>
-                    </>
-                  )}
-                  ends={[frames[0] && `${hhmm(frames[0].valid)} T+0`, `every ${manifest.step_h} h to T+${manifest.horizon_h}`,
-                    frames.length > 0 && `${dayName(frames[frames.length - 1].valid)} ${hhmm(frames[frames.length - 1].valid)}`]} />
-                )}
                 {combine && (
                   <CombinePanel slots={slots} days={days} combine={combine} setCombine={setCombine} win={win} stats={comboStats} prog={comboProg} err={comboErr}
-                    layerKey={layerKey} layer={layer} any={any} saving={saving} canSave={!!combined && !comboProg}
+                    layerKey={layerKey} layer={layer} any={any} held={!hourly && !isHyper} saving={saving} canSave={!!combined && !comboProg}
                     onSave={saveImage} onClose={() => setCombine(null)} dayTabs={!isHyper} />
                 )}
                 {isHyper && (
@@ -770,6 +787,16 @@ function NovaModel({ asked }) {
     </div>
   );
 }
+/* under the row of times: how far apart they are, and what the bars are */
+function RowNote({ frames, hourly, step }) {
+  const at = (f) => `${dayName(f.valid)} ${hhmm(f.valid)}`, fine = hourly ? frames.reduce((n, f, i) => (i && f.lead_min - frames[i - 1].lead_min < 60 ? i : n), 0) : 0, end = frames[frames.length - 1];
+  return (
+    <>
+      <span>{fine && fine < frames.length - 1 ? `Every half hour to ${at(frames[fine])}, then every hour to ${at(end)}.` : fine ? `Every half hour to ${at(end)}.` : hourly ? `Every hour to ${at(end)}.` : `Every ${step || 3} hours to ${at(end)}.`}</span>{' '}
+      <span>The bars show the thunderstorm risk at each time.</span>
+    </>
+  );
+}
 /* what a chance on the map means: the same on the UK's map and on Europe's */
 function ChanceNote({ manifest, product, leadH }) {
   const europe = product === 'europe';
@@ -778,8 +805,9 @@ function ChanceNote({ manifest, product, leadH }) {
       <Info style={{ width: 15, height: 15, flexShrink: 0, color: T.sky }} />
       {meansDay(manifest) ? (
         <span>
-          <b>What the thunderstorm chance means:</b> the chance of lightning within 25 miles (40 km). On a whole-day map it is for any time of that day, on a 3-hourly map for the three hours around the time.
-          It is checked against real lightning: 10% means it has happened about one time in ten. The first two maps also carry ahead the storms already flashing when the run is made. Only the lightning still to come counts.
+          <b>What the thunderstorm chance means:</b> the chance of lightning within 25 miles (40 km). {isHourly(manifest) ? 'On a whole-day map it is for any time of that day, on an hour’s map for the half hour before and after its time. The risk colours mean the same on both: an hour’s go by the three hours around it.'
+            : 'On a whole-day map it is for any time of that day, on a 3-hourly map for the three hours around the time.'}
+          {' '}It is checked against real lightning: 10% means it has happened about one time in ten. {isHourly(manifest) ? 'The first hours also carry on the storms already flashing when the run is made.' : 'The first two maps also carry ahead the storms already flashing when the run is made.'} Only the lightning still to come counts.
           {europe ? ' Over the UK and Ireland this map shows the same as the UK’s own.' : ' In winter it says little beyond about two days ahead.'} Tornado layers show air that favours tornadoes, not a tornado forecast.{europe ? ' Times are UK time.' : ''}
         </span>
       ) : (
@@ -818,7 +846,7 @@ function PlaceCard({ pick, place, run, onClear }) {
 
 /* Combine hours: the start and the end (day and time), quick windows, how to combine, and what
    came out of it: the highest value, when it came and the area at each risk level. */
-function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err, layerKey, layer, any, saving, canSave, onSave, onClose, dayTabs }) {
+function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err, layerKey, layer, any, held, saving, canSave, onSave, onClose, dayTabs }) {
   if (!win.length) return null;
   const accum = layerKey === 'precip_accum';
   const a = win[0], b = win[win.length - 1];
@@ -915,7 +943,7 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
         </div>
       )}
       <div style={{ fontSize: '0.7rem', color: T.mid, lineHeight: 1.55 }}>
-        {accum ? 'The rain that falls between the first and the last time, from the run’s rain rate (Main Run frames hold for 3 h each).'
+        {accum ? (held ? 'The rain that falls between the first and the last time, from the run’s rain rate (Main Run frames hold for 3 h each).' : 'The rain that falls between the first and the last time.')
           : combine.how === 'mean'
             ? `Average: the mean of the ${win.length} frames at every point. It shows how long a risk lasts and always sits at or below the peak.`
             : layer.risk ? 'At any time: the risk at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chances at a point and the likeliest time.'
@@ -1011,6 +1039,11 @@ function runWord(m) {
   return lost > 1 ? `${lost} MAPS MISSING` : 'MAPS MISSING';
 }
 
+/* when the next runs are due: of the storm models one is made every hour, and four times a day all of it from new model data */
+function NextRun({ status }) {
+  const full = status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—';
+  return status?.next_hour_utc ? <><span>{`Next run due ${runWhen(status.next_hour_utc)}, UK time.`}</span>{' '}<span>{`The next one from new data of every model is due ${full}.`}</span></> : <span>{`Next run due ${full}, UK time.`}</span>;
+}
 function StatusPanel({ manifest, status, latest }) {
   return (
     <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
@@ -1023,7 +1056,7 @@ function StatusPanel({ manifest, status, latest }) {
       )}
       {/* the run still to come: on a line of its own, after the one on show */}
       <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}`, fontSize: '0.72rem', color: T.faint }}>
-        {`Next run due ${status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—'}, UK time.`}{status?.running ? ` A run is being made since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}.` : ''}
+        <NextRun status={status} />{status?.running ? ` A run is being made since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}.` : ''}
       </div>
       {manifest && (
         <>

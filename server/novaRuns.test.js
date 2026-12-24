@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { anyTime, isChance, meansDay, windowHours } from '../src/lib/novaChance.js';
-import { airLead, fieldUrl, frameNear, idAt, ofPages, runKey, sameRun, timeOf } from '../src/lib/novaRuns.js';
+import zlib from 'node:zlib';
+import { airLead, fieldUrl, frameNear, heldField, idAt, isHeld, listRuns, newerRun, ofPages, openRun, runKey, sameRun, timeOf } from '../src/lib/novaRuns.js';
 
 const day = JSON.parse(fs.readFileSync(new URL('../tools/tcm-nova/nova/nova3_combine.json', import.meta.url), 'utf8')).day;
 
@@ -49,6 +50,51 @@ test('a run by its time, the same on both maps, and its files', () => {
   assert.equal(ofPages(m), m);
   assert.ok(sameRun(m, { ...m }) && !sameRun(m, { ...m, published_utc: '2026-12-23T10:00:00Z' }) && !sameRun(null, null));
   assert.notEqual(runKey(m), runKey({ ...m, published_utc: '2026-12-23T10:00:00Z' }));
+});
+
+/* the pages' questions, answered from a table: address (without what follows a ?) → what it says, or nothing: 404 */
+async function asking(answers, f) {
+  const asked = [], real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    asked.push(url);
+    const x = answers[url.split('?')[0]];
+    if (x instanceof Uint8Array) return new Response(x, { headers: { 'X-Nova-Dtype': 'float16' } });
+    return x ? Response.json(x) : new Response('{}', { status: 404 });
+  };
+  try { await f(asked); } finally { globalThis.fetch = real; }
+}
+
+test('a run made every hour is found by its time, before a full one of the same, and its maps in its own store', async () => {
+  const now = Date.now(), hour = Math.floor(now / 36e5) * 36e5, h = { product: 'main', store: 'mainh', run_id: idAt('mainh', hour), published_utc: '2026-12-24T19:20:41Z' };
+  const full = { product: 'main', run_id: idAt('main', hour), published_utc: '2026-12-24T19:40:00Z' }, old = { product: 'main', run_id: idAt('main', hour - 9 * 864e5), archive: {} };
+  await asking({ [`/api/nova/mainh/runs/${h.run_id}`]: h, [`/api/nova/main/runs/${full.run_id}`]: full }, async () => assert.equal((await openRun('main', hour)).run_id, h.run_id));
+  await asking({ [`/api/nova/main/runs/${full.run_id}`]: full }, async () => assert.equal((await openRun('main', hour)).run_id, full.run_id));
+  /* one from before the hourly runs that are kept: they are not asked for it */
+  await asking({ [`/api/tcm-archive/main/runs/${old.run_id}`]: old }, async (asked) => { assert.ok((await openRun('main', hour - 9 * 864e5)).archive); assert.deepEqual(asked, [`/api/nova/main/runs/${old.run_id}`, `/api/tcm-archive/main/runs/${old.run_id}`]); });
+  await asking({}, async () => assert.rejects(openRun('main', hour), /no longer kept/));
+  assert.ok(fieldUrl(h, 'risk', { lead: 30 }).startsWith(`/api/nova/mainh/runs/${h.run_id}/frame/30/risk?v=`));
+
+  /* and read again only when there is a newer one */
+  const runs = { runs: [{ run_id: h.run_id, published_utc: h.published_utc }, { run_id: full.run_id }] }, latest = { ...h, published_utc: '2026-12-24T19:50:00Z' };
+  await asking({ '/api/nova/main/runs': runs, '/api/nova/main/latest': latest }, async (asked) => {
+    assert.equal((await listRuns('main'))[0].id, h.run_id);
+    assert.equal(await newerRun('main', h), null);
+    assert.ok(!asked.some((u) => u.includes('/latest')));
+    assert.equal((await newerRun('main', { ...h, published_utc: '2026-12-24T19:00:00Z' })).published_utc, latest.published_utc);
+    assert.equal((await newerRun('main', null)).run_id, h.run_id);
+    assert.ok(asked.every((u) => u.endsWith('?hourly')));
+  });
+});
+
+test('a map read once is kept, and one that failed is asked for again', async () => {
+  const m = { product: 'europe', store: 'europeh', run_id: 'europeh-20261224T1900Z', published_utc: '2026-12-24T19:20:41Z', grid: { nx: 2, ny: 1 }, fields: { p_thunder: 'float16' } };
+  const at = `/api/nova/europeh/runs/${m.run_id}/frame/60/p_thunder`, file = new Uint8Array(zlib.deflateSync(Buffer.from(new Uint16Array([0x3800, 0x3c00]).buffer)));   // 0.5 and 1 as half floats
+  await asking({}, async () => { await assert.rejects(heldField(m, 'p_thunder', { lead: 60 })); assert.ok(!isHeld(m, 'p_thunder', { lead: 60 })); });
+  await asking({ [at]: file }, async (asked) => {
+    const [a, b] = await Promise.all([heldField(m, 'p_thunder', { lead: 60 }), heldField(m, 'p_thunder', { lead: 60 })]);
+    assert.deepEqual([...a], [0.5, 1]);
+    assert.ok(a === b && asked.length === 1 && isHeld(m, 'p_thunder', { lead: 60 }) && !isHeld(m, 'p_thunder', { lead: 90 }));
+  });
 });
 
 test('the chance of severe storms at a time is of that time', () => {

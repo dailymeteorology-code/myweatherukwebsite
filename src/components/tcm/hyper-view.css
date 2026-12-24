@@ -14,6 +14,8 @@
 .hv-ticks span { position: absolute; transform: translateX(-50%); font: 650 0.64rem -apple-system, BlinkMacSystemFont, Inter, sans-serif; opacity: 0.62; font-variant-numeric: tabular-nums; }
 .hv-play { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 99px; cursor: pointer; color: #fff; background: #0a84ff; }
 .hv-play svg { width: 17px; height: 17px; stroke-width: 1; }
+.hv-play.is-small { width: 34px; height: 34px; }
+.hv-play.is-small svg { width: 14px; height: 14px; }
 .hv-storm span {
   position: absolute; transform: translate(8px, -50%); display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px 1px 4px; border-radius: 99px; white-space: nowrap;
   background: rgba(11, 18, 32, 0.82); color: #fff; font: 700 10px/15px -apple-system, BlinkMacSystemFont, Inter, sans-serif; font-variant-numeric: tabular-nums;

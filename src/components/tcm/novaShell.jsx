@@ -177,6 +177,19 @@ export function WholeDayBar({ title, notes, checked, onChange, label }) {
   );
 }
 
+/** One of a few, side by side. items: [{ id, name }] */
+export function Switch({ label, items, value, onPick }) {
+  return (
+    <div role="radiogroup" aria-label={label} style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 11, padding: 3 }}>
+      {items.map((x) => (
+        <button key={x.id} type="button" role="radio" aria-checked={value === x.id} onClick={() => onPick(x.id)}
+          style={{ border: 0, borderRadius: 8, padding: '7px 13px', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap',
+            background: value === x.id ? '#0f172a' : 'transparent', color: value === x.id ? '#fff' : T.mid }}>{x.name}</button>
+      ))}
+    </div>
+  );
+}
+
 /* single times: back, play, next, and a slider through the run */
 export function TimeBar({ title, badges, count, index, onIndex, playing, setPlaying, onPrev, onNext, ends, children }) {
   return (

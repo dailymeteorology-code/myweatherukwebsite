@@ -3,7 +3,11 @@
 
    A model's newer runs are in its own store (/api/nova: a week of the Main Runs, for the UK and for Europe, and two days of
    Hyper-Short), every run there has been in the archive (/api/tcm-archive), with its main maps. Both answer the same questions
-   at two addresses, so a run is opened by its name alone and read from wherever its manifest came from. */
+   at two addresses, so a run is opened by the time it was made for and read from wherever its manifest came from.
+
+   Since 24 December 2026 a run is made from the newest Main Run every hour, for every half hour of the next twelve and every hour
+   after them (tools/tcm-nova/nova/hourly.py). `?hourly` asks for those too, one in place of a full run of the same time. Such a
+   manifest names its own store (`store`: mainh, europeh) and reads like any other. */
 import { RISK_DTYPE, fromByte } from './stormRisk.js';
 
 const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
@@ -13,19 +17,21 @@ export const novaFetch = (url) => fetch(url, { headers: authHeaders() });
 export const timeOf = (id) => { const t = /-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/.exec(id || ''); return t ? Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5]) : NaN; };
 export const idAt = (product, t) => `${product}-${new Date(t).toISOString().slice(0, 16).replace(/[-:]/g, '')}Z`;
 
-const lineOf = (r) => ({ id: r.run_id, at: timeOf(r.run_id), chance: !!r.chance });
+/* where the runs made every hour are kept */
+const HOURLY = { main: 'mainh', europe: 'europeh' }, KEPT = 3 * 864e5;
+const lineOf = (r) => ({ id: r.run_id, at: timeOf(r.run_id), chance: !!r.chance, published: r.published_utc || null });
 async function lines(url) {
   const r = await novaFetch(url);
   if (r.status === 401 || r.status === 403) { const e = new Error('TCM NOVA is not open yet'); e.locked = true; throw e; }
   if (!r.ok) throw new Error('The runs could not be listed');
   return ((await r.json()).runs || []).map(lineOf).filter((x) => x.at).sort((a, b) => b.at - a.at);
 }
-/** A product's newer runs, newest first: [{ id, at (ms), chance (its numbers mean what novaChance.js says) }]. */
-export const listRuns = (product) => lines(`/api/nova/${product}/runs`);
+/** A product's newer runs, newest first: [{ id, at (ms), chance (its numbers mean what novaChance.js says), published }]. */
+export const listRuns = (product) => lines(`/api/nova/${product}/runs?hourly`);
 /** Every older run, from the archive. */
 export const olderRuns = async (product, listed = []) => {
-  const there = new Set(listed.map((r) => r.id)), oldest = Math.min(...listed.map((r) => r.at), Infinity);
-  return (await lines(`/api/tcm-archive/${product}/runs?brief=1`)).filter((r) => !there.has(r.id) && r.at < oldest);
+  const oldest = Math.min(...listed.map((r) => r.at), Infinity);
+  return (await lines(`/api/tcm-archive/${product}/runs?brief=1`)).filter((r) => r.at < oldest);
 };
 
 /* The day a run began in, whole (server/novaDay.js): the hours before the run was made come from the runs before it. That day's
@@ -35,15 +41,22 @@ export const ofPages = (m) => (m.days?.some((d) => d.whole) ? { ...m, days: m.da
 
 /** The newest run of a product ('main', 'europe' or 'hyper'): its manifest. Throws { locked } when only admins may see it. */
 export async function newestRun(product) {
-  const r = await novaFetch(`/api/nova/${product}/latest`);
+  const r = await novaFetch(`/api/nova/${product}/latest?hourly`);
   if (r.status === 401 || r.status === 403) { const e = new Error(`${product === 'hyper' ? 'Hyper-Short' : 'TCM NOVA'} is not open yet`); e.locked = true; throw e; }
   if (!r.ok) throw new Error(product === 'europe' ? 'The first run for Europe is on its way' : `No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
   return ofPages(await r.json());
 }
-/** A run by its name: its manifest, from the store or else the archive. */
-export async function openRun(product, id) {
-  for (const at of ['nova', 'tcm-archive']) {
-    const r = await novaFetch(`/api/${at}/${product}/runs/${id}`);
+/** A product's newest run, or null when `have`, read before, still is it: a small question before the whole of it is read again.
+    listed: a promise of the runs there are, where they are asked for anyway. */
+export async function newerRun(product, have, listed = null) {
+  const top = have && (await (listed || listRuns(product)).catch(() => null))?.[0];
+  return top && top.id === have.run_id && top.published && top.published === have.published_utc ? null : newestRun(product);
+}
+/** The run a product made for a time (ms): its manifest, from the runs made every hour, the full ones or else the archive. */
+export async function openRun(product, t) {
+  const quick = Date.now() - t < KEPT ? HOURLY[product] : null, id = idAt(product, t);
+  for (const at of [quick && `nova/${quick}/runs/${idAt(quick, t)}`, `nova/${product}/runs/${id}`, `tcm-archive/${product}/runs/${id}`].filter(Boolean)) {
+    const r = await novaFetch(`/api/${at}`);
     if (r.ok) return ofPages(await r.json());
     if (r.status !== 404) throw new Error('This run could not be read');
   }
@@ -59,7 +72,7 @@ export const runKey = (m) => (m ? `${m.run_id}|${m.published_utc || ''}` : '');
 export function fieldUrl(m, field, { lead = null, day = null, own = false } = {}) {
   const v = Date.parse(m.published_utc || '') || 0, whole = day && !own && !m.archive ? m.days?.find((d) => d.date === day)?.whole?.stamp : null;
   const q = [v && `v=${Math.round(v / 1000).toString(36)}`, whole && `whole=${whole}`].filter(Boolean).join('&');
-  return `/api/${m.archive ? 'tcm-archive' : 'nova'}/${m.product}/runs/${m.run_id}/${day ? `day/${day}` : `frame/${lead}`}/${field}${q ? `?${q}` : ''}`;
+  return `/api/${m.archive ? 'tcm-archive' : 'nova'}/${m.store || m.product}/runs/${m.run_id}/${day ? `day/${day}` : `frame/${lead}`}/${field}${q ? `?${q}` : ''}`;
 }
 /** A file's bytes. */
 export async function readRaw(m, field, at) {
@@ -87,6 +100,27 @@ export async function readField(m, field, at) {
   for (let i = 0; i < u.length; i++) out[i] = h[u[i]];
   return out;
 }
+
+/* The maps read lately, so that going back to one, or on to one that was asked for ahead, shows it at once: the newest of them, up to
+   so many bytes in all. Each is known by its address, which has the run and when it was published in it. */
+const HELD = new Map(), HOLD = 56e6;
+let held = 0;
+/** readField, kept. */
+export function heldField(m, field, at) {
+  const k = fieldUrl(m, field, at), there = HELD.get(k);
+  if (there) { HELD.delete(k); HELD.set(k, there); return there.p; }
+  const x = { size: 0, ready: false };
+  const drop = () => { if (HELD.get(k) === x) { HELD.delete(k); held -= x.size; } };
+  x.p = readField(m, field, at).then((a) => {
+    if (HELD.get(k) === x) { x.ready = true; x.size = a.byteLength; held += x.size; }
+    for (const [q, y] of HELD) { if (held <= HOLD || q === k) break; if (y.ready) { HELD.delete(q); held -= y.size; } }
+    return a;
+  }, (e) => { drop(); throw e; });
+  HELD.set(k, x);
+  return x.p;
+}
+/** Whether a map has been read already. */
+export const isHeld = (m, field, at) => !!HELD.get(fieldUrl(m, field, at))?.ready;
 
 /** The frame that has the chance of severe storms, and the state of the air, for the one at `lead` (minutes): Hyper-Short keeps
     them by the hour, its rain and lightning by the quarter. In the other models every frame has its own (theirs name the frame

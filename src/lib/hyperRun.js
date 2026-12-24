@@ -12,7 +12,7 @@ import { halves, novaFetch, readRaw } from '@/lib/novaRuns';
 import { loadNova } from '@/lib/tcmApp';
 
 /** The newest run, or an earlier one by its id. Throws { locked } when only admins may see it. */
-export const loadHyper = (id = null) => loadNova('hyper', id);
+export const loadHyper = (t = null) => loadNova('hyper', t);
 
 /* ── the moments of a run ─────────────────────────────────────────────────── */
 /** Every moment, oldest first: the radar pictures the run started from (seen), then the forecast.

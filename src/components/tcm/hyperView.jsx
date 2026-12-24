@@ -63,18 +63,18 @@ function wider(raw, g) {
 
 /* ── the run and the clock ────────────────────────────────────────────────── */
 /** The newest run while `on` (looked for again every three minutes), or the one named. { run, moments, error } */
-export function useHyperRun(on, id = null) {
+export function useHyperRun(on, t0 = null) {
   const [run, setRun] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
     if (!on) return undefined;
     let alive = true;
-    const read = () => loadHyper(id).then((m) => { if (alive) { setRun((r) => (r?.run_id === m.run_id && r?.published_utc === m.published_utc ? r : m)); setError(null); } })
+    const read = () => loadHyper(t0).then((m) => { if (alive) { setRun((r) => (r?.run_id === m.run_id && r?.published_utc === m.published_utc ? r : m)); setError(null); } })
       .catch((e) => { if (alive) setError(e.locked ? 'locked' : e.message || 'Hyper-Short could not be read'); });
     read();
-    const t = id ? null : setInterval(() => { if (document.visibilityState === 'visible') read(); }, 3 * 60e3);
+    const t = t0 ? null : setInterval(() => { if (document.visibilityState === 'visible') read(); }, 3 * 60e3);
     return () => { alive = false; clearInterval(t); };
-  }, [on, id]);
+  }, [on, t0]);
   const moments = useMemo(() => momentsOf(run), [run]);
   return { run, moments, error };
 }

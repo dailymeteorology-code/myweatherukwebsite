@@ -3,6 +3,7 @@
 import React from 'react';
 import { RISKS } from '@/lib/stormRisk';
 import { V3_STARTS } from '@/lib/stormLooks';
+import { isHourly } from '@/lib/novaChance';
 import { SNOW_RISK_LEVELS } from '@/lib/frostKey';
 import { LAYERS as SNOW_LAYERS } from '@/components/frost/frostLayers';
 import './risk-words.css';
@@ -48,7 +49,8 @@ export function KeyWords({ engine, layer, run, items = [] }) {
               <p>All of it is for within 25 miles of a place. Severe storms bring hail of 2 cm or more, damaging gusts or a tornado. Lightning alone, however likely, is never more than a slight risk.</p>
             </>
           )}
-      {layer !== 'rain' && <p>{engine === 'hyper' ? 'The storm maps are for the three hours around the time.' : 'A day’s map is for any time of that day, a time’s map for the three hours around it.'}</p>}
+      {layer !== 'rain' && <p>{engine === 'hyper' ? 'The storm maps are for the three hours around the time.' : isHourly(run) ? 'A day’s map is for any time of that day, an hour’s map for the half hour before and after its time.' : 'A day’s map is for any time of that day, a time’s map for the three hours around it.'}
+        {engine === 'nova' && layer === 'risk' && isHourly(run) && ' An hour’s colour goes by the three hours around it, so it means the same as on every other map.'}</p>}
       {engine === 'nova' && run?.days?.some((d) => d.whole) && <p>Hours before the run was made are shown as they were forecast just before they came.</p>}
       {old && layer !== 'rain' && <p><b>This run was made before 23 December 2026.</b> Its chances were for a smaller area, so they read lower than those of newer runs.</p>}
       {items.length > 0 && layer !== 'risk' && <dl className="is-short">{items.map((k) => <div key={k.label}><dt><i style={{ background: `rgb(${k.rgb.join(',')})` }} />{k.label}</dt></div>)}</dl>}

@@ -4,13 +4,13 @@
      TCM V3     a published run as one 0.5° grid of scores (RiskGridCache "tcm_uk_latest", ~380 KB), three days of
                 thunderstorm, hail, tornado and lightning scores. The old page fetched every run ever kept (about 15 MB,
                 twice, and again every minute) before it drew a thing.
-     TCM NOVA   a Main Run's manifest (~290 KB) and then one map at a time (~200 KB): a whole day's, or a 3-hourly one, on
-                the British National Grid at 2 km or on Europe's own 10 km map (lib/stormArea.js).
+     TCM NOVA   a run's manifest and then one map at a time, a whole day's or an hour's, on the British National Grid at
+                2 km or on Europe's own 10 km map (lib/stormArea.js).
 
    How a map is drawn is in lib/outlookPaint.js, its colours and key in lib/stormLooks.js. */
 import { base44 } from '@/api/base44Client';
 import { AREAS, projectionOf } from '@/lib/stormArea';
-import { airLead, newestRun, openRun, readField } from '@/lib/novaRuns';
+import { airLead, heldField, isHeld, newerRun, newestRun, openRun } from '@/lib/novaRuns';
 import { V3_LOOK } from '@/lib/stormLooks';
 import { RISKS, riskMap, riskOf } from '@/lib/stormRisk';
 
@@ -92,14 +92,25 @@ const withTop = (s) => (s?.p_thunder?.max == null ? s : { ...s, risk: { max: top
 export const withRisk = (m) => (m.fields?.risk || !m.fields?.p_thunder ? m : { ...m, fields: { risk: MADE, ...m.fields },
   frames: (m.frames || []).map((f) => ({ ...f, stats: withTop(f.stats) })),
   days: (m.days || []).map((d) => (d.fields?.includes('p_thunder') ? { ...d, fields: ['risk', ...d.fields], stats: withTop(d.stats), level: levelNo(topRisk(d.stats)) } : d)) });
-/** A run of a product ('main', 'europe' or 'hyper'): its manifest; the newest, or an earlier one by its id. Throws { locked }
-    when only admins may see it. */
-export const loadNova = async (product = 'main', id = null) => withRisk(await (id ? openRun(product, id) : newestRun(product)));
-/** One map of a run (a frame at `lead` minutes, or a whole `day`'s): Float32Array, row 0 = south. */
-export const novaField = async (run, field, at) => (field !== 'risk' || (run.fields?.risk && run.fields.risk !== MADE) ? readField(run, field, at) : riskMap(...await chancesOf(run, at)));
+/** A run of a product ('main', 'europe' or 'hyper'): its manifest; the newest, or the one of an earlier time (ms). Throws
+    { locked } when only admins may see it. */
+export const loadNova = async (product = 'main', t = null) => withRisk(await (t ? openRun(product, t) : newestRun(product)));
+/** The newest run of a product again, or null while `have` still is it. */
+export const newerNova = async (product, have) => { const m = await newerRun(product, have); return m && withRisk(m); };
+/** One map of a run (a frame at `lead` minutes, or a whole `day`'s): Float32Array, row 0 = south. Those read lately are kept. */
+export const novaField = async (run, field, at) => (field !== 'risk' || (run.fields?.risk && run.fields.risk !== MADE) ? heldField(run, field, at) : riskMap(...await chancesOf(run, at)));
 /** The two chances the risk is made of: [of lightning, of severe weather or null]. (Hyper-Short's severe chances are by the hour.) */
 export function chancesOf(run, at) {
-  return Promise.all([readField(run, 'p_thunder', at), run.fields?.p_severe ? readField(run, 'p_severe', at.lead == null ? at : { lead: airLead(run, at.lead) }) : null]);
+  return Promise.all([heldField(run, 'p_thunder', at), run.fields?.p_severe ? heldField(run, 'p_severe', at.lead == null ? at : { lead: airLead(run, at.lead) }) : null]);
+}
+/** Whether a time's map can be shown at once; and the maps of the times that may be wanted next, read quietly one after the other (a
+    promise; `alive` says whether they still are). */
+export const hasField = (run, field, lead) => (run.fields?.[field] === MADE ? isHeld(run, 'p_thunder', { lead }) : isHeld(run, field, { lead }));
+export async function readAhead(run, field, leads, alive) {
+  for (const lead of leads) {
+    if (!alive()) return;
+    if (!hasField(run, field, lead)) await novaField(run, field, { lead }).catch(() => { /* asked for again when it is wanted */ });
+  }
 }
 /** A map's value at a place (between its cells; NaN where it has none). */
 export function novaAt(data, grid, lat, lon) {
