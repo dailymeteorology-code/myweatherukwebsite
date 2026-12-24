@@ -52,7 +52,7 @@ export default function TCMOutlookArchive() {
           : (
             <div className="ol-issues">
               {issues.map(([lead, issue]) => (
-                <OutlookCard key={lead} issue={issue} title={LEAD_WORDS[Number(lead)] || 'Made earlier'} sub={issue.whole_day ? '' : 'part of the day'} />
+                <OutlookCard key={lead} issue={issue} title={LEAD_WORDS[Number(lead)] || 'Made earlier'} sub={issue.whole_day ? '' : 'part of the day'} phone={phone} />
               ))}
             </div>
           )}
@@ -70,7 +70,7 @@ export default function TCMOutlookArchive() {
               <i className="ol-dot" style={d.expected ? { background: LEVEL_COLOUR[d.level] || LEVEL_COLOUR.low } : undefined} aria-hidden="true" />
               <span className="ol-row-main">
                 <b>{shortDay(d.date)}</b>
-                <span>{d.expected ? d.headline : 'No thunderstorms expected'}</span>
+                <span>{d.headline || 'No thunderstorms expected'}</span>
               </span>
             </button>
           ))}

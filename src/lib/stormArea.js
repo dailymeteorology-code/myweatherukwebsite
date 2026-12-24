@@ -20,12 +20,34 @@ export function toBNG(lat, lon) {
   return [E0 + IV * dl + V * dl ** 3 + VI * dl ** 5, I + II * dl ** 2 + III * dl ** 4 + IIIA * dl ** 6];
 }
 
+/* and back: easting, northing (m) -> [lat, lon], the OS's own inverse */
+const A = 6377563.396, B = 6356256.909, F0 = 0.9996012717, LAT0 = 49 * D, LON0 = -2 * D;
+const N0 = -100000, E0 = 400000, E2 = 1 - (B * B) / (A * A), NN = (A - B) / (A + B);
+function meridional(p) {
+  const dp = p - LAT0, sp = p + LAT0, n = NN;
+  return B * F0 * ((1 + n + 1.25 * n * n + 1.25 * n ** 3) * dp - (3 * n + 3 * n * n + 2.625 * n ** 3) * Math.sin(dp) * Math.cos(sp)
+    + (1.875 * n * n + 1.875 * n ** 3) * Math.sin(2 * dp) * Math.cos(2 * sp) - (35 / 24) * n ** 3 * Math.sin(3 * dp) * Math.cos(3 * sp));
+}
+export function fromBNG(E, N) {
+  let p = LAT0, M = 0;
+  do { p = (N - N0 - M) / (A * F0) + p; M = meridional(p); } while (Math.abs(N - N0 - M) >= 0.01);
+  const sp = Math.sin(p), cp = Math.cos(p), tp = Math.tan(p);
+  const nu = A * F0 / Math.sqrt(1 - E2 * sp * sp), rho = A * F0 * (1 - E2) / (1 - E2 * sp * sp) ** 1.5, eta2 = nu / rho - 1;
+  const VII = tp / (2 * rho * nu), VIII = tp / (24 * rho * nu ** 3) * (5 + 3 * tp * tp + eta2 - 9 * tp * tp * eta2), IX = tp / (720 * rho * nu ** 5) * (61 + 90 * tp * tp + 45 * tp ** 4);
+  const X = 1 / (cp * nu), XI = 1 / (cp * 6 * nu ** 3) * (nu / rho + 2 * tp * tp), XII = 1 / (cp * 120 * nu ** 5) * (5 + 28 * tp * tp + 24 * tp ** 4);
+  const XIIA = 1 / (cp * 5040 * nu ** 7) * (61 + 662 * tp * tp + 1320 * tp ** 4 + 720 * tp ** 6);
+  const dE = E - E0;
+  const lat = p - VII * dE ** 2 + VIII * dE ** 4 - IX * dE ** 6;
+  const lon = LON0 + X * dE - XI * dE ** 3 + XII * dE ** 5 - XIIA * dE ** 7;
+  return [lat / D, lon / D];
+}
+
 /* WGS84 lat/lon -> ETRS89 / LAEA Europe: equal areas about 52 N, 10 E, on the GRS80 ellipsoid */
 const LAEA = (() => {
   const a = 6378137, f = 1 / 298.257222101, e2 = 2 * f - f * f, e = Math.sqrt(e2), p0 = 52 * D;
   const q = (s) => (1 - e2) * (s / (1 - e2 * s * s) - Math.log((1 - e * s) / (1 + e * s)) / (2 * e));
   const qp = q(1), b0 = Math.asin(q(Math.sin(p0)) / qp), R = a * Math.sqrt(qp / 2);
-  return { q, qp, R, sb: Math.sin(b0), cb: Math.cos(b0), k: (a * Math.cos(p0)) / Math.sqrt(1 - e2 * Math.sin(p0) ** 2) / (R * Math.cos(b0)) };
+  return { e2, q, qp, R, sb: Math.sin(b0), cb: Math.cos(b0), k: (a * Math.cos(p0)) / Math.sqrt(1 - e2 * Math.sin(p0) ** 2) / (R * Math.cos(b0)) };
 })();
 export function toETRS(lat, lon) {
   const { q, qp, R, sb, cb, k } = LAEA, dl = (lon - 10) * D;
@@ -34,12 +56,21 @@ export function toETRS(lat, lon) {
   return [4321000 + B * k * c * Math.sin(dl), 3210000 + (B / k) * (cb * s - sb * c * cl)];
 }
 
-/* project: (lat, lon) -> [x, y] in metres on the area's map; box: what a picture of the area covers, [[south, west], [north,
+/* and back: x, y (m) -> [lat, lon] */
+export function fromETRS(x, y) {
+  const { e2, R, sb, cb, k } = LAEA, X = (x - 4321000) / k, Y = (y - 3210000) * k, r = Math.hypot(X, Y);
+  if (r < 1e-6) return [52, 10];
+  const C = 2 * Math.asin(Math.min(1, r / (2 * R))), sc = Math.sin(C), cc = Math.cos(C), b = Math.asin(cc * sb + (Y * sc * cb) / r);
+  const lat = b + (e2 / 3 + (31 * e2 ** 2) / 180 + (517 * e2 ** 3) / 5040) * Math.sin(2 * b) + ((23 * e2 ** 2) / 360 + (251 * e2 ** 3) / 3780) * Math.sin(4 * b) + ((761 * e2 ** 3) / 45360) * Math.sin(6 * b);
+  return [lat / D, 10 + Math.atan2(X * sc, r * cb * cc - Y * sb * sc) / D];
+}
+
+/* project: (lat, lon) -> [x, y] in metres on the area's map; back: the other way round; box: what a picture of the area covers, [[south, west], [north,
    east]]; view: what a map opens on; frame: what a saved picture shows; wide: a picture's width in pixels; rim: metres over
    which a field fades out at the edge of its map; strikes: the lightning archive's name for the area */
 export const AREAS = {
-  uk: { id: 'uk', name: 'UK & Ireland', project: toBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
-  europe: { id: 'europe', name: 'Europe', project: toETRS, box: [[33.6, -26], [71.8, 46]], view: [[34.2, -11], [66.5, 33]], frame: [[35, -12], [67, 34]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'europe' },
+  uk: { id: 'uk', name: 'UK & Ireland', project: toBNG, back: fromBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
+  europe: { id: 'europe', name: 'Europe', project: toETRS, back: fromETRS, box: [[33.6, -26], [71.8, 46]], view: [[34.2, -11], [66.5, 33]], frame: [[35, -12], [67, 34]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'europe' },
 };
 /** Where a grid's map is. One that is on neither of those projections brings its own `area` along (TCM V3's half degrees, MWUK FROST's 2 km). */
 export const areaOf = (grid) => grid?.area || (grid?.crs === 'EPSG:3035' ? AREAS.europe : AREAS.uk);

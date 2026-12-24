@@ -1,0 +1,160 @@
+/* An outlook the site made by itself, in the hand-made graphic (24 Dec 2026, the user: "make it so the auto Thunderstorm outlooks
+   are made with the same graphic as the normal hand made ones on the admin page").
+
+   The server keeps what an outlook shows, not a picture of it (`doc`, server/tcmOutlook.js): its areas in longitude and latitude,
+   the timeline's levels, the hazards, how sure the models are, the words. This draws it with the pieces the drawing tools in Admin
+   use (graphics/outlookKit, studio/graphicGlass, studio/studioGeo), at any width, and makes the same picture of it to save or share.
+
+   <OutlookGraphic doc text onOpen />   the graphic, as wide as its place; pressed, it opens large
+   pictureOf(doc)                       the same as a JPEG, 2560 px wide */
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { CloudLightning, Droplets, Zap } from 'lucide-react';
+import { base44 } from '@/api/base44Client';
+import {
+  GRAPHIC_W, GRAPHIC_H, FONT, DRAW_VB, STORM_LEVELS, STORM_HAZARDS, STORM_BG_URL, mapBox, drawBox, drawZoomOf,
+  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, KeyCard, HazardsCard, DiscussionCard, RiskArea, drawGraphic, jpegOf,
+} from '@/components/graphics/outlookKit';
+import { GlassBackdropContext, GraphicFooter } from '@/components/studio/graphicGlass';
+import { CountyLand, TownLabels, latLonToBox, loadCounties, resolveView, useCounties, viewZoom } from '@/components/studio/studioGeo';
+import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
+import { RISKS } from '@/lib/stormRisk';
+
+const BACK = '#06040f', MAP_TOP = 20;
+/* the key's levels, named by the storm map's own words: its levels are not steps of one chance, so the key has no per cents */
+const KINDS = {
+  storm: {
+    title: 'Thunderstorm Outlook', Icon: Zap, photo: STORM_BG_URL, border: 'rgba(125,140,232,0.55)', caption: 'Risk of lightning within 25 miles', madeBy: 'TCM NOVA', file: 'thunderstorm-outlook',
+    levels: RISKS.map((r) => ({ ...STORM_LEVELS.find((l) => l.short === r.key), id: r.key, range: r.word })),
+    hazards: [
+      { ...STORM_HAZARDS[0], label: 'Lightning' }, { ...STORM_HAZARDS[1] }, { ...STORM_HAZARDS[4], label: 'Damaging Gusts' },
+      { id: 'rain', label: 'Heavy Rain', Icon: Droplets, color: '#3b82f6' }, { ...STORM_HAZARDS[3] }, { ...STORM_HAZARDS[5], label: 'Severe Storms' },
+    ],
+  },
+};
+export const kindOf = (doc) => KINDS[doc?.kind] || KINDS.storm;
+
+let LOGO = null, logoLoad = null;
+const loadLogo = () => {
+  logoLoad ||= base44.entities.SiteSettings.list().then((l) => (LOGO = l?.[0]?.logo_url || null)).catch(() => { logoLoad = null; return null; });
+  return logoLoad;
+};
+function useLogo() {
+  const [url, setUrl] = useState(LOGO);
+  useEffect(() => { let live = true; loadLogo().then((u) => { if (live && u) setUrl(u); }); return () => { live = false; }; }, []);
+  return url;
+}
+
+/* an area's outline: a smooth curve through the points the server gives (evenly spaced along it), in the drawing layer's units */
+function curve(ring) {
+  const p = ring.map(([lon, lat]) => latLonToBox(lat, lon).map((v) => v * 1000)), n = p.length, at = (i) => p[((i % n) + n) % n], f = (v) => v.toFixed(1);
+  let d = `M${f(p[0][0])} ${f(p[0][1])}`;
+  for (let i = 0; i < n; i += 1) {
+    const a = at(i - 1), b = at(i), c = at(i + 1), e = at(i + 2);
+    d += `C${f(b[0] + (c[0] - a[0]) / 6)} ${f(b[1] + (c[1] - a[1]) / 6)} ${f(c[0] - (e[0] - b[0]) / 6)} ${f(c[1] - (e[1] - b[1]) / 6)} ${f(c[0])} ${f(c[1])}`;
+  }
+  return `${d}Z`;
+}
+
+/** The graphic itself, 640 x 760, as it is drawn and as it is saved. `picture`: for saving (its glass is laid in as a picture). */
+const Sheet = React.forwardRef(function Sheet({ doc, logo, picture = false, backdrop = null, scale = 1 }, ref) {
+  const K = kindOf(doc), { Icon } = K, counties = useCounties(), glassMode = picture ? (backdrop ? 'backdrop' : true) : false;
+  const view = useMemo(() => resolveView(counties, 'uk'), [counties]), zoom = useMemo(() => viewZoom(view), [view]);
+  const areas = useMemo(() => (doc.areas || []).map((a) => ({ level: K.levels.find((l) => l.id === a.level), d: a.rings.map(curve).join('') })).filter((a) => a.level), [doc, K]);
+  const near = useMemo(() => (doc.near ? [doc.near] : null), [doc]);
+  const stamps = (doc.stamps || []).map((s, i, all) => ({ label: s.label, weekday: s.day, newDay: i > 0 && all[i - 1].day !== s.day }));
+  /* the days' names stand alone, so each language has its own */
+  const on = (doc.stamps || []).filter((s) => s.level), at = (s) => <><span>{s.day}</span>{` ${s.label}:00`}</>;
+  const valid = !on.length ? null : on.length === 1 ? at(on[0]) : <>{at(on[0])}{' → '}{at(on[on.length - 1])}</>;
+  const hazards = K.hazards.filter((h) => doc.hazards?.some((x) => x.id === h.id)), pct = Object.fromEntries((doc.hazards || []).map((h) => [h.id, h.pct]));
+  /* the cards on the left are drawn smaller together when they would reach the footer */
+  const head = useRef(null), [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const el = head.current;
+    if (!el) return undefined;
+    const measure = () => setFit(Math.max(0.62, Math.min(1, (GRAPHIC_H - 14 - 54) / Math.max(1, el.offsetHeight))));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const o = new ResizeObserver(measure);                 // its words may become another language's
+    o.observe(el);
+    return () => o.disconnect();
+  }, [doc]);
+  return (
+    <GlassBackdropContext.Provider value={backdrop}>
+      <div ref={ref} data-graphic-root="" style={{
+        width: GRAPHIC_W, height: GRAPHIC_H, position: 'relative', overflow: 'hidden', borderRadius: 24, fontFamily: FONT, background: BACK, flexShrink: 0, userSelect: 'none',
+        border: `3px solid ${K.border}`, boxSizing: 'border-box', transform: scale === 1 ? 'none' : `scale(${scale})`, transformOrigin: 'top left', color: '#fff', textAlign: 'left', lineHeight: 1.5,
+        textRendering: 'geometricPrecision',                 // letters as wide on the screen as in the saved picture, so both break their lines alike
+      }}>
+        <GraphicPhoto src={K.photo} />
+        <GraphicGrain />
+        <div style={{ position: 'absolute', top: 14, left: 18, right: 18, bottom: 54, zIndex: 5, pointerEvents: 'none' }}>
+          <div ref={head} style={{ transformOrigin: 'top left', transform: fit < 1 ? `scale(${fit})` : 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <GraphicTitle size={31}><Icon style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} fill="#ffffff" /> {K.title}</GraphicTitle>
+              <DayChips from={doc.date} />
+            </div>
+            {stamps.length > 0 && <TimelinePill stamps={stamps} stampRisks={doc.stamps.map((s) => s.level)} levels={K.levels} validLabel={valid} exportMode={picture} />}
+            <KeyCard levels={K.levels} confidence={doc.confidence} mode={glassMode} words />
+            {hazards.length > 0 && <HazardsCard hazards={hazards} pct={pct} width={170} mode={glassMode} />}
+            {/* as wide as the key, so that it never lies over the west of Ireland */}
+            {doc.text && <DiscussionCard text={doc.text} width={170} size={9.6} lines={15} mode={glassMode} />}
+          </div>
+        </div>
+        <div style={mapBox(MAP_TOP)}>
+          <div style={{ position: 'absolute', inset: 0, transform: zoom.transform, transformOrigin: '0 0' }}><CountyLand data={counties} view={view} k={zoom.k} /></div>
+        </div>
+        <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...drawBox(MAP_TOP), pointerEvents: 'none', zIndex: 3 }}>
+          <g transform={drawZoomOf(zoom)}>{areas.map((a, i) => <RiskArea key={i} level={a.level.id} m={a.level} d={a.d} holes />)}</g>
+        </svg>
+        <div style={{ ...mapBox(MAP_TOP), pointerEvents: 'none' }}>
+          <div style={{ position: 'absolute', inset: 0, transform: zoom.transform, transformOrigin: '0 0' }}><TownLabels data={counties} view={view} k={zoom.k} also={near} /></div>
+        </div>
+        <GraphicFooter logoUrl={logo} FallbackIcon={CloudLightning} handle="@MyWeatherUK" version={K.madeBy} caption={K.caption} forecastLabel="Automatic" update
+          validDate={doc.date} validUntil={doc.until} issuedAt={doc.issued} regionLabel="UK & Ireland" />
+      </div>
+    </GlassBackdropContext.Provider>
+  );
+});
+
+/** The graphic as wide as the place it is in. text: what it says, for those who cannot see it; onOpen: pressed. */
+export default function OutlookGraphic({ doc, text, onOpen = null, className = '' }) {
+  const wrap = useRef(null), logo = useLogo(), [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return undefined;
+    const measure = () => setW(el.clientWidth);
+    measure();
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  const k = w / GRAPHIC_W;
+  return (
+    <div ref={wrap} className={className} style={{ position: 'relative', width: '100%', aspectRatio: `${GRAPHIC_W} / ${GRAPHIC_H}`, overflow: 'hidden', borderRadius: 24 * k, background: BACK }}>
+      <div role="img" aria-label={text || doc.text}><div inert="" aria-hidden="true">{k > 0 && <Sheet doc={doc} logo={logo} scale={k} />}</div></div>
+      {onOpen && <button type="button" className="og-open" onClick={onOpen} aria-label="Open the graphic large" title="Open the graphic large" />}
+    </div>
+  );
+}
+
+export const pictureName = (doc) => `${kindOf(doc).file}-${doc.date}.jpg`;
+/** The graphic as a JPEG (2560 x 3040, less where the browser cannot draw that), drawn out of sight. */
+export async function pictureOf(doc) {
+  const logo = await loadLogo();
+  await loadCounties();
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;left:-${GRAPHIC_W + 200}px;top:0;width:${GRAPHIC_W}px;height:${GRAPHIC_H}px;pointer-events:none`;
+  host.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(host);
+  const root = createRoot(host), node = { current: null };
+  const draw = (backdrop) => flushSync(() => root.render(<Sheet ref={node} doc={doc} logo={logo} picture backdrop={backdrop} />));
+  try {
+    draw(null);
+    return await jpegOf(await drawGraphic(node.current, { background: BACK, setBackdrop: draw, scales: [4, 3, 2] }), 0.95);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+}

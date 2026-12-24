@@ -3,20 +3,25 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useStormLightning } from '@/components/tcm/stormOutlookHelpers';
 import {
   Download, Eraser, Eye, EyeOff, Clock, Pen, MousePointer, Undo2, X, Zap,
-  CloudLightning, Tornado, AlertTriangle, ShieldAlert, MapPin,
+  CloudLightning, AlertTriangle, ShieldAlert, MapPin,
   CloudRain, CloudDrizzle, CloudRainWind, Radar, Save, FolderOpen, Check, Loader2, Circle, RefreshCw,
-  Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2, Wind, Target,
+  Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2, Target,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { toast } from 'sonner';
-// The still-frame export goes through the browser's own renderer rather than
-// html2canvas's re-implementation of it — see the JPG export below for why.
-// (html2canvas is still used for the .webm frame grabs, where per-frame speed
-// matters more than exactness and the panels are not the subject.)
-import { toCanvas } from 'html-to-image';
-import { glass, GlassSheen, GlassBackdropContext, captureBackdrop, GraphicFooter } from '@/components/studio/graphicGlass';
+// (html2canvas draws the .webm film's frames, where speed matters more than exactness; the still picture is drawn by the
+// browser itself: graphics/outlookKit's drawGraphic.)
+import { glass, GlassSheen, GlassBackdropContext, GraphicFooter } from '@/components/studio/graphicGlass';
+/* what the graphic is drawn from, shared with the outlooks the site makes by itself (graphics/OutlookGraphic) */
+import {
+  GRAPHIC_W, GRAPHIC_H, DRAW_VB, drawBox, mapBox, drawZoomOf, dayDiff, darkenColor, pointInPolygon, smoothPoints, pointsToPath,
+  COND_SEVERE_ID, isSevereId, isCondSevereId, STORM_LEVELS as GRAPHIC_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
+  STORM_HAZARDS as HAZARDS, STORM_BG_URL, HailIcon, FloodHouseIcon,
+  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea,
+  waitForImages, drawGraphic, jpegOf,
+} from '@/components/graphics/outlookKit';
 import { base44 } from '@/api/base44Client';
-import { RISK_META, RISK_PALETTES, LEVEL_RANGE } from '@/components/tcm/riskConfig';
+import { LEVEL_RANGE } from '@/components/tcm/riskConfig';
 import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
 import { RADAR_BANDS, UKRadarLayer } from '@/lib/ukRadar';
 import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, useCounties, resolveView, viewZoom, CountyLand, TownLabels } from '@/components/studio/studioGeo';
@@ -29,104 +34,11 @@ import NovaImportPanel from '@/components/studio/NovaImportPanel';
 import { useStudioUser, saveStudioGraphic, listStudioGraphics, deleteStudioGraphic } from '@/components/studio/studioSaves';
 import { AreaTimingPanel, shadeColor, timedActive, shiftTiming, timingOrder, shadeByTiming, timingRings, isTimed } from '@/components/studio/areaTiming';
 
-// --- Conditional Severe -----------------------------------------------------
-// A risk tier that sits BETWEEN High and Severe. Like Severe it flags the
-// *potential* for severe thunderstorms, but it is conditional — it depends on
-// uncertain ingredients coming together. It renders as a dashed BLACK outline
-// with a plain translucent-grey fill and NO hatching (Severe keeps the hatch).
-// Defined inline here (riskConfig isn't the place for a graphic-only tier).
-const COND_SEVERE_ID = 'Conditional Severe';
 /* the caption under the graphic; a graphic saved with the old wording takes the new one */
 const FOOTER_CAPTION = 'Risk of Lightning in a 15 mile radius';
 const OLD_FOOTER_CAPTION = 'Risk of Thunderstorms in a 15 mile radius';
-const COND_SEVERE_COLOR = '#0b0f1a';   // near-black dashed outline
-const COND_SEVERE = {
-  id: COND_SEVERE_ID,
-  short: 'COND SVRE',
-  range: 'COND SVR',
-  color: COND_SEVERE_COLOR,
-  fill: 'rgba(200,205,215,0.18)',
-  border: COND_SEVERE_COLOR,
-};
 
-// Darken a hex/rgb colour towards black by `amount` (0..1). Used for the
-// per-area conditional outline: a drawn area's conditional border is just a
-// darker shade of that area's own colour. Accepts #rgb, #rrggbb, or rgb()/rgba().
-function darkenColor(input, amount = 0.45) {
-  if (!input) return '#000000';
-  let r, g, b;
-  const s = String(input).trim();
-  if (s[0] === '#') {
-    let hex = s.slice(1);
-    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-    r = parseInt(hex.slice(0, 2), 16);
-    g = parseInt(hex.slice(2, 4), 16);
-    b = parseInt(hex.slice(4, 6), 16);
-  } else {
-    const m = s.match(/rgba?\(([^)]+)\)/);
-    if (!m) return '#000000';
-    const parts = m[1].split(',').map(p => parseFloat(p));
-    [r, g, b] = parts;
-  }
-  if (![r, g, b].every(Number.isFinite)) return '#000000';
-  const k = 1 - Math.max(0, Math.min(1, amount));
-  const d = (v) => Math.max(0, Math.min(255, Math.round(v * k)));
-  return `#${[d(r), d(g), d(b)].map(v => v.toString(16).padStart(2, '0')).join('')}`;
-}
-
-// Ray-casting point-in-polygon test. `pt` and `poly` points are [x,y] in the
-// same (normalised 0..1) space. Used to find which drawn area a click landed in.
-function pointInPolygon(pt, poly) {
-  if (!poly || poly.length < 3) return false;
-  const [x, y] = pt;
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i], [xj, yj] = poly[j];
-    const intersect = ((yi > y) !== (yj > y)) &&
-      (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-9) + xi);
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-// --- Risk levels with % ranges from canonical TCM config ---
-const GRAPHIC_LEVELS_BASE = RISK_META
-  .filter(r => r.level !== 'No Risk')
-  .map(r => {
-    let [lo, hi] = LEVEL_RANGE[r.level] || [0, 0];
-    if (r.level === 'High') hi = 100;
-    const pal = RISK_PALETTES.thunderstorm[r.level];
-    // Graphic-only palette + short labels (shared riskConfig untouched).
-    const G = { 'Very Low': ['#60a5fa', 'rgba(96,165,250,0.34)', 'TSTM'], 'Low': ['#86efac', 'rgba(134,239,172,0.38)', 'MRGL'], 'Marginal': ['#facc15', 'rgba(250,204,21,0.42)', 'SLGT'], 'Slight': ['#fb923c', 'rgba(249,115,22,0.45)', 'ENH'], 'Moderate': ['#f87171', 'rgba(248,113,113,0.45)', 'MDT'], 'High': ['#a78bfa', 'rgba(167,139,250,0.45)', 'HIGH'] };
-    const g = G[r.level];
-    return {
-      id: r.level,
-      short: g ? g[2] : (r.level === 'Severe' ? 'SVRE' : r.level.toUpperCase()),
-      range: r.level === 'Severe' ? 'SVR TSTMS' : `${lo}-${hi}%`,
-      color: g ? g[0] : pal.color,
-      fill: g ? g[1] : pal.fill,
-      border: g ? g[0] : pal.border,
-    };
-  });
-
-// Insert Conditional Severe immediately before Severe (so the ordering is
-// ... High -> Conditional Severe -> Severe). If Severe is absent for any
-// reason, append Conditional Severe at the end.
-const GRAPHIC_LEVELS = (() => {
-  const out = [];
-  let inserted = false;
-  for (const lvl of GRAPHIC_LEVELS_BASE) {
-    if (lvl.id === 'Severe' && !inserted) { out.push(COND_SEVERE); inserted = true; }
-    out.push(lvl);
-  }
-  if (!inserted) out.push(COND_SEVERE);
-  return out;
-})();
 const RISK_BY_ID = Object.fromEntries(GRAPHIC_LEVELS.map(l => [l.id, l]));
-
-// Helpers so every render site treats both special tiers consistently.
-const isSevereId = (id) => id === 'Severe';
-const isCondSevereId = (id) => id === COND_SEVERE_ID;
 
 // --- Radar mode: rain-rate colour levels + radar hazards ---
 // The radar is the Met Office 1 km composite (lib/ukRadar: the same radar and palette as the
@@ -143,25 +55,6 @@ const RADAR_HAZARDS = [
   { id: 'heavyshowers', label: 'Heavy Showers', Icon: CloudRainWind,  color: '#22d3ee', hatched: false },
 ];
 
-// --- Forecaster confidence --------------------------------------------------
-// Operational outlooks (ESTOFEX especially) carry an explicit confidence rating.
-// Surfaced as a chip in the Risk Key card so the public graphic reads as a real
-// product rather than a bare risk map.
-// Rendered on the graphic as a 5-box segmented meter (see the Confidence block
-// in the Risk Key card), so each level carries how many of the 5 boxes it fills.
-// The three original ids ('low' / 'medium' / 'high') are kept byte-for-byte so
-// previously-saved graphics still resolve; 'very-low' / 'very-high' extend the
-// scale at either end.
-const CONFIDENCE_STEPS = 5;
-const CONFIDENCE_LEVELS = [
-  { id: 'very-low',  label: 'Very Low',  short: 'V.LOW',  bars: 1, color: '#f87171' },
-  { id: 'low',       label: 'Low',       short: 'LOW',    bars: 2, color: '#fb923c' },
-  { id: 'medium',    label: 'Medium',    short: 'MEDIUM', bars: 3, color: '#facc15' },
-  { id: 'high',      label: 'High',      short: 'HIGH',   bars: 4, color: '#4ade80' },
-  { id: 'very-high', label: 'Very High', short: 'V.HIGH', bars: 5, color: '#22c55e' },
-];
-const CONFIDENCE_BY_ID = Object.fromEntries(CONFIDENCE_LEVELS.map(c => [c.id, c]));
-
 // --- On-map annotation palette ----------------------------------------------
 // Forecaster text labels placed directly on the map (SPC/ESTOFEX style:
 // "MAIN THREAT 14-18Z", "TRAINING STORMS"). Stored in normalised 0..1 space so
@@ -174,67 +67,18 @@ const ANNOTATION_SIZES = [
 ];
 const ANNOTATION_SIZE_PX = Object.fromEntries(ANNOTATION_SIZES.map(s => [s.id, s.px]));
 
-/* Drawing-space and exported-canvas dimensions.
-
-   Declared up here rather than beside their first use. latLonToNorm() below
-   reads VIEW_*, and the JPG export path reads GRAPHIC_*, and both sit above
-   where these used to be defined — which worked only because the readers are
-   functions that run after the module (or the component body) has finished
-   evaluating. That is fragile and it hid the dependency, so they lead now. */
-const GRAPHIC_W = 640, GRAPHIC_H = 760;
-/* The drawing layers: the map box (450 x 666, 20 px from the top, centred 130 px left of the
-   middle) grown by DRAW_PAD on every side, in the box's own 0..1000 units. Areas, arrows and labels
-   are stored in the box's 0..1 space; this lets them lie outside the box, anywhere on the graphic. */
-const DRAW_PAD = 700;
-const DRAW_BOX = { position: 'absolute', top: 20 - DRAW_PAD, left: `calc(50% - ${130 + DRAW_PAD}px)`, width: 450 + 2 * DRAW_PAD, height: 666 + 2 * DRAW_PAD };
-const DRAW_VB = `${(-DRAW_PAD / 450) * 1000} ${(-DRAW_PAD / 666) * 1000} ${((450 + 2 * DRAW_PAD) / 450) * 1000} ${((666 + 2 * DRAW_PAD) / 666) * 1000}`;
+/* the map box on the graphic (graphics/outlookKit): 20 px from its top */
+const MAP_TOP = 20, DRAW_BOX = drawBox(MAP_TOP);
 /* The graphic's own base colour, used behind the export so a JPEG's opaque
    corners match the frame rather than going black. */
 const GRAPHIC_BG = '#06040f';
-/* whole days from one 'YYYY-MM-DD' to another */
-const dayDiff = (a, b) => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 864e5);
 /* the NOVA field behind each hazard on the card */
 const NOVA_HAZARD_FIELDS = { lightning: 'p_lightning', hail: 'p_hail', flood: 'p_heavy_rain', tornado: 'p_tornado_env', wind: 'p_wind_damaging', severe: 'p_severe' };
 
-const HAZARDS = [
-  { id: 'lightning', label: 'High Lightning', Icon: CloudLightning, color: '#ec4899', hatched: false },
-  { id: 'hail',      label: 'Large Hail',     Icon: null,           color: '#22d3ee', hatched: false, customIcon: 'hail' },
-  { id: 'flood',     label: 'Flash Flooding', Icon: null,           color: '#3b82f6', hatched: false, customIcon: 'flood' },
-  { id: 'tornado',   label: 'Tornado',        Icon: Tornado,        color: '#f97316', hatched: false }, { id: 'wind', label: 'Strong Winds', Icon: Wind, color: '#0ea5e9', hatched: false },
-  { id: 'severe',    label: 'Severe',         Icon: AlertTriangle,  color: '#a5b4fc', hatched: true  },
-];
-
 // The panels' liquid glass, its export backdrop and the footer: studio/graphicGlass.
-
-// --- Real thunderstorm photo background ---
-const STORM_BG_URL = 'https://media.base44.com/images/public/69945c97e07811f2b5427aa6/fd5fe1cb8_generated_image.png';
 
 // --- Lightning overlay (Met Office strikes, via useStormLightning) ---
 const LIGHTNING_SWATCHES = ['#facc15', '#ffffff', '#f87171', '#ec4899', '#22d3ee', '#a78bfa'];
-
-function HailIcon({ size = 12, color = '#22d3ee' }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <path d="M6 16a4 4 0 0 1-.7-7.9A5 5 0 0 1 17 9a3 3 0 0 1 1 5.83" stroke={color} strokeWidth="1.8" strokeLinecap="round"/>
-      <circle cx="8" cy="20" r="1.5" fill={color}/>
-      <circle cx="12" cy="19" r="1.5" fill={color}/>
-      <circle cx="16" cy="20" r="1.5" fill={color}/>
-      <circle cx="10" cy="22" r="1.2" fill={color} opacity="0.7"/>
-      <circle cx="14" cy="22" r="1.2" fill={color} opacity="0.7"/>
-    </svg>
-  );
-}
-
-function FloodHouseIcon({ size = 12, color = '#3b82f6' }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <path d="M3 12 L12 4 L21 12" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M5 12 L5 20 L19 20 L19 12" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M5 16 Q7 15 9 16 Q11 17 13 16 Q15 15 17 16 Q18.5 16.7 19 17 L19 20 L5 20 Z" fill={color} opacity="0.85"/>
-      <path d="M5 16 Q7 15 9 16 Q11 17 13 16 Q15 15 17 16 Q18.5 16.7 19 17" stroke="#93c5fd" strokeWidth="1" strokeLinecap="round"/>
-    </svg>
-  );
-}
 
 function LightningLayer({ strikes, color = '#ffffff', outline = false, outlineColor = '#000000' }) {
   // Build a single compact <path> of all strike dots instead of thousands of
@@ -279,89 +123,6 @@ function LightningLayer({ strikes, color = '#ffffff', outline = false, outlineCo
 
 
 
-
-// --- Drawn-area smoothing ---------------------------------------------------
-// Two stages, then a Catmull-Rom spline in pointsToPath:
-//   1. Distance-decimate to drop the dense jitter the pointer emits.
-//   2. Closed Chaikin corner-cutting (2 iterations) to round every corner
-//      evenly. Chaikin on a CLOSED ring (wrapping first<->last) gives a far
-//      smoother, more natural blob than a single 3-point average, which is
-//      what the old version did. The spline in pointsToPath then renders these
-//      rounded points as flowing Bezier curves.
-function decimatePoints(pts, minDist = 0.010) {
-  if (!pts || pts.length < 2) return pts || [];
-  const out = [pts[0]];
-  for (let i = 1; i < pts.length; i++) {
-    const [px, py] = out[out.length - 1];
-    const [cx, cy] = pts[i];
-    if (Math.hypot(cx - px, cy - py) >= minDist) out.push(pts[i]);
-  }
-  return out;
-}
-
-// One pass of Chaikin on a closed ring: each edge contributes two points at
-// 1/4 and 3/4, cutting the corner. Repeating converges to a smooth curve.
-function chaikinClosed(pts, iterations = 3) {
-  let ring = pts;
-  for (let it = 0; it < iterations; it++) {
-    const n = ring.length;
-    if (n < 3) return ring;
-    const next = [];
-    for (let i = 0; i < n; i++) {
-      const [ax, ay] = ring[i];
-      const [bx, by] = ring[(i + 1) % n];
-      next.push([ax + (bx - ax) * 0.25, ay + (by - ay) * 0.25]);
-      next.push([ax + (bx - ax) * 0.75, ay + (by - ay) * 0.75]);
-    }
-    ring = next;
-  }
-  return ring;
-}
-
-function smoothPoints(pts) {
-  if (!pts || pts.length < 4) return pts || [];
-  const dec = decimatePoints(pts, 0.010);
-  if (dec.length < 4) return dec;
-  // Three Chaikin passes for a noticeably rounder, more organic blob shape.
-  return chaikinClosed(dec, 3);
-}
-
-function pointsToPath(pts) {
-  const s = smoothPoints(pts);
-  if (!s || s.length < 2) return '';
-  if (s.length < 4) {
-    let d = `M ${s[0][0] * 1000} ${s[0][1] * 1000}`;
-    for (let i = 1; i < s.length; i++) d += ` L ${s[i][0] * 1000} ${s[i][1] * 1000}`;
-    return d + ' Z';
-  }
-  const n = s.length;
-  const pt = (i) => s[((i % n) + n) % n];
-  let d = `M ${pt(0)[0] * 1000} ${pt(0)[1] * 1000}`;
-  for (let i = 0; i < n; i++) {
-    const p0 = pt(i - 1), p1 = pt(i), p2 = pt(i + 1), p3 = pt(i + 2);
-    d += ` C ${(p1[0] + (p2[0] - p0[0]) / 6) * 1000} ${(p1[1] + (p2[1] - p0[1]) / 6) * 1000},` +
-         ` ${(p2[0] - (p3[0] - p1[0]) / 6) * 1000} ${(p2[1] - (p3[1] - p1[1]) / 6) * 1000},` +
-         ` ${p2[0] * 1000} ${p2[1] * 1000}`;
-  }
-  return d + ' Z';
-}
-
-// Wait until every <img> inside `root` has finished loading (or errored) so a
-// freshly-cloned graphic is fully painted before html2canvas reads its pixels.
-// Each image gets a 2s safety timeout so a slow/blocked asset can't hang the
-// export.
-function waitForImages(root) {
-  const imgs = Array.from(root.querySelectorAll('img'));
-  return Promise.all(imgs.map(img => {
-    if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-    return new Promise(resolve => {
-      const done = () => resolve();
-      img.addEventListener('load', done, { once: true });
-      img.addEventListener('error', done, { once: true });
-      setTimeout(done, 2000);
-    });
-  }));
-}
 
 // --- Main component ---
 /* `basic`: the public Graphic Studio's set (pages/GraphicStudio). Everything for drawing an outlook,
@@ -1066,30 +827,6 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
    */
   const graphicRef = useRef(null);
 
-  /* Largest first. 8x is 5120x6080 — beyond any social crop and about 43 cm
-     wide in print at 300 dpi. 4x is the floor, and is still 2560x3040. */
-  const EXPORT_SCALES = [8, 6, 4];
-
-  /** True if the raster holds a picture rather than a flat fill. */
-  const canvasHasContent = (canvas) => {
-    try {
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width, h = canvas.height;
-      // Nine points across the frame; a failed foreignObject leaves every one
-      // of them the same background colour.
-      const pts = [[0.5, 0.08], [0.2, 0.25], [0.5, 0.3], [0.8, 0.45],
-                   [0.2, 0.55], [0.5, 0.6], [0.35, 0.8], [0.7, 0.85], [0.5, 0.95]];
-      const seen = new Set();
-      for (const [fx, fy] of pts) {
-        const d = ctx.getImageData(Math.floor(w * fx), Math.floor(h * fy), 1, 1).data;
-        seen.add(`${d[0]},${d[1]},${d[2]}`);
-      }
-      return seen.size > 2;
-    } catch {
-      return true;   // cannot check: assume it worked rather than downgrade
-    }
-  };
-
   const handleDownload = async () => {
     const node = graphicRef.current;
     if (!node) return;
@@ -1097,50 +834,8 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     setIsExporting(true);
     setExportMode(true);
     try {
-      // Let the flat-fill swap paint, and make sure the storm backdrop and the
-      // logo have decoded — a half-loaded image serialises as a blank box.
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      await waitForImages(node);
-      /* the glass: the graphic without it, blurred, laid in behind each panel (studio/graphicGlass) */
-      try {
-        setBackdrop(await captureBackdrop(node, { width: GRAPHIC_W, height: GRAPHIC_H, backgroundColor: GRAPHIC_BG }));
-        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-        await waitForImages(node);
-      } catch (err) {
-        console.warn('[graphic export] no glass backdrop, flat panels instead:', err?.message || err);
-      }
-
-      let canvas = null;
-      for (const pixelRatio of EXPORT_SCALES) {
-        try {
-          const c = await toCanvas(node, {
-            width: GRAPHIC_W,
-            height: GRAPHIC_H,
-            pixelRatio,
-            // JPEG has no alpha: without this the ground outside the frame's
-            // rounded corners would come out black.
-            backgroundColor: GRAPHIC_BG,
-            // The preview is scaled down to fit the editor; the export is not.
-            style: { transform: 'none', transformOrigin: 'top left', margin: '0' },
-            // Fetch images past any cached response that lacks CORS headers —
-            // one of those silently produces an empty backdrop.
-            cacheBust: true,
-          });
-          if (canvasHasContent(c)) { canvas = c; break; }
-          console.warn(`[graphic export] blank raster at ${pixelRatio}x, stepping down`);
-        } catch (err) {
-          console.warn(`[graphic export] ${pixelRatio}x failed, stepping down:`, err?.message || err);
-        }
-      }
-      if (!canvas) throw new Error('every export size came back empty');
-
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob(
-          b => (b ? resolve(b) : reject(new Error('the image could not be encoded'))),
-          'image/jpeg',
-          1,                       // the top of what JPEG offers
-        );
-      });
+      const canvas = await drawGraphic(node, { background: GRAPHIC_BG, setBackdrop });
+      const blob = await jpegOf(canvas);
 
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1180,9 +875,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const outlookZoom = useMemo(() => viewZoom(view, { bottomInset: regional ? 36 : 0 }), [view, regional]);
   outlookZoomRef.current = outlookZoom;   // ref declared above eventToNormPoint
   /* the same zoom, for the graphic-wide drawing layers (in DRAW_VB's units) */
-  const drawZoom = outlookZoom.zoomed
-    ? `translate(${(1000 * (0.5 - outlookZoom.cx * outlookZoom.k)).toFixed(1)} ${(1000 * (0.5 - outlookZoom.cy * outlookZoom.k)).toFixed(1)}) scale(${outlookZoom.k.toFixed(3)})`
-    : undefined;
+  const drawZoom = drawZoomOf(outlookZoom);
   /* the lon/lat box on screen, for the radar and the UKV layer */
   const viewBox = regional ? view.box : null;
 
@@ -1724,24 +1417,10 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               }} />
             </>
           ) : (
-            <>
-              <img src={STORM_BG_URL} alt="" crossOrigin="anonymous" style={{
-                position: 'absolute', inset: 0, width: '100%', height: '100%',
-                objectFit: 'cover', pointerEvents: 'none',
-                filter: 'blur(1.4px) brightness(0.58)',
-              }} />
-              <div style={{
-                position: 'absolute', inset: 0, pointerEvents: 'none',
-                background: 'linear-gradient(180deg, rgba(8,11,22,0.56) 0%, rgba(8,11,22,0.35) 38%, rgba(8,11,22,0.38) 70%, rgba(8,11,22,0.62) 100%)',
-              }} />
-            </>
+            <GraphicPhoto src={STORM_BG_URL} />
           )}
 
-          <div style={{
-            position: 'absolute', inset: 0, opacity: 0.04, pointerEvents: 'none',
-            backgroundImage: 'radial-gradient(rgba(255,255,255,0.6) 0.5px, transparent 0.5px)',
-            backgroundSize: '22px 22px',
-          }} />
+          <GraphicGrain />
 
           {/* The day/days this graphic is for now render inline under the title. */}
 
@@ -1783,38 +1462,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
 
               <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{
-                    fontSize: isRadar ? 31 : (showLightning ? 22 : (isExtended ? 25 : 31)),
-                    fontWeight: 800, color: '#fff', letterSpacing: '-0.02em',
-                    lineHeight: 0.98, textTransform: 'uppercase',
-                    textShadow: '0 2px 8px rgba(0,0,0,0.5)',
-                    display: 'inline-flex', alignItems: 'center', gap: 12,
-                  }}>{isRadar
+                  <GraphicTitle size={isRadar ? 31 : (showLightning ? 22 : (isExtended ? 25 : 31))}>{isRadar
                     ? <><Radar style={{ width: 28, height: 28, color: '#7dd3fc' }} strokeWidth={2.2} /> Radar</>
                     : showLightning ? 'Outlook Lightning Verification'
-                    : <>{isExtended ? 'Extended ' : ''}<Zap style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} fill="#ffffff" /> Thunderstorm Outlook</>}</span>
+                    : <>{isExtended ? 'Extended ' : ''}<Zap style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} fill="#ffffff" /> Thunderstorm Outlook</>}</GraphicTitle>
 
-                  {/* Outlook: forecast-type + extended badges under the title */}
-                  {!isRadar && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
-                      {(() => {
-                        const d1 = new Date(validDate + 'T12:00:00');
-                        const d2 = validDate2 ? new Date(validDate2 + 'T12:00:00') : null;
-                        const f = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
-                        return <span style={{ padding: '2px 9px', borderRadius: 5, fontSize: 9, fontWeight: 800, background: 'rgba(148,163,184,0.20)',
-                          color: '#e2e8f0', letterSpacing: '0.10em', textTransform: 'uppercase', border: '1px solid rgba(148,163,184,0.38)' }}>
-                          {d2 ? `${f(d1)} → ${f(d2)}` : f(d1)}</span>;
-                      })()}
-                      {isExtended && (
-                        <span style={{
-                          padding: '2px 9px', borderRadius: 5, fontSize: 9, fontWeight: 800,
-                          background: 'rgba(167,139,250,0.22)', color: '#c4b5fd',
-                          letterSpacing: '0.13em', textTransform: 'uppercase',
-                          border: '1px solid rgba(167,139,250,0.5)',
-                        }}>Extended · Day {leadDays}</span>
-                      )}
-                    </div>
-                  )}
+                  {!isRadar && <DayChips from={validDate} to={validDate2 || null} extended={isExtended ? leadDays : null} />}
 
                   {isRadar && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
@@ -1871,168 +1524,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               </div>
             )}
 
-            <div style={{ ...glass({ padding: '8px 10px', borderRadius: 14, alignSelf: 'flex-start', width: 170 }, glassMode) }}>
-              <GlassSheen />
-              <span style={{
-                position: 'relative', zIndex: 1, display: 'block', marginBottom: 6, paddingBottom: 6,
-                borderBottom: '1px solid rgba(255,255,255,0.10)',
-                fontSize: 8.5, fontWeight: 800, letterSpacing: '0.22em',
-                color: 'rgba(148,163,184,0.95)', textTransform: 'uppercase',
-              }}>{isRadar ? 'Rain Rate' : 'Risk Key'}</span>
-              <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', gap: 0 }}>
-                {levels.map((r, idx) => (
-                  <React.Fragment key={r.id}>
-                    {(() => {
-                      if (idx === levels.findIndex(rr => isSevereId(rr.id) || isCondSevereId(rr.id)))
-                        return (<div style={{ margin: '4px 0 2px' }}>
-                          <div style={{ height: 1, background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.32) 20%, rgba(255,255,255,0.32) 80%, transparent)' }} />
-                          <span style={{ display: 'block', marginTop: 3, fontSize: 7, fontWeight: 800, letterSpacing: '0.12em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase' }}>Other:</span>
-                        </div>);
-                      return idx > 0 ? (<div style={{ height: 1, marginLeft: 8, marginRight: 8, marginTop: 4, marginBottom: 4, background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.18) 30%, rgba(255,255,255,0.18) 70%, transparent 100%)' }} />) : null;
-                    })()}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{
-                        width: 28, height: 11, borderRadius: 3, flexShrink: 0,
-                        // Severe: black/indigo hatch. Conditional Severe: flat
-                        // grey fill inside a dashed grey outline, no hatch.
-                        // Everything else: solid colour chip.
-                        ...(isSevereId(r.id) ? {
-                          background: 'transparent',
-                          backgroundImage: 'repeating-linear-gradient(45deg, #312e81 0 3px, transparent 3px 7px)',
-                          border: `1.5px solid ${r.color}`,
-                          boxSizing: 'border-box',
-                        } : isCondSevereId(r.id) ? {
-                          background: r.fill,
-                          border: `1.5px dashed ${r.color}`,
-                          boxSizing: 'border-box',
-                        } : {
-                          background: r.color,
-                          // The radar ramp includes very dark greens and
-                          // reds that would otherwise vanish against the dark
-                          // glass card — a hairline keeps every band's chip readable.
-                          ...(isRadar ? { border: '1px solid rgba(255,255,255,0.28)', boxSizing: 'border-box' } : {}),
-                        }),
-                      }} />
-                      <span style={{
-                        fontSize: 10, fontWeight: 700, color: '#e8edf6', letterSpacing: '0.04em',
-                      }}>{r.short}</span>
-                      <span style={{
-                        marginLeft: 'auto', display: 'flex', flexDirection: 'column',
-                        alignItems: 'flex-end', lineHeight: 1.15,
-                      }}>
-                        <span style={{
-                          fontSize: 9, fontWeight: 700,
-                          color: 'rgba(255,255,255,0.65)', fontFamily: 'monospace',
-                        }}>{r.range}</span>
-                        {/* Radar bands also carry the dBZ span they came from */}
-                        {r.dbz && (
-                          <span style={{
-                            fontSize: 7.5, fontWeight: 700,
-                            color: 'rgba(255,255,255,0.42)', fontFamily: 'monospace',
-                          }}>{r.dbz}</span>
-                        )}
-                      </span>
-                    </div>
-                  </React.Fragment>
-                ))}
-              </div>
-              {/* Forecaster confidence — segmented multi-box meter. Boxes fill
-                  left-to-right up to the selected level, so the reader gets the
-                  confidence at a glance rather than parsing a word. */}
-              {!isRadar && confidence && (() => {
-                const c = CONFIDENCE_BY_ID[confidence];
-                if (!c) return null;
-                return (
-                  <div style={{
-                    position: 'relative', zIndex: 1, marginTop: 9, paddingTop: 8,
-                    borderTop: '1px solid rgba(255,255,255,0.10)',
-                    display: 'flex', flexDirection: 'column', gap: 5,
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                      <span style={{
-                        fontSize: 8, fontWeight: 800, letterSpacing: '0.18em',
-                        color: 'rgba(148,163,184,0.95)', textTransform: 'uppercase',
-                      }}>Confidence</span>
-                      <span style={{
-                        marginLeft: 'auto', fontSize: 10, fontWeight: 800, color: c.color,
-                        letterSpacing: '0.10em', textTransform: 'uppercase',
-                      }}>{c.label}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 3 }}>
-                      {Array.from({ length: CONFIDENCE_STEPS }, (_, i) => {
-                        const filled = i < c.bars;
-                        return (
-                          <span key={i} style={{
-                            flex: 1, height: 9, borderRadius: 2, boxSizing: 'border-box',
-                            background: filled ? c.color : 'rgba(148,163,184,0.16)',
-                            border: `1px solid ${filled ? c.color : 'rgba(148,163,184,0.30)'}`,
-                            boxShadow: filled ? `0 0 6px ${c.color}66` : 'none',
-                          }} />
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })()}
-              <span style={{
-                position: 'relative', zIndex: 1, display: 'block', marginTop: 8,
-                fontSize: 7.5, fontWeight: 700, letterSpacing: '0.07em',
-                color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase',
-              }}>{isRadar ? 'Source: Met Office radar & lightning' : usesSevere ? 'SVRE = Severe Tstorm risk · COND = conditional' : null}</span>
-            </div>
+            <KeyCard levels={levels} title={isRadar ? 'Rain Rate' : 'Risk Key'} radar={isRadar} confidence={confidence} mode={glassMode}
+              note={isRadar ? 'Source: Met Office radar & lightning' : usesSevere ? 'SVRE = Severe Tstorm risk · COND = conditional' : null} />
 
             {/* Hazards card — hidden while the lightning overlay is active, since
                 lightning mode is a verification view, not a hazard forecast. */}
-            {!showLightning && visibleHazards.length > 0 && (
-              /* Compact: a slim row for each hazard, its chance (when set) at the end of the same
-                 row, so setting percentages never widens the card into the map. It used to grow
-                 from 170 to 200 px the moment one was set, over the map's west coast. */
-              <div style={{ ...glass({ padding: '8px 9px 9px', borderRadius: 13, alignSelf: 'flex-start', width: 160 }, glassMode) }}>
-                <GlassSheen />
-                <span style={{
-                  position: 'relative', zIndex: 1, display: 'block', marginBottom: 6, paddingBottom: 5,
-                  borderBottom: '1px solid rgba(255,255,255,0.10)',
-                  fontSize: 8.5, fontWeight: 800, letterSpacing: '0.2em',
-                  color: 'rgba(148,163,184,0.95)', textTransform: 'uppercase',
-                }}>{isRadar ? 'Conditions' : 'Hazards'}</span>
-                <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {visibleHazards.map(h => {
-                    const HIcon = h.Icon;
-                    const pct = hazardPct[h.id];
-                    return (
-                      <div key={h.id} style={{
-                        display: 'flex', alignItems: 'center', gap: 5,
-                        padding: '3px 6px 3px 3px', borderRadius: 8,
-                        background: h.hatched
-                          ? 'repeating-linear-gradient(45deg, rgba(0,0,0,0.45) 0 5px, rgba(49,46,129,0.38) 5px 10px)'
-                          : `linear-gradient(90deg, ${h.color}30 0%, ${h.color}0e 100%)`,
-                        boxShadow: `inset 3px 0 0 ${h.color}`,
-                      }}>
-                        <div style={{
-                          width: 19, height: 19, borderRadius: 6, flexShrink: 0, marginLeft: 3,
-                          background: `linear-gradient(135deg, ${h.color}, ${h.color}cc)`,
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        }}>
-                          {h.customIcon === 'hail' ? <HailIcon size={12} color="#fff" /> :
-                           h.customIcon === 'flood' ? <FloodHouseIcon size={12} color="#fff" /> :
-                           HIcon ? <HIcon style={{ width: 11, height: 11, color: '#fff' }} strokeWidth={2.5} /> : null}
-                        </div>
-                        <span style={{
-                          flex: 1, minWidth: 0, fontSize: 9.5, fontWeight: 750, color: '#fff',
-                          lineHeight: 1.12, letterSpacing: '-0.005em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                        }}>{h.label}</span>
-                        {pct != null && (
-                          <span style={{
-                            flexShrink: 0, fontSize: 11, fontWeight: 800, color: '#fff', lineHeight: 1,
-                            letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums',
-                          }}>{pct}<span style={{ fontSize: 8, fontWeight: 800, color: 'rgba(255,255,255,0.72)', marginLeft: 1 }}>%</span></span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            {!showLightning && visibleHazards.length > 0 && <HazardsCard hazards={visibleHazards} pct={hazardPct} title={isRadar ? 'Conditions' : 'Hazards'} mode={glassMode} />}
 
             {/* Lightning verification stats card — shown on the graphic itself
                 (and in exports) only while the lightning overlay is active.
@@ -2105,25 +1602,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                 matches the other cards so it clears the centred map, and the
                 body is line-clamped so a long discussion can't run under the
                 footer or off the bottom of the graphic. */}
-            {!isRadar && discussionEnabled && discussionText.trim() && (
-              <div style={{ ...glass({ padding: '11px 13px', borderRadius: 14, alignSelf: 'flex-start', width: 220 }, glassMode) }}>
-                <GlassSheen />
-                <span style={{
-                  position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, paddingBottom: 7,
-                  borderBottom: '1px solid rgba(255,255,255,0.10)',
-                  fontSize: 9, fontWeight: 800, letterSpacing: '0.20em',
-                  color: 'rgba(148,163,184,0.95)', textTransform: 'uppercase',
-                }}>
-                  <FileText style={{ width: 12, height: 12, color: '#93c5fd' }} strokeWidth={2.2} /> Discussion
-                </span>
-                <p style={{
-                  position: 'relative', zIndex: 1, margin: 0,
-                  fontSize: 11, fontWeight: 500, lineHeight: 1.5,
-                  color: 'rgba(226,232,240,0.95)', whiteSpace: 'pre-wrap',
-                  display: '-webkit-box', WebkitLineClamp: 9, WebkitBoxOrient: 'vertical', overflow: 'hidden',
-                }}>{discussionText.trim()}</p>
-              </div>
-            )}
+            {!isRadar && discussionEnabled && discussionText.trim() && <DiscussionCard text={discussionText.trim()} mode={glassMode} />}
           </div>
           </div>{/* /header auto-fit scaler */}
           </div>{/* /header bottom-anchored wrapper */}
@@ -2135,11 +1614,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               map, but are drawn on layers that reach far past the box on every side (DRAW_BOX /
               DRAW_VB): an area can run out over the sea, under the cards or into the corners. The
               pointer is taken on the whole graphic (its root's handlers), not only over the box. */}
-          <div ref={mapWrapRef} style={{
-              position: 'absolute', top: 20, left: '50%', marginLeft: -130, width: 450, height: 666,
-                            zIndex: 3, borderRadius: 12, overflow: 'hidden',
-            }}
-          >
+          <div ref={mapWrapRef} style={mapBox(MAP_TOP)}>
            <div style={{
              position: 'absolute', inset: 0,
              transform: outlookZoom.transform, transformOrigin: '0 0',
@@ -2154,33 +1629,8 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               <svg viewBox={DRAW_VB} preserveAspectRatio="none"
                 style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
                 <g transform={drawZoom}>
-                <defs>
-                  {/* Severe hatch — diagonal lines only, transparent background so
-                      underlying shapes/map are NOT obscured. */}
-                  <pattern id="severeHatch" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45)">
-                    <line x1="0" y1="0" x2="0" y2="10" stroke="#312e81" strokeWidth="4" strokeOpacity="0.85" />
-                  </pattern>
-                </defs>
-                {shapes.map((s, i) => {
-                  const m = LEVEL_LOOKUP[s.riskLevel] || activeMeta;
-                  const severe = isSevereId(s.riskLevel);
-                  const condSevere = isCondSevereId(s.riskLevel);
-                  const areaCond = !!s.cond && !severe && !condSevere;
-                  const condColor = areaCond ? darkenColor(m.border, 0.4) : null;
-                  const pathD = shapePaths[i];
-                  return (
-                    <g key={i} opacity={animOpacityFor(s)}>
-                      {condSevere && <path d={pathD} fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth={8} strokeLinejoin="round" strokeLinecap="round" strokeDasharray="12 9" />}
-                      {severe && <path d={pathD} fill="url(#severeHatch)" stroke="none" />}
-                      <path d={pathD}
-                        fill={severe ? 'none' : m.fill}
-                        stroke={s.stroke != null ? shadeColor(s.stroke) : areaCond ? condColor : darkenColor(m.border, 0.2)}
-                        strokeWidth={severe ? 6 : condSevere ? 5.5 : areaCond ? 5 : 4}
-                        strokeLinejoin="round" strokeLinecap="round"
-                        strokeDasharray={condSevere ? '12 9' : areaCond ? '13 8' : 'none'} />
-                    </g>
-                  );
-                })}
+                <defs><SevereHatch /></defs>
+                {shapes.map((s, i) => <RiskArea key={i} level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} />)}
                 {/* the selected area (dashed white) and the one under a chip (dotted), never exported */}
                 {!exportMode && [[hoverShape, false], [sel, true]].map(([idx, main]) => (idx != null && shapes[idx] && (main || idx !== sel) ? (
                   <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={main ? 4.5 : 3}
@@ -2196,11 +1646,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
               </g>
               </svg>
             )}
-          <div style={{
-              position: 'absolute', top: 20, left: '50%', marginLeft: -130, width: 450, height: 666,
-                            zIndex: 3, borderRadius: 12, overflow: 'hidden', pointerEvents: 'none',
-            }}
-          >
+          <div style={{ ...mapBox(MAP_TOP), pointerEvents: 'none' }}>
            <div style={{
              position: 'absolute', inset: 0,
              transform: outlookZoom.transform, transformOrigin: '0 0',
@@ -2217,16 +1663,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           {showShapes && showLightning && shapes.length > 0 && (
               <svg viewBox={DRAW_VB} preserveAspectRatio="none" style={{ ...DRAW_BOX, pointerEvents: 'none', zIndex: 3 }}>
                 <g transform={drawZoom}>
-                {shapes.map((s, i) => {
-                  const m = LEVEL_LOOKUP[s.riskLevel] || activeMeta, severe = isSevereId(s.riskLevel), condSevere = isCondSevereId(s.riskLevel), areaCond = !!s.cond && !severe && !condSevere;
-                  return (
-                    <g key={i} opacity={animOpacityFor(s)}>
-                      {condSevere && <path d={shapePaths[i]} fill="none" stroke="rgba(255,255,255,0.75)" strokeWidth={8} strokeLinejoin="round" strokeLinecap="round" strokeDasharray="12 9" />}
-                      <path d={shapePaths[i]} fill="none" stroke={s.stroke != null ? shadeColor(s.stroke) : areaCond ? darkenColor(m.border, 0.4) : darkenColor(m.border, 0.2)}
-                        strokeWidth={severe ? 6 : condSevere ? 5.5 : areaCond ? 5 : 4} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={condSevere ? '12 9' : areaCond ? '13 8' : 'none'} />
-                    </g>
-                  );
-                })}
+                {shapes.map((s, i) => <RiskArea key={i} lines level={s.riskLevel} m={LEVEL_LOOKUP[s.riskLevel] || activeMeta} d={shapePaths[i]} cond={!!s.cond} stroke={s.stroke} opacity={animOpacityFor(s)} />)}
               </g>
               </svg>
             )}

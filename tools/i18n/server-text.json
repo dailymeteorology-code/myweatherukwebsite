@@ -106,7 +106,16 @@
   "Dense fog slow to clear", "Fog patches slow to clear",
   "Low risk", "Marginal risk", "Slight risk", "Enhanced risk", "Moderate risk", "High risk",
   "Low thunderstorm risk", "Marginal thunderstorm risk", "Slight thunderstorm risk", "Enhanced thunderstorm risk", "Moderate thunderstorm risk", "High thunderstorm risk",
-  "Low thunderstorm risk somewhere", "Marginal thunderstorm risk somewhere", "Slight thunderstorm risk somewhere", "Enhanced thunderstorm risk somewhere", "Moderate thunderstorm risk somewhere", "High thunderstorm risk somewhere"
+  "Low thunderstorm risk somewhere", "Marginal thunderstorm risk somewhere", "Slight thunderstorm risk somewhere", "Enhanced thunderstorm risk somewhere", "Moderate thunderstorm risk somewhere", "High thunderstorm risk somewhere",
+  "A major outbreak of severe thunderstorms is possible.", "Severe thunderstorms are likely.", "Severe thunderstorms are possible in several places.",
+  "Thunderstorms are very likely.", "Thunderstorms are fairly likely.", "A few thunderstorms are possible.", "An isolated thunderstorm is possible.", "mostly in the early hours",
+  "mostly in the morning", "mostly in the afternoon", "mostly in the evening", "mostly overnight and in the morning", "mostly in the morning and afternoon",
+  "mostly in the afternoon and evening", "mostly in the early hours and in the afternoon", "mostly in the early hours and in the evening", "mostly in the morning and in the evening",
+  "at any time of the day", "through much of the day, least likely in the early hours", "through much of the day, least likely in the morning",
+  "through much of the day, least likely in the afternoon", "through much of the day, least likely in the evening", "The chance of lightning within 25 miles is more than 95%.",
+  "Thunderstorms are unlikely", "Thunderstorms are unlikely.", "Some storms could be severe.", "One or two storms could be severe.", "Most places will stay free of thunder.",
+  "southern Scotland", "north-west England", "north-east England", "eastern England", "south-west England", "central southern England", "south-east England", "northern England",
+  "southern England", "much of the UK and Ireland", "other areas"
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",
@@ -152,6 +161,13 @@
   "A high risk of thunderstorms, mainly around {0}.", "High risk, mainly around {0}.", "High thunderstorm risk ({0}%), mainly around {1} · TCM NOVA", "· High thunderstorm risk, mainly around {0}",
   "with {0} from about {1}", "heaviest around {0}", "clearing by {0}", "then {0}", "around {0} in all", "{0} cm of snow possible", "{0} and dry", "with lows of {0}", "lows of {0}",
   "gusting {0}", "{0}, with {1}", "{0} at times throughout", "Highs of {0}", "feeling more like {0} in the wind", "Dense fog forming by {0}", "Fog patches forming by {0}",
-  "Severe storms {0}", "{0}, at {1}"
+  "Severe storms {0}", "{0}, at {1}",
+  "A major outbreak of severe thunderstorms is possible, {0}.", "Severe thunderstorms are likely, {0}.", "Severe thunderstorms are possible in several places, {0}.",
+  "Thunderstorms are very likely, {0}.", "Thunderstorms are fairly likely, {0}.", "A few thunderstorms are possible, {0}.", "An isolated thunderstorm is possible, {0}.",
+  "The chance of lightning within 25 miles is up to {0}%, highest near {1}.", "The chance of lightning within 25 miles is up to {0}%.",
+  "The chance of lightning within 25 miles is more than 95%, highest near {0}.", "Low risk of thunderstorms: {0}", "Marginal risk of thunderstorms: {0}",
+  "Slight risk of thunderstorms: {0}", "Enhanced risk of thunderstorms: {0}", "Moderate risk of thunderstorms: {0}", "High risk of thunderstorms: {0}", "Areas most at risk: {0}.",
+  "Lower risk: {0}.",
+  "{0} and Ireland", "{0} and Northern Ireland"
  ]
 }

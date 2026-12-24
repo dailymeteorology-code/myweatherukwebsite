@@ -20,6 +20,9 @@ import { coarsenMax, detectEvents, timeRing } from '@/lib/areaEvents';
 import { anyTime, hoursOf, isChance, meansDay } from '@/lib/novaChance';
 import { airLead, fieldUrl, halves } from '@/lib/novaRuns';
 import { RISKS, RISK_DTYPE, fromByte, riskMap } from '@/lib/stormRisk';
+import { fromBNG } from '@/lib/stormArea';
+
+export { fromBNG };
 
 const authHeaders = () => {
   try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; }
@@ -86,30 +89,6 @@ export function novaField(m, { day = null, lead = null, own = false }, name) {
 export async function riskField(m, at) {
   if (m.fields?.risk) return novaField(m, at, 'risk');
   return riskMap(...await Promise.all([novaField(m, at, 'p_thunder'), m.fields?.p_severe ? novaField(m, at.lead == null ? at : { lead: airLead(m, at.lead) }, 'p_severe') : null]));
-}
-
-/* ── British National Grid (Airy 1830 transverse Mercator, no datum shift: ~100 m, far
-   below the 2 km cells) ─────────────────────────────────────────────────────────────────── */
-const A = 6377563.396, B = 6356256.909, F0 = 0.9996012717, LAT0 = 49 * Math.PI / 180, LON0 = -2 * Math.PI / 180;
-const N0 = -100000, E0 = 400000, E2 = 1 - (B * B) / (A * A), NN = (A - B) / (A + B);
-function meridional(p) {
-  const dp = p - LAT0, sp = p + LAT0, n = NN;
-  return B * F0 * ((1 + n + 1.25 * n * n + 1.25 * n ** 3) * dp - (3 * n + 3 * n * n + 2.625 * n ** 3) * Math.sin(dp) * Math.cos(sp)
-    + (1.875 * n * n + 1.875 * n ** 3) * Math.sin(2 * dp) * Math.cos(2 * sp) - (35 / 24) * n ** 3 * Math.sin(3 * dp) * Math.cos(3 * sp));
-}
-/** BNG easting/northing (m) -> [lat, lon] (degrees), the OS's inverse. */
-export function fromBNG(E, N) {
-  let p = LAT0, M = 0;
-  do { p = (N - N0 - M) / (A * F0) + p; M = meridional(p); } while (Math.abs(N - N0 - M) >= 0.01);
-  const sp = Math.sin(p), cp = Math.cos(p), tp = Math.tan(p);
-  const nu = A * F0 / Math.sqrt(1 - E2 * sp * sp), rho = A * F0 * (1 - E2) / (1 - E2 * sp * sp) ** 1.5, eta2 = nu / rho - 1;
-  const VII = tp / (2 * rho * nu), VIII = tp / (24 * rho * nu ** 3) * (5 + 3 * tp * tp + eta2 - 9 * tp * tp * eta2), IX = tp / (720 * rho * nu ** 5) * (61 + 90 * tp * tp + 45 * tp ** 4);
-  const X = 1 / (cp * nu), XI = 1 / (cp * 6 * nu ** 3) * (nu / rho + 2 * tp * tp), XII = 1 / (cp * 120 * nu ** 5) * (5 + 28 * tp * tp + 24 * tp ** 4);
-  const XIIA = 1 / (cp * 5040 * nu ** 7) * (61 + 662 * tp * tp + 1320 * tp ** 4 + 720 * tp ** 6);
-  const dE = E - E0;
-  const lat = p - VII * dE ** 2 + VIII * dE ** 4 - IX * dE ** 6;
-  const lon = LON0 + X * dE - XI * dE ** 3 + XII * dE ** 5 - XIIA * dE ** 7;
-  return [lat * 180 / Math.PI, lon * 180 / Math.PI];
 }
 
 /** 1 for the cells whose centre is inside a lon/lat box (null box: every cell). */

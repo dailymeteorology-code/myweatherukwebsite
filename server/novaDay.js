@@ -11,8 +11,8 @@
  *
  *   <run>/days/<date>/whole/note.json, <field>.bin        the chances and the rain that falls
  *
- * The other fields (highest or lowest value of the day) are quick, and made when they are asked for. The verification, the
- * outlook graphics and the archive read the run's own day: what it said of the hours still to come.
+ * The other fields (highest or lowest value of the day) are quick, and made when they are asked for. The storm outlooks read
+ * the whole day too (tcmOutlook.js); the verification and the archive read the run's own: what it said of the hours to come.
  */
 import fs from 'node:fs';
 import path from 'node:path';

@@ -70,10 +70,25 @@ data arrives.
 
 ## The 3-day Thunderstorm Outlook (server/tcmOutlook.js)
 
-**The rule since 23 December 2026.** The outlook reads the Main Run's own whole-day map: the chance of lightning within 40 km (25 miles) at
-some time in the day (`NOVA3.md`, "25 miles, both networks"). Its areas are Low from 15 %, Medium from 35 % and High from 60 %, and a day gets a
-graphic when the Low area or higher covers at least 2,000 km2 of land. A run made before that day, whose manifest has no `chance` block, is
-not used for a new outlook.
+**The rule since 24 December 2026.** The outlook's areas are the storm map's own risk levels for the whole day, TSTM to HIGH
+(`src/lib/stormRisk.js`), drawn broad and rounded (`server/outlook/shapes.js`) in the hand-made graphic. A day gets a graphic when the chance of
+lightning within 40 km (25 miles) at some time in it is 8 % or more over at least 500 km2 of land, or the risk over land is Marginal or higher.
+Judged on the archived runs of 19 October to 21 December 2026 by equations fitted without the week in question, against both networks'
+strikes within 25 miles of at least 400 km2 of land ("larger": of 8,000 km2 or more):
+
+| | days | graphics | with lightning on land | lightning days caught | of the larger ones |
+|---|---|---|---|---|---|
+| the same day | 43 | 16 | 13 | 13 of 24 | 10 of 10 |
+| the day before | 42 | 17 | 14 | 14 of 25 | 8 of 8 |
+| two days before | 41 | 20 | 15 | 15 of 23 | 9 of 9 |
+| 15 % over 2,000 km2, the same day | 43 | 11 | 10 | 10 of 24 | 8 of 10 |
+
+From 3 % over 500 km2 (the edge of Low) the same day would have 25 graphics, 17 of them right, and 17 of the 24 days: too many false ones.
+
+**The rule of 23 December 2026.** The outlook read the Main Run's own whole-day map: the chance of lightning within 40 km (25 miles) at
+some time in the day (`NOVA3.md`, "25 miles, both networks"). Its areas were Low from 15 %, Medium from 35 % and High from 60 %, and a day got a
+graphic when the Low area or higher covered at least 2,000 km2 of land. A run made before that day, whose manifest has no `chance` block, is
+not used for a new outlook (still so).
 
 Judged on the archived runs of 19 October to 21 December 2026, by equations fitted without the week in question, against the strikes on
 land of both networks (22 of the 47 days had some, 9 of them over 1,000 km2 or more):

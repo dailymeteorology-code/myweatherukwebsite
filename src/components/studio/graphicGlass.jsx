@@ -113,16 +113,18 @@ export async function captureBackdrop(node, { width, height, backgroundColor }) 
 export { ukZone };
 
 /* `tzAbbr` is no longer used: each time carries the UK's zone at that moment, so a graphic made on
-   the evening the clocks go back says BST for its issue time and GMT for an expiry the next day */
+   the evening the clocks go back says BST for its issue time and GMT for an expiry the next day.
+   `issuedAt`: when an outlook that is kept was made (the drawing tools' graphics: now) */
 export function GraphicFooter({
   logoUrl, FallbackIcon, handle, version, radar = false, caption, forecastLabel, update = false,
-  validDate, validUntil, tzAbbr, regionLabel, madeWith = false,
+  validDate, validUntil, tzAbbr, regionLabel, madeWith = false, issuedAt = null,
+  notice = 'Not official · Guidance only · Refer to Met Office warnings',
 }) {
   const seg ={ padding: '0 7px', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' };
   const bar = <span style={{ width: 1, alignSelf: 'stretch', margin: '2px 0', background: 'rgba(255,255,255,0.20)' }} />;
   const fmt = (d, o) => d.toLocaleString('en-GB', { timeZone: 'Europe/London', hour12: false, ...o });
-  const until = validUntil ? new Date(validUntil) : null;
-  const expired = until && !Number.isNaN(until.getTime()) && until.getTime() < Date.now();
+  const until = validUntil ? new Date(validUntil) : null, issued = issuedAt ? new Date(issuedAt) : new Date();
+  const expired = until && !Number.isNaN(until.getTime()) && until.getTime() < issued.getTime();
   const dot = (c) => <span style={{ width: 5, height: 5, borderRadius: '50%', background: c, boxShadow: `0 0 6px ${c}` }} />;
   return (
     <>
@@ -161,7 +163,7 @@ export function GraphicFooter({
               <>
                 <span style={{ ...seg, color: update ? 'rgba(186,230,253,0.98)' : 'rgba(187,247,208,0.98)' }}>{dot(update ? '#38bdf8' : '#4ade80')}{forecastLabel}</span>{bar}
                 <span style={seg}>Valid {new Date(`${validDate}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</span>{bar}
-                <span style={{ ...seg, color: 'rgba(199,210,254,0.98)' }}>Issued {fmt(new Date(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} {ukZone()}</span>
+                <span style={{ ...seg, color: 'rgba(199,210,254,0.98)' }}>Issued {fmt(issued, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} {ukZone(issued)}</span>
                 {until && !Number.isNaN(until.getTime()) && (
                   <>{bar}<span style={{ ...seg, color: expired ? 'rgba(254,202,202,0.98)' : 'rgba(254,240,138,0.98)' }}>
                     {expired ? 'Expired' : 'Until'} {fmt(until, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} {ukZone(until)}
@@ -171,7 +173,7 @@ export function GraphicFooter({
             )}
           </div>
           <span style={{ fontSize: 6.8, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', lineHeight: 1.3, textAlign: 'right', color: radar ? 'rgba(255,255,255,0.45)' : 'rgba(252,211,77,0.92)' }}>
-            {radar ? 'Radar & lightning: Met Office' : 'Not official · Guidance only · Refer to Met Office warnings'}
+            {radar ? 'Radar & lightning: Met Office' : notice}
           </span>
         </div>
       </div>

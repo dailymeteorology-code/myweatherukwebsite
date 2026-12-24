@@ -2,8 +2,8 @@
    days (only actually create a graphic when there is a actual chance of thunderstorms)").
 
    Today and the next two days, from TCM NOVA's Main Run. The server makes them once per run (server/tcmOutlook.js):
-   a day with a real chance of thunderstorms gets a graphic (map, risk areas, a few plain words, the logo); a day
-   without one says "No thunderstorms expected" and has no graphic. Every outlook is kept: /TCMOutlookArchive. */
+   a day with a real chance of thunderstorms gets a graphic, drawn like the hand-made ones (graphics/OutlookGraphic); a
+   day without one has one line and no graphic. Every outlook is kept: /TCMOutlookArchive. */
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Archive, CloudLightning, RefreshCw } from 'lucide-react';
@@ -58,16 +58,16 @@ export default function TCMOutlook() {
         )}
 
         {data && (
-          <div className="ol-days">
+          <div className={`ol-days${risky ? '' : ' is-quiet'}`}>
             {days.map((d) => (
-              <OutlookCard key={d.date} issue={d} title={dayWord(d.date)} sub={longDay(d.date)} />
+              <OutlookCard key={d.date} issue={d} title={dayWord(d.date)} sub={longDay(d.date)} phone={phone} />
             ))}
           </div>
         )}
 
         {data && (
           <p className="ol-rule">
-            {`${data.rule} The chances come from TCM NOVA's Main Run, checked against the Met Office and Blitzortung lightning networks. Each day's outlook is renewed with every new run until the day is half over.`}
+            {`An outlook gets a graphic when the chance of lightning within 25 miles is ${data.from_pct}% or more over at least ${data.from_km2.toLocaleString('en-GB')} km² of the UK and Ireland, or the risk is Marginal or higher. Its risk levels are those of the TCM NOVA map. Each day's outlook is renewed with every new run until the day is half over.`}
             {data.checked_utc ? ` Last checked ${madeAt(data.checked_utc)}.` : ''}
           </p>
         )}

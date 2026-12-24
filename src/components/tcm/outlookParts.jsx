@@ -2,9 +2,15 @@
    app's grouped cards on phones, light and dark), UK dates and times, and one day's outlook as a card: the graphic
    when there was a real chance of thunderstorms, otherwise one plain line and no graphic.
 
-   The outlooks themselves are made on the server once per TCM NOVA Main Run (server/tcmOutlook.js). */
-import React, { useEffect, useState } from 'react';
-import { CloudLightning, Sun, Download } from 'lucide-react';
+   The outlooks themselves are made on the server once per TCM NOVA Main Run (server/tcmOutlook.js). Since 24 December
+   2026 what they show is kept and drawn here in the hand-made graphic (graphics/OutlookGraphic); those from before are
+   pictures. */
+import React, { useCallback, useEffect, useState } from 'react';
+import { CloudLightning, Sun, Download, Loader2 } from 'lucide-react';
+import OutlookGraphic, { pictureName, pictureOf } from '@/components/graphics/OutlookGraphic';
+import PictureViewer from '@/components/graphics/PictureViewer';
+import { GRAPHIC_H, GRAPHIC_W, STORM_LEVELS, saveBlob } from '@/components/graphics/outlookKit';
+import { RISKS } from '@/lib/stormRisk';
 
 const UK = 'Europe/London';
 const F_LONG = new Intl.DateTimeFormat('en-GB', { timeZone: UK, weekday: 'long', day: 'numeric', month: 'long' });
@@ -35,8 +41,9 @@ export function dayWord(date) {
 }
 export const LEAD_WORDS = ['Made on the day', 'Made the day before', 'Made two days before', 'Made three days before'];
 
-export const LEVEL_COLOUR = { low: '#facc15', medium: '#fb923c', high: '#ef4444' };
-export const LEVEL_NAME = { low: 'Low chance', medium: 'Medium chance', high: 'High chance' };
+/* the storm map's six risk levels in the colours of the graphic's key; and the three steps of the chance the outlooks before 24 December 2026 went by */
+export const LEVEL_COLOUR = { ...Object.fromEntries(STORM_LEVELS.map((l) => [l.short, l.color])), low: '#facc15', medium: '#fb923c', high: '#ef4444' };
+export const LEVEL_NAME = { ...Object.fromEntries(RISKS.map((r) => [r.key, `${r.word} risk`])), low: 'Low chance', medium: 'Medium chance', high: 'High chance' };
 
 export const graphicUrl = (name) => `/api/tcm-outlook/graphic/${encodeURIComponent(name)}`;
 
@@ -58,8 +65,34 @@ export function usePhone() {
   return phone;
 }
 
-/** One day's outlook: the graphic, or "No thunderstorms expected" in one line. */
-export function OutlookCard({ issue, title, sub, big = false }) {
+/* the graphic of an outlook, its large view and its download */
+function DrawnOutlook({ issue, phone }) {
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), { doc } = issue;
+  const shut = useCallback(() => setOpen(false), []);
+  /* a phone shares it from the large view; a computer simply saves it */
+  const save = async () => {
+    if (phone) { setOpen(true); return; }
+    setBusy(true); setFailed(false);
+    try { saveBlob(await pictureOf(doc), pictureName(doc)); } catch (e) { console.warn('[outlook]', e?.message || e); setFailed(true); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <OutlookGraphic doc={doc} text={issue.text} onOpen={() => setOpen(true)} />
+      <p className="ol-text">{issue.text}</p>
+      <div className="ol-foot">
+        <span className="ol-made">{failed ? 'The picture could not be made just now.' : `Made ${madeAt(issue.made_utc)}`}</span>
+        <button type="button" className="ol-dl" onClick={save} disabled={busy}>
+          {busy ? <Loader2 className="ol-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}{busy ? 'Making the picture…' : phone ? 'Share or save' : 'Download'}
+        </button>
+      </div>
+      {open && <PictureViewer label={issue.text} title={issue.headline} name={pictureName(doc)} ratio={GRAPHIC_W / GRAPHIC_H} make={() => pictureOf(doc)} live={() => <OutlookGraphic doc={doc} text={issue.text} />} onClose={shut} />}
+    </>
+  );
+}
+
+/** One day's outlook: the graphic, or one line when nothing much is expected. */
+export function OutlookCard({ issue, title, sub, phone = false }) {
   if (!issue || issue.missing) {
     return (
       <article className="ol-card is-none">
@@ -72,26 +105,31 @@ export function OutlookCard({ issue, title, sub, big = false }) {
     return (
       <article className="ol-card is-none">
         <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
-        <p className="ol-quiet"><Sun aria-hidden="true" />No thunderstorms expected</p>
+        <p className="ol-quiet"><Sun aria-hidden="true" />{issue.v >= 2 ? issue.headline : 'No thunderstorms expected'}</p>
+        {issue.v >= 2 && issue.peak_pct >= 3 && <p className="ol-text">{issue.text.slice(issue.headline.length + 2)}</p>}
         <p className="ol-made">{`Made ${madeAt(issue.made_utc)}`}</p>
       </article>
     );
   }
   const colour = LEVEL_COLOUR[issue.level] || LEVEL_COLOUR.low;
   return (
-    <article className={`ol-card is-risk${big ? ' is-big' : ''}`} style={{ '--lv': colour }}>
+    <article className="ol-card is-risk" style={{ '--lv': colour }}>
       <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
       <p className="ol-level"><CloudLightning aria-hidden="true" />{LEVEL_NAME[issue.level] || 'Low chance'}</p>
-      {issue.graphic && (
-        <a className="ol-pic" href={graphicUrl(issue.graphic)} target="_blank" rel="noreferrer" title="Open the graphic full size">
-          <img src={graphicUrl(issue.graphic)} alt={issue.text} loading="lazy" width="1080" height="1920" />
-        </a>
+      {issue.doc ? <DrawnOutlook issue={issue} phone={phone} /> : (
+        <>
+          {issue.graphic && (
+            <a className="ol-pic" href={graphicUrl(issue.graphic)} target="_blank" rel="noreferrer" title="Open the graphic full size">
+              <img src={graphicUrl(issue.graphic)} alt={issue.text} loading="lazy" width="1080" height="1920" />
+            </a>
+          )}
+          <p className="ol-text">{issue.text}</p>
+          <div className="ol-foot">
+            <span className="ol-made">{`Made ${madeAt(issue.made_utc)}`}</span>
+            {issue.graphic && <a className="ol-dl" href={graphicUrl(issue.graphic)} download={`thunderstorm-outlook-${issue.graphic}`}><Download aria-hidden="true" />Download</a>}
+          </div>
+        </>
       )}
-      <p className="ol-text">{issue.text}</p>
-      <div className="ol-foot">
-        <span className="ol-made">{`Made ${madeAt(issue.made_utc)}`}</span>
-        {issue.graphic && <a className="ol-dl" href={graphicUrl(issue.graphic)} download={`thunderstorm-outlook-${issue.graphic}`}><Download aria-hidden="true" />Download</a>}
-      </div>
     </article>
   );
 }
@@ -103,7 +141,7 @@ export const OUTLOOK_CSS = `
 .ol-page.ol-light { --ol-ink: #0b1220; --ol-ink2: rgba(30,41,59,0.74); --ol-ink3: rgba(30,41,59,0.48);
   --ol-cell: #ffffff; --ol-line: rgba(15,23,42,0.1); --ol-press: rgba(15,23,42,0.04); --ol-accent: #0369a1; }
 .ol-page *, .ol-page *::before, .ol-page *::after { box-sizing: border-box; }
-.ol-wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
+.ol-wrap { max-width: 1440px; margin: 0 auto; padding: 28px 24px 56px; }
 .ol-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .ol-head h1 { margin: 0; font-size: 2rem; line-height: 1.15; font-weight: 750; letter-spacing: -0.02em; }
 .ol-head p { margin: 6px 0 0; max-width: 720px; font-size: .95rem; line-height: 1.5; color: var(--ol-ink2); }
@@ -113,8 +151,14 @@ export const OUTLOOK_CSS = `
 .ol-link:hover { background: var(--ol-press); }
 .ol-link svg { width: 16px; height: 16px; }
 .ol-note { margin: 18px 0 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--ol-line); background: var(--ol-cell); font-size: .92rem; color: var(--ol-ink2); line-height: 1.5; }
-.ol-days { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 22px; align-items: start; }
+/* the days in their order; one with a graphic gets the room for it, one without only what its line needs */
+.ol-days { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 22px; align-items: flex-start; }
+.ol-days > .ol-card.is-risk { flex: 1 1 400px; max-width: 668px; }
+.ol-days > .ol-card.is-none { flex: 1 1 240px; max-width: 360px; }
+.ol-days.is-quiet > .ol-card { max-width: none; }
 .ol-card { border: 1px solid var(--ol-line); background: var(--ol-cell); border-radius: 14px; padding: 14px; min-width: 0; }
+.ol-days > .ol-card.is-risk, .ol-issues > .ol-card.is-risk { content-visibility: auto; contain-intrinsic-size: auto 760px; }
+.og-open { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; border-radius: inherit; cursor: zoom-in; }
 .ol-card.is-risk { border-color: color-mix(in srgb, var(--lv) 45%, var(--ol-line)); }
 .ol-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .ol-card-head h3 { margin: 0; font-size: 1.12rem; font-weight: 720; letter-spacing: -0.01em; }
@@ -127,8 +171,11 @@ export const OUTLOOK_CSS = `
 .ol-text { margin: 12px 0 0; font-size: .95rem; line-height: 1.5; }
 .ol-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .ol-made { margin: 0; font-size: .82rem; color: var(--ol-ink3); }
-.ol-dl { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 650; color: var(--ol-accent); text-decoration: none; }
+.ol-dl { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: .85rem; font-weight: 650; color: var(--ol-accent); text-decoration: none; cursor: pointer; }
+.ol-dl:disabled { opacity: .7; cursor: default; }
 .ol-dl svg { width: 15px; height: 15px; }
+.ol-spin { animation: ol-spin 1s linear infinite; }
+@keyframes ol-spin { to { transform: rotate(360deg); } }
 .ol-quiet { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font-size: 1.05rem; font-weight: 650; }
 .ol-quiet svg { width: 22px; height: 22px; color: #fbbf24; flex: none; }
 .ol-none { margin: 14px 0 4px; font-size: .95rem; color: var(--ol-ink2); }
@@ -147,16 +194,19 @@ export const OUTLOOK_CSS = `
 .ol-row-main { flex: 1; min-width: 0; }
 .ol-row-main b { display: block; font-size: .95rem; font-weight: 650; }
 .ol-row-main span { display: block; font-size: .84rem; color: var(--ol-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ol-issues { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.ol-issues { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
 .ol-detail h2 { margin: 0 0 12px; font-size: 1.3rem; font-weight: 720; letter-spacing: -0.015em; }
 .ol-empty { padding: 22px 16px; color: var(--ol-ink2); font-size: .95rem; }
 
 /* phones: the app's look, one column */
 .ol-page.is-phone .ol-wrap { padding: 14px 14px calc(88px + env(safe-area-inset-bottom, 0px)); }
 .ol-page.is-phone .ol-head h1 { font-size: 1.9rem; }
-.ol-page.is-phone .ol-days, .ol-page.is-phone .ol-arch { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ol-page.is-phone .ol-arch { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ol-page.is-phone .ol-days { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 14px; }
+.ol-page.is-phone .ol-days > .ol-card { flex: none; max-width: none; }
+.ol-page.is-phone .ol-dl { min-height: 40px; }
 .ol-page.is-phone .ol-card, .ol-page.is-phone .ol-list { border-radius: 16px; }
 .ol-page.is-phone .ol-issues { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 768px) and (max-width: 1023.98px) { .ol-days { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.ol-link:focus-visible, .ol-row:focus-visible, .ol-pic:focus-visible, .ol-dl:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+.ol-link:focus-visible, .ol-row:focus-visible, .ol-pic:focus-visible, .ol-dl:focus-visible, .og-open:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ol-spin { animation-duration: 3s; } }
 `;

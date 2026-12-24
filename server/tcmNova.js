@@ -155,6 +155,8 @@ const whole = wholeDays({
   dayOf: londonDayBounds,
   dateOf: (ms) => { const p = londonParts(new Date(ms)); return `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`; },
 });
+/** The whole of the day a run began in, for the outlooks: { date, note } or null (one maker for both, so no folder is written twice at once). */
+export const wholeDayOf = (m, wait) => whole.of(m, wait);
 /** A manifest as the pages read it: with the risk, and the whole of the day it began in (Hyper-Short looks a day ahead, and has none). */
 const forPages = (product, m) => (product === 'hyper' ? Promise.resolve(m) : whole.withWhole(m)).then((x) => withRisk(x, path.join(DATA, product, m.run_id)));
 

@@ -273,12 +273,13 @@ function useTowns() {
   return t;
 }
 
-export function TownLabels({ data, view, k = 1, max = 24, zIndex = 4 }) {
+/** `also`: places ({ name, lon, lat }) labelled before the others, on the whole map. */
+export function TownLabels({ data, view, k = 1, max = 24, zIndex = 4, also = null }) {
   const towns = useTowns();
   const kept = useMemo(() => {
     if (!view) return [];
     let pool;
-    if (view.whole || !data) pool = CORE_CITIES;
+    if (view.whole || !data) pool = also?.length ? [...also.map((c) => CORE_CITIES.find((q) => q.name === c.name) || c), ...CORE_CITIES.filter((q) => !also.some((c) => c.name === q.name))] : CORE_CITIES;
     else {
       if (!towns) return [];
       const areas = [...view.ids].map((id) => data.byId[id]);
@@ -307,7 +308,7 @@ export function TownLabels({ data, view, k = 1, max = 24, zIndex = 4 }) {
       }
     }
     return out;
-  }, [data, view, towns, k, max]);
+  }, [data, view, towns, k, max, also]);
   const s = 1 / Math.max(1, k);
   return (
     <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} preserveAspectRatio="xMidYMid meet" style={{ ...svgFill, zIndex }}>
