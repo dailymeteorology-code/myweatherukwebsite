@@ -122,7 +122,14 @@
   "Israel", "Italy", "Jersey", "Jordan", "Kazakhstan", "Kosovo", "Kuwait", "Latvia", "Lebanon", "Libya", "Liechtenstein", "Lithuania", "Luxembourg", "Mali", "Malta", "Mauritania",
   "Moldova", "Montenegro", "Morocco", "Netherlands", "the Netherlands", "Niger", "North Macedonia", "Norway", "Palestine", "Poland", "Portugal", "Qatar", "Romania", "Russia",
   "San Marino", "Saudi Arabia", "Senegal", "Serbia", "Slovakia", "Slovenia", "Spain", "Sudan", "Sweden", "Switzerland", "Syria", "Tunisia", "Turkey", "Turkmenistan", "Ukraine", "UAE",
-  "the UAE", "Uzbekistan", "Western Sahara", "other countries", "centre"
+  "the UAE", "Uzbekistan", "Western Sahara", "other countries", "centre",
+  "No larger area of snow expected", "Snow on high ground only", "Snow is unlikely", "No snow expected.", "No larger area of snow is expected in Europe.",
+  "Snow is expected on high ground only.", "Snow is unlikely.", "Heavy, disruptive snow is likely.", "Heavy, disruptive snow is possible.", "Disruptive snow is possible.",
+  "Snow is likely to settle.", "Some snow may settle.", "Some sleet or snow is possible.", "Snow is likely to fall, settling mainly on high ground.",
+  "Snow is likely to fall, settling in places.", "Snow is likely to fall, but little will settle.", "Snow may fall, settling mainly on high ground.",
+  "Snow may fall, settling in places.", "Snow may fall, but little will settle.", "The chance of 1 cm or more settling is more than 95%.",
+  "The chance of snow falling is more than 95%.", "Snow is usual there at this time of year.",
+  "About 1 cm is expected in most of that area."
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",
@@ -177,6 +184,15 @@
   "Lower risk: {0}.",
   "{0} and Ireland", "{0} and Northern Ireland",
   "Also at risk, outside this map: {0}.", "{0} (north)", "{0} (south)", "{0} (east)", "{0} (west)", "{0} (north-east)", "{0} (north-west)", "{0} (south-east)", "{0} (south-west)",
-  "{0} (centre)", "{0} and Italy", "{0} and Iceland", "{0} and Israel", "{0} and Iran", "{0} and Iraq"
+  "{0} (centre)", "{0} and Italy", "{0} and Iceland", "{0} and Israel", "{0} and Iran", "{0} and Iraq",
+  "Isolated snow: {0}", "Sleet or snow: {0}", "Falling snow: {0}", "Some snow settling: {0}", "Disruptive snow: {0}", "Significant snow: {0}",
+  "Heavy, disruptive snow is likely, {0}.", "Heavy, disruptive snow is possible, {0}.", "Disruptive snow is possible, {0}.", "Snow is likely to settle, {0}.",
+  "Some snow may settle, {0}.", "Some sleet or snow is possible, {0}.", "Snow is likely to fall, settling mainly on high ground, {0}.",
+  "Snow is likely to fall, settling in places, {0}.", "Snow is likely to fall, but little will settle, {0}.", "Snow may fall, settling mainly on high ground, {0}.",
+  "Snow may fall, settling in places, {0}.", "Snow may fall, but little will settle, {0}.", "Less than 1 cm is expected in most of that area, up to {0} cm in places.",
+  "About {0} cm is expected in most of that area, up to {1} cm in places.", "About {0} cm is expected in most of that area.", "The chance of 1 cm or more settling is up to {0}%.",
+  "The chance of 1 cm or more settling is up to {0}%, highest near {1}.", "The chance of 1 cm or more settling is more than 95%, highest near {0}.",
+  "The chance of snow falling is up to {0}%.", "The chance of snow falling is up to {0}%, highest near {1}.", "The chance of snow falling is more than 95%, highest near {0}.",
+  "About 1 cm is expected in most of that area, up to {0} cm in places."
  ]
 }

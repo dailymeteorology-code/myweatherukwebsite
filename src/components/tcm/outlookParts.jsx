@@ -1,17 +1,18 @@
-/* The pieces the Thunderstorm Outlook and the Outlook Archive share (9 Dec 2026): the look (flat on computers, the
-   app's grouped cards on phones, light and dark), UK dates and times, and one day's outlook as a card: the graphic
-   when there was a real chance of thunderstorms, otherwise one plain line and no graphic.
+/* The pieces the Thunderstorm Outlook, the Snow Outlook and their archives share (9 Dec 2026): the look (flat on
+   computers, the app's grouped cards on phones, light and dark), UK dates and times, and one day's outlook as a card:
+   the graphic when there was a real chance of it, otherwise one plain line and no graphic.
 
-   The outlooks themselves are made on the server once per TCM NOVA Main Run (server/tcmOutlook.js). Since 24 December
-   2026 what they show is kept and drawn here in the hand-made graphic (graphics/OutlookGraphic); those from before are
-   pictures. */
+   The outlooks themselves are made on the server: thunderstorms once per TCM NOVA Main Run (server/tcmOutlook.js),
+   snow once per run of MWUK FROST (server/snowOutlook.js, 24 Dec 2026). Since 24 December 2026 what they show is kept
+   and drawn here in the hand-made graphic (graphics/OutlookGraphic); those from before are pictures. */
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CloudLightning, Sun, Download, Loader2 } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CloudLightning, CloudSnow, Sun, Download, Loader2 } from 'lucide-react';
 import OutlookGraphic, { pictureName, pictureOf } from '@/components/graphics/OutlookGraphic';
 import PictureViewer from '@/components/graphics/PictureViewer';
 import { GRAPHIC_H, GRAPHIC_W, STORM_LEVELS, saveBlob } from '@/components/graphics/outlookKit';
 import { RISKS } from '@/lib/stormRisk';
+import { variantOf } from '@/lib/graphicVariants';
 
 const UK = 'Europe/London';
 const F_LONG = new Intl.DateTimeFormat('en-GB', { timeZone: UK, weekday: 'long', day: 'numeric', month: 'long' });
@@ -46,6 +47,16 @@ export const LEAD_WORDS = ['Made on the day', 'Made the day before', 'Made two d
 export const LEVEL_COLOUR = { ...Object.fromEntries(STORM_LEVELS.map((l) => [l.short, l.color])), low: '#facc15', medium: '#fb923c', high: '#ef4444' };
 export const LEVEL_NAME = { ...Object.fromEntries(RISKS.map((r) => [r.key, `${r.word} risk`])), low: 'Low chance', medium: 'Medium chance', high: 'High chance' };
 
+/* the two outlooks: their names, addresses, the model they come from, and their levels as the graphic's key has them. The snow levels are said by
+   what they mean: MWUK FROST's own map has names of its own for its four */
+const SNOW_WORDS = { 'V LOW': 'Isolated snow', LOW: 'Sleet or snow', MRGL: 'Falling snow', SLGT: 'Some snow settling', MOD: 'Disruptive snow', HIGH: 'Significant snow' };
+export const OUTLOOKS = {
+  storm: { name: 'Thunderstorms', title: 'Thunderstorm Outlook', page: 'TCMOutlook', archive: 'TCMOutlookArchive', api: 'tcm-outlook', model: 'TCM NOVA', modelPage: 'TCMNova', Icon: CloudLightning,
+    colour: LEVEL_COLOUR, words: LEVEL_NAME, low: 'low', every: 'Every Thunderstorm Outlook, day by day, with what was said two days before, the day before and on the day.', first: 'The first outlooks arrive with the next TCM NOVA Main Run.', none: 'No thunderstorms expected' },
+  snow: { name: 'Snow', title: 'Snow Outlook', page: 'SnowOutlook', archive: 'SnowOutlookArchive', api: 'snow-outlook', model: 'MWUK FROST', modelPage: 'TCMFrost', Icon: CloudSnow,
+    colour: Object.fromEntries(variantOf('risk').levels.map((l) => [l.short, l.color])), words: SNOW_WORDS, low: 'V LOW', every: 'Every Snow Outlook, day by day, with what was said two days before, the day before and on the day.', first: 'The first outlooks arrive with the next MWUK FROST run.', none: 'No snow expected' },
+};
+
 export const graphicUrl = (name) => `/api/tcm-outlook/graphic/${encodeURIComponent(name)}`;
 
 export async function getJson(url) {
@@ -66,20 +77,27 @@ export function usePhone() {
   return phone;
 }
 
-/* the outlooks' two maps (24 Dec 2026): the UK and Ireland, and the part of Europe where the storms are. The address says which (?area=europe) */
+/* the outlooks' two maps (24 Dec 2026): the UK and Ireland, and the part of Europe where the event is. The address says which (?area=europe) */
 const OUTLOOK_AREAS = [['uk', 'UK & Ireland'], ['europe', 'Europe']];
 export function useOutlookArea() {
   const [params, setParams] = useSearchParams(), area = params.get('area') === 'europe' ? 'europe' : 'uk';
   const pick = useCallback((a) => setParams((p) => { const q = new URLSearchParams(p); if (a === 'europe') q.set('area', a); else q.delete('area'); return q; }, { replace: true }), [setParams]);
   return [area, pick];
 }
-/** An outlooks' address for an area, and a page's. */
-export const outlookApi = (what, area) => `/api/tcm-outlook/${what}${area === 'europe' ? '?region=europe' : ''}`;
+/** An outlook's address for an area, and a page's. */
+export const outlookApi = (what, area, kind = 'storm') => `/api/${OUTLOOKS[kind].api}/${what}${area === 'europe' ? '?region=europe' : ''}`;
 export const outlookPage = (page, area) => `/${page}${area === 'europe' ? '?area=europe' : ''}`;
-export function OutlookAreas({ area, onPick }) {
+/** What the outlook is of, and where: two switches side by side. `page`: 'page' or 'archive', which the first one stays on. */
+export function OutlookSwitches({ kind, page = 'page', area, onArea }) {
+  const go = useNavigate();
   return (
-    <div className="ol-seg" role="radiogroup" aria-label="Area">
-      {OUTLOOK_AREAS.map(([id, name]) => <button key={id} type="button" role="radio" aria-checked={area === id} onClick={() => onPick(id)}>{name}</button>)}
+    <div className="ol-segs">
+      <div className="ol-seg" role="radiogroup" aria-label="Outlook">
+        {Object.entries(OUTLOOKS).map(([id, o]) => <button key={id} type="button" role="radio" aria-checked={kind === id} onClick={() => { if (id !== kind) go(outlookPage(o[page], area), { replace: true }); }}>{o.name}</button>)}
+      </div>
+      <div className="ol-seg" role="radiogroup" aria-label="Area">
+        {OUTLOOK_AREAS.map(([id, name]) => <button key={id} type="button" role="radio" aria-checked={area === id} onClick={() => onArea(id)}>{name}</button>)}
+      </div>
     </div>
   );
 }
@@ -111,7 +129,8 @@ function DrawnOutlook({ issue, phone }) {
 }
 
 /** One day's outlook: the graphic, or one line when nothing much is expected. */
-export function OutlookCard({ issue, title, sub, phone = false }) {
+export function OutlookCard({ issue, title, sub, phone = false, kind = 'storm' }) {
+  const own = OUTLOOKS[kind], Quiet = kind === 'snow' && issue?.peak_pct >= 5 ? CloudSnow : Sun;
   if (!issue || issue.missing) {
     return (
       <article className="ol-card is-none">
@@ -124,17 +143,17 @@ export function OutlookCard({ issue, title, sub, phone = false }) {
     return (
       <article className="ol-card is-none">
         <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
-        <p className="ol-quiet"><Sun aria-hidden="true" />{issue.v >= 2 ? issue.headline : 'No thunderstorms expected'}</p>
-        {issue.v >= 2 && issue.peak_pct >= 3 && <p className="ol-text">{issue.text.split('. ').slice(1).join('. ')}</p>}
+        <p className="ol-quiet"><Quiet aria-hidden="true" />{kind === 'snow' || issue.v >= 2 ? issue.headline : 'No thunderstorms expected'}</p>
+        {(kind === 'snow' || issue.v >= 2) && issue.peak_pct >= 3 && <p className="ol-text">{issue.text.split('. ').slice(1).join('. ')}</p>}
         <p className="ol-made">{`Made ${madeAt(issue.made_utc)}`}</p>
       </article>
     );
   }
-  const colour = LEVEL_COLOUR[issue.level] || LEVEL_COLOUR.low;
+  const colour = own.colour[issue.level] || own.colour[own.low];
   return (
     <article className="ol-card is-risk" style={{ '--lv': colour }}>
       <header className="ol-card-head"><h3>{title}</h3>{sub && <small>{sub}</small>}</header>
-      <p className="ol-level"><CloudLightning aria-hidden="true" />{LEVEL_NAME[issue.level] || 'Low chance'}</p>
+      <p className="ol-level"><own.Icon aria-hidden="true" />{own.words[issue.level] || own.words[own.low]}</p>
       {issue.doc ? <DrawnOutlook issue={issue} phone={phone} /> : (
         <>
           {issue.graphic && (
@@ -169,12 +188,14 @@ export const OUTLOOK_CSS = `
   background: var(--ol-cell); color: var(--ol-ink); font: inherit; font-size: .9rem; font-weight: 600; text-decoration: none; cursor: pointer; }
 .ol-link:hover { background: var(--ol-press); }
 .ol-link svg { width: 16px; height: 16px; }
-.ol-seg { display: inline-flex; gap: 2px; margin-top: 18px; padding: 3px; border-radius: 11px; border: 1px solid var(--ol-line); background: var(--ol-cell); }
+.ol-segs { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.ol-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; border: 1px solid var(--ol-line); background: var(--ol-cell); }
 .ol-seg button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: none; color: var(--ol-ink2); font: inherit; font-size: .9rem; font-weight: 650; cursor: pointer; }
 .ol-seg button:hover { color: var(--ol-ink); }
 .ol-seg button[aria-checked=true] { background: var(--ol-ink); color: var(--ol-back); }
 .ol-seg button:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
-.ol-page.is-phone .ol-seg { display: flex; margin-top: 14px; }
+.ol-page.is-phone .ol-segs { flex-direction: column; gap: 8px; margin-top: 14px; }
+.ol-page.is-phone .ol-seg { display: flex; }
 .ol-page.is-phone .ol-seg button { flex: 1; min-height: 40px; padding: 0 4px; font-size: .84rem; }
 .ol-note { margin: 18px 0 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--ol-line); background: var(--ol-cell); font-size: .92rem; color: var(--ol-ink2); line-height: 1.5; }
 /* the days in their order; one with a graphic gets the room for it, one without only what its line needs */

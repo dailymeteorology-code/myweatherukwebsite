@@ -1,15 +1,17 @@
 /* Outlook Archive (9 Dec 2026, the user: "then add a archive page for those outlooks for day by day").
+   Of the Thunderstorm Outlook, and since 24 December 2026 of the Snow Outlook (/SnowOutlookArchive: kind="snow").
 
-   Every day the Thunderstorm Outlook has covered, newest first, including the days with nothing expected. A day
+   Every day the outlook has covered, newest first, including the days with nothing expected. A day
    opens to what was said about it each time: two days before, the day before and on the day, each with its graphic
-   when there was a real chance of thunderstorms. Read from server/tcmOutlook.js; nothing here is made in the page. */
+   when there was a real chance. Read from server/tcmOutlook.js or server/snowOutlook.js; nothing here is made in the page. */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CloudLightning, ChevronLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
-import { OUTLOOK_CSS, OutlookAreas, OutlookCard, getJson, longDay, shortDay, monthOf, outlookApi, outlookPage, useOutlookArea, usePhone, LEAD_WORDS, LEVEL_COLOUR } from '@/components/tcm/outlookParts';
+import { OUTLOOK_CSS, OUTLOOKS, OutlookCard, OutlookSwitches, getJson, longDay, shortDay, monthOf, outlookApi, outlookPage, useOutlookArea, usePhone, LEAD_WORDS } from '@/components/tcm/outlookParts';
 
-export default function TCMOutlookArchive() {
+export default function TCMOutlookArchive({ kind = 'storm' }) {
+  const own = OUTLOOKS[kind];
   const { isDark } = useTheme();
   const phone = usePhone();
   const [params, setParams] = useSearchParams();
@@ -22,18 +24,18 @@ export default function TCMOutlookArchive() {
   useEffect(() => {
     let live = true;
     setList(null); setFailed(false);
-    getJson(outlookApi('days', area)).then((j) => live && setList(j.days || [])).catch(() => live && setFailed(true));
+    getJson(outlookApi('days', area, kind)).then((j) => live && setList(j.days || [])).catch(() => live && setFailed(true));
     return () => { live = false; };
-  }, [area]);
+  }, [area, kind]);
   /* on a computer the newest day is open from the start; on a phone the list comes first */
   const date = picked || (!phone && list?.length ? list[0].date : null);
   useEffect(() => {
     if (!date) { setDay(null); return; }
     let live = true;
     setDay(null);
-    getJson(outlookApi(`day/${date}`, area)).then((j) => { if (live) setDay(j); }).catch(() => { if (live) setDay({ date, issues: {} }); });
+    getJson(outlookApi(`day/${date}`, area, kind)).then((j) => { if (live) setDay(j); }).catch(() => { if (live) setDay({ date, issues: {} }); });
     return () => { live = false; };
-  }, [date, area]);
+  }, [date, area, kind]);
 
   const months = useMemo(() => {
     const out = [];
@@ -56,7 +58,7 @@ export default function TCMOutlookArchive() {
           : (
             <div className="ol-issues">
               {issues.map(([lead, issue]) => (
-                <OutlookCard key={lead} issue={issue} title={LEAD_WORDS[Number(lead)] || 'Made earlier'} sub={issue.whole_day ? '' : 'part of the day'} phone={phone} />
+                <OutlookCard key={lead} kind={kind} issue={issue} title={LEAD_WORDS[Number(lead)] || 'Made earlier'} sub={issue.whole_day ? '' : 'part of the day'} phone={phone} />
               ))}
             </div>
           )}
@@ -65,16 +67,16 @@ export default function TCMOutlookArchive() {
 
   const listView = (
     <nav className="ol-list" aria-label="Days with an outlook">
-      {!list?.length && <p className="ol-empty">{failed ? 'The archive could not be loaded just now.' : list ? 'The first outlooks arrive with the next TCM NOVA Main Run.' : 'Loading…'}</p>}
+      {!list?.length && <p className="ol-empty">{failed ? 'The archive could not be loaded just now.' : list ? own.first : 'Loading…'}</p>}
       {months.map(([m, ds]) => (
         <div key={m}>
           <p className="ol-month">{m}</p>
           {ds.map((d) => (
             <button key={d.date} type="button" className={`ol-row${d.date === date ? ' is-on' : ''}`} onClick={() => open(d.date)} aria-current={d.date === date ? 'date' : undefined}>
-              <i className="ol-dot" style={d.expected ? { background: LEVEL_COLOUR[d.level] || LEVEL_COLOUR.low } : undefined} aria-hidden="true" />
+              <i className="ol-dot" style={d.expected ? { background: own.colour[d.level] || own.colour[own.low] } : undefined} aria-hidden="true" />
               <span className="ol-row-main">
                 <b>{shortDay(d.date)}</b>
-                <span>{d.headline || 'No thunderstorms expected'}</span>
+                <span>{d.headline || own.none}</span>
               </span>
             </button>
           ))}
@@ -90,13 +92,13 @@ export default function TCMOutlookArchive() {
         <header className="ol-head">
           <div>
             <h1>Outlook Archive</h1>
-            <p>Every Thunderstorm Outlook, day by day, with what was said two days before, the day before and on the day.</p>
+            <p>{own.every}</p>
           </div>
           <div className="ol-links">
-            <Link className="ol-link" to={outlookPage('TCMOutlook', area)}><CloudLightning aria-hidden="true" />Thunderstorm Outlook</Link>
+            <Link className="ol-link" to={outlookPage(own.page, area)}><own.Icon aria-hidden="true" />{own.title}</Link>
           </div>
         </header>
-        <OutlookAreas area={area} onPick={setArea} />
+        <OutlookSwitches kind={kind} page="archive" area={area} onArea={setArea} />
         {phone
           ? <div className="ol-arch">{date ? detail : listView}</div>
           : <div className="ol-arch">{listView}{detail || <p className="ol-empty">Pick a day.</p>}</div>}

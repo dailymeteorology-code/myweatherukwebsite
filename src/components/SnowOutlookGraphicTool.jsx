@@ -14,7 +14,7 @@ import {
   Download, Eraser, Eye, EyeOff, Clock, Pen, MousePointer, Undo2, X,
   CloudLightning, AlertTriangle, ShieldAlert, MapPin, Layers,
   CloudDrizzle, Snowflake, CloudSnow, ThermometerSnowflake, Radar, Save, FolderOpen, Check, Loader2,
-  Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2,
+  Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2, Wand2,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { toast } from 'sonner';
@@ -43,6 +43,7 @@ import MapViewPicker from '@/components/studio/MapViewPicker';
 import ModelOverlay, { EuropeOverlay } from '@/components/studio/ModelOverlay';
 import useHistory from '@/components/studio/useHistory';
 import ModelGuidePanel, { ModelPeriod, useModelHours } from '@/components/studio/ModelGuidePanel';
+import AutoOutlookPanel, { fromOutlook } from '@/components/studio/AutoOutlookPanel';
 import { SHAPES } from '@/lib/novaOutlook';
 import { useStudioUser, saveStudioGraphic, listStudioGraphics, deleteStudioGraphic } from '@/components/studio/studioSaves';
 import { AreaTimingPanel, shadeColor, timedActive, shiftTiming, timingOrder, shadeByTiming, timingRings, isTimed } from '@/components/studio/areaTiming';
@@ -217,8 +218,9 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const [timelineRangeMode, setTimelineRangeMode] = useState(false);
   const [rangeAnchor, setRangeAnchor] = useState(null); // first-clicked cell index, or null
 
-  // --- "From the models" panel (studio/ModelGuidePanel) ---
+  // --- "From the models" panel (studio/ModelGuidePanel), or the automatic outlook's (AutoOutlookPanel) ---
   const [showGuidePanel, setShowGuidePanel] = useState(false);
+  const [showAutoPanel, setShowAutoPanel] = useState(false);
 
   // --- Undo / redo (studio/useHistory): what the graphic is made of, a step per settled change ---
   const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, mapContext, confidence, discussionEnabled, discussionText }),
@@ -695,6 +697,17 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
       return Math.max(0, ...timingOrder(mapped)) > 1 ? shadeByTiming(next) : next;
     });
   };
+  /* the outlook the site made by itself for a day (AutoOutlookPanel; server/snowOutlook.js `doc`), as the start of one by hand */
+  const applyAuto = (doc) => {
+    const s = fromOutlook(doc, { levels: GRAPHIC_LEVELS, severity: SEV });
+    setTimeline(s.timeline); setShapes(s.shapes); setValidDate(doc.date); setValidDate2('');
+    setSelectedShape(null); setAnnotations([]); setArrows([]);
+    setHazards(s.hazards); setHazardPct(s.hazardPct);
+    setConfidence(doc.confidence || null);
+    setDiscussionText(doc.text || ''); setDiscussionEnabled(!!doc.text);
+    setMapView(s.view);
+    toast.success(s.said);
+  };
   /* moving the outlook day carries the timeline window (and its marks, and the areas' hours) with it */
   const changeDay = (d) => {
     if (!d) return;
@@ -1125,7 +1138,13 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               })}
             </div>
           )}
-          {V.guide && !basic && <Btn on={showGuidePanel} color="#38bdf8" icon={DownloadCloud} onClick={() => setShowGuidePanel((v) => !v)}>From the models</Btn>}
+          {!basic && (V.guide || V.outlook) && (
+            <div className="sg-row">
+              {V.guide && <Btn on={showGuidePanel} color="#38bdf8" icon={DownloadCloud} onClick={() => { setShowGuidePanel((v) => !v); setShowAutoPanel(false); }}>From the models</Btn>}
+              {V.outlook && <Btn on={showAutoPanel} color="#38bdf8" icon={Wand2} onClick={() => { setShowAutoPanel((v) => !v); setShowGuidePanel(false); }}>Start from the automatic outlook</Btn>}
+            </div>
+          )}
+          {showAutoPanel && V.outlook && !basic && <AutoOutlookPanel kind={V.outlook} europe={map.europe} onStart={applyAuto} />}
           {showGuidePanel && V.guide && !basic && <ModelGuidePanel key={map.europe ? 'europe' : 'uk'} guide={onMap(V.guide, map.europe)} levels={V.levels} view={view} europe={map.europe ? { box: map.box, fit: fitFrame } : null} validDate={validDate} timeline={timeline} onImport={applyGuide} />}
         </Section>
       )}
@@ -1572,7 +1591,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
           {/* -- FOOTER: the logo in the bottom-left corner, a glass card in the bottom-right -- */}
           <GraphicFooter logoUrl={siteLogoUrl} FallbackIcon={CloudLightning} handle={handle} version={basic ? null : version} madeWith={basic} radar={isRadar}
             caption={V.caption === false ? '' : footerText} forecastLabel={forecastLabel} update={forecastType === 'update'} validDate={validDate} validUntil={validUntil}
-            tzAbbr={tzAbbr} regionLabel={map.label} notice={map.europe ? EUROPE_NOTICE : undefined} />
+            tzAbbr={tzAbbr} regionLabel={map.label} notice={map.europe ? EUROPE_NOTICE : undefined} credit={isRadar ? '' : variantBg(V, bgId).credit} />
         </div>
         </GlassBackdropContext.Provider>
       </div>

@@ -80,8 +80,9 @@ export function euGeo(grid) {
   return g;
 }
 
-/** The countries that have a real part of their ground in `mask` (2,500 km2, or a fifth of them), a larger one with the part of it where it is
-    not the whole: { words: in words, the one with most of `by` first, used: their names }. Those of `without` are left out. */
+/** The countries that have a real part of their ground in `mask` (2,500 km2, or a fifth of them; the smallest, such as Liechtenstein, only where
+    there is no other and none has been named), a larger one with the part of it where it is not the whole: { words: in words, the one with most of `by` first, used:
+    the names of those in the words }. Those of `without` are left out. */
 export function countriesIn(g, mask, by, without = new Set()) {
   const km2 = g.cell * g.cell, list = lands(), span = spans(), hit = new Map();
   for (let i = 0; i < mask.length; i += 1) {
@@ -92,8 +93,8 @@ export function countriesIn(g, mask, by, without = new Set()) {
     const s = span[q - 1], x = ((g.lon[i] - s.x) * Math.cos(g.lat[i] * RAD)) / s.sx, y = (g.lat[i] - s.y) / s.sy;
     h.n += 1; h.by += by[i]; h.x += x; h.y += y; h.xx += x * x; h.yy += y * y;
   }
-  const all = [...hit.values()].sort((a, b) => b.by - a.by), enough = all.filter((h) => h.n * km2 >= 2500 || h.n * km2 >= 0.2 * span[h.q - 1].km2);
-  const named = (enough.length ? enough : all.slice(0, 1)).map((h) => {
+  const all = [...hit.values()].sort((a, b) => b.by - a.by), enough = all.filter((h) => { const own = span[h.q - 1].km2; return h.n * km2 >= 2500 || (own >= 1000 && h.n * km2 >= 0.2 * own); });
+  const said = enough.length || without.size ? enough : all.slice(0, 1), named = said.map((h) => {
     const s = span[h.q - 1], name = list[h.q - 1].name, say = SAY[name] || name, x = h.x / h.n, y = h.y / h.n;
     if (s.km2 < PARTS_FROM_KM2) return say;
     /* the map has only the west of these two */
@@ -103,7 +104,7 @@ export function countriesIn(g, mask, by, without = new Set()) {
     if (Math.hypot(x, y) < 0.45) return `${say} (centre)`;
     return `${say} (${way(x, y)})`;
   });
-  return { words: named.length > 5 ? [...named.slice(0, 4), 'other countries'] : named, used: new Set(all.map((h) => list[h.q - 1].name)) };
+  return { words: named.length > 5 ? [...named.slice(0, 4), 'other countries'] : named, used: new Set(said.map((h) => list[h.q - 1].name)) };
 }
 
 /** The names of the countries an area (a mask) lies on in a part of the map ([west, south, east, north]) and some way round it, by at least a
@@ -116,6 +117,22 @@ export function landsUnder(g, mask, [w, s, e, n_]) {
   return [...n].filter(([q, a]) => a >= 600 || a >= 0.05 * span[q - 1].km2).map(([q]) => list[q - 1].name).sort();
 }
 
+const PEOPLE = new Map();
+/** How much people's country each cell is: 1 near a city of 100,000 or several towns, falling off over some 60 km, 0 far from any. */
+export function peopleNear(g) {
+  if (PEOPLE.has(g)) return PEOPLE.get(g);
+  const out = new Float32Array(g.nx * g.ny), far = 180, S = 2 * 60 * 60;
+  for (const p of places()) {
+    const w = Math.min(1, Math.sqrt(p.people / 100)), x = (p.at[0] - g.x0) / g.cell - 0.5, y = (p.at[1] - g.y0) / g.cell - 0.5, r = far / g.cell;
+    for (let j = Math.max(0, Math.ceil(y - r)); j <= Math.min(g.ny - 1, y + r); j += 1) for (let i = Math.max(0, Math.ceil(x - r)); i <= Math.min(g.nx - 1, x + r); i += 1) {
+      out[j * g.nx + i] += w * Math.exp(-(((i - x) ** 2 + (j - y) ** 2) * g.cell * g.cell) / S);
+    }
+  }
+  for (let i = 0; i < out.length; i += 1) out[i] = Math.min(1, out[i]);
+  PEOPLE.set(g, out);
+  return out;
+}
+
 /** The place nearest a spot (km), { name, lat, lon }: a town of some size within 70 km, else any within 280 km. */
 export function placeNear(x, y) {
   const near = (most, people) => { let best = most, out = null; for (const p of places()) { if (p.people < people) continue; const d = Math.hypot(p.at[0] - x, p.at[1] - y); if (d < best) { best = d; out = p; } } return out; };
@@ -125,12 +142,14 @@ export function placeNear(x, y) {
 /* ── the frame ──────────────────────────────────────────────────────────────────────────────────────────────── */
 /** The part of the map the main event is in. On a summer's day half of Europe has some risk, so ground counts by how near it is to the day's
     highest risk (the one TOP_KM2 of ground reach): a level below it, a hundredth; and by where it is (COUNTS). The smallest frame that holds
-    most of what the widest could, fitted to what counts in it. shape: the cells of each level's areas (outlook/shapes.js); risk: 0 to 6.9.
-    { box: [west, south, east, north], inside: a mask of its cells }, or null where no Marginal area is. */
-export function frameOf(g, shape, risk) {
-  const { nx, ny } = g, n = nx * ny, here = shape[2];
+    most of what the widest could, fitted to what counts in it. shape: the cells of each level's areas (outlook/shapes.js); risk: 0 to 6.9;
+    from: the lowest level that is part of an event (2 is a thunderstorm's Marginal); share(i): how much a cell's ground counts, where that
+    is not as for storms; hold, step: how much of what the widest view could hold is enough, and what a level less is worth (eventFrame).
+    { box: [west, south, east, north], inside: a mask of its cells }, or null where there is no such area. */
+export function frameOf(g, shape, risk, { from = 2, share = null, hold, step } = {}) {
+  const { nx, ny } = g, n = nx * ny, here = shape[from];
   if (!here) return null;
-  const names = lands(), f = eventFrame(g, here, risk, (i) => groundCounts(g.country[i] && names[g.country[i] - 1].name, g.off[i]));
+  const names = lands(), f = eventFrame(g, here, risk, share || ((i) => groundCounts(g.country[i] && names[g.country[i] - 1].name, g.off[i])), { hold, step });
   if (!f) return null;
   const { mx, my, high } = f;
   /* moved, where it would reach past the model's own map, back onto it */

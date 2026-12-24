@@ -117,7 +117,7 @@ export { ukZone };
    `issuedAt`: when an outlook that is kept was made (the drawing tools' graphics: now) */
 export function GraphicFooter({
   logoUrl, FallbackIcon, handle, version, radar = false, caption, forecastLabel, update = false,
-  validDate, validUntil, tzAbbr, regionLabel, madeWith = false, issuedAt = null,
+  validDate, validUntil, tzAbbr, regionLabel, madeWith = false, issuedAt = null, credit = '',
   notice = 'Not official · Guidance only · Refer to Met Office warnings',
 }) {
   const seg ={ padding: '0 7px', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' };
@@ -140,6 +140,7 @@ export function GraphicFooter({
           {madeWith
             ? <span style={{ fontSize: 7.5, fontWeight: 700, color: 'rgba(186,200,220,0.92)', letterSpacing: '0.12em', textTransform: 'uppercase', marginTop: 2 }}>Made with MyWeatherUK Graphic Studio</span>
             : version ? <span style={{ fontSize: 8, fontWeight: 700, color: 'rgba(148,163,184,0.9)', letterSpacing: '0.20em', textTransform: 'uppercase', marginTop: 1 }}>{version}</span> : null}
+          {credit && <span style={{ fontSize: 6.5, fontWeight: 600, color: 'rgba(203,213,225,0.8)', marginTop: 2, whiteSpace: 'nowrap' }}>{credit}</span>}
         </div>
       </div>
 

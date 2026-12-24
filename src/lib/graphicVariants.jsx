@@ -7,7 +7,7 @@
  * 'Severe'); only the labels, ranges and colours differ. All drawing, timeline, save and
  * export logic keys on those ids, so it works unchanged for every variant.
  */
-import { Snowflake, Wind, CloudDrizzle, CloudLightning, AlertTriangle, ThermometerSnowflake,
+import { Snowflake, Wind, CloudDrizzle, CloudLightning, CloudSnow, AlertTriangle, ThermometerSnowflake,
   Waves, TreePine, Car, PlugZap, Layers, Gauge } from 'lucide-react';
 import { SNOW_BACKGROUNDS } from '@/lib/snowBackgrounds';
 
@@ -19,6 +19,8 @@ const fillOf = (hex, a) => {
 const lv = (rows) => rows.map(([id, short, range, color, a]) => ({ id, short, range, color, fill: fillOf(color, a), border: color }));
 
 const SNOW_HAZARDS = [
+  { id: 'snow',         label: 'Falling Snow',         Icon: CloudSnow,            color: '#e2e8f0', hatched: false },
+  { id: 'settle',       label: 'Settling Snow',        Icon: Snowflake,            color: '#38bdf8', hatched: false },
   { id: 'heavysnow',    label: 'Heavy Snow',           Icon: Snowflake,            color: '#e0f2fe', hatched: false },
   { id: 'blizzard',     label: 'Blizzards / Drifting', Icon: Wind,                 color: '#93c5fd', hatched: false },
   { id: 'ice',          label: 'Ice',                  Icon: ThermometerSnowflake, color: '#67e8f9', hatched: false },
@@ -97,7 +99,7 @@ export const GRAPHIC_VARIANTS = {
     },
   },
   risk: {
-    title: 'Snow Risk', Icon: AlertTriangle, tool: 'snowrisk', file: 'snow-risk', auto: false,
+    title: 'Snow Risk', Icon: AlertTriangle, tool: 'snowrisk', file: 'snow-risk', auto: false, outlook: 'snow',   // the automatic outlook it can start from
     footer: 'Risk of disruption from snow and ice', keyNote: 'SVRE = SEVERE DISRUPTION LIKELY',
     backgrounds: SNOW_BACKGROUNDS, hazards: SNOW_HAZARDS,
     levels: lv([

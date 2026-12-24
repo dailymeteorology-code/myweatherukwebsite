@@ -39,6 +39,8 @@ import { decodeRaw } from './tcmArchive/grid.js';
 import { riskFrom } from './novaRisk.js';
 import { blur, coarsen, drawAreas } from './outlook/shapes.js';
 import { MAPS } from './outlook/maps.js';
+import { HOUR, PARTS, addDays, fade, listWords, peakOver, readJson, timingOf, ukDate, ukTime, weekday } from './outlook/tools.js';
+import { keeper, watcher } from './outlook/keep.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const inflate = promisify(zlib.inflate);
@@ -46,6 +48,7 @@ const inflate = promisify(zlib.inflate);
 /* ── what the outlook means: the numbers below are the whole definition ────────────────────────────────────── */
 /* A run whose day maps are the chance at any time in the day, within 40 km (25 miles). */
 export const usable = (m) => !!m?.chance?.day;
+
 /* A real chance: outlook/maps.js. */
 export const GRAPHIC_FROM = MAPS.uk.from;
 export const MIN_AREA_KM2 = MAPS.uk.km2;
@@ -55,30 +58,8 @@ const HAZARDS = [['lightning', 'p_thunder', 0], ['hail', 'p_hail', 0.05], ['wind
 /* the run's own measure of how far its models agree, as the graphic's five steps */
 const CONFIDENCE = [[0.85, 'very-high'], [0.75, 'high'], [0.62, 'medium'], [0.5, 'low'], [0, 'very-low']];
 const V = 2;                                          // of the making: another number makes the days still open again
-const TZ = 'Europe/London', HOUR = 3600e3;
 
 /* ── small tools ────────────────────────────────────────────────────────────────────────────────────────────── */
-const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-/* write beside, then swap in; a locked file (a synced or scanned folder) is written in place instead */
-function writeFile(file, body) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try { fs.writeFileSync(tmp, body); fs.renameSync(tmp, file); } catch { try { fs.unlinkSync(tmp); } catch { /* none */ } fs.writeFileSync(file, body); }
-}
-const F_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
-const F_WALL = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const ukDate = (d) => F_DATE.format(d);
-const addDays = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-const weekday = (date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${date}T12:00:00Z`));
-/** The moment (ms) the UK's clocks show `hour` on `date`. */
-export function ukTime(date, hour) {
-  const want = Date.parse(`${date}T00:00:00Z`) + hour * HOUR;
-  const shown = (t) => { const p = Object.fromEntries(F_WALL.formatToParts(new Date(t)).map((x) => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); };
-  const t = want - (shown(want) - want);
-  return t - (shown(t) - want);
-}
-const listWords = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
-
 /** One stored field (deflated float16, row 0 = south) from the first of the folders that has it, or null. */
 async function fieldFrom(name, ...dirs) {
   for (const d of dirs) {
@@ -107,22 +88,7 @@ function highest(field, nx0, ny0, k) {
   }
   return out;
 }
-/* what the highest `km2` of ground in a mask reaches */
-function peakOver(a, mask, cellKm2, km2) {
-  const v = [];
-  for (let i = 0; i < a.length; i += 1) if (mask[i] && a[i] > 0) v.push(a[i]);
-  if (!v.length) return 0;
-  v.sort((x, y) => y - x);
-  return v[Math.min(v.length - 1, Math.max(0, Math.ceil(km2 / cellKm2) - 1))];
-}
-/* falling from 1 at `a` to 0 at `b` */
-const fade = (d, a, b) => Math.max(0, Math.min(1, (b - d) / (b - a)));
-
 /* ── one day of one run ─────────────────────────────────────────────────────────────────────────────────────── */
-const PARTS = [[0, 6, 'in the early hours'], [6, 12, 'in the morning'], [12, 18, 'in the afternoon'], [18, 24, 'in the evening']];
-const PAIRS = { '0,1': 'mostly overnight and in the morning', '1,2': 'mostly in the morning and afternoon', '2,3': 'mostly in the afternoon and evening',
-  '0,2': 'mostly in the early hours and in the afternoon', '0,3': 'mostly in the early hours and in the evening', '1,3': 'mostly in the morning and in the evening' };
-
 /**
  * The outlook of one day.
  * @param {object} o.grid  the run's grid (manifest.grid)
@@ -219,12 +185,7 @@ export function assess({ grid, risk, chance, maps = {}, times = [], leadH = 0, d
   const stamps = stamp.map((s, i) => ({ label: String(hours[i] % 24).padStart(2, '0'), day: weekday(addDays(date, hours[i] === 24 ? 1 : 0)), level: s.q ? RISKS[s.q - 1].key : null }));
   /* and in words: the parts of the day that hold most of it */
   const score = PARTS.map(([a, b]) => Math.max(0, ...stamp.filter((_, i) => hours[i] >= a && hours[i] < b).flatMap((s) => s.on.map((t) => t.chance.reduce((q, v, i) => q + (main8[i] ? v : 0), 0)))));
-  const most = Math.max(...score), on = score.map((s, i) => (s >= 0.6 * most ? i : -1)).filter((i) => i >= 0);
-  const timing = !(most > 0) ? null : on.length === 4 ? 'at any time of the day'
-    : on.length === 3 ? `through much of the day, least likely ${PARTS[score.findIndex((s) => s < 0.6 * most)][2]}`
-      : on.length === 2 ? PAIRS[on.join(',')] : `mostly ${PARTS[on[0]][2]}`;
-
-  return { ...out, areas, view: view && { box: view.box, lands }, names: names.words, lower: lower.words, beyond, hazards, top, confidence, stamps, timing };
+  return { ...out, areas, view: view && { box: view.box, lands }, names: names.words, lower: lower.words, beyond, hazards, top, confidence, stamps, timing: timingOf(score) };
 }
 
 /** What the outlook says: { headline, text }. Each sentence stands alone, so the site's other languages can put it in theirs. */
@@ -265,7 +226,6 @@ export function docOf(a, { date, made, text }) {
 }
 
 /* ── making and keeping ─────────────────────────────────────────────────────────────────────────────────────── */
-const SAFE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const RUN_ID = /^(?:main|europe)-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/;
 const initOf = (id) => { const p = RUN_ID.exec(id); return p ? Date.UTC(+p[1], p[2] - 1, +p[3], +p[4], +p[5]) : NaN; };
 
@@ -317,7 +277,7 @@ const inThread = (job) => new Promise((ok, no) => {
     ({ date, note }, novaDay.js), or null; region: uk or europe (outlook/maps.js). */
 export function createOutlook({ novaData, dir, whole = async () => null, log = () => {}, region = 'uk' }) {
   const M = MAPS[region], runs = path.join(novaData, M.product), mine = (id) => RUN_ID.test(id || '') && id.startsWith(`${M.product}-`);
-  const dayFile = (date) => path.join(dir, 'days', `${date}.json`);
+  const keep = keeper(dir, V);
   const graphicFile = (date, lead) => path.join(dir, 'graphics', `${date}-d${lead}.svg`);
   const newestRun = () => {
     const id = readJson(path.join(runs, 'latest.json'))?.run_id;
@@ -337,11 +297,8 @@ export function createOutlook({ novaData, dir, whole = async () => null, log = (
       const lead = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${ukDate(new Date(init))}T12:00:00Z`)) / 864e5);
       if (lead < 0 || lead > 3) continue;
       const covered = (dd.lead_min || []).length, full = Math.round(24 / (m.step_h || 3)), late = covered < full / 2;
-      const file = readJson(dayFile(date)) || { date, issues: {} };
-      if (late && !file.final && Object.keys(file.issues).length) { file.final = true; writeFile(dayFile(date), JSON.stringify(file)); }
-      /* done from this very run already, in this very form? */
-      const fromThis = (x) => x?.run_id === runId && x.v === V && (x.run_made || null) === (m.published_utc || null);
-      if (!force && [...Object.values(file.issues), file.now].some(fromThis)) continue;
+      if (late) keep.close(date);
+      if (!force && keep.has(date, { id: runId, made: m.published_utc })) continue;         // done from this very run already, in this very form
       let note = null;
       if (lead === 0) { try { const w = await whole(m, 60000); note = w?.date === date ? w.note : null; } catch (e) { log(`[tcm-outlook] the whole of ${date}: ${e.message}`); } }
       if (late && !note) continue;                          // a few hours are not a day
@@ -352,69 +309,32 @@ export function createOutlook({ novaData, dir, whole = async () => null, log = (
     for (const { date, lead, late, whole_day } of todo) {
       const x = said.find((s) => s.date === date);
       if (!x) continue;
-      const file = readJson(dayFile(date)) || { date, issues: {} };
       const issue = { v: V, lead_day: lead, run_id: runId, run_init_utc: m.init_utc, run_made: m.published_utc || null, made_utc: made, whole_day, ...x, graphic: null };
-      if (late) file.now = issue;
-      else {
-        file.issues[String(lead)] = issue;
-        delete file.now;
-        file.final = false;
-        try { fs.unlinkSync(graphicFile(date, lead)); } catch { /* it had no picture of the old kind */ }
-      }
-      file.updated_utc = made;
-      writeFile(dayFile(date), JSON.stringify(file));
+      keep.put(issue, late);
+      if (!late) { try { fs.unlinkSync(graphicFile(date, lead)); } catch { /* it had no picture of the old kind */ } }
       done.push({ ...issue, late });
     }
-    const kept = done.filter((i) => !i.late);
-    if (kept.length) {
-      const index = readJson(path.join(dir, 'index.json')) || { days: {} };
-      for (const i of kept) index.days[i.date] = { expected: i.expected, level: i.level, headline: i.headline, peak_pct: i.peak_pct, made_utc: i.made_utc, lead_day: i.lead_day };
-      writeFile(path.join(dir, 'index.json'), JSON.stringify(index));
-    }
-    writeFile(path.join(dir, 'state.json'), JSON.stringify({ v: V, run_id: runId, run_made: m.published_utc || null, checked_utc: now.toISOString(), made: done.length }));
+    keep.done({ id: runId, made: m.published_utc }, done, now);
     if (done.length) log(`[tcm-outlook] ${runId}: ${done.map((i) => `${i.date} ${i.expected ? i.level : 'nothing'}`).join(', ')}`);
     return { run_id: runId, made: done.length, days: done.map((i) => i.date) };
   }
 
-  /** The newest run, when it has not been worked through yet. A run made again under the same id (a new engine re-runs
-      the current cycle) counts as new: its manifest carries the time it was published. One at a time. */
-  let busy = null, failed = null;
-  async function check(now = new Date()) {
-    if (busy) return busy;
-    const id = newestRun();
-    if (!id) return { skipped: 'no Main Run' };
-    if (failed?.id === id && now - failed.at < 5 * 60e3) return { run_id: id, skipped: 'it failed a moment ago' };
-    const state = readJson(path.join(dir, 'state.json'));
-    if (state?.run_id === id && state.v === V && (state.run_made || null) === (readJson(path.join(runs, id, 'manifest.json'))?.published_utc || null)) return { run_id: id, skipped: 'done already' };
-    busy = build(id, { now }).catch((e) => { log(`[tcm-outlook] ${id}: ${e.message}`); failed = { id, at: now }; return { run_id: id, error: e.message }; }).finally(() => { busy = null; });
-    return busy;
-  }
+  /** The newest run, when it has not been worked through yet. A run made again under the same id (a new engine re-runs the current cycle)
+      counts as new: its manifest carries the time it was published. */
+  const check = watcher({
+    keep, build, log, name: 'tcm-outlook', none: 'no Main Run',
+    newest: () => { const id = newestRun(); return id && { id, made: readJson(path.join(runs, id, 'manifest.json'))?.published_utc }; },
+  });
 
-  /* what the page shows for a day: the newest one made for it */
-  const current = (file) => {
-    const leads = Object.keys(file?.issues || {}).map(Number).sort((a, b) => a - b);
-    const x = file?.now || (leads.length ? file.issues[String(leads[0])] : null);
-    return x && { ...x, final: !!file.final };
-  };
   function latest(now = new Date()) {
-    const today = ukDate(now), days = [];
-    for (let k = 0; k < 3; k += 1) {
-      const date = addDays(today, k), cur = current(readJson(dayFile(date)));
-      days.push(cur || { date, missing: true });
-    }
-    const state = readJson(path.join(dir, 'state.json'));
+    const days = keep.latest(now), state = keep.state();
     const m = newestRun() ? readJson(path.join(runs, newestRun(), 'manifest.json')) : null;
     return {
       days, run_id: state?.run_id || null, checked_utc: state?.checked_utc || null,
       region, waiting: days.every((d) => d.missing), waiting_for_model: !!m && !usable(m), from_pct: Math.round(M.from * 100), from_km2: M.event || M.km2,
     };
   }
-  function archive() {
-    const index = readJson(path.join(dir, 'index.json')) || { days: {} };
-    return Object.entries(index.days).map(([date, v]) => ({ date, ...v })).sort((a, b) => (a.date < b.date ? 1 : -1));
-  }
-  const day = (date) => (SAFE_DAY.test(date) ? readJson(dayFile(date)) : null);
-  return { build, check, latest, archive, day, graphicFile };
+  return { build, check, latest, archive: keep.archive, day: keep.day, graphicFile };
 }
 
 /** Routes under /api/tcm-outlook. `schedule: false` (tests, the preview) makes nothing on a clock; `now` (tests) sets the clock. */

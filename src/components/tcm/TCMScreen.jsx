@@ -24,7 +24,7 @@ import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { X, Loader2, Lock, Download, Star, Check, CloudLightning, ChevronDown, ChevronRight, History, Info, MapPin, Route, Zap } from 'lucide-react';
+import { X, Loader2, Lock, Download, Star, Check, CloudLightning, CloudSnow, ChevronDown, ChevronRight, History, Info, MapPin, Route, Zap } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -584,7 +584,7 @@ export default function TCMScreen() {
   const dayRisk = (d) => {
     if (engine !== 'frost') { const lv = d.level >= 1 ? RISKS[d.level - 1] : null; return { colour: lv?.colour, words: d.level == null ? '' : lv ? `${lv.word} thunderstorm risk somewhere` : 'No thunderstorm risk' }; }
     const pk = peaks[d.date], lv = pk && snowRiskLevel(pk.risk);
-    return { colour: lv?.colour, words: !pk ? 'reading its risk' : lv ? `${lv.name} snow risk somewhere` : 'No snow risk' };
+    return { colour: lv?.colour, words: !pk ? 'reading its risk' : lv ? `${lv.name} snow risk somewhere` : pk.spot ? 'No wider snow risk' : 'No snow risk' };
   };
   const many = days.length > 6;
 
@@ -735,7 +735,8 @@ export default function TCMScreen() {
               {engine === 'frost' && <Row icon={MapPin} name="Snow by place" onClick={() => openSheet('places')} />}
               {(isHyper || engine === 'frost') && <Row icon={Info} name="How it works" onClick={() => openSheet(isHyper ? 'hyper' : 'how')} />}
               <Row icon={saving ? Loader2 : Download} name="Save this map" onClick={() => { closeAll(); saveMap(); }} disabled={!canSave} />
-              <Row icon={CloudLightning} name="Thunderstorm Outlook" note="Our forecast for the next three days" onClick={() => leaveTo(areaNow === 'europe' ? '/TCMOutlook?area=europe' : '/TCMOutlook')} />
+              <Row icon={engine === 'frost' ? CloudSnow : CloudLightning} name={engine === 'frost' ? 'Snow Outlook' : 'Thunderstorm Outlook'} note="Our forecast for the next three days"
+                onClick={() => leaveTo(`/${engine === 'frost' ? 'SnowOutlook' : 'TCMOutlook'}${areaNow === 'europe' ? '?area=europe' : ''}`)} />
             </div>
           </Group>
         </Choices>

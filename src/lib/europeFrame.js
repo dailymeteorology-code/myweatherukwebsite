@@ -21,10 +21,10 @@ export const mercator = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2
 
 /** Where an event is seen best. `here`: the cells of a grid (on an equal-area map; nx, ny, cell in km, each cell's lon and lat, its land) that
     are the event; `risk`: a cell's risk in levels; share(i): how much of a cell's ground counts (COUNTS on land; the sea near a coast some, far
-    out little). Ground is worth more the higher its risk is, against the event's highest (the one TOP_KM2 of ground reach): a level below it, a
-    hundredth. The smallest view that holds four fifths of what the widest could, closed in on all of it but the outermost 2 %:
-    { mx, my, high }, its middle and height in the Mercator map's own units (radians), or null. */
-export function eventFrame({ nx, ny, cell, lon, lat, land }, here, risk, share) {
+    out little). Ground is worth more the higher its risk is, against the event's highest (the one TOP_KM2 of ground reach): a level below it,
+    `step` of it, a hundredth where nothing else is said. The smallest view that holds `hold` of what the widest could, closed in on all of it
+    but the outermost 2 %: { mx, my, high }, its middle and height in the Mercator map's own units (radians), or null. */
+export function eventFrame({ nx, ny, cell, lon, lat, land }, here, risk, share, { hold = 0.8, step = 0.01 } = {}) {
   const n = nx * ny, worth = new Float32Array(n), some = [];
   for (let i = 0; i < n; i += 1) if (here[i] && land[i]) some.push(i);
   if (!some.length) for (let i = 0; i < n; i += 1) if (here[i]) some.push(i);
@@ -32,7 +32,7 @@ export function eventFrame({ nx, ny, cell, lon, lat, land }, here, risk, share) 
   some.sort((a, b) => risk[b] - risk[a]);
   let top = risk[some[some.length - 1]], ground = 0;
   for (const i of some) { ground += share(i) * cell * cell; if (ground >= TOP_KM2) { top = risk[i]; break; } }
-  for (let i = 0; i < n; i += 1) if (here[i]) worth[i] = 10 ** (2 * (Math.min(risk[i], top) - top)) * share(i);
+  for (let i = 0; i < n; i += 1) if (here[i]) worth[i] = step ** (top - Math.min(risk[i], top)) * share(i);
   const W = nx + 1, sum = new Float64Array(W * (ny + 1));
   for (let y = 0; y < ny; y += 1) { let row = 0; for (let x = 0; x < nx; x += 1) { row += worth[y * nx + x]; sum[(y + 1) * W + x + 1] = sum[y * W + x + 1] + row; } }
   const best = HEIGHTS.map((height) => {
@@ -44,7 +44,7 @@ export function eventFrame({ nx, ny, cell, lon, lat, land }, here, risk, share) 
     }
     return most;
   });
-  const pick = best.find((b) => b.s >= 0.8 * best[best.length - 1].s), xs = [], ys = [];
+  const pick = best.find((b) => b.s >= hold * best[best.length - 1].s), xs = [], ys = [];
   let total = 0;
   for (let y = pick.y; y < pick.y + pick.h; y += 1) for (let x = pick.x; x < pick.x + pick.w; x += 1) {
     const i = y * nx + x;
@@ -69,7 +69,7 @@ const SNOW_DAYS = {
   Montenegro: 41, Czechia: 41, Slovakia: 39, Poland: 39, 'Bosnia and Herzegovina': 28, Kosovo: 27, Serbia: 26, Romania: 26, Turkey: 26, Germany: 24, Azerbaijan: 24, 'North Macedonia': 22, Iran: 22, Moldova: 22,
   Denmark: 21, Slovenia: 19, Bulgaria: 18, Luxembourg: 17, Hungary: 15, Croatia: 14, Belgium: 11, Albania: 11, Netherlands: 10, 'United Kingdom': 9, Greece: 8, Ireland: 6, France: 6, Lebanon: 4, Italy: 4, Spain: 2,
 };
+export const snowCounts = (country, off) => (country ? (COUNTS[country] ?? 1) / (1 + (SNOW_DAYS[country] ?? 0) / 20) : off <= 60 ? 0.1 : 0.02);
 /** The same for wind: over the open sea and in the windiest places of the north there is a gale most weeks of a winter. */
 const WINDY = { Greenland: 0.02, Iceland: 0.3, 'Faroe Islands': 0.3, Norway: 0.4 };
 export const windCounts = (country, off) => (country ? WINDY[country] ?? COUNTS[country] ?? 1 : off <= 60 ? 0.15 : 0.02);
-export const snowCounts = (country, off) => (country ? (COUNTS[country] ?? 1) / (1 + (SNOW_DAYS[country] ?? 0) / 20) : off <= 60 ? 0.1 : 0.02);

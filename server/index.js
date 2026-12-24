@@ -40,6 +40,7 @@ import { mountTcmV5 } from './tcmV5.js';
 import { mountTcmNova, novaHealth, wholeDayOf } from './tcmNova.js';
 import { mountTcmOutlook } from './tcmOutlook.js';
 import { mountTcmFrost, frostRuns } from './tcmFrost.js';
+import { mountSnowOutlook } from './snowOutlook.js';
 import { mountTcmV3 } from './tcmV3.js';
 import { startAiw } from './aiw/index.js';
 import { mountLightning } from './lightning/index.js';
@@ -583,6 +584,7 @@ mountTcmV5(app);
 mountTcmNova(app);
 mountTcmOutlook(app, { whole: wholeDayOf });            // the 3-day Thunderstorm Outlook, made once per NOVA Main Run (9 Dec 2026)
 mountTcmFrost(app);
+mountSnowOutlook(app);                                  // the same for snow, made once per MWUK FROST run (24 Dec 2026)
 mountTcmV3(app);
 
 /* ── uploads ────────────────────────────────────────────────────────────── */

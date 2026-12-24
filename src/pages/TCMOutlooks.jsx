@@ -12,8 +12,8 @@
    Phones have a screen of their own: components/tcm/TCMScreen.jsx.
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useEffect, useState } from 'react';
-import { CloudLightning, Loader2 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { CloudLightning, CloudSnow, Loader2 } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import TCMOutlooksV3 from './TCMOutlooksV3';
 import TCMNova from './TCMNova';
 import TCMFrost from './TCMFrost';
@@ -27,9 +27,10 @@ const MODELS = [
   { id: 'frost', name: 'MWUK FROST', what: 'Snow, ten days', path: '/TCMFrost' },
 ];
 
-/* the section's name, the models, and the 3-day Thunderstorm Outlook (server/tcmOutlook.js), open to everyone */
+/* the section's name, the models, and the 3-day outlook the model on show makes (server/tcmOutlook.js, server/snowOutlook.js), open to everyone */
 function ModelBar({ engine, setEngine }) {
   const { isDark } = useTheme();
+  const [params] = useSearchParams(), where = params.get('area') === 'europe' ? '?area=europe' : '';
   return (
     <div className={`tcm-models${isDark ? ' is-dark' : ''}`}>
       <style>{`
@@ -57,7 +58,9 @@ function ModelBar({ engine, setEngine }) {
             </button>
           ))}
         </div>
-        <Link to="/TCMOutlook" title="Thunderstorm Outlook for the next three days, with a map on the days with a real chance"><CloudLightning size={15} />3-day storm outlook</Link>
+        {engine === 'frost'
+          ? <Link to={`/SnowOutlook${where}`} title="Snow Outlook for the next three days, with a map on the days with a real chance"><CloudSnow size={15} />3-day snow outlook</Link>
+          : <Link to={`/TCMOutlook${where}`} title="Thunderstorm Outlook for the next three days, with a map on the days with a real chance"><CloudLightning size={15} />3-day storm outlook</Link>}
       </div>
     </div>
   );

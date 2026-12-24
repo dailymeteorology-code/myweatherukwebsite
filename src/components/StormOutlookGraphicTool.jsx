@@ -26,14 +26,14 @@ import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
 import { RADAR_BANDS, UKRadarLayer } from '@/lib/ukRadar';
 import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, CountyLand, TownLabels } from '@/components/studio/studioGeo';
 import { EuropeLabels, EuropeLand, EuropeLines, loadEurope } from '@/components/studio/europeGeo';
-import { DrawLayer, EuropeStrikes, MAP_TOP, frameOfAreas, inShape, isEurope, landsUnder, moved, shapesOfRings, useGraphicMap } from '@/components/studio/graphicMap';
-import { GRANS, defaultTimeline, buildCells, cellLevels, markCells, marksFromStamps, shiftTimeline, savedTimeline, markedSpan, parseLocal, keyMs } from '@/components/studio/studioTimeline';
+import { DrawLayer, EuropeStrikes, MAP_TOP, frameOfAreas, inShape, isEurope, landsUnder, moved, useGraphicMap } from '@/components/studio/graphicMap';
+import { GRANS, defaultTimeline, buildCells, cellLevels, markCells, shiftTimeline, savedTimeline, markedSpan, parseLocal, keyMs } from '@/components/studio/studioTimeline';
 import { StudioLayout, Section, Btn, Seg, Field, Swatches, SavedList, Popover } from '@/components/studio/StudioUI';
 import MapViewPicker from '@/components/studio/MapViewPicker';
 import ModelOverlay, { EuropeOverlay } from '@/components/studio/ModelOverlay';
 import useHistory from '@/components/studio/useHistory';
 import NovaImportPanel from '@/components/studio/NovaImportPanel';
-import AutoOutlookPanel from '@/components/studio/AutoOutlookPanel';
+import AutoOutlookPanel, { fromOutlook } from '@/components/studio/AutoOutlookPanel';
 import { useStudioUser, saveStudioGraphic, listStudioGraphics, deleteStudioGraphic } from '@/components/studio/studioSaves';
 import { AreaTimingPanel, shadeColor, timedActive, shiftTiming, timingOrder, shadeByTiming, timingRings, isTimed } from '@/components/studio/areaTiming';
 import { RISKS } from '@/lib/stormRisk';
@@ -48,8 +48,7 @@ const RISK_BY_ID = Object.fromEntries(GRAPHIC_LEVELS.map(l => [l.id, l]));
    ones are for severe storms alone), so areas made from them take the words. */
 const WORD_OF = Object.fromEntries(RISKS.map((r) => [r.key, r.word]));
 const inWords = (l) => (WORD_OF[l.short] ? { ...l, range: WORD_OF[l.short] } : l);
-/* the automatic outlook's names (server/tcmOutlook.js) for the levels and hazards here */
-const LEVEL_OF_CODE = Object.fromEntries(GRAPHIC_LEVELS.map((l) => [l.short, l.id]));
+/* the automatic outlook's names (server/tcmOutlook.js) for the hazards here */
 const HAZARD_OF = { rain: 'flood' };
 
 // --- Radar mode: rain-rate colour levels + radar hazards ---
@@ -764,21 +763,16 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   };
   /* the outlook the site made by itself for a day (AutoOutlookPanel; server/tcmOutlook.js `doc`), as the start of one by hand */
   const applyAuto = (doc) => {
-    const next = new Date(`${doc.date}T12:00:00`);
-    next.setDate(next.getDate() + 1);
-    const tl = { v: 2, from: `${doc.date}T00:00`, to: `${next.toLocaleDateString('en-CA')}T00:00`, gran: '3h', risk: {}, over: {} };
-    setTimeline({ ...tl, risk: marksFromStamps(buildCells(tl), (doc.stamps || []).map((s) => LEVEL_OF_CODE[s.level] || null), SEV) });
-    setValidDate(doc.date); setValidDate2('');
-    setShapes((doc.areas || []).flatMap((a) => shapesOfRings(a.rings).map((s) => ({ riskLevel: LEVEL_OF_CODE[a.level], ...s }))).filter((s) => s.riskLevel));
+    const s = fromOutlook(doc, { levels: GRAPHIC_LEVELS, severity: SEV, hazardOf: HAZARD_OF });
+    setTimeline(s.timeline); setShapes(s.shapes); setValidDate(doc.date); setValidDate2('');
     setSelectedShape(null); setAnnotations([]); setArrows([]);
-    const hz = (doc.hazards || []).map((h) => [HAZARD_OF[h.id] || h.id, h.pct]);
-    setHazards(hz.map(([id]) => id)); setHazardPct(Object.fromEntries(hz));
+    setHazards(s.hazards); setHazardPct(s.hazardPct);
     setConfidence(doc.confidence || null);
     setDiscussionText(doc.text || ''); setDiscussionEnabled(!!doc.text);
     setKeyWords(true);
     setFooterText((t) => (t === FOOTER_CAPTION ? AUTO_FOOTER_CAPTION : t));
-    setMapView(doc.view ? { region: 'eu:own', areas: doc.view.lands || [], frame: doc.view.box } : { region: 'uk', areas: [] });
-    toast.success(`The automatic outlook for ${new Date(`${doc.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} is on the graphic: change anything you like.`);
+    setMapView(s.view);
+    toast.success(s.said);
   };
   /* moving the outlook day carries the timeline window (and its marks) with it */
   const changeDay = (d) => {

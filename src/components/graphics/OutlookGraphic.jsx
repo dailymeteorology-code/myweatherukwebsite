@@ -1,7 +1,8 @@
 /* An outlook the site made by itself, in the hand-made graphic (24 Dec 2026, the user: "make it so the auto Thunderstorm outlooks
-   are made with the same graphic as the normal hand made ones on the admin page").
+   are made with the same graphic as the normal hand made ones on the admin page … Also do the same for Snow risk").
 
-   The server keeps what an outlook shows, not a picture of it (`doc`, server/tcmOutlook.js): its areas in longitude and latitude,
+   The server keeps what an outlook shows, not a picture of it (`doc`, server/tcmOutlook.js for thunderstorms and server/snowOutlook.js
+   for snow; `kind` says which): its areas in longitude and latitude,
    the timeline's levels, the hazards, how sure the models are, the words. This draws it with the pieces the drawing tools in Admin
    use (graphics/outlookKit, studio/graphicGlass, studio/studioGeo), at any width, and makes the same picture of it to save or share.
 
@@ -10,7 +11,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { CloudLightning, Droplets, Zap } from 'lucide-react';
+import { CloudLightning, CloudSnow, Droplets, Zap } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import {
   GRAPHIC_W, GRAPHIC_H, FONT, DRAW_VB, SHEET_S, EUROPE_NOTICE, STORM_LEVELS, STORM_HAZARDS, STORM_BG_URL, mapBox, drawBox, drawZoomOf,
@@ -21,16 +22,27 @@ import { CountyLand, TownLabels, latLonToBox, loadCounties, resolveView, useCoun
 import { EuropeLabels, EuropeLand, Fading, europeZoom, graphicPoint, loadEurope, useEurope } from '@/components/studio/europeGeo';
 import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
 import { RISKS } from '@/lib/stormRisk';
+import { variantOf } from '@/lib/graphicVariants';
 
 const BACK = '#06040f', MAP_TOP = 20;
-/* the key's levels, named by the storm map's own words: its levels are not steps of one chance, so the key has no per cents */
+const SNOW = variantOf('risk'), snowHazard = (id) => SNOW.hazards.find((h) => h.id === id);
 const KINDS = {
+  /* the key's levels, named by the storm map's own words: its levels are not steps of one chance, so the key has no per cents */
   storm: {
     title: 'Thunderstorm Outlook', Icon: Zap, photo: STORM_BG_URL, border: 'rgba(125,140,232,0.55)', caption: 'Risk of lightning within 25 miles', madeBy: 'TCM NOVA', file: 'thunderstorm-outlook',
     levels: RISKS.map((r) => ({ ...STORM_LEVELS.find((l) => l.short === r.key), id: r.key, range: r.word })),
     hazards: [
       { ...STORM_HAZARDS[0], label: 'Lightning' }, { ...STORM_HAZARDS[1] }, { ...STORM_HAZARDS[4], label: 'Damaging Gusts' },
       { id: 'rain', label: 'Heavy Rain', Icon: Droplets, color: '#3b82f6' }, { ...STORM_HAZARDS[3] }, { ...STORM_HAZARDS[5], label: 'Severe Storms' },
+    ],
+  },
+  /* the Snow Risk graphic drawn by hand: its levels, its colours, its photo */
+  snow: {
+    title: SNOW.title, Icon: CloudSnow, photo: SNOW.backgrounds.find((b) => b.id === 'night').url, border: 'rgba(125,190,232,0.55)', caption: SNOW.footer, madeBy: 'MWUK FROST', file: SNOW.file,
+    levels: SNOW.levels.map((l) => ({ ...l, id: l.short })),
+    hazards: [
+      snowHazard('snow'), { ...snowHazard('settle'), label: 'Settling, 1 cm+' },
+      { ...snowHazard('heavysnow'), label: 'Heavy, 5 cm+', color: '#818cf8' }, { ...snowHazard('blizzard'), label: 'Drifting' }, snowHazard('freezingrain'),
     ],
   },
 };

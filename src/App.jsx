@@ -66,7 +66,7 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
     '/lightning': Lightning, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
     '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
     '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
-    '/tcmoutlook': TCMOutlook, '/tcmoutlookarchive': TCMOutlookArchive,
+    '/tcmoutlook': TCMOutlook, '/tcmoutlookarchive': TCMOutlookArchive, '/snowoutlook': TCMOutlook, '/snowoutlookarchive': TCMOutlookArchive,
   };
   byPath[first]?.preload?.();
   warmPages(small
@@ -252,6 +252,9 @@ function AppFrame() {
             {/* the 3-day Thunderstorm Outlook from TCM NOVA and its day-by-day archive (9 Dec 2026, server/tcmOutlook.js) */}
             <Route path="/TCMOutlook" element={<TCMOutlook />} />
             <Route path="/TCMOutlookArchive" element={<TCMOutlookArchive />} />
+            {/* the same for snow, from MWUK FROST (24 Dec 2026, server/snowOutlook.js) */}
+            <Route path="/SnowOutlook" element={<TCMOutlook kind="snow" />} />
+            <Route path="/SnowOutlookArchive" element={<TCMOutlookArchive kind="snow" />} />
             <Route path="/MyWeatherArchive" element={<MyWeatherArchive />} />
             <Route path="/WeatherScenarios" element={<RequireAccount what={ACCOUNT_PAGES.weatherscenarios}><WeatherScenarios /></RequireAccount>} />
             <Route path="/ForecastVerification" element={<RequireAccount what={ACCOUNT_PAGES.forecastverification}><ForecastVerification /></RequireAccount>} />

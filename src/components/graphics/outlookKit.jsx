@@ -381,7 +381,8 @@ export function HazardsCard({ hazards, pct = {}, title = 'Hazards', width = 160,
       <span style={{ ...cardHead, display: 'block', marginBottom: 6, paddingBottom: 5, letterSpacing: '0.2em' }}>{title}</span>
       <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
         {hazards.map(h => {
-          const HIcon = h.Icon, p = pct[h.id];
+          /* a name that would be cut off beside its per cent is written smaller, so that all of it can be read */
+          const HIcon = h.Icon, p = pct[h.id], size = p != null && h.label.length > 16 ? Math.max(7.6, (9.5 * 16) / h.label.length) : 9.5;
           return (
             <div key={h.id} style={{
               display: 'flex', alignItems: 'center', gap: 5,
@@ -401,7 +402,7 @@ export function HazardsCard({ hazards, pct = {}, title = 'Hazards', width = 160,
                  HIcon ? <HIcon style={{ width: 11, height: 11, color: '#fff' }} strokeWidth={2.5} /> : null}
               </div>
               <span style={{
-                flex: 1, minWidth: 0, fontSize: 9.5, fontWeight: 750, color: '#fff',
+                flex: 1, minWidth: 0, fontSize: size, fontWeight: 750, color: '#fff',
                 lineHeight: 1.12, letterSpacing: '-0.005em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               }}>{h.label}</span>
               {p != null && (
