@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay } from '@/lib/ukvLocation';
+import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt } from '@/lib/ukvLocation';
 import { daqiWord } from '@/lib/location/outside';
 import { roadIce, fogSpells } from '@/lib/location/situations';
 
@@ -30,8 +30,11 @@ function skyWord(hs, isDay) {
 }
 
 /* the wet spell in a part: when it starts, peaks and clears (two dry hours in a row), and whether more
-   follows; worded like the hourly card's summary, with each time once */
+   follows; worded like the hourly card's summary, with each time once. An hour's rain begins where the hour does
+   (beginsAt), and never before now */
 function wetWords(hs, isDay) {
+  const nowMs = Date.now();
+  const from = (h) => { const b = h.span > 0 ? beginsAt(h) : h.t; return b < nowMs ? Math.ceil(nowMs / 36e5) * 36e5 : b; };
   const wet = hs.map((h) => isWet(h.cond));
   const i0 = wet.indexOf(true);
   if (i0 < 0) return null;
@@ -44,11 +47,11 @@ function wetWords(hs, isDay) {
   const again = k >= 0 && wet.slice(k).some(Boolean);
   let s;
   if (i0 === 0 && k < 0) s = `${what} at times throughout`;
-  else if (i0 === 0) s = `${what}, clearing by ${clock(hs[k].t)}`;
+  else if (i0 === 0) s = `${what}, clearing by ${clock(from(hs[k]))}`;
   else {
-    s = `${what} from about ${clock(start.t)}`;
-    if (peak !== start && bandOf(rateOf(peak)) > bandOf(rateOf(start))) s += `, heaviest around ${clock(peak.t)}`;
-    if (k >= 0) s += `, clearing by ${clock(hs[k].t)}`;
+    s = `${what} from about ${clock(from(start))}`;
+    if (peak !== start && bandOf(rateOf(peak)) > bandOf(rateOf(start))) s += `, heaviest around ${clock(from(peak))}`;
+    if (k >= 0) s += `, clearing by ${clock(from(hs[k]))}`;
   }
   if (again) s += ', with more later';
   /* wet from the start: the sky to say is the one after it clears */
@@ -74,7 +77,8 @@ function partWords(model, part, from, to, U) {
   const out = [];
 
   /* the weather: the sky, and the wet spell if there is one; a frosty start to a day */
-  const wet = wetWords(hs, isDay);
+  const thisHour = Math.ceil(nowMs / 36e5) * 36e5;                 // the hour we are in is now's (the radar's), not the forecast's
+  const wet = wetWords(startsNow ? hs.filter((h, i) => i === 0 || h.t > thisHour) : hs, isDay);
   const dry = hs.filter((h) => !isWet(h.cond));
   const sky = skyWord(dry.length ? dry : hs, isDay) || (part ? condLabel(part.cond, isDay) : null);
   const firstHours = hs.filter((h) => h.t <= from + 3 * 36e5);

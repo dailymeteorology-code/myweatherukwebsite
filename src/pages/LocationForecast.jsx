@@ -67,7 +67,7 @@ import { fetchAllWarningsForPoint } from '@/lib/locationWarnings';
 import {
   fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
-  PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel,
+  PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
 } from '@/lib/ukvLocation';
 import { snowRiskLevel, cmText } from '@/lib/frostKey';
 
@@ -112,8 +112,8 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
   const best = useMemo(() => {
     if (!bestFor) return null;
     const awake = (t) => { const hr = hourOf(t); return hr >= 7 && hr <= 21; };
-    const scored = scoreHours(hs, bestFor).map((x) => (awake(x.t) ? x : { ...x, score: 0 }));
-    const span = new Map(hs.map((h) => [h.t, Math.max(1, h.span || 1)]));
+    const scored = scoreHours(hs.map(onward), bestFor).map((x) => (awake(x.t) ? x : { ...x, score: 0 }));
+    const span = new Map(hs.map((h) => [h.t, Math.max(1, onward(h).span || 1)]));
     /* a spell ends with its last good hour (a three-hourly step ends three hours on), and by 22:00 */
     const endOf = (sp) => { const d = ukDay(sp.from); let e = sp.to + span.get(sp.to) * 36e5; while (e - 36e5 > sp.from && (ukDay(e - 1) !== d || hourOf(e - 1) >= 22)) e -= 36e5; return e; };
     const spells = goodSpells(scored).map((sp) => { const end = endOf(sp); return { ...sp, end, hours: (end - sp.from) / 36e5 }; });
@@ -262,7 +262,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           }
           /* a quarter hour of an hour opened (quartersOf): its own time, weather, temperature and wind */
           const q = it.q;
-          const h = it.h || q, w = k === 0 ? model.now : h;   // "Now" shows the wind now, as it does the weather and temperature
+          const h = q || onward(it.h), w = k === 0 ? model.now : h;   // "Now" shows the wind now, as it does the weather and temperature
           const pop = h.pRain != null && h.pRain >= 20 && isWet(h.cond) ? `${h.pRain}%` : h.pRain >= 40 ? `${h.pRain}%` : '';
           const ts = thunderRisk(h.nova);
           const qs = !q && quarters.get(h.t);

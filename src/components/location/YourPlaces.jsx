@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { fetchLocation, cachedLocation, shape, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { fetchLocation, cachedLocation, shape, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
@@ -197,7 +197,7 @@ function atTime(m, t) {
   if (!m) return null;
   let best = null;
   for (const h of m.full) if (!best || Math.abs(h.t - t) < Math.abs(best.t - t)) best = h;
-  return best && Math.abs(best.t - t) <= 3 * 36e5 ? best : null;
+  return best && Math.abs(best.t - t) <= 3 * 36e5 ? onward(best) : null;
 }
 function legWords(h, U) {
   if (!h) return '…';

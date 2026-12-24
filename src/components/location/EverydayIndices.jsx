@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import { Footprints } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { hhmm } from '@/lib/ukvLocation';
+import { hhmm, onward } from '@/lib/ukvLocation';
 import { ACTIVITIES, energy, frostAlert, goodSpells, headwind, scoreHours, snowDays, stress } from '@/lib/everydayIndices';
 
 const HEADINGS = [[0, 'north'], [45, 'north-east'], [90, 'east'], [135, 'south-east'], [180, 'south'], [225, 'south-west'], [270, 'west'], [315, 'north-west']];
@@ -24,7 +24,7 @@ export default function EverydayIndices({ model }) {
   const [heading, setHeading] = useState(0);
   const now = Date.now();
   const hours = useMemo(() => (model?.hours || []).filter((h) => h.t >= now - 3600e3 && h.t <= now + 48 * 3600e3), [model]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const scored = useMemo(() => scoreHours(hours, act, { heading }), [hours, act, heading]);
+  const scored = useMemo(() => scoreHours(hours.map(onward), act, { heading }), [hours, act, heading]);
   const spells = useMemo(() => goodSpells(scored).slice(0, 3), [scored]);
   const frost = useMemo(() => frostAlert(model?.hours, now), [model]);                 // eslint-disable-line react-hooks/exhaustive-deps
   const snow = useMemo(() => snowDays((model?.hours || []).filter((h) => h.t >= now - 3600e3)), [model]);   // eslint-disable-line react-hooks/exhaustive-deps

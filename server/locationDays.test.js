@@ -1,0 +1,99 @@
+/* A day's high and low on the Location Weather page, and the hour its rain is shown under (24 Dec 2026).
+   The user: "it shows the low and high is 12C when the low is much lower, but sometimes the high is also wrong". The day's low had been the
+   coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { shape, onward, nextHoursText } from '../src/lib/ukvLocation.js';
+
+const H = 36e5;
+const series = (from, hours, f) => Array.from({ length: hours + 1 }, (_, i) => f(from + i * H, i));
+/* a forecast every hour: t2(ms) and rain(ms) say the temperature at a time and what fell in the hour up to it */
+function forecast(from, hours, t2, rain = () => 0) {
+  const times = series(from, hours, (t) => t), of = (f) => times.map(f);
+  return {
+    times, src: times.map(() => 0), span: times.map((_, i) => (i ? 1 : 0)), p_rain: of((t) => (rain(t) > 0 ? 80 : 5)), p_thunder: of(() => 0),
+    runs: [{ model: 'ukv', run: new Date(from).toISOString() }], cell: {},
+    v: { t2: of(t2), td2: of((t) => t2(t) - 3), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1015),
+      precip_rate: of(rain), precip_step: of(rain), snow_rate: of(() => 0), snow_step: of(() => 0), tcc: of(() => 90), vis: of(() => 20) },
+  };
+}
+const place = { name: 'Here', lat: 51.5, lon: -0.1, country: 'gb' };
+const answer = (more) => ({ location: place, now: null, nowcast: null, nova: null, frost: null, observed: null, past: [], yesterday: null, ...more });
+const utc = (s) => Date.parse(`${s}:00Z`);
+
+test('a cold morning before a mild night is the day\'s low, and a warm evening its high', () => {
+  /* 10 at dawn, 12 in the afternoon, 14 at 21:00, and no colder than 13 overnight */
+  const pts = [[0, 11], [7, 10], [14, 12], [21, 14], [30, 13], [38, 13.5], [48, 9]];
+  const day0 = utc('2026-12-26T00:00');
+  const t2 = (t) => {
+    const h = (t - day0) / H; let i = 0;
+    while (i < pts.length - 2 && h > pts[i + 1][0]) i++;
+    const [a, va] = pts[i], [b, vb] = pts[i + 1];
+    return va + (vb - va) * Math.min(1, Math.max(0, (h - a) / (b - a)));
+  };
+  const fc = forecast(day0 - 24 * H, 72, t2);
+  const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), day0 - 6 * H);
+  const d = m.outlook.days.find((x) => x.day === '2026-12-26');
+  assert.equal(d.hi, 14); assert.equal(d.lo, 10);
+  assert.equal(new Date(d.hiAt).getUTCHours(), 21); assert.equal(new Date(d.loAt).getUTCHours(), 7);
+  assert.equal(d.dayPart.hi.toFixed(2), '13.14');                     // 18:00, the end of the Day
+  assert.equal(d.nightPart.lo, 13);                                   // the night after, on its own panel
+  const u = m.days.find((x) => x.day === '2026-12-26');
+  assert.deepEqual([u.hi, u.lo], [d.hi, d.lo]);                       // the same wherever the day is shown
+});
+
+test('today is what was measured so far and only the hours still to come from the forecast', () => {
+  const day0 = utc('2026-12-24T00:00'), now = utc('2026-12-24T11:20');
+  /* the forecast had this morning at 3, the thermometers never under 9.6 */
+  const fc = forecast(day0, 60, (t) => (t < now ? 3 : 12));
+  const past = series(day0, 11, (t, i) => ({ t, t2: 10 + (i === 5 ? -0.3 : 0), td2: 8, wind: 5, gust: 9, wdir: 200, mslp: 1015, tcc: 90, vis: 15, wx: 3, rain: 0 }));
+  const seen = { day: '2026-12-24', analyses: 45, expected: 96, t2_max: 12.6, t2_min: 9.6 };
+  const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] }, past, observed: seen, now: { t2: 11.5 } }), now);
+  const d = m.outlook.days[0];
+  assert.equal(d.isToday, true);
+  assert.deepEqual([d.hi, d.lo], [12.6, 9.6]);
+  assert.equal(new Date(d.loAt).getUTCHours(), 5);
+  assert.equal(d.dayPart.hi, 12);                                     // the Day from 06:00: no hotter than the forecast's 12
+  /* nothing measured at all: the forecast's own hours have to do */
+  const blind = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now);
+  assert.deepEqual([blind.outlook.days[0].hi, blind.outlook.days[0].lo], [12, 3]);
+});
+
+test('the clocks: a day begins and ends at midnight in the UK, 23 and 25 hours long at the changes', () => {
+  /* the warmest hour is 23:00 UTC, which is midnight in summer time: the next day's */
+  const at = utc('2026-07-10T23:00');
+  const fc = forecast(utc('2026-07-10T00:00'), 72, (t) => (t === at ? 30 : 18));
+  const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), utc('2026-07-10T05:00'));
+  const hi = Object.fromEntries(m.days.map((d) => [d.day, d.hi]));
+  assert.equal(hi['2026-07-11'], 30);
+  const t2 = (t) => 10 + Math.abs(t - utc('2026-10-25T12:00')) / H / 10;
+  const long = shape(answer({ forecast: forecast(utc('2026-10-24T12:00'), 60, t2) }), utc('2026-10-24T13:00'));
+  const d = long.days.find((x) => x.day === '2026-10-25');            // 00:00 BST to midnight GMT: 25 hours
+  assert.equal(d.hi.toFixed(1), '11.3'); assert.equal(new Date(d.hiAt).toISOString(), '2026-10-24T23:00:00.000Z');
+});
+
+test('a six-hour step of the Met Office Global gives its own highest and lowest to the day it lies in', () => {
+  const start = utc('2026-12-24T00:00');
+  const times = Array.from({ length: 20 }, (_, i) => start + (i + 1) * 6 * H);
+  const flat = (v) => times.map(() => v);
+  const ol = { times, src: flat(0), span: flat(6), p_rain: flat(10), runs: [{ model: 'mo_global' }],
+    v: { t2: flat(8), td2: flat(5), wind10: flat(8), gust10: flat(15), wdir10: flat(200), mslp: flat(1010), tcc: flat(90), precip_rate: flat(0), precip_step: flat(0), snow_rate: flat(0), snow_step: flat(0), vis: flat(20),
+      tmax_step: times.map((t) => (t === utc('2026-12-28T00:00') ? 11 : 8.5)), tmin_step: times.map((t) => (t === utc('2026-12-28T06:00') ? 2 : 7.5)) } };
+  const m = shape(answer({ forecast: forecast(start, 30, () => 8), outlook: ol }), start + H);
+  const of = (day) => { const d = m.outlook.days.find((x) => x.day === day); return [d.hi, d.lo]; };
+  assert.deepEqual(of('2026-12-27'), [11, 7.5]);                      // 18:00 to midnight on the 27th
+  assert.deepEqual(of('2026-12-28'), [8.5, 2]);                       // midnight to 06:00 on the 28th
+});
+
+test('an hour\'s rain is shown under the hour it falls in', (t) => {
+  const now = utc('2026-12-24T11:20'), h12 = utc('2026-12-24T12:00');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  /* rain in the hours up to 15:00 and 16:00, heavier in the second: it falls from 14:00 to 16:00 */
+  const fc = forecast(utc('2026-12-24T06:00'), 48, () => 9, (x) => (x === h12 + 3 * H ? 0.8 : x === h12 + 4 * H ? 2.4 : 0));
+  const m = shape(answer({ forecast: fc, now: { t2: 9, tcc: 90, vis: 20 } }), now);
+  const at = (k) => onward(m.full.find((h) => h.t === h12 + k * H));
+  assert.equal(at(1).precip, 0); assert.equal(at(2).precip, 0.8); assert.equal(at(3).precip, 2.4); assert.equal(at(4).precip, 0);
+  assert.deepEqual([at(1), at(2), at(3), at(4)].map((h) => h.cond), ['cloudy', 'lightRain', 'rain', 'cloudy']);
+  assert.equal(at(2).pRain, 80); assert.equal(at(4).pRain, 5);
+  assert.equal(nextHoursText(m), 'Light rain from about 14:00, heaviest around 15:00, clearing by 16:00.');
+});

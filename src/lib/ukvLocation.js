@@ -284,6 +284,25 @@ export const snowShareOf = (h) => ((h.precip ?? 0) > 0 && h.snow != null ? Math.
 /** mm/h over an hour (its amount over the hours it covers), or the rate at it. */
 export const rateOf = (h) => (h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0);
 
+/* AN HOUR AS IT IS NAMED (24 Dec 2026). The models give the rain that fell in the hour UP TO a time. Shown under that time it
+   sat an hour late: the hourly strip's "14" had what falls from 13:00 to 14:00, while the rain card beside it (its columns named
+   by their start) and an hour's own quarters had the hour that begins at 14:00. So everything that shows an hour by its name
+   takes the rain, its chance and the weather of the step that begins there (`onward`); the temperature, the wind and the cloud are
+   those at the time itself. */
+export const beginsAt = (h) => h.t - (h.span > 0 ? h.span : 1) * 36e5;
+export const onward = (h) => (h?.onward ? { ...h, ...h.onward } : h);
+function giveOnward(list) {
+  list.forEach((h, i) => {
+    const n = list[i + 1];
+    if (!n || !n.cond || !h.cond || beginsAt(n) > h.t) return;      // the last hour keeps its own
+    h.onward = {
+      span: n.span, precip: n.precip, precipRate: n.precipRate, snow: n.snow, snowRate: n.snowRate, hailRate: n.hailRate,
+      pRain: n.pRain, snowCond: n.snowCond, kind: n.kind, to: n.t,
+      cond: isWet(n.cond) ? n.cond : isWet(h.cond) ? classify({ ...h, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 }) : h.cond,
+    };
+  });
+}
+
 /* ── a place's forecast kept for a while and asked for ahead ─────────────────────────────────────
    A place opened again shows at once from what was last fetched (for up to 20 minutes, while the fresh
    one loads), and a suggestion the pointer rests on is fetched before it is clicked. */
@@ -353,8 +372,8 @@ function pastHours(list, lat, lon) {
   }).filter((h) => h.t2 != null);
 }
 /* yesterday from its observed hours: its high and low, and the weather that mattered most in its daytime */
-function pastDayOf(past) {
-  const day = ukDay(Date.now() - 864e5);
+function pastDayOf(past, nowMs) {
+  const day = ukDay(nowMs - 864e5);
   const hs = past.filter((h) => h.day === day);
   if (hs.length < 6) return null;
   const t = hs.map((h) => h.t2).filter((x) => x != null);
@@ -362,7 +381,49 @@ function pastDayOf(past) {
   const pick = (lit.length ? lit : hs).reduce((a, b) => ((RANK[b.cond] ?? 0) > (RANK[a.cond] ?? 0) ? b : a));
   return { day, label: 'Yesterday', past: true, hi: Math.max(...t), lo: Math.min(...t), cond: pick.cond, windy: hs.some((h) => h.windy), hours: hs };
 }
-export function shape(resp) {
+/* A DAY'S HIGH AND LOW (24 Dec 2026, the user: "it shows the low and high is 12C when the low is much lower, but
+   sometimes the high is also wrong"): the highest and the lowest temperature between midnight and midnight, UK time, and
+   when. Until then the high was the warmest of 06:00 to 18:00 and the low the coldest of the night AFTER, so a cold morning
+   before a mild night was nobody's low (London on 24 December: 13 and 13, after a morning of 10), and a day at its warmest in
+   the evening, as so often in winter, missed its high. They come from the very hours the page draws, so the strip, the
+   day's chart and the numbers agree. Today: what was measured so far, and only the hours still to come from the forecast.
+
+   `rangeOf(from, to)` -> { hi, lo, hiAt, loAt } or null. `seen` is the server's own highest and lowest since midnight
+   (every quarter of an hour, so finer than the whole hours of `past`). */
+export function rangeFinder({ hours, past = [], seen = null, now = null, nowMs = Date.now() }) {
+  const measured = past.filter((h) => h.t2 != null && h.t <= nowMs);
+  const had = new Set(measured.map((h) => Math.round(h.t / 36e5)));
+  const midnight = londonAt(ukDay(nowMs), 0);
+  const allSeen = !!seen && seen.t2_max != null && (seen.analyses == null || seen.analyses >= 0.75 * ((nowMs - midnight) / 9e5));
+  /* an hour gone counts as forecast only where nothing was measured */
+  const list = hours.filter((h) => h.t > nowMs || !(had.has(Math.round(h.t / 36e5)) || (allSeen && h.t >= midnight)));
+  return (from, to) => {
+    let hi = null, lo = null;
+    const take = (v, t) => {
+      if (v == null || Number.isNaN(v)) return;
+      if (!hi || v > hi.v) hi = { v, t };
+      if (!lo || v < lo.v) lo = { v, t };
+    };
+    for (const h of measured) if (h.t >= from && h.t <= to) take(h.t2, h.t);
+    if (seen && from <= midnight && to > nowMs) {
+      const at = (v, pick) => { const hs = measured.filter((h) => h.t >= midnight); return hs.length ? hs.reduce((a, b) => (pick(b.t2, a.t2) ? b : a)).t : null; };
+      if (seen.t2_max != null) take(seen.t2_max, at(seen.t2_max, (x, y) => x > y));
+      if (seen.t2_min != null) take(seen.t2_min, at(seen.t2_min, (x, y) => x < y));
+    }
+    if (now?.t2 != null && nowMs >= from && nowMs <= to) take(now.t2, nowMs);
+    for (const h of list) {
+      if (h.t >= from && h.t <= to) take(h.t2, h.t);
+      /* the Met Office Global's steps of three and six hours carry their own highest and lowest: the day's that holds
+         the middle of the step */
+      if (h.span > 1 && (h.tmax != null || h.tmin != null)) {
+        const mid = h.t - (h.span * 36e5) / 2;
+        if (mid >= from && mid < to) { take(h.tmax, mid); take(h.tmin, mid); }
+      }
+    }
+    return hi ? { hi: hi.v, lo: lo.v, hiAt: hi.t, loAt: lo.t } : null;
+  };
+}
+export function shape(resp, nowMs = Date.now()) {
   const { location: loc, forecast: fc, now: an, observed, nova } = resp;
   const { lat, lon } = loc;
   const V = fc.v;
@@ -414,7 +475,6 @@ export function shape(resp) {
   });
   for (const h of hours) { h.freeze = freezeLevel(h.t2, h.frz); h.warmAloft = warmAloft(h.t2, h.frz); }
 
-  const nowMs = Date.now();
   const nowIdx = Math.max(0, hours.findIndex((h) => h.t >= nowMs - 30 * 60e3));
   const cur = hours[nowIdx] || hours[0];
   const minutely = nextHour(resp.nowcast, cur, nowMs);
@@ -465,6 +525,20 @@ export function shape(resp) {
     pThunder: null, lightning: null, cloudBase: null, frz: null, freeze: null, warmAloft: null, snowLying: null,
   }));
   const allHours = [...hours, ...ext], allFull = [...full, ...ext];
+  const past = pastHours(resp.past, lat, lon);
+  giveOnward(allFull);
+  giveOnward(past);
+  /* every day's high and low, and its Day's and Night's, from these same hours */
+  const rangeOf = rangeFinder({ hours: allHours, past, seen: observed, now: an?.t2 != null ? { t2: an.t2 } : null, nowMs });
+  const dayRange = (day) => rangeOf(londonAt(day, 0), londonAt(nextDay(day), 0));
+  for (const d of outlook?.days || []) {
+    const r = dayRange(d.day);
+    if (r) Object.assign(d, r);
+    for (const p of [d.dayPart, d.nightPart]) {
+      const q = p && rangeOf(p.start, p.to);
+      if (q) Object.assign(p, q);
+    }
+  }
 
   /* days, in UK time */
   const today = ukDay(nowMs);
@@ -477,12 +551,7 @@ export function shape(resp) {
   const days = [...byDay.entries()].map(([day, hs]) => {
     const isToday = day === today;
     const ahead = isToday ? hs.filter((h) => h.t >= nowMs - 60 * 60e3) : hs;
-    const temps = hs.map((h) => h.t2).filter((v) => v != null);
-    let hi = temps.length ? Math.max(...temps) : null, lo = temps.length ? Math.min(...temps) : null;
-    if (isToday && observed) {                                     // the hours already gone, as observed
-      if (observed.t2_max != null) hi = Math.max(hi ?? -99, observed.t2_max);
-      if (observed.t2_min != null) lo = Math.min(lo ?? 99, observed.t2_min);
-    }
+    const { hi = null, lo = null, hiAt = null, loAt = null } = dayRange(day) || {};
     const fullHs = hs.filter((h) => h.full);
     const sum = (list, k) => list.reduce((s, h) => s + (h.span > 0 ? h[k] ?? 0 : 0), 0);
     /* today: the radar's rain since midnight and the forecast for the hours still to come. The
@@ -515,7 +584,7 @@ export function shape(resp) {
     const thunderPeak = thunderOver(dayNova, nova?.day);
     const windyHours = pool.filter((h) => h.windy).length;
     return {
-      day, label: dayLabel(day, today), isToday, hi, lo, cond, rain, rainSoFar, rainAhead, snow, windy: windyHours >= 2,
+      day, label: dayLabel(day, today), isToday, hi, lo, hiAt, loAt, cond, rain, rainSoFar, rainAhead, snow, windy: windyHours >= 2,
       pRain: max('pRain'), pThunder: max('pThunder'), thunderPeak, gust: max('gust'), wind: max('wind'), wdir: strongest?.wdir ?? null,
       uvi: max('uvi'), cape: max('cape'), sun: sunTimes(day, lat, lon), hours: hs,
       partial: hs.length && (hs[hs.length - 1].t - hs[0].t) < 18 * 36e5 && !isToday,
@@ -523,14 +592,13 @@ export function shape(resp) {
   /* a day the forecast only touches (the last step at midnight) is no day to show */
   }).filter((d) => d.isToday || (d.hours[d.hours.length - 1].t - d.hours[0].t) >= 6 * 36e5);
 
-  const past = pastHours(resp.past, lat, lon);
   return {
     location: loc, hours: allHours, full: allFull, days, now: nowHour, nowIdx, observed, analysis: an, minutely,
     /* yesterday's observed day at the place (its high, for "colder than yesterday": Phase E) */
     yesterday: resp.yesterday || null,
     /* yesterday's and today's observed hours (dashed on the charts), and yesterday as a day the day view can
        step back to */
-    past, pastDay: pastDayOf(past),
+    past, pastDay: pastDayOf(past, nowMs),
     runs: fc.runs, cell: fc.cell, lat, lon, anchor: fc.anchor || null, outlook,
     /* every NOVA hour (not only the UKV's: hourly to the end of the Main Run) */
     nova: novaModel,
@@ -672,8 +740,9 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
 
 /* ── the days: a Day (06:00-18:00) and a Night (18:00-06:00) for each ──────────────────────────────
    From the outlook (server/locationWeather.js outlookAt): the MWUK Mix of the UKV and ICON-EU for
-   the first five days, then the Met Office Global as far as it reaches. Each part has its weather, its
-   high or low, rain and its chance, what falls, wind and gusts, the snow from MWUK FROST, the
+   the first five days, then the Met Office Global as far as it reaches. The temperatures (the day's high and
+   low, the Day's high and the Night's low) are those of the hours the page draws: rangeFinder, above. Each part has its
+   weather, its high or low, rain and its chance, what falls, wind and gusts, the snow from MWUK FROST, the
    thunderstorm risk from TCM NOVA, and (by day) the UV from the UKV. */
 const londonAt = (day, hour) => {
   const guess = Date.parse(`${day}T${String(hour).padStart(2, '0')}:00:00Z`);
@@ -783,7 +852,6 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
   });
   const ctx = { steps, base, nowMs };
   const today = ukDay(nowMs), last = steps[steps.length - 1].t;
-  const obs = base.observed;
   const days = [];
   for (let day = today, n = 0; n < 12; day = nextDay(day), n++) {
     const d6 = londonAt(day, 6), d18 = londonAt(day, 18), n6 = londonAt(nextDay(day), 6);
@@ -793,17 +861,15 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
     const dayPart = isToday && nowMs >= d18 ? null : partOfDay('day', isToday ? Math.max(d6, nowMs - 36e5) : d6, d18, ctx, d6);
     const nightPart = partOfDay('night', isToday ? Math.max(d18, nowMs - 36e5) : d18, n6, ctx, d18);
     if (!dayPart && !nightPart) continue;
-    if (isToday && dayPart && obs?.t2_max != null) dayPart.hi = Math.max(dayPart.hi ?? -99, obs.t2_max);   // the hours gone, as observed
     const fd = base.frost?.days?.find((x) => x.date === day) || null;
     const allNova = (base.nova?.hours || []).filter((x) => x.t >= d6 && x.t < n6 && x.t >= nowMs - 36e5);
     const thunder = thunderOver(allNova, base.nova?.day);
     const parts = [dayPart, nightPart].filter(Boolean);
     days.push({
-      day, isToday, label: isToday && !dayPart ? 'Tonight' : dayLabel(day, today),
+      day, isToday, label: dayLabel(day, today),
       date: new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
       dayPart, nightPart,
-      hi: dayPart?.hi ?? (isToday ? obs?.t2_max ?? null : null),
-      lo: nightPart?.lo ?? dayPart?.lo ?? null,
+      hi: Math.max(...parts.map((p) => p.hi ?? -99)), lo: Math.min(...parts.map((p) => p.lo ?? 99)), hiAt: null, loAt: null,      // shape() puts the day's own here
       cond: (dayPart || nightPart).cond, windy: (dayPart || nightPart).windy,
       pRain: Math.max(...parts.map((p) => p.pRain ?? 0)),
       rain: parts.reduce((s, p) => s + p.rain, 0), snow: parts.reduce((s, p) => s + p.snow, 0),
@@ -851,22 +917,25 @@ export function nextHoursText(m, U) {
   if (!hs.length) return '';
   const wet = hs.map((h) => isWet(h.cond));
   const rate = (h) => (h.span > 0 ? (h.precip ?? 0) / h.span : h.precipRate ?? 0);
+  /* an hour's rain begins where the hour does (as on the rain card); the hour we are in is the radar's to speak for */
+  const nextHour0 = Math.ceil(nowMs / 36e5) * 36e5;
+  const from = (h) => Math.max(nextHour0, beginsAt(h));
   /* dry again: two dry hours in a row (or the last hour) */
   const dryFrom = (i) => { for (let k = i; k < hs.length; k++) if (!wet[k] && (k === hs.length - 1 || !wet[k + 1])) return k; return -1; };
   let first;
   if (isWet(m.now.cond)) {
     const k = dryFrom(0);
-    first = k >= 0 ? `${sayTimes([[`${condLabel(m.now.cond, m.now.isDay)}, clearing by`, hs[k].t]])}.` : `${condLabel(m.now.cond, m.now.isDay)} for the next ${SUMMARY_H} hours.`;
+    first = k >= 0 ? `${sayTimes([[`${condLabel(m.now.cond, m.now.isDay)}, clearing by`, from(hs[k])]])}.` : `${condLabel(m.now.cond, m.now.isDay)} for the next ${SUMMARY_H} hours.`;
   } else {
-    const i0 = wet.indexOf(true);
+    const i0 = wet.findIndex((w, i) => w && hs[i].t > nextHour0);
     if (i0 >= 0) {
       const k = dryFrom(i0);
       const spell = hs.slice(i0, k < 0 ? hs.length : k);
       const peak = spell.reduce((a, b) => (rate(b) > rate(a) ? b : a));
       const start = spell[0];
-      const bits = [[`${condLabel(start.cond, start.isDay)} from about`, start.t]];
-      if (peak !== start && bandOf(rate(peak)) > bandOf(rate(start))) bits.push(['heaviest around', peak.t]);
-      if (k >= 0) bits.push(['clearing by', hs[k].t]);
+      const bits = [[`${condLabel(start.cond, start.isDay)} from about`, from(start)]];
+      if (peak !== start && bandOf(rate(peak)) > bandOf(rate(start))) bits.push(['heaviest around', from(peak)]);
+      if (k >= 0) bits.push(['clearing by', from(hs[k])]);
       first = `${sayTimes(bits)}.`;
     } else {
       const c = hs.reduce((s, h) => s + (h.tcc ?? 50), 0) / hs.length;

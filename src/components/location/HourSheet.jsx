@@ -11,7 +11,7 @@ import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
 import {
   condLabel, hhmm, hourOf, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
-  sourceName, fromThisHour,
+  sourceName, fromThisHour, onward,
 } from '@/lib/ukvLocation';
 
 /* ── a moment in a link: the UK's own date and clock time, 2026-11-21T15:00 ── */
@@ -68,7 +68,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
 
   /* the first hour is now: what the hero and the strip show for it (the analysis and the radar) */
   const isNow = h === hs[0];
-  const x = isNow ? model.now : h;
+  const x = isNow ? model.now : onward(h);
   const deg = (c) => (c == null ? '—' : `${Math.round(U.temp(c))}${U.tempUnit}`);
   const rate = rateOf(x);
   const falling = rate >= 0.1 || (x.precip ?? 0) >= 0.1;
@@ -172,7 +172,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
         </div>
         <p className="lw-sh-src">
           {h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : isNow ? 'Now: the UKV analysed with station reports and the radar.' : 'Met Office UKV 2 km.'}
-          {x.span > 1 ? ` Amounts are for the ${x.span} hours to ${hhmm(h.t)}.` : ''}
+          {x.span > 1 && !isNow ? (h.onward ? ` Amounts are for the ${x.span} hours from ${hhmm(h.t)}.` : ` Amounts are for the ${x.span} hours to ${hhmm(h.t)}.`) : ''}
         </p>
       </div>
     </div>

@@ -6,7 +6,7 @@
    hero, the tiles and the sky read it unchanged; the observed analysis, the radar's next hour and today's
    observed extremes belong to the real now and are left out. Story mode (StoryMode.jsx) travels the
    same way, card by card. */
-import { ukDay } from '@/lib/ukvLocation';
+import { ukDay, onward } from '@/lib/ukvLocation';
 
 /** The hours the slider steps through, after the hour now. */
 export function travelSteps(model) {
@@ -32,7 +32,7 @@ export function travelModel(model, t) {
   const idx = model.hours.findIndex((x) => x.t === t);
   return {
     ...model,
-    now: { ...h, analysed: false },
+    now: { ...onward(h), analysed: false },
     nowIdx: idx >= 0 ? idx : model.nowIdx,
     at: t,
     analysis: null,

@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { isWet, compass, condLabel, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName } from '@/lib/ukvLocation';
+import { isWet, compass, condLabel, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -419,7 +419,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     const right = { lo: 0, hi: Math.max(4, ...bars.map((b) => b[2])) * 3, ticks: [], fmt: () => '', hidden: true };
     plot = {
       left, right, band: ICON + 22, height: 190,
-      icons: marks.map((h) => [h.t, h.cond, h.isDay, h.windy, h.pRain != null && h.pRain >= 20 && isWet(h.cond) ? `${h.pRain}%` : '']),
+      icons: marks.map(onward).map((h) => [h.t, h.cond, h.isDay, h.windy, h.pRain != null && h.pRain >= 20 && isWet(h.cond) ? `${h.pRain}%` : '']),
       items: [
         { type: 'bars', axis: 'right', bars },
         { type: 'area', pts: tPts, colour: '#ffffff', opacity: 0.1 },

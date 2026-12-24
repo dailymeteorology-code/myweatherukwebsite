@@ -10,7 +10,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import WxIcon from '@/components/location/WxIcon';
-import { condLabel, hhmm, isWet } from '@/lib/ukvLocation';
+import { condLabel, hhmm, isWet, onward } from '@/lib/ukvLocation';
 import { writtenForecast } from '@/lib/location/forecastText';
 import { dayRange } from '@/lib/location/travel';
 import { roundRect, loadImage } from '@/lib/canvasGraphic';
@@ -130,7 +130,7 @@ export async function drawForecastPicture(model, { U, warnings = [] }) {
   try { await document.fonts?.ready; } catch { /* the system fonts are there anyway */ }
   const ahead = model.full.filter((h) => h.t > nowMs);
   const first = ahead[0];
-  const hours = first ? ahead.filter((h) => (h.t - first.t) % (2 * 36e5) === 0).slice(0, 6) : [];
+  const hours = first ? ahead.filter((h) => (h.t - first.t) % (2 * 36e5) === 0).slice(0, 6).map(onward) : [];
   const ol = (model.outlook?.days || []).filter((d) => !d.isToday).slice(0, 3);
   const [logo, nowIcon, ...rest] = await Promise.all([
     loadImage('/logo.png'),

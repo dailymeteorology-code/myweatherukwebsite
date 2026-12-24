@@ -10,7 +10,7 @@
      The weekend  Saturday and Sunday from Monday to Thursday; on other days the days ahead
 
    Every number is the page's own; nothing here is a second forecast. */
-import { condLabel, minutelyText, nextHoursText, hourOf, isWet, wetMinute } from '@/lib/ukvLocation';
+import { condLabel, minutelyText, nextHoursText, hourOf, isWet, wetMinute, onward } from '@/lib/ukvLocation';
 import { writtenForecast } from '@/lib/location/forecastText';
 import { nearestStep, dayRange } from '@/lib/location/travel';
 
@@ -54,7 +54,7 @@ export function storyCards(model, U) {
       cards.push({
         key: 'next', label: 'The next few hours', t: hours[Math.min(2, hours.length - 1)].t,
         text: text || 'Dry for the next few hours.',
-        hours: hours.map((h) => ({ t: h.t, cond: h.cond, isDay: h.isDay, windy: h.windy, temp: h.t2, pRain: h.pRain })),
+        hours: hours.map(onward).map((h) => ({ t: h.t, cond: h.cond, isDay: h.isDay, windy: h.windy, temp: h.t2, pRain: h.pRain })),
       });
     }
   }
