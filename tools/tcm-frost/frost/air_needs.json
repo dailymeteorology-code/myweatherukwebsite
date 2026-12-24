@@ -1,0 +1,21 @@
+{
+ "note": "Beyond these values airports in Europe report snow at least 1.2 times as often as in the cold in general (205,966 reports on 170 days, October to April 2021-2025, GFS air).",
+ "moisture": {
+  "rh_low": 83.0,
+  "rh_growth": 87.5
+ },
+ "lift": {
+  "meeting": 1.06,
+  "warm_adv": 6.08,
+  "trough": 62.8,
+  "upslope": 0.66,
+  "spin": 2.6
+ },
+ "share": {
+  "cold": 0.162,
+  "moist_lifted": 0.517,
+  "moist": 0.39,
+  "lifted": 0.091,
+  "neither": 0.053
+ }
+}

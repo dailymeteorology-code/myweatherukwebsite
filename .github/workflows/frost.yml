@@ -1,17 +1,15 @@
-# TCM FROST, MyWeatherUK's snow model, on GitHub's servers so it keeps running when the PC is off.
+# MWUK FROST, MyWeatherUK's snow model, on GitHub's servers so it keeps running when the PC is off.
 #
-# Every 30 minutes (and on any change to the engine) the route step asks the published release
-# which 6-hourly cycle is due: the newest from 18Z yesterday onwards that every source has
-# published (8.5 h after its time) and that is not yet in it. That cycle runs (all models from
-# AWS, every ensemble member, 2 km, 10 days) and is published as a Release asset; if more cycles
-# are waiting, the workflow starts itself again straight away. The site mirrors the release
-# (server/tcmFrost.js) and keeps 48 h of runs.
+# Three parts, each a job of its own: the UK and Ireland at 2 km (uk), Europe at 5 km (eu), and the air over both (air). The route
+# job asks the published release which of them have a six-hourly cycle due: one that every source has published (8.5 h after its
+# time) and that is not yet in it (frost/route.py). Every model and ensemble member is read, ten days ahead, and each part is
+# published as an asset of the release `tcm-frost`, which the site mirrors (server/tcmFrost.js).
 #
 # GitHub fires this repository's cron irregularly: on the night of 13-14 Nov 2026 only twice in
 # eleven hours, so the 12Z run was never made and the 00Z waited until morning. As TCM NOVA does,
 # every run therefore also starts the next one itself, about ten minutes later (the heartbeat job);
 # the cron only restarts that chain if it ever breaks.
-name: TCM FROST
+name: MWUK FROST
 
 on:
   schedule:
@@ -22,6 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       cycle: { description: 'YYYYmmddHH to run (blank: the newest due)', required: false, default: '' }
+      part: { description: 'uk, eu or air (blank with a cycle: all three)', required: false, default: '' }
 
 permissions:
   contents: write
@@ -30,7 +29,10 @@ permissions:
 env:
   PYTHONPATH: tools/tcm-frost:tools/tcm-nova:tools/modeldata
   GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
   FROST_DATA: /tmp/frost
+  NOVA_DATA: /tmp/nova/data
+  NOVA_CACHE: /tmp/nova/cache
   MODELDATA_DIR: /tmp/frost/modeldata
   MDATA_GRID: uk
 
@@ -44,25 +46,63 @@ jobs:
     steps:
       - run: |
           sleep 570
-          gh workflow run frost.yml -R "${{ github.repository }}" --ref "${{ github.ref_name }}"
+          gh workflow run frost.yml --ref "${{ github.ref_name }}"
 
-  run:
+  route:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-    concurrency: { group: tcm-frost, cancel-in-progress: false }
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.r.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/frost-setup
-      - id: route
+        with: { sparse-checkout: tools/tcm-frost/frost }
+      - id: r
+        env:
+          CYCLE: ${{ github.event.inputs.cycle }}
+          PART: ${{ github.event.inputs.part }}
         run: |
-          if [ -n "${{ github.event.inputs.cycle }}" ]; then
-            echo "cycle=${{ github.event.inputs.cycle }}" >> "$GITHUB_OUTPUT"
-          else
-            python -m frost.route | tee -a "$GITHUB_OUTPUT"
-          fi
+          if [ -n "$CYCLE" ] && [ -n "$PART" ]; then echo "parts=[\"$PART\"]" | tee -a "$GITHUB_OUTPUT"
+          elif [ -n "$CYCLE" ]; then echo 'parts=["uk","eu","air"]' | tee -a "$GITHUB_OUTPUT"
+          else python3 -m frost.route --parts | tee -a "$GITHUB_OUTPUT"; fi
+
+  # one at a time of each part. A job that waited for another asks again what is due, so nothing is made twice
+  run:
+    needs: route
+    if: needs.route.outputs.parts != '[]' && needs.route.outputs.parts != ''
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.route.outputs.parts) }}
+    concurrency: { group: 'tcm-frost-${{ matrix.part }}', cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+      - name: What is due
+        id: route
+        env:
+          CYCLE: ${{ github.event.inputs.cycle }}
+        run: |
+          if [ -n "$CYCLE" ]; then echo "cycle=$CYCLE" | tee -a "$GITHUB_OUTPUT"
+          else python3 -m frost.route --part ${{ matrix.part }} | tee -a "$GITHUB_OUTPUT"; fi
       - if: steps.route.outputs.cycle != ''
-        run: python -m frost.run --cycle ${{ steps.route.outputs.cycle }} --out /tmp/frost/runs --workers 4
+        uses: ./.github/actions/frost-setup
+      # Europe's half-made files take some ten gigabytes: the toolchains it has no use for make room, while it begins
+      - name: Room on the disk
+        if: steps.route.outputs.cycle != '' && matrix.part == 'eu'
+        run: |
+          df -h / | tail -n 1
+          nohup sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL > /dev/null 2>&1 &
+      - if: steps.route.outputs.cycle != '' && matrix.part != 'air'
+        run: python -u -m frost.run --region ${{ matrix.part }} --cycle ${{ steps.route.outputs.cycle }} --out /tmp/frost/runs --workers 4
+      # the UK and Ireland on Europe's maps are the UK's own run, so that a place reads the same on both. Without it Europe's own stay
+      - if: steps.route.outputs.cycle != '' && matrix.part == 'eu'
+        continue-on-error: true
+        run: python -u -m frost.nest --cycle ${{ steps.route.outputs.cycle }} --out /tmp/frost/runs --wait 60
+      - if: steps.route.outputs.cycle != '' && matrix.part == 'air'
+        run: python -u -m frost.air --cycle ${{ steps.route.outputs.cycle }} --out /tmp/frost/runs
       - if: steps.route.outputs.cycle != ''
-        run: python -m frost.publish --cycle ${{ steps.route.outputs.cycle }} --out /tmp/frost/runs
+        run: python -m frost.publish --part ${{ matrix.part }} --cycle ${{ steps.route.outputs.cycle }} --out /tmp/frost/runs
       - if: steps.route.outputs.more != '' && steps.route.outputs.more != '0'
         run: gh workflow run frost.yml --ref "${{ github.ref_name }}"

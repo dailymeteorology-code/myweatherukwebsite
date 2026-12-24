@@ -1,40 +1,38 @@
-"""One TCM FROST run.
+"""One MWUK FROST run for one map.
 
-    python -m frost.run --cycle 2026111312 [--out DIR] [--sources ukv,ifs,...] [--horizon 240]
-                        [--members N] [--workers 4]
+    python -m frost.run --region uk|eu --cycle 2026122212 [--out DIR] [--sources ukv,ifs,...] [--horizon 240] [--members N] [--workers 4]
 
-Phase 1, each source in its own process (ecCodes is not thread-safe): its run for the cycle (the
-cycle's own, or the newest before it, weighted down for its age), read step by step in order with
-the next step fetched while this one is worked, and every member's snow (cm) on every 2 km land
-cell for every output period (frost.physics). Saved as a float16 cube (members, leads, cells).
-Where that run stops short of ten days, the newest longer run of the same model carries it on
-(config.LONG).
+Phase 1, every model in a process of its own (ecCodes is not thread-safe). A model is a chain: its newest run as far as that goes,
+then its newest long run, with the same members, so that snow lying at the seam goes on lying. Step by step, the next one fetched
+while this one is worked, each member's rain, temperature and own share of snow go through frost.physics, which carries the snow on
+the ground of every voice from period to period. What fell, what settled, what settled in the last 24 hours and what lies are kept
+as bytes, a file for every model and period.
 
-Phase 2, the blend (frost.blend), period by period: the chance of snow, the 24-hour risk, the
-amount expected since the start and in the last 24 h; then each day's totals and chances. Written
-in Model Data's frame format (frost.output). A member counts towards a total only where it has
-every period the total spans, so a run that starts late or misses a step never reads as less snow.
+Phase 2, the blend (frost.blend), period by period over all the models. The amount expected is the sum of its periods, so a total
+never jumps when a model's run ends, and a day's total is the sum of its hours.
 
-Everything the run says goes into <run>/log.txt, which is published with it.
+Everything the run says goes into log.txt, which is published with it.
 """
 from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
 import json
+import math
 import os
+import pickle
 import shutil
 import sys
 import time
 import traceback
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
 
-from .config import CHANCE_CM, DATA, DAY_THRESHOLDS, ENC, ENGINE, HORIZON_H, LEADS, LONG, RISK_RULES, SOURCES
+from .config import CHANCE_CM, COPIES, DATA, ENGINE, GRIDS, HORIZON_H, LAGGED, LEADS, LONG, SOURCES
 
-UKV_LONG = 'ukv_long'
 LOG = []
 
 
@@ -48,317 +46,279 @@ def tag_of(t):
     return f'{t:%Y%m%dT%H%M}Z'
 
 
-# ── which run of each source ─────────────────────────────────────────────────────────────────────
-def plan(cycle, keys, horizon):
-    from .grid import Cells
+# ── which runs of each model ────────────────────────────────────────────────────────────────────
+def plan(cycle, cells, keys, horizon):
     from .sources import READERS
-    cells = Cells()
     jobs = []
+
+    def ready(src, run, lag):
+        """How far ahead of the cycle this run reaches, if all of it is there."""
+        try:
+            sched = src.schedule(run)
+            reach = min(max(sched), horizon + lag)
+            return max(sched) - lag if reach > lag and src.available(run, reach) else None
+        except Exception as e:                          # noqa: BLE001
+            log(f'{src.key} {run:%d %HZ}: {type(e).__name__}: {e}')
+            return None
+
     for key in keys:
         src = READERS[key](cells)
-        reach = None
-        for run in src.runs_before(cycle, back_h=18):
-            try:
-                sched = src.schedule(run)
-                if not sched:
-                    continue
-                lag = int((cycle - run).total_seconds() // 3600)
-                if src.available(run, min(max(sched), horizon + lag)):
-                    jobs.append({'name': key, 'key': key, 'run': run.isoformat(), 'lag': lag})
-                    reach = max(sched) - lag
-                    break
-            except Exception as e:
-                log(f'{key} {run:%d %HZ}: {type(e).__name__}: {e}')
-        if key not in LONG or (reach is not None and reach >= horizon):
+        if key in LAGGED:                               # several runs, each on its own
+            got = 0
+            for back in range(0, 13, src.every):
+                run = cycle - timedelta(hours=back)
+                if got < len(LAGGED[key]) and ready(src, run, back):
+                    jobs.append({'name': f'{key}_{got}', 'key': key, 'turn': len(jobs), 'runs': [{'run': run.isoformat(), 'lag': back}]})
+                    got += 1
             continue
-        hours = LONG[key]
-        for back in range(1, 16):
-            run = cycle - timedelta(hours=back)
-            if run.hour not in hours:
-                continue
-            try:
-                sched = src.schedule(run)
-                if not sched or max(sched) - back <= (reach or 0):
-                    continue
-                if src.available(run, min(max(sched), horizon + back)):
-                    jobs.append({'name': f'{key}_long', 'key': key, 'run': run.isoformat(), 'lag': back,
-                                 'from_lead': 0 if key == 'ukv' else (reach or 0)})
+        chain, reach = [], 0
+        for run in src.runs_before(cycle, 18):
+            lag = int((cycle - run).total_seconds() // 3600)
+            r = ready(src, run, lag)
+            if r:
+                chain, reach = [{'run': run.isoformat(), 'lag': lag}], r
+                break
+        if key in LONG and reach < horizon:
+            for back in range(1, 25):
+                run = cycle - timedelta(hours=back)
+                if run.hour in LONG[key] and max(src.schedule(run)) - back > reach and ready(src, run, back):
+                    chain.append({'run': run.isoformat(), 'lag': back})
                     break
-            except Exception as e:
-                log(f'{key} long {run:%d %HZ}: {type(e).__name__}: {e}')
+        if chain:
+            jobs.append({'name': key, 'key': key, 'turn': len(jobs), 'runs': chain})
+        if hasattr(src, 'close'):
+            src.close()
     return jobs
 
 
-# ── phase 1: one source's members ───────────────────────────────────────────────────────────────
-def member_job(job, leads, work, max_members=None):
-    from .grid import Cells
-    from .physics import snowfall
-    from .sources import READERS
-    t0 = time.time()
-    notes = []
-    cells = Cells()
-    src = READERS[job['key']](cells)
-    run, lag = datetime.fromisoformat(job['run']), job['lag']
-    F = job.get('from_lead', 0)
-    # a long run is read from the day before where it is needed (its 24-hour totals need that day)
-    first = max([0] + [L for L in leads if L <= F - 24]) if F else 0
-    want = [L for L in leads if L > first]
-    last = max(leads) + lag
-    every = sorted(src.schedule(run))
-    lo = max([s for s in every if s <= first + lag] or every[:1] or [0])
-    sched = [s for s in every if lo <= s <= last + 6]
-    if not sched:
-        return {**job, 'error': 'no steps'}
-    targets = [first + lag] + [L + lag for L in want]
-    row = {L: i for i, L in enumerate(leads)}
-    M = src.members if not max_members else min(src.members, max_members)
-    zc = cells.ground(src.cfg['res_km'])
-    cube = np.full((M, len(leads), cells.n), np.nan, np.float16)
+# ── phase 1: one model's chain ──────────────────────────────────────────────────────────────────
+def put(path, **arrays):
+    """Arrays into one file, lightly compressed (most bytes are 0)."""
+    tmp = path.with_suffix('.part')
+    with open(tmp, 'wb') as f:
+        pickle.dump({k: (a.dtype.str, a.shape, zlib.compress(np.ascontiguousarray(a), 1)) if isinstance(a, np.ndarray) else a
+                     for k, a in arrays.items()}, f, protocol=5)
+    tmp.replace(path)
 
-    def stream():
-        with cf.ThreadPoolExecutor(1) as ex:             # one ahead, strictly in order (totals chain)
-            fut = ex.submit(src.fetch, run, sched[0])
-            for i, s in enumerate(sched):
-                try:
-                    data = fut.result()
-                except Exception as e:
-                    msg = f"{job['name']} T+{s}: {type(e).__name__}: {str(e)[:200]}"
-                    log(msg)
-                    if len(notes) < 40:
-                        notes.append(msg)
-                    data = None
-                if i + 1 < len(sched):
-                    fut = ex.submit(src.fetch, run, sched[i + 1])
-                yield s, data
-    it = stream()
-    a = b = None                                          # the native steps either side
 
-    def state(h):
-        nonlocal a, b
-        while b is None or b[0] < h:
-            a = b
+def take(path):
+    with open(path, 'rb') as f:
+        d = pickle.load(f)
+    return {k: np.frombuffer(zlib.decompress(v[2]), v[0]).reshape(v[1]) if isinstance(v, tuple) else v for k, v in d.items()}
+
+
+class Steps:
+    """One run of a model read in the order of its steps, the next one fetched ahead. `state(h)` is what it says h hours after it
+    began, between two of its steps where need be. A step that cannot be read is passed over; a gap of more than twelve hours ends
+    the run, as if it stopped there."""
+
+    def __init__(self, src, run, lo, hi, note):
+        every = sorted(src.schedule(run))
+        first = max([s for s in every if s <= lo] or every[:1])
+        self.src, self.run, self.note = src, run, note
+        self.steps = [s for s in every if first <= s <= hi + 6]
+        self.ex = cf.ThreadPoolExecutor(1)
+        self.it, self.a, self.b = self._stream(), None, None
+
+    def _stream(self):
+        ahead = getattr(self.src, 'ahead', None)
+        if ahead:
+            ahead(self.run, self.steps[:6])
+        fut = self.ex.submit(self.src.fetch, self.run, self.steps[0]) if self.steps else None
+        for i, s in enumerate(self.steps):
             try:
-                b = next(it)
+                data = fut.result()
+                if data is None:
+                    self.note(f'T+{s}: not complete')
+            except Exception as e:                      # noqa: BLE001
+                self.note(f'T+{s}: {type(e).__name__}: {str(e)[:200]}')
+                data = None
+            if ahead:
+                ahead(self.run, self.steps[i + 1:i + 7])
+            if i + 1 < len(self.steps):
+                fut = self.ex.submit(self.src.fetch, self.run, self.steps[i + 1])
+            if data is not None:
+                yield s, data
+
+    def state(self, h):
+        while self.b is None or self.b[0] < h:
+            self.a = self.b
+            try:
+                self.b = next(self.it)
             except StopIteration:
                 return None
-        if b[0] == h:
-            return b[1]
-        if a is None or a[1] is None or b[1] is None:
+        if self.b[0] == h:
+            return self.b[1]
+        if self.a is None or self.b[0] - self.a[0] > 12:
             return None
-        f = (h - a[0]) / (b[0] - a[0])
+        f = np.float32((h - self.a[0]) / (self.b[0] - self.a[0]))
         out = {}
-        for k in ('tp', 'sf', 't2', 'td2', 't850'):
-            va, vb = a[1].get(k), b[1].get(k)
+        for k in ('tp', 'sf', 't2', 'td2', 't850', 'ws'):
+            va, vb = self.a[1].get(k), self.b[1].get(k)
             out[k] = None if va is None or vb is None else va + (vb - va) * f
-        out['fs'] = b[1].get('fs')
+        out['fs'] = self.b[1].get('fs')
         return out
 
-    s0 = state(targets[0])
-    for L, h in zip(want, targets[1:]):
-        s1 = state(h)
-        if s0 is not None and s1 is not None:
-            p = (s1['tp'] - s0['tp'])[:M]
-            s = (s1['sf'] - s0['sf'])[:M] if s1.get('sf') is not None and s0.get('sf') is not None else None
-            mean = lambda k: None if s0.get(k) is None or s1.get(k) is None else (0.5 * (s0[k] + s1[k]))[:M]   # noqa: E731
-            fs = s1['fs'][:M] if s1.get('fs') is not None else None
-            cm, _, _ = snowfall(p, s, fs, mean('t2'), mean('td2'), mean('t850'), cells.z, zc, downscale=job['key'] != 'ukv')
-            cube[:, row[L], :] = cm
-        s0 = s1
-    path = Path(work) / f"{job['name']}.npy"
-    np.save(path, cube)
-    have = np.isfinite(cube[0]).any(1).tolist()
-    notes += [f"{job['name']} {e}" for e in getattr(src, 'errors', [])][:40]
-    log(f"{job['name']} {run:%d %HZ} (+{lag} h): {M} members, {sum(have)}/{len(leads)} periods, {time.time() - t0:.0f} s")
-    return {**job, 'members': M, 'have': have, 'path': str(path), 'notes': notes}
+    def close(self):
+        self.ex.shutdown(wait=False, cancel_futures=True)
 
 
-# ── phase 2: the blend ──────────────────────────────────────────────────────────────────────────
-def blend_all(cycle, jobs, leads, out):
-    from .blend import chance, pmm, risk, weight
+def chain_job(job, region, cycle_iso, leads, work, max_members=None):
+    """Every period of one model, all its voices."""
+    from . import physics as F
     from .grid import Cells
-    from .output import encode, write_frame, write_point, write_status
-    cells = Cells()
-    n = cells.n
-    run_iso = cycle.isoformat()
-    cubes = [(j, np.load(j['path'], mmap_mode='r')) for j in jobs if j.get('path')]
-    acc = [np.zeros((c.shape[0], n), np.float32) for _, c in cubes]
-    full = [np.ones(c.shape[0], bool) for _, c in cubes]                         # members with every period so far
-    hist = [{0: np.zeros((c.shape[0], n), np.float16)} for _, c in cubes]     # each lead's totals, 24 h back
-    oks = [{} for _ in cubes]                                                   # each lead's members with data
-    snaps = {}                                                                # day boundaries -> totals
-    series = np.zeros((n, len(leads), 3), np.uint8)
-    valid = []
-    # a long run carries on its model's short one: its totals since the run began are the short
-    # run's to where it stopped, then the long run's own snow after that (member by member)
-    names = [j['name'] for j, _ in cubes]
-    short_of = {k: names.index(j['key']) for k, (j, _) in enumerate(cubes) if j.get('from_lead', 0) and j['key'] in names}
-    seam = {k: max([L for L in leads if L <= cubes[k][0]['from_lead']] or [0]) for k in short_of}
-    stitch = {}                                                               # long k -> [short totals at the seam, its own there, complete since]
-    for i, L in enumerate(leads):
+    from .sources import READERS
+    t0, notes = time.time(), []
+
+    def note(msg):
+        if len(notes) < 60:
+            notes.append(f"{job['name']} {msg}")
+    cells = Cells(region)
+    cycle = datetime.fromisoformat(cycle_iso)
+    src = READERS[job['key']](cells)
+    M = src.limit = src.members if not max_members else min(src.members, max_members)
+    copies = COPIES[region] if src.members == 1 else 1
+    V, n = M * copies, cells.n
+    u, light, warmth = F.voices(M, copies, job['turn'])
+    cs, cr = F.rule(src.cfg['rule'])
+    ukv = src.cfg['rule'] == 'ukv'
+    d = np.load(Path(work) / 'start.npz')
+    D, W, tg = np.repeat(d['D'][None], V, 0), np.repeat(d['W'][None], V, 0), d['tg'].copy()
+    ring = []                                           # the last day's (lead, settled bytes)
+    out = Path(work) / job['name']
+    out.mkdir(parents=True, exist_ok=True)
+    blank = np.full((M, n), np.nan, np.float32)
+    f32 = lambda a: blank if a is None else np.ascontiguousarray(a[:M], np.float32)               # noqa: E731
+    k, R, s0, L0, have = 0, None, None, 0, []
+    for L in leads:
+        s1 = None
+        while k < len(job['runs']):
+            run, lag = datetime.fromisoformat(job['runs'][k]['run']), job['runs'][k]['lag']
+            if R is None:
+                zc = np.ascontiguousarray(src.ground(run), np.float32)
+                R = Steps(src, run, L0 + lag, max(leads) + lag, note)
+                s0 = R.state(L0 + lag)
+                if s0 is None:
+                    note(f'{run:%d %HZ}: nothing at T+{L0 + lag}')
+            s1 = R.state(L + lag) if s0 is not None else None
+            if s1 is not None:
+                break
+            R.close()
+            R, s0, k = None, None, k + 1
+        if s1 is None:
+            break
+        hours = L - L0
+        p = np.maximum(f32(s1['tp']) - f32(s0['tp']), 0)
+        with np.errstate(invalid='ignore', divide='ignore'):
+            if s1.get('sf') is not None and s0.get('sf') is not None:
+                own = np.where(p >= 0.05, np.clip((f32(s1['sf']) - f32(s0['sf'])) / p, 0, 1), np.nan).astype(np.float32)
+            elif s1.get('fs') is not None:
+                a, b = f32(s0.get('fs')), f32(s1['fs'])
+                own = np.where(np.isfinite(a) & np.isfinite(b), 0.5 * (a + b), np.where(np.isfinite(b), b, a)).astype(np.float32)
+            else:
+                own = blank
+        mid = lambda q: f32(s1[q]) if s0.get(q) is None else blank if s1.get(q) is None else 0.5 * (f32(s0[q]) + f32(s1[q]))     # noqa: E731
+        t2 = mid('t2')
+        td2 = mid('td2') if s1.get('td2') is not None else t2 - 1.0
+        sun = F.sun_height(cells.lat, cells.lon, cycle + timedelta(hours=L), hours)
+        fresh, settled, lying = (np.zeros((V, n), np.uint8) for _ in range(3))
+        sums = np.zeros((len(F.SUMS), n), np.float32)
+        q, full = np.zeros(n, np.float32), np.zeros(n, np.float32)
+        F.step(p, own, t2, td2, mid('t850'), cells.z, zc, cells.sea, cells.isles, cs, cr, ukv, float(hours), sun, u, light, warmth, copies,
+               CHANCE_CM, D, W, tg, fresh, settled, lying, sums, q, full, F.GROUND_ARRAY, F.ICE)
+        tg = np.where(np.isfinite(sums[4]), tg + (sums[4] - tg) * np.float32(1 - math.exp(-hours / 24.0 / F.SOIL_DAYS)), tg)
+        ring = [r for r in ring if r[0] > L - 24] + [(L, settled)]
+        more = {}
         vt = cycle + timedelta(hours=L)
-        valid.append(vt.isoformat())
-        X, WX, A, WA, S24, W24 = [], [], [], [], [], []
-        now = []
-        for k, (j, cube) in enumerate(cubes):
-            win = np.asarray(cube[:, i, :], np.float32)
-            ok = np.isfinite(win).all(1)
-            acc[k] += np.nan_to_num(win)
-            full[k] &= ok
-            oks[k][L] = ok
-            hist[k][L] = acc[k].astype(np.float16)
-            back = max((h for h in hist[k] if h <= L - 24), default=0)
-            s24 = acc[k] - hist[k][back].astype(np.float32)
-            ok24 = ok.copy()
-            for h, o in oks[k].items():
-                if back < h < L:
-                    ok24 &= o
-            for h in [h for h in hist[k] if h < L - 24 and h != back]:
-                del hist[k][h]
-            for h in [h for h in oks[k] if h <= back]:
-                del oks[k][h]
-            now.append((win, ok, s24, ok24))
-        for k, ks in short_of.items():
-            if L == seam[k]:
-                stitch[k] = [np.where(full[ks][:, None], acc[ks], np.nan), acc[k].copy(), np.ones(len(acc[k]), bool)]
-        for k, (j, cube) in enumerate(cubes):
-            win, ok, s24, ok24 = now[k]
-            if L <= j.get('from_lead', 0) or not ok.any():
-                continue                                  # a long run counts only where the short one has stopped
-            w = weight(j['key'], L, j['lag']) * (0.8 if j['name'] == UKV_LONG else 1.0)
-            X.append(win[ok]); WX.append(np.full(ok.sum(), w))
-            if ok24.any():
-                S24.append(s24[ok24]); W24.append(np.full(ok24.sum(), w))
-            if k in stitch:
-                base, at_seam, since = stitch[k]
-                since &= ok
-                m = min(len(base), len(acc[k]))
-                tot = base[:m] + (acc[k][:m] - at_seam[:m])
-                good = since[:m] & np.isfinite(tot).all(1)
-                if good.any():
-                    A.append(tot[good]); WA.append(np.full(good.sum(), w))
-            elif full[k].any():
-                A.append(acc[k][full[k]]); WA.append(np.full(full[k].sum(), w))
-        if not X:
-            log(f'T+{L}: no members'); continue
-        X, WX = np.vstack(X), np.concatenate(WX)
-        maps = {'snow_chance': chance(X, WX, CHANCE_CM) * 100.0}
-        if S24:
-            S24, W24 = np.vstack(S24), np.concatenate(W24)
-            maps['snow_risk'] = risk(S24, W24).astype(np.float32)
-            maps['snow_24h'] = pmm(S24, W24)
-        if A:
-            A, WA = np.vstack(A), np.concatenate(WA)
-            maps['snow_expected'] = pmm(A, WA)
-        meta = {'model': 'frost', 'run': run_iso, 'step': L, 'valid': vt.isoformat()}
-        for var, v in maps.items():
-            write_frame(out / var / f'{L}.bin', cells.full(v), ENC[var], {**meta, 'var': var})
-        series[:, i, 0] = encode(maps['snow_expected'], ENC['snow_expected']) if 'snow_expected' in maps else 255
-        series[:, i, 1] = np.rint(np.nan_to_num(maps['snow_chance'])).astype(np.uint8)
-        series[:, i, 2] = maps['snow_risk'].astype(np.uint8) if 'snow_risk' in maps else 0
-        if vt.hour == 0 or i == len(leads) - 1:
-            snaps[vt] = [a.copy() for a in acc]
-        if i % 10 == 0:
-            log(f"T+{L}: {len(WX)} members, most snow expected {maps.get('snow_expected', np.zeros(1)).max():.1f} cm, "
-                f"highest chance {np.nanmax(maps['snow_chance']):.0f}%, highest risk {int(maps.get('snow_risk', np.zeros(1)).max())}")
-    for var in ('snow_chance', 'snow_risk', 'snow_expected', 'snow_24h'):
-        have = sorted(int(p.stem) for p in (out / var).glob('*.bin')) if (out / var).exists() else []
-        if have:
-            write_status(out / var, run_iso, var, have)
-
-    # each day (UTC, = the UK's in the snow season): its own snow, from the totals at its ends;
-    # a member counts if it has every period of the day
-    bounds = [cycle] + sorted(snaps)
-    zero = [np.zeros_like(a) for a in acc]
-    day_names, days = [], []
-    for t0, t1 in zip(bounds[:-1], bounds[1:]):
-        d0 = snaps.get(t0, zero)
-        d1 = snaps[t1]
-        S, W = [], []
-        mid = t0 + (t1 - t0) / 2
-        span = [i for i, L in enumerate(leads) if t0 < cycle + timedelta(hours=L) <= t1]
-        if not span:
-            continue
-        for k, (j, cube) in enumerate(cubes):
-            if leads[span[0]] <= j.get('from_lead', 0):
-                continue
-            ok = np.isfinite(np.asarray(cube[:, span[0]:span[-1] + 1, :], np.float32)).all((1, 2))
-            if not ok.any():
-                continue
-            S.append((d1[k] - d0[k])[ok]); W.append(np.full(ok.sum(), weight(j['key'], (mid - cycle).total_seconds() / 3600, j['lag'])))
-        if not S:
-            continue
-        S, W = np.vstack(S), np.concatenate(W)
-        name = f'{(t1 - timedelta(seconds=1)):%Y-%m-%d}'
-        day_names.append(name)
-        lv = np.zeros(n, np.uint8)
-        for level, rules in RISK_RULES:
-            hit = np.zeros(n, bool)
-            for cm, p in rules:
-                hit |= np.nan_to_num(chance(S, W, cm)) >= p
-            lv = np.where((lv == 0) & hit, level, lv)
-        cols = [encode(pmm(S, W), ENC['snow_24h'])] + [np.rint(100 * np.nan_to_num(chance(S, W, c))).astype(np.uint8) for c in DAY_THRESHOLDS] + [lv]
-        days.append(np.stack(cols, 1))
-    days = np.stack(days, 1) if days else np.zeros((n, 0, 6), np.uint8)
-    write_point(out / '_point.bin', cells.idx, leads, series, days, day_names, valid)
-    return day_names
+        if vt.hour == 0 or L == leads[-1]:              # the day's own total, where it is not simply the last 24 hours
+            since = max(0, L - (24 if vt.hour == 0 else vt.hour))
+            if since != max(0, L - 24):
+                more['day'] = F.add_up([a for h, a in ring if h > since])
+        if src.members == 1:
+            more.update(q=q.astype(np.float16), full=np.minimum(full, 60000).astype(np.float16))
+            if s1.get('ws') is not None:
+                more['wind'] = mid('ws')[0].astype(np.float16)
+        put(out / f'{L}.z', lag=lag, fresh=fresh, settled=settled, s24=F.add_up([a for _, a in ring]), lying=lying,
+            sums=np.concatenate([sums, tg[None]]).astype(np.float16), **more)
+        have.append(L)
+        s0, L0 = s1, L
+    if R is not None:
+        R.close()
+    if hasattr(src, 'close'):
+        src.close()
+    notes += [f"{job['name']} {e}" for e in src.errors][:40]
+    print(f"{time.strftime('%H:%M:%S')} {job['name']}: {M} member(s) to T+{have[-1] if have else 0}, {time.time() - t0:.0f} s", flush=True)
+    return {**job, 'members': M, 'copies': copies, 'have': have, 'notes': notes, 'seconds': round(time.time() - t0)}
 
 
+# ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--region', default='uk', choices=list(GRIDS))
     ap.add_argument('--cycle', required=True, help='YYYYmmddHH, a 00/06/12/18Z cycle')
     ap.add_argument('--out', default=None)
     ap.add_argument('--sources', default=','.join(SOURCES))
     ap.add_argument('--horizon', type=int, default=HORIZON_H)
     ap.add_argument('--members', type=int, default=None, help='cap each ensemble (testing)')
     ap.add_argument('--workers', type=int, default=min(4, os.cpu_count() or 2))
+    ap.add_argument('--keep', action='store_true', help="keep the models' own files (testing)")
     a = ap.parse_args()
+    from . import sources
+    from .blend import blend_all
+    from .grid import Cells
     t0 = time.time()
     cycle = datetime.strptime(a.cycle, '%Y%m%d%H').replace(tzinfo=timezone.utc)
     leads = [L for L in LEADS if L <= a.horizon]
-    base = Path(a.out) if a.out else DATA / 'runs'
-    out = base / tag_of(cycle)
-    work = base / f'_work_{tag_of(cycle)}'
+    base = (Path(a.out) if a.out else DATA / 'runs') / a.region
+    out, work = base / tag_of(cycle), base / f'_work_{tag_of(cycle)}'
     shutil.rmtree(out, ignore_errors=True)
+    shutil.rmtree(work, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
-    keys = [k for k in a.sources.split(',') if k in SOURCES]
-    jobs = plan(cycle, keys, a.horizon)
-    log(f'{ENGINE}, cycle {cycle:%d %b %HZ}: ' + ', '.join(f"{j['name']} {datetime.fromisoformat(j['run']):%d %HZ}"
-                                                          + (f" from T+{j['from_lead']}" if j.get('from_lead') else '') for j in jobs))
+    cells = Cells(a.region)
+    D, W, tg, began = sources.start(cells, cycle, log)
+    np.savez(work / 'start.npz', D=D, W=W, tg=tg)
+    jobs = plan(cycle, cells, [k for k in a.sources.split(',') if k in SOURCES], a.horizon)
+    log(f'{ENGINE} {a.region}, cycle {cycle:%d %b %HZ}, snow lying on {100 * (D >= 1).mean():.0f}% of the land (from {", ".join(began) or "nothing"}): '
+        + ', '.join(j['name'] + ' ' + ' then '.join(f"{datetime.fromisoformat(r['run']):%d %HZ}" for r in j['runs']) for j in jobs))
     done, failed = [], []
     with cf.ProcessPoolExecutor(a.workers) as ex:
-        futs = {ex.submit(member_job, j, leads, str(work), a.members): j for j in jobs}
+        order = sorted(jobs, key=lambda j: -SOURCES[j['key']].get('cost', 1 if SOURCES[j['key']]['kind'] == 'det' else 5))
+        futs = {ex.submit(chain_job, j, a.region, cycle.isoformat(), leads, str(work), a.members): j for j in order}
         for f in cf.as_completed(futs):
             try:
                 d = f.result()
-                for line in d.get('notes', []):
+                for line in d['notes']:
                     log('  ' + line)
-                done.append(d)
-            except Exception:
+                (done if d['have'] else failed).append(d)
+                log(f"{d['name']}: {d['members']} x {d['copies']} voices, {len(d['have'])}/{len(leads)} periods, {d['seconds']} s")
+            except Exception:                           # noqa: BLE001
                 tb = traceback.format_exc()
                 log(f"{futs[f]['name']} failed:\n{tb}")
                 failed.append({'name': futs[f]['name'], 'error': tb[-600:]})
-    done = [d for d in done if d.get('path')]
     if not done:
-        log('no source could be read')
-        (out / 'log.txt').write_text('\n'.join(LOG))
+        log('no model could be read')
+        (out / 'log.txt').write_text('\n'.join(LOG), encoding='utf-8')
         sys.exit(2)
     t1 = time.time()
-    days = blend_all(cycle, done, leads, out)
+    done.sort(key=lambda d: (list(SOURCES).index(d['key']), d['name']))
+    days, fields = blend_all(cells, cycle, done, leads, work, out, log)
     manifest = {
-        'engine': ENGINE, 'model': 'frost', 'run': cycle.isoformat(), 'created': datetime.now(timezone.utc).isoformat(),
-        'leads': leads, 'valid': [(cycle + timedelta(hours=L)).isoformat() for L in leads], 'days': days,
-        'sources': [{'name': d['name'], 'key': d['key'], 'label': SOURCES[d['key']]['label'] + (' (longer run)' if d['name'].endswith('_long') else ''),
-                     'run': d['run'], 'lag_h': d['lag'], 'from_lead': d.get('from_lead', 0), 'members': d['members'],
-                     'periods': int(sum(d['have'])), 'problems': len(d.get('notes', []))} for d in sorted(done, key=lambda d: d['name'])],
-        'failed': failed,
-        'members': int(sum(d['members'] for d in done if not d['name'].endswith('_long') or d['key'] == 'ukv')),
+        'engine': ENGINE, 'model': 'frost', 'region': a.region, 'grid': GRIDS[a.region], 'run': cycle.isoformat(),
+        'created': datetime.now(timezone.utc).isoformat(), 'leads': leads,
+        'valid': [(cycle + timedelta(hours=L)).isoformat() for L in leads], 'fields': fields, 'days': days, 'began': began,
+        'sources': [{'name': d['name'], 'key': d['key'], 'label': SOURCES[d['key']]['label'], 'run': d['runs'][0]['run'], 'lag_h': d['runs'][0]['lag'],
+                     'then': [r['run'] for r in d['runs'][1:]], 'members': d['members'], 'periods': len(d['have']), 'to': d['have'][-1],
+                     'problems': len(d['notes']), 'seconds': d['seconds']} for d in done],
+        'failed': [{'name': d['name'], 'error': d.get('error', '; '.join(d.get('notes', []))[-600:])} for d in failed],
+        'members': int(sum(d['members'] for d in done)),
         'seconds': {'members': round(t1 - t0), 'blend': round(time.time() - t1)},
     }
-    (out / 'manifest.json').write_text(json.dumps(manifest, indent=1))
-    shutil.rmtree(work, ignore_errors=True)
-    log(f"done: {manifest['members']} members from {len(done)} sources, {len(days)} days, {time.time() - t0:.0f} s -> {out}")
-    (out / 'log.txt').write_text('\n'.join(LOG))
+    (out / 'manifest.json').write_text(json.dumps(manifest, indent=1), encoding='utf-8')
+    if not a.keep:
+        shutil.rmtree(work, ignore_errors=True)
+    log(f"done: {manifest['members']} runs and members from {len(done)} chains, {len(days)} days, {time.time() - t0:.0f} s -> {out}")
+    (out / 'log.txt').write_text('\n'.join(LOG), encoding='utf-8')
 
 
 if __name__ == '__main__':

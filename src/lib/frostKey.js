@@ -2,8 +2,8 @@
    and its snow overlay, and the Location page's snow card.
 
    The risk levels are the engine's own (tools/tcm-frost/frost/config.py RISK_RULES): each is the
-   chance, across every forecast blended, of so much snow falling in 24 hours. Any one rule is
-   enough. The amount bands are the overlay's outlines of the snow expected to fall. */
+   chance, across every forecast blended, of so much new snow settling in 24 hours. Any one rule is
+   enough. The amount bands are the overlay's outlines of the new snow expected. */
 
 export const SNOW_RISK_LEVELS = [
   { level: 1, name: 'Low', short: 'Low', colour: '#a5d8ff', rule: 'a 25% chance of a dusting (0.2 cm)' },
@@ -21,6 +21,9 @@ export const SNOW_AMOUNT_LEVELS = [
   { cm: 10, name: '10 cm', colour: '#be4bdb' },
   { cm: 20, name: '20 cm', colour: '#f783ac' },
 ];
+
+/** "a 30%", "an 85%", "an 8%", "an 11%": a chance as it is said in a sentence. */
+export const aChance = (said) => `${/^(8|8\d|11|18)(\.\d+)?%/.test(said) ? 'an' : 'a'} ${said}`;
 
 /** "a dusting", "0.6 cm", "4 cm", "12 cm" */
 export const cmText = (cm) => (cm == null ? '—' : cm < 0.2 ? 'none' : cm < 0.5 ? 'a dusting' : cm < 2 ? `${cm.toFixed(1).replace(/\.0$/, '')} cm` : `${Math.round(cm)} cm`);

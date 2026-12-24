@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.011 | 2026-12-24 | Patch | — | Snow and wind graphics for the part of Europe the event is in; map colours match the key | Europe and winter storms |
+| 1.12.012 | 2026-12-24 | Patch | — | MWUK FROST 2: a new snow model for the UK and Europe, with what settles, melts and is usual fitted to measurements | Europe and winter storms |
+| 1.12.011 | 2026-12-24 | Patch | 3f5731e | Snow and wind graphics for the part of Europe the event is in; map colours match the key | Europe and winter storms |
 | 1.12.010 | 2026-12-24 | Patch | 896b51a | The hand-made thunderstorm graphic can show a part of Europe, fitted to the event | Europe and winter storms |
 | 1.12.009 | 2026-12-24 | Patch | 1584573 | Automatic thunderstorm outlooks for Europe, framed on the part of it where the storms are | Europe and winter storms |
 | 1.12.008 | 2026-12-24 | Patch | 7402bc6 | Automatic thunderstorm outlooks are drawn in the hand-made graphic, with the storm map's own risk levels in broad, rounded areas | Europe and winter storms |

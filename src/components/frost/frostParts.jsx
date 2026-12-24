@@ -5,9 +5,9 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Loader2, X } from 'lucide-react';
-import { SNOW_RISK_LEVELS, snowRiskLevel, cmText } from '@/lib/frostKey';
+import { aChance, SNOW_RISK_LEVELS, snowRiskLevel, cmText } from '@/lib/frostKey';
 import { runWhen } from '@/lib/runWords';
-import { clock, dateShort, dayLetter, dayName, londonDay, onDay, pct } from './frostModel';
+import { clock, dateShort, dayLetter, dayName, londonDay, onDay, pct, settles } from './frostModel';
 import './frost.css';
 
 /* the chance of snow each period (coloured by its risk), through a spot's ten days */
@@ -45,7 +45,7 @@ export function PointBody({ pick, point: { data: point, loading, error } }) {
   if (!point) return <p className="fr-note">MWUK FROST covers the land of the UK and Ireland: pick a spot on land.</p>;
   return (
     <>
-      <p className="fr-lead">{wlv ? `A ${wlv.name.toLowerCase()} risk of snow ${onDay(worst.date, today)}: a ${pct(worst.p1)} chance of 1 cm or more${worst.cm >= 0.2 ? `, ${cmText(worst.cm)} expected` : ''}.`
+      <p className="fr-lead">{wlv ? `A ${wlv.name.toLowerCase()} risk of snow ${onDay(worst.date, today)}: ${aChance(pct(worst.p1))} chance of 1 cm or more${worst.cm >= 0.2 ? `, ${cmText(worst.cm)} expected` : ''}.`
         : days.some((d) => d.p0 >= 5) ? 'Little chance of snow in the next ten days.' : 'No snow expected in the next ten days.'}</p>
       <p className="fr-cap">The chance of snow falling, through the ten days</p>
       <Bars point={point} />
@@ -61,7 +61,7 @@ export function PointBody({ pick, point: { data: point, loading, error } }) {
           );
         })}
       </div>
-      <p className="fr-note">Each day is 00:00 to 24:00. The amounts are fresh snow falling, not the depth lying.</p>
+      <p className="fr-note">{`Each day is 00:00 to 24:00. ${settles(point) ? 'The amounts are new snow that settles, after what melts on warm or wet ground.' : 'The amounts are fresh snow falling, not the depth lying.'}`}</p>
       <Link className="fr-go" to={`/LocationWeather?lat=${pick.lat.toFixed(4)}&lon=${pick.lon.toFixed(4)}${pick.name ? `&name=${encodeURIComponent(pick.name)}` : ''}`}>The full forecast for here <ChevronRight size={16} /></Link>
     </>
   );
@@ -114,6 +114,7 @@ export function PlacesList({ rows, onPick }) {
 
 /* how the model works, and what each level means */
 export function HowBody({ run }) {
+  const settling = !run || settles(run);
   return (
     <div className="fr-how">
       <h3>What the risk levels mean</h3>
@@ -125,6 +126,20 @@ export function HowBody({ run }) {
           </div>
         ))}
       </div>
+      {settling ? (
+        <>
+          <h3>The forecasts</h3>
+          <p>{`The Met Office UKV (2 km, its last four runs) and Global, the German weather service’s ICON-D2 and ICON-EU, ECMWF’s IFS and AIFS, and NOAA’s GFS, with the ECMWF IFS (50 members), ECMWF AIFS (50), ICON-EU (40) and NOAA GEFS (30) ensembles: ${run ? `${run.members} forecasts in this run` : 'about 180 forecasts a run'}, all public open data. Where a run stops short of ten days, the same model’s last longer one carries it on.`}</p>
+          <h3>Rain or snow</h3>
+          <p>Each forecast is brought down to every 2 km of the UK and Ireland, at the real height of the ground. Rules fitted to what 1,100 European airports reported then say how likely rain, sleet and snow are, model by model: near freezing some make too much snow, others too little.</p>
+          <h3>What settles</h3>
+          <p>The amounts are new snow that settles. How deep it lies, how it packs down, and how it melts in mild air, sun, rain or on warm ground were fitted to 110,000 days of snow depth at weather stations.</p>
+          <h3>Blended</h3>
+          <p>The UKV and ICON-D2 lead the first two days, the ensembles carry the spread later. Near freezing a forecast counts partly as rain and partly as snow, as often as its rule has come true. The chance of snow is the share of forecasts with at least 0.2 cm; the amount is their probability-matched mean (the pattern of the average, the amounts of the forecasts themselves); the risk comes from the chances of 24-hour totals.</p>
+          <h3>Honestly</h3>
+          <p>The rules were tested on days and winters they had not seen. A smaller version of the whole model, without the German forecasts, was then run for three past days of this winter, and its chances for the next two days were compared with what 895 airports in Europe reported. They came true about as often as they said: of the chances near 20%, 20% came true; of those near 40%, 45%; near 60%, 62%; near 80%, 76%. Brief flurries are seen more often than that, because the chance stands for at least 0.2 cm. Drifting is not in the amounts.</p>
+        </>
+      ) : (<>
       <h3>The forecasts</h3>
       <p>The Met Office UKV (2 km) and Global, ECMWF’s IFS and AIFS, and NOAA’s GFS, with the ECMWF IFS (50 members), ECMWF AIFS (50) and NOAA GEFS (30) ensembles: {run ? `${run.members} forecasts in this run` : 'about 136 forecasts a run'}, all public open data. Where a model’s 06Z or 18Z run stops short of ten days, its longer run carries it on.</p>
       <h3>Down to 2 km</h3>
@@ -133,6 +148,7 @@ export function HowBody({ run }) {
       <p>The UKV leads the first day or two, the ensembles carry the spread later. The chance of snow is the share of forecasts with at least 0.2 cm; the amount is their probability-matched mean (the pattern of the average, the amounts of the forecasts themselves); the risk comes from the chances of 24-hour totals.</p>
       <h3>Honestly</h3>
       <p>MWUK FROST is new and not yet checked against snow that fell: its chances are the forecasts’ own. Amounts are fresh snow falling, not the depth lying, which melting and drifting change.</p>
+      </>)}
       <p className="fr-note">The same runs are on <Link to="/ModelData">Model Data</Link> (pick MWUK FROST, or lay its snow over any model with the Snow overlay) and in each place’s <Link to="/LocationWeather">Location Weather</Link>.</p>
     </div>
   );

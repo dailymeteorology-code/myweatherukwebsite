@@ -187,7 +187,7 @@ export function mountStatus(app, {
     {
       const runs = frostRuns ? await safe(() => frostRuns(), null) : null;
       const newest = Date.parse(runs?.[0]?.run) || (cat.ok ? newestOf(model('frost')) : NaN);
-      const j = runs === null && !cat.ok ? unreachable('MWUK FROST') : runState(now, newest, nx.frost, { okH: 16, badH: 34 });
+      const j = runs === null && !cat.ok ? unreachable('MWUK FROST') : runState(now, newest, nx.frost, { okH: 18, badH: 34 });
       mwuk.push({ id: 'frost', name: 'MWUK FROST', blurb: 'Our snow model: the chance, risk and amount of snow for ten days', ...j, at: iso(newest), atLabel: 'Newest run', next: j.state === OK ? nx.frost?.due || null : null });
     }
     {

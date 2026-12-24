@@ -1,7 +1,7 @@
 /* ════════════════════════════════════════════════════════════════════════════
    MWUK FROST — MyWeatherUK's own snow model, as a view of the TCM & MWUK page.
    ────────────────────────────────────────────────────────────────────────────
-   Every six hours the model blends every forecast of eight models and their
+   Every six hours the model blends every forecast of eleven models and
    ensembles, each brought down to 2 km over the UK and Ireland's hills
    (tools/tcm-frost), into the chance of snow, a four-level snow risk and the
    snow expected, ten days ahead. The site keeps the last 48 hours of runs
@@ -29,7 +29,7 @@ import {
 import { PastRun, RunButton } from '@/components/tcm/runList';
 import { LAYERS, cellAt, frostField, frostReady, highestIn, keyOf, loadTerrain, valueAt } from '@/components/frost/frostMap';
 import { showOn } from '@/components/tcm/outlookLayer';
-import { clock, dateShort, dayLabel, dayLong, dayShort, hourText, nextRunAt, outlookLine, runDays, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
+import { clock, dateShort, dayLabel, dayLong, dayShort, hourText, nextRunAt, outlookLine, runDays, settles, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
 import { HowBody, PlacesList, PointBody, SourcesList, pickSub, pickTitle } from '@/components/frost/frostParts';
 
 const NONE = '#94a3b8';
@@ -167,8 +167,8 @@ export default function TCMFrost() {
       <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
         {run && !onLatest && <PastRun at={Date.parse(run.run)} onLatest={() => pickRun(null)} />}
         <HeadlineCard icon={Snowflake} colour={lv ? INK[lv.level] : NONE} eyebrow={`UK & IRELAND · MWUK FROST · ${day ? dayLabel(day.date).toUpperCase() : '—'}`}
-          title={!pk ? (error && !run ? 'MWUK FROST could not be loaded' : 'Reading the run…') : lv ? `${lv.name} snow risk${pk.high ? ' on high ground' : ''}` : 'No snow risk'}
-          text={run ? <><b>{runLine(run.run, onLatest)}</b> · {run.members} forecasts from eight models and their ensembles, blended at 2 km{line && <><br />{line}</>}</> : error || 'Waiting for the first published run.'}
+          title={!pk ? (error && !run ? 'MWUK FROST could not be loaded' : 'Reading the run…') : lv ? `${lv.name} snow risk${pk.high ? ' on high ground' : ''}` : pk.spot ? 'No wider snow risk' : 'No snow risk'}
+          text={run ? <><b>{runLine(run.run, onLatest)}</b> · {`${run.members} forecasts from ${settles(run) ? 'eleven models and ensembles' : 'eight models and their ensembles'}, blended at 2 km`}{line && <><br />{line}</>}</> : error || 'Waiting for the first published run.'}
           chip={wordOf(pk?.risk)} value={cm == null ? '—' : cm < 0.1 ? '0' : cm < 2 ? cm.toFixed(1) : Math.round(cm)} unit={cm == null ? '' : ' cm'} valueLabel="MOST SNOW ANYWHERE · DAY" />
 
         <Columns
@@ -242,7 +242,9 @@ export default function TCMFrost() {
                   )}
                   <div style={{ ...card, padding: 12, fontSize: '0.72rem', color: T.mid, lineHeight: 1.6, display: 'flex', gap: 8 }}>
                     <Info style={{ width: 15, height: 15, flexShrink: 0, color: T.sky }} />
-                    <span>The amounts are <b>fresh snow falling</b>, not the depth lying. The chances are the share of the forecasts blended, <b>not yet checked</b> against snow that fell. What each risk level means is under Sources & method.</span>
+                    <span>{settles(run)
+                      ? 'The amounts are new snow that settles, after what melts on warm or wet ground. The chances were compared with airport reports on three days of this winter and came true about as often as they said. What each risk level means is under Sources & method.'
+                      : <>The amounts are <b>fresh snow falling</b>, not the depth lying. The chances are the share of the forecasts blended, <b>not yet checked</b> against snow that fell. What each risk level means is under Sources & method.</>}</span>
                   </div>
                 </>
               )}
@@ -266,7 +268,7 @@ export default function TCMFrost() {
                 <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
                   <h3 style={{ margin: '0 0 6px', color: T.text, fontWeight: 800 }}>Run status</h3>
                   <div style={{ color: T.text, fontSize: '0.9rem', fontWeight: 800 }}>{runLine(run.run, onLatest)}</div>
-                  <div>Finished at {runWhen(run.created)} · {run.members} forecasts · {run.leads.length} times, to ten days ahead · {String(run.engine || '').replace('tcm-frost-', 'MWUK FROST ')}</div>
+                  <div>Finished at {runWhen(run.created)} · {run.members} forecasts · {run.leads.length} times, to ten days ahead · {String(run.engine || '').replace(/^(tcm|mwuk)-frost-/, 'MWUK FROST ')}</div>
                   {(run.sources || []).some((s) => s.problems) && <div>With gaps: {run.sources.filter((s) => s.problems).map((s) => s.label).join(', ')}</div>}
                   <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}`, fontSize: '0.72rem', color: T.faint }}>
                     {nextRun > Date.now() ? `Next run due about ${runWhen(nextRun)}, UK time` : 'The next run is being made'}

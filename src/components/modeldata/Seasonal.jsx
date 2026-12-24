@@ -14,6 +14,7 @@ import React, { useMemo, useState } from 'react';
 import { Thermometer, CloudRain, Wind, MapPin, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from 'lucide-react';
 import { ChartHead, Explainer, Choice } from '@/components/modeldata/longrange/LrInfo';
 import LrDownload from '@/components/modeldata/longrange/LrDownload';
+import { aChance } from '@/lib/frostKey';
 import { MapCanvas, HtmlKey } from '@/components/modeldata/longrange/MapViews';
 import { MONTHS, MON3, ymName, ymShort, sampler, drawMap, drawKey, loadOutlines, PAL, issuedText, sign } from '@/components/modeldata/longrange/lrCommon';
 
@@ -108,7 +109,7 @@ function message(ch, whenWord, periodNoun, winter) {
     const p = T.side === 'hi' ? T.c.hi : T.c.lo;
     const word = T.side === 'hi' ? V.hiWord : V.loWord;
     title = p > T.c.mid ? `${cap(word)} than normal is the most likely outcome` : `${cap(word)} than normal is favoured`;
-    sub = `${T.side === 'hi' ? V.hi : V.lo}: a ${p}% chance, ${(p / 20).toFixed(1)}× the normal 20%.`;
+    sub = `${T.side === 'hi' ? V.hi : V.lo}: ${aChance(`${p}%`)} chance, ${(p / 20).toFixed(1)}× the normal 20%.`;
   }
   const phrase = (l) => {
     const V = VARS[l.k];

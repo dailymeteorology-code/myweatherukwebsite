@@ -1,15 +1,15 @@
 /* The snow risk at the place for the next ten days, from MyWeatherUK's own snow model, MWUK FROST
-   (server/tcmFrost.js): every forecast of eight models and their ensembles brought down to 2 km and
+   (server/tcmFrost.js): every forecast of eleven models and ensembles brought down to 2 km and
    blended, run every six hours.
 
    A bar for each period (three hours for five days, then six), as tall as the chance of snow
    falling in it and coloured by the snow risk of the 24 hours to its end; then each day: its risk,
-   the snow expected and the chance of a centimetre or more. Amounts are fresh snow falling, not
-   the depth lying. Out of the snow season, with no snow anywhere in sight, the card stays away. */
+   the snow expected and the chance of a centimetre or more. Amounts are the new snow that settles
+   in the day. Out of the snow season, with no snow anywhere in sight, the card stays away. */
 import React, { useRef, useState } from 'react';
 import { Snowflake } from 'lucide-react';
 import { hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
-import { SNOW_RISK_LEVELS, snowRiskLevel, cmText } from '@/lib/frostKey';
+import { SNOW_RISK_LEVELS, aChance, snowRiskLevel, cmText } from '@/lib/frostKey';
 
 const H = 3600e3;
 const runHour = (iso) => (iso ? `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z` : '');
@@ -37,7 +37,7 @@ function headline(days, today) {
   if (worst.risk >= 1) {
     const lv = snowRiskLevel(worst.risk);
     const others = days.filter((d) => d.risk >= 1 && d !== worst).length;
-    const amount = worst.p1 >= 10 ? `a ${pct(worst.p1)} chance of 1 cm or more` : `a ${pct(worst.p0)} chance of a dusting`;
+    const amount = worst.p1 >= 10 ? `${aChance(pct(worst.p1))} chance of 1 cm or more` : `${aChance(pct(worst.p0))} chance of a dusting`;
     const big = worst.p5 >= 10 ? `, ${pct(worst.p5)} of 5 cm` : '';
     const expect = worst.cm >= 0.2 ? ` (${cmText(worst.cm)} expected)` : '';
     return `A ${lv.name.toLowerCase()} risk of snow ${onDay(worst.date, today)}: ${amount}${big}${expect}.${others ? ` ${others === 1 ? 'One other day has' : `${others} other days have`} a risk too.` : ''}`;

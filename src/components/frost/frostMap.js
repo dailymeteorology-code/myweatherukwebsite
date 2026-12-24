@@ -33,10 +33,10 @@ export const LAYERS = {
     key: CHANCE.filter((_, i) => i % 2 === 0 || i === CHANCE.length - 1).map(([v]) => [v, `${v}%`]), day: 'the highest chance in any one part of the day', what: 'the chance of snow falling in the hours to this time' },
   day: { label: 'Snow in 24 hours', v: 'snow_24h', dark: CM, light: CM_LIGHT, top: 50,
     text: (v) => (v < 0.2 ? 'No snow' : `${cmText(v)} of snow`), short: cmText,
-    key: CM.map(([v]) => [v, `${v}`]), unit: 'cm', day: 'the snow expected to fall in the day', what: 'the snow expected to fall in the 24 hours to this time' },
+    key: CM.map(([v]) => [v, `${v}`]), unit: 'cm', day: 'the new snow expected in the day', what: 'the new snow expected in the 24 hours to this time' },
   total: { label: 'Total snow', v: 'snow_expected', dark: CM, light: CM_LIGHT, top: 50,
     text: (v) => (v < 0.2 ? 'No snow' : `${cmText(v)} of snow`), short: cmText,
-    key: CM.map(([v]) => [v, `${v}`]), unit: 'cm', day: 'the snow expected to fall from the start of the run to the end of the day', what: 'the snow expected to fall from the start of the run to this time' },
+    key: CM.map(([v]) => [v, `${v}`]), unit: 'cm', day: 'the new snow expected from the start of the run to the end of the day', what: 'the new snow expected from the start of the run to this time' },
 };
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const stepOf = (stops, v) => { let k = -1; while (k + 1 < stops.length && v >= stops[k + 1][0]) k++; return k; };
@@ -112,13 +112,21 @@ export function highestIn(f) {
   const [lon, lat] = P_UK.fromGrid((at % NX) + 0.5, Math.floor(at / NX) + 0.5);
   return { v: f.table[best], lat, lon };
 }
-/** Is the highest value of a field found (nearly) only on high ground, 500 m up or more? */
-export function highOnly(f, t) {
-  let best = -1, n = 0, high = 0;
-  for (let i = 0; i < f.q.length; i++) if (f.q[i] !== 255 && f.q[i] > best) best = f.q[i];
-  if (best <= 0) return false;
-  for (let i = 0; i < f.q.length; i++) if (f.q[i] === best) { n += 1; if (t.h[i] >= 500) high += 1; }
-  return high >= 0.9 * n;
+/** What a day's risk map comes to: { risk, spot, high }. `risk`: the highest level at least 500 km2 of ground has, which names the day as it
+    does on the storm map (one hill does not name a day); `spot`: the highest anywhere; `high`: is it found (nearly) only 500 m up or more?
+    f: the day's risk; t: the ground's heights, or null. */
+const NAMES_KM2 = 500;
+export function riskOver(f, t) {
+  const n = new Array(5).fill(0), up = new Array(5).fill(0), level = Array.from(f.table, (v) => (v >= 0.5 ? Math.min(4, Math.round(v)) : 0));
+  for (let i = 0; i < f.q.length; i++) {
+    const lv = level[f.q[i]], high = lv > 0 && !!t && t.h[i] >= 500;
+    for (let q = lv; q >= 1; q--) { n[q] += 1; if (high) up[q] += 1; }
+  }
+  let spot = 4, risk = 4;
+  while (spot && !n[spot]) spot -= 1;
+  while (risk && n[risk] * 4 < NAMES_KM2) risk -= 1;
+  const q = risk || spot;
+  return { risk, spot, high: q > 0 && !!t && up[q] >= 0.9 * n[q] };
 }
 /** The cell at a place: its index into the grid, or -1. */
 export function cellAt(lat, lon) {

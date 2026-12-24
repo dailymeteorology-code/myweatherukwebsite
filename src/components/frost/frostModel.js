@@ -2,7 +2,7 @@
    (components/tcm/TCMScreen.jsx). The maps are frostMap.js. */
 import { useEffect, useState } from 'react';
 import { snowRiskLevel } from '@/lib/frostKey';
-import { fetchRuns, frostFrame, highOnly, highestIn, loadTerrain } from './frostMap';
+import { fetchRuns, frostFrame, highestIn, loadTerrain, riskOver } from './frostMap';
 
 const H = 3600e3, TZ = 'Europe/London';
 export const londonDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
@@ -32,6 +32,8 @@ export function onDay(day, today = londonDay(Date.now())) {
 }
 export const pct = (p) => (p == null ? '—' : p < 1 ? '<1%' : `${Math.round(p)}%`);
 export const validOf = (run, lead) => Date.parse(run.run) + lead * H;
+/** Whether a run's amounts are what settles: MWUK FROST 2. Those of the first model were what falls. */
+export const settles = (run) => !/^tcm-/.test(run?.engine || '');
 /** A time on show within its day: midnight at the day's end is that day's 24:00. */
 export const hourText = (run, lead, day) => { const t = validOf(run, lead), c = clock(t); return c === '00:00' && londonDay(t) !== day.date ? '24:00' : c; };
 
@@ -79,8 +81,8 @@ export function useFrostRuns(on = true) {
 }
 const keyOfRun = (run) => (run ? `${run.tag}|${run.created}` : '');
 
-/** Each day's highest risk and most snow anywhere, and whether that risk is only on high ground: { [date]: { risk, cm,
-    high } }, filled in as the days are read, three at a time. */
+/** Each day's risk (the level that names it, the highest anywhere, and whether it is only on high ground: riskOver) and the most snow anywhere:
+    { [date]: { risk, spot, high, cm } }, filled in as the days are read, three at a time. */
 export function useFrostPeaks(run, days) {
   const [peaks, setPeaks] = useState({});
   useEffect(() => {
@@ -93,7 +95,7 @@ export function useFrostPeaks(run, days) {
         const day = d;
         try {
           const [r, a, t] = await Promise.all([frostFrame(run.tag, 'snow_risk', day.end), frostFrame(run.tag, 'snow_24h', day.end), loadTerrain().catch(() => null)]);
-          if (live) setPeaks((p) => ({ ...p, [day.date]: { risk: Math.round(highestIn(r).v), cm: highestIn(a).v, high: !!t && highOnly(r, t) } }));
+          if (live) setPeaks((p) => ({ ...p, [day.date]: { ...riskOver(r, t), cm: highestIn(a).v } }));
         } catch { /* a day still to come in a run being mirrored */ }
       }
     };
@@ -103,11 +105,11 @@ export function useFrostPeaks(run, days) {
   return peaks;
 }
 
-/** The ten days in a line: the highest risk anywhere in them and when, once they are all read. */
+/** The ten days in a line: the highest of their risks and when, once they are all read. */
 export function outlookLine(days, peaks) {
   if (!days.length || days.some((d) => !peaks[d.date])) return null;
   const risk = (d) => peaks[d.date].risk, top = days.reduce((a, d) => (risk(d) > risk(a) ? d : a)), lv = snowRiskLevel(risk(top));
-  if (!lv) return `No snow risk anywhere in the next ${days.length} days.`;
+  if (!lv) return days.some((d) => peaks[d.date].spot) ? `No wider snow risk in the next ${days.length} days.` : `No snow risk anywhere in the next ${days.length} days.`;
   const n = days.filter((d) => risk(d) >= 1).length;
   return `Highest in the next ${days.length} days: ${lv.name.toLowerCase()}${peaks[top.date].high ? ' on high ground' : ''}, ${onDay(top.date)}. ${n === 1 ? 'It is the only day with a risk.' : n === days.length ? 'Every day has a risk somewhere.' : `${n} of the days have a risk somewhere.`}`;
 }
