@@ -50,6 +50,7 @@ import { anyTime, isChance, isHourly, meansDay, reachOf, threeHours } from '@/li
 import { frameNear, heldField, idAt, listRuns, newerRun, novaFetch, olderRuns, openRun, readField, sameRun, timeOf } from '@/lib/novaRuns';
 import { chancesOf, hasField, novaField, readAhead, withRisk } from '@/lib/tcmApp';
 import { laidIn, shownOf, twinOf } from '@/lib/novaAround';
+import { AGAIN, LOST } from '@/lib/reach';
 import {
   CloudLightning, Zap, CloudRain, Wind, Tornado, Snowflake, AlertTriangle,
   Layers, Clock, Database, Activity, Map as MapIcon, Info, RefreshCw, TrendingUp,
@@ -287,17 +288,20 @@ function useRuns(product) {
   const [got, setGot] = useState({}), now = useRef(got);
   now.current = got;
   const load = useCallback(async () => {
-    const list = listRuns(product).catch(() => null), have = now.current[product]?.latest;
+    let lost = false;
+    const list = listRuns(product).catch((e) => { lost = !!e.lost; return null; }), have = now.current[product]?.latest;
     const newest = newerRun(product, have, list).then((m) => m && withRisk(m)).catch(() => null);
     const [runs, latest, status] = await Promise.all([list, newest, novaFetch(`/api/nova/${product}/status`).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
     setGot((g) => {
       const was = g[product] || {};
-      return { ...g, [product]: { runs: runs || was.runs, latest: latest && !sameRun(latest, was.latest) ? latest : was.latest, status: status || was.status, read: true } };
+      return { ...g, [product]: { runs: runs || was.runs, latest: latest && !sameRun(latest, was.latest) ? latest : was.latest, status: status || was.status, read: true, lost } };
     });
   }, [product]);
   useEffect(() => { load(); const t = setInterval(load, 120000); return () => clearInterval(t); }, [load]);
-  const { runs = NO_RUNS, latest = null, status = null, read = false } = got[product] || {};
-  return { runs, latest, status, read, reload: load };
+  const mine = got[product], { runs = NO_RUNS, latest = null, status = null, read = false, lost = false } = mine || {};
+  /* the connection is gone: asked again soon, until it is back */
+  useEffect(() => { if (!mine?.lost) return undefined; const t = setTimeout(load, AGAIN); return () => clearTimeout(t); }, [mine, load]);
+  return { runs, latest, status, read, lost, reload: load };
 }
 /* A run that is not the latest, by the time it was made for (ms; null: none wanted): { id, run }, { id, error }, or { id } while it is
    read. id: its name among the full runs, which names the time for any of them. */
@@ -341,7 +345,7 @@ function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer,
   const drawn = hyper?.drawn && !combining ? hyper.drawn : null;           // which of Hyper-Short's own layers is on show
   hy.current = hyper;
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState(null);
+  const [err, setErr] = useState(null), [tries, setTries] = useState(0);
   const [got, setGot] = useState(null);                                    // the field read, and which layer it is
   const [el, map] = useAreaMap((m) => m.on('click', (e) => hy.current?.onPick({ lat: e.latlng.lat, lon: e.latlng.lng })).on('mousemove', (e) => {
     if (hy.current?.drawn && !dataRef.current) {
@@ -392,10 +396,10 @@ function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer,
       if (!day) { const f = manifest.frames, i = f.findIndex((x) => x.lead_min === lead); readAhead(manifest, layerKey, [1, 2, 3, 4, 5, 6, -1].map((k) => f[(i + k + f.length) % f.length].lead_min), () => alive);
         if (there) readAhead(beyond, layerKey, [1, 2, 3, 4, -1].map((k) => twinOf(beyond, manifest, layerKey, { lead: f[(i + k + f.length) % f.length].lead_min })?.lead).filter((x) => x != null), () => alive); }
       if (layer.risk) later = setTimeout(() => chancesOf(manifest, when).then((x) => { mine.chances = x; }).catch(() => { /* the level alone */ }), 300);
-    }).catch((e) => { if (alive) { setErr(String(e.message || e)); dataRef.current = null; setGot(null); } })
+    }).catch((e) => { if (alive) { setErr(e.lost ? LOST : 'missing'); dataRef.current = null; setGot(null); if (e.lost) later = setTimeout(() => setTries((n) => n + 1), AGAIN); } })
       .finally(() => { if (alive) { clearTimeout(slow); setBusy(false); } });
     return () => { alive = false; clearTimeout(slow); clearTimeout(later); };
-  }, [product, manifest, lead, layerKey, layer, day, combining, leadH, drawn, beyond]);
+  }, [product, manifest, lead, layerKey, layer, day, combining, leadH, drawn, beyond, tries]);
   /* what lies on the map: the field read, or the hours put together; Hyper-Short draws its own (above) */
   useEffect(() => {
     if (drawn) { dataRef.current = null; setGot(null); showOn(overlay, map.current, null); return; }
@@ -409,7 +413,7 @@ function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer,
       {(busyText || busy || (drawn && live.busy)) && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fff', T.mid) }}>{busyText || 'Loading field…'}</div>}
       {drawn && !live.map && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>This browser cannot draw this map (WebGL is off)</div>}
       {drawn && live.map && live.error && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>This map could not be loaded</div>}
-      {err && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>Not in this run: {layer.label}</div>}
+      {err && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>{err === LOST ? LOST : <>Not in this run: {layer.label}</>}</div>}
     </div>
   );
 }
@@ -440,7 +444,7 @@ function NovaModel({ asked }) {
   const lastMain = useRef('uk');                        // the Main Run goes back to the area it was last on
   if (view !== 'hyper') lastMain.current = view;
   const isHyper = product === 'hyper', kind = isHyper ? 'hyper' : 'storm';
-  const { runs, latest, status, read, reload } = useRuns(product);
+  const { runs, latest, status, read, lost, reload } = useRuns(product);
   /* the run picked, as the time it was made for, so that the other area shows its run of the same time; none: the latest is
      followed. The Main Run's and Hyper-Short's each stay picked while the other is looked at. */
   const [picked, setPicked] = useState({});
@@ -564,6 +568,8 @@ function NovaModel({ asked }) {
   const strikes = useStormStrikes({ on: showLightning && tab === 'map', span: strikeSpan, map: mapTime, region: region.strikes });
   const strikeText = strikeWords(strikes, strikeSpan);
   const P = PRODUCTS[product];
+  /* nothing is said about the risk before a run has been read */
+  const loading = !manifest && (!read || !!old), noRun = lost ? 'TCM NOVA is not answering' : view === 'uk' || isHyper ? `No published ${P.label} run yet` : `The first run for ${region.name} is on its way`;
   /* the run on show is the newest one published */
   const onLatest = !!manifest && manifest.run_id === latest?.run_id;
   const dayCards = days.map((d) => ({ ...d, ...levelWords(d.level), on: combine ? win.some((x) => x.day === d.key) : d.key === curDay }));
@@ -625,7 +631,7 @@ function NovaModel({ asked }) {
 
   return (
     <div style={{ minHeight: '100vh', background: T.bg, color: T.text, fontFamily: 'inherit' }}>
-      <HeaderBar icon={CloudLightning} title="TCM NOVA" status={runWord(manifest)} good={manifest?.status === 'published'} sub="MYWEATHERUK · THUNDERSTORM MODEL">
+      <HeaderBar icon={CloudLightning} title="TCM NOVA" status={loading || (!manifest && lost) ? 'LOADING' : runWord(manifest)} good={manifest?.status === 'published'} sub="MYWEATHERUK · THUNDERSTORM MODEL">
         {/* product selector */}
         <div role="tablist" aria-label="Forecast product" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
           {[lastMain.current, 'hyper'].map((k) => (
@@ -647,10 +653,10 @@ function NovaModel({ asked }) {
       <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
         {old && !old.error && <PastRun at={pickedAt} onLatest={() => pickRun(null)} />}
         {old?.error && manifest && <PastRun at={pickedAt} onLatest={() => pickRun(null)} missing={region.name} />}
-        <HeadlineCard icon={CloudLightning} colour={headline.ink} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()} · ${frame ? dayName(frame.valid).toUpperCase() : '—'}`}
-          title={headline.title}
-          text={manifest ? <><b>{runLine(manifest.init_utc, onLatest)}</b> · {P.blurb}</> : 'Waiting for the first published run of this product.'}
-          chip={headline.word} value={inPct(dayMax).slice(0, -1)} unit="%" valueLabel={before ? 'HIGHEST CHANCE AT ONE TIME · DAY' : 'HIGHEST CHANCE OF LIGHTNING · DAY'} />
+        <HeadlineCard icon={CloudLightning} colour={headline.ink} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()}${frame ? ` · ${dayName(frame.valid).toUpperCase()}` : ''}`}
+          title={manifest ? headline.title : loading ? 'Loading the run…' : noRun}
+          text={manifest ? <><b>{runLine(manifest.init_utc, onLatest)}</b> · {P.blurb}</> : loading ? P.blurb : lost ? LOST : 'Waiting for the first published run of this product.'}
+          chip={manifest ? headline.word : '…'} value={manifest ? inPct(dayMax).slice(0, -1) : '—'} unit={manifest ? '%' : ''} valueLabel={before ? 'HIGHEST CHANCE AT ONE TIME · DAY' : 'HIGHEST CHANCE OF LIGHTNING · DAY'} />
 
         <Columns
           left={(
@@ -676,9 +682,9 @@ function NovaModel({ asked }) {
 
             {!manifest && (
               <div style={{ ...card, padding: 28, textAlign: 'center', color: T.mid }}>
-                {read && !old ? <Database style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} /> : <Loader2 className="animate-spin" style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} />}
-                <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{!read || old ? 'Loading the run…' : product === 'europe' ? `The first run for ${region.name} is on its way` : `No published ${P.label} run yet`}</div>
-                {read && !old && (
+                {!loading && !lost ? <Database style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} /> : <Loader2 className="animate-spin" style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} />}
+                <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{loading ? 'Loading the run…' : noRun}</div>
+                {!loading && !lost && (
                   <div style={{ fontSize: '0.78rem', marginTop: 4 }}>
                     {status?.state ? `Current job: ${status.state}. ` : ''}<NextRun status={status} />
                   </div>
@@ -1172,7 +1178,7 @@ function LearningPanel() {
   const [day, setDay] = useState(null);
   const [rep, setRep] = useState(null);
   const [err, setErr] = useState(null);
-  useEffect(() => { novaFetch('/api/nova/learning/days').then((r) => r.json()).then((d) => { setDays(d.days || []); setDay((d.days || [])[0] || null); }); }, []);
+  useEffect(() => { novaFetch('/api/nova/learning/days').then((r) => r.json()).then((d) => { setDays(d.days || []); setDay((d.days || [])[0] || null); }).catch((e) => setErr(String(e))); }, []);
   useEffect(() => {
     if (!day) return;
     setErr(null); setRep(null);

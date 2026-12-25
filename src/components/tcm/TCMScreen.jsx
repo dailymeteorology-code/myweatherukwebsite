@@ -49,6 +49,7 @@ import { RunList } from '@/components/tcm/runList';
 import { KeyWords, about } from '@/components/tcm/riskWords';
 import { labelled, levelOfTime } from '@/components/tcm/hourRow';
 import { idAt, listRuns, olderRuns, runKey, timeOf } from '@/lib/novaRuns';
+import { AGAIN } from '@/lib/reach';
 import { isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
 import { V3_HAZARDS, NOVA_HAZARDS, listV3, loadV3, loadNova, newerNova, chancesOf, novaField, novaAt, readAhead } from '@/lib/tcmApp';
 import { STYLES, citiesFrom, peakOf, ready, styleOf } from '@/lib/outlookPaint';
@@ -300,11 +301,16 @@ export default function TCMScreen() {
   }, [engine, round, picked.v3]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (engine !== 'nova' || (novas[product] && round === novas[product].round)) return undefined;
-    let alive = true;
+    let alive = true, again;
     const have = novas[product];
     (have ? newerNova(product, have) : loadNova(product)).then((m) => { if (alive) { setNovas((x) => ({ ...x, [product]: { ...(m || have), round } })); setErr((e) => ({ ...e, nova: null })); } })
-      .catch((e) => { if (alive) setErr((x) => ({ ...x, nova: e.locked ? 'locked' : (e.message || 'TCM NOVA could not be read') })); });
-    return () => { alive = false; };
+      .catch((e) => {
+        if (!alive) return;
+        if (e.lost) again = setTimeout(() => setRound((r) => r + 1), AGAIN);
+        /* with a run on show a lost connection is no news: what was read of it is still there */
+        if (!e.lost || !have) setErr((x) => ({ ...x, nova: e.locked ? 'locked' : (e.message || 'TCM NOVA could not be read') }));
+      });
+    return () => { alive = false; clearTimeout(again); };
   }, [engine, round, product]); // eslint-disable-line react-hooks/exhaustive-deps
   /* an earlier run of TCM NOVA: where the area has none of that time, its latest stays on show */
   useEffect(() => {
@@ -385,14 +391,14 @@ export default function TCMScreen() {
 
   /* the map: read, made ready to be drawn (lib/outlookPaint.js) and kept, so going back to one is instant. `what`: the run and
      the layer, less the time and the style; while another time or style of the same is on its way, the one on show stays */
-  const made = useRef(new Map()), last = useRef(''), scrub = useRef(null);
+  const made = useRef(new Map()), last = useRef(''), scrub = useRef(null), [tries, setTries] = useState(0);
   const what = !day ? null : engine === 'v3' ? (v3 ? `v3|${v3.run}|${v3Hazard}` : null) : engine === 'frost' ? `frost|${snowKey}|${snowLayer}` : nova ? `nova|${areaNow}|${runKey(nova)}|${novaHazard}` : null;
   const whatDrawn = engine === 'frost' ? (isDark ? 'dark' : 'light') : '';
   const picKey = what && `${what}|${day.date}|${leadNow ?? 'day'}|${style}|${whatDrawn}`;
   useEffect(() => {
     if (last.current !== what) { showOn(layer, mapRef.current, null); setShown(null); last.current = what; }        // nothing of another model or map under this one's name
     if (!picKey) return undefined;
-    let alive = true;
+    let alive = true, again;
     const show = (x) => { showOn(layer, mapRef.current, x.field); setShown({ key: picKey, ...x }); };
     const kept = made.current.get(picKey);
     /* the times that may be next: an hour's map is a few kB */
@@ -423,11 +429,14 @@ export default function TCMScreen() {
         show(x); ahead();
         setErr((e) => (e[engine] ? { ...e, [engine]: null } : e));
       } catch (e) {
-        if (alive) setErr((o) => ({ ...o, [engine]: e.message || 'The map could not be drawn' }));
+        if (!alive) return;
+        if (e.lost) again = setTimeout(() => setTries((n) => n + 1), AGAIN);
+        showOn(layer, mapRef.current, null); setShown(null);                               // the time before it does not stay under this one's name
+        setErr((o) => ({ ...o, [engine]: e.message || 'The map could not be drawn' }));
       } finally { if (alive) { clearTimeout(slow); setBusy(false); } }
     })();
-    return () => { alive = false; clearTimeout(slow); };
-  }, [picKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { alive = false; clearTimeout(slow); clearTimeout(again); };
+  }, [picKey, tries]); // eslint-disable-line react-hooks/exhaustive-deps
   const onShow = shown?.key === picKey ? shown : null;
   /* a map with nothing on it says so: it is not one that failed to load */
   const blank = useMemo(() => { if (!onShow || isHyper || (engine === 'frost' && SNOW_LAYERS[snowLayer].smooth)) return null; for (const v of onShow.field.p) if (v >= 1) return null; return leadNow == null ? 'day' : 'time'; }, [onShow, isHyper]); // eslint-disable-line react-hooks/exhaustive-deps

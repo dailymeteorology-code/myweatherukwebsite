@@ -13,6 +13,7 @@ import { OutlookLayer } from '@/components/tcm/outlookLayer';
 import { RADAR_STEPS, SLEET_STEPS, SNOW_STEPS } from '@/lib/rainColours';
 import { cellOf, loadHyper, loadPlace, momentsOf, posOf, rainOf, rateOf, spellOf, timeAt } from '@/lib/hyperRun';
 import { chancesOf, novaField } from '@/lib/tcmApp';
+import { AGAIN } from '@/lib/reach';
 import { ready } from '@/lib/outlookPaint';
 import { lookOfChance } from '@/lib/stormLooks';
 import { riskOf } from '@/lib/stormRisk';
@@ -65,15 +66,20 @@ function wider(raw, g) {
 /** The newest run while `on` (looked for again every three minutes), or the one named. { run, moments, error } */
 export function useHyperRun(on, t0 = null) {
   const [run, setRun] = useState(null);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(null), have = useRef(null);
+  have.current = run;
   useEffect(() => {
     if (!on) return undefined;
-    let alive = true;
+    let alive = true, again;
     const read = () => loadHyper(t0).then((m) => { if (alive) { setRun((r) => (r?.run_id === m.run_id && r?.published_utc === m.published_utc ? r : m)); setError(null); } })
-      .catch((e) => { if (alive) setError(e.locked ? 'locked' : e.message || 'Hyper-Short could not be read'); });
+      .catch((e) => {
+        if (!alive) return;
+        if (e.lost) { clearTimeout(again); again = setTimeout(read, AGAIN); }
+        if (!e.lost || !have.current) setError(e.locked ? 'locked' : e.message || 'Hyper-Short could not be read');      // with a run on show a lost connection is no news
+      });
     read();
     const t = t0 ? null : setInterval(() => { if (document.visibilityState === 'visible') read(); }, 3 * 60e3);
-    return () => { alive = false; clearInterval(t); };
+    return () => { alive = false; clearInterval(t); clearTimeout(again); };
   }, [on, t0]);
   const moments = useMemo(() => momentsOf(run), [run]);
   return { run, moments, error };
@@ -172,7 +178,12 @@ export function useHyperMap({ mapRef, on, run, moments, layer, style, clock, pla
         if (S.current.key === mine) slot.field = ready(...wider(raw, r.grid), lookOfChance(ly), { style: st });
       }) : Promise.reject(new Error('seen by the radar: there is no chance to show'));
       read.then(() => { if (S.current.key === mine) tell({ error: null }); })
-        .catch((e) => { if (S.current.key === mine) { slot.failed = true; if (mo.frame) tell({ error: e.message || 'The map could not be drawn' }); } })
+        .catch((e) => {
+          if (S.current.key !== mine) return;
+          slot.failed = true;
+          if (mo.frame) tell({ error: e.message || 'The map could not be drawn' });
+          if (e.lost) setTimeout(() => { if (S.current.key === mine && s.pics.get(k) === slot) { s.pics.delete(k); pump(); } }, AGAIN);
+        })
         .finally(() => { if (S.current.key === mine) { s.reading -= 1; draw(); pump(); } });
     }
   }, [clock, draw]);

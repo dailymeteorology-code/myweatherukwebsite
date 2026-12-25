@@ -8,10 +8,11 @@
    Since 24 December 2026 a run is made from the newest Main Run every hour, for every half hour of the next twelve and every hour
    after them (tools/tcm-nova/nova/hourly.py). `?hourly` asks for those too, one in place of a full run of the same time. Such a
    manifest names its own store (`store`: mainh, europeh) and reads like any other. */
+import { reach } from './reach.js';
 import { RISK_DTYPE, fromByte } from './stormRisk.js';
 
 const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
-export const novaFetch = (url) => fetch(url, { headers: authHeaders() });
+export const novaFetch = (url) => reach(url, { headers: authHeaders() });
 
 /** The time a run was made for, from its name (main-20261223T0900Z), and a product's run of a time. */
 export const timeOf = (id) => { const t = /-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/.exec(id || ''); return t ? Date.UTC(+t[1], t[2] - 1, +t[3], +t[4], +t[5]) : NaN; };
@@ -44,7 +45,7 @@ export const ofPages = (m) => (m.days?.some((d) => d.whole) ? { ...m, days: m.da
 export async function newestRun(product) {
   const r = await novaFetch(`/api/nova/${product}/latest?hourly`);
   if (r.status === 401 || r.status === 403) { const e = new Error(`${product === 'hyper' ? 'Hyper-Short' : 'TCM NOVA'} is not open yet`); e.locked = true; throw e; }
-  if (!r.ok) throw new Error(product === 'europe' ? 'The first run for Europe is on its way' : `No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
+  if (!r.ok) throw new Error(r.status !== 404 ? 'This run could not be read' : product === 'europe' ? 'The first run for Europe is on its way' : `No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
   return ofPages(await r.json());
 }
 /** A product's newest run, or null when `have`, read before, still is it: a small question before the whole of it is read again.

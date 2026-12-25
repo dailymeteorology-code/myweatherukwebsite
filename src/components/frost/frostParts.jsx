@@ -97,7 +97,7 @@ export function PlacesList({ rows, onPick }) {
                 {dates.map((d) => {
                   const x = ds.find((y) => y.date === d), l = x && snowRiskLevel(x.risk);
                   return <i key={d} style={l ? { background: l.colour } : undefined} className={!l && x?.p0 >= 5 ? 'is-slight' : ''}
-                    title={x ? `${dayName(d, today)}: ${l ? `${l.name} risk, ` : ''}${cmText(x.cm)} expected; 1 cm or more ${pct(x.p1)}` : ''} />;
+                    title={!x ? '' : [dayName(d, today), l && `${l.name} risk`, x.cm != null && (x.cm < 0.2 ? 'No snow expected' : `${cmText(x.cm)} of snow`), `1 cm or more: ${pct(x.p1)}`].filter(Boolean).join(' · ')} />;
                 })}
               </span>
               <ChevronRight size={16} className="fr-chev" aria-hidden="true" />

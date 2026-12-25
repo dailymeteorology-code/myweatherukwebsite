@@ -1,7 +1,8 @@
 /* MWUK FROST's runs, days and places, for its view on the TCM & MWUK page: computers (pages/TCMFrost.jsx) and phones
    (components/tcm/TCMScreen.jsx). The maps are frostMap.js. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { snowRiskLevel } from '@/lib/frostKey';
+import { AGAIN, reach } from '@/lib/reach';
 import { fetchRuns, frostField, highestIn, loadTerrain, riskOver } from './frostMap';
 
 const H = 3600e3, TZ = 'Europe/London';
@@ -75,16 +76,21 @@ export function runDays(run, all = false) {
 /** A region's runs that are kept (the last day or two), newest first, read again every ten minutes while `on`. */
 export function useFrostRuns(on = true, region = 'uk') {
   const [got, setGot] = useState({ region, runs: null });
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(null), have = useRef(null);
   const [round, setRound] = useState(0);
+  have.current = got.region === region ? got.runs : null;
   useEffect(() => {
     if (!on) return undefined;
-    let live = true;
+    let live = true, again;
     setError(null);
-    const get = () => fetchRuns(region).then((runs) => { if (live) { setGot({ region, runs }); setError(null); } }).catch((e) => live && setError(e.message));
+    const get = () => fetchRuns(region).then((runs) => { if (live) { setGot({ region, runs }); setError(null); } }).catch((e) => {
+      if (!live) return;
+      if (e.lost) { clearTimeout(again); again = setTimeout(get, AGAIN); }
+      if (!e.lost || !have.current) setError(e.message);                          // with runs on show a lost connection is no news
+    });
     get();
     const t = setInterval(() => { if (document.visibilityState === 'visible') get(); }, 10 * 60e3);
-    return () => { live = false; clearInterval(t); };
+    return () => { live = false; clearInterval(t); clearTimeout(again); };
   }, [on, round, region]);
   return { runs: got.region === region ? got.runs : null, error, reload: () => setRound((r) => r + 1) };
 }
@@ -125,7 +131,7 @@ export function outlookLine(days, peaks) {
 
 /** A place's ten days from a run (null where the model has none: the sea). */
 export async function pointAt(lat, lon, run) {
-  const r = await fetch(`/api/frost/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&run=${run.tag}&region=${run.region === 'europe' ? 'eu' : 'uk'}`);
+  const r = await reach(`/api/frost/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&run=${run.tag}&region=${run.region === 'europe' ? 'eu' : 'uk'}`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`MWUK FROST: ${r.status}`);
   return r.json();

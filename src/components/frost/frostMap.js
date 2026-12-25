@@ -9,6 +9,7 @@
 import { projection } from '@/lib/modelGrids';
 import { AREAS, fromETRS, toETRS } from '@/lib/stormArea';
 import { ready } from '@/lib/outlookPaint';
+import { reach } from '@/lib/reach';
 import { look, scaleLook, steps } from '@/lib/stormLooks';
 import { LAYERS, countOf } from './frostLayers';
 
@@ -31,7 +32,7 @@ const sheetOf = (region) => SHEETS[REGIONS[region].sheet];
 /* ── data ── */
 /** A region's runs, newest first, each knowing its region. */
 export async function fetchRuns(region = 'uk') {
-  const r = await fetch(`/api/frost/runs${region === 'europe' ? '?region=eu' : ''}`, { cache: 'no-cache' });
+  const r = await reach(`/api/frost/runs${region === 'europe' ? '?region=eu' : ''}`, { cache: 'no-cache' });
   if (!r.ok) throw new Error(`MWUK FROST: ${r.status}`);
   return ((await r.json()).runs || []).map((x) => ({ ...x, region }));
 }
@@ -57,7 +58,7 @@ function frame(src, v, lead) {
   if (!FRAMES.has(k)) {
     const sheet = SHEETS[src.part], cells = sheet.nx * sheet.ny;
     const p = (async () => {
-      const r = await fetch(src.fields ? `/api/frost/frame/${src.part}/${src.tag}/${v}/${lead}?v=${Date.parse(src.created) / 1000 | 0}` : `/api/modeldata/frames/frost/${src.tag}/${v}/${lead}`);
+      const r = await reach(src.fields ? `/api/frost/frame/${src.part}/${src.tag}/${v}/${lead}?v=${Date.parse(src.created) / 1000 | 0}` : `/api/modeldata/frames/frost/${src.tag}/${v}/${lead}`);
       if (!r.ok) throw new Error(`frame ${v} T+${lead}: ${r.status}`);
       const buf = await r.arrayBuffer(), n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
       if (head.nx !== sheet.nx || head.ny !== sheet.ny) throw new Error('This map could not be read');
@@ -146,7 +147,7 @@ const grounds = new Map();
 export function loadTerrain(region = 'uk') {
   if (!grounds.has(region)) {
     const p = (async () => {
-      const r = await fetch(`/api/frost/terrain${region === 'europe' ? '?region=eu' : ''}`);
+      const r = await reach(`/api/frost/terrain${region === 'europe' ? '?region=eu' : ''}`);
       if (!r.ok) throw new Error(`terrain: ${r.status}`);
       const buf = await r.arrayBuffer(), n = new DataView(buf).getUint32(0, true), sheet = sheetOf(region), h = new Int16Array(buf.slice(4 + n, 4 + n + 2 * sheet.nx * sheet.ny));
       return { h, field: { a: Float32Array.from(h, (z) => (z ? z : NaN)), sheet }, at: (lat, lon) => { const i = cellAt(sheet, lat, lon); return i < 0 ? 0 : h[i]; } };

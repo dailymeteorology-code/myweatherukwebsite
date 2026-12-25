@@ -171,7 +171,9 @@
   "MWUK FROST Europe", "Our snow model across the whole of Europe", "Its maps of the air are missing",
   "Boxing Day", "New Year’s Day", "Good Friday", "Easter Monday", "Early May bank holiday", "Spring bank holiday", "Summer bank holiday", "2nd January", "St Andrew’s Day",
   "St Patrick’s Day", "Battle of the Boyne (Orangemen’s Day)", "Christmas Day bank holiday", "Boxing Day bank holiday", "New Year’s Day bank holiday", "2nd January bank holiday",
-  "St Andrew’s Day bank holiday", "St Patrick’s Day bank holiday", "Battle of the Boyne (Orangemen’s Day) bank holiday"
+  "St Andrew’s Day bank holiday", "St Patrick’s Day bank holiday", "Battle of the Boyne (Orangemen’s Day) bank holiday",
+  "Save this map", "Severe risk", "a dusting of snow",
+  "Show the 15-minute forecast for this hour", "Show the rest of the 15-minute forecast for this hour", "Enjoy your usual outdoor activities"
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",
@@ -244,6 +246,11 @@
   "Made every hour from the newest Main Run ({0}).", "Made every hour from the newest run for Europe ({0}).",
   "after about {0} hours as much of the rain comes from the UKV as from the radar",
   "the chances of rain and of lightning close by are fitted on {0} rainy and {1} stormy situations since 2025 (radar and both lightning networks); the chance of a storm is TCM NOVA's",
-  "the strikes of the last hour ({0})"
+  "the strikes of the last hour ({0})",
+  "{0}:{1} run",
+  "{0}: No wider snow risk", "UK & Ireland today: {0}", "Europe today: {0}", "North Africa today: {0}", "World today: {0}", "Severe {0}%", "Hail {0}%", "Heavy rain {0}%",
+  "Gusts {0}%", "Tornado {0}%",
+  "{0}: everything for this hour", "{0}: the day hour by hour", "Show the 15-minute forecast for {0}", "Show the rest of the 15-minute forecast for {0}",
+  "Close the 15-minute forecast for {0}"
  ]
 }
