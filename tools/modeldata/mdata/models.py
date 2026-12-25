@@ -1867,6 +1867,14 @@ try:
     SOURCES['consensus'] = SOURCE_CONS
 except Exception:                                    # noqa: BLE001  (never at the cost of the other models)
     pass
+# MWUK and MWUK SHORT over the whole of Europe (mdata/europe.py, 25 Dec 2026), on the wide grid
+try:
+    from .europe import SOURCE_CONS_EU, SOURCE_SHORT_EU, ConsensusEurope, ShortEurope   # noqa: E402
+    MODELS['consensus_eu'] = ConsensusEurope()
+    MODELS['mix_eu'] = ShortEurope()
+    SOURCES['consensus_eu'], SOURCES['mix_eu'] = SOURCE_CONS_EU, SOURCE_SHORT_EU
+except Exception:                                    # noqa: BLE001
+    pass
 # Storm replays (mdata/replays.py, 16 Nov 2026): the GFS runs from just before famous storms, from the archive
 try:
     from .replays import SOURCE_REPLAY, Replay   # noqa: E402

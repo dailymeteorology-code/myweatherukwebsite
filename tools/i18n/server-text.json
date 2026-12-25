@@ -129,7 +129,8 @@
   "Snow is likely to fall, settling in places.", "Snow is likely to fall, but little will settle.", "Snow may fall, settling mainly on high ground.",
   "Snow may fall, settling in places.", "Snow may fall, but little will settle.", "The chance of 1 cm or more settling is more than 95%.",
   "The chance of snow falling is more than 95%.", "Snow is usual there at this time of year.",
-  "About 1 cm is expected in most of that area."
+  "About 1 cm is expected in most of that area.",
+  "The same forecast as MWUK, across the whole of Europe on a 10 km grid", "MWUK SHORT carried on across Europe with ICON-EU, ARPEGE and the Met Office Global model"
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",

@@ -18,6 +18,10 @@ export const GRIDS = {
 /** The grid a model's frames are on (mdata/common.py MODEL_GRID; MWUK FROST, MyWeatherUK's snow
     model, is made on the UKV's, and so is DWD ICON-EU's UK view, 'icon': its Europe view,
     'icon_europe', is on the wide grid). */
+/** The models with two maps: the UK and Ireland in detail, and the whole of Europe (ICON-EU since 15 Nov 2026,
+    MWUK and MWUK SHORT since 25 Dec 2026: tools/modeldata/mdata/europe.py). */
+export const EUROPE_OF = { consensus: 'consensus_eu', mix: 'mix_eu', icon: 'icon_europe' };
+export const UK_OF = Object.fromEntries(Object.entries(EUROPE_OF).map(([uk, eu]) => [eu, uk]));
 export const gridOfModel = (id) => (id === 'ukv' || id === 'frost' || id === 'icon' || id === 'mix' || id === 'arome' || id === 'consensus' || !id ? 'uk' : 'eu');
 
 const D = Math.PI / 180;

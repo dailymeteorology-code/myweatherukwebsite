@@ -8,11 +8,17 @@ loses the heavy rain, because no two put a band in the same place. So:
     lowest it is dry;
   * the models together say where (`where`: the mean of their log rain, each by its share);
   * and the ground is given the rates they have between them, the greatest first (`pooled`): the rain covers as much
-    as it does in them on average, and no rate is watered down.
+    as it does in them on average, and no rate is watered down. On a map as wide as Europe's that is done within
+    windows of about 1000 km (`pooled_near`): a downpour over the Alps has no say in how hard it rains over Norway.
+
+A model that does not reach the whole map can count less towards the edge of its own (`places`: a field of 0 to 1 for
+each, None for one that counts in full everywhere), so that no edge shows.
 """
 from __future__ import annotations
 
 import numpy as np
+
+from .common import njit
 
 RADAR = (0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 4.0, 8.0)          # mm/h: the rates the tables are for
 FINE, LOW, HIGH = 4096, 1e-3, 1e3                          # `pooled` counts rates in so many steps (each a third of a hundredth) between these
@@ -30,17 +36,17 @@ def like_radar(a, often):
     return out
 
 
-def where(fields, shares, near=0.03, reach=3.0):
+def where(fields, shares, near=0.03, reach=3.0, places=None):
     """Where it rains, by several models together: the mean of their log rain, each by its share (at a place some do
     not reach, of those that do); of two places alike, the one nearer to more rain (`reach` in cells)."""
     from scipy import ndimage
     z = np.zeros(fields[0].shape, np.float32)
     n = np.zeros(fields[0].shape, np.float32)
-    for a, s in zip(fields, shares):
+    for a, s, p in zip(fields, shares, places or [None] * len(fields)):
         s = np.float32(s)
         wet = np.nonzero(a > 0)                            # (no gap is)
-        z[wet] += s * np.log1p(10.0 * np.minimum(a[wet], 200))
-        n += s * np.isfinite(a)
+        z[wet] += (s if p is None else s * p[wet]) * np.log1p(10.0 * np.minimum(a[wet], 200))
+        n += (s if p is None else s * p) * np.isfinite(a)
     z = np.where(n > 0, z / np.maximum(n, 1e-6), 0).astype(np.float32)
     z += np.float32(near) * ndimage.gaussian_filter(z, reach) * (z > 0)
     return z
@@ -77,3 +83,110 @@ def pooled(fields, shares, place):
         idx, z = idx[k], z[k]
     out.flat[idx[np.argsort(-z, kind='stable')]] = target
     return out
+
+
+NEAR_LOW, NEAR_HIGH, NEAR_FINE = 0.02, 400.0, 1024         # `pooled_near` counts rates in so many steps between these
+NEAR_STEPS, NEAR_TOP = 4096, 9.0                           # and `where` in so many up to this (200 mm/h is 7.6)
+
+if njit:
+    @njit(cache=True, nogil=True)
+    def _near_kernel(z, A, s, at, W, D, low, step):
+        """(pooled_near) z where, A (members, rows, columns), s their shares, at each one's row in W (-1: counts in
+        full everywhere), D the cells from one window's middle to the next."""
+        M, ny, nx = A.shape
+        ty, tx = (ny - 1) // D + 2, (nx - 1) // D + 2
+        rates = np.zeros((ty, tx, NEAR_FINE))
+        ranks = np.zeros((ty, tx, NEAR_STEPS))
+        out = np.zeros((ny, nx), np.float32)
+        lnlow = np.log(low)
+        part = np.zeros(M)
+        for j in range(ny):
+            fy = j / D
+            a = int(fy)
+            fy -= a
+            for i in range(nx):
+                fx = i / D
+                b = int(fx)
+                fx -= b
+                all_ = 0.0
+                for m in range(M):
+                    part[m] = 0.0
+                    if A[m, j, i] == A[m, j, i]:
+                        part[m] = s[m] if at[m] < 0 else s[m] * W[at[m], j, i]
+                        all_ += part[m]
+                if all_ <= 1e-6:
+                    out[j, i] = np.nan
+                    continue
+                w = ((1 - fy) * (1 - fx), (1 - fy) * fx, fy * (1 - fx), fy * fx)
+                for m in range(M):
+                    v = A[m, j, i]
+                    if part[m] > 0 and v > 0:
+                        k = min(max(int((np.log(v) - lnlow) * step), 0), NEAR_FINE - 1)
+                        q = part[m] / all_
+                        rates[a, b, k] += w[0] * q
+                        rates[a, b + 1, k] += w[1] * q
+                        rates[a + 1, b, k] += w[2] * q
+                        rates[a + 1, b + 1, k] += w[3] * q
+                if z[j, i] > 0:
+                    k = min(int(z[j, i] * NEAR_STEPS / NEAR_TOP), NEAR_STEPS - 1)
+                    ranks[a, b, k] += w[0]
+                    ranks[a, b + 1, k] += w[1]
+                    ranks[a + 1, b, k] += w[2]
+                    ranks[a + 1, b + 1, k] += w[3]
+        # each window's own table: from a step of `where` to the rate that comes as often there (0: dry)
+        table = np.zeros((ty, tx, NEAR_STEPS), np.float32)
+        for a in range(ty):
+            for b in range(tx):
+                wet = rates[a, b].sum()
+                seen, over, k = 0.0, 0.0, NEAR_FINE - 1
+                for q in range(NEAR_STEPS - 1, -1, -1):
+                    n = ranks[a, b, q]
+                    if n <= 0:
+                        continue
+                    mid = seen + n / 2
+                    seen += n
+                    if mid > wet:
+                        break
+                    while k > 0 and over + rates[a, b, k] < mid:
+                        over += rates[a, b, k]
+                        k -= 1
+                    t = (mid - over) / rates[a, b, k] if rates[a, b, k] > 0 else 0.5
+                    table[a, b, q] = np.exp(lnlow + (k + 1 - t) / step)
+        # and each cell the mean of the four about it, by how near it is to their middles
+        for j in range(ny):
+            fy = j / D
+            a = int(fy)
+            fy -= a
+            for i in range(nx):
+                if not z[j, i] > 0 or out[j, i] != out[j, i]:
+                    continue
+                fx = i / D
+                b = int(fx)
+                fx -= b
+                k = min(int(z[j, i] * NEAR_STEPS / NEAR_TOP), NEAR_STEPS - 1)
+                p = r = 0.0
+                for u, v, w in ((a, b, (1 - fy) * (1 - fx)), (a, b + 1, (1 - fy) * fx),
+                                (a + 1, b, fy * (1 - fx)), (a + 1, b + 1, fy * fx)):
+                    g = table[u, v, k]
+                    if g > 0:
+                        p += w
+                        r += w * g
+                if p >= 0.5:                               # wet in half of them or more
+                    out[j, i] = r / p
+        return out
+
+
+def pooled_near(fields, shares, place, cells=100, places=None):
+    """`pooled` within windows: the rates of the models about a place, not of the whole map. The windows' middles lie
+    `cells` apart and each cell is given the mean of the four about it, so none of them shows."""
+    if not njit:
+        return pooled(fields, shares, place)               # no numba: the whole map as one
+    at = np.full(len(fields), -1, np.int64)
+    some = []
+    for k, p in enumerate(places or ()):
+        if p is not None:
+            at[k] = len(some)
+            some.append(p)
+    W = np.stack(some).astype(np.float32) if some else np.zeros((1, 1, 1), np.float32)
+    return _near_kernel(np.nan_to_num(place).astype(np.float32), np.stack(fields).astype(np.float32), np.asarray(shares, np.float64),
+                        at, W, int(cells), NEAR_LOW, NEAR_FINE / np.log(NEAR_HIGH / NEAR_LOW))

@@ -180,6 +180,9 @@
 /* sizes the field to the option on show (the select itself is out of the flow); the status fields show it */
 .md-field-size { display: block; visibility: hidden; padding-top: 21px; font-size: 13.5px; font-weight: 650; line-height: 1.15; white-space: nowrap; }
 .md-field.is-status .md-field-size { visibility: visible; display: flex; align-items: center; gap: 6px; }
+/* a field that says less than its list (AREA: "UK" for "UK & Ireland"): its own words show, the select's are see-through */
+.md-field.is-shown .md-field-size { visibility: visible; padding-top: 22px; }
+.md-field.is-shown .md-field-sel { color: transparent; }
 .md-field-chev { position: absolute; right: 11px; top: 50%; width: 15px; height: 15px; margin-top: -7.5px; opacity: 0.6; pointer-events: none; transition: transform 0.2s ease; }
 .md-field-layer { all: unset; box-sizing: border-box; position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 34px 0 5px;
   border-radius: 15px; cursor: pointer; color: var(--md-on-ink); background: var(--md-on); box-shadow: 0 2px 8px var(--md-lift); }
@@ -233,6 +236,14 @@
 .mdb-extra .mdb-fields .md-field { flex: 1 1 0; min-width: 0; }
 .mdb-extra .mdb-fields .md-field-size { overflow: hidden; text-overflow: ellipsis; }
 .mdb-extra .md-field-sel { font-size: 15px; }
+/* the area under them, for a model with two maps: the UK and Ireland, or the whole of Europe */
+.md-area { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: 4px; margin-top: 8px; padding: 4px 4px 4px 14px; border-radius: 999px;
+  background: var(--md-track); box-shadow: inset 0 0 0 1px var(--md-line); }
+.md-area-lab { padding-right: 10px; font-size: 9.5px; font-weight: 720; letter-spacing: 0.1em; text-transform: uppercase; line-height: 1; color: var(--md-muted); }
+.md-area button { all: unset; box-sizing: border-box; min-width: 0; height: 36px; padding: 0 8px; border-radius: 999px; display: grid; place-items: center; text-align: center;
+  font-size: 14px; font-weight: 650; line-height: 1.1; cursor: pointer; color: var(--md-sub); }
+.md-area button[aria-pressed='true'] { color: var(--md-on-ink); background: var(--md-on); }
+.md-area button:focus-visible { outline: 2px solid var(--md-accent); outline-offset: 2px; }
 /* phones: the search and "Jump to" share one row, leaving the list more room */
 .mdb.is-phone .mdb-search { flex: 1 1 120px; min-width: 0; max-width: none; }
 .mdb.is-phone .mdb-search input { min-width: 0; width: 100%; }
@@ -333,6 +344,15 @@
 .md-flat .md-act { height: 38px; padding: 0 11px 0 10px; border-radius: 8px; background: transparent; box-shadow: none; }
 .md-flat .md-act:hover { background: var(--md-hover); color: var(--md-ink); }
 .md-flat .md-act[aria-pressed='true'] { color: var(--md-accent); background: var(--md-accent-soft); box-shadow: none; }
+.md-flat .md-field.is-shown { min-width: 0; }
+.md-flat .md-field.is-shown .md-field-size { padding-top: 24px; }
+/* laptops: a little closer together, so that with AREA the bar still fits on one row */
+@media (min-width: 1180px) and (max-width: 1440px) {
+  .md-flat .md-tab { padding: 0 9px; }
+  .md-flat .md-tab::after { left: 8px; right: 8px; }
+  .md-flat .md-sep { margin: 0 5px; }
+  .md-flat .md-act { padding: 0 8px 0 7px; }
+}
 .md-flat .md-ib { background: transparent; box-shadow: none; }
 .md-flat .md-ib:hover { background: var(--md-hover); }
 .md-flat .mdt-play { width: 40px; height: 40px; border-radius: 10px; box-shadow: none; margin: 0 2px; }

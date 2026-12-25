@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.12.020 | 2026-12-25 | Patch | — | MWUK's rain measured against the radar: as wide as it is, and the heavy rain kept | Europe and winter storms |
+| 1.12.021 | 2026-12-25 | Patch | — | MWUK and MWUK SHORT across the whole of Europe | Europe and winter storms |
+| 1.12.020 | 2026-12-25 | Patch | 78b9768 | MWUK's rain measured against the radar: as wide as it is, and the heavy rain kept | Europe and winter storms |
 | 1.12.019 | 2026-12-25 | Patch | 7218147 | The snow model's maps of the air and the storm model's nightly learning are made again | Europe and winter storms |
 | 1.12.018 | 2026-12-24 | Patch | 16d1b9a | TCM NOVA for all of Europe, the Atlantic and North Africa, with a new model | Europe and winter storms |
 | 1.12.017 | 2026-12-24 | Patch | a9d4c3c | North Africa on the lightning page | Europe and winter storms |

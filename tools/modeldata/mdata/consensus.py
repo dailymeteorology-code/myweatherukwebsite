@@ -74,7 +74,7 @@ import numpy as np
 
 from . import rain as R
 from .mix import AS_OFTEN as MIX_AS_OFTEN
-from .common import DATA, GRID, GRIDS, ROOT, STATIC, frames_root, grid_of, lonlat, read_frame, smooth_sample, write_json
+from .common import DATA, GRID, GRIDS, ROOT, frames_root, grid_of, lonlat, read_frame, smooth_sample, static_root, write_json
 
 try:
     from .common import _cubic_kernel                  # numba's smooth sampler (_up_at: some cells only)
@@ -93,7 +93,7 @@ SRC_OF = {'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['m
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
 RAIN_MADE = 1                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
-MEANS = {'icon', 'ifs', 'aifs', 'aigfs', 'arpege'}            # their rate is the mean since the step before
+MEANS = {'icon', 'icon_europe', 'ifs', 'aifs', 'aigfs', 'arpege'}   # their rate is the mean since the step before
 # The rates of each member that come as often as the radar's rain.RADAR (0.05, 0.1, 0.2, 0.5, 1, 2, 4 and 8 mm/h), those
 # of MEANS about the moment. From 142 forecasts of 17 April to 23 December 2026, 9 to 108 hours ahead (GDPS 52 of them
 # from 26 November on, ARPEGE 23 from 10 December on); the UKV's and ICON-EU's are MWUK SHORT's.
@@ -278,9 +278,11 @@ def _subjob(mid, run_s, var, first):
 class ConsensusModel:
     id, label, res_km = 'consensus', 'MWUK', 2.0
     variables = VARS
+    ASKS = False                                       # its members on this process's grid too are asked of the server
 
     def __init__(self):
-        self._entries, self._msteps = {}, {}
+        self.grid = grid_of(self.id)                   # its own grid, whichever this process works on (mdata/europe.py
+        self._entries, self._msteps = {}, {}           # makes MWUK's rain in a process of the wide grid)
         self._frac = None
         self._flock = threading.Lock()
 
@@ -300,15 +302,20 @@ class ConsensusModel:
             cat = json.loads((DATA / 'catalog.json').read_text())
             r = None
             for m in cat['models']:
-                if m['id'] == 'consensus':
+                if m['id'] == self.id:
                     r = next((x for x in m['runs'] if _utc(x['run']) == run), None)
             if r is None:
-                e = catalog_entry(cat['models'], save=False)
+                e = self._listed(cat['models'])
                 r = next((x for x in (e or {}).get('runs', []) if _utc(x['run']) == run), None)
             if r is None:
-                raise KeyError(f'MWUK has no run {key}')
+                raise KeyError(f'{self.label} has no run {key}')
             self._entries[key] = r
         return self._entries[key]
+
+    @staticmethod
+    def _listed(models):
+        """Its catalogue entry, from the other models' entries."""
+        return catalog_entry(models, save=False)
 
     def steps(self, run):
         return self.entry(run)['steps']
@@ -316,12 +323,16 @@ class ConsensusModel:
     def schedule(self, run):
         return self.steps(run)
 
+    def sources(self, var):
+        """The members' layers a layer of its is made from."""
+        return SRC_OF.get(var, [var])
+
     def members(self, run, var, h=None):
         """(model, its run) of each member that gives this layer's sources: the main runs first, then the
         tails (the module's Tails), those only past the run's tfrom when a lead h is given. A member can be
         here twice: the callers take its first that has a value (_first)."""
         from .models import MODELS
-        srcs = SRC_OF.get(var, [var])
+        srcs = self.sources(var)
         e = self.entry(run)
         gives = lambda m: all(s in MODELS[m].variables for s in srcs)             # noqa: E731
         out = [(m, _utc(t)) for m, t in e['members'].items() if gives(m)]
@@ -362,7 +373,7 @@ class ConsensusModel:
                 first_here = max(past, (int(first) if first is not None else 0) + (run - mrun).total_seconds() / 3600)
             else:
                 first_here = None if first is None else int(first) + int((run - mrun).total_seconds() // 3600)
-            for v in SRC_OF.get(var, [var]):
+            for v in self.sources(var):
                 st = frames_root(grid_of(mid)) / mid / f'{mrun:%Y%m%dT%H%MZ}' / v / 'status.json'
                 try:                                       # complete, and not made before its run grew (16 Nov 2026: the
                     s = json.loads(st.read_text())         # UKV's ptype made at T+20 was never finished for the Consensus)
@@ -376,7 +387,7 @@ class ConsensusModel:
                 key = (mid, mrun_s, v)
                 if key in _JOBS and not _JOBS[key].done():
                     continue
-                if grid_of(mid) == GRID:
+                if grid_of(mid) == GRID and not (self.ASKS and os.environ.get('MDATA_SERVER')):
                     _JOBS[key] = _POOL.submit(make_frames, mid, mrun_s, v, f, 6)
                 else:
                     _JOBS[key] = _POOL.submit(_subjob, mid, mrun_s, v, f)
@@ -406,10 +417,10 @@ class ConsensusModel:
             time.sleep(0.25)
 
     def _frac_eu(self):
-        """Where each of this grid's cells falls on the wide grid (fractional rows and columns)."""
+        """Where each cell of its grid falls on the wide grid (fractional rows and columns)."""
         with self._flock:
             if self._frac is None:
-                f = STATIC / 'frac_from_eu.npz'
+                f = static_root(self.grid) / 'frac_from_eu.npz'
                 if f.exists():
                     z = np.load(f)
                     fj, fi = z['fj'], z['fi']
@@ -417,23 +428,28 @@ class ConsensusModel:
                     from pyproj import Transformer
                     g = GRIDS['eu']
                     tr = Transformer.from_crs('EPSG:4326', f"+proj=laea +lat_0={g['lat0']} +lon_0={g['lon0']} +x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs", always_xy=True)
-                    lon, lat = lonlat()
+                    lon, lat = lonlat(self.grid)
                     x, y = tr.transform(lon, lat)
                     fi = ((np.asarray(x) - g['x0']) / g['dx']).ravel()
                     fj = ((g['y_top'] - np.asarray(y)) / g['dx']).ravel()
-                    STATIC.mkdir(parents=True, exist_ok=True)
+                    f.parent.mkdir(parents=True, exist_ok=True)
                     np.savez_compressed(f, fj=fj, fi=fi)
                 self._frac = (fj, fi, False)
         return self._frac
 
     def _up(self, a):
-        """A wide-grid (10 km) field drawn up onto this grid smoothly (cubic, never overshooting)."""
+        """A wide-grid (10 km) field drawn up onto its grid smoothly (cubic, never overshooting)."""
         frac = self._frac_eu()
+        shape = (GRIDS[self.grid]['ny'], GRIDS[self.grid]['nx'])
         ok = np.isfinite(a)
-        out = smooth_sample(np.where(ok, a, np.nanmean(a) if ok.any() else 0.0), frac).astype(np.float32)
+        out = smooth_sample(np.where(ok, a, np.nanmean(a) if ok.any() else 0.0), frac, shape).astype(np.float32)
         if not ok.all():
-            out[smooth_sample(ok.astype(np.float32), frac) < 0.5] = np.nan
+            out[smooth_sample(ok.astype(np.float32), frac, shape) < 0.5] = np.nan
         return out
+
+    def _onto(self, mid, a):
+        """A member's field on its grid."""
+        return a if grid_of(mid) == self.grid else self._up(a)
 
     def _up_at(self, a, idx):
         """A wide-grid field drawn up as _up, at some of this grid's cells only (flat indices); NaN as 0."""
@@ -452,11 +468,11 @@ class ConsensusModel:
             raise FileNotFoundError(f'{mid} {var} has no T+{step}')
         return self._read(p)
 
-    def _rate(self, mid, mrun, lead):
-        """A member's precipitation at a lead (hours), mm/h, on this grid. A rate that is the mean since the step
+    def _rate(self, mid, mrun, lead, var='precip_rate'):
+        """A member's precipitation (or its snow) at a lead (hours), mm/h, on its grid. A rate that is the mean since the step
         before is taken about the moment: that of the step it falls in or, on a step, that and the next one's."""
         if mid not in MEANS:
-            return self._member(mid, mrun, 'precip_rate', lead)
+            return self._member(mid, mrun, var, lead)
         st = self._mstep_list(mid, mrun)
         at = next((s for s in st if s >= lead - 1e-6), None)
         if at is None:
@@ -467,14 +483,14 @@ class ConsensusModel:
             if s is None or s <= st[0]:                    # (the first step has nothing before it)
                 continue
             try:
-                got.append(self._raw(mid, mrun, 'precip_rate', s))
+                got.append(self._raw(mid, mrun, var, s))
             except FileNotFoundError:
                 if s == at:
                     raise
         if not got:
             raise KeyError(f'{mid} has no rain about T+{lead}')
         a = got[0] if len(got) == 1 else 0.5 * (got[0] + got[1])
-        return a if grid_of(mid) == GRID else self._up(a)
+        return self._onto(mid, a)
 
     def rates(self, run, h):
         """[(member, its precipitation at T+h read as the radar's)], each member once."""
@@ -482,7 +498,7 @@ class ConsensusModel:
         got = self._first(self.members(run, 'precip_rate', h),
                           lambda mid, mrun: (mid, R.like_radar(self._rate(mid, mrun, (vt - mrun).total_seconds() / 3600), AS_OFTEN[mid])))
         if len(got) < MIN_NOW:
-            raise KeyError(f'MWUK: {len(got)} members at T+{h}')
+            raise KeyError(f'{self.label}: {len(got)} members at T+{h}')
         return got
 
     def _member(self, mid, mrun, var, lead):
@@ -503,10 +519,10 @@ class ConsensusModel:
                         pass
             else:
                 a = a + (lead - lo) / (hi - lo) * (self._raw(mid, mrun, var, hi) - a)
-        if grid_of(mid) != GRID:
+        if grid_of(mid) != self.grid:
             if var == 'wdir10':
                 raise ValueError('a direction is made from its components')
-            a = self._up(a)
+            a = self._onto(mid, a)
         return a
 
     def _kinds(self, mid, mrun, lead, idx):
@@ -514,26 +530,20 @@ class ConsensusModel:
         share), from its ptype frame at its nearest step (a kind between two kinds means nothing). share
         is how frozen what falls is: rain 0, sleet a half, snow 1 (NaN where dry or ice). A wide-grid
         member's is drawn up smoothly, as each kind's part of the cell, so its edges are not 10 km squares."""
-        d = frames_root(grid_of(mid)) / mid / f'{mrun:%Y%m%dT%H%MZ}' / 'ptype'
         st = self._mstep_list(mid, mrun)
         lo = max((s for s in st if s <= lead + 1e-6), default=None)
         hi = min((s for s in st if s >= lead - 1e-6), default=None)
         if lo is None or hi is None:
             raise KeyError(f'{mid} does not reach T+{lead}')
-        near = hi if hi - lead < lead - lo else lo
-        p = d / f'{near}.bin'
-        self._wait(mid, mrun, 'ptype', p)
-        if not p.exists():
-            raise FileNotFoundError(f'{mid} ptype has no T+{near}')
-        b = self._read(p)
-        if grid_of(mid) == GRID:
+        b = self._raw(mid, mrun, 'ptype', hi if hi - lead < lead - lo else lo)
+        if grid_of(mid) == self.grid:
             b = b.ravel()[idx]
         code = np.where(np.isfinite(b), np.rint(b), 0).astype(np.int32)
         wet = code > 0
         kind = np.where(wet, (code - 1) // 63, -1)             # derived.typed_rate: 0 rain, 1 sleet, 2 snow, 3 ice
         ice = kind == 3
         frozen = np.select([kind == 2, kind == 1], [1.0, 0.5], 0.0)
-        if grid_of(mid) == GRID:
+        if grid_of(mid) == self.grid:
             return wet, ice, np.where(wet & ~ice, frozen, np.nan)
         W, I = self._up_at(wet, idx), self._up_at(ice, idx)
         S = self._up_at(np.where(wet & ~ice, frozen, 0.0), idx)
@@ -551,7 +561,7 @@ class ConsensusModel:
         from 0.3 as in every model's own (derived.SNOW_SHARE, SLEET_SHARE). A wet cell none of them has
         wet (at the edges, where their rates and types round differently) takes the nearest kind."""
         from .derived import RT_LO, SLEET_SHARE, SNOW_SHARE, typed_rate
-        own = frames_root(GRID) / self.id / f'{run:%Y%m%dT%H%MZ}' / 'precip_rate' / f'{h}.bin'
+        own = frames_root(self.grid) / self.id / f'{run:%Y%m%dT%H%MZ}' / 'precip_rate' / f'{h}.bin'
         rate = None
         if own.exists():                                   # its precip_rate frame when made: the same numbers
             try:
@@ -608,7 +618,7 @@ class ConsensusModel:
         if var == 'wdir10':
             def wind(mid, mrun):
                 s = self._member(mid, mrun, 'wind10', lead(mrun))
-                if grid_of(mid) == GRID:
+                if grid_of(mid) == self.grid:
                     dr = np.radians(self._member(mid, mrun, 'wdir10', lead(mrun)))
                     return -s * np.sin(dr), -s * np.cos(dr)
                 # a wide-grid member: its components drawn up, not its angle
@@ -624,7 +634,7 @@ class ConsensusModel:
             with np.errstate(all='ignore'):
                 uu, vv = np.nanmean(us, 0), np.nanmean(vs, 0)
             return np.mod(np.degrees(np.arctan2(-uu, -vv)), 360.0).astype(np.float32)
-        src = SRC_OF.get(var, [var])[0]
+        src = self.sources(var)[0]
         if var in TOTALS:
             # a running total: each member's since this run's own time (its run can start up to 12 hours earlier)
             def get(mid, mrun):

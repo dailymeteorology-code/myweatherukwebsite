@@ -42,13 +42,14 @@ const MODELS = new Set(['ukv', 'mo_global', 'ifs', 'aifs', 'gfs', 'gefs_mean', '
   'ecmwf_ensm', 'aifs_ensm',             // the ensembles' means in Forecast mode, from the Chances view's members (mdata/ensmean.py)
   'icon_epsm',                           // DWD ICON-EU-EPS's mean, 40 members over Europe (9 Dec 2026, mdata/ens_icon.py)
   'consensus',                           // MWUK Consensus, the middle of nine models (mdata/consensus.py, 16 Nov 2026)
+  'consensus_eu', 'mix_eu',              // MWUK and MWUK SHORT over the whole of Europe, 10 km (mdata/europe.py, 25 Dec 2026)
   'replay']);                            // Storm replays: the GFS runs from just before famous storms (mdata/replays.py, 16 Nov 2026)
 /* ICON's files are each the whole of Europe (~1 MB a field a step), so every layer of a run is
    ~5 GB: only the much-used layers are warmed for it; the rest are made when someone opens them */
 const WARM_FIRST_ONLY = new Set(['icon', 'icon_europe', 'aigfs', 'gdps', 'meps', 'arpege', 'arome']);   // the new models too: the wide grid is bigger now
 /* MWUK Mix (mdata/mix.py) is made from the UKV's and ICON's own frames when someone opens it: never warmed, so it
    never adds downloads of its own in the background */
-const NO_WARM = new Set(['mix', 'aifs_ensm', 'icon_epsm', 'consensus', 'replay']);   // the Consensus: nine models' layers a field, made only when opened   // the AIFS ensemble mean: 50 members a field, made only when opened
+const NO_WARM = new Set(['mix', 'aifs_ensm', 'icon_epsm', 'consensus', 'consensus_eu', 'mix_eu', 'replay']);   // the Consensus: nine models' layers a field, made only when opened   // the AIFS ensemble mean: 50 members a field, made only when opened
 /* models warmed with only these layers (15 Nov 2026, "faster ECMWF ENS"): the ECMWF ENS mean's
    temperature and pressure, whose 50 members each (~1.5 GB a field a run) are fetched in the
    background as each run lands, so its first open is not a five-minute wait (the Chances view
@@ -141,6 +142,14 @@ const watched = new Map();             // key -> when its status was last asked 
 const WATCH_MS = 15000;
 const isWatched = (key) => Date.now() - (watched.get(key) || 0) < WATCH_MS;
 const LIMIT = (p) => (p === 'point' ? MAX_POINT_JOBS : p ? MAX_PREFETCH_JOBS : MAX_USER_JOBS);
+/* Our two models over the whole of Europe (25 Dec 2026, mdata/europe.py) work on the wide grid and wait for others
+   there: their members' layers, asked of this server like MWUK's own. So they never have all of that grid's workers
+   (the members would have none, and MWUK's neither), and are not counted among the background's: one that only waits
+   must not keep out what it waits for. In the background each starts once its UK model's own layer of the run is
+   made: that is the UK on its map. */
+const WIDE_OWN = { consensus_eu: 'consensus', mix_eu: 'mix' };
+const WIDE_AT_ONCE = Math.max(1, envInt('MODELDATA_WORKERS_EU', 2) - 1);
+const modelOf = (key) => key.slice(0, key.indexOf('/'));
 
 const running = new Map();            // key -> { worker, prefetch, killed, started }
 const queue = [];                     // [{key, args, prefetch, rank, seq, at}]
@@ -155,7 +164,7 @@ let seq = 0;
    use. Now the model the page opens on comes first and a step ahead of the others: the UKV's much-used layers,
    then its popular ones and the other models' much-used, then the rest of the UKV with the others' popular
    ones, and only then the others' rest, each time in this order of use. */
-const WARM_ORDER = ['ukv', 'mix', 'ifs', 'gfs', 'consensus', 'icon_europe', 'arome', 'aifs', 'icon', 'gdps', 'arpege', 'meps', 'aigfs'];
+const WARM_ORDER = ['ukv', 'mix', 'ifs', 'gfs', 'consensus', 'mix_eu', 'consensus_eu', 'icon_europe', 'arome', 'aifs', 'icon', 'gdps', 'arpege', 'meps', 'aigfs'];
 const warmOrder = (model) => { const i = WARM_ORDER.indexOf(model); return model === 'mo_global' ? 99 : i < 0 ? 50 : i; };
 function rankOf(model, run, v, prefetch) {
   const lane = prefetch === true ? 2 : prefetch === 'point' ? 1 : 0;
@@ -255,10 +264,9 @@ function startJob(job, w) {
   });
 }
 
-/* someone waits for a worker on this grid and none is free: the least wanted job there stops between steps and
-   goes back in the queue (the warming's first, then the Location page's catching up, then a layer nobody is
-   looking at any more), or failing that another worker starts (~50 s, so a stop goes first) */
-function makeRoom(grid) {
+/* the least wanted of these workers' jobs stops between steps and goes back in the queue (the warming's first, then
+   the Location page's catching up, then a layer nobody is looking at any more): false if none of them can */
+function giveWay(among) {
   const keyOf = new Map([...running.entries()].map(([k, e]) => [e.worker, k]));
   const rank = (w) => {
     const k = keyOf.get(w);
@@ -266,21 +274,23 @@ function makeRoom(grid) {
     if (!e || e.killed) return 9;
     return e.prefetch === true ? 1 : e.prefetch === 'point' ? 2 : !isWatched(k) ? 3 : 9;
   };
-  const busy = workers.busy(grid).filter((w) => !w.task.cancelling);
-  if (busy.length < workers.busy(grid).length) return;                     // one is on its way out already
-  const victim = busy.map((w) => [rank(w), w]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0])[0]?.[1];
-  if (victim) {
-    const e = running.get(keyOf.get(victim));
-    if (e.prefetch === false) e.prefetch = true;                           // nobody's layer now: back as the warming's
-    e.killed = true;
-    workers.cancel(victim);
-    return;
-  }
-  workers.grow(grid);
+  if (among.some((w) => w.task.cancelling)) return true;                   // one is on its way out already
+  const victim = among.map((w) => [rank(w), w]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0])[0]?.[1];
+  if (!victim) return false;
+  const e = running.get(keyOf.get(victim));
+  if (e.prefetch === false) e.prefetch = true;                             // nobody's layer now: back as the warming's
+  e.killed = true;
+  workers.cancel(victim);
+  return true;
+}
+/* someone waits for a worker on this grid and none is free: the least wanted job there goes, or failing that another
+   worker starts (~50 s, so a stop goes first) */
+function makeRoom(grid) {
+  if (!giveWay(workers.busy(grid))) workers.grow(grid);
 }
 
 function pump() {
-  const count = (p) => [...running.values()].filter((r) => r.prefetch === p).length;
+  const count = (p) => [...running].filter(([k, r]) => r.prefetch === p && !WIDE_OWN[modelOf(k)]).length;
   /* someone's layer nobody is looking at any more (they moved on before it was made): it waits like the warming */
   const now = Date.now();
   for (const q of queue) {
@@ -301,13 +311,23 @@ function pump() {
       queue.splice(i, 1);
       continue;
     }
-    const grid = gridOf(job.key.split('/')[0]);
-    if (count(job.prefetch) >= LIMIT(job.prefetch) || (job.prefetch && waiting.has(grid))) { i++; continue; }
+    const model = modelOf(job.key), grid = gridOf(model), uk = WIDE_OWN[model];
+    if ((!uk && count(job.prefetch) >= LIMIT(job.prefetch)) || (job.prefetch && waiting.has(grid))) { i++; continue; }
+    const wide = [...running].filter(([k]) => WIDE_OWN[modelOf(k)]).map(([, e]) => e.worker);
+    if (uk) {
+      const own = uk + job.key.slice(model.length);
+      if (job.prefetch && (running.has(own) || queue.some((q) => q.key === own))) { i++; continue; }
+      if (wide.length >= WIDE_AT_ONCE) {
+        if (!job.prefetch) giveWay(wide);
+        i++;
+        continue;
+      }
+    }
     let w = workers.idle(grid);
-    if (w && job.prefetch && workers.busy(grid).filter((x) => x.task.lane === 'background').length >= BG_WORKERS) w = null;
+    if (w && job.prefetch && !uk && workers.busy(grid).filter((x) => x.task.lane === 'background' && !wide.includes(x)).length >= BG_WORKERS) w = null;
     if (!w) {
       if (!job.prefetch) makeRoom(grid);
-      else workers.grow(grid, BG_WORKERS);
+      else workers.grow(grid, BG_WORKERS + (grid === 'eu' && (uk || wide.length) ? 1 : 0));
       i++;
       continue;
     }
@@ -425,7 +445,7 @@ const heldSince = new Map();             // model/run -> when the new run was fi
 const HOLD_MS = 3 * 3600e3;
 async function runReady(m, r) {
   const tag = runTag(r.run);
-  const vs = PREFETCH.filter((x) => m.variables?.includes(x));
+  const vs = PREFETCH.filter((x) => m.variables?.includes(x) && (OWN_WARM[m.id] || PREFETCH).includes(x));
   const ok = await Promise.all(vs.map(async (v) => {
     if (settled.has(`${m.id}/${tag}/${v}`)) return true;
     const st = await readJsonAsync(path.join(frameDir(m.id, tag, v), 'status.json'));
@@ -507,7 +527,9 @@ const POPULAR = ['ptype', 'wind10', 't850', 'tcc', 'snow_acc', 'wx', 'td2'];
    layers are in (pickShown). The members' layers they are made from are fetched and made for them in the
    background (mdata/consensus.py, mdata/mix.py). */
 const OWN_LAYERS = [...PREFETCH, ...POPULAR];
-const OWN_WARM = { consensus: OWN_LAYERS, mix: OWN_LAYERS };
+/* and over the whole of Europe: the same, but for the upper-air ones and the radar picture (25 Dec 2026) */
+const WIDE_LAYERS = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype', 'wind10', 'tcc', 'snow_acc', 'wx'];
+const OWN_WARM = { consensus: OWN_LAYERS, mix: OWN_LAYERS, consensus_eu: WIDE_LAYERS, mix_eu: WIDE_LAYERS };
 
 /* Two lanes, each one job at a time: 'fast' (radar, lightning, the current-conditions analysis)
    and 'sat' (satellite imagery). Satellite catch-up after the PC has slept is long, and in one job

@@ -54,7 +54,7 @@ import { readDrawings, saveDrawings, shapePoints, isClosed } from '@/lib/mapDraw
 import LongRange from '@/components/modeldata/LongRange';
 import EnsembleView from '@/components/modeldata/EnsembleView';
 import { tweenFrame } from '@/lib/modelTween';
-import { GRIDS, gridOfModel, projection } from '@/lib/modelGrids';
+import { EUROPE_OF, GRIDS, gridOfModel, projection, UK_OF } from '@/lib/modelGrids';
 import { useAuth } from '@/lib/AuthContext';
 import { novaRecentRuns, novaRun, runName, riskAreas, NOVA_LEVELS, OUTLOOK_KEY, londonDay } from '@/lib/novaOutlook';
 import { modelNeedsAccount } from '@/lib/accountAccess';
@@ -66,7 +66,7 @@ import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES, SNOW_AMOUNT_LEVELS, cmText } from '@
 
 const GROUP_ORDER = ['Precipitation', 'Temperature', 'Wind & pressure', 'Cloud & visibility', 'Convection', 'Snow & ice', 'Sea & waves', 'Air quality', 'Upper air', 'Radiation & surface'];
 const FRAMES = { screen: { label: 'Screen', a: null }, square: { label: '1:1', a: 1 }, wide: { label: '16:9', a: 16 / 9 }, story: { label: '9:16', a: 9 / 16 }, portrait: { label: '4:5', a: 4 / 5 } };
-const SHORT_NAMES = { consensus: 'MWUK', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
+const SHORT_NAMES = { consensus: 'MWUK', consensus_eu: 'MWUK Europe', mix_eu: 'MWUK SHORT Europe', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
 /* models whose runs are fixed moments in the past (the Storm replays: each run is a storm, mdata/replays.py):
    never "newer" or "next", and the tools that read today's GFS are not offered */
 const STATIC_RUNS = new Set(['replay']);
@@ -84,6 +84,8 @@ const MODEL_INFO = {
   mix: ['MyWeatherUK', '2 km', 'MyWeatherUK short-range model'],
   /* MWUK (the middle of nine models, tools/modeldata/mdata/consensus.py): its credit and the foot of the frame (16 Nov 2026, the user's words) */
   consensus: ['MyWeatherUK', '2 km', 'MyWeatherUK Weather Model'],
+  /* both over the whole of Europe (tools/modeldata/mdata/europe.py, 25 Dec 2026) */
+  consensus_eu: ['MyWeatherUK', '10 km', 'MyWeatherUK Weather Model'], mix_eu: ['MyWeatherUK', '10 km', 'MyWeatherUK short-range model'],
   /* 15 Nov 2026: NOAA's AI GFS, Canada's GDPS (tools/modeldata/mdata/models_more.py) */
   aigfs: ['NOAA', '0.25°', 'NOAA NOMADS', 'NOAA'], gdps: ['ECCC', '15 km', 'Environment and Climate Change Canada', 'Canada'],
   /* MET Norway's MEPS: HARMONIE-AROME at 2.5 km over the Nordic countries and the Baltic (read over OPeNDAP) */
@@ -1622,7 +1624,8 @@ export default function ModelData() {
       setView({ cx, cy, s: Math.max(0.3, Math.min(30, Math.min(R.w / Math.max(1, wkm / km), R.h / Math.max(1, hkm / km)))) });
       return;
     }
-    fit(REGIONS.uk.box);
+    const eu = !!UK_OF[modelId] && gridName !== 'uk';                      // a model's Europe version opens on Europe
+    fit(REGIONS[eu ? 'europe' : 'uk'].box, eu && !!R && R.w > 1.3 * R.h);
   }, [size, view, fit]);                                   // eslint-disable-line react-hooks/exhaustive-deps
   /* after a question: the step nearest the hour now (the run's own steps, once they are listed) */
   useEffect(() => {
@@ -1635,9 +1638,10 @@ export default function ModelData() {
   }, [nowAfter, run, steps, timeSteps]);
   useEffect(() => {
     if (!fitAfter || isLong || gridName !== gridOfModel(modelId)) return;
-    fit(gridBox(fitAfter, gridName).box);
+    const R = windowRects()?.a;                                             // a wide window: Europe by its full height, the title and the key over the Atlantic
+    fit(typeof fitAfter === 'string' ? REGIONS[fitAfter].box : gridBox(fitAfter, gridName).box, fitAfter === 'europe' && !!R && R.w > 1.3 * R.h);      // a region, or a lon/lat box
     setFitAfter(null);
-  }, [fitAfter, isLong, gridName, modelId, fit]);
+  }, [fitAfter, isLong, gridName, modelId, fit, windowRects]);
   /* a new frame shape (or the side panel opening) keeps the same area in view */
   const lastRect = useRef(null);
   useEffect(() => {
@@ -2604,8 +2608,10 @@ export default function ModelData() {
     </button>
   );
   /* phones and tablets: one chip names the layer and where it comes from; tap for models, runs and layers */
+  /* a tablet held upright has no room for it beside the tabs: a row of its own (25 Dec 2026; it had shrunk to its icon) */
+  const chipRow = layout === 'tablet' && vw < 960;
   const dataChip = (
-    <button className="md-layer-btn" onClick={() => openPanel('data')} aria-label="Choose the model, run and layer" style={{ ...sel, flex: 1, minWidth: 0, padding: '5px 12px 5px 5px', display: 'flex', alignItems: 'center', gap: 9,
+    <button className="md-layer-btn" onClick={() => openPanel('data')} aria-label="Choose the model, run and layer" style={{ ...sel, flex: chipRow ? '1 1 100%' : 1, order: chipRow ? 1 : 0, minWidth: 0, padding: '5px 12px 5px 5px', display: 'flex', alignItems: 'center', gap: 9,
       textAlign: 'left', background: varOpen ? T.btn : sel.background }}>
       {layerBadge}
       <span style={{ flex: 1, minWidth: 0 }}>
@@ -2957,6 +2963,13 @@ export default function ModelData() {
   const chooseModel = (id) => {
     if (isProb) { setEnsId(id); setEnsRunIso(null); return; }
     setModelId(id); setRunIso(null);
+    /* one for the whole of Europe picked from the UK's map: Europe comes into view; one of the UK's own while the map
+       is somewhere it does not reach: the UK does */
+    if (UK_OF[id] && gridName === 'uk') setFitAfter('europe');
+    else if (view && gridName === 'eu' && gridOfModel(id) === 'uk') {
+      const [x, y] = projection('uk').toGrid(...projection('eu').fromGrid(view.cx, view.cy));
+      if (!(x > 0 && x < GRIDS.uk.nx && y > 0 && y < GRIDS.uk.ny)) setFitAfter('uk');
+    }
     /* a regional model picked while the map is elsewhere: its own area comes into view */
     const area = MODEL_AREA[id];
     if (area && gridOfModel(id) === gridName) {
@@ -2980,10 +2993,10 @@ export default function ModelData() {
   );
   /* desktop: the top bar's labelled fields. Each says what it is (MODEL, RUN) above what it holds,
      and the whole box opens its list */
-  const topField = (label, text, el, title) => (
-    <div className="md-field" title={title}>
+  const topField = (label, text, el, title, shown) => (               // shown: what the closed field says, where that is less than its list does
+    <div className={`md-field${shown ? ' is-shown' : ''}`} title={title}>
       <span className="md-field-lab">{label}</span>
-      <span className="md-field-size" aria-hidden="true">{text}</span>
+      <span className="md-field-size" aria-hidden="true">{shown || text}</span>
       {el}
       <ChevronDown className="md-field-chev" />
     </div>
@@ -2996,7 +3009,34 @@ export default function ModelData() {
   );
   const modelField = (list, value) => topField('Model', model ? modelText(model) : '', (
     <select className="md-field-sel" value={value} onChange={(e) => chooseModel(e.target.value)} aria-label="Model">{modelOptions(list)}</select>
-  ), model ? `${model.label} · ${MODEL_INFO[model.id]?.[2] || model.source || ''}` : 'Model');
+  ), model ? `${model.label} · ${MODEL_INFO[model.id]?.[2] || model.source || ''}` : 'Model',
+  hasArea && area === 'europe' ? modelText({ ...model, id: areaUk }).replace(MODEL_INFO[areaUk][1], MODEL_INFO[model.id][1]) : null);   // AREA says Europe
+  /* AREA (25 Dec 2026): the models with a map of the UK and Ireland and one of the whole of Europe go from one to the
+     other with the layer, the run and the time as they were */
+  const areaUk = !timeSteps && !isProb && !isEns && !isLong ? (EUROPE_OF[modelId] ? modelId : UK_OF[modelId]) : null;
+  const hasArea = !!areaUk && [areaUk, EUROPE_OF[areaUk]].every((id) => cat?.models?.some((m) => m.id === id && m.runs?.length));
+  const area = UK_OF[modelId] ? 'europe' : 'uk';
+  const AREA_NAMES = [['uk', 'UK & Ireland'], ['europe', 'Europe']];
+  const chooseArea = (to) => {
+    if (to === area) return;
+    const id = to === 'europe' ? EUROPE_OF[areaUk] : areaUk;
+    const other = cat.models.find((m) => m.id === id);
+    setModelId(id);
+    /* the run it opens on by itself is left to move on with the newest; any other is held to */
+    setRunIso(run && defaultRun(other)?.run !== run.run && other.runs.some((r) => r.run === run.run) ? run.run : null);
+    setFitAfter(to);
+  };
+  const areaField = hasArea && topField('Area', AREA_NAMES.find(([k]) => k === area)[1], (
+    <select className="md-field-sel" value={area} onChange={(e) => chooseArea(e.target.value)} aria-label="Area">
+      {AREA_NAMES.map(([k, label]) => <option key={k} value={k} style={{ color: '#111' }}>{label}</option>)}
+    </select>
+  ), 'The UK and Ireland in detail, or the whole of Europe', area === 'europe' ? 'Europe' : 'UK');
+  const areaRow = hasArea && (
+    <div className="md-area" role="group" aria-label="Area">
+      <span className="md-area-lab">Area</span>
+      {AREA_NAMES.map(([k, label]) => <button key={k} type="button" aria-pressed={k === area} onClick={() => chooseArea(k)}>{label}</button>)}
+    </div>
+  );
   const nr = model && !timeSteps && !STATIC_RUNS.has(model.id) ? nextRunText(nextRuns[model.id], clock) : null;
   /* a newer run than the one on show: whole (green), or still arriving (amber: the page stays on the
      last whole run until most of a new one is in) */
@@ -3205,10 +3245,13 @@ export default function ModelData() {
   /* (two labelled pickers, MODEL and RUN, side by side: the device's own lists, which always scroll,
      where a row of chips had to be swiped sideways) */
   const modelRunRow = cat && !timeSteps && (
-    <div className="mdb-fields">
-      {isProb ? modelField(cat.ensembles, ensId) : modelField(cat.models, modelId)}
-      {runField}
-    </div>
+    <>
+      <div className="mdb-fields">
+        {isProb ? modelField(cat.ensembles, ensId) : modelField(cat.models, modelId)}
+        {runField}
+      </div>
+      {areaRow}
+    </>
   );
   /* the layer picker, where it opens */
   const browser = (pos, extra) => (
@@ -3826,6 +3869,7 @@ export default function ModelData() {
                     : isProb
                     ? modelField(cat.ensembles, ensId)
                     : modelField(cat.models, modelId))}
+                  {areaField}
                   {!isLong && runField}
                   {!isLong && varButton}
                 </>
@@ -3839,10 +3883,11 @@ export default function ModelData() {
             {!isLong && <div style={{ ...pill, padding: flat ? 0 : 7, display: 'flex', alignItems: 'center', gap: flat ? 2 : 6, pointerEvents: 'auto', flexShrink: 0 }}>{compareBtn}{layersBtn}</div>}
           </>
         ) : (
-          <div style={{ ...pill, padding: flat ? '5px 0' : phone ? 4 : 5, display: 'flex', alignItems: 'center', gap: phone ? 6 : 6, pointerEvents: 'auto', flex: 1, minWidth: 0 }}>
+          <div style={{ ...pill, padding: flat ? '5px 0' : phone ? 4 : 5, display: 'flex', flexWrap: chipRow ? 'wrap' : 'nowrap', alignItems: 'center', gap: 6, pointerEvents: 'auto', flex: 1, minWidth: 0 }}>
             {phone ? modeBtn : modeSeg}
             {isEns && <div ref={setEnsHead} style={{ display: 'contents' }} />}
             {!isLong && dataChip}
+            {chipRow && <span style={{ flex: 1 }} />}
             {!phone && !isLong && compareBtn}
             {!phone && !isLong && layersBtn}
           </div>
@@ -3907,7 +3952,7 @@ export default function ModelData() {
         const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
         const body = ptool.kind === 'models' ? (
           <ModelsAtPoint t={T} phone={phone} place={ptool.place} lat={ptool.lat} lon={ptool.lon} v={varKey} label={vmeta?.label || varKey} unit={vmeta?.unit || ''} validMs={validMs} onClose={close}
-            names={SHORT_NAMES} models={[...(cat?.models || []).filter((m) => m.runs?.length && m.variables?.includes(varKey) && !['frost', 'gefs_aer', 'ecmwf_ensm', 'aifs_ensm', 'icon_epsm', 'mix'].includes(m.id)).map((m) => m.id)]} />
+            names={SHORT_NAMES} models={[...(cat?.models || []).filter((m) => m.runs?.length && m.variables?.includes(varKey) && !['frost', 'gefs_aer', 'ecmwf_ensm', 'aifs_ensm', 'icon_epsm', 'mix', 'mix_eu', 'consensus_eu'].includes(m.id)).map((m) => m.id)]} />
         ) : ptool.kind === 'plume' ? (
           <EnsemblePlume t={T} phone={phone} place={ptool.place} data={plume} thr={thr} dir={dir} unit={fmeta?.unit || ''} label={preset.label} ensName={model?.label || ''} validMs={validMs} onClose={close} />
         ) : ptool.kind === 'sounding' ? (

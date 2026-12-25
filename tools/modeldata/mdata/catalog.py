@@ -118,6 +118,7 @@ def mix_entry(models):
 
 
 KEEP_ALL = {'replay'}
+OURS = ('mix', 'consensus', 'mix_eu', 'consensus_eu')       # our own blends: listed from the other models' runs
 
 
 def prune(keep_hours=36):
@@ -155,7 +156,7 @@ def main():
     from . import ens
     with cf.ThreadPoolExecutor(len(MODELS) + 1) as ex:
         ens_fut = ex.submit(ens.catalog_entries)
-        models = list(ex.map(model_entry, [m for m in MODELS.values() if m.id not in ('mix', 'consensus')]))
+        models = list(ex.map(model_entry, [m for m in MODELS.values() if m.id not in OURS]))
         ensembles = ens_fut.result()
     # a model whose listing failed this time keeps its last good runs
     models = [m if m['runs'] or m['id'] not in old else dict(old[m['id']], stale=True) for m in models]
@@ -181,7 +182,15 @@ def main():
                 cons['made'] = MODELS['consensus'].made
             models.append(cons)
     except Exception as e:                                # noqa: BLE001
+        cons = None
         print('consensus listing failed:', e)
+    try:                                                  # and both over the whole of Europe (mdata/europe.py)
+        from .europe import consensus_entry as wide_entry, short_entry
+        for e in (wide_entry(cons), short_entry(models)):
+            if e and e['id'] in MODELS:
+                models.append(dict(e, variables=list(MODELS[e['id']].variables), made=MODELS[e['id']].made))
+    except Exception as e:                                # noqa: BLE001
+        print('listing over Europe failed:', e)
     write_json(DATA / 'catalog.json', {
         'generated': datetime.now(timezone.utc).isoformat(), 'grid': grid_meta('uk'), 'grids': {g: grid_meta(g) for g in GRIDS},
         'variables': VARIABLES, 'models': models, 'ensembles': ensembles, 'ens_fields': ens.FIELDS})

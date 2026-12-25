@@ -19,7 +19,7 @@ export const MODEL_COLOURS = {
   consensus: '#0f172a', ukv: '#0284c7', mo_global: '#38bdf8', mix: '#0891b2', ifs: '#dc2626', aifs: '#f97316', gfs: '#16a34a',
   aigfs: '#65a30d', gefs_mean: '#86efac', icon: '#9333ea', icon_europe: '#c084fc', gdps: '#ca8a04', arpege: '#db2777', arome: '#f472b6', meps: '#0d9488',
 };
-const HIDE = new Set(['icon_europe']);              // the same model on the other grid
+const HIDE = new Set(['icon_europe', 'consensus_eu', 'mix_eu']);   // the same model on the other grid
 const fmtT = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const fmtDayShort = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric' });
 const fmtNum = (v, unit) => (v == null || !Number.isFinite(v) ? '—' : `${Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10}${unit ? ` ${unit}` : ''}`);

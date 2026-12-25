@@ -113,8 +113,8 @@ export function record(hist, items, now) {
 
 /* the models of the Model Data page that are not MyWeatherUK's own, in the page's order; the storm replays are
    a fixed library, not a forecast, and are left out */
-const OWN = { consensus: 'MWUK', mix: 'MWUK SHORT' };
-const SKIP = new Set(['replay', 'frost', 'consensus', 'mix']);
+const OWN = { consensus: 'MWUK', mix: 'MWUK SHORT', consensus_eu: 'MWUK Europe', mix_eu: 'MWUK SHORT Europe' };
+const SKIP = new Set(['replay', 'frost', ...Object.keys(OWN)]);
 
 export function mountStatus(app, {
   port = Number(process.env.API_PORT || 8787), base = `http://127.0.0.1:${port}`,
@@ -184,6 +184,8 @@ export function mountStatus(app, {
     const mwuk = [];
     mwuk.push({ ...modelItem('consensus', 'MWUK'), blurb: 'Nine of the world\'s models blended into one, on a 2 km grid' });
     mwuk.push({ ...modelItem('mix', 'MWUK SHORT'), blurb: 'Our 2 km blend of the Met Office UKV and ICON-EU, three days ahead' });
+    mwuk.push({ ...modelItem('consensus_eu', OWN.consensus_eu), blurb: 'The same forecast as MWUK, across the whole of Europe on a 10 km grid' });
+    mwuk.push({ ...modelItem('mix_eu', OWN.mix_eu), blurb: 'MWUK SHORT carried on across Europe with ICON-EU, ARPEGE and the Met Office Global model' });
     {
       const runs = frostRuns ? await safe(() => frostRuns(), null) : null;
       const newest = Date.parse(runs?.[0]?.run) || (cat.ok ? newestOf(model('frost')) : NaN);

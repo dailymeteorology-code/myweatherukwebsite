@@ -86,27 +86,33 @@ def frames_root(name):
     return DATA / 'frames' if name == 'uk' else DATA / f'frames_{name}'
 
 
+def static_root(name):
+    """Where a grid's fixed layers are kept (STATIC, for this process's own)."""
+    return DATA / 'static' if name == 'uk' else DATA / 'static' / name
+
+
 _LL = {}
 
 
-def lonlat():
-    """Cell-centre longitude/latitude of the display grid, (NY, NX) float64, row 0 north."""
-    if 'll' not in _LL:
-        f = STATIC / 'lonlat.npz'
+def lonlat(name=GRID):
+    """Cell-centre longitude/latitude of the display grid (or of another by its name), (NY, NX) float64, row 0 north."""
+    if name not in _LL:
+        f = static_root(name) / 'lonlat.npz'
         if f.exists():
             z = np.load(f)
-            _LL['ll'] = (z['lon'], z['lat'])
+            _LL[name] = (z['lon'], z['lat'])
         else:
             from pyproj import Transformer
-            tr = Transformer.from_crs(PROJ, 'EPSG:4326', always_xy=True)
-            x = X0 + DX * np.arange(NX)
-            y = Y_TOP - DX * np.arange(NY)
+            g = grid_meta(name)
+            tr = Transformer.from_crs(g['proj'], 'EPSG:4326', always_xy=True)
+            x = g['x0'] + g['dx'] * np.arange(g['nx'])
+            y = g['y_top'] - g['dx'] * np.arange(g['ny'])
             xx, yy = np.meshgrid(x, y)
             lon, lat = tr.transform(xx, yy)
-            STATIC.mkdir(parents=True, exist_ok=True)
+            f.parent.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(f, lon=lon, lat=lat)
-            _LL['ll'] = (lon, lat)
-    return _LL['ll']
+            _LL[name] = (lon, lat)
+    return _LL[name]
 
 
 def regular_index(lats, lons):
@@ -193,15 +199,15 @@ if njit:
         return out
 
 
-def smooth_sample(a, frac):
+def smooth_sample(a, frac, shape=(NY, NX)):
     """A coarse model's field on the display grid, interpolated smoothly (cubic, clamped so
     it cannot overshoot: no negative rain, no invented peaks). frac = regular_frac(...)."""
     fj, fi, wrap = frac
     a = np.ascontiguousarray(a, np.float64)
     if njit:
-        return _cubic_kernel(a, fj, fi, wrap).reshape(NY, NX)
+        return _cubic_kernel(a, fj, fi, wrap).reshape(shape)
     from scipy import ndimage
-    return ndimage.map_coordinates(np.nan_to_num(a), [fj, fi], order=1, mode='grid-wrap' if wrap else 'nearest').astype(np.float32).reshape(NY, NX)
+    return ndimage.map_coordinates(np.nan_to_num(a), [fj, fi], order=1, mode='grid-wrap' if wrap else 'nearest').astype(np.float32).reshape(shape)
 
 
 def encode(a, enc):
