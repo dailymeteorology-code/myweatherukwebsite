@@ -1,5 +1,5 @@
 {
- "made": "2026-12-24T22:09:49.331Z",
+ "made": "2026-12-25T13:14:32.383Z",
  "files": 322,
  "strings": [
   "— options",
@@ -3115,7 +3115,7 @@
   "MWUK SHORT",
   "MWUK SHORT: MyWeatherUK’s short-range model, three days ahead, with a new run every hour for the next twelve hours. A blend of the Met Office UKV and DWD ICON-EU, leaning on the UKV at first. Its rain covers about as much ground as the Met Office radar shows, and it makes the radar’s forecast.",
   "MWUK, in bold, is the middle of the models at each hour. A model whose layer has not been made yet shows no line: open it on the map once and it appears here.",
-  "MWUK: the middle forecast of nine models (the Met Office UKV and Global, ECMWF and its AI model, GFS and its AI model, ICON-EU, Canada’s GDPS and France’s ARPEGE), cell by cell, on a 2 km map. When they disagree it takes neither extreme. Each runs from the models’ newest runs at 00, 06, 12 and 18 UTC (a slow model joins with its last one). Models showing rain and the temperature and pressure spreads show how far they agree. Its precipitation type is its own rate in the kind the models give there: the middle of their rain, sleet and snow, or ice where at least two, and half of those with something falling, show ice.",
+  "MWUK: the middle forecast of nine models (the Met Office UKV and Global, ECMWF and its AI model, GFS and its AI model, ICON-EU, Canada’s GDPS and France’s ARPEGE), cell by cell, on a 2 km map. When they disagree it takes neither extreme. Its rain is made another way, because every model spreads light rain too widely: each is first corrected against the Met Office radar, and together they cover about as much ground as the radar shows. Each runs from the models’ newest runs at 00, 06, 12 and 18 UTC (a slow model joins with its last one). Models showing rain and the temperature and pressure spreads show how far they agree. Its precipitation type is its own rate in the kind the models give there: the middle of their rain, sleet and snow, or ice where at least two, and half of those with something falling, show ice.",
   "My location",
   "My outlooks",
   "MyWeatherUK — Early Access",

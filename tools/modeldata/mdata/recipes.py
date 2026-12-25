@@ -182,6 +182,26 @@ def inputs_of(var):
     return [i if isinstance(i, str) else i[0] for i in RECIPES[var][0]]
 
 
+def made_of(variables, sources, number):
+    """{layer: number} for each of a model's layers that is one of `sources` or is made from one, by however many
+    steps (the way our own models' rain is made: mdata/mix.py, mdata/consensus.py). A layer's status.json carries
+    the number; frames made under another, or none, are thrown away and made again (mdata/job.py, server/modelData.js)."""
+    from .models import ALIASES
+    out = {}
+    for v in variables:
+        todo, seen = [v], set()
+        while todo:
+            x = todo.pop()
+            if x in seen:
+                continue
+            seen.add(x)
+            if x in sources:
+                out[v] = number
+                break
+            todo += ([ALIASES[x]] if x in ALIASES else []) + (list(inputs_of(x)) if x in RECIPES else [])
+    return out
+
+
 def _lags_fit(m, var):
     """A recipe that looks back in time only for a model whose steps it can find for at least half
     its run (a 3-hour change has nothing to compare on a 6-hourly model)."""

@@ -26,22 +26,36 @@ Steps. Every three hours to T+120, then every six to T+360, while at least four 
 far; a member with no step at that valid time is drawn between its two nearest steps.
 
 Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
-  * precip_rate, t2, mslp, wind10, gust10, tcc, t850, z500 and (17 Nov 2026, the user: "any more
+  * t2, mslp, wind10, gust10, tcc, t850, z500 and (17 Nov 2026, the user: "any more
     variables you can add to the MWUK model") every layer most members give: the dew point, the ground
     and sea temperature, wind chill, temperature at 925, 700 and 500 hPa, humidity at 850 and 700 hPa,
     the 850 hPa height, the 1000-500 hPa thickness, wind at 925, 850, 700, 500, 300 and 250 hPa, vertical
     motion at 700 hPa, vorticity at 500 hPa, low, medium and high cloud, visibility, sunshine (downward
     solar radiation), CAPE and precipitable water: the median of the members that give it (MEDIAN);
+  * precip_rate: the members' rain measured against the weather radar (the module's Rain);
   * precip_total, snow_total: the median of each member's total since this run's own time (TOTALS:
     a member's run can start up to 12 hours earlier); snow_acc is snow_total in cm at 10:1;
   * wdir10: the direction of the members' mean wind;
-  * rain_agree: the share of the members giving rain there (0.2 mm/h or more);
+  * rain_agree: the share of the members giving rain there (0.2 mm/h or more, each read as the radar's);
   * t2_spread, mslp_spread: how far apart the members are (their standard deviation);
-  * ptype: the precipitation rate's median (precip_rate) in the kind the members give where it falls
+  * ptype: the precipitation rate (precip_rate) in the kind the members give where it falls
     (16 Nov 2026, at the user's request: ConsensusModel._ptype).
 The layers made from those (mdata/recipes.py: wet-bulb, humidity, humidex, cloud base, frost risk,
 the 850 hPa dew point and wet-bulb potential temperature, lapse rates, Total Totals, K-index, 6 and 24
 hour totals...) come by themselves, as for every model (models.py add_recipes).
+
+Rain (25 Dec 2026, the user: "this maybe a wider problem across the board"). Until then the rate was the
+members' median as well, and wrong at both ends. Every model rains too lightly over too much ground, and no
+two put a band in the same place: over 142 forecasts of 17 April to 23 December 2026, 9 to 108 hours ahead,
+the radar had rain on 11 % of what it sees and the median on 28 %; and 2 mm/h or more on 1.6 % and 0.2 %.
+Now (mdata/rain.py) each member's rates are read as the radar's that come as often (AS_OFTEN: measured on
+those forecasts), those that are a mean since the step before taken about the moment (MEANS); the members
+together say where it falls, each by its share (SHARE); and that ground is given the rates they have between
+them. On the same forecasts, each half read with the tables of the other, the rain covers 11 %, 2 mm/h or more
+1.6 %, and the fractions skill (over 6 to 62 km, the mean of 0.1, 0.5 and 2 mm/h) is 0.465 where the median had
+0.373: 0.501 and 0.430 in the first day, 0.423 and 0.245 from the fourth on. The totals are still the median of the
+members' totals: over a day they were near what England's rain gauges caught.
+
 A member's layers that are not made yet are made first: those on this grid here, those on the wide
 grid each in a process of its own (a process works on one grid, mdata/common.py).
 """
@@ -58,6 +72,8 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
+from . import rain as R
+from .mix import AS_OFTEN as MIX_AS_OFTEN
 from .common import DATA, GRID, GRIDS, ROOT, STATIC, frames_root, grid_of, lonlat, read_frame, smooth_sample, write_json
 
 try:
@@ -66,16 +82,39 @@ except ImportError:
     _cubic_kernel = None
 
 MEMBERS = ('ukv', 'icon', 'mo_global', 'ifs', 'aifs', 'gfs', 'aigfs', 'gdps', 'arpege')
-MEDIAN = ['precip_rate', 't2', 'mslp', 'wind10', 'gust10', 'tcc', 't850', 'z500',
+MEDIAN = ['t2', 'mslp', 'wind10', 'gust10', 'tcc', 't850', 'z500',
           # 17 Nov 2026: every layer five or more of the nine give (the recipes made from them come by themselves)
           'td2', 'tskin', 'windchill', 't925', 't700', 't500', 'rh850', 'rh700', 'z850', 'thick',
           'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'w700', 'vort500',
           'lcc', 'mcc', 'hcc', 'vis', 'sw_down', 'cape_mu', 'pw']
 TOTALS = ['precip_total', 'snow_total']                # running totals: each member's since this run's own time
-VARS = MEDIAN + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain_agree', 't2_spread', 'mslp_spread']
+VARS = ['precip_rate'] + MEDIAN + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain_agree', 't2_spread', 'mslp_spread']
 SRC_OF = {'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['mslp'], 'wdir10': ['wind10', 'wdir10'],
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
+RAIN_MADE = 1                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
+MEANS = {'icon', 'ifs', 'aifs', 'aigfs', 'arpege'}            # their rate is the mean since the step before
+# The rates of each member that come as often as the radar's rain.RADAR (0.05, 0.1, 0.2, 0.5, 1, 2, 4 and 8 mm/h), those
+# of MEANS about the moment. From 142 forecasts of 17 April to 23 December 2026, 9 to 108 hours ahead (GDPS 52 of them
+# from 26 November on, ARPEGE 23 from 10 December on); the UKV's and ICON-EU's are MWUK SHORT's.
+AS_OFTEN = {
+    'ukv': MIX_AS_OFTEN['ukv'], 'icon': MIX_AS_OFTEN['icon'],
+    'mo_global': (0.289, 0.348, 0.451, 0.719, 1.11, 1.85, 3.15, 5.12),
+    'ifs': (0.381, 0.420, 0.487, 0.645, 0.855, 1.23, 1.87, 2.86),
+    'aifs': (0.406, 0.438, 0.488, 0.600, 0.753, 1.00, 1.35, 1.80),
+    'gfs': (0.260, 0.299, 0.370, 0.566, 0.899, 1.58, 2.86, 5.53),
+    'aigfs': (0.364, 0.398, 0.454, 0.588, 0.753, 1.05, 1.44, 1.92),
+    'gdps': (0.353, 0.403, 0.490, 0.713, 1.06, 1.71, 2.86, 4.70),
+    'arpege': (0.376, 0.416, 0.483, 0.649, 0.912, 1.41, 2.24, 3.46)}
+# How much each member's rain counts, at T+18, 36, 60 and 90 (in between by the time; a share is of those there). Broad
+# steps only, each a model or a pair raised or lowered alone on those forecasts: the UKV leads the first two days, the two
+# AI models the fourth on, when the others put their bands apart. A free search for them did worse, on forecasts it
+# had not seen, than all alike. ICON-EU, which no archive holds, counts as one throughout.
+SHARE_AT = (18, 36, 60, 90)
+SHARE = {
+    'ukv': (3, 2, 1.5, 0.5), 'icon': (1, 1, 1, 1), 'mo_global': (1, 1, 1, 0.7), 'ifs': (1, 1, 1, 1),
+    'aifs': (0.5, 0.8, 1, 2.5), 'gfs': (0.8, 0.8, 0.8, 0.5), 'aigfs': (0.5, 0.8, 1, 2.5),
+    'gdps': (1, 0.8, 0.6, 0.6), 'arpege': (1, 1, 1, 1)}
 MIN_MEMBERS = 4                # a step is listed while at least this many members reach it
 MIN_NOW = 3                    # and made while at least this many have a frame there
 MIN_TYPED = 2                  # ptype: its rate from those, its kind while two give one (few do past T+144)
@@ -92,6 +131,11 @@ _LOCK = threading.Lock()
 _POOL = ThreadPoolExecutor(6, thread_name_prefix='consensus-member')   # members' layers being made here, a few at once
 _JOBS = {}                                                             # (model, run iso, var) -> its Future
 _COMBINE = threading.Semaphore(3)                                      # nine full fields at once is ~40 MB: a few steps at a time
+
+
+def share(mid, h):
+    """How much a member's rain counts at T+h."""
+    return float(np.interp(h, SHARE_AT, SHARE[mid]))
 
 
 def _utc(s):
@@ -242,6 +286,12 @@ class ConsensusModel:
 
     def runs(self, n=None):
         return []                                      # listed by catalog_entry, from the members' entries
+
+    @property
+    def made(self):
+        """{layer: RAIN_MADE} for every layer the rain's rate is in (recipes.made_of)."""
+        from .recipes import made_of
+        return made_of(self.variables, {'precip_rate', 'rain_agree', 'ptype'}, RAIN_MADE)
 
     def entry(self, run):
         """A Consensus run's catalogue entry (or, before the catalogue lists it, worked out the same way)."""
@@ -394,31 +444,65 @@ class ConsensusModel:
         from scipy import ndimage
         return ndimage.map_coordinates(a, [fj[idx], fi[idx]], order=1, mode='nearest').astype(np.float32)
 
+    def _raw(self, mid, mrun, var, step):
+        """A member's frame at one of its steps, on its own grid."""
+        p = frames_root(grid_of(mid)) / mid / f'{mrun:%Y%m%dT%H%MZ}' / var / f'{step}.bin'
+        self._wait(mid, mrun, var, p)
+        if not p.exists():
+            raise FileNotFoundError(f'{mid} {var} has no T+{step}')
+        return self._read(p)
+
+    def _rate(self, mid, mrun, lead):
+        """A member's precipitation at a lead (hours), mm/h, on this grid. A rate that is the mean since the step
+        before is taken about the moment: that of the step it falls in or, on a step, that and the next one's."""
+        if mid not in MEANS:
+            return self._member(mid, mrun, 'precip_rate', lead)
+        st = self._mstep_list(mid, mrun)
+        at = next((s for s in st if s >= lead - 1e-6), None)
+        if at is None:
+            raise KeyError(f'{mid} does not reach T+{lead}')
+        after = next((s for s in st if s > at), None) if at - lead < 1e-6 else None
+        got = []
+        for s in (at, after):
+            if s is None or s <= st[0]:                    # (the first step has nothing before it)
+                continue
+            try:
+                got.append(self._raw(mid, mrun, 'precip_rate', s))
+            except FileNotFoundError:
+                if s == at:
+                    raise
+        if not got:
+            raise KeyError(f'{mid} has no rain about T+{lead}')
+        a = got[0] if len(got) == 1 else 0.5 * (got[0] + got[1])
+        return a if grid_of(mid) == GRID else self._up(a)
+
+    def rates(self, run, h):
+        """[(member, its precipitation at T+h read as the radar's)], each member once."""
+        vt = run + timedelta(hours=h)
+        got = self._first(self.members(run, 'precip_rate', h),
+                          lambda mid, mrun: (mid, R.like_radar(self._rate(mid, mrun, (vt - mrun).total_seconds() / 3600), AS_OFTEN[mid])))
+        if len(got) < MIN_NOW:
+            raise KeyError(f'MWUK: {len(got)} members at T+{h}')
+        return got
+
     def _member(self, mid, mrun, var, lead):
         """A member's field at a lead (hours) on this grid: between its two nearest steps where it has
         none there (a direction: the nearer one), and a wide-grid model's drawn up onto the 2 km grid."""
-        d = frames_root(grid_of(mid)) / mid / f'{mrun:%Y%m%dT%H%MZ}' / var
         st = self._mstep_list(mid, mrun)
         lo = max((s for s in st if s <= lead + 1e-6), default=None)
         hi = min((s for s in st if s >= lead - 1e-6), default=None)
         if lo is None or hi is None:
             raise KeyError(f'{mid} does not reach T+{lead}')
-        pl, ph = d / f'{lo}.bin', d / f'{hi}.bin'
-        self._wait(mid, mrun, var, pl)
-        if not pl.exists():
-            raise FileNotFoundError(f'{mid} {var} has no T+{lo}')
-        a = self._read(pl)
+        a = self._raw(mid, mrun, var, lo)
         if hi != lo:
             if var == 'wdir10':
                 if hi - lead < lead - lo:
-                    self._wait(mid, mrun, var, ph)
-                    a = self._read(ph) if ph.exists() else a
+                    try:
+                        a = self._raw(mid, mrun, var, hi)
+                    except FileNotFoundError:
+                        pass
             else:
-                self._wait(mid, mrun, var, ph)
-                if not ph.exists():
-                    raise FileNotFoundError(f'{mid} {var} has no T+{hi}')
-                t = (lead - lo) / (hi - lo)
-                a = a + t * (self._read(ph) - a)
+                a = a + (lead - lo) / (hi - lo) * (self._raw(mid, mrun, var, hi) - a)
         if grid_of(mid) != GRID:
             if var == 'wdir10':
                 raise ValueError('a direction is made from its components')
@@ -508,6 +592,16 @@ class ConsensusModel:
     def field(self, run, h, var, prev_h, prev_raw=None):
         if var == 'ptype':
             return self._ptype(run, h, prev_h)
+        if var in ('precip_rate', 'rain_agree'):           # its rain (the module's Rain)
+            mids, got = zip(*self.rates(run, h))
+            with _COMBINE:
+                if var == 'precip_rate':
+                    s = [share(m, h) for m in mids]
+                    return R.pooled(got, s, R.where(got, s))
+                n = np.sum([np.isfinite(a) for a in got], 0)
+                with np.errstate(all='ignore'):
+                    out = 100.0 * np.sum([a >= RAIN for a in got], 0) / np.maximum(n, 1)
+                return np.where(n < MIN_NOW, np.nan, out).astype(np.float32)
         vt = run + timedelta(hours=h)
         mems = self.members(run, var, h)
         lead = lambda mrun: (vt - mrun).total_seconds() / 3600     # noqa: E731
@@ -548,11 +642,7 @@ class ConsensusModel:
         with _COMBINE:
             A = np.stack(stack)
             with np.errstate(all='ignore'):
-                if var == 'rain_agree':
-                    n = np.isfinite(A).sum(0)
-                    out = 100.0 * (A >= RAIN).sum(0) / np.maximum(n, 1)
-                    out[n < MIN_NOW] = np.nan
-                elif var in ('t2_spread', 'mslp_spread'):
+                if var in ('t2_spread', 'mslp_spread'):
                     out = np.nanstd(A, 0)
                 else:
                     out = np.nanmedian(A, 0) if np.isnan(A).any() else np.median(A, 0)

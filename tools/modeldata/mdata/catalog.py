@@ -178,6 +178,7 @@ def main():
         if cons:
             if 'consensus' in MODELS:
                 cons['variables'] = list(MODELS['consensus'].variables)
+                cons['made'] = MODELS['consensus'].made
             models.append(cons)
     except Exception as e:                                # noqa: BLE001
         print('consensus listing failed:', e)

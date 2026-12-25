@@ -53,6 +53,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
+from . import rain as R
 from .common import DATA, FRAMES, read_frame
 
 # fields both models have, blended directly (the others come from these: job.py derived/alias/peak)
@@ -67,7 +68,7 @@ SHORTEST = 12                                               # a UKV run is a Mix
 # The rates of each model that come as often as the radar's RADAR (mm/h). The UKV's: 97 rainy situations of
 # January 2025 to December 2026 and every hour of 2-4 and 22-23 December 2026, half and half; ICON-EU's (the
 # mean of the hour before and the one after): those five days. Above the last, its ratio is held.
-RADAR = (0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 4.0, 8.0)
+RADAR = R.RADAR
 AS_OFTEN = {'ukv': (0.137, 0.181, 0.295, 0.605, 1.12, 2.11, 4.07, 8.11),
             'icon': (0.274, 0.311, 0.378, 0.518, 0.72, 1.09)}
 # The same for what falls in an hour. A passing shower wets far more ground in an hour than it covers at any
@@ -139,58 +140,21 @@ def matched(a, b, w):
 
 
 def pooled(a, b, w, where):
-    """Two fields of rain as one: `where` says where, and its ground is given the rates a and b have between
-    them, each counting its share (a's w), the greatest first: the rain covers as much as it does in the two on
-    average, and no rate is watered down. Dry where `where` is 0; NaN where neither model reaches."""
-    ga, gb = np.isfinite(a), np.isfinite(b)
-    ok = ga | gb
-    n = int(ok.sum())
-    out = np.where(ok, 0.0, np.nan).astype(np.float32)
-    vals, share = [], []
-    for x, g, s in ((a, ga, w), (b, gb, 1 - w)):
-        v = x[g]
-        s = s if ga.any() and gb.any() else 1.0
-        if v.size and s > 0:
-            v_wet = v[v > 0]
-            vals.append(v_wet)
-            share.append(np.full(v_wet.size, s * n / v.size))
-    vals, share = np.concatenate(vals or [np.zeros(0)]), np.concatenate(share or [np.zeros(0)])
-    idx = np.flatnonzero(ok & (np.nan_to_num(where) > 0))
-    top = min(int(round(share.sum())), idx.size)
-    if top < 1:
-        return out
-    o = np.argsort(-vals, kind='stable')
-    target = np.interp(np.arange(top) + 0.5, np.cumsum(share[o]) - 0.5 * share[o], vals[o])
-    z = where.flat[idx]
-    if top < idx.size:
-        k = np.argpartition(-z, top - 1)[:top]
-        idx, z = idx[k], z[k]
-    out.flat[idx[np.argsort(-z, kind='stable')]] = target
-    return out
+    """Two fields of rain as one (rain.pooled): `where` says where, a counts w and b the rest."""
+    return R.pooled((a, b), (w, 1 - w), where)
 
 
 def like_radar(a, src, often=AS_OFTEN):
-    """A model's rates (mm/h) as the radar's that come as often; under the lowest, dry (NaN kept)."""
-    at = np.log(often[src])
-    to = np.log(RADAR[:len(at)])
-    out = np.where(np.isfinite(a), 0.0, np.nan).astype(np.float32)
-    wet = np.nan_to_num(a) >= often[src][0]
-    x = np.log(a[wet])
-    out[wet] = np.exp(np.where(x > at[-1], x + to[-1] - at[-1], np.interp(x, at, to)))
-    return out
+    """A model's rates (mm/h) as the radar's that come as often; under the lowest, dry (rain.like_radar)."""
+    return R.like_radar(a, often[src])
 
 
 def rain(u, i, w, often=AS_OFTEN):
     """The two models' precipitation (mm/h; the UKV's at the moment, ICON-EU's mean about it) as one; `often`
     AS_OFTEN_HOUR for their means over the same hours."""
-    from scipy import ndimage
-    log = lambda a: np.log1p(10.0 * np.clip(np.nan_to_num(a), 0, 200))            # noqa: E731
     if i is None or not np.isfinite(i).any():
         return like_radar(u, 'ukv', often)
-    ga, gb = np.isfinite(u), np.isfinite(i)
-    z = np.where(ga & gb, w * log(u) + (1 - w) * log(i), np.where(ga, log(u), log(i))).astype(np.float32)
-    z += 0.03 * ndimage.gaussian_filter(z, 3.0) * (z > 0)                         # of two places alike, the one nearer to more
-    return pooled(like_radar(u, 'ukv', often), like_radar(i, 'icon', often), w, z)
+    return pooled(like_radar(u, 'ukv', often), like_radar(i, 'icon', often), w, R.where((u, i), (w, 1 - w)))
 
 
 def snow_part(u, su, i, si, w):
@@ -215,25 +179,9 @@ class MixModel:
 
     @property
     def made(self):
-        """{layer: RAIN_MADE} for every layer the rain is in, itself or by way of the layers it is made from. A
-        layer's status.json carries the number; frames made under another (or none: before 23 Dec 2026) are
-        thrown away and made again (mdata/job.py, server/modelData.js)."""
-        from .models import ALIASES
-        from .recipes import RECIPES, inputs_of
-        rain = RAIN | set(TOTALS) | {'ptype', 'wx'}
-        out = {}
-        for v in self.variables:
-            todo, seen = [v], set()
-            while todo:
-                x = todo.pop()
-                if x in seen:
-                    continue
-                seen.add(x)
-                if x in rain:
-                    out[v] = RAIN_MADE
-                    break
-                todo += ([ALIASES[x]] if x in ALIASES else []) + (list(inputs_of(x)) if x in RECIPES else [])
-        return out
+        """{layer: RAIN_MADE} for every layer the rain is in (recipes.made_of); none before 23 Dec 2026."""
+        from .recipes import made_of
+        return made_of(self.variables, RAIN | set(TOTALS) | {'ptype', 'wx'}, RAIN_MADE)
 
     def entry(self, run):
         """A Mix run's catalogue entry: the catalogue's own, or (before it lists the Mix) worked out from
