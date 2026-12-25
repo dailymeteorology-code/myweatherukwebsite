@@ -880,6 +880,13 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
   }
   return { days, steps, runs: ol.runs, anchor: ol.anchor || null };
 }
+/** A day's weather, high and low, as its card and its title give them: the outlook's Day part (its Night once the
+    Day has gone), else the day's own from its hours (yesterday, or with no outlook). The heading over the day's
+    graph read it from the hours alone, so "Overcast" could stand under a title saying "Rain". */
+export function dayLead(model, d) {
+  const od = model.outlook?.days?.find((x) => x.day === d.day), p = od ? od.dayPart || od.nightPart : d;
+  return { cond: p.cond, windy: p.windy, isDay: od ? !!od.dayPart : true, hi: od?.hi ?? d.hi, lo: od?.lo ?? d.lo };
+}
 
 /* ── words ───────────────────────────────────────────────────────────────── */
 /* When a time falls, as said from now: '' today, 'overnight', 'tomorrow morning', 'Sat'... */

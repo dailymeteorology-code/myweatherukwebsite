@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { isWet, beginsAt, classify, compass, condLabel, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
+import { isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -400,8 +400,8 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     </div>
   );
   /* above the graph, top left: the temperature and weather now (the user, 9 Dec 2026), or on another day its
-     weather, high and low */
-  const today = nowMs >= x0 && nowMs < x1 && model.now?.t2 != null;
+     weather, high and low, the same as in the day's title */
+  const today = nowMs >= x0 && nowMs < x1 && model.now?.t2 != null, lead = dayLead(model, day);
   const head = today ? (
     <div className="lw-read-now">
       <WxIcon cond={model.now.cond} day={model.now.isDay} windy={model.now.windy} size={34} title={condLabel(model.now.cond, model.now.isDay, model.now.windy)} />
@@ -410,9 +410,9 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     </div>
   ) : (
     <div className="lw-read-now">
-      {day.cond && <WxIcon cond={day.cond} day windy={day.windy} size={34} title={condLabel(day.cond, true, day.windy)} />}
-      <b>{deg(day.hi == null ? null : T(day.hi))}</b>
-      <span><em>{day.lo != null ? `Low ${deg(T(day.lo))}` : 'High'}</em>{day.cond ? condLabel(day.cond, true, day.windy) : ''}</span>
+      {lead.cond && <WxIcon cond={lead.cond} day={lead.isDay} windy={lead.windy} size={34} title={condLabel(lead.cond, lead.isDay, lead.windy)} />}
+      <b>{deg(lead.hi == null ? null : T(lead.hi))}</b>
+      <span><em>{lead.lo != null ? `Low ${deg(T(lead.lo))}` : 'High'}</em>{lead.cond ? condLabel(lead.cond, lead.isDay, lead.windy) : ''}</span>
     </div>
   );
 

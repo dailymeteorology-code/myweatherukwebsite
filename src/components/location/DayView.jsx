@@ -21,7 +21,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import LocationCharts from '@/components/location/LocationCharts';
-import { condLabel, longDay } from '@/lib/ukvLocation';
+import { condLabel, dayLead, longDay } from '@/lib/ukvLocation';
 
 const PHONE = '(max-width: 640px)';
 
@@ -65,11 +65,7 @@ export default function DayView({ model, day, onDay, onClose, T, layer = null, c
   }, [i, days, onClose, onDay]);
   if (!d) return null;
 
-  /* the outlook's day, where there is one: its Day part leads, as on the day card */
-  const od = model.outlook?.days?.find((x) => x.day === day) || null;
-  const lead = od ? (od.dayPart || od.nightPart) : d;
-  const isDay = od ? !!od.dayPart : true;
-  const hi = od?.hi ?? d.hi, lo = od?.lo ?? d.lo;
+  const lead = dayLead(model, d), { isDay, hi, lo } = lead;
   const deg = (c) => (c == null ? '—' : `${Math.round(T(c))}°`);
 
   /* on a phone: drag the handle or the header down to put the sheet away */
@@ -132,10 +128,10 @@ export default function DayView({ model, day, onDay, onClose, T, layer = null, c
         onPointerDown={drag.down} onPointerMove={drag.move} onPointerUp={drag.up} onPointerCancel={drag.cancel}>
         <div className="lw-sh-grab" aria-hidden="true"><i /></div>
         <div className="lw-sh-head">
-          {lead?.cond && <WxIcon cond={lead.cond} day={isDay} windy={lead.windy} size={44} title={condLabel(lead.cond, isDay, lead.windy)} />}
+          {lead.cond && <WxIcon cond={lead.cond} day={isDay} windy={lead.windy} size={44} title={condLabel(lead.cond, isDay, lead.windy)} />}
           <div className="lw-sh-when">
             <b>{longDay(d.day)}</b>
-            <span>{d.past ? `Observed${lead?.cond ? ` · ${condLabel(lead.cond, isDay, lead.windy)}` : ''}` : lead?.cond ? condLabel(lead.cond, isDay, lead.windy) : ''}</span>
+            <span>{d.past ? `Observed${lead.cond ? ` · ${condLabel(lead.cond, isDay, lead.windy)}` : ''}` : lead.cond ? condLabel(lead.cond, isDay, lead.windy) : ''}</span>
           </div>
           <div className="lw-sh-temp lw-dv-temp">{deg(hi)}<small>Low {deg(lo)}</small></div>
           <button type="button" className="lw-icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>

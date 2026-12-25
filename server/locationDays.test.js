@@ -3,7 +3,7 @@
    coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, onward, nextHoursText } from '../src/lib/ukvLocation.js';
+import { shape, onward, nextHoursText, dayLead, isWet } from '../src/lib/ukvLocation.js';
 import { eventsAhead } from '../src/lib/location/situations.js';
 import { writtenForecast } from '../src/lib/location/forecastText.js';
 
@@ -109,6 +109,17 @@ test('what is left of a short winter day is told with its high, though most of i
   const [today, tonight] = writtenForecast(m, U);
   assert.equal(today.key, 'today'); assert.match(today.text, /Highs of 14°C\./); assert.doesNotMatch(today.text, /Lows/);
   assert.equal(tonight.key, 'tonight'); assert.match(tonight.text, /Lows of 8°C\./);
+});
+
+test('the heading over a day\'s graph gives the same weather as the day\'s title', () => {
+  /* the hours stay dry where the day forecast has rain at midday: "Overcast" once stood under a title saying "Rain" */
+  const from = utc('2026-12-25T00:00'), rain = (t) => (new Date(t).getUTCHours() === 12 ? 2 : 0);
+  const m = shape(answer({ forecast: forecast(from, 96, () => 8), outlook: { ...forecast(from, 96, () => 8, rain), runs: [{ model: 'mix' }] } }), utc('2026-12-25T09:00'));
+  const d = m.days.find((x) => x.day === '2026-12-26'), o = m.outlook.days.find((x) => x.day === d.day), lead = dayLead(m, d);
+  assert.equal(isWet(d.cond), false); assert.equal(isWet(lead.cond), true); assert.equal(lead.cond, o.dayPart.cond); assert.equal(lead.isDay, true);
+  /* once its Day has gone, its Night; and with no day forecast, the day's own hours */
+  assert.deepEqual(dayLead({ outlook: { days: [{ ...o, dayPart: null }] } }, d), { cond: o.nightPart.cond, windy: o.nightPart.windy, isDay: false, hi: o.hi, lo: o.lo });
+  assert.deepEqual(dayLead({ ...m, outlook: null }, d), { cond: d.cond, windy: d.windy, isDay: true, hi: d.hi, lo: d.lo });
 });
 
 test('a bank holiday moved from a weekend does not take the name of the day itself', () => {
