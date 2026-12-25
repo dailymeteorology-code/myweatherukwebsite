@@ -30,6 +30,16 @@ const DE_SMALL = /^(?:sehr|meist|überwiegend|teilweise|zeitweise|vereinzelt|son
 /* a value that runs on into the sentence's next clause ("rain, clearing by 21:00") */
 const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gusting|staying|\d)/;
 
+/* a date's own order and signs: "25 de diciembre de 2026", "Freitag, 25. Dezember", "1er mai", "2026年12月25日" */
+const ES_MONTH = 'enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre';
+const DE_MONTH = 'Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Jan\\.|Feb\\.|Apr\\.|Aug\\.|Sept\\.|Okt\\.|Nov\\.|Dez\\.';
+const DATE_ORDER = {
+  es: [[new RegExp(`(\\d) (${ES_MONTH})\\b`, 'g'), '$1 de $2'], [new RegExp(`\\b(${ES_MONTH}) (\\d{4})\\b(?!:)`, 'g'), '$1 de $2']],
+  de: [[new RegExp(`(\\d)([–-])(\\d{1,2}) (?=${DE_MONTH})`, 'g'), '$1.$2$3. '], [new RegExp(`(\\d) (?=${DE_MONTH})`, 'g'), '$1. '], [/(tag|woch) (?=\d{1,2}\.)/g, '$1, ']],
+  fr: [[/(?<![\d:.])1 (?=janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc)/g, '1er ']],
+  zh: [[/(\d{1,2}(?:[–-]\d{1,2})?) (\d{1,2}月)/g, '$2$1日'], [/(\d{1,2}月(?:\d{1,2}(?:[–-]\d{1,2})?日)?) (\d{4})(?![:\d])/g, '$2年$1']],
+};
+
 /** A dictionary, ready to use: patterns as regular expressions, bucketed by their first word.
     code is the language: German keeps a capital where English had lower case (its nouns), and
     Chinese has no case. */
@@ -38,7 +48,10 @@ export function compile(raw, code) {
   const words = raw.words || {};
   const buckets = new Map(), leading = [];
   for (const [src, out] of Object.entries(raw.patterns || {})) {
-    const re = new RegExp(`^${src.split(/(\{\d+\})/).map((p) => (/^\{\d+\}$/.test(p) ? '(.*?)' : esc(p))).join('')}$`, 's');
+    /* of values side by side ("{2}{3}{4}") only the last can hold anything: looking for where one ends and the next begins
+       would take minutes on a long sentence, and find nothing else */
+    const value = (p) => /^\{\d+\}$/.test(p || ''), bits = src.split(/(\{\d+\})/);
+    const re = new RegExp(`^${bits.map((p, i) => (value(p) ? (bits[i + 1] === '' && value(bits[i + 2]) ? '()' : '(.*?)') : esc(p))).join('')}$`, 's');
     const order = [...src.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1]));
     /* a phrase whose last value ends it ("Light {0}") is not for a whole sentence ("Light rain, clearing by 21:00."):
        only a value after a stop or a colon may be one ("From TCM NOVA. {1}") */
@@ -59,6 +72,7 @@ export function compile(raw, code) {
   const wordRe = Object.keys(words).length ? new RegExp(`\\b(${Object.keys(words).sort((a, b) => b.length - a.length).map(esc).join('|')})\\b`, 'g') : null;
   return { text, words, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
     /* Polish: midnight's ending after "until", "from" and "about" */
+    dates: DATE_ORDER[code] || [],
     fix: code === 'pl' ? (s) => s.replace(/(^| )(do|od|około) północ(?!y)/g, '$1$2 północy') : null, cache: new Map() };
 }
 
@@ -87,7 +101,7 @@ function dateWords(d, s) {
   if (/\p{L}/u.test(rest)) return null;
   d.wordRe.lastIndex = 0;
   const out = s.replace(d.wordRe, (w) => d.words[w]);
-  return out === s ? null : out;
+  return out === s ? null : d.dates.reduce((t, [re, to]) => t.replace(re, to), out);
 }
 
 /** A piece of English in the language on the page, or null to leave it as it is. */
@@ -240,4 +254,4 @@ export function applyLanguage(raw, code) {
 }
 
 /* nodes React has removed are dropped from the list now and then, so it does not grow without end */
-setInterval(() => { for (const n of seen) if (!n.isConnected) seen.delete(n); }, 60000);
+setInterval(() => { for (const n of seen) if (!n.isConnected) seen.delete(n); }, 60000).unref?.();

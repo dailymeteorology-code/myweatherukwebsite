@@ -189,8 +189,16 @@ export function mountStatus(app, {
     {
       const runs = frostRuns ? await safe(() => frostRuns(), null) : null;
       const newest = Date.parse(runs?.[0]?.run) || (cat.ok ? newestOf(model('frost')) : NaN);
-      const j = runs === null && !cat.ok ? unreachable('MWUK FROST') : runState(now, newest, nx.frost, { okH: 18, badH: 34 });
+      /* its maps of the air (runs[].air) are made apart from it, in a job of their own that can stop by itself, as it did
+         on 25 December 2026: a newest run without them, or with those of twelve hours before, says so */
+      const airOld = (r) => !!r?.fields && (!r.air || Date.parse(r.run) - Date.parse(r.air.run) >= 12 * H);
+      const airless = (j, r) => (j.state === OK && airOld(r) ? { state: DEG, text: 'Its maps of the air are missing' } : j);
+      const j = airless(runs === null && !cat.ok ? unreachable('MWUK FROST') : runState(now, newest, nx.frost, { okH: 18, badH: 34 }), runs?.[0]);
       mwuk.push({ id: 'frost', name: 'MWUK FROST', blurb: 'Our snow model: the chance, risk and amount of snow for ten days', ...j, at: iso(newest), atLabel: 'Newest run', next: j.state === OK ? nx.frost?.due || null : null });
+      const eu = frostRuns ? await safe(() => frostRuns('eu'), null) : null, at = Date.parse(eu?.[0]?.run);
+      if (Number.isFinite(at)) {                                             // never published here: not offered
+        mwuk.push({ id: 'frost-europe', name: 'MWUK FROST Europe', blurb: 'Our snow model across the whole of Europe', ...airless(runState(now, at, null, { okH: 18, badH: 34 }), eu[0]), at: iso(at), atLabel: 'Newest run' });
+      }
     }
     {
       const at = Date.parse(long.json?.updated);

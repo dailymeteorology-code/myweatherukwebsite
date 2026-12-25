@@ -49,7 +49,12 @@ const SAFE_ID = /^(mainh?|europeh?|hyper)-\d{8}T\d{4}Z$/;
 const SAFE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_FIELD = /^[a-z0-9_]{1,40}$/;
 
-const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+/** JSON as Python writes it, where a number that is none is NaN or Infinity: null here (until 25 December 2026 one such
+ *  number hid the learning's report of a whole day). */
+export function parseJson(text) {
+  try { return JSON.parse(text); } catch { return JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|-?\b(?:NaN|Infinity)\b/g, (x) => (x[0] === '"' ? x : 'null'))); }
+}
+const readJson = (f) => { try { return parseJson(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
 /* ── schedule maths (exported for tests) ──────────────────────────────────── */
 

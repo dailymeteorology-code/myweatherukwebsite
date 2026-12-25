@@ -406,7 +406,7 @@ def _near3(product, lead_h):
 
 def _method(product, base):
     uk = product == 'mainh'
-    return (f'Made every hour from the newest {"Main Run" if uk else "run for Europe"} ({base.id}). '
+    return (f'Made every hour from the newest {"Main Run" if uk else "run for Europe"} ({base.init.day} {base.init:%B, %H:%M} UTC). '
             + ('At each of its three-hourly times the equation of TCM NOVA 3 is worked out again with the lightning of the newest UKV runs, one of which comes out every hour. ' if uk else '')
             + 'The chance is carried through the hours between, turned from three hours into one by a line fitted on 93 archived runs against the strikes of both networks, and for the '
               'next hours the lightning of the last three is counted, carried on with the wind. Hail, gusts and the rest are their share of the storms. Every other map is that of the '

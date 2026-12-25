@@ -624,6 +624,26 @@ def test_old_engine_calibration_is_never_applied(tmp_data):
     assert used and np.allclose(out, 0.1)
 
 
+def test_a_model_is_judged_where_it_has_a_map():
+    """ICON-D2 covers the south-east of the UK's map alone. The rain beyond is none it missed: it is judged on its own part, beside the
+    others there. (Counted as dry beyond, it came out as the worst of all, and its say was halved.)"""
+    from nova import calibrate
+    rng = np.random.default_rng(3)
+    radar = np.zeros((60, 60), np.float32)
+    for y, x in rng.integers(6, 54, (14, 2)):
+        radar[y - 3:y + 3, x - 3:x + 3] = 2
+    east = np.zeros(radar.shape, bool)
+    east[:, 40:] = True
+    rain = {'ukv': np.roll(radar, 5, 0), 'gfs': np.roll(radar, 8, 1), 'icon_d2': np.where(east, radar, 0)}          # right wherever it has a map
+    cover = {'ukv': np.ones(radar.shape, bool), 'gfs': np.ones(radar.shape, bool), 'icon_d2': east}
+    full, part = calibrate.rain_scores(rain, cover, radar)
+    assert set(full) == {'ukv', 'gfs'} and set(part) == {'icon_d2'}
+    own, there = part['icon_d2']
+    assert own == 1 and 0 < there < 0.9 and full['ukv'] < 0.9
+    dry = {m: np.zeros(radar.shape, np.float32) for m in rain}
+    assert calibrate.rain_scores(dry, cover, np.zeros(radar.shape, np.float32)) == ({}, {})                         # nothing forecast, nothing seen
+
+
 def test_rule_based_analysis_runs():
     from nova.learn import rule_based_explanation
     rep = {'products': {'main': {'scores_by_window': {'1': {'event_rate': 0.1, 'mean_p': 0.3, 'pod': 0.8, 'far': 0.6}},

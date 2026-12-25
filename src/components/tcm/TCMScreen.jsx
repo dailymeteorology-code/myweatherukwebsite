@@ -651,8 +651,8 @@ export default function TCMScreen() {
       {(loading || error) && (
         <div className="tc-note lq" role="status">
           {error === 'locked'
-            ? <><Lock />{modelName} needs a free account. <Link to={signInHref(model.path)}>Sign in</Link></>
-            : error ? <>{error}</> : <><Loader2 className="animate-spin" />Loading {modelName}…</>}
+            ? <><Lock />{`${modelName} needs a free account.`} <Link to={signInHref(model.path)}>Sign in</Link></>
+            : error ? <>{error}</> : <><Loader2 className="animate-spin" />{`Loading ${modelName}…`}</>}
         </div>
       )}
 

@@ -446,6 +446,15 @@ def test_learning_puts_a_strike_where_it_was_and_counts_only_what_was_still_to_c
     assert got[:, -1].any() and not got[:, :-20].any()
 
 
+def test_what_is_written_for_the_site_can_be_read_there(tmp_path):
+    """One NaN in it, and neither the site nor a browser can read any of a file: so the learning's report of a whole day never showed."""
+    from nova import learn, store
+    f = tmp_path / 'report.json'
+    store._write_json(f, {'a': float('nan'), 'b': [1.5, float('inf'), {'c': np.float64('nan'), 'd': 'NaN'}], 'e': (1, 2), 'f': None, 'g': True})
+    assert json.loads(f.read_text(), parse_constant=lambda c: pytest.fail(c)) == {'a': None, 'b': [1.5, None, {'c': None, 'd': 'NaN'}], 'e': [1, 2], 'f': None, 'g': True}
+    assert learn._avg([1.0, float('nan'), 2.0]) == 1.5 and learn._avg([float('nan')]) is None
+
+
 def test_the_learning_finds_the_air_where_a_run_keeps_it(tmp_path, monkeypatch):
     """Hyper-Short keeps the state of the air with some of its frames; the others name one (`env_lead`). The nightly learning asked every
     frame for it, and stopped at the first that had none: nothing was learned from 24 December 2026 until this was put right."""

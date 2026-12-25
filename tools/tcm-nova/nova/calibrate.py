@@ -501,16 +501,41 @@ def live_samples(days=60):
     return out
 
 
+WHOLE = 0.95                    # a model whose map covers less of ours than this is judged on its own part of it
+
+
+def rain_scores(rain, cover, radar):
+    """One time's rain of every model against the radar -> ({model: FSS} of those whose map covers ours, {model: (its FSS, the mean of
+    theirs)} of the others, both on that model's own part alone). rain, cover: {model: (ny, nx)}; cover True where it has a map.
+    Beyond its map a model says nothing, not "dry": ICON-D2's ends over south-east England, and until 25 December 2026 it was marked
+    down for all the rain beyond, which halved its say 6 to 24 hours ahead. On its own part its rain was twice as good as the others'."""
+    from .verify import fss
+
+    def one(m, own):
+        return fss(np.where(own, rain[m], 0), np.where(own, radar, 0), 1.0, 3)
+    whole = [m for m in rain if cover[m].mean() >= WHOLE]
+    part = {}
+    for m in rain:
+        if m not in whole:
+            own, there = one(m, cover[m]), [x for x in (one(k, cover[m]) for k in whole) if x is not None]
+            if own is not None and there:
+                part[m] = (own, float(np.mean(there)))
+    return {m: v for m, v in ((m, one(m, cover[m])) for m in whole) if v is not None}, part
+
+
 def train_skill(products=('hindcast', 'main')):
     """Per-source FSS (radar, 1 mm/h, 30 km) by lead window from every stored run's
     saved source fields -> skill.json. This is what moves the dynamic model weights."""
-    from .verify import COARSE, fss, radar_on
+    from .verify import COARSE, radar_on
     from .grid import block_mean
     from .weights import SKILL_FILE
     import zlib
     grid = Grid.get('gb2km')
-    acc = {}
+    acc, parts = {}, {}
     radar_cache = {}
+
+    def stored(f, shape):
+        return np.frombuffer(zlib.decompress(f.read_bytes()), np.float16).astype(np.float32).reshape(shape)
     for prod in products:
         for rd in sorted((DATA / prod).glob(f'{prod}-*')):
             if rd.name.endswith('.partial') or not (rd / 'sources').exists():
@@ -530,14 +555,27 @@ def train_skill(products=('hindcast', 'main')):
                 oc = radar_cache[vt]
                 if oc is None:
                     continue
-                wi = str(window_index(fr['lead_h']))
+                wi, rain, cover = str(window_index(fr['lead_h'])), {}, {}
                 for f in (rd / 'sources' / str(fr['lead_min'])).glob('*.bin'):
-                    a = np.frombuffer(zlib.decompress(f.read_bytes()), np.float16).astype(np.float32).reshape(oc.shape)
-                    v = fss(a, oc, 1.0, 3)
-                    if v is not None:
-                        acc.setdefault(wi, {}).setdefault(f.stem, []).append(v)
+                    if '.' in f.stem:                                   # a model's own chance of a storm (ukv.pthunder.bin) is no rain ...
+                        continue
+                    rain[f.stem] = stored(f, oc.shape)
+                    own = f.with_name(f'{f.stem}.pthunder.bin')         # ... but says where its map ends: the rain is stored as 0 there
+                    cover[f.stem] = np.isfinite(stored(own, oc.shape)) if own.exists() else np.ones(oc.shape, bool)
+                full, some = rain_scores(rain, cover, oc)
+                for k, v in full.items():
+                    acc.setdefault(wi, {}).setdefault(k, []).append(v)
+                for k, v in some.items():
+                    parts.setdefault(wi, {}).setdefault(k, []).append(v)
             log(f'skill: {rd.name}')
-    skill = {'thunder': {wi: {m: {'n': len(v), 'fss': float(np.mean(v))} for m, v in d.items()} for wi, d in acc.items()},
+    table = {wi: {m: {'n': len(v), 'fss': float(np.mean(v))} for m, v in d.items()} for wi, d in acc.items()}
+    for wi, d in parts.items():                                         # as good, beside the others, as it was on its own part of the map
+        level = np.mean([x['fss'] for x in table[wi].values()]) if wi in table else 0
+        for m, v in d.items():
+            own, there = np.sum(v, 0)
+            if there > 0 and level > 0:
+                table[wi][m] = {'n': len(v), 'fss': float(min(1, level * own / there))}
+    skill = {'thunder': table,
              'trained_utc': datetime.now(timezone.utc).isoformat(), 'metric': 'FSS, radar >= 1 mm/h, 30 km neighbourhood'}
     store._write_json(SKILL_FILE, skill)
     return skill

@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-'));
 process.env.NOVA_DATA = tmp;
-const { nextMainCycle, nextHyperCycle, londonParts, mountTcmNova, oldRuns } = await import('./tcmNova.js');
+const { nextMainCycle, nextHyperCycle, londonParts, mountTcmNova, oldRuns, parseJson } = await import('./tcmNova.js');
 
 const hm = (d) => { const p = londonParts(d); return `${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`; };
 
@@ -19,6 +19,12 @@ test('main cycles at 03/09/15/21 London time in BST and GMT', () => {
   const seen = []; let t = new Date('2026-07-01T00:00:00Z');
   for (let i = 0; i < 4; i += 1) { t = nextMainCycle(t); seen.push(hm(t)); }
   assert.deepEqual(seen, ['03:00', '09:00', '15:00', '21:00']);
+});
+
+test('a report with a number that is none can still be read', () => {
+  assert.deepEqual(parseJson('{"a": NaN, "b": [1, -Infinity, Infinity], "c": "a: NaN, b", "d": {"e":NaN}}'), { a: null, b: [1, null, null], c: 'a: NaN, b', d: { e: null } });
+  assert.deepEqual(parseJson('{"a": 1}'), { a: 1 });
+  assert.throws(() => parseJson('{"a": 1'));
 });
 
 test('main cycles across both DST transitions', () => {

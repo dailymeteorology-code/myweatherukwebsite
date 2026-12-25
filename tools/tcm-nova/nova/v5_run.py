@@ -117,6 +117,26 @@ def save_sources(writer_dir, lead_min, srcs, grid):
             (d / f'{k}{suffix}').write_bytes(zlib.compress(np.asarray(c, np.float16).tobytes(), 6))
 
 
+"""How the run is made and how well it does, as the storm page prints them (src/pages/TCMNova.jsx): plain words, translated sentence by
+sentence (tools/i18n/server-text.json: a sentence changed here needs its translations too)."""
+METHOD = (
+    'Each of seven models is read on its own and brought to squares of 2 km: the UKV and the global model of the Met Office, ICON-D2 and ICON-EU of the '
+    'German weather service, the IFS and the AIFS of ECMWF, and the GFS of the USA. The temperature and the moisture near the ground are set to the height '
+    'of the real ground. From each model come the ingredients of a storm: moisture, buoyancy, what holds storms back, wind shear and dry air aloft (TCM V5). '
+    'The shallow showers of the colder months have an index of their own: how much of the rising air reaches the cold part of the cloud where lightning is '
+    'made, how cold the top gets, how steep the air is above the sea or the ground, and how moist it is higher up. It learned from five years of recorded '
+    'lightning. One equation joins that index with the lightning and hail of the last five UKV runs, the chance TCM V5 gives and the buoyancy, and is set '
+    'against the strikes of two lightning networks (Met Office and Blitzortung). A model counts for more the finer its map, the newer its run '
+    'and the better its rain has matched the radar, and no one centre may rule. Lightning seen in the three hours before the run is carried on with the wind into its first maps. Hail, gusts and tornadoes are the '
+    'chance of a storm times the share of storms that bring them in such air.')
+CHECKED = (                                               # NOVA3.md: "25 miles, both networks" and "The levels of risk"
+    'It was tested on 93 of its own past runs, from 19 October to 21 December 2026, each week with numbers that had not seen it. Where a map of three hours '
+    'said 24%, lightning came within 25 miles 25% of the time; where it said 55%, 53%. The areas of risk on a whole-day map held 97% of the strikes, on a sixth '
+    'of the map; those of three hours held 91%, on 3.5% of it. A storm that no model sees stays unseen until it strikes, and two to four days ahead in winter '
+    'the map shows little more than where the air is right for storms. Its record of both networks is of one autumn and early winter; spring and summer rest '
+    'on the lightning of 2025. Large hail, gusts and tornadoes follow published studies, because no open record of them covers the UK.')
+
+
 def _manifest(product, init, horizon_h, stride, cycles, extra=None):
     grid = Grid.get(MAIN['grid'])
     src_labels = {}
@@ -129,25 +149,12 @@ def _manifest(product, init, horizon_h, stride, cycles, extra=None):
         'engine': 'TCM V5', 'init_utc': init.isoformat(),
         'init_local': init.astimezone(LONDON).strftime('%Y-%m-%d %H:%M %Z'),
         'grid': grid.meta(), 'resolution_m': grid.dx, 'horizon_h': horizon_h, 'step_h': 1 if product == 'hyper' else 3,
-        'method': ('TCM V5 physics, run separately on every model that publishes a vertical profile (UKV, ICON-D2, '
-                   'ICON-EU, ECMWF IFS, ECMWF AIFS, NOAA GFS), each first downscaled by code to the 2 km grid: bilinear '
-                   'from its native grid, log-p vertical interpolation inside its own levels, screen temperature and '
-                   'dew point corrected to the 90 m Copernicus DEM, surface pressure, hodograph and boundary-layer '
-                   'depth derived on the 2 km terrain. V5 Stage 4 (parcels, DCAPE, shear, moisture) compiled and '
-                   'bit-identical to V5; the twelve V5 engines and the V5 probability chain vectorised and verified '
-                   'against V5 cell by cell. Models combined by V5 linear pooling with the NOVA-V5 weights '
-                   '(continuous-lead baseline, resolution credit, cycle freshness, verified skill, family caps); '
-                   'hazards pooled with the same weights. TCM NOVA 3 then works out the thunderstorm probability: '
-                   'a low-CAPE lightning index for every model (how much of a shower\'s updraught is in the cold part '
-                   'of the cloud where charge separates, how cold its top gets, how steep the air is above the sea or '
-                   'ground, how moist it is higher up), trained on five years of lightning; the UKV\'s own lightning '
-                   'and hail from its last five runs; V5\'s probability and the CAPE, joined by one equation fitted to the '
-                   'strikes of the Met Office and Blitzortung networks. The hazards are nested under the result.'
-                   if blend else 'TCM V5 physics on the latest Met Office UKV 2 km (AWS).'),
+        'method': METHOD if blend else 'TCM V5 physics on the latest Met Office UKV 2 km (AWS).',
         'v5_fixes': __import__('nova.v5x.pipeline', fromlist=['FIXES']).FIXES,
         'v5_stride': stride, 'sources': src_labels, 'unavailable': {},
         'calibration': ('fitted to lightning: the chance is worked out so that it matches how often lightning came within 40 km (25 miles) in the three '
                         'hours round the time, and on a whole-day map at any time of the day, counting only what is still to come' if N3.ready() else 'uncalibrated'),
+        'checked': CHECKED if blend and N3.ready() else None,
         'chance': {'km': CH.KM, 'near_km': CH.NEAR_KM, 'minutes': CH.MINUTES, 'means': CH.MEANS, 'day': (N3.combine_spec() or {}).get('day')} if N3.ready() else None,
         'calibration_era': CAL_ERA if N3.ready() else None,
     }, **(extra or {}))

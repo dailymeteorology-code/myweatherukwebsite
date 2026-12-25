@@ -102,5 +102,24 @@ test('the route answers with every group, judged, when nothing behind it can be 
   assert.ok(all.every((it) => [OK, DEG, OUT].includes(it.state) && it.name && it.text && it.days.length === 30));
   assert.equal(all.find((it) => it.id === 'site').state, OK);
   assert.equal(all.find((it) => it.id === 'frost').state, OUT);
+  assert.ok(!all.some((it) => it.id === 'frost-europe'));                       // no run of it ever here: not offered
   assert.ok(fs.existsSync(path.join(dir, 'history.json')));
+});
+
+test('the snow model says when its maps of the air have stopped, for the UK and for Europe', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-')), ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const run = (air) => [{ run: ago(9), fields: { t2: true }, ...(air != null && { air: { run: ago(9 + air) } }) }];
+  const ask = async (uk, eu) => {
+    const routes = {};
+    mountStatus({ get: (p, h) => { routes[p] = h; } }, {
+      base: 'http://127.0.0.1:9', dir, timers: false, env: {}, notify: null,
+      db: { resolveSession: () => null, list: () => [] }, frostRuns: async (r) => (r === 'eu' ? eu : uk), novaHealth: () => ({ run_id: null, init_utc: null, sync: {} }),
+    });
+    let body = null;
+    await routes['/api/status']({}, { set() {}, status() { return this; }, json(b) { body = b; } });
+    const all = body.groups.flatMap((g) => g.items);
+    return ['frost', 'frost-europe'].map((id) => all.find((it) => it.id === id).state);
+  };
+  assert.deepEqual(await ask(run(0), run(6)), [OK, OK]);                         // the air of the same time, or of the run before
+  assert.deepEqual(await ask(run(12), run(null)), [DEG, DEG]);
 });

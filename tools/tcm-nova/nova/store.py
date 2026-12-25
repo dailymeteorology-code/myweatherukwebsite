@@ -13,6 +13,7 @@ init time so a new cycle cannot overwrite another.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -79,9 +80,19 @@ def run_id(product, init):
     return f'{product}-{init:%Y%m%dT%H%MZ}'
 
 
+def _plain(o):
+    """The same with null for the numbers JSON has no word for (NaN, infinity). Python writes those as they are, and neither
+    the site nor a browser can then read any of the file: the learning's reports of 21 and 24 December 2026 never showed."""
+    if isinstance(o, dict):
+        return {k: _plain(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_plain(v) for v in o]
+    return None if isinstance(o, float) and not math.isfinite(o) else o
+
+
 def _write_json(path: Path, obj):
     tmp = path.with_suffix(path.suffix + f'.tmp{os.getpid()}')
-    tmp.write_text(json.dumps(obj, indent=1, default=str))
+    tmp.write_text(json.dumps(_plain(obj), indent=1, default=str))
     for i in range(6):                       # OneDrive can hold files open (EPERM): retry, then write in place
         try:
             os.replace(tmp, path)

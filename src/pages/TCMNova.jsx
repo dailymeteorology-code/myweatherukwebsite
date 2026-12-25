@@ -625,8 +625,9 @@ function NovaModel({ asked }) {
               <div style={{ ...card, padding: 12 }}>
                 <SectionTitle icon={AlertTriangle} text={combine ? 'Highest at one time' : dayView ? 'Highest · whole day' : 'Highest · this time'} />
                 <LayerList current={layerKey} onPick={setLayerKey} valueWidth={58} barWidth={34} items={HAZARDS.map(({ f, label, icon }) => {
-                  const v = fieldMax(f), l = layerOf(product, f), k = v == null ? 0 : Math.floor(l.look.place(v) + 1e-6);
-                  return { key: f, label: before && f === 'p_thunder' ? layerOf(product, f, true).label : label, icon, value: v == null ? null : l.risk ? levelOfRisk(v)?.word || 'None' : `${Math.round(v * 100)}%`, share: l.risk ? (v || 0) / RISKS.length : v || 0,
+                  /* a whole day's risk by the level that names the day (one some ground is at), as everywhere else, not its highest spot's */
+                  const l = layerOf(product, f), v = l.risk && dayView && !combine && today ? today.level : fieldMax(f), k = v == null ? 0 : Math.floor(l.look.place(v) + 1e-6);
+                  return { key: f, label: before && f === 'p_thunder' ? layerOf(product, f, true).label : label, icon, value: v == null ? null : l.risk ? levelOfRisk(v)?.word || 'None' : inPct(v), share: l.risk ? (v || 0) / RISKS.length : v || 0,
                     colour: k >= 1 ? `rgb(${l.look.colours[Math.min(l.look.colours.length, k) - 1].join(',')})` : NONE };
                 })} />
               </div>
@@ -968,7 +969,7 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
     </div>
   );
 }
-const SAY = { icon_eu: 'ICON-EU', ifs: 'ECMWF IFS', aifs: 'ECMWF AIFS', mo_global: 'Met Office Global', gfs: 'GFS', ifs_ens: 'ECMWF ensemble', icon_eps: 'ICON-EU ensemble', gefs: 'GFS ensemble', aifs_ens: 'ECMWF AIFS ensemble' };
+const SAY = { ukv: 'UKV', icon_d2: 'ICON-D2', icon_eu: 'ICON-EU', ifs: 'ECMWF IFS', aifs: 'ECMWF AIFS', mo_global: 'Met Office Global', gfs: 'GFS', ifs_ens: 'ECMWF ensemble', icon_eps: 'ICON-EU ensemble', gefs: 'GFS ensemble', aifs_ens: 'ECMWF AIFS ensemble' };
 function EuropeOverview({ manifest, frame }) {
   const at = (t) => t.slice(0, 16).replace('T', ' ');
   const row = (k, last) => {
@@ -976,7 +977,7 @@ function EuropeOverview({ manifest, frame }) {
     return (
       <tr key={k} style={{ borderTop: `1px solid ${T.border}` }}>
         <td>{s.label || SAY[k] || k}</td>
-        <td style={{ fontFamily: MONO }}>{at(s.cycle_utc)}{s.then_utc && <div style={{ color: T.faint }}>then {at(s.then_utc)}</div>}</td>
+        <td style={{ fontFamily: MONO }}>{at(s.cycle_utc)}{s.then_utc && <div style={{ color: T.faint }}>{`then the run of ${at(s.then_utc)}`}</div>}</td>
         <td style={{ fontFamily: MONO, fontWeight: 800, color: T.text }}>{last}</td>
       </tr>
     );
@@ -998,7 +999,6 @@ function EuropeOverview({ manifest, frame }) {
       {missing.length > 0 && (
         <><h4 style={{ color: T.text, margin: '16px 0 4px' }}>Not used in this run</h4><ul style={{ marginTop: 0 }}>{missing.map(([k, why]) => <li key={k}><b>{SAY[k] || k}</b>: {why}</li>)}</ul></>
       )}
-      {manifest.checked && <><h4 style={{ color: T.text, margin: '16px 0 4px' }}>How well it does</h4><p style={{ marginTop: 0 }}>{manifest.checked}</p></>}
     </>
   );
 }
@@ -1017,14 +1017,16 @@ function Overview({ manifest, frame, product }) {
               {Object.entries(manifest.sources || {}).map(([k, s]) => (
                 <tr key={k} style={{ borderTop: `1px solid ${T.border}` }}>
                   <td>{s.label}</td><td style={{ fontFamily: MONO }}>{s.cycle_utc.slice(0, 16).replace('T', ' ')}</td>
-                  <td style={{ fontFamily: MONO }}>{w?.baseline?.[k] ?? '—'}</td><td style={{ fontFamily: MONO, fontWeight: 800, color: T.text }}>{w?.final?.[k] ?? '—'}</td>
+                  <td style={{ fontFamily: MONO }}>{w?.baseline?.[k] ?? '—'}</td>{s.kind === 'ens' ? <td>for the confidence map</td> : <td style={{ fontFamily: MONO, fontWeight: 800, color: T.text }}>{w?.final?.[k] ?? '—'}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
-          <p style={{ fontSize: '0.72rem' }}>The weights start from a table for this part of the forecast ({w?.window}). They are shared out again among the models that are there, moved towards those that have done better, and capped for each forecasting centre so that no one family of models rules.</p>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Not used in this run</h4>
-          <ul style={{ marginTop: 0 }}>{Object.entries(manifest.unavailable || {}).map(([k, why]) => <li key={k}><b>{k}</b>: {why}</li>)}</ul>
+          <p style={{ fontSize: '0.72rem' }}>The shares start from a table that depends on how far ahead the map is. They are shared out again among the models that are there, moved towards those whose rain has matched the radar best, and capped for each forecasting centre so that no one family of models rules. A model’s share is its average over the part of the map it covers: ICON-D2 reaches only the south-east, so together they can come to more than 100.</p>
+          {Object.keys(manifest.unavailable || {}).length > 0 && <>
+            <h4 style={{ color: T.text, marginBottom: 4 }}>Not used in this run</h4>
+            <ul style={{ marginTop: 0 }}>{Object.entries(manifest.unavailable).map(([k, why]) => <li key={k}><b>{SAY[k] || k}</b>: {why}</li>)}</ul>
+          </>}
         </>
       ) : (
         <>
@@ -1038,7 +1040,8 @@ function Overview({ manifest, frame, product }) {
           <p><b>How long the radar leads:</b> {manifest.skill_horizon}</p>
         </>
       )}
-      <p style={{ fontSize: '0.72rem' }}>{`Grid: ${manifest.grid.crs}, ${manifest.grid.dx_m} m, ${manifest.grid.nx} × ${manifest.grid.ny} · Version: ${manifest.engine_version}`}{manifest.calibration ? <><br />{manifest.calibration}</> : null}</p>
+      {manifest.checked && <><h4 style={{ color: T.text, margin: '16px 0 4px' }}>How well it does</h4><p style={{ marginTop: 0 }}>{manifest.checked}</p></>}
+      <p style={{ fontSize: '0.72rem' }}>{`Grid: ${manifest.grid.crs}, ${manifest.grid.dx_m} m, ${manifest.grid.nx} × ${manifest.grid.ny} · Version: ${String(manifest.engine_version).replace(/^.*-(?=\d)/, '')}`}{manifest.calibration ? <><br />{manifest.calibration}</> : null}</p>
     </div>
   );
 }
@@ -1056,6 +1059,15 @@ function NextRun({ status }) {
   const full = status?.next_cycle_utc ? runWhen(status.next_cycle_utc) : '—';
   return status?.next_hour_utc ? <><span>{`Next run due ${runWhen(status.next_hour_utc)}, UK time.`}</span>{' '}<span>{`The next one from new data of every model is due ${full}.`}</span></> : <span>{`Next run due ${full}, UK time.`}</span>;
 }
+/* the checks a run of Hyper-Short has to pass before it is published, in plain words */
+const CHECK = {
+  frames: (d) => `Maps made: ${d.replace(/^(\d+) frames \((\d+) expected\)$/, '$1 of $2')}`,
+  grid: () => 'On its own grid of 1.5 km',
+  ukv_runs: (d) => `UKV runs used: ${d.replace(/^(\d+ of \d+).*$/, '$1')}`,
+  ukv_environment: (d) => `Maps with the state of the air from the UKV: ${d.replace(/^(\d+)\/(\d+).*$/, '$1 of $2')}`,
+  bounded: () => 'Every number within its limits',
+  fresh_obs: (d) => `Age of the radar picture: ${d.replace(/^radar (\d+) min old$/, '$1 minutes')}`,
+};
 function StatusPanel({ manifest, status, latest }) {
   return (
     <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
@@ -1073,7 +1085,7 @@ function StatusPanel({ manifest, status, latest }) {
       {manifest && (
         <>
           {manifest.validation?.length > 0 && (
-            <><h4 style={{ color: T.text, marginBottom: 4 }}>Validation</h4><ul style={{ marginTop: 0 }}>{manifest.validation.map((c) => <li key={c.name}>{c.ok ? '✔' : '✘'} {c.name}: {c.detail}</li>)}</ul></>
+            <><h4 style={{ color: T.text, marginBottom: 4 }}>Validation</h4><ul style={{ marginTop: 0 }}>{manifest.validation.map((c) => <li key={c.name}>{c.ok ? '✔' : '✘'} <span>{CHECK[c.name]?.(c.detail || '') || `${c.name}: ${c.detail}`}</span></li>)}</ul></>
           )}
           {manifest.degraded_because?.length > 0 && (
             <><h4 style={{ color: '#b45309', marginBottom: 4 }}>What is missing</h4><ul style={{ marginTop: 0 }}>{manifest.degraded_because.map((d) => <li key={d}>{d}</li>)}</ul></>
@@ -1090,6 +1102,33 @@ function StatusPanel({ manifest, status, latest }) {
 
 const WIN = { 0: '0–6 h', 1: '6–24 h', 2: '24–72 h', 3: '72–96 h' };
 const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+const few = (v) => { const p = v * 100; return p > 0 && p < 0.1 ? '<0.1%' : `${p < 10 ? Number(p.toFixed(1)) : Math.round(p)}%`; };
+const AHEAD = { 0: 'In the first six hours', 1: '6 to 24 hours ahead', 2: 'One to three days ahead', 3: 'Four days ahead' };
+const REGION = { england: 'England', wales: 'Wales', scotland: 'Scotland', ireland: 'Ireland', sea: 'the sea' };
+const GROUP = { hit: 'Where it was right', miss: 'Where it missed lightning', false_alarm: 'Where it warned for nothing' };
+/** A day's check of one model in plain words, from its own numbers: a line for each part of the forecast, then what stood out. */
+function inWords(r) {
+  const lines = [], last = [], d = r.diagnosis || {}, all = Object.entries(r.scores_by_window || {}).sort();
+  for (const [w, s] of all) {
+    const out = [];
+    lines.push(out);
+    const when = AHEAD[w] || w, said = s.mean_p, came = s.event_rate;
+    if (!came && said < 0.02) { out.push(`${when}: a quiet day, and it said so.`); continue; }
+    const at = `a chance of ${few(said)} on average, and lightning came to ${few(came)} of places`;
+    out.push(said >= 0.01 && said > 2 * came ? `${when} it said too much: ${at}.` : came >= 0.002 && said < came / 2 ? `${when} it said too little: ${at}.` : `${when} it was about right: ${at}.`);
+    if (s.pod != null) out.push(s.pod < 0.005 ? 'None of the places struck had been given 30% or more.' : `Of the places struck, ${pct(s.pod)} had been given 30% or more.`);
+    if (s.far != null) out.push(s.far > 0.995 ? 'None of the places given 30% or more were struck.' : `Of the places given 30% or more, ${pct(1 - s.far)} were struck.`);
+  }
+  if (d.miss?.mu_cape != null && d.hit?.mu_cape != null && d.miss.mu_cape < 0.5 * d.hit.mu_cape) last.push(`The storms it missed came where the models saw little buoyancy: ${Math.round(d.miss.mu_cape)} J/kg, against ${Math.round(d.hit.mu_cape)} J/kg where it was right.`);
+  if (d.false_alarm?.ml_cin < -100) last.push('Its false alarms lay under a lid of warm air that held.');
+  if (d.false_alarm?.w_oro > 0.1) last.push('Its false alarms gathered on slopes facing the wind: the lift of the hills counted for too much.');
+  const [k, by] = Object.entries(r.scores_by_region || {}).map(([a, s]) => [a, s.mean_p - s.event_rate]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0] || [];
+  if (Math.abs(by) > 0.02) last.push(by > 0 ? `It was furthest out over ${REGION[k] || k}, ${Math.round(by * 100)} points too high.` : `It was furthest out over ${REGION[k] || k}, ${Math.round(-by * 100)} points too low.`);
+  /* when the storms peaked: only on a day that had some */
+  const late = r.peak_timing_error_h?.mean, h = Math.round(Math.abs(late));
+  if (late != null && all.some(([, s]) => s.event_rate >= 0.01)) last.push(h < 1 ? 'The storms peaked when it said they would.' : late > 0 ? `The storms peaked about ${h} h before the time it gave.` : `The storms peaked about ${h} h after the time it gave.`);
+  return last.length ? [...lines, last] : lines;
+}
 
 function LearningPanel() {
   const [days, setDays] = useState([]);
@@ -1099,6 +1138,7 @@ function LearningPanel() {
   useEffect(() => { novaFetch('/api/nova/learning/days').then((r) => r.json()).then((d) => { setDays(d.days || []); setDay((d.days || [])[0] || null); }); }, []);
   useEffect(() => {
     if (!day) return;
+    setErr(null); setRep(null);
     novaFetch(`/api/nova/learning/report/${day}`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then(setRep).catch((e) => setErr(String(e)));
   }, [day]);
   return (
@@ -1114,38 +1154,43 @@ function LearningPanel() {
       {err && <p>Could not load that report.</p>}
       {rep && (
         <>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Analysis</h4>
-          <p style={{ marginTop: 0, whiteSpace: 'pre-wrap', color: T.text }}>{rep.ai_analysis || rep.rule_based_analysis || 'Nothing to analyse for this day.'}</p>
-          <p style={{ fontSize: '0.68rem', marginTop: -6 }}>{rep.ai_analysis ? 'Written by Claude from the verification numbers below — it cannot change model settings.' : 'Written by rules from the verification numbers below.'}</p>
+          {rep.ai_analysis && <>
+            <h4 style={{ color: T.text, marginBottom: 4 }}>Analysis</h4>
+            <p style={{ marginTop: 0, whiteSpace: 'pre-wrap', color: T.text }}>{rep.ai_analysis}</p>
+            <p style={{ fontSize: '0.68rem', marginTop: -6 }}>Written by Claude from the verification numbers below — it cannot change model settings.</p>
+          </>}
           {Object.entries(rep.products || {}).map(([prod, r]) => (
             <div key={prod} style={{ marginTop: 12 }}>
               <h4 style={{ color: T.text, margin: '0 0 4px' }}>{prod === 'main' ? 'TCM Main Run' : 'TCM Hyper-Short'}</h4>
-              {Object.keys(r.scores_by_window || {}).length === 0 ? <p style={{ margin: 0 }}>No frames from this product could be verified for this day.</p> : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', fontFamily: MONO }}>
-                  <thead><tr style={{ textAlign: 'left', color: T.faint }}><th>Lead</th><th>Brier</th><th>BSS</th><th>Mean p</th><th>Observed</th><th>POD</th><th>FAR</th><th>CSI</th></tr></thead>
+              {Object.keys(r.scores_by_window || {}).length === 0 ? <p style={{ margin: 0 }}>No frames from this product could be verified for this day.</p> : <>
+                <div style={{ margin: '0 0 8px', color: T.text }}>{inWords(r).map((line) => <p key={line[0]} style={{ margin: '0 0 3px' }}>{line.map((s) => <span key={s}>{s} </span>)}</p>)}</div>
+                <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', fontVariantNumeric: 'tabular-nums' }}>
+                  <thead><tr style={{ textAlign: 'left', color: T.faint }}>{['Ahead', 'It said', 'It came', 'Caught', 'False alarms', 'Error', 'Skill'].map((h) => <th key={h} style={{ paddingRight: 10 }}>{h}</th>)}</tr></thead>
                   <tbody>{Object.entries(r.scores_by_window).map(([w, sc]) => (
                     <tr key={w} style={{ borderTop: `1px solid ${T.border}` }}>
-                      <td>{WIN[w] || w}</td><td>{sc.brier.toFixed(4)}</td><td>{sc.bss == null ? '—' : sc.bss.toFixed(3)}</td>
-                      <td>{pct(sc.mean_p)}</td><td>{pct(sc.event_rate)}</td><td>{pct(sc.pod)}</td><td>{pct(sc.far)}</td><td>{pct(sc.csi)}</td>
+                      <td>{WIN[w] || w}</td><td>{few(sc.mean_p)}</td><td>{few(sc.event_rate)}</td><td>{pct(sc.pod)}</td><td>{pct(sc.far)}</td>
+                      <td>{sc.brier.toFixed(4)}</td><td>{sc.bss == null ? '—' : (Math.round(sc.bss * 100) / 100 || 0).toFixed(2)}</td>
                     </tr>))}</tbody>
-                </table>
-              )}
+                </table></div>
+              </>}
               {r.diagnosis && Object.keys(r.diagnosis).length > 0 && (
                 <div style={{ fontSize: '0.7rem', marginTop: 6 }}>
                   {Object.entries(r.diagnosis).map(([g, d]) => (
-                    <div key={g}><b>{g.replace('_', ' ')}</b> {`(${d.n}) · MUCAPE ${d.mu_cape ?? '—'} J/kg · MLCIN ${d.ml_cin ?? '—'} J/kg · 0–6 km shear ${d.shear_0_6km ?? '—'} m/s · ascent over hills ${d.w_oro ?? '—'} m/s · ${d.lead_h ?? '—'} h ahead`}</div>
+                    <div key={g}><b>{GROUP[g] || g}</b>{': '}<span>{[`${d.n} squares`, d.lead_h != null && `${Math.round(d.lead_h)} h ahead on average`, d.mu_cape != null && `buoyancy ${Math.round(d.mu_cape)} J/kg`, d.shear_0_6km != null && `wind shear ${Math.round(d.shear_0_6km)} m/s`].filter(Boolean).join(' · ')}</span></div>
                   ))}
                 </div>
               )}
             </div>
           ))}
+          <p style={{ fontSize: '0.68rem', color: T.faint }}>It said: the average chance. It came: the share of places with lightning. Caught: the struck places that had been given 30% or more. False alarms: the places given 30% or more that stayed without. Error: the mean square error, 0 is perfect. Skill: how much better it was than always giving the day’s average, 1 is perfect and below 0 is worse.</p>
           <h4 style={{ color: T.text, marginBottom: 4 }}>What the model learned</h4>
           <ul style={{ marginTop: 0, fontSize: '0.72rem' }}>
             {typeof rep.calibration_update === 'object' && Object.entries(rep.calibration_update).map(([k, c]) => (
-              <li key={k}>{k}: calibration {c.applied ? 'applied' : 'not applied'} ({c.n_days} days; {c.brier_test_in_force != null ? `Brier on the newest days ${c.brier_test_in_force?.toFixed?.(4) ?? '—'} → ${c.brier_test_new?.toFixed?.(4) ?? '—'}` : `cross-validated Brier ${c.brier_cv_raw?.toFixed?.(4) ?? '—'} → ${c.brier_cv_calibrated?.toFixed?.(4) ?? '—'}`})</li>
+              <li key={k}>{c.applied ? `The equation for the chance of a storm was set anew from ${c.n_days} days.` : (c.n_days ?? 0) < 21 || (c.n_lightning_days ?? 0) < 8
+                ? (c.n_days === 1 ? 'The equation for the chance of a storm stays as it is: it needs 21 days, and has 1.' : `The equation for the chance of a storm stays as it is: it needs 21 days, and has ${c.n_days ?? 0}.`) : 'The equation for the chance of a storm stays as it is: a new one did no better on the newest days.'}{c.brier_test_in_force != null && c.brier_test_new != null ? ` Error on the newest days: ${c.brier_test_in_force.toFixed(4)} as it was, ${c.brier_test_new.toFixed(4)} anew.` : ''}</li>
             ))}
             {typeof rep.skill_update === 'object' && Object.entries(rep.skill_update).map(([w, m]) => (
-              <li key={w}>Model skill {WIN[w] || w}: {Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ')}</li>
+              <li key={w}>{`How well each model’s rain matched the radar, ${WIN[w] || w} ahead (1 is perfect)`}: {Object.entries(m).filter(([k]) => !k.includes('.')).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${SAY[k] || k} ${v}`).join(' · ')}</li>
             ))}
           </ul>
         </>

@@ -161,7 +161,8 @@ def analyse_product(product, day, strikes, now, both=True):
     diag = {}
     for g, G in groups.items():
         if G:
-            diag[g] = {k: (round(float(np.mean(v)), 3) if isinstance(v, list) else v) for k, v in G.items()}
+            of = {k: (_avg(v) if isinstance(v, list) else v) for k, v in G.items()}
+            diag[g] = {k: v for k, v in of.items() if v is not None}
     # peak timing: hour of max observed coverage vs hour of max forecast mean p, per run
     timing = []
     if peak_ob:
@@ -173,6 +174,12 @@ def analyse_product(product, day, strikes, now, both=True):
     return {'scores_by_window': scores, 'scores_by_region': region_scores, 'diagnosis': diag,
             'peak_timing_error_h': {'mean': float(np.mean(timing)), 'n_runs': len(timing)} if timing else None,
             'observed_peak_utc': max(peak_ob, key=peak_ob.get).isoformat() if peak_ob else None}, rows
+
+
+def _avg(v):
+    """The mean of the numbers in a list; None where it holds none (the inhibition where no air can rise has no number)."""
+    v = [x for x in v if np.isfinite(x)]
+    return round(float(np.mean(v)), 3) if v else None
 
 
 def _frame(product, rid, lead_min, field, shape):

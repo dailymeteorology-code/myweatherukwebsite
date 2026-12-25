@@ -3010,7 +3010,8 @@ export default function ModelData() {
   const modelField = (list, value) => topField('Model', model ? modelText(model) : '', (
     <select className="md-field-sel" value={value} onChange={(e) => chooseModel(e.target.value)} aria-label="Model">{modelOptions(list)}</select>
   ), model ? `${model.label} · ${MODEL_INFO[model.id]?.[2] || model.source || ''}` : 'Model',
-  hasArea && area === 'europe' ? modelText({ ...model, id: areaUk }).replace(MODEL_INFO[areaUk][1], MODEL_INFO[model.id][1]) : null);   // AREA says Europe
+  /* beside AREA, which says Europe: the model's own name, on laptops without its grid so that the bar keeps to one row */
+  hasArea ? `${SHORT_NAMES[areaUk] || cat.models.find((m) => m.id === areaUk).label}${vw < 1440 ? '' : ` · ${MODEL_INFO[model.id][1]}`}` : null);
   /* AREA (25 Dec 2026): the models with a map of the UK and Ireland and one of the whole of Europe go from one to the
      other with the layer, the run and the time as they were */
   const areaUk = !timeSteps && !isProb && !isEns && !isLong ? (EUROPE_OF[modelId] ? modelId : UK_OF[modelId]) : null;

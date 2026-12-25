@@ -1,0 +1,42 @@
+/* the pages' translator (src/lib/i18n): node --test server/translator.test.js */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { compile, translate } from '../src/lib/i18n/translator.js';
+
+const raw = (c) => JSON.parse(fs.readFileSync(new URL(`../src/lib/i18n/strings/${c}.json`, import.meta.url), 'utf8'));
+const dict = Object.fromEntries(['es', 'pl', 'zh', 'fr', 'de'].map((c) => [c, compile(raw(c), c)]));
+
+test('a date is written the way each language writes it', () => {
+  const says = {
+    'Friday 25 December 2026': ['viernes 25 de diciembre de 2026', 'piątek 25 grudnia 2026', '星期五 2026年12月25日', 'vendredi 25 décembre 2026', 'Freitag, 25. Dezember 2026'],
+    '1 May': ['1 de mayo', '1 maja', '5月1日', '1er mai', '1. Mai'],
+    '5 December, 09:00 UTC': ['5 de diciembre, 09:00 UTC', '5 grudnia, 09:00 UTC', '12月5日, 09:00 UTC', '5 décembre, 09:00 UTC', '5. Dezember, 09:00 UTC'],
+    '20–27 October': ['20–27 de octubre', '20–27 października', '10月20–27日', '20–27 octobre', '20.–27. Oktober'],
+    'December 2026': ['diciembre de 2026', 'grudnia 2026', '2026年12月', 'décembre 2026', 'Dezember 2026'],
+    'Fri 25 Dec': ['vie 25 dic', 'pt. 25 gru', '周五 12月25日', 'ven. 25 déc.', 'Fr. 25. Dez.'],
+    '21 March 14:00': ['21 de marzo 14:00', '21 marca 14:00', '3月21日 14:00', '21 mars 14:00', '21. März 14:00'],
+  };
+  for (const [en, out] of Object.entries(says)) assert.deepEqual(Object.keys(dict).map((c) => translate(dict[c], en)), out, en);
+});
+
+test('a date inside a sentence keeps that order', () => {
+  const s = 'Made every hour from the newest Main Run (1 May, 09:00 UTC).';
+  assert.equal(translate(dict.de, s), 'Jede Stunde aus dem neuesten Main Run (1. Mai, 09:00 UTC) erstellt.');
+  assert.equal(translate(dict.zh, s), '每小时根据最新的 Main Run（5月1日, 09:00 UTC）制作。');
+  assert.equal(translate(dict.fr, s), 'Fait chaque heure à partir de la Main Run la plus récente (1er mai, 09:00 UTC).');
+});
+
+test('no text, however long, holds the page up', () => {
+  const long = 'In the north, and in the far east, there will be showers, some of them heavy, with hail, and near the coast a strong wind, which eases later, but not before midnight, and '.repeat(6);
+  const t0 = performance.now();
+  for (const c of ['es', 'de']) for (const s of [`${long}then it is over.`, long, `${long.replaceAll(',', ';')}.`]) translate(dict[c], s);
+  /* and the texts the patterns themselves are made of, over and over, with an end that fits none of them */
+  for (const p of Object.keys(raw('fr').patterns).filter((k) => k.split(/\{\d+\}/).length > 3)) {
+    const s = p.replace(/\{\d+\}/g, ' and so on, 12% ').repeat(40).slice(0, 900);
+    const q = performance.now();
+    translate(dict.fr, `${s} ¤`);
+    assert.ok(performance.now() - q < 1500, `${p} took ${Math.round(performance.now() - q)} ms`);
+  }
+  assert.ok(performance.now() - t0 < 45000, `${Math.round(performance.now() - t0)} ms`);
+});

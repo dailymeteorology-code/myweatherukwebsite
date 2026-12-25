@@ -35,7 +35,7 @@ TO_UKV = (120, 240)                                      # minutes over which th
 MARGIN = 64                                              # cells (96 km) read beyond the map on every side, for the rain and the storms that move in
 UNKNOWN = np.float32(0.005)                              # the chance of a storm where the UKV's air could not be had
 UNAVAILABLE = {
-    'hydrometeor mixing ratios': 'UKV does not publish them on AWS, and Hyper-Short may only use UKV',
+    'the make-up of the clouds (ice, snow and hail in them)': 'the UKV does not publish it, and this model uses no other',
 }
 
 
@@ -153,20 +153,22 @@ def run(at=None):
         'name': HYPER['name'], 'engine_version': HYPER_ENGINE_VERSION, 'analysis_version': ANALYSIS_VERSION,
         'init_utc': init.isoformat(), 'init_local': init.astimezone(ZoneInfo('Europe/London')).strftime('%Y-%m-%d %H:%M %Z'),
         'grid': grid.meta(), 'resolution_m': grid.dx, 'horizon_h': 24, 'step_min': 15, 'reel': reel.meta(*grid.shape),
-        'inputs': {'radar': 's3://met-office-radar-obs-data (observations, 7 composites over 90 min)', 'lightning': f'{network or "none"} (observations)',
-                   'ukv': 'the last four UKV runs (s3://met-office-atmospheric-model-data/uk-deterministic-2km): rain and lightning; the newest through TCM V5: the state of the air'},
+        'inputs': {'Radar': 'the pictures of the Met Office radar of the last hour and a half',
+                   'Lightning': f'the strikes of the last hour ({network})' if network else 'not to be had for this run',
+                   'UKV': 'the last four runs for rain and lightning, the newest also for the state of the air'},
         'nwp_inputs': ['ukv'] if uk.runs or env.run else [], 'ukv_cycle_utc': env.run.isoformat() if env.run else None, 'analysis': analysis, 'unavailable': UNAVAILABLE,
         'calibration': f"the chances of rain and of lightning close by are fitted on {fit['cases']['rain']} rainy and {fit['cases']['storms']} stormy situations since 2025 (radar and both lightning networks); the chance of a storm is TCM NOVA's",
         'events': C.EVENTS, 'storms': tracks,
         'chance': {'km': CH.KM, 'near_km': C.EVENTS['p_lightning']['km'], 'near_minutes': C.EVENTS['p_lightning']['min'], 'minutes': CH.MINUTES, 'day': N3.combine_spec().get('day'),
                    'means': 'The chance of lightning within 40 km (25 miles) of a place in the three hours round the time of the map. "Lightning": within 10 km and a quarter of an hour of that time. Only what is still to come when the run is made counts.'},
-        'method': ('TCM Hyper-Short 4. The newest radar picture is carried along the motion of the last hour and a half. The newest UKV run is moved to where the '
-                   'radar shows its rain to be, and takes over shower by shower between one and four hours ahead, and wide rain in pieces; near the limit of the '
-                   'radar\'s sight, where it misses most of the rain, the UKV fills in from the start. The amounts keep the rates of the two. The chances of rain and '
-                   'of lightning close by are logistic equations on how much of the ground around a place has rain or lightning in the radar, the strikes of the last hour '
-                   'and the last four UKV runs. The chance of a storm is TCM NOVA\'s on the latest UKV, with the strikes already seen carried on with the rain. '
-                   'Hail, wind and tornado: how likely a storm there would bring them (TCM V5 on the latest UKV), times the chance of a storm. No other model.'),
-        'skill_horizon': f"as much of the rain is the UKV's as the radar's after about {F.handover():.1f} h",
+        # as the storm page prints it: plain words, translated sentence by sentence (tools/i18n/server-text.json)
+        'method': ('The newest radar picture is carried along the way its rain has moved in the last hour and a half. The newest UKV run, with its rain moved to where the '
+                   'radar shows it, takes over shower by shower between one and four hours ahead. Near the edge of what the radar sees, where it misses most of the rain, '
+                   'the UKV fills in from the start. The chances of rain and of lightning close by come from how much of the ground round a place has rain or lightning in '
+                   'the radar, in the strikes of the last hour and in the last four UKV runs. The chance of a storm is that of TCM NOVA on the newest UKV run, with the strikes '
+                   'already seen carried on with the rain. Hail, gusts and tornadoes are the chance of a storm times the share of storms that bring them in such air. No other '
+                   'model is used.'),
+        'skill_horizon': f'after about {F.handover():.1f} hours as much of the rain comes from the UKV as from the radar',
     }
     writer = store.RunWriter('hyper', init, manifest)
     store.set_status('hyper', state='running', run_id=rid)
