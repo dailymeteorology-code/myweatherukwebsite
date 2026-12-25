@@ -6,15 +6,15 @@
 import React, { useMemo, useState } from 'react';
 import { Footprints } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { hhmm, onward } from '@/lib/ukvLocation';
+import { clockZone, hhmm, onward } from '@/lib/ukvLocation';
 import { ACTIVITIES, energy, frostAlert, goodSpells, headwind, scoreHours, snowDays, stress } from '@/lib/everydayIndices';
 
 const HEADINGS = [[0, 'north'], [45, 'north-east'], [90, 'east'], [135, 'south-east'], [180, 'south'], [225, 'south-west'], [270, 'west'], [315, 'north-west']];
 const dayWord = (ms, now = Date.now()) => {
-  const f = (x) => new Date(x).toLocaleDateString('en-GB', { timeZone: 'Europe/London' });
+  const f = (x) => new Date(x).toLocaleDateString('en-GB', { timeZone: clockZone() });
   if (f(ms) === f(now)) return 'today';
   if (f(ms) === f(now + 86400e3)) return 'tomorrow';
-  return new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'long' });
+  return new Date(ms).toLocaleDateString('en-GB', { timeZone: clockZone(), weekday: 'long' });
 };
 const shade = (s) => (s >= 0.8 ? '#22c55e' : s >= 0.6 ? '#84cc16' : s >= 0.4 ? '#facc15' : s >= 0.2 ? '#fb923c' : '#94a3b8');
 

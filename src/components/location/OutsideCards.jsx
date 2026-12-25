@@ -14,9 +14,9 @@ import { fetchOutside, FLOOD_LEVELS, HEALTH_COLOURS, tideNow, DAQI_COLOURS, daqi
 export function useOutside(lat, lon) {
   const [v, setV] = useState(null);
   useEffect(() => {
+    setV(null);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return undefined;
     let alive = true, ac = null;
-    setV(null);
     const go = () => {
       if (document.hidden) return;
       ac?.abort(); ac = new AbortController();

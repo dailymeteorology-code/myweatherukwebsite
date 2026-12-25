@@ -3,7 +3,7 @@
    coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, onward, nextHoursText, dayLead, isWet } from '../src/lib/ukvLocation.js';
+import { shape, onward, nextHoursText, dayLead, isWet, likelyCond } from '../src/lib/ukvLocation.js';
 import { eventsAhead } from '../src/lib/location/situations.js';
 import { writtenForecast } from '../src/lib/location/forecastText.js';
 
@@ -129,4 +129,14 @@ test('a bank holiday moved from a weekend does not take the name of the day itse
   assert.deepEqual(eventsAhead(m, bank, now).map((e) => [e.day, e.name]), [['2026-12-25', 'Christmas Day'], ['2026-12-26', 'Boxing Day'],
     ['2026-12-28', 'Boxing Day bank holiday'], ['2026-12-31', 'New Year’s Eve'], ['2027-01-01', 'New Year’s Day']]);
   assert.equal(eventsAhead(m, null, now)[1].name, 'Boxing Day');       // and without the government's list
+});
+
+test('the far days: the weather goes with the temperature shown beside it', () => {
+  const s = (more) => ({ t: 0, span: 3, t2: 6, tcc: 100, precip: 1, snow: 0, pHalf: 70, ens: 50, ...more });
+  assert.equal(likelyCond(s()), 'rain');
+  assert.equal(likelyCond(s({ pHalf: 49 })), 'overcast');
+  assert.equal(likelyCond(s({ t2: -4, pHalf: 56 })), 'overcast', 'the wet forecasts mild, the dry ones cold: no "light rain" at -4');
+  assert.equal(likelyCond(s({ t2: -4, pHalf: 75 })), 'mix');
+  assert.equal(likelyCond(s({ t2: -4, snow: 1, pHalf: 56 })), 'snow');
+  assert.equal(likelyCond(s({ t2: 7, snow: 0.8, pHalf: 56 })), 'overcast');
 });

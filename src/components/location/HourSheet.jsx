@@ -10,20 +10,18 @@ import {
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
 import {
-  condLabel, hhmm, hourOf, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
+  atClock, condLabel, hhmm, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
   sourceName, fromThisHour, onward,
 } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
-/* ── a moment in a link: the UK's own date and clock time, 2026-11-21T15:00 ── */
+/* ── a moment in a link: the date and clock time at the place, 2026-11-21T15:00 ── */
 export const momentParam = (t) => `${ukDay(t)}T${hhmm(t)}`;
 export function parseMoment(s) {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(s || '');
   if (!m) return null;
-  const guess = Date.parse(`${m[1]}T${m[2]}:${m[3]}:00Z`);
-  if (!Number.isFinite(guess)) return null;
-  const off = (hourOf(guess) - new Date(guess).getUTCHours() + 24) % 24;   // 0 in GMT, 1 in BST
-  return guess - off * 36e5;
+  const t = Number.isFinite(Date.parse(`${m[1]}T${m[2]}:${m[3]}:00Z`)) ? atClock(m[1], m[2], m[3]) : NaN;
+  return Number.isFinite(t) ? t : null;
 }
 /* the hours the sheet steps through (the strip's: this hour on), and the one nearest a moment */
 export const sheetHours = (model) => fromThisHour(model.full);
@@ -172,7 +170,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
             sub={x.sun > 0 ? null : `${Math.round(moon.lit * 100)}% lit`} />
         </div>
         <p className="lw-sh-src">
-          {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : isNow ? 'Now: the UKV analysed with station reports and the radar.' : 'Met Office UKV 2 km.'}
+          {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : model.world ? 'Met Office Global 10 km.' : isNow ? 'Now: the UKV analysed with station reports and the radar.' : 'Met Office UKV 2 km.'}
           {x.span > 1 && !isNow ? (h.onward ? ` Amounts are for the ${x.span} hours from ${hhmm(h.t)}.` : ` Amounts are for the ${x.span} hours to ${hhmm(h.t)}.`) : ''}
         </p>
       </div>

@@ -6,7 +6,7 @@
    hero, the tiles and the sky read it unchanged; the observed analysis, the radar's next hour and today's
    observed extremes belong to the real now and are left out. Story mode (StoryMode.jsx) travels the
    same way, card by card. */
-import { ukDay, onward } from '@/lib/ukvLocation';
+import { clockZone, hhmm, ukDay, onward } from '@/lib/ukvLocation';
 
 /** The hours the slider steps through, after the hour now. */
 export function travelSteps(model) {
@@ -51,8 +51,7 @@ export function dayRange(model, t) {
   return d ? { hi: d.hi, lo: d.lo } : null;
 }
 
-const WHEN_FMT = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/London' });
-const LONG_FMT = new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/London' });
+const weekday = (t, how) => new Date(t).toLocaleDateString('en-GB', { weekday: how, timeZone: clockZone() });
 /** "Tue 15:00", and the long form for screen readers. */
-export const travelLabel = (t) => WHEN_FMT.format(new Date(t)).replace(',', '');
-export const travelLabelLong = (t) => LONG_FMT.format(new Date(t)).replace(',', '');
+export const travelLabel = (t) => `${weekday(t, 'short')} ${hhmm(t)}`;
+export const travelLabelLong = (t) => `${weekday(t, 'long')} ${hhmm(t)}`;

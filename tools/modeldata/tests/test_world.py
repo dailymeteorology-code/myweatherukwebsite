@@ -76,3 +76,51 @@ def test_a_cube_reads_back(tmp_path):
 def test_humidity():
     assert np.isclose(W.rh_of(np.array([10.0]), np.array([10.0]))[0], 100)
     assert 50 < W.rh_of(np.array([20.0]), np.array([10.0]))[0] < 56
+
+
+def test_a_variable_may_have_steps_of_its_own_and_be_kept_in_files(tmp_path):
+    order = {'t2': W.REL, 'p_rain': W.PCT, 'wind10': {**W.of('wind10'), 'steps': [0, 3]}}
+    out = tmp_path / '20260101T0000Z'
+    tmp = W._partial(out)
+    rows = W.Rows(order, [0, 1, 2, 3], 2, tmp)
+    assert (tmp / 't2.rows').exists() and rows.steps_of('wind10') == [0, 3] and rows.steps_of('t2') == [0, 1, 2, 3]
+    for h in range(4):
+        rows.at('t2', h, np.array([h, -h], float))
+    rows.at('wind10', 3, np.array([20.0, 40.0]))
+    rows.at('p_rain', 2, np.array([0.0, 100.0]))
+    W.write_cube(out, rows, np.array([0, 4]), {'ny': 2, 'nx': 3}, np.array([100, 40], np.uint8), np.array([0, 5], np.int16), {'run': 'r'}, tmp)
+    assert sorted(p.name for p in out.iterdir()) == ['cube.u8', 'index.i32', 'manifest.json'] and not tmp.exists()
+    man = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
+    assert man['vars']['wind10']['steps'] == [0, 3] and 'steps' not in man['vars']['t2']
+    raw = np.fromfile(out / 'cube.u8', np.uint8).reshape(2, W.HEAD + 4 + 4 + 2)
+    assert np.allclose(raw[:, :1].astype(np.int8) + raw[:, 4:8] * 0.25, [[0, 1, 2, 3], [0, -1, -2, -3]])
+    assert raw[:, 8:12].tolist() == [[255, 255, 0, 255], [255, 255, 100, 255]]
+    assert raw[0, 12] == 255 and raw[0, 13] < raw[1, 13] < 255
+
+
+def test_the_share_of_the_ground_with_rain():
+    ny, nx = W.GRID10['ny'], W.GRID10['nx']
+    hit = np.zeros((ny, nx), bool)
+    assert not W.share_within(hit).any()
+    hit[:] = True
+    assert np.allclose(W.share_within(hit), 100, atol=0.01)
+    # one cell with rain on the equator at the date line: its neighbours have some of it, those on the other side too, and none far off
+    hit[:] = False
+    hit[ny // 2, 0] = True
+    s = W.share_within(hit)
+    assert s[ny // 2, 0] > 0 and np.isclose(s[ny // 2, nx - 1], s[ny // 2, 1]) and s[ny // 2, nx - 1] > 0
+    assert s[ny // 2, 20] == 0 and s[ny // 2 + 20, 0] == 0
+    # near the pole a box as wide on the ground takes in more cells
+    hit[:] = False
+    hit[ny - 12, 100] = True
+    assert (W.share_within(hit)[ny - 12] > 0).sum() > 5 * (s[ny // 2] > 0).sum()
+
+
+def test_the_files_of_a_near_run():
+    files = W.near_files()
+    assert len(files) == len(set(files))
+    names = {(v, h): n for v, h, n in files}
+    assert names['precip', 1].endswith('PT01H') and names['precip', 57].endswith('PT03H') and names['precip', 150].endswith('PT06H') and ('precip', 0) not in names
+    assert names['tmax_step', 150].endswith('max-PT06H') and ('tmax_step', 60) not in names
+    assert names['gust10', 3].endswith('PT03H') and names['gust10', 150].endswith('PT06H') and ('gust10', 1) not in names
+    assert {h for v, h, _ in files if v == 't2'} == set(W.NEAR_STEPS)

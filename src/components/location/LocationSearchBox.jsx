@@ -1,7 +1,8 @@
 /* Location search with type-ahead.
 
    Suggestions come from this site's own place search (server/placeSearch.js): a few letters
-   are enough ("duns" offers Dunstable), any case, typos forgiven, postcodes too. Requests are
+   are enough ("duns" offers Dunstable), any case, typos forgiven, postcodes too, and towns anywhere
+   in the world (`world=1`, 25 Dec 2026). Requests are
    debounced, and each keystroke aborts the one before, so a slow answer never replaces a newer one.
 
    The list opens as a liquid-glass panel drawn over the page (a portal on <body>): inside the
@@ -11,11 +12,12 @@
    called Dunston, and resolving the winner by name afterwards would be a coin toss. */
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Loader2, X, Building2, MapPin, House, Trees, Mail } from 'lucide-react';
+import { Search, Loader2, X, Building2, MapPin, House, Trees, Mail, Mountain, Waves, Plane, Landmark, Umbrella } from 'lucide-react';
 import { prefetchLocation } from '@/lib/ukvLocation';
 
 const DEBOUNCE_MS = 160;
-const KIND = { city: ['City', Building2], town: ['Town', MapPin], village: ['Village', House], hamlet: ['Hamlet', Trees], suburb: ['Area', MapPin], postcode: ['Postcode', Mail] };
+const KIND = { city: ['City', Building2], town: ['Town', MapPin], village: ['Village', House], hamlet: ['Hamlet', Trees], suburb: ['Area', MapPin], postcode: ['Postcode', Mail],
+  island: ['Island', MapPin], mountain: ['Mountain', Mountain], lake: ['Lake', Waves], park: ['Park', Trees], airport: ['Airport', Plane], beach: ['Beach', Umbrella], sight: ['Landmark', Landmark] };
 
 /* the name with what was typed in bold (wherever it matches: the start, or the start of a word) */
 function Highlight({ name, q }) {
@@ -38,6 +40,7 @@ export default function LocationSearchBox({ value, onChange, onSearch, loading =
   const abortRef = useRef(null);
   // set when a suggestion is chosen, so the resulting value change does not reopen the list
   const skipRef = useRef(false);
+  const typedRef = useRef(false);
 
   useEffect(() => {
     if (skipRef.current) { skipRef.current = false; setOpen(false); return undefined; }
@@ -50,7 +53,7 @@ export default function LocationSearchBox({ value, onChange, onSearch, loading =
       abortRef.current = ac;
       let hits = [];
       try {
-        const r = await fetch(`/api/location/search?q=${encodeURIComponent(q)}`, { signal: ac.signal });
+        const r = await fetch(`/api/location/search?q=${encodeURIComponent(q)}&world=1`, { signal: ac.signal });
         hits = r.ok ? (await r.json()).results || [] : [];
       } catch { if (ac.signal.aborted) return; }
       if (ac.signal.aborted) return;
@@ -58,8 +61,8 @@ export default function LocationSearchBox({ value, onChange, onSearch, loading =
       setSearched(q);
       setCursor(-1);
       setBusy(false);
-      // only while someone is typing here: a name filled in by a link must not pop the list open
-      setOpen(document.activeElement === inputRef.current);
+      // only while someone is typing here: a name filled in by a link must not pop the list open, though the box has the cursor
+      setOpen(typedRef.current && document.activeElement === inputRef.current);
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [value]);
@@ -121,11 +124,11 @@ export default function LocationSearchBox({ value, onChange, onSearch, loading =
         type="text"
         value={value}
         autoFocus={autoFocus}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => { typedRef.current = true; onChange(e.target.value); }}
         onKeyDown={onKeyDown}
         onFocus={() => suggestions.length && setOpen(true)}
         placeholder="Search a town, city or postcode"
-        aria-label="Search for a place in the UK or Ireland"
+        aria-label="Search for a place anywhere in the world"
         aria-autocomplete="list"
         aria-expanded={open}
         autoComplete="off"
@@ -163,7 +166,7 @@ export default function LocationSearchBox({ value, onChange, onSearch, loading =
               })}
             </ul>
           )}
-          <div className="lw-suggest-foot">Places © OpenStreetMap contributors · Ordnance Survey via postcodes.io</div>
+          <div className="lw-suggest-foot">Places © OpenStreetMap contributors · Ordnance Survey via postcodes.io · GeoNames</div>
         </div>,
         document.body,
       )}

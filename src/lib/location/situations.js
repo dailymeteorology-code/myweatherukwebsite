@@ -2,7 +2,7 @@
    settle, the night sky (stargazing, aurora, meteor showers) and the weather for event days. Each
    function looks at the shaped forecast (ukvLocation.js shape) and returns null when it has nothing to
    say, so its card shows only when it matters. Every number comes from the forecast's own hours. */
-import { hhmm, ukDay, dayLabel, rateOf, moonPhase, condLabel } from '../ukvLocation.js';
+import { atClock, hhmm, ukDay, dayLabel, rateOf, moonPhase, condLabel, weatherBetween } from '../ukvLocation.js';
 
 const clock = (ms) => (hhmm(ms) === '00:00' ? 'midnight' : hhmm(ms));
 /* "23:00" today, "05:00 tomorrow", "05:00 Tue": said from now */
@@ -121,14 +121,25 @@ export function snowSettle(model, nowMs = Date.now()) {
 }
 
 /* ── 33 the night sky: the next three nights, darkness the sun 12 degrees below the horizon ── */
+/* (`dec`: how far north of the equator the radiant is, for who can see it) */
 export const SHOWERS = [
-  { name: 'Quadrantids', m: 1, d: 4, zhr: 110 }, { name: 'Lyrids', m: 4, d: 22, zhr: 18 }, { name: 'Eta Aquariids', m: 5, d: 6, zhr: 30 },
-  { name: 'Perseids', m: 8, d: 12, zhr: 100 }, { name: 'Draconids', m: 10, d: 8, zhr: 10 }, { name: 'Orionids', m: 10, d: 21, zhr: 20 },
-  { name: 'Leonids', m: 11, d: 17, zhr: 15 }, { name: 'Geminids', m: 12, d: 14, zhr: 150 }, { name: 'Ursids', m: 12, d: 22, zhr: 10 },
+  { name: 'Quadrantids', m: 1, d: 4, zhr: 110, dec: 49 }, { name: 'Lyrids', m: 4, d: 22, zhr: 18, dec: 34 }, { name: 'Eta Aquariids', m: 5, d: 6, zhr: 30, dec: -1 },
+  { name: 'Perseids', m: 8, d: 12, zhr: 100, dec: 58 }, { name: 'Draconids', m: 10, d: 8, zhr: 10, dec: 54 }, { name: 'Orionids', m: 10, d: 21, zhr: 20, dec: 16 },
+  { name: 'Leonids', m: 11, d: 17, zhr: 15, dec: 22 }, { name: 'Geminids', m: 12, d: 14, zhr: 150, dec: 33 }, { name: 'Ursids', m: 12, d: 22, zhr: 10, dec: 76 },
 ];
+/* the showers whose radiant gets high enough there to be worth looking for */
+export const showersAt = (lat) => SHOWERS.filter((s) => lat > s.dec - 80);
 /* the Kp at which the aurora can be seen low on the northern horizon: 8 in the far south of England,
    about 6 across central Scotland, 4.5 in Shetland */
-export const auroraKp = (lat) => Math.max(4, Math.min(8, 8 - (lat - 51) * 0.45));
+const POLE = [80.8, -72.7].map((d) => (d * Math.PI) / 180);       // the geomagnetic pole
+export function auroraKp(lat, lon = 0, world = false) {
+  if (!world) return Math.max(4, Math.min(8, 8 - (lat - 51) * 0.45));
+  /* abroad by the distance from the magnetic pole, on the same scale (London is at 53 degrees of it): next to nothing in the far
+     north of Norway, out of reach (Infinity) where even the strongest storm would not show it */
+  const a = (lat * Math.PI) / 180, m = Math.abs(Math.asin(Math.sin(a) * Math.sin(POLE[0]) + Math.cos(a) * Math.cos(POLE[0]) * Math.cos((lon * Math.PI) / 180 - POLE[1]))) * (180 / Math.PI);
+  const need = 8 - (m - 53.3) * 0.42;
+  return need > 9 ? Infinity : Math.max(1, need);
+}
 
 export function nightSky(model, kp, nowMs = Date.now()) {
   const nights = [];
@@ -154,11 +165,11 @@ export function nightSky(model, kp, nowMs = Date.now()) {
       if (run.length && (!best || run.length > best.length)) best = [...run];
     }
     const date = new Date(`${d.day}T12:00:00Z`);
-    const showers = SHOWERS.filter((s) => {
+    const showers = showersAt(model.lat).filter((s) => {
       const peak = Date.UTC(date.getUTCFullYear(), s.m - 1, s.d);
       return Math.abs(peak - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())) <= 864e5;
     });
-    const need = auroraKp(model.lat);
+    const need = auroraKp(model.lat, model.lon, model.world);
     const kpNight = (kp || []).filter((k) => k.t + 3 * 36e5 > set && k.t < rise);
     const kpMax = kpNight.length ? Math.max(...kpNight.map((k) => k.kp)) : null;
     let aurora = null;
@@ -173,8 +184,7 @@ export function nightSky(model, kp, nowMs = Date.now()) {
     });
   }
   if (!nights.length) return null;
-  const worth = nights.some((n) => n.score >= 6 || n.aurora || n.showers.length);
-  return worth ? { nights } : null;
+  return { nights, worth: nights.some((n) => n.score >= 6 || n.aurora || n.showers.length) };
 }
 
 /* ── 35 event days: fixed dates and the bank holidays for the place's part of the UK ── */
@@ -196,8 +206,8 @@ const FIXED = [
   { m: 12, d: 24, name: 'Christmas Eve', from: 6, to: 23 },
   { m: 12, d: 25, name: 'Christmas Day', from: 6, to: 21, white: true },
   { m: 12, d: 26, name: 'Boxing Day', from: 8, to: 21 },
-  { m: 12, d: 31, name: 'New Year’s Eve', from: 20, to: 24 },
-  { m: 1, d: 1, name: 'New Year’s Day', from: 8, to: 21 },
+  { m: 12, d: 31, name: 'New Year’s Eve', from: 20, to: 24, all: true },          // everywhere's; the others are the UK's
+  { m: 1, d: 1, name: 'New Year’s Day', from: 8, to: 21, all: true },
 ];
 export function eventsAhead(model, holidays, nowMs = Date.now()) {
   const days = model.outlook?.days || [];
@@ -206,24 +216,24 @@ export function eventsAhead(model, holidays, nowMs = Date.now()) {
   const bank = new Map((holidays?.[division]?.events || []).map((e) => [e.date, e.sub && !/bank holiday/i.test(e.title) ? `${e.title} bank holiday` : e.title]));
   const out = [];
   for (const d of days) {
-    const [y, m, dd] = d.day.split('-').map(Number);
-    const fixed = FIXED.find((f) => f.m === m && f.d === dd);
+    const [, m, dd] = d.day.split('-').map(Number);
+    const fixed = FIXED.find((f) => f.m === m && f.d === dd && (f.all || !model.world));
     const bankName = bank.get(d.day);
     if (!fixed && !bankName) continue;
     const name = fixed ? fixed.name + (bankName && bankName !== fixed.name ? ` (${bankName})` : '') : bankName;
     /* the weather when it matters: the evening for an evening event, the day otherwise */
-    const from = Date.UTC(y, m - 1, dd, (fixed?.from ?? 9)) - 36e5, to = Date.UTC(y, m - 1, dd, Math.min(23, fixed?.to ?? 18)) + 36e5;
-    const hs = model.full.filter((h) => h.t >= from && h.t <= to);
-    const part = (fixed && fixed.from >= 16 ? d.nightPart : d.dayPart) || d.dayPart || d.nightPart;
+    const from = atClock(d.day, fixed?.from ?? 9), to = atClock(d.day, Math.min(23, fixed?.to ?? 18)), evening = !!(fixed && fixed.from >= 16);
+    const hs = model.full.filter((h) => h.t >= from - 36e5 && h.t <= to + 36e5);
+    const part = (evening ? weatherBetween(model, from, to, nowMs) || d.nightPart : d.dayPart) || d.dayPart || d.nightPart;
     if (!part && !hs.length) continue;
-    const wet = hs.filter((h) => rateOf(h) >= 0.1);
     let white = null;
     if (fixed?.white) white = hs.some((h) => h.kind === 'snow' && rateOf(h) >= 0.1) || (hs[0]?.snowLying ?? 0) >= 1 ? 'Snow is in the forecast: a white Christmas is possible' : 'No snow in the forecast';
     out.push({
       day: d.day, label: d.label, date: d.date, name, part,
       cond: part ? condLabel(part.cond, part.kind !== 'night') : null,
-      hi: part?.hi ?? null, lo: part?.lo ?? null, pRain: part?.pRain ?? null, gust: part?.gust ?? null,
-      dry: hs.length ? wet.length === 0 : null, evening: !!(fixed && fixed.from >= 16), white,
+      hi: part?.hi ?? null, lo: part?.lo ?? null, gust: part?.gust ?? null,
+      pRain: (evening ? null : d.pRain) ?? part?.pRain ?? null,         // a whole day's chance as the days say it
+      evening, white,
     });
   }
   return out.length ? out : null;

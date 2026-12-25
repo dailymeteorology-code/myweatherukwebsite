@@ -7,7 +7,7 @@
    time of it, and the source said plainly: NOVA's, not the Met Office's. */
 import React, { useRef, useState } from 'react';
 import { CloudLightning, Info, Zap } from 'lucide-react';
-import { THUNDER_LEVELS, thunderOver, thunderRisk, riskOfThunder, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
+import { clockZone, THUNDER_LEVELS, thunderOver, thunderRisk, riskOfThunder, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
 
 const runHour = (iso) => (iso ? `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z` : '');
 const pct = (p) => (p < 1 ? '<1%' : `${Math.round(p)}%`);
@@ -101,7 +101,7 @@ export default function LocationThunder({ model }) {
       <div className="lw-paxis lw-taxis">
         {hs.map((h, k) => (k % 6 === 0 ? (
           <span key={h.t} style={{ left: `${((k + 0.5) / hs.length) * 100}%` }}>
-            {k === 0 ? 'Now' : hourOf(h.t) === 0 ? new Date(h.t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' }) : String(hourOf(h.t)).padStart(2, '0')}
+            {k === 0 ? 'Now' : hourOf(h.t) === 0 ? new Date(h.t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() }) : String(hourOf(h.t)).padStart(2, '0')}
           </span>
         ) : null))}
       </div>

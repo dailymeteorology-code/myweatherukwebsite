@@ -10,7 +10,7 @@
      The weekend  Saturday and Sunday from Monday to Thursday; on other days the days ahead
 
    Every number is the page's own; nothing here is a second forecast. */
-import { condLabel, minutelyText, nextHoursText, hourOf, isWet, wetMinute, onward } from '@/lib/ukvLocation';
+import { condLabel, dayWords, minutelyText, nextHoursText, hourOf, isWet, wetMinute, onward } from '@/lib/ukvLocation';
 import { writtenForecast } from '@/lib/location/forecastText';
 import { nearestStep, dayRange } from '@/lib/location/travel';
 
@@ -89,7 +89,7 @@ export function storyCards(model, U) {
       t: middayOf(model, days[0].day),
       days: days.map((d) => ({
         day: d.day, label: d.label, date: d.date, cond: d.cond, windy: d.windy, hi: d.hi, lo: d.lo, pRain: d.pRain,
-        words: condLabel(d.cond, true, d.windy),
+        words: dayWords(d),
       })),
     });
   }

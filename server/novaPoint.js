@@ -21,7 +21,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { toETRS } from '../src/lib/stormArea.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.NOVA_DATA || (fs.existsSync('D:/') ? 'D:/TCM-NOVA/data' : path.join(here, 'data', 'tcm-nova'));
@@ -89,12 +91,12 @@ function field(product, run, leadMin, name) {
   while (frames.size > 90) frames.delete(frames.keys().next().value);
   return buf;
 }
-/* the mean of the 3 x 3 cells round (i, j), NaN left out */
-function at(buf, g, i, j) {
+/* the mean of the 3 x 3 cells round (i, j) (or of the cell alone, r = 0), NaN left out */
+function at(buf, g, i, j, r = 1) {
   if (!buf) return null;
   let s = 0, n = 0;
-  for (let dj = -1; dj <= 1; dj++) {
-    for (let di = -1; di <= 1; di++) {
+  for (let dj = -r; dj <= r; dj++) {
+    for (let di = -r; di <= r; di++) {
       const x = i + di, y = j + dj;
       if (x < 0 || y < 0 || x >= g.nx || y >= g.ny) continue;
       const v = f16(buf.readUInt16LE((y * g.nx + x) * 2));
@@ -206,4 +208,50 @@ export function novaThunderAt(lat, lon) {
   pointCache.set(key, res);
   while (pointCache.size > 500) pointCache.delete(pointCache.keys().next().value);
   return res;
+}
+
+/* ── abroad: TCM NOVA Europe ── */
+const inflate = promisify(zlib.inflate);
+const wideCache = new Map();
+async function wideHours(run, lat, lon) {
+  const g = run.m.grid, [E, N] = toETRS(lat, lon), i = Math.floor((E - g.x0) / g.dx_m), j = Math.floor((N - g.y0) / g.dx_m);
+  if (!(i >= 0 && j >= 0 && i < g.nx && j < g.ny)) return null;
+  const read = async (f, name) => {
+    try { return await inflate(await fs.promises.readFile(path.join(DATA, 'europe', run.id, 'frames', String(f.lead_min), `${name}.bin`))); } catch { return null; }
+  };
+  const list = [];
+  for (const f of run.m.frames) {                            // one after another: the site goes on between them
+    const [a, b] = await Promise.all([read(f, 'p_thunder'), read(f, 'p_severe')]), p = at(a, g, i, j, 0);
+    if (p != null) list.push({ t: Date.parse(f.valid), p, s: Math.min(p, at(b, g, i, j, 0) ?? 0) });
+  }
+  if (!list.length) return null;
+  const out = { times: [], p: [], s: [], src: [], nb_km: [] }, percent = (x) => Math.round(Math.min(1, Math.max(0, x)) * 1000) / 10;
+  for (let t = list[0].t, k = 0; t <= list.at(-1).t; t += HOUR) {
+    while (k < list.length - 2 && list[k + 1].t < t) k++;
+    const u = list[k], v = list[Math.min(k + 1, list.length - 1)], w = v.t > u.t ? Math.min(1, (t - u.t) / (v.t - u.t)) : 0;
+    out.times.push(t); out.p.push(percent(u.p + (v.p - u.p) * w)); out.s.push(percent(u.s + (v.s - u.s) * w));
+    out.src.push('main'); out.nb_km.push(KM);
+  }
+  return out;
+}
+/** As novaThunderAt, for a place abroad: from TCM NOVA Europe's newest run (Europe, North Africa and the sea round them, every three
+    hours at 10 km, an hour between two of them on the line between), or null where it does not reach. */
+export async function novaWideAt(lat, lon) {
+  const run = latest('europe'), now = Date.now();
+  if (!run || !run.m.chance || run.m.grid.crs !== 'EPSG:3035' || now - run.init > MAIN_STALE_H * HOUR) return null;
+  const key = `${run.id}|${run.stamp}|${lat.toFixed(2)}|${lon.toFixed(2)}`;
+  if (!wideCache.has(key)) {
+    const all = wideHours(run, lat, lon);
+    wideCache.set(key, all);
+    all.catch(() => wideCache.delete(key));
+    while (wideCache.size > 200) wideCache.delete(wideCache.keys().next().value);
+  }
+  const all = await wideCache.get(key);
+  if (!all) return null;
+  const from = all.times.findIndex((t) => t >= Math.floor(now / HOUR) * HOUR);
+  if (from < 0) return null;
+  return {
+    ...Object.fromEntries(Object.entries(all).map(([k, xs]) => [k, xs.slice(from)])), day: run.m.chance?.day?.thunder || DAY,
+    runs: { hyper: null, main: { run: run.m.init_utc, engine: run.m.engine_version } }, calibrated: !/uncal/i.test(String(run.m.calibration ?? 'uncalibrated')),
+  };
 }

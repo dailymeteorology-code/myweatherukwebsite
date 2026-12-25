@@ -71,7 +71,7 @@ export function SettleCard({ model }) {
       <p className="lw-sit-sub">
         {s.lying >= 1 ? `Lying now: about ${Math.round(s.lying)} cm. ` : ''}
         {s.sledge ? `Deep enough for sledging from ${when(s.sledge)}. ` : ''}
-        Snow settles on ground at or below freezing; on milder ground it needs to fall hard. Depths at 10 cm of snow for every 1 cm of rain, from the UKV.
+        {`Snow settles on ground at or below freezing; on milder ground it needs to fall hard. Depths at 10 cm of snow for every 1 cm of rain, from the ${model.world ? 'Met Office Global' : 'UKV'}.`}
       </p>
     </div>
   );
@@ -82,7 +82,8 @@ export function NightSkyCard({ model }) {
   const [kp, setKp] = useState(null);
   useEffect(() => { let on = true; fetchKp().then((k) => { if (on) setKp(k); }); return () => { on = false; }; }, []);
   const sky = useMemo(() => nightSky(model, kp), [model, kp]);
-  if (!sky) return null;
+  /* only when a night is worth it; on a computer always for a place abroad, which has fewer cards to fill the two columns */
+  if (!sky || (!sky.worth && !(model.world && window.matchMedia?.('(min-width: 1024px)').matches))) return null;
   return (
     <div id="lw-card-nightsky" className="lw-glass lw-card lw-sit">
       <div className="lw-title"><Telescope />The night sky<span className="lw-title-aside">Stars, aurora, meteors</span></div>
@@ -101,7 +102,7 @@ export function NightSkyCard({ model }) {
               <p key={s.name} className="lw-sit-note"><Sparkles size={13} />The {s.name} peak: up to {s.zhr} meteors an hour under a dark sky{n.score >= 6 ? ', and the sky looks good for them' : ''}.</p>
             ))}
             {n.aurora && (
-              <p className="lw-sit-note is-aurora"><Sparkles size={13} />Aurora: {n.aurora.toLowerCase()} (Kp up to {n.kpMax.toFixed(1)}; here it needs about {n.kpNeed.toFixed(1)}). Look north, away from lights.</p>
+              <p className="lw-sit-note is-aurora"><Sparkles size={13} />Aurora: {n.aurora.toLowerCase()} (Kp up to {n.kpMax.toFixed(1)}; here it needs about {n.kpNeed.toFixed(1)}). {model.lat < 0 ? 'Look south, away from lights.' : 'Look north, away from lights.'}</p>
             )}
           </div>
         ))}
@@ -125,9 +126,8 @@ export function EventsCard({ model }) {
         <div key={e.day} className="lw-sit-row">
           <p className="lw-sit-head"><b>{e.name}</b> · {e.label} {e.date}</p>
           <p className="lw-sit-sub">
-            {[e.cond, e.evening ? (e.lo != null ? `around ${deg(e.lo)} in the evening` : null) : (e.hi != null ? `highs of ${deg(e.hi)}` : null),
-              e.pRain != null ? `${e.pRain}% chance of rain` : null, (e.gust ?? 0) >= 35 ? `gusts ${U.fmtWind(e.gust)}` : null,
-              e.dry != null && e.evening ? (e.dry ? 'dry through the evening' : 'some rain in the evening') : null].filter(Boolean).join(', ')}.
+            {[e.cond, e.evening ? (e.lo != null ? `around ${deg((e.hi + e.lo) / 2)} in the evening` : null) : (e.hi != null ? `highs of ${deg(e.hi)}` : null),
+              e.pRain != null ? `${e.pRain}% chance of rain` : null, (e.gust ?? 0) >= 35 ? `gusts ${U.fmtWind(e.gust)}` : null].filter(Boolean).join(', ')}.
             {e.white ? ` ${e.white}.` : ''}
           </p>
         </div>

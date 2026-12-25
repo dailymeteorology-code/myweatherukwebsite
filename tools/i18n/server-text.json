@@ -197,7 +197,8 @@
   "Fog risk (from humidity and wind)", "Drying power of the air (VPD)", "Gustiness (gust ÷ mean wind)", "Severe storm ingredient (WMAXSHEAR)", "Icy surfaces risk",
   "Sea-effect showers (sea minus 850 hPa)", "Beaufort force", "Wind power (100 m)", "Equivalent potential temperature 850 hPa (θe)", "Supercell composite (SCP)",
   "Energy-helicity index 0-3 km (EHI)", "Temperature anomaly 850 hPa (vs 1991-2020)", "500 hPa height anomaly (vs 1991-2020)", "Pressure anomaly (vs 1991-2020)",
-  "Stargazing (clear, dark sky)", "Aurora chance (rough guide)", "Temperature (2 m)", "Dew point (2 m)", "Wind gust", "Mean wind (10 m)", "Snowfall (24 h, approx.)", "Rain falling"
+  "Stargazing (clear, dark sky)", "Aurora chance (rough guide)", "Temperature (2 m)", "Dew point (2 m)", "Wind gust", "Mean wind (10 m)", "Snowfall (24 h, approx.)", "Rain falling",
+  "The forecast for the rest of the world is being prepared. Try again in a few minutes.", "The forecast could not be read. Try again in a moment."
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",

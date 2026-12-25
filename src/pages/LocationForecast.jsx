@@ -9,7 +9,7 @@
        src/lib/location/forecastText.js)
      • the hourly strip to T+120 (hourly to T+54, then three-hourly, as UKV publishes); tapping an hour
        opens the hour sheet with everything for it (HourSheet.jsx), and a link can open one directly:
-       …&at=2026-11-21T15:00 (UK time), …&card=radar to go to a card
+       …&at=2026-11-21T15:00 (the place's own time), …&card=radar to go to a card
      • precipitation, when there is any: the next hour minute by minute (the Met Office radar
        carried forward by the rain's own motion), or the next 12 hours from UKV
      • rain splashing on the top row of cards while it rains (CardRain in SkyBackdrop.jsx; the warnings
@@ -19,9 +19,12 @@
      • the days, with their ranges on one shared scale
      • the Met Office radar for the past three hours and MWUK SHORT's rain for the next hours
      • fourteen detail tiles and ten interactive charts
+   Anywhere in the world (25 Dec 2026): a place abroad has the Met Office Global for seven days and ECMWF's fifty
+   forecasts after it (server/worldWeather.js), on its own clock; what only the UK has (the radar, the
+   warnings, floods, the days so far) is left out there.
    The route key stays "LocationWeather" (pages.config.js), so every old link still works;
    ?location=Name opens a place directly. */
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/components/useUnits';
 import { useLocation } from 'react-router-dom';
 import { useBack, useBackCloses } from '@/lib/appBack';
@@ -58,7 +61,7 @@ import PastCard from '@/components/location/PastCard';
 import { ACTIVITIES, scoreHours, goodSpells } from '@/lib/everydayIndices';
 import { compareWords } from '@/lib/location/outside';
 import { fetchKp } from '@/lib/location/feeds';
-import { SHOWERS, auroraKp } from '@/lib/location/situations';
+import { showersAt, auroraKp } from '@/lib/location/situations';
 import { isCurrentUserAdmin } from '@/lib/tcmFetchPolicy';
 import WxIcon from '@/components/location/WxIcon';
 import '@/components/location/location.css';
@@ -68,6 +71,7 @@ import {
   fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
+  clockZone, dayWords, setClock, timeThere,
 } from '@/lib/ukvLocation';
 import { snowRiskLevel, cmText } from '@/lib/frostKey';
 import { inPct } from '@/lib/stormRisk';
@@ -86,14 +90,12 @@ const BEST_FOR = ACTIVITIES.filter(([k]) => k !== 'cycle');
    view, precipitation (shows amount and intensity), then wind speed and gusts, and pressure") */
 const HOUR_VIEWS = [['normal', 'Weather and temperature', CloudSun], ['precip', 'Precipitation: amount and how heavy', Umbrella], ['wind', 'Wind speed and gusts', Wind], ['pressure', 'Pressure', Gauge]];
 const INTENSITY = ['Dry', 'Light', 'Moderate', 'Heavy'];
-/* "NO" -> "Norway" */
-const countryName = (code) => { try { return new Intl.DisplayNames([document.documentElement.lang || 'en-GB'], { type: 'region' }).of(code) || code; } catch { return code; } };      // in the reader's language
 const intensityOf = (r) => (!(r >= 0.1) ? 0 : r < 1 ? 1 : r < 4 ? 2 : 3);
 const spellDay = (t) => {
   const d = ukDay(t), today = ukDay(Date.now());
   if (d === today) return 'today';
   if (d === ukDay(Date.now() + 864e5)) return 'tomorrow';
-  return new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' });
+  return new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() });
 };
 /* `onHour`: tapping an hour (or one of its quarters) opens the hour sheet for it; `sheetT` marks it.
    `bestFor`: the activity the best-time finder is showing (Phase G, from the user's brainstorm): its
@@ -129,7 +131,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
   }, [hs, bestFor]);
   const items = useMemo(() => {
     if (!hs.length) return [];
-    const from = hs[0].t, to = hs[hs.length - 1].t;
+    const from = Math.max(hs[0].t, Date.now()), to = hs[hs.length - 1].t;          // (a sunset gone by has no place after "Now")
     const suns = [];
     for (const d of model.days) {
       if (d.sun.rise && d.sun.rise > from && d.sun.rise < to) suns.push({ sun: 'Sunrise', t: d.sun.rise, o: 2 });
@@ -219,7 +221,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
               <div className="lw-wahead" style={{ width: a * COL_W, bottom }}>
                 <button type="button" onClick={toBar}>
                   <Icon size={12} strokeWidth={2.4} style={{ color: fill }} />
-                  {w.severity} {String(w.type).toLowerCase()} warning from {new Date(w.startMs).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' })} {hhmm(w.startMs)}
+                  {w.severity} {String(w.type).toLowerCase()} warning from {new Date(w.startMs).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() })} {hhmm(w.startMs)}
                   <ChevronRight size={13} />
                 </button>
               </div>
@@ -238,7 +240,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           );
         })}
         {items.map((it, k) => {
-          const day = new Date(it.t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' });
+          const day = new Date(it.t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() });
           const dayStart = it.h && lastDay !== null && it.h.day !== lastDay;
           if (it.h) lastDay = it.h.day;
           if (it.srcMark) {
@@ -683,7 +685,7 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
               {/* in words, with the chance of rain and any snow or thunder under it (30 Nov 2026: the row was
                   seven narrow columns of icons; now four things a glance can read) */}
               <span className="lw-day-say">
-                <span className="lw-day-cond">{condLabel(lead.cond, !!dp, lead.windy)}</span>
+                <span className="lw-day-cond">{dayWords(d)}</span>
                 <span className="lw-day-tags">
                   {d.pRain != null && <span className={`lw-day-rain${d.pRain >= 40 ? ' is-wet' : ''}`}><Umbrella size={11} strokeWidth={2.6} />{d.pRain}%</span>}
                   {snowy && <span className="lw-day-tag" style={{ color: frostLv?.colour || '#e6f2ff' }}><Snowflake size={11} strokeWidth={2.6} />{frostLv ? frostLv.name : `${d.frost.p0}%`}</span>}
@@ -906,6 +908,15 @@ export default function LocationForecast() {
   /* showing what was last fetched for the place while the fresh forecast loads */
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
+  /* The page's clock is the place's (ukvLocation.js setClock). In the app two of these pages can be open at once, Home and one
+     opened from elsewhere, each maybe in another part of the world: the one on show has the clock, and on being shown again takes
+     it back and is drawn afresh by it. */
+  const shown = useSectionActive(), firstShown = useRef(true);
+  if (shown) setClock(resp?.location?.zone);
+  useLayoutEffect(() => {
+    if (firstShown.current) firstShown.current = false;
+    else if (shown) setTick((x) => x + 1);
+  }, [shown]);
   const U = useUnits();
   const { temp } = U;
   /* the hour sheet: the hour open in it (its time), or null */
@@ -966,7 +977,7 @@ export default function LocationForecast() {
   }, []);
 
   /* one search at a time: a newer one aborts the older */
-  /* auto: the home page's own locate (below): a place outside the UK leaves the search, no dialog */
+  /* auto: the home page's own locate (below): out at sea, where no model has anything, it leaves the search, no dialog */
   /* staleMs: what was fetched for the place up to this long ago is shown while the fresh forecast loads (the home
      page's first place), not only the last 20 minutes' */
   /* linked: opened by a link or as the installed app's first screen, so Back leaves the page as it came */
@@ -992,7 +1003,7 @@ export default function LocationForecast() {
     try {
       const body = await fetchLocation({ lat: p.lat, lon: p.lon, name }, ac.signal);
       if (ac.signal.aborted) return;
-      if (body.code === 'OUTSIDE_UK') { if (!quiet && !auto) setOutside({ query: name || body.resolvedName, country: body.resolvedCountry }); return; }
+      if (body.code === 'OUTSIDE_UK') { if (!quiet && !auto) setOutside({ query: name || body.resolvedName }); return; }
       setResp(body);
       setOffline(null);
       setPlace({ name: body.location.name, lat: body.location.lat, lon: body.location.lon, region: p.region || '' });
@@ -1064,7 +1075,7 @@ export default function LocationForecast() {
      the iPhone's Weather app does. A link naming a place, or the installed app's start place, still comes first;
      after a no to sharing the location, the search shows, as before. */
   /* Quieter than "Use my location": if it fails the search simply shows (no error under it), a place it finds
-     outside the UK leaves the search rather than opening that dialog, and a place chosen while it was looking wins. */
+     out at sea leaves the search rather than opening that dialog, and a place chosen while it was looking wins. */
   const locatedAt = useRef(0);                             // when it last looked for you
   const autoLocate = useCallback(() => {
     locatedAt.current = Date.now();
@@ -1139,14 +1150,14 @@ export default function LocationForecast() {
     }
   }, [routerLocation.search, run]);
 
-  const lat = place?.lat, lon = place?.lon;
+  const lat = place?.lat, lon = place?.lon, abroad = !!resp?.world;       // abroad: none of the UK's own feeds
   useEffect(() => {
     let cancelled = false;
     setWarnings([]); setOpenWarn(null);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return undefined;
+    if (abroad || !Number.isFinite(lat) || !Number.isFinite(lon)) return undefined;
     fetchAllWarningsForPoint(lat, lon).then((list) => { if (!cancelled) setWarnings(list); });
     return () => { cancelled = true; };
-  }, [lat, lon]);
+  }, [lat, lon, abroad]);
 
   const model = useMemo(() => {
     if (!resp) return null;
@@ -1156,7 +1167,7 @@ export default function LocationForecast() {
   const T = temp;
   const deg = (c) => (c == null ? '—' : `${Math.round(T(c))}°`);
   /* floods, health alerts, air quality, the tide and the normals for the place (OutsideCards.jsx, Phase E) */
-  const feeds = useOutside(lat, lon);
+  const feeds = useOutside(abroad ? null : lat, lon);
   /* the page at the hour travelled to (the hero, the tiles and the sky read it); the model itself at now;
      a new place starts at now, and an hour gone from the forecast goes back to now */
   const travel = useMemo(() => (model && travelT != null ? travelModel(model, travelT) : model), [model, travelT]);
@@ -1186,14 +1197,14 @@ export default function LocationForecast() {
     const dark = !n.isDay && n.sun < -12;
     if (dark && cover < 60 && kpList?.length) {
       const k = kpList.filter((x) => x.t <= t).pop() || kpList[0];
-      const need = auroraKp(model.lat);
+      const need = auroraKp(model.lat, model.lon, model.world);
       if (k) out.aurora = Math.max(0, Math.min(1, (k.kp - need + 1) / 2.5)) * (1 - cover / 70);
     }
     if (dark && cover < 50) {
       const d = new Date(t);
       const md = (m, day) => Date.UTC(2001, m - 1, day);
       const today = md(d.getMonth() + 1, d.getDate());
-      const shower = SHOWERS.find((x) => Math.abs(md(x.m, x.d) - today) <= 1.5 * 864e5);
+      const shower = showersAt(model.lat).find((x) => Math.abs(md(x.m, x.d) - today) <= 1.5 * 864e5);
       out.meteors = shower ? Math.min(1, 0.25 + shower.zhr / 160) : 0.06;
     }
     const fogNow = n.cond === 'fog' || (n.vis != null && n.vis < 1);
@@ -1355,9 +1366,9 @@ export default function LocationForecast() {
         <div role="dialog" aria-modal="true" aria-labelledby="lw-out" onClick={() => setOutside(null)}
           style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'grid', placeItems: 'center', padding: 16, background: 'rgba(0,0,0,0.45)' }}>
           <div className="lw-glass lw-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380, textAlign: 'center', padding: 22 }}>
-            <h2 id="lw-out" style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>Only the UK and Ireland are covered</h2>
+            <h2 id="lw-out" style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>No forecast out at sea</h2>
             <p style={{ fontSize: 14, color: 'var(--ink2)', lineHeight: 1.5, margin: 0 }}>
-              &ldquo;{outside.query}&rdquo;{' is outside the area'}{outside.country && <> (<b>{countryName(outside.country)}</b>)</>}. This forecast comes from the Met Office UKV model, which covers the UK and Ireland.
+              {`${outside.query} is out at sea, a long way from any land. This page has the weather for places on land, anywhere in the world.`}
             </p>
             <button type="button" className="lw-chip" aria-pressed="true" style={{ marginTop: 16 }} onClick={() => setOutside(null)} autoFocus>Search somewhere else</button>
           </div>
@@ -1445,6 +1456,10 @@ export default function LocationForecast() {
             {/* the hero: now, or the hour travelled to (TimeTravel.jsx) */}
             <header className="lw-hero" aria-live={travelT == null ? 'polite' : 'off'}>
               <div className="lw-hero-name"><span translate="no">{model.location.name}</span><SaveStar place={place} data={placesData} onChange={changePlaces} /></div>
+              {/* abroad: which one it is, and what the time is there (every time on the page is the place's own) */}
+              {model.world && <div className="lw-hero-where">{model.location.region && <span translate="no">{model.location.region}</span>}<span>{timeThere(Date.now())}</span></div>}
+              {/* a summit: the air is brought up to its height, the wind is not */}
+              {model.location.summit && <div className="lw-hero-where">{`Temperatures are for the summit, at ${model.location.summit.toLocaleString('en-GB')} m. The wind up there is stronger than shown here.`}</div>}
               <div className="lw-hero-temp">{deg(travel.now.t2)}</div>
               <div className="lw-hero-cond">{condLabel(travel.now.cond, travel.now.isDay, travel.now.windy)}</div>
               {heroRange && <div className="lw-hero-hl">H:{deg(heroRange.hi)}&nbsp;&nbsp;L:{deg(heroRange.lo)}</div>}
@@ -1503,8 +1518,8 @@ export default function LocationForecast() {
                       <ThunderMemo model={late} />
                       <SnowMemo model={late} />
                       <NightSkyMemo model={late} />
-                      <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
-                        fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />
+                      {!late.world && <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
+                        fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />}
                     </SwipeCards>
                   )}
                 </div>
@@ -1516,16 +1531,18 @@ export default function LocationForecast() {
                     ? <OutlookMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} onWarning={showWarning} />
                     : <DaysMemo model={late} T={T} dayIdx={dayIdx} onDay={pickDay} warnings={warnings} onWarning={showWarning} />)}
                 </div>
-                <div id="lw-card-radar" className="lw-slot lw-ord-5">
-                  <div className="lw-glass lw-card">
-                    <div className="lw-title"><Radar />Rain radar</div>
-                    {late && <RadarMemo lat={late.lat} lon={late.lon} />}
+                {!model.world && (
+                  <div id="lw-card-radar" className="lw-slot lw-ord-5">
+                    <div className="lw-glass lw-card">
+                      <div className="lw-title"><Radar />Rain radar</div>
+                      {late && <RadarMemo lat={late.lat} lon={late.lon} />}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
               {/* this month and this year, day by day (22 Dec 2026): its own card, since its days slide sideways */}
               <div className="lw-col lw-col-wide">
-                <div className="lw-slot lw-ord-8">{late && <PastMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />}</div>
+                <div className="lw-slot lw-ord-8">{late && !late.world && <PastMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />}</div>
               </div>
               {/* the smaller cards: the tiles, then each that has something to say (lightning near here, heavy
                   rain on its way, road ice and fog, snow settling, event days, the coast, the commute) */}
@@ -1541,7 +1558,7 @@ export default function LocationForecast() {
             </div>
 
             {/* the sources, by name (17 Nov 2026, the user: "literally just the name of the companies") */}
-            <p className="lw-source">Met Office · DWD · ECMWF · NOAA · EUMETSAT · Blitzortung · Environment Agency · SEPA · DEFRA · UKHSA · Esri · OpenStreetMap</p>
+            <p className="lw-source">{model.world ? 'Met Office · ECMWF · NOAA · Blitzortung · GeoNames' : 'Met Office · DWD · ECMWF · NOAA · EUMETSAT · Blitzortung · Environment Agency · SEPA · DEFRA · UKHSA · Esri · OpenStreetMap · GeoNames'}</p>
           </>
         )}
       </div>

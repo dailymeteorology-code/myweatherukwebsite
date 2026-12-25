@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { fetchLocation, cachedLocation, shape, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { clockZone, fetchLocation, cachedLocation, inZone, shape, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
@@ -125,7 +125,7 @@ export function CompareSheet({ data, current, onClose }) {
   const first = Math.ceil(t0 / 36e5) * 36e5;
   const ticks = [];
   for (let t = first; t <= t1; t += 36e5) if (Number(hhmm(t).slice(0, 2)) % 12 === 0) ticks.push(t);
-  const tickLabel = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' })} ${hhmm(t)}`;
+  const tickLabel = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() })} ${hhmm(t)}`;
   useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   return (
     <div className="lw-sh-wrap" onClick={onClose} onTouchStart={(e) => e.stopPropagation()} onTouchMove={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
@@ -220,7 +220,9 @@ export function CommuteCard({ data, onChange }) {
   const [draft, setDraft] = useState(data.commute);
   useEffect(() => setDraft(data.commute), [data.commute]);
   if (!home || !work) return null;
-  const legs = nextLegs(data.commute);
+  /* by the clock of where home is */
+  const zone = models[`${home.lat},${home.lon}`]?.location?.zone;
+  const legs = inZone(zone, () => nextLegs(data.commute).map((l) => ({ ...l, when: `${dayLabel(l.day)} ${hhmm(l.t)}` })));
   return (
     <div id="lw-card-commute" className="lw-glass lw-card lw-sit">
       <div className="lw-title"><Route />Your commute<span className="lw-title-aside">{home.name} – {work.name}</span></div>
@@ -229,7 +231,7 @@ export function CommuteCard({ data, onChange }) {
         const order = l.leg === 'Out' ? pts : [...pts].reverse();
         return (
           <div key={`${l.leg}${l.t}`} className="lw-sit-row">
-            <p className="lw-sit-head">{l.leg} {dayLabel(l.day)} {hhmm(l.t)}: {a.name} to {b.name}</p>
+            <p className="lw-sit-head">{l.leg} {l.when}: {a.name} to {b.name}</p>
             <ul className="lw-commute">
               {order.map((p) => <li key={p.name}><b>{p.name}</b>{legWords(atTime(models[`${p.lat},${p.lon}`], l.t), U)}</li>)}
             </ul>

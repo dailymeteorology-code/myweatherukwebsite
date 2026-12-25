@@ -8,7 +8,7 @@
    in the day. Out of the snow season, with no snow anywhere in sight, the card stays away. */
 import React, { useRef, useState } from 'react';
 import { Snowflake } from 'lucide-react';
-import { hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
+import { atClock, hhmm, ukDay, dayLabel } from '@/lib/ukvLocation';
 import { SNOW_RISK_LEVELS, aChance, snowRiskLevel, cmText } from '@/lib/frostKey';
 
 const H = 3600e3;
@@ -74,8 +74,7 @@ export default function LocationSnow({ model }) {
   const hlv = hp && snowRiskLevel(hp.risk);
   const ticks = [];
   for (let d = ukDay(t0 + 12 * H); ; ) {
-    const ms = Date.parse(`${d}T00:00:00Z`);
-    const at = ms - (hourOf(ms) || 0) * H;                    // London midnight (in BST, 23Z the day before)
+    const at = atClock(d, 0);                                 // the place's midnight
     if (at > t1) break;
     if (at > t0 + 2 * H) ticks.push({ at, label: dayName(d, today) });
     d = new Date(Date.parse(`${d}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);

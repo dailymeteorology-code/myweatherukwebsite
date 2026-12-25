@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MODELDATA_TEST = '1';
-const { carryOn, cornersOf, cubes3, dueRuns, halfway, lateSteps, lateUrls, lutOf, readPlace } = await import('./worldWeather.js');
+const { aheadOf, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, lutOf, mixChances, moveOn, nearSteps, nearUrls, readPlace, snowShare }
+  = await import('./worldWeather.js');
 const H = 3600e3, near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 
 const VARS = {
@@ -119,4 +120,92 @@ test('which runs are due: the newest 00Z and 12Z that can be whole, back to the 
   assert.deepEqual(dueRuns(at('2026-12-25T18:10:00Z'), at('2026-12-25T00:00:00Z')), []);
   assert.deepEqual(dueRuns(at('2026-12-25T07:00:00Z')).map((d) => d.toISOString().slice(0, 13)), ['2026-12-25T00', '2026-12-24T12', '2026-12-24T00']);
   assert.match(lateUrls(new Date('2026-12-25T12:00:00Z'))[0], /20261225\/12z\/ifs\/0p25\/enfo\/20261225120000-276h-enfo-ef\.index$/);
+  assert.ok(nearUrls(new Date('2026-12-25T12:00:00Z')).every((u) => /\/global-deterministic-10km\/20261225T1200Z\/20270101T1200Z-PT0168H00M-[a-z_0-9A-Z-]+\.nc$/.test(u)));
+});
+
+/* ── the near cube: the first seven days ── */
+const STEPS = [0, 1, 2, 3, 6, 9, 12], THREE = [0, 3, 6, 9, 12];
+const nearCube = (own = {}) => ({
+  kind: 'near', tag: '20260621T0000Z', runMs: Date.parse('2026-06-21T00:00:00Z'), steps: STEPS, man: { run: '2026-06-21T00:00:00Z', spans: [0, 1, 1, 1, 3, 3, 3] },
+  cols: ['t2', 'precip_step', 'p_rain', 'tcc', 'wind10', 'wdir10', 'rh2', 'uv_down', 'tmax_step', 'tmin_step'].map((name) => ({ name, steps: own[name] || STEPS })),
+});
+const nearValues = () => ({
+  t2: [10, 10, 11, 12, 18, 20, 21], precip_step: [NaN, 0, 0.4, 0.2, 3, 0, 0], p_rain: [NaN, 5, 60, 40, 90, 10, 0], tcc: [50, 50, 60, 70, 100, 40, 10],
+  wind10: [10, 16, 22, 10, 10], wdir10: [350, 20, 20, 20, 20], rh2: [80, 80, 85, 90, 95, 60, 50], uv_down: [0, 0, 0.25, 0.75, 1.5], tmax_step: [19, 22], tmin_step: [9, 17],
+});
+const OWN = { wind10: THREE, wdir10: THREE, uv_down: THREE, tmax_step: [6, 12], tmin_step: [6, 12] };
+
+test('the near steps: every variable at its own hours, drawn between them for the rest', () => {
+  const s = nearSteps(nearCube(OWN), nearValues(), 51.5, 0);
+  assert.deepEqual(s.map((x) => (x.t - Date.parse('2026-06-21T00:00:00Z')) / H), STEPS);
+  assert.deepEqual(s.map((x) => x.span), [null, 1, 1, 1, 3, 3, 3]);
+  assert.deepEqual(s.slice(0, 4).map((x) => x.wind10), [10, 12, 14, 16]);
+  assert.deepEqual(s.slice(0, 4).map((x) => x.wdir10), [350, 0, 10, 20]);                    // round by north, not by south
+  assert.equal(s[0].p_rain, null); assert.equal(s[0].precip_step, null);                     // the first time has no hour before it
+  assert.equal(s[2].p_rain, 60); near(s[4].precip_rate, 1);
+  assert.equal(s[4].tmax_step, 19); assert.equal(s[4].tmin_step, 9);                         // the model's own highest and lowest
+  assert.ok(s[5].tmax_step >= 20 && s[5].tmin_step <= 18, 'none of its own for 09: the curve through the hours says');
+  assert.equal(s[2].snow_step, 0);
+  assert.ok(s[2].td2 < s[2].t2);
+  /* the UV goes with the sun between two of its hours: at 04:00 more than none */
+  assert.equal(s[1].uv_down, 0); assert.equal(s[4].uv_down, 0.25);
+});
+
+test('snow or rain, from the air at the ground', () => {
+  assert.equal(snowShare(-5, 90), 1); assert.equal(snowShare(6, 90), 0);
+  near(snowShare(0.7, 100), 0.5, 0.1);
+  assert.ok(snowShare(3, 40) > snowShare(3, 95), 'dry air chills what falls through it');
+  assert.ok(snowShare(1, NaN) > 0 && snowShare(1, NaN) < 1);
+});
+
+test('a curve through the hours goes through each of them', () => {
+  const T = curve([0, 3, 6, 9], [4, 9, 10, 5]);
+  [[0, 4], [3, 9], [6, 10], [9, 5]].forEach(([h, t]) => near(T(h), t));
+  assert.ok(T(5) > 10, 'and over the top between two of them');
+});
+
+test('the half-day of a time, by the sun', () => {
+  const at = (s) => halfDay(Date.parse(s), 0);
+  assert.equal(at('2026-12-25T07:00:00Z'), at('2026-12-25T17:00:00Z'));
+  assert.notEqual(at('2026-12-25T05:00:00Z'), at('2026-12-25T07:00:00Z'));
+  assert.equal(at('2026-12-25T19:00:00Z'), at('2026-12-26T05:00:00Z'));
+  /* New York's day is about 11 to 23 UTC: of the two ways six-hour steps can be paired, the nearer is 12 to 24 */
+  assert.equal(halfDay(Date.parse('2026-12-25T13:00:00Z'), -74), halfDay(Date.parse('2026-12-25T23:00:00Z'), -74));
+});
+
+test('the chances some days ahead come from the ensembles, the hours from the run', () => {
+  const run = Date.parse('2026-12-25T00:00:00Z'), hours = [20, 121, 122, 123, 124, 125, 126, 129, 132];
+  const out = { times: hours.map((h) => run + h * H), src: hours.map(() => 0), span: [1, 1, 1, 1, 1, 1, 1, 3, 3], v: { t2: hours.map(() => 5) },
+    p_rain: [100, 0, 0, 100, 100, 0, 0, 0, 0], p_thunder: hours.map(() => null), runs: [{ model: 'mo_global', run: '2026-12-25T00:00:00Z' }] };
+  const chances = [24, 126, 132].map((h, i) => ({ t: run + h * H, p6: [10, 50, 60][i], p12: [10, 80, 80][i] }));
+  mixChances(out, chances, 0);
+  assert.equal(out.p_rain[0], 100, 'the first two days stay the run\'s own');
+  assert.ok(out.p_rain[3] > out.p_rain[1], 'the hours it has rain in stay the likelier ones');
+  assert.ok(out.p_rain[3] < 65 && out.p_rain[1] > 10, `${out.p_rain}`);
+  assert.ok(out.p_rain[7] > 0 && out.p_rain[7] < 60, 'dry in the one run, wet in most of the forecasts');
+  assert.equal(out.v.p_rain12[0], null);
+  assert.ok(out.v.p_rain12[3] >= 80 && out.v.p_rain12[3] <= 84);
+  assert.equal(mixChances(out, null, 0), out);
+});
+
+test('a cube\'s chances may have steps of their own', () => {
+  const cube = { runMs: 0, steps: [168, 174], man: { vars: { p_rain: { steps: [6, 12, 168, 174] } } } };
+  assert.deepEqual(chancesOf(cube, { p_rain: [NaN, 20, 30, 40], p_rain12: [NaN, 25, 35, 45] }), [{ t: 12 * H, p6: 20, p12: 25 }, { t: 168 * H, p6: 30, p12: 35 }, { t: 174 * H, p6: 40, p12: 45 }]);
+  const v = Object.fromEntries(ORDER.map((n) => [n, [0, 1].map(() => plain(6)(n))]));
+  const s = lateSteps(cube, { ...v, p_rain: [1, 2, 3, 44], p_rain12: [1, 2, 3, 55] });
+  assert.equal(s[0].p_rain, 44); assert.equal(s[1].p_rain12, 55);
+});
+
+test('a clock half an hour from the others: the steps on its hours, and what falls still all there', () => {
+  const T = [0, 1, 2, 3, 6].map((h) => h * H);
+  const out = { times: T, src: [0, 0, 0, 0, 0], span: [null, 1, 1, 1, 3], v: { t2: [10, 12, 14, 16, 10], wdir10: [350, 10, 10, 10, 10], precip_step: [null, 2, 0, 4, 3], tmax_step: [null, 12, 14, 16, 16] },
+    p_rain: [null, 80, 0, 90, 60], p_thunder: [null, null, null, null, null], runs: [{}] };
+  const m = moveOn(out, 30);
+  assert.deepEqual(m.times.map((t) => t / 60e3), [30, 90, 150, 210]);
+  assert.deepEqual(m.v.t2, [11, 13, 15, 15]);
+  assert.equal(m.v.wdir10[0], 0);
+  assert.equal(m.v.precip_step[1], 1); assert.equal(m.v.precip_step[2], 2);                  // half of its own hour, half of the next
+  assert.equal(moveOn(out, 0), out);
+  assert.equal(aheadOf('Asia/Kolkata', Date.parse('2026-12-25T12:00:00Z')), 330);
+  assert.equal(aheadOf('America/New_York', Date.parse('2026-07-01T12:00:00Z')), -240);
 });

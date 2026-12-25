@@ -111,7 +111,7 @@ function partWords(model, part, from, to, U) {
   } else if (!daily && lo != null && Number.isFinite(lo)) {
     const frost = lo <= -3 ? 'A hard frost' : lo <= 0 ? 'A frost' : hs.some((h) => (h.ground ?? 9) <= 0) ? 'A ground frost' : null;
     /* a night too warm to sleep well: a low of 20 C or more (16 C: a warm, uncomfortable night) */
-    if (lo >= 20) out.push(`Too warm for many to sleep, with lows of ${deg(lo)}.`);
+    if (lo >= 20 && !model.world) out.push(`Too warm for many to sleep, with lows of ${deg(lo)}.`);
     else if (lo >= 16) out.push(`A warm night, lows of ${deg(lo)}.`);
     else out.push(`${frost ? `${frost}, with lows` : 'Lows'} of ${deg(lo)}.`);
   }

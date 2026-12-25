@@ -24,12 +24,13 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { MODELDATA_DIR, POINT_DIR, builtCubes, radarAhead } from './modelData.js';
 import { geocode, reverseName } from './functions/getMetOfficeLocationWeather.js';
-import { searchPlaces } from './placeSearch.js';
-import { novaThunderAt } from './novaPoint.js';
+import { homeKm, searchPlaces } from './placeSearch.js';
+import { countryOf, nearestPlace, readPlaces, sightAt } from './worldPlaces.js';
+import { novaThunderAt, novaWideAt } from './novaPoint.js';
 import { accountOf } from './accountGate.js';
 import { apiNeedsAccount } from '../src/lib/accountAccess.js';
 import { frostPoint, groundAt } from './tcmFrost.js';
-import { carryOn, cubes3, lateAt, startWorld } from './worldWeather.js';
+import { abroadAt, carryOn, cubes3, lateAt, mixChances, startWorld } from './worldWeather.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
 import { mountOutside } from './location/outside.js';
@@ -466,9 +467,9 @@ async function hoursAt(lat, lon) {
   return { ...out, cell: { row: at.row, col: at.col, offset_km: at.km } };
 }
 /** The days: the freshest MWUK Mix, the newest long one (T+114) round and beyond it, then the Met Office
-    Global, then ECMWF's ensembles to the tenth day and past it (worldWeather.js, 25 Dec 2026). With no Mix
+    Global, then ECMWF's ensembles to the tenth day and past it (`days`: worldWeather.js, 25 Dec 2026). With no Mix
     yet, the UKV stands in for it (runs[].model says which). */
-async function outlookAt(lat, lon) {
+async function outlookAt(lat, lon, days) {
   let mix = await cubes2('mix');
   if (!mix.length) mix = await cubes2('ukv');
   const mog = await cubes2('mo_global');
@@ -481,8 +482,7 @@ async function outlookAt(lat, lon) {
   if (!layers.length) return null;
   const out = await layered(layers, lat, lon);
   if (!out.times.length) return null;
-  const metres = await groundAt(lat, lon).catch(() => null);
-  return carryOn(out, await lateAt(lat, lon, metres).catch(() => null));
+  return mixChances(carryOn(out, days), days?.chances, lon);
 }
 /* Each cell's hours and days, kept until a cube is rebuilt: a place opened again (or a neighbour in
    the same 2 km cell) is answered without touching the drive. */
@@ -494,7 +494,11 @@ async function pointAt(lat, lon) {
   const key = `${at.row},${at.col}|${[...u, ...x, ...g, ...l.slice(0, 1)].map((c) => c.key).join(',')}`;
   let hit = pointCache.get(key);
   if (!hit) {
-    hit = (async () => ({ fc: await hoursAt(lat, lon), ol: await outlookAt(lat, lon).catch(() => null) }))();
+    hit = (async () => {
+      const days = await groundAt(lat, lon).catch(() => null).then((m) => lateAt(lat, lon, m)).catch(() => null);
+      const [hours, ol] = await Promise.all([hoursAt(lat, lon), outlookAt(lat, lon, days).catch(() => null)]);
+      return { fc: hours && !hours.error ? mixChances(hours, days?.chances, lon) : hours, ol };
+    })();
     pointCache.set(key, hit);
     hit.catch(() => pointCache.delete(key));
     while (pointCache.size > 400) pointCache.delete(pointCache.keys().next().value);
@@ -1078,13 +1082,15 @@ function stormArrival(lat, lon) {
 /* Lightning near a place: every strike in the last hour within 60 km (the Met Office over the UK and
    Ireland, Blitzortung beyond: server/lightning), as [minutes ago, km, bearing]. The last hour is
    collected once every 30 s for every place, then cut to each. */
-let ltgHour = { at: 0, strikes: [] };
+const ltgHour = {};                                          // by the feed's area: the UK's, and for places abroad the whole world's
 function strikesNear(lightning, lat, lon, km = 60) {
-  const now = Date.now();
-  if (now - ltgHour.at > 30e3) {
-    try { ltgHour = { at: now, strikes: lightning.collect(now - 3600e3, now + 60e3, 'uk', 'mo', 400000).strikes || [] }; } catch { ltgHour = { at: now, strikes: [] }; }
+  const now = Date.now(), area = lat > 49 && lat < 61.3 && lon > -12.5 && lon < 3.5 ? 'uk' : 'world';
+  if (!(now - ltgHour[area]?.at <= 30e3)) {
+    let strikes = [];
+    try { strikes = lightning.collect(now - 3600e3, now + 60e3, area, 'mo', 400000).strikes || []; } catch { strikes = []; }
+    ltgHour[area] = { at: now, strikes };
   }
-  const s = ltgHour.strikes, dLat = km / 111.32 + 0.02, dLon = km / kmPerDegLon(lat) + 0.02;
+  const s = ltgHour[area].strikes, dLat = km / 111.32 + 0.02, dLon = km / kmPerDegLon(lat) + 0.02;
   const out = [];
   for (let i = 0; i + 2 < s.length; i += 4) {
     const la = s[i + 1], lo = s[i + 2];
@@ -1192,20 +1198,49 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
   /* inflate each new NOVA run's frames before anyone asks (the first place after a run costs ~1 s) */
   const warm = () => { try { novaThunderAt(52.5, -1.5); } catch { /* no NOVA yet */ } };
   setTimeout(warm, 5e3).unref?.();
+  setTimeout(() => readPlaces().catch((e) => console.warn(`[world] the places could not be read: ${e.message}`)), 25e3).unref?.();
   setInterval(warm, 5 * 60e3).unref?.();
   setTimeout(warmLive, 3e3).unref?.();
   setInterval(warmLive, 30e3).unref?.();
 
+  /* The place abroad a point is at ({ name, cc, zone, metres, km, … }), or null at home: the UK and Ireland, and the sea nearer to
+     them than to anywhere else. Nowhere abroad is within 10 km of one of our own places. */
+  const placeAbroad = async (lat, lon) => {
+    const home = homeKm(lat, lon);
+    if (home < 10) return null;
+    await readPlaces();
+    const p = nearestPlace(lat, lon);
+    return p && p.km < home && !['IM', 'JE', 'GG'].includes(p.cc) ? p : null;
+  };
+  /* A PLACE ABROAD (25 Dec 2026, the user: "make it so you can search any location in the world, but it has to be covered by a model
+     from the location weather page"): the Met Office Global for seven days and ECMWF's fifty forecasts to the tenth and past it
+     (worldWeather.js), TCM NOVA Europe and MWUK FROST where they reach, at the place's own height and on its own clock. What only
+     the UK has (its radar, its analysis of now, the day record) is left out: `world` tells the page so. */
+  const sendAbroad = async (req, res, { lat, lon, name, far, novaOpen, member }) => {
+    const sight = sightAt(lat, lon);                         // a summit's own height, or the nearest place's where that is where we are
+    const height = sight ? sight.metres : far.km < 3 ? far.metres : null;
+    const [got, nova, frost] = await Promise.all([abroadAt(lat, lon, { height, zone: far.zone || 'UTC' }),
+      novaOpen ? novaWideAt(lat, lon).catch(() => null) : null, member ? frostPoint(lat, lon).catch(() => null) : null]);
+    if (got?.sea) return res.json({ code: 'OUTSIDE_UK', sea: true, resolvedName: name });
+    if (!got) return res.status(503).json({ error: 'The forecast for the rest of the world is being prepared. Try again in a few minutes.' });
+    res.set('Cache-Control', 'no-cache');
+    return sendJson(req, res, {
+      location: { name, lat, lon, country: far.cc, region: far.km < 25 ? far.region : countryOf(far.cc), zone: far.zone, metres: height,
+        ...(sight?.kind === 'mountain' && height - got.ground > 250 ? { summit: height } : {}) }, world: true,
+      forecast: got.forecast, outlook: got.outlook, now: null, nowcast: null, nova, frost, observed: null, past: [], yesterday: null, generated: new Date().toISOString(),
+    });
+  };
+
   app.get('/api/location/forecast', async (req, res) => {
     let lat = Number(req.query.lat), lon = Number(req.query.lon);
     let name = String(req.query.name || '').trim().slice(0, 80);
-    const q = String(req.query.q || '').trim().slice(0, 80);
-    let country = null;
+    const q = String(req.query.q || '').trim().slice(0, 80), world = req.query.world === '1';     // `world`: the page can show a place abroad
+    let country = null, far = null;
     try {
       if (!(Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) {
         if (!q) return res.status(400).json({ error: 'Search for a town, city or postcode.' });
         /* typed and entered without picking a suggestion: the best suggestion, the same engine */
-        const best = (await searchPlaces(q, 1))[0];
+        const best = (await searchPlaces(q, 1, world))[0];
         if (best) {
           lat = best.lat; lon = best.lon; country = best.cc; name = best.name;
         } else {
@@ -1214,7 +1249,7 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
           lat = hit.latitude; lon = hit.longitude; country = hit.country_code;
           name = hit.name + (hit.admin1 && hit.admin1 !== hit.name ? `, ${hit.admin1}` : '');
         }
-      } else if (!name) {
+      } else if (!name && !(world && (far = await placeAbroad(lat, lon)))) {
         const r = await reverseName(lat, lon);
         name = r.name || `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
         country = r.countryCode;
@@ -1222,13 +1257,18 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     } catch {
       return res.status(502).json({ error: 'The place search is not answering. Try again in a moment.' });
     }
-    if (country && !COUNTRIES.has(country)) return res.json({ code: 'OUTSIDE_UK', resolvedCountry: country, resolvedName: name });
-    /* the hours and days from the v2 cubes, at once with TCM FROST's snow; the v1 cubes while there
-       are no v2 ones yet */
     /* TCM NOVA's thunder and TCM FROST's snow follow src/lib/accountAccess.js: open to everyone since 9 Dec 2026
        (the user: "remove the thing that you need to log in to see stuff"), for signed-in visitors again if listed there */
     const signedIn = (p) => !apiNeedsAccount(p) || !!accountOf(req);
     const member = signedIn('/api/frost/'), novaOpen = signedIn('/api/nova/');
+    if (world) {
+      try {
+        far ??= await placeAbroad(lat, lon);
+        if (far) return await sendAbroad(req, res, { lat, lon, name: name || (far.km < 25 ? far.name : `${lat.toFixed(3)}, ${lon.toFixed(3)}`), far, novaOpen, member });
+      } catch { return res.status(502).json({ error: 'The forecast could not be read. Try again in a moment.' }); }
+    } else if (country && !COUNTRIES.has(country)) return res.json({ code: 'OUTSIDE_UK', resolvedCountry: country, resolvedName: name });
+    /* the hours and days from the v2 cubes, at once with TCM FROST's snow; the v1 cubes while there
+       are no v2 ones yet */
     const frostP = member ? frostPoint(lat, lon).catch(() => null) : Promise.resolve(null);   // TCM FROST's snow: never costs the page its forecast
     let fc, outlook = null;
     try {
@@ -1251,20 +1291,32 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
   });
 
   app.get('/api/location/search', async (req, res) => {
-    const q = String(req.query.q || '').slice(0, 60);
+    const q = String(req.query.q || '').slice(0, 60), world = req.query.world === '1';
     try {
+      if (world) await readPlaces().catch(() => {});         // read already, but for the first moments after a start
       res.set('Cache-Control', 'public, max-age=3600');
-      res.json({ results: await searchPlaces(q, 8) });
+      res.json({ results: await searchPlaces(q, 8, world) });
     } catch {
       res.json({ results: [] });
     }
   });
 
-  app.get('/api/location/now', (req, res) => {
+  /* Now at up to twelve places (your places, the search page's cities). Abroad it is the forecast's hour nearest now, the same as
+     the page itself shows there. */
+  const nowAbroad = async (lat, lon) => {
+    const far = await placeAbroad(lat, lon);
+    if (!far) return null;
+    const out = (await abroadAt(lat, lon, { height: far.km < 3 ? far.metres : null, zone: far.zone || 'UTC' }))?.forecast;
+    const i = out ? out.times.findIndex((t) => t >= Date.now() - 30 * 60e3) : -1;
+    if (i < 0) return null;
+    const at = (k) => out.v[k]?.[i] ?? null;
+    return { t2: at('t2'), tcc: at('tcc'), radar: at('precip_rate'), wind10: at('wind10'), gust10: at('gust10'), world: true };
+  };
+  app.get('/api/location/now', async (req, res) => {
     const pts = String(req.query.p || '').split('|').slice(0, 12).map((x) => x.split(',').map(Number))
       .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
     res.set('Cache-Control', 'public, max-age=300');
-    res.json({ places: pts.map(([lat, lon]) => nowAt(lat, lon)) });
+    res.json({ places: await Promise.all(pts.map(async ([lat, lon]) => (await nowAbroad(lat, lon).catch(() => null)) || nowAt(lat, lon))) });
   });
 
   app.get('/api/location/radar', async (req, res) => {

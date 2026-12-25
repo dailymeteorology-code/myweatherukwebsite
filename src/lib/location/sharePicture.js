@@ -10,7 +10,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import WxIcon from '@/components/location/WxIcon';
-import { condLabel, hhmm, isWet, onward } from '@/lib/ukvLocation';
+import { clockZone, condLabel, hhmm, isWet, onward } from '@/lib/ukvLocation';
 import { writtenForecast } from '@/lib/location/forecastText';
 import { dayRange } from '@/lib/location/travel';
 import { roundRect, loadImage } from '@/lib/canvasGraphic';
@@ -160,7 +160,7 @@ export async function drawForecastPicture(model, { U, warnings = [] }) {
   font(ctx, 500, 26); ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.fillText('Location weather', L + 114, top + 80);
   ctx.textAlign = 'right';
-  const issued = new Date(nowMs).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/London' }).replace(',', ' ·');
+  const issued = new Date(nowMs).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: clockZone() }).replace(',', ' ·');
   ctx.fillText(issued, R_HIGH, top + 42);
   ctx.textAlign = 'left';
 
@@ -257,7 +257,7 @@ export async function drawForecastPicture(model, { U, warnings = [] }) {
 
 /** "MyWeatherUK-Dunstable-2026-11-16-0040.jpg" */
 export function pictureName(model) {
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: clockZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
   const v = (t) => p.find((x) => x.type === t)?.value || '';
   const place = String(model.location.name).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'place';
   return `MyWeatherUK-${place}-${v('year')}-${v('month')}-${v('day')}-${v('hour')}${v('minute')}.jpg`;

@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
+import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -28,10 +28,6 @@ export function tempColour(t) {
   return `rgb(${T_STOPS[T_STOPS.length - 1][1]})`;
 }
 
-export function londonMidnight(day) {
-  const t = Date.parse(`${day}T00:00:00Z`);
-  return t - hourOf(t) * 36e5;
-}
 const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
 
 /* ── the curves: monotone cubics (Fritsch-Carlson), smooth and never overshooting the data ──
@@ -359,7 +355,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   const day = dayKey ? (model.days.find((d) => d.day === dayKey) || (model.pastDay?.day === dayKey ? model.pastDay : null)) : model.days[Math.min(dayIdx, model.days.length - 1)];
   if (!day || !model.hours.length) return null;
   const gone = day === model.pastDay;
-  const x0 = londonMidnight(day.day), x1 = londonMidnight(nextDay(day.day));
+  const x0 = atClock(day.day, 0), x1 = atClock(nextDay(day.day), 0);
   const near = (h) => h.t >= x0 - 3 * 36e5 && h.t <= x1 + 3 * 36e5;
   const nowMs = Date.now();
   /* What was observed before now (9 Dec 2026, the user: "make past times show as a dashed line and the dashed
@@ -510,6 +506,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     const left = domain(bars.map((b) => b[2]), { min: 0, span: U.precipUnit === 'in' ? 0.04 : 1 });
     left.fmt = (x) => (x ? `${x}` : '0');
     const right = { lo: 0, hi: 100, ticks: [0, 50, 100], fmt: (x) => `${x}%` };
+    const near10 = model.world ? 'Chance of rain' : 'Chance within 10 km';
     plot = {
       left, right,
       items: [{ type: 'bars', bars }, { type: 'line', axis: 'right', pts: fs.map((h) => [h.t, h.pRain]), colour: '#9fd8ff', width: 1.6, dash: '3 3' }],
@@ -518,12 +515,12 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         return (
           <>{tipHead(t)}
             <div><b>{U.fmtRain(h.precip ?? 0)}</b> {h.span > 1 ? `in the ${h.span === 6 ? 'six' : 'three'} hours to ${hhmm(h.t)}` : `in the hour to ${hhmm(h.t)}`}{(h.precip ?? 0) >= 0.05 ? ` · ${(PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).long || (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name}` : ''}</div>
-            <div>Chance within 10 km {rnd(v('pRain', t))}%</div>
+            <div>{near10} {rnd(v('pRain', t))}%</div>
           </>
         );
       },
     };
-    legend = [...(kinds.length ? kinds : ['rain']).map((k) => [`${PRECIP_KINDS[k].name} (${U.precipUnit} per hour)`, PRECIP_KINDS[k].bottom]), ['Chance within 10 km', '#9fd8ff']];
+    legend = [...(kinds.length ? kinds : ['rain']).map((k) => [`${PRECIP_KINDS[k].name} (${U.precipUnit} per hour)`, PRECIP_KINDS[k].bottom]), [near10, '#9fd8ff']];
     note = `Bars show each hour’s precipitation in ${U.precipUnit} per hour, coloured by what falls; three- and six-hour totals further ahead are spread over their hours.`;
   } else if (metric === 'wind') {
     const left = domain(fs.flatMap((h) => [U.windSpeed(h.wind), U.windSpeed(h.gust)]), { min: 0, span: 10 });
@@ -574,34 +571,42 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   } else if (metric === 'sun') {
     const left = domain(fs.map((h) => h.sw), { min: 0, span: 100 });
     left.fmt = (x) => `${x}`;
-    const right = { lo: 0, hi: 8, ticks: [0, 2, 4, 6, 8], fmt: (x) => `${x}` };
-    plot = {
+    /* the UV as high as the tropics' where it is; abroad there is no sunshine power, and the UV stands alone on the left */
+    const power = fs.some((h) => h.sw != null), top = Math.max(8, 2 * Math.ceil(Math.max(0, ...fs.map((h) => h.uvi ?? 0)) / 2)), step = top > 10 ? 4 : 2;
+    const right = { lo: 0, hi: top, ticks: Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step), fmt: (x) => `${x}` };
+    plot = !power ? {
+      left: right,
+      items: [{ type: 'area', pts: fs.filter((h) => h.uvi != null).map((h) => [h.t, h.uvi]), colour: '#ff9f5a', opacity: 0.45 }, { type: 'line', pts: fs.filter((h) => h.uvi != null).map((h) => [h.t, h.uvi]), colour: '#ff9f5a', width: 2.2 }],
+      tip: (t) => { const uv = v('uvi', t); return <>{tipHead(t)}<div>UV index <b>{rnd(uv == null ? null : Math.max(0, uv))}</b> · {uvWord(uv)}</div></>; },
+    } : {
       left, right,
       items: [{ type: 'area', pts: fs.filter((h) => h.sw != null).map((h) => [h.t, h.sw]), colour: '#ffd36b', opacity: 0.55 }, { type: 'line', pts: fs.filter((h) => h.sw != null).map((h) => [h.t, h.sw]), colour: '#ffd36b', width: 2 }, { type: 'line', axis: 'right', pts: fs.filter((h) => h.uvi != null).map((h) => [h.t, h.uvi]), colour: '#ff9f5a', width: 2.2, dash: '4 3' }],
       tip: (t) => { const uv = v('uvi', t); return <>{tipHead(t)}<div>Sunshine power <b>{rnd(Math.max(0, v('sw', t) ?? 0))} W/m²</b></div><div>UV index {rnd(uv == null ? null : Math.max(0, uv))} · {uvWord(uv)}</div></>; },
     };
-    legend = [['Solar radiation (W/m²)', '#ffd36b'], ['UV index (right)', '#ff9f5a']];
+    legend = power ? [['Solar radiation (W/m²)', '#ffd36b'], ['UV index (right)', '#ff9f5a']] : [['UV index', '#ff9f5a']];
   } else if (metric === 'thunder') {
     const bars = fs.filter((h, i) => i > 0).map((h, i) => [fs[i].t, h.t, h.cape ?? 0, '#ffb547']);
     const left = domain(bars.map((b) => b[2]), { min: 0, span: 200 });
     left.fmt = (x) => `${x}`;
     /* the thunderstorm risk is TCM NOVA's, every hour (the UKV's lightning chance where NOVA has none) */
     const nova = (model.nova?.hours || []).filter(near).map((x) => [x.t, x.p]);
-    const pts = nova.length ? nova : fs.map((h) => [h.t, h.pThunder]);
+    const pts = nova.length ? nova : fs.map((h) => [h.t, h.pThunder]), risk = pts.some((p) => p[1] != null);       // abroad, past TCM NOVA's reach: the storm fuel alone
     const hi = Math.max(20, ...pts.map((p) => (p[1] ?? 0) * 1.2));
     const right = { lo: 0, hi, ticks: [0, Math.round(hi / 2), Math.round(hi)], fmt: (x) => `${x}%` };
     plot = {
-      left, right,
-      items: [{ type: 'bars', bars }, { type: 'line', axis: 'right', pts, colour: '#ffe066', width: 2.2 }],
+      left, ...(risk ? { right } : {}),
+      items: [{ type: 'bars', bars }, ...(risk ? [{ type: 'line', axis: 'right', pts, colour: '#ffe066', width: 2.2 }] : [])],
       tip: (t) => {
         const p = seriesAt(pts, t);
         return <>{tipHead(t)}<div>CAPE <b>{rnd(v('cape', t))} J/kg</b></div>
-          <div>{p == null ? 'Thunderstorm risk: not forecast this far ahead' : nova.length ? `Thunderstorm risk ${Math.round(Math.max(0, p))}% (TCM NOVA)` : `Lightning within 16 km ${Math.round(Math.max(0, p))}%`}</div></>;
+          <div>{!risk ? null : p == null ? 'Thunderstorm risk: not forecast this far ahead' : nova.length ? `Thunderstorm risk ${Math.round(Math.max(0, p))}% (TCM NOVA)` : `Lightning within 16 km ${Math.round(Math.max(0, p))}%`}</div></>;
       },
     };
-    legend = [['CAPE (storm fuel, J/kg)', '#ffb547'], [nova.length ? 'Thunderstorm risk, TCM NOVA (right)' : 'Chance of lightning (right)', '#ffe066']];
-    note = nova.length ? 'Thunderstorm risk from MyWeatherUK’s TCM NOVA model, to the end of its Main Run (4 days); storm fuel from the UKV.'
-      : 'UKV forecasts lightning to T+54; beyond that only the storm fuel (CAPE) is shown.';
+    legend = [['CAPE (storm fuel, J/kg)', '#ffb547'], ...(risk ? [[nova.length ? 'Thunderstorm risk, TCM NOVA (right)' : 'Chance of lightning (right)', '#ffe066']] : [])];
+    note = nova.length ? (model.world ? 'Thunderstorm risk from MyWeatherUK’s TCM NOVA Europe, four days ahead; storm fuel from the Met Office Global.'
+      : 'Thunderstorm risk from MyWeatherUK’s TCM NOVA model, to the end of its Main Run (4 days); storm fuel from the UKV.')
+      : model.world ? 'Storm fuel is the energy thunderstorms can grow from: over 1000 J/kg is a lot, but it takes a trigger to set them off.'
+        : 'UKV forecasts lightning to T+54; beyond that only the storm fuel (CAPE) is shown.';
   } else if (metric === 'snow') {
     /* The freezing level read at the place: 0 m, the ground, whenever the air there is at or below
        freezing. The UKV's own 0 C height stays a few hundred metres up on a frosty night under milder air
@@ -642,12 +647,13 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     };
     legend = [...(fz.length ? [['Freezing level (m)', '#9fd8ff']] : []), ...(anyWarm ? [['Milder air aloft: freezing again by (m)', '#ffb37a']] : []), ['Air temperature (right)', '#ffffff'], ['Ground (right)', '#f0f6ff'],
       ...(cells.length ? [['Snow chance (top): very low to very high', `linear-gradient(90deg,${SNOW_CHANCE.map((x) => x.colour).join(',')})`]] : [])];
-    note = 'The freezing level is measured from the ground: when the air at the ground is at (or within a few tenths of) 0 °C, it is the ground itself. The dashed line shows milder air above freezing ground, where rain can fall and freeze.';
+    if (fz.length) note = 'The freezing level is measured from the ground: when the air at the ground is at (or within a few tenths of) 0 °C, it is the ground itself. The dashed line shows milder air above freezing ground, where rain can fall and freeze.';
   }
   if (plot && obsEnd > x0 && DASHED.includes(metric)) legend.push(['Dashed: observed', 'repeating-linear-gradient(90deg,rgba(255,255,255,0.85) 0 4px,transparent 4px 8px)']);
   /* a day past the UKV (the outlook's Met Office Global): three- and six-hourly, with fewer measures */
   const ext = hs.filter((h) => h.ext);
   if (ext.length && ext.every((h) => h.ens)) note = `The middle of ECMWF's ${ext[0].ens} forecasts, every three hours. The weather is less certain this far ahead, and there are fewer measures.`;
+  else if (ext.length && model.world) note = note || 'Every three or six hours this far ahead.';
   else if (ext.length && !note) note = `From ${sourceName(ext[0].src)} past the UKV's last hour: every three or six hours, with fewer measures.`;
   else if (ext.length) note += ` Later hours from ${sourceName(ext[0].src)}, every three or six hours.`;
 

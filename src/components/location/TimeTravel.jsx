@@ -9,11 +9,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Clock3, RotateCcw } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { hourOf, condLabel, onward } from '@/lib/ukvLocation';
+import { clockZone, hourOf, condLabel, onward } from '@/lib/ukvLocation';
 import { travelSteps, travelLabel, travelLabelLong } from '@/lib/location/travel';
 
 const PX = 11;                                   // one hour of the ruler
-const dayName = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' });
+const dayName = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() });
 
 export default function TimeTravel({ model, value, onChange, onSettle }) {
   const U = useUnits();

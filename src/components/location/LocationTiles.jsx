@@ -133,11 +133,14 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const fogSoon = n12.find((h) => h.cond === 'fog');
   const thunder = n24.reduce((m, h) => Math.max(m, h.pThunder ?? 0), 0);
   const cape = n24.reduce((m, h) => Math.max(m, h.cape ?? 0), 0);
+  const stormAt = n24.find((h) => h.cond === 'thunder' || h.cond === 'thunderShowers');
   /* the next 24 hours by TCM NOVA, MyWeatherUK's thunderstorm model */
   const novaPeak = thunderOver((model.nova?.hours || []).filter((x) => x.t > nowMs - 30 * 60e3 && x.t <= nowMs + 24 * 36e5), model.nova?.day);
   const novaLv = thunderRisk(novaPeak);
   const frost = next(18).reduce((a, h) => (h.ground != null && (a == null || h.ground < a.ground) ? h : a), null);
   const lying = model.hours[model.nowIdx]?.snowLying ?? 0;
+  const coldest = next(18).reduce((a, h) => (h.t2 != null && (a == null || h.t2 < a.t2) ? h : a), null);
+  const snow24 = n24.reduce((s, h) => s + (h.span > 0 ? h.snow ?? 0 : 0), 0);                // 1 mm of water is about 1 cm of new snow
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);
   const cur = model.hours[model.nowIdx] || {};
@@ -203,7 +206,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       <Tile icon={Cloud} label="Cloud cover" layer="cloud" onOpen={onOpen}>
         <div className="lw-big">{now.tcc == null ? '—' : `${Math.round(now.tcc)}%`}</div>
         <div className="lw-word">{now.tcc == null ? '' : condLabel(now.tcc < 12 ? 'clear' : now.tcc < 35 ? 'mostlyClear' : now.tcc < 62 ? 'partly' : now.tcc < 85 ? 'mostlyCloudy' : now.tcc < 96 ? 'cloudy' : 'overcast', now.isDay)}</div>
-        <div className="lw-mini" style={{ marginTop: 6 }}>{model.analysis?.tcc != null ? 'Now, by satellite and airport reports. Layers, UKV forecast:' : 'Layers, UKV forecast:'}</div>
+        <div className="lw-mini" style={{ marginTop: 6 }}>{model.analysis?.tcc != null ? 'Now, by satellite and airport reports. Layers, UKV forecast:' : model.world ? 'Layer by layer:' : 'Layers, UKV forecast:'}</div>
         <div style={{ display: 'grid', gap: 4, marginTop: 4 }}>
           {[['High', cur.hcc], ['Middle', cur.mcc], ['Low', cur.lcc]].map(([l, v]) => (
             <div key={l} style={{ display: 'grid', gridTemplateColumns: '48px 1fr 34px', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ink2)' }}>
@@ -213,7 +216,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
             </div>
           ))}
         </div>
-        <div className="lw-foot">{cur.cloudBase != null && (cur.tcc ?? 0) > 20 ? `Cloud base about ${Math.round(cur.cloudBase / 50) * 50} m.` : 'Little or no low cloud.'}</div>
+        <div className="lw-foot">{cur.cloudBase != null && (cur.tcc ?? 0) > 20 ? `Cloud base about ${Math.round(cur.cloudBase / 50) * 50} m.` : model.world && (cur.lcc ?? 0) >= 20 ? '' : 'Little or no low cloud.'}</div>
       </Tile>
 
       {novaPeak ? (
@@ -224,6 +227,13 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
             {novaLv ? `${novaLv.word} risk, mainly around ${hhmm(novaPeak.t)}.` : 'No thunderstorms expected.'} Storm fuel (CAPE) up to {Math.round(cape)} J/kg.
           </div>
         </Tile>
+      ) : model.world ? (
+        /* past TCM NOVA Europe's map there is no chance of lightning to give: the storm fuel, and storms where the forecast has them */
+        <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
+          <div className="lw-big">{Math.round(cape)}<small>J/kg</small></div>
+          <div className="lw-mini">most storm fuel (CAPE) in the next 24 h</div>
+          <div className="lw-foot">{stormAt ? `Thunderstorms possible around ${hhmm(stormAt.t)}.` : cape >= 300 ? 'Some storm fuel in the air, but storms are unlikely.' : 'No thunderstorms expected.'}</div>
+        </Tile>
       ) : (
         <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
           <div className="lw-big">{thunder}<small>%</small></div>
@@ -232,6 +242,17 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
         </Tile>
       )}
 
+      {model.world ? (
+        /* abroad: no freezing level or ground temperature, so the air's own coldest and any snow */
+        <Tile icon={Snowflake} label="Snow & frost" layer="snow" onOpen={onOpen}>
+          <div className="lw-big">{deg(coldest?.t2)}</div>
+          <div className="lw-mini">{coldest ? `the lowest in the next 18 hours, around ${hhmm(coldest.t)}` : ''}</div>
+          <div className="lw-foot">
+            {coldest && coldest.t2 <= 0 ? 'Frost expected.' : 'No frost expected.'}
+            {snow24 >= 0.5 ? ` Snow in the next 24 hours: about ${Math.round(snow24)} cm where it settles.` : ''}
+          </div>
+        </Tile>
+      ) : (
       <Tile icon={Snowflake} label="Snow & ice" layer="snow" onOpen={onOpen}>
         {/* the freezing level as it reads here: the ground itself while the air at the ground is at or
             below freezing (ukvLocation.js freezeLevel), with any milder air above it said in words */}
@@ -243,20 +264,21 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
           {lying > 0.5 ? ` Lying snow: ${Math.round(lying)} mm of water.` : ''}
         </div>
       </Tile>
+      )}
 
       <Tile icon={Moon} label="Moon">
-        <MoonDisc phase={moon.phase} />
+        <MoonDisc phase={model.lat < 0 ? 1 - moon.phase : moon.phase} />{/* lit from the other side, seen from south of the equator */}
         <div className="lw-word" style={{ textAlign: 'center' }}>{moon.name}</div>
         <div className="lw-foot" style={{ textAlign: 'center' }}>{Math.round(moon.lit * 100)}% lit</div>
       </Tile>
 
-      <Tile icon={SunMedium} label="Sunshine" layer="sun" onOpen={onOpen}>
+      {!model.world && <Tile icon={SunMedium} label="Sunshine" layer="sun" onOpen={onOpen}>
         <div className="lw-big">{Math.round(cur.sw ?? 0)}<small>W/m²</small></div>
         <div className="lw-mini">solar power at the ground {model.at ? 'then' : 'now'}</div>
         <div className="lw-foot">{swPeak && swPeak.sw > 20 ? `Strongest around ${hhmm(swPeak.t)} at ${Math.round(swPeak.sw)} W/m².` : 'Little sunshine left today.'}</div>
-      </Tile>
+      </Tile>}
 
-      <Tile icon={History} label="Today so far" layer="overview" onOpen={onOpen}>
+      {!model.world && <Tile icon={History} label="Today so far" layer="overview" onOpen={onOpen}>
         {obs ? (
           <div style={{ display: 'grid', gap: 6, fontSize: 14 }}>
             {[['High', deg(obs.t2_max)], ['Low', deg(obs.t2_min)], ['Rain', obs.precip_total == null ? '—' : U.fmtRain(obs.precip_total)], ['Max gust', obs.gust10_max == null ? '—' : U.fmtWind(obs.gust10_max)]].map(([l, v]) => (
@@ -265,7 +287,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
           </div>
         ) : <div className="lw-mini">Observed data for today is not ready yet.</div>}
         <div className="lw-foot lw-mini">Since midnight, from the UKV analysis corrected by station reports and the radar.</div>
-      </Tile>
+      </Tile>}
       {/* DEFRA's air quality forecast (OutsideCards.jsx, Phase E) */}
       <AirTile outside={outside} />
     </div>

@@ -16,17 +16,58 @@ import { RISKS, levelOfChances } from './stormRisk.js';
 
 const D = Math.PI / 180;
 
-/* ── calendar and clock, always in UK time ───────────────────────────────── */
-const DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' });
-const HM_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const H_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hourCycle: 'h23' });
-export const ukDay = (ms) => DAY_FMT.format(new Date(ms));
+/* ── calendar and clock: UK time, and abroad the place's own ──────────────────
+   Every day and time on the page goes through these. A place in the UK or Ireland is on UK time; one abroad (25 Dec 2026)
+   is on its own clock, its Today running from its own midnight. The page says whose clock it is (`setClock`, the zone of the
+   place it shows; nothing for the UK's); working out another place's forecast meanwhile (your places) borrows the clock for as
+   long as that takes (`inZone`). */
+const UK = 'Europe/London';
+let zone = UK;
+const FORMATS = new Map();
+function fmt() {
+  let f = FORMATS.get(zone);
+  if (!f) {
+    const of = (locale, o) => new Intl.DateTimeFormat(locale, { timeZone: zone, ...o });
+    FORMATS.set(zone, f = { day: of('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }), hm: of('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+      h: of('en-GB', { hour: '2-digit', hourCycle: 'h23' }) });
+  }
+  return f;
+}
+export function setClock(z) {
+  const was = zone;
+  zone = z || UK;
+  try { fmt(); } catch { zone = UK; }                        // a zone this browser has not heard of
+  return was;
+}
+export function inZone(z, fn) {
+  const was = setClock(z);
+  try { return fn(); } finally { zone = was; }
+}
+/** The page's zone ("Europe/London", "Asia/Tokyo"), for a date format of one's own. */
+export const clockZone = () => zone;
+export const ukDay = (ms) => fmt().day.format(new Date(ms));
 /** The hours from the one we are in onwards (it began within the last hour): at 21:44 the list
     starts at 21:00, shown as "Now", and 22:00 is next. Taking the nearest hour instead put 22:00
     under "Now" from half past, so the strip seemed an hour ahead of the clock. */
 export const fromThisHour = (hours, nowMs = Date.now()) => hours.filter((h) => h.t > nowMs - 36e5);
-export const hhmm = (ms) => HM_FMT.format(new Date(ms));
-export const hourOf = (ms) => Number(H_FMT.format(new Date(ms)));
+export const hhmm = (ms) => fmt().hm.format(new Date(ms));
+export const hourOf = (ms) => Number(fmt().h.format(new Date(ms)));
+/** How many minutes the page's clock is ahead of UTC at a time, and of the UK's. */
+export const clockAhead = (ms) => Math.round((Date.parse(`${ukDay(ms)}T${hhmm(ms)}:00Z`) - Math.floor(ms / 60e3) * 60e3) / 60e3);
+export const aheadOfUk = (ms = Date.now()) => clockAhead(ms) - inZone(null, () => clockAhead(ms));
+/** "06:32 there, 9 hours ahead of the UK" */
+export function timeThere(ms = Date.now()) {
+  const m = aheadOfUk(ms), a = Math.abs(m), now = hhmm(ms);
+  if (!m) return `${now} there, the same time as in the UK`;
+  if (a === 60) return m > 0 ? `${now} there, 1 hour ahead of the UK` : `${now} there, 1 hour behind the UK`;
+  const n = `${Math.floor(a / 60) || ''}${{ 15: '¼', 30: '½', 45: '¾' }[a % 60] || ''}`;
+  return m > 0 ? `${now} there, ${n} hours ahead of the UK` : `${now} there, ${n} hours behind the UK`;
+}
+/** The moment a day's clock says `hour` (and `min`utes). */
+export function atClock(day, hour, min = 0) {
+  const guess = Date.parse(`${day}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00Z`);
+  return guess - clockAhead(guess - clockAhead(guess) * 60e3) * 60e3;
+}
 export function dayLabel(day, today = ukDay(Date.now())) {
   if (day === today) return 'Today';
   const d = new Date(`${day}T12:00:00Z`);
@@ -59,11 +100,12 @@ export function sunElevation(ms, lat, lon) {
   const ha = ((mins + eqt + 4 * lon) / 4 - 180) * D;
   return Math.asin(Math.sin(lat * D) * Math.sin(decl) + Math.cos(lat * D) * Math.cos(decl) * Math.cos(ha)) / D;
 }
-/** Sunrise, solar noon and sunset (ms) for a UK calendar day; null when the sun never crosses. */
+/** Sunrise, solar noon and sunset (ms) for a calendar day of the page's clock; null when the sun never crosses. */
 export function sunTimes(day, lat, lon) {
   const noonUtc = Date.parse(`${day}T12:00:00Z`);
   const { decl, eqt } = solar(noonUtc);
-  const noon = Date.parse(`${day}T00:00:00Z`) + (720 - 4 * lon - eqt) * 60e3;
+  let noon = Date.parse(`${day}T00:00:00Z`) + (720 - 4 * lon - eqt) * 60e3;
+  if (ukDay(noon) > day) noon -= 864e5; else if (ukDay(noon) < day) noon += 864e5;      // Samoa: a day ahead of its longitude
   const cosH = (Math.sin(-0.833 * D) - Math.sin(lat * D) * Math.sin(decl)) / (Math.cos(lat * D) * Math.cos(decl));
   if (cosH > 1 || cosH < -1) return { rise: null, set: null, noon, length: cosH < -1 ? 24 : 0 };
   const h = (Math.acos(cosH) / D) * 4 * 60e3;
@@ -94,9 +136,11 @@ export function feelsLike(t, td, mph) {
   const w = (t - 10) / 10;
   return (1 - w) * chill + w * apparent;
 }
-/* UKV's surface UV flux is close to the UV-B band: clear-sky noon on 20 Oct 2026 was
-   0.34 W/m² at 52°N and 0.25 at 56°N, where the UV index is about 1.9 and 1.4. */
-export const uvIndex = (uv) => (uv == null ? null : Math.max(0, uv * 5.5));
+/* The UV index from a model's UV at the ground (W/m², close to the UV-B band), fitted to what a clear sky gives for the sun's
+   height and the ozone of the season (Madronich 2007). The UKV: the UK on five days from May to October 2026 (at noon in June
+   1.62 W/m², index 7.7). The Met Office Global, whose UV is about a fifth more: those days too, and 143,000 clear hours all over the
+   world on 26 December (within 18 %). Until 25 December 2026 both were 5.5 times, a sixth too much in a British June. */
+export const uvIndex = (uv, model) => (uv == null ? null : model === 'mo_global' ? 3.85 * Math.max(0, uv) ** 0.92 : 4.7 * Math.max(0, uv));
 export const uvWord = (u) => (u == null ? '—' : u < 2.5 ? 'Low' : u < 5.5 ? 'Moderate' : u < 7.5 ? 'High' : u < 10.5 ? 'Very high' : 'Extreme');
 export const visWord = (km) => (km == null ? '—' : km < 1 ? 'Very poor' : km < 4 ? 'Poor' : km < 10 ? 'Moderate' : km < 20 ? 'Good' : km < 40 ? 'Very good' : 'Excellent');
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -160,7 +204,7 @@ export function classify(h) {
     if (rate >= 0.25) return showery ? 'showers' : 'lightRain';
     return showery ? 'showers' : 'drizzle';
   }
-  if (h.vis != null && (h.vis < 1 || (h.fog ?? 0) >= 60)) return 'fog';
+  if (h.vis != null ? h.vis < 1 || (h.fog ?? 0) >= 60 : (h.fog ?? 0) >= 60) return 'fog';     // abroad past two days the fog's own share alone
   if (h.vis != null && h.vis < 5) return 'mist';
   if (galeOf(h)) return 'windy';
   const c = h.tcc ?? 50;
@@ -177,6 +221,13 @@ export function classify(h) {
   return 'overcast';
 }
 export const isWet = (k) => RANK[k] >= 2 && !['fog', 'mist'].includes(k);
+/** A day of the outlook in words. Its chance of rain is that of the day and the night after it: where the day stays dry and the
+    night more likely than not does not, the words say so ("Cloudy, rain later" over 100 %; it read "Cloudy" alone). */
+export function dayWords(d) {
+  const a = d.dayPart, b = d.nightPart, lead = a || b || d, words = condLabel(lead.cond, !!a || !b, lead.windy);
+  if (!a || !b || isWet(a.cond) || !isWet(b.cond) || (b.pRain ?? 0) < 50) return words;
+  return /^thunder/.test(b.cond) ? `${words}, storms later` : /snow|blizzard/i.test(b.cond) ? `${words}, snow later` : `${words}, rain later`;
+}
 
 /* ── the freezing level as it reads at the place ──────────────────────────────
    The UKV's freezing level is the height above the ground of the 0 C level in the air. On a frosty
@@ -207,6 +258,7 @@ export async function fetchLocation(params, signal, raw = false) {
     qs.set('lat', params.lat.toFixed(4)); qs.set('lon', params.lon.toFixed(4));
     if (params.name) qs.set('name', params.name);
   } else qs.set('q', params.name || '');
+  qs.set('world', '1');                                      // a place abroad too
   const r = await fetch(`/api/location/forecast?${qs}`, { signal });
   const body = await r.json().catch(() => null);
   if (!body) throw new Error('The forecast server did not answer. Try again in a moment.');
@@ -393,7 +445,7 @@ function pastDayOf(past, nowMs) {
 export function rangeFinder({ hours, past = [], seen = null, now = null, nowMs = Date.now() }) {
   const measured = past.filter((h) => h.t2 != null && h.t <= nowMs);
   const had = new Set(measured.map((h) => Math.round(h.t / 36e5)));
-  const midnight = londonAt(ukDay(nowMs), 0);
+  const midnight = atClock(ukDay(nowMs), 0);
   const allSeen = !!seen && seen.t2_max != null && (seen.analyses == null || seen.analyses >= 0.75 * ((nowMs - midnight) / 9e5));
   /* an hour gone counts as forecast only where nothing was measured */
   const list = hours.filter((h) => h.t > nowMs || !(had.has(Math.round(h.t / 36e5)) || (allSeen && h.t >= midnight)));
@@ -423,7 +475,8 @@ export function rangeFinder({ hours, past = [], seen = null, now = null, nowMs =
     return hi ? { hi: hi.v, lo: lo.v, hiAt: hi.t, loAt: lo.t } : null;
   };
 }
-export function shape(resp, nowMs = Date.now()) {
+export const shape = (resp, nowMs = Date.now()) => inZone(resp.location.zone, () => shaped(resp, nowMs));
+function shaped(resp, nowMs) {
   const { location: loc, forecast: fc, now: an, observed, nova } = resp;
   const { lat, lon } = loc;
   const V = fc.v;
@@ -439,7 +492,8 @@ export function shape(resp, nowMs = Date.now()) {
       precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i),
       cloudBase: at('cloud_base', i), vis: at('vis', i), fog: at('fog', i), cape: at('cape_mu', i), lightning: at('lightning', i),
-      frz: at('frz', i), snowLying: at('snow_swe', i), sw: at('sw_down', i), uvi: uvIndex(at('uv_down', i)),
+      frz: at('frz', i), snowLying: at('snow_swe', i), sw: at('sw_down', i),
+      uvi: uvIndex(at('uv_down', i), fc.runs?.[fc.src[i]]?.model),
       pRain: fc.p_rain[i], pThunder: fc.p_thunder[i], nova: novaAt.get(t) ?? null, snowCond: at('snow_cond', i),
     };
     h.full = h.tcc != null && h.wind != null;
@@ -521,7 +575,7 @@ export function shape(resp, nowMs = Date.now()) {
      "add Saturday"). Marked `ext`, with the model they came from. */
   const lastT = hours.length ? hours[hours.length - 1].t : 0;
   /* as far as the last day's night: the ensembles go on past the tenth day */
-  const lastDay = outlook?.days.at(-1)?.day || null, extEnd = lastDay ? londonAt(nextDay(lastDay), 6) : Infinity;
+  const lastDay = outlook?.days.at(-1)?.day || null, extEnd = lastDay ? atClock(nextDay(lastDay), 6) : Infinity;
   const ext = (outlook?.steps || []).filter((x) => x.t > lastT && x.full && x.t <= extEnd).map((x) => ({
     ...x, i: -1, day: ukDay(x.t), run: null, ext: true, src: x.model, nova: novaAt.get(x.t) ?? null,
     pThunder: null, lightning: null, cloudBase: null, frz: null, freeze: null, warmAloft: null, snowLying: null,
@@ -532,7 +586,7 @@ export function shape(resp, nowMs = Date.now()) {
   giveOnward(past);
   /* every day's high and low, and its Day's and Night's, from these same hours */
   const rangeOf = rangeFinder({ hours: allHours, past, seen: observed, now: an?.t2 != null ? { t2: an.t2 } : null, nowMs });
-  const dayRange = (day) => rangeOf(londonAt(day, 0), londonAt(nextDay(day), 0));
+  const dayRange = (day) => rangeOf(atClock(day, 0), atClock(nextDay(day), 0));
   for (const d of outlook?.days || []) {
     const r = dayRange(d.day);
     if (r) Object.assign(d, r);
@@ -542,7 +596,7 @@ export function shape(resp, nowMs = Date.now()) {
     }
   }
 
-  /* days, in UK time */
+  /* days, by the place's clock */
   const today = ukDay(nowMs);
   const byDay = new Map();
   for (const h of allHours) {
@@ -601,7 +655,7 @@ export function shape(resp, nowMs = Date.now()) {
     /* yesterday's and today's observed hours (dashed on the charts), and yesterday as a day the day view can
        step back to */
     past, pastDay: pastDayOf(past, nowMs),
-    runs: fc.runs, cell: fc.cell, lat, lon, anchor: fc.anchor || null, outlook,
+    runs: fc.runs, cell: fc.cell, lat, lon, anchor: fc.anchor || null, outlook, world: !!resp.world,
     /* every NOVA hour (not only the UKV's: hourly to the end of the Main Run) */
     nova: novaModel,
     /* the place's snow from MWUK FROST, MyWeatherUK's snow model (server/tcmFrost.js frostPoint) */
@@ -746,11 +800,6 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
    low, the Day's high and the Night's low) are those of the hours the page draws: rangeFinder, above. Each part has its
    weather, its high or low, rain and its chance, what falls, wind and gusts, the snow from MWUK FROST, the
    thunderstorm risk from TCM NOVA, and (by day) the UV from the UKV. */
-const londonAt = (day, hour) => {
-  const guess = Date.parse(`${day}T${String(hour).padStart(2, '0')}:00:00Z`);
-  const off = (hourOf(guess) - new Date(guess).getUTCHours() + 24) % 24;   // 0 in GMT, 1 in BST
-  return guess - off * 36e5;
-};
 const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
 const SOURCE_NAMES = { mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV', ECMWF: 'ECMWF, 50 forecasts' };
 export const sourceName = (m) => SOURCE_NAMES[m] || m;
@@ -759,10 +808,14 @@ export const sourceName = (m) => SOURCE_NAMES[m] || m;
    forecasts of ECMWF's, of which the server gives the middle, the range most fall in and how many have rain (server/
    worldWeather.js). Rain there is counted over half a day at a time, its amount spread over it, so a step's own rate says
    little: the weather is wet once at least half of the forecasts have rain in that half-day, as much of it as the middle one
-   has over all of it. */
+   has over all of it.
+   The fifty can disagree on the air as much as on the rain: in Reykjavik the wet ones were mild and the dry ones cold, which
+   read "Light rain" at -4°. Where the two do not go together it takes more of them to call it wet, and it is then either. */
+const atOdds = (s) => s.t2 != null && (s.t2 <= 0 ? snowShareOf(s) < 0.3 : s.t2 >= 5 && snowShareOf(s) >= 0.5);
 export function likelyCond(s) {
-  const broken = (s.tcc ?? 50) < 85;
-  if ((s.pHalf ?? 0) >= 50 && (s.precip ?? 0) > 0) {
+  const broken = (s.tcc ?? 50) < 85, odd = atOdds(s);
+  if ((s.pHalf ?? 0) >= (odd ? 65 : 50) && (s.precip ?? 0) > 0) {
+    if (odd) return 'mix';
     const mm = (s.precip / s.span) * 12, snow = snowShareOf(s);
     if (snow >= 0.7) return mm >= 8 ? 'heavySnow' : broken ? 'snowShowers' : 'snow';
     if (snow >= 0.5) return 'sleet';
@@ -809,9 +862,10 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const lo = min([...vals('t2'), ...amt.map((s) => s.tmin).filter((v) => v != null)]);
   const rain = amt.reduce((s, x) => s + (x.precip ?? 0), 0);
   const snow = amt.reduce((s, x) => s + (x.snow ?? 0), 0);
-  /* the chance of rain: of its likeliest hour, and past the Global's end that over the half-day itself */
-  const halves = amt.filter((s) => s.pHalf != null);
-  const pRain = max([...amt.filter((s) => s.pHalf == null).map((s) => s.pRain).filter((v) => v != null),
+  /* the chance of rain: of its likeliest hour, and past two days ahead that over the half-day itself, in which ECMWF's
+     forecasts have their say (server/worldWeather.js mixChances) */
+  const long = to - from >= 9 * 36e5, halves = long ? amt.filter((s) => s.pHalf != null) : [];       // (an evening has its own hours' chance)
+  const pRain = max([...amt.filter((s) => !(long && s.pHalf != null)).map((s) => s.pRain).filter((v) => v != null),
     ...(halves.length ? [Math.round(halves.reduce((s, x) => s + x.pHalf, 0) / halves.length)] : [])]);
   const full = inst.filter((s) => s.cond);
   const wet = amt.filter((s) => s.cond && isWet(s.cond));
@@ -827,6 +881,16 @@ function partOfDay(kind, from, to, ctx, start = from) {
   if (wet.length && (rain >= 0.5 || wetHours >= 2)) cond = (mostly.length ? mostly : wet).reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
   else if (full.filter((s) => s.cond === 'fog').length >= Math.max(1, full.length / 2)) cond = 'fog';
   else if (full.filter((s) => s.cond === 'windy').length >= 2) cond = 'windy';
+  /* and so is whether it is wet: more likely than not, and it says what falls, be it a single hour's ("Cloudy, 86 %" was no
+     answer), or snow in the cold; past two days, where the one run has rain and few of the forecasts do, the sky. */
+  if (!amt.some((s) => s.ens) && full.length) {
+    if (isWet(cond) && pRain < 45 && halves.length && halves.length === amt.length) cond = skyCond(full);
+    else if (!isWet(cond) && pRain >= 60 && wet.length) cond = wet.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
+    else if (!isWet(cond) && pRain >= 60) {
+      const cold = full.reduce((s, h) => s + h.t2, 0) / full.length <= 0.5, broken = full.reduce((s, h) => s + (h.tcc ?? 50), 0) / full.length < 85;
+      cond = cold ? (broken ? 'snowShowers' : 'snow') : broken ? 'showers' : 'lightRain';
+    }
+  }
   const strongest = inst.reduce((a, b) => ((b.wind ?? -1) > (a?.wind ?? -1) ? b : a), null);
   /* the UV from the UKV's own hours where they reach (the Mix has none), the Global's beyond */
   const uvH = (base.hours || []).filter((h) => h.t >= from && h.t <= to && h.uvi != null).map((h) => h.uvi);
@@ -844,6 +908,8 @@ function partOfDay(kind, from, to, ctx, start = from) {
     models: [...new Set([...inst, ...amt].map((s) => s.model).filter(Boolean))],
   };
 }
+/** The weather between two moments, as a part of a day has it ({ cond, hi, lo, pRain, gust… }); null where the forecast does not reach. */
+export const weatherBetween = (model, from, to, nowMs = Date.now()) => (model.outlook?.steps?.length ? partOfDay('night', from, to, { steps: model.outlook.steps, base: model, nowMs }) : null);
 const DAYS = 10;
 /** Where eight in ten of the forecasts put a day's high and its low ({ hi: [from, to], lo: [from, to], of }), for a day that is
     mostly past the Global's end; else null. */
@@ -866,11 +932,11 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       td: at('td2', i), rh: at('rh2', i), ground: at('tskin', i), wind: at('wind10', i), gust: at('gust10', i), wdir: at('wdir10', i),
       mslp: at('mslp', i), precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i), vis: at('vis', i),
-      fog: at('fog', i), uvi: uvIndex(at('uv_down', i)), snowCond: at('snow_cond', i), pRain: ol.p_rain?.[i] ?? null,
-      sw: at('sw_down', i), cape: at('cape_mu', i),
+      fog: at('fog', i), uvi: uvIndex(at('uv_down', i), run.model), snowCond: at('snow_cond', i), pRain: ol.p_rain?.[i] ?? null,
+      sw: at('sw_down', i), cape: at('cape_mu', i), pHalf: at('p_rain12', i),
     };
     if (run.model === 'ECMWF') {
-      Object.assign(s, { ens: run.members || 50, pHalf: at('p_rain12', i), rainTop: at('precip_hi', i),
+      Object.assign(s, { ens: run.members || 50, rainTop: at('precip_hi', i),
         hiFrom: at('tmax_lo', i), hiTo: at('tmax_hi', i), loFrom: at('tmin_lo', i), loTo: at('tmin_hi', i) });
     }
     /* a field the Mix has no step amount for yet: its rate over the step */
@@ -883,14 +949,14 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
     s.full = s.t2 != null && s.tcc != null;
     s.cond = s.full ? (s.ens ? likelyCond(s) : classify(s)) : null;
     s.windy = s.full && windyOf(s);
-    s.kind = kindOf(snowShareOf(s), s.t2, s.hailRate, rateOf(s));
+    s.kind = s.ens && atOdds(s) ? 'mix' : kindOf(snowShareOf(s), s.t2, s.hailRate, rateOf(s));
     return s;
   });
   const ctx = { steps, base, nowMs };
   const today = ukDay(nowMs), last = steps[steps.length - 1].t;
   const days = [];
   for (let day = today, n = 0; n < DAYS; day = nextDay(day), n++) {
-    const d6 = londonAt(day, 6), d18 = londonAt(day, 18), n6 = londonAt(nextDay(day), 6);
+    const d6 = atClock(day, 6), d18 = atClock(day, 18), n6 = atClock(nextDay(day), 6);
     if (d6 > last) break;
     const isToday = day === today;
     /* today's parts from now on (the hour we are in), the hours gone being observed */
@@ -912,7 +978,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       frost: fd, thunder, sun: sunTimes(day, lat, lon), moon: moonPhase(d18 + 6 * 36e5),
       models: [...new Set(parts.flatMap((p) => p.models))],
       partial: parts.some((p) => p.partial) || (!nightPart && !isToday),
-      likely: likelyRange(steps, londonAt(day, 0), londonAt(nextDay(day), 0)),
+      likely: likelyRange(steps, atClock(day, 0), atClock(nextDay(day), 0)),
     });
   }
   return { days, steps, runs: ol.runs, anchor: ol.anchor || null };
@@ -995,6 +1061,8 @@ export function nextHoursText(m, U) {
   let more = '';
   if (worthSaying(storm) && !first.startsWith('Thunder')) more = `${riskOfThunder(thunderRisk(storm))}, mainly around ${whenSaid(storm.t)}.`;
   else if ((gusty.gust ?? 0) >= 35) more = `Gusts up to ${windSaid(gusty.gust, U)} around ${whenSaid(gusty.t)}.`;
+  else if (hs.every((h) => (h.t2 ?? 9) <= 0)) more = 'Staying below freezing.';
+  else if ((hs[0].t2 ?? 9) <= 0) more = `Above freezing from about ${whenSaid(hs.find((h) => (h.t2 ?? -9) > 0)?.t ?? hs.at(-1).t)}.`;
   else if (frost) more = `${(frost.t2 ?? 9) <= 0 ? 'Freezing' : 'A ground frost'} by ${whenSaid(frost.t)}.`;
   return more ? `${first} ${more}` : first;
 }
