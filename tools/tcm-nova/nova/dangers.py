@@ -4,7 +4,9 @@ the chance of a storm times its share here.
 
 Until December 2026 the UK run and Hyper-Short took these shares from V5, which gave hail of 2 cm to a third and more of the
 showers of a cold December day. Large hail needs a strong updraught: weak instability cannot hold such stones up however strong
-the wind shear, so its share now goes to nothing below about 100 J/kg. The shares follow published European studies (docs/EUROPE.md
+the wind shear, so its share now goes to nothing below about 100 J/kg. It needs moist air as well: polar air that freezes some
+hundred metres up holds too little water for large stones, however unstable it is (POLAR, 25 December 2026: 466 J/kg off western
+Scotland with the freezing level at 940 m had been given 2 cm hail in one storm of five). The shares follow published European studies (docs/EUROPE.md
 names them); hail of any size is fitted to airport reports (europe/europe_index.json `hazards`). They are NOT fitted to reports of
 large hail or damaging gusts: no open record of those covers Europe.
 
@@ -17,6 +19,7 @@ from __future__ import annotations
 import numpy as np
 
 SHARES = ('p_hail', 'p_hail_sig', 'p_wind_damaging', 'p_downburst', 'p_supercell', 'p_tornado_env')
+POLAR = (800, 2200, 0.1)                                  # the freezing level [m] at and below which only this share of the large hail is left, and that from which all of it is
 
 
 def sig(x):
@@ -35,8 +38,9 @@ def given_storm(E):
     shear = np.clip(n['shear_06'], 0, None)
     wms = np.sqrt(np.clip(n['wmaxshear'], 0, None) if 'wmaxshear' in n else np.sqrt(2 * cape) * shear)     # updraught times shear
     warm = np.clip(n['fzl'] - 3200, 0, None) / 1000                                      # a high freezing level melts hail on its way down
-    o['p_hail'] = sig(-6.7 + 0.18 * wms + 0.5 * (lapse - 6.5) - 0.9 * warm) * ramp(cape, 100, 1000)
-    o['p_hail_sig'] = np.minimum(sig(-9.8 + 0.19 * wms + 0.5 * (lapse - 6.5) - 0.9 * warm) * ramp(cape, 400, 1800), o['p_hail'])
+    water = POLAR[2] + (1 - POLAR[2]) * ramp(n['fzl'], *POLAR[:2])                       # a very low one goes with air too dry to grow it large
+    o['p_hail'] = sig(-6.7 + 0.18 * wms + 0.5 * (lapse - 6.5) - 0.9 * warm) * ramp(cape, 100, 1000) * water
+    o['p_hail_sig'] = np.minimum(sig(-9.8 + 0.19 * wms + 0.5 * (lapse - 6.5) - 0.9 * warm) * ramp(cape, 400, 1800) * water, o['p_hail'])
     # gusts: the rain-cooled air coming down (DCAPE) with the wind it brings from higher up
     if 'gust' in n:
         o['gust'] = n['gust']

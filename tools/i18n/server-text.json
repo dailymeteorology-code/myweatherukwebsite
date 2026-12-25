@@ -173,7 +173,31 @@
   "St Patrick’s Day", "Battle of the Boyne (Orangemen’s Day)", "Christmas Day bank holiday", "Boxing Day bank holiday", "New Year’s Day bank holiday", "2nd January bank holiday",
   "St Andrew’s Day bank holiday", "St Patrick’s Day bank holiday", "Battle of the Boyne (Orangemen’s Day) bank holiday",
   "Save this map", "Severe risk", "a dusting of snow",
-  "Show the 15-minute forecast for this hour", "Show the rest of the 15-minute forecast for this hour", "Enjoy your usual outdoor activities"
+  "Show the 15-minute forecast for this hour", "Show the rest of the 15-minute forecast for this hour", "Enjoy your usual outdoor activities",
+  "Precipitation (past hour)", "Total precipitation", "Precipitation since the previous step", "Convective rain rate", "Simulated radar (composite)", "Hail fall rate",
+  "Snowfall rate (water equiv.)", "Snowfall (past hour, water equiv.)", "Total snowfall (water equiv.)", "Snowfall since the previous step (water equiv.)",
+  "Lying snow (water equiv.)", "Wet-bulb freezing level", "Max temperature (past hour)", "Min temperature (past hour)", "Relative humidity (2 m)", "Ground / sea surface temperature",
+  "Feels-like temperature", "Wind speed (10 m)", "Wind speed (100 m)", "Max gust (past hour)", "Max gust so far (this run)", "Mean sea-level pressure", "Total cloud", "Medium cloud",
+  "Cloud below 1000 ft", "Cloud base height", "Fog areas", "Visibility in fog", "CAPE (most unstable)", "CAPE (surface)", "CAPE (mixed layer)", "CAPE (convection scheme)",
+  "CAPE (thunderstorm energy)", "CIN (surface)", "CIN (most unstable)", "CIN (mixed layer)", "Wind shear 0-5.5 km", "Storm-relative helicity 0-3 km", "Lightning (past hour)",
+  "Jet stream (250 hPa wind)", "Tropopause pressure", "Tropopause temperature", "Solar radiation (downward)", "Longwave radiation (downward)", "UV radiation (downward)",
+  "Diffuse solar radiation", "Direct sunshine (radiation)", "Net longwave radiation (negative: heat lost)", "Outgoing longwave (satellite-like cloud tops)", "Sensible heat flux",
+  "Latent heat flux (evaporation)", "Surface albedo (share of sunlight reflected)", "Wind direction (10 m)", "Weather type", "Wave height (significant)", "Wave period (mean)",
+  "Wave period (peak)", "Wave direction", "Rain (past hour)", "Hail (past hour)", "Convective precipitation (total)", "Snow expected", "Snow in the last 24 h",
+  "Share of precipitation falling frozen", "Snow accumulation (10:1)", "Snow cover", "Soil temperature (top layer)", "Soil moisture (top layer)", "Soil temperature (18 cm down)",
+  "Soil temperature (54 cm down)", "Soil temperature (1.6 m down)", "Soil moisture (9-27 cm)", "Soil moisture (27-81 cm)", "K-index (thunderstorm potential)", "Boundary layer height",
+  "Convective cloud", "Surface pressure", "Specific humidity (2 m)", "Lightning potential index", "Lightning index", "Shower cloud base (above ground)",
+  "Shower cloud tops (above sea level)", "Thermal tops (dry convection, above sea level)", "Snow line (snowfall limit, above sea level)", "Cloud water (whole column)",
+  "Cloud ice (whole column)", "Rain in the air (whole column)", "Snow in the air (whole column)", "Simulated satellite: infrared (10.8 µm)",
+  "Simulated satellite: water vapour (6.2 µm)", "Water running off (since the run began)", "Runoff (24 h)", "Model's ground height", "Snow risk (conditions index)",
+  "Aerosol optical depth (all, 550 nm)", "Saharan dust (optical depth)", "PM2.5 (fine particles)", "PM10 (coarse particles)", "Total rain", "Total freezing rain", "Total ice pellets",
+  "Ice pellets", "Total totals index", "Showalter index", "10 hPa height (polar vortex)", "10 hPa temperature (stratosphere)", "10 hPa westerly wind (polar vortex)",
+  "Cloud top height", "Temperature spread (2 m)", "Pressure spread", "Strongest gust (any member)", "Wettest member (24 h)", "Models showing rain", "Wet-bulb temperature (2 m)",
+  "Dew-point depression (2 m)", "Humidex (humid heat)", "Apparent temperature", "Inversion (850 hPa minus 2 m)", "Cloud base from the surface air (LCL)", "Cloud base (ceiling)",
+  "Fog risk (from humidity and wind)", "Drying power of the air (VPD)", "Gustiness (gust ÷ mean wind)", "Severe storm ingredient (WMAXSHEAR)", "Icy surfaces risk",
+  "Sea-effect showers (sea minus 850 hPa)", "Beaufort force", "Wind power (100 m)", "Equivalent potential temperature 850 hPa (θe)", "Supercell composite (SCP)",
+  "Energy-helicity index 0-3 km (EHI)", "Temperature anomaly 850 hPa (vs 1991-2020)", "500 hPa height anomaly (vs 1991-2020)", "Pressure anomaly (vs 1991-2020)",
+  "Stargazing (clear, dark sky)", "Aurora chance (rough guide)", "Temperature (2 m)", "Dew point (2 m)", "Wind gust", "Mean wind (10 m)", "Snowfall (24 h, approx.)", "Rain falling"
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",
@@ -251,6 +275,10 @@
   "{0}: No wider snow risk", "UK & Ireland today: {0}", "Europe today: {0}", "North Africa today: {0}", "World today: {0}", "Severe {0}%", "Hail {0}%", "Heavy rain {0}%",
   "Gusts {0}%", "Tornado {0}%",
   "{0}: everything for this hour", "{0}: the day hour by hour", "Show the 15-minute forecast for {0}", "Show the rest of the 15-minute forecast for {0}",
-  "Close the 15-minute forecast for {0}"
+  "Close the 15-minute forecast for {0}",
+  "Temperature {0} hPa", "Temperature at {0} hPa", "Relative humidity {0} hPa", "Wind {0} hPa", "Dew point {0} hPa", "{0} hPa height", "{0} hPa temperature", "{0} hPa thickness",
+  "Vertical motion {0} hPa (negative = rising)", "Relative vorticity {0} hPa", "Wet-bulb potential temperature {0} hPa", "Lapse rate {0} hPa", "Cloud at {0} hPa (about {1} km)",
+  "Max temperature (past {0} h)", "Min temperature (past {0} h)", "Highest temperature ({0} h)", "Lowest temperature ({0} h)", "Precipitation in the last {0} hours",
+  "Precipitation in the last {0} days", "Snowfall in the last {0} hours", "Temperature change over {0} hours", "Pressure change over {0} hours", "Rain/precipitation ({0} h)"
  ]
 }

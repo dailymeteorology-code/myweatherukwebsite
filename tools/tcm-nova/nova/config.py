@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 ENGINE_VERSION = 'nova-1.0.0'
-HYPER_ENGINE_VERSION = 'nova-hyper-4.0.0'      # Hyper-Short 4 (hyper/engine4.py, 23 Dec 2026): whole showers, the rim of the radar, the storm chance as the Main Run means it
+HYPER_ENGINE_VERSION = 'nova-hyper-4.0.1'      # Hyper-Short 4 (hyper/engine4.py, 23 Dec 2026): whole showers, the rim of the radar, the storm chance as the Main Run means it; .1 (25 Dec): a storm's dangers by the air within 25 miles
 ANALYSIS_VERSION = 'nova-obsan-3.0.0'
 
 # Calibration era. Curves and NOVA-AI fitted on runs of the OLD engines must never be

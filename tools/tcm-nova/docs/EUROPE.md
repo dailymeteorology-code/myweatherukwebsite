@@ -146,6 +146,10 @@ follow what these studies found:
   Meteorology and Climatology 57; Battaglioli, Groenemeijer, Púčik, Taszarek, Ulbrich and Rust (2023), *Modeled multidecadal trends of
   lightning and (very) large hail in Europe and North America (1950-2021)*, in the same journal.
 
+One rule rests on physics alone, not on a study's numbers: air that freezes a few hundred metres up holds too little water to grow large
+stones, so below a freezing level of 2,200 m the share of storms with 2 cm hail falls away, to a tenth of it at 800 m (`dangers.POLAR`, 25
+December 2026). Before it, very unstable polar air off Scotland (466 J/kg, freezing at 940 m) had been given such hail in one storm of five.
+
 Typical shares of storms that bring hail of 2 cm, of 5 cm, and damaging gusts: December showers .2 %, 0, 2.6 %; a cold front's line in
 a gale 0, 0, 22 %; a hot, sheared day in the Po valley 76 %, 18 %, and gusts likely. Hail of any size is fitted to airport reports.
 

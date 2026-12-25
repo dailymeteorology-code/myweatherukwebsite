@@ -207,6 +207,8 @@ def test_what_a_storm_brings_depends_on_the_air_it_grows_in(spec):
         return float(out[k][5, 5] / out['p_thunder'][5, 5])
     assert share('p_hail') < 0.01 and share('p_hail_sig') < 1e-3                               # no large hail from winter showers, however strong the shear
     assert share('p_hail', shear_0_6km=45) < 0.03
+    polar = dict(mu_cape=466, shear_0_6km=38, lapse_700_500=8.1)                               # Christmas Day 2026 off western Scotland: very unstable, yet it froze at 940 m
+    assert share('p_hail', **polar, freezing_level=940) < 0.04 < 0.15 < share('p_hail', **polar, freezing_level=2400)
     plume = dict(mu_cape=2000, ml_cape=1200, dcape=900, shear_0_6km=22, srh_0_3km=220, srh_0_1km=120, lapse_700_500=7.4, freezing_level=3600, ml_lcl_z=1100, steer_u=18)
     assert 0.3 < share('p_hail', **plume) < 0.7 and share('p_hail_sig', **plume) < share('p_hail', **plume) / 3
     assert share('p_wind_damaging', steer_u=34, u10=16) > 5 * share('p_wind_damaging') > 0      # a gale aloft brings gusts down

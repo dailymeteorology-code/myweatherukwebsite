@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { userFromRequest } from '../auth.js';
+import { levelsOf, withLevels } from '../novaLevels.js';
 import { riskFrom, sendRisk, withRisk } from '../novaRisk.js';
 import { NAMES_DAY_KM2 } from '../../src/lib/stormRisk.js';
 import { inArea } from '../../src/lib/novaAreas.js';
@@ -349,10 +350,12 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     res.json({ product: p, runs });
   });
 
-  app.get('/api/tcm-archive/:product/runs/:id', (req, res) => {
+  app.get('/api/tcm-archive/:product/runs/:id', async (req, res) => {
     const p = prod(req, res); if (!p) return;
     const m = archivedManifest(p, req.params.id);
-    return openTo(req, m) ? res.json(withRisk(m, path.join(ROOT, p, m.run_id))) : res.status(404).json({ error: 'no such run in the archive' });
+    if (!openTo(req, m)) { res.status(404).json({ error: 'no such run in the archive' }); return; }
+    const dir = path.join(ROOT, p, m.run_id), levels = await levelsOf(m, dir).catch(() => null);        // each time named as on the pages of the runs of today
+    res.json(withLevels(withRisk(m, dir), levels));
   });
 
   app.get('/api/tcm-archive/:product/runs/:id/frame/:lead/:field', (req, res) => {

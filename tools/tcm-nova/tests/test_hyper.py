@@ -373,6 +373,18 @@ def test_the_frames_and_the_state_of_the_air():
     assert set(e.at(e.init + timedelta(minutes=20), ('t2',))) == {'t2'}
 
 
+def test_a_storms_dangers_are_those_of_the_air_within_25_miles():
+    from nova.hyper.ukv_env import near_storms
+    p, hail = np.full((160, 160), 0.4, np.float32), np.full((160, 160), 0.02, np.float32)
+    hail[80, 80] = 0.9                                               # one square of unstable air between the showers
+    s = near_storms({'p_hail': hail}, p, 1500)['p_hail']
+    assert s.dtype == np.float32 and s.max() < 0.03 and s[20, 20] == pytest.approx(0.02, abs=1e-4)
+    p[:, 80:] = 0                                                    # no storm there: what they would bring does not count
+    hail[:, 80:] = 0.5
+    s = near_storms({'p_hail': hail}, p, 1500)['p_hail']
+    assert s[80, 78] == pytest.approx(0.02, abs=1e-3) and s[80, 150] == pytest.approx(0.5, abs=1e-3) and np.isfinite(near_storms({'a': np.full((9, 9), np.nan)}, np.full((9, 9), np.nan), 1500)['a']).all()
+
+
 def test_snow_follows_the_wet_bulb():
     from nova.hyper.run import snow_share
     k = 273.15

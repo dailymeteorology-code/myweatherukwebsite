@@ -11,22 +11,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './whats-new.css';
-import { X, Zap, CloudRain, CloudLightning, Wind, CalendarDays, Snowflake, Gauge } from 'lucide-react';
+import { X, Globe, Clock, Map as MapIcon, Snowflake, CloudRain, Thermometer, History } from 'lucide-react';
 
-const UPDATE = '1.12';
+const UPDATE = '1.13';
 const KEY = `mwuk-whatsnew-${UPDATE}`;
 const TIMES = 3;
 
-/* 1.12 (22 Dec 2026), with the two pages of 1.11, which came out the same day. The Graphic Studio's tools are the admins', so they
-   are not listed. */
+/* 1.13 (25 Dec 2026): all that came out since 1.12's card of 22 Dec. The Graphic Studio's tools are the admins', so they are not
+   listed. */
 const ITEMS = [
-  [Zap, '#ffd60a', 'TCM NOVA for all of Europe', 'The chance of thunderstorms up to four days ahead, from Iceland to Turkey, worked out for each region’s own hills, seas and seasons. See what a storm needs, one ingredient at a time.'],
-  [CloudRain, '#64d2ff', 'A new Hyper-Short', 'Rain and storms for the next 24 hours, starting from the newest radar picture and made again several times an hour. It is now on phones too, on the TCM & MWUK page.'],
-  [CloudLightning, '#ff9f0a', 'Lightning on the storm maps', 'Switch on lightning strikes to see where it has really struck, on top of the forecast.'],
-  [Wind, '#5e5ce6', 'Truer hail and wind chances', 'Large hail and damaging gusts are now given only where a storm could really bring them, and TCM NOVA has the three German weather models back.'],
-  [CalendarDays, '#ff375f', 'This month and this year', 'On Location Weather, see how warm, cold and wet every day and every month has been where you are, beside what is usual.'],
-  [Snowflake, '#64d2ff', 'TCM & MWUK', 'Our snow model, MWUK FROST, now sits beside TCM NOVA and TCM V3 on one page, with the same maps, days and layers.'],
-  [Gauge, '#30d158', 'Forecast confidence', 'A new graph on Weather Patterns shows how well all the weather models agree, day by day for two weeks: green when the forecast is surer than usual, red when it is less sure.'],
+  [Globe, '#ffd60a', 'Storms from the Atlantic to North Africa', 'TCM NOVA now covers all of Europe, the Atlantic and North Africa. It learned from 434 days of real lightning, and the lightning page shows North Africa too.'],
+  [Clock, '#0a84ff', 'Hour by hour', 'The thunderstorm forecast is made again every hour. See each hour ahead, and every half hour of the next twelve.'],
+  [MapIcon, '#ff9f0a', 'Outlooks for the UK and Europe', 'Thunderstorm and snow outlooks are now made whenever there is a risk: for the UK, and for the part of Europe where the weather is.'],
+  [Snowflake, '#64d2ff', 'A new snow model', 'MWUK FROST is rebuilt and now covers all of Europe, ten days ahead, with truer amounts when it is close to freezing. Its page shows what snow needs, one map at a time.'],
+  [CloudRain, '#5e5ce6', 'Rain where it really falls', 'MWUK and MWUK SHORT no longer show light rain almost everywhere, and both now cover all of Europe on Model Data. The radar’s look ahead uses MWUK SHORT.'],
+  [Thermometer, '#ff375f', 'Truer days on Location Weather', 'The high and low of each day now run from midnight to midnight, and rain shows in the hour it falls.'],
+  [History, '#30d158', 'Look back at earlier runs', 'Open an earlier run of the storm and snow models and see how the forecast changed. The storm risk levels now mean the same on every map.'],
 ];
 
 function shouldShow() {

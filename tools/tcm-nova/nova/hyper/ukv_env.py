@@ -50,6 +50,16 @@ def to_fine(a, coarse: Grid, fine: Grid):
     return out
 
 
+def near_storms(shares, p, dx, km=40):
+    """The shares of storms that bring each danger, for the storms within `km` of a place rather than those of its own square: the chance
+    they are multiplied with is that of a storm within 25 miles, and a single run's air changes from square to square (a cell of unstable
+    air between showers is not what the storms round it have). Averaged where the chance of a storm `p` is."""
+    n = max(1, int(round(km * 1000 / dx * np.pi ** 0.5)))                # a square of cells as large as the circle
+    w = np.clip(np.nan_to_num(p), 0, 1).astype(np.float64)
+    of = ndimage.uniform_filter(w, n)
+    return {k: np.where(of > 1e-6, ndimage.uniform_filter(w * np.nan_to_num(a), n) / np.maximum(of, 1e-6), np.nan_to_num(a)).clip(0, 1).astype(np.float32) for k, a in shares.items()}
+
+
 class UKVEnvironment:
     """The UKV half of Hyper-Short, on the TCM V5 engine (hyper/v5env.py).
 
@@ -108,7 +118,7 @@ class UKVEnvironment:
                     out[name] = a
                 G = DG.of_uk(f)                                          # of the storms in this air, how many bring large hail, damaging gusts ...
                 if G:
-                    out.update({'given_' + k: G[k].astype(np.float32) for k in GIVEN if k in G})
+                    out.update({'given_' + k: a for k, a in near_storms({k: G[k] for k in GIVEN if k in G}, f['p_thunder'], self.fine.dx).items()})
                     if 't500' in f:
                         out['given_p_hail_any'] = DG.any_hail({'t500': f['t500'], 'fzl': f['freezing_level']}, EU.spec().get('hazards')).astype(np.float32)
         if len(self.cache) > 2:

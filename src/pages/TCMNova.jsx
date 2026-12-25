@@ -44,7 +44,7 @@ import {
   T, MONO, card, pill, btn, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
   Switch, useAreaMap, MAP_BOX, useMapStyle, AreaSwitch, StylePick, KeyRow, UnderMouse,
 } from '@/components/tcm/novaShell';
-import { HourRow } from '@/components/tcm/hourRow';
+import { HourRow, levelOfTime } from '@/components/tcm/hourRow';
 import { PastRun, RunButton } from '@/components/tcm/runList';
 import { anyTime, isChance, isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
 import { frameNear, heldField, idAt, listRuns, newerRun, novaFetch, olderRuns, openRun, readField, sameRun, timeOf } from '@/lib/novaRuns';
@@ -537,7 +537,7 @@ function NovaModel({ asked }) {
     frames.forEach((f, i) => {
       const k = ukDay(f.valid), d = m.get(k) || { key: k, label: dayName(f.valid), first: i, max: 0, level: 0 };
       d.max = Math.max(d.max, f.stats?.p_thunder?.max || 0);
-      d.level = Math.max(d.level, Math.min(RISKS.length, Math.floor((f.stats?.risk?.max || 0) + 1e-6)));
+      d.level = Math.max(d.level, levelOfTime(f));
       m.set(k, d);
     });
     for (const d of m.values()) {

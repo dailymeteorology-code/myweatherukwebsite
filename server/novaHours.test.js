@@ -126,6 +126,17 @@ test('a level on the map of an hour means what it means on the map of three', as
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(tmp, 'mainh', hourly.run_id, 'levels.json'), 'utf8')).levels), ['0', '30', '60', '90', '120', '180']);
 });
 
+test('Hyper-Short\'s times are named by a level that covers some ground, not by its highest square', async () => {
+  const id = idOf('hyper', T1), n = 600, grid = { name: 'gb1p5km', nx: 30, ny: 20, x0: 0, y0: 0, dx_m: 1500, cell_area_km2: 2.25 };
+  const storm = Array.from({ length: n }, () => 0.5), few = storm.map((_, i) => (i < 6 ? 0.35 : 0.01)), wide = storm.map((_, i) => (i < 300 ? 0.2 : 0.01));       // 14 km2 and 675 km2
+  for (const [lead, sev] of [[0, few], [15, wide]]) { await put('hyper', id, ['frames', String(lead)], 'p_thunder', storm); await put('hyper', id, ['frames', String(lead)], 'p_severe', sev); }
+  save('hyper', { run_id: id, product: 'hyper', status: 'published', init_utc: new Date(T1).toISOString(), published_utc: new Date(T1 + 0.2 * HOUR).toISOString(), grid, chance: { km: 40, window_min: 90 },
+    fields: { p_thunder: 'float16', p_severe: 'float16' }, frames: [[0, few], [15, wide]].map(([lead, sev]) => ({ lead_min: lead, valid: new Date(T1 + lead * 60e3).toISOString(), stats: { p_thunder: stat(storm), p_severe: stat(sev) } })) });
+  const m = await (await fetch(`${at}/hyper/latest`)).json();
+  assert.deepEqual([m.frames[0].level, Math.floor(m.frames[0].stats.risk.max)], [2, 4]);          // six squares of an Enhanced risk in a Marginal one
+  assert.equal(m.frames[1].level, 3);
+});
+
 test('an hour\'s chance goes to three hours\' and its hazards with it', () => {
   const up = threeHours(THREE), first = threeHours(THREE, true);
   let last = 0;

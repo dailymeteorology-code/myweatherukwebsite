@@ -57,7 +57,9 @@ already seen, carried on with the rain (`nova/seen.py`, the numbers the Main Run
 Before, it meant lightning within 15 km in one hour and had learned from the Met Office's network alone, which misses more than a
 quarter of the lightning areas: on 22 and 23 December 2026 two to nine times as much lightning came as it had said.
 
-Hail, wind and tornado are the chance of a storm times the share of storms that bring them in such air (`nova/dangers.py`).
+Hail, wind and tornado are the chance of a storm times the share of storms that bring them in such air (`nova/dangers.py`): in the air
+of the storms within 25 miles, as the chance is that of a storm within 25 miles (`ukv_env.near_storms`; until engine 4.0.1 it was the air of
+each 1.5 km square, whose single highest one then made the headline).
 
 `storms.py` follows each heavy shower: where it was over the last hour, and where it should be in the next. Close to the edge of what the
 radar sees a shower can seem to race, because it is only coming into view; such motions count for less there.

@@ -186,7 +186,7 @@ export const wholeDayOf = (m, wait) => whole.of(m, wait);
     An hourly run is one of the product it was made from, with its maps besides its own; `store`: where its files are asked for. */
 async function forPages(product, m) {
   const dir = path.join(DATA, product, m.run_id);
-  if (product === 'hyper') return withRisk(m, dir);
+  if (product === 'hyper') return withLevels(withRisk(m, dir), await levelsOf(m, dir));
   const [day, levels] = await Promise.all([whole.withWhole(m), levelsOf(m, dir)]), x = withLevels(withRisk(day, dir), levels);
   if (!FULL[product]) return x;
   const b = baseOf(m);
@@ -319,7 +319,7 @@ function settle(product) {
 /* what takes a while is made before anybody asks for it: the whole of the run's first day, and the level that names each of its times */
 async function prepare(product, m) {
   if (!m) return;
-  await whole.of(m, 60000).catch(() => {});
+  if (product !== 'hyper') await whole.of(m, 60000).catch(() => {});
   await levelsOf(m, path.join(DATA, product, m.run_id), 60000).catch(() => {});
 }
 
@@ -347,7 +347,7 @@ async function newestOf(product) {
     settle(product);
     syncState = { ...syncState, downloaded: [id] };
     console.log(`[nova] new ${CALLED[product]} run: ${id}`);
-    if (full) await prepare(product, manifest(product, id));
+    await prepare(product, manifest(product, id));
   } catch (e) {
     console.warn(`[nova] ${CALLED[product]}: ${e.message}`);        // the next look is two minutes away
   }
