@@ -2,7 +2,7 @@
    settle, the night sky (stargazing, aurora, meteor showers) and the weather for event days. Each
    function looks at the shaped forecast (ukvLocation.js shape) and returns null when it has nothing to
    say, so its card shows only when it matters. Every number comes from the forecast's own hours. */
-import { hhmm, ukDay, dayLabel, rateOf, moonPhase, condLabel } from '@/lib/ukvLocation';
+import { hhmm, ukDay, dayLabel, rateOf, moonPhase, condLabel } from '../ukvLocation.js';
 
 const clock = (ms) => (hhmm(ms) === '00:00' ? 'midnight' : hhmm(ms));
 /* "23:00" today, "05:00 tomorrow", "05:00 Tue": said from now */
@@ -195,20 +195,22 @@ const FIXED = [
   { m: 11, d: 5, name: 'Bonfire Night', from: 17, to: 22 },
   { m: 12, d: 24, name: 'Christmas Eve', from: 6, to: 23 },
   { m: 12, d: 25, name: 'Christmas Day', from: 6, to: 21, white: true },
+  { m: 12, d: 26, name: 'Boxing Day', from: 8, to: 21 },
   { m: 12, d: 31, name: 'New Year’s Eve', from: 20, to: 24 },
+  { m: 1, d: 1, name: 'New Year’s Day', from: 8, to: 21 },
 ];
 export function eventsAhead(model, holidays, nowMs = Date.now()) {
   const days = model.outlook?.days || [];
   if (!days.length) return null;
   const division = divisionOf(model.lat, model.lon, model.location?.country);
-  const bank = new Map((holidays?.[division]?.events || []).map((e) => [e.date, e.title]));
+  const bank = new Map((holidays?.[division]?.events || []).map((e) => [e.date, e.sub && !/bank holiday/i.test(e.title) ? `${e.title} bank holiday` : e.title]));
   const out = [];
   for (const d of days) {
     const [y, m, dd] = d.day.split('-').map(Number);
     const fixed = FIXED.find((f) => f.m === m && f.d === dd);
     const bankName = bank.get(d.day);
     if (!fixed && !bankName) continue;
-    const name = fixed ? fixed.name + (bankName && !/christmas/i.test(bankName) ? ` (${bankName})` : '') : bankName;
+    const name = fixed ? fixed.name + (bankName && bankName !== fixed.name ? ` (${bankName})` : '') : bankName;
     /* the weather when it matters: the evening for an evening event, the day otherwise */
     const from = Date.UTC(y, m - 1, dd, (fixed?.from ?? 9)) - 36e5, to = Date.UTC(y, m - 1, dd, Math.min(23, fixed?.to ?? 18)) + 36e5;
     const hs = model.full.filter((h) => h.t >= from && h.t <= to);

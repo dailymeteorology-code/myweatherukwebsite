@@ -27,6 +27,14 @@ test('a date inside a sentence keeps that order', () => {
   assert.equal(translate(dict.fr, s), 'Fait chaque heure à partir de la Main Run la plus récente (1er mai, 09:00 UTC).');
 });
 
+test('a list is read part by part, not cut in two by a word in the middle of it', () => {
+  const s = 'Mostly cloudy, highs of 14°C, 0% chance of rain';
+  assert.equal(translate(dict.de, s), 'Überwiegend bewölkt, Höchstwerte von 14°C, 0% Regenchance');
+  assert.equal(translate(dict.pl, s), 'Przeważnie pochmurno, maksimum 14°C, 0% szansy na deszcz');
+  assert.equal(translate(dict.zh, s), '大部多云，最高气温 14°C，0% 降雨几率');
+  assert.match(translate(dict.fr, `${s}. No snow in the forecast.`), /, maximales de 14°C, .*\. Pas de neige/);
+});
+
 test('no text, however long, holds the page up', () => {
   const long = 'In the north, and in the far east, there will be showers, some of them heavy, with hail, and near the coast a strong wind, which eases later, but not before midnight, and '.repeat(6);
   const t0 = performance.now();

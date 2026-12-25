@@ -51,7 +51,7 @@ import { labelled, levelOfTime } from '@/components/tcm/hourRow';
 import { idAt, listRuns, olderRuns, runKey, timeOf } from '@/lib/novaRuns';
 import { isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
 import { V3_HAZARDS, NOVA_HAZARDS, listV3, loadV3, loadNova, newerNova, chancesOf, novaField, novaAt, readAhead } from '@/lib/tcmApp';
-import { STYLES, peakOf, ready, styleOf } from '@/lib/outlookPaint';
+import { STYLES, citiesFrom, peakOf, ready, styleOf } from '@/lib/outlookPaint';
 import { V3_LOOK, lookOfChance } from '@/lib/stormLooks';
 import { RISKS, inPct, levelOfChances, levelOfRisk } from '@/lib/stormRisk';
 import { AREAS, SNOW_AREAS, STORM_AREAS } from '@/lib/stormArea';
@@ -241,7 +241,13 @@ export default function TCMScreen() {
     const frame = () => {
       const r = rootRef.current?.getBoundingClientRect(), a = view.current.area;
       const head = rootRef.current?.querySelector('.tc-cap')?.getBoundingClientRect(), foot = dock.current?.getBoundingClientRect();
-      try { m.fitBounds(VIEWS[a] || AREAS[a].view, { animate: false, paddingTopLeft: [4, r && head ? head.bottom - r.top + 2 : 80], paddingBottomRight: [4, r && foot ? r.bottom - foot.top + 4 : 200] }); } catch { /* not laid out */ }
+      const under = r && foot ? r.bottom - foot.top + 4 : 200;
+      try {
+        m.fitBounds(VIEWS[a] || AREAS[a].view, { animate: false, paddingTopLeft: [4, r && head ? head.bottom - r.top + 2 : 80], paddingBottomRight: [4, under] });
+        /* an area the model's map ends south of: its southern edge at the foot of what can be seen, not Africa beyond it */
+        const south = AREAS[a].ends && m.latLngToContainerPoint([AREAS[a].ends, 10]).y - (m.getSize().y - under);
+        if (south < 0) m.panBy([0, south], { animate: false });
+      } catch { /* not laid out */ }
     };
     view.current.fit = frame;
     const mine = () => { view.current.moved = true; };
@@ -265,13 +271,17 @@ export default function TCMScreen() {
   useEffect(() => {
     const m = mapRef.current;
     if (!m) return undefined;
-    const [base, labels] = BASEMAP[isDark ? 'dark' : 'light'];
-    const t = [
-      L.tileLayer(base, { attribution: '© Esri · TCM © MyWeatherUK', crossOrigin: 'anonymous' }).addTo(m),
-      L.tileLayer(labels, { pane: 'labels', crossOrigin: 'anonymous' }).addTo(m),
-    ];
-    return () => t.forEach((x) => x.remove());
+    const t = L.tileLayer(BASEMAP[isDark ? 'dark' : 'light'][0], { attribution: '© Esri · TCM © MyWeatherUK', crossOrigin: 'anonymous' }).addTo(m);
+    return () => t.remove();
   }, [isDark]);
+  /* and its cities */
+  const cities = citiesFrom(style);
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return undefined;
+    const t = L.tileLayer(BASEMAP[isDark ? 'dark' : 'light'][1], { pane: 'labels', crossOrigin: 'anonymous', minZoom: cities }).addTo(m);
+    return () => t.remove();
+  }, [isDark, cities]);
 
   /* the models: each read once when first wanted, and looked for again while the tab is on show: TCM NOVA, of which there is a new
      run every hour, every three minutes, the others every ten */

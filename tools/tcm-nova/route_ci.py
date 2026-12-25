@@ -30,7 +30,7 @@ UKV_ENV_ENGINE = 'nova3.2'           # 3.2: hail, gusts and the rest of a storm'
 EUROPE_ENGINE = 'nova-europe-2.0'    # 2.0 (24 Dec 2026, evening): from the middle of the Atlantic to the Urals and from Svalbard to the Sahel; trees and networks that see what lies round a
                                      # place too, ICON-EU's own lightning, and what our strikes say of each part of the map (docs/EUROPE.md). 1.3: keeps what the hours are made from (nova/hourly.py)
 #: The same for the forecasts made every hour from the newest of those two (nova/hourly.py).
-HOURLY_ENGINE = 'nova-hourly-1.1'    # 1.1 (24 Dec 2026, evening): Europe's on its wider map
+HOURLY_ENGINE = 'nova-hourly-1.2'    # 1.2 (25 Dec 2026): Europe's no longer nought round the UK's map. 1.1 (24 Dec, evening): Europe's on its wider map
 HOURLY_WAIT = timedelta(minutes=25)          # at the Main Run's own hours the one made from it waits for it, but no longer than this
 MAIN_LEADS = list(range(0, 97, 3))
 MAIN_JOBS = 17

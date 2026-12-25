@@ -86,6 +86,8 @@ const BEST_FOR = ACTIVITIES.filter(([k]) => k !== 'cycle');
    view, precipitation (shows amount and intensity), then wind speed and gusts, and pressure") */
 const HOUR_VIEWS = [['normal', 'Weather and temperature', CloudSun], ['precip', 'Precipitation: amount and how heavy', Umbrella], ['wind', 'Wind speed and gusts', Wind], ['pressure', 'Pressure', Gauge]];
 const INTENSITY = ['Dry', 'Light', 'Moderate', 'Heavy'];
+/* "NO" -> "Norway" */
+const countryName = (code) => { try { return new Intl.DisplayNames([document.documentElement.lang || 'en-GB'], { type: 'region' }).of(code) || code; } catch { return code; } };      // in the reader's language
 const intensityOf = (r) => (!(r >= 0.1) ? 0 : r < 1 ? 1 : r < 4 ? 2 : 3);
 const spellDay = (t) => {
   const d = ukDay(t), today = ukDay(Date.now());
@@ -1338,7 +1340,7 @@ export default function LocationForecast() {
           <div className="lw-glass lw-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380, textAlign: 'center', padding: 22 }}>
             <h2 id="lw-out" style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>Only the UK and Ireland are covered</h2>
             <p style={{ fontSize: 14, color: 'var(--ink2)', lineHeight: 1.5, margin: 0 }}>
-              &ldquo;{outside.query}&rdquo;{outside.country ? <> is in <b>{outside.country}</b></> : ' is outside the area'}. This forecast comes from the Met Office UKV model, which covers the UK and Ireland.
+              &ldquo;{outside.query}&rdquo;{' is outside the area'}{outside.country && <> (<b>{countryName(outside.country)}</b>)</>}. This forecast comes from the Met Office UKV model, which covers the UK and Ireland.
             </p>
             <button type="button" className="lw-chip" aria-pressed="true" style={{ marginTop: 16 }} onClick={() => setOutside(null)} autoFocus>Search somewhere else</button>
           </div>

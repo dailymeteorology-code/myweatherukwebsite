@@ -33,10 +33,11 @@ export const fetchKp = () => cached('kp', 'https://services.swpc.noaa.gov/produc
   (rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ t: Date.parse(`${r.time_tag}Z`), kp: Number(r.kp), observed: r.observed === 'observed' }))
     .filter((r) => Number.isFinite(r.t) && Number.isFinite(r.kp)));
 
-/** {'england-and-wales': {events: [{title, date}]}, scotland, 'northern-ireland'}, from today on. */
-export const fetchBankHolidays = () => cached('bank', 'https://www.gov.uk/bank-holidays.json', 24 * 36e5, (body) => {
+/** {'england-and-wales': {events: [{title, date, sub}]}, scotland, 'northern-ireland'}, from today on. sub: the day off is in place
+    of the day itself, which falls on a weekend (Boxing Day 2026 is a Saturday, its bank holiday Monday 28 December). */
+export const fetchBankHolidays = () => cached('bank2', 'https://www.gov.uk/bank-holidays.json', 24 * 36e5, (body) => {
   const today = new Date().toISOString().slice(0, 10);
   const out = {};
-  for (const [k, v] of Object.entries(body || {})) out[k] = { events: (v.events || []).filter((e) => e.date >= today).map((e) => ({ title: e.title, date: e.date })) };
+  for (const [k, v] of Object.entries(body || {})) out[k] = { events: (v.events || []).filter((e) => e.date >= today).map((e) => ({ title: e.title, date: e.date, sub: /substitute/i.test(e.notes || '') })) };
   return out;
 });

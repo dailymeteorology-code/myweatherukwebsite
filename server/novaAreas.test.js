@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { AREAS, fromETRS } from '../src/lib/stormArea.js';
+import { AREAS, fromETRS, inUkIreland, projectionOf } from '../src/lib/stormArea.js';
+import { laidIn, twinOf } from '../src/lib/novaAround.js';
 import { EUROPE_PART, LOWEST, areasOf, cellsOf, inArea, partOf, reachesArea, within } from '../src/lib/novaAreas.js';
 import { PER_LEVEL, riskOf } from '../src/lib/stormRisk.js';
 import { ofPages } from '../src/lib/novaRuns.js';
@@ -27,6 +28,15 @@ test('the areas have the limits the engine has, and the same lowest fields', () 
   assert.deepEqual([e(s, 0), e(s - 0.01, 0), e(75, -44), a(n, 0), a(n + 0.01, 0), a(20, w), a(20, w - 0.01), a(20, x), a(20, x + 0.01)], [true, false, true, true, false, true, false, true, false]);
   assert.deepEqual([...LOWEST].sort(), [.../LOWEST = \{([^}]+)\}/.exec(py)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]).sort());
   assert.deepEqual([...LOWEST].sort(), [.../europe: \[([^\]]+)\] \};/.exec(read('src/lib/stormLayers.js'))[1].matchAll(/'(\w+)'/g)].map((m) => m[1]).sort());
+});
+
+test('the UK and Ireland end at the sea', () => {
+  const ours = { London: [51.5, -0.12], Dover: [51.13, 1.31], Lowestoft: [52.48, 1.75], Ramsgate: [51.33, 1.41], Ventnor: [50.59, -1.2], Scilly: [49.91, -6.31], Lizard: [49.97, -5.2],
+    Valentia: [51.93, -10.3], Unst: [60.75, -0.9], Belfast: [54.6, -5.93], Douglas: [54.15, -4.48], 'St Helier': [49.18, -2.1], 'St Peter Port': [49.45, -2.54] };
+  const theirs = { Calais: [50.95, 1.85], 'Cap Gris-Nez': [50.87, 1.58], Boulogne: [50.73, 1.61], Dieppe: [49.92, 1.08], Cherbourg: [49.64, -1.62], Ostend: [51.23, 2.92], Brest: [48.4, -4.5],
+    Oslo: [59.9, 10.7], Torshavn: [62, -6.8], Reykjavik: [64.1, -21.9] };
+  for (const [name, p] of Object.entries(ours)) assert.equal(inUkIreland(...p), true, name);
+  for (const [name, p] of Object.entries(theirs)) assert.equal(inUkIreland(...p), false, name);
 });
 
 test('every cell of the map is where it belongs', () => {
@@ -151,4 +161,30 @@ test('the archive keeps each area\'s values of the maps it keeps', async () => {
   assert.deepEqual(t.frames[0].areas, { europe: { p_thunder: 0.4, mu_cape: 900 }, nafrica: { p_thunder: 0.1, mu_cape: 900 } });
   assert.equal('areas' in t.frames[1], false);
   assert.deepEqual([t.days[0].fields, t.days[0].areas.nafrica], [['p_thunder'], { p_thunder: 0.1, mu_cape: 900 }]);
+});
+
+test('the UK\'s map goes on past its edge with Europe\'s', () => {
+  const uk = { crs: 'EPSG:27700', x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 }, wide = WIDE;
+  const own = new Float32Array(uk.nx * uk.ny).fill(2), other = new Float32Array(wide.nx * wide.ny).fill(1);
+  for (let y = 0; y < uk.ny; y += 1) for (let x = 0; x < 14; x += 1) own[y * uk.nx + x] = 0;                       // beyond its models, which is no forecast
+  const { data, grid } = laidIn(own, uk, other, wide);
+  const at = (lat, lon) => { const [e, n] = projectionOf(grid)(lat, lon), x = Math.floor((e - grid.x0) / grid.dx_m), y = Math.floor((n - grid.y0) / grid.dx_m); return data[y * grid.nx + x]; };
+  assert.equal(data.length, grid.nx * grid.ny);
+  for (const [lat, lon] of [[51.5, -0.1], [55.9, -3.2], [53.3, -6.3], [58.2, -6.4], [51.9, -10.2]]) assert.equal(at(lat, lon), 2, `${lat}, ${lon}`);
+  for (const [lat, lon] of [[55, -18], [47, 2], [57, 12], [62.5, -3]]) assert.equal(at(lat, lon), 1, `${lat}, ${lon}`);
+  /* from one to the other without a step or a dip */
+  let last = 1;
+  for (let lon = -16; lon < -8; lon += 0.05) { const v = at(57, lon); assert.ok(v >= last - 1e-6 && v < last + 0.5, `${lon}: ${last} -> ${v}`); last = v; }
+  assert.equal(last, 2);
+});
+
+test('the map to go on with is the one of the same time', () => {
+  const f = (m, h) => ({ lead_min: m, valid: new Date(Date.UTC(2026, 11, 25, h)).toISOString() });
+  const run = { chance: {}, fields: { risk: {} }, frames: [f(0, 15), f(60, 16)], days: [{ date: '2026-12-25', fields: ['risk'] }] };
+  const wide = { chance: {}, fields: { risk: {} }, frames: [f(0, 14), f(60, 15), f(120, 16)], days: [{ date: '2026-12-25', fields: ['risk'] }] };
+  assert.deepEqual(twinOf(wide, run, 'risk', { lead: 60 }), { lead: 120 });
+  assert.deepEqual(twinOf(wide, run, 'risk', { day: '2026-12-25' }), { day: '2026-12-25' });
+  assert.equal(twinOf(wide, run, 'risk', { day: '2026-12-26' }), null);
+  assert.equal(twinOf(wide, run, 'p_hail', { lead: 0 }), null);
+  assert.equal(twinOf({ ...wide, chance: null }, run, 'risk', { lead: 60 }), null);                                    // its chances mean something else
 });

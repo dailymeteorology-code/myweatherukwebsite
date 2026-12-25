@@ -6,9 +6,9 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt } from '@/lib/ukvLocation';
-import { daqiWord } from '@/lib/location/outside';
-import { roadIce, fogSpells } from '@/lib/location/situations';
+import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt } from '../ukvLocation.js';
+import { daqiWord } from './outside.js';
+import { roadIce, fogSpells } from './situations.js';
 
 const DIRS = ['northerly', 'north-easterly', 'easterly', 'south-easterly', 'southerly', 'south-westerly', 'westerly', 'north-westerly'];
 const dirWord = (deg) => (deg == null ? '' : DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]);
@@ -100,13 +100,15 @@ function partWords(model, part, from, to, U) {
   /* the temperature: the day's high or the night's low, and the feel when the wind takes much off it */
   const hi = part?.hi ?? (hs.length ? Math.max(...hs.map((h) => h.t2).filter((v) => v != null)) : null);
   const lo = part?.lo ?? (hs.length ? Math.min(...hs.map((h) => h.t2).filter((v) => v != null)) : null);
-  if (isDay && hi != null && Number.isFinite(hi)) {
+  /* by the part, not by the light left in it: the last of a winter's "today" is dark, and its high is still what is asked for */
+  const daily = part ? part.kind === 'day' : isDay;
+  if (daily && hi != null && Number.isFinite(hi)) {
     /* the feel at the warmest hour, when the wind takes 4 degrees or more off it (not the morning's
        coldest feel beside the afternoon's high) */
     const warm = hs.length ? maxBy(hs, (h) => h.t2) : null;
     const feels = warm?.feels;
     out.push(`Highs of ${deg(hi)}${feels != null && warm.t2 - feels >= 4 ? `, feeling more like ${deg(feels)} in the wind` : ''}.`);
-  } else if (!isDay && lo != null && Number.isFinite(lo)) {
+  } else if (!daily && lo != null && Number.isFinite(lo)) {
     const frost = lo <= -3 ? 'A hard frost' : lo <= 0 ? 'A frost' : hs.some((h) => (h.ground ?? 9) <= 0) ? 'A ground frost' : null;
     /* a night too warm to sleep well: a low of 20 C or more (16 C: a warm, uncomfortable night) */
     if (lo >= 20) out.push(`Too warm for many to sleep, with lows of ${deg(lo)}.`);

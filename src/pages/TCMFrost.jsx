@@ -56,7 +56,7 @@ function FrostMap({ area, run, layer, style, lead, day, pick, onPick, onHover })
     });
     m.on('mouseout', () => onHover(null));
     m.on('click', ({ latlng }) => onPick({ lat: latlng.lat, lon: latlng.lng, z: heightAt(latlng) }));
-  }, area);
+  }, area, style);
   useEffect(() => {
     let alive = true;
     ground.current = null;

@@ -458,6 +458,8 @@ def run(product, init=None, base=None, strikes=None, uk=None, workers=None, fres
         man['uk'] = uk.note(0)
     w = store.RunWriter(product, init, man)
     w.areas = AR.masks(grid.name)
+    if product == 'mainh':
+        (w.dir / 'reach.bin').write_bytes(zlib.compress(reach.astype(np.int8).tobytes(), 6))        # for Europe's: the chances are 0 beyond (europe/uk_run.py)
     laid = 0
 
     def make(m, A, B, i):
@@ -511,7 +513,7 @@ def _uk_run(d, wide, init):
         if not (Path(d) / 'manifest.json').exists():
             log('hour by hour: no UK run of this hour to lay in')
             return None
-        return UkRun(Path(d), wide, init, blank='p_thunder')
+        return UkRun(Path(d), wide, init)
     except Exception as e:                    # noqa: BLE001
         log(f'hour by hour: the UK run could not be laid in: {type(e).__name__}: {e}')
         return None

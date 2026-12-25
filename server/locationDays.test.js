@@ -1,9 +1,11 @@
 /* A day's high and low on the Location Weather page, and the hour its rain is shown under (24 Dec 2026).
    The user: "it shows the low and high is 12C when the low is much lower, but sometimes the high is also wrong". The day's low had been the
-   coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. */
+   coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shape, onward, nextHoursText } from '../src/lib/ukvLocation.js';
+import { eventsAhead } from '../src/lib/location/situations.js';
+import { writtenForecast } from '../src/lib/location/forecastText.js';
 
 const H = 36e5;
 const series = (from, hours, f) => Array.from({ length: hours + 1 }, (_, i) => f(from + i * H, i));
@@ -17,7 +19,7 @@ function forecast(from, hours, t2, rain = () => 0) {
       precip_rate: of(rain), precip_step: of(rain), snow_rate: of(() => 0), snow_step: of(() => 0), tcc: of(() => 90), vis: of(() => 20) },
   };
 }
-const place = { name: 'Here', lat: 51.5, lon: -0.1, country: 'gb' };
+const place = { name: 'Here', lat: 51.5, lon: -0.1, country: 'GB' };
 const answer = (more) => ({ location: place, now: null, nowcast: null, nova: null, frost: null, observed: null, past: [], yesterday: null, ...more });
 const utc = (s) => Date.parse(`${s}:00Z`);
 
@@ -96,4 +98,24 @@ test('an hour\'s rain is shown under the hour it falls in', (t) => {
   assert.deepEqual([at(1), at(2), at(3), at(4)].map((h) => h.cond), ['cloudy', 'lightRain', 'rain', 'cloudy']);
   assert.equal(at(2).pRain, 80); assert.equal(at(4).pRain, 5);
   assert.equal(nextHoursText(m), 'Light rain from about 14:00, heaviest around 15:00, clearing by 16:00.');
+});
+
+test('what is left of a short winter day is told with its high, though most of it is dark', (t) => {
+  const now = utc('2026-12-25T14:55');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const fc = forecast(utc('2026-12-25T00:00'), 72, (x) => 11 + 3 * Math.sin(((x - utc('2026-12-25T08:00')) / (12 * H)) * Math.PI));
+  const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now);
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (v) => `${v} mm`, fmtWind: (v) => `${v} mph` };
+  const [today, tonight] = writtenForecast(m, U);
+  assert.equal(today.key, 'today'); assert.match(today.text, /Highs of 14°C\./); assert.doesNotMatch(today.text, /Lows/);
+  assert.equal(tonight.key, 'tonight'); assert.match(tonight.text, /Lows of 8°C\./);
+});
+
+test('a bank holiday moved from a weekend does not take the name of the day itself', () => {
+  const now = utc('2026-12-25T09:00'), fc = forecast(utc('2026-12-25T00:00'), 192, () => 8);
+  const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now);
+  const bank = { 'england-and-wales': { events: [{ title: 'Christmas Day', date: '2026-12-25', sub: false }, { title: 'Boxing Day', date: '2026-12-28', sub: true }, { title: 'New Year’s Day', date: '2027-01-01', sub: false }] } };
+  assert.deepEqual(eventsAhead(m, bank, now).map((e) => [e.day, e.name]), [['2026-12-25', 'Christmas Day'], ['2026-12-26', 'Boxing Day'],
+    ['2026-12-28', 'Boxing Day bank holiday'], ['2026-12-31', 'New Year’s Eve'], ['2027-01-01', 'New Year’s Day']]);
+  assert.equal(eventsAhead(m, null, now)[1].name, 'Boxing Day');       // and without the government's list
 });

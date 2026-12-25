@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from pyproj import Transformer
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -222,6 +223,27 @@ def test_a_run_for_europe_has_the_uk_s_inside(data):
     assert 'three_in' not in json.loads((uk / 'manifest.json').read_text())['frames'][0]
     q = field(d, WIDE, 'frames', '900', 'p_training.bin')
     assert at(q, 41, 20) == pytest.approx(.1 * at(field(d, WIDE, 'frames', '900', 'p_thunder.bin'), 41, 20), abs=.002)
+
+
+def test_europe_s_goes_on_beyond_where_the_uk_s_models_end(data):
+    """The UK's chances are nought there, which is no forecast: it was carried outwards, and Europe's fell to nothing round the UK's map (25 Dec 2026)."""
+    air = np.full(FINE.shape, 1000, np.float32)
+    air[:, :60] = np.nan                                                                    # its models begin 120 km into its map
+    base_run('mainh', INIT, 12, np.where(np.isfinite(air), .3, 0), mslp=air)
+    base_run('europeh', INIT, 12, .02, p_model=.04)
+    uk = H.run('mainh', INIT, strikes=QUIET, fresh=Flashes(.01), workers=2)
+    d = H.run('europeh', INIT, strikes=QUIET, workers=2)
+    b = field(uk, FINE, 'frames', '480', 'p_thunder.bin')
+    assert b[300, 59] == 0 and b[300, 60] > .05
+    a, own = field(d, WIDE, 'frames', '480', 'p_thunder.bin'), N3.expit(H.one_hour(np.log(.04 / .96)))
+    lon, lat = WIDE.lonlat
+    x0, x1 = (FINE.xy[0][300, k] for k in (0, 60))
+    x, y = Transformer.from_crs(4326, FINE.crs, always_xy=True).transform(lon, lat)
+    row = np.abs(y - FINE.xy[1][300, 0]) < 5000
+    outside, far = a[row & (x < x1 - 8000) & (x > x1 - 60000)], a[row & (x < x1 - 260000) & (x > x1 - 400000)]
+    assert outside.size > 3 and (outside > own + .3 * (b[300, 60] - own)).all() and far == pytest.approx(own, abs=.003) and x0 < x1
+    day = field(d, WIDE, 'days', '2026-12-22', 'p_thunder.bin')
+    assert (day[row & (x < x1 - 8000) & (x > x1 - 60000)] > .04).all()
 
 
 def test_an_hour_that_is_out_is_taken_from_the_release(data, monkeypatch, tmp_path_factory):

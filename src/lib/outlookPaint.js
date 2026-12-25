@@ -21,6 +21,11 @@ export const STYLES = [
 ];
 export const styleOf = (id) => (STYLES.some((s) => s.id === id) ? id : 'outlook');
 
+/* Place names (25 Dec 2026). The grey map itself carries the countries', and the cities' lie over it on tiles of their own; zoomed out to a
+   continent the two run into each other ("DENMARK" and "Copenhagen"). Where a style's areas let the map show through, the countries are
+   enough until its tiles are of this zoom; a smooth scale covers them, and keeps its cities. */
+export const citiesFrom = (style) => (style === 'hires' ? 0 : 5);
+
 /* how far each style smooths (km, the width of a Gaussian) and the ground an area must cover to be drawn (km²), on a fine map and
    on one of 10 km cells */
 const SMOOTH = { broad: { fine: [26, 2500], wide: [58, 16000] }, outlook: { fine: [6, 300], wide: [11, 1200] }, hires: { fine: [0, 0], wide: [0, 0] } };

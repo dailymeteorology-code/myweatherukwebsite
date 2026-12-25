@@ -69,13 +69,19 @@ export function fromETRS(x, y) {
 /* product: the storm model's runs that hold it; project: (lat, lon) -> [x, y] in metres on the area's map; back: the other way round; box: what a
    picture of the area covers, [[south, west], [north, east]]; view: what a map opens on; frame: what a saved picture shows; wide: a picture's
    width in pixels; rim: metres over which a field fades out at the edge of its map; strikes: the lightning archive's name for the area;
+   ends: the latitude the model's map ends at on its south side, where the area reaches that far;
    holds: (lat, lon) -> whether a place on that map counts as the area's (the same limits as in tools/tcm-nova/nova/europe/areas.py) */
 export const AREAS = {
   uk: { id: 'uk', product: 'main', name: 'UK & Ireland', holds: () => true, project: toBNG, back: fromBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
   europe: { id: 'europe', product: 'europe', name: 'Europe', holds: (lat) => lat >= 34, project: toETRS, back: fromETRS, box: [[34, -45], [74.5, 60]], view: [[34.2, -11], [66.5, 33]], frame: [[35, -12], [67, 34]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'northern' },
   nafrica: { id: 'nafrica', product: 'europe', name: 'North Africa', holds: (lat, lon) => lat <= 37.6 && lon >= -26 && lon <= 40, project: toETRS, back: fromETRS,
-    box: [[13, -26], [37.6, 40]], view: [[14.5, -18.5], [38, 37.5]], frame: [[13.5, -19], [38, 38]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'nafrica' },
+    box: [[13, -26], [37.6, 40]], view: [[14.5, -18.5], [38, 37.5]], frame: [[13.5, -19], [38, 38]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'nafrica', ends: 13 },
 };
+/** Whether a spot on land is in the UK or Ireland, or on the islands about them: as far as Location Weather goes. The Continent's coasts
+    are kept out by the sea between: the Strait of Dover, and the Channel west of it. */
+export const inUkIreland = (lat, lon) => (lat >= 49.85 && lat <= 61 && lon >= -10.8 && lon <= 1.85 && !(lon > -1.2 && lat < 50.5) && !(lon > 1.45 && lat < 51.3))
+  || (lat >= 49.1 && lat <= 49.8 && lon >= -2.8 && lon <= -1.98);
+
 /** The areas there is a storm model for, and those there is a snow model for. */
 export const STORM_AREAS = [AREAS.uk, AREAS.europe, AREAS.nafrica], SNOW_AREAS = [AREAS.uk, AREAS.europe];
 /** Where a grid's map is. One that is on neither of those projections brings its own `area` along (TCM V3's half degrees, MWUK FROST's 2 km). */

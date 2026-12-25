@@ -7,6 +7,7 @@ import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { showOn } from '@/components/tcm/outlookLayer';
+import { citiesFrom } from '@/lib/outlookPaint';
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
 const tiles = (dark) => [`${ESRI}/World_${dark ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`, `${ESRI}/World_${dark ? 'Dark' : 'Light'}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`];
@@ -56,11 +57,12 @@ const StrikeLayer = L.Layer.extend({
 
 /**
  * field     a field made ready to be drawn (lib/outlookPaint.js), or null
+ * style     how it is drawn, which says how far out the cities are named
  * strikes   [[t, lat, lon], …] in time order
  * onHover   (lat, lon) | null, as the pointer moves
  * fit       the bounds shown at first; other ones move the map (give the same array for the same area)
  */
-export default function VfMap({ dark, field = null, strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK }) {
+export default function VfMap({ dark, field = null, style = 'hires', strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK }) {
   const el = useRef(null), map = useRef(null), base = useRef([]), img = useRef(null), sl = useRef(null), hover = useRef(onHover), fitted = useRef(fit);
   hover.current = onHover;
   const [hint, setHint] = useState(false);
@@ -96,6 +98,7 @@ export default function VfMap({ dark, field = null, strikes = null, byTime = tru
     return () => { clearTimeout(hideHint); box.removeEventListener('wheel', onWheel); ro.disconnect(); m.remove(); map.current = null; base.current = []; img.current = null; sl.current = null; };
   }, [interactive]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const cities = citiesFrom(style);
   useEffect(() => {
     const m = map.current;
     if (!m) return;
@@ -103,9 +106,9 @@ export default function VfMap({ dark, field = null, strikes = null, byTime = tru
     const [b, r] = tiles(dark);
     base.current = [
       L.tileLayer(b, { attribution: '© Esri', maxZoom: 16 }).addTo(m),
-      L.tileLayer(r, { pane: 'labels', maxZoom: 16 }).addTo(m),
+      L.tileLayer(r, { pane: 'labels', minZoom: cities, maxZoom: 16 }).addTo(m),
     ];
-  }, [dark, interactive]);
+  }, [dark, interactive, cities]);
 
   /* another area: the same map moves there */
   useEffect(() => { if (fitted.current !== fit) { fitted.current = fit; map.current?.fitBounds(fit); } }, [fit]);

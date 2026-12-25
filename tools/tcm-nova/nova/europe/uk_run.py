@@ -49,16 +49,17 @@ def read(p, shape):
 class UkRun:
     """A published UK run in the folder `d`, for a run of Europe's that starts at `init`."""
 
-    def __init__(s, d: Path, wide: Grid, init, blank='mslp'):
+    def __init__(s, d: Path, wide: Grid, init):
         s.dir, s.man = d, json.loads((d / 'manifest.json').read_text())
         g = s.man['grid']
         s.fine = Grid(g['name'], g['crs'], g['x0'], g['y0'], g['dx_m'], g['nx'], g['ny'])
         s.id, s.init = s.man['run_id'], datetime.fromisoformat(s.man['init_utc'])
         s.whole_days = s.init == init
         s.times = {datetime.fromisoformat(f['valid']): f['lead_min'] for f in s.man['frames']}
-        # `blank`: a map with nothing where its models end (the chances of a Main Run are 0 there)
-        first = read(d / 'frames' / str(min(s.times.values())) / f'{blank}.bin', s.fine.shape)
-        s.nest = Nest(s.fine, wide, np.isfinite(first))
+        # where its models end its chances are 0, which is no forecast: a run made every hour keeps a map of how far they reach (hourly.py), a
+        # Main Run's pressure has nothing beyond
+        reach = read(d / 'reach.bin', s.fine.shape)
+        s.nest = Nest(s.fine, wide, np.isfinite(read(d / 'frames' / str(min(s.times.values())) / 'mslp.bin', s.fine.shape)) if reach is None else reach > 0)
 
     def _mean(s, d, name):
         if name in OWN:

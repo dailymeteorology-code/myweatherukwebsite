@@ -123,6 +123,12 @@ export function translate(d, s) {
         const vals = e.order.map((_, k) => m[k + 1] ?? '');
         if (e.phrase && /[.!?]$/.test(vals[vals.length - 1])) continue;
         if (e.single && /,| and |\(/.test(vals[0])) continue;
+        /* a pattern that begins in the middle of a list ("Mostly cloudy, highs" of "14°C, 0% chance of rain"): the list's own parts
+           come first, where each of them has a translation */
+        if (vals[0].includes(', ') && core.startsWith(vals[0]) && !/ · |[.!?] [A-Z]/.test(core)) {
+          const parts = core.split(', ').map((p) => translate(d, p));
+          if (parts.every((t) => t != null)) { out = parts.join(d.comma); break; }
+        }
         const done = vals.map((v) => translate(d, v));
         if (e.phrase && done[done.length - 1] != null && NEXT_CLAUSE.test(vals[vals.length - 1])) continue;
         if (vals.some((v, k) => v.includes(' · ') || /[.!?] [A-Z]/.test(v) || (done[k] == null && englishLeft(v)))) continue;

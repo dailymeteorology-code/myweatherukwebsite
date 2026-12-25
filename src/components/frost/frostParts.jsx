@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, Loader2, X } from 'lucide-react';
 import { aChance, SNOW_RISK_LEVELS, snowRiskLevel, cmText } from '@/lib/frostKey';
 import { runWhen } from '@/lib/runWords';
+import { inUkIreland } from '@/lib/stormArea';
 import { clock, dateShort, dayLetter, dayName, londonDay, onDay, pct, settles } from './frostModel';
 import './frost.css';
 
@@ -62,7 +63,7 @@ export function PointBody({ pick, europe = false, point: { data: point, loading,
         })}
       </div>
       <p className="fr-note">{`Each day is 00:00 to 24:00. ${settles(point) ? 'The amounts are new snow that settles, after what melts on warm or wet ground.' : 'The amounts are fresh snow falling, not the depth lying.'}`}</p>
-      <Link className="fr-go" to={`/LocationWeather?lat=${pick.lat.toFixed(4)}&lon=${pick.lon.toFixed(4)}${pick.name ? `&name=${encodeURIComponent(pick.name)}` : ''}`}>The full forecast for here <ChevronRight size={16} /></Link>
+      {inUkIreland(pick.lat, pick.lon) && <Link className="fr-go" to={`/LocationWeather?lat=${pick.lat.toFixed(4)}&lon=${pick.lon.toFixed(4)}${pick.name ? `&name=${encodeURIComponent(pick.name)}` : ''}`}>The full forecast for here <ChevronRight size={16} /></Link>}
     </>
   );
 }

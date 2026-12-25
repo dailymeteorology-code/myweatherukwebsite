@@ -193,7 +193,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
       {!err && (
         <div className="tv-detail">
           <div style={{ position: 'relative', minWidth: 0 }}>
-            <VfMap dark={dark} field={field} strikes={show ? strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(70vh, 660px)" />
+            <VfMap dark={dark} style={style} field={field} strikes={show ? strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(70vh, 660px)" />
             {hover && read != null && <div className="vf-read"><b>{levelAt(read) ? `${levelAt(read).word} risk` : 'No risk'}</b>{v.risk ? '' : ` · chance of lightning ${pct(read)}`}</div>}
             {(!field || strikes === null) && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
           </div>

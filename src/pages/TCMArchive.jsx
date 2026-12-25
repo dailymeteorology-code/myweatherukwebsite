@@ -238,7 +238,7 @@ function Viewer({ product, manifest, dark }) {
         </button>
       </div>
       <div className="ar-mapbox">
-        <VfMap dark={dark} field={field} fit={area.view} strikes={showStrikes ? strikes?.strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(68vh, 680px)" />
+        <VfMap dark={dark} style={style} field={field} fit={area.view} strikes={showStrikes ? strikes?.strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(68vh, 680px)" />
         {hover && read != null && <div className="vf-read">{F.label}: <b>{F.text ? F.text(read) : valueText(read, F)}</b></div>}
         {busy && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
         {err && !busy && <div className="vf-busy" style={{ color: 'var(--ad-red)' }}>Not in this run</div>}

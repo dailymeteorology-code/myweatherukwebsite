@@ -49,6 +49,7 @@ import { PastRun, RunButton } from '@/components/tcm/runList';
 import { anyTime, isChance, isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
 import { frameNear, heldField, idAt, listRuns, newerRun, novaFetch, olderRuns, openRun, readField, sameRun, timeOf } from '@/lib/novaRuns';
 import { chancesOf, hasField, novaField, readAhead, withRisk } from '@/lib/tcmApp';
+import { laidIn, shownOf, twinOf } from '@/lib/novaAround';
 import {
   CloudLightning, Zap, CloudRain, Wind, Tornado, Snowflake, AlertTriangle,
   Layers, Clock, Database, Activity, Map as MapIcon, Info, RefreshCw, TrendingUp,
@@ -106,7 +107,7 @@ function hoverText(h, layer, { combine, avg, any, rain, three }) {
   return `${value}${kind}${when}${chances} · ${h.lat.toFixed(2)}, ${h.lon.toFixed(2)}`;
 }
 const stamp = (iso) => london(iso, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(/[^0-9A-Za-z]/g, '');
-const fmtArea = (km2) => (km2 >= 1e6 ? `${(km2 / 1e6).toFixed(1)} million km²` : km2 >= 1e4 ? `${Math.round(km2 / 1000).toLocaleString()}k km²` : `${Math.round(km2).toLocaleString()} km²`);
+const fmtArea = (km2) => (km2 >= 1e6 ? `${(km2 / 1e6).toFixed(1)} million km²` : km2 >= 1e4 ? `${Math.round(km2 / 1000)}k km²` : `${km2 >= 1000 ? Math.round(km2 / 100) * 100 : Math.round(km2)} km²`);
 const howText = (field, how, layer, any) => (field === 'precip_accum' ? 'Total that falls in the window'
   : how === 'mean' ? 'Average over the window' : any ? (layer.risk ? 'Risk at any time in the window' : 'Chance at any time in the window')
     : layer.low ? 'Lowest at any time in the window' : `Highest ${layer.pct ? 'chance' : 'value'} at any time in the window`);
@@ -310,13 +311,32 @@ function useOldRun(product, t) {
   }, [product, id]);
   return !id ? null : got?.id === id ? got : { id };
 }
+/* Europe's run to carry the UK's map on with past its edge (lib/novaAround.js): the one of the same time, or the last before it
+   while that one is still being made. null: none wanted, or not read yet. */
+function useBeyond(manifest) {
+  const [got, setGot] = useState(null), t = manifest ? timeOf(manifest.run_id) : null;
+  useEffect(() => {
+    if (!t) return undefined;
+    let alive = true, again;
+    const look = async () => {
+      const last = (await listRuns('europe').catch(() => [])).find((r) => r.at <= t);
+      const run = await openRun('europe', last && t - last.at <= 3 * 36e5 ? last.at : t).then(withRisk).catch(() => null);
+      if (!alive || !run) return;
+      setGot((g) => (g?.t === t && sameRun(g.run, run) ? g : { t, run }));
+      if (timeOf(run.run_id) < t) again = setTimeout(look, 180000);
+    };
+    look();
+    return () => { alive = false; clearTimeout(again); };
+  }, [t]);
+  return t && got?.t === t ? got.run : null;
+}
 
 /* ── map ─────────────────────────────────────────────────────────────────── */
 /* as high as leaves the row of times in sight under it */
 const NOVA_MAP = { ...MAP_BOX, height: 'clamp(420px, calc(100vh - 372px), 760px)', minHeight: 420 };
 /* One frame (or one whole day) of one field. While hours are being combined (`combining`) it
    fetches nothing and shows `combined`, the field the page made, once it is ready. */
-function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer, style, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null }) {
+function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer, style, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null, beyond = null }) {
   const overlay = useRef(null), dataRef = useRef(null), hy = useRef(null), pin = useRef(null);
   const drawn = hyper?.drawn && !combining ? hyper.drawn : null;           // which of Hyper-Short's own layers is on show
   hy.current = hyper;
@@ -332,10 +352,14 @@ function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer,
     const d = dataRef.current; if (!d) return;
     const [x, y] = areaOf(d.grid).project(e.latlng.lat, e.latlng.lng);
     const g = d.grid; const ix = Math.floor((x - g.x0) / g.dx_m), iy = Math.floor((y - g.y0) / g.dx_m);
-    if (ix < 0 || iy < 0 || ix >= g.nx || iy >= g.ny) { onHover(null); return; }
+    if (ix < 0 || iy < 0 || ix >= g.nx || iy >= g.ny) {
+      const f = d.wide?.grid, a = f ? Math.floor((x - f.x0) / f.dx_m) : -1, b = f ? Math.floor((y - f.y0) / f.dx_m) : -1;
+      onHover(f && a >= 0 && b >= 0 && a < f.nx && b < f.ny ? { v: d.wide.data[b * f.nx + a], lat: e.latlng.lat, lon: e.latlng.lng } : null);
+      return;
+    }
     const i = iy * g.nx + ix;
     onHover({ v: d.data[i], p: d.chances?.[0]?.[i], s: d.chances?.[1]?.[i], lat: e.latlng.lat, lon: e.latlng.lng, when: d.at && d.at[i] !== 255 ? d.times[d.at[i]] : null });
-  }), region);
+  }), region, style);
   useStrikeLayer(map, strikes);
   const live = useHyperMap({ mapRef: map, on: !!drawn, run: hyper?.run, moments: hyper?.moments || NO_MOMENTS, layer: drawn || 'rain', style, clock: hyper?.clock, playing: !!hyper?.playing });
   useHyperPlay({ clock: hyper?.clock, moments: hyper?.moments || NO_MOMENTS, playing: !!drawn && !!hyper?.playing, has: live.has });
@@ -354,22 +378,30 @@ function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer,
     const when = day ? { day } : { lead }, grid = manifest.grid;
     const slow = setTimeout(() => setBusy(true), 220);                                 // a map that is there at once needs no word about it
     setErr(null);
-    novaField(manifest, layerKey, when).then((data) => {
+    /* what lies past the edge of the UK's map, for the chances and the risk: with it from the start where that is not long in coming */
+    const there = beyond && (layer.risk || layer.pct) ? twinOf(beyond, manifest, layerKey, when) : null;
+    const far = there ? novaField(beyond, layerKey, there).catch(() => null) : null;
+    novaField(manifest, layerKey, when).then(async (data) => {
+      const rest = far && await Promise.race([far, new Promise((ok) => { setTimeout(() => ok(undefined), 600); })]);
       if (!alive) return;
       const mine = { data, grid, layer, leadH };
+      if (rest) mine.wide = laidIn(data, grid, rest, beyond.grid);
+      else if (rest === undefined) far.then((late) => { if (alive && late) { mine.wide = laidIn(data, grid, late, beyond.grid); setGot({ ...mine }); } });
       dataRef.current = mine; setGot(mine);
       /* the times that may be next, and once it stays, the two chances the risk is made of, to tell it with */
-      if (!day) { const f = manifest.frames, i = f.findIndex((x) => x.lead_min === lead); readAhead(manifest, layerKey, [1, 2, 3, 4, 5, 6, -1].map((k) => f[(i + k + f.length) % f.length].lead_min), () => alive); }
+      if (!day) { const f = manifest.frames, i = f.findIndex((x) => x.lead_min === lead); readAhead(manifest, layerKey, [1, 2, 3, 4, 5, 6, -1].map((k) => f[(i + k + f.length) % f.length].lead_min), () => alive);
+        if (there) readAhead(beyond, layerKey, [1, 2, 3, 4, -1].map((k) => twinOf(beyond, manifest, layerKey, { lead: f[(i + k + f.length) % f.length].lead_min })?.lead).filter((x) => x != null), () => alive); }
       if (layer.risk) later = setTimeout(() => chancesOf(manifest, when).then((x) => { mine.chances = x; }).catch(() => { /* the level alone */ }), 300);
     }).catch((e) => { if (alive) { setErr(String(e.message || e)); dataRef.current = null; setGot(null); } })
       .finally(() => { if (alive) { clearTimeout(slow); setBusy(false); } });
     return () => { alive = false; clearTimeout(slow); clearTimeout(later); };
-  }, [product, manifest, lead, layerKey, layer, day, combining, leadH, drawn]);
+  }, [product, manifest, lead, layerKey, layer, day, combining, leadH, drawn, beyond]);
   /* what lies on the map: the field read, or the hours put together; Hyper-Short draws its own (above) */
   useEffect(() => {
     if (drawn) { dataRef.current = null; setGot(null); showOn(overlay, map.current, null); return; }
-    if (combining) { if (combined) { dataRef.current = combined; showOn(overlay, map.current, ready(combined.data, combined.grid, combined.layer.look, { style, leadH: combined.leadH })); } return; }
-    showOn(overlay, map.current, got && ready(got.data, got.grid, got.layer.look, { style, leadH: got.leadH }));
+    if (combining) { if (combined) { const y = shownOf(combined, style); dataRef.current = combined; showOn(overlay, map.current, ready(y.data, y.grid, combined.layer.look, { style, leadH: combined.leadH })); } return; }
+    const x = got && shownOf(got, style);
+    showOn(overlay, map.current, got && ready(x.data, x.grid, got.layer.look, { style, leadH: got.leadH }));
   }, [drawn, combining, combined, got, style, map]);
   return (
     <div style={{ position: 'relative' }}>
@@ -419,6 +451,7 @@ function NovaModel({ asked }) {
   kept.current = shown;
   /* and as the area on show sees it: its own highest values and levels (lib/novaAreas.js) */
   const manifest = inArea(shown, region.id);
+  const beyond = useBeyond(view === 'uk' && manifest?.product === 'main' ? manifest : null);
   /* the time on the map (ms), the same from run to run and from area to area; null: the run's first */
   const [at, setAt] = useState(null);
   const [playing, setPlaying] = useState(false);
@@ -549,12 +582,16 @@ function NovaModel({ asked }) {
     const list = winKey.split(',').map(Number).map((l) => manifest.frames.find((f) => f.lead_min === l)).filter(Boolean);
     let alive = true;
     setComboErr(null); setComboProg([0, list.length]);
+    /* the same hours of Europe's run, to carry the UK's chances on with once they are on the map */
+    const twins = beyond && (layer.risk || layer.pct) ? list.map((f) => { const there = twinOf(beyond, manifest, layerKey, { lead: f.lead_min })?.lead; return beyond.frames.find((g) => g.lead_min === there); }) : [];
+    const goOn = (mine) => combineFrames({ product: 'europe', manifest: beyond, win: twins, field: layerKey, layer: layerOf('europe', layerKey), how, any, alive: () => alive, onProgress: () => {} })
+      .then((y) => { if (alive) setCombo({ ...mine, wide: laidIn(mine.data, mine.grid, y.data, beyond.grid) }); }).catch(() => { /* it ends at its edge */ });
     combineFrames({ product, manifest, win: list, field: layerKey, layer, how, any, alive: () => alive, onProgress: (d, n) => { if (alive) setComboProg([d, n]); } })
-      .then((x) => { if (alive) setCombo({ ...x, grid: manifest.grid, times: list.map((f) => f.valid), field: layerKey, how, any }); })
+      .then((x) => { if (!alive) return; const mine = { ...x, grid: manifest.grid, times: list.map((f) => f.valid), field: layerKey, how, any }; setCombo(mine); if (twins.length && twins.every(Boolean)) goOn(mine); })
       .catch((e) => { if (alive) { setCombo(null); setComboErr(`${layer.label} is missing from part of this window (${e.message || e}).`); } })
       .finally(() => { if (alive) setComboProg(null); });
     return () => { alive = false; };
-  }, [product, manifest, layerKey, layer, how, any, winKey]);
+  }, [product, manifest, layerKey, layer, how, any, winKey, beyond]);
   const comboLead = win.length ? win.reduce((x, y) => x + y.f.lead_min, 0) / win.length / 60 : 0;
   const combined = useMemo(() => (combo && combo.field === layerKey && combo.how === how ? { ...combo, layer, leadH: isHyper ? 0 : comboLead } : null), [combo, layer, layerKey, how, comboLead, isHyper]);
   const comboStats = useMemo(() => (combined ? windowStats(combined, layer, within(combined.grid, region.id)) : null), [combined, layer, region.id]);
@@ -570,11 +607,11 @@ function NovaModel({ asked }) {
   };
   const saveImage = async () => {
     if (!combined || !win.length) return;
-    const a = win[0].f.valid, b = win[win.length - 1].f.valid;
+    const a = win[0].f.valid, b = win[win.length - 1].f.valid, shown = shownOf(combined, style);
     setSaving(true);
     try {
       await saveWindowPng({
-        field: ready(combined.data, combined.grid, layer.look, { style, leadH: combined.leadH }), area: region,
+        field: ready(shown.data, shown.grid, layer.look, { style, leadH: combined.leadH }), area: region,
         title: layer.label.toUpperCase(),
         lines: [`${dayName(a)} ${hhmm(a)}  →  ${dayName(b)} ${hhmm(b)}${region.id === 'uk' ? '' : '  (UK time)'}`, howText(layerKey, how, layer, any)],
         layer, strikes: showLightning ? strikes : null, strikeText,
@@ -719,7 +756,7 @@ function NovaModel({ asked }) {
                 </div>
                 <div style={{ ...card, padding: 8, position: 'relative' }}>
                   <NovaMap product={product} region={region} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} layer={layer} style={style} onHover={setHover}
-                    strikes={strikes} combining={!!combine} combined={combined}
+                    strikes={strikes} combining={!!combine} combined={combined} beyond={beyond}
                     busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} leadH={shownLeadH}
                     hyper={isHyper ? { run, moments, clock, playing, drawn, tracks: tracks && tracksNow(run, words), pick, onPick: setPick, read: readAt } : null} />
                   {hover && Number.isFinite(hover.v) && <UnderMouse>{hoverText(hover, layer, { combine, avg: combine && how === 'mean' && layerKey !== 'precip_accum', any, rain: drawn === 'rain', three })}</UnderMouse>}
