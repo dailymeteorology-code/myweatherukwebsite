@@ -15,7 +15,7 @@ import VfPage, { Stat } from '@/components/verification/VfPage';
 import VfMap, { strikeColour } from '@/components/verification/VfMap';
 import { loadLand, mercator, traceRings } from '@/components/verification/landOutline';
 import { archiveJson, checkedLook, fetchField, valueAt, LEVEL, levelColour, fetchStrikes, london, hhmm, dayShort, dayLong } from '@/components/verification/novaMaps';
-import { useMapStyle } from '@/components/tcm/novaShell';
+import { useMapStyle } from '@/components/tcm/mapStyle';
 import { STYLES, boxAt, paint, ready } from '@/lib/outlookPaint';
 import { AREAS } from '@/lib/stormArea';
 import { levelOfRisk } from '@/lib/stormRisk';

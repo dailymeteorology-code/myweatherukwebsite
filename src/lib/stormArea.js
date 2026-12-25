@@ -67,20 +67,20 @@ export function fromETRS(x, y) {
 }
 
 /* product: the storm model's runs that hold it; project: (lat, lon) -> [x, y] in metres on the area's map; back: the other way round; box: what a
-   picture of the area covers, [[south, west], [north, east]]; view: what a map opens on; frame: what a saved picture shows; wide: a picture's
-   width in pixels; rim: metres over which a field fades out at the edge of its map; strikes: the lightning archive's name for the area;
+   picture of the area covers, [[south, west], [north, east]]; view: what a map opens on, and across: the same on a map that is wider than it is high,
+   where it is not the same; frame: what a saved picture shows; wide: a picture's width in pixels; rim: metres over which a field fades out at the edge of its map; strikes: the lightning archive's name for the area;
    ends: the latitude the model's map ends at on its south side, where the area reaches that far; short: its name on a button, and said:
    inside a sentence, where they are not the name itself;
    holds: (lat, lon) -> whether a place on that map counts as the area's (the same limits as in tools/tcm-nova/nova/europe/areas.py) */
 export const AREAS = {
-  uk: { id: 'uk', product: 'main', name: 'UK & Ireland', holds: () => true, project: toBNG, back: fromBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
+  uk: { id: 'uk', product: 'main', name: 'UK & Ireland', holds: () => true, project: toBNG, back: fromBNG, box: [[49.5, -11.6], [61.2, 2.4]], view: [[50.0, -10.6], [58.9, 1.9]], across: [[49.6, -10.6], [61.0, 1.9]], frame: [[49.8, -10.7], [59.2, 2.1]], minZoom: 5, wide: 760, sharp: 1000, rim: 40e3, strikes: 'uk' },
   europe: { id: 'europe', product: 'europe', name: 'Europe', holds: (lat) => lat >= 34, project: toETRS, back: fromETRS, box: [[34, -45], [74.5, 60]], view: [[34.2, -11], [66.5, 33]], frame: [[35, -12], [67, 34]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'northern' },
   nafrica: { id: 'nafrica', product: 'europe', name: 'North Africa', holds: (lat, lon) => lat <= 37.6 && lon >= -26 && lon <= 40, project: toETRS, back: fromETRS,
     box: [[13, -26], [37.6, 40]], view: [[14.5, -18.5], [38, 37.5]], frame: [[13.5, -19], [38, 38]], minZoom: 3, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'nafrica', ends: 13 },
   /* every area at once, as far as the storm model's map goes (25 Dec 2026, the user: "Add a ALL button, which has you see all the outlook
      areas and lightning"): its days and times go by the highest anywhere, and it opens with the lightning on */
   all: { id: 'all', product: 'europe', name: 'All areas', short: 'All', said: 'all areas', holds: () => true, project: toETRS, back: fromETRS,
-    box: [[13, -46], [75, 62]], view: [[13.5, -36], [73, 52]], frame: [[13.5, -34], [72, 50]], minZoom: 2, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'storm', ends: 13 },
+    box: [[13, -46], [75, 62]], view: [[13.5, -36], [73, 52]], across: [[15.5, -36], [71.8, 52]], frame: [[13.5, -34], [72, 50]], minZoom: 2, wide: 1100, sharp: 1500, rim: 80e3, strikes: 'storm', ends: 13 },
 };
 /** Whether a spot on land is in the UK or Ireland, or on the islands about them: as far as Location Weather goes. The Continent's coasts
     are kept out by the sea between: the Strait of Dover, and the Channel west of it. */

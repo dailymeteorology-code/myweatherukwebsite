@@ -10,53 +10,47 @@
    It had a page of its own until 17 Dec 2026 (the user: "add the MWUK FROST
    model to the TCM page as an option to select and have the view for it the same
    as on the TCM views"). So it is laid out exactly as TCM NOVA is, from the same
-   pieces (components/tcm/novaShell.jsx): header and run picker, day tabs, the
-   headline, days and layers on the left, tabs and the map on the right. A day
-   opens as the whole day; "3-hourly view" steps through the run. What FROST has
-   of its own stays: click the map for a spot's ten days, snow by place, and how
-   the model works. Europe and every map the model makes since 24 Dec 2026
+   pieces (components/tcm/stormFrame.jsx): the bar with the area and the run, the
+   layers beside the map, the ten days at its foot. A day opens as the whole day;
+   "Every 3 hours" steps through the run. What FROST has of its own stays: click
+   the map for a spot's ten days, snow by place, and how the model works. Europe
+   and every map the model makes since 24 Dec 2026
    (components/frost/frostLayers.js). Phones: components/tcm/TCMScreen.jsx. /TCMFrost opens here.
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { useLocation } from 'react-router-dom';
-import { Activity, CloudSnow, Clock, Database, Info, Layers, Loader2, Map as MapIcon, MapPin, Mountain, Percent, RefreshCw, Ruler, Snowflake, TriangleAlert, X } from 'lucide-react';
+import { Database, Loader2 } from 'lucide-react';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { snowRiskLevel } from '@/lib/frostKey';
-import { runWhen } from '@/lib/runWords';
+import { runLine, runWhen } from '@/lib/runWords';
 import { AREAS, SNOW_AREAS } from '@/lib/stormArea';
-import {
-  T, MONO, card, pill, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
-  WholeDayBar, TimeBar, useAreaMap, MAP_BOX, useMapStyle, AreaSwitch, StylePick, KeyRow, UnderMouse,
-} from '@/components/tcm/novaShell';
-import { PastRun, RunButton } from '@/components/tcm/runList';
-import { LAYERS, frostField, frostReady, highestIn, inRun, keyOf, loadTerrain, unitOf, valueAt } from '@/components/frost/frostMap';
+import { Areas, Bar, Days, Field, Frame, Key, Layers, More, Now, Past, RunField, Say, Seg, Sep, Spot, Steps, StyleSeg, Title, Track, ZoomStrip, useStormMap, useStormPage } from '@/components/tcm/stormFrame';
+import { useMapStyle } from '@/components/tcm/mapStyle';
+import { LAYERS, colourOf, frostField, frostReady, highestIn, inRun, keyOf, loadTerrain, riskOver, unitOf, valueAt } from '@/components/frost/frostMap';
 import { GROUPS, INGREDIENTS, MAIN, valueText } from '@/components/frost/frostLayers';
 import { showOn } from '@/components/tcm/outlookLayer';
-import { clock, dateShort, dayLabel, dayLong, dayShort, hourText, keyOfRun, nextRunAt, outlookLine, runDays, settles, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
+import { dayLabel, dayLong, dayShort, hourText, keyOfRun, nextRunAt, outlookLine, runDays, settles, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
 import { HowBody, PlacesList, PointBody, SourcesList, pickSub, pickTitle } from '@/components/frost/frostParts';
 
 const NONE = '#94a3b8';
-const ICONS = { risk: TriangleAlert, chance: Percent, day: CloudSnow, total: Ruler, cm1: Percent, lying: Mountain, lyingChance: Percent };
-/* the risk levels in colours that can be read as text on white (none, Low, Moderate, High, Severe) */
-const INK = [NONE, '#3b82c4', '#1c7ed6', '#7048e8', '#d6336c'];
 const wordOf = (risk) => (risk == null ? '…' : snowRiskLevel(risk)?.name || 'None');
 
 /* ── the map: one time, or one whole day, of one layer ───────────────────── */
-function FrostMap({ area, run, layer, style, lead, day, pick, onPick, onHover }) {
+function FrostMap({ area, run, layer, style, dark, lead, day, pick, onPick, onHover }) {
   const overlay = useRef(null), field = useRef(null), ground = useRef(null), pin = useRef(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [got, setGot] = useState(null);                     // the field read, and which layer it is
   const heightAt = (p) => ground.current?.at(p.lat, p.lng);
-  const [el, map] = useAreaMap((m) => {
+  const [el, map, go] = useStormMap((m) => {
     m.on('mousemove', ({ latlng }) => {
       const v = field.current ? valueAt(field.current, latlng.lat, latlng.lng) : null;
       onHover(v == null ? null : { v, lat: latlng.lat, lon: latlng.lng, z: heightAt(latlng) });
     });
     m.on('mouseout', () => onHover(null));
     m.on('click', ({ latlng }) => onPick({ lat: latlng.lat, lon: latlng.lng, z: heightAt(latlng) }));
-  }, area, style);
+  }, area, style, dark);
   useEffect(() => {
     let alive = true;
     ground.current = null;
@@ -78,30 +72,30 @@ function FrostMap({ area, run, layer, style, lead, day, pick, onPick, onHover })
   }, [keyOfRun(run), layer, what]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the other area picked: nothing of the last one stays under its name */
   useEffect(() => { setGot(null); field.current = null; onHover(null); }, [area]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { showOn(overlay, map.current, got && frostReady(got.f, got.layer, { style, light: true })); }, [got, style, map]);
+  useEffect(() => { showOn(overlay, map.current, got && frostReady(got.f, got.layer, { style, light: !dark })); }, [got, style, dark, map]);
   useEffect(() => {
     pin.current?.remove(); pin.current = null;
     if (!pick || !map.current) return;
     pin.current = L.marker([pick.lat, pick.lon], { icon: L.divIcon({ className: 'fr-pin', iconSize: [14, 14], html: '<i></i>' }), interactive: false, keyboard: false }).addTo(map.current);
-    /* a place from the list: brought into view, left of the card over the map */
+    /* a place from the list: brought into view, left of what is said about it */
     if (pick.name) { const p = pick; setTimeout(() => map.current?.setView([p.lat, p.lon + (area.id === 'uk' ? 1.2 : 2.4)], area.id === 'uk' ? 7 : 6, { animate: false }), 300); }
   }, [pick]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div style={{ position: 'relative' }}>
-      <div ref={el} style={MAP_BOX} aria-label={`Map of MWUK FROST's ${LAYERS[layer].label.toLowerCase()}. Click anywhere on land for that spot's ten days.`} />
-      {busy && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 20, ...pill('#fff', T.mid) }}>Loading field…</div>}
-      {err && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 20, ...pill('#fef2f2', '#b91c1c') }}>Not in this run: {LAYERS[layer].label}</div>}
-    </div>
+    <>
+      <div ref={el} className="sf-map" aria-label={`Map of MWUK FROST's ${LAYERS[layer].label.toLowerCase()}. Click anywhere on land for that spot's ten days.`} />
+      <ZoomStrip go={go} />
+      {err ? <div className="sf-busy is-bad" role="alert">Not in this run: {LAYERS[layer].label}</div> : busy && <div className="sf-busy" role="status"><Loader2 className="animate-spin" aria-hidden="true" />Loading field…</div>}
+    </>
   );
 }
 
 /* the key: the layer's steps, each with its unit */
-const keyItems = (layer) => keyOf(layer, true).map((k) => ({ label: `${k.label}${unitOf(layer) === 'cm' ? ' cm' : ''}`, css: k.a == null ? `rgb(${k.rgb.join(',')})` : `rgba(${k.rgb.join(',')},${k.a})` }));
+const keyItems = (layer, light) => keyOf(layer, light).map((k) => ({ label: `${k.label}${unitOf(layer) === 'cm' ? ' cm' : ''}`, css: k.a == null ? `rgb(${k.rgb.join(',')})` : `rgba(${k.rgb.join(',')},${k.a})` }));
 
 /* ── page ────────────────────────────────────────────────────────────────── */
 const areaId = (id) => SNOW_AREAS.find((a) => a.id === id)?.id || null;
 export default function TCMFrost() {
-  const active = useSectionActive();
+  const active = useSectionActive(), { dark } = useStormPage();
   /* the area: the one the address asks for (?area=europe), or the one last looked at */
   const asked = areaId(new URLSearchParams(useLocation().search).get('area'));
   const [region, setRegion] = useState(() => { if (asked) return asked; try { return areaId(localStorage.getItem('frost_area')) || 'uk'; } catch { return 'uk'; } });
@@ -115,7 +109,7 @@ export default function TCMFrost() {
   const runKey = keyOfRun(run);
   const days = useMemo(() => runDays(run, !onLatest), [runKey, onLatest]); // eslint-disable-line react-hooks/exhaustive-deps
   const peaks = useFrostPeaks(run, days);
-  const [tab, setTab] = useState('map');
+  const [tab, setTab] = useState('about');                  // which section is open below the map
   const [wanted, setLayer] = useState('risk');
   const layer = !run || inRun(run, wanted) ? wanted : 'risk';     // an earlier run has fewer maps
   const [style, setStyle] = useMapStyle();
@@ -133,7 +127,8 @@ export default function TCMFrost() {
   const day = days.find((d) => d.date === date) || (date && days.length && date > days[days.length - 1].date ? days[days.length - 1] : days[0]) || null;
   /* every time from the first day on show to the last day's end */
   const leads = useMemo(() => days.flatMap((d) => d.leads), [days]);
-  const leadNow = !stepped || !day ? null : day.leads.find((l) => validOf(run, l) === at) ?? day.leads[0];
+  /* (no time picked: the first still to come, on a later day the day's first) */
+  const leadNow = !stepped || !day ? null : day.leads.find((l) => validOf(run, l) === at) ?? day.leads.find((l) => validOf(run, l) >= Date.now()) ?? day.leads[day.leads.length - 1];
   const li = leads.indexOf(leadNow);
   const goLead = useCallback((i) => {
     const to = leads[Math.max(0, Math.min(leads.length - 1, i))];
@@ -148,166 +143,119 @@ export default function TCMFrost() {
     return () => clearTimeout(t);
   }, [playing, stepped, active, li, leads.length, goLead]);
 
-  /* the highest value anywhere of each layer, for the day or the time on show */
-  const [tops, setTops] = useState({});
+  /* the highest value anywhere of each layer, for the day or the time on show, and the level that names it (riskOver) */
+  const [tops, setTops] = useState({}), [named, setNamed] = useState(null);
   useEffect(() => {
     if (!run || !day) return undefined;
     let alive = true;
-    setTops({});
-    MAIN.filter((k) => inRun(run, k)).forEach((k) => frostField(run, k, leadNow == null ? { day } : { lead: leadNow })
-      .then((f) => { const { v } = highestIn(f); if (alive) setTops((t) => ({ ...t, [k]: v })); }).catch(() => {}));
+    const of = leadNow == null ? { day } : { lead: leadNow };
+    setTops({}); setNamed(null);
+    MAIN.filter((k) => inRun(run, k)).forEach((k) => frostField(run, k, of).then((f) => { const { v } = highestIn(f); if (alive) setTops((t) => ({ ...t, [k]: v })); }).catch(() => {}));
+    Promise.all([frostField(run, 'risk', of), loadTerrain(run.region).catch(() => null)]).then(([f, t]) => { if (alive) setNamed(riskOver(f, t)); }).catch(() => {});
     return () => { alive = false; };
   }, [runKey, day?.date, leadNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pk = day && peaks[day.date], lv = pk && snowRiskLevel(pk.risk);
-  const cards = days.map((d) => {
-    const p = peaks[d.date], l = p && snowRiskLevel(p.risk);
-    return { key: d.date, label: dayLabel(d.date), short: dayShort(d.date), word: wordOf(p?.risk), colour: l?.colour || '#cbd5e1', ink: INK[p?.risk || 0], on: d.date === day?.date };
-  });
+  const lv = named && snowRiskLevel(named.risk), L0 = LAYERS[layer], line = outlookLine(days, peaks), whole = leadNow == null;
+  const dayTabs = days.map((d) => { const p = peaks[d.date], l = p && snowRiskLevel(p.risk); return { key: d.date, label: dayShort(d.date), word: p ? l?.name || '' : '…', colour: l?.colour || 'var(--sf-track)', on: d.date === day?.date }; });
   const pickDay = (d) => { setDate(d.key); setAt(null); setPlaying(false); };
-  const layerItems = MAIN.filter((k) => !run || inRun(run, k)).map((k) => {
-    const l = LAYERS[k];
-    /* the run's total is never less than one day of it: the two are stored a rounding apart */
-    const v = k === 'total' && tops.day > tops.total ? tops.day : tops[k], cmLayer = !!l.unit;
-    return { key: k, label: l.label, icon: ICONS[k], value: v == null ? '…' : l.short(v), share: v == null ? 0 : cmLayer ? Math.sqrt(v / l.top) : v / l.top,
-      colour: k === 'risk' ? snowRiskLevel(v)?.colour || NONE : '#4dabf7' };
-  });
-  const nextRun = nextRunAt(runs);
-  const L0 = LAYERS[layer], line = outlookLine(days, peaks), cm = pk?.cm;
-  const groups = GROUPS.map(([name, keys]) => [name, keys.filter((k) => run && inRun(run, k))]).filter(([, keys]) => keys.length), needs = INGREDIENTS.filter(([k]) => run && inRun(run, k));
+  const step = (d) => { setPlaying(false); if (whole) { const to = days[days.indexOf(day) + d]; if (to) pickDay({ key: to.date }); } else goLead(li + d); };
+  /* the run's total is never less than one day of it: the two are stored a rounding apart */
+  const top = (k) => (k === 'total' && tops.day > tops.total ? tops.day : tops[k]);
+  const has = (k) => !run || inRun(run, k), item = (k) => ({ key: k, label: LAYERS[k].label }), needs = INGREDIENTS.filter(([k]) => run && inRun(run, k));
+  const listed = new Set([...MAIN, ...(needs.length > 3 ? needs.map(([k]) => k) : [])]);
+  const layerGroups = [
+    { name: whole ? 'Highest · whole day' : 'Highest · this time', items: MAIN.filter(has).map((k) => {
+      const v = top(k), rgb = v == null ? null : colourOf(k, v, !dark);
+      return k === 'risk' ? { ...item(k), value: wordOf(named?.risk), colour: lv?.colour || null } : { ...item(k), value: v == null ? '…' : LAYERS[k].short(v).replace(/^none$/, 'None'), colour: rgb && `rgb(${rgb.join(',')})` };
+    }) },
+    { name: 'What snow needs', items: needs.length > 3 ? needs.map(([key, label]) => ({ key, label })) : [] },
+    ...GROUPS.map(([name, keys]) => ({ name, fold: true, items: keys.filter((k) => run && inRun(run, k) && !listed.has(k)).map(item) })),
+  ];
+  const time = whole || !day ? null : hourText(run, leadNow, day), nextRun = nextRunAt(runs), vars = `fr-vars${dark ? '' : ' fr-light'}`;
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text, fontFamily: 'inherit' }}>
-      <HeaderBar icon={Snowflake} title="MWUK FROST" status={run ? 'PUBLISHED' : runs ? 'NO RUN' : 'LOADING'} good={!!run} sub="MYWEATHERUK · SNOW MODEL">
-        <RunButton runs={(runs || []).map((r) => ({ id: r.tag, at: Date.parse(r.run) }))} value={!run || onLatest ? null : run.tag} onPick={pickRun} />
-        <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs" aria-label="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
-        <AreaSwitch areas={SNOW_AREAS} area={region} onPick={pickArea} />
-      </HeaderBar>
+    <Frame>
+      <div className="sf-screen">
+        <Bar outlook="snow" europe={europe}>
+          <Areas areas={SNOW_AREAS} area={region} onPick={pickArea} />
+          <Sep />
+          <RunField runs={(runs || []).map((r) => ({ id: r.tag, at: Date.parse(r.run) }))} value={!run || onLatest ? null : run.tag} onPick={pickRun} />
+          <Field label="Layer" value={L0.label} kind="is-layer" list>{(close) => <Layers groups={layerGroups} current={layer} onPick={(k) => { setLayer(k); close(); }} />}</Field>
+        </Bar>
 
-      {cards.length > 0 && <DayTabs days={cards} onPick={pickDay} />}
-      <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
-        {run && !onLatest && <PastRun at={Date.parse(run.run)} onLatest={() => pickRun(null)} />}
-        <HeadlineCard icon={Snowflake} colour={lv ? INK[lv.level] : NONE} eyebrow={`${area.name.toUpperCase()} · MWUK FROST · ${day ? dayLabel(day.date).toUpperCase() : '—'}`}
-          title={!pk ? (error && !run ? 'MWUK FROST could not be loaded' : 'Reading the run…') : lv ? `${lv.name} snow risk${pk.high ? ' on high ground' : ''}` : pk.spot ? 'No wider snow risk' : 'No snow risk'}
-          text={run ? <><b>{runLine(run.run, onLatest)}</b> · {`${run.members} forecasts from ${settles(run) ? 'eleven models and ensembles' : 'eight models and their ensembles'}, blended at ${europe ? 5 : 2} km`}{line && <><br />{line}</>}</> : error || 'Waiting for the first published run.'}
-          chip={wordOf(pk?.risk)} value={cm == null ? '—' : cm < 0.1 ? '0' : cm < 2 ? cm.toFixed(1) : Math.round(cm)} unit={cm == null ? '' : ' cm'} valueLabel="MOST SNOW ANYWHERE · DAY" />
+        <div className="sf-side">
+          <Title colour={!run ? null : layer === 'risk' ? lv?.colour || NONE : null} when={!day ? null : whole ? `${dayLong(day.date)} · whole day` : `${dayLabel(day.date)} ${time}`}
+            head={!run ? (error ? 'MWUK FROST could not be loaded' : runs ? 'No published MWUK FROST run yet' : 'Loading the latest run…') : layer !== 'risk' ? L0.label
+              : !named ? 'Reading the run…' : lv ? `${lv.name} snow risk${named.high ? ' on high ground' : ''}` : named.spot ? 'No wider snow risk' : 'No snow risk'}>
+            {!run ? (runs || error) && <Say>{error || 'The model runs every six hours.'}</Say> : (
+              <>
+                <Say>{sentence(whole ? L0.dayWords : L0.what)}</Say>
+                {layer === 'risk' && whole && tops.day >= 0.2 && <Say><b>{LAYERS.day.short(tops.day)}</b> <span>the most snow anywhere</span></Say>}
+                {layer !== 'risk' && top(layer) != null && !L0.low && !L0.nearest && <Say><b>{L0.unit && L0.unit !== 'cm' ? `${L0.short(top(layer))} ${L0.unit}` : L0.short(top(layer))}</b> <span>the highest value anywhere</span></Say>}
+                {layer === 'risk' && line && <Say>{line}</Say>}
+                {whole && day?.part && <Say>Only part of this day is in this run.</Say>}
+                {!onLatest && <Past at={Date.parse(run.run)} onLatest={() => pickRun(null)} />}
+              </>
+            )}
+          </Title>
+          <Layers groups={layerGroups} current={layer} onPick={setLayer} />
+        </div>
 
-        <Columns
-          left={(
+        <div className="sf-stage">
+          <FrostMap area={area} run={run} layer={layer} style={style} dark={dark} lead={leadNow} day={whole ? day : null} pick={pick} onPick={setPick} onHover={setHover} />
+          {!run && <div className="sf-empty"><div>{runs || error ? <Database /> : <Loader2 className="animate-spin" />}<b>{error ? 'MWUK FROST could not be loaded' : runs ? 'No published MWUK FROST run yet' : 'Loading the latest run…'}</b></div></div>}
+          {hover ? <div className="sf-under">{`${valueText(layer, hover.v)}${hover.z > 0 && layer !== 'height' ? ` · about ${Math.round(hover.z / 10) * 10} m up` : ''}`}</div>
+            : run && !pick && <div className="sf-under">Click the map for a spot’s ten days</div>}
+          {pick && <Spot title={pickTitle(pick)} sub={pickSub(pick)} onClose={() => setPick(null)} className={vars}><PointBody pick={pick} point={point} europe={europe} /></Spot>}
+        </div>
+
+        <div className="sf-keys">
+          <Key name={L0.label} items={keyItems(layer, !dark)} unit={unitOf(layer) === 'cm' ? null : unitOf(layer)} />
+          {!L0.smooth && <StyleSeg value={style} onPick={setStyle} />}
+        </div>
+
+        <div className="sf-dock">
+          <div className="sf-dayrow">
+            <Days days={dayTabs} onPick={pickDay} />
+            {run && <Seg label="What the map shows" items={[{ id: 'day', name: 'Whole day' }, { id: 'time', name: 'Every 3 hours', note: 'Every 3 hours for five days, then every 6 hours' }]} value={whole ? 'day' : 'time'} onPick={(v) => { setStepped(v === 'time'); setPlaying(false); setAt(null); }} />}
+          </div>
+          {run && day && (
+            <div className="sf-timerow">
+              <Steps playing={playing} setPlaying={(f) => { if (whole) setStepped(true); setPlaying(f); }} onPrev={() => step(-1)} onNext={() => step(1)} back={whole ? 'Previous day' : 'Previous time'} on={whole ? 'Next day' : 'Next time'} />
+              <Track count={leads.length} index={whole ? leads.indexOf(day.leads[0]) : li} span={whole ? [leads.indexOf(day.leads[0]), leads.indexOf(day.leads[day.leads.length - 1])] : null} words={whole ? dayLong(day.date) : `${dayLabel(day.date)} ${time}`}
+                onIndex={(i) => { setPlaying(false); setStepped(true); goLead(i); }} ticks={days.map((d) => ({ i: leads.indexOf(d.leads[0]), text: dayShort(d.date).split(' ')[0], strong: true }))} />
+              <Now main={whole ? 'Whole day' : time} small={dayLabel(day.date)} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <More tabs={[['about', 'About this map'], ['places', 'Snow by place'], ['overview', 'Sources & method'], ['status', 'Run status']]} tab={tab} setTab={setTab}>
+        <div className={vars}>
+          {tab === 'about' && (
             <>
-              <div className="nova-long-days" style={{ ...card, padding: 12 }}>
-                <SectionTitle icon={Clock} text="Forecast days" />
-                <DayList days={cards} onPick={pickDay} />
-              </div>
-              <div style={{ ...card, padding: 12 }}>
-                <SectionTitle icon={Snowflake} text={leadNow == null ? 'Snow · whole day' : 'Snow · this time'} />
-                <LayerList items={layerItems} current={layer} onPick={(k) => { setLayer(k); setTab('map'); }} valueWidth={60} barWidth={28} />
-                <div style={{ fontSize: '0.68rem', color: T.mid, lineHeight: 1.5, padding: '8px 4px 0' }}>{europe ? 'The highest anywhere in Europe, often on the mountains.' : 'The highest anywhere in the UK and Ireland, often on the mountains.'}</div>
-              </div>
+              <h2>{L0.label}</h2>
+              <p>{L0.about}</p>
+              {run && <p>{europe ? 'The values beside the layers are the highest anywhere in Europe, often on the mountains.' : 'The values beside the layers are the highest anywhere in the UK and Ireland, often on the mountains.'}</p>}
+              {run && <p>{settles(run) ? 'The chances were compared with airport reports on three days of this winter and came true about as often as they said. What each risk level means is under Sources & method.'
+                : <>The amounts are <b>fresh snow falling</b>, not the depth lying. The chances are the share of the forecasts blended, <b>not yet checked</b> against snow that fell. What each risk level means is under Sources & method.</>}</p>}
             </>
           )}
-          right={(
+          {run && tab === 'places' && <><h2>Snow by place, day by day</h2><PlacesList rows={places} onPick={(p) => { setPick(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }} /></>}
+          {run && tab === 'overview' && <><h2>How this run was made</h2><p>{`${run.members} forecasts from ${settles(run) ? 'eleven models and ensembles' : 'eight models and their ensembles'}, blended at ${europe ? 5 : 2} km`}</p><HowBody run={run} /><h3>What went into this run</h3><SourcesList run={run} /></>}
+          {run && tab === 'status' && (
             <>
-              <TabRow tab={tab} setTab={setTab} tabs={[['map', 'Map', MapIcon], ['places', 'Snow by place', MapPin], ['overview', 'Sources & method', Database], ['status', 'Run status', Activity]]} />
-
-              {!run && (
-                <div style={{ ...card, padding: 28, textAlign: 'center', color: T.mid }}>
-                  {runs || error ? <Database style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} /> : <Loader2 className="animate-spin" style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} />}
-                  <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{error ? 'MWUK FROST could not be loaded' : runs ? 'No published MWUK FROST run yet' : 'Loading the latest run…'}</div>
-                  <div style={{ fontSize: '0.78rem', marginTop: 4 }}>{error || 'The model runs every six hours.'}</div>
-                </div>
-              )}
-
-              {run && tab === 'map' && (
-                <>
-                  <div style={{ ...card, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <Layers style={{ width: 15, height: 15, color: T.mid }} />
-                      <select value={layer} onChange={(e) => setLayer(e.target.value)} aria-label="Map layer"
-                        style={{ ...pill('#fff', T.text), padding: '7px 10px', cursor: 'pointer', fontFamily: 'inherit' }}>
-                        {groups.map(([name, keys]) => <optgroup key={name} label={name}>{keys.map((k) => <option key={k} value={k}>{LAYERS[k].label}</option>)}</optgroup>)}
-                      </select>
-                      <StylePick value={style} onPick={setStyle} />
-                      <span style={{ fontSize: '0.72rem', color: T.mid }}>Click the map for a spot’s ten days</span>
-                    </div>
-                    {needs.length > 3 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.72rem', color: T.mid }}>
-                        <span style={{ fontWeight: 800, color: T.text }}>What snow needs</span>
-                        {needs.map(([k, name]) => (
-                          <button key={k} type="button" onClick={() => setLayer(k)} aria-pressed={layer === k}
-                            style={{ ...pill(layer === k ? '#fff7ed' : '#fff', layer === k ? '#c2410c' : T.mid), borderColor: layer === k ? '#fdba74' : T.border, cursor: 'pointer', fontFamily: 'inherit' }}>{name}</button>
-                        ))}
-                      </div>
-                    )}
-                    <KeyRow name={L0.label} items={keyItems(layer)} unit={unitOf(layer) === 'cm' ? null : unitOf(layer)} />
-                  </div>
-                  <div style={{ ...card, padding: 8, position: 'relative' }}>
-                    <FrostMap area={area} run={run} layer={layer} style={style} lead={leadNow} day={leadNow == null ? day : null} pick={pick} onPick={setPick} onHover={setHover} />
-                    {hover && <UnderMouse>{`${valueText(layer, hover.v)}${hover.z > 0 && layer !== 'height' ? ` · about ${Math.round(hover.z / 10) * 10} m up` : ''} · ${hover.lat.toFixed(2)}, ${hover.lon.toFixed(2)}`}</UnderMouse>}
-                    {pick && (
-                      <section className="fr-vars fr-light fr-spot" aria-label={pickTitle(pick)}>
-                        <header>
-                          <div><h2>{pickTitle(pick)}</h2><p>{pickSub(pick)}</p></div>
-                          <button type="button" className="fr-icon" onClick={() => setPick(null)} aria-label="Close"><X size={15} /></button>
-                        </header>
-                        <div><PointBody pick={pick} point={point} europe={europe} /></div>
-                      </section>
-                    )}
-                  </div>
-                  {day && (
-                    <WholeDayBar title={leadNow == null ? `${dayLong(day.date)} · whole day` : `${dayLabel(day.date)} ${hourText(run, leadNow, day)}`}
-                      checked={stepped} onChange={(v) => { setStepped(v); setPlaying(false); setAt(null); }} label="3-hourly view"
-                      notes={<span style={{ ...pill(T.soft, T.mid) }}>{leadNow == null ? L0.dayWords : L0.what}{leadNow == null && day.part ? ' (part day in this run)' : ''}</span>} />
-                  )}
-                  {leadNow != null && (
-                    <TimeBar title={`${dayLabel(day.date)} ${hourText(run, leadNow, day)}`} count={leads.length} index={li} onIndex={(i) => { setPlaying(false); goLead(i); }}
-                      playing={playing} setPlaying={setPlaying} onPrev={() => { setPlaying(false); goLead(li - 1); }} onNext={() => { setPlaying(false); goLead(li + 1); }}
-                      badges={(
-                        <>
-                          <span style={{ ...pill(T.soft, T.mid), fontFamily: MONO }}>valid · T+{leadNow}</span>
-                          <span style={{ ...pill(onLatest ? '#dcfce7' : '#eef2ff', onLatest ? '#15803d' : '#4338ca'), marginLeft: 'auto' }}>{runLine(run.run, onLatest)}</span>
-                        </>
-                      )}
-                      ends={[`${dateShort(validOf(run, leads[0]))} ${clock(validOf(run, leads[0]))}`, 'every 3 h for five days, then every 6 h', `${dateShort(validOf(run, leads[leads.length - 1]))} ${clock(validOf(run, leads[leads.length - 1]))}`]} />
-                  )}
-                  <div style={{ ...card, padding: 12, fontSize: '0.72rem', color: T.mid, lineHeight: 1.6, display: 'flex', gap: 8 }}>
-                    <Info style={{ width: 15, height: 15, flexShrink: 0, color: T.sky }} />
-                    <span><b>{L0.label}</b> {L0.about}<br />{settles(run)
-                      ? 'The chances were compared with airport reports on three days of this winter and came true about as often as they said. What each risk level means is under Sources & method.'
-                      : <>The amounts are <b>fresh snow falling</b>, not the depth lying. The chances are the share of the forecasts blended, <b>not yet checked</b> against snow that fell. What each risk level means is under Sources & method.</>}</span>
-                  </div>
-                </>
-              )}
-
-              {run && tab === 'places' && (
-                <div className="fr-vars fr-light" style={{ ...card, padding: 16 }}>
-                  <h3 style={{ margin: '0 0 10px', fontWeight: 800 }}>Snow by place, day by day</h3>
-                  <PlacesList rows={places} onPick={(p) => { setPick(p); setTab('map'); }} />
-                </div>
-              )}
-
-              {run && tab === 'overview' && (
-                <div className="fr-vars fr-light fr-how" style={{ ...card, padding: 16 }}>
-                  <HowBody run={run} />
-                  <h3>What went into this run</h3>
-                  <SourcesList run={run} />
-                </div>
-              )}
-
-              {run && tab === 'status' && (
-                <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
-                  <h3 style={{ margin: '0 0 6px', color: T.text, fontWeight: 800 }}>Run status</h3>
-                  <div style={{ color: T.text, fontSize: '0.9rem', fontWeight: 800 }}>{runLine(run.run, onLatest)}</div>
-                  <div>Finished at {runWhen(run.created)} · {run.members} forecasts · {run.leads.length} times, to ten days ahead · {String(run.engine || '').replace(/^(tcm|mwuk)-frost-/, 'MWUK FROST ')}</div>
-                  {(run.sources || []).some((s) => s.problems) && <div>With gaps: {run.sources.filter((s) => s.problems).map((s) => s.label).join(', ')}</div>}
-                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}`, fontSize: '0.72rem', color: T.faint }}>
-                    {nextRun > Date.now() ? `Next run due about ${runWhen(nextRun)}, UK time` : 'The next run is being made'}
-                  </div>
-                </div>
-              )}
+              <h2>{runLine(run.run, onLatest)}</h2>
+              <p>Finished at {runWhen(run.created)} · {run.members} forecasts · {run.leads.length} times, to ten days ahead · {String(run.engine || '').replace(/^(tcm|mwuk)-frost-/, 'MWUK FROST ')}</p>
+              {(run.sources || []).some((s) => s.problems) && <p>With gaps: {run.sources.filter((s) => s.problems).map((s) => s.label).join(', ')}</p>}
+              <p>{nextRun > Date.now() ? `Next run due about ${runWhen(nextRun)}, UK time` : 'The next run is being made'} <button type="button" className="sf-link" onClick={reload}>Check for new runs</button></p>
             </>
-          )} />
-      </div>
-    </div>
+          )}
+          {!run && tab !== 'about' && <p>{error || (runs ? 'No published MWUK FROST run yet' : 'Loading the latest run…')}</p>}
+        </div>
+      </More>
+    </Frame>
   );
 }
+/* "the risk over the whole day" on a line of its own */
+const sentence = (s) => `${s[0].toUpperCase()}${s.slice(1)}.`;

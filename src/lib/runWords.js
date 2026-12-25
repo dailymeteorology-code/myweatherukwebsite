@@ -6,6 +6,9 @@
 const TZ = 'Europe/London';
 const ukDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
 
+/** "Latest run: 15:00 today", or which earlier run is on show. */
+export const runLine = (at, latest) => `${latest ? 'Latest run' : 'Earlier run'}: ${runWhen(at)}`;
+
 export function runWhen(at, now = Date.now()) {
   const ms = at instanceof Date ? at.getTime() : typeof at === 'number' ? at : Date.parse(at);
   if (!Number.isFinite(ms)) return '';

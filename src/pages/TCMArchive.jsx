@@ -13,7 +13,7 @@ import { useTheme } from '@/components/ThemeContext';
 import VfPage, { Stat } from '@/components/verification/VfPage';
 import VfMap from '@/components/verification/VfMap';
 import { archived, archiveJson, fetchField, valueAt, levelNo, levelColour, fetchStrikes, london, hhmm, dayShort, dayLong } from '@/components/verification/novaMaps';
-import { useMapStyle } from '@/components/tcm/novaShell';
+import { useMapStyle } from '@/components/tcm/mapStyle';
 import { GROUPS, keyItems, layerOf, valueText } from '@/lib/stormLayers';
 import { STYLES, ready } from '@/lib/outlookPaint';
 import { AREAS, areaOf } from '@/lib/stormArea';

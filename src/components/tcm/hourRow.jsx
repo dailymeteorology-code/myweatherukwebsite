@@ -7,7 +7,9 @@
    hours after them.
 
    HourRow({ frames, index, whole, onTime, onDay }): frames in order, each { valid, level, stats }; index: the one on show; whole: the
-   date of the day that is on show instead ('2026-12-25'), or null. */
+   date of the day that is on show instead ('2026-12-25'), or null. Without onDay the days are named at their midnights alone, for a page
+   that has them as tabs of its own. span: [first, last] of the times that are put together, and onSpan(first, last): then a drag along
+   the row picks them. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RISKS } from '@/lib/stormRisk';
 import './hour-row.css';
@@ -48,8 +50,8 @@ function useWidth(ref) {
   return w;
 }
 
-export function HourRow({ frames, index, whole = null, onTime, onDay }) {
-  const el = useRef(null), held = useRef(null), [over, setOver] = useState(null), width = useWidth(el);
+export function HourRow({ frames, index, whole = null, onTime, onDay = null, span = null, onSpan = null }) {
+  const el = useRef(null), held = useRef(null), [over, setOver] = useState(null), [pull, setPull] = useState(null), width = useWidth(el);
   const times = useMemo(() => timesOf(frames), [frames]), n = times.length;
   const ticks = useMemo(() => labelled(times, width), [times, width]);
   const days = useMemo(() => {
@@ -60,20 +62,24 @@ export function HourRow({ frames, index, whole = null, onTime, onDay }) {
   if (!n) return null;
   const at = (x) => { const r = el.current.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor(((x - r.left) / r.width) * n))); };
   const words = (i) => { const l = times[i].level; return l >= 1 ? `${RISKS[l - 1].word} risk` : 'No risk'; };
-  const i = Math.max(0, Math.min(n - 1, index)), told = over ?? (whole ? null : i);
+  const i = Math.max(0, Math.min(n - 1, index)), told = over ?? (whole || !onDay ? null : i);
+  /* pull: where a drag for a span began and is now; it counts once it is let go */
+  const some = whole || span, now = pull ? [Math.min(...pull), Math.max(...pull)] : span, inside = (k) => (now ? k >= now[0] && k <= now[1] : whole === times[k].day);
+  const press = (k) => (onSpan ? setPull([k, k]) : onTime(k)), drag = (k) => { if (onSpan) setPull((p) => p && [p[0], k]); else if (k !== i) onTime(k); };
+  const letGo = () => { held.current = null; if (pull) { onSpan(...now); setPull(null); } };
   return (
     <div className="hr">
-      <div ref={el} className={`hr-row${whole ? ' is-day' : ''}`} role="slider" tabIndex={0} aria-label="Forecast time" aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={i}
+      <div ref={el} className={`hr-row${some ? ' is-day' : ''}`} role="slider" tabIndex={0} aria-label="Forecast time" aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={i}
         aria-valuetext={`${NAMES[0].format(times[i].t)}, ${times[i].clock}: ${words(i)}`}
-        onPointerDown={(e) => { if (e.button) return; held.current = e.pointerId; try { el.current.setPointerCapture(e.pointerId); } catch { /* fine */ } onTime(at(e.clientX)); }}
-        onPointerMove={(e) => { const k = at(e.clientX); setOver(k); if (held.current === e.pointerId && k !== i) onTime(k); }}
-        onPointerUp={() => { held.current = null; }} onPointerCancel={() => { held.current = null; setOver(null); }} onPointerLeave={() => setOver(null)}
+        onPointerDown={(e) => { if (e.button) return; held.current = e.pointerId; try { el.current.setPointerCapture(e.pointerId); } catch { /* fine */ } press(at(e.clientX)); }}
+        onPointerMove={(e) => { const k = at(e.clientX); if (k !== over) { setOver(k); if (held.current === e.pointerId) drag(k); } }}
+        onPointerUp={letGo} onPointerCancel={() => { held.current = null; setOver(null); setPull(null); }} onPointerLeave={() => setOver(null)}
         onKeyDown={(e) => {
           const k = { ArrowLeft: i - 1, ArrowDown: i - 1, ArrowRight: i + 1, ArrowUp: i + 1, Home: 0, End: n - 1 }[e.key];
-          if (k != null) { e.preventDefault(); onTime(Math.max(0, Math.min(n - 1, k))); }
+          if (k != null && !onSpan) { e.preventDefault(); onTime(Math.max(0, Math.min(n - 1, k))); }
         }}>
         {times.map((x, k) => (
-          <span key={x.t} className={`hr-time${k === i && !whole ? ' is-on' : ''}${whole === x.day ? ' is-in' : ''}${k && x.day !== times[k - 1].day ? ' is-new' : ''}`}>
+          <span key={x.t} className={`hr-time${k === i && !some ? ' is-on' : ''}${inside(k) ? ' is-in' : ''}${k && x.day !== times[k - 1].day ? ' is-new' : ''}`}>
             <i style={x.level >= 1 ? { height: `${22 + x.level * 13}%`, background: RISKS[x.level - 1].colour } : undefined} />
           </span>
         ))}
@@ -81,13 +87,15 @@ export function HourRow({ frames, index, whole = null, onTime, onDay }) {
           <span className="hr-tip" style={{ left: `clamp(46px, ${((told + 0.5) / n) * 100}%, calc(100% - 46px))` }}><b>{times[told].clock}</b><span>{words(told)}</span></span>
         )}
       </div>
-      <div className="hr-ticks" aria-hidden="true">{ticks.map((k) => <span key={k} className={k === i && !whole ? 'is-on' : ''} style={{ left: `${((k + 0.5) / n) * 100}%` }}>{times[k].clock.slice(0, 2)}</span>)}</div>
-      <div className="hr-days">
+      <div className="hr-ticks" aria-hidden="true">
+        {ticks.map((k) => { const day = !onDay && times[k].hour === 0; return <span key={k} className={k === i && !some ? 'is-on' : day ? 'is-day' : ''} style={{ left: `${((k + 0.5) / n) * 100}%` }}>{day ? NAMES[2].format(times[k].t) : times[k].clock.slice(0, 2)}</span>; })}
+      </div>
+      {onDay && <div className="hr-days">
         {days.map((d) => {
           const room = (width * d.n) / n, name = NAMES[room > 175 ? 0 : room > 84 ? 1 : 2].format(d.t);
           return <button key={d.key} type="button" aria-pressed={whole === d.key} className={whole === d.key ? 'is-on' : ''} style={{ flex: `${d.n} 1 0` }} title="Show the whole day" onClick={() => onDay(d.key)}>{room > 30 ? name : ''}</button>;
         })}
-      </div>
+      </div>}
     </div>
   );
 }

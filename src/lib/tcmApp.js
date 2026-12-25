@@ -32,12 +32,17 @@ export async function listV3(region = 'uk') {
 }
 /* its map is latitude and longitude as they are: metres of a degree, so that it is drawn as any other grid */
 const DEGREE = 111195, PLAIN = { ...AREAS.uk, project: (lat, lon) => [lon * DEGREE, lat * DEGREE], rim: 60e3 };
-/** The newest V3 run, or an earlier one by its key: { run, builtAt, runStartMs, days, summary, grid, field(day, hazard): its
-    scores (0-100), row 0 = south, at(lat, lon, day, hazard) } */
+/** The newest V3 run, or an earlier one by its key (v3Of). */
 export async function loadV3(key = null) {
   const rows = await base44.entities.RiskGridCache.filter({ cache_key: key || 'tcm_uk_latest' }, '-generated_at', 1);
   const g = rows?.[0]?.grid_data;
   if (!g?.grid?.length) throw new Error(key ? 'This run is no longer kept' : 'No TCM V3 run has been published yet');
+  return v3Of(g);
+}
+/** A V3 run as it is stored, as maps: { run, builtAt, models (what it was made from), runStartMs, days, summary, grid, field(day, hazard): its scores (0-100), row 0 =
+    south, at(lat, lon, day, hazard), scoreOf(day, hazard): the day's score, nameOf(day, hazard): its level (0-6), near(lat, lon): the model's
+    point there } */
+export function v3Of(g) {
   const step = g.gridStep || 0.5;
   const lats = g.grid.map((p) => p.lat), lons = g.grid.map((p) => p.lon);
   const lat0 = Math.min(...lats), lon0 = Math.min(...lons);
@@ -55,19 +60,18 @@ export async function loadV3(key = null) {
     fields.set(id, out);
     return out;
   };
-  /* a day's name: the highest level that more than one of the model's points has (they are some 40 km apart, and one alone is too
-     small to be drawn) */
-  const nameOf = (d) => {
-    const n = new Array(RISKS.length + 1).fill(0);
-    for (const v of field(d, 'thunderstorm')) for (let k = levelNo(V3_LOOK.place(v)); k > 0; k -= 1) n[k] += 1;
-    return n.reduce((top, c, k) => (k > 0 && c > 1 ? k : top), 0);
-  };
+  /* a day's score: the highest that more than one of the model's points has (they are some 40 km apart, and one alone is too small to
+     be drawn); its name is that score's level */
+  const scoreOf = (d, hazard = 'thunderstorm') => { let a = 0, b = 0; for (const v of field(d, hazard)) if (v > a) { b = a; a = v; } else if (v > b) b = v; return b; };
+  const nameOf = (d, hazard) => levelNo(V3_LOOK.place(scoreOf(d, hazard)));
+  /* the model's point nearest a place, if there is one within its spacing */
+  const near = (lat, lon) => index.get(Math.round((lat - lat0) / step) * nx + Math.round((lon - lon0) / step)) || null;
   const days = Array.from({ length: nDays }, (_, d) => {
     const t = new Date(runStartMs); t.setUTCHours(0, 0, 0, 0); t.setUTCDate(t.getUTCDate() + d);
     return { i: d, date: t.toISOString().slice(0, 10), ms: t.getTime(), level: nameOf(d) };
   });
   const grid = { crs: 'lonlat', area: PLAIN, x0: (lon0 - step / 2) * DEGREE, y0: (lat0 - step / 2) * DEGREE, dx_m: step * DEGREE, nx, ny };
-  return { run: g.run, builtAt: g.builtAt, runStartMs, days, summary: g.summary || [], grid, field, at: (lat, lon, day, hazard) => novaAt(field(day, hazard), grid, lat, lon) };
+  return { run: g.run, builtAt: g.builtAt, models: g.models || [], runStartMs, days, summary: g.summary || [], grid, field, scoreOf, nameOf, near, at: (lat, lon, day, hazard) => novaAt(field(day, hazard), grid, lat, lon) };
 }
 
 /* ── TCM NOVA ─────────────────────────────────────────────────────────────────────────────────── */

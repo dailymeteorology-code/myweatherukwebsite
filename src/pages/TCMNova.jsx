@@ -1,9 +1,8 @@
 /* ════════════════════════════════════════════════════════════════════════════
    TCM NOVA — the thunderstorm model page.
    ────────────────────────────────────────────────────────────────────────────
-   Laid out like the TCM V3 page (header bar, hero risk banner, days + hazards
-   on the left, tabbed map panel on the right) but every number comes from the
-   NOVA runs served by server/tcmNova.js — nothing from Open-Meteo.
+   Every number comes from the NOVA runs served by server/tcmNova.js, nothing
+   from Open-Meteo.
 
    Three products, never mixed:
      TCM Main Run    2 km, 03/09/15/21 UK time, AWS multi-model blend, for the UK and Ireland
@@ -11,7 +10,8 @@
                      map goes from the Sahel to the Arctic, and is looked at as Europe or as North Africa (lib/novaAreas.js)
                      and of both, every hour in between, a run for every half hour of the next twelve hours and every hour
                      after them (tools/tcm-nova/nova/hourly.py), which is what the page opens on
-     TCM Hyper-Short 1.5 km, a run for every radar picture, 24 h ahead: radar, lightning, the latest UKV
+     TCM Hyper-Short 1.5 km, a run for every radar picture, 24 h ahead: radar, lightning, the latest UKV; a model of its own in the
+                     page's bar, at /TCMHyper
    Switching product changes the API path the page reads from, not just a label.
    A day opens as its whole-day map; the row under the map (components/tcm/hourRow.jsx) has a bar for every single time.
    The times are VALID times; the run on show is named apart from them
@@ -19,64 +19,49 @@
    Any run there has been can be picked (components/tcm/runList.jsx, lib/novaRuns.js).
    The day or hour on the map, the layer and the run stay as they are when the run or
    the area is changed, where the other one has them.
-   The page itself (header, days, columns, map) is components/tcm/novaShell.jsx,
-   shared with MWUK FROST's view (TCMFrost.jsx).
+   The page itself (the bar, the layers beside the map, the days and hours at its
+   foot, the sections below) is components/tcm/stormFrame.jsx, shared with MWUK
+   FROST's view (TCMFrost.jsx).
    ════════════════════════════════════════════════════════════════════════════ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import L from 'leaflet';
-import { runWhen } from '@/lib/runWords';
+import { runLine, runWhen } from '@/lib/runWords';
 import { SHADES, SPANS, paintStrikes, strikeWords } from '@/lib/stormStrikes';
 import { useStormStrikes, useStrikeLayer } from '@/components/tcm/strikeOverlay';
 import { AREAS, STORM_AREAS, areaOf } from '@/lib/stormArea';
 import { inArea, reachesArea, within } from '@/lib/novaAreas';
 import { paint, ready } from '@/lib/outlookPaint';
 import { GROUPS, keyItems, layerOf, pctText, valueText } from '@/lib/stormLayers';
-import { RISKS, inPct, levelOfRisk, riskMap } from '@/lib/stormRisk';
+import { NAMES_DAY_KM2, RISKS, inPct, levelOfRisk, riskMap } from '@/lib/stormRisk';
 import { showOn } from '@/components/tcm/outlookLayer';
 import { KeyWords } from '@/components/tcm/riskWords';
 import { INGREDIENTS } from '@/components/tcm/europeLayers';
 import {
-  HyperHow, HyperTrack, PlaceBars, PlayButton, barsOf, lookOf, placeWords, tracksNow, useHyperClock, useHyperMap, useHyperPlace, useHyperPlay, useHyperRead, useHyperWords, useStormTracks,
+  HyperHow, HyperTrack, PlaceBars, barsOf, lookOf, placeWords, tracksNow, useHyperClock, useHyperMap, useHyperPlace, useHyperPlay, useHyperRead, useHyperWords, useStormTracks,
 } from '@/components/tcm/hyperView';
 import { momentsOf } from '@/lib/hyperRun';
-import {
-  T, MONO, card, pill, btn, SectionTitle, HeaderBar, runLine, DayTabs, HeadlineCard, Columns, DayList, LayerList, TabRow,
-  Switch, useAreaMap, MAP_BOX, useMapStyle, AreaSwitch, StylePick, KeyRow, UnderMouse,
-} from '@/components/tcm/novaShell';
+import { Act, Areas, Bar, Days, Field, Frame, Key, Layers, More, Now, Past, RunField, Say, Seg, Sep, Spot, Steps, StyleSeg, Title, ZoomStrip, useStormMap, useStormPage } from '@/components/tcm/stormFrame';
+import { useMapStyle } from '@/components/tcm/mapStyle';
 import { HourRow, levelOfTime } from '@/components/tcm/hourRow';
-import { PastRun, RunButton } from '@/components/tcm/runList';
 import { anyTime, isChance, isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
 import { frameNear, heldField, idAt, listRuns, newerRun, novaFetch, olderRuns, openRun, readField, sameRun, timeOf } from '@/lib/novaRuns';
 import { chancesOf, hasField, novaField, readAhead, withRisk } from '@/lib/tcmApp';
 import { laidIn, shownOf, twinOf } from '@/lib/novaAround';
 import { AGAIN, LOST } from '@/lib/reach';
-import {
-  CloudLightning, Zap, CloudRain, Wind, Tornado, Snowflake, AlertTriangle,
-  Layers, Clock, Database, Activity, Map as MapIcon, Info, RefreshCw, TrendingUp,
-  CalendarRange, ChevronLeft, ChevronRight, Download, X, MapPin, Route, Loader2,
-} from 'lucide-react';
+import { Database, Download, Loader2, Route, Zap } from 'lucide-react';
 
+/* what each is called on a saved picture, and how it is made, in a sentence */
 const PRODUCTS = {
-  main: { label: 'TCM Main Run', res: '2 km', blurb: 'A new run every hour · seven models at 2 km, the UKV’s own lightning and the lightning of the last three hours' },
-  europe: { label: 'TCM Main Run', res: '10 km', blurb: 'A new run every hour · five models and four ensembles, with the ground, the season and the usual lightning of every place' },
-  hyper: { label: 'TCM Hyper-Short', res: '1.5 km', blurb: 'A new run every 15 minutes · radar and lightning, handing over to the latest UKV · 24 hours ahead' },
+  main: { label: 'TCM Main Run', made: 'A new run is made every hour, from seven models at 2 km, the UKV’s own lightning and the lightning of the last three hours.' },
+  europe: { label: 'TCM Main Run', made: 'A new run is made every hour at 10 km, from five models and four ensembles, with the ground, the season and the usual lightning of every place.' },
+  hyper: { label: 'TCM Hyper-Short', made: 'A new run is made every 15 minutes at 1.5 km, from the radar and the lightning, handing over to the latest UKV. It goes 24 hours ahead.' },
 };
 
-/* what the page can be switched to: the Main Run for an area, or Hyper-Short; and which product's runs that reads */
-const VIEWS = { ...Object.fromEntries(STORM_AREAS.map((a) => [a.id, a.product])), hyper: 'hyper' };
-
-/* what the left column lists: field, label, icon */
+/* the layers listed first beside the map, with the highest value of each */
 const HAZARDS = [
-  { f: 'risk', label: 'Thunderstorm risk', icon: CloudLightning },
-  { f: 'p_thunder', label: 'Lightning within 25 miles', icon: Zap },
-  { f: 'p_lightning', label: 'Lightning within 6 miles', icon: Zap },
-  { f: 'p_severe', label: 'Any severe weather', icon: AlertTriangle },
-  { f: 'p_hail', label: 'Hail, 2 cm or more', icon: Snowflake },
-  { f: 'p_wind_damaging', label: 'Damaging gusts', icon: Wind },
-  { f: 'p_tornado_env', label: 'Tornado set-up', icon: Tornado },
-  { f: 'p_supercell', label: 'Supercells', icon: Activity },
-  { f: 'p_heavy_rain', label: 'Heavy rain', icon: CloudRain },
+  ['risk', 'Thunderstorm risk'], ['p_thunder', 'Lightning within 25 miles'], ['p_lightning', 'Lightning within 6 miles'], ['p_severe', 'Any severe weather'], ['p_hail', 'Hail, 2 cm or more'],
+  ['p_wind_damaging', 'Damaging gusts'], ['p_tornado_env', 'Tornado set-up'], ['p_supercell', 'Supercells'], ['p_heavy_rain', 'Heavy rain'],
 ];
 
 /* Hyper-Short's own layers, which play smoothly from one time to the next (components/tcm/hyperView.jsx); its other layers show
@@ -93,9 +78,9 @@ const dayName = (iso) => london(iso, { weekday: 'short', day: 'numeric', month: 
 const ukDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
 
 /* ── combining hours ─────────────────────────────────────────────────────── */
-/* the levels as text on white, and what a day is called */
-const INK = ['#0284c7', '#16a34a', '#a16207', '#c2410c', '#dc2626', '#a21caf'], NONE = '#94a3b8';
-const levelWords = (n) => (n >= 1 ? { word: RISKS[n - 1].word, colour: RISKS[n - 1].colour, ink: INK[n - 1], title: `${RISKS[n - 1].word} thunderstorm risk` } : { word: 'No risk', colour: NONE, ink: '#64748b', title: 'No significant thunderstorm risk' });
+/* the levels in words, and what a day is called */
+const NONE = '#94a3b8';
+const levelWords = (n) => (n >= 1 ? { word: RISKS[n - 1].word, colour: RISKS[n - 1].colour, title: `${RISKS[n - 1].word} thunderstorm risk` } : { word: 'No risk', colour: NONE, title: 'No significant thunderstorm risk' });
 const weekday = (iso) => london(iso, { weekday: 'short' });
 /* what is under the mouse, in words. three: on the map of an hour, what turns its chance into that of the three hours round it, by
    which its risk is told */
@@ -336,18 +321,16 @@ function useBeyond(manifest) {
 }
 
 /* ── map ─────────────────────────────────────────────────────────────────── */
-/* as high as leaves the row of times in sight under it */
-const NOVA_MAP = { ...MAP_BOX, height: 'clamp(420px, calc(100vh - 372px), 760px)', minHeight: 420 };
 /* One frame (or one whole day) of one field. While hours are being combined (`combining`) it
    fetches nothing and shows `combined`, the field the page made, once it is ready. */
-function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer, style, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null, beyond = null }) {
+function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer, style, dark, onHover, strikes = null, combining = false, combined = null, busyText = null, leadH = 0, hyper = null, beyond = null }) {
   const overlay = useRef(null), dataRef = useRef(null), hy = useRef(null), pin = useRef(null);
   const drawn = hyper?.drawn && !combining ? hyper.drawn : null;           // which of Hyper-Short's own layers is on show
   hy.current = hyper;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null), [tries, setTries] = useState(0);
   const [got, setGot] = useState(null);                                    // the field read, and which layer it is
-  const [el, map] = useAreaMap((m) => m.on('click', (e) => hy.current?.onPick({ lat: e.latlng.lat, lon: e.latlng.lng })).on('mousemove', (e) => {
+  const [el, map, go] = useStormMap((m) => m.on('click', (e) => hy.current?.onPick({ lat: e.latlng.lat, lon: e.latlng.lng })).on('mousemove', (e) => {
     if (hy.current?.drawn && !dataRef.current) {
       const { lat, lng: lon } = e.latlng, asked = hy.current.read;
       asked(lat, lon).then((q) => { if (hy.current?.read === asked) onHover(q ? { ...q, lat, lon } : null); });
@@ -363,7 +346,7 @@ function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer,
     }
     const i = iy * g.nx + ix;
     onHover({ v: d.data[i], p: d.chances?.[0]?.[i], s: d.chances?.[1]?.[i], lat: e.latlng.lat, lon: e.latlng.lng, when: d.at && d.at[i] !== 255 ? d.times[d.at[i]] : null });
-  }), region, style);
+  }), region, style, dark);
   useStrikeLayer(map, strikes);
   const live = useHyperMap({ mapRef: map, on: !!drawn, run: hyper?.run, moments: hyper?.moments || NO_MOMENTS, layer: drawn || 'rain', style, clock: hyper?.clock, playing: !!hyper?.playing });
   useHyperPlay({ clock: hyper?.clock, moments: hyper?.moments || NO_MOMENTS, playing: !!drawn && !!hyper?.playing, has: live.has });
@@ -407,43 +390,38 @@ function NovaMap({ product, region, manifest, lead, day = null, layerKey, layer,
     const x = got && shownOf(got, style);
     showOn(overlay, map.current, got && ready(x.data, x.grid, got.layer.look, { style, leadH: got.leadH }));
   }, [drawn, combining, combined, got, style, map]);
+  const wrong = drawn && !live.map ? 'This browser cannot draw this map (WebGL is off)' : drawn && live.error ? 'This map could not be loaded' : err === LOST ? LOST : err ? <>Not in this run: {layer.label}</> : null;
   return (
-    <div style={{ position: 'relative' }}>
-      <div ref={el} style={NOVA_MAP} />
-      {(busyText || busy || (drawn && live.busy)) && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fff', T.mid) }}>{busyText || 'Loading field…'}</div>}
-      {drawn && !live.map && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>This browser cannot draw this map (WebGL is off)</div>}
-      {drawn && live.map && live.error && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>This map could not be loaded</div>}
-      {err && <div style={{ position: 'absolute', top: 10, left: 54, zIndex: 700, ...pill('#fef2f2', '#b91c1c') }}>{err === LOST ? LOST : <>Not in this run: {layer.label}</>}</div>}
-    </div>
+    <>
+      <div ref={el} className="sf-map" />
+      <ZoomStrip go={go} />
+      {wrong ? <div className="sf-busy is-bad" role="alert">{wrong}</div> : (busyText || busy || (drawn && live.busy)) && <div className="sf-busy" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{busyText || 'Loading field…'}</div>}
+    </>
   );
 }
-
 /* the key: Hyper-Short's rain has the radar's colours */
 function Legend({ layer, rain, run }) {
   const drawn = useMemo(() => (rain ? lookOf('rain', run) : null), [rain, run]);
-  return <KeyRow name={layer.label} items={drawn ? drawn.key.map((k) => ({ label: k.label, css: `rgb(${k.rgb.join(',')})` })) : keyItems(layer)} unit={drawn?.unit} />;
+  return <Key name={layer.label} items={drawn ? drawn.key.map((k) => ({ label: k.label, css: `rgb(${k.rgb.join(',')})` })) : keyItems(layer)} unit={drawn?.unit} />;
 }
 
 /* ── page ────────────────────────────────────────────────────────────────── */
 /* NOVA is open to everyone (17 Nov 2026, at the user's request): the UK and Ireland, Europe since 22 Dec 2026 and North Africa since
    24 Dec 2026. */
+const areaId = (id) => (STORM_AREAS.some((a) => a.id === id) ? id : null);
+/* the area last looked at (until 24 December 2026 it was kept as the product's name) */
+const lastArea = () => { try { return areaId(localStorage.getItem('nova_product')) || 'uk'; } catch { return 'uk'; } };
 export default function TCMNova({ product }) {
-  /* the view: the one the address asks for (/TCMHyper, or ?area=europe), or the one last looked at */
-  const { search } = useLocation();
-  const area = new URLSearchParams(search).get('area');
-  return <NovaModel asked={product || (VIEWS[area] && AREAS[area] ? area : null)} />;
+  /* Hyper-Short, or the storm maps of the area the address asks for (?area=europe) or of the one last looked at */
+  return <NovaModel isHyper={product === 'hyper'} asked={areaId(new URLSearchParams(useLocation().search).get('area'))} />;
 }
-/* the view last looked at (until 24 December 2026 it was kept as the product's name) */
-const lastView = () => { try { const v = localStorage.getItem('nova_product'); return VIEWS[v] ? v : 'uk'; } catch { return 'uk'; } };
 
-function NovaModel({ asked }) {
-  const [view, setViewState] = useState(() => asked || lastView());
-  const setView = (v) => { setViewState(v); try { localStorage.setItem('nova_product', v); } catch { /* blocked */ } };
-  useEffect(() => { if (asked) setViewState(asked); }, [asked]);
-  const product = VIEWS[view], region = AREAS[view] || AREAS.uk;
-  const lastMain = useRef('uk');                        // the Main Run goes back to the area it was last on
-  if (view !== 'hyper') lastMain.current = view;
-  const isHyper = product === 'hyper', kind = isHyper ? 'hyper' : 'storm';
+function NovaModel({ isHyper, asked }) {
+  const { dark } = useStormPage();
+  const [areaOn, setAreaOn] = useState(() => asked || lastArea());
+  const setArea = (v) => { setAreaOn(v); try { localStorage.setItem('nova_product', v); } catch { /* blocked */ } };
+  useEffect(() => { if (asked) setAreaOn(asked); }, [asked]);
+  const view = isHyper ? 'hyper' : areaOn, region = isHyper ? AREAS.uk : AREAS[areaOn], product = isHyper ? 'hyper' : region.product, kind = isHyper ? 'hyper' : 'storm';
   const { runs, latest, status, read, lost, reload } = useRuns(product);
   /* the run picked, as the time it was made for, so that the other area shows its run of the same time; none: the latest is
      followed. The Main Run's and Hyper-Short's each stay picked while the other is looked at. */
@@ -459,7 +437,7 @@ function NovaModel({ asked }) {
   /* the time on the map (ms), the same from run to run and from area to area; null: the run's first */
   const [at, setAt] = useState(null);
   const [playing, setPlaying] = useState(false);
-  const [tab, setTab] = useState('map');
+  const [tab, setTab] = useState('words');              // which section is open below the map
   /* the layer wanted on the storm maps and on Hyper-Short; a run without it shows its first until one has it again */
   const [wanted, setWanted] = useState(FIRST_LAYER);
   const layerKey = manifest?.fields && !manifest.fields[wanted[kind]] ? FIRST_LAYER[kind] : wanted[kind];
@@ -486,7 +464,7 @@ function NovaModel({ asked }) {
 
   useEffect(() => { setCombine(null); setPick(null); }, [kind]);
   useEffect(() => { setPlaying(false); setHover(null); }, [view]);
-  useEffect(() => { if (product === 'europe') setTab((t) => (t === 'learning' ? 'map' : t)); }, [product]);      // its own learning is not nightly
+  useEffect(() => { if (product === 'europe') setTab((t) => (t === 'learning' ? 'words' : t)); }, [product]);      // its own learning is not nightly
 
   const frames = useMemo(() => (manifest?.frames || []).filter((f) => f.valid).sort((a, b) => a.lead_min - b.lead_min), [manifest]), hourly = isHourly(manifest);
   /* Hyper-Short: one clock for its map, its slider and the words beside it; the frame on show follows it */
@@ -511,8 +489,6 @@ function NovaModel({ asked }) {
     const t = setInterval(() => onward.current(), hourly ? 480 : 900);
     return () => clearInterval(t);
   }, [playing, drawn, hourly]);
-  const next = () => setIdx(idx + 1);
-  const prev = () => setIdx(idx - 1);
   /* another run: the day or the hour on the map stays */
   const pickRun = (id) => {
     if (!isHyper && frame) setAt(Date.parse(frame.valid));
@@ -550,7 +526,7 @@ function NovaModel({ asked }) {
     return [...m.values()];
   }, [frames, manifest]);
   const curDay = frame ? ukDay(frame.valid) : null;
-  const today = days.find((d) => d.key === curDay), dayMax = today?.max || 0, headline = levelWords(today?.level || 0);
+  const today = days.find((d) => d.key === curDay), dayMax = today?.max || 0;
   const dayMeta = frame ? (manifest?.days || []).find((d) => d.lead_min?.includes(frame.lead_min)) : null;
   const dayView = !isHyper && !single && !!dayMeta && dayMeta.fields.includes(layerKey);
   const fieldMax = (f, fr = frame) => {
@@ -567,11 +543,11 @@ function NovaModel({ asked }) {
   const mapTime = win.length ? { from: since(win[0].t, win[0].f), to: win[win.length - 1].t + reach }
     : isHyper ? (words ? { from: words.at - 7.5 * 60e3, to: words.at + 7.5 * 60e3 } : null)
     : dayView ? { day: dayMeta.date } : frame ? { from: since(Date.parse(frame.valid), frame), to: Date.parse(frame.valid) + reach } : null;
-  const strikes = useStormStrikes({ on: showLightning && tab === 'map', span: strikeSpan, map: mapTime, region: region.strikes });
+  const strikes = useStormStrikes({ on: showLightning, span: strikeSpan, map: mapTime, region: region.strikes });
   const strikeText = strikeWords(strikes, strikeSpan);
   const P = PRODUCTS[product];
   /* nothing is said about the risk before a run has been read */
-  const loading = !manifest && (!read || !!old), noRun = lost ? 'TCM NOVA is not answering' : view === 'uk' || isHyper ? `No published ${P.label} run yet` : `The first run for ${region.said || region.name} is on its way`;
+  const loading = !manifest && (!read || !!old), noRun = lost ? 'TCM NOVA is not answering' : view === 'uk' ? 'The first run is on its way' : isHyper ? `No published ${P.label} run yet` : `The first run for ${region.said || region.name} is on its way`;
   /* the run on show is the newest one published */
   const onLatest = !!manifest && manifest.run_id === latest?.run_id;
   const dayCards = days.map((d) => ({ ...d, ...levelWords(d.level), on: combine ? win.some((x) => x.day === d.key) : d.key === curDay }));
@@ -631,221 +607,187 @@ function NovaModel({ asked }) {
     } finally { setSaving(false); }
   };
 
+  /* the layers beside the map: the main ones with the highest value of each, then all the others, folded away under their groups */
+  const has = (k) => !!manifest?.fields?.[k], item = (k) => ({ key: k, label: layerOf(product, k, before).label });
+  const rain = isHyper ? groups.find(([g]) => g === 'Rain')[1] : [], needs = product === 'europe' ? INGREDIENTS : [];
+  const top = HAZARDS.filter(([k]) => has(k) && !rain.includes(k)), listed = new Set([...rain, ...top.map(([k]) => k), ...needs.map(([k]) => k)]);
+  const layerGroups = [
+    { name: 'Rain ahead', items: rain.filter(has).map(item) },
+    { name: combine ? 'Highest at one time' : dayView ? 'Highest · whole day' : 'Highest · this time', items: top.map(([k, label]) => {
+      /* a whole day's risk by the level that names the day (one some ground is at), as everywhere else, not its highest spot's */
+      const l = layerOf(product, k), v = l.risk && dayView && !combine && today ? today.level : fieldMax(k);
+      return { key: k, label: before && k === 'p_thunder' ? layerOf(product, k, true).label : label, value: v == null ? '—' : l.risk ? levelOfRisk(v)?.word || 'None' : inPct(v), colour: colourAt(l, v) };
+    }) },
+    { name: 'What a storm needs', items: needs.filter(([k]) => has(k)).map(([key, label]) => ({ key, label })) },
+    ...groups.filter(([g]) => g !== 'Risk' && g !== 'Rain').map(([g, ks]) => ({ name: g === 'Hazards' ? 'More hazards' : g, fold: true, items: ks.filter((k) => has(k) && !listed.has(k)).map(item) })),
+  ];
+
+  /* what the map shows, in words: the level that names the time, the day or the window for the risk, else the layer and its highest value */
+  const rainOn = drawn === 'rain', best = combine ? comboStats?.best ?? null : highest;
+  const level = !layer.risk || !manifest ? null : combine ? namesIt(comboStats, product) : dayView ? today?.level || 0 : frame ? levelOfTime(frame) : 0;
+  const said = level == null ? null : levelWords(level), hourP = layer.risk && !dayView && !combine ? (three ? frame?.three?.p_thunder ?? three(fieldMax('p_thunder') || 0) : fieldMax('p_thunder')) : null;
+  const nothing = manifest && !combine && !rainOn && highest != null && !layer.low && !layer.of && layer.look.place(highest) < 1;
+  const a = win[0]?.f.valid, b = win[win.length - 1]?.f.valid;
+  const when = !manifest ? null : combine ? (a ? `${dayName(a)} ${hhmm(a)} → ${dayName(b)} ${hhmm(b)}` : null) : isHyper ? words && `${words.day} ${words.time}`
+    : dayView ? `${dayMeta.label} · whole day` : frame && `${dayName(frame.valid)} ${hhmm(frame.valid)}`;
+  const from = words?.frame?.nowcast_weight;                     // Hyper-Short: the radar's part in the picture
+  const step = (d) => {
+    setPlaying(false);
+    if (isHyper) clock.set(d > 0 ? Math.floor(clock.pos + 1e-6) + 1 : Math.ceil(clock.pos - 1e-6) - 1);
+    else if (dayView) { const day = days[days.findIndex((x) => x.key === curDay) + d]; if (day) setIdx(day.first); } else setIdx(idx + d);
+  };
+  /* a whole day has nothing to play: its hours have */
+  const play = (f) => { if (!playing && dayView) setSingle(true); setPlaying(f); };
+  const setMode = (v) => { if (v === 'window') { if (!combine) openCombine(); return; } setCombine(null); setPlaying(false); if (!isHyper) setSingle(v === 'time'); };
+  const modes = [...(!isHyper && manifest?.days?.length ? [{ id: 'day', name: 'Whole day' }] : []), { id: 'time', name: isHyper ? 'Time by time' : hourly ? 'Hour by hour' : 'Every 3 hours' },
+    { id: 'window', name: 'Combine hours', note: 'Combine the forecast from one time to another, across days if you like, into one map' }];
+
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text, fontFamily: 'inherit' }}>
-      <HeaderBar icon={CloudLightning} title="TCM NOVA" status={loading || (!manifest && lost) ? 'LOADING' : runWord(manifest)} good={manifest?.status === 'published'} sub="MYWEATHERUK · THUNDERSTORM MODEL">
-        {/* product selector */}
-        <div role="tablist" aria-label="Forecast product" style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 12, padding: 3 }}>
-          {[lastMain.current, 'hyper'].map((k) => (
-            <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} type="button"
-              style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 14px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
-                background: view === k ? 'linear-gradient(135deg,#0ea5e9,#6366f1)' : 'transparent', color: view === k ? '#fff' : T.mid }}>
-              {PRODUCTS[VIEWS[k]].label} <span style={{ opacity: 0.75, fontWeight: 600 }}>· {PRODUCTS[VIEWS[k]].res}</span>
-            </button>
-          ))}
+    <Frame>
+      <div className="sf-screen">
+        <Bar outlook={region.id === 'nafrica' ? null : 'storm'} europe={product === 'europe'} acts={(
+          <>
+            <Act icon={Zap} on={showLightning} title="Lightning strikes over the map" onClick={() => setShowLightning((v) => !v)}>Lightning</Act>
+            {run?.storms?.length > 0 && <Act icon={Route} on={tracks} title="Where each heavy shower or storm has come from, and where it should be in the next hour" onClick={() => setTracks((v) => !v)}>Storm tracks</Act>}
+          </>
+        )}>
+          <Areas areas={isHyper ? [region] : STORM_AREAS} area={region.id} onPick={setArea} />
+          <Sep />
+          <RunField runs={runs} value={old && !old.error ? runs.find((r) => r.at === pickedAt)?.id ?? old.id : null} at={pickedAt} onPick={pickRun} older={older}
+            foot={<Link to={`/TCMArchive?product=${product}`} className="rl-foot">Every run on a calendar</Link>} />
+          <Field label="Layer" value={layer.label} kind="is-layer" list>{(close) => <Layers groups={layerGroups} current={layerKey} onPick={(k) => { setLayerKey(k); close(); }} />}</Field>
+        </Bar>
+
+        <div className="sf-side">
+          <Title colour={!manifest ? null : said ? said.colour : colourAt(layer, best)} head={manifest ? (said ? said.title : layer.label) : loading ? 'Loading the run…' : noRun} when={when}>
+            {!manifest ? (!loading && <Say>{lost ? LOST : <NextRun status={status} />}</Say>)
+              : nothing ? (
+                <Say>
+                  {layer.risk ? (three ? `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(hourP)} in three hours.`
+                    : `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(fieldMax('p_thunder') || 0)}.`)
+                    : layer.pct ? `Nothing to show at this time: the highest chance anywhere is ${pctText(highest)}.` : 'Nothing to show at this time: the values stay below the lowest colour everywhere.'}
+                </Say>
+              ) : combine ? best != null && (
+                <Say>
+                  <b>{layer.counted ? layer.counted(best) : valueText(best, layer)}</b>{' '}
+                  <span>{layerKey === 'precip_accum' ? 'the most rain anywhere in the window' : layer.risk ? 'the highest anywhere in the window' : any ? 'the highest chance anywhere in the window' : how === 'mean' ? 'the highest average anywhere in the window' : layer.low ? 'the lowest value anywhere in the window' : 'the highest value anywhere in the window'}</span>
+                  {comboStats.when && <span>{any ? `, likeliest about ${dayName(comboStats.when)} ${hhmm(comboStats.when)}` : `, at ${dayName(comboStats.when)} ${hhmm(comboStats.when)}`}</span>}
+                </Say>
+              ) : rainOn ? null : layer.risk ? (three
+                ? <Say><b>{pctText(fieldMax('p_thunder') || 0)}</b> <span>the highest chance of lightning anywhere in the hour,</span> <b>{pctText(hourP || 0)}</b> <span>in three hours</span></Say>
+                : <Say><b>{pctText(dayView ? dayMax : hourP || 0)}</b> <span>the highest chance of lightning anywhere</span></Say>)
+                : highest != null && !layer.low && !layer.of && <Say><b>{valueText(highest, layer)}</b> <span>{layer.pct ? 'the highest chance anywhere' : 'the highest value anywhere'}</span></Say>}
+            {isHyper && !combine && words && <Say><span>{words.rel}</span> · <span>{words.seen ? 'Radar picture' : 'Forecast'}</span></Say>}
+            {!isHyper && !combine && dayView && (dayMeta.whole ? <Say>{`The hours before ${hhmm(manifest.init_utc)} come from earlier runs.`}</Say> : !dayMeta.complete && <Say>Only part of this day is in this run.</Say>)}
+            {!isHyper && !combine && !single && dayMeta && !dayMeta.fields.includes(layerKey) && <Say>{`This layer has no map of the whole day: this is ${hhmm(frame.valid)}.`}</Say>}
+            {product === 'main' && !combine && shownLeadH > 30 && <Say>So far ahead the map shows broad areas only.</Say>}
+            {manifest && !reachesArea(manifest.grid, region.id) && <Say kind="is-warn">This run’s map ends at the Mediterranean coast. Newer runs reach all of North Africa.</Say>}
+            {manifest?.status === 'degraded' && <Say kind="is-warn">Some maps are missing from this run.</Say>}
+            {old && (!old.error || manifest) && <Past at={pickedAt} onLatest={() => pickRun(null)} missing={old.error ? region.said || region.name : null} />}
+          </Title>
+          <Layers groups={layerGroups} current={layerKey} onPick={setLayerKey} />
         </div>
-        {/* its area: Hyper-Short is made for the UK and Ireland alone */}
-        {isHyper ? <span style={{ ...pill(T.soft, T.text) }}>{region.name}</span> : <AreaSwitch areas={STORM_AREAS} area={region.id} onPick={setView} />}
-        <RunButton runs={runs} value={old && !old.error ? runs.find((r) => r.at === pickedAt)?.id ?? old.id : null} at={pickedAt} onPick={pickRun} older={older}
-          foot={<Link to={`/TCMArchive?product=${product}`} className="rl-foot">Every run on a calendar</Link>} />
-        <button type="button" onClick={reload} style={{ ...pill(T.soft, T.mid), cursor: 'pointer' }} title="Check for new runs" aria-label="Check for new runs"><RefreshCw style={{ width: 13, height: 13 }} /></button>
-      </HeaderBar>
 
-      {!isHyper && days.length > 0 && <DayTabs days={dayCards.slice(0, 4)} onPick={pickDay} />}
-      <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
-        {old && !old.error && <PastRun at={pickedAt} onLatest={() => pickRun(null)} />}
-        {old?.error && manifest && <PastRun at={pickedAt} onLatest={() => pickRun(null)} missing={region.said || region.name} />}
-        <HeadlineCard icon={CloudLightning} colour={headline.ink} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()}${frame ? ` · ${dayName(frame.valid).toUpperCase()}` : ''}`}
-          title={manifest ? headline.title : loading ? 'Loading the run…' : noRun}
-          text={manifest ? <><b>{runLine(manifest.init_utc, onLatest)}</b> · {P.blurb}</> : loading ? P.blurb : lost ? LOST : 'Waiting for the first published run of this product.'}
-          chip={manifest ? headline.word : '…'} value={manifest ? inPct(dayMax).slice(0, -1) : '—'} unit={manifest ? '%' : ''} valueLabel={before ? 'HIGHEST CHANCE AT ONE TIME · DAY' : 'HIGHEST CHANCE OF LIGHTNING · DAY'} />
-
-        <Columns
-          left={(
-            <>
-              <div style={{ ...card, padding: 12 }}>
-                <SectionTitle icon={isHyper ? MapPin : Clock} text={isHyper ? 'Rain at a place' : 'Forecast days'} />
-                {isHyper ? <PlaceCard pick={pick} place={place} run={run} onClear={() => setPick(null)} /> : <DayList days={dayCards} onPick={pickDay} />}
-              </div>
-              <div style={{ ...card, padding: 12 }}>
-                <SectionTitle icon={AlertTriangle} text={combine ? 'Highest at one time' : dayView ? 'Highest · whole day' : 'Highest · this time'} />
-                <LayerList current={layerKey} onPick={setLayerKey} valueWidth={58} barWidth={34} items={HAZARDS.map(({ f, label, icon }) => {
-                  /* a whole day's risk by the level that names the day (one some ground is at), as everywhere else, not its highest spot's */
-                  const l = layerOf(product, f), v = l.risk && dayView && !combine && today ? today.level : fieldMax(f), k = v == null ? 0 : Math.floor(l.look.place(v) + 1e-6);
-                  return { key: f, label: before && f === 'p_thunder' ? layerOf(product, f, true).label : label, icon, value: v == null ? null : l.risk ? levelOfRisk(v)?.word || 'None' : inPct(v), share: l.risk ? (v || 0) / RISKS.length : v || 0,
-                    colour: k >= 1 ? `rgb(${l.look.colours[Math.min(l.look.colours.length, k) - 1].join(',')})` : NONE };
-                })} />
-              </div>
-            </>
+        <div className="sf-stage">
+          <NovaMap product={product} region={region} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} layer={layer} style={style} dark={dark} onHover={setHover}
+            strikes={strikes} combining={!!combine} combined={combined} beyond={beyond} busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} leadH={shownLeadH}
+            hyper={isHyper ? { run, moments, clock, playing, drawn, tracks: tracks && tracksNow(run, words), pick, onPick: setPick, read: readAt } : null} />
+          {!manifest && <div className="sf-empty"><div>{loading || lost ? <Loader2 className="animate-spin" /> : <Database />}<b>{loading ? 'Loading the run…' : noRun}</b></div></div>}
+          {hover && Number.isFinite(hover.v) ? <div className="sf-under">{hoverText(hover, layer, { combine, avg: combine && how === 'mean' && layerKey !== 'precip_accum', any, rain: rainOn, three })}</div>
+            : run && !pick && !run.archive && <div className="sf-under">Click anywhere on the map to see when rain is coming there.</div>}
+          {isHyper && pick && (
+            <Spot title="Rain at a place" sub={`${Math.abs(pick.lat).toFixed(2)}°${pick.lat < 0 ? 'S' : 'N'} ${Math.abs(pick.lon).toFixed(2)}°${pick.lon < 0 ? 'W' : 'E'}`} onClose={() => setPick(null)}><PlaceRain place={place} run={run} /></Spot>
           )}
-          right={(
-            <>
-            <TabRow tab={tab} setTab={setTab} tabs={[['map', 'Map', MapIcon], ['overview', 'Sources & method', Database], ['learning', 'Learning', TrendingUp], ['status', 'Run status', Activity]].filter(([k]) => k !== 'learning' || product !== 'europe')} />
+        </div>
 
-            {!manifest && (
-              <div style={{ ...card, padding: 28, textAlign: 'center', color: T.mid }}>
-                {!loading && !lost ? <Database style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} /> : <Loader2 className="animate-spin" style={{ width: 22, height: 22, color: T.sky, display: 'inline-block' }} />}
-                <div style={{ fontWeight: 800, color: T.text, marginTop: 8 }}>{loading ? 'Loading the run…' : noRun}</div>
-                {!loading && !lost && (
-                  <div style={{ fontSize: '0.78rem', marginTop: 4 }}>
-                    {status?.state ? `Current job: ${status.state}. ` : ''}<NextRun status={status} />
-                  </div>
-                )}
-              </div>
-            )}
+        <div className="sf-keys">
+          {manifest && <Legend layer={layer} rain={rainOn} run={run} />}
+          {!rainOn && !layer.look.smooth && <StyleSeg value={style} onPick={setStyle} />}
+          {showLightning && (
+            <div className="sf-row is-wide">
+              <Zap className="sf-bolt" aria-hidden="true" />
+              <span role="status"><b>{strikeText.count}</b> <span>{strikeText.when}</span></span>
+              <Seg label="Which strikes" items={SPANS} value={strikeSpan} onPick={setStrikeSpan} />
+              {strikes?.t.length > 1 && <span className="sf-shades"><span>earliest</span>{SHADES.map((c) => <i key={c} style={{ background: c }} />)}<span>latest</span></span>}
+            </div>
+          )}
+        </div>
 
-            {manifest && tab === 'map' && (
-              <>
-                <div style={{ ...card, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <Layers style={{ width: 15, height: 15, color: T.mid }} />
-                    <select value={layerKey} onChange={(e) => setLayerKey(e.target.value)} aria-label="Map layer"
-                      style={{ ...pill('#fff', T.text), padding: '7px 10px', cursor: 'pointer', fontFamily: 'inherit' }}>
-                      {groups.map(([g, ks]) => [g, ks.filter((k) => manifest.fields?.[k])]).filter(([, ks]) => ks.length).map(([g, ks]) => (
-                        <optgroup key={g} label={g}>{ks.map((k) => <option key={k} value={k}>{layerOf(product, k, before).label}</option>)}</optgroup>
-                      ))}
-                    </select>
-                    {drawn !== 'rain' && !layer.look.smooth && <StylePick value={style} onPick={setStyle} />}
-                    <button type="button" onClick={() => setShowLightning((v) => !v)} aria-pressed={showLightning}
-                      style={{ ...pill(showLightning ? '#fef9c3' : '#fff', showLightning ? '#854d0e' : T.mid), cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5,
-                        borderColor: showLightning ? '#facc15' : T.border }}>
-                      <Zap style={{ width: 13, height: 13 }} /> Lightning strikes
-                    </button>
-                    <button type="button" onClick={() => (combine ? setCombine(null) : openCombine())} aria-pressed={!!combine}
-                      title="Combine the forecast from one time to another, across days if you like, into one map"
-                      style={{ ...pill(combine ? '#e0f2fe' : '#fff', combine ? '#0369a1' : T.mid), cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5,
-                        borderColor: combine ? '#7dd3fc' : T.border }}>
-                      <CalendarRange style={{ width: 13, height: 13 }} /> Combine hours
-                    </button>
-                    {isHyper && run?.storms?.length > 0 && (
-                      <button type="button" onClick={() => setTracks((v) => !v)} aria-pressed={tracks} title="Where each heavy shower or storm has come from, and where it should be in the next hour"
-                        style={{ ...pill(tracks ? '#e0f2fe' : '#fff', tracks ? '#0369a1' : T.mid), cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, borderColor: tracks ? '#7dd3fc' : T.border }}>
-                        <Route style={{ width: 13, height: 13 }} /> Storm tracks
-                      </button>
-                    )}
-                  </div>
-                  {product === 'europe' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.72rem', color: T.mid }}>
-                      <span style={{ fontWeight: 800, color: T.text }}>What a storm needs</span>
-                      {INGREDIENTS.filter(([k]) => manifest.fields?.[k]).map(([k, name]) => (
-                        <button key={k} type="button" onClick={() => setLayerKey(k)} aria-pressed={layerKey === k}
-                          style={{ ...pill(layerKey === k ? '#fff7ed' : '#fff', layerKey === k ? '#c2410c' : T.mid), borderColor: layerKey === k ? '#fdba74' : T.border, cursor: 'pointer', fontFamily: 'inherit' }}>{name}</button>
-                      ))}
-                    </div>
-                  )}
-                  <Legend layer={layer} rain={drawn === 'rain'} run={run} />
-                  {!reachesArea(manifest.grid, region.id) && <div role="status" style={{ fontSize: '0.72rem', color: '#b45309' }}>This run’s map ends at the Mediterranean coast. Newer runs reach all of North Africa.</div>}
-                  {!combine && drawn !== 'rain' && highest != null && !layer.low && !layer.of && layer.look.place(highest) < 1 && (
-                    <div style={{ fontSize: '0.72rem', color: T.mid }}>
-                      {layer.risk ? (three ? `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(frame.three?.p_thunder ?? three(fieldMax('p_thunder') || 0))} in three hours.`
-                        : `Nothing to show at this time: the highest chance of lightning anywhere is ${pctText(fieldMax('p_thunder') || 0)}.`)
-                        : layer.pct ? `Nothing to show at this time: the highest chance anywhere is ${pctText(highest)}.` : 'Nothing to show at this time: the values stay below the lowest colour everywhere.'}
-                    </div>
-                  )}
-                  {showLightning && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.72rem', color: T.mid, flexWrap: 'wrap' }}>
-                      <div role="radiogroup" aria-label="Which strikes" style={{ display: 'inline-flex', padding: 2, borderRadius: 10, background: T.soft, border: `1px solid ${T.border}` }}>
-                        {SPANS.map((x) => (
-                          <button key={x.id} type="button" role="radio" aria-checked={strikeSpan === x.id} onClick={() => setStrikeSpan(x.id)}
-                            style={{ border: 0, borderRadius: 8, padding: '5px 11px', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.7rem', fontWeight: 750,
-                              background: strikeSpan === x.id ? '#fff' : 'transparent', color: strikeSpan === x.id ? T.text : T.mid, boxShadow: strikeSpan === x.id ? '0 1px 3px rgba(15,23,42,0.16)' : 'none' }}>{x.name}</button>
-                        ))}
-                      </div>
-                      <span role="status"><b style={{ color: T.text }}>{strikeText.count}</b> <span>{strikeText.when}</span></span>
-                      {strikes?.t.length > 1 && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span>earliest</span>
-                          {SHADES.map((c) => <i key={c} style={{ width: 11, height: 11, borderRadius: 3, background: c, border: '1px solid rgba(8,14,28,0.6)' }} />)}
-                          <span>latest</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div style={{ ...card, padding: 8, position: 'relative' }}>
-                  <NovaMap product={product} region={region} manifest={manifest} lead={frame?.lead_min} day={dayView ? dayMeta.date : null} layerKey={layerKey} layer={layer} style={style} onHover={setHover}
-                    strikes={strikes} combining={!!combine} combined={combined} beyond={beyond}
-                    busyText={comboProg ? `Combining ${comboProg[0]} of ${comboProg[1]} frames…` : null} leadH={shownLeadH}
-                    hyper={isHyper ? { run, moments, clock, playing, drawn, tracks: tracks && tracksNow(run, words), pick, onPick: setPick, read: readAt } : null} />
-                  {hover && Number.isFinite(hover.v) && <UnderMouse>{hoverText(hover, layer, { combine, avg: combine && how === 'mean' && layerKey !== 'precip_accum', any, rain: drawn === 'rain', three })}</UnderMouse>}
-                </div>
-                {/* the times: a whole day, or one by one */}
-                {!combine && !isHyper && frame && (
-                  <div style={{ ...card, padding: '12px 14px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      {manifest.days?.length > 0 && <Switch label="What the map shows" items={[{ id: 'day', name: 'Whole day' }, { id: 'time', name: hourly ? 'Hour by hour' : 'Every 3 hours' }]} value={single ? 'time' : 'day'}
-                        onPick={(v) => { setSingle(v === 'time'); setPlaying(false); }} />}
-                      {!dayView && (
-                        <span style={{ display: 'inline-flex', gap: 5 }}>
-                          <button type="button" onClick={prev} aria-label="Previous time" style={btn}><ChevronLeft style={{ width: 16, height: 16 }} /></button>
-                          <PlayButton playing={playing} setPlaying={setPlaying} className="is-small" />
-                          <button type="button" onClick={next} aria-label="Next time" style={btn}><ChevronRight style={{ width: 16, height: 16 }} /></button>
-                        </span>
-                      )}
-                      <div style={{ fontWeight: 900, fontSize: '0.98rem', fontVariantNumeric: 'tabular-nums' }}>{dayView ? `${dayMeta.label} · whole day` : `${dayName(frame.valid)} ${hhmm(frame.valid)}`}</div>
-                      <>
-                        {dayView && <span style={{ ...pill(T.soft, T.mid) }}>{!before && layer.risk ? 'risk at any time of the day' : !before && isChance(layerKey) ? 'chance at any time of the day' : layer.low ? 'lowest value at any time of the day' : 'highest value at any time of the day'}{dayMeta.whole ? ` (before ${hhmm(manifest.init_utc)} from earlier runs)` : dayMeta.complete ? '' : ' (part day in this run)'}</span>}
-                        {product === 'main' && shownLeadH > 30 && <span style={{ ...pill(T.soft, T.mid) }} title="Beyond about a day and a half the forecast comes mostly from models with 10 to 28 km cells, so the map is drawn smoothed. The numbers are unchanged.">broad areas only this far ahead</span>}
-                        {!single && dayMeta && !dayMeta.fields.includes(layerKey) && <span style={{ ...pill('#fff7ed', '#c2410c') }}>this layer has no whole-day summary · showing {hhmm(frame.valid)}</span>}
-                      </>
-                      <span style={{ ...pill(onLatest ? '#dcfce7' : '#eef2ff', onLatest ? '#15803d' : '#4338ca'), marginLeft: 'auto' }}>{runLine(manifest.init_utc, onLatest)}</span>
-                    </div>
-                    <HourRow frames={frames} index={idx} whole={dayView ? dayMeta.date : null} onTime={(i) => { setPlaying(false); setSingle(true); setIdx(i); }}
-                      onDay={(key) => { const d = days.find((x) => x.key === key); setPlaying(false); setSingle(false); if (d) setIdx(d.first); }} />
-                    <div style={{ marginTop: 6, fontSize: '0.7rem', color: T.mid }}><RowNote frames={frames} hourly={hourly} step={manifest.step_h} /></div>
-                  </div>
-                )}
-                {!combine && isHyper && words && (
-                  <div style={{ ...card, padding: '12px 14px', color: T.text }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 900, fontSize: '1.1rem', fontVariantNumeric: 'tabular-nums' }}>{words.day} {words.time}</span>
-                      <span style={{ ...pill(T.soft, T.mid) }}>{words.rel}</span>
-                      <span style={{ ...pill(words.seen ? '#dcfce7' : '#eff6ff', words.seen ? '#15803d' : '#1d4ed8') }}>{words.seen ? 'Radar picture' : 'Forecast'}</span>
-                      <span style={{ ...pill(onLatest ? '#dcfce7' : '#eef2ff', onLatest ? '#15803d' : '#4338ca'), marginLeft: 'auto' }}>{runLine(manifest.init_utc, onLatest)}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8 }}>
-                      <PlayButton playing={playing} setPlaying={setPlaying} />
-                      <HyperTrack clock={clock} moments={moments} words={words} onGrab={() => setPlaying(false)} />
-                    </div>
-                    {!words.seen && words.frame?.nowcast_weight != null && (
-                      <div style={{ marginTop: 6, fontSize: '0.72rem', color: T.mid }}>
-                        {words.frame.nowcast_weight >= 0.995 ? 'This picture comes from the radar.' : words.frame.nowcast_weight <= 0.005 ? 'This picture comes from the UKV.'
-                          : `About ${Math.round(words.frame.nowcast_weight * 100)}% of this picture comes from the radar, the rest from the UKV.`}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {combine && (
-                  <CombinePanel slots={slots} days={days} combine={combine} setCombine={setCombine} win={win} stats={comboStats} prog={comboProg} err={comboErr}
-                    layerKey={layerKey} layer={layer} any={any} held={!hourly && !isHyper} saving={saving} canSave={!!combined && !comboProg}
-                    onSave={saveImage} onClose={() => setCombine(null)} dayTabs={!isHyper} />
-                )}
-                {isHyper && (
-                  <details style={{ ...card, padding: '12px 14px', fontSize: '0.82rem', color: T.mid }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 800, color: T.text }}>How Hyper-Short works</summary>
-                    <div style={{ marginTop: 10, maxWidth: 760 }}><HyperHow run={run} /></div>
-                  </details>
-                )}
-                {drawn !== 'rain' && (layer.risk || layer.pct) && layer.look.key && (
-                  <details className="rw-fold" style={{ ...card, padding: '12px 14px' }}>
-                    <summary><Info />What the colours mean</summary>
-                    <KeyWords engine={isHyper ? 'hyper' : 'nova'} layer={layerKey} run={manifest} items={layer.look.key} />
-                  </details>
-                )}
-                {!isHyper && <ChanceNote manifest={manifest} area={region.id} leadH={frame?.lead_h || 0} />}
-              </>
-            )}
-
-            {manifest && tab === 'overview' && <Overview manifest={manifest} frame={frame} product={product} />}
-            {tab === 'status' && <StatusPanel manifest={manifest} status={status} latest={onLatest} />}
-            {tab === 'learning' && product !== 'europe' && <LearningPanel />}
-            </>
-          )} />
+        <div className="sf-dock">
+          <div className="sf-dayrow">
+            {isHyper ? (
+              <p className="sf-dayrow-say">{!words || combine || words.seen || from == null ? '' : from >= 0.995 ? 'This picture comes from the radar.' : from <= 0.005 ? 'This picture comes from the UKV.'
+                : `About ${Math.round(from * 100)}% of this picture comes from the radar, the rest from the UKV.`}</p>
+            ) : <Days days={dayCards} onPick={pickDay} />}
+            {manifest && <Seg label="What the map shows" items={modes} value={combine ? 'window' : isHyper || single || !modes.some((m) => m.id === 'day') ? 'time' : 'day'} onPick={setMode} />}
+          </div>
+          {combine ? (
+            <CombineRow frames={frames} slots={slots} days={days} combine={combine} setCombine={setCombine} win={win} stats={comboStats} prog={comboProg} err={comboErr}
+              layerKey={layerKey} layer={layer} any={any} saving={saving} canSave={!!combined && !comboProg} onSave={saveImage} />
+          ) : isHyper ? words && (
+            <div className="sf-timerow">
+              <Steps playing={playing} setPlaying={setPlaying} onPrev={() => step(-1)} onNext={() => step(1)} />
+              <HyperTrack clock={clock} moments={moments} words={words} onGrab={() => setPlaying(false)} />
+              <Now main={words.time} small={words.day} />
+            </div>
+          ) : frame && (
+            <div className="sf-timerow">
+              <Steps playing={playing} setPlaying={play} onPrev={() => step(-1)} onNext={() => step(1)} back={dayView ? 'Previous day' : 'Previous time'} on={dayView ? 'Next day' : 'Next time'} />
+              <HourRow frames={frames} index={idx} whole={dayView ? dayMeta.date : null} onTime={(i) => { setPlaying(false); setSingle(true); setIdx(i); }} />
+              <Now main={dayView ? 'Whole day' : hhmm(frame.valid)} small={dayName(frame.valid)} />
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+
+      <More tabs={[['words', 'What the colours mean'], ['overview', 'Sources & method'], ...(product === 'europe' ? [] : [['learning', 'Learning']]), ['status', 'Run status']]} tab={tab} setTab={setTab}>
+        {tab === 'words' && <WordsPanel manifest={manifest} product={product} area={region.id} layer={layer} layerKey={layerKey} rain={rainOn} run={run} frames={frames} hourly={hourly} leadH={frame?.lead_h || 0}
+          combining={combine ? { how, any, held: !hourly && !isHyper, frames: win.length } : null} />}
+        {tab === 'overview' && (manifest ? <Overview manifest={manifest} frame={frame} product={product} /> : <p>{loading ? 'Loading the run…' : noRun}</p>)}
+        {tab === 'status' && <StatusPanel manifest={manifest} status={status} latest={onLatest} reload={reload} />}
+        {tab === 'learning' && product !== 'europe' && <LearningPanel />}
+      </More>
+    </Frame>
   );
 }
-/* under the row of times: how far apart they are, and what the bars are */
+/* the level that names hours put together, as a day's does: one that enough ground is at */
+const namesIt = (stats, product) => (stats?.areas || []).reduce((n, km2, q) => (km2 >= NAMES_DAY_KM2[product] ? q + 1 : n), 0);
+/* a value's colour on its layer's scale, or none below the first */
+function colourAt(layer, v) {
+  if (v == null || layer.low || layer.of || layer.look.smooth) return null;
+  const k = Math.floor(layer.look.place(v) + 1e-6);
+  return k >= 1 ? `rgb(${layer.look.colours[Math.min(layer.look.colours.length, k) - 1].join(',')})` : null;
+}
+
+/* ── below the map ───────────────────────────────────────────────────────── */
+/* what the map on show means: its colours, its chances, its times, and how hours are put together */
+function WordsPanel({ manifest, product, area, layer, layerKey, rain, run, frames, hourly, leadH, combining }) {
+  const hyper = product === 'hyper', accum = layerKey === 'precip_accum';
+  return (
+    <>
+      <h2>{layer.label}</h2>
+      {rain || layer.risk || layer.pct ? <KeyWords engine={hyper ? 'hyper' : 'nova'} layer={rain ? 'rain' : layerKey} run={manifest} items={rain ? [] : layer.look.key || []} /> : <p>Each colour starts at the value written beside it under the map.</p>}
+      {combining && (
+        <>
+          <h3>Combine hours</h3>
+          <p>
+            {accum ? (combining.held ? 'The rain that falls between the first and the last time, from the run’s rain rate (Main Run frames hold for 3 h each).' : 'The rain that falls between the first and the last time.')
+              : combining.how === 'mean' ? `Average: the mean of the ${combining.frames} frames at every point. It shows how long a risk lasts and always sits at or below the peak.`
+                : layer.risk ? 'At any time: the risk at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chances at a point and the likeliest time.'
+                : combining.any ? 'At any time: the chance at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chance at a point and its likeliest time.'
+                : layer.low ? 'Lowest: the lowest value at every point at any one time in the window. Hover the map for the value at a point and when it came.'
+                : 'Peak: the highest value at every point at any one time in the window. Hover the map for the value at a point and when it came.'}
+            {!accum && !combining.any && combining.how !== 'mean' && layer.pct ? ' The chance of a storm at some point in a long window is higher than any one time’s chance, so read a long window as a floor.' : ''}
+          </p>
+        </>
+      )}
+      {hyper && <><h3>How Hyper-Short works</h3><HyperHow run={run} /></>}
+      {!hyper && manifest && <ChanceNote manifest={manifest} area={area} leadH={leadH} />}
+      {!hyper && frames.length > 1 && <><h3>The times</h3><p><RowNote frames={frames} hourly={hourly} step={manifest.step_h} /></p></>}
+    </>
+  );
+}
+/* how far apart the times are, and what the bars under the map are */
 function RowNote({ frames, hourly, step }) {
   const at = (f) => `${dayName(f.valid)} ${hhmm(f.valid)}`, fine = hourly ? frames.reduce((n, f, i) => (i && f.lead_min - frames[i - 1].lead_min < 60 ? i : n), 0) : 0, end = frames[frames.length - 1];
   return (
@@ -858,63 +800,58 @@ function RowNote({ frames, hourly, step }) {
 /* what a chance on the map means: the same on the UK's map and on Europe's */
 function ChanceNote({ manifest, area, leadH }) {
   const europe = area !== 'uk';
+  if (!meansDay(manifest)) return (
+    <>
+      <h3>This run was made before 23 December 2026</h3>
+      <p>{`Its chances are for lightning within about ${europe ? 25 : Math.round(10 + 0.35 * leadH)} km in three hours, so they read lower than those of newer runs, whose chances are for within 40 km, at any time of the day on a whole-day map.`}</p>
+    </>
+  );
   return (
-    <div style={{ ...card, padding: 12, fontSize: '0.72rem', color: T.mid, lineHeight: 1.6, display: 'flex', gap: 8 }}>
-      <Info style={{ width: 15, height: 15, flexShrink: 0, color: T.sky }} />
-      {meansDay(manifest) ? (
-        <span>
-          <b>What the thunderstorm chance means:</b> the chance of lightning within 25 miles (40 km). {isHourly(manifest) ? 'On a whole-day map it is for any time of that day, on an hour’s map for the half hour before and after its time. The risk colours mean the same on both: an hour’s go by the three hours around it.'
-            : 'On a whole-day map it is for any time of that day, on a 3-hourly map for the three hours around the time.'}
-          {' '}It is checked against real lightning: 10% means it has happened about one time in ten. {isHourly(manifest) ? 'The first hours also carry on the storms already flashing when the run is made.' : 'The first two maps also carry ahead the storms already flashing when the run is made.'} Only the lightning still to come counts.
-          {area === 'europe' || area === 'all' ? ' Over the UK and Ireland this map shows the same as the UK’s own.' : europe ? '' : ' In winter it says little beyond about two days ahead.'} Tornado layers show air that favours tornadoes, not a tornado forecast.{europe ? ' Times are UK time.' : ''}
-        </span>
-      ) : (
-        <span>
-          <b>This run was made before 23 December 2026,</b>
-          {` when the thunderstorm chance changed. Its chances are for lightning within about ${europe ? 25 : Math.round(10 + 0.35 * leadH)} km in three hours, so they read lower than those of newer runs, whose chances are for within 40 km, at any time of the day on a whole-day map.`}
-        </span>
-      )}
-    </div>
+    <>
+      <h3>What the thunderstorm chance means</h3>
+      <p>
+        <span>It is the chance of lightning within 25 miles (40 km).</span>{' '}
+        <span>{isHourly(manifest) ? 'On a whole-day map it is for any time of that day, on an hour’s map for the half hour before and after its time. The risk colours mean the same on both: an hour’s go by the three hours around it.' : 'On a whole-day map it is for any time of that day, on a 3-hourly map for the three hours around the time.'}</span>
+      </p>
+      <p>
+        <span>It is checked against real lightning: 10% means it has happened about one time in ten.</span>{' '}
+        <span>{isHourly(manifest) ? 'The first hours also carry on the storms already flashing when the run is made.' : 'The first two maps also carry ahead the storms already flashing when the run is made.'}</span>{' '}
+        <span>Only the lightning still to come counts.</span>
+      </p>
+      <p>
+        {(area === 'europe' || area === 'all') && <span>Over the UK and Ireland this map shows the same as the UK’s own.</span>}{!europe && <span>In winter it says little beyond about two days ahead.</span>}{' '}
+        <span>Tornado layers show air that favours tornadoes, not a tornado forecast.</span>{europe && <>{' '}<span>Times are UK time.</span></>}
+      </p>
+    </>
   );
 }
 /* Hyper-Short: the rain to come at the place clicked on the map */
-function PlaceCard({ pick, place, run, onClear }) {
-  if (run?.archive) return <div style={{ fontSize: '0.78rem', color: T.mid, lineHeight: 1.6, padding: '6px 4px 2px' }}>Of a run this old only the maps are kept.</div>;
-  if (!pick) return <div style={{ fontSize: '0.78rem', color: T.mid, lineHeight: 1.6, padding: '6px 4px 2px' }}>Click anywhere on the map to see when rain is coming there.</div>;
-  const peak = place?.t ? Math.max(0, ...place.p_thunder.filter((v, i) => v != null && place.t[i] > Date.now() - 9e5 && place.t[i] < Date.now() + 6 * 36e5)) : 0;
+function PlaceRain({ place, run }) {
+  if (run?.archive) return <p>Of a run this old only the maps are kept.</p>;
+  if (!place) return <p>Loading…</p>;
+  if (place.off) return <p>This place is off the map of Hyper-Short.</p>;
+  if (place.error) return <p>This place could not be read.</p>;
+  const peak = place.t ? Math.max(0, ...place.p_thunder.filter((v, i) => v != null && place.t[i] > Date.now() - 9e5 && place.t[i] < Date.now() + 6 * 36e5)) : 0;
   return (
-    <div style={{ padding: '6px 4px 2px', color: T.text }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontFamily: MONO, fontSize: '0.68rem', color: T.faint, marginRight: 'auto' }}>{Math.abs(pick.lat).toFixed(2)}°{pick.lat < 0 ? 'S' : 'N'} {Math.abs(pick.lon).toFixed(2)}°{pick.lon < 0 ? 'W' : 'E'}</span>
-        <button type="button" onClick={onClear} aria-label="Close" style={{ ...btn, width: 26, height: 26, borderRadius: 8 }}><X style={{ width: 13, height: 13 }} /></button>
-      </div>
-      {!place ? <div style={{ fontSize: '0.78rem', color: T.mid }}>Loading…</div>
-        : place.off ? <div style={{ fontSize: '0.78rem', color: T.mid }}>This place is off the map of Hyper-Short.</div>
-          : place.error ? <div style={{ fontSize: '0.78rem', color: '#b91c1c' }}>This place could not be read.</div>
-            : (
-              <>
-                <div style={{ fontWeight: 800, fontSize: '0.9rem', lineHeight: 1.35, margin: '2px 0 8px' }}>{placeWords(place)}</div>
-                <PlaceBars d={place} />
-                <div style={{ fontSize: '0.7rem', color: T.mid, marginTop: 6 }}>{barsOf(place).hours === 6 ? 'The next 6 hours. Taller is heavier, paler is less certain.' : 'The next 24 hours. Taller is heavier, paler is less certain.'}{peak >= 0.05 ? (run?.chance ? ` Chance of thunder within 25 miles: up to ${Math.round(peak * 100)}%.` : ` Chance of thunder within 15 km: up to ${Math.round(peak * 100)}%.`) : ''}</div>
-              </>
-            )}
-    </div>
+    <>
+      <p className="sf-spot-lead">{placeWords(place)}</p>
+      <PlaceBars d={place} />
+      <p className="is-small"><span>{barsOf(place).hours === 6 ? 'The next 6 hours. Taller is heavier, paler is less certain.' : 'The next 24 hours. Taller is heavier, paler is less certain.'}</span>{peak >= 0.05 && <>{' '}<span>{run?.chance ? `Chance of thunder within 25 miles: up to ${Math.round(peak * 100)}%.` : `Chance of thunder within 15 km: up to ${Math.round(peak * 100)}%.`}</span></>}</p>
+    </>
   );
 }
 
-/* Combine hours: the start and the end (day and time), quick windows, how to combine, and what
-   came out of it: the highest value, when it came and the area at each risk level. */
-function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err, layerKey, layer, any, held, saving, canSave, onSave, onClose, dayTabs }) {
+/* Hours put together: the first and the last by a drag along the row of times or from the lists, a few usual spans, how, and the ground at each
+   level. What came out is told beside the map. */
+function CombineRow({ frames, slots, days, combine, setCombine, win, stats, prog, err, layerKey, layer, any, saving, canSave, onSave }) {
   if (!win.length) return null;
-  const accum = layerKey === 'precip_accum';
   const a = win[0], b = win[win.length - 1];
   const setFrom = (t) => setCombine((c) => ({ ...c, from: t, to: Math.max(t, c.to) }));
   const setTo = (t) => setCombine((c) => ({ ...c, to: t, from: Math.min(t, c.from) }));
   /* a day's frame nearest a time of day, so changing the day keeps the hour */
   const near = (key, mins, minT = -Infinity) => slots.filter((x) => x.day === key && x.t >= minT)
     .reduce((best, x) => (!best || Math.abs(x.mins - mins) < Math.abs(best.mins - mins) ? x : best), null)?.t;
-  const di = days.findIndex((d) => d.key === a.day);
-  const d0 = days[di]?.key, d1 = days[di + 1]?.key;
+  const di = days.findIndex((d) => d.key === a.day), d0 = days[di]?.key, d1 = days[di + 1]?.key;
   const span = (pred) => { const xs = slots.filter(pred); return xs.length ? { from: xs[0].t, to: xs[xs.length - 1].t } : null; };
   const presets = [
     ['Afternoon & evening', '12:00–00:00', span((x) => (x.day === d0 && x.mins >= 720) || (x.day === d1 && x.mins === 0))],
@@ -922,181 +859,93 @@ function CombinePanel({ slots, days, combine, setCombine, win, stats, prog, err,
     ['Whole day', days[di]?.label || '', span((x) => x.day === d0)],
     ['Next 24 h', `from ${hhmm(a.f.valid)}`, span((x) => x.t >= a.t && x.t <= a.t + 864e5)],
   ];
-  const sel = { ...pill('#fff', T.text), padding: '7px 10px', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.76rem' };
   const picker = (label, s, dayList, times, onPick, minT) => (
-    <div role="group" aria-label={label} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-      <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.12em', color: T.faint, fontFamily: MONO, width: 34 }}>{label.toUpperCase()}</span>
-      <select value={s.day} aria-label={label === 'From' ? 'First day' : 'Last day'} onChange={(e) => onPick(near(e.target.value, s.mins, minT))} style={sel}>
+    <span role="group" aria-label={label}>
+      <span>{label}</span>
+      <select value={s.day} aria-label={label === 'From' ? 'First day' : 'Last day'} onChange={(e) => { const t = near(e.target.value, s.mins, minT); if (t != null) onPick(t); }}>
         {dayList.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
       </select>
-      <select value={s.t} aria-label={label === 'From' ? 'First time' : 'Last time'} onChange={(e) => onPick(Number(e.target.value))} style={{ ...sel, fontFamily: MONO }}>
-        {times.map((x) => <option key={x.t} value={x.t}>{hhmm(x.f.valid)}</option>)}
-      </select>
-    </div>
-  );
-  const seg = (on) => ({ border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 11px', fontWeight: 800, fontSize: '0.72rem', fontFamily: 'inherit',
-    background: on ? '#0f172a' : 'transparent', color: on ? '#fff' : T.mid });
-  const group = (aria, items, value, onPick) => (
-    <div role="radiogroup" aria-label={aria} style={{ display: 'inline-flex', background: T.soft, border: `1px solid ${T.border}`, borderRadius: 10, padding: 2 }}>
-      {items.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onPick(k)} style={seg(value === k)}>{l}</button>)}
-    </div>
-  );
-  const hours = Math.round(((b.t - a.t) / 36e5) * 10) / 10;
-  const best = stats?.best;
-  const at = best == null || !stats.areas.length ? 0 : Math.min(stats.areas.length, Math.floor(layer.look.place(best) + 1e-6)), css = (q) => `rgb(${layer.look.colours[q].join(',')})`;
-  return (
-    <div style={{ ...card, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <div style={{ flex: 1 }}><SectionTitle icon={CalendarRange} text="Combine hours" /></div>
-        <button type="button" onClick={onSave} disabled={!canSave || saving} title="Save this window as a 1080×1920 image"
-          style={{ ...pill('#fff', T.text), cursor: canSave && !saving ? 'pointer' : 'not-allowed', opacity: canSave ? 1 : 0.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <Download style={{ width: 13, height: 13 }} /> {saving ? 'Saving…' : 'Save image'}
-        </button>
-        <button type="button" onClick={onClose} aria-label="Stop combining hours" title="Back to single times" style={{ ...btn, width: 30, height: 30 }}><X style={{ width: 15, height: 15 }} /></button>
-      </div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        {picker('From', a, days, slots.filter((x) => x.day === a.day), setFrom, -Infinity)}
-        <span style={{ color: T.faint, fontWeight: 900 }}>→</span>
-        {picker('To', b, days.filter((d) => slots.some((x) => x.day === d.key && x.t >= a.t)), slots.filter((x) => x.day === b.day && x.t >= a.t), setTo, a.t)}
-      </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {presets.map(([l, sub, w]) => {
-          const on = !!w && w.from === a.t && w.to === b.t;
-          return (
-            <button key={l} type="button" disabled={!w} onClick={() => setCombine((c) => ({ ...c, ...w }))} aria-pressed={on}
-              style={{ ...pill(on ? '#0f172a' : '#fff', on ? '#fff' : T.text), cursor: w ? 'pointer' : 'not-allowed', opacity: w ? 1 : 0.45 }}>
-              {l} <span style={{ fontWeight: 600, opacity: 0.7 }}>{sub}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        {accum ? <span style={{ ...pill(T.soft, T.mid) }}>Rain total in the window</span>
-          : group('How to combine', [['peak', any ? 'At any time' : layer.low ? 'Lowest' : 'Peak'], ['mean', 'Average']], combine.how, (k) => setCombine((c) => ({ ...c, how: k })))}
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ fontWeight: 900, fontSize: '0.95rem' }}>{dayName(a.f.valid)} {hhmm(a.f.valid)} → {dayName(b.f.valid)} {hhmm(b.f.valid)}</div>
-        <span style={{ ...pill(T.soft, T.mid), fontFamily: MONO }}>{hours} h · {win.length} frame{win.length === 1 ? '' : 's'}</span>
-        {prog && <span style={{ ...pill('#e0f2fe', '#0369a1'), fontFamily: MONO }}>combining {prog[0]}/{prog[1]}</span>}
-      </div>
-      {err && <div style={{ fontSize: '0.74rem', color: '#b91c1c' }}>{err}</div>}
-      {!prog && best != null && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, background: T.soft, border: `1px solid ${T.border}` }}>
-          {at >= 1 && <span style={{ width: 14, height: 14, borderRadius: 4, background: css(at - 1) }} />}
-          <span style={{ fontFamily: MONO, fontWeight: 900, fontSize: '1.35rem' }}>{layer.counted ? layer.counted(best) : valueText(best, layer)}</span>
-          <span style={{ fontSize: '0.78rem', color: T.mid }}>
-            {accum ? 'the most rain anywhere in the window' : layer.risk ? 'the highest anywhere in the window' : any ? 'the highest chance anywhere in the window' : combine.how === 'mean' ? 'the highest average anywhere in the window' : layer.low ? 'the lowest value anywhere in the window' : 'the highest value anywhere in the window'}
-            {stats.when ? (any ? `, likeliest about ${dayName(stats.when)} ${hhmm(stats.when)}` : `, at ${dayName(stats.when)} ${hhmm(stats.when)}`) : null}
-          </span>
-        </div>
-      )}
-      {!prog && layer.look.key && stats && stats.areas.some((x) => x > 0) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px 12px', flexWrap: 'wrap', fontSize: '0.74rem', color: T.mid }}>
-          <b style={{ color: T.text }}>Area at each level or above</b>
-          {layer.look.key.map(({ label }, q) => stats.areas[q] > 0 && (
-            <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontVariantNumeric: 'tabular-nums' }}>
-              <span style={{ width: 11, height: 11, borderRadius: 3, background: css(q) }} />{label}: {fmtArea(stats.areas[q])}
-            </span>
-          ))}
-        </div>
-      )}
-      <div style={{ fontSize: '0.7rem', color: T.mid, lineHeight: 1.55 }}>
-        {accum ? (held ? 'The rain that falls between the first and the last time, from the run’s rain rate (Main Run frames hold for 3 h each).' : 'The rain that falls between the first and the last time.')
-          : combine.how === 'mean'
-            ? `Average: the mean of the ${win.length} frames at every point. It shows how long a risk lasts and always sits at or below the peak.`
-            : layer.risk ? 'At any time: the risk at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chances at a point and the likeliest time.'
-            : any ? 'At any time: the chance at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chance at a point and its likeliest time.'
-            : layer.low ? 'Lowest: the lowest value at every point at any one time in the window. Hover the map for the value at a point and when it came.'
-            : 'Peak: the highest value at every point at any one time in the window. Hover the map for the value at a point and when it came.'}
-        {!accum && !any && combine.how !== 'mean' && layer.pct ? ' The chance of a storm at some point in a long window is higher than any one time’s chance, so read a long window as a floor.' : ''}
-        {dayTabs ? ' The days the window touches are highlighted above; click a day to combine all of it.' : ''}
-      </div>
-    </div>
-  );
-}
-const SAY = { ukv: 'UKV', icon_d2: 'ICON-D2', icon_eu: 'ICON-EU', ifs: 'ECMWF IFS', aifs: 'ECMWF AIFS', mo_global: 'Met Office Global', gfs: 'GFS', ifs_ens: 'ECMWF ensemble', icon_eps: 'ICON-EU ensemble', gefs: 'GFS ensemble', aifs_ens: 'ECMWF AIFS ensemble' };
-function EuropeOverview({ manifest, frame }) {
-  const at = (t) => t.slice(0, 16).replace('T', ' ');
-  const row = (k, last) => {
-    const s = manifest.sources[k];
-    return (
-      <tr key={k} style={{ borderTop: `1px solid ${T.border}` }}>
-        <td>{s.label || SAY[k] || k}</td>
-        <td style={{ fontFamily: MONO }}>{at(s.cycle_utc)}{s.then_utc && <div style={{ color: T.faint }}>{`then the run of ${at(s.then_utc)}`}</div>}</td>
-        <td style={{ fontFamily: MONO, fontWeight: 800, color: T.text }}>{last}</td>
-      </tr>
-    );
-  };
-  const on = frame?.models || {}, ens = frame?.ensembles || {}, all = Object.values(on).reduce((a, b) => a + b, 0) || 1;
-  const keys = Object.keys(manifest.sources || {}), missing = Object.entries(manifest.unavailable || {});
-  const table = (head, body) => (
-    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem' }}>
-      <thead><tr style={{ textAlign: 'left', color: T.faint }}>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{body}</tbody>
-    </table>
+      <select value={s.t} aria-label={label === 'From' ? 'First time' : 'Last time'} onChange={(e) => onPick(Number(e.target.value))}>{times.map((x) => <option key={x.t} value={x.t}>{hhmm(x.f.valid)}</option>)}</select>
+    </span>
   );
   return (
     <>
-      <h4 style={{ color: T.text, margin: '16px 0 4px' }}>Models whose air is taken apart</h4>
-      {table(['Model', 'Run (UTC)', 'Share at this time'], keys.filter((k) => manifest.sources[k].kind !== 'ens').map((k) => row(k, on[k] != null ? `${Math.round((on[k] / all) * 100)}%` : '—')))}
-      <h4 style={{ color: T.text, margin: '16px 0 4px' }}>Ensembles whose every member’s rain is counted</h4>
-      {table(['Ensemble', 'Run (UTC)', 'Members at this time'], keys.filter((k) => manifest.sources[k].kind === 'ens').map((k) => row(k, ens[k] ?? '—')))}
-      <p style={{ fontSize: '0.74rem' }}>{`At this time the ensembles make up ${Math.round((frame?.ens_share || 0) * 100)}% of the chance, and more with every day ahead.`}</p>
-      {missing.length > 0 && (
-        <><h4 style={{ color: T.text, margin: '16px 0 4px' }}>Not used in this run</h4><ul style={{ marginTop: 0 }}>{missing.map(([k, why]) => <li key={k}><b>{SAY[k] || k}</b>: {why}</li>)}</ul></>
+      <div className="sf-timerow"><HourRow frames={frames} index={slots.indexOf(a)} span={[slots.indexOf(a), slots.indexOf(b)]} onSpan={(i, k) => setCombine((c) => ({ ...c, from: slots[i].t, to: slots[k].t }))} /></div>
+      <div className="sf-span">
+        {picker('From', a, days, slots.filter((x) => x.day === a.day), setFrom, -Infinity)}
+        {picker('To', b, days.filter((d) => slots.some((x) => x.day === d.key && x.t >= a.t)), slots.filter((x) => x.day === b.day && x.t >= a.t), setTo, a.t)}
+        <span className="sf-presets">
+          {presets.map(([l, sub, w]) => { const on = !!w && w.from === a.t && w.to === b.t; return <button key={l} type="button" disabled={!w} title={sub} aria-pressed={on} className={`sf-area${on ? ' is-on' : ''}`} onClick={() => setCombine((c) => ({ ...c, ...w }))}>{l}</button>; })}
+        </span>
+        {layerKey === 'precip_accum' ? <span>Rain total in the window</span>
+          : <Seg label="How to combine" items={[{ id: 'peak', name: any ? 'At any time' : layer.low ? 'Lowest' : 'Peak' }, { id: 'mean', name: 'Average' }]} value={combine.how} onPick={(k) => setCombine((c) => ({ ...c, how: k }))} />}
+        <Act icon={Download} onClick={onSave} disabled={!canSave || saving} title="Save this window as a 1080×1920 image">{saving ? 'Saving…' : 'Save image'}</Act>
+      </div>
+      {err ? <div className="sf-row is-bad" role="alert">{err}</div> : !prog && layer.look.key && stats?.areas.some((x) => x > 0) && (
+        <div className="sf-row">
+          <b>Area at each level or above</b>
+          {layer.look.key.map(({ label }, q) => stats.areas[q] > 0 && <span key={label} className="sf-ground"><i style={{ background: `rgb(${layer.look.colours[q].join(',')})` }} />{label}: {fmtArea(stats.areas[q])}</span>)}
+        </div>
       )}
     </>
   );
 }
-function Overview({ manifest, frame, product }) {
-  const w = frame?.weights_environment;
+const SAY = { ukv: 'UKV', icon_d2: 'ICON-D2', icon_eu: 'ICON-EU', ifs: 'ECMWF IFS', aifs: 'ECMWF AIFS', mo_global: 'Met Office Global', gfs: 'GFS', ifs_ens: 'ECMWF ensemble', icon_eps: 'ICON-EU ensemble', gefs: 'GFS ensemble', aifs_ens: 'ECMWF AIFS ensemble' };
+const utc = (t) => t.slice(0, 16).replace('T', ' ');
+function EuropeSources({ manifest, frame }) {
+  const row = (k, last) => {
+    const s = manifest.sources[k];
+    return <tr key={k}><td className="is-main">{s.label || SAY[k] || k}</td><td>{utc(s.cycle_utc)}{s.then_utc && <div>{`then the run of ${utc(s.then_utc)}`}</div>}</td><td>{last}</td></tr>;
+  };
+  const on = frame?.models || {}, ens = frame?.ensembles || {}, all = Object.values(on).reduce((a, b) => a + b, 0) || 1, keys = Object.keys(manifest.sources || {});
   return (
-    <div style={{ ...card, padding: 16, fontSize: '0.8rem', color: T.mid, lineHeight: 1.6 }}>
-      <h3 style={{ margin: '0 0 6px', color: T.text }}>How this run was made</h3>
-      <p style={{ marginTop: 0 }}>{manifest.method}</p>
-      {product === 'europe' ? <EuropeOverview manifest={manifest} frame={frame} /> : product === 'main' ? (
+    <>
+      <h3>Models whose air is taken apart</h3>
+      <Table head={['Model', 'Run (UTC)', 'Share at this time']}>{keys.filter((k) => manifest.sources[k].kind !== 'ens').map((k) => row(k, on[k] != null ? `${Math.round((on[k] / all) * 100)}%` : '—'))}</Table>
+      <h3>Ensembles whose every member’s rain is counted</h3>
+      <Table head={['Ensemble', 'Run (UTC)', 'Members at this time']}>{keys.filter((k) => manifest.sources[k].kind === 'ens').map((k) => row(k, ens[k] ?? '—'))}</Table>
+      <p>{`At this time the ensembles make up ${Math.round((frame?.ens_share || 0) * 100)}% of the chance, and more with every day ahead.`}</p>
+    </>
+  );
+}
+const Table = ({ head, children }) => <div className="sf-wide"><table className="sf-table"><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
+/* what is not in a run, and why */
+const Left = ({ title, list }) => (list.length > 0 ? <><h3>{title}</h3><ul>{list.map(([k, why]) => <li key={k}><b>{SAY[k] || k}</b>: {why}</li>)}</ul></> : null);
+function Overview({ manifest, frame, product }) {
+  const w = frame?.weights_environment, missing = Object.entries(manifest.unavailable || {});
+  return (
+    <>
+      <h2>How this run was made</h2>
+      <p>{PRODUCTS[product].made}</p>
+      <p>{manifest.method}</p>
+      {product === 'europe' ? <><EuropeSources manifest={manifest} frame={frame} /><Left title="Not used in this run" list={missing} /></> : product === 'main' ? (
         <>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Models used</h4>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem' }}>
-            <thead><tr style={{ textAlign: 'left', color: T.faint }}><th>Model</th><th>Cycle (UTC)</th><th>Baseline %</th><th>Used % this frame</th></tr></thead>
-            <tbody>
-              {Object.entries(manifest.sources || {}).map(([k, s]) => (
-                <tr key={k} style={{ borderTop: `1px solid ${T.border}` }}>
-                  <td>{s.label}</td><td style={{ fontFamily: MONO }}>{s.cycle_utc.slice(0, 16).replace('T', ' ')}</td>
-                  <td style={{ fontFamily: MONO }}>{w?.baseline?.[k] ?? '—'}</td>{s.kind === 'ens' ? <td>for the confidence map</td> : <td style={{ fontFamily: MONO, fontWeight: 800, color: T.text }}>{w?.final?.[k] ?? '—'}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p style={{ fontSize: '0.72rem' }}>The shares start from a table that depends on how far ahead the map is. They are shared out again among the models that are there, moved towards those whose rain has matched the radar best, and capped for each forecasting centre so that no one family of models rules. A model’s share is its average over the part of the map it covers: ICON-D2 reaches only the south-east, so together they can come to more than 100.</p>
-          {Object.keys(manifest.unavailable || {}).length > 0 && <>
-            <h4 style={{ color: T.text, marginBottom: 4 }}>Not used in this run</h4>
-            <ul style={{ marginTop: 0 }}>{Object.entries(manifest.unavailable).map(([k, why]) => <li key={k}><b>{SAY[k] || k}</b>: {why}</li>)}</ul>
-          </>}
+          <h3>Models used</h3>
+          <Table head={['Model', 'Run (UTC)', 'Share from the table', 'Share at this time']}>
+            {Object.entries(manifest.sources || {}).map(([k, s]) => (
+              <tr key={k}>
+                <td className="is-main">{s.label}</td><td>{utc(s.cycle_utc)}</td>
+                {s.kind === 'ens' ? <td colSpan={2}>for the confidence map</td> : <><td>{w?.baseline?.[k] != null ? `${w.baseline[k]}%` : '—'}</td><td className="is-main">{w?.final?.[k] != null ? `${w.final[k]}%` : '—'}</td></>}
+              </tr>
+            ))}
+          </Table>
+          <p className="is-small">The shares start from a table that depends on how far ahead the map is. They are shared out again among the models that are there, moved towards those whose rain has matched the radar best, and capped for each forecasting centre so that no one family of models rules. A model’s share is its average over the part of the map it covers: ICON-D2 reaches only the south-east, so together they can come to more than 100.</p>
+          <Left title="Not used in this run" list={missing} />
         </>
       ) : (
         <>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Inputs</h4>
-          <p style={{ marginTop: 0 }}>The radar and the lightning drive the first hours. The latest UKV run gives the state of the air and takes over as the forecast goes on.
-            {manifest.ukv_cycle_utc ? ` UKV run: ${manifest.ukv_cycle_utc.slice(0, 16).replace('T', ' ')} UTC.` : ''}{frame?.nowcast_weight != null ? ` The radar’s part in this picture: ${Math.round(frame.nowcast_weight * 100)}%.` : ''}</p>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Sources</h4>
-          <ul style={{ marginTop: 0 }}>{Object.entries(manifest.inputs || {}).map(([k, v]) => <li key={k}><b>{k}</b>: {v}</li>)}</ul>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>Not made by this model yet</h4>
-          <ul style={{ marginTop: 0 }}>{Object.entries(manifest.unavailable || {}).map(([k, why]) => <li key={k}><b>{k}</b>: {why}</li>)}</ul>
+          <h3>What goes into it</h3>
+          <p>The radar and the lightning drive the first hours. The latest UKV run gives the state of the air and takes over as the forecast goes on.
+            {manifest.ukv_cycle_utc ? ` UKV run: ${utc(manifest.ukv_cycle_utc)} UTC.` : ''}{frame?.nowcast_weight != null ? ` The radar’s part in this picture: ${Math.round(frame.nowcast_weight * 100)}%.` : ''}</p>
+          <ul>{Object.entries(manifest.inputs || {}).map(([k, v]) => <li key={k}><b>{k}</b>: {v}</li>)}</ul>
+          <Left title="Not made by this model yet" list={missing} />
           <p><b>How long the radar leads:</b> {manifest.skill_horizon}</p>
         </>
       )}
-      {manifest.checked && <><h4 style={{ color: T.text, margin: '16px 0 4px' }}>How well it does</h4><p style={{ marginTop: 0 }}>{manifest.checked}</p></>}
-      <p style={{ fontSize: '0.72rem' }}>{`Grid: ${manifest.grid.crs}, ${manifest.grid.dx_m} m, ${manifest.grid.nx} × ${manifest.grid.ny} · Version: ${String(manifest.engine_version).replace(/^.*-(?=\d)/, '')}`}{manifest.calibration ? <><br />{manifest.calibration}</> : null}</p>
-    </div>
+      {manifest.checked && <><h3>How well it does</h3><p>{manifest.checked}</p></>}
+      <p className="is-small">{`Grid: ${manifest.grid.crs}, ${manifest.grid.dx_m} m, ${manifest.grid.nx} × ${manifest.grid.ny} · Version: ${String(manifest.engine_version).replace(/^.*-(?=\d)/, '')}`}{manifest.calibration ? <><br />{manifest.calibration}</> : null}</p>
+    </>
   );
-}
-
-/** The word beside the model's name. A run that lost some of its maps says how many, in plain words. */
-function runWord(m) {
-  if (!m) return 'NO RUN';
-  if (m.status !== 'degraded') return m.status.toUpperCase();
-  const lost = (m.frames_expected || (m.product === 'main' ? m.horizon_h / 3 + 1 : 0)) - m.frames.length;
-  return lost > 1 ? `${lost} MAPS MISSING` : 'MAPS MISSING';
 }
 
 /* when the next runs are due: of the storm models one is made every hour, and four times a day all of it from new model data */
@@ -1113,35 +962,18 @@ const CHECK = {
   bounded: () => 'Every number within its limits',
   fresh_obs: (d) => `Age of the radar picture: ${d.replace(/^radar (\d+) min old$/, '$1 minutes')}`,
 };
-function StatusPanel({ manifest, status, latest }) {
+function StatusPanel({ manifest, status, latest, reload }) {
   return (
-    <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
-      <h3 style={{ margin: '0 0 6px', color: T.text }}>Run status</h3>
-      {manifest && (
-        <>
-          <div style={{ color: T.text, fontSize: '0.9rem', fontWeight: 800 }}>{runLine(manifest.init_utc, latest)}</div>
-          <div>{manifest.run_id} · {[manifest.status === 'degraded' ? 'With gaps' : 'Complete', `${manifest.frames.length} maps`, manifest.runtime_s >= 60 ? `made in ${Math.round(manifest.runtime_s / 60)} min` : ''].filter(Boolean).join(' · ')}</div>
-        </>
-      )}
+    <>
+      <h2>{manifest ? runLine(manifest.init_utc, latest) : 'Run status'}</h2>
+      {manifest && <p>{[manifest.status === 'degraded' ? 'With gaps' : 'Complete', `${manifest.frames.length} maps`, manifest.runtime_s >= 60 ? `made in ${Math.round(manifest.runtime_s / 60)} min` : ''].filter(Boolean).join(' · ')}</p>}
       {/* the run still to come: on a line of its own, after the one on show */}
-      <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${T.border}`, fontSize: '0.72rem', color: T.faint }}>
-        <NextRun status={status} />{status?.running ? ` A run is being made since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}.` : ''}
-      </div>
-      {manifest && (
-        <>
-          {manifest.validation?.length > 0 && (
-            <><h4 style={{ color: T.text, marginBottom: 4 }}>Validation</h4><ul style={{ marginTop: 0 }}>{manifest.validation.map((c) => <li key={c.name}>{c.ok ? '✔' : '✘'} <span>{CHECK[c.name]?.(c.detail || '') || `${c.name}: ${c.detail}`}</span></li>)}</ul></>
-          )}
-          {manifest.degraded_because?.length > 0 && (
-            <><h4 style={{ color: '#b45309', marginBottom: 4 }}>What is missing</h4><ul style={{ marginTop: 0 }}>{manifest.degraded_because.map((d) => <li key={d}>{d}</li>)}</ul></>
-          )}
-        </>
-      )}
-      {status?.history?.length > 0 && (
-        <><h4 style={{ color: T.text, marginBottom: 4 }}>Recent job history</h4>
-          <ul style={{ marginTop: 0, fontFamily: MONO, fontSize: '0.68rem' }}>{status.history.slice(-10).reverse().map((h, i) => <li key={i}>{h.at?.slice(0, 16)} {h.state} {h.run_id || ''}</li>)}</ul></>
-      )}
-    </div>
+      <p><NextRun status={status} />{status?.running ? ` A run is being made since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}.` : ''}{' '}<button type="button" className="sf-link" onClick={reload}>Check for new runs</button></p>
+      {manifest?.degraded_because?.length > 0 && <><h3>What is missing</h3><ul>{manifest.degraded_because.map((d) => <li key={d}>{d}</li>)}</ul></>}
+      {manifest?.validation?.length > 0 && <><h3>Checks before it was published</h3><ul className="sf-checks">{manifest.validation.map((c) => <li key={c.name} className={c.ok ? '' : 'is-bad'}><i aria-hidden="true">{c.ok ? '✓' : '✗'}</i><span>{CHECK[c.name]?.(c.detail || '') || `${c.name}: ${c.detail}`}</span></li>)}</ul></>}
+      {status?.history?.length > 0 && <><h3>Recent job history</h3><ul className="is-small">{status.history.slice(-10).reverse().map((h, i) => <li key={i}>{h.at?.slice(0, 16)} {h.state} {h.run_id || ''}</li>)}</ul></>}
+      {manifest && <p className="is-small">{manifest.run_id}</p>}
+    </>
   );
 }
 
@@ -1187,49 +1019,32 @@ function LearningPanel() {
     novaFetch(`/api/nova/learning/report/${day}`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then(setRep).catch((e) => setErr(String(e)));
   }, [day]);
   return (
-    <div style={{ ...card, padding: 16, fontSize: '0.78rem', color: T.mid, lineHeight: 1.6 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <h3 style={{ margin: 0, color: T.text }}>Nightly learning</h3>
-        <select value={day || ''} onChange={(e) => setDay(e.target.value)} aria-label="Learning day" style={{ ...pill(T.soft, T.text), padding: '6px 10px' }}>
-          {days.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
-        <span style={{ fontSize: '0.7rem' }}>Every night at 00:00 the day's runs are checked against radar and lightning, then the weights are retrained; the equation behind the thunderstorm probability is refitted against lightning and kept only when it does better.</span>
-      </div>
+    <>
+      <h2>Nightly learning</h2>
+      <p>Every night at 00:00 the day's runs are checked against radar and lightning, then the weights are retrained; the equation behind the thunderstorm probability is refitted against lightning and kept only when it does better.</p>
+      {days.length > 0 && <p><select value={day || ''} onChange={(e) => setDay(e.target.value)} aria-label="Learning day">{days.map((d) => <option key={d} value={d}>{d}</option>)}</select></p>}
       {!days.length && <p>No learning report yet — the first one is written at midnight.</p>}
       {err && <p>Could not load that report.</p>}
       {rep && (
         <>
-          {rep.ai_analysis && <>
-            <h4 style={{ color: T.text, marginBottom: 4 }}>Analysis</h4>
-            <p style={{ marginTop: 0, whiteSpace: 'pre-wrap', color: T.text }}>{rep.ai_analysis}</p>
-            <p style={{ fontSize: '0.68rem', marginTop: -6 }}>Written by Claude from the verification numbers below — it cannot change model settings.</p>
-          </>}
+          {rep.ai_analysis && <><h3>Analysis</h3><p style={{ whiteSpace: 'pre-wrap' }}>{rep.ai_analysis}</p><p className="is-small">Written by Claude from the verification numbers below — it cannot change model settings.</p></>}
           {Object.entries(rep.products || {}).map(([prod, r]) => (
-            <div key={prod} style={{ marginTop: 12 }}>
-              <h4 style={{ color: T.text, margin: '0 0 4px' }}>{prod === 'main' ? 'TCM Main Run' : 'TCM Hyper-Short'}</h4>
-              {Object.keys(r.scores_by_window || {}).length === 0 ? <p style={{ margin: 0 }}>No frames from this product could be verified for this day.</p> : <>
-                <div style={{ margin: '0 0 8px', color: T.text }}>{inWords(r).map((line) => <p key={line[0]} style={{ margin: '0 0 3px' }}>{line.map((s) => <span key={s}>{s} </span>)}</p>)}</div>
-                <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.72rem', fontVariantNumeric: 'tabular-nums' }}>
-                  <thead><tr style={{ textAlign: 'left', color: T.faint }}>{['Ahead', 'It said', 'It came', 'Caught', 'False alarms', 'Error', 'Skill'].map((h) => <th key={h} style={{ paddingRight: 10 }}>{h}</th>)}</tr></thead>
-                  <tbody>{Object.entries(r.scores_by_window).map(([w, sc]) => (
-                    <tr key={w} style={{ borderTop: `1px solid ${T.border}` }}>
-                      <td>{WIN[w] || w}</td><td>{few(sc.mean_p)}</td><td>{few(sc.event_rate)}</td><td>{pct(sc.pod)}</td><td>{pct(sc.far)}</td>
-                      <td>{sc.brier.toFixed(4)}</td><td>{sc.bss == null ? '—' : (Math.round(sc.bss * 100) / 100 || 0).toFixed(2)}</td>
-                    </tr>))}</tbody>
-                </table></div>
+            <React.Fragment key={prod}>
+              <h3>{prod === 'main' ? 'TCM Main Run' : 'TCM Hyper-Short'}</h3>
+              {Object.keys(r.scores_by_window || {}).length === 0 ? <p>No frames from this product could be verified for this day.</p> : <>
+                {inWords(r).map((line) => <p key={line[0]}>{line.map((x) => <span key={x}>{x} </span>)}</p>)}
+                <Table head={['Ahead', 'It said', 'It came', 'Caught', 'False alarms', 'Error', 'Skill']}>
+                  {Object.entries(r.scores_by_window).map(([w, sc]) => <tr key={w}><td className="is-main">{WIN[w] || w}</td><td>{few(sc.mean_p)}</td><td>{few(sc.event_rate)}</td><td>{pct(sc.pod)}</td><td>{pct(sc.far)}</td><td>{sc.brier.toFixed(4)}</td><td>{sc.bss == null ? '—' : (Math.round(sc.bss * 100) / 100 || 0).toFixed(2)}</td></tr>)}
+                </Table>
               </>}
-              {r.diagnosis && Object.keys(r.diagnosis).length > 0 && (
-                <div style={{ fontSize: '0.7rem', marginTop: 6 }}>
-                  {Object.entries(r.diagnosis).map(([g, d]) => (
-                    <div key={g}><b>{GROUP[g] || g}</b>{': '}<span>{[`${d.n} squares`, d.lead_h != null && `${Math.round(d.lead_h)} h ahead on average`, d.mu_cape != null && `buoyancy ${Math.round(d.mu_cape)} J/kg`, d.shear_0_6km != null && `wind shear ${Math.round(d.shear_0_6km)} m/s`].filter(Boolean).join(' · ')}</span></div>
-                  ))}
-                </div>
-              )}
-            </div>
+              {r.diagnosis && Object.entries(r.diagnosis).map(([g, d]) => (
+                <p key={g} className="is-small"><b>{GROUP[g] || g}</b>{': '}<span>{[`${d.n} squares`, d.lead_h != null && `${Math.round(d.lead_h)} h ahead on average`, d.mu_cape != null && `buoyancy ${Math.round(d.mu_cape)} J/kg`, d.shear_0_6km != null && `wind shear ${Math.round(d.shear_0_6km)} m/s`].filter(Boolean).join(' · ')}</span></p>
+              ))}
+            </React.Fragment>
           ))}
-          <p style={{ fontSize: '0.68rem', color: T.faint }}>It said: the average chance. It came: the share of places with lightning. Caught: the struck places that had been given 30% or more. False alarms: the places given 30% or more that stayed without. Error: the mean square error, 0 is perfect. Skill: how much better it was than always giving the day’s average, 1 is perfect and below 0 is worse.</p>
-          <h4 style={{ color: T.text, marginBottom: 4 }}>What the model learned</h4>
-          <ul style={{ marginTop: 0, fontSize: '0.72rem' }}>
+          <p className="is-small">It said: the average chance. It came: the share of places with lightning. Caught: the struck places that had been given 30% or more. False alarms: the places given 30% or more that stayed without. Error: the mean square error, 0 is perfect. Skill: how much better it was than always giving the day’s average, 1 is perfect and below 0 is worse.</p>
+          <h3>What the model learned</h3>
+          <ul>
             {typeof rep.calibration_update === 'object' && Object.entries(rep.calibration_update).map(([k, c]) => (
               <li key={k}>{c.applied ? `The equation for the chance of a storm was set anew from ${c.n_days} days.` : (c.n_days ?? 0) < 21 || (c.n_lightning_days ?? 0) < 8
                 ? (c.n_days === 1 ? 'The equation for the chance of a storm stays as it is: it needs 21 days, and has 1.' : `The equation for the chance of a storm stays as it is: it needs 21 days, and has ${c.n_days ?? 0}.`) : 'The equation for the chance of a storm stays as it is: a new one did no better on the newest days.'}{c.brier_test_in_force != null && c.brier_test_new != null ? ` Error on the newest days: ${c.brier_test_in_force.toFixed(4)} as it was, ${c.brier_test_new.toFixed(4)} anew.` : ''}</li>
@@ -1240,6 +1055,6 @@ function LearningPanel() {
           </ul>
         </>
       )}
-    </div>
+    </>
   );
 }

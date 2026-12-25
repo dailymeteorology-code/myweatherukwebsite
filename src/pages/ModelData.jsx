@@ -524,7 +524,7 @@ function readLink() {
       mode: MODES.includes(q.get('mode')) ? q.get('mode') : 'forecast', m: q.get('m'), r: tParse(q.get('r')), v: q.get('v'), t: tParse(q.get('t')),
       at: nums('at', 4), c: q.get('c') ? q.get('c').split(',') : null, area: area.length >= 3 ? area : null, pin: nums('pin', 2), pn: q.get('pn'),
       cmp: q.get('cmp'), cv: q.get('cv'), p: q.get('p'), thr: Number.isFinite(thr) ? thr : null, dir: ['above', 'below'].includes(q.get('dir')) ? q.get('dir') : null,
-      l: q.get('l'), o: q.get('o'),
+      l: q.get('l'), o: q.get('o'), tool: q.get('tool'),
     };
   } catch { return null; }
 }
@@ -3476,7 +3476,11 @@ export default function ModelData() {
       const lons = L.area.map((r) => r[0]), lats = L.area.map((r) => r[1]);
       setHl({ id: 'drawn-link', name: 'Your area', polys: [[L.area]], bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] });
     }
-    if (L.pin) { const [gx, gy] = projection(gridName).toGrid(L.pin[1], L.pin[0]); setPin({ gx, gy, label: L.pn || undefined }); }
+    if (L.pin) {
+      const [gx, gy] = projection(gridName).toGrid(L.pin[1], L.pin[0]);
+      setPin({ gx, gy, label: L.pn || undefined });
+      if (L.tool === 'sounding') setPtool({ kind: 'sounding', lat: L.pin[0], lon: L.pin[1], place: L.pn || 'Here', gx, gy });       // from the TCM & MWUK page: the air above a place
+    }
   }, [view, counties]);                                    // eslint-disable-line react-hooks/exhaustive-deps
   /* the map in words, worked out when the browser has a moment rather than as a frame arrives (16 Nov
      2026: every county's cells, ~0.2 s the first time, held the first frame back from the screen) */

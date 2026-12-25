@@ -634,10 +634,10 @@ export default function TCMLeafletBase({
         <div data-opacity-slider="true" {...stopMapEvents}
           style={{ position: 'absolute', bottom: 10, left: 10, zIndex: 810, display: 'flex', alignItems: 'center', gap: 8, padding: '6px 11px', borderRadius: 10, maxWidth: 'calc(100% - 20px)', background: isDark ? 'rgba(10,18,38,0.82)' : 'rgba(255,255,255,0.86)', boxShadow: '0 2px 8px rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)' }}>
           <span style={{ fontSize: '0.7rem', fontWeight: 700, color: isDark ? '#94a3b8' : '#475569', userSelect: 'none', whiteSpace: 'nowrap' }}>
-            {isNarrow ? 'Opacity' : 'Risk opacity'}
+            Opacity
           </span>
           <input type="range" min={0} max={100} step={1} value={Math.round(overlayOpacity * 100)}
-            onChange={(e) => setOverlayOpacity(Number(e.target.value) / 100)} aria-label="Risk area opacity"
+            onChange={(e) => setOverlayOpacity(Number(e.target.value) / 100)} aria-label="How strongly the map is coloured"
             style={{ width: isNarrow ? 80 : 110, minWidth: 60, maxWidth: '40vw', accentColor: '#6366f1', cursor: 'pointer', touchAction: 'none' }} />
           <span style={{ fontSize: '0.7rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: isDark ? '#c7d2fe' : '#4338ca', minWidth: 32, textAlign: 'right', userSelect: 'none' }}>
             {Math.round(overlayOpacity * 100)}%
