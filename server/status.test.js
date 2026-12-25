@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { OK, DEG, OUT, span, byAge, runState, worst, londonDay, lastDays, record, mountStatus } from './status.js';
@@ -104,6 +105,39 @@ test('the route answers with every group, judged, when nothing behind it can be 
   assert.equal(all.find((it) => it.id === 'frost').state, OUT);
   assert.ok(!all.some((it) => it.id === 'frost-europe'));                       // no run of it ever here: not offered
   assert.ok(fs.existsSync(path.join(dir, 'history.json')));
+});
+
+test('a restart is no outage of the lightning warnings, unless no check follows it', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-'));
+  let lastCycleAt = null;
+  const srv = http.createServer((req, res) => {
+    const mine = req.url === '/api/aiw/status';
+    res.writeHead(mine ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(mine ? { paused: false, feeds: { blitzortung: { status: 'live' } }, engine: { lastCycleAt, ok: true } } : {}));
+  });
+  await new Promise((r) => { srv.listen(0, '127.0.0.1', r); });
+  t.after(() => srv.close());
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const routes = {};
+  mountStatus({ get: (p, h) => { routes[p] = h; } }, {
+    base: `http://127.0.0.1:${srv.address().port}`, dir, timers: false, env: {}, notify: null,
+    db: { resolveSession: () => null, list: () => [] }, frostRuns: async () => [], novaHealth: () => ({ run_id: null, init_utc: null, sync: {} }),
+  });
+  const ask = async (minutes) => {
+    t.mock.timers.setTime(start + minutes * MIN);
+    let body = null;
+    await routes['/api/status']({}, { set() {}, status() { return this; }, json(b) { body = b; } });
+    const it = body.groups.flatMap((g) => g.items).find((x) => x.id === 'aiw');
+    return [it.state, it.at];
+  };
+  assert.deepEqual(await ask(1), [OK, null]);                                    // just started: nothing checked yet, and no "last check" in 1970
+  lastCycleAt = start + 2 * MIN;
+  assert.deepEqual(await ask(5), [OK, new Date(lastCycleAt).toISOString()]);
+  assert.equal((await ask(10))[0], DEG);
+  assert.equal((await ask(40))[0], OUT);
+  lastCycleAt = null;
+  assert.deepEqual(await ask(50), [OUT, null]);                                  // it never began to check
 });
 
 test('the snow model says when its maps of the air have stopped, for the UK and for Europe', async () => {

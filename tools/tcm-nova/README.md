@@ -55,18 +55,18 @@ GitHub Actions makes the runs (`route_ci.py`, `.github/workflows/nova.yml`); the
 
 Claude writes the narrative analysis when `ANTHROPIC_API_KEY` is set. It never changes model settings; only the statistics do.
 
-## NOVA-AI (the calibration network)
+## The neural networks in it
 
-`nova/ai_cal.py` is TCM NOVA's own small neural network, written in numpy. No outside AI service is involved.
+TCM NOVA is physics first: the weather models, blended, and from them the ingredients of a storm. Small networks then turn those ingredients
+into the chance of lightning. Each is a plain feed-forward one with a single hidden layer (tanh), written in numpy; no outside AI service.
 
-**What it does.** It learns the probability that a thunderstorm is observed, given:
-- the raw forecast and its lead time
-- the environment: CAPE, CIN, shear, orographic ascent and how much the models disagree
-- the topography: height, slope, distance to the coast and landform
-- the **region** (England, Wales, Scotland, Ireland or sea), so each nation's terrain and climate gets its own correction
+| | Networks | Inputs | Hidden units | What follows |
+|---|---|---|---|---|
+| UK and Ireland (`nova/nova3.py`, `nova3_index.json`) | 4, averaged | 22 | 48 each | a logistic regression with the UKV's own lightning, CAPE, cold air and the hours ahead |
+| Europe and North Africa (`nova/europe/index.py`, `storm_index.npz`) | 2, and 320 boosted trees; half and half | 71 | 64 and 48 | corrections for season, place and hours ahead |
 
-**Training.** It's trained on hindcasts plus the nightly verification record, and validated on whole held-out days.
+The hour-by-hour forecast and Hyper-Short's storms are made from the same chances. Hail, gusts and tornadoes come from published studies,
+not from a network. Two of the weather models it takes in, ECMWF's AIFS and its ensemble, are AI models themselves.
 
-**When it's used.** Only when it beats both the raw forecast and the isotonic curves. It then takes priority in both the Main Run and Hyper-Short. Every report lists its Brier score per region.
-
-**Grids.** These now cover all of Ireland (x0 = −230 km), with terrain version 1.1.0.
+`nova/ai_cal.py` ("NOVA-AI", 32 hidden units) corrected the chances until December 2026. It is no longer trained or applied; only the retired
+`nova/main_run.py` used it.

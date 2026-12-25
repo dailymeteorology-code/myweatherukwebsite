@@ -167,7 +167,7 @@ export function mountStatus(app, {
     const nx = next.json || {};
     const model = (id) => models.find((m) => m.id === id) || null;
     const newestOf = (m) => Date.parse(m?.runs?.[0]?.run);
-    const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+    const iso = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null);
     const unreachable = (what) => ({ state: OUT, text: `${what} is not answering` });
 
     /* a model of the Model Data page */
@@ -231,11 +231,11 @@ export function mountStatus(app, {
       let j; let at = NaN;
       if (!aiw.ok) j = unreachable('AI Lightning Warnings');
       else {
-        const s = aiw.json;
-        at = Number(s.engine?.lastCycleAt);
-        const age = now - at;
+        const s = aiw.json, last = s.engine?.lastCycleAt;
+        at = last == null ? NaN : Number(last);
+        const age = now - (at > 0 ? at : started);          // no check yet: counted from the restart, whose first one follows within two minutes
         if (s.paused) j = { state: DEG, text: 'Paused for now' };
-        else if (!Number.isFinite(at) || age > 30 * MIN) j = { state: OUT, text: 'Not checking for storms' };
+        else if (age > 30 * MIN) j = { state: OUT, text: 'Not checking for storms' };
         else if (age > 5 * MIN || s.engine?.ok === false) j = { state: DEG, text: 'Checking for storms more slowly than usual' };
         else if (Object.values(s.feeds || {}).some((f) => f.status !== 'live')) j = { state: DEG, text: 'Waiting for live lightning' };
         else j = { state: OK, text: 'Watching for storms' };
