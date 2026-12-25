@@ -196,6 +196,9 @@ function python(args, onExit, extraEnv = {}, urgent = false) {
   return child;
 }
 
+/** A job of tools/modeldata for another part of the site, below normal priority: { code, err } when it ends. */
+export const runPython = (args, env = {}) => new Promise((ok) => python(args, (code, err) => ok({ code, err: err || '' }), env));
+
 const runIso = (tag) => `${tag.slice(0, 4)}-${tag.slice(4, 6)}-${tag.slice(6, 8)}T${tag.slice(9, 11)}:${tag.slice(11, 13)}Z`;
 const framesRoot = (model) => path.join(DATA, gridOf(model) === 'uk' ? 'frames' : `frames_${gridOf(model)}`);
 const frameDir = (model, run, v) => (model === 'frost' ? path.join(FROST_RUNS, run, v)
@@ -869,6 +872,7 @@ export function mountModelData(app) {
   });
   /* MODELDATA_TEST=1: a copy of this module run beside the site on a copy of its data, to test the layers' jobs
      (17 Nov 2026): none of the site's own upkeep (catalogue, warming, live layers, long range) */
+  let refreshLong = () => {};
   if (process.env.MODELDATA_TEST !== '1') {
     refreshCatalog();
     setInterval(refreshCatalog, 3 * 60 * 1000).unref();      // new runs and new steps within ~3 min of reaching AWS
@@ -880,7 +884,7 @@ export function mountModelData(app) {
     /* Long range (15 Nov 2026): the stratospheric polar vortex and the MJO (mdata/longrange.py), made
        again every 6 hours; what does not change (past days, a GEFS run already read) is kept, not fetched */
     let longBusy = false;
-    const refreshLong = () => {
+    refreshLong = () => {
       if (longBusy) return;
       longBusy = true;
       python(['mdata.longrange'], (code, err) => {

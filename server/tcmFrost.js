@@ -301,6 +301,17 @@ async function readNpy(file) {
   const shape = (/'shape':\s*\(([^)]*)\)/.exec(header)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean).map(Number);
   return { descr: /'descr':\s*'([^']+)'/.exec(header)?.[1], shape, data: b.subarray(start + hl) };
 }
+const dems = new Map();
+/** The height of the ground (m) at a place: the UK and Ireland's map at 2 km where it covers it, else Europe's at 5 km; null off both. */
+export async function groundAt(lat, lon) {
+  for (const region of ['uk', 'eu']) {
+    const c = cellOf(region, lat, lon);
+    if (!c) continue;
+    const dem = await kept(dems, region, () => readNpy(path.join(STATIC, PARTS[region].dem)), 2);
+    return dem.data.readInt16LE(2 * (c[1] * GRIDS[region].nx + c[0]));
+  }
+  return null;
+}
 const grounds = new Map();
 const terrain = (region) => kept(grounds, region, async () => {
   const dem = await readNpy(path.join(STATIC, PARTS[region].dem)), [ny, nx] = dem.shape;

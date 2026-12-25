@@ -28,7 +28,8 @@ import { searchPlaces } from './placeSearch.js';
 import { novaThunderAt } from './novaPoint.js';
 import { accountOf } from './accountGate.js';
 import { apiNeedsAccount } from '../src/lib/accountAccess.js';
-import { frostPoint } from './tcmFrost.js';
+import { frostPoint, groundAt } from './tcmFrost.js';
+import { carryOn, cubes3, lateAt, startWorld } from './worldWeather.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
 import { mountOutside } from './location/outside.js';
@@ -465,7 +466,8 @@ async function hoursAt(lat, lon) {
   return { ...out, cell: { row: at.row, col: at.col, offset_km: at.km } };
 }
 /** The days: the freshest MWUK Mix, the newest long one (T+114) round and beyond it, then the Met Office
-    Global. With no Mix yet, the UKV stands in for it (runs[].model says which). */
+    Global, then ECMWF's ensembles to the tenth day and past it (worldWeather.js, 25 Dec 2026). With no Mix
+    yet, the UKV stands in for it (runs[].model says which). */
 async function outlookAt(lat, lon) {
   let mix = await cubes2('mix');
   if (!mix.length) mix = await cubes2('ukv');
@@ -478,16 +480,18 @@ async function outlookAt(lat, lon) {
   if (mog[0]) layers.push({ c: mog[0], keep: (t) => t > end });
   if (!layers.length) return null;
   const out = await layered(layers, lat, lon);
-  return out.times.length ? out : null;
+  if (!out.times.length) return null;
+  const metres = await groundAt(lat, lon).catch(() => null);
+  return carryOn(out, await lateAt(lat, lon, metres).catch(() => null));
 }
 /* Each cell's hours and days, kept until a cube is rebuilt: a place opened again (or a neighbour in
    the same 2 km cell) is answered without touching the drive. */
 const pointCache = new Map();
 async function pointAt(lat, lon) {
-  const [u, x, g] = await Promise.all([cubes2('ukv'), cubes2('mix'), cubes2('mo_global')]);
+  const [u, x, g, l] = await Promise.all([cubes2('ukv'), cubes2('mix'), cubes2('mo_global'), cubes3('late')]);
   if (!u.length) return null;
   const at = cellIn(u[0].man.grid, lon, lat);
-  const key = `${at.row},${at.col}|${[...u, ...x, ...g].map((c) => c.key).join(',')}`;
+  const key = `${at.row},${at.col}|${[...u, ...x, ...g, ...l.slice(0, 1)].map((c) => c.key).join(',')}`;
   let hit = pointCache.get(key);
   if (!hit) {
     hit = (async () => ({ fc: await hoursAt(lat, lon), ol: await outlookAt(lat, lon).catch(() => null) }))();
@@ -1129,6 +1133,7 @@ async function sendJson(req, res, obj) {
 export function mountLocationWeather(app, { lightning = null } = {}) {
   /* floods, health alerts, air quality, the tide and the normals (location/outside.js, Phase E) */
   mountOutside(app);
+  startWorld();                                                              // the days past the Met Office Global's end
   const point = (req, res) => {
     const lat = Number(req.query.lat), lon = Number(req.query.lon);
     if (!(Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { res.status(400).json({ error: 'lat and lon are needed' }); return null; }

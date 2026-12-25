@@ -647,7 +647,8 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   if (plot && obsEnd > x0 && DASHED.includes(metric)) legend.push(['Dashed: observed', 'repeating-linear-gradient(90deg,rgba(255,255,255,0.85) 0 4px,transparent 4px 8px)']);
   /* a day past the UKV (the outlook's Met Office Global): three- and six-hourly, with fewer measures */
   const ext = hs.filter((h) => h.ext);
-  if (ext.length && !note) note = `From ${sourceName(ext[0].src)} past the UKV's last hour: every three or six hours, with fewer measures.`;
+  if (ext.length && ext.every((h) => h.ens)) note = `The middle of ECMWF's ${ext[0].ens} forecasts, every three hours. The weather is less certain this far ahead, and there are fewer measures.`;
+  else if (ext.length && !note) note = `From ${sourceName(ext[0].src)} past the UKV's last hour: every three or six hours, with fewer measures.`;
   else if (ext.length) note += ` Later hours from ${sourceName(ext[0].src)}, every three or six hours.`;
 
   return (

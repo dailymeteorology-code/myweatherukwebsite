@@ -520,7 +520,9 @@ export function shape(resp, nowMs = Date.now()) {
      Office Global, so the hourly strip and the detailed forecast reach the last day too (the user:
      "add Saturday"). Marked `ext`, with the model they came from. */
   const lastT = hours.length ? hours[hours.length - 1].t : 0;
-  const ext = (outlook?.steps || []).filter((x) => x.t > lastT && x.full).map((x) => ({
+  /* as far as the last day's night: the ensembles go on past the tenth day */
+  const lastDay = outlook?.days.at(-1)?.day || null, extEnd = lastDay ? londonAt(nextDay(lastDay), 6) : Infinity;
+  const ext = (outlook?.steps || []).filter((x) => x.t > lastT && x.full && x.t <= extEnd).map((x) => ({
     ...x, i: -1, day: ukDay(x.t), run: null, ext: true, src: x.model, nova: novaAt.get(x.t) ?? null,
     pThunder: null, lightning: null, cloudBase: null, frz: null, freeze: null, warmAloft: null, snowLying: null,
   }));
@@ -590,7 +592,7 @@ export function shape(resp, nowMs = Date.now()) {
       partial: hs.length && (hs[hs.length - 1].t - hs[0].t) < 18 * 36e5 && !isToday,
     };
   /* a day the forecast only touches (the last step at midnight) is no day to show */
-  }).filter((d) => d.isToday || (d.hours[d.hours.length - 1].t - d.hours[0].t) >= 6 * 36e5);
+  }).filter((d) => d.isToday || ((d.hours[d.hours.length - 1].t - d.hours[0].t) >= 6 * 36e5 && (!lastDay || d.day <= lastDay)));
 
   return {
     location: loc, hours: allHours, full: allFull, days, now: nowHour, nowIdx, observed, analysis: an, minutely,
@@ -750,8 +752,25 @@ const londonAt = (day, hour) => {
   return guess - off * 36e5;
 };
 const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
-const SOURCE_NAMES = { mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV' };
+const SOURCE_NAMES = { mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV', ECMWF: 'ECMWF, 50 forecasts' };
 export const sourceName = (m) => SOURCE_NAMES[m] || m;
+
+/* THE DAYS PAST THE MET OFFICE GLOBAL'S END (25 Dec 2026, the user: "extend the location weather forecast to 10 days"): fifty
+   forecasts of ECMWF's, of which the server gives the middle, the range most fall in and how many have rain (server/
+   worldWeather.js). Rain there is counted over half a day at a time, its amount spread over it, so a step's own rate says
+   little: the weather is wet once at least half of the forecasts have rain in that half-day, as much of it as the middle one
+   has over all of it. */
+export function likelyCond(s) {
+  const broken = (s.tcc ?? 50) < 85;
+  if ((s.pHalf ?? 0) >= 50 && (s.precip ?? 0) > 0) {
+    const mm = (s.precip / s.span) * 12, snow = snowShareOf(s);
+    if (snow >= 0.7) return mm >= 8 ? 'heavySnow' : broken ? 'snowShowers' : 'snow';
+    if (snow >= 0.5) return 'sleet';
+    if (snow >= 0.3) return 'mix';
+    return mm >= 12 ? (broken ? 'heavyShowers' : 'heavyRain') : broken ? 'showers' : mm >= 2 ? 'rain' : 'lightRain';
+  }
+  return classify({ ...s, precip: 0, precipRate: 0, snow: 0, snowRate: 0 });
+}
 
 function skyCond(list) {
   const c = list.reduce((s, h) => s + (h.tcc ?? 50), 0) / Math.max(1, list.length);
@@ -790,7 +809,10 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const lo = min([...vals('t2'), ...amt.map((s) => s.tmin).filter((v) => v != null)]);
   const rain = amt.reduce((s, x) => s + (x.precip ?? 0), 0);
   const snow = amt.reduce((s, x) => s + (x.snow ?? 0), 0);
-  const pRain = max(amt.map((s) => s.pRain).filter((v) => v != null));
+  /* the chance of rain: of its likeliest hour, and past the Global's end that over the half-day itself */
+  const halves = amt.filter((s) => s.pHalf != null);
+  const pRain = max([...amt.filter((s) => s.pHalf == null).map((s) => s.pRain).filter((v) => v != null),
+    ...(halves.length ? [Math.round(halves.reduce((s, x) => s + x.pHalf, 0) / halves.length)] : [])]);
   const full = inst.filter((s) => s.cond);
   const wet = amt.filter((s) => s.cond && isWet(s.cond));
   const wetHours = wet.reduce((s, x) => s + (x.span || 1), 0);
@@ -817,9 +839,19 @@ function partOfDay(kind, from, to, ctx, start = from) {
     kind, from, to, start, partial: cover < 0.95, hi, lo, cond, windy: inst.filter((s) => s.windy).length >= 2 || (strongest && windyOf(strongest)),
     rain, snow, pRain, fallKind, wind: strongest?.wind ?? null, wdir: strongest?.wdir ?? null, gust: max(vals('gust')),
     feelsLo: min(vals('feels')), feelsHi: max(vals('feels')), uvi, rh: rhs.length ? rhs.reduce((s, x) => s + x, 0) / rhs.length : null,
+    rainTop: halves.length && halves.length === amt.length ? max(halves.map((s) => s.rainTop).filter((v) => v != null)) : null,
     vis: min(vals('vis')), snowCond: sc, thunder, frost: frostOver(base.frost, from, to),
     models: [...new Set([...inst, ...amt].map((s) => s.model).filter(Boolean))],
   };
+}
+const DAYS = 10;
+/** Where eight in ten of the forecasts put a day's high and its low ({ hi: [from, to], lo: [from, to], of }), for a day that is
+    mostly past the Global's end; else null. */
+function likelyRange(steps, from, to) {
+  const list = steps.filter((s) => s.ens && s.t - (s.span * 36e5) / 2 >= from && s.t - (s.span * 36e5) / 2 < to);
+  if (list.reduce((s, x) => s + x.span, 0) < 15) return null;
+  const top = (k) => Math.max(...list.map((s) => s[k] ?? -99)), low = (k) => Math.min(...list.map((s) => s[k] ?? 99));
+  return { hi: [top('hiFrom'), top('hiTo')], lo: [low('loFrom'), low('loTo')], of: list[0].ens };
 }
 export function outlookOf(resp, base, nowMs = Date.now()) {
   const ol = resp.outlook;
@@ -837,6 +869,10 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       fog: at('fog', i), uvi: uvIndex(at('uv_down', i)), snowCond: at('snow_cond', i), pRain: ol.p_rain?.[i] ?? null,
       sw: at('sw_down', i), cape: at('cape_mu', i),
     };
+    if (run.model === 'ECMWF') {
+      Object.assign(s, { ens: run.members || 50, pHalf: at('p_rain12', i), rainTop: at('precip_hi', i),
+        hiFrom: at('tmax_lo', i), hiTo: at('tmax_hi', i), loFrom: at('tmin_lo', i), loTo: at('tmin_hi', i) });
+    }
     /* a field the Mix has no step amount for yet: its rate over the step */
     if (s.precip == null && s.precipRate != null) s.precip = s.precipRate * s.span;
     if (s.snow == null && s.precip != null) s.snow = s.precipRate ? s.precip * Math.min(1, (s.snowRate ?? 0) / s.precipRate) : 0;
@@ -845,7 +881,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
     s.sun = sunElevation(t, lat, lon);
     s.isDay = s.sun > -0.833;
     s.full = s.t2 != null && s.tcc != null;
-    s.cond = s.full ? classify(s) : null;
+    s.cond = s.full ? (s.ens ? likelyCond(s) : classify(s)) : null;
     s.windy = s.full && windyOf(s);
     s.kind = kindOf(snowShareOf(s), s.t2, s.hailRate, rateOf(s));
     return s;
@@ -853,7 +889,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
   const ctx = { steps, base, nowMs };
   const today = ukDay(nowMs), last = steps[steps.length - 1].t;
   const days = [];
-  for (let day = today, n = 0; n < 12; day = nextDay(day), n++) {
+  for (let day = today, n = 0; n < DAYS; day = nextDay(day), n++) {
     const d6 = londonAt(day, 6), d18 = londonAt(day, 18), n6 = londonAt(nextDay(day), 6);
     if (d6 > last) break;
     const isToday = day === today;
@@ -876,6 +912,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       frost: fd, thunder, sun: sunTimes(day, lat, lon), moon: moonPhase(d18 + 6 * 36e5),
       models: [...new Set(parts.flatMap((p) => p.models))],
       partial: parts.some((p) => p.partial) || (!nightPart && !isToday),
+      likely: likelyRange(steps, londonAt(day, 0), londonAt(nextDay(day), 0)),
     });
   }
   return { days, steps, runs: ol.runs, anchor: ol.anchor || null };

@@ -172,7 +172,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
             sub={x.sun > 0 ? null : `${Math.round(moon.lit * 100)}% lit`} />
         </div>
         <p className="lw-sh-src">
-          {h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : isNow ? 'Now: the UKV analysed with station reports and the radar.' : 'Met Office UKV 2 km.'}
+          {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : isNow ? 'Now: the UKV analysed with station reports and the radar.' : 'Met Office UKV 2 km.'}
           {x.span > 1 && !isNow ? (h.onward ? ` Amounts are for the ${x.span} hours from ${hhmm(h.t)}.` : ` Amounts are for the ${x.span} hours to ${hhmm(h.t)}.`) : ''}
         </p>
       </div>
