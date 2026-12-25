@@ -29,8 +29,9 @@ const VAR_V = { ptype: 2 };
 /* and per model, when a model's frames change: AIFS v2 (13 Nov 2026) its precipitation no longer 1000x */
 /* ICON-EU 2: its weather symbols and precipitation types remade with rounded edges (15 Nov 2026) */
 /* GDPS 3: its rain rates no longer 1000x at most steps, its own type codes read right (15 Nov 2026) */
-/* MWUK SHORT 2 (23 Dec 2026) and MWUK 2 (25 Dec 2026): their rain covers what the radar's does */
-const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 2, consensus: 2 };
+/* MWUK SHORT 2 (23 Dec 2026) and MWUK 2 (25 Dec 2026): their rain covers what the radar's does. MWUK 3 and MWUK Europe 2 (25 Dec 2026):
+   its temperature, wind and pressure from what each model was measured to be worth (tools/modeldata/mdata/weights.py) */
+const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 2, consensus: 3, consensus_eu: 2 };
 
 /* The display grid in use (lib/modelGrids): the UKV's 2 km grid or the global models' wide 8 km
    one. NX, NY, GRID and REGIONS are live bindings: setGrid() switches them for every importer. */

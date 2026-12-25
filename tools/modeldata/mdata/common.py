@@ -280,12 +280,13 @@ def read_frame(path: Path):
     n = struct.unpack('<I', raw[:4])[0]
     h = json.loads(raw[4:4 + n])
     q = np.frombuffer(raw, np.uint8, h['nx'] * h['ny'], 4 + n).reshape(h['ny'], h['nx'])
+    k = np.arange(256)                                 # what each of the 256 numbers stands for, looked up cell by cell
     if h.get('scale') == 'sqrt':
         flo, fhi = np.sqrt(max(h['lo'], 0)), np.sqrt(h['hi'])
-        v = (flo + q / 254.0 * (fhi - flo)) ** 2
+        v = (flo + k / 254.0 * (fhi - flo)) ** 2
     else:
-        v = h['lo'] + q / 254.0 * (h['hi'] - h['lo'])
-    return np.where(q == 255, np.nan, v).astype(np.float32), h
+        v = h['lo'] + k / 254.0 * (h['hi'] - h['lo'])
+    return np.where(k == 255, np.nan, v).astype(np.float32)[q], h
 
 
 def write_frame(path: Path, a, enc, meta):

@@ -122,6 +122,6 @@ def test_a_step_with_too_few_members_is_not_made():
 # ── frames made another way ─────────────────────────────────────────────
 def test_the_layers_its_rain_is_in_carry_its_number():
     way = MODELS['consensus'].made
-    assert {'precip_rate', 'rain_agree', 'ptype'} <= set(way) and set(way.values()) == {C.RAIN_MADE}
-    assert not {'precip_total', 'precip_24h', 'snow_total', 't2', 'mslp', 'gust10'} & set(way)               # the totals are the median of the members' totals
-    assert job.made_now('consensus', 'precip_rate') == C.RAIN_MADE and job.made_now('consensus', 't2') is None
+    assert {k: way[k] for k in ('precip_rate', 'rain_agree', 'ptype')} == dict.fromkeys(('precip_rate', 'rain_agree', 'ptype'), C.RAIN_MADE)
+    assert not {'precip_total', 'precip_24h', 'snow_total', 't850', 'tcc'} & set(way)                        # the totals are the median of the members' totals
+    assert job.made_now('consensus', 'precip_rate') == C.RAIN_MADE and job.made_now('consensus', 't850') is None      # (t2, the wind...: test_weights.py)

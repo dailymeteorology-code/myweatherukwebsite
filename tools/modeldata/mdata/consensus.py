@@ -26,9 +26,12 @@ Steps. Every three hours to T+120, then every six to T+360, while at least four 
 far; a member with no step at that valid time is drawn between its two nearest steps.
 
 Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
-  * t2, mslp, wind10, gust10, tcc, t850, z500 and (17 Nov 2026, the user: "any more
-    variables you can add to the MWUK model") every layer most members give: the dew point, the ground
-    and sea temperature, wind chill, temperature at 925, 700 and 500 hPa, humidity at 850 and 700 hPa,
+  * t2, td2, wind10, gust10 and mslp (since 25 Dec 2026): the members by how much each was found to count at that
+    lead time against weather stations, less their usual error, with the UKV's own detail (mdata/weights.py); the wind
+    chill is that of this temperature and wind;
+  * tcc, t850, z500 and (17 Nov 2026, the user: "any more
+    variables you can add to the MWUK model") every layer most members give: the ground
+    and sea temperature, temperature at 925, 700 and 500 hPa, humidity at 850 and 700 hPa,
     the 850 hPa height, the 1000-500 hPa thickness, wind at 925, 850, 700, 500, 300 and 250 hPa, vertical
     motion at 700 hPa, vorticity at 500 hPa, low, medium and high cloud, visibility, sunshine (downward
     solar radiation), CAPE and precipitable water: the median of the members that give it (MEDIAN);
@@ -72,7 +75,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import rain as R
+from . import rain as R, weights as W
 from .mix import AS_OFTEN as MIX_AS_OFTEN
 from .common import DATA, GRID, GRIDS, ROOT, frames_root, grid_of, lonlat, read_frame, smooth_sample, static_root, write_json
 
@@ -121,7 +124,7 @@ MIN_TYPED = 2                  # ptype: its rate from those, its kind while two 
 STATE = DATA / 'consensus.json'
 LEADS = list(range(0, 121, 3)) + list(range(126, 361, 6))   # to T+360 (16 Nov 2026): GFS, IFS, AIFS and AIGFS reach it
 
-SOURCE_CONS = ('MWUK: the median of nine models (Met Office UKV and Global, ECMWF IFS and AIFS, NOAA GFS and AIGFS, '
+SOURCE_CONS = ('MWUK: nine models as one (Met Office UKV and Global, ECMWF IFS and AIFS, NOAA GFS and AIGFS, '
                'DWD ICON-EU, ECCC GDPS, Meteo-France ARPEGE), on the UKV 2 km grid')
 VARIABLES_CONS = {
     'rain_agree': dict(label='Models showing rain', unit='%', group='Precipitation', lo=0, hi=100),
@@ -291,9 +294,14 @@ class ConsensusModel:
 
     @property
     def made(self):
-        """{layer: RAIN_MADE} for every layer the rain's rate is in (recipes.made_of)."""
+        """{layer: number} for every layer made another way than the plain median: those the rain's rate is in and those of
+        mdata/weights.py, and whatever is made from either (recipes.made_of). One made from both has the two numbers together."""
+        return self._made(RAIN_MADE, 100 * W.MADE)
+
+    def _made(self, rain, weights):
         from .recipes import made_of
-        return made_of(self.variables, {'precip_rate', 'rain_agree', 'ptype'}, RAIN_MADE)
+        a, b = made_of(self.variables, {'precip_rate', 'rain_agree', 'ptype'}, rain), made_of(self.variables, W.OWN, weights)
+        return {v: a.get(v, 0) + b.get(v, 0) for v in self.variables if v in a or v in b}
 
     def entry(self, run):
         """A Consensus run's catalogue entry (or, before the catalogue lists it, worked out the same way)."""
@@ -325,7 +333,7 @@ class ConsensusModel:
 
     def sources(self, var):
         """The members' layers a layer of its is made from."""
-        return SRC_OF.get(var, [var])
+        return list(W.needs(var)) if var in W.OWN else SRC_OF.get(var, [var])
 
     def members(self, run, var, h=None):
         """(model, its run) of each member that gives this layer's sources: the main runs first, then the
@@ -600,6 +608,8 @@ class ConsensusModel:
         return typed_rate(rate, code)
 
     def field(self, run, h, var, prev_h, prev_raw=None):
+        if var in W.OWN:                                   # its temperature, wind... (mdata/weights.py)
+            return W.field(self, run, h, var)
         if var == 'ptype':
             return self._ptype(run, h, prev_h)
         if var in ('precip_rate', 'rain_agree'):           # its rain (the module's Rain)

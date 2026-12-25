@@ -8,9 +8,10 @@ different data for the UK"), so each is its UK model's own forecast there and ca
   runs, ICON-EU with its whole area), cell by cell their middle. The UKV reaches the British Isles and round them,
   ICON-EU and ARPEGE Europe: each counts less towards the edge of its own map (`place`), so the middle is a weighted
   one (`middle`: the mean of the members' central tenth, by weight; of members that all count in full it is the plain
-  median, MWUK's own) and no edge shows. Its rain is made as MWUK's is (mdata/rain.py), each model's rates read as the
-  radar's by tables for 10 km squares (AS_OFTEN), within windows of about 1000 km; MWUK's own rain is laid in over
-  the UK's map, with a soft edge.
+  median) and no edge shows. Its rain is made as MWUK's is (mdata/rain.py), each model's rates read as the
+  radar's by tables for 10 km squares (AS_OFTEN), within windows of about 1000 km. MWUK's own rain, and its own
+  temperature, dew point, wind, gusts, pressure and wind chill (mdata/weights.py: how much each model counts there was
+  measured at the UK's and Ireland's weather stations only), are laid in over the UK's map, with a soft edge.
 
   MWUK SHORT Europe (`mix_eu`): over the UK's map MWUK SHORT itself, every layer of it; around it the mean of the
   three models that forecast Europe hour by hour in detail: ICON-EU 6.5 km, ARPEGE 0.1 degree and the Met Office
@@ -38,7 +39,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import consensus as C, mix as M, rain as R
+from . import consensus as C, mix as M, rain as R, weights as W
 from .common import DATA, frames_root, grid_meta, grid_of, lonlat, njit, write_json
 from .consensus import ConsensusModel, _utc
 
@@ -254,6 +255,9 @@ class Wide(ConsensusModel):
     res_km = 10.0
     ASKS = True
 
+    def sources(self, var):
+        return C.SRC_OF.get(var, [var])
+
     def _onto(self, mid, a):
         return a if grid_of(mid) == self.grid else on_wide(a)
 
@@ -326,13 +330,12 @@ class ConsensusEurope(Wide):
 
     def __init__(self):
         super().__init__()
-        self._uk = ConsensusModel()                              # MWUK itself, for its rain over the UK
+        self._uk = ConsensusModel()                              # MWUK itself, for its own layers over the UK
         self._uk.ASKS = True
 
     @property
     def made(self):
-        from .recipes import made_of
-        return made_of(self.variables, {'precip_rate', 'rain_agree', 'ptype'}, 100 * C.RAIN_MADE + CONS_MADE)
+        return self._made(100 * C.RAIN_MADE + CONS_MADE, 10000 * W.MADE)
 
     @staticmethod
     def _listed(models):
@@ -343,12 +346,12 @@ class ConsensusEurope(Wide):
 
     def prepare(self, run, var, first=None):
         super().prepare(run, var, first)
-        if var in ('precip_rate', 'rain_agree') and not self._status('consensus', run, var)[0]:
-            self._uk.prepare(run, 'precip_rate', first)          # its rain is not made yet: worked out here (never waited
+        if (var in ('precip_rate', 'rain_agree') or var in W.OWN) and not self._status('consensus', run, var)[0]:
+            self._uk.prepare(run, var, first)                    # its own is not made yet: worked out here (never waited
             #                                                      for: its own making waits for this grid's workers)
 
-    def _uk_rain(self, run, h, var):
-        """MWUK's own rain (or how many show it), on the UK's grid: its frame, or worked out."""
+    def _uk_own(self, run, h, var):
+        """MWUK's own layer, on the UK's grid: its frame, or worked out."""
         whole, d = self._status('consensus', run, var)
         if whole and (d / f'{h}.bin').exists():
             return self._read(d / f'{h}.bin')
@@ -414,7 +417,7 @@ class ConsensusEurope(Wide):
         if var == 'ptype':
             return self._ptype(run, h, prev_h)
         if var in ('precip_rate', 'rain_agree'):
-            uk = self._uk_rain(run, h, var)
+            uk = self._uk_own(run, h, var)
             got = self.rates(run, h)
             if var == 'precip_rate':
                 return laid_in(self._together(got), uk)
@@ -435,7 +438,8 @@ class ConsensusEurope(Wide):
             if var in ('t2_spread', 'mslp_spread'):
                 m = mean(fields, mids)
                 return np.sqrt(mean([(a - m) ** 2 for a in fields], mids))
-            return middle(fields, mids, C.MIN_NOW)
+            out = middle(fields, mids, C.MIN_NOW)
+        return laid_in(out, self._uk_own(run, h, var)) if var in W.OWN else out
 
 
 def consensus_entry(uk):

@@ -212,7 +212,7 @@ def test_mwuk_europes_runs_are_mwuks():
 # ── the two themselves, with members made up ──
 def test_mwuk_europe_says_what_mwuk_says_over_the_uk(monkeypatch):
     m = E.ConsensusEurope()
-    monkeypatch.setattr(m, '_uk_rain', lambda run, h, var: np.full(UK, 1.5 if var == 'precip_rate' else 80.0, np.float32))
+    monkeypatch.setattr(m, '_uk_own', lambda run, h, var: np.full(UK, 1.5 if var == 'precip_rate' else 80.0, np.float32))
     wet = np.zeros(WIDE, np.float32)
     wet[:, 900:] = 2.0
     monkeypatch.setattr(m, 'rates', lambda run, h: [(mid, wet, 1.0) for mid in ('ifs', 'gfs', 'gdps')])
@@ -221,7 +221,7 @@ def test_mwuk_europe_says_what_mwuk_says_over_the_uk(monkeypatch):
     j, i = spot(*MOSCOW)
     assert i > 900 and 1.9 < p[j, i] < 2.1 and np.isclose(n[j, i], 100)
     assert p[spot(*AZORES)] == 0 and n[spot(*AZORES)] == 0
-    assert m.made['precip_rate'] == 100 * C.RAIN_MADE + E.CONS_MADE and 't2' not in m.made      # made anew whenever MWUK's is
+    assert m.made['precip_rate'] == 100 * C.RAIN_MADE + E.CONS_MADE and 't850' not in m.made    # made anew whenever MWUK's is
 
 
 def test_types_by_weighted_votes_and_the_ukvs_by_parts(monkeypatch):

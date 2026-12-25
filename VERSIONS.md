@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.16.000 | 2026-12-25 | Update | — | Location Weather: ten days ahead | The Christmas list (Dec) |
+| 1.17.000 | 2026-12-25 | Update | — | MWUK: better temperature, wind and pressure for the first days | The Christmas list (Dec) |
+| 1.16.000 | 2026-12-25 | Update | a400d86 | Location Weather: ten days ahead | The Christmas list (Dec) |
 | 1.15.000 | 2026-12-25 | Update | c8fa941 | TCM & MWUK: a new, clean look on computers and tablets | The Christmas list (Dec) |
 | 1.14.003 | 2026-12-25 | Patch | 1217e8f | Location: the heading over a day's graph gives the same weather as the day's title | App: the Location page's icons and graph |
 | 1.14.002 | 2026-12-25 | Patch | 3db465e | Long Range: the observed sea temperatures are back and the MJO forecast is up to date | The Christmas list (Dec) |
