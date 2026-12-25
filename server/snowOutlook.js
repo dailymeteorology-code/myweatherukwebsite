@@ -383,14 +383,13 @@ export function createSnowOutlook({ dir, region = 'uk', log = () => {} }) {
     const today = ukDate(now), made = now.toISOString(), todo = [], done = [], run = { id: tag, made: m.created };
     for (let k = 0; k < 3; k += 1) {
       const date = addDays(today, k), own = periodsOf(m, date), hours = own.reduce((s, p) => s + (p.end - p.start) / HOUR, 0);
-      const lead = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${ukDate(new Date(m.run))}T12:00:00Z`)) / 864e5);
-      if (!hours || lead < 0 || lead > 3) continue;
+      if (!hours || Date.parse(`${date}T12:00:00Z`) - Date.parse(m.run) > 96 * HOUR) continue;      // nothing for it, or a run of days ago
       const late = hours < 12;
       if (late) keep.close(date);
       if (!force && keep.has(date, run)) continue;
-      const { parts, whole } = hours < 23 && lead === 0 ? hoursBefore(tag, date, runs) : { parts: [], whole: hours >= 23 };
+      const { parts, whole } = hours < 23 && date === ukDate(new Date(m.run)) ? hoursBefore(tag, date, runs) : { parts: [], whole: hours >= 23 };
       if (late && !whole) continue;                         // a few hours are not a day
-      todo.push({ date, lead, parts, late, whole_day: whole });
+      todo.push({ date, lead: k, parts, late, whole_day: whole });
     }
     const said = todo.length ? await inThread({ region, tag, days: todo.map(({ date, parts }) => ({ date, parts })), made }) : [];
     for (const { date, lead, late, whole_day } of todo) {

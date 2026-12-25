@@ -295,15 +295,14 @@ export function createOutlook({ novaData, dir, whole = async () => null, log = (
     for (let k = 0; k < 3; k += 1) {
       const date = addDays(today, k), dd = (m.days || []).find((d) => d.date === date);
       if (!dd || !dd.fields?.includes('p_thunder')) continue;
-      const lead = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${ukDate(new Date(init))}T12:00:00Z`)) / 864e5);
-      if (lead < 0 || lead > 3) continue;
+      if (Date.parse(`${date}T12:00:00Z`) - init > 96 * 36e5) continue;            // a run of days ago
       const covered = (dd.lead_min || []).length, full = Math.round(24 / (m.step_h || 3)), late = covered < full / 2;
       if (late) keep.close(date);
       if (!force && keep.has(date, { id: runId, made: m.published_utc })) continue;         // done from this very run already, in this very form
       let note = null;
-      if (lead === 0) { try { const w = await whole(m, 60000); note = w?.date === date ? w.note : null; } catch (e) { log(`[tcm-outlook] the whole of ${date}: ${e.message}`); } }
+      if (date === ukDate(new Date(init))) { try { const w = await whole(m, 60000); note = w?.date === date ? w.note : null; } catch (e) { log(`[tcm-outlook] the whole of ${date}: ${e.message}`); } }
       if (late && !note) continue;                          // a few hours are not a day
-      todo.push({ date, lead, note, late, whole_day: !!note || covered >= full - 1 });
+      todo.push({ date, lead: k, note, late, whole_day: !!note || covered >= full - 1 });
     }
     const slim = { run_id: runId, grid: m.grid, init_utc: m.init_utc, frames: m.frames.map((f) => ({ valid: f.valid, lead_min: f.lead_min })) };
     const said = todo.length ? await inThread({ region, runs, m: slim, days: todo.map(({ date, note }) => ({ date, note: note && { parts: note.parts } })), made }) : [];

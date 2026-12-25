@@ -188,6 +188,20 @@ test('in Europe the map goes where people live and snow is rare, and the text na
   assert.match(n.issue(CHRISTMAS).text, /Snow is usual there at this time of year\./);
 });
 
+test('an outlook is kept under the day it was made on, not the one its run began in', async () => {
+  const { keeper } = await import('./outlook/keep.js'), SUNDAY = '2026-12-27', k = keeper(path.join(tmp, 'kept'), 1);
+  const said = (made, lead_day) => ({ v: 1, date: SUNDAY, lead_day, run_id: made, made_utc: `${made}:00.000Z`, headline: '' }), kept = () => Object.values(k.day(SUNDAY).issues).map((x) => [x.lead_day, x.run_id]);
+  k.put(said('2026-12-25T02:52', 3)); k.put(said('2026-12-25T15:11', 2));       // as it was until then: the first of them, made two days before, as "three days before"
+  assert.deepEqual(kept(), [[2, '2026-12-25T15:11']]);
+  k.put(said('2026-12-26T02:50', 1));
+  assert.deepEqual(kept(), [[1, '2026-12-26T02:50'], [2, '2026-12-25T15:11']]);
+  assert.equal(k.latest(at('2026-12-26T10:00:00Z'))[1].run_id, '2026-12-26T02:50');
+  /* the run of 18:00 comes out in the night: for that day it is one made on the day */
+  const w = world('uk', [['20261224T1800Z', []]]);
+  await w.o.check(at('2026-12-25T02:52:00Z'));
+  assert.deepEqual([CHRISTMAS, '2026-12-26'].map((d) => { const i = w.issue(d); return [i.lead_day, i.whole_day]; }), [[0, true], [1, false]]);
+});
+
 test('the addresses: the newest three days, the days kept, one of them; the UK unless Europe is asked for', async () => {
   fs.rmSync(PARTS.uk.dir, { recursive: true, force: true }); fs.rmSync(PARTS.eu.dir, { recursive: true, force: true });
   put('uk', RUN, [MIDLANDS]);
