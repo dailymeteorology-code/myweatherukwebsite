@@ -1,7 +1,7 @@
 {
   "name": "myweatheruk-selfhost",
   "private": true,
-  "version": "1.12.18",
+  "version": "1.12.19",
   "type": "module",
   "description": "The full MyWeatherUK site, self-hosted. No Base44 runtime dependency.",
   "scripts": {

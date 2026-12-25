@@ -266,6 +266,15 @@ def features(m, dyn, h, sea_mask=None, dx=None):
     return o
 
 
+def taken_apart(m, g):
+    """One model's maps at one time, over the ground of grid.air_ground -> (the maps of this module, how far each thing snow needs is there)."""
+    from nova.europe import fields as NF
+    from nova.europe import storm as S
+    f = features(m, dict(zip(NF.DYN, S.meeting(m, g))), g['h'], g['sea'], 10000.0)
+    q = cold_share(m['t2'] - 273.15, m['d2'] - 273.15, f['t850'], g['near_sea'], g['isles'])
+    return f, present(f, q)
+
+
 # ── a run ───────────────────────────────────────────────────────────────────────────────────────
 def main():
     ap = argparse.ArgumentParser()
@@ -274,12 +283,10 @@ def main():
     ap.add_argument('--horizon', type=int, default=HORIZON_H)
     ap.add_argument('--sources', default=None)
     a = ap.parse_args()
-    from nova.europe import fields as NF
-    from nova.europe import storm as S
     from nova.europe.models import DET, weight
     from nova.grid import Grid
     from nova.sources import READERS
-    from .grid import isles as isles_of
+    from .grid import air_ground
     from .output import write_frame, write_status
     from .run import LOG, log, tag_of
     from .usual import UsualAir
@@ -290,11 +297,8 @@ def main():
     out = base / tag_of(cycle)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
-    grid, g = Grid.get(GRID), S.ground()
+    grid, g = Grid.get(GRID), air_ground()
     keys = [k for k in DET if not a.sources or k in a.sources.split(',')]
-    sea_mask = g['land'] < 0.5
-    near_sea = np.exp(-np.maximum(g['coast'], 0) / 60.0).astype(np.float32)
-    isl = isles_of(g['lat'], g['lon'])
     usual = UsualAir(g['lat'], g['lon'])
     leads = [L for L in LEADS if L <= a.horizon]
     # each model's newest run that is complete, and where it stops short its newest long one
@@ -333,10 +337,7 @@ def main():
                 problems.setdefault(k, []).append(f'{vt:%d %HZ}: {type(e).__name__}: {str(e)[:120]}')
                 r = None
             if r is not None and r.get('mslp') is not None:
-                dyn = dict(zip(NF.DYN, S.meeting(r)))
-                f = features(r, dyn, g['h'], sea_mask, 10000.0)
-                q = cold_share(r['t2'] - 273.15, r['d2'] - 273.15, f['t850'], near_sea, isl)
-                return f, present(f, q), (vt - m.run).total_seconds() / 3600
+                return *taken_apart(r, g), (vt - m.run).total_seconds() / 3600
         return None
     pool = cf.ThreadPoolExecutor(1)
     fetch = lambda L: {k: r for k, r in cf.ThreadPoolExecutor(len(models)).map(lambda k: (k, one(k, cycle + timedelta(hours=L))), models) if r}   # noqa: E731

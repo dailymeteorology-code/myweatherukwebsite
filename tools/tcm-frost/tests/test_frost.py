@@ -245,6 +245,28 @@ def test_the_depth_of_the_air():
     assert A.column(*sounding(-2.0, 5.0, 95))['freezing'][0] == 0
 
 
+def test_the_air_is_taken_apart_over_its_own_ground():
+    """The storm model's map of Europe grew on 24 December 2026, and this one, which had borrowed its ground, found nothing that fitted:
+    no map of the air was made for two runs. The ground is its own now, and a model's maps go through the whole of it."""
+    from frost.grid import air_ground
+    from nova.europe.ingredients import LEV, WLEV
+    from nova.europe import storm as S
+    g = air_ground()
+    shape = (A.FRAME['ny'], A.FRAME['nx'])
+    assert all(g[k].shape == shape for k in ('h', 'land', 'coast', 'gx', 'gy', 'lat', 'lon', 'f', 'sea', 'near_sea', 'isles'))
+    assert g['lat'][0, 0] < 35 < 65 < g['lat'][-1, 250] and .35 < g['land'].mean() < .65 and g['h'].max() > 2500       # row 0 = south
+    T, RH, ps, t2, d2, _ = sounding(1.0, 6.5, 90)
+    full = lambda v, *n: np.broadcast_to(f32(v).reshape(*n, 1, 1), (*n, *shape))                                    # noqa: E731
+    west = f32(np.full(shape, 12.0)) + 4 * np.sin(np.arange(shape[1]) / 20, dtype=np.float32)                        # a west wind, stronger here and weaker there
+    m = {'T': full(T, len(LEV)), 'RH': full(RH, len(LEV)), 'U': np.broadcast_to(west, (len(WLEV), *shape)), 'V': np.zeros((len(WLEV), *shape), np.float32),
+         'ps': full(ps, 1)[0], 't2': full(t2, 1)[0], 'd2': full(d2, 1)[0], 'u10': west, 'v10': np.zeros(shape, np.float32), 'mslp': full([1005.0], 1)[0]}
+    f, have = A.taken_apart(m, g)
+    assert have.shape == (4, *shape) and all(f[k].shape == shape for k in ('t850', 'front', 'trough', 'meeting', 'upslope', 'rh_low', 'sea_snow', 'wind'))
+    assert np.isfinite(f['upslope']).all() and f['upslope'].max() > 5 and f['upslope'].min() < -5                 # up one side of the hills, down the other
+    assert f['meeting'].max() > 1 > -1 > f['meeting'].min()
+    assert S.ground()['h'].shape != shape                                                                       # the storms' own map is another
+
+
 def test_snow_showers_need_a_warm_sea_upwind():
     sea = np.zeros((60, 60), bool)
     sea[:, 20:45] = True                                                                    # 250 km of water between two shores
@@ -323,7 +345,8 @@ def test_a_place_is_found_in_its_block():
     assert raw[(2 * 2 + 1) * m + j] == S[2, 1, c] and raw[3 * 2 * m + 1 * m + j] == D[1, 0, c]
 
 
-def test_which_run_is_due():
+def test_which_run_is_due(monkeypatch):
+    monkeypatch.setattr(route, 'REBUILD_BEFORE', '2026-12-01T00:00:00Z')                    # whichever engine is the newest today
     now = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
     new = '2026-12-24T08:00:00Z'
     name = lambda part, h: route.asset(part, datetime(2026, 12, 24, tzinfo=UTC) + timedelta(hours=h))       # noqa: E731

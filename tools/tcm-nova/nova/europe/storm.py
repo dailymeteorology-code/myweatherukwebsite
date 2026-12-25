@@ -138,11 +138,12 @@ def ingredients(m, rain, skt=None):
     return out.reshape((len(I.NAMES),) + sh)
 
 
-def meeting(m):
+def meeting(m, g=None):
     """Where the ingredients meet: winds coming together, fronts, the ground lifting the wind (fields.dynamics), at the scale the
     index learned them at: compared on one GFS run taken apart both ways, they are alike to a correlation of 0.87 to 0.97 with
-    the same spread (22 December 2026)."""
-    g = ground()
+    the same spread (22 December 2026). g: the ground (gx, gy, f) of the maps in m where they are not this model's own, as the
+    snow model's are not: ten-kilometre cells as well."""
+    g = ground() if g is None else g
     lev = {p: k for k, p in enumerate(I.WLEV)}
     tl = {p: k for k, p in enumerate(I.LEV)}
     s = lambda a: smooth(a, CELLS)                                                       # noqa: E731

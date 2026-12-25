@@ -138,9 +138,10 @@ def analyse_product(product, day, strikes, now, both=True):
             # environment at hits / misses / false alarms
             cls = {'hit': (pp >= 0.3) & oo, 'miss': (pp < 0.15) & oo, 'false_alarm': (pp >= 0.4) & ~oo}
             env = {}
-            for f in DIAG_FIELDS:
-                if f in m['fields']:
-                    env[f] = store.read_frame(product, rd.name, fr['lead_min'], f, grid.shape).astype(np.float32)[::T, ::T].ravel()
+            for f in DIAG_FIELDS:                                       # Hyper-Short keeps the state of the air with some of its frames only: each names the one
+                a = _frame(product, rd.name, fr.get('env_lead', fr['lead_min']), f, grid.shape) if f in m['fields'] else None
+                if a is not None:
+                    env[f] = a[::T, ::T].ravel()
             for g, mask in cls.items():
                 mask = mask & ok
                 if not mask.any():

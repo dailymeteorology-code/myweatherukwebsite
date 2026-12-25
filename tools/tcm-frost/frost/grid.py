@@ -21,9 +21,26 @@ def isles(lat, lon):
 
 
 def nova_static():
-    """TCM NOVA's ground over Europe (10 km, row 0 = south): height, coast (km, positive inland) and more."""
+    """The ground of Europe at 10 km (row 0 = south): height, coast (km, positive inland) and more. TCM NOVA's first map of Europe,
+    which this model was fitted with and keeps, whatever map the storms are now worked out on."""
     import nova
     return np.load(Path(nova.__file__).resolve().parent / 'europe' / 'static.npz')
+
+
+def air_ground():
+    """The still parts of the map of the air (nova's eu10km, which nova_static is on): height (m), land (a share), coast (km inland),
+    slopes, latitude and longitude, the turning of the earth, and what the rain-or-snow rule asks of a place."""
+    from nova.grid import Grid
+    z = nova_static()
+    lon, lat = Grid.get('eu10km').lonlat
+    o = {k: z[k].astype(np.float32) for k in ('h', 'land', 'coast', 'gx', 'gy')}
+    o['land'] = o['land'] / 250
+    o['lat'], o['lon'] = lat.astype(np.float32), lon.astype(np.float32)
+    o['f'] = (2 * 7.292e-5 * np.sin(np.radians(lat))).astype(np.float32)
+    o['sea'] = o['land'] < 0.5
+    o['near_sea'] = np.exp(-np.maximum(o['coast'], 0) / 60.0).astype(np.float32)
+    o['isles'] = isles(o['lat'], o['lon'])
+    return o
 
 
 class Cells:
