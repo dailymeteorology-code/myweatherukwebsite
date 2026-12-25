@@ -10,9 +10,10 @@ are not open data either, so both are made here, from keyless sources only:
 1. The patterns, Wheeler and Hendon's recipe:
    - daily OLR: NOAA's OLR Climate Data Record (HIRS, 1 degree, 1979 to about three days ago), and
      daily u850 and u200: the NCEP/NCAR Reanalysis 1 daily means (2.5 degrees), both from NOAA PSL
-     over OPeNDAP. PSL's server cuts big answers short or fills them with nothing, so the OLR comes a
-     month at a time and the winds a year at a time, and every day of every piece is checked for a
-     real spread of values before it is kept;
+     (its files by byte range since 25 Dec 2026, its OPeNDAP service before and if they fail). The
+     service cuts big answers short or fills them with nothing, so the OLR comes a month at a time and
+     the winds a year at a time, and every day of every piece is checked for a real spread of values
+     before it is kept;
    - each averaged over 15S-15N and put on Reanalysis 1's 144 longitudes (box averages);
    - the seasonal cycle (the mean and first three harmonics, fitted over 1979-2001) taken off, then
      the mean of the previous 120 days;
@@ -60,6 +61,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from . import lr_psl
 from .common import DATA, write_json
 from nova.io_aws import decode_grib, get
 
@@ -151,23 +153,44 @@ def _fill_gaps(a, longest=7):
     return a, filled
 
 
-# ── NOAA PSL over OPeNDAP (DAP2 binary) ──
-def _dap(url, ce, dtype='>f4', tries=6):
+# ── NOAA PSL: its files by byte range (mdata/lr_psl.py), or its OPeNDAP service (DAP2 binary) ──
+# The service was the only way until 25 Dec 2026. That week it stopped answering (a request hung until it timed
+# out), and the forecast stayed a run behind; the files themselves are on another machine, which did answer. So the
+# files come first now, and the service is asked only if they fail, twice, for a minute at most each time.
+def _dap(url, ce, dtype='>f4', tries=2):
     last = None
-    for k in range(tries):
+    try:
+        return lr_psl.dap(url, ce)
+    except Exception as e:                                   # noqa: BLE001
+        last = e
+        log(f'PSL file: {type(e).__name__}: {e}'[:160], '- asking its data service')
+    for k in range(0 if lr_psl.is_down(url) else tries):
         try:
-            raw = get(f'{url}.dods?{ce}', tries=1, timeout=300)
+            raw = get(f'{url}.dods?{ce}', tries=1, timeout=60)
             i = raw.index(b'\nData:\n') + 7
             n = struct.unpack('>I', raw[i:i + 4])[0]
             return np.frombuffer(raw, dtype, count=n, offset=i + 8).astype(np.float64)
         except Exception as e:                               # noqa: BLE001  (PSL's 502s and 503s come and go)
             last = e
             time.sleep(3 + 6 * k)
+            if k == tries - 1:
+                lr_psl.note_down(url, e)
     raise IOError(f'{url}.dods?{ce}: {last}')
 
 
 def _ntime(url):
-    dds = get(f'{url}.dds', tries=4, timeout=60).decode()
+    try:
+        return lr_psl.ntime(url)
+    except Exception as e:                                   # noqa: BLE001
+        if 'HTTP Error 404' in str(e):                       # a year not begun yet
+            raise urllib.error.HTTPError(url, 404, 'no such file', None, None) from None
+        if lr_psl.is_down(url):
+            raise
+    try:
+        dds = get(f'{url}.dds', tries=2, timeout=30).decode()
+    except Exception as e:                                   # noqa: BLE001
+        lr_psl.note_down(url, e)
+        raise
     return int(re.search(r'time = (\d+)\]', dds).group(1))
 
 
@@ -178,16 +201,38 @@ def _hours_to_date(h):
 _cdr_last = None
 
 
+def _cdr_held():
+    """The last day of the OLR record among the months already kept."""
+    for f in sorted((MJO / 'cdr').glob('????-??.npy'), reverse=True):
+        n = len(np.load(f))
+        if n:
+            return date(int(f.stem[:4]), int(f.stem[5:]), 1) + timedelta(days=n - 1)
+    return None
+
+
 def cdr_last():
-    """The OLR record's last day (once a run): checked to be a whole run of days from 1979-01-01."""
+    """The OLR record's last day (once a run): checked to be a whole run of days from 1979-01-01. When PSL cannot
+    be reached it is the last day already kept: the days after it are GEFS's own first days (forecast()), which is
+    better than no forecast at all as long as they are few."""
     global _cdr_last
     if _cdr_last is None:
-        n = _ntime(CDR)
-        last = _hours_to_date(_dap(CDR, f'time[{n - 1}:{n - 1}]', '>f8')[0])
-        if dn(last) != n - 1:
-            raise IOError(f'the OLR record is not one day a step: {n} days end {last}')
-        _cdr_last = last
+        try:
+            _cdr_last = _cdr_ask()
+        except Exception as e:                               # noqa: BLE001
+            held = _cdr_held()
+            if held is None or (datetime.now(timezone.utc).date() - held).days > 20:
+                raise
+            log(f'OLR record: {type(e).__name__}: {e}'[:160], f'- going on with what is kept, to {held}')
+            _cdr_last = held
     return _cdr_last
+
+
+def _cdr_ask():
+    n = _ntime(CDR)
+    last = _hours_to_date(_dap(CDR, f'time[{n - 1}:{n - 1}]', '>f8')[0])
+    if dn(last) != n - 1:
+        raise IOError(f'the OLR record is not one day a step: {n} days end {last}')
+    return last
 
 
 def _cdr_month(y, m):
@@ -205,7 +250,16 @@ def _cdr_month(y, m):
         return np.zeros((0, 144))
     i0, i1 = dn(d0), dn(d1)
     for k in range(4):
-        a = _dap(CDR, f'olr.olr[{i0}:{i1}][{CDR_ROWS[0]}:{CDR_ROWS[1]}][0:359]').reshape(i1 - i0 + 1, 30, 360)
+        try:
+            a = _dap(CDR, f'olr.olr[{i0}:{i1}][{CDR_ROWS[0]}:{CDR_ROWS[1]}][0:359]').reshape(i1 - i0 + 1, 30, 360)
+        except IOError as e:
+            if not f.exists():
+                raise
+            log(f'OLR {y}-{m:02d}: {e}'[:160], '- going on with the days already kept')
+            global _cdr_last
+            a = np.load(f)
+            _cdr_last = dd(dn(d0) + len(a) - 1)
+            return a
         try:
             gap = _check(a, 'olr', f'OLR {y}-{m:02d}')
             break
@@ -238,11 +292,13 @@ def _r1_year(y, field):
         n = _ntime(url)
     except urllib.error.HTTPError as e:
         if e.code == 404:                                   # no file for that year (yet)
-            return np.zeros((0, 144))
+            return np.load(f) if f.exists() else np.zeros((0, 144))
         raise
     except Exception:                                       # noqa: BLE001  (PSL down: what is kept will do)
         if f.exists():
             return np.load(f)
+        if y >= datetime.now(timezone.utc).year:            # and in a new year GFS's analyses (observed())
+            return np.zeros((0, 144))
         raise
     if f.exists() and len(np.load(f)) == n:
         return np.load(f)

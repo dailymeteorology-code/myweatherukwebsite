@@ -48,6 +48,7 @@ from pathlib import Path
 import numpy as np
 
 from .common import DATA
+from .lr_psl import is_down, note_down
 from . import seasonal as S
 
 HC = DATA / 'seasonal' / 'hindcast'
@@ -75,6 +76,8 @@ def log(*a):
 
 def _get(url, rng=None, tries=5, timeout=120):
     last = None
+    if is_down(url):                                           # it left every try unanswered a short while ago
+        tries, timeout = 1, min(timeout, 20)
     for i in range(tries):
         h = dict(UA)
         if rng:
@@ -87,6 +90,7 @@ def _get(url, rng=None, tries=5, timeout=120):
             if getattr(e, 'code', None) == 404:
                 break
             time.sleep(2 + 4 * i)
+    note_down(url, last)
     raise last
 
 

@@ -6,10 +6,16 @@ ENSO plume   every member of every current NMME model's sea-surface temperature,
              (5S-5N, 170W-120W), each month for up to a year ahead, against that model's own 1991-2020 climate;
              only the rows of the box are read from each file (byte ranges of CPC's classic NetCDF). With the
              observed Nino 3.4 of the past 18 months (CPC's OISST indices, also against 1991-2020).
-Sea temperatures  the North Atlantic and seas round the UK: each of the past 8 weeks observed (NOAA OISST v2.1
-             daily anomalies against 1991-2020, NOAA PSL over OPeNDAP, read every 4th point: 1 degree), then the
-             NMME models' average for each of the next 6 months.
-Everything keyless (NOAA CPC, NOAA PSL), read once a month (the models) or once a day (the observed weeks).
+Sea temperatures  the North Atlantic and seas round the UK: each of the past 8 weeks observed, then the NMME models'
+             average for each of the next 6 months. Observed: NOAA OISST v2.1's daily sea temperature (0.25 degrees,
+             averaged to 1 degree) less its own 1991-2020 normal for the day (lr_sst_normal.json, five yearly waves
+             fitted to PSL's daily long-term means). The days are kept in longrange/oisst.npz, so a run reads only
+             the new ones: from PSL's files (mdata/lr_psl.py), or NCEI's or AWS's own copy when PSL does not answer.
+             Until 25 Dec 2026 it used the files' ready-made anomaly, over PSL's OPeNDAP service, which stopped
+             answering that week. That anomaly is not against 1991-2020, as the page says: its own normal (measured
+             on 20 December) is 0.26 C lower over the North Atlantic, 0.27 in the Mediterranean, 0.13 west of
+             Ireland and 0.04 in the North Sea, so the seas were shown that much too warm.
+Everything keyless (NOAA CPC, PSL, NCEI), read once a month (the models) or once a day (the observed weeks).
 """
 from __future__ import annotations
 
@@ -22,17 +28,22 @@ import time
 import traceback
 import warnings
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import numpy as np
 
-from .common import DATA
+from .common import DATA, _replace
 from .lr_hindcast import _get, _nc3_layout
 from .lr_gefs import regrid, enc
+from . import lr_psl
 
 CACHE = DATA / 'longrange'
 NMME = 'https://ftp.cpc.ncep.noaa.gov/NMME/realtime_anom'
 SSTOI = 'https://www.cpc.ncep.noaa.gov/data/indices/sstoi.indices'
-OISST = 'https://psl.noaa.gov/thredds/dodsC/Datasets/noaa.oisst.v2.highres/sst.day.anom.{}.nc'
+OISST = 'noaa.oisst.v2.highres/sst.day.mean.{}.nc'                      # PSL's year file, up to yesterday
+OISST_DAY = ('https://www.ncei.noaa.gov/data/sea-surface-temperature-optimum-interpolation/v2.1/access/avhrr',
+             'https://noaa-cdr-sea-surface-temp-optimum-interpolation-pds.s3.amazonaws.com/data/v2.1/avhrr')
+SST_NORMAL = Path(__file__).with_name('lr_sst_normal.json')
 MODELS = ['CFSv2', 'CanESM5', 'GEM5.2_NEMO', 'NCAR_CESM1', 'NASA_GEOS5v2', 'GFDL_SPEAR', 'NCAR_CCSM4']
 SLON = np.arange(-70.0, 30.0 + 0.5, 1.0)
 SLAT = np.arange(72.0, 20.0 - 0.5, -1.0)
@@ -119,37 +130,95 @@ def enso(init, old=None):
     return out
 
 
-def _oisst_week(d0: date, d1: date):
-    """The mean OISST anomaly over the days d0..d1 (inclusive, one year) on the S grid."""
+def _boxes(a, lat, lon):
+    """OISST's 0.25-degree cells -> means over the 1-degree boxes centred on SLAT, SLON (4 or more of the 16 cells sea)."""
+    d = np.array([-0.375, -0.125, 0.125, 0.375])
+    j = np.abs(lat[None, None, :] - (SLAT[:, None] + d)[..., None]).argmin(-1)
+    i = np.abs(lon[None, None, :] - ((SLON[:, None] + d) % 360)[..., None]).argmin(-1)
+    b = a[j[:, None, :, None], i[None, :, None, :]].reshape(len(SLAT), len(SLON), 16)
+    n = np.isfinite(b).sum(-1)
+    return np.where(n >= 4, np.nansum(b, -1) / np.maximum(n, 1), np.nan).astype(np.float32)
+
+
+def _sst_normal(d: date):
+    """The 1991-2020 normal for a day on the S grid (deg C, NaN over land)."""
+    global _SSTN
+    if _SSTN is None:
+        j = json.loads(SST_NORMAL.read_text())
+        q = np.frombuffer(base64.b64decode(j['q']), '<i2').reshape(j['shape']).astype(np.float64)
+        _SSTN = np.where(q == -32768, np.nan, q * j['scale'])
+    x = 2 * np.pi * (d.timetuple().tm_yday - 0.5) / 365.25
+    w = [1.0] + [f(k * x) for k in range(1, (len(_SSTN) - 1) // 2 + 1) for f in (np.cos, np.sin)]
+    return np.tensordot(w, _SSTN, (0, 0))
+
+
+_SSTN = None
+
+
+def _oisst_file(d: date):
+    """One day from NCEI's own daily files (or their copy on AWS)."""
     import netCDF4 as nc
-    for attempt in range(5):
-        try:
-            ds = nc.Dataset(OISST.format(d0.year))
-            t = ds['time']
-            first = nc.num2date(t[0], t.units, only_use_cftime_datetimes=False).date()
-            i0, i1 = (d0 - first).days, (d1 - first).days + 1
-            if i1 > len(t):
+    for base in OISST_DAY:
+        for end in ('', '_preliminary'):
+            try:
+                raw = _get(f'{base}/{d:%Y%m}/oisst-avhrr-v02r01.{d:%Y%m%d}{end}.nc', timeout=45)
+            except Exception:                                            # noqa: BLE001  (not there, or no answer)
+                continue
+            ds = nc.Dataset('day', memory=raw)
+            try:
+                return _boxes(np.ma.filled(ds['sst'][0, 0].astype(np.float64), np.nan), np.asarray(ds['lat'][:], float), np.asarray(ds['lon'][:], float))
+            finally:
                 ds.close()
-                return None
-            lat = np.asarray(ds['lat'][:], float)
-            lon = np.asarray(ds['lon'][:], float)
-            j = np.nonzero((lat >= SLAT[-1] - 1) & (lat <= SLAT[0] + 1))[0]
-            a_w = np.nonzero(lon >= (SLON[0] % 360) - 1)[0]
-            a_e = np.nonzero(lon <= SLON[-1] + 1)[0]
-            parts = []
-            for ix in (a_w, a_e):
-                x = ds['anom'][i0:i1, j[0]:j[-1] + 1:4, ix[0]:ix[-1] + 1:4]
-                parts.append((np.ma.filled(x.astype(np.float64), np.nan), lon[ix[0]:ix[-1] + 1:4]))
-            ds.close()
-            a = np.concatenate([p[0] for p in parts], -1)
-            lo = np.concatenate([p[1] for p in parts])
-            m = np.nanmean(a, 0)
-            if np.isfinite(m).mean() < 0.2:
-                raise OSError('empty')
-            return regrid(lat[j[0]:j[-1] + 1:4], lo, m[None], SLAT, SLON)[0]
-        except Exception:                                                # noqa: BLE001
-            time.sleep(5 + 10 * attempt)
     return None
+
+
+def sst_days(today: date, back=60, most=300.0):
+    """The past days' sea temperature on the S grid, {day: (53, 101) deg C}: those kept, and the new ones read. The
+    newest fortnight is provisional at NCEI, so a day is read once more when it is 16 days old. Gives up asking after
+    `most` seconds and goes on with what there is."""
+    f = CACHE / 'oisst.npz'
+    have, early = {}, set()
+    if f.exists():
+        with np.load(f) as z:
+            have = {date.fromordinal(int(o)): a for o, a in zip(z['day'], z['sst'].astype(np.float32) / 100)}
+            have = {d: np.where(a < -300, np.nan, a) for d, a in have.items()}
+            early = {date.fromordinal(int(o)) for o in z['early']}
+    want = [today - timedelta(days=k) for k in range(1, back)]
+    need = [d for d in want if d not in have or (d in early and (today - d).days > 15)]
+    t0, new = time.time(), 0
+    for y in sorted({d.year for d in need}, reverse=True):
+        try:
+            with lr_psl.open_file(OISST.format(y)) as h:
+                n = h['time'].shape[0]
+                lat, lon = h['lat'][:].astype(float), h['lon'][:].astype(float)
+                for d in [d for d in need if d.year == y]:
+                    i = (d - date(y, 1, 1)).days
+                    if i >= n or time.time() - t0 > most:
+                        continue
+                    have[d] = _boxes(lr_psl.field(h, 'sst', i), lat, lon)
+                    new += 1
+                    (early.add if (today - d).days <= 15 else early.discard)(d)
+        except Exception as e:                                           # noqa: BLE001
+            log(f'lr_drivers: PSL sea temperatures {y}: {type(e).__name__}: {e}'[:200])
+    for d in [d for d in want if d not in have]:
+        if time.time() - t0 > most:
+            break
+        a = _oisst_file(d)
+        if a is not None:
+            have[d] = a
+            new += 1
+            early.add(d)
+        elif (today - d).days > 3:                                       # nobody answers: no use asking for the rest
+            break
+    keep = sorted(d for d in have if (today - d).days < back + 10)
+    if new:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE / 'oisst.tmp.npz'
+        np.savez_compressed(tmp, day=np.array([d.toordinal() for d in keep], np.int32), early=np.array(sorted(d.toordinal() for d in early if d in have), np.int32),
+                            sst=np.stack([np.where(np.isfinite(have[d]), np.round(have[d] * 100), -32768) for d in keep]).astype(np.int16))
+        _replace(tmp, f)
+    log(f'lr_drivers: sea temperatures {len(keep)} days held, {new} read in {time.time() - t0:.0f} s')
+    return {d: have[d] for d in keep}
 
 
 def _sst_forecast(init):
@@ -173,33 +242,24 @@ def _sst_forecast(init):
 
 
 def sst(init, old=None):
-    """The past 8 weeks observed (to the newest day PSL has) and the next months forecast."""
+    """The past 8 weeks observed (to the newest day NOAA has) and the next months forecast."""
     today = datetime.now(timezone.utc).date()
-    have = {w['from']: w for w in ((old or {}).get('frames') or []) if w.get('kind') == 'obs'}
     frames = []
-    # the newest complete day: try back from two days ago
-    end = None
-    for back in range(1, 8):
-        d = today - timedelta(days=back)
-        if _oisst_week(d, d) is not None:
-            end = d
-            break
-    if end is not None:
+    try:
+        days = {d: a - _sst_normal(d) for d, a in sst_days(today).items()}
+        end = max(days) if days else None
         for w in range(7, -1, -1):
+            if end is None or (today - end).days > 10:
+                break
             d1 = end - timedelta(days=7 * w)
-            d0 = d1 - timedelta(days=6)
-            key = d0.isoformat()
-            if key in have and w > 0:
-                frames.append(have[key])
-                continue
-            if d0.year != d1.year:
-                a, b = _oisst_week(d0, date(d0.year, 12, 31)), _oisst_week(date(d1.year, 1, 1), d1)
-                n0 = (date(d0.year, 12, 31) - d0).days + 1
-                m = None if a is None or b is None else (a * n0 + b * (7 - n0)) / 7
-            else:
-                m = _oisst_week(d0, d1)
-            if m is not None:
-                frames.append({'kind': 'obs', 'from': key, 'to': d1.isoformat(), 'a': enc(np.clip(m, -5, 5), -5, 5)})
+            wk = [days[d1 - timedelta(days=k)] for k in range(7) if d1 - timedelta(days=k) in days]
+            if len(wk) >= 5:
+                frames.append({'kind': 'obs', 'from': (d1 - timedelta(days=6)).isoformat(), 'to': d1.isoformat(),
+                               'a': enc(np.clip(np.mean(wk, 0), -5, 5), -5, 5)})
+    except Exception as e:                                               # noqa: BLE001
+        log(f'lr_drivers: sea temperatures: {type(e).__name__}: {e}'[:200])
+    if not frames:                                                       # nothing could be read: the weeks already shown stay
+        frames = [w for w in ((old or {}).get('frames') or []) if w.get('kind') == 'obs']
     fc_old = [f for f in ((old or {}).get('frames') or []) if f.get('kind') == 'fcst']
     if (old or {}).get('init') == init and fc_old:
         frames += fc_old
