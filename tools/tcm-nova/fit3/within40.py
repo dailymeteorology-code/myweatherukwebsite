@@ -4,7 +4,7 @@ Until then the equation spoke of 10 km + 0.35 km an hour ahead, was fitted to th
 with hundreds of strikes. This fits it again to both networks at one yardstick, the one the risk levels were made for, and works out
 what goes with it: the chance within 10 km, the whole day's, and what the strikes seen just before a run add to its first two maps.
 
-    WITHIN40=<folder> python within40.py rows | equation | maps | chances | near10 | days | carry | seen_rows | seen 0 | seen 1
+    WITHIN40=<folder> python within40.py rows | equation | maps | chances | near10 | days | misses | carry | seen_rows | seen 0 | seen 1
 
 The folder starts with `strikes/<date>.json`, one file a day from the site's own record of both networks
 (/api/lightning/strikes?day=<date>&region=uk&uk=all). The signals are those of the first fit, from D:/TCM-NOVA/winter: the joined table
@@ -285,10 +285,11 @@ def _day_fit(x, y):
     return b
 
 
-def days():
+def _days():
+    """The whole days of the archived runs: the sum of their hours' rates, their likeliest three hours, km to the nearest strike, and the day itself."""
     q = load('px.npz')
     p, vt, run = expit(tempered(q['x'])), q['vt'], q['run']
-    rate, D = -np.log1p(-np.clip(p, 0, .9999)), {k: [] for k in ('rate', 'top', 'near', 'week')}
+    rate, D = -np.log1p(-np.clip(p, 0, .9999)), {k: [] for k in ('rate', 'top', 'near', 'week', 'day', 'ahead')}
     first, seen = datetime.fromtimestamp(vt.min(), LONDON).toordinal(), {}
     for r in np.unique(run):
         m = np.flatnonzero(run == r)
@@ -298,9 +299,14 @@ def days():
             if sum(share.values()) * 3 < (e - a) / 3600 - .1:
                 continue                                  # only days the run covers from end to end
             seen.setdefault(d, dist(a, e))
-            for k, v in zip(D, (sum(h * rate[i] for i, h in share.items()), np.max([p[i] for i in share], 0), seen[d], (d.toordinal() - first) // 7)):
+            for k, v in zip(D, (sum(h * rate[i] for i, h in share.items()), np.max([p[i] for i in share], 0), seen[d], (d.toordinal() - first) // 7,
+                                d.toordinal(), d.toordinal() - datetime.fromtimestamp(r, LONDON).toordinal())):
                 D[k].append(v)
-    D = {k: np.stack(v) for k, v in D.items()}
+    return {k: np.stack(v) for k, v in D.items()}
+
+
+def days():
+    D = _days()
     lx = np.log(np.clip(D['rate'][:, THIN, THIN], 1e-5, None))
     week = np.broadcast_to(D['week'][:, None, None], lx.shape).ravel()
     lx, top = lx.ravel(), D['top'][:, THIN, THIN].ravel()
@@ -315,6 +321,38 @@ def days():
         if km == 40:
             print(f'    its likeliest three hours alone: {score(top, y)}')
         print('   ', json.dumps({name: {'a': round(b[0], 3), 'b': round(b[1], 3)}}))
+
+
+def misses():
+    """How much lightning came where the map had said less than 3 %, counted three ways: every strike the same (a few big days have most of
+    them), every map with five strikes or more the same, and every place the same that had lightning within 40 km."""
+    def cells(t0, t1):
+        t, x, y = strikes()
+        a, b = np.searchsorted(t, [t0, t1])
+        i, j = np.floor(y[a:b] / 8000).astype(int), np.floor((x[a:b] + 230000) / 8000).astype(int)
+        ok = (i >= 0) & (j >= 0) & (i < NY) & (j < NX)
+        return i[ok], j[ok]
+
+    def say(name, maps, at, near):
+        out = [m[c] < .03 for m, c in zip(maps, at)]
+        each = [o.mean() for o in out if len(o) >= 5]
+        print(f'{name}: of the strikes {100 * np.concatenate(out).mean():.1f} %, of a map\'s strikes {100 * np.mean(each):.1f} % ({len(each)} maps), of the places struck {100 * (maps[near <= 40] < .03).mean():.1f} %')
+
+    q = load('px.npz')
+    p, at = expit(tempered(q['x'])), {v: cells(v - 5400, v + 5400) for v in np.unique(q['vt'])}
+    for a, z in ((0, 24), (24, 48), (48, 99)):
+        m = np.flatnonzero((q['lead'] >= a) & (q['lead'] < z))
+        say(f'three hours, {a} to {z} h ahead', p[m], [at[v] for v in q['vt'][m]], q['near'][m])
+    D = _days()
+    lx, y, chance = np.log(np.clip(D['rate'], 1e-5, None)), D['near'] <= 40, np.empty(D['rate'].shape)
+    for k in np.unique(D['week']):
+        o, thin = D['week'] != k, (slice(None), THIN, THIN)
+        b = _day_fit(lx[o][thin].ravel(), y[o][thin].ravel().astype(float))
+        chance[~o] = -np.expm1(-np.exp(np.clip(b[0] + b[1] * lx[~o], -30, 5)))
+    at = {d: cells(*(datetime.fromordinal(d + n).replace(tzinfo=LONDON).timestamp() for n in (0, 1))) for d in np.unique(D['day'])}
+    for a in np.unique(D['ahead']):
+        m = np.flatnonzero(D['ahead'] == a)
+        say(f'the whole day, {a} ahead', chance[m], [at[d] for d in D['day'][m]], D['near'][m])
 
 
 # ── the strikes just seen ────────────────────────────────────────────────────
@@ -404,7 +442,7 @@ def seen(part):
 
 
 if __name__ == '__main__':
-    PARTS = {f.__name__: f for f in (rows, equation, maps, chances, near10, days, carry, seen_rows)}
+    PARTS = {f.__name__: f for f in (rows, equation, maps, chances, near10, days, misses, carry, seen_rows)}
     part = sys.argv[1] if len(sys.argv) > 1 else ''
     if part == 'seen':
         seen(int(sys.argv[2]))

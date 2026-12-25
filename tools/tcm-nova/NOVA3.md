@@ -115,6 +115,20 @@ lightning alone reaches Slight at most. The one table is `src/lib/stormRisk.js`:
 It starts at 3 % because the strikes that were missed lay in weak risk. On the UK's archived runs, each week unseen, a day's "Low" or
 higher held 97 % of the strikes on a sixth of the map (day two 96 %, day three 95 %), and three hours' 91 % on 3.5 % of it.
 
+**That flatters it**: a few big days have most of the strikes. What came where the map had said less than 3 % (`fit3/within40.py misses`,
+25 December):
+
+| Missed | Day one | Day two | Day three | Three hours, to 24 h | to 48 h | to 99 h |
+|---|---|---|---|---|---|---|
+| of all strikes | 3 % | 4 % | 5 % | 9 % | 10 % | 21 % |
+| of a map's strikes, every map the same (five strikes or more) | 28 % | 37 % | 27 % | 40 % | 46 % | 57 % |
+| of the places with lightning within 25 miles | 24 % | 28 % | 30 % | 36 % | 40 % | 52 % |
+
+The middle line is the one to quote. Its percentages are off by about 2 points on the whole-day maps (where they say 3 % or more) and by
+under 1 on those of three hours. Three days ahead a day's chances of 40 % or more came true about half as often as they said; but that is a
+handful of storm spells, the largest (17 to 19 November) went the other way, and a line that knows how many days ahead it is did worse on weeks
+it had not seen (log skill .145 to .133), so there is none.
+
 **Lightning already over.** The three hours round a run's own time began an hour and a half before it, and a strike in that hour and a half
 stood on the first map as a near-certain disc 80 km across, and so on its whole day. Now only what is still to come counts, and the
 strikes seen are what they are: a sign of more. How good a sign, over the first twelve hours of 90 archived runs, each week unseen:

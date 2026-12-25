@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.13.001 | 2026-12-25 | Patch | — | Outlooks in the archive are named by the day they were made on | Europe and winter storms |
-| 1.13.000 | 2026-12-25 | Update | — | What's New for Christmas: storms from the Atlantic to North Africa, hour by hour, snow outlooks and MWUK across Europe | Europe and winter storms |
+| 1.13.002 | 2026-12-25 | Patch | — | What the storm model misses, counted fairly | Europe and winter storms |
+| 1.13.001 | 2026-12-25 | Patch | 09601c8 | Outlooks in the archive are named by the day they were made on | Europe and winter storms |
+| 1.13.000 | 2026-12-25 | Update | a4ff707 | What's New for Christmas: storms from the Atlantic to North Africa, hour by hour, snow outlooks and MWUK across Europe | Europe and winter storms |
 | 1.12.024 | 2026-12-25 | Patch | b0a8ce4 | The storm and snow pages ride out a lost connection, and say nothing about the risk before a run is read | Europe and winter storms |
 | 1.12.023 | 2026-12-25 | Patch | 4ba408e | The UK's storm map goes on past its edge, Europe's hourly one no longer empty round the UK, and small fixes | Europe and winter storms |
 | 1.12.022 | 2026-12-25 | Patch | 9b6a65b | The storm models explained in plain words, and a fairer check of each model | Europe and winter storms |

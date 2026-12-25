@@ -18,7 +18,8 @@
 
    Drawn over 434 past days (April 2021 to December 2025, every fourth day) High comes somewhere in Europe about once a year,
    Moderate five times and Enhanced some twenty times. On the UK's archived runs of autumn 2026 the general area held 97 % of
-   the strikes of the day to come on a sixth of the map, and Marginal or higher 83 % of them on 1.4 % of it. */
+   the strikes of the day to come on a sixth of the map, and Marginal or higher 83 % of them on 1.4 % of it. A few big days have
+   most of those strikes: with every day counted the same, the general area held 72 % (tools/tcm-nova/NOVA3.md). */
 
 /* code, name and colour of each level; `word`: what it is called on a phone and on the Location page; `rule`: where it starts */
 export const RISKS = [
