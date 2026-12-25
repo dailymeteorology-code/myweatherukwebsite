@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.14.000 | 2026-12-25 | Update | — | All: every outlook area on one map, with the lightning | Europe and the big list (Dec) |
+| 1.14.001 | 2026-12-25 | Patch | — | Location's graph: its weather symbols stay when the clocks go forward, and what it reads out all belongs to the same hour | App: the Location page's icons and graph |
+| 1.14.000 | 2026-12-25 | Update | 8ba4c7b | All: every outlook area on one map, with the lightning | Europe and the big list (Dec) |
 | 1.13.003 | 2026-12-25 | Patch | df2481f | Status page: an update of the site no longer shows as an outage of the AI Lightning Warnings | Europe and winter storms |
 | 1.13.002 | 2026-12-25 | Patch | 55d7126 | What the storm model misses, counted fairly | Europe and winter storms |
 | 1.13.001 | 2026-12-25 | Patch | 09601c8 | Outlooks in the archive are named by the day they were made on | Europe and winter storms |

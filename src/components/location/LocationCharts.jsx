@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { isWet, compass, condLabel, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
+import { isWet, beginsAt, classify, compass, condLabel, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -154,6 +154,21 @@ function LayerMenu({ value, onChange }) {
   );
 }
 const ICON = 30;                                         // a weather symbol in the overview's band
+const SPANS = { 2: 'two', 3: 'three', 6: 'six' };        // the hours of a step, in words
+/* the layers whose line is dashed where it was observed (in the others a dashed line is another measure) */
+const DASHED = ['overview', 'temp', 'wind', 'humidity', 'pressure'];
+
+/* The hours, each with the rain, its chance and the weather of the step that begins there, as an hour is named all over the
+   site (`onward`, src/lib/ukvLocation.js). The last hour observed has none of its own to go on to: it takes the forecast's
+   first. Where an hour is missing, what fell until the next one's step is not known (only the sky is), and that step is put in
+   where it begins. */
+const sky = (h) => (isWet(h.cond) ? classify({ ...h, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 }) : h.cond);
+const stepsOf = (hours) => hours.flatMap((h, i) => {
+  const n = hours[i + 1];
+  if (n && beginsAt(n) > h.t) return [{ ...h, precip: null, pRain: null, cond: sky(h) }, { ...n, t: beginsAt(n) }];
+  if (!h.obs || h.onward || !n?.cond || n.obs || !h.cond) return [onward(h)];
+  return [{ ...h, span: n.span, precip: n.precip, pRain: n.pRain, kind: n.kind, cond: isWet(n.cond) ? n.cond : sky(h) }];
+});
 
 const STEP = 15 * 60e3;                                  // the arrow keys move a quarter of an hour
 const ARROW_GAP = 26;                                    // px between wind arrows
@@ -172,7 +187,8 @@ function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, head = nul
   const [hover, setHover] = useState(null);
   const box = useRef(null);
   const clip = useMemo(() => `lwclip${Math.random().toString(36).slice(2)}`, []);
-  const lo = Math.max(x0, range[0]), hi = Math.min(x1, range[1]);
+  /* read to the day's last minute: at midnight begins the next day's first hour, whose symbol and bar are not here */
+  const lo = Math.max(x0, range[0]), hi = Math.max(lo, Math.min(x1, range[1]) - 60e3);
   const clampT = (t) => Math.min(hi, Math.max(lo, t));
   /* any moment, not only the whole hours: to the minute, read off the curves */
   const onMove = (e) => {
@@ -233,7 +249,7 @@ function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, head = nul
               );
             }
             if (it.type === 'bars') {
-              return <g key={k}>{it.bars.map(([a, b, v, c]) => (v > 0 ? <rect key={a} x={X(a) + 0.8} y={Y(v, ax)} width={Math.max(1.5, X(b) - X(a) - 1.6)} height={Math.max(0, Y(ax.lo, ax) - Y(v, ax))} rx="2" fill={c} opacity={hover != null && !(hover > a && hover <= b) ? 0.55 : 1} /> : null))}</g>;
+              return <g key={k}>{it.bars.map(([a, b, v, c]) => (v > 0 ? <rect key={a} x={X(a) + 0.8} y={Y(v, ax)} width={Math.max(1.5, X(b) - X(a) - 1.6)} height={Math.max(0, Y(ax.lo, ax) - Y(v, ax))} rx="2" fill={c} opacity={hover != null && !(hover >= a && hover < b) ? 0.55 : 1} /> : null))}</g>;
             }
             if (it.type === 'cells') {
               /* in the band above the plot: each hour's cell in its colour (the snow chance) */
@@ -342,6 +358,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
 
   const day = dayKey ? (model.days.find((d) => d.day === dayKey) || (model.pastDay?.day === dayKey ? model.pastDay : null)) : model.days[Math.min(dayIdx, model.days.length - 1)];
   if (!day || !model.hours.length) return null;
+  const gone = day === model.pastDay;
   const x0 = londonMidnight(day.day), x1 = londonMidnight(nextDay(day.day));
   const near = (h) => h.t >= x0 - 3 * 36e5 && h.t <= x1 + 3 * 36e5;
   const nowMs = Date.now();
@@ -354,6 +371,9 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   const fcHours = model.hours.filter(near);
   const hs = obs.length ? [...obs, ...fcHours.filter((h) => h.t > obsEnd)] : fcHours;
   const fs = hs.filter((h) => h.full || h.obs);
+  /* the kinds that fall during the day itself, not in the hours either side of it that carry the curves to its edges */
+  const falls = fs.filter((h) => h.span > 0 && (h.precip ?? 0) >= 0.05 && h.t > x0 && beginsAt(h) < x1);
+  const kinds = KIND_KEYS.filter((k) => falls.some((h) => h.kind === k));
   /* a series drawn in two parts: dashed through the observed hours, solid through the forecast */
   const split = (it, list, f) => {
     const o = list.filter((h) => h.obs), c = list.filter((h) => !h.obs);
@@ -368,20 +388,17 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   const rnd = (v, d = 0) => (v == null ? '—' : d ? v.toFixed(d) : Math.round(v));
   /* a field at any moment, off its curve (`list`: the hours it is drawn from) */
   const v = (k, t, list = fs, f = (x) => x) => seriesAt(list.map((h) => [h.t, h[k] == null ? null : f(h[k])]), t);
-  /* the hour a moment falls in, for what is not a curve (the weather, rain amounts, direction) */
+  /* the hour nearest a moment, for what is neither a curve nor a step's (the wind's direction, the cloud base) */
   const hourAt = (t, list = fs) => (list.length ? list.reduce((best, h) => (Math.abs(h.t - t) < Math.abs(best.t - t) ? h : best), list[0]) : {});
   const range = [Math.max(x0, (hs[0]?.t ?? x0)), Math.min(x1, (hs[hs.length - 1]?.t ?? x1))];
   /* the weather symbol only with the Overview (the user: "have the weather symbol only show on the overview
-     variable, on no other") */
-  const tipHead = (t) => {
-    const h = hourAt(t, hs);
-    return (
-      <div className="lw-tip-head">
-        <b>{hhmm(t)}</b>{h?.obs && <em className="lw-tip-obs">Observed</em>}
-        {metric === 'overview' && h?.cond && <><WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={22} /><span>{condLabel(h.cond, h.isDay, h.windy)}</span></>}
-      </div>
-    );
-  };
+     variable, on no other"), which hands over the step the moment falls in (`h`) */
+  const tipHead = (t, h = null) => (
+    <div className="lw-tip-head">
+      <b>{hhmm(t)}</b>{t < obsEnd && <em className="lw-tip-obs">Observed</em>}
+      {h?.cond && <><WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={22} /><span>{condLabel(h.cond, h.isDay, h.windy)}</span></>}
+    </div>
+  );
   /* above the graph, top left: the temperature and weather now (the user, 9 Dec 2026), or on another day its
      weather, high and low */
   const today = nowMs >= x0 && nowMs < x1 && model.now?.t2 != null;
@@ -409,29 +426,39 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     const perHour = Math.max(1, (width - 44) / 24);
     const gap = Math.min(...inDay.slice(1).map((h, i) => (h.t - inDay[i].t) / 36e5), 6) || 1;      // 1 while hourly, 3 or 6 further ahead
     const every = Math.max(gap, [1, 2, 3, 6].find((n) => n * perHour >= ICON + 6) || 6);
-    const marks = inDay.filter((h) => hourOf(h.t) % every === 0 && h.t < x1 && h.cond);
+    /* Each symbol is the hour nearest its place on the clock. In summer time the three-hourly steps fall at 01, 04, 07, so
+       with only the hours that divide by three, the days further ahead had no symbol at all (25 Dec 2026). */
+    const steps = stepsOf(fs), ahead = steps.filter((h) => h.cond && h.t >= x0 && h.t < x1);
+    const marks = [];
+    for (let s = x0; s < x1; s += 36e5) {
+      if (hourOf(s) % every) continue;
+      const h = ahead.find((x) => Math.abs(x.t - s) < every * 18e5 && !ahead.some((y) => Math.abs(y.t - s) < Math.abs(x.t - s)));
+      if (h && !marks.includes(h)) marks.push(h);
+    }
     const tPts = hs.filter((h) => h.t2 != null).map((h) => [h.t, T(h.t2)]);
     const left = domain(tPts.map((p) => p[1]), { span: 6, pad: 0.22 });
     left.fmt = (x) => `${Math.round(x)}°`;
     const bars = fs.filter((h) => h.span > 0 && (h.precip ?? 0) >= 0.05).map((h) => [h.t - h.span * 36e5, h.t, (h.precip ?? 0) / h.span, (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
-    const kinds = KIND_KEYS.filter((k) => fs.some((h) => h.span > 0 && (h.precip ?? 0) >= 0.05 && h.kind === k));
     /* the bars keep to the lower third: a heavy hour (4 mm) reaches a third of the way up */
     const right = { lo: 0, hi: Math.max(4, ...bars.map((b) => b[2])) * 3, ticks: [], fmt: () => '', hidden: true };
     plot = {
       left, right, band: ICON + 22, height: 190,
-      icons: marks.map(onward).map((h) => [h.t, h.cond, h.isDay, h.windy, h.pRain != null && h.pRain >= 20 && isWet(h.cond) ? `${h.pRain}%` : '']),
+      icons: marks.map((h) => [h.t, h.cond, h.isDay, h.windy, h.pRain != null && h.pRain >= 20 && isWet(h.cond) ? `${h.pRain}%` : '']),
       items: [
         { type: 'bars', axis: 'right', bars },
         { type: 'area', pts: tPts, colour: '#ffffff', opacity: 0.1 },
         ...split({ type: 'line', gradient: (x) => tempColour(U.isF ? ((x - 32) * 5) / 9 : x), width: 3.4 }, hs.filter((h) => h.t2 != null), (h) => T(h.t2)),
       ],
       tip: (t) => {
-        const h = hourAt(t), wet = fs.find((x) => x.span > 0 && t > x.t - x.span * 36e5 && t <= x.t);
+        /* The weather, the rain and its chance all of the step the moment falls in, the one its symbol and its bar show (the
+           words and the chance had been the nearest hour's: at 15:05, "Overcast, 2.5 mm of rain, chance 0%"; 25 Dec 2026). */
+        const h = steps.filter((x) => x.t <= t).at(-1) ?? steps[0] ?? {}, gust = v('gust', t);
+        const what = (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name.toLowerCase();
         return (
-          <>{tipHead(t)}
+          <>{tipHead(t, h)}
             <div>Temperature <b>{deg(v('t2', t, hs, T))}</b> · feels {deg(v('feels', t, hs.filter((x) => x.feels != null), T))}</div>
-            <div>{wet && (wet.precip ?? 0) >= 0.05 ? <><b>{U.fmtRain(wet.precip)}</b> of {((PRECIP_KINDS[wet.kind] || PRECIP_KINDS.rain).name || 'rain').toLowerCase()}</> : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>
-            <div>Wind {U.fmtWind(v('wind', t))} {compass(h.wdir)}{h.gust != null ? `, gusts ${U.fmtWind(v('gust', t))}` : ''}</div>
+            {h.precip != null && <div>{h.precip >= 0.05 ? <><b>{U.fmtRain(h.precip)}</b> {`of ${what}`}{h.span > 1 ? ` in ${SPANS[h.span] ?? h.span} hours` : ''}</> : isWet(h.cond) ? `A trace of ${what}` : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>}
+            <div>Wind {U.fmtWind(v('wind', t))} {compass(hourAt(t).wdir)}{gust != null ? `, gusts ${U.fmtWind(gust)}` : ''}</div>
           </>
         );
       },
@@ -444,7 +471,14 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     const vs = fs.filter((h) => h.vis != null).map((h) => [h.t, Math.min(20, h.vis)]);
     const left = { lo: 0, hi: 100, ticks: [0, 25, 50, 75, 100], fmt: (x) => `${x}%` };
     const right = { lo: 0, hi: 20, ticks: [0, 5, 10, 15, 20], fmt: (x) => `${x}` };
-    const dense = fs.filter((h) => h.vis != null && h.vis < 1);
+    /* the spells of it within the day (a night of fog had been given from the evening before) */
+    const seen = fs.filter((h) => h.vis != null), dense = seen.filter((h) => h.vis < 1 && h.t >= x0 && h.t < x1);
+    const spells = [];
+    for (const h of dense) {
+      const to = Math.min(x1, seen.find((x) => x.t > h.t)?.t ?? h.t + 36e5), was = spells.at(-1);
+      if (was?.[1] === h.t) was[1] = to;
+      else spells.push([h.t, to]);
+    }
     plot = {
       left, right,
       items: [
@@ -454,7 +488,8 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       tip: (t) => { const vis = v('vis', t), fog = v('fog', t); return <>{tipHead(t)}<div>Fog chance <b>{fog == null ? '—' : `${Math.round(Math.max(0, fog))}%`}</b></div><div>Visibility {vis == null ? '—' : vis < 1 ? `${Math.round(vis * 100) * 10} m` : `${vis >= 10 ? Math.round(vis) : vis.toFixed(1)} km`} · {visWord(vis)}</div></>; },
     };
     legend = [['Chance of fog', '#e6ebf1'], ['Visibility (km, right; top 20)', '#ffd166']];
-    note = dense.length ? `Fog (under 1 km) ${hhmm(dense[0].t)}–${hhmm(dense[dense.length - 1].t + 36e5)}${dense.some((h) => h.vis < 0.2) ? ', dense at times (under 200 m)' : ''}.` : fg.length ? 'No fog expected at this place on this day.' : 'No fog forecast this far ahead.';
+    note = dense.length ? `Fog (under 1 km) ${spells.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ')}${dense.some((h) => h.vis < 0.2) ? ', dense at times (under 200 m)' : ''}.`
+      : gone ? 'No fog was measured at this place on this day.' : fg.length ? 'No fog expected at this place on this day.' : 'No fog forecast this far ahead.';
   } else if (metric === 'temp') {
     const left = domain(hs.flatMap((h) => [T(h.t2), T(h.feels), T(h.td)]), { span: 6 });
     left.fmt = (x) => `${Math.round(x)}°`;
@@ -472,7 +507,6 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   } else if (metric === 'rain') {
     /* each bar in the colour of what is falling (PRECIP_KINDS, as on the precipitation card) */
     const bars = fs.filter((h) => h.span > 0).map((h) => [h.t - h.span * 36e5, h.t, U.precip((h.precip ?? 0) / h.span), (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
-    const kinds = KIND_KEYS.filter((k) => fs.some((h) => h.span > 0 && (h.precip ?? 0) >= 0.05 && h.kind === k));
     const left = domain(bars.map((b) => b[2]), { min: 0, span: U.precipUnit === 'in' ? 0.04 : 1 });
     left.fmt = (x) => (x ? `${x}` : '0');
     const right = { lo: 0, hi: 100, ticks: [0, 50, 100], fmt: (x) => `${x}%` };
@@ -480,7 +514,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       left, right,
       items: [{ type: 'bars', bars }, { type: 'line', axis: 'right', pts: fs.map((h) => [h.t, h.pRain]), colour: '#9fd8ff', width: 1.6, dash: '3 3' }],
       tip: (t) => {
-        const h = fs.find((x) => x.span > 0 && t > x.t - x.span * 36e5 && t <= x.t) || hourAt(t);
+        const h = fs.find((x) => x.span > 0 && t >= x.t - x.span * 36e5 && t < x.t) || hourAt(t);
         return (
           <>{tipHead(t)}
             <div><b>{U.fmtRain(h.precip ?? 0)}</b> {h.span > 1 ? `in the ${h.span === 6 ? 'six' : 'three'} hours to ${hhmm(h.t)}` : `in the hour to ${hhmm(h.t)}`}{(h.precip ?? 0) >= 0.05 ? ` · ${(PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).long || (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name}` : ''}</div>
@@ -610,7 +644,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       ...(cells.length ? [['Snow chance (top): very low to very high', `linear-gradient(90deg,${SNOW_CHANCE.map((x) => x.colour).join(',')})`]] : [])];
     note = 'The freezing level is measured from the ground: when the air at the ground is at (or within a few tenths of) 0 °C, it is the ground itself. The dashed line shows milder air above freezing ground, where rain can fall and freeze.';
   }
-  if (obs.length && plot) legend.push(['Dashed: observed', 'repeating-linear-gradient(90deg,rgba(255,255,255,0.85) 0 4px,transparent 4px 8px)']);
+  if (plot && obsEnd > x0 && DASHED.includes(metric)) legend.push(['Dashed: observed', 'repeating-linear-gradient(90deg,rgba(255,255,255,0.85) 0 4px,transparent 4px 8px)']);
   /* a day past the UKV (the outlook's Met Office Global): three- and six-hourly, with fewer measures */
   const ext = hs.filter((h) => h.ext);
   if (ext.length && !note) note = `From ${sourceName(ext[0].src)} past the UKV's last hour: every three or six hours, with fewer measures.`;
