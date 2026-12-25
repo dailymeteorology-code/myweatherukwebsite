@@ -106,9 +106,13 @@ export const VIEWS = {
   eu: { label: 'Europe', box: [-24, 35, 44, 71] },
   atl: { label: 'Atlantic and Europe', box: [-55, 30, 40, 73] },
   sst: { label: 'North Atlantic', box: [-66, 22, 28, 70] },
+  /* the weekly maps' own: the widest frames their data (60W-45E, 28-75N) fills to every corner; at: centre and width (radians) */
+  weu: { label: 'Europe', box: [-34, 32, 44, 66], at: [5, 50, 0.65] },
+  watl: { label: 'Atlantic and Europe', box: [-59, 29, 43, 70], at: [-8, 51, 0.79] },
 };
 export function projFor(view, W, H, pad = 0) {
-  const [x0, y0, x1, y1] = VIEWS[view].box;
+  const { box: [x0, y0, x1, y1], at } = VIEWS[view];
+  if (at) return geoAzimuthalEqualArea().rotate([-at[0], -at[1]]).scale((W - 2 * pad) / at[2]).translate([W / 2, H / 2]);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const pts = [];
   for (let k = 0; k <= 8; k++) {
@@ -119,7 +123,7 @@ export function projFor(view, W, H, pad = 0) {
 
 /* Draw one map into (x, y, W, H) of a canvas:
      layer     { value(lat, lon) -> number | null, colour(v) -> [r, g, b], landOnly }
-     lines     [{ values (Float64Array, grid order), grid, step, colour, width, label(v) }] contour lines
+     lines     [{ values (Float64Array, grid order), grid, step, colour, width, label(v), hide(lat, lon) }] contour lines
      place     { lat, lon } a marker
    The field is drawn at a third of the pixels and smoothed up (the grids are 1 degree). */
 export function drawMap(ctx, x, y, W, H, { view, light, layer, lines = [], place, proj: given, step = 3 }) {
@@ -198,7 +202,7 @@ function drawContours(ctx, proj, L, W) {
       if (inner.length < 4) continue;
       let seg = [];
       for (const p of pts) {
-        const ok = p[0] > g.lon0 + 0.6 && p[0] < g.lon0 + (g.nx - 1.6) * g.d && p[1] < g.lat0 - 0.6 && p[1] > g.lat0 - (g.ny - 1.6) * g.d;
+        const ok = p[0] > g.lon0 + 0.6 && p[0] < g.lon0 + (g.nx - 1.6) * g.d && p[1] < g.lat0 - 0.6 && p[1] > g.lat0 - (g.ny - 1.6) * g.d && !L.hide?.(p[1], p[0]);
         if (ok) seg.push(p); else if (seg.length) { if (seg.length > 2) lines.push(seg); seg = []; }
       }
       if (seg.length > 2) lines.push(seg);
@@ -218,7 +222,7 @@ function drawContours(ctx, proj, L, W) {
     for (const [p, txt] of labels) {
       if (placed.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < W / 14)) continue;
       placed.push(p);
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.strokeText(txt, p[0], p[1]);
+      ctx.lineWidth = 3; ctx.strokeStyle = /^#[C-F]/i.test(colour) ? 'rgba(10,17,29,0.85)' : 'rgba(255,255,255,0.9)'; ctx.strokeText(txt, p[0], p[1]);
       ctx.fillStyle = colour; ctx.fillText(txt, p[0], p[1]);
     }
   }

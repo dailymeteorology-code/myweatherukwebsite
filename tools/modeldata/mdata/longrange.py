@@ -19,7 +19,8 @@ it is worked out here (mdata/mjo.py: our own RMM patterns, checked against the B
 
 The 1.10 update (10 Dec 2026) adds, each kept until its source has something new:
     seasonal   MWUK Long Range, now calibrated on 15 years of real NMME forecasts (mdata/seasonal.py, lr_hindcast.py)
-    weekly     GEFS's 35-day run, week by week: temperature, rain, pressure, 500 hPa (mdata/lr_gefs.py)
+    weekly     the five weeks ahead: temperature, rain, pressure, 500 hPa. Since 25 Dec 2026 GEFS and ECMWF's ensemble,
+               corrected by their own past errors, with chances and the record of past forecasts (mdata/lr_weeks.py)
     indices    the NAO and AO forecast from every GEFS member, our own fit of CPC's indices (mdata/lr_gefs.py)
     drivers    the ENSO plume (every NMME member's Nino 3.4) and the sea temperatures round the UK (mdata/lr_drivers.py)
 """
@@ -202,6 +203,15 @@ def main():
         out['mjo'] = mjo()
     except Exception as e:                                  # noqa: BLE001
         print(f'longrange mjo: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+    # the five weeks ahead: a minute or two when there is a new run, so they do not wait for the slower parts
+    try:
+        from .lr_weeks import run as weeks_run
+        out['weekly'] = weeks_run(old.get('weekly'))
+        if (out['weekly'] or {}).get('run') != (old.get('weekly') or {}).get('run'):
+            out['seconds'] = round(time.time() - t0, 1)
+            write_json(OUT, out)
+    except Exception as e:                                  # noqa: BLE001  (keep the last good ones)
+        print(f'longrange weekly: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     # the MJO forecast from the vortex's GEFS run (a new run's 31 members take a quarter of an hour to read,
     # once, so everything else is written first)
     old_fc = (old.get('mjo') or {}).get('gefs')
@@ -232,15 +242,13 @@ def main():
         print(f'longrange drivers: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     out['seconds'] = round(time.time() - t0, 1)
     write_json(OUT, out)
-    # the weeks ahead and the NAO / AO from the newest complete GEFS 00Z run (read once a run: about 2,500 fields
-    # by byte range, a few minutes; what is already written stays up meanwhile)
+    # the NAO and AO from the newest complete GEFS 00Z run (read once a run: about 1,100 fields by byte range, a
+    # minute or two; what is already written stays up meanwhile)
     try:
         from .lr_gefs import run as gefs_run
-        got = gefs_run({'weekly': old.get('weekly'), 'indices': old.get('indices')})
-        if got:
-            out['weekly'], out['indices'] = got.get('weekly'), got.get('indices')
+        out['indices'] = gefs_run(old.get('indices')) or out['indices']
     except Exception as e:                                  # noqa: BLE001
-        print(f'longrange weekly: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+        print(f'longrange indices: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     out['seconds'] = round(time.time() - t0, 1)
     write_json(OUT, out)
     g = v.get('gefs') or {}

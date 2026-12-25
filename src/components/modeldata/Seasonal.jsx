@@ -147,7 +147,7 @@ function Arrow({ r, c, size = 24 }) {
   if (r <= 0.85) return <ArrowDown size={size} strokeWidth={3} color={c} aria-label="less likely than normal" />;
   return <ArrowUpDown size={size * 0.75} strokeWidth={2.6} color={c} aria-label="about the normal chance" />;
 }
-function boxesOf(k, c) {
+export function boxesOf(k, c) {
   const V = VARS[k];
   const b = [
     { key: 'lo', word: V.lo, p: c.lo, r: c.lo / 20, col: V.loC },
@@ -335,7 +335,7 @@ export function OutlookView({ sea, t, phone, span, place: placeIn, setPlace, pla
   );
 }
 
-export function PlacePicker({ t, place, setPlace, places }) {
+export function PlacePicker({ t, place, setPlace, places, hint = 'or tap any place on the chance maps' }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 10px', flexWrap: 'wrap' }}>
       <MapPin size={15} color={t.ink2} />
@@ -343,7 +343,7 @@ export function PlacePicker({ t, place, setPlace, places }) {
         style={{ font: 'inherit', fontSize: 13, fontWeight: 700, padding: '6px 10px', borderRadius: t.flat ? 8 : 10, border: 'none', background: t.track, color: t.ink }}>
         {(places || REGIONS).map((r) => <option key={r.id} value={r.id}>{r.id === 'uk' ? 'The whole UK' : r.name}</option>)}
       </select>
-      <span style={{ fontSize: 12, color: t.ink2 }}>or tap any place on the chance maps</span>
+      <span style={{ fontSize: 12, color: t.ink2 }}>{hint}</span>
     </div>
   );
 }

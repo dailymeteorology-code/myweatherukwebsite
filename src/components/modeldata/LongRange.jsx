@@ -19,7 +19,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { OutlookView, ChanceMapsView, SkillView, REGIONS } from '@/components/modeldata/Seasonal';
 import LrPicker from '@/components/modeldata/longrange/LrPicker';
 import LrDownload from '@/components/modeldata/longrange/LrDownload';
-import { WeeklyMaps, SstMaps } from '@/components/modeldata/longrange/MapViews';
+import { SstMaps } from '@/components/modeldata/longrange/MapViews';
+import { WeeklyMaps } from '@/components/modeldata/longrange/WeeklyView';
 import { IndexView, EnsoView } from '@/components/modeldata/longrange/IndexCharts';
 import { drawChart, issuedText } from '@/components/modeldata/longrange/lrCommon';
 import { Loader2, Map as MapIcon } from 'lucide-react';
@@ -477,10 +478,10 @@ function groupsFor(data) {
       { id: 'map-t', label: 'Temperature chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
       { id: 'map-p', label: 'Rain chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
       { id: 'map-w', label: 'Wind chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
-      { id: 'week-t', label: 'Temperature week by week', hint: 'GEFS, the next five weeks', disabled: !has(data?.weekly) },
-      { id: 'week-p', label: 'Rain week by week', hint: 'GEFS, the next five weeks', disabled: !has(data?.weekly) },
-      { id: 'week-m', label: 'Pressure week by week', hint: 'GEFS, the next five weeks', disabled: !has(data?.weekly) },
-      { id: 'week-z', label: 'Upper air (500 hPa) week by week', hint: 'GEFS, the next five weeks: ridges and troughs', disabled: !has(data?.weekly) },
+      { id: 'week-t', label: 'Temperature week by week', hint: 'The next five weeks, and how sure each one is', disabled: !has(data?.weekly) },
+      { id: 'week-p', label: 'Rain week by week', hint: 'The next five weeks, and how sure each one is', disabled: !has(data?.weekly) },
+      { id: 'week-m', label: 'Pressure week by week', hint: 'The next five weeks, and how sure each one is', disabled: !has(data?.weekly) },
+      { id: 'week-z', label: 'Upper air (500 hPa) week by week', hint: 'The next five weeks: ridges and troughs', disabled: !has(data?.weekly) },
     ] },
     { label: 'Drivers', items: [
       { id: 'vortex', label: 'The polar vortex', hint: 'The winds round the Arctic, 30 km up', disabled: !data?.vortex },
@@ -547,7 +548,7 @@ export default function LongRange({ t, phone, style, onMap }) {
     if (id === 'month' || id === 'season') body = <OutlookView sea={sea} t={t} phone={phone} span={id} place={place.id === 'pt' ? place : place} setPlace={setPlace} places={places} />;
     else if (id === 'skill') body = <SkillView sea={sea} t={t} phone={phone} />;
     else if (id?.startsWith('map-')) body = <ChanceMapsView sea={sea} t={t} phone={phone} varKey={id.slice(4)} place={place} setPlace={setPlace} />;
-    else if (id?.startsWith('week-')) body = <WeeklyMaps key={id} t={t} phone={phone} data={data.weekly} varKey={id.slice(5)} />;
+    else if (id?.startsWith('week-')) body = <WeeklyMaps key={id} t={t} phone={phone} data={data.weekly} varKey={id.slice(5)} place={place} setPlace={setPlace} places={places} />;
     else if (id === 'enso') body = <EnsoView t={t} phone={phone} e={data.drivers?.enso} />;
     else if (id === 'sst') body = <SstMaps t={t} phone={phone} data={data.drivers?.sst} />;
     else if (id === 'nao' || id === 'ao') body = <IndexView key={id} t={t} phone={phone} d={data.indices} k={id} />;

@@ -1,22 +1,16 @@
-"""Long range from NOAA GEFS's 35-day run (10 Dec 2026, the 1.10 update): the weeks ahead and the NAO and AO.
+"""The NAO and AO forecast from NOAA GEFS's 35-day run (10 Dec 2026, the 1.10 update).
 
     python -m mdata.lr_gefs patterns   our own NAO and AO patterns, fitted to CPC's daily indices (once; kept in
                                        mdata/lr_patterns.json, small, committed)
     python -m mdata.lr_gefs            the newest complete 00Z run (mdata.longrange calls run())
 
-Weeks 1 to 5 (the anomaly maps): the ensemble mean NOAA publishes with each run (geavg), 0.5 degrees, read by byte
-range field by field:
-    temperature   2 m, the 00 and 12Z fields of each day          precipitation  every 6-hour total
-    500 hPa       the 00Z height of each day                       pressure       the 31 members' own 00Z fields
-each week's mean against the 1991-2020 normal for those days: NCEP/NCAR reanalysis daily normals (temperature,
-pressure, 500 hPa) and GPCP's monthly normals (precipitation). GEFS's fields are first averaged to the normals' own
-coarseness (2 to 2.5 degrees), so a coast or a mountain the model sees sharper is not read as an anomaly.
+No centre publishes these forecasts as open numbers, so they are worked out here. CPC's daily AO and NAO (keyless) are
+reproduced from the daily mean-sea-level pressure of the northern hemisphere (NCEP/NCAR reanalysis, 2001-2020: the
+leading 40 patterns of its day-to-day changes, and the mix of them that gives CPC's index), checked on 2021-2025 days
+it never saw, then every GEFS member's pressure, day by day to 35 days, put through the same sum. The past 60 days are
+CPC's own published values.
 
-The NAO and AO: no centre publishes these forecasts as open numbers either, so they are worked out here. CPC's daily
-AO and NAO (keyless) are reproduced from the daily mean-sea-level pressure of the northern hemisphere (NCEP/NCAR
-reanalysis, 2001-2020: the leading 40 patterns of its day-to-day changes, and the mix of them that gives CPC's
-index), checked on 2021-2025 days it never saw, then every GEFS member's pressure, day by day to 35 days, put
-through the same sum. The past 60 days are CPC's own published values.
+The weekly maps were made here too until 25 Dec 2026: they have their own engine now (mdata/lr_weeks.py).
 """
 from __future__ import annotations
 
@@ -33,7 +27,9 @@ from pathlib import Path
 import numpy as np
 
 from .common import DATA
-from nova.io_aws import decode_grib, get
+from .lr_http import Missing
+from .lr_weeks import messages
+from nova.io_aws import get
 
 CACHE = DATA / 'longrange'
 GEFS = 'https://noaa-gefs-pds.s3.amazonaws.com'
@@ -44,9 +40,6 @@ PATTERNS = Path(__file__).resolve().parent / 'lr_patterns.json'
 MEMBERS = ['gec00'] + [f'gep{k:02d}' for k in range(1, 31)]
 DAYS = 35
 
-# the weekly maps' grid: the North Atlantic and Europe, 1 degree (centres), rows north to south
-WLON = np.arange(-60.0, 45.0 + 0.5, 1.0)
-WLAT = np.arange(75.0, 28.0 - 0.5, -1.0)
 # the indices' grid: Reanalysis 1's own 2.5 degrees, 90N to 20N
 NLAT = np.arange(90.0, 20.0 - 0.1, -2.5)
 NLON = np.arange(0.0, 360.0, 2.5)
@@ -75,15 +68,6 @@ def regrid(lat, lon, field, tlat, tlon):
     for k in range(flat.shape[0]):
         out[k] = RegularGridInterpolator((lat, lon), flat[k], bounds_error=False, fill_value=np.nan)(pts).reshape(len(tlat), len(tlon))
     return out.reshape(field.shape[:-2] + (len(tlat), len(tlon)))
-
-
-def block(a, k):
-    """GEFS's 0.5-degree globe [361, 720] (90N first, 0E first) -> k-cell block means; -> (lat, lon, field)."""
-    a = a[:360]
-    f = a.reshape(360 // k, k, 720 // k, k).mean((1, 3))
-    lat = 90.0 - 0.5 * (np.arange(360 // k) * k + (k - 1) / 2)
-    lon = 0.5 * (np.arange(720 // k) * k + (k - 1) / 2)
-    return lat, lon, f
 
 
 def enc(a, lo, hi):
@@ -142,31 +126,7 @@ def _doy(d: date):
     return min(364, d.timetuple().tm_yday - 1 - (1 if (d.month > 2 and d.year % 4 == 0) else 0))
 
 
-def _pr_normal(N, d: date):
-    """GPCP's monthly normal at a day (mm/day), between the months' middles."""
-    m = d.month - 1
-    mid = date(d.year, d.month, 15)
-    if d >= mid:
-        m2 = (m + 1) % 12
-        f = (d - mid).days / 30.4
-    else:
-        m2 = (m - 1) % 12
-        f = (mid - d).days / 30.4
-    return (1 - f) * N['pr'][m] + f * N['pr'][m2]
-
-
 # ── GEFS fields ───────────────────────────────────────────────────────────────────────────────────────
-def _field(url, pat):
-    lines = get(url + '.idx', tries=4, timeout=60).decode().splitlines()
-    for i, ln in enumerate(lines):
-        if pat in ln:
-            start = int(ln.split(':')[1])
-            end = int(lines[i + 1].split(':')[1]) - 1 if i + 1 < len(lines) else None
-            a, _ = decode_grib(get(url, (start, end), tries=4, timeout=120))
-            return a
-    raise KeyError(f'{pat} not in {url}')
-
-
 def newest_run(now=None):
     now = now or datetime.now(timezone.utc)
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -186,108 +146,29 @@ def _url(run, member, h):
     return f'{GEFS}/gefs.{run:%Y%m%d}/00/atmos/pgrb2ap5/{member}.t00z.pgrb2a.0p50.f{h:03d}'
 
 
+PATTERN = {'slp': ':PRMSL:mean sea level:', 'z500': ':HGT:500 mb:'}
+
+
 def read_run(run):
-    """-> dict of what the weeks and the indices need, every field cut down as it comes."""
-    tasks = []
-    for h in range(12, 24 * DAYS + 1, 12):
-        tasks.append(('t', 'geavg', h, ':TMP:2 m above ground:'))
-    for h in range(6, 24 * DAYS + 1, 6):
-        tasks.append(('p', 'geavg', h, ':APCP:surface:'))
-    for h in range(24, 24 * DAYS + 1, 24):
-        tasks.append(('z', 'geavg', h, ':HGT:500 mb:'))
-    for m in MEMBERS:
-        for h in range(0 if m == 'gec00' else 24, 24 * DAYS + 1, 24):
-            tasks.append(('m', m, h, ':PRMSL:mean sea level:'))
-            if 'z500' in FIELD.values():
-                tasks.append(('h', m, h, ':HGT:500 mb:'))
+    """{(field, member, day): the values at the indices' own 2.5-degree points, 90N to 20N}; day 0 is the control's."""
+    tasks = [(f, m, d) for f in sorted(set(FIELD.values())) for m in MEMBERS for d in range(0 if m == 'gec00' else 1, DAYS + 1)]
 
     def one(t):
-        kind, member, h, pat = t
+        fld, m, d = t
         for attempt in range(3):
             try:
-                a = _field(_url(run, member, h), pat)
-                if kind == 't':
-                    return t, block(a, 4)[2].astype(np.float32)                  # 2 degrees
-                if kind == 'p':
-                    return t, block(a, 5)[2].astype(np.float32)                  # 2.5 degrees, as GPCP
-                if kind == 'z':
-                    return t, a[:361:5, ::5][:31].astype(np.float32)             # Reanalysis 1's points, 90N-15N
-                if kind == 'h':
-                    return t, a[:29 * 5:5, ::5].astype(np.float32)               # the NAO's points, 90N-20N
-                # members' pressure: the indices' points and the weekly map's
-                return t, (a[:29 * 5:5, ::5].astype(np.float32), a[:361:5, ::5][:31].astype(np.float32))
+                a = messages(_url(run, m, 24 * d), {'x': PATTERN[fld]})['x'][0]
+                return t, a[:29 * 5:5, ::5].astype(np.float32)
+            except (Missing, KeyError):
+                break
             except Exception:                                                    # noqa: BLE001
                 time.sleep(1 + 2 * attempt)
         return t, None
-    got = {}
-    with cf.ThreadPoolExecutor(16) as ex:
-        for t, a in ex.map(one, tasks):
-            got[t] = a
+    with cf.ThreadPoolExecutor(12) as ex:
+        got = dict(ex.map(one, tasks))
     miss = sum(v is None for v in got.values())
     log(f'lr_gefs: {run:%Y-%m-%d} {len(tasks)} fields, {miss} missing')
     return got
-
-
-# ── the weeks ─────────────────────────────────────────────────────────────────────────────────────────
-def weeks(run, got, N):
-    run_d = run.date()
-    lat2, lon2, _ = block(np.zeros((361, 720)), 4)
-    lat25, lon25, _ = block(np.zeros((361, 720)), 5)
-    r1lat = N['slp_lat']
-    out = []
-    for w in range(5):
-        h0, h1 = 168 * w, 168 * (w + 1)
-        days = [run_d + timedelta(days=7 * w + k) for k in range(7)]       # the 7 days (00Z to 00Z) the week covers
-        rec = {'week': w + 1, 'from': (run + timedelta(hours=h0)).isoformat(timespec='hours'),
-               'to': (run + timedelta(hours=h1)).isoformat(timespec='hours')}
-        # temperature: GEFS (2 deg) less the reanalysis normal (on its own grid, to GEFS's 2 deg points)
-        ts = [got.get(('t', 'geavg', h, ':TMP:2 m above ground:')) for h in range(h0 + 12, h1 + 1, 12)]
-        ts = [x for x in ts if x is not None]
-        if len(ts) >= 10:
-            g = np.mean(ts, 0)
-            nt = np.mean([N['t2m'][_doy(d)] for d in days], 0)
-            nt2 = regrid(N['t_lat'], N['t_lon'], nt[None], lat2[lat2 > 10], lon2)[0]
-            an = g[lat2 > 10] - nt2
-            rec['t'] = regrid(lat2[lat2 > 10], lon2, an[None], WLAT, WLON)[0]
-        ps = [got.get(('p', 'geavg', h, ':APCP:surface:')) for h in range(h0 + 6, h1 + 1, 6)]
-        ps = [x for x in ps if x is not None]
-        if len(ps) >= 24:
-            g = np.sum(ps, 0) * (28 / len(ps)) / 7.0                         # mm/day over the week
-            npr = np.mean([_pr_normal(N, d) for d in days], 0)
-            gp = regrid(lat25, lon25, g[None], N['pr_lat'], N['pr_lon'])[0]
-            pct = np.where(npr > 0.3, 100 * (gp - npr) / np.maximum(npr, 0.3), np.nan)
-            rec['p'] = regrid(N['pr_lat'], N['pr_lon'], np.clip(pct, -100, 300)[None], WLAT, WLON)[0]
-            rec['p_mm'] = regrid(lat25, lon25, (g * 7)[None], WLAT, WLON)[0]
-        zs = [got.get(('z', 'geavg', h, ':HGT:500 mb:')) for h in range(h0 + 24, h1 + 1, 24)]
-        zs = [x for x in zs if x is not None]
-        if len(zs) >= 5:
-            g = np.mean(zs, 0)
-            nz = np.mean([N['z500'][_doy(d + timedelta(days=1))] for d in days], 0)
-            rec['z'] = regrid(r1lat, N['slp_lon'], ((g - nz) / 10.0)[None], WLAT, WLON)[0]          # dam
-            rec['z_abs'] = regrid(r1lat, N['slp_lon'], (g / 10.0)[None], WLAT, WLON)[0]
-        ms = []
-        for h in range(h0 + 24, h1 + 1, 24):
-            day = [got.get(('m', m, h, ':PRMSL:mean sea level:')) for m in MEMBERS]
-            day = [x[1] for x in day if x is not None]
-            if len(day) >= 20:
-                ms.append(np.mean(day, 0))
-        if len(ms) >= 5:
-            g = np.mean(ms, 0)
-            ns = np.mean([N['slp'][_doy(d + timedelta(days=1))] for d in days], 0)
-            rec['m'] = regrid(r1lat, N['slp_lon'], ((g - ns) / 100.0)[None], WLAT, WLON)[0]          # hPa
-            rec['m_abs'] = regrid(r1lat, N['slp_lon'], (g / 100.0)[None], WLAT, WLON)[0]
-        out.append(rec)
-    RANGES = {'t': (-8, 8), 'p': (-100, 300), 'p_mm': (0, 200), 'z': (-30, 30), 'z_abs': (480, 600), 'm': (-25, 25), 'm_abs': (950, 1060)}
-    weeks_out = []
-    for rec in out:
-        r = {k: rec[k] for k in ('week', 'from', 'to')}
-        for k, (lo, hi) in RANGES.items():
-            if k in rec:
-                r[k] = enc(np.clip(rec[k], lo, hi), lo, hi)
-        weeks_out.append(r)
-    return {'run': run.strftime('%Y-%m-%dT%H:%MZ'), 'grid': {'lon0': float(WLON[0]), 'lat0': float(WLAT[0]), 'd': 1.0, 'nx': len(WLON), 'ny': len(WLAT), 'scale': 250, 'none': 255},
-            'ranges': {k: list(v) for k, v in RANGES.items()}, 'weeks': weeks_out,
-            'normal': '1991-2020 (NCEP/NCAR reanalysis daily normals; precipitation GPCP)'}
 
 
 # ── the NAO and AO ────────────────────────────────────────────────────────────────────────────────────
@@ -399,11 +280,7 @@ def indices(run, got, N):
         for m in MEMBERS:
             row = []
             for d in days:
-                if fld == 'slp':
-                    a = got.get(('m', m, 24 * d, ':PRMSL:mean sea level:'))
-                    a = None if a is None else a[0]
-                else:
-                    a = got.get(('h', m, 24 * d, ':HGT:500 mb:'))
+                a = got.get((fld, m, d))
                 if a is None or (d == 0 and m != 'gec00'):
                     row.append(None)
                     continue
@@ -428,29 +305,20 @@ def indices(run, got, N):
 
 
 def run(old=None):
-    """-> {'weekly', 'indices'}: kept as they are while the newest run is the one already read."""
+    """-> the page's `indices`: kept as they are while the newest run is the one already read."""
     r = newest_run()
     if r is None:
         return old
-    iso = r.strftime('%Y-%m-%dT%H:%MZ')
-    if old and (old.get('weekly') or {}).get('run') == iso and (old.get('indices') or {}).get('run') == iso:
+    if old and old.get('run') == r.strftime('%Y-%m-%dT%H:%MZ'):
         # the observed days still move on
         try:
             for name, url in (('ao', CPC_AO), ('nao', CPC_NAO)):
                 rows = _cpc(url)
-                old['indices']['observed'][name] = [[d.isoformat(), round(rows[d], 3)] for d in sorted(rows)[-90:]]
+                old['observed'][name] = [[d.isoformat(), round(rows[d], 3)] for d in sorted(rows)[-90:]]
         except Exception:                                                  # noqa: BLE001
             pass
         return old
-    N = normals()
-    got = read_run(r)
-    out = {'weekly': weeks(r, got, N)}
-    try:
-        out['indices'] = indices(r, got, N)
-    except Exception as e:                                                 # noqa: BLE001
-        log(f'lr_gefs indices: {type(e).__name__}: {e}')
-        out['indices'] = (old or {}).get('indices')
-    return out
+    return indices(r, read_run(r), normals())
 
 
 if __name__ == '__main__':
@@ -460,7 +328,7 @@ if __name__ == '__main__':
             patterns()
         else:
             o = run()
-            print(json.dumps({k: (v or {}).get('run') for k, v in (o or {}).items()}))
+            print(json.dumps({'run': (o or {}).get('run')}))
     except Exception:
         traceback.print_exc()
         sys.exit(1)
