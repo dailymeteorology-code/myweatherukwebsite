@@ -469,12 +469,14 @@ function NovaModel({ asked }) {
   useEffect(() => { try { localStorage.setItem('nova_tracks', tracks ? '1' : '0'); } catch { /* blocked */ } }, [tracks]);
   const [style, setStyle] = useMapStyle();
   const [hover, setHover] = useState(null);
-  const [showLightning, setShowLightning] = useState(() => { try { return localStorage.getItem('nova_lightning') === '1'; } catch { return false; } });
+  /* the lightning over the map: off until it is asked for, and over all the areas at once on until it is not wanted */
+  const [strikesOn, setStrikesOn] = useState(() => { try { return { one: localStorage.getItem('nova_lightning') === '1', all: localStorage.getItem('nova_lightning_all') !== '0' }; } catch { return { one: false, all: true }; } });
+  const strikesOf = view === 'all' ? 'all' : 'one', showLightning = strikesOn[strikesOf], setShowLightning = (f) => setStrikesOn((s) => ({ ...s, [strikesOf]: f(s[strikesOf]) }));
   const [strikeSpan, setStrikeSpan] = useState(() => { try { const v = localStorage.getItem('nova_strike_span'); return SPANS.some((s) => s.id === v) ? v : 'today'; } catch { return 'today'; } });
   /* the Main Run: a day opens as the risk at any time of it; single times are a press away */
   const [single, setSingle] = useState(() => { try { return localStorage.getItem('nova_3h') === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('nova_3h', single ? '1' : '0'); } catch { /* blocked */ } }, [single]);
-  useEffect(() => { try { localStorage.setItem('nova_lightning', showLightning ? '1' : '0'); localStorage.setItem('nova_strike_span', strikeSpan); } catch { /* blocked */ } }, [showLightning, strikeSpan]);
+  useEffect(() => { try { localStorage.setItem('nova_lightning', strikesOn.one ? '1' : '0'); localStorage.setItem('nova_lightning_all', strikesOn.all ? '1' : '0'); localStorage.setItem('nova_strike_span', strikeSpan); } catch { /* blocked */ } }, [strikesOn, strikeSpan]);
   /* combining hours: one map from a start time to an end time, which may be on another day */
   const [combine, setCombine] = useState(null);             // { from, to, how }: valid times (ms), or null when off
   const [combo, setCombo] = useState(null);                  // the combined field
@@ -569,7 +571,7 @@ function NovaModel({ asked }) {
   const strikeText = strikeWords(strikes, strikeSpan);
   const P = PRODUCTS[product];
   /* nothing is said about the risk before a run has been read */
-  const loading = !manifest && (!read || !!old), noRun = lost ? 'TCM NOVA is not answering' : view === 'uk' || isHyper ? `No published ${P.label} run yet` : `The first run for ${region.name} is on its way`;
+  const loading = !manifest && (!read || !!old), noRun = lost ? 'TCM NOVA is not answering' : view === 'uk' || isHyper ? `No published ${P.label} run yet` : `The first run for ${region.said || region.name} is on its way`;
   /* the run on show is the newest one published */
   const onLatest = !!manifest && manifest.run_id === latest?.run_id;
   const dayCards = days.map((d) => ({ ...d, ...levelWords(d.level), on: combine ? win.some((x) => x.day === d.key) : d.key === curDay }));
@@ -652,7 +654,7 @@ function NovaModel({ asked }) {
       {!isHyper && days.length > 0 && <DayTabs days={dayCards.slice(0, 4)} onPick={pickDay} />}
       <div style={{ maxWidth: 1360, margin: '0 auto', padding: '16px' }}>
         {old && !old.error && <PastRun at={pickedAt} onLatest={() => pickRun(null)} />}
-        {old?.error && manifest && <PastRun at={pickedAt} onLatest={() => pickRun(null)} missing={region.name} />}
+        {old?.error && manifest && <PastRun at={pickedAt} onLatest={() => pickRun(null)} missing={region.said || region.name} />}
         <HeadlineCard icon={CloudLightning} colour={headline.ink} eyebrow={`${region.name.toUpperCase()} · ${P.label.toUpperCase()}${frame ? ` · ${dayName(frame.valid).toUpperCase()}` : ''}`}
           title={manifest ? headline.title : loading ? 'Loading the run…' : noRun}
           text={manifest ? <><b>{runLine(manifest.init_utc, onLatest)}</b> · {P.blurb}</> : loading ? P.blurb : lost ? LOST : 'Waiting for the first published run of this product.'}
@@ -864,7 +866,7 @@ function ChanceNote({ manifest, area, leadH }) {
           <b>What the thunderstorm chance means:</b> the chance of lightning within 25 miles (40 km). {isHourly(manifest) ? 'On a whole-day map it is for any time of that day, on an hour’s map for the half hour before and after its time. The risk colours mean the same on both: an hour’s go by the three hours around it.'
             : 'On a whole-day map it is for any time of that day, on a 3-hourly map for the three hours around the time.'}
           {' '}It is checked against real lightning: 10% means it has happened about one time in ten. {isHourly(manifest) ? 'The first hours also carry on the storms already flashing when the run is made.' : 'The first two maps also carry ahead the storms already flashing when the run is made.'} Only the lightning still to come counts.
-          {area === 'europe' ? ' Over the UK and Ireland this map shows the same as the UK’s own.' : europe ? '' : ' In winter it says little beyond about two days ahead.'} Tornado layers show air that favours tornadoes, not a tornado forecast.{europe ? ' Times are UK time.' : ''}
+          {area === 'europe' || area === 'all' ? ' Over the UK and Ireland this map shows the same as the UK’s own.' : europe ? '' : ' In winter it says little beyond about two days ahead.'} Tornado layers show air that favours tornadoes, not a tornado forecast.{europe ? ' Times are UK time.' : ''}
         </span>
       ) : (
         <span>

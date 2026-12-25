@@ -46,7 +46,8 @@ export function within(grid, area) {
 }
 
 /** Whether a run's map reaches over an area: those made until 24 December 2026 ended at the Mediterranean's southern coast. */
-export function reachesArea(grid, area) {
+export function reachesArea(grid, on) {
+  const area = on === 'all' ? 'nafrica' : on;                                         // all of them: the one that came last
   const { box: [[s, w], [n, e]], project } = AREAS[area], [x, y] = project((s + n) / 2, (w + e) / 2);
   return !areasOf(grid).includes(area) || (x > grid.x0 && y > grid.y0 && x < grid.x0 + grid.nx * grid.dx_m && y < grid.y0 + grid.ny * grid.dx_m);
 }

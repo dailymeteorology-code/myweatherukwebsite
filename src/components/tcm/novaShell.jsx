@@ -272,7 +272,7 @@ export function AreaSwitch({ areas, area, onPick }) {
       {areas.map((a) => (
         <button key={a.id} type="button" role="radio" aria-checked={area === a.id} onClick={() => onPick(a.id)}
           style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 13px', fontWeight: 800, fontSize: '0.74rem', fontFamily: 'inherit',
-            background: area === a.id ? '#0f172a' : 'transparent', color: area === a.id ? '#fff' : T.mid }}>{a.name}</button>
+            background: area === a.id ? '#0f172a' : 'transparent', color: area === a.id ? '#fff' : T.mid }}>{a.short || a.name}</button>
       ))}
     </div>
   );

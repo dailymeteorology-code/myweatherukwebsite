@@ -167,7 +167,9 @@ export default function TCMScreen() {
   const [playing, setPlaying] = useState(false);
   const [style, setStyle] = useState(styleOf(pref.style));
   const [starOn, setStarOn] = useState(!!pref.star);
-  const [strikesOn, setStrikesOn] = useState(!!pref.strikes);                                       // lightning over the storm models
+  /* lightning over the storm models: off until it is asked for, and over all the areas at once on until it is not wanted */
+  const [strikesFor, setStrikesFor] = useState({ one: !!pref.strikes, all: pref.strikesAll !== false });
+  const strikesOf = engine === 'nova' && areaNow === 'all' ? 'all' : 'one', strikesOn = strikesFor[strikesOf], setStrikesOn = (f) => setStrikesFor((s) => ({ ...s, [strikesOf]: f(s[strikesOf]) }));
   const [strikeSpan, setStrikeSpan] = useState(SPANS.some((s) => s.id === pref.strikeSpan) ? pref.strikeSpan : 'today');
   const [date, setDate] = useState(null);                // the day on show ('2026-12-24'); null: today
   const [hour, setHour] = useState(null);                // NOVA and FROST: a time of that day (ms), or null for the whole of it
@@ -192,7 +194,7 @@ export default function TCMScreen() {
   const [shown, setShown] = useState(null);              // what is on the map: { key, field, raw, grid, snow, max }
   const [probe, setProbe] = useState(null);              // a tap: { lat, lon }
   const [saving, setSaving] = useState(false);
-  useEffect(() => { try { localStorage.setItem(PREF, JSON.stringify({ v: 2, area, v3Hazard, novaHazard: novaPick, snowLayer: snowPick, hyperLayer, tracks: tracksOn, style, star: starOn, strikes: strikesOn, strikeSpan })); } catch { /* blocked */ } }, [area, v3Hazard, novaPick, snowPick, hyperLayer, tracksOn, style, starOn, strikesOn, strikeSpan]);
+  useEffect(() => { try { localStorage.setItem(PREF, JSON.stringify({ v: 2, area, v3Hazard, novaHazard: novaPick, snowLayer: snowPick, hyperLayer, tracks: tracksOn, style, star: starOn, strikes: strikesFor.one, strikesAll: strikesFor.all, strikeSpan })); } catch { /* blocked */ } }, [area, v3Hazard, novaPick, snowPick, hyperLayer, tracksOn, style, starOn, strikesFor, strikeSpan]);
 
   /* the sheet every choice is made in, and the ones that open from it: 'runs', 'places', 'how', 'hyper', 'key', or a spot
      { lat, lon, name? }: its ten days. One entry in the phone's history for whichever is open: Back closes it */
@@ -659,7 +661,7 @@ export default function TCMScreen() {
 
       {/* the run picked was not made for this area too: a passing word, and its latest on show */}
       {engine === 'nova' && nova && olds[askedId]?.error && (
-        <div key={askedId} className="tc-note lq is-passing" role="status">{`There is no run for ${AREAS[areaNow].name} from ${runWhen(picked.nova)}. This is its latest.`}</div>
+        <div key={askedId} className="tc-note lq is-passing" role="status">{`There is no run for ${AREAS[areaNow].said || AREAS[areaNow].name} from ${runWhen(picked.nova)}. This is its latest.`}</div>
       )}
       {engine === 'nova' && nova && !reachesArea(nova.grid, areaNow) && (
         <div key={`${nova.run_id}|${areaNow}`} className="tc-note lq is-passing" role="status">This run’s map ends at the Mediterranean coast. Newer runs reach all of North Africa.</div>
@@ -752,7 +754,7 @@ export default function TCMScreen() {
               {MODELS.map((m) => <button key={m.id} type="button" role="radio" aria-checked={engine === m.id} className={`tc-tile${engine === m.id ? ' is-on' : ''}`} onClick={() => pickModel(m)}><b>{m.name}</b><small>{m.what}</small></button>)}
             </div>
           </Group>
-          {itsAreas && <Group name="Area"><Pick label="Area" items={itsAreas} value={areaNow} onPick={(a) => { setArea(a); closeAll(); }} /></Group>}
+          {itsAreas && <Group name="Area"><Pick label="Area" items={itsAreas.map((a) => ({ id: a.id, name: a.short || a.name }))} value={areaNow} onPick={(a) => { setArea(a); closeAll(); }} /></Group>}
           <Group name="Map">
             <div className="tc-maps" role="radiogroup" aria-label="Map">
               {(engine === 'frost' ? snowGroups[0]?.[1] || [] : maps).map(mapButton)}
@@ -792,7 +794,7 @@ export default function TCMScreen() {
               <Row icon={saving ? Loader2 : Download} name="Save this map" onClick={() => { closeAll(); saveMap(); }} disabled={!canSave} />
               {areaNow !== 'nafrica' && (
                 <Row icon={engine === 'frost' ? CloudSnow : CloudLightning} name={engine === 'frost' ? 'Snow Outlook' : 'Thunderstorm Outlook'} note="Our forecast for the next three days"
-                  onClick={() => leaveTo(`/${engine === 'frost' ? 'SnowOutlook' : 'TCMOutlook'}${areaNow === 'europe' ? '?area=europe' : ''}`)} />
+                  onClick={() => leaveTo(`/${engine === 'frost' ? 'SnowOutlook' : 'TCMOutlook'}${areaNow === 'uk' ? '' : '?area=europe'}`)} />
               )}
             </div>
           </Group>

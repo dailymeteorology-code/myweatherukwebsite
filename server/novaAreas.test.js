@@ -188,3 +188,17 @@ test('the map to go on with is the one of the same time', () => {
   assert.equal(twinOf(wide, run, 'p_hail', { lead: 0 }), null);
   assert.equal(twinOf({ ...wide, chance: null }, run, 'risk', { lead: 60 }), null);                                    // its chances mean something else
 });
+
+test('all the areas at once are the whole of the map', () => {
+  const m = { product: 'europe', grid: WIDE, frames: [{ lead_min: 0, stats: { p_thunder: { max: 0.9 } }, areas: { europe: { p_thunder: 0.2 }, nafrica: { p_thunder: 0.9 } } }], days: [] };
+  assert.equal(inArea(m, 'all'), m);                                                 // its highest values are the whole map's own
+  assert.equal(within(WIDE, 'all'), null);
+  assert.deepEqual([reachesArea({ ...WIDE, ...EUROPE_PART }, 'all'), reachesArea(WIDE, 'all')], [false, true]);
+  /* a map opened on it, and the picture that is saved of it, have every other area's in them */
+  const { view, box, project } = AREAS.all;
+  for (const k of ['uk', 'europe', 'nafrica']) for (const b of [AREAS[k].view]) assert.ok(b[0][0] >= view[0][0] && b[0][1] >= view[0][1] && b[1][0] <= view[1][0] && b[1][1] <= view[1][1], k);
+  /* and the lightning asked for reaches as far as the areas do */
+  const strikes = read('server/lightning/index.js'), [s, n, w, e] = /storm: \{ s: (-?[\d.]+), n: (-?[\d.]+), w: (-?[\d.]+), e: (-?[\d.]+) \}/.exec(strikes).slice(1).map(Number);
+  for (const k of ['europe', 'nafrica', 'all']) assert.ok(AREAS[k].box[0][0] >= s && AREAS[k].box[1][0] <= n && AREAS[k].box[0][1] >= w && AREAS[k].box[1][1] <= e, k);
+  assert.deepEqual([box[0][0], AREAS.all.strikes, project === AREAS.europe.project], [AREAS.all.ends, 'storm', true]);
+});
