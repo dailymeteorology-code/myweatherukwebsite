@@ -105,12 +105,11 @@ export function LightningBanner({ stats, live, lastStrikeAt, bands }) {
               </span>
               {lastStrikeAt && (
                 <span className="text-[10px] text-[color:var(--ink-2)] tabular-nums">
-                  last{' '}
-                  {lastStrikeAt.toLocaleTimeString('en-GB', {
+                  {`last strike ${lastStrikeAt.toLocaleTimeString('en-GB', {
                     hour: '2-digit',
                     minute: '2-digit',
                     second: '2-digit',
-                  })}
+                  })}`}
                 </span>
               )}
             </span>

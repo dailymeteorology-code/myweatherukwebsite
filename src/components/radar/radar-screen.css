@@ -110,12 +110,13 @@
   font: inherit; font-size: 0.6rem; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--rs-ink2); background: transparent;
 }
 .rs-key-head svg { width: 12px; height: 12px; }
-.rs-key-body { display: flex; flex-direction: column; gap: 2px; }
-.rs-key-row { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 5px; }
+/* the names take the room their longest word needs (German "Schneeregen" ran into its colours); the bars share what is left */
+.rs-key-body { display: grid; grid-template-columns: minmax(32px, max-content) minmax(0, 1fr); column-gap: 5px; row-gap: 2px; align-items: center; }
+.rs-key-row { display: contents; }
 .rs-key-row b { font-size: 0.6rem; font-weight: 650; color: var(--rs-ink1); }
 .rs-key-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
 .rs-key-bar i { flex: 1; }
-.rs-key-ticks { position: relative; height: 10px; margin-left: 37px; }
+.rs-key-ticks { position: relative; height: 10px; grid-column: 2; }
 .rs-key-ticks span { position: absolute; top: 1px; transform: translateX(-50%); font-size: 0.5rem; color: var(--rs-ink2); font-variant-numeric: tabular-nums; }
 .rs-key-ticks span:nth-child(2n) { display: none; }
 

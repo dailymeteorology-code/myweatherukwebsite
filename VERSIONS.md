@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.26.001 | 2026-12-26 | Patch | — | Towns keep their weather when the radar is down | The Christmas list (Dec) |
-| 1.26.000 | 2026-12-26 | Update | — | The polar vortex, week by week | The Christmas list (Dec) |
+| 1.26.002 | 2026-12-26 | Patch | — | The three-month outlook no longer overstates its wind | The Christmas list (Dec) |
+| 1.26.001 | 2026-12-26 | Patch | 5efda91 | Towns keep their weather when the radar is down | The Christmas list (Dec) |
+| 1.26.000 | 2026-12-26 | Update | f761313 | The polar vortex, week by week | The Christmas list (Dec) |
 | 1.25.000 | 2026-12-26 | Update | a911ff5 | Radar and live maps say when their data is down | The Christmas list (Dec) |
 | 1.24.001 | 2026-12-26 | Patch | d0fb67a | Wording in five languages, and every day of the storm and snow strip in view | The Christmas list (Dec) |
 | 1.24.000 | 2026-12-26 | Update | c986c0d | Location Weather: a UK place's hours and days both from MWUK, and better days 8 to 10 | The Christmas list (Dec) |

@@ -651,7 +651,10 @@ def run():
         tw = TRUST[(var, 1 if len(yms) == 1 else 3)]
         lo = tw * lo + (1 - tw) * 0.2
         hi = tw * hi + (1 - tw) * 0.2
-        anom = (z * sd * (w / w.sum())[:, None, None]).sum(0)
+        # the expected value of those same drawn-back chances: tw of the members, the rest of it the normal. (Until
+        # 26 Dec 2026 the members' own average was given here: the page said "expected -14% wind" for three months
+        # beside chances of a calm season no higher than usual.)
+        anom = tw * (z * sd * (w / w.sum())[:, None, None]).sum(0)
         if var == 'p':
             anom = np.where(mu > 0.05, 100 * anom / np.maximum(mu, 0.05), np.nan)
         # agreement: the sources leaning the same way as the blend (by their means)

@@ -82,6 +82,8 @@ export function lean(c) {
   if (top < 1.2) return { side: 'mid', strength };
   return { side: rh > rl ? 'hi' : 'lo', strength };
 }
+/* the expected difference is given where the forecast leans one way: beside "no strong signal" a number would read as one */
+const tells = (c) => c?.anom != null && !c.nothing && (!!c.days || lean(c).side !== 'mid');
 /* how sure: the skill these forecasts have really had (cross-validated; for the seasonal models, for the UK at this time of year) */
 export function skillOf(c, k) {
   if (c?.days) return { ...skillLevel(c.record?.[c.area]?.rpss), note: monthRecord(k, c, c.area) };
@@ -177,7 +179,7 @@ function LikelihoodRow({ k, c, span, phone }) {
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', margin: '0 0 6px 2px' }}>
         <Icon size={16} color="#2b2b2b" style={{ alignSelf: 'center' }} />
         <span style={{ fontSize: 15, fontWeight: 800, color: '#2b2b2b' }}>{V.name}</span>
-        {c.anom != null && !c.nothing && <span style={{ fontSize: 12.5, fontWeight: 700, color: '#4a4a4a' }}>expected {fmtAnom(k, c.anom, c.unit, c.days)}</span>}
+        {tells(c) && <span style={{ fontSize: 12.5, fontWeight: 700, color: '#4a4a4a' }}>expected {fmtAnom(k, c.anom, c.unit, c.days)}</span>}
       </div>
       {c.nothing ? (
         <div style={{ borderRadius: 6, border: '4px solid #fff', background: '#C6CBD3', padding: phone ? '11px 12px' : '14px 16px', color: '#2b2b2b' }}>
@@ -290,7 +292,7 @@ function drawOutlook(ctx, b, { ch, msg, says }) {
     if (!c) continue;
     const V = VARS[k];
     ctx.fillStyle = ink; ctx.font = `800 ${fs * 0.8}px ${FONT}`;
-    ctx.fillText(`${V.name}${c.anom != null && !c.nothing ? `   (expected ${fmtAnom(k, c.anom, c.unit, c.days)})` : ''}`, b.x + pad, y);
+    ctx.fillText(`${V.name}${tells(c) ? `   (expected ${fmtAnom(k, c.anom, c.unit, c.days)})` : ''}`, b.x + pad, y);
     const sk = skillOf(c, k);
     ctx.font = `700 ${fs * 0.6}px ${FONT}`; ctx.textAlign = 'right'; ctx.fillStyle = '#444';
     if (!c.nothing) ctx.fillText(`${c.days ? 'Past forecasts' : 'How sure'}: ${sk.word}`, b.x + b.w - pad, y + 3);
@@ -591,7 +593,7 @@ export function ChanceMapsView({ sea, t, phone, varKey, place, setPlace }) {
               ))}
             </div>
           ) : !c && <p style={{ fontSize: 12.5, color: t.ink2, lineHeight: 1.5, margin: 0 }}>No forecast for this place.</p>}
-          {c?.anom != null && !c.days && <p style={{ margin: '6px 0 0', fontSize: 12.5, fontWeight: 650, color: t.ink3 }}>Expected: {fmtAnom(varKey, c.anom, c.unit)} against 1991–2020.</p>}
+          {tells(c) && !c.days && <p style={{ margin: '6px 0 0', fontSize: 12.5, fontWeight: 650, color: t.ink3 }}>Expected: {fmtAnom(varKey, c.anom, c.unit)} against 1991–2020.</p>}
           {c && (c.days ? <p style={{ margin: '8px 0 0', fontSize: 12.5, lineHeight: 1.45, fontWeight: 600, color: t.ink3 }}>{skillOf(c, varKey).note}</p>
             : <p style={{ margin: '4px 0 0', fontSize: 12, color: t.ink2 }}>How sure (the UK at this time of year): {skillOf(c, varKey).word}.</p>)}
           <p style={{ margin: '10px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2 }}>Tap the map for any other place: the 1-month and 3-month outlooks switch to it too.</p>

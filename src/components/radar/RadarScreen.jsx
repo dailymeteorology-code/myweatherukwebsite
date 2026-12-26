@@ -583,7 +583,7 @@ export default function RadarScreen() {
             <span>{keyOpen ? 'mm/h' : 'Key'}</span>{keyOpen ? <ChevronUp /> : <ChevronDown />}
           </button>
           {keyOpen && (
-            <div className="rs-key-body">
+            <div className="rs-key-body" data-tight="">
               {KEY_ROWS(rateOnly)}
             </div>
           )}
