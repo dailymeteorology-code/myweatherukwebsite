@@ -53,9 +53,9 @@ function wetWords(hs, isDay) {
     if (peak !== start && bandOf(rateOf(peak)) > bandOf(rateOf(start))) s += `, heaviest around ${clock(from(peak))}`;
     if (k >= 0) s += `, clearing by ${clock(from(hs[k]))}`;
   }
-  if (again) s += ', with more later';
-  /* wet from the start: the sky to say is the one after it clears */
-  return { text: s, spell, all: i0 === 0 && k < 0, first: i0 === 0, after: k >= 0 ? hs.slice(k) : [] };
+  /* wet from the start: the sky to say is the one after it clears, before "with more later" */
+  const more = again ? ', with more later' : '';
+  return { text: i0 === 0 ? s : s + more, more, spell, all: i0 === 0 && k < 0, first: i0 === 0, after: k >= 0 ? hs.slice(k) : [] };
 }
 
 const FORCE = ['calm', 'light', 'light', 'light', 'moderate', 'fresh', 'strong', 'very strong', 'gale-force', 'severe gale-force', 'storm-force', 'storm-force', 'hurricane-force'];
@@ -96,7 +96,7 @@ function partWords(model, part, from, to, U, day = null) {
   const frostyStart = isDay && firstHours.some((h) => (h.ground ?? 9) <= 0 || (h.t2 ?? 9) <= 0.5);
   let weather;
   if (wet?.all) weather = wet.text;
-  else if (wet?.first) { const then = skyWord(wet.after.filter((h) => !isWet(h.cond)), isDay); weather = then ? `${wet.text}, then ${low(then)}` : wet.text; }
+  else if (wet?.first) { const then = skyWord(wet.after.filter((h) => !isWet(h.cond)), isDay); weather = `${wet.text}${then ? `, then ${low(then)}` : ''}${wet.more}`; }
   else if (wet) weather = `${sky}, with ${low(wet.text)}`;
   else weather = sky ? `${sky}${hs.length >= 4 ? ' and dry' : ''}` : null;
   if (weather && frostyStart) weather = `A frosty start, then ${low(weather)}`;
@@ -126,7 +126,7 @@ function partWords(model, part, from, to, U, day = null) {
     /* a night too warm to sleep well: a low of 20 C or more (16 C: a warm, uncomfortable night) */
     if (lo >= 20 && !model.world) out.push(`Too warm for many to sleep, with lows of ${deg(lo)}.`);
     else if (lo >= 16) out.push(`A warm night, lows of ${deg(lo)}.`);
-    else out.push(`${frost ? `${frost}, with lows` : 'Lows'} of ${deg(lo)}.`);
+    else out.push(frost ? `${frost}, with lows of ${deg(lo)}.` : `Lows of ${deg(lo)}.`);
   }
 
   /* the wind, when it is worth a mention */
@@ -141,12 +141,17 @@ function partWords(model, part, from, to, U, day = null) {
   const storm = thunderOver((model.nova?.hours || []).filter((x) => x.t > from && x.t <= to && x.t >= Date.now() - 36e5), model.nova?.day);
   const sc = snowChance(Math.max(0, ...hs.map((h) => h.snowCond ?? 0)));
   const icy = hs.find((h, i) => (h.ground ?? 9) <= 0 && hs.slice(Math.max(0, i - 3), i + 1).some((x) => (x.precip ?? 0) >= 0.2 || (x.rh ?? 0) >= 97));
-  const fog = hs.find((h) => h.vis != null && h.vis < 1);
+  const misty = (h) => h.vis != null && h.vis < 1;
+  const fog = hs.find(misty);
   const uv = isDay && hs.length ? Math.max(...hs.map((h) => h.uvi ?? 0)) : 0;
   if (worthSaying(storm)) out.push(`${riskOfThunder(thunderRisk(storm))}, mainly around ${clock(storm.t)}.`);
   else if (sc && sc.level >= 3 && !(wet && wet.spell.some((h) => h.kind === 'snow'))) out.push(`A ${sc.word.toLowerCase()} chance of snow.`);
   else if (icy) out.push(`Icy patches on untreated surfaces from about ${clock(icy.t)}.`);
-  else if (fog) out.push(`${fog.vis < 0.2 ? 'Dense fog' : 'Fog patches'} ${isDay && fog.t <= from + 4 * 36e5 ? 'slow to clear' : `forming by ${clock(fog.t)}`}.`);
+  else if (fog && startsNow && fog === hs[0]) {                    // it is there already: until when (two hours in a row without it)
+    const k = hs.findIndex((h, i) => !misty(h) && (i === hs.length - 1 || !misty(hs[i + 1])));
+    const what = hs.slice(0, k < 0 ? hs.length : k).some((h) => h.vis != null && h.vis < 0.2) ? 'Dense fog' : 'Fog';
+    out.push(k >= 0 ? `${what} at first, clearing by ${clock(hs[k].t)}.` : `${what} for the rest of the ${isDay ? 'day' : 'night'}.`);
+  } else if (fog) out.push(`${fog.vis < 0.2 ? 'Dense fog' : 'Fog patches'} ${isDay && fog.t <= from + 4 * 36e5 ? 'slow to clear' : `forming by ${clock(fog.t)}`}.`);
   else if (uv >= 6) out.push(`UV ${uvWord(uv).toLowerCase()} around the middle of the day.`);
   return out.join(' ');
 }
@@ -191,6 +196,7 @@ export function mattersToday(model, warnings, U, outside = null) {
   const end = today?.nightPart?.to ?? nowMs + 18 * 36e5;
   const hs = model.full.filter((h) => h.t > nowMs - 30 * 60e3 && h.t <= end);
   const deg = (c) => `${Math.round(U.temp(c))}${U.tempUnit}`;
+  const since = (ms) => (ms <= nowMs + 10 * 60e3 ? 'now' : `from ${clock(ms)}`);
   const out = [];
   for (const w of warnings || []) {
     if (w.startMs && w.endMs && w.startMs < end && w.endMs > nowMs) {
@@ -216,12 +222,12 @@ export function mattersToday(model, warnings, U, outside = null) {
   if (sc && sc.level >= 3) out.push({ key: 'snow', kind: 'snow', label: `Snow: ${sc.word.toLowerCase()} chance`, sub: `around ${clock(scH.t)}`, card: 'settle|snow', rank: 2 });
   /* ice and fog as their own card sees them (situations.js), before 06:00 tomorrow */
   const ice = roadIce(model, nowMs)?.spells.find((s) => s.from < end);
-  if (ice) out.push({ key: 'ice', kind: 'ice', label: ice.level >= 2 ? 'Icy roads and paths' : 'Frost or ice in places', sub: `from ${clock(Math.max(ice.from, nowMs))}`, card: 'roads', rank: 3 });
+  if (ice) out.push({ key: 'ice', kind: 'ice', label: ice.level >= 2 ? 'Icy roads and paths' : 'Frost or ice in places', sub: since(ice.from), card: 'roads', rank: 3 });
   const wetPeak = maxBy(hs, rateOf);
   const total = sum(hs, 'precip');
   if (rateOf(wetPeak) >= 4 || total >= 15) out.push({ key: 'rain', kind: 'rain', label: 'Heavy rain', sub: `around ${clock(wetPeak.t)}`, card: 'precip', rank: 4 });
   const fog = fogSpells(model, nowMs)?.spells.find((s) => s.from < end);
-  if (fog) out.push({ key: 'fog', kind: 'fog', label: fog.level >= 2 ? 'Dense fog' : 'Fog', sub: `from ${clock(Math.max(fog.from, nowMs))}`, card: 'roads', rank: 5 });
+  if (fog) out.push({ key: 'fog', kind: 'fog', label: fog.level >= 2 ? 'Dense fog' : 'Fog', sub: since(fog.from), card: 'roads', rank: 5 });
   const gusty = maxBy(hs, (h) => h.gust);
   if ((gusty.gust ?? 0) >= 50) out.push({ key: 'gale', kind: 'wind', label: `Gusts of ${U.fmtWind(gusty.gust)}`, sub: `around ${clock(gusty.t)}`, card: 'tiles', rank: 6 });
   const hot = maxBy(hs, (h) => h.t2);

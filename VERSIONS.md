@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.34.000 | 2026-12-26 | Update | — | The month ahead made from more data: ECMWF's weeks 3 to 6, the seas near by, the warming | The Christmas list (Dec) |
+| 1.34.001 | 2026-12-26 | Patch | — | Fog that is there already is said to be there | The Christmas list (Dec) |
+| 1.34.000 | 2026-12-26 | Update | afb4b53 | The month ahead made from more data: ECMWF's weeks 3 to 6, the seas near by, the warming | The Christmas list (Dec) |
 | 1.33.002 | 2026-12-26 | Patch | f18a865 | The next hour in words knows of every shower in it | The Christmas list (Dec) |
 | 1.33.001 | 2026-12-26 | Patch | 04fcc6e | A day's words say when rain is possible, and the chance of rain opens at the hour we are in | The Christmas list (Dec) |
 | 1.33.000 | 2026-12-26 | Update | 4cf592f | MWUK's chance of rain: from all nine models and the radar, and the same number everywhere | The Christmas list (Dec) |

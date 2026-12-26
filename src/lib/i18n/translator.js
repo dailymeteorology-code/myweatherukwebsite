@@ -79,15 +79,17 @@ export function compile(raw, code) {
     const first = src.match(/^[^{\s]+/)?.[0];
     if (first) { if (!buckets.has(first)) buckets.set(first, []); buckets.get(first).push(entry); } else leading.push(entry);
   }
-  /* the most specific first: "gusts near {0} mph" before "gusts {0} mph" */
-  const bySpecific = (a, b) => b.fixed - a.fixed;
+  /* the most specific first: "gusts near {0} mph" before "gusts {0} mph"; of two alike, the one with fewer values */
+  const bySpecific = (a, b) => b.fixed - a.fixed || a.order.length - b.order.length;
   for (const list of buckets.values()) list.sort(bySpecific);
   leading.sort(bySpecific);
   const wordRe = Object.keys(words).length ? new RegExp(`\\b(${Object.keys(words).sort((a, b) => b.length - a.length).map(esc).join('|')})\\b`, 'g') : null;
   return { text, words, short, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
     /* Polish: midnight's ending after "until", "from" and "about" */
     dates: DATE_ORDER[code] || [],
-    fix: code === 'pl' ? (s) => plEndings(s.replace(/(^| )(do|od|około) północ(?!y)/g, '$1$2 północy')) : null, cache: new Map() };
+    /* Chinese: no space where a value and the words round it are all Chinese */
+    fix: code === 'pl' ? (s) => plEndings(s.replace(/(^| )(do|od|około) północ(?!y)/g, '$1$2 północy'))
+      : code === 'zh' ? (s) => s.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, '') : null, cache: new Map() };
 }
 
 /* a lowercase English word that is not a unit or a time ("the", "next"; not "min" or "pm") */
@@ -174,7 +176,7 @@ export function translate(d, s) {
     /* one sentence without a translation of its own: its words without the full stop */
     if (out == null && /[^.]\.$/.test(core)) {
       const t = translate(d, core.slice(0, -1));
-      if (t != null) out = t + d.stop;
+      if (t != null) out = /[.。]$/.test(t) ? t : t + d.stop;          // "12 godz." has its stop already
     }
     /* a list, or a sentence's clauses, joined with ", " ("peak CAPE around 501 J/kg, gusts near 63 mph", "Sunny spells, with
        light rain from about 09:00, clearing by 14:00"): only when every one of them has a translation */

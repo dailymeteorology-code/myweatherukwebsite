@@ -1104,17 +1104,22 @@ export function nextHoursText(m, U) {
     } else {
       const c = hs.reduce((s, h) => s + (h.tcc ?? 50), 0) / hs.length;
       const night = hs.filter((h) => !h.isDay).length > hs.length / 2;
-      first = `Dry for the next ${SUMMARY_H} hours${c < 30 ? (night ? ' with clear skies' : ' with plenty of sunshine') : c > 85 ? ', staying cloudy' : c < 55 ? (night ? ' with clear spells' : ' with sunny spells') : ''}.`;
+      first = `Dry for the next ${SUMMARY_H} hours${hs.filter((h) => h.cond === 'fog').length > 1 ? '' : c < 30 ? (night ? ' with clear skies' : ' with plenty of sunshine') : c > 85 ? ', staying cloudy' : c < 55 ? (night ? ' with clear spells' : ' with sunny spells') : ''}.`;
     }
   }
-  /* one more thing, the most telling: thunderstorms (TCM NOVA), gusts, then frost */
+  /* one more thing, the most telling: thunderstorms (TCM NOVA), gusts, fog (two hours of it running), then frost */
   const ts = (m.nova?.hours || []).filter((x) => x.t > nowMs && x.t <= end);
   const storm = thunderOver(ts, m.nova?.day);
   const gusty = hs.reduce((a, b) => ((b.gust ?? 0) > (a.gust ?? 0) ? b : a));
   const frost = hs.find((h) => (h.ground ?? 9) <= 0 || (h.t2 ?? 9) <= 0);
+  const fog = hs.map((h) => h.cond === 'fog'), foggyNow = m.now.cond === 'fog';
+  const clears = foggyNow ? hs.findIndex((h, i) => !fog[i] && !fog[i + 1]) : -1;
+  const comes = foggyNow ? -1 : hs.findIndex((h, i) => fog[i] && (fog[i + 1] || i === hs.length - 1));
   let more = '';
   if (worthSaying(storm) && !first.startsWith('Thunder')) more = `${riskOfThunder(thunderRisk(storm))}, mainly around ${whenSaid(storm.t)}.`;
   else if ((gusty.gust ?? 0) >= 35) more = `Gusts up to ${windSaid(gusty.gust, U)} around ${whenSaid(gusty.t)}.`;
+  else if (foggyNow) more = clears >= 0 ? `Fog clearing by about ${whenSaid(hs[clears].t)}.` : hs.every((h) => (h.t2 ?? 9) <= 0) ? 'Staying foggy and below freezing.' : 'Staying foggy.';
+  else if (comes >= 0) more = `${(hs[comes].t2 ?? 9) <= 0 ? 'Freezing fog' : 'Fog'} from about ${whenSaid(hs[comes].t)}.`;
   else if (hs.every((h) => (h.t2 ?? 9) <= 0)) more = 'Staying below freezing.';
   else if ((hs[0].t2 ?? 9) <= 0) more = `Above freezing from about ${whenSaid(hs.find((h) => (h.t2 ?? -9) > 0)?.t ?? hs.at(-1).t)}.`;
   else if (frost) more = `${(frost.t2 ?? 9) <= 0 ? 'Freezing' : 'A ground frost'} by ${whenSaid(frost.t)}.`;

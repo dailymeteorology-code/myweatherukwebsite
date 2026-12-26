@@ -144,6 +144,9 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);
   const cur = model.hours[model.nowIdx] || {};
+  /* fog that is there already: when it goes (two hours in a row without it) */
+  const foggy = (h) => h?.cond === 'fog' || (h?.vis ?? 9) < 1;
+  const fogEnds = foggy(cur) ? n12.find((h, i) => !foggy(h) && !foggy(n12[i + 1])) : null;
   const obs = model.observed;
 
   return (
@@ -193,7 +196,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       <Tile icon={Eye} label="Visibility" layer="fog" onOpen={onOpen}>
         <div className="lw-big">{cur.vis == null ? '—' : r1(cur.vis)}<small>km</small></div>
         <div className="lw-word">{visWord(cur.vis)}</div>
-        <div className="lw-foot">{fogSoon ? `Fog likely by ${hhmm(fogSoon.t)}.` : cur.vis != null && cur.vis >= 20 ? 'A clear view all round.' : 'Haze or low cloud is cutting the view.'}</div>
+        <div className="lw-foot">{foggy(cur) ? (fogEnds ? `Fog now, clearing by about ${hhmm(fogEnds.t)}.` : 'Fog now, and for at least the next 12 hours.') : fogSoon ? `Fog likely by ${hhmm(fogSoon.t)}.` : cur.vis != null && cur.vis >= 20 ? 'A clear view all round.' : 'Haze or low cloud is cutting the view.'}</div>
       </Tile>
 
       <Tile icon={Gauge} label="Pressure" layer="pressure" onOpen={onOpen}>

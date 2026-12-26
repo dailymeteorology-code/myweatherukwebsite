@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify } from '../src/lib/ukvLocation.js';
 import { eventsAhead } from '../src/lib/location/situations.js';
-import { writtenForecast } from '../src/lib/location/forecastText.js';
+import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
 
 const H = 36e5;
@@ -135,6 +135,23 @@ test('an hour\'s rain is shown under the hour it falls in', (t) => {
   assert.deepEqual([at(1), at(2), at(3), at(4)].map((h) => h.cond), ['cloudy', 'lightRain', 'rain', 'cloudy']);
   assert.equal(at(2).pRain, 80); assert.equal(at(4).pRain, 5);
   assert.equal(nextHoursText(m), 'Light rain from about 14:00, heaviest around 15:00, clearing by 16:00.');
+});
+
+test('fog that is there already is not told as still to come', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: utc('2026-12-26T21:46') });
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${Math.round(mm)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };
+  const at = (vis, t2 = () => 2) => {
+    const fc = forecast(utc('2026-12-26T00:00'), 72, t2);
+    fc.v.vis = fc.times.map(vis);
+    return shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), Date.now());
+  };
+  const says = (m) => [nextHoursText(m), writtenForecast(m, U).find((p) => p.key === 'tonight').text, mattersToday(m, [], U).find((x) => x.kind === 'fog')?.sub];
+  const three = utc('2026-12-27T03:00');
+  assert.deepEqual(says(at(() => 0.1)), ['Dry for the next 12 hours. Staying foggy.', 'Foggy and dry. Lows of 2°C. Dense fog for the rest of the night.', 'now']);
+  assert.deepEqual(says(at((x) => (x < three ? 0.5 : 9))), ['Dry for the next 12 hours. Fog clearing by about 03:00 overnight.', 'Foggy and dry. Lows of 2°C. Fog at first, clearing by 03:00.', 'now']);
+  assert.deepEqual(says(at((x) => (x < three ? 9 : 0.1))), ['Dry for the next 12 hours. Fog from about 03:00 overnight.', 'Cloudy and dry. Lows of 2°C. Dense fog forming by 03:00.', 'from 02:00']);
+  assert.equal(nextHoursText(at(() => 0.1, () => -2)), 'Dry for the next 12 hours. Staying foggy and below freezing.');
+  assert.equal(nextHoursText(at((x) => (x < three ? 9 : 0.1), (x) => (x < three ? 2 : -1))), 'Dry for the next 12 hours. Freezing fog from about 03:00 overnight.');
 });
 
 test('what is left of a short winter day is told with its high, though most of it is dark', (t) => {
