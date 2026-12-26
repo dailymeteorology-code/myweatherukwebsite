@@ -786,6 +786,7 @@ export default function Lightning() {
                       {feeds.blitzortung.hours.map((h, i) => <i key={i} className={h ? 'is-on' : ''} />)}
                     </div>
                     <p className="lx-fine">Blitzortung recorded for {capturedHours} of the last 24 hours. While this site is off a recorder on GitHub keeps listening, and its strikes are added here when the site is back (within 20 minutes).{prefs.uk === 'bz' ? '' : prefs.uk === 'all' ? ' In the UK & Ireland the Met Office’s strikes are added too; its own 48-hour feed fills any gap.' : ' UK & Ireland strikes come from the Met Office, whose own 48-hour feed fills any gap.'}{lastLive ? <> Map updated <Ago t={lastLive} />.</> : ''}</p>
+                    <p className="lx-fine">About 1 in 200 of Blitzortung’s strikes is put in the wrong place, sometimes far out at sea. Those are left out: only one of its computers placed them there, and no other lightning was near.</p>
                   </>
                 )}
               </section>

@@ -14,7 +14,9 @@
  *
  * Storage: <DATA>/{mo,bz}/YYYY-MM-DD/HH.csv (UTC hour files of "ms,lat,lon", appended every few
  * seconds) on D:, Blitzortung kept 45 days and the Met Office 400. The last 48 hours of both are
- * held in memory in typed arrays (a busy day is a million strikes worldwide).
+ * held in memory in typed arrays (a busy day is a million strikes worldwide). The files have every
+ * strike as it came; what is held, shown and counted is without those that Blitzortung put in the
+ * wrong place, one in 200 (placed.js).
  *
  * While this server is off, GitHub keeps listening (.github/workflows/lightning.yml) and stores each
  * day in the `lightning-archive` release. This server logs when it is running (uptime.json); on
@@ -35,6 +37,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createIngest } from '../aiw/ingest.js';
 import { STRIKE_DIR as AIW_STRIKES } from '../aiw/store.js';
+import { COMPANY_MS, Placed, placed } from './placed.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.LIGHTNING_DIR || (fs.existsSync('D:/') ? 'D:/MyWeatherUK-data/lightning' : path.join(HERE, '..', 'data', 'lightning'));
@@ -168,6 +171,20 @@ function* readHour(src, ms) {
     if (Number.isFinite(t) && Number.isFinite(la) && Number.isFinite(lo)) yield [t, la, lo];
   }
 }
+/** Every strike of a network in the files of these hours. */
+function* readHours(src, from, to) {
+  for (let h = Math.floor(from / 3600e3) * 3600e3; h < to; h += 3600e3) yield* readHour(src, h);
+}
+/** Blitzortung's strikes of the files with time in [from, to), without the misplaced: six hours at a time, with what is on
+ *  either side of them, where a strike may have its company. */
+function* readPlaced(from, to) {
+  for (let a = from; a < to; a += 6 * 3600e3) {
+    const b = Math.min(to, a + 6 * 3600e3), rows = [];
+    for (const r of readHours(0, a - COMPANY_MS, b + COMPANY_MS)) if (r[0] >= a - COMPANY_MS && r[0] < b + COMPANY_MS) rows.push(r);
+    const stay = placed(rows);
+    for (let i = 0; i < rows.length; i += 1) if (stay[i] && rows[i][0] >= a && rows[i][0] < b) yield rows[i];
+  }
+}
 /** Strikes from the NOVA archive (Met Office, one file per UK day), when it has the day. */
 function novaDay(day) {
   try {
@@ -185,6 +202,7 @@ export function createLightning({ ingest } = {}) {
   const mo = { lastPollAt: null, lastOkAt: null, feedUpdatedAt: null, lastError: null, added: 0, backfilled: 0, polls: 0 };
   let ownIngest = null;
   let summaryCache = new Map();
+  const arrivals = new Placed();                            // Blitzortung's, as they come in: which are in the right place
 
   const moKey = (t, la, lo) => `${t}|${la}|${lo}`;
   function rememberMo(t, la, lo) {
@@ -194,10 +212,11 @@ export function createLightning({ ingest } = {}) {
     return true;
   }
 
+  const toDisk = (src, t, la, lo) => pending[src].push(`${t},${la.toFixed(4)},${lo.toFixed(4)}`, t);
   function add(src, t, la, lo, { archive = true } = {}) {
     seq += 1;
     cols[src].push(t, la, lo, seq);
-    if (archive) pending[src].push(`${t},${la.toFixed(4)},${lo.toFixed(4)}`, t);
+    if (archive) toDisk(src, t, la, lo);
   }
   function groupPending(src) {
     const p = pending[src];
@@ -247,9 +266,14 @@ export function createLightning({ ingest } = {}) {
         for (const r of readHour(src, h)) if (r[0] >= now - MEMORY_MS) rows.push(r);
       }
       rows.sort((x, y) => x[0] - y[0]);
-      for (const [t, la, lo] of rows) {
-        if (src === 1 && !rememberMo(t, la, lo)) continue;
+      const stay = src === 0 ? placed(rows) : null;
+      rows.forEach(([t, la, lo], i) => {
+        if (stay ? !stay[i] : !rememberMo(t, la, lo)) return;
         add(src, t, la, lo, { archive: false });
+      });
+      if (stay) {                                            // those that come now are told by what was heard before
+        const k = rows.findIndex((r) => r[0] >= now - COMPANY_MS);
+        if (k >= 0) arrivals.seed(rows.slice(k), stay.subarray(k));
       }
       if (rows.length) console.log(`[lightning] restored ${rows.length} ${SRC[src]} strikes from the last 48 h`);
     }
@@ -294,7 +318,10 @@ export function createLightning({ ingest } = {}) {
 
   /* ── Blitzortung ── */
   function onBlitz(batch) {
-    for (const s of batch) add(0, s.time, s.lat, s.lon);
+    for (const s of batch) {
+      toDisk(0, s.time, s.lat, s.lon);
+      for (const [t, la, lo] of arrivals.take(s.time, s.lat, s.lon)) add(0, t, la, lo, { archive: false });
+    }
   }
 
   /* housekeeping: prune memory, the Met Office key set and old archive days */
@@ -329,12 +356,10 @@ export function createLightning({ ingest } = {}) {
       for (const src of [0, 1]) {
         if (uk === 'bz' && src === 1) continue;
         const seen = src === 1 ? new Set() : null;
-        for (let h = Math.floor(from / 3600e3) * 3600e3; h < diskTo; h += 3600e3) {
-          for (const [t, la, lo] of readHour(src, h)) {
-            if (t >= diskTo) continue;
-            if (seen) { const k = moKey(t, la, lo); if (seen.has(k)) continue; seen.add(k); }
-            push(t, la, lo, src);
-          }
+        for (const [t, la, lo] of src === 0 ? readPlaced(from, diskTo) : readHours(src, from, diskTo)) {
+          if (t >= diskTo) continue;
+          if (seen) { const k = moKey(t, la, lo); if (seen.has(k)) continue; seen.add(k); }
+          push(t, la, lo, src);
         }
         if (src === 1) {
           for (let d = ukDay(from); d <= ukDay(diskTo - 1); d = new Date(Date.parse(`${d}T12:00:00Z`) + 86400e3).toISOString().slice(0, 10)) {
@@ -496,8 +521,8 @@ export function createLightning({ ingest } = {}) {
     const cache = loadDayCache();
     const key = `${day}|${uk}`;
     if (cache[key]) {
-      // counted before North Africa was a view of its own: again, while the day's strikes are still kept
-      if (cache[key].nafrica == null && Date.parse(day) > Date.now() - (RETAIN_DAYS.bz - 1) * 86400e3) queueDay(day, uk);
+      // counted before North Africa was a view of its own, or with the misplaced strikes: again, while the day's strikes are still kept
+      if ((cache[key].nafrica == null || !cache[key].placed) && Date.parse(day) > Date.now() - (RETAIN_DAYS.bz - 1) * 86400e3) queueDay(day, uk);
       return cache[key];
     }
     const [, t1] = ukDayBounds(day);
@@ -508,7 +533,7 @@ export function createLightning({ ingest } = {}) {
   function countDay(day, uk) {
     const [t0, t1] = ukDayBounds(day);
     const complete = t1 < Date.now() - 2 * 3600e3;
-    const totals = { day, bzHours: 0 };
+    const totals = { day, bzHours: 0, placed: 1 };
     for (const r of COUNTED) totals[r] = 0;
     const { strikes } = collect(t0, t1, 'world', uk, Infinity);
     const hours = new Set();
@@ -597,9 +622,12 @@ export function createLightning({ ingest } = {}) {
     const s = SRC.indexOf(src);
     const fuzzy = s === 0;
     const key = (t, la, lo) => (fuzzy ? `${Math.floor(t / 1000)}|${la.toFixed(3)}|${lo.toFixed(3)}` : moKey(t, +la.toFixed(4), +lo.toFixed(4)));
-    const held = new Set();
+    const held = new Set(), about = [];
     const d0 = Date.parse(`${day}T00:00:00Z`);
-    for (let h = d0; h < d0 + 86400e3; h += 3600e3) for (const [t, la, lo] of readHour(s, h)) held.add(key(t, la, lo));
+    for (const r of readHours(s, d0, d0 + 86400e3)) {
+      held.add(key(...r));
+      if (fuzzy && r[0] >= Date.now() - MEMORY_MS - COMPANY_MS) about.push(r);
+    }
     const isHeld = (t, la, lo) => {
       if (!fuzzy) return held.has(key(t, la, lo));
       const sec = Math.floor(t / 1000), tail = `|${la.toFixed(3)}|${lo.toFixed(3)}`;
@@ -615,14 +643,16 @@ export function createLightning({ ingest } = {}) {
       fresh.push([t, la, lo]);
     }
     fresh.sort((a, b) => a[0] - b[0]);
-    for (const [t, la, lo] of fresh) {
+    const stay = fuzzy && fresh.some((r) => r[0] >= memFrom) ? placed(about.concat(fresh)).subarray(about.length) : null;
+    fresh.forEach(([t, la, lo], i) => {
       if (t >= memFrom) {
-        if (s === 1 && !rememberMo(t, +la.toFixed(4), +lo.toFixed(4))) continue;
-        add(s, t, la, lo);                                        // memory + archive
+        if (s === 1 && !rememberMo(t, +la.toFixed(4), +lo.toFixed(4))) return;
+        if (stay && !stay[i]) toDisk(s, t, la, lo);
+        else add(s, t, la, lo);                                   // memory + archive
       } else {
-        pending[s].push(`${t},${la.toFixed(4)},${lo.toFixed(4)}`, t);   // archive only
+        toDisk(s, t, la, lo);                                     // archive only
       }
-    }
+    });
     return fresh.length;
   }
   async function syncCloud() {
