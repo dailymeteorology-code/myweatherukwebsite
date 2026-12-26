@@ -37,6 +37,26 @@ export function weekDates(w) {
 }
 export const weekLabel = (w) => `Week ${w.week} · ${weekDates(w).join('')}`;
 
+/* where the maps come from: the line under them and on the picture. The server says which forecasts went into each week
+   (`used`), so that this is true of the maps as they are now: without ECMWF's extended range it is not named */
+const uses = (data, k, i, what) => (data.used?.[i]?.[k] || []).includes(what);
+export function weekSource(data, k) {
+  const day = (s) => fmtDay(dayMs(s.slice(0, 10))), late = data.run_late && data.run_late !== data.run;
+  const from = `NOAA GEFS ${day(data.run)} 00Z run (31 members, via AWS${late ? `; weeks 3 to 5 from the ${day(data.run_late)} run` : ''})${uses(data, k, 0, 'ecmwf') ? ', with ECMWF\'s ensemble (50 members) for weeks 1 and 2' : ''}`;
+  if (!data.record) return `${from}. Normal: 1991–2020.`;
+  return `${from}, corrected on their past forecasts.${uses(data, k, 2, 'extended') ? ` Weeks 3 to 5: also ECMWF's extended range of ${day(data.extended.run)} (CC BY 4.0).` : ''} Normal: ERA5, 1991–2020.`;
+}
+/* the same for the 'i': how the maps are made */
+export function weekMade(data, k) {
+  const ext = uses(data, k, 2, 'extended');
+  return ['NOAA\'s GEFS makes 31 forecasts from slightly different starts, to 35 days. For weeks 1 and 2 ECMWF\'s 50 are added, because that has clearly beaten GEFS alone.',
+    ext && 'For weeks 3 to 5 ECMWF\'s extended range is added too: 101 forecasts, 46 days ahead, read from its open charts. On past forecasts it helped clearly in week 3 and a little in week 4; in week 5 it made no clear difference.',
+    ext ? 'They are not shown as they come. Each model drifts away from the real weather in its own way, by week and season: that is measured on its past forecasts and taken out. What is left is believed only as far as it has come true before: nearly all of it in week 1, about two thirds of it by week 5.'
+      : 'They are not shown as they come. Each model drifts away from the real weather in its own way, by week and season: that is measured on its past forecasts and taken out. What is left is believed only as far as it has come true before: nearly all of it in week 1, less than half of it by week 5.',
+    k === 't' && 'The climate has warmed since 1991–2020, so an ordinary week of recent years is already a little warmer than normal.',
+    k === 't' && data.sea_days >= 20 && 'The air over the seas near by counts for temperature too, because it changes slowly: when it has been warmer than usual for the last 30 days, the weeks ahead tend to be milder.'].filter(Boolean);
+}
+
 /* every field of one variable, ready to be asked for at a place: one entry a week */
 export function readers(data, k) {
   const g = data?.grid, r = data?.ranges || {}, rec = data?.record;

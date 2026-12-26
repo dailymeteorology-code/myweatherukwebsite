@@ -25,7 +25,8 @@ The 1.10 update (10 Dec 2026) adds, each kept until its source has something new
                26 Dec 2026 the next 30 days and the month ahead are made from their own days (mdata/lr_month.py), and the
                three months from the first of them and from how far the climate has warmed (mdata/lr_season.py)
     weekly     the five weeks ahead: temperature, rain, pressure, 500 hPa. Since 25 Dec 2026 GEFS and ECMWF's ensemble,
-               corrected by their own past errors, with chances and the record of past forecasts (mdata/lr_weeks.py)
+               corrected by their own past errors, with chances and the record of past forecasts (mdata/lr_weeks.py); since
+               26 Dec 2026 the temperature is the mean of the month's own days, with ECMWF's extended range in weeks 3 to 5
     indices    the NAO and AO for the same five weeks, day by day and week by week, with chances and the record of past
                forecasts; since 26 Dec 2026 from the ensemble means the weekly maps have read (mdata/lr_gefs.py)
     drivers    the ENSO plume (every NMME member's Nino 3.4) and the sea temperatures round the UK (mdata/lr_drivers.py)
@@ -203,7 +204,8 @@ def main():
         out['mjo'] = mjo()
     except Exception as e:                                  # noqa: BLE001
         print(f'longrange mjo: {type(e).__name__}: {e}'[:300], file=sys.stderr)
-    # the five weeks ahead: a minute or two when there is a new run, so they do not wait for the slower parts
+    # the five weeks ahead: a minute or two when there is a new run, and once a day the half minute it takes to read ECMWF's
+    # extended-range charts, so they do not wait for the slower parts
     try:
         from .lr_weeks import run as weeks_run
         out['weekly'] = weeks_run(old.get('weekly'))
@@ -218,8 +220,8 @@ def main():
         print(f'longrange indices: {type(e).__name__}: {e}'[:300], file=sys.stderr)
 
     # the next 30 days and the month ahead (mdata/lr_month.py), from the days the weekly maps have just read, and then the
-    # three months from that month (mdata/lr_season.py): a second or two, and once a day the half minute it takes to read
-    # ECMWF's extended-range charts. Here over the seasonal outlook we have, and once more below over the new one
+    # three months from that month (mdata/lr_season.py): a second or two. Here over the seasonal outlook we have, and once
+    # more below over the new one
     def with_month(sea):
         if not sea:
             return sea

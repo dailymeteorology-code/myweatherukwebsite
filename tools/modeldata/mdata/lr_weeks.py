@@ -18,13 +18,36 @@ Forecasts: NOAA GEFS (31 members to 35 days) for all five weeks, and ECMWF's ens
 where the two together have scored better than either. Rain is worked in square roots, which are closer to a normal
 curve, and its normal is a typical week: half of 1991-2020's were wetter, half drier.
 
+Temperature was made again late on 26 Dec 2026. Its weeks are the means of the days that the next 30 days and the month are
+made of (mdata/lr_month.py, `ahead`), so the three always agree. That brings in what is usual now by the record since 1950,
+not by a line through 1990-2022; the sea near by; and ECMWF's extended range (mdata/lr_ext.py) in weeks 3 to 5, beside GEFS.
+How much better than always giving the normal chances, in %, before and after, on the same runs since October 2020, each July
+to June year left out of its own fit, judged by ERA5:
+
+    week (runs)         UK              Europe          the whole map
+    1 (153)         73.1   73.2      75.6   75.7        76.2   76.2
+    2 (153)         33.1   33.7      32.8   32.7        38.4   38.5
+    3 (415)         12.4   13.4       9.5   10.0        17.5   18.5
+    4 (414)          9.0   10.2       6.7    6.8        14.0   14.7
+    5 (413)          8.4    9.0       6.0    6.0        12.5   13.4
+
+What is usual now gives about 8.5 for the UK, 5 for Europe and 9 for the whole map without any forecast. The extended range
+could be tried on 185 of the runs, to December 2022. On those it took week 3 from 7.2 to 8.8 for the UK and from 6.4 to 7.1
+for Europe, and week 4 from 2.2 to 4.2 for the UK (Europe stayed at 3.3); in week 5 it made no clear difference.
+
+Tried and left out: a sixth week (on ECMWF's 419 runs of 2016 to 2022 it scored 1.3 for the UK and 2.2 for Europe, the warming
+alone 3.2 and 2.2); the extended range's charts of rain, pressure and 500 hPa (too coarse: mdata/lr_ext.py); and the mean of
+GEFS's run with the one before it.
+
 The days: weeks 1 and 2 come from today's 00Z runs (GEFS's first 16 days are up by about 06:35 UTC, ECMWF's frames on
 the server by about 09:30). GEFS's day 35 comes 27 hours after the run's start, so until then weeks 3 to 5 are read
 from yesterday's run, a day further on.
 
-Everything fitted is in lr_weeks_<t|p|m|z>.json beside this file, with the record of past forecasts, a whole July to June
-year left out at a time. Where the forecast has not clearly beaten the average of recent years the page draws nothing:
-'gain' says so, place by place (0 where it could be luck, with no more than one false place in five over a map).
+Everything fitted is in lr_weeks_<t|p|m|z>.json beside this file (temperature's drift, slope and spread in lr_ahead.json),
+with the record of past forecasts, a whole July to June year left out at a time. Where the forecast has not clearly beaten the
+average of recent years the page draws nothing: 'gain' says so, place by place (0 where it could be luck, with no more than
+one false place in five over a map). Temperature's is against the average of recent years or the normal chances, whichever did
+better at that place.
 """
 from __future__ import annotations
 
@@ -115,8 +138,13 @@ def normal(v, first: date):
     return np.sum([w[k] * waves(phase(first + timedelta(days=k)), c) for k in range(len(w))], 0)
 
 
+def ups_and_downs(c, ph):
+    """The season's own ups and downs from year to year in 1991-2020 (a variance), at a place in the year."""
+    return np.maximum(waves(ph, c['var']), 0.15 * c['var'][0])
+
+
 def expected(v, week, first: date, x):
-    """The week's expected difference from normal and its spread, in the working scale.
+    """The week's expected difference from normal and its spread, in the working scale: rain, pressure and 500 hPa.
     x: {'gefs': the week's mean, 'ecmwf': the same, or None}. -> (difference, spread, normal, the forecasts used)
     Where ECMWF's field has a hole GEFS stands alone."""
     c = calibration(v)
@@ -124,7 +152,7 @@ def expected(v, week, first: date, x):
     mid = first + timedelta(days=3)
     ph = phase(mid)
     n = normal(v, first)
-    season = np.maximum(waves(ph, c['var']), 0.15 * c['var'][0])
+    season = ups_and_downs(c, ph)
     shift = waves(ph, c['shift']) * (mid.year + ph - 2006.0)
 
     def made(f):
@@ -139,6 +167,18 @@ def expected(v, week, first: date, x):
     y2, sd2 = made(fit['both'])
     ok = np.isfinite(y2)
     return np.where(ok, y2, y), np.where(ok, sd2, sd), n, list(fit['both']['slope'])
+
+
+def warmth(week, first: date, days, ecmwf=None, extended=False):
+    """The same for temperature. days: the week's seven, as mdata.lr_month.ahead makes them. ecmwf: the week's mean of ECMWF's
+    ensemble when that is in them (it may have holes), else None; extended: whether ECMWF's extended range is."""
+    c = calibration('t')
+    ph = phase(first + timedelta(days=3))
+    fit = fitted('lr_ahead')['t']['weeks'][week - 1]
+    y = np.nanmean([x - waves(phase(first + timedelta(days=i)), c['normal']) for i, x in enumerate(days)], 0)
+    sd = lambda f: np.sqrt(ups_and_downs(c, ph) * f['ratio'][0])             # noqa: E731
+    s = sd(fit['gefs']) if ecmwf is None else np.where(np.isfinite(ecmwf), sd(fit['both']), sd(fit['gefs']))
+    return y, s, normal('t', first), ['gefs'] + ['ecmwf'] * (ecmwf is not None) + ['extended'] * bool(extended)
 
 
 # ── what has been read is kept, a file a run ──────────────────────────────────────────────────────────
@@ -410,15 +450,15 @@ def enc(a, lo, hi):
 
 def week_maps(week, first: date, x):
     """One week's fields on the page's grid: the expected difference from normal and the chances (%).
-    x: {v: {'gefs', 'ecmwf'}}. -> ({name: field}, {v: the forecasts used})"""
+    x: {v: what `expected` takes, or for temperature `warmth`}. -> ({name: field}, {v: the forecasts used})"""
     from scipy.special import ndtr
     out, used = {}, {}
     pc = lambda a: np.clip(to_page(100 * a), 0, 100)                         # noqa: E731
     ph0 = phase(first)
     for v in VARS:
-        if x.get(v, {}).get('gefs') is None:
+        if v not in x:
             continue
-        y, sd, n, used[v] = expected(v, week, first, x[v])
+        y, sd, n, used[v] = warmth(week, first, **x[v]) if v == 't' else expected(v, week, first, x[v])
         c = calibration(v)
         f = {v + '_up': pc(ndtr(y / sd))}                                    # above normal
         if v in 'tp':                                                        # the lowest and the highest fifth of 1991-2020
@@ -442,24 +482,29 @@ def week_maps(week, first: date, x):
 
 
 def fit_made():
-    return ' '.join(calibration(v)['made'] for v in VARS)
+    return ' '.join([calibration(v)['made'] for v in VARS] + [fitted('lr_ahead')['made']])
 
 
-def weekly(run, late, gefs, ecm):
-    """The page's `weekly`: every week's maps, how well each has done, and what went into them.
-    gefs {v: [week 1 .. week 5]}, ecm {v: [week 1, week 2]}; late: the run weeks 3 to 5 came from"""
+def weekly(made_of, run, late, gefs, ecm, days, ext):
+    """The page's `weekly`: every week's maps, how well each has done, and what went into them (`made_of`: the runs, by name).
+    gefs {v: [week 1 .. week 5]}, ecm {v: [week 1, week 2]}; late: the run weeks 3 to 5 came from; days: temperature by day,
+    with ECMWF's extended range `ext` in them, or None"""
     weeks, used = [], []
     for w in range(1, WEEKS + 1):
         start = run + timedelta(days=7 * (w - 1))
-        m, u = week_maps(w, start.date(), {v: {'gefs': gefs[v][w - 1], 'ecmwf': ecm[v][w - 1] if v in ecm and w <= 2 else None} for v in VARS})
+        x = {}
+        for v in VARS:
+            g, e = gefs[v][w - 1], ecm[v][w - 1] if v in ecm and w <= 2 else None
+            if g is not None:
+                x[v] = {'days': days[7 * w - 7:7 * w], 'ecmwf': e, 'extended': w > 2 and ext is not None} if v == 't' else {'gefs': g, 'ecmwf': e}
+        m, u = week_maps(w, start.date(), x)
         rec = {'week': w, 'from': start.isoformat(timespec='hours'), 'to': (start + timedelta(days=7)).isoformat(timespec='hours')}
         for k, a in m.items():
             lo, hi = RANGES.get(k) or RANGES['c']
             rec[k] = enc(np.clip(a, lo, hi), lo, hi)
         weeks.append(rec)
         used.append(u)
-    iso = '%Y-%m-%dT%H:%MZ'
-    return {'run': run.strftime(iso), 'run_late': late.strftime(iso), 'ecmwf': sorted(ecm), 'fit': fit_made(),
+    return {**made_of,
             'grid': {'lon0': float(WLON[0]), 'lat0': float(WLAT[0]), 'd': 1.0, 'nx': len(WLON), 'ny': len(WLAT), 'scale': 250, 'none': 255},
             'ranges': {k: list(r) for k, r in RANGES.items()}, 'weeks': weeks, 'used': used,
             'record': {'grid': calibration('t')['record_grid'], 'tested': {v: calibration(v)['tested'] for v in VARS}, **{v: calibration(v)['record'] for v in VARS}},
@@ -475,7 +520,8 @@ def _there(run, h):
 
 
 def run(old=None, now=None):
-    """-> the page's `weekly`: kept while nothing is new, made again when a later run, or ECMWF's ensemble, arrives."""
+    """-> the page's `weekly`: kept while nothing is new, made again when a later run, or one of ECMWF's, arrives."""
+    from . import lr_month as M                                              # it reads this file, so it cannot be fetched at the top
     t0 = time.time()
     now = now or datetime.now(timezone.utc)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -492,7 +538,10 @@ def run(old=None, now=None):
     if late is None:
         return old
     iso = '%Y-%m-%dT%H:%MZ'
-    if old and [old.get(k) for k in ('run', 'run_late', 'ecmwf', 'fit')] == [r.strftime(iso), late.strftime(iso), sorted(ecm), fit_made()]:
+    ext = M.extended(r.date())
+    sea, known = M.sea_says(r.date())
+    made_of = {'run': r.strftime(iso), 'run_late': late.strftime(iso), 'ecmwf': sorted(ecm), 'extended': M.ext_span(ext), 'sea_days': known, 'fit': fit_made()}
+    if old and all(k in old and old[k] == x for k, x in made_of.items()):
         return old
     k = (r - late).days
     near, far = gefs_days(r, 1, 14), gefs_days(late, 15, DAYS)
@@ -501,11 +550,13 @@ def run(old=None, now=None):
         log(f'lr_weeks: GEFS {r:%Y-%m-%d} is not all there')
         if old:
             return old
-    out = weekly(r, late, gefs, ecm)
-    log(f'lr_weeks: {r:%Y-%m-%d} (weeks 3 to 5: {late:%Y-%m-%d}), ECMWF for {", ".join(sorted(ecm)) or "nothing"}, {time.time() - t0:.0f} s')
+    days = M.ahead('t', r.date(), near, far, k, _kept('ecmwf', r) if 't' in ecm else None, sea, ext)
+    out = weekly(made_of, r, late, gefs, ecm, days, ext)
+    log(f'lr_weeks: {r:%Y-%m-%d} (weeks 3 to 5: {late:%Y-%m-%d}), ECMWF for {", ".join(sorted(ecm)) or "nothing"}, its extended range '
+        f'{ext["run"] if ext else "not there"}, the sea near by from {known} days, {time.time() - t0:.0f} s')
     return out
 
 
 if __name__ == '__main__':
     o = run()
-    print(json.dumps({'run': o['run'], 'run_late': o['run_late'], 'ecmwf': o['ecmwf'], 'used': o['used'], 'kB': len(json.dumps(o)) // 1024}))
+    print(json.dumps({**{k: o[k] for k in ('run', 'run_late', 'ecmwf', 'extended', 'sea_days', 'used')}, 'kB': len(json.dumps(o)) // 1024}))

@@ -4,7 +4,7 @@
    have been no better than expecting an average week. The maps here are made up. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NO_GAIN, readers, anyNothing, weekAt, weekWords, sureness, weekDates, weekLabel, colourOf, WEEK_VARS } from '../src/components/modeldata/longrange/weekly.js';
+import { NO_GAIN, readers, anyNothing, weekAt, weekWords, weekSource, weekMade, sureness, weekDates, weekLabel, colourOf, WEEK_VARS } from '../src/components/modeldata/longrange/weekly.js';
 import { PAL } from '../src/components/modeldata/longrange/lrCommon.js';
 
 const grid = { lon0: -10, lat0: 60, d: 1, nx: 15, ny: 12, scale: 250, none: 255 };
@@ -78,6 +78,23 @@ test('no forecast at a place, and the maps of before 25 December, are said and s
   assert.equal(old.chance, null);
   assert.match(old.title, /warmer than normal, by about 2\.0 °C$/);
   assert.deepEqual(readers(null, 't'), []);
+});
+
+test('the source line names what went into the maps, and nothing else', () => {
+  const used = (t) => [1, 2, 3, 4, 5].map((w) => ({ t: t(w), p: w < 3 ? ['gefs', 'ecmwf'] : ['gefs'] }));
+  const all = { run: '2026-12-26T00:00Z', run_late: '2026-12-25T00:00Z', record: {}, extended: { run: '2026-12-25', to: '2027-02-07' }, sea_days: 30, used: used((w) => (w < 3 ? ['gefs', 'ecmwf'] : ['gefs', 'extended'])) };
+  assert.equal(weekSource(all, 't'), 'NOAA GEFS 26 Dec 00Z run (31 members, via AWS; weeks 3 to 5 from the 25 Dec run), with ECMWF\'s ensemble (50 members) for weeks 1 and 2, corrected on their past forecasts. '
+    + 'Weeks 3 to 5: also ECMWF\'s extended range of 25 Dec (CC BY 4.0). Normal: ERA5, 1991–2020.');
+  assert.equal(weekSource(all, 'p'), 'NOAA GEFS 26 Dec 00Z run (31 members, via AWS; weeks 3 to 5 from the 25 Dec run), with ECMWF\'s ensemble (50 members) for weeks 1 and 2, corrected on their past forecasts. Normal: ERA5, 1991–2020.');
+  const alone = { ...all, run_late: all.run, extended: null, sea_days: 3, used: used(() => ['gefs']) };
+  assert.equal(weekSource(alone, 't'), 'NOAA GEFS 26 Dec 00Z run (31 members, via AWS), corrected on their past forecasts. Normal: ERA5, 1991–2020.');
+  assert.equal(weekSource({ run: all.run }, 't'), 'NOAA GEFS 26 Dec 00Z run (31 members, via AWS). Normal: 1991–2020.');   // the maps of before 25 December
+  // and the 'i' says the same of how they are made
+  const say = (d, k) => weekMade(d, k).join(' ');
+  assert.match(say(all, 't'), /weeks 3 to 5 ECMWF's extended range is added.*about two thirds of it by week 5.*The climate has warmed.*over the seas near by/s);
+  for (const s of [say(all, 'p'), say(alone, 't')]) { assert.doesNotMatch(s, /extended range|two thirds|over the seas/); assert.match(s, /less than half of it by week 5/); }
+  assert.match(say(alone, 't'), /The climate has warmed/);
+  assert.doesNotMatch(say(all, 'p'), /The climate has warmed/);
 });
 
 test('a week is named by its days, and the colours run the right way', () => {

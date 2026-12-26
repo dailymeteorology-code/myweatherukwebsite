@@ -317,6 +317,29 @@ def test_without_the_charts_or_the_sea_the_month_is_still_made(kept, monkeypatch
     assert len(kept['asked']) == 2                                         # it did try, and gave up after two days
 
 
+def test_the_month_takes_the_run_that_the_weekly_maps_have(kept, monkeypatch):
+    """The weekly maps ask ECMWF's site first, in the same job. What they say they got is what the month uses, from what is kept;
+    where they got nothing the month has nothing either. Maps from before they said so: the month asks for itself."""
+    asked = []
+    kept['runs'] = {('gefs', XMAS): gefs(XMAS)}
+    monkeypatch.setattr(M.lr_ext, 'newest', lambda start, ahead=14, ask=True: asked.append(ask) or extended(XMAS, 2.0))
+    got = [M.run(seasonal(), {**week(XMAS), **e})['days']['extended'] for e in ({'extended': {'run': '2026-12-24', 'to': '2027-02-07'}}, {'extended': None}, {})]
+    assert got == [{'run': '2026-12-24', 'to': '2027-02-07'}, None, {'run': '2026-12-24', 'to': '2027-02-07'}] and asked == [False, True]
+
+
+def test_an_extended_range_with_a_whole_week_missing_is_not_used(monkeypatch):
+    """Then every week that is said to have it does have it. 28 Dec is a Monday, so its weeks are the charts' own."""
+    mon, x = date(2026, 12, 28), {}
+    monkeypatch.setattr(M.lr_ext, 'newest', lambda *a: x['ext'])
+    x['ext'] = extended(mon, 1.0)
+    assert M.extended(mon) is x['ext'] and M.ext_span(x['ext']) == {'run': '2026-12-27', 'to': '2027-02-07'}
+    x['ext'] = {**x['ext'], 't': x['ext']['t'].copy()}
+    x['ext']['t'][1] = np.nan                                              # 18 to 24 January is the whole of the maps' week 4
+    assert M.extended(mon) is None and M.extended(mon + timedelta(days=3)) is x['ext']      # three days on each week has some of it
+    x['ext'] = None
+    assert M.extended(mon) is None and M.ext_span(None) is None
+
+
 def test_a_month_far_off_keeps_part_of_the_seasonal_models(kept):
     """20 Jan: February is 12 days away, so a third of the seasonal models' outlook stays in the rain, none in temperature and wind."""
     d = date(2027, 1, 20)

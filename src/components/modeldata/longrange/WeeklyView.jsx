@@ -1,6 +1,7 @@
 /* Long range: the five weeks ahead (10 Dec 2026; remade 25 Dec 2026 at the user's request: "make each Long Range forecast
    and model much much better"). Temperature, rain, pressure and the 500 hPa pattern, from NOAA GEFS and, for weeks 1 and
-   2, ECMWF's ensemble, corrected on their own past forecasts (tools/modeldata/mdata/lr_weeks.py).
+   2, ECMWF's ensemble, corrected on their own past forecasts (tools/modeldata/mdata/lr_weeks.py). Since 26 Dec 2026 the
+   temperature of weeks 3 to 5 also has ECMWF's extended range, when its charts could be read.
 
    The answer for a place comes first, in words: what the week looks like, how sure that is, and how often such forecasts
    have been right. The five weeks are tiles with the place's own numbers. The map draws nothing (grey) where past
@@ -10,8 +11,8 @@ import { ChartHead, Explainer, Choice } from './LrInfo';
 import LrDownload from './LrDownload';
 import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, NOTHING, GREY_TEXT } from './MapViews';
 import { VARS, REGIONS, PlacePicker, boxesOf } from '@/components/modeldata/Seasonal';
-import { gridValues, drawMap, drawKey, loadOutlines, PAL, VIEWS, rgb, fmtDay, dayMs, issuedText } from './lrCommon';
-import { WEEK_VARS, NO_GAIN, hasChances, colourOf, weekLabel, weekDates, readers, anyNothing, weekAt, weekWords, tens, LEAN } from './weekly';
+import { gridValues, drawMap, drawKey, loadOutlines, PAL, VIEWS, rgb, issuedText } from './lrCommon';
+import { WEEK_VARS, NO_GAIN, hasChances, colourOf, weekLabel, weekDates, weekSource, weekMade, readers, anyNothing, weekAt, weekWords, tens, LEAN } from './weekly';
 
 const inkOn = (c) => ((c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) > 150 ? '#14202F' : '#FFFFFF');
 
@@ -66,12 +67,11 @@ function infoFor(k, data) {
       'Grey on the map means that past forecasts for that week ahead were not clearly better there than expecting an average week, so nothing is drawn.']],
     data.record && ['How good it has been', [
       n.length > 0 && `Tested on ${Math.max(...n)} past forecasts since ${T.from.slice(0, 4)}, ${Math.min(...n)} of them for weeks 1 and 2: each year was forecast by a version that had never seen it.`,
+      data.extended && T?.extended > 0 && `ECMWF's extended range could only be tried on ${T.extended} of them, from 2020 to 2022.`,
       T?.honest && `The chances are tested too: when the forecast said ${T.honest[0]}%, it was right in ${T.honest[1]} of 100 weeks.`,
       'The bars show how often the forecast was on the right side of normal at your place. The tick is what a guess would get: always picking the side that was the more common in recent years.',
       'The nearer the bar ends to the tick, the less the forecast adds to that guess. Where it has added nothing clear, the week is grey.'].filter(Boolean)],
-    ['How it is made', ['NOAA\'s GEFS makes 31 forecasts from slightly different starts, to 35 days. For weeks 1 and 2 ECMWF\'s 50 are added, because that has clearly beaten GEFS alone.',
-      'They are not shown as they come. Each model drifts away from the real weather in its own way, by week and season: that is measured on its past forecasts and taken out. What is left is believed only as far as it has come true before: nearly all of it in week 1, less than half of it by week 5.',
-      k === 't' && 'The climate has warmed since 1991–2020, so an ordinary week of recent years is already a little warmer than normal.'].filter(Boolean)],
+    ['How it is made', weekMade(data, k)],
     ['Why it matters for the UK', ['It bridges the gap between the 2-week forecast and the monthly outlook: if several weeks in a row lean the same way, that tilt is worth taking seriously.']],
   ].filter(Boolean);
 }
@@ -147,9 +147,7 @@ export function WeeklyMaps({ t, phone, data, varKey: k, place: placeIn, setPlace
   if (!weeks.length) return <p style={{ fontSize: 13, color: t.ink2 }}>The weekly maps are being made from the newest GEFS run: back soon.</p>;
   const c = at[i], say = weekWords(k, c), K = keyOf(k, show), wk = weeks[i];
   const where = place.name === 'the UK' ? 'The whole UK' : place.name;
-  const runMs = dayMs(data.run.slice(0, 10));
-  const both = (data.used?.[0]?.[k] || []).includes('ecmwf'), late = data.run_late && data.run_late !== data.run ? dayMs(data.run_late.slice(0, 10)) : null;
-  const source = `NOAA GEFS ${fmtDay(runMs)} 00Z run (31 members, via AWS${late ? `; weeks 3 to 5 from the ${fmtDay(late)} run` : ''})${both ? ', with ECMWF\'s ensemble (50 members) for weeks 1 and 2' : ''}${data.record ? ', corrected on their past forecasts. Normal: ERA5, 1991–2020.' : '. Normal: 1991–2020.'}`;
+  const source = weekSource(data, k);
   const masked = (n) => anyNothing(data, k, n, VIEWS[view].box);
   const getSpec = () => ({
     name: `${V.name.replace(/[^A-Za-z0-9]+/g, '')}_weeks_${data.run.slice(0, 10)}`, W: 1080, H: 1350, light: t.light, count: weeks.length, current: i, delay: () => 2200,

@@ -27,6 +27,8 @@ same 415 runs since October 2020, each July to June year left out of its own fit
     1 to 10 days before             30.1   32.9      25.4   24.8
     11 to 24 days before            15.0   22.3      14.2   14.7
 
+The temperature of the weekly maps is made of the same days (mdata/lr_weeks.py), so that the weeks and the month agree.
+
 The warming alone gives 19 for the UK and 12 for Europe. ECMWF's weeks 3 to 6 could only be tried on 185 of the runs, to
 December 2022. Tried and left out: NOAA's CFSv2 runs of the days before (no gain), and 20 more years of GEFS forecasts to
 fit the corrections on (by how the score grew from two years to six, half a point at most).
@@ -159,13 +161,38 @@ def as_usual(v, start: date, i, sea=None):
 
 
 # ── the days ──────────────────────────────────────────────────────────────────────────────────────────
-def ext_day(ext, d: date):
-    """A day as ECMWF's extended range has it (the mean of its calendar week; the few days after the last whole week are taken
-    to be like it): degrees C, and the days from its run to that week's first; None where there is none."""
+def extended(start: date, read=True):
+    """ECMWF's extended range for the days from `start` on, as lr_ext.newest gives it. None, and GEFS stands alone, when it cannot
+    be had, or when a whole week of days 15 to 35 is missing from it. read: False takes what is kept."""
+    try:
+        ext = lr_ext.newest(start, 14, read)
+    except Exception as e:                                                   # noqa: BLE001
+        log(f'lr_month: ECMWF\'s extended range: {type(e).__name__}: {e}'[:200])
+        return None
+    whole = all(any(ext_week(ext, start + timedelta(days=i + k)) is not None for k in range(7)) for i in (14, 21, 28))
+    return ext if whole else None
+
+
+def ext_span(ext):
+    """What the page is told of the extended range: the day of its run and the last day it gives."""
+    return {'run': ext['run'].isoformat(), 'to': (ext['first'][-1] + timedelta(days=6)).isoformat()} if ext else None
+
+
+def ext_week(ext, d: date):
+    """Which of the extended range's weeks a day is read from: its calendar week, and for the few days after the last whole week
+    that one. None where there is none."""
     i = max((i for i, m in enumerate(ext['first']) if m <= d), default=None) if ext else None
     if i is None or not _have(ext['t'][i]):
         return None
-    if (d - ext['first'][i]).days > 6 and (i < len(ext['first']) - 1 or (d - ext['run']).days >= lr_ext.DAYS):
+    after = (d - ext['first'][i]).days > 6
+    return None if after and (i < len(ext['first']) - 1 or (d - ext['run']).days >= lr_ext.DAYS) else i
+
+
+def ext_day(ext, d: date):
+    """A day as ECMWF's extended range has it (the mean of its week): degrees C, and the days from its run to that week's first;
+    None where there is none."""
+    i = ext_week(ext, d)
+    if i is None:
         return None
     # the chart is against ECMWF's normal, the 20 years before: so many years of warming ago
     return waves(phase(d), calibration('t')['normal']) + warm(d, made_by()['t']['ext']['back']) + ext['t'][i], (ext['first'][i] - ext['run']).days
@@ -391,16 +418,14 @@ def run(seasonal, weekly, read=True):
     C = cal()
     _first_days([start], read=False)                                         # today's first day, for the days to come
     sea, known = sea_says(start, read)
-    try:
-        ext = lr_ext.newest(start, 14, read)
-    except Exception as e:                                                   # noqa: BLE001  (GEFS alone, then)
-        log(f'lr_month: ECMWF\'s extended range: {type(e).__name__}: {e}'[:200])
-        ext = None
+    # the weekly maps asked ECMWF's site a moment ago (`extended` says what they got): the month takes the same, from what is kept
+    asked = 'extended' in weekly
+    ext = None if asked and not weekly['extended'] else extended(start, read and not asked)
     days = {v: ahead(v, start, near, far, (start - late).days, ecm or None, sea, ext) for v in VARS}
     out = dict(seasonal or {})
     used = sorted(v for v in ('t', 'p', 'm') if ecm and any(_have(x) for x in ecm[v]))
     info = {'run': weekly['run'], 'run_late': weekly['run_late'], 'ecmwf': used, 'fit': C['made'], 'sea_days': known,
-            'extended': {'run': ext['run'].isoformat(), 'to': (ext['first'][-1] + timedelta(days=6)).isoformat()} if ext else None,
+            'extended': ext_span(ext),
             'made': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'gain_grid': C['record_grid'], 'gain_range': C['gain_range'],
             'tested': [C['vars']['t']['next30']['from'], C['vars']['t']['next30']['to']]}
 

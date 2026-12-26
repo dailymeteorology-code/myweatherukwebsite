@@ -15,6 +15,11 @@ Monday to Monday, against ECMWF's own normal (its forecasts for the same days of
 colour, and white where the departure is not clear. That is enough. ECMWF's runs of 2016 to 2022 are open as numbers
 (WeatherBench 2); made into charts like these and read back, they scored as well as the numbers did.
 
+Only temperature is read. The charts of rain, pressure and the 500 hPa height were looked at too (26 Dec 2026): rain comes in
+steps of 10, 30, 60 and 90 mm a week, pressure of 5, 10, 20 and 40 hPa, both white where the departure is not clear, so that
+in weeks 3 to 6 they say little more than which way; the height comes in steps of 2 dam, with black lines drawn over it. The
+runs of October 2020 to 2022, made into such charts, added nothing clear to GEFS for any of the three, in any week.
+
     newest(now)       {'run': date, 'first': [each week's Monday], 't': (week, y, x)}, degrees C against ECMWF's normal, on the
                       grid of mdata/lr_weeks.py. A run's five charts (1.5 MB each) are asked for once and kept
     read(png)         one chart -> that grid. A chart that is not drawn as these are (another size, map, colours, or
