@@ -41,6 +41,8 @@ import {
   HyperHow, HyperTrack, PlaceBars, barsOf, lookOf, placeWords, tracksNow, useHyperClock, useHyperMap, useHyperPlace, useHyperPlay, useHyperRead, useHyperWords, useStormTracks,
 } from '@/components/tcm/hyperView';
 import NightlyCalibration from '@/components/tcm/NightlyCalibration';
+import RunClock from '@/components/tcm/RunClock';
+import { clocksOf } from '@/lib/runClock';
 import { momentsOf } from '@/lib/hyperRun';
 import { Act, Areas, Bar, Days, Field, Frame, Key, Layers, More, Now, Past, RunField, Say, Seg, Sep, Spot, Steps, StyleSeg, Title, ZoomStrip, useStormMap, useStormPage } from '@/components/tcm/stormFrame';
 import { useMapStyle } from '@/components/tcm/mapStyle';
@@ -745,7 +747,7 @@ function NovaModel({ isHyper, asked }) {
         {tab === 'words' && <WordsPanel manifest={manifest} product={product} area={region.id} layer={layer} layerKey={layerKey} rain={rainOn} run={run} frames={frames} hourly={hourly} leadH={frame?.lead_h || 0}
           combining={combine ? { how, any, held: !hourly && !isHyper, frames: win.length } : null} />}
         {tab === 'overview' && (manifest ? <Overview manifest={manifest} frame={frame} product={product} /> : <p>{loading ? 'Loading the run…' : noRun}</p>)}
-        {tab === 'status' && <StatusPanel manifest={manifest} status={status} latest={onLatest} reload={reload} />}
+        {tab === 'status' && <StatusPanel manifest={manifest} status={status} latest={onLatest} reload={reload} product={product} />}
         {tab === 'nightly' && <NightlyCalibration product={product} />}
       </More>
     </Frame>
@@ -963,15 +965,17 @@ const CHECK = {
   bounded: () => 'Every number within its limits',
   fresh_obs: (d) => `Age of the radar picture: ${d.replace(/^radar (\d+) min old$/, '$1 minutes')}`,
 };
-function StatusPanel({ manifest, status, latest, reload }) {
+function StatusPanel({ manifest, status, latest, reload, product }) {
   return (
     <>
       <h2>{manifest ? runLine(manifest.init_utc, latest) : 'Run status'}</h2>
       {manifest && <p>{[manifest.status === 'degraded' ? 'With gaps' : 'Complete', `${manifest.frames.length} maps`, manifest.runtime_s >= 60 ? `made in ${Math.round(manifest.runtime_s / 60)} min` : ''].filter(Boolean).join(' · ')}</p>}
-      {/* the run still to come: on a line of its own, after the one on show */}
-      <p><NextRun status={status} />{status?.running ? ` A run is being made since ${london(status.running.started, { hour: '2-digit', minute: '2-digit' })}.` : ''}{' '}<button type="button" className="sf-link" onClick={reload}>Check for new runs</button></p>
+      <p><button type="button" className="sf-link" onClick={reload}>Check for new runs</button></p>
       {manifest?.degraded_because?.length > 0 && <><h3>What is missing</h3><ul>{manifest.degraded_because.map((d) => <li key={d}>{d}</li>)}</ul></>}
       {manifest?.validation?.length > 0 && <><h3>Checks before it was published</h3><ul className="sf-checks">{manifest.validation.map((c) => <li key={c.name} className={c.ok ? '' : 'is-bad'}><i aria-hidden="true">{c.ok ? '✓' : '✗'}</i><span>{CHECK[c.name]?.(c.detail || '') || `${c.name}: ${c.detail}`}</span></li>)}</ul></>}
+      {/* the runs still to come, apart from the one on show */}
+      <h3>The next run</h3>
+      <RunClock ids={clocksOf(product, product === 'main')} onNew={reload} />
       {status?.history?.length > 0 && <><h3>Recent job history</h3><ul className="is-small">{status.history.slice(-10).reverse().map((h, i) => <li key={i}>{h.at?.slice(0, 16)} {h.state} {h.run_id || ''}</li>)}</ul></>}
       {manifest && <p className="is-small">{manifest.run_id}</p>}
     </>

@@ -28,7 +28,7 @@ import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { X, Loader2, Lock, Download, Star, Check, CloudLightning, CloudSnow, ChevronDown, ChevronRight, History, Info, MapPin, Route, SlidersHorizontal, Zap } from 'lucide-react';
+import { X, Loader2, Lock, Download, Star, Check, CloudLightning, CloudSnow, ChevronDown, ChevronRight, History, Info, MapPin, Route, SlidersHorizontal, Timer, Zap } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -47,6 +47,8 @@ import { SPANS, strikeWords } from '@/lib/stormStrikes';
 import { useStormStrikes, useStrikeLayer } from '@/components/tcm/strikeOverlay';
 import { RunList } from '@/components/tcm/runList';
 import NightlyCalibration from '@/components/tcm/NightlyCalibration';
+import RunClock from '@/components/tcm/RunClock';
+import { clocksOf } from '@/lib/runClock';
 import { KeyWords, about } from '@/components/tcm/riskWords';
 import { labelled, levelOfTime } from '@/components/tcm/hourRow';
 import { idAt, listRuns, olderRuns, runKey, timeOf } from '@/lib/novaRuns';
@@ -789,6 +791,7 @@ export default function TCMScreen() {
           <Group name="More">
             <div className="tc-rows">
               {runAt && <Row icon={History} name="Model run" note={`${past ? 'Earlier run' : 'Latest run'}: ${runWhen(runAt)}`} onClick={() => openSheet('runs')} />}
+              <Row icon={Timer} name="Run status" note="When the next run is finished, and how long each takes" onClick={() => openSheet('status')} />
               <Row icon={Info} name="What the colours mean" onClick={() => openSheet('key')} />
               {engine === 'frost' && <Row icon={MapPin} name="Snow by place" onClick={() => openSheet('places')} />}
               {(isHyper || engine === 'frost') && <Row icon={Info} name="How it works" onClick={() => openSheet(isHyper ? 'hyper' : 'how')} />}
@@ -814,6 +817,7 @@ export default function TCMScreen() {
       {sheet === 'places' && <Sheet title="Snow by place" sub={`MWUK FROST · ${past ? 'Earlier run' : 'Latest run'}: ${runWhen(runAt)}`} light={!isDark} onClose={closeAll}><PlacesList rows={places} onPick={setSheet} /></Sheet>}
       {sheet === 'hyper' && <Sheet title="How Hyper-Short works" sub="TCM Hyper-Short · the next 24 hours" light={!isDark} onClose={closeAll}><HyperHow run={hyper.run} /></Sheet>}
       {sheet === 'nightly' && <Sheet title="Nightly calibration" sub="TCM NOVA" light={!isDark} onClose={closeAll}><NightlyCalibration product={isHyper ? 'hyper' : areaNow === 'uk' ? 'main' : 'europe'} heading={false} /></Sheet>}
+      {sheet === 'status' && <Sheet title="Run status" sub={modelName} light={!isDark} onClose={closeAll}><RunClock ids={clocksOf(isHyper ? 'hyper' : engine, areaNow === 'uk')} onNew={() => setRound((r) => r + 1)} /></Sheet>}
       {sheet === 'how' && <Sheet title="How MWUK FROST works" sub="MyWeatherUK’s own snow model" light={!isDark} onClose={closeAll}><div className="fr-how"><HowBody run={snowRun} /><h3>What went into this run</h3><SourcesList run={snowRun} /></div></Sheet>}
     </div>
   );

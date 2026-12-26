@@ -6,7 +6,8 @@ state instead -- the latest run in each release and any run already in progress 
 starts whatever is missing. A dropped trigger is then simply caught by the next one.
 
 Writes GitHub step outputs: main, main_init, main_chunks, main_publisher, europe, europe_init, europe_chunks,
-hourly, hourly_init, hyper, hyper_init, ukv_env, ukv_env_cycle, ukv_env_chunks.
+hourly, hourly_init, hyper, hyper_init, ukv_env, ukv_env_cycle, ukv_env_chunks. And, for the site's Run status (server/runClock.js),
+when it asked and what it started: starts.json in the release nova-state.
 """
 from __future__ import annotations
 
@@ -238,6 +239,36 @@ def decide(now, force=''):
     return out
 
 
+STARTS = 'starts.json'
+
+
+def noted(old, res, now):
+    """The note of the asks and the starts, with this one's: { asked: [time], main|europe|hourly|hyper: [[the run's time, when it was
+    started]] }, the last few of each. The site tells from it when the next ask comes and how long each kind of run takes."""
+    at = f'{now.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}'
+    out = {'asked': [*(old.get('asked') or [])[-11:], at]}
+    for job in ('main', 'europe', 'hourly', 'hyper'):
+        rows = [r for r in old.get(job) or [] if isinstance(r, list) and len(r) == 2][-23:]
+        out[job] = [*rows, [res.get(f'{job}_init') or '', at]] if res.get(job) == 'true' else rows
+    return out
+
+
+def note_starts(res):
+    """Best effort, after the outputs are written: a run never waits or fails for its note."""
+    try:
+        try:
+            with urllib.request.urlopen(f'https://github.com/{REPO}/releases/download/nova-state/{STARTS}', timeout=15) as r:
+                old = json.loads(r.read())
+        except Exception:
+            old = {}
+        f = os.path.join(os.environ.get('RUNNER_TEMP') or '.', STARTS)
+        with open(f, 'w') as h:
+            json.dump(noted(old, res, datetime.now(timezone.utc)), h)
+        subprocess.run(['gh', 'release', 'upload', 'nova-state', f, '--clobber', '-R', REPO], timeout=45, check=True)
+    except Exception as e:
+        print(f'the starts were not noted: {e}', file=sys.stderr)
+
+
 if __name__ == '__main__':
     force = sys.argv[1] if len(sys.argv) > 1 else ''
     res = decide(datetime.now(timezone.utc), '' if force in ('', 'auto') else force)
@@ -247,3 +278,4 @@ if __name__ == '__main__':
         with open(gh, 'a') as f:
             for k, v in res.items():
                 f.write(f'{k}={v}\n')
+        note_starts(res)

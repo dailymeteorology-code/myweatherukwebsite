@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { releaseAssets } from './githubReleases.js';
+import { madeNow, readStarts, runHere } from './runClock.js';
 
 const inflate = promisify(zlib.inflate), gunzip = promisify(zlib.gunzip), gzip = promisify(zlib.gzip);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -105,14 +106,30 @@ const untar = (tgz, dir) => new Promise((ok) => {
 const stampOf = (a) => `${a.size}|${a.updated_at || ''}`;
 
 let syncing = null;
-export const syncFrost = () => { if (!syncing) syncing = syncOnce().finally(() => { syncing = null; }); return syncing; };
-async function syncOnce() {
+export const syncFrost = (fresh = false) => { if (!syncing) syncing = syncOnce(fresh).finally(() => { syncing = null; }); return syncing; };
+/* While a run is being made its file is looked for every minute, so that it is here soon after it is finished (26 Dec 2026, with the
+   countdown of the Run status page). The file's name is known, and asking for it does not count against GitHub's hourly limit. */
+const ON_CLOCK = { uk: 'frost', eu: 'frost_eu' };
+async function everyMinute() {
+  await readStarts('frost');
+  for (const [part, model] of Object.entries(ON_CLOCK)) {
+    const run = madeNow(model), at = run && new Date(run).toISOString().replace(/[-:]/g, '');
+    if (!run || fs.existsSync(path.join(PARTS[part].dir, `${at.slice(0, 13)}Z`, 'manifest.json'))) continue;      // one that is made again waits for the next look at them all
+    const name = `frost-${part === 'uk' ? '' : `${part}-`}${at.slice(0, 11).replace('T', '')}.tar.gz`;
+    try {
+      const r = await fetch(`https://github.com/${process.env.NOVA_REPO || 'dailymeteorology-code/myweatherukwebsite'}/releases/download/tcm-frost/${name}`,
+        { method: 'HEAD', headers: { 'User-Agent': 'MyWeatherUK-FROST' }, signal: AbortSignal.timeout(20000) });
+      if (r.ok) { await syncFrost(true); return; }
+    } catch { /* the next look is a minute away */ }
+  }
+}
+async function syncOnce(fresh) {
   const got = [];
   try {
     const dl = path.join(FROST_DATA, '_dl'), now = Date.now();
     await fs.promises.rm(dl, { recursive: true, force: true });
     for (const p of Object.values(PARTS)) await fs.promises.mkdir(p.dir, { recursive: true });
-    const assets = (await releaseAssets('tcm-frost')).map((a) => ({ a, ...assetOf(a.name) })).filter((x) => x.tag)
+    const assets = (await releaseAssets('tcm-frost', fresh)).map((a) => ({ a, ...assetOf(a.name) })).filter((x) => x.tag)
       .filter((x) => tagMs(x.tag) >= now - PARTS[x.part].keepH * H)
       .sort((x, y) => y.tag.localeCompare(x.tag) || Object.keys(PARTS).indexOf(x.part) - Object.keys(PARTS).indexOf(y.part));   // newest first
     for (const { a, part, tag } of assets) {
@@ -130,6 +147,7 @@ async function syncOnce() {
           await fs.promises.rm(dir, { recursive: true, force: true });
           await fs.promises.rename(path.join(tmp, tag), dir);
           got.push(part === 'uk' ? tag : `${part} ${tag}`);
+          if (ON_CLOCK[part]) runHere(ON_CLOCK[part], tagMs(tag), Date.parse(a.updated_at));
           forget(part, tag);
         }
       } catch (e) {
@@ -324,7 +342,8 @@ const terrain = (region) => kept(grounds, region, async () => {
 export function mountTcmFrost(app) {
   for (const p of Object.values(PARTS)) fs.mkdirSync(p.dir, { recursive: true });
   setTimeout(syncFrost, 30e3).unref?.();
-  setInterval(syncFrost, 10 * 60e3).unref?.();
+  setInterval(() => syncFrost(), 10 * 60e3).unref?.();
+  setInterval(everyMinute, 60e3).unref?.();
   const regionOf = (q) => (q === 'eu' ? 'eu' : 'uk');
   app.get('/api/frost/terrain', async (req, res) => {
     try {

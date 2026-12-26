@@ -24,13 +24,15 @@ import { Database, Loader2 } from 'lucide-react';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { snowRiskLevel } from '@/lib/frostKey';
 import { runLine, runWhen } from '@/lib/runWords';
+import { clocksOf } from '@/lib/runClock';
+import RunClock from '@/components/tcm/RunClock';
 import { AREAS, SNOW_AREAS } from '@/lib/stormArea';
 import { Areas, Bar, Days, Field, Frame, Key, Layers, More, Now, Past, RunField, Say, Seg, Sep, Spot, Steps, StyleSeg, Title, Track, ZoomStrip, useStormMap, useStormPage } from '@/components/tcm/stormFrame';
 import { useMapStyle } from '@/components/tcm/mapStyle';
 import { LAYERS, colourOf, frostField, frostReady, highestIn, inRun, keyOf, loadTerrain, riskOver, unitOf, valueAt } from '@/components/frost/frostMap';
 import { GROUPS, INGREDIENTS, MAIN, valueText } from '@/components/frost/frostLayers';
 import { showOn } from '@/components/tcm/outlookLayer';
-import { dayLabel, dayLong, dayShort, hourText, keyOfRun, nextRunAt, outlookLine, runDays, settles, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
+import { dayLabel, dayLong, dayShort, hourText, keyOfRun, outlookLine, runDays, settles, useFrostPeaks, useFrostPlaces, useFrostPoint, useFrostRuns, validOf } from '@/components/frost/frostModel';
 import { HowBody, PlacesList, PointBody, SourcesList, pickSub, pickTitle } from '@/components/frost/frostParts';
 
 const NONE = '#94a3b8';
@@ -171,7 +173,7 @@ export default function TCMFrost() {
     { name: 'What snow needs', items: needs.length > 3 ? needs.map(([key, label]) => ({ key, label })) : [] },
     ...GROUPS.map(([name, keys]) => ({ name, fold: true, items: keys.filter((k) => run && inRun(run, k) && !listed.has(k)).map(item) })),
   ];
-  const time = whole || !day ? null : hourText(run, leadNow, day), nextRun = nextRunAt(runs), vars = `fr-vars${dark ? '' : ' fr-light'}`;
+  const time = whole || !day ? null : hourText(run, leadNow, day), vars = `fr-vars${dark ? '' : ' fr-light'}`;
 
   return (
     <Frame>
@@ -248,7 +250,9 @@ export default function TCMFrost() {
               <h2>{runLine(run.run, onLatest)}</h2>
               <p>Finished at {runWhen(run.created)} · {run.members} forecasts · {run.leads.length} times, to ten days ahead · {String(run.engine || '').replace(/^(tcm|mwuk)-frost-/, 'MWUK FROST ')}</p>
               {(run.sources || []).some((s) => s.problems) && <p>With gaps: {run.sources.filter((s) => s.problems).map((s) => s.label).join(', ')}</p>}
-              <p>{nextRun > Date.now() ? `Next run due about ${runWhen(nextRun)}, UK time` : 'The next run is being made'} <button type="button" className="sf-link" onClick={reload}>Check for new runs</button></p>
+              <p><button type="button" className="sf-link" onClick={reload}>Check for new runs</button></p>
+              <h3>The next run</h3>
+              <RunClock ids={clocksOf('frost', !europe)} onNew={reload} />
             </>
           )}
           {!run && tab !== 'about' && <p>{error || (runs ? 'No published MWUK FROST run yet' : 'Loading the latest run…')}</p>}

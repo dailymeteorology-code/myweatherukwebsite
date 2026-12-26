@@ -10,8 +10,9 @@ const REPO = process.env.NOVA_REPO || 'dailymeteorology-code/myweatherukwebsite'
 const TTL = 9 * 60000;
 let cache = { at: 0, byTag: null, pending: null };
 
-export async function releaseAssets(tag) {
-  if (cache.byTag && Date.now() - cache.at < TTL) return cache.byTag[tag] || [];
+/** The files of a release. `fresh`: listed again, unless that was within the last minute (for a file known to be there now). */
+export async function releaseAssets(tag, fresh = false) {
+  if (cache.byTag && Date.now() - cache.at < (fresh ? 60000 : TTL)) return cache.byTag[tag] || [];
   if (!cache.pending) {
     cache.pending = (async () => {
       const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {

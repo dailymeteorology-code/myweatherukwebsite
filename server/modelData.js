@@ -28,6 +28,7 @@ import { FROST_RUNS } from './tcmFrost.js';
 import { mountModelExtras } from './modelExtras.js';
 import { mountEnsemble } from './ensemble.js';
 import { createWorkers } from './mdWorkers.js';
+import { runBegan, runHere } from './runClock.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..', 'tools', 'modeldata');
@@ -473,9 +474,16 @@ async function pickShown(cat) {
     const d = defaultRun(m);
     let show = d.run;
     const hk = `${m.id}/${d.run}`;
-    if (await runReady(m, d)) heldSince.delete(hk);
-    else {
-      if (!heldSince.has(hk)) { heldSince.set(hk, Date.now()); while (heldSince.size > 40) heldSince.delete(heldSince.keys().next().value); }
+    const clocked = (m.id === 'consensus' || m.id === 'mix') && Date.parse(d.run);   // how long MWUK's own take, for the Run status (server/runClock.js)
+    if (await runReady(m, d)) {
+      if (clocked && heldSince.has(hk)) runHere(m.id, clocked, Date.now());
+      heldSince.delete(hk);
+    } else {
+      if (!heldSince.has(hk)) {
+        heldSince.set(hk, Date.now());
+        while (heldSince.size > 40) heldSince.delete(heldSince.keys().next().value);
+        if (clocked && shown.size) runBegan(m.id, clocked);                          // not of one found half made when the server starts
+      }
       if (Date.now() - heldSince.get(hk) < HOLD_MS) {
         const older = m.runs.filter((r) => !r.kept && Date.parse(r.run) < Date.parse(d.run) && r.steps.length >= 0.6 * d.steps.length);
         let keep = older.find((r) => r.run === shown.get(m.id));

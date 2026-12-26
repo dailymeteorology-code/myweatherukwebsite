@@ -163,5 +163,3 @@ export function useFrostPlaces(run, on) {
   }, [key, on]); // eslint-disable-line react-hooks/exhaustive-deps
   return got.key === key ? got.rows : null;
 }
-/** About when the next run should be here: a run takes about nine hours from its time to reach the site, Europe's some ten. */
-export const nextRunAt = (runs) => (runs?.length ? Date.parse(runs[0].run) + (6 + (runs[0].region === 'europe' ? 10 : 9)) * H : null);

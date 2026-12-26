@@ -345,6 +345,17 @@ def test_a_place_is_found_in_its_block():
     assert raw[(2 * 2 + 1) * m + j] == S[2, 1, c] and raw[3 * 2 * m + 1 * m + j] == D[1, 0, c]
 
 
+def test_a_runs_start_is_noted_once():
+    """starts.json, which the site's countdown to the next run is made from (server/runClock.js)"""
+    cycle, t = datetime(2026, 12, 26, 12, tzinfo=UTC), datetime(2026, 12, 26, 20, 36, tzinfo=UTC)
+    a = route.noted({}, {'uk': cycle, 'air': cycle}, t)
+    assert a == {'asked': ['2026-12-26T20:36:00Z'], 'uk': [['2026-12-26T12:00:00Z', '2026-12-26T20:36:00Z']], 'eu': [], 'air': [['2026-12-26T12:00:00Z', '2026-12-26T20:36:00Z']]}
+    b = route.noted(a, {'uk': cycle}, t + timedelta(minutes=10))                              # still being made at the next ask
+    assert b['uk'] == a['uk'] and len(b['asked']) == 2
+    assert len(route.noted(b, {'uk': cycle}, t + timedelta(hours=3))['uk']) == 2              # hours later: it came to nothing, and begins again
+    assert len(route.noted(b, {'uk': cycle + timedelta(hours=6)}, t + timedelta(hours=6))['uk']) == 2
+
+
 def test_which_run_is_due(monkeypatch):
     monkeypatch.setattr(route, 'REBUILD_BEFORE', '2026-12-01T00:00:00Z')                    # whichever engine is the newest today
     now = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)

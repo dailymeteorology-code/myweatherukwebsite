@@ -1,0 +1,121 @@
+/* The run clock (server/runClock.js): node --test server/runClock.test.js
+   26 Dec 2026, the user: "on the run status have a countdown and bar till the next run is finished and when the next one is run. Also have
+   the average run time for each model" */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { RUN_MODELS, addRun, addStart, clockOf, fresh, nextAsk, runsNow, takeNote, took } from './runClock.js';
+
+const T = (s) => Date.parse(`2026-12-${s}Z`), MIN = 60e3, hm = (t) => new Date(t).toISOString().slice(8, 16).replace('T', ' ');
+/* asks every nine minutes and a quarter up to `to` */
+const asks = (to, n = 6) => Array.from({ length: n }, (_, i) => to - (n - 1 - i) * 9.25 * MIN);
+const base = (to) => {
+  const st = fresh();
+  st.asked = { nova: asks(to), frost: asks(to) };
+  for (const [r, a, uk, eu] of [['26T16:00', '26T16:04', '26T16:05', '26T16:07'], ['26T17:00', '26T17:03', '26T17:05', '26T17:06']]) {
+    addStart(st, 'hourly', T(r), T(a));
+    addRun(st, 'mainh', T(r), T(uk), T(uk) + MIN);
+    addRun(st, 'europeh', T(r), T(eu), T(eu) + 2 * MIN);
+  }
+  return st;
+};
+
+test('the next ask keeps to the rhythm of the last ones', () => {
+  const a = asks(T('26T18:32'));
+  assert.equal(hm(nextAsk(a, T('26T18:33'))), '26 18:41');
+  assert.equal(hm(nextAsk(a, T('26T19:00'))), '26 19:09');
+  assert.equal(hm(nextAsk([...a, T('26T18:36')], T('26T18:37'))), '26 18:45');                // one brought forward begins the wait anew, and is no part of the rhythm
+  assert.ok(nextAsk([], T('26T19:00')) - T('26T19:00') < 5 * MIN);                            // nothing known: half a wait
+  assert.ok(nextAsk(a, T('27T19:00')) - T('27T19:00') < 5 * MIN);                             // or nothing for hours
+});
+
+test('how long a run takes is from its start until it was finished', () => {
+  const st = base(T('26T17:12'));
+  assert.deepEqual(took(st, 'mainh').map((x) => x / MIN), [1, 2]);
+  assert.deepEqual(took(st, 'europeh').map((x) => x / MIN), [3, 3]);
+  addRun(st, 'mainh', T('26T12:00'), T('26T12:06'), null);                                    // no start known: not counted
+  assert.equal(took(st, 'mainh').length, 2);
+  const many = fresh();
+  for (let i = 0; i < 38; i += 1) { addStart(many, 'main', T('01T03:00') + i * 6 * 3600e3, T('01T03:05') + i * 6 * 3600e3); addRun(many, 'main', T('01T03:00') + i * 6 * 3600e3, T('01T03:10') + i * 6 * 3600e3); }
+  assert.equal(took(many, 'main').length, 20);                                                // the last twenty
+});
+
+test('waiting: the next hour, from the first ask after it, and on the site after the making and the way here', () => {
+  const st = base(T('26T17:40')), c = clockOf(st, 'mainh', T('26T17:41'));
+  assert.equal(c.going, null);
+  assert.equal(hm(c.next.run), '26 18:00');
+  assert.equal(hm(c.next.start), '26 18:07');                                                 // 17:40, 17:49:15, 17:58:30, 18:07:45
+  assert.equal(c.next.ready - c.next.start, 2.5 * MIN);                                       // 1.5 minutes in the making, one on the way
+  assert.deepEqual([hm(c.last.run), hm(c.last.here)], ['26 17:00', '26 17:06']);
+});
+
+test('being made: from its start, and the one after it', () => {
+  const st = base(T('26T18:04'));
+  takeNote(st, 'nova', { asked: ['2026-12-26T18:04:20Z'], hourly: [['2026-12-26T18:00:00+00:00', '2026-12-26T18:04:20Z']] });
+  let c = clockOf(st, 'mainh', T('26T18:05'));
+  assert.deepEqual([hm(c.going.run), c.going.ready - c.going.start], ['26 18:00', 2.5 * MIN]);
+  assert.equal(hm(c.next.run), '26 19:00');
+  addRun(st, 'mainh', T('26T18:00'), T('26T18:06'), T('26T18:07'));
+  c = clockOf(st, 'mainh', T('26T18:07'));
+  assert.equal(c.going, null);                                                                // here
+  assert.ok(clockOf(st, 'europeh', T('26T18:07')).going);                                     // Europe's, of the same job, not yet
+  assert.equal(clockOf(st, 'europeh', T('26T18:40')).going, null);                            // came to nothing
+});
+
+test('at the hours of the full run the hourly ones and Europe follow it', () => {
+  const st = base(T('26T20:51'));
+  addStart(st, 'main', T('26T15:00'), T('26T15:04')); addRun(st, 'main', T('26T15:00'), T('26T15:09'), T('26T15:11'));
+  addStart(st, 'europe', T('26T15:00'), T('26T15:09')); addRun(st, 'europe', T('26T15:00'), T('26T15:17'), T('26T15:20'));
+  addStart(st, 'hourly', T('26T20:00'), T('26T20:05'));
+  const now = T('26T20:52'), at = (m) => clockOf(st, m, now).next;
+  assert.deepEqual([hm(at('main').run), hm(at('main').start)], ['26 21:00', '26 21:00']);     // the ask of 21:00:15
+  assert.equal(at('europe').start - at('main').start, 5 * MIN + 25e3);
+  assert.equal(at('mainh').start, at('europe').start);
+  const summer = clockOf(fresh(), 'main', Date.parse('2026-07-01T13:00:00Z')).next.run;
+  assert.equal(new Date(summer).toISOString(), '2026-07-01T08:00:00.000Z');                   // 09:00 by the UK's clock
+});
+
+test('Hyper-Short: the first ask that finds a newer radar picture', () => {
+  const st = base(T('26T18:32'));
+  addStart(st, 'hyper', T('26T18:15'), T('26T18:23'));
+  const n = clockOf(st, 'hyper', T('26T18:33')).next;
+  assert.deepEqual([hm(n.run), hm(n.start)], ['26 18:30', '26 18:41']);
+});
+
+test('MWUK FROST: eight and a half hours after its time', () => {
+  const st = base(T('26T18:32'));
+  addStart(st, 'uk', T('26T06:00'), T('26T14:36'));
+  const n = clockOf(st, 'frost', T('26T18:33')).next;
+  assert.equal(hm(n.run), '26 12:00');
+  assert.ok(n.start >= T('26T20:30') && n.start < T('26T20:40'));
+});
+
+test('MWUK: every three hours, as long after its time as before', () => {
+  const st = fresh();
+  for (const [r, a] of [['26T06:00', '26T10:09'], ['26T09:00', '26T13:30'], ['26T12:00', '26T16:02']]) addStart(st, 'consensus', T(r), T(a));
+  const n = clockOf(st, 'consensus', T('26T18:30')).next;
+  assert.deepEqual([hm(n.run), hm(n.start)], ['26 15:00', '26 19:30']);                       // as the run of 09:00 was
+  assert.equal(clockOf(st, 'consensus', T('26T21:00')).next.start, T('26T21:00'));            // late: any moment
+  assert.equal(hm(clockOf(st, 'consensus', T('26T23:30')).next.run), '26 18:00');             // never came
+  assert.equal(clockOf(fresh(), 'consensus', T('26T18:30')).next, null);
+});
+
+test('a note taken in twice, or half of one, changes nothing', () => {
+  const st = fresh(), note = { asked: ['2026-12-26T18:04:20Z'], hyper: [['2026-12-26T18:00:00+00:00', '2026-12-26T18:04:20Z']] };
+  assert.equal(takeNote(st, 'nova', note), true);
+  assert.equal(takeNote(st, 'nova', note), false);
+  assert.equal(takeNote(st, 'nova', { hyper: [['', '2026-12-26T18:14:20Z'], null] }), false);
+  assert.equal(takeNote(st, 'nova', null), false);
+  assert.equal(st.starts.hyper.length, 1);
+});
+
+test('the first averages are there, and the answer has every model', () => {
+  const first = JSON.parse(fs.readFileSync(new URL('./runClock.first.json', import.meta.url), 'utf8')), st = fresh();
+  for (const [job, rows] of Object.entries(first.starts)) for (const [r, a] of rows) assert.ok(addStart(st, job, Date.parse(r), Date.parse(a)));
+  for (const [m, rows] of Object.entries(first.runs)) for (const [r, a] of rows) assert.ok(addRun(st, m, Date.parse(r), Date.parse(a)));
+  const { models } = runsNow(T('26T19:10'), st), of = Object.fromEntries(models.map((m) => [m.id, m]));
+  assert.deepEqual(models.map((m) => m.id), Object.keys(RUN_MODELS));
+  assert.deepEqual(models.map((m) => Math.round(m.seconds / 30) / 2), [1, 5, 2.5, 7.5, 2.5, 14.5, 21.5, 21, 19]);
+  assert.ok(models.every((m) => m.next && m.next.ready > m.next.start && m.last));
+  assert.equal(of.main.next.run, '2026-12-26T21:00:00.000Z');
+});

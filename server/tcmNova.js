@@ -28,6 +28,7 @@ import { FULL, HOURLY, joined, mapBetween } from './novaHours.js';
 import { levelsOf, withLevels } from './novaLevels.js';
 import { mountNightly } from './novaNightly.js';
 import { sendRisk, withRisk } from './novaRisk.js';
+import { beingMade, installRunClock, openClock, readStarts, runHere } from './runClock.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(here, '..', 'tools', 'tcm-nova');
@@ -304,6 +305,8 @@ async function bring(product, id, url, stamp) {
     await fs.promises.rm(runDir, { recursive: true, force: true });
     await fs.promises.rename(path.join(tmp, id), runDir);
     if (stamp) fs.writeFileSync(path.join(runDir, '.release-asset'), stamp);
+    const m = readJson(path.join(runDir, 'manifest.json'));
+    runHere(product, Date.parse(m?.init_utc), Date.parse(m?.published_utc));                 // for the Run status (server/runClock.js)
   }
   await fs.promises.rm(tmp, { recursive: true, force: true });
   return ok;
@@ -327,11 +330,21 @@ async function prepare(product, m) {
 
 /* A Hyper-Short run is made for every radar picture and is old within the hour, and one of the hourly runs every hour, so their
    notes are read every two minutes. Files of a release are fetched from github.com itself, which does not count against the
-   hourly limit of GitHub's API. */
-const QUICK = ['hyper', 'mainh', 'europeh'], CALLED = { hyper: 'Hyper-Short', mainh: 'hourly', europeh: 'hourly Europe' };
-export function syncQuick() {
-  if (!syncing) syncing = (async () => { for (const p of QUICK) await newestOf(p); })().finally(() => { syncing = null; });
+   hourly limit of GitHub's API.
+   26 Dec 2026, with the countdown of the Run status page: the full runs' notes too, and those of what is being made right now
+   every half minute, so that a run is here within a minute or two of being finished. */
+const QUICK = ['hyper', 'mainh', 'europeh', 'main', 'europe'];
+const CALLED = { hyper: 'Hyper-Short', mainh: 'hourly', europeh: 'hourly Europe', main: 'Main', europe: 'Europe' };
+export function syncQuick(which = QUICK) {
+  if (!syncing) syncing = (async () => { for (const p of which) await newestOf(p); })().finally(() => { syncing = null; });
   return syncing;
+}
+let beat = 0;
+async function halfMinute() {
+  beat += 1;
+  if (beat % 2) await readStarts('nova');
+  const which = beat % 4 ? beingMade(QUICK) : QUICK;
+  if (which.length) await syncQuick(which);
 }
 async function newestOf(product) {
   try {
@@ -429,6 +442,8 @@ function londonDayBounds(day) {
 export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'off', adminOnly = process.env.NOVA_ADMIN_ONLY === 'true' } = {}) {
   /* TCM NOVA is open to everyone (17 Nov 2026, at the user's request: "unlock the TCM NOVA page for all users").
      NOVA_ADMIN_ONLY=true in .env locks its data routes to admins again; the lightning feed is open either way. */
+  if (schedule) openClock(DATA);
+  installRunClock(app);
   if (adminOnly) {
     app.use('/api/nova', (req, res, next) => (req.path.startsWith('/lightning') ? next() : requireAdmin(req, res, next)));
   }
@@ -592,7 +607,7 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
   if (schedule && MODE === 'cloud') {
     syncFromGitHub();
     setInterval(syncFromGitHub, 10 * 60000);
-    setInterval(syncQuick, 2 * 60000);
+    setInterval(halfMinute, 30000);
     console.log(`[nova] cloud mode: runs are made by GitHub Actions; mirroring ${REPO} releases into ${DATA} every 10 min`);
   } else if (schedule) {
     scheduleLoop('main', nextMainCycle);

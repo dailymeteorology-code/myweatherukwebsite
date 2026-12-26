@@ -1,0 +1,61 @@
+/* Run status (RunClock.jsx): a section of the TCM & MWUK page on computers, a sheet on phones, in the colours of the place it stands in, as
+   the nightly calibration (nightly.css). Flat: lines and space, no boxes. */
+.rc {
+  --rc-ink: var(--sf-ink, var(--ink-1)); --rc-sub: var(--sf-sub, var(--ink-2)); --rc-mid: var(--sf-mid, var(--ink-2)); --rc-line: var(--sf-line, var(--glass-hairline));
+  --rc-accent: var(--sf-accent, var(--accent)); --rc-track: var(--sf-track, var(--glass-hairline)); --rc-soft: var(--sf-soft, var(--glass-hairline));
+  max-width: 860px; font-size: 14px; line-height: 1.5; color: var(--rc-sub); font-variant-numeric: tabular-nums;
+}
+.rc h3 { margin: 34px 0 6px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.35; color: var(--rc-ink); }
+.rc small { font-size: 12.5px; color: var(--rc-mid); }
+.rc .rc-run { display: flex; align-items: baseline; gap: 12px; margin: 0 0 14px; }
+.rc-run b { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--rc-ink); }
+.rc .is-going { font-weight: 680; color: var(--rc-accent); }
+.rc-run .is-going::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: currentColor; animation: rc-pulse 1.8s ease-in-out infinite; }
+@keyframes rc-pulse { 50% { opacity: 0.3; } }
+
+.rc .rc-facts { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 14px 32px; margin: 0 0 20px; }
+.rc-facts > div { display: grid; align-content: start; gap: 1px; min-width: 0; }
+.rc-facts dt { font-size: 13px; color: var(--rc-mid); }
+.rc-facts dd { margin: 0; font-size: 22px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.32; color: var(--rc-ink); }
+.rc-facts .is-big dd { font-size: 30px; letter-spacing: -0.03em; line-height: 1.15; }
+.rc-facts > div:not(.is-big) dd { line-height: 34.5px; }
+
+/* two halves, each on its own scale: the wait for the start, then the making */
+.rc-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; height: 10px; }
+.rc-bar i { overflow: hidden; border-radius: 5px 0 0 5px; background: var(--rc-track); }
+.rc-bar i.is-made { border-radius: 0 5px 5px 0; }
+.rc-bar em { display: block; height: 100%; background: var(--rc-accent); transition: width 1s linear; }
+.rc-bar i:not(.is-made) em { opacity: 0.5; }
+.rc-marks { display: grid; grid-template-columns: 1fr 1fr 1fr; margin-top: 7px; font-size: 14px; font-weight: 640; color: var(--rc-ink); }
+.rc-marks span { display: grid; gap: 0; }
+.rc-marks span:nth-child(2) { text-align: center; }
+.rc-marks span:nth-child(3) { text-align: right; }
+.rc-marks small { font-weight: 500; }
+
+.rc .rc-all { width: 100%; border-collapse: collapse; }
+.rc-all th { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rc-line); font-size: 12.5px; font-weight: 560; text-align: left; color: var(--rc-mid); }
+.rc-all td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rc-line); vertical-align: top; }
+.rc-all td b { display: block; font-weight: 680; color: var(--rc-ink); }
+.rc-all .is-took { font-weight: 680; color: var(--rc-ink); white-space: nowrap; }
+.rc-all tr.is-on td { background: var(--rc-soft); }
+.rc-all tr.is-on td:first-child { box-shadow: inset 3px 0 0 var(--rc-accent); }
+.rc-all th:first-child, .rc-all td:first-child { padding-left: 12px; }
+.rc-all .rc-th { display: none; }
+.rc .rc-note { margin: 14px 0 0; max-width: 74ch; font-size: 12.5px; color: var(--rc-mid); }
+
+@media (max-width: 640px) {
+  .rc .rc-facts { grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+  .rc-facts .is-big { grid-column: 1 / -1; }
+  .rc-facts .is-big dd { font-size: 34px; }
+  .rc-all thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rc-all tr { display: grid; grid-template-columns: 1fr auto; gap: 1px 14px; padding: 10px 12px; border-bottom: 1px solid var(--rc-line); }
+  .rc-all tr.is-on { background: var(--rc-soft); box-shadow: inset 3px 0 0 var(--rc-accent); }
+  .rc-all td, .rc-all td:first-child { padding: 0; border: 0; }
+  .rc-all tr.is-on td { background: none; }
+  .rc-all tr.is-on td:first-child { box-shadow: none; }
+  .rc-all td:first-child { grid-column: 1; }
+  .rc-all .is-took { grid-column: 2; grid-row: 1; align-self: start; text-align: right; }
+  .rc-all td:nth-child(2), .rc-all td:nth-child(3) { grid-column: 1 / -1; font-size: 13px; }
+  .rc-all .rc-th { display: inline; margin-right: 4px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .rc-bar em { transition: none; } .rc-run .is-going::before { animation: none; } }

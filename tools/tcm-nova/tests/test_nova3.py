@@ -303,6 +303,19 @@ def _route(monkeypatch, main=None, env=None, europe=None, busy=(), at=(15, 40)):
     return out['main'], out['ukv_env'], out['hyper'], out['europe']
 
 
+def test_every_ask_and_every_start_is_noted_for_the_run_status():
+    """starts.json, which the site's countdown to the next run is made from (server/runClock.js)"""
+    import route_ci as R
+    old = {'asked': [f'2026-12-26T{h:02d}:00:00Z' for h in range(14)], 'hourly': [['2026-12-26T17:00:00+00:00', '2026-12-26T17:05:00Z']], 'main': 'broken'}
+    res = {'main': 'false', 'main_init': '2026-12-26T15:00:00+00:00', 'europe': 'false', 'europe_init': '', 'hourly': 'true',
+           'hourly_init': '2026-12-26T18:00:00+00:00', 'hyper': 'true', 'hyper_init': '2026-12-26T17:45:00+00:00', 'ukv_env': 'true'}
+    n = R.noted(old, res, datetime(2026, 12, 26, 18, 4, 20, tzinfo=timezone.utc))
+    assert n['asked'][-1] == '2026-12-26T18:04:20Z' and len(n['asked']) == 12
+    assert n['hourly'] == [*old['hourly'], ['2026-12-26T18:00:00+00:00', '2026-12-26T18:04:20Z']] and n['hyper'] == [['2026-12-26T17:45:00+00:00', '2026-12-26T18:04:20Z']]
+    assert n['main'] == [] and n['europe'] == [] and 'ukv_env' not in n
+    assert R.noted({}, dict.fromkeys(res, 'false'), datetime(2026, 12, 26, tzinfo=timezone.utc)) == {'asked': ['2026-12-26T00:00:00Z'], 'main': [], 'europe': [], 'hourly': [], 'hyper': []}
+
+
 def test_route_leaves_finished_work_alone(monkeypatch):
     assert _route(monkeypatch) == ('false',) * 4
 
