@@ -19,6 +19,7 @@ import { canDrawCells, drawCells, lutSize } from '@/lib/modelGL';
 import { dateTimeWords } from '@/lib/dateFmt';
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES } from '@/lib/frostKey';
+import { radarIn } from '@/lib/radarStart';
 
 export const API = '/api/modeldata';
 /* bump when frames are re-made differently (v2: coarse models smooth, not blocks; v3: the global
@@ -688,7 +689,10 @@ function decodeTable(h) {
   return t;
 }
 
-export const frameUrl = (model, runTag, v, step) => `${API}/frames/${model}/${runTag}/${v}/${step}?v=${FRAME_V}${VAR_V[v] ? `.${VAR_V[v]}` : ''}${MODEL_V[model] ? `.m${MODEL_V[model]}` : ''}`;
+export const frameUrl = (model, runTag, v, step) => {
+  const radar = radarIn(model, runTag, v);
+  return `${API}/frames/${model}/${runTag}/${v}/${step}?v=${FRAME_V}${VAR_V[v] ? `.${VAR_V[v]}` : ''}${MODEL_V[model] ? `.m${MODEL_V[model]}` : ''}${radar ? `.r${radar.stamp}` : ''}`;
+};
 
 /** Layers brought in ahead of anyone choosing them (3 Dec 2026, "each variable should be pre loaded"). Once the
     layer on screen is all in, the page asks which of the run's other layers the server has made (asking starts

@@ -12,6 +12,7 @@
    once its step is ready, which for an ensemble can take a few minutes the first time. */
 import { contours } from 'd3-contour';
 import { API, loadFrame, runTag } from '@/lib/modelViewer';
+import { noteRadar } from '@/lib/radarStart';
 import { GRIDS, projection } from '@/lib/modelGrids';
 import { SHAPES } from '@/lib/novaOutlook';
 import { coarsenMax, detectEvents, timeRing } from '@/lib/areaEvents';
@@ -28,7 +29,7 @@ let catalogAt = 0, catalogP = null;
 export function modelCatalog() {
   if (!catalogP || Date.now() - catalogAt > 5 * 60e3) {
     catalogAt = Date.now();
-    catalogP = fetch(`${API}/catalog`).then((r) => { if (!r.ok) throw new Error('Model Data is starting up; try again in a minute.'); return r.json(); })
+    catalogP = fetch(`${API}/catalog`).then((r) => { if (!r.ok) throw new Error('Model Data is starting up; try again in a minute.'); return r.json().then(noteRadar); })
       .catch((e) => { catalogP = null; throw e; });
   }
   return catalogP;

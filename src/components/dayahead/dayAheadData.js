@@ -12,6 +12,7 @@
 
    A value at a town is the value of the model cell the town is in. Nothing is blended between parts. */
 import { API, loadFrame, runTag } from '@/lib/modelViewer';
+import { noteRadar } from '@/lib/radarStart';
 import { GRIDS, projection } from '@/lib/modelGrids';
 import { ukOffset } from '@/lib/ukZone';
 
@@ -74,7 +75,7 @@ let catP = null, catAt = 0;
 export function catalog(fresh) {
   if (fresh || !catP || Date.now() - catAt > 3 * 60e3) {
     catAt = Date.now();
-    catP = fetch(`${API}/catalog`).then((r) => { if (!r.ok) throw new Error('The model list is being built; try again in a minute.'); return r.json(); })
+    catP = fetch(`${API}/catalog`).then((r) => { if (!r.ok) throw new Error('The model list is being built; try again in a minute.'); return r.json().then(noteRadar); })
       .catch((e) => { catP = null; throw e; });
   }
   return catP;

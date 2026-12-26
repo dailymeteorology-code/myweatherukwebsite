@@ -311,6 +311,23 @@ def test_who_takes_part_is_fixed_when_a_run_is_first_listed(at):
     assert later['25 03'] == first and later['25 06']['members']['ifs'][8:13] == '25T00'
 
 
+def test_a_run_is_listed_with_the_weather_radars_newest_image(at, monkeypatch):
+    """What is made of it: mdata/ahead.py and test_ahead.py."""
+    from mdata import ahead
+    now, kept, told, left = datetime(2026, 12, 25, 13, 30, tzinfo=UTC), [], {}, []
+    monkeypatch.setattr(ahead, 'keep', lambda run, t: kept.append(run) or t - timedelta(minutes=15))
+    monkeypatch.setattr(ahead, 'tell', lambda run, radar: told.update({run: {'at': radar.isoformat(), 'to': 9}}))
+    monkeypatch.setattr(ahead, 'story', told.get)
+    monkeypatch.setattr(ahead, 'prune', left.append)
+    r = at(now)
+    assert [f'{k:%d %H}' for k in kept] == ['25 06', '25 09']           # not the older ones it lists for the first time
+    assert r['25 09']['radar'] == {'at': '2026-12-25T13:15:00+00:00', 'to': 9} and 'radar' not in r['25 03']
+    assert '20261225T0900Z' in left[-1] and len(left[-1]) == len(r)
+    assert at(now + timedelta(minutes=3)) == r and len(kept) == 2       # once: later images are ahead.again's
+    monkeypatch.setattr(ahead, 'keep', lambda run, t: 1 / 0)
+    assert 'radar' not in at(now + timedelta(hours=3))['25 12']         # a run is listed with it or without
+
+
 def test_between_two_maps_of_a_member():
     one = lambda mid, lead: float(Steps()._rate(mid, T0, lead)[0, 0])                                        # noqa: E731
     assert [one('ukv', h) for h in (3, 4, 5, 6)] == [3, 3, 6, 6]        # the nearer one: never two bands of rain at once

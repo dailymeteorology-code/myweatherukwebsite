@@ -14,73 +14,67 @@ radar or the forecast had so much, both had it on
                  the mean of the two maps    .663    .592   .545   .480   .336    1.083
 The later map alone is a tenth worse in an hour, and the UKV's own amounts have .582, .477, .416, .290 and .035 where the carried
 ones had .608, .517, .475, .387 and .131.
+
+Since then the motion is mdata/motion.py's, and the rain is looked at twelve times an hour (LOOKS) where it was four: a fast
+shower left a row of dots. On the radar alone, its images an hour apart against its own scans between them, 20 other days of
+2026: .790, .715, .665, .577 and .460 with an error of 0.085 mm, where four looks had .766, .688, .637, .546, .431 and 0.094,
+and the mean of the two maps .733, .626, .556, .473, .381 and 0.116.
 """
 from __future__ import annotations
 
 import numpy as np
 
-WINDOW, APART = 256, 64        # cells: the squares the motion is looked for in, and from one's middle to the next's
-MOST = 75                      # and how far it can have moved, on the map as it is coarsened for the time between (`motion`)
-FEW = 0.01                     # a square with rain on less of it than this says nothing
+from .common import njit
+
 DRY = 0.05                     # mm: under this nothing fell
+LOOKS = 12                     # an hour: the rain moves 2 to 4 cells from one to the next, so that no shower leaves a row of dots
 
-
-def _coarse(a, k):
-    if k == 1:
-        return a
-    ny, nx = a.shape[0] // k, a.shape[1] // k
-    return a[:ny * k, :nx * k].reshape(ny, k, nx, k).mean((1, 3))
+if njit:
+    @njit(cache=True, nogil=True)
+    def _between_kernel(a, b, down, across, looks):
+        """(between) a and b the two maps, dry where there is none; how far the rain moved between them, in cells."""
+        ny, nx = a.shape
+        out = np.empty((ny, nx), np.float32)
+        for y in range(ny):
+            for x in range(nx):
+                got = 0.0
+                for i in range(looks):
+                    f = (i + 0.5) / looks
+                    for side in range(2):                  # the first map carried on, the second carried back
+                        far, go = (f, 1 - f) if side else (1 - f, -f)
+                        yy, xx = y + go * down[y, x], x + go * across[y, x]
+                        if yy < 0 or xx < 0 or yy > ny - 1 or xx > nx - 1:
+                            continue
+                        j, k = int(yy), int(xx)
+                        fy, fx = yy - j, xx - k
+                        j1, k1 = min(j + 1, ny - 1), min(k + 1, nx - 1)
+                        r = b if side else a
+                        got += far * ((1 - fy) * ((1 - fx) * r[j, k] + fx * r[j, k1]) + fy * ((1 - fx) * r[j1, k] + fx * r[j1, k1]))
+                out[y, x] = got / looks
+        return out
 
 
 def motion(A, B, hours=1):
-    """(2, rows, columns): how many cells down and across the rain of map A had moved by map B, `hours` later. From the shift at
-    which the two are most alike in squares of WINDOW cells, the clearer ones counting more, drawn smoothly between them.
-    Maps further apart are looked at more coarsely, so that rain can have moved in proportion. (The squares fade out at their
-    edges, which alone makes less movement look likelier: left in, that came out a tenth short.)"""
-    from scipy import ndimage
-    ny, nx = A.shape
-    k = 1 if hours <= 1.5 else 2 if hours <= 3.5 else 4
-    a, b = (ndimage.gaussian_filter(_coarse(np.sqrt(np.nan_to_num(x)).astype(np.float32), k), 2) for x in (A, B))
-    n, m = WINDOW, WINDOW // 2
-    ys, xs = np.arange(0, a.shape[0] + APART, APART), np.arange(0, a.shape[1] + APART, APART)
-    pa, pb = np.pad(a, n), np.pad(b, n)
-    taper = (np.hanning(n)[:, None] * np.hanning(n)[None]).astype(np.float32)
-    near = np.roll(np.fft.irfft2(np.abs(np.fft.rfft2(taper)) ** 2, (n, n)), (m, m), (0, 1))[m - MOST:m + MOST + 1, m - MOST:m + MOST + 1]
-    near /= near.max()                                                                  # how much of two such squares is alike by their edges, by the shift
-    down, across, sure = (np.zeros((ys.size, xs.size)) for _ in range(3))
-    for i, y in enumerate(ys):
-        for j, x in enumerate(xs):
-            u, v = (p[y + n - m:y + n + m, x + n - m:x + n + m] for p in (pa, pb))
-            if u.shape != (n, n) or v.shape != (n, n) or (u > 0).mean() < FEW or (v > 0).mean() < FEW:
-                continue
-            u, v = (u - u.mean()) * taper, (v - v.mean()) * taper
-            c = np.fft.irfft2(np.conj(np.fft.rfft2(u)) * np.fft.rfft2(v), (n, n))
-            c = np.roll(c, (m, m), (0, 1))[m - MOST:m + MOST + 1, m - MOST:m + MOST + 1] / near
-            p, q = np.unravel_index(np.argmax(c), c.shape)
-            alike = float(c[p, q]) / (float(np.sqrt((u * u).sum() * (v * v).sum())) + 1e-9)
-            down[i, j], across[i, j], sure[i, j] = p - MOST, q - MOST, max(alike, 0.0) ** 2 + 1e-4
-    out = np.zeros((2, ny, nx), np.float32)
-    if not sure.any():
-        return out
-    at = np.meshgrid(np.arange(ny) / (k * APART), np.arange(nx) / (k * APART), indexing='ij')
-    w = ndimage.gaussian_filter(sure, 1.0, mode='constant') + 0.002
-    for c, z in enumerate((down, across)):
-        usual = float(np.median(z[sure > 0]))
-        g = (ndimage.gaussian_filter(z * sure, 1.0, mode='constant') + 0.002 * usual) / w
-        out[c] = k * ndimage.map_coordinates(g, at, order=1, mode='nearest')
-    return out
+    """(2, rows, columns): how many cells down and across the rain of map A had moved by map B, `hours` later (mdata/motion.py;
+    not at all where there is too little of it to tell)."""
+    from . import motion as way
+    moves = way.motion([A, B], [0.0, float(hours)])
+    return np.zeros((2,) + A.shape, np.float32) if moves is None else way.field(moves, A.shape, hours / 2) * np.float32(hours)
 
 
 def between(A, B, hours=1, moved=None):
-    """The mean rate (mm/h) over the time from map A to map B at each cell, the rain carried from one to the other; NaN where B
-    has none. (Four looks an hour: the rain moves 5 to 10 cells from one to the next.)"""
-    from scipy import ndimage
+    """The mean rate (mm/h) over the time from map A to map B at each cell, the rain carried from one to the other, LOOKS looks an
+    hour; NaN where B has none."""
     d = motion(A, B, hours) if moved is None else moved
     a, b = (np.nan_to_num(x).astype(np.float32) for x in (A, B))
     if not a.any() and not b.any():
         return np.where(np.isfinite(B), 0, np.nan).astype(np.float32)
+    looks = max(LOOKS // 2, int(round(LOOKS * hours)))
+    if njit:
+        s = _between_kernel(a, b, d[0].astype(np.float32), d[1].astype(np.float32), looks)
+        return np.where(np.isfinite(B), s, np.nan).astype(np.float32)
+    from scipy import ndimage                              # no numba: the same, slower
     yy, xx = np.meshgrid(np.arange(A.shape[0], dtype=np.float32), np.arange(A.shape[1], dtype=np.float32), indexing='ij')
-    looks = max(4, int(round(4 * hours)))
     s = np.zeros(A.shape, np.float32)
     for i in range(looks):
         f = (i + 0.5) / looks

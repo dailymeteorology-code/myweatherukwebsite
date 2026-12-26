@@ -517,6 +517,55 @@ export const madeOtherwise = (cat, model, st) => {
 };
 const outdated = (model, st) => madeOtherwise(catalogNow(), model, st);
 
+/* MWUK's rain begins from the radar (26 Dec 2026, mdata/ahead.py): the newest image, moved along with the rain and joined to the nine models.
+   As newer images come in, a run's frames that have the radar in them are made again, and radar_start.json, written last, says which:
+     { consensus: { 20261226T1200Z: { at: the image's time, to: the last step with it, vars: [the layers made again] } }, consensus_eu: { … } }
+   A browser keeps a frame for good, so the catalogue carries this per run and the page puts the image's time into those frames' addresses. */
+const RADAR_START = path.join(DATA, 'radar_start.json');
+let radarStart = { raw: '', of: {} };
+/** Read again; the frames of what changed are forgotten from memory first. True when something did. */
+async function readRadarStart() {
+  let raw, of;
+  try { raw = await fs.promises.readFile(RADAR_START, 'utf8'); of = JSON.parse(raw) || {}; } catch { return false; }        // none yet, or half a file: as it was
+  if (raw === radarStart.raw) return false;
+  for (const [model, runs] of Object.entries(of)) {
+    for (const [tag, r] of Object.entries(runs || {})) {
+      if (RUN_RE.test(tag) && r?.at !== radarStart.of[model]?.[tag]?.at) for (const v of r?.vars || []) if (VAR_RE.test(v)) hotForget(frameDir(model, tag, v));
+    }
+  }
+  radarStart = { raw, of };
+  return true;
+}
+/** The catalogue with each run's radar start: `radar: { at, to, vars }`. */
+export const withRadarStart = (models, of) => (models || []).map((m) => (!of?.[m.id] ? m
+  : { ...m, runs: (m.runs || []).map((r) => { const s = of[m.id][runTag(r.run)]; return s ? { ...r, radar: { at: s.at, to: s.to, vars: s.vars || [] } } : r; }) }));
+/* Every ten minutes: exit 0 at once when there is no newer image. One at a time and never beside the catalogue, which reads and
+   writes the same runs; one that is due while the catalogue is being made starts when that is done. */
+let aheadBusy = false, aheadDue = false;
+function refreshAhead() {
+  if (aheadBusy) return;
+  if (catalogBusy) { aheadDue = true; return; }
+  aheadDue = false;
+  aheadBusy = true;
+  let done = false;
+  const child = python(['mdata.ahead'], async (code, err) => {
+    if (done) return;
+    done = true;
+    clearTimeout(limit);
+    aheadBusy = false;
+    if (code) console.warn(`[modeldata] the radar in MWUK's first hours failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
+    if (await readRadarStart()) await refreshPoint(catalogNow());
+  }, { MDATA_LANE: 'background' });
+  const limit = setTimeout(() => {
+    if (done) return;
+    done = true;
+    aheadBusy = false;
+    console.warn("[modeldata] the radar in MWUK's first hours ran past 8 min: stopped");
+    try { child.kill(); } catch { /* gone */ }
+  }, 8 * 60 * 1000);
+  limit.unref();
+}
+
 /* the run the page opens on: the newest run that reaches most of the way (UKV runs every
    hour, but only some go beyond T+12) */
 export function defaultRun(m) {
@@ -674,7 +723,7 @@ function prewalkMF(cat) {
 }
 
 function refreshCatalog() {
-  if (catalogBusy) return;
+  if (catalogBusy || aheadBusy) return;                              // the radar's turn takes a minute or so: the next one, then
   catalogBusy = true;
   /* a catalogue that hangs (it wrote catalog.json at 18:25 on 30 Nov 2026 and then sat for days, waiting on
      the network or the failing D: drive) held catalogBusy, so no new run was ever cubed for the Location
@@ -717,10 +766,12 @@ function refreshCatalog() {
       for (const [mid, tag, v] of warm) await ensureJobAsync(mid, tag, v, true);
       await pickShown(cat).catch((e) => console.warn(`[modeldata] the run on show: ${e.message}`));
       prewalkMF(cat);
+      await readRadarStart();                                            // a run made just now may have begun from the radar itself
       await refreshPoint(cat);
     } catch (e) {
       console.warn(`[modeldata] after the catalogue: ${e.message}`);
     }
+    if (aheadDue) refreshAhead();
   });
   const limit = setTimeout(() => {
     if (done) return;
@@ -855,8 +906,18 @@ async function refreshPoint(cat) {
       const made = cat?.models?.find((x) => x.id === model)?.made;                            // (nor has the way its rain is made changed)
       const way = model === 'consensus' ? made && 1000 * (made.precip_rate || 0) + (made.precip_total || 0) : made?.precip_rate;
       if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v]) && (way == null || have.made === way)) {
-        if (model === 'consensus') break;
-        continue;
+        if (model !== 'consensus') continue;
+        /* up to date, but the radar in its first hours is older than the maps': those hours once more, beside the cube */
+        const at = radarStart.of.consensus?.[tag]?.at;
+        if (at && !pointBusy && Date.parse(at) > Date.parse((await readJsonAsync(path.join(POINT2_DIR, model, tag, 'radar.json')))?.at || have.radar?.at || 0)) {
+          pointBusy = true;
+          python(['mdata.point', 'radar', runIso(tag)], (code, err) => {
+            pointBusy = false;
+            if (code) console.warn(`[modeldata] the radar in the point cube of ${tag} failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
+          }, { MDATA_GRID: 'uk', MDATA_LANE: 'background' });
+          return;
+        }
+        break;
       }
       /* the Mix's step amounts are made from its UKV run's own (the same run, the same tag): those too */
       const need = [...POINT2_VARS[model].map((v) => [model, v]), ...(model === 'mix' ? [['ukv', 'precip_step'], ['ukv', 'snow_step']] : []),
@@ -897,6 +958,8 @@ export function mountModelData(app) {
   if (process.env.MODELDATA_TEST !== '1') {
     refreshCatalog();
     setInterval(refreshCatalog, 3 * 60 * 1000).unref();      // new runs and new steps within ~3 min of reaching AWS
+    readRadarStart();
+    setInterval(refreshAhead, 10 * 60 * 1000).unref();       // MWUK's first hours from the newest radar image
     refreshLive('fast');
     setInterval(() => refreshLive('fast'), 60 * 1000).unref();       // radar, lightning, right now: within a minute of reaching AWS
     refreshLive('sat');
@@ -994,10 +1057,10 @@ export function mountModelData(app) {
   app.get('/api/modeldata/catalog', (req, res) => {
     const cat = catalogNow();
     if (!cat) return res.status(503).json({ error: 'catalogue is being built, try again in a minute' });
-    const show = [...shown].join('|');                     // the run each much-used model opens on (pickShown)
+    const show = `${[...shown].join('|')}|${radarStart.raw}`;                     // the run each much-used model opens on (pickShown), and the radar in MWUK's first hours
     if (catWire.cat !== cat || catWire.show !== show) {
       const held = (m) => shown.has(m.id) && m.runs?.some((r) => r.run === shown.get(m.id));
-      const raw = Buffer.from(JSON.stringify(shown.size ? { ...cat, models: (cat.models || []).map((m) => (held(m) ? { ...m, show: shown.get(m.id) } : m)) } : cat));
+      const raw = Buffer.from(JSON.stringify({ ...cat, models: withRadarStart(cat.models, radarStart.of).map((m) => (held(m) ? { ...m, show: shown.get(m.id) } : m)) }));
       catWire = { cat, show, raw, gz: zlib.gzipSync(raw, { level: 6 }), tag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` };
     }
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: catWire.tag, Vary: 'Accept-Encoding' });

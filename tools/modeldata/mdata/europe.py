@@ -11,7 +11,8 @@ different data for the UK"), so each is its UK model's own forecast there and ca
   median) and no edge shows. Its rain is made as MWUK's is (mdata/rain.py), each model's rates read as the
   radar's by tables for 10 km squares (AS_OFTEN), within windows of about 1000 km. MWUK's own rain, and its own
   temperature, dew point, wind, gusts, pressure and wind chill (mdata/weights.py: how much each model counts there was
-  measured at the UK's and Ireland's weather stations only), are laid in over the UK's map, with a soft edge.
+  measured at the UK's and Ireland's weather stations only), are laid in over the UK's map, with a soft edge. What the
+  weather radar changes in MWUK's running total (mdata/ahead.py) this one's takes on as well.
 
   MWUK SHORT Europe (`mix_eu`): over the UK's map MWUK SHORT itself, every layer of it; around it the mean of the
   three models that forecast Europe hour by hour in detail: ICON-EU 6.5 km, ARPEGE 0.1 degree and the Met Office
@@ -357,6 +358,12 @@ class ConsensusEurope(Wide):
             return self._read(d / f'{h}.bin')
         return self._uk.field(run, h, var, None)
 
+    def uk_rate(self, run, h):
+        return self._uk_own(run, h, 'precip_rate')
+
+    def _of_uk(self, a):
+        return np.nan_to_num(on_wide(a))
+
     def _middle(self, who, fields):
         return middle(fields, who, C.MIN_NOW)
 
@@ -404,16 +411,7 @@ class ConsensusEurope(Wide):
                 part = np.clip(np.minimum(top, 0.55 * top[-1]) - np.maximum(top - V, 0.45 * top[-1]), 0, None)
                 share = np.where(top[-1] > LEAST, (part * S).sum(0) / np.maximum(0.1 * top[-1], 1e-9), np.nan)
                 c = np.select([(n_ice >= 1.5) & (2 * n_ice >= n_wet), share >= SNOW_SHARE - 1e-6, share >= SLEET_SHARE - 1e-6], [3, 5, 7], 1)
-                gap = n_wet < 0.05
-                if gap.any() and not gap.all():                  # wet here in none of them: the nearest kind
-                    from scipy import ndimage
-                    lone = np.ones(rate.shape, bool)
-                    lone.flat[idx[~gap]] = False
-                    kinds = np.ones(rate.shape, np.int32)
-                    kinds.flat[idx] = c
-                    jj, ii = ndimage.distance_transform_edt(lone, return_distances=False, return_indices=True)
-                    c[gap] = kinds[jj.flat[idx[gap]], ii.flat[idx[gap]]]
-                code.flat[idx] = c
+                code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet < 0.05)      # (wet here in none of them)
         return typed_rate(rate, code)
 
     def field(self, run, h, var, prev_h, prev_raw=None):

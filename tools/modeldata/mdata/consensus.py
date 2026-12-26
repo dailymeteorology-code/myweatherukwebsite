@@ -42,7 +42,8 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
     the 850 hPa height, the 1000-500 hPa thickness, wind at 925, 850, 700, 500, 300 and 250 hPa, vertical
     motion at 700 hPa, vorticity at 500 hPa, low, medium and high cloud, visibility, sunshine (downward
     solar radiation), CAPE and precipitable water: the median of the members that give it (MEDIAN);
-  * precip_rate: the members' rain measured against the weather radar (the module's Rain);
+  * precip_rate: the members' rain measured against the weather radar (the module's Rain), in the hours about its listing
+    together with the radar's own (the module's Radar);
   * precip_total, snow_total: the median of each member's total since this run's own time (TOTALS:
     a member's run can start up to 12 hours earlier), going on from where it was when one of them ends (the
     module's Totals); snow_acc is snow_total in cm at 10:1;
@@ -79,6 +80,12 @@ A map for every hour does far more. On 35 of those start times, 4 to 23 hours ah
 three-hourly steps have 4.6 % more hits at 0.1 mm/h and 7.4 % at 1 mm/h than the nearest of those steps gave them
 (7.2 and 9.5 % four to eight hours ahead).
 
+Radar (26 Dec 2026). The hours about the time a run is listed are made of the members' rain and the weather radar's newest
+image, carried on along its motion (mdata/ahead.py: how, and what it gives): of the cells where either had 1 mm/h or more both
+had it on 56 in 100 where it was 30 a quarter of an hour after the image, 35 where it was 28 an hour and a quarter after it.
+precip_rate, ptype and precip_total have it, and what is made from them; `rain_agree` and the snow are the members' own
+(a radar sees falling snow badly). `python -m mdata.ahead` makes those hours again from newer images.
+
 Totals (26 Dec 2026). A member that ends, or whose longer run takes over, had another total than the rest, and the median
 jumped as it went: on that morning's 06Z run it fell by up to 10 mm as the UKV's short run ended (T+57) and by up to 26 mm
 at T+120, and as GDPS ended (T+240) by more than 1 mm on 29 % of the map, so that "rain in the last 6 hours" had holes and
@@ -103,7 +110,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import rain as R, weights as W
+from . import ahead, rain as R, weights as W
 from .common import DATA, GRID, GRIDS, ROOT, frames_root, grid_of, lonlat, read_frame, smooth_sample, static_root, write_json
 
 try:
@@ -153,6 +160,7 @@ SHARE = {
 MIN_MEMBERS = 4                # a step is listed while at least this many members reach it
 MIN_NOW = 3                    # and made while at least this many have a frame there
 MIN_TYPED = 2                  # ptype: its rate from those, its kind while two give one (few do past T+144)
+LONE_KM, DAMP = 30.0, 1.5      # and where none within so many km has any: by the air (_lone), damp by so many degrees where only its temperature is known
 STATE = DATA / 'consensus.json'
 # To T+360 (16 Nov 2026): GFS, IFS, AIFS and AIGFS reach it. Every hour of the first two days since 26 Dec 2026
 LEADS = list(range(0, 49)) + list(range(51, 121, 3)) + list(range(126, 361, 6))
@@ -286,6 +294,13 @@ def catalog_entry(models, save=True):
                           'msteps': {m: st for m, (_, st) in chosen.items()},
                           'tails': {m: t.isoformat() for m, (t, _) in tails.items()},
                           'tsteps': {m: st for m, (_, st) in tails.items()}, 'tfrom': -1, 'listed': now.isoformat()}
+            if save and now - R <= timedelta(hours=9):     # what the weather radar shows by now (mdata/ahead.py)
+                try:
+                    radar = ahead.keep(R, now)
+                    if radar:
+                        ahead.tell(R, radar)
+                except Exception as e:                     # noqa: BLE001: a run is listed with it or without
+                    print(f'the radar for MWUK {R:%d %HZ}:', e)
         s = state[key]
         main = {m: (_utc(t), s['msteps'][m]) for m, t in s['members'].items()}
         if 'tails' not in s:
@@ -300,8 +315,13 @@ def catalog_entry(models, save=True):
         if steps:
             runs.insert(0, {'run': key, 'steps': steps, 'complete': True, 'members': s['members'],
                             'tails': s['tails'], 'tfrom': s['tfrom']})
+            radar = ahead.story(R)                         # the radar's newest image in it, and the last hour made with one
+            if radar:
+                runs[0]['radar'] = radar
     if save:
-        write_json(STATE, {k: v for k, v in state.items() if now - _utc(k) <= timedelta(hours=48)})
+        state = {k: v for k, v in state.items() if now - _utc(k) <= timedelta(hours=48)}
+        write_json(STATE, state)
+        ahead.prune({ahead.tag(_utc(k)) for k in state})
     if not runs:
         return None
     return {'id': 'consensus', 'label': 'MWUK', 'res_km': 2.0, 'grid': grid_of('consensus'), 'source': SOURCE_CONS,
@@ -357,6 +377,7 @@ class ConsensusModel:
         self._frac = None
         self._flock = threading.Lock()
         self._ends, self._starts, self._joins, self._jlock = {}, {}, {}, threading.Lock()              # (the running totals: _total)
+        self._grown, self._more, self._mlock = {}, None, threading.Lock()                              # (and the radar's part in them)
 
     def runs(self, n=None):
         return []                                      # listed by catalog_entry, from the members' entries
@@ -437,11 +458,11 @@ class ConsensusModel:
         """Start making the members' layers this needs that are not made yet, each from the step on screen.
         Returns at once: each Consensus step waits only for its own member frames (_member)."""
         from .job import main as make_frames
-        if var == 'ptype':                                 # its rate is the precip_rate layer's: those members too
+        if var == 'ptype' or (var == 'precip_total' and ahead.kept(run)):      # made from the precip_rate layer too: those members as well
             self.prepare(run, 'precip_rate', first)
         if var in TOTALS:                                  # what an earlier try found missing may be there now
-            with self._jlock:
-                self._ends, self._starts, self._joins = {}, {}, {}
+            with self._mlock, self._jlock:
+                self._ends, self._starts, self._joins, self._grown, self._more = {}, {}, {}, {}, None
         e = self.entry(run)
         tails = {m: _utc(t) for m, t in (e.get('tails') or {}).items()}
         jobs = []
@@ -588,6 +609,16 @@ class ConsensusModel:
             raise KeyError(f'{self.label}: {len(got)} members at T+{h}')
         return got
 
+    def uk_rate(self, run, h):
+        """MWUK's rain at T+h on the UK's map: its frame when made (the same numbers), else worked out."""
+        own = frames_root('uk') / 'consensus' / f'{run:%Y%m%dT%H%MZ}' / 'precip_rate' / f'{h}.bin'
+        if own.exists():
+            try:
+                return self._read(own)
+            except Exception:
+                pass
+        return self.field(run, h, 'precip_rate', None)
+
     def _member(self, mid, mrun, var, lead):
         """A member's field at a lead (hours) on this grid: between its two nearest steps where it has
         none there (a direction: the nearer one), and a wide-grid model's drawn up onto the 2 km grid."""
@@ -672,8 +703,51 @@ class ConsensusModel:
         return _median(np.stack(fields))
 
     def _total(self, run, h, var):
-        """The running total at T+h: the middle of those who say what falls up to it, and what the total was ahead of them
-        each time that one before them ended."""
+        """The running total at T+h: the members' own, and what the weather radar changes in it (the module's Radar)."""
+        out = self._members_total(run, h, var)
+        return np.maximum(out + self._radar_in(run, h), 0).astype(np.float32) if var == 'precip_total' and h else out
+
+    def _radar_in(self, run, h):
+        """How many mm more or less there are by T+h with the radar: the same from the last hour that it is carried into on."""
+        with self._mlock:                                  # (worked out by the first step that needs it)
+            got = ahead.fell(run, lambda k: self.uk_rate(run, k))
+            if got is None:
+                return 0.0
+            at, parts = got
+            if self._more is None or self._more[:2] != (run, at):
+                self._more = run, at, [k for k, *_ in parts], self.radars(run, parts)
+            _, _, hours, mm = self._more
+        n = sum(k <= h for k in hours)
+        return mm[n - 1] if n else 0.0
+
+    def radars(self, run, parts):
+        """What the radar has changed in the running total by the end of each of the hours it is carried into (`parts`:
+        ahead.fell), in mm: there it grows by what falls between two maps of MWUK's rain instead of by the members' middle."""
+        if self._grown.get('run') != run:
+            self._grown = {'run': run}
+        out, d, last = [], 0, None
+        for h, s, mm in parts:
+            if h not in self._grown:                       # the members' own in that hour
+                last = self._members_total(run, h - 1, 'precip_total') if last is None or last[0] != h - 1 else last[1]
+                now = self._members_total(run, h, 'precip_total')
+                self._grown[h], last = np.maximum(now - last, 0).astype(np.float16), (h, now)
+            d = d + np.nan_to_num(self._of_uk(s) * (self._of_uk(mm) - self._grown[h]))
+            out.append(d.astype(np.float16))
+        return out
+
+    def _of_uk(self, a):
+        """A field on the UK's 2 km grid, on this model's own."""
+        return np.asarray(a, np.float32)
+
+    def _members_total(self, run, h, var):
+        """The members' running total at T+h (that of a run with the radar in it kept: ahead.own_total)."""
+        if var == 'precip_total' and h:
+            return ahead.own_total(run, self.grid, self.made.get(var, 0), h, lambda: self._sum(run, h, var))
+        return self._sum(run, h, var)
+
+    def _sum(self, run, h, var):
+        """The members' running total at T+h: the middle of those who say what falls up to it, and what the total was ahead of
+        them each time that one before them ended."""
         st = self.steps(run)
         i = st.index(h)
         if h == 0:
@@ -736,17 +810,10 @@ class ConsensusModel:
         with something falling there: ice (freezing rain, ice pellets, hail) where at least two, and half
         or more of them, give ice; otherwise the middle of how frozen theirs is, snow from 0.7 and sleet
         from 0.3 as in every model's own (derived.SNOW_SHARE, SLEET_SHARE). A wet cell none of them has
-        wet (at the edges, where their rates and types round differently) takes the nearest kind."""
+        wet (at the edges, where their rates and types round differently, or where the radar alone has rain) takes
+        the nearest kind, or what the air makes of it (_lone)."""
         from .derived import RT_LO, SLEET_SHARE, SNOW_SHARE, typed_rate
-        own = frames_root(self.grid) / self.id / f'{run:%Y%m%dT%H%MZ}' / 'precip_rate' / f'{h}.bin'
-        rate = None
-        if own.exists():                                   # its precip_rate frame when made: the same numbers
-            try:
-                rate = self._read(own)
-            except Exception:
-                rate = None
-        if rate is None:
-            rate = self.field(run, h, 'precip_rate', prev_h)
+        rate = self.uk_rate(run, h)
         idx = np.flatnonzero(np.nan_to_num(rate) >= RT_LO)
         code = np.ones(rate.shape, np.int32)
         if idx.size:
@@ -764,17 +831,45 @@ class ConsensusModel:
                 b = np.take_along_axis(S, np.minimum(n // 2, len(S) - 1)[None], 0)[0]
                 share = np.where(n > 0, (a + b) / 2, np.nan)    # their median
                 c = np.select([(n_ice >= 2) & (2 * n_ice >= n_wet), share >= SNOW_SHARE, share >= SLEET_SHARE], [3, 5, 7], 1)
-                gap = n_wet == 0
-                if gap.any() and not gap.all():
-                    from scipy import ndimage
-                    lone = np.ones(rate.shape, bool)
-                    lone.flat[idx[~gap]] = False
-                    kinds = np.ones(rate.shape, np.int32)
-                    kinds.flat[idx] = c
-                    jj, ii = ndimage.distance_transform_edt(lone, return_distances=False, return_indices=True)
-                    c[gap] = kinds[jj.flat[idx[gap]], ii.flat[idx[gap]]]
-                code.flat[idx] = c
+                code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet == 0)
         return typed_rate(rate, code)
+
+    def _lone(self, run, h, shape, idx, c, gap):
+        """The kinds `c` of the wet cells `idx`, those that none of the members has wet (`gap`) among them: the nearest one's,
+        and in the radar's hours, further than LONE_KM from any, by the air's own wet bulb (derived.radar_phase)."""
+        radar = ahead.tells(run, h)
+        if not gap.any() or (gap.all() and not radar):
+            return c
+        from scipy import ndimage
+        far, c = np.ones(gap.sum(), bool), c.copy()
+        if not gap.all():
+            lone = np.ones(shape, bool)
+            lone.flat[idx[~gap]] = False
+            kinds = np.ones(shape, np.int32)
+            kinds.flat[idx] = c
+            away, (jj, ii) = ndimage.distance_transform_edt(lone, return_indices=True)
+            c[gap] = kinds[jj.flat[idx[gap]], ii.flat[idx[gap]]]
+            far = away.flat[idx[gap]] * GRIDS[self.grid]['dx'] / 1000.0 > LONE_KM
+        wet_bulb = self._wet_bulb(run, h) if radar and far.any() else None
+        if wet_bulb is not None:
+            from .derived import SLEET_SHARE, SNOW_SHARE
+            tw = wet_bulb.flat[idx[gap][far]]
+            share = np.clip((1.6 - tw) / 1.6, 0, 1)
+            c[np.flatnonzero(gap)[far]] = np.where(np.isfinite(tw), np.select([share >= SNOW_SHARE, share >= SLEET_SHARE], [5, 7], 1), c[np.flatnonzero(gap)[far]])
+        return c
+
+    def _wet_bulb(self, run, h):
+        """The wet bulb at T+h by its own temperature and dew point (their frames when made, else worked out), or None."""
+        from .derived import wet_bulb
+
+        def own(var):
+            p = frames_root(self.grid) / self.id / f'{run:%Y%m%dT%H%MZ}' / var / f'{h}.bin'
+            try:
+                return self._read(p) if p.exists() else self.field(run, h, var, None)
+            except Exception:
+                return None
+        t, td = own('t2'), own('td2')
+        return None if t is None else wet_bulb(t, t - DAMP if td is None else td)
 
     def field(self, run, h, var, prev_h, prev_raw=None):
         if var in W.OWN:                                   # its temperature, wind... (mdata/weights.py)
@@ -788,7 +883,8 @@ class ConsensusModel:
             with _COMBINE:
                 if var == 'precip_rate':
                     s = [share(m, h) for m in mids]
-                    return R.pooled(got, s, R.where(got, s))
+                    at = R.where(got, s)
+                    return ahead.joined(run, h, R.pooled(got, s, at), at)      # with the radar's, in the hours about its listing
                 n = np.sum([np.isfinite(a) for a in got], 0)
                 with np.errstate(all='ignore'):
                     out = 100.0 * np.sum([a >= RAIN for a in got], 0) / np.maximum(n, 1)

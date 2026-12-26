@@ -202,10 +202,10 @@ def test_a_run_waits_for_its_third_model(tmp_path, monkeypatch):
 
 def test_mwuk_europes_runs_are_mwuks():
     uk = {'id': 'consensus', 'runs': [{'run': T0.isoformat(), 'steps': [0, 3, 6], 'complete': True, 'tfrom': 3, 'tails': {'ukv': 'x', 'icon': 'y'},
-                                       'members': {'ukv': 'a', 'icon': 'b', 'ifs': 'c'}}]}
+                                       'members': {'ukv': 'a', 'icon': 'b', 'ifs': 'c'}, 'radar': {'at': 'z', 'to': 9}}]}
     e = E.consensus_entry(uk)
     r = e['runs'][0]
-    assert e['id'] == 'consensus_eu' and e['grid'] == 'eu' and r['steps'] == [0, 3, 6] and r['tfrom'] == 3
+    assert e['id'] == 'consensus_eu' and e['grid'] == 'eu' and r['steps'] == [0, 3, 6] and r['tfrom'] == 3 and r['radar']['to'] == 9
     assert r['members'] == {'ukv': 'a', 'icon_europe': 'b', 'ifs': 'c'} and r['tails'] == {'ukv': 'x', 'icon_europe': 'y'}
     assert E.consensus_entry(None) is None
 

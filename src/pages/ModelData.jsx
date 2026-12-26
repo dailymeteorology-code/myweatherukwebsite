@@ -59,6 +59,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { novaRecentRuns, novaRun, runName, riskAreas, NOVA_LEVELS, OUTLOOK_KEY, londonDay } from '@/lib/novaOutlook';
 import LiveOutage from '@/components/LiveOutage';
 import { layerHealth } from '@/lib/liveHealth';
+import { noteRadar, radarIn, radarSteps } from '@/lib/radarStart';
 import { modelNeedsAccount } from '@/lib/accountAccess';
 import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
 import { listStudioGraphics } from '@/components/studio/studioSaves';
@@ -327,6 +328,30 @@ const EMPTY = {};
 const MAX_EXTRA = 3;                                        // layers laid over or under the main one
 const NO_COLOURS = new Set(['wdir10', 'mwd']);              // directions have no colours to lay over anything
 
+/* MWUK's rain begins from the radar and is made again as newer images come in (lib/radarStart). A layer that is open then has its
+   changed hours fetched quietly, two at a time, and put on the map all at once: a running total is never half of one image and half of another.
+   A phone does it for the hours of rain only; a sum's hundred steps wait there until the layer is next opened. */
+function useNewerRadar(key, steps, setFrames) {
+  const [m, rt, v] = key ? key.split('/') : [];
+  const radar = key ? radarIn(m, rt, v) : null;
+  const had = useRef('');
+  const stepsNow = useRef(steps);
+  stepsNow.current = steps;
+  useEffect(() => {
+    const was = had.current;
+    had.current = key ? `${key}|${radar?.stamp || ''}` : '';
+    if (!key || !radar || !was.startsWith(`${key}|`) || was === had.current) return undefined;       // only just opened: its frames come with the image they have
+    const todo = radarSteps(radar, v, stepsNow.current || []);
+    if (!todo.length || (todo.length > 30 && (window.innerWidth < 768 || navigator.connection?.saveData))) return undefined;
+    const ac = new AbortController(), fresh = {};
+    let i = 0;
+    const lane = async () => { while (i < todo.length) { const s = todo[i++]; fresh[s] = await loadFrame(m, rt, v, s, ac.signal); } };
+    Promise.all([lane(), lane()]).then(() => { if (!ac.signal.aborted) setFrames((o) => ({ ...o, ...fresh })); }, () => {});      // one that did not come: as it was
+    return () => ac.abort();
+  }, [key, radar?.stamp]);                                                                             // eslint-disable-line react-hooks/exhaustive-deps
+  return radar;
+}
+
 /* frames of a run's variable, made on demand on the server, the step on screen first */
 function useRunFrames(model, run, v, wantStep, on) {
   const [frames, setFrames] = useState({});
@@ -366,6 +391,7 @@ function useRunFrames(model, run, v, wantStep, on) {
     return () => { alive = false; ac.abort(); pool.stop(); clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  useNewerRadar(key, status?.done, setFrames);
   return key ? { frames, status, key } : null;
 }
 /* frames of one more variable of the same model run (wind direction, weather type, cloud) */
@@ -1071,7 +1097,7 @@ export default function ModelData() {
   useEffect(() => {
     let stop = false;
     const get = () => fetch(`${API}/catalog`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`catalogue ${r.status}`))))
-      .then((c) => { if (!stop) { setCat(c); setErr(null); } })
+      .then((c) => { if (!stop) { setCat(noteRadar(c)); setErr(null); } })
       .catch((e) => { if (!stop) { setErr(e.message); setTimeout(get, 15000); } });
     const next = () => fetch(`${API}/nextruns`).then((r) => (r.ok ? r.json() : null)).then((n) => { if (!stop && n) setNextRuns(n); }).catch(() => {});
     get(); next();
@@ -1232,6 +1258,7 @@ export default function ModelData() {
   }, [key]);                                              // the key names the run; run.run is read with it
   /* the run grew while its layer is open (the catalogue lists more of it): ask the server again, which tops it up */
   useEffect(() => { pollAgain.current?.(); }, [run?.steps?.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const radarStart = useNewerRadar(key, status?.done, setFrames);
 
   /* The run's other layers, brought in ahead of anyone choosing them (lib/modelViewer preloadFrames): once the
      layer on screen is all in, the ones the server has made, most-used first. Every made layer's hour on screen;
@@ -2591,10 +2618,13 @@ export default function ModelData() {
   const setModeTo = (m) => { setMode(m); setVarOpen(false); setModeOpen(false); if (m === 'observed') setShowStar(true); };
   const layerLabel = isObs ? obsItem.label : isLive ? liveItem.label : isProb ? preset.label : vmeta?.label || 'Choose a layer';
   const liveTime = run ? new Date(run.run).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : null;
+  /* an hour of MWUK's that has the radar in it says so, with the image's time */
+  const radarSaid = !isProb && !timeSteps && radarStart && step != null && step <= radarStart.to
+    ? `radar ${new Date(radarStart.at).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}` : null;
   const chipSub = !cat ? (err || 'Finding the latest runs…') : isObs ? (obsDays ? `${obsDays.length} day${obsDays.length === 1 ? '' : 's'} recorded` : 'Loading the archive…')
     : isLive ? (liveTime ? `${liveDown ? 'Not live' : 'Live'} · latest ${liveTime}` : 'Live · starting…')
     : model ? (run?.name ? `${run.name} · GFS ${runLabelYear(run.run)}`        // a storm replay: the storm first
-      : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''}${run ? ` · run ${runLabel(run.run)}` : ''}`) : 'Loading…';
+      : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''}${run ? ` · run ${runLabel(run.run)}` : ''}${radarSaid ? ` · ${radarSaid}` : ''}`) : 'Loading…';
 
   /* the layer on show as the picker's button: its category's icon on a navy badge and its name */
   const layerIcon = categoryOf((isObs ? obsItem.group : isLive ? liveItem.group : isProb ? preset.group : vmeta?.group) || '').icon;
@@ -3802,7 +3832,7 @@ export default function ModelData() {
     const done = loadedCount >= steps.length, pct = loadedCount / steps.length;
     return (
       <span className={`mdt-load${done ? ' is-done' : ''}`} role="status" aria-live="polite"
-        title={done ? `All ${steps.length} steps have loaded` : `${loadedCount} of ${steps.length} steps have loaded${etaText ? ` (${etaText.replace('~', 'about ')})` : ''}; the rest are coming from ${fetchedFrom(model?.id)}. Each mark under the timeline is a step, solid once it has loaded.`}>
+        title={done ? `All ${steps.length} steps have loaded` : `${loadedCount} of ${steps.length} steps have loaded; the rest are coming from ${fetchedFrom(model?.id)}.${etaText ? ` About ${etaText.replace(/^~\s*/, '')}.` : ''} Each mark under the timeline is a step, solid once it has loaded.`}>
         <svg viewBox="0 0 20 20" aria-hidden="true">
           <circle cx="10" cy="10" r="8" className="mdt-load-bg" />
           <circle cx="10" cy="10" r="8" className="mdt-load-fg" style={{ strokeDasharray: `${(pct * 50.27).toFixed(2)} 50.27` }} />
