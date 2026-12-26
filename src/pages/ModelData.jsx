@@ -1216,7 +1216,9 @@ export default function ModelData() {
       const r0 = Date.parse(run.run), end = r0 + (run.steps?.[run.steps.length - 1] || 0) * 3600e3;
       if (t == null || t < r0 || t > end) t = r0 + (was === model.id ? wantStep.current || 0 : 0) * 3600e3;
     } else if (run && t != null && t < Date.parse(run.run) - 36 * 3600e3) t = null;      // from a storm of years ago, or an old link
-    targetValid.current = t ?? Date.now();                 // no hour asked for: the one it is now, not the run's first (which is hours old when the run is out)
+    /* no hour asked for: the one it is now, not the run's first (which is hours old when the run is out). A chance of rain is that of the
+       hour up to its step: the one we are in, not the one just gone */
+    targetValid.current = t ?? Date.now() + (fieldKey === 'rain_chance' ? 30 * 60e3 : 0);
   }, [key]);                                                 // eslint-disable-line react-hooks/exhaustive-deps
   const runLen = useRef(0);
   runLen.current = run?.steps?.length || 0;

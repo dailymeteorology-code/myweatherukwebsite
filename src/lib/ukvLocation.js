@@ -227,9 +227,11 @@ export function classify(h) {
 }
 export const isWet = (k) => RANK[k] >= 2 && !['fog', 'mist'].includes(k);
 /** A day of the outlook in words. Its chance of rain is that of the day and the night after it: where the day stays dry and the
-    night more likely than not does not, the words say so ("Cloudy, rain later" over 100 %; it read "Cloudy" alone). */
+    night more likely than not does not, the words say so ("Cloudy, rain later" over 100 %; it read "Cloudy" alone). And where neither
+    is a wet one, but rain at some time of the two is likely, they say that ("Partly cloudy, rain possible" over 74 %). */
 export function dayWords(d) {
   const a = d.dayPart, b = d.nightPart, lead = a || b || d, words = condLabel(lead.cond, !!a || !b, lead.windy);
+  if (a && b && !isWet(a.cond) && !isWet(b.cond) && (d.pRain ?? 0) >= 60) return (d.hi ?? 9) <= 1 ? `${words}, snow possible` : `${words}, rain possible`;
   if (!a || !b || isWet(a.cond) || !isWet(b.cond) || (b.pRain ?? 0) < 50) return words;
   return /^thunder/.test(b.cond) ? `${words}, storms later` : /snow|blizzard/i.test(b.cond) ? `${words}, snow later` : `${words}, rain later`;
 }

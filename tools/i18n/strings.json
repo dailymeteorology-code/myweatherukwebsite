@@ -1,5 +1,5 @@
 {
- "made": "2026-12-26T21:20:09.518Z",
+ "made": "2026-12-26T21:33:18.625Z",
  "files": 338,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -7016,7 +7016,9 @@
   "{0}, in {1}.",
   "{0}, mainly around {1}.",
   "{0}, rain later",
+  "{0}, rain possible",
   "{0}, snow later",
+  "{0}, snow possible",
   "{0}, storms later",
   "{0}, then {1}",
   "{0}, with {1}",

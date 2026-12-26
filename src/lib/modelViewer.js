@@ -1496,6 +1496,7 @@ function drawPyramid(ctx, img, x, y, w, h, coarse) {
 /* ── the scene: one renderer for the screen preview and every export ───────── */
 export const fmtValue = (v, unit) => {
   if (v == null || Number.isNaN(v)) return '—';
+  if (unit === '%') return v > 0 && v < 0.5 ? '<1%' : `${Math.round(v)}%`;           // a share or a chance: no more is known of it
   const a = Math.abs(v);
   const s = a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1).replace(/\.0$/, '') : a >= 1 || a === 0 ? v.toFixed(1) : String(Number(v.toPrecision(2)));
   return `${s}${unit ? ` ${unit}` : ''}`;

@@ -120,6 +120,10 @@ test('a day whose rain comes in the night says so', () => {
   assert.equal(dayWords(day('cloudy', 'rain', 40)), 'Cloudy');
   assert.equal(dayWords(day('rain', 'rain', 90)), 'Rain');
   assert.equal(dayWords({ dayPart: null, nightPart: { cond: 'clear' } }), 'Clear');
+  /* neither half a wet one, but rain at some time of the two likely */
+  assert.equal(dayWords({ ...day('partly', 'cloudy', 52), pRain: 74, hi: 6 }), 'Partly cloudy, rain possible');
+  assert.equal(dayWords({ ...day('partly', 'cloudy', 52), pRain: 74, hi: 0 }), 'Partly cloudy, snow possible');
+  assert.equal(dayWords({ ...day('partly', 'cloudy', 30), pRain: 48, hi: 6 }), 'Partly cloudy');
 });
 
 /* a place abroad: hourly to 54 hours, then three- and six-hourly, on the clock of New York */

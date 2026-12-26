@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.33.000 | 2026-12-26 | Update | — | MWUK's chance of rain: from all nine models and the radar, and the same number everywhere | The Christmas list (Dec) |
+| 1.33.001 | 2026-12-26 | Patch | — | A day's words say when rain is possible, and the chance of rain opens at the hour we are in | The Christmas list (Dec) |
+| 1.33.000 | 2026-12-26 | Update | 4cf592f | MWUK's chance of rain: from all nine models and the radar, and the same number everywhere | The Christmas list (Dec) |
 | 1.32.005 | 2026-12-26 | Patch | be82e71 | MWUK's rain type no longer stands still, and the place pages follow its newest run sooner | The Christmas list (Dec) |
 | 1.32.004 | 2026-12-26 | Patch | 9018cf9 | Model Data opens at the present hour and keeps the hour from layer to layer | The Christmas list (Dec) |
 | 1.32.003 | 2026-12-26 | Patch | a2e43ae | Run status and the saved Long Range charts tidied | The Christmas list (Dec) |
