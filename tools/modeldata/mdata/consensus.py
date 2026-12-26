@@ -831,7 +831,9 @@ class ConsensusModel:
                 b = np.take_along_axis(S, np.minimum(n // 2, len(S) - 1)[None], 0)[0]
                 share = np.where(n > 0, (a + b) / 2, np.nan)    # their median
                 c = np.select([(n_ice >= 2) & (2 * n_ice >= n_wet), share >= SNOW_SHARE, share >= SLEET_SHARE], [3, 5, 7], 1)
-                code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet == 0)
+            # with its turn given back: the air's wet bulb may have to be worked out, and that takes turns of its own. Until
+            # 26 Dec 2026 a step kept this one meanwhile, and three of them at once waited for each other for good
+            code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet == 0)
         return typed_rate(rate, code)
 
     def _lone(self, run, h, shape, idx, c, gap):

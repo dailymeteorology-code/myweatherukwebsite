@@ -35,6 +35,24 @@ test('a Polish month has the ending that its place in the sentence asks for', ()
   for (const [en, pl] of Object.entries(says)) assert.equal(translate(dict.pl, en), pl, en);
 });
 
+test('a span of months has its year once, where the language puts it', () => {
+  const says = {
+    'January–March 2027': ['enero–marzo de 2027', 'styczeń–marzec 2027', '2027年1月–3月', 'janvier–mars 2027', 'Januar–März 2027'],
+    'December 2026–February 2027': ['diciembre de 2026–febrero de 2027', 'grudzień 2026–luty 2027', '2026年12月–2027年2月', 'décembre 2026–février 2027', 'Dezember 2026–Februar 2027'],
+  };
+  for (const [en, out] of Object.entries(says)) assert.deepEqual(Object.keys(dict).map((c) => translate(dict[c], en)), out, en);
+});
+
+test('the storm card says where the rain is and which way it goes', () => {
+  const at = (d) => `Heavy rain (4.0 mm/h) about 29 km to the ${d}, here in about 15 minutes.`, goes = (d) => `The rain is moving ${d}wards at about 30 mph.`;
+  assert.equal(translate(dict.zh, at('west')), '西方约 29 km 处有强降雨（4.0 mm/h），约 15 分钟后到达这里。');
+  assert.equal(translate(dict.fr, goes('east')), 'La pluie se déplace vers l’est à environ 30 mph.');
+  assert.equal(translate(dict.de, goes('south-west')), 'Der Regen zieht nach Südwesten, mit etwa 30 mph.');
+  for (const c of Object.keys(dict)) for (const d of ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']) {
+    for (const s of [at(d), goes(d)]) assert.doesNotMatch(translate(dict[c], s) ?? 'the', /\b(the|wards|about|here)\b/, `${c} ${s}`);
+  }
+});
+
 test('a list is read part by part, not cut in two by a word in the middle of it', () => {
   const s = 'Mostly cloudy, highs of 14°C, 0% chance of rain';
   assert.equal(translate(dict.de, s), 'Überwiegend bewölkt, Höchstwerte von 14°C, 0% Regenchance');

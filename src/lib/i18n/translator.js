@@ -27,7 +27,7 @@ const seen = new Set();      // text nodes and elements changed, to put back (pr
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /* German writes its nouns with a capital even inside a sentence, its adjectives without: the first words that lose theirs */
-const DE_SMALL = /^(?:sehr|meist|überwiegend|teilweise|zeitweise|vereinzelt|sonnig|heiter|wolkig|klar|bewölkt|bedeckt|neblig|dicht|heiß|warm|mild|kühl|kalt|trocken|windig|gefrierend|gefühlt|leicht|schwach|gering|niedrig|mäßig|frisch|stark|kräftig|heftig|hoh|erhöht)(?:e[rsnm]?)?(?=[\s,.]|$)/i;
+const DE_SMALL = /^(?:sehr|meist|überwiegend|teilweise|zeitweise|vereinzelt|sonnig|heiter|wolkig|klar|bewölkt|bedeckt|neblig|dicht|heiß|warm|mild|kühl|kalt|trocken|windig|gefrierend|gefühlt|leicht|schwach|gering|niedrig|mäßig|frisch|stark|kräftig|heftig|hoh|erhöht|wärmer|kälter|nasser|höher|niedriger|stärker|schwächer|weniger|mehr|später|früher)(?:e[rsnm]?)?(?=[\s,.]|$)/i;
 /* a value that runs on into the sentence's next clause ("rain, clearing by 21:00") */
 const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gusting|staying|\d)/;
 
@@ -38,16 +38,20 @@ const DE_MONTH = 'Januar|Februar|März|April|Mai|Juni|Juli|August|September|Okto
    it ("25 stycznia"); what a pattern puts before it changes its ending: "od stycznia 2027", "w styczniu 2027" */
 const PL_MONTHS = [['stycznia', 'styczeń', 'styczniu'], ['lutego', 'luty', 'lutym'], ['marca', 'marzec', 'marcu'], ['kwietnia', 'kwiecień', 'kwietniu'], ['maja', 'maj', 'maju'], ['czerwca', 'czerwiec', 'czerwcu'],
   ['lipca', 'lipiec', 'lipcu'], ['sierpnia', 'sierpień', 'sierpniu'], ['września', 'wrzesień', 'wrześniu'], ['października', 'październik', 'październiku'], ['listopada', 'listopad', 'listopadzie'], ['grudnia', 'grudzień', 'grudniu']];
+const PL_GEN = PL_MONTHS.map((m) => m[0]).join('|');
 const plMonth = (from, to) => (w) => PL_MONTHS.find((m) => m[from] === w)?.[to] ?? w;
 const PL_NAMED = PL_MONTHS.map((m) => m[1]).join('|');
 const plEndings = (s) => s.replace(new RegExp(`(?<=(?:^| )(?:od|do|z|ze|dla|około|przebiegu?) )(?:${PL_NAMED})(?!\\p{L})`, 'gu'), plMonth(1, 0))
   .replace(new RegExp(`(?<=(?:^| )[wW] )(?:${PL_NAMED})(?!\\p{L})`, 'gu'), plMonth(1, 2));
 const DATE_ORDER = {
-  pl: [[new RegExp(`^(?:${PL_MONTHS.map((m) => m[0]).join('|')})(?= \\d{4}$)`), plMonth(0, 1)]],
+  pl: [[new RegExp(`^(?:${PL_MONTHS.map((m) => m[0]).join('|')})(?= \\d{4}$)`), plMonth(0, 1)],
+    /* "January–March 2027", "December 2026–February 2027" */
+    [new RegExp(`^(${PL_GEN})( \\d{4})?–(${PL_GEN})(?= \\d{4}$)`), (m, a, y, b) => `${plMonth(0, 1)(a)}${y || ''}–${plMonth(0, 1)(b)}`]],
   es: [[new RegExp(`(\\d) (${ES_MONTH})\\b`, 'g'), '$1 de $2'], [new RegExp(`\\b(${ES_MONTH}) (\\d{4})\\b(?!:)`, 'g'), '$1 de $2']],
   de: [[new RegExp(`(\\d)([–-])(\\d{1,2}) (?=${DE_MONTH})`, 'g'), '$1.$2$3. '], [new RegExp(`(\\d) (?=${DE_MONTH})`, 'g'), '$1. '], [/(tag|woch) (?=\d{1,2}\.)/g, '$1, ']],
   fr: [[/(?<![\d:.])1 (?=janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc)/g, '1er ']],
-  zh: [[/(\d{1,2}(?:[–-]\d{1,2})?) (\d{1,2}月)/g, '$2$1日'], [/(\d{1,2}月(?:\d{1,2}(?:[–-]\d{1,2})?日)?) (\d{4})(?![:\d])/g, '$2年$1']],
+  zh: [[/(\d{1,2})月–(\d{1,2})月 (\d{4})(?![:\d])/g, (m, a, b, y) => (Number(a) < Number(b) ? `${y}年${a}月–${b}月` : `${y - 1}年${a}月–${y}年${b}月`)],
+    [/(\d{1,2}(?:[–-]\d{1,2})?) (\d{1,2}月)/g, '$2$1日'], [/(\d{1,2}月(?:\d{1,2}(?:[–-]\d{1,2})?日)?) (\d{4})(?![:\d])/g, '$2年$1']],
 };
 
 /** A dictionary, ready to use: patterns as regular expressions, bucketed by their first word.

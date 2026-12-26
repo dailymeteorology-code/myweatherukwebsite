@@ -112,11 +112,10 @@ export function StormWatch({ model }) {
           <StrikeMap strikes={ltg.strikes} R={ltg.km} />
           <div>
             <p className="lw-sit-head">
-              {L.total} {L.total === 1 ? 'strike' : 'strikes'} within {ltg.km} km in the last hour
-              {L.trend === 'closer' ? ', coming closer' : L.trend === 'away' ? ', moving away' : ''}.
+              {`${L.total} ${L.total === 1 ? 'strike' : 'strikes'} within ${ltg.km} km in the last hour${L.trend === 'closer' ? ', coming closer' : L.trend === 'away' ? ', moving away' : ''}.`}
             </p>
             <p className="lw-sit-sub">
-              The latest {L.last[0] < 1 ? 'just now' : `${Math.round(L.last[0])} min ago`}, {Math.round(L.last[1])} km to the {dir8(L.last[2])}.
+              {`The latest ${L.last[0] < 1 ? 'just now' : `${Math.round(L.last[0])} min ago`}, ${Math.round(L.last[1])} km to the ${dir8(L.last[2])}.`}
               {L.near ? ` Nearest in the last 15 minutes: ${Math.round(L.near[1])} km.` : ''}
             </p>
             {L.danger && <p className="lw-sit-note is-danger"><Zap size={13} />Lightning within 10 km: if you can hear thunder, you are close enough to be struck. Go indoors.</p>}
@@ -134,7 +133,7 @@ export function StormWatch({ model }) {
               ? `Heavy rain arriving now (${U.fmtRate(coming.rate)}).`
               : `Heavy rain (${U.fmtRate(coming.rate)}) about ${coming.km} km to the ${dir8(storm.radar.motion.from)}, here in about ${coming.etaMin} minutes.`}
           </p>
-          {storm?.radar?.motion && <p className="lw-sit-sub">The rain is moving {dir8(storm.radar.motion.towards)}wards at about {mph(storm.radar.motion.kmh)}. From the Met Office radar scan at {hhmm(Date.parse(storm.radar.scan))}; showers can grow or fade on the way.</p>}
+          {storm?.radar?.motion && <p className="lw-sit-sub">{`The rain is moving ${dir8(storm.radar.motion.towards)}wards at about ${mph(storm.radar.motion.kmh)}. From the Met Office radar scan at ${hhmm(Date.parse(storm.radar.scan))}; showers can grow or fade on the way.`}</p>}
         </div>
       )}
 
@@ -142,8 +141,7 @@ export function StormWatch({ model }) {
         <div className="lw-sit-row">
           <p className="lw-sit-head">{type.type}{thunderRisk(env.risk) ? ` · ${thunderRisk(env.risk).word} thunderstorm risk, mainly around ${when(env.risk.t)}` : ''}</p>
           <p className="lw-sit-sub">
-            {type.words[0].toUpperCase() + type.words.slice(1)}. Storm energy (CAPE) up to {Math.round(cape)} J/kg{env.peak ? ` around ${when(env.peak.t)}` : ''}; wind shear now {Math.round(shear)} km/h.
-            {hail ? ` ${hail}.` : ''}
+            {`${type.words[0].toUpperCase() + type.words.slice(1)}. Storm energy (CAPE) up to ${Math.round(cape)} J/kg${env.peak ? ` around ${when(env.peak.t)}` : ''}; wind shear now ${Math.round(shear)} km/h.${hail ? ` ${hail}.` : ''}`}
           </p>
         </div>
       )}
@@ -154,11 +152,11 @@ export function StormWatch({ model }) {
 export function ChangesCard({ model }) {
   const U = useUnits();
   const ch = usePoll((s) => runChanges(model.lat, model.lon, s), [model.lat, model.lon], 10 * 60e3);
-  const words = useMemo(() => (ch && !ch.none ? changeWords(ch, U) : null), [ch, U]);
+  const words = useMemo(() => (ch && !ch.none ? changeWords(ch, U, model.days) : null), [ch, U, model.days]);
   if (!words?.items.length) return null;
   return (
     <div id="lw-card-changes" className="lw-glass lw-card lw-sit">
-      <div className="lw-title"><History />Since the last run<span className="lw-title-aside">UKV {words.cur} against {words.prev}</span></div>
+      <div className="lw-title"><History />Since the last run<span className="lw-title-aside">{`${words.model} ${words.cur} against ${words.prev}`}</span></div>
       <ul className="lw-changes">{words.items.map((t) => <li key={t}>{t}.</li>)}</ul>
     </div>
   );

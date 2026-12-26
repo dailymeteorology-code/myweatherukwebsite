@@ -1,9 +1,9 @@
 /* Storm tools for Location Weather (15 Nov 2026, Phase C): lightning near the place, the heavy rain
    coming its way, the AI lightning warning, the kind of storms the atmosphere favours and their hail,
-   and what changed since the last UKV run. The server gives the facts (server/locationWeather.js
+   and what changed since the last run. The server gives the facts (server/locationWeather.js
    /api/location/lightning, /storm, /changes; /api/aiw/check); this puts them in plain words. */
-import { hhmm, ukDay, dayLabel } from '@/lib/ukvLocation';
-import { when } from '@/lib/location/situations';
+import { hhmm, ukDay, dayLabel } from '../ukvLocation.js';
+import { when } from './situations.js';
 
 export const fetchJson = async (url, signal) => {
   const res = await fetch(url, { signal, headers: { accept: 'application/json' } });
@@ -48,11 +48,15 @@ export function hailSize(cape, shearKmh, frz) {
   return HAIL[band];
 }
 
-/* ── what changed: the newest UKV run against the one before, here, from now ── */
+/* ── what changed: the newest run against the one before, here, from now. `days` are the page's own (shape): a line that
+   would give a day another high, low or total than the page does is not said (its warmest hour may be over already), and
+   what has fallen so far today counts in both. ── */
 const runLabel = (iso) => `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z`;
-export function changeWords(ch, U) {
+export function changeWords(ch, U, days = []) {
   if (!ch?.now?.length || !ch?.before?.length) return null;
   const prev = runLabel(ch.prev.run), cur = runLabel(ch.cur.run);
+  const ofPage = new Map(days.map((d) => [d.day, d]));
+  const whole = (c) => Math.round(U.temp(c)), agrees = (page, c) => page == null || whole(page) === whole(c);
   const items = [];
   const wet = (h) => (h.precip ?? 0) >= (h.span > 1 ? 0.5 : 0.2);
   const a = ch.now.find(wet), b = ch.before.find(wet);
@@ -65,19 +69,22 @@ export function changeWords(ch, U) {
   for (const [d, ha] of A) {
     const hb = B.get(d);
     if (!hb || ha.length < 6 || hb.length < 6) continue;
-    const label = dayLabel(d);
-    const max = (xs, k) => Math.max(...xs.map((h) => h[k] ?? -99)), min = (xs, k) => Math.min(...xs.map((h) => h[k] ?? 99));
+    const label = dayLabel(d), page = ofPage.get(d), soFar = page?.rainSoFar ?? 0;
+    const max = (xs, k) => Math.max(...xs.map((h) => h[k] ?? -99));
+    /* a step of several hours has its own highest and lowest, as on the page */
+    const warmest = (xs) => Math.max(...xs.map((h) => Math.max(h.t2 ?? -99, h.span > 1 ? h.hi ?? -99 : -99)));
+    const coldest = (xs) => Math.min(...xs.map((h) => Math.min(h.t2 ?? 99, h.span > 1 ? h.lo ?? 99 : 99)));
     const sum = (xs, k) => xs.reduce((s, h) => s + (h[k] ?? 0), 0);
-    const hiA = max(ha, 't2'), hiB = max(hb, 't2'), loA = min(ha, 't2'), loB = min(hb, 't2');
-    if (Math.abs(hiA - hiB) >= 2) items.push(`${label}: ${hiA > hiB ? 'warmer' : 'colder'}, a high of ${deg(hiA)}, not ${deg(hiB)}`);
-    else if (Math.abs(loA - loB) >= 2) items.push(`${label}: ${loA > loB ? 'milder' : 'colder'} at its coldest, ${deg(loA)}, not ${deg(loB)}`);
-    const rA = sum(ha, 'precip'), rB = sum(hb, 'precip');
+    const hiA = warmest(ha), hiB = warmest(hb), loA = coldest(ha), loB = coldest(hb);
+    if (Math.abs(hiA - hiB) >= 2 && agrees(page?.hi, hiA)) items.push(`${label}: ${hiA > hiB ? 'warmer' : 'colder'}, a high of ${deg(hiA)}, not ${deg(hiB)}`);
+    else if (Math.abs(loA - loB) >= 2 && agrees(page?.lo, loA)) items.push(`${label}: ${loA > loB ? 'milder' : 'colder'} at its coldest, ${deg(loA)}, not ${deg(loB)}`);
+    const rA = soFar + sum(ha, 'precip'), rB = soFar + sum(hb, 'precip');
     if (Math.abs(rA - rB) >= 4 && Math.max(rA, rB) >= 1.5 * Math.min(rA, rB) + 1) items.push(`${label}: ${rA > rB ? 'wetter' : 'drier'}, ${U.fmtRain(rA, 0)} of rain, not ${U.fmtRain(rB, 0)}`);
     const gA = max(ha, 'gust'), gB = max(hb, 'gust');
     if (Math.abs(gA - gB) >= 10) items.push(`${label}: ${gA > gB ? 'windier' : 'less windy'}, gusts to ${U.fmtWind(gA)}, not ${U.fmtWind(gB)}`);
     const sA = sum(ha, 'snow'), sB = sum(hb, 'snow');
     if ((sA >= 1) !== (sB >= 1)) items.push(sA >= 1 ? `${label}: snow now in the forecast` : `${label}: the snow the ${prev} run had is gone`);
   }
-  return { prev, cur, items: items.slice(0, 5) };
+  return { model: ch.model || 'UKV', prev, cur, items: items.slice(0, 5) };
 }
 export { when };

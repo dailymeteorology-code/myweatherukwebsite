@@ -411,7 +411,7 @@ class ConsensusEurope(Wide):
                 part = np.clip(np.minimum(top, 0.55 * top[-1]) - np.maximum(top - V, 0.45 * top[-1]), 0, None)
                 share = np.where(top[-1] > LEAST, (part * S).sum(0) / np.maximum(0.1 * top[-1], 1e-9), np.nan)
                 c = np.select([(n_ice >= 1.5) & (2 * n_ice >= n_wet), share >= SNOW_SHARE - 1e-6, share >= SLEET_SHARE - 1e-6], [3, 5, 7], 1)
-                code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet < 0.05)      # (wet here in none of them)
+            code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet < 0.05)          # (wet here in none of them; with its turn given back, as there)
         return typed_rate(rate, code)
 
     def field(self, run, h, var, prev_h, prev_raw=None):

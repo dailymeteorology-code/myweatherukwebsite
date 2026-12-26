@@ -1148,19 +1148,35 @@ function strikesNear(lightning, lat, lon, km = 60) {
   return { now, km, strikes: out.slice(0, 1500), total: out.length };
 }
 
-/* What changed: the newest UKV run here against the one before it, over the hours both still cover
+/* What changed: the page's hours against the ones the run before gave, over the hours both still cover
    from now (the first time rain or snow comes, each day's high and low, the rain, the strongest gust).
-   The page puts it in words. */
+   The page puts it in words. Its hours come from MWUK, so it is MWUK's two newest runs, each laid over the
+   same finer hours (26 Dec 2026: until then the UKV's, whose "a high of 10, not 8" could stand over a day
+   the page gave 9); the UKV's where there are not two of MWUK's. */
+const changing = (x, to) => {
+  const now = Date.now();
+  return x.times.map((t, i) => ({ t, t2: x.v.t2?.[i] ?? null, hi: x.v.tmax_step?.[i] ?? null, lo: x.v.tmin_step?.[i] ?? null, precip: x.v.precip_step?.[i] ?? null, snow: x.v.snow_step?.[i] ?? null, gust: x.v.gust10?.[i] ?? null, span: x.span[i] }))
+    .filter((h) => h.t > now && h.t <= to);
+};
 async function changesAt(lat, lon) {
+  const own = (await cubes2('consensus')).slice(0, 2);
+  if (own.length === 2) {
+    const [a, b] = await Promise.all(own.map(async (c) => {
+      const mw = await layered([{ c, keep: () => true }], lat, lon);
+      return mw?.times.length ? hoursAt(lat, lon, mw) : null;
+    }));
+    if (a?.mwuk && b?.mwuk) {
+      const [cur, prev] = own, end = Math.min(a.mwuk.to, b.mwuk.to, a.times[a.times.length - 1]);
+      return { model: 'MWUK', cur: { run: cur.man.run, tag: cur.tag }, prev: { run: prev.man.run, tag: prev.tag }, end, now: changing(a, end), before: changing(b, end) };
+    }
+  }
   const list = await cubes2('ukv');
   if (list.length < 2) return null;
   const [cur, prev] = list;
   const [a, b] = await Promise.all([layered([{ c: cur, keep: () => true }], lat, lon), layered([{ c: prev, keep: () => true }], lat, lon)]);
   if (!a?.times?.length || !b?.times?.length) return null;
-  const now = Date.now(), end = Math.min(cur.end, prev.end);
-  const series = (x) => x.times.map((t, i) => ({ t, t2: x.v.t2?.[i] ?? null, precip: x.v.precip_step?.[i] ?? null, snow: x.v.snow_step?.[i] ?? null, gust: x.v.gust10?.[i] ?? null, span: x.span[i] }))
-    .filter((h) => h.t > now && h.t <= end);
-  return { cur: { run: cur.man.run, tag: cur.tag }, prev: { run: prev.man.run, tag: prev.tag }, end, now: series(a), before: series(b) };
+  const end = Math.min(cur.end, prev.end);
+  return { model: 'UKV', cur: { run: cur.man.run, tag: cur.tag }, prev: { run: prev.man.run, tag: prev.tag }, end, now: changing(a, end), before: changing(b, end) };
 }
 
 /* JSON, gzipped when the browser takes it (a forecast is ~60 kB, ~12 kB gzipped: on a phone's

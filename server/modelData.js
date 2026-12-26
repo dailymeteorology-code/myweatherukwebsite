@@ -287,6 +287,22 @@ function giveWay(among) {
   workers.cancel(victim);
   return true;
 }
+/* A layer that stands still. On 26 Dec 2026 a job of MWUK's waited for itself for good (mdata/consensus.py _ptype), and
+   everything on the UK's map waited behind it. One with nothing new for STILL_MS goes back in the queue, and a fresh
+   worker takes over from its own, which may be stuck: with it the next job there would be too. */
+const STILL_MS = 40 * 60e3;
+async function watchJobs() {
+  const now = Date.now();
+  for (const [key, e] of [...running]) {
+    if (e.killed || now - e.started < STILL_MS) continue;
+    const st = await fs.promises.stat(path.join(frameDir(...key.split('/')), 'status.json')).catch(() => null);
+    if ((st && now - st.mtimeMs < STILL_MS) || e.killed || running.get(key) !== e) continue;
+    console.warn(`[modeldata] ${key} has stood still for ${Math.round((now - Math.max(e.started, st?.mtimeMs || 0)) / 60e3)} min: stopped, for a fresh worker`);
+    e.killed = true;
+    e.worker.tired = true;
+    workers.cancel(e.worker);
+  }
+}
 /* someone waits for a worker on this grid and none is free: the least wanted job there goes, or failing that another
    worker starts (~50 s, so a stop goes first) */
 function makeRoom(grid) {
@@ -813,8 +829,9 @@ async function builtCubesAsync() {
 /* ── version 2 (15 Nov 2026, mdata/point.py cube2) ─────────────────────────────────────────────
    The Location page's hours from the UKV, its days from the MWUK Mix (the UKV and DWD ICON-EU), and the
    days beyond the Mix from the Met Office Global: each a cube a place is read from in one go. MWUK's (26 Dec
-   2026) is laid over all of them; its layers are the ones the warming makes for every run, never asked for here. The
-   frames each needs are queued in the 'point' lane, then its cube is built, one at a time. The Mix's
+   2026) is laid over all of them. The frames each needs are queued in the 'point' lane, then its cube is built, one at
+   a time; so are MWUK's, for its newest run, since that evening: left to the warming, they waited behind the maps nobody
+   had asked for, and the places had the run before an hour and a half after the maps had the new one. The Mix's
    step amounts are made by point.py from the UKV's and ICON's own (ICON's come with the Mix's rates),
    and the Global's few fields and steps (from T+90) are read by point.py itself. */
 export const POINT2_DIR = path.join(DATA, 'point2');
@@ -900,11 +917,21 @@ export async function radarAhead(from) {
 }
 
 let pointBusy = false;
+/* layers of a model's earlier runs still waiting in the Location page's lane: the warming's again, which drops what it no longer wants */
+function letGo(model, tag) {
+  for (const q of queue) {
+    const [m, r, v] = q.key.split('/');
+    if (m !== model || r === tag || q.prefetch !== 'point') continue;
+    q.prefetch = true;
+    q.rank = rankOf(m, r, v, true);
+  }
+}
 async function refreshPoint(cat) {
   await keepAhead(cat);
   for (const model of ['ukv', 'consensus', 'mix', 'mo_global']) {
-    const built = await built2(model);
-    for (const r of targets2(cat, model, built)) {
+    const built = await built2(model), runs = targets2(cat, model, built);
+    if (model === 'consensus' && runs.length) letGo(model, runTag(runs[0].run));
+    for (const r of runs) {
       const tag = runTag(r.run);
       const have = built.find((x) => x.tag === tag)?.man;
       if (model === 'consensus' && built.some((x) => x.tag > tag)) break;     // a newer one is there already
@@ -932,7 +959,7 @@ async function refreshPoint(cat) {
         ...(model === 'consensus' ? MWUK_ALSO.map((v) => [model, v]) : [])];
       const sts = await Promise.all(need.map(([m, v]) => readJsonAsync(path.join(frameDir(m, tag, v), 'status.json'))));
       const ready = sts.every((st, i) => st?.state === 'complete' && !grown(need[i][0], tag, st));
-      if (!ready) { if (model !== 'consensus') need.forEach(([m, v], i) => ensureJob(m, tag, v, 'point', null, sts[i])); continue; }
+      if (!ready) { if (model !== 'consensus' || r === runs[0]) need.forEach(([m, v], i) => ensureJob(m, tag, v, 'point', null, sts[i])); continue; }
       if (pointBusy) return;
       pointBusy = true;
       python(['mdata.point', 'cube2', model, runIso(tag)], (code, err) => {
@@ -966,6 +993,7 @@ export function mountModelData(app) {
   if (process.env.MODELDATA_TEST !== '1') {
     refreshCatalog();
     setInterval(refreshCatalog, 3 * 60 * 1000).unref();      // new runs and new steps within ~3 min of reaching AWS
+    setInterval(() => watchJobs().catch(() => {}), 5 * 60 * 1000).unref();   // a layer that stands still
     readRadarStart();
     setInterval(refreshAhead, 10 * 60 * 1000).unref();       // MWUK's first hours from the newest radar image
     refreshLive('fast');

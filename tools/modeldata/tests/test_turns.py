@@ -1,0 +1,70 @@
+"""No step of MWUK's waits for itself. A step takes a turn for its heavy part (consensus._COMBINE: three at a time) and must not
+ask for another while it has one. On 26 Dec 2026 three steps of the kind of precipitation each had a turn and waited for a
+second, to work out a dew point that was not made yet: the job stood still for good, and all of the UK's map behind it.
+
+  python -m pytest tools/modeldata/tests/test_turns.py"""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import threading
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+os.environ.setdefault('MODELDATA_DIR', tempfile.mkdtemp(prefix='mdata-test-'))
+os.environ.pop('MDATA_GRID', None)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from mdata import consensus as C, europe as E                           # noqa: E402
+from mdata.common import grid_meta, grid_of                             # noqa: E402
+
+T0 = datetime(2026, 12, 26, 15, tzinfo=timezone.utc)
+
+
+class Turns:
+    """The turns, with a note of every step that asked for one while it had one."""
+
+    def __init__(self):
+        self.mine, self.twice, self.taken = threading.local(), [], 0
+
+    def __enter__(self):
+        n = getattr(self.mine, 'n', 0)
+        if n:
+            self.twice.append(''.join(traceback.format_stack(limit=5)))
+        self.mine.n, self.taken = n + 1, self.taken + 1
+
+    def __exit__(self, *exc):
+        self.mine.n -= 1
+
+
+@pytest.mark.parametrize('model', [C.ConsensusModel, E.ConsensusEurope], ids=['uk', 'europe'])
+def test_the_kind_of_rain_that_only_the_radar_has(model, monkeypatch):
+    """Its air is worked out there and then, where the run's temperature and dew point are not made yet."""
+    m, turns = model(), Turns()
+    g = grid_meta(grid_of(m.id))
+    rate = np.zeros((g['ny'], g['nx']), np.float32)
+    rate[100:140, 100:140] = 1.0
+
+    def field(run, h, var, prev, raw=None):
+        if var == 'precip_rate':
+            return rate
+        with C._COMBINE:                                                # as every layer that is joined from the members' does
+            return np.full(rate.shape, {'t2': -2.0, 'td2': -3.0}[var], np.float32)
+    dry = lambda mid, mrun, lead, idx: (np.zeros(idx.size, bool), np.zeros(idx.size, bool), np.full(idx.size, np.nan))   # noqa: E731
+    monkeypatch.setattr(C, '_COMBINE', turns)
+    monkeypatch.setattr(C.ahead, 'tells', lambda run, h: True)
+    monkeypatch.setattr(m, 'field', field)
+    monkeypatch.setattr(m, 'uk_rate', lambda run, h: rate)
+    monkeypatch.setattr(m, 'members', lambda run, var, h=None: [(k, T0) for k in C.MEMBERS])
+    monkeypatch.setattr(m, '_kinds', dry)
+    if hasattr(m, '_status'):
+        monkeypatch.setattr(m, '_status', lambda *a: (False, Path('nowhere')))
+    out = m._ptype(T0, 4)
+    assert ((out > 0) == (rate > 0)).all()
+    assert ((out[rate > 0].astype(int) - 1) // 63 == 2).all()           # snow, by the air it was given
+    assert turns.taken == 3 and not turns.twice, ''.join(turns.twice)

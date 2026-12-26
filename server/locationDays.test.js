@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { shape, onward, nextHoursText, dayLead, isWet, likelyCond, classify } from '../src/lib/ukvLocation.js';
 import { eventsAhead } from '../src/lib/location/situations.js';
 import { writtenForecast } from '../src/lib/location/forecastText.js';
+import { changeWords } from '../src/lib/location/storm.js';
 
 const H = 36e5;
 const series = (from, hours, f) => Array.from({ length: hours + 1 }, (_, i) => f(from + i * H, i));
@@ -22,6 +23,23 @@ function forecast(from, hours, t2, rain = () => 0) {
 const place = { name: 'Here', lat: 51.5, lon: -0.1, country: 'GB' };
 const answer = (more) => ({ location: place, now: null, nowcast: null, nova: null, frost: null, observed: null, past: [], yesterday: null, ...more });
 const utc = (s) => Date.parse(`${s}:00Z`);
+
+test('what changed since the last run never gives a day another number than the page', () => {
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${Math.round(mm)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };
+  const from = Math.ceil(Date.now() / H) * H + 48 * H, day = new Date(from).toISOString().slice(0, 10), noon = Date.parse(`${day}T12:00:00Z`);
+  const run = (t2, rain, more = {}) => Array.from({ length: 12 }, (_, i) => ({ t: noon + (i - 6) * H, t2: t2 - Math.abs(i - 6), precip: rain, snow: 0, gust: 20, span: 1, ...more }));
+  const ch = (a, b) => ({ model: 'MWUK', cur: { run: '2026-12-26T15:00:00Z' }, prev: { run: '2026-12-26T12:00:00Z' }, now: a, before: b });
+  const says = (c, page) => changeWords(c, U, page ? [{ day, ...page }] : []).items.map((s) => s.replace(/^[^:]+: /, ''));
+  const c = ch(run(10, 1), run(7.4, 1));
+  assert.equal(changeWords(c, U).model, 'MWUK');
+  assert.deepEqual(says(c, { hi: 10.2, lo: 4, rainSoFar: null }), ['warmer, a high of 10°C, not 7°C']);
+  assert.deepEqual(says(c, { hi: 12.6, lo: 4, rainSoFar: null }), ['milder at its coldest, 4°C, not 1°C']);   // it was 13 already
+  assert.deepEqual(says(c, { hi: 12.6, lo: 1.2, rainSoFar: null }), []);                                  // and 1 this morning
+  /* 12 mm to come and 3 fallen: the page's 15 */
+  assert.deepEqual(says(ch(run(10, 1), run(10, 0.25)), { hi: 10, lo: 4, rainSoFar: 3 }), ['wetter, 15 mm of rain, not 6 mm']);
+  /* a step of three hours with its own highest */
+  assert.deepEqual(says(ch(run(10, 1, { span: 3, hi: 12 }), run(10, 1)), { hi: 12, lo: 4 }), ['warmer, a high of 12°C, not 10°C']);
+});
 
 test('a cold morning before a mild night is the day\'s low, and a warm evening its high', () => {
   /* 10 at dawn, 12 in the afternoon, 14 at 21:00, and no colder than 13 overnight */

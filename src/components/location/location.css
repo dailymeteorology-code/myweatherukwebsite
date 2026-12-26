@@ -717,7 +717,6 @@
   .lw-layout > .lw-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 }
 /* the hourly strip: where the hours carry on from the outlook's model past the UKV's end */
-.lw-hour.lw-h-mark { border-left: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 0; justify-content: flex-start; }
 .lw-hour .lw-src-tag { margin-top: 8px; padding: 2px 6px; border-radius: 99px; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; text-align: center; line-height: 1.2; color: #0b1a2c; background: rgba(255, 255, 255, 0.85); }
 .lw-hour .lw-src-sub { font-size: 10px; color: var(--ink3); text-align: center; line-height: 1.2; }
 
