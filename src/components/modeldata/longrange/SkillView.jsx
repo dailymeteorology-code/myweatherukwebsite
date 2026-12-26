@@ -45,7 +45,7 @@ export function SkillView({ sea, t, phone }) {
   const where = area === 'uk' ? 'the UK' : 'Europe';
   const guess = sea?.next30 && COLS.map(([k]) => Math.round((sea.next30.vars?.[k]?.record?.uk?.guess ?? 50) / 10));
   const tested = [from && `The 30 days and the month: forecasts of ${from}–${to}.`, yrs && `The three months: forecasts of ${yrs[0]}–${yrs[1]}.`, 'Each year was forecast by a version that had never seen it.'].filter(Boolean);
-  const source = D ? `Forecasts: NOAA GEFS, ECMWF, NMME and CFSv2. Checked against ERA5, GPCP and GHCN-CAMS.` : V?.source;
+  const source = D ? `Forecasts: NOAA GEFS, ECMWF, NMME and CFSv2. Checked against ERA5 and, for rain after January 2023, GPCP.` : V?.source;
 
   const draw = (ctx, b) => {
     const fs = b.w / 36, ink = t.light ? '#0B1A31' : '#F2F6FB', sub = t.light ? '#3D4C63' : '#C3CEDD';

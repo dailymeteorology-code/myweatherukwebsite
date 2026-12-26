@@ -66,12 +66,13 @@ def page(a):
     return lr_month.to_grid(np.nan_to_num(full(a)))
 
 
-def warmer(ym):
-    """How much warmer than 1991-2020 a month is expected to be because the climate has warmed, degrees C, on the fit's box."""
+def warmer(ym, back=0.0):
+    """How much warmer than 1991-2020 a month is expected to be because the climate has warmed, degrees C, on the fit's box.
+    back: as it was so many years earlier."""
     c = cal()
     y, m = _ym(ym)
     t = c['vars']['t']
-    return t['move'][m - 1] + t['rate'][m - 1] * (y - c['year'])
+    return t['move'][m - 1] + t['rate'][m - 1] * (y - back - c['year'])
 
 
 def known(v, m, lead):

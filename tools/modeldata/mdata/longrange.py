@@ -218,8 +218,8 @@ def main():
         print(f'longrange indices: {type(e).__name__}: {e}'[:300], file=sys.stderr)
 
     # the next 30 days and the month ahead (mdata/lr_month.py), from the days the weekly maps have just read, and then the
-    # three months from that month (mdata/lr_season.py): a second or two. Here over the seasonal outlook we have, and once
-    # more below over the new one
+    # three months from that month (mdata/lr_season.py): a second or two, and once a day the half minute it takes to read
+    # ECMWF's extended-range charts. Here over the seasonal outlook we have, and once more below over the new one
     def with_month(sea):
         if not sea:
             return sea

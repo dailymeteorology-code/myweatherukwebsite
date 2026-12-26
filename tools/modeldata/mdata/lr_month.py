@@ -2,17 +2,34 @@
 
     python -m mdata.lr_month            what they say now, from what mdata.longrange last wrote (nothing is written)
 
-The 1-month outlook was a monthly forecast: the seasonal models' run of the 8th and CFSv2's past week, however near the
-month had come. It knew neither the days already gone nor the fortnight the daily models can see. Now each day of the
-period is the best that is known of it, and the chances come from how far out past forecasts made this way have been:
+Each day of the period is the best that is known of it, and the chances come from how far out past forecasts made this way
+have been:
 
     days gone           as they were: the first day of each morning's GEFS run, less its own mean error
-    days 1 to 14        GEFS and ECMWF's ensemble, corrected as the weekly maps are (mdata/lr_weeks.py): each model's
-                        drift taken out, and only the share of its signal kept that has come true before
-    days 15 to 35       GEFS alone, the same way. Its shares are small by then
-    later days          the normal, moved by how far the climate has warmed since 1991-2020
-    the month, far off  temperature and rain keep part of the seasonal models' outlook (mdata/seasonal.py) while the month
-                        is more than 8 days away, up to half of it from 14 days: beyond 10 days it scored better so
+    days 1 to 14        GEFS and ECMWF's ensemble: each model's drift taken out, and only the share of its signal kept that
+                        has come true before
+    days 15 to 35       GEFS the same way; for temperature ECMWF's extended range beside it (mdata/lr_ext.py), each by what
+                        it has been worth and how alike the two are
+    later days          temperature: ECMWF's extended range to day 45. The rest is as usual
+    as usual            the normal of 1991-2020. For temperature it is moved by how far the climate has warmed at that place
+                        and time of year since 1950 (mdata/lr_season.py), and by the sea near by: where the last 30 days were
+                        warmer over it than usual, the weeks to come have been warmer too, less so week by week
+    the month, far off  rain keeps part of the seasonal models' outlook (mdata/seasonal.py) while the month is more than 8
+                        days away, up to half of it from 14 days: beyond 10 days it scored better so. Temperature did not
+
+Temperature was made again on the evening of 26 Dec 2026. How much better than always giving the normal chances, in %, on the
+same 415 runs since October 2020, each July to June year left out of its own fit, judged by ERA5: the morning's version
+(whose usual was a straight line through 1990-2022, with half of the seasonal models' outlook far off) and this one:
+
+                                        UK             Europe
+    the next 30 days                35.6   37.5      33.2   33.3
+    the month, once begun           43.5   46.2      40.3   40.7
+    1 to 10 days before             30.1   32.9      25.4   24.8
+    11 to 24 days before            15.0   22.3      14.2   14.7
+
+The warming alone gives 19 for the UK and 12 for Europe. ECMWF's weeks 3 to 6 could only be tried on 185 of the runs, to
+December 2022. Tried and left out: NOAA's CFSv2 runs of the days before (no gain), and 20 more years of GEFS forecasts to
+fit the corrections on (by how the score grew from two years to six, half a point at most).
 
     z          the mean of the days against the same days of 1991-2020 (rain in square roots), in that climate's own
                spread from year to year
@@ -23,10 +40,12 @@ Wind is the speed the pressure map alone gives (the geostrophic wind), because p
 and what there is a long record of; it follows ERA5's wind at 10 m closely (r 0.95 day by day for the UK, 0.83 for
 Europe). It is given as a difference from normal in %, never in m/s: it is about twice the wind at the ground.
 
-Everything fitted is in lr_month.json beside this file, with the record: about 180 forecasts since October 2020, a whole
-July to June year left out at a time. 'gain' is how much better each place's forecast was than the average of recent
-years, 0 where that could be luck. It costs next to nothing: the fields are those lr_weeks has already read. Only a first
-day that was never kept (a new server, or one that was off) is read, about 1.5 MB each.
+Everything fitted is beside this file: how each day is made in lr_ahead.json (the wind's in lr_month.json), the periods and
+the record in lr_month.json: about 400 forecasts since October 2020, a whole July to June year left out at a time. 'gain' is
+how much better each place's forecast was than what is usual now, or than the normal chances if those did better there, 0
+where that could be luck. It costs little: the fields are those lr_weeks has already read. A first day that was never kept (a
+new server, or one that was off) is read, about 1.5 MB each, up to 30 of them the first time, and once a day ECMWF's four or
+five charts, 1.5 MB each.
 """
 from __future__ import annotations
 
@@ -39,6 +58,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
+from . import lr_ext
 from .common import DATA
 from .lr_weeks import DRY, RLAT, RLON, SHAPE, _have, _kept, calibration, enc, fitted, gefs_days, log, phase, waves
 
@@ -50,10 +70,16 @@ LON = np.arange(-25.0, 45.0 + 0.5, 1.0)
 LAT = np.arange(72.0, 34.0 - 0.5, -1.0)
 RANGES = {'t': (-6, 6), 'p': (-100, 150), 'w': (-60, 60)}
 KEEP_DAYS = 40
+FAR = 62                                                 # days ahead that temperature is made for: to the end of any month that is shown
 
 
 def cal():
     return fitted('lr_month')
+
+
+def made_by():
+    """How each day to come is made: temperature and rain."""
+    return fitted('lr_ahead')
 
 
 def wind(p):
@@ -65,24 +91,102 @@ def wind(p):
     return (np.hypot(gx, gy) * 100 / (1.2 * f)).astype(np.float32)
 
 
-# ── the days ──────────────────────────────────────────────────────────────────────────────────────────
+# ── what is usual ─────────────────────────────────────────────────────────────────────────────────────
+def warm(d: date, back=0.0):
+    """How much warmer than in 1991-2020 a day is expected to be because the climate has warmed, degrees C: from the middle of
+    one month to the middle of the next, by the record since 1950 (mdata/lr_season.py), and beyond that record's box by a
+    straight line through 1990-2022. back: as it was so many years earlier."""
+    from .lr_season import full, warmer
+    a = date(d.year, d.month, 16) if d.day >= 16 else date(d.year - (d.month == 1), (d.month - 2) % 12 + 1, 16)
+    b = date(a.year + a.month // 12, a.month % 12 + 1, 16)
+    f = (d - a).days / (b - a).days
+    x = full((1 - f) * warmer(f'{a:%Y%m}', back) + f * warmer(f'{b:%Y%m}', back))
+    ph = phase(d)
+    return np.where(np.isfinite(x), x, waves(ph, calibration('t')['shift']) * (d.year + ph - back - 2006.0))
+
+
 def usual(v, d: date):
     """What a day is expected to be when nothing is known of it: the normal of 1991-2020, and for temperature how far the
     climate has moved since."""
     ph = phase(d)
     if v == 't':
-        c = calibration('t')
-        return waves(ph, c['normal']) + waves(ph, c['shift']) * (d.year + ph - 2006.0)
+        return waves(ph, calibration('t')['normal']) + warm(d)
     return waves(ph, cal()['vars'][v]['day'])
 
 
-def ahead(v, start: date, near, far, k=0, ecm=None):
-    """The 35 days from `start`, each as expected, (35, y, x); NaN where there is no forecast.
+def _fine(a, step):
+    """Smooth fields kept at every `step`th place of the working grid -> the whole of it."""
+    a = np.asarray(a, np.float64)
+    j, i = np.arange(SHAPE[0]) / step, np.arange(SHAPE[1]) / step
+    j0, i0 = np.minimum(j.astype(int), a.shape[-2] - 2), np.minimum(i.astype(int), a.shape[-1] - 2)
+    fj, fi = (j - j0)[:, None], i - i0
+    rows = a[..., j0, :] * (1 - fj) + a[..., j0 + 1, :] * fj
+    return rows[..., i0] * (1 - fi) + rows[..., i0 + 1] * fi
+
+
+def _near_by():
+    """How much the sea near each place counts there, (cells, cells of the sea), and which cells those are: by distance (a bell of
+    600 km), less where the sea is far off."""
+    f = made_by()['t']['sea']
+    if 'weights' not in f:
+        sea = np.unpackbits(np.frombuffer(base64.b64decode(f['cells']), np.uint8))[:SHAPE[0] * SHAPE[1]].astype(bool)
+        la, lo = (np.radians(q).ravel() for q in np.meshgrid(RLAT, RLON, indexing='ij'))
+        s = np.where(sea)[0]
+        d = 6371 * np.arccos(np.clip(np.sin(la)[:, None] * np.sin(la[s]) + np.cos(la)[:, None] * np.cos(la[s]) * np.cos(lo[:, None] - lo[s]), -1, 1))
+        w = np.exp(-0.5 * (d / f['radius']) ** 2) * np.cos(la[s])
+        total = w.sum(1)
+        f['weights'] = s, (w / total[:, None] * np.clip(total / (0.35 * np.median(total[s])), 0, 1)[:, None]).astype(np.float32)
+    return f['weights']
+
+
+def sea_says(start: date, read=True):
+    """What the last 30 days over the sea near by add to what is usual in the weeks from `start` on, degrees C, (8, y, x), and
+    how many of those days are known; None when fewer than 20 are."""
+    f = made_by()['t']['sea']
+    got = _first_days([start - timedelta(days=i) for i in range(1, f['days'] + 1)], read)
+    if len(got) < 20:
+        return None, len(got)
+    miss = np.mean([gone('t', d, a) - usual('t', d) for d, a in got.items()], 0)      # how much warmer than usual it was
+    s, w = _near_by()
+    near = (w @ np.nan_to_num(miss).ravel()[s]).reshape(SHAPE)
+    return np.stack([_fine(waves(phase(start), b), f['step']) * near for b in f['beta']]), len(got)
+
+
+def as_usual(v, start: date, i, sea=None):
+    """Day `i` from `start` as expected without a forecast of it: what is usual, and for temperature what the sea near by adds."""
+    n = usual(v, start + timedelta(days=i))
+    return n + sea[i // 7] if v == 't' and sea is not None and 0 <= i < 7 * len(sea) else n
+
+
+# ── the days ──────────────────────────────────────────────────────────────────────────────────────────
+def ext_day(ext, d: date):
+    """A day as ECMWF's extended range has it (the mean of its calendar week; the few days after the last whole week are taken
+    to be like it): degrees C, and the days from its run to that week's first; None where there is none."""
+    i = max((i for i, m in enumerate(ext['first']) if m <= d), default=None) if ext else None
+    if i is None or not _have(ext['t'][i]):
+        return None
+    if (d - ext['first'][i]).days > 6 and (i < len(ext['first']) - 1 or (d - ext['run']).days >= lr_ext.DAYS):
+        return None
+    # the chart is against ECMWF's normal, the 20 years before: so many years of warming ago
+    return waves(phase(d), calibration('t')['normal']) + warm(d, made_by()['t']['ext']['back']) + ext['t'][i], (ext['first'][i] - ext['run']).days
+
+
+def two_shares(gefs, ecmwf, alike, spread):
+    """The share of its signal each model may keep on its own -> the shares of the two together: the more alike they are (the
+    correlation of the two), the less the second adds. spread: ECMWF's over GEFS's."""
+    d = 1 - alike ** 2
+    return np.maximum((gefs - alike * spread * ecmwf) / d, 0), np.maximum((ecmwf - alike / spread * gefs) / d, 0)
+
+
+def ahead(v, start: date, near, far, k=0, ecm=None, sea=None, ext=None):
+    """The days from `start` on, each as expected: (35, y, x), temperature (62, y, x); NaN where there is no forecast (a day of
+    temperature beyond the forecasts is as usual).
     near: GEFS's fields by lead day of the run that starts on `start` (days 1 to 14); far: those of the run `k` days
-    before it (the rest); ecm: ECMWF's ensemble mean, or None"""
+    before it (the rest); ecm: ECMWF's ensemble mean, or None; sea: what `sea_says`; ext: ECMWF's extended range as
+    lr_ext.newest gives it"""
     f = 'm' if v == 'w' else v
-    out = np.full((35,) + SHAPE, np.nan, np.float32)
-    fits = cal()['vars']['w']['weeks'] if v == 'w' else calibration(v)['weeks']
+    out = np.full((FAR if v == 't' else 35,) + SHAPE, np.nan, np.float32)
+    fits = cal()['vars']['w']['weeks'] if v == 'w' else made_by()[v]['weeks']
     g = np.full((35,) + SHAPE, np.nan, np.float32)
     g[:14] = near[f][:14]
     g[14:35 - k] = far[f][14 + k:35]
@@ -90,6 +194,14 @@ def ahead(v, start: date, near, far, k=0, ecm=None):
     if v == 'w':
         g = wind(g)
         e = None if e is None else wind(e)
+    if v == 't':
+        x_ = made_by()['t']['ext']
+
+        def share_at(lead):
+            """The share of ECMWF's signal that has come true for a week that begins so many days after its run."""
+            q = np.clip((lead - x_['leads'][0]) / 7, 0, len(x_['leads']) - 1)
+            i = min(int(q), len(x_['leads']) - 2)
+            return _fine(x_['slope'][i] * (1 - (q - i)) + x_['slope'][i + 1] * (q - i), x_['step'])
     for w in range(5):
         ph = phase(start + timedelta(days=7 * w + 3))
         both = fits[w].get('both') if e is not None else None
@@ -115,23 +227,36 @@ def ahead(v, start: date, near, far, k=0, ecm=None):
                 out[d] = np.maximum(usual('p', start + timedelta(days=d)), 0.02) * y
             continue
         for d in days:
-            n = usual(v, start + timedelta(days=d))
+            n = as_usual(v, start, d, sea)
 
             def made(fit, x):
                 return n + sum(waves(ph, b) * (x[s] - n - waves(ph, fit['drift'][s])) for s, b in fit['slope'].items())
+            z = ext_day(ext, start + timedelta(days=d)) if v == 't' and w >= 2 else None
+            if z:
+                alone = share_at(z[1])
+                fit = fits[w]['gefs']
+                a, b = two_shares(waves(ph, fit['slope']['gefs']), alone, x_['alike'][w - 2], x_['spread'][w - 2])
+                only = n + alone * (z[0] - n)
+                both_ = n + a * (g[d] - n - waves(ph, fit['drift']['gefs'])) + b * (z[0] - n)
+                out[d] = np.where(np.isfinite(both_), both_, only)           # ECMWF alone where GEFS has no field
+                continue
             y = made(fits[w]['gefs'], {'gefs': g[d]})
             if both and _have(e[d]):                                         # where ECMWF's field has a hole GEFS stands alone
                 y2 = made(both, {'gefs': g[d], 'ecmwf': e[d]})
                 y = np.where(np.isfinite(y2), y2, y)
             out[d] = y
+    for d in range(35, len(out)):
+        n = as_usual(v, start, d, sea)
+        z = ext_day(ext, start + timedelta(days=d))
+        out[d] = n + share_at(z[1]) * (z[0] - n) if z else n
     return out
 
 
 def _first_days(days, read=True):
     """{day: {t, p, m}}: the first day of each day's own 00Z GEFS run. What the weekly maps have read is kept here, a file
-    a day; a day that is missing is read from NOAA."""
+    a day; a day that is missing is read from NOAA, until two of them could not be had."""
     STORE.mkdir(parents=True, exist_ok=True)
-    out = {}
+    out, failed = {}, 0
     for d in days:
         f = STORE / f'day_{d:%Y%m%d}.npz'
         try:
@@ -143,16 +268,19 @@ def _first_days(days, read=True):
         run = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
         a = _kept('gefs', run)
         if not a or not all(_have(a[v][0]) for v in ('t', 'p', 'm')):
-            if not read:
+            if not read or failed > 1:
                 continue
             try:
                 a = gefs_days(run, 1, 1)
             except Exception as e:                                           # noqa: BLE001
                 log(f'lr_month: the first day of {d}: {type(e).__name__}: {e}'[:200])
+                failed += 1
                 continue
         if all(_have(a[v][0]) for v in ('t', 'p', 'm')):
             out[d] = {v: a[v][0] for v in ('t', 'p', 'm')}
             np.savez_compressed(f, **out[d])
+        else:
+            failed += 1
     for f in STORE.glob('day_*.npz'):
         if f.stem[-8:] < f'{date.today() - timedelta(days=KEEP_DAYS):%Y%m%d}':
             f.unlink(missing_ok=True)
@@ -261,11 +389,18 @@ def run(seasonal, weekly, read=True):
     if not near or not far:
         raise RuntimeError(f'the days of GEFS {start} or {late} are not kept')
     C = cal()
-    days = {v: ahead(v, start, near, far, (start - late).days, ecm or None) for v in VARS}
     _first_days([start], read=False)                                         # today's first day, for the days to come
+    sea, known = sea_says(start, read)
+    try:
+        ext = lr_ext.newest(start, 14, read)
+    except Exception as e:                                                   # noqa: BLE001  (GEFS alone, then)
+        log(f'lr_month: ECMWF\'s extended range: {type(e).__name__}: {e}'[:200])
+        ext = None
+    days = {v: ahead(v, start, near, far, (start - late).days, ecm or None, sea, ext) for v in VARS}
     out = dict(seasonal or {})
     used = sorted(v for v in ('t', 'p', 'm') if ecm and any(_have(x) for x in ecm[v]))
-    info = {'run': weekly['run'], 'run_late': weekly['run_late'], 'ecmwf': used, 'fit': C['made'],
+    info = {'run': weekly['run'], 'run_late': weekly['run_late'], 'ecmwf': used, 'fit': C['made'], 'sea_days': known,
+            'extended': {'run': ext['run'].isoformat(), 'to': (ext['first'][-1] + timedelta(days=6)).isoformat()} if ext else None,
             'made': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), 'gain_grid': C['record_grid'], 'gain_range': C['gain_range'],
             'tested': [C['vars']['t']['next30']['from'], C['vars']['t']['next30']['to']]}
 
@@ -299,13 +434,14 @@ def run(seasonal, weekly, read=True):
             x = []
             for d in span:
                 i = (d - start).days
-                a = gone(v, d, over[d]) if i < 0 and d in over else days[v][i] if 0 <= i < 35 else None
-                x.append(usual(v, d) if a is None or not _have(a) else np.where(np.isfinite(a), a, usual(v, d)))
-            if sum(_have(a) for a in days[v][max(lead, 0):lead + nd]) < min(35, lead + nd) - max(lead, 0) - 3:
+                a = gone(v, d, over[d]) if i < 0 and d in over else days[v][i] if 0 <= i < len(days[v]) else None
+                n = as_usual(v, start, i, sea)
+                x.append(n if a is None or not _have(a) else np.where(np.isfinite(a), a, n))
+            if sum(_have(a) for a in days[v][max(lead, 0):min(35, lead + nd)]) < min(35, lead + nd) - max(lead, 0) - 3:
                 continue
             c = C['vars'][v]['month']
             new[v] = pack(v, chances(v, np.mean(x, 0), first + timedelta(days=15), lead), c['record'][_group(lead)], c['honest'],
-                          c['gain'][_group(lead)], own.get(v) if v in 'tp' else None, share if v in 'tp' else 0.0)
+                          c['gain'][_group(lead)], own.get(v) if v == 'p' else None, share if v == 'p' else 0.0)
         if new:
             out['periods'] = [{**q, 'vars': {**q['vars'], **new}} if q.get('key') == 'month' else q for q in ps]
             small = ('lo', 'hi', 'up', 'anom', 'anom_range', 'pct', 'pct_range', 'method', 'made', 'skill_uk', 'record', 'gain')

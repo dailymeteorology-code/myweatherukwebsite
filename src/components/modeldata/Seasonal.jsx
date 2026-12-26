@@ -356,8 +356,8 @@ const sourcesLine = (sea) => `NMME ${sea.nmme?.init ? `${MONTHS[+sea.nmme.init.s
 /* what the 1-month outlook is made of, and the three months */
 const NORMAL = 'Normal: ERA5, 1991–2020.';
 function daysSource(sea, share) {
-  const d = sea.days || {}, late = d.run_late && d.run_late !== d.run;
-  return `NOAA GEFS ${fmtDay(dayMs(d.run.slice(0, 10)))} 00Z run (31 members, via AWS${late ? `; days 15 to 35 from the ${fmtDay(dayMs(d.run_late.slice(0, 10)))} run` : ''})${d.ecmwf?.length ? ', with ECMWF\'s ensemble (50 members) for the first two weeks' : ''}, corrected on their past forecasts.${share > 0 ? ` The seasonal models (NMME and CFSv2) have a ${Math.round(share * 100)}% part in temperature and rain.` : ''}`;
+  const d = sea.days || {}, late = d.run_late && d.run_late !== d.run, x = d.extended?.run;
+  return `NOAA GEFS ${fmtDay(dayMs(d.run.slice(0, 10)))} 00Z run (31 members, via AWS${late ? `; days 15 to 35 from the ${fmtDay(dayMs(d.run_late.slice(0, 10)))} run` : ''})${d.ecmwf?.length ? ', with ECMWF\'s ensemble (50 members) for the first two weeks' : ''}, corrected on their past forecasts.${x ? ` Temperature after that: also ECMWF's extended range of ${fmtDay(dayMs(x))} (CC BY 4.0).` : ''}${share > 0 ? ` Rain: ${Math.round(share * 100)}% from the seasonal models (NMME and CFSv2).` : ''}`;
 }
 const monthSource = (sea, share) => `${daysSource(sea, share)} ${NORMAL}`;
 const laterSource = () => `The second and third month show how far the climate has warmed, from ERA5 since 1950 and NASA's global temperatures. ${NORMAL}`;
@@ -378,9 +378,11 @@ function monthInfo(sea) {
       r?.record?.n > 0 && `Tested on ${r.record.n} past forecasts since ${(d.tested?.[0] || '2020').slice(0, 4)}: each year was forecast by a version that had never seen it. The line under each weather says how often it was on the right side of normal, and how far out it was.`,
       r?.honest && `The chances are tested too: when the forecast said ${r.honest[0]}%, it was right ${r.honest[1]} times in 100.`,
       'Rain and wind can only be told a week or two ahead. While the calendar month is more than 10 days off, those forecasts have been no better than the average, and the page says so instead of giving one.'].filter(Boolean)],
-    ['How it is made', ['Each day of the period is the best that is known of it. Days gone are as they were. The next two weeks come from NOAA\'s GEFS (31 forecasts) and ECMWF\'s ensemble (50), the three after that from GEFS. Any later days are the normal, moved by how far the climate has warmed.',
-      'The models\' own errors are measured on their past forecasts and taken out, and what is left is believed only as far as it has come true before. While the month is more than 8 days off, temperature and rain also keep part of the seasonal models\' outlook.',
-      'The wind is worked out from the pressure maps, which the models forecast best, so it is given as a share of the normal wind.']],
+    ['How it is made', [`Each day of the period is the best that is known of it. Days gone are as they were. The next two weeks come from NOAA's GEFS (31 forecasts) and ECMWF's ensemble (50). ${d.extended ? 'The three after that come from GEFS and, for temperature, from ECMWF\'s extended range as well (101 forecasts, 46 days ahead).' : 'The three after that come from GEFS.'}`,
+      'The models\' own errors are measured on their past forecasts and taken out, and what is left is believed only as far as it has come true before. The rest is what is usual now: the 1991–2020 normal, for temperature moved by how far the climate has warmed there.',
+      d.sea_days > 0 && 'The air over the seas near by counts for temperature too, because it changes slowly: when it has been warmer than usual for the last 30 days, the weeks ahead tend to be milder.',
+      'While the month is more than 8 days off, rain also keeps part of the seasonal models\' outlook. NOAA\'s CFSv2 runs of the past days were tried as well and left out, because they did not clearly help.',
+      'The wind is worked out from the pressure maps, which the models forecast best, so it is given as a share of the normal wind.'].filter(Boolean)],
     ['Why it matters for the UK', ['It says whether the month as a whole is likely to be cold or mild, wet or dry, windy or calm: useful for heating, travel, farming and flood risk, before a daily forecast can say anything.']],
   ];
 }
