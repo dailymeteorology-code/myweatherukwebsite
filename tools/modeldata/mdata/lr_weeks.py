@@ -188,6 +188,22 @@ def region(a):
     return (out / 9).astype(np.float32)
 
 
+# the northern hemisphere at 3 degrees, for the NAO and the AO (mdata/lr_gefs.py)
+HLAT = np.arange(90.0, 15.0 - 0.1, -3.0)
+HLON = np.arange(0.0, 360.0, 3.0)
+HEMI = {'zh': ('z', 1.0), 'mh': ('m', 0.01)}             # what is kept of it: the 500 hPa height in metres, the pressure in hPa
+
+
+def hemisphere(a):
+    """GEFS's 0.5-degree globe -> 3 degrees from 90N to 15N, each value the mean of the 5 x 5 points round it."""
+    iy, ix = np.round((90 - HLAT) * 2).astype(int), np.round(HLON * 2).astype(int)
+    out = np.zeros((len(HLAT), len(HLON)))
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            out += a[np.ix_(np.maximum(iy + dy, 0), (ix + dx) % a.shape[1])]
+    return (out / 25).astype(np.float32)
+
+
 def gefs_url(run, member, h):
     return f'{GEFS}/gefs.{run:%Y%m%d}/00/atmos/pgrb2ap5/{member}.t00z.pgrb2a.0p50.f{h:03d}'
 
@@ -208,10 +224,15 @@ def messages(url, keys):
 
 def gefs_days(run, first, last, workers=12):
     """The ensemble mean by lead day, {v: (35, y, x)}: t the mean of 12 and 24Z (degrees C), p the day's rain (mm), m and z
-    at the day's end (hPa, dam). Only the days from `first` to `last` that are not kept yet are read."""
+    at the day's end (hPa, dam); zh and mh the same two over the northern hemisphere at 3 degrees (metres, hPa). Only the
+    days from `first` to `last` that are not kept yet are read."""
     out = _kept('gefs', run) or {v: _blank(DAYS) for v in VARS}
-    want = [d for d in range(first, last + 1) if not all(np.isfinite(out[v][d - 1]).all() for v in VARS)]
-    if not want:
+    for v in HEMI:                                                           # a file kept before 26 Dec 2026 has no hemisphere
+        out.setdefault(v, np.full((DAYS, len(HLAT), len(HLON)), np.nan, np.float32))
+    short = lambda d, vs: not all(np.isfinite(out[v][d - 1]).all() for v in vs)  # noqa: E731
+    want = [d for d in range(first, last + 1) if short(d, VARS)]
+    round_ = [d for d in range(first, last + 1) if d not in want and short(d, HEMI)]
+    if not want and not round_:
         return out
 
     def step(h):
@@ -220,16 +241,19 @@ def gefs_days(run, first, last, workers=12):
             keys['t'] = GEFS_KEY['t']
         if h % 24 == 0:
             keys.update(z=GEFS_KEY['z'], m=GEFS_KEY['m'])
+        if h // 24 in round_ and h % 24 == 0:
+            keys = {k: GEFS_KEY[k] for k in ('z', 'm')}
         for attempt in range(3):
             try:
-                return h, {k: region(a) for k, (a, _) in messages(gefs_url(run, 'geavg', h), keys).items()}
+                got = {k: a for k, (a, _) in messages(gefs_url(run, 'geavg', h), keys).items()}
+                return h, {**{k: region(a) for k, a in got.items()}, **{v: hemisphere(got[k]) for v, (k, _) in HEMI.items() if k in got}}
             except (Missing, KeyError):
                 break
             except Exception:                                                # noqa: BLE001
                 time.sleep(1 + 2 * attempt)
         return h, {}
     with cf.ThreadPoolExecutor(workers) as ex:
-        got = dict(ex.map(step, [24 * (d - 1) + k for d in want for k in (6, 12, 18, 24)]))
+        got = dict(ex.map(step, [24 * (d - 1) + k for d in want for k in (6, 12, 18, 24)] + [24 * d for d in round_]))
     miss = sum(not g for g in got.values())
     if miss:
         log(f'lr_weeks: GEFS {run:%Y-%m-%d}: {miss} of {len(got)} steps missing')
@@ -242,6 +266,10 @@ def gefs_days(run, first, last, workers=12):
         for v, k in (('m', 0.01), ('z', 0.1)):
             if v in g[3]:
                 out[v][d - 1] = g[3][v] * k
+    for d in want + round_:
+        for v, (_, k) in HEMI.items():
+            if v in got[24 * d]:
+                out[v][d - 1] = got[24 * d][v] * k
     _keep('gefs', run, out)
     return out
 

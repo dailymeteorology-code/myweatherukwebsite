@@ -22,7 +22,8 @@ The 1.10 update (10 Dec 2026) adds, each kept until its source has something new
                26 Dec 2026 the next 30 days and the month ahead are made from their own days (mdata/lr_month.py)
     weekly     the five weeks ahead: temperature, rain, pressure, 500 hPa. Since 25 Dec 2026 GEFS and ECMWF's ensemble,
                corrected by their own past errors, with chances and the record of past forecasts (mdata/lr_weeks.py)
-    indices    the NAO and AO forecast from every GEFS member, our own fit of CPC's indices (mdata/lr_gefs.py)
+    indices    the NAO and AO for the same five weeks, day by day and week by week, with chances and the record of past
+               forecasts; since 26 Dec 2026 from the ensemble means the weekly maps have read (mdata/lr_gefs.py)
     drivers    the ENSO plume (every NMME member's Nino 3.4) and the sea temperatures round the UK (mdata/lr_drivers.py)
 """
 from __future__ import annotations
@@ -211,6 +212,13 @@ def main():
     except Exception as e:                                  # noqa: BLE001  (keep the last good ones)
         print(f'longrange weekly: {type(e).__name__}: {e}'[:300], file=sys.stderr)
 
+    # the NAO and AO from the same runs (mdata/lr_gefs.py): a few seconds
+    try:
+        from .lr_gefs import run as index_run
+        out['indices'] = index_run(old.get('indices'), out['weekly'])
+    except Exception as e:                                  # noqa: BLE001
+        print(f'longrange indices: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+
     # the next 30 days and the month ahead (mdata/lr_month.py), from the days the weekly maps have just read: a second
     # or two. Here over the seasonal outlook we have, and once more below over the new one
     def with_month(sea):
@@ -223,7 +231,8 @@ def main():
             print(f'longrange month: {type(e).__name__}: {e}'[:300], file=sys.stderr)
             return keep_last(sea, old.get('seasonal'))
     out['seasonal'] = with_month(out['seasonal'])
-    made_of = lambda o: [(o.get('weekly') or {}).get('run'), ((o.get('seasonal') or {}).get('days') or {}).get('run')]  # noqa: E731
+    made_of = lambda o: [(o.get('weekly') or {}).get('run'), ((o.get('seasonal') or {}).get('days') or {}).get('run'),  # noqa: E731
+                         *((o.get('indices') or {}).get(k) for k in ('run', 'run_late', 'ecmwf', 'fit'))]
     if made_of(out) != made_of(old):
         out['seconds'] = round(time.time() - t0, 1)
         write_json(OUT, out)
@@ -256,15 +265,6 @@ def main():
         out['drivers'] = drivers_run(old.get('drivers'))
     except Exception as e:                                  # noqa: BLE001
         print(f'longrange drivers: {type(e).__name__}: {e}'[:300], file=sys.stderr)
-    out['seconds'] = round(time.time() - t0, 1)
-    write_json(OUT, out)
-    # the NAO and AO from the newest complete GEFS 00Z run (read once a run: about 1,100 fields by byte range, a
-    # minute or two; what is already written stays up meanwhile)
-    try:
-        from .lr_gefs import run as gefs_run
-        out['indices'] = gefs_run(old.get('indices')) or out['indices']
-    except Exception as e:                                  # noqa: BLE001
-        print(f'longrange indices: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     out['seconds'] = round(time.time() - t0, 1)
     write_json(OUT, out)
     g = v.get('gefs') or {}

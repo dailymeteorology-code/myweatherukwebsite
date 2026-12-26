@@ -76,9 +76,10 @@ function infoFor(k, data) {
   ].filter(Boolean);
 }
 
-/* the five weeks as tiles: the place's own number on the map's colour; the one picked is outlined */
-function WeekTiles({ t, phone, k, weeks, at, value, onChange }) {
-  const V = WEEK_VARS[k], col = colourOf(k), grey = greyOf(t.light);
+/* the five weeks as tiles: the place's own number on the map's colour; the one picked is outlined.
+   at: { d, nothing } by week; col(d) its colour, fmt(d) how it is written (the NAO and AO use them too) */
+export function WeekTiles({ t, phone, weeks, at, value, onChange, col, fmt }) {
+  const grey = greyOf(t.light);
   return (
     <div role="group" aria-label="Which week" style={{ display: 'grid', gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`, gap: phone ? 5 : 8, margin: '4px 0 12px' }}>
       {weeks.map((w, i) => {
@@ -93,7 +94,7 @@ function WeekTiles({ t, phone, k, weeks, at, value, onChange }) {
               <span style={{ display: 'block', fontSize: phone ? 10.5 : 12, fontWeight: 600, color: t.ink2, lineHeight: 1.25, marginTop: 1 }}>{weekDates(w).map((d) => <span key={d} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{d}</span>)}</span>
             </span>
             <span style={{ display: 'grid', placeItems: 'center', minHeight: phone ? 30 : 36, fontSize: phone ? 12.5 : 16, fontWeight: 850, background: rgb(bg), color: inkOn(bg), whiteSpace: 'nowrap' }}
-              title={off ? GREY_TEXT : undefined}>{off ? '–' : V.fmt(c.d)}</span>
+              title={off ? GREY_TEXT : undefined}>{off ? '–' : fmt(c.d)}</span>
           </button>
         );
       })}
@@ -102,12 +103,12 @@ function WeekTiles({ t, phone, k, weeks, at, value, onChange }) {
 }
 
 /* how often past forecasts for each week ahead were on the right side of normal at this place; the tick is a guess */
-function TrackRecord({ t, weeks, at }) {
+export function TrackRecord({ t, weeks, at, title = 'How often past forecasts were right here' }) {
   if (!at.some((c) => c?.hit != null)) return null;
   const tick = { position: 'absolute', top: -2, bottom: -2, width: 2, marginLeft: -1, background: t.ink };
   return (
     <div style={{ marginTop: 16 }}>
-      <div style={{ fontSize: 12.5, fontWeight: 800, color: t.ink, marginBottom: 7 }}>How often past forecasts were right here</div>
+      <div style={{ fontSize: 12.5, fontWeight: 800, color: t.ink, marginBottom: 7 }}>{title}</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: '7px 10px', alignItems: 'center', fontSize: 12, fontWeight: 650, color: t.ink3 }}>
         {weeks.map((w, i) => at[i]?.hit != null && (
           <React.Fragment key={w.week}>
@@ -189,7 +190,7 @@ export function WeeklyMaps({ t, phone, data, varKey: k, place: placeIn, setPlace
       <ChartHead t={t} phone={phone} title={V.title} info infoOpen={info} onInfo={() => setInfo((x) => !x)} sub={SUB[k]} right={<LrDownload t={t} getSpec={getSpec} />} />
       {info && <Explainer t={t} onClose={() => setInfo(false)} sections={infoFor(k, data)} />}
       <PlacePicker t={t} place={place} setPlace={setPlace} places={places} hint="or tap any place on the map" />
-      <WeekTiles t={t} phone={phone} k={k} weeks={weeks} at={at} value={i} onChange={setW} />
+      <WeekTiles t={t} phone={phone} weeks={weeks} at={at} value={i} onChange={setW} col={colourOf(k)} fmt={V.fmt} />
       <div style={{ display: 'grid', gap: phone ? 10 : 16, gridTemplateColumns: phone ? '1fr' : 'minmax(0, 1.35fr) minmax(250px, 1fr)', alignItems: 'start' }}>
         {phone && answer}
         <div>

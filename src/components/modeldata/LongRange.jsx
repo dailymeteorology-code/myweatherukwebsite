@@ -22,7 +22,8 @@ import LrPicker from '@/components/modeldata/longrange/LrPicker';
 import LrDownload from '@/components/modeldata/longrange/LrDownload';
 import { SstMaps } from '@/components/modeldata/longrange/MapViews';
 import { WeeklyMaps } from '@/components/modeldata/longrange/WeeklyView';
-import { IndexView, EnsoView } from '@/components/modeldata/longrange/IndexCharts';
+import { IndexView } from '@/components/modeldata/longrange/IndexView';
+import { EnsoView } from '@/components/modeldata/longrange/IndexCharts';
 import { drawChart, issuedText } from '@/components/modeldata/longrange/lrCommon';
 import { Loader2, Map as MapIcon } from 'lucide-react';
 
@@ -491,8 +492,8 @@ function groupsFor(data) {
       { id: 'sst', label: 'Sea temperatures', hint: 'Round the UK and the North Atlantic', disabled: !data?.drivers?.sst },
     ] },
     { label: 'Indices', items: [
-      { id: 'nao', label: 'The NAO forecast', hint: 'North Atlantic Oscillation, every GEFS member', disabled: !data?.indices?.nao },
-      { id: 'ao', label: 'The AO forecast', hint: 'Arctic Oscillation, every GEFS member', disabled: !data?.indices?.ao },
+      { id: 'nao', label: 'The NAO forecast', hint: 'The North Atlantic\'s westerlies, strong or blocked: the next five weeks', disabled: !data?.indices?.nao },
+      { id: 'ao', label: 'The AO forecast', hint: 'Arctic air held back or let loose: the next five weeks', disabled: !data?.indices?.ao },
     ] },
   ];
 }

@@ -1,55 +1,57 @@
-"""The NAO and AO forecast from NOAA GEFS's 35-day run (10 Dec 2026, the 1.10 update).
+"""The NAO and the AO for the next five weeks, day by day and week by week (26 Dec 2026).
 
-    python -m mdata.lr_gefs patterns   our own NAO and AO patterns, fitted to CPC's daily indices (once; kept in
-                                       mdata/lr_patterns.json, small, committed)
-    python -m mdata.lr_gefs            the newest complete 00Z run (mdata.longrange calls run())
+    python -m mdata.lr_gefs            what the page would get for the runs the weekly maps were made from
 
-No centre publishes these forecasts as open numbers, so they are worked out here. CPC's daily AO and NAO (keyless) are
-reproduced from the daily mean-sea-level pressure of the northern hemisphere (NCEP/NCAR reanalysis, 2001-2020: the
-leading 40 patterns of its day-to-day changes, and the mix of them that gives CPC's index), checked on 2021-2025 days
-it never saw, then every GEFS member's pressure, day by day to 35 days, put through the same sum. The past 60 days are
-CPC's own published values.
+No centre publishes these forecasts as open numbers, so they are worked out here, in three steps.
 
-The weekly maps were made here too until 25 Dec 2026: they have their own engine now (mdata/lr_weeks.py).
+1. The index of a day's map. CPC's daily NAO is rebuilt from the height of the 500 hPa level over the northern
+   hemisphere, its AO from the pressure at sea level: one weight for every 3 degrees of the map, turning with the time
+   of year. Fitted on NCEP/NCAR's days of 1991 to 2020 and GEFS's own analyses since October 2020; on years it was not
+   fitted on it follows CPC's index with a correlation of 0.94 (NAO) and 0.99 (AO). (Until today both came from
+   pressure alone, without the time of year: 0.71 and 0.98.)
+2. The forecast. The index of GEFS's ensemble mean, which the weekly maps have read already (mdata/lr_weeks.py), with
+   half of the difference that ECMWF's ensemble makes over the North Atlantic and Europe in the first two weeks. It is
+   then corrected on every past forecast since October 2020: the model's own drift is taken out and the rest is drawn
+   in towards normal by as much as past forecasts were worth at that range. The spread is how wrong they have been.
+3. The chance that a week is positive, from the same past forecasts. A week counts as "no better than the average"
+   (`nothing`) where the past forecasts' gain over a guess from recent years could be luck (more than 1 in 10).
+
+What clearly positive and clearly negative weeks have meant for the UK (ERA5 since 1990, by the time of year) is in the
+same file of fitted numbers, mdata/lr_index.json. The fit and its tests: docs in that file, `record` and `check`.
+
+Tested with a whole July-to-June year left out at a time: the share of weeks put on the right side of zero, and the
+gain in the chance's score over a guess from recent years, are given in `record` and shown on the page.
 """
 from __future__ import annotations
 
 import base64
-import concurrent.futures as cf
 import json
+import math
 import sys
-import time
 import traceback
 import warnings
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 import numpy as np
 
-from .common import DATA
-from .lr_http import Missing
-from .lr_weeks import messages
+from .lr_weeks import DAYS, _have, _keep, _kept, ecmwf_days, fitted, gefs_days, gefs_url, hemisphere, messages, phase, waves, GEFS_KEY
 from nova.io_aws import get
 
-CACHE = DATA / 'longrange'
-GEFS = 'https://noaa-gefs-pds.s3.amazonaws.com'
-PSL = 'https://psl.noaa.gov/thredds/dodsC/Datasets'
-CPC_AO = 'https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.ao.cdas.z1000.19500101_current.csv'
-CPC_NAO = 'https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.nao.cdas.z500.19500101_current.csv'
-PATTERNS = Path(__file__).resolve().parent / 'lr_patterns.json'
-MEMBERS = ['gec00'] + [f'gep{k:02d}' for k in range(1, 31)]
-DAYS = 35
-
-# the indices' grid: Reanalysis 1's own 2.5 degrees, 90N to 20N
-NLAT = np.arange(90.0, 20.0 - 0.1, -2.5)
-NLON = np.arange(0.0, 360.0, 2.5)
+CPC = {'ao': 'https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.ao.cdas.z1000.19500101_current.csv',
+       'nao': 'https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.nao.cdas.z500.19500101_current.csv'}
+NAMES = ('nao', 'ao')
+WEEKS = 5
+MEASURED = 90                                            # days of CPC's own values the page gets
+GAP = 5                                                  # CPC's newest value is two or three days old: the days since then are worked out from GEFS's analyses, so many at most
+ISO = '%Y-%m-%dT%H:%MZ'
+_TRAPEZE = np.array([0.5, 1, 1, 1, 1, 1, 1, 0.5]) / 7    # a week's mean of values at midnight, from one end to the other
 
 
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
-# ── grids ─────────────────────────────────────────────────────────────────────────────────────────────
+# ── shared with mdata/lr_drivers.py ───────────────────────────────────────────────────────────────────
 def regrid(lat, lon, field, tlat, tlon):
     """A regular lat/lon field (any order, any longitudes) -> (tlat, tlon), bilinear, across 0 degrees."""
     from scipy.interpolate import RegularGridInterpolator
@@ -75,107 +77,57 @@ def enc(a, lo, hi):
     return base64.b64encode(q.tobytes()).decode()
 
 
-# ── the normals (read once, kept) ─────────────────────────────────────────────────────────────────────
-def _dap(var_path, var, sl, tries=6):
-    import netCDF4 as nc
-    last = None
-    for i in range(tries):
-        try:
-            d = nc.Dataset(f'{PSL}/{var_path}')
-            a = np.ma.filled(d[var][sl].astype(np.float64), np.nan)
-            out = (a, np.asarray(d['lat'][:], float), np.asarray(d['lon'][:], float))
-            d.close()
-            if not np.isfinite(a).any() or np.nanstd(a) == 0:
-                raise OSError('an empty answer from PSL')
-            return out
-        except Exception as e:                                       # noqa: BLE001
-            last = e
-            time.sleep(5 + 10 * i)
-    raise last
+# ── the index of a day's map ──────────────────────────────────────────────────────────────────────────
+def fit():
+    return fitted('lr_index')
 
 
-def normals():
-    f = CACHE / 'normals.npz'
-    if f.exists():
-        return dict(np.load(f))
-    log('lr_gefs: reading the 1991-2020 daily normals (once)')
-    out = {}
-    parts = []
-    for d0 in range(0, 365, 92):
-        a, lat, lon = _dap('ncep.reanalysis.derived/surface/slp.day.ltm.1991-2020.nc', 'slp', (slice(d0, min(365, d0 + 92)), slice(0, 31), slice(None)))
-        parts.append(a)
-    out['slp'], out['slp_lat'], out['slp_lon'] = np.concatenate(parts).astype(np.float32), lat[:31], lon
-    parts = []
-    for d0 in range(0, 365, 92):
-        a, lat, lon = _dap('ncep.reanalysis.derived/pressure/hgt.day.ltm.1991-2020.nc', 'hgt', (slice(d0, min(365, d0 + 92)), 5, slice(0, 31), slice(None)))
-        parts.append(a)
-    out['z500'] = np.concatenate(parts).astype(np.float32)
-    parts = []
-    for d0 in range(0, 365, 92):
-        a, lat, lon = _dap('ncep.reanalysis.derived/surface_gauss/air.2m.gauss.day.ltm.1991-2020.nc', 'air', (slice(d0, min(365, d0 + 92)), slice(0, 40), slice(None)))
-        parts.append(a)
-    out['t2m'], out['t_lat'], out['t_lon'] = np.concatenate(parts).astype(np.float32), lat[:40], lon
-    a, lat, lon = _dap('gpcp/precip.mon.ltm.1991-2020.nc', 'precip', (slice(None), slice(None), slice(None)))
-    out['pr'], out['pr_lat'], out['pr_lon'] = a.astype(np.float32), lat, lon
-    CACHE.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(f, **out)
-    return out
+def index(k, day: date, field):
+    """CPC's index as our weights give it. field: the hemisphere at 3 degrees (500 hPa height in metres for the NAO,
+    sea-level pressure in hPa for the AO)."""
+    p, f = phase(day), fit()[k]
+    return float((waves(p, f['w']) * field).sum() + waves(p, np.array(f['c'])))
 
 
-def _doy(d: date):
-    return min(364, d.timetuple().tm_yday - 1 - (1 if (d.month > 2 and d.year % 4 == 0) else 0))
+def shifted(k, day: date, gefs, ecmwf):
+    """How far ECMWF's pressure over the North Atlantic and Europe would move the index from GEFS's: half of it."""
+    w = waves(phase(day), fit()[k]['ecmwf'])
+    if not np.isfinite(ecmwf[w != 0]).all() or not np.isfinite(gefs[w != 0]).all():
+        return 0.0
+    return float((w * np.nan_to_num(ecmwf - gefs)).sum() / 2)
 
 
-# ── GEFS fields ───────────────────────────────────────────────────────────────────────────────────────
-def newest_run(now=None):
-    now = now or datetime.now(timezone.utc)
-    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    for k in range(0, 4):
-        run = day - timedelta(days=k)
-        base = f'{GEFS}/gefs.{run:%Y%m%d}/00/atmos/pgrb2ap5/'
-        try:
-            get(base + 'gep30.t00z.pgrb2a.0p50.f840.idx', tries=1, timeout=20)
-            get(base + 'geavg.t00z.pgrb2a.0p50.f840.idx', tries=1, timeout=20)
-            return run
-        except Exception:                                            # noqa: BLE001
-            continue
-    return None
+# ── the forecast ──────────────────────────────────────────────────────────────────────────────────────
+def chance(mean, sd):
+    """The chance of more than zero, %."""
+    return 50 * (1 + math.erf(mean / sd / math.sqrt(2)))
 
 
-def _url(run, member, h):
-    return f'{GEFS}/gefs.{run:%Y%m%d}/00/atmos/pgrb2ap5/{member}.t00z.pgrb2a.0p50.f{h:03d}'
+def corrected(k, day: date, lead, x):
+    """A day's index as forecast `lead` days ahead -> (the value expected, its spread)."""
+    f, j, p = fit()[k]['line'], min(lead, DAYS) - 1, phase(day)
+    y = waves(p, np.array(f['at'][j])) + f['slope'][j] * (x - f['mean'][j])
+    return float(y), float(f['sd'][j] * math.sqrt(max(0.3, waves(p, np.array(f['season'])))) * 1.02)
 
 
-PATTERN = {'slp': ':PRMSL:mean sea level:', 'z500': ':HGT:500 mb:'}
+def week_index(x, w):
+    """The mean of a week (0 the first) of values at midnight, x[0] the run's own; None with fewer than six of the eight."""
+    a = np.asarray(x[7 * w:7 * w + 8], float)
+    ok = np.isfinite(a)
+    return float((a[ok] * _TRAPEZE[ok]).sum() / _TRAPEZE[ok].sum()) if ok.sum() >= 6 else None
 
 
-def read_run(run):
-    """{(field, member, day): the values at the indices' own 2.5-degree points, 90N to 20N}; day 0 is the control's."""
-    tasks = [(f, m, d) for f in sorted(set(FIELD.values())) for m in MEMBERS for d in range(0 if m == 'gec00' else 1, DAYS + 1)]
-
-    def one(t):
-        fld, m, d = t
-        for attempt in range(3):
-            try:
-                a = messages(_url(run, m, 24 * d), {'x': PATTERN[fld]})['x'][0]
-                return t, a[:29 * 5:5, ::5].astype(np.float32)
-            except (Missing, KeyError):
-                break
-            except Exception:                                                    # noqa: BLE001
-                time.sleep(1 + 2 * attempt)
-        return t, None
-    with cf.ThreadPoolExecutor(12) as ex:
-        got = dict(ex.map(one, tasks))
-    miss = sum(v is None for v in got.values())
-    log(f'lr_gefs: {run:%Y-%m-%d} {len(tasks)} fields, {miss} missing')
-    return got
+def week(k, w, mid: date, x):
+    """-> (the week's expected index, its spread)."""
+    f, p = fit()[k]['weeks'][w], phase(mid)
+    return float(waves(p, np.array(f['at'])) + f['slope'] * (x - f['mean'])), math.sqrt(max(0.05, float(waves(p, np.array(f['var'])))))
 
 
-# ── the NAO and AO ────────────────────────────────────────────────────────────────────────────────────
-def _cpc(url):
-    txt = get(url, tries=4, timeout=90).decode('utf-8', 'replace')
+# ── the measured index ────────────────────────────────────────────────────────────────────────────────
+def measured(k):
+    """CPC's daily index, {day: value}."""
     rows = {}
-    for ln in txt.splitlines()[1:]:
+    for ln in get(CPC[k], tries=4, timeout=90).decode('utf-8', 'replace').splitlines()[1:]:
         p = ln.split(',')
         try:
             v = float(p[3])
@@ -186,149 +138,105 @@ def _cpc(url):
     return rows
 
 
-def _unpack(d):
-    q = np.frombuffer(base64.b64decode(d['q']), '<i2').reshape(d['shape']).astype(float)
-    return np.where(q == -32768, np.nan, q * d['scale'])
+def analysis(run):
+    """GEFS's own starting map of a 00Z run, {'zh', 'mh'} at 3 degrees; {} when it cannot be read."""
+    out = _kept('start', run)
+    if not out:
+        try:
+            got = messages(gefs_url(run, 'gec00', 0), {'zh': GEFS_KEY['z'], 'mh': GEFS_KEY['m']})
+            out = {'zh': hemisphere(got['zh'][0]), 'mh': hemisphere(got['mh'][0]) * 0.01}
+            _keep('start', run, out)
+        except Exception as e:                                               # noqa: BLE001
+            log(f'lr_gefs: the analysis of {run:%Y-%m-%d}: {type(e).__name__}: {e}')
+            return {}
+    return out
 
 
-def _pack(a, scale):
-    q = np.where(np.isfinite(a), np.clip(np.round(a / scale), -32767, 32767), -32768).astype('<i2')
-    return {'shape': list(a.shape), 'scale': scale, 'q': base64.b64encode(q.tobytes()).decode()}
+# ── the page's `indices` ──────────────────────────────────────────────────────────────────────────────
+def one(k, r, late, near, far, ecm, obs):
+    """One index: the line with its spread, the five weeks, and the days since CPC's last value."""
+    f, day0 = fit()[k], r.date()
+    v = 'zh' if f['field'] == 'z' else 'mh'
+    back = (r - late).days
+    x = [math.nan] * (DAYS + 1)
+    start = analysis(r)
+    if start:
+        x[0] = index(k, day0, start[v])
+    for d in range(1, DAYS + 1):
+        src, lead = (near, d) if d <= 14 else (far, d + back)
+        if lead <= DAYS and np.isfinite(src[v][lead - 1]).all():
+            day = day0 + timedelta(days=d)
+            x[d] = index(k, day, src[v][lead - 1])
+            if ecm is not None and d <= 14:
+                x[d] += shifted(k, day, near['m'][d - 1], ecm[d - 1])
+    line = [None] * (DAYS + 1)
+    if start:
+        line[0] = [round(x[0], 2), 0]
+    for d in range(1, DAYS + 1):
+        if math.isfinite(x[d]):
+            line[d] = [round(a, 2) for a in corrected(k, day0 + timedelta(days=d), d, x[d])]
+    weeks = []
+    for w in range(WEEKS):
+        a = week_index(x, w)
+        first = r + timedelta(days=7 * w)
+        rec = {'week': w + 1, 'from': first.isoformat(timespec='hours'), 'to': (first + timedelta(days=7)).isoformat(timespec='hours')}
+        if a is not None:
+            y, sd = week(k, w, day0 + timedelta(days=7 * w + 3), a)
+            rec.update(index=round(y, 2), sd=round(sd, 2), up=round(chance(y, sd), 1), nothing=f['record']['nothing'][w])
+        weeks.append(rec)
+    since = []
+    last = max(obs) if obs else day0
+    for g in range(min(GAP, (day0 - last).days - 1), 0, -1):
+        a = analysis(r - timedelta(days=g))
+        if a:
+            since.append([(day0 - timedelta(days=g)).isoformat(), round(index(k, day0 - timedelta(days=g), a[v]), 2)])
+    return {'line': line, 'since': since, 'weeks': weeks, 'record': f['record'], 'check': f['check'], 'uk': f['uk']}
 
 
-# the field each index is fitted on. CPC's NAO is defined at 500 hPa, but mean-sea-level pressure already checks at
-# r 0.71 for the NAO (0.99 for the AO), and a 500 hPa fit needs 25 years of reanalysis read first: 'z500' is ready
-# here for when that is done (python -m mdata.lr_gefs patterns), and the members' 500 hPa are only read then
-FIELD = {'ao': 'slp', 'nao': 'slp'}
+def whole(o):
+    return all('index' in w for k in NAMES for w in o[k]['weeks'])
 
 
-def _r1_year(y, fld):
-    f = CACHE / f'r1{fld}' / f'{y}.npy'
-    if f.exists():
-        return np.load(f)
-    parts = []
-    n = (date(y + 1, 1, 1) - date(y, 1, 1)).days
-    for d0 in range(0, n, 92):
-        if fld == 'slp':
-            a, _, _ = _dap(f'ncep.reanalysis.dailyavgs/surface/slp.{y}.nc', 'slp', (slice(d0, min(n, d0 + 92)), slice(0, 29), slice(None)))
-        else:
-            a, _, _ = _dap(f'ncep.reanalysis.dailyavgs/pressure/hgt.{y}.nc', 'hgt', (slice(d0, min(n, d0 + 92)), 5, slice(0, 29), slice(None)))
-        parts.append(a)
-    a = np.concatenate(parts).astype(np.float32)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    np.save(f, a)
-    return a
-
-
-def patterns(first=2001, last=2025, train_to=2020, k=40):
-    """Fit the NAO and AO sums to CPC's daily indices; check on the years after train_to."""
-    N = normals()
-    cpc = {'ao': _cpc(CPC_AO), 'nao': _cpc(CPC_NAO)}
-    wts = np.sqrt(np.cos(np.radians(NLAT)))[:, None] * np.ones((1, len(NLON)))
-    out = {'made': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-           'grid': {'lat': [float(NLAT[0]), float(NLAT[-1]), -2.5], 'lon': [0.0, 357.5, 2.5]},
-           'source': f'NCEP/NCAR reanalysis daily fields {first}-{train_to} (fit), {train_to + 1}-{last} (check): mean-sea-level pressure for the AO, 500 hPa height for the NAO; CPC daily AO and NAO'}
-    for name in ('ao', 'nao'):
-        fld = FIELD[name]
-        ltm = N[fld][:, :29]
-        days, fields = [], []
-        for y in range(first, last + 1):
-            a = _r1_year(y, fld)
-            for i in range(len(a)):
-                d = date(y, 1, 1) + timedelta(days=i)
-                days.append(d)
-                fields.append(a[i] - ltm[_doy(d)])
-            log(f'r1 {fld} {y}')
-        X = np.stack(fields).reshape(len(fields), -1)
-        Xw = X * wts.ravel()
-        days = np.array(days)
-        yrs = np.array([d.year for d in days])
-        tr, te = yrs <= train_to, yrs > train_to
-        mean = Xw[tr].mean(0)
-        U, sv, Vt = np.linalg.svd(Xw[tr] - mean, full_matrices=False)
-        V = Vt[:k]
-        pcs = (Xw - mean) @ V.T
-        y = np.array([cpc[name].get(d, np.nan) for d in days])
-        ok = np.isfinite(y)
-        A = np.c_[pcs, np.ones(len(pcs))]
-        lam = 1e-3 * np.trace(A[tr & ok].T @ A[tr & ok]) / (k + 1)
-        coef = np.linalg.solve(A[tr & ok].T @ A[tr & ok] + lam * np.eye(k + 1), A[tr & ok].T @ y[tr & ok])
-        pred = A @ coef
-        r_tr = float(np.corrcoef(pred[tr & ok], y[tr & ok])[0, 1])
-        r_te = float(np.corrcoef(pred[te & ok], y[te & ok])[0, 1])
-        rmse = float(np.sqrt(np.mean((pred[te & ok] - y[te & ok]) ** 2)))
-        w = (V.T @ coef[:k]) * wts.ravel()                                  # per cell, on the raw anomaly
-        c = float(coef[k] - mean @ V.T @ coef[:k])
-        out[name] = {'field': fld, 'w': _pack(w.reshape(len(NLAT), len(NLON)), 1e-7), 'c': round(c, 5),
-                     'check': {'r_fit': round(r_tr, 3), 'r_check': round(r_te, 3), 'rmse_check': round(rmse, 3),
-                               'from': f'{train_to + 1}-01-01', 'to': str(days[te & ok][-1]), 'days': int((te & ok).sum())}}
-        log(f'{name} ({fld}): r fit {r_tr:.3f}, r on {train_to + 1}-{last} {r_te:.3f}, rmse {rmse:.3f}')
-    PATTERNS.write_text(json.dumps(out, separators=(',', ':')))
-    log(f'wrote {PATTERNS} ({PATTERNS.stat().st_size // 1024} kB)')
-
-
-def indices(run, got, N):
-    P = json.loads(PATTERNS.read_text())
-    W = {k: _unpack(P[k]['w']) for k in ('ao', 'nao')}
-    run_d = run.date()
-    days = list(range(0, DAYS + 1))
-    res = {}
-    for name in ('ao', 'nao'):
-        fld = P[name].get('field', 'slp')
-        ltm = N[fld][:, :29]
-        mem = []
-        for m in MEMBERS:
-            row = []
-            for d in days:
-                a = got.get((fld, m, d))
-                if a is None or (d == 0 and m != 'gec00'):
-                    row.append(None)
-                    continue
-                an = a - ltm[_doy(run_d + timedelta(days=d))]
-                row.append(round(float(np.nansum(an * W[name]) + P[name]['c']), 3))
-            mem.append(row)
-        cols = [[r[i] for r in mem if r[i] is not None] for i in range(1, len(days))]
-        res[name] = {'members': [r[1:] for r in mem], 'day0': mem[0][0],
-                     'mean': [round(float(np.mean(c)), 3) if c else None for c in cols],
-                     'check': P[name]['check']}
+def run(old=None, weekly=None):
+    """-> the page's `indices`, from the runs the weekly maps were made from (`weekly`: their part of longrange.json).
+    Kept while neither has changed; CPC's measured days move on by themselves."""
+    if not weekly or not weekly.get('run_late'):
+        return old
+    r, late = (datetime.strptime(weekly[a], ISO).replace(tzinfo=timezone.utc) for a in ('run', 'run_late'))
+    was, old = old, old if (old or {}).get('fit') else None                  # the way it was made until 26 Dec 2026 had no fit
     obs = {}
-    for name, url in (('ao', CPC_AO), ('nao', CPC_NAO)):
+    for k in NAMES:
         try:
-            rows = _cpc(url)
-            last = sorted(rows)[-90:]
-            obs[name] = [[d.isoformat(), round(rows[d], 3)] for d in last]
-        except Exception as e:                                             # noqa: BLE001
-            log(f'lr_gefs cpc {name}: {e}')
-    return {'run': run.strftime('%Y-%m-%dT%H:%MZ'), 'days': [(run_d + timedelta(days=d)).isoformat() for d in days[1:]],
-            'ao': res['ao'], 'nao': res['nao'], 'observed': obs,
-            'source': 'Worked out here from NOAA GEFS (31 members, 00Z) with our own fit of CPC\'s indices; observed: NOAA CPC'}
-
-
-def run(old=None):
-    """-> the page's `indices`: kept as they are while the newest run is the one already read."""
-    r = newest_run()
-    if r is None:
+            obs[k] = measured(k)
+        except Exception as e:                                               # noqa: BLE001
+            log(f'lr_gefs cpc {k}: {type(e).__name__}: {e}')
+            obs[k] = {date.fromisoformat(d): v for d, v in ((old or {}).get('observed') or {}).get(k, [])}
+    with_ecmwf = 'm' in (weekly.get('ecmwf') or [])
+    made = {'run': weekly['run'], 'run_late': weekly['run_late'], 'ecmwf': with_ecmwf, 'fit': fit()['made']}
+    seen = {k: [[d.isoformat(), round(obs[k][d], 3)] for d in sorted(obs[k])[-MEASURED:]] for k in NAMES}
+    if old and all(old.get(a) == b for a, b in made.items()) and old.get('observed') == seen and whole(old):
         return old
-    if old and old.get('run') == r.strftime('%Y-%m-%dT%H:%MZ'):
-        # the observed days still move on
-        try:
-            for name, url in (('ao', CPC_AO), ('nao', CPC_NAO)):
-                rows = _cpc(url)
-                old['observed'][name] = [[d.isoformat(), round(rows[d], 3)] for d in sorted(rows)[-90:]]
-        except Exception:                                                  # noqa: BLE001
-            pass
-        return old
-    return indices(r, read_run(r), normals())
+    near, far = gefs_days(r, 1, 14), gefs_days(late, 15, DAYS)
+    ecm = ecmwf_days(r)['m'] if with_ecmwf else None
+    if ecm is not None and not all(_have(a) for a in ecm):
+        ecm = None
+    out = {k: one(k, r, late, near, far, ecm, obs[k]) for k in NAMES}
+    if not whole(out):                                                       # the next call tries again
+        log(f'lr_gefs: GEFS {r:%Y-%m-%d} is not all there')
+        if old and whole(old):
+            return {**old, 'observed': seen}
+        if any('index' not in out[k]['weeks'][0] for k in NAMES):
+            return was
+    return {**made, 'days': [(r.date() + timedelta(days=d)).isoformat() for d in range(DAYS + 1)], **out, 'observed': seen,
+            'source': "Worked out by MyWeatherUK from NOAA GEFS and ECMWF's ensemble; measured: NOAA CPC"}
 
 
 if __name__ == '__main__':
     warnings.filterwarnings('ignore')
     try:
-        if len(sys.argv) > 1 and sys.argv[1] == 'patterns':
-            patterns()
-        else:
-            o = run()
-            print(json.dumps({'run': (o or {}).get('run')}))
-    except Exception:
+        from .common import DATA
+        o = run(None, json.loads((DATA / 'longrange.json').read_text()).get('weekly'))
+        print(json.dumps({a: b for a, b in o.items() if a in ('run', 'run_late', 'ecmwf', 'fit')} | {k: o[k]['weeks'] for k in NAMES} if o else {}))
+    except Exception:                                                        # noqa: BLE001
         traceback.print_exc()
         sys.exit(1)
