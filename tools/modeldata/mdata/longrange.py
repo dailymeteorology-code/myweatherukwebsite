@@ -15,13 +15,15 @@ the models' own global fields, the mean of the wind all the way round the 60°N 
                (mdata/lr_vortex.py)
     normal     the 1991-2020 average for each day of the year (NASA's MERRA-2; mdata/lr_vortex.json)
 The MJO: the Bureau of Meteorology's real-time RMM index (RMM1, RMM2, its phase and amplitude), the
-past 90 days, and (16 Nov 2026) the MJO forecast from the same GEFS run as the vortex's: every member's
-RMM1 and RMM2, daily to 35 days, with their mean. No centre publishes its MJO forecast as open numbers, so
-it is worked out here (mdata/mjo.py: our own RMM patterns, checked against the Bureau's index).
+past 90 days, and the MJO forecast from the same GEFS run as the vortex's: no centre publishes its own as
+open numbers, so it is worked out here (mdata/mjo.py: our own RMM patterns, checked against the Bureau's
+index). Since 26 Dec 2026 GEFS's drift is taken out as its past forecasts have shown it, and each of the
+five weeks has the chances that the MJO is weak or over each part of the tropics (mdata/lr_mjo.py).
 
 The 1.10 update (10 Dec 2026) adds, each kept until its source has something new:
     seasonal   MWUK Long Range, now calibrated on 15 years of real NMME forecasts (mdata/seasonal.py, lr_hindcast.py). Since
-               26 Dec 2026 the next 30 days and the month ahead are made from their own days (mdata/lr_month.py)
+               26 Dec 2026 the next 30 days and the month ahead are made from their own days (mdata/lr_month.py), and the
+               three months from the first of them and from how far the climate has warmed (mdata/lr_season.py)
     weekly     the five weeks ahead: temperature, rain, pressure, 500 hPa. Since 25 Dec 2026 GEFS and ECMWF's ensemble,
                corrected by their own past errors, with chances and the record of past forecasts (mdata/lr_weeks.py)
     indices    the NAO and AO for the same five weeks, day by day and week by week, with chances and the record of past
@@ -215,37 +217,46 @@ def main():
     except Exception as e:                                  # noqa: BLE001
         print(f'longrange indices: {type(e).__name__}: {e}'[:300], file=sys.stderr)
 
-    # the next 30 days and the month ahead (mdata/lr_month.py), from the days the weekly maps have just read: a second
-    # or two. Here over the seasonal outlook we have, and once more below over the new one
+    # the next 30 days and the month ahead (mdata/lr_month.py), from the days the weekly maps have just read, and then the
+    # three months from that month (mdata/lr_season.py): a second or two. Here over the seasonal outlook we have, and once
+    # more below over the new one
     def with_month(sea):
-        if not sea or not out['weekly']:
+        if not sea:
             return sea
-        from .lr_month import keep_last, run as month_run
+        if out['weekly']:
+            from .lr_month import keep_last, run as month_run
+            try:
+                sea = month_run(sea, out['weekly'])
+            except Exception as e:                          # noqa: BLE001  (keep the last good one, while it is fresh)
+                print(f'longrange month: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+                sea = keep_last(sea, old.get('seasonal'))
         try:
-            return month_run(sea, out['weekly'])
-        except Exception as e:                              # noqa: BLE001  (keep the last good one, while it is fresh)
-            print(f'longrange month: {type(e).__name__}: {e}'[:300], file=sys.stderr)
-            return keep_last(sea, old.get('seasonal'))
+            from .lr_season import run as season_run
+            return season_run(sea)
+        except Exception as e:                              # noqa: BLE001  (leave the seasonal models' own)
+            print(f'longrange season: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+            return sea
     out['seasonal'] = with_month(out['seasonal'])
     made_of = lambda o: [(o.get('weekly') or {}).get('run'), ((o.get('seasonal') or {}).get('days') or {}).get('run'),  # noqa: E731
+                         ((o.get('seasonal') or {}).get('three') or {}).get('fit'),
                          *((o.get('indices') or {}).get(k) for k in ('run', 'run_late', 'ecmwf', 'fit')),
                          *(((o.get('vortex') or {}).get('outlook') or {}).get(k) for k in ('run', 'fit'))]
     if made_of(out) != made_of(old):
         out['seconds'] = round(time.time() - t0, 1)
         write_json(OUT, out)
-    # the MJO forecast from the vortex's GEFS run (a new run's 31 members take a quarter of an hour to read,
-    # once, so everything else is written first)
+    # the MJO forecast from the vortex's GEFS run (mdata/lr_mjo.py: a new run's 31 members take a minute or two to
+    # read, once, so everything else is written first)
     old_fc = (old.get('mjo') or {}).get('gefs')
     out['mjo'] = dict(out.get('mjo') or {})
     out['mjo']['gefs'] = old_fc
     run = (v.get('gefs') or {}).get('run')
-    if run and (old_fc or {}).get('run') != run:
+    if run and ((old_fc or {}).get('run') != run or not old_fc.get('weeks')):
         out['seconds'] = round(time.time() - t0, 1)
         write_json(OUT, out)
     if run:
         try:
-            from .mjo import forecast as mjo_forecast
-            out['mjo']['gefs'] = mjo_forecast(datetime.fromisoformat(run[:10]).date())
+            from .lr_mjo import forecast as mjo_forecast
+            out['mjo']['gefs'] = mjo_forecast(datetime.fromisoformat(run[:10]).date(), old_fc)
         except Exception as e:                              # noqa: BLE001  (keep the last good forecast)
             print(f'longrange mjo forecast: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     # MWUK Long Range (mdata/seasonal.py, 30 Nov 2026): the three months ahead, and the month as the seasonal models

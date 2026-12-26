@@ -167,30 +167,39 @@ def gone(v, d: date, a):
 
 
 # ── a period ──────────────────────────────────────────────────────────────────────────────────────────
+def normal_of(v, mid: date):
+    """The normal of a period of about 30 days round `mid` and its spread from year to year, in the working scale."""
+    c = cal()['vars'][v]
+    ph = phase(mid)
+    return waves(ph, c['mean']), np.sqrt(np.maximum(waves(ph, c['var']), 0.15 * c['var'][0]))
+
+
+def said(v, z, sd, m, s):
+    """A forecast z (in the climate's own spread `s` round its normal `m`) that misses by `sd` -> its chances and its difference
+    from normal, as `chances` gives them."""
+    from scipy.special import ndtr
+    diff = z * s if v == 't' else 100 * z * s / m if v == 'w' else 100 * ((np.maximum(m + z * s, 0) / np.maximum(m, 0.3)) ** 2 - 1)
+    return {'lo': ndtr((-Z20 - z) / sd), 'hi': ndtr((z - Z20) / sd), 'up': ndtr(z / sd), 'diff': diff, 'typical': m}
+
+
 def chances(v, mean, mid: date, lead=None):
     """The mean of a period's days (its middle: `mid`) -> {lo, hi: the chance of 1991-2020's lowest and highest fifth, up: of
     more than normal, 0 to 1; diff: the difference from normal, degrees C or %; typical: the normal, in the working scale},
     on the working grid.
     lead: days to the month's first (minus: days gone); None for the next 30 days."""
-    from scipy.special import ndtr
     c = cal()['vars'][v]
-    ph = phase(mid)
-    m = waves(ph, c['mean'])
-    var = np.maximum(waves(ph, c['var']), 0.15 * c['var'][0])
-    s = np.sqrt(var)
+    m, s = normal_of(v, mid)
     x = mean
     if v == 'p':                                                             # the root of the expected rain is more than the expected root, by the spread that is left
         q = 0.6 if lead is None else np.interp(lead, (-7, -3, 1, 6, 11), (0.5, 0.7, 0.85, 0.95, 1.0))
-        x = np.sqrt(np.maximum(mean - q * var, 0))
+        x = np.sqrt(np.maximum(mean - q * s ** 2, 0))
     z = (x - m) / s
     if lead is None:
         err = c['next30']['err'][0]
     else:
         kn = cal()['knots']
         err = max(np.interp(lead, kn, c['month']['err_days']), 0.03) * c['month']['err'][0]
-    sd = np.minimum(np.sqrt(err), cal()['widest'])
-    diff = z * s if v == 't' else 100 * z * s / m if v == 'w' else 100 * ((np.maximum(m + z * s, 0) / np.maximum(m, 0.3)) ** 2 - 1)
-    return {'lo': ndtr((-Z20 - z) / sd), 'hi': ndtr((z - Z20) / sd), 'up': ndtr(z / sd), 'diff': diff, 'typical': m}
+    return said(v, z, np.minimum(np.sqrt(err), cal()['widest']), m, s)
 
 
 def to_grid(a):
@@ -221,9 +230,14 @@ def pack(v, c, rec, honest, gain, old=None, share=0.0):
         o['up'] = ndtr((b - a) / 2)                                          # the normal curve that has these two ends
         ok = np.isfinite(o['lo']) & np.isfinite(o['hi']) & np.isfinite(o['diff'])
         f = {k: np.where(ok, (1 - share) * a + share * np.nan_to_num(o[k]), a) for k, a in f.items()}
+    return written(v, f, to_grid(c['typical']), rec, honest, gain, share)
+
+
+def written(v, f, typical, rec, honest, gain, share=0.0):
+    """A forecast on the page's grid (lo, hi, up from 0 to 1; diff) as the page reads it. typical: the normal in the working scale."""
     if v == 'p':                                                             # a dry season's "fifths" and "% of normal" say nothing
-        dry = to_grid(c['typical']) ** 2 < DRY
-        f = {k: np.where(dry, np.nan, a) for k, a in f.items()}
+        dry = typical ** 2 < DRY
+        f = {k: np.where(dry, np.nan, f[k]) for k in ('lo', 'hi', 'up', 'diff')}
     lo, hi = RANGES[v]
     d = enc(np.clip(f['diff'], lo, hi), lo, hi)
     # `anom` is in the weather's units, `pct` in % of normal: the page before this one drew the wind's `anom` in m/s

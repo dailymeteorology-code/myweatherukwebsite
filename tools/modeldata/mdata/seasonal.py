@@ -234,15 +234,16 @@ def _months_since_1960(v):
 
 
 def nmme(init):
-    """-> {model: {'t': [mem, target, ny, nx], 'p': ..., 'targets': [month index]}} (cached for the init)."""
+    """-> {model: {'t': [mem, target, ny, nx], 'p': ..., 'targets': [month index]}}, kept for the init. A model that was late
+    is asked for again every time, so that it comes in when its files do."""
     import netCDF4 as nc
     f = CACHE / f'nmme_{init}.npz'
-    if f.exists():
-        z = dict(np.load(f, allow_pickle=True))
-        return z['models'].item()
+    models = np.load(f, allow_pickle=True)['models'].item() if f.exists() else {}
+    had = set(models)
     ym = init[:6]
-    models = {}
     for m in NMME_MODELS:
+        if m in models:
+            continue
         got = {}
         for var, key in (('tmp2m', 't'), ('prate', 'p')):
             url = f'{NMME}/{m}/{init}/{m}.{var}.{ym}.anom.nc'
@@ -267,8 +268,12 @@ def nmme(init):
             models[m] = got
             log.warning(f'seasonal: NMME {m} {got["t"].shape[0]} members')
     # the CFSv2 climate (forecast minus anomaly) for each target month, for the fresh CFSv2 runs
-    clim = {}
+    clim = dict(models.get('_cfs_clim') or {})
+    if had and set(models) == had and len(clim) == 2:
+        return models
     for var, key in (('tmp2m', 't'), ('prate', 'p')):
+        if key in clim:
+            continue
         try:
             fs, an = (f'{NMME}/ENSMEAN/{init}/CFSv2.{var}.{ym}.ENSMEAN.{kind}.nc' for kind in ('fcst', 'anom'))
             arrs = []

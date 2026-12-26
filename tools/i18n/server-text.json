@@ -147,6 +147,7 @@
   "Large hail, gusts and tornadoes follow published studies, because no open record of them covers the UK.",
   "fitted to lightning: the chance is worked out so that it matches how often lightning came within 40 km (25 miles) in the three hours round the time, and on a whole-day map at any time of the day, counting only what is still to come",
   "Every model is brought to one 10 km map, from the middle of the Atlantic to the Urals and from Svalbard to the Sahel.",
+  "Every model is brought to one 10 km map, from the middle of the Atlantic to the Caspian Sea and from the Arctic to the Sahel.",
   "From each: 40 ingredients of a storm (moisture, buoyancy, inhibition, cold cloud, wind shear, dry air aloft and more), 12 measures of where they meet (converging winds, fronts, hills lifting the wind, warm and cold air on the move), the ground (height, roughness, land and sea, coast), the season (sun, time of day and year, the usual lightning of the place) and what lies round about.",
   "Decision trees and two small networks that learned from five years of recorded lightning give each model's chance; the rain of every ensemble member spreads it; ICON-EU's own lightning moves it up or down; it is set, by hours ahead, season and place, against the strikes that were recorded; and the first two maps also use the strikes of the three hours before the run.",
   "Over the UK and Ireland every map the UK run has too is the UK run's own, so a place reads the same on both.", "The first day is the surest, and the fourth is still of use.",

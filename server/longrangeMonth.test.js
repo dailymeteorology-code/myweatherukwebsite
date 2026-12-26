@@ -1,7 +1,7 @@
-/* What the 1-month outlook says (src/components/modeldata/longrange/monthly.js), worked out from what the server sends. */
+/* What the 1-month and the 3-month outlook say (src/components/modeldata/longrange/monthly.js), worked out from what the server sends. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaOf, shownNothing, monthSays, monthRecord, skillLevel, knownDays, rangeLabel, skillRows, changeRows } from '../src/components/modeldata/longrange/monthly.js';
+import { areaOf, shownNothing, leansOneWay, monthSays, monthRecord, seasonSignals, longTest, skillLevel, knownDays, rangeLabel, seasonLabel, skillRows, changeRows } from '../src/components/modeldata/longrange/monthly.js';
 import { threeChances, anyGrey, NO_GAIN } from '../src/components/modeldata/longrange/weekly.js';
 
 const rec = (uk, eu = uk) => ({ n: 183, uk, eu });
@@ -21,6 +21,8 @@ test('no forecast is given where past ones were no better than the average, by t
   assert.equal(shownNothing({ gain: 0.2, record: rec({ ...R, rpss: -0.008 }, R) }, 'uk'), true);
   assert.equal(shownNothing({ gain: 0.2, record: rec({ ...R, rpss: -0.008 }, R) }, 'eu'), false);
   assert.equal(shownNothing({ gain: null, record: null }, 'uk'), false);
+  assert.equal(shownNothing({ gain: 0.2, record: rec({ ...R, rpss: 0.02, sure: false }, { ...R, sure: true }) }, 'uk'), true);       // a gain that could be luck
+  assert.equal(shownNothing({ gain: 0.2, record: rec({ ...R, rpss: 0.02, sure: false }, { ...R, sure: true }) }, 'eu'), false);
   assert.equal(monthSays('p', { nothing: true, up: 80, anom: 30, mid: 60 }), 'Rain: no better than the average here, this far ahead');
 });
 
@@ -35,6 +37,13 @@ test('the sentence says which way, how sure and how much, and claims nothing a n
   assert.equal(monthSays('p', null), 'Rain: no forecast here');
 });
 
+test('the amount is given only where the sentence says which way', () => {
+  for (const [k, c] of [['t', { up: 78, anom: 0.82, mid: 60 }], ['w', { up: 52, anom: 1, mid: 60 }], ['t', { up: 53, anom: 0.1, mid: 75 }], ['p', { nothing: true, up: 80, anom: 30 }], ['w', { up: 11, anom: -8.4, mid: 60 }]]) {
+    assert.equal(leansOneWay(k, c), monthSays(k, c).includes(' than normal, by about '), `${k} ${JSON.stringify(c)}`);
+  }
+  assert.equal(leansOneWay('t', null), false);
+});
+
 test('the record names a gain only where there is one', () => {
   assert.equal(monthRecord('t', { record: rec(R) }, 'uk'), 'Right about warmer or colder than normal in 8 of 10 past forecasts. Out by 0.7 °C on average; a guess from recent years, by 0.8 °C.');
   const p = { rpss: 0.115, hit: 64, guess: 52, out: 29, out_recent: 33 };
@@ -43,6 +52,27 @@ test('the record names a gain only where there is one', () => {
   assert.match(monthRecord('t', { record: rec({ rpss: 0.2, hit: 79, guess: 80, out: 0.83, out_recent: 0.85 }) }, 'uk'), /8 of 10 past forecasts, about as often as a guess from recent years\.$/);
   assert.match(monthRecord('w', { nothing: true, record: rec({ rpss: 0, hit: 53, guess: 61, out: 13, out_recent: 13 }) }, 'uk'), /5 of 10 past forecasts, about as often as a guess/);
   assert.equal(monthRecord('t', {}, 'uk'), null);
+  // out by as much as the guess, but more often on the right side: only what is better is said
+  assert.equal(monthRecord('w', { record: rec({ rpss: 0.037, hit: 59, guess: 52, out: 7, out_recent: 7 }) }, 'uk'), 'Right about windier or calmer than normal in 6 of 10 past forecasts; a guess from recent years, in 5 of 10.');
+});
+
+test('the three months name what they rest on, the strongest first', () => {
+  const at = (parts, x = {}) => ({ up: 70, mid: 60, anom: 1, parts, ...x });
+  assert.deepEqual(seasonSignals({ t: at({ warming: 0.58, first: -0.3 }), p: at({ first: 13.4 }), w: at({ first: -6.6 }) }, 'January'), [
+    'What is known of January: +15% rain over the three months', 'What is known of January: −7% wind over the three months',
+    'The warming climate: +0.6 °C against the 1991–2020 normal', 'What is known of January: −0.3 °C over the three months']);
+  // what hardly moves it is no signal, and a weather for which no forecast is given has no say
+  assert.deepEqual(seasonSignals({ t: at({ warming: 0.58, first: -0.01 }), p: at({ first: 13 }, { nothing: true }), w: at({ first: 1 }) }, 'May'), ['The warming climate: +0.6 °C against the 1991–2020 normal']);
+  assert.deepEqual(seasonSignals({ t: at({ warming: 0.05 }), p: null, w: at({}) }, 'May'), []);
+  assert.deepEqual(seasonSignals({}, 'May'), []);
+});
+
+test('the longer test of the temperature, in two sentences', () => {
+  const s = longTest({ from: '2011', n: 180, uk: { old: 0.03, new: 0.175, recent: 0.041 }, eu: { old: 0.141, new: 0.14, recent: 0.079 } });
+  assert.equal(s.length, 2);
+  assert.match(s[0], /since 2011, each time knowing only the years before\. For the UK it was 18% better than the normal chances; a guess from recent years was 4% better, and this outlook as it was before 26 December 2026 was 3% better\.$/);
+  assert.equal(s[1], 'For Europe as a whole it was 14% better, against 8% for a guess from recent years and 14% for the outlook as it was.');
+  assert.deepEqual([longTest(undefined), longTest({ uk: { new: 0 } })], [[], []]);
 });
 
 test('the levels, and the days of the month', () => {
@@ -51,6 +81,7 @@ test('the levels, and the days of the month', () => {
   assert.deepEqual(knownDays(undefined), []);
   assert.equal(rangeLabel([-7, 0]), 'The month, once it has begun');
   assert.equal(rangeLabel([1, 10]), 'The month, 1 to 10 days before it');
+  assert.deepEqual([[-7, 0], [11, 24]].map(seasonLabel), ['The three months, once begun', 'The three months, 11 to 24 days before']);
 });
 
 test('the three chances are whole fives, none under 5, and make 100', () => {
@@ -80,6 +111,14 @@ test('the accuracy table: a row for each outlook, grey where it was no better, e
   assert.deepEqual(changeRows(sea).map((r) => [r.id, r.n, ...r.uk]), [['t', 184, 0.119, 0.217], ['p', 184, 0.005, 0.027]]);      // the last entry: all of them
   assert.deepEqual(changeRows({ verification: V }), []);
   assert.deepEqual(skillRows(null, 'uk'), []);
+  // the three months with their own record: it takes the place of the older one
+  const luck = { ...R, rpss: 0.02, sure: false };
+  sea.three = { record: { t: [g([-7, 0], R), g([1, 10], R)], p: [g([-7, 0], R), g([1, 10], luck)], w: [g([-7, 0], R), g([1, 10], R)] },
+    later: { t: [g(null, R), g(null, R)], p: [g(null, none), g(null, none)], w: [g(null, none), g(null, none)] }, against_old: { t: [{ n: 179, uk: [0.111, 0.391], eu: [0.235, 0.301] }], p: [{ n: 168, uk: [0.004, 0.015], eu: [0.002, 0.022] }], w: [] } };
+  const now = skillRows(sea, 'uk');
+  assert.deepEqual(now.map((r) => r.id), ['next30', 'month0', 'month1', 'season0', 'season1', 'later']);
+  assert.deepEqual(now.slice(3).map((r) => [r.t.none, r.p.none, r.w.none]), [[false, false, false], [false, true, false], [false, true, true]]);
+  assert.deepEqual(changeRows(sea).map((r) => [r.id, r.label, r.n]), [['t', 'Temperature, the month ahead', 184], ['p', 'Rain, the month ahead', 184], ['st', 'Temperature, the three months', 179], ['sp', 'Rain, the three months', 168]]);
 });
 
 test('the grey key is shown only when the map has grey in it', () => {

@@ -1,11 +1,12 @@
-"""The MJO forecast from NOAA's GEFS (16 Nov 2026, at the user's request: "MJO forecast from GEFS").
+"""The MJO's patterns (16 Nov 2026, at the user's request: "MJO forecast from GEFS").
 
-No centre publishes its MJO forecast as open numbers, and Wheeler and Hendon's (2004) RMM patterns
-are not open data either, so both are made here, from keyless sources only:
+Wheeler and Hendon's (2004) RMM patterns are not open data, so ours are made here, from keyless sources only:
 
     python -m mdata.mjo build       our own RMM patterns (once, about 15 minutes; kept on D:)
     python -m mdata.mjo validate    our RMM1 and RMM2 against the Bureau of Meteorology's
-    python -m mdata.mjo forecast    the newest GEFS 00Z run's forecast (mdata.longrange calls forecast())
+
+The forecast itself is made by mdata/lr_mjo.py since 26 Dec 2026, which keeps these patterns in lr_mjo.json and
+borrows this file's reading of GEFS. (Until then it was made here, and needed all the records below every day.)
 
 1. The patterns, Wheeler and Hendon's recipe:
    - daily OLR: NOAA's OLR Climate Data Record (HIRS, 1 degree, 1979 to about three days ago), and
@@ -30,19 +31,6 @@ are not open data either, so both are made here, from keyless sources only:
 2. Validation: our RMM against the Bureau's real-time index over the last three years (the Bureau's has
    only the 120-day mean taken off since 2014, as ours). 16 Nov 2026, 15 Nov 2023 to 13 Nov 2026 (1095
    days): see VALIDATION and the forecast's 'validation'.
-3. The forecast, every member of the newest 00Z run (the control and the 30 perturbed), 35 days of daily
-   means: u850 and u200 from the 00, 06, 12 and 18Z fields (as Reanalysis 1's daily means), OLR from the
-   four 6-hour means of ULWRF at the top of the atmosphere (pgrb2ap5 holds it, at 6-hourly steps). Each
-   day's anomaly needs the 120 days before it, so the forecast is spliced onto the observed days:
-     OLR    the OLR record to its last day; the days after it (usually two or three), the GEFS
-            control's first day of the run made that day, less the bias below
-     winds  Reanalysis 1 to its last day (17 March 2026: NOAA has not updated it since), then GFS's own
-            analyses (00, 06, 12 and 18Z, 1 degree, AWS) less their mean difference from Reanalysis 1
-            over the 120 days both have
-   The model's bias, the lead-0 difference: for each field and longitude, the mean over the last 60 days
-   of the GEFS control's first day less the observed day. It is taken off every day of every member. It is
-   the model's bias at the start; how the model drifts later in a run cannot be known without its
-   hindcasts, so that is not corrected (and it is why the members' later weeks are the least sure).
 """
 from __future__ import annotations
 
@@ -51,7 +39,6 @@ import json
 import re
 import struct
 import sys
-import threading
 import time
 import traceback
 import urllib.error
@@ -82,9 +69,6 @@ BASE = (date(1979, 1, 1), date(2001, 12, 31))
 FIELDS = ('olr', 'u850', 'u200')
 GRIB_KEY = {'olr': ':ULWRF:top of atmosphere:', 'u850': ':UGRD:850 mb:', 'u200': ':UGRD:200 mb:'}
 WINDOW = 120                               # the previous days whose mean is taken off
-BIAS_DAYS = 60                             # the lead-0 bias: the mean over this many recent days
-DAYS = 35                                  # a GEFS 00Z run: 840 hours
-MEMBERS = ['gec00'] + [f'gep{m:02d}' for m in range(1, 31)]
 OMEGA = 2 * np.pi / 365.25
 CHECK = {'olr': (50.0, 500.0, 2.0), 'u850': (-80.0, 80.0, 0.5), 'u200': (-120.0, 120.0, 0.5)}  # lo, hi, least spread
 
@@ -452,64 +436,6 @@ def gfs_obs(d0: date, d1: date):
     return out
 
 
-def _gefs_member(run: date, member: str, days: int, workers=None):
-    """One member's daily means for days 0..days-1 of the 00Z run: (days, 3, 144) in FIELDS order."""
-    base = f'{GEFS_BUCKET}/gefs.{run:%Y%m%d}/00/atmos/pgrb2ap5/{member}.t00z.pgrb2a.0p50.f'
-    tasks = []
-    for h in range(0, 24 * days + 1, 6):
-        fields = []
-        if h < 24 * days:
-            fields += ['u850', 'u200']
-        if h >= 6:
-            fields.append('olr')
-        tasks.append((h, tuple(fields)))
-
-    def one(t):
-        h, fields = t
-        for attempt in range(3):
-            try:
-                return h, _grib_fields(f'{base}{h:03d}', fields, hour=h)
-            except Exception as e:                          # noqa: BLE001
-                last = e
-                time.sleep(1 + 2 * attempt)
-        raise IOError(f'{member} f{h:03d}: {last}')
-    with cf.ThreadPoolExecutor(workers or 8) as ex:
-        got = dict(ex.map(one, tasks))
-    out = np.zeros((days, 3, 144))
-    for k in range(days):
-        out[k, 0] = np.mean([got[24 * k + h]['olr'] for h in (6, 12, 18, 24)], axis=0)
-        for j, f in ((1, 'u850'), (2, 'u200')):
-            out[k, j] = np.mean([got[24 * k + h][f] for h in (0, 6, 12, 18)], axis=0)
-    return out
-
-
-def gefs_day0(d0: date, d1: date):
-    """The GEFS control's first day, d0..d1, from the 00Z run of each day: (n, 3, 144), NaN where missing.
-    Kept on D: once fetched."""
-    have = _store('gefs_day0')
-    want = [dn(d0) + k for k in range(dn(d1) - dn(d0) + 1) if dn(d0) + k not in have]
-
-    def one(t):
-        try:
-            return t, _gefs_member(dd(t), 'gec00', 1, workers=4)[0]
-        except Exception as e:                              # noqa: BLE001
-            log(f'GEFS control day 0 {dd(t)}: {type(e).__name__}: {e}'[:200])
-            return t, None
-    if want:
-        with cf.ThreadPoolExecutor(6) as ex:
-            for t, v in ex.map(one, want):
-                if v is not None:
-                    have[t] = v
-        _keep('gefs_day0', have, FIELDS)
-    out = np.full((dn(d1) - dn(d0) + 1, 3, 144), np.nan)
-    for t, v in have.items():
-        i = t - dn(d0)
-        if 0 <= i < len(out):
-            out[i] = v
-    return out
-
-
-# ── the index ──
 def _harm(t):
     t = np.asarray(t, float)
     return np.stack([np.ones_like(t)] + [g(k * OMEGA * t) for k in (1, 2, 3) for g in (np.cos, np.sin)], axis=1)
@@ -690,18 +616,6 @@ def observed(d0: date, d1: date, P):
     return np.stack([_fill_gaps(a)[0] for a in (olr, u['u850'], u['u200'])], axis=1)
 
 
-def lead0_bias(end: date, P, obs=None):
-    """The GEFS control's first day less the observed day, averaged over the BIAS_DAYS days to `end` that
-    have both: (3, 144) in FIELDS order, and the days used."""
-    d0 = end - timedelta(days=BIAS_DAYS + 10)
-    o = observed(d0, end, P) if obs is None else obs
-    g = gefs_day0(d0, end)
-    ok = np.where(np.isfinite(o).all(axis=(1, 2)) & np.isfinite(g).all(axis=(1, 2)))[0][-BIAS_DAYS:]
-    if len(ok) < 20:
-        raise IOError(f'only {len(ok)} days to work out the GEFS bias from')
-    return np.mean(g[ok] - o[ok], axis=0), len(ok)
-
-
 def validate(years=3):
     """Our RMM against the Bureau's for the last `years` years, written to VALIDATION."""
     P = patterns()
@@ -745,250 +659,6 @@ def validate(years=3):
     return out
 
 
-# ── how GEFS drifts as a run goes on ──
-# The lead-0 bias is not the whole story: GEFS's tropical winds drift away from the analyses through a run
-# (the 15 Nov 2026 run's members came back together in phases 2-3 at days 28-34 on u850 and u200 alone,
-# with no OLR signal: a drift, not an MJO). There are no hindcasts to learn it from, so the control member of
-# past runs is kept (every new run's, as it is read anyway, and weekly runs back to Nov 2025 read once) and
-# set against what was then observed: d(L), the mean error at lead L less the mean error at lead 0, weighted
-# towards runs at the same time of year. It is taken off every member on top of the lead-0 bias.
-DRIFT_MIN_RUNS = 12                        # fewer verified runs than this: no drift correction
-DRIFT_SEASON = 60.0                        # days: the season weighting's width (a Gaussian in day of year)
-
-
-def _ctl():
-    f = MJO / 'gefs_ctl.npz'
-    if not f.exists():
-        return {}
-    with np.load(f) as z:
-        return {int(t): z['a'][i] for i, t in enumerate(z['t'])}
-
-
-def _ctl_keep(have):
-    MJO.mkdir(parents=True, exist_ok=True)
-    ts = sorted(have)[-420:]
-    tmp = MJO / 'gefs_ctl.tmp.npz'
-    np.savez(tmp, t=np.array(ts, np.int32), a=np.array([have[t] for t in ts], np.float32))
-    tmp.replace(MJO / 'gefs_ctl.npz')
-
-
-def _gefs_member_daily(run: date, member: str, days: int, workers=8):
-    """A lighter read of one member for learning the drift: one sample a day, the 00Z winds and the OLR of the 6
-    hours to 24Z (36 files, a quarter of the full read). The sampling's own offset (the daily cycle, the tides)
-    is the same at every lead, so it drops out of the drift, which is the error's growth beyond lead 0."""
-    base = f'{GEFS_BUCKET}/gefs.{run:%Y%m%d}/00/atmos/pgrb2ap5/{member}.t00z.pgrb2a.0p50.f'
-    tasks = [(24 * k, tuple((['u850', 'u200'] if k < days else []) + (['olr'] if k else []))) for k in range(days + 1)]
-
-    def one(t):
-        h, fields = t
-        for attempt in range(3):
-            try:
-                return h, _grib_fields(f'{base}{h:03d}', fields, hour=h)
-            except Exception as e:                          # noqa: BLE001
-                last = e
-                time.sleep(1 + 2 * attempt)
-        raise IOError(f'{member} f{h:03d}: {last}')
-    with cf.ThreadPoolExecutor(workers) as ex:
-        got = dict(ex.map(one, tasks))
-    out = np.zeros((days, 3, 144))
-    for k in range(days):
-        out[k, 0] = got[24 * k + 24]['olr']
-        out[k, 1], out[k, 2] = got[24 * k]['u850'], got[24 * k]['u200']
-    return out
-
-
-def train(first: date, last: date, step=7, at_once=3):
-    """The GEFS control's 35 days for past 00Z runs, every `step` days from `first` to `last` (once; kept), read
-    the lighter way (_gefs_member_daily)."""
-    have = _ctl()
-    want = [first + timedelta(days=k) for k in range(0, (last - first).days + 1, step)]
-    want = [r for r in want if dn(r) not in have]
-    log(f'training: {len(want)} past runs to read')
-    t0 = time.time()
-
-    def one(r):
-        try:
-            return r, _gefs_member_daily(r, 'gec00', DAYS, workers=6)
-        except Exception as e:                              # noqa: BLE001
-            log(f'control {r}: {type(e).__name__}: {e}'[:200])
-            return r, None
-    done = 0
-    with cf.ThreadPoolExecutor(at_once) as ex:
-        for r, a in ex.map(one, want):
-            if a is not None:
-                have[dn(r)] = a.astype(np.float32)
-                done += 1
-                if done % 3 == 0:
-                    _ctl_keep(have)
-                    log(f'training: {done} of {len(want)} runs, {time.time() - t0:.0f} s')
-    _ctl_keep(have)
-    return done
-
-
-def _season_w(t, target_doy):
-    d = abs(dd(t).timetuple().tm_yday - target_doy)
-    d = min(d, 365 - d)
-    return float(np.exp(-0.5 * (d / DRIFT_SEASON) ** 2))
-
-
-def _errors(P, have=None, obs_end: date = None):
-    """Each verified control run's error, control less observed, at every lead: {run: (DAYS, 3, 144)}."""
-    have = _ctl() if have is None else have
-    end = dn(obs_end or cdr_last())
-    runs = sorted(t for t in have if t + DAYS - 1 <= end)
-    if not runs:
-        return {}
-    obs = observed(dd(runs[0]), dd(runs[-1] + DAYS - 1), P)
-    out = {}
-    for t in runs:
-        o = obs[t - runs[0]:t - runs[0] + DAYS]
-        if np.isfinite(o).all():
-            out[t] = have[t] - o
-    return out
-
-
-def _smooth_leads(d):
-    """A 5-day running mean along the leads (fewer at the ends); lead 0 stays nought."""
-    out = d.copy()
-    for k in range(1, len(d)):
-        lo, hi = max(1, k - 2), min(len(d), k + 3)
-        out[k] = d[lo:hi].mean(axis=0)
-    out[0] = 0.0
-    return out
-
-
-def drift(P, target: date, errs=None, leave_out=None):
-    """d(L): (DAYS, 3, 144), how far the control has drifted from the observed by lead L beyond its lead-0 error,
-    weighted towards runs at target's time of year; with the number of runs and their effective number."""
-    errs = _errors(P) if errs is None else errs
-    runs = [t for t in errs if t != leave_out]
-    if len(runs) < DRIFT_MIN_RUNS:
-        return None, len(runs), 0.0
-    w = np.array([_season_w(t, target.timetuple().tm_yday) for t in runs])
-    e = np.array([errs[t] for t in runs])                    # (n, DAYS, 3, 144)
-    m = np.tensordot(w, e, axes=1) / w.sum()
-    return _smooth_leads(m - m[0:1]), len(runs), float(w.sum() ** 2 / np.sum(w ** 2))
-
-
-def test_drift(P=None):
-    """Leave one out: each verified control run's RMM forecast against our observed RMM, with the lead-0 bias
-    only and with the drift taken off too (each from the other runs). Bivariate correlation and RMSE by lead."""
-    P = P or patterns()
-    errs = _errors(P)
-    runs = sorted(errs)
-    if len(runs) < DRIFT_MIN_RUNS + 1:
-        raise IOError(f'only {len(runs)} verified runs')
-    have = _ctl()
-    obs = observed(dd(runs[0] - WINDOW), dd(runs[-1] + DAYS - 1), P)
-    base = runs[0] - WINDOW
-    truth = rmm(P, base, obs)                                # our observed RMM on every day
-    res = {'lead0': [], 'drift': []}
-    for t in runs:
-        others = [u for u in runs if u != t]
-        w = np.array([_season_w(u, dd(t).timetuple().tm_yday) for u in others])
-        b0 = np.tensordot(w, np.array([errs[u][0] for u in others]), axes=1) / w.sum()   # the others' lead-0 error
-        d, _, _ = drift(P, dd(t), errs=errs, leave_out=t)
-        win = obs[t - WINDOW - base:t - base]
-        for name, fc in (('lead0', have[t] - b0[None]), ('drift', have[t] - b0[None] - d)):
-            r = rmm(P, t - WINDOW, np.concatenate([win, fc], axis=0))[WINDOW:]
-            res[name].append((r, truth[t - base:t - base + DAYS]))
-    out = {'runs': len(runs), 'from': dd(runs[0]).isoformat(), 'to': dd(runs[-1]).isoformat()}
-    for name, rows in res.items():
-        F = np.array([r for r, _ in rows])                   # (n, DAYS, 2)
-        O = np.array([o for _, o in rows])
-        cor = np.sum(F * O, axis=(0, 2)) / np.sqrt(np.sum(F ** 2, axis=(0, 2)) * np.sum(O ** 2, axis=(0, 2)))
-        rmse = np.sqrt(np.mean(np.sum((F - O) ** 2, axis=2), axis=0))
-        bias = F.mean(axis=0) - O.mean(axis=0)              # (DAYS, 2): the mean forecast less the mean observed
-        out[name] = {'cor': [round(float(x), 3) for x in cor], 'rmse': [round(float(x), 3) for x in rmse],
-                     'mean_error': [[round(float(a), 2), round(float(b), 2)] for a, b in bias]}
-    return out
-
-
-# ── the forecast ──
-def _gefs_run(run: date):
-    """Every member's 35 days, (31, 35, 3, 144); kept on D: (the newest few runs). The control's goes into the
-    store the drift is learnt from."""
-    f = MJO / 'gefs' / f'{run:%Y%m%d}.npy'
-    if f.exists():
-        out = np.load(f)
-        have = _ctl()
-        if dn(run) not in have:
-            have[dn(run)] = out[0].astype(np.float32)
-            _ctl_keep(have)
-        return out
-    t0 = time.time()
-    out = np.zeros((len(MEMBERS), DAYS, 3, 144))
-    with cf.ThreadPoolExecutor(4) as ex:                    # 4 members at a time, 8 files each
-        for i, a in enumerate(ex.map(lambda m: _gefs_member(run, m, DAYS, workers=8), MEMBERS)):
-            out[i] = a
-    for j, fld in enumerate(FIELDS):
-        if _check(out[:, :, j].reshape(-1, 144), fld, f'GEFS {run} {fld}').any():
-            raise IOError(f'GEFS {run} {fld}: days missing')
-    f.parent.mkdir(parents=True, exist_ok=True)
-    np.save(f, out.astype(np.float32))
-    for old in sorted(f.parent.glob('*.npy'))[:-4]:
-        old.unlink(missing_ok=True)
-    have = _ctl()
-    have[dn(run)] = out[0].astype(np.float32)
-    _ctl_keep(have)
-    log(f'GEFS {run}: {len(MEMBERS)} members x {DAYS} days in {time.time() - t0:.0f} s')
-    return out
-
-
-def forecast(run: date, old=None):
-    """The MJO forecast from the GEFS 00Z run of `run`: every member's and the mean's RMM1 and RMM2, daily."""
-    P = patterns()
-    t_start = time.time()
-    G = _gefs_run(run)
-    d_obs0, d_obs1 = run - timedelta(days=WINDOW + 40), run - timedelta(days=1)
-    obs = observed(d_obs0, d_obs1, P)
-    bias, nb = lead0_bias(d_obs1, P, obs=obs[-(BIAS_DAYS + 11):] if len(obs) >= BIAS_DAYS + 11 else None)
-    filled = []
-    bad = np.where(~np.isfinite(obs).all(axis=(1, 2)))[0]
-    if len(bad):                                            # the OLR record's last days not in yet: GEFS's first days
-        g0 = gefs_day0(dd(dn(d_obs0) + int(bad[0])), d_obs1)
-        for i in bad:
-            for j in range(3):
-                if not np.isfinite(obs[i, j]).all():
-                    g = g0[i - bad[0], j]
-                    if not np.isfinite(g).all():
-                        raise IOError(f'no observation or GEFS first day for {dd(dn(d_obs0) + int(i))} ({FIELDS[j]})')
-                    obs[i, j] = g - bias[j]
-                    filled.append(dd(dn(d_obs0) + int(i)).isoformat())
-    filled = sorted(set(filled))
-    # our own analysis of the 40 days before the run (to set beside the Bureau's)
-    ours = rmm(P, dn(d_obs0), obs)[WINDOW:]
-    t_run = dn(run)
-    d, n_runs, n_eff = drift(P, run)
-    fix = bias[None] + (d if d is not None else 0.0)        # (DAYS, 3, 144): lead-0 bias, then the drift
-    members = []
-    for m in range(len(MEMBERS)):
-        series = np.concatenate([obs[-WINDOW:], G[m] - fix], axis=0)
-        members.append(rmm(P, t_run - WINDOW, series)[WINDOW:])
-    members = np.array(members)                             # (31, 35, 2)
-    mean = members.mean(axis=0)
-    amp = np.hypot(members[..., 0], members[..., 1])
-    v = json.loads(VALIDATION.read_text()) if VALIDATION.exists() else None
-    out = {
-        'run': f'{run:%Y-%m-%d}T00:00Z',
-        'model': 'NOAA GEFS (the control and 30 perturbed members)',
-        'days': [(run + timedelta(days=k)).isoformat() for k in range(DAYS)],
-        'members': [[[round(float(x), 3) for x in d] for d in mem] for mem in members],
-        'mean': [[round(float(x), 3) for x in d] for d in mean],
-        'weak_share': [round(float(np.mean(a < 1.0)), 3) for a in amp.T],
-        'ours': {'days': [dd(dn(d_obs0) + WINDOW + k).isoformat() for k in range(len(ours))],
-                 'rmm': [[round(float(x), 3) for x in d] for d in ours]},
-        'observed_to': {'olr': cdr_last().isoformat(), 'filled': filled},
-        'bias_days': nb,
-        'olr_bias_mean': round(float(np.mean(bias[0])), 2),
-        'drift': {'runs': n_runs, 'effective_runs': round(n_eff, 1)} if d is not None else None,
-        'validation': {k: v[k] for k in ('from', 'to', 'days', 'r_rmm1', 'r_rmm2', 'r_bivariate', 'phase_same',
-                                         'phase_same_when_active', 'phase_within_one_when_active')} if v else None,
-        'seconds': round(time.time() - t_start, 1),
-    }
-    return out
-
-
 def newest_run():
     """The newest 00Z GEFS run whose 30th member has reached day 35 (as mdata.longrange's vortex)."""
     today = datetime.now(timezone.utc).date()
@@ -1013,21 +683,6 @@ if __name__ == '__main__':
             build()
         elif what == 'validate':
             print(json.dumps(validate(float(sys.argv[2]) if len(sys.argv) > 2 else 3), indent=1))
-        elif what == 'forecast':
-            run = date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else newest_run()
-            fc = forecast(run)
-            print(json.dumps({k: v for k, v in fc.items() if k not in ('members',)}, indent=1)[:6000])
-        elif what == 'train':                               # python -m mdata.mjo train 2025-11-26 2026-10-10 [step]
-            print(train(date.fromisoformat(sys.argv[2]), date.fromisoformat(sys.argv[3]),
-                        int(sys.argv[4]) if len(sys.argv) > 4 else 7), 'runs read')
-        elif what == 'test-drift':
-            res = test_drift()
-            write_json(MJO / 'drift_test.json', res)
-            for k in (0, 3, 7, 10, 14, 21, 28, 34):
-                print(f"lead {k:2d}: lead-0 bias only COR {res['lead0']['cor'][k]:.3f} RMSE {res['lead0']['rmse'][k]:.2f} "
-                      f"mean error {res['lead0']['mean_error'][k]} | with drift COR {res['drift']['cor'][k]:.3f} "
-                      f"RMSE {res['drift']['rmse'][k]:.2f} mean error {res['drift']['mean_error'][k]}")
-            print(res['runs'], 'runs', res['from'], '..', res['to'])
         else:
             print(__doc__)
     except Exception:
