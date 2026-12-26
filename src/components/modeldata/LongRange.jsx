@@ -21,7 +21,7 @@ import LrDownload from '@/components/modeldata/longrange/LrDownload';
 import { SstMaps } from '@/components/modeldata/longrange/MapViews';
 import { WeeklyMaps } from '@/components/modeldata/longrange/WeeklyView';
 import { IndexView } from '@/components/modeldata/longrange/IndexView';
-import { EnsoView } from '@/components/modeldata/longrange/IndexCharts';
+import { EnsoView } from '@/components/modeldata/longrange/EnsoView';
 import { VortexView } from '@/components/modeldata/longrange/VortexView';
 import { drawChart, issuedText } from '@/components/modeldata/longrange/lrCommon';
 import { Loader2 } from 'lucide-react';
@@ -258,7 +258,7 @@ function groupsFor(data) {
     { label: 'Drivers', items: [
       { id: 'vortex', label: 'The polar vortex', hint: 'Strong or weak, and the chance it breaks down: the next five weeks', disabled: !data?.vortex },
       { id: 'mjo', label: 'The MJO', hint: 'The tropical storm belt that circles the globe', disabled: !data?.mjo?.days?.length },
-      { id: 'enso', label: 'El Niño and La Niña', hint: 'The Pacific sea temperature, the NMME plume', disabled: !data?.drivers?.enso },
+      { id: 'enso', label: 'El Niño and La Niña', hint: 'The Pacific sea temperature, eight months ahead', disabled: !data?.drivers?.enso },
       { id: 'sst', label: 'Sea temperatures', hint: 'Round the UK and the North Atlantic', disabled: !data?.drivers?.sst },
     ] },
     { label: 'Indices', items: [

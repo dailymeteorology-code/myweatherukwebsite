@@ -154,7 +154,7 @@ export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode 
         <rect x={L} y={Y(0)} width={W - L - R} height={Math.max(0, Y(yMin) - Y(0))} fill={REV_C} opacity={0.07} />
         {wx && <rect x={wx[0]} y={TOP + 1} width={Math.max(2, wx[1] - wx[0])} height={bottom - TOP - 2} fill={t.accent} fillOpacity={0.09} stroke={t.accent} strokeWidth={1.6} rx={3} />}
         <line x1={L} x2={W - R} y1={Y(0)} y2={Y(0)} stroke={REV_C} strokeWidth={1.5} strokeDasharray="6 4" />
-        <text x={L + 6} y={bottom - (exportMode ? 10 : 7)} fontSize={fs} fontWeight="700" fill={REV_C}>Below 0: winds reversed, a breakdown</text>
+        <text x={L + 6} y={bottom - (exportMode ? 10 : 7)} fontSize={fs} fontWeight="700" fill={REV_C} stroke={bg} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Below 0: winds reversed, a breakdown</text>
         <path d={path(normal)} fill="none" stroke={t.ink2} strokeWidth={1.6} strokeDasharray="5 4" />
         {series.members.map((m, i) => <path key={i} d={path(m, cut)} fill="none" stroke={GEFS_C} strokeWidth={1} opacity={fade ? 0.14 : 0.28} />)}
         <path d={path(series.mean, cut)} fill="none" stroke={GEFS_C} strokeWidth={3} opacity={fade ? 0.55 : 1} strokeLinejoin="round" />

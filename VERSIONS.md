@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.26.002 | 2026-12-26 | Patch | — | The three-month outlook no longer overstates its wind | The Christmas list (Dec) |
+| 1.27.000 | 2026-12-26 | Update | — | El Niño: a forecast that starts from the sea as it is, eight months ahead | The Christmas list (Dec) |
+| 1.26.002 | 2026-12-26 | Patch | 4055a7c | The three-month outlook no longer overstates its wind | The Christmas list (Dec) |
 | 1.26.001 | 2026-12-26 | Patch | 5efda91 | Towns keep their weather when the radar is down | The Christmas list (Dec) |
 | 1.26.000 | 2026-12-26 | Update | f761313 | The polar vortex, week by week | The Christmas list (Dec) |
 | 1.25.000 | 2026-12-26 | Update | a911ff5 | Radar and live maps say when their data is down | The Christmas list (Dec) |

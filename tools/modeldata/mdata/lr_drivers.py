@@ -5,7 +5,8 @@
 ENSO plume   every member of every current NMME model's sea-surface temperature, averaged over the Nino 3.4 box
              (5S-5N, 170W-120W), each month for up to a year ahead, against that model's own 1991-2020 climate;
              only the rows of the box are read from each file (byte ranges of CPC's classic NetCDF). With the
-             observed Nino 3.4 of the past 18 months (CPC's OISST indices, also against 1991-2020).
+             observed Nino 3.4 of the past 18 months (CPC's OISST indices, also against 1991-2020). Since 26 Dec 2026
+             the forecast the page shows is put together from it and the weekly measurements in mdata/lr_enso.py.
 Sea temperatures  the North Atlantic and seas round the UK: each of the past 8 weeks observed, then the NMME models'
              average for each of the next 6 months. Observed: NOAA OISST v2.1's daily sea temperature (0.25 degrees,
              averaged to 1 degree) less its own 1991-2020 normal for the day (lr_sst_normal.json, five yearly waves
@@ -35,7 +36,7 @@ import numpy as np
 from .common import DATA, _replace
 from .lr_hindcast import _get, _nc3_layout
 from .lr_gefs import regrid, enc
-from . import lr_psl
+from . import lr_enso, lr_psl
 
 CACHE = DATA / 'longrange'
 NMME = 'https://ftp.cpc.ncep.noaa.gov/NMME/realtime_anom'
@@ -127,6 +128,13 @@ def enso(init, old=None):
     except Exception as e:                                               # noqa: BLE001
         log(f'lr_drivers: sstoi {e}')
     out['source'] = 'NMME (NOAA CPC): every member of each model; observed: CPC OISST indices. Anomalies against 1991-2020.'
+    try:                                                                 # the forecast the page shows: the newest week, the models and what usually follows
+        out['outlook'] = lr_enso.outlook(out, lr_enso.weekly(_get(lr_enso.WEEKLY, timeout=60).decode('ascii', 'replace')))
+    except Exception as e:                                               # noqa: BLE001  (no answer: the weeks known so far)
+        log(f'lr_drivers: weekly Nino 3.4 {type(e).__name__}: {e}'[:160])
+        was = (old or {}).get('outlook')
+        now = was and lr_enso.outlook(out, [(date.fromisoformat(d), v) for d, v in was['weeks']])
+        out['outlook'] = dict(now, top=was['top'], since=was['since']) if now else None
     return out
 
 

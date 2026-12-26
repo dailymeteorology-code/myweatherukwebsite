@@ -78,10 +78,10 @@ function infoFor(k, data) {
 
 /* the five weeks as tiles: the place's own number on the map's colour; the one picked is outlined.
    at: { d, nothing } by week; col(d) its colour, fmt(d) how it is written (the NAO and AO use them too) */
-export function WeekTiles({ t, phone, weeks, at, value, onChange, col, fmt }) {
+export function WeekTiles({ t, phone, weeks, at, value, onChange, col, fmt, label = 'Which week', head = (w) => `Week ${w.week}`, sub = weekDates }) {
   const grey = greyOf(t.light);
   return (
-    <div role="group" aria-label="Which week" style={{ display: 'grid', gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`, gap: phone ? 5 : 8, margin: '4px 0 12px' }}>
+    <div role="group" aria-label={label} style={{ display: 'grid', gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`, gap: phone ? 5 : 8, margin: '4px 0 12px' }}>
       {weeks.map((w, i) => {
         const c = at[i], off = !c || c.nothing, bg = off ? grey : col(c.d), on = i === value;
         return (
@@ -90,8 +90,8 @@ export function WeekTiles({ t, phone, weeks, at, value, onChange, col, fmt }) {
             display: 'grid', gridTemplateRows: '1fr auto', boxShadow: on ? `0 0 0 2.5px ${t.accent}` : 'none',
           }}>
             <span style={{ padding: phone ? '7px 2px 5px' : '8px 6px 7px', minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: phone ? 11.5 : 13, fontWeight: 800 }}>{`Week ${w.week}`}</span>
-              <span style={{ display: 'block', fontSize: phone ? 10.5 : 12, fontWeight: 600, color: t.ink2, lineHeight: 1.25, marginTop: 1 }}>{weekDates(w).map((d) => <span key={d} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{d}</span>)}</span>
+              <span style={{ display: 'block', fontSize: phone ? 11.5 : 13, fontWeight: 800 }}>{head(w)}</span>
+              <span style={{ display: 'block', fontSize: phone ? 10.5 : 12, fontWeight: 600, color: t.ink2, lineHeight: 1.25, marginTop: 1 }}>{sub(w).map((d) => <span key={d} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{d}</span>)}</span>
             </span>
             <span style={{ display: 'grid', placeItems: 'center', minHeight: phone ? 30 : 36, fontSize: phone ? 12.5 : 16, fontWeight: 850, background: rgb(bg), color: inkOn(bg), whiteSpace: 'nowrap' }}
               title={off ? GREY_TEXT : undefined}>{off ? '–' : fmt(c.d)}</span>
@@ -103,7 +103,7 @@ export function WeekTiles({ t, phone, weeks, at, value, onChange, col, fmt }) {
 }
 
 /* how often past forecasts for each week ahead were on the right side of normal at this place; the tick is a guess */
-export function TrackRecord({ t, weeks, at, title = 'How often past forecasts were right here' }) {
+export function TrackRecord({ t, weeks, at, title = 'How often past forecasts were right here', name = (w) => `Week ${w.week}`, guess = 'What a guess from recent years would get' }) {
   if (!at.some((c) => c?.hit != null)) return null;
   const tick = { position: 'absolute', top: -2, bottom: -2, width: 2, marginLeft: -1, background: t.ink };
   return (
@@ -112,7 +112,7 @@ export function TrackRecord({ t, weeks, at, title = 'How often past forecasts we
       <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: '7px 10px', alignItems: 'center', fontSize: 12, fontWeight: 650, color: t.ink3 }}>
         {weeks.map((w, i) => at[i]?.hit != null && (
           <React.Fragment key={w.week}>
-            <span style={{ whiteSpace: 'nowrap' }}>{`Week ${w.week}`}</span>
+            <span style={{ whiteSpace: 'nowrap' }}>{name(w)}</span>
             <span aria-hidden="true" style={{ position: 'relative', height: 9, borderRadius: 3, background: t.track }}>
               <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${at[i].hit}%`, borderRadius: 3, background: at[i].nothing ? rgb(greyOf(t.light)) : t.accent }} />
               {at[i].base != null && <span style={{ ...tick, left: `${at[i].base}%` }} />}
@@ -123,7 +123,7 @@ export function TrackRecord({ t, weeks, at, title = 'How often past forecasts we
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 8, fontSize: 11.5, fontWeight: 600, color: t.ink2 }}>
         <span aria-hidden="true" style={{ position: 'relative', width: 2, height: 13, flexShrink: 0, background: t.ink }} />
-        <span>What a guess from recent years would get</span>
+        <span>{guess}</span>
       </div>
     </div>
   );
