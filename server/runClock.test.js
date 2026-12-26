@@ -109,6 +109,16 @@ test('a note taken in twice, or half of one, changes nothing', () => {
   assert.equal(st.starts.hyper.length, 1);
 });
 
+test('MWUK, which the server makes itself, is here once it is made, also in the runs the clock began with', () => {
+  const st = fresh(), run = T('26T12:00'), began = T('26T16:06'), made = T('26T16:27');
+  addStart(st, 'consensus', run, began);
+  assert.equal(clockOf(st, 'consensus', made - 60e3).going.run, run);
+  addRun(st, 'consensus', run, made);
+  assert.equal(clockOf(st, 'consensus', made + 60e3).going, null);
+  addStart(st, 'main', run, began); addRun(st, 'main', run, began + 5 * 60e3);                 // finished on GitHub, but not here yet
+  assert.equal(clockOf(st, 'main', began + 6 * 60e3).going.run, run);
+});
+
 test('the first averages are there, and the answer has every model', () => {
   const first = JSON.parse(fs.readFileSync(new URL('./runClock.first.json', import.meta.url), 'utf8')), st = fresh();
   for (const [job, rows] of Object.entries(first.starts)) for (const [r, a] of rows) assert.ok(addStart(st, job, Date.parse(r), Date.parse(a)));
