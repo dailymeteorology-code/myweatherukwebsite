@@ -1215,8 +1215,8 @@ export default function ModelData() {
     if (run && STATIC_RUNS.has(model?.id)) {
       const r0 = Date.parse(run.run), end = r0 + (run.steps?.[run.steps.length - 1] || 0) * 3600e3;
       if (t == null || t < r0 || t > end) t = r0 + (was === model.id ? wantStep.current || 0 : 0) * 3600e3;
-    }
-    targetValid.current = t;
+    } else if (run && t != null && t < Date.parse(run.run) - 36 * 3600e3) t = null;      // from a storm of years ago, or an old link
+    targetValid.current = t ?? Date.now();                 // no hour asked for: the one it is now, not the run's first (which is hours old when the run is out)
   }, [key]);                                                 // eslint-disable-line react-hooks/exhaustive-deps
   const runLen = useRef(0);
   runLen.current = run?.steps?.length || 0;
@@ -1244,7 +1244,7 @@ export default function ModelData() {
       try {
         const st = await fetch(`${API}/frames/${m}/${rt}/${v}/status?first=${Math.max(0, wantStep.current)}`, { signal: ac.signal }).then((r) => r.json());
         if (!alive) return;
-        setStatus(st);
+        setStatus({ ...st, of: key });
         pool.add(st.done || []);
         /* the run has grown since this layer was made (a run still arriving, or a model now listed further
            ahead): the server tops it up, so keep asking until its status has the new steps (16 Nov 2026: the
@@ -1361,7 +1361,7 @@ export default function ModelData() {
 
   const steps = useMemo(() => {
     if (!run) return [];
-    const miss = new Set((key && status?.missing) || []);
+    const miss = new Set((key && status?.of === key && status.missing) || []);   // its own missing steps, not those of the layer before it
     return run.steps.filter((s) => !miss.has(s));
   }, [run, status, key]);
   const step = steps[Math.min(idx, Math.max(0, steps.length - 1))];
@@ -1530,21 +1530,36 @@ export default function ModelData() {
     atLatest.current = false;
     setIdx(best);
   }, [isObs, steps]);
-  useEffect(() => {
-    if (timeSteps || !run || !steps.length) return;
-    if (targetValid.current == null) { setIdx((i) => Math.min(i, steps.length - 1)); return; }
-    const runMs = Date.parse(run.run);
-    let best = 0;
-    steps.forEach((s, i) => {
-      if (Math.abs(runMs + s * 3600e3 - targetValid.current) < Math.abs(runMs + steps[best] * 3600e3 - targetValid.current)) best = i;
-    });
-    setIdx(best);
-    if (status) targetValid.current = null;              // settled once the run's real steps are known
-  }, [timeSteps, steps, run, status]);
+  /* The hour on screen when the layer, the run or its list of steps changes (26 Dec 2026). `idx` is only a place in a
+     list, so the hour is carried over by time: another layer or run opens at its step nearest the hour asked for, and
+     that hour stays asked for while a coarser model stands at its nearest one, until the visitor moves the time; and
+     when a layer's own list changes (a step the server cannot make, a run still arriving), the step stays the same. */
+  const listed = useRef(null), landed = useRef(null);      // the list `idx` counts in; the step the page went to by itself
   useEffect(() => {
     if (timeSteps) { wantStep.current = step; if (step != null && isLive) lastValid.current = step; return; }
-    if (run && step != null && targetValid.current == null) { lastValid.current = Date.parse(run.run) + step * 3600e3; wantStep.current = step; }
-  }, [timeSteps, isLive, run, step]);
+    if (!run || !steps.length) return;
+    const r0 = Date.parse(run.run), was = listed.current, to = targetValid.current;
+    const nearest = (h) => steps.reduce((b, s, i) => (Math.abs(s - h) <= Math.abs(steps[b] - h) ? i : b), 0);   // half-way: the later one, whose hours take it in
+    listed.current = steps;
+    if (to != null) {
+      const k = nearest((to - r0) / 3600e3);
+      targetValid.current = null;
+      lastValid.current = to;
+      landed.current = wantStep.current = steps[k];
+      setIdx(k);
+      return;
+    }
+    let at = step;
+    if (was && was !== steps) {
+      const auto = landed.current, asked = (lastValid.current - r0) / 3600e3;
+      const same = (i) => { const s = was[Math.min(i, was.length - 1)]; return nearest(s === auto ? asked : s); };
+      at = steps[same(idx)];
+      if (was[Math.min(idx, was.length - 1)] === auto) landed.current = at;
+      setIdx(same);
+    }
+    if (at !== landed.current) { landed.current = null; lastValid.current = r0 + at * 3600e3; }
+    wantStep.current = at;
+  }, [timeSteps, isLive, run, steps, step]);               // eslint-disable-line react-hooks/exhaustive-deps
 
   /* canvas follows the stage; the frame sits between the top and bottom bars */
   useEffect(() => {

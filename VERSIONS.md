@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.32.003 | 2026-12-26 | Patch | — | Run status and the saved Long Range charts tidied | The Christmas list (Dec) |
+| 1.32.004 | 2026-12-26 | Patch | — | Model Data opens at the present hour and keeps the hour from layer to layer | The Christmas list (Dec) |
+| 1.32.003 | 2026-12-26 | Patch | a2e43ae | Run status and the saved Long Range charts tidied | The Christmas list (Dec) |
 | 1.32.002 | 2026-12-26 | Patch | e52b63e | TCM NOVA: this hour's forecast is made again when its run was remade | The Christmas list (Dec) |
 | 1.32.001 | 2026-12-26 | Patch | 34fe42e | Animations keep the colours of their areas | The Christmas list (Dec) |
 | 1.32.000 | 2026-12-26 | Update | 742c4ae | Long Range: a much better 3-month outlook, and a new MJO forecast week by week | The Christmas list (Dec) |
