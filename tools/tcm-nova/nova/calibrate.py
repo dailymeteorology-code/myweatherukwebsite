@@ -2,7 +2,7 @@
 
 Since NOVA 3 (22 Dec 2026) the Main Run's thunder chance comes from nova3.py's equation, which is fitted to lightning
 itself, and since Hyper-Short 4 (the 23rd) so does Hyper-Short's: the curves below are no longer applied to either. They stay as the
-record of how 2.3 was made; `observed_events` and `train_skill` are still at work every night (learn.py).
+record of how 2.3 was made; `observed_events` and `rain_scores` are still at work every night (nova/nightly/).
 
     python -m nova.calibrate hindcast 2026-07-01 2026-10-15 --every 5     # build the sample
     python -m nova.calibrate fit                                            # fit + cross-validate

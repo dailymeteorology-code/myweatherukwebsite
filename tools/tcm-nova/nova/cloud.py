@@ -1,10 +1,9 @@
 """Run NOVA jobs on GitHub Actions and publish their results as GitHub Release assets.
 
     python -m nova.cloud fetch-static          # terrain etc. from release nova-static (build + upload if missing)
-    python -m nova.cloud fetch-state           # skill / calibration / NOVA-AI / learning pairs
+    python -m nova.cloud fetch-state           # what the last training run left, and the numbers of the nightly calibration (nova/nightly/)
     python -m nova.cloud publish main|europe|hyper    # tar the newest run(s) and upload, prune old assets
-    python -m nova.cloud publish-state         # upload skill / calibration / NOVA-AI / pairs / reports
-    python -m nova.cloud fetch-runs main|hyper --day YYYY-MM-DD   # runs valid on a day (for learning)
+    python -m nova.cloud publish-state         # upload what a training run leaves
     python -m nova.cloud lightning             # archive LEELA strikes per UK day (release nova-lightning)
 
 Releases (tags) used, all in this public repo:
@@ -12,7 +11,7 @@ Releases (tags) used, all in this public repo:
     nova-main       <run_id>.tar.gz  (+ <run_id>.sources.tar.gz)                   latest 8 runs
     nova-europe     <run_id>.tar.gz                                                latest 6 runs
     nova-hyper      <run_id>.tar.gz                                                latest 36 runs
-    nova-state      skill.json, calibration.json, nova_ai.json, pairs.tar.gz, reports.tar.gz
+    nova-state      nightly.json (a copy of the site's numbers), skill.json, calibration.json
     nova-lightning  YYYY-MM-DD.json   (UK & Ireland strikes per UK calendar day)
 Uses the `gh` CLI that GitHub runners provide, authenticated by GITHUB_TOKEN.
 """
@@ -92,11 +91,9 @@ MAIN_TERRAIN = ('gb2km', 'gb_v5laea2km')
 
 
 def ensure_main_inputs(wait_s=90):
-    """A Main Run chunk's terrain and learning weights. The workflow downloads them in the
+    """A Main Run chunk's terrain and the numbers of the nightly calibration. The workflow downloads the terrain in the
     background while the Python environment restores, and touches $NOVA_PREFETCH when done;
-    this waits for that, then fetches anything still missing the usual way. (The separate
-    fetch-static / fetch-state steps cost each chunk ~7 s, most of it the 150 MB of learning
-    pairs and the 1.5 km terrain, neither of which the Main Run reads.)"""
+    this waits for that, then fetches anything still missing the usual way."""
     import time
     marker = os.environ.get('NOVA_PREFETCH')
     if marker:
@@ -107,9 +104,7 @@ def ensure_main_inputs(wait_s=90):
     if any(not (DATA / 'terrain' / f'{g}-{terrain.TERRAIN_VERSION}.npz').exists() for g in MAIN_TERRAIN):
         log('cloud: terrain not prefetched, fetching')
         fetch_static()
-    if not all((DATA / f).exists() for f in ('skill.json', 'calibration.json')):
-        log('cloud: learning weights not prefetched, fetching')
-        fetch_state(light=True)
+    fetch_numbers()
 
 
 def attempt(tag, note, same):
@@ -270,72 +265,29 @@ def collect_chunks(chunks, own, dest, deadline_s=1500, poll_s=2, grace_s=30):
     return got
 
 
-def fetch_state(light=False):
-    """light: only the weights/calibration JSON a Main Run chunk reads (not the 150 MB of
-    learning pairs only the learning and training jobs use)."""
+def fetch_state():
+    """What the last training run left, and the numbers of the nightly calibration."""
     ensure_release('nova-state', 'TCM NOVA learning state')
     download('nova-state', '*.json', DATA)
-    if light:
-        return
-    for arch in ('pairs.tar.gz', 'reports.tar.gz'):
-        if download('nova-state', arch, DATA / '_dl'):
-            with tarfile.open(DATA / '_dl' / arch) as t:
-                t.extractall(DATA / 'learning', filter='data')
+    fetch_numbers()
 
 
-def _keep_pair(info):
-    """What goes back into pairs.tar.gz (9 Dec 2026: it had grown to 1 GB, which the nightly job downloaded and
-    held in memory every night): NOVA 3's samples of the last 100 days (nova3_learn.py) and the hindcast caches. Nothing reads the
-    older kinds: some counted radar cores as thunder, others had the strikes in the wrong place."""
-    import re
-    name = info.name.rsplit('/', 1)[-1]
-    m = re.match(r'^(main|hyper)-(\d{4}-\d{2}-\d{2})(\.[a-z0-9]+)?\.npz$', name)
-    if not m:
-        return info                                          # the directory itself, hindcast caches
-    from .nova3_learn import TAG
-    if m.group(3) != f'.{TAG}':
-        return None
-    cut = (datetime.now(timezone.utc) - timedelta(days=100)).date().isoformat()
-    return info if m.group(2) >= cut else None
+def fetch_numbers(keep=False):
+    """The numbers of the nightly calibration, from the site that makes them (nova/nightly/force.py). On GitHub every run first takes the copy in the
+    release, so that it still has them when the site cannot be reached; keep: put the newer ones there (the hourly job does)."""
+    from .nightly import force
+    here = bool(os.environ.get('GITHUB_ACTIONS'))
+    if here and not force.FILE.exists():
+        download('nova-state', force.FILE.name, DATA)
+    force.fetch((lambda f: upload('nova-state', f, required=False)) if here and keep else None)
 
 
 def publish_state():
+    """What a training run leaves (the `train` job)."""
     ensure_release('nova-state', 'TCM NOVA learning state')
-    files = [DATA / f for f in ('skill.json', 'calibration.json', 'nova3_combine.json') if (DATA / f).exists()]
-    for sub in ('pairs', 'reports'):
-        d = DATA / 'learning' / sub
-        if d.exists():
-            tgz = DATA / f'{sub}.tar.gz'
-            with tarfile.open(tgz, 'w:gz') as t:
-                t.add(d, arcname=sub, filter=_keep_pair if sub == 'pairs' else None)
-            files.append(tgz)
-    if (DATA / 'learning' / 'latest.json').exists():
-        files.append(DATA / 'learning' / 'latest.json')
+    files = [DATA / f for f in ('skill.json', 'calibration.json') if (DATA / f).exists()]
     if files:
         upload('nova-state', *files)
-
-
-def fetch_runs(product, day):
-    """Download the runs whose frames fall on `day` (UK) so the learning job can verify them."""
-    tag = f'nova-{product}'
-    d0 = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo('Europe/London'))
-    lo, hi = (d0 - timedelta(days=4 if product == 'main' else 1)), d0 + timedelta(days=1)
-    have = assets(tag)
-    hourly = first_of_hour(a['name'] for a in have)
-    for a in have:
-        n = a['name']
-        if not n.endswith('.tar.gz'):
-            continue
-        try:
-            init = datetime.strptime(n.split('-')[1][:14], '%Y%m%dT%H%MZ').replace(tzinfo=timezone.utc)
-        except Exception:
-            continue
-        if product == 'hyper' and n != hourly.get(f'{init:%Y%m%d%H}'):
-            continue                                     # one an hour is plenty to learn from
-        if lo <= init <= hi:
-            if download(tag, n, DATA / '_dl'):
-                with tarfile.open(DATA / '_dl' / n) as t:
-                    t.extractall(DATA / product, filter='data')
 
 
 def lightning():
@@ -422,10 +374,9 @@ def fetch_ukvenv():
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['fetch-static', 'fetch-state', 'publish', 'publish-state', 'fetch-runs', 'lightning', 'publish-ukvenv', 'fetch-ukvenv'])
+    ap.add_argument('cmd', choices=['fetch-static', 'fetch-state', 'publish', 'publish-state', 'lightning', 'publish-ukvenv', 'fetch-ukvenv'])
     ap.add_argument('product', nargs='?')
-    ap.add_argument('--day')
     a = ap.parse_args()
     {'fetch-static': fetch_static, 'fetch-state': fetch_state, 'publish-state': publish_state, 'lightning': lightning,
-     'publish': lambda: publish(a.product), 'fetch-runs': lambda: fetch_runs(a.product, a.day),
+     'publish': lambda: publish(a.product),
      'publish-ukvenv': lambda: publish_ukvenv(a.product), 'fetch-ukvenv': fetch_ukvenv}[a.cmd]()

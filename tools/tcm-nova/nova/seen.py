@@ -21,6 +21,7 @@ Where the strikes cannot be had, or a network was silent, nothing is held back o
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -29,7 +30,7 @@ from scipy import ndimage
 
 from .io_aws import get, log
 
-SITE = 'https://myweatheruk.com/api/lightning'
+SITE = os.environ.get('NOVA_LIGHTNING', 'https://myweatheruk.com/api/lightning')      # on the site's own server: its own port (nova/nightly/)
 CELL = 8.0                                                # km: the lattice the numbers were fitted on
 PAD = 40                                                  # of its cells round the map, for what is still on its way in
 HOURS = 3

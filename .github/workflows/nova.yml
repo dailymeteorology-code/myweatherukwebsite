@@ -18,7 +18,7 @@
 #                                    as the cycle reaches AWS, 6 jobs side by side.
 #   hyper      each radar picture    TCM Hyper-Short (radar + lightning + the latest UKV) from every new picture
 #                                    (15 minutes apart), then the UK & Ireland lightning archive.
-#   learning   00:20 UK time         verify yesterday, retrain weights + calibration + NOVA-AI
+#   (the nightly calibration runs on the site's own server, tools/tcm-nova/nova/nightly/: every job here asks it for the newest numbers)
 #   train      on demand             historical training, one parallel job per day
 #
 # Results are GitHub Release assets (nova-main, nova-europe, nova-mainh, nova-europeh, nova-hyper, nova-ukvenv,
@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: 'auto | main | europe | hourly | hyper | ukv_env | learning | train'
+        description: 'auto | main | europe | hourly | hyper | ukv_env | train'
         required: true
         default: auto
       train_start: { description: 'train: first day (YYYY-MM-DD)', required: false, default: '2026-06-01' }
@@ -84,7 +84,6 @@ jobs:
       ukv_env: ${{ steps.r.outputs.ukv_env }}
       ukv_env_cycle: ${{ steps.r.outputs.ukv_env_cycle }}
       ukv_env_chunks: ${{ steps.r.outputs.ukv_env_chunks }}
-      learning: ${{ steps.r.outputs.learning }}
       train: ${{ steps.t.outputs.train }}
       days: ${{ steps.t.outputs.days }}
     steps:
@@ -149,13 +148,12 @@ jobs:
       NOVA_PREFETCH: /tmp/nova/prefetch.done
     steps:
       - uses: actions/checkout@v4
-      # terrain + learning weights, downloaded while the environment restores (only what
+      # the terrain, downloaded while the environment restores (only what
       # the Main Run reads; the chunk waits for $NOVA_PREFETCH and fills any gap itself)
       - run: |
           mkdir -p "$NOVA_DATA/terrain" "$NOVA_CACHE"
           ( gh release download nova-static -R "$GITHUB_REPOSITORY" -D "$NOVA_DATA/terrain" -p 'gb2km-terrain-*' -p 'gb_v5laea2km-terrain-*'
             gh release download nova-static -R "$GITHUB_REPOSITORY" -D "$NOVA_CACHE" -p 'pseudoadiabat_*.npy'
-            gh release download nova-state -R "$GITHUB_REPOSITORY" -D "$NOVA_DATA" -p '*.json'
             touch "$NOVA_PREFETCH" ) > /tmp/nova/prefetch.log 2>&1 &
       - uses: ./.github/actions/nova-setup
       # The three DWD models' triangles -> the 2 km grid (otherwise made again from DWD's grid
@@ -334,27 +332,6 @@ jobs:
       - name: Lightning archive
         if: always()
         run: python -m nova.cloud lightning
-
-  # ── nightly learning ────────────────────────────────────────────────────────
-  learning:
-    needs: route
-    if: needs.route.outputs.learning == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    concurrency: { group: nova-learning, cancel-in-progress: false }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/nova-setup
-      - run: python -m nova.cloud fetch-static && python -m nova.cloud fetch-state && python -m nova.cloud lightning
-      - name: Yesterday's runs
-        run: |
-          DAY=$(TZ=Europe/London date -d yesterday +%F)
-          python -m nova.cloud fetch-runs main --day "$DAY"
-          python -m nova.cloud fetch-runs hyper --day "$DAY"
-          echo "DAY=$DAY" >> "$GITHUB_ENV"
-      - run: python -m nova.learn --day "$DAY"
-        env: { ANTHROPIC_API_KEY: '${{ secrets.ANTHROPIC_API_KEY }}' }
-      - run: python -m nova.cloud publish-state
 
   # ── historical training (on demand) ─────────────────────────────────────────
   train-prep:

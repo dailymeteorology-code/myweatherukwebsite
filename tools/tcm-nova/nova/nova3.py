@@ -37,7 +37,6 @@ from .config import CAL_ERA, DATA, LEVELS, MODELS
 HERE = Path(__file__).resolve().parent
 INDEX_FILE = HERE / 'nova3_index.json'
 COMBINE_FILE = HERE / 'nova3_combine.json'
-LIVE_FILE = DATA / 'nova3_combine.json'          # the nightly refit's numbers (nova3_learn.py), when they did better
 STRIDE = 4                      # the index is worked out every 8 km: its ingredients are no finer than that
 SMOOTH_KM = 20.0                # a fine model's fields are averaged to this scale first (the index was trained on 0.5 deg)
 LOW_FLOOR = -9.21               # the index below 0.01% says "no" and nothing finer
@@ -61,11 +60,9 @@ def shipped_spec():
 
 
 def combine_spec():
-    """The equation in force: the nightly refit's where there is one of this era and form, else the shipped one."""
-    base, live = shipped_spec(), _load(LIVE_FILE)
-    if base and live and live.get('era') == CAL_ERA and live.get('form') == base.get('form'):
-        return live
-    return base
+    """The equation in force: the shipped one, with the numbers the nightly calibration has found since (nova/nightly/)."""
+    from .nightly import force
+    return force.equation(shipped_spec())
 
 
 def ready():

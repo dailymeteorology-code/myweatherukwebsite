@@ -94,6 +94,8 @@ def main():
     ap.add_argument('--hours', required=True, help='lead hours from the cycle, comma-separated')
     a = ap.parse_args()
     cycle = datetime.fromisoformat(a.cycle.replace('Z', '+00:00')).astimezone(timezone.utc)
+    from ..cloud import fetch_numbers
+    fetch_numbers()
     for h in (int(x) for x in a.hours.split(',') if x.strip()):
         t = time.time()
         vt = cycle + timedelta(hours=h)

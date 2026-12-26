@@ -35,6 +35,7 @@ from .. import dangers as DG
 from .. import nova3 as N3
 from .. import seen as SE
 from ..dangers import ramp, sig
+from ..nightly import force as NF
 from . import fields as F
 from . import index as IX
 from . import ingredients as I
@@ -337,6 +338,7 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
     else:
         Lall = Ld
     out = {'p_thunder': flashing(calibrated(Lall, lead_h, P), (det.get('icon_eu') or {}).get('lpi'), lead_h), 'p_air': calibrated(Ld, lead_h, P, 'air')}
+    out['p_thunder'] = NF.trim('europe', out['p_thunder'], lead_h)                         # what the nights since have taught (nova/nightly/)
     out['p_lightning'] = within_10km(out['p_thunder'], lead_h)
     if ens:
         out['p_ens'] = calibrated(np.where(np.isfinite(Le), Le, np.nan), lead_h, P, 'ens')

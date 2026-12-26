@@ -39,9 +39,9 @@ Causes:
   re-run with it.
 * The Hyper-Short had no lightning curve then, so it showed its raw probability (the x4 curve was gone). Since 23 December 2026 its chance of
   a storm is TCM NOVA's own with the strikes seen, and the others have fitted equations: `docs/HYPER_SHORT.md`.
-* Nightly job (`learn.py`): stores small lightning-only pairs (`<product>-<day>.l1.npz`, with MUCAPE); `calibrate.fit`
+* Nightly job (`learn.py`, replaced on 26 December 2026 by `docs/NIGHTLY.md`): stored small lightning-only pairs (`<product>-<day>.l1.npz`, with MUCAPE); `calibrate.fit`
   works from per-day histograms, refits the curves, and replaces the shipped ones only when its fit beats them on the
-  newest third of the days; NOVA-AI is trained on at most 1.5 million rows. `cloud.publish_state` keeps only the last
+  newest third of the days (no longer run); NOVA-AI is trained on at most 1.5 million rows. `cloud.publish_state` keeps only the last
   70 days of lightning-only pairs.
 
 Other forms were tried (curves for every MUCAPE class, by lead alone, Platt scaling, half strength). Fitted on the

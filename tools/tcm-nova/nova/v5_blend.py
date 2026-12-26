@@ -20,7 +20,6 @@ The weighting (reworked for V5, `blend_weights`):
 from __future__ import annotations
 
 import concurrent.futures as cf
-import math
 import threading
 from datetime import timedelta
 
@@ -29,7 +28,8 @@ import numpy as np
 from . import terrain
 from . import thermo as th
 from . import weights as W
-from .config import BASELINE, GRIDS, LEVELS, MODELS, WINDOWS
+from .weights import blend_weights
+from .config import GRIDS, LEVELS, MODELS
 from .grid import Grid
 from .io_aws import log, net_summary
 from .main_run import NATIVE_STEP, SourceCache, wmean
@@ -44,48 +44,6 @@ CONVECTIVE = ('pl', 'precip', 'td2', 'u10', 'v10', 'gust')     # fields where re
 
 def grid():
     return Grid.get(GRID_NAME)
-
-
-def _baseline(m, lead):
-    """Linear in lead between the centres of the lead windows."""
-    mids = [(a + b) / 2 for a, b in WINDOWS]
-    vals = BASELINE[m]
-    if lead <= mids[0]:
-        return vals[0] / 100
-    for i in range(len(mids) - 1):
-        if lead <= mids[i + 1]:
-            f = (lead - mids[i]) / (mids[i + 1] - mids[i])
-            return (vals[i] * (1 - f) + vals[i + 1] * f) / 100
-    return vals[-1] / 100
-
-
-def blend_weights(lead, available, cycles, hazard='environment', convective=True):
-    """Scalar weights over models, with full provenance for the manifest."""
-    w = {m: _baseline(m, lead) for m in available if BASELINE.get(m)}
-    prov = {'lead_h': lead, 'baseline': {m: round(v * 100, 2) for m, v in w.items()}}
-    if convective:
-        beta = 0.5 * max(0.0, 1 - lead / 72)
-        for m in w:
-            w[m] *= (2.0 / max(MODELS[m]['res_km'], 2.0)) ** beta
-        prov['resolution_beta'] = round(beta, 3)
-    if cycles:
-        newest = max(cycles.values())
-        for m in w:
-            if m in cycles:
-                w[m] *= math.exp(-((newest - cycles[m]).total_seconds() / 3600) / 36)
-    s = sum(w.values()) or 1
-    w = {m: v / s for m, v in w.items()}
-    # skill, emphasis and caps: reuse the NOVA machinery on the new prior
-    skill_w, sprov = W.dynamic(lead, list(w), hazard)
-    if skill_w:
-        base_w = {m: _baseline(m, lead) for m in w}
-        bs = sum(base_w.values()) or 1
-        # dynamic() returns baseline x skill x emphasis x caps; apply its ratio to our prior
-        w = {m: w[m] * skill_w.get(m, 0) / (base_w[m] / bs) for m in w if base_w[m] > 0}
-    w = W.cap_families({m: v for m, v in w.items() if v > 0})
-    prov['skill_alpha'] = sprov.get('skill_alpha', {})
-    prov['final'] = {m: round(v * 100, 2) for m, v in w.items()}
-    return w, prov
 
 
 def consensus(items, shape):

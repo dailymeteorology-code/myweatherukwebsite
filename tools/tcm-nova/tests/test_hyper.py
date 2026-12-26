@@ -460,45 +460,10 @@ def test_learning_puts_a_strike_where_it_was_and_counts_only_what_was_still_to_c
 
 def test_what_is_written_for_the_site_can_be_read_there(tmp_path):
     """One NaN in it, and neither the site nor a browser can read any of a file: so the learning's report of a whole day never showed."""
-    from nova import learn, store
+    from nova import store
     f = tmp_path / 'report.json'
     store._write_json(f, {'a': float('nan'), 'b': [1.5, float('inf'), {'c': np.float64('nan'), 'd': 'NaN'}], 'e': (1, 2), 'f': None, 'g': True})
     assert json.loads(f.read_text(), parse_constant=lambda c: pytest.fail(c)) == {'a': None, 'b': [1.5, None, {'c': None, 'd': 'NaN'}], 'e': [1, 2], 'f': None, 'g': True}
-    assert learn._avg([1.0, float('nan'), 2.0]) == 1.5 and learn._avg([float('nan')]) is None
-
-
-def test_the_learning_finds_the_air_where_a_run_keeps_it(tmp_path, monkeypatch):
-    """Hyper-Short keeps the state of the air with some of its frames; the others name one (`env_lead`). The nightly learning asked every
-    frame for it, and stopped at the first that had none: nothing was learned from 24 December 2026 until this was put right."""
-    from nova import calibrate, chance, learn, store, terrain
-    from nova.grid import Grid
-    monkeypatch.setattr(learn, 'DATA', tmp_path)
-    monkeypatch.setattr(store, 'DATA', tmp_path)
-    monkeypatch.setattr(terrain, 'load', lambda name: {'landform_class': np.zeros(Grid.get(name).shape, np.int8), 'land_frac': np.ones(Grid.get(name).shape, np.float32)})
-    monkeypatch.setattr(learn.ai_cal, 'static_fields', lambda terr, reg: {'region': reg})
-    g = Grid.get('gb1p5km')
-    t0 = datetime(2026, 12, 24, 6, tzinfo=UTC)
-    run = tmp_path / 'hyper' / f'hyper-{t0:%Y%m%dT%H%MZ}'
-    row, col = 300, 300                                                                     # the storm there, forecast an hour and two ahead
-    p = np.zeros(g.shape, np.float16)
-    p[row - 40:row + 40, col - 40:col + 40] = 0.6
-    frames = []
-    for lead, keeper in ((0, 0), (60, 0), (120, 120)):
-        d = run / 'frames' / str(lead)
-        d.mkdir(parents=True)
-        (d / 'p_thunder.bin').write_bytes(zlib.compress(p.tobytes(), 1))
-        if lead == keeper:
-            (d / 'mu_cape.bin').write_bytes(zlib.compress(np.full(g.shape, 100 + lead, np.float16).tobytes(), 1))
-        frames.append({'lead_min': lead, 'lead_h': lead / 60, 'env_lead': keeper, 'valid': (t0 + timedelta(minutes=lead)).isoformat(),
-                       'neighbourhood_km': chance.KM, 'window_min': 30})
-    (run / 'manifest.json').write_text(json.dumps({'init_utc': t0.isoformat(), 'engine_version': calibrate.CAL_ENGINES['hyper'], 'frames': frames,
-                                                   'fields': {'p_thunder': 'float16', 'mu_cape': 'float16', 'ml_cin': 'float16'},
-                                                   'grid': {'nx': g.nx, 'ny': g.ny, 'x0': g.x0}}))
-    lon, lat = g.lonlat
-    strikes = np.array([[(t0 + timedelta(minutes=m)).timestamp(), lat[row, col], lon[row, col]] for m in (62, 118)])
-    res, rows = learn.analyse_product('hyper', t0.date(), strikes, t0 + timedelta(hours=30))
-    assert not rows and sum(s['hits'] for s in res['scores_by_window'].values()) > 0
-    assert res['diagnosis']['hit']['mu_cape'] == 160 and 'ml_cin' not in res['diagnosis']['hit']      # 100 of the first hour's keeper, 220 of the second's own
 
 
 def test_a_ukv_file_that_never_came_takes_its_neighbour():

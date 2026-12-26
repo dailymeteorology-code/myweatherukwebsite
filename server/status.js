@@ -119,7 +119,7 @@ const SKIP = new Set(['replay', 'frost', ...Object.keys(OWN)]);
 export function mountStatus(app, {
   port = Number(process.env.API_PORT || 8787), base = `http://127.0.0.1:${port}`,
   dir = process.env.STATUS_DIR || path.join(here, 'data', 'status'),
-  db = null, lightning = null, notify = undefined, frostRuns = null, novaHealth = null,
+  db = null, lightning = null, notify = undefined, frostRuns = null, novaHealth = null, nightlyHealth = null,
   env = process.env, timers = true,
 } = {}) {
   const started = Date.now();
@@ -266,6 +266,14 @@ export function mountStatus(app, {
     if (hoursEu) tcm.push(hoursEu);
     const hyper = await safe(() => nova('hyper', 'nova-hyper', 'TCM NOVA Hyper-Short', 'The next few hours of rain and storms, every 15 minutes', 2, 6));
     if (hyper) tcm.push(hyper);
+    const night = await safe(() => {
+      const n = nightlyHealth ? nightlyHealth() : null, at = Date.parse(n?.made);
+      if (!n || !Number.isFinite(at)) return null;                           // no night made here yet: not offered
+      const state = byAge(now - at, 28 * H, 76 * H);
+      return { id: 'nova-nightly', name: 'TCM NOVA nightly calibration', blurb: 'Every night the storm models learn from the day before', state,
+        text: state === OK ? 'Up to date' : `No calibration for ${span(now - at)}`, at: iso(at), atLabel: 'Last calibration' };
+    });
+    if (night) tcm.push(night);
     {
       const at = Date.parse(v3.json?.run);
       let j;

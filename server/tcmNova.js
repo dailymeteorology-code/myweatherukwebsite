@@ -26,6 +26,7 @@ import { placeOf } from './hyperPlace.js';
 import { wholeDays } from './novaDay.js';
 import { FULL, HOURLY, joined, mapBetween } from './novaHours.js';
 import { levelsOf, withLevels } from './novaLevels.js';
+import { mountNightly } from './novaNightly.js';
 import { sendRisk, withRisk } from './novaRisk.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -41,16 +42,13 @@ export const PRODUCTS = {
   main: { module: 'nova.main_run', cycles: ['03:00', '09:00', '15:00', '21:00'], timeoutMin: 300 },
   europe: { module: 'nova.europe.run', cycles: ['03:00', '09:00', '15:00', '21:00'], timeoutMin: 300 },
   hyper: { module: 'nova.hyper.run', everyMinutes: 15, timeoutMin: 14, noInit: true },
-  /* nightly learning: verify the day just ended, retrain weights, recalibrate, write the report */
-  learning: { module: 'nova.learn', cycles: ['00:00'], timeoutMin: 240, noInit: true },
 };
 const SHOWN = ['main', 'europe', 'hyper', 'mainh', 'europeh'];           // the products with runs to show
 const SAFE_ID = /^(mainh?|europeh?|hyper)-\d{8}T\d{4}Z$/;
 const SAFE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_FIELD = /^[a-z0-9_]{1,40}$/;
 
-/** JSON as Python writes it, where a number that is none is NaN or Infinity: null here (until 25 December 2026 one such
- *  number hid the learning's report of a whole day). */
+/** JSON as Python writes it, where a number that is none is NaN or Infinity: null here. */
 export function parseJson(text) {
   try { return JSON.parse(text); } catch { return JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|-?\b(?:NaN|Infinity)\b/g, (x) => (x[0] === '"' ? x : 'null'))); }
 }
@@ -192,6 +190,10 @@ async function forPages(product, m) {
   const b = baseOf(m);
   return { ...joined(x, b && await whole.withWhole(b)), product: FULL[product], store: product };
 }
+
+let nightly = null;
+/** For the status page: the nightly calibration's newest night, and whether one is waiting. */
+export const nightlyHealth = () => nightly?.state() || null;
 
 /** For the status page (server/status.js): the newest published run of a product, and how the mirror is doing. */
 export function novaHealth(product) {
@@ -375,14 +377,6 @@ async function syncOnce() {
     }
     for (const a of await releaseAssets('nova-state')) {
       if (a.name.endsWith('.json') && a.name !== 'latest.json') await fetchTo(a.browser_download_url, path.join(DATA, a.name));
-      if (a.name === 'reports.tar.gz') {
-        const tgz = path.join(DATA, '_dl', a.name);
-        await fetchTo(a.browser_download_url, tgz);
-        fs.mkdirSync(path.join(DATA, 'learning'), { recursive: true });
-        await untar(tgz, path.join(DATA, 'learning'));
-        const days = fs.readdirSync(path.join(DATA, 'learning', 'reports')).filter((f) => f.endsWith('.json')).sort();
-        if (days.length) fs.writeFileSync(path.join(DATA, 'learning', 'latest.json'), JSON.stringify({ day: days.at(-1).replace('.json', '') }));
-      }
     }
     for (const a of await releaseAssets('nova-lightning')) {
       const f = path.join(DATA, 'lightning', a.name);
@@ -458,26 +452,8 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
       fields: ['time_ms', 'lat', 'lon'], strikes });
   });
 
-  /* learning reports — registered before the /:product routes so 'learning' is not read as a product */
-  app.get('/api/nova/learning/latest', (req, res) => {
-    const l = readJson(path.join(DATA, 'learning', 'latest.json'));
-    const r = l && readJson(path.join(DATA, 'learning', 'reports', `${l.day}.json`));
-    if (!r) return res.status(404).json({ error: 'no learning report yet', status: readJson(path.join(DATA, 'learning', 'status.json')) });
-    res.json(r);
-  });
-  app.get('/api/nova/learning/days', (req, res) => {
-    let files = [];
-    try { files = fs.readdirSync(path.join(DATA, 'learning', 'reports')); } catch { /* none yet */ }
-    res.json({ days: files.map((f) => f.replace('.json', '')).filter((d) => SAFE_DAY.test(d)).sort().reverse() });
-  });
-  app.get('/api/nova/learning/report/:day', (req, res) => {
-    if (!SAFE_DAY.test(req.params.day)) return res.status(400).end();
-    const r = readJson(path.join(DATA, 'learning', 'reports', `${req.params.day}.json`));
-    return r ? res.json(r) : res.status(404).json({ error: 'no report for that day' });
-  });
-  app.get('/api/nova/calibration', (req, res) => {
-    res.json({ calibration: readJson(path.join(DATA, 'calibration.json')), skill: readJson(path.join(DATA, 'skill.json')) });
-  });
+  /* the nightly calibration: before the /:product routes, so that 'nightly' is not read as a product */
+  nightly = mountNightly(app, { data: DATA, tool: TOOL, python: PY, schedule });
 
   const prod = (req, res) => {
     const p = req.params.product;
@@ -622,7 +598,6 @@ export function mountTcmNova(app, { schedule = process.env.NOVA_SCHEDULE !== 'of
     scheduleLoop('main', nextMainCycle);
     scheduleLoop('europe', nextMainCycle);
     scheduleLoop('hyper', nextHyperCycle);
-    scheduleLoop('learning', (from) => nextMainCycle(from, PRODUCTS.learning.cycles));
-    console.log(`[nova] scheduler armed: main next ${nextMainCycle()?.toISOString()}, hyper next ${nextHyperCycle()?.toISOString()}, learning next ${nextMainCycle(new Date(), PRODUCTS.learning.cycles)?.toISOString()} (data ${DATA})`);
+    console.log(`[nova] scheduler armed: main next ${nextMainCycle()?.toISOString()}, hyper next ${nextHyperCycle()?.toISOString()} (data ${DATA})`);
   }
 }

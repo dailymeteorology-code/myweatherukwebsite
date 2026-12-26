@@ -207,15 +207,13 @@ cold-air weighting was added, which changed little there: it was not cold enough
 
 ## How it keeps learning
 
-Every night `learn.py` stores a sample of the day's cells, what the equation read there and whether lightning came
-(`nova/nova3_learn.py`, `main-<day>.n5.npz`, 100 days kept; lightning within 40 km, both networks; a day on which one of them was
-silent for long is left out), and refits the equation on the last 90 days, pulled towards the shipped numbers. The new numbers are
-used only if they do better on the newest third of the days.
+Every night the site's own server checks the day's maps against both networks' lightning and moves the equation's 14 numbers towards what fits
+every day since October best (`nova/nightly/`, since 26 December 2026). How, how far, and what it gained on this autumn played back: `docs/NIGHTLY.md`.
 
 **A fault found on 23 December 2026.** `calibrate.observed_events` had forgotten that the map's corner lies 230 km west of the British
-grid's origin, so since October the nightly job had looked for every strike 230 km too far west: London's on the Welsh border. The scores
-on the Learning tab were wrong by that, and from mid-January the refit would have started to pull the equation towards nonsense (it
-waits for 21 days of its own samples; none had been used). The samples kept so far are dropped (`n5` starts afresh), strikes just beyond
+grid's origin, so since October the nightly job of that time had looked for every strike 230 km too far west: London's on the Welsh border. Its scores
+were wrong by that, and from mid-January its refit would have started to pull the equation towards nonsense (it
+waited for 21 days of its own samples; none had been used). Strikes just beyond
 the map's edge now count for the places near it, and lightning that was over when a run was made is neither a hit nor a miss.
 `tests/test_hyper.py` holds the positions to the map. The fits themselves (`fit3/`) never went through this function.
 
@@ -226,5 +224,5 @@ Hyper-Short has no curve of its own any more: it works out its chance of a storm
 Bump `MAIN_ENGINE` in `route_ci.py` (and `UKV_ENV_ENGINE` for Hyper-Short's half): the current cycle is then made again
 under the same run id, so it shows as the latest run, not the next one. If the chance's meaning changes, change `nova/chance.py`:
 it is written into every manifest (`chance`), and the server and the pages read it from there (`server/tcmOutlook.js`,
-`server/novaPoint.js`, `src/lib/novaChance.js`). The learning files need a new `TAG` then (`nova3_learn.py`). The scripts that made
-the training data and the fits are kept in `fit3/`.
+`server/novaPoint.js`, `src/lib/novaChance.js`). A new equation needs a new table of the autumn for the nightly calibration
+(`fit3/autumn.py`). The scripts that made the training data and the fits are kept in `fit3/`.

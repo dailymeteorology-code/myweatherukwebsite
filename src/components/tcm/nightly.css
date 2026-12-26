@@ -1,0 +1,155 @@
+/* The nightly calibration (NightlyCalibration.jsx): a section of the storm page on computers, a sheet on phones. Its colours are those of the
+   place it stands in: the page's (--sf-…, storm-frame.css) or the sheet's (--ink-…, frost.css). Flat: lines and space, no boxes. */
+.nc {
+  --nc-ink: var(--sf-ink, var(--ink-1)); --nc-sub: var(--sf-sub, var(--ink-2)); --nc-mid: var(--sf-mid, var(--ink-2)); --nc-line: var(--sf-line, var(--glass-hairline));
+  --nc-accent: var(--sf-accent, var(--accent)); --nc-track: var(--sf-track, var(--glass-hairline)); --nc-hover: var(--sf-hover, var(--glass-hairline)); --nc-pop: var(--sf-pop, var(--sheet-bg));
+  --nc-out: rgba(200, 40, 40, 0.13); --nc-in: rgba(24, 140, 70, 0.15); --nc-worse: #c2571a;
+  font-size: 14px; line-height: 1.6; color: var(--nc-sub);
+}
+.nc p { margin: 0 0 10px; max-width: 74ch; }
+.nc h3 { margin: 34px 0 6px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.35; color: var(--nc-ink); }
+.nc b { font-weight: 680; color: var(--nc-ink); }
+.nc small { font-size: 12.5px; color: var(--nc-mid); }
+.nc button, .nc select { font-family: inherit; }
+.nc ul { margin: 0; padding: 0; max-width: none; list-style: none; }
+.nc li { margin: 0; }
+.nc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px 28px; }
+.nc-head p { margin-bottom: 14px; }
+.nc-nights { display: flex; flex: none; align-items: center; gap: 2px; }
+.nc-nights button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; color: var(--nc-ink); }
+.nc-nights button:hover:not(:disabled) { background: var(--nc-hover); }
+.nc-nights button:disabled { opacity: 0.28; cursor: default; }
+.nc-nights svg { width: 18px; height: 18px; }
+.nc .nc-nights select { height: 34px; padding: 0 8px; border: 1px solid var(--nc-line); border-radius: 8px; background: var(--nc-pop); color: var(--nc-ink); font-size: 13.5px; font-weight: 640; }
+.nc-again { padding: 0; border: 0; background: none; cursor: pointer; font-size: inherit; font-weight: 680; color: var(--nc-accent); }
+.nc-wait { display: flex; align-items: center; gap: 8px; }
+.nc-wait svg { width: 16px; height: 16px; }
+.nc .nc-late { font-weight: 640; color: var(--nc-ink); }
+
+/* which model: tabs with a line under the one on show */
+.nc-parts { display: flex; gap: 22px; margin: 4px 0 18px; border-bottom: 1px solid var(--nc-line); overflow-x: auto; scrollbar-width: none; }
+.nc-parts::-webkit-scrollbar { display: none; }
+.nc-parts button { flex: none; margin-bottom: -1px; padding: 9px 0; border: 0; border-bottom: 2.5px solid transparent; background: none; cursor: pointer; font-size: 14px; font-weight: 620; color: var(--nc-mid); white-space: nowrap; }
+.nc-parts button:hover { color: var(--nc-ink); }
+.nc-parts button.is-on { border-bottom-color: var(--nc-accent); font-weight: 720; color: var(--nc-ink); }
+.nc button:focus-visible, .nc select:focus-visible, .nc summary:focus-visible { outline: 2px solid var(--nc-accent); outline-offset: 1px; border-radius: 6px; }
+
+/* how the day went */
+.nc-date { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; }
+.nc-date span { color: var(--nc-mid); }
+.nc .nc-lead { margin: 2px 0 6px; font-size: 21px; font-weight: 660; line-height: 1.32; letter-spacing: -0.018em; color: var(--nc-ink); text-wrap: pretty; }
+.nc .nc-figures { display: flex; flex-wrap: wrap; gap: 14px 46px; margin: 18px 0 4px; }
+.nc-figures li { display: grid; align-content: start; gap: 1px; max-width: 215px; }
+.nc-figures b { font-size: 30px; font-weight: 680; letter-spacing: -0.03em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.nc-figures span { font-size: 13px; line-height: 1.4; }
+
+/* said and came, by step */
+.nc .nc-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 12px 0 2px; font-size: 12.5px; font-weight: 600; }
+.nc-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.nc-legend i.is-came { width: 18px; height: 8px; border-radius: 0 4px 4px 0; background: var(--nc-accent); }
+.nc-legend i.is-said { width: 3px; height: 15px; border-radius: 2px; background: var(--nc-ink); }
+.nc table { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.nc th { padding: 6px 0 7px; text-align: left; font-size: 12px; font-weight: 640; color: var(--nc-mid); border-bottom: 1px solid var(--nc-line); }
+.nc td { padding: 7px 0; border-bottom: 1px solid var(--nc-line); }
+.nc td.is-main { font-weight: 680; color: var(--nc-ink); }
+.nc-steps { max-width: 860px; }
+.nc-steps th:nth-child(1), .nc-steps td:nth-child(1) { width: 1%; padding-right: 18px; white-space: nowrap; }
+.nc-steps th:nth-child(n+3), .nc-steps td:nth-child(n+3) { width: 1%; padding-left: 20px; text-align: right; white-space: nowrap; }
+.nc-steps .is-few { opacity: 0.6; }
+.nc-bar { position: relative; display: block; height: 10px; border-radius: 0 4px 4px 0; background: linear-gradient(var(--nc-track), var(--nc-track)) left center / 100% 1px no-repeat; }
+.nc-bar i { position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--nc-accent); }
+.nc-bar b { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--nc-ink); box-shadow: 0 0 0 1.5px var(--sf-page, var(--sheet-bg)); }
+
+/* a chance before and after */
+.nc-change { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nc-change i { font-style: normal; color: var(--nc-mid); }
+.nc-change b { font-size: 1.07em; }
+.nc-change svg { width: 14px; height: 14px; opacity: 0.55; }
+.nc-change small { margin-left: 3px; }
+.nc .nc-cases { max-width: 860px; margin: 4px 0 12px; border-top: 1px solid var(--nc-line); }
+.nc-cases li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--nc-line); }
+.nc-so { flex: none; }
+.nc-cases li > span:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
+
+/* the lines of the file */
+.nc .nc-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; max-width: none; margin: 14px 0 6px; font-size: 12.5px; }
+.nc-file span { display: inline-flex; align-items: center; gap: 6px; }
+.nc-file i { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 4px; font: 700 12px/1 ui-monospace, Consolas, monospace; font-style: normal; color: var(--nc-ink); }
+.nc code { font-family: ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace; font-size: 12.5px; }
+.nc-file code { font-weight: 640; color: var(--nc-ink); }
+.nc-file a { margin-left: auto; font-weight: 640; color: var(--nc-accent); text-decoration: none; }
+.nc-file a:hover { text-decoration: underline; }
+.nc-file .is-out, .nc-diff .is-out { background: var(--nc-out); }
+.nc-file .is-in, .nc-diff .is-in { background: var(--nc-in); }
+.nc .nc-nums { border-top: 1px solid var(--nc-line); }
+.nc-nums li { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(262px, 1fr) minmax(0, 0.95fr); align-items: center; gap: 8px 26px; padding: 11px 0; border-bottom: 1px solid var(--nc-line); }
+.nc-num-name { display: grid; gap: 1px; line-height: 1.4; }
+.nc-num-name b { font-size: 14px; }
+.nc-num-name span, .nc-num-does span { font-size: 12.5px; line-height: 1.4; }
+.nc-num-name svg { display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; }
+.nc-num-name .is-up { color: var(--nc-accent); }
+.nc-num-name .is-down { color: var(--nc-worse); }
+.nc-num-does { display: grid; gap: 1px; justify-items: start; }
+.nc-num-does .nc-change { font-size: 14px; }
+.nc-diff { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--nc-ink); }
+.nc-diff > small { flex: none; min-width: 1.6em; font-size: 11.5px; text-align: right; }
+.nc-diff > span { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.nc-diff > span > span { display: flex; gap: 8px; padding: 1.5px 8px; border-radius: 4px; overflow-x: auto; white-space: pre; scrollbar-width: none; }
+.nc-diff i { flex: none; font-style: normal; opacity: 0.7; }
+
+/* how much each model counts */
+.nc .nc-shares { max-width: 860px; margin-top: 6px; }
+.nc-shares th:nth-child(n+2), .nc-shares td:nth-child(n+2) { width: 25%; padding-left: 22px; }
+.nc-share { display: block; height: 4px; margin: 1px 0 4px; border-radius: 2px; background: var(--nc-track); }
+.nc-share i { display: block; height: 100%; border-radius: 2px; background: var(--nc-accent); }
+.nc-shares small { margin-left: 8px; }
+.nc-shares .is-none { color: var(--nc-mid); }
+
+/* gained or lost, night by night or week by week */
+.nc-gains { display: flex; gap: 2px; max-width: 700px; margin: 6px 0 16px; }
+.nc-axis { flex: none; margin-right: 14px; }
+.nc .nc-axis p { display: flex; flex-direction: column; justify-content: space-around; height: 136px; margin: 0; font-size: 12px; font-weight: 600; color: var(--nc-mid); }
+.nc-gains > span { flex: 1; min-width: 0; text-align: center; }
+.nc-col { position: relative; display: block; height: 136px; background: linear-gradient(var(--nc-mid), var(--nc-mid)) center / 100% 1px no-repeat; }
+.nc-col i { position: absolute; left: 50%; width: min(26px, 72%); min-height: 1px; transform: translateX(-50%); }
+.nc-col .is-up { border-radius: 4px 4px 0 0; background: var(--nc-accent); }
+.nc-col .is-down { border-radius: 0 0 4px 4px; background: var(--nc-worse); }
+.nc-col b { position: absolute; left: 0; right: 0; font-size: 12px; font-weight: 660; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.nc-gains small { display: block; min-height: 18px; margin-top: 4px; font-size: 12px; line-height: 1.25; white-space: nowrap; }
+
+.nc-fold { border-bottom: 1px solid var(--nc-line); }
+.nc-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer; font-size: 14px; font-weight: 640; line-height: 1.35; color: var(--nc-ink); list-style: none; }
+.nc-fold > summary::-webkit-details-marker { display: none; }
+.nc-fold > summary svg { flex: none; width: 17px; height: 17px; opacity: 0.55; transition: transform 0.2s; }
+.nc-fold[open] > summary svg { transform: rotate(180deg); }
+.nc-fold > .nc-nums { border-top: 0; }
+.nc-fold > .nc-nums li:last-child { border-bottom: 0; }
+.nc-fold > ul:not(.nc-nums) { max-width: 78ch; margin: 0 0 14px; padding-left: 18px; list-style: disc; }
+.nc-fold > ul:not(.nc-nums) li { margin: 5px 0; }
+.nc > .nc-fold:last-child { margin-top: 34px; border-top: 1px solid var(--nc-line); }
+
+/* phones, and a narrow window */
+@media (max-width: 760px) {
+  .nc-head { display: block; }
+  .nc-nights { justify-content: space-between; margin: 0 -8px 10px; }
+  .nc-nights button { width: 42px; height: 42px; }
+  .nc .nc-nights select { flex: 1; height: 42px; border-radius: 12px; font-size: 16px; text-align: center; text-align-last: center; }
+  .nc-parts { align-items: flex-end; gap: 14px; }
+  .nc-parts button { flex: 0 1 auto; padding: 11px 0; font-size: 13px; line-height: 1.25; text-align: left; white-space: normal; }      /* two lines where a language needs them */
+  .nc-parts button:last-child { flex: none; white-space: nowrap; }
+  .nc .nc-lead { font-size: 19px; }
+  .nc .nc-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .nc-figures b { font-size: 23px; }
+  .nc-figures span { font-size: 12px; line-height: 1.35; }
+  .nc-steps .is-places { display: none; }
+  .nc-steps th:nth-child(1), .nc-steps td:nth-child(1) { padding-right: 10px; }
+  .nc-steps th:nth-child(n+3), .nc-steps td:nth-child(n+3) { padding-left: 10px; }
+  .nc-nums li { grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 13px 0; }
+  .nc-num-does { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .nc-shares th:nth-child(n+2), .nc-shares td:nth-child(n+2) { padding-left: 10px; }
+  .nc-axis { margin-right: 8px; }
+  .nc-gains small { font-size: 11px; }
+  .nc-shares small { display: block; margin: 0; }
+  .nc-shares td { vertical-align: top; }
+}
+@media (prefers-reduced-motion: reduce) { .nc-fold > summary svg { transition: none; } }

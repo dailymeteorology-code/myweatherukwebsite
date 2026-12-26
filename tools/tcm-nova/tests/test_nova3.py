@@ -1,4 +1,4 @@
-"""TCM NOVA 3: the low-CAPE index, the UKV's own lightning, the equation, and its nightly learning."""
+"""TCM NOVA 3: the low-CAPE index, the UKV's own lightning, and the equation."""
 from __future__ import annotations
 
 import json
@@ -278,55 +278,6 @@ def test_any_hail_follows_the_ukv_in_the_cold_months_only():
     assert N3.any_hail(on(0.5), jul, g) is None and N3.any_hail(lambda kind: [None, None], jan, g) is None
 
 
-# ── the nightly learning ───────────────────────────────────────────────────────
-def _world(tmp, monkeypatch, shift, days=30):
-    """`days` of stored cells from a world whose true equation is the shipped one plus `shift` on the constant."""
-    from nova import nova3_learn as NL
-    monkeypatch.setattr(NL, 'PAIRS', tmp / 'pairs')
-    monkeypatch.setattr(NL, 'THIN', 1)
-    monkeypatch.setattr(N3, 'LIVE_FILE', tmp / 'nova3_combine.json')
-    monkeypatch.setattr(N3, 'shipped_spec', lambda: SPEC)
-    monkeypatch.setattr(N3, 'combine_spec', lambda: SPEC)
-    rng = np.random.default_rng(1)
-    today = datetime.now(timezone.utc).date()
-    for d in range(days):
-        rows = []
-        for lead in (12, 36, 72):
-            n = (150, 200)
-            low = np.exp(rng.normal(-3.2 + rng.normal(0, 1.2), 1.0, n)).clip(1e-6, .5).astype(np.float32)
-            f20 = (rng.random(n) < .1) * rng.random(n) * .1 if lead < 54 else None
-            g = {'p_lowcape': low, 'p_thunder_uncal': (low * 3).clip(0, .9), 'mu_cape': np.full(n, 100.0), 't500': rng.uniform(-45, -10, n).astype(np.float32), 'ukv_flash_share': f20, 'ukv_flash_wide': None if f20 is None else f20 / 3}
-            S = N3.signals(SPEC, lead_h=lead, low=N3.logit(low, 1e-6), v5=g['p_thunder_uncal'], cape=g['mu_cape'],
-                           flash=None if f20 is None else {20: g['ukv_flash_share'], 80: g['ukv_flash_wide']}, t500=g['t500'])
-            truth = N3.expit(N3.settle(N3.equation(S, SPEC['main']) + shift, SPEC['main']['top']))
-            rows.append(NL.sample(g.get, lead, rng.random(n) < truth, rng))
-        NL.store((today - timedelta(days=d + 1)).isoformat(), rows)
-    return NL
-
-
-def test_learning_corrects_an_equation_that_forecasts_too_much(tmp_path, monkeypatch):
-    NL = _world(tmp_path, monkeypatch, shift=-1.0)
-    r = NL.refit()
-    assert r['applied'] and r['loss_test_new'] < r['loss_test_in_force']
-    new = json.loads((tmp_path / 'nova3_combine.json').read_text())
-    x = {'low': 2.0, 'lead': 0.5, 'nouk': 0.0, 'cold': 0.0, 'flash20warm': 0.0, 'flash80warm': 0.0, 'v5': 2.0}
-    at = lambda s: N3.equation({**x}, s['main'])                               # noqa: E731
-    assert -1.4 < at(new) - at(SPEC) < -0.6
-    assert new['main']['top'] == SPEC['main']['top'] and new['main']['within_10km'] == SPEC['main']['within_10km']
-
-
-def test_learning_leaves_a_good_equation_alone(tmp_path, monkeypatch):
-    NL = _world(tmp_path, monkeypatch, shift=0.0)
-    r = NL.refit()
-    assert not r['applied'] and not (tmp_path / 'nova3_combine.json').exists()
-
-
-def test_learning_waits_for_enough_days(tmp_path, monkeypatch):
-    NL = _world(tmp_path, monkeypatch, shift=-1.0, days=6)
-    r = NL.refit()
-    assert not r['applied'] and 'needs' in r['why_not_applied']
-
-
 # ── runs published with gaps (GitHub jobs lost) ─────────────────────────────
 
 def _route(monkeypatch, main=None, env=None, europe=None, busy=(), at=(15, 40)):
@@ -339,7 +290,7 @@ def _route(monkeypatch, main=None, env=None, europe=None, busy=(), at=(15, 40)):
                              'uk': 'main-20261222T1500Z'},
              'nova-mainh': {'run_id': 'mainh-20261222T1500Z', 'engine': R.HOURLY_ENGINE, 'base': 'main-20261222T1500Z'},
              'nova-europeh': {'run_id': 'europeh-20261222T1500Z', 'engine': R.HOURLY_ENGINE, 'base': 'europe-20261222T1500Z'},
-             'nova-hyper': {'run_id': 'hyper-20261222T1500Z'}, 'nova-state': {'day': '2026-12-21'}}
+             'nova-hyper': {'run_id': 'hyper-20261222T1500Z'}}
     whole['nova-main'].update(main or {})
     whole['nova-ukvenv'].update(env or {})
     whole['nova-europe'].update(europe or {})
@@ -349,22 +300,22 @@ def _route(monkeypatch, main=None, env=None, europe=None, busy=(), at=(15, 40)):
     monkeypatch.setattr(R, 'in_progress', lambda prefix: prefix in busy)
     monkeypatch.setattr(R, 'newest_radar', lambda now: datetime(2026, 12, 22, 15, 0, tzinfo=timezone.utc))
     out = R.decide(datetime(2026, 12, 22, *at, tzinfo=timezone.utc))
-    return out['main'], out['ukv_env'], out['hyper'], out['learning'], out['europe']
+    return out['main'], out['ukv_env'], out['hyper'], out['europe']
 
 
 def test_route_leaves_finished_work_alone(monkeypatch):
-    assert _route(monkeypatch) == ('false',) * 5
+    assert _route(monkeypatch) == ('false',) * 4
 
 
 def test_europe_follows_the_uks_run(monkeypatch):
     before = {'run_id': 'europe-20261222T0900Z'}
-    assert _route(monkeypatch, europe=before)[4] == 'true'                                 # the UK's is out: now Europe
-    assert _route(monkeypatch, europe=before, busy=('europe',))[4] == 'false'              # already being made
+    assert _route(monkeypatch, europe=before)[3] == 'true'                                 # the UK's is out: now Europe
+    assert _route(monkeypatch, europe=before, busy=('europe',))[3] == 'false'              # already being made
     old = {'run_id': 'main-20261222T0900Z'}
-    assert _route(monkeypatch, main=old, europe=before)[4] == 'false'                      # the UK's is still to come: Europe waits for it ...
-    assert _route(monkeypatch, main=old, europe=before, busy=('main',))[4] == 'false'
-    assert _route(monkeypatch, main=old, europe=before, busy=('main',), at=(16, 25))[4] == 'true'      # ... but not for ever
-    assert _route(monkeypatch, europe={'frames': 28})[4] == 'true' and _route(monkeypatch, europe={'frames': 28, 'tries': 3})[4] == 'false'
+    assert _route(monkeypatch, main=old, europe=before)[3] == 'false'                      # the UK's is still to come: Europe waits for it ...
+    assert _route(monkeypatch, main=old, europe=before, busy=('main',))[3] == 'false'
+    assert _route(monkeypatch, main=old, europe=before, busy=('main',), at=(16, 25))[3] == 'true'      # ... but not for ever
+    assert _route(monkeypatch, europe={'frames': 28})[3] == 'true' and _route(monkeypatch, europe={'frames': 28, 'tries': 3})[3] == 'false'
 
 
 def test_route_makes_a_run_with_gaps_again_but_not_for_ever(monkeypatch):

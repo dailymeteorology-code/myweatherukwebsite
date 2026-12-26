@@ -40,6 +40,7 @@ import { INGREDIENTS } from '@/components/tcm/europeLayers';
 import {
   HyperHow, HyperTrack, PlaceBars, barsOf, lookOf, placeWords, tracksNow, useHyperClock, useHyperMap, useHyperPlace, useHyperPlay, useHyperRead, useHyperWords, useStormTracks,
 } from '@/components/tcm/hyperView';
+import NightlyCalibration from '@/components/tcm/NightlyCalibration';
 import { momentsOf } from '@/lib/hyperRun';
 import { Act, Areas, Bar, Days, Field, Frame, Key, Layers, More, Now, Past, RunField, Say, Seg, Sep, Spot, Steps, StyleSeg, Title, ZoomStrip, useStormMap, useStormPage } from '@/components/tcm/stormFrame';
 import { useMapStyle } from '@/components/tcm/mapStyle';
@@ -464,7 +465,6 @@ function NovaModel({ isHyper, asked }) {
 
   useEffect(() => { setCombine(null); setPick(null); }, [kind]);
   useEffect(() => { setPlaying(false); setHover(null); }, [view]);
-  useEffect(() => { if (product === 'europe') setTab((t) => (t === 'learning' ? 'words' : t)); }, [product]);      // its own learning is not nightly
 
   const frames = useMemo(() => (manifest?.frames || []).filter((f) => f.valid).sort((a, b) => a.lead_min - b.lead_min), [manifest]), hourly = isHourly(manifest);
   /* Hyper-Short: one clock for its map, its slider and the words beside it; the frame on show follows it */
@@ -740,12 +740,12 @@ function NovaModel({ isHyper, asked }) {
         </div>
       </div>
 
-      <More tabs={[['words', 'What the colours mean'], ['overview', 'Sources & method'], ...(product === 'europe' ? [] : [['learning', 'Learning']]), ['status', 'Run status']]} tab={tab} setTab={setTab}>
+      <More tabs={[['words', 'What the colours mean'], ['overview', 'Sources & method'], ['nightly', 'Nightly calibration'], ['status', 'Run status']]} tab={tab} setTab={setTab}>
         {tab === 'words' && <WordsPanel manifest={manifest} product={product} area={region.id} layer={layer} layerKey={layerKey} rain={rainOn} run={run} frames={frames} hourly={hourly} leadH={frame?.lead_h || 0}
           combining={combine ? { how, any, held: !hourly && !isHyper, frames: win.length } : null} />}
         {tab === 'overview' && (manifest ? <Overview manifest={manifest} frame={frame} product={product} /> : <p>{loading ? 'Loading the run…' : noRun}</p>)}
         {tab === 'status' && <StatusPanel manifest={manifest} status={status} latest={onLatest} reload={reload} />}
-        {tab === 'learning' && product !== 'europe' && <LearningPanel />}
+        {tab === 'nightly' && <NightlyCalibration product={product} />}
       </More>
     </Frame>
   );
@@ -973,88 +973,6 @@ function StatusPanel({ manifest, status, latest, reload }) {
       {manifest?.validation?.length > 0 && <><h3>Checks before it was published</h3><ul className="sf-checks">{manifest.validation.map((c) => <li key={c.name} className={c.ok ? '' : 'is-bad'}><i aria-hidden="true">{c.ok ? '✓' : '✗'}</i><span>{CHECK[c.name]?.(c.detail || '') || `${c.name}: ${c.detail}`}</span></li>)}</ul></>}
       {status?.history?.length > 0 && <><h3>Recent job history</h3><ul className="is-small">{status.history.slice(-10).reverse().map((h, i) => <li key={i}>{h.at?.slice(0, 16)} {h.state} {h.run_id || ''}</li>)}</ul></>}
       {manifest && <p className="is-small">{manifest.run_id}</p>}
-    </>
-  );
-}
-
-const WIN = { 0: '0–6 h', 1: '6–24 h', 2: '24–72 h', 3: '72–96 h' };
-const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
-const few = (v) => { const p = v * 100; return p > 0 && p < 0.1 ? '<0.1%' : `${p < 10 ? Number(p.toFixed(1)) : Math.round(p)}%`; };
-const AHEAD = { 0: 'In the first six hours', 1: '6 to 24 hours ahead', 2: 'One to three days ahead', 3: 'Four days ahead' };
-const REGION = { england: 'England', wales: 'Wales', scotland: 'Scotland', ireland: 'Ireland', sea: 'the sea' };
-const GROUP = { hit: 'Where it was right', miss: 'Where it missed lightning', false_alarm: 'Where it warned for nothing' };
-/** A day's check of one model in plain words, from its own numbers: a line for each part of the forecast, then what stood out. */
-function inWords(r) {
-  const lines = [], last = [], d = r.diagnosis || {}, all = Object.entries(r.scores_by_window || {}).sort();
-  for (const [w, s] of all) {
-    const out = [];
-    lines.push(out);
-    const when = AHEAD[w] || w, said = s.mean_p, came = s.event_rate;
-    if (!came && said < 0.02) { out.push(`${when}: a quiet day, and it said so.`); continue; }
-    const at = `a chance of ${few(said)} on average, and lightning came to ${few(came)} of places`;
-    out.push(said >= 0.01 && said > 2 * came ? `${when} it said too much: ${at}.` : came >= 0.002 && said < came / 2 ? `${when} it said too little: ${at}.` : `${when} it was about right: ${at}.`);
-    if (s.pod != null) out.push(s.pod < 0.005 ? 'None of the places struck had been given 30% or more.' : `Of the places struck, ${pct(s.pod)} had been given 30% or more.`);
-    if (s.far != null) out.push(s.far > 0.995 ? 'None of the places given 30% or more were struck.' : `Of the places given 30% or more, ${pct(1 - s.far)} were struck.`);
-  }
-  if (d.miss?.mu_cape != null && d.hit?.mu_cape != null && d.miss.mu_cape < 0.5 * d.hit.mu_cape) last.push(`The storms it missed came where the models saw little buoyancy: ${Math.round(d.miss.mu_cape)} J/kg, against ${Math.round(d.hit.mu_cape)} J/kg where it was right.`);
-  if (d.false_alarm?.ml_cin < -100) last.push('Its false alarms lay under a lid of warm air that held.');
-  if (d.false_alarm?.w_oro > 0.1) last.push('Its false alarms gathered on slopes facing the wind: the lift of the hills counted for too much.');
-  const [k, by] = Object.entries(r.scores_by_region || {}).map(([a, s]) => [a, s.mean_p - s.event_rate]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0] || [];
-  if (Math.abs(by) > 0.02) last.push(by > 0 ? `It was furthest out over ${REGION[k] || k}, ${Math.round(by * 100)} points too high.` : `It was furthest out over ${REGION[k] || k}, ${Math.round(-by * 100)} points too low.`);
-  /* when the storms peaked: only on a day that had some */
-  const late = r.peak_timing_error_h?.mean, h = Math.round(Math.abs(late));
-  if (late != null && all.some(([, s]) => s.event_rate >= 0.01)) last.push(h < 1 ? 'The storms peaked when it said they would.' : late > 0 ? `The storms peaked about ${h} h before the time it gave.` : `The storms peaked about ${h} h after the time it gave.`);
-  return last.length ? [...lines, last] : lines;
-}
-
-function LearningPanel() {
-  const [days, setDays] = useState([]);
-  const [day, setDay] = useState(null);
-  const [rep, setRep] = useState(null);
-  const [err, setErr] = useState(null);
-  useEffect(() => { novaFetch('/api/nova/learning/days').then((r) => r.json()).then((d) => { setDays(d.days || []); setDay((d.days || [])[0] || null); }).catch((e) => setErr(String(e))); }, []);
-  useEffect(() => {
-    if (!day) return;
-    setErr(null); setRep(null);
-    novaFetch(`/api/nova/learning/report/${day}`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then(setRep).catch((e) => setErr(String(e)));
-  }, [day]);
-  return (
-    <>
-      <h2>Nightly learning</h2>
-      <p>Every night at 00:00 the day's runs are checked against radar and lightning, then the weights are retrained; the equation behind the thunderstorm probability is refitted against lightning and kept only when it does better.</p>
-      {days.length > 0 && <p><select value={day || ''} onChange={(e) => setDay(e.target.value)} aria-label="Learning day">{days.map((d) => <option key={d} value={d}>{d}</option>)}</select></p>}
-      {!days.length && <p>No learning report yet — the first one is written at midnight.</p>}
-      {err && <p>Could not load that report.</p>}
-      {rep && (
-        <>
-          {rep.ai_analysis && <><h3>Analysis</h3><p style={{ whiteSpace: 'pre-wrap' }}>{rep.ai_analysis}</p><p className="is-small">Written by Claude from the verification numbers below — it cannot change model settings.</p></>}
-          {Object.entries(rep.products || {}).map(([prod, r]) => (
-            <React.Fragment key={prod}>
-              <h3>{prod === 'main' ? 'TCM Main Run' : 'TCM Hyper-Short'}</h3>
-              {Object.keys(r.scores_by_window || {}).length === 0 ? <p>No frames from this product could be verified for this day.</p> : <>
-                {inWords(r).map((line) => <p key={line[0]}>{line.map((x) => <span key={x}>{x} </span>)}</p>)}
-                <Table head={['Ahead', 'It said', 'It came', 'Caught', 'False alarms', 'Error', 'Skill']}>
-                  {Object.entries(r.scores_by_window).map(([w, sc]) => <tr key={w}><td className="is-main">{WIN[w] || w}</td><td>{few(sc.mean_p)}</td><td>{few(sc.event_rate)}</td><td>{pct(sc.pod)}</td><td>{pct(sc.far)}</td><td>{sc.brier.toFixed(4)}</td><td>{sc.bss == null ? '—' : (Math.round(sc.bss * 100) / 100 || 0).toFixed(2)}</td></tr>)}
-                </Table>
-              </>}
-              {r.diagnosis && Object.entries(r.diagnosis).map(([g, d]) => (
-                <p key={g} className="is-small"><b>{GROUP[g] || g}</b>{': '}<span>{[`${d.n} squares`, d.lead_h != null && `${Math.round(d.lead_h)} h ahead on average`, d.mu_cape != null && `buoyancy ${Math.round(d.mu_cape)} J/kg`, d.shear_0_6km != null && `wind shear ${Math.round(d.shear_0_6km)} m/s`].filter(Boolean).join(' · ')}</span></p>
-              ))}
-            </React.Fragment>
-          ))}
-          <p className="is-small">It said: the average chance. It came: the share of places with lightning. Caught: the struck places that had been given 30% or more. False alarms: the places given 30% or more that stayed without. Error: the mean square error, 0 is perfect. Skill: how much better it was than always giving the day’s average, 1 is perfect and below 0 is worse.</p>
-          <h3>What the model learned</h3>
-          <ul>
-            {typeof rep.calibration_update === 'object' && Object.entries(rep.calibration_update).map(([k, c]) => (
-              <li key={k}>{c.applied ? `The equation for the chance of a storm was set anew from ${c.n_days} days.` : (c.n_days ?? 0) < 21 || (c.n_lightning_days ?? 0) < 8
-                ? (c.n_days === 1 ? 'The equation for the chance of a storm stays as it is: it needs 21 days, and has 1.' : `The equation for the chance of a storm stays as it is: it needs 21 days, and has ${c.n_days ?? 0}.`) : 'The equation for the chance of a storm stays as it is: a new one did no better on the newest days.'}{c.brier_test_in_force != null && c.brier_test_new != null ? ` Error on the newest days: ${c.brier_test_in_force.toFixed(4)} as it was, ${c.brier_test_new.toFixed(4)} anew.` : ''}</li>
-            ))}
-            {typeof rep.skill_update === 'object' && Object.entries(rep.skill_update).map(([w, m]) => (
-              <li key={w}>{`How well each model’s rain matched the radar, ${WIN[w] || w} ahead (1 is perfect)`}: {Object.entries(m).filter(([k]) => !k.includes('.')).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${SAY[k] || k} ${v}`).join(' · ')}</li>
-            ))}
-          </ul>
-        </>
-      )}
     </>
   );
 }

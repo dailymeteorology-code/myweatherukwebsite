@@ -24,6 +24,7 @@ from .. import chance as CH, dangers as DG, nova3 as N3, seen as SN, store
 from ..config import ANALYSIS_VERSION, HYPER, HYPER_ENGINE_VERSION
 from ..grid import Grid, coarsen_sampler
 from ..io_aws import log
+from ..nightly import force as NF
 from . import chances as C, engine4 as E4, obs, reel, storms
 from .ukv_env import ENV_FIELDS, GIVEN, UKVEnvironment
 from .ukv_rain import UKVRain
@@ -158,7 +159,7 @@ def run(at=None):
                    'UKV': 'the last four runs for rain and lightning, the newest also for the state of the air'},
         'nwp_inputs': ['ukv'] if uk.runs or env.run else [], 'ukv_cycle_utc': env.run.isoformat() if env.run else None, 'analysis': analysis, 'unavailable': UNAVAILABLE,
         'calibration': f"the chances of rain and of lightning close by are fitted on {fit['cases']['rain']} rainy and {fit['cases']['storms']} stormy situations since 2025 (radar and both lightning networks); the chance of a storm is TCM NOVA's",
-        'events': C.EVENTS, 'storms': tracks,
+        'events': C.EVENTS, 'storms': tracks, 'nightly': NF.note('hyper'),
         'chance': {'km': CH.KM, 'near_km': C.EVENTS['p_lightning']['km'], 'near_minutes': C.EVENTS['p_lightning']['min'], 'minutes': CH.MINUTES, 'day': N3.combine_spec().get('day'),
                    'means': 'The chance of lightning within 40 km (25 miles) of a place in the three hours round the time of the map. "Lightning": within 10 km and a quarter of an hour of that time. Only what is still to come when the run is made counts.'},
         # as the storm page prints it: plain words, translated sentence by sentence (tools/i18n/server-text.json)
@@ -193,7 +194,7 @@ def run(at=None):
         hour = (vt - init.replace(minute=0, second=0, microsecond=0)).total_seconds() / 3600
         out = {'precip': rain, 'p_rain': d['p_rain'], 'p_heavy_rain': d['p_heavy_rain']}
         nova = E['ukv_p_thunder'] if E and 'ukv_p_thunder' in E else np.full(grid.shape, UNKNOWN)
-        out['p_thunder'] = C.storm(nova, heard, init, lead, F, grid, numbers)
+        out['p_thunder'] = NF.trim('hyper', C.storm(nova, heard, init, lead, F, grid, numbers), lead / 60)
         x = C.thunder_inputs(F, d, lead, strikes, uk, hour, nova) if lead < TO_UKV[1] else None
         near = C.hand_over(C.chance('p_lightning', x, lead) if x is not None else None, C.close_by(out['p_thunder']), lead, TO_UKV)
         out['p_lightning'] = np.minimum(near, out['p_thunder'])
@@ -266,6 +267,8 @@ if __name__ == '__main__':
     a = ap.parse_args()
     init = datetime.fromisoformat(a.init).replace(tzinfo=ZoneInfo('Europe/London')).astimezone(timezone.utc) if a.init else None
     try:
+        from ..cloud import fetch_numbers
+        fetch_numbers()
         p = run(init)
         print(json.dumps({'ok': bool(p), 'path': str(p) if p else None}))
     except FileExistsError as e:

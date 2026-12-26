@@ -31,6 +31,7 @@ from .. import seen as SE
 from .. import store
 from ..config import MODELS
 from ..grid import Grid
+from ..nightly import force as NF
 from ..sources import READERS, log
 from . import areas as AR
 from . import index as IX
@@ -304,7 +305,7 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
                    + (' Over the UK and Ireland every map the UK run has too is the UK run\'s own, so a place reads the same on both.' if laid else '')),
         'uk': uk.note(laid) if uk and laid else None,
         'chance': {'km': CH.KM, 'near_km': CH.NEAR_KM, 'minutes': CH.MINUTES, 'means': CH.MEANS, 'day': spec},
-        'calibration': c.get('cal_note') or 'uncalibrated', 'checked': c.get('checked'), 'frames': frames, 'fields': fields, 'days': notes,
+        'nightly': NF.note('europe'), 'calibration': c.get('cal_note') or 'uncalibrated', 'checked': c.get('checked'), 'frames': frames, 'fields': fields, 'days': notes,
         'peaks': {k: round(float(np.nanmax(a)), 3) for k, a in peak.items()}, 'runtime_s': round(time.time() - t0)}
     n = man['frames_expected'] = horizon_h // STEP_H + 1
     if not frames:
@@ -373,7 +374,9 @@ if __name__ == '__main__':
     ap.add_argument('--assemble', action='store_true')
     ap.add_argument('--only', help='these models alone (for tests)')
     a = ap.parse_args()
+    from ..cloud import fetch_numbers
     from ..main_run import cycle_init
+    fetch_numbers()
     start = datetime.fromisoformat(a.init).astimezone(timezone.utc) if a.init else cycle_init()
     if a.assemble:
         print(assemble(start))

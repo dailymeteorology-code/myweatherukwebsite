@@ -6,7 +6,7 @@ state instead -- the latest run in each release and any run already in progress 
 starts whatever is missing. A dropped trigger is then simply caught by the next one.
 
 Writes GitHub step outputs: main, main_init, main_chunks, main_publisher, europe, europe_init, europe_chunks,
-hourly, hourly_init, hyper, hyper_init, ukv_env, ukv_env_cycle, ukv_env_chunks, learning, learning_day.
+hourly, hourly_init, hyper, hyper_init, ukv_env, ukv_env_cycle, ukv_env_chunks.
 """
 from __future__ import annotations
 
@@ -170,7 +170,7 @@ def stretches(items, n):
 
 
 def decide(now, force=''):
-    out = {'main': 'false', 'europe': 'false', 'hourly': 'false', 'hyper': 'false', 'ukv_env': 'false', 'learning': 'false'}
+    out = {'main': 'false', 'europe': 'false', 'hourly': 'false', 'hyper': 'false', 'ukv_env': 'false'}
     # Main Run
     cyc = main_cycle(now)
     lm = latest('nova-main')
@@ -235,14 +235,6 @@ def decide(now, force=''):
     out['hyper_init'] = radar.isoformat() if radar else ''
     if force == 'hyper' or (radar is not None and (hh is None or hh < radar) and not in_progress('hyper')):
         out['hyper'] = 'true'
-    # Nightly learning (yesterday, UK day), from 00:20 UK time
-    loc = now.astimezone(LONDON)
-    yday = (loc - timedelta(days=1)).date().isoformat()
-    st = latest('nova-state')
-    if force == 'learning' or (loc.hour * 60 + loc.minute >= 20 and st.get('day', '') < yday
-                               and not in_progress('learning')):
-        out['learning'] = 'true'
-        out['learning_day'] = yday
     return out
 
 

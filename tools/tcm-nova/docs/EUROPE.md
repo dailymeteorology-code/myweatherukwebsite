@@ -163,6 +163,11 @@ a gale 0, 0, 22 %; a hot, sheared day in the Po valley 76 %, 18 %, and gusts lik
 - 10 km squares show where storms are likely, not the single storm.
 - When a model is late or missing the others carry on; the run says which were used.
 
+## How it keeps learning
+
+Every night its maps are checked against the lightning that came, and six numbers learn how far to raise, lower or sharpen its chances, also for
+North Africa, the Mediterranean and the north on their own: `docs/NIGHTLY.md`.
+
 ## Making it again
 
 In `fit3/`: `wide_data/` (what it learns from: GFS from NOAA's open archive, the lightning record, the ground, this autumn's forecasts), `wide_learn.py` (trees and networks, into

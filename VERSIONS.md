@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.19.000 | 2026-12-25 | Update | — | Location Weather: search anywhere in the world | The Christmas list (Dec) |
+| 1.20.000 | 2026-12-26 | Update | — | TCM NOVA learns every night on the server, and shows what it changed | The Christmas list (Dec) |
+| 1.19.000 | 2026-12-25 | Update | e17419c | Location Weather: search anywhere in the world | The Christmas list (Dec) |
 | 1.18.000 | 2026-12-25 | Update | 906b4e2 | Long Range: the weekly forecasts made anew, with honest chances and their record | The Christmas list (Dec) |
 | 1.17.000 | 2026-12-25 | Update | 9d0d748 | MWUK: better temperature, wind and pressure for the first days | The Christmas list (Dec) |
 | 1.16.000 | 2026-12-25 | Update | a400d86 | Location Weather: ten days ahead | The Christmas list (Dec) |

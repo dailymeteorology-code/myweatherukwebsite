@@ -37,7 +37,7 @@ import getMetOfficeLocationWeather from './functions/getMetOfficeLocationWeather
 import worldWarnings, { worldWarningDetail } from './worldWarnings.js';
 import radarPhase from './radarPhase.js';
 import { mountTcmV5 } from './tcmV5.js';
-import { mountTcmNova, novaHealth, wholeDayOf } from './tcmNova.js';
+import { mountTcmNova, nightlyHealth, novaHealth, wholeDayOf } from './tcmNova.js';
 import { mountTcmOutlook } from './tcmOutlook.js';
 import { mountTcmFrost, frostRuns } from './tcmFrost.js';
 import { mountSnowOutlook } from './snowOutlook.js';
@@ -628,7 +628,7 @@ mountPatterns(app);
 mountConfidence(app);             // the Forecast Confidence Index, worked out after every patterns run (17 Dec 2026)
 mountStormChase(app);            // the Radar's Storm chase: TomTom directions and traffic, key from TOMTOM_KEY (server/stormChase.js)
 /* the status page: is each model, live feed and service working (server/status.js) */
-mountStatus(app, { port: PORT, db, lightning, notify, frostRuns, novaHealth });
+mountStatus(app, { port: PORT, db, lightning, notify, frostRuns, novaHealth, nightlyHealth });
 mountImageSizes(app, UPLOAD_DIR);
 startLiveScenarios(app);
 

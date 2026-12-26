@@ -53,6 +53,7 @@ from . import ukv_flash as UF
 from .europe import areas as AR
 from .grid import Grid
 from .io_aws import BUCKETS, exists, log
+from .nightly import force as NF
 
 LONDON = ZoneInfo('Europe/London')
 BASE = {'mainh': 'main', 'europeh': 'europe'}
@@ -447,7 +448,7 @@ def run(product, init=None, base=None, strikes=None, uk=None, workers=None, fres
            'init_local': init.astimezone(LONDON).strftime('%Y-%m-%d %H:%M %Z'), 'grid': grid.meta(), 'resolution_m': grid.dx, 'horizon_h': leads[-1] / 60, 'step_h': 1,
            'half_hours_to_h': FINE_MIN / 60, 'method': _method(product, base), 'sources': base.man.get('sources', {}), 'unavailable': base.man.get('unavailable', {}),
            'calibration': 'fitted to lightning: an hour\'s chance matches how often lightning came within 40 km (25 miles) in the half hour before or after the time',
-           'calibration_era': base.man.get('calibration_era'),
+           'calibration_era': base.man.get('calibration_era'), 'nightly': NF.note(),
            'chance': {'km': CH.KM, 'near_km': CH.NEAR_KM, 'minutes': MINUTES, 'means': MEANS, 'three': {k: hour_spec()[k] for k in ('a', 'b', 'from', 'slope', 'any_hail_share')},
                       'day': (N3.combine_spec() or {}).get('day')},
            'base': {'product': BASE[product], 'run_id': base.id, 'init_utc': base.man['init_utc'], 'engine_version': base.man.get('engine_version'),
@@ -577,12 +578,12 @@ if __name__ == '__main__':
     ap.add_argument('region', choices=list(REGION))
     ap.add_argument('--init', help='a full hour (ISO, UTC)')
     ap.add_argument('--base', help='the run to make it from, by its name')
-    ap.add_argument('--state', action='store_true', help='fetch the nightly refit\'s numbers first')
+    ap.add_argument('--state', action='store_true', help='fetch the numbers of the nightly calibration first, and keep a copy in the release')
     ap.add_argument('--publish', action='store_true', help='put it into the release (on GitHub); the UK\'s of an hour that is there already is not made again')
     a = ap.parse_args()
     if a.state:
-        from .cloud import fetch_state
-        fetch_state(light=True)
+        from .cloud import fetch_numbers
+        fetch_numbers(keep=True)
     start = datetime.fromisoformat(a.init).astimezone(timezone.utc) if a.init else None
     prod = REGION[a.region]
     if (store.DATA / '_base').exists():

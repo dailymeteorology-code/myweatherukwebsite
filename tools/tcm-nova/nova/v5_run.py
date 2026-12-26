@@ -42,6 +42,7 @@ from . import v5_bridge as B
 from . import nova3 as N3
 from . import seen as SE
 from .config import CAL_ERA
+from .nightly import force as NF
 
 from route_ci import MAIN_ENGINE as ENGINE_VERSION   # one definition, shared with the scheduler
 LONDON = ZoneInfo('Europe/London')
@@ -156,7 +157,7 @@ def _manifest(product, init, horizon_h, stride, cycles, extra=None):
                         'hours round the time, and on a whole-day map at any time of the day, counting only what is still to come' if N3.ready() else 'uncalibrated'),
         'checked': CHECKED if blend and N3.ready() else None,
         'chance': {'km': CH.KM, 'near_km': CH.NEAR_KM, 'minutes': CH.MINUTES, 'means': CH.MEANS, 'day': (N3.combine_spec() or {}).get('day')} if N3.ready() else None,
-        'calibration_era': CAL_ERA if N3.ready() else None,
+        'calibration_era': CAL_ERA if N3.ready() else None, 'nightly': NF.note(),
     }, **(extra or {}))
 
 
@@ -467,6 +468,8 @@ if __name__ == '__main__':
         from .main_run import cycle_init
         print((init or cycle_init()).isoformat())
     elif a.assemble:
+        from .cloud import fetch_numbers
+        fetch_numbers()
         print(assemble(a.product, init, a.horizon, a.stride or 3,
                        collect=(json.loads(a.collect), a.own or '') if a.collect else None))
     else:

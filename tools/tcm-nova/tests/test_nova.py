@@ -22,12 +22,11 @@ def tmp_data(tmp_path, monkeypatch):
     monkeypatch.setattr(st, 'DATA', tmp_path)
     monkeypatch.setattr(W, 'SKILL_FILE', tmp_path / 'skill.json')
     import nova.calibrate as cal
-    import nova.learn as learn
+    from nova.nightly import force
+    monkeypatch.setattr(force, 'FILE', tmp_path / 'nightly.json')
     monkeypatch.setattr(cal, 'DATA', tmp_path)
     monkeypatch.setattr(cal, 'CAL_FILE', tmp_path / 'calibration.json')
     monkeypatch.setattr(cal, 'SHIPPED_FILE', tmp_path / 'calibration_lightning.json')
-    monkeypatch.setattr(learn, 'DATA', tmp_path)
-    monkeypatch.setattr(learn, 'LDIR', tmp_path / 'learning')
     cal._CACHE.clear()
     return tmp_path
 
@@ -535,18 +534,8 @@ def test_terrain_lee_reduces_probability():
     assert up['p_thunder'].mean() > dn['p_thunder'].mean()
 
 
-# nightly learning ------------------------------------------------------------
-def test_learning_scores():
-    from nova.learn import score
-    p = np.array([0.9, 0.8, 0.1, 0.0, 0.5])
-    o = np.array([True, False, True, False, True])
-    s = score(p, o)
-    assert s['hits'] == 2 and s['false_alarms'] == 1 and s['misses'] == 1
-    assert 0 <= s['brier'] <= 1
-
-
 def test_live_pairs_roundtrip_into_calibration(tmp_data, monkeypatch):
-    """The nightly job's lightning-only pairs -> a lightning calibration that halves a 2x over-forecast where the
+    """A training run's lightning-only pairs -> a lightning calibration that halves a 2x over-forecast where the
     instability is weak, and leaves the other MUCAPE classes alone."""
     from nova import calibrate
     monkeypatch.setattr(calibrate, 'CAL_SINCE', '2000-01-01')
@@ -598,17 +587,6 @@ def test_the_retired_curves_are_never_put_on_top_of_nova3(monkeypatch):
 
 
 
-def test_state_keeps_only_recent_lightning_pairs():
-    import tarfile
-    from nova import cloud
-    today = datetime.now(timezone.utc).date()
-    from nova.nova3_learn import TAG
-    keep = lambda n: cloud._keep_pair(tarfile.TarInfo('pairs/' + n)) is not None
-    assert keep(f'main-{today}.{TAG}.npz') and keep('hindcast-cache.npz')
-    assert not any(keep(f'main-{today}{old}.npz') for old in ('', '.l1', '.n3', '.n4'))       # another event, or the strikes in the wrong place
-    assert not keep(f'main-{today - timedelta(days=101)}.{TAG}.npz')
-
-
 def test_old_engine_calibration_is_never_applied(tmp_data):
     from nova import ai_cal, calibrate
     (tmp_data / 'calibration.json').write_text(json.dumps(
@@ -642,15 +620,6 @@ def test_a_model_is_judged_where_it_has_a_map():
     assert own == 1 and 0 < there < 0.9 and full['ukv'] < 0.9
     dry = {m: np.zeros(radar.shape, np.float32) for m in rain}
     assert calibrate.rain_scores(dry, cover, np.zeros(radar.shape, np.float32)) == ({}, {})                         # nothing forecast, nothing seen
-
-
-def test_rule_based_analysis_runs():
-    from nova.learn import rule_based_explanation
-    rep = {'products': {'main': {'scores_by_window': {'1': {'event_rate': 0.1, 'mean_p': 0.3, 'pod': 0.8, 'far': 0.6}},
-                                 'diagnosis': {'false_alarm': {'ml_cin': -180, 'w_oro': 0.3}, 'hit': {'mu_cape': 900}, 'miss': {'mu_cape': 100}},
-                                 'peak_timing_error_h': {'mean': 2.0, 'n_runs': 3}}}}
-    t = rule_based_explanation(rep)
-    assert 'over-forecast' in t and 'cap held' in t and 'windward' in t and 'under-did instability' in t
 
 
 # NOVA-AI and regions ---------------------------------------------------------

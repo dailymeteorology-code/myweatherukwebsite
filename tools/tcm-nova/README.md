@@ -38,7 +38,7 @@ GitHub Actions makes the runs (`route_ci.py`, `.github/workflows/nova.yml`); the
 - Python: `PYTHONPATH=. ../../../ukv-platform/.venv/Scripts/python.exe -m pytest -q tests`
 - Node: `node --test server/tcmNova.test.js` (run from the site root)
 
-## Training and nightly learning
+## Training and the nightly calibration
 
 **Historical training:** `python -m nova.calibrate train 2026-07-01 2026-10-12 --every 10`
 
@@ -46,14 +46,10 @@ GitHub Actions makes the runs (`route_ci.py`, `.github/workflows/nova.yml`); the
 - Trains per-source skill (FSS against radar), which drives the dynamic model weights.
 - Fits isotonic calibration curves per lead window, validated leave-one-day-out.
 
-**Nightly learning:** `python -m nova.learn`. The server runs it at 00:00 Europe/London.
-
-1. Verifies the day's Main Run and Hyper-Short frames against radar convective cores and LEELA lightning.
-2. Diagnoses hits, misses and false alarms by environment and terrain, plus peak timing error.
-3. Retrains skill, then refits calibration on the hindcasts plus the last 60 days of live pairs. A curve is only applied if the cross-validated Brier score improves.
-4. Writes `learning/reports/<day>.json`, which the page shows on its Learning tab.
-
-Claude writes the narrative analysis when `ANTHROPIC_API_KEY` is set. It never changes model settings; only the statistics do.
+**The nightly calibration:** `python -m nova.nightly`, started by the site's own server at 01:35 UK time. It checks every map of the day against
+the lightning that came and adjusts the UK equation's 14 numbers, the few numbers of Europe and Hyper-Short, and how much each weather model
+counts. The page's section "Nightly calibration" shows each night's changes line by line. How it learns, what keeps it safe and what it gained:
+`docs/NIGHTLY.md`.
 
 ## The neural networks in it
 
