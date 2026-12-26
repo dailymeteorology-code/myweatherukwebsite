@@ -727,8 +727,24 @@ export function minutelyText(mm, nowLabel) {
     }
     return { stop, peak };
   };
+  /* the showers one after another within the hour: from the first one's start on, when the last of them stops (-1: not in this hour), and
+     the heaviest minute of them all ("stopping in about 16 min" stood over a chart with a larger shower after it) */
+  const showers = (from) => {
+    const all = [];
+    for (let a = from; a >= 0;) {
+      const s = scan(a);
+      all.push(s);
+      a = -1;
+      for (let i = s.stop + 1; s.stop > 0 && i < n && a < 0; i++) if (lasting(i, wetMinute)) a = i;
+    }
+    return { more: all.length > 1, stop: all[all.length - 1].stop, peak: all.reduce((p, s) => (mins[s.peak].rate > mins[p].rate ? s.peak : p), from) };
+  };
   if (nowLabel || wetMinute(mins[0])) {
-    const b0 = bandOf(mins[0].rate);
+    const b0 = bandOf(mins[0].rate), all = showers(0);
+    if (all.more) {
+      return `${nowLabel || word(b0)} now, on and off${bandOf(mins[all.peak].rate) > Math.max(1, b0) ? `, heaviest ${inMin(all.peak)}`
+        : all.stop > 0 ? `, stopping ${inMin(all.stop)}` : ' for at least the next hour'}.`;
+    }
     const { stop, peak } = scan(0);
     let ease = -1;
     for (let i = 1; i < (stop < 0 ? n : stop) && ease < 0 && b0 > 1; i++) if (lasting(i, (m) => bandOf(m.rate) < b0)) ease = i;
@@ -740,12 +756,17 @@ export function minutelyText(mm, nowLabel) {
   let start = -1;
   for (let i = 1; i < n && start < 0; i++) if (lasting(i, wetMinute)) start = i;
   if (start < 0) return `No ${mm.snow ? 'snow' : 'rain'} expected in the next hour.`;
+  const all = showers(start);
   if (mins.slice(start).some((m) => wetMinute(m) && m.kind !== mm.kind)) {         // more than one kind on the way
     const { stop } = scan(start);
-    return `Precipitation starting ${inMin(start)}${stop > 0 ? `, stopping ${inMin(stop)}` : ''}: ${[...new Set(mins.slice(start).filter(wetMinute).map((m) => NOUN[m.kind]))].join(', then ')}.`;
+    return `Precipitation starting ${inMin(start)}${all.more ? ', on and off' : stop > 0 ? `, stopping ${inMin(stop)}` : ''}: ${[...new Set(mins.slice(start).filter(wetMinute).map((m) => NOUN[m.kind]))].join(', then ')}.`;
   }
-  const { stop, peak } = scan(start);
-  return `${word(Math.max(1, bandOf(mins[peak].rate)))} starting ${inMin(start)}${stop > 0 ? `, stopping ${inMin(stop)}` : ''}.`;
+  const { stop, peak } = scan(start), first = Math.max(1, bandOf(mins[peak].rate));
+  if (all.more) {
+    return `${word(first)} starting ${inMin(start)}, on and off${bandOf(mins[all.peak].rate) > first ? `, heaviest ${inMin(all.peak)}`
+      : all.stop > 0 ? `, stopping ${inMin(all.stop)}` : ' after that'}.`;
+  }
+  return `${word(first)} starting ${inMin(start)}${stop > 0 ? `, stopping ${inMin(stop)}` : ''}.`;
 }
 
 /* ── the quarter hours ─────────────────────────────────────────────────────────────────────────────

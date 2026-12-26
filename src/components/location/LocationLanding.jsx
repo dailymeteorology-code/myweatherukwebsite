@@ -63,13 +63,13 @@ export default function LocationLanding({
       <div style={{ textAlign: 'center', margin: '18px 0 26px' }}>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 12px', borderRadius: 99, marginBottom: 14, background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.22)' }}>
           <ShieldCheck size={12} color="#bfe6ff" />
-          <span style={{ fontSize: 12, fontWeight: 600 }}>Met Office and ECMWF · updated through the day</span>
+          <span style={{ fontSize: 12, fontWeight: 600 }}>From MWUK, the Met Office and ECMWF</span>
         </div>
         <h1 style={{ margin: 0, fontSize: 'clamp(30px, 6vw, 46px)', fontWeight: 600, letterSpacing: '-0.025em', lineHeight: 1.08, textShadow: '0 2px 18px rgba(0,10,30,0.25)' }}>
           The weather, wherever you are
         </h1>
         <p style={{ margin: '10px auto 0', maxWidth: 470, fontSize: 16, lineHeight: 1.5, color: 'var(--ink2)' }}>
-          Ten days of weather for any town in the world. In the UK and Ireland there is the rain radar and the Met Office&rsquo;s most detailed model too.
+          Ten days of weather for any town in the world. In the UK and Ireland it comes from MWUK, our own model, and the rain radar.
         </p>
       </div>
 

@@ -3,7 +3,7 @@
    coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, onward, nextHoursText, dayLead, isWet, likelyCond, classify } from '../src/lib/ukvLocation.js';
+import { shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify } from '../src/lib/ukvLocation.js';
 import { eventsAhead } from '../src/lib/location/situations.js';
 import { writtenForecast } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
@@ -23,6 +23,25 @@ function forecast(from, hours, t2, rain = () => 0) {
 const place = { name: 'Here', lat: 51.5, lon: -0.1, country: 'GB' };
 const answer = (more) => ({ location: place, now: null, nowcast: null, nova: null, frost: null, observed: null, past: [], yesterday: null, ...more });
 const utc = (s) => Date.parse(`${s}:00Z`);
+
+test('the next hour in words knows of every shower in it, not of the first alone', () => {
+  /* minutes from now: the rate (mm/h) in each */
+  const of = (...spells) => ({ kind: 'rain', mins: Array.from({ length: 61 }, (_, i) => {
+    const s = spells.find(([a, b]) => i >= a && i < b);
+    return { t: i * 60e3, rate: s ? s[2] : 0, chance: s ? 80 : 0, kind: s?.[3] || 'rain' };
+  }) });
+  assert.equal(minutelyText(of()), 'No rain expected in the next hour.');
+  assert.equal(minutelyText(of([12, 16, 0.4])), 'Light rain starting in about 12 min, stopping in about 16 min.');
+  assert.equal(minutelyText(of([12, 16, 0.4], [36, 50, 0.6])), 'Light rain starting in about 12 min, on and off, stopping in about 50 min.');
+  assert.equal(minutelyText(of([12, 16, 0.4], [36, 50, 1.6])), 'Light rain starting in about 12 min, on and off, heaviest in about 36 min.');
+  assert.equal(minutelyText(of([12, 16, 0.4], [40, 61, 0.6])), 'Light rain starting in about 12 min, on and off after that.');
+  assert.equal(minutelyText(of([0, 8, 0.4])), 'Light rain now, stopping in about 8 min.');
+  assert.equal(minutelyText(of([0, 8, 0.4], [20, 30, 0.5])), 'Light rain now, on and off, stopping in about 30 min.');
+  assert.equal(minutelyText(of([0, 8, 0.4], [20, 30, 5])), 'Light rain now, on and off, heaviest in about 20 min.');
+  assert.equal(minutelyText(of([0, 8, 0.4], [20, 61, 0.5]), 'Showers'), 'Showers now, on and off for at least the next hour.');
+  assert.equal(minutelyText(of([0, 8, 0.4], [13, 14, 0.4])), 'Light rain now, stopping in about 8 min.');              // one wet minute is no shower
+  assert.equal(minutelyText(of([5, 12, 0.4], [30, 45, 0.6, 'sleet'])), 'Precipitation starting in about 5 min, on and off: rain, then sleet.');
+});
 
 test('what changed since the last run never gives a day another number than the page', () => {
   const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${Math.round(mm)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };

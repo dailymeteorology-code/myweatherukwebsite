@@ -156,7 +156,7 @@ export default function StoryMode({ model, onSky, onClose, onShare }) {
               </div>
               <p className="lw-story-text">{card.text}</p>
               <div className="lw-story-chips">
-                {(card.pRain ?? 0) >= 10 && <span><Umbrella size={15} />{Math.round(card.pRain / 10) * 10}% chance of rain</span>}
+                {(card.pRain ?? 0) >= 10 && <span><Umbrella size={15} />{card.pRain}% chance of rain</span>}
                 {(card.gust ?? 0) >= 30 && <span><Wind size={15} />Gusts {U.fmtWind(card.gust)}</span>}
                 {card.key === 'tonight' && card.feelsLo != null && card.feelsLo <= (card.lo ?? 99) - 2 && <span><Thermometer size={15} />Feels like {deg(card.feelsLo)}</span>}
               </div>
@@ -169,7 +169,7 @@ export default function StoryMode({ model, onSky, onClose, onShare }) {
                 <div key={d.day} className="lw-story-day">
                   <div><b>{d.label}</b><small>{d.date}</small></div>
                   <WxIcon cond={d.cond} day windy={d.windy} size={46} />
-                  <span className="lw-story-words">{d.words}{d.pRain >= 30 ? ` · ${Math.round(d.pRain / 10) * 10}% chance of rain` : ''}</span>
+                  <span className="lw-story-words">{d.words}{d.pRain >= 30 ? ` · ${d.pRain}% chance of rain` : ''}</span>
                   <span className="lw-story-range"><b>{deg(d.hi)}</b> {deg(d.lo)}</span>
                 </div>
               ))}

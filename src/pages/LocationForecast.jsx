@@ -637,7 +637,7 @@ function UkvDayDetail({ d, warnings, onWarning }) {
         )}
         {d.sun?.rise && <span className="lw-day-fact"><Sunrise size={13} />{hhmm(d.sun.rise)}</span>}
         {d.sun?.set && <span className="lw-day-fact"><Sunset size={13} />{hhmm(d.sun.set)}</span>}
-        {d.partial && <span className="lw-day-fact">Part day: the end of the UKV run</span>}
+        {d.partial && <span className="lw-day-fact">Part day: the end of the model run</span>}
       </div>
     </div>
   );
