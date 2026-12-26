@@ -153,6 +153,24 @@ def test_a_downpour_far_away_has_no_say():
     assert abs((near[:, 400:] >= 0.1).mean() - whole) < 0.03
 
 
+def test_two_kinds_of_ground_are_counted_apart():
+    """What falls on the one stays there, however near the other is, and with one kind all over it is as without."""
+    if R.njit is None:
+        pytest.skip('no numba here')
+    F = [_showers(s) for s in range(4)]
+    F = [np.where(np.arange(330) < 150, a, 8 * a).astype(np.float32) for a in F]
+    place, half = R.where(F, [1] * 4), (np.arange(330) >= 150) * np.ones((260, 1), np.float32)
+    as_one = R.pooled_near(F, [1] * 4, place, cells=200)
+    for all_ in (np.ones_like(half), np.zeros_like(half)):
+        assert np.array_equal(R.pooled_near(F, [1] * 4, place, cells=200, kind=all_), as_one)
+    apart = R.pooled_near(F, [1] * 4, place, cells=200, kind=half)
+    for on in (half == 0, half == 1):
+        for r in (0.1, 0.5, 2):
+            want = np.mean([(a[on] >= r).mean() for a in F])
+            assert abs((apart[on] >= r).mean() - want) < 0.004, r
+    assert (as_one[half == 0] >= 0.5).mean() < 0.8 * (apart[half == 0] >= 0.5).mean()      # the light rain's ground goes to the heavy
+
+
 def test_where_and_the_shares_by_place():
     F = [_showers(1), _showers(2)]
     assert np.array_equal(R.where(F, [1, 2]), R.where(F, [1, 2], places=[None, None]))

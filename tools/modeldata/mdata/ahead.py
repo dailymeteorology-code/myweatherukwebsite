@@ -6,11 +6,13 @@ for it, with those of the hours since its own time and how the rain moves (`keep
 made of the radar and the members together (`joined`):
 
   * where the radar's rain is at the hour: its newest image moved along its motion (mdata/motion.py). What it says of a
-    single place is worth less by the hour, so it is smoothed by KM_H for every hour it is carried;
+    single place is worth less by the hour, so it is smoothed by KM_H for every hour it is carried (by SHOWER_H only where
+    there are showers and no band: smoothed like a band they would be gone);
   * how much it says beside all the members together: SAY, less by the hour (FADE), nothing past REACH_H;
   * then as for the members among themselves (mdata/rain.py): both together say where, and that ground is given the rates
     the two have between them, so the rain covers as much as in both on average and no heavy rain is watered down. They are
-    counted within NEAR_KM at first, so that the showers beside a front keep theirs, and over twice as far every hour.
+    counted within NEAR_KM at first, and over twice as far every hour; and the ground of a rain band and that of showers and
+    dry weather (`_band`) are counted apart, so that the showers behind a front keep theirs.
 
 The hours that have gone by have the radar's image of their own time, so the map does not jump where the forecast begins (one
 that has none, where the radar was down, the newest carried back to it). Where the radar does not see (or did not, where its rain comes from) the members stand alone. Towards the edge of what it
@@ -23,23 +25,36 @@ listed, 3 h 45 after its own time. Of the 2 km cells where MWUK or the radar has
 radar's image and with it:
 
                        0.1 mm/h      0.5 mm/h       1 mm/h        4 mm/h      mean error
-    T+4 (1/4 h on)    .423  .698    .365  .630    .299  .559    .102  .328     -45 %
-    T+5               .417  .502    .350  .426    .282  .353    .090  .157     -13 %
-    T+6               .410  .445    .346  .369    .274  .298    .085  .102      -4 %
-    T+7               .397  .414    .338  .347    .260  .270    .079  .082      -1 %
-    T+8               .387  .399    .319  .324    .245  .250    .065  .066       0
-    T+9               .368  .374    .297  .299    .231  .232    .053  .052       0
+    T+4 (1/4 h on)    .423  .695    .365  .629    .299  .558    .102  .328     -45 %
+    T+5               .417  .494    .350  .422    .282  .350    .090  .156     -12 %
+    T+6               .410  .438    .346  .367    .274  .296    .085  .101      -3 %
+    T+7               .397  .410    .338  .345    .260  .269    .079  .082      -1 %
+    T+8               .387  .396    .319  .323    .245  .250    .065  .066       0
+    T+9               .368  .373    .297  .299    .231  .232    .053  .052       0
     and from the image of six hours after its time:
-    T+7               .397  .508    .338  .431    .260  .341    .079  .125     -13 %
-    T+8               .387  .439    .319  .354    .245  .269    .065  .080      -3 %
-    T+9               .368  .394    .297  .319    .231  .245    .053  .057      -2 %
-    T+10              .346  .359    .278  .289    .216  .221    .038  .041       0
+    T+7               .397  .499    .338  .427    .260  .338    .079  .124     -12 %
+    T+8               .387  .431    .319  .351    .245  .267    .065  .080      -3 %
+    T+9               .368  .389    .297  .318    .231  .244    .053  .057      -2 %
+    T+10              .346  .356    .278  .288    .216  .221    .038  .041       0
 
-With fewer false alarms, never more, and on 0.95 to 1.08 times the radar's ground; in the winter alone the gains are as large
-(T+5: .492 .408 .329 .130, from .420 .342 .254 .042). SAY, FADE and KM_H chosen on the other weeks each time give the same to
+With fewer false alarms, never more, and on 0.94 to 1.08 times the radar's ground; in the winter alone the gains are as large
+(T+5: .485 .406 .326 .129, from .420 .342 .254 .042). SAY, FADE and KM_H chosen on the other weeks each time give the same to
 within .005. The image left standing where it was, instead of carried on, is much worse from the first hour on. The rates
 counted over the whole map instead of within windows have 1 to 2 % more hits at T+5, but take the rain from the showers beside
 a front: the wet ground of a square of 100 km is then 4 to 6 % further off.
+
+Showers and bands counted as one ground (as it was for its first day) have up to 2 % more hits yet, and 1 % less mean error,
+since a shower is seldom in the very cell; but the rain of the showers then goes to the edges of the bands, and hardly one was
+left an hour or two after the image. On 78 other start times, which nothing here was chosen on, T+6 from an image 1 1/4 h old,
+as one ground and apart (the members alone: .338 .273 .214 .068):
+
+    hits                                .442 .370 .304 .120      .433 .365 .301 .120
+    the shares of ground that are wet within 52 km against the radar's (fractions skill score)
+                                        .841 .817 .777 .567      .845 .820 .780 .568
+    and where there are only showers, by the radar and by the members:
+    ground with 0.5 mm/h, times its     .18                      .56         (the members alone .20)
+    of its cells with 0.5 mm/h, those that have so much within 20 km
+                                        .17                      .46         (.22)
 
 The same images are used for every layer made from the rain, on the UK's map and on Europe's, whenever it is made: its kind
 (consensus._ptype), and the running total. That grows in the hours gone by as the radar's scans say, then to the last hour made
@@ -89,7 +104,9 @@ STAMP = DATA / 'radar_start.json'
 OF = 'consensus', 'consensus_eu'
 SAY, FADE, KM_H = 7.0, 0.7, 8.0            # its say (all the members': 1) at no age, how fast that goes (an hour), the smoothing (km an hour)
 REACH_H = 5.25                             # hours: the furthest an image is carried
+SHOWER_H = 2.0                             # the smoothing where there are showers and no band (km an hour)
 NEAR_KM = 150.0                            # how far about a place the rates are counted: twice as far every hour
+WET, ABOUT_KM, BAND = 0.1, 20.0, (0.1, 0.3)                        # a band is where, within so many km, more than so much of the ground has so many mm/h (`_band`)
 EDGE_KM = 120.0, 80.0
 LATE_H = 3                                 # an image older than this is not looked for
 QUARTERS = 6                               # the images its motion is found from
@@ -315,6 +332,13 @@ def _part(run, h):
     return a, abs(age), say, np.float32(say) * _ease(inside / EDGE_KM[0]), _ease(inside / EDGE_KM[1])
 
 
+def _band(fields, km):
+    """How much the ground is that of a rain band (1) or of showers and dry (0): by how much of it is wet within ABOUT_KM, in
+    whichever of the fields has more."""
+    about = np.maximum.reduce([_smooth(np.where(np.isfinite(a), a >= WET, np.nan), ABOUT_KM / km) for a in fields])
+    return _ease((about - BAND[0]) / (BAND[1] - BAND[0])).astype(np.float32)
+
+
 def joined(run, h, own, place):
     """MWUK's rain at T+h with the radar's: `own` the members' alone, `place` where they put it (rain.where)."""
     got = _part(run, h)
@@ -325,8 +349,12 @@ def joined(run, h, own, place):
     if not seen.any():
         return own
     km = GRIDS['uk']['dx'] / 1000.0
-    z = np.where(seen, (place + p * _smooth(np.log1p(10 * np.minimum(a, 200)), KM_H * age / km)) / (1 + p), 0).astype(np.float32)
-    both = R.pooled_near([np.where(seen, own, np.nan), np.where(seen, a, np.nan)], [1.0, say], z, int(round(NEAR_KM * 2 ** age / km)))
+    two = [np.where(seen, own, np.nan).astype(np.float32), np.where(seen, a, np.nan).astype(np.float32)]
+    band = _band(two, km)
+    l = np.log1p(10 * np.minimum(two[1], 200))
+    z = band * _smooth(l, KM_H * age / km) + (1 - band) * _smooth(l, SHOWER_H * age / km)
+    z = np.where(seen, (place + p * z) / (1 + p), 0).astype(np.float32)
+    both = R.pooled_near(two, [1.0, say], z, int(round(NEAR_KM * 2 ** age / km)), kind=band)
     return np.where(seen, w * np.nan_to_num(both) + (1 - w) * np.nan_to_num(own), own).astype(np.float32)
 
 

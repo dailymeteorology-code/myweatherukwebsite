@@ -90,13 +90,15 @@ NEAR_STEPS, NEAR_TOP = 4096, 9.0                           # and `where` in so m
 
 if njit:
     @njit(cache=True, nogil=True)
-    def _near_kernel(z, A, s, at, W, D, low, step):
+    def _near_kernel(z, A, s, at, W, K, D, low, step):
         """(pooled_near) z where, A (members, rows, columns), s their shares, at each one's row in W (-1: counts in
-        full everywhere), D the cells from one window's middle to the next."""
+        full everywhere), K (kinds, rows, columns) how much of a cell is ground of each kind (one row of nothing: all of
+        one), D the cells from one window's middle to the next."""
         M, ny, nx = A.shape
+        kinds = K.shape[0] if K.shape[1] == ny else 1
         ty, tx = (ny - 1) // D + 2, (nx - 1) // D + 2
-        rates = np.zeros((ty, tx, NEAR_FINE))
-        ranks = np.zeros((ty, tx, NEAR_STEPS))
+        rates = np.zeros((kinds, ty, tx, NEAR_FINE))
+        ranks = np.zeros((kinds, ty, tx, NEAR_STEPS))
         out = np.zeros((ny, nx), np.float32)
         lnlow = np.log(low)
         part = np.zeros(M)
@@ -117,41 +119,46 @@ if njit:
                 if all_ <= 1e-6:
                     out[j, i] = np.nan
                     continue
-                w = ((1 - fy) * (1 - fx), (1 - fy) * fx, fy * (1 - fx), fy * fx)
-                for m in range(M):
-                    v = A[m, j, i]
-                    if part[m] > 0 and v > 0:
-                        k = min(max(int((np.log(v) - lnlow) * step), 0), NEAR_FINE - 1)
-                        q = part[m] / all_
-                        rates[a, b, k] += w[0] * q
-                        rates[a, b + 1, k] += w[1] * q
-                        rates[a + 1, b, k] += w[2] * q
-                        rates[a + 1, b + 1, k] += w[3] * q
-                if z[j, i] > 0:
-                    k = min(int(z[j, i] * NEAR_STEPS / NEAR_TOP), NEAR_STEPS - 1)
-                    ranks[a, b, k] += w[0]
-                    ranks[a, b + 1, k] += w[1]
-                    ranks[a + 1, b, k] += w[2]
-                    ranks[a + 1, b + 1, k] += w[3]
-        # each window's own table: from a step of `where` to the rate that comes as often there (0: dry)
-        table = np.zeros((ty, tx, NEAR_STEPS), np.float32)
-        for a in range(ty):
-            for b in range(tx):
-                wet = rates[a, b].sum()
-                seen, over, k = 0.0, 0.0, NEAR_FINE - 1
-                for q in range(NEAR_STEPS - 1, -1, -1):
-                    n = ranks[a, b, q]
-                    if n <= 0:
+                for h in range(kinds):
+                    e = K[h, j, i] if kinds > 1 else 1.0
+                    if e <= 0:
                         continue
-                    mid = seen + n / 2
-                    seen += n
-                    if mid > wet:
-                        break
-                    while k > 0 and over + rates[a, b, k] < mid:
-                        over += rates[a, b, k]
-                        k -= 1
-                    t = (mid - over) / rates[a, b, k] if rates[a, b, k] > 0 else 0.5
-                    table[a, b, q] = np.exp(lnlow + (k + 1 - t) / step)
+                    w = (e * (1 - fy) * (1 - fx), e * (1 - fy) * fx, e * fy * (1 - fx), e * fy * fx)
+                    for m in range(M):
+                        v = A[m, j, i]
+                        if part[m] > 0 and v > 0:
+                            k = min(max(int((np.log(v) - lnlow) * step), 0), NEAR_FINE - 1)
+                            q = part[m] / all_
+                            rates[h, a, b, k] += w[0] * q
+                            rates[h, a, b + 1, k] += w[1] * q
+                            rates[h, a + 1, b, k] += w[2] * q
+                            rates[h, a + 1, b + 1, k] += w[3] * q
+                    if z[j, i] > 0:
+                        k = min(int(z[j, i] * NEAR_STEPS / NEAR_TOP), NEAR_STEPS - 1)
+                        ranks[h, a, b, k] += w[0]
+                        ranks[h, a, b + 1, k] += w[1]
+                        ranks[h, a + 1, b, k] += w[2]
+                        ranks[h, a + 1, b + 1, k] += w[3]
+        # each window's own table (one for each kind of ground): from a step of `where` to the rate that comes as often there (0: dry)
+        table = np.zeros((kinds, ty, tx, NEAR_STEPS), np.float32)
+        for h in range(kinds):
+            for a in range(ty):
+                for b in range(tx):
+                    wet = rates[h, a, b].sum()
+                    seen, over, k = 0.0, 0.0, NEAR_FINE - 1
+                    for q in range(NEAR_STEPS - 1, -1, -1):
+                        n = ranks[h, a, b, q]
+                        if n <= 0:
+                            continue
+                        mid = seen + n / 2
+                        seen += n
+                        if mid > wet:
+                            break
+                        while k > 0 and over + rates[h, a, b, k] < mid:
+                            over += rates[h, a, b, k]
+                            k -= 1
+                        t = (mid - over) / rates[h, a, b, k] if rates[h, a, b, k] > 0 else 0.5
+                        table[h, a, b, q] = np.exp(lnlow + (k + 1 - t) / step)
         # and each cell the mean of the four about it, by how near it is to their middles
         for j in range(ny):
             fy = j / D
@@ -165,20 +172,25 @@ if njit:
                 fx -= b
                 k = min(int(z[j, i] * NEAR_STEPS / NEAR_TOP), NEAR_STEPS - 1)
                 p = r = 0.0
-                for u, v, w in ((a, b, (1 - fy) * (1 - fx)), (a, b + 1, (1 - fy) * fx),
-                                (a + 1, b, fy * (1 - fx)), (a + 1, b + 1, fy * fx)):
-                    g = table[u, v, k]
-                    if g > 0:
-                        p += w
-                        r += w * g
+                for h in range(kinds):
+                    e = K[h, j, i] if kinds > 1 else 1.0
+                    if e <= 0:
+                        continue
+                    for u, v, w in ((a, b, (1 - fy) * (1 - fx)), (a, b + 1, (1 - fy) * fx),
+                                    (a + 1, b, fy * (1 - fx)), (a + 1, b + 1, fy * fx)):
+                        g = table[h, u, v, k]
+                        if g > 0:
+                            p += e * w
+                            r += e * w * g
                 if p >= 0.5:                               # wet in half of them or more
                     out[j, i] = r / p
         return out
 
 
-def pooled_near(fields, shares, place, cells=100, places=None):
+def pooled_near(fields, shares, place, cells=100, places=None, kind=None):
     """`pooled` within windows: the rates of the models about a place, not of the whole map. The windows' middles lie
-    `cells` apart and each cell is given the mean of the four about it, so none of them shows."""
+    `cells` apart and each cell is given the mean of the four about it, so none of them shows. `kind`: two kinds of ground
+    (how much of each cell is of the second, 0 to 1) counted apart, so that what falls on the one stays there."""
     if not njit:
         return pooled(fields, shares, place)               # no numba: the whole map as one
     at = np.full(len(fields), -1, np.int64)
@@ -188,5 +200,6 @@ def pooled_near(fields, shares, place, cells=100, places=None):
             at[k] = len(some)
             some.append(p)
     W = np.stack(some).astype(np.float32) if some else np.zeros((1, 1, 1), np.float32)
+    K = np.zeros((1, 1, 1), np.float32) if kind is None else np.stack([1 - kind, kind]).astype(np.float32)
     return _near_kernel(np.nan_to_num(place).astype(np.float32), np.stack(fields).astype(np.float32), np.asarray(shares, np.float64),
-                        at, W, int(cells), NEAR_LOW, NEAR_FINE / np.log(NEAR_HIGH / NEAR_LOW))
+                        at, W, K, int(cells), NEAR_LOW, NEAR_FINE / np.log(NEAR_HIGH / NEAR_LOW))

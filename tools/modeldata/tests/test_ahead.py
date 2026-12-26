@@ -185,6 +185,29 @@ def test_showers_beside_a_front_keep_their_rain(run):
     assert (f[west] >= 0.1).mean() == pytest.approx(want, rel=0.25)
 
 
+def test_small_showers_are_not_spent_on_the_edges_of_a_front(run):
+    """Behind a front that the members have 40 km out of its place are small showers that only the radar has. Two hours on they
+    still cover what the two have between them there, where the radar takes them; and the front what the two have of it."""
+    y, x = np.mgrid[:NY, :NX]
+    front = lambda at: np.where(np.abs(x - at) < 38, 5 * np.exp(-((x - at) / 18.0) ** 2), 0)      # noqa: E731
+    small = np.max([5 * np.exp(-((y - j) ** 2 + (x - 60 - 37 * (n % 5)) ** 2) / 8.0) for n, j in enumerate(range(60, 325, 7))], 0)
+    small[small < 0.05] = 0
+    image, own = np.maximum(small, front(320)), front(300).astype(np.float32)
+    was, k, p = dict(A._HELD), A.kept(run), A.tag(run)
+    A._HELD[p] = (A._HELD[p][0], ({q: np.where(SEES, np.round(100 * image), -1).astype(np.int16) for q in k[0]}, k[1], (np.zeros_like(k[2][0]), k[2][1]), k[3]))
+    behind, on = WELL & (x < 230), WELL & (x > 275)
+    try:
+        for h in (5, 6):
+            say, f = A.SAY * np.exp(-A.FADE * (h - 3.75)), A.joined(run, h, own, R.where([own], [1.0]))
+            for least in (0.1, 0.5):
+                assert (f[behind] >= least).mean() == pytest.approx((small[behind] >= least).mean() * say / (1 + say), rel=0.45)
+            assert ((f >= 0.5) & (small >= 0.1))[behind].sum() > 0.9 * (f >= 0.5)[behind].sum()
+            assert (f[on] >= 0.5).mean() == pytest.approx(((own[on] >= 0.5).mean() + say * (image[on] >= 0.5).mean()) / (1 + say), rel=0.15)
+    finally:
+        A._HELD.clear()
+        A._HELD.update(was)
+
+
 def test_mwuks_rain_is_made_with_it(run, monkeypatch):
     m = C.ConsensusModel()
     monkeypatch.setattr(m, 'rates', lambda r, h: [(k, OWN) for k in C.MEMBERS])

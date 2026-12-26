@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.30.001 | 2026-12-26 | Patch | — | Run status: MWUK's finished runs no longer read as being made | The Christmas list (Dec) |
+| 1.30.002 | 2026-12-26 | Patch | — | MWUK: small showers behind a front no longer vanish an hour or two after the radar image | The Christmas list (Dec) |
+| 1.30.001 | 2026-12-26 | Patch | 8fdd26b | Run status: MWUK's finished runs no longer read as being made | The Christmas list (Dec) |
 | 1.30.000 | 2026-12-26 | Update | 3bc3b9d | Run status: a countdown to the next run, and how long each model takes | The Christmas list (Dec) |
 | 1.29.000 | 2026-12-26 | Update | 82e4f47 | Sea temperatures: now and six months ahead, sea by sea | The Christmas list (Dec) |
 | 1.28.000 | 2026-12-26 | Update | 893c7c8 | MWUK: the first hours begin from the radar | The Christmas list (Dec) |
