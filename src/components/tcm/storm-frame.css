@@ -300,6 +300,13 @@ details.sf-group[open] { padding-bottom: 8px; }
 .sf-oldbar-end { display: flex; gap: 2px; margin-left: auto; }
 .sf-oldbar .sf-field { margin-left: -6px; }
 .sf-oldmap { position: relative; overflow: hidden; border: 1px solid var(--sf-line); }
+/* the map's own layers go up to 1000: they stay in here, below the list of maps, unless it fills the screen */
+.sf-oldmap:not(:has([data-full])) { isolation: isolate; }
+.sf-mapnote { position: absolute; left: 50%; top: 50%; z-index: 450; transform: translate(-50%, -50%); width: max-content; max-width: calc(100% - 48px); padding: 10px 16px; border-radius: 10px; pointer-events: none; background: var(--sf-plate); font-size: 13.5px; font-weight: 640; text-align: center; color: var(--sf-ink); }
+.sf-checkrow { margin: 8px 0 12px; }
+.sf-checkmore { padding-top: 6px; }
+.sf-check { width: auto; min-width: min(420px, 100%); margin-bottom: 12px; }
+.sf-check td.is-main > i { display: inline-block; width: 13px; height: 9px; margin-right: 8px; border-radius: 2.5px; border: 1px solid var(--sf-line); }
 .sf-oldnote { margin: 8px 11px !important; font-size: 12.5px !important; color: var(--sf-mid) !important; }
 .sf-pinned { margin-top: 18px; max-width: 720px; }
 .sf-oldkey { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 !important; font-size: 12.5px; color: var(--sf-mid); }

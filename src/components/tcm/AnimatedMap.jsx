@@ -32,7 +32,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Play, Pause, SkipBack, Gauge, ChevronLeft, ChevronRight } from 'lucide-react';
-import TCMLeafletBase from '@/components/tcm/TCMLeafletBase';
+import TCMLeafletBase, { MapNote } from '@/components/tcm/TCMLeafletBase';
 import { StrikeMarks, stepWindow } from '@/components/tcm/strikeOverlay';
 import {
   NWS_RADAR_PALETTE, HAIL_RADAR_PALETTE,
@@ -347,6 +347,7 @@ export default function AnimatedMap({
             );
 
           return (
+            <>
             <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}
               style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 400 }}>
 
@@ -484,18 +485,14 @@ export default function AnimatedMap({
                   );
                 });
               })}
-              {!isRadar && layers.length === 0 &&
-                <text x={w / 2} y={h / 2} textAnchor="middle" fontSize={13} fontWeight={600}
-                  fill={lightMode ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.25)'}
-                  fontFamily="DM Sans">No significant risk at this time</text>
-              }
-
               <StrikeMarks projector={projector} S={strikes} colour={strikeColour} edge={strikeEdge} {...stepWindow(run, step, strikeSteps)} />
               <TitleCard
                 w={Math.min(300, w - 140)} x={10} y={10}
                 title={isRadar ? radarTitle : `${REGIONS[region].label} — ${RISK_TYPES.find((tt) => tt.id === riskType)?.label}`}
                 sub={stepLabel && run ? stepLabel(step, run) : ''} />
             </svg>
+            {!isRadar && layers.length === 0 && <MapNote>No significant risk at this time</MapNote>}
+            </>
           );
         }}
       </TCMLeafletBase>

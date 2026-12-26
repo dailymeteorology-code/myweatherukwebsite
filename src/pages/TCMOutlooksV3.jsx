@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext } from 'react';
 import { useSectionActive } from '@/components/app/sectionActive';
-import { AlertTriangle, CloudLightning, Wind, Zap, CloudRain, Activity, Play, MapPin, Loader2, Database, Radio, Thermometer, Eye, TrendingUp, CheckCircle, Map as MapIcon, Download, FileText, Pen, Trash2, Save, PenLine, Eraser } from 'lucide-react';
+import { AlertTriangle, CloudLightning, Wind, Zap, CloudRain, Play, MapPin, Loader2, Database, Thermometer, CheckCircle, Map as MapIcon, Download, FileText, Pen, Trash2, Save, PenLine, Eraser } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import TCMApiStatus from '@/components/tcm/TCMApiStatus';
-import TCMLeafletBase from '@/components/tcm/TCMLeafletBase';
+import TCMLeafletBase, { MapNote } from '@/components/tcm/TCMLeafletBase';
 import { SHADES, SPANS, strikeWords, ukDay } from '@/lib/stormStrikes';
 import { StrikeMarks, useStormStrikes } from '@/components/tcm/strikeOverlay';
-import useBlitzortung from '@/components/tcm/useBlitzortung';
+import LightningCheck from '@/components/tcm/LightningCheck';
 import AIAuthCard from '@/components/tcm/AIAuthCard';
 import { smoothBlobPath } from '@/components/tcm/smoothBlobPath';
 import { ringToSvgPath, buildFineGrid, buildSmoothedField } from '@/components/tcm/geometryEngine';
@@ -38,7 +38,7 @@ import { V3_HAZARDS, v3Of } from '@/lib/tcmApp';
 import { useMapStyle } from '@/components/tcm/mapStyle';
 import { Act, Areas, Bar, Days, Field, Frame, Key, Layers, More, Past, RunField, Say, Seg, Sep, Spot, StyleSeg, Title, useStormPage } from '@/components/tcm/stormFrame';
 import { HAZARD_WORD, V3Days, V3Map, V3Place, V3Words, V3_AREAS, keyOfV3, levelOfScore, nearTown, placeOf } from '@/components/tcm/v3View';
-import { setLastFetch, isCurrentUserAdmin } from '@/lib/tcmFetchPolicy'; import { fwdWheel } from '@/lib/forwardWheelToMap';
+import { setLastFetch, isCurrentUserAdmin } from '@/lib/tcmFetchPolicy';
 /* ═══════════════════════════════════════════════════════════════════════════
    CONSTANTS
 ═══════════════════════════════════════════════════════════════════════════ */
@@ -948,6 +948,7 @@ const TemperatureMap = React.memo(function TemperatureMap({ data, region, dayIdx
           if (!projector) return null;
           const { x: w, y: h } = projector.size;
           return (
+            <>
             <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 400 }}>
               {raster && (() => {
                 // Place the geographic raster by projecting the bbox corners. Both
@@ -981,8 +982,9 @@ const TemperatureMap = React.memo(function TemperatureMap({ data, region, dayIdx
                 });
                 return out;
               })()}
-              {!hasTemp && <text x={w / 2} y={h / 2} textAnchor="middle" fontSize={13} fontWeight={600} fill={lightMode ? 'rgba(0,0,0,0.30)' : 'rgba(255,255,255,0.30)'} fontFamily="DM Sans">Temperature data appears after the next model run</text>}
             </svg>
+            {!hasTemp && <MapNote>Temperature data appears after the next model run</MapNote>}
+            </>
           );
         }}
       </TCMLeafletBase>
@@ -1119,6 +1121,7 @@ const HOCOMap = React.memo(function HOCOMap({ region, dayIdx, onClickPoint, onIn
           if (!projector) return null;
           const { x: w, y: h } = projector.size;
           return (
+            <>
             <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 400 }}>
               {state.layers.map((L, i) => {
                 const pal = getPalette('thunderstorm', L.level);
@@ -1131,10 +1134,9 @@ const HOCOMap = React.memo(function HOCOMap({ region, dayIdx, onClickPoint, onIn
                 d += 'Z';
                 return <path key={i} d={d} fill={pal.fill} stroke={pal.border} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" opacity={LEVEL_OPACITY[L.level] ?? 0.7} />;
               })}
-              {state.loading && <text x={w / 2} y={h / 2} textAnchor="middle" fontSize={13} fontWeight={700} fill={lightMode ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.4)'} fontFamily="DM Sans">Loading HOCO outlook…</text>}
-              {!state.loading && !state.err && state.layers.length === 0 && <text x={w / 2} y={h / 2} textAnchor="middle" fontSize={13} fontWeight={600} fill={lightMode ? 'rgba(0,0,0,0.30)' : 'rgba(255,255,255,0.32)'} fontFamily="DM Sans">No HOCO lightning risk for this day</text>}
-              {state.err && <text x={w / 2} y={h / 2} textAnchor="middle" fontSize={12} fontWeight={600} fill="#f87171" fontFamily="DM Sans">HOCO outlook unavailable</text>}
             </svg>
+            {state.loading ? <MapNote>Loading HOCO outlook…</MapNote> : state.err ? <MapNote>HOCO outlook unavailable</MapNote> : !state.layers.length && <MapNote>No HOCO lightning risk for this day</MapNote>}
+            </>
           );
         }}
       </TCMLeafletBase>
@@ -1207,7 +1209,7 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
     const t0 = new Date(run || Date.now()).getTime();
     return stepped ? { from: t0, to: t0 + TOTAL_STEPS * HOURS_PER_STEP * 3600e3 } : { day: ukDay(t0 + dayIdx * 864e5) };
   }, [run, dayIdx, stepped]);
-  const strikes = useStormStrikes({ on: showLightning, span: strikeSpan, map: mapTime, region: bbox && bbox.lonMax < 10 ? 'uk' : 'europe' });
+  const strikes = useStormStrikes({ on: showLightning, span: strikeSpan, map: mapTime, region: region === 'fr' ? 'europe' : 'uk' });
   const strikesDrawn = showLightning ? strikes : null;
   const strikeText = stepped && strikeSpan === 'map' ? { count: 'Each step', when: 'shows the strikes of its own three hours' } : strikeWords(strikes, strikeSpan);
   const strikeHex = strikeColour === 'age' ? null : LIVE_STRIKE_COLOUR_OPTIONS.find((o) => o.id === strikeColour)?.hex || null;
@@ -1268,611 +1270,6 @@ function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, sum
 
     {/* Pin-point 3-day forecast card */}
     {pin && <PinPlace pin={pin} data={data} temps={isTempView} onClose={() => setPin(null)} onShow={() => onClickPoint?.([pin.lat, pin.lon])} />}
-    </>
-  );
-}
-
-// ── Today's UK & Ireland strikes from the Met Office LEELA feed (same source as TCM NOVA).
-// Covers the whole UK day since 00:00 regardless of whether anyone had the page open;
-// merged with the live Blitzortung stream for the newest seconds.
-async function fetchLeelaToday() {
-  const r = await fetch('/api/nova/lightning/day', { cache: 'no-store' });
-  if (!r.ok) return [];
-  const d = await r.json();
-  return (d.strikes || []).map(([t, lat, lon]) => ({
-    time: t, lat, lon, provider: 'metoffice-leela', dedup_key: `${Math.round(t / 1000)}_${lat.toFixed(3)}_${lon.toFixed(3)}`,
-  }));
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   LIGHTNING VERIFICATION — v4
-   • Every strike plotted, no per-day cap
-   • Time-window picker (date + start/end time)
-   • Historical server pull for full-day coverage
-   • Heat-map toggle (density kernel on the same map)
-   • 30-min ahead forecast auto-generated on mount, refreshed every 5 min
-   • Right-click any map point → storm ETA panel
-═══════════════════════════════════════════════════════════════════════════ */
-const STRIKE_CACHE_KEY = 'tcm_lightning_strikes_today';
-const STRIKE_HARD_CAP  = 100_000; // no artificial cap — plots every strike
-
-function ukMidnightMs(now = Date.now()) {
-  const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now));
-  const g = (k) => Number(f.find((x) => x.type === k).value);
-  return now - ((g('hour') * 60 + g('minute')) * 60 + g('second')) * 1000 - (now % 1000);
-}
-
-function loadTodayStrikes(bbox = null) {
-  try {
-    // UK midnight (Europe/London, BST/GMT-aware) — the same "today" TCM NOVA uses.
-    const todayStartMs = ukMidnightMs();
-
-    const allRaw = [];
-
-    // ── Source 1: WeatherPatterns / synced key  { date, strikes[] } ─────────
-    try {
-      const raw = localStorage.getItem(STRIKE_CACHE_KEY);
-      if (raw) {
-        const p = JSON.parse(raw);
-        if (Array.isArray(p)) {
-          allRaw.push(...p);
-        } else if (p && Array.isArray(p.strikes)) {
-          // Accept regardless of date field — filter by time below
-          allRaw.push(...p.strikes);
-        }
-      }
-    } catch (_) {}
-
-    // ── Source 2: TCM native key — plain array ───────────────────────────────
-    // Read ONLY when isC flag is NOT set (i.e. plain format is active)
-    try {
-      const isCompressed = localStorage.getItem('tcm_today_strikes_isC') === 'true';
-      if (!isCompressed) {
-        const tcmRaw = localStorage.getItem('tcm_today_strikes');
-        if (tcmRaw) {
-          const p = JSON.parse(tcmRaw);
-          if (Array.isArray(p)) allRaw.push(...p);
-          else if (p && Array.isArray(p.strikes)) allRaw.push(...p.strikes);
-        }
-      } else {
-        // ── Source 3: TCM compressed key ──────────────────────────────────
-        const compRaw = localStorage.getItem('tcm_today_strikes_c');
-        if (compRaw) {
-          const compressed = JSON.parse(compRaw);
-          if (Array.isArray(compressed)) {
-            allRaw.push(...compressed.map(c =>
-              Array.isArray(c) ? { lat: c[0], lon: c[1], time: c[2], amp: 0 } : c
-            ));
-          }
-        }
-      }
-    } catch (_) {}
-
-    // ── Deduplicate + filter to today ────────────────────────────────────────
-    const seen = new Set();
-    const merged = [];
-    for (const s of allRaw) {
-      if (!s || s.lat == null || s.lon == null || !s.time) continue;
-      // Only keep today's strikes (UTC)
-      if (s.time < todayStartMs) continue;
-      const k = `${Math.round(s.time / 1000)}_${Math.round(s.lat * 1000)}_${Math.round(s.lon * 1000)}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      merged.push(s);
-    }
-    merged.sort((a, b) => a.time - b.time);
-
-    if (!bbox) return merged;
-    return merged.filter(s =>
-      s.lat >= bbox.latMin && s.lat <= bbox.latMax &&
-      s.lon >= bbox.lonMin && s.lon <= bbox.lonMax
-    );
-  } catch { return []; }
-}
-function saveTodayStrikes(strikes) {
-  try {
-    localStorage.setItem(STRIKE_CACHE_KEY, JSON.stringify({
-      date: new Date().toISOString().slice(0, 10),
-      strikes: strikes.slice(-STRIKE_HARD_CAP),
-    }));
-  } catch {}
-}
-
-// ── Kernel density estimation for the strike heat-map ─────────────────────
-// Builds a canvas-based heat-map from strike lat/lon pairs.
-// Returns a data-URL string (or '' if < 2 strikes).
-function buildStrikeHeatmap(strikes, projector, w, h) {
-  if (!strikes || strikes.length < 2 || !projector) return '';
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width  = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    const r = Math.max(14, Math.round(Math.min(w, h) / 60)); // kernel radius
-    ctx.globalCompositeOperation = 'lighter';
-    for (const s of strikes) {
-      const [x, y] = projector.project(s.lat, s.lon);
-      if (x < -r || x > w + r || y < -r || y > h + r) continue;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0,   'rgba(255,220,0,0.28)');
-      g.addColorStop(0.5, 'rgba(255,100,0,0.12)');
-      g.addColorStop(1,   'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    return canvas.toDataURL();
-  } catch { return ''; }
-}
-
-// ── 30-min storm-ahead forecast ────────────────────────────────────────────
-// Computes a simple density-velocity forecast: for each 0.5° grid cell count
-// the strikes in the last 10 min and the 10-min-before-that window, estimate
-// a motion vector from the shift of the density centroid, then project each
-// cell's count forward 30 min. Returns an array of {lat, lon, score} cells.
-function build30MinForecast(strikes, bbox) {
-  if (!strikes || strikes.length < 5) return [];
-  const now = Date.now();
-  const t1end   = now;
-  const t1start = now - 10 * 60_000;
-  const t0end   = t1start;
-  const t0start = now - 20 * 60_000;
-  const CELL = 0.5; // deg
-
-  function cellKey(lat, lon) {
-    return `${Math.floor(lat / CELL)},${Math.floor(lon / CELL)}`;
-  }
-  function centroid(cells) {
-    let swLat = 0, swLon = 0, tot = 0;
-    for (const [k, n] of cells) {
-      const [r, c] = k.split(',').map(Number);
-      swLat += (r * CELL + CELL / 2) * n;
-      swLon += (c * CELL + CELL / 2) * n;
-      tot += n;
-    }
-    return tot ? [swLat / tot, swLon / tot] : null;
-  }
-
-  const w0 = new Map(), w1 = new Map();
-  for (const s of strikes) {
-    const k = cellKey(s.lat, s.lon);
-    if (s.time >= t0start && s.time < t0end) w0.set(k, (w0.get(k) || 0) + 1);
-    if (s.time >= t1start && s.time < t1end) w1.set(k, (w1.get(k) || 0) + 1);
-  }
-  if (!w1.size) return [];
-
-  const c0 = centroid([...w0.entries()]);
-  const c1 = centroid([...w1.entries()]);
-  // Motion vector in deg per 30 min (3× the 10-min displacement)
-  const dLat = c0 && c1 ? (c1[0] - c0[0]) * 3 : 0;
-  const dLon = c0 && c1 ? (c1[1] - c0[1]) * 3 : 0;
-
-  const forecast = [];
-  for (const [k, n] of w1.entries()) {
-    const [r, c] = k.split(',').map(Number);
-    const lat = r * CELL + CELL / 2 + dLat;
-    const lon = c * CELL + CELL / 2 + dLon;
-    if (lat < bbox.latMin || lat > bbox.latMax || lon < bbox.lonMin || lon > bbox.lonMax) continue;
-    // score proportional to recent density, decays with time
-    forecast.push({ lat, lon, score: Math.min(100, n * 4) });
-  }
-  return forecast;
-}
-
-function TCMLightningVerification({ data, region, dayIdx, riskType, captureRef, outlookEnabled, setOutlookEnabled, isAdmin = false }) {
-  const { t, lightMode } = useTCMTheme();
-  const bbox = REGIONS[region]?.bbox;
-  const internalRef = useRef(null);
-  const mapWrapRef  = captureRef || internalRef;
-
-  // ── Strike state ───────────────────────────────────────────────────────
-  const [strikes, setStrikes] = useState(() => loadTodayStrikes(bbox));
-  const [live,    setLive]    = useState(true);
-  const [status,  setStatus]  = useState('idle');
-  const freshRef = useRef(new Set());
-
-  // ── Time-window filter ─────────────────────────────────────────────────
-  // Default: all of today
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const [filterDate,  setFilterDate]  = useState(todayStr);
-  const [filterStart, setFilterStart] = useState('00:00');
-  const [filterEnd,   setFilterEnd]   = useState('23:59');
-  const [filterLoading, setFilterLoading] = useState(false);
-
-  // ── Map display options ────────────────────────────────────────────────
-  const [showStrikes,  setShowStrikes]  = useState(true);
-  const [showHeatmap,  setShowHeatmap]  = useState(false);
-  const [heatmapUrl,   setHeatmapUrl]   = useState('');
-
-  // ── 30-min forecast ────────────────────────────────────────────────────
-  const [forecast30, setForecast30] = useState([]);
-  const [showForecast, setShowForecast] = useState(true);
-  const [forecastAge,  setForecastAge]  = useState(null); // ms since last build
-
-  // ── Right-click ETA panel ──────────────────────────────────────────────
-  const [etaPanel, setEtaPanel] = useState(null); // { x, y, lat, lon, eta }
-
-  // ── Outlook overlay ────────────────────────────────────────────────────
-  const outlookRiskType = riskType;
-  const outlookDayIdx   = dayIdx;
-
-  // ── Admin reference image overlay ─────────────────────────────────────
-  const ADMIN_OVERLAY_KEY = `tcm_admin_overlay_${region}`;
-  const [overlay,          setOverlay]          = useState(() => {
-    try { return JSON.parse(localStorage.getItem(ADMIN_OVERLAY_KEY) || 'null'); } catch { return null; }
-  });
-  const [overlayPanelOpen, setOverlayPanelOpen] = useState(false);
-  const persistOverlay = useCallback((next) => {
-    setOverlay(next);
-    try {
-      if (next) localStorage.setItem(ADMIN_OVERLAY_KEY, JSON.stringify(next));
-      else      localStorage.removeItem(ADMIN_OVERLAY_KEY);
-    } catch {}
-  }, [ADMIN_OVERLAY_KEY]);
-
-  // ── onStrike — store every single strike, no cap on intra-day deduplicated set ──
-  const onStrike = useCallback((s) => {
-    freshRef.current.add(s.time);
-    setTimeout(() => freshRef.current.delete(s.time), 90_000);
-    setStrikes((prev) => {
-      const todayStart = new Date(ukMidnightMs());
-      const dedup = (x) => x.dedup_key || `${Math.round(x.time / 1000)}_${x.lat.toFixed(3)}_${x.lon.toFixed(3)}`;
-      const sKey  = dedup(s);
-      const seen  = new Set(prev.map(dedup));
-      if (seen.has(sKey)) return prev;
-      const next  = [...prev.filter((x) => x.time >= todayStart.getTime()), s].slice(-STRIKE_HARD_CAP);
-      saveTodayStrikes(next);
-      return next;
-    });
-  }, []);
-
-  useBlitzortung({ enabled: live, bbox, onStrike, onStatus: setStatus });
-
-  // Reload strikes when region changes
-  useEffect(() => { setStrikes(loadTodayStrikes(bbox)); }, [region]);
-
-  // ── Historical server pull — every 5 min ──────────────────────────────
-  useEffect(() => {
-    let cancelled = false;
-    const pull = async () => {
-      if (cancelled) return;
-      try {
-        const res = await base44.functions.invoke('historicalLightning', { region: region === 'eu' ? 'europe' : 'uk' }).catch(() => null);
-        const leela = region === 'eu' ? [] : await fetchLeelaToday().catch(() => []);
-        const serverStrikes = [...(res?.data?.strikes || []), ...leela];
-        if (cancelled || !serverStrikes.length) return;
-        setStrikes((prev) => {
-          const merged = new Map();
-          for (const s of [...prev, ...serverStrikes]) {
-            const k = s.dedup_key || `${Math.round(s.time / 1000)}_${(s.lat || 0).toFixed(3)}_${(s.lon || 0).toFixed(3)}`;
-            if (!merged.has(k)) merged.set(k, s);
-          }
-          const out = [...merged.values()].sort((a, b) => a.time - b.time).slice(-STRIKE_HARD_CAP);
-          saveTodayStrikes(out);
-          return out;
-        });
-      } catch (e) { console.warn('[historicalLightning] failed:', e?.message); }
-    };
-    pull();
-    const id = setInterval(pull, 3 * 60_000);
-    return () => { cancelled = true; clearInterval(id); };
-  }, [region]);
-
-  // ── 30-min forecast — build on mount, refresh every 5 min ─────────────
-  useEffect(() => {
-    const build = () => {
-      const fc = build30MinForecast(strikes, bbox);
-      setForecast30(fc);
-      setForecastAge(Date.now());
-    };
-    build();
-    const id = setInterval(build, 5 * 60_000);
-    return () => clearInterval(id);
-  }, [strikes, bbox]);
-
-  // ── Time-window fetch from server (when user picks a custom date/time) ─
-  const loadCustomWindow = useCallback(async () => {
-    setFilterLoading(true);
-    try {
-      const startMs = new Date(`${filterDate}T${filterStart}:00Z`).getTime();
-      const endMs   = new Date(`${filterDate}T${filterEnd}:00Z`).getTime();
-      if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) return;
-
-      // Check if it's today — use local cache first
-      const isToday = filterDate === todayStr;
-      if (isToday) {
-        const todayCache = loadTodayStrikes(bbox);
-        const windowed = todayCache.filter((s) => s.time >= startMs && s.time <= endMs);
-        setStrikes(windowed);
-        return;
-      }
-      // Historical date — fetch from server using daysBack
-      const dayStart = new Date(`${filterDate}T00:00:00Z`);
-      const today    = new Date(); today.setUTCHours(0, 0, 0, 0);
-      const daysBack = Math.round((today.getTime() - dayStart.getTime()) / 86400_000);
-      if (daysBack < 0 || daysBack > 7) return; // only 7-day history available
-      const res = await base44.functions.invoke('historicalLightning', {
-        region: region === 'eu' ? 'europe' : 'uk',
-        daysBack,
-      });
-      const all = res?.data?.strikes || [];
-      setStrikes(all.filter((s) =>
-        s.time >= startMs && s.time <= endMs &&
-        s.lat >= bbox.latMin && s.lat <= bbox.latMax &&
-        s.lon >= bbox.lonMin && s.lon <= bbox.lonMax
-      ));
-    } catch (e) {
-      console.warn('[customWindow] failed:', e?.message);
-    } finally {
-      setFilterLoading(false);
-    }
-  }, [filterDate, filterStart, filterEnd, bbox, region, todayStr]);
-
-  // ── Effective visible strikes (time window) ───────────────────────────
-  const effectiveStrikes = useMemo(() => {
-    const bboxOnly = strikes.filter((s) =>
-      s.lat >= bbox.latMin && s.lat <= bbox.latMax &&
-      s.lon >= bbox.lonMin && s.lon <= bbox.lonMax
-    );
-    // If a custom (non-today) date is loaded, bboxOnly is already filtered
-    return bboxOnly;
-  }, [strikes, bbox]);
-
-  const now       = Date.now();
-  const last30min = useMemo(() => effectiveStrikes.filter((s) => now - s.time < 30 * 60_000), [effectiveStrikes, now]);
-  const last1h    = useMemo(() => effectiveStrikes.filter((s) => now - s.time < 60 * 60_000), [effectiveStrikes, now]);
-
-  // ── Heatmap rebuild when strikes or projector changes ─────────────────
-  // Defer to next paint so we don't block the render
-  const heatProjectorRef = useRef(null);
-  useEffect(() => {
-    if (!showHeatmap || !heatProjectorRef.current || !effectiveStrikes.length) {
-      setHeatmapUrl('');
-      return;
-    }
-    const id = requestAnimationFrame(() => {
-      const proj = heatProjectorRef.current;
-      if (!proj) return;
-      const mapHeight = Math.max(380, Math.min(620, window.innerHeight * 0.6));
-      // Use actual map dimensions (approximate w from height + UK aspect ratio)
-      const w = Math.round(mapHeight * 0.85);
-      const url = buildStrikeHeatmap(effectiveStrikes, proj, w, mapHeight);
-      setHeatmapUrl(url);
-    });
-    return () => cancelAnimationFrame(id);
-  }, [showHeatmap, effectiveStrikes]);
-
-  // ── Outlook layers ─────────────────────────────────────────────────────
-  const effectiveData = data;
-  const gridStep = useMemo(
-    () => detectGridStep(effectiveData?.grid || [], REGIONS[region]?.gridStep ?? 1.25),
-    [effectiveData, region]
-  );
-  const outlookLayers = useMemo(() => {
-    if (!outlookEnabled || !effectiveData?.grid?.length) return [];
-    return buildOutlookLayers(effectiveData.grid, outlookRiskType, outlookDayIdx, gridStep, region)
-      .slice().sort((a, b) => (RISK_INDEX[a.level] ?? 0) - (RISK_INDEX[b.level] ?? 0));
-  }, [effectiveData, region, outlookDayIdx, outlookRiskType, outlookEnabled, gridStep]);
-
-  const mapHeight = Math.max(380, Math.min(620, typeof window !== 'undefined' ? window.innerHeight * 0.6 : 520));
-
-  // ── Right-click handler — compute storm ETA for clicked point ─────────
-  const handleContextMenu = useCallback((e, projector) => {
-    e.preventDefault();
-    if (!projector) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const px = e.clientX - rect.left, py = e.clientY - rect.top;
-    const [lat, lon] = projector.unproject(px, py);
-
-    // Find nearest forecast cell
-    let nearest = null, bestD = Infinity;
-    for (const fc of forecast30) {
-      const d = (fc.lat - lat) ** 2 + (fc.lon - lon) ** 2;
-      if (d < bestD) { bestD = d; nearest = fc; }
-    }
-
-    // Find nearest recent strike cluster
-    const recent = effectiveStrikes.filter((s) => now - s.time < 20 * 60_000);
-    let nearestStrike = null, bestSD = Infinity;
-    for (const s of recent) {
-      const d = (s.lat - lat) ** 2 + (s.lon - lon) ** 2;
-      if (d < bestSD) { bestSD = d; nearestStrike = s; }
-    }
-
-    let eta = null;
-    if (nearest && nearest.score > 15) {
-      // Forecast cell is within 30 min if score is present
-      eta = `Storm activity expected within 30 min (confidence: ${nearest.score > 60 ? 'High' : nearest.score > 30 ? 'Moderate' : 'Low'})`;
-    } else if (nearestStrike && bestSD < 1.0) {
-      const km = Math.sqrt(bestSD) * 111;
-      const ageMin = Math.round((now - nearestStrike.time) / 60_000);
-      eta = `Nearest recent strike: ~${km.toFixed(0)} km away, ${ageMin} min ago`;
-    } else {
-      eta = 'No significant storm activity forecast within 30 min for this area';
-    }
-
-    setEtaPanel({ x: px, y: py, lat, lon, eta });
-  }, [forecast30, effectiveStrikes, now]);
-
-  return (
-    <>
-      <h2>Lightning check</h2>
-      <p>The strikes that came, over the risk areas for the day on the map. Right-click a place to see when a storm should reach it.</p>
-      <div className="sf-oldbar">
-        <label>Day <input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} /></label>
-        <label>From <input type="time" value={filterStart} onChange={(e) => setFilterStart(e.target.value)} /></label>
-        <label>To <input type="time" value={filterEnd} onChange={(e) => setFilterEnd(e.target.value)} /></label>
-        <small>UTC</small>
-        <Act icon={filterLoading ? Loader2 : Eye} onClick={loadCustomWindow} disabled={filterLoading}>{filterLoading ? 'Loading…' : 'Show these hours'}</Act>
-        <Act icon={Zap} onClick={() => { setFilterDate(todayStr); setFilterStart('00:00'); setFilterEnd('23:59'); setStrikes(loadTodayStrikes(bbox)); }}>Today so far</Act>
-        <span className="sf-oldbar-end"><Act icon={Radio} on={live} title={live ? 'New strikes are added as they come' : 'Add new strikes as they come'} onClick={() => setLive((l) => !l)}>Live</Act></span>
-      </div>
-      <div className="sf-oldbar">
-        <Act icon={MapIcon} on={outlookEnabled} onClick={() => setOutlookEnabled((o) => !o)}>Risk areas</Act>
-        <Act icon={Zap} on={showStrikes} onClick={() => setShowStrikes((v) => !v)}>Strikes</Act>
-        <Act icon={Activity} on={showHeatmap} onClick={() => setShowHeatmap((v) => !v)}>Where most fell</Act>
-        <Act icon={TrendingUp} on={showForecast} onClick={() => setShowForecast((v) => !v)}>Next 30 minutes</Act>
-      </div>
-
-      {/* ── Map ─────────────────────────────────────────────────────────── */}
-      <div style={{ position:'relative' }} ref={mapWrapRef}>
-        <TCMLeafletBase bbox={bbox} height={mapHeight} lightMode={lightMode}>
-          {({ projector }) => {
-            if (!projector) return null;
-            // Store projector ref for heatmap generation
-            heatProjectorRef.current = projector;
-            const { x: w, y: h } = projector.size;
-
-            return (
-              <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}
-                style={{ position:'absolute', inset:0, pointerEvents:'auto', cursor:'crosshair', zIndex:400 }} onWheelCapture={fwdWheel}
-                onContextMenu={(e) => handleContextMenu(e, projector)}
-                onClick={() => setEtaPanel(null)}
-              >
-                {/* Outlook polygons */}
-                {outlookEnabled && outlookLayers.map((layer, li) => {
-                  const items = layer.polygons
-                    ? layer.polygons.map((ring) => ringToSvgPath(ring, projector))
-                    : layer.clusters.map((cluster) => clusterToPath(cluster, projector, gridStep, layer.level));
-                  const pal = getPalette(outlookRiskType, layer.level);
-                  return items.map((d, ci) => d && (
-                    <path key={`ltg-poly-${li}-${ci}`} d={d}
-                      fill={pal.fill} stroke={pal.border} strokeWidth={1.7}
-                      strokeLinejoin="round" opacity={(LEVEL_OPACITY[layer.level] ?? 0.7) * 0.75} />
-                  ));
-                })}
-
-                {/* Strike heat-map — rendered as a foreign image if available */}
-                {showHeatmap && heatmapUrl && (
-                  <image href={heatmapUrl} x={0} y={0} width={w} height={h}
-                    preserveAspectRatio="none" opacity={0.7} pointerEvents="none" />
-                )}
-
-                {/* 30-min forecast cells */}
-                {showForecast && forecast30.map((fc, i) => {
-                  const [cx, cy] = projector.project(fc.lat, fc.lon);
-                  const r  = Math.max(6, Math.round(fc.score / 8));
-                  const op = 0.15 + (fc.score / 100) * 0.55;
-                  return (
-                    <circle key={`fc-${i}`} cx={cx} cy={cy} r={r}
-                      fill={`rgba(167,139,250,${op})`}
-                      stroke="rgba(167,139,250,0.6)" strokeWidth={1}
-                      pointerEvents="none">
-                      <animate attributeName="r" values={`${r};${r * 1.25};${r}`} dur="2.4s" repeatCount="indefinite" />
-                    </circle>
-                  );
-                })}
-
-                {/* Admin reference image overlay */}
-                {overlay?.dataUrl && (() => {
-                  const ob = overlay.bbox || bbox;
-                  const [x0, y0] = projector.project(ob.latMax, ob.lonMin);
-                  const [x1, y1] = projector.project(ob.latMin, ob.lonMax);
-                  const ix = Math.min(x0, x1), iy = Math.min(y0, y1);
-                  const iw = Math.abs(x1 - x0), ih = Math.abs(y1 - y0);
-                  return (
-                    <image key="admin-overlay" href={overlay.dataUrl}
-                      x={ix} y={iy} width={iw} height={ih}
-                      preserveAspectRatio="none" opacity={overlay.opacity ?? 0.55}
-                      pointerEvents="none" />
-                  );
-                })()}
-
-                {/* Lightning strikes — every single one */}
-                {showStrikes && effectiveStrikes.map((s, i) => {
-                  const [x, y] = projector.project(s.lat, s.lon);
-                  const isFresh = freshRef.current.has(s.time);
-                  const ageMin  = (now - s.time) / 60_000;
-                  const color   = ageMin < 5   ? '#ffffff'
-                                : ageMin < 10  ? '#facc15'
-                                : ageMin < 30  ? '#f97316'
-                                : ageMin < 120 ? '#ef4444'
-                                :                '#7c3aed';
-                  return (
-                    <g key={`${s.time}_${i}`} transform={`translate(${x.toFixed(1)},${y.toFixed(1)})`}>
-                      {isFresh && (
-                        <circle r={2} fill="none" stroke="#ffffff" strokeWidth={1.4}>
-                          <animate attributeName="r" from="2" to="22" dur="0.8s" fill="freeze" />
-                          <animate attributeName="opacity" from="0.9" to="0" dur="0.8s" fill="freeze" />
-                        </circle>
-                      )}
-                      <line x1={-4} x2={4} y1={0} y2={0} stroke={color} strokeWidth={1.8} strokeLinecap="round" opacity={0.9} />
-                      <line y1={-4} y2={4} x1={0} x2={0} stroke={color} strokeWidth={1.8} strokeLinecap="round" opacity={0.9} />
-                    </g>
-                  );
-                })}
-
-                {/* Right-click ETA panel */}
-                {etaPanel && (() => {
-                  const px = Math.min(etaPanel.x, w - 220);
-                  const py = Math.max(0, etaPanel.y - 70);
-                  return (
-                    <g key="eta-panel">
-                      <rect x={px} y={py} width={210} height={60} rx={8}
-                        fill="rgba(10,15,30,0.92)" stroke="rgba(167,139,250,0.6)" strokeWidth={1} />
-                      <text x={px + 10} y={py + 18} fontSize={9} fontWeight={700} fill="#a78bfa" fontFamily="DM Mono,monospace">
-                        Storm ETA — {etaPanel.lat.toFixed(2)}°N {etaPanel.lon.toFixed(2)}°E
-                      </text>
-                      <foreignObject x={px + 8} y={py + 24} width={194} height={30}>
-                        <div xmlns="http://www.w3.org/1999/xhtml" style={{ fontSize:'0.62rem', color:'#e2e8f0', lineHeight:1.4, wordBreak:'break-word' }}>
-                          {etaPanel.eta}
-                        </div>
-                      </foreignObject>
-                    </g>
-                  );
-                })()}
-
-              </svg>
-            );
-          }}
-        </TCMLeafletBase>
-
-        <p className="sf-oldkey">
-          {[['Under 5 minutes old', '#fff'], ['5 to 10', '#facc15'], ['10 to 30', '#f97316'], ['30 minutes to 2 hours', '#ef4444'], ['Older', '#7c3aed'], ...(showForecast ? [['Next 30 minutes', 'rgba(167,139,250,0.55)']] : [])].map(([label, css]) => <span key={label}><i style={{ background: css }} aria-hidden="true" />{label}</span>)}
-        </p>
-        <p><b>{effectiveStrikes.length.toLocaleString('en-GB')}</b> <span>strikes shown</span>{live && <>{' · '}<b>{last1h.length.toLocaleString('en-GB')}</b> <span>in the last hour</span>{' · '}<b>{last30min.length.toLocaleString('en-GB')}</b> <span>in the last 30 minutes</span></>}</p>
-
-        {/* Admin overlay panel */}
-        {isAdmin && (
-          <div style={{ marginTop:10, border:'1px dashed rgba(167,139,250,0.35)', borderRadius:10, background:'rgba(167,139,250,0.06)' }}>
-            <button onClick={() => setOverlayPanelOpen((o) => !o)}
-              style={{ width:'100%', display:'flex', alignItems:'center', justifyContent:'space-between', padding:'8px 12px', background:'transparent', border:'none', cursor:'pointer', color:'#a78bfa', fontSize:'0.74rem', fontWeight:800, fontFamily:"'DM Mono',monospace", letterSpacing:'0.06em' }}>
-              <span style={{ display:'flex', alignItems:'center', gap:6 }}>
-                <Activity style={{ width:12, height:12 }} />
-                ADMIN · REFERENCE IMAGE OVERLAY {overlay?.dataUrl ? '· ACTIVE' : ''}
-              </span>
-              <span>{overlayPanelOpen ? '▲' : '▼'}</span>
-            </button>
-            {overlayPanelOpen && (
-              <div style={{ padding:'4px 12px 12px', display:'flex', flexDirection:'column', gap:8 }}>
-                <label style={{ display:'inline-flex', alignItems:'center', gap:8, fontSize:'0.72rem', color:t.textSecondary, cursor:'pointer' }}>
-                  <input type="file" accept="image/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file || !file.type.startsWith('image/')) return;
-                      const reader = new FileReader();
-                      reader.onload = (ev) => {
-                        const dataUrl = ev.target?.result;
-                        if (!dataUrl) return;
-                        const mid = new Date(); mid.setUTCHours(0, 0, 0, 0);
-                        persistOverlay({ dataUrl, startMs: mid.getTime(), endMs: Date.now(), opacity: 0.55, bbox: { ...bbox } });
-                      };
-                      reader.readAsDataURL(file);
-                    }}
-                    style={{ fontSize:'0.7rem', color:t.textSecondary }} />
-                </label>
-                {overlay?.dataUrl && (
-                  <button onClick={() => persistOverlay(null)}
-                    style={{ padding:'5px 10px', borderRadius:8, fontSize:'0.72rem', fontWeight:700, background:'rgba(220,38,38,0.10)', border:'1px solid rgba(220,38,38,0.30)', color:'#dc2626', cursor:'pointer', width:'fit-content' }}>
-                    Remove overlay
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
     </>
   );
 }
@@ -2134,7 +1531,7 @@ class WeatherPatternsErrorBoundary extends React.Component {
         <div style={{ maxWidth: 480, textAlign: 'center' }}>
           <div style={{ fontSize: '3rem', marginBottom: 16 }}>⚡</div>
           <h2 style={{ color: '#f1f5f9', fontFamily: "'DM Sans',sans-serif", fontSize: '1.2rem', fontWeight: 800, marginBottom: 8 }}>
-            Weather Patterns failed to load
+            This screen hit a problem
           </h2>
           <p style={{ color: '#64748b', fontSize: '0.82rem', marginBottom: 20, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.6 }}>
             {this.state.error?.message || 'An unexpected error occurred.'}
@@ -2184,7 +1581,6 @@ function TCMPageContent() {
   const [run, setRun] = useState(() => utcRunForDate(new Date()));
   const [refreshStartTime, setRefreshStartTime] = useState(null); // set on admin refresh, clears filters Day1
   const [isAdmin, setIsAdmin] = useState(false);
-  const [outlookEnabled, setOutlookEnabled] = useState(true);
   // Admin drawn outlooks
   const [showDrawTool, setShowDrawTool] = useState(false);
   const [drawShapes, setDrawShapes] = useState([]); // { riskLevel, color, points, label }
@@ -2683,7 +2079,7 @@ function TCMPageContent() {
         )}
         {tab === 'lightning' && (
           <div className="sf-old">
-            <TCMLightningVerification data={data} region={region} dayIdx={dayIdx} riskType={riskType} outlookEnabled={outlookEnabled} setOutlookEnabled={setOutlookEnabled} isAdmin={isAdmin} />
+            <LightningCheck v3={v3} day={dayIdx} hazard={riskType} region={region === 'fr' ? 'europe' : 'uk'} bbox={REGIONS[region]?.bbox} dark={dark} onRuns={() => setTab('runs')} isAdmin={isAdmin} />
           </div>
         )}
         {tab === 'runs' && <><h2>Past runs</h2><PastRuns runs={runs} shown={shownRun} onOpen={async (r) => { if (await openRun(r)) top(); }} reload={reloadRuns} isAdmin={isAdmin} /></>}

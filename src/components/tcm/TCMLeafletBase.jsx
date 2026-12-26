@@ -126,6 +126,9 @@ const stopMapEvents = {
   onPointerDown:  (e) => e.stopPropagation(),
 };
 
+/** Something to say in the middle of the map (nothing to draw, or not yet): beside the drawing, on a plate of its own. */
+export const MapNote = ({ children }) => <div className="sf-mapnote" role="status">{children}</div>;
+
 export default function TCMLeafletBase({
   bbox,
   height = 540,
@@ -493,6 +496,7 @@ export default function TCMLeafletBase({
 
   return (
     <div
+      data-full={isFullscreen || undefined}
       style={{
         ...outerStyle,
         overflow: 'hidden',

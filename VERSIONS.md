@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.34.004 | 2026-12-26 | Patch | — | Misplaced lightning: a stricter test, and the Near East left alone | The Christmas list (Dec) |
+| 1.34.005 | 2026-12-26 | Patch | — | TCM V3's lightning check shows the main map's strikes and areas | The Christmas list (Dec) |
+| 1.34.004 | 2026-12-26 | Patch | e08e94e | Misplaced lightning: a stricter test, and the Near East left alone | The Christmas list (Dec) |
 | 1.34.003 | 2026-12-26 | Patch | 421b99f | Lightning in the wrong place is left out | The Christmas list (Dec) |
 | 1.34.002 | 2026-12-26 | Patch | e50f0c0 | The live temperature at a passing front | The Christmas list (Dec) |
 | 1.34.001 | 2026-12-26 | Patch | b1d7d36 | Fog that is there already is said to be there | The Christmas list (Dec) |
