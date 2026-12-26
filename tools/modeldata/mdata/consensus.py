@@ -44,7 +44,8 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
     solar radiation), CAPE and precipitable water: the median of the members that give it (MEDIAN);
   * precip_rate: the members' rain measured against the weather radar (the module's Rain);
   * precip_total, snow_total: the median of each member's total since this run's own time (TOTALS:
-    a member's run can start up to 12 hours earlier); snow_acc is snow_total in cm at 10:1;
+    a member's run can start up to 12 hours earlier), going on from where it was when one of them ends (the
+    module's Totals); snow_acc is snow_total in cm at 10:1;
   * wdir10: the direction of the members' mean wind;
   * rain_agree: the share of the members giving rain there (0.2 mm/h or more, each read as the radar's);
   * t2_spread, mslp_spread: how far apart the members are (their standard deviation);
@@ -77,6 +78,14 @@ radar had shown three hours in. Each bought one score with another, or did nothi
 A map for every hour does far more. On 35 of those start times, 4 to 23 hours ahead, the hours between the old
 three-hourly steps have 4.6 % more hits at 0.1 mm/h and 7.4 % at 1 mm/h than the nearest of those steps gave them
 (7.2 and 9.5 % four to eight hours ahead).
+
+Totals (26 Dec 2026). A member that ends, or whose longer run takes over, had another total than the rest, and the median
+jumped as it went: on that morning's 06Z run it fell by up to 10 mm as the UKV's short run ended (T+57) and by up to 26 mm
+at T+120, and as GDPS ended (T+240) by more than 1 mm on 29 % of the map, so that "rain in the last 6 hours" had holes and
+rain that never fell. Now what falls from one step to the next is the difference of two medians of the same members, those
+with one run that has both ends, on top of the total before it (`_total`). Where all go on, that is their median, as before.
+The rounding stays (8 bits, 0.8 mm at 25 mm): sums of the members' hourly amounts would be finer, but the frame it is
+written to is rounded as much again.
 
 A member's layers that are not made yet are made first: those on this grid here, those on the wide
 grid each in a process of its own (a process works on one grid, mdata/common.py).
@@ -114,6 +123,7 @@ SRC_OF = {'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['m
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
 RAIN_MADE = 2                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
+TOTALS_MADE = 1                # the same for the totals; none before 26 Dec 2026
 MEANS = {'icon', 'icon_europe', 'ifs', 'aifs', 'aigfs', 'arpege'}   # their rate is the mean since the step before
 # The rates of each member that come as often as the radar's rain.RADAR (0.05, 0.1, 0.2, 0.5, 1, 2, 4 and 8 mm/h), those
 # of MEANS about the moment. From 118 start times of 5 January to 22 December 2026, 3 to 48 hours ahead (ICON-EU 108 of
@@ -161,9 +171,23 @@ _JOBS = {}                                                             # (model,
 _COMBINE = threading.Semaphore(3)                                      # nine full fields at once is ~40 MB: a few steps at a time
 
 
+class _Ended(Exception):
+    """A member's frames of a running total stop short of its run's end: (member, its run, the last step there is)."""
+
+
 def share(mid, h):
     """How much a member's rain counts at T+h."""
     return float(np.interp(h, SHARE_AT, SHARE[mid]))
+
+
+def _median(A):
+    """The median of a stack of fields, of those there are at each place: np.nanmedian's numbers in a third of the time."""
+    gap = np.isnan(A).any(0)
+    with np.errstate(all='ignore'):
+        out = np.median(A, 0)
+        if gap.any():
+            out[gap] = np.nanmedian(A[:, gap], 0)
+    return out.astype(np.float32)
 
 
 def _utc(s):
@@ -332,20 +356,21 @@ class ConsensusModel:
         self._entries, self._msteps = {}, {}           # makes MWUK's rain in a process of the wide grid)
         self._frac = None
         self._flock = threading.Lock()
+        self._ends, self._starts, self._joins, self._jlock = {}, {}, {}, threading.Lock()              # (the running totals: _total)
 
     def runs(self, n=None):
         return []                                      # listed by catalog_entry, from the members' entries
 
     @property
     def made(self):
-        """{layer: number} for every layer made another way than the plain median: those the rain's rate is in and those of
-        mdata/weights.py, and whatever is made from either (recipes.made_of). One made from both has the two numbers together."""
-        return self._made(RAIN_MADE, 100 * W.MADE)
+        """{layer: number} for every layer made another way than the plain median: those the rain's rate is in, those of
+        mdata/weights.py and the totals, and whatever is made from any (recipes.made_of). One made from two has both numbers together."""
+        return self._made(RAIN_MADE, 100 * W.MADE, 10 * TOTALS_MADE)
 
-    def _made(self, rain, weights):
+    def _made(self, rain, weights, totals):
         from .recipes import made_of
-        a, b = made_of(self.variables, {'precip_rate', 'rain_agree', 'ptype'}, rain), made_of(self.variables, W.OWN, weights)
-        return {v: a.get(v, 0) + b.get(v, 0) for v in self.variables if v in a or v in b}
+        by = [made_of(self.variables, src, n) for src, n in (({'precip_rate', 'rain_agree', 'ptype'}, rain), (W.OWN, weights), (set(TOTALS), totals))]
+        return {v: sum(x.get(v, 0) for x in by) for v in self.variables if any(v in x for x in by)}
 
     def entry(self, run):
         """A Consensus run's catalogue entry (or, before the catalogue lists it, worked out the same way)."""
@@ -414,6 +439,9 @@ class ConsensusModel:
         from .job import main as make_frames
         if var == 'ptype':                                 # its rate is the precip_rate layer's: those members too
             self.prepare(run, 'precip_rate', first)
+        if var in TOTALS:                                  # what an earlier try found missing may be there now
+            with self._jlock:
+                self._ends, self._starts, self._joins = {}, {}, {}
         e = self.entry(run)
         tails = {m: _utc(t) for m, t in (e.get('tails') or {}).items()}
         jobs = []
@@ -489,19 +517,26 @@ class ConsensusModel:
                 self._frac = (fj, fi, False)
         return self._frac
 
-    def _up(self, a):
-        """A wide-grid (10 km) field drawn up onto its grid smoothly (cubic, never overshooting)."""
+    def _up(self, a, straight=False):
+        """A wide-grid (10 km) field drawn up onto its grid smoothly (cubic, never overshooting); `straight`: by the four
+        cells about it alone, so that where none of a field's cells is lower than another's, no place between them is."""
         frac = self._frac_eu()
         shape = (GRIDS[self.grid]['ny'], GRIDS[self.grid]['nx'])
+
+        def draw(x):
+            if not straight:
+                return smooth_sample(x, frac, shape)
+            from scipy import ndimage
+            return ndimage.map_coordinates(x, frac[:2], order=1, mode='nearest', output=np.float32).reshape(shape)
         ok = np.isfinite(a)
-        out = smooth_sample(np.where(ok, a, np.nanmean(a) if ok.any() else 0.0), frac, shape).astype(np.float32)
+        out = draw(np.where(ok, a, np.nanmean(a) if ok.any() else 0.0)).astype(np.float32)
         if not ok.all():
-            out[smooth_sample(ok.astype(np.float32), frac, shape) < 0.5] = np.nan
+            out[draw(ok.astype(np.float32)) < 0.5] = np.nan
         return out
 
-    def _onto(self, mid, a):
+    def _onto(self, mid, a, straight=False):
         """A member's field on its grid."""
-        return a if grid_of(mid) == self.grid else self._up(a)
+        return a if grid_of(mid) == self.grid else self._up(a, straight)
 
     def _up_at(self, a, idx):
         """A wide-grid field drawn up as _up, at some of this grid's cells only (flat indices); NaN as 0."""
@@ -576,6 +611,96 @@ class ConsensusModel:
                 raise ValueError('a direction is made from its components')
             a = self._onto(mid, a)
         return a
+
+    # ── the running totals (the module's Totals) ──
+    def _givers(self, run, var):
+        """For each step of a run, who says what falls between the one before and it: ((member, its run), ...), each member
+        by the first of its runs, the main one before the longer one, that has both."""
+        st = self.steps(run)
+
+        def has(mid, mrun, h):
+            own, lead = self._mstep_list(mid, mrun), (run - mrun).total_seconds() / 3600 + h
+            return bool(own) and own[0] <= lead <= self._ends.get((mid, mrun, var), own[-1])
+        out = []
+        for a, b in zip([st[0]] + st[:-1], st):
+            who = {}
+            for mid, mrun in self.members(run, var, b):
+                if mid not in who and has(mid, mrun, a) and has(mid, mrun, b):
+                    who[mid] = mrun
+            out.append(tuple(who.items()))
+        return (out[1:2] or out) + out[1:]                 # (the first step has none before it: those of the next)
+
+    def _since(self, mid, mrun, run, var, h):
+        """A member's total at T+h since this run's own time, on this model's grid. Between two of its steps, or where one of
+        its frames is not there: drawn between those about it."""
+        own, before = self._mstep_list(mid, mrun), (run - mrun).total_seconds() / 3600
+
+        def at(lead):
+            lo = b = None
+            for s in reversed([s for s in own if s <= lead + 1e-6]):
+                try:
+                    lo, a = s, self._raw(mid, mrun, var, s)
+                    break
+                except FileNotFoundError:
+                    continue
+            if lo is not None and lo >= lead - 1e-6:
+                return a
+            for s in [s for s in own if s > lead + 1e-6]:
+                try:
+                    b = self._raw(mid, mrun, var, s)
+                    break
+                except FileNotFoundError:
+                    continue
+            if b is None:                                  # nothing from here on: it ends at the last it has
+                raise _Ended(mid, mrun, -1 if lo is None else lo)
+            if lo is None:                                 # (nothing has fallen at the start of a run)
+                lo, a = 0, np.zeros_like(b)
+            return a + (lead - lo) / (s - lo) * (b - a)
+        a = at(before + h)
+        if before > 1e-6:                                  # less what had fallen by this run's own time: the same for all its steps
+            k = (mid, mrun, run, var)
+            start = self._starts.get(k)
+            if start is None:
+                if len(self._starts) > 12:
+                    self._starts.clear()
+                start = self._starts[k] = at(before).astype(np.float16)
+            a = np.maximum(a - start, 0)
+        return self._onto(mid, a, True)
+
+    def _middle(self, who, fields):
+        """The middle of these members' fields."""
+        return _median(np.stack(fields))
+
+    def _total(self, run, h, var):
+        """The running total at T+h: the middle of those who say what falls up to it, and what the total was ahead of them
+        each time that one before them ended."""
+        st = self.steps(run)
+        i = st.index(h)
+        if h == 0:
+            return np.zeros((GRIDS[self.grid]['ny'], GRIDS[self.grid]['nx']), np.float32)
+
+        def level(who, k):
+            if len(who) < MIN_NOW:
+                raise KeyError(f'{self.label}: {len(who)} members at T+{st[k]}')
+            fields = [self._since(mid, mrun, run, var, st[k]) for mid, mrun in who]
+            with _COMBINE:
+                return self._middle([mid for mid, _ in who], fields)
+        while True:
+            try:
+                who = self._givers(run, var)
+                out = level(who[i], i)
+                for k in range(1, i):
+                    if who[k] != who[k + 1]:
+                        key = (run, var, k, who[k], who[k + 1])
+                        with self._jlock:                  # worked out once, by the first step that needs it
+                            if key not in self._joins:
+                                if len(self._joins) > 12:
+                                    self._joins.clear()
+                                self._joins[key] = np.nan_to_num(level(who[k], k) - level(who[k + 1], k)).astype(np.float16)
+                            out = out + self._joins[key]
+                return np.maximum(out, 0).astype(np.float32)
+            except _Ended as e:                            # a layer that was not made to its end: that run counts as far as it goes
+                self._ends[e.args[0], e.args[1], var] = e.args[2]
 
     def _kinds(self, mid, mrun, lead, idx):
         """A member's precipitation type at a lead, at some of this grid's cells (flat indices): (wet, ice,
@@ -656,6 +781,8 @@ class ConsensusModel:
             return W.field(self, run, h, var)
         if var == 'ptype':
             return self._ptype(run, h, prev_h)
+        if var in TOTALS:
+            return self._total(run, h, var)
         if var in ('precip_rate', 'rain_agree'):           # its rain (the module's Rain)
             mids, got = zip(*self.rates(run, h))
             with _COMBINE:
@@ -689,25 +816,12 @@ class ConsensusModel:
                 uu, vv = np.nanmean(us, 0), np.nanmean(vs, 0)
             return np.mod(np.degrees(np.arctan2(-uu, -vv)), 360.0).astype(np.float32)
         src = self.sources(var)[0]
-        if var in TOTALS:
-            # a running total: each member's since this run's own time (its run can start up to 12 hours earlier)
-            def get(mid, mrun):
-                a = self._member(mid, mrun, src, lead(mrun))
-                since = (run - mrun).total_seconds() / 3600
-                if since > 1e-6:
-                    a = a - self._member(mid, mrun, src, since)
-                return np.maximum(a, 0)
-        else:
-            def get(mid, mrun):
-                return self._member(mid, mrun, src, lead(mrun))
-        stack = self._first(mems, get)
+        stack = self._first(mems, lambda mid, mrun: self._member(mid, mrun, src, lead(mrun)))
         if len(stack) < MIN_NOW:
             raise KeyError(f'MWUK: {len(stack)} members at T+{h}')
         with _COMBINE:
             A = np.stack(stack)
-            with np.errstate(all='ignore'):
-                if var in ('t2_spread', 'mslp_spread'):
-                    out = np.nanstd(A, 0)
-                else:
-                    out = np.nanmedian(A, 0) if np.isnan(A).any() else np.median(A, 0)
-            return out.astype(np.float32)
+            if var in ('t2_spread', 'mslp_spread'):
+                with np.errstate(all='ignore'):
+                    return np.nanstd(A, 0).astype(np.float32)
+            return _median(A)

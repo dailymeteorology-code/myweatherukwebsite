@@ -116,15 +116,116 @@ def test_a_step_with_too_few_members_is_not_made():
     with pytest.raises(KeyError):
         m.rates(T0, 6)
     m.members = lambda run, var, h=None: [('ukv', T0), ('icon', T0), ('icon', T0 - timedelta(hours=6)), ('gfs', T0)]
-    m._up = lambda a: a
+    m._up = lambda a, straight=False: a
     assert [k for k, _ in m.rates(T0, 6)] == ['ukv', 'icon', 'gfs']     # a member's older run only where the newer one has nothing
+
+
+# ── the running totals ──────────────────────────────────────────────────
+class Falling(C.ConsensusModel):
+    """Members whose rain falls evenly, each at its own rate (mm/h) in every one of its runs, with a frame every three hours to
+    that run's end. `runs`: {member: [(hours it is older than this run, its last step, its rate), ...]}, the main one first."""
+
+    def __init__(self, runs, gone=()):
+        super().__init__()
+        self.of = {(m, T0 - timedelta(hours=o)): (last, rate) for m, r in runs.items() for o, last, rate in r}
+        self.order = [(m, T0 - timedelta(hours=r[k][0])) for k in range(2) for m, r in runs.items() if len(r) > k]
+        self.gone = set(gone)
+
+    def steps(self, run):
+        return [0, 1, 2] + list(range(3, 61, 3))
+
+    def members(self, run, var, h=None):
+        return self.order
+
+    def _mstep_list(self, mid, mrun):
+        return list(range(0, self.of[mid, mrun][0] + 1, 3))
+
+    def _raw(self, mid, mrun, var, step):
+        if (mid, step) in self.gone or step > self.of[mid, mrun][0]:
+            raise FileNotFoundError(step)
+        return np.full((3, 4), self.of[mid, mrun][1] * step, np.float32)
+
+    def _onto(self, mid, a, straight=False):
+        return a
+
+    def all(self, var='precip_total'):
+        return np.array([float(self.field(T0, h, var, None)[0, 0]) for h in self.steps(T0)])
+
+
+def test_a_total_is_the_members_median_while_all_go_on():
+    m = Falling({'ukv': [(0, 60, 1.0)], 'icon': [(0, 60, 2.0)], 'gfs': [(6, 66, 5.0)], 'ifs': [(12, 72, 3.0)], 'aifs': [(0, 60, 0.0)]})
+    assert np.allclose(m.all(), 2.0 * np.array(m.steps(T0)))            # since this run's own time, whenever theirs began; between two maps too
+
+
+def test_a_total_goes_on_from_where_it_was_when_a_member_ends():
+    m = Falling({'ukv': [(0, 30, 9.0)], 'icon': [(0, 45, 6.0)], 'gfs': [(0, 60, 1.0)], 'ifs': [(0, 60, 2.0)], 'aifs': [(6, 66, 3.0)], 'gdps': [(0, 60, 4.0)], 'arpege': [(0, 24, 0.0)]})
+    h, t = np.array(m.steps(T0)), m.all()
+    rate = np.diff(t) / np.diff(h)
+    # each step by those who have both of its ends: the middle of 9 6 1 2 3 4 0, then without 0, without 9, without 6
+    assert np.allclose(rate, np.select([h[1:] <= 24, h[1:] <= 30, h[1:] <= 45], [3.0, 3.5, 3.0], 2.5))
+    alone = np.median([1.0, 2, 3, 4]) * 60
+    assert t[-1] == pytest.approx(3 * 24 + 3.5 * 6 + 3 * 15 + 2.5 * 15) and t[-1] > alone + 5           # (their median alone: a fall)
+
+
+def test_a_longer_run_takes_over_without_a_jump():
+    # the UKV's short run ends at T+30; its run of six hours before, which had twice the rain, goes on
+    m = Falling({'ukv': [(0, 30, 2.0), (6, 66, 4.0)], 'icon': [(0, 60, 1.0)], 'gfs': [(0, 60, 6.0)]})
+    h, t = np.array(m.steps(T0)), m.all()
+    assert np.allclose(np.diff(t) / np.diff(h), np.where(h[1:] <= 30, 2.0, 4.0))
+    assert np.array_equal(t, m.all('snow_total'))
+
+
+def test_a_total_never_falls():
+    rng = np.random.default_rng(3)
+
+    class Uneven(Falling):
+        fell = np.cumsum(rng.gamma(0.4, 2.0, (9, 40, 3, 4)), 1).astype(np.float32)
+
+        def _raw(self, mid, mrun, var, step):
+            super()._raw(mid, mrun, var, step)
+            return self.fell[(C.MEMBERS.index(mid) + 4 * (mrun < T0)) % 9, step // 3]
+    ends = dict(zip(C.MEMBERS, (30, 48, 42, 60, 60, 60, 60, 54, 36)))
+    m = Uneven({k: [(0, e, 0)] + ([(12, 72, 0)] if k in ('ukv', 'mo_global') else []) for k, e in ends.items()})
+    t = np.stack([m.field(T0, h, 'precip_total', None) for h in m.steps(T0)[1:]])
+    assert (np.diff(t, axis=0) >= -1e-4).all() and t[-1].min() > 0
+
+
+def test_a_total_with_frames_missing():
+    runs = {'ukv': [(0, 60, 1.0)], 'icon': [(0, 60, 2.0)], 'gfs': [(0, 60, 8.0)], 'ifs': [(0, 60, 9.0)], 'aifs': [(0, 60, 0.0)]}
+    whole = Falling(runs).all()
+    assert np.allclose(Falling(runs, gone={('icon', 21), ('icon', 24), ('gfs', 0)}).all(), whole)        # drawn between those about them
+    m = Falling(runs, gone={('icon', s) for s in range(36, 61, 3)})     # not made to its end: that run counts as far as it goes
+    h, t = np.array(m.steps(T0)), m.all()
+    assert np.allclose(np.diff(t) / np.diff(h), np.where(h[1:] <= 33, 2.0, 4.5))
+    never = Falling(runs, gone={('icon', s) for s in range(61)}).all()
+    assert np.allclose(never, 4.5 * h)
+    with pytest.raises(KeyError):
+        Falling({'ukv': [(0, 60, 1.0)], 'icon': [(0, 60, 2.0)]}).field(T0, 6, 'precip_total', None)
+
+
+def test_drawn_up_so_that_no_place_falls():
+    m = C.ConsensusModel()
+    m._frac = tuple(x.ravel() for x in np.meshgrid(np.linspace(0, 19, 970), np.linspace(0, 19, 1042), indexing='ij')) + (False,)
+    a = np.random.default_rng(0).gamma(0.5, 9, (20, 20)).astype(np.float32)
+    b = a + np.random.default_rng(1).gamma(0.2, 9, a.shape).astype(np.float32)
+    assert (m._up(b, True) >= m._up(a, True) - 1e-4).all() and (m._up(b) < m._up(a) - 0.05).any()        # (drawn smoothly some do)
+    a[:, :4] = np.nan
+    assert np.isnan(m._up(a, True)[:, :180]).all() and np.isfinite(m._up(a, True)[:, 220:]).all()
+
+
+def test_the_median_is_numpys():
+    A = np.random.default_rng(2).normal(size=(8, 30, 40)).astype(np.float32)
+    A[1, :, :9] = np.nan
+    A[2:, 3, 3] = np.nan
+    assert np.array_equal(C._median(A), np.nanmedian(A, 0).astype(np.float32))
 
 
 # ── frames made another way ─────────────────────────────────────────────
 def test_the_layers_its_rain_is_in_carry_its_number():
     way = MODELS['consensus'].made
     assert {k: way[k] for k in ('precip_rate', 'rain_agree', 'ptype')} == dict.fromkeys(('precip_rate', 'rain_agree', 'ptype'), C.RAIN_MADE)
-    assert not {'precip_total', 'precip_24h', 'snow_total', 't850', 'tcc'} & set(way)                        # the totals are the median of the members' totals
+    assert {way[k] for k in ('precip_total', 'precip_6h', 'precip_24h', 'snow_total', 'snow_acc')} == {10 * C.TOTALS_MADE}      # the totals and what is made of them
+    assert not {'t850', 'tcc'} & set(way)
     assert job.made_now('consensus', 'precip_rate') == C.RAIN_MADE and job.made_now('consensus', 't850') is None      # (t2, the wind...: test_weights.py)
 
 

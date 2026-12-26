@@ -266,7 +266,8 @@ def test_every_layer_it_is_in_carries_its_number():
     assert {'rh2', 'apparent', 'frost_risk', 't2_change24'} <= set(uk.made) and uk.made['rh2'] == 100 * W.MADE            # and all that is made from them
     assert uk.made['ice_risk'] == 100 * W.MADE + C.RAIN_MADE              # from the temperature and the rain both
     assert uk.made['precip_rate'] == C.RAIN_MADE and eu.made['precip_rate'] == 100 * C.RAIN_MADE + E.CONS_MADE            # the rain's own is as it was
-    assert not {'precip_total', 'snow_total', 't850', 'z500', 'tcc', 't2_spread', 'mslp_spread'} & set(uk.made)
+    assert uk.made['precip_total'] == 10 * C.TOTALS_MADE and eu.made['snow_total'] == 1000000 * C.TOTALS_MADE              # and the totals have one of their own
+    assert not {'t850', 'z500', 'tcc', 't2_spread', 'mslp_spread'} & set(uk.made)
     assert job.made_now('consensus', 't2') == 100 * W.MADE
 
 

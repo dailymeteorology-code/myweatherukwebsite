@@ -215,8 +215,8 @@ def test_at_the_end_of_icons_run_the_ukv_stands_alone():
 def test_the_layers_the_rain_is_in_carry_its_number():
     way = MODELS['mix'].made
     assert {'precip_rate', 'rain_rate', 'snow_rate', 'precip_total', 'snow_acc', 'ptype', 'wx', 'precip_24h', 'snow_acc24'} <= set(way)
-    assert not {'t2', 'mslp', 'gust10', 'snow_cond', 'snow_swe'} & set(way)
-    assert set(way.values()) == {M.RAIN_MADE}
+    assert not {'t2', 'mslp', 'gust10', 'snow_swe'} & set(way)
+    assert {n for v, n in way.items() if v != 'snow_cond'} == {M.RAIN_MADE}          # (the snow index has its own: test_snow_cond.py)
 
 
 def test_frames_made_another_way_are_made_again(made):

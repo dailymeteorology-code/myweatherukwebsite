@@ -183,9 +183,11 @@ class MixModel:
 
     @property
     def made(self):
-        """{layer: RAIN_MADE} for every layer the rain is in (recipes.made_of); none before 23 Dec 2026."""
+        """{layer: RAIN_MADE} for every layer the rain is in (recipes.made_of), none before 23 Dec 2026; and the snow
+        conditions index's own number."""
+        from .derived import SNOW_COND_MADE
         from .recipes import made_of
-        return made_of(self.variables, RAIN | set(TOTALS) | {'ptype', 'wx'}, RAIN_MADE)
+        return made_of(self.variables, RAIN | set(TOTALS) | {'ptype', 'wx'}, RAIN_MADE) | {'snow_cond': SNOW_COND_MADE}
 
     def entry(self, run):
         """A Mix run's catalogue entry: the catalogue's own, or (before it lists the Mix) worked out from

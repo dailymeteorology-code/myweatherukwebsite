@@ -40,6 +40,7 @@ def model_entry(m):
     except Exception as e:
         return {'id': m.id, 'error': str(e)[:200], 'runs': []}
     return {'id': m.id, 'label': m.label, 'res_km': m.res_km, 'grid': grid_of(m.id), 'source': SOURCES[m.id], 'variables': m.variables,
+            **({'made': m.made} if getattr(m, 'made', None) else {}),
             'runs': [dict({'run': r.isoformat(), 'steps': s, 'complete': complete(m, r, s, runs)},
                           **({'kept': True} if r in getattr(m, 'kept_runs', ()) else {}),
                           **_named(m, r))

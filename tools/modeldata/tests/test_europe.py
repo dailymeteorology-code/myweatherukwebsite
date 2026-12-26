@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mdata import consensus as C, europe as E, mix as M, rain as R      # noqa: E402
 from mdata.common import grid_meta, grid_of                             # noqa: E402
 from mdata.derived import typed_rate                                    # noqa: E402
+from mdata.models import MODELS                                         # noqa: E402
 
 UTC = timezone.utc
 T0 = datetime(2026, 12, 25, 6, tzinfo=UTC)
@@ -222,6 +223,26 @@ def test_mwuk_europe_says_what_mwuk_says_over_the_uk(monkeypatch):
     assert i > 900 and 1.9 < p[j, i] < 2.1 and np.isclose(n[j, i], 100)
     assert p[spot(*AZORES)] == 0 and n[spot(*AZORES)] == 0
     assert m.made['precip_rate'] == 100 * C.RAIN_MADE + E.CONS_MADE and 't850' not in m.made    # made anew whenever MWUK's is
+
+
+def test_mwuk_europes_total_goes_on_when_a_member_ends(monkeypatch):
+    m = E.ConsensusEurope()
+    rate = {'ukv': 9.0, 'icon_europe': 6.0, 'gfs': 1.0, 'ifs': 2.0, 'aifs': 3.0, 'gdps': 4.0}
+    ends = {'ukv': 30, 'icon_europe': 45}
+    monkeypatch.setattr(m, 'steps', lambda run: list(range(0, 61, 3)))
+    monkeypatch.setattr(m, 'members', lambda run, var, h=None: [(k, T0) for k in rate])
+    monkeypatch.setattr(m, '_mstep_list', lambda mid, mrun: list(range(0, ends.get(mid, 60) + 1, 3)))
+    monkeypatch.setattr(m, '_onto', lambda mid, a, straight=False: a)
+    monkeypatch.setattr(m, '_raw', lambda mid, mrun, var, step: np.full(WIDE, rate[mid] * step, np.float32))
+    t = {h: m.field(T0, h, 'precip_total', None) for h in (27, 30, 33, 45, 48, 60)}
+    fell = lambda a, b, place: float((t[b] - t[a])[spot(*place)]) / (b - a)                     # noqa: E731
+    assert fell(27, 30, LONDON) == pytest.approx(3.5)                        # the UKV's own ground: the middle of all six
+    assert fell(30, 33, LONDON) == pytest.approx(3.0)                        # without it
+    assert fell(45, 48, LONDON) == pytest.approx(2.5)                        # and without ICON-EU
+    assert fell(27, 30, ROME) == pytest.approx(3.0) == fell(30, 33, ROME)    # where the UKV does not reach
+    assert all((t[b] >= t[a]).all() for a, b in zip((27, 30, 33, 45, 48), (30, 33, 45, 48, 60)))
+    way = MODELS['consensus_eu'].made
+    assert way['precip_24h'] == way['snow_acc'] == 1000000 * C.TOTALS_MADE and 't850' not in way
 
 
 def test_types_by_weighted_votes_and_the_ukvs_by_parts(monkeypatch):

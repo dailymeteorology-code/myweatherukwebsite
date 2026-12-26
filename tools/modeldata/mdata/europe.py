@@ -258,7 +258,7 @@ class Wide(ConsensusModel):
     def sources(self, var):
         return C.SRC_OF.get(var, [var])
 
-    def _onto(self, mid, a):
+    def _onto(self, mid, a, straight=False):
         return a if grid_of(mid) == self.grid else on_wide(a)
 
     def _status(self, mid, run, var, steps=0):
@@ -335,7 +335,7 @@ class ConsensusEurope(Wide):
 
     @property
     def made(self):
-        return self._made(100 * C.RAIN_MADE + CONS_MADE, 10000 * W.MADE)
+        return self._made(100 * C.RAIN_MADE + CONS_MADE, 10000 * W.MADE, 1000000 * C.TOTALS_MADE)
 
     @staticmethod
     def _listed(models):
@@ -356,6 +356,9 @@ class ConsensusEurope(Wide):
         if whole and (d / f'{h}.bin').exists():
             return self._read(d / f'{h}.bin')
         return self._uk.field(run, h, var, None)
+
+    def _middle(self, who, fields):
+        return middle(fields, who, C.MIN_NOW)
 
     def _kinds(self, mid, mrun, lead, idx):
         if grid_of(mid) == self.grid:
@@ -430,7 +433,9 @@ class ConsensusEurope(Wide):
             mids = [m for m, _ in got]
             u, v = mean([w[0] for _, w in got], mids), mean([w[1] for _, w in got], mids)
             return np.mod(np.degrees(np.arctan2(-u, -v)), 360.0).astype(np.float32)
-        got = self._fields(run, h, self.sources(var)[0], since=var in C.TOTALS)
+        if var in C.TOTALS:
+            return self._total(run, h, var)
+        got = self._fields(run, h, self.sources(var)[0])
         if len(got) < C.MIN_NOW:
             raise KeyError(f'{self.label}: {len(got)} members at T+{h}')
         mids, fields = zip(*got)
@@ -464,8 +469,9 @@ class ShortEurope(Wide):
 
     @property
     def made(self):
+        from .derived import SNOW_COND_MADE
         from .recipes import made_of
-        return made_of(self.variables, M.RAIN | {'ptype', 'wx'} | set(M.TOTALS), 100 * M.RAIN_MADE + SHORT_MADE)
+        return made_of(self.variables, M.RAIN | {'ptype', 'wx'} | set(M.TOTALS), 100 * M.RAIN_MADE + SHORT_MADE) | {'snow_cond': SNOW_COND_MADE}
 
     @staticmethod
     def _listed(models):

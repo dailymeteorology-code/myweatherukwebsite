@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.23.000 | 2026-12-26 | Update | — | The NAO and AO forecast, made anew: week by week, with honest chances | The Christmas list (Dec) |
+| 1.23.001 | 2026-12-26 | Patch | — | MWUK: rain totals that never jump back, and no snow risk in mild air | The Christmas list (Dec) |
+| 1.23.000 | 2026-12-26 | Update | 40d8f8f | The NAO and AO forecast, made anew: week by week, with honest chances | The Christmas list (Dec) |
 | 1.22.000 | 2026-12-26 | Update | c29bbb1 | MWUK: a map for every hour, a run every three hours, and rain read from a whole year | The Christmas list (Dec) |
 | 1.21.000 | 2026-12-26 | Update | 41191ee | The 1-month outlook, made from its own days | The Christmas list (Dec) |
 | 1.20.000 | 2026-12-26 | Update | c47f94b | TCM NOVA learns every night on the server, and shows what it changed | The Christmas list (Dec) |

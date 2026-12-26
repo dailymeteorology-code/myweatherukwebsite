@@ -25,13 +25,14 @@ export const API = '/api/modeldata';
    models moved to the wide grid, 26 Oct 2026, so their old UK-grid frames must not come from cache) */
 const FRAME_V = 4;                                        // 4: the wide grid grew (15 Nov 2026)
 /* and per layer, when one layer's frames change: ptype v2 (12 Nov 2026) carries its kind and strength */
-const VAR_V = { ptype: 2 };
+const VAR_V = { ptype: 2, snow_cond: 2 };
 /* and per model, when a model's frames change: AIFS v2 (13 Nov 2026) its precipitation no longer 1000x */
 /* ICON-EU 2: its weather symbols and precipitation types remade with rounded edges (15 Nov 2026) */
 /* GDPS 3: its rain rates no longer 1000x at most steps, its own type codes read right (15 Nov 2026) */
 /* MWUK SHORT 2 (23 Dec 2026) and MWUK 2 (25 Dec 2026): their rain covers what the radar's does. MWUK 3 and MWUK Europe 2 (25 Dec 2026):
-   its temperature, wind and pressure from what each model was measured to be worth (tools/modeldata/mdata/weights.py) */
-const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 3, consensus: 4, consensus_eu: 3, mix_eu: 2 };
+   its temperature, wind and pressure from what each model was measured to be worth (tools/modeldata/mdata/weights.py).
+   MWUK 5 and MWUK Europe 4 (26 Dec 2026): running totals that go on where they were when one of its models ends */
+const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 3, consensus: 5, consensus_eu: 4, mix_eu: 2 };
 
 /* The display grid in use (lib/modelGrids): the UKV's 2 km grid or the global models' wide 8 km
    one. NX, NY, GRID and REGIONS are live bindings: setGrid() switches them for every importer. */

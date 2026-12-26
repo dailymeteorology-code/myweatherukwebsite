@@ -1842,8 +1842,10 @@ for _k, _v in VARIABLES_MORE.items():
     VARIABLES.setdefault(_k, _v)
 MODELS = {m.id: m for m in (UKV(), MOGlobal(), ECMWF(), AIFS(), GFS(), GEFSMean(), GEFSAerosol(), ICON(), ICONEurope(), MixModel(), *MODELS_MORE)}
 # the snow risk as a conditions index (mdata/derived.py), for the UKV and ICON-EU (the Mix lists its own)
+from .derived import SNOW_COND_MADE                          # noqa: E402
 UKV.variables = UKV.variables + ['snow_cond']
 ICON.variables = ICON.variables + ['snow_cond']
+UKV.made = ICON.made = {'snow_cond': SNOW_COND_MADE}
 ICONEurope.variables = ICON.variables
 SOURCES = {
     'ukv': 'Met Office UKV 2 km — AWS open data (uk-deterministic-2km)',

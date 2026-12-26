@@ -76,8 +76,11 @@ def wet_bulb(t, td):
 # is, the air at 1.5 km, the 1000-500 hPa thickness), lifted to the model's own snow where the model
 # already has it falling as snow. It is a conditions estimate, not a probability: a band of rain with
 # the cold air right behind it shows a risk along its back edge even where the model keeps it rain.
+# Since 26 Dec 2026 warm air at the ground rules it out by itself: added up with the rest, a wet bulb of 5 C
+# still left "moderate" in every shower under cold air aloft (Manchester at 6 C, where no snow could lie or fall).
 SNOW_COND_NAMES = ['None', 'Very low', 'Low', 'Moderate', 'High', 'Very high']
 SNOW_COND_STEPS = (0.06, 0.15, 0.27, 0.42, 0.6)          # the index (0-1) where each step begins
+SNOW_COND_MADE = 2                                       # raised when the way it is made changes (each model's `made`)
 
 
 def snow_cond_inputs(variables):
@@ -138,6 +141,7 @@ def snow_cond_score(f, cell_km=2.0):
     if 'thick' in f:
         parts.append((1 - _rising(np.nan_to_num(f['thick'], nan=540.0), 530, 2.0), 0.15))
     therm = sum(g * w for g, w in parts) / sum(w for _, w in parts)
+    therm = therm * (1 - _rising(tw, 2.0, 0.3))             # snow melts on its way through air like that: half at a wet bulb of 2 C, none at 3
     if 'snow_rate' in f:                                    # the model's own snow, where it has it
         share = np.clip(np.nan_to_num(f['snow_rate']) / np.maximum(pr, 1e-6), 0, 1) * (pr >= 0.05)
         therm = np.maximum(therm, 0.92 * share)
