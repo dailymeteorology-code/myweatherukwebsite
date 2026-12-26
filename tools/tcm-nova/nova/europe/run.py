@@ -226,7 +226,7 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
         rain = _read(d, f['lead_min'], 'precip', shape)
         if f['lead_min'] > 0:
             acc = acc + np.clip(np.nan_to_num(rain), 0, None) * STEP_H
-        for name, a in (('p_initiation', new), ('precip_accum', acc)):
+        for name, a in (('p_initiation', new), ('precip_accum', S.blank(acc))):
             a = store.quantise(name, as_uk(name, a, vt=vt) if uk and uk.whole_days else a)             # a run that began earlier counts its rain from then
             _write(at / f'{name}.bin', a)
             f['stats'][name] = _stats(np.asarray(a, np.float32))
@@ -256,7 +256,7 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
             st[name] = {k: v for k, v in _stats(a).items() if k in ('min', 'max')}
             AR.note(by, name, a, AR.masks(S.GRID))
             if name in PEAKS:
-                peak[name] = np.fmax(peak.get(name, np.zeros(shape, np.float32)), a)
+                peak[name] = np.fmax(peak.get(name, np.float32(np.nan)), a)
             return a
         top = None
         chances = CH.whole_day(lambda i, k: None if (a := _read(d, frames[i]['lead_min'], k, shape)) is None else a.astype(np.float32),
@@ -274,7 +274,7 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
             keep(name, a)
         rain = [np.clip(np.nan_to_num(a), 0, None) for m in mins if (a := _read(d, m, 'precip', shape)) is not None]
         if rain:
-            keep('precip_accum', np.sum(rain, 0) * STEP_H)
+            keep('precip_accum', S.blank(np.sum(rain, 0, np.float32) * STEP_H))
         bits = [b for m in mins if (b := _read(d, m, 'ingredients', shape)) is not None]
         if bits:                                          # the time of the day with the most of them together
             n = np.stack([sum((b >> i) & 1 for i in range(4)) for b in bits])
@@ -296,7 +296,7 @@ def finish(init, d: Path, frames, runs, errors, t0, horizon_h=HORIZON_H, near=No
         'horizon_h': horizon_h, 'step_h': STEP_H, 'sources': {k: {'label': MODELS[k]['label'], 'cycle_utc': (near or {}).get(k, r).isoformat(), 'kind': MODELS[k]['kind'],
                                                              **({'then_utc': r.isoformat()} if k in (near or {}) else {})} for k, r in runs.items()},
         'unavailable': {k: 'no run reached the end of this one' for k in DET + ENS if k not in runs}, 'errors': {k: v[:6] for k, v in errors.items()},
-        'method': ('Every model is brought to one 10 km map, from the middle of the Atlantic to the Urals and from Svalbard to the Sahel. From each: 40 ingredients of a storm '
+        'method': ('Every model is brought to one 10 km map, from the middle of the Atlantic to the Caspian Sea and from the Arctic to the Sahel. From each: 40 ingredients of a storm '
                    '(moisture, buoyancy, inhibition, cold cloud, wind shear, dry air aloft and more), 12 measures of where they meet (converging winds, fronts, hills lifting the '
                    'wind, warm and cold air on the move), the ground (height, roughness, land and sea, coast), the season (sun, time of day and year, the usual lightning of the '
                    'place) and what lies round about. Decision trees and two small networks that learned from five years of recorded lightning give each model\'s chance; the rain of '

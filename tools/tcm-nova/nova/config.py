@@ -40,12 +40,18 @@ TZ = 'Europe/London'
 # the finest model that covers most of it. Since 24 Dec 2026 it reaches from the middle of the Atlantic
 # to the Urals and from Svalbard to the Sahel (wide10km): the first map (eu10km: Iceland to the Caucasus,
 # Cyprus to the North Cape) is its columns 170 to 679, rows 220 to 639. The snow model still uses eu10km.
+# Since 26 Dec 2026 it holds every place whose lightning the site shows, 46 W to 62 E and 13 to 75 N
+# (storm10km): the central Atlantic had strikes on the map but no risk, for wide10km ends on a slant, at 28 W on
+# 28 N. That map is its columns 240 to 919, rows 24 to 693, cell for cell (and every fourth cell is one of its fourth
+# cells: nightly/days.py); more than 100 km from the box it stays empty (europe/areas.py).
 GRIDS = {
     'gb2km':   {'crs': 'EPSG:27700', 'x0': -230000.0, 'y0': 0.0, 'dx': 2000.0, 'nx': 465, 'ny': 625},
     'gb1p5km': {'crs': 'EPSG:27700', 'x0': -230000.0, 'y0': 0.0, 'dx': 1500.0, 'nx': 620, 'ny': 834},
     'eu10km':  {'crs': 'EPSG:3035', 'x0': 2400000.0, 'y0': 1300000.0, 'dx': 10000.0, 'nx': 510, 'ny': 420},
     'wide10km': {'crs': 'EPSG:3035', 'x0': 700000.0, 'y0': -900000.0, 'dx': 10000.0, 'nx': 680, 'ny': 670},
+    'storm10km': {'crs': 'EPSG:3035', 'x0': -1700000.0, 'y0': -1140000.0, 'dx': 10000.0, 'nx': 1172, 'ny': 756},
 }
+EUROPE_GRID = 'storm10km'
 
 # ── products ─────────────────────────────────────────────────────────────────
 MAIN = {

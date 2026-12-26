@@ -21,6 +21,7 @@ from ..config import MODELS
 from ..grid import earth_to_grid_wind
 from ..io_aws import log
 from ..sources import READERS
+from . import areas as AR
 from . import ingredients as I
 
 DET = ('icon_eu', 'ifs', 'mo_global', 'gfs', 'aifs')
@@ -115,7 +116,7 @@ def lean_global(reader, run, vt, grid):
     from ..h5window import read_windows
     from ..grid import regular_sampler
     from ..sources import _uv, bearing, mo_vapour
-    lon, lat = grid.lonlat
+    lon, lat = (a[AR.reach(grid, AR.AIR_KM)] for a in grid.lonlat)                       # the corners of the map reach round half the world, and stay empty
     box = dict(lat_lim=(float(lat.min()) - .3, float(lat.max()) + .3), lon_lim=(float(lon.min()) - .3, float(lon.max()) + .3))
     names = {'t': 'temperature', 'rh': 'relative_humidity', 'ws': 'wind_speed', 'wd': 'wind_direction'}
     f = {}
@@ -217,6 +218,8 @@ class Model:
                 m = standard(self.key, f, self.grid, self.ground) if f else None
                 if m is None:
                     self.errors.append(f'T+{h:g}: no data')
+                else:
+                    m = {k: np.where(AR.reach(self.grid, AR.AIR_KM), a, np.nan).astype(np.float32) for k, a in m.items()}
             except Exception as e:      # noqa: BLE001
                 log(f'europe: {self.key} T+{h:g} failed: {type(e).__name__}: {e}')
                 self.errors.append(f'T+{h:g}: {type(e).__name__}: {str(e)[:100]}')

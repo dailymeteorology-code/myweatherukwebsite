@@ -16,6 +16,8 @@ ICON-EU and its ensemble end at 23.5 W, 62.5 E, 29.5 N and 70.5 N: over the last
 the map shows no edge there. Nothing here is drawn from the UK run: Europe has its own index, its own ground and its own seasons. What a chance means, the dangers,
 the strikes seen and how sure it all is are worked out by the same code as the UK's, and at the end the UK run's own maps are laid
 over the UK and Ireland (uk_run.py), so that a place reads the same on both.
+
+The map holds every place whose lightning the site shows; round that box its corners are left empty (areas.py: BOX, reach).
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ import numpy as np
 from pyproj import Transformer
 from scipy import ndimage
 
-from ..config import GRIDS
+from ..config import EUROPE_GRID, GRIDS
 from ..grid import Grid
 from .. import chance as CH
 from .. import dangers as DG
@@ -36,13 +38,14 @@ from .. import nova3 as N3
 from .. import seen as SE
 from ..dangers import ramp, sig
 from ..nightly import force as NF
+from . import areas as AR
 from . import fields as F
 from . import index as IX
 from . import ingredients as I
 from . import trees as T
 from .models import smooth
 
-GRID = 'wide10km'
+GRID = EUROPE_GRID
 STATIC = Path(__file__).with_name('ground.npz')
 CELLS = 5                                                 # the index learned from half-degree cells: five of ours
 WIDE = 7                                                  # its ground was coarser still: seven match it best (correlation 0.94 to 1.00)
@@ -119,7 +122,13 @@ def place(when):
 def ground_maps():
     """The ground itself, to look at beside the forecast."""
     g = ground()
-    return {'ground_height': g['h'], 'ground_rough': g['rough'], 'coast_km': g['coast']}
+    return {k: blank(g[a]) for k, a in (('ground_height', 'h'), ('ground_rough', 'rough'), ('coast_km', 'coast'))}
+
+
+def blank(a):
+    """A map with nothing outside what the forecast reaches (areas.reach): NaN, or 0 for one of whole numbers."""
+    a = np.asarray(a)
+    return np.where(AR.reach(Grid.get(GRID)), a, np.nan if a.dtype.kind == 'f' else 0).astype(a.dtype)
 
 
 def still(P):
@@ -321,6 +330,7 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
         big[k] = learnt_scale(raw[k])
         dyn[k] = meeting(m)
         by[k] = surroundings(big[k])
+        big[k][0] = blank(big[k][0])                                                      # no chance is worked out beyond, only the air is there
         L[k] = IX.logit(np.concatenate([big[k], dyn[k], geo, by[k]]))
     if not L:
         return None, {'why': 'no model had this time'}
@@ -349,9 +359,9 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
         out['steer_u'], out['steer_v'] = to_earth(steer)
     said = seen_already(st, init, lead_h, steer) if st is not None else None
     if said:
-        blank = np.isnan(out['p_thunder'])
+        gone = np.isnan(out['p_thunder'])
         out['p_model'] = out['p_thunder']                                                 # the chance before the strikes had their say
-        out['p_thunder'], out['p_lightning'] = (np.where(blank, np.nan, a) for a in said(out['p_thunder']))
+        out['p_thunder'], out['p_lightning'] = (np.where(gone, np.nan, a) for a in said(out['p_thunder']))
     out['p_lightning'] = np.minimum(out['p_lightning'], out['p_thunder'])
     # the usual chance of thunder on a day at this time of the year: the share of days with recorded lightning, times how many
     # as many a denser network of receivers finds (our own archive, November and December 2026)
@@ -402,7 +412,7 @@ def frame(det, det_after, ens, vt, lead_h, wdet, wens, st=None, init=None):
             'neighbourhood_km': CH.KM, 'window_min': CH.MINUTES}
     if said:
         meta['strikes_seen'] = {'strikes': len(st['strikes']), 'every_network_heard': st['whole']}
-    return {k: v if v.dtype == np.int8 else np.asarray(v, np.float32) for k, v in out.items()}, meta
+    return {k: blank(v if v.dtype == np.int8 else np.asarray(v, np.float32)) for k, v in out.items()}, meta
 
 
 def times(init, leads):

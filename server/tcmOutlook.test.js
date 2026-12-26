@@ -14,7 +14,8 @@ import { toETRS } from '../src/lib/stormArea.js';
 
 const GRID = { name: 'gb2km', x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 };
 const EUROPE = { name: 'eu10km', crs: 'EPSG:3035', x0: 2400000, y0: 1300000, dx_m: 10000, nx: 510, ny: 420 };
-const WIDE = { name: 'wide10km', crs: 'EPSG:3035', x0: 700000, y0: -900000, dx_m: 10000, nx: 680, ny: 670 };          // the storm model's since the end of December 2026
+const WIDE = { name: 'wide10km', crs: 'EPSG:3035', x0: 700000, y0: -900000, dx_m: 10000, nx: 680, ny: 670 };          // the storm model's from 24 to 26 December 2026
+const STORM = { name: 'storm10km', crs: 'EPSG:3035', x0: -1700000, y0: -1140000, dx_m: 10000, nx: 1172, ny: 756 };     // and since
 const ID = 'main-20261222T1500Z', DAY = '2026-12-23', INIT = '2026-12-22T15:00:00+00:00';
 const at = (hhmm) => new Date(`2026-12-22T${hhmm}:00Z`);
 /** A float16 map: the value `value(easting, northing)` gives each cell (km). */
@@ -159,9 +160,9 @@ test('Europe\'s outlook shows the part of the map the event is in, and says what
   assert.equal(w.o.latest(at('15:20')).from_km2, 20000);
 });
 
-test('it looks only at Europe on the model\'s wide map: storms over Chad change nothing', async () => {
-  const event = [[0.85, 260, [45.46, 9.19]], [0.5, 180, [49.5, 31]]], one = rounds(...event), all = roundsOn(WIDE, ...event, [0.99, 700, [14.5, 18]], [0.99, 400, [22, 0]]), none = field(() => 0, WIDE);
-  const a = world({ region: 'europe', day: one, frame: (h) => (h === 24 ? one : NONE) }), b = world({ region: 'europe', grid: WIDE, day: all, frame: (h) => (h === 24 ? all : none) });
+for (const G of [WIDE, STORM]) test(`it looks only at Europe on the model's wide map: storms over Chad and in the middle of the Atlantic change nothing (${G.name})`, async () => {
+  const event = [[0.85, 260, [45.46, 9.19]], [0.5, 180, [49.5, 31]]], one = rounds(...event), all = roundsOn(G, ...event, [0.99, 700, [14.5, 18]], [0.99, 400, [22, 0]], [0.99, 500, [28, -40]]), none = field(() => 0, G);
+  const a = world({ region: 'europe', day: one, frame: (h) => (h === 24 ? one : NONE) }), b = world({ region: 'europe', grid: G, day: all, frame: (h) => (h === 24 ? all : none) });
   for (const w of [a, b]) { w.publish('15:09'); assert.equal((await w.o.check(at('15:16'))).made, 1); }
   assert.equal(a.issue().level, 'SLGT');
   assert.deepEqual(b.issue(), a.issue());

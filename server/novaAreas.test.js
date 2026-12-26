@@ -7,6 +7,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { AREAS, fromETRS, inUkIreland, projectionOf } from '../src/lib/stormArea.js';
 import { laidIn, twinOf } from '../src/lib/novaAround.js';
+import { NET_STEP, netOf, pixels, ready } from '../src/lib/outlookPaint.js';
 import { EUROPE_PART, LOWEST, areasOf, cellsOf, inArea, partOf, reachesArea, within } from '../src/lib/novaAreas.js';
 import { PER_LEVEL, riskOf } from '../src/lib/stormRisk.js';
 import { ofPages } from '../src/lib/novaRuns.js';
@@ -18,6 +19,8 @@ import { decodeField } from './tcmArchive/grid.js';
 
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const WIDE = { name: 'wide10km', crs: 'EPSG:3035', x0: 700000, y0: -900000, dx_m: 10000, nx: 680, ny: 670, cell_area_km2: 100 };
+/* the one since 26 December 2026, which holds that one from its column 240 and row 24 on */
+const STORM = { name: 'storm10km', crs: 'EPSG:3035', x0: -1700000, y0: -1140000, dx_m: 10000, nx: 1172, ny: 756, cell_area_km2: 100 };
 /* a small map across the line between the two: 60 cells from Tunisia to the middle of Italy */
 const SMALL = { name: 'small', crs: 'EPSG:3035', x0: 4300000, y0: 1000000, dx_m: 50000, nx: 3, ny: 20, cell_area_km2: 2500 };
 const latOf = (g, i) => fromETRS(g.x0 + ((i % g.nx) + 0.5) * g.dx_m, g.y0 + (Math.floor(i / g.nx) + 0.5) * g.dx_m)[0];
@@ -39,23 +42,44 @@ test('the UK and Ireland end at the sea', () => {
   for (const [name, p] of Object.entries(theirs)) assert.equal(inUkIreland(...p), false, name);
 });
 
-test('every cell of the map is where it belongs', () => {
-  const c = cellsOf(WIDE);
+for (const G of [WIDE, STORM]) test(`every cell of the map is where it belongs: ${G.name}`, () => {
+  const c = cellsOf(G);
   assert.deepEqual(c.names, ['europe', 'nafrica']);
   let wrong = 0, both = 0;
   for (let i = 0; i < c.bits.length; i += 7) {
-    const [lat, lon] = fromETRS(WIDE.x0 + ((i % WIDE.nx) + 0.5) * WIDE.dx_m, WIDE.y0 + (Math.floor(i / WIDE.nx) + 0.5) * WIDE.dx_m);
+    const [lat, lon] = fromETRS(G.x0 + ((i % G.nx) + 0.5) * G.dx_m, G.y0 + (Math.floor(i / G.nx) + 0.5) * G.dx_m);
     const want = (AREAS.europe.holds(lat, lon) ? 1 : 0) + (AREAS.nafrica.holds(lat, lon) ? 2 : 0);
     if (want === 3) both += 1;
     if (want !== c.bits[i]) { wrong += 1; assert.ok(Math.min(Math.abs(lat - 34), Math.abs(lat - 37.6), Math.abs(lon + 26), Math.abs(lon - 40)) < 0.01, `${lat} ${lon}`); }
   }
   assert.ok(wrong < 5 && both > 1000, `${wrong} ${both}`);
-  assert.equal(cellsOf(WIDE), c);                                                    // kept
+  assert.equal(cellsOf(G), c);                                                       // kept
   assert.deepEqual(areasOf({ crs: 'EPSG:27700' }), []);
   assert.equal(cellsOf({ crs: 'EPSG:27700' }), null);
   assert.equal(within({ crs: 'EPSG:27700' }, 'uk'), null);
-  const f = within(WIDE, 'nafrica');
-  assert.ok(f(300 * 680) === 0 && f(100 * 680 + 340) === 1 && f(600 * 680 + 340) === 0);      // the open Atlantic, the Sahara, Norway
+  const f = within(G, 'nafrica'), at = (row, column) => f((row + (WIDE.y0 - G.y0) / G.dx_m) * G.nx + column + (WIDE.x0 - G.x0) / G.dx_m);
+  assert.ok(at(300, 0) === 0 && at(100, 340) === 1 && at(600, 340) === 0);           // the open Atlantic, the Sahara, Norway
+});
+
+test('the map is shown as far as its lightning is, and fades out beyond', () => {
+  const py = read('tools/tcm-nova/nova/europe/areas.py'), of = (k) => Number(new RegExp(`BOX = \\{[^}]*'${k}': (-?[\\d.]+)`).exec(py)[1]), [s, n, w, e] = ['south', 'north', 'west', 'east'].map(of);
+  const { past, box } = AREAS.europe.past && { past: AREAS.europe.past, box: AREAS.all.box }, rim = Number(/RIM_KM, AIR_KM = ([\d.]+),/.exec(py)[1]);
+  assert.deepEqual(box, [[s, w], [n, e]]);
+  for (const [la, lo] of [[28, -40], [13, -46], [75, 62], [75, -46], [13, 62], [50, 0]]) assert.ok(past(la, lo) <= 0, `${la} ${lo}`);
+  for (const [la, lo] of [[s - rim / 111.2, 10], [n + rim / 111.2, 10], [0, w - rim / 111.2], [0, e + rim / 111.2]]) assert.ok(past(la, lo) >= 0.999, `${la} ${lo}`);
+  assert.ok(Math.abs(past(40, w - 0.5 * rim / 111.2 / Math.cos(40 * Math.PI / 180)) - 0.5) < 0.01);
+  /* every corner of the net knows it; a map with an edge of its own needs none */
+  const { P } = netOf(STORM);
+  let out = 0, inn = 0;
+  for (let k = 4; k < P.length; k += NET_STEP) { if (P[k] >= 1) out += 1; if (P[k] <= 0) inn += 1; }
+  assert.ok(out > 0.2 * (out + inn) && inn > 0.6 * (out + inn) && inn < 0.8 * (out + inn), `${inn} in, ${out} out`);
+  const uk = netOf({ name: 'gb2km', x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 });
+  assert.ok(uk.P.length % NET_STEP === 0 && uk.P[4] < 0);
+  /* and a picture: the same strong chance everywhere is as strong in the middle of the Atlantic as over Europe, and gone 100 km beyond */
+  const look = { id: 'x', colours: [[255, 0, 0]], alpha: 0.8, place: () => 1.5, colourAt: () => [255, 0, 0, 200] }, f = ready(new Float32Array(STORM.nx * STORM.ny).fill(0.9), STORM, look, { style: 'hires' });
+  const scale = 1200, W = 460, H = 420, at = { x0: 0.5 - 60 / 360, y0: 0.27, scale }, { data } = pixels(f, at, W, H);
+  const seen = (la, lo) => { const x = Math.round((lo / 360 + 0.5 - at.x0) * scale), y = Math.round((0.5 - Math.log(Math.tan(Math.PI / 4 + (la * Math.PI) / 360)) / (2 * Math.PI) - at.y0) * scale); return data[(y * W + x) * 4 + 3]; };
+  assert.deepEqual([seen(28, -40), seen(50, 10), seen(20, 55), seen(28, -48), seen(10, 10), seen(40, 66)], [200, 200, 200, 0, 0, 0]);
 });
 
 /* a run on the small map with a storm in the south and a lesser one in the north */
@@ -148,10 +172,13 @@ test('the map the model had until then reaches Europe but not North Africa, and 
   assert.deepEqual([reachesArea(old, 'europe'), reachesArea(old, 'nafrica'), reachesArea(WIDE, 'europe'), reachesArea(WIDE, 'nafrica')], [true, false, true, true]);
   assert.equal(reachesArea({ name: 'gb2km', crs: 'EPSG:27700', x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 }, 'uk'), true);
   assert.equal(partOf(old, EUROPE_PART).grid, old);
-  const { grid, cut } = partOf(WIDE, EUROPE_PART), all = new Uint16Array(WIDE.nx * WIDE.ny).map((_, i) => i % 65521), part = cut(all);
-  assert.deepEqual([grid.x0, grid.y0, grid.nx, grid.ny, part.length, part.constructor], [2400000, 1300000, 510, 420, 510 * 420, Uint16Array]);
-  for (const [c, r] of [[0, 0], [509, 0], [0, 419], [509, 419], [77, 300]]) assert.equal(part[r * 510 + c], ((r + 220) * 680 + c + 170) % 65521);
-  assert.equal(cut(null), null);
+  for (const [G, x, y] of [[WIDE, 170, 220], [STORM, 410, 244]]) {
+    const { grid, cut } = partOf(G, EUROPE_PART), all = new Uint16Array(G.nx * G.ny).map((_, i) => i % 65521), part = cut(all);
+    assert.deepEqual([grid.x0, grid.y0, grid.nx, grid.ny, part.length, part.constructor], [2400000, 1300000, 510, 420, 510 * 420, Uint16Array]);
+    for (const [c, r] of [[0, 0], [509, 0], [0, 419], [509, 419], [77, 300]]) assert.equal(part[r * 510 + c], ((r + y) * G.nx + c + x) % 65521);
+    assert.equal(cut(null), null);
+    assert.deepEqual(['europe', 'nafrica', 'all'].map((a) => reachesArea(G, a)), [true, true, true]);
+  }
 });
 
 test('the archive keeps each area\'s values of the maps it keeps', async () => {

@@ -21,7 +21,7 @@ from pyproj import Transformer
 from .. import chance as CH
 from .. import store
 from ..calibrate import observed_events
-from ..config import DATA
+from ..config import DATA, EUROPE_GRID
 from ..grid import Grid
 from ..io_aws import log
 from . import force
@@ -33,8 +33,9 @@ STEPS = (0, .005, .03, .1, .2, .4, .6, .8, 1.0001)        # the chance in steps,
 AHEAD = ((0, 6), (6, 24), (24, 48), (48, 97))             # hours
 # product: its grid, every n-th cell of it, the strikes it is set against, the hours ahead that are looked at (None: all), the engines that count
 MAPS = {'main': ('gb2km', 4, 'uk', None, 'nova-v5-3.3'),
-        'europe': ('wide10km', 4, 'storm', None, 'nova-europe-2'),
+        'europe': (EUROPE_GRID, 4, 'storm', None, 'nova-europe-2'),
         'hyper': ('gb1p5km', 5, 'uk', (1, 2, 3, 4, 6, 9, 12, 18, 24), 'nova-hyper-4')}
+WAS = {'europe': 'wide10km'}                              # the map a product had before (Europe's until 26 December 2026): every n-th cell of it is one of those of its map now
 # what the UK's equation reads, by the names of its maps
 READS = {'low': 'p_lowcape', 'v5': 'p_thunder_uncal', 'cape': 'mu_cape', 't500': 't500', 'near': 'ukv_flash_share', 'wide': 'ukv_flash_wide'}
 
@@ -67,14 +68,14 @@ def of_the_day(strikes, day):
 def runs(product, day):
     """The runs with maps of that day: (folder, manifest, when it began, [(frame, its time)])."""
     a, b = bounds(day)
-    grid, engine, leads = Grid.get(MAPS[product][0]), MAPS[product][4], MAPS[product][3]
+    engine, leads = MAPS[product][4], MAPS[product][3]
     for d in sorted((DATA / product).glob(f'{product}-20*')):
         try:
             m = json.loads((d / 'manifest.json').read_text())
         except (OSError, ValueError):
             continue
-        g, init = m.get('grid') or {}, datetime.fromisoformat(m['init_utc'])
-        if not str(m.get('engine_version', '')).startswith(engine) or (g.get('nx'), g.get('ny'), g.get('x0')) != (grid.nx, grid.ny, grid.x0) or init >= b:
+        init = datetime.fromisoformat(m['init_utc'])
+        if not str(m.get('engine_version', '')).startswith(engine) or map_of(product, m) is None or init >= b:
             continue
         if product == 'hyper' and init.minute:            # a run every quarter of an hour: those of the full hours say it all
             continue
@@ -82,6 +83,18 @@ def runs(product, day):
         out = [(f, t) for f, t in out if a <= t < b]
         if out:
             yield d, m, init, out
+
+
+def map_of(product, m):
+    """The map a run is on: the product's own or the one it had before, or None where it is neither."""
+    g = m.get('grid') or {}
+    return next((x for x in (Grid.get(n) for n in (MAPS[product][0], WAS.get(product)) if n) if (g.get('nx'), g.get('ny'), g.get('x0')) == (x.nx, x.ny, x.x0)), None)
+
+
+def moved(product, grid):
+    """Where the lattice of a map the product had before begins on that of its map now: rows, columns."""
+    now, step = Grid.get(MAPS[product][0]), MAPS[product][1]
+    return round((grid.y0 - now.y0) / now.dx / step), round((grid.x0 - now.x0) / now.dx / step)
 
 
 def places(product):
@@ -118,11 +131,11 @@ def look(product, day, strikes, dark):
     T, rows, events, seed = table(), [], {}, np.random.default_rng(int(f'{day:%Y%m%d}'))
     n_runs = n_maps = 0
     for d, m, init, frames in runs(product, day):
-        trim, some = (m.get('nightly') or {}).get('trim'), False
+        trim, some, own = (m.get('nightly') or {}).get('trim'), False, map_of(product, m)
         for f, vt in frames:
             if vt + timedelta(minutes=CH.MINUTES) <= init or any(h in dark for h in range(int((vt.timestamp() - 5400) // 3600), int((vt.timestamp() + 5399) // 3600) + 1)):
                 continue
-            read = lambda k: frame(product, d.name, f['lead_min'], k, grid.shape, step)                    # noqa: E731
+            read = lambda k: frame(product, d.name, f['lead_min'], k, own, step)                           # noqa: E731
             p = read('p_thunder')
             if p is None:
                 continue
@@ -145,12 +158,19 @@ def look(product, day, strikes, dark):
     return T, {k: np.concatenate([r[k] for r in rows]) for k in rows[0]} if rows else None, {'runs': n_runs, 'maps': n_maps}
 
 
-def frame(product, rid, lead_min, field, shape, step):
-    """A stored map on the coarse lattice, or None where this run or time has none (the UKV's lightning ends after 54 hours)."""
+def frame(product, rid, lead_min, field, grid, step):
+    """A stored map on the coarse lattice, or None where this run or time has none (the UKV's lightning ends after 54 hours). One on the map
+    the product had before is put in its place on the one it has now, with nothing round it."""
     try:
-        return store.read_frame(product, rid, lead_min, field, shape)[::step, ::step].ravel().astype(np.float32)
+        a = store.read_frame(product, rid, lead_min, field, grid.shape)[::step, ::step].astype(np.float32)
     except (OSError, ValueError):
         return None
+    now = Grid.get(MAPS[product][0])
+    if grid.name != now.name:
+        (j, i), small = moved(product, grid), a
+        a = np.full((-(-now.ny // step), -(-now.nx // step)), np.nan, np.float32)
+        a[j:j + small.shape[0], i:i + small.shape[1]] = small
+    return a.ravel()
 
 
 def sampled(product, read, p, e, ok, lead, vt, trim, seed):
@@ -181,7 +201,7 @@ def keep(product, day, rows):
     f = ROWS / f'{product}-{day}.npz'
     tmp = f.with_suffix('.part')
     with open(tmp, 'wb') as h:
-        np.savez_compressed(h, **{k: v.astype(np.float16) if k in ('cape', 't500') else v for k, v in rows.items()})
+        np.savez_compressed(h, map=MAPS[product][0], **{k: v.astype(np.float16) if k in ('cape', 't500') else v for k, v in rows.items()})
     os.replace(tmp, f)
     log(f'nightly {product} {day}: {len(rows["o"])} places kept, {int(rows["o"].sum())} with lightning, {f.stat().st_size / 1e6:.1f} MB')
     return f
@@ -193,7 +213,13 @@ def kept(product):
 
 
 def load(f):
+    """A file of rows. One from before the product's map was made larger says so by not naming it: its cells are given their numbers now."""
     with np.load(f) as z:
         r = {k: z[k] for k in z.files}
+    product, on = f.stem.split('-', 1)[0], str(r.pop('map', ''))
+    if product in WAS and on != MAPS[product][0]:
+        old, now, step = Grid.get(WAS[product]), Grid.get(MAPS[product][0]), MAPS[product][1]
+        (dj, di), (j, i) = moved(product, old), np.divmod(r['cell'], -(-old.nx // step))
+        r['cell'] = ((j + dj) * -(-now.nx // step) + i + di).astype(np.int32)
     r['w'] = np.where(r['o'], 1.0, 1.0 / KEEP)
     return r

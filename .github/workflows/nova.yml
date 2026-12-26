@@ -225,8 +225,8 @@ jobs:
           gh release download nova-static -R "$GITHUB_REPOSITORY" -D "$NOVA_CACHE" -p 'pseudoadiabat_*.npy' || true
       - uses: actions/cache@v4             # DWD's triangles -> the 10 km map
         with:
-          path: /tmp/nova/cache/dwd_*_wide10km_*.npz
-          key: nova-dwd-maps-wide10km-v1
+          path: /tmp/nova/cache/dwd_*_storm10km_*.npz
+          key: nova-dwd-maps-storm10km-v1
       - uses: actions/cache@v4             # its own compiled kernel, apart from the UK engine's
         with:
           path: /tmp/numba-europe

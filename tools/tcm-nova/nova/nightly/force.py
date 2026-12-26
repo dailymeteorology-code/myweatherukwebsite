@@ -93,8 +93,9 @@ def parts(lat, lon):
 
 @lru_cache(1)
 def europe_parts():
+    from ..config import EUROPE_GRID
     from ..grid import Grid
-    lon, lat = Grid.get('wide10km').lonlat
+    lon, lat = Grid.get(EUROPE_GRID).lonlat
     return parts(lat, lon).astype(np.float32)
 
 

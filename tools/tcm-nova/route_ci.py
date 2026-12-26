@@ -28,7 +28,8 @@ MAIN_ENGINE = 'nova-v5-3.3'          # 3.3 (23 Dec 2026, evening): lightning tha
 #: The same for the UKV half of Hyper-Short (hyper/v5env.py): the current cycle's files are then made again.
 UKV_ENV_ENGINE = 'nova3.2'           # 3.2: hail, gusts and the rest of a storm's dangers by nova/dangers.py
 #: The same for TCM NOVA Europe (nova/europe/).
-EUROPE_ENGINE = 'nova-europe-2.0'    # 2.0 (24 Dec 2026, evening): from the middle of the Atlantic to the Urals and from Svalbard to the Sahel; trees and networks that see what lies round a
+EUROPE_ENGINE = 'nova-europe-2.1'    # 2.1 (26 Dec 2026): its map holds every place whose lightning the site shows, the central Atlantic too
+                                     # 2.0 (24 Dec 2026, evening): from the middle of the Atlantic to the Urals and from Svalbard to the Sahel; trees and networks that see what lies round a
                                      # place too, ICON-EU's own lightning, and what our strikes say of each part of the map (docs/EUROPE.md). 1.3: keeps what the hours are made from (nova/hourly.py)
 #: The same for the forecasts made every hour from the newest of those two (nova/hourly.py).
 HOURLY_ENGINE = 'nova-hourly-1.2'    # 1.2 (25 Dec 2026): Europe's no longer nought round the UK's map. 1.1 (24 Dec, evening): Europe's on its wider map

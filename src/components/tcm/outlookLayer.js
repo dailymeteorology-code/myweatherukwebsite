@@ -11,12 +11,12 @@
    ════════════════════════════════════════════════════════════════════════════ */
 import L from 'leaflet';
 import { areaOf } from '@/lib/stormArea';
-import { LINE, LINE_ALPHA, LINE_DARK, netOf, pixels, strengthOf } from '@/lib/outlookPaint';
+import { LINE, LINE_ALPHA, LINE_DARK, NET_STEP, netOf, pixels, strengthOf } from '@/lib/outlookPaint';
 
 const VERT = `
-attribute vec2 p; attribute vec2 q;
-uniform vec4 T; uniform vec2 S; varying vec2 g;
-void main() { g = q; vec2 c = p * T.xy + T.zw; gl_Position = vec4(c.x / S.x * 2.0 - 1.0, 1.0 - c.y / S.y * 2.0, 0.0, 1.0); }`;
+attribute vec2 p; attribute vec3 q;
+uniform vec4 T; uniform vec2 S; varying vec2 g; varying float past;
+void main() { g = q.xy; past = q.z; vec2 c = p * T.xy + T.zw; gl_Position = vec4(c.x / S.x * 2.0 - 1.0, 1.0 - c.y / S.y * 2.0, 0.0, 1.0); }`;
 const LEVELS = 12, TOP = 16;
 /* a cell's texel: its place on the look's scale in red and green (0-16), whether there is one in blue */
 const FRAG = `
@@ -26,7 +26,7 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-varying vec2 g;
+varying vec2 g; varying float past;
 uniform sampler2D A, B, P; uniform vec2 N; uniform vec4 C[${LEVELS}]; uniform float t, alpha, line, rim, n, span; uniform bool smoothly;
 vec4 spline(float f) { float h = 1.0 - f; return vec4(h * h * h / 6.0, 2.0 / 3.0 - f * f * (2.0 - f) / 2.0, 2.0 / 3.0 - h * h * (1.0 + f) / 2.0, f * f * f / 6.0); }
 vec2 one(sampler2D s, vec2 c) { vec4 v = texture2D(s, (clamp(c, vec2(0.0), N - 1.0) + 0.5) / N); return vec2((v.r * 65280.0 + v.g * 255.0) / 65535.0 * ${TOP}.0, v.b); }
@@ -43,7 +43,7 @@ void main() {
   if (t > 0.0) a = mix(a, at(B), t);
   float v = a.y > 0.001 ? a.x / a.y : 0.0, slope = max(length(vec2(dFdx(v), dFdy(v))), 0.0015);
   vec2 e = min(g, N - g);
-  float see = alpha * clamp((a.y - 0.25) / 0.5, 0.0, 1.0) * clamp(min(e.x, e.y) / rim, 0.0, 1.0);
+  float see = alpha * clamp((a.y - 0.25) / 0.5, 0.0, 1.0) * clamp(min(e.x, e.y) / rim, 0.0, 1.0) * clamp(1.0 - past, 0.0, 1.0);
   if (see <= 0.0) { gl_FragColor = vec4(0.0); return; }
   if (smoothly) { vec4 c = texture2D(P, vec2((v / span * 1023.0 + 0.5) / 1024.0, 0.5)); gl_FragColor = vec4(c.rgb * c.a, c.a) * see; return; }
   vec4 o = vec4(0.0);
@@ -199,7 +199,7 @@ export const OutlookLayer = L.Layer.extend({
     const u = this._u, from = this._from, net = this._netOf(f.grid), a = this._texOf(from || f), b = this._texOf(f);
     this._lookAt(f);
     this._bind(0, a); this._bind(1, b); this._bind(2, this._pal);
-    gl.bindBuffer(gl.ARRAY_BUFFER, net.P); gl.vertexAttribPointer(this._p, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(this._q, 2, gl.FLOAT, false, 16, 8);
+    gl.bindBuffer(gl.ARRAY_BUFFER, net.P); gl.vertexAttribPointer(this._p, 2, gl.FLOAT, false, NET_STEP * 4, 0); gl.vertexAttribPointer(this._q, 3, gl.FLOAT, false, NET_STEP * 4, 8);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, net.I);
     gl.uniform4f(u.T, T.k, T.k, T.x + net.O[0] * T.k, T.y + net.O[1] * T.k); gl.uniform2f(u.S, T.W, T.H); gl.uniform2f(u.N, f.nx, f.ny);
     gl.uniform1f(u.t, from ? this._t : 0); gl.uniform1f(u.alpha, this.options.opacity); gl.uniform1f(u.line, LINE * T.dpr); gl.uniform1f(u.rim, areaOf(f.grid).rim / f.grid.dx_m);

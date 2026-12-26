@@ -144,12 +144,38 @@ def test_a_day_has_one_say_however_many_maps_showed_it():
 def test_a_trim_finds_a_part_of_the_map_that_is_told_too_much():
     rng, n, D = np.random.default_rng(3), 20000, []
     lat, lon = days.places('europe')
+    from nova.europe import areas as AR
+    on = np.flatnonzero(AR.reach(days.Grid.get(days.MAPS['europe'][0]))[::4, ::4])           # its corners are empty: no rows come from there
     for _ in range(30):
-        r = {'cell': rng.integers(0, len(lat), n), 'lead': rng.choice([12, 48, 84], n), 'p': rng.beta(.5, 6, n).astype(np.float32).clip(1e-4, .99)}
+        r = {'cell': rng.choice(on, n), 'lead': rng.choice([12, 48, 84], n), 'p': rng.beta(.5, 6, n).astype(np.float32).clip(1e-4, .99)}
         south = force.parts(lat[r['cell']], lon[r['cell']])[0]
         D.append((learn.trim_terms('europe', r), (rng.random(n) < N3.expit(N3.logit(r['p']) - 1.0 * south)).astype(float), np.ones(n)))
     t = learn.as_trim('europe', learn.trim('europe', D, [0] * 30, 1000))
-    assert t['africa'] < -.4 and abs(t['north']) < .12 and abs(t['level']) < .15 and .93 < t['sharp'] < 1.07
+    told = {k: t['level'] + t.get(k, 0) for k in ('africa', 'mediterranean', 'north', 'elsewhere')}                            # what is asked for in each part
+    assert -1.05 < told['africa'] < -.75 and max(abs(told['mediterranean']), abs(told['north'])) < .1 and abs(told['elsewhere']) < .25 and .93 < t['sharp'] < 1.07, told
+
+
+def test_runs_and_rows_on_the_map_of_before_count_too(home):
+    """Europe's map was made larger on 26 December 2026: what was kept until then lies elsewhere on its lattice now."""
+    old, now = days.Grid.get('wide10km'), days.Grid.get('storm10km')
+    lat, lon = days.places('europe')
+    la, lo = (a[::4, ::4].astype(np.float32) for a in (old.lonlat[1], old.lonlat[0]))
+    d = home / 'data' / 'europe' / 'europe-20261225T0300Z' / 'frames' / '180'
+    d.mkdir(parents=True)
+    (d / 'p_thunder.bin').write_bytes(zlib.compress((old.lonlat[1] / 100).astype(np.float16).tobytes(), 1))
+    m = lambda g: {'grid': {'nx': g.nx, 'ny': g.ny, 'x0': g.x0}}                             # noqa: E731
+    assert days.map_of('europe', m(old)) == old and days.map_of('europe', m(now)) == now and days.map_of('europe', m(days.Grid.get('eu10km'))) is None
+    p = days.frame('europe', 'europe-20261225T0300Z', 180, 'p_thunder', old, 4)
+    ok = np.isfinite(p)
+    assert p.shape == lat.shape and ok.sum() == la.size and np.abs(p[ok] - lat[ok] / 100).max() < 1e-3
+    days.ROWS.mkdir(parents=True, exist_ok=True)
+    cells = np.array([0, 169, 170, la.size - 1, 12345])
+    rows = {'o': np.ones(5, bool), 'cell': cells.astype(np.int32), 'lead': np.zeros(5, np.float32), 'hour': np.zeros(5, np.int32), 'p': np.full(5, .1, np.float32)}
+    np.savez_compressed(days.ROWS / 'europe-2026-12-25.npz', **rows)                         # as it was kept
+    r = days.load(days.ROWS / 'europe-2026-12-25.npz')
+    assert np.allclose(lat[r['cell']], la.ravel()[cells], atol=1e-3) and np.allclose(lon[r['cell']], lo.ravel()[cells], atol=1e-3)
+    f = days.keep('europe', '2026-12-26', rows)                                              # as it is kept now
+    assert (days.load(f)['cell'] == cells).all() and 'map' not in days.load(f)
 
 
 # ── whether it may be used ───────────────────────────────────────────────────

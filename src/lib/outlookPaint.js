@@ -152,22 +152,23 @@ export const placeOn = (grid, i, j) => whereIs(projectionOf(grid), grid.x0 + i *
 export const mercX = (lon) => lon / 360 + 0.5;
 export const mercY = (lat) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
 const latOf = (y) => (2 * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - Math.PI / 2) * (180 / Math.PI);
-const NETS = new Map();
-/** A grid laid over the web map as a net of small triangles, worked out once: { P: x, y (from O), column, row of every corner,
-    I: the triangles, O }. */
+const NETS = new Map(), inside = () => -1;
+export const NET_STEP = 5;                              // so many numbers a corner
+/** A grid laid over the web map as a net of small triangles, worked out once: { P: x, y (from O), column, row, and how far past what the
+    map is filled for (stormArea.js `past`), of every corner; I: the triangles, O }. */
 export function netOf(grid) {
   const key = `${grid.crs}|${grid.x0}|${grid.y0}|${grid.dx_m}|${grid.nx}|${grid.ny}`;
   if (NETS.has(key)) return NETS.get(key);
-  const K = grid.dx_m > 5000 ? 6 : 12, cx = Math.ceil(grid.nx / K), cy = Math.ceil(grid.ny / K), P = new Float32Array((cx + 1) * (cy + 1) * 4), project = projectionOf(grid);
+  const K = grid.dx_m > 5000 ? 6 : 12, cx = Math.ceil(grid.nx / K), cy = Math.ceil(grid.ny / K), P = new Float32Array((cx + 1) * (cy + 1) * NET_STEP), project = projectionOf(grid), { past = inside } = areaOf(grid);
   const mid = middle(grid), O = [mercX(mid[1]), mercY(mid[0])];        // counted from a place on the map, so the numbers stay small and exact
   let row = mid;
   for (let j = 0; j <= cy; j += 1) {
     let at = row;
     for (let i = 0; i <= cx; i += 1) {
-      const gi = Math.min(grid.nx, i * K), gj = Math.min(grid.ny, j * K), k = (j * (cx + 1) + i) * 4;
+      const gi = Math.min(grid.nx, i * K), gj = Math.min(grid.ny, j * K), k = (j * (cx + 1) + i) * NET_STEP;
       at = whereIs(project, grid.x0 + gi * grid.dx_m, grid.y0 + gj * grid.dx_m, at);
       if (!i) row = at;
-      P[k] = mercX(at[1]) - O[0]; P[k + 1] = mercY(at[0]) - O[1]; P[k + 2] = gi; P[k + 3] = gj;
+      P[k] = mercX(at[1]) - O[0]; P[k + 1] = mercY(at[0]) - O[1]; P[k + 2] = gi; P[k + 3] = gj; P[k + 4] = past(...at);
     }
   }
   const I = new Uint16Array(cx * cy * 6);
@@ -188,11 +189,12 @@ export const strengthOf = (look, k) => look.strengths?.[k] ?? look.alpha;
     at: { x0, y0 (web map 0-1: the picture's north-west corner), scale (pixels to the web map's whole width) }; line: how wide. */
 export function pixels(f, at, w, h, { line = LINE } = {}) {
   const { p, nx, ny, grid, look } = f, project = projectionOf(grid), rim = areaOf(grid).rim / grid.dx_m, flat = f.style !== 'hires', NET = 8;
-  const nw = Math.ceil(w / NET) + 1, nh = Math.ceil(h / NET) + 1, gx = new Float64Array(nw * nh), gy = new Float64Array(nw * nh);
+  const nw = Math.ceil(w / NET) + 1, nh = Math.ceil(h / NET) + 1, gx = new Float64Array(nw * nh), gy = new Float64Array(nw * nh), go = new Float64Array(nw * nh), { past = inside } = areaOf(grid);
   for (let r = 0; r < nh; r += 1) {
     const lat = latOf(at.y0 + (r * NET + 0.5) / at.scale);
     for (let c = 0; c < nw; c += 1) {
-      const [x, y] = project(lat, (at.x0 + (c * NET + 0.5) / at.scale - 0.5) * 360);
+      const lon = (at.x0 + (c * NET + 0.5) / at.scale - 0.5) * 360, [x, y] = project(lat, lon);
+      go[r * nw + c] = past(lat, lon);
       gx[r * nw + c] = (x - grid.x0) / grid.dx_m; gy[r * nw + c] = (y - grid.y0) / grid.dx_m;
     }
   }
@@ -217,7 +219,7 @@ export function pixels(f, at, w, h, { line = LINE } = {}) {
       }
       if (t < 0.25) continue;
       const o = py * w + px;
-      v[o] = s / t; see[o] = Math.min(1, (t - 0.25) / 0.5) * Math.max(0, Math.min(1, Math.min(x, y, nx - x, ny - y) / rim));
+      v[o] = s / t; see[o] = Math.min(1, (t - 0.25) / 0.5) * Math.max(0, Math.min(1, Math.min(x, y, nx - x, ny - y) / rim)) * Math.max(0, Math.min(1, 1 - on(go)));
     }
   }
   const n = look.colours.length;

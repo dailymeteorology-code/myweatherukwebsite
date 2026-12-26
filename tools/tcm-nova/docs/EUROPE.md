@@ -1,20 +1,27 @@
 # TCM NOVA for Europe, the Atlantic and North Africa
 
 Thunderstorms from the middle of the Atlantic to the Urals and from Svalbard to the Sahel, four times a day, four days ahead (engine
-`nova-europe-2.0`, `nova/europe/`, 24 December 2026). It has its own index, its own ground and its own seasons: the UK run's equations were
+`nova-europe-2.1`, `nova/europe/`, 24 and 26 December 2026). It has its own index, its own ground and its own seasons: the UK run's equations were
 fitted to the UK alone and are not used outside it. Over the UK and Ireland the map shows the UK run's own forecast, so a place reads the
 same on both. Every hour a forecast for each half hour and hour ahead is made from its newest run ([HOUR_BY_HOUR.md](HOUR_BY_HOUR.md)).
 
 | | |
 |---|---|
 | Runs | 03:00, 09:00, 15:00 and 21:00 Europe/London, 33 maps, every 3 hours to 96 h |
-| Map | 10 km squares of equal area (EPSG:3035), 680 x 670, `wide10km`. Until 24 December 2026 it was 510 x 420 of these and ended at the African coast |
+| Map | 10 km squares of equal area (EPSG:3035), 1172 x 756, `storm10km`: 46 W to 62 E and 13 to 75 N, and 100 km more all round. From 24 to 26 December 2026 it was 680 x 670 of these (`wide10km`), before that 510 x 420, which ended at the African coast |
 | Air from | ICON-EU, ECMWF IFS, Met Office Global, GFS, ECMWF AIFS |
 | Members' rain from | ECMWF ensemble (50), AIFS ensemble (50), ICON-EU ensemble (40), GEFS (30) |
 
 The user, 23 December 2026: "the outlook should be going out as far as the current Europe Lightning does, so it covers the whole of Europe and
 the Atlantic, Also add Northern Africa to the options, with its lightning as well. [...] make the model even more accurate as it is still missing
 out on quite a few lightning strikes and areas. [...] you need it to have seasonal impacts, where it is, and so so much more".
+
+And on 26 December 2026: "fix the model so it works over the central Atlantic as it shows lightning there, but no risk areas". The map of the 24th was
+a square on this projection, whose west side runs aslant over the ocean: at 28 N it ended at 28 W, while the site shows lightning as far as 46 W. The map
+now holds the whole of that box (`areas.BOX`, the lightning archive's region `storm`). The box is no square here, so the corners beyond it stay empty, a
+third of the cells; the models' air is read for 400 km beyond it (`areas.AIR_KM`), since a place's chance also rests on what lies round about. The index had
+learned from the lightning between 45 W and 60 E all along (`fit3/wide_data/`), so nothing in it had to change, and the old map's cells keep the values they
+had. Runs and rows of the old map are still read: by the nightly check (`nightly/days.py`), and by the pages, which take a map's size from the run.
 
 ## How a map is made
 
