@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.32.001 | 2026-12-26 | Patch | — | Animations keep the colours of their areas | The Christmas list (Dec) |
-| 1.32.000 | 2026-12-26 | Update | — | Long Range: a much better 3-month outlook, and a new MJO forecast week by week | The Christmas list (Dec) |
+| 1.32.002 | 2026-12-26 | Patch | — | TCM NOVA: this hour's forecast is made again when its run was remade | The Christmas list (Dec) |
+| 1.32.001 | 2026-12-26 | Patch | 34fe42e | Animations keep the colours of their areas | The Christmas list (Dec) |
+| 1.32.000 | 2026-12-26 | Update | 742c4ae | Long Range: a much better 3-month outlook, and a new MJO forecast week by week | The Christmas list (Dec) |
 | 1.31.000 | 2026-12-26 | Update | a0b35c6 | TCM NOVA: storm risk across the central Atlantic, as far as the lightning is shown | The Christmas list (Dec) |
 | 1.30.002 | 2026-12-26 | Patch | cb2e3d4 | MWUK: small showers behind a front no longer vanish an hour or two after the radar image | The Christmas list (Dec) |
 | 1.30.001 | 2026-12-26 | Patch | 8fdd26b | Run status: MWUK's finished runs no longer read as being made | The Christmas list (Dec) |

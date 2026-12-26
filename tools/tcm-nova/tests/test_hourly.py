@@ -268,6 +268,12 @@ def test_an_hour_that_is_out_is_taken_from_the_release(data, monkeypatch, tmp_pa
     assert H.out_already('mainh', INIT, base) and json.loads((d / 'manifest.json').read_text()) == was and (d / 'days' / '2026-12-22').is_dir()
     assert H.run('mainh', INIT, base, strikes=QUIET, fresh=Flashes(.01)) is None
     shutil.rmtree(d)
+    made = json.loads((shelf / 'latest.json').read_text())['published']
+    base.man['published_utc'] = '2999-01-01T00:00:00+00:00'                                  # made again since: from the new one
+    assert made and not H.out_already('mainh', INIT, base)
+    base.man['published_utc'] = made
+    assert H.out_already('mainh', INIT, base)
+    shutil.rmtree(d)
     base.id = 'main-20261222T1500Z'                                                         # a newer one to make it from: it has to be made
     assert not H.out_already('mainh', INIT, base)
 
@@ -367,6 +373,11 @@ def test_one_is_due_every_hour(monkeypatch):
     assert not due(at(15, 40))
     note('europeh', at(15, 0), R.HOURLY_ENGINE)
     assert not due(at(15, 40)) and due(at(16, 1))
+    # that run made again under its own name, by a newer engine: this hour's again from it (26 Dec 2026: the wider map came an hour late)
+    out['nova-europeh']['published'], out['nova-europe']['published'] = at(15, 41).isoformat(), at(15, 47).isoformat()
+    assert due(at(15, 48))
+    out['nova-europeh']['published'] = at(15, 52).isoformat()
+    assert not due(at(15, 53))
     # no run for Europe it could be made from: the UK's alone decides
     out['nova-europe']['engine'] = 'an older one'
     note('mainh', at(16, 0), R.HOURLY_ENGINE)

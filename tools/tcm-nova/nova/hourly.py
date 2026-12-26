@@ -237,8 +237,8 @@ def out_already(product, init, base):
     if base is None or not download(f'nova-{product}', 'latest.json', to):
         return False
     note = json.loads((to / 'latest.json').read_text())
-    if (note.get('run_id'), note.get('engine'), note.get('base')) != (rid, engine(), base.id):
-        return False
+    if (note.get('run_id'), note.get('engine'), note.get('base')) != (rid, engine(), base.id) or (note.get('published') or '~') < (base.man.get('published_utc') or ''):
+        return False                                      # the last: that run was made again since, by a newer engine
     d = _get(product, rid)
     if d is None:
         return False

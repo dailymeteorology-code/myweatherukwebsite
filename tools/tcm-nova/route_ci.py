@@ -203,7 +203,8 @@ def decide(now, force=''):
     late = now - cyc >= EUROPE_WAIT and not there                             # one that is only to be made again has time: the old one is still up
     if force == 'europe' or ((eu is None or eu < cyc) and (uk_out or late) and not in_progress('europe')):
         out['europe'] = 'true'
-    # Hour by hour, for the UK and Europe, just after every full hour, from the newest of those runs; and again when a newer one of them is out
+    # Hour by hour, for the UK and Europe, just after every full hour, from the newest of those runs; and again when a newer one of them is
+    # out, or the same one made again by a newer engine
     hour = now.replace(minute=0, second=0, microsecond=0)
 
     def due(tag, base, engine):
@@ -213,7 +214,8 @@ def decide(now, force=''):
         t, was = run_init(note.get('run_id', '')), run_init(note.get('base') or '')
         if t is None or t < hour or note.get('engine') != HOURLY_ENGINE:
             return True
-        return newest is not None and was is not None and was < newest <= t and note.get('tries', 1) < TRIES
+        anew = was == newest and (base.get('published') or '') > (note.get('published') or '~')
+        return newest is not None and was is not None and newest <= t and (was < newest or anew) and note.get('tries', 1) < TRIES
     out['hourly_init'] = hour.isoformat()
     waits = cyc == hour and (have is None or have < cyc) and now - hour < HOURLY_WAIT
     if force == 'hourly' or (not waits and (due('nova-mainh', lm, MAIN_ENGINE) or due('nova-europeh', le, EUROPE_ENGINE)) and not in_progress('hourly')):
