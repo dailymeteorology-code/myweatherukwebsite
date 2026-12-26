@@ -145,7 +145,9 @@ export function clockOf(st, model, now) {
   const { job, most } = RUN_MODELS[model], all = took(st, model), average = all.length ? mean(all) : 0, move = moving(st, model);
   const runs = st.runs[model] || [], s = (st.starts[job] || []).at(-1), last = runs.at(-1);
   const until = (x) => x && { ...x, ready: all.length ? x.start + average + move : null };
-  const here = s && runs.some(([, made, at]) => made > s[1] && (at || !RUN_MODELS[model].move));      // what this server makes itself is here once it is made
+  /* here: made since that start, or a run of that time is here already and is only being made once more, from newer data (Europe's hourly
+     one after its full run; the UK's, of the same job, is not made again at all). What this server makes itself is here once it is made */
+  const here = s && runs.some(([r, made, at]) => (made > s[1] || r >= s[0]) && (at || !RUN_MODELS[model].move));
   return {
     going: s && !here && now - s[1] < most ? until({ run: s[0], start: s[1] }) : null, next: until(nextStart(st, job, now)),
     last: last ? { run: last[0], here: last[2] || last[1] } : null, average, runs: all.length,

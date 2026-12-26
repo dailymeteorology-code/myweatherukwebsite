@@ -11,7 +11,7 @@ import { ChartHead, Explainer } from './LrInfo';
 import LrDownload from './LrDownload';
 import { useWidth } from './MapViews';
 import { WeekTiles, TrackRecord } from './WeeklyView';
-import { DAY, dayMs, issuedText, MON3, ymLong, drawChart, diverging } from './lrCommon';
+import { DAY, dayMs, issuedText, MON3, ymLong, drawChart, chartWidth, CHART_H, diverging } from './lrCommon';
 import { HALF, EIGHT, ready, deg, pct, sideOf, chances, monthWords, nowWords, aheadWords, pointWords, ukRows } from './enso';
 
 const FONT = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
@@ -26,7 +26,7 @@ const span = (o, width) => {
   return [last - (width < 480 ? 150 : 400) * DAY, end];
 };
 export function EnsoChart({ o, t, width = 1000, month, pick, exportMode }) {
-  const W = width, H = exportMode ? 560 : Math.round(Math.max(280, Math.min(350, W * 0.5))), L = exportMode ? 48 : 32, R = 10, TOP = 12, B = exportMode ? 74 : 26;
+  const W = width, H = exportMode ? CHART_H : Math.round(Math.max(280, Math.min(350, W * 0.5))), L = exportMode ? 48 : 32, R = 10, TOP = 12, B = exportMode ? 74 : 26;
   const [x0, x1] = span(o, exportMode ? 1000 : width);
   const weeks = o.weeks.map(([d, v]) => ({ kind: 'week', day: d, x: dayMs(d), v })).filter((p) => p.x >= x0);
   const line = [{ x: dayMs(o.week[0]), v: o.week[1], sd: 0 }, ...o.months.map((m) => ({ x: midOf(m.ym), v: m.v, sd: m.sd })).filter((p) => p.x > dayMs(o.week[0]))];
@@ -43,9 +43,25 @@ export function EnsoChart({ o, t, width = 1000, month, pick, exportMode }) {
   for (let v = lo; v <= hi; v++) ticks.push(v);
   const box = month != null ? monthOf(o.months[month].ym).map(X) : null;
   const warmTop = Y(hi), coldTop = Y(-0.5), last = weeks[weeks.length - 1];
-  /* each of the two names stands on the side where the lines leave it more room */
-  const reach = [...weeks.map((p) => [p.x, p.v, p.v]), ...line.map((p) => [p.x, p.v + EIGHT * p.sd, p.v - EIGHT * p.sd])], mid = (x0 + x1) / 2;
-  const roomier = (f) => (Math.max(...reach.filter((p) => p[0] < mid).map(f)) <= Math.max(...reach.filter((p) => p[0] >= mid).map(f)) ? { x: L + 6 } : { x: W - R - 6, textAnchor: 'end' });
+  /* each of the two names stands as far left as the lines leave it room, and where none is left, where they come least near it */
+  const reach = [...weeks.map((p) => [X(p.x), Y(p.v), Y(p.v)]), ...line.map((p) => [X(p.x), Y(p.v + EIGHT * p.sd), Y(p.v - EIGHT * p.sd)])];
+  const name = (text, y, side) => {
+    const w = text.length * fs * 0.62, gap = (x) => {
+      let g = Infinity;
+      for (let i = 1; i < reach.length; i++) {
+        const a = reach[i - 1], b = reach[i];
+        for (const q of [x - 6, x + w + 6].map((e) => Math.max(a[0], Math.min(b[0], e)))) {
+          if (q < x - 6 || q > x + w + 6) continue;
+          const at = a[side] + (b[side] - a[side]) * (b[0] > a[0] ? (q - a[0]) / (b[0] - a[0]) : 0);
+          g = Math.min(g, side === 1 ? at - (y + 0.3 * fs) : y - 0.85 * fs - at);
+        }
+      }
+      return g;
+    };
+    const at = [];
+    for (let x = L + 6; x + w <= W - R - 6 || !at.length; x += 8) at.push([x, gap(x)]);
+    return { x: (at.find((c) => c[1] >= 5) || at.reduce((m, c) => (c[1] > m[1] ? c : m)))[0], y };
+  };
   const halo = { fontSize: fs, fontWeight: 700, stroke: bg, strokeWidth: 3, paintOrder: 'stroke', strokeLinejoin: 'round' };
   const keyItem = (x, label, el) => <g key={label}>{el(x)}<text x={x + 34} y={H - 13} fontSize={fs} fill={t.ink3}>{label}</text></g>;
   return (
@@ -73,8 +89,8 @@ export function EnsoChart({ o, t, width = 1000, month, pick, exportMode }) {
       <path d={path(line.map((p) => [p.x, p.v]))} fill="none" stroke={LINE_C} strokeWidth={exportMode ? 3.6 : 2.8} strokeLinejoin="round" />
       <path d={path(weeks.map((p) => [p.x, p.v]))} fill="none" stroke={t.ink} strokeWidth={exportMode ? 3 : 2.3} strokeLinejoin="round" />
       <line x1={X(last.x)} x2={X(last.x)} y1={TOP} y2={bottom} stroke={t.ink} opacity={0.4} />
-      <text {...roomier((p) => p[1])} y={TOP + (exportMode ? 19 : 14)} {...halo} fill={WARM}>El Niño (above +0.5)</text>
-      <text {...roomier((p) => -p[2])} y={bottom - 8} {...halo} fill={COLD}>La Niña (below −0.5)</text>
+      <text {...name('El Niño (above +0.5)', TOP + (exportMode ? 19 : 14), 1)} {...halo} fill={WARM}>El Niño (above +0.5)</text>
+      <text {...name('La Niña (below −0.5)', bottom - 8, 2)} {...halo} fill={COLD}>La Niña (below −0.5)</text>
       {pick && (
         <g>
           <line x1={X(pick.x)} x2={X(pick.x)} y1={TOP} y2={bottom} stroke={pick.kind === 'week' ? t.ink : LINE_C} strokeDasharray="3 3" />
@@ -211,7 +227,7 @@ export function EnsoView({ t, phone, e }) {
   const getSpec = () => ({
     name: `El_Nino_forecast_${o.week[0]}`, W: 1600, H: 1000, light: t.light, count: months.length, current: at0, delay: () => 1800,
     title: 'El Niño and La Niña: the sea temperature in the central Pacific', label: (i) => `${ymLong(months[i].ym)}: ${monthWords(months[i], o.record, lead(months[i])).title}`, source, issued: issuedText(`${o.week[0]}T00:00:00Z`),
-    body: (ctx, i, b) => drawChart(ctx, b, <EnsoChart o={o} t={t} month={i} exportMode />),
+    body: (ctx, i, b) => drawChart(ctx, b, <EnsoChart o={o} t={t} month={i} width={chartWidth(b)} exportMode />),
   });
   const p = { margin: '4px 0 0', fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: t.ink3 };
   const answer = (

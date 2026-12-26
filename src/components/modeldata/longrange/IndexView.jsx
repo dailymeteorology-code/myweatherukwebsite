@@ -12,7 +12,7 @@ import LrDownload from './LrDownload';
 import { greyOf, useWidth } from './MapViews';
 import { WeekTiles, TrackRecord } from './WeeklyView';
 import { weekLabel } from './weekly';
-import { DAY, dayMs, fmtDay, issuedText, MON3, drawChart, diverging, rgb } from './lrCommon';
+import { DAY, dayMs, fmtDay, issuedText, MON3, drawChart, chartWidth, CHART_H, diverging, rgb } from './lrCommon';
 import { HALF, EIGHT, one, ready, daysGood, sideOf, indexWords, dayWords, ukRows } from './indices';
 
 const FONT = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
@@ -61,7 +61,7 @@ function infoFor(k, I) {
 const daysBack = (width) => (width < 480 ? 30 : 60);
 export function IndexChart({ d, k, t, width = 1000, week, pick, exportMode }) {
   const back = daysBack(width);
-  const W = width, H = exportMode ? 560 : Math.round(Math.max(280, Math.min(340, W * 0.46))), L = exportMode ? 48 : 32, R = 10, TOP = 12, B = exportMode ? 74 : 26;
+  const W = width, H = exportMode ? CHART_H : Math.round(Math.max(280, Math.min(340, W * 0.46))), L = exportMode ? 48 : 32, R = 10, TOP = 12, B = exportMode ? 74 : 26;
   const I = d[k], X_ = IDX[k];
   const S = useMemo(() => {
     const days = d.days.map(dayMs);
@@ -198,7 +198,7 @@ export function IndexView({ t, phone, d, k }) {
   const getSpec = () => ({
     name: `${X.name}_forecast_${d.run.slice(0, 10)}`, W: 1600, H: 1000, light: t.light, count: weeks.length, current: w, delay: () => 2200,
     title: `${X.long} (${X.name})`, label: (n) => `${weekLabel(weeks[n])}: ${indexWords(weeks[n], I.record).title}`, source, issued: issuedText(d.run.replace('Z', ':00Z')),
-    body: (ctx, n, b) => drawChart(ctx, b, <IndexChart d={d} k={k} t={t} week={n} exportMode />),
+    body: (ctx, n, b) => drawChart(ctx, b, <IndexChart d={d} k={k} t={t} week={n} width={chartWidth(b)} exportMode />),
   });
   const p = { margin: '4px 0 0', fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: t.ink3 };
   const answer = (

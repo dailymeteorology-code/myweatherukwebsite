@@ -13,7 +13,7 @@ import LrDownload from './LrDownload';
 import { useWidth } from './MapViews';
 import { WeekTiles, TrackRecord } from './WeeklyView';
 import { weekLabel } from './weekly';
-import { DAY, dayMs, fmtDay, issuedText, MON3, drawChart, diverging } from './lrCommon';
+import { DAY, dayMs, fmtDay, issuedText, MON3, drawChart, chartWidth, CHART_H, diverging } from './lrCommon';
 import { ready, wind, normalAt, vortexWords, fiveWords, nowWords } from './vortex';
 
 const FONT = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
@@ -50,7 +50,7 @@ export const gefsOf = (v) => (ready(v) ? v.outlook : v?.gefs || {});
    (or press on it, on a phone or tablet) to pick it out: that member's whole path in purple, the others faded, and a label
    with what it says that day, its lowest and highest, whether it reverses the winds, and the other lines on the same day. */
 export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode }) {
-  const W = width, H = exportMode ? 560 : Math.round(Math.max(290, Math.min(360, W * 0.5))), L = exportMode ? 44 : 30, R = 10, TOP = exportMode ? 24 : 20, B = exportMode ? 74 : 26;
+  const W = width, H = exportMode ? CHART_H : Math.round(Math.max(290, Math.min(360, W * 0.5))), L = exportMode ? 44 : 30, R = 10, TOP = exportMode ? 24 : 20, B = exportMode ? 74 : 26;
   const now = useMemo(() => Date.now(), [v]);
   const back = W < 480 ? 30 : 60, g = gefsOf(v), gfs = v?.gfs;
   const series = useMemo(() => {
@@ -297,7 +297,7 @@ export function VortexView({ t, phone, touch, v, onMap }) {
     return {
       name: `Polar_vortex_${(g.run || '').slice(0, 10)}`, W: 1600, H: 1000, light: t.light, count: k, current: k - 1, delay: (i) => (i === k - 1 ? 2500 : 250),
       title: 'The polar vortex: the westerly wind at 60°N, 10 hPa', label: readout, source, issued: issuedText(g.run ? g.run.replace('Z', ':00Z') : null),
-      body: (ctx, i, b) => drawChart(ctx, b, <VortexChart v={v} t={t} upto={dayMs(days[i]) + 3600e3} exportMode />),
+      body: (ctx, i, b) => drawChart(ctx, b, <VortexChart v={v} t={t} upto={dayMs(days[i]) + 3600e3} width={chartWidth(b)} exportMode />),
     };
   };
   const act = { border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 11px', borderRadius: t.flat ? 8 : 999,   // as the Download button beside it

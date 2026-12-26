@@ -268,6 +268,9 @@ export function drawKey(ctx, x, y, w, { colour, from, to, labels, title, light, 
 }
 
 /* a React chart (SVG) drawn into a box of an export, as large as fits */
+/** A chart of a picture is drawn this high, and as wide as its place in the picture needs to be filled (so its lettering comes out large). */
+export const CHART_H = 430;
+export const chartWidth = (box) => Math.round(Math.max(1000, Math.min(1400, (CHART_H * box.w) / box.h)));
 export async function drawChart(ctx, box, element) {
   const { renderToStaticMarkup } = await import('react-dom/server');
   const img = await svgImage(renderToStaticMarkup(element));

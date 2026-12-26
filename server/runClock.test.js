@@ -62,6 +62,22 @@ test('being made: from its start, and the one after it', () => {
   assert.equal(clockOf(st, 'europeh', T('26T18:40')).going, null);                            // came to nothing
 });
 
+test('a run made once more, which is on the site already, is not said to be coming', () => {
+  const st = base(T('26T18:04'));
+  addStart(st, 'hourly', T('26T18:00'), T('26T18:04'));
+  addRun(st, 'mainh', T('26T18:00'), T('26T18:05'), T('26T18:06')); addRun(st, 'europeh', T('26T18:00'), T('26T18:07'), T('26T18:08'));
+  addStart(st, 'hourly', T('26T18:00'), T('26T18:21'));                                       // Europe's again, from its newer full run; the UK's stays as it is
+  for (const m of ['mainh', 'europeh']) {
+    const c = clockOf(st, m, T('26T18:23'));
+    assert.equal(c.going, null, m);
+    assert.deepEqual([hm(c.last.run), hm(c.next.run)], ['26 18:00', '26 19:00'], m);
+  }
+  addRun(st, 'europeh', T('26T18:00'), T('26T18:24'), T('26T18:27'));
+  assert.deepEqual(hm(clockOf(st, 'europeh', T('26T18:28')).last.here), '26 18:27');
+  addStart(st, 'hourly', T('26T19:00'), T('26T19:03'));
+  assert.equal(hm(clockOf(st, 'mainh', T('26T19:04')).going.run), '26 19:00');
+});
+
 test('at the hours of the full run the hourly ones and Europe follow it', () => {
   const st = base(T('26T20:51'));
   addStart(st, 'main', T('26T15:00'), T('26T15:04')); addRun(st, 'main', T('26T15:00'), T('26T15:09'), T('26T15:11'));
