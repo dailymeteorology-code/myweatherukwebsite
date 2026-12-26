@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MODELDATA_TEST = '1';
-const { aheadOf, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, lutOf, mixChances, moveOn, nearSteps, nearUrls, readPlace, snowShare }
+const { aheadOf, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, lutOf, mixChances, moveOn, nearSteps, nearUrls, readPlace, settle, snowShare }
   = await import('./worldWeather.js');
 const H = 3600e3, near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 
@@ -94,6 +94,30 @@ test('the late steps: rain halved, wind turned the short way, the first step onl
   assert.equal(s[0].p_rain12, 75);
   assert.ok(s[0].td2 < s[0].t2);
   assert.ok(s[1].tmax_lo < s[1].tmax_step && s[1].tmax_hi > s[1].tmax_step);
+});
+
+test('the late days\' usual error: the highs up, the lows as they were, the ranges wider', () => {
+  /* two days of three-hourly steps: 4 degrees at six in the morning, 10 at three in the afternoon, in mid-January */
+  const day = 14 * 24 * H, T = (h) => 7 - 3 * Math.cos((2 * Math.PI * ((h % 24) - 3)) / 24);
+  const steps = Array.from({ length: 17 }, (_, i) => {
+    const h = i * 3, t2 = T(h), max = Math.max(T(h), T(h - 1.5), T(h - 3)), min = Math.min(T(h), T(h - 1.5), T(h - 3));
+    return { t: day + h * H, span: 3, t2, td2: 3, rh2: 70, tmax_step: max, tmin_step: min, tmax_lo: max - 2, tmax_hi: max + 3, tmin_lo: min - 2, tmin_hi: min + 1 };
+  });
+  const top = (s, k) => Math.max(...s.map((x) => x[k])), low = (s, k) => Math.min(...s.map((x) => x[k]));
+  const s = settle(steps);
+  near(top(s, 'tmax_step') - top(steps, 'tmax_step'), 1.1, 0.02);                             // in the middle of winter; 1.9 in summer
+  near(low(s, 'tmin_step'), low(steps, 'tmin_step'), 0.02);
+  for (let i = 1; i < s.length; i++) assert.ok(Math.abs((s[i].t2 - s[i - 1].t2) - (steps[i].t2 - steps[i - 1].t2)) < 0.6, 'no step in the curve');
+  const k = s.findIndex((x) => x.tmax_step === top(s, 'tmax_step'));
+  near(s[k].tmax_step - s[k].tmax_lo, 3, 0.02); near(s[k].tmax_hi - s[k].tmax_step, 4.5, 0.02);
+  near(s[2].tmin_step - s[2].tmin_lo, 3.4, 0.02);
+  assert.ok(s[k].rh2 < 100 && s[k].t2 > s[k].td2);
+  const july = settle(steps.map((x) => ({ ...x, t: x.t + 181 * 24 * H })));
+  near(top(july, 'tmax_step') - top(steps, 'tmax_step'), 1.9, 0.02);
+  const abroad = settle(steps, false);                                                        // not measured there: the ranges alone
+  assert.equal(top(abroad, 'tmax_step'), Math.round(top(steps, 'tmax_step') * 100) / 100);
+  near(abroad[k].tmax_hi - abroad[k].tmax_step, 4.5, 0.02);
+  assert.deepEqual(settle([{ t: 0, span: 3, t2: 5 }]), [{ t: 0, span: 3, t2: 5 }]);
 });
 
 test('the outlook is carried on after its last step, and no further back', () => {

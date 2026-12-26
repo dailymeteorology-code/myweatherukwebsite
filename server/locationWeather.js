@@ -31,6 +31,7 @@ import { accountOf } from './accountGate.js';
 import { apiNeedsAccount } from '../src/lib/accountAccess.js';
 import { frostPoint, groundAt } from './tcmFrost.js';
 import { abroadAt, carryOn, cubes3, lateAt, mixChances, startWorld } from './worldWeather.js';
+import { layMwuk, snowFits } from './mwukPlace.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
 import { mountOutside } from './location/outside.js';
@@ -242,7 +243,8 @@ function forecastAt(lat, lon) {
    worked out, so a place is one small read from each cube, and none of it holds up the site.
      ukv        the hours (as above, plus the snow conditions index)
      mix        the days: the MWUK Mix of the UKV and DWD ICON-EU (mdata/mix.py)
-     mo_global  the days beyond the Mix: the Met Office Global, from T+90 */
+     mo_global  the days beyond the Mix: the Met Office Global, from T+90
+     consensus  MWUK, laid over the hours and the days alike for all it gives (mwukPlace.js, 26 Dec 2026) */
 const POINT2 = path.join(MODELDATA_DIR, 'point2');
 const readJsonAsync = async (f) => { try { return JSON.parse(await fs.promises.readFile(f, 'utf8')); } catch { return null; } };
 /* the Lambert azimuthal equal-area grid of a cube (the UKV's, or the global models' wide one) */
@@ -326,10 +328,10 @@ const fastName = (c) => `${c.model}-${c.tag}-${String(c.man.built).replace(/[^0-
 const sizeOfCube = (c) => c.man.nr * c.man.nc * c.width;
 /* the cubes hoursAt and outlookAt read from, the most wanted first */
 async function cubesRead() {
-  const [u, x, g] = await Promise.all([cubes2('ukv'), cubes2('mix'), cubes2('mo_global')]);
+  const [u, x, g, w] = await Promise.all([cubes2('ukv'), cubes2('mix'), cubes2('mo_global'), cubes2('consensus')]);
   const out = [];
   const add = (c) => { if (c && !out.includes(c)) out.push(c); };
-  add(u[0]); add(x[0]); add(g[0]);
+  add(u[0]); add(w[0]); add(x[0]); add(g[0]);
   add(u.find((c) => c !== u[0] && c.runMs < u[0].runMs)); add(u.find((c) => c.top >= 120));
   add(x.find((c) => c.top >= 100));
   return out;
@@ -446,8 +448,14 @@ async function layered(layers, lat, lon) {
     p_rain: pr || rows.map(() => null), p_thunder: pt || rows.map(() => null), runs, units,
   };
 }
-/** The hours (UKV, as forecastAt above, from the v2 cubes): null when there are none yet. */
-async function hoursAt(lat, lon) {
+/** MWUK's own at a place, from the newest of its cubes (as layered gives a forecast), or null. */
+async function mwukAt(lat, lon) {
+  const [c] = await cubes2('consensus');
+  const out = c && await layered([{ c, keep: () => true }], lat, lon);
+  return out?.times.length ? out : null;
+}
+/** The hours (UKV, as forecastAt above, from the v2 cubes; `mw`: MWUK's, laid over them): null when there are none yet. */
+async function hoursAt(lat, lon, mw) {
   const list = await cubes2('ukv');
   if (!list.length) return null;
   const primary = list[0];
@@ -464,12 +472,12 @@ async function hoursAt(lat, lon) {
   }
   const out = await layered(layers, lat, lon);
   if (!out.times.length) return null;
-  return { ...out, cell: { row: at.row, col: at.col, offset_km: at.km } };
+  return { ...snowFits(layMwuk(out, mw)), cell: { row: at.row, col: at.col, offset_km: at.km } };
 }
-/** The days: the freshest MWUK Mix, the newest long one (T+114) round and beyond it, then the Met Office
-    Global, then ECMWF's ensembles to the tenth day and past it (`days`: worldWeather.js, 25 Dec 2026). With no Mix
-    yet, the UKV stands in for it (runs[].model says which). */
-async function outlookAt(lat, lon, days) {
+/** The days: the freshest MWUK Mix, the newest long one (T+114) round and beyond it, then the Met Office Global, MWUK's own
+    (`mw`) laid over them all, then ECMWF's ensembles to the tenth day and past it (`days`: worldWeather.js, 25 Dec 2026).
+    With no Mix yet, the UKV stands in for it (runs[].model says which). */
+async function outlookAt(lat, lon, days, mw) {
   let mix = await cubes2('mix');
   if (!mix.length) mix = await cubes2('ukv');
   const mog = await cubes2('mo_global');
@@ -482,21 +490,22 @@ async function outlookAt(lat, lon, days) {
   if (!layers.length) return null;
   const out = await layered(layers, lat, lon);
   if (!out.times.length) return null;
-  return mixChances(carryOn(out, days), days?.chances, lon);
+  return mixChances(carryOn(snowFits(layMwuk(out, mw)), days), days?.chances, lon);
 }
 /* Each cell's hours and days, kept until a cube is rebuilt: a place opened again (or a neighbour in
    the same 2 km cell) is answered without touching the drive. */
 const pointCache = new Map();
 async function pointAt(lat, lon) {
-  const [u, x, g, l] = await Promise.all([cubes2('ukv'), cubes2('mix'), cubes2('mo_global'), cubes3('late')]);
+  const [u, x, g, w, l] = await Promise.all([cubes2('ukv'), cubes2('mix'), cubes2('mo_global'), cubes2('consensus'), cubes3('late')]);
   if (!u.length) return null;
   const at = cellIn(u[0].man.grid, lon, lat);
-  const key = `${at.row},${at.col}|${[...u, ...x, ...g, ...l.slice(0, 1)].map((c) => c.key).join(',')}`;
+  const key = `${at.row},${at.col}|${[...u, ...x, ...g, ...w.slice(0, 1), ...l.slice(0, 1)].map((c) => c.key).join(',')}`;
   let hit = pointCache.get(key);
   if (!hit) {
     hit = (async () => {
-      const days = await groundAt(lat, lon).catch(() => null).then((m) => lateAt(lat, lon, m)).catch(() => null);
-      const [hours, ol] = await Promise.all([hoursAt(lat, lon), outlookAt(lat, lon, days).catch(() => null)]);
+      const days = await groundAt(lat, lon).catch(() => null).then((m) => lateAt(lat, lon, m, { warm: true })).catch(() => null);
+      const mw = await mwukAt(lat, lon).catch(() => null);
+      const [hours, ol] = await Promise.all([hoursAt(lat, lon, mw), outlookAt(lat, lon, days, mw).catch(() => null)]);
       return { fc: hours && !hours.error ? mixChances(hours, days?.chances, lon) : hours, ol };
     })();
     pointCache.set(key, hit);

@@ -349,7 +349,7 @@ function giveOnward(list) {
     if (!n || !n.cond || !h.cond || beginsAt(n) > h.t) return;      // the last hour keeps its own
     h.onward = {
       span: n.span, precip: n.precip, precipRate: n.precipRate, snow: n.snow, snowRate: n.snowRate, hailRate: n.hailRate,
-      pRain: n.pRain, snowCond: n.snowCond, kind: n.kind, to: n.t,
+      pRain: n.pRain, snowCond: n.snowCond, kind: n.kind, likely: n.likely, to: n.t,
       cond: isWet(n.cond) ? n.cond : isWet(h.cond) ? classify({ ...h, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 }) : h.cond,
     };
   });
@@ -494,7 +494,7 @@ function shaped(resp, nowMs) {
       cloudBase: at('cloud_base', i), vis: at('vis', i), fog: at('fog', i), cape: at('cape_mu', i), lightning: at('lightning', i),
       frz: at('frz', i), snowLying: at('snow_swe', i), sw: at('sw_down', i),
       uvi: uvIndex(at('uv_down', i), fc.runs?.[fc.src[i]]?.model),
-      pRain: fc.p_rain[i], pThunder: fc.p_thunder[i], nova: novaAt.get(t) ?? null, snowCond: at('snow_cond', i),
+      pRain: fc.p_rain[i], pThunder: fc.p_thunder[i], nova: novaAt.get(t) ?? null, snowCond: at('snow_cond', i), mwuk: mwukHas(fc, t),
     };
     h.full = h.tcc != null && h.wind != null;
     h.feels = feelsLike(h.t2, h.td, h.wind);
@@ -507,12 +507,15 @@ function shaped(resp, nowMs) {
   });
   /* a temperature-only hour borrows the look of the nearest full hour */
   const full = hours.filter((h) => h.full);
-  for (const h of hours) {
-    if (h.full) continue;
-    let best = null;
-    for (const f of full) if (!best || Math.abs(f.t - h.t) < Math.abs(best.t - h.t)) best = f;
-    if (best) { h.cond = best.cond; h.windy = best.windy; }
-  }
+  const borrow = () => {
+    for (const h of hours) {
+      if (h.full) continue;
+      let best = null;
+      for (const f of full) if (!best || Math.abs(f.t - h.t) < Math.abs(best.t - h.t)) best = f;
+      if (best) { h.cond = best.cond; h.windy = best.windy; }
+    }
+  };
+  borrow();
   /* ...and its feels-like from the wind and dew point drawn between the full hours either side (past
      T+54 the UKV gives them every three hours, the temperature every hour): worked out as if calm, the
      feels-like line saw-toothed (-1.9 between hours of -3.9) */
@@ -570,6 +573,10 @@ function shaped(resp, nowMs) {
   const novaModel = nova ? { ...nova, hours: novaHours } : null;
   let outlook = null;
   try { outlook = outlookOf(resp, { hours, nova: novaModel, frost: resp.frost || null, observed }, nowMs); } catch { outlook = null; }
+  /* the hours a day is wet in by its chance alone (showLikeliest), in the hours' own list too */
+  const likely = new Map((outlook?.steps || []).filter((s) => s.likely).map((s) => [s.t, s]));
+  for (const h of full) if (likely.has(h.t) && !isWet(h.cond)) Object.assign(h, { cond: likely.get(h.t).cond, kind: likely.get(h.t).kind, likely: true });
+  if (likely.size) borrow();
   /* The hours past the UKV's end (T+120): the outlook's own steps, three- and six-hourly from the Met
      Office Global, so the hourly strip and the detailed forecast reach the last day too (the user:
      "add Saturday"). Marked `ext`, with the model they came from. */
@@ -795,13 +802,16 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
 }
 
 /* ── the days: a Day (06:00-18:00) and a Night (18:00-06:00) for each ──────────────────────────────
-   From the outlook (server/locationWeather.js outlookAt): the MWUK Mix of the UKV and ICON-EU for
-   the first five days, then the Met Office Global as far as it reaches. The temperatures (the day's high and
+   From the outlook (server/locationWeather.js outlookAt): MWUK for a week (since 26 Dec 2026, laid over the MWUK Mix of the
+   UKV and ICON-EU and the Met Office Global, which give what it has not: server/mwukPlace.js), as the hours are, so that a
+   day and its hours tell one story; then ECMWF's ensembles. The temperatures (the day's high and
    low, the Day's high and the Night's low) are those of the hours the page draws: rangeFinder, above. Each part has its
    weather, its high or low, rain and its chance, what falls, wind and gusts, the snow from MWUK FROST, the
    thunderstorm risk from TCM NOVA, and (by day) the UV from the UKV. */
 const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
-const SOURCE_NAMES = { mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV', ECMWF: 'ECMWF, 50 forecasts' };
+const SOURCE_NAMES = { consensus: 'MWUK', mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV', ECMWF: 'ECMWF, 50 forecasts' };
+/* a moment MWUK's numbers are given for: its own steps, and the day past them in which its level fades out */
+const mwukHas = (fc, t) => !!fc.mwuk && t >= fc.mwuk.from && t <= fc.mwuk.to + 864e5;
 export const sourceName = (m) => SOURCE_NAMES[m] || m;
 
 /* THE DAYS PAST THE MET OFFICE GLOBAL'S END (25 Dec 2026, the user: "extend the location weather forecast to 10 days"): fifty
@@ -851,7 +861,8 @@ function frostOver(fr, from, to) {
 function partOfDay(kind, from, to, ctx, start = from) {
   const { steps, base, nowMs } = ctx;
   const inst = steps.filter((s) => s.t >= from && s.t <= to);
-  const amt = steps.filter((s) => s.t > from && s.t <= to + 1);
+  /* what falls: from the hour we are in, not the one just gone (at 14:58 "Drizzle, 80 %" stood over a dry evening for the hour to 14:00) */
+  const amt = steps.filter((s) => s.t > Math.max(from, nowMs) && s.t <= to + 1);
   if (!amt.length && !inst.length) return null;
   const first = steps[0].t - (steps[0].span || 1) * 36e5, last = steps[steps.length - 1].t;
   const cover = (Math.min(to, last) - Math.max(from, first)) / (to - from);
@@ -910,9 +921,20 @@ function partOfDay(kind, from, to, ctx, start = from) {
 }
 /** The weather between two moments, as a part of a day has it ({ cond, hi, lo, pRain, gust… }); null where the forecast does not reach. */
 export const weatherBetween = (model, from, to, nowMs = Date.now()) => (model.outlook?.steps?.length ? partOfDay('night', from, to, { steps: model.outlook.steps, base: model, nowMs }) : null);
+/* A half-day can be wet by its chance alone, with no rain in any of its hours, mostly past two days ahead: "Showers, 73 %"
+   stood over hours all dry, on 29 half-days of 132 (26 Dec 2026). No one of them is likelier wet than dry, the twelve together
+   are. The likeliest of them then show what the half-day says, so that a day and its hours tell one story; what falls stays as it is. */
+const FALLS = { snow: 'snow', snowShowers: 'snow', heavySnow: 'snow', sleet: 'sleet', mix: 'mix' };
+function showLikeliest(steps, p) {
+  if (!p || !isWet(p.cond)) return;
+  const inside = steps.filter((s) => s.t > p.from && s.t <= p.to + 1 && s.full);
+  if (!inside.length || inside.some((s) => s.ens || isWet(s.cond))) return;
+  const top = Math.max(...inside.map((s) => s.pRain ?? 0));
+  for (const s of inside) if (top > 0 && (s.pRain ?? 0) >= 0.9 * top) Object.assign(s, { cond: p.cond, kind: FALLS[p.cond] || 'rain', likely: true });
+}
 const DAYS = 10;
-/** Where eight in ten of the forecasts put a day's high and its low ({ hi: [from, to], lo: [from, to], of }), for a day that is
-    mostly past the Global's end; else null. */
+/** Where a day's high and its low most likely fall ({ hi: [from, to], lo: [from, to], of: how many forecasts it is made from }), for a
+    day that is mostly past the Global's end; else null. As wide as what came needed on eight days in ten (server/worldWeather.js settle). */
 function likelyRange(steps, from, to) {
   const list = steps.filter((s) => s.ens && s.t - (s.span * 36e5) / 2 >= from && s.t - (s.span * 36e5) / 2 < to);
   if (list.reduce((s, x) => s + x.span, 0) < 15) return null;
@@ -928,7 +950,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
   const steps = ol.times.map((t, i) => {
     const run = ol.runs[ol.src[i]] || {};
     const s = {
-      t, span: ol.span[i] || 1, model: run.model, t2: at('t2', i), tmax: at('tmax_step', i), tmin: at('tmin_step', i),
+      t, span: ol.span[i] || 1, model: run.model !== 'ECMWF' && mwukHas(ol, t) ? 'consensus' : run.model, t2: at('t2', i), tmax: at('tmax_step', i), tmin: at('tmin_step', i),
       td: at('td2', i), rh: at('rh2', i), ground: at('tskin', i), wind: at('wind10', i), gust: at('gust10', i), wdir: at('wdir10', i),
       mslp: at('mslp', i), precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i), vis: at('vis', i),
@@ -963,6 +985,8 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
     const dayPart = isToday && nowMs >= d18 ? null : partOfDay('day', isToday ? Math.max(d6, nowMs - 36e5) : d6, d18, ctx, d6);
     const nightPart = partOfDay('night', isToday ? Math.max(d18, nowMs - 36e5) : d18, n6, ctx, d18);
     if (!dayPart && !nightPart) continue;
+    showLikeliest(steps, dayPart);
+    showLikeliest(steps, nightPart);
     const fd = base.frost?.days?.find((x) => x.date === day) || null;
     const allNova = (base.nova?.hours || []).filter((x) => x.t >= d6 && x.t < n6 && x.t >= nowMs - 36e5);
     const thunder = thunderOver(allNova, base.nova?.day);

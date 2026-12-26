@@ -753,7 +753,8 @@ async function builtCubesAsync() {
 
 /* ── version 2 (15 Nov 2026, mdata/point.py cube2) ─────────────────────────────────────────────
    The Location page's hours from the UKV, its days from the MWUK Mix (the UKV and DWD ICON-EU), and the
-   days beyond the Mix from the Met Office Global: each a cube a place is read from in one go. The
+   days beyond the Mix from the Met Office Global: each a cube a place is read from in one go. MWUK's (26 Dec
+   2026) is laid over all of them; its layers are the ones the warming makes for every run, never asked for here. The
    frames each needs are queued in the 'point' lane, then its cube is built, one at a time. The Mix's
    step amounts are made by point.py from the UKV's and ICON's own (ICON's come with the Mix's rates),
    and the Global's few fields and steps (from T+90) are read by point.py itself. */
@@ -763,7 +764,10 @@ const POINT2_VARS = {
   mix: ['t2', 'td2', 'rh2', 'tskin', 'wind10', 'gust10', 'wdir10', 'mslp', 'precip_rate', 'snow_rate', 'tcc', 'lcc',
     'mcc', 'hcc', 'vis', 'sw_down', 'snow_cond'],
   mo_global: [],
+  consensus: ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate'],
 };
+const MWUK_ALSO = ['ptype', 'precip_total'];                             // what its amounts are made from as well (point.py _mwuk_rain)
+const MWUK_TO = 168;                                                     // and SPECS.consensus.to_lead
 const MOG_FROM = 90;                                                     // mdata/point.py SPECS.mo_global.from_lead
 async function built2(model) {
   try {
@@ -781,6 +785,7 @@ function targets2(cat, model, built) {
   const m = cat?.models?.find((x) => x.id === model);
   if (!m?.runs?.length) return [];
   const top = (r) => Math.max(...r.steps);
+  if (model === 'consensus') return m.runs.filter((r) => top(r) >= 120 && !r.kept).slice(0, 2);      // the newest made whole: the one before it meanwhile
   const need = model === 'mix' ? 114 : model === 'mo_global' ? 168 : 120;
   const long = m.runs.find((r) => top(r) >= need && (model !== 'mo_global' || r.complete));
   if (model === 'mo_global') return long ? [long] : [];
@@ -838,21 +843,27 @@ export async function radarAhead(from) {
 let pointBusy = false;
 async function refreshPoint(cat) {
   await keepAhead(cat);
-  for (const model of ['ukv', 'mix', 'mo_global']) {
+  for (const model of ['ukv', 'consensus', 'mix', 'mo_global']) {
     const built = await built2(model);
     for (const r of targets2(cat, model, built)) {
       const tag = runTag(r.run);
       const have = built.find((x) => x.tag === tag)?.man;
-      const want = model === 'mo_global' ? r.steps.filter((h) => h >= MOG_FROM).length : r.steps.length;
+      if (model === 'consensus' && built.some((x) => x.tag > tag)) break;     // a newer one is there already
+      const want = r.steps.filter((h) => (model === 'mo_global' ? h >= MOG_FROM : model !== 'consensus' || h <= MWUK_TO)).length;
       /* built, the run has not grown since, and every field is in it (a cube made by hand before its
          frames were all made had no rain amounts, so no chances: 30 Nov 2026) */
-      const way = cat?.models?.find((x) => x.id === model)?.made?.precip_rate;                // (nor has the way its rain is made changed)
-      if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v]) && (way == null || have.made === way)) continue;
+      const made = cat?.models?.find((x) => x.id === model)?.made;                            // (nor has the way its rain is made changed)
+      const way = model === 'consensus' ? made && 1000 * (made.precip_rate || 0) + (made.precip_total || 0) : made?.precip_rate;
+      if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v]) && (way == null || have.made === way)) {
+        if (model === 'consensus') break;
+        continue;
+      }
       /* the Mix's step amounts are made from its UKV run's own (the same run, the same tag): those too */
-      const need = [...POINT2_VARS[model].map((v) => [model, v]), ...(model === 'mix' ? [['ukv', 'precip_step'], ['ukv', 'snow_step']] : [])];
+      const need = [...POINT2_VARS[model].map((v) => [model, v]), ...(model === 'mix' ? [['ukv', 'precip_step'], ['ukv', 'snow_step']] : []),
+        ...(model === 'consensus' ? MWUK_ALSO.map((v) => [model, v]) : [])];
       const sts = await Promise.all(need.map(([m, v]) => readJsonAsync(path.join(frameDir(m, tag, v), 'status.json'))));
       const ready = sts.every((st, i) => st?.state === 'complete' && !grown(need[i][0], tag, st));
-      if (!ready) { need.forEach(([m, v], i) => ensureJob(m, tag, v, 'point', null, sts[i])); continue; }
+      if (!ready) { if (model !== 'consensus') need.forEach(([m, v], i) => ensureJob(m, tag, v, 'point', null, sts[i])); continue; }
       if (pointBusy) return;
       pointBusy = true;
       python(['mdata.point', 'cube2', model, runIso(tag)], (code, err) => {

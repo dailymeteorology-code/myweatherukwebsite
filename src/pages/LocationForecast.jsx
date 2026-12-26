@@ -141,8 +141,8 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
     for (const h of hs) if (open.has(h.t)) for (const q of quarters.get(h.t) || []) qs.push({ q, t: q.t, o: 1, of: h.t });
     /* a sunrise or sunset in an hour that is open belongs with its quarters */
     for (const sn of suns) { const h = hs.find((x) => open.has(x.t) && sn.t >= x.t && sn.t < x.t + 36e5); if (h) sn.of = h.t; }
-    /* where the hours go on past the UKV's end (to the last day of the outlook): a slim column naming
-       the model they come from, three- and six-hourly from there, and another where that gives over to the next */
+    /* where the hours go on past the UKV's end (to the last day of the outlook): a slim column that says they are three- and
+       six-hourly from there, with the model's name where that is another one (MWUK's go on), and another where ECMWF takes over */
     const mark = hs.filter((h, i) => h.ext && h.src !== hs[i - 1]?.src).map((h) => ({ srcMark: h.src, t: h.t - 1, o: -1 }));
     /* in time; an hour before its own quarters, a sunrise among the quarters it falls in (sunrise and sunset only
        with the weather: the other views are about one measure) */
@@ -248,7 +248,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
               <div key={`m${it.t}`} className="lw-hour lw-h-mark" title={it.srcMark === 'ECMWF' ? `From here: ${sourceName(it.srcMark)}, every three hours` : `From here: ${sourceName(it.srcMark)}, every three or six hours`}>
                 <span className="lw-h-day" />
                 <span className="lw-h-time">then</span>
-                <span className="lw-src-tag">{it.srcMark === 'ECMWF' ? 'ECMWF' : sourceName(it.srcMark).replace('Met Office ', 'MO ')}</span>
+                {it.srcMark !== 'consensus' && <span className="lw-src-tag">{it.srcMark === 'ECMWF' ? 'ECMWF' : sourceName(it.srcMark).replace('Met Office ', 'MO ')}</span>}
                 <span className="lw-src-sub">{it.srcMark === 'ECMWF' ? '50 forecasts' : '3–6 hourly'}</span>
               </div>
             );
@@ -585,7 +585,7 @@ function OutlookDayDetail({ d, T, warnings, onWarning }) {
       </div>
       {d.likely && (
         <p className="lw-day-text">
-          {`Less certain this far ahead: most of the ${d.likely.of} forecasts have a high of ${Math.round(T(d.likely.hi[0]))}° to ${Math.round(T(d.likely.hi[1]))}° and a low of ${Math.round(T(d.likely.lo[0]))}° to ${Math.round(T(d.likely.lo[1]))}°.`}
+          {`Less certain this far ahead: the high will most likely be between ${Math.round(T(d.likely.hi[0]))}° and ${Math.round(T(d.likely.hi[1]))}°, the low between ${Math.round(T(d.likely.lo[0]))}° and ${Math.round(T(d.likely.lo[1]))}°.`}
         </p>
       )}
       <div className="lw-day-facts">
@@ -646,7 +646,7 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
   const ol = model.outlook;
   const ds = ol.days;
   const his = ds.map((d) => d.hi).filter((v) => v != null), los = ds.map((d) => d.lo).filter((v) => v != null);
-  /* the days past the Met Office Global's end: most of the ensembles' forecasts lie in the pale bar (d.likely) */
+  /* the days past the Met Office Global's end: the pale bar is where the high and the low most likely fall (d.likely) */
   const wide = ds.flatMap((d) => (d.likely ? [d.likely.lo[0], d.likely.hi[1]] : []));
   const gLo = Math.min(...los, ...his, ...wide), gHi = Math.max(...his, ...los, ...wide);
   const span = Math.max(1, gHi - gLo);
@@ -668,7 +668,7 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
         return (
           <React.Fragment key={d.day}>
           {d.day === firstLikely && (
-            <p className="lw-day-from">{`Less certain from here: the middle of ${d.likely.of} forecasts. Most of them lie within the pale bar.`}</p>
+            <p className="lw-day-from">{`Less certain from here: the middle of ${d.likely.of} forecasts. The high and the low most likely fall within the pale bar.`}</p>
           )}
           <div className={`lw-dayrow${on ? ' is-on' : ''}`}>
             <button type="button" className="lw-day lw-day2" onClick={() => pick(d.day)} aria-haspopup="dialog" aria-label={`${d.label} ${d.date}: the day hour by hour`}>
@@ -695,7 +695,7 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
               <span className="lw-day-temps">
                 <span className="lw-day-lo">{lo == null ? '' : `${Math.round(T(lo))}°`}</span>
                 <span className="lw-range">
-                  {d.likely && <i className="is-likely" title={`Most forecasts: ${Math.round(T(d.likely.lo[0]))}° to ${Math.round(T(d.likely.hi[1]))}°`} style={{
+                  {d.likely && <i className="is-likely" title={`Most likely between ${Math.round(T(d.likely.lo[0]))}° and ${Math.round(T(d.likely.hi[1]))}°`} style={{
                     left: `${((d.likely.lo[0] - gLo) / span) * 100}%`, width: `${((d.likely.hi[1] - d.likely.lo[0]) / span) * 100}%`,
                     background: `linear-gradient(90deg, ${tempColour(d.likely.lo[0])}, ${tempColour(d.likely.hi[1])})` }} />}
                   <i style={{ left: `${left}%`, width: `${width}%`, background: `linear-gradient(90deg, ${tempColour(lo ?? gLo)}, ${tempColour(hi ?? gHi)})` }} />

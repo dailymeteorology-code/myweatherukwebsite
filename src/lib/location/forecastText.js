@@ -61,8 +61,19 @@ function wetWords(hs, isDay) {
 const FORCE = ['calm', 'light', 'light', 'light', 'moderate', 'fresh', 'strong', 'very strong', 'gale-force', 'severe gale-force', 'storm-force', 'storm-force', 'hurricane-force'];
 const forceOf = (mph) => { const lim = [1, 3, 7, 12, 18, 24, 31, 38, 46, 54, 63, 72]; const f = lim.findIndex((x) => (mph ?? 0) < x); return f < 0 ? 12 : f; };
 
+/* The day's own high can come outside its daylight hours, as milder air arrives in the evening or leaves before dawn. The
+   days' list has it (midnight to midnight), so the words name it too (26 Dec 2026: "Highs of 9" beside a day of 12) */
+function warmerOutside(model, day, part, U) {
+  if (part?.hi == null) return null;
+  const hs = model.full.filter((h) => h.t2 != null && h.t > Date.now() && (h.t > part.to || h.t < part.from) && ukDay(h.t) === day);
+  const top = hs.length ? maxBy(hs, (h) => h.t2) : null;
+  if (!top || Math.round(top.t2) - Math.round(part.hi) < 2) return null;
+  const what = `${Math.round(U.temp(top.t2))}${U.tempUnit}`;
+  return top.t > part.to ? `Warmer in the evening, ${what} by ${clock(top.t)}.` : `Warmest before dawn, ${what} at ${clock(top.t)}.`;
+}
+
 /* one part of the day (from..to, ms): two or three sentences */
-function partWords(model, part, from, to, U) {
+function partWords(model, part, from, to, U, day = null) {
   /* the part's hours; one that starts now begins with now itself (the radar and the analysis), so the
      words agree with the hero and the hourly summary */
   const nowMs = Date.now();
@@ -108,6 +119,8 @@ function partWords(model, part, from, to, U) {
     const warm = hs.length ? maxBy(hs, (h) => h.t2) : null;
     const feels = warm?.feels;
     out.push(`Highs of ${deg(hi)}${feels != null && warm.t2 - feels >= 4 ? `, feeling more like ${deg(feels)} in the wind` : ''}.`);
+    const more = day ? warmerOutside(model, day, part, U) : null;
+    if (more) out.push(more);
   } else if (!daily && lo != null && Number.isFinite(lo)) {
     const frost = lo <= -3 ? 'A hard frost' : lo <= 0 ? 'A frost' : hs.some((h) => (h.ground ?? 9) <= 0) ? 'A ground frost' : null;
     /* a night too warm to sleep well: a low of 20 C or more (16 C: a warm, uncomfortable night) */
@@ -150,7 +163,7 @@ export function writtenForecast(model, U) {
   const sunset = today ? sunTimes(today.day, model.lat, model.lon).set : null;
   if (today?.dayPart && today.dayPart.to > nowMs + 30 * 60e3 && !(sunset && nowMs >= sunset)) {
     const p = today.dayPart;
-    const text = partWords(model, p, Math.max(nowMs, p.from), p.to, U);
+    const text = partWords(model, p, Math.max(nowMs, p.from), p.to, U, today.day);
     if (text) parts.push({ key: 'today', label: 'Today', text });
   }
   if (today?.nightPart) {
@@ -160,7 +173,7 @@ export function writtenForecast(model, U) {
   }
   if (tomorrow?.dayPart) {
     const p = tomorrow.dayPart;
-    const text = partWords(model, p, p.from, p.to, U);
+    const text = partWords(model, p, p.from, p.to, U, tomorrow.day);
     if (text) parts.push({ key: 'tomorrow', label: 'Tomorrow', text });
   }
   return parts;

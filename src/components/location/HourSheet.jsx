@@ -144,7 +144,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
               <i className="lw-sh-kind" style={{ background: `linear-gradient(180deg, ${kind.top}, ${kind.bottom})` }} />
             </Row>
           ) : (
-            <Row icon={Umbrella} label="Rain" value="Dry" sub={x.pRain != null ? `chance ${x.pRain}%` : null} />
+            <Row icon={Umbrella} label={x.likely ? kind.name : 'Rain'} value={x.likely ? 'Possible' : 'Dry'} sub={x.pRain != null ? `chance ${x.pRain}%` : null} />
           )}
           {sc && <Row icon={Snowflake} label="Snow chance" value={sc.word}><i className="lw-sh-kind" style={{ background: sc.colour }} /></Row>}
           {ts && <Row icon={Zap} label="Thunderstorms" value={inPct(x.nova.p / 100)} sub={`${ts.word} risk · TCM NOVA`} />}
@@ -170,7 +170,8 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
             sub={x.sun > 0 ? null : `${Math.round(moon.lit * 100)}% lit`} />
         </div>
         <p className="lw-sh-src">
-          {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : model.world ? 'Met Office Global 10 km.' : isNow ? 'Now: the UKV analysed with station reports and the radar.' : 'Met Office UKV 2 km.'}
+          {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : model.world ? 'Met Office Global 10 km.' : isNow ? 'Now: the UKV analysed with station reports and the radar.'
+            : h.mwuk ? 'MWUK, our own forecast from nine models, with the finer details from the Met Office UKV.' : 'Met Office UKV 2 km.'}
           {x.span > 1 && !isNow ? (h.onward ? ` Amounts are for the ${x.span} hours from ${hhmm(h.t)}.` : ` Amounts are for the ${x.span} hours to ${hhmm(h.t)}.`) : ''}
         </p>
       </div>

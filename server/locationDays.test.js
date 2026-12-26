@@ -131,6 +131,37 @@ test('a bank holiday moved from a weekend does not take the name of the day itse
   assert.equal(eventsAhead(m, null, now)[1].name, 'Boxing Day');       // and without the government's list
 });
 
+test('the rain of the hour just gone is not told as still to come today', () => {
+  const day0 = utc('2026-12-26T00:00'), rain = (t) => (t === utc('2026-12-26T14:00') ? 0.8 : 0), fc = forecast(day0, 60, () => 8, rain);
+  const at = (now) => shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), utc(now)).outlook.days[0].dayPart;
+  assert.deepEqual([at('2026-12-26T13:20').cond, at('2026-12-26T13:20').pRain], ['lightRain', 80]);     // it is falling: the hour to 14:00
+  const gone = at('2026-12-26T14:58');
+  assert.deepEqual([gone.cond, gone.pRain, gone.rain], ['cloudy', 5, 0]);
+});
+
+test('a half-day wet by its chance alone: its likeliest hours show it, and one with rain in it stays as it is', () => {
+  /* Edinburgh, the night of 29 December 2026: 73 % over the twelve hours, no rain in any of them */
+  const t0 = utc('2026-12-26T00:00'), hour = Array.from({ length: 49 }, (_, i) => t0 + i * H), three = Array.from({ length: 24 }, (_, i) => t0 + 48 * H + (i + 1) * 3 * H);
+  const times = [...hour, ...three], night = { '29T21': 55, '30T00': 56, '30T03': 50, '30T06': 51 }, name = (t) => new Date(t).toISOString().slice(8, 13);
+  const rainAt = (t) => (name(t) === '30T12' ? 1.2 : 0), of = (f) => times.map(f);
+  const fc = {
+    times, src: of(() => 0), span: of((_, i) => (i === 0 ? 0 : i < 49 ? 1 : 3)), p_rain: of((t) => night[name(t)] ?? 20), p_thunder: of(() => 0), runs: [{ model: 'mix', run: new Date(t0).toISOString() }], cell: {},
+    v: { t2: of(() => 7), td2: of(() => 5), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1005), tcc: of(() => 75), vis: of(() => 20),
+      precip_rate: of((t) => rainAt(t) / 3), precip_step: of(rainAt), snow_rate: of(() => 0), snow_step: of(() => 0), p_rain12: of((t, i) => (i < 49 ? null : name(t) in night ? 73 : 62)) },
+  };
+  const m = shape(answer({ forecast: fc, outlook: fc }), t0 + 6 * H), tue = m.outlook.days.find((d) => d.day === '2026-12-29'), wed = m.outlook.days.find((d) => d.day === '2026-12-30');
+  const at = (list, k) => list.find((h) => name(h.t) === k);
+  assert.equal(tue.nightPart.cond, 'showers');
+  for (const list of [m.outlook.steps, m.full]) {
+    assert.deepEqual(Object.keys(night).map((k) => at(list, k).cond), ['showers', 'showers', 'mostlyCloudy', 'showers']);     // nine tenths of the likeliest or more
+    assert.deepEqual(['30T09', '30T12', '30T15'].map((k) => at(list, k).cond), ['mostlyCloudy', 'showers', 'mostlyCloudy']);   // rain in the day itself: only where it is
+    assert.equal(at(list, '30T00').precip, 0);                        // what falls is not made up
+    assert.equal(at(list, '30T00').likely, true); assert.equal(at(list, '30T12').likely, undefined);
+  }
+  assert.equal(wed.dayPart.cond, 'showers');
+  assert.equal(onward(at(m.full, '29T21')).likely, true);               // the hour shown at 21:00 is the one that begins there
+});
+
 test('the far days: the weather goes with the temperature shown beside it', () => {
   const s = (more) => ({ t: 0, span: 3, t2: 6, tcc: 100, precip: 1, snow: 0, pHalf: 70, ens: 50, ...more });
   assert.equal(likelyCond(s()), 'rain');

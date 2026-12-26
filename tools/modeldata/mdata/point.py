@@ -134,9 +134,12 @@ def cube(run_s):
 # A v2 cube keeps each cell's whole forecast, every variable at every step, as one block of bytes
 # ([cell][var][step]), with the neighbourhood values already worked out (the chance of rain within
 # 10 km, of lightning within 16 km, the cloud as the sky within 8 km), so a place costs one read of
-# a few kB from each cube. Three kinds, each in point2/<model>/<run>/:
+# a few kB from each cube. Four kinds, each in point2/<model>/<run>/:
 #   ukv        the hours (as v1, plus the snow conditions index for the hourly snow chance)
 #   mix        the days: the MWUK Mix (UKV + ICON-EU, mdata/mix.py)
+#   consensus  MWUK (since 26 Dec 2026), which the page lays over the hours and the days alike: a day's title came from
+#              one model and the hours under it from another, and on 8 days of 75 they told two stories. The layers
+#              made for each of its runs anyway, to T+168, and from them what falls over each step (mdata/carry.py)
 #   mo_global  the days beyond the Mix: the Met Office Global from T+90, read straight from AWS
 #              (frames already made are used), only the steps and fields the days need
 #
@@ -153,9 +156,11 @@ MOG_VARS = ['t2', 'tmax_step', 'tmin_step', 'td2', 'tskin', 'wind10', 'gust10', 
 # highs and lows from those, not from the hours the steps happen to land on
 EXTRA_ENC = {'tmax_step': VARIABLES['t2'], 'tmin_step': VARIABLES['t2']}
 enc_of = lambda v: EXTRA_ENC.get(v) or VARIABLES[v]           # noqa: E731
+MWUK_VARS = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate', 'precip_step']     # (p_rain and snow_share come with the last)
 SPECS = {
     'ukv': dict(grid='uk', vars=UKV_VARS2, keep=4, rain_km=10.0, bolt_km=16.0, sky_km=8.0),
     'mix': dict(grid='uk', vars=MIX_VARS, keep=3, rain_km=10.0, sky_km=8.0),
+    'consensus': dict(grid='uk', vars=MWUK_VARS, keep=2, rain_km=10.0, sky_km=8.0, to_lead=168),
     # a week out, a deterministic model's rain is a matter of where within a wider area: 24 km
     'mo_global': dict(grid='eu', vars=MOG_VARS, keep=2, rain_km=24.0, sky_km=8.0, from_lead=90, direct=True),
 }
@@ -315,6 +320,91 @@ def _mix_amounts(run, var, steps, all_steps, r0, r1, c0, c1):
     return out
 
 
+def _by_the_day(falls, total, steps):
+    """MWUK's amounts, brought to the day's own sum. `falls`: a map for each step of what falls over it, None where there is
+    none; `total`: its running total at each step.
+    A map of the rate is drawn as sharp as rain is, wherever the nine models agree on it. Added up from map to map that is
+    too much under a band (30 mm in a day at Manchester, where none of them had more than 14) and too little about it: the
+    middle of the models' own totals is the fairer sum, though it says less of when and where. So a step's amount is
+    multiplied by what the total adds over the 24 hours about it over what the steps in them come to, both drawn smoothly
+    over some 30 km. Against the radar (25 and 26 Dec 2026) the error of a whole day's sum goes from 3.26 to 2.83 mm (the UKV's own
+    has 2.95) and its hits at 6 mm from .53 to .60; that of three hours' from .437 to .394 mm 12 to 21 hours ahead and from
+    .998 to .961 at 24 to 39. In the first hours the maps know better (.146 against .166 mm at 3 to 9): it comes in between
+    hours 6 and 18."""
+    from scipy import ndimage
+    out, seen = list(falls), {}
+    for i, h in enumerate(steps):
+        if falls[i] is None:
+            continue
+        start = min(max(steps[0], (steps[i - 1] + h) / 2 - 12), max(steps[0], steps[-1] - 24))
+        a = max(k for k, x in enumerate(steps) if x <= start)
+        b = min((k for k, x in enumerate(steps) if x >= start + 24), default=len(steps) - 1)
+        if total[a] is None or total[b] is None or any(falls[k] is None for k in range(a + 1, b + 1)):
+            continue
+        if (a, b) not in seen:
+            smooth = lambda x: ndimage.gaussian_filter(np.nan_to_num(x).astype(np.float32), 8)       # noqa: E731
+            said = smooth(np.maximum(total[b].astype(np.float32) - total[a], 0))
+            seen = {(a, b): np.clip((said + 0.3) / (smooth(sum(falls[k].astype(np.float32) for k in range(a + 1, b + 1))) + 0.3), 0.4, 2.0)}
+        out[i] = falls[i] * seen[(a, b)] ** min(1.0, max(0.0, (h - 6) / 12))
+    return out
+
+
+def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None):
+    """What falls over each of MWUK's steps, the rain carried from its map at one end to the one at the other (mdata/carry.py)
+    and brought to the day's sum (_by_the_day), and how much of that is snow: two stacks of bytes, precip_step's and per
+    cent, none at the first step. Its type of precipitation at both ends says how much is snow; where it was dry at both and
+    something fell between, that of the rain about it, or failing that its temperature. Worked out on a wider window, so that
+    rain can come in from beyond this one's edges."""
+    from scipy import ndimage
+    from .carry import amount
+    from .common import encode
+    R0, R1, C0, C1 = max(0, r0 - 60), min(NY, r1 + 60), max(0, c0 - 60), min(NX, c1 + 60)
+    cut = (slice(r0 - R0, r1 - R0), slice(c0 - C0, c1 - C0))
+
+    def frame(v, h):
+        q, head = _raw_again(run_dir('consensus', run, v) / f'{h}.bin')
+        return _lut(head)[q[R0:R1, C0:C1]]
+    get = frames or frame
+    enc = VARIABLES['precip_step']
+    out, snow = (np.full((len(steps), r1 - r0, c1 - c0), 255, np.uint8) for _ in range(2))
+    falls, total = [None] * len(steps), [None] * len(steps)
+
+    def at(h):
+        """A step's rate, and the part of it that is snow: rain 0, sleet a half, snow 1 (freezing rain falls as rain)."""
+        rate = get('precip_rate', h)
+        code = np.nan_to_num(get('ptype', h)).astype(np.int32)
+        share = np.select([code > 189, code > 126, code > 63], [0.0, 1.0, 0.5], 0.0).astype(np.float32)     # derived.typed_rate
+        wet = np.where(code > 0, np.nan_to_num(rate), 0).astype(np.float32)
+        return dict(rate=rate, wet=wet, snow=wet * share)
+    before = None
+    for i, h in enumerate(steps):
+        try:
+            now = at(h)
+        except (OSError, ValueError, KeyError):
+            before = None                                         # (a step not made: nothing is said of the time either side of it)
+            continue
+        try:
+            total[i] = get('precip_total', h).astype(np.float16)
+        except (OSError, ValueError, KeyError):
+            total[i] = None if h else np.zeros(now['rate'].shape, np.float16)
+        if before is not None:
+            mm = amount(before['rate'], now['rate'], h - steps[i - 1])
+            w, s = before['wet'] + now['wet'], before['snow'] + now['snow']
+            W, S = ndimage.gaussian_filter(w, 6), ndimage.gaussian_filter(s, 6)
+            with np.errstate(invalid='ignore', divide='ignore'):
+                part = np.select([w > 0, W > 0.002], [s / w, S / W], np.nan)
+            loose = (mm > 0) & ~np.isfinite(part)
+            if loose.any():
+                part = np.where(loose, np.clip((2.0 - get('t2', h)) / 2.0, 0, 1), part)
+            falls[i] = mm.astype(np.float16)
+            snow[i] = np.where(np.isfinite(mm), np.rint(100 * np.nan_to_num(part)), 255).astype(np.uint8)[cut]
+        before = now
+    for i, mm in enumerate(_by_the_day(falls, total, steps)):
+        if mm is not None:
+            out[i] = encode(np.where(mm < 0.05, 0, mm).astype(np.float32), enc)[cut]
+    return out, snow
+
+
 def prune2(model):
     base = POINT2 / model
     tags = sorted(p.name for p in base.iterdir() if p.is_dir() and (p / 'manifest.json').exists())
@@ -334,7 +424,7 @@ def cube2(model, run_s):
     tag = f'{run:%Y%m%dT%H%MZ}'
     t0 = time.time()
     all_steps = steps_for(model, run)
-    steps = [h for h in all_steps if h >= spec.get('from_lead', 0)]
+    steps = [h for h in all_steps if spec.get('from_lead', 0) <= h <= spec.get('to_lead', 999)]
     if not steps:
         raise SystemExit(f'{model} {tag}: no steps')
     r0, r1, c0, c1 = window()
@@ -357,6 +447,10 @@ def cube2(model, run_s):
         from .models import MODELS
         man['pair'] = MixModel().entry(run)['pair']
         man['made'] = MODELS['mix'].made.get('precip_rate')      # the way its rain was made: made another way, built again
+    elif model == 'consensus':
+        from .models import MODELS
+        made = MODELS['consensus'].made
+        man['made'] = 1000 * made.get('precip_rate', 0) + made.get('precip_total', 0)
 
     def put(v, q, enc, have):
         np.ascontiguousarray(q.reshape(nstep, ncell).T).tofile(tmp / f'{v}.u8')
@@ -364,12 +458,16 @@ def cube2(model, run_s):
         man['order'].append(v)
 
     held = {}                                                   # the stacks other fields are worked out from
+    snowy = None                                                # MWUK's: how much of each step's amount is snow
     for v in spec['vars']:
         if spec.get('direct'):
             arr = _direct(model, run, steps, all_steps, v, r0, r1, c0, c1)
             enc = {k: enc_of(v)[k] for k in ('lo', 'hi')} | {'scale': enc_of(v).get('scale', 'lin')}
         elif model == 'mix' and v in MIX_AMOUNTS:
             arr = _mix_amounts(run, v, steps, all_steps, r0, r1, c0, c1)
+            enc = {k: VARIABLES[v][k] for k in ('lo', 'hi')} | {'scale': VARIABLES[v].get('scale', 'lin')}
+        elif model == 'consensus' and v == 'precip_step':
+            arr, snowy = _mwuk_rain(run, steps, r0, r1, c0, c1)
             enc = {k: VARIABLES[v][k] for k in ('lo', 'hi')} | {'scale': VARIABLES[v].get('scale', 'lin')}
         else:
             d = run_dir(model, run, v)
@@ -395,6 +493,8 @@ def cube2(model, run_s):
         put(v, arr, enc, have)
         if v == 'precip_step':
             put('p_rain', _chance(arr, _lut(enc), 0.1, disc(spec['rain_km'])), PCT, have)
+            if snowy is not None:
+                put('snow_share', snowy, PCT, have)
         if v == 'lightning' and 'bolt_km' in spec:
             put('p_thunder', _chance(arr, _lut(enc), 0.01, disc(spec['bolt_km'])), PCT, have)
         if v in ('precip_step', 'precip_rate', 'snow_rate') and model == 'mo_global':

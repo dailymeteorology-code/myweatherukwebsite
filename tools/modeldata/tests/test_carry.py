@@ -1,0 +1,142 @@
+"""What falls between two maps of rain (mdata/carry.py) and MWUK's amounts for a place (mdata/point.py _mwuk_rain):
+python -m pytest tools/modeldata/tests/test_carry.py
+"""
+import os
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+os.environ.setdefault('MODELDATA_DIR', tempfile.mkdtemp(prefix='mdata-test-'))
+os.environ.pop('MDATA_GRID', None)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from mdata import carry as C, point                                     # noqa: E402
+from mdata.models import VARIABLES                                      # noqa: E402
+
+NY, NX = 520, 440
+
+
+def band(x, wide=6, rate=4.0, y0=0, y1=NY):
+    """A band of rain across the map, its middle at column x, with some shape along it."""
+    a = np.zeros((NY, NX), np.float32)
+    j = np.arange(NX)
+    for i in range(y0, y1):
+        a[i] = rate * np.exp(-((j - x - 14 * np.sin(i / 37)) / wide) ** 2) * (1 + 0.5 * np.sin(i / 11))
+    return np.where(a < 0.05, 0, a)
+
+
+def test_the_motion_is_the_bands_own():
+    A, B = band(180), np.roll(band(210), 9, 0)                          # 30 cells across and 9 down in the hour
+    d = C.motion(A, B)
+    wet = (A > 0.5)
+    assert abs(d[1][wet].mean() - 30) < 2 and abs(d[0][wet].mean() - 9) < 3
+
+
+def test_a_narrow_band_wets_the_ground_between_its_two_places_evenly():
+    A, B = band(180), band(212)
+    mm, plain = C.amount(A, B), (A + B) / 2
+    row = NY // 2
+    mid = int(196 + 14 * np.sin(row / 37))                              # half-way: neither map has rain there
+    assert plain[row, mid] < 0.1 < mm[row, mid]
+    along = mm[row, mid - 10:mid + 11]
+    assert along.min() > 0.6 * along.max()                              # evenly, where the mean of the two has two peaks
+    assert abs(mm.sum() - plain.sum()) < 0.03 * plain.sum()             # and no water is won or lost
+
+
+@pytest.mark.parametrize('hours, cells', [(3, 90), (6, 200)])
+def test_over_three_and_six_hours_too(hours, cells):
+    A, B = band(120, 12), band(120 + cells, 12)
+    d = C.motion(A, B, hours)
+    assert abs(d[1][A > 0.5].mean() - cells) < 0.1 * cells
+    mm = C.amount(A, B, hours)
+    assert abs(mm.sum() - hours * (A + B).sum() / 2) < 0.05 * mm.sum()
+
+
+def test_dry_stays_dry_and_a_gap_stays_a_gap():
+    Z = np.zeros((NY, NX), np.float32)
+    assert C.amount(Z, Z, 3).max() == 0
+    B = band(200)
+    B[:, :40] = np.nan
+    mm = C.amount(Z, B)
+    assert np.isnan(mm[:, :40]).all() and np.isfinite(mm[:, 40:]).all()
+    assert (mm[:, 40:][mm[:, 40:] > 0] >= C.DRY).all()
+
+
+# ── MWUK's amounts for a place ──────────────────────────────────────────────
+RUN = datetime(2026, 12, 26, 6, tzinfo=timezone.utc)
+BYTES = lambda kind: 1 + 63 * kind + 20                                 # noqa: E731  derived.typed_rate: 0 rain, 1 sleet, 2 snow, 3 ice
+
+
+def made(kinds, rates, t2=5.0, gone=()):
+    """MWUK's frames for the hours 0, 1, 2...: one rate and one kind over all of the map, by the hour; `gone`: hours not made."""
+    r0, r1, c0, c1 = point.window()
+    shape = (min(point.NY, r1 + 60) - max(0, r0 - 60), min(point.NX, c1 + 60) - max(0, c0 - 60))
+
+    def get(v, h):
+        if h in gone:
+            raise FileNotFoundError(h)
+        if v == 'precip_total':
+            return np.full(shape, sum(rates[1:h + 1]), np.float32)
+        if v == 'ptype':
+            return np.full(shape, BYTES(kinds[h]) if rates[h] else 0, np.float32)
+        return np.full(shape, {'precip_rate': rates[h], 't2': t2}[v], np.float32)
+    mm, snow = point._mwuk_rain(RUN, list(range(len(rates))), r0, r1, c0, c1, frames=get)
+    assert mm.shape == snow.shape == (len(rates), r1 - r0, c1 - c0)
+    mid = (slice(None), (r1 - r0) // 2, (c1 - c0) // 2)
+    return point._lut(VARIABLES['precip_step'])[mm][mid], np.where(snow[mid] == 255, np.nan, snow[mid].astype(float))
+
+
+def test_the_hours_amounts_and_how_much_of_them_is_snow():
+    mm, snow = made([0, 0, 1, 2, 2], [1.0, 1.0, 1.0, 1.0, 3.0])
+    assert np.isnan(mm[0]) and np.isnan(snow[0])                        # nothing falls before the first
+    assert np.allclose(mm[1:], [1, 1, 1, 2], atol=0.1)
+    assert np.allclose(snow[1:], [0, 25, 75, 100])                      # rain; half sleet; sleet and snow; snow
+
+
+def test_freezing_rain_falls_as_rain_and_the_heavier_end_says_more():
+    assert made([3, 3], [1.0, 1.0])[1][1] == 0
+    assert abs(made([0, 2], [1.0, 3.0])[1][1] - 75) < 1
+
+
+def test_an_hour_that_is_not_made_leaves_a_gap_either_side():
+    mm, _ = made([0] * 5, [1.0] * 5, gone=(2,))
+    assert np.isfinite(mm[[1, 4]]).all() and np.isnan(mm[[2, 3]]).all()
+
+
+def by_the_day(falls, total):
+    """point._by_the_day on a small map, hour by hour; its amounts at the middle of it."""
+    at = lambda x: None if x is None else np.full((40, 40), x, np.float16)                    # noqa: E731
+    out = point._by_the_day([at(x) for x in falls], [at(x) for x in total], list(range(len(falls))))
+    return [None if x is None else float(x[20, 20]) for x in out]
+
+
+def test_a_days_steps_come_to_what_its_running_total_adds():
+    n, wet = 31, [None] + [1.0] * 30
+    assert np.allclose(by_the_day(wet, [1.0 * h for h in range(n)])[1:], 1.0, atol=0.01)
+    half = by_the_day(wet, [0.5 * h for h in range(n)])
+    assert np.allclose(half[18:], 0.5, atol=0.02)                                             # half as much by the total: in every hour
+    assert np.allclose(half[1:7], 1.0, atol=0.01) and 0.6 < half[12] < 0.8                    # but in the first ones, which the maps know better
+    assert np.allclose(by_the_day(wet, [9.0 * h for h in range(n)])[18:], 2.0, atol=0.01)     # never more than twice
+    assert np.allclose(by_the_day(wet, [30.0 - h for h in range(n)])[18:], 0.4, atol=0.01)    # nor under two fifths, whatever the total does
+
+
+def test_the_day_is_the_one_about_the_step():
+    mm = by_the_day([None] + [1.0] * 60, list(np.concatenate([np.arange(31) * 1.0, 30 + 0.5 * np.arange(1, 31)])))
+    assert abs(mm[18] - 1.0) < 0.02 and abs(mm[55] - 0.5) < 0.02 and 0.7 < mm[30] < 0.8       # half as much from the 30th hour on
+
+
+def test_with_a_gap_in_the_day_or_no_total_the_amounts_stay():
+    wet = [None] + [1.0] * 30
+    assert by_the_day(wet[:12] + [None] + wet[13:], [0.5 * h for h in range(31)])[20] == 1.0
+    assert by_the_day(wet, [None] * 31)[20] == 1.0
+    assert by_the_day(wet, [0.5 * h for h in range(31)])[0] is None
+
+
+def test_mwuks_cube_is_one_of_the_kinds():
+    s = point.SPECS['consensus']
+    assert s['grid'] == 'uk' and s['to_lead'] == 168 and s['vars'][-1] == 'precip_step'
+    assert set(s['vars']) <= set(VARIABLES)

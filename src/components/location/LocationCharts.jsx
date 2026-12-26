@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, sourceName, onward } from '@/lib/ukvLocation';
+import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -151,6 +151,8 @@ function LayerMenu({ value, onChange }) {
 }
 const ICON = 30;                                         // a weather symbol in the overview's band
 const SPANS = { 2: 'two', 3: 'three', 6: 'six' };        // the hours of a step, in words
+/* a step its half-day's chance makes wet, with no rain of its own (ukvLocation.js showLikeliest) */
+const POSSIBLE = { rain: 'Rain possible', mix: 'Rain or snow possible', sleet: 'Sleet possible', snow: 'Snow possible' };
 /* the layers whose line is dashed where it was observed (in the others a dashed line is another measure) */
 const DASHED = ['overview', 'temp', 'wind', 'humidity', 'pressure'];
 
@@ -453,7 +455,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         return (
           <>{tipHead(t, h)}
             <div>Temperature <b>{deg(v('t2', t, hs, T))}</b> · feels {deg(v('feels', t, hs.filter((x) => x.feels != null), T))}</div>
-            {h.precip != null && <div>{h.precip >= 0.05 ? <><b>{U.fmtRain(h.precip)}</b> {`of ${what}`}{h.span > 1 ? ` in ${SPANS[h.span] ?? h.span} hours` : ''}</> : isWet(h.cond) ? `A trace of ${what}` : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>}
+            {h.precip != null && <div>{h.precip >= 0.05 ? <><b>{U.fmtRain(h.precip)}</b> {`of ${what}`}{h.span > 1 ? ` in ${SPANS[h.span] ?? h.span} hours` : ''}</> : h.likely ? POSSIBLE[h.kind] : isWet(h.cond) ? `A trace of ${what}` : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>}
             <div>Wind {U.fmtWind(v('wind', t))} {compass(hourAt(t).wdir)}{gust != null ? `, gusts ${U.fmtWind(gust)}` : ''}</div>
           </>
         );
@@ -654,8 +656,8 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   const ext = hs.filter((h) => h.ext);
   if (ext.length && ext.every((h) => h.ens)) note = `The middle of ECMWF's ${ext[0].ens} forecasts, every three hours. The weather is less certain this far ahead, and there are fewer measures.`;
   else if (ext.length && model.world) note = note || 'Every three or six hours this far ahead.';
-  else if (ext.length && !note) note = `From ${sourceName(ext[0].src)} past the UKV's last hour: every three or six hours, with fewer measures.`;
-  else if (ext.length) note += ` Later hours from ${sourceName(ext[0].src)}, every three or six hours.`;
+  else if (ext.length && !note) note = 'Every three or six hours this far ahead, with fewer measures.';
+  else if (ext.length && !/this far ahead/.test(note)) note += ext.length === hs.length ? ' Every three or six hours this far ahead.' : ' Later on, every three or six hours.';
 
   return (
     <div className={bare ? 'lw-daycharts' : 'lw-glass lw-card'}>

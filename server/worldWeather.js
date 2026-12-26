@@ -110,6 +110,7 @@ export function halfway(a, b, max, min) {
   };
 }
 const rhToTd = (t, rh) => { const g = Math.log(Math.max(rh, 1) / 100) + (17.625 * t) / (243.04 + t); return (243.04 * g) / (17.625 - g); };
+const tdToRh = (t, td) => Math.min(100, 100 * Math.exp((17.625 * td) / (243.04 + td) - (17.625 * t) / (243.04 + t)));
 const between = (a, b) => (Number.isNaN(a) ? b : Number.isNaN(b) ? a : (a + b) / 2);
 function turnBetween(a, b) {
   if (Number.isNaN(a) || Number.isNaN(b)) return between(a, b);
@@ -139,19 +140,43 @@ export function lateSteps(cube, v) {
   const whole = /^(p_rain|p_rain12|wdir10|rh2|tcc)$/;             // to the nearest whole number: no more is known of them
   return out.map((s) => Object.fromEntries(Object.entries(s).map(([k, x]) => [k, k === 't' || k === 'span' ? x : whole.test(k) && r2(x) != null ? Math.round(x) : r2(x)])));
 }
+/* The late days' usual error, taken off (26 Dec 2026). Forty runs of December 2025 to December 2026 beside what came at 67 places of
+   the UK and Ireland on the eighth day: the middle of the fifty forecasts had the day's high 1.5 °C too low (a square of 25 km, often
+   part sea, warms less by day than a town), a little more in summer, and the low right on the whole. What came fell inside the range
+   eight in ten of them give on 56 days of 100 for the high and on 59 for the low. Tried on months left out of it, the highs' mean
+   error goes from 2.13 to 1.79 °C, and ranges this much wider hold 81 and 80 days of 100. */
+const WIDER = { hi: 1.5, lo: 1.7 };
+const dayWarmer = (t) => 1.5 + 0.4 * Math.cos((2 * Math.PI * (t / (24 * HOUR) - 195)) / 365.25);
+/** The late steps with that error taken off: the highs up (`warm`: in the UK and Ireland, where it was measured), the ranges wider. A
+    step warms by as much of it as it stands between the lowest and the highest of the twelve hours round it, so the lows stay. */
+export function settle(steps, warm = true) {
+  return steps.map((s) => {
+    const near = steps.filter((x) => Math.abs(x.t - s.t) <= 12 * HOUR && x.tmax_step != null && x.tmin_step != null);
+    if (!near.length || s.t2 == null || s.tmax_step == null || s.tmin_step == null) return s;
+    const hi = Math.max(...near.map((x) => x.tmax_step)), lo = Math.min(...near.map((x) => x.tmin_step));
+    const to = (T) => (warm ? T + dayWarmer(s.t) * Math.max(0, Math.min(1, (T - lo) / Math.max(1, hi - lo))) : T);
+    const t2 = to(s.t2), max = to(s.tmax_step), min = to(s.tmin_step), wide = (mid, x, was, f) => (x == null ? null : r2(mid + (x - was) * f));
+    return {
+      ...s, t2: r2(t2), tmax_step: r2(max), tmin_step: r2(min), rh2: s.td2 == null ? s.rh2 : Math.round(tdToRh(t2, s.td2)),
+      tmax_lo: wide(max, s.tmax_lo, s.tmax_step, WIDER.hi), tmax_hi: wide(max, s.tmax_hi, s.tmax_step, WIDER.hi),
+      tmin_lo: wide(min, s.tmin_lo, s.tmin_step, WIDER.lo), tmin_hi: wide(min, s.tmin_hi, s.tmin_step, WIDER.lo),
+    };
+  });
+}
 /** How many of ECMWF's forecasts have rain in each six hours and in the half-day (06 to 18, 18 to 06 by the sun) those belong to, from
     the first on: [{ t (their end), p6, p12 }], in per cent. */
 export function chancesOf(cube, v) {
   return (cube.man?.vars?.p_rain?.steps || cube.steps).map((h, i) => ({ t: cube.runMs + h * HOUR, p6: v.p_rain[i], p12: v.p_rain12[i] })).filter((c) => c.p6 >= 0);
 }
-/** Days 7 to 11 at a place: { run (as the outlook's runs are listed), steps, chances } from the newest cube, or null without one or at sea. */
-export async function lateAt(lat, lon, height = null) {
+/** Days 7 to 11 at a place: { run (as the outlook's runs are listed), steps, chances } from the newest cube, or null without one or at sea.
+    `warm`: a place of the UK or Ireland (settle). */
+export async function lateAt(lat, lon, height = null, { warm = false } = {}) {
   const [cube] = await cubes3('late');
   if (!cube) return null;
   const at = await readPlace(cube, lat, lon, height);
   if (!at) return null;
   const { ifs, aifs } = cube.man.members;
-  return { run: { model: 'ECMWF', tag: cube.tag, run: cube.man.run, built: cube.man.built, top: cube.steps.at(-1), members: ifs + aifs }, steps: lateSteps(cube, at.v), chances: chancesOf(cube, at.v), key: cube.key };
+  return { run: { model: 'ECMWF', tag: cube.tag, run: cube.man.run, built: cube.man.built, top: cube.steps.at(-1), members: ifs + aifs }, steps: settle(lateSteps(cube, at.v), warm), chances: chancesOf(cube, at.v), key: cube.key };
 }
 /** The outlook (locationWeather.js: { times, src, span, v, p_rain, p_thunder, runs, units }) carried on by the late steps after its
     last; the same outlook, changed. */

@@ -1,5 +1,5 @@
 {
- "made": "2026-12-26T14:41:10.309Z",
+ "made": "2026-12-26T14:59:28.506Z",
  "files": 325,
  "strings": [
   "— options",
@@ -4061,6 +4061,8 @@
   "Rain or showers",
   "rain or sleet lower down",
   "Rain or snow",
+  "Rain or snow possible",
+  "Rain possible",
   "Rain radar",
   "Rain radar (RainViewer), mm/h",
   "Rain radar map of the UK and Ireland",
@@ -4574,6 +4576,7 @@
   "Sleet",
   "Sleet (wet snow)",
   "Sleet or snow",
+  "Sleet possible",
   "SLGT",
   "Slight",
   "Slight chance",
@@ -4654,6 +4657,7 @@
   "Snow overlay",
   "Snow overlay time",
   "snow piles up where bands repeat",
+  "Snow possible",
   "Snow risk",
   "Snow Risk",
   "snow risk ·",
