@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.28.000 | 2026-12-26 | Update | — | MWUK: the first hours begin from the radar | The Christmas list (Dec) |
+| 1.29.000 | 2026-12-26 | Update | — | Sea temperatures: now and six months ahead, sea by sea | The Christmas list (Dec) |
+| 1.28.000 | 2026-12-26 | Update | 893c7c8 | MWUK: the first hours begin from the radar | The Christmas list (Dec) |
 | 1.27.000 | 2026-12-26 | Update | a8db4b3 | El Niño: a forecast that starts from the sea as it is, eight months ahead | The Christmas list (Dec) |
 | 1.26.002 | 2026-12-26 | Patch | 4055a7c | The three-month outlook no longer overstates its wind | The Christmas list (Dec) |
 | 1.26.001 | 2026-12-26 | Patch | 5efda91 | Towns keep their weather when the radar is down | The Christmas list (Dec) |

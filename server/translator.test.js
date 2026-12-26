@@ -13,7 +13,7 @@ test('a date is written the way each language writes it', () => {
     '1 May': ['1 de mayo', '1 maja', '5月1日', '1er mai', '1. Mai'],
     '5 December, 09:00 UTC': ['5 de diciembre, 09:00 UTC', '5 grudnia, 09:00 UTC', '12月5日, 09:00 UTC', '5 décembre, 09:00 UTC', '5. Dezember, 09:00 UTC'],
     '20–27 October': ['20–27 de octubre', '20–27 października', '10月20–27日', '20–27 octobre', '20.–27. Oktober'],
-    'December 2026': ['diciembre de 2026', 'grudnia 2026', '2026年12月', 'décembre 2026', 'Dezember 2026'],
+    'December 2026': ['diciembre de 2026', 'grudzień 2026', '2026年12月', 'décembre 2026', 'Dezember 2026'],
     'Fri 25 Dec': ['vie 25 dic', 'pt. 25 gru', '周五 12月25日', 'ven. 25 déc.', 'Fr. 25. Dez.'],
     '21 March 14:00': ['21 de marzo 14:00', '21 marca 14:00', '3月21日 14:00', '21 mars 14:00', '21. März 14:00'],
   };
@@ -25,6 +25,14 @@ test('a date inside a sentence keeps that order', () => {
   assert.equal(translate(dict.de, s), 'Jede Stunde aus dem neuesten Main Run (1. Mai, 09:00 UTC) erstellt.');
   assert.equal(translate(dict.zh, s), '每小时根据最新的 Main Run（5月1日, 09:00 UTC）制作。');
   assert.equal(translate(dict.fr, s), 'Fait chaque heure à partir de la Main Run la plus récente (1er mai, 09:00 UTC).');
+});
+
+test('a Polish month has the ending that its place in the sentence asks for', () => {
+  const says = {
+    'Forecast, January 2027': 'Prognoza, styczeń 2027', 'from January 2027': 'od stycznia 2027', 'since December 2026': 'od grudnia 2026', 'from October 2026 to March 2027': 'od października 2026 do marca 2027',
+    'into May': 'w maju', '25 January 2027': '25 stycznia 2027', 'from 25 January 2027': 'od 25 stycznia 2027', January: 'styczeń',
+  };
+  for (const [en, pl] of Object.entries(says)) assert.equal(translate(dict.pl, en), pl, en);
 });
 
 test('a list is read part by part, not cut in two by a word in the middle of it', () => {

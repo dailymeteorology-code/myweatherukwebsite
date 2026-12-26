@@ -18,7 +18,7 @@ import { OutlookView, ChanceMapsView, REGIONS } from '@/components/modeldata/Sea
 import { SkillView } from '@/components/modeldata/longrange/SkillView';
 import LrPicker from '@/components/modeldata/longrange/LrPicker';
 import LrDownload from '@/components/modeldata/longrange/LrDownload';
-import { SstMaps } from '@/components/modeldata/longrange/MapViews';
+import { SeaView } from '@/components/modeldata/longrange/SeaView';
 import { WeeklyMaps } from '@/components/modeldata/longrange/WeeklyView';
 import { IndexView } from '@/components/modeldata/longrange/IndexView';
 import { EnsoView } from '@/components/modeldata/longrange/EnsoView';
@@ -259,7 +259,7 @@ function groupsFor(data) {
       { id: 'vortex', label: 'The polar vortex', hint: 'Strong or weak, and the chance it breaks down: the next five weeks', disabled: !data?.vortex },
       { id: 'mjo', label: 'The MJO', hint: 'The tropical storm belt that circles the globe', disabled: !data?.mjo?.days?.length },
       { id: 'enso', label: 'El Niño and La Niña', hint: 'The Pacific sea temperature, eight months ahead', disabled: !data?.drivers?.enso },
-      { id: 'sst', label: 'Sea temperatures', hint: 'Round the UK and the North Atlantic', disabled: !data?.drivers?.sst },
+      { id: 'sst', label: 'Sea temperatures', hint: 'Now and the next six months', disabled: !data?.drivers?.sst },
     ] },
     { label: 'Indices', items: [
       { id: 'nao', label: 'The NAO forecast', hint: 'The North Atlantic\'s westerlies, strong or blocked: the next five weeks', disabled: !data?.indices?.nao },
@@ -312,7 +312,7 @@ export default function LongRange({ t, phone, style, onMap }) {
     else if (id?.startsWith('map-')) body = <ChanceMapsView sea={sea} t={t} phone={phone} varKey={id.slice(4)} place={place} setPlace={setPlace} />;
     else if (id?.startsWith('week-')) body = <WeeklyMaps key={id} t={t} phone={phone} data={data.weekly} varKey={id.slice(5)} place={place} setPlace={setPlace} places={places} />;
     else if (id === 'enso') body = <EnsoView t={t} phone={phone} e={data.drivers?.enso} />;
-    else if (id === 'sst') body = <SstMaps t={t} phone={phone} data={data.drivers?.sst} />;
+    else if (id === 'sst') body = <SeaView t={t} phone={phone} s={data.drivers?.sst} />;
     else if (id === 'nao' || id === 'ao') body = <IndexView key={id} t={t} phone={phone} d={data.indices} k={id} />;
     else if (id === 'vortex') body = <VortexView t={t} phone={phone} touch={touch} v={v} onMap={onMap} />;
     else if (id === 'mjo') body = (

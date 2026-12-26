@@ -1,10 +1,7 @@
-/* Long range maps (1.10 update, 10 Dec 2026): the map every long-range view draws on (MapCanvas, HtmlKey) and the sea
-   temperatures round the UK, observed week by week then forecast month by month by the NMME models. Drawn by lrCommon's
-   drawMap, so the screen and the downloads are the same picture. The weeks ahead are in WeeklyView.jsx. */
+/* Long range maps (1.10 update, 10 Dec 2026): the map every long-range view draws on (MapCanvas, HtmlKey, GreyKey). Drawn by
+   lrCommon's drawMap, so the screen and the downloads are the same picture. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChartHead, Explainer } from './LrInfo';
-import LrDownload from './LrDownload';
-import { sampler, drawMap, drawKey, loadOutlines, projFor, PAL, rgb, fmtDay, dayMs, issuedText, sign, ymLong } from './lrCommon';
+import { drawMap, loadOutlines, projFor, rgb } from './lrCommon';
 
 /* the width a chart has to fill */
 export function useWidth(ref, fallback = 600) {
@@ -90,57 +87,4 @@ export function drawGreyKey(ctx, x, y, w, light) {
   ctx.fillStyle = light ? '#24324A' : '#E3EAF4'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   ctx.font = `650 ${Math.round(w / 48)}px system-ui, -apple-system, Segoe UI, sans-serif`; ctx.fillText(GREY_TEXT, x + 44, y + 8);
   ctx.restore();
-}
-
-/* ── the sea temperatures ── */
-const sstLabel = (f) => (f.kind === 'obs' ? `Observed, ${fmtDay(dayMs(f.from))}–${fmtDay(dayMs(f.to))}` : `Forecast, ${ymLong(f.month)} (NMME average)`);
-const SST_KEY = [[-3, '−3'], [-1.5, '−1.5'], [0, 'normal'], [1.5, '+1.5'], [3, '+3 °C']];
-export function SstMaps({ t, phone, data }) {
-  const frames = data?.frames || [];
-  const lastObs = Math.max(0, frames.map((f) => f.kind).lastIndexOf('obs'));
-  const [i, setI] = useState(null);
-  const [info, setInfo] = useState(false);
-  const [pt, setPt] = useState(null);
-  const k = i == null ? lastObs : Math.min(i, frames.length - 1);
-  const f = frames[k];
-  const layerOf = (fr) => ({ value: sampler(data.grid, fr.a, data.range[0], data.range[1], 2), colour: (v) => PAL.sst(v / 3), seaOnly: true });
-  const layer = useMemo(() => (f ? layerOf(f) : null), [f]);            // eslint-disable-line react-hooks/exhaustive-deps
-  if (!f) return <p style={{ fontSize: 13, color: t.ink2 }}>The sea temperatures are being read: back soon.</p>;
-  const at = pt && layer ? layer.value(pt.lat, pt.lon) : null;
-  const source = 'Observed: NOAA OISST v2.1 daily analyses (NOAA PSL). Forecast: the average of the NMME models (NOAA CPC). Against the 1991–2020 normal.';
-  const getSpec = () => ({
-    name: `Sea_temperatures_${frames[frames.length - 1]?.month || ''}`, W: 1080, H: 1350, light: t.light, count: frames.length, current: k,
-    title: 'Sea temperatures round the UK: difference from normal', label: (n) => sstLabel(frames[n]), source, issued: issuedText(new Date().toISOString()), delay: () => 1000,
-    body: async (ctx, n, b) => {
-      await loadOutlines();
-      const mapH = b.h - 90;
-      const mw = Math.min(b.w, mapH / 0.82);
-      drawMap(ctx, b.x + (b.w - mw) / 2, b.y, mw, mapH, { view: 'sst', light: t.light, layer: layerOf(frames[n]), step: 2 });
-      drawKey(ctx, b.x + b.w * 0.06, b.y + mapH + 38, b.w * 0.88, { colour: (v) => PAL.sst(v / 3), from: -3, to: 3, labels: SST_KEY, title: 'Sea-surface temperature against the 1991–2020 normal', light: t.light, h: 18 });
-    },
-  });
-  return (
-    <div>
-      <ChartHead t={t} phone={phone} title="Sea temperatures round the UK" info infoOpen={info} onInfo={() => setInfo((x) => !x)}
-        sub="The past eight weeks as measured, then the next months as the NMME seasonal models forecast them."
-        right={<LrDownload t={t} getSpec={getSpec} />} />
-      {info && <Explainer t={t} onClose={() => setInfo(false)} sections={[
-        ['What it is', ['How much warmer or colder than normal the surface of the sea is, across the North Atlantic, the North Sea and the Mediterranean’s western end.']],
-        ['How to read it', ['Red is warmer than the 1991–2020 normal, blue colder. Step through the weeks to see how it has changed, then on into the forecast months. Tap anywhere for the number.']],
-        ['Why it matters for the UK', ['The sea is the UK’s storage heater. Warm seas around the coasts keep nights and winters milder, feed heavier showers and rain, and make snow near coasts less likely; a cold patch south of Greenland is often linked with a stronger jet stream heading for the UK. Sea temperatures change slowly, which is why they are one of the few things that give long-range forecasts any skill.']],
-      ]} />}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 8px', alignItems: 'center' }}>
-        <select value={k} onChange={(e) => setI(+e.target.value)} aria-label="Which week or month"
-          style={{ font: 'inherit', fontSize: 13, fontWeight: 700, padding: '7px 10px', borderRadius: t.flat ? 8 : 12, border: 'none', background: t.track, color: t.ink }}>
-          {frames.map((fr, n) => <option key={n} value={n}>{sstLabel(fr)}</option>)}
-        </select>
-      </div>
-      <MapCanvas view="sst" light={t.light} layer={layer} place={pt} onPick={setPt} label={`Sea temperatures: ${sstLabel(f)}`} />
-      <HtmlKey t={t} colour={(v) => PAL.sst(v / 3)} from={-3} to={3} labels={SST_KEY} title="Sea-surface temperature against the 1991–2020 normal" />
-      <p style={{ margin: '8px 0 0', fontSize: 13, fontWeight: 650, color: t.ink3, minHeight: 18 }}>
-        {pt ? (at == null ? 'Land, or no value there.' : `At ${pt.lat.toFixed(1)}°N ${Math.abs(pt.lon).toFixed(1)}°${pt.lon < 0 ? 'W' : 'E'}: ${sign(at)} °C (${sstLabel(f)})`) : 'Tap the sea for the number at any place.'}
-      </p>
-      <p style={{ margin: '4px 0 0', fontSize: 11.5, color: t.ink2 }}>{source}</p>
-    </div>
-  );
 }

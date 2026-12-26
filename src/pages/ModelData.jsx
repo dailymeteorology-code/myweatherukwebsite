@@ -512,7 +512,11 @@ function creditOf(m, rn, lead) {
 /* the STRATA graphic's badge (15 Nov 2026): the model and its run's hour in white, the lead time in
    the accent; and the source, as the foot of the frame */
 const runHour = (iso) => `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z`;
-const badgeOf = (m, rn, lead) => [(rn?.name ? `${rn.name} · GFS ${runHour(rn.run)}` : `${SHORT_NAMES[m.id] || m.label}${rn ? ` ${runHour(rn.run)}` : ''}`).toUpperCase(), lead != null ? `T+${lead}` : ''];
+const badgeOf = (m, rn, lead, v) => [(rn?.name ? `${rn.name} · GFS ${runHour(rn.run)}` : `${SHORT_NAMES[m.id] || m.label}${rn ? ` ${runHour(rn.run)}` : ''}`).toUpperCase(), lead != null ? `T+${lead}` : '', radarIs(rn && v ? radarIn(m.id, runTag(rn.run), v) : null, rn, lead)];
+/* an hour of MWUK's that has the radar in it says so (lib/radarStart): one gone by has the image of its own hour, a later one the newest,
+   whose time is given */
+const radarIs = (radar, rn, step) => (!radar || step == null || step > radar.to ? '' : Date.parse(rn.run) + step * 3600e3 <= Date.parse(radar.at) ? 'radar'
+  : `radar ${new Date(radar.at).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}`);
 const sourceOf = (m) => MODEL_INFO[m.id]?.[2] || 'open data';
 /* the next run, in words (15 Nov 2026): its hour and, once the server has seen a few of the model's
    runs land (server/modelData.js nextRuns), when it usually arrives and how long that is from now; a
@@ -1841,8 +1845,8 @@ export default function ModelData() {
     scale: underMeta ? scaleFor(underVar) : (isLive && liveItem.src.startsWith('sat_')) || ['wdir10', 'mwd'].includes(scaleKey) ? {} : scaleFor(scaleKey),
     dayOnly: isObs,
     sub: chromeSub, source: timeSteps ? credit : sourceOf(model),
-    badge: timeSteps ? [timeBadge, isObs ? 'OBSERVED' : liveDown ? 'NOT LIVE' : 'LIVE'] : badgeOf(model, run, f.head.step),
-  } : null), [model, vmeta, run, scaleKey, statics, credit, isLive, isObs, liveItem, liveDown, timeSteps, underMeta, underVar, chromeSub, timeBadge]);
+    badge: timeSteps ? [timeBadge, isObs ? 'OBSERVED' : liveDown ? 'NOT LIVE' : 'LIVE'] : badgeOf(model, run, f.head.step, varKey),
+  } : null), [model, vmeta, run, varKey, scaleKey, statics, credit, isLive, isObs, liveItem, liveDown, timeSteps, underMeta, underVar, chromeSub, timeBadge]);
   const metaB = !modelB ? null : isProb ? vmeta : cat?.variables?.[varB];
   /* the second window's: with nothing to show at this time, the time and a word saying why */
   const chromeForB = useCallback((f, ms) => {
@@ -1854,7 +1858,7 @@ export default function ModelData() {
       variable: underMetaB ? `${metaB.label} · colours: ${underMetaB.label.toLowerCase()}` : metaB.label, unit: underMetaB ? underMetaB.unit : metaB.unit,
       valid: f ? f.head.valid : new Date(ms).toISOString(), logo: staticsBy[gridB]?.logo, ...creditOf(modelB, runB, f?.head.step), notice,
       scale: underMetaB ? scaleFor(underVarB) : ['wdir10', 'mwd'].includes(scaleB) ? {} : scaleFor(scaleB),
-      sub: isProb ? chromeSub : '', source: sourceOf(modelB), badge: badgeOf(modelB, runB, f?.head.step),
+      sub: isProb ? chromeSub : '', source: sourceOf(modelB), badge: badgeOf(modelB, runB, f?.head.step, varB),
     };
   }, [modelB, metaB, runB, runMsB, stepsB, fieldB, scaleB, isProb, preset, underMetaB, underVarB, staticsBy, gridB, chromeSub, varB]);
 
@@ -2618,13 +2622,12 @@ export default function ModelData() {
   const setModeTo = (m) => { setMode(m); setVarOpen(false); setModeOpen(false); if (m === 'observed') setShowStar(true); };
   const layerLabel = isObs ? obsItem.label : isLive ? liveItem.label : isProb ? preset.label : vmeta?.label || 'Choose a layer';
   const liveTime = run ? new Date(run.run).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : null;
-  /* an hour of MWUK's that has the radar in it says so, with the image's time */
-  const radarSaid = !isProb && !timeSteps && radarStart && step != null && step <= radarStart.to
-    ? `radar ${new Date(radarStart.at).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}` : null;
+  const radarSaid = !isProb && !timeSteps ? radarIs(radarStart, run, step) : '';
   const chipSub = !cat ? (err || 'Finding the latest runs…') : isObs ? (obsDays ? `${obsDays.length} day${obsDays.length === 1 ? '' : 's'} recorded` : 'Loading the archive…')
     : isLive ? (liveTime ? `${liveDown ? 'Not live' : 'Live'} · latest ${liveTime}` : 'Live · starting…')
     : model ? (run?.name ? `${run.name} · GFS ${runLabelYear(run.run)}`        // a storm replay: the storm first
-      : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''}${run ? ` · run ${runLabel(run.run)}` : ''}${radarSaid ? ` · ${radarSaid}` : ''}`) : 'Loading…';
+      : radarSaid ? `${SHORT_NAMES[model.id] || model.label} · ${runLabel(run.run)} · ${radarSaid}`
+        : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''}${run ? ` · run ${runLabel(run.run)}` : ''}`) : 'Loading…';
 
   /* the layer on show as the picker's button: its category's icon on a navy badge and its name */
   const layerIcon = categoryOf((isObs ? obsItem.group : isLive ? liveItem.group : isProb ? preset.group : vmeta?.group) || '').icon;

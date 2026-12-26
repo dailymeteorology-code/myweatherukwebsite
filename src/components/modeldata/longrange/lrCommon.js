@@ -106,6 +106,7 @@ export const VIEWS = {
   eu: { label: 'Europe', box: [-24, 35, 44, 71] },
   atl: { label: 'Atlantic and Europe', box: [-55, 30, 40, 73] },
   sst: { label: 'North Atlantic', box: [-66, 22, 28, 70] },
+  ukseas: { label: 'Round the UK', box: [-17, 48.5, 12, 61.5] },
   /* the weekly maps' own: the widest frames their data (60W-45E, 28-75N) fills to every corner; at: centre and width (radians) */
   weu: { label: 'Europe', box: [-34, 32, 44, 66], at: [5, 50, 0.65] },
   watl: { label: 'Atlantic and Europe', box: [-59, 29, 43, 70], at: [-8, 51, 0.79] },
@@ -125,7 +126,7 @@ export function projFor(view, W, H, pad = 0) {
 
 /* Draw one map into (x, y, W, H) of a canvas:
      layer     { value(lat, lon) -> number | null, colour(v) -> [r, g, b], landOnly }
-     lines     [{ values (Float64Array, grid order), grid, step, colour, width, label(v), hide(lat, lon) }] contour lines
+     lines     [{ values (Float64Array, grid order), grid, step, colour, width, label(v), hide(lat, lon), seaOnly }] contour lines
      place     { lat, lon } a marker
    The field is drawn at a third of the pixels and smoothed up (the grids are 1 degree). */
 export function drawMap(ctx, x, y, W, H, { view, light, layer, lines = [], place, proj: given, step = 3 }) {
@@ -170,7 +171,12 @@ export function drawMap(ctx, x, y, W, H, { view, light, layer, lines = [], place
     ctx.beginPath(); path(o.countries);
     ctx.strokeStyle = light ? 'rgba(20,30,45,0.4)' : 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(0.6, W / 1100); ctx.stroke();
   }
-  for (const L of lines) drawContours(ctx, proj, L, W);
+  for (const L of lines) {
+    ctx.save();
+    if (L.seaOnly && o) { ctx.beginPath(); ctx.rect(0, 0, W, H); geoPath(proj, ctx)(o.land); ctx.clip('evenodd'); }
+    drawContours(ctx, proj, L, W);
+    ctx.restore();
+  }
   if (place?.lat != null) {
     const p = proj([place.lon, place.lat]);
     if (p) {
@@ -195,8 +201,13 @@ function drawContours(ctx, proj, L, W) {
   ctx.save();
   ctx.strokeStyle = colour; ctx.lineWidth = width * Math.max(1, W / 800); ctx.lineJoin = 'round';
   const labels = [];
+  /* on the sea's maps, a line round a single box is a scrap: too small to be one */
+  const scrap = (seg) => {
+    const xy = L.seaOnly ? seg.map(proj).filter(Boolean) : [], ext = (k) => Math.max(...xy.map((q) => q[k])) - Math.min(...xy.map((q) => q[k]));
+    return xy.length > 0 && Math.max(ext(0), ext(1)) < W / 20;
+  };
   for (const c of cs) {
-    const lines = [];
+    let lines = [];
     for (const poly of c.coordinates) for (const ring of poly) {
       const pts = ring.map(([gx, gy]) => [g.lon0 + (gx - 0.5) * g.d, g.lat0 - (gy - 0.5) * g.d]);
       // the edge of the grid is not a line
@@ -209,6 +220,7 @@ function drawContours(ctx, proj, L, W) {
       }
       if (seg.length > 2) lines.push(seg);
     }
+    lines = lines.filter((seg) => !scrap(seg));
     if (!lines.length) continue;
     ctx.beginPath(); path({ type: 'MultiLineString', coordinates: lines }); ctx.stroke();
     if (label) {

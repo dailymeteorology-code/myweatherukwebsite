@@ -7,11 +7,12 @@ ENSO plume   every member of every current NMME model's sea-surface temperature,
              only the rows of the box are read from each file (byte ranges of CPC's classic NetCDF). With the
              observed Nino 3.4 of the past 18 months (CPC's OISST indices, also against 1991-2020). Since 26 Dec 2026
              the forecast the page shows is put together from it and the weekly measurements in mdata/lr_enso.py.
-Sea temperatures  the North Atlantic and seas round the UK: each of the past 8 weeks observed, then the NMME models'
-             average for each of the next 6 months. Observed: NOAA OISST v2.1's daily sea temperature (0.25 degrees,
-             averaged to 1 degree) less its own 1991-2020 normal for the day (lr_sst_normal.json, five yearly waves
-             fitted to PSL's daily long-term means). The days are kept in longrange/oisst.npz, so a run reads only
-             the new ones: from PSL's files (mdata/lr_psl.py), or NCEI's or AWS's own copy when PSL does not answer.
+Sea temperatures  the North Atlantic and seas round the UK: each of the past 8 weeks observed, then each of the next 6 months
+             (mdata/lr_sst.py: put together from the newest week, the NMME models' average and the last ten years).
+             Observed: NOAA OISST v2.1's daily sea temperature (0.25 degrees, averaged to 1 degree) less its own
+             1991-2020 normal for the day (lr_sst_normal.json, five yearly waves fitted to PSL's daily long-term means).
+             The days are kept in longrange/oisst.npz, so a run reads only the new ones: from PSL's files
+             (mdata/lr_psl.py), or NCEI's or AWS's own copy when PSL does not answer.
              Until 25 Dec 2026 it used the files' ready-made anomaly, over PSL's OPeNDAP service, which stopped
              answering that week. That anomaly is not against 1991-2020, as the page says: its own normal (measured
              on 20 December) is 0.26 C lower over the North Atlantic, 0.27 in the Mediterranean, 0.13 west of
@@ -35,8 +36,8 @@ import numpy as np
 
 from .common import DATA, _replace
 from .lr_hindcast import _get, _nc3_layout
-from .lr_gefs import regrid, enc
-from . import lr_enso, lr_psl
+from .lr_gefs import regrid
+from . import lr_enso, lr_psl, lr_sst
 
 CACHE = DATA / 'longrange'
 NMME = 'https://ftp.cpc.ncep.noaa.gov/NMME/realtime_anom'
@@ -229,7 +230,16 @@ def sst_days(today: date, back=60, most=300.0):
     return {d: have[d] for d in keep}
 
 
-def _sst_forecast(init):
+def _sst_models(init):
+    """The NMME models' average for the seas, {month: difference from normal on the S grid}, for the month they begin in and the next
+    six. Read once and kept: the forecast is put together anew every day, with the newest week."""
+    f = CACHE / 'nmme_sst.npz'
+    try:
+        with np.load(f) as z:
+            if str(z['init']) == init:
+                return {str(m): np.where(a == -32768, np.nan, a / 100.0) for m, a in zip(z['months'], z['a'])}
+    except (OSError, KeyError, ValueError):
+        pass
     url = f'{NMME}/ENSMEAN/{init}/NMME.tmpsfc.{init[:6]}.ENSMEAN.anom.nc'
     dims, vs = _nc3_layout(_get(url, (0, 8191)))
     vd, t, begin = vs['fcst']
@@ -246,42 +256,28 @@ def _sst_forecast(init):
         a = np.frombuffer(_get(url, (off, off + 4 * (r1 - r0) * nlon - 1)), '>f4').reshape(r1 - r0, nlon).astype(float)
         a[np.abs(a) > 1e10] = np.nan
         out.append((_ym(init, k), regrid(lat[r0:r1], lon, a[None], SLAT, SLON)[0]))
-    return out
+    CACHE.mkdir(parents=True, exist_ok=True)
+    tmp = CACHE / 'nmme_sst.tmp.npz'
+    np.savez_compressed(tmp, init=init, months=np.array([m for m, _ in out]),
+                        a=np.stack([np.where(np.isfinite(a), np.clip(np.round(a * 100), -32000, 32000), -32768) for _, a in out]).astype(np.int16))
+    _replace(tmp, f)
+    return dict(out)
 
 
 def sst(init, old=None):
-    """The past 8 weeks observed (to the newest day NOAA has) and the next months forecast."""
+    """The seas as the page shows them (mdata/lr_sst.py): the past weeks measured, to the newest day NOAA has, and the next months. What
+    was there stays where nothing newer can be made: every part of it says its own dates."""
     today = datetime.now(timezone.utc).date()
-    frames = []
     try:
         days = {d: a - _sst_normal(d) for d, a in sst_days(today).items()}
-        end = max(days) if days else None
-        for w in range(7, -1, -1):
-            if end is None or (today - end).days > 10:
-                break
-            d1 = end - timedelta(days=7 * w)
-            wk = [days[d1 - timedelta(days=k)] for k in range(7) if d1 - timedelta(days=k) in days]
-            if len(wk) >= 5:
-                frames.append({'kind': 'obs', 'from': (d1 - timedelta(days=6)).isoformat(), 'to': d1.isoformat(),
-                               'a': enc(np.clip(np.mean(wk, 0), -5, 5), -5, 5)})
+        got = lr_sst.outlook(init, days, _sst_models(init), _sst_normal, SLAT, SLON, today, CACHE / 'sst_seas.json') if days and (today - max(days)).days <= 10 else None
     except Exception as e:                                               # noqa: BLE001
-        log(f'lr_drivers: sea temperatures: {type(e).__name__}: {e}'[:200])
-    if not frames:                                                       # nothing could be read: the weeks already shown stay
-        frames = [w for w in ((old or {}).get('frames') or []) if w.get('kind') == 'obs']
-    fc_old = [f for f in ((old or {}).get('frames') or []) if f.get('kind') == 'fcst']
-    if (old or {}).get('init') == init and fc_old:
-        frames += fc_old
-    else:
-        try:
-            for ym, a in _sst_forecast(init):
-                if int(ym) <= int(today.strftime('%Y%m')):
-                    continue                                              # a month already under way: the observed weeks show it
-                frames.append({'kind': 'fcst', 'month': ym, 'a': enc(np.clip(a, -5, 5), -5, 5)})
-        except Exception as e:                                           # noqa: BLE001
-            log(f'lr_drivers: NMME sst {e}')
-    return {'init': init, 'grid': {'lon0': float(SLON[0]), 'lat0': float(SLAT[0]), 'd': 1.0, 'nx': len(SLON), 'ny': len(SLAT), 'scale': 250, 'none': 255},
-            'range': [-5, 5], 'frames': frames,
-            'source': 'Observed: NOAA OISST v2.1 (NOAA PSL). Forecast: the NMME models\' average (NOAA CPC). Against 1991-2020.'}
+        log(f'lr_drivers: the seas: {type(e).__name__}: {e}'[:300])
+        got = None
+    if not got:
+        return old
+    return {'init': init, 'grid': {'lon0': float(SLON[0]), 'lat0': float(SLAT[0]), 'd': 1.0, 'nx': len(SLON), 'ny': len(SLAT), 'scale': 250, 'none': 255}, **got,
+            'source': 'Measured: NOAA OISST v2.1 (NOAA PSL). Forecast: the newest week, the NMME models (NOAA CPC) and the last ten years. Against 1991-2020.'}
 
 
 def run(old=None):

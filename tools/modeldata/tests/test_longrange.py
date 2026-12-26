@@ -192,8 +192,9 @@ def test_each_day_of_sea_temperature_is_read_once_and_once_more_when_it_is_final
 
 
 def test_no_answer_leaves_the_weeks_already_shown(oisst, monkeypatch):
-    monkeypatch.setattr(D, '_sst_forecast', lambda init: [])
+    old = {'init': '2026120800', 'frames': [{'kind': 'obs', 'from': '2026-12-15', 'to': '2026-12-21', 'a': 'x'}, {'kind': 'fcst', 'month': '202701', 'a': 'y'}]}
+    monkeypatch.setattr(D, '_sst_models', lambda init: {})
+    assert D.sst('2026120800', old) is old                               # the days are there, the models are not
     oisst.last = None
-    old = {'frames': [{'kind': 'obs', 'from': '2026-12-15', 'to': '2026-12-21', 'a': 'x'}, {'kind': 'fcst', 'month': '202701', 'a': 'y'}]}
-    out = D.sst('2026120800', old)
-    assert [f['a'] for f in out['frames'] if f['kind'] == 'obs'] == ['x']
+    monkeypatch.setattr(D, '_sst_models', lambda init: {'202701': 0})
+    assert D.sst('2026120800', old) is old and D.sst('2026120800') is None

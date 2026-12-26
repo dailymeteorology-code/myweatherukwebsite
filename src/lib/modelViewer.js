@@ -2676,7 +2676,7 @@ function drawSiteMark(ctx, x, base, X, th, haloW) {
 function runTitleOf(C) {
   if (C.head === false || !C.badge) return null;
   const a = String(C.badge[0] || '').trim(), b = String(C.badge[1] || '').trim().replace(/^T\+/, '+');
-  return a || b ? [a, b] : null;
+  return a || b ? [a, b, String(C.badge[2] || '').trim()] : null;
 }
 /* a key's title row: the run's two parts in ink and the accent, or one title in ink; the unit over the end of the
    colours (`w` along), or after the title when there is no room there */
@@ -2685,10 +2685,15 @@ function keyHead(ctx, K, x, y, w, u, th) {
   ctx.font = small;
   const uw = K.unit ? ctx.measureText(K.unit).width : 0;
   ctx.font = big;
-  const shown = fitText(ctx, title, Math.max(60 * u, w - (uw ? uw + 12 * u : 0))), [a, b] = K.runTitle && shown === K.keyTitle ? K.runTitle : [shown, ''];
+  const shown = fitText(ctx, title, Math.max(60 * u, w - (uw ? uw + 12 * u : 0))), [a, b, c] = K.runTitle && shown === K.keyTitle ? K.runTitle : [shown, ''];
   if (a) inkText(ctx, a, x, y, th.ink, th.halo, 4.5 * u);
   if (b) inkText(ctx, b, x + (a ? ctx.measureText(`${a}  `).width : 0), y, th.accent, th.halo, 4.5 * u);
-  const tw = ctx.measureText(shown).width;
+  let tw = ctx.measureText(shown).width;
+  if (c) {                                                 // what its first hours begin from, where there is room before the unit
+    ctx.font = small;
+    const cw = ctx.measureText(c).width;
+    if (tw + 12 * u + cw + (uw ? uw + 14 * u : 0) <= w) { inkText(ctx, c, x + tw + 12 * u, y, th.sub, th.halo, 4 * u); tw += 12 * u + cw; }
+  }
   if (uw) { ctx.font = small; inkText(ctx, K.unit, Math.max(x + tw + 9 * u, x + w - uw), y, th.sub, th.halo, 4 * u); }
 }
 /* the casing of a band of colours: a thin light (or dark) edge, and a fine line round that, so the palest and the
@@ -2823,7 +2828,7 @@ function drawChrome(ctx, R, u, C, st) {
     let foot = footY;
     /* the first key is headed by the run, in plain words, when the layer is named at the top */
     const run = runTitleOf(C);
-    for (const K of [run ? { ...C, keyTitle: run.join('  '), runTitle: run } : C, ...(C.extras || [])]) {
+    for (const K of [run ? { ...C, keyTitle: run.slice(0, 2).join('  ').trim(), runTitle: run } : C, ...(C.extras || [])]) {
       const k = drawKey(ctx, R, uk, K, foot, M, th);
       foot -= k.h + 16 * uk;
       keysRight = Math.max(keysRight, k.right);

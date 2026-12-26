@@ -34,7 +34,16 @@ const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gust
 /* a date's own order and signs: "25 de diciembre de 2026", "Freitag, 25. Dezember", "1er mai", "2026年12月25日" */
 const ES_MONTH = 'enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre';
 const DE_MONTH = 'Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Jan\\.|Feb\\.|Apr\\.|Aug\\.|Sept\\.|Okt\\.|Nov\\.|Dez\\.';
+/* Polish: a month on its own or with its year is in the nominative ("styczeń 2027"), after a day in the genitive, as the dictionary has
+   it ("25 stycznia"); what a pattern puts before it changes its ending: "od stycznia 2027", "w styczniu 2027" */
+const PL_MONTHS = [['stycznia', 'styczeń', 'styczniu'], ['lutego', 'luty', 'lutym'], ['marca', 'marzec', 'marcu'], ['kwietnia', 'kwiecień', 'kwietniu'], ['maja', 'maj', 'maju'], ['czerwca', 'czerwiec', 'czerwcu'],
+  ['lipca', 'lipiec', 'lipcu'], ['sierpnia', 'sierpień', 'sierpniu'], ['września', 'wrzesień', 'wrześniu'], ['października', 'październik', 'październiku'], ['listopada', 'listopad', 'listopadzie'], ['grudnia', 'grudzień', 'grudniu']];
+const plMonth = (from, to) => (w) => PL_MONTHS.find((m) => m[from] === w)?.[to] ?? w;
+const PL_NAMED = PL_MONTHS.map((m) => m[1]).join('|');
+const plEndings = (s) => s.replace(new RegExp(`(?<=(?:^| )(?:od|do|z|ze|dla|około|przebiegu?) )(?:${PL_NAMED})(?!\\p{L})`, 'gu'), plMonth(1, 0))
+  .replace(new RegExp(`(?<=(?:^| )[wW] )(?:${PL_NAMED})(?!\\p{L})`, 'gu'), plMonth(1, 2));
 const DATE_ORDER = {
+  pl: [[new RegExp(`^(?:${PL_MONTHS.map((m) => m[0]).join('|')})(?= \\d{4}$)`), plMonth(0, 1)]],
   es: [[new RegExp(`(\\d) (${ES_MONTH})\\b`, 'g'), '$1 de $2'], [new RegExp(`\\b(${ES_MONTH}) (\\d{4})\\b(?!:)`, 'g'), '$1 de $2']],
   de: [[new RegExp(`(\\d)([–-])(\\d{1,2}) (?=${DE_MONTH})`, 'g'), '$1.$2$3. '], [new RegExp(`(\\d) (?=${DE_MONTH})`, 'g'), '$1. '], [/(tag|woch) (?=\d{1,2}\.)/g, '$1, ']],
   fr: [[/(?<![\d:.])1 (?=janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc)/g, '1er ']],
@@ -74,7 +83,7 @@ export function compile(raw, code) {
   return { text, words, short, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
     /* Polish: midnight's ending after "until", "from" and "about" */
     dates: DATE_ORDER[code] || [],
-    fix: code === 'pl' ? (s) => s.replace(/(^| )(do|od|około) północ(?!y)/g, '$1$2 północy') : null, cache: new Map() };
+    fix: code === 'pl' ? (s) => plEndings(s.replace(/(^| )(do|od|około) północ(?!y)/g, '$1$2 północy')) : null, cache: new Map() };
 }
 
 /* a lowercase English word that is not a unit or a time ("the", "next"; not "min" or "pm") */
