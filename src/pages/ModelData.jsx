@@ -32,7 +32,7 @@ import {
   setTone, onWxIcons, probScaleKey, scaleRamp, DISPLAY, INK, ACCENT, familyRate, onSatTiles, SAT_CREDIT, setKeyScale, setKeyFade,
 } from '@/lib/modelViewer';
 import '@/components/modeldata/strata.css';
-import { useSectionActive } from '@/components/app/sectionActive';
+import { useBarOver, useSectionActive } from '@/components/app/sectionActive';
 import { useImmersive } from '@/components/app/immersive';
 import LayerBrowser from '@/components/modeldata/LayerBrowser';
 import LayerSheet from '@/components/modeldata/LayerSheet';
@@ -829,6 +829,7 @@ export default function ModelData() {
   /* computers and tablets: the flat page (plain bars, the map edge to edge); phones: the app's glass */
   const flat = vw >= 640;
   const T = THEMES[`${style === 'light' ? 'light' : 'dark'}${flat ? 'Flat' : ''}`];
+  useBarOver(T.light, sectionActive);                          // this page's look is its own, not the site's: the phone's tab bar goes by it
   /* the colour scales for the map's tone (cloud as a grey veil on the light map), set during render
      like the palette, so the layers made below already use them; put back when the page closes */
   setTone(MAP_STYLES[style]?.glass === 'light' ? 'light' : 'dark');
@@ -3932,7 +3933,7 @@ export default function ModelData() {
           <IconBtn title="Zoom out (−)" onClick={() => zoomBy(1 / 1.35)}><ZoomOut size={15} /></IconBtn>
           <IconBtn title="UK & Ireland" onClick={() => fit(REGIONS.uk.box)}><Maximize size={14} /></IconBtn>
           <IconBtn on={regionsOpen} title="Zoom to a region" onClick={() => setRegionsOpen((o) => !o)}><MapIcon size={14} /></IconBtn>
-          {!timeSteps && <IconBtn on={ptool?.kind === 'route'} title="A road\u2019s forecast (M6, A9…)" onClick={() => setPtool((o) => (o?.kind === 'route' ? null : { kind: 'route' }))}><Route size={14} /></IconBtn>}
+          {!timeSteps && <IconBtn on={ptool?.kind === 'route'} title="A road’s forecast (M6, A9…)" onClick={() => setPtool((o) => (o?.kind === 'route' ? null : { kind: 'route' }))}><Route size={14} /></IconBtn>}
           {isAdmin && <IconBtn on={drawOn} title="Draw on the map (admin)" onClick={() => { setDrawOn((o) => !o); setDrawDraft(null); }}><PenLine size={14} /></IconBtn>}
         </div>
       )}

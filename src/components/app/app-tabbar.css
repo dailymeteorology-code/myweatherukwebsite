@@ -116,8 +116,10 @@ html[data-immersive] .atb { translate: 0 calc(100% + 40px); opacity: 0; pointer-
 .atb-item[aria-current="page"] svg { stroke-width: 2.3; }
 .atb-item svg, .atb-item span { transition: scale 0.25s cubic-bezier(0.3, 1.6, 0.45, 1); }
 .atb-item span { white-space: nowrap; }
-/* the longest name, a touch tighter so it never meets its neighbours */
+/* the longest name, a touch tighter so it never meets its neighbours ("Avertissements" and "Ostrzeżenia" likewise) */
 .atb-item[data-tab='tcm'] span { font-size: 0.92em; letter-spacing: -0.035em; }
+html[lang='fr'] .atb-item[data-tab='warnings'] span { font-size: 0.86em; letter-spacing: -0.045em; }
+html[lang='pl'] .atb-item[data-tab='warnings'] span { font-size: 0.95em; letter-spacing: -0.03em; }
 .atb-item:focus-visible { outline: 2px solid var(--atb-tint); outline-offset: -3px; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -679,8 +679,14 @@ def run():
         if old is None:
             return None
         lo, hi, anom, agree, srcs, tw = old
+        if var == 'w':                                          # and as a share of the normal: 850 hPa is above the ground, so its m/s are not the wind people feel
+            m0 = int(yms[0][4:]) - 1
+            pct = 100 * anom / np.maximum(clim['w_m1'][m0] if len(yms) == 1 else clim['w_m3'][m0], 1.0)
+            info = {'pct': _enc(np.clip(pct, -60, 60), -60, 60), 'pct_range': [-60, 60]}
+        else:
+            info = {}
         return {'var': var, 'lo': _enc(lo * 100, 0, 100), 'hi': _enc(hi * 100, 0, 100), 'agree': _enc(agree * 100, 0, 100),
-                'sources': srcs, 'trust': tw, 'method': 'fixed', 'anom': _enc(np.clip(anom, *rng), *rng), 'anom_range': rng}
+                'sources': srcs, 'trust': tw, 'method': 'fixed', **info, 'anom': _enc(np.clip(anom, *rng), *rng), 'anom_range': rng}
 
     for key, yms in (('month', [first]), ('season', three)):
         p = {'key': key, 'months': yms, 'vars': {}}
@@ -696,7 +702,7 @@ def run():
         for var in ('t', 'p', 'w'):
             r = one(var, [ym], ym)
             if r:
-                p['vars'][var] = {k: r[k] for k in ('lo', 'hi', 'anom', 'anom_range', 'method', 'skill_uk') if k in r}
+                p['vars'][var] = {k: r[k] for k in ('lo', 'hi', 'anom', 'anom_range', 'pct', 'pct_range', 'method', 'skill_uk') if k in r}
         by_month.append(p)
     nm_names = [k for k in nm]
     out = {

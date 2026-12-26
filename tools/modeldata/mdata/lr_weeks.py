@@ -77,15 +77,19 @@ def unpack(d):
 _CAL = {}
 
 
-def calibration(v):
-    """lr_weeks_<v>.json, its arrays unpacked."""
-    if v not in _CAL:
+def fitted(name):
+    """A file of fitted numbers beside this one, its arrays unpacked."""
+    if name not in _CAL:
         def walk(x):
             if isinstance(x, dict):
                 return unpack(x) if 'q' in x and 'scale' in x else {k: walk(y) for k, y in x.items()}
             return [walk(y) for y in x] if isinstance(x, list) else x
-        _CAL[v] = walk(json.loads((HERE / f'lr_weeks_{v}.json').read_text()))
-    return _CAL[v]
+        _CAL[name] = walk(json.loads((HERE / f'{name}.json').read_text()))
+    return _CAL[name]
+
+
+def calibration(v):
+    return fitted(f'lr_weeks_{v}')
 
 
 def phase(d: date):

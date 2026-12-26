@@ -708,7 +708,7 @@ export default function TCMScreen() {
                 const r = dayRisk(d), noon = new Date(`${d.date}T12:00:00Z`), num = Number(d.date.slice(8)), word = dayWord(d.date);
                 return (
                   <button key={d.key} type="button" role="tab" aria-selected={i === dayI} className={`tc-day${i === dayI ? ' is-on' : ''}`} onClick={() => pickDay(d)} aria-label={`${longDay(d.date)}${r.words ? `: ${r.words}` : ''}`}>
-                    {many ? <><small>{noon.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short' })}</small>{num}</> : <span>{word === 'Today' ? word : `${word} ${num}`}</span>}
+                    {many ? <><small>{noon.toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short' })}</small>{num}</> : <span data-tight>{word === 'Today' ? word : `${word} ${num}`}</span>}
                     <i style={{ background: r.colour }} />
                   </button>
                 );

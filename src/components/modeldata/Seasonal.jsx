@@ -1,22 +1,29 @@
 /* MWUK Long Range (30 Nov 2026; remade 10 Dec 2026 for the 1.10 update, at the user's request: "make the 3 month and
    1 month likelihood cards better and make it much much much more accurate"). The chance of a cold, dry, calm or a
-   mild, wet, windy month and three months, for any place in the UK or Europe, from tools/modeldata/mdata/seasonal.py:
-   every member of the NMME seasonal models and NOAA CFSv2's runs of the past week, now CALIBRATED on 15 years of the
-   same models' real forecasts (mdata/lr_hindcast.py), against the observed 1991-2020 climate.
+   mild, wet, windy month and three months, for any place in the UK or Europe.
 
-   Three views, each chosen from the Long range picker (LongRange.jsx):
-     OutlookView     the 1-month or 3-month card: the main message first, the Met Office-style likelihood boxes the
+   The 1-month outlook (26 Dec 2026: "make each Long Range forecast and model much much better") is made from its own days
+   (tools/modeldata/mdata/lr_month.py): the next 30 days, or the calendar month ahead, and what it says comes with how sure
+   it is and how often such forecasts have been right. What is said is worked out in longrange/monthly.js.
+   The three months, and the months after the first, are the seasonal models' (tools/modeldata/mdata/seasonal.py): every
+   member of the NMME and NOAA CFSv2's runs of the past week, calibrated on 15 years of the same models' real forecasts
+   (mdata/lr_hindcast.py), against the observed 1991-2020 climate.
+
+   Two views, each chosen from the Long range picker (LongRange.jsx; how accurate they have been is in longrange/SkillView.jsx):
+     OutlookView     the 1-month or 3-month card: the main message first, then the Met Office-style likelihood boxes the
                      user liked, how sure we are (the skill such forecasts have really had) and what it means
-     ChanceMapsView  temperature, rain or wind on a map of the UK or Europe, month by month and the three months
-     SkillView       how accurate the outlooks have been, before and after the calibration
-   Every one downloads as a picture, and the month-by-month ones as an animation or video too. */
+     ChanceMapsView  temperature, rain or wind on a map of the UK or Europe: the next 30 days, month by month, and the
+                     three months together
+   Both download as a picture, and the ones with several steps as an animation or video too. */
 import React, { useMemo, useState } from 'react';
 import { Thermometer, CloudRain, Wind, MapPin, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from 'lucide-react';
 import { ChartHead, Explainer, Choice } from '@/components/modeldata/longrange/LrInfo';
 import LrDownload from '@/components/modeldata/longrange/LrDownload';
 import { aChance } from '@/lib/frostKey';
-import { MapCanvas, HtmlKey } from '@/components/modeldata/longrange/MapViews';
-import { MONTHS, MON3, ymName, ymShort, sampler, drawMap, drawKey, loadOutlines, PAL, issuedText, sign } from '@/components/modeldata/longrange/lrCommon';
+import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, NOTHING } from '@/components/modeldata/longrange/MapViews';
+import { MONTHS, ymName, ymShort, sampler, drawMap, drawKey, loadOutlines, PAL, VIEWS, issuedText, sign, fmtDay, dayMs } from '@/components/modeldata/longrange/lrCommon';
+import { NO_GAIN, LEAN, anyGrey, threeChances } from '@/components/modeldata/longrange/weekly';
+import { areaOf, shownNothing, monthSays, monthRecord, skillLevel, knownDays } from '@/components/modeldata/longrange/monthly';
 
 /* the three weathers, each with its own colours (as the outlook the user showed: blue / red, brown / teal,
    olive / purple), light and strong */
@@ -45,33 +52,26 @@ REGIONS[0].pts = REGIONS.slice(1).flatMap((r) => r.pts);
 /* ── the numbers ── */
 function samplersOf(sea, period, reach = 2) {
   if (!sea || !period) return null;
-  const g = sea.grid;
+  const g = sea.grid, G = sea.days?.gain_grid, [g0, g1] = sea.days?.gain_range || [0, 1];
   const out = {};
   for (const [k, v] of Object.entries(period.vars)) {
-    const [a0, a1] = v.anom_range || [0, 1];
-    out[k] = { lo: sampler(g, v.lo, 0, 100, reach), hi: sampler(g, v.hi, 0, 100, reach), anom: sampler(g, v.anom, a0, a1, reach),
-      agree: sampler(g, v.agree, 0, 100, reach), sources: v.sources || [], method: v.method, skillUk: v.skill_uk };
+    const pct = !!v.pct, [a0, a1] = (pct ? v.pct_range : v.anom_range) || [0, 1];         // the wind's difference is a share of normal
+    out[k] = { lo: sampler(g, v.lo, 0, 100, reach), hi: sampler(g, v.hi, 0, 100, reach), anom: sampler(g, pct ? v.pct : v.anom, a0, a1, reach), unit: pct ? '%' : VARS[k].unit,
+      up: v.up ? sampler(g, v.up, 0, 100, reach) : null, gain: v.gain && G ? sampler(G, v.gain, g0, g1) : null, days: v.made === 'days', record: v.record, method: v.method, skillUk: v.skill_uk };
   }
   return out;
 }
-/* the three chances at a place (a region: the mean of its towns), rounded to 5 % as the outlook gives them */
+/* the three chances at a place (a region: the mean of its towns), to the nearest 5% as the outlook gives them */
 export function chancesAt(s, place) {
   if (!s) return null;
   const pts = place.pts || [[place.lat, place.lon]];
-  let lo = 0, hi = 0, an = 0, ag = 0, n = 0, na = 0;
-  for (const [la, lo_] of pts) {
-    const a = s.lo(la, lo_), b = s.hi(la, lo_);
-    if (a == null || b == null) continue;
-    lo += a; hi += b; n++;
-    const x = s.anom(la, lo_);
-    if (x != null) { an += x; na++; }
-    ag += s.agree?.(la, lo_) ?? 0;
-  }
-  if (!n) return null;
-  lo /= n; hi /= n;
-  const r5 = (x) => Math.max(5, Math.round(x / 5) * 5);
-  const L = r5(lo), H = r5(hi);
-  return { lo: L, mid: 100 - L - H, hi: H, rawLo: lo, rawHi: hi, anom: na ? an / na : null, agree: ag / n, method: s.method, skillUk: s.skillUk };
+  const mean = (f) => { const x = f ? pts.map(([la, lo]) => f(la, lo)).filter((v) => v != null) : []; return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; };
+  const lo = mean(s.lo), hi = mean(s.hi);
+  if (lo == null || hi == null) return null;
+  const c = { ...threeChances(lo, hi), rawLo: lo, rawHi: hi, anom: mean(s.anom), unit: s.unit, days: s.days, method: s.method, skillUk: s.skillUk };
+  if (!s.days) return c;
+  Object.assign(c, { up: mean(s.up), gain: mean(s.gain), record: s.record, area: areaOf(place) });
+  return { ...c, nothing: shownNothing(c, c.area) };
 }
 /* which way it leans, and how strongly (from how far above the normal chance) */
 export function lean(c) {
@@ -82,22 +82,22 @@ export function lean(c) {
   if (top < 1.2) return { side: 'mid', strength };
   return { side: rh > rl ? 'hi' : 'lo', strength };
 }
-/* how sure: the skill these forecasts have really had (cross-validated, for the UK at this time of year) */
+/* how sure: the skill these forecasts have really had (cross-validated; for the seasonal models, for the UK at this time of year) */
 export function skillOf(c, k) {
-  if (k === 'w') return { level: 0, word: 'Not measured', note: 'no record of past wind forecasts is open to check it against, so it is kept close to the normal chances' };
+  if (c?.days) return { ...skillLevel(c.record?.[c.area]?.rpss), note: monthRecord(k, c, c.area) };
+  if (k === 'w') return { level: 0, word: 'Not tested yet', note: 'it has not been checked against past forecasts yet, so it is kept close to the normal chances' };
   if (!c || c.method !== 'calibrated' || c.skillUk == null) return { level: 0, word: 'Not measured yet', note: 'this run was made before the calibration: its chances are drawn back to normal by fixed weights' };
-  const r = c.skillUk;
-  const [level, word] = r <= 0.005 ? [1, 'Very low'] : r < 0.03 ? [2, 'Low'] : r < 0.08 ? [3, 'Modest'] : r < 0.15 ? [4, 'Fair'] : [5, 'Good'];
-  const pct = Math.round(r * 100);
-  return { level, word, note: pct > 0 ? `past forecasts like this one for this time of year beat simply expecting the normal by ${pct}%` : 'past forecasts like this one for this time of year were no better than expecting the normal, so its chances stay close to normal' };
+  const pct = Math.round(c.skillUk * 100);
+  return { ...skillLevel(c.skillUk), note: pct > 0 ? `past forecasts like this one for this time of year beat simply expecting the normal by ${pct}%` : 'past forecasts like this one for this time of year were no better than expecting the normal, so its chances stay close to normal' };
 }
 
-const fmtAnom = (k, a) => (a == null ? '' : k === 'p' ? `${a > 0 ? '+' : a < 0 ? '−' : ''}${Math.abs(Math.round(a))}% rain` : k === 't' ? `${sign(a)} °C` : `${sign(a)} m/s`);
+const signed = (a) => `${Math.round(a) > 0 ? '+' : Math.round(a) < 0 ? '−' : ''}${Math.abs(Math.round(a))}%`;
+const fmtAnom = (k, a, unit, days) => (a == null ? '' : k === 'p' ? `${signed(days ? Math.round(a / 5) * 5 : a)} rain` : k === 't' ? `${sign(a)} °C` : unit === '%' ? `${signed(a)} wind` : `${sign(a)} m/s`);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 /* the main message and what it means, in plain words */
 function message(ch, whenWord, periodNoun, winter) {
-  const ks = Object.keys(VARS).filter((k) => ch[k]);
+  const ks = Object.keys(VARS).filter((k) => ch[k] && !ch[k].nothing);
   const L = ks.map((k) => ({ k, c: ch[k], ...lean(ch[k]), top: Math.max(ch[k].rawLo, ch[k].rawHi) / 20 }));
   const tilted = L.filter((l) => l.side === 'hi' || l.side === 'lo').sort((a, b) => (a.k === 't' ? -0.15 : 0) + b.top - a.top - (b.k === 't' ? -0.15 : 0));
   let title, sub;
@@ -135,7 +135,7 @@ function message(ch, whenWord, periodNoun, winter) {
       if (l.side === 'lo') return `Calmer than usual is favoured: more still days${winter ? ', with fog and frost when skies clear' : ''}.`;
     }
     if (l.side === 'both') return `${V.short}: both extremes a little more likely than usual, so a ${periodNoun} of ups and downs.`;
-    return `${V.short}: no strong signal, so plan for typical ${whenWord} weather.`;
+    return whenWord ? `${V.short}: no strong signal, so plan for typical ${whenWord} weather.` : `${V.short}: no strong signal, so plan for the usual weather for the time of year.`;
   });
   means.push('These are chances, not certainties: even at twice the normal chance, the other outcomes still happen often.');
   return { title, sub, means };
@@ -164,7 +164,11 @@ function Dots({ level, colour, off }) {
     </span>
   );
 }
-function LikelihoodRow({ k, c, span, phone, t }) {
+/* "chance the month is": whole, so that it can be translated */
+const CHANCE_IS = { month: 'chance the month is', season: 'chance the season is', days: 'chance it is' };
+const NOTHING_HERE = 'No better than the average here, this far ahead';
+const NOTHING_WHY = 'Past forecasts were not clearly better than expecting an average month, so none is given.';
+function LikelihoodRow({ k, c, span, phone }) {
   const V = VARS[k];
   const Icon = V.icon;
   const sk = skillOf(c, k);
@@ -173,39 +177,89 @@ function LikelihoodRow({ k, c, span, phone, t }) {
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', margin: '0 0 6px 2px' }}>
         <Icon size={16} color="#2b2b2b" style={{ alignSelf: 'center' }} />
         <span style={{ fontSize: 15, fontWeight: 800, color: '#2b2b2b' }}>{V.name}</span>
-        {c.anom != null && <span style={{ fontSize: 12.5, fontWeight: 700, color: '#4a4a4a' }}>expected {fmtAnom(k, c.anom)}</span>}
+        {c.anom != null && !c.nothing && <span style={{ fontSize: 12.5, fontWeight: 700, color: '#4a4a4a' }}>expected {fmtAnom(k, c.anom, c.unit, c.days)}</span>}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderRadius: 6, overflow: 'hidden', border: '4px solid #fff', background: '#fff', gap: 4 }}>
-        {boxesOf(k, c).map((b) => (
-          <div key={b.key} style={{ display: 'grid', gridTemplateRows: '1fr auto', outline: b.most ? `3px solid ${b.col[1]}` : 'none', outlineOffset: -3, position: 'relative' }}>
-            <div style={{ background: b.col[0], textAlign: 'center', padding: phone ? '9px 3px 8px' : '12px 6px 11px' }}>
-              {b.most && <div style={{ fontSize: phone ? 8.5 : 10.5, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: b.col[1], marginBottom: 2 }}>Most likely</div>}
-              <div style={{ fontSize: phone ? 25 : 36, fontWeight: 850, lineHeight: 1, color: b.col[1] }}>{b.p}%</div>
-              <div style={{ fontSize: phone ? 9.5 : 12, fontWeight: 600, color: '#333', margin: '4px 0 3px', lineHeight: 1.2 }}>chance the {span} is</div>
-              <div style={{ fontSize: phone ? (b.word.length > 8 ? 12.5 : 17) : (b.word.length > 8 ? 18 : 26), fontWeight: 850, lineHeight: 1.05, color: b.col[1], textTransform: 'uppercase', letterSpacing: '0.01em' }}>{b.word}</div>
-            </div>
-            <div style={{ background: b.col[1], color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: phone ? 3 : 8, padding: phone ? '6px 3px' : '7px 6px' }}>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: phone ? 16 : 24, fontWeight: 850, lineHeight: 1 }}>{b.r.toFixed(1)}×</div>
-                <div style={{ fontSize: phone ? 9 : 11.5, fontWeight: 600, opacity: 0.95, marginTop: 2 }}>the normal chance</div>
+      {c.nothing ? (
+        <div style={{ borderRadius: 6, border: '4px solid #fff', background: '#C6CBD3', padding: phone ? '11px 12px' : '14px 16px', color: '#2b2b2b' }}>
+          <div style={{ fontSize: phone ? 15 : 17, fontWeight: 850, lineHeight: 1.25 }}>{NOTHING_HERE}</div>
+          <div style={{ fontSize: phone ? 12.5 : 13.5, fontWeight: 600, lineHeight: 1.45, marginTop: 3, color: '#3a3a3a' }}>{NOTHING_WHY}</div>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderRadius: 6, overflow: 'hidden', border: '4px solid #fff', background: '#fff', gap: 4 }}>
+          {boxesOf(k, c).map((b) => (
+            <div key={b.key} style={{ display: 'grid', gridTemplateRows: '1fr auto', outline: b.most ? `3px solid ${b.col[1]}` : 'none', outlineOffset: -3, position: 'relative' }}>
+              <div style={{ background: b.col[0], textAlign: 'center', padding: phone ? '9px 1px 8px' : '12px 6px 11px' }}>
+                {b.most && <div style={{ fontSize: phone ? 8.5 : 10.5, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: b.col[1], marginBottom: 2 }}>Most likely</div>}
+                <div style={{ fontSize: phone ? 25 : 36, fontWeight: 850, lineHeight: 1, color: b.col[1] }}>{b.p}%</div>
+                <div style={{ fontSize: phone ? 9.5 : 12, fontWeight: 600, color: '#333', margin: '4px 0 3px', lineHeight: 1.2 }}>{CHANCE_IS[span]}</div>
+                <div style={{ fontSize: phone ? (b.word.length > 8 ? 11.5 : 16.5) : (b.word.length > 8 ? 18 : 26), fontWeight: 850, lineHeight: 1.05, color: b.col[1], textTransform: 'uppercase', letterSpacing: phone ? 0 : '0.01em' }}>{b.word}</div>
               </div>
-              {!phone && <Arrow r={b.r} c={b.col[0]} />}
+              <div style={{ background: b.col[1], color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: phone ? 3 : 8, padding: phone ? '6px 3px' : '7px 6px' }}>
+                <div style={{ textAlign: 'center' }}>
+                  <div style={{ fontSize: phone ? 16 : 24, fontWeight: 850, lineHeight: 1 }}>{b.r.toFixed(1)}×</div>
+                  <div style={{ fontSize: phone ? 9 : 11.5, fontWeight: 600, opacity: 0.95, marginTop: 2 }}>the normal chance</div>
+                </div>
+                {!phone && <Arrow r={b.r} c={b.col[0]} />}
+              </div>
             </div>
+          ))}
+        </div>
+      )}
+      {!c.nothing && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 2px 0', fontSize: 12, color: '#3a3a3a', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 800 }}>{c.days ? 'Past forecasts:' : 'How sure:'}</span>
+          <Dots level={sk.level} colour="#2b2b2b" off="rgba(0,0,0,0.15)" />
+          <span style={{ fontWeight: 750 }}>{sk.word}</span>
+          {!phone && !c.days && <span style={{ color: '#555' }}>· {sk.note}</span>}
+        </div>
+      )}
+      {c.days && sk.note && <div style={{ margin: '3px 2px 0', fontSize: 12, lineHeight: 1.45, fontWeight: 600, color: '#4a4a4a' }}>{sk.note}</div>}
+    </div>
+  );
+}
+
+/* the 1-month outlook's answer: one sentence for each weather, what it looks like and how sure that is */
+function Answer({ ch, phone }) {
+  return (
+    <div aria-live="polite" style={{ margin: '6px 0 16px' }}>
+      <div style={{ display: 'grid', gap: phone ? 6 : 7 }}>{Object.keys(VARS).map((k) => {
+        const Icon = VARS[k].icon;
+        return (
+          <div key={k} style={{ display: 'flex', alignItems: 'flex-start', gap: phone ? 8 : 11 }}>
+            <Icon size={phone ? 19 : 23} color={ch[k]?.nothing ? '#6d727b' : VARS[k].hiC[1]} style={{ flexShrink: 0, marginTop: phone ? 1 : 2 }} />
+            <span style={{ fontSize: phone ? 16.5 : 21, fontWeight: ch[k]?.nothing ? 700 : 850, lineHeight: 1.25, letterSpacing: '-0.01em', color: ch[k]?.nothing ? '#555b65' : '#2b2b2b' }}>{monthSays(k, ch[k])}</span>
           </div>
-        ))}
+        );
+      })}</div>
+      <div style={{ fontSize: phone ? 12.5 : 13.5, fontWeight: 600, lineHeight: 1.45, marginTop: 9, color: '#4a4a4a' }}>The boxes give the chance of a month that is unusual for the time of year. Near average is six months in ten, so it usually has the highest chance.</div>
+    </div>
+  );
+}
+
+/* how much of the calendar month is known already: its days in a row, by what they come from */
+function KnownBar({ m, t }) {
+  const parts = knownDays(m);
+  if (!parts.length) return null;
+  const col = { gone: t.ink, near: t.accent, far: t.accent, beyond: t.ink2 }, op = { gone: 1, near: 1, far: 0.45, beyond: 0.3 };
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ fontSize: 13.5, fontWeight: 800, color: t.ink, marginBottom: 6 }}>How much of the month is known</div>
+      <div aria-hidden="true" style={{ display: 'flex', gap: 2, height: 10, marginBottom: 7 }}>
+        {parts.map(([, n, id]) => <span key={id} style={{ flex: `${n} 1 0`, borderRadius: 3, background: col[id], opacity: op[id] }} />)}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 2px 0', fontSize: 12, color: '#3a3a3a', flexWrap: 'wrap' }}>
-        <span style={{ fontWeight: 800 }}>How sure:</span>
-        <Dots level={sk.level} colour="#2b2b2b" off="rgba(0,0,0,0.15)" />
-        <span style={{ fontWeight: 750 }}>{sk.word}</span>
-        {!phone && <span style={{ color: '#555' }}>· {sk.note}</span>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 12.5, fontWeight: 650, color: t.ink3 }}>
+        {parts.map(([l, n, id]) => (
+          <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: col[id], opacity: op[id] }} />{`${l}: ${n}`}
+          </span>
+        ))}
       </div>
     </div>
   );
 }
 
 /* the outlook on a canvas (the PNG, GIF and MP4 downloads) */
-function drawOutlook(ctx, b, { ch, word, msg, light }) {
+function drawOutlook(ctx, b, { ch, msg, says }) {
   const ink = '#2b2b2b';
   const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   ctx.save();
@@ -221,9 +275,14 @@ function drawOutlook(ctx, b, { ch, word, msg, light }) {
     for (const w of txt.split(' ')) { const nx = cur ? `${cur} ${w}` : w; if (ctx.measureText(nx).width > maxW && cur) { out.push(cur); cur = w; } else cur = nx; }
     if (cur) out.push(cur); return out;
   };
-  for (const l of wrap(msg.title, b.w - 2 * pad)) { ctx.fillText(l, b.x + pad, y); y += fs * 1.3; }
-  ctx.font = `600 ${fs * 0.72}px ${FONT}`; ctx.fillStyle = '#3a3a3a';
-  for (const l of wrap(msg.sub, b.w - 2 * pad).slice(0, 3)) { ctx.fillText(l, b.x + pad, y + 2); y += fs * 0.95; }
+  if (says) {
+    ctx.font = `850 ${fs * 0.95}px ${FONT}`;
+    for (const x of says) for (const l of wrap(x, b.w - 2 * pad)) { ctx.fillText(l, b.x + pad, y); y += fs * 1.15; }
+  } else {
+    for (const l of wrap(msg.title, b.w - 2 * pad)) { ctx.fillText(l, b.x + pad, y); y += fs * 1.3; }
+    ctx.font = `600 ${fs * 0.72}px ${FONT}`; ctx.fillStyle = '#3a3a3a';
+    for (const l of wrap(msg.sub, b.w - 2 * pad).slice(0, 3)) { ctx.fillText(l, b.x + pad, y + 2); y += fs * 0.95; }
+  }
   y += fs * 0.5;
   const rowH = (b.h - (y - b.y) - pad - fs * 4.6) / 3;
   for (const k of Object.keys(VARS)) {
@@ -231,12 +290,19 @@ function drawOutlook(ctx, b, { ch, word, msg, light }) {
     if (!c) continue;
     const V = VARS[k];
     ctx.fillStyle = ink; ctx.font = `800 ${fs * 0.8}px ${FONT}`;
-    ctx.fillText(`${V.name}${c.anom != null ? `   (expected ${fmtAnom(k, c.anom)})` : ''}`, b.x + pad, y);
+    ctx.fillText(`${V.name}${c.anom != null && !c.nothing ? `   (expected ${fmtAnom(k, c.anom, c.unit, c.days)})` : ''}`, b.x + pad, y);
     const sk = skillOf(c, k);
     ctx.font = `700 ${fs * 0.6}px ${FONT}`; ctx.textAlign = 'right'; ctx.fillStyle = '#444';
-    ctx.fillText(`How sure: ${sk.word}`, b.x + b.w - pad, y + 3);
+    if (!c.nothing) ctx.fillText(`${c.days ? 'Past forecasts' : 'How sure'}: ${sk.word}`, b.x + b.w - pad, y + 3);
     ctx.textAlign = 'left';
     const by = y + fs * 1.05, bh = rowH - fs * 1.3, bw = (b.w - 2 * pad - 8) / 3;
+    if (c.nothing) {
+      ctx.fillStyle = '#C6CBD3'; ctx.fillRect(b.x + pad, by, b.w - 2 * pad, bh);
+      ctx.fillStyle = ink; ctx.font = `850 ${fs * 0.8}px ${FONT}`; ctx.fillText(NOTHING_HERE, b.x + pad + fs * 0.6, by + bh * 0.24);
+      ctx.fillStyle = '#3a3a3a'; ctx.font = `600 ${fs * 0.58}px ${FONT}`; wrap(NOTHING_WHY, b.w - 2 * pad - fs * 1.2).forEach((l, i) => ctx.fillText(l, b.x + pad + fs * 0.6, by + bh * 0.24 + fs * (1.15 + i * 0.75)));
+      y = by + bh + fs * 0.6;
+      continue;
+    }
     boxesOf(k, c).forEach((x, i) => {
       const bx = b.x + pad + i * (bw + 4);
       const top = bh * 0.68;
@@ -259,18 +325,41 @@ function drawOutlook(ctx, b, { ch, word, msg, light }) {
   ctx.font = `550 ${fs * 0.56}px ${FONT}`; ctx.fillStyle = '#333';
   for (const m of msg.means.slice(0, 4)) for (const l of wrap(`• ${m}`, b.w - 2 * pad).slice(0, 2)) { if (y > b.y + b.h - fs * 0.6) break; ctx.fillText(l, b.x + pad, y); y += fs * 0.7; }
   ctx.restore();
-  void light; void word;
 }
 
 /* "December 2026", "Dec–Feb 2026" or "Dec 2026–Feb 2027" */
 export const spanLabel = (months) => (months.length === 1 ? `${ymName(months[0])} ${months[0].slice(0, 4)}`
   : months[0].slice(0, 4) === months[2].slice(0, 4) ? `${ymShort(months[0])}–${ymShort(months[2])} ${months[2].slice(0, 4)}`
     : `${ymShort(months[0])} ${months[0].slice(0, 4)}–${ymShort(months[2])} ${months[2].slice(0, 4)}`);
-const sourcesLine = (sea) => `NMME ${sea.nmme?.init ? `${MONTHS[+sea.nmme.init.slice(4, 6) - 1]} ${sea.nmme.init.slice(0, 4)}` : ''} (${(sea.nmme?.models || []).map((m) => m.replace(/_/g, ' ')).join(', ')}) and NOAA CFSv2's ${sea.cfs?.runs || 0} runs of the past week, calibrated on CPC's real-time NMME forecasts since 2011; normal 1991–2020 (GHCN-CAMS, GPCP, NCEP/NCAR). NOAA, keyless.`;
+const sourcesLine = (sea) => `NMME ${sea.nmme?.init ? `${MONTHS[+sea.nmme.init.slice(4, 6) - 1]} ${sea.nmme.init.slice(0, 4)}` : ''} (${(sea.nmme?.models || []).map((m) => m.replace(/_/g, ' ')).join(', ')}) and NOAA CFSv2's ${sea.cfs?.runs || 0} runs of the past week, calibrated on CPC's real-time NMME forecasts since 2011; normal 1991–2020 (GHCN-CAMS, GPCP, NCEP/NCAR).`;
+
+/* what the 1-month outlook is made of */
+function monthSource(sea, share) {
+  const d = sea.days || {}, late = d.run_late && d.run_late !== d.run;
+  return `NOAA GEFS ${fmtDay(dayMs(d.run.slice(0, 10)))} 00Z run (31 members, via AWS${late ? `; days 15 to 35 from the ${fmtDay(dayMs(d.run_late.slice(0, 10)))} run` : ''})${d.ecmwf?.length ? ', with ECMWF\'s ensemble (50 members) for the first two weeks' : ''}, corrected on their past forecasts.${share > 0 ? ` The seasonal models (NMME and CFSv2) have a ${Math.round(share * 100)}% part in temperature and rain.` : ''} Normal: ERA5, 1991–2020.`;
+}
+
+const BOXES_MEAN = 'Cold, dry and calm are the lowest fifth of the 1991–2020 climate at that place; mild, wet and windy the highest fifth; near average the three fifths between. So the normal chance is 20%, 60% and 20%, and "2.0× the normal chance" means twice as likely as usual. The box with the highest chance is marked "Most likely".';
+function monthInfo(sea) {
+  const r = sea.next30?.vars?.t || sea.periods?.[0]?.vars?.t, d = sea.days || {};
+  return [
+    ['What this is', ['What the next 30 days, or the calendar month ahead, look like as a whole against normal: temperature, rain and wind, for the UK, a region or any place you pick on the maps.',
+      'It is about the average of the whole period. A mild month can still have a cold week in it: the week by week maps show those.']],
+    ['How to read it', ['The words at the top say which way it looks and how sure that is: "almost certainly" is a chance of 95% or more, "very likely" 85%, "likely" 70%, "leaning" 58%.', BOXES_MEAN]],
+    ['How good it has been', [
+      r?.record?.n > 0 && `Tested on ${r.record.n} past forecasts since ${(d.tested?.[0] || '2020').slice(0, 4)}: each year was forecast by a version that had never seen it. The line under each weather says how often it was on the right side of normal, and how far out it was.`,
+      r?.honest && `The chances are tested too: when the forecast said ${r.honest[0]}%, it was right ${r.honest[1]} times in 100.`,
+      'Rain and wind can only be told a week or two ahead. While the calendar month is more than 10 days off, those forecasts have been no better than the average, and the page says so instead of giving one.'].filter(Boolean)],
+    ['How it is made', ['Each day of the period is the best that is known of it. Days gone are as they were. The next two weeks come from NOAA\'s GEFS (31 forecasts) and ECMWF\'s ensemble (50), the three after that from GEFS. Any later days are the normal, moved by how far the climate has warmed.',
+      'The models\' own errors are measured on their past forecasts and taken out, and what is left is believed only as far as it has come true before. While the month is more than 8 days off, temperature and rain also keep part of the seasonal models\' outlook.',
+      'The wind is worked out from the pressure maps, which the models forecast best, so it is given as a share of the normal wind.']],
+    ['Why it matters for the UK', ['It says whether the month as a whole is likely to be cold or mild, wet or dry, windy or calm: useful for heating, travel, farming and flood risk, before a daily forecast can say anything.']],
+  ];
+}
 
 const OUTLOOK_INFO = (sea) => [
-  ['What this is', ['The chance that the month ahead, and the three months ahead, turn out cold, near average or mild; dry, near average or wet; calm, near average or windy, for the UK, a region or any place you pick on the maps.']],
-  ['What the boxes mean', ['Cold, dry and calm are the lowest fifth of the 1991–2020 climate at that place; mild, wet and windy the highest fifth; near average the three fifths between. So the normal chance is 20%, 60% and 20%, and "2.0× the normal chance" means twice as likely as usual. The box with the highest chance is marked "Most likely".']],
+  ['What this is', ['The chance that the three months ahead turn out cold, near average or mild; dry, near average or wet; calm, near average or windy, for the UK, a region or any place you pick on the maps.']],
+  ['What the boxes mean', [BOXES_MEAN]],
   ['How sure we are', ['Each forecast here has been tested against what really happened: 15 years of the same models\' real forecasts (every month since August 2011), each year checked with a fit made without it. "How sure" says how much better than simply expecting a normal month such forecasts were, for the UK at this time of year: temperature usually has some skill (much of it from the climate warming since 1991–2020), rain and wind very little. Where there is little skill, the chances stay close to normal, as they should.']],
   ['Where it comes from', ['Every member of the North American Multi-Model Ensemble\'s newest run (NOAA CPC) and NOAA CFSv2\'s four runs a day from the past week. Three honest forecasts are then blended, in the mix that scored best when tested on 15 years of real forecasts: the models\' members drawn back towards normal; the warming observed since 1991–2020 on its own; and the models calibrated on their own record (each model family counted by how well it has done, a fitted share of their signal and the spread of their real errors). Temperature leans most on the warming trend, rain mostly on the members kept close to normal, because that is what has worked.',
     sea?.verification ? null : 'This run is not calibrated yet: the chances are drawn back towards normal by fixed weights.']],
@@ -278,49 +367,68 @@ const OUTLOOK_INFO = (sea) => [
 ];
 
 /* ── the 1-month or 3-month card ── */
+const isWinter = (ym) => [12, 1, 2].includes(+ym.slice(4));
 export function OutlookView({ sea, t, phone, span, place: placeIn, setPlace, places }) {
   const [info, setInfo] = useState(false);
-  const period = sea?.periods?.find((p) => p.key === span);
+  const [which, setWhich] = useState('next30');                // the 1-month outlook: the next 30 days, or the calendar month
   const place = placeIn || REGIONS[0];
+  const month = sea?.periods?.find((p) => p.key === span);
+  const rolling = span === 'month' && which === 'next30' && sea?.next30 ? sea.next30 : null;
+  const period = rolling || month;
   const s = useMemo(() => samplersOf(sea, period), [sea, period]);
   const ch = useMemo(() => (s ? Object.fromEntries(Object.keys(VARS).map((k) => [k, chancesAt(s[k], place)])) : {}), [s, place]);
   if (!period) return <p style={{ fontSize: 13, color: t.ink2 }}>No forecast for this period yet.</p>;
-  const months = period.months;
-  const when = spanLabel(months);
-  const whenWord = months.length === 1 ? ymName(months[0]) : `${ymName(months[0])} to ${ymName(months[2])}`;
+  const months = rolling ? [rolling.from, rolling.to].map((d) => d.slice(0, 7).replace('-', '')) : period.months;
+  const when = rolling ? `${fmtDay(dayMs(rolling.from))} – ${fmtDay(dayMs(rolling.to))}` : spanLabel(months);
+  const whenWord = rolling ? null : months.length === 1 ? ymName(months[0]) : `${ymName(months[0])} to ${ymName(months[2])}`;
   const word = span === 'month' ? 'month' : 'season';
-  const winter = months.some((ym) => [12, 1, 2].includes(+ym.slice(4)));
+  const winter = months.some(isWinter);
+  const byDays = Object.values(ch).some((c) => c?.days);        // made from its days: it says how sure it is in words
   const msg = message(ch, whenWord, span === 'month' ? 'month' : 'three months', winter);
+  const source = byDays ? monthSource(sea, rolling ? 0 : sea.days?.month?.share) : sourcesLine(sea);
+  const issued = issuedText(byDays ? sea.days.made : sea.updated);
+  const title = span === 'season' ? `3-month outlook: ${when}` : rolling ? '1-month outlook: the next 30 days' : `1-month outlook: ${when}`;
   // the downloads: the card; for three months, each month and then the three together
   const frames = span === 'season' ? [...(sea.months || []).map((p) => ({ p, label: `${ymName(p.months[0])} ${p.months[0].slice(0, 4)}`, word: 'month' })), { p: period, label: when, word: 'season' }] : [{ p: period, label: when, word: 'month' }];
   const getSpec = () => ({
-    name: `${span === 'month' ? '1-month' : '3-month'}_outlook_${place.name.replace(/[^A-Za-z0-9]+/g, '_')}_${months[0]}`,
+    name: `${span === 'month' ? '1-month' : '3-month'}_outlook_${place.name.replace(/[^A-Za-z0-9]+/g, '_')}_${rolling ? rolling.from : months[0]}`,
     W: 1080, H: 1350, light: t.light, count: frames.length, current: frames.length - 1, delay: () => 2600,
     title: `MWUK ${span === 'month' ? '1-month' : '3-month'} outlook: ${place.name === 'the UK' ? 'the UK' : place.name}`,
-    label: (i) => `${frames[i].label}: likelihood of a cold or mild, dry or wet, calm or windy ${frames[i].word === 'month' ? 'month' : 'three months'}`,
-    source: sourcesLine(sea), issued: issuedText(sea.updated),
+    label: (i) => (rolling ? `The next 30 days, ${when}` : `${frames[i].label}: likelihood of a cold or mild, dry or wet, calm or windy ${frames[i].word === 'month' ? 'month' : 'three months'}`),
+    source, issued,
     body: async (ctx, i, b) => {
       const f = frames[i];
       const ss = samplersOf(sea, f.p);
       const c = Object.fromEntries(Object.keys(VARS).map((k) => [k, ss[k] ? chancesAt(ss[k], place) : null]));
-      const ww = f.p.months.length === 1 ? ymName(f.p.months[0]) : `${ymName(f.p.months[0])} to ${ymName(f.p.months[2])}`;
-      drawOutlook(ctx, b, { ch: c, word: f.word, msg: message(c, ww, f.word === 'month' ? 'month' : 'three months', winter), light: t.light });
+      const fm = f.p.months || months, ww = rolling ? null : fm.length === 1 ? ymName(fm[0]) : `${ymName(fm[0])} to ${ymName(fm[2])}`;
+      drawOutlook(ctx, b, { ch: c, msg: message(c, ww, f.word === 'month' ? 'month' : 'three months', fm.some(isWinter)), says: Object.values(c).some((x) => x?.days) ? Object.keys(VARS).map((k) => monthSays(k, c[k])) : null });
     },
   });
   return (
     <div>
-      <ChartHead t={t} phone={phone} title={`${span === 'month' ? '1-month' : '3-month'} outlook: ${when}`} info infoOpen={info} onInfo={() => setInfo((x) => !x)}
-        sub={`How likely a cold or mild, dry or wet, calm or windy ${span === 'month' ? 'month' : 'three months'} is, against the normal chance (1991–2020).`}
+      <ChartHead t={t} phone={phone} title={title} info infoOpen={info} onInfo={() => setInfo((x) => !x)}
+        sub={span === 'month' && byDays ? 'What the month as a whole looks like against normal, how sure that is, and how good such forecasts have been.'
+          : `How likely a cold or mild, dry or wet, calm or windy ${span === 'month' ? 'month' : 'three months'} is, against the normal chance (1991–2020).`}
         right={<LrDownload t={t} getSpec={getSpec} frames={frames.length > 1} />} />
-      {info && <Explainer t={t} sections={OUTLOOK_INFO(sea)} onClose={() => setInfo(false)} />}
+      {info && <Explainer t={t} sections={span === 'month' && byDays ? monthInfo(sea) : OUTLOOK_INFO(sea)} onClose={() => setInfo(false)} />}
+      {span === 'month' && sea.next30 && month && (
+        <div style={{ margin: '4px 0 8px' }}>
+          <Choice t={t} label="Which 30 days" value={rolling ? 'next30' : 'month'} onChange={setWhich} items={[['next30', 'The next 30 days'], ['month', `${ymName(month.months[0])} ${month.months[0].slice(0, 4)}`]]} />
+        </div>
+      )}
       <PlacePicker t={t} place={place} setPlace={setPlace} places={places} />
       <div style={{ background: '#D8D8D8', borderRadius: t.flat ? 10 : 16, padding: phone ? '14px 10px 4px' : '18px 20px 6px', color: '#2b2b2b' }}>
         <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#555' }}>{when} · {place.name === 'the UK' ? 'The whole UK' : place.name}</div>
-        <div style={{ fontSize: phone ? 19 : 25, fontWeight: 850, lineHeight: 1.15, margin: '4px 0 4px', letterSpacing: '-0.01em' }}>{msg.title}</div>
-        <div style={{ fontSize: phone ? 13 : 14.5, fontWeight: 600, color: '#3a3a3a', lineHeight: 1.45, marginBottom: 14 }}>{msg.sub}</div>
-        {Object.keys(VARS).map((k) => ch[k] && <LikelihoodRow key={k} k={k} c={ch[k]} span={word} phone={phone} t={t} />)}
+        {byDays ? <Answer ch={ch} phone={phone} /> : (
+          <>
+            <div style={{ fontSize: phone ? 19 : 25, fontWeight: 850, lineHeight: 1.15, margin: '4px 0 4px', letterSpacing: '-0.01em' }}>{msg.title}</div>
+            <div style={{ fontSize: phone ? 13 : 14.5, fontWeight: 600, color: '#3a3a3a', lineHeight: 1.45, marginBottom: 14 }}>{msg.sub}</div>
+          </>
+        )}
+        {Object.keys(VARS).map((k) => ch[k] && <LikelihoodRow key={k} k={k} c={ch[k]} span={rolling ? 'days' : word} phone={phone} />)}
       </div>
       <div style={{ margin: '12px 0 0', padding: phone ? '10px 12px' : '12px 16px', borderRadius: t.flat ? 10 : 16, background: t.track }}>
+        {byDays && !rolling && <KnownBar m={sea.days?.month} t={t} />}
         <div style={{ fontSize: 13.5, fontWeight: 800, color: t.ink, marginBottom: 4 }}>What it means</div>
         {msg.means.map((m) => <p key={m} style={{ margin: '3px 0', fontSize: 13, lineHeight: 1.5, color: t.ink3 }}>{m}</p>)}
       </div>
@@ -330,7 +438,7 @@ export function OutlookView({ sea, t, phone, span, place: placeIn, setPlace, pla
           <MonthStrip sea={sea} place={place} t={t} />
         </div>
       )}
-      <p style={{ margin: '10px 0 0', fontSize: 11.5, lineHeight: 1.45, color: t.ink2 }}>Updated {issuedText(sea.updated)}. {sourcesLine(sea)}</p>
+      <p style={{ margin: '10px 0 0', fontSize: 11.5, lineHeight: 1.45, color: t.ink2 }}>Updated {issued}. {source}</p>
     </div>
   );
 }
@@ -361,9 +469,10 @@ function MonthStrip({ sea, place, t }) {
         <div key={r.ym} style={{ borderRadius: t.flat ? 10 : 14, padding: '8px 10px', background: t.track }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: t.ink, marginBottom: 4 }}>{ymName(r.ym)}</div>
           {Object.keys(VARS).map((k) => {
-            const c = r[k];
+            const c = r[k], V = VARS[k];
             if (!c) return null;
-            const l = lean(c), V = VARS[k];
+            if (c.nothing) return <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 12, fontWeight: 600, color: t.ink2, padding: '2px 0' }} title={NOTHING_HERE}><span>{V.short}</span><span>–</span></div>;
+            const l = lean(c);
             const w = l.side === 'hi' ? V.hi : l.side === 'lo' ? V.lo : 'Near avg';
             const col = l.side === 'hi' ? V.hiC[1] : l.side === 'lo' ? V.loC[1] : t.ink2;
             const p = l.side === 'hi' ? c.hi : l.side === 'lo' ? c.lo : c.mid;
@@ -380,28 +489,35 @@ function MonthStrip({ sea, place, t }) {
 }
 
 /* ── the chance maps ── */
-const MAP_SPAN = { t: 3, p: 40, w: 1.5 };
-function chanceLayer(sea, period, k, mode) {
-  const ss = samplersOf(sea, period, 4);
-  const S = ss?.[k];
+const spanOf = (k, unit) => (k === 't' ? 3 : k === 'p' ? 60 : unit === '%' ? 20 : 1.5);
+const madeByDays = (period) => Object.values(period?.vars || {}).some((v) => v.made === 'days');
+function chanceLayer(sea, period, k, mode, light) {
+  const S = samplersOf(sea, period, 4)?.[k];
   if (!S) return null;
-  if (mode === 'lean') return { value: (la, lo) => { const a = S.lo(la, lo), b = S.hi(la, lo); return a == null || b == null ? null : (b - a) / 100; }, colour: (d) => PAL[k](d / 0.35), landOnly: k === 't' };
-  return { value: S.anom, colour: (a) => PAL[k](a / MAP_SPAN[k]), landOnly: k === 't' };
+  const read = mode === 'lean' ? (la, lo) => { const a = S.lo(la, lo), b = S.hi(la, lo); return a == null || b == null ? null : (b - a) / 100; } : S.anom;
+  const span = mode === 'lean' ? LEAN : spanOf(k, S.unit), grey = greyOf(light);
+  return {
+    value: (la, lo) => { const v = read(la, lo); if (v == null) return null; const g = S.gain?.(la, lo); return g != null && g < NO_GAIN ? NOTHING : v; },
+    colour: (v) => (v === NOTHING ? grey : PAL[k](v / span)), landOnly: k === 't',
+  };
 }
-function chanceKey(k, mode) {
+function chanceKey(k, mode, unit) {
   const V = VARS[k];
-  if (mode === 'lean') return { from: -0.35, to: 0.35, labels: [[-0.35, `${V.lo} more likely`], [0, 'no lean'], [0.35, `${V.hi} more likely`]], colour: (d) => PAL[k](d / 0.35), title: `Which way ${V.name.toLowerCase()} leans` };
-  const s = MAP_SPAN[k];
-  const f = (x) => (k === 'p' ? `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)}%` : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)} ${V.unit}`);
+  if (mode === 'lean') return { from: -LEAN, to: LEAN, labels: [[-LEAN, `${V.lo} more likely`], [0, 'no lean'], [LEAN, `${V.hi} more likely`]], colour: (d) => PAL[k](d / LEAN), title: `Which way ${V.name.toLowerCase()} leans` };
+  const s = spanOf(k, unit);
+  const f = (x) => (unit === '%' ? `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)}%` : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)} ${unit}`);
   return { from: -s, to: s, labels: [[-s, f(-s)], [-s / 2, f(-s / 2)], [0, 'normal'], [s / 2, f(s / 2)], [s, f(s)]], colour: (a) => PAL[k](a / s), title: `Expected ${V.name.toLowerCase()} against the 1991–2020 normal` };
 }
-const CHANCE_INFO = (k) => [
-  ['What it is', [`The chance of a ${VARS[k].lo.toLowerCase()} or ${VARS[k].hi.toLowerCase()} month (or three months) at every place in the UK and Europe, from the same calibrated forecast as the outlook cards.`]],
+const CHANCE_INFO = (k, days) => [
+  ['What it is', [days ? `The chance of a ${VARS[k].lo.toLowerCase()} or ${VARS[k].hi.toLowerCase()} month (or three months) at every place in the UK and Europe, from the same forecasts as the outlook cards.`
+    : `The chance of a ${VARS[k].lo.toLowerCase()} or ${VARS[k].hi.toLowerCase()} month (or three months) at every place in the UK and Europe, from the same calibrated forecast as the outlook cards.`]],
   ['How to read it', ['"Which way it leans": the stronger the colour, the more one side is favoured over the other; pale means no strong signal. "Difference from normal": the forecast\'s best estimate of the month\'s average against 1991–2020.',
     'Step through the months, or the three months together. Tap any place to see its own chances; the outlook cards use the same place.',
+    days ? 'Grey means that past forecasts this far ahead were not clearly better there than expecting an average month, so nothing is drawn.' : null,
     k === 't' ? 'Temperature is shown over land only: the observed record it is judged against is a land record.' : null]],
+  days ? ['Where it comes from', ['The next 30 days and the first month are made from their own days, by the daily models. The later months and the three months together come from the seasonal models, which know much less: expect paler maps.']] : null,
   ['Why it matters for the UK', ['Seasonal forecasts are more useful over big areas and long spans than for one town in one week: look at the broad pattern and how it changes month by month.']],
-];
+].filter(Boolean);
 
 export function ChanceMapsView({ sea, t, phone, varKey, place, setPlace }) {
   const [step, setStep] = useState(0);
@@ -409,44 +525,49 @@ export function ChanceMapsView({ sea, t, phone, varKey, place, setPlace }) {
   const [view, setView] = useState('uk');
   const [info, setInfo] = useState(false);
   const steps = useMemo(() => {
-    const out = (sea?.months || []).map((p) => ({ p, label: `${ymName(p.months[0])} ${p.months[0].slice(0, 4)}`, short: ymShort(p.months[0]) }));
+    const out = sea?.next30 ? [{ p: sea.next30, label: 'The next 30 days', short: 'Next 30 days', days: `${fmtDay(dayMs(sea.next30.from))} – ${fmtDay(dayMs(sea.next30.to))}` }] : [];
+    out.push(...(sea?.months || []).map((p) => ({ p, label: `${ymName(p.months[0])} ${p.months[0].slice(0, 4)}`, short: ymShort(p.months[0]) })));
     const season = sea?.periods?.find((p) => p.key === 'season');
     if (season) out.push({ p: season, label: `${spanLabel(season.months)} together`, short: `${ymShort(season.months[0])}–${ymShort(season.months[2])}` });
     return out;
   }, [sea]);
-  const st = steps[Math.min(step, steps.length - 1)];
-  const layer = useMemo(() => (st ? chanceLayer(sea, st.p, varKey, mode) : null), [sea, st, varKey, mode]);
+  const at = Math.min(step, steps.length - 1);
+  const st = steps[at];
+  const layer = useMemo(() => (st ? chanceLayer(sea, st.p, varKey, mode, t.light) : null), [sea, st, varKey, mode, t.light]);
   const ss = useMemo(() => (st ? samplersOf(sea, st.p) : null), [sea, st]);
   if (!st || !layer) return <p style={{ fontSize: 13, color: t.ink2 }}>No map for this yet.</p>;
   const V = VARS[varKey];
-  const K = chanceKey(varKey, mode);
-  const picked = place?.id === 'pt' ? place : null;
-  const c = picked && ss?.[varKey] ? chancesAt(ss[varKey], picked) : null;
+  const K = chanceKey(varKey, mode, ss[varKey].unit);
+  const picked = place?.id === 'pt' ? place : null, shown = place || REGIONS[0];            // a marked place on the map; the place the words are about
+  const c = ss[varKey] ? chancesAt(ss[varKey], shown) : null;
+  const made = steps.some((x) => madeByDays(x.p));
+  const greyed = (x) => anyGrey(sea.days?.gain_grid, x.p.vars[varKey]?.gain, sea.days?.gain_range || [0, 1], VIEWS[view].box);
+  const sourceOf = (x) => (madeByDays(x.p) ? monthSource(sea, x.p === sea.next30 ? 0 : sea.days?.month?.share) : sourcesLine(sea));
   const getSpec = () => ({
-    name: `${V.short}_chances_${mode}_${view}_${steps[0].p.months[0]}`, W: 1080, H: 1350, light: t.light, count: steps.length, current: Math.min(step, steps.length - 1), delay: () => 1800,
-    title: `${V.name}: ${mode === 'lean' ? 'which way it leans' : 'difference from normal'}`, label: (i) => steps[i].label,
-    source: sourcesLine(sea), issued: issuedText(sea.updated),
+    name: `${V.short}_chances_${mode}_${view}_${steps[0].p.from || steps[0].p.months[0]}`, W: 1080, H: 1350, light: t.light, count: steps.length, current: at, delay: () => 1800,
+    title: `${V.name}: ${mode === 'lean' ? 'which way it leans' : 'difference from normal'}`, label: (i) => (steps[i].days ? `${steps[i].label}, ${steps[i].days}` : steps[i].label),
+    source: made ? 'The next 30 days and the first month: NOAA GEFS and ECMWF\'s ensemble, corrected on their past forecasts. Later months: the NMME models and NOAA CFSv2, calibrated on theirs. Normal: 1991–2020.' : sourcesLine(sea), issued: issuedText(sea.updated),
     body: async (ctx, i, b) => {
       await loadOutlines();
-      const L = chanceLayer(sea, steps[i].p, varKey, mode);
-      const mapH = b.h - 90;
-      const mw = Math.min(b.w, mapH / 1.0);
-      drawMap(ctx, b.x + (b.w - mw) / 2, b.y, mw, mapH, { view, light: t.light, layer: L, step: 2, place: picked });
-      drawKey(ctx, b.x + b.w * 0.06, b.y + mapH + 38, b.w * 0.88, { ...K, light: t.light, h: 18 });
+      const L = chanceLayer(sea, steps[i].p, varKey, mode, t.light), S = samplersOf(sea, steps[i].p)[varKey];
+      const mw = Math.min(b.w, b.h - 122), x = b.x + b.w * 0.06, y = b.y + mw + 38;                  // a square, as on the page: the frame its data fills
+      drawMap(ctx, b.x + (b.w - mw) / 2, b.y, mw, mw, { view, light: t.light, layer: L, step: 2, place: picked });
+      drawKey(ctx, x, y, b.w * 0.88, { ...chanceKey(varKey, mode, S.unit), light: t.light, h: 18 });
+      if (greyed(steps[i])) drawGreyKey(ctx, x, y + 50, b.w * 0.88, t.light);
     },
   });
   return (
     <div>
       <ChartHead t={t} phone={phone} title={`${V.name}: chances on the map`} info infoOpen={info} onInfo={() => setInfo((x) => !x)}
-        sub={`Month by month and the three months together, from the calibrated forecast behind the outlook cards.`}
+        sub={made ? 'The next 30 days, month by month, and the three months together: which way each leans, and how strongly.' : 'Month by month and the three months together, from the calibrated forecast behind the outlook cards.'}
         right={<LrDownload t={t} getSpec={getSpec} />} />
-      {info && <Explainer t={t} sections={CHANCE_INFO(varKey)} onClose={() => setInfo(false)} />}
+      {info && <Explainer t={t} sections={CHANCE_INFO(varKey, made)} onClose={() => setInfo(false)} />}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-        <Choice t={t} small={phone} label="When" value={Math.min(step, steps.length - 1)} onChange={setStep} items={steps.map((x, i) => [i, phone ? x.short : x.label])} />
+        <Choice t={t} small={phone} label="When" value={at} onChange={setStep} items={steps.map((x, i) => [i, phone ? x.short : x.label])} />
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
         <Choice t={t} small label="Show" value={mode} onChange={setMode} items={[['lean', 'Which way it leans'], ['anom', 'Difference from normal']]} />
-        <Choice t={t} small label="Area" value={view} onChange={setView} items={[['uk', 'UK'], ['eu', 'Europe']]} />
+        <Choice t={t} small label="Area" value={view} onChange={setView} items={[['uk', 'UK'], ['seu', 'Europe']]} />
       </div>
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: phone ? '1fr' : 'minmax(0, 1.25fr) minmax(250px, 1fr)', alignItems: 'start' }}>
         <div>
@@ -454,101 +575,29 @@ export function ChanceMapsView({ sea, t, phone, varKey, place, setPlace }) {
             onPick={(p) => setPlace({ id: 'pt', lat: p.lat, lon: p.lon, name: `${p.lat.toFixed(1)}°N ${Math.abs(p.lon).toFixed(1)}°${p.lon < 0 ? 'W' : 'E'}` })}
             label={`${V.name} map, ${st.label}: tap a place to see its chances`} />
           <HtmlKey t={t} {...K} />
+          {greyed(st) && <GreyKey t={t} />}
         </div>
         <div>
-          <div style={{ fontSize: 13.5, fontWeight: 800, color: t.ink, marginBottom: 4 }}>{c ? `${picked.name}, ${st.label}` : 'Tap the map for any place'}</div>
-          {c ? (
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: t.ink, marginBottom: 4 }}><span>{shown.name === 'the UK' ? 'The whole UK' : shown.name}</span>{' · '}<span>{st.days || st.label}</span></div>
+          {c?.days && <div style={{ fontSize: phone ? 16.5 : 18, fontWeight: 850, lineHeight: 1.25, color: t.ink, margin: '2px 0 8px' }}>{monthSays(varKey, c)}</div>}
+          {c && !c.nothing ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
               {boxesOf(varKey, c).map((b) => (
                 <div key={b.key} style={{ background: b.col[0], borderRadius: 8, textAlign: 'center', padding: '8px 4px', outline: b.most ? `2px solid ${b.col[1]}` : 'none', outlineOffset: -2 }}>
                   <div style={{ fontSize: 20, fontWeight: 850, color: b.col[1] }}>{b.p}%</div>
                   <div style={{ fontSize: 11, fontWeight: 800, color: b.col[1], textTransform: 'uppercase' }}>{b.word}</div>
-                  <div style={{ fontSize: 11, fontWeight: 650, color: '#333' }}>{b.r.toFixed(1)}× normal</div>
+                  <div style={{ fontSize: 11, fontWeight: 650, color: '#333' }}>{`${b.r.toFixed(1)}× normal`}</div>
                 </div>
               ))}
             </div>
-          ) : <p style={{ fontSize: 12.5, color: t.ink2, lineHeight: 1.5, margin: 0 }}>Its chances appear here, and the 1-month and 3-month outlooks switch to it.</p>}
-          {c?.anom != null && <p style={{ margin: '6px 0 0', fontSize: 12.5, fontWeight: 650, color: t.ink3 }}>Expected: {fmtAnom(varKey, c.anom)} against 1991–2020.</p>}
-          {c && <p style={{ margin: '4px 0 0', fontSize: 12, color: t.ink2 }}>How sure (the UK at this time of year): {skillOf(c, varKey).word}.</p>}
+          ) : !c && <p style={{ fontSize: 12.5, color: t.ink2, lineHeight: 1.5, margin: 0 }}>No forecast for this place.</p>}
+          {c?.anom != null && !c.days && <p style={{ margin: '6px 0 0', fontSize: 12.5, fontWeight: 650, color: t.ink3 }}>Expected: {fmtAnom(varKey, c.anom, c.unit)} against 1991–2020.</p>}
+          {c && (c.days ? <p style={{ margin: '8px 0 0', fontSize: 12.5, lineHeight: 1.45, fontWeight: 600, color: t.ink3 }}>{skillOf(c, varKey).note}</p>
+            : <p style={{ margin: '4px 0 0', fontSize: 12, color: t.ink2 }}>How sure (the UK at this time of year): {skillOf(c, varKey).word}.</p>)}
+          <p style={{ margin: '10px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2 }}>Tap the map for any other place: the 1-month and 3-month outlooks switch to it too.</p>
         </div>
       </div>
-      <p style={{ margin: '10px 0 0', fontSize: 11.5, lineHeight: 1.45, color: t.ink2 }}>{sourcesLine(sea)}</p>
-    </div>
-  );
-}
-
-/* ── how accurate: the calibration's leave-one-year-out check ── */
-const PERIOD_NAMES = { month: 'The month ahead', m2: 'The second month', m3: 'The third month', season: 'The three months ahead' };
-export function SkillView({ sea, t, phone }) {
-  const [info, setInfo] = useState(false);
-  const V = sea?.verification;
-  if (!V) return <p style={{ fontSize: 13, color: t.ink2 }}>The accuracy check appears here once the calibration has been fitted.</p>;
-  const rows = [];
-  for (const k of ['t', 'p']) for (const per of ['month', 'season']) {
-    const r = V.vars[`${k}_${per}`];
-    if (r) rows.push({ k, per, r });
-  }
-  const pct = (x) => { if (x == null) return '–'; const r = Math.round(x * 100); return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r)}%`; };
-  const col = (x) => (x == null ? t.ink2 : x > 0.005 ? '#2E9E6A' : x < -0.005 ? '#D6465A' : t.ink2);
-  const yrs = rows[0]?.r?.years;
-  const draw = (ctx, b) => {
-    const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    const fs = b.w / 34;
-    ctx.save();
-    ctx.fillStyle = t.light ? '#0B1A31' : '#F2F6FB'; ctx.textBaseline = 'top';
-    const cx = [b.x, b.x + b.w * 0.46, b.x + b.w * 0.64, b.x + b.w * 0.82];
-    ctx.font = `800 ${fs * 0.8}px ${FONT}`;
-    ['', 'Before', 'After', 'Trend alone'].forEach((h, i) => ctx.fillText(h, cx[i], b.y));
-    let y = b.y + fs * 1.6;
-    for (const { k, per, r } of rows) {
-      ctx.font = `750 ${fs * 0.78}px ${FONT}`; ctx.fillStyle = t.light ? '#0B1A31' : '#F2F6FB';
-      ctx.fillText(`${VARS[k].short}, ${per === 'month' ? 'month ahead' : 'three months'}`, cx[0], y);
-      [r.before?.uk?.rpss, r.after?.uk?.rpss, r.trend_only?.uk?.rpss].forEach((v, i) => { ctx.fillStyle = col(v); ctx.font = `850 ${fs}px ${FONT}`; ctx.fillText(pct(v), cx[i + 1], y - 2); });
-      y += fs * 1.8;
-    }
-    ctx.font = `550 ${fs * 0.62}px ${FONT}`; ctx.fillStyle = t.light ? '#3D4C63' : '#C3CEDD';
-    const notes = ['How much better than simply expecting the normal chances (20%, 60%, 20%) the forecasts were, for the UK (ranked probability skill score). 0% = no better; negative = worse.',
-      `Tested on every real-time NMME forecast from ${yrs?.[0]} to ${yrs?.[1]}, each year left out of the fit it was tested on.`];
-    for (const n of notes) { ctx.fillText(n.slice(0, 95), b.x, y); if (n.length > 95) { y += fs * 0.8; ctx.fillText(n.slice(95, 190), b.x, y); } y += fs * 1.1; }
-    ctx.restore();
-  };
-  const getSpec = () => ({ name: 'Long_range_accuracy', W: 1600, H: 1000, light: t.light, count: 1, title: 'How accurate are the MWUK long-range outlooks?', label: () => 'The UK, before and after the calibration', source: V.source, issued: issuedText(V.made), body: (ctx, i, b) => draw(ctx, b) });
-  return (
-    <div>
-      <ChartHead t={t} phone={phone} title="How accurate are these outlooks?" info infoOpen={info} onInfo={() => setInfo((x) => !x)}
-        sub="Every forecast method here has been tested on what really happened. This is the record, for the UK and for Europe."
-        right={<LrDownload t={t} getSpec={getSpec} frames={false} />} />
-      {info && <Explainer t={t} onClose={() => setInfo(false)} sections={[
-        ['What the numbers are', ['The ranked probability skill score: how much better the chances were than simply saying "20% cold, 60% near average, 20% mild" every time. +10% means a real, useful edge; 0% no better than the normal chances; below 0, worse (an over-confident forecast is punished).']],
-        ['Before and after', ['"Before" is the way MWUK Long Range worked until December 2026 (the models\' members with fixed confidence weights). "After" is the forecast now used: a blend of that, the warming trend alone and the models calibrated on their record, in the mix that tested best. "Trend alone" is a forecast with no models at all, only the warming since 1991–2020: it shows how much of the skill comes from the climate changing rather than from the models.']],
-        ['How it was tested', [`On CPC's archive of every real-time NMME forecast (${yrs?.[0]}–${yrs?.[1]}), never re-run with hindsight. Each year was forecast with a fit made from the other years only (leave-one-year-out), so the scores are what a forecaster would have had, not a fit to the answers.`]],
-        ['Honestly', ['UK seasonal forecasting is hard: the UK sits at the end of the Atlantic storm track, where the weather is mostly chaos. Temperature has some skill (largely from the warming climate and the sea temperatures), rain and wind very little. That is why most of these chances stay close to normal, and why a forecast that leans strongly is worth noticing.']],
-      ]} />}
-      <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, color: t.ink }}>
-          <thead>
-            <tr style={{ textAlign: 'left', color: t.ink2, fontSize: 12 }}>
-              <th style={{ padding: '6px 4px' }}>Forecast</th><th>Area</th><th>Before</th><th>After</th><th>Trend alone</th>{!phone && <th>Winter (UK)</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.flatMap(({ k, per, r }) => ['uk', 'europe'].map((a) => (
-              <tr key={`${k}${per}${a}`} style={{ borderTop: `1px solid ${t.line}` }}>
-                {a === 'uk' ? <td rowSpan={2} style={{ padding: '7px 4px', fontWeight: 750 }}>{VARS[k].short}, {PERIOD_NAMES[per].toLowerCase()}</td> : null}
-                <td style={{ color: t.ink2 }}>{a === 'uk' ? 'UK' : 'Europe'}</td>
-                <td style={{ fontWeight: 800, color: col(r.before?.[a]?.rpss) }}>{pct(r.before?.[a]?.rpss)}</td>
-                <td style={{ fontWeight: 850, color: col(r.after?.[a]?.rpss) }}>{pct(r.after?.[a]?.rpss)}</td>
-                <td style={{ fontWeight: 700, color: col(r.trend_only?.[a]?.rpss) }}>{pct(r.trend_only?.[a]?.rpss)}</td>
-                {!phone && <td style={{ color: col(a === 'uk' ? r.after?.uk_winter?.rpss : null) }}>{a === 'uk' ? `${pct(r.before?.uk_winter?.rpss)} → ${pct(r.after?.uk_winter?.rpss)}` : ''}</td>}
-              </tr>
-            )))}
-          </tbody>
-        </table>
-      </div>
-      <p style={{ margin: '10px 0 0', fontSize: 12.5, lineHeight: 1.5, color: t.ink3 }}>
-        Skill score against the normal chances (higher is better; 0% is no better than climate). Tested on {rows[0]?.r?.cases} real forecasts per line, {yrs?.[0]}–{yrs?.[1]}, each year left out of its own fit. Wind is not in the open record and is not scored.
-      </p>
-      <p style={{ margin: '6px 0 0', fontSize: 11.5, color: t.ink2 }}>{V.source}</p>
+      <p style={{ margin: '10px 0 0', fontSize: 11.5, lineHeight: 1.45, color: t.ink2 }}>{sourceOf(st)}</p>
     </div>
   );
 }
@@ -558,4 +607,3 @@ export function SeasonalLoading({ t }) {
 }
 
 export default OutlookView;
-void MON3;

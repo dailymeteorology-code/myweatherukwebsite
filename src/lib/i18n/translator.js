@@ -6,6 +6,7 @@
      text       whole pieces of text, as they appear in a text node or an attribute
      patterns   text with values in it, each value as {0}, {1}… ("{0} min read")
      words      month and weekday names, for dates the browser writes in English
+     short      a shorter word for places with little room: inside an element marked data-tight ("Auj." for "Aujourd’hui")
 
    A MutationObserver translates every text node and every placeholder, title, aria-label and alt
    as it appears or changes, and the page title. Only the node's value is changed, never the node,
@@ -45,7 +46,7 @@ const DATE_ORDER = {
     Chinese has no case. */
 export function compile(raw, code) {
   const text = new Map(Object.entries(raw.text || {}));
-  const words = raw.words || {};
+  const words = raw.words || {}, short = new Map(Object.entries(raw.short || {}));
   const buckets = new Map(), leading = [];
   for (const [src, out] of Object.entries(raw.patterns || {})) {
     /* of values side by side ("{2}{3}{4}") only the last can hold anything: looking for where one ends and the next begins
@@ -70,7 +71,7 @@ export function compile(raw, code) {
   for (const list of buckets.values()) list.sort(bySpecific);
   leading.sort(bySpecific);
   const wordRe = Object.keys(words).length ? new RegExp(`\\b(${Object.keys(words).sort((a, b) => b.length - a.length).map(esc).join('|')})\\b`, 'g') : null;
-  return { text, words, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
+  return { text, words, short, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
     /* Polish: midnight's ending after "until", "from" and "about" */
     dates: DATE_ORDER[code] || [],
     fix: code === 'pl' ? (s) => s.replace(/(^| )(do|od|około) północ(?!y)/g, '$1$2 północy') : null, cache: new Map() };
@@ -180,7 +181,8 @@ function doText(n) {
   const rec = nodes.get(n), cur = n.nodeValue;
   if (rec && cur === rec.out) return;                 // our own translation
   if (!dict || !cur || skipped(n.parentElement)) { if (rec) nodes.delete(n); return; }
-  const out = translate(dict, cur);
+  const core = cur.trim(), tight = dict.short.has(core) && n.parentElement?.closest('[data-tight]');
+  const out = tight ? cur.replace(core, dict.short.get(core)) : translate(dict, cur);
   if (out == null || out === cur) { if (rec) nodes.delete(n); return; }
   nodes.set(n, { src: cur, out });
   seen.add(n);
@@ -191,7 +193,9 @@ function doAttr(el, a) {
   const cur = el.getAttribute(a);
   const recs = attrs.get(el) || {};
   if (recs[a] && cur === recs[a].out) return;
-  if (!dict || cur == null || skipped(el)) { delete recs[a]; return; }
+  /* a box to type in keeps what is typed, but its hint is the page's own wording */
+  const own = el.getAttribute('translate') === 'no' || el.classList?.contains('notranslate');
+  if (!dict || cur == null || own || skipped(el.parentElement)) { delete recs[a]; return; }
   const out = translate(dict, cur);
   if (out == null || out === cur) { delete recs[a]; return; }
   recs[a] = { src: cur, out };
@@ -202,7 +206,8 @@ function doAttr(el, a) {
 
 function walk(root) {
   if (root.nodeType === Node.TEXT_NODE) { doText(root); return; }
-  if (root.nodeType !== Node.ELEMENT_NODE || SKIP.has(root.tagName)) return;
+  if (root.nodeType !== Node.ELEMENT_NODE) return;
+  if (SKIP.has(root.tagName)) { for (const a of ATTRS) if (root.hasAttribute(a)) doAttr(root, a); return; }
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   for (let n = tw.currentNode; n; n = tw.nextNode()) {
     if (n.nodeType === Node.TEXT_NODE) doText(n);

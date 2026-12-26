@@ -321,7 +321,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
               onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open1(); } }}
               aria-label={`${k === 0 ? 'Now' : `${day} ${hhmm(q ? q.t : h.t)}`}: everything for this hour`}>
               <span className="lw-h-day">{dayStart ? day : ''}</span>
-              <span className="lw-h-time">
+              <span className="lw-h-time" data-tight>
                 {label}
                 {qs?.length > 0 && (
                   /* the quarters: a small arrow pointing right to open them, pointing down to close them */
@@ -470,7 +470,7 @@ function PrecipCard({ model }) {
         <div className="lw-phours">
           {hs.map((h, k) => (
             /* the chance under an hour only where there is one worth a number (10% or more) */
-            <span key={h.t}><b>{k === 0 ? 'Now' : String(hourOf(startOf(h))).padStart(2, '0')}</b>{pOf(h, k) != null && pOf(h, k) >= 10 ? <em>{pOf(h, k)}%</em> : null}</span>
+            <span key={h.t}><b data-tight>{k === 0 ? 'Now' : String(hourOf(startOf(h))).padStart(2, '0')}</b>{pOf(h, k) != null && pOf(h, k) >= 10 ? <em>{pOf(h, k)}%</em> : null}</span>
           ))}
         </div>
       </>

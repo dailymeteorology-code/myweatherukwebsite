@@ -10,6 +10,7 @@ import { sampler, gridValues, PAL, sign, fmtDay, dayMs } from './lrCommon.js';
 
 /* below this the forecast has shown nothing here, and nothing is drawn */
 export const NO_GAIN = 0.01;
+export const LEAN = 0.8;                                   // a map's lean (chance of the high fifth less the low one) at full colour, the weeks' and the months' alike
 
 /* rain as a share of normal is known to the nearest 5% at best */
 const five = (v) => Math.round(v / 5) * 5;
@@ -51,14 +52,21 @@ export function readers(data, k) {
 }
 
 /* is anything greyed out inside a view's box [west, south, east, north]? The key names the grey only then */
-export function anyNothing(data, k, i, [x0, y0, x1, y1]) {
-  const rec = data?.record, b = rec?.[k]?.gain?.[i];
-  if (!b) return false;
-  const g = rec.grid, [lo, hi] = rec[k].gain_range, v = gridValues(g, b, lo, hi);
-  return v.some((x, n) => {
+export function anyGrey(g, b64, [lo, hi], [x0, y0, x1, y1]) {
+  if (!g || !b64) return false;
+  return gridValues(g, b64, lo, hi).some((x, n) => {
     const lon = g.lon0 + (n % g.nx) * g.d, lat = g.lat0 - Math.floor(n / g.nx) * g.d;
     return x < NO_GAIN && lon >= x0 && lon <= x1 && lat >= y0 && lat <= y1;
   });
+}
+export const anyNothing = (data, k, i, box) => anyGrey(data?.record?.grid, data?.record?.[k]?.gain?.[i], data?.record?.[k]?.gain_range || [0, 1], box);
+
+/* the three chances to the nearest 5%, none under 5: the middle one is what is left */
+export function threeChances(lo, hi) {
+  let [l, h] = [lo, hi].map((x) => Math.min(90, Math.max(5, Math.round(x / 5) * 5)));
+  const over = Math.max(0, l + h - 95);
+  if (l > h) l -= over; else h -= over;
+  return { lo: l, mid: 100 - l - h, hi: h };
 }
 
 /* a place's numbers for one week: a region is the mean of its towns; null where there is no forecast there */
@@ -73,13 +81,7 @@ export function weekAt(R, place) {
     out[f] = n ? s / n : null;
   }
   if (out.d == null) return null;
-  /* the three chances to the nearest 5%, none under 5: the middle one is what is left */
-  if (out.lo != null && out.hi != null) {
-    let [lo, hi] = [out.lo, out.hi].map((x) => Math.min(90, Math.max(5, Math.round(x / 5) * 5)));
-    const over = Math.max(0, lo + hi - 95);
-    if (lo > hi) lo -= over; else hi -= over;
-    out.boxes = { lo, mid: 100 - lo - hi, hi };
-  } else out.boxes = null;
+  out.boxes = out.lo != null && out.hi != null ? threeChances(out.lo, out.hi) : null;
   out.nothing = out.gain != null && out.gain < NO_GAIN;
   return out;
 }

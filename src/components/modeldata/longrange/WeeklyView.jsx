@@ -8,16 +8,12 @@
 import React, { useMemo, useState } from 'react';
 import { ChartHead, Explainer, Choice } from './LrInfo';
 import LrDownload from './LrDownload';
-import { MapCanvas, HtmlKey } from './MapViews';
+import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, NOTHING, GREY_TEXT } from './MapViews';
 import { VARS, REGIONS, PlacePicker, boxesOf } from '@/components/modeldata/Seasonal';
 import { gridValues, drawMap, drawKey, loadOutlines, PAL, VIEWS, rgb, fmtDay, dayMs, issuedText } from './lrCommon';
-import { WEEK_VARS, NO_GAIN, hasChances, colourOf, weekLabel, weekDates, readers, anyNothing, weekAt, weekWords } from './weekly';
+import { WEEK_VARS, NO_GAIN, hasChances, colourOf, weekLabel, weekDates, readers, anyNothing, weekAt, weekWords, LEAN } from './weekly';
 
-const NONE = 1e6;                                          // the map's value where the forecast has shown nothing
-const LEAN = 0.8;                                          // the lean (chance of the high fifth less the low one) at full colour
-const greyOf = (light) => (light ? [196, 201, 209] : [88, 97, 112]);
 const inkOn = (c) => ((c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) > 150 ? '#14202F' : '#FFFFFF');
-const GREY_TEXT = 'No better than the average here';
 
 function layerOf(R, k, mode, light) {
   const lean = mode === 'lean';
@@ -25,8 +21,8 @@ function layerOf(R, k, mode, light) {
   const read = lean ? (la, lo) => { const a = R.lo(la, lo), b = R.hi(la, lo); return a == null || b == null ? null : (b - a) / 100; } : R.d;
   const col = lean ? (v) => PAL[k](v / LEAN) : colourOf(k), grey = greyOf(light);
   return {
-    value: (la, lo) => { const v = read(la, lo); if (v == null) return null; const g = R.gain?.(la, lo); return g != null && g < NO_GAIN ? NONE : v; },
-    colour: (v) => (v === NONE ? grey : col(v)),
+    value: (la, lo) => { const v = read(la, lo); if (v == null) return null; const g = R.gain?.(la, lo); return g != null && g < NO_GAIN ? NOTHING : v; },
+    colour: (v) => (v === NOTHING ? grey : col(v)),
   };
 }
 function linesOf(data, wk, k, light, R) {
@@ -132,15 +128,6 @@ function TrackRecord({ t, weeks, at }) {
   );
 }
 
-function GreyKey({ t }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 7, margin: '6px auto 0', maxWidth: 560, fontSize: 11.5, fontWeight: 650, color: t.ink3 }}>
-      <span aria-hidden="true" style={{ width: 20, height: 10, borderRadius: 3, flexShrink: 0, background: rgb(greyOf(t.light)) }} />
-      <span>{GREY_TEXT}</span>
-    </div>
-  );
-}
-
 export function WeeklyMaps({ t, phone, data, varKey: k, place: placeIn, setPlace, places }) {
   const V = WEEK_VARS[k];
   const [w, setW] = useState(0);
@@ -172,12 +159,7 @@ export function WeeklyMaps({ t, phone, data, varKey: k, place: placeIn, setPlace
       const mapH = b.h - 122, mw = Math.min(b.w, mapH / 0.82), x = b.x + b.w * 0.06, y = b.y + mapH + 38;
       drawMap(ctx, b.x + (b.w - mw) / 2, b.y, mw, mapH, { view, light: t.light, layer: L, lines: linesOf(data, weeks[n], k, t.light, R[n]), step: 2, place: place.id === 'pt' ? place : null });
       drawKey(ctx, x, y, b.w * 0.88, { ...K, light: t.light, h: 18 });
-      if (masked(n)) {
-        const fs = Math.round(b.w * 0.88 / 48);
-        ctx.fillStyle = rgb(greyOf(t.light)); ctx.fillRect(x, y + 50, 34, 16);
-        ctx.fillStyle = t.light ? '#24324A' : '#E3EAF4'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-        ctx.font = `650 ${fs}px system-ui, -apple-system, Segoe UI, sans-serif`; ctx.fillText(GREY_TEXT, x + 44, y + 58);
-      }
+      if (masked(n)) drawGreyKey(ctx, x, y + 50, b.w * 0.88, t.light);
     },
   });
   const p = { margin: '4px 0 0', fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: t.ink3 };

@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { House, Layers, Zap, TriangleAlert, Radar, Ellipsis } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
+import { useWhatIsUnder } from '@/components/app/sectionActive';
 import './app-tabbar.css';
 
 /* Every page belongs to one tab: the first whose test it passes, so More takes everything the others don't. */
@@ -32,7 +33,8 @@ const PAD = 5;                                    // the bar's inner padding (ap
 export default function AppTabBar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isDark } = useTheme();
+  const { isDark } = useTheme(), page = useWhatIsUnder();
+  const light = page ? page === 'light' : !isDark;              // the glass goes with what it lies on
   const here = location.pathname;
   const active = tabOf(here);
   const index = APP_TABS.indexOf(active);
@@ -111,7 +113,7 @@ export default function AppTabBar() {
   return createPortal(
     <nav
       ref={bar}
-      className={`atb${isDark ? '' : ' is-light'}${lift ? ' is-lifted' : ''}${dragX != null ? ' is-dragging' : ''}`}
+      className={`atb${light ? ' is-light' : ''}${lift ? ' is-lifted' : ''}${dragX != null ? ' is-dragging' : ''}`}
       aria-label="Sections"
       style={{ '--atb-n': APP_TABS.length, '--atb-i': index, '--atb-stretch': stretch }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
@@ -132,7 +134,7 @@ export default function AppTabBar() {
               if (on && here === tab.path) window.scrollTo({ top: 0, behavior: 'smooth' });
             }}>
             <Icon aria-hidden="true" />
-            <span>{tab.name}</span>
+            <span data-tight>{tab.name}</span>
           </Link>
         );
       })}

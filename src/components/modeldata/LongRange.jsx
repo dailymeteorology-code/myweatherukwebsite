@@ -16,7 +16,8 @@
 
    Every value is the models' own; nothing here is smoothed or invented. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { OutlookView, ChanceMapsView, SkillView, REGIONS } from '@/components/modeldata/Seasonal';
+import { OutlookView, ChanceMapsView, REGIONS } from '@/components/modeldata/Seasonal';
+import { SkillView } from '@/components/modeldata/longrange/SkillView';
 import LrPicker from '@/components/modeldata/longrange/LrPicker';
 import LrDownload from '@/components/modeldata/longrange/LrDownload';
 import { SstMaps } from '@/components/modeldata/longrange/MapViews';
@@ -470,14 +471,14 @@ function groupsFor(data) {
   const has = (x) => !!x;
   return [
     { label: 'Outlooks', items: [
-      { id: 'month', label: '1-month outlook', hint: 'Cold or mild, dry or wet, calm or windy: the month ahead', disabled: !sea?.periods?.length },
+      { id: 'month', label: '1-month outlook', hint: sea?.next30 ? 'The next 30 days, and the calendar month ahead' : 'Cold or mild, dry or wet, calm or windy: the month ahead', disabled: !sea?.periods?.length },
       { id: 'season', label: '3-month outlook', hint: 'The three months ahead, and month by month', disabled: !sea?.periods?.length },
-      { id: 'skill', label: 'How accurate are the outlooks?', hint: 'Tested on 15 years of real forecasts', disabled: !sea?.verification },
+      { id: 'skill', label: 'How accurate are the outlooks?', hint: sea?.next30 ? 'How often they have been right, and how far out' : 'Tested on 15 years of real forecasts', disabled: !sea?.verification },
     ] },
     { label: 'Maps', items: [
-      { id: 'map-t', label: 'Temperature chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
-      { id: 'map-p', label: 'Rain chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
-      { id: 'map-w', label: 'Wind chances (map)', hint: 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
+      { id: 'map-t', label: 'Temperature chances (map)', hint: sea?.next30 ? 'The next 30 days, the months and the three months' : 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
+      { id: 'map-p', label: 'Rain chances (map)', hint: sea?.next30 ? 'The next 30 days, the months and the three months' : 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
+      { id: 'map-w', label: 'Wind chances (map)', hint: sea?.next30 ? 'The next 30 days, the months and the three months' : 'Month by month and the three months, UK and Europe', disabled: !sea?.months?.length },
       { id: 'week-t', label: 'Temperature week by week', hint: 'The next five weeks, and how sure each one is', disabled: !has(data?.weekly) },
       { id: 'week-p', label: 'Rain week by week', hint: 'The next five weeks, and how sure each one is', disabled: !has(data?.weekly) },
       { id: 'week-m', label: 'Pressure week by week', hint: 'The next five weeks, and how sure each one is', disabled: !has(data?.weekly) },
@@ -501,7 +502,7 @@ export default function LongRange({ t, phone, style, onMap }) {
   const [info, setInfo] = useState(null);                 // 'vortex' | 'mjo': the explanation open under that title
   const touch = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none)').matches, []);   // phones and tablets: press, not point
   const toggle = (k) => setInfo((o) => (o === k ? null : k));
-  const [view, setViewRaw] = useState(() => { try { return localStorage.getItem(VIEW_KEY) || 'season'; } catch { return 'season'; } });
+  const [view, setViewRaw] = useState(() => { try { return localStorage.getItem(VIEW_KEY) || 'month'; } catch { return 'month'; } });
   const setView = (id) => { setViewRaw(id); setInfo(null); try { localStorage.setItem(VIEW_KEY, id); } catch { /* private mode */ } };
   const [sheet, setSheet] = useState(false);
   const [place, setPlace] = useState(REGIONS[0]);

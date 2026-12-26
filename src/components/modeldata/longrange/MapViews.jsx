@@ -51,20 +51,45 @@ export function MapCanvas({ view, light, layer, lines, place, onPick, aspect = 0
 }
 
 export function HtmlKey({ t, colour, from, to, labels, title }) {
-  const stops = [];
+  const stops = [], words = labels.length === 3 && labels.every(([, txt]) => !/\d/.test(txt));
   for (let k = 0; k <= 12; k++) stops.push(`${rgb(colour(from + ((to - from) * k) / 12))} ${(k / 12) * 100}%`);
   return (
     <div style={{ margin: '8px auto 0', maxWidth: 560 }}>
       {title && <div style={{ fontSize: 11.5, fontWeight: 750, color: t.ink2, marginBottom: 3 }}>{title}</div>}
       <div style={{ height: 10, borderRadius: 99, background: `linear-gradient(90deg, ${stops.join(', ')})` }} />
-      <div style={{ position: 'relative', height: 16, fontSize: 11.5, fontWeight: 700, color: t.ink3, marginTop: 2 }}>
+      {words ? (                                            // words, not numbers: on a phone, and in the longer languages, they take two lines
+        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 2fr', gap: 8, fontSize: 11.5, lineHeight: 1.3, fontWeight: 700, color: t.ink3, marginTop: 3 }}>
+          {labels.map(([, txt], i) => <span key={txt} style={{ textAlign: ['left', 'center', 'right'][i] }}>{txt}</span>)}
+        </div>
+      ) : <div style={{ position: 'relative', height: 16, fontSize: 11.5, fontWeight: 700, color: t.ink3, marginTop: 2 }}>
         {labels.map(([v, txt]) => {
           const f = (v - from) / (to - from);
           return <span key={txt} style={{ position: 'absolute', left: `${f * 100}%`, transform: `translateX(${f < 0.08 ? '0' : f > 0.92 ? '-100%' : '-50%'})`, whiteSpace: 'nowrap' }}>{txt}</span>;
         })}
-      </div>
+      </div>}
     </div>
   );
+}
+
+/* where past forecasts were no better than expecting the average, a map draws this grey and its key says so */
+export const NOTHING = 1e6;                                // the layer's value there
+export const GREY_TEXT = 'No better than the average here';
+export const greyOf = (light) => (light ? [196, 201, 209] : [88, 97, 112]);
+export function GreyKey({ t }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 7, margin: '6px auto 0', maxWidth: 560, fontSize: 11.5, fontWeight: 650, color: t.ink3 }}>
+      <span aria-hidden="true" style={{ width: 20, height: 10, borderRadius: 3, flexShrink: 0, background: rgb(greyOf(t.light)) }} />
+      <span>{GREY_TEXT}</span>
+    </div>
+  );
+}
+/* the same on a canvas: x, y its top left corner, w the width of the colour key above it */
+export function drawGreyKey(ctx, x, y, w, light) {
+  ctx.save();
+  ctx.fillStyle = rgb(greyOf(light)); ctx.fillRect(x, y, 34, 16);
+  ctx.fillStyle = light ? '#24324A' : '#E3EAF4'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.font = `650 ${Math.round(w / 48)}px system-ui, -apple-system, Segoe UI, sans-serif`; ctx.fillText(GREY_TEXT, x + 44, y + 8);
+  ctx.restore();
 }
 
 /* ── the sea temperatures ── */

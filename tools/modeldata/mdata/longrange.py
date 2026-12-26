@@ -18,7 +18,8 @@ RMM1 and RMM2, daily to 35 days, with their mean. No centre publishes its MJO fo
 it is worked out here (mdata/mjo.py: our own RMM patterns, checked against the Bureau's index).
 
 The 1.10 update (10 Dec 2026) adds, each kept until its source has something new:
-    seasonal   MWUK Long Range, now calibrated on 15 years of real NMME forecasts (mdata/seasonal.py, lr_hindcast.py)
+    seasonal   MWUK Long Range, now calibrated on 15 years of real NMME forecasts (mdata/seasonal.py, lr_hindcast.py). Since
+               26 Dec 2026 the next 30 days and the month ahead are made from their own days (mdata/lr_month.py)
     weekly     the five weeks ahead: temperature, rain, pressure, 500 hPa. Since 25 Dec 2026 GEFS and ECMWF's ensemble,
                corrected by their own past errors, with chances and the record of past forecasts (mdata/lr_weeks.py)
     indices    the NAO and AO forecast from every GEFS member, our own fit of CPC's indices (mdata/lr_gefs.py)
@@ -207,11 +208,25 @@ def main():
     try:
         from .lr_weeks import run as weeks_run
         out['weekly'] = weeks_run(old.get('weekly'))
-        if (out['weekly'] or {}).get('run') != (old.get('weekly') or {}).get('run'):
-            out['seconds'] = round(time.time() - t0, 1)
-            write_json(OUT, out)
     except Exception as e:                                  # noqa: BLE001  (keep the last good ones)
         print(f'longrange weekly: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+
+    # the next 30 days and the month ahead (mdata/lr_month.py), from the days the weekly maps have just read: a second
+    # or two. Here over the seasonal outlook we have, and once more below over the new one
+    def with_month(sea):
+        if not sea or not out['weekly']:
+            return sea
+        from .lr_month import keep_last, run as month_run
+        try:
+            return month_run(sea, out['weekly'])
+        except Exception as e:                              # noqa: BLE001  (keep the last good one, while it is fresh)
+            print(f'longrange month: {type(e).__name__}: {e}'[:300], file=sys.stderr)
+            return keep_last(sea, old.get('seasonal'))
+    out['seasonal'] = with_month(out['seasonal'])
+    made_of = lambda o: [(o.get('weekly') or {}).get('run'), ((o.get('seasonal') or {}).get('days') or {}).get('run')]  # noqa: E731
+    if made_of(out) != made_of(old):
+        out['seconds'] = round(time.time() - t0, 1)
+        write_json(OUT, out)
     # the MJO forecast from the vortex's GEFS run (a new run's 31 members take a quarter of an hour to read,
     # once, so everything else is written first)
     old_fc = (old.get('mjo') or {}).get('gefs')
@@ -227,11 +242,12 @@ def main():
             out['mjo']['gefs'] = mjo_forecast(datetime.fromisoformat(run[:10]).date())
         except Exception as e:                              # noqa: BLE001  (keep the last good forecast)
             print(f'longrange mjo forecast: {type(e).__name__}: {e}'[:300], file=sys.stderr)
-    # MWUK Long Range (mdata/seasonal.py, 30 Nov 2026): the month and three months ahead; its heavy reads
-    # (the climate, a month's NMME) are kept, so after the first time it is the past week's CFSv2 runs only
+    # MWUK Long Range (mdata/seasonal.py, 30 Nov 2026): the three months ahead, and the month as the seasonal models
+    # see it; its heavy reads (the climate, a month's NMME) are kept, so after the first time it is the past week's
+    # CFSv2 runs only
     try:
         from .seasonal import run as seasonal_run
-        out['seasonal'] = seasonal_run()
+        out['seasonal'] = with_month(seasonal_run())
     except Exception as e:                                  # noqa: BLE001  (keep the last good one)
         print(f'longrange seasonal: {type(e).__name__}: {e}'[:300], file=sys.stderr)
     # the drivers (a month's NMME run is read once; the observed sea temperatures once a day)

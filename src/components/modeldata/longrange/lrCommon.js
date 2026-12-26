@@ -109,6 +109,8 @@ export const VIEWS = {
   /* the weekly maps' own: the widest frames their data (60W-45E, 28-75N) fills to every corner; at: centre and width (radians) */
   weu: { label: 'Europe', box: [-34, 32, 44, 66], at: [5, 50, 0.65] },
   watl: { label: 'Atlantic and Europe', box: [-59, 29, 43, 70], at: [-8, 51, 0.79] },
+  /* the monthly outlooks': the widest square their data (25W-45E, 34-72N) fills to every corner */
+  seu: { label: 'Europe', box: [-14, 36, 32, 66], at: [9, 51, 0.53] },
 };
 export function projFor(view, W, H, pad = 0) {
   const { box: [x0, y0, x1, y1], at } = VIEWS[view];
