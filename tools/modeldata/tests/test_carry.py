@@ -4,6 +4,7 @@ python -m pytest tools/modeldata/tests/test_carry.py
 import os
 import sys
 import tempfile
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -140,3 +141,53 @@ def test_mwuks_cube_is_one_of_the_kinds():
     s = point.SPECS['consensus']
     assert s['grid'] == 'uk' and s['to_lead'] == 168 and s['vars'][-1] == 'precip_step'
     assert set(s['vars']) <= set(VARIABLES)
+
+
+# ── the first hours again, with a newer radar image in them ─────────────────
+def test_the_first_hours_with_a_newer_radar_image_are_what_the_whole_made_again_has(tmp_path, monkeypatch):
+    """radar_part writes beside the cube, for the steps the radar changes, what building all of the cube again would put there."""
+    steps, tag = [0, 1, 2, 3, 4, 5], f'{RUN:%Y%m%dT%H%MZ}'
+    rng = np.random.default_rng(3)
+    from scipy import ndimage
+    field = lambda n: np.maximum(ndimage.gaussian_filter(rng.standard_normal((point.NY, point.NX)).astype(np.float32), 9) * n - 1, 0)   # noqa: E731
+    from mdata.common import encode
+    rates = {h: field(40) for h in steps}
+    enc = {v: {k: VARIABLES[v][k] for k in ('lo', 'hi')} | {'scale': VARIABLES[v].get('scale', 'lin')} for v in ('precip_rate', 'precip_total', 'ptype', 't2')}
+
+    def frame(path, tries=4):
+        v, h = path.parent.name, int(path.stem)
+        x = {'precip_rate': lambda: rates[h], 't2': lambda: np.full(rates[0].shape, 4.0, np.float32),
+             'precip_total': lambda: sum((rates[k] for k in range(1, h + 1)), np.zeros_like(rates[0])),
+             'ptype': lambda: np.where(rates[h] > 0.05, BYTES(0), 0).astype(np.float32)}[v]()
+        return encode(x, enc[v]), enc[v]
+    monkeypatch.setattr(point, 'POINT2', tmp_path / 'point2')
+    monkeypatch.setattr(point, 'DATA', tmp_path)
+    monkeypatch.setattr(point, '_raw_again', frame)
+    monkeypatch.setattr(point, 'run_dir', lambda m, r, v: tmp_path / 'frames' / v)
+    monkeypatch.setattr(point, 'steps_for', lambda m, r: steps)
+    monkeypatch.setitem(point.SPECS, 'consensus', {**point.SPECS['consensus'], 'vars': ['precip_rate', 'precip_step']})
+    (tmp_path / 'frames' / 'precip_rate').mkdir(parents=True)
+    for h in steps:
+        (tmp_path / 'frames' / 'precip_rate' / f'{h}.bin').touch()
+    base = tmp_path / 'point2' / 'consensus' / tag
+
+    def cube():
+        man = json.loads((base / 'manifest.json').read_text())
+        return man, np.fromfile(base / 'cube.u8', np.uint8).reshape(-1, len(man['order']), len(steps))
+    point.radar_part(RUN.isoformat())                                    # no cube yet and no image: nothing happens
+    assert not base.exists()
+    point.cube2('consensus', RUN.isoformat())
+    man, was = cube()
+    assert man['radar'] is None and man['order'] == list(point.RADAR_VARS)
+    for h in (1, 2):                                                     # the radar's image, to the second hour
+        rates[h] = field(50)
+    (tmp_path / 'radar_start.json').write_text(json.dumps({'consensus': {tag: {'at': '2026-12-26T07:45:00+00:00', 'to': 2}}}))
+    point.radar_part(RUN.isoformat())
+    r = json.loads((base / 'radar.json').read_text())
+    assert r['steps'] == [0, 1, 2, 3] and r['to'] == 2 and r['order'] == man['order']
+    part = np.fromfile(base / r['file'], np.uint8).reshape(was.shape[0], 4, 4)
+    point.cube2('consensus', RUN.isoformat())
+    man, now = cube()
+    assert man['radar']['to'] == 2 and not (base / 'radar.json').exists()
+    assert (part == now[:, :, :4]).all()
+    assert (was[:, 0, :4] != part[:, 0]).any() and (was[:, 0, 3:] == now[:, 0, 3:]).all()

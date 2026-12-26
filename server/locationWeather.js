@@ -272,7 +272,7 @@ function cellIn(g, lon, lat) {
 }
 const lutOf = (e) => { const dec = decoder(e); return Float32Array.from({ length: 256 }, (_, q) => (q === 255 ? NaN : dec(q))); };
 const lists2 = new Map();                                                    // model -> { at, list }
-function cubeOf(model, tag, man) {
+function cubeOf(model, tag, man, radar = null) {
   const runMs = Date.parse(man.run);
   const steps = man.steps;
   return {
@@ -281,8 +281,29 @@ function cubeOf(model, tag, man) {
     idx: Object.fromEntries(man.order.map((v, i) => [v, i])),
     width: man.order.length * steps.length,
     start: runMs + steps[0] * 3600e3, end: runMs + steps[steps.length - 1] * 3600e3, top: Math.max(...steps),
-    key: `${model}:${tag}:${man.built}`,
+    radar, key: `${model}:${tag}:${man.built}${radar ? `:${radar.at}` : ''}`,
   };
+}
+/* MWUK's first hours, joined to a newer radar image since the cube was built (mdata/point.py radar_part): a small file beside it,
+   [cell][field][step], which radar.json names. Null without one, or when its steps are not the cube's own first ones. */
+export async function radarOf(dir, man) {
+  const r = await readJsonAsync(path.join(dir, 'radar.json'));
+  return r && /^radar-\w+\.u8$/.test(r.file) && r.steps?.length && r.steps.every((h, i) => h === man.steps[i]) ? r : null;
+}
+/** A place's block of a cube with those hours put in. */
+export async function withRadar(c, k, buf) {
+  if (!c.radar) return buf;
+  const { order, steps, file } = c.radar, w = order.length * steps.length;
+  try {
+    const fh = await fs.promises.open(path.join(c.dir, file), 'r');
+    try {
+      const b = Buffer.alloc(w), { bytesRead } = await fh.read(b, 0, w, k * w);
+      if (bytesRead === w) order.forEach((v, j) => { if (c.idx[v] != null) b.copy(buf, c.idx[v] * c.steps.length, j * steps.length, (j + 1) * steps.length); });
+    } finally {
+      await fh.close();
+    }
+  } catch { /* gone, for a newer one: the cube's own hours until the listing is looked at again */ }
+  return buf;
 }
 /** The v2 cubes of a model, newest run first (the listing is looked at again every 20 s at most). */
 const listing2 = new Map();                                                  // model -> the listing under way
@@ -306,8 +327,9 @@ async function list2(model) {
   for (const tag of names) {
     const man = await readJsonAsync(path.join(POINT2, model, tag, 'manifest.json'));
     if (man?.version !== 2 || !man.steps?.length) continue;
-    const old = hit?.list.find((c) => c.tag === tag && c.man.built === man.built);
-    list.push(old || cubeOf(model, tag, man));
+    const radar = model === 'consensus' ? await radarOf(path.join(POINT2, model, tag), man) : null;
+    const old = hit?.list.find((c) => c.tag === tag && c.man.built === man.built && c.radar?.at === radar?.at);
+    list.push(old || cubeOf(model, tag, man, radar));
   }
   lists2.set(model, { at: Date.now(), list });
   return list;
@@ -397,7 +419,7 @@ async function readBlock(c, row, col) {
       try {
         const buf = Buffer.alloc(c.width);
         const { bytesRead } = await fh.read(buf, 0, c.width, k * c.width);
-        if (bytesRead === c.width) return buf;
+        if (bytesRead === c.width) return withRadar(c, k, buf);
       } finally {
         await fh.close();
       }
@@ -410,7 +432,7 @@ async function readBlock(c, row, col) {
     if (st.size !== m.nr * m.nc * c.width) { lists2.delete(c.model); return null; }
     const buf = Buffer.alloc(c.width);
     const { bytesRead } = await fh.read(buf, 0, c.width, k * c.width);
-    return bytesRead === c.width ? buf : null;
+    return bytesRead === c.width ? withRadar(c, k, buf) : null;
   } finally {
     await fh.close();
   }
@@ -761,6 +783,7 @@ function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
      the newest scan at the place */
   if (nc?.rate[0] != null) {
     out.radar = nc.rate[0]; out.radar_valid = nc.start; out.radar_scan = nc.scan;
+    out.snow = { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 }[nc.kind?.[0]] ?? null;         // how much of it is snow, where the radar's type is known
   } else {
     const rt = liveIndex('radar')?.times?.at(-1);
     if (rt && age(rt) <= NC_MAX_AGE * 60e3) {
@@ -770,6 +793,19 @@ function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
   }
   if (valid) return { valid, ...out };
   return out.radar != null ? out : null;
+}
+/* What the forecast has for this moment, in nowAt's words: its hour nearest now, as the place's own page takes it (ukvLocation.js shaped):
+   what fell in that hour, and none where a trace of rain stands against hardly any chance of it (classify). For places abroad, and here
+   while there is no analysis: on 26 Dec 2026 the Met Office's radar stopped, and with it every town's "Right now". */
+export function hourNow(fc, nowMs = Date.now()) {
+  const i = fc?.times ? fc.times.findIndex((t) => t >= nowMs - 30 * 60e3) : -1;
+  if (i < 0) return null;
+  const at = (k) => fc.v[k]?.[i] ?? null, span = fc.span?.[i] ?? 0, fell = at('precip_step'), inst = at('precip_rate') ?? 0;
+  const rate = span > 0 && fell != null ? fell / span : inst, wet = (rate >= 0.1 || inst >= 0.2) && (rate >= 0.3 || (fc.p_rain?.[i] ?? 100) >= 25);
+  return {
+    valid: new Date(fc.times[i]).toISOString(), forecast: true, t2: at('t2'), td2: at('td2'), rh2: at('rh2'), wind10: at('wind10'), wdir10: at('wdir10'), gust10: at('gust10'),
+    mslp: at('mslp'), tcc: at('tcc'), vis: at('vis'), radar: wet ? r2(Math.max(rate, 0.1)) : 0, snow: fell > 0 ? r2((at('snow_step') ?? 0) / fell) : inst > 0 ? r2((at('snow_rate') ?? 0) / inst) : 0,
+  };
 }
 /* ── the forecast held to what is observed now ─────────────────────────────────
    A model run starts the hours ahead with its own error at the start of them. At 18:00 on 22 Oct
@@ -1315,17 +1351,21 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
   const nowAbroad = async (lat, lon) => {
     const far = await placeAbroad(lat, lon);
     if (!far) return null;
-    const out = (await abroadAt(lat, lon, { height: far.km < 3 ? far.metres : null, zone: far.zone || 'UTC' }))?.forecast;
-    const i = out ? out.times.findIndex((t) => t >= Date.now() - 30 * 60e3) : -1;
-    if (i < 0) return null;
-    const at = (k) => out.v[k]?.[i] ?? null;
-    return { t2: at('t2'), tcc: at('tcc'), radar: at('precip_rate'), wind10: at('wind10'), gust10: at('gust10'), world: true };
+    const h = hourNow((await abroadAt(lat, lon, { height: far.km < 3 ? far.metres : null, zone: far.zone || 'UTC' }))?.forecast);
+    return h && { ...h, world: true };
+  };
+  /* here: what is observed now, and the forecast's hour where there is none, or where the radar's rain has no type */
+  const nowHere = async (lat, lon) => {
+    const n = nowAt(lat, lon), blind = n?.t2 == null;
+    if (!blind && (n.snow != null || !(n.radar >= 0.1))) return n;
+    const h = hourNow((await pointAt(lat, lon).catch(() => null))?.fc);
+    return !h ? n : blind ? { ...h, ...n, snow: n?.snow ?? h.snow } : { ...n, snow: h.snow };
   };
   app.get('/api/location/now', async (req, res) => {
     const pts = String(req.query.p || '').split('|').slice(0, 12).map((x) => x.split(',').map(Number))
       .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
     res.set('Cache-Control', 'public, max-age=300');
-    res.json({ places: await Promise.all(pts.map(async ([lat, lon]) => (await nowAbroad(lat, lon).catch(() => null)) || nowAt(lat, lon))) });
+    res.json({ places: await Promise.all(pts.map(async ([lat, lon]) => (await nowAbroad(lat, lon).catch(() => null)) || nowHere(lat, lon))) });
   });
 
   app.get('/api/location/radar', async (req, res) => {

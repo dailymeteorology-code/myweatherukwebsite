@@ -10,7 +10,7 @@ import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ahead-'));
 process.env.MODELDATA_DIR = tmp;
 const { pickAhead, radarAhead, madeOtherwise } = await import('./modelData.js');
-const { mountLocationWeather } = await import('./locationWeather.js');
+const { mountLocationWeather, radarOf, withRadar } = await import('./locationWeather.js');
 
 const H = 3600e3;
 const tagOf = (iso) => `${iso.replace(/[-:]/g, '').slice(0, 13)}Z`;
@@ -102,3 +102,24 @@ test('the radar list: the scans, then MWUK SHORT; frames of the old rain are pas
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('MWUK\'s first hours at a place are the radar\'s newer ones, the rest of it stays', async () => {
+  const dir = path.join(tmp, 'point2/consensus/20261223T1200Z'), man = { steps: [0, 1, 2, 3], order: ['t2', 'precip_rate', 'precip_step'] };
+  fs.mkdirSync(dir, { recursive: true });
+  /* three cells of the cube: [cell][field][step], every byte its own number; and two fields of the first two steps again */
+  const cube = Buffer.from(Array.from({ length: 36 }, (_, i) => i)), fresh = Buffer.from(Array.from({ length: 12 }, (_, i) => 100 + i));
+  fs.writeFileSync(path.join(dir, 'radar-20261223T1545Z.u8'), fresh);
+  const say = (o) => put('point2/consensus/20261223T1200Z/radar.json', { at: '2026-12-23T15:45:00+00:00', to: 0, file: 'radar-20261223T1545Z.u8', order: ['precip_rate', 'precip_step'], steps: [0, 1], ...o });
+  assert.equal(await radarOf(dir, man), null);
+  say({ steps: [0, 2] });
+  assert.equal(await radarOf(dir, man), null, 'steps that are not the cube\'s');
+  say({ file: '../../elsewhere.u8' });
+  assert.equal(await radarOf(dir, man), null, 'a file from somewhere else');
+  say({});
+  const c = { dir, steps: man.steps, idx: { t2: 0, precip_rate: 1, precip_step: 2 }, radar: await radarOf(dir, man) };
+  const cell = (k) => Buffer.from(cube.subarray(12 * k, 12 * k + 12));
+  assert.deepEqual([...await withRadar(c, 1, cell(1))], [12, 13, 14, 15, 104, 105, 18, 19, 106, 107, 22, 23]);
+  assert.deepEqual([...await withRadar({ ...c, radar: null }, 1, cell(1))], [...cell(1)]);
+  fs.rmSync(path.join(dir, 'radar-20261223T1545Z.u8'));
+  assert.deepEqual([...await withRadar(c, 1, cell(1))], [...cell(1)], 'gone for a newer one: the cube\'s own');
+});

@@ -9,7 +9,7 @@ import { useUnits } from '@/components/useUnits';
 import { MapPin, Clock, Crosshair, X, Loader2, ShieldCheck } from 'lucide-react';
 import LocationSearchBox from './LocationSearchBox';
 import WxIcon from './WxIcon';
-import { classify, condLabel, sunElevation, windyOf, prefetchLocation } from '@/lib/ukvLocation';
+import { classify, condLabel, skyNow, sunElevation, windyOf, prefetchLocation } from '@/lib/ukvLocation';
 
 const POPULAR = [
   { name: 'London', region: 'Greater London', lat: 51.5074, lon: -0.1278 },
@@ -118,7 +118,7 @@ export default function LocationLanding({
           {POPULAR.map((c, i) => {
             const n = now?.[i];
             const day = sunElevation(Date.now(), c.lat, c.lon) > -0.833;
-            const wx = n && { tcc: n.tcc, precipRate: n.radar ?? 0, span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2 };
+            const wx = n?.t2 != null ? skyNow(n) : null;
             const cond = wx ? classify(wx) : null;
             const windy = wx ? windyOf(wx) : false;
             return (

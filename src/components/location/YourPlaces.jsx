@@ -9,17 +9,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { clockZone, fetchLocation, cachedLocation, inZone, shape, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { classify, clockZone, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
-/* the sky now from /api/location/now (cloud and the radar's rain) as a symbol */
-function nowCond(n, lat, lon) {
-  const day = sunElevation(Date.now(), lat, lon) > -0.833;
-  const r = n?.radar ?? 0, c = n?.tcc ?? 50;   // nothing yet: a middling sky until it comes
-  const cond = r >= 4 ? 'heavyRain' : r >= 1 ? 'rain' : r >= 0.1 ? 'lightRain' : c < 15 ? 'clear' : c < 38 ? 'mostlyClear' : c < 62 ? 'partly' : c < 82 ? 'mostlyCloudy' : 'cloudy';
-  return { cond, day };
-}
+/* the sky now from /api/location/now as a symbol, the one the place's own page has */
+const nowCond = (n, lat, lon) => ({ cond: classify(skyNow(n || {})), day: sunElevation(Date.now(), lat, lon) > -0.833 });   // nothing yet: a middling sky until it comes
 
 export function SaveStar({ place, data, onChange }) {
   if (!place) return null;

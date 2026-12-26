@@ -183,6 +183,8 @@ export function condLabel(key, day, windy = false) {
     : key === 'hot' && !day ? 'Warm night' : LABEL[key] || 'Cloudy';
   return windy && !['windy', 'blizzard', 'sunrise', 'sunset'].includes(key) ? `${base} and windy` : base;
 }
+/** /api/location/now's answer for a place, as classify and windyOf take an hour: the towns' tiles show the sky the place's own page shows. */
+export const skyNow = (n) => ({ tcc: n.tcc, precipRate: n.radar ?? 0, snowRate: (n.snow ?? 0) * (n.radar ?? 0), span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2, vis: n.vis ?? null, measured: !n.forecast });
 export function classify(h) {
   const rate = h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0;
   /* a trace of rain in an hour that hardly any of the forecasts have rain in is not that hour's weather ("Drizzle, clearing by

@@ -320,7 +320,7 @@ def _mix_amounts(run, var, steps, all_steps, r0, r1, c0, c1):
     return out
 
 
-def _by_the_day(falls, total, steps):
+def _by_the_day(falls, total, steps, told=-1):
     """MWUK's amounts, brought to the day's own sum. `falls`: a map for each step of what falls over it, None where there is
     none; `total`: its running total at each step.
     A map of the rate is drawn as sharp as rain is, wherever the nine models agree on it. Added up from map to map that is
@@ -330,11 +330,12 @@ def _by_the_day(falls, total, steps):
     over some 30 km. Against the radar (25 and 26 Dec 2026) the error of a whole day's sum goes from 3.26 to 2.83 mm (the UKV's own
     has 2.95) and its hits at 6 mm from .53 to .60; that of three hours' from .437 to .394 mm 12 to 21 hours ahead and from
     .998 to .961 at 24 to 39. In the first hours the maps know better (.146 against .166 mm at 3 to 9): it comes in between
-    hours 6 and 18."""
+    hours 6 and 18. Steps up to number `told` have the radar in them (mdata/ahead.py) and stay as they are."""
     from scipy import ndimage
     out, seen = list(falls), {}
     for i, h in enumerate(steps):
-        if falls[i] is None:
+        by = min(1.0, max(0.0, (h - 6) / 12))
+        if falls[i] is None or i <= told or not by:
             continue
         start = min(max(steps[0], (steps[i - 1] + h) / 2 - 12), max(steps[0], steps[-1] - 24))
         a = max(k for k, x in enumerate(steps) if x <= start)
@@ -345,11 +346,11 @@ def _by_the_day(falls, total, steps):
             smooth = lambda x: ndimage.gaussian_filter(np.nan_to_num(x).astype(np.float32), 8)       # noqa: E731
             said = smooth(np.maximum(total[b].astype(np.float32) - total[a], 0))
             seen = {(a, b): np.clip((said + 0.3) / (smooth(sum(falls[k].astype(np.float32) for k in range(a + 1, b + 1))) + 0.3), 0.4, 2.0)}
-        out[i] = falls[i] * seen[(a, b)] ** min(1.0, max(0.0, (h - 6) / 12))
+        out[i] = falls[i] * seen[(a, b)] ** by
     return out
 
 
-def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None):
+def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
     """What falls over each of MWUK's steps, the rain carried from its map at one end to the one at the other (mdata/carry.py)
     and brought to the day's sum (_by_the_day), and how much of that is snow: two stacks of bytes, precip_step's and per
     cent, none at the first step. Its type of precipitation at both ends says how much is snow; where it was dry at both and
@@ -399,10 +400,55 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None):
             falls[i] = mm.astype(np.float16)
             snow[i] = np.where(np.isfinite(mm), np.rint(100 * np.nan_to_num(part)), 255).astype(np.uint8)[cut]
         before = now
-    for i, mm in enumerate(_by_the_day(falls, total, steps)):
+    for i, mm in enumerate(_by_the_day(falls, total, steps, told)):
         if mm is not None:
             out[i] = encode(np.where(mm < 0.05, 0, mm).astype(np.float32), enc)[cut]
     return out, snow
+
+
+# MWUK's first hours are joined to the newest radar image again and again (mdata/ahead.py): what changes of a place with them
+RADAR_VARS = ('precip_rate', 'precip_step', 'p_rain', 'snow_share')
+
+
+def radar_start(run, model='consensus'):
+    """The radar image a run of MWUK's has in its first hours: {'at': its time, 'to': the last hour it changed}, or None."""
+    try:
+        return json.loads((DATA / 'radar_start.json').read_text())[model].get(f'{run:%Y%m%dT%H%MZ}')
+    except (OSError, ValueError, KeyError, AttributeError):
+        return None
+
+
+def _told(steps, start):
+    """How far the radar reaches among a place's steps: the number of the one after the last it changed (what falls in that
+    is half the radar's), or -1."""
+    return min(sum(h <= start['to'] for h in steps), len(steps) - 1) if start else -1
+
+
+def radar_part(run_s):
+    """MWUK's first hours at every place once more, after they were joined to a newer radar image. They are written beside the
+    cube (308 MB, which stays as it is): radar-<image>.u8, [cell][field][step], and radar.json, which names it and says what
+    is in it. The server lays it over what it reads of the cube (server/locationWeather.js withRadar)."""
+    run = _utc(run_s)
+    tag, t0 = f'{run:%Y%m%dT%H%MZ}', time.time()
+    base, start = POINT2 / 'consensus' / tag, radar_start(run)
+    if not start or not (base / 'manifest.json').exists():
+        return print(f'point2 consensus {tag}: no radar in it, or no cube yet')
+    man = json.loads((base / 'manifest.json').read_text())
+    n = _told(man['steps'], start) + 1
+    steps, r0, c0, nr, nc = man['steps'][:n], man['r0'], man['c0'], man['nr'], man['nc']
+    rate = np.full((n, nr, nc), 255, np.uint8)
+    for i, h in enumerate(steps):
+        rate[i] = _raw_again(run_dir('consensus', run, 'precip_rate') / f'{h}.bin')[0][r0:r0 + nr, c0:c0 + nc]
+    mm, snow = _mwuk_rain(run, steps, r0, r0 + nr, c0, c0 + nc, told=n - 1)
+    rain = _chance(mm, _lut(man['vars']['precip_step']), 0.1, _disc(max(1, int(round(SPECS['consensus']['rain_km'] / (DX / 1000.0))))))
+    name = f"radar-{_utc(start['at']):%Y%m%dT%H%MZ}.u8"
+    np.stack([a.reshape(n, nr * nc).T for a in (rate, mm, rain, snow)], 1).tofile(base / f'{name}.part')
+    os.replace(base / f'{name}.part', base / name)
+    write_json(base / 'radar.json', {'at': start['at'], 'to': start['to'], 'file': name, 'order': list(RADAR_VARS), 'steps': steps,
+                                     'built': datetime.now(timezone.utc).isoformat()})
+    for old in sorted(base.glob('radar-*.u8'))[:-2]:             # the one before it may still be being read
+        old.unlink(missing_ok=True)
+    print(f"point2 consensus {tag}: its first {n} steps with the radar of {start['at']}, {time.time() - t0:.0f} s")
 
 
 def prune2(model):
@@ -451,6 +497,7 @@ def cube2(model, run_s):
         from .models import MODELS
         made = MODELS['consensus'].made
         man['made'] = 1000 * made.get('precip_rate', 0) + made.get('precip_total', 0)
+        man['radar'] = radar_start(run)
 
     def put(v, q, enc, have):
         np.ascontiguousarray(q.reshape(nstep, ncell).T).tofile(tmp / f'{v}.u8')
@@ -467,7 +514,7 @@ def cube2(model, run_s):
             arr = _mix_amounts(run, v, steps, all_steps, r0, r1, c0, c1)
             enc = {k: VARIABLES[v][k] for k in ('lo', 'hi')} | {'scale': VARIABLES[v].get('scale', 'lin')}
         elif model == 'consensus' and v == 'precip_step':
-            arr, snowy = _mwuk_rain(run, steps, r0, r1, c0, c1)
+            arr, snowy = _mwuk_rain(run, steps, r0, r1, c0, c1, told=_told(steps, man['radar']))
             enc = {k: VARIABLES[v][k] for k in ('lo', 'hi')} | {'scale': VARIABLES[v].get('scale', 'lin')}
         else:
             d = run_dir(model, run, v)
@@ -547,6 +594,8 @@ if __name__ == '__main__':
         cube(sys.argv[2])
     elif len(sys.argv) >= 4 and sys.argv[1] == 'cube2':
         cube2(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 3 and sys.argv[1] == 'radar':
+        radar_part(sys.argv[2])
     else:
         print(__doc__)
         sys.exit(2)
