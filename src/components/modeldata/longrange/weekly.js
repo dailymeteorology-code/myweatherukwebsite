@@ -86,6 +86,9 @@ export function weekAt(R, place) {
   return out;
 }
 
+/* so many of ten, from a share in %; what is right 97 times in 100 is not right "10 of 10" */
+export const tens = (p) => (p >= 95 ? 'over 9' : Math.round(p / 10));
+
 /* how sure, from the chance of the likelier side */
 export function sureness(p) {
   return p >= 95 ? 'Almost certainly' : p >= 85 ? 'Very likely' : p >= 70 ? 'Likely' : p >= 58 ? 'Leaning' : null;
@@ -99,9 +102,9 @@ export function weekWords(k, c) {
   const ten = (x) => Math.round(x / 10);
   const same = c.base != null && (ten(c.hit) === ten(c.base) || (c.nothing && Math.abs(c.hit - c.base) < 8));
   const record = c.hit == null ? null
-    : c.base == null ? `Right about ${what} than normal in ${ten(c.hit)} of 10 past weeks.`
-      : same ? `Right about ${what} than normal in ${ten(c.hit)} of 10 past weeks, about as often as a guess from recent years.`
-        : `Right about ${what} than normal in ${ten(c.hit)} of 10 past weeks; a guess from recent years, in ${ten(c.base)}.`;
+    : c.base == null ? `Right about ${what} than normal in ${tens(c.hit)} of 10 past weeks.`
+      : same ? `Right about ${what} than normal in ${tens(c.hit)} of 10 past weeks, about as often as a guess from recent years.`
+        : `Right about ${what} than normal in ${tens(c.hit)} of 10 past weeks; a guess from recent years, in ${ten(c.base)}.`;
   if (c.nothing) return { title: 'No better than the average here, this far ahead', chance: 'Past forecasts for this week ahead were not clearly better than expecting an average week, so none is given.', record };
   const up = c.up == null ? (c.d >= 0 ? 60 : 40) : c.up;
   const side = up >= 50 ? V.up : V.down, p = Math.min(99, Math.round(Math.max(up, 100 - up)));

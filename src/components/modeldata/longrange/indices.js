@@ -9,7 +9,7 @@
               with a fit made without it, and how often a guess from recent years was
      uk       by month: what clearly positive and clearly negative weeks have meant for the UK since 1990, as
               { weeks, t, p, w: [% of them above normal, mean difference] or null where nothing clear came of it } */
-import { sureness } from './weekly.js';
+import { sureness, tens } from './weekly.js';
 import { dayMs, fmtDayLong, sign } from './lrCommon.js';
 
 export const HALF = 0.6745, EIGHT = 1.2816;                // how many spreads hold half of the cases, and 8 in 10
@@ -38,8 +38,8 @@ export function indexWords(w, rec) {
   const i = w.week - 1, ten = (x) => Math.round(x / 10), hit = rec?.hit?.[i], base = rec?.base?.[i];
   const same = base != null && (ten(hit) === ten(base) || (w.nothing && Math.abs(hit - base) < 8));
   const record = hit == null || base == null ? null
-    : same ? `Right about positive or negative in ${ten(hit)} of 10 past weeks, about as often as a guess from recent years.`
-      : `Right about positive or negative in ${ten(hit)} of 10 past weeks; a guess from recent years, in ${ten(base)}.`;
+    : same ? `Right about positive or negative in ${tens(hit)} of 10 past weeks, about as often as a guess from recent years.`
+      : `Right about positive or negative in ${tens(hit)} of 10 past weeks; a guess from recent years, in ${ten(base)}.`;
   if (w.nothing) return { title: 'No better than the average, this far ahead', chance: 'Past forecasts for this week ahead were not clearly better than expecting an average week, so none is given.', record };
   const up = w.up >= 50, p = Math.min(99, Math.round(Math.max(w.up, 100 - w.up))), s = sureness(p), word = up ? 'positive' : 'negative';
   return { title: s ? `${s} ${word}, around ${one(w.index)}` : 'No clear signal: it could go either way', chance: `The chance it is ${word}: ${p}%.`, record };

@@ -6,10 +6,10 @@
    how often such forecasts have been right. The chart has the measured index, the forecast and how far off it may be, and
    turns grey where past forecasts were no better than the average. Beside it, what such weeks have meant for the UK at this
    time of year. What is said is worked out in indices.js. */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ChartHead, Explainer } from './LrInfo';
 import LrDownload from './LrDownload';
-import { greyOf } from './MapViews';
+import { greyOf, useWidth } from './MapViews';
 import { WeekTiles, TrackRecord } from './WeeklyView';
 import { weekLabel } from './weekly';
 import { DAY, dayMs, fmtDay, issuedText, MON3, drawChart, diverging, rgb } from './lrCommon';
@@ -56,10 +56,12 @@ function infoFor(k, I) {
   ].map(([h, items]) => [h, items.filter(Boolean)]);
 }
 
-/* the chart: the measured index, the forecast with its two bands, and grey where there is none to be had */
-export function IndexChart({ d, k, t, phone, week, pick, exportMode }) {
-  const back = phone ? 30 : 60;
-  const W = exportMode ? 1000 : phone ? 360 : 760, H = exportMode ? 560 : phone ? 290 : 330, L = exportMode ? 48 : 32, R = 10, TOP = 12, B = exportMode ? 74 : 26;
+/* the chart: the measured index, the forecast with its two bands, and grey where there is none to be had. It is drawn
+   as wide as the place it stands in (`width`, in pixels), so its lettering is 11 pixels at any width */
+const daysBack = (width) => (width < 480 ? 30 : 60);
+export function IndexChart({ d, k, t, width = 1000, week, pick, exportMode }) {
+  const back = daysBack(width);
+  const W = width, H = exportMode ? 560 : Math.round(Math.max(280, Math.min(340, W * 0.46))), L = exportMode ? 48 : 32, R = 10, TOP = 12, B = exportMode ? 74 : 26;
   const I = d[k], X_ = IDX[k];
   const S = useMemo(() => {
     const days = d.days.map(dayMs);
@@ -178,6 +180,7 @@ export function IndexView({ t, phone, d, k }) {
   const [info, setInfo] = useState(false);
   const [w, setW] = useState(0);
   const [pick, setPick] = useState(null);
+  const chart = useRef(null), width = Math.max(260, useWidth(chart, phone ? 340 : 600));
   const X = IDX[k];
   if (!ready(d, k)) return <p style={{ fontSize: 13, color: t.ink2 }}>{`The ${X.name} forecast is being worked out from the newest GEFS run: back soon.`}</p>;
   const I = d[k], weeks = I.weeks, wk = weeks[w], say = indexWords(wk, I.record), good = daysGood(I);
@@ -186,8 +189,8 @@ export function IndexView({ t, phone, d, k }) {
   const source = `NOAA GEFS ${fmtDay(run)} 00Z run (31 members, via AWS${late ? `; weeks 3 to 5 from the ${fmtDay(late)} run` : ''})${d.ecmwf ? ', with ECMWF\'s ensemble (50 members) for weeks 1 and 2' : ''}, corrected on their past forecasts. Measured: NOAA Climate Prediction Center.`;
   const at = weeks.map((x, i) => ({ d: x.index, nothing: x.index == null || x.nothing, hit: I.record?.hit?.[i], base: I.record?.base?.[i] }));
   const onMove = (e) => {
-    const box = e.currentTarget.getBoundingClientRect(), W = phone ? 360 : 760, back = phone ? 30 : 60, days = d.days.map(dayMs);
-    const ms = days[0] - back * DAY + ((((e.clientX - box.left) / box.width) * W - 32) / (W - 42)) * (days[days.length - 1] - days[0] + back * DAY);
+    const box = e.currentTarget.getBoundingClientRect(), back = daysBack(width), days = d.days.map(dayMs);
+    const ms = days[0] - back * DAY + ((((e.clientX - box.left) / box.width) * width - 32) / (width - 42)) * (days[days.length - 1] - days[0] + back * DAY);
     const i = Math.round((ms - days[0]) / DAY);
     setPick(i >= 0 && i < days.length ? i : null);
     if (e.type === 'pointerdown' && i > 0 && i < days.length) setW(Math.min(weeks.length - 1, Math.floor((i - 0.5) / 7)));
@@ -207,6 +210,8 @@ export function IndexView({ t, phone, d, k }) {
     </div>
   );
   const day = pick != null ? dayWords(d, k, pick) : null;
+  const uk = <UkTable t={t} uk={I.uk} month={new Date(dayMs(wk.from.slice(0, 10)) + 3 * DAY).getUTCMonth() + 1} side={sideOf(wk)} />;
+  const under = !phone && width < 520;                     // a tablet: the words beside the chart are longer than it, so the table goes under it
   return (
     <div>
       <ChartHead t={t} phone={phone} title={`${X.long} (${X.name})`} info infoOpen={info} onInfo={() => setInfo((x) => !x)}
@@ -215,18 +220,19 @@ export function IndexView({ t, phone, d, k }) {
       <WeekTiles t={t} phone={phone} weeks={weeks} at={at} value={w} onChange={(i) => { setW(i); setPick(null); }} col={(v) => TILE(v / X.full)} fmt={one} />
       <div style={{ display: 'grid', gap: phone ? 10 : 18, gridTemplateColumns: phone ? '1fr' : 'minmax(0, 1.35fr) minmax(250px, 1fr)', alignItems: 'start' }}>
         {phone && answer}
-        <div>
-          <div onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPick(null); }} style={{ cursor: 'crosshair' }}>
-            <IndexChart d={d} k={k} t={t} phone={phone} week={w} pick={pick} />
+        <div style={{ minWidth: 0 }}>
+          <div ref={chart} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPick(null); }} style={{ cursor: 'crosshair' }}>
+            <IndexChart d={d} k={k} t={t} width={width} week={w} pick={pick} />
           </div>
           <Key t={t} grey={good < d.days.length - 1} />
           <p style={{ margin: '8px 0 0', fontSize: 12.5, fontWeight: 700, color: t.ink, minHeight: 18 }}>
             {day || (last ? `Measured on ${fmtDay(dayMs(last[0]))}: ${one(last[1])}. ${phone ? 'Press' : 'Point at'} the chart for any day's forecast.` : '')}
           </p>
+          {under && uk}
         </div>
         <div>
           {!phone && answer}
-          <UkTable t={t} uk={I.uk} month={new Date(dayMs(wk.from.slice(0, 10)) + 3 * DAY).getUTCMonth() + 1} side={sideOf(wk)} />
+          {!under && uk}
           <TrackRecord t={t} weeks={weeks} at={at} title="How often past forecasts were right" />
         </div>
       </div>

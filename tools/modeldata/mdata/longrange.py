@@ -10,8 +10,10 @@ the models' own global fields, the mean of the wind all the way round the 60°N 
     gefs       the newest complete GEFS 00Z run's 30 members, daily to 35 days, with their mean and
                the share of members below nought (NOAA's 00Z GEFS runs to 35 days; its later days
                upload slowly, so the newest run whose 30th member has reached day 35)
-    normal     the 1991-2020 average for each day of the year (NCEP/NCAR reanalysis daily long-term
-               means, NOAA PSL, over OPeNDAP)
+    outlook    since 26 Dec 2026: the GEFS members with GEFS's own drift taken out, and week by week the wind
+               against normal, the chance that the vortex breaks down and the record of past forecasts
+               (mdata/lr_vortex.py)
+    normal     the 1991-2020 average for each day of the year (NASA's MERRA-2; mdata/lr_vortex.json)
 The MJO: the Bureau of Meteorology's real-time RMM index (RMM1, RMM2, its phase and amplitude), the
 past 90 days, and (16 Nov 2026) the MJO forecast from the same GEFS run as the vortex's: every member's
 RMM1 and RMM2, daily to 35 days, with their mean. No centre publishes its MJO forecast as open numbers, so
@@ -46,7 +48,6 @@ from nova.io_aws import decode_grib, get
 OUT = DATA / 'longrange.json'
 GFS_BUCKET = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
 GEFS_BUCKET = 'https://noaa-gefs-pds.s3.amazonaws.com'
-PSL_LTM = 'https://psl.noaa.gov/thredds/dodsC/Datasets/ncep.reanalysis.derived/pressure/uwnd.day.ltm.1991-2020.nc'
 BOM_RMM = 'https://www.bom.gov.au/clim_data/IDCKGEM000/rmm.74toRealtime.txt'
 DAYS_BACK = 90
 
@@ -149,20 +150,6 @@ def gefs(old):
     return old
 
 
-def normal(old):
-    """The 1991-2020 zonal-mean wind at 60°N, 10 hPa, for each day of the year (kept once fetched)."""
-    if old and len(old) >= 365:
-        return old
-    import netCDF4
-    ds = netCDF4.Dataset(PSL_LTM)
-    levs = list(np.asarray(ds['level'][:], float))
-    lats = np.asarray(ds['lat'][:], float)
-    k, j = levs.index(10.0), int(np.argmin(np.abs(lats - 60.0)))
-    u = np.asarray(ds['uwnd'][:, k, j, :], float)               # (day of year, longitude)
-    ds.close()
-    return [round(float(x), 2) for x in u.mean(axis=1)]
-
-
 def mjo():
     """The Bureau of Meteorology's real-time RMM index, the past DAYS_BACK days."""
     txt = get(BOM_RMM, tries=3, timeout=60).decode('utf-8', 'replace')
@@ -194,8 +181,17 @@ def main():
     out = {'updated': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'vortex': {}, 'mjo': old.get('mjo'),
            'seasonal': old.get('seasonal'), 'weekly': old.get('weekly'), 'indices': old.get('indices'), 'drivers': old.get('drivers')}
     v = out['vortex']
-    for name, fn in (('normal', lambda: normal(ov.get('normal'))), ('analysis', lambda: analysis(ov.get('analysis'))),
-                     ('gfs', gfs), ('gefs', lambda: gefs(ov.get('gefs')))):
+
+    def outlook():
+        from .lr_vortex import run as vortex_run
+        return vortex_run(v.get('gefs'))
+
+    def normals():
+        from .lr_vortex import normals as vortex_normals
+        return vortex_normals()
+
+    for name, fn in (('normal', normals), ('analysis', lambda: analysis(ov.get('analysis'))),
+                     ('gfs', lambda: gfs() or ov.get('gfs')), ('gefs', lambda: gefs(ov.get('gefs'))), ('outlook', outlook)):
         try:
             v[name] = fn()
         except Exception as e:                              # noqa: BLE001  (one source down: keep what we had)
@@ -232,7 +228,8 @@ def main():
             return keep_last(sea, old.get('seasonal'))
     out['seasonal'] = with_month(out['seasonal'])
     made_of = lambda o: [(o.get('weekly') or {}).get('run'), ((o.get('seasonal') or {}).get('days') or {}).get('run'),  # noqa: E731
-                         *((o.get('indices') or {}).get(k) for k in ('run', 'run_late', 'ecmwf', 'fit'))]
+                         *((o.get('indices') or {}).get(k) for k in ('run', 'run_late', 'ecmwf', 'fit')),
+                         *(((o.get('vortex') or {}).get('outlook') or {}).get(k) for k in ('run', 'fit'))]
     if made_of(out) != made_of(old):
         out['seconds'] = round(time.time() - t0, 1)
         write_json(OUT, out)

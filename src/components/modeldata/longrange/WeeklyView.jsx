@@ -11,7 +11,7 @@ import LrDownload from './LrDownload';
 import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, NOTHING, GREY_TEXT } from './MapViews';
 import { VARS, REGIONS, PlacePicker, boxesOf } from '@/components/modeldata/Seasonal';
 import { gridValues, drawMap, drawKey, loadOutlines, PAL, VIEWS, rgb, fmtDay, dayMs, issuedText } from './lrCommon';
-import { WEEK_VARS, NO_GAIN, hasChances, colourOf, weekLabel, weekDates, readers, anyNothing, weekAt, weekWords, LEAN } from './weekly';
+import { WEEK_VARS, NO_GAIN, hasChances, colourOf, weekLabel, weekDates, readers, anyNothing, weekAt, weekWords, tens, LEAN } from './weekly';
 
 const inkOn = (c) => ((c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) > 150 ? '#14202F' : '#FFFFFF');
 
@@ -117,7 +117,7 @@ export function TrackRecord({ t, weeks, at, title = 'How often past forecasts we
               <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${at[i].hit}%`, borderRadius: 3, background: at[i].nothing ? rgb(greyOf(t.light)) : t.accent }} />
               {at[i].base != null && <span style={{ ...tick, left: `${at[i].base}%` }} />}
             </span>
-            <span style={{ whiteSpace: 'nowrap' }}>{`${Math.round(at[i].hit / 10)} of 10`}</span>
+            <span style={{ whiteSpace: 'nowrap' }}>{`${tens(at[i].hit)} of 10`}</span>
           </React.Fragment>
         ))}
       </div>

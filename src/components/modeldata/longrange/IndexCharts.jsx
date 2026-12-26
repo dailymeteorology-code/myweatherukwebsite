@@ -1,8 +1,9 @@
 /* Long range (1.10 update, 10 Dec 2026): the ENSO plume, every member of every NMME model's Nino 3.4 (lr_drivers.py).
    The chart takes `upto`: how many forecast steps to draw, so a download steps through them, and every frame's readout
    is the numbers of that frame's own month. (The NAO and AO were here too until 26 Dec 2026: IndexView.jsx.) */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChartHead, Explainer, Choice } from './LrInfo';
+import { useWidth } from './MapViews';
 import LrDownload from './LrDownload';
 import { sign, ymLong, MON3, drawChart } from './lrCommon';
 
@@ -20,8 +21,9 @@ function ensoReadout(e, i) {
   const warm = vals.filter((x) => x >= 0.5).length, cold = vals.filter((x) => x <= -0.5).length;
   return `${ymLong(ym)}: models' average ${sign(v, 1)} °C (${ensoWord(v)}); of ${vals.length} members, ${warm} El Niño, ${cold} La Niña, ${vals.length - warm - cold} neutral`;
 }
-export function EnsoChart({ e, t, phone, upto, exportMode }) {
-  const W = exportMode ? 1000 : phone ? 480 : 760, H = exportMode ? 560 : 330, L = 44, R = 14, TOP = 16, B = 30;
+/* drawn as wide as the place it stands in (`width`, in pixels), so its lettering is 11 pixels at any width */
+export function EnsoChart({ e, t, width = 1000, upto, exportMode }) {
+  const W = width, H = exportMode ? 560 : Math.round(Math.max(270, Math.min(350, W * 0.42))), L = exportMode ? 44 : 30, R = 14, TOP = 16, B = 30;
   const obs = (e.observed || []).map(([ym, v]) => [ym, v]);
   const all = [...new Set([...obs.map(([ym]) => ym), ...e.months])].sort();
   const n = upto == null ? e.months.length : upto;
@@ -36,6 +38,7 @@ export function EnsoChart({ e, t, phone, upto, exportMode }) {
   const fs = exportMode ? 15 : 11;
   const ticks = [];
   for (let v = lo; v <= hi; v += 1) ticks.push(v);
+  const every = Math.max(2, Math.ceil((exportMode ? 66 : 46) / (X(all[1]) - X(all[0]))));       // the months written: no two touching
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width={exportMode ? W : undefined} height={exportMode ? H : undefined} fontFamily={FONT}
       style={exportMode ? undefined : { width: '100%', height: 'auto', display: 'block' }}>
@@ -51,7 +54,7 @@ export function EnsoChart({ e, t, phone, upto, exportMode }) {
       {[0.5, -0.5].map((v) => <line key={v} x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v > 0 ? POS_C : NEG_C} strokeDasharray="5 4" strokeWidth={1.3} />)}
       <text x={L + 6} y={Y(hi) + 14} fontSize={fs} fontWeight="700" fill={POS_C}>El Niño (above +0.5)</text>
       <text x={L + 6} y={Y(lo) - 6} fontSize={fs} fontWeight="700" fill={NEG_C}>La Niña (below −0.5)</text>
-      {all.map((ym, i) => (i % (all.length > 20 ? 3 : 2) === 0 ? <text key={ym} x={X(ym)} y={H - B + 18} textAnchor="middle" fontSize={fs} fill={t.ink2}>{`${MON3[+ym.slice(4) - 1]} ${ym.slice(2, 4)}`}</text> : null))}
+      {all.map((ym, i) => (i % every === 0 && X(ym) < W - R - 8 ? <text key={ym} x={X(ym)} y={H - B + 18} textAnchor="middle" fontSize={fs} fill={t.ink2}>{`${MON3[+ym.slice(4) - 1]} ${ym.slice(2, 4)}`}</text> : null))}
       {e.models.map((m, mi) => m.members.map((r, ri) => {
         const pts = r.map((v, i) => [m.months[i], v]).filter(([ym, v]) => v != null && cut(ym));
         return <path key={`${mi}-${ri}`} d={pathOf(pts)} fill="none" stroke={MODEL_C[mi % MODEL_C.length]} strokeWidth={0.9} opacity={0.32} />;
@@ -72,6 +75,7 @@ export function EnsoChart({ e, t, phone, upto, exportMode }) {
 export function EnsoView({ t, phone, e }) {
   const [info, setInfo] = useState(false);
   const [m, setM] = useState(null);
+  const chart = useRef(null), width = Math.max(260, useWidth(chart, phone ? 340 : 760));
   if (!e?.models?.length) return <p style={{ fontSize: 13, color: t.ink2 }}>The ENSO forecast is being read: back soon.</p>;
   const source = `Forecast: every member of the NMME seasonal models (NOAA CPC), ${ymLong(e.init.slice(0, 6))} run, against each model's 1991–2020 climate. Measured: NOAA CPC's OISST Niño 3.4 index.`;
   const lastObs = (e.observed || [])[(e.observed || []).length - 1];
@@ -93,7 +97,7 @@ export function EnsoView({ t, phone, e }) {
         ].flat()],
         ['Why it matters for the UK', ['ENSO steers the weather of much of the world, but its pull on the UK is weak and indirect. A strong El Niño slightly raises the chance of a cold, blocked late winter in north-west Europe; La Niña slightly favours a milder, stormier early winter. It is one nudge among many, never a forecast on its own.']],
       ]} />}
-      <EnsoChart e={e} t={t} phone={phone} />
+      <div ref={chart}><EnsoChart e={e} t={t} width={width} /></div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '8px 0 4px' }}>
         <Choice t={t} small label="Which month" value={sel} onChange={setM} items={e.months.map((ym, i) => [i, `${MON3[+ym.slice(4) - 1]} ${ym.slice(2, 4)}`])} />
       </div>
