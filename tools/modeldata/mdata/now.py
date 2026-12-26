@@ -92,10 +92,14 @@ def to_grid(lon, lat):
 
 
 # ── background: UKV at the analysis time ─────────────────────────────────────
-def ukv_hour(V):
-    """{field: display-grid array} at the whole hour V, from the newest UKV run that has it."""
+def ukv_hour(V, only=None):
+    """{field: display-grid array} at the whole hour V, from the newest UKV run that has it. `only`: these fields are enough."""
     from nova.io_aws import exists
     f = CACHE / f'{V:%Y%m%dT%H}.npz'
+    if only and f.exists():
+        with np.load(f) as z:
+            if all(k in z.files for k in only):
+                return {k: z[k] for k in only}
     if f.exists():
         with np.load(f) as z:
             out = {k: z[k] for k in z.files}
@@ -156,6 +160,21 @@ def background(t):
         s, c = np.sin(ra) * (1 - f) + np.sin(rb) * f, np.cos(ra) * (1 - f) + np.cos(rb) * f
         out['wdir'] = np.mod(np.degrees(np.arctan2(s, c)), 360).astype(np.float32)
     return out
+
+
+def hour_range(t, names):
+    """{field: (lowest, highest)} the UKV gives each cell from an hour before t to the next whole hour; {} where an hour is missing."""
+    V0 = t.replace(minute=0, second=0, microsecond=0)
+    f = (t - V0).total_seconds() / 3600
+    try:
+        a, b, c = (ukv_hour(V0 + timedelta(hours=k), names) for k in (-1, 0, 1))
+        out = {}
+        for v in names:
+            hs = (a[v] * (1 - f) + b[v] * f, b[v], c[v])          # straight lines between the hours: the ends are the extremes
+            out[v] = np.minimum.reduce(hs).astype(np.float32), np.maximum.reduce(hs).astype(np.float32)
+        return out
+    except Exception:                                             # no such hour, or it could not be had: the correction goes unlimited
+        return {}
 
 
 # ── observations ─────────────────────────────────────────────────────────────
@@ -243,6 +262,30 @@ def spread(st, field, L_km, w0=0.25):
         num[y0:y1, x0:x1] += w * r
         den[y0:y1, x0:x1] += w
     return field + num / (den + w0)
+
+
+def two_passes(obs, field, L_km, close_km):
+    """The field drawn to what the stations measured, obs = [(gx, gy, value)]: wide, then close round each station what that left."""
+    for L in (L_km, close_km):
+        field = spread([(x, y, ob - float(field[int(y), int(x)])) for x, y, ob in obs], field, L)
+    return field
+
+
+def in_time(A, obs, rng, L_km, close_km):
+    """The analysis A without what is only a matter of timing. When a front comes a little sooner or later than the UKV has it,
+    a station's report differs from the model's hour by several degrees, though the model has the same value within the hour;
+    spread as a correction, that made air warmer than either side of the front (26 Dec 2026, 13:00: Bristol 14.6 C as the cold
+    front reached it, with 11 to 13 C at every airport around, and "H:15" for the day). So a cell keeps within what the UKV itself
+    gives it over the hour (rng: lowest, highest), moved by the part of the stations' differences that no shift in time explains.
+    Airports left out in turn, 26 Dec 2026, a mild morning and a cold front, 3,120 values: mean error 0.531 -> 0.520 C, of a
+    day's high 0.50 -> 0.46 C."""
+    lo, hi = rng
+    beyond = []
+    for x, y, ob in obs:
+        j, i = int(y), int(x)
+        beyond.append((x, y, ob - min(max(ob, float(lo[j, i])), float(hi[j, i]))))
+    more = two_passes(beyond, np.zeros_like(lo), L_km, close_km)
+    return np.clip(A, lo + more, hi + more)
 
 
 TYPE_L_KM = 35                                   # how far an airport's report of what is falling is felt
@@ -555,6 +598,7 @@ def analyse(t, reports):
             near[o['id']] = o
     used = {}
     A = {}
+    rng = hour_range(t, tuple(v for v in SECOND_KM if v in B)) if near else {}
     for v, (L, lim) in SPREAD.items():
         if v not in B:
             continue
@@ -569,7 +613,6 @@ def analyse(t, reports):
                 st.append((o['gx'], o['gy'], ob - bg))
                 obs.append((o['gx'], o['gy'], ob))
         used[v] = len(st)
-        A[v] = spread(st, B[v], L) if st else B[v]
         if v in SECOND_KM and st:
             # A second pass on what the first left at each station, spread close round it (16 Nov 2026).
             # One pass averages a place's correction over every airport within ~60 km: at 15:30 Dunstable,
@@ -577,8 +620,11 @@ def analyse(t, reports):
             # own 5 C and read 5.9 C, warmer than the UKV's 5.35 C. Two passes keep the wide fit and let
             # the nearest station lead near it (Dunstable 5.4 C). Left-out airports scored alike (97 at
             # 15:15 and 15:30: mean errors 0.69 and 0.80 C in one pass, 0.68 and 0.82 C in two).
-            first = A[v]
-            A[v] = spread([(x, y, ob - first[int(y), int(x)]) for x, y, ob in obs], first, SECOND_KM[v])
+            A[v] = two_passes(obs, B[v], L, SECOND_KM[v])
+            if v in rng:
+                A[v] = in_time(A[v], obs, rng[v], L, SECOND_KM[v]).astype(np.float32)
+        else:
+            A[v] = spread(st, B[v], L) if st else B[v]
     A['wind10'] = np.maximum(A['wind10'], 0)
     A['gust10'] = np.maximum(A.get('gust10', A['wind10']), A['wind10'])
     A['td2'] = np.minimum(A['td2'], A['t2'])
