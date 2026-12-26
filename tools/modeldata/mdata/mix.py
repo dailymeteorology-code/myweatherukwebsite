@@ -29,8 +29,11 @@ Steps. Each is made from the two models' own frames at the same valid time (both
     it was as wide as the wider of the two, always ICON's: on 2-4 and 22-23 December 15.5 % of what
     the radar sees had rain here and 8.1 % on the radar, and of the heaviest rain (4 mm/h) a third was left;
     now 8.7 % and as much heavy rain as the radar, and the rain lies nearer to where it fell than in
-    either model alone. What of it is snow is both models' share. The totals add up what falls between the
-    steps, put together the same way (`amount`);
+    either model alone. Those five days did not say enough of heavy rain: over 118 starts of 2026 (26 Dec), 3 to
+    48 hours ahead, 1 mm/h covered 9 % more ground than the radar sees and 4 mm/h a quarter more; with tables made
+    from all of them, tried on weeks not used for theirs, every rate from 0.1 to 4 mm/h covers the radar's to one
+    part in a hundred. What of it is snow is both models' share. The totals add up what falls between the steps,
+    put together the same way (`amount`);
   * wind direction: from the blended components (each model's speed and direction);
   * ICON's freezing level is above sea level: brought to above the ground first, as the UKV's is.
 Where one model has nothing at a cell (the edge of the ICON area, a cloud base where it has no cloud)
@@ -63,14 +66,15 @@ BLEND = ['precip_rate', 'rain_rate', 'precip_total', 'snow_rate', 'snow_total', 
          'z850', 'z500', 'thick', 'rh850', 'rh700', 'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'sw_down']
 RAIN = {'precip_rate', 'rain_rate', 'snow_rate'}           # made by `rain`, and so are the totals, step by step
 TOTALS = {'precip_total': 'precip_step', 'snow_total': 'snow_step'}
-RAIN_MADE = 2                                               # raised when the way the rain is made changes: MixModel.made
+RAIN_MADE = 3                                               # raised when the way the rain is made changes: MixModel.made
 SHORTEST = 12                                               # a UKV run is a Mix run from this reach (hours)
-# The rates of each model that come as often as the radar's RADAR (mm/h). The UKV's: 97 rainy situations of
-# January 2025 to December 2026 and every hour of 2-4 and 22-23 December 2026, half and half; ICON-EU's (the
-# mean of the hour before and the one after): those five days. Above the last, its ratio is held.
+# The rates of each model that come as often as the radar's RADAR (mm/h), 3 to 48 hours ahead: from 118 starts of
+# 5 January to 22 December 2026 (ICON-EU, the mean of the hour before and the one after: 108 of them, from
+# 10 February on; until 26 Dec its rows were of five wet December days, and gave it far too much heavy rain).
+# Above the last, its ratio is held.
 RADAR = R.RADAR
-AS_OFTEN = {'ukv': (0.137, 0.181, 0.295, 0.605, 1.12, 2.11, 4.07, 8.11),
-            'icon': (0.274, 0.311, 0.378, 0.518, 0.72, 1.09)}
+AS_OFTEN = {'ukv': (0.130, 0.180, 0.267, 0.575, 1.08, 2.10, 4.27, 8.50),
+            'icon': (0.294, 0.342, 0.418, 0.640, 0.968, 1.55, 2.61, 4.41)}
 # The same for what falls in an hour. A passing shower wets far more ground in an hour than it covers at any
 # moment, and there the models are much nearer the radar (its scans of 3-4 and 22-23 December, carried from one
 # to the next): only their drizzle is too much. Half-way between their own amounts and those that come as often

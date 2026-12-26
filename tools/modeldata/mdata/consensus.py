@@ -6,10 +6,16 @@ Global, ECMWF IFS and AIFS, NOAA GFS and AIGFS, DWD ICON-EU, Canada's GDPS and M
 Blends and ensemble means are left out (they would count a model twice, or a smoothed one), and so are
 the models that cover only part of the map (AROME, HARMONIE), whose edges would show as seams.
 
-Runs. A Consensus run is named by a main hour (00, 06, 12 or 18 UTC). It is listed once at least
-three members have a whole run of that hour and six or more have one no more than 12 hours older:
-each member gives its newest whole run of that hour or before that reaches two days or more, so a slow
-model takes part with its last run. Who takes part is fixed the first time the run is listed
+Runs. One every three hours. A main one (00, 06, 12 or 18 UTC) is listed once at least three members have a
+whole run of that hour and six or more have one no more than 12 hours older: each member gives its newest
+whole run of that hour or before that reaches two days or more, so a slow model takes part with its last run.
+One between two main ones (03, 09, 15 or 21 UTC; since 26 Dec 2026) is listed once the UKV's run of that hour
+is whole, about 3 3/4 hours after it. By then the world models' runs that the main one before it could not
+wait for are in as well: on 33 start times its rain had 2.3 to 2.6 % more hits (the module's Rain) at the same hours
+than that main run's, 3 to 6 % in its first six hours. ICON-EU takes part with its main runs only, AIGFS and
+ARPEGE with the runs the main one before it has (SAME): nothing else here needs theirs of those hours, 0.2 to
+0.5 GB each to fetch, and neither ICON-EU's short one nor AIGFS's added anything to the rain (ARPEGE's could not
+be measured: its files are kept for two weeks). Who takes part is fixed the first time the run is listed
 (DATA/consensus.json), so its frames never mix two sets of models.
 
 Tails (17 Nov 2026, the user: "if you can extend the range of the model, please do"). Some members' runs
@@ -17,13 +23,14 @@ end early at some hours: the ECMWF IFS's 06 and 18 UTC runs at six days (its 00 
 fifteen), the Met Office Global's 06 and 18 UTC runs at two and a half (its 00 and 12 UTC runs at
 seven), most UKV runs at T+54 (its 03 and 15 UTC runs at T+120). After the IFS dropped out only AIFS,
 GFS and AIGFS were left past GDPS's ten days, and the runs stopped there. A member whose run ends early
-now carries on with its newest longer run no more than 12 hours older (_tails), for the valid times its
-main run does not reach only, so it counts once at every step. MWUK reaches T+360 with four members.
-A run listed before tails were kept uses them only past the last step it had (`tfrom`), so the frames
-already made keep their members.
+now carries on with its newest longer run no more than 12 hours older (_tails; 15 for a run between two main
+ones), for the valid times its main run does not reach only, so it counts once at every step. MWUK reaches
+T+360 with four members. A run listed before tails were kept uses them only past the last step it had
+(`tfrom`), so the frames already made keep their members.
 
-Steps. Every three hours to T+120, then every six to T+360, while at least four members reach that
-far; a member with no step at that valid time is drawn between its two nearest steps.
+Steps. Every hour to T+48 (since 26 Dec 2026), every three to T+120, then every six to T+360, while at least
+four members reach that far; a member with no step at that valid time is drawn between its two nearest steps
+(its rain: _rate).
 
 Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
   * t2, td2, wind10, gust10 and mslp (since 25 Dec 2026): the members by how much each was found to count at that
@@ -59,6 +66,18 @@ them. On the same forecasts, each half read with the tables of the other, the ra
 0.373: 0.501 and 0.430 in the first day, 0.423 and 0.245 from the fourth on. The totals are still the median of the
 members' totals: over a day they were near what England's rain gauges caught.
 
+Measured again on 26 Dec 2026, for the first two days, on 118 start times of 5 January to 22 December 2026, 3 to 48
+hours ahead, every week read with tables from the other weeks. Of the 2 km cells where the radar or the forecast had
+0.1 mm/h or more, both had it on 33 in 100 (the hits below); the UKV alone 29, ICON-EU 30, MWUK SHORT 31. The way
+stands, then. New are the tables (ICON-EU's had come from five days in December and gave it half as much ground
+again as the radar at 1 mm/h) and ICON-EU counting double through the first day: 1.8 % more hits than before
+(winter 2.2), on ground 1.01, 0.99, 0.98 and 0.97 times the radar's at 0.1, 0.5, 1 and 4 mm/h. Tried and left out:
+shares from a free search, smoothing where it falls, narrower windows, tables by season, moving each member by what the
+radar had shown three hours in. Each bought one score with another, or did nothing on weeks it had not seen.
+A map for every hour does far more. On 35 of those start times, 4 to 23 hours ahead, the hours between the old
+three-hourly steps have 4.6 % more hits at 0.1 mm/h and 7.4 % at 1 mm/h than the nearest of those steps gave them
+(7.2 and 9.5 % four to eight hours ahead).
+
 A member's layers that are not made yet are made first: those on this grid here, those on the wide
 grid each in a process of its own (a process works on one grid, mdata/common.py).
 """
@@ -76,7 +95,6 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from . import rain as R, weights as W
-from .mix import AS_OFTEN as MIX_AS_OFTEN
 from .common import DATA, GRID, GRIDS, ROOT, frames_root, grid_of, lonlat, read_frame, smooth_sample, static_root, write_json
 
 try:
@@ -95,34 +113,41 @@ VARS = ['precip_rate'] + MEDIAN + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain
 SRC_OF = {'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['mslp'], 'wdir10': ['wind10', 'wdir10'],
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
-RAIN_MADE = 1                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
+RAIN_MADE = 2                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
 MEANS = {'icon', 'icon_europe', 'ifs', 'aifs', 'aigfs', 'arpege'}   # their rate is the mean since the step before
 # The rates of each member that come as often as the radar's rain.RADAR (0.05, 0.1, 0.2, 0.5, 1, 2, 4 and 8 mm/h), those
-# of MEANS about the moment. From 142 forecasts of 17 April to 23 December 2026, 9 to 108 hours ahead (GDPS 52 of them
-# from 26 November on, ARPEGE 23 from 10 December on); the UKV's and ICON-EU's are MWUK SHORT's.
+# of MEANS about the moment. From 118 start times of 5 January to 22 December 2026, 3 to 48 hours ahead (ICON-EU 108 of
+# them from 10 February on, AIGFS 86). GDPS and ARPEGE, which are kept for weeks only, from 26 November (10 December) to 23
+# December, brought to the whole year by how the others' read on those days.
 AS_OFTEN = {
-    'ukv': MIX_AS_OFTEN['ukv'], 'icon': MIX_AS_OFTEN['icon'],
-    'mo_global': (0.289, 0.348, 0.451, 0.719, 1.11, 1.85, 3.15, 5.12),
-    'ifs': (0.381, 0.420, 0.487, 0.645, 0.855, 1.23, 1.87, 2.86),
-    'aifs': (0.406, 0.438, 0.488, 0.600, 0.753, 1.00, 1.35, 1.80),
-    'gfs': (0.260, 0.299, 0.370, 0.566, 0.899, 1.58, 2.86, 5.53),
-    'aigfs': (0.364, 0.398, 0.454, 0.588, 0.753, 1.05, 1.44, 1.92),
-    'gdps': (0.353, 0.403, 0.490, 0.713, 1.06, 1.71, 2.86, 4.70),
-    'arpege': (0.376, 0.416, 0.483, 0.649, 0.912, 1.41, 2.24, 3.46)}
+    'ukv': (0.130, 0.180, 0.267, 0.575, 1.08, 2.10, 4.27, 8.50),
+    'icon': (0.294, 0.342, 0.418, 0.640, 0.968, 1.55, 2.61, 4.41),
+    'mo_global': (0.240, 0.293, 0.379, 0.639, 1.03, 1.73, 3.01, 5.29),
+    'ifs': (0.340, 0.377, 0.436, 0.597, 0.821, 1.20, 1.85, 2.82),
+    'aifs': (0.358, 0.388, 0.432, 0.549, 0.707, 0.970, 1.39, 2.00),
+    'gfs': (0.247, 0.283, 0.340, 0.525, 0.853, 1.53, 2.88, 5.35),
+    'aigfs': (0.341, 0.376, 0.426, 0.561, 0.744, 1.05, 1.53, 2.22),
+    'gdps': (0.329, 0.373, 0.453, 0.651, 0.960, 1.61, 2.91, 5.06),
+    'arpege': (0.343, 0.387, 0.460, 0.625, 0.880, 1.45, 2.52, 4.19)}
 # How much each member's rain counts, at T+18, 36, 60 and 90 (in between by the time; a share is of those there). Broad
 # steps only, each a model or a pair raised or lowered alone on those forecasts: the UKV leads the first two days, the two
 # AI models the fourth on, when the others put their bands apart. A free search for them did worse, on forecasts it
-# had not seen, than all alike. ICON-EU, which no archive holds, counts as one throughout.
+# had not seen, than all alike. ICON-EU, for which there was no archive then, counts double through the first day since 26
+# Dec 2026: each member's share was raised and lowered by itself on 26 of AS_OFTEN's start times, and of what that gave
+# only this held on the 52 from weeks it had not seen without costing anything elsewhere (rain on ~50 km and heavy rain).
 SHARE_AT = (18, 36, 60, 90)
 SHARE = {
-    'ukv': (3, 2, 1.5, 0.5), 'icon': (1, 1, 1, 1), 'mo_global': (1, 1, 1, 0.7), 'ifs': (1, 1, 1, 1),
+    'ukv': (3, 2, 1.5, 0.5), 'icon': (2, 1.2, 1, 1), 'mo_global': (1, 1, 1, 0.7), 'ifs': (1, 1, 1, 1),
     'aifs': (0.5, 0.8, 1, 2.5), 'gfs': (0.8, 0.8, 0.8, 0.5), 'aigfs': (0.5, 0.8, 1, 2.5),
     'gdps': (1, 0.8, 0.6, 0.6), 'arpege': (1, 1, 1, 1)}
 MIN_MEMBERS = 4                # a step is listed while at least this many members reach it
 MIN_NOW = 3                    # and made while at least this many have a frame there
 MIN_TYPED = 2                  # ptype: its rate from those, its kind while two give one (few do past T+144)
 STATE = DATA / 'consensus.json'
-LEADS = list(range(0, 121, 3)) + list(range(126, 361, 6))   # to T+360 (16 Nov 2026): GFS, IFS, AIFS and AIGFS reach it
+# To T+360 (16 Nov 2026): GFS, IFS, AIFS and AIGFS reach it. Every hour of the first two days since 26 Dec 2026
+LEADS = list(range(0, 49)) + list(range(51, 121, 3)) + list(range(126, 361, 6))
+MAIN, EVERY = 6, 3             # hours: from one main run to the next, and from one run to the next (one between two main ones: `Runs`)
+SAME = ('aigfs', 'arpege')     # who takes part in a run between with the run the main one before it has
 
 SOURCE_CONS = ('MWUK: nine models as one (Met Office UKV and Global, ECMWF IFS and AIFS, NOAA GFS and AIGFS, '
                'DWD ICON-EU, ECCC GDPS, Meteo-France ARPEGE), on the UKV 2 km grid')
@@ -145,16 +170,25 @@ def _utc(s):
     return datetime.fromisoformat(str(s).replace('Z', '+00:00')).astimezone(timezone.utc)
 
 
-def _choose(models, R):
+def _choose(models, R, before=None):
     """Each member's run for a Consensus run R, from the catalogue's entries: its newest whole run of
-    R's hour or before, reaching two days or more, no more than 12 hours older than R."""
+    R's hour or before, reaching two days or more, no more than 12 hours older than R. For a run between
+    two main ones ICON-EU's is a main one, and those of SAME are the ones the main run before it has (`before`,
+    its record in DATA/consensus.json): the module's Runs."""
     by = {m['id']: m for m in models}
     out = {}
     for mid in MEMBERS:
         best = None
+        if before and mid in SAME and mid in before['members']:
+            t = _utc(before['members'][mid])
+            if R - t <= timedelta(hours=12):
+                out[mid] = (t, before['msteps'][mid])
+                continue
         for r in by.get(mid, {}).get('runs', []):
             t = _utc(r['run'])
             if t > R or R - t > timedelta(hours=12) or not r.get('complete') or not r.get('steps') or max(r['steps']) < 48:
+                continue
+            if mid == 'icon' and t.hour % MAIN:            # (the module's Runs)
                 continue
             if best is None or t > best[0]:
                 best = (t, r['steps'])
@@ -168,9 +202,9 @@ def _reaches(t, st, vt):
     return bool(st) and st[0] <= (vt - t).total_seconds() / 3600 <= st[-1]
 
 
-def _tails(models, R, main):
+def _tails(models, R, main, older=12):
     """Each member's longer run, where its main run ends early (the module's Tails): its newest whole run
-    older than the main one, no more than 12 hours older than R, reaching at least half a day further."""
+    older than the main one, no more than `older` hours older than R, reaching at least half a day further."""
     by = {m['id']: m for m in models}
     out = {}
     for mid, (t0, st0) in main.items():
@@ -178,7 +212,7 @@ def _tails(models, R, main):
         best = None
         for r in by.get(mid, {}).get('runs', []):
             t = _utc(r['run'])
-            if t >= t0 or R - t > timedelta(hours=12) or not r.get('complete') or not r.get('steps'):
+            if t >= t0 or R - t > timedelta(hours=older) or not r.get('complete') or not r.get('steps'):
                 continue
             if t + timedelta(hours=max(r['steps'])) - end0 < timedelta(hours=12):
                 continue
@@ -212,16 +246,18 @@ def catalog_entry(models, save=True):
         state = {}
     now = datetime.now(timezone.utc)
     base = now.replace(minute=0, second=0, microsecond=0)
-    base -= timedelta(hours=base.hour % 6)
+    base -= timedelta(hours=base.hour % EVERY)
     runs = []
-    for k in range(5):
-        R = base - timedelta(hours=6 * k)
+    for k in range(24 // EVERY, -1, -1):               # the oldest first: one between two main ones looks at the one before it
+        R = base - timedelta(hours=EVERY * k)
         key = R.isoformat()
+        between = R.hour % MAIN > 0
         if key not in state:
-            chosen = _choose(models, R)
-            if len(chosen) < 6 or sum(1 for t, _ in chosen.values() if t == R) < 3:
+            chosen = _choose(models, R, state.get((R - timedelta(hours=EVERY)).isoformat()) if between else None)
+            own = {m for m, (t, _) in chosen.items() if t == R}
+            if len(chosen) < 6 or ('ukv' not in own if between else len(own) < 3):
                 continue
-            tails = _tails(models, R, chosen)
+            tails = _tails(models, R, chosen, 15 if between else 12)
             state[key] = {'members': {m: t.isoformat() for m, (t, _) in chosen.items()},
                           'msteps': {m: st for m, (_, st) in chosen.items()},
                           'tails': {m: t.isoformat() for m, (t, _) in tails.items()},
@@ -238,8 +274,8 @@ def catalog_entry(models, save=True):
         tails = {m: (_utc(t), s['tsteps'][m]) for m, t in s['tails'].items()}
         steps = _steps(R, main, tails, s['tfrom'])
         if steps:
-            runs.append({'run': key, 'steps': steps, 'complete': True, 'members': s['members'],
-                         'tails': s['tails'], 'tfrom': s['tfrom']})
+            runs.insert(0, {'run': key, 'steps': steps, 'complete': True, 'members': s['members'],
+                            'tails': s['tails'], 'tfrom': s['tfrom']})
     if save:
         write_json(STATE, {k: v for k, v in state.items() if now - _utc(k) <= timedelta(hours=48)})
     if not runs:
@@ -251,7 +287,13 @@ def catalog_entry(models, save=True):
 def _subjob(mid, run_s, var, first):
     """A wide-grid member's layer. Asked of the site's server when this runs in one of its workers (MDATA_SERVER:
     server/mdWorkers.js, 17 Nov 2026), which makes it on a worker of that grid, and waited for; otherwise made
-    by a process of its own on that grid, as before (each spent ~50 s starting up on this PC)."""
+    by a process of its own on that grid, as before (each spent ~50 s starting up on this PC).
+
+    Given up after a quarter of an hour without its first frame (some are made from other layers, made first) or five
+    minutes without another; the time it waits there for a worker does not count. Until 26 Dec 2026 it was five
+    minutes for all of that, and where several members' layers had to be made, one after another, the last ones were
+    left out: the wind of that morning's run was made without AIFS, AIGFS and GDPS, the kind of precipitation in three
+    runs of four without Met Office Global, GDPS or AIFS, and two runs' snowfall over Europe without ICON-EU."""
     srv = os.environ.get('MDATA_SERVER')
     if srv:
         import urllib.request
@@ -260,15 +302,17 @@ def _subjob(mid, run_s, var, first):
         bg = '&bg=1' if os.environ.get('MDATA_LANE') == 'background' else ''   # the warming's: made as the warming's
         url = f'{srv}/api/modeldata/frames/{mid}/{tag}/{var}/status?first={max(0, int(first or 0))}{bg}'
         t0 = moved = time.time()
-        done = -1
-        while time.time() - t0 < 1800 and time.time() - moved < 300 and not CANCEL.is_set():   # given up after 5 min with no new frame
+        done, back, queued = -1, 0, True
+        while time.time() - t0 < 1800 and time.time() - moved < (300 if done > 0 else 900) and not CANCEL.is_set():
             try:
                 with urllib.request.urlopen(url, timeout=20) as r:
                     st = json.loads(r.read())
                 if st.get('state') == 'complete' and not st.get('queued'):
                     return
-                if len(st.get('done') or []) > done:
-                    done, moved = len(st.get('done') or []), time.time()
+                was, queued = queued, st.get('state') == 'queued' or bool(st.get('queued'))
+                back += queued and not was                 # put back in the queue: for someone's layer, or it keeps failing
+                if len(st.get('done') or []) > done or (queued and back < 3):
+                    done, moved = max(done, len(st.get('done') or [])), time.time()
             except Exception:
                 pass
             time.sleep(2)
@@ -478,26 +522,26 @@ class ConsensusModel:
 
     def _rate(self, mid, mrun, lead, var='precip_rate'):
         """A member's precipitation (or its snow) at a lead (hours), mm/h, on its grid. A rate that is the mean since the step
-        before is taken about the moment: that of the step it falls in or, on a step, that and the next one's."""
-        if mid not in MEANS:
-            return self._member(mid, mrun, var, lead)
+        before is taken about the moment: over as long as such a step, half of it before and half after (on a step that is as
+        much of its own as of the next one's, half way between two steps the later one's alone). A rate of the moment, between
+        two maps of its: the nearer one's (drawn between them it would be two bands of rain, neither where it is)."""
         st = self._mstep_list(mid, mrun)
-        at = next((s for s in st if s >= lead - 1e-6), None)
-        if at is None:
+        if mid not in MEANS:
+            if st and st[0] <= lead <= st[-1]:
+                lead = min(st, key=lambda s: abs(s - lead))
+            return self._member(mid, mrun, var, lead)
+        k = next((i for i, s in enumerate(st) if s >= lead - 1e-6), None)
+        if k is None:
             raise KeyError(f'{mid} does not reach T+{lead}')
-        after = next((s for s in st if s > at), None) if at - lead < 1e-6 else None
-        got = []
-        for s in (at, after):
-            if s is None or s <= st[0]:                    # (the first step has nothing before it)
-                continue
+        k = max(k, 1) if len(st) > 1 else k                # (the first step has nothing before it)
+        off = (lead - st[k]) / (st[k] - st[k - 1]) + 0.5 if len(st) > 1 else 0.0       # how far past the middle of its step, in steps
+        other = k + 1 if off > 1e-6 else k - 1 if off < -1e-6 else k
+        a = self._raw(mid, mrun, var, st[k])
+        if other != k and 1 <= other < len(st):
             try:
-                got.append(self._raw(mid, mrun, var, s))
+                a = (1 - abs(off)) * a + abs(off) * self._raw(mid, mrun, var, st[other])
             except FileNotFoundError:
-                if s == at:
-                    raise
-        if not got:
-            raise KeyError(f'{mid} has no rain about T+{lead}')
-        a = got[0] if len(got) == 1 else 0.5 * (got[0] + got[1])
+                pass
         return self._onto(mid, a)
 
     def rates(self, run, h):

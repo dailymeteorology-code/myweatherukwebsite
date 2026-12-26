@@ -112,6 +112,11 @@ html[data-immersive] .atb { translate: 0 calc(100% + 40px); opacity: 0; pointer-
   transition: color 0.25s ease;
 }
 .atb-item[aria-current="page"] { color: var(--atb-tint); }
+/* on the dark glass the sky behind shows through, dusk pink or snow grey: the blue name was lost on it (26 Dec 2026). The
+   name is white, the icon a pale blue, and the lens says which one is chosen */
+.atb:not(.is-light) .atb-item { text-shadow: 0 0 5px rgba(8, 12, 22, 0.42); }
+.atb:not(.is-light) .atb-item[aria-current="page"] { color: #fff; font-weight: 750; }
+.atb:not(.is-light) .atb-item[aria-current="page"] svg { color: #a9d6ff; }
 .atb-item svg { width: 22px; height: 22px; stroke-width: 2; transition: scale 0.18s ease; }
 .atb-item[aria-current="page"] svg { stroke-width: 2.3; }
 .atb-item svg, .atb-item span { transition: scale 0.25s cubic-bezier(0.3, 1.6, 0.45, 1); }

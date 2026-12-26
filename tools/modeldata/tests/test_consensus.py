@@ -17,7 +17,7 @@ os.environ.setdefault('MODELDATA_DIR', tempfile.mkdtemp(prefix='mdata-test-'))
 os.environ.pop('MDATA_GRID', None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mdata import consensus as C, job, mix, rain as R                   # noqa: E402
+from mdata import consensus as C, job, rain as R                        # noqa: E402
 from mdata.models import MODELS                                         # noqa: E402
 
 UTC = timezone.utc
@@ -40,7 +40,7 @@ def test_the_ukv_leads_and_the_ai_models_take_over():
     first = {m: C.share(m, 12) for m in C.MEMBERS}
     late = {m: C.share(m, 120) for m in C.MEMBERS}
     assert max(first, key=first.get) == 'ukv' and sorted(late, key=late.get)[-2:] == ['aifs', 'aigfs']
-    assert C.AS_OFTEN['ukv'] == mix.AS_OFTEN['ukv'] and C.AS_OFTEN['icon'] == mix.AS_OFTEN['icon']         # one table for a model, whichever blend it is in
+    assert sorted(first, key=first.get)[-2] == 'icon' and C.share('icon', 36) < C.share('ukv', 36)         # ICON-EU next to it in the first day
 
 
 class Steps(C.ConsensusModel):
@@ -63,9 +63,10 @@ def test_a_mean_since_the_step_before_is_taken_about_the_moment():
     assert 'icon' in C.MEANS and 'ukv' not in C.MEANS and C.grid_of('icon') == C.GRID == C.grid_of('ukv')
     one = lambda mid, lead, m=Steps(): float(m._rate(mid, T0, lead)[0, 0])                                  # noqa: E731
     assert one('icon', 6) == 7.5                                        # of 3-6 h and 6-9 h
-    assert one('icon', 4) == 6                                          # inside 3-6 h: that one
-    assert one('icon', 24) == 24 and one('icon', 0) == 3                # its last step; and its first, which has none before it
-    assert one('ukv', 4) == 4 and one('ukv', 6) == 6                    # a rate at the moment: drawn between the two
+    assert one('icon', 4.5) == 6                                        # half way through 3-6 h: that one
+    assert np.allclose([one('icon', 4), one('icon', 5)], [5.5, 6.5])    # an hour either side: a sixth of the one before, of the one after
+    assert one('icon', 24) == 24 and one('icon', 0) == one('icon', 1) == 3      # its last step; and its first, which has none before it
+    assert one('ukv', 6) == 6                                           # a rate at the moment
     assert one('icon', 6, Steps(missing=(9,))) == 6
     with pytest.raises(FileNotFoundError):
         one('icon', 6, Steps(missing=(6,)))
@@ -125,3 +126,126 @@ def test_the_layers_its_rain_is_in_carry_its_number():
     assert {k: way[k] for k in ('precip_rate', 'rain_agree', 'ptype')} == dict.fromkeys(('precip_rate', 'rain_agree', 'ptype'), C.RAIN_MADE)
     assert not {'precip_total', 'precip_24h', 'snow_total', 't850', 'tcc'} & set(way)                        # the totals are the median of the members' totals
     assert job.made_now('consensus', 'precip_rate') == C.RAIN_MADE and job.made_now('consensus', 't850') is None      # (t2, the wind...: test_weights.py)
+
+
+# ── its runs and its steps ──────────────────────────────────────────────
+WHOLE = {'ukv': 3.7, 'icon': 3.2, 'mo_global': 5.8, 'ifs': 8.0, 'aifs': 6.2, 'gfs': 5.0, 'aigfs': 4.6, 'gdps': 5.0, 'arpege': 4.1}      # hours after its time that a run is all there
+
+
+def reach(mid, hour):
+    """How far a member's run of that hour goes."""
+    main = hour % 12 == 0
+    return {'ukv': 120 if hour in (3, 15) else 54 if hour % 3 == 0 else 12, 'icon': 120 if hour % 6 == 0 else 51, 'mo_global': 168 if main else 69,
+            'ifs': 360 if main else 144, 'aifs': 360, 'gfs': 384, 'aigfs': 384, 'gdps': 240, 'arpege': 102}[mid]
+
+
+def on_the_site(now, without=lambda mid, run: False):
+    """The members' entries at a moment, as the catalogue has them: the runs of the last day and a half."""
+    every = {'ukv': 1, 'icon': 3, 'gdps': 12}
+    out = []
+    for mid in C.MEMBERS:
+        runs = []
+        for k in range(37):
+            R = now.replace(minute=0) - timedelta(hours=k)
+            if R.hour % every.get(mid, 6) or without(mid, R) or (now - R).total_seconds() < 3 * 3600:
+                continue
+            top = reach(mid, R.hour)
+            runs.append({'run': R.isoformat(), 'steps': list(range(0, top + 1, 1 if mid in ('ukv', 'icon') else 3 if mid != 'aifs' else 6)),
+                         'complete': (now - R).total_seconds() >= WHOLE[mid] * 3600})
+        out.append({'id': mid, 'runs': runs})
+    return out
+
+
+@pytest.fixture
+def at(monkeypatch, tmp_path):
+    """at(moment): the catalogue's clock put to it, what it knew of runs before kept as the site keeps it."""
+    monkeypatch.setattr(C, 'STATE', tmp_path / 'consensus.json')
+
+    def go(now, **kw):
+        clock = type('Clock', (datetime,), {'now': classmethod(lambda cls, tz=None: now)})
+        monkeypatch.setattr(C, 'datetime', clock)
+        e = C.catalog_entry(on_the_site(now, **kw))
+        return {datetime.fromisoformat(r['run']).strftime('%d %H'): r for r in (e or {'runs': []})['runs']}
+    return go
+
+
+def test_a_map_for_every_hour_of_two_days():
+    assert C.LEADS[:50] == [*range(49), 51] and C.LEADS[-1] == 360 and {b - a for a, b in zip(C.LEADS, C.LEADS[1:])} == {1, 3, 6}
+    assert {*range(0, 121, 3), *range(126, 361, 6)} <= set(C.LEADS)     # and every one it had before
+
+
+def test_a_run_every_three_hours_each_with_the_newest_there_is(at):
+    r = at(datetime(2026, 12, 25, 13, 30, tzinfo=UTC))
+    assert list(r) == ['25 09', '25 06', '25 03', '25 00', '24 21', '24 18', '24 15', '24 12']      # newest first; the UKV's 12 UTC run is not whole yet
+    of = lambda d: {k: v[8:13].replace('T', ' ') for k, v in d.items()}                                      # noqa: E731
+    assert of(r['25 09']['members']) == {'ukv': '25 09', 'icon': '25 06', 'mo_global': '25 06', 'ifs': '25 00', 'aifs': '25 06', 'gfs': '25 06',
+                                         'aigfs': '25 06', 'gdps': '25 00', 'arpege': '25 06'}                # ICON-EU's main run, not its short one of 09 UTC
+    assert of(r['25 09']['tails']) == {'ukv': '25 03', 'mo_global': '25 00'}
+    for k, x in r.items():                                              # each goes on to two weeks, with a map for every hour first
+        assert x['steps'][:49] == list(range(49)) and x['steps'][-1] >= 330 and int(x['members']['icon'][11:13]) % 6 == 0, k
+
+
+def test_a_run_in_between_waits_for_the_ukvs_own(at):
+    r = at(datetime(2026, 12, 25, 7, 20, tzinfo=UTC))
+    assert list(r)[0] == '25 03' and r['25 03']['members']['ifs'][8:13] == '24T18' and r['25 03']['tails']['ifs'][8:13] == '24T12'     # 15 hours old, or it would end at ten days
+    assert r['25 03']['steps'][-1] == 342
+    late, now = lambda mid, R: mid == 'ukv' and R.hour % 6 == 3, datetime(2026, 12, 26, 7, 20, tzinfo=UTC)    # noqa: E731
+    got = set(at(now, without=late))
+    assert not {'26 03', '25 21', '25 15'} & got and {'26 00', '25 18', '25 12'} <= got
+    assert {'27 03', '26 21'} <= set(at(now + timedelta(days=1), without=lambda mid, R: mid == 'icon' and R.hour % 6 == 3))                # ICON-EU's do not matter
+
+
+def test_a_run_in_between_keeps_the_main_ones_aigfs_and_arpege(at):
+    main = at(datetime(2026, 12, 25, 10, 30, tzinfo=UTC))['25 06']['members']                                # AIGFS's run of that hour is not whole yet
+    assert main['aigfs'][8:13] == '25T00' and main['arpege'][8:13] == '25T06' and main['gfs'][8:13] == '25T00'
+    r = at(datetime(2026, 12, 25, 13, 30, tzinfo=UTC))                  # it is now, and so are GFS's and Met Office Global's
+    assert {m: r['25 09']['members'][m][8:13] for m in ('aigfs', 'arpege', 'mo_global', 'gfs')} == {
+        'aigfs': '25T00', 'arpege': '25T06', 'mo_global': '25T06', 'gfs': '25T06'}
+    assert r['25 06']['members'] == main
+
+
+def test_who_takes_part_is_fixed_when_a_run_is_first_listed(at):
+    first = at(datetime(2026, 12, 25, 7, 20, tzinfo=UTC))['25 03']
+    later = at(datetime(2026, 12, 25, 10, 30, tzinfo=UTC))
+    assert later['25 03'] == first and later['25 06']['members']['ifs'][8:13] == '25T00'
+
+
+def test_between_two_maps_of_a_member():
+    one = lambda mid, lead: float(Steps()._rate(mid, T0, lead)[0, 0])                                        # noqa: E731
+    assert [one('ukv', h) for h in (3, 4, 5, 6)] == [3, 3, 6, 6]        # the nearer one: never two bands of rain at once
+
+
+# ── a member's layer asked of the server ────────────────────────────────
+def waited(monkeypatch, answer):
+    """How long (s) MWUK's job waits for a member's layer, with a server that answers answer(seconds so far)."""
+    import io
+    import json
+    import urllib.request
+    now = [0.0]
+    monkeypatch.setenv('MDATA_SERVER', 'http://127.0.0.1:1')
+    monkeypatch.setenv('MDATA_LANE', 'background')
+    monkeypatch.setattr(C, 'time', type('Clock', (), {'time': staticmethod(lambda: now[0]),
+                                                      'sleep': staticmethod(lambda s: now.__setitem__(0, now[0] + s))}))
+    monkeypatch.setattr(urllib.request, 'urlopen', lambda url, timeout=0: io.BytesIO(json.dumps(answer(now[0])).encode()))
+    C._subjob('gdps', T0.isoformat(), 'wind10', 0)
+    return now[0]
+
+
+def test_a_members_layer_in_the_queue_is_waited_for(monkeypatch):
+    def slow(t):                                                        # eight minutes until its turn, then a frame every ten seconds
+        n = int(max(0, t - 480) // 10)
+        return {'state': 'queued', 'done': []} if t < 480 else {'state': 'complete' if n >= 40 else 'running', 'done': list(range(n)), 'queued': False}
+    assert 880 <= waited(monkeypatch, slow) <= 890
+    # its sources are made first: eleven minutes at work before the first frame
+    made_from_others = lambda t: {'state': 'complete' if t > 700 else 'running', 'done': [0, 3] if t > 660 else [], 'queued': False}      # noqa: E731
+    assert 700 <= waited(monkeypatch, made_from_others) <= 710
+    # one stopped for the layer someone is looking at, and put back: its frames so far are kept, and it is waited for again
+    put_back = lambda t: {'state': 'complete' if t > 700 else 'running', 'done': [0, 3, 6], 'queued': 60 < t < 640}                    # noqa: E731
+    assert 700 <= waited(monkeypatch, put_back) <= 710
+
+
+def test_a_members_layer_that_never_comes_is_given_up(monkeypatch):
+    assert waited(monkeypatch, lambda t: {'state': 'running', 'done': [], 'queued': False}) <= 910
+    assert waited(monkeypatch, lambda t: {'state': 'running', 'done': [0, 3, 6], 'queued': False}) <= 310
+    assert waited(monkeypatch, lambda t: {'state': 'queued', 'done': []}) <= 1810                           # half an hour at the most
+    assert waited(monkeypatch, lambda t: {'state': 'running', 'done': [], 'queued': int(t) % 20 < 10}) <= 1000     # it fails each time it is tried

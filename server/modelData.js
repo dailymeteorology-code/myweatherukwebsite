@@ -380,6 +380,16 @@ function ensureJob(model, run, v, prefetch = false, first = null, known = undefi
   pump();
 }
 
+/* A layer one of our own models' background jobs is waiting for (bg=1: mdata/consensus.py _subjob). That job holds its
+   grid's one background worker until the layer is there, so it goes ahead of the rest of the warming (26 Dec 2026: in
+   the queue's own order three models' wind came six to nine minutes after MWUK had asked for it). */
+function hurry(key) {
+  const q = queue.find((x) => x.key === key);
+  if (q?.prefetch !== true || q.rank[1] < 0) return;
+  q.rank = [q.rank[0], -1, ...q.rank.slice(2)];
+  pump();
+}
+
 /* variables whose frames are complete, with the steps they were complete for: the warming checks
    hundreds every catalogue refresh, and need read no file while a run has not grown */
 const settled = new Map();
@@ -581,7 +591,7 @@ function nextRuns() {
     const runs = Object.keys(seen).sort();
     const times = runs.map((r) => Date.parse(r));
     const gaps = times.slice(1).map((t, i) => t - times[i]).filter((g) => g > 0);
-    const every = median(gaps);
+    const every = median(gaps.slice(-8));                  // of the last ones: MWUK went from every six hours to every three on 26 Dec 2026
     if (!every) continue;
     /* runs that share the moment they were seen came in a batch: none of those times is an arrival */
     const at = {};
@@ -1040,6 +1050,7 @@ export function mountModelData(app) {
       /* a running ensemble job builds around where the viewer is now */
       fs.promises.writeFile(path.join(frameDir(model, run, v), 'focus.json'), JSON.stringify({ step: first })).catch(() => {});
     }
+    if (bg) hurry(key);
     res.set('Cache-Control', 'no-cache');
     res.json(st && !outdated(model, st) ? { ...st, queued: queue.some((q) => q.key === key) } : { state: 'queued', done: [], missing: [] });
   });

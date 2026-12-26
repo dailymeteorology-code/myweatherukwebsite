@@ -71,6 +71,12 @@ def test_a_rate_becomes_the_radars_that_comes_as_often(src, often):
     assert np.isnan(M.like_radar(np.array([np.nan], np.float32), src, often)[0])
 
 
+def test_each_model_has_a_rate_for_each_of_the_radars():
+    """26 Dec 2026: ICON-EU's rows ended at 2 mm/h and held their ratio from there, a quarter too much heavy rain."""
+    for src in M.SOURCES:
+        assert len(M.AS_OFTEN[src]) == len(M.RADAR) and (np.diff(M.AS_OFTEN[src]) > 0).all()
+
+
 def two(shape=(200, 200)):
     """The UKV's sharp showers over the west, and ICON-EU's thin drizzle over the whole of the ground."""
     u, i = np.zeros(shape, np.float32), np.full(shape, 0.2, np.float32)
