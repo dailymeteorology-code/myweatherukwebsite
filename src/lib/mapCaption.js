@@ -34,7 +34,7 @@ export function describe(frame, key, meta, cc, grid) {
     if (!rows.length) return '';
     const kinds = [['Rain', 0], ['Sleet', 1], ['Snow', 2], ['Freezing rain or ice', 3]].map(([name, i]) => [name, uniq(rows.filter((r) => r.s[i] >= 0.2).map((r) => r.c.group))]);
     const said = kinds.filter(([, gs]) => gs.length).map(([name, gs]) => `${name} over ${gs.length > 4 ? 'many parts' : list(gs)}`);
-    return said.length ? `${said.join('; ')}.` : 'Dry almost everywhere across the UK and Ireland.';
+    return said.length ? `${said.join('. ')}.` : 'Dry almost everywhere across the UK and Ireland.';
   }
   const rows = [];
   for (const { c, cells } of cc) { const s = areaStats(frame, cells, grid, RAIN.has(key) ? 0.2 : null); if (s) rows.push({ c, s }); }

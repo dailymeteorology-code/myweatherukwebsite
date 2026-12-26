@@ -185,7 +185,9 @@ export function condLabel(key, day, windy = false) {
 }
 export function classify(h) {
   const rate = h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0;
-  const wet = rate >= 0.1 || (h.precipRate ?? 0) >= 0.2;
+  /* a trace of rain in an hour that hardly any of the forecasts have rain in is not that hour's weather ("Drizzle, clearing by
+     07:00" stood over a 17 % chance, 26 Dec 2026); what the radar sees is */
+  const wet = (rate >= 0.1 || (h.precipRate ?? 0) >= 0.2) && (h.measured || rate >= 0.3 || (h.pRain ?? 100) >= 25);
   const showery = (h.tcc ?? 100) < 85 || (h.cape ?? 0) >= 150;
   const snowShare = (h.precip ?? 0) > 0 && h.snow != null ? h.snow / h.precip : (h.precipRate ? (h.snowRate ?? 0) / h.precipRate : 0);
   if (wet && ((h.pThunder ?? 0) >= 30 || (h.lightning ?? 0) >= 0.01 || (h.lightning == null && (h.cape ?? 0) >= 600 && rate >= 1))) return showery && (h.tcc ?? 100) < 85 ? 'thunderShowers' : 'thunder';
@@ -550,7 +552,7 @@ function shaped(resp, nowMs) {
        page read "Overcast" in fog at 350 m. With it, the forecast's chance of fog has no say in "now". */
     ...(an?.vis != null ? { vis: an.vis, fog: null } : {}),
     precipRate: radarRate ?? cur.precipRate, span: radarRate != null ? 0 : cur.span, precip: radarRate != null ? null : cur.precip,
-    sun: sunElevation(nowMs, lat, lon), analysed: !!an,
+    sun: sunElevation(nowMs, lat, lon), analysed: !!an, measured: radarRate != null,
   };
   nowHour.isDay = nowHour.sun > -0.833;
   nowHour.feels = an?.feels ?? feelsLike(nowHour.t2, nowHour.td, nowHour.wind);

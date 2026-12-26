@@ -89,6 +89,13 @@ function lowered(d, s) {
   return d.small?.test(out) ? out.charAt(0).toLowerCase() + out.slice(1) : out;
 }
 
+/* a phrase of the dictionary written as a sentence of its own ("The risk over the whole day.") */
+function asSentence(d, s) {
+  if (!/^[A-Z].*[^.]\.$/.test(s)) return null;
+  const out = d.text.get(s.charAt(0).toLowerCase() + s.slice(1, -1));
+  return out == null ? null : out.charAt(0).toUpperCase() + out.slice(1) + d.stop;
+}
+
 /* dates and times as the browser writes them: only names, numbers and punctuation */
 const DATEISH = /^[\p{L}\s\d,.:–\-/()+]+$/u;
 function dateWords(d, s) {
@@ -112,7 +119,7 @@ export function translate(d, s) {
   if (!core || !/\p{L}/u.test(core)) return null;
   let out = d.cache.get(core);
   if (out === undefined) {
-    out = d.text.get(core) ?? lowered(d, core);
+    out = d.text.get(core) ?? lowered(d, core) ?? asSentence(d, core);
     if (out == null) {
       const first = core.match(/^[^\s]+/)?.[0];
       for (const e of [...(d.buckets.get(first) || []), ...d.leading]) {

@@ -1,5 +1,5 @@
 {
- "made": "2026-12-26T14:59:28.506Z",
+ "made": "2026-12-26T15:33:05.684Z",
  "files": 325,
  "strings": [
   "— options",
@@ -7456,7 +7456,7 @@
   "None in force {0}.",
   "Normal: the Met Office {0} average for {1}",
   "North Africa today: {0}",
-  "Not in {0}'s open data: {1}.",
+  "Not in {0}'s open data:",
   "Not in this run: {0}",
   "not passed — {0}",
   "not there at this time (it lasts {0} to {1})",

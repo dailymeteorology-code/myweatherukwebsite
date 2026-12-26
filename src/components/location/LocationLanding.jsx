@@ -130,7 +130,7 @@ export default function LocationLanding({
                 </span>
                 <span className="lw-city-bottom">
                   {cond && <WxIcon cond={cond} day={day} windy={windy} size={22} />}
-                  <span>{cond ? condLabel(cond, day, windy) : c.region}</span>
+                  <span data-tight="">{cond ? condLabel(cond, day, windy) : c.region}</span>
                 </span>
               </button>
             );

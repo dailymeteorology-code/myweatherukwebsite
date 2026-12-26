@@ -138,7 +138,7 @@ export default function Graphs({ t, phone, E, list, units, run, steps, nowMs, wh
           </>
         )}
         {lacking.length > 0 && (
-          <p className="ensx-fine">{`Not in ${name}'s open data: ${lacking.map((f) => `${(ENS_FIELDS[f].short || ENS_FIELDS[f].name).toLowerCase()} (${whoHas(list, f).join(', ')})`).join('; ')}.`}</p>
+          <p className="ensx-fine">{`Not in ${name}'s open data:`}{lacking.map((f, i) => <span key={f}>{' '}<span>{(ENS_FIELDS[f].short || ENS_FIELDS[f].name).toLowerCase()}</span>{` (${whoHas(list, f).join(', ')})${i < lacking.length - 1 ? ';' : '.'}`}</span>)}</p>
         )}
       </div>
 

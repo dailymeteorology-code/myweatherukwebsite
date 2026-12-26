@@ -3,7 +3,7 @@
    coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, onward, nextHoursText, dayLead, isWet, likelyCond } from '../src/lib/ukvLocation.js';
+import { shape, onward, nextHoursText, dayLead, isWet, likelyCond, classify } from '../src/lib/ukvLocation.js';
 import { eventsAhead } from '../src/lib/location/situations.js';
 import { writtenForecast } from '../src/lib/location/forecastText.js';
 
@@ -170,4 +170,13 @@ test('the far days: the weather goes with the temperature shown beside it', () =
   assert.equal(likelyCond(s({ t2: -4, pHalf: 75 })), 'mix');
   assert.equal(likelyCond(s({ t2: -4, snow: 1, pHalf: 56 })), 'snow');
   assert.equal(likelyCond(s({ t2: 7, snow: 0.8, pHalf: 56 })), 'overcast');
+});
+
+test('a trace of rain that hardly any forecast has is not the hour\'s weather, but what the radar sees is', () => {
+  const h = { span: 1, precip: 0.15, precipRate: 0, tcc: 90, t2: 7, isDay: false };
+  assert.equal(classify({ ...h, pRain: 17 }), 'cloudy');
+  assert.equal(classify({ ...h, pRain: 40 }), 'drizzle');
+  assert.equal(classify({ ...h, pRain: null }), 'drizzle');
+  assert.equal(classify({ ...h, precip: 1.4, pRain: 17 }), 'rain');
+  assert.equal(classify({ ...h, span: 0, precip: null, precipRate: 0.25, pRain: 10, measured: true }), 'lightRain');
 });

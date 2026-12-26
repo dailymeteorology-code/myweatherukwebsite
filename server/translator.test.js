@@ -48,3 +48,22 @@ test('no text, however long, holds the page up', () => {
   }
   assert.ok(performance.now() - t0 < 45000, `${Math.round(performance.now() - t0)} ms`);
 });
+
+test('a phrase written as a sentence of its own is that phrase, with its capital and stop', () => {
+  assert.equal(translate(dict.de, 'The risk over the whole day.'), 'Das Risiko über den ganzen Tag.');
+  assert.equal(translate(dict.es, 'The risk over the whole day.')[0], 'E');
+  assert.match(translate(dict.zh, 'The risk over the whole day.'), /。$/);
+  assert.equal(translate(dict.de, 'The risk over the 24 hours to this time.'), 'Das Risiko in den 24 Stunden bis zu diesem Zeitpunkt.');
+});
+
+test('a day with its time, and a range with its unit', () => {
+  assert.equal(translate(dict.de, 'Today 15:15'), 'Heute 15:15');
+  assert.equal(translate(dict.pl, 'Tomorrow 03:00'), 'Jutro 03:00');
+  assert.equal(translate(dict.fr, '31 to 45 mph'), '31 à 45 mph');
+  assert.equal(translate(dict.de, '610 to 1,050 m'), '610 bis 1,050 m');
+  assert.equal(translate(dict.de, 'Thunderstorms: towns with the highest scores'), 'Gewitter: Orte mit den höchsten Werten');
+});
+
+test('the moon is lit by the sun, not by lightning', () => {
+  assert.deepEqual(['es', 'pl', 'zh', 'fr', 'de'].map((c) => translate(dict[c], '% lit')), ['% iluminada', '% oświetlenia', '% 被照亮', '% éclairée', '% beleuchtet']);
+});
