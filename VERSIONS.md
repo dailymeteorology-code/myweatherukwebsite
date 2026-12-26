@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.34.003 | 2026-12-26 | Patch | — | Lightning in the wrong place is left out | The Christmas list (Dec) |
+| 1.34.004 | 2026-12-26 | Patch | — | Misplaced lightning: a stricter test, and the Near East left alone | The Christmas list (Dec) |
+| 1.34.003 | 2026-12-26 | Patch | 421b99f | Lightning in the wrong place is left out | The Christmas list (Dec) |
 | 1.34.002 | 2026-12-26 | Patch | e50f0c0 | The live temperature at a passing front | The Christmas list (Dec) |
 | 1.34.001 | 2026-12-26 | Patch | b1d7d36 | Fog that is there already is said to be there | The Christmas list (Dec) |
 | 1.34.000 | 2026-12-26 | Update | afb4b53 | The month ahead made from more data: ECMWF's weeks 3 to 6, the seas near by, the warming | The Christmas list (Dec) |

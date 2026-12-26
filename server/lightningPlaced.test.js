@@ -36,6 +36,13 @@ test('a lone stroke that two computers agree on is real, and so is what falls ro
   assert.equal(stays([...list, [T + 95 * MIN, 49.4, -9.0]]), '11110', 'later than an hour and a half: those between are no witnesses, one computer placed each');
 });
 
+test('one pair that agrees by chance is no proof for a field of single ones', () => {
+  const pair = [[T, 43.76, -14.88], [T, 43.82, -15.06]], field = [[43, -15], [44.6, -15.2], [43.8, -13.8], [43.9, -16.3], [42.9, -16.4], [44.7, -13.7], [42.6, -13.6]].map(([la, lo], i) => [T - (60 - 8 * i) * MIN, la, lo]);
+  assert.equal(stays([...field, ...pair]), '000000011');
+  assert.equal(stays([...field.slice(0, 6), ...pair]), '11111111', 'as many as six of the rest to one');
+  assert.deepEqual(live([...field, ...pair]).flat(), ['43.82,-15.06', '43.76,-14.88']);
+});
+
 test('a stroke in a storm with a second place far off: the storm keeps it, the far place goes', () => {
   const storm = [[T, 30.1, -40.2], [T + 1, 30.2, -40.3], [T + 5 * MIN, 30.1, -40.1], [T + 5 * MIN + 1, 30.1, -40.2]];
   const both = [...storm, [T + 7 * MIN, 30.15, -40.15], [T + 7 * MIN + 4, 41.2, -20.3]];
@@ -51,8 +58,9 @@ test('a storm where only one computer listens: three close together, half an hou
   assert.deepEqual(live(sahara), [[], [], ['24.05,5.2', '24,5', '24.1,5.1']], 'the first two wait for the third');
 });
 
-test('outside the storm model\'s map every strike stays', () => {
-  assert.equal(stays([[T, 25.1, -80.2], [T + 9 * MIN, -35.8, 158.0], [T, 40, 100]]), '111');
+test('outside the storm model\'s map, and in the Near East, every strike stays', () => {
+  assert.equal(stays([[T, 25.1, -80.2], [T + 9 * MIN, -35.8, 158.0], [T, 40, 100], [T + 20 * MIN, 33.3, 44.4]]), '1111');
+  assert.equal(stays([[T, 33.3, 28.9]]), '0');
   assert.deepEqual(live([[T, 25.1, -80.2]]), [['25.1,-80.2']]);
 });
 

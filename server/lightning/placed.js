@@ -8,22 +8,25 @@
 
    So a strike stays when
      - two computers agree on its place (the same instant, within 40 km), and no more of them put that instant's stroke elsewhere;
-     - or such a strike fell within 400 km of it in the hour and a half before or after;
+     - or such strikes fell within 400 km of it in the hour and a half before or after, one at least for every six of the rest there
+       (one pair that agrees by chance is no proof for a whole field of errors: 22:24 that evening);
      - or two others fell within 30 km of it in the half hour before or after (a storm where only one computer listens).
    One whose instant another place has too, over 100 km away, needs a strike of the first kind within 25 km and half an hour.
 
-   Tried on 40 days (17 Nov to 26 Dec 2026), 671,550 strikes. In the box that the Met Office's own network covers it heard 52 % of
-   the first kind and 47 % of the others that stay, but 12 % of those left out for want of company, and none of those that were in
-   two places at once. Of all, 0.5 % are left out: one or two in a thousand over Europe, more over the open Atlantic and the Sahara.
+   Tried on 40 days (17 Nov to 26 Dec 2026), 671,833 strikes. In the box that the Met Office's own network covers it heard 51 % of
+   those that stay, and 2 of the 37 left out. Of all, 0.5 % are left out: one or two in a thousand over Europe, one in twenty over
+   the open Atlantic, most of the few over the Sahara.
 
    The archive on the disk keeps every strike as it came (index.js); this is asked when they are read, and as they come in. */
 
-/** Where this was tried: the storm model's map. Elsewhere every strike stays. */
+/** Where this can be told: the storm model's map, but for the Near East, where one computer alone places most strokes even in the
+    thick of a storm (two agree on 0 to 25 in 100 there, on 50 to 95 elsewhere). In other places every strike stays. */
 const AREA = { s: 13, n: 75, w: -46, e: 62 };
+const inArea = (la, lo) => la >= AREA.s && la <= AREA.n && lo >= AREA.w && lo <= AREA.e && !(la < 40 && lo >= (la < 35 ? 30 : 35));
 const SAME_MS = 12;                                             // the same stroke's instant, worked out twice
 const OWN_KM = 40, ELSEWHERE_KM = 100;
 const MIN = 60e3;
-const ABOUT = { km: 400, ms: 90 * MIN }, CLOSE = { km: 25, ms: 30 * MIN }, GROUP = { km: 30, ms: 30 * MIN, need: 2 };
+const ABOUT = { km: 400, ms: 90 * MIN, rest: 6, enough: 12 }, CLOSE = { km: 25, ms: 30 * MIN }, GROUP = { km: 30, ms: 30 * MIN, need: 2 };
 /** How long a strike may still find company: what an answer about an hour needs on either side of it. */
 export const COMPANY_MS = ABOUT.ms;
 
@@ -32,7 +35,6 @@ const km = (a, b) => {
   const x = (b.lo - a.lo) * RAD * Math.cos(((a.la + b.la) / 2) * RAD), y = (b.la - a.la) * RAD;
   return 6371 * Math.sqrt(x * x + y * y);
 };
-const inArea = (la, lo) => la >= AREA.s && la <= AREA.n && lo >= AREA.w && lo <= AREA.e;
 
 /* Strikes by time (an hour and a half) and place (4 degrees of latitude by 8 of longitude), to find those round another. */
 const DLA = 4, DLO = 8;
@@ -99,8 +101,10 @@ export class Placed {
   stays(r) {
     if (r.sure && r.own > r.off) return true;
     if (r.off) return this.sure.some(r, CLOSE, () => true);
-    if (this.sure.some(r, ABOUT, () => true)) return true;
-    const others = new Set();
+    const agreed = new Set(), others = new Set();                // by their instants
+    if (this.sure.some(r, ABOUT, (q) => agreed.add(Math.round(q.t / 60)).size >= ABOUT.enough)) return true;
+    let rest = 1;                                               // itself
+    if (agreed.size && !this.rest.some(r, ABOUT, (q) => !q.sure && (rest += 1) > ABOUT.rest * agreed.size)) return true;
     return this.rest.some(r, GROUP, (q) => others.add(Math.round(q.t / 60)).size >= GROUP.need);
   }
 
