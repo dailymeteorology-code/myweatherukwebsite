@@ -13,6 +13,7 @@
    ════════════════════════════════════════════════════════════════════════════ */
 
 import { RISKS, levelOfChances } from './stormRisk.js';
+import { chanceOver } from './rainChance.js';
 
 const D = Math.PI / 180;
 
@@ -645,6 +646,7 @@ function shaped(resp, nowMs) {
       }
     }
     const max = (k) => { const v = fullHs.map((h) => h[k]).filter((x) => x != null); return v.length ? Math.max(...v) : null; };
+    const whole = (p) => (p == null ? null : Math.round(p));
     const strongest = fullHs.reduce((a, b) => ((b.wind ?? 0) > (a?.wind ?? -1) ? b : a), null);
     /* the day's thunderstorm risk: over its NOVA hours still to come (every hour of the day, the 3-hourly UKV hours too) */
     const dayNova = novaHours.filter((x) => ukDay(x.t) === day && x.t >= nowMs - 60 * 60e3);
@@ -652,7 +654,7 @@ function shaped(resp, nowMs) {
     const windyHours = pool.filter((h) => h.windy).length;
     return {
       day, label: dayLabel(day, today), isToday, hi, lo, hiAt, loAt, cond, rain, rainSoFar, rainAhead, snow, windy: windyHours >= 2,
-      pRain: max('pRain'), pThunder: max('pThunder'), thunderPeak, gust: max('gust'), wind: max('wind'), wdir: strongest?.wdir ?? null,
+      pRain: whole(chanceOver(fullHs.filter((h) => !isToday || h.t > nowMs).map((h) => ({ p: h.pRain, span: h.span })))), pThunder: max('pThunder'), thunderPeak, gust: max('gust'), wind: max('wind'), wdir: strongest?.wdir ?? null,
       uvi: max('uvi'), cape: max('cape'), sun: sunTimes(day, lat, lon), hours: hs,
       partial: hs.length && (hs[hs.length - 1].t - hs[0].t) < 18 * 36e5 && !isToday,
     };
@@ -877,11 +879,11 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const lo = min([...vals('t2'), ...amt.map((s) => s.tmin).filter((v) => v != null)]);
   const rain = amt.reduce((s, x) => s + (x.precip ?? 0), 0);
   const snow = amt.reduce((s, x) => s + (x.snow ?? 0), 0);
-  /* the chance of rain: of its likeliest hour, and past two days ahead that over the half-day itself, in which ECMWF's
-     forecasts have their say (server/worldWeather.js mixChances) */
+  /* the chance of rain at any time of it: that of all its hours together (rainChance.js: more than the likeliest one's), and past two
+     days ahead that over the half-day itself, in which ECMWF's forecasts have their say (server/worldWeather.js mixChances) */
   const long = to - from >= 9 * 36e5, halves = long ? amt.filter((s) => s.pHalf != null) : [];       // (an evening has its own hours' chance)
-  const pRain = max([...amt.filter((s) => !(long && s.pHalf != null)).map((s) => s.pRain).filter((v) => v != null),
-    ...(halves.length ? [Math.round(halves.reduce((s, x) => s + x.pHalf, 0) / halves.length)] : [])]);
+  const pAll = max([chanceOver(amt.filter((s) => !(long && s.pHalf != null)).map((s) => ({ p: s.pRain, span: s.span }))),
+    halves.length ? halves.reduce((s, x) => s + x.pHalf, 0) / halves.length : null].filter((v) => v != null)), pRain = pAll == null ? null : Math.round(pAll);
   const full = inst.filter((s) => s.cond);
   const wet = amt.filter((s) => s.cond && isWet(s.cond));
   const wetHours = wet.reduce((s, x) => s + (x.span || 1), 0);
@@ -896,12 +898,13 @@ function partOfDay(kind, from, to, ctx, start = from) {
   if (wet.length && (rain >= 0.5 || wetHours >= 2)) cond = (mostly.length ? mostly : wet).reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
   else if (full.filter((s) => s.cond === 'fog').length >= Math.max(1, full.length / 2)) cond = 'fog';
   else if (full.filter((s) => s.cond === 'windy').length >= 2) cond = 'windy';
-  /* and so is whether it is wet: more likely than not, and it says what falls, be it a single hour's ("Cloudy, 86 %" was no
-     answer), or snow in the cold; past two days, where the one run has rain and few of the forecasts do, the sky. */
+  /* and so is whether it is wet: from a chance of 65 % on it is more likely than not a wet one, of two hours with rain or 0.5 mm (36 half-days
+     in 100 have that chance and 37 are wet, 59 days of 2026 by the radar), and it says what falls, be it a single hour's ("Cloudy, 86 %"
+     was no answer), or snow in the cold; past two days, where the one run has rain and few of the forecasts do, the sky. */
   if (!amt.some((s) => s.ens) && full.length) {
     if (isWet(cond) && pRain < 45 && halves.length && halves.length === amt.length) cond = skyCond(full);
-    else if (!isWet(cond) && pRain >= 60 && wet.length) cond = wet.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
-    else if (!isWet(cond) && pRain >= 60) {
+    else if (!isWet(cond) && pRain >= 65 && wet.length) cond = wet.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
+    else if (!isWet(cond) && pRain >= 65) {
       const cold = full.reduce((s, h) => s + h.t2, 0) / full.length <= 0.5, broken = full.reduce((s, h) => s + (h.tcc ?? 50), 0) / full.length < 85;
       cond = cold ? (broken ? 'snowShowers' : 'snow') : broken ? 'showers' : 'lightRain';
     }
@@ -1001,7 +1004,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       dayPart, nightPart,
       hi: Math.max(...parts.map((p) => p.hi ?? -99)), lo: Math.min(...parts.map((p) => p.lo ?? 99)), hiAt: null, loAt: null,      // shape() puts the day's own here
       cond: (dayPart || nightPart).cond, windy: (dayPart || nightPart).windy,
-      pRain: Math.max(...parts.map((p) => p.pRain ?? 0)),
+      pRain: Math.round(chanceOver(parts.map((p) => ({ p: p.pRain ?? 0, span: 12 })))),
       rain: parts.reduce((s, p) => s + p.rain, 0), snow: parts.reduce((s, p) => s + p.snow, 0),
       frost: fd, thunder, sun: sunTimes(day, lat, lon), moon: moonPhase(d18 + 6 * 36e5),
       models: [...new Set(parts.flatMap((p) => p.models))],

@@ -93,3 +93,13 @@ test('a day with its time, and a range with its unit', () => {
 test('the moon is lit by the sun, not by lightning', () => {
   assert.deepEqual(['es', 'pl', 'zh', 'fr', 'de'].map((c) => translate(dict[c], '% lit')), ['% iluminada', '% oświetlenia', '% 被照亮', '% éclairée', '% beleuchtet']);
 });
+
+test('the next hour\'s rain is one whole sentence in every language', () => {
+  const says = {
+    'Light rain now, turning heavy rain in about 10 min and stopping in about 16 min.': { es: 'Lluvia débil ahora, lluvia fuerte en unos 10 min, y para en unos 16 min.', pl: 'Słaby deszcz teraz, za około 10 min ulewny deszcz, koniec za około 16 min.',
+      zh: '现在小雨，约 10 分钟后转为大雨，约 16 分钟后停止。', fr: 'Pluie faible maintenant, forte pluie dans environ 10 min, fin dans environ 16 min.', de: 'Leichter Regen jetzt, starker Regen in etwa 10 Min., Ende in etwa 16 Min.' },
+    'Snow starting in about 5 min.': { es: 'Nieve en unos 5 min.', pl: 'Śnieg za około 5 min.', zh: '约 5 分钟后有雪。', fr: 'Neige dans environ 5 min.', de: 'Schnee in etwa 5 Min.' },
+    'Precipitation starting in about 5 min, stopping in about 40 min: rain, then snow.': { es: 'Precipitación en unos 5 min, y para en unos 40 min: lluvia, luego nieve.', de: 'Niederschlag in etwa 5 Min., Ende in etwa 40 Min.: Regen, dann Schnee.' },
+  };
+  for (const [en, by] of Object.entries(says)) for (const [code, out] of Object.entries(by)) assert.equal(translate(dict[code], en), out, `${code}: ${en}`);
+});

@@ -578,6 +578,7 @@ const palId = () => `${PALETTE}|${TONE}`;
 /* MWUK's share of models giving rain (a chance, so the chances' colours), and the anomalies
    against 1991-2020 (two-way) (16 Nov 2026) */
 SCALES.rain_agree = { ...SCALES.prob, ticks: [10, 25, 50, 75, 100] };
+SCALES.rain_chance = SCALES.rain_agree;
 SCALES.t850_anom = { stops: DIVERGE(-15, 15), ticks: [-15, -10, -5, 0, 5, 10, 15] };
 SCALES.z500_anom = { stops: DIVERGE(-30, 30), ticks: [-30, -20, -10, 0, 10, 20, 30] };
 SCALES.mslp_anom = { stops: DIVERGE(-30, 30), ticks: [-30, -20, -10, 0, 10, 20, 30] };

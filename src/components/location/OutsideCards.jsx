@@ -152,7 +152,7 @@ export function AirTile({ outside }) {
     <div className="lw-glass lw-tile">
       <div className="lw-title"><Leaf />Air quality</div>
       <div className="lw-big">{word}<small>{v} of 10</small></div>
-      <div className="lw-aq" role="img" aria-label={`Air quality index for the next days: ${days.map((d) => `${dayLabel(d.day)} ${d.v}`).join(', ')}`}>
+      <div className="lw-aq" role="img" aria-label={`Air quality index, day by day from today: ${days.map((d) => d.v).join(', ')}`}>
         {days.map((d) => (
           <span key={d.day}>
             <i style={{ background: DAQI_COLOURS[d.v] || 'rgba(255,255,255,0.2)' }} />

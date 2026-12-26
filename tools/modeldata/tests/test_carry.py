@@ -151,14 +151,16 @@ def test_the_first_hours_with_a_newer_radar_image_are_what_the_whole_made_again_
     from scipy import ndimage
     field = lambda n: np.maximum(ndimage.gaussian_filter(rng.standard_normal((point.NY, point.NX)).astype(np.float32), 9) * n - 1, 0)   # noqa: E731
     from mdata.common import encode
-    rates = {h: field(40) for h in steps}
+    from mdata.consensus import VARIABLES_CONS
+    rates, odds = {h: field(40) for h in steps}, {h: rng.integers(0, 101, (point.NY, point.NX)) for h in steps}
     enc = {v: {k: VARIABLES[v][k] for k in ('lo', 'hi')} | {'scale': VARIABLES[v].get('scale', 'lin')} for v in ('precip_rate', 'precip_total', 'ptype', 't2')}
+    enc['rain_chance'] = {k: VARIABLES_CONS['rain_chance'][k] for k in ('lo', 'hi')} | {'scale': 'lin'}
 
     def frame(path, tries=4):
         v, h = path.parent.name, int(path.stem)
         x = {'precip_rate': lambda: rates[h], 't2': lambda: np.full(rates[0].shape, 4.0, np.float32),
              'precip_total': lambda: sum((rates[k] for k in range(1, h + 1)), np.zeros_like(rates[0])),
-             'ptype': lambda: np.where(rates[h] > 0.05, BYTES(0), 0).astype(np.float32)}[v]()
+             'ptype': lambda: np.where(rates[h] > 0.05, BYTES(0), 0).astype(np.float32), 'rain_chance': lambda: odds[h].astype(np.float32)}[v]()
         return encode(x, enc[v]), enc[v]
     monkeypatch.setattr(point, 'POINT2', tmp_path / 'point2')
     monkeypatch.setattr(point, 'DATA', tmp_path)
@@ -166,9 +168,10 @@ def test_the_first_hours_with_a_newer_radar_image_are_what_the_whole_made_again_
     monkeypatch.setattr(point, 'run_dir', lambda m, r, v: tmp_path / 'frames' / v)
     monkeypatch.setattr(point, 'steps_for', lambda m, r: steps)
     monkeypatch.setitem(point.SPECS, 'consensus', {**point.SPECS['consensus'], 'vars': ['precip_rate', 'precip_step']})
-    (tmp_path / 'frames' / 'precip_rate').mkdir(parents=True)
-    for h in steps:
-        (tmp_path / 'frames' / 'precip_rate' / f'{h}.bin').touch()
+    for v in ('precip_rate', 'rain_chance'):
+        (tmp_path / 'frames' / v).mkdir(parents=True)
+        for h in steps:
+            (tmp_path / 'frames' / v / f'{h}.bin').touch()
     base = tmp_path / 'point2' / 'consensus' / tag
 
     def cube():
@@ -179,8 +182,10 @@ def test_the_first_hours_with_a_newer_radar_image_are_what_the_whole_made_again_
     point.cube2('consensus', RUN.isoformat())
     man, was = cube()
     assert man['radar'] is None and man['order'] == list(point.RADAR_VARS)
+    r0, r1, c0, c1 = point.window()                                      # its chance of rain is the map's own, at the place, to the per cent
+    assert (was[:, 2, 0] == 255).all() and all((was[:, 2, h] == odds[h][r0:r1, c0:c1].ravel()).all() for h in steps[1:])
     for h in (1, 2):                                                     # the radar's image, to the second hour
-        rates[h] = field(50)
+        rates[h], odds[h] = field(50), rng.integers(0, 101, (point.NY, point.NX))
     (tmp_path / 'radar_start.json').write_text(json.dumps({'consensus': {tag: {'at': '2026-12-26T07:45:00+00:00', 'to': 2}}}))
     point.radar_part(RUN.isoformat())
     r = json.loads((base / 'radar.json').read_text())
@@ -191,3 +196,4 @@ def test_the_first_hours_with_a_newer_radar_image_are_what_the_whole_made_again_
     assert man['radar']['to'] == 2 and not (base / 'radar.json').exists()
     assert (part == now[:, :, :4]).all()
     assert (was[:, 0, :4] != part[:, 0]).any() and (was[:, 0, 3:] == now[:, 0, 3:]).all()
+    assert (was[:, 2, 1:3] != part[:, 2, 1:3]).any() and (part[:, 2, 2] == odds[2][r0:r1, c0:c1].ravel()).all()

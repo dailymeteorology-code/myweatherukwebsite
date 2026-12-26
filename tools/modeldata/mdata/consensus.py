@@ -44,6 +44,9 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
     solar radiation), CAPE and precipitable water: the median of the members that give it (MEDIAN);
   * precip_rate: the members' rain measured against the weather radar (the module's Rain), in the hours about its listing
     together with the radar's own (the module's Radar);
+  * rain_chance (since 26 Dec 2026): in how many of 100 such cases it rains, 0.1 mm or more, in the hour up to the step (the
+    three hours up to it past T+48, the six past T+120), by how many of the members have rain about there, and by the radar
+    in the first hours (mdata/chance.py);
   * precip_total, snow_total: the median of each member's total since this run's own time (TOTALS:
     a member's run can start up to 12 hours earlier), going on from where it was when one of them ends (the
     module's Totals); snow_acc is snow_total in cm at 10:1;
@@ -83,8 +86,8 @@ three-hourly steps have 4.6 % more hits at 0.1 mm/h and 7.4 % at 1 mm/h than the
 Radar (26 Dec 2026). The hours about the time a run is listed are made of the members' rain and the weather radar's newest
 image, carried on along its motion (mdata/ahead.py: how, and what it gives): of the cells where either had 1 mm/h or more both
 had it on 56 in 100 where it was 30 a quarter of an hour after the image, 35 where it was 28 an hour and a quarter after it.
-precip_rate, ptype and precip_total have it, and what is made from them; `rain_agree` and the snow are the members' own
-(a radar sees falling snow badly). `python -m mdata.ahead` makes those hours again from newer images.
+precip_rate, rain_chance, ptype and precip_total have it, and what is made from them; `rain_agree` and the snow are the
+members' own (a radar sees falling snow badly). `python -m mdata.ahead` makes those hours again from newer images.
 
 Totals (26 Dec 2026). A member that ends, or whose longer run takes over, had another total than the rest, and the median
 jumped as it went: on that morning's 06Z run it fell by up to 10 mm as the UKV's short run ended (T+57) and by up to 26 mm
@@ -110,7 +113,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import ahead, rain as R, weights as W
+from . import ahead, chance, rain as R, weights as W
 from .common import DATA, GRID, GRIDS, ROOT, frames_root, grid_of, lonlat, read_frame, smooth_sample, static_root, write_json
 
 try:
@@ -125,8 +128,8 @@ MEDIAN = ['t2', 'mslp', 'wind10', 'gust10', 'tcc', 't850', 'z500',
           'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'w700', 'vort500',
           'lcc', 'mcc', 'hcc', 'vis', 'sw_down', 'cape_mu', 'pw']
 TOTALS = ['precip_total', 'snow_total']                # running totals: each member's since this run's own time
-VARS = ['precip_rate'] + MEDIAN + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain_agree', 't2_spread', 'mslp_spread']
-SRC_OF = {'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['mslp'], 'wdir10': ['wind10', 'wdir10'],
+VARS = ['precip_rate', 'rain_chance'] + MEDIAN + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain_agree', 't2_spread', 'mslp_spread']
+SRC_OF = {'rain_chance': ['precip_rate'], 'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['mslp'], 'wdir10': ['wind10', 'wdir10'],
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
 RAIN_MADE = 2                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
@@ -170,6 +173,7 @@ SAME = ('aigfs', 'arpege')     # who takes part in a run between with the run th
 SOURCE_CONS = ('MWUK: nine models as one (Met Office UKV and Global, ECMWF IFS and AIFS, NOAA GFS and AIGFS, '
                'DWD ICON-EU, ECCC GDPS, Meteo-France ARPEGE), on the UKV 2 km grid')
 VARIABLES_CONS = {
+    'rain_chance': dict(label='Chance of rain', unit='%', group='Precipitation', lo=0, hi=100),
     'rain_agree': dict(label='Models showing rain', unit='%', group='Precipitation', lo=0, hi=100),
 }
 
@@ -386,11 +390,12 @@ class ConsensusModel:
     def made(self):
         """{layer: number} for every layer made another way than the plain median: those the rain's rate is in, those of
         mdata/weights.py and the totals, and whatever is made from any (recipes.made_of). One made from two has both numbers together."""
-        return self._made(RAIN_MADE, 100 * W.MADE, 10 * TOTALS_MADE)
+        return self._made(RAIN_MADE, 100 * W.MADE, 10 * TOTALS_MADE, 1000 * chance.MADE)
 
-    def _made(self, rain, weights, totals):
+    def _made(self, rain, weights, totals, chances):
         from .recipes import made_of
-        by = [made_of(self.variables, src, n) for src, n in (({'precip_rate', 'rain_agree', 'ptype'}, rain), (W.OWN, weights), (set(TOTALS), totals))]
+        by = [made_of(self.variables, src, n) for src, n in (({'precip_rate', 'rain_chance', 'rain_agree', 'ptype'}, rain), (W.OWN, weights),
+                                                             (set(TOTALS), totals), ({'rain_chance'}, chances))]
         return {v: sum(x.get(v, 0) for x in by) for v in self.variables if any(v in x for x in by)}
 
     def entry(self, run):
@@ -608,6 +613,15 @@ class ConsensusModel:
         if len(got) < MIN_NOW:
             raise KeyError(f'{self.label}: {len(got)} members at T+{h}')
         return got
+
+    def _votes(self, run, h, got=None):
+        """The members' votes for rain at T+h (mdata/chance.py), from their `rates` if at hand."""
+        return chance.votes(run, self.grid, self.made['rain_chance'], h, lambda: [(share(m, h), a, chance.RAIN) for m, a in got or self.rates(run, h)])
+
+    def _chance(self, run, h):
+        """The chance that it rains in the time up to T+h that this step is for (mdata/chance.py)."""
+        before = max((s for s in self.steps(run) if s < h), default=h - 1)
+        return chance.field(run, h, h - before, self.grid, self._votes(run, h))
 
     def uk_rate(self, run, h):
         """MWUK's rain at T+h on the UK's map: its frame when made (the same numbers), else worked out."""
@@ -880,10 +894,14 @@ class ConsensusModel:
             return self._ptype(run, h, prev_h)
         if var in TOTALS:
             return self._total(run, h, var)
+        if var == 'rain_chance':
+            return self._chance(run, h)
         if var in ('precip_rate', 'rain_agree'):           # its rain (the module's Rain)
-            mids, got = zip(*self.rates(run, h))
+            both = self.rates(run, h)
+            mids, got = zip(*both)
             with _COMBINE:
                 if var == 'precip_rate':
+                    self._votes(run, h, both)              # (for the chance of it, while they are at hand)
                     s = [share(m, h) for m in mids]
                     at = R.where(got, s)
                     return ahead.joined(run, h, R.pooled(got, s, at), at)      # with the radar's, in the hours about its listing

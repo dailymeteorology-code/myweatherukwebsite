@@ -9,9 +9,9 @@ different data for the UK"), so each is its UK model's own forecast there and ca
   ICON-EU and ARPEGE Europe: each counts less towards the edge of its own map (`place`), so the middle is a weighted
   one (`middle`: the mean of the members' central tenth, by weight; of members that all count in full it is the plain
   median) and no edge shows. Its rain is made as MWUK's is (mdata/rain.py), each model's rates read as the
-  radar's by tables for 10 km squares (AS_OFTEN), within windows of about 1000 km. MWUK's own rain, and its own
-  temperature, dew point, wind, gusts, pressure and wind chill (mdata/weights.py: how much each model counts there was
-  measured at the UK's and Ireland's weather stations only), are laid in over the UK's map, with a soft edge. What the
+  radar's by tables for 10 km squares (AS_OFTEN), within windows of about 1000 km. MWUK's own rain and the chance of it,
+  and its own temperature, dew point, wind, gusts, pressure and wind chill (mdata/weights.py: how much each model counts
+  there was measured at the UK's and Ireland's weather stations only), are laid in over the UK's map, with a soft edge. What the
   weather radar changes in MWUK's running total (mdata/ahead.py) this one's takes on as well.
 
   MWUK SHORT Europe (`mix_eu`): over the UK's map MWUK SHORT itself, every layer of it; around it the mean of the
@@ -40,7 +40,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import consensus as C, mix as M, rain as R, weights as W
+from . import chance, consensus as C, mix as M, rain as R, weights as W
 from .common import DATA, frames_root, grid_meta, grid_of, lonlat, njit, write_json
 from .consensus import ConsensusModel, _utc
 
@@ -336,7 +336,7 @@ class ConsensusEurope(Wide):
 
     @property
     def made(self):
-        return self._made(100 * C.RAIN_MADE + CONS_MADE, 10000 * W.MADE, 1000000 * C.TOTALS_MADE)
+        return self._made(100 * C.RAIN_MADE + CONS_MADE, 10000 * W.MADE, 1000000 * C.TOTALS_MADE, 100000 * chance.MADE)
 
     @staticmethod
     def _listed(models):
@@ -347,7 +347,7 @@ class ConsensusEurope(Wide):
 
     def prepare(self, run, var, first=None):
         super().prepare(run, var, first)
-        if (var in ('precip_rate', 'rain_agree') or var in W.OWN) and not self._status('consensus', run, var)[0]:
+        if (var in ('precip_rate', 'rain_chance', 'rain_agree') or var in W.OWN) and not self._status('consensus', run, var)[0]:
             self._uk.prepare(run, var, first)                    # its own is not made yet: worked out here (never waited
             #                                                      for: its own making waits for this grid's workers)
 
@@ -357,6 +357,14 @@ class ConsensusEurope(Wide):
         if whole and (d / f'{h}.bin').exists():
             return self._read(d / f'{h}.bin')
         return self._uk.field(run, h, var, None)
+
+    def _votes(self, run, h, got=None):
+        """The members' votes for rain (mdata/chance.py), each from the rate on that it has one from on the UK's map."""
+        def give():
+            for m, a, x in got or self.rates(run, h):
+                least = R.like_radar(np.float32([C.AS_OFTEN['icon' if m == 'icon_europe' else m][R.RADAR.index(chance.RAIN)]]), AS_OFTEN[m])[0]
+                yield x if place(m) is None else x * place(m), a, least
+        return chance.votes(run, self.grid, self.made['rain_chance'], h, give)
 
     def uk_rate(self, run, h):
         return self._uk_own(run, h, 'precip_rate')
@@ -417,10 +425,13 @@ class ConsensusEurope(Wide):
     def field(self, run, h, var, prev_h, prev_raw=None):
         if var == 'ptype':
             return self._ptype(run, h, prev_h)
+        if var == 'rain_chance':
+            return laid_in(self._chance(run, h), self._uk_own(run, h, var))
         if var in ('precip_rate', 'rain_agree'):
             uk = self._uk_own(run, h, var)
             got = self.rates(run, h)
             if var == 'precip_rate':
+                self._votes(run, h, got)
                 return laid_in(self._together(got), uk)
             mids, fields, _ = zip(*got)
             return laid_in(100.0 * mean([np.where(np.isfinite(a), a >= C.RAIN, np.nan).astype(np.float32) for a in fields], mids), uk)

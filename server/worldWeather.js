@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MODELDATA_DIR, runPython } from './modelData.js';
 import { sunElevation } from '../src/lib/ukvLocation.js';
+import { chanceOver } from '../src/lib/rainChance.js';
 
 const WORLD = path.join(MODELDATA_DIR, 'world');
 const RUN_RE = /^\d{8}T\d{4}Z$/;
@@ -217,11 +218,11 @@ export function mixChances(out, chances, lon, after = SPLIT) {
   const byEnd = new Map(chances.map((c) => [c.t, c])), n = out.times.length;
   const mid = out.times.map((t, i) => t - ((out.span[i] || 1) * HOUR) / 2);
   const six = mid.map((m) => Math.ceil(m / (6 * HOUR)) * 6 * HOUR), half = mid.map((m) => halfDay(m, lon));
-  const own = out.p_rain.slice(), top6 = new Map(), top12 = new Map();
+  const own = out.p_rain.slice(), top6 = new Map(), steps12 = new Map();
   for (let i = 0; i < n; i++) {
     if (own[i] == null) continue;
     top6.set(six[i], Math.max(top6.get(six[i]) || 0, own[i]));
-    top12.set(half[i], Math.max(top12.get(half[i]) || 0, own[i]));
+    steps12.set(half[i], [...(steps12.get(half[i]) || []), { p: own[i], span: out.span[i] || 1 }]);
   }
   for (let i = 0; i < n; i++) {
     const run = out.runs[out.src[i]], lead = (out.times[i] - Date.parse(run?.run)) / HOUR, e = byEnd.get(six[i]);
@@ -232,7 +233,7 @@ export function mixChances(out, chances, lon, after = SPLIT) {
     out.p_rain[i] = Math.round(w * own[i] + (1 - w) * e.p6 * share);
     if (lead > SPLIT && e.p12 >= 0) {
       out.v.p_rain12 ??= new Array(n).fill(null);
-      out.v.p_rain12[i] = Math.round(w * top12.get(half[i]) + (1 - w) * e.p12);
+      out.v.p_rain12[i] = Math.round(w * chanceOver(steps12.get(half[i])) + (1 - w) * e.p12);
     }
   }
   return out;

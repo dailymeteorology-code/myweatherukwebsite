@@ -475,7 +475,7 @@ function PrecipCard({ model }) {
         </div>
       </>
     );
-    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{pOf(hh, hover) != null ? ` · ${pOf(hh, hover)}% chance within 10 km` : ''}</>
+    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{pOf(hh, hover) != null ? ` · ${pOf(hh, hover)}% chance of rain` : ''}</>
       : null;
   }
   /* 4 Dec 2026 (the user: "make the precipitation forecast much smaller, and only show the precipitation type colour

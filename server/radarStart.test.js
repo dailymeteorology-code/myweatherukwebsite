@@ -37,6 +37,6 @@ test('a newer image gives the frames it changes another address, and only those'
 test('an open map takes in the hours with the radar in them again, and the whole of a running total', () => {
   const r = { to: 3 }, steps = [0, 1, 2, 3, 4, 5, 6];
   assert.deepEqual(radarSteps(r, 'precip_rate', steps), [0, 1, 2, 3]);
-  for (const v of ['ptype', 'ice_risk']) assert.deepEqual(radarSteps(r, v, steps), [0, 1, 2, 3]);
+  for (const v of ['ptype', 'ice_risk', 'rain_chance']) assert.deepEqual(radarSteps(r, v, steps), [0, 1, 2, 3]);
   assert.deepEqual(radarSteps(r, 'precip_total', steps), steps);
 });

@@ -61,8 +61,8 @@ The same images are used for every layer made from the rain, on the UK's map and
 with it by what falls between two of these maps (mdata/carry.py, as a place's hours do), and by the members' own from there on,
 so that all its later hours carry what the radar changed (`fell`, consensus._total). With no image in the last LATE_H hours, or
 no two of them half an hour apart, the rain is the members' alone. The radar's say goes by its image's age, so one that came
-late counts for less, and none is ever carried further than was measured (REACH_H). `rain_agree` and the snow totals are the
-members' own.
+late counts for less, and none is ever carried further than was measured (REACH_H). The chance of rain has its own way of
+taking it in (mdata/chance.py: `seen`). `rain_agree` and the snow totals are the members' own.
 
 An image goes a long way for an hour or two and hardly further. So the hours about now are made again from newer ones:
 
@@ -98,7 +98,7 @@ from .common import DATA, GRIDS, ROOT, _replace, grid_of, read_frame, write_json
 from .motion import carried, motion
 
 KEPT = DATA / 'ahead'                      # <run>.npz: the radar's images set aside for a run and the motion of its rain; <run>.fell.npz: `fell`;
-#                                            <run>.<grid>.<how they were made>/: `own_total`
+#                                            <run>.<grid>.<how they were made>/: `own_total`; <run>.<grid>.votes<...>/: mdata/chance.py
 RADAR = DATA / 'live' / 'radar'            # its images, 1 km, every quarter of an hour (mdata/live.py)
 STAMP = DATA / 'radar_start.json'
 OF = 'consensus', 'consensus_eu'
@@ -113,7 +113,7 @@ QUARTERS = 6                               # the images its motion is found from
 ALONE = 5.0, 2.0                           # mm/h, times: no cell has more than so much and so many times what the third greatest of it and its eight neighbours has
 NEWER = 0.45                               # hours: by how much an image must be newer for the hours about now to be made again
 LEAVE = 0.5, 0.005                         # the totals stay when it would change them by so many mm on less than this part of the ground it sees
-RATE = 'precip_rate', 'ptype', 'ice_risk'                          # the layers made from the rate, each after those it is made from,
+RATE = 'precip_rate', 'rain_chance', 'ptype', 'ice_risk'           # the layers made from the rate, each after those it is made from,
 TOTAL = 'precip_total', 'precip_3h', 'precip_6h', 'precip_12h', 'precip_24h', 'precip_48h', 'precip_72h'      # and from the total
 SHOWN = 'precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype'      # a run is on show once these are whole (server/modelData.js pickShown)
 _LOCK = threading.Lock()
@@ -315,21 +315,28 @@ def tells(run, h):
     return vt if vt in k[0] else k[1] if abs(_hours(vt, k[1])) <= REACH_H else None
 
 
-def _part(run, h):
-    """The radar's part in T+h: (its rain there, that image's age, its say, its say by place, how far the map is both together by
-    place), or None: it has none."""
+def seen(run, h):
+    """(The radar's rain at T+h: that image, carried there; the image's age then, in hours), or None: it tells of nothing."""
     q = tells(run, h)
     if q is None:
         return None
-    from scipy import ndimage
     of, _, moves, _ = kept(run)
     age = _hours(run + timedelta(hours=h), q)
     a = _mm(of[q])
-    if age:
-        a = carried(a, moves, age)
+    return carried(a, moves, age) if age else a, abs(age)
+
+
+def _part(run, h):
+    """The radar's part in T+h: (its rain there, that image's age, its say, its say by place, how far the map is both together by
+    place), or None: it has none."""
+    got = seen(run, h)
+    if got is None:
+        return None
+    from scipy import ndimage
+    a, age = got
     inside = ndimage.distance_transform_edt(np.pad(np.isfinite(a), 1))[1:-1, 1:-1].astype(np.float32) * np.float32(GRIDS['uk']['dx'] / 1000.0)
-    say = SAY * np.exp(-FADE * abs(age))
-    return a, abs(age), say, np.float32(say) * _ease(inside / EDGE_KM[0]), _ease(inside / EDGE_KM[1])
+    say = SAY * np.exp(-FADE * age)
+    return a, age, say, np.float32(say) * _ease(inside / EDGE_KM[0]), _ease(inside / EDGE_KM[1])
 
 
 def _band(fields, km):
@@ -393,22 +400,31 @@ def fell(run, rate=None):
     return got
 
 
+def aside(run, what, h, kind, shape, make):
+    """The whole numbers (`kind`, `shape`) that `make` gives for T+h of a run: made once and kept beside its images (`prune`)."""
+    p = KEPT / f'{tag(run)}.{what}' / f'{h}.gz'
+    try:
+        return np.frombuffer(gzip.decompress(p.read_bytes()), kind).reshape(shape)
+    except (OSError, ValueError, EOFError):
+        q = make().astype(kind)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f'{h}.{os.getpid()}.{threading.get_ident()}.tmp')
+        tmp.write_bytes(gzip.compress(q.tobytes(), 1))
+        _replace(tmp, p)
+        return q
+
+
 def own_total(run, grid, made, h, make):
     """The members' own running total at T+h of a run that has the radar in it: `make`s it once and keeps it, to 0.02 mm, so that
     the totals can be put together again for a newer image without the members (0.02 s of reading, where they take 0.6), the same
     to the cell where the radar changes nothing. `made`: the number of the way it is made."""
     if not (KEPT / f'{tag(run)}.npz').exists():
         return make()
-    p, g = KEPT / f'{tag(run)}.{grid}.{made}' / f'{h}.gz', GRIDS[grid]
-    try:
-        q = np.frombuffer(gzip.decompress(p.read_bytes()), np.uint16).reshape(g['ny'], g['nx'])
-    except (OSError, ValueError, EOFError):
+
+    def whole():
         a = make()
-        q = np.where(np.isfinite(a), np.rint(50 * np.clip(np.nan_to_num(a), 0, 1300)), 65535).astype(np.uint16)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(f'{h}.{os.getpid()}.{threading.get_ident()}.tmp')
-        tmp.write_bytes(gzip.compress(q.tobytes(), 1))
-        _replace(tmp, p)
+        return np.where(np.isfinite(a), np.rint(50 * np.clip(np.nan_to_num(a), 0, 1300)), 65535)
+    q = aside(run, f'{grid}.{made}', h, np.uint16, (GRIDS[grid]['ny'], GRIDS[grid]['nx']), whole)
     return np.where(q == 65535, np.nan, q / np.float32(50)).astype(np.float32)
 
 

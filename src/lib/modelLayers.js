@@ -135,6 +135,7 @@ export const LAYER_DESC = {
   t2_spread: 'How far apart the forecasts’ temperatures are (an ensemble’s members, or MWUK’s models): the wider, the less certain',
   mslp_spread: 'How far apart the forecasts’ pressures are (an ensemble’s members, or MWUK’s models): the wider, the less certain',
   rain_agree: 'How many of the models show rain there (0.2 mm an hour or more): 100% when every one does',
+  rain_chance: 'How likely it is to rain in the hour before the time shown (0.1 mm or more). Where it says 30%, it rains about 3 times in 10. After two days the chance is for three hours, after five days for six. Hours gone by: 100% where the radar saw rain, 0% where it did not',
   stargaze: 'How good the sky is for stars, out of 10: dark (the sun well down), clear (the model’s cloud) and the moon’s glare',
   aurora: 'A rough guide to seeing the northern lights: how far south NOAA’s forecast Kp brings the aurora, where it is dark and clear. Look north, away from lights',
   shear6: 'How much the wind changes between the ground and about 5.5 km (500 hPa): 40 knots or more organises thunderstorms into long-lived ones',

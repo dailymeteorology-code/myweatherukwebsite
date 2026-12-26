@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { layMwuk, layersTo, snowFits } from './mwukPlace.js';
+import { chanceOver } from '../src/lib/rainChance.js';
 
 const HOUR = 3600e3, T0 = Date.parse('2026-12-26T12:00:00Z');
 const near = (a, b, e = 0.011) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
@@ -82,12 +83,14 @@ test('a longer step\'s rain is shared among the hours in it, half evenly and hal
   near(out.v.precip_rate[5], out.v.precip_step[5]);            // between two, what falls in the hour
 });
 
-test('three of its hours make a step of three, with the likeliest of their chances', () => {
+test('three of its hours make a step of three, with the chance of all of them together', () => {
   const b = steps([0, 3, 6], UKV);
   const out = layMwuk(b, mwuk(range(0, 6), { precip_step: (h, i) => (i ? h / 10 : null), snow_share: (h) => (h > 4 ? 100 : 0) }, { p: (h) => 10 * h }));
   near(out.v.precip_step[1], 0.6);
   near(out.v.precip_step[2], 1.5);
-  assert.deepEqual(out.p_rain, [10, 30, 60]);
+  const of = (...ps) => Math.round(chanceOver(ps.map((p) => ({ p, span: 1 }))));
+  assert.deepEqual(out.p_rain, [10, of(10, 20, 30), of(40, 50, 60)]);
+  assert.ok(out.p_rain[1] > 30 && out.p_rain[2] > 60);
   near(out.v.snow_step[1], 0);
   near(out.v.snow_step[2], 1.1);
   near(out.v.snow_rate[2], 1.1 / 1.5);

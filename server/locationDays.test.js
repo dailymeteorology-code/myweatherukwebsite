@@ -152,9 +152,9 @@ test('a bank holiday moved from a weekend does not take the name of the day itse
 test('the rain of the hour just gone is not told as still to come today', () => {
   const day0 = utc('2026-12-26T00:00'), rain = (t) => (t === utc('2026-12-26T14:00') ? 0.8 : 0), fc = forecast(day0, 60, () => 8, rain);
   const at = (now) => shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), utc(now)).outlook.days[0].dayPart;
-  assert.deepEqual([at('2026-12-26T13:20').cond, at('2026-12-26T13:20').pRain], ['lightRain', 80]);     // it is falling: the hour to 14:00
+  assert.deepEqual([at('2026-12-26T13:20').cond, at('2026-12-26T13:20').pRain], ['lightRain', 82]);     // it is falling: the hour to 14:00 (80 %, and 5 in each after it)
   const gone = at('2026-12-26T14:58');
-  assert.deepEqual([gone.cond, gone.pRain, gone.rain], ['cloudy', 5, 0]);
+  assert.deepEqual([gone.cond, gone.pRain, gone.rain], ['cloudy', 13, 0]);                                 // (5 % in each of the four hours left)
 });
 
 test('a half-day wet by its chance alone: its likeliest hours show it, and one with rain in it stays as it is', () => {

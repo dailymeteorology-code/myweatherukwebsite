@@ -12,7 +12,10 @@
 
    MWUK has a step for every hour of two days, then every three hours and from five days on every six. Between two of its steps
    the other model gives the shape and MWUK the level: that model's value, moved by the difference between the two, which is
-   drawn from one MWUK step to the next. */
+   drawn from one MWUK step to the next. The chance of rain is MWUK's own (mdata/chance.py): over a longer step of the other model
+   that of all its hours, over a part of one of MWUK's less than the whole step's (src/lib/rainChance.js). */
+import { chanceIn, chanceOver } from '../src/lib/rainChance.js';
+
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const LEVELS = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc'];
 const r2 = (v) => (v == null || Number.isNaN(v) ? null : Math.round(v * 100) / 100);
@@ -139,7 +142,8 @@ export function layMwuk(base, mw) {
     if (k1 < 0 || !(w > 0) || (old[i] == null && !(T[k1] === t && has('tcc', i)))) continue;
     const a = t - w;
     if (a < T[0] || t > T[last]) continue;
-    let sum = 0, snow = 0, p = null, whole = true;
+    let sum = 0, snow = 0, whole = true;
+    const told = [];
     for (let k = stepAt(a) + 1; k <= last && T[k - 1] < t; k++) {
       if (mm[k] == null) { whole = false; break; }
       const from = Math.max(a, T[k - 1]), to = Math.min(t, T[k]), even = (to - from) / (T[k] - T[k - 1]);
@@ -150,7 +154,7 @@ export function layMwuk(base, mw) {
       }
       sum += mm[k] * part;
       snow += mm[k] * part * ((share[k] ?? 0) / 100);
-      if (chance[k] != null) p = Math.max(p ?? 0, part >= 0.999 ? chance[k] : 100 * (1 - (1 - Math.min(chance[k], 99.5) / 100) ** part));
+      if (chance[k] != null) told.push({ p: part >= 0.999 ? chance[k] : chanceIn(chance[k], part), span: (to - from) / HOUR });
     }
     if (!whole) continue;
     const now = T[k1] === t && rate[k1] != null ? rate[k1] : sum / (w / HOUR), white = sum > 0 ? snow / sum : (share[k1] ?? 0) / 100;
@@ -158,7 +162,7 @@ export function layMwuk(base, mw) {
     col('snow_step')[i] = r2(snow);
     col('precip_rate')[i] = r2(now);
     col('snow_rate')[i] = r2(now * white);
-    if (p != null) pRain[i] = Math.round(p);
+    if (told.length) pRain[i] = Math.round(chanceOver(told));
   }
   return { ...base, v, span, p_rain: pRain, runs: [...base.runs, ...mw.runs], mwuk: { ri: base.runs.length, from: T[0], to: T[last] } };
 }

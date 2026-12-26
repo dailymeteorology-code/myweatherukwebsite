@@ -615,7 +615,9 @@ const POPULAR = ['ptype', 'wind10', 't850', 'tcc', 'snow_acc', 'wx', 'td2'];
 const OWN_LAYERS = [...PREFETCH, ...POPULAR];
 /* and over the whole of Europe: the same, but for the upper-air ones and the radar picture (25 Dec 2026) */
 const WIDE_LAYERS = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype', 'wind10', 'tcc', 'snow_acc', 'wx'];
-const OWN_WARM = { consensus: OWN_LAYERS, mix: OWN_LAYERS, consensus_eu: WIDE_LAYERS, mix_eu: WIDE_LAYERS };
+/* MWUK's chance of rain too (mdata/chance.py; right after the rain, whose job counts the votes for it): every place shows it */
+const withChance = (vs) => ['precip_rate', 'rain_chance', ...vs.filter((v) => v !== 'precip_rate')];
+const OWN_WARM = { consensus: withChance(OWN_LAYERS), mix: OWN_LAYERS, consensus_eu: withChance(WIDE_LAYERS), mix_eu: WIDE_LAYERS };
 
 /* Two lanes, each one job at a time: 'fast' (radar, lightning, the current-conditions analysis)
    and 'sat' (satellite imagery). Satellite catch-up after the PC has slept is long, and in one job
@@ -842,7 +844,7 @@ const POINT2_VARS = {
   mo_global: [],
   consensus: ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate'],
 };
-const MWUK_ALSO = ['ptype', 'precip_total'];                             // what its amounts are made from as well (point.py _mwuk_rain)
+const MWUK_ALSO = ['ptype', 'precip_total', 'rain_chance'];              // what its amounts and its chance are made from as well (point.py _mwuk_rain, _own_chance)
 const MWUK_TO = 168;                                                     // and SPECS.consensus.to_lead
 const MOG_FROM = 90;                                                     // mdata/point.py SPECS.mo_global.from_lead
 async function built2(model) {
@@ -939,7 +941,7 @@ async function refreshPoint(cat) {
       /* built, the run has not grown since, and every field is in it (a cube made by hand before its
          frames were all made had no rain amounts, so no chances: 30 Nov 2026) */
       const made = cat?.models?.find((x) => x.id === model)?.made;                            // (nor has the way its rain is made changed)
-      const way = model === 'consensus' ? made && 1000 * (made.precip_rate || 0) + (made.precip_total || 0) : made?.precip_rate;
+      const way = model === 'consensus' ? made && 1000 * ((made.precip_rate || 0) + (made.rain_chance || 0)) + (made.precip_total || 0) : made?.precip_rate;
       if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v]) && (way == null || have.made === way)) {
         if (model !== 'consensus') continue;
         /* up to date, but the radar in its first hours is older than the maps': those hours once more, beside the cube */

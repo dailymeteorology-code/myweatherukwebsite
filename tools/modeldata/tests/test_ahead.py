@@ -6,6 +6,7 @@ show no edge where the radar's sight ends, and be the members' alone wherever or
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -76,7 +77,7 @@ def lay(minutes, r=None):
 def clear(*folders):
     for d in folders or (A.RADAR, A.KEPT):
         for p in d.glob('*') if d.exists() else []:
-            p.unlink()
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
     A._HELD.clear()
 
 
@@ -441,7 +442,7 @@ def test_the_members_own_total_is_kept_for_the_next_image(run, totals, monkeypat
     m._members_total(run, 5, 'snow_total')
     m._members_total(run + timedelta(hours=3), 5, 'precip_total')        # a run without the radar: nothing is kept
     mine = f'{A.tag(run)}.uk.{m.made["precip_total"]}'                   # (totals made in another way are not taken for these)
-    assert asked == [5, 5, 5] and [p.name for p in A.KEPT.glob('*.uk.*')] == [mine]
+    assert asked == [5, 5, 5] and mine in [p.name for p in A.KEPT.glob(f'{A.tag(run)}.uk.*')] and not list(A.KEPT.glob(f'{A.tag(run + timedelta(hours=3))}.*'))
     later = [A.tag(run + timedelta(hours=3 * k)) for k in (1, 2)]
     was = {p: p.read_bytes() for p in A.KEPT.glob('*.npz')}
     A.prune({A.tag(run), later[0]})
@@ -486,7 +487,7 @@ def test_rain_that_only_the_radar_has_takes_its_kind_from_the_air(run, monkeypat
 def test_every_layer_made_from_the_rate_or_the_total_is_made_again():
     from mdata.recipes import RECIPES, made_of
     for m in ('consensus', 'consensus_eu'):
-        assert set(made_of(MODELS[m].variables, ('precip_rate', 'ptype'), 1)) == set(A.RATE)
+        assert set(made_of(MODELS[m].variables, ('precip_rate', 'rain_chance', 'ptype'), 1)) == set(A.RATE)
         assert set(made_of(MODELS[m].variables, ('precip_total',), 1)) <= set(A.TOTAL)
     assert all(RECIPES[v][0][0] == 'precip_total' and RECIPES[v][0][1][0] == 'precip_total' for v in A.TOTAL[1:])
 
@@ -518,7 +519,6 @@ def stub(monkeypatch):
     s.asked, s.put, s.whole = made, put, whole
     s.see = lambda var, h, mid='stub': float(read_frame(job.run_dir(mid, T0, var) / f'{h}.bin')[0][5, 5])
     yield s
-    import shutil
     for mid in ('stub', 'consensus'):
         shutil.rmtree(job.run_dir(mid, T0, 't2').parent, ignore_errors=True)
 
@@ -560,7 +560,6 @@ def test_the_totals_are_made_anew_only_where_that_changes_them(run, totals, monk
         p.unlink()
     d = job.run_dir('consensus', run, 'precip_total')
     if d.exists():
-        import shutil
         shutil.rmtree(d)
     assert A.anew(run) is None and A.fell(run) is None                   # none made yet: they will be, with it
     write_json(d / 'status.json', {'state': 'complete'})
@@ -610,7 +609,7 @@ def test_a_run_goes_on_from_a_newer_image(site):
     assert not failed and len(done) == 1 and '12:45' in done[0] and '13:45' in done[0]
     at, hours, steps = (LAST + timedelta(hours=1)).isoformat(), list(range(4, 11)), list(range(0, 49)) + [51]
     assert site == [(('consensus', T0.isoformat(), hours, steps), LAST.isoformat()), (('consensus_eu', T0.isoformat(), hours, steps, [1, 9]), LAST.isoformat())]
-    layers = ['precip_rate', 'ptype', 'ice_risk', 'precip_total', 'precip_3h', 'precip_6h', 'precip_12h', 'precip_24h', 'precip_48h', 'precip_72h']
+    layers = ['precip_rate', 'rain_chance', 'ptype', 'ice_risk', 'precip_total', 'precip_3h', 'precip_6h', 'precip_12h', 'precip_24h', 'precip_48h', 'precip_72h']
     assert json.loads((A.KEPT.parent / 'radar_start.json').read_text()) == {m: {'20261226T0900Z': {'at': at, 'to': 10, 'vars': layers}} for m in A.OF}   # told of last
     site.clear()                                                         # listed while no image came in: from the first there is
     A.STAMP.unlink()
@@ -648,7 +647,6 @@ def test_whole_when_the_layers_people_look_at_first_are(stub):
             assert not A._whole(T0)
             write_json(frames_root(grid_of(mid)) / mid / A.tag(T0) / var / 'status.json', {'state': 'complete'})
     assert A._whole(T0)
-    import shutil
     shutil.rmtree(frames_root('eu') / 'consensus_eu' / A.tag(T0))
 
 

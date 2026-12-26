@@ -160,7 +160,7 @@ MWUK_VARS = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate', 'pre
 SPECS = {
     'ukv': dict(grid='uk', vars=UKV_VARS2, keep=4, rain_km=10.0, bolt_km=16.0, sky_km=8.0),
     'mix': dict(grid='uk', vars=MIX_VARS, keep=3, rain_km=10.0, sky_km=8.0),
-    'consensus': dict(grid='uk', vars=MWUK_VARS, keep=2, rain_km=10.0, sky_km=8.0, to_lead=168),
+    'consensus': dict(grid='uk', vars=MWUK_VARS, keep=2, sky_km=8.0, to_lead=168),        # (its chance of rain is its own: _own_chance)
     # a week out, a deterministic model's rain is a matter of where within a wider area: 24 km
     'mo_global': dict(grid='eu', vars=MOG_VARS, keep=2, rain_km=24.0, sky_km=8.0, from_lead=90, direct=True),
 }
@@ -205,6 +205,18 @@ def _chance(q, lut, thr, k):
         with np.errstate(invalid='ignore', divide='ignore'):
             p = np.where(n > 0.5, np.clip(np.rint(100.0 * hit / np.maximum(n, 1e-6)), 0, 100), np.nan)
         out[i] = np.where(np.isfinite(p), p, 255).astype(np.uint8)
+    return out
+
+
+def _own_chance(run, steps, r0, r1, c0, c1):
+    """MWUK's own chance of rain over each of its steps, bytes of %: its layer `rain_chance` (mdata/chance.py) at the place itself,
+    the number its map shows there. None at the first step, which nothing falls over."""
+    out = np.full((len(steps), r1 - r0, c1 - c0), 255, np.uint8)
+    for i, h in enumerate(steps):
+        p = run_dir('consensus', run, 'rain_chance') / f'{h}.bin'
+        if i and p.exists():
+            q, head = _raw_again(p)
+            out[i] = np.append(np.rint(_lut(head)[:255]), 255).astype(np.uint8)[q[r0:r1, c0:c1]]
     return out
 
 
@@ -440,7 +452,7 @@ def radar_part(run_s):
     for i, h in enumerate(steps):
         rate[i] = _raw_again(run_dir('consensus', run, 'precip_rate') / f'{h}.bin')[0][r0:r0 + nr, c0:c0 + nc]
     mm, snow = _mwuk_rain(run, steps, r0, r0 + nr, c0, c0 + nc, told=n - 1)
-    rain = _chance(mm, _lut(man['vars']['precip_step']), 0.1, _disc(max(1, int(round(SPECS['consensus']['rain_km'] / (DX / 1000.0))))))
+    rain = _own_chance(run, steps, r0, r0 + nr, c0, c0 + nc)
     name = f"radar-{_utc(start['at']):%Y%m%dT%H%MZ}.u8"
     np.stack([a.reshape(n, nr * nc).T for a in (rate, mm, rain, snow)], 1).tofile(base / f'{name}.part')
     os.replace(base / f'{name}.part', base / name)
@@ -496,7 +508,7 @@ def cube2(model, run_s):
     elif model == 'consensus':
         from .models import MODELS
         made = MODELS['consensus'].made
-        man['made'] = 1000 * made.get('precip_rate', 0) + made.get('precip_total', 0)
+        man['made'] = 1000 * (made.get('precip_rate', 0) + made.get('rain_chance', 0)) + made.get('precip_total', 0)      # (server/modelData.js has the same)
         man['radar'] = radar_start(run)
 
     def put(v, q, enc, have):
@@ -539,7 +551,7 @@ def cube2(model, run_s):
             arr = _sky(arr, enc, disc(spec['sky_km']))
         put(v, arr, enc, have)
         if v == 'precip_step':
-            put('p_rain', _chance(arr, _lut(enc), 0.1, disc(spec['rain_km'])), PCT, have)
+            put('p_rain', _own_chance(run, steps, r0, r1, c0, c1) if model == 'consensus' else _chance(arr, _lut(enc), 0.1, disc(spec['rain_km'])), PCT, have)
             if snowy is not None:
                 put('snow_share', snowy, PCT, have)
         if v == 'lightning' and 'bolt_km' in spec:

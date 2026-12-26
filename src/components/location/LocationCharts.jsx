@@ -508,7 +508,6 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     const left = domain(bars.map((b) => b[2]), { min: 0, span: U.precipUnit === 'in' ? 0.04 : 1 });
     left.fmt = (x) => (x ? `${x}` : '0');
     const right = { lo: 0, hi: 100, ticks: [0, 50, 100], fmt: (x) => `${x}%` };
-    const near10 = model.world ? 'Chance of rain' : 'Chance within 10 km';
     plot = {
       left, right,
       items: [{ type: 'bars', bars }, { type: 'line', axis: 'right', pts: fs.map((h) => [h.t, h.pRain]), colour: '#9fd8ff', width: 1.6, dash: '3 3' }],
@@ -517,13 +516,14 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         return (
           <>{tipHead(t)}
             <div><b>{U.fmtRain(h.precip ?? 0)}</b> {h.span > 1 ? `in the ${h.span === 6 ? 'six' : 'three'} hours to ${hhmm(h.t)}` : `in the hour to ${hhmm(h.t)}`}{(h.precip ?? 0) >= 0.05 ? ` · ${(PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).long || (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name}` : ''}</div>
-            <div>{near10} {rnd(v('pRain', t))}%</div>
+            <div>Chance of rain {rnd(v('pRain', t))}%</div>
           </>
         );
       },
     };
-    legend = [...(kinds.length ? kinds : ['rain']).map((k) => [`${PRECIP_KINDS[k].name} (${U.precipUnit} per hour)`, PRECIP_KINDS[k].bottom]), [near10, '#9fd8ff']];
-    note = `Bars show each hour’s precipitation in ${U.precipUnit} per hour, coloured by what falls; three- and six-hour totals further ahead are spread over their hours.`;
+    legend = [...(kinds.length ? kinds : ['rain']).map((k) => [`${PRECIP_KINDS[k].name} (${U.precipUnit} per hour)`, PRECIP_KINDS[k].bottom]), ['Chance of rain', '#9fd8ff']];
+    const each = Math.max(1, ...fs.map((h) => h.span || 1));             // what one point of the dashed line stands for
+    note = `Bars show each hour’s precipitation in ${U.precipUnit} per hour, coloured by what falls; three- and six-hour totals further ahead are spread over their hours. The dashed line is the chance of 0.1 mm or more in ${each > 1 ? `each ${each} hours` : 'the hour'}, just enough to wet the ground: at 30% it rains about 3 times in 10.`;
   } else if (metric === 'wind') {
     const left = domain(fs.flatMap((h) => [U.windSpeed(h.wind), U.windSpeed(h.gust)]), { min: 0, span: 10 });
     left.fmt = (x) => `${x}`;

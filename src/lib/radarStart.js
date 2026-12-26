@@ -16,4 +16,4 @@ export function noteRadar(cat) {
 export const radarIn = (model, tag, v) => { const r = runs.get(`${model}/${tag}`); return r?.vars?.includes(v) ? r : null; };
 
 /** Which of a layer's steps a newer image changes: the hours with the radar in them, and all of a sum's, which goes on from them. */
-export const radarSteps = (radar, v, steps) => (/^(precip_rate|ptype|ice_risk)$/.test(v) ? steps.filter((s) => s <= radar.to) : steps);
+export const radarSteps = (radar, v, steps) => (/^(precip_rate|rain_chance|ptype|ice_risk)$/.test(v) ? steps.filter((s) => s <= radar.to) : steps);
