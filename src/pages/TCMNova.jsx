@@ -610,12 +610,13 @@ function NovaModel({ isHyper, asked }) {
   /* the layers beside the map: the main ones with the highest value of each, then all the others, folded away under their groups */
   const has = (k) => !!manifest?.fields?.[k], item = (k) => ({ key: k, label: layerOf(product, k, before).label });
   const rain = isHyper ? groups.find(([g]) => g === 'Rain')[1] : [], needs = product === 'europe' ? INGREDIENTS : [];
+  /* the level that names the time, the day or the window: one some ground is at, not its highest spot's; the heading's and the list's */
+  const named = !manifest ? null : combine ? (layer.risk && comboStats ? namesIt(comboStats, product) : null) : dayView ? today?.level || 0 : frame ? levelOfTime(frame) : 0;
   const top = HAZARDS.filter(([k]) => has(k) && !rain.includes(k)), listed = new Set([...rain, ...top.map(([k]) => k), ...needs.map(([k]) => k)]);
   const layerGroups = [
     { name: 'Rain ahead', items: rain.filter(has).map(item) },
     { name: combine ? 'Highest at one time' : dayView ? 'Highest · whole day' : 'Highest · this time', items: top.map(([k, label]) => {
-      /* a whole day's risk by the level that names the day (one some ground is at), as everywhere else, not its highest spot's */
-      const l = layerOf(product, k), v = l.risk && dayView && !combine && today ? today.level : fieldMax(k);
+      const l = layerOf(product, k), v = (l.risk ? named : null) ?? fieldMax(k);
       return { key: k, label: before && k === 'p_thunder' ? layerOf(product, k, true).label : label, value: v == null ? '—' : l.risk ? levelOfRisk(v)?.word || 'None' : inPct(v), colour: colourAt(l, v) };
     }) },
     { name: 'What a storm needs', items: needs.filter(([k]) => has(k)).map(([key, label]) => ({ key, label })) },
@@ -624,7 +625,7 @@ function NovaModel({ isHyper, asked }) {
 
   /* what the map shows, in words: the level that names the time, the day or the window for the risk, else the layer and its highest value */
   const rainOn = drawn === 'rain', best = combine ? comboStats?.best ?? null : highest;
-  const level = !layer.risk || !manifest ? null : combine ? namesIt(comboStats, product) : dayView ? today?.level || 0 : frame ? levelOfTime(frame) : 0;
+  const level = layer.risk ? named : null;
   const said = level == null ? null : levelWords(level), hourP = layer.risk && !dayView && !combine ? (three ? frame?.three?.p_thunder ?? three(fieldMax('p_thunder') || 0) : fieldMax('p_thunder')) : null;
   const nothing = manifest && !combine && !rainOn && highest != null && !layer.low && !layer.of && layer.look.place(highest) < 1;
   const a = win[0]?.f.valid, b = win[win.length - 1]?.f.valid;

@@ -52,6 +52,8 @@ import { drawRadarFrame, laeaInverse, mercHeight, radarBox, UK_EDGE, UK_RADAR_VI
 import { familyColour, KIND_ORDER, RADAR_FAMILIES, loadFrame, loadLive, pressureLines, withGrid } from '@/lib/modelViewer';
 import { projection } from '@/lib/modelGrids';
 import { localPlaces } from '@/lib/location/places';
+import LiveOutage from '@/components/LiveOutage';
+import { feedHealth } from '@/lib/liveHealth';
 import { loadRadar, subscribeRadar } from './radarFeed';
 import './radar-screen.css';
 import '@/components/app/liquid-glass.css';
@@ -162,7 +164,7 @@ export default function RadarScreen() {
   const [feed, setFeed] = useState(null);
   useEffect(() => subscribeRadar(setFeed), []);
   const frames = feed?.frames || [];
-  const state = feed?.state || 'loading';
+  const state = feed?.state || 'loading', newest = feed?.newest ?? null;
   const fcRun = feed?.run || null;                        // { model, name, tag, runMs } of the forecast part
   const [idx, setIdx] = useState(-1);
   const [playing, setPlaying] = useState(false);
@@ -527,6 +529,7 @@ export default function RadarScreen() {
   const pct = (i) => (n < 2 ? 0 : (i / (n - 1)) * 100);
   const split = lastPast >= 0 ? pct(lastPast) : 100;     // where the radar ends and the forecast begins
   const isLive = f?.kind === 'radar';
+  const health = { feed: 'radar', ...feedHealth('radar', newest, now) }, down = newest != null && health.state === 'down';     // is the Met Office's radar still coming?
   const runText = f?.run ? `${fcRun?.name || 'MWUK SHORT'} ${f.run.slice(9, 11)}Z` : '';
 
   return (
@@ -538,7 +541,7 @@ export default function RadarScreen() {
       <div className="rs-top">
         <div className="rs-heading">
           <h1 className="lq-title">Radar</h1>
-          <p className="lq-sub">{state === 'none' ? 'Not available just now' : fcRun?.model === 'ukv' ? 'Live radar · UKV forecast' : 'Live radar · MWUK\u00a0SHORT\u00a0forecast'}</p>
+          <p className="lq-sub">{state === 'none' ? 'Not available just now' : down ? 'No live radar · MWUK\u00a0SHORT\u00a0forecast' : fcRun?.model === 'ukv' ? 'Live radar · UKV forecast' : 'Live radar · MWUK\u00a0SHORT\u00a0forecast'}</p>
         </div>
         <button type="button" className="lq lq-btn rs-chase-btn" onClick={() => { setLayersOpen(false); setChase(true); }}>
           <Navigation2 aria-hidden="true" /><span>Storm chase</span>
@@ -587,6 +590,9 @@ export default function RadarScreen() {
         </div>
       )}
 
+      {/* the feed has stopped: said over its pictures, not over the forecast's */}
+      {down && !chase && !layersOpen && layers.radar && (isLive || lastPast < 0) && <LiveOutage health={health} ahead={lastPast < n - 1} />}
+
       {/* the time, as little as it can be (17 Nov 2026, at the user's request): play, the time and how long ago (or
           ahead, and which model run) on the left, and the slider, green for the radar and blue for the forecast */}
       <div className="rs-dock lq">
@@ -621,7 +627,7 @@ export default function RadarScreen() {
 
       {chase && mapRef.current && (
         <Suspense fallback={null}>
-          <StormChase map={mapRef.current} frames={frames} isDark={isDark} onEnd={() => setChase(false)} />
+          <StormChase map={mapRef.current} frames={frames} radarSince={down ? health.at : null} isDark={isDark} onEnd={() => setChase(false)} />
         </Suspense>
       )}
       {sounding && !chase && (

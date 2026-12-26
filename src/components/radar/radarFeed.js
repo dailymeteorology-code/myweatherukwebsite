@@ -22,7 +22,7 @@ const bytes = new Map();              // url -> crop when in, null when it faile
 const readyOnce = new Set();          // frames that have been ready: they stay ready (no flicker on a refresh)
 let queue = [], running = 0;
 const subs = new Set();
-let snap = { frames: [], run: null, state: 'loading' };
+let snap = { frames: [], run: null, state: 'loading', newest: null };
 let emitPending = false;
 
 /* every frame the timeline has: the radar's scans, then the forecast's hours (kind 'ahead') */
@@ -59,6 +59,7 @@ function build() {
     frames,
     run: fc ? { model: fc.model, name: fc.name, tag: fc.run, runMs: Date.parse(fc.init) } : null,
     state: frames.some((f) => f.ready) ? 'ready' : settled ? 'none' : 'loading',
+    newest: Date.parse(index?.past?.at(-1)) || null,          // the newest scan the server has, whether or not it is in here yet
   };
 }
 /* Told at most every 120 ms (17 Nov 2026, the user: the Radar tab "very laggy"): the frames of a first load come in

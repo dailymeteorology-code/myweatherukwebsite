@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FEEDS, feedHealth, sinceWords } from '../src/lib/liveHealth.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MIN = 60e3, H = 3600e3;
@@ -304,16 +305,16 @@ export function mountStatus(app, {
       else k = { state: OUT, text: 'Not live: not connected to the network' };
       liveItems.push({ id: 'lightning-world', name: 'Lightning: Europe and the world', blurb: 'The Blitzortung community network', ...k, at: Number.isFinite(bz?.lastStrikeAgeMs) ? iso(now - bz.lastStrikeAgeMs) : null, atLabel: 'Last strike' });
     }
-    const liveProduct = (id, key, name, blurb, okMin, badMin) => {
+    const liveProduct = (id, key, name, blurb, feed) => {
       if (!live.ok) return { id, name, blurb, ...unreachable(name) };
-      const times = live.json?.products?.[key]?.times || [];
-      const at = Date.parse(times[times.length - 1]);
-      const state = byAge(now - at, okMin * MIN, badMin * MIN);
-      return { id, name, blurb, state, text: state === OK ? 'Live' : Number.isFinite(at) ? `The newest picture is ${span(now - at)} old` : 'No pictures at the moment', at: iso(at), atLabel: 'Newest picture' };
+      /* the rule the maps themselves go by when they say that they are down (src/lib/liveHealth.js) */
+      const { state: is, at } = feedHealth(feed, live.json?.products?.[key]?.times?.at(-1), now), state = { ok: OK, late: DEG, down: OUT }[is];
+      const text = state === OK ? 'Live' : at == null ? 'No pictures at the moment' : state === OUT ? (feed === 'now' ? `Made with the radar, which has sent nothing since ${sinceWords(at, now)}` : `${FEEDS[feed].from} has sent nothing since ${sinceWords(at, now)}`) : `The newest picture is ${span(now - at)} old`;
+      return { id, name, blurb, state, text, at: iso(at), atLabel: 'Newest picture' };
     };
-    liveItems.push(liveProduct('radar', 'radar', 'Rain radar', 'The Met Office 1 km radar, every 15 minutes', 50, 180));
-    liveItems.push(liveProduct('satellite', 'sat_ir', 'Satellite', 'Meteosat pictures, every 10 minutes', 75, 240));
-    liveItems.push(liveProduct('conditions', 'now_t2', 'Live conditions map', 'Temperature, wind and weather right now', 60, 180));
+    liveItems.push(liveProduct('radar', 'radar', 'Rain radar', 'The Met Office 1 km radar, every 15 minutes', 'radar'));
+    liveItems.push(liveProduct('satellite', 'sat_ir', 'Satellite', 'Meteosat pictures, every 10 minutes', 'sat'));
+    liveItems.push(liveProduct('conditions', 'now_t2', 'Live conditions map', 'Temperature, wind and weather right now', 'now'));
     {
       const at = Date.parse(db ? await safe(() => db.list('CachedWarnings')[0]?.fetched_at, null) : null);
       const state = db ? byAge(now - at, 100 * MIN, 6 * H) : OUT;

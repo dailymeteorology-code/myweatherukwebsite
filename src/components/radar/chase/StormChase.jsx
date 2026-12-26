@@ -132,7 +132,7 @@ function Toggle({ label, note, on, onChange, disabled = false }) {
   );
 }
 
-export default function StormChase({ map, frames, isDark, onEnd }) {
+export default function StormChase({ map, frames, radarSince = null, isDark, onEnd }) {
   /* ── what the server can do ── */
   const [status, setStatus] = useState(null);           // { navigation, traffic, incidents }
   useEffect(() => {
@@ -590,7 +590,8 @@ export default function StormChase({ map, frames, isDark, onEnd }) {
   };
 
   /* ── the radar's scans, the rain's motion, lightning, warnings ── */
-  const scans = useMemo(() => frames.filter((f) => f.kind === 'radar' && f.crop).map((f) => ({ crop: f.crop, tcrop: f.tcrop, valid: f.valid })), [frames]);
+  /* `radarSince`: the radar has stopped, its last scan from then. That says nothing of the rain near you now, so nothing is worked out from it */
+  const scans = useMemo(() => (radarSince != null ? [] : frames.filter((f) => f.kind === 'radar' && f.crop).map((f) => ({ crop: f.crop, tcrop: f.tcrop, valid: f.valid }))), [frames, radarSince]);
   const newest = scans[scans.length - 1] || null;
   const [motion, setMotion] = useState(null);
   const motionAt = fix ? `${(Math.round(fix.lat * 3) / 3).toFixed(2)},${(Math.round(fix.lon * 3) / 3).toFixed(2)}` : null;
@@ -907,20 +908,20 @@ export default function StormChase({ map, frames, isDark, onEnd }) {
   const stormLine = !fix ? (geoErr || 'Finding where you are…')
     : storm?.nearestLightning ? `Lightning ${milesText(storm.nearestLightning.distKm * 1000)} ${SHORT[storm.nearestLightning.dir]}`
       : storm?.nearestHeavy ? `${heavyWord(storm.nearestHeavy.kind)} ${milesText(storm.nearestHeavy.distKm * 1000)} ${SHORT[storm.nearestHeavy.dir]}`
-        : newest ? 'No heavy rain or lightning within 40 miles' : 'Radar loading…';
+        : radarSince != null ? 'Radar outage: rain near you can’t be seen' : newest ? 'No heavy rain or lightning within 40 miles' : 'Radar loading…';
   const stormRows = [];
   if (storm) {
     if (storm.nearestHeavy) stormRows.push(['Nearest heavy rain', `${heavyWord(storm.nearestHeavy.kind)} ${milesText(storm.nearestHeavy.distKm * 1000)} ${storm.nearestHeavy.dir}${storm.nearestHeavy.hail ? ', possible hail' : ''}`]);
-    else if (newest) stormRows.push(['Nearest heavy rain', 'None within 40 miles']);
+    else if (newest || radarSince != null) stormRows.push(['Nearest heavy rain', newest ? 'None within 40 miles' : 'Not known: radar outage']);
     if (storm.nearestLightning) stormRows.push(['Nearest lightning', `${milesText(storm.nearestLightning.distKm * 1000)} ${storm.nearestLightning.dir}, ${Math.max(1, Math.round(storm.nearestLightning.ageMin))} min ago`]);
     else stormRows.push(['Nearest lightning', 'None within 40 miles in 10 min']);
-    stormRows.push(['Rain moving', motion ? (motion.sure ? (motion.speed < 2.2 ? 'Barely moving' : `${compass(motion.toward)}, ${motion.mph} mph`) : 'Not clear yet') : newest ? 'Too little rain to follow' : '…']);
+    stormRows.push(['Rain moving', motion ? (motion.sure ? (motion.speed < 2.2 ? 'Barely moving' : `${compass(motion.toward)}, ${motion.mph} mph`) : 'Not clear yet') : newest ? 'Too little rain to follow' : radarSince != null ? 'Not known: radar outage' : '…']);
     if (rt?.hail) stormRows.push(['Possible hail', `${where}, ${minsText(rt.hail.inS)}${rt.hail.distM > 500 ? `, ${distText(rt.hail.distM)} ahead` : ''}`]);
     if (rt?.heavy) stormRows.push([heavyWord(rt.heavy.kind), `${where}, ${minsText(rt.heavy.inS)}${rt.heavy.distM > 500 ? `, ${distText(rt.heavy.distM)} ahead` : ''}`]);
     if (rt?.lightning) stormRows.push(['Lightning', `${where}, ${minsText(rt.lightning.inS)}`]);
     for (const w of warnOn) stormRows.push([`${w.severity} warning`, `${w.what} (${w.who})${w.inS > 90 ? `, in ${durText(w.inS)}` : ''}`]);
   }
-  const radarAge = newest ? `Radar ${hhmm(newest.valid)} · looks ahead 1 hour` : 'Radar loading…';
+  const radarAge = radarSince != null ? `Radar outage: the Met Office has sent nothing since ${hhmm(radarSince)}` : newest ? `Radar ${hhmm(newest.valid)} · looks ahead 1 hour` : 'Radar loading…';
   const credit = `${CREDIT}${navOn ? ' · traffic and directions © TomTom' : ''}`;
   const showRecentre = !follow && fix && (started || !route);
   const best = voices[0];

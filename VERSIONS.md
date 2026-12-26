@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.24.001 | 2026-12-26 | Patch | — | Wording in five languages, and every day of the storm and snow strip in view | The Christmas list (Dec) |
+| 1.25.000 | 2026-12-26 | Update | — | Radar and live maps say when their data is down | The Christmas list (Dec) |
+| 1.24.001 | 2026-12-26 | Patch | d0fb67a | Wording in five languages, and every day of the storm and snow strip in view | The Christmas list (Dec) |
 | 1.24.000 | 2026-12-26 | Update | c986c0d | Location Weather: a UK place's hours and days both from MWUK, and better days 8 to 10 | The Christmas list (Dec) |
 | 1.23.001 | 2026-12-26 | Patch | c4d67de | MWUK: rain totals that never jump back, and no snow risk in mild air | The Christmas list (Dec) |
 | 1.23.000 | 2026-12-26 | Update | 40d8f8f | The NAO and AO forecast, made anew: week by week, with honest chances | The Christmas list (Dec) |

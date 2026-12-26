@@ -57,6 +57,8 @@ import { tweenFrame } from '@/lib/modelTween';
 import { EUROPE_OF, GRIDS, gridOfModel, projection, UK_OF } from '@/lib/modelGrids';
 import { useAuth } from '@/lib/AuthContext';
 import { novaRecentRuns, novaRun, runName, riskAreas, NOVA_LEVELS, OUTLOOK_KEY, londonDay } from '@/lib/novaOutlook';
+import LiveOutage from '@/components/LiveOutage';
+import { layerHealth } from '@/lib/liveHealth';
 import { modelNeedsAccount } from '@/lib/accountAccess';
 import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
 import { listStudioGraphics } from '@/components/studio/studioSaves';
@@ -811,6 +813,7 @@ export default function ModelData() {
   useEffect(() => { const t = setInterval(() => setClock(Date.now()), 30000); return () => clearInterval(t); }, []);
   const liveItem = LIVE[liveKey];
   const liveProd = liveCat?.products?.[liveItem.src];
+  const health = isLive && liveCat ? layerHealth(liveItem.src, liveCat.products) : null, liveDown = health?.state === 'down';     // is its feed still coming?
   const preset = PRESET[presetKey];
   /* the threshold as typed: kept as text while typing ('-', '1.'), applied whenever it is a number */
   const [thrText, setThrText] = useState('50');
@@ -1811,8 +1814,8 @@ export default function ModelData() {
     scale: underMeta ? scaleFor(underVar) : (isLive && liveItem.src.startsWith('sat_')) || ['wdir10', 'mwd'].includes(scaleKey) ? {} : scaleFor(scaleKey),
     dayOnly: isObs,
     sub: chromeSub, source: timeSteps ? credit : sourceOf(model),
-    badge: timeSteps ? [timeBadge, isObs ? 'OBSERVED' : 'LIVE'] : badgeOf(model, run, f.head.step),
-  } : null), [model, vmeta, run, scaleKey, statics, credit, isLive, isObs, liveItem, timeSteps, underMeta, underVar, chromeSub, timeBadge]);
+    badge: timeSteps ? [timeBadge, isObs ? 'OBSERVED' : liveDown ? 'NOT LIVE' : 'LIVE'] : badgeOf(model, run, f.head.step),
+  } : null), [model, vmeta, run, scaleKey, statics, credit, isLive, isObs, liveItem, liveDown, timeSteps, underMeta, underVar, chromeSub, timeBadge]);
   const metaB = !modelB ? null : isProb ? vmeta : cat?.variables?.[varB];
   /* the second window's: with nothing to show at this time, the time and a word saying why */
   const chromeForB = useCallback((f, ms) => {
@@ -2589,7 +2592,7 @@ export default function ModelData() {
   const layerLabel = isObs ? obsItem.label : isLive ? liveItem.label : isProb ? preset.label : vmeta?.label || 'Choose a layer';
   const liveTime = run ? new Date(run.run).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : null;
   const chipSub = !cat ? (err || 'Finding the latest runs…') : isObs ? (obsDays ? `${obsDays.length} day${obsDays.length === 1 ? '' : 's'} recorded` : 'Loading the archive…')
-    : isLive ? (liveTime ? `Live · latest ${liveTime}` : 'Live · starting…')
+    : isLive ? (liveTime ? `${liveDown ? 'Not live' : 'Live'} · latest ${liveTime}` : 'Live · starting…')
     : model ? (run?.name ? `${run.name} · GFS ${runLabelYear(run.run)}`        // a storm replay: the storm first
       : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''}${run ? ` · run ${runLabel(run.run)}` : ''}`) : 'Loading…';
 
@@ -3843,6 +3846,8 @@ export default function ModelData() {
           onPointerLeave={(e) => { onUp(e); setHover(null); }}
           style={{ width: '100%', height: '100%', display: 'block', cursor: interacting ? 'grabbing' : 'crosshair', touchAction: 'none' }} />
       </div>
+      {/* the feed behind this layer has stopped: said over its map */}
+      {liveDown && <LiveOutage health={health} label={liveItem.label} style={{ zIndex: 1, ...(phone ? { top: topH + 74, right: 48 } : { top: topH + 4 }) }} />}
       {!auth.loading && !timeSteps && (lockedModel(model) || lockedModel(modelB)) && (() => {
         const lm = lockedModel(model) ? model : modelB, name = SHORT_NAMES[lm.id] || lm.label;
         return (

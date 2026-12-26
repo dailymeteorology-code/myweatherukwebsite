@@ -1,0 +1,27 @@
+/* "Radar data outage" over a live map (LiveOutage.jsx, 26 Dec 2026) */
+.lo { position: absolute; z-index: 9; left: 0; right: 0; top: 12px; display: flex; justify-content: center; padding: 0 14px; pointer-events: none; }
+.lo-card {
+  pointer-events: auto; position: relative; width: min(460px, 100%); padding: 16px 44px 17px; border-radius: 16px; text-align: center;
+  color: #fff; background: linear-gradient(135deg, #bf560d 0%, #8c3710 100%);
+  box-shadow: 0 10px 30px rgba(20, 8, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.lo-card h2 { margin: 0 0 7px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 19px; line-height: 1.25; font-weight: 750; letter-spacing: -0.01em; color: inherit; }
+.lo-card h2 svg { width: 20px; height: 20px; flex-shrink: 0; }
+.lo-card p { margin: 0; font-size: 14.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.96); text-wrap: balance; }
+.lo-card .lo-what { margin-bottom: 3px; font-weight: 700; }
+.lo-x { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border: 0; border-radius: 99px; display: grid; place-items: center; cursor: pointer; color: #fff; background: transparent; }
+.lo-x:hover { background: rgba(255, 255, 255, 0.16); }
+.lo-x svg { width: 19px; height: 19px; }
+.lo-line {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 7px 13px; border: 0; border-radius: 10px; cursor: pointer;
+  font: inherit; font-size: 12.5px; line-height: 1.25; color: #fff; background: #a8480f; box-shadow: 0 4px 14px rgba(20, 8, 0, 0.32);
+}
+.lo-line svg { width: 15px; height: 15px; flex-shrink: 0; }
+.lo-line b { font-weight: 700; }
+.lo-card :focus-visible, .lo-line:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 767.98px) {
+  .rs .lo { top: calc(184px + env(safe-area-inset-top, 0px)); }     /* under the Radar page's heading, buttons and key */
+  .lo-card { padding: 13px 38px 14px; }
+  .lo-card h2 { font-size: 17px; }
+  .lo-card p { font-size: 13.5px; }
+}

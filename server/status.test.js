@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { OK, DEG, OUT, span, byAge, runState, worst, londonDay, lastDays, record, mountStatus } from './status.js';
+import { feedHealth, layerHealth, sinceWords } from '../src/lib/liveHealth.js';
 
 const H = 3600e3, MIN = 60e3;
 const NOW = Date.parse('2026-12-04T21:30:00Z');
@@ -156,4 +157,25 @@ test('the snow model says when its maps of the air have stopped, for the UK and 
   };
   assert.deepEqual(await ask(run(0), run(6)), [OK, OK]);                         // the air of the same time, or of the run before
   assert.deepEqual(await ask(run(12), run(null)), [DEG, DEG]);
+});
+
+/* 26 Dec 2026: the Met Office's radar stopped at 14:15 and the maps went on calling that picture live */
+test('a live feed is late, then down, by the age of its newest picture', () => {
+  const now = Date.UTC(2026, 11, 26, 15, 45), at = (m) => new Date(now - m * 60e3).toISOString();
+  assert.equal(feedHealth('radar', at(20), now).state, 'ok');
+  assert.equal(feedHealth('radar', at(50), now).state, 'late');
+  assert.equal(feedHealth('radar', at(90), now).state, 'down');
+  assert.equal(feedHealth('now', at(90), now).state, 'down');
+  assert.equal(feedHealth('sat', at(90), now).state, 'late');
+  assert.deepEqual(feedHealth('radar', undefined, now), { state: 'down', at: null });
+  assert.deepEqual(feedHealth('radar', null, now), { state: 'down', at: null });
+  /* every layer is judged by its feed: the daylight satellite pictures rest at night, and that is no outage */
+  const products = { radar: { times: [at(90)] }, radar_type: { times: [at(90)] }, now_t2: { times: [at(90)] }, sat_ir: { times: [at(12)] }, sat_vis: { times: [at(900)] } };
+  assert.equal(layerHealth('radar_type', products, now).state, 'down');
+  assert.equal(layerHealth('now_wx', products, now).feed, 'now');
+  assert.equal(layerHealth('now_wx', products, now).state, 'down');
+  assert.equal(layerHealth('sat_vis', products, now).state, 'ok');
+  assert.equal(sinceWords(Date.UTC(2026, 11, 26, 14, 15), now), '14:15');
+  assert.equal(sinceWords(Date.UTC(2026, 11, 25, 22, 30), now), '25 Dec, 22:30');
+  assert.equal(sinceWords(Date.UTC(2026, 6, 1, 12, 0), Date.UTC(2026, 6, 1, 14, 0)), '13:00');           // the clock on the wall in summer
 });

@@ -949,7 +949,7 @@ def update():
     # the radar's times (the 'now' products), and every quarter-hour of today since midnight, so
     # the day's extremes include the night before the live layers had any of it
     slots = sorted(set(times) | set(today_slots(max(times))), reverse=True)
-    cut = datetime.now(timezone.utc) - timedelta(hours=KEEP_H)
+    cut = min(datetime.now(timezone.utc), max(times)) - timedelta(hours=KEEP_H)       # counted from the newest scan: in an outage the last maps stay
     def stamps(p):
         return {f.stem for f in (LIVE / p).glob('*.bin')} if (LIVE / p).exists() else set()
     # The radar's type first: each recent scan without one gets it now (from its analysis where that
