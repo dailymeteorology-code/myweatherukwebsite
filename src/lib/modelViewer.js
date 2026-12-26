@@ -3032,6 +3032,16 @@ const breathe = () => new Promise((r) => {
   c.port2.postMessage(0);
 });
 
+/* the colours that fill whole areas of the sampled frames (a sea, a sector of a diagram, the steps of a key), the commonest first. A GIF
+   keeps them as they are: `applyPalette` gives all shades within 8 of each other one number, that of the first it meets, and a pale area
+   then came out in its neighbour's tint. shade: those within 8 of each other; a flat colour is more than half of its shade. */
+const shade = (c) => ((c & 0xf8) << 7) | ((c >> 6) & 0x3e0) | ((c >> 19) & 0x1f);
+function flatColours(px, most = 64, least = 0.002) {
+  const all = new Uint32Array(px.buffer), n = new Map(), shades = new Uint32Array(32768);
+  for (const c of all) { n.set(c, (n.get(c) || 0) + 1); shades[shade(c)]++; }
+  return [...n].filter(([c, k]) => k >= least * all.length && k > shades[shade(c)] / 2).sort((a, b) => b[1] - a[1]).slice(0, most).map(([c]) => c);
+}
+
 /* render(i, ctx, W, H) draws frame i; delayOf(i) is how long it shows, in ms. One shared palette
    (sampled from several frames) keeps colours steady through the loop, and a pixel that has not
    changed since the last frame is written as see-through, the last frame showing through it: a
@@ -3054,7 +3064,9 @@ export async function makeGif({ count, W, H, delayOf, render, onProgress, cancel
   const all = new Uint8ClampedArray(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of parts) { all.set(p, o); o += p.length; }
-  const colours = quantize(all, 255);
+  const flat = flatColours(all), own = new Int16Array(32768).fill(-1);
+  flat.forEach((c, i) => { own[shade(c)] = i; });
+  const colours = [...flat.map((c) => [c & 255, (c >> 8) & 255, (c >> 16) & 255]), ...quantize(all, 255 - flat.length)];
   const clear = colours.length;                          // the see-through entry
   const palette = [...colours, [0, 0, 0]];
   const gif = GIFEncoder();
@@ -3063,7 +3075,8 @@ export async function makeGif({ count, W, H, delayOf, render, onProgress, cancel
     if (cancelled?.()) return null;
     await render(i, ctx, W, H);
     const { data } = ctx.getImageData(0, 0, W, H);
-    const now = applyPalette(data, colours);
+    const now = applyPalette(data, colours), px = new Uint32Array(data.buffer);
+    for (let p = 0; p < px.length; p++) { const k = own[shade(px[p])]; if (k >= 0) now[p] = k; }
     let index = now;
     if (last) {
       index = new Uint8Array(now.length);
