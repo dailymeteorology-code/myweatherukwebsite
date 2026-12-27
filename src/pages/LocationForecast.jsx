@@ -1321,7 +1321,7 @@ export default function LocationForecast() {
     if (preview) { const p = previewSky(preview); return { ...p, snow: ['snow', 'heavySnow', 'snowShowers', 'blizzard'].includes(p.cond) ? Math.max(0.3, p.rate) : ['sleet', 'mix'].includes(p.cond) ? p.rate * 0.5 : 0 }; }
     if (model) {
       const n = travel.now;
-      const rate = n.span > 0 ? (n.precip ?? 0) / n.span : n.precipRate ?? 0;
+      const rate = rateOf(n);
       /* the snow falling now (mm/h of water): the radar's rate times what of it is snow */
       const snow = n.span > 0 && n.snow != null ? n.snow / n.span : n.snowRate ?? 0;
       return { cond: n.cond, sun: n.sun, morning: hourOf(travel.at ?? Date.now()) < 12, wind: n.wind ?? 8, wdir: n.wdir ?? 240, rate, snow, cloud: n.tcc ?? 60, rainbow: skyExtras.rainbow, aurora: skyExtras.aurora, meteors: skyExtras.meteors };

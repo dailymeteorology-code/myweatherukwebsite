@@ -399,7 +399,7 @@ test('a half-day wet by its chance alone: its likeliest hours show it, and one w
   assert.equal(onward(at(m.full, '29T21')).likely, true);               // the hour shown at 21:00 is the one that begins there
 });
 
-test('a day has the rain that the running total adds, and the symbols of its hours stay those of the maps', () => {
+test('a day has the rain that the running total adds, and whether its hours are wet stays the maps\' to say', () => {
   /* Inverness, 31 December 2026, from the page of 27 December: 37 to 48 % in every three hours, every map of them dry, 3 mm in the total */
   const t0 = utc('2026-12-27T12:00'), hour = Array.from({ length: 49 }, (_, i) => t0 + i * H), three = Array.from({ length: 26 }, (_, i) => t0 + 48 * H + (i + 1) * 3 * H), times = [...hour, ...three];
   const of = (f) => times.map(f), day = (t) => t > utc('2026-12-31T06:00') && t <= utc('2027-01-01T06:00'), wet = (t) => t === utc('2026-12-30T12:00');
@@ -418,11 +418,12 @@ test('a day has the rain that the running total adds, and the symbols of its hou
   assert.ok(Math.abs(thu.rain - 3.2) < 1e-9, `${thu.rain}`);
   assert.equal(was.thu.rain, 0);
   assert.ok(Math.abs(wed.rain - 0.7) < 1e-9);                                    // less than the maps have, where the total says so
-  for (const k of ['dayPart', 'nightPart']) assert.deepEqual([thu[k].cond, thu[k].pRain, wed[k].cond], [was.thu[k].cond, was.thu[k].pRain, was.wed[k].cond]);
+  for (const k of ['dayPart', 'nightPart']) assert.deepEqual([thu[k].cond, thu[k].pRain, isWet(wed[k].cond)], [was.thu[k].cond, was.thu[k].pRain, isWet(was.wed[k].cond)]);
+  assert.deepEqual([was.wed.dayPart.cond, wed.dayPart.cond], ['lightRain', 'drizzle']);          // 0.7 mm in the three hours, not 1.2: the word goes with it
   assert.ok(thu.dayPart.rain > 1.5);
   assert.equal(thu.dayPart.fallKind, 'rain');
-  const plain = (list) => JSON.parse(JSON.stringify(list, (k, x) => (/^amount/.test(k) ? undefined : x)));
-  assert.deepEqual(plain(m.full), plain(was.m.full));                             // the hours themselves: their weather, kind and rate as they were
+  const plain = (list) => JSON.parse(JSON.stringify(list, (k, x) => (/^amount/.test(k) ? undefined : x === 'drizzle' ? 'lightRain' : x)));
+  assert.deepEqual(plain(m.full), plain(was.m.full));                             // the hours themselves: wet or not, kind and rate as they were
   const h = m.full.find((x) => day(x.t));
   assert.deepEqual([h.precip, amountOf(h), amountOf(onward(m.full[m.full.indexOf(h) - 1]))], [0, 0.4, 0.4]);
   const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm, d = 1) => `${mm.toFixed(d)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };
@@ -434,6 +435,22 @@ test('a day has the rain that the running total adds, and the symbols of its hou
   assert.equal(cold.m.full.find((x) => day(x.t)).kind, 'snow');
   const settled = snowSettle({ ...cold.m, full: cold.m.full.filter((x) => x.t >= utc('2026-12-30T00:00')) }, utc('2026-12-30T06:00'));
   assert.ok(settled.depth > 3 && settled.depth < 4, `${settled.depth}`);
+});
+
+test('a spell of rain that does not end in the time spoken of is named by what falls in most of it', (t) => {
+  /* Fort William, 27 Dec 2026: "Heavy rain for the next 12 hours" for the shower over it and 3 mm in all of them, and for the day after
+     "Drizzle at times throughout, around 5.7 mm in all" */
+  const now = utc('2026-12-27T22:10'), U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm, d = 1) => `${mm.toFixed(d)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const says = (radar, rain) => {
+    const fc = forecast(utc('2026-12-27T18:00'), 48, () => 7, rain), m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] }, now: { t2: 7, tcc: 100, vis: 8, radar } }), now);
+    return [nextHoursText(m), ...writtenForecast(m, U).map((x) => x.text.split('. ')[0])];
+  };
+  assert.deepEqual(says(6, () => 0.2), ['Heavy rain now, then drizzle for the next 12 hours.', 'Heavy rain at first, then drizzle at times', 'Drizzle at times throughout, around 2.4 mm in all']);
+  assert.deepEqual(says(0.2, (x) => (x === utc('2026-12-28T05:00') || x === utc('2026-12-28T14:00') ? 2.5 : 0.5)), ['Light rain for the next 12 hours, heaviest around 04:00 overnight.',
+    'Light rain at times throughout, heaviest around 04:00, around 6.0 mm in all', 'Light rain at times throughout, heaviest around 13:00, around 8.0 mm in all']);
+  assert.deepEqual(says(0.2, (x) => (x > utc('2026-12-28T03:00') ? 0 : x === utc('2026-12-28T01:00') ? 2.5 : 0.2)), ['Drizzle, heaviest around midnight, clearing by 03:00 overnight.',
+    'Drizzle, heaviest around midnight, clearing by 03:00, then cloudy, around 3.3 mm in all', 'Cloudy and dry']);
 });
 
 test('the quarters of an hour share both its numbers: what the maps have for their weather, what the total adds for their amounts', () => {

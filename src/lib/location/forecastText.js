@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { amountOf, snowIn, condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom } from '../ukvLocation.js';
+import { amountOf, snowIn, spellOf, condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom } from '../ukvLocation.js';
 import { daqiWord } from './outside.js';
 import { roadIce, fogSpells } from './situations.js';
 
@@ -45,12 +45,15 @@ function wetWords(hs, isDay) {
   const start = spell[0];
   const what = condLabel(start.cond, isDay);
   const again = k >= 0 && wet.slice(k).some(Boolean);
+  const heaviest = (h) => (h && h !== start ? `, heaviest around ${clock(from(h))}` : ''), harder = bandOf(rateOf(peak)) > bandOf(rateOf(start)) ? peak : null;
   let s;
-  if (i0 === 0 && k < 0) s = `${what} at times throughout`;
-  else if (i0 === 0) s = `${what}, clearing by ${clock(from(hs[k]))}`;
+  if (i0 === 0 && k < 0) {
+    /* wet all through: named by what falls in most of it ("Drizzle at times throughout" stood over 5.7 mm, for that is how it began) */
+    const whole = spellOf(spell), usual = condLabel(whole.usual.cond, isDay);
+    s = whole.peak === start ? `${what} at first, then ${low(usual)} at times` : `${usual} at times throughout${heaviest(whole.peak)}`;
+  } else if (i0 === 0) s = `${what}${heaviest(harder)}, clearing by ${clock(from(hs[k]))}`;
   else {
-    s = `${what} from about ${clock(from(start))}`;
-    if (peak !== start && bandOf(rateOf(peak)) > bandOf(rateOf(start))) s += `, heaviest around ${clock(from(peak))}`;
+    s = `${what} from about ${clock(from(start))}${heaviest(harder)}`;
     if (k >= 0) s += `, clearing by ${clock(from(hs[k]))}`;
   }
   /* wet from the start: the sky to say is the one after it clears, before "with more later" */

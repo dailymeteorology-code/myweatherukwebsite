@@ -197,6 +197,7 @@ export function condLabel(key, day, windy = false) {
     : key === 'hot' && !day ? 'Warm night' : LABEL[key] || 'Cloudy';
   return windy && !['windy', 'blizzard', 'sunrise', 'sunset'].includes(key) ? `${base} and windy` : base;
 }
+const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 /** /api/location/now's answer for a place, as classify and windyOf take an hour: the towns' tiles show the sky the place's own page shows. */
 export const skyNow = (n) => ({ tcc: n.tcc, precipRate: n.radar ?? 0, snowRate: (n.snow ?? 0) * (n.radar ?? 0), span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2, vis: n.vis ?? null, fog: n.fog ?? null, measured: !n.forecast });
 export function classify(h) {
@@ -204,22 +205,22 @@ export function classify(h) {
   /* a trace of rain in an hour that hardly any of the forecasts have rain in is not that hour's weather ("Drizzle, clearing by
      07:00" stood over a 17 % chance, 26 Dec 2026); what the radar sees is */
   const wet = (rate >= 0.1 || (h.precipRate ?? 0) >= 0.2) && (h.measured || rate >= 0.3 || (h.pRain ?? 100) >= 25);
-  const showery = (h.tcc ?? 100) < 85 || (h.cape ?? 0) >= 150;
+  const showery = (h.tcc ?? 100) < 85 || (h.cape ?? 0) >= 150, hard = rateOf(h);                  // (how hard: by the mm that stand beside it)
   const snowShare = (h.precip ?? 0) > 0 && h.snow != null ? h.snow / h.precip : (h.precipRate ? (h.snowRate ?? 0) / h.precipRate : 0);
   if (wet && ((h.pThunder ?? 0) >= 30 || (h.lightning ?? 0) >= 0.01 || (h.lightning == null && (h.cape ?? 0) >= 600 && rate >= 1))) return showery && (h.tcc ?? 100) < 85 ? 'thunderShowers' : 'thunder';
   if (wet) {
     if ((h.hailRate ?? 0) >= 0.05) return 'hail';
     if (snowShare >= 0.7) {
-      if (rate >= 0.7 && windyOf(h)) return 'blizzard';
-      return rate >= 2 ? 'heavySnow' : showery && rate < 1 ? 'snowShowers' : 'snow';
+      if (hard >= 0.7 && windyOf(h)) return 'blizzard';
+      return hard >= 2 ? 'heavySnow' : showery && hard < 1 ? 'snowShowers' : 'snow';
     }
     if (snowShare >= 0.5) return 'sleet';                   // mostly wet snow
     if (snowShare >= 0.3) return 'mix';                     // rain and snow together, mostly rain
     if (h.t2 != null && h.t2 <= 0) return 'freezingRain';
-    if (rate >= 16) return 'torrentialRain';
-    if (rate >= 4) return showery ? 'heavyShowers' : 'heavyRain';
-    if (rate >= 1) return showery ? 'showers' : 'rain';
-    if (rate >= 0.25) return showery ? 'showers' : 'lightRain';
+    if (hard >= 16) return 'torrentialRain';
+    if (hard >= 4) return showery ? 'heavyShowers' : 'heavyRain';
+    if (hard >= 1) return showery ? 'showers' : 'rain';
+    if (hard >= 0.25) return showery ? 'showers' : 'lightRain';
     return showery ? 'showers' : 'drizzle';
   }
   if (h.vis != null ? h.vis < 1 || (h.fog ?? 0) >= 60 : (h.fog ?? 0) >= 60) return 'fog';     // abroad past two days the fog's own share alone
@@ -390,15 +391,23 @@ export function kindOf(share, t2, hail = 0, rate = 0) {
 export const snowShareOf = (h) => ((h.precip ?? 0) > 0 && h.snow != null ? Math.min(1, h.snow / h.precip)
   : h.precipRate ? Math.min(1, (h.snowRate ?? 0) / h.precipRate) : (h.amount ?? 0) > 0 ? Math.min(1, (h.amountSnow ?? 0) / h.amount) : 0);
 /* HOW MUCH FALLS (28 Dec 2026). An hour has two numbers. `precip` is the rain MWUK's maps have over it: it says whether the hour is a wet
-   one, how hard it falls and which symbol it gets. `amount` is what the map of the running total adds over it, and that is the number to
-   give and to add up. The maps are as sharp as rain is, so where the nine models agree on some rain in the day but not on when, every
+   one, and of what. `amount` is what the map of the running total adds over it, and that is the number to give, to add up and to call
+   light or heavy. The maps are as sharp as rain is, so where the nine models agree on some rain in the day but not on when, every
    hour of them is dry, and "Showers, 93 %" stood over a day without an amount while the total had 3 mm (Inverness, 27 Dec 2026). So an
    hour at 40 % keeps the sky for its symbol and has its 0.2 mm. */
 /** The mm that fall in an hour (or a longer step): what the running total adds, else what the maps have; `snowIn`: as snow (its water). */
 export const amountOf = (h) => h.amount ?? h.precip ?? null;
 export const snowIn = (h) => (h.amount != null ? h.amountSnow ?? 0 : h.snow ?? null);
-/** mm/h over an hour (its amount over the hours it covers), or the rate at it. */
-export const rateOf = (h) => (h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0);
+/** How hard it falls, mm/h: over an hour that the maps have rain in by its amount, so that the word goes with the mm beside it ("Drizzle"
+    stood by 0.4 mm). Of 100 wet steps on 59 days of 2026 the radar had the word of the amount in 47 and that of the maps in 43, and one two
+    steps harder or lighter in 5 against 10. Else the rate at that time. */
+export const rateOf = (h) => (h.span > 0 && h.precip != null ? (h.precip > 0 ? h.amount ?? h.precip : 0) / h.span : h.precipRate ?? 0);
+/** A wet spell by its hours: `usual`, what falls in most of it (the hour in the middle, by how hard it falls), and `peak`, its hardest
+    hour (the first of them) where that is a step harder, else null. */
+export function spellOf(hs) {
+  const wet = hs.filter((h) => isWet(h.cond)).sort((a, b) => rateOf(a) - rateOf(b) || b.t - a.t), usual = wet[wet.length >> 1], peak = wet.at(-1);
+  return { usual, peak: peak && bandOf(rateOf(peak)) > bandOf(rateOf(usual)) ? peak : null };
+}
 
 /* AN HOUR AS IT IS NAMED (24 Dec 2026). The models give the rain that fell in the hour UP TO a time. Shown under that time it
    sat an hour late: the hourly strip's "14" had what falls from 13:00 to 14:00, while the rain card beside it (its columns named
@@ -780,7 +789,6 @@ export function minutelyText(mm, nowLabel) {
   const { mins } = mm;
   const noun = NOUN[mm.kind] || 'rain';
   const word = (b) => ['', `Light ${noun}`, noun.charAt(0).toUpperCase() + noun.slice(1), `Heavy ${noun}`][b];
-  const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
   const inMin = (i) => `in about ${Math.max(1, Math.round(i))} min`;
   /* a change only counts once it lasts three minutes */
   const lasting = (i, test) => i + 3 <= mins.length && mins.slice(i, i + 3).every(test);
@@ -1160,7 +1168,6 @@ export function nextHoursText(m, U) {
   const hs = m.full.filter((h) => h.t > nowMs && h.t <= end);
   if (!hs.length) return '';
   const wet = hs.map((h) => isWet(h.cond));
-  const rate = (h) => (h.span > 0 ? (h.precip ?? 0) / h.span : h.precipRate ?? 0);
   /* an hour's rain begins where the hour does (as on the rain card); the hour we are in is the radar's to speak for */
   const nextHour0 = nextHourFrom(nowMs);
   const from = (h) => Math.max(nextHour0, beginsAt(h));
@@ -1171,17 +1178,22 @@ export function nextHoursText(m, U) {
   let first;
   const how = howDry(chanceOver(hs.map((h) => ({ p: h.pRain, span: h.span }))), Math.max(...hs.map((h) => h.t2 ?? -99)));
   if (isWet(m.now.cond)) {
-    const k = dryFrom(0), now = condLabel(m.now.cond, m.now.isDay);
-    first = k >= 0 ? `${now}, ${sayTimes(until(k))}.` : `${now} for the next ${SUMMARY_H} hours.`;
+    const k = dryFrom(0), now = condLabel(m.now.cond, m.now.isDay), band = bandOf(rateOf(m.now));
+    const spell = hs.slice(0, k < 0 ? hs.length : k), { usual, peak } = spellOf(spell), top = peak || usual;
+    if (k >= 0) first = `${now}, ${sayTimes([...(top && bandOf(rateOf(top)) > band ? [['heaviest around', from(top)]] : []), ...until(k)])}.`;
+    /* wet to the end of it: what falls in most of those hours, not what falls now ("Heavy rain for the next 12 hours" was one shower and
+       3 mm in all of them, Fort William, 27 Dec 2026) */
+    else if (band > bandOf(rateOf(top))) first = `${now} now, then ${lower(condLabel(usual.cond, usual.isDay))} for the next ${SUMMARY_H} hours.`;
+    else first = `${condLabel(usual.cond, usual.isDay)} for the next ${SUMMARY_H} hours${peak ? `, ${sayTimes([['heaviest around', from(peak)]])}` : ''}.`;
   } else {
     const i0 = wet.findIndex((w, i) => w && hs[i].t > nextHour0);
     if (i0 >= 0) {
       const k = dryFrom(i0);
       const spell = hs.slice(i0, k < 0 ? hs.length : k);
-      const peak = spell.reduce((a, b) => (rate(b) > rate(a) ? b : a));
+      const peak = spell.reduce((a, b) => (rateOf(b) > rateOf(a) ? b : a));
       const start = spell[0];
       const bits = [[`${condLabel(start.cond, start.isDay)} from about`, from(start)]];
-      if (peak !== start && bandOf(rate(peak)) > bandOf(rate(start))) bits.push(['heaviest around', from(peak)]);
+      if (peak !== start && bandOf(rateOf(peak)) > bandOf(rateOf(start))) bits.push(['heaviest around', from(peak)]);
       if (k >= 0) bits.push(...until(k));
       first = `${sayTimes(bits)}.`;
     } else {
