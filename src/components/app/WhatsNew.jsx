@@ -6,33 +6,36 @@
    what changed (a coloured symbol, a bold line, a sentence), and one Continue button. It opens once a visit (a
    browser session), on the first three visits after the update reaches the reader, whichever page they arrive on;
    Continue, the cross or Escape puts it away for that visit. The counts are kept per update (KEY), so the next
-   update's list shows three times again. Shown for UPDATE's whole series (1.12.###): the small fixes after it
-   carry the same news. */
+   update's list shows three times again. Shown from UPDATE on, whatever comes after it (until 27 Dec 2026 only in its
+   own series, 1.13.###: with several updates a day nobody saw a card for long), until the next card is written. */
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './whats-new.css';
-import { X, Globe, Clock, Map as MapIcon, Snowflake, CloudRain, Thermometer, History } from 'lucide-react';
+import { X, Globe, CloudRain, Umbrella, CloudFog, Map as MapIcon, MoonStar, CalendarDays, Timer } from 'lucide-react';
 
-const UPDATE = '1.13';
+const UPDATE = '1.38';
 const KEY = `mwuk-whatsnew-${UPDATE}`;
 const TIMES = 3;
 
-/* 1.13 (25 Dec 2026): all that came out since 1.12's card of 22 Dec. The Graphic Studio's tools are the admins', so they are not
-   listed. */
+/* 1.38 (27 Dec 2026): all that came out since 1.13's card of 25 Dec. */
 const ITEMS = [
-  [Globe, '#ffd60a', 'Storms from the Atlantic to North Africa', 'TCM NOVA now covers all of Europe, the Atlantic and North Africa. It learned from 434 days of real lightning, and the lightning page shows North Africa too.'],
-  [Clock, '#0a84ff', 'Hour by hour', 'The thunderstorm forecast is made again every hour. See each hour ahead, and every half hour of the next twelve.'],
-  [MapIcon, '#ff9f0a', 'Outlooks for the UK and Europe', 'Thunderstorm and snow outlooks are now made whenever there is a risk: for the UK, and for the part of Europe where the weather is.'],
-  [Snowflake, '#64d2ff', 'A new snow model', 'MWUK FROST is rebuilt and now covers all of Europe, ten days ahead, with truer amounts when it is close to freezing. Its page shows what snow needs, one map at a time.'],
-  [CloudRain, '#5e5ce6', 'Rain where it really falls', 'MWUK and MWUK SHORT no longer show light rain almost everywhere, and both now cover all of Europe on Model Data. The radar’s look ahead uses MWUK SHORT.'],
-  [Thermometer, '#ff375f', 'Truer days on Location Weather', 'The high and low of each day now run from midnight to midnight, and rain shows in the hour it falls.'],
-  [History, '#30d158', 'Look back at earlier runs', 'Open an earlier run of the storm and snow models and see how the forecast changed. The storm risk levels now mean the same on every map.'],
+  [Globe, '#0a84ff', 'Ten days, anywhere in the world', 'Search any town on Location Weather for ten days of weather in its own local time. In the UK and Ireland it now comes from MWUK, our own model.'],
+  [CloudRain, '#5e5ce6', 'A forecast that begins from the radar', 'MWUK and MWUK SHORT take the newest radar picture and carry the rain on from there. MWUK now runs every three hours, with a map for each hour of the first two days.'],
+  [Umbrella, '#64d2ff', 'A chance of rain that means what it says', 'It comes from nine models and the radar. When it says 30%, it rains three times in ten, and it is the same number on every page.'],
+  [CloudFog, '#a1a7b3', 'Fog and mist', 'MWUK finds far more of the fog than before, and has a new map of the chance of fog. A place’s page says when fog is likely.'],
+  [MapIcon, '#ff9f0a', 'All storm areas on one map', 'Press All on TCM NOVA to see every outlook area together, with the lightning. The storm risk now reaches across the central Atlantic.'],
+  [MoonStar, '#ffd60a', 'A storm model that learns every night', 'Each night TCM NOVA checks its maps against the real lightning and corrects itself. The nightly calibration says in plain words what it changed.'],
+  [CalendarDays, '#ff375f', 'Long range, made anew', 'Outlooks for the weeks, the month and the three months ahead, with El Niño, the polar vortex and the sea temperatures. Each one says how good it has been.'],
+  [Timer, '#30d158', 'When the next run comes', 'Run status counts down to each model’s next run and shows how long it takes. When the radar or another feed is down, the maps say so.'],
 ];
+
+/* The update itself and every later one: its news stands until the next card takes its place. */
+const number = (v) => { const [a, b] = String(v).split('.').map(Number); return a * 1000 + b; };
 
 function shouldShow() {
   try {
     if (new URLSearchParams(window.location.search).has('whatsnew')) return true;     // a link that opens it again
-    if (!String(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '').startsWith(`${UPDATE}.`)) return false;
+    if (!(number(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '') >= number(UPDATE))) return false;
     if (sessionStorage.getItem(KEY)) return false;
     const n = Number(localStorage.getItem(KEY) || 0);
     return n < TIMES;

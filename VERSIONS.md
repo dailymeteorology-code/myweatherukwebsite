@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.37.000 | 2026-12-27 | Update | — | The radar's look ahead begins from the newest radar picture | The Christmas list (Dec) |
+| 1.38.000 | 2026-12-27 | Update | — | What's New since Christmas, shown until the next card | The Christmas list (Dec) |
+| 1.37.000 | 2026-12-27 | Update | dfa977e | The radar's look ahead begins from the newest radar picture | The Christmas list (Dec) |
 | 1.36.002 | 2026-12-27 | Patch | f4da435 | Fog is told alike on every line of a place's page | The Christmas list (Dec) |
 | 1.36.001 | 2026-12-27 | Patch | 1ffd171 | The nightly calibration's headline says why the chances move | The Christmas list (Dec) |
 | 1.36.000 | 2026-12-27 | Update | bf793bd | Fog and mist that match what is seen, and a map of the chance of fog | The Christmas list (Dec) |
