@@ -81,13 +81,12 @@ function useForecasts(places) {
   const key = places.map((p) => `${p.lat},${p.lon}`).join('|');
   useEffect(() => {
     const ac = new AbortController();
-    const of = (r) => ({ ...shape(r), zone: r.location.zone || null });
     for (const p of places) {
       const k = `${p.lat},${p.lon}`;
       const c = cachedLocation({ lat: p.lat, lon: p.lon, name: p.name });
-      if (c?.location) { try { const m = of(c); setModels((s) => ({ ...s, [k]: m })); } catch { /* fetch below */ } }
+      if (c?.location) { try { const m = shape(c); setModels((s) => ({ ...s, [k]: m })); } catch { /* fetch below */ } }
       fetchLocation({ lat: p.lat, lon: p.lon, name: p.name }, ac.signal)
-        .then((r) => { if (r?.location) { const m = of(r); setModels((s) => ({ ...s, [k]: m })); } })
+        .then((r) => { if (r?.location) { const m = shape(r); setModels((s) => ({ ...s, [k]: m })); } else if (r?.code) setModels((s) => ({ ...s, [k]: false })); })      // (false: no forecast there, the open sea)
         .catch(() => {});
     }
     return () => ac.abort();
@@ -112,7 +111,7 @@ export function CompareSheet({ data, current, onClose }) {
   const chosen = pool.filter((p) => picked.includes(`${p.lat},${p.lon}`));
   const models = useForecasts(chosen);
   const ms = chosen.map((p) => models[`${p.lat},${p.lon}`] || null);
-  const days = compareDays(ms), oneClock = new Set(ms.filter(Boolean).map((m) => m.zone)).size < 2;
+  const days = compareDays(ms), oneClock = new Set(ms.filter(Boolean).map((m) => m.location.zone || null)).size < 2;
   const deg = (c) => (c == null ? '—' : `${Math.round(U.temp(c))}°`);
   /* the next 48 hours' temperatures, one line a place */
   const t0 = Date.now(), t1 = t0 + 48 * 36e5;
@@ -238,7 +237,7 @@ export function CommuteCard({ data, onChange }) {
       <div className="lw-title"><Route />Your commute<span className="lw-title-aside">{home.name} – {work.name}</span></div>
       {legs.map((l) => {
         const [a, b] = l.leg === 'Out' ? [pts[0], pts[pts.length - 1]] : [pts[pts.length - 1], pts[0]];
-        const order = l.leg === 'Out' ? pts : [...pts].reverse();
+        const order = (l.leg === 'Out' ? pts : [...pts].reverse()).filter((p) => models[`${p.lat},${p.lon}`] !== false);
         return (
           <div key={`${l.leg}${l.t}`} className="lw-sit-row">
             <p className="lw-sit-head">{l.leg} {l.when}: {a.name} to {b.name}</p>
