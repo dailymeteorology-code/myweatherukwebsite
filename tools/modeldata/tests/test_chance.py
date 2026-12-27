@@ -50,7 +50,7 @@ def radar(monkeypatch, image, fell=None, last=LAST):
     """The radar's newest image, that stays where it is, and what its scans say fell in the hours gone by."""
     r = np.where(SEES, np.round(100 * image), -1).astype(np.int16)
     k = {last: r}, last, (np.zeros((2, 2, NY // 8 + 1, NX // 8 + 1), np.float32), 8), {h: np.where(SEES, mm, np.nan).astype(np.float32) for h, mm in (fell or {}).items()}
-    monkeypatch.setattr(A, 'kept', lambda run: k)
+    monkeypatch.setattr(A, 'kept', lambda *a: k)
 
 
 def even(x):
@@ -110,8 +110,11 @@ def test_the_votes_are_counted_once():
     assert len(asked) == 4                                               # (another hour, another way of making them, another run)
     (A.KEPT / '20261226T0900Z.uk.votes1002' / '5.gz').write_bytes(b'half a file')
     assert np.array_equal(X.votes(T0, 'uk', 1002, 5, got), a) and len(asked) == 5
-    A.prune({A.tag(T0 + timedelta(hours=k)) for k in (0, 3, 6)})         # the newest two runs' only
-    assert [p.name for p in A.KEPT.glob('*')] == ['20261226T1200Z.uk.votes1002']
+    A.prune({A.tag(T0 + timedelta(hours=k)) for k in (0, 3, 6)})
+    assert len(list(A.KEPT.glob('*'))) == 3                              # of the newest two runs that have any
+    X.votes(T0 + timedelta(hours=6), 'uk', 1002, 5, got)
+    A.prune({A.tag(T0 + timedelta(hours=k)) for k in (0, 3, 6)})
+    assert sorted(p.name for p in A.KEPT.glob('*')) == ['20261226T1200Z.uk.votes1002', '20261226T1500Z.uk.votes1002']
 
 
 # ── the radar ───────────────────────────────────────────────────────────

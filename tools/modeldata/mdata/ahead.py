@@ -1,4 +1,4 @@
-"""The weather radar carried on into the first hours of MWUK's rain (26 Dec 2026).
+"""The weather radar carried on into the first hours of MWUK's rain (26 Dec 2026), and of MWUK SHORT's (27 Dec 2026).
 
 By the time a run of MWUK can be looked at, its newest members are four hours old, and they never had a band or a shower
 quite where it was. The radar knows. So as a run is listed (consensus.catalog_entry) the radar's newest image is set aside
@@ -56,10 +56,25 @@ as one ground and apart (the members alone: .338 .273 .214 .068):
     of its cells with 0.5 mm/h, those that have so much within 20 km
                                         .17                      .46         (.22)
 
+MWUK SHORT (mdata/mix.py: the UKV and ICON-EU) has a run every hour, listed 3 to 4 hours after its time, and the Radar page goes on with
+it where the radar's scans end. Every one begins from the newest image as the catalogue lists it (`begin`), in the same way and with
+the same numbers: those fitted to it alone (7, 0.5, 8, on 37 starts of 10 February to 22 December 2026) are no better on 71 others.
+On these, 22 of them in the winter, its newest run of then so many hours after the image, without it and with it:
+
+                       0.1 mm/h      0.5 mm/h       1 mm/h        4 mm/h      mean error
+    1 h               .332  .453    .252  .372    .194  .303    .063  .143     -21 %
+    2 h               .325  .366    .246  .290    .191  .227    .077  .099     -10 %
+    3 h               .317  .333    .240  .258    .179  .195    .064  .075      -7 %
+    4 h               .313  .318    .239  .245    .176  .181    .036  .041      -3 %
+    5 h               .313  .312    .241  .242    .179  .180    .036  .036      -1 %
+
+It covers 0.97 to 1.02 times the radar's ground with 0.5 mm/h without it, 0.94 to 0.99 with it; where there are only showers 2.3 to
+2.5 times, and 1.6 to 1.8 for the first three hours with it.
+
 The same images are used for every layer made from the rain, on the UK's map and on Europe's, whenever it is made: its kind
-(consensus._ptype), and the running total. That grows in the hours gone by as the radar's scans say, then to the last hour made
+(consensus._ptype; MWUK SHORT's from its frames of the rain and the snow, mix._lone, job.derived_at), and the running total. That grows in the hours gone by as the radar's scans say, then to the last hour made
 with it by what falls between two of these maps (mdata/carry.py, as a place's hours do), and by the members' own from there on,
-so that all its later hours carry what the radar changed (`fell`, consensus._total). With no image in the last LATE_H hours, or
+so that all its later hours carry what the radar changed (`fell`, consensus._total, mix._radar_in). With no image in the last LATE_H hours, or
 no two of them half an hour apart, the rain is the members' alone. The radar's say goes by its image's age, so one that came
 late counts for less, and none is ever carried further than was measured (REACH_H). The chance of rain has its own way of
 taking it in (mdata/chance.py: `seen`). `rain_agree` and the snow totals are the members' own.
@@ -68,8 +83,10 @@ An image goes a long way for an hour or two and hardly further. So the hours abo
 
     python -m mdata.ahead
 
-looks at the newest run of MWUK, and at the one before it until the newest is on show, and does nothing (a second or two)
-unless the radar has an image NEWER hours newer than the one their frames have. The frames are replaced whole, one at a time;
+looks at the newest run of MWUK, at the newest of MWUK SHORT's and the newest of those that go further than half a day (`_shown`), and
+at the one before each until that is on show, and does nothing (a second or two) unless the radar has an image NEWER hours newer than
+the one their frames have, or any newer one for MWUK SHORT's newest, which the Radar page goes on with. Once it has been at work for
+TURN_S it leaves the runs after that to the next time, ten minutes later (the catalogue waits for it). The frames are replaced whole, one at a time;
 the last thing written is DATA/radar_start.json (STAMP), which says what every run's frames were made with: {model: {run's
 folder: {'at': the image's time, 'to': the last hour made with it, 'vars': the layers that have it in them}}}. The totals change
 at every later hour of a run, some hundred frames on each map: they are put together from the members' own, kept beside as
@@ -90,6 +107,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 import numpy as np
 
@@ -101,7 +119,6 @@ KEPT = DATA / 'ahead'                      # <run>.npz: the radar's images set a
 #                                            <run>.<grid>.<how they were made>/: `own_total`; <run>.<grid>.votes<...>/: mdata/chance.py
 RADAR = DATA / 'live' / 'radar'            # its images, 1 km, every quarter of an hour (mdata/live.py)
 STAMP = DATA / 'radar_start.json'
-OF = 'consensus', 'consensus_eu'
 SAY, FADE, KM_H = 7.0, 0.7, 8.0            # its say (all the members': 1) at no age, how fast that goes (an hour), the smoothing (km an hour)
 REACH_H = 5.25                             # hours: the furthest an image is carried
 SHOWER_H = 2.0                             # the smoothing where there are showers and no band (km an hour)
@@ -111,17 +128,35 @@ EDGE_KM = 120.0, 80.0
 LATE_H = 3                                 # an image older than this is not looked for
 QUARTERS = 6                               # the images its motion is found from
 ALONE = 5.0, 2.0                           # mm/h, times: no cell has more than so much and so many times what the third greatest of it and its eight neighbours has
-NEWER = 0.45                               # hours: by how much an image must be newer for the hours about now to be made again
+NEWER, SOON = 0.45, 0.2                    # hours: by how much an image must be newer for the hours about now to be made again; for the run that the Radar page goes on with (every image)
+TURN_S = 60.0                              # seconds by the clock that a call of `again` begins another run within
 LEAVE = 0.5, 0.005                         # the totals stay when it would change them by so many mm on less than this part of the ground it sees
 RATE = 'precip_rate', 'rain_chance', 'ptype', 'ice_risk'           # the layers made from the rate, each after those it is made from,
 TOTAL = 'precip_total', 'precip_3h', 'precip_6h', 'precip_12h', 'precip_24h', 'precip_48h', 'precip_72h'      # and from the total
 SHOWN = 'precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype'      # a run is on show once these are whole (server/modelData.js pickShown)
+
+
+class Model(NamedTuple):
+    """One that begins from the radar: its maps of the UK and of Europe, and the layers made from its rate (each after those it is made from)."""
+    uk: str
+    eu: str
+    rate: tuple
+
+
+MWUK = Model('consensus', 'consensus_eu', RATE)
+SHORT = Model('mix', 'mix_eu', ('precip_rate', 'snow_rate', 'rain_rate', 'ptype', 'wx', 'ice_risk'))
+OF = MWUK.uk, MWUK.eu
 _LOCK = threading.Lock()
 _HELD = {}                                 # a file's name -> (its time, what was read from it)
 
 
 def tag(run):
     return f'{run:%Y%m%dT%H%MZ}'
+
+
+def _name(run, of=MWUK):
+    """A run's files here: MWUK's by its time alone, MWUK SHORT's (it has runs of the same times, listed at others) with its name."""
+    return tag(run) if of is MWUK else f'{tag(run)}.{of.uk}'
 
 
 def _hours(a, b):
@@ -249,7 +284,7 @@ def _load(name, read):
             _HELD.pop(name, None)
             with np.load(p) as z:
                 got = read(z)
-            while len(_HELD) > 3:
+            while len(_HELD) > 5:
                 _HELD.pop(next(iter(_HELD)))
             _HELD[name] = when, got
         return _HELD[name][1]
@@ -258,29 +293,45 @@ def _load(name, read):
 _when = lambda s: datetime.fromtimestamp(float(s), timezone.utc)         # noqa: E731
 
 
-def _set(run, got):
-    of, last, (V, every), fallen = got
-    _save(tag(run), at=np.array([q.timestamp() for q in of]), r=np.stack(list(of.values())), last=last.timestamp(), V=V, every=every,
+def _set(run, got, of=MWUK):
+    images, last, (V, every), fallen = got
+    _save(_name(run, of), at=np.array([q.timestamp() for q in images]), r=np.stack(list(images.values())), last=last.timestamp(), V=V, every=every,
           h=np.array(list(fallen), int), mm=np.stack(list(fallen.values())) if fallen else np.zeros(0, np.float16))
     return last
 
 
-def keep(run, now=None):
+def keep(run, now=None, of=MWUK):
     """Set aside for a run what the radar has at `now` (`look`). The time of its newest image, or None."""
-    got = look(run, now or datetime.now(timezone.utc), kept(run))
-    return got and _set(run, got)
+    got = look(run, now or datetime.now(timezone.utc), kept(run, of))
+    return got and _set(run, got, of)
 
 
-def kept(run):
+def kept(run, of=MWUK):
     """What `look` found for a run (its images in mm/h x 100, -1 where the radar does not see), or None."""
-    return _load(tag(run), lambda z: (dict(zip(map(_when, z['at']), z['r'])), _when(z['last']), (z['V'], int(z['every'])), dict(zip(map(int, z['h']), z['mm']))))
+    return _load(_name(run, of), lambda z: (dict(zip(map(_when, z['at']), z['r'])), _when(z['last']), (z['V'], int(z['every'])), dict(zip(map(int, z['h']), z['mm']))))
 
 
-def prune(tags):
-    """Only these runs' are kept, and the members' own totals of the newest two of them (some 270 MB each)."""
-    for p in KEPT.glob('*') if KEPT.exists() else []:
+def begin(runs, now=None):
+    """MWUK SHORT's runs as the catalogue lists them, the newest first: those that have come since the last time (nothing is made of
+    them yet) begin with the radar's newest image, from then on. (MWUK's: consensus.catalog_entry.)"""
+    from .job import run_dir
+    now = now or datetime.now(timezone.utc)
+    for r in runs[:3]:
+        run = datetime.fromisoformat(r['run'])
+        if _hours(now, run) <= 9 and story(run, SHORT.uk) is None and not (run_dir(SHORT.uk, run, 'precip_rate') / 'status.json').exists():
+            at = keep(run, now, SHORT)
+            if at:
+                tell(run, at, SHORT)
+    prune({tag(datetime.fromisoformat(r['run'])) for r in runs}, SHORT)
+
+
+def prune(tags, of=MWUK):
+    """Of a model's only these runs' are kept, and the members' own totals (some 270 MB a run) of the newest two that have any."""
+    mine = [p for p in KEPT.glob('*') if (SHORT if p.name.split('.')[1:2] == [SHORT.uk] else MWUK) is of] if KEPT.exists() else []
+    big = sorted({p.name.split('.')[0] for p in mine if p.is_dir()} & set(tags))[-2:]
+    for p in mine:
         name = p.name.split('.')[0]
-        if p.is_dir() and name not in sorted(tags)[-2:]:
+        if p.is_dir() and name not in big:
             shutil.rmtree(p, ignore_errors=True)
         elif p.is_file() and name not in tags:
             p.unlink(missing_ok=True)
@@ -305,31 +356,31 @@ def _ease(x):
     return x * x * (3 - 2 * x)
 
 
-def tells(run, h):
-    """The image that MWUK's rain at T+h has the radar's part from: that of its own time, or else the newest where it reaches
+def tells(run, h, of=MWUK):
+    """The image that a run's rain at T+h has the radar's part from: that of its own time, or else the newest where it reaches
     there; None: neither."""
-    k = kept(run) if 0 <= h <= 48 else None
+    k = kept(run, of) if 0 <= h <= 48 else None
     if k is None:
         return None
     vt = run + timedelta(hours=h)
     return vt if vt in k[0] else k[1] if abs(_hours(vt, k[1])) <= REACH_H else None
 
 
-def seen(run, h):
+def seen(run, h, of=MWUK):
     """(The radar's rain at T+h: that image, carried there; the image's age then, in hours), or None: it tells of nothing."""
-    q = tells(run, h)
+    q = tells(run, h, of)
     if q is None:
         return None
-    of, _, moves, _ = kept(run)
+    images, _, moves, _ = kept(run, of)
     age = _hours(run + timedelta(hours=h), q)
-    a = _mm(of[q])
+    a = _mm(images[q])
     return carried(a, moves, age) if age else a, abs(age)
 
 
-def _part(run, h):
+def _part(run, h, of=MWUK):
     """The radar's part in T+h: (its rain there, that image's age, its say, its say by place, how far the map is both together by
     place), or None: it has none."""
-    got = seen(run, h)
+    got = seen(run, h, of)
     if got is None:
         return None
     from scipy import ndimage
@@ -346,9 +397,9 @@ def _band(fields, km):
     return _ease((about - BAND[0]) / (BAND[1] - BAND[0])).astype(np.float32)
 
 
-def joined(run, h, own, place):
-    """MWUK's rain at T+h with the radar's: `own` the members' alone, `place` where they put it (rain.where)."""
-    got = _part(run, h)
+def joined(run, h, own, place, of=MWUK):
+    """A model's rain at T+h with the radar's: `own` the members' alone, `place` where they put it (rain.where)."""
+    got = _part(run, h, of)
     if got is None or own.shape != got[0].shape:
         return own
     a, age, say, p, w = got
@@ -365,14 +416,14 @@ def joined(run, h, own, place):
     return np.where(seen, w * np.nan_to_num(both) + (1 - w) * np.nan_to_num(own), own).astype(np.float32)
 
 
-def _falls(run, rate):
-    """[(hour, how far the map is both together there, mm)] for the hours up to the last one made with the radar: what its scans
-    say fell, in those gone by, and what falls between two maps of MWUK's rain (carry.amount) in the others. `rate`: hour -> such
-    a map, on the UK's grid."""
+def _falls(run, rate, of=MWUK, last=48):
+    """[(hour, how far the map is both together there, mm)] for the hours up to the last one made with the radar (`last`: the run's own
+    last, where it may end before): what its scans say fell, in those gone by, and what falls between two maps of the model's rain
+    (carry.amount) in the others. `rate`: hour -> such a map, on the UK's grid."""
     from .carry import amount
-    out, before, fallen = [], None, kept(run)[3]
-    for h in range(49):
-        got = _part(run, h)
+    out, before, fallen = [], None, kept(run, of)[3]
+    for h in range(min(last, 48) + 1):
+        got = _part(run, h, of)
         now = got and (None if (not h or h in fallen) and h + 1 in fallen else rate(h), got[4])
         if now and before:
             mm = fallen[h] if h in fallen else amount(before[0], now[0])
@@ -382,27 +433,27 @@ def _falls(run, rate):
     return out
 
 
-def _set_fell(run, at, parts, new=True):
-    _save(tag(run) + '.fell', new, at=at.timestamp(), h=np.array([h for h, *_ in parts]), s=np.stack([s for _, s, _ in parts]), mm=np.stack([mm for *_, mm in parts]))
+def _set_fell(run, at, parts, new=True, of=MWUK):
+    _save(_name(run, of) + '.fell', new, at=at.timestamp(), h=np.array([h for h, *_ in parts]), s=np.stack([s for _, s, _ in parts]), mm=np.stack([mm for *_, mm in parts]))
 
 
-def fell(run, rate=None):
+def fell(run, rate=None, of=MWUK, last=48):
     """(the time of the image, `_falls`) for a run's running total, or None: the radar has no part in it. Worked out by the first
     that needs it and kept beside the images, so that every step and both maps have the same; made anew by `again` only."""
-    name = tag(run) + '.fell'
+    name = _name(run, of) + '.fell'
     read = lambda z: (_when(z['at']), list(zip(map(int, z['h']), z['s'], z['mm'])))         # noqa: E731
     got = _load(name, read)
-    if got is None and rate is not None and kept(run) is not None:
-        at, parts = kept(run)[1], _falls(run, rate)
+    if got is None and rate is not None and kept(run, of) is not None:
+        at, parts = kept(run, of)[1], _falls(run, rate, of, last)
         if parts:
-            _set_fell(run, at, parts, new=False)
+            _set_fell(run, at, parts, new=False, of=of)
             got = _load(name, read)
     return got
 
 
-def aside(run, what, h, kind, shape, make):
+def aside(run, what, h, kind, shape, make, of=MWUK):
     """The whole numbers (`kind`, `shape`) that `make` gives for T+h of a run: made once and kept beside its images (`prune`)."""
-    p = KEPT / f'{tag(run)}.{what}' / f'{h}.gz'
+    p = KEPT / f'{_name(run, of)}.{what}' / f'{h}.gz'
     try:
         return np.frombuffer(gzip.decompress(p.read_bytes()), kind).reshape(shape)
     except (OSError, ValueError, EOFError):
@@ -414,17 +465,17 @@ def aside(run, what, h, kind, shape, make):
         return q
 
 
-def own_total(run, grid, made, h, make):
+def own_total(run, grid, made, h, make, of=MWUK):
     """The members' own running total at T+h of a run that has the radar in it: `make`s it once and keeps it, to 0.02 mm, so that
     the totals can be put together again for a newer image without the members (0.02 s of reading, where they take 0.6), the same
     to the cell where the radar changes nothing. `made`: the number of the way it is made."""
-    if not (KEPT / f'{tag(run)}.npz').exists():
+    if not (KEPT / f'{_name(run, of)}.npz').exists():
         return make()
 
     def whole():
         a = make()
         return np.where(np.isfinite(a), np.rint(50 * np.clip(np.nan_to_num(a), 0, 1300)), 65535)
-    q = aside(run, f'{grid}.{made}', h, np.uint16, (GRIDS[grid]['ny'], GRIDS[grid]['nx']), whole)
+    q = aside(run, f'{grid}.{made}', h, np.uint16, (GRIDS[grid]['ny'], GRIDS[grid]['nx']), whole, of)
     return np.where(q == 65535, np.nan, q / np.float32(50)).astype(np.float32)
 
 
@@ -436,18 +487,18 @@ def stamps():
         return {}
 
 
-def story(run, mid=OF[0]):
+def story(run, mid=MWUK.uk):
     """What a run's frames were made with (the module's STAMP), or None: the members alone."""
     return stamps().get(mid, {}).get(tag(run))
 
 
-def tell(run, at):
+def tell(run, at, of=MWUK):
     """The run's frames are made with the radar's image of `at` by now."""
     d = stamps()
-    for mid in OF:
+    for mid in (of.uk, of.eu):
         runs = d.get(mid, {})
-        runs[tag(run)] = {'at': at.isoformat(), 'to': int(np.floor(_hours(at, run) + REACH_H)), 'vars': [*RATE, *TOTAL]}
-        d[mid] = {r: runs[r] for r in sorted(runs)[-20:]}
+        runs[tag(run)] = {'at': at.isoformat(), 'to': int(np.floor(_hours(at, run) + REACH_H)), 'vars': [*of.rate, *TOTAL]}
+        d[mid] = {r: runs[r] for r in sorted(runs)[-(20 if of is MWUK else 40):]}          # (MWUK SHORT has a run every hour)
     write_json(STAMP, d)
 
 
@@ -456,12 +507,16 @@ def frames(mid, run, hours, layers):
     """These hours' frames of these layers of a model made again, where they are there already and were made in today's way; how
     many. One made from others (mdata/recipes.py) is left as it is where those are not there."""
     from .common import write_frame
-    from .job import made_now, run_dir
+    from .job import derived_at, made_now, run_dir
     from .models import MODELS, VARIABLES
     from .recipes import RECIPES
     M, n, mine = MODELS[mid], 0, {}
 
     def field(var, h):
+        if mid in (SHORT.uk, SHORT.eu) and var in ('ptype', 'wx'):       # (MWUK's kinds are its members')
+            return derived_at(mid, run, var, h)
+        if mid == SHORT.uk and var == 'precip_total':
+            return M.total(run, h)
         if var not in RECIPES:
             return M.field(run, h, var, None)
         got = [read_frame(run_dir(mid, run, v) / f'{h + lag}.bin')[0] for v, lag in ((i, 0) if isinstance(i, str) else i for i in RECIPES[var][0])]
@@ -492,17 +547,17 @@ def frames(mid, run, hours, layers):
     return n
 
 
-def anew(run):
+def anew(run, of=MWUK):
     """The radar's part in the running totals, made anew from the rates as they are now: (the first hour that it changes, the last
     that has a part of its own), or None: they are left as they are (it would change next to nothing, or there are none yet: they
     will be made with it). All of them, where some may have another part than the rest: those made before the radar had one, and
     those of a call that was ended before its time (its part is of a newer image than the stamp has)."""
     from .job import run_dir
     from .models import MODELS
-    M, was, has = MODELS[OF[0]], fell(run), story(run)
-    if was is None and not any((run_dir(mid, run, 'precip_total') / 'status.json').exists() for mid in OF):
+    M, was, has = MODELS[of.uk], fell(run, of=of), story(run, of.uk)
+    if was is None and not any((run_dir(mid, run, 'precip_total') / 'status.json').exists() for mid in (of.uk, of.eu)):
         return None
-    parts = _falls(run, lambda h: M.uk_rate(run, h))
+    parts = _falls(run, lambda h: M.uk_rate(run, h), of, 48 if of is MWUK else M.steps(run)[-1])
     if not parts:
         return None
     first = parts[0][0]
@@ -515,15 +570,15 @@ def anew(run):
         if (off[-1][1][parts[-1][1] > 0] > LEAVE[0]).mean() < LEAVE[1]:
             return None
         first = next((h for h, x in off if x.max() > 0.05), parts[-1][0])
-    _set_fell(run, kept(run)[1], parts)
+    _set_fell(run, kept(run, of)[1], parts, of=of)
     return first, parts[-1][0]
 
 
-def _whole(run):
-    """Is a run on show by now, on both maps?"""
+def _whole(run, maps=OF, layers=SHOWN):
+    """Is a run on show by now, on all its maps?"""
     from .common import frames_root
-    for mid in OF:
-        for var in SHOWN:
+    for mid in maps:
+        for var in layers:
             try:
                 s = json.loads((frames_root(grid_of(mid)) / mid / tag(run) / var / 'status.json').read_text())
             except (OSError, ValueError):
@@ -537,7 +592,8 @@ def _part_of(mid, run, hours, steps, total=None):
     """One model's part of `renew`: its frames of the rate and what is made from it at these hours, and its running totals where
     they change (`total`: the first such hour and the last with a part of its own; the UK's says which)."""
     from .recipes import RECIPES
-    out = {'rate': frames(mid, run, hours, RATE), 'total': 0, 'of': anew(run) if mid == OF[0] else total}
+    of = SHORT if mid in (SHORT.uk, SHORT.eu) else MWUK
+    out = {'rate': frames(mid, run, hours, of.rate), 'total': 0, 'of': anew(run, of) if mid == of.uk else total}
     if out['of']:
         first, to = out['of']
         for var in TOTAL:                              # (an amount of so many hours stays, where it begins after the radar's last)
@@ -567,46 +623,58 @@ def _child(*args):
     return json.loads(q.stdout.strip().splitlines()[-1])
 
 
-def renew(run, steps, now):
-    """A run of MWUK goes on from the radar's newest image: its hours about now made again on the UK's map and on Europe's, and its
-    totals from there on where that changes them. What was done, in a line."""
-    t0, has = time.time(), story(run)
+def renew(run, steps, now, of=MWUK, wide=True, newer=NEWER):
+    """A run goes on from the radar's newest image, where that is so much `newer`: its hours about now made again on the UK's map and on
+    Europe's (`wide`: it has one), and its totals from there on where that changes them. What was done, in a line."""
+    t0, has = time.time(), story(run, of.uk)
     has = has and datetime.fromisoformat(has['at'])
-    got = look(run, now, kept(run))
-    if got is None or (has and _hours(got[1], has) < NEWER):
+    got = look(run, now, kept(run, of))
+    if got is None or (has and _hours(got[1], has) < newer):
         return f'{run:%d %HZ}: no newer image that can be used'
-    at = _set(run, got)
+    at = _set(run, got, of)
     hours = [h for h in steps if (not has or h > _hours(has, run)) and h <= _hours(at, run) + REACH_H]
     if not hours:
         return f'{run:%d %HZ}: past the hours that the radar tells of'
-    uk = _child(OF[0], run.isoformat(), hours, steps)
-    eu = _child(OF[1], run.isoformat(), hours, steps, uk['of'])
-    tell(run, at)
+    uk = _child(of.uk, run.isoformat(), hours, steps)
+    eu = _child(of.eu, run.isoformat(), hours, steps, uk['of']) if wide else {'rate': 0, 'total': 0}
+    tell(run, at, of)
     return (f'{run:%d %HZ}: the radar of {at:%H:%M}' + (f' for that of {has:%H:%M}' if has else '') + f', T+{hours[0]} to T+{hours[-1]}, '
             f'{uk["rate"] + eu["rate"]} frames; the totals ' + (f'from T+{uk["of"][0]}, {uk["total"] + eu["total"]} frames' if uk['of'] else 'as they were') + f'; {time.time() - t0:.0f} s')
 
 
+def _shown(cat):
+    """The runs that people are looking at, [(model, run, steps, has it a map of Europe, by how much its image must be newer)]: MWUK SHORT's
+    newest, which the Radar page goes on with (server/modelData.js radarAhead), MWUK's newest, and the newest of MWUK SHORT's that goes
+    further than half a day; and beside each the one before it until the newest is on show."""
+    of_ = {m['id']: [(datetime.fromisoformat(r['run']), r['steps']) for r in m['runs'][:9] if 'steps' in r] for m in cat['models'] if m['id'] in (MWUK.uk, SHORT.uk)}
+    short, out = of_.get(SHORT.uk, []), []
+    for of, runs, maps, layers, newer in ((SHORT, short, (SHORT.uk,), ('precip_rate', 'ptype'), SOON), (MWUK, of_.get(MWUK.uk, []), OF, SHOWN, NEWER),
+                                          (SHORT, [r for r in short if max(r[1]) > 12], (SHORT.uk, SHORT.eu), SHOWN, NEWER)):
+        for run, steps in runs[:1] if runs and _whole(runs[0][0], maps, layers) else runs[:2]:
+            if (of, run) not in [x[:2] for x in out]:
+                out.append((of, run, steps, of is MWUK or max(steps) > 12, newer))
+    return out
+
+
 def again(now=None):
-    """The newest run of MWUK, and the one before it until the newest is on show, brought up to the radar's newest image where that
-    is newer enough. (what was done, what failed)."""
+    """The runs on show (`_shown`) brought up to the radar's newest image where that is newer enough. (what was done, what failed)."""
     now = now or datetime.now(timezone.utc)
     image = next((q for q in _quarters(now) if _file(q).exists()), None)
     if image is None:
         return [f'no image of the radar in the last {LATE_H} hours'], []
-    cat = json.loads((DATA / 'catalog.json').read_text())
-    runs = [(datetime.fromisoformat(r['run']), r['steps']) for r in next((m['runs'] for m in cat['models'] if m['id'] == OF[0]), [])[:2]]
-    done, failed = [], []
-    for i, (run, steps) in enumerate(runs):
-        if i and _whole(runs[0][0]):
-            break
-        has = story(run)
-        if has and _hours(image, datetime.fromisoformat(has['at'])) < NEWER:
-            done.append(f'{run:%d %HZ}: has that of {has["at"][11:16]}')
+    t0, done, failed = time.time(), [], []
+    for of, run, steps, wide, newer in _shown(json.loads((DATA / 'catalog.json').read_text())):
+        name, has = '' if of is MWUK else 'SHORT ', story(run, of.uk)
+        if has and _hours(image, datetime.fromisoformat(has['at'])) < newer:
+            done.append(f'{name}{run:%d %HZ}: has that of {has["at"][11:16]}')
+            continue
+        if done and time.time() - t0 > TURN_S:
+            done.append(f'{name}{run:%d %HZ}: the next time')
             continue
         try:
-            done.append(renew(run, steps, now))
-        except Exception as e:                         # noqa: BLE001: the other run all the same
-            failed.append(f'{run:%d %HZ}: {e}')
+            done.append(name + renew(run, steps, now, of, wide, newer))
+        except Exception as e:                         # noqa: BLE001: the other runs all the same
+            failed.append(f'{name}{run:%d %HZ}: {e}')
     return done or ['no run of MWUK'], failed
 
 

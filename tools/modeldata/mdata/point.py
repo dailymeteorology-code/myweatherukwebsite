@@ -308,8 +308,8 @@ MIX_AMOUNTS = ('precip_step', 'snow_step')
 
 
 def _mix_amounts(run, var, steps, all_steps, r0, r1, c0, c1):
-    """MWUK SHORT's amount over each of its steps (what falls since the step before), as its totals are
-    added up from (mdata/mix.py MixModel.amount); a step whose UKV amount is not there stays empty."""
+    """MWUK SHORT's amount over each of its steps (what falls since the step before), as its totals
+    grow (mdata/mix.py MixModel.falls); a step whose UKV amount is not there stays empty."""
     import concurrent.futures as cf
     from .common import encode
     from .mix import MixModel
@@ -321,7 +321,7 @@ def _mix_amounts(run, var, steps, all_steps, r0, r1, c0, c1):
 
     def one(i):
         try:
-            return i, encode(M.amount(run, steps[i], prev[steps[i]], var), enc)[r0:r1, c0:c1]
+            return i, encode(M.falls(run, steps[i], prev[steps[i]], var), enc)[r0:r1, c0:c1]
         except FileNotFoundError:
             return i, None
 

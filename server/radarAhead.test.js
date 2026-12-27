@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ahead-'));
 process.env.MODELDATA_DIR = tmp;
@@ -77,6 +78,12 @@ test('the radar list: the scans, then MWUK SHORT; frames of the old rain are pas
   const a = await radarAhead(scan);
   assert.equal(a.run, tagOf(runAt(0)));
   assert.equal(a.name, 'MWUK SHORT');
+  assert.ok(a.steps.every((x) => !('r' in x)));                                    // no image of the radar in this run
+
+  /* its first hours have one: their addresses say which, and the later hours' stay as they are */
+  const b = await radarAhead(scan, { mix: { [tagOf(runAt(0))]: { at: '2026-12-23T16:15:00+00:00', to: 9, vars: ['precip_rate', 'ptype'] }, [tagOf(runAt(1))]: { at: 'x' } } });
+  assert.deepEqual(b.steps.map((x) => x.r), Array(5).fill('2612231615').concat(Array(4).fill(undefined)));
+  assert.deepEqual(b.steps.map(({ r, ...x }) => x), a.steps);
 
   const routes = {};
   mountLocationWeather({ get: (p, f) => { routes[p] = f; }, post: () => {}, use: () => {} });
@@ -99,6 +106,14 @@ test('the radar list: the scans, then MWUK SHORT; frames of the old rain are pas
   assert.equal((await ask('/api/location/radar/frame', { src: 'mix', run: tagOf(runAt(0)), h: '6', scope: 'uk' })).status, 404);   // no such file here
   assert.equal((await ask('/api/location/radar/frame', { src: 'gfs', run: tagOf(runAt(0)), h: '6', scope: 'uk' })).status, 400);
   assert.equal((await ask('/api/location/radar/frame', { src: 'mix', run: '../../x', h: '6', scope: 'uk' })).status, 400);
+
+  /* a picture is kept for a day; one of MWUK SHORT's that says nothing of the image in it, for ten minutes */
+  const head = Buffer.from(JSON.stringify({ nx: 1042, ny: 970, k: 1, lo: 0, hi: 128, scale: 'sqrt' })), size = Buffer.alloc(4);
+  size.writeUInt32LE(head.length);
+  fs.writeFileSync(path.join(tmp, `frames/mix/${tagOf(runAt(0))}/precip_rate/6.bin`), zlib.gzipSync(Buffer.concat([size, head, Buffer.alloc(1042 * 970)])));
+  const kept = async (q) => (await ask('/api/location/radar/frame', { src: 'mix', run: tagOf(runAt(0)), h: '6', scope: 'uk', ...q })).head['Cache-Control'];
+  assert.equal(await kept({ r: '2612231615' }), 'public, max-age=86400, immutable');
+  assert.equal(await kept({}), 'public, max-age=600');
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

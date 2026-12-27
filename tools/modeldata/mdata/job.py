@@ -106,19 +106,37 @@ def steps_for(model, run):
     return M.steps(run) if hasattr(M, 'steps') else M.schedule(run)
 
 
-def derived(model, run_s, var, steps, d, status):
-    """A field made from other variables' frames (mdata/derived.py): make those first (any
-    already complete are reused), then combine them step by step."""
-    import json
-    from .common import read_frame
+def _derivation(model, var):
+    """(how a field is made from other variables' frames, which those are): mdata/derived.py."""
     from functools import partial
     from .common import DX
     from .derived import precip_type, ptype_inputs, snow_cond_inputs, snow_conditions, weather_type, wx_inputs
-    M = MODELS[model]
+    has = MODELS[model].variables
+    return ((precip_type, ptype_inputs(has)) if var == 'ptype'
+            else (partial(snow_conditions, cell_km=DX / 1000.0), snow_cond_inputs(has)) if var == 'snow_cond'
+            else (weather_type, wx_inputs(has)))
+
+
+def derived_at(model, run, var, h):
+    """Such a field at T+h, from those frames as they are; FileNotFoundError where one it cannot do without is not there."""
+    from .common import read_frame
+    make, deps = _derivation(model, var)
+    f = {}
+    for v in deps:
+        p = run_dir(model, run, v) / f'{h}.bin'
+        if p.exists():
+            f[v] = read_frame(p)[0]
+    if ('precip_rate' not in f and ('tcc' not in f or var in ('ptype', 'snow_cond'))) or (var == 'snow_cond' and 't2' not in f):
+        raise FileNotFoundError(f'{model} {var} has nothing to be made from at T+{h}')
+    f.setdefault('precip_rate', np.zeros_like(next(iter(f.values()))))
+    return make(f)
+
+
+def derived(model, run_s, var, steps, d, status):
+    """A field made from other variables' frames (mdata/derived.py): make those first (any
+    already complete are reused), then combine them step by step."""
     run = _utc(run_s)
-    make, deps = ((precip_type, ptype_inputs(M.variables)) if var == 'ptype'
-                  else (partial(snow_conditions, cell_km=DX / 1000.0), snow_cond_inputs(M.variables)) if var == 'snow_cond'
-                  else (weather_type, wx_inputs(M.variables)))
+    deps = _derivation(model, var)[1]
     for v in deps:
         if not covers(model, run, v, steps):
             main(model, run_s, v)
@@ -126,17 +144,13 @@ def derived(model, run_s, var, steps, d, status):
         if (d / f'{h}.bin').exists():
             status['done'].append(h)
             continue
-        f = {}
-        for v in deps:
-            p = run_dir(model, run, v) / f'{h}.bin'
-            if p.exists():
-                f[v] = read_frame(p)[0]
-        if ('precip_rate' not in f and ('tcc' not in f or var in ('ptype', 'snow_cond'))) or (var == 'snow_cond' and 't2' not in f):
+        try:
+            a = derived_at(model, run, var, h)
+        except FileNotFoundError:
             status['missing'].append(h)
             continue
-        f.setdefault('precip_rate', np.zeros_like(next(iter(f.values()))))
         vt = run + timedelta(hours=h)
-        write_frame(d / f'{h}.bin', make(f), VARIABLES[var],
+        write_frame(d / f'{h}.bin', a, VARIABLES[var],
                     {'model': model, 'run': run.isoformat(), 'var': var, 'step': h, 'valid': vt.isoformat()})
         status['done'].append(h)
         if time.time() - status.get('_saved', 0) >= 2.0:
@@ -494,7 +508,7 @@ def main(model, run_s, var, first=None, threads=None):
                 else:                              # the accumulation does not join up: no frame here
                     status['missing'].append(h)
                     continue
-                out = total
+                out = M.total(run, h, total) if model == 'mix' and var == 'precip_total' else total          # with the weather radar's part (mdata/mix.py)
             elif cov not in (None, 0, 1) and var not in STEP_VARS:
                 status['missing'].append(h)        # a 'past hour' field that is really 3-hourly
                 continue

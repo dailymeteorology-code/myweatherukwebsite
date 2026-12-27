@@ -542,9 +542,9 @@ export const madeOtherwise = (cat, model, st) => {
 };
 const outdated = (model, st) => madeOtherwise(catalogNow(), model, st);
 
-/* MWUK's rain begins from the radar (26 Dec 2026, mdata/ahead.py): the newest image, moved along with the rain and joined to the nine models.
-   As newer images come in, a run's frames that have the radar in them are made again, and radar_start.json, written last, says which:
-     { consensus: { 20261226T1200Z: { at: the image's time, to: the last step with it, vars: [the layers made again] } }, consensus_eu: { … } }
+/* MWUK's rain begins from the radar (26 Dec 2026, mdata/ahead.py), and MWUK SHORT's (27 Dec): the newest image, moved along with the rain and
+   joined to the models. As newer images come in, a run's frames that have the radar in them are made again, and radar_start.json, written last, says which:
+     { consensus: { 20261226T1200Z: { at: the image's time, to: the last step with it, vars: [the layers made again] } }, consensus_eu, mix, mix_eu: { … } }
    A browser keeps a frame for good, so the catalogue carries this per run and the page puts the image's time into those frames' addresses. */
 const RADAR_START = path.join(DATA, 'radar_start.json');
 let radarStart = { raw: '', of: {} };
@@ -578,14 +578,14 @@ function refreshAhead() {
     done = true;
     clearTimeout(limit);
     aheadBusy = false;
-    if (code) console.warn(`[modeldata] the radar in MWUK's first hours failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
+    if (code) console.warn(`[modeldata] the radar in the first hours of MWUK and MWUK SHORT failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
     if (await readRadarStart()) await refreshPoint(catalogNow());
   }, { MDATA_LANE: 'background' });
   const limit = setTimeout(() => {
     if (done) return;
     done = true;
     aheadBusy = false;
-    console.warn("[modeldata] the radar in MWUK's first hours ran past 8 min: stopped");
+    console.warn('[modeldata] the radar in the first hours of MWUK and MWUK SHORT ran past 8 min: stopped');
     try { child.kill(); } catch { /* gone */ }
   }, 8 * 60 * 1000);
   limit.unref();
@@ -910,13 +910,15 @@ const stepsMade = async (model, tag, v) => {
   const st = await readJsonAsync(path.join(frameDir(model, tag, v), 'status.json'));
   return new Set(st && !outdated(model, st) ? st.done || [] : []);
 };
-/** The radar's hours after its newest scan: { model, name, run, steps: [{ h, ms, typed }] } from MWUK SHORT, or null. */
-export async function radarAhead(from) {
+/** The radar's hours after its newest scan: { model, name, run, steps: [{ h, ms, typed, r }] } from MWUK SHORT, or null. Its first hours have
+    the radar in them, and their maps are made again as newer images come in: `r` is the image's time in such an hour's (as lib/radarStart). */
+export async function radarAhead(from, of = radarStart.of) {
   const m = catalogNow()?.models?.find((x) => x.id === 'mix');
   const got = m && await pickAhead(m.runs || [], (tag) => stepsMade('mix', tag, 'precip_rate'), from);
   if (!got) return null;
   const typed = await stepsMade('mix', got.tag, 'ptype');
-  return { model: 'mix', name: m.label, run: got.tag, runMs: got.runMs, steps: got.steps.map((h) => ({ h, ms: got.runMs + h * 3600e3, typed: typed.has(h) })) };
+  const radar = of.mix?.[got.tag], r = radar?.at && runTag(radar.at).replace(/\D/g, '').slice(2);
+  return { model: 'mix', name: m.label, run: got.tag, runMs: got.runMs, steps: got.steps.map((h) => ({ h, ms: got.runMs + h * 3600e3, typed: typed.has(h), ...(r && h <= radar.to ? { r } : {}) })) };
 }
 
 let pointBusy = false;

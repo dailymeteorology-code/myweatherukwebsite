@@ -6,6 +6,7 @@ watered down, and its totals, its snow and the Location page's amounts are all m
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -18,7 +19,7 @@ os.environ['MODELDATA_DIR'] = tempfile.mkdtemp(prefix='mdata-test-')
 os.environ.pop('MDATA_GRID', None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mdata import job, mix as M, point                                  # noqa: E402
+from mdata import ahead as A, job, mix as M, point                      # noqa: E402
 from mdata.common import DATA, FRAMES, NX, NY, read_frame, write_frame  # noqa: E402
 from mdata.models import MODELS, VARIABLES                              # noqa: E402
 
@@ -231,6 +232,76 @@ def test_frames_made_another_way_are_made_again(made):
     assert not job.covers('mix', T0, 'precip_rate', st['steps'])        # as the frames of before 23 Dec 2026
     job.main('mix', iso(T0), 'precip_rate')
     assert np.array_equal(np.nan_to_num(made('precip_rate', 2)), np.nan_to_num(good))
+
+
+def test_a_run_begins_from_the_radar_and_goes_on_from_a_newer_image(made, monkeypatch, tmp_path):
+    """27 Dec 2026: a band that only the radar has, over the south, moving east; all layers of the rain have it alike."""
+    def image(minutes):                                                 # of so many minutes after T0+2, 1 km
+        r = np.zeros((2 * NY, 2 * NX), np.float32)
+        x = 900 + int(40 * minutes / 60)
+        r[1300:1400 if minutes <= 0 else 1600, x:x + 160] = 5.0         # wider by then than anyone could know
+        write_frame(A.RADAR / f'{T0 + timedelta(hours=2, minutes=minutes):%Y%m%dT%H%M}.bin', r, dict(lo=0, hi=128, scale='sqrt'), {})
+    for name in ('RADAR', 'KEPT', 'STAMP'):                             # its own, whatever other tests have laid
+        monkeypatch.setattr(A, name, tmp_path / getattr(A, name).name)
+    monkeypatch.setattr(A, '_HELD', {})
+    A.RADAR.mkdir()
+    for m in range(-120, 1, 15):
+        image(m)
+    for model, run, n, v, x in (('ukv', T0, 5, 'tcc', 90.0), ('ukv', T0, 5, 'vis', 20.0), ('icon', I0, 8, 'tcc', 90.0)):                    # (for the symbols)
+        for h in range(n):
+            lay(model, run, v, h, np.full((NY, NX), x, np.float32))
+        (FRAMES / model / f'{run:%Y%m%dT%H%MZ}' / v / 'status.json').write_text(json.dumps({'state': 'complete', 'steps': list(range(n)), 'done': list(range(n)), 'missing': []}))
+    runs, now, before = [{'run': iso(T0), 'steps': [0, 1, 2, 3, 4]}], T0 + timedelta(hours=2, minutes=5), {h: made('precip_total', h) for h in range(5)}
+    A.begin(runs, now)
+    assert A.story(T0, 'mix') is None and not A.KEPT.exists()           # made already: it is left to `again`
+    shutil.rmtree(FRAMES / 'mix')
+    A.begin(runs, now)
+    assert A.story(T0, 'mix')['to'] == 7
+    layers = 'precip_rate', 'rain_rate', 'snow_rate', 'ptype', 'wx', 'precip_total'
+    for v in layers:
+        job.main('mix', iso(T0), v)
+    south = slice(655, 695)
+
+    def alike():
+        for h in range(5):
+            p, k = made('precip_rate', h), made('ptype', h)
+            assert ((np.nan_to_num(k) > 0) == (p >= 0.1)).mean() > 0.9999                 # its kind is where it is: rain, at 6 degrees
+            assert (p[south] > 1).sum() > 1000 and np.nan_to_num(k)[south].max() < 64 and not made('snow_rate', h)[south].any()
+            assert np.nanmax(np.abs(p - made('rain_rate', h) - made('snow_rate', h))) < 0.6
+            assert (made('wx', h)[south][p[south] > 1] > 1).all()
+        total = [made('precip_total', h) for h in range(5)]
+        assert all((b - a >= -0.6).all() for a, b in zip(total, total[1:]))               # it never falls (to the steps of its bytes)
+        assert total[4][south].max() > before[4][south].max() + 5
+        return total[4]
+    first = alike()
+    q = lambda h, v: point._lut(VARIABLES[v])[point._mix_amounts(T0, v, [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], 0, NY, 0, NX)[h]]                   # noqa: E731
+    assert np.nanmax(np.abs(sum(q(h, 'precip_step') for h in range(1, 5)) - first)) < 1.5                  # a place's amounts add up to the map's
+    was = [made(v, 4) for v in layers]
+    for m in (15, 30, 45):
+        image(m)
+    monkeypatch.setattr(A, '_child', lambda mid, run, *rest: A._part_of(mid, datetime.fromisoformat(run), *rest))
+    said = A.renew(T0, [0, 1, 2, 3, 4], T0 + timedelta(hours=2, minutes=50), A.SHORT, wide=False)
+    assert 'T+3 to T+4, 10 frames; the totals from T+3, 2 frames' in said                                  # five layers of the rate
+    assert A.story(T0, 'mix')['at'] == iso(T0 + timedelta(hours=2, minutes=45))
+    assert not any(np.array_equal(made(v, 4), a, equal_nan=True) for v, a in zip(layers, was))             # not one of them is left behind
+    alike()
+
+
+def test_the_total_asks_for_the_rate_it_needs_for_the_radars_part(made, monkeypatch):
+    """Opened before the UKV's rate of that run is made, the total of a run with the radar in it failed for want of it."""
+    asked, rate = [], FRAMES / 'ukv' / f'{T0:%Y%m%dT%H%MZ}' / 'precip_rate' / 'status.json'
+    monkeypatch.setattr(M._POOL, 'submit', lambda make, src, run, var, *rest: asked.append((src, var)))
+    monkeypatch.setattr(M, '_JOBS', {})
+    was = rate.read_text()
+    try:
+        rate.unlink()
+        for has, want in ((None, set()), (('images',), {('ukv', 'precip_rate')})):
+            monkeypatch.setattr(A, 'kept', lambda *a, has=has: has)
+            asked.clear()
+            MODELS['mix'].prepare(T0, 'precip_total')
+            assert {x for x in asked if x[1] == 'precip_rate'} == want
+    finally:
+        rate.write_text(was)
 
 
 def test_the_other_models_have_no_number():

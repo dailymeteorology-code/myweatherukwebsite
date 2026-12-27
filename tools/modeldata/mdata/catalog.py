@@ -174,6 +174,11 @@ def main():
     mix = mix_entry(models)
     if mix:
         models.append(mix)
+        try:                                              # a run that has just come begins with the radar's newest image
+            from .ahead import begin
+            begin(mix['runs'])
+        except Exception as e:                            # noqa: BLE001: a run is listed with it or without
+            print('the radar for MWUK SHORT:', e)
     try:                                                  # MWUK Consensus: its runs from its members' (mdata/consensus.py)
         from .consensus import catalog_entry as consensus_entry
         cons = consensus_entry([m for m in models if m['id'] != 'mix'])

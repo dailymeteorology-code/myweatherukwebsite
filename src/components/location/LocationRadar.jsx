@@ -217,8 +217,8 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
             typeUrl: typed.has(t) ? `/api/location/radar/frame?src=radar&t=${radarStamp(t)}&kind=type&${at}` : null,
           })),
           ...index.future.map((f) => ({
-            kind: 'ahead', valid: f.valid, url: `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&${at}`,
-            typeUrl: f.typed ? `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&kind=type&${at}` : null,
+            kind: 'ahead', valid: f.valid, url: `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&${at}${f.r ? `&r=${f.r}` : ''}`,      // (r: radarFeed.js)
+            typeUrl: f.typed ? `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&kind=type&${at}${f.r ? `&r=${f.r}` : ''}` : null,
           })),
         ];
         if (!list.length) { if (!layers.current.length) setState('none'); return; }

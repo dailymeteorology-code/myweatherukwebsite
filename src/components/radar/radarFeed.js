@@ -20,12 +20,14 @@ const PARALLEL = 6;
 let index = null, indexAt = 0, indexP = null, indexTried = false;
 const bytes = new Map();              // url -> crop when in, null when it failed, a promise while on its way
 const readyOnce = new Set();          // frames that have been ready: they stay ready (no flicker on a refresh)
+const standIn = new Map();            // an hour ahead (ms) -> its picture as it was last in, on show until its newer one has come
 let queue = [], running = 0;
 const subs = new Set();
 let snap = { frames: [], run: null, state: 'loading', newest: null };
 let emitPending = false;
 
-/* every frame the timeline has: the radar's scans, then the forecast's hours (kind 'ahead') */
+/* every frame the timeline has: the radar's scans, then the forecast's hours (kind 'ahead'). The first of those have the radar in them and
+   are made again as newer images come in: `r`, the image's time, gives them another address then */
 function listFrames() {
   const at = 'scope=uk';
   const typed = new Set(index?.pastTyped || []);
@@ -34,24 +36,27 @@ function listFrames() {
     typeUrl: typed.has(t) ? `/api/location/radar/frame?src=radar&t=${radarStamp(t)}&kind=type&${at}` : null,
   }));
   const future = (index?.future || []).map((f) => ({
-    kind: 'ahead', valid: Date.parse(f.valid), run: f.run, url: `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&${at}`,
-    typeUrl: f.typed ? `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&kind=type&${at}` : null,
+    kind: 'ahead', valid: Date.parse(f.valid), run: f.run, url: `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&${at}${f.r ? `&r=${f.r}` : ''}`,
+    typeUrl: f.typed ? `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&kind=type&${at}${f.r ? `&r=${f.r}` : ''}` : null,
   }));
   return [...past, ...future];
 }
 
 /* A frame is ready when its rain is in and its type is not still on its way (a type that failed, or that comes
-   later, leaves the rain in the radar's own colours until it is in). One whose rain failed is left out. */
+   later, leaves the rain in the radar's own colours until it is in). One whose rain failed is left out; an hour ahead
+   whose newer picture has not come, or failed, keeps the one it had. */
 const isIn = (v) => v != null && !(v instanceof Promise);
 function build() {
   const frames = [];
   for (const f of listFrames()) {
-    const crop = bytes.get(f.url);
-    if (crop === null) continue;
+    const crop = bytes.get(f.url), was = f.kind === 'ahead' ? standIn.get(f.valid) : null;
+    if (crop === null) { if (was) frames.push(was); continue; }
     const t = f.typeUrl ? bytes.get(f.typeUrl) : undefined;
     const ready = isIn(crop) && (readyOnce.has(f.url) || !(t instanceof Promise));
     if (ready) readyOnce.add(f.url);
-    frames.push({ ...f, crop: isIn(crop) ? crop : null, tcrop: isIn(t) ? t : null, ready });
+    const one = { ...f, crop: isIn(crop) ? crop : null, tcrop: isIn(t) ? t : null, ready };
+    if (ready && f.kind === 'ahead') standIn.set(f.valid, one);
+    frames.push(ready ? one : was || one);
   }
   const settled = indexTried && !indexP && !running && !queue.length;
   const fc = index?.forecast;
@@ -118,6 +123,8 @@ function tidy() {
   const rain = new Set(frames.map((f) => f.url));
   for (const [u, v] of bytes) if (!keep.has(u) || (v === null && rain.has(u))) bytes.delete(u);
   for (const u of readyOnce) if (!rain.has(u)) readyOnce.delete(u);
+  const times = new Set(frames.map((f) => f.valid));
+  for (const t of standIn.keys()) if (!times.has(t)) standIn.delete(t);
   queue = queue.filter((u) => keep.has(u));
 }
 

@@ -1038,7 +1038,7 @@ async function radarIndex() {
   const forecast = (model, name, run, runMs, steps) => ({
     past, pastTyped: past.filter((t) => typed.has(t)),
     forecast: { model, name, run, init: new Date(runMs).toISOString() },
-    future: steps.map(({ h, ms, typed: kind }) => ({ src: model, run, h, valid: new Date(ms).toISOString(), typed: kind })),
+    future: steps.map(({ h, ms, typed: kind, r }) => ({ src: model, run, h, valid: new Date(ms).toISOString(), typed: kind, ...(r ? { r } : {}) })),   // (r: the radar image in it, for its address)
   });
   if (short && from - short.runMs <= 6 * 3600e3) return forecast(short.model, short.name, short.run, short.runMs, short.steps);
   const c = (await cubes2('ukv'))[0] || cubes()[0];
@@ -1424,7 +1424,10 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
       ? cropFrame(f, UK_VIEW.lat, UK_VIEW.lon, UK_VIEW.halfKm, Math.max(1, Math.round((km * 1000) / (f?.dx || 2000))))
       : cropFrame(f, lat, lon);
     if (!body) return res.status(404).end();
-    res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': 'public, max-age=86400, immutable' });
+    /* an hour of MWUK SHORT's that has the radar in it is made again as newer images come in, and its address says which it has (r=);
+       asked for without (the iPhone app's builds before 28 Dec 2026), it is kept for ten minutes only */
+    const lasts = req.query.src !== 'mix' || /^\d{10}$/.test(String(req.query.r));
+    res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': lasts ? 'public, max-age=86400, immutable' : 'public, max-age=600' });
     res.end(body);
   });
 }

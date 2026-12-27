@@ -20,8 +20,9 @@ os.environ.setdefault('MODELDATA_DIR', tempfile.mkdtemp(prefix='mdata-test-'))
 os.environ.pop('MDATA_GRID', None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mdata import ahead as A, consensus as C, europe as E, job, rain as R             # noqa: E402
+from mdata import ahead as A, consensus as C, europe as E, job, mix as M, rain as R             # noqa: E402
 from mdata.common import GRIDS, read_frame, write_frame, write_json      # noqa: E402
+from mdata.derived import precip_type                                    # noqa: E402
 from mdata.models import MODELS, VARIABLES                               # noqa: E402
 from mdata.motion import carried                                         # noqa: E402
 
@@ -445,10 +446,15 @@ def test_the_members_own_total_is_kept_for_the_next_image(run, totals, monkeypat
     assert asked == [5, 5, 5] and mine in [p.name for p in A.KEPT.glob(f'{A.tag(run)}.uk.*')] and not list(A.KEPT.glob(f'{A.tag(run + timedelta(hours=3))}.*'))
     later = [A.tag(run + timedelta(hours=3 * k)) for k in (1, 2)]
     was = {p: p.read_bytes() for p in A.KEPT.glob('*.npz')}
-    A.prune({A.tag(run), later[0]})
-    assert (A.KEPT / mine / '5.gz').exists()
-    A.prune({A.tag(run), *later})                                        # the newest two runs' only
-    assert not list(A.KEPT.glob('*.uk.*')) and set(was) == set(A.KEPT.glob('*.npz'))
+    for k in later:
+        (A.KEPT / mine.replace(A.tag(run), k)).mkdir()
+        A.prune({A.tag(run), *later[:1]})
+        assert (A.KEPT / mine / '5.gz').exists()                         # the newest two of the runs there are
+    (A.KEPT / mine.replace(A.tag(run), later[1])).mkdir()
+    A.prune({A.tag(run), *later})
+    assert not (A.KEPT / mine).exists() and set(was) == set(A.KEPT.glob('*.npz'))
+    A.prune({A.tag(run)})
+    assert not list(A.KEPT.glob('*.uk.*'))
 
 
 # ── what kind it is ─────────────────────────────────────────────────────
@@ -542,13 +548,13 @@ def test_every_later_total_of_the_run_is_made_again(stub, monkeypatch):
         stub.put('precip_6h', h, 40.0, 'consensus')
     for var in ('precip_total', 'precip_6h'):
         stub.whole(var, 7, 'consensus')
-    monkeypatch.setattr(A, 'anew', lambda run: (4, 9))                   # the total changes from T+4 on, by what the radar says up to T+9
+    monkeypatch.setattr(A, 'anew', lambda *a: (4, 9))                   # the total changes from T+4 on, by what the radar says up to T+9
     out = A._part_of('consensus', T0, [4, 5], hours)
     assert out == {'rate': 0, 'total': 8 + 3, 'of': (4, 9)}              # (6, 9, 12, 15, 21, 42, 48 and 120 of the total)
     see = {v: [round(stub.see(v, h, 'consensus')) for h in hours] for v in ('precip_total', 'precip_6h')}
     assert see['precip_total'][:2] == [0, 0] and all(abs(x - 10 - h) < 1 for x, h in zip(see['precip_total'][2:], hours[2:]))
     assert see['precip_6h'][2:] == [16, 19, 6, 40, 40, 40, 40, 40]       # those of T+6, 9 and 12 begin before the radar's last hour (T+3 and before: 0)
-    monkeypatch.setattr(A, 'anew', lambda run: None)
+    monkeypatch.setattr(A, 'anew', lambda *a: None)
     stub.asked.clear()
     assert A._part_of('consensus', T0, [4, 5], hours)['total'] == 0 and not stub.asked
 
@@ -591,7 +597,7 @@ def site(apart, monkeypatch):
         ran.append((args, (A.story(datetime.fromisoformat(args[1])) or {}).get('at')))
         return {'rate': 6, 'total': 40, 'of': [1, 9]}
     monkeypatch.setattr(A, '_child', child)
-    monkeypatch.setattr(A, '_whole', lambda run: True)
+    monkeypatch.setattr(A, '_whole', lambda *a: True)
     return ran
 
 
@@ -634,7 +640,7 @@ def test_the_run_on_show_is_looked_after_until_the_newest_is_whole(site, monkeyp
         lay(m)
     A.keep(T0, NOW)
     A.tell(T0, LAST)
-    monkeypatch.setattr(A, '_whole', lambda run: False)
+    monkeypatch.setattr(A, '_whole', lambda *a: False)
     done, failed = A.again(NOW + timedelta(minutes=10))
     assert not failed and len(done) == 2 and [a[1] for a, _ in site] == [(T0 - timedelta(hours=3)).isoformat()] * 2
     assert A.story(T0 - timedelta(hours=3))['to'] == 12 and A.story(T0)['to'] == 9
@@ -696,3 +702,198 @@ def test_a_part_in_a_process_of_its_grid(monkeypatch):
     Done.returncode, Done.stderr = 1, 'no room'
     with pytest.raises(RuntimeError, match='no room'):
         A._child('consensus', T0.isoformat(), [4], [4, 5])
+
+
+# ── MWUK SHORT ──────────────────────────────────────────────────────────
+class Two(M.MixModel):
+    """MWUK SHORT of two models with the same showers, elsewhere than the radar's, and half a millimetre an hour in their own totals."""
+    air = 6.0
+
+    def pair(self, run):
+        return run, run - timedelta(hours=3)
+
+    def steps(self, run):
+        return list(range(49)) + [51, 54]
+
+    def _frame(self, src, srun, var, lead):
+        if var not in ('precip_rate', 'snow_rate', 't2'):
+            raise FileNotFoundError(var)
+        return {'precip_rate': OWN, 'snow_rate': 0 * OWN}.get(var, np.full(OWN.shape, self.air, np.float32))
+
+    def _about(self, i_run, var, lead):
+        return self._frame('icon', i_run, var, lead)
+
+    def amount(self, run, h, prev_h, var):
+        return np.full(OWN.shape, 0.5 * (h - prev_h) if prev_h is not None else 0, np.float32)
+
+
+@pytest.fixture(scope='module')
+def short(run):
+    """MWUK SHORT's run of the same time, listed half an hour after MWUK's, from an image half an hour newer."""
+    for m in (15, 30):
+        lay(m)
+    assert A.keep(T0, NOW + timedelta(minutes=30), A.SHORT) == LAST + timedelta(minutes=30)
+    yield Two()
+    for p in A.KEPT.glob('*.mix.*'):
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+
+
+def test_mwuk_short_has_an_image_and_a_say_of_its_own(run, short):
+    """The two have runs of the same times: what is kept for the one is never taken for the other's, or thrown away with it."""
+    assert A.kept(T0)[1] == LAST and A.kept(T0, A.SHORT)[1] == LAST + timedelta(minutes=30)
+    A.prune({A.tag(T0)})
+    A.prune({A.tag(T0 + timedelta(hours=1)), A.tag(T0)}, A.SHORT)
+    assert A.kept(T0) and A.kept(T0, A.SHORT)
+    files = set(A.KEPT.glob('*'))
+    A.prune({A.tag(T0), 'x'})
+    assert set(A.KEPT.glob('*')) == files
+    a, b = A.joined(T0, 5, OWN, AT), A.joined(T0, 5, OWN, AT, A.SHORT)
+    assert hits(b, rain(75), on=WELL) > hits(a, rain(75), on=WELL) > hits(OWN, rain(75), on=WELL) + 0.25
+
+
+def test_mwuk_shorts_rain_and_all_of_its_parts_are_made_with_it(short):
+    none = Two()
+    for h in (2, 5, 7):
+        p, r, s = (short.field(T0, h, v, None) for v in ('precip_rate', 'rain_rate', 'snow_rate'))
+        assert np.allclose(p, r + s, atol=1e-4) and hits(p, rain(60 * h - 225), on=WELL) > hits(OWN, rain(60 * h - 225), on=WELL) + 0.05
+        assert (s[(OWN == 0) & (p > 0) & (np.arange(NY)[:, None] > 40)] < 1e-3).all()                      # at 6 degrees none of it is snow
+    out = short.field(T0, 12, 'precip_rate', None)                       # past the radar's hours the two models' alone
+    assert np.array_equal(out, M.rain(OWN, OWN, 0.75), equal_nan=True)
+    assert np.array_equal(none.field(T0 + timedelta(hours=1), 4, 'precip_rate', None), M.rain(OWN, OWN, 0.75), equal_nan=True)     # and a run with no image
+
+
+def test_snow_that_only_the_radar_has(short, monkeypatch):
+    """What the models have none of within 30 km is snow or rain by the air there; nearer, it is what theirs is."""
+    cold = Two()
+    cold.air = -1.0
+    p, s = (cold.field(T0, 5, v, None) for v in ('precip_rate', 'snow_rate'))
+    from scipy import ndimage
+    away = ndimage.distance_transform_edt(OWN <= 0) * 2.0
+    far, near = (p > 0.1) & (away > 32), (p > 0.1) & (away < 28)
+    assert far.sum() > 50 and near.sum() > 1000
+    assert np.allclose(s[far], p[far]) and not s[near].any()             # (the models' is all rain)
+    monkeypatch.setattr(cold, '_wet_bulb', lambda r, h: None)            # no temperature at all: as rain
+    assert not cold.field(T0, 5, 'snow_rate', None)[far].any()
+
+
+def test_mwuk_shorts_total_carries_what_the_radar_changes(short):
+    """As the job adds it up and as it is made again for a newer image: the same, growing by what falls between the maps."""
+    from mdata.carry import amount
+    steps, own, job_s, again = short.steps(T0), 0, {}, Two()
+    for i, h in enumerate(steps[:14]):                                   # (mdata/job.py: the amounts of its steps, one after another)
+        a, _ = short.field(T0, h, 'precip_total', steps[i - 1] if i else None)
+        own = own + a
+        job_s[h] = short.total(T0, h, own)
+    maps = {h: short.uk_rate(T0, h) for h in (8, 9)}
+    part = np.stack([s for _, s, _ in A.fell(T0, of=A.SHORT)[1]])
+    full, none = part.min(0) > 0.999, part.max(0) == 0
+    assert full.sum() > 5e3 and np.allclose((job_s[9] - job_s[8])[full], amount(maps[8], maps[9])[full], atol=0.03)
+    change = job_s[9] - 4.5
+    assert np.abs(change[full]).max() > 1 and none.sum() > 5e3 and np.allclose(change[none], 0, atol=1e-3)       # the radar's image never came there
+    for h in (10, 11, 12):                                               # from the last hour with the radar on by their own amounts
+        assert np.allclose(job_s[h] - job_s[h - 1], 0.5, atol=0.02)
+    for h in (3, 9, 12):
+        assert np.allclose(again.total(T0, h), job_s[h], atol=0.03)
+    assert np.allclose(again.total(T0, 51) - again.total(T0, 12), 19.5, atol=0.1)
+    step = [again.falls(T0, h, h - 1, 'precip_step') for h in range(1, 13)]                              # a place's amounts are the same (mdata/point.py)
+    assert np.allclose(np.sum(step, 0), job_s[12], atol=0.1) and np.allclose(again.falls(T0, 5, 4, 'snow_step'), 0.5)
+    assert Two().total(T0 + timedelta(hours=1), 5).max() == 2.5          # no image, no change
+
+
+def test_every_layer_of_mwuk_shorts_rain_is_made_again():
+    from mdata.recipes import made_of
+    for m in (A.SHORT.uk, A.SHORT.eu):
+        rate = set(made_of(MODELS[m].variables, M.RAIN | {'ptype', 'wx'}, 1))
+        assert rate == set(A.SHORT.rate) and [A.SHORT.rate.index(v) for v in ('precip_rate', 'snow_rate', 'ptype')] == [0, 1, 3]    # each after what it is made from
+        assert set(made_of(MODELS[m].variables, {'precip_total'}, 1)) == set(A.TOTAL)
+
+
+def test_the_kind_and_the_symbol_are_made_from_the_new_frames(stub, monkeypatch):
+    monkeypatch.setitem(MODELS, 'mix', stub)
+    monkeypatch.setattr(type(stub), 'variables', ['t2', 'precip_rate', 'snow_rate', 'tcc', 'ptype', 'wx'])
+    monkeypatch.setattr(type(stub), 'made', {k: 7 for k in ('precip_rate', 'snow_rate', 'ptype', 'wx')})
+    try:
+        for var, x in (('t2', 5), ('tcc', 90), ('precip_rate', 0), ('snow_rate', 0), ('ptype', 0), ('wx', 1)):
+            stub.put(var, 4, x, 'mix')
+            stub.whole(var, 7, 'mix')
+        assert A.frames('mix', T0, [4], A.SHORT.rate) == 4
+        assert stub.see('precip_rate', 4, 'mix') == pytest.approx(2, abs=0.05) and stub.see('wx', 4, 'mix') > 1
+        of = {v: np.full((1, 1), x, np.float32) for v, x in (('precip_rate', 2.0), ('snow_rate', 2.0), ('t2', 5.0))}
+        assert stub.see('ptype', 4, 'mix') == pytest.approx(float(precip_type(of)[0, 0]), abs=1)                 # all of it snow, as the new frames have it
+        assert ('ptype', 4) not in stub.asked and ('wx', 4) not in stub.asked
+        stub.put('snow_rate', 4, 0.0, 'mix')
+        assert A.frames('mix', T0, [5], A.SHORT.rate) == 0
+    finally:
+        shutil.rmtree(job.run_dir('mix', T0, 't2').parent, ignore_errors=True)
+
+
+def test_a_new_run_of_mwuk_short_begins_from_the_radar(apart, monkeypatch):
+    monkeypatch.setattr(A, 'STAMP', A.KEPT.parent / 'radar_start.json')
+    for m in QUARTERS:
+        lay(m)
+    runs = [{'run': (T0 + timedelta(hours=k)).isoformat(), 'steps': list(range(13))} for k in (0, -1, -2, -3)]
+    d = job.run_dir('mix', T0 - timedelta(hours=1), 'precip_rate')
+    write_json(d / 'status.json', {'state': 'running'})                  # that one is being made without it: `again` sees to it
+    try:
+        A.begin(runs, NOW)
+        at = LAST.isoformat()
+        assert {k: v['at'] for k, v in A.stamps()['mix'].items()} == {A.tag(T0): at, A.tag(T0 - timedelta(hours=2)): at}
+        assert A.story(T0, 'mix')['to'] == 9 and A.story(T0) is None and A.kept(T0) is None
+        was = A.STAMP.stat().st_mtime_ns
+        A.begin(runs, NOW + timedelta(minutes=45))                       # nor is one that has begun touched again
+        assert A.STAMP.stat().st_mtime_ns == was and A.kept(T0, A.SHORT)[1] == LAST
+        A.begin([{'run': (T0 - timedelta(hours=8)).isoformat(), 'steps': [0]}], NOW)
+        assert len(A.stamps()['mix']) == 2 and not list(A.KEPT.glob('*'))           # nine hours old; and the runs no longer listed are gone
+    finally:
+        shutil.rmtree(d.parent, ignore_errors=True)
+
+
+def test_the_runs_that_people_look_at(monkeypatch):
+    """Model Data opens MWUK SHORT's newest run that goes far enough, the radar goes on with its newest of all."""
+    steps = lambda n: list(range(n + 1))                                 # noqa: E731
+    at = lambda k: T0 + timedelta(hours=k)                               # noqa: E731
+    cat = {'models': [{'id': 'mix', 'runs': [{'run': at(k).isoformat(), 'steps': steps(54 if k % 3 == 0 else 12)} for k in (2, 1, 0, -1, -2, -3)]},
+                      {'id': 'consensus', 'runs': [{'run': at(k).isoformat(), 'steps': steps(120)} for k in (0, -3)]}, {'id': 'gfs', 'runs': []}]}
+    see = lambda: [(of.uk, round(A._hours(run, T0)), wide, newer == A.SOON) for of, run, _, wide, newer in A._shown(cat)]          # noqa: E731
+    monkeypatch.setattr(A, '_whole', lambda *a: True)
+    assert see() == [('mix', 2, False, True), ('consensus', 0, True, False), ('mix', 0, True, False)]
+    monkeypatch.setattr(A, '_whole', lambda run, maps, layers: run != at(2))                               # the newest is still being made: the one before is on show
+    assert see() == [('mix', 2, False, True), ('mix', 1, False, True), ('consensus', 0, True, False), ('mix', 0, True, False)]
+    monkeypatch.setattr(A, '_whole', lambda *a: False)
+    assert [x[:2] for x in see()] == [('mix', 2), ('mix', 1), ('consensus', 0), ('consensus', -3), ('mix', 0), ('mix', -3)]
+    cat['models'][0]['runs'] = cat['models'][0]['runs'][2:]
+    monkeypatch.setattr(A, '_whole', lambda *a: True)
+    assert see() == [('mix', 0, True, True), ('consensus', 0, True, False)]                                # the newest is both
+    assert A._shown({'models': []}) == []
+
+
+def test_mwuk_shorts_runs_go_on_from_a_newer_image(site, monkeypatch):
+    cat = json.loads((A.DATA / 'catalog.json').read_text())
+    runs = [{'run': (T0 + timedelta(hours=k)).isoformat(), 'steps': list(range(n + 1))} for k, n in ((1, 12), (0, 54))]
+    write_json(A.DATA / 'catalog.json', {'models': cat['models'] + [{'id': 'mix', 'runs': runs}]})
+    for m in QUARTERS:
+        lay(m)
+    A.keep(T0, NOW)
+    A.tell(T0, LAST)
+    for r in (T0, T0 + timedelta(hours=1)):
+        A.keep(r, NOW, A.SHORT)
+        A.tell(r, LAST, A.SHORT)
+    asked = lambda: [(a[0], a[1][11:13]) for a, _ in site]                # noqa: E731
+    lay(15)                                                              # every image counts for the run that the Radar page goes on with
+    done, failed = A.again(NOW + timedelta(minutes=15))
+    assert not failed and 'the radar of 13:00 for that of 12:45' in done[0] and all('has that of 12:45' in d for d in done[1:]) and asked() == [('mix', '10')]
+    site.clear()
+    lay(30)
+    done, failed = A.again(NOW + timedelta(minutes=30))
+    assert not failed and [d.split(':')[0] for d in done] == ['SHORT 26 10Z', '26 09Z', 'SHORT 26 09Z']
+    assert asked() == [('mix', '10'), ('consensus', '09'), ('consensus_eu', '09'), ('mix', '09'), ('mix_eu', '09')]    # an hourly run has no map of Europe
+    at = (LAST + timedelta(minutes=30)).isoformat()
+    assert {m: [v['at'] for v in A.stamps()[m].values()] for m in ('consensus', 'mix')} == {'consensus': [at], 'mix': [at, at]}
+    assert A.story(T0, 'mix')['vars'][:4] == ['precip_rate', 'snow_rate', 'rain_rate', 'ptype'] and A.kept(T0, A.SHORT)[1] == LAST + timedelta(minutes=30)
+    site.clear()
+    lay(60)
+    monkeypatch.setattr(A, 'TURN_S', -1)                                 # one that takes long leaves the others to the next
+    said = lambda: [d.split(': ')[1][:13] for d in A.again(NOW + timedelta(minutes=60))[0]]                # noqa: E731
+    assert said() == ['the radar of ', 'the next time', 'the next time'] and asked() == [('mix', '10')]
+    monkeypatch.setattr(A, 'TURN_S', 60)
+    assert said() == ['has that of 1', 'the radar of ', 'the radar of '] and len(asked()) == 5
