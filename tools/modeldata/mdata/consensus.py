@@ -45,8 +45,8 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
   * precip_rate: the members' rain measured against the weather radar (the module's Rain), in the hours about its listing
     together with the radar's own (the module's Radar);
   * rain_chance (since 26 Dec 2026): in how many of 100 such cases it rains, 0.1 mm or more, in the hour up to the step (the
-    three hours up to it past T+48, the six past T+120), by how many of the members have rain about there, and by the radar
-    in the first hours (mdata/chance.py);
+    three hours up to it past T+48, the six past T+120), by how many of the members have rain about there, by the radar in
+    the first hours, and past two days by how many of ECMWF's 30 to 50 forecasts bring it too (mdata/chance.py);
   * vis, fog_chance (since 27 Dec 2026): the visibility, and in how many of 100 such cases there is fog (under 1 km), by how
     near its dew point five of the members have the air (mdata/fog.py), to T+168;
   * precip_total, snow_total: the median of each member's total since this run's own time (TOTALS:
@@ -300,7 +300,8 @@ def catalog_entry(models, save=True):
             state[key] = {'members': {m: t.isoformat() for m, (t, _) in chosen.items()},
                           'msteps': {m: st for m, (_, st) in chosen.items()},
                           'tails': {m: t.isoformat() for m, (t, _) in tails.items()},
-                          'tsteps': {m: st for m, (_, st) in tails.items()}, 'tfrom': -1, 'listed': now.isoformat()}
+                          'tsteps': {m: st for m, (_, st) in tails.items()}, 'tfrom': -1, 'listed': now.isoformat(),
+                          'ens': chance.share_for(R)}         # (whose forecasts are counted for its chance of rain)
             if save and now - R <= timedelta(hours=9):     # what the weather radar shows by now (mdata/ahead.py)
                 try:
                     radar = ahead.keep(R, now)
@@ -325,6 +326,8 @@ def catalog_entry(models, save=True):
             radar = ahead.story(R)                         # the radar's newest image in it, and the last hour made with one
             if radar:
                 runs[0]['radar'] = radar
+            if s.get('ens'):
+                runs[0]['ens'] = s['ens']
     if save:
         state = {k: v for k, v in state.items() if now - _utc(k) <= timedelta(hours=48)}
         write_json(STATE, state)
@@ -633,7 +636,7 @@ class ConsensusModel:
     def _chance(self, run, h):
         """The chance that it rains in the time up to T+h that this step is for (mdata/chance.py)."""
         before = max((s for s in self.steps(run) if s < h), default=h - 1)
-        return chance.field(run, h, h - before, self.grid, self._votes(run, h))
+        return chance.field(run, h, h - before, self.grid, self._votes(run, h), self.entry(run).get('ens') if h - before > 1 else None)
 
     def uk_rate(self, run, h):
         """MWUK's rain at T+h on the UK's map: its frame when made (the same numbers), else worked out."""

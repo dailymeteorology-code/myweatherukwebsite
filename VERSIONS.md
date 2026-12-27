@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.39.000 | 2026-12-27 | Update | — | The chance of rain from day three counts ECMWF's forecasts too | The Christmas list (Dec) |
 | 1.38.005 | 2026-12-27 | Patch | — | The forecast's words go with the chance beside them, and with every climate | The Christmas list (Dec) |
 | 1.38.004 | 2026-12-27 | Patch | 1ac8ad7 | Storm watch speaks only where storms are forecast, and of hail that can be | The Christmas list (Dec) |
 | 1.38.003 | 2026-12-27 | Patch | 2953020 | The commute leaves out a half-way point on the open sea | The Christmas list (Dec) |

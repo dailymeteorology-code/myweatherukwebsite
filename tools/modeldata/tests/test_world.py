@@ -98,6 +98,36 @@ def test_a_variable_may_have_steps_of_its_own_and_be_kept_in_files(tmp_path):
     assert raw[0, 12] == 255 and raw[0, 13] < raw[1, 13] < 255
 
 
+def test_how_many_of_the_forecasts_bring_rain_over_sea_and_land(monkeypatch, tmp_path):
+    monkeypatch.setattr(W.chance, 'ENS', tmp_path / 'rain')
+    monkeypatch.setattr(W, 'RAIN_STEPS', [6, 12, 18])
+    wet, run = W.Wet(), W._utc('2026-12-26T00:00:00+00:00')
+    row, col = np.divmod(np.arange(W.NY25 * W.NX25), W.NX25)
+    west = col < 700                                                    # 5 W
+    # what has fallen by T+6, 12 and 18 in four forecasts: two wet from the start in the west, one from T+12 everywhere, one never;
+    # and a fifth read from T+12 on only, wet everywhere in the last six hours
+    fall = {('ifs', 1): (west * 0.3, 0, 0), ('ifs', 2): (west * 0.2, west * 0.19, 0), ('aifs', 1): (0, 1.0, 0.1), ('aifs', 2): (0, 0, 0), ('aifs', 3): (None, 0, 5.0)}
+    for k, h in enumerate(W.RAIN_STEPS):
+        for who, mm in fall.items():
+            if k or mm[0] is not None:
+                wet.add(h, who, sum(np.zeros(col.size) + (x or 0 if np.isscalar(x) or x is None else x) for x in mm[:k + 1]))
+    wet.keep(run)
+    with np.load(tmp_path / 'rain' / '20261226T0000Z.npz') as z:
+        got = {int(h): z[h] for h in z.files}
+    assert sorted(got) == [6, 12, 18] and all(a.shape == (W.NY25, W.NX25) and a.dtype == np.uint8 for a in got.values())
+    at = lambda h, la, lo: int(got[h][int((90 - la) * 4), int((lo + 180) * 4)])                              # noqa: E731
+    for sea, land in (((50, -30), (65, -20)), ((36, -12), (52.5, -8))):  # by sea and by land
+        for la, lo in (sea, land):
+            assert [at(h, la, lo) for h in (6, 12, 18)] == [50, 25, 20]
+    for la, lo in ((52, 0), (55, 5), (48, 30), (60, 40), (20, 10)):
+        assert [at(h, la, lo) for h in (6, 12, 18)] == [0, 25, 20]
+    r, c = W.chance.cells('eu')                                         # every cell a place of the maps is drawn from is there
+    for a in (0, 1):
+        for b in (0, 1):
+            assert (got[18][r.astype(int) + a, (c.astype(int) + b) % W.NX25] == 20).all()
+    assert got[18][-1].max() == 0                                       # not the South Pole
+
+
 def test_the_share_of_the_ground_with_rain():
     ny, nx = W.GRID10['ny'], W.GRID10['nx']
     hit = np.zeros((ny, nx), bool)

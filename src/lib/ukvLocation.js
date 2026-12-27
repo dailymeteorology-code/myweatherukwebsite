@@ -1142,7 +1142,8 @@ export function nextHoursText(m, U) {
     } else {
       const c = hs.reduce((s, h) => s + (h.tcc ?? 50), 0) / hs.length;
       const night = hs.filter((h) => !h.isDay).length > hs.length / 2;
-      first = `${how === 'dry' ? 'Dry' : 'Mostly dry'} for the next ${SUMMARY_H} hours${/possible/.test(how) ? `, ${how}` : hs.filter((h) => h.cond === 'fog').length > 1 ? '' : c < 30 ? (night ? ' with clear skies' : ' with plenty of sunshine') : c > 85 ? ', staying cloudy' : c < 55 ? (night ? ' with clear spells' : ' with sunny spells') : ''}.`;
+      const rest = /possible/.test(how) ? `, ${how}` : hs.filter((h) => h.cond === 'fog').length > 1 ? '' : c < 30 ? (night ? ' with clear skies' : ' with plenty of sunshine') : c > 85 ? ', staying cloudy' : c < 55 ? (night ? ' with clear spells' : ' with sunny spells') : '';
+      first = how === 'dry' ? `Dry for the next ${SUMMARY_H} hours${rest}.` : `Mostly dry for the next ${SUMMARY_H} hours${rest}.`;
     }
   }
   /* one more thing, the most telling: thunderstorms (TCM NOVA), gusts, fog (two hours of it running), then frost */

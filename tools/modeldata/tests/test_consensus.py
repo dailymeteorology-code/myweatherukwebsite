@@ -311,6 +311,22 @@ def test_who_takes_part_is_fixed_when_a_run_is_first_listed(at):
     assert later['25 03'] == first and later['25 06']['members']['ifs'][8:13] == '25T00'
 
 
+def test_whose_forecasts_count_for_its_chance_of_rain_is_fixed_then_too(at, monkeypatch, tmp_path):
+    """What is made of them: mdata/chance.py and test_chance.py."""
+    from mdata import chance, europe
+    monkeypatch.setattr(chance, 'ENS', tmp_path / 'rain')
+    r = at(datetime(2026, 12, 25, 7, 20, tzinfo=UTC))
+    assert not any('ens' in x for x in r.values())                       # none there yet: the members' alone, and it stays so
+    chance.keep_share(datetime(2026, 12, 25, 0, tzinfo=UTC), {6: np.zeros((2, 2))})
+    later = at(datetime(2026, 12, 25, 10, 30, tzinfo=UTC))
+    assert later['25 03'] == r['25 03'] and later['25 06']['ens'] == '20261225T0000Z'
+    chance.keep_share(datetime(2026, 12, 25, 12, tzinfo=UTC), {6: np.zeros((2, 2))})
+    last = at(datetime(2026, 12, 25, 22, 20, tzinfo=UTC))
+    assert last['25 06'] == later['25 06'] and [last[f'25 {h}']['ens'][9:11] for h in ('15', '18')] == ['12', '12']
+    wide = europe.consensus_entry({'runs': list(last.values())})['runs']
+    assert [x.get('ens') for x in wide] == [x.get('ens') for x in last.values()]
+
+
 def test_a_run_is_listed_with_the_weather_radars_newest_image(at, monkeypatch):
     """What is made of it: mdata/ahead.py and test_ahead.py."""
     from mdata import ahead

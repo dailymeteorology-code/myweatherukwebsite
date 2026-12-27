@@ -16,6 +16,10 @@ can say it, for they do not agree:
   4. An hour that has gone by has no chance any more. It is 100 where the radar's scans say that 0.1 mm or more fell in it and 0
      where they do not. (Out of its sight nobody saw it, and the members' chance stays.)
   5. Past T+48 a step is of three or six hours, and the way is the same with numbers of its own (LATER, SIX).
+  6. From there on (27 Dec 2026) it counts as well how many of ECMWF's own forecasts bring rain: 30 of its two ensembles' to T+144
+     and 50 after (mdata/world.py reads them for the Location page), in the six hours in which the step lies, on the ground about the
+     place (SHARE, OVER_KM). From T+120 to T+240 the members' votes lose their say to them, for by then they tell nothing, and
+     where ECMWF's forecasts end the members are alone again (UPTO).
 
 The Brier skill (1: always right; 0: no better than always saying how often it rains at that lead), on weeks the numbers were not
 found on, at those places:
@@ -28,19 +32,36 @@ found on, at those places:
 It means what it says: where it gave 10 to 20 % it rained in 14 of 100, 30 to 40 % in 35, 50 to 60 % in 54, 70 to 80 % in 76, 90 %
 and more in 94 (in winter 15, 35, 54, 74 and 93). With the radar in it, one hour and a quarter past its image it has .560 in place
 of .453 (the map with the radar in it, within 10 km: .432), two hours and a quarter past it .508 in place of .456 (.359), measured
-on 78 starts it was not found on. Three hours at T+60 72 96 120 have .308 .355 .237 .093, six at T+144 and 168 .092 and .108 (59
-starts, only the world's models being kept for those). From ten days on it no longer knows better than how often it rains; at T+336
-it says so, 38 % of six hours, everywhere. The same reading at 47 airports of the Continent, with no radar and no UKV in it, has .387
-by what they reported, where the Met Office Global's share within 24 km has .263: it is not only right where it was found.
+on 78 starts it was not found on.
+
+Past two days, at 59 starts and again on weeks the numbers were not found on (of those days only the world's models are kept, and
+sixteen of ECMWF's forecasts were read):
+
+                                   three hours at T+60   72   96  120    six at T+144  168  240
+    this                                          .341 .375 .276 .141           .151 .170 .051
+    by the members' votes alone                   .309 .355 .238 .095           .095 .117 .001
+    how many of ECMWF's bring rain, as it is      .045 .094 -.007 -.172         .069 .132 .062
+
+With numbers from the 31 starts of September to December the 28 of January to August went from .226 to .265 at T+60 to 120, from
+.089 to .177 at T+144 and 168 and from -.005 to .089 at T+240, nearer on 25 of the 28. Where it says 15 % it rains in 14 of 100, 35 %
+in 36, 55 % in 55, 75 % in 72. By themselves ECMWF's forecasts have it too often (40 % where it rains in 23, T+60 to 120). How much
+each of them has, their middle, or the two ensembles apart told no more. Past T+264 the members are alone and know no better than how
+often it rains; at T+336 it says so, 38 % of six hours, everywhere.
+
+The same reading at 47 airports of the Continent, with no radar and no UKV in it, has .387 by what they reported, where the Met
+Office Global's share within 24 km has .263: it is not only right where it was found. Past two days it has .299 there at T+60 to 120
+and .182 at T+144 and 168, and had .237 and .083 by the votes alone (28 starts).
 
 A day's chance is not its likeliest hour's: src/lib/rainChance.js joins the hours.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import numpy as np
 
 from . import ahead
-from .common import GRIDS
+from .common import DATA, GRIDS, _replace, lonlat
 
 RAIN = 0.1                                 # mm/h: a member that has so much votes for rain; mm: so much in the time is rain
 ABOUT_KM, SIGHT_KM = 30.0, 12.5            # the ground about a place that votes are counted on, and what the radar has wet (a gaussian's sd)
@@ -50,12 +71,16 @@ HOUR = 0.2713, 0.7078, 1.0278, -0.1442, -0.0827                      # of an hou
 LATER, SIX = (0.4052, 0.3630, -1.0187, -0.2882), 0.3858              # of three hours: a + b x + ln(T / 96) (d + e x); so much more of six
 FITTED = (3, 48), (51, 336)                # the leads those were found at: past either end they stay
 RADAR, FADE = (1.0990, -0.7785, 0.9215), 0.4                         # the radar adds exp(-FADE x its image's age in hours) (a + b logit + c x), x that of the ground it has wet
+# past T+48 with ECMWF's forecasts: a + b logit + c x, x that of the share of them with rain on the ground about (a gaussian's sd in km); a, b, c at T+120 and before it, and at T+240
+SHARE, SHARE_AT, OVER_KM = ((-0.448, -0.075), (0.589, 0.0), (0.505, 0.889)), (120, 240), 28.0
+UPTO = 240, 264                                                      # from where to where that goes over into the members' alone, for there the forecasts end
+ENS, ENS_KEEP = DATA / 'world' / 'rain', 6                           # those shares (`keep_share`), of so many of ECMWF's runs
 MADE = 1                                   # raised when the way it is made changes (consensus.ConsensusModel.made)
 
 
-def _logit(v, least=LEAST):
+def _logit(v, least=LEAST, top=0.01):
     """ln(v / (1 - v)) of a share, kept off its ends."""
-    return np.log((v + least) / (1.01 - v))
+    return np.log((v + least) / (1 + top - v))
 
 
 _LO, _HI = _logit(0.0), _logit(1.0)
@@ -125,11 +150,72 @@ def _with_radar(m, run, h, n, km):
     return m + w * (RADAR[0] + RADAR[1] * m + RADAR[2] * x)
 
 
-def field(run, h, hours, grid, ballots):
-    """The chance (%) that it rains in so many hours up to T+h, on a grid. `ballots`: its `votes`."""
+# ── how many of ECMWF's forecasts bring rain ────────────────────────────
+def keep_share(run, wet):
+    """Keeps, of a run of ECMWF's two ensembles, how many in a hundred of its forecasts have rain in the six hours up to each step:
+    {step: rows from 90 N, columns from 180 W, a quarter of a degree apart} (mdata/world.py counts them)."""
+    ENS.mkdir(parents=True, exist_ok=True)
+    out = ENS / f'{ahead.tag(run)}.npz'
+    tmp = out.with_suffix('.tmp.npz')
+    np.savez_compressed(tmp, **{str(h): np.asarray(a, np.uint8) for h, a in wet.items()})
+    _replace(tmp, out)
+    for p in sorted(ENS.glob('*Z.npz'))[:-ENS_KEEP]:
+        p.unlink(missing_ok=True)
+
+
+def share_for(run):
+    """Which run of ECMWF's a run of MWUK takes them from (its tag): the newest there, no more than a day older; None without one.
+    Asked once, when the run is first listed (consensus.catalog_entry), so that every step of it on both maps says the same."""
+    tags = [p.stem for p in ENS.glob('*Z.npz')]
+    got = max((t for t in tags if t <= ahead.tag(run)), default=None)
+    return got if got and run - _of(got) <= timedelta(hours=24) else None
+
+
+_of = lambda t: datetime.strptime(t, '%Y%m%dT%H%MZ').replace(tzinfo=timezone.utc)             # noqa: E731
+_CELLS = {}
+
+
+def cells(grid):
+    """Where the places votes are counted for lie on the quarter degree: (rows from 90 N, columns from 180 W), in cells."""
+    if grid not in _CELLS:
+        lon, lat = lonlat(grid)
+        n = _size(grid)[0]
+        _CELLS[grid] = tuple(_blocks(a, n) for a in ((90 - lat) * 4, (lon + 180) * 4))
+    return _CELLS[grid]
+
+
+def share(ens, run, h, hours, grid):
+    """The share of ECMWF's forecasts (0-1) that have rain in the six hours in which the hours up to T+h of a run lie, at the places
+    votes are counted for; of two such times, each for as much of the hours as it has. None past their end, or if they are gone."""
+    from scipy import ndimage
+    end = (run - _of(ens)).total_seconds() / 3600 + h
+    first = int(6 * ((end - hours) // 6 + 1))
+    try:
+        with np.load(ENS / f'{ens}.npz') as z:
+            got = [(min(end, s) - max(end - hours, s - 6), z[str(s)]) for s in range(first, int(np.ceil(end / 6)) * 6 + 1, 6)]
+    except (OSError, KeyError):
+        return None
+    a = sum(np.float32(w / hours / 100) * x for w, x in got)
+    s = ndimage.map_coordinates(np.concatenate([a, a[:, :1]], 1), cells(grid), order=1, mode='nearest', output=np.float32)
+    return ndimage.gaussian_filter(s, OVER_KM / _size(grid)[1], mode='nearest', truncate=3)
+
+
+def _with_share(m, s, h):
+    """The logit with how many of ECMWF's forecasts bring rain."""
+    a, b, c = (float(np.interp(h, SHARE_AT, q)) for q in SHARE)
+    return m + float(np.interp(h, UPTO, (1, 0))) * (a + (b - 1) * m + c * _logit(s, 0.02, 0.02))
+
+
+def field(run, h, hours, grid, ballots, ens=None):
+    """The chance (%) that it rains in so many hours up to T+h, on a grid. `ballots`: its `votes`; `ens`: the run of ECMWF's whose
+    forecasts have a say in it past T+48 (`share_for`)."""
     from scipy import ndimage
     n, km, _ = _size(grid)
     m = members(h, hours)[ballots].astype(np.float32)
+    if ens and hours > 1 and h < UPTO[1]:
+        s = share(ens, run, h, hours, grid)
+        if s is not None:
+            m = _with_share(m, s, h)
     near = grid == 'uk' and hours < 2 and h <= 48
     fell = (ahead.kept(run) or ({}, None, None, {}))[3].get(h) if near else None
     if near and fell is None:

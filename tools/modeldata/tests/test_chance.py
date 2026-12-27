@@ -3,6 +3,7 @@
 26 Dec 2026: it is made of how many of the members have rain about a place and, in the first hours, of the radar. More of
 them never make it less likely; an hour gone by has no chance but what fell; where or when the radar has nothing to say it is
 the members' alone; it is the same whichever layer is made first; and a place has the same on the UK's and on Europe's map.
+27 Dec 2026: past two days how many of ECMWF's forecasts bring rain has a say in it, of the run fixed when MWUK's is listed.
 """
 import os
 import sys
@@ -18,7 +19,7 @@ os.environ.pop('MDATA_GRID', None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from mdata import ahead as A, chance as X, consensus as C, europe as E   # noqa: E402
-from mdata.common import GRIDS                                           # noqa: E402
+from mdata.common import GRIDS, grid_meta, lonlat                        # noqa: E402
 
 T0 = datetime(2026, 12, 26, 9, tzinfo=timezone.utc)
 LAST = T0 + timedelta(hours=3, minutes=45)                                # the radar's newest image
@@ -157,6 +158,101 @@ def test_a_newer_image_changes_the_hours_about_it(monkeypatch):
     assert (X.field(T0, 6, 1, 'uk', ballots(4)) - was)[WELL].min() > 40 and X.field(T0, 4, 1, 'uk', ballots(4))[190, 210] == 100
 
 
+# ── how many of ECMWF's forecasts bring rain ────────────────────────────
+ECM = T0 - timedelta(hours=9)                                            # ECMWF's run that T0's takes them from
+ROW, COL = np.mgrid[:721, :1440]                                         # the quarter degree: rows from 90 N, columns from 180 W
+
+
+@pytest.fixture
+def ecmwf(monkeypatch, tmp_path):
+    """ecmwf({step: per cent}, run): its file, a test's own; the places are those of these tests' own map."""
+    from pyproj import Transformer
+
+    def where(name):
+        if name == 'eu':
+            return lonlat('eu')
+        g = grid_meta(name)
+        return Transformer.from_crs(g['proj'], 'EPSG:4326', always_xy=True).transform(
+            *np.meshgrid(g['x0'] + g['dx'] * np.arange(g['nx']), g['y_top'] - g['dx'] * np.arange(g['ny'])))
+    monkeypatch.setattr(X, 'ENS', tmp_path / 'rain')
+    monkeypatch.setattr(X, '_CELLS', {})
+    monkeypatch.setattr(X, 'lonlat', where)
+
+    def keep(wet, run=ECM):
+        X.keep_share(run, {h: np.broadcast_to(np.uint8(a), ROW.shape) for h, a in wet.items()})
+        return A.tag(run)
+    return keep
+
+
+def test_the_share_is_read_where_the_place_is(ecmwf):
+    west_east = np.where(COL < 700, np.clip(COL - 600, 0, 100), 0)       # a cell more, a hundredth more: from 30 to 5 W, and from 65 to 40 N
+    for grid in ('uk', 'eu'):
+        lon, lat = (X._blocks(a, 2 if grid == 'uk' else 1) for a in X.lonlat(grid))
+        inner = np.zeros(lat.shape, bool)
+        inner[25:-25, 25:-25] = True                                     # (over some ground: at a map's edge that is more of the one side)
+        s = X.share(ecmwf({72: np.clip(ROW - 100, 0, 100)}), ECM, 72, 6, grid)
+        assert s.shape == lat.shape and s.dtype == np.float32 and np.allclose(s[inner], np.clip((65 - lat[inner]) / 25, 0, 1), atol=2e-3 if grid == 'uk' else 0.01)
+        s, on = X.share(ecmwf({72: west_east}), ECM, 72, 6, grid), inner & (lon > -28) & (lon < -7) & (np.abs(lat) < 63)
+        assert on.sum() > 1000 and np.allclose(s[on], (lon[on] + 30) / 25, atol=5e-3)
+    s = X.share(ecmwf({72: np.where((COL < 40) | (COL >= 1400), 100, 0)}), ECM, 72, 6, 'eu')
+    assert (s[(np.abs(lon) > 179.8) & (lat < 60)] > 0.99).all()          # the two sides of the date line join
+
+
+def test_the_six_hours_that_a_step_lies_in(ecmwf):
+    of = ecmwf({h: h // 6 for h in range(6, 277, 6)})                    # each says which it is: that up to T+72 of its own is the twelfth
+    at = lambda run, h, hours: None if (s := X.share(of, run, h, hours, 'uk')) is None else round(100 * float(s[0, 0]), 3)     # noqa: E731
+    run = ECM + timedelta(hours=12)
+    assert [at(run, h, 3) for h in (54, 57, 60, 63)] == [11, 12, 12, 13]
+    assert at(run, 126, 6) == 23 and at(run, 264, 6) == 46 and at(run, 270, 6) is None                    # to its last step, and past it
+    run = ECM + timedelta(hours=9)                                       # the runs in between end half way through two of them
+    assert [at(run, h, 3) for h in (54, 57, 60, 63)] == [11, 11, 12, 12] and [at(run, h, 6) for h in (126, 132, 264)] == [22.5, 23.5, 45.5]
+    assert at(run, 270, 6) is None and X.share('20200101T0000Z', run, 72, 3, 'uk') is None                 # and one that is gone
+
+
+def test_the_newest_run_of_ecmwfs_there_is(ecmwf):
+    assert X.share_for(T0) is None
+    for k in (0, 12, 24):
+        ecmwf({6: 1}, ECM + timedelta(hours=k))                          # 26 Dec 00Z and 12Z, 27 Dec 00Z
+    day = lambda h: datetime(2026, 12, 26, tzinfo=timezone.utc) + timedelta(hours=h)                       # noqa: E731
+    assert [X.share_for(day(h)) for h in (-3, 0, 9, 12, 21, 24, 48)] == [None, '20261226T0000Z', '20261226T0000Z', *['20261226T1200Z'] * 2, *['20261227T0000Z'] * 2]
+    assert X.share_for(day(51)) is None                                  # more than a day old: the members alone
+    for k in range(36, 109, 12):
+        ecmwf({6: 1}, ECM + timedelta(hours=k))
+    assert len(list(X.ENS.glob('*'))) == X.ENS_KEEP and X.share_for(day(108)) == '20261230T1200Z'
+
+
+def test_past_two_days_more_of_ecmwfs_forecasts_make_it_likelier(ecmwf):
+    q, a, b, c = ballots(4), *(n[0] for n in X.SHARE)
+    m = float(X.members(72, 3)[q[50, 50]])
+    p = []
+    for s in (0, 30, 60, 100):
+        got = X.field(T0, 72, 3, 'uk', q, ecmwf({84: s}))
+        assert got.shape == (NY, NX) and np.allclose(got, 100 / (1 + np.exp(-(a + b * m + c * np.log((s / 100 + 0.02) / (1.02 - s / 100))))), atol=0.05)
+        p.append(float(got[50, 50]))
+    assert np.all(np.diff(p) > 5) and p[0] < alone(72, 3, 4) < p[-1]
+    assert np.all(np.diff([X.field(T0, 72, 3, 'uk', ballots(k), ecmwf({84: 30}))[50, 50] for k in (0, 2, 4, 6, 8)]) > 0)
+
+
+def test_the_members_votes_count_for_less_and_less_after_five_days(ecmwf):
+    of = ecmwf({h: 60 for h in range(6, 277, 6)})
+    apart = lambda h: float(np.ptp([X.field(T0, h, 6, 'uk', ballots(k), of)[50, 50] for k in (0, 8)]))       # noqa: E731
+    gap = [apart(h) for h in (126, 168, 204, 222, 240)]                  # between none and all of them for rain
+    assert gap[0] > 25 and np.all(np.diff(gap) < 0) and gap[-1] < 1e-3   # by T+240 how many of ECMWF's bring it is all that counts
+    assert [round(float(X.field(T0, 240, 6, 'uk', ballots(4), ecmwf({246: s, 252: s}))[50, 50])) for s in (0, 20, 50, 80, 100)] == [3, 22, 48, 75, 97]
+
+
+def test_where_ecmwfs_forecasts_have_no_say(ecmwf):
+    of = ecmwf({h: 100 for h in range(6, 277, 6)})
+    for h, hours in ((24, 1), (48, 1), (264, 6), (300, 6), (360, 6)):    # the first two days, and past its end
+        assert np.array_equal(X.field(T0, h, hours, 'uk', ballots(4), of), X.field(T0, h, hours, 'uk', ballots(4)))
+    assert np.array_equal(X.field(T0, 72, 3, 'uk', ballots(4), '20200101T0000Z'), X.field(T0, 72, 3, 'uk', ballots(4)))
+    q, (a, b, c), part = ballots(4), (n[1] for n in X.SHARE), []
+    for h in (240, 246, 252, 258, 264):                                  # it goes over into theirs, step by step
+        m = X.members(h, 6)[q[50, 50]]
+        part.append((X._logit(X.field(T0, h, 6, 'uk', q, of)[50, 50] / 100, 0, 0) - m) / (a + (b - 1) * m + c * np.log(1.02 / 0.02)))
+    assert np.allclose(part, [1, 0.75, 0.5, 0.25, 0], atol=1e-3)
+
+
 # ── the layer ───────────────────────────────────────────────────────────
 @pytest.fixture
 def mwuk(monkeypatch):
@@ -165,6 +261,7 @@ def mwuk(monkeypatch):
     fields = [(k, np.where(np.abs(I - 130 - 40 * n) < 45, 2.0, 0.0).astype(np.float32)) for n, k in enumerate(FIVE)]
     monkeypatch.setattr(m, 'rates', lambda run, h: asked.append(h) or fields)
     monkeypatch.setattr(m, 'steps', lambda run: C.LEADS)
+    monkeypatch.setattr(m, 'entry', lambda run: {})
     m.asked = asked
     return m
 
@@ -215,6 +312,7 @@ def test_a_place_has_the_same_on_europes_map(mwuk, monkeypatch):
     g, m = GRIDS['eu'], E.ConsensusEurope()
     monkeypatch.setattr(m, '_uk', mwuk)
     monkeypatch.setattr(m, 'steps', lambda run: C.LEADS)
+    monkeypatch.setattr(m, 'entry', lambda run: {})
     asked = []
     monkeypatch.setattr(m, 'rates', lambda run, h: asked.append(h) or [(k, np.full((g['ny'], g['nx']), 0.0 if n else 1.0, np.float32), 1.0) for n, k in enumerate(('mo_global', 'ifs', 'aifs', 'gfs'))])
     box, w = E.uk_block()
@@ -228,6 +326,23 @@ def test_a_place_has_the_same_on_europes_map(mwuk, monkeypatch):
     m.field(T0, 24, 'precip_rate', None)
     m.field(T0, 24, 'rain_chance', None)
     assert asked == [2, 5, 24, 72, 24]
+
+
+def test_a_place_has_the_same_on_europes_map_with_ecmwfs_forecasts_in_it(mwuk, monkeypatch, ecmwf):
+    m, of = E.ConsensusEurope(), ecmwf({h: np.where(COL < 710, 90, 10) for h in range(6, 277, 6)})          # most of them wet west of 2.5 W
+    for x in (mwuk, m):
+        monkeypatch.setattr(x, 'entry', lambda run: {'ens': of})
+        monkeypatch.setattr(x, 'steps', lambda run: C.LEADS)
+    monkeypatch.setattr(m, '_uk', mwuk)
+    monkeypatch.setattr(m, 'rates', lambda run, h: [(k, np.full((GRIDS['eu']['ny'], GRIDS['eu']['nx']), 0.0 if n else 1.0, np.float32), 1.0) for n, k in enumerate(('mo_global', 'ifs', 'aifs', 'gfs'))])
+    box, w = E.uk_block()
+    lon = lonlat('eu')[0]
+    for h in (48, 51, 72, 168):
+        uk, eu = mwuk.field(T0, h, 'rain_chance', None), m.field(T0, h, 'rain_chance', None)
+        assert np.allclose(eu[box][w == 1], E.down(uk)[w == 1], atol=1e-3)
+        off = eu[-1]                                                     # North Africa and past it: one of the four has rain there
+        assert np.allclose(off[lon[-1] < -4], off[0], atol=0.01) and np.allclose(off[lon[-1] > -1], off[-1], atol=0.01)
+        assert (off[0] > off[-1] + 15) == (h > 48) and np.isfinite(eu).all()
 
 
 def test_a_member_votes_on_the_wide_map_from_the_rate_that_is_rain_on_the_uks(monkeypatch):

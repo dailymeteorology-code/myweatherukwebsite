@@ -6,7 +6,8 @@ forecast to 10 days, make it so you can search any location in the world").
     late   the days no run of the Met Office Global reaches, 7 to 11 days on, everywhere: ECMWF's two ensembles, the IFS's
            and the AIFS's, 25 forecasts of each. This far out one forecast is one of many that could happen, so what is kept is
            the middle of the fifty, the range most of them fall in, and how many of them bring rain. How many bring rain is kept
-           from the first day on: from the third on it says more than any one model does (server/worldWeather.js).
+           from the first day on: from the third on it says more than any one model does (server/worldWeather.js). That count is
+           kept over sea and land as well, for the chance of rain on MWUK's maps (Wet; mdata/chance.py).
 
         python -m mdata.world near|late [2026-12-25T12:00Z]   (without a run: the newest whole one, if it is not made yet)
 
@@ -30,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import chance
 from .common import DATA, encode, write_json
 from .models import ECM_HOSTS, VARIABLES, _utc
 
@@ -249,6 +251,34 @@ class Rows:
             to[where] = q[where]
 
 
+class Wet:
+    """How many of the forecasts bring rain in each six hours, over sea and land, wherever the maps of Europe and the UK lie: for
+    MWUK's own chance of rain (mdata/chance.py). `add` takes the running totals (mm) of one forecast after another, step by step."""
+
+    def __init__(self):
+        r, c = chance.cells('eu')
+        on = np.zeros((NY25, NX25), bool)
+        for a in (0, 1):
+            for b in (0, 1):
+                on[r.astype(int) + a, (c.astype(int) + b) % NX25] = True
+        self.at = np.flatnonzero(on)
+        self.was, self.wet, self.of = {}, {}, {}
+
+    def add(self, h, who, mm):
+        now, was = mm[self.at].astype(np.float32), self.was.get(who)
+        if was is not None or h == RAIN_STEPS[0]:            # (one that was not read at the step before is counted from the next on)
+            self.wet[h] = self.wet.get(h, 0) + ((now if was is None else now - was) >= WET6).astype(np.int16)
+            self.of[h] = self.of.get(h, 0) + 1
+        self.was[who] = now
+
+    def keep(self, run):
+        out = {}
+        for h in RAIN_STEPS:
+            out[h] = np.zeros(NY25 * NX25, np.uint8)
+            out[h][self.at] = np.rint(100.0 * self.wet[h] / self.of[h])
+        chance.keep_share(run, {h: a.reshape(NY25, NX25) for h, a in out.items()})
+
+
 def _partial(folder):
     """Where a cube is made, beside its place, empty."""
     tmp = folder.with_name(folder.name + '.partial')
@@ -335,6 +365,7 @@ def late(run=None, steps=None):
     up = (za.astype(np.float32) - zi) * LAPSE                 # the AIFS's temperatures brought to the IFS's ground
     parity = day_parity(lon)
     rows = Rows(order, steps, cells.size)
+    wet = Wet() if whole else None
     threads = int(os.environ.get('MDATA_THREADS', '6'))
     got = 0
 
@@ -349,7 +380,7 @@ def late(run=None, steps=None):
     def ask(h):
         return {pool.submit(ens.read, run, h, p, m): (ens.name, p, m) for ens, p, m in wants(h)}
 
-    def take(jobs):
+    def take(jobs, h):
         """Each (model, field) of a step asked for: (members, cells)."""
         nonlocal got
         size, out = {}, {}
@@ -359,7 +390,10 @@ def late(run=None, steps=None):
             name, p, m = jobs[f]
             msg = f.result()
             got += len(msg)
-            v, unit = grid_values(msg, cells)
+            a, unit = grid_values(msg, slice(None))
+            if p == 'tp' and wet:
+                wet.add(h, (name, m), a * 1000.0 if unit == 'm' else a)
+            v = a[cells]
             if p in ('2t', '2d', 'mx2t6', 'mn2t6'):
                 v = v - 273.15
             elif p in ('tp', 'sf') and unit == 'm':
@@ -383,7 +417,7 @@ def late(run=None, steps=None):
         for h in every[i:i + 2]:
             if h not in asked:
                 asked[h] = ask(h)
-        return take(asked.pop(every[i]))
+        return take(asked.pop(every[i]), every[i])
 
     def fell(a, b):
         """What fell between two steps in the forecasts both have, from the start without the first: {ensemble: (members, cells) mm}."""
@@ -468,6 +502,8 @@ def late(run=None, steps=None):
     write_cube(folder, rows, cells, GRID25, np.rint(lsm * 100).astype(np.uint8), zi, {
         'kind': 'late', 'run': run.isoformat(), 'tag': tag, 'spans': [6] * len(steps),
         'members': {'ifs': LATE_IFS['tp'], 'aifs': LATE_AIFS['tp']}, 'wet': {'h6': WET6, 'h12': WET12}})
+    if wet:
+        wet.keep(run)
     prune('late', LATE_KEEP)
     print(f'world late {tag}: {len(steps)} steps, {cells.size} cells, {got / 1e6:.0f} MB read, {time.time() - t0:.0f} s')
 

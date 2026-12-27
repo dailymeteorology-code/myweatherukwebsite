@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T18:16:02.893Z",
+ "made": "2026-12-27T18:17:25.224Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -6841,7 +6841,6 @@
   "{0} flood warnings are in force in Scotland",
   "{0} for {1}",
   "{0} for the next {1} hours.",
-  "{0} for the next {1} hours{2}.",
   "{0} for the rest of the {1}.",
   "{0} for this place",
   "{0} forecasts from {1}, blended at {2} km",
@@ -7292,6 +7291,7 @@
   "Disruptive snow is possible, {0}.",
   "Disruptive snow: {0}",
   "Drier than usual is favoured: fewer wet days overall{0}.",
+  "Dry for the next {0} hours{1}.",
   "Dry in {0}.",
   "Dry over all of {0}",
   "Dry, powdery snow: {0} cm from 1 mm of water",
@@ -7568,6 +7568,7 @@
   "Moderate thunderstorm risk ({0}%), mainly around {1} · TCM NOVA",
   "Most likely · {0}",
   "Most likely between {0}° and {1}°",
+  "Mostly dry for the next {0} hours{1}.",
   "moving {0} at {1} mph",
   "much {0} than normal",
   "MWUK {0} outlook: {1}",
