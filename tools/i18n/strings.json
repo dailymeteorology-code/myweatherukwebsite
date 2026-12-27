@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T18:17:25.224Z",
+ "made": "2026-12-27T18:39:30.770Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -7312,6 +7312,7 @@
   "Enhanced risk of thunderstorms: {0}",
   "Enhanced risk, mainly around {0}.",
   "Enhanced thunderstorm risk ({0}%), mainly around {1} · TCM NOVA",
+  "EUMETSAT has sent nothing since {0}",
   "Europe today: {0}",
   "Event \"{0}\" saved.",
   "Every {0} hours from {1}",
@@ -7524,6 +7525,7 @@
   "Made every hour from the newest run for Europe ({0}).",
   "Made from {0}.",
   "made in {0} min",
+  "Made with the radar, which has sent nothing since {0}",
   "major outage for {0}",
   "Major outage on {0} systems",
   "Making a new run: {0}%",
@@ -7866,6 +7868,7 @@
   "The members' average map: {0}",
   "The Met Office 1 km rain radar, every 15 minutes{0}",
   "The Met Office has no weather warnings for {0}.",
+  "The Met Office has sent nothing since {0}",
   "The Met Office UKV (2 km, its last four runs) and Global, the German weather service’s ICON-D2 and ICON-EU, ECMWF’s IFS and AIFS, and NOAA’s GFS, with the ECMWF IFS (50 members), ECMWF AIFS (50), ICON-EU (40) and NOAA GEFS (30) ensembles: {0}, all public open data. Where a run stops short of ten days, the same model’s last longer one carries it on.",
   "The middle of ECMWF's {0} forecasts, every three hours from here.",
   "The middle of ECMWF's {0} forecasts, every three hours. The weather is less certain this far ahead, and there are fewer measures.",

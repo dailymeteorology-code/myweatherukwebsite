@@ -564,9 +564,18 @@ async function readRadarStart() {
 /** The catalogue with each run's radar start: `radar: { at, to, vars }`. */
 export const withRadarStart = (models, of) => (models || []).map((m) => (!of?.[m.id] ? m
   : { ...m, runs: (m.runs || []).map((r) => { const s = of[m.id][runTag(r.run)]; return s ? { ...r, radar: { at: s.at, to: s.to, vars: s.vars || [] } } : r; }) }));
-/* Every ten minutes: exit 0 at once when there is no newer image. One at a time and never beside the catalogue, which reads and
-   writes the same runs; one that is due while the catalogue is being made starts when that is done. */
-let aheadBusy = false, aheadDue = false;
+/* As soon as a newer image is in (27 Dec 2026, `newImage`) and every ten minutes: exit 0 at once when there is nothing to do. One at a
+   time and never beside the catalogue, which reads and writes the same runs; one that is due while the catalogue is being made starts
+   when that is done. */
+let aheadBusy = false, aheadDue = false, imageSeen = null;
+/** After every look at the radar: an image that had not come in before is carried on at once (while the last one still is, a minute later). */
+async function newImage() {
+  if (aheadBusy) return;
+  const at = (await readJsonAsync(path.join(DATA, 'live', 'radar', 'index.json')))?.times?.at?.(-1);
+  if (!at || at === imageSeen) return;
+  imageSeen = at;
+  refreshAhead();
+}
 function refreshAhead() {
   if (aheadBusy) return;
   if (catalogBusy) { aheadDue = true; return; }
@@ -630,6 +639,7 @@ function refreshLive(lane) {
   python(['mdata.live', 'update', lane], (code, err) => {
     liveBusy[lane] = false;
     if (code) console.warn(`[modeldata] live ${lane} update failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
+    if (lane === 'fast') newImage();
   });
 }
 
@@ -1002,7 +1012,7 @@ export function mountModelData(app) {
     setInterval(refreshCatalog, 3 * 60 * 1000).unref();      // new runs and new steps within ~3 min of reaching AWS
     setInterval(() => watchJobs().catch(() => {}), 5 * 60 * 1000).unref();   // a layer that stands still
     radarFirst = readRadarStart();
-    setInterval(refreshAhead, 10 * 60 * 1000).unref();       // MWUK's first hours from the newest radar image
+    setInterval(refreshAhead, 10 * 60 * 1000).unref();       // MWUK's first hours from the newest radar image (and as soon as one is in)
     refreshLive('fast');
     setInterval(() => refreshLive('fast'), 60 * 1000).unref();       // radar, lightning, right now: within a minute of reaching AWS
     refreshLive('sat');
