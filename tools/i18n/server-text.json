@@ -199,7 +199,10 @@
   "Sea-effect showers (sea minus 850 hPa)", "Beaufort force", "Wind power (100 m)", "Equivalent potential temperature 850 hPa (θe)", "Supercell composite (SCP)",
   "Energy-helicity index 0-3 km (EHI)", "Temperature anomaly 850 hPa (vs 1991-2020)", "500 hPa height anomaly (vs 1991-2020)", "Pressure anomaly (vs 1991-2020)",
   "Stargazing (clear, dark sky)", "Aurora chance (rough guide)", "Temperature (2 m)", "Dew point (2 m)", "Wind gust", "Mean wind (10 m)", "Snowfall (24 h, approx.)", "Rain falling",
-  "The forecast for the rest of the world is being prepared. Try again in a few minutes.", "The forecast could not be read. Try again in a moment."
+  "The forecast for the rest of the world is being prepared. Try again in a few minutes.", "The forecast could not be read. Try again in a moment.",
+  "Sign in to set up notifications.", "Turn notifications on for this device first.", "Choose where your notifications are for first.", "Notifications cover the UK and Ireland. Pick a place there.",
+  "That device is no longer on your account.", "No device to add.", "This browser gave a push address the site does not recognise.", "That is enough tests for now. Try again in a few minutes.", "That test is for the admin.",
+  "The forecast is being prepared. Try again in a few minutes.", "The forecast could not be read just now. Try again in a few minutes.", "Too many changes at once. Try again in a minute.", "Too many requests — slow down."
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",

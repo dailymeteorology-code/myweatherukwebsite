@@ -16,7 +16,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell, BellOff, MapPin, Navigation, Search, Sun, CloudRain, Zap, AlertTriangle, Moon, Clock, Loader2, Check,
-  Smartphone, Monitor, Trash2, Send, ShieldAlert, Share, PlusSquare, Settings as SettingsIcon,
+  Smartphone, Monitor, Trash2, Send, ShieldAlert, Share, PlusSquare, Settings as SettingsIcon, LogIn, UserPlus,
 } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { useTheme } from '@/components/ThemeContext';
@@ -388,11 +388,24 @@ function AdminTest({ me, setMe }) {
   );
 }
 
+/* what the page is for: at its top, and for somebody who is not signed in the whole of it */
+function Hero({ children }) {
+  return (
+    <header className="nt-glass nt-hero">
+      <p className="nt-eyebrow"><Bell />MyWeatherUK</p>
+      <h1>Notifications</h1>
+      <p>Your forecast at the times you choose, and a heads-up when rain is about to start or stop, lightning is nearby, or a Met Office warning covers you.</p>
+      {children}
+    </header>
+  );
+}
+
 export default function Notifications() {
   const { isDark } = useTheme();
   const { user } = useAuth();
   const [me, setMe] = useState(null);
   const [error, setError] = useState(null);
+  const [signedOut, setSignedOut] = useState(false);           // nobody is signed in, or it has run out
   const [saved, setSaved] = useState(false);
   const [endpoint, setEndpoint] = useState(null);
   const [mapKm, setMapKm] = useState(null);
@@ -400,7 +413,7 @@ export default function Notifications() {
 
   useEffect(() => { document.title = 'Notifications · MyWeatherUK'; }, []);
   useEffect(() => {
-    api('GET', 'me').then(setMe).catch((e) => setError(e.message));
+    api('GET', 'me').then(setMe).catch((e) => { setError(e.message); setSignedOut(e.status === 401); });
     currentEndpoint().then(setEndpoint);
   }, []);
   /* "where I am": refresh it while the page is open */
@@ -439,8 +452,17 @@ export default function Notifications() {
     return (
       <div className={`nt-root${isDark ? '' : ' is-light'}`}>
         <style>{CSS}</style>
+        <div className="nt-ambient" aria-hidden="true"><i /><i /></div>
         <main className="nt-wrap">
-          <div className="nt-glass nt-sec">{error ? <div className="nt-error" role="alert">{error}</div> : <Loader2 className="animate-spin" aria-label="Loading" />}</div>
+          {signedOut ? (
+            <Hero>
+              <p>{error}</p>
+              <div className="nt-btns" style={{ marginTop: 14 }}>
+                <Link to="/login" className="nt-btn is-primary"><LogIn />Sign in</Link>
+                <Link to="/register" className="nt-btn"><UserPlus />Create an account</Link>
+              </div>
+            </Hero>
+          ) : <div className="nt-glass nt-sec">{error ? <div className="nt-error" role="alert">{error}</div> : <Loader2 className="animate-spin" aria-label="Loading" />}</div>}
         </main>
       </div>
     );
@@ -455,15 +477,12 @@ export default function Notifications() {
       <style>{CSS}</style>
       <div className="nt-ambient" aria-hidden="true"><i /><i /></div>
       <main className="nt-wrap">
-        <header className="nt-glass nt-hero">
-          <p className="nt-eyebrow"><Bell />MyWeatherUK</p>
-          <h1>Notifications</h1>
-          <p>Your forecast at the times you choose, and a heads-up when rain is about to start or stop, lightning is nearby, or a Met Office warning covers you.</p>
+        <Hero>
           <span className="nt-chip" style={{ '--k': anyDevice && spot ? 'var(--ad-green)' : 'var(--ad-amber)' }} role="status">
             {anyDevice && spot ? <Check /> : <AlertTriangle />}
             {!anyDevice ? 'Turn notifications on for a device to start.' : !spot ? 'Choose where your notifications are for.' : `On for ${me.devices.length} device${me.devices.length === 1 ? '' : 's'}, for ${prefs.place.name || 'your spot'}.`}
           </span>
-        </header>
+        </Hero>
 
         <ThisDevice me={me} setMe={setMe} endpoint={endpoint} setEndpoint={setEndpoint} />
         <Where prefs={prefs} change={change} setMe={setMe} />

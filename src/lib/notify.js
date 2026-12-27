@@ -31,7 +31,7 @@ export async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'The site could not be reached. Try again in a moment.');
+  if (!r.ok) throw Object.assign(new Error(j.error || 'The site could not be reached. Try again in a moment.'), { status: r.status });
   return j;
 }
 
