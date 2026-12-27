@@ -249,6 +249,9 @@ export const howDry = (chance, warmest) => ((chance ?? 0) < 25 ? 'dry' : chance 
 /** "42% chance of rain"; of snow where it is far too cold for anything else. (Nearer zero the chance of snow is MWUK FROST's to say.) */
 export const chanceOf = (warmest) => ((warmest ?? 9) <= -3 ? 'chance of snow' : 'chance of rain');
 
+/** A day that stays dry before a night that more likely than not does not. */
+export const wetLater = (d) => !!d.dayPart && !!d.nightPart && !isWet(d.dayPart.cond) && isWet(d.nightPart.cond) && (d.nightPart.pRain ?? 0) >= 50;
+
 /** A day of the outlook in words. Its chance of rain is that of the day and the night after it: where the day stays dry and the
     night more likely than not does not, the words say so ("Cloudy, rain later" over 100 %; it read "Cloudy" alone). And where neither
     is a wet one, but rain at some time of the two is as likely as not, they say that, from the same 45 % on as howDry ("Partly
@@ -256,7 +259,7 @@ export const chanceOf = (warmest) => ((warmest ?? 9) <= -3 ? 'chance of snow' : 
 export function dayWords(d) {
   const a = d.dayPart, b = d.nightPart, lead = a || b || d, words = condLabel(lead.cond, !!a || !b, lead.windy);
   if (a && b && !isWet(a.cond) && !isWet(b.cond) && (d.pRain ?? 0) >= 45) return (d.hi ?? 9) <= 1 ? `${words}, snow possible` : `${words}, rain possible`;
-  if (!a || !b || isWet(a.cond) || !isWet(b.cond) || (b.pRain ?? 0) < 50) return words;
+  if (!wetLater(d)) return words;
   return /^thunder/.test(b.cond) ? `${words}, storms later` : /snow|blizzard/i.test(b.cond) ? `${words}, snow later` : `${words}, rain later`;
 }
 

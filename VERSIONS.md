@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.39.009 | 2026-12-27 | Patch | — | Comparing places shows the night's rain; the moon keeps clear of every button | The Christmas list (Dec) |
 | 1.39.008 | 2026-12-27 | Patch | — | The moon no longer stands behind the buttons of a place's page | The Christmas list (Dec) |
 | 1.39.007 | 2026-12-27 | Patch | — | Notifications says what it is for when you are not signed in | The Christmas list (Dec) |
 | 1.39.006 | 2026-12-27 | Patch | — | TCM Verification counts the model as it is now | The Christmas list (Dec) |

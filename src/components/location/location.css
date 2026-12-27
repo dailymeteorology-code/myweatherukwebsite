@@ -910,6 +910,9 @@ html:not([lang^='en']):not([lang='zh']) .lw-today-text p { grid-template-columns
 .lw-compare-table > b { display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-compare-day { font-weight: 650; color: var(--ink2); }
 .lw-compare-cell { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+/* the day's sky, and small beside it the night's where that is the wet one: a dry cloud over "94%" said two things */
+.lw-compare-sky { display: inline-flex; align-items: flex-end; flex: none; }
+.lw-compare-sky svg + svg { margin-left: -3px; }
 .lw-compare-num { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; }
 .lw-compare-cell b { font-weight: 650; }
 .lw-compare-cell small { color: var(--ink3); }

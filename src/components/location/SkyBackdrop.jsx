@@ -280,6 +280,27 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
     let flash = { a: 0, next: 4, bolt: null };
     let bowImg = null;                                     // the rainbow, made when first wanted for this size
     let shooting = { next: 3, list: [] };                  // shooting stars in flight
+    /* white words cannot be read on the moon: it stands beside the page's big temperature, where there are none, however far down
+       that is (27 Dec 2026: at a height of its own it sat behind the Compare and Edit buttons of whoever has saved places). In the
+       page, not in the window, so it stays put when the page is scrolled; looked up twice a second, and it glides to a new place */
+    const heroY = () => {
+      const el = wrapRef.current?.parentElement?.querySelector('.lw-hero-temp');
+      let y = el ? el.offsetHeight / 2 : 0;
+      for (let e = el; e && e !== document.body; e = e.offsetParent) y += e.offsetTop;
+      return Math.min(y, H * 0.6);                         // 0: there is none
+    };
+    const moonAt = { y: 0, to: 0, asked: -1e9, drawn: 0, found: false };
+    const moonHeight = (now) => {
+      let jump = reduce || now - moonAt.drawn > 3000;
+      if (reduce || now - moonAt.asked > 500) {
+        const y = heroY();
+        jump ||= !moonAt.found;
+        Object.assign(moonAt, { asked: now, found: y > 0, to: y || H * 0.13 });
+      }
+      moonAt.y = jump ? moonAt.to : moonAt.to + (moonAt.y - moonAt.to) * Math.exp(-(now - moonAt.drawn) / 500);
+      moonAt.drawn = now;
+      return moonAt.y;
+    };
 
     const resize = () => {
       if (contained) {
@@ -370,9 +391,7 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
         ctx.fillRect(0, 0, W, H);
       }
       if (cur.moon > 0.01 && !contained) {          // a card's symbol already carries the moon
-        /* white words cannot be read on it: on a phone it stands at the edge, clear of the titles in the middle, on wider
-           screens beside the big temperature, below the Compare and Edit buttons (27 Dec 2026: it sat behind them) */
-        const mx = W < 700 ? W - 32 : W * 0.8, my = W < 700 ? H * 0.13 : Math.max(250, H * 0.3), mr = Math.max(16, Math.min(30, W / 50));
+        const mx = W < 700 ? W - 44 : W * 0.8, my = moonHeight(now), mr = Math.max(16, Math.min(30, W / 50));
         ctx.globalAlpha = cur.moon;
         const g = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 6);
         g.addColorStop(0, 'rgba(220,230,255,0.22)');
@@ -732,7 +751,14 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
       /* a card off screen stops drawing until it is scrolled back */
       io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; start(); });
       io.observe(wrapRef.current);
-    } else window.addEventListener('resize', onResize);
+    } else {
+      window.addEventListener('resize', onResize);
+      /* a still sky is drawn again when the page has moved the temperature its moon stands beside */
+      if (reduce) {
+        ro = new ResizeObserver(() => { const y = heroY(); if (y && cur.moon > 0.01 && Math.abs(y - moonAt.y) > 2) frame(performance.now()); });
+        ro.observe(wrapRef.current.parentElement);
+      }
+    }
     const onVis = () => {
       if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else start();
     };

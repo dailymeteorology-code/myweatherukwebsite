@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nearestPlace, placesReady, readPlaces, searchWorld, sightAt } from './worldPlaces.js';
-import { atClock, clockZone, dayWords, hhmm, inZone, setClock, shape, sunTimes, timeThere, ukDay, uvIndex, weatherBetween } from '../src/lib/ukvLocation.js';
+import { atClock, clockZone, dayWords, hhmm, inZone, setClock, shape, sunTimes, timeThere, ukDay, uvIndex, weatherBetween, wetLater } from '../src/lib/ukvLocation.js';
 
 const H = 36e5, utc = (s) => Date.parse(`${s}:00Z`);
 const first = (q) => searchWorld(q)[0];
@@ -118,6 +118,8 @@ test('a day whose rain comes in the night says so', () => {
   assert.equal(dayWords(day('mostlyCloudy', 'snowShowers', 91)), 'Mostly cloudy, snow later');
   assert.equal(dayWords(day('clear', 'thunderShowers', 60)), 'Sunny, storms later');
   assert.equal(dayWords(day('cloudy', 'rain', 40)), 'Cloudy');
+  /* side by side with other places, such a night has its own symbol beside the day's; a wet day needs none */
+  assert.deepEqual([day('cloudy', 'rain', 79), day('cloudy', 'rain', 40), day('rain', 'rain', 90), { dayPart: null, nightPart: { cond: 'rain', pRain: 90 } }].map(wetLater), [true, false, false, false]);
   assert.equal(dayWords(day('rain', 'rain', 90)), 'Rain');
   assert.equal(dayWords({ dayPart: null, nightPart: { cond: 'clear' } }), 'Clear');
   /* neither half a wet one, but rain at some time of the two likely */

@@ -9,7 +9,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, dayWords, wetLater, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
@@ -172,7 +172,7 @@ export function CompareSheet({ data, current, onClose }) {
                       const x = m?.outlook?.days?.find((y) => y.day === d.day);
                       return (
                         <span key={i} className="lw-compare-cell">
-                          {x ? <><WxIcon cond={x.cond} day size={24} title={condLabel(x.cond, true)} /><span className="lw-compare-num"><b>{deg(x.hi)}</b><small>{deg(x.lo)}</small>{x.pRain >= 20 ? <em>{x.pRain}%</em> : null}</span></> : m ? '–' : '…'}
+                          {x ? <><span className="lw-compare-sky"><WxIcon cond={x.cond} day size={24} title={dayWords(x)} />{wetLater(x) && <WxIcon cond={x.nightPart.cond} day={false} size={18} title={condLabel(x.nightPart.cond, false)} />}</span><span className="lw-compare-num"><b>{deg(x.hi)}</b><small>{deg(x.lo)}</small>{x.pRain >= 20 ? <em>{x.pRain}%</em> : null}</span></> : m ? '–' : '…'}
                         </span>
                       );
                     })}
