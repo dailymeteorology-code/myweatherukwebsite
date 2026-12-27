@@ -11,16 +11,16 @@
    stands. */
 
 /** How alike two steps are, one after the other, beyond what the forecast knows of each (0: no more than two throws of a die): by the
-    hours of the longer, the two chances, and how many days ahead they are. The hours of the first two days are from those days; the
-    longer steps and the halves of a day were found on them too, with votes 4 to 12 hours off, and are right to the fourth day. From
-    there they go evenly to one number for all of them on the tenth: the less a forecast knows of the day, the more both its halves
-    are wet or dry together. (59 starts of 2026, the number found on other weeks than those it is tried on: of the tenth day the steps
-    joined as the first days' are said 76 % and it rained on 62 in 100; now 60 %, Brier skill .042 to .098. On the seventh day both are
-    as good: 61 and 56 %, 59 came, .280 and .273.) */
-const FAR = 0.5;
+    hours of the longer, the two chances, and how many days ahead they are. The less a forecast knows of a day, the more both its halves
+    are wet or dry together: so it goes evenly from one number on the fourth day to another on the tenth. The hours' is of the first two
+    days; the others are of the 4th, 7th and 10th day after 59 starts of 2026, with the chance as it is made since 28 Dec 2026. Said and
+    came, in 100: of half-days 49 and 49, 45 and 44, 46 and 46; of days 65 and 66, 60 and 59, 62 and 62. (With the numbers until then,
+    for half-days 47, 42 and 44, for days 62, 55 and 56.) ECMWF's own forecasts, that a place abroad has its chance from, have the
+    halves of a day as much alike: by 0 on the fourth day, 0.2 on the seventh and 0.3 on the tenth. */
 const alike = (hours, a, b, days) => {
-  const near = hours < 2 ? 0.45 : hours < 5 ? 0.35 : hours < 9 ? 0.4 : 0.1, far = Math.min(1, Math.max(0, (days - 3.5) / 6));
-  return near + (FAR - near) * far + (hours < 2 ? 0 : 0.3 * Math.max(0, 1 - 5 * Math.sqrt(a * b)));
+  if (hours < 2) return 0.45;
+  const [near, far] = hours < 5 ? [0.25, 0.45] : hours < 9 ? [0.1, 0.4] : [0.1, 0.3];
+  return near + (far - near) * Math.min(1, Math.max(0, (days - 3.5) / 6)) + 0.3 * Math.max(0, 1 - 5 * Math.sqrt(a * b));
 };
 
 /** The chance (%) that it rains at some time in steps one after another, [{ p: a step's chance in %, span: its hours }], so many `days`

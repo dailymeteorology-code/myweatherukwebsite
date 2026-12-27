@@ -20,6 +20,10 @@ can say it, for they do not agree:
      and 50 after (mdata/world.py reads them for the Location page), in the six hours in which the step lies, on the ground about the
      place (SHARE, OVER_KM). From T+120 to T+240 the members' votes lose their say to them, for by then they tell nothing, and
      where ECMWF's forecasts end the members are alone again (UPTO).
+  7. At home (28 Dec 2026) a member votes there a second time, by what it lets FALL in the three or six hours: its rate at a step's
+     end says nothing of a shower that has gone through since the last. It is wet from the amount on that makes it so as often as
+     the radar has 0.1 mm (AS_WET), and the further ahead the wider the ground these votes are counted on (FALLS, FALLS_KM): the
+     votes of 1 lose their say to them from T+84 to T+159.
 
 The Brier skill (1: always right; 0: no better than always saying how often it rains at that lead), on weeks the numbers were not
 found on, at those places:
@@ -52,6 +56,19 @@ The same reading at 47 airports of the Continent, with no radar and no UKV in it
 Office Global's share within 24 km has .263: it is not only right where it was found. Past two days it has .299 there at T+60 to 120
 and .182 at T+144 and 168, and had .237 and .083 by the votes alone (28 starts).
 
+What 7 is worth, on weeks its numbers were not found on (59 starts; without it and with it; a half-day and a day as the page joins
+them, src/lib/rainChance.js). The numbers without it were found on the same 10th days it is measured on here, so there it is no worse:
+
+                     a step of it       half a day         a day
+    the 4th day      .298    .304       .411    .425       .440    .463
+    the 7th          .188    .212       .236    .268       .278    .319
+    the 10th         .069    .076       .096    .092       .121    .111
+
+Nearer on 40 of the 59 starts on the 4th day and on 37 on the 7th, in every season and in every part of the country. In the first two
+days it is worth nothing, for there the steps are of an hour. And on the Continent it is no better: at 140 rain gauges of Germany and
+Sweden (28 starts, January to August) .276 on the 4th day in place of .288, for it says rain more often than it comes there. So
+Europe's map does without it (europe.ConsensusEurope.BY_FALLS), and the UK's goes over into the way without it away from home (`_home`).
+
 A day's chance is not its likeliest hour's: src/lib/rainChance.js joins the hours.
 """
 from __future__ import annotations
@@ -73,9 +90,19 @@ FITTED = (3, 48), (51, 336)                # the leads those were found at: past
 RADAR, FADE = (1.0990, -0.7785, 0.9215), 0.4                         # the radar adds exp(-FADE x its image's age in hours) (a + b logit + c x), x that of the ground it has wet
 # past T+48 with ECMWF's forecasts: a + b logit + c x, x that of the share of them with rain on the ground about (a gaussian's sd in km); a, b, c at T+120 and before it, and at T+240
 SHARE, SHARE_AT, OVER_KM = ((-0.448, -0.075), (0.589, 0.0), (0.505, 0.889)), (120, 240), 28.0
+# and where what the members let fall over the whole step is counted as well (`falls`): a + b logit + c x + d y, y that of the share of them that is wet by it, at the
+# middle of the 4th, the 7th and the 10th day; on the ground about, further ahead a wider one (a gaussian's sd in km)
+FALLS, FALLS_AT, FALLS_KM = ((-0.21, -0.27, -0.34), (0.39, 0.0, 0.0), (0.27, 0.49, 0.68), (0.33, 0.42, 0.13)), (84, 159, 231), (80, 120, 120)
+# From how much on (mm) a member is wet as often as the radar has 0.1 mm, in three hours and in six (of the 4th and the 7th day after those starts, the UKV's
+# of the first; the UKV, ICON-EU and ARPEGE do not go so far as the steps of six). GDPS and ARPEGE, which are kept for weeks only: as often as the others
+# in the runs of 26 and 27 December
+AS_WET = {
+    'ukv': (0.064, 0.064), 'icon': (0.135, 0.135), 'mo_global': (0.146, 0.21), 'ifs': (0.256, 0.413), 'aifs': (0.416, 0.547),
+    'gfs': (0.176, 0.22), 'aigfs': (0.274, 0.464), 'gdps': (0.13, 0.35), 'arpege': (0.12, 0.12)}
+HOME, HOME_KM = (-10.6, 1.9, 49.9, 60.9), (100, 400)                 # where that is so: the British Isles (west, east, south, north), whole so many km about them and not at all so many off
 UPTO = 240, 264                                                      # from where to where that goes over into the members' alone, for there the forecasts end
 ENS, ENS_KEEP = DATA / 'world' / 'rain', 6                           # those shares (`keep_share`), of so many of ECMWF's runs
-MADE = 1                                   # raised when the way it is made changes (consensus.ConsensusModel.made)
+MADE = 2                                   # raised when the way it is made changes (consensus.ConsensusModel.made)
 
 
 def _logit(v, least=LEAST, top=0.01):
@@ -108,18 +135,24 @@ def _size(grid):
     return n, n * g['dx'] / 1000.0, (g['ny'] // n, g['nx'] // n)
 
 
+def _counted(got, grid, about):
+    """How much of the members votes for rain on the ground about every place (a gaussian so many km wide), 0 to 1; NaN where none is.
+    `got`: [(how much a member counts, all over or by place; its rain; from how much on it votes for rain)]."""
+    n, km, _ = _size(grid)
+    wet = every = 0
+    for s, a, least in got:
+        wet, every = wet + np.float32(s) * (a >= least), every + np.float32(s) * np.isfinite(a)
+    v = _about(_blocks(wet, n), _blocks(every, n), about / km)
+    return np.where(np.isfinite(v), np.clip(np.nan_to_num(v), 0, 1), np.nan)
+
+
 def votes(run, grid, made, h, got):
     """The members' votes for rain at T+h, counted on the ground about every place: once, and kept (ahead.aside), as numbers of
-    _SHARE. `got` gives [(how much a member counts, all over or by place; its rain; from how much on it votes for rain)]."""
-    n, km, shape = _size(grid)
-
+    _SHARE. `got` gives them, as `_counted` takes them."""
     def count():
-        wet = every = 0
-        for s, a, least in got():
-            wet, every = wet + np.float32(s) * (a >= least), every + np.float32(s) * np.isfinite(a)
-        v = _about(_blocks(wet, n), _blocks(every, n), ABOUT_KM / km)
-        return np.where(np.isfinite(v), np.rint((_logit(np.clip(np.nan_to_num(v), 0, 1)) - _LO) / (_HI - _LO) * 254), 255)
-    return ahead.aside(run, f'{grid}.votes{made}', h, np.uint8, shape, count)
+        v = _counted(got(), grid, ABOUT_KM)
+        return np.where(np.isfinite(v), np.rint((_logit(np.nan_to_num(v)) - _LO) / (_HI - _LO) * 254), 255)
+    return ahead.aside(run, f'{grid}.votes{made}', h, np.uint8, _size(grid)[2], count)
 
 
 def members(h, hours):
@@ -200,22 +233,48 @@ def share(ens, run, h, hours, grid):
     return ndimage.gaussian_filter(s, OVER_KM / _size(grid)[1], mode='nearest', truncate=3)
 
 
-def _with_share(m, s, h):
-    """The logit with how many of ECMWF's forecasts bring rain."""
-    a, b, c = (float(np.interp(h, SHARE_AT, q)) for q in SHARE)
-    return m + float(np.interp(h, UPTO, (1, 0))) * (a + (b - 1) * m + c * _logit(s, 0.02, 0.02))
+_HOMES = {}
 
 
-def field(run, h, hours, grid, ballots, ens=None):
+def _home(grid):
+    """How much what the members let fall counts at the places votes are counted for: 1 at home, 0 far from it."""
+    if grid not in _HOMES:
+        n = _size(grid)[0]
+        lon, lat = (_blocks(a, n) for a in lonlat(grid))
+        west, east, south, north = HOME
+        off = 111.2 * np.hypot(np.clip(np.maximum(west - lon, lon - east), 0, None) * np.cos(np.radians(lat)), np.clip(np.maximum(south - lat, lat - north), 0, None))
+        _HOMES[grid] = ahead._ease((HOME_KM[1] - off) / (HOME_KM[1] - HOME_KM[0])).astype(np.float32)
+    return _HOMES[grid]
+
+
+def _with_share(m, s, h, y=None, home=1.0):
+    """The logit with how many of ECMWF's forecasts bring rain and, so far as a place is at `home`, how many of the members are wet
+    by what they let fall over the whole step (`y`)."""
+    at = lambda rule, leads: [float(np.interp(h, leads, q)) for q in rule]                    # noqa: E731
+    a, b, c = at(SHARE, SHARE_AT)
+    x = _logit(s, 0.02, 0.02)
+    out = a + b * m + c * x
+    if y is not None:
+        a, b, c, d = at(FALLS, FALLS_AT)
+        out = out + home * (a + b * m + c * x + d * _logit(y, 0.01, 0.01) - out)
+    return m + float(np.interp(h, UPTO, (1, 0))) * (out - m)
+
+
+def field(run, h, hours, grid, ballots, ens=None, falls=None):
     """The chance (%) that it rains in so many hours up to T+h, on a grid. `ballots`: its `votes`; `ens`: the run of ECMWF's whose
-    forecasts have a say in it past T+48 (`share_for`)."""
+    forecasts have a say in it past T+48 (`share_for`); `falls` gives the members' votes by what they let fall in those hours
+    (as `_counted` takes them; asked only where they have a say), None where they are not counted."""
     from scipy import ndimage
     n, km, _ = _size(grid)
     m = members(h, hours)[ballots].astype(np.float32)
     if ens and hours > 1 and h < UPTO[1]:
         s = share(ens, run, h, hours, grid)
         if s is not None:
-            m = _with_share(m, s, h)
+            if falls is None:
+                m = _with_share(m, s, h)
+            else:
+                y = _counted(falls(), grid, float(np.interp(h, FALLS_AT, FALLS_KM)))
+                m = _with_share(m, s, h, np.nan_to_num(y).astype(np.float32), _home(grid))
     near = grid == 'uk' and hours < 2 and h <= 48
     fell = (ahead.kept(run) or ({}, None, None, {}))[3].get(h) if near else None
     if near and fell is None:

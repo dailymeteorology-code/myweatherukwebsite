@@ -328,6 +328,7 @@ class ConsensusEurope(Wide):
     id, label = 'consensus_eu', 'MWUK Europe'
     variables = list(C.VARS)
     MIN_RAIN = C.MIN_NOW
+    BY_FALLS = False                                             # (measured at home only: mdata/chance.py, 7)
 
     def __init__(self):
         super().__init__()

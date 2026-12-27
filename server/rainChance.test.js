@@ -38,8 +38,8 @@ test('further ahead the steps of a day are more alike, and rain at some time of 
     assert.ok(day(p, 6.5) < day(p) - 1 && day(p, 6.5) > day(p, 9.5) + 1, `${p}: ${day(p)} ${day(p, 6.5)} ${day(p, 9.5)}`);
     assert.equal(day(p, 9.5), day(p, 14));                             // from the tenth on all the same
   }
-  near(day(40, 6.5), 57.2);
-  near(day(40, 9.5), 52);
+  near(day(40, 6.5), 59.2);
+  near(day(40, 9.5), 56.8);
   /* the page has a step of six hours as two of three: the half-day is about the same out of either */
   for (const days of [7, 8.5, 10]) for (const p of [10, 25, 40, 55, 70, 85]) {
     const six = chanceOver([{ p, span: 6 }, { p, span: 6 }], days), three = chanceOver(Array(4).fill({ p: Math.round(chanceIn(p, 0.5)), span: 3 }), days);

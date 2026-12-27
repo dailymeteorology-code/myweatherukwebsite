@@ -4,6 +4,7 @@
 them never make it less likely; an hour gone by has no chance but what fell; where or when the radar has nothing to say it is
 the members' alone; it is the same whichever layer is made first; and a place has the same on the UK's and on Europe's map.
 27 Dec 2026: past two days how many of ECMWF's forecasts bring rain has a say in it, of the run fixed when MWUK's is listed.
+28 Dec 2026: at home so has what each member lets fall over the whole step, and Europe's map still has the same there.
 """
 import os
 import sys
@@ -176,6 +177,7 @@ def ecmwf(monkeypatch, tmp_path):
             *np.meshgrid(g['x0'] + g['dx'] * np.arange(g['nx']), g['y_top'] - g['dx'] * np.arange(g['ny'])))
     monkeypatch.setattr(X, 'ENS', tmp_path / 'rain')
     monkeypatch.setattr(X, '_CELLS', {})
+    monkeypatch.setattr(X, '_HOMES', {})
     monkeypatch.setattr(X, 'lonlat', where)
 
     def keep(wet, run=ECM):
@@ -251,6 +253,78 @@ def test_where_ecmwfs_forecasts_have_no_say(ecmwf):
         m = X.members(h, 6)[q[50, 50]]
         part.append((X._logit(X.field(T0, h, 6, 'uk', q, of)[50, 50] / 100, 0, 0) - m) / (a + (b - 1) * m + c * np.log(1.02 / 0.02)))
     assert np.allclose(part, [1, 0.75, 0.5, 0.25, 0], atol=1e-3)
+
+
+# ── what the members let fall over a step ───────────────────────────────
+def fallen(wet, of=8, least=0.2):
+    """The votes by what falls where so many of `of` members let enough fall everywhere."""
+    return [(1.0, even(0.2 if k < wet else 0.1), least) for k in range(of)]
+
+
+def test_home_is_the_british_isles():
+    lon, lat = lonlat('eu')
+    at = lambda x, y: float(X._home('eu')[np.unravel_index(np.argmin(np.hypot((lon - x) * np.cos(np.radians(y)), lat - y)), lon.shape)])      # noqa: E731
+    assert [at(*p) for p in ((-0.1, 51.5), (-6.3, 53.3), (-10.4, 51.9), (-1.1, 60.3), (-6.3, 49.9), (3.0, 54.0))] == [1] * 6          # London, Dublin, Kerry, Shetland, Scilly, the North Sea
+    assert [at(*p) for p in ((8.7, 50.1), (-3.7, 40.4), (10.7, 59.9), (-22.0, 64.1), (4.8, 45.8))] == [0] * 5                         # Frankfurt, Madrid, Oslo, Reykjavik, Lyon
+    assert 1 >= at(2.3, 48.9) > at(4.9, 52.4) > at(6.1, 50.8) > at(7.5, 51.5) >= 0                                                    # Paris, Amsterdam, Aachen, Dortmund
+
+
+def test_what_falls_counts_at_home_and_not_far_from_it(ecmwf):
+    of, q = ecmwf({h: 50 for h in range(6, 277, 6)}), ballots(4)
+    home = np.kron(X._home('uk'), np.ones((2, 2)))
+    far, near = (tuple(np.argwhere(home == w)[k]) for w, k in ((0, 0), (1, -1)))
+    for h, hours in ((72, 3), (84, 3), (120, 3), (159, 6), (231, 6)):
+        was = X.field(T0, h, hours, 'uk', q, of)
+        now = [X.field(T0, h, hours, 'uk', q, of, lambda k=k: fallen(k)) for k in range(9)]
+        assert all(a[far] == was[far] for a in now) and np.all(np.diff([a[near] for a in now]) > 0.1)          # more of them never make it less likely
+    a, b, c, d = (n[0] for n in X.FALLS)
+    m, y = float(X.members(84, 3)[q[50, 50]]), 6 / 8
+    assert X.field(T0, 84, 3, 'uk', q, of, lambda: fallen(6))[near] == pytest.approx(100 / (1 + np.exp(-(a + b * m + d * np.log((y + 0.01) / (1.01 - y))))), abs=0.05)     # (half of ECMWF's bring it: c x is 0)
+
+
+def test_what_falls_is_asked_only_where_it_has_a_say(ecmwf):
+    of, asked = ecmwf({h: 50 for h in range(6, 277, 6)}), []
+    for h, hours, ens in ((24, 1, of), (48, 1, of), (264, 6, of), (300, 6, of), (72, 3, None), (72, 3, '20200101T0000Z')):
+        got = X.field(T0, h, hours, 'uk', ballots(4), ens, lambda: asked.append(h) or fallen(8))
+        assert np.array_equal(got, X.field(T0, h, hours, 'uk', ballots(4), ens))
+    assert not asked
+    X.field(T0, 258, 6, 'uk', ballots(4), of, lambda: asked.append(258) or fallen(8))
+    assert asked == [258]
+
+
+def test_what_a_member_lets_fall_between_two_leads(monkeypatch):
+    m = C.ConsensusModel()
+    monkeypatch.setattr(m, '_mstep_list', lambda mid, mrun: [0, 3, 6, 9, 15])
+    monkeypatch.setattr(m, '_raw', lambda mid, mrun, var, s: np.full((2, 2), s, np.float32) if var == 'precip_rate' else pytest.fail(var))       # as many mm/h as its step's number
+    monkeypatch.setattr(m, '_onto', lambda mid, a, straight=False: a)
+    fell = lambda mid, a, b: float(m._fallen(mid, T0, a, b)[0, 0])                                         # noqa: E731
+    assert [fell('ifs', *t) for t in ((0, 3), (3, 9), (1, 7), (9, 15))] == [9, 45, 33, 90]                 # its rate is the mean since the step before
+    for a, b in ((0, 3), (3, 9), (1, 7), (10.5, 13.5), (9, 15)):                                           # that of the moment goes evenly from step to step
+        assert fell('gfs', a, b) == pytest.approx((b * b - a * a) / 2, rel=1e-5)
+    for a, b in ((12, 18), (-3, 0)):
+        with pytest.raises(KeyError):
+            fell('ifs', a, b)
+
+
+def test_the_members_that_vote_by_what_falls(monkeypatch):
+    assert set(C.MEMBERS) <= set(X.AS_WET) and all(0 < x <= y < 1 for x, y in X.AS_WET.values())
+    m, asked = C.ConsensusModel(), []
+    old = T0 - timedelta(hours=9)
+    monkeypatch.setattr(m, 'members', lambda run, var, h: [('ukv', T0), ('gfs', old), ('gfs', T0), ('ifs', old), ('aifs', old), ('gdps', old)])
+
+    def one(mid, mrun, a, b):
+        asked.append((mid, a, b))
+        if mid == 'ukv' or (mid, mrun) == ('gfs', old):
+            raise KeyError(mid)                                          # one that does not reach so far; the other run of the next does
+        return even(1.0)
+    monkeypatch.setattr(m, '_fallen', one)
+    three, six = m._falls(T0, 69, 72), m._falls(T0, 162, 168)
+    assert asked[:6] == [('ukv', 69, 72), ('gfs', 78, 81), ('gfs', 69, 72), ('ifs', 78, 81), ('aifs', 78, 81), ('gdps', 78, 81)]
+    for got, h, i in ((three, 72, 0), (six, 168, 1)):
+        assert [(s, x) for s, _, x in got] == [(C.share(k, h), X.AS_WET[k][i]) for k in ('gfs', 'ifs', 'aifs', 'gdps')]
+    monkeypatch.setattr(m, 'members', lambda run, var, h: [('ifs', old)])
+    with pytest.raises(KeyError):
+        m._falls(T0, 69, 72)
 
 
 # ── the layer ───────────────────────────────────────────────────────────
@@ -334,12 +408,15 @@ def test_a_place_has_the_same_on_europes_map_with_ecmwfs_forecasts_in_it(mwuk, m
         monkeypatch.setattr(x, 'entry', lambda run: {'ens': of})
         monkeypatch.setattr(x, 'steps', lambda run: C.LEADS)
     monkeypatch.setattr(m, '_uk', mwuk)
+    monkeypatch.setattr(mwuk, '_falls', lambda run, before, h: [(1.0, np.where(I < 100 * k, 1.0, 0.0), 0.2) for k in range(5)])
+    monkeypatch.setattr(m, '_falls', lambda *a: pytest.fail('the Continent does without it'))
     monkeypatch.setattr(m, 'rates', lambda run, h: [(k, np.full((GRIDS['eu']['ny'], GRIDS['eu']['nx']), 0.0 if n else 1.0, np.float32), 1.0) for n, k in enumerate(('mo_global', 'ifs', 'aifs', 'gfs'))])
     box, w = E.uk_block()
     lon = lonlat('eu')[0]
     for h in (48, 51, 72, 168):
         uk, eu = mwuk.field(T0, h, 'rain_chance', None), m.field(T0, h, 'rain_chance', None)
         assert np.allclose(eu[box][w == 1], E.down(uk)[w == 1], atol=1e-3)
+        assert np.array_equal(uk, X.field(T0, h, 1 if h < 49 else 3 if h < 121 else 6, 'uk', mwuk._votes(T0, h), of)) == (h == 48)            # (it has a say there)
         off = eu[-1]                                                     # North Africa and past it: one of the four has rain there
         assert np.allclose(off[lon[-1] < -4], off[0], atol=0.01) and np.allclose(off[lon[-1] > -1], off[-1], atol=0.01)
         assert (off[0] > off[-1] + 15) == (h > 48) and np.isfinite(eu).all()

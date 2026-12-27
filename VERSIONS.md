@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.43.002 | 2026-12-27 | Patch | — | The word for the rain goes with its amount | The Christmas list (Dec) |
+| 1.44.000 | 2026-12-27 | Update | — | The chance of rain from day three on counts what each model lets fall | The Christmas list (Dec) |
+| 1.43.002 | 2026-12-27 | Patch | 94ef7c9 | The word for the rain goes with its amount | The Christmas list (Dec) |
 | 1.43.001 | 2026-12-27 | Patch | c122fe1 | Places abroad: rain at the airports counts for the next hours | The Christmas list (Dec) |
 | 1.43.000 | 2026-12-27 | Update | 11fd389 | Rain amounts that match MWUK's map | The Christmas list (Dec) |
 | 1.42.000 | 2026-12-27 | Update | 4bfb504 | Places abroad: right now comes from the airports there | The Christmas list (Dec) |

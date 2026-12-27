@@ -46,7 +46,8 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
     together with the radar's own (the module's Radar);
   * rain_chance (since 26 Dec 2026): in how many of 100 such cases it rains, 0.1 mm or more, in the hour up to the step (the
     three hours up to it past T+48, the six past T+120), by how many of the members have rain about there, by the radar in
-    the first hours, and past two days by how many of ECMWF's 30 to 50 forecasts bring it too (mdata/chance.py);
+    the first hours, and past two days by how many of ECMWF's 30 to 50 forecasts bring it too and by what each member lets
+    fall over the whole step (mdata/chance.py);
   * vis, fog_chance (since 27 Dec 2026): the visibility, and in how many of 100 such cases there is fog (under 1 km), by how
     near its dew point five of the members have the air (mdata/fog.py), to T+168;
   * precip_total, snow_total: what falls since this run's own time, day by day the middle of the members' own (TOTALS: a
@@ -407,6 +408,7 @@ class ConsensusModel:
     id, label, res_km = 'consensus', 'MWUK', 2.0
     variables = VARS
     ASKS = False                                       # its members on this process's grid too are asked of the server
+    BY_FALLS = True                                    # what its members let fall over a step has a say in the chance of rain past two days
 
     def __init__(self):
         self.grid = grid_of(self.id)                   # its own grid, whichever this process works on (mdata/europe.py
@@ -647,6 +649,32 @@ class ConsensusModel:
                 pass
         return self._onto(mid, a)
 
+    def _fallen(self, mid, mrun, a, b):
+        """What a member lets fall between two leads (hours) of its run, mm, on its grid: by its rate, which is the mean since the
+        step before or, one of the moment, goes evenly from step to step. (Not by its running total: a frame of 25 mm is kept to 0.8.)"""
+        st = self._mstep_list(mid, mrun)
+        if not st or a < st[0] - 1e-6 or b > st[-1] + 1e-6:
+            raise KeyError(f'{mid} does not reach from T+{a} to T+{b}')
+        take = {}                                          # {its step: for so many hours its rate counts}
+        for was, now in zip(st, st[1:]):
+            lo, hi = max(a, was), min(b, now)
+            if hi - lo > 1e-6:
+                late = 1.0 if mid in MEANS else ((lo + hi) / 2 - was) / (now - was)
+                for s, part in ((was, 1 - late), (now, late)):
+                    if part > 1e-6:
+                        take[s] = take.get(s, 0.0) + part * (hi - lo)
+        return self._onto(mid, sum(np.float32(x) * self._raw(mid, mrun, 'precip_rate', s) for s, x in take.items()))
+
+    def _falls(self, run, before, h):
+        """The members' votes for rain between two steps, by what they let fall there (mdata/chance.py `_counted`)."""
+        def get(mid, mrun):
+            lead = (run - mrun).total_seconds() / 3600
+            return share(mid, h), self._fallen(mid, mrun, lead + before, lead + h), chance.AS_WET[mid][h - before > 3]
+        got = self._first(self.members(run, 'rain_chance', h), get)
+        if len(got) < MIN_NOW:
+            raise KeyError(f'{self.label}: {len(got)} members from T+{before} to T+{h}')
+        return got
+
     def rates(self, run, h):
         """[(member, its precipitation at T+h read as the radar's)], each member once."""
         vt = run + timedelta(hours=h)
@@ -663,7 +691,8 @@ class ConsensusModel:
     def _chance(self, run, h):
         """The chance that it rains in the time up to T+h that this step is for (mdata/chance.py)."""
         before = max((s for s in self.steps(run) if s < h), default=h - 1)
-        return chance.field(run, h, h - before, self.grid, self._votes(run, h), self.entry(run).get('ens') if h - before > 1 else None)
+        return chance.field(run, h, h - before, self.grid, self._votes(run, h), self.entry(run).get('ens') if h - before > 1 else None,
+                            (lambda: self._falls(run, before, h)) if self.BY_FALLS else None)
 
     def uk_rate(self, run, h):
         """MWUK's rain at T+h on the UK's map: its frame when made (the same numbers), else worked out."""
