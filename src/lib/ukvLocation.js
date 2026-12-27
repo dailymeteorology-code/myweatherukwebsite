@@ -395,7 +395,7 @@ function giveOnward(list) {
     h.onward = {
       span: n.span, precip: n.precip, precipRate: n.precipRate, snow: n.snow, snowRate: n.snowRate, hailRate: n.hailRate,
       pRain: n.pRain, snowCond: n.snowCond, kind: n.kind, likely: n.likely, to: n.t,
-      cond: isWet(n.cond) ? n.cond : isWet(h.cond) ? classify({ ...h, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 }) : h.cond,
+      cond: isWet(n.cond) ? n.cond : isWet(h.cond) ? drySky(h) : h.cond,
     };
   });
 }
@@ -900,8 +900,10 @@ export function likelyCond(s) {
     if (snow >= 0.3) return 'mix';
     return mm >= 12 ? (broken ? 'heavyShowers' : 'heavyRain') : broken ? 'showers' : mm >= 2 ? 'rain' : 'lightRain';
   }
-  return classify({ ...s, precip: 0, precipRate: 0, snow: 0, snowRate: 0 });
+  return drySky(s);
 }
+/** An hour's weather without what falls in it. */
+const drySky = (s) => classify({ ...s, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 });
 
 function skyCond(list) {
   const c = list.reduce((s, h) => s + (h.tcc ?? 50), 0) / Math.max(1, list.length);
@@ -996,9 +998,16 @@ export const weatherBetween = (model, from, to, nowMs = Date.now()) => (model.ou
 const FALLS = { snow: 'snow', snowShowers: 'snow', heavySnow: 'snow', sleet: 'sleet', mix: 'mix' };
 function showLikeliest(steps, p) {
   if (!p || !isWet(p.cond)) return;
-  const inside = steps.filter((s) => s.t > p.from && s.t <= p.to + 1 && s.full);
+  const inside = steps.filter((s) => s.t > p.from && s.t <= p.to + 1 && s.full), top = Math.max(...inside.map((s) => s.pRain ?? 0));
+  /* The ensembles' days have it the other way round: likelyCond makes every step of a wet half-day a wet one. With MWUK's own chance for
+     each of them, those with little more than half of the likeliest's (17 % beside 34, 27 Dec 2026) show the sky; and a wet one with next
+     to nothing falling in it is possible, not "Dry" under the word "Showers". */
+  for (const s of inside) {
+    if (!s.ens || !isWet(s.cond)) continue;
+    if (s.ownRain && (s.pRain ?? 0) < 0.6 * top) s.cond = drySky(s);
+    else if ((s.precip ?? 0) < 0.1) s.likely = true;
+  }
   if (!inside.length || inside.some((s) => s.ens || isWet(s.cond))) return;
-  const top = Math.max(...inside.map((s) => s.pRain ?? 0));
   for (const s of inside) if (top > 0 && (s.pRain ?? 0) >= 0.9 * top) Object.assign(s, { cond: p.cond, kind: FALLS[p.cond] || 'rain', likely: true });
 }
 const DAYS = 10;

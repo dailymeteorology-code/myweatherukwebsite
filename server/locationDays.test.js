@@ -391,6 +391,30 @@ test('a half-day wet by its chance alone: its likeliest hours show it, and one w
   assert.equal(onward(at(m.full, '29T21')).likely, true);               // the hour shown at 21:00 is the one that begins there
 });
 
+test('the last days: of a wet half-day the likeliest hours are the wet ones, and one with next to nothing in it is possible', () => {
+  /* Manchester, 4 January 2027, from the page of 27 December: 17, 28, 28 and 34 % in the four steps of a day at 55 % */
+  const t0 = utc('2026-12-27T12:00'), first = Array.from({ length: 168 / 6 + 1 }, (_, i) => t0 + i * 6 * H), late = Array.from({ length: 16 }, (_, i) => t0 + 168 * H + (i + 1) * 3 * H), times = [...first, ...late];
+  const day = { '04T09': [17, 0.06], '04T12': [28, 0.06], '04T15': [28, 0.07], '04T18': [34, 0.4] }, name = (t) => new Date(t).toISOString().slice(8, 13), of = (f) => times.map(f), at = (list, k) => list.find((h) => name(h.t) === k);
+  const page = (chanceTo) => {
+    const fc = {
+      times, src: of((_, i) => (i < first.length ? 0 : 1)), span: of((_, i) => (i === 0 ? 0 : i < first.length ? 6 : 3)), p_rain: of((t) => day[name(t)]?.[0] ?? 8), p_thunder: of(() => null), cell: {},
+      runs: [{ model: 'mo_global', run: new Date(t0).toISOString() }, { model: 'ECMWF', run: new Date(t0).toISOString(), members: 50 }], mwuk: { ri: 0, from: t0, to: t0 + 168 * H, chanceTo },
+      v: { t2: of(() => 4), td2: of(() => 2), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1005), tcc: of(() => 70), vis: of(() => 20),
+        precip_rate: of((t) => (day[name(t)]?.[1] ?? 0) / 3), precip_step: of((t) => day[name(t)]?.[1] ?? 0), snow_rate: of(() => 0), snow_step: of(() => 0), p_rain12: of((t) => (name(t) in day ? 55 : 15)) },
+    };
+    return shape(answer({ forecast: fc, outlook: fc }), t0 + H);
+  };
+  const m = page(t0 + 240 * H), mon = m.outlook.days.find((d) => d.day === '2027-01-04');
+  assert.equal(mon.dayPart.cond, 'showers');
+  for (const list of [m.outlook.steps, m.full]) {
+    assert.deepEqual(Object.keys(day).map((k) => at(list, k).cond), ['mostlyCloudy', 'showers', 'showers', 'showers']);
+    assert.deepEqual(Object.keys(day).map((k) => at(list, k).likely), [undefined, true, true, undefined]);          // 0.4 mm is an amount, 0.06 "possible" ("Dry" stood under "Showers")
+  }
+  assert.equal(at(m.outlook.steps, '04T21').cond, 'mostlyCloudy');
+  /* with no chance of MWUK's own (abroad, or past its end) the half-day's stands for all of it: ECMWF's is counted over six hours */
+  assert.deepEqual(Object.keys(day).map((k) => at(page(t0).outlook.steps, k).cond), Array(4).fill('showers'));
+});
+
 test('the far days: the weather goes with the temperature shown beside it', () => {
   const s = (more) => ({ t: 0, span: 3, t2: 6, tcc: 100, precip: 1, snow: 0, pHalf: 70, ens: 50, ...more });
   assert.equal(likelyCond(s()), 'rain');

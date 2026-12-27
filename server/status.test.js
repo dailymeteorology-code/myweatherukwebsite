@@ -142,7 +142,7 @@ test('a restart is no outage of the lightning warnings, unless no check follows 
 });
 
 test('the snow model says when its maps of the air have stopped, for the UK and for Europe', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-')), ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-')), now = Date.now(), ago = (h) => new Date(now - h * 3600e3).toISOString();      // (one clock for both times of a run)
   const run = (air) => [{ run: ago(9), fields: { t2: true }, ...(air != null && { air: { run: ago(9 + air) } }) }];
   const ask = async (uk, eu) => {
     const routes = {};
