@@ -60,9 +60,13 @@ export function sideOf(night, part) {
 }
 
 /* how far the everyday chances moved, all together: 0.05 = up by a twentieth */
+const SPLIT = 0.1;                                         // where the maps showed a real risk: a chance of 10 % or more
+/* how often lightning came against what was said, only where the maps gave SPLIT or more; null when that was hardly anywhere */
+const riskAreas = (m) => { const s = (m.steps || []).filter((x) => x.from >= SPLIT && x.n), sum = (f) => s.reduce((a, x) => a + f(x), 0), n = sum((x) => x.n), said = sum((x) => x.n * x.said); return n >= 200 && said > 0 ? sum((x) => x.n * x.came) / said : null; };
 const moved = (cases) => { const l = (cases || []).map((c) => Math.log(Math.max(c.after, 1e-4) / Math.max(c.before, 1e-4))); return l.length ? Math.expm1(l.reduce((a, b) => a + b, 0) / l.length) : 0; };
 
-/** The two sentences on top: how the day went, and what was done about it. */
+/** The sentences on top: how the day went, and what was done about it. Where the two point opposite ways (less lightning than said, and still higher
+    chances), why: the maps were too low just where they showed a risk, or the other days since the start say so. */
 export function headline(night, part) {
   const s = sideOf(night, part), m = s.maps;
   if (!m?.maps || (s.why && !m.struck && !m.all?.n)) return ['No maps of that day could be checked.', 'Nothing was changed.'];
@@ -75,8 +79,12 @@ export function headline(night, part) {
   const by = moved(s.cases);
   if (!s.changed.length || Math.abs(by) < 0.003) return [went, 'Storm chances stay almost as they were.'];
   if (s.part < 1) return [went, by > 0 ? 'Storm chances go up, by as much as one night is allowed to change them.' : 'Storm chances go down, by as much as one night is allowed to change them.'];
-  const little = Math.abs(by) < 0.05;
-  return [went, by > 0 ? (little ? 'Storm chances go up a little.' : 'Storm chances go up.') : little ? 'Storm chances go down a little.' : 'Storm chances go down.'];
+  const little = Math.abs(by) < 0.05, did = by > 0 ? (little ? 'Storm chances go up a little.' : 'Storm chances go up.') : little ? 'Storm chances go down a little.' : 'Storm chances go down.';
+  const less = m.struck && came < said * 0.87, more = m.struck && came > said * 1.15, there = riskAreas(m);
+  if (less && by > 0 && there > 1.05) return ['Lightning came less often than the maps had said overall, but more often where they gave 10% or more.', did];
+  if (more && by < 0 && there != null && there < 0.95) return ['Lightning came more often than the maps had said overall, but less often where they gave 10% or more.', did];
+  if ((less && by > 0) || (more && by < 0)) return [went, did, s.days > 1 ? `The numbers follow all ${s.days} days since the calibration began, not this one alone.` : null].filter(Boolean);
+  return [went, did];
 }
 
 /** The line under it: what was looked at. */

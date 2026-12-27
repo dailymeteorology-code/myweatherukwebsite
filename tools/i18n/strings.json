@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T16:34:53.319Z",
+ "made": "2026-12-27T16:44:22.724Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -2641,7 +2641,9 @@
   "Lightning alerts",
   "Lightning came",
   "Lightning came about as often as the maps had said.",
+  "Lightning came less often than the maps had said overall, but more often where they gave 10% or more.",
   "Lightning came less often than the maps had said.",
+  "Lightning came more often than the maps had said overall, but less often where they gave 10% or more.",
   "Lightning came more often than the maps had said.",
   "Lightning came within",
   "Lightning check",
@@ -7866,6 +7868,7 @@
   "The next one from new data of every model is due {0}.",
   "The next run is {0} late",
   "The normal for the time of year is {0} °C.",
+  "The numbers follow all {0} days since the calibration began, not this one alone.",
   "The outside feeds answered {0}",
   "The radar’s part in this picture: {0}%.",
   "The rain is moving {0}wards at about {1}. From the Met Office radar scan at {2}; showers can grow or fade on the way.",
