@@ -399,6 +399,27 @@ test('a half-day wet by its chance alone: its likeliest hours show it, and one w
   assert.equal(onward(at(m.full, '29T21')).likely, true);               // the hour shown at 21:00 is the one that begins there
 });
 
+test('a half-day with an even chance is wet where a millimetre or more is to fall in it', () => {
+  /* Belfast, the night of 1 January 2027, from the page of 27 December: "Partly cloudy" beside 64 % and 1.4 mm */
+  const t0 = utc('2026-12-27T00:00'), hour = Array.from({ length: 49 }, (_, i) => t0 + i * H), times = [...hour, ...Array.from({ length: 24 }, (_, i) => t0 + 48 * H + (i + 1) * 3 * H)];
+  const night = (p, mm, t2 = 6, tcc = 60) => {
+    const of = (f) => times.map(f), inIt = (t) => t > utc('2026-12-30T18:00') && t <= utc('2026-12-31T06:00');
+    const fc = {
+      times, src: of(() => 0), span: of((_, i) => (i === 0 ? 0 : i < 49 ? 1 : 3)), p_rain: of((t) => (inIt(t) ? p : 5)), p_thunder: of(() => 0), cell: {},
+      runs: [{ model: 'mix', run: new Date(t0).toISOString() }, { model: 'consensus', run: new Date(t0).toISOString() }], mwuk: { ri: 1, from: t0, to: times.at(-1) },
+      v: { t2: of(() => t2), td2: of(() => t2 - 3), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1005), tcc: of(() => tcc), vis: of(() => 20),
+        precip_rate: of(() => 0), precip_step: of(() => 0), snow_rate: of(() => 0), snow_step: of(() => 0), precip_sum: of((t) => (inIt(t) ? mm / 4 : 0)), snow_sum: of(() => 0) },
+    };
+    const m = shape(answer({ forecast: fc, outlook: fc }), t0 + 6 * H), d = m.outlook.days.find((x) => x.day === '2026-12-30');
+    return { p: d.nightPart, hours: m.outlook.steps.filter((s) => inIt(s.t)).map((s) => s.cond), day: d.dayPart };
+  };
+  const wet = night(20, 1.4), little = night(20, 0.8), few = night(12, 1.4), sure = night(30, 0.8);
+  assert.ok(wet.p.pRain >= 50 && wet.p.pRain < 65, `${wet.p.pRain}`); assert.ok(few.p.pRain < 50); assert.ok(sure.p.pRain >= 65, `${sure.p.pRain}`);
+  assert.deepEqual([wet, little, few, sure].map((x) => x.p.cond), ['showers', 'partly', 'partly', 'showers']);
+  assert.deepEqual([night(20, 1.4, 6, 95).p.cond, night(20, 1.4, 0, 95).p.cond], ['lightRain', 'snow']);
+  assert.deepEqual([wet.hours.every(isWet), little.hours.some(isWet), isWet(wet.day.cond)], [true, false, false]);      // its hours show it too, and the day before it stays dry
+});
+
 test('a day has the rain that the running total adds, and whether its hours are wet stays the maps\' to say', () => {
   /* Inverness, 31 December 2026, from the page of 27 December: 37 to 48 % in every three hours, every map of them dry, 3 mm in the total */
   const t0 = utc('2026-12-27T12:00'), hour = Array.from({ length: 49 }, (_, i) => t0 + i * H), three = Array.from({ length: 26 }, (_, i) => t0 + 48 * H + (i + 1) * 3 * H), times = [...hour, ...three];

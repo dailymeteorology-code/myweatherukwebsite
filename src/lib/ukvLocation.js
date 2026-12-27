@@ -1003,11 +1003,14 @@ function partOfDay(kind, from, to, ctx, start = from) {
   else if (full.filter((s) => s.cond === 'windy').length >= 2) cond = 'windy';
   /* and so is whether it is wet: from a chance of 65 % on it is more likely than not a wet one, of two hours with rain or 0.5 mm (36 half-days
      in 100 have that chance and 37 are wet, 59 days of 2026 by the radar), and it says what falls, be it a single hour's ("Cloudy, 86 %"
-     was no answer), or snow in the cold; past two days, where the one run has rain and few of the forecasts do, the sky. */
+     was no answer), or snow in the cold; past two days, where the one run has rain and few of the forecasts do, the sky. An even chance is
+     enough where 1 mm or more is to fall ("Partly cloudy" stood beside 64 % and 1.4 mm): of the seventh day's wet half-days 67 in 100 are
+     then told as wet, 59 without it, and as many of all are right (73; those same days). */
   if (!amt.some((s) => s.ens) && full.length) {
+    const wetter = pRain >= 65 || (pRain >= 50 && rain >= 1);
     if (isWet(cond) && pRain < 45 && halves.length && halves.length === amt.length) cond = skyCond(full);
-    else if (!isWet(cond) && pRain >= 65 && wet.length) cond = wet.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
-    else if (!isWet(cond) && pRain >= 65) {
+    else if (!isWet(cond) && wetter && wet.length) cond = wet.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
+    else if (!isWet(cond) && wetter) {
       const cold = full.reduce((s, h) => s + h.t2, 0) / full.length <= 0.5, broken = full.reduce((s, h) => s + (h.tcc ?? 50), 0) / full.length < 85;
       cond = cold ? (broken ? 'snowShowers' : 'snow') : broken ? 'showers' : 'lightRain';
     }
