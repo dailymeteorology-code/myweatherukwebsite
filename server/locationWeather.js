@@ -1287,13 +1287,15 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     const p = nearestPlace(lat, lon);
     return p && p.km < home && !['IM', 'JE', 'GG'].includes(p.cc) ? p : null;
   };
+  /* how high a place abroad is: a summit's own height, or the nearest place's where that is where we are */
+  const heightAbroad = (lat, lon, far) => sightAt(lat, lon)?.metres ?? (far.km < 3 ? far.metres : null);
   /* A PLACE ABROAD (25 Dec 2026, the user: "make it so you can search any location in the world, but it has to be covered by a model
      from the location weather page"): the Met Office Global for seven days and ECMWF's fifty forecasts to the tenth and past it
-     (worldWeather.js), TCM NOVA Europe and MWUK FROST where they reach, at the place's own height and on its own clock. What only
-     the UK has (its radar, its analysis of now, the day record) is left out: `world` tells the page so. */
+     (worldWeather.js), TCM NOVA Europe and MWUK FROST where they reach, at the place's own height and on its own clock. Its `now`
+     is the forecast held to the airports round it (worldNow.js), or none where there is no airport. What only the UK has (its
+     radar, the day record) is left out: `world` tells the page so. */
   const sendAbroad = async (req, res, { lat, lon, name, far, novaOpen, member }) => {
-    const sight = sightAt(lat, lon);                         // a summit's own height, or the nearest place's where that is where we are
-    const height = sight ? sight.metres : far.km < 3 ? far.metres : null;
+    const sight = sightAt(lat, lon), height = heightAbroad(lat, lon, far);
     const [got, nova, frost] = await Promise.all([abroadAt(lat, lon, { height, zone: far.zone || 'UTC' }),
       novaOpen ? novaWideAt(lat, lon).catch(() => null) : null, member ? frostPoint(lat, lon).catch(() => null) : null]);
     if (got?.sea) return res.json({ code: 'OUTSIDE_UK', sea: true, resolvedName: name });
@@ -1302,7 +1304,7 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     return sendJson(req, res, {
       location: { name, lat, lon, country: far.cc, region: far.km < 25 ? far.region : countryOf(far.cc), zone: far.zone, metres: height,
         ...(sight?.kind === 'mountain' && height - got.ground > 250 ? { summit: height } : {}) }, world: true,
-      forecast: got.forecast, outlook: got.outlook, now: null, nowcast: null, nova, frost, observed: null, past: [], yesterday: null, generated: new Date().toISOString(),
+      forecast: got.forecast, outlook: got.outlook, now: got.now || null, nowcast: null, nova, frost, observed: null, past: [], yesterday: null, generated: new Date().toISOString(),
     });
   };
 
@@ -1377,13 +1379,13 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     }
   });
 
-  /* Now at up to twelve places (your places, the search page's cities). Abroad it is the forecast's hour nearest now, the same as
-     the page itself shows there. */
+  /* Now at up to twelve places (your places, the search page's cities). Abroad it is what the page itself shows there: the forecast's
+     hour nearest now, and what the airports round it say of this minute. */
   const nowAbroad = async (lat, lon) => {
     const far = await placeAbroad(lat, lon);
     if (!far) return null;
-    const h = hourNow((await abroadAt(lat, lon, { height: far.km < 3 ? far.metres : null, zone: far.zone || 'UTC' }))?.forecast);
-    return h && { ...h, world: true };
+    const got = await abroadAt(lat, lon, { height: heightAbroad(lat, lon, far), zone: far.zone || 'UTC' }), h = hourNow(got?.forecast);
+    return h && { ...h, ...got.now, world: true };
   };
   /* here: what is observed now, and the forecast's hour where there is none, or where the radar's rain has no type */
   const nowHere = async (lat, lon) => {

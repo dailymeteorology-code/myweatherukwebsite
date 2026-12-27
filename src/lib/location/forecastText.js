@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely } from '../ukvLocation.js';
+import { condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom } from '../ukvLocation.js';
 import { daqiWord } from './outside.js';
 import { roadIce, fogSpells } from './situations.js';
 
@@ -34,7 +34,7 @@ function skyWord(hs, isDay) {
    (beginsAt), and never before now */
 function wetWords(hs, isDay) {
   const nowMs = Date.now();
-  const from = (h) => { const b = h.span > 0 ? beginsAt(h) : h.t; return b < nowMs ? Math.ceil(nowMs / 36e5) * 36e5 : b; };
+  const from = (h) => { const b = h.span > 0 ? beginsAt(h) : h.t; return b < nowMs ? nextHourFrom(nowMs) : b; };
   const wet = hs.map((h) => isWet(h.cond));
   const i0 = wet.indexOf(true);
   if (i0 < 0) return null;
@@ -88,7 +88,7 @@ function partWords(model, part, from, to, U, day = null) {
   const out = [];
 
   /* the weather: the sky, and the wet spell if there is one; a frosty start to a day */
-  const thisHour = Math.ceil(nowMs / 36e5) * 36e5;                 // the hour we are in is now's (the radar's), not the forecast's
+  const thisHour = nextHourFrom(nowMs);                            // the hour we are in is now's (the radar's), not the forecast's
   const wet = wetWords(startsNow ? hs.filter((h, i) => i === 0 || h.t > thisHour) : hs, isDay);
   const dry = hs.filter((h) => !isWet(h.cond));
   const sky = skyWord(dry.length ? dry : hs, isDay) || (part ? condLabel(part.cond, isDay) : null);

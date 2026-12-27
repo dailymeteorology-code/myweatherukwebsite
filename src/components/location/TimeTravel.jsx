@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Clock3, RotateCcw } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { clockZone, hourOf, onward, wxWords } from '@/lib/ukvLocation';
+import { clockZone, hourOf, nextHourFrom, onward, wxWords } from '@/lib/ukvLocation';
 import { travelSteps, travelLabel, travelLabelLong } from '@/lib/location/travel';
 
 const PX = 11;                                   // one hour of the ruler
@@ -142,7 +142,7 @@ export default function TimeTravel({ model, value, onChange, onSettle }) {
     if (!steps.length) return [];
     const out = [];
     const end = steps[steps.length - 1].t;
-    for (let t = Math.ceil(start / 36e5) * 36e5; t <= end; t += 36e5) {
+    for (let t = nextHourFrom(start); t <= end; t += 36e5) {
       const h = hourOf(t);
       /* no label so close to the start that it would sit on "Now" */
       const room = x(t) > 30;

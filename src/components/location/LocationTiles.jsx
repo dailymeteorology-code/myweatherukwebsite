@@ -12,7 +12,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
-import { beaufort, compass, condLabel, fogLikely, hhmm, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { beaufort, compass, condLabel, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
@@ -143,14 +143,13 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const asSnow = rain24 >= 0.05 && snow24 >= 0.8 * rain24;
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);
-  const cur = model.hours[model.nowIdx] || {};
+  const cur = model.hours[model.nowIdx] || {}, layers = now.lcc != null ? now : cur;
   /* how far you can see now, as at the top of the page; fog that is there already: when it goes (two hours in a row without it), and whether
      it is more than possible */
   const see = now.vis != null ? now : cur;
-  const foggy = (h) => h?.cond === 'fog' || (h?.vis ?? 9) < 1;
-  const goes = foggy(see) ? n12.findIndex((h, i) => !foggy(h) && !foggy(n12[i + 1])) : -1;
-  const fogSure = fogLikely([see, ...n12.slice(0, goes < 0 ? n12.length : goes).filter(foggy)]);
-  const fogNow = !foggy(see) ? null : goes >= 0 ? (fogSure ? `Fog now, clearing by about ${hhmm(n12[goes].t)}.` : `Fog patches possible until about ${hhmm(n12[goes].t)}.`)
+  const goes = inFog(see) ? n12.findIndex((h, i) => !inFog(h) && !inFog(n12[i + 1])) : -1;
+  const fogSure = fogLikely([see, ...n12.slice(0, goes < 0 ? n12.length : goes).filter(inFog)]);
+  const fogNow = !inFog(see) ? null : goes >= 0 ? (fogSure ? `Fog now, clearing by about ${hhmm(n12[goes].t)}.` : `Fog patches possible until about ${hhmm(n12[goes].t)}.`)
     : fogSure ? 'Fog now, and for at least the next 12 hours.' : 'Fog patches possible for at least the next 12 hours.';
   const obs = model.observed;
 
@@ -210,13 +209,14 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       </Tile>
 
       {/* The total is now's (satellite and airports, in the analysis); the layers are the UKV's hour,
-          labelled so: they used to sit under the total unexplained, and could disagree with it. */}
+          labelled so: they used to sit under the total unexplained, and could disagree with it. Abroad the
+          layers are now's too (server/worldNow.js). */}
       <Tile icon={Cloud} label="Cloud cover" layer="cloud" onOpen={onOpen}>
         <div className="lw-big">{now.tcc == null ? '—' : `${Math.round(now.tcc)}%`}</div>
         <div className="lw-word">{now.tcc == null ? '' : condLabel(now.tcc < 12 ? 'clear' : now.tcc < 35 ? 'mostlyClear' : now.tcc < 62 ? 'partly' : now.tcc < 85 ? 'mostlyCloudy' : now.tcc < 96 ? 'cloudy' : 'overcast', now.isDay)}</div>
-        <div className="lw-mini" style={{ marginTop: 6 }}>{model.analysis?.tcc != null ? 'Now, by satellite and airport reports. Layers, UKV forecast:' : model.world ? 'Layer by layer:' : 'Layers, UKV forecast:'}</div>
+        <div className="lw-mini" style={{ marginTop: 6 }}>{model.world ? (model.analysis?.tcc != null ? 'Now, by airport reports and the forecast. Layer by layer:' : 'Layer by layer:') : model.analysis?.tcc != null ? 'Now, by satellite and airport reports. Layers, UKV forecast:' : 'Layers, UKV forecast:'}</div>
         <div style={{ display: 'grid', gap: 4, marginTop: 4 }}>
-          {[['High', cur.hcc], ['Middle', cur.mcc], ['Low', cur.lcc]].map(([l, v]) => (
+          {[['High', layers.hcc], ['Middle', layers.mcc], ['Low', layers.lcc]].map(([l, v]) => (
             <div key={l} style={{ display: 'grid', gridTemplateColumns: '48px 1fr 34px', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ink2)' }}>
               <span>{l}</span>
               <span style={{ height: 5, borderRadius: 9, background: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}><span style={{ display: 'block', height: '100%', width: `${Math.round(v ?? 0)}%`, background: 'rgba(255,255,255,0.85)' }} /></span>
@@ -224,7 +224,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
             </div>
           ))}
         </div>
-        <div className="lw-foot">{cur.cloudBase != null && (cur.tcc ?? 0) > 20 ? `Cloud base about ${Math.round(cur.cloudBase / 50) * 50} m.` : model.world && (cur.lcc ?? 0) >= 20 ? '' : 'Little or no low cloud.'}</div>
+        <div className="lw-foot">{cur.cloudBase != null && (cur.tcc ?? 0) > 20 ? `Cloud base about ${Math.round(cur.cloudBase / 50) * 50} m.` : model.world && (layers.lcc ?? 0) >= 20 ? '' : 'Little or no low cloud.'}</div>
       </Tile>
 
       {novaPeak ? (

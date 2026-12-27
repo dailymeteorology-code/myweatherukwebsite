@@ -9,7 +9,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, dayWords, wetLater, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, nextHourFrom, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, dayWords, wetLater, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
@@ -130,7 +130,7 @@ export function CompareSheet({ data, current, onClose }) {
   const H = 170, P = 28;
   const sx = (t) => P + ((t - t0) / (t1 - t0)) * (W - P - 8), sy = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 30);
   /* ticks on whole hours every 12 hours, named by the day */
-  const first = Math.ceil(t0 / 36e5) * 36e5;
+  const first = nextHourFrom(t0);
   const ticks = [];
   for (let t = first; t <= t1; t += 36e5) if (Number(hhmm(t).slice(0, 2)) % 12 === 0) ticks.push(t);
   const tickLabel = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() })} ${hhmm(t)}`;

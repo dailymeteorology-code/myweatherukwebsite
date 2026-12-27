@@ -2,7 +2,7 @@
    settle, the night sky (stargazing, aurora, meteor showers) and the weather for event days. Each
    function looks at the shaped forecast (ukvLocation.js shape) and returns null when it has nothing to
    say, so its card shows only when it matters. Every number comes from the forecast's own hours. */
-import { atClock, hhmm, ukDay, dayLabel, rateOf, moonPhase, condLabel, weatherBetween, fogLikely } from '../ukvLocation.js';
+import { atClock, hhmm, ukDay, dayLabel, rateOf, moonPhase, condLabel, weatherBetween, fogLikely, snowsHard } from '../ukvLocation.js';
 
 const clock = (ms) => (hhmm(ms) === '00:00' ? 'midnight' : hhmm(ms));
 /* "23:00" today, "05:00 tomorrow", "05:00 Tue": said from now */
@@ -68,9 +68,6 @@ export function roadIce(model, nowMs = Date.now()) {
   return { cells, spells: sp, headline, cold: { t: cold.t, v: cold.ground } };
 }
 
-/* steady snow cuts the view to a few hundred metres by itself; that is no fog ("Dense fog at first" stood over 21 cm of snow, Tromso,
-   27 Dec 2026) */
-const snowsHard = (h) => ['snow', 'sleet', 'mix'].includes(h.kind) && rateOf(h) >= 0.5;
 /* ── 31 fog: the forecast's visibility. 2: dense fog (under 200 m), 1: fog (under 1 km). A spell ends with two hours in a row without; `here`:
    it is there now, `open`: it goes on past the hours asked for (`ahead`), `likely`: more than patches that may form ── */
 export function fogSpells(model, nowMs = Date.now(), ahead = 36) {

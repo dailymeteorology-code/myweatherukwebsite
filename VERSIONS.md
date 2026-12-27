@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.41.000 | 2026-12-27 | Update | — | Places abroad: a second model beside the Met Office's | The Christmas list (Dec) |
+| 1.42.000 | 2026-12-27 | Update | — | Places abroad: right now comes from the airports there | The Christmas list (Dec) |
+| 1.41.000 | 2026-12-27 | Update | dd9a9b2 | Places abroad: a second model beside the Met Office's | The Christmas list (Dec) |
 | 1.40.002 | 2026-12-27 | Patch | bb63f6f | The last days' air pressure from twenty forecasts instead of four | The Christmas list (Dec) |
 | 1.40.001 | 2026-12-27 | Patch | 3f2c4db | The last days' hours: the likeliest show the rain, and none says Dry under Showers | The Christmas list (Dec) |
 | 1.40.000 | 2026-12-27 | Update | d9acdd3 | One chance of rain to day ten: a place's page says what MWUK's map says | The Christmas list (Dec) |

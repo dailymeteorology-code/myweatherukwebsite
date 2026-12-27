@@ -53,6 +53,9 @@ export const ukDay = (ms) => fmt().day.format(new Date(ms));
 export const fromThisHour = (hours, nowMs = Date.now()) => hours.filter((h) => h.t > nowMs - 36e5);
 export const hhmm = (ms) => fmt().hm.format(new Date(ms));
 export const hourOf = (ms) => Number(fmt().h.format(new Date(ms)));
+/** The full hour by the page's clock that a time lies in, and the next one (itself where it is one): India's lie on the half hours of ours. */
+export const hourFrom = (ms) => ms - Number(hhmm(ms).slice(3)) * 60e3 - (ms % 60e3);
+export const nextHourFrom = (ms) => { const h = hourFrom(ms); return h === ms ? ms : h + 36e5; };
 /** How many minutes the page's clock is ahead of UTC at a time, and of the UK's. */
 export const clockAhead = (ms) => Math.round((Date.parse(`${ukDay(ms)}T${hhmm(ms)}:00Z`) - Math.floor(ms / 60e3) * 60e3) / 60e3);
 export const aheadOfUk = (ms = Date.now()) => clockAhead(ms) - inZone(null, () => clockAhead(ms));
@@ -227,10 +230,13 @@ export function classify(h) {
   /* six steps of cloud, the way the sky reads from the ground: sunny, mostly sunny, partly cloudy,
      mostly cloudy (breaks of sun), cloudy, overcast (a closed grey sheet) */
   if (c < 12) return 'clear';
-  /* only high cloud (thin cirrus, the sun shining through) reads as mostly sunny, where the
-     layers are known: the observed "now" has the total alone */
-  if (c < 35 || (h.lcc != null && h.mcc != null && h.lcc + h.mcc < 20 && c < 65)) return 'mostlyClear';
-  if (c < 62) return 'partly';
+  /* only high cloud (thin cirrus, the sun shining through) reads as mostly sunny, and all over the sky still as sun and cloud,
+     where the layers are known: the observed "now" has the total alone. Of 54 times that the forecast had nothing but high cloud,
+     over 85 % and more of the sky, the observers of 47 airports saw "broken" cloud up there in 37 and a closed sheet in none
+     (27 Dec 2026; the page said "Overcast") */
+  const thin = h.lcc != null && h.mcc != null && h.lcc + h.mcc < 20;
+  if (c < 35 || (thin && c < 65)) return 'mostlyClear';
+  if (c < 62 || thin) return 'partly';
   if (c < 85) return 'mostlyCloudy';
   if (c < 96) return 'cloudy';
   return 'overcast';
@@ -240,6 +246,11 @@ export const isWet = (k) => RANK[k] >= 2 && !['fog', 'mist'].includes(k);
    as it comes, and that chance is seldom over 50. So under 40 at its likeliest the words say "Fog patches possible", from there on "Fog", and
    only then is it a whole day's weather. With no chance given (what is measured) it is there. */
 export const fogLikely = (hs) => { const p = Math.max(-1, ...hs.map((h) => h.fog ?? -1)); return p < 0 || p >= 40; };
+/** Steady snow cuts the view to a few hundred metres by itself; that is no fog ("Dense fog at first" stood over 21 cm of snow, Tromso,
+    27 Dec 2026). */
+export const snowsHard = (h) => ['snow', 'sleet', 'mix'].includes(h?.kind) && rateOf(h) >= 0.5;
+/** Whether an hour, or now, is in fog: under a kilometre to see, be it dry or in the rain, but not what heavy snow takes of the view. */
+export const inFog = (h) => h?.cond === 'fog' || ((h?.vis ?? 9) < 1 && !snowsHard(h));
 /** An hour's weather, or now's, in words: fog that is no more than possible there is patches of it, as in every other line of the page. */
 export const wxWords = (h, day = h.isDay, windy = h.windy) => condLabel(h.cond === 'fog' && !fogLikely([h]) ? 'fogPatches' : h.cond, day, windy);
 /** What a time without a wet hour is, by its chance (%) of rain at any time of it: "dry" under 25 %, "mostly dry" under 45 %, and
@@ -589,14 +600,14 @@ function shaped(resp, nowMs) {
     t2: an?.t2 ?? cur.t2, td: an?.td2 ?? cur.td, rh: an?.rh2 ?? cur.rh, wind: an?.wind10 ?? cur.wind,
     gust: an?.gust10 ?? cur.gust, wdir: an?.wdir10 ?? cur.wdir, mslp: an?.mslp ?? cur.mslp, tcc: an?.tcc ?? cur.tcc,
     /* the observed cloud has no layers: the forecast hour's would contradict it (an hour the UKV
-       had cloudless read "Mostly clear" under the analysis' 64 %) */
-    ...(an?.tcc != null ? { lcc: null, mcc: null, hcc: null } : {}),
+       had cloudless read "Mostly clear" under the analysis' 64 %). Abroad it has them (server/worldNow.js). */
+    ...(an?.tcc != null ? { lcc: an.lcc ?? null, mcc: an.mcc ?? null, hcc: an.hcc ?? null } : {}),
     /* the visibility the airports report now (the analysis, 4 Dec 2026), not the forecast hour's: the
        page read "Overcast" in fog at 350 m. With it the chance of fog now: 100 where an airport near by reports it, MWUK's own for the
        hour where only MWUK has it (server/locationWeather.js fogNow, 27 Dec 2026: Princetown read "Fog" with a chance of 32 in 100). */
     ...(an?.vis != null ? { vis: an.vis, fog: an.vis < 1 ? an.fog ?? 100 : null } : {}),
     precipRate: radarRate ?? cur.precipRate, span: radarRate != null ? 0 : cur.span, precip: radarRate != null ? null : cur.precip,
-    sun: sunElevation(nowMs, lat, lon), analysed: !!an, measured: radarRate != null,
+    sun: sunElevation(nowMs, lat, lon), analysed: !!an, measured: radarRate != null, airports: an?.airports || null,
   };
   nowHour.isDay = nowHour.sun > -0.833;
   nowHour.feels = an?.feels ?? feelsLike(nowHour.t2, nowHour.td, nowHour.wind);
@@ -604,7 +615,7 @@ function shaped(resp, nowMs) {
      analysis'), else the hour's own snow share, applied to the radar's rate */
   const kind0 = minutely?.mins[0]?.rate >= 0.1 ? minutely.mins[0].kind : null;
   if (radarRate != null) {
-    const share = kind0 ? { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 }[kind0] : snowShareOf(cur);
+    const share = kind0 ? { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 }[kind0] : resp.world && an?.snow != null ? an.snow : snowShareOf(cur);
     nowHour.snowRate = radarRate * share;
     nowHour.snow = null;
   }
@@ -1130,7 +1141,7 @@ export function nextHoursText(m, U) {
   const wet = hs.map((h) => isWet(h.cond));
   const rate = (h) => (h.span > 0 ? (h.precip ?? 0) / h.span : h.precipRate ?? 0);
   /* an hour's rain begins where the hour does (as on the rain card); the hour we are in is the radar's to speak for */
-  const nextHour0 = Math.ceil(nowMs / 36e5) * 36e5;
+  const nextHour0 = nextHourFrom(nowMs);
   const from = (h) => Math.max(nextHour0, beginsAt(h));
   /* dry again: two dry hours in a row (or the last hour) */
   const dryFrom = (i) => { for (let k = i; k < hs.length; k++) if (!wet[k] && (k === hs.length - 1 || !wet[k + 1])) return k; return -1; };
@@ -1165,9 +1176,9 @@ export function nextHoursText(m, U) {
   const gusty = hs.reduce((a, b) => ((b.gust ?? 0) > (a.gust ?? 0) ? b : a));
   const frost = hs.find((h) => (h.ground ?? 9) <= 0 || (h.t2 ?? 9) <= 0);
   const fog = hs.map((h) => h.cond === 'fog'), foggyNow = m.now.cond === 'fog';
-  const clears = foggyNow ? hs.findIndex((h, i) => !fog[i] && !fog[i + 1]) : -1;
+  const clears = foggyNow ? hs.findIndex((h, i) => !inFog(h) && !inFog(hs[i + 1])) : -1;         // rain in it does not end it
   const comes = foggyNow ? -1 : hs.findIndex((h, i) => fog[i] && (fog[i + 1] || i === hs.length - 1));
-  const maybe = foggyNow && !fogLikely([m.now, ...hs.slice(0, clears < 0 ? hs.length : clears).filter((h) => h.cond === 'fog')]);
+  const maybe = foggyNow && !fogLikely([m.now, ...hs.slice(0, clears < 0 ? hs.length : clears).filter(inFog)]);
   let more = '';
   if (worthSaying(storm) && !first.startsWith('Thunder')) more = `${riskOfThunder(thunderRisk(storm))}, mainly around ${whenSaid(storm.t)}.`;
   else if ((gusty.gust ?? 0) >= 35) more = `Gusts up to ${windSaid(gusty.gust, U)} around ${whenSaid(gusty.t)}.`;

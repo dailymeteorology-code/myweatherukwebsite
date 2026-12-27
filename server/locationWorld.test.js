@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nearestPlace, placesReady, readPlaces, searchWorld, sightAt } from './worldPlaces.js';
-import { atClock, clockZone, dayWords, hhmm, inZone, setClock, shape, sunTimes, timeThere, ukDay, uvIndex, weatherBetween, wetLater } from '../src/lib/ukvLocation.js';
+import { atClock, clockZone, dayWords, hhmm, hourFrom, inZone, nextHourFrom, nextHoursText, setClock, shape, sunTimes, timeThere, ukDay, uvIndex, weatherBetween, wetLater } from '../src/lib/ukvLocation.js';
 
 const H = 36e5, utc = (s) => Date.parse(`${s}:00Z`);
 const first = (q) => searchWorld(q)[0];
@@ -95,6 +95,22 @@ test('the page\'s clock is the place\'s', () => {
   setClock(null);
 });
 
+test('the full hours are the place\'s own, India\'s on the half hours of ours', (t) => {
+  const at = utc('2026-12-27T21:14') + 5e3;                                                  // 02:44 in Delhi
+  assert.deepEqual([hourFrom(at), nextHourFrom(at)].map((x) => new Date(x).toISOString().slice(11, 16)), ['21:00', '22:00']);
+  inZone('Asia/Kolkata', () => {
+    assert.deepEqual([hourFrom(at), nextHourFrom(at)].map(hhmm), ['02:00', '03:00']);
+    assert.equal(nextHourFrom(utc('2026-12-27T21:30')), utc('2026-12-27T21:30'));
+  });
+  /* showers from three o'clock there: the hour up to 04:00 is wet (they stood "from about 03:30" beside a rain card with 03:00) */
+  t.mock.timers.enable({ apis: ['Date'], now: at });
+  const page = abroad(() => 15, (x) => (x > utc('2026-12-27T21:00') && x < utc('2026-12-28T04:00') ? 0.6 : 0));
+  page.location.zone = 'Asia/Kolkata';
+  for (const l of [page.forecast, page.outlook]) l.times = l.times.map((x) => x + 30 * 60e3);
+  const m = shape(page, at);
+  inZone('Asia/Kolkata', () => assert.match(nextHoursText(m), /from about 03:00/));
+});
+
 test('sunrise and sunset belong to the place\'s own day, however far east or west', () => {
   for (const [zone, lat, lon] of [['Pacific/Apia', -13.8, -171.8], ['Pacific/Kiritimati', 1.9, -157.4], ['Pacific/Honolulu', 21.3, -157.9], ['Asia/Tokyo', 35.7, 139.7], ['Pacific/Auckland', -36.8, 174.8], ['Europe/London', 51.5, -0.1]]) {
     inZone(zone, () => {
@@ -143,6 +159,17 @@ function abroad(t2, rain = () => 0, chance = (t) => (rain(t) > 0 ? 90 : 5)) {
   return { location: { name: 'New York', lat: 40.7, lon: -74, country: 'US', region: 'United States', zone: 'America/New_York', metres: 10 }, world: true, forecast: list(55), outlook: list(times.length),
     now: null, nowcast: null, nova: null, frost: null, observed: null, past: [], yesterday: null };
 }
+
+test('what the airports round a place abroad report is its present, whatever the forecast\'s hour has', () => {
+  const at = utc('2026-12-26T15:10'), said = { valid: new Date(at).toISOString(), t2: -4.2, td2: -5, rh2: 94, wind10: 12, gust10: 20, wdir10: 40, mslp: 1002, tcc: 100, lcc: 100, mcc: 20, hcc: 0, vis: 6, fog: 0, radar: 0.6, snow: 1, airports: { n: 8, km: 14 } };
+  const page = (now) => shape({ ...abroad(() => 1), now }, at).now;
+  const snow = page(said);
+  assert.deepEqual([snow.t2, snow.rh, snow.cond, snow.airports.km], [-4.2, 94, 'snow', 14]);  // the hour is dry: what falls is what they report
+  assert.equal(page({ ...said, radar: 0, snow: 0 }).cond, 'overcast');
+  /* with its layers: high cloud alone is not a grey day, as it is not in the hours */
+  assert.equal(page({ ...said, radar: 0, snow: 0, tcc: 96, lcc: 3, mcc: 0, hcc: 95, vis: 10 }).cond, 'partly');
+  assert.equal(page(null).airports, null); assert.equal(page(null).t2, 1);
+});
 
 test('a place abroad has its days by its own midnight, and its evening\'s weather from the evening', () => {
   /* a warm hour at 23:00 of the 26th there (04:00 UTC on the 27th) belongs to the 26th */

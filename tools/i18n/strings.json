@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T20:44:48.360Z",
+ "made": "2026-12-27T21:13:13.351Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -3643,8 +3643,10 @@
   "NOW",
   "Now and the next six months",
   "Now and then it is knocked off the pole, stretched or split in two, and the air above the Arctic warms by tens of degrees in a few days: a sudden stratospheric warming. If the winds round the pole turn from westerly to easterly, the vortex has broken down. That happens in about 6 winters of 10.",
+  "Now, by airport reports and the forecast. Layer by layer:",
   "Now, by satellite and airport reports. Layers, UKV forecast:",
   "Now: observed + UKV",
+  "Now: the forecast, corrected with the latest reports from the airports near here.",
   "Now: the UKV analysed with station reports and the radar.",
   "Now: the UKV corrected by the latest station reports, every 15 minutes",
   "nowcast handing over to the Main Run",
@@ -6724,6 +6726,7 @@
   "· {0} upcoming",
   "· {0}% chance of rain",
   "· about {0} m up",
+  "· airport reports {0}",
   "· chance {0}%",
   "· chance of lightning {0}",
   "· control {0}",

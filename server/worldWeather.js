@@ -12,12 +12,14 @@
             them fall in, and how many of them bring rain; that last one from the first day on
 
    The four cells are weighed by how near they are and by their land (a town on the coast is not given the sea's
-   temperature), and their temperatures are brought from the model's ground to the place's own height. */
+   temperature), and their temperatures are brought from the model's ground to the place's own height. The hours round now
+   are then held to what the airports round the place report (worldNow.js). */
 import fs from 'node:fs';
 import path from 'node:path';
 import { MODELDATA_DIR, runPython } from './modelData.js';
 import { sunElevation } from '../src/lib/ukvLocation.js';
 import { chanceIn, chanceOver } from '../src/lib/rainChance.js';
+import { airportsAt, holdTo, nowOf, reportsAt, startReports } from './worldNow.js';
 
 const WORLD = path.join(MODELDATA_DIR, 'world');
 const RUN_RE = /^\d{8}T\d{4}Z$/;
@@ -373,7 +375,7 @@ export function aheadOf(zone, t) {
    afternoon over North America. So its values are drawn towards ECMWF's AI model's (tools/modeldata/mdata/world.py ai). Twenty runs of
    2026 at 73 airports outside Europe, to the sixth day: the temperature's mean error goes from 1.60 to 1.23 °C (less at 72 of the
    airports and in all of the runs), misses of more than 4 °C from 65 to 26 in 1,000; the dew point's from 1.83 to 1.47 °C. */
-export const LEAN = { t2: 0.65, td2: 0.65, wind10: 0.5, mslp: 0.5 };
+export const LEAN = { t2: 0.65, td2: 0.65, wind10: 0.5, mslp: 0.7 };
 const AI_FRESH = 12, AI_STALE = 48;                          // hours older than the run it is a second opinion on: full say, and none
 /** ECMWF's AI model at a place: { run (ms, the newest), at: [{ t, t2, td2, wind10, wdir10, mslp }] by time, each from the newest run that has
     that time }, or null without one. */
@@ -435,31 +437,52 @@ export function leanOn(cube, v, ai, lean = LEAN) {
   out.mslp = own.mslp.map((h, i) => { const x = v.mslp[i] + say * lean.mslp * dP(h); return Number.isFinite(x) ? x : v.mslp[i]; });
   return out;
 }
-const abroadCache = new Map();
+/* ── held to the airports ──────────────────────────────────────────────────────────────────────── */
+const kept = (map, key, most, make) => {                     // a promise kept by its key, the oldest let go
+  let hit = map.get(key);
+  if (!hit) {
+    map.set(key, (hit = make()));
+    hit.catch(() => map.delete(key));
+    while (map.size > most) map.delete(map.keys().next().value);
+  }
+  return hit;
+};
+const thenCache = new Map(), heldCache = new Map(), abroadCache = new Map();
+/** The forecast's own values at an airport (worldNow.js: { id, lat, lon, z, t }) at the time of its report, as a place there would have them
+    before it is held to any: read from the newest near cube alone, a fifth of the work of a place's whole forecast. */
+export const soonAt = (cube, aiKey) => (o) => kept(thenCache, `${o.id}|${o.t}|${cube.key}|${aiKey}`, 6000, async () => {
+  const [at, ai] = await Promise.all([readPlace(cube, o.lat, o.lon, o.z), aiAt(o.lat, o.lon, o.z).catch(() => null)]);
+  if (!at) return null;
+  const v = leanOn(cube, at.v, ai), h = (o.t - cube.runMs) / HOUR, f = {};
+  for (const { name, steps } of cube.cols) {
+    const i = steps.findIndex((s) => s >= h);
+    if (i < 1 && steps[0] !== h) continue;
+    const x = steps[i] === h ? v[name][i] : v[name][i - 1] + ((v[name][i] - v[name][i - 1]) * (h - steps[i - 1])) / (steps[i] - steps[i - 1]);
+    if (Number.isFinite(x)) f[name] = x;
+  }
+  if (f.t2 != null && f.rh2 != null) f.td2 = rhToTd(f.t2, f.rh2);
+  return f;
+});
 /** The forecast of a place outside the UK and Ireland: { forecast (the hours: to 54 ahead), outlook (every step, ten days and more),
     ground (how high the model's own land is there, m) } as the Location page takes them; { sea: true } where no model has anything; null before the first cube is made. */
 export async function abroadAt(lat, lon, { height = null, zone = 'UTC' } = {}) {
   const [near, late, ai] = await Promise.all([cubes3('near'), cubes3('late'), cubes3('ai')]);
   if (!near.length) return null;
   const key = `${lat.toFixed(3)},${lon.toFixed(3)},${height},${zone}|${[...near, ...late.slice(0, 1), ...ai.slice(0, 1)].map((c) => c.key).join(',')}`;
-  let hit = abroadCache.get(key);
-  if (!hit) {
-    hit = (async () => {
-      const a = await nearAt(lat, lon, height);
-      if (!a?.out) return a;
-      const days = await lateAt(lat, lon, height).catch(() => null);
-      let out = mixChances(carryOn(a.out, days), days?.chances, lon, 0);
-      out = moveOn(out, (60 - (((aheadOf(zone, Date.now()) % 60) + 60) % 60)) % 60);
-      const end = near[0].runMs + 54.5 * HOUR, n = out.times.filter((t) => t <= end).length, cut = (xs) => xs.slice(0, n);
-      const hours = { ...out, times: cut(out.times), src: cut(out.src), span: cut(out.span), v: Object.fromEntries(Object.entries(out.v).map(([k, xs]) => [k, cut(xs)])),
-        p_rain: cut(out.p_rain), p_thunder: cut(out.p_thunder) };
-      return { forecast: hours, outlook: out, ground: a.ground };
-    })();
-    abroadCache.set(key, hit);
-    hit.catch(() => abroadCache.delete(key));
-    while (abroadCache.size > 200) abroadCache.delete(abroadCache.keys().next().value);
-  }
-  return hit;
+  const base = await kept(abroadCache, key, 200, async () => {
+    const a = await nearAt(lat, lon, height);
+    if (!a?.out) return a;
+    const days = await lateAt(lat, lon, height).catch(() => null);
+    const out = mixChances(carryOn(a.out, days), days?.chances, lon, 0);
+    return { out: moveOn(out, (60 - (((aheadOf(zone, Date.now()) % 60) + 60) % 60)) % 60), ground: a.ground };
+  });
+  if (!base?.out) return base;
+  const held = await kept(heldCache, `${key}|${reportsAt()}`, 300, () => airportsAt(lat, lon, height ?? base.ground, soonAt(near[0], ai[0]?.key))).catch(() => null);
+  const out = holdTo(base.out, held, snowShare);
+  const end = near[0].runMs + 54.5 * HOUR, n = out.times.filter((t) => t <= end).length, cut = (xs) => xs.slice(0, n);
+  const hours = { ...out, times: cut(out.times), src: cut(out.src), span: cut(out.span), v: Object.fromEntries(Object.entries(out.v).map(([k, xs]) => [k, cut(xs)])),
+    p_rain: cut(out.p_rain), p_thunder: cut(out.p_thunder) };
+  return { forecast: hours, outlook: out, ground: base.ground, now: nowOf(out, held, snowShare) };
 }
 
 /* ── making them: each the newest 00Z and 12Z, as soon as it is out to its last step ── */
@@ -508,6 +531,7 @@ async function refresh() {
 /** Keep the cubes up to date (called once, by the server). */
 export function startWorld() {
   if (process.env.MODELDATA_TEST === '1') return;
+  startReports();
   setTimeout(refresh, 150e3).unref();
   setInterval(refresh, 10 * 60e3).unref();
 }

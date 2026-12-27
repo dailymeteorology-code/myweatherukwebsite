@@ -68,7 +68,7 @@ import '@/components/location/location.css';
 import { currentUser, loadRecent, rememberSearch, forgetSearch, clearRecent } from '@/lib/locationHistory';
 import { fetchAllWarningsForPoint } from '@/lib/locationWarnings';
 import {
-  chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourOf, sunElevation, compass,
+  chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourFrom, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
   clockZone, dayWords, setClock, timeThere, wxWords,
@@ -387,7 +387,7 @@ function PrecipCard({ model }) {
      hour takes the step it lies in, at that step's hourly rate (before, 12 steps reached 36 hours on) */
   const hs = [];
   {
-    const h0 = Math.floor(Date.now() / 36e5) * 36e5;
+    const h0 = hourFrom(Date.now());
     for (let k = 0; k < 12; k++) {
       const s = h0 + k * 36e5;
       const e = model.full.find((h) => h.t > s && startOf(h) <= s);
@@ -1466,7 +1466,7 @@ export default function LocationForecast() {
               {vsLine && <div className="lw-hero-vs" title={feeds?.normal ? `Normal: the Met Office ${feeds.normal.period} average for ${feeds.normal.name}` : undefined}>{vsLine}</div>}
               <div className="lw-hero-meta">
                 Feels like {deg(travel.now.feels)}
-                {travelT != null ? ` · the forecast for ${travelLabel(travelT)}` : model.analysis?.valid ? ` · observed analysis ${hhmm(Date.parse(model.analysis.valid))}` : ''}
+                {travelT != null ? ` · the forecast for ${travelLabel(travelT)}` : model.analysis?.valid ? (model.world ? ` · airport reports ${hhmm(Date.parse(model.analysis.valid))}` : ` · observed analysis ${hhmm(Date.parse(model.analysis.valid))}`) : ''}
                 {refreshing ? <span className="lw-updating"><Loader2 size={11} className="animate-spin" />updating</span> : null}
               </div>
               <div className="lw-hero-acts">

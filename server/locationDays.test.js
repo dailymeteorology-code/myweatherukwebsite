@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hailSize } from '../src/lib/location/storm.js';
-import { chanceOf, compareDays, howDry, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
+import { chanceOf, compareDays, howDry, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
 import { eventsAhead, fogSpells } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
@@ -260,6 +260,11 @@ test('fog that is there already is not told as still to come', (t) => {
   assert.deepEqual(says(at(() => 0.1)), ['Dry for the next 12 hours. Staying foggy.', 'Foggy and dry. Lows of 2°C. Dense fog for the rest of the night.', 'now']);
   assert.deepEqual(says(at((x) => (x < three ? 0.5 : 9))), ['Dry for the next 12 hours. Fog clearing by about 03:00 overnight.', 'Foggy and dry. Lows of 2°C. Fog at first, clearing by 03:00.', 'now']);
   assert.deepEqual(says(at((x) => (x < three ? 9 : 0.1))), ['Dry for the next 12 hours. Fog from about 03:00 overnight.', 'Cloudy and dry. Lows of 2°C. Dense fog forming by 03:00.', 'from 03:00']);
+  /* an hour of rain in the fog does not end it (New Delhi, 27 Dec 2026: 03:00 on the strip, 04:00 on the tile) */
+  const rains = (x) => (x === utc('2026-12-26T23:00') ? 0.6 : 0), fc = forecast(utc('2026-12-26T00:00'), 72, () => 2, rains);
+  fc.v.vis = fc.times.map((x) => (x < three ? 0.5 : 9));
+  const wet = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), Date.now());
+  assert.match(nextHoursText(wet), /Fog clearing by about 03:00 overnight\.$/); assert.ok(wet.full.some((h) => isWet(h.cond) && inFog(h)));
   assert.equal(nextHoursText(at(() => 0.1, () => -2)), 'Dry for the next 12 hours. Staying foggy and below freezing.');
   assert.equal(nextHoursText(at((x) => (x < three ? 9 : 0.1), (x) => (x < three ? 2 : -1))), 'Dry for the next 12 hours. Freezing fog from about 03:00 overnight.');
 });
@@ -423,6 +428,12 @@ test('the far days: the weather goes with the temperature shown beside it', () =
   assert.equal(likelyCond(s({ t2: -4, pHalf: 75 })), 'mix');
   assert.equal(likelyCond(s({ t2: -4, snow: 1, pHalf: 56 })), 'snow');
   assert.equal(likelyCond(s({ t2: 7, snow: 0.8, pHalf: 56 })), 'overcast');
+});
+
+test('high cloud alone, however much of it, is sun and cloud and no grey sheet', () => {
+  const sky = (lcc, mcc, hcc, tcc) => classify({ t2: 10, vis: 20, tcc, lcc, mcc, hcc });
+  assert.deepEqual([sky(0, 0, 8, 8), sky(0, 0, 50, 50), sky(5, 5, 95, 96), sky(0, 0, 100, 100)], ['clear', 'mostlyClear', 'partly', 'partly']);
+  assert.deepEqual([sky(30, 0, 95, 97), sky(0, 100, 0, 100), sky(null, null, null, 97)], ['overcast', 'overcast', 'overcast']);
 });
 
 test('a trace of rain that hardly any forecast has is not the hour\'s weather, but what the radar sees is', () => {
