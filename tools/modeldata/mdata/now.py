@@ -845,7 +845,10 @@ def update_day(t, A, near):
     return day
 
 
-RAIN_QC = 2          # bump to rebuild the days' radar totals (2: 3x3 median against hot cells)
+# How the days' radar totals are checked. After a change: today's are added up again by themselves, those of the days before by
+# `python -m mdata.now mend` (a minute a day). 2: a 3x3 median against hot cells; 3: and the composite's false squares filled
+# from round them (nova/hyper/echoes.py), which had been the wettest place of the day on 27 days out of 50.
+RAIN_QC = 3
 
 
 def radar_index():
@@ -865,16 +868,22 @@ def today_slots(until):
     return out
 
 
+def without_hot_cells(r):
+    from scipy import ndimage
+    return np.where(np.isfinite(r), ndimage.median_filter(np.nan_to_num(r), size=3), np.nan).astype(np.float32)
+
+
 def fold_radar(max_fetch=12):
     """Every radar composite of the day into its rainfall total and peak rate (each is the rate
     over the 15 minutes to its time), independent of the analyses: the frames on disk, and any
     of today's quarter-hours the live layer never kept fetched straight from AWS. A 3x3 median
     first: the composite has single hot cells (100+ mm/h with nothing around) that would
     otherwise become the day's 'heaviest rain'."""
-    from scipy import ndimage
+    from .live import radar_clean, radar_rate
     times = radar_index()
     if not times:
         return []
+    today = (max(times) - timedelta(minutes=7.5)).astimezone(LONDON).date().isoformat()
     times = sorted(set(times) | set(today_slots(max(times))[1:]))
     fetched = 0
     touched = {}
@@ -887,6 +896,9 @@ def fold_radar(max_fetch=12):
                 st = json.loads((w / 'state.json').read_text())
             except Exception:
                 st = {'analyses': [], 'radar': [], 'stations': {}}
+            if st.get('rain_qc') != RAIN_QC and st['radar'] and day < today:
+                touched[day] = [None, False]                       # only its last hours are at hand: mend() makes it whole
+                continue
             if st.get('rain_qc') != RAIN_QC:                       # rebuild under the current QC
                 for n in ('precip_total.npy', 'rain_rate_max.npy'):
                     (w / n).unlink(missing_ok=True)
@@ -894,22 +906,20 @@ def fold_radar(max_fetch=12):
             touched[day] = [st, False]
         st = touched[day][0]
         stamp = f'{t:%Y%m%dT%H%M}'
-        if stamp in st['radar']:
+        if st is None or stamp in st['radar']:
             continue
         p = LIVE / 'radar' / f'{stamp}.bin'
-        if p.exists():
+        if radar_clean(p):
             r = read_frame(p)[0]
         elif fetched < max_fetch:
             fetched += 1
             try:
-                from .live import radar_rate
                 r = radar_rate(t)
             except Exception:
                 continue
         else:
             continue
-        ok = np.isfinite(r)
-        r = np.where(ok, ndimage.median_filter(np.nan_to_num(r), size=3), np.nan).astype(np.float32)
+        r = without_hot_cells(r)
         f = w / 'precip_total.npy'
         np.save(f, ((np.load(f) if f.exists() else np.zeros_like(r)) + np.nan_to_num(r) * 0.25).astype(np.float32))
         f = w / 'rain_rate_max.npy'
@@ -932,11 +942,63 @@ def fold_radar(max_fetch=12):
     return out
 
 
+def mend(day):
+    """The rain of a day that is over, made again from the archive's own images when it was added up with an older check
+    (RAIN_QC): its total, its peak and where they were. Nothing else of the day is touched. -> how many images it has now."""
+    from .live import radar_rate
+    d, w = OBS / day, OBS / day / 'work'
+    st = json.loads((w / 'state.json').read_text())
+    if st.get('rain_qc') == RAIN_QC:
+        return None
+    start = datetime.fromisoformat(day).replace(tzinfo=LONDON)
+    t, end = start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
+    total = peak = None
+    got = []
+    while t < end:
+        t += timedelta(minutes=15)                                # each is the rate over the 15 minutes to its time
+        try:
+            r = without_hot_cells(radar_rate(t))
+        except Exception:                                         # an image that was never made
+            continue
+        total = np.nan_to_num(r) * 0.25 + (0 if total is None else total)
+        peak = r if peak is None else np.fmax(peak, r)
+        got.append(f'{t:%Y%m%dT%H%M}')
+    if len(got) < max(8, len(st['radar'])):                       # the archive does not answer: what there is stays
+        return 0
+    np.save(w / 'precip_total.npy', total.astype(np.float32))
+    np.save(w / 'rain_rate_max.npy', peak.astype(np.float32))
+    st['radar'], st['rain_qc'] = got, RAIN_QC
+    write_json(w / 'state.json', st)
+    s = json.loads((d / 'summary.json').read_text())
+    s['fields'].update(rain_fields(day))
+    write_json(d / 'summary.json', dict(s, radar_frames=len(got)))
+    return len(got)
+
+
 DAY_LABEL = {('t2', 'max'): 'Highest temperature', ('t2', 'min'): 'Lowest temperature', ('td2', 'max'): 'Highest dew point',
              ('td2', 'min'): 'Lowest dew point', ('rh2', 'max'): 'Highest humidity', ('rh2', 'min'): 'Lowest humidity',
              ('wind10', 'max'): 'Strongest wind (mean)', ('gust10', 'max'): 'Strongest gust', ('mslp', 'max'): 'Highest pressure',
              ('mslp', 'min'): 'Lowest pressure', ('windchill', 'min'): 'Lowest wind chill', ('feels', 'max'): 'Highest feels-like',
              ('feels', 'min'): 'Lowest feels-like'}
+
+
+def rain_fields(day):
+    """The day's rain maps (written) and where in the UK and Ireland they are highest."""
+    d, out = OBS / day, {}
+    mask = np.repeat(np.repeat(ukie_mask(), 2, 0), 2, 1)
+    for name, label, unit, enc in (('precip_total', 'Rainfall total (radar)', 'mm', dict(lo=0, hi=400, scale='sqrt')),
+                                   ('rain_rate_max', 'Heaviest rain rate (radar)', 'mm/h', dict(lo=0, hi=128, scale='sqrt'))):
+        f = d / 'work' / f'{name}.npy'
+        if not f.exists():
+            continue
+        a = np.load(f)
+        write_frame(d / f'{name}.bin', a, enc, {'product': name, 'day': day, 'valid': f'{day}T12:00:00+00:00', 'k': 0.5})
+        m = np.where(mask & np.isfinite(a), a, np.nan)
+        if np.isfinite(m).any():
+            j, i = np.unravel_index(np.nanargmax(m), m.shape)
+            out[name] = {'label': label, 'unit': unit, 'value': round(float(a[j, i]), 1),
+                         'gx': i / 2 + 0.25, 'gy': j / 2 + 0.25, 'place': place_near(i / 2, j / 2)}
+    return out
 
 
 def publish_day(day, state):
@@ -959,19 +1021,7 @@ def publish_day(day, state):
                             'gx': int(i) + 0.5, 'gy': int(j) + 0.5, 'place': place_near(i + 0.5, j + 0.5)}
         else:
             fields[name] = {'label': label, 'unit': NOW[f'now_{v}'][1]}
-    for name, label, enc in (('precip_total', 'Rainfall total (radar)', dict(lo=0, hi=400, scale='sqrt')),
-                             ('rain_rate_max', 'Heaviest rain rate (radar)', dict(lo=0, hi=128, scale='sqrt'))):
-        f = w / f'{name}.npy'
-        if not f.exists():
-            continue
-        a = np.load(f)
-        write_frame(d / f'{name}.bin', a, enc, {'product': name, 'day': day, 'valid': f'{day}T12:00:00+00:00', 'k': 0.5})
-        m2 = np.repeat(np.repeat(mask, 2, 0), 2, 1)
-        m = np.where(m2 & np.isfinite(a), a, np.nan)
-        if np.isfinite(m).any():
-            j, i = np.unravel_index(np.nanargmax(m), m.shape)
-            fields[name] = {'label': label, 'unit': 'mm' if name == 'precip_total' else 'mm/h', 'value': round(float(a[j, i]), 1),
-                            'gx': i / 2 + 0.25, 'gy': j / 2 + 0.25, 'place': place_near(i / 2, j / 2)}
+    fields.update(rain_fields(day))
     # the day's lightning, from the LEELA list (48 h deep)
     t0 = datetime.fromisoformat(day).replace(tzinfo=LONDON).astimezone(timezone.utc)
     sf = d / 'strikes.json'
@@ -1105,5 +1155,14 @@ def catalog_entries():
 
 
 if __name__ == '__main__':
+    import sys
     t0 = time.time()
-    print(update(), f'{time.time() - t0:.0f} s')
+    if sys.argv[1:] == ['mend']:                                  # the days that are over, newest first
+        today = datetime.now(LONDON).date().isoformat()
+        for p in sorted(OBS.iterdir(), reverse=True):
+            if (p / 'summary.json').exists() and (p / 'work' / 'state.json').exists() and p.name < today:
+                n = mend(p.name)
+                if n is not None:
+                    print(p.name, f'{n} images' if n else 'left as it was', f'{time.time() - t0:.0f} s', flush=True)
+    else:
+        print(update(), f'{time.time() - t0:.0f} s')

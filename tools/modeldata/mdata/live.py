@@ -172,15 +172,26 @@ def make_sat(key, t):
 _RIDX = {}
 
 
+def radar_clean(path):
+    """Whether an image on disk was made with today's list of the composite's false squares (nova/hyper/echoes.py)."""
+    from nova.hyper import echoes
+    try:
+        with gzip.open(path) as f:
+            return json.loads(f.read(struct.unpack('<I', f.read(4))[0])).get('echoes') == echoes.made()
+    except (OSError, EOFError, ValueError, struct.error):           # not there, or cut short
+        return False
+
+
 def make_radar(t):
+    from nova.hyper import echoes
     out = LIVE / 'radar' / f'{t:%Y%m%dT%H%M}.bin'
-    if out.exists():
+    if radar_clean(out):
         return out
     rate = radar_rate(t)
     P = PRODUCTS['radar']
     enc = {'lo': P['lo'], 'hi': P['hi'], 'scale': P['scale']}
     head = json.dumps({'product': 'radar', 'valid': t.isoformat(), 'nx': LW, 'ny': LH, 'k': 1 / SS,
-                       'lo': enc['lo'], 'hi': enc['hi'], 'scale': enc['scale']}).encode()
+                       'lo': enc['lo'], 'hi': enc['hi'], 'scale': enc['scale'], 'echoes': echoes.made()}).encode()
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix('.tmp')
     tmp.write_bytes(gzip.compress(struct.pack('<I', len(head)) + head + encode(rate, enc).tobytes(), 6))
@@ -189,7 +200,8 @@ def make_radar(t):
 
 
 def radar_rate(t):
-    """The Met Office composite at t (mm/h) on the 1 km display grid (NaN outside coverage)."""
+    """The Met Office composite at t (mm/h) on the 1 km display grid (NaN outside coverage), its false squares filled from
+    round them (read_radar does that)."""
     from nova.hyper.obs import read_radar
     R = read_radar(t)
     key = (R['projdef'], R['x'].size, R['y'].size, float(R['x'][0]), float(R['y'][0]))
@@ -254,8 +266,12 @@ def update_product(key):
         return key, f'no times: {e}'
     if latest is None:
         return key, 'nothing yet'
+    todo = wanted(latest, P['step'], BACKFILL_H)                 # newest first
+    if key == 'radar':                                          # and the images kept from before that a newer list would clean
+        kept = {datetime.strptime(f.stem, '%Y%m%dT%H%M').replace(tzinfo=timezone.utc) for f in (LIVE / key).glob('*.bin') if not radar_clean(f)}
+        todo += sorted(kept - set(todo), reverse=True)
     made, failed = 0, 0
-    for t in wanted(latest, P['step'], BACKFILL_H):              # newest first
+    for t in todo:
         try:
             path = make_radar(t) if key == 'radar' else make_sat(key, t)
             made += 1 if path else 0

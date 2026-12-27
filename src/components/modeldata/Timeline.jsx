@@ -85,10 +85,11 @@ export default function Timeline({ times, idx, onPick, loaded, label }) {
   /* the arrow keys, Home and End also go only to loaded steps */
   const loadedFrom = (from, dir) => { for (let i = from; i >= 0 && i < times.length; i += dir) if (loaded(i)) return i; return null; };
   /* where the steps grow further apart (hourly to every 3 hours, 3 to 6): a mark on the bar there
-     (15 Nov 2026, at the user's request), and the tip says how far apart the steps are past it */
+     (15 Nov 2026, at the user's request), and the tip says how far apart the steps are past it. Not on a bar of days, where
+     a longer step is only a day that is missing (Observed said "96h" there) */
   const changes = [];
   let every = times.length > 1 ? times[1] - times[0] : 0;
-  for (let i = 1; i + 1 < times.length; i++) {
+  for (let i = 1; every < 23 * 3600e3 && i + 1 < times.length; i++) {
     const g = times[i + 1] - times[i];
     if (g > every * 1.5 && (i + 2 >= times.length || times[i + 2] - times[i + 1] >= g * 0.9)) { changes.push({ t: times[i], h: Math.round(g / 3600e3) }); every = g; }
   }

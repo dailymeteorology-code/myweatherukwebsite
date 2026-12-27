@@ -367,7 +367,8 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
         ctx.fillRect(0, 0, W, H);
       }
       if (cur.moon > 0.01 && !contained) {          // a card's symbol already carries the moon
-        const mx = W * 0.8, my = H * 0.13, mr = Math.max(16, Math.min(30, W / 50));
+        /* on a phone at the edge, clear of the titles in the middle: white words cannot be read on it */
+        const mx = W < 700 ? W - 32 : W * 0.8, my = H * 0.13, mr = Math.max(16, Math.min(30, W / 50));
         ctx.globalAlpha = cur.moon;
         const g = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 6);
         g.addColorStop(0, 'rgba(220,230,255,0.22)');

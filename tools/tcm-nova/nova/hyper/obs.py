@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from ..io_aws import BUCKETS, get, log
+from . import echoes
 
 RADAR_STEP_MIN = 15
 LIGHTNING_URL = 'https://data.consumer-digital.api.metoffice.gov.uk/v1/lightning'
@@ -28,8 +29,9 @@ def radar_key(t):
     return f'{BUCKETS["radar"]}/radar/{t:%Y/%m/%d}/{t:%Y%m%d%H%M}_ODIM_ng_radar_rainrate_composite_1km_UK.h5'
 
 
-def read_radar(t):
-    """-> dict(rate mm/h (ny,nx) N->S rows, x, y axes in the file's projection, projdef, time)."""
+def read_radar(t, as_it_is=False):
+    """-> dict(rate mm/h (ny,nx) N->S rows, x, y axes in the file's projection, projdef, time). The squares that always show
+    false rain are filled from round them (echoes.py), unless as_it_is."""
     import h5py
     blob = get(radar_key(t), tries=3)
     f = h5py.File(io.BytesIO(blob), 'r')
@@ -46,7 +48,7 @@ def read_radar(t):
     nx, ny = int(w['xsize']), int(w['ysize'])
     xs = x0 + (np.arange(nx) + 0.5) * w['xscale']
     ys = y0 - (np.arange(ny) + 0.5) * w['yscale']
-    return {'rate': rate, 'x': xs, 'y': ys, 'projdef': projdef, 'time': t}
+    return {'rate': rate if as_it_is else echoes.clean(rate, xs, ys), 'x': xs, 'y': ys, 'projdef': projdef, 'time': t}
 
 
 def latest_radar(now, n=3, max_age_min=45, gaps=False):
