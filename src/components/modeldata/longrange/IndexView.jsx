@@ -22,7 +22,7 @@ const TILE = diverging(['#B9D2EC', '#3778BD', '#1D3F8A'], ['#F1BEC8', '#C8435F',
 const IDX = {
   nao: {
     name: 'NAO', long: 'North Atlantic Oscillation', full: 1.5,
-    pos: 'Positive: strong westerlies', neg: 'Negative: weak westerlies',
+    pos: 'Positive: strong westerlies', neg: 'Negative: weak westerlies', posShort: 'Strong westerlies', negShort: 'Weak westerlies',
     what: 'The North Atlantic Oscillation is the see-saw of air pressure between Iceland and the Azores. When the Icelandic low is deep and the Azores high strong (positive NAO), a powerful jet stream drives Atlantic weather straight at the UK. When both are weak or reversed (negative NAO), the jet buckles and the westerlies stall.',
     why: 'In winter it is the single best guide to the UK\'s weather: a positive NAO brings mild, wet and windy spells, especially in the north and west; a negative NAO brings cold, drier and sometimes snowy spells, with winds from the north or east. In summer a positive NAO tends to mean more settled, warmer weather in the south.',
     strong: 'Above zero is positive, below zero negative; beyond ±1 it is a strong signal.',
@@ -30,7 +30,7 @@ const IDX = {
   },
   ao: {
     name: 'AO', long: 'Arctic Oscillation', full: 3,
-    pos: 'Positive: Arctic air held back', neg: 'Negative: Arctic air let loose',
+    pos: 'Positive: Arctic air held back', neg: 'Negative: Arctic air let loose', posShort: 'Arctic air held back', negShort: 'Arctic air let loose',
     what: 'The Arctic Oscillation is the see-saw of air pressure between the Arctic and the middle latitudes all the way round the hemisphere. It is closely tied to the polar vortex.',
     why: 'A positive AO keeps the coldest air bottled up over the Arctic and usually goes with mild, unsettled westerlies in the UK. A negative AO lets Arctic air leak south into North America, Europe or Asia; a strongly negative AO in winter raises the chance of cold spells in the UK, often after a sudden stratospheric warming.',
     strong: 'Above zero is positive, below zero negative; beyond ±2 it is a strong signal.',
@@ -90,6 +90,8 @@ export function IndexChart({ d, k, t, width = 1000, week, pick, exportMode }) {
   const grey = rgb(greyOf(t.light)), gx = X(days[good]);
   const wx = week != null ? [X(days[7 * week]), X(days[Math.min(days.length - 1, 7 * week + 7)])] : null;
   const cut = lastObs ? X(lastObs[0]) : L;
+  // the two names stand left of where the forecast begins; the sign can be read off the scale where there is no room for it
+  const tight = cut - L < 165, halo = { stroke: bg, strokeWidth: 3, paintOrder: 'stroke', strokeLinejoin: 'round' };
   const keyItem = (x, label, el) => <g key={label}>{el(x)}<text x={x + 34} y={H - 13} fontSize={fs} fill={t.ink3}>{label}</text></g>;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width={exportMode ? W : undefined} height={exportMode ? H : undefined} fontFamily={FONT} role="img" aria-label={`${X_.long} (${X_.name})`}
@@ -118,8 +120,8 @@ export function IndexChart({ d, k, t, width = 1000, week, pick, exportMode }) {
       <path d={path(start)} fill="none" stroke={LINE_C} strokeWidth={exportMode ? 3.6 : 2.8} strokeLinejoin="round" />
       <path d={path(obs)} fill="none" stroke={t.ink} strokeWidth={exportMode ? 3 : 2.3} strokeLinejoin="round" />
       <line x1={cut} x2={cut} y1={TOP} y2={bottom} stroke={t.ink} opacity={0.4} />
-      <text x={L + 6} y={TOP + (exportMode ? 19 : 14)} fontSize={fs} fontWeight="700" fill={POS_C}>{X_.pos}</text>
-      <text x={L + 6} y={bottom - 8} fontSize={fs} fontWeight="700" fill={NEG_C}>{X_.neg}</text>
+      <text x={L + 6} y={TOP + (exportMode ? 19 : 14)} fontSize={fs} fontWeight="700" {...halo} fill={POS_C}>{tight ? X_.posShort : X_.pos}</text>
+      <text x={L + 6} y={bottom - 8} fontSize={fs} fontWeight="700" {...halo} fill={NEG_C}>{tight ? X_.negShort : X_.neg}</text>
       {pick != null && line.find((p) => p.i === pick) && (
         <g>
           <line x1={X(days[pick])} x2={X(days[pick])} y1={TOP} y2={bottom} stroke={LINE_C} strokeDasharray="3 3" />

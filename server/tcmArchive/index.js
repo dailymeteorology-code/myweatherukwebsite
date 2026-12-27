@@ -311,6 +311,9 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     return null;
   };
 
+  /* the runs kept are read from the disk at a start, which takes some seconds: an answer waits for it, or the pages said there was nothing there */
+  app.use('/api/tcm-archive', (req, res, next) => { indexReady.then(() => next()); });
+
   app.get('/api/tcm-archive/status', async (req, res) => {
     let free = null;
     try { const s = await fs.promises.statfs(ROOT); free = s.bavail * s.bsize; } catch { /* unknown */ }

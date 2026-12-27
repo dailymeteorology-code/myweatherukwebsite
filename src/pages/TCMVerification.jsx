@@ -19,6 +19,7 @@ import { useMapStyle } from '@/components/tcm/mapStyle';
 import { STYLES, boxAt, paint, ready } from '@/lib/outlookPaint';
 import { AREAS } from '@/lib/stormArea';
 import { levelOfRisk } from '@/lib/stormRisk';
+import { tally } from '@/lib/novaRuns';
 
 /* the map a result was worked out from: the risk, or for a run from before 23 December 2026 its chance of lightning within 10 km */
 const mapOf = (v) => (v.risk ? 'risk' : v.field || 'p_lightning');
@@ -59,6 +60,10 @@ const CSS = `
 `;
 
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+/* "24 December" */
+const dayMonth = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+/* a share that is not quite all, or not quite none, is not rounded to it */
+const share = (x) => (x == null ? '—' : x < 1 && x >= 0.995 ? 'over 99%' : x > 0 && x < 0.005 ? 'under 1%' : pct(x));
 const km2 = (a) => (a >= 1e4 ? `${Math.round(a / 1000).toLocaleString()}k km²` : `${a.toLocaleString()} km²`);
 const runName = (c) => `${london(c.init_utc, { weekday: 'short', day: 'numeric', month: 'short' })} ${hhmm(c.init_utc)}`;
 
@@ -279,20 +284,21 @@ export default function TCMVerification() {
   };
   const setRun = (r) => setParams((p) => { const n = new URLSearchParams(p); if (r) n.set('run', r); else n.delete('run'); return n; }, { replace: true });
 
-  const totals = useMemo(() => {
-    const withData = ready.filter((d) => d.strikes.data);
-    const n = withData.reduce((s, d) => s + d.strikes.on_grid, 0);
-    const mr = withData.reduce((s, d) => s + d.levels[1].strikes, 0), ts = withData.reduce((s, d) => s + d.levels[0].strikes, 0);
-    return { days: ready.length, lit: withData.filter((d) => d.strikes.on_grid > 0).length, n, mr: n ? mr / n : null, ts: n ? ts / n : null };
-  }, [ready]);
+  const T = useMemo(() => tally(ready), [ready]);
 
   const hero = days && ready.length > 0 && (
-    <div className="vf-stats">
-      <Stat label="Days checked" value={totals.days} note={`${totals.lit} with lightning`} />
-      <Stat label="Strikes" value={totals.n.toLocaleString()} note="in the forecast area" />
-      <Stat label="Inside Marginal+" value={pct(totals.mr)} note="of all the strikes" />
-      <Stat label="Inside any risk" value={pct(totals.ts)} note="Low or above" />
-    </div>
+    <>
+      <div className="vf-stats">
+        <Stat label="Days checked" value={T.all.days} note={`${T.all.lit} with lightning`} />
+        <Stat label="Strikes" value={T.now.strikes.toLocaleString()} note={T.since ? `in the forecast area since ${dayMonth(T.since)}` : 'in the forecast area'} />
+        <Stat label="Inside any risk" value={share(T.now.any)} note="Low or above" />
+        <Stat label="Inside Marginal+" value={share(T.now.marginal)} note={T.since ? 'of these strikes' : 'of all the strikes'} />
+      </div>
+      <p className="vf-note" style={{ margin: '10px 0 0' }}>
+        {T.now.seen != null && `Lightning came within ${near(T.now.near)} of ${share(T.now.seen)} of the area given any risk.`}
+        {T.since && <>{' '}{`Counted for TCM NOVA as it is now, in use since ${dayMonth(T.since)}. The versions before it had ${share(T.before.any)} of ${T.before.strikes.toLocaleString()} strikes inside any risk, over ${T.before.days} days.`}</>}
+      </p>
+    </>
   );
 
   return (

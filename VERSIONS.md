@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.39.005 | 2026-12-27 | Patch | — | The ten days no longer lose a day while the next long run is awaited | The Christmas list (Dec) |
-| 1.39.004 | 2026-12-27 | Patch | — | The month and three-month outlooks say the same from top to bottom | The Christmas list (Dec) |
+| 1.39.006 | 2026-12-27 | Patch | — | TCM Verification counts the model as it is now | The Christmas list (Dec) |
+| 1.39.005 | 2026-12-27 | Patch | 119b310 | The ten days no longer lose a day while the next long run is awaited | The Christmas list (Dec) |
+| 1.39.004 | 2026-12-27 | Patch | a2b9a79 | The month and three-month outlooks say the same from top to bottom | The Christmas list (Dec) |
 | 1.39.003 | 2026-12-27 | Patch | d593173 | The Radar page's look ahead starts as soon as a radar picture is in | The Christmas list (Dec) |
 | 1.39.002 | 2026-12-27 | Patch | 69faba9 | The day list says rain possible from the same chance on as the words | The Christmas list (Dec) |
 | 1.39.001 | 2026-12-27 | Patch | b13074b | A place's page is readable under fog, snow and frost | The Christmas list (Dec) |

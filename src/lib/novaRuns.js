@@ -138,3 +138,21 @@ export function frameNear(frames, at, now = Date.now()) {
   if (at == null) return t.reduce((last, x, i) => (x <= now ? i : last), 0);
   return t.reduce((best, x, i) => (Math.abs(x - at) < Math.abs(t[best] - at) ? i : best), 0);
 }
+
+/* TCM Verification's headline (27 Dec 2026): what share of the strikes fell inside the risk areas. One average over every version of the
+   model says little about any of them, so the days forecast by the version in use (that of the newest day) are counted by themselves, and
+   the days of the versions before it apart. `seen`: how much of the area given any risk had lightning within `near` km (a wide risk area
+   catches strikes easily). days: newest first, as /api/tcm-archive/verification gives them. */
+export function tally(days) {
+  const got = (days || []).filter((d) => !d.pending), of = (list) => {
+    const read = list.filter((d) => d.strikes?.data), sum = (f) => read.reduce((s, d) => s + f(d), 0), strikes = sum((d) => d.strikes.on_grid);
+    const share = (level) => (strikes ? sum((d) => d.levels[level].strikes) / strikes : null);
+    const near = new Set(read.map((d) => d.near_km)).size === 1 ? read[0].near_km ?? null : null, area = sum((d) => d.levels[0].area_km2 || 0);
+    const seen = near && area ? sum((d) => (d.levels[0].area_km2 || 0) * (d.levels[0].lit_frac || 0)) / area : null;
+    return { days: list.length, lit: read.filter((d) => d.strikes.on_grid > 0).length, strikes, any: share(0), marginal: share(1), seen, near };
+  };
+  const version = got[0]?.run?.engine_version, mine = got.filter((d) => d.run?.engine_version === version);
+  const now = of(mine), all = of(got);
+  // a version so new that no lightning has come since: the total until it has
+  return now.strikes && mine.length < got.length ? { all, now, since: mine[mine.length - 1].date, before: of(got.filter((d) => d.run?.engine_version !== version)) } : { all, now: all, since: null, before: null };
+}

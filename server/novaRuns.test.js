@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { anyTime, isChance, meansDay, windowHours } from '../src/lib/novaChance.js';
 import zlib from 'node:zlib';
-import { airLead, fieldUrl, frameNear, heldField, idAt, isHeld, listRuns, newerRun, ofPages, openRun, runKey, sameRun, timeOf } from '../src/lib/novaRuns.js';
+import { airLead, fieldUrl, frameNear, heldField, idAt, isHeld, listRuns, newerRun, ofPages, openRun, runKey, sameRun, tally, timeOf } from '../src/lib/novaRuns.js';
 
 const day = JSON.parse(fs.readFileSync(new URL('../tools/tcm-nova/nova/nova3_combine.json', import.meta.url), 'utf8')).day;
 
@@ -113,4 +113,22 @@ test('the map keeps its time from run to run', () => {
   const night = ['2026-12-22T21', '2026-12-23T00', '2026-12-23T03', '2026-12-23T06'].map((t) => ({ valid: `${t}:00:00Z` }));
   assert.equal(frameNear(night, null, at(5)), 2);                                       // last night's run opens on today
   assert.equal(frameNear([], at(9)), 0);
+});
+
+test('the share of strikes inside the risk areas is that of the version in use, not of all there have been', () => {
+  const day = (date, version, n, any, marginal, more) => ({ date, run: { engine_version: version }, strikes: { data: true, on_grid: n }, levels: [{ strikes: any }, { strikes: marginal }], ...more });
+  const days = [day('2026-12-27', 'b', 0, 0, 0, { pending: true }), day('2026-12-26', 'b', 150, 150, 50), day('2026-12-25', 'b', 50, 49, 30), day('2026-12-24', 'b', 0, 0, 0), day('2026-12-23', 'a', 100, 1, 0), day('2026-12-22', 'a', 9, 9, 9, { strikes: { data: false, on_grid: 9 } })];
+  const T = tally(days);
+  assert.deepEqual([T.since, T.all.days, T.all.lit, T.all.strikes], ['2026-12-24', 5, 3, 300]);
+  const none = { seen: null, near: null };
+  assert.deepEqual(T.now, { days: 3, lit: 2, strikes: 200, any: 199 / 200, marginal: 80 / 200, ...none });
+  assert.deepEqual(T.before, { days: 2, lit: 1, strikes: 100, any: 0.01, marginal: 0, ...none });    // a day without a record of the lightning says nothing
+  // one version only, one so new that no lightning has come since, and nothing at all: the whole of it
+  for (const d of [days.slice(1, 4), days.slice(3)]) assert.deepEqual([tally(d).since, tally(d).now], [null, tally(d).all]);
+  assert.deepEqual(tally([]).now, { days: 0, lit: 0, strikes: 0, any: null, marginal: null, ...none });
+  // how much of the area given a risk had lightning near by: by area, and only where the days were looked at in the same way
+  const wide = (d, km2, lit, near_km = 40) => ({ ...d, near_km, levels: [{ ...d.levels[0], area_km2: km2, lit_frac: lit }, d.levels[1]] });
+  const two = [wide(days[1], 900, 0.1), wide(days[2], 100, 0.5), wide(days[3], 0, null)];
+  assert.deepEqual([Math.round(tally(two).now.seen * 1000), tally(two).now.near], [140, 40]);
+  assert.equal(tally([two[0], wide(days[2], 100, 0.5, 10)]).now.seen, null);
 });
