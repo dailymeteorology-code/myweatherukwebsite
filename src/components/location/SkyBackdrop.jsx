@@ -370,8 +370,9 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
         ctx.fillRect(0, 0, W, H);
       }
       if (cur.moon > 0.01 && !contained) {          // a card's symbol already carries the moon
-        /* on a phone at the edge, clear of the titles in the middle: white words cannot be read on it */
-        const mx = W < 700 ? W - 32 : W * 0.8, my = H * 0.13, mr = Math.max(16, Math.min(30, W / 50));
+        /* white words cannot be read on it: on a phone it stands at the edge, clear of the titles in the middle, on wider
+           screens beside the big temperature, below the Compare and Edit buttons (27 Dec 2026: it sat behind them) */
+        const mx = W < 700 ? W - 32 : W * 0.8, my = W < 700 ? H * 0.13 : Math.max(250, H * 0.3), mr = Math.max(16, Math.min(30, W / 50));
         ctx.globalAlpha = cur.moon;
         const g = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 6);
         g.addColorStop(0, 'rgba(220,230,255,0.22)');
