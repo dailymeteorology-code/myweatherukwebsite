@@ -12,7 +12,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
-import { beaufort, compass, condLabel, hhmm, moonPhase, sunTimes, thunderOver, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { beaufort, compass, condLabel, fogLikely, hhmm, moonPhase, sunTimes, thunderOver, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
@@ -196,7 +196,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       <Tile icon={Eye} label="Visibility" layer="fog" onOpen={onOpen}>
         <div className="lw-big">{cur.vis == null ? '—' : r1(cur.vis)}<small>km</small></div>
         <div className="lw-word">{visWord(cur.vis)}</div>
-        <div className="lw-foot">{foggy(cur) ? (fogEnds ? `Fog now, clearing by about ${hhmm(fogEnds.t)}.` : 'Fog now, and for at least the next 12 hours.') : fogSoon ? `Fog likely by ${hhmm(fogSoon.t)}.` : cur.vis != null && cur.vis >= 20 ? 'A clear view all round.' : 'Haze or low cloud is cutting the view.'}</div>
+        <div className="lw-foot">{foggy(cur) ? (fogEnds ? `Fog now, clearing by about ${hhmm(fogEnds.t)}.` : 'Fog now, and for at least the next 12 hours.') : fogSoon ? (fogLikely(n12.filter((h) => h.cond === 'fog')) ? `Fog likely by ${hhmm(fogSoon.t)}.` : `Fog patches possible from about ${hhmm(fogSoon.t)}.`) : cur.vis != null && cur.vis >= 20 ? 'A clear view all round.' : 'Haze or low cloud is cutting the view.'}</div>
       </Tile>
 
       <Tile icon={Gauge} label="Pressure" layer="pressure" onOpen={onOpen}>

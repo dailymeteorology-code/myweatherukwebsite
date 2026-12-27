@@ -51,15 +51,21 @@ function Lines({ lines }) {
 }
 
 /* ── flood warnings and health alerts ── */
+/* how many of SEPA's are in force, and which: a warning means flooding is expected, an alert that it is possible */
+const sepaHead = (xs) => {
+  const n = xs.length, alerts = xs.filter((x) => x.level > 2).length;
+  if (n === 1) return alerts ? 'A flood alert is in force in Scotland' : 'A flood warning is in force in Scotland';
+  return !alerts ? `${n} flood warnings are in force in Scotland` : alerts === n ? `${n} flood alerts are in force in Scotland` : `${n} flood warnings and alerts are in force in Scotland`;
+};
 export function AlertsCard({ outside }) {
   const ea = outside?.floods?.england || [], sepa = outside?.floods?.scotland || [], health = outside?.health || [];
   if (!ea.length && !sepa.length && !health.length) return null;
   const floods = ea.length + sepa.length;
   /* the title says what kind; each row's badge says which and how serious */
-  const title = floods && health.length ? 'Flood and health alerts' : floods ? (ea.some((x) => x.level <= 2) || sepa.length ? 'Flood warnings' : 'Flood alerts') : 'Weather-health alert';
+  const title = floods && health.length ? 'Flood and health alerts' : floods ? ([...ea, ...sepa].some((x) => !(x.level > 2)) ? 'Flood warnings' : 'Flood alerts') : 'Weather-health alert';
   return (
     <div id="lw-card-alerts" className="lw-glass lw-card lw-sit lw-alerts">
-      <div className="lw-title">{floods ? <Waves /> : <HeartPulse />}{title}<span className="lw-title-aside">{floods ? 'Within 15 km' : 'UK Health Security Agency'}</span></div>
+      <div className="lw-title">{floods ? <Waves /> : <HeartPulse />}{title}<span className="lw-title-aside">{ea.length ? 'Within 15 km' : floods ? 'Scotland' : 'UK Health Security Agency'}</span></div>
       {ea.map((x) => {
         const L = FLOOD_LEVELS[x.level];
         return (
@@ -76,7 +82,7 @@ export function AlertsCard({ outside }) {
       })}
       {sepa.length > 0 && (
         <div className="lw-sit-row">
-          <p className="lw-sit-head">{sepa.length === 1 ? 'A flood warning' : `${sepa.length} flood warnings`} in force in Scotland</p>
+          <p className="lw-sit-head">{sepaHead(sepa)}</p>
           <ul className="lw-out-list">{sepa.slice(0, 6).map((x) => <li key={x.link || x.title}>{x.link ? <Link href={x.link}>{x.title}</Link> : x.title}</li>)}</ul>
         </div>
       )}

@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt } from '../ukvLocation.js';
+import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely } from '../ukvLocation.js';
 import { daqiWord } from './outside.js';
 import { roadIce, fogSpells } from './situations.js';
 
@@ -21,7 +21,7 @@ const maxBy = (hs, f) => hs.reduce((a, b) => ((f(b) ?? -Infinity) > (f(a) ?? -In
 function skyWord(hs, isDay) {
   if (!hs.length) return null;
   const c = hs.reduce((s, h) => s + (h.tcc ?? 50), 0) / hs.length;
-  if (hs.filter((h) => h.cond === 'fog').length >= Math.max(2, hs.length / 2)) return 'Foggy';
+  if (hs.filter((h) => h.cond === 'fog' && fogLikely([h])).length >= Math.max(2, hs.length / 2)) return 'Foggy';
   if (isDay && hs.filter((h) => h.cond === 'hot').length >= 2) return 'Hot and sunny';
   return c < 15 ? (isDay ? 'Sunny' : 'Clear')
     : c < 38 ? (isDay ? 'Mostly sunny' : 'Mostly clear')
@@ -151,7 +151,8 @@ function partWords(model, part, from, to, U, day = null) {
     const k = hs.findIndex((h, i) => !misty(h) && (i === hs.length - 1 || !misty(hs[i + 1])));
     const what = hs.slice(0, k < 0 ? hs.length : k).some((h) => h.vis != null && h.vis < 0.2) ? 'Dense fog' : 'Fog';
     out.push(k >= 0 ? `${what} at first, clearing by ${clock(hs[k].t)}.` : `${what} for the rest of the ${isDay ? 'day' : 'night'}.`);
-  } else if (fog) out.push(`${fog.vis < 0.2 ? 'Dense fog' : 'Fog patches'} ${isDay && fog.t <= from + 4 * 36e5 ? 'slow to clear' : `forming by ${clock(fog.t)}`}.`);
+  } else if (fog && !fogLikely(hs.filter(misty))) out.push(isDay && fog.t <= from + 4 * 36e5 ? 'Fog patches possible at first.' : `Fog patches possible from about ${clock(fog.t)}.`);
+  else if (fog) out.push(`${fog.vis < 0.2 ? 'Dense fog' : 'Fog patches'} ${isDay && fog.t <= from + 4 * 36e5 ? 'slow to clear' : `forming by ${clock(fog.t)}`}.`);
   else if (uv >= 6) out.push(`UV ${uvWord(uv).toLowerCase()} around the middle of the day.`);
   return out.join(' ');
 }
@@ -184,6 +185,13 @@ export function writtenForecast(model, U) {
   return parts;
 }
 
+/** The chip of a spell of fog (situations.js fogSpells): there, coming, or no more than possible. */
+export function fogChip(s, nowMs = Date.now()) {
+  const now = s.from <= nowMs + 10 * 60e3, at = clock(s.from);
+  return { key: 'fog', kind: 'fog', card: 'roads', rank: 5, label: !s.likely ? 'Fog patches' : s.level >= 2 ? 'Dense fog' : 'Fog',
+    sub: s.likely ? (now ? 'now' : `from ${at}`) : now ? 'possible now' : `possible from ${at}` };
+}
+
 /* ── what matters most today ─────────────────────────────────────────────────────────────────────
    From now until 06:00 tomorrow: the warnings for the place, then the weather in order of how much it
    changes a day: thunderstorms, snow, ice, heavy rain, fog, gales, heat, cold, frost, strong gusts,
@@ -207,7 +215,7 @@ export function mattersToday(model, warnings, U, outside = null) {
      alerts for the region, and air that is moderate or worse today */
   const fl = outside?.floods?.england?.[0];
   if (fl) out.push({ key: 'flood', kind: 'flood', label: fl.level === 1 ? 'Severe flood warning nearby' : fl.level === 2 ? 'Flood warning nearby' : 'Flood alert nearby', sub: fl.area, card: 'alerts', rank: fl.level <= 2 ? 0.5 : 4.5 });
-  else if (outside?.floods?.scotland?.length) out.push({ key: 'flood', kind: 'flood', label: 'Flood warnings in Scotland', card: 'alerts', rank: 4.5 });
+  else if (outside?.floods?.scotland?.length) out.push({ key: 'flood', kind: 'flood', label: outside.floods.scotland.some((x) => !(x.level > 2)) ? 'Flood warnings in Scotland' : 'Flood alerts in Scotland', card: 'alerts', rank: 4.5 });
   for (const a of outside?.health || []) {
     const to = Date.parse(a.to);
     out.push({ key: `h${a.kind}`, kind: a.kind === 'heat' ? 'heat' : 'cold', label: `${a.status} ${a.kind}-health alert`, sub: Number.isFinite(to) ? `until ${ukDay(to) === ukDay(nowMs) ? clock(to) : new Date(to).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' })}` : null, card: 'alerts', rank: a.status === 'Yellow' ? 3.5 : 1.5 });
@@ -227,7 +235,7 @@ export function mattersToday(model, warnings, U, outside = null) {
   const total = sum(hs, 'precip');
   if (rateOf(wetPeak) >= 4 || total >= 15) out.push({ key: 'rain', kind: 'rain', label: 'Heavy rain', sub: `around ${clock(wetPeak.t)}`, card: 'precip', rank: 4 });
   const fog = fogSpells(model, nowMs)?.spells.find((s) => s.from < end);
-  if (fog) out.push({ key: 'fog', kind: 'fog', label: fog.level >= 2 ? 'Dense fog' : 'Fog', sub: since(fog.from), card: 'roads', rank: 5 });
+  if (fog) out.push(fogChip(fog, nowMs));
   const gusty = maxBy(hs, (h) => h.gust);
   if ((gusty.gust ?? 0) >= 50) out.push({ key: 'gale', kind: 'wind', label: `Gusts of ${U.fmtWind(gusty.gust)}`, sub: `around ${clock(gusty.t)}`, card: 'tiles', rank: 6 });
   const hot = maxBy(hs, (h) => h.t2);

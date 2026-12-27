@@ -1,7 +1,8 @@
 /* MWUK laid over a place's hours and days (server/mwukPlace.js): node --test server/mwukPlace.test.js */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layMwuk, layersTo, snowFits } from './mwukPlace.js';
+import fs from 'node:fs';
+import { FOG_AT, fogHeld, fogOf, layMwuk, layersTo, snowFits } from './mwukPlace.js';
 import { chanceOver } from '../src/lib/rainChance.js';
 
 const HOUR = 3600e3, T0 = Date.parse('2026-12-26T12:00:00Z');
@@ -35,7 +36,7 @@ test('at its own hours the values are its own, and what it does not have is the 
   assert.equal(out.v.rh2[3], 93);                              // the humidity goes with the two temperatures
   near(out.v.tskin[3], 4 + 7 - was.v.t2[3], 0.02);             // and the ground with the air
   assert.deepEqual(out.runs.map((r) => r.model), ['ukv', 'consensus']);
-  assert.deepEqual(out.mwuk, { ri: 1, from: T0, to: T0 + 6 * HOUR });
+  assert.deepEqual(out.mwuk, { ri: 1, from: T0, to: T0 + 6 * HOUR, fog: false });
   assert.equal(out.src[3], 0);
 });
 
@@ -134,6 +135,37 @@ test('a gap in MWUK\'s own steps leaves the finer model\'s rain', () => {
   near(out.v.precip_step[1], 0.8);
   near(out.v.precip_step[2], 0.3);
   near(out.v.precip_step[3], 0.8);
+});
+
+test('how far you can see and the chance of fog are MWUK\'s to the end of its fog', () => {
+  const b = steps(range(0, 12), { ...UKV, vis: 20, fog: 44 });
+  const by = (xs) => (h) => xs[h / 3] ?? null, out = layMwuk(b, mwuk([0, 3, 6, 9, 12], { vis: by([0.2, 0.8, 5]), fog_chance: by([50, 30, 4]) }));
+  near(out.v.vis[0], 0.2); near(out.v.vis[3], 0.8); near(out.v.vis[6], 5);
+  near(out.v.vis[1], 0.2 * 4 ** (1 / 3));                      // between two of its steps by its logarithm
+  assert.deepEqual(out.v.fog.slice(0, 7), [50, 43, 37, 30, 21, 13, 4]);
+  assert.deepEqual(out.v.vis.slice(7), Array(6).fill(20));     // its fog ends sooner than its rain: from there the other model's
+  assert.deepEqual(out.v.fog.slice(7), Array(6).fill(44));
+  assert.equal(out.mwuk.fog, true);
+  assert.equal(layMwuk(b, mwuk(range(0, 12), { vis: 3 })).v.vis[5], 20);                       // a cube of before, without the chance: left alone
+  const before = layMwuk(steps(range(-2, 2), { ...UKV, vis: 9 }), mwuk(range(0, 6), { vis: 1, fog_chance: 20 }));
+  assert.deepEqual(before.v.vis, [9, 9, 1, 1, 1]);
+  assert.deepEqual(before.v.fog, [null, null, 20, 20, 20]);    // the other model had none of its own
+});
+
+test('the chance of fog goes with the visibility when that is held to what is measured', () => {
+  const py = fs.readFileSync(new URL('../tools/modeldata/mdata/fog.py', import.meta.url), 'utf8');
+  const theirs = [...py.match(/^VIS_FOG = (.*)$/m)[1].matchAll(/\((-?[\d.]+), ([\d.]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.deepEqual(FOG_AT, theirs);                            // the same numbers as the model's
+  for (const [s, km] of FOG_AT) near(fogOf(km), s, 1e-9);
+  const kms = range(1, 60).map((k) => k / 5);
+  assert.ok(kms.every((km, i) => !i || fogOf(km) <= fogOf(kms[i - 1])) && fogOf(12) === fogOf(10) && fogOf(0.03) === FOG_AT[0][0]);
+  assert.equal(fogHeld(20, 0.9, 0.9, 1), 20);                  // nothing measured otherwise
+  assert.equal(fogHeld(null, 5, 0.3, 1), null);
+  const now = fogHeld(6, 5, 0.3, 1), later = fogHeld(6, 5, 1.2, 4);
+  assert.ok(now >= 55 && now > later && later > 6 && later < 20, `${now} ${later}`);           // fog that was not forecast: likely in the next hour, less so after
+  assert.ok(fogHeld(1, 30, 0.3, 3) >= 26);                     // held under 1 km: at least the chance that goes with it
+  assert.ok(fogHeld(40, 0.4, 8, 1) <= 2 && fogHeld(40, 0.4, 0.8, 4) < 40);                     // and none measured where it was forecast
+  assert.ok(range(0, 100, 5).every((p) => { const q = fogHeld(p, 9, 0.1, 1); return q >= 0 && q <= 100; }));
 });
 
 test('mild air at the ground leaves no chance of snow, whatever it is like above', () => {

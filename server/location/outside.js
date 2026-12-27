@@ -82,12 +82,21 @@ function eaFloods(lat, lon) {
     })).sort((a, b) => a.level - b.level).slice(0, 6);
   });
 }
+/* What of SEPA's feed is in force, the worst first. The feed goes on listing a warning for hours after it has ended ("The FLOOD
+   ALERT for Shetland is No longer in force", in the category "alertended"): on 27 Dec 2026 six of those were shown as "6 flood
+   warnings in force in Scotland", with none in force. An alert is also called an alert. */
+const SEPA_NAME = { 1: 'Severe flood warning', 2: 'Flood warning', 3: 'Flood alert' };
+export function sepaInForce(xml) {
+  return items(xml).map((it) => {
+    const said = tag(it, 'title') || '';
+    const level = /severe flood warning/i.test(said) ? 1 : /flood warning/i.test(said) ? 2 : 3;
+    const area = said.match(/\bfor\s+(.+?)\s+(?:is|has|have|are)\b/i)?.[1]?.trim() || null;
+    const ended = /ended$/i.test(tag(it, 'category') || '') || /no longer in force/i.test(said);          // (never by its message: advice there may say the same words)
+    return { title: area ? `${SEPA_NAME[level]} for ${area}` : said, level, area, ended, text: plain(tag(it, 'description') || '').slice(0, 500), link: tag(it, 'link'), at: tag(it, 'pubDate') };
+  }).filter((x) => x.title && !x.ended).map(({ ended, ...x }) => x).sort((a, b) => a.level - b.level).slice(0, 12);
+}
 function sepaFloods() {
-  return cached('sepa', 10 * 60e3, async () => {
-    const xml = await get('https://floodline.sepa.org.uk/feed/', { text: true });
-    return items(xml).map((it) => ({ title: tag(it, 'title'), text: plain(tag(it, 'description') || '').slice(0, 500), link: tag(it, 'link'), at: tag(it, 'pubDate') }))
-      .filter((x) => x.title).slice(0, 12);
-  });
+  return cached('sepa', 10 * 60e3, async () => sepaInForce(await get('https://floodline.sepa.org.uk/feed/', { text: true })));
 }
 
 /* ── UKHSA's weather-health alerts for an English region ── */

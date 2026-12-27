@@ -174,8 +174,8 @@ except Exception:                                       # noqa: BLE001
     pass
 # code layers (classes, not values): stored lo 0 hi 254 so each class is its own byte; never blended between steps or cells
 CODED = {'frost_risk', 'ice_risk', 'beaufort'}
-# a recipe a model does not take when it has the real thing: the fog estimate, where the model has its own fog
-UNLESS = {'fog_risk': 'fog'}
+# a recipe a model does not take when it has the real thing: the fog estimate, where the model has its own fog (or, MWUK, its chance)
+UNLESS = {'fog_risk': ('fog', 'fog_chance')}
 
 
 def inputs_of(var):
@@ -231,7 +231,7 @@ def add_recipes(models):
         while changed:                                   # recipes made from recipes (td850 -> tt ...)
             changed = False
             for v in RECIPES:
-                if v not in have and UNLESS.get(v) not in own and all(i in have for i in inputs_of(v)) and _lags_fit(m, v):
+                if v not in have and not any(x in own for x in UNLESS.get(v, ())) and all(i in have for i in inputs_of(v)) and _lags_fit(m, v):
                     have.add(v)
                     extra.append(v)
                     changed = True

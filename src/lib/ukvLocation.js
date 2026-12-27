@@ -226,6 +226,10 @@ export function classify(h) {
   return 'overcast';
 }
 export const isWet = (k) => RANK[k] >= 2 && !['fog', 'mist'].includes(k);
+/* Fog is patchy. An hour has it where MWUK's chance of it at the place is 18 in 100 or more (tools/modeldata/mdata/fog.py), which is as often
+   as it comes, and that chance is seldom over 50. So under 40 at its likeliest the words say "Fog patches possible", from there on "Fog", and
+   only then is it a whole day's weather. With no chance given (what is measured) it is there. */
+export const fogLikely = (hs) => { const p = Math.max(-1, ...hs.map((h) => h.fog ?? -1)); return p < 0 || p >= 40; };
 /** A day of the outlook in words. Its chance of rain is that of the day and the night after it: where the day stays dry and the
     night more likely than not does not, the words say so ("Cloudy, rain later" over 100 %; it read "Cloudy" alone). And where neither
     is a wet one, but rain at some time of the two is likely, they say that ("Partly cloudy, rain possible" over 74 %). */
@@ -640,7 +644,7 @@ function shaped(resp, nowMs) {
       if (wetHours.length && (rain >= 0.5 || wetHours.length >= 2)) cond = wetHours.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
       else {
         const dry = pool.filter((h) => !isWet(h.cond));
-        const fogs = dry.filter((h) => h.cond === 'fog').length;
+        const fogs = dry.filter((h) => h.cond === 'fog' && fogLikely([h])).length;
         const c = dry.reduce((s, h) => s + (h.tcc ?? 50), 0) / Math.max(1, dry.length);
         cond = fogs >= Math.max(2, dry.length / 2) ? 'fog' : c < 15 ? 'clear' : c < 38 ? 'mostlyClear' : c < 62 ? 'partly' : c < 82 ? 'mostlyCloudy' : c < 94 ? 'cloudy' : 'overcast';
         if (dry.filter((h) => h.cond === 'windy').length >= 2) cond = 'windy';
@@ -919,7 +923,7 @@ function partOfDay(kind, from, to, ctx, start = from) {
   let cond = full.length ? skyCond(full) : 'cloudy';
   const mostly = wet.filter((s) => s.kind === fallKind);
   if (wet.length && (rain >= 0.5 || wetHours >= 2)) cond = (mostly.length ? mostly : wet).reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
-  else if (full.filter((s) => s.cond === 'fog').length >= Math.max(1, full.length / 2)) cond = 'fog';
+  else if (full.filter((s) => s.cond === 'fog' && fogLikely([s])).length >= Math.max(1, full.length / 2)) cond = 'fog';
   else if (full.filter((s) => s.cond === 'windy').length >= 2) cond = 'windy';
   /* and so is whether it is wet: from a chance of 65 % on it is more likely than not a wet one, of two hours with rain or 0.5 mm (36 half-days
      in 100 have that chance and 37 are wet, 59 days of 2026 by the radar), and it says what falls, be it a single hour's ("Cloudy, 86 %"
@@ -1119,7 +1123,7 @@ export function nextHoursText(m, U) {
   if (worthSaying(storm) && !first.startsWith('Thunder')) more = `${riskOfThunder(thunderRisk(storm))}, mainly around ${whenSaid(storm.t)}.`;
   else if ((gusty.gust ?? 0) >= 35) more = `Gusts up to ${windSaid(gusty.gust, U)} around ${whenSaid(gusty.t)}.`;
   else if (foggyNow) more = clears >= 0 ? `Fog clearing by about ${whenSaid(hs[clears].t)}.` : hs.every((h) => (h.t2 ?? 9) <= 0) ? 'Staying foggy and below freezing.' : 'Staying foggy.';
-  else if (comes >= 0) more = `${(hs[comes].t2 ?? 9) <= 0 ? 'Freezing fog' : 'Fog'} from about ${whenSaid(hs[comes].t)}.`;
+  else if (comes >= 0) more = `${(hs[comes].t2 ?? 9) <= 0 ? 'Freezing fog' : 'Fog'}${fogLikely(hs.filter((h, i) => fog[i])) ? '' : ' patches possible'} from about ${whenSaid(hs[comes].t)}.`;
   else if (hs.every((h) => (h.t2 ?? 9) <= 0)) more = 'Staying below freezing.';
   else if ((hs[0].t2 ?? 9) <= 0) more = `Above freezing from about ${whenSaid(hs.find((h) => (h.t2 ?? -9) > 0)?.t ?? hs.at(-1).t)}.`;
   else if (frost) more = `${(frost.t2 ?? 9) <= 0 ? 'Freezing' : 'A ground frost'} by ${whenSaid(frost.t)}.`;

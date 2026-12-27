@@ -3,8 +3,9 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from mdata import now as W
-from mdata.common import NX, NY
+from mdata import fog, now as W
+from mdata.common import NX, NY, write_frame, write_json
+from mdata.models import VARIABLES
 
 L, L2 = W.SPREAD['t2'][0], W.SECOND_KM['t2']
 
@@ -54,3 +55,35 @@ def test_the_range_over_the_hour(monkeypatch):
     lo, hi = W.hour_range(t0 + timedelta(minutes=30), ('t2',))['t2']           # an hour back is 12:30, between 12 and 9
     assert (lo[0, 0], hi[0, 0]) == (9, 10.5)
     assert W.hour_range(t0 + timedelta(hours=3), ('t2',)) == {}                 # hours the UKV has not: no limit
+
+
+def vis_run(root, tag, hours, made=fog.MADE):
+    """A run of MWUK with so many km everywhere at some hours."""
+    d = root / 'consensus' / tag / 'vis'
+    for h, km in hours.items():
+        write_frame(d / f'{h}.bin', np.full((NY, NX), km, np.float32), VARIABLES['vis'], {})
+    write_json(d / 'status.json', {'state': 'complete', 'made': made})
+
+
+def test_mwuks_visibility_at_a_time(monkeypatch, tmp_path):
+    monkeypatch.setattr(W, 'frames_root', lambda grid: tmp_path)
+    at = lambda *t: W.mwuk_vis(datetime(2026, 12, 26, *t, tzinfo=timezone.utc))          # noqa: E731
+    assert at(12) is None
+    vis_run(tmp_path, '20261226T0600Z', {h: 20. for h in range(0, 13)})
+    vis_run(tmp_path, '20261226T0900Z', {3: 0.2, 4: 0.8, 5: 5.})
+    assert abs(at(12)[5, 5] - 0.2) < 0.02 and abs(at(12, 30)[5, 5] - 0.4) < 0.03         # between two hours by its logarithm: not 0.5
+    assert abs(at(13)[5, 5] - 0.8) < 0.03 and at(12).dtype == np.float32
+    assert abs(at(14, 15)[5, 5] - 20) < 0.3                                              # past its newest hours the run before
+    assert at(19) is None and at(5) is None
+    vis_run(tmp_path, '20261226T1200Z', {0: 50., 1: 50.}, made=None)                     # made the old way: left alone
+    assert abs(at(12)[5, 5] - 0.2) < 0.02
+
+
+def test_the_live_visibility_is_mwuks_held_to_the_reports(monkeypatch):
+    monkeypatch.setattr(W, '_orog', lambda: None)
+    t2, td2 = np.full((NY, NX), 4., np.float32), np.full((NY, NX), 3.6, np.float32)
+    mine = np.full((NY, NX), 30., np.float32)
+    mine[:, :300] = 0.4                                                                  # fog in the west by MWUK
+    near = {'A': {'id': 'A', 'gx': 600.5, 'gy': 500.5, 'vis': 0.3, 'elev': None, 'wx': 'FG'}}
+    a = W.analyse_vis(mine, near, t2, td2)
+    assert a[500, 100] < 0.5 and a[500, 600] < 1 and a[100, 900] > 25

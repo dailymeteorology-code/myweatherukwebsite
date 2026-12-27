@@ -3,8 +3,8 @@
    coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify } from '../src/lib/ukvLocation.js';
-import { eventsAhead } from '../src/lib/location/situations.js';
+import { shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely } from '../src/lib/ukvLocation.js';
+import { eventsAhead, fogSpells } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
 
@@ -149,7 +149,7 @@ test('fog that is there already is not told as still to come', (t) => {
   const three = utc('2026-12-27T03:00');
   assert.deepEqual(says(at(() => 0.1)), ['Dry for the next 12 hours. Staying foggy.', 'Foggy and dry. Lows of 2°C. Dense fog for the rest of the night.', 'now']);
   assert.deepEqual(says(at((x) => (x < three ? 0.5 : 9))), ['Dry for the next 12 hours. Fog clearing by about 03:00 overnight.', 'Foggy and dry. Lows of 2°C. Fog at first, clearing by 03:00.', 'now']);
-  assert.deepEqual(says(at((x) => (x < three ? 9 : 0.1))), ['Dry for the next 12 hours. Fog from about 03:00 overnight.', 'Cloudy and dry. Lows of 2°C. Dense fog forming by 03:00.', 'from 02:00']);
+  assert.deepEqual(says(at((x) => (x < three ? 9 : 0.1))), ['Dry for the next 12 hours. Fog from about 03:00 overnight.', 'Cloudy and dry. Lows of 2°C. Dense fog forming by 03:00.', 'from 03:00']);
   assert.equal(nextHoursText(at(() => 0.1, () => -2)), 'Dry for the next 12 hours. Staying foggy and below freezing.');
   assert.equal(nextHoursText(at((x) => (x < three ? 9 : 0.1), (x) => (x < three ? 2 : -1))), 'Dry for the next 12 hours. Freezing fog from about 03:00 overnight.');
 });
@@ -174,6 +174,39 @@ test('the heading over a day\'s graph gives the same weather as the day\'s title
   /* once its Day has gone, its Night; and with no day forecast, the day's own hours */
   assert.deepEqual(dayLead({ outlook: { days: [{ ...o, dayPart: null }] } }, d), { cond: o.nightPart.cond, windy: o.nightPart.windy, isDay: false, hi: o.hi, lo: o.lo });
   assert.deepEqual(dayLead({ ...m, outlook: null }, d), { cond: d.cond, windy: d.windy, isDay: true, hi: d.hi, lo: d.lo });
+});
+
+test('fog that is no more than possible is said to be possible, and is no whole day\'s weather', () => {
+  const U = { temp: (c) => c, tempUnit: '°', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` };
+  const from = utc('2026-12-27T12:00'), now = from + 6 * H, three = utc('2026-12-28T03:00');
+  /* MWUK's own from 03:00 to 07:00: how far you can see goes with the chance (tools/modeldata/mdata/fog.py) */
+  const at = (p, vis, to = three + 4 * H) => {
+    const fc = forecast(from, 60, () => 4), foggy = (t) => t >= three && t <= to;
+    fc.v.vis = fc.times.map((t) => (foggy(t) ? vis : 12)); fc.v.fog = fc.times.map((t) => (foggy(t) ? p : 3));
+    return shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now);
+  };
+  const real = Date.now;
+  Date.now = () => now;
+  try {
+    const says = (m) => [nextHoursText(m), writtenForecast(m, U).find((x) => x.key === 'tonight').text.split('. ').at(-1), mattersToday(m, [], U).find((x) => x.kind === 'fog'), fogSpells(m, now).headline];
+    const [hours, night, chip, head] = says(at(25, 0.4));
+    assert.equal(hours, 'Dry for the next 12 hours. Fog patches possible from about 03:00 overnight.');
+    assert.equal(night, 'Fog patches possible from about 03:00.');
+    assert.deepEqual([chip.label, chip.sub], ['Fog patches', 'possible from 03:00']);          // the same hour in every one of them
+    assert.equal(head, 'Fog patches possible from 03:00 to 08:00 tomorrow, visibility down to 400 m');
+    const sure = says(at(52, 0.1));
+    assert.equal(sure[0], 'Dry for the next 12 hours. Fog from about 03:00 overnight.');
+    assert.equal(sure[1], 'Dense fog forming by 03:00.');
+    assert.deepEqual([sure[2].label, sure[2].sub], ['Dense fog', 'from 03:00']);
+    assert.equal(sure[3], 'Dense fog from 03:00 to 08:00 tomorrow, visibility down to 100 m');
+    /* there already, and with no end in the hours to come */
+    const there = at(52, 0.4, three + 90 * H), mid = fogSpells(there, three + 2 * H);
+    assert.equal(mid.headline, 'Fog from 04:00, visibility down to 400 m');
+    /* a whole day with a chance of 25 in 100 at every hour of it is not a day of fog; one with 50 is */
+    const day = (p, vis) => at(p, vis, three + 24 * H).outlook.days[1].dayPart.cond;
+    assert.deepEqual([day(25, 0.4), day(50, 0.1)], ['cloudy', 'fog']);
+  } finally { Date.now = real; }
+  assert.deepEqual([fogLikely([{ fog: 25 }, { fog: 41 }]), fogLikely([{ fog: 39 }]), fogLikely([{ fog: null }]), fogLikely([])], [true, false, true, true]);
 });
 
 test('a bank holiday moved from a weekend does not take the name of the day itself', () => {

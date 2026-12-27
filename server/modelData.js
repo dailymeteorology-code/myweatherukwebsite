@@ -423,7 +423,7 @@ async function ensureJobAsync(model, run, v, prefetch = false, first = null) {
   const st = await readJsonAsync(path.join(frameDir(model, run, v), 'status.json'));
   if (st?.state === 'complete' && !grown(model, run, st)) {
     if (prefetch === true && holeRetryDue(key, st, run)) return requeue(model, run, v);
-    if (!st.missing?.length || !holesLeft(key, run)) settled.set(key, st.steps?.length ?? 0);
+    if (!lacks(st) || !holesLeft(key, run)) settled.set(key, st.steps?.length ?? 0);
   }
   return ensureJob(model, run, v, prefetch, first, st);
 }
@@ -440,9 +440,10 @@ const HOLE_WAITS = [10, 20, 40, 80, 160, 240].map((m) => m * 60e3);
 const HOLE_RUN_MS = 36 * 3600e3;
 const holes = new Map();                 // model/run/var -> { n, next }
 const holeRunOk = (run) => Date.now() - Date.UTC(+run.slice(0, 4), +run.slice(4, 6) - 1, +run.slice(6, 8), +run.slice(9, 11)) < HOLE_RUN_MS;
+const lacks = (st) => (st?.missing?.length || 0) > (st?.never || 0);     // some steps may still come (`never`: those the layer cannot have, mdata/job.py)
 const holesLeft = (key, run) => holeRunOk(run) && (holes.get(key)?.n ?? 0) < HOLE_WAITS.length;
 function holeRetryDue(key, st, run) {
-  if (!st?.missing?.length) { holes.delete(key); return false; }
+  if (!lacks(st)) { holes.delete(key); return false; }
   if (!holeRunOk(run)) return false;
   const now = Date.now();
   let h = holes.get(key);
@@ -842,7 +843,7 @@ const POINT2_VARS = {
   mix: ['t2', 'td2', 'rh2', 'tskin', 'wind10', 'gust10', 'wdir10', 'mslp', 'precip_rate', 'snow_rate', 'tcc', 'lcc',
     'mcc', 'hcc', 'vis', 'sw_down', 'snow_cond'],
   mo_global: [],
-  consensus: ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate'],
+  consensus: ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog_chance', 'precip_rate'],
 };
 const MWUK_ALSO = ['ptype', 'precip_total', 'rain_chance'];              // what its amounts and its chance are made from as well (point.py _mwuk_rain, _own_chance)
 const MWUK_TO = 168;                                                     // and SPECS.consensus.to_lead
@@ -941,7 +942,7 @@ async function refreshPoint(cat) {
       /* built, the run has not grown since, and every field is in it (a cube made by hand before its
          frames were all made had no rain amounts, so no chances: 30 Nov 2026) */
       const made = cat?.models?.find((x) => x.id === model)?.made;                            // (nor has the way its rain is made changed)
-      const way = model === 'consensus' ? made && 1000 * ((made.precip_rate || 0) + (made.rain_chance || 0)) + (made.precip_total || 0) : made?.precip_rate;
+      const way = model === 'consensus' ? made && 1e9 * (made.vis || 0) + 1000 * ((made.precip_rate || 0) + (made.rain_chance || 0)) + (made.precip_total || 0) : made?.precip_rate;
       if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v]) && (way == null || have.made === way)) {
         if (model !== 'consensus') continue;
         /* up to date, but the radar in its first hours is older than the maps': those hours once more, beside the cube */

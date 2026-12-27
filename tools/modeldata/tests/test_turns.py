@@ -68,3 +68,22 @@ def test_the_kind_of_rain_that_only_the_radar_has(model, monkeypatch):
     assert ((out > 0) == (rate > 0)).all()
     assert ((out[rate > 0].astype(int) - 1) // 63 == 2).all()           # snow, by the air it was given
     assert turns.taken == 3 and not turns.twice, ''.join(turns.twice)
+
+
+@pytest.mark.parametrize('model', [C.ConsensusModel, E.ConsensusEurope], ids=['uk', 'europe'])
+def test_the_fog(model, monkeypatch, tmp_path):
+    """Its two layers (mdata/fog.py) are made from the members' own maps, on Europe's map with the UK's laid in: they need no turn."""
+    turns = Turns()
+    monkeypatch.setattr(C, '_COMBINE', turns)
+    monkeypatch.setattr(C.ahead, 'KEPT', tmp_path / 'ahead')
+    air = {'t2': 4.0, 'td2': 3.0, 'wind10': 5.0, 'mslp': 1020.0, 'vis': 10.0}
+    for c in (C.ConsensusModel, E.ConsensusEurope):                     # (the UK's own version, too, that Europe's asks)
+        monkeypatch.setattr(c, 'members', lambda self, run, var, h=None: [(k, T0) for k in ('mo_global', 'ifs', 'aifs')])
+        monkeypatch.setattr(c, '_mstep_list', lambda self, mid, mrun: [0, 3, 6])
+        monkeypatch.setattr(c, '_raw', lambda self, mid, mrun, var, step: np.full((grid_meta('eu')['ny'], grid_meta('eu')['nx']), air[var], np.float32))
+    m = model()
+    if hasattr(m, '_status'):
+        monkeypatch.setattr(m, '_status', lambda *a: (False, Path('nowhere')))
+    for var in C.fog.LAYERS:
+        assert np.isfinite(m.field(T0, 4, var, None)).all()
+    assert turns.taken == 0 and not turns.twice

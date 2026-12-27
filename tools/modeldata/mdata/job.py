@@ -383,10 +383,16 @@ def main(model, run_s, var, first=None, threads=None):
     buckets = (model, var) in BUCKET_CHAIN
     need_all = accum or diff or chain or buckets   # these need every raw step, even if frames exist
     prev = {s: (steps[i - 1] if i else None) for i, s in enumerate(steps)}
-    order = steps
+    # a layer that ends before its run does (MWUK's fog): said at once, so that the page counts only the steps that will come, and
+    # `never` of them, so that the site does not ask for them again as it does for steps that failed
+    gone = set(M.never(run, var, steps)) if hasattr(M, 'never') else set()
+    if gone:
+        status['missing'], status['never'] = sorted(gone), len(gone)
+        write_json(d / 'status.json', status)
+    order = [s for s in steps if s not in gone]
     if first is not None and not need_all:          # the step on screen first, then outwards
         f = int(first)
-        order = sorted(steps, key=lambda s: (abs(s - f), s))
+        order.sort(key=lambda s: (abs(s - f), s))
 
     if hasattr(M, 'prepare'):                      # the MWUK Mix: its two models' frames first (mdata/mix.py)
         M.prepare(run, var, first)

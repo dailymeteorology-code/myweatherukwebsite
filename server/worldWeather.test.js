@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { chanceOver } from '../src/lib/rainChance.js';
 
 process.env.MODELDATA_TEST = '1';
 const { aheadOf, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, lutOf, mixChances, moveOn, nearSteps, nearUrls, readPlace, settle, snowShare }
@@ -210,6 +211,18 @@ test('the chances some days ahead come from the ensembles, the hours from the ru
   assert.equal(out.v.p_rain12[0], null);
   assert.ok(out.v.p_rain12[3] >= 80 && out.v.p_rain12[3] <= 84);
   assert.equal(mixChances(out, null, 0), out);
+});
+
+test('in the UK MWUK\'s own chance of rain stands alone to its last step', () => {
+  const run = Date.parse('2026-12-25T00:00:00Z'), hours = [48, 51, 54, 57, 60, 63, 66, 126, 132], own = [10, 20, 60, 40, 30, 0, 0, 20, 70];
+  const forecast = (mwuk) => ({ times: hours.map((h) => run + h * H), src: hours.map(() => 0), span: hours.map((h) => (h > 120 ? 6 : 3)), v: {}, p_rain: own.slice(), p_thunder: hours.map(() => null),
+    runs: [{ model: 'ukv', run: '2026-12-25T00:00:00Z' }, { model: 'consensus', run: '2026-12-25T00:00:00Z' }], ...(mwuk ? { mwuk: { ri: 1, from: run, to: run + 126 * H } } : {}) });
+  const chances = hours.map((h) => ({ t: run + h * H, p6: 50, p12: 65 })), a = mixChances(forecast(true), chances, 0), b = mixChances(forecast(false), chances, 0);
+  assert.deepEqual(a.p_rain.slice(0, 8), own.slice(0, 8), 'the number its map shows');
+  assert.ok(b.p_rain[3] !== own[3], 'without it the ensembles have their say');
+  assert.ok(a.p_rain[8] < 70 && a.p_rain[8] === b.p_rain[8], 'past its last step they have it again');
+  assert.equal(a.v.p_rain12[3], Math.round(chanceOver([40, 30, 0, 0].map((p) => ({ p, span: 3 })))));          // half a day's: that of its four steps
+  assert.ok(a.p_rain.slice(0, 8).every((p, i) => a.v.p_rain12[i] == null || a.v.p_rain12[i] >= p));
 });
 
 test('a cube\'s chances may have steps of their own', () => {

@@ -227,7 +227,10 @@ export function mixChances(out, chances, lon, after = SPLIT) {
   for (let i = 0; i < n; i++) {
     const run = out.runs[out.src[i]], lead = (out.times[i] - Date.parse(run?.run)) / HOUR, e = byEnd.get(six[i]);
     if (own[i] == null || !e || !(lead > after) || run.members) continue;
-    const span = out.span[i] || 1, w = ownWeight(lead), top = top6.get(six[i]);
+    /* in the UK, from MWUK's first step to its last, its own chance alone (27 Dec 2026): it counts the votes of nine models and means
+       what it says. Weighed with ECMWF's it was the worse at 860 places on 31 days (skill .26 alone and .16 weighed at T+60 to 120, even
+       after), and the place had another number than MWUK's map. */
+    const span = out.span[i] || 1, mwuk = out.mwuk && out.times[i] > out.mwuk.from && out.times[i] <= out.mwuk.to, w = mwuk ? 1 : ownWeight(lead), top = top6.get(six[i]);
     /* of six hours with rain in them, an hour has it less often than all six: least where the run has it dry */
     const low = span >= 6 ? 1 : span >= 3 ? 0.65 : 0.4, share = low + (1 - low) * (top >= 5 ? own[i] / top : 0.5);
     out.p_rain[i] = Math.round(w * own[i] + (1 - w) * e.p6 * share);

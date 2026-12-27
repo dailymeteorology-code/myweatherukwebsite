@@ -2,8 +2,9 @@
 
    A place's hours came from the UKV and its days from MWUK SHORT, so on 8 days of 75 a day's title told another story than the
    hours under it. Both now take what MWUK gives from MWUK, MyWeatherUK's own model of nine others: temperature, dew point, wind,
-   gusts, pressure, cloud, and the rain with its chance and how much of it is snow. Everything else (the wind's direction, the
-   layers and the base of the cloud, visibility, fog, lightning, UV, the freezing level) stays the finer model's.
+   gusts, pressure, cloud, the rain with its chance and how much of it is snow, and (since 27 Dec 2026) the visibility and the
+   chance of fog. Everything else (the wind's direction, the layers and the base of the cloud, lightning, UV, the freezing level)
+   stays the finer model's.
 
    Measured at 165 weather stations in the UK and Ireland, 3 to 72 hours ahead, weeks not used to fit it: against the UKV's own
    run of three hours LATER, MWUK's temperature is 6 to 14 % nearer, its dew point 9 to 28 %, its wind 8 to 13 %, its gusts 5 to 15 %
@@ -13,7 +14,10 @@
    MWUK has a step for every hour of two days, then every three hours and from five days on every six. Between two of its steps
    the other model gives the shape and MWUK the level: that model's value, moved by the difference between the two, which is
    drawn from one MWUK step to the next. The chance of rain is MWUK's own (mdata/chance.py): over a longer step of the other model
-   that of all its hours, over a part of one of MWUK's less than the whole step's (src/lib/rainChance.js). */
+   that of all its hours, over a part of one of MWUK's less than the whole step's (src/lib/rainChance.js). Its visibility and chance
+   of fog (mdata/fog.py) are its own at every time to the end of the week they reach to, drawn from one of its steps to the next.
+   Fog is there where the visibility is under 1 km: 32 % of the fog that came was said so and 32 % of what was said came, against
+   the UKV's 10 and 31 %; the mist 45 and 45 against 13 and 48. */
 import { chanceIn, chanceOver } from '../src/lib/rainChance.js';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -47,7 +51,8 @@ export function snowFits(out) {
 
 /** `base` (locationWeather.js layered) with MWUK's own (`mw`, the same from its cube: precip_step over each of its steps,
     snow_share how much of that is snow, per cent) laid over it from MWUK's first step to its last; a day past that its level
-    has faded out. Nothing of either is changed. Adds MWUK's run to `runs`, and `mwuk`: { ri, from, to }. */
+    has faded out. Nothing of either is changed. Adds MWUK's run to `runs`, and `mwuk`: { ri, from, to, fog: the chance of fog is
+    its own }. */
 export function layMwuk(base, mw) {
   if (!base?.times?.length || !(mw?.times?.length > 1)) return base;
   const T = mw.times, last = T.length - 1, X = mw.v, n = base.times.length;
@@ -81,6 +86,17 @@ export function layMwuk(base, mw) {
       return g;
     });
   }
+  /* ── how far you can see, and how likely fog is ── */
+  let fog = false;
+  for (let i = 0; X.vis && X.fog_chance && i < n; i++) {
+    const t = base.times[i], j = stepAt(t), k = T[j] === t ? j : j + 1;
+    if (j < 0 || k > last || [X.vis[j], X.vis[k], X.fog_chance[j], X.fog_chance[k]].some((x) => x == null)) continue;      // (past the end of its fog the base's own)
+    const f = k === j ? 0 : (t - T[j]) / (T[k] - T[j]), [a, b] = [X.vis[j], X.vis[k]].map((km) => Math.log(Math.max(km, 0.03)));
+    col('vis')[i] = r2(Math.exp(a + (b - a) * f));
+    col('fog')[i] = Math.round(X.fog_chance[j] + (X.fog_chance[k] - X.fog_chance[j]) * f);
+    fog = true;
+  }
+
   const has = (k, i) => v[k]?.[i] != null;
   for (let i = 0; i < n; i++) {
     if (base.times[i] < T[0]) continue;
@@ -164,5 +180,28 @@ export function layMwuk(base, mw) {
     col('snow_rate')[i] = r2(now * white);
     if (told.length) pRain[i] = Math.round(chanceOver(told));
   }
-  return { ...base, v, span, p_rain: pRain, runs: [...base.runs, ...mw.runs], mwuk: { ri: base.runs.length, from: T[0], to: T[last] } };
+  return { ...base, v, span, p_rain: pRain, runs: [...base.runs, ...mw.runs], mwuk: { ri: base.runs.length, from: T[0], to: T[last], fog } };
+}
+
+/* The chance of fog and the visibility under 1 km say one thing (mdata/fog.py VIS_FOG: the logit of the chance at which so many km
+   are given; past 1 km as steep as from 300 m to it). So when the visibility of the next hours is held to what the airports report
+   now (locationWeather.js anchorToNow), the chance goes with it. */
+export const FOG_AT = [[-0.125, 0.1], [-0.775, 0.2], [-1.013, 0.3], [-1.241, 0.5], [-1.528, 1]];
+const PAST_1KM = Math.log(1 / 0.3) / (-1.013 - -1.528);
+export const fogOf = (km) => {
+  if (km >= 1) return FOG_AT[4][0] - Math.log(Math.min(km, 10)) / PAST_1KM;
+  if (km <= FOG_AT[0][1]) return FOG_AT[0][0];
+  const j = FOG_AT.findIndex(([, x]) => x >= km), [[s, a], [z, b]] = [FOG_AT[j - 1], FOG_AT[j]];
+  return s + ((z - s) * Math.log(km / a)) / Math.log(b / a);
+};
+/** The chance of fog (%) at a time `hours` after what is measured, when that has taken its visibility from `was` to `is` km. In the
+    first hour it counts three times over: fog that is there (or is not) seldom goes (or comes) within the hour. Where the visibility is
+    held under 1 km, at least the chance that goes with it. Tried on reports of 2026 at the airports, weeks not used: the chance's skill
+    one to three hours on from .15 .13 .19 to .29 .19 .22, and after that and away from the airports as it was. */
+export function fogHeld(chance, was, is, hours) {
+  if (chance == null || was == null || is == null || was === is) return chance;
+  const p = clamp(chance, 0.2, 99.8) / 100, to = fogOf(is);
+  let s = Math.log(p / (1 - p)) + (1 + 2 * Math.exp(-Math.max(hours - 1, 0))) * (to - fogOf(was));
+  if (is < 1) s = Math.max(s, to);
+  return Math.round(100 / (1 + Math.exp(-s)));
 }

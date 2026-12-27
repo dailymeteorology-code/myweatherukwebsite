@@ -31,7 +31,7 @@ import { accountOf } from './accountGate.js';
 import { apiNeedsAccount } from '../src/lib/accountAccess.js';
 import { frostPoint, groundAt } from './tcmFrost.js';
 import { abroadAt, carryOn, cubes3, lateAt, mixChances, startWorld } from './worldWeather.js';
-import { layMwuk, snowFits } from './mwukPlace.js';
+import { fogHeld, layMwuk, snowFits } from './mwukPlace.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
 import { mountOutside } from './location/outside.js';
@@ -817,7 +817,7 @@ export function hourNow(fc, nowMs = Date.now()) {
 
    Visibility is held the same way, as a ratio (4 Dec 2026): fog the airports report now, which the
    run did not have, is still there in the next hour or two, fading back to the forecast within about
-   three (VIS_EFOLD_H). */
+   three (VIS_EFOLD_H). MWUK's chance of fog goes with it (27 Dec 2026, mwukPlace.js fogHeld). */
 const VIS_EFOLD_H = 3, VIS_MOST = Math.log(200);
 const ANCHOR = { tcc: [2, 100], wind10: [3, 15], gust10: [3, 20], t2: [5, 5], td2: [6, 5], mslp: [12, 6] };
 const rhOf = (t, td) => Math.min(100, 100 * Math.exp((17.625 * td) / (243.04 + td) - (17.625 * t) / (243.04 + t)));
@@ -851,7 +851,10 @@ function anchorToNow(fc, now) {
       const d = Math.max(-VIS_MOST, Math.min(VIS_MOST, Math.log(Math.max(0.03, Math.min(now.vis, 10)) / Math.max(0.03, Math.min(f0, 10)))));
       deltas.vis_ratio = r2(Math.exp(d));
       for (let i = k; i < T.length; i++) {
-        if (T[i] > t0 && fc.v.vis[i] != null) fc.v.vis[i] = r2(Math.max(0.03, fc.v.vis[i] * Math.exp(d * Math.exp(-(T[i] - t0) / (VIS_EFOLD_H * 3600e3)))));
+        if (!(T[i] > t0) || fc.v.vis[i] == null) continue;
+        const was = fc.v.vis[i];
+        fc.v.vis[i] = r2(Math.max(0.03, was * Math.exp(d * Math.exp(-(T[i] - t0) / (VIS_EFOLD_H * 3600e3)))));
+        if (fc.mwuk?.fog && T[i] <= fc.mwuk.to && fc.v.fog?.[i] != null) fc.v.fog[i] = fogHeld(fc.v.fog[i], was, fc.v.vis[i], (T[i] - t0) / 3600e3);
       }
     }
   }

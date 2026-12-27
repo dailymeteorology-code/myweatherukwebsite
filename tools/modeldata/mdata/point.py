@@ -156,7 +156,7 @@ MOG_VARS = ['t2', 'tmax_step', 'tmin_step', 'td2', 'tskin', 'wind10', 'gust10', 
 # highs and lows from those, not from the hours the steps happen to land on
 EXTRA_ENC = {'tmax_step': VARIABLES['t2'], 'tmin_step': VARIABLES['t2']}
 enc_of = lambda v: EXTRA_ENC.get(v) or VARIABLES[v]           # noqa: E731
-MWUK_VARS = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate', 'precip_step']     # (p_rain and snow_share come with the last)
+MWUK_VARS = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog_chance', 'precip_rate', 'precip_step']     # (p_rain and snow_share come with the last)
 SPECS = {
     'ukv': dict(grid='uk', vars=UKV_VARS2, keep=4, rain_km=10.0, bolt_km=16.0, sky_km=8.0),
     'mix': dict(grid='uk', vars=MIX_VARS, keep=3, rain_km=10.0, sky_km=8.0),
@@ -508,7 +508,7 @@ def cube2(model, run_s):
     elif model == 'consensus':
         from .models import MODELS
         made = MODELS['consensus'].made
-        man['made'] = 1000 * (made.get('precip_rate', 0) + made.get('rain_chance', 0)) + made.get('precip_total', 0)      # (server/modelData.js has the same)
+        man['made'] = 10**9 * made.get('vis', 0) + 1000 * (made.get('precip_rate', 0) + made.get('rain_chance', 0)) + made.get('precip_total', 0)      # (server/modelData.js has the same)
         man['radar'] = radar_start(run)
 
     def put(v, q, enc, have):

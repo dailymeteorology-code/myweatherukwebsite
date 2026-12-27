@@ -19,10 +19,11 @@ Analysis, at each radar time t:
   4. Cloud is half what Meteosat saw (sat_cloud below, within half an hour of t) and half the
      UKV's, corrected by the airports' own cloud reports (station_cloud); the UKV alone where
      there is no satellite view.
-  5. Visibility is the UKV's, held to what the airports report (analyse_vis below): each one's
-     ratio to the model, spread over the map and over ground of about its own height, since fog
-     in Britain is very often low cloud sitting on the higher ground. Before 4 Dec 2026 the page's
-     "now" had the model's visibility alone, and read "Overcast" in thick fog.
+  5. Visibility is MWUK's (mdata/fog.py; the UKV's where that is not to be had), held to what the
+     airports report (analyse_vis below): each one's ratio to the model, spread over the map and
+     over ground of about its own height, since fog in Britain is very often low cloud sitting on
+     the higher ground. Before 4 Dec 2026 the page's "now" had the model's visibility alone, and
+     read "Overcast" in thick fog; until 27 Dec 2026 it was the UKV's under the reports.
   Products: live/now_<var>/<YYYYmmddTHHMM>.bin (display grid, k = 1).
 
 Observed days (Europe/London): observed/<YYYY-MM-DD>/ holds the day's highest and lowest of
@@ -38,7 +39,8 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from .common import DATA, DX, NX, NY, PROJ, STATIC, X0, Y_TOP, read_frame, write_frame, write_json
+from . import fog
+from .common import DATA, DX, NX, NY, PROJ, STATIC, X0, Y_TOP, frames_root, read_frame, write_frame, write_json
 from .derived import RT_HI, radar_phase, typed_rate, weather_type
 from .models import UKV, _feels, _windchill
 
@@ -357,8 +359,25 @@ def _spread_vis(st, L_km, oro):
     return num / (den + 0.25)
 
 
+def mwuk_vis(t):
+    """MWUK's visibility at t, km (mdata/fog.py: made for the places with every run of its), from its newest run that has the hours about
+    t, between two hours by its logarithm; None where there is none."""
+    V0 = t.replace(minute=0, second=0, microsecond=0)
+    f = np.float32((t - V0).total_seconds() / 3600)
+    for d in sorted((frames_root('uk') / 'consensus').glob('*Z'), reverse=True)[:4]:
+        try:
+            h = int((V0 - datetime.strptime(d.name, '%Y%m%dT%H%MZ').replace(tzinfo=timezone.utc)).total_seconds() // 3600)
+            if h < 0 or json.loads((d / 'vis' / 'status.json').read_text()).get('made') != fog.MADE:      # (the way before: the middle of the models')
+                continue
+            a, b = (np.log(np.maximum(read_frame(d / 'vis' / f'{h + k}.bin')[0], 0.03)) for k in (0, int(f > 0)))
+        except Exception:                                         # not made yet, or not that far
+            continue
+        return np.exp(a + f * (b - a)).astype(np.float32)
+    return None
+
+
 def analyse_vis(bg, near, t2, td2, skip=None):
-    """The visibility now, km: the UKV's, held to the airports' reports.
+    """The visibility now, km: a model's (`bg`), held to the airports' reports.
 
     The model and the reports are compared as ratios (500 m against 5 km is as wrong as 5 km against
     50), and only up to 10 km, the most a METAR says. Each station's ratio is spread as the
@@ -375,6 +394,10 @@ def analyse_vis(bg, near, t2, td2, skip=None):
     about 30 km at a like height, and a little better than the model elsewhere: fog is patchy, and
     11 airports in fog did not give each other away. (A rule putting fog wherever the ground reaches
     the airports' cloud bases was tried and left out: one more fog found, one false one.)
+
+    27 Dec 2026, MWUK's visibility under it in place of the UKV's: scored on 17,032 reports of 2026 at the
+    other weather stations and at airports left out, of the fog that came it had 39 % and not 19
+    (36 % of what it had was there, before 38), of the mist 54 % and not 29.
 
     skip: a station id left out (for scoring the analysis against it)."""
     known = np.isfinite(bg) if bg is not None else np.isfinite(t2)
@@ -656,7 +679,8 @@ def analyse(t, reports):
         base, above = ukv_cc, None
     # no view and no model (outside the domain) stays unknown
     A['tcc'] = np.where(np.isnan(base), np.nan, station_cloud(base, above, near)).astype(np.float32)
-    A['vis'] = analyse_vis(B.get('vis'), near, t2, td2)
+    mine = mwuk_vis(t)
+    A['vis'] = analyse_vis(B.get('vis') if mine is None else np.where(np.isfinite(t2), mine, np.nan), near, t2, td2)
     r1 = radar_1km(t)
     blocks = None if r1 is None else r1.reshape(NY, 2, NX, 2)
     r2 = None if blocks is None else np.nanmean(blocks, axis=(1, 3))

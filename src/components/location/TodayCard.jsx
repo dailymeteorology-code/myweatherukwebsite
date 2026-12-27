@@ -9,11 +9,11 @@ import {
   Sun, Moon, CloudLightning, Snowflake, AlertTriangle, CloudRain, CloudFog, Wind, Thermometer, ThermometerSnowflake, SunMedium, ChevronRight, Waves, Leaf, X,
 } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { writtenForecast, mattersToday } from '@/lib/location/forecastText';
+import { writtenForecast, mattersToday, fogChip } from '@/lib/location/forecastText';
 import { severityFill, severityInk } from '@/components/location/LocationWarnings';
 import { fogSpells } from '@/lib/location/situations';
 import { FogPanel } from '@/components/location/SituationCards';
-import { ukDay, hhmm } from '@/lib/ukvLocation';
+import { ukDay } from '@/lib/ukvLocation';
 
 const ICON = {
   warning: AlertTriangle, thunder: CloudLightning, snow: Snowflake, ice: Snowflake, rain: CloudRain, fog: CloudFog,
@@ -28,10 +28,7 @@ export default function TodayCard({ model, warnings, onCard, outside = null, onF
   /* fog always has its chip while there is some in the next 36 hours: the chip is where its detail now is */
   const matters = useMemo(() => {
     const list = mattersToday(model, warnings, U, outside);
-    if (fog && !list.some((m) => m.kind === 'fog')) {
-      const first = fog.spells[0];
-      list.push({ key: 'fog', kind: 'fog', label: first.level >= 2 ? 'Dense fog' : 'Fog', sub: `from ${hhmm(Math.max(first.from, Date.now()))}`, card: 'roads', rank: 5 });
-    }
+    if (fog && !list.some((m) => m.kind === 'fog')) list.push(fogChip(fog.spells[0]));
     return list;
   }, [model, warnings, U, outside, fog]);
   const [fogOpen, setFogOpen] = useState(false);

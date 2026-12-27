@@ -32,8 +32,9 @@ const VAR_V = { ptype: 2, snow_cond: 2 };
 /* GDPS 3: its rain rates no longer 1000x at most steps, its own type codes read right (15 Nov 2026) */
 /* MWUK SHORT 2 (23 Dec 2026) and MWUK 2 (25 Dec 2026): their rain covers what the radar's does. MWUK 3 and MWUK Europe 2 (25 Dec 2026):
    its temperature, wind and pressure from what each model was measured to be worth (tools/modeldata/mdata/weights.py).
-   MWUK 5 and MWUK Europe 4 (26 Dec 2026): running totals that go on where they were when one of its models ends */
-const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 3, consensus: 5, consensus_eu: 4, mix_eu: 2 };
+   MWUK 5 and MWUK Europe 4 (26 Dec 2026): running totals that go on where they were when one of its models ends.
+   MWUK 6 and MWUK Europe 5 (27 Dec 2026): its visibility from how damp the models' air is, not the middle of theirs */
+const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 3, consensus: 6, consensus_eu: 5, mix_eu: 2 };
 
 /* The display grid in use (lib/modelGrids): the UKV's 2 km grid or the global models' wide 8 km
    one. NX, NY, GRID and REGIONS are live bindings: setGrid() switches them for every importer. */
@@ -256,6 +257,7 @@ const SCALES = {
   hcc: { stops: CLOUD, floor: 5, ticks: [10, 25, 50, 75, 100] },
   cloud_1000ft: { stops: CLOUD, floor: 5, ticks: [10, 25, 50, 75, 100] },
   fog: { stops: FOG_AREAS, floor: 5, ticks: [10, 25, 50, 75, 100] },
+  fog_chance: { stops: FOG_AREAS, floor: 5, ticks: [10, 25, 50, 75, 100] },            // MWUK's chance of fog (mdata/fog.py)
   fog_vis: { stops: FOG_VIS, discrete: true, keySteps: [0, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 2000], ticks: [0, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 2000] },
   cloud_base: { stops: [[0, '#ffffff', 230], [150, '#e3e6ea', 200], [300, '#b8c4d6', 170], [600, '#8aa0c0', 140], [1200, '#5a7aa8', 100], [2500, '#3d5fd0', 60], [5000, '#2a3a5c', 0]],
     ticks: [0, 150, 300, 600, 1200, 2500] },
@@ -497,7 +499,7 @@ const SCALES = {
    the rain's. The values themselves are untouched: this is only how they are coloured. */
 const BANDS = { t2: 1, t2max: 1, t2min: 1, t2max3: 1, t2min3: 1, td2: 1, tskin: 1, feels: 1, windchill: 1, t925: 1, t850: 1, t700: 1, t500: 2, wbpt850: 1, trop_t: 2,
   rh2: 5, rh700: 5, rh850: 5, wind10: 5, gust10: 5, gust_max: 5, gust_peak: 5, wind100: 5, wind925: 5, wind850: 10, wind700: 10, wind500: 10, wind300: 10, wind250: 10,
-  mslp: 2, z500: 4, z850: 2, thick: 3, trop_p: 25, fog: 5, fog_risk: 0.5, tcc: 10, lcc: 10, mcc: 10, hcc: 10, cloud_1000ft: 10, conv_cloud: 10, pw: 2, frz: 100, wbfz: 100, hpbl: 100,
+  mslp: 2, z500: 4, z850: 2, thick: 3, trop_p: 25, fog: 5, fog_chance: 5, fog_risk: 0.5, tcc: 10, lcc: 10, mcc: 10, hcc: 10, cloud_1000ft: 10, conv_cloud: 10, pw: 2, frz: 100, wbfz: 100, hpbl: 100,
   cape_mu: 100, cape_sb: 100, cape_ml: 100, cin_sb: 25, cin_mu: 25, cin_ml: 25, li: 1, srh3: 25, sw_down: 50, sw_direct: 50, lw_down: 10, uv_down: 0.1, shf: 25, lhf: 25,
   olr: 10, vort500: 2, w700: 0.25, mwp: 1, pp1d: 1, frozen_pct: 10,
   /* DWD ICON-EU's further fields (15 Nov 2026) */
@@ -543,6 +545,7 @@ const LIGHT_SCALES = {
     .map((k) => [k, { ...SCALES[k], stops: CLOUD_LIGHT }])),
   snow_cover: { ...SCALES.snow_cover, stops: [[5, '#e8e4f4', 90], [25, '#d6cdee', 140], [50, '#c3b5e6', 185], [75, '#ae9bdc', 215], [95, '#9a83d2', 235]] },
   fog: { ...SCALES.fog, stops: FOG_AREAS_LIGHT },
+  fog_chance: { ...SCALES.fog_chance, stops: FOG_AREAS_LIGHT },
   fog_risk: { ...SCALES.fog_risk, stops: [[1, '#ffffff', 0], [2.5, '#c3ccd6', 90], [4, '#a9b4c1', 140], [6, '#8d99a8', 184], [8, '#6c7989', 216], [10, '#4a5766', 244]] },
   sim_ir: { ...SCALES.sim_ir, stops: SAT_PICTURE },
   olr: { ...SCALES.olr, stops: [[100, '#ffffff', 255], [150, '#e8edf4', 250], [190, '#c3ccd8', 245], [220, '#8e99a8', 240], [250, '#5d6876', 236], [280, '#3c4552', 236], [310, '#2a313a', 236]] },

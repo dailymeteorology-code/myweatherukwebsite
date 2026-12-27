@@ -143,6 +143,34 @@ def test_mwuks_cube_is_one_of_the_kinds():
     assert set(s['vars']) <= set(VARIABLES)
 
 
+def test_the_cube_has_the_visibility_and_the_chance_of_fog_as_the_maps_have_them(tmp_path, monkeypatch):
+    steps, rng = [0, 1, 2], np.random.default_rng(4)
+    q = {(v, h): rng.integers(0, 255, (point.NY, point.NX), np.uint8) for v in ('vis', 'fog_chance') for h in steps}
+    enc = {'vis': {'lo': 0, 'hi': 60, 'scale': 'sqrt'}, 'fog_chance': {'lo': 0, 'hi': 100, 'scale': 'lin'}}
+    monkeypatch.setattr(point, 'POINT2', tmp_path / 'point2')
+    monkeypatch.setattr(point, 'DATA', tmp_path)
+    monkeypatch.setattr(point, '_raw_again', lambda p, tries=4: (q[p.parent.name, int(p.stem)], enc[p.parent.name]))
+    monkeypatch.setattr(point, 'run_dir', lambda m, r, v: tmp_path / 'frames' / v)
+    monkeypatch.setattr(point, 'steps_for', lambda m, r: steps)
+    assert {'vis', 'fog_chance'} <= set(point.SPECS['consensus']['vars'])
+    monkeypatch.setitem(point.SPECS, 'consensus', {**point.SPECS['consensus'], 'vars': ['vis', 'fog_chance']})
+    for v, h in q:
+        (tmp_path / 'frames' / v).mkdir(parents=True, exist_ok=True)
+        if (v, h) != ('fog_chance', 2):                                  # an hour its fog does not reach
+            (tmp_path / 'frames' / v / f'{h}.bin').touch()
+    point.cube2('consensus', RUN.isoformat())
+    base = tmp_path / 'point2' / 'consensus' / f'{RUN:%Y%m%dT%H%MZ}'
+    man = json.loads((base / 'manifest.json').read_text())
+    cube = np.fromfile(base / 'cube.u8', np.uint8).reshape(-1, 2, 3)
+    r0, r1, c0, c1 = point.window()
+    assert man['order'] == ['vis', 'fog_chance'] and man['vars']['vis']['scale'] == 'sqrt' and man['vars']['fog_chance']['unit'] == '%'
+    assert all((cube[:, 0, h] == q['vis', h][r0:r1, c0:c1].ravel()).all() for h in steps) and (cube[:, 1, 1] == q['fog_chance', 1][r0:r1, c0:c1].ravel()).all()
+    assert (cube[:, 1, 2] == 255).all() and man['vars']['fog_chance']['steps'] == [0, 1]
+    from mdata.models import MODELS
+    made = MODELS['consensus'].made                                      # built again when its fog is made another way (server/modelData.js reckons the same)
+    assert man['made'] == 10**9 * made['vis'] + 1000 * (made['precip_rate'] + made['rain_chance']) + made['precip_total']
+
+
 # ── the first hours again, with a newer radar image in them ─────────────────
 def test_the_first_hours_with_a_newer_radar_image_are_what_the_whole_made_again_has(tmp_path, monkeypatch):
     """radar_part writes beside the cube, for the steps the radar changes, what building all of the cube again would put there."""

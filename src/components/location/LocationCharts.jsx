@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward } from '@/lib/ukvLocation';
+import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -486,7 +486,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       tip: (t) => { const vis = v('vis', t), fog = v('fog', t); return <>{tipHead(t)}<div>Fog chance <b>{fog == null ? '—' : `${Math.round(Math.max(0, fog))}%`}</b></div><div>Visibility {vis == null ? '—' : vis < 1 ? `${Math.round(vis * 100) * 10} m` : `${vis >= 10 ? Math.round(vis) : vis.toFixed(1)} km`} · {visWord(vis)}</div></>; },
     };
     legend = [['Chance of fog', '#e6ebf1'], ['Visibility (km, right; top 20)', '#ffd166']];
-    note = dense.length ? `Fog (under 1 km) ${spells.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ')}${dense.some((h) => h.vis < 0.2) ? ', dense at times (under 200 m)' : ''}.`
+    note = dense.length ? `${fogLikely(dense) ? 'Fog' : 'Fog patches possible'} (under 1 km) ${spells.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ')}${dense.some((h) => h.vis < 0.2) ? ', dense at times (under 200 m)' : ''}.`
       : gone ? 'No fog was measured at this place on this day.' : fg.length ? 'No fog expected at this place on this day.' : 'No fog forecast this far ahead.';
   } else if (metric === 'temp') {
     const left = domain(hs.flatMap((h) => [T(h.t2), T(h.feels), T(h.td)]), { span: 6 });

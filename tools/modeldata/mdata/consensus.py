@@ -40,13 +40,15 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
     variables you can add to the MWUK model") every layer most members give: the ground
     and sea temperature, temperature at 925, 700 and 500 hPa, humidity at 850 and 700 hPa,
     the 850 hPa height, the 1000-500 hPa thickness, wind at 925, 850, 700, 500, 300 and 250 hPa, vertical
-    motion at 700 hPa, vorticity at 500 hPa, low, medium and high cloud, visibility, sunshine (downward
+    motion at 700 hPa, vorticity at 500 hPa, low, medium and high cloud, sunshine (downward
     solar radiation), CAPE and precipitable water: the median of the members that give it (MEDIAN);
   * precip_rate: the members' rain measured against the weather radar (the module's Rain), in the hours about its listing
     together with the radar's own (the module's Radar);
   * rain_chance (since 26 Dec 2026): in how many of 100 such cases it rains, 0.1 mm or more, in the hour up to the step (the
     three hours up to it past T+48, the six past T+120), by how many of the members have rain about there, and by the radar
     in the first hours (mdata/chance.py);
+  * vis, fog_chance (since 27 Dec 2026): the visibility, and in how many of 100 such cases there is fog (under 1 km), by how
+    near its dew point five of the members have the air (mdata/fog.py), to T+168;
   * precip_total, snow_total: the median of each member's total since this run's own time (TOTALS:
     a member's run can start up to 12 hours earlier), going on from where it was when one of them ends (the
     module's Totals); snow_acc is snow_total in cm at 10:1;
@@ -113,7 +115,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import ahead, chance, rain as R, weights as W
+from . import ahead, chance, fog, rain as R, weights as W
 from .common import DATA, GRID, GRIDS, ROOT, frames_root, grid_of, lonlat, read_frame, smooth_sample, static_root, write_json
 
 try:
@@ -126,9 +128,9 @@ MEDIAN = ['t2', 'mslp', 'wind10', 'gust10', 'tcc', 't850', 'z500',
           # 17 Nov 2026: every layer five or more of the nine give (the recipes made from them come by themselves)
           'td2', 'tskin', 'windchill', 't925', 't700', 't500', 'rh850', 'rh700', 'z850', 'thick',
           'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'w700', 'vort500',
-          'lcc', 'mcc', 'hcc', 'vis', 'sw_down', 'cape_mu', 'pw']
+          'lcc', 'mcc', 'hcc', 'sw_down', 'cape_mu', 'pw']
 TOTALS = ['precip_total', 'snow_total']                # running totals: each member's since this run's own time
-VARS = ['precip_rate', 'rain_chance'] + MEDIAN + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain_agree', 't2_spread', 'mslp_spread']
+VARS = ['precip_rate', 'rain_chance'] + MEDIAN + [*fog.LAYERS] + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain_agree', 't2_spread', 'mslp_spread']
 SRC_OF = {'rain_chance': ['precip_rate'], 'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['mslp'], 'wdir10': ['wind10', 'wdir10'],
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
@@ -175,6 +177,7 @@ SOURCE_CONS = ('MWUK: nine models as one (Met Office UKV and Global, ECMWF IFS a
 VARIABLES_CONS = {
     'rain_chance': dict(label='Chance of rain', unit='%', group='Precipitation', lo=0, hi=100),
     'rain_agree': dict(label='Models showing rain', unit='%', group='Precipitation', lo=0, hi=100),
+    'fog_chance': dict(label='Chance of fog', unit='%', group='Cloud & visibility', lo=0, hi=100),
 }
 
 _LOCK = threading.Lock()
@@ -389,13 +392,13 @@ class ConsensusModel:
     @property
     def made(self):
         """{layer: number} for every layer made another way than the plain median: those the rain's rate is in, those of
-        mdata/weights.py and the totals, and whatever is made from any (recipes.made_of). One made from two has both numbers together."""
+        mdata/weights.py, the totals and the fog, and whatever is made from any (recipes.made_of). One made from two has both numbers together."""
         return self._made(RAIN_MADE, 100 * W.MADE, 10 * TOTALS_MADE, 1000 * chance.MADE)
 
     def _made(self, rain, weights, totals, chances):
         from .recipes import made_of
         by = [made_of(self.variables, src, n) for src, n in (({'precip_rate', 'rain_chance', 'rain_agree', 'ptype'}, rain), (W.OWN, weights),
-                                                             (set(TOTALS), totals), ({'rain_chance'}, chances))]
+                                                             (set(TOTALS), totals), ({'rain_chance'}, chances), (set(fog.LAYERS), fog.MADE))]
         return {v: sum(x.get(v, 0) for x in by) for v in self.variables if any(v in x for x in by)}
 
     def entry(self, run):
@@ -426,22 +429,31 @@ class ConsensusModel:
     def schedule(self, run):
         return self.steps(run)
 
-    def sources(self, var):
-        """The members' layers a layer of its is made from."""
-        return list(W.needs(var)) if var in W.OWN else SRC_OF.get(var, [var])
+    def sources(self, var, mid=None):
+        """The members' layers a layer of its is made from: of all of them alike, but for the fog's (None: not from this one)."""
+        return fog.needs(mid) if var in fog.LAYERS else list(W.needs(var)) if var in W.OWN else SRC_OF.get(var, [var])
 
     def members(self, run, var, h=None):
         """(model, its run) of each member that gives this layer's sources: the main runs first, then the
         tails (the module's Tails), those only past the run's tfrom when a lead h is given. A member can be
         here twice: the callers take its first that has a value (_first)."""
         from .models import MODELS
-        srcs = self.sources(var)
         e = self.entry(run)
-        gives = lambda m: all(s in MODELS[m].variables for s in srcs)             # noqa: E731
+
+        def gives(m):
+            srcs = self.sources(var, m)
+            return srcs is not None and all(s in MODELS[m].variables for s in srcs)
         out = [(m, _utc(t)) for m, t in e['members'].items() if gives(m)]
         if h is None or h > e.get('tfrom', -1):
             out += [(m, _utc(t)) for m, t in (e.get('tails') or {}).items() if gives(m)]
         return out
+
+    def never(self, run, var, steps):
+        """The steps a layer of its can never have, known before it is made: the fog's past the last of the Met Office Global's."""
+        if var not in fog.LAYERS:
+            return []
+        ends = [(t - run).total_seconds() / 3600 + max(self._mstep_list(mid, t), default=-1) for mid, t in self.members(run, var) if mid == 'mo_global']
+        return [h for h in steps if h > max(ends, default=-1)]
 
     @staticmethod
     def _first(mems, get):
@@ -479,7 +491,7 @@ class ConsensusModel:
                 first_here = max(past, (int(first) if first is not None else 0) + (run - mrun).total_seconds() / 3600)
             else:
                 first_here = None if first is None else int(first) + int((run - mrun).total_seconds() // 3600)
-            for v in self.sources(var):
+            for v in self.sources(var, mid):
                 st = frames_root(grid_of(mid)) / mid / f'{mrun:%Y%m%dT%H%MZ}' / v / 'status.json'
                 try:                                       # complete, and not made before its run grew (16 Nov 2026: the
                     s = json.loads(st.read_text())         # UKV's ptype made at T+20 was never finished for the Consensus)
@@ -896,6 +908,8 @@ class ConsensusModel:
             return self._total(run, h, var)
         if var == 'rain_chance':
             return self._chance(run, h)
+        if var in fog.LAYERS:                              # its visibility and its chance of fog (mdata/fog.py)
+            return fog.field(self, run, h, var)
         if var in ('precip_rate', 'rain_agree'):           # its rain (the module's Rain)
             both = self.rates(run, h)
             mids, got = zip(*both)

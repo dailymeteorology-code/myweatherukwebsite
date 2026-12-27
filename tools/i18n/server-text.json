@@ -281,6 +281,7 @@
   "Temperature {0} hPa", "Temperature at {0} hPa", "Relative humidity {0} hPa", "Wind {0} hPa", "Dew point {0} hPa", "{0} hPa height", "{0} hPa temperature", "{0} hPa thickness",
   "Vertical motion {0} hPa (negative = rising)", "Relative vorticity {0} hPa", "Wet-bulb potential temperature {0} hPa", "Lapse rate {0} hPa", "Cloud at {0} hPa (about {1} km)",
   "Max temperature (past {0} h)", "Min temperature (past {0} h)", "Highest temperature ({0} h)", "Lowest temperature ({0} h)", "Precipitation in the last {0} hours",
-  "Precipitation in the last {0} days", "Snowfall in the last {0} hours", "Temperature change over {0} hours", "Pressure change over {0} hours", "Rain/precipitation ({0} h)"
+  "Precipitation in the last {0} days", "Snowfall in the last {0} hours", "Temperature change over {0} hours", "Pressure change over {0} hours", "Rain/precipitation ({0} h)",
+  "Flood alert for {0}", "Flood warning for {0}", "Severe flood warning for {0}"
  ]
 }

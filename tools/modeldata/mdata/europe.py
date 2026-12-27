@@ -40,7 +40,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from . import chance, consensus as C, mix as M, rain as R, weights as W
+from . import chance, consensus as C, fog, mix as M, rain as R, weights as W
 from .common import DATA, frames_root, grid_meta, grid_of, lonlat, njit, write_json
 from .consensus import ConsensusModel, _utc
 
@@ -256,8 +256,8 @@ class Wide(ConsensusModel):
     res_km = 10.0
     ASKS = True
 
-    def sources(self, var):
-        return C.SRC_OF.get(var, [var])
+    def sources(self, var, mid=None):
+        return fog.needs(mid) if var in fog.LAYERS else C.SRC_OF.get(var, [var])
 
     def _onto(self, mid, a, straight=False):
         return a if grid_of(mid) == self.grid else on_wide(a)
@@ -347,7 +347,7 @@ class ConsensusEurope(Wide):
 
     def prepare(self, run, var, first=None):
         super().prepare(run, var, first)
-        if (var in ('precip_rate', 'rain_chance', 'rain_agree') or var in W.OWN) and not self._status('consensus', run, var)[0]:
+        if (var in ('precip_rate', 'rain_chance', 'rain_agree', *fog.LAYERS) or var in W.OWN) and not self._status('consensus', run, var)[0]:
             self._uk.prepare(run, var, first)                    # its own is not made yet: worked out here (never waited
             #                                                      for: its own making waits for this grid's workers)
 
@@ -427,6 +427,10 @@ class ConsensusEurope(Wide):
             return self._ptype(run, h, prev_h)
         if var == 'rain_chance':
             return laid_in(self._chance(run, h), self._uk_own(run, h, var))
+        if var == 'fog_chance':
+            return laid_in(fog.field(self, run, h, var), self._uk_own(run, h, var))
+        if var == 'vis':                                         # (100 m and 10 km together are 1 km, not 5)
+            return np.exp(laid_in(*(np.log(np.maximum(a, 0.01)) for a in (fog.field(self, run, h, var), self._uk_own(run, h, var)))))
         if var in ('precip_rate', 'rain_agree'):
             uk = self._uk_own(run, h, var)
             got = self.rates(run, h)
@@ -486,7 +490,7 @@ class ShortEurope(Wide):
     def _listed(models):
         return short_entry(models, save=False)
 
-    def sources(self, var):
+    def sources(self, var, mid=None):
         return ['precip_rate', 'snow_rate'] if var in ('rain_rate', 'snow_rate') else ['wind10', 'wdir10'] if var == 'wdir10' else [var]
 
     def share(self, mid, h, lead):

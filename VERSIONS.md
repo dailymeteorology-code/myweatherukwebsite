@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.35.002 | 2026-12-27 | Patch | — | A log that cannot be written never stops the site | The Christmas list (Dec) |
-| 1.35.001 | 2026-12-27 | Patch | — | False rain taken out of the radar | The Christmas list (Dec) |
+| 1.36.000 | 2026-12-27 | Update | — | Fog and mist that match what is seen, and a map of the chance of fog | The Christmas list (Dec) |
+| 1.35.002 | 2026-12-27 | Patch | c6d9267 | A log that cannot be written never stops the site | The Christmas list (Dec) |
+| 1.35.001 | 2026-12-27 | Patch | 27f869e | False rain taken out of the radar | The Christmas list (Dec) |
 | 1.35.000 | 2026-12-26 | Update | d6025b1 | Weekly maps: ECMWF's extended range in weeks 3 to 5 | The Christmas list (Dec) |
 | 1.34.005 | 2026-12-26 | Patch | b1dbec0 | TCM V3's lightning check shows the main map's strikes and areas | The Christmas list (Dec) |
 | 1.34.004 | 2026-12-26 | Patch | e08e94e | Misplaced lightning: a stricter test, and the Near East left alone | The Christmas list (Dec) |
