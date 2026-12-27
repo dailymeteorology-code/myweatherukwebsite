@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T19:19:02.753Z",
+ "made": "2026-12-27T19:56:12.294Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -5242,6 +5242,7 @@
   "The chance of lightning within 25 miles, in the three hours round each time.",
   "The chance of lightning within 6 miles of a place, close enough to be in the storm.",
   "The chance of rain at the place itself.",
+  "The chance of rain is MWUK's own.",
   "The chance of rain, wind, frost and more, from ensembles",
   "The chance of snow falling here in each period of the next ten days",
   "the chance of snow falling in the hours to this time",

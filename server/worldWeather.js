@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MODELDATA_DIR, runPython } from './modelData.js';
 import { sunElevation } from '../src/lib/ukvLocation.js';
-import { chanceOver } from '../src/lib/rainChance.js';
+import { chanceIn, chanceOver } from '../src/lib/rainChance.js';
 
 const WORLD = path.join(MODELDATA_DIR, 'world');
 const RUN_RE = /^\d{8}T\d{4}Z$/;
@@ -118,7 +118,9 @@ function turnBetween(a, b) {
   return (a + (((b - a + 540) % 360) - 180) / 2 + 360) % 360;
 }
 /** The late cube's six-hour steps (what readPlace gives) as steps of three hours, in the Location page's own names; what a step
-    has no number for is null. The first of them only gives the next its beginning. */
+    has no number for is null. The first of them only gives the next its beginning. The chance of rain is that of the three hours, less
+    than how many of the forecasts have rain in the six (59 starts of 2026 in the UK: on the seventh day those are 40 % and it rained
+    in 23 of 100 three hours, Brier skill -.08; the chance is 29 %, .10. On the tenth 41 and 28 %, 25 came, -.12 and .04). */
 export function lateSteps(cube, v) {
   const out = [], rain = cube.man?.vars?.p_rain?.steps || cube.steps, at = cube.steps.map((h) => rain.indexOf(h));     // the chances' own steps
   for (let i = 1; i < cube.steps.length; i++) {
@@ -134,7 +136,7 @@ export function lateSteps(cube, v) {
         tmin_lo: end.min + v.tmin_lo[i] - v.tmin_step[i], tmin_hi: end.min + v.tmin_hi[i] - v.tmin_step[i],
         rh2: rh, td2: rhToTd(t2, rh), wind10: x('wind10'), gust10: v.gust10[i], wdir10: second ? v.wdir10[i] : turnBetween(v.wdir10[i - 1], v.wdir10[i]),
         tcc: x('tcc'), mslp: x('mslp'), precip_step: mm, precip_rate: mm / 3, snow_step: mm * share, snow_rate: (mm * share) / 3,
-        p_rain: v.p_rain[at[i]], p_rain12: v.p_rain12[at[i]], precip_hi: v.precip_hi[i],
+        p_rain: chanceIn(v.p_rain[at[i]], 0.5), p_rain12: v.p_rain12[at[i]], precip_hi: v.precip_hi[i],
       });
     }
   }
@@ -224,20 +226,28 @@ export function mixChances(out, chances, lon, after = SPLIT) {
     top6.set(six[i], Math.max(top6.get(six[i]) || 0, own[i]));
     steps12.set(half[i], [...(steps12.get(half[i]) || []), { p: own[i], span: out.span[i] || 1 }]);
   }
+  const of12 = (i, p) => { (out.v.p_rain12 ??= new Array(n).fill(null))[i] = Math.round(p); };
+  /* the half-day's chance out of its steps', so many days after the run began (one number for all of its steps) */
+  const over12 = (i, from) => chanceOver(steps12.get(half[i]), (mid[half.indexOf(half[i])] - from) / (24 * HOUR));
   for (let i = 0; i < n; i++) {
-    const run = out.runs[out.src[i]], lead = (out.times[i] - Date.parse(run?.run)) / HOUR, e = byEnd.get(six[i]);
-    if (own[i] == null || !e || !(lead > after) || run.members) continue;
-    /* in the UK, from MWUK's first step to its last, its own chance alone (27 Dec 2026): it counts the votes of nine models and means
-       what it says, and ECMWF's forecasts are in it already past two days (mdata/chance.py). Weighed with them once more it is the
-       worse, and the place would have another number than MWUK's map. */
-    const span = out.span[i] || 1, mwuk = out.mwuk && out.times[i] > out.mwuk.from && out.times[i] <= out.mwuk.to, w = mwuk ? 1 : ownWeight(lead), top = top6.get(six[i]);
-    /* of six hours with rain in them, an hour has it less often than all six: least where the run has it dry */
-    const low = span >= 6 ? 1 : span >= 3 ? 0.65 : 0.4, share = low + (1 - low) * (top >= 5 ? own[i] / top : 0.5);
-    out.p_rain[i] = Math.round(w * own[i] + (1 - w) * e.p6 * share);
-    if (lead > SPLIT && e.p12 >= 0) {
-      out.v.p_rain12 ??= new Array(n).fill(null);
-      out.v.p_rain12[i] = Math.round(w * chanceOver(steps12.get(half[i])) + (1 - w) * e.p12);
+    const run = out.runs[out.src[i]], t = out.times[i], lead = (t - Date.parse(run?.run)) / HOUR, e = byEnd.get(six[i]);
+    if (own[i] == null || !(lead > after)) continue;
+    /* in the UK, from MWUK's first step to its last (and past its cube, mwukPlace.js laterMwuk), its own chance alone (27 Dec 2026): it
+       counts the votes of nine models and means what it says, and ECMWF's forecasts are in it already past two days (mdata/chance.py).
+       Weighed with them once more it is the worse, and the place would have another number than MWUK's map. */
+    if (out.mwuk && t > out.mwuk.from && t <= Math.max(out.mwuk.to, out.mwuk.chanceTo || 0)) {
+      if (lead > SPLIT) of12(i, over12(i, out.mwuk.from));
+      continue;
     }
+    if (!e || run.members) continue;
+    const span = out.span[i] || 1, w = ownWeight(lead), top = top6.get(six[i]);
+    /* of six hours with rain in them, a part of them has it less often than all six: three hours least where the run has it dry; one hour
+       half as often, whichever of the six it is, for the run has its say in `own` (27 Dec 2026: at 47 airports of the continent, hours 7
+       to 12 and 31 to 36 of 28 starts, the number found on other weeks than those it is tried on, an hour is said 11.8 % and 12.4 came,
+       Brier skill .345; .4 to all of it by the run's own said 14.5 %, .285) */
+    const share = span >= 6 ? 1 : span >= 3 ? 0.65 + 0.35 * (top >= 5 ? own[i] / top : 0.5) : 0.5;
+    out.p_rain[i] = Math.round(w * own[i] + (1 - w) * e.p6 * share);
+    if (lead > SPLIT && e.p12 >= 0) of12(i, w * over12(i, Date.parse(run.run)) + (1 - w) * e.p12);
   }
   return out;
 }

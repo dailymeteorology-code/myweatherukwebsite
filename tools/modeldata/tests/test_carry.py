@@ -166,6 +166,7 @@ def test_the_cube_has_the_visibility_and_the_chance_of_fog_as_the_maps_have_them
     assert man['order'] == ['vis', 'fog_chance'] and man['vars']['vis']['scale'] == 'sqrt' and man['vars']['fog_chance']['unit'] == '%'
     assert all((cube[:, 0, h] == q['vis', h][r0:r1, c0:c1].ravel()).all() for h in steps) and (cube[:, 1, 1] == q['fog_chance', 1][r0:r1, c0:c1].ravel()).all()
     assert (cube[:, 1, 2] == 255).all() and man['vars']['fog_chance']['steps'] == [0, 1]
+    assert 'later' not in man and not (base / 'later.u8').exists()       # (a run that ends with its cube)
     from mdata.models import MODELS
     made = MODELS['consensus'].made                                      # built again when its fog is made another way (server/modelData.js reckons the same)
     assert man['made'] == 10**9 * made['vis'] + 1000 * (made['precip_rate'] + made['rain_chance']) + made['precip_total']
@@ -188,6 +189,30 @@ def test_the_newest_long_cube_stays_beside_the_newest_ones(tmp_path, monkeypatch
     assert have({f'{d}1500Z': 114}) == ['09', '12', '15']                  # a newer long one: the old one goes
     (tmp_path / 'mix' / f'{d}1500Z' / 'manifest.json').write_text('{')      # one that cannot be read is no trouble
     assert have({f'{d}1800Z': 54, f'{d}2100Z': 54}) == ['15', '18', '21']
+
+
+def test_the_chance_of_rain_past_the_cube_is_beside_it_as_the_map_has_it(tmp_path, monkeypatch):
+    """later.u8: a place's chance at MWUK's steps past its cube, to where ECMWF's forecasts end; a step that is not made is none."""
+    steps, rng = [0, 162, 168, 174, 180, 276, 282], np.random.default_rng(5)
+    q = {h: rng.integers(0, 101, (point.NY, point.NX), np.uint8) for h in steps}
+    monkeypatch.setattr(point, 'POINT2', tmp_path / 'point2')
+    monkeypatch.setattr(point, 'DATA', tmp_path)
+    monkeypatch.setattr(point, '_raw_again', lambda p, tries=4: (q[int(p.stem)], {'lo': 0, 'hi': 254, 'scale': 'lin'}))
+    monkeypatch.setattr(point, 'run_dir', lambda m, r, v: tmp_path / 'frames' / v)
+    monkeypatch.setattr(point, 'steps_for', lambda m, r: steps)
+    monkeypatch.setitem(point.SPECS, 'consensus', {**point.SPECS['consensus'], 'vars': ['t2']})
+    for v in ('t2', 'rain_chance'):
+        (tmp_path / 'frames' / v).mkdir(parents=True)
+        for h in steps:
+            if (v, h) != ('rain_chance', 180):
+                (tmp_path / 'frames' / v / f'{h}.bin').touch()
+    point.cube2('consensus', RUN.isoformat())
+    base = tmp_path / 'point2' / 'consensus' / f'{RUN:%Y%m%dT%H%MZ}'
+    man, (r0, r1, c0, c1) = json.loads((base / 'manifest.json').read_text()), point.window()
+    assert man['steps'] == [0, 162, 168] and man['later'] == {'file': 'later.u8', 'field': 'p_rain', 'steps': [174, 180, 276]}
+    later = np.fromfile(base / 'later.u8', np.uint8).reshape(man['nr'] * man['nc'], 3)
+    assert (later[:, 0] == q[174][r0:r1, c0:c1].ravel()).all() and (later[:, 1] == 255).all() and (later[:, 2] == q[276][r0:r1, c0:c1].ravel()).all()
+    assert (base / 'cube.u8').stat().st_size == man['nr'] * man['nc'] * 3                            # the cube itself is as it was
 
 
 # ── the first hours again, with a newer radar image in them ─────────────────

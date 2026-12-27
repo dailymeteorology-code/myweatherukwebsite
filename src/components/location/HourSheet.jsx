@@ -172,6 +172,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
         <p className="lw-sh-src">
           {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : model.world ? 'Met Office Global 10 km.' : isNow ? 'Now: the UKV analysed with station reports and the radar.'
             : h.mwuk ? 'MWUK, our own forecast from nine models, with the finer details from the Met Office UKV.' : 'Met Office UKV 2 km.'}
+          {h.ens && h.ownRain ? " The chance of rain is MWUK's own." : ''}
           {x.span > 1 && !isNow ? (h.onward ? ` Amounts are for the ${x.span} hours from ${hhmm(h.t)}.` : ` Amounts are for the ${x.span} hours to ${hhmm(h.t)}.`) : ''}
         </p>
       </div>

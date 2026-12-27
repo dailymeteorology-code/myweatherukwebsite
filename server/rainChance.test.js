@@ -25,9 +25,25 @@ test('a day is likelier to see rain than its likeliest hour, and less so than if
 
 test('never less than the likeliest of them, nor more than certain, whatever comes before or after', () => {
   const some = [0, 0.4, 3, 10, 25, 50, 75, 90, 99.5, 100];
-  for (const a of some) for (const b of some) for (const c of some) for (const span of [1, 3, 6, 12]) {
-    const all = chanceOver([{ p: a, span }, { p: b, span }, { p: c, span }]);
-    assert.ok(all >= Math.min(Math.max(a, b, c), 99.9) - 1e-9 && all <= 100, `${a} ${b} ${c}: ${all}`);
+  for (const a of some) for (const b of some) for (const c of some) for (const span of [1, 3, 6, 12]) for (const days of [0, 5, 9]) {
+    const all = chanceOver([{ p: a, span }, { p: b, span }, { p: c, span }], days);
+    assert.ok(all >= Math.min(Math.max(a, b, c), 99.9) - 1e-9 && all <= 100, `${a} ${b} ${c}, ${days} days ahead: ${all}`);
+  }
+});
+
+test('further ahead the steps of a day are more alike, and rain at some time of it is less likely', () => {
+  const day = (p, days) => chanceOver([{ p, span: 12 }, { p, span: 12 }], days);
+  for (const p of [20, 40, 60, 80]) {
+    assert.equal(day(p, 3.5), day(p));                                 // to the fourth day as today
+    assert.ok(day(p, 6.5) < day(p) - 1 && day(p, 6.5) > day(p, 9.5) + 1, `${p}: ${day(p)} ${day(p, 6.5)} ${day(p, 9.5)}`);
+    assert.equal(day(p, 9.5), day(p, 14));                             // from the tenth on all the same
+  }
+  near(day(40, 6.5), 57.2);
+  near(day(40, 9.5), 52);
+  /* the page has a step of six hours as two of three: the half-day is about the same out of either */
+  for (const days of [7, 8.5, 10]) for (const p of [10, 25, 40, 55, 70, 85]) {
+    const six = chanceOver([{ p, span: 6 }, { p, span: 6 }], days), three = chanceOver(Array(4).fill({ p: Math.round(chanceIn(p, 0.5)), span: 3 }), days);
+    near(three, six, 3.2);
   }
 });
 

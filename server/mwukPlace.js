@@ -14,10 +14,17 @@
    MWUK has a step for every hour of two days, then every three hours and from five days on every six. Between two of its steps
    the other model gives the shape and MWUK the level: that model's value, moved by the difference between the two, which is
    drawn from one MWUK step to the next. The chance of rain is MWUK's own (mdata/chance.py): over a longer step of the other model
-   that of all its hours, over a part of one of MWUK's less than the whole step's (src/lib/rainChance.js). Its visibility and chance
+   that of all its hours, over a part of one of MWUK's less than the whole step's (src/lib/rainChance.js). Where the other models have
+   nothing for more than six hours, MWUK's own steps stand there (holesFilled). Its visibility and chance
    of fog (mdata/fog.py) are its own at every time to the end of the week they reach to, drawn from one of its steps to the next.
    Fog is there where the visibility is under 1 km: 32 % of the fog that came was said so and 32 % of what was said came, against
-   the UKV's 10 and 31 %; the mist 45 and 45 against 13 and 48. */
+   the UKV's 10 and 31 %; the mist 45 and 45 against 13 and 48.
+
+   A week ahead MWUK's cube ends and the days go on with ECMWF's fifty forecasts (worldWeather.js carryOn). Their chance of rain is
+   MWUK's own to the end all the same (laterMwuk), the number of its map: how many of the fifty have rain counts in it already
+   (mdata/chance.py). */
+import fs from 'node:fs';
+import path from 'node:path';
 import { chanceIn, chanceOver } from '../src/lib/rainChance.js';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -49,13 +56,34 @@ export function snowFits(out) {
   return out;
 }
 
+const HOLE = 6 * HOUR;                                       // no model's steps here are longer
+/** `base` with MWUK's times put in wherever it has none for more than six hours: a cube that is not there. (On 27 Dec 2026 the long run of
+    MWUK SHORT was not, and the ten days had nothing for 24 hours, of which MWUK had every step.) All is empty at them but the wind's
+    direction, for layMwuk to fill; the very same `base` where there is no such hole. The direction is drawn from one side of it to the
+    other, the short way round: in the middle of a day's hole that is 29 degrees off on average at the stations of the UK and Ireland,
+    and more than 45 in 20 of 100. */
+function holesFilled(base, { times: T, v: X }) {
+  const rows = base.times.map((t, i) => ({ t, i })), dir = base.v.wdir10;
+  for (let i = 1; i < base.times.length; i++) {
+    const a = base.times[i - 1], b = base.times[i];
+    if (b - a <= HOLE || a < T[0]) continue;
+    const from = dir?.[i - 1], turn = from == null || dir[i] == null ? null : ((dir[i] - from + 540) % 360) - 180;          // (null: not known at one of the sides)
+    T.forEach((t, j) => { if (t > a && t < b && X.t2?.[j] != null) rows.push({ t, dir: turn == null ? null : r2((from + (turn * (t - a)) / (b - a) + 360) % 360) }); });
+  }
+  if (rows.length === base.times.length) return base;
+  rows.sort((x, y) => x.t - y.t);
+  const put = (xs, own) => rows.map((r) => (r.i == null ? own?.(r) ?? null : xs[r.i])), v = Object.fromEntries(Object.entries(base.v).map(([k, xs]) => [k, put(xs)]));
+  if (dir) v.wdir10 = put(dir, (r) => r.dir);
+  return { ...base, times: rows.map((r) => r.t), src: put(base.src, () => base.runs.length), span: put(base.span), v, p_rain: put(base.p_rain), p_thunder: put(base.p_thunder) };
+}
+
 /** `base` (locationWeather.js layered) with MWUK's own (`mw`, the same from its cube: precip_step over each of its steps,
     snow_share how much of that is snow, per cent) laid over it from MWUK's first step to its last; a day past that its level
     has faded out. Nothing of either is changed. Adds MWUK's run to `runs`, and `mwuk`: { ri, from, to, fog: the chance of fog is
-    its own }. */
-export function layMwuk(base, mw) {
-  if (!base?.times?.length || !(mw?.times?.length > 1)) return base;
-  const T = mw.times, last = T.length - 1, X = mw.v, n = base.times.length;
+    its own }; a hole in `base` has MWUK's own times in it. */
+export function layMwuk(given, mw) {
+  if (!given?.times?.length || !(mw?.times?.length > 1)) return given;
+  const base = holesFilled(given, mw), T = mw.times, last = T.length - 1, X = mw.v, n = base.times.length;
   const v = Object.fromEntries(Object.entries(base.v).map(([k, xs]) => [k, xs.slice()]));
   const pRain = base.p_rain.slice(), span = base.span.slice();
   const col = (k) => (v[k] ??= new Array(n).fill(null));
@@ -138,8 +166,8 @@ export function layMwuk(base, mw) {
     const t = base.times[i], j = stepAt(t), exact = j >= 0 && T[j] === t && mm[j] != null && has('tcc', i);
     if (old[i] == null && !exact) continue;
     if (prev != null && (exact || span[i] > 0)) {
-      const g = (t - base.times[prev]) / HOUR;
-      span[i] = old[i] != null && span[i] > 0 ? Math.min(span[i], g) : g;
+      const g = (t - base.times[prev]) / HOUR, after = base.src[prev] === base.runs.length && t <= T[last];     // after a hole: from its last step on, all of it MWUK's
+      span[i] = old[i] != null && span[i] > 0 && !after ? Math.min(span[i], g) : g;
     }
     prev = i;
   }
@@ -178,9 +206,38 @@ export function layMwuk(base, mw) {
     col('snow_step')[i] = r2(snow);
     col('precip_rate')[i] = r2(now);
     col('snow_rate')[i] = r2(now * white);
-    if (told.length) pRain[i] = Math.round(chanceOver(told));
+    if (told.length) pRain[i] = Math.round(chanceOver(told, (t - T[0]) / DAY));
   }
   return { ...base, v, span, p_rain: pRain, runs: [...base.runs, ...mw.runs], mwuk: { ri: base.runs.length, from: T[0], to: T[last], fog } };
+}
+
+/** MWUK's chance of rain past the end of its cube, in the cell `row`, `col` of its grid: [{ from, t, p }], a step's beginning and end (ms)
+    and its chance (%). From the small file beside the cube (mdata/point.py MWUK_LATER); none of a cube made before there was one. */
+export async function laterOf(cube, { row, col }) {
+  const { later: l, r0, c0, nr, nc, steps } = cube.man, r = row - r0, c = col - c0;
+  if (l?.file !== 'later.u8' || !l.steps?.length || r < 0 || c < 0 || r >= nr || c >= nc) return [];
+  const n = l.steps.length, b = Buffer.alloc(n), at = (h) => cube.runMs + h * HOUR;
+  try {
+    const fh = await fs.promises.open(path.join(cube.dir, l.file), 'r');
+    try { if ((await fh.read(b, 0, n, (r * nc + c) * n)).bytesRead !== n) return []; } finally { await fh.close(); }
+  } catch { return []; }
+  return l.steps.map((h, i) => ({ from: at(i ? l.steps[i - 1] : steps.at(-1)), t: at(h), p: b[i] })).filter((s) => s.p <= 100);
+}
+/** An outlook's chance of rain where other models' steps go past MWUK's cube, or are ECMWF's forecasts (worldWeather.js carryOn; they
+    may begin before it ends): MWUK's own, from the cube and then from `mw.later`, each step the chance of its hours. The same outlook,
+    changed; `mwuk.chanceTo` says to when. Past that theirs stays. */
+export function laterMwuk(out, mw) {
+  if (!out?.mwuk || !(mw?.times?.length > 1)) return out;
+  const steps = [...mw.times.map((t, k) => ({ from: mw.times[k - 1], t, p: mw.p_rain[k] })).slice(1), ...(mw.later || [])].filter((s) => s.p != null);
+  for (let i = 0; i < out.times.length; i++) {
+    const t = out.times[i], w = (out.span[i] || 0) * HOUR, a = t - w;
+    if (!(w > 0) || (t <= out.mwuk.to && !out.runs[out.src[i]]?.members)) continue;                 // (its own already: layMwuk)
+    const told = steps.filter((s) => s.t > a && s.from < t).map((s) => ({ ms: Math.min(t, s.t) - Math.max(a, s.from), s }));
+    if (told.reduce((n, x) => n + x.ms, 0) < 0.999 * w) continue;                                  // (past its last step, or one of them is not made)
+    out.p_rain[i] = Math.round(chanceOver(told.map(({ ms, s }) => ({ p: chanceIn(s.p, ms / (s.t - s.from)), span: ms / HOUR })), (t - out.mwuk.from) / DAY));
+    out.mwuk.chanceTo = t;
+  }
+  return out;
 }
 
 /* The chance of fog and the visibility under 1 km say one thing (mdata/fog.py VIS_FOG: the logit of the chance at which so many km

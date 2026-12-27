@@ -165,6 +165,10 @@ SPECS = {
     'mo_global': dict(grid='eu', vars=MOG_VARS, keep=2, rain_km=24.0, sky_km=8.0, from_lead=90, direct=True),
 }
 LONG = {'ukv': 120, 'mix': 114}                              # hours: a run that goes this far is a long one (as server/modelData.js targets2 asks for them)
+# Past the end of its cube a place's page takes one thing of MWUK's, its chance of rain (server/mwukPlace.js laterMwuk, 27 Dec 2026):
+# these steps of it, as far as ECMWF's forecasts go, which give the page all else of those days. A small file beside the cube,
+# later.u8, [cell][step], which the manifest names; a cube without one is as good as it was.
+MWUK_LATER = range(174, 277, 6)
 SKY = ('tcc', 'lcc', 'mcc', 'hcc')
 PCT = {'lo': 0, 'hi': 254, 'scale': 'lin', 'unit': '%'}       # a chance: the byte is the percentage
 
@@ -211,11 +215,11 @@ def _chance(q, lut, thr, k):
 
 def _own_chance(run, steps, r0, r1, c0, c1):
     """MWUK's own chance of rain over each of its steps, bytes of %: its layer `rain_chance` (mdata/chance.py) at the place itself,
-    the number its map shows there. None at the first step, which nothing falls over."""
+    the number its map shows there. None at the run's own time, which nothing falls over."""
     out = np.full((len(steps), r1 - r0, c1 - c0), 255, np.uint8)
     for i, h in enumerate(steps):
         p = run_dir('consensus', run, 'rain_chance') / f'{h}.bin'
-        if i and p.exists():
+        if h and p.exists():
             q, head = _raw_again(p)
             out[i] = np.append(np.rint(_lut(head)[:255]), 255).astype(np.uint8)[q[r0:r1, c0:c1]]
     return out
@@ -605,6 +609,11 @@ def cube2(model, run_s):
     del mm
     for v in order:
         (tmp / f'{v}.u8').unlink(missing_ok=True)
+    later = [h for h in all_steps if h in MWUK_LATER] if model == 'consensus' else []
+    if later:
+        q = _own_chance(run, later, r0, r1, c0, c1)
+        np.ascontiguousarray(q.reshape(len(later), ncell).T).tofile(tmp / 'later.u8')
+        man['later'] = {'file': 'later.u8', 'field': 'p_rain', 'steps': later}
     man['built'] = datetime.now(timezone.utc).isoformat()
     write_json(tmp / 'manifest.json', man)
     out = base / tag

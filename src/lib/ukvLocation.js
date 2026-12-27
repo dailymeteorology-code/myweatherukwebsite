@@ -695,7 +695,7 @@ function shaped(resp, nowMs) {
     const windyHours = pool.filter((h) => h.windy).length;
     return {
       day, label: dayLabel(day, today), isToday, hi, lo, hiAt, loAt, cond, rain, rainSoFar, rainAhead, snow, windy: windyHours >= 2,
-      pRain: whole(chanceOver(fullHs.filter((h) => !isToday || h.t > nowMs).map((h) => ({ p: h.pRain, span: h.span })))), pThunder: max('pThunder'), thunderPeak, gust: max('gust'), wind: max('wind'), wdir: strongest?.wdir ?? null,
+      pRain: whole(chanceOver(fullHs.filter((h) => !isToday || h.t > nowMs).map((h) => ({ p: h.pRain, span: h.span })), (atClock(day, 12) - nowMs) / 864e5)), pThunder: max('pThunder'), thunderPeak, gust: max('gust'), wind: max('wind'), wdir: strongest?.wdir ?? null,
       uvi: max('uvi'), cape: max('cape'), sun: sunTimes(day, lat, lon), hours: hs,
       partial: hs.length && (hs[hs.length - 1].t - hs[0].t) < 18 * 36e5 && !isToday,
     };
@@ -944,7 +944,7 @@ function partOfDay(kind, from, to, ctx, start = from) {
   /* the chance of rain at any time of it: that of all its hours together (rainChance.js: more than the likeliest one's), and past two
      days ahead that over the half-day itself, in which ECMWF's forecasts have their say (server/worldWeather.js mixChances) */
   const long = to - from >= 9 * 36e5, halves = long ? amt.filter((s) => s.pHalf != null) : [];       // (an evening has its own hours' chance)
-  const pAll = max([chanceOver(amt.filter((s) => !(long && s.pHalf != null)).map((s) => ({ p: s.pRain, span: s.span }))),
+  const pAll = max([chanceOver(amt.filter((s) => !(long && s.pHalf != null)).map((s) => ({ p: s.pRain, span: s.span })), ((from + to) / 2 - nowMs) / 864e5),
     halves.length ? halves.reduce((s, x) => s + x.pHalf, 0) / halves.length : null].filter((v) => v != null)), pRain = pAll == null ? null : Math.round(pAll);
   const full = inst.filter((s) => s.cond);
   const wet = amt.filter((s) => s.cond && isWet(s.cond));
@@ -1027,7 +1027,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       sw: at('sw_down', i), cape: at('cape_mu', i), pHalf: at('p_rain12', i),
     };
     if (run.model === 'ECMWF') {
-      Object.assign(s, { ens: run.members || 50, rainTop: at('precip_hi', i),
+      Object.assign(s, { ens: run.members || 50, ownRain: t <= (ol.mwuk?.chanceTo ?? 0), rainTop: at('precip_hi', i),
         hiFrom: at('tmax_lo', i), hiTo: at('tmax_hi', i), loFrom: at('tmin_lo', i), loTo: at('tmin_hi', i) });
     }
     /* a field the Mix has no step amount for yet: its rate over the step */
@@ -1066,7 +1066,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       dayPart, nightPart,
       hi: Math.max(...parts.map((p) => p.hi ?? -99)), lo: Math.min(...parts.map((p) => p.lo ?? 99)), hiAt: null, loAt: null,      // shape() puts the day's own here
       cond: (dayPart || nightPart).cond, windy: (dayPart || nightPart).windy,
-      pRain: Math.round(chanceOver(parts.map((p) => ({ p: p.pRain ?? 0, span: 12 })))),
+      pRain: Math.round(chanceOver(parts.map((p) => ({ p: p.pRain ?? 0, span: 12 })), (d18 - nowMs) / 864e5)),
       rain: parts.reduce((s, p) => s + p.rain, 0), snow: parts.reduce((s, p) => s + p.snow, 0),
       frost: fd, thunder, sun: sunTimes(day, lat, lon), moon: moonPhase(d18 + 6 * 36e5),
       models: [...new Set(parts.flatMap((p) => p.models))],

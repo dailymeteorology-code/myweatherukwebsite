@@ -2,8 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { FOG_AT, fogHeld, fogOf, layMwuk, layersTo, snowFits } from './mwukPlace.js';
-import { chanceOver } from '../src/lib/rainChance.js';
+import os from 'node:os';
+import path from 'node:path';
+import { FOG_AT, fogHeld, fogOf, laterMwuk, laterOf, layMwuk, layersTo, snowFits } from './mwukPlace.js';
+import { chanceIn, chanceOver } from '../src/lib/rainChance.js';
+import { outlookOf } from '../src/lib/ukvLocation.js';
 
 const HOUR = 3600e3, T0 = Date.parse('2026-12-26T12:00:00Z');
 const near = (a, b, e = 0.011) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
@@ -150,6 +153,79 @@ test('how far you can see and the chance of fog are MWUK\'s to the end of its fo
   const before = layMwuk(steps(range(-2, 2), { ...UKV, vis: 9 }), mwuk(range(0, 6), { vis: 1, fog_chance: 20 }));
   assert.deepEqual(before.v.vis, [9, 9, 1, 1, 1]);
   assert.deepEqual(before.v.fog, [null, null, 20, 20, 20]);    // the other model had none of its own
+});
+
+test('past its cube the chance of rain is read from the small file beside it, where there is one', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'later-')), man = { r0: 100, c0: 200, nr: 2, nc: 3, steps: [0, 162, 168], later: { file: 'later.u8', steps: [174, 180, 186] } };
+  fs.writeFileSync(path.join(dir, 'later.u8'), Buffer.from([...Array(12).fill(1), 40, 255, 30, 1, 1, 1]));                                    // the fifth cell: 40 %, not made, 30 %
+  const cube = { dir, man, runMs: T0 }, at = { row: 101, col: 201 };
+  assert.deepEqual(await laterOf(cube, at), [{ from: T0 + 168 * HOUR, t: T0 + 174 * HOUR, p: 40 }, { from: T0 + 180 * HOUR, t: T0 + 186 * HOUR, p: 30 }]);
+  assert.deepEqual(await laterOf(cube, { row: 102, col: 201 }), [], 'outside it');
+  assert.deepEqual(await laterOf({ ...cube, man: { ...man, later: undefined } }, at), [], 'a cube made before there was one');
+  assert.deepEqual(await laterOf({ ...cube, man: { ...man, later: { file: '../later.u8', steps: [174] } } }, at), []);
+  assert.deepEqual(await laterOf({ ...cube, dir: path.join(dir, 'gone') }, at), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the days that are ECMWF\'s have its chance of rain, each step that of its own hours, to where its map ends', () => {
+  /* the Global's run is the older one and ends at T+156, MWUK's cube at T+168 and what is kept beside it at T+180; ECMWF's days go on to T+186 */
+  const P = { 150: 5, 156: 10, 162: 20, 168: 30 }, mw = { ...mwuk([150, 156, 162, 168], {}, { p: (h) => P[h] }), later: [{ from: T0 + 168 * HOUR, t: T0 + 174 * HOUR, p: 40 }, { from: T0 + 174 * HOUR, t: T0 + 180 * HOUR, p: 60 }] };
+  const days = () => {
+    const o = layMwuk(steps([153, 156], UKV, { p: 90, spans: [3, 3] }), mw);
+    o.runs.push({ model: 'ECMWF', members: 50 });
+    for (const h of range(159, 186, 3)) { o.times.push(T0 + h * HOUR); o.src.push(o.runs.length - 1); o.span.push(3); o.p_rain.push(90); }
+    return o;
+  };
+  const out = days(), halves = (...ps) => ps.flatMap((p) => Array(2).fill(Math.round(chanceIn(p, 0.5))));
+  assert.equal(laterMwuk(out, mw), out);
+  assert.deepEqual(out.p_rain, [...halves(10, 20, 30, 40, 60), 90, 90], 'the forecasts\' own past its last step');
+  assert.equal(out.mwuk.chanceTo, T0 + 180 * HOUR);
+  near(chanceOver(out.p_rain.slice(6, 8).map((p) => ({ p, span: 3 })), 7), 40, 3);                  // the two halves together: what its map says of the six hours
+  /* a cube made before there was a file beside it: to its own end; one of its steps missing between: nothing is made up */
+  assert.deepEqual(laterMwuk(days(), { ...mw, later: undefined }).p_rain, [...halves(10, 20, 30), 90, 90, 90, 90, 90, 90]);
+  assert.deepEqual(laterMwuk(days(), { ...mw, later: mw.later.slice(1) }).p_rain, [...halves(10, 20, 30), 90, 90, ...halves(60), 90, 90]);
+  /* another model's step past its cube: across two of its own, and across the end of it */
+  const long = layMwuk(steps([165, 171, 177], UKV, { p: 90, spans: [6, 6, 6] }), mw);
+  laterMwuk(long, mw);
+  assert.deepEqual(long.p_rain.slice(1), [[30, 40], [40, 60]].map((ps, i) => Math.round(chanceOver(ps.map((p) => ({ p: chanceIn(p, 0.5), span: 3 })), [21, 27][i] / 24))));
+  assert.equal(laterMwuk(null, mw), null);
+});
+
+test('more than six hours the other models have nothing for are filled with the steps of MWUK itself', () => {
+  /* the evening of 27 Dec 2026: from T+54 to T+78 no cube of theirs */
+  const day = (h) => Math.cos(((h + 12 - 14) / 24) * 2 * Math.PI), hours = [...range(0, 54), ...range(57, 144, 3), ...range(150, 168, 6)];
+  const theirs = { ...UKV, t2: (h) => 6 + 3 * day(h), td2: (h) => 3 + day(h), wind10: (h) => 10 + (h % 7), tcc: (h) => (h * 7) % 100, precip_step: (h) => (h % 5 ? 0 : 0.6), wdir10: (h) => (300 + 2 * h) % 360 };
+  const own = mwuk([...range(0, 48), ...range(51, 120, 3), ...range(126, 168, 6)], { t2: (h) => 7 + 4 * day(h), td2: (h) => 4 + day(h), wind10: (h) => 12 + (h % 5), gust10: (h) => 25 + (h % 11), tcc: (h) => (h * 11) % 100,
+    precip_step: (h, i) => (!i ? null : h % 4 ? 0.1 : 1.2), precip_rate: (h) => (h % 4 ? 0 : 0.4), snow_share: (h) => (h > 60 && h < 70 ? 50 : 0), vis: (h) => 4 + (h % 9), fog_chance: (h) => h % 13 }, { p: (h) => (h * 17) % 90 });
+  const whole = steps(hours, theirs), cut = (from, to) => steps(hours.filter((h) => h <= from || h >= to), theirs);
+  const lost = cut(54, 78);
+  lost.span[lost.times.indexOf(T0 + 78 * HOUR)] = 3;                                                // (a cube has its own steps' lengths)
+  const was = structuredClone(lost), a = layMwuk(whole, own), b = layMwuk(lost, own);
+  assert.deepEqual(lost, was);
+  assert.deepEqual(b.times, a.times);
+  assert.deepEqual(b.span, a.span);                            // the first of them from the last hour there is, the next cube's first not twice
+  for (const k of ['t2', 'td2', 'rh2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog', 'precip_rate', 'precip_step', 'snow_rate', 'snow_step']) assert.deepEqual(b.v[k], a.v[k], k);
+  assert.deepEqual(b.p_rain, a.p_rain);
+  const inside = b.times.flatMap((t, i) => (t > T0 + 54 * HOUR && t < T0 + 78 * HOUR ? [i] : []));
+  assert.equal(inside.length, 7);
+  for (const i of inside) {
+    assert.equal(b.runs[b.src[i]].model, 'consensus');
+    for (const k of ['tskin', 'lcc', 'hcc']) assert.equal(b.v[k][i], null, 'what MWUK has not is not made up');
+    near(b.v.wdir10[i], a.v.wdir10[i]);                        // here the wind veers evenly: over the north, the short way round
+  }
+  /* on the page the night and the day of the hole are those of the whole one */
+  const days = (ol) => outlookOf({ location: { lat: 51.5, lon: -0.1 }, outlook: ol }, {}, T0).days.map((d) => [d.day, d.hi, d.lo, d.rain, d.snow, d.pRain, ...[d.dayPart, d.nightPart].flatMap((p) => (p ? [p.hi, p.lo, p.pRain, p.gust, p.partial] : [null]))]);
+  assert.deepEqual(days(b), days(a));
+  assert.equal(outlookOf({ location: { lat: 51.5, lon: -0.1 }, outlook: layMwuk(lost, { ...own, times: [] }) }, {}, T0).days.some((d) => d.nightPart?.pRain == null || !d.dayPart), true);      // (as it was)
+  /* a hole that ends between two of MWUK's steps, and one that begins before the first of them */
+  const odd = layMwuk(steps([...range(0, 50), ...range(74, 90)], theirs), own), rain = (o) => o.times.reduce((s, t, i) => s + (t > T0 + 48 * HOUR && t <= T0 + 90 * HOUR ? o.v.precip_step[i] : 0), 0);
+  near(rain(odd), own.times.reduce((s, t, j) => s + (t > T0 + 48 * HOUR && t <= T0 + 90 * HOUR ? own.v.precip_step[j] : 0), 0), 0.1);
+  assert.equal(odd.span[odd.times.indexOf(T0 + 74 * HOUR)], 2);
+  const early = steps([-10, 5, 6], theirs), late = mwuk(range(2, 9));
+  assert.deepEqual(layMwuk(early, late).times, early.times);
+  /* no hole: the very same, step for step */
+  const six = steps([0, 6, 12, 18], UKV, { spans: [6, 6, 6, 6] });
+  assert.deepEqual(layMwuk(six, mwuk(range(0, 18))).times, six.times);
 });
 
 test('the chance of fog goes with the visibility when that is held to what is measured', () => {

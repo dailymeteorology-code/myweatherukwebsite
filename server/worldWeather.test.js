@@ -7,7 +7,7 @@ import path from 'node:path';
 import { chanceOver } from '../src/lib/rainChance.js';
 
 process.env.MODELDATA_TEST = '1';
-const { aheadOf, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, lutOf, mixChances, moveOn, nearSteps, nearUrls, readPlace, settle, snowShare }
+const { aheadOf, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, lutOf, mixChances, moveOn, nearSteps, nearUrls, ownWeight, readPlace, settle, snowShare }
   = await import('./worldWeather.js');
 const H = 3600e3, near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 
@@ -213,6 +213,14 @@ test('the chances some days ahead come from the ensembles, the hours from the ru
   assert.equal(mixChances(out, null, 0), out);
 });
 
+test('abroad an hour has half the chance that ECMWF\'s forecasts give its six hours, whichever of them it is', () => {
+  const run = Date.parse('2026-12-25T00:00:00Z'), hours = [31, 32, 33, 34, 35, 36], own = [0, 0, 100, 100, 0, 0];
+  const out = { times: hours.map((h) => run + h * H), src: hours.map(() => 0), span: hours.map(() => 1), v: {}, p_rain: own.slice(), p_thunder: hours.map(() => null), runs: [{ model: 'mo_global', run: '2026-12-25T00:00:00Z' }] };
+  mixChances(out, [{ t: run + 36 * H, p6: 80, p12: 90 }], 0, 0);
+  out.p_rain.forEach((p, i) => assert.equal(p, Math.round(ownWeight(hours[i]) * own[i] + (1 - ownWeight(hours[i])) * 40)));
+  assert.ok(out.p_rain[2] > out.p_rain[0] + 40, 'the hours the run has its rain in stay the likelier ones');
+});
+
 test('in the UK MWUK\'s own chance of rain stands alone to its last step', () => {
   const run = Date.parse('2026-12-25T00:00:00Z'), hours = [48, 51, 54, 57, 60, 63, 66, 126, 132], own = [10, 20, 60, 40, 30, 0, 0, 20, 70];
   const forecast = (mwuk) => ({ times: hours.map((h) => run + h * H), src: hours.map(() => 0), span: hours.map((h) => (h > 120 ? 6 : 3)), v: {}, p_rain: own.slice(), p_thunder: hours.map(() => null),
@@ -225,12 +233,23 @@ test('in the UK MWUK\'s own chance of rain stands alone to its last step', () =>
   assert.ok(a.p_rain.slice(0, 8).every((p, i) => a.v.p_rain12[i] == null || a.v.p_rain12[i] >= p));
 });
 
+test('and past its cube, over the days that are the ensembles\', as far as it goes', () => {
+  const run = Date.parse('2026-12-25T00:00:00Z'), hours = [165, 168, 171, 174, 177, 180, 183, 186], own = [20, 30, 25, 25, 40, 40, 70, 70];
+  const out = (chanceTo) => ({ times: hours.map((h) => run + h * H), src: hours.map(() => 2), span: hours.map(() => 3), v: { p_rain12: hours.map(() => 88) }, p_rain: own.slice(), p_thunder: hours.map(() => null),
+    runs: [{ model: 'mo_global', run: '2026-12-25T00:00:00Z' }, { model: 'consensus', run: '2026-12-25T00:00:00Z' }, { model: 'ECMWF', run: '2026-12-25T00:00:00Z', members: 50 }], mwuk: { ri: 1, from: run, to: run + 168 * H, ...(chanceTo ? { chanceTo: run + chanceTo * H } : {}) } });
+  const chances = [168, 174, 180, 186].map((h) => ({ t: run + h * H, p6: 80, p12: 88 })), of = (...ps) => Math.round(chanceOver(ps.map((p) => ({ p, span: 3 })), 7));
+  const a = mixChances(out(180), chances, 0);
+  assert.deepEqual(a.p_rain, own, 'its own numbers stand');
+  assert.deepEqual(a.v.p_rain12, [of(20, 30, 25, 25), of(20, 30, 25, 25), of(20, 30, 25, 25), of(20, 30, 25, 25), of(40, 40, 70, 70), of(40, 40, 70, 70), 88, 88]);      // (162 to 174 and 174 to 186 are the half-days)
+  assert.deepEqual(mixChances(out(), chances, 0).v.p_rain12.slice(2), Array(6).fill(88), 'a cube without them: the ensembles\' as they were');
+});
+
 test('a cube\'s chances may have steps of their own', () => {
   const cube = { runMs: 0, steps: [168, 174], man: { vars: { p_rain: { steps: [6, 12, 168, 174] } } } };
   assert.deepEqual(chancesOf(cube, { p_rain: [NaN, 20, 30, 40], p_rain12: [NaN, 25, 35, 45] }), [{ t: 12 * H, p6: 20, p12: 25 }, { t: 168 * H, p6: 30, p12: 35 }, { t: 174 * H, p6: 40, p12: 45 }]);
   const v = Object.fromEntries(ORDER.map((n) => [n, [0, 1].map(() => plain(6)(n))]));
   const s = lateSteps(cube, { ...v, p_rain: [1, 2, 3, 44], p_rain12: [1, 2, 3, 55] });
-  assert.equal(s[0].p_rain, 44); assert.equal(s[1].p_rain12, 55);
+  assert.equal(s[0].p_rain, 30); assert.equal(s[1].p_rain, 30); assert.equal(s[1].p_rain12, 55);      // three hours of the six: less than the 44 of all of them
 });
 
 test('a clock half an hour from the others: the steps on its hours, and what falls still all there', () => {

@@ -21,10 +21,11 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.39.009 | 2026-12-27 | Patch | — | Comparing places shows the night's rain; the moon keeps clear of every button | The Christmas list (Dec) |
-| 1.39.008 | 2026-12-27 | Patch | — | The moon no longer stands behind the buttons of a place's page | The Christmas list (Dec) |
-| 1.39.007 | 2026-12-27 | Patch | — | Notifications says what it is for when you are not signed in | The Christmas list (Dec) |
-| 1.39.006 | 2026-12-27 | Patch | — | TCM Verification counts the model as it is now | The Christmas list (Dec) |
+| 1.40.000 | 2026-12-27 | Update | — | One chance of rain to day ten: a place's page says what MWUK's map says | The Christmas list (Dec) |
+| 1.39.009 | 2026-12-27 | Patch | 14bbe19 | Comparing places shows the night's rain; the moon keeps clear of every button | The Christmas list (Dec) |
+| 1.39.008 | 2026-12-27 | Patch | 6bb51c8 | The moon no longer stands behind the buttons of a place's page | The Christmas list (Dec) |
+| 1.39.007 | 2026-12-27 | Patch | c4cbc49 | Notifications says what it is for when you are not signed in | The Christmas list (Dec) |
+| 1.39.006 | 2026-12-27 | Patch | 2dc98ff | TCM Verification counts the model as it is now | The Christmas list (Dec) |
 | 1.39.005 | 2026-12-27 | Patch | 119b310 | The ten days no longer lose a day while the next long run is awaited | The Christmas list (Dec) |
 | 1.39.004 | 2026-12-27 | Patch | a2b9a79 | The month and three-month outlooks say the same from top to bottom | The Christmas list (Dec) |
 | 1.39.003 | 2026-12-27 | Patch | d593173 | The Radar page's look ahead starts as soon as a radar picture is in | The Christmas list (Dec) |

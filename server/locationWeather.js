@@ -31,7 +31,7 @@ import { accountOf } from './accountGate.js';
 import { apiNeedsAccount } from '../src/lib/accountAccess.js';
 import { frostPoint, groundAt } from './tcmFrost.js';
 import { abroadAt, carryOn, cubes3, lateAt, mixChances, startWorld } from './worldWeather.js';
-import { fogHeld, layMwuk, snowFits } from './mwukPlace.js';
+import { fogHeld, laterMwuk, laterOf, layMwuk, snowFits } from './mwukPlace.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
 import { envPeek } from './aiw/env.js';
 import { mountOutside } from './location/outside.js';
@@ -470,11 +470,11 @@ async function layered(layers, lat, lon) {
     p_rain: pr || rows.map(() => null), p_thunder: pt || rows.map(() => null), runs, units,
   };
 }
-/** MWUK's own at a place, from the newest of its cubes (as layered gives a forecast), or null. */
+/** MWUK's own at a place, from the newest of its cubes (as layered gives a forecast), and its chance of rain past that (`later`), or null. */
 async function mwukAt(lat, lon) {
   const [c] = await cubes2('consensus');
   const out = c && await layered([{ c, keep: () => true }], lat, lon);
-  return out?.times.length ? out : null;
+  return out?.times.length ? { ...out, later: await laterOf(c, cellIn(c.man.grid, lon, lat)) } : null;
 }
 /** The hours (UKV, as forecastAt above, from the v2 cubes; `mw`: MWUK's, laid over them): null when there are none yet. */
 async function hoursAt(lat, lon, mw) {
@@ -512,7 +512,7 @@ async function outlookAt(lat, lon, days, mw) {
   if (!layers.length) return null;
   const out = await layered(layers, lat, lon);
   if (!out.times.length) return null;
-  return mixChances(carryOn(snowFits(layMwuk(out, mw)), days), days?.chances, lon);
+  return mixChances(laterMwuk(carryOn(snowFits(layMwuk(out, mw)), days), mw), days?.chances, lon);
 }
 /* Each cell's hours and days, kept until a cube is rebuilt: a place opened again (or a neighbour in
    the same 2 km cell) is answered without touching the drive. */

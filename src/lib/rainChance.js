@@ -11,20 +11,28 @@
    stands. */
 
 /** How alike two steps are, one after the other, beyond what the forecast knows of each (0: no more than two throws of a die): by the
-    hours of the longer and the two chances. The hours of the first two days are from those days; the three- and six-hour steps and the
-    halves of a day from the same days with votes 4 to 12 hours off, which know as little as a forecast of three to seven days does. */
-const alike = (hours, a, b) => (hours < 2 ? 0.45 : (hours < 5 ? 0.35 : hours < 9 ? 0.4 : 0.1) + 0.3 * Math.max(0, 1 - 5 * Math.sqrt(a * b)));
+    hours of the longer, the two chances, and how many days ahead they are. The hours of the first two days are from those days; the
+    longer steps and the halves of a day were found on them too, with votes 4 to 12 hours off, and are right to the fourth day. From
+    there they go evenly to one number for all of them on the tenth: the less a forecast knows of the day, the more both its halves
+    are wet or dry together. (59 starts of 2026, the number found on other weeks than those it is tried on: of the tenth day the steps
+    joined as the first days' are said 76 % and it rained on 62 in 100; now 60 %, Brier skill .042 to .098. On the seventh day both are
+    as good: 61 and 56 %, 59 came, .280 and .273.) */
+const FAR = 0.5;
+const alike = (hours, a, b, days) => {
+  const near = hours < 2 ? 0.45 : hours < 5 ? 0.35 : hours < 9 ? 0.4 : 0.1, far = Math.min(1, Math.max(0, (days - 3.5) / 6));
+  return near + (FAR - near) * far + (hours < 2 ? 0 : 0.3 * Math.max(0, 1 - 5 * Math.sqrt(a * b)));
+};
 
-/** The chance (%) that it rains at some time in steps one after another, [{ p: a step's chance in %, span: its hours }]; null where none
-    of them has one. Never less than the likeliest step's. */
-export function chanceOver(steps) {
+/** The chance (%) that it rains at some time in steps one after another, [{ p: a step's chance in %, span: its hours }], so many `days`
+    ahead (their middle); null where none of them has one. Never less than the likeliest step's. */
+export function chanceOver(steps, days = 0) {
   let dry = null, was = 0, before = 1;
   for (const { p, span } of steps) {
     if (p == null) continue;
     const x = Math.min(Math.max(p, 0), 99.9) / 100, hours = span || 1;
     if (dry == null) dry = 1 - x;
     else {
-      const now = x - alike(Math.max(hours, before), x, was) * Math.sqrt((x * (1 - x) * was) / (1 - was));     // that it rains now, if it was dry in the step before
+      const now = x - alike(Math.max(hours, before), x, was, days) * Math.sqrt((x * (1 - x) * was) / (1 - was));     // that it rains now, if it was dry in the step before
       dry *= 1 - Math.max(now, (x - was) / (1 - was), 0);
     }
     was = x;
