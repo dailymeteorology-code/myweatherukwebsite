@@ -3,7 +3,7 @@
    coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, wxWords } from '../src/lib/ukvLocation.js';
+import { compareDays, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, wxWords } from '../src/lib/ukvLocation.js';
 import { eventsAhead, fogSpells } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
@@ -135,6 +135,34 @@ test('an hour\'s rain is shown under the hour it falls in', (t) => {
   assert.deepEqual([at(1), at(2), at(3), at(4)].map((h) => h.cond), ['cloudy', 'lightRain', 'rain', 'cloudy']);
   assert.equal(at(2).pRain, 80); assert.equal(at(4).pRain, 5);
   assert.equal(nextHoursText(m), 'Light rain from about 14:00, heaviest around 15:00, clearing by 16:00.');
+});
+
+test('rain that comes again is said to, not only to clear', (t) => {
+  /* Reykjavik, 27 Dec 2026: "Rain and snow from about 18:00, clearing by 19:00." over a strip with more of it from 21:00 */
+  const now = utc('2026-12-27T17:51');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const says = (...wet) => {
+    const fc = forecast(utc('2026-12-27T00:00'), 72, () => 6, (x) => (wet.some(([a, b, r = 0.3]) => x > utc(a) && x <= utc(b)) ? wet.find(([a, b]) => x > utc(a) && x <= utc(b))[2] ?? 0.3 : 0));
+    return nextHoursText(shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now));
+  };
+  const first = ['2026-12-27T18:00', '2026-12-27T19:00'];
+  assert.equal(says(first), 'Light rain from about 18:00, clearing by 19:00.');
+  assert.equal(says(first, ['2026-12-27T21:00', '2026-12-28T04:00']), 'Light rain from about 18:00, clearing by 19:00, then more from 21:00.');
+  assert.equal(says(first, ['2026-12-28T03:00', '2026-12-28T04:00']), 'Light rain from about 18:00, clearing by 19:00, then more from 03:00 overnight.');
+  /* an hour's gap is no clearing, and what comes after the twelve hours is not spoken of */
+  assert.equal(says(first, ['2026-12-27T20:00', '2026-12-27T21:00']), 'Light rain from about 18:00, clearing by 21:00.');
+  assert.equal(says(first, ['2026-12-28T06:00', '2026-12-28T09:00']), 'Light rain from about 18:00, clearing by 19:00.');
+  /* raining now */
+  assert.equal(says(['2026-12-27T12:00', '2026-12-27T19:00'], ['2026-12-27T22:00', '2026-12-27T23:00']), 'Light rain, clearing by 19:00, then more from 22:00.');
+});
+
+test('places side by side: "Today" only where it is the same day at each of them', () => {
+  const of = (...days) => ({ outlook: { days: days.map(([day, label]) => ({ day, label })) } });
+  const here = of(['2026-12-27', 'Today'], ['2026-12-28', 'Tomorrow'], ['2026-12-29', 'Tue']), tokyo = of(['2026-12-28', 'Today'], ['2026-12-29', 'Tomorrow'], ['2026-12-30', 'Wed']);
+  assert.deepEqual(compareDays([here, null, here]).map((d) => d.label), ['Today', 'Tomorrow', 'Tue']);
+  assert.deepEqual(compareDays([tokyo, here]), [{ day: '2026-12-27', label: 'Sun' }, { day: '2026-12-28', label: 'Mon' }, { day: '2026-12-29', label: 'Tue' }, { day: '2026-12-30', label: 'Wed' }]);
+  assert.equal(compareDays([tokyo, here], 2).length, 2);
+  assert.deepEqual(compareDays([null, { outlook: null }]), []);
 });
 
 test('fog that is there already is not told as still to come', (t) => {

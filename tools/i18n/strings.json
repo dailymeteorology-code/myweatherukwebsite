@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T17:43:36.798Z",
+ "made": "2026-12-27T17:57:01.802Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -5710,6 +5710,7 @@
   "Theme",
   "then",
   "Then line its map up with the coast here.",
+  "then more from",
   "Then you'll be there.",
   "There are no older runs.",
   "There are no radar pictures at the moment.",
@@ -7028,7 +7029,6 @@
   "{0}, {1}. Open the full forecast.",
   "{0}, {1}. Show the warning.",
   "{0}, at {1}",
-  "{0}, clearing by",
   "{0}, clearing by {1}",
   "{0}, corrected on their past forecasts.{1} Normal: ERA5, 1991–2020.",
   "{0}, day by day",
@@ -7920,6 +7920,7 @@
   "Thunderstorms are very likely, {0}.",
   "Thunderstorms possible around {0}.",
   "Thunderstorms: {0} risk",
+  "Times are local to {0}.",
   "Too early to tell: only {0} nights so far.",
   "Too warm for many to sleep, with lows of {0}.",
   "Tornado {0}%",

@@ -5,11 +5,11 @@
      • CompareSheet: two to four places side by side, the days and the next two days' temperature
      • CommuteCard: Home to Work and back at your times, the weather at both ends and half way
    Kept by src/lib/location/places.js (this browser, and the account when signed in). */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { classify, clockZone, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
@@ -81,12 +81,13 @@ function useForecasts(places) {
   const key = places.map((p) => `${p.lat},${p.lon}`).join('|');
   useEffect(() => {
     const ac = new AbortController();
+    const of = (r) => ({ ...shape(r), zone: r.location.zone || null });
     for (const p of places) {
       const k = `${p.lat},${p.lon}`;
       const c = cachedLocation({ lat: p.lat, lon: p.lon, name: p.name });
-      if (c?.location) { try { const m = shape(c); setModels((s) => ({ ...s, [k]: m })); } catch { /* fetch below */ } }
+      if (c?.location) { try { const m = of(c); setModels((s) => ({ ...s, [k]: m })); } catch { /* fetch below */ } }
       fetchLocation({ lat: p.lat, lon: p.lon, name: p.name }, ac.signal)
-        .then((r) => { if (r?.location) { const m = shape(r); setModels((s) => ({ ...s, [k]: m })); } })
+        .then((r) => { if (r?.location) { const m = of(r); setModels((s) => ({ ...s, [k]: m })); } })
         .catch(() => {});
     }
     return () => ac.abort();
@@ -103,18 +104,31 @@ export function CompareSheet({ data, current, onClose }) {
     if (current && !list.some((p) => samePlace(p, current))) list.unshift(current);
     return list;
   }, [data.places, current]);
-  const [picked, setPicked] = useState(() => pool.slice(0, Math.min(3, pool.length)).map((p) => `${p.lat},${p.lon}`));
+  /* to begin with: the place on the page, and the first of the others */
+  const [picked, setPicked] = useState(() => {
+    const here = current && pool.find((p) => samePlace(p, current));
+    return [...(here ? [here] : []), ...pool.filter((p) => p !== here)].slice(0, 3).map((p) => `${p.lat},${p.lon}`);
+  });
   const chosen = pool.filter((p) => picked.includes(`${p.lat},${p.lon}`));
   const models = useForecasts(chosen);
   const ms = chosen.map((p) => models[`${p.lat},${p.lon}`] || null);
-  const days = (ms.find(Boolean)?.outlook?.days || []).slice(0, 7);
+  const days = compareDays(ms), oneClock = new Set(ms.filter(Boolean).map((m) => m.zone)).size < 2;
   const deg = (c) => (c == null ? '—' : `${Math.round(U.temp(c))}°`);
   /* the next 48 hours' temperatures, one line a place */
   const t0 = Date.now(), t1 = t0 + 48 * 36e5;
   const lines = ms.map((m) => (m ? m.full.filter((h) => h.t >= t0 - 36e5 && h.t <= t1 && h.t2 != null) : []));
   const all = lines.flat().map((h) => h.t2);
   const lo = all.length ? Math.floor(Math.min(...all)) - 1 : 0, hi = all.length ? Math.ceil(Math.max(...all)) + 1 : 10;
-  const W = 640, H = 170, P = 26;
+  /* drawn as wide as it is shown: one drawing 640 wide, shrunk to a phone, had letters 5 px high */
+  const [box, setBox] = useState(null), [W, setW] = useState(640);
+  useLayoutEffect(() => {
+    if (!box) return undefined;
+    const fit = () => setW(Math.max(240, box.clientWidth)), ro = new ResizeObserver(fit);
+    fit();
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [box]);
+  const H = 170, P = 28;
   const sx = (t) => P + ((t - t0) / (t1 - t0)) * (W - P - 8), sy = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 30);
   /* ticks on whole hours every 12 hours, named by the day */
   const first = Math.ceil(t0 / 36e5) * 36e5;
@@ -143,12 +157,13 @@ export function CompareSheet({ data, current, onClose }) {
         <div className="lw-sh-body">
           {chosen.length > 0 && (
             <>
-              <svg className="lw-compare-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Temperature over the next 48 hours at each place">
-                {[lo, Math.round((lo + hi) / 2), hi].map((v) => <g key={v}><line x1={P} x2={W - 8} y1={sy(v)} y2={sy(v)} stroke="rgba(255,255,255,0.1)" /><text x={P - 4} y={sy(v) + 4} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.55)">{deg(v)}</text></g>)}
-                {ticks.map((t) => <g key={t}><line x1={sx(t)} x2={sx(t)} y1={8} y2={H - 22} stroke="rgba(255,255,255,0.07)" /><text x={sx(t)} y={H - 6} textAnchor="middle" fontSize="10" fill="rgba(255,255,255,0.55)">{tickLabel(t)}</text></g>)}
+              <div ref={setBox}><svg className="lw-compare-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Temperature over the next 48 hours at each place">
+                {[lo, Math.round((lo + hi) / 2), hi].map((v) => <g key={v}><line x1={P} x2={W - 8} y1={sy(v)} y2={sy(v)} stroke="rgba(255,255,255,0.1)" /><text x={P - 4} y={sy(v) + 4} textAnchor="end" fontSize="11" fill="rgba(255,255,255,0.55)">{deg(v)}</text></g>)}
+                {ticks.map((t) => <g key={t}><line x1={sx(t)} x2={sx(t)} y1={8} y2={H - 22} stroke="rgba(255,255,255,0.07)" /><text x={sx(t)} y={H - 6} textAnchor={sx(t) > W - 32 ? 'end' : 'middle'} fontSize="11" fill="rgba(255,255,255,0.55)">{tickLabel(t)}</text></g>)}
                 {lines.map((hs, i) => (hs.length > 1 ? <polyline key={i} fill="none" stroke={LINE[i]} strokeWidth="2.2" strokeLinejoin="round" points={hs.map((h) => `${sx(h.t).toFixed(1)},${sy(h.t2).toFixed(1)}`).join(' ')} /> : null))}
-              </svg>
-              <div className="lw-compare-table" style={{ gridTemplateColumns: `64px repeat(${chosen.length}, minmax(0, 1fr))` }}>
+              </svg></div>
+              {!oneClock && <p className="lw-compare-note">{current && clockZone() !== 'Europe/London' ? `Times are local to ${current.name}.` : 'Times are UK time.'}</p>}
+              <div className="lw-compare-table" style={{ '--n': chosen.length }}>
                 <span />
                 {chosen.map((p, i) => <b key={`${p.lat},${p.lon}`}><i className="lw-dot" style={{ background: LINE[i] }} />{p.name}</b>)}
                 {days.map((d) => (
@@ -158,7 +173,7 @@ export function CompareSheet({ data, current, onClose }) {
                       const x = m?.outlook?.days?.find((y) => y.day === d.day);
                       return (
                         <span key={i} className="lw-compare-cell">
-                          {x ? <><WxIcon cond={x.cond} day size={24} title={condLabel(x.cond, true)} /><b>{deg(x.hi)}</b><small>{deg(x.lo)}</small>{x.pRain >= 20 ? <em>{x.pRain}%</em> : null}</> : '…'}
+                          {x ? <><WxIcon cond={x.cond} day size={24} title={condLabel(x.cond, true)} /><span className="lw-compare-num"><b>{deg(x.hi)}</b><small>{deg(x.lo)}</small>{x.pRain >= 20 ? <em>{x.pRain}%</em> : null}</span></> : m ? '–' : '…'}
                         </span>
                       );
                     })}

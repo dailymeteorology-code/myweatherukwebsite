@@ -547,7 +547,7 @@ const outdated = (model, st) => madeOtherwise(catalogNow(), model, st);
      { consensus: { 20261226T1200Z: { at: the image's time, to: the last step with it, vars: [the layers made again] } }, consensus_eu, mix, mix_eu: { … } }
    A browser keeps a frame for good, so the catalogue carries this per run and the page puts the image's time into those frames' addresses. */
 const RADAR_START = path.join(DATA, 'radar_start.json');
-let radarStart = { raw: '', of: {} };
+let radarStart = { raw: '', of: {} }, radarFirst = null;       // (radarFirst: the first reading after a start)
 /** Read again; the frames of what changed are forgotten from memory first. True when something did. */
 async function readRadarStart() {
   let raw, of;
@@ -912,7 +912,9 @@ const stepsMade = async (model, tag, v) => {
 };
 /** The radar's hours after its newest scan: { model, name, run, steps: [{ h, ms, typed, r }] } from MWUK SHORT, or null. Its first hours have
     the radar in them, and their maps are made again as newer images come in: `r` is the image's time in such an hour's (as lib/radarStart). */
-export async function radarAhead(from, of = radarStart.of) {
+export async function radarAhead(from, given = null) {
+  await radarFirst;                                          // just started: which image is in which run is still being read
+  const of = given || radarStart.of;
   const m = catalogNow()?.models?.find((x) => x.id === 'mix');
   const got = m && await pickAhead(m.runs || [], (tag) => stepsMade('mix', tag, 'precip_rate'), from);
   if (!got) return null;
@@ -999,7 +1001,7 @@ export function mountModelData(app) {
     refreshCatalog();
     setInterval(refreshCatalog, 3 * 60 * 1000).unref();      // new runs and new steps within ~3 min of reaching AWS
     setInterval(() => watchJobs().catch(() => {}), 5 * 60 * 1000).unref();   // a layer that stands still
-    readRadarStart();
+    radarFirst = readRadarStart();
     setInterval(refreshAhead, 10 * 60 * 1000).unref();       // MWUK's first hours from the newest radar image
     refreshLive('fast');
     setInterval(() => refreshLive('fast'), 60 * 1000).unref();       // radar, lightning, right now: within a minute of reaching AWS

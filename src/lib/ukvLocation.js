@@ -76,6 +76,16 @@ export function dayLabel(day, today = ukDay(Date.now())) {
   if (Math.round((d - t) / 864e5) === 1) return 'Tomorrow';
   return d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
 }
+/** The rows of a comparison of places: the next `n` days of the calendar that any of their forecasts has, [{ day, label }]. "Today" and
+    "Tomorrow" where they are the same day at every place; where one is a day on already (Tokyo, from three in the afternoon here), the
+    weekdays. Named after the first place's days, "Today" stood over another's tomorrow until 27 Dec 2026. */
+export function compareDays(models, n = 7) {
+  const all = models.map((m) => m?.outlook?.days).filter((ds) => ds?.length);
+  const named = (day) => new Set(all.map((ds) => ds.find((d) => d.day === day)?.label).filter(Boolean));
+  const days = [...new Set(all.flatMap((ds) => ds.map((d) => d.day)))].sort().slice(0, n);
+  const apart = days.some((day) => named(day).size > 1);
+  return days.map((day) => ({ day, label: apart ? new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) : [...named(day)][0] }));
+}
 export const longDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 /* ── the sun (NOAA's algorithm) and the moon ────────────────────────────── */
@@ -1093,10 +1103,12 @@ export function nextHoursText(m, U) {
   const from = (h) => Math.max(nextHour0, beginsAt(h));
   /* dry again: two dry hours in a row (or the last hour) */
   const dryFrom = (i) => { for (let k = i; k < hs.length; k++) if (!wet[k] && (k === hs.length - 1 || !wet[k + 1])) return k; return -1; };
+  /* and wet again after that: "clearing by 19:00" alone read as the end of it, with more on the strip from 21:00 (Reykjavik, 27 Dec 2026) */
+  const until = (k) => { const j = wet.indexOf(true, k); return [['clearing by', from(hs[k])], ...(j < 0 ? [] : [['then more from', from(hs[j])]])]; };
   let first;
   if (isWet(m.now.cond)) {
-    const k = dryFrom(0);
-    first = k >= 0 ? `${sayTimes([[`${condLabel(m.now.cond, m.now.isDay)}, clearing by`, from(hs[k])]])}.` : `${condLabel(m.now.cond, m.now.isDay)} for the next ${SUMMARY_H} hours.`;
+    const k = dryFrom(0), now = condLabel(m.now.cond, m.now.isDay);
+    first = k >= 0 ? `${now}, ${sayTimes(until(k))}.` : `${now} for the next ${SUMMARY_H} hours.`;
   } else {
     const i0 = wet.findIndex((w, i) => w && hs[i].t > nextHour0);
     if (i0 >= 0) {
@@ -1106,7 +1118,7 @@ export function nextHoursText(m, U) {
       const start = spell[0];
       const bits = [[`${condLabel(start.cond, start.isDay)} from about`, from(start)]];
       if (peak !== start && bandOf(rate(peak)) > bandOf(rate(start))) bits.push(['heaviest around', from(peak)]);
-      if (k >= 0) bits.push(['clearing by', from(hs[k])]);
+      if (k >= 0) bits.push(...until(k));
       first = `${sayTimes(bits)}.`;
     } else {
       const c = hs.reduce((s, h) => s + (h.tcc ?? 50), 0) / hs.length;
