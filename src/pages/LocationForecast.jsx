@@ -71,7 +71,7 @@ import {
   fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
-  clockZone, dayWords, setClock, timeThere,
+  clockZone, dayWords, setClock, timeThere, wxWords,
 } from '@/lib/ukvLocation';
 import { snowRiskLevel, cmText } from '@/lib/frostKey';
 import { inPct } from '@/lib/stormRisk';
@@ -335,7 +335,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
               {body || (
                 <>
                   <WxIcon cond={k === 0 ? model.now.cond : h.cond} day={k === 0 ? model.now.isDay : h.isDay} windy={k === 0 ? model.now.windy : h.windy} size={q ? 26 : 30}
-                    title={k === 0 ? condLabel(model.now.cond, model.now.isDay, model.now.windy) : condLabel(h.cond, h.isDay, h.windy)} />
+                    title={wxWords(k === 0 ? model.now : h)} />
                   <span className="lw-h-pop">{pop}</span>
                   <span className="lw-h-temp">{Math.round(T(k === 0 ? model.now.t2 : h.t2))}°</span>
                   <span className="lw-h-wind" title={`Wind ${U.fmtWind(w.wind)} from the ${compass(w.wdir)}`}>
@@ -1461,7 +1461,7 @@ export default function LocationForecast() {
               {/* a summit: the air is brought up to its height, the wind is not */}
               {model.location.summit && <div className="lw-hero-where">{`Temperatures are for the summit, at ${model.location.summit.toLocaleString('en-GB')} m. The wind up there is stronger than shown here.`}</div>}
               <div className="lw-hero-temp">{deg(travel.now.t2)}</div>
-              <div className="lw-hero-cond">{condLabel(travel.now.cond, travel.now.isDay, travel.now.windy)}</div>
+              <div className="lw-hero-cond">{wxWords(travel.now)}</div>
               {heroRange && <div className="lw-hero-hl">H:{deg(heroRange.hi)}&nbsp;&nbsp;L:{deg(heroRange.lo)}</div>}
               {vsLine && <div className="lw-hero-vs" title={feeds?.normal ? `Normal: the Met Office ${feeds.normal.period} average for ${feeds.normal.name}` : undefined}>{vsLine}</div>}
               <div className="lw-hero-meta">

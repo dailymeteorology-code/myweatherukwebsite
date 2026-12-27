@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { classify, condLabel, feelsLike, skyNow, sunElevation, windyOf } from '@/lib/ukvLocation';
+import { classify, feelsLike, skyNow, sunElevation, windyOf, wxWords } from '@/lib/ukvLocation';
 import { LightningBanner, BandHeading, CityCard } from '@/components/home/CityConditionsUI';
 
 /**
@@ -171,7 +171,7 @@ export default function CityConditions({ ukOnly = false }) {
         next[c.id] = {
           windy: windyOf(wx),
           current: { temperature_2m: n.t2, apparent_temperature: n.feels ?? feelsLike(n.t2, n.td2, n.wind10), relative_humidity_2m: n.rh2, wind_speed_10m: n.wind10, wind_direction_10m: n.wdir10 },
-          cond, rate: n.radar ?? 0, cloud: n.tcc ?? CLOUD[cond] ?? 90, valid: n.valid,
+          cond, fog: wx.fog, rate: n.radar ?? 0, cloud: n.tcc ?? CLOUD[cond] ?? 90, valid: n.valid,
         };
       });
       for (const w of world?.cities || []) {
@@ -204,7 +204,7 @@ export default function CityConditions({ ukOnly = false }) {
     return {
       ...c, ...r, sun, day, localTime,
       morning: Number(localTime.slice(0, 2)) < 12,
-      desc: r.cond ? condLabel(r.cond, day, r.windy) : null,
+      desc: r.cond ? wxWords(r, day, r.windy) : null,
       href: OPENS_FORECAST.has(c.group) ? `/LocationWeather?lat=${c.lat}&lon=${c.lon}&name=${encodeURIComponent(c.name)}` : null,
     };
   }), [readings, tick]);

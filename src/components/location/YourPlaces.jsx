@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { classify, clockZone, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { classify, clockZone, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
@@ -56,7 +56,7 @@ export function PlacesStrip({ data, current, onOpen, onChange, onCompare }) {
               <button type="button" className="lw-place-open" onClick={() => onOpen(p)} aria-label={`${p.name}${n ? `, ${Math.round(U.temp(n.t2))} degrees` : ''}`}>
                 <span className="lw-place-name">{p.label === 'home' && <Home size={12} />}{p.label === 'work' && <Briefcase size={12} />}{p.name}</span>
                 <span className="lw-place-now">
-                  {n ? <><WxIcon cond={cond} day={day} size={26} title={condLabel(cond, day)} /><b>{Math.round(U.temp(n.t2))}°</b></> : <i className="lw-place-wait" />}
+                  {n ? <><WxIcon cond={cond} day={day} size={26} title={wxWords({ cond, fog: n.fog }, day)} /><b>{Math.round(U.temp(n.t2))}°</b></> : <i className="lw-place-wait" />}
                 </span>
               </button>
               {edit && (
@@ -197,7 +197,7 @@ function atTime(m, t) {
 function legWords(h, U) {
   if (!h) return '…';
   const r = rateOf(h);
-  const bits = [condLabel(h.cond, h.isDay, h.windy), `${Math.round(U.temp(h.t2))}${U.tempUnit}`];
+  const bits = [wxWords(h), `${Math.round(U.temp(h.t2))}${U.tempUnit}`];
   if (r >= 0.1) bits.push(`${PRECIP_KINDS[h.kind]?.name.toLowerCase() || 'rain'} ${U.fmtRate(r)}`);
   else if ((h.pRain ?? 0) >= 40) bits.push(`${h.pRain}% chance of rain`);
   if ((h.gust ?? 0) >= 35) bits.push(`gusts ${U.fmtWind(h.gust)}`);

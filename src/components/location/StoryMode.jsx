@@ -10,7 +10,7 @@ import { X, RotateCcw, Share2, Wind, Umbrella, Thermometer } from 'lucide-react'
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
 import { storyCards } from '@/lib/location/story';
-import { condLabel, compass, hhmm, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { compass, hhmm, PRECIP_KINDS, wxWords } from '@/lib/ukvLocation';
 import { useImmersive } from '@/components/app/immersive';
 
 const DUR = 7500;                                  // ms a card stays before the next
@@ -108,7 +108,7 @@ export default function StoryMode({ model, onSky, onClose, onShare }) {
             <div className="lw-story-hero">
               <WxIcon cond={card.cond} day={card.isDay} windy={card.windy} size={112} />
               <div className="lw-story-temp">{deg(card.temp)}</div>
-              <div className="lw-story-cond">{condLabel(card.cond, card.isDay, card.windy)}</div>
+              <div className="lw-story-cond">{wxWords(card)}</div>
               <div className="lw-story-sub">Feels like {deg(card.feels)}{card.hi != null ? ` · H:${deg(card.hi)} L:${deg(card.lo)}` : ''}</div>
               {card.wind != null && (
                 <div className="lw-story-chips">

@@ -9,7 +9,7 @@ import { useUnits } from '@/components/useUnits';
 import { MapPin, Clock, Crosshair, X, Loader2, ShieldCheck } from 'lucide-react';
 import LocationSearchBox from './LocationSearchBox';
 import WxIcon from './WxIcon';
-import { classify, condLabel, skyNow, sunElevation, windyOf, prefetchLocation } from '@/lib/ukvLocation';
+import { classify, skyNow, sunElevation, windyOf, wxWords, prefetchLocation } from '@/lib/ukvLocation';
 
 const POPULAR = [
   { name: 'London', region: 'Greater London', lat: 51.5074, lon: -0.1278 },
@@ -130,7 +130,7 @@ export default function LocationLanding({
                 </span>
                 <span className="lw-city-bottom">
                   {cond && <WxIcon cond={cond} day={day} windy={windy} size={22} />}
-                  <span data-tight="">{cond ? condLabel(cond, day, windy) : c.region}</span>
+                  <span data-tight="">{cond ? wxWords({ cond, fog: wx.fog }, day, windy) : c.region}</span>
                 </span>
               </button>
             );

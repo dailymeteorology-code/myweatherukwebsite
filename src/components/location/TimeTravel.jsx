@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Clock3, RotateCcw } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { clockZone, hourOf, condLabel, onward } from '@/lib/ukvLocation';
+import { clockZone, hourOf, onward, wxWords } from '@/lib/ukvLocation';
 import { travelSteps, travelLabel, travelLabelLong } from '@/lib/location/travel';
 
 const PX = 11;                                   // one hour of the ruler
@@ -156,7 +156,7 @@ export default function TimeTravel({ model, value, onChange, onSettle }) {
   const half = W / 2;
   /* away from now: that hour's weather beside its time, so the bar says it while it stays in view */
   const at = away ? onward(steps.find((s) => s.t === value)) : null;
-  const hint = at ? `${Math.round(U.temp(at.t2))}° · ${condLabel(at.cond, at.isDay, at.windy)}` : 'Slide to see any hour';
+  const hint = at ? `${Math.round(U.temp(at.t2))}° · ${wxWords(at)}` : 'Slide to see any hour';
   return (
     <div className={`lw-glass lw-travel${away ? ' is-away' : ''}`}>
       <div className="lw-travel-head">

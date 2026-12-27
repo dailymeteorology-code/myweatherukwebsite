@@ -171,7 +171,7 @@ const LABEL = {
   thunder: 'Thunderstorms', thunderShowers: 'Thundery showers', blizzard: 'Blizzard', hail: 'Hail', heavySnow: 'Heavy snow', snow: 'Snow',
   snowShowers: 'Snow showers', sleet: 'Sleet', mix: 'Rain and snow', freezingRain: 'Freezing rain', torrentialRain: 'Torrential rain',
   heavyRain: 'Heavy rain', heavyShowers: 'Heavy showers', rain: 'Rain', showers: 'Showers', lightRain: 'Light rain', drizzle: 'Drizzle',
-  fog: 'Fog', mist: 'Mist', windy: 'Windy', overcast: 'Overcast', cloudy: 'Cloudy', mostlyCloudy: 'Mostly cloudy', partly: 'Partly cloudy', hot: 'Hot and sunny',
+  fog: 'Fog', fogPatches: 'Fog patches', mist: 'Mist', windy: 'Windy', overcast: 'Overcast', cloudy: 'Cloudy', mostlyCloudy: 'Mostly cloudy', partly: 'Partly cloudy', hot: 'Hot and sunny',
   sunrise: 'Sunrise', sunset: 'Sunset',
 };
 /* windy: a mean wind of 25 mph or gusts of 40 (Beaufort 6, near-gale gusts); a gale on a dry
@@ -185,7 +185,7 @@ export function condLabel(key, day, windy = false) {
   return windy && !['windy', 'blizzard', 'sunrise', 'sunset'].includes(key) ? `${base} and windy` : base;
 }
 /** /api/location/now's answer for a place, as classify and windyOf take an hour: the towns' tiles show the sky the place's own page shows. */
-export const skyNow = (n) => ({ tcc: n.tcc, precipRate: n.radar ?? 0, snowRate: (n.snow ?? 0) * (n.radar ?? 0), span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2, vis: n.vis ?? null, measured: !n.forecast });
+export const skyNow = (n) => ({ tcc: n.tcc, precipRate: n.radar ?? 0, snowRate: (n.snow ?? 0) * (n.radar ?? 0), span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2, vis: n.vis ?? null, fog: n.fog ?? null, measured: !n.forecast });
 export function classify(h) {
   const rate = h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0;
   /* a trace of rain in an hour that hardly any of the forecasts have rain in is not that hour's weather ("Drizzle, clearing by
@@ -230,6 +230,8 @@ export const isWet = (k) => RANK[k] >= 2 && !['fog', 'mist'].includes(k);
    as it comes, and that chance is seldom over 50. So under 40 at its likeliest the words say "Fog patches possible", from there on "Fog", and
    only then is it a whole day's weather. With no chance given (what is measured) it is there. */
 export const fogLikely = (hs) => { const p = Math.max(-1, ...hs.map((h) => h.fog ?? -1)); return p < 0 || p >= 40; };
+/** An hour's weather, or now's, in words: fog that is no more than possible there is patches of it, as in every other line of the page. */
+export const wxWords = (h, day = h.isDay, windy = h.windy) => condLabel(h.cond === 'fog' && !fogLikely([h]) ? 'fogPatches' : h.cond, day, windy);
 /** A day of the outlook in words. Its chance of rain is that of the day and the night after it: where the day stays dry and the
     night more likely than not does not, the words say so ("Cloudy, rain later" over 100 %; it read "Cloudy" alone). And where neither
     is a wet one, but rain at some time of the two is likely, they say that ("Partly cloudy, rain possible" over 74 %). */
@@ -558,8 +560,9 @@ function shaped(resp, nowMs) {
        had cloudless read "Mostly clear" under the analysis' 64 %) */
     ...(an?.tcc != null ? { lcc: null, mcc: null, hcc: null } : {}),
     /* the visibility the airports report now (the analysis, 4 Dec 2026), not the forecast hour's: the
-       page read "Overcast" in fog at 350 m. With it, the forecast's chance of fog has no say in "now". */
-    ...(an?.vis != null ? { vis: an.vis, fog: null } : {}),
+       page read "Overcast" in fog at 350 m. With it the chance of fog now: 100 where an airport near by reports it, MWUK's own for the
+       hour where only MWUK has it (server/locationWeather.js fogNow, 27 Dec 2026: Princetown read "Fog" with a chance of 32 in 100). */
+    ...(an?.vis != null ? { vis: an.vis, fog: an.vis < 1 ? an.fog ?? 100 : null } : {}),
     precipRate: radarRate ?? cur.precipRate, span: radarRate != null ? 0 : cur.span, precip: radarRate != null ? null : cur.precip,
     sun: sunElevation(nowMs, lat, lon), analysed: !!an, measured: radarRate != null,
   };
@@ -1119,9 +1122,11 @@ export function nextHoursText(m, U) {
   const fog = hs.map((h) => h.cond === 'fog'), foggyNow = m.now.cond === 'fog';
   const clears = foggyNow ? hs.findIndex((h, i) => !fog[i] && !fog[i + 1]) : -1;
   const comes = foggyNow ? -1 : hs.findIndex((h, i) => fog[i] && (fog[i + 1] || i === hs.length - 1));
+  const maybe = foggyNow && !fogLikely([m.now, ...hs.slice(0, clears < 0 ? hs.length : clears).filter((h) => h.cond === 'fog')]);
   let more = '';
   if (worthSaying(storm) && !first.startsWith('Thunder')) more = `${riskOfThunder(thunderRisk(storm))}, mainly around ${whenSaid(storm.t)}.`;
   else if ((gusty.gust ?? 0) >= 35) more = `Gusts up to ${windSaid(gusty.gust, U)} around ${whenSaid(gusty.t)}.`;
+  else if (maybe) more = clears >= 0 ? `Fog patches possible until about ${whenSaid(hs[clears].t)}.` : 'Fog patches possible throughout.';
   else if (foggyNow) more = clears >= 0 ? `Fog clearing by about ${whenSaid(hs[clears].t)}.` : hs.every((h) => (h.t2 ?? 9) <= 0) ? 'Staying foggy and below freezing.' : 'Staying foggy.';
   else if (comes >= 0) more = `${(hs[comes].t2 ?? 9) <= 0 ? 'Freezing fog' : 'Fog'}${fogLikely(hs.filter((h, i) => fog[i])) ? '' : ' patches possible'} from about ${whenSaid(hs[comes].t)}.`;
   else if (hs.every((h) => (h.t2 ?? 9) <= 0)) more = 'Staying below freezing.';

@@ -338,6 +338,13 @@ def metar_vis(o):
     return 0.5 if any(w.lstrip('+-') in ('FG', 'FZFG') for w in str(o.get('wx') or '').split()) else None
 
 
+def in_fog(near):
+    """The airports that report fog: [[lat, lon, metres above the sea], ...]. Noted with the analysis, so that a place's page can tell fog
+    that somebody sees from fog that only MWUK has there (server/locationWeather.js fogSeen)."""
+    seen = [(o, metar_vis(o)) for o in near.values()]
+    return [[round(o['lat'], 3), round(o['lon'], 3), o.get('elev')] for o, km in seen if km is not None and km < 1]
+
+
 def _spread_vis(st, L_km, oro):
     """sum(w r) / (sum(w) + 0.25) for st = [(gx, gy, r, elevation, foggy)]: the weight falls off
     with distance and with the difference in height between the station and the ground."""
@@ -701,7 +708,7 @@ def analyse(t, reports):
         extra['radar_type'] = typed_rate(r1, np.repeat(np.repeat(code, 2, axis=0), 2, axis=1))
     else:
         A['ptype'] = np.where(prn >= 0.1, code, 0).astype(np.float32)
-    return A, {'stations': len(near), 'used': used, 'radar': r2 is not None, 'cloud': 'satellite' if sat is not None else 'ukv'}, near, extra
+    return A, {'stations': len(near), 'used': used, 'radar': r2 is not None, 'cloud': 'satellite' if sat is not None else 'ukv', 'fog': in_fog(near)}, near, extra
 
 
 TYPE_BACKFILL = 12                               # type-only fills per cycle

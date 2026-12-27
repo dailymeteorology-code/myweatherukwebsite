@@ -804,9 +804,20 @@ export function hourNow(fc, nowMs = Date.now()) {
   const rate = span > 0 && fell != null ? fell / span : inst, wet = (rate >= 0.1 || inst >= 0.2) && (rate >= 0.3 || (fc.p_rain?.[i] ?? 100) >= 25);
   return {
     valid: new Date(fc.times[i]).toISOString(), forecast: true, t2: at('t2'), td2: at('td2'), rh2: at('rh2'), wind10: at('wind10'), wdir10: at('wdir10'), gust10: at('gust10'),
-    mslp: at('mslp'), tcc: at('tcc'), vis: at('vis'), radar: wet ? r2(Math.max(rate, 0.1)) : 0, snow: fell > 0 ? r2((at('snow_step') ?? 0) / fell) : inst > 0 ? r2((at('snow_rate') ?? 0) / inst) : 0,
+    mslp: at('mslp'), tcc: at('tcc'), vis: at('vis'), fog: at('fog'), radar: wet ? r2(Math.max(rate, 0.1)) : 0, snow: fell > 0 ? r2((at('snow_step') ?? 0) / fell) : inst > 0 ? r2((at('snow_rate') ?? 0) / inst) : 0,
   };
 }
+/* Fog now (27 Dec 2026). The analysis has it round about an airport that reports it, and also where MWUK has it and nobody looks: that was
+   there in 36 cases of 100 (tools/modeldata/mdata/now.py analyse_vis). So with the visibility under 1 km goes the chance of fog: 100 where an
+   airport within 20 km reports it, on ground no more than 120 m above the place's or 250 m below it (the same cloud, as the reports are
+   spread there), else what MWUK gives the hour, and the page says "Fog" or "Fog patches" by it. */
+export async function fogSeen(lat, lon) {
+  const t = liveCatalog()?.products?.now_vis?.times?.at(-1), list = t && frameAt(path.join(LIVE, 'now_vis', `${stampOf(t)}.bin`))?.head.fog;
+  if (!Array.isArray(list)) return true;                    // an analysis from before they were noted: as it was
+  const near = list.filter(([la, lo]) => haversineKm(lat, lon, la, lo) <= 20), z = near.length ? await groundAt(lat, lon).catch(() => null) : null;
+  return near.some(([, , up]) => z == null || up == null || (z - up <= 250 && up - z <= 120));
+}
+const fogNow = async (now, fc, lat, lon) => (now?.vis < 1 ? { ...now, fog: (await fogSeen(lat, lon)) ? 100 : hourNow(fc)?.fog ?? null } : now);
 /* ── the forecast held to what is observed now ─────────────────────────────────
    A model run starts the hours ahead with its own error at the start of them. At 18:00 on 22 Oct
    2026 the UKV had Dunstable cloudless an hour before its front's cloud arrived, while that cloud
@@ -1344,8 +1355,9 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     if (fc.error === 'outside') return res.json({ code: 'OUTSIDE_UK', resolvedName: name });
     if (fc.error) return res.status(503).json({ error: 'The Met Office UKV forecast is being prepared. Try again in a few minutes.' });
     const nc = tryNowcast(lat, lon);                                         // null: the newest scan and the hourly forecast
-    const now = nowAt(lat, lon, nc);
+    let now = nowAt(lat, lon, nc);
     try { fc.anchor = anchorToNow(fc, now); } catch { fc.anchor = null; }
+    try { now = await fogNow(now, fc, lat, lon); } catch { /* as measured */ }
     if (outlook) { try { outlook.anchor = anchorToNow(outlook, now); } catch { outlook.anchor = null; } }
     let nova = null;
     if (novaOpen) { try { nova = novaThunderAt(lat, lon); } catch { nova = null; } }           // likewise
@@ -1376,9 +1388,9 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
   /* here: what is observed now, and the forecast's hour where there is none, or where the radar's rain has no type */
   const nowHere = async (lat, lon) => {
     const n = nowAt(lat, lon), blind = n?.t2 == null;
-    if (!blind && (n.snow != null || !(n.radar >= 0.1))) return n;
-    const h = hourNow((await pointAt(lat, lon).catch(() => null))?.fc);
-    return !h ? n : blind ? { ...h, ...n, snow: n?.snow ?? h.snow } : { ...n, snow: h.snow };
+    if (!blind && !(n.vis < 1) && (n.snow != null || !(n.radar >= 0.1))) return n;
+    const fc = (await pointAt(lat, lon).catch(() => null))?.fc, h = hourNow(fc);
+    return fogNow(!h ? n : blind ? { ...h, ...n, snow: n?.snow ?? h.snow } : { ...n, snow: n.snow ?? h.snow }, fc, lat, lon);
   };
   app.get('/api/location/now', async (req, res) => {
     const pts = String(req.query.p || '').split('|').slice(0, 12).map((x) => x.split(',').map(Number))

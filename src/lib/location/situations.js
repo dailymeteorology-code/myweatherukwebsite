@@ -68,19 +68,30 @@ export function roadIce(model, nowMs = Date.now()) {
   return { cells, spells: sp, headline, cold: { t: cold.t, v: cold.ground } };
 }
 
-/* ── 31 fog: the forecast's visibility. 2: dense fog (under 200 m), 1: fog (under 1 km); `likely`: more than patches that may form ── */
-export function fogSpells(model, nowMs = Date.now()) {
-  const hs = within(model, nowMs - 30 * 60e3, nowMs + 36 * 36e5).filter((h) => h.vis != null);
+/* ── 31 fog: the forecast's visibility. 2: dense fog (under 200 m), 1: fog (under 1 km). A spell ends with two hours in a row without; `here`:
+   it is there now, `open`: it goes on past the hours asked for (`ahead`), `likely`: more than patches that may form ── */
+export function fogSpells(model, nowMs = Date.now(), ahead = 36) {
+  const hs = within(model, nowMs - 30 * 60e3, nowMs + ahead * 36e5).filter((h) => h.vis != null);
   if (!hs.length) return null;
-  const cells = hs.map((h) => ({ t: h.t, span: h.span || 1, level: h.vis < 0.2 ? 2 : h.vis < 1 ? 1 : 0, vis: h.vis, fog: h.fog }));
+  /* the hour we are in is now's own: what is measured, as at the top of the page */
+  const own = model.now?.t === hs[0].t && model.now.vis != null ? model.now : hs[0];
+  const cells = hs.map((h, i) => {
+    const { vis, fog } = i ? h : own;
+    return { t: h.t, span: h.span || 1, level: vis < 0.2 ? 2 : vis < 1 ? 1 : 0, vis, fog };
+  });
   /* how far you can see is given for the hour itself, not for the hour up to it as rain is: a spell lasts from its first foggy hour (or is
      there already, where that is the first hour of all) to the next hour without, as in the day's own chart and in the words */
   const after = (t) => cells.find((c) => c.t > t)?.t ?? t + 36e5;
-  const sp = spells(cells).map((s) => ({ ...s, from: s.hours[0] === cells[0] ? s.from : s.hours[0].t, to: after(s.hours.at(-1).t), likely: fogLikely(s.hours) }));
+  const sp = spells(cells, 1, 1).map((s) => {
+    const here = s.hours[0] === cells[0];
+    return { ...s, here, open: s.hours.at(-1) === cells.at(-1), from: here ? s.from : s.hours[0].t, to: after(s.hours.at(-1).t), likely: fogLikely(s.hours) };
+  });
   if (!sp.length) return null;
   const first = sp[0];
   const worst = first.hours.reduce((a, b) => (b.vis < a.vis ? b : a));
-  const span = `${first.broken ? 'on and off ' : ''}${fromTo(first.from, first.to, nowMs, first.hours.at(-1) === cells.at(-1))}`;
+  /* there already: until when, not from when, as nobody has said when it came */
+  const time = !first.here ? fromTo(first.from, first.to, nowMs, first.open) : first.open ? `for at least the next ${ahead} hours` : `until ${when(first.to, nowMs)}`;
+  const span = `${first.broken ? 'on and off ' : ''}${time}`;
   const headline = `${!first.likely ? 'Fog patches possible' : first.level >= 2 ? 'Dense fog' : 'Fog'} ${span}, visibility down to ${worst.vis < 1 ? `${Math.round(worst.vis * 1000 / 10) * 10} m` : `${worst.vis.toFixed(1)} km`}`;
   return { cells, spells: sp, headline };
 }

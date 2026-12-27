@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely } from '@/lib/ukvLocation';
+import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely, wxWords } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -394,7 +394,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   const tipHead = (t, h = null) => (
     <div className="lw-tip-head">
       <b>{hhmm(t)}</b>{t < obsEnd && <em className="lw-tip-obs">Observed</em>}
-      {h?.cond && <><WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={22} /><span>{condLabel(h.cond, h.isDay, h.windy)}</span></>}
+      {h?.cond && <><WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={22} /><span>{wxWords(h)}</span></>}
     </div>
   );
   /* above the graph, top left: the temperature and weather now (the user, 9 Dec 2026), or on another day its
@@ -402,9 +402,9 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   const today = nowMs >= x0 && nowMs < x1 && model.now?.t2 != null, lead = dayLead(model, day);
   const head = today ? (
     <div className="lw-read-now">
-      <WxIcon cond={model.now.cond} day={model.now.isDay} windy={model.now.windy} size={34} title={condLabel(model.now.cond, model.now.isDay, model.now.windy)} />
+      <WxIcon cond={model.now.cond} day={model.now.isDay} windy={model.now.windy} size={34} title={wxWords(model.now)} />
       <b>{deg(T(model.now.t2))}</b>
-      <span><em>Now</em>{condLabel(model.now.cond, model.now.isDay, model.now.windy)}</span>
+      <span><em>Now</em>{wxWords(model.now)}</span>
     </div>
   ) : (
     <div className="lw-read-now">

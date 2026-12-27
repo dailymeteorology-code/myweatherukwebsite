@@ -32,7 +32,7 @@ export function storyCards(model, U) {
   const range = dayRange(model, nowMs);
   cards.push({
     key: 'now', label: 'Now', t: null,
-    cond: n.cond, isDay: n.isDay, windy: n.windy,
+    cond: n.cond, fog: n.fog, isDay: n.isDay, windy: n.windy,
     temp: n.t2, feels: n.feels, hi: range?.hi ?? null, lo: range?.lo ?? null,
     wind: n.wind, gust: n.gust, wdir: n.wdir,
   });

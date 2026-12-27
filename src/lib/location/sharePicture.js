@@ -10,7 +10,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import WxIcon from '@/components/location/WxIcon';
-import { clockZone, condLabel, hhmm, isWet, onward } from '@/lib/ukvLocation';
+import { clockZone, hhmm, isWet, onward, wxWords } from '@/lib/ukvLocation';
 import { writtenForecast } from '@/lib/location/forecastText';
 import { dayRange } from '@/lib/location/travel';
 import { roundRect, loadImage } from '@/lib/canvasGraphic';
@@ -172,7 +172,7 @@ export async function drawForecastPicture(model, { U, warnings = [] }) {
   ctx.fillText(deg(n.t2), L - 10, 642);
   if (nowIcon) { ctx.save(); ctx.shadowBlur = 0; ctx.drawImage(nowIcon, 768, 398, 236, 236); ctx.restore(); }
   font(ctx, 500, 46);
-  ctx.fillText(condLabel(n.cond, n.isDay, n.windy), L, 706);
+  ctx.fillText(wxWords(n), L, 706);
   const range = dayRange(model, nowMs);
   font(ctx, 400, 33); ctx.fillStyle = 'rgba(255,255,255,0.82)';
   ctx.fillText(`Feels like ${deg(n.feels)}${range ? `   ·   H:${deg(range.hi)}  L:${deg(range.lo)}` : ''}`, L, 752);

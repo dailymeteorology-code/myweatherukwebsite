@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.36.001 | 2026-12-27 | Patch | — | The nightly calibration's headline says why the chances move | The Christmas list (Dec) |
+| 1.36.002 | 2026-12-27 | Patch | — | Fog is told alike on every line of a place's page | The Christmas list (Dec) |
+| 1.36.001 | 2026-12-27 | Patch | 1ffd171 | The nightly calibration's headline says why the chances move | The Christmas list (Dec) |
 | 1.36.000 | 2026-12-27 | Update | bf793bd | Fog and mist that match what is seen, and a map of the chance of fog | The Christmas list (Dec) |
 | 1.35.002 | 2026-12-27 | Patch | c6d9267 | A log that cannot be written never stops the site | The Christmas list (Dec) |
 | 1.35.001 | 2026-12-27 | Patch | 27f869e | False rain taken out of the radar | The Christmas list (Dec) |

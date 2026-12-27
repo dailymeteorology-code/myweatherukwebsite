@@ -141,18 +141,19 @@ function partWords(model, part, from, to, U, day = null) {
   const storm = thunderOver((model.nova?.hours || []).filter((x) => x.t > from && x.t <= to && x.t >= Date.now() - 36e5), model.nova?.day);
   const sc = snowChance(Math.max(0, ...hs.map((h) => h.snowCond ?? 0)));
   const icy = hs.find((h, i) => (h.ground ?? 9) <= 0 && hs.slice(Math.max(0, i - 3), i + 1).some((x) => (x.precip ?? 0) >= 0.2 || (x.rh ?? 0) >= 97));
-  const misty = (h) => h.vis != null && h.vis < 1;
-  const fog = hs.find(misty);
+  /* the spell of fog the part begins in, or the first that forms in it (situations.js): as sure as the whole of it, so that the part says the
+     same of it as the chip, its pop-up and the line at the top */
+  const fog = hs.length ? fogSpells(model, nowMs, 60)?.spells.find((s) => (startsNow && s.here) || s.hours.some((h) => h.t > from && h.t <= to + 1)) : null;
   const uv = isDay && hs.length ? Math.max(...hs.map((h) => h.uvi ?? 0)) : 0;
   if (worthSaying(storm)) out.push(`${riskOfThunder(thunderRisk(storm))}, mainly around ${clock(storm.t)}.`);
   else if (sc && sc.level >= 3 && !(wet && wet.spell.some((h) => h.kind === 'snow'))) out.push(`A ${sc.word.toLowerCase()} chance of snow.`);
   else if (icy) out.push(`Icy patches on untreated surfaces from about ${clock(icy.t)}.`);
-  else if (fog && startsNow && fog === hs[0]) {                    // it is there already: until when (two hours in a row without it)
-    const k = hs.findIndex((h, i) => !misty(h) && (i === hs.length - 1 || !misty(hs[i + 1])));
-    const what = hs.slice(0, k < 0 ? hs.length : k).some((h) => h.vis != null && h.vis < 0.2) ? 'Dense fog' : 'Fog';
-    out.push(k >= 0 ? `${what} at first, clearing by ${clock(hs[k].t)}.` : `${what} for the rest of the ${isDay ? 'day' : 'night'}.`);
-  } else if (fog && !fogLikely(hs.filter(misty))) out.push(isDay && fog.t <= from + 4 * 36e5 ? 'Fog patches possible at first.' : `Fog patches possible from about ${clock(fog.t)}.`);
-  else if (fog) out.push(`${fog.vis < 0.2 ? 'Dense fog' : 'Fog patches'} ${isDay && fog.t <= from + 4 * 36e5 ? 'slow to clear' : `forming by ${clock(fog.t)}`}.`);
+  else if (fog && fog.from <= Math.max(from, nowMs)) {               // it is there as the part begins: until when
+    const dense = fog.hours.some((h) => h.vis < 0.2 && h.t <= to + 1 && (startsNow || h.t > from)), half = daily ? 'day' : 'night';
+    const what = !fog.likely ? 'Fog patches possible' : dense ? 'Dense fog' : 'Fog';
+    if (fog.open || fog.to > to) out.push(startsNow ? `${what} for the rest of the ${half}.` : `${what} all ${half}.`);
+    else out.push(fog.likely ? `${what} at first, clearing by ${clock(fog.to)}.` : `Fog patches possible until about ${clock(fog.to)}.`);
+  } else if (fog) out.push(!fog.likely ? `Fog patches possible from about ${clock(fog.from)}.` : `${fog.hours[0].vis < 0.2 ? 'Dense fog' : 'Fog patches'} forming by ${clock(fog.from)}.`);
   else if (uv >= 6) out.push(`UV ${uvWord(uv).toLowerCase()} around the middle of the day.`);
   return out.join(' ');
 }
@@ -187,7 +188,7 @@ export function writtenForecast(model, U) {
 
 /** The chip of a spell of fog (situations.js fogSpells): there, coming, or no more than possible. */
 export function fogChip(s, nowMs = Date.now()) {
-  const now = s.from <= nowMs + 10 * 60e3, at = clock(s.from);
+  const now = s.here || s.from <= nowMs + 10 * 60e3, at = clock(s.from);
   return { key: 'fog', kind: 'fog', card: 'roads', rank: 5, label: !s.likely ? 'Fog patches' : s.level >= 2 ? 'Dense fog' : 'Fog',
     sub: s.likely ? (now ? 'now' : `from ${at}`) : now ? 'possible now' : `possible from ${at}` };
 }

@@ -79,6 +79,13 @@ def test_mwuks_visibility_at_a_time(monkeypatch, tmp_path):
     assert abs(at(12)[5, 5] - 0.2) < 0.02
 
 
+def test_the_airports_in_fog_are_noted():
+    a = lambda km, wx='', **k: {'lat': 51.8747, 'lon': -0.3683, 'elev': 160, 'vis': km, 'wx': wx, **k}                # noqa: E731
+    near = {'EGGW': a(0.0), 'EGSS': a(1.2, 'BR'), 'EGLL': a(10.), 'EGNM': a(None, 'FG', lat=53.8659, lon=-1.6606, elev=None), 'EGHI': a(None)}
+    assert W.in_fog(near) == [[51.875, -0.368, 160], [53.866, -1.661, None]]
+    assert W.in_fog({}) == []
+
+
 def test_the_live_visibility_is_mwuks_held_to_the_reports(monkeypatch):
     monkeypatch.setattr(W, '_orog', lambda: None)
     t2, td2 = np.full((NY, NX), 4., np.float32), np.full((NY, NX), 3.6, np.float32)

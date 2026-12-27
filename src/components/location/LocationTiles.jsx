@@ -144,9 +144,14 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);
   const cur = model.hours[model.nowIdx] || {};
-  /* fog that is there already: when it goes (two hours in a row without it) */
+  /* how far you can see now, as at the top of the page; fog that is there already: when it goes (two hours in a row without it), and whether
+     it is more than possible */
+  const see = now.vis != null ? now : cur;
   const foggy = (h) => h?.cond === 'fog' || (h?.vis ?? 9) < 1;
-  const fogEnds = foggy(cur) ? n12.find((h, i) => !foggy(h) && !foggy(n12[i + 1])) : null;
+  const goes = foggy(see) ? n12.findIndex((h, i) => !foggy(h) && !foggy(n12[i + 1])) : -1;
+  const fogSure = fogLikely([see, ...n12.slice(0, goes < 0 ? n12.length : goes).filter(foggy)]);
+  const fogNow = !foggy(see) ? null : goes >= 0 ? (fogSure ? `Fog now, clearing by about ${hhmm(n12[goes].t)}.` : `Fog patches possible until about ${hhmm(n12[goes].t)}.`)
+    : fogSure ? 'Fog now, and for at least the next 12 hours.' : 'Fog patches possible for at least the next 12 hours.';
   const obs = model.observed;
 
   return (
@@ -194,9 +199,9 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       </Tile>
 
       <Tile icon={Eye} label="Visibility" layer="fog" onOpen={onOpen}>
-        <div className="lw-big">{cur.vis == null ? '—' : r1(cur.vis)}<small>km</small></div>
-        <div className="lw-word">{visWord(cur.vis)}</div>
-        <div className="lw-foot">{foggy(cur) ? (fogEnds ? `Fog now, clearing by about ${hhmm(fogEnds.t)}.` : 'Fog now, and for at least the next 12 hours.') : fogSoon ? (fogLikely(n12.filter((h) => h.cond === 'fog')) ? `Fog likely by ${hhmm(fogSoon.t)}.` : `Fog patches possible from about ${hhmm(fogSoon.t)}.`) : cur.vis != null && cur.vis >= 20 ? 'A clear view all round.' : 'Haze or low cloud is cutting the view.'}</div>
+        <div className="lw-big">{see.vis == null ? '—' : r1(see.vis)}<small>km</small></div>
+        <div className="lw-word">{visWord(see.vis)}</div>
+        <div className="lw-foot">{fogNow ?? (fogSoon ? (fogLikely(n12.filter((h) => h.cond === 'fog')) ? `Fog likely by ${hhmm(fogSoon.t)}.` : `Fog patches possible from about ${hhmm(fogSoon.t)}.`) : see.vis != null && see.vis >= 20 ? 'A clear view all round.' : 'Haze or low cloud is cutting the view.')}</div>
       </Tile>
 
       <Tile icon={Gauge} label="Pressure" layer="pressure" onOpen={onOpen}>

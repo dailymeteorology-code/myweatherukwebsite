@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classify, shape, skyNow, windyOf } from '../src/lib/ukvLocation.js';
+import zlib from 'node:zlib';
+import { classify, shape, skyNow, windyOf, wxWords } from '../src/lib/ukvLocation.js';
 
 process.env.MODELDATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mwuk-now-'));
-const { hourNow } = await import('./locationWeather.js');
+const { fogSeen, hourNow } = await import('./locationWeather.js');
 
 const H = 36e5, from = Date.UTC(2026, 11, 26, 6), now = Date.UTC(2026, 11, 26, 15, 50);           // nearest hour: 16:00, the eleventh
 function forecast(v, chance) {
@@ -42,6 +43,27 @@ test('with nothing observed a town has the forecast\'s hour, and the same sky as
   assert.equal(seen.snow, 'snow');                                    // it had been "Freezing rain" on the tiles
   assert.equal(seen.fog, 'fog');
   assert.ok(!/rain|drizzle|shower/i.test(seen['a trace that hardly any forecast has']));
+});
+
+test('a town in fog that no more than some of the forecasts have reads "Fog patches", as on its own page', () => {
+  const said = (chance) => { const fc = forecast({ vis: 0.4, fog: chance, wind10: 2, gust10: 4 }, 5), wx = skyNow(hourNow(fc, now)); return [wxWords({ cond: classify(wx), fog: wx.fog }, true), wxWords(page(fc))]; };
+  assert.deepEqual(said(25), ['Fog patches', 'Fog patches']);
+  assert.deepEqual(said(55), ['Fog', 'Fog']);
+  assert.equal(wxWords({ cond: 'fog', fog: 20, isDay: true, windy: true }), 'Fog patches and windy');
+});
+
+test('fog is seen where an airport near by reports it, at a height like the place\'s or in the same cloud below it', async () => {
+  const live = path.join(process.env.MODELDATA_DIR, 'live'), at = '2026-12-27T16:45:00+00:00';
+  fs.mkdirSync(path.join(live, 'now_vis'), { recursive: true });
+  fs.writeFileSync(path.join(live, 'catalog.json'), JSON.stringify({ products: { now_vis: { times: [at] } } }));
+  /* Exeter's airport (30 m) and Leeds Bradford (208 m) in fog */
+  const head = Buffer.from(JSON.stringify({ nx: 1, ny: 1, lo: 0, hi: 60, scale: 'sqrt', fog: [[50.734, -3.414, 30], [53.866, -1.661, 208]] })), n = Buffer.alloc(4);
+  n.writeUInt32LE(head.length);
+  fs.writeFileSync(path.join(live, 'now_vis', '20261227T1645.bin'), zlib.gzipSync(Buffer.concat([n, head, Buffer.from([9])])));
+  assert.equal(await fogSeen(50.72, -3.53), true);                    // Exeter
+  assert.equal(await fogSeen(50.545, -3.993), false);                 // Princetown, 46 km from it
+  assert.equal(await fogSeen(53.80, -1.55), false);                   // Leeds, 170 m below its airport: that may be cloud on the hill
+  assert.equal(await fogSeen(53.87, -1.80), true);                    // Ilkley Moor, above it
 });
 
 test('past the forecast\'s last hour there is nothing to say', () => {

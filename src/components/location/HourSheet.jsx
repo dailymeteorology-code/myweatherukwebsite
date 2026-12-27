@@ -10,8 +10,8 @@ import {
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
 import {
-  atClock, condLabel, hhmm, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
-  sourceName, fromThisHour, onward,
+  atClock, hhmm, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
+  sourceName, fromThisHour, onward, wxWords,
 } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
@@ -124,10 +124,10 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
         onPointerDown={drag.down} onPointerMove={drag.move} onPointerUp={drag.up} onPointerCancel={drag.cancel}>
         <div className="lw-sh-grab" aria-hidden="true"><i /></div>
         <div className="lw-sh-head">
-          <WxIcon cond={x.cond} day={x.isDay} windy={x.windy} size={44} title={condLabel(x.cond, x.isDay, x.windy)} />
+          <WxIcon cond={x.cond} day={x.isDay} windy={x.windy} size={44} title={wxWords(x)} />
           <div className="lw-sh-when">
             <b>{when}</b>
-            <span>{condLabel(x.cond, x.isDay, x.windy)}</span>
+            <span>{wxWords(x)}</span>
           </div>
           <div className="lw-sh-temp">{deg(x.t2)}<small>Feels {deg(x.feels)}</small></div>
           <button type="button" className="lw-icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
