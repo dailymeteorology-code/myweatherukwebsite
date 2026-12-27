@@ -24,7 +24,7 @@ import { aChance } from '@/lib/frostKey';
 import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, NOTHING } from '@/components/modeldata/longrange/MapViews';
 import { MONTHS, ymName, ymShort, sampler, drawMap, drawKey, loadOutlines, PAL, VIEWS, issuedText, sign, fmtDay, dayMs } from '@/components/modeldata/longrange/lrCommon';
 import { NO_GAIN, LEAN, anyGrey, threeChances } from '@/components/modeldata/longrange/weekly';
-import { areaOf, shownNothing, monthSays, monthRecord, skillLevel, knownDays, leansOneWay, seasonSignals, longTest } from '@/components/modeldata/longrange/monthly';
+import { areaOf, shownNothing, monthSays, monthRecord, skillLevel, knownDays, leansOneWay, sideOf, seasonSignals, longTest } from '@/components/modeldata/longrange/monthly';
 
 /* the three weathers, each with its own colours (as the outlook the user showed: blue / red, brown / teal,
    olive / purple), light and strong */
@@ -102,10 +102,19 @@ const signed = (a) => `${Math.round(a) > 0 ? '+' : Math.round(a) < 0 ? '−' : '
 const fmtAnom = (k, a, unit, days) => (a == null ? '' : k === 'p' ? `${signed(days ? Math.round(a / 5) * 5 : a)} rain` : k === 't' ? `${sign(a)} °C` : unit === '%' ? `${signed(a)} wind` : `${sign(a)} m/s`);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
+/* it leans that way, but weather that is unusual for the time of year is no likelier than it always is (whole sentences: they are translated) */
+const A_LITTLE = {
+  t: { hi: 'Temperature: a little milder than usual, but within the normal range.', lo: 'Temperature: a little colder than usual, but within the normal range.' },
+  p: { hi: 'Rain: a little wetter than usual, but within the normal range.', lo: 'Rain: a little drier than usual, but within the normal range.' },
+  w: { hi: 'Wind: a little windier than usual, but within the normal range.', lo: 'Wind: a little calmer than usual, but within the normal range.' },
+};
 /* the main message and what it means, in plain words */
 function message(ch, whenWord, periodNoun, winter) {
   const ks = Object.keys(VARS).filter((k) => ch[k] && !ch[k].nothing);
-  const L = ks.map((k) => ({ k, c: ch[k], ...lean(ch[k]), top: Math.max(ch[k].rawLo, ch[k].rawHi) / 20 }));
+  const L = ks.map((k) => {
+    const c = ch[k], by = lean(c), side = sideOf(k, c, by.side);
+    return { k, c, strength: by.strength, side, slight: by.side === 'mid' && side !== 'mid', top: Math.max(c.rawLo, c.rawHi) / 20 };
+  });
   const tilted = L.filter((l) => l.side === 'hi' || l.side === 'lo').sort((a, b) => (a.k === 't' ? -0.15 : 0) + b.top - a.top - (b.k === 't' ? -0.15 : 0));
   let title, sub;
   if (!tilted.length) {
@@ -129,6 +138,7 @@ function message(ch, whenWord, periodNoun, winter) {
   if (others.length) sub += ` ${others.join('. ')}.`;
   const means = L.map((l) => {
     const V = VARS[l.k], c = l.c;
+    if (l.slight) return A_LITTLE[l.k][l.side];
     if (l.k === 't') {
       if (l.side === 'hi') return `More mild days than cold ones overall. ${winter ? 'Frost and snow can still happen, ' : 'Cooler spells can still happen, '}but a cold ${periodNoun} overall is ${c.lo < 15 ? 'less likely than usual' : 'about as likely as usual'} (${c.lo}%).`;
       if (l.side === 'lo') return `A better chance than usual of a cold ${periodNoun}: ${winter ? 'more frost and ice, and snow at times' : 'more cool, fresh days'}. Mild spells can still happen.`;
@@ -528,10 +538,10 @@ function MonthStrip({ sea, place, t }) {
             const c = r[k], V = VARS[k];
             if (!c) return null;
             if (c.nothing) return <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 12, fontWeight: 600, color: t.ink2, padding: '2px 0' }} title={NOTHING_HERE}><span>{V.short}</span><span>–</span></div>;
-            const l = lean(c);
-            const w = l.side === 'hi' ? V.hi : l.side === 'lo' ? V.lo : 'Near avg';
-            const col = l.side === 'hi' ? V.hiC[1] : l.side === 'lo' ? V.loC[1] : t.ink2;
-            const p = l.side === 'hi' ? c.hi : l.side === 'lo' ? c.lo : c.mid;
+            const side = sideOf(k, c, lean(c).side, true);
+            const w = side === 'hi' ? V.hi : side === 'lo' ? V.lo : 'Near avg';
+            const col = side === 'hi' ? V.hiC[1] : side === 'lo' ? V.loC[1] : t.ink2;
+            const p = side === 'hi' ? c.hi : side === 'lo' ? c.lo : c.mid;
             return (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 12, fontWeight: 750, color: t.light ? col : t.ink, padding: '2px 0' }}>
                 <span style={{ color: t.ink2, fontWeight: 600 }}>{V.short}</span><span>{w} {p}%</span>

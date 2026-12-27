@@ -1,7 +1,7 @@
 /* What the 1-month and the 3-month outlook say (src/components/modeldata/longrange/monthly.js), worked out from what the server sends. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaOf, shownNothing, leansOneWay, monthSays, monthRecord, seasonSignals, longTest, skillLevel, knownDays, rangeLabel, seasonLabel, skillRows, changeRows } from '../src/components/modeldata/longrange/monthly.js';
+import { areaOf, shownNothing, leansOneWay, sideOf, monthSays, monthRecord, seasonSignals, longTest, skillLevel, knownDays, rangeLabel, seasonLabel, skillRows, changeRows } from '../src/components/modeldata/longrange/monthly.js';
 import { threeChances, anyGrey, NO_GAIN } from '../src/components/modeldata/longrange/weekly.js';
 
 const rec = (uk, eu = uk) => ({ n: 183, uk, eu });
@@ -42,6 +42,19 @@ test('the amount is given only where the sentence says which way', () => {
     assert.equal(leansOneWay(k, c), monthSays(k, c).includes(' than normal, by about '), `${k} ${JSON.stringify(c)}`);
   }
   assert.equal(leansOneWay('t', null), false);
+});
+
+test('nothing further down the page leans where the answer at the top does not', () => {
+  const none = { days: true, up: 55, anom: 4, mid: 60 }, wet = { days: true, up: 64, anom: 14, mid: 65 }, dry = { days: true, up: 30, anom: -14, mid: 65 };
+  assert.equal(sideOf('p', none, 'hi'), 'mid');                 // "no clear signal", though a wet season has a chance of 25%
+  assert.equal(sideOf('p', none, 'both'), 'both');
+  assert.deepEqual(['hi', 'mid', 'both'].map((x) => sideOf('p', wet, x)), ['hi', 'hi', 'hi']);
+  assert.equal(sideOf('p', dry, 'mid'), 'lo');
+  // a tile gives the chance of that side as well ("Wet 25%"): it has to be above the normal one
+  assert.deepEqual(['hi', 'mid', 'both', 'lo'].map((x) => sideOf('p', wet, x, true)), ['hi', 'mid', 'hi', 'mid']);
+  assert.equal(sideOf('p', none, 'hi', true), 'mid');
+  // a period not made from its days has no such answer: as its chances lean
+  assert.deepEqual([sideOf('p', { up: 55, anom: 4, mid: 60 }, 'hi'), sideOf('p', null, 'mid')], ['hi', 'mid']);
 });
 
 test('the record names a gain only where there is one', () => {

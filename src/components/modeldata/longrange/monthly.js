@@ -30,6 +30,16 @@ export function shownNothing(c, area) {
 /* does it lean one way? A number is given only where it does: beside "no clear signal" it would read as one */
 export const leansOneWay = (k, c) => !!c && !c.nothing && !!sureness(Math.max(c.up, 100 - c.up)) && Math.abs(c.anom ?? 0) >= least[k];
 
+/* which side the words further down the page lean to, and with `twice` the small tiles too: never one that the answer at the top does
+   not give. chance: the side that the chances of the two outer fifths lean to ('hi', 'lo', 'both', 'mid'), which is all that a period
+   not made from its days has. For a tile ("Wet 25%") that chance has to be above the normal one as well */
+export function sideOf(k, c, chance, twice) {
+  if (!c?.days) return chance;
+  const says = !leansOneWay(k, c) ? null : c.up >= 50 ? 'hi' : 'lo';
+  if (twice) return says && (chance === says || chance === 'both') ? says : 'mid';
+  return says || (chance === 'both' ? 'both' : 'mid');
+}
+
 /* one sentence: what the period looks like, and how sure that is */
 export function monthSays(k, c) {
   const N = NAMES[k];

@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T18:39:30.770Z",
+ "made": "2026-12-27T18:53:05.753Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -4154,6 +4154,8 @@
   "Rain, sleet or snow",
   "Rain, sleet or snow?",
   "Rain, sleet, snow and ice, each by how heavy it is",
+  "Rain: a little drier than usual, but within the normal range.",
+  "Rain: a little wetter than usual, but within the normal range.",
   "Rainbow",
   "Raindays1mm",
   "Rainfall",
@@ -5092,6 +5094,8 @@
   "Temperature week by week",
   "Temperature, week by week",
   "Temperature, wind and weather right now",
+  "Temperature: a little colder than usual, but within the normal range.",
+  "Temperature: a little milder than usual, but within the normal range.",
   "Ten days",
   "Ten days of weather for any town in the world. In the UK and Ireland it comes from MWUK, our own model, and the rain radar.",
   "Ten days, anywhere in the world",
@@ -6547,6 +6551,8 @@
   "Wind speed & direction",
   "Wind speed and gusts",
   "Wind that blows against hills has to rise, so they catch more snow. Behind them the air sinks and dries.",
+  "Wind: a little calmer than usual, but within the normal range.",
+  "Wind: a little windier than usual, but within the normal range.",
   "Wind?",
   "Windier than usual is favoured: a better chance of gales and storms.",
   "Windows",
