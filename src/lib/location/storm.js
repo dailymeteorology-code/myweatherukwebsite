@@ -42,10 +42,10 @@ export function stormType(cape, shearKmh) {
   return { type: 'Short-lived storms', words: 'weak wind shear: single storms that grow and die away within an hour' };
 }
 const HAIL = ['Small hail, under 1 cm', 'Hail 1 to 2 cm', 'Large hail, 2 to 4 cm, possible', 'Very large hail, over 4 cm, possible'];
-/** `frz`: the freezing level in metres; where the forecast has none (abroad) the temperature `t2` stands in, at 6.5 °C a kilometre. */
+/** `frz`: the freezing level in metres; where the forecast has none (abroad) the temperature `t2` stands in, at 6 °C a kilometre. */
 export function hailSize(cape, shearKmh, frz, t2 = null) {
   if (cape == null || cape < 150) return null;
-  const kt = (shearKmh ?? 0) / 1.852, level = frz ?? (t2 == null ? 0 : t2 / 0.0065);
+  const kt = (shearKmh ?? 0) / 1.852, level = frz ?? (t2 == null ? 0 : t2 / 0.006);
   const energy = (cape < 400 ? 0 : cape < 1000 ? 1 : cape < 2000 ? 2 : 3) + (kt >= 40 && cape >= 800 ? 1 : 0);
   const aloft = Math.min(energy, kt >= 40 ? 3 : kt >= 20 ? 2 : 1);
   return HAIL[aloft - (level > 4500 ? 2 : level > 3500 ? 1 : 0)] ?? null;

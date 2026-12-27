@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hailSize } from '../src/lib/location/storm.js';
-import { compareDays, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
+import { chanceOf, compareDays, howDry, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
 import { eventsAhead, fogSpells } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
@@ -15,7 +15,7 @@ const series = (from, hours, f) => Array.from({ length: hours + 1 }, (_, i) => f
 function forecast(from, hours, t2, rain = () => 0) {
   const times = series(from, hours, (t) => t), of = (f) => times.map(f);
   return {
-    times, src: times.map(() => 0), span: times.map((_, i) => (i ? 1 : 0)), p_rain: of((t) => (rain(t) > 0 ? 80 : 5)), p_thunder: of(() => 0),
+    times, src: times.map(() => 0), span: times.map((_, i) => (i ? 1 : 0)), p_rain: of((t) => (rain(t) > 0 ? 80 : 1)), p_thunder: of(() => 0),
     runs: [{ model: 'ukv', run: new Date(from).toISOString() }], cell: {},
     v: { t2: of(t2), td2: of((t) => t2(t) - 3), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1015),
       precip_rate: of(rain), precip_step: of(rain), snow_rate: of(() => 0), snow_step: of(() => 0), tcc: of(() => 90), vis: of(() => 20) },
@@ -134,7 +134,7 @@ test('an hour\'s rain is shown under the hour it falls in', (t) => {
   const at = (k) => onward(m.full.find((h) => h.t === h12 + k * H));
   assert.equal(at(1).precip, 0); assert.equal(at(2).precip, 0.8); assert.equal(at(3).precip, 2.4); assert.equal(at(4).precip, 0);
   assert.deepEqual([at(1), at(2), at(3), at(4)].map((h) => h.cond), ['cloudy', 'lightRain', 'rain', 'cloudy']);
-  assert.equal(at(2).pRain, 80); assert.equal(at(4).pRain, 5);
+  assert.equal(at(2).pRain, 80); assert.equal(at(4).pRain, 1);
   assert.equal(nextHoursText(m), 'Light rain from about 14:00, heaviest around 15:00, clearing by 16:00.');
 });
 
@@ -180,7 +180,7 @@ test('storms are spoken of where they are forecast, not for the fuel alone', () 
 });
 
 test('hail: none large without wind shear, and none to speak of where it melts on the way down', () => {
-  assert.equal(hailSize(3251, 16, null, 31), null, 'Singapore');
+  assert.equal(hailSize(3251, 16, null, 28), null, 'Singapore');
   assert.equal(hailSize(2500, 20, 3000), 'Hail 1 to 2 cm', 'much energy, no shear');
   assert.equal(hailSize(1200, 60, 3000), 'Large hail, 2 to 4 cm, possible');
   assert.equal(hailSize(2200, 90, 3000), 'Very large hail, over 4 cm, possible', 'supercells');
@@ -188,6 +188,54 @@ test('hail: none large without wind shear, and none to speak of where it melts o
   assert.equal(hailSize(300, 30, 1500), 'Small hail, under 1 cm', 'a cold April shower');
   assert.equal(hailSize(300, 30, 3800), null, 'a warm one');
   assert.equal(hailSize(100, 30, 1500), null);
+});
+
+test('abroad, thunder that comes after a start with showers is said, once', () => {
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` };
+  const from = utc('2026-07-20T00:00'), T = utc('2026-07-21T00:00');
+  const words = (thunderFrom) => {
+    const fc = forecast(from, 72, () => 28, (t) => (t > T + 9 * H && t <= T + 15 * H ? 1.5 : 0));
+    fc.v.tcc = fc.v.tcc.map(() => 60);
+    fc.v.cape_mu = fc.times.map((t) => (t > T + thunderFrom * H && t <= T + 15 * H ? 2000 : 0));
+    const m = shape(answer({ world: true, forecast: fc, outlook: { ...fc, runs: [{ model: 'mo_global' }] } }), from + 6 * H), real = Date.now;
+    Date.now = () => from + 6 * H;
+    try { return writtenForecast(m, U).find((p) => p.key === 'tomorrow').text; } finally { Date.now = real; }
+  };
+  const late = words(12), early = words(8);
+  assert.match(late, /howers|ain/); assert.match(late, /Thunderstorms possible around \d\d:\d\d\./, late);
+  assert.equal((early.match(/hunder/g) || []).length, 1, early);
+});
+
+test('the words go with the chance of rain beside them, and with the cold', () => {
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` };
+  const from = utc('2026-01-20T00:00');
+  const page = (p, t2, get) => {
+    const fc = forecast(from, 72, t2);
+    fc.p_rain = fc.times.map(() => p);
+    const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), from + 6 * H), real = Date.now;
+    Date.now = () => from + 6 * H;
+    try { return get(m); } finally { Date.now = real; }
+  };
+  const said = (p, t2 = () => 8) => page(p, t2, (m) => [nextHoursText(m, U), writtenForecast(m, U).find((x) => x.key === 'tomorrow').text, Math.round(m.outlook.days[1].dayPart.pRain)]);
+  for (const [p, first, words] of [[1, /^Dry for the next 12 hours, staying cloudy\./, /^Cloudy and dry\./], [6, /^Mostly dry for the next 12 hours, staying cloudy\./, /^Cloudy and mostly dry\./],
+    [11, /^Mostly dry for the next 12 hours, rain possible\./, /^Cloudy, rain possible\./]]) {
+    const [a, b, chance] = said(p);
+    assert.match(a, first, `${chance} %`); assert.match(b, words, `${chance} %`);
+    assert.equal(/and dry/.test(b), chance < 25); assert.equal(/possible/.test(b), chance >= 45);
+  }
+  assert.match(said(11, () => -2)[1], /^Cloudy, snow possible\. Highs of -2°C[^.]*\. Staying below freezing\./);
+  const siberia = said(1, () => -40);
+  assert.match(siberia[1], /^Cloudy and dry\. Highs of -40°C/); assert.doesNotMatch(siberia[1], /frosty start|Staying/);
+  assert.match(said(1, (t) => ((t / H) % 24 < 8 ? -3 : 5))[1], /^A frosty start, then cloudy and dry\./, 'one that thaws');
+  assert.equal(chanceOf(-20), 'chance of snow'); assert.equal(chanceOf(0), 'chance of rain'); assert.equal(howDry(null), 'dry');
+});
+
+test('heavy snow cuts the view, and is not told as fog', () => {
+  const t0 = utc('2026-12-28T06:00'), hour = (h, x) => ({ t: t0 + h * H, span: 1, vis: 12, fog: 3, kind: 'rain', precip: 0, ...x });
+  const night = (x) => ({ now: null, full: Array.from({ length: 24 }, (_, h) => hour(h, h >= 3 && h <= 9 ? { vis: 0.04, fog: 98, ...x } : {})) });
+  assert.equal(fogSpells(night({ kind: 'snow', precip: 3 }), t0), null);
+  assert.equal(fogSpells(night({ kind: 'snow', precip: 0.1 }), t0).spells[0].level, 2, 'a flake or two in fog');
+  assert.equal(fogSpells(night({}), t0).spells[0].level, 2);
 });
 
 test('places side by side: "Today" only where it is the same day at each of them', () => {
@@ -315,9 +363,9 @@ test('a bank holiday moved from a weekend does not take the name of the day itse
 test('the rain of the hour just gone is not told as still to come today', () => {
   const day0 = utc('2026-12-26T00:00'), rain = (t) => (t === utc('2026-12-26T14:00') ? 0.8 : 0), fc = forecast(day0, 60, () => 8, rain);
   const at = (now) => shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), utc(now)).outlook.days[0].dayPart;
-  assert.deepEqual([at('2026-12-26T13:20').cond, at('2026-12-26T13:20').pRain], ['lightRain', 82]);     // it is falling: the hour to 14:00 (80 %, and 5 in each after it)
+  assert.deepEqual([at('2026-12-26T13:20').cond, at('2026-12-26T13:20').pRain], ['lightRain', 80]);     // it is falling: the hour to 14:00 (80 %, and 1 in each after it)
   const gone = at('2026-12-26T14:58');
-  assert.deepEqual([gone.cond, gone.pRain, gone.rain], ['cloudy', 13, 0]);                                 // (5 % in each of the four hours left)
+  assert.deepEqual([gone.cond, gone.pRain, gone.rain], ['cloudy', 3, 0]);                                  // (1 % in each of the four hours left)
 });
 
 test('a half-day wet by its chance alone: its likeliest hours show it, and one with rain in it stays as it is', () => {

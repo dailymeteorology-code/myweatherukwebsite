@@ -140,6 +140,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const lying = model.hours[model.nowIdx]?.snowLying ?? 0;
   const coldest = next(18).reduce((a, h) => (h.t2 != null && (a == null || h.t2 < a.t2) ? h : a), null);
   const snow24 = n24.reduce((s, h) => s + (h.span > 0 ? h.snow ?? 0 : 0), 0);                // 1 mm of water is about 1 cm of new snow
+  const asSnow = rain24 >= 0.05 && snow24 >= 0.8 * rain24;
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);
   const cur = model.hours[model.nowIdx] || {};
@@ -183,9 +184,9 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
         <div className="lw-foot">{sunDay.rise ? `${sunDay === st ? 'Today' : 'Tomorrow'}: sunrise ${hhmm(sunDay.rise)}, sunset ${hhmm(sunDay.set)}` : ''}<br />{fmtLen(sunDay.length)} of daylight</div>
       </Tile>
 
-      <Tile icon={Droplets} label="Rain" layer="rain" onOpen={onOpen}>
+      <Tile icon={Droplets} label={asSnow ? 'Snowfall' : 'Rain'} layer="rain" onOpen={onOpen}>
         <div className="lw-big">{U.precipUnit === 'in' ? U.precip(rain24).toFixed(2) : r1(rain24)}<small>{U.precipUnit}</small></div>
-        <div className="lw-mini">in the next 24 hours</div>
+        <div className="lw-mini">{asSnow ? 'in the next 24 hours, as water' : 'in the next 24 hours'}</div>
         <div className="lw-foot">
           {obs?.precip_total != null && <>Today so far {U.fmtRain(obs.precip_total)} (radar). </>}
           {wetDay ? `${wetDay.label}: ${U.fmtRain(wetDay.rain)} expected.` : 'No wetter day in the forecast.'}

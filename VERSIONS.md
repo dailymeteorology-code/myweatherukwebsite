@@ -21,10 +21,11 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.38.004 | 2026-12-27 | Patch | — | Storm watch speaks only where storms are forecast, and of hail that can be | The Christmas list (Dec) |
-| 1.38.003 | 2026-12-27 | Patch | — | The commute leaves out a half-way point on the open sea | The Christmas list (Dec) |
-| 1.38.002 | 2026-12-27 | Patch | — | The flood card no longer touches the card under it | The Christmas list (Dec) |
-| 1.38.001 | 2026-12-27 | Patch | — | Comparing places fits a phone, and rain that comes again is said to | The Christmas list (Dec) |
+| 1.38.005 | 2026-12-27 | Patch | — | The forecast's words go with the chance beside them, and with every climate | The Christmas list (Dec) |
+| 1.38.004 | 2026-12-27 | Patch | 1ac8ad7 | Storm watch speaks only where storms are forecast, and of hail that can be | The Christmas list (Dec) |
+| 1.38.003 | 2026-12-27 | Patch | 2953020 | The commute leaves out a half-way point on the open sea | The Christmas list (Dec) |
+| 1.38.002 | 2026-12-27 | Patch | b67c2f5 | The flood card no longer touches the card under it | The Christmas list (Dec) |
+| 1.38.001 | 2026-12-27 | Patch | 8b56b0a | Comparing places fits a phone, and rain that comes again is said to | The Christmas list (Dec) |
 | 1.38.000 | 2026-12-27 | Update | ec8758a | What's New since Christmas, shown until the next card | The Christmas list (Dec) |
 | 1.37.000 | 2026-12-27 | Update | dfa977e | The radar's look ahead begins from the newest radar picture | The Christmas list (Dec) |
 | 1.36.002 | 2026-12-27 | Patch | f4da435 | Fog is told alike on every line of a place's page | The Christmas list (Dec) |

@@ -68,6 +68,9 @@ export function roadIce(model, nowMs = Date.now()) {
   return { cells, spells: sp, headline, cold: { t: cold.t, v: cold.ground } };
 }
 
+/* steady snow cuts the view to a few hundred metres by itself; that is no fog ("Dense fog at first" stood over 21 cm of snow, Tromso,
+   27 Dec 2026) */
+const snowsHard = (h) => ['snow', 'sleet', 'mix'].includes(h.kind) && rateOf(h) >= 0.5;
 /* ── 31 fog: the forecast's visibility. 2: dense fog (under 200 m), 1: fog (under 1 km). A spell ends with two hours in a row without; `here`:
    it is there now, `open`: it goes on past the hours asked for (`ahead`), `likely`: more than patches that may form ── */
 export function fogSpells(model, nowMs = Date.now(), ahead = 36) {
@@ -77,7 +80,7 @@ export function fogSpells(model, nowMs = Date.now(), ahead = 36) {
   const own = model.now?.t === hs[0].t && model.now.vis != null ? model.now : hs[0];
   const cells = hs.map((h, i) => {
     const { vis, fog } = i ? h : own;
-    return { t: h.t, span: h.span || 1, level: vis < 0.2 ? 2 : vis < 1 ? 1 : 0, vis, fog };
+    return { t: h.t, span: h.span || 1, level: vis >= 1 || snowsHard(h) ? 0 : vis < 0.2 ? 2 : 1, vis, fog };
   });
   /* how far you can see is given for the hour itself, not for the hour up to it as rain is: a spell lasts from its first foggy hour (or is
      there already, where that is the first hour of all) to the next hour without, as in the day's own chart and in the words */

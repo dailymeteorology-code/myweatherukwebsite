@@ -242,6 +242,13 @@ export const isWet = (k) => RANK[k] >= 2 && !['fog', 'mist'].includes(k);
 export const fogLikely = (hs) => { const p = Math.max(-1, ...hs.map((h) => h.fog ?? -1)); return p < 0 || p >= 40; };
 /** An hour's weather, or now's, in words: fog that is no more than possible there is patches of it, as in every other line of the page. */
 export const wxWords = (h, day = h.isDay, windy = h.windy) => condLabel(h.cond === 'fog' && !fogLikely([h]) ? 'fogPatches' : h.cond, day, windy);
+/** What a time without a wet hour is, by its chance (%) of rain at any time of it: "dry" under 25 %, "mostly dry" under 45 %, and
+    from there on "rain possible" (of 100 such times it rains in half), in the cold snow. The chance means what it says (rainChance.js),
+    so the words go with it: "Cloudy and dry" stood beside 58 % (Kathmandu, 27 Dec 2026). `warmest`: its highest temperature. */
+export const howDry = (chance, warmest) => ((chance ?? 0) < 25 ? 'dry' : chance < 45 ? 'mostly dry' : (warmest ?? 9) <= 1 ? 'snow possible' : 'rain possible');
+/** "42% chance of rain"; of snow where it is far too cold for anything else. (Nearer zero the chance of snow is MWUK FROST's to say.) */
+export const chanceOf = (warmest) => ((warmest ?? 9) <= -3 ? 'chance of snow' : 'chance of rain');
+
 /** A day of the outlook in words. Its chance of rain is that of the day and the night after it: where the day stays dry and the
     night more likely than not does not, the words say so ("Cloudy, rain later" over 100 %; it read "Cloudy" alone). And where neither
     is a wet one, but rain at some time of the two is likely, they say that ("Partly cloudy, rain possible" over 74 %). */
@@ -1117,6 +1124,7 @@ export function nextHoursText(m, U) {
   /* and wet again after that: "clearing by 19:00" alone read as the end of it, with more on the strip from 21:00 (Reykjavik, 27 Dec 2026) */
   const until = (k) => { const j = wet.indexOf(true, k); return [['clearing by', from(hs[k])], ...(j < 0 ? [] : [['then more from', from(hs[j])]])]; };
   let first;
+  const how = howDry(chanceOver(hs.map((h) => ({ p: h.pRain, span: h.span }))), Math.max(...hs.map((h) => h.t2 ?? -99)));
   if (isWet(m.now.cond)) {
     const k = dryFrom(0), now = condLabel(m.now.cond, m.now.isDay);
     first = k >= 0 ? `${now}, ${sayTimes(until(k))}.` : `${now} for the next ${SUMMARY_H} hours.`;
@@ -1134,7 +1142,7 @@ export function nextHoursText(m, U) {
     } else {
       const c = hs.reduce((s, h) => s + (h.tcc ?? 50), 0) / hs.length;
       const night = hs.filter((h) => !h.isDay).length > hs.length / 2;
-      first = `Dry for the next ${SUMMARY_H} hours${hs.filter((h) => h.cond === 'fog').length > 1 ? '' : c < 30 ? (night ? ' with clear skies' : ' with plenty of sunshine') : c > 85 ? ', staying cloudy' : c < 55 ? (night ? ' with clear spells' : ' with sunny spells') : ''}.`;
+      first = `${how === 'dry' ? 'Dry' : 'Mostly dry'} for the next ${SUMMARY_H} hours${/possible/.test(how) ? `, ${how}` : hs.filter((h) => h.cond === 'fog').length > 1 ? '' : c < 30 ? (night ? ' with clear skies' : ' with plenty of sunshine') : c > 85 ? ', staying cloudy' : c < 55 ? (night ? ' with clear spells' : ' with sunny spells') : ''}.`;
     }
   }
   /* one more thing, the most telling: thunderstorms (TCM NOVA), gusts, fog (two hours of it running), then frost */
@@ -1152,7 +1160,7 @@ export function nextHoursText(m, U) {
   else if (maybe) more = clears >= 0 ? `Fog patches possible until about ${whenSaid(hs[clears].t)}.` : 'Fog patches possible throughout.';
   else if (foggyNow) more = clears >= 0 ? `Fog clearing by about ${whenSaid(hs[clears].t)}.` : hs.every((h) => (h.t2 ?? 9) <= 0) ? 'Staying foggy and below freezing.' : 'Staying foggy.';
   else if (comes >= 0) more = `${(hs[comes].t2 ?? 9) <= 0 ? 'Freezing fog' : 'Fog'}${fogLikely(hs.filter((h, i) => fog[i])) ? '' : ' patches possible'} from about ${whenSaid(hs[comes].t)}.`;
-  else if (hs.every((h) => (h.t2 ?? 9) <= 0)) more = 'Staying below freezing.';
+  else if (hs.every((h) => (h.t2 ?? 9) <= 0)) more = hs.some((h) => h.t2 > -10) ? 'Staying below freezing.' : '';      // (in Siberia that is no news)
   else if ((hs[0].t2 ?? 9) <= 0) more = `Above freezing from about ${whenSaid(hs.find((h) => (h.t2 ?? -9) > 0)?.t ?? hs.at(-1).t)}.`;
   else if (frost) more = `${(frost.t2 ?? 9) <= 0 ? 'Freezing' : 'A ground frost'} by ${whenSaid(frost.t)}.`;
   return more ? `${first} ${more}` : first;

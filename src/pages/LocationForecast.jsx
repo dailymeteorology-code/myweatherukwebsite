@@ -68,7 +68,7 @@ import '@/components/location/location.css';
 import { currentUser, loadRecent, rememberSearch, forgetSearch, clearRecent } from '@/lib/locationHistory';
 import { fetchAllWarningsForPoint } from '@/lib/locationWarnings';
 import {
-  fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourOf, sunElevation, compass,
+  chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
   clockZone, dayWords, setClock, timeThere, wxWords,
@@ -554,7 +554,7 @@ function PartPanel({ p, isDay, T, U }) {
         </div>
       </div>
       <ul className="lw-part-facts">
-        {(p.pRain != null || p.rain >= 0.2) && <li><Umbrella size={13} /><span>{p.pRain != null ? <><b>{pctText(p.pRain)}</b> chance of rain</> : null}{p.pRain != null && p.rain >= 0.2 ? ' · ' : ''}{p.rain >= 0.2 ? amountText(p, U) : ''}</span></li>}
+        {(p.pRain != null || p.rain >= 0.2) && <li><Umbrella size={13} /><span>{p.pRain != null ? <><b>{pctText(p.pRain)}</b> {chanceOf(p.hi)}</> : null}{p.pRain != null && p.rain >= 0.2 ? ' · ' : ''}{p.rain >= 0.2 ? amountText(p, U) : ''}</span></li>}
         {fr && (fr.chance >= 5 || fr.cm >= 0.2) && (
           <li className="is-frost"><Snowflake size={13} /><span>Snow <b>{pctText(fr.chance)}</b>{fr.cm >= 0.2 ? ` · ${cmText(fr.cm)}` : ''} <em>MWUK FROST</em></span></li>
         )}
@@ -629,7 +629,7 @@ function UkvDayDetail({ d, warnings, onWarning }) {
             </button>
           );
         })}
-        {d.pRain != null && d.pRain >= 20 && <span className="lw-day-fact"><Umbrella size={13} />{d.pRain}% chance of rain</span>}
+        {d.pRain != null && d.pRain >= 20 && <span className="lw-day-fact"><Umbrella size={13} />{`${d.pRain}% ${chanceOf(d.hi)}`}</span>}
         {tr && (
           <span className="lw-day-fact" title="TCM NOVA, MyWeatherUK's thunderstorm model" style={{ boxShadow: `inset 0 0 0 1.5px ${tr.colour}` }}>
             <Zap size={13} />{`${tr.word} thunderstorm risk (${Math.round(d.thunderPeak.p)}%), mainly around ${hhmm(d.thunderPeak.t)} · TCM NOVA`}

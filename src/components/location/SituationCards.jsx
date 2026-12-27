@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Car, Snowflake, Telescope, CalendarDays, Sparkles } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { hhmm, hourOf } from '@/lib/ukvLocation';
+import { chanceOf, hhmm, hourOf } from '@/lib/ukvLocation';
 import { roadIce, snowSettle, nightSky, eventsAhead, when } from '@/lib/location/situations';
 import { fetchKp, fetchBankHolidays } from '@/lib/location/feeds';
 
@@ -127,7 +127,7 @@ export function EventsCard({ model }) {
           <p className="lw-sit-head"><b>{e.name}</b> · {e.label} {e.date}</p>
           <p className="lw-sit-sub">
             {[e.cond, e.evening ? (e.lo != null ? `around ${deg((e.hi + e.lo) / 2)} in the evening` : null) : (e.hi != null ? `highs of ${deg(e.hi)}` : null),
-              e.pRain != null ? `${e.pRain}% chance of rain` : null, (e.gust ?? 0) >= 35 ? `gusts ${U.fmtWind(e.gust)}` : null].filter(Boolean).join(', ')}.
+              e.pRain != null ? `${e.pRain}% ${chanceOf(e.hi)}` : null, (e.gust ?? 0) >= 35 ? `gusts ${U.fmtWind(e.gust)}` : null].filter(Boolean).join(', ')}.
             {e.white ? ` ${e.white}.` : ''}
           </p>
         </div>

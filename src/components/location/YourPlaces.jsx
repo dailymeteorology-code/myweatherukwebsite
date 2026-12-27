@@ -9,7 +9,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { parseMoment } from '@/components/location/HourSheet';
 
@@ -213,7 +213,7 @@ function legWords(h, U) {
   const r = rateOf(h);
   const bits = [wxWords(h), `${Math.round(U.temp(h.t2))}${U.tempUnit}`];
   if (r >= 0.1) bits.push(`${PRECIP_KINDS[h.kind]?.name.toLowerCase() || 'rain'} ${U.fmtRate(r)}`);
-  else if ((h.pRain ?? 0) >= 40) bits.push(`${h.pRain}% chance of rain`);
+  else if ((h.pRain ?? 0) >= 40) bits.push(`${h.pRain}% ${chanceOf(h.t2)}`);
   if ((h.gust ?? 0) >= 35) bits.push(`gusts ${U.fmtWind(h.gust)}`);
   if ((h.ground ?? 9) <= 0) bits.push('icy surfaces');
   return bits.join(', ');

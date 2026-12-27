@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { condLabel, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely } from '../ukvLocation.js';
+import { condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely } from '../ukvLocation.js';
 import { daqiWord } from './outside.js';
 import { roadIce, fogSpells } from './situations.js';
 
@@ -93,12 +93,15 @@ function partWords(model, part, from, to, U, day = null) {
   const dry = hs.filter((h) => !isWet(h.cond));
   const sky = skyWord(dry.length ? dry : hs, isDay) || (part ? condLabel(part.cond, isDay) : null);
   const firstHours = hs.filter((h) => h.t <= from + 3 * 36e5);
-  const frostyStart = isDay && firstHours.some((h) => (h.ground ?? 9) <= 0 || (h.t2 ?? 9) <= 0.5);
+  /* a start: one that the day gets out of (at 40 below, or on a day that never thaws, it is no start) */
+  const warmest = part?.hi ?? Math.max(...hs.map((h) => h.t2 ?? -99));
+  const frostyStart = isDay && Math.round(warmest) > 0 && firstHours.some((h) => (h.ground ?? 9) <= 0 || (h.t2 ?? 9) <= 0.5);
+  const how = howDry(part?.pRain ?? null, warmest);
   let weather;
   if (wet?.all) weather = wet.text;
   else if (wet?.first) { const then = skyWord(wet.after.filter((h) => !isWet(h.cond)), isDay); weather = `${wet.text}${then ? `, then ${low(then)}` : ''}${wet.more}`; }
   else if (wet) weather = `${sky}, with ${low(wet.text)}`;
-  else weather = sky && hs.length >= 4 ? `${sky.replace(' and ', ', ')} and dry` : sky || null;                     // "Hot, sunny and dry"
+  else weather = sky && hs.length >= 4 ? (/possible/.test(how) ? `${sky}, ${how}` : `${sky.replace(' and ', ', ')} and ${how}`) : sky || null;       // "Hot, sunny and dry"
   if (weather && frostyStart) weather = `A frosty start, then ${low(weather)}`;
   if (weather) {
     /* how much, when it is worth saying: rain in mm, snow as its depth (10 mm of water ~ 10 cm) */
@@ -121,12 +124,13 @@ function partWords(model, part, from, to, U, day = null) {
     out.push(`Highs of ${deg(hi)}${feels != null && warm.t2 - feels >= 4 ? `, feeling more like ${deg(feels)} in the wind` : ''}.`);
     const more = day ? warmerOutside(model, day, part, U) : null;
     if (more) out.push(more);
+    else if (Math.round(hi) < 0 && hi > -6) out.push('Staying below freezing.');                 // (colder than that, the high says it)
   } else if (!daily && lo != null && Number.isFinite(lo)) {
     const frost = lo <= -3 ? 'A hard frost' : lo <= 0 ? 'A frost' : hs.some((h) => (h.ground ?? 9) <= 0) ? 'A ground frost' : null;
     /* a night too warm to sleep well: a low of 20 C or more (16 C: a warm, uncomfortable night) */
     if (lo >= 20 && !model.world) out.push(`Too warm for many to sleep, with lows of ${deg(lo)}.`);
     else if (lo >= 16) out.push(`A warm night, lows of ${deg(lo)}.`);
-    else out.push(frost ? `${frost}, with lows of ${deg(lo)}.` : `Lows of ${deg(lo)}.`);
+    else out.push(lo <= -15 ? `A bitterly cold night, lows of ${deg(lo)}.` : frost ? `${frost}, with lows of ${deg(lo)}.` : `Lows of ${deg(lo)}.`);
   }
 
   /* the wind, when it is worth a mention */
@@ -139,6 +143,8 @@ function partWords(model, part, from, to, U, day = null) {
 
   /* the one hazard most worth knowing in the part: thunder (TCM NOVA), snow, ice, fog, then high UV */
   const storm = thunderOver((model.nova?.hours || []).filter((x) => x.t > from && x.t <= to && x.t >= Date.now() - 36e5), model.nova?.day);
+  /* past NOVA's map, thunder where the forecast itself has it (the day's symbol does), unless the weather above began with it */
+  const thunderAt = storm || /hunder/.test(out[0] || '') ? null : hs.find((h) => h.cond === 'thunder' || h.cond === 'thunderShowers');
   const sc = snowChance(Math.max(0, ...hs.map((h) => h.snowCond ?? 0)));
   const icy = hs.find((h, i) => (h.ground ?? 9) <= 0 && hs.slice(Math.max(0, i - 3), i + 1).some((x) => (x.precip ?? 0) >= 0.2 || (x.rh ?? 0) >= 97));
   /* the spell of fog the part begins in, or the first that forms in it (situations.js): as sure as the whole of it, so that the part says the
@@ -146,6 +152,7 @@ function partWords(model, part, from, to, U, day = null) {
   const fog = hs.length ? fogSpells(model, nowMs, 60)?.spells.find((s) => (startsNow && s.here) || s.hours.some((h) => h.t > from && h.t <= to + 1)) : null;
   const uv = isDay && hs.length ? Math.max(...hs.map((h) => h.uvi ?? 0)) : 0;
   if (worthSaying(storm)) out.push(`${riskOfThunder(thunderRisk(storm))}, mainly around ${clock(storm.t)}.`);
+  else if (thunderAt) out.push(`Thunderstorms possible around ${clock(thunderAt.t)}.`);
   else if (sc && sc.level >= 3 && !(wet && wet.spell.some((h) => h.kind === 'snow'))) out.push(`A ${sc.word.toLowerCase()} chance of snow.`);
   else if (icy) out.push(`Icy patches on untreated surfaces from about ${clock(icy.t)}.`);
   else if (fog && fog.from <= Math.max(from, nowMs)) {               // it is there as the part begins: until when
@@ -246,7 +253,7 @@ export function mattersToday(model, warnings, U, outside = null) {
   const cold = hs.reduce((a, b) => ((b.feels ?? 99) < (a.feels ?? 99) ? b : a), hs[0]);
   if ((cold.feels ?? 99) <= -5) out.push({ key: 'cold', kind: 'cold', label: `Feels like ${deg(cold.feels)}`, sub: `around ${clock(cold.t)}`, card: 'tiles', rank: 8 });
   const frost = hs.find((h) => (h.t2 ?? 9) <= 0);
-  if (frost && !ice) out.push({ key: 'frost', kind: 'frost', label: 'Frost', sub: `from ${clock(frost.t)}`, card: 'tiles', rank: 9 });
+  if (frost && !ice && !hs.every((h) => (h.t2 ?? 0) <= -3)) out.push({ key: 'frost', kind: 'frost', label: 'Frost', sub: frost === hs[0] && (model.now?.t2 ?? 9) <= 0 ? 'now' : `from ${clock(frost.t)}`, card: 'tiles', rank: 9 });
   if ((gusty.gust ?? 0) >= 40 && (gusty.gust ?? 0) < 50) out.push({ key: 'gusts', kind: 'wind', label: `Gusts of ${U.fmtWind(gusty.gust)}`, sub: `around ${clock(gusty.t)}`, card: 'tiles', rank: 10 });
   const uvH = maxBy(hs, (h) => h.uvi ?? 0);
   if ((uvH.uvi ?? 0) >= 6) out.push({ key: 'uv', kind: 'uv', label: `UV ${uvWord(uvH.uvi).toLowerCase()}`, sub: `around ${clock(uvH.t)}`, card: 'tiles', rank: 11 });
