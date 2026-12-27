@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T19:56:12.294Z",
+ "made": "2026-12-27T20:44:48.360Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -2969,7 +2969,7 @@
   "Met Office case studies",
   "Met Office explainers",
   "Met Office Global",
-  "Met Office Global 10 km.",
+  "Met Office Global 10 km, together with ECMWF's AI model.",
   "MET OFFICE RADAR",
   "Met Office radar via AWS",
   "Met Office radar via AWS · type from UKV + METAR",

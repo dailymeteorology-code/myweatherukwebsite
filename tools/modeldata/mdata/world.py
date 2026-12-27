@@ -8,8 +8,11 @@ forecast to 10 days, make it so you can search any location in the world").
            the middle of the fifty, the range most of them fall in, and how many of them bring rain. How many bring rain is kept
            from the first day on: from the third on it says more than any one model does (server/worldWeather.js). That count is
            kept over sea and land as well, for the chance of rain on MWUK's maps (Wet; mdata/chance.py).
+    ai     a second opinion on the first seven days: ECMWF's AI model (AIFS), every six hours, four runs a day, on ECMWF's grid of
+           0.25 degrees. The server draws the Met Office Global's temperature, dew point, wind and pressure towards it
+           (worldWeather.js leanOn), which at 73 airports of every continent outside Europe takes 23 % off the temperature's error.
 
-        python -m mdata.world near|late [2026-12-25T12:00Z]   (without a run: the newest whole one, if it is not made yet)
+        python -m mdata.world near|late|ai [2026-12-25T12:00Z]   (without a run: the newest whole one, if it is not made yet)
 
 A cube is laid out for one read a place, as mdata/point.py's are: <DATA>/world/<kind>/<run>/
     index.i32      the grid's cells, row by row from the north-west: the place of each in the cube, -1 for one not kept (open sea)
@@ -668,9 +671,59 @@ def near(run=None, steps=None):
     print(f'world near {tag}: {len(NEAR_STEPS)} steps, {cells.size} cells, {len(todo)} files, {time.time() - t0:.0f} s')
 
 
+# ── a second opinion on the first seven days: ECMWF's AI model ─────────────────────────────────
+AI_STEPS = list(range(0, 169, 6))
+AI_KEEP = 6                                                   # a day and a half of runs: the hours gone since a place's midnight too
+AI_VARS = {'t2': REL, 'td2': {'lo': -64, 'hi': 38, 'scale': 'lin', 'unit': '°C'}, 'wind10': of('wind10'), 'wdir10': of('wdir10'), 'mslp': of('mslp')}
+
+
+def newest_ai(now=None):
+    """The newest of the four runs a day that is out to its last step, or None."""
+    t = (now or datetime.now(timezone.utc)).replace(minute=0, second=0, microsecond=0)
+    t -= timedelta(hours=t.hour % 6)
+    for k in range(5):
+        run = t - timedelta(hours=6 * k)
+        if any(exists(AIFS.base(run, AI_STEPS[-1], host, *AIFS.single) + '.index') for host in ECM_HOSTS):
+            return run
+    return None
+
+
+def ai(run=None, steps=None):
+    import eccodes
+    eccodes.codes_get_api_version()                           # ecCodes sets itself up here, before any thread asks it to
+    run = run or newest_ai()
+    if run is None:
+        print('world ai: no run is whole yet')
+        return
+    tag = f'{run:%Y%m%dT%H%MZ}'
+    folder = WORLD / 'ai' / tag
+    if (folder / 'manifest.json').exists() and steps is None:
+        print(f'world ai {tag}: made already')
+        return
+    t0 = time.time()
+    steps = steps or AI_STEPS
+    cells = cells25()
+    _, za, lsm = (a[cells] for a in heights25(run))
+    rows = Rows(AI_VARS, steps, cells.size)
+
+    def read(h):
+        return h, {p: grid_values(AIFS.read(run, h, p, 0, *AIFS.single), cells)[0] for p in ('2t', '2d', '10u', '10v', 'msl')}
+
+    with cf.ThreadPoolExecutor(int(os.environ.get('MDATA_THREADS', '6'))) as ex:
+        for h, a in ex.map(read, steps):
+            rows.at('t2', h, a['2t'] - 273.15)
+            rows.at('td2', h, a['2d'] - 273.15)
+            rows.at('wind10', h, np.hypot(a['10u'], a['10v']) * MPH)
+            rows.at('wdir10', h, np.degrees(np.arctan2(-a['10u'], -a['10v'])) % 360)
+            rows.at('mslp', h, a['msl'] / 100.0)
+    write_cube(folder, rows, cells, GRID25, np.rint(lsm * 100).astype(np.uint8), za, {'kind': 'ai', 'run': run.isoformat(), 'tag': tag, 'spans': [0] * len(steps)})
+    prune('ai', AI_KEEP)
+    print(f'world ai {tag}: {len(steps)} steps, {cells.size} cells, {time.time() - t0:.0f} s')
+
+
 if __name__ == '__main__':
-    if len(sys.argv) >= 2 and sys.argv[1] in ('late', 'near'):
-        {'late': late, 'near': near}[sys.argv[1]](_utc(sys.argv[2]) if len(sys.argv) > 2 else None)
+    if len(sys.argv) >= 2 and sys.argv[1] in ('late', 'near', 'ai'):
+        {'late': late, 'near': near, 'ai': ai}[sys.argv[1]](_utc(sys.argv[2]) if len(sys.argv) > 2 else None)
     else:
         print(__doc__)
         sys.exit(2)

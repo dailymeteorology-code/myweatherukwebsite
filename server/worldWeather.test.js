@@ -7,7 +7,7 @@ import path from 'node:path';
 import { chanceOver } from '../src/lib/rainChance.js';
 
 process.env.MODELDATA_TEST = '1';
-const { aheadOf, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, lutOf, mixChances, moveOn, nearSteps, nearUrls, ownWeight, readPlace, settle, snowShare }
+const { aheadOf, aiAt, aiUrls, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, leanOn, LEAN, lutOf, mixChances, moveOn, nearSteps, nearUrls, ownWeight, readPlace, settle, snowShare }
   = await import('./worldWeather.js');
 const H = 3600e3, near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 
@@ -146,6 +146,64 @@ test('which runs are due: the newest 00Z and 12Z that can be whole, back to the 
   assert.deepEqual(dueRuns(at('2026-12-25T07:00:00Z')).map((d) => d.toISOString().slice(0, 13)), ['2026-12-25T00', '2026-12-24T12', '2026-12-24T00']);
   assert.match(lateUrls(new Date('2026-12-25T12:00:00Z'))[0], /20261225\/12z\/ifs\/0p25\/enfo\/20261225120000-276h-enfo-ef\.index$/);
   assert.ok(nearUrls(new Date('2026-12-25T12:00:00Z')).every((u) => /\/global-deterministic-10km\/20261225T1200Z\/20270101T1200Z-PT0168H00M-[a-z_0-9A-Z-]+\.nc$/.test(u)));
+  /* the AI model's four a day */
+  assert.deepEqual(dueRuns(at('2026-12-27T17:29:00Z'), at('2026-12-27T00:00:00Z'), 5.3, 6).map((d) => d.toISOString().slice(0, 13)), ['2026-12-27T12', '2026-12-27T06']);
+  assert.deepEqual(dueRuns(at('2026-12-27T05:10:00Z'), at('2026-12-26T18:00:00Z'), 5.3, 6), []);
+  assert.match(aiUrls(new Date('2026-12-27T18:00:00Z'))[0], /20261227\/18z\/aifs-single\/0p25\/oper\/20261227180000-168h-oper-fc\.index$/);
+});
+
+/* ── the second opinion on the first seven days ── */
+const AT = [0, 3, 6, 9, 12, 24, 36], leanCube = (more = []) => ({ runMs: 0, cols: ['t2', 'rh2', 'wind10', 'gust10', 'wdir10', 'mslp', ...more].map((name) => ({ name, steps: more.includes(name) ? [30, 36] : AT })) });
+const flat = (x) => AT.map(() => x);
+const same = () => ({ t2: flat(10), rh2: flat(60), wind10: flat(10), gust10: flat(20), wdir10: flat(270), mslp: flat(1000) });
+const TD = (() => { const g = Math.log(0.6) + (17.625 * 10) / 253.04; return (243.04 * g) / (17.625 - g); })();       // the dew point of 10 degrees and 60 %
+const other = (run, d) => ({ run: run * H, at: [0, 6, 12].map((h, i) => ({ t: h * H, t2: 10 + d.t2[i], td2: TD + (d.td2?.[i] ?? 0), wind10: d.wind10 ?? 10, wdir10: d.wdir10 ?? 270, mslp: 1000 + (d.mslp ?? 0) })) });
+
+test('a second opinion: drawn towards it on a line between its hours, and let go in the day after its last', () => {
+  const v = same(), q = leanOn(leanCube(), v, other(0, { t2: [4, 4, -2], mslp: 2 }));
+  q.t2.forEach((x, i) => near(x, 10 + LEAN.t2 * [4, 4, 4, 1, -2, -1, 0][i]));
+  q.mslp.forEach((x, i) => near(x, 1000 + LEAN.mslp * [2, 2, 2, 2, 2, 1, 0][i]));
+  assert.deepEqual(v, same());                               // what was read stays as it was
+  /* the damp goes with the warmth: the same dew point in warmer air is a lower humidity, never over 100 % */
+  assert.ok(q.rh2[0] < 60 && q.rh2[4] > 60);
+  near(leanOn(leanCube(), same(), other(0, { t2: [0, 0, 0] })).rh2[0], 60, 1e-6);
+  assert.ok(leanOn(leanCube(), same(), other(0, { t2: [-9, -9, -9], td2: [9, 9, 9] })).rh2.every((x) => x <= 100 + 1e-9));
+});
+
+test('a second opinion on the wind: its strength, its gusts and where it comes from', () => {
+  const q = leanOn(leanCube(), same(), other(0, { t2: [0, 0, 0], wind10: 20, wdir10: 0 }));
+  near(q.wind10[0], 10 + LEAN.wind10 * 10);
+  near(q.gust10[0], (20 * (q.wind10[0] + 2)) / 12);
+  assert.ok(q.wdir10[0] > 270 && q.wdir10[0] < 360);
+  assert.equal(leanOn(leanCube(), { ...same(), wdir10: flat(NaN) }, other(0, { t2: [0, 0, 0] })).wdir10[0], NaN);
+});
+
+test('without a second opinion the forecast stays, an old one has less of a say, and none after two days', () => {
+  const v = same();
+  assert.equal(leanOn(leanCube(), v, null), v);
+  assert.equal(leanOn(leanCube(), v, other(-48, { t2: [4, 4, 4] })), v);
+  near(leanOn(leanCube(), v, other(-30, { t2: [4, 4, 4] })).t2[0], 10 + (LEAN.t2 * 4) / 2);
+  near(leanOn(leanCube(), v, other(6, { t2: [4, 4, 4] })).t2[0], 10 + LEAN.t2 * 4);          // a run later than the forecast's own
+});
+
+test('the highest and lowest of six hours go along, and are never short of the ends', () => {
+  const v = { ...same(), tmax_step: [13, 10.5], tmin_step: [9, 9.5] }, q = leanOn(leanCube(['tmax_step', 'tmin_step']), v, { run: 0, at: [24, 30, 36].map((h, i) => ({ t: h * H, t2: 10 + [0, 4, 8][i], td2: 0, wind10: 10, wdir10: 270, mslp: 1000 })) });
+  near(q.t2[6], 10 + LEAN.t2 * 8);
+  near(q.tmax_step[0], 13 + LEAN.t2 * 2);
+  near(q.tmax_step[1], q.t2[6]);                             // 10.5 + 0.65 x 6 is less than the temperature at the end
+  assert.ok(q.tmin_step[1] <= 10 + LEAN.t2 * 4 + 1e-9);
+});
+
+test('the newest run of the second opinion gives an hour, an older one the hours before it', async () => {
+  const cell = (t) => [{ row: 50, col: 190, base: -20, land: 100, m: 100, v: plain(t) }];
+  const dir = made(cell(12), [0, 6, 12]), older = made(cell(5), [0, 6, 12, 18], '20251231T1200Z');
+  fs.renameSync(path.join(older, '20251231T1200Z'), path.join(dir, '20251231T1200Z'));
+  const f = path.join(dir, '20251231T1200Z', 'manifest.json');
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), run: '2025-12-31T12:00:00Z' }));
+  const a = await aiAt(40, 10, 100, await cubes3('ai', dir)), t0 = Date.parse('2026-01-01T00:00:00Z');
+  assert.equal(a.run, t0);
+  assert.deepEqual(a.at.map((x) => [(x.t - t0) / H, x.t2]), [[-12, 5], [-6, 5], [0, 12], [6, 12], [12, 12]]);
+  assert.equal(await aiAt(40, 10, 100, []), null);
 });
 
 /* ── the near cube: the first seven days ── */

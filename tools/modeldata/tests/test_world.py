@@ -146,6 +146,37 @@ def test_the_share_of_the_ground_with_rain():
     assert (W.share_within(hit)[ny - 12] > 0).sum() > 5 * (s[ny // 2] > 0).sum()
 
 
+def test_the_second_opinion(monkeypatch, tmp_path):
+    # the newest run that is out to its last step, of the four a day
+    out = {'20261227T06', '20261227T00'}
+    monkeypatch.setattr(W, 'exists', lambda u: any(f'{t[:8]}/{t[9:]}z/aifs-single' in u and '-168h-' in u for t in out))
+    now = W.datetime(2026, 12, 27, 17, 40, tzinfo=W.timezone.utc)
+    assert W.newest_ai(now) == W.datetime(2026, 12, 27, 6, tzinfo=W.timezone.utc)
+    out.clear()
+    assert W.newest_ai(now) is None
+    # a cube of it: kelvin to degrees, metres a second to miles an hour, where the wind comes from, pascals to hectopascals
+    cells = np.array([5, 9])
+    monkeypatch.setattr(W, 'WORLD', tmp_path)
+    monkeypatch.setattr(W, 'cells25', lambda: cells)
+    monkeypatch.setattr(W, 'heights25', lambda run: (np.full(20, 40.0), np.full(20, 900.0), np.full(20, 0.8)))
+    monkeypatch.setattr(W, 'GRID25', {'ny': 4, 'nx': 5, 'lat0': 1.0, 'dlat': -1.0, 'lon0': 0.0, 'dlon': 1.0})
+    field = {'2t': 263.15, '2d': 253.15, '10u': -10.0, '10v': 0.0, 'msl': 101300.0}
+    monkeypatch.setattr(W.AIFS, 'read', lambda run, h, p, lev, *a: (p, h))
+    monkeypatch.setattr(W, 'grid_values', lambda m, at: (np.full(at.size, field[m[0]]) + (m[1] if m[0] == '2t' else 0), None))
+    W.ai(W.datetime(2026, 12, 27, 6, tzinfo=W.timezone.utc), [0, 6])
+    f = tmp_path / 'ai' / '20261227T0600Z'
+    man = json.loads((f / 'manifest.json').read_text())
+    assert man['steps'] == [0, 6] and man['order'] == ['t2', 'td2', 'wind10', 'wdir10', 'mslp'] and man['version'] == 3
+    raw = np.frombuffer((f / 'cube.u8').read_bytes(), np.uint8).reshape(2, 4 + 5 * 2)
+    base, body = raw[0, :1].view(np.int8)[0], raw[0, 4:].reshape(5, 2)
+    assert raw[0, 1] == 80 and raw[0, 2:4].view('<i2')[0] == 900          # its land, and the ground of the AI model itself
+    assert np.allclose(base + body[0] * man['vars']['t2']['rel'], [-10, -4])
+    dec = lambda k, e: e['lo'] + body[k] / 254 * (e['hi'] - e['lo'])      # noqa: E731
+    assert np.allclose(dec(1, man['vars']['td2']), -20, atol=.25)
+    assert np.allclose(dec(3, man['vars']['wdir10']), 90, atol=1)
+    assert np.allclose(dec(4, man['vars']['mslp']), 1013, atol=.4)
+
+
 def test_the_files_of_a_near_run():
     files = W.near_files()
     assert len(files) == len(set(files))

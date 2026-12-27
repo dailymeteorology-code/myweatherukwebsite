@@ -6,6 +6,8 @@
    short read for each of the four grid cells round it.
      near   the first seven days: the Met Office Global, 10 km, every hour to T+54, then every three and every six. What the
             page shows of a place outside the UK and Ireland, which have finer models of their own (locationWeather.js)
+     ai     the same days in ECMWF's AI model, every six hours, a new run four times a day: a second opinion the Met Office
+            Global's temperature, dew point, wind and pressure are drawn towards (leanOn, 27 Dec 2026)
      late   days 7 to 11, everywhere: ECMWF's two ensembles, fifty forecasts in all. The middle of them, the range most of
             them fall in, and how many of them bring rain; that last one from the first day on
 
@@ -325,7 +327,7 @@ function listed(rows, runs) {
 export async function nearAt(lat, lon, height = null) {
   const list = await cubes3('near');
   if (!list.length) return null;
-  const got = await Promise.all(list.map((c) => readPlace(c, lat, lon, height).catch(() => null)));
+  const [ai, ...got] = await Promise.all([aiAt(lat, lon, height).catch(() => null), ...list.map((c) => readPlace(c, lat, lon, height).catch(() => null))]);
   if (!got[0]) return { sea: true };
   const rows = [], runs = [];
   list.forEach((c, j) => {
@@ -333,7 +335,7 @@ export async function nearAt(lat, lon, height = null) {
     const ri = runs.length;
     runs.push({ model: 'mo_global', tag: c.tag, run: c.man.run, built: c.man.built, top: c.steps.at(-1) });
     /* an older run up to where the newer begins: that one's first time has no rain yet, being where its amounts start */
-    for (const s of nearSteps(c, got[j].v, lat, lon)) if (!j || s.t <= list[j - 1].runMs) rows.push({ ...s, ri });
+    for (const s of nearSteps(c, leanOn(c, got[j].v, ai), lat, lon)) if (!j || s.t <= list[j - 1].runMs) rows.push({ ...s, ri });
   });
   const seen = new Set();
   const kept = rows.sort((a, b) => a.t - b.t || (b.span || 0) - (a.span || 0)).filter((r) => !seen.has(r.t) && seen.add(r.t));
@@ -366,13 +368,80 @@ export function aheadOf(zone, t) {
     .formatToParts(new Date(t)).map((x) => [x.type, Number(x.value)]));
   return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / 60e3) * 60e3) / 60e3);
 }
+/* ── a second opinion ──────────────────────────────────────────────────────────────────────────────
+   On 27 Dec 2026 the pages of New York, Chicago and Los Angeles were 3 to 4 °C too cold: the Met Office Global is, on a sunny winter
+   afternoon over North America. So its values are drawn towards ECMWF's AI model's (tools/modeldata/mdata/world.py ai). Twenty runs of
+   2026 at 73 airports outside Europe, to the sixth day: the temperature's mean error goes from 1.60 to 1.23 °C (less at 72 of the
+   airports and in all of the runs), misses of more than 4 °C from 65 to 26 in 1,000; the dew point's from 1.83 to 1.47 °C. */
+export const LEAN = { t2: 0.65, td2: 0.65, wind10: 0.5, mslp: 0.5 };
+const AI_FRESH = 12, AI_STALE = 48;                          // hours older than the run it is a second opinion on: full say, and none
+/** ECMWF's AI model at a place: { run (ms, the newest), at: [{ t, t2, td2, wind10, wdir10, mslp }] by time, each from the newest run that has
+    that time }, or null without one. */
+export async function aiAt(lat, lon, height = null, list = null) {
+  list ??= await cubes3('ai');
+  const got = await Promise.all(list.map((c) => readPlace(c, lat, lon, height).catch(() => null)));
+  const by = new Map();
+  list.forEach((c, j) => got[j] && c.steps.forEach((h, i) => {
+    const t = c.runMs + h * HOUR;
+    if (!by.has(t)) by.set(t, { t, ...Object.fromEntries(Object.entries(got[j].v).map(([k, xs]) => [k, xs[i]])) });
+  }));
+  return by.size ? { run: list[0].runMs, at: [...by.values()].sort((a, b) => a.t - b.t) } : null;
+}
+/** The near cube's values at a place (`v`, as readPlace gives them) drawn towards the AI model's (aiAt): what the two differ by at the AI
+    model's own hours, on a line between them, let go in the day after its last. New arrays; `v` stays. */
+export function leanOn(cube, v, ai, lean = LEAN) {
+  const say = ai ? 1 - Math.max(0, Math.min(1, ((cube.runMs - ai.run) / HOUR - AI_FRESH) / (AI_STALE - AI_FRESH))) : 0;
+  if (!(say > 0)) return v;
+  const own = Object.fromEntries(cube.cols.map((c) => [c.name, c.steps]));
+  const line = (hs, xs) => (h) => {                          // a value on the line between two steps, NaN outside them
+    const i = hs.findIndex((s) => s >= h);
+    if (i < 0 || (i === 0 && hs[0] !== h)) return NaN;
+    return hs[i] === h ? xs[i] : xs[i - 1] + ((xs[i] - xs[i - 1]) * (h - hs[i - 1])) / (hs[i] - hs[i - 1]);
+  };
+  const hours = ai.at.map((a) => (a.t - cube.runMs) / HOUR);
+  const apart = (f) => {
+    const at = ai.at.map((a, i) => [hours[i], f(a, hours[i])]).filter(([, d]) => Number.isFinite(d));
+    const on = line(at.map(([h]) => h), at.map(([, d]) => d)), first = at[0], last = at.at(-1);
+    return (h) => {
+      if (!at.length) return 0;
+      const end = h < first[0] ? first : h > last[0] ? last : null;
+      return end ? end[1] * Math.max(0, 1 - Math.abs(h - end[0]) / 24) : on(h);
+    };
+  };
+  const T = line(own.t2, v.t2), RH = line(own.rh2, v.rh2), W = line(own.wind10, v.wind10), P = line(own.mslp, v.mslp);
+  const td = (h) => rhToTd(T(h), RH(h)), out = { ...v };
+  const dT = apart((a, h) => a.t2 - T(h)), dD = apart((a, h) => a.td2 - td(h)), dW = apart((a, h) => a.wind10 - W(h)), dP = apart((a, h) => a.mslp - P(h));
+  const t2 = (h) => T(h) + say * lean.t2 * dT(h);
+  out.t2 = own.t2.map(t2);
+  /* the highest and lowest of six hours go with the middle of them, and never fall short of the ends */
+  for (const [k, pick] of [['tmax_step', Math.max], ['tmin_step', Math.min]]) {
+    if (own[k]) out[k] = own[k].map((h, i) => { const x = v[k][i] + say * lean.t2 * dT(h - 3), ends = [t2(h - 6), t2(h)].filter(Number.isFinite); return Number.isNaN(x) ? x : pick(x, ...ends); });
+  }
+  out.rh2 = own.rh2.map((h, i) => { const t = t2(h), d = td(h) + say * lean.td2 * dD(h); return Number.isFinite(t) && Number.isFinite(d) ? tdToRh(t, Math.min(d, t)) : v.rh2[i]; });
+  const wind = (h) => Math.max(0, W(h) + say * lean.wind10 * dW(h));
+  out.wind10 = own.wind10.map(wind);
+  if (own.gust10) {                                          // the gusts as the wind: as many times more or less, but no wild multiples of a breeze
+    out.gust10 = own.gust10.map((h, i) => { const a = W(h), b = wind(h); return Number.isFinite(a) && Number.isFinite(b) ? Math.max(b, v.gust10[i] * Math.max(0.6, Math.min(1.6, (b + 2) / (a + 2)))) : v.gust10[i]; });
+  }
+  if (own.wdir10) {
+    const rad = Math.PI / 180, U = line(hours, ai.at.map((a) => a.wind10 * Math.sin(a.wdir10 * rad))), V = line(hours, ai.at.map((a) => a.wind10 * Math.cos(a.wdir10 * rad))), w = say * lean.wind10;
+    out.wdir10 = own.wdir10.map((h, i) => {
+      const s = W(h), d = v.wdir10[i], u = U(h), n = V(h);
+      if (![s, d, u, n].every(Number.isFinite)) return d;
+      const e = (1 - w) * s * Math.sin(d * rad) + w * u, c = (1 - w) * s * Math.cos(d * rad) + w * n;
+      return Math.hypot(e, c) < 0.5 ? d : (Math.atan2(e, c) / rad + 360) % 360;
+    });
+  }
+  out.mslp = own.mslp.map((h, i) => { const x = v.mslp[i] + say * lean.mslp * dP(h); return Number.isFinite(x) ? x : v.mslp[i]; });
+  return out;
+}
 const abroadCache = new Map();
 /** The forecast of a place outside the UK and Ireland: { forecast (the hours: to 54 ahead), outlook (every step, ten days and more),
     ground (how high the model's own land is there, m) } as the Location page takes them; { sea: true } where no model has anything; null before the first cube is made. */
 export async function abroadAt(lat, lon, { height = null, zone = 'UTC' } = {}) {
-  const [near, late] = await Promise.all([cubes3('near'), cubes3('late')]);
+  const [near, late, ai] = await Promise.all([cubes3('near'), cubes3('late'), cubes3('ai')]);
   if (!near.length) return null;
-  const key = `${lat.toFixed(3)},${lon.toFixed(3)},${height},${zone}|${[...near, ...late.slice(0, 1)].map((c) => c.key).join(',')}`;
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)},${height},${zone}|${[...near, ...late.slice(0, 1), ...ai.slice(0, 1)].map((c) => c.key).join(',')}`;
   let hit = abroadCache.get(key);
   if (!hit) {
     hit = (async () => {
@@ -396,7 +465,8 @@ export async function abroadAt(lat, lon, { height = null, zone = 'UTC' } = {}) {
 /* ── making them: each the newest 00Z and 12Z, as soon as it is out to its last step ── */
 const ECM = 'https://storage.googleapis.com/ecmwf-open-data', MO = 'https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km';
 const LATE_LAST = 276, NEAR_LAST = 168;                      // world.py LATE_STEPS, NEAR_STEPS
-const AFTER_H = { near: 6.2, late: 6.5 };                    // the hours a run takes to come
+const AI_LAST = 168;                                         // AI_STEPS
+const AFTER_H = { near: 6.2, late: 6.5, ai: 5.3 };           // the hours a run takes to come
 const stamp = (d) => d.toISOString().slice(0, 13).replace(/[-T]/g, '');                       // YYYYMMDDHH
 export const lateUrls = (run) => {
   const s = stamp(run), root = `${ECM}/${s.slice(0, 8)}/${s.slice(8)}z`;
@@ -406,23 +476,25 @@ export const nearUrls = (run) => {
   const tag = (d) => `${d.toISOString().slice(0, 13).replace(/-/g, '')}00Z`, end = `${MO}/${tag(run)}/${tag(new Date(run.getTime() + NEAR_LAST * HOUR))}-PT0${NEAR_LAST}H00M`;
   return ['temperature_at_screen_level', 'precipitation_accumulation-PT06H', 'wind_speed_at_10m', 'pressure_at_mean_sea_level'].map((n) => `${end}-${n}.nc`);
 };
-/** The 00Z and 12Z runs that could be whole by now, newest first, back as far as `newest` (ms), the run already made. */
-export function dueRuns(now, newest = 0, after = AFTER_H.late) {
+export const aiUrls = (run) => { const s = stamp(run); return [`${ECM}/${s.slice(0, 8)}/${s.slice(8)}z/aifs-single/0p25/oper/${s}0000-${AI_LAST}h-oper-fc.index`]; };
+/** The runs that could be whole by now, one `every` so many hours (00Z and 12Z, or all four), newest first, back as far as `newest` (ms),
+    the run already made. */
+export function dueRuns(now, newest = 0, after = AFTER_H.late, every = 12) {
   const out = [], d = new Date(now - after * HOUR);
-  d.setUTCHours(d.getUTCHours() < 12 ? 0 : 12, 0, 0, 0);
-  for (let t = d.getTime(); t > newest && out.length < 3; t -= 12 * HOUR) out.push(new Date(t));
+  d.setUTCHours(Math.floor(d.getUTCHours() / every) * every, 0, 0, 0);
+  for (let t = d.getTime(); t > newest && out.length < 3; t -= every * HOUR) out.push(new Date(t));
   return out;
 }
 const there = async (url) => { try { return (await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(20e3) })).ok; } catch { return false; } };
-const KINDS = { near: { urls: nearUrls, called: 'days 1 to 7' }, late: { urls: lateUrls, called: 'days 7 to 11' } };
+const KINDS = { ai: { urls: aiUrls, called: 'the second opinion', every: 6 }, near: { urls: nearUrls, called: 'days 1 to 7' }, late: { urls: lateUrls, called: 'days 7 to 11' } };
 let making = false;
 async function refresh() {
   if (making) return;
   making = true;
   try {
-    for (const [kind, { urls, called }] of Object.entries(KINDS)) {
+    for (const [kind, { urls, called, every }] of Object.entries(KINDS)) {
       const [have] = await cubes3(kind);
-      for (const run of dueRuns(Date.now(), have?.runMs || 0, AFTER_H[kind])) {
+      for (const run of dueRuns(Date.now(), have?.runMs || 0, AFTER_H[kind], every)) {
         if (!(await Promise.all(urls(run).map(there))).every(Boolean)) continue;
         const t0 = Date.now();
         const { code, err } = await runPython(['mdata.world', kind, run.toISOString()], { MDATA_LANE: 'background', MDATA_THREADS: '6' });
