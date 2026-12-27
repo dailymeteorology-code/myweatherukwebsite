@@ -166,8 +166,10 @@ RAIN_STEPS = list(range(6, 277, 6))                           # the chance of ra
 RAIN_FROM = 15                                                # forecasts of each ensemble it is counted over before day 7
 LATE_KEEP = 2
 # how many forecasts of each ensemble: enough for the middle and the range of what matters most, fewer for the rest (a step is
-# about 80 MB). The members are drawn at random by ECMWF, so the first few are as good as any others.
-LATE_IFS = {'2t': 20, 'mx2t6': 20, 'mn2t6': 20, 'tp': 25, 'sf': 8, '10u': 8, '10v': 8, '10fg': 8, 'tcc': 8, '2d': 8, 'msl': 4}
+# about 90 MB). The members are drawn at random by ECMWF, so the first few are as good as any others. The pressure had four of them
+# until 27 Dec 2026: they lie some 13 hPa apart by the ninth day, so the mean of four was often 6 off that of all fifty (London's was
+# 9 below it); of twenty it is 3.
+LATE_IFS = {'2t': 20, 'mx2t6': 20, 'mn2t6': 20, 'tp': 25, 'sf': 8, '10u': 8, '10v': 8, '10fg': 8, 'tcc': 8, '2d': 8, 'msl': 20}
 LATE_AIFS = {'2t': 25, 'tp': 25}
 # mm in 6 and in 12 hours: rain you would notice. Against what fell at 67 places in the UK on days 8 and 10 (runs from December
 # 2025 on), the forecasts have as many days of 0.2 mm or more as there were (72 in 100), so their share is taken as it is.

@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.40.001 | 2026-12-27 | Patch | — | The last days' hours: the likeliest show the rain, and none says Dry under Showers | The Christmas list (Dec) |
+| 1.40.002 | 2026-12-27 | Patch | — | The last days' air pressure from twenty forecasts instead of four | The Christmas list (Dec) |
+| 1.40.001 | 2026-12-27 | Patch | 3f2c4db | The last days' hours: the likeliest show the rain, and none says Dry under Showers | The Christmas list (Dec) |
 | 1.40.000 | 2026-12-27 | Update | d9acdd3 | One chance of rain to day ten: a place's page says what MWUK's map says | The Christmas list (Dec) |
 | 1.39.009 | 2026-12-27 | Patch | 14bbe19 | Comparing places shows the night's rain; the moon keeps clear of every button | The Christmas list (Dec) |
 | 1.39.008 | 2026-12-27 | Patch | 6bb51c8 | The moon no longer stands behind the buttons of a place's page | The Christmas list (Dec) |
