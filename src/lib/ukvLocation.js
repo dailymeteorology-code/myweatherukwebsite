@@ -318,6 +318,17 @@ export function thunderOver(hours, k) {
   return { t: top.t, p, s: Math.max(p * share, ...hours.map((h) => h.s ?? 0)) };
 }
 
+/** Whether storms are in the forecast for the next 24 hours, for everything on the page that speaks of them: { risk, any, at }.
+    `risk` is TCM NOVA's where its map reaches; past it, storms are where the forecast itself has thunder. Storm fuel alone (CAPE)
+    makes no storm: Sydney's page said "storms are unlikely" and "large hail possible" on one screen (27 Dec 2026). */
+export function stormsAhead(model, nowMs = Date.now()) {
+  const soon = (h) => h.t > nowMs - 30 * 60e3 && h.t <= nowMs + 24 * 36e5;
+  const risk = thunderOver((model.nova?.hours || []).filter(soon), model.nova?.day);
+  if (risk) return { risk, any: !!thunderRisk(risk), at: risk.t };
+  const h = (model.full || []).find((x) => soon(x) && (x.cond === 'thunder' || x.cond === 'thunderShowers' || (x.pThunder ?? 0) >= 30));
+  return { risk: null, any: !!h, at: h?.t ?? null };
+}
+
 /* ── the snow chance each hour: MyWeatherUK's snow conditions index ─────────────────────────────
    (tools/modeldata/mdata/derived.py snow_conditions: what snow needs coming together, something
    falling or about to and the temperatures right for it to settle as snow), in five steps and the

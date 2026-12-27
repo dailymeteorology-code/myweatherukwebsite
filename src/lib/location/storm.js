@@ -31,7 +31,9 @@ export function lightningSummary(l) {
 }
 
 /* ── the storms the atmosphere favours (CAPE: the energy for them; deep wind shear: how organised they
-   get) and the hail they could bring (more CAPE, more shear, a lower freezing level, bigger hail) ── */
+   get) and the hail they could bring: what the updraught can grow (its energy, and wind shear to keep it going: without that
+   no large hail), less what melts on the way down from a high freezing level. In warm, moist air stones of 1 to 2 cm melt
+   too, so over Singapore there is none to speak of, whatever the energy ── */
 export function stormType(cape, shearKmh) {
   if (cape == null || cape < 100 || shearKmh == null) return null;
   const kt = shearKmh / 1.852;
@@ -40,12 +42,13 @@ export function stormType(cape, shearKmh) {
   return { type: 'Short-lived storms', words: 'weak wind shear: single storms that grow and die away within an hour' };
 }
 const HAIL = ['Small hail, under 1 cm', 'Hail 1 to 2 cm', 'Large hail, 2 to 4 cm, possible', 'Very large hail, over 4 cm, possible'];
-export function hailSize(cape, shearKmh, frz) {
+/** `frz`: the freezing level in metres; where the forecast has none (abroad) the temperature `t2` stands in, at 6.5 °C a kilometre. */
+export function hailSize(cape, shearKmh, frz, t2 = null) {
   if (cape == null || cape < 150) return null;
-  let band = cape < 400 ? 0 : cape < 1000 ? 1 : cape < 2000 ? 2 : 3;
-  if ((shearKmh ?? 0) / 1.852 >= 40 && cape >= 800) band = Math.min(3, band + 1);
-  if ((frz ?? 0) > 3500) band = Math.max(0, band - 1);
-  return HAIL[band];
+  const kt = (shearKmh ?? 0) / 1.852, level = frz ?? (t2 == null ? 0 : t2 / 0.0065);
+  const energy = (cape < 400 ? 0 : cape < 1000 ? 1 : cape < 2000 ? 2 : 3) + (kt >= 40 && cape >= 800 ? 1 : 0);
+  const aloft = Math.min(energy, kt >= 40 ? 3 : kt >= 20 ? 2 : 1);
+  return HAIL[aloft - (level > 4500 ? 2 : level > 3500 ? 1 : 0)] ?? null;
 }
 
 /* ── what changed: the newest run against the one before, here, from now. `days` are the page's own (shape): a line that

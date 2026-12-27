@@ -98,7 +98,7 @@ function partWords(model, part, from, to, U, day = null) {
   if (wet?.all) weather = wet.text;
   else if (wet?.first) { const then = skyWord(wet.after.filter((h) => !isWet(h.cond)), isDay); weather = `${wet.text}${then ? `, then ${low(then)}` : ''}${wet.more}`; }
   else if (wet) weather = `${sky}, with ${low(wet.text)}`;
-  else weather = sky ? `${sky}${hs.length >= 4 ? ' and dry' : ''}` : null;
+  else weather = sky && hs.length >= 4 ? `${sky.replace(' and ', ', ')} and dry` : sky || null;                     // "Hot, sunny and dry"
   if (weather && frostyStart) weather = `A frosty start, then ${low(weather)}`;
   if (weather) {
     /* how much, when it is worth saying: rain in mm, snow as its depth (10 mm of water ~ 10 cm) */

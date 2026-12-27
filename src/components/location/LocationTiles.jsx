@@ -12,7 +12,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
-import { beaufort, compass, condLabel, fogLikely, hhmm, moonPhase, sunTimes, thunderOver, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { beaufort, compass, condLabel, fogLikely, hhmm, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
@@ -133,9 +133,8 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const fogSoon = n12.find((h) => h.cond === 'fog');
   const thunder = n24.reduce((m, h) => Math.max(m, h.pThunder ?? 0), 0);
   const cape = n24.reduce((m, h) => Math.max(m, h.cape ?? 0), 0);
-  const stormAt = n24.find((h) => h.cond === 'thunder' || h.cond === 'thunderShowers');
   /* the next 24 hours by TCM NOVA, MyWeatherUK's thunderstorm model */
-  const novaPeak = thunderOver((model.nova?.hours || []).filter((x) => x.t > nowMs - 30 * 60e3 && x.t <= nowMs + 24 * 36e5), model.nova?.day);
+  const storms = stormsAhead(model, nowMs), novaPeak = storms.risk;
   const novaLv = thunderRisk(novaPeak);
   const frost = next(18).reduce((a, h) => (h.ground != null && (a == null || h.ground < a.ground) ? h : a), null);
   const lying = model.hours[model.nowIdx]?.snowLying ?? 0;
@@ -240,13 +239,13 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
         <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
           <div className="lw-big">{Math.round(cape)}<small>J/kg</small></div>
           <div className="lw-mini">most storm fuel (CAPE) in the next 24 h</div>
-          <div className="lw-foot">{stormAt ? `Thunderstorms possible around ${hhmm(stormAt.t)}.` : cape >= 300 ? 'Some storm fuel in the air, but storms are unlikely.' : 'No thunderstorms expected.'}</div>
+          <div className="lw-foot">{storms.any ? `Thunderstorms possible around ${hhmm(storms.at)}.` : cape >= 300 ? 'Some storm fuel in the air, but storms are unlikely.' : 'No thunderstorms expected.'}</div>
         </Tile>
       ) : (
         <Tile icon={CloudLightning} label="Thunder" layer="thunder" onOpen={onOpen}>
           <div className="lw-big">{thunder}<small>%</small></div>
           <div className="lw-mini">chance of lightning within 16 km, next 24 h</div>
-          <div className="lw-foot">{thunder >= 30 ? 'Thunderstorms are possible.' : cape >= 300 ? 'Some storm fuel in the air, but storms are unlikely.' : 'No thunderstorms expected.'} Storm fuel (CAPE) up to {Math.round(cape)} J/kg.</div>
+          <div className="lw-foot">{storms.any ? 'Thunderstorms are possible.' : cape >= 300 ? 'Some storm fuel in the air, but storms are unlikely.' : 'No thunderstorms expected.'} Storm fuel (CAPE) up to {Math.round(cape)} J/kg.</div>
         </Tile>
       )}
 

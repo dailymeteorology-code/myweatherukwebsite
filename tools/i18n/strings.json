@@ -1,5 +1,5 @@
 {
- "made": "2026-12-27T17:57:01.802Z",
+ "made": "2026-12-27T18:05:18.956Z",
  "files": 337,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -564,7 +564,6 @@
   "An unexpected error occurred.",
   "An update is already running.",
   "and",
-  "and dry",
   "and ECMWF's ensemble",
   "and the air is close to saturated.",
   "and the control run",
@@ -7089,7 +7088,7 @@
   "{0}. Normal: 1991–2020.",
   "{0}. Open details",
   "{0}. Open the Warnings tab.",
-  "{0}. Storm energy (CAPE) up to {1} J/kg{2}; wind shear now {3} km/h.{4}",
+  "{0}. Storm energy (CAPE) up to {1} J/kg{2}; wind shear now {3}.{4}",
   "{0}. TCM V3, run of {1}",
   "{0}{1} from about {2}.",
   "{0}{1} risk",

@@ -3,7 +3,8 @@
    coldest of the night after it and the high the warmest of 06:00 to 18:00; both are now those of midnight to midnight, UK time. The day in words and the days to plan for are here too (25 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareDays, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, wxWords } from '../src/lib/ukvLocation.js';
+import { hailSize } from '../src/lib/location/storm.js';
+import { compareDays, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
 import { eventsAhead, fogSpells } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
@@ -154,6 +155,39 @@ test('rain that comes again is said to, not only to clear', (t) => {
   assert.equal(says(first, ['2026-12-28T06:00', '2026-12-28T09:00']), 'Light rain from about 18:00, clearing by 19:00.');
   /* raining now */
   assert.equal(says(['2026-12-27T12:00', '2026-12-27T19:00'], ['2026-12-27T22:00', '2026-12-27T23:00']), 'Light rain, clearing by 19:00, then more from 22:00.');
+});
+
+test('a hot day in words: one "and"', () => {
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` };
+  const from = utc('2026-07-20T00:00'), fc = forecast(from, 72, (x) => 24 + 9 * Math.sin(((x - utc('2026-07-20T09:00')) / (12 * H)) * Math.PI));
+  fc.v.tcc = fc.v.tcc.map(() => 3);
+  const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), from + 6 * H), real = Date.now;
+  Date.now = () => from + 6 * H;
+  try { assert.match(writtenForecast(m, U).find((p) => p.key === 'tomorrow').text, /^Hot, sunny and dry\. Highs of 33°C\./); } finally { Date.now = real; }
+});
+
+test('storms are spoken of where they are forecast, not for the fuel alone', () => {
+  const now = utc('2026-12-27T18:10'), at = (h, x) => ({ t: utc('2026-12-27T18:00') + h * H, cond: 'clear', cape: 1700, pThunder: null, ...x });
+  const calm = Array.from({ length: 48 }, (_, h) => at(h)), storm = calm.map((x, h) => (h === 9 ? { ...x, cond: 'thunder' } : x));
+  assert.equal(stormsAhead({ full: calm }, now).any, false, 'fuel, and no storm in the forecast');
+  assert.deepEqual(stormsAhead({ full: storm }, now), { risk: null, any: true, at: utc('2026-12-28T03:00') });
+  assert.equal(stormsAhead({ full: calm.map((x, h) => (h === 30 ? { ...x, cond: 'thunder' } : x)) }, now).any, false, 'past the next 24 hours');
+  /* where TCM NOVA reaches, its risk decides, whatever else the forecast has */
+  const nova = (p) => ({ hours: calm.map((x) => ({ t: x.t, p, s: 0 })), day: null });
+  assert.equal(stormsAhead({ full: storm, nova: nova(1) }, now).any, false);
+  const some = stormsAhead({ full: calm, nova: nova(8) }, now);
+  assert.equal(some.any, true); assert.equal(some.risk.p, 8);
+});
+
+test('hail: none large without wind shear, and none to speak of where it melts on the way down', () => {
+  assert.equal(hailSize(3251, 16, null, 31), null, 'Singapore');
+  assert.equal(hailSize(2500, 20, 3000), 'Hail 1 to 2 cm', 'much energy, no shear');
+  assert.equal(hailSize(1200, 60, 3000), 'Large hail, 2 to 4 cm, possible');
+  assert.equal(hailSize(2200, 90, 3000), 'Very large hail, over 4 cm, possible', 'supercells');
+  assert.equal(hailSize(2200, 90, 3900), 'Large hail, 2 to 4 cm, possible', 'supercells in hot air');
+  assert.equal(hailSize(300, 30, 1500), 'Small hail, under 1 cm', 'a cold April shower');
+  assert.equal(hailSize(300, 30, 3800), null, 'a warm one');
+  assert.equal(hailSize(100, 30, 1500), null);
 });
 
 test('places side by side: "Today" only where it is the same day at each of them', () => {
