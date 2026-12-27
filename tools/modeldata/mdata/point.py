@@ -164,6 +164,7 @@ SPECS = {
     # a week out, a deterministic model's rain is a matter of where within a wider area: 24 km
     'mo_global': dict(grid='eu', vars=MOG_VARS, keep=2, rain_km=24.0, sky_km=8.0, from_lead=90, direct=True),
 }
+LONG = {'ukv': 120, 'mix': 114}                              # hours: a run that goes this far is a long one (as server/modelData.js targets2 asks for them)
 SKY = ('tcc', 'lcc', 'mcc', 'hcc')
 PCT = {'lo': 0, 'hi': 254, 'scale': 'lin', 'unit': '%'}       # a chance: the byte is the percentage
 
@@ -464,10 +465,23 @@ def radar_part(run_s):
 
 
 def prune2(model):
+    """The newest cubes stay, `keep` of them, and the newest long one whatever its age: MWUK SHORT reaches T+114 from its 03Z and 15Z runs
+    alone, and a place's days have nothing else between T+54 and the Global's cube. (With three kept, the long one went as the third
+    run after it was built: until the next long one, twice a day, the days had no weather for 24 hours, and as the server
+    wants a long one it was built again every three minutes, 40 s each time, and dropped again; 27 Dec 2026.)"""
     base = POINT2 / model
     tags = sorted(p.name for p in base.iterdir() if p.is_dir() and (p / 'manifest.json').exists())
-    for t in tags[:-SPECS[model]['keep']]:
-        shutil.rmtree(base / t, ignore_errors=True)
+    stay = set(tags[-SPECS[model]['keep']:])
+    for t in reversed(tags) if model in LONG else ():
+        try:
+            if json.loads((base / t / 'manifest.json').read_text())['steps'][-1] >= LONG[model]:
+                stay.add(t)
+                break
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+    for t in tags:
+        if t not in stay:
+            shutil.rmtree(base / t, ignore_errors=True)
     for p in base.glob('*.partial'):
         if time.time() - p.stat().st_mtime > 3600:
             shutil.rmtree(p, ignore_errors=True)

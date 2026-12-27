@@ -171,6 +171,25 @@ def test_the_cube_has_the_visibility_and_the_chance_of_fog_as_the_maps_have_them
     assert man['made'] == 10**9 * made['vis'] + 1000 * (made['precip_rate'] + made['rain_chance']) + made['precip_total']
 
 
+def test_the_newest_long_cube_stays_beside_the_newest_ones(tmp_path, monkeypatch):
+    """MWUK SHORT is long at 03 and 15 UTC alone: with the runs of 06, 09 and 12 built, the one of 03 is still the days' beyond T+54."""
+    monkeypatch.setattr(point, 'POINT2', tmp_path)
+
+    def have(top):
+        for tag, n in top.items():
+            (tmp_path / 'mix' / tag).mkdir(parents=True, exist_ok=True)
+            (tmp_path / 'mix' / tag / 'manifest.json').write_text(json.dumps({'steps': list(range(n + 1))}))
+        point.prune2('mix')
+        return sorted(p.name[9:11] for p in (tmp_path / 'mix').iterdir())
+    d = '20261227T'
+    assert have({f'{d}0000Z': 54, f'{d}0300Z': 114, f'{d}0600Z': 54, f'{d}0900Z': 54}) == ['03', '06', '09']
+    assert have({f'{d}1200Z': 54}) == ['03', '06', '09', '12']
+    assert have({f'{d}1500Z': 102}) == ['03', '09', '12', '15']            # still coming in: the server asks for the old one until it is long
+    assert have({f'{d}1500Z': 114}) == ['09', '12', '15']                  # a newer long one: the old one goes
+    (tmp_path / 'mix' / f'{d}1500Z' / 'manifest.json').write_text('{')      # one that cannot be read is no trouble
+    assert have({f'{d}1800Z': 54, f'{d}2100Z': 54}) == ['15', '18', '21']
+
+
 # ── the first hours again, with a newer radar image in them ─────────────────
 def test_the_first_hours_with_a_newer_radar_image_are_what_the_whole_made_again_has(tmp_path, monkeypatch):
     """radar_part writes beside the cube, for the steps the radar changes, what building all of the cube again would put there."""
