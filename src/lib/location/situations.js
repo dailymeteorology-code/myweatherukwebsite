@@ -2,7 +2,7 @@
    settle, the night sky (stargazing, aurora, meteor showers) and the weather for event days. Each
    function looks at the shaped forecast (ukvLocation.js shape) and returns null when it has nothing to
    say, so its card shows only when it matters. Every number comes from the forecast's own hours. */
-import { atClock, hhmm, ukDay, dayLabel, rateOf, moonPhase, condLabel, weatherBetween, fogLikely, snowsHard } from '../ukvLocation.js';
+import { atClock, hhmm, ukDay, dayLabel, rateOf, snowIn, moonPhase, condLabel, weatherBetween, fogLikely, snowsHard } from '../ukvLocation.js';
 
 const clock = (ms) => (hhmm(ms) === '00:00' ? 'midnight' : hhmm(ms));
 /* "23:00" today, "05:00 tomorrow", "05:00 Tue": said from now */
@@ -111,9 +111,10 @@ export function snowSettle(model, nowMs = Date.now()) {
   for (const h of hs) {
     const g = h.ground ?? h.t2 ?? 5;
     const rate = rateOf(h);
-    const water = h.span > 0 && h.snow != null ? h.snow : (h.snowRate ?? 0) * Math.max(1, h.span || 1);
+    const water = h.span > 0 && h.snow != null ? snowIn(h) : (h.snowRate ?? 0) * Math.max(1, h.span || 1);
     const settles = snowy(h) && (h.kind === 'snow' ? g <= 0.5 || (g <= 2 && rate >= 1.5) : g <= 0 && rate >= 1);
-    if (settles) {
+    if (!settles && h.kind === 'snow' && h.amount > 0 && g <= 0.5) depth += water;      // (the snow of an hour that is not drawn as a wet one: ukvLocation.js amountOf)
+    else if (settles) {
       depth += water * (h.kind === 'snow' ? 1 : 0.5);
       settledHours += h.span || 1;
       if (!firstSettle) firstSettle = h;

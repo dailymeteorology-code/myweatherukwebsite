@@ -87,6 +87,13 @@ def test_middle_is_the_median_where_all_count_in_full():
         assert np.isnan(got[6, 120])
 
 
+def test_the_middle_of_a_total_is_the_uks_where_all_count_in_full():
+    A = np.random.default_rng(6).gamma(0.5, 5, (9, 40, WIDE[1])).astype(np.float32)
+    A[4, 3:7, 90:130] = np.nan
+    got = E.middle([np.pad(a, ((0, WIDE[0] - 40), (0, 0))) for a in A], ['gfs'] * 9, core=0.5)[:40]
+    assert np.allclose(got, C._middle_half(A), rtol=1e-5) and not np.allclose(got, np.nanmedian(A, 0), rtol=1e-2)
+
+
 def test_no_edge_shows_where_a_model_ends():
     """ICON-EU and ARPEGE say 10 everywhere they reach, the world's models 0 to 4."""
     mids = ['gfs', 'ifs', 'mo_global', 'icon_europe', 'arpege', 'ukv']
@@ -113,6 +120,9 @@ def test_the_spread_and_the_mean_without_numba_agree(monkeypatch):
     slow = E.middle(F, mids, 1)
     assert np.array_equal(np.isnan(fast), np.isnan(slow))
     assert np.nanmax(np.abs(fast - slow)) < 1e-4
+    wide = E.middle(F, mids, 1, 0.5)
+    monkeypatch.undo()
+    assert np.nanmax(np.abs(E.middle(F, mids, 1, 0.5) - wide)) < 1e-4 and np.nanmax(np.abs(wide - slow)) > 0.01
 
 
 # ── rain within windows ──
@@ -254,7 +264,7 @@ def test_mwuk_europes_total_goes_on_when_a_member_ends(monkeypatch):
     monkeypatch.setattr(m, '_raw', lambda mid, mrun, var, step: np.full(WIDE, rate[mid] * step, np.float32))
     t = {h: m.field(T0, h, 'precip_total', None) for h in (27, 30, 33, 45, 48, 60)}
     fell = lambda a, b, place: float((t[b] - t[a])[spot(*place)]) / (b - a)                     # noqa: E731
-    assert fell(27, 30, LONDON) == pytest.approx(3.5)                        # the UKV's own ground: the middle of all six
+    assert fell(27, 30, LONDON) == pytest.approx((2 / 2 + 3 + 4 + 6 / 2) / 3, abs=0.01)         # the UKV's own ground: the middle half of all six
     assert fell(30, 33, LONDON) == pytest.approx(3.0)                        # without it
     assert fell(45, 48, LONDON) == pytest.approx(2.5)                        # and without ICON-EU
     assert fell(27, 30, ROME) == pytest.approx(3.0) == fell(30, 33, ROME)    # where the UKV does not reach

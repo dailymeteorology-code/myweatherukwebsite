@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom } from '../ukvLocation.js';
+import { amountOf, snowIn, condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom } from '../ukvLocation.js';
 import { daqiWord } from './outside.js';
 import { roadIce, fogSpells } from './situations.js';
 
@@ -14,7 +14,7 @@ const DIRS = ['northerly', 'north-easterly', 'easterly', 'south-easterly', 'sout
 const dirWord = (deg) => (deg == null ? '' : DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]);
 const clock = (ms) => (hhmm(ms) === '00:00' ? 'midnight' : hhmm(ms));
 const low = (s) => (s ? s[0].toLowerCase() + s.slice(1) : s);
-const sum = (hs, k) => hs.reduce((s, h) => s + (h.span > 0 ? h[k] ?? 0 : 0), 0);
+const sum = (hs, of) => hs.reduce((s, h) => s + (h.span > 0 ? of(h) ?? 0 : 0), 0);
 const maxBy = (hs, f) => hs.reduce((a, b) => ((f(b) ?? -Infinity) > (f(a) ?? -Infinity) ? b : a), hs[0]);
 
 /* the sky over a part's dry hours, as the days card words it */
@@ -105,7 +105,7 @@ function partWords(model, part, from, to, U, day = null) {
   if (weather && frostyStart) weather = `A frosty start, then ${low(weather)}`;
   if (weather) {
     /* how much, when it is worth saying: rain in mm, snow as its depth (10 mm of water ~ 10 cm) */
-    const rain = sum(hs, 'precip'), snow = sum(hs, 'snow');
+    const rain = sum(hs, amountOf), snow = sum(hs, snowIn);
     if (snow >= 0.5 && snow >= rain / 2) weather += `, ${snow >= 10 ? Math.round(snow) : snow.toFixed(snow >= 1 ? 0 : 1)} cm of snow possible`;
     else if (rain >= 2) weather += `, around ${U.fmtRain(rain, rain >= 10 ? 0 : 1)} in all`;
     out.push(`${weather}.`);
@@ -240,7 +240,7 @@ export function mattersToday(model, warnings, U, outside = null) {
   const ice = roadIce(model, nowMs)?.spells.find((s) => s.from < end);
   if (ice) out.push({ key: 'ice', kind: 'ice', label: ice.level >= 2 ? 'Icy roads and paths' : 'Frost or ice in places', sub: since(ice.from), card: 'roads', rank: 3 });
   const wetPeak = maxBy(hs, rateOf);
-  const total = sum(hs, 'precip');
+  const total = sum(hs, amountOf);
   if (rateOf(wetPeak) >= 4 || total >= 15) out.push({ key: 'rain', kind: 'rain', label: 'Heavy rain', sub: `around ${clock(wetPeak.t)}`, card: 'precip', rank: 4 });
   const fog = fogSpells(model, nowMs)?.spells.find((s) => s.from < end);
   if (fog) out.push(fogChip(fog, nowMs));

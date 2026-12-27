@@ -68,7 +68,7 @@ import '@/components/location/location.css';
 import { currentUser, loadRecent, rememberSearch, forgetSearch, clearRecent } from '@/lib/locationHistory';
 import { fetchAllWarningsForPoint } from '@/lib/locationWarnings';
 import {
-  chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourFrom, hourOf, sunElevation, compass,
+  amountOf, chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourFrom, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
   clockZone, dayWords, setClock, timeThere, wxWords,
@@ -280,7 +280,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           let body;
           if (view === 'precip') {
             const rate = k === 0 ? (model.now.precipRate ?? rateOf(h)) : rateOf(x);
-            const amount = !q && x.span > 0 && x.precip != null ? x.precip : (rate ?? 0) * (q ? 0.25 : 1);
+            const amount = q ? q.amount ?? (rate ?? 0) * 0.25 : x.span > 0 && x.precip != null ? amountOf(x) : rate ?? 0;
             const band = intensityOf(rate), kd = PRECIP_KINDS[x.kind] || PRECIP_KINDS.rain;
             body = (
               <>
@@ -392,7 +392,7 @@ function PrecipCard({ model }) {
       const s = h0 + k * 36e5;
       const e = model.full.find((h) => h.t > s && startOf(h) <= s);
       if (!e) break;
-      hs.push(e.span > 1 ? { ...e, t: s + 36e5, span: 1, precip: e.precip == null ? null : e.precip / e.span } : e);
+      hs.push(e.span > 1 ? { ...e, t: s + 36e5, span: 1, precip: e.precip == null ? null : e.precip / e.span, amount: e.amount == null ? null : e.amount / e.span } : e);
     }
   }
   const wetHours = hs.slice(1).filter((h) => isWet(h.cond));   // the hours to come; the radar speaks for now

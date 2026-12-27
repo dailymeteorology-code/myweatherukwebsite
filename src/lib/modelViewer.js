@@ -33,8 +33,9 @@ const VAR_V = { ptype: 2, snow_cond: 2 };
 /* MWUK SHORT 2 (23 Dec 2026) and MWUK 2 (25 Dec 2026): their rain covers what the radar's does. MWUK 3 and MWUK Europe 2 (25 Dec 2026):
    its temperature, wind and pressure from what each model was measured to be worth (tools/modeldata/mdata/weights.py).
    MWUK 5 and MWUK Europe 4 (26 Dec 2026): running totals that go on where they were when one of its models ends.
-   MWUK 6 and MWUK Europe 5 (27 Dec 2026): its visibility from how damp the models' air is, not the middle of theirs */
-const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 3, consensus: 6, consensus_eu: 5, mix_eu: 2 };
+   MWUK 6 and MWUK Europe 5 (27 Dec 2026): its visibility from how damp the models' air is, not the middle of theirs.
+   MWUK 7 and MWUK Europe 6 (27 Dec 2026): its running totals day by day, each the middle of what its models have for that day */
+const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 3, consensus: 7, consensus_eu: 6, mix_eu: 2 };
 
 /* The display grid in use (lib/modelGrids): the UKV's 2 km grid or the global models' wide 8 km
    one. NX, NY, GRID and REGIONS are live bindings: setGrid() switches them for every importer. */

@@ -12,7 +12,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
-import { beaufort, compass, condLabel, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { amountOf, snowIn, beaufort, compass, condLabel, feelsLike, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
@@ -112,7 +112,8 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
 
   /* feels like */
   const dFeel = (now.feels ?? now.t2) - now.t2;
-  const feelText = dFeel <= -1.5 ? 'The wind makes it feel colder than it is.' : dFeel >= 1.5 ? 'Humidity makes it feel warmer than it is.' : 'About the same as the actual temperature.';
+  const byDryAir = now.t2 >= 15 && now.t2 - (feelsLike(now.t2, now.td, 0) ?? now.t2) >= -dFeel / 2;       // most of it is there without any wind (22° and 1 mph in Los Angeles)
+  const feelText = dFeel <= -1.5 ? (byDryAir ? 'The dry air makes it feel cooler than it is.' : 'The wind makes it feel colder than it is.') : dFeel >= 1.5 ? 'Humidity makes it feel warmer than it is.' : 'About the same as the actual temperature.';
   /* UV */
   const uvToday = today?.hours.filter((h) => h.full && h.uvi != null) || [];
   const uvPeak = uvToday.reduce((a, b) => (b.uvi > (a?.uvi ?? -1) ? b : a), null);
@@ -123,8 +124,8 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const nextSun = st.rise && nowMs < st.rise ? ['Sunrise', st.rise] : st.set && nowMs < st.set ? ['Sunset', st.set] : ['Sunrise', tomorrow?.rise];
   const sunDay = st.set && nowMs > st.set && tomorrow ? tomorrow : st;          // after dark, tomorrow's times
   /* rain */
-  const rain24 = n24.reduce((s, h) => s + (h.span > 0 ? h.precip ?? 0 : 0), 0);
-  const wetDay = model.days.find((d, i) => i > 0 && d.rain >= 1);
+  const rain24 = n24.reduce((s, h) => s + (h.span > 0 ? amountOf(h) ?? 0 : 0), 0);
+  const wetDay = (model.outlook?.days || model.days).find((d) => !d.isToday && d.rain >= 1);                    // the ten-day list's day: a night's rain is the evening's before, there and here
   /* pressure trend over the next three hours */
   const p3 = model.full.find((h) => h.t >= nowMs + 3 * 36e5);
   const dp = p3 && now.mslp != null ? p3.mslp - now.mslp : 0;
@@ -139,7 +140,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const frost = next(18).reduce((a, h) => (h.ground != null && (a == null || h.ground < a.ground) ? h : a), null);
   const lying = model.hours[model.nowIdx]?.snowLying ?? 0;
   const coldest = next(18).reduce((a, h) => (h.t2 != null && (a == null || h.t2 < a.t2) ? h : a), null);
-  const snow24 = n24.reduce((s, h) => s + (h.span > 0 ? h.snow ?? 0 : 0), 0);                // 1 mm of water is about 1 cm of new snow
+  const snow24 = n24.reduce((s, h) => s + (h.span > 0 ? snowIn(h) ?? 0 : 0), 0);                // 1 mm of water is about 1 cm of new snow
   const asSnow = rain24 >= 0.05 && snow24 >= 0.8 * rain24;
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);

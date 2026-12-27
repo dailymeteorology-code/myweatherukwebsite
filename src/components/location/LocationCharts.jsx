@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely, wxWords } from '@/lib/ukvLocation';
+import { amountOf, atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely, wxWords } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -163,9 +163,9 @@ const DASHED = ['overview', 'temp', 'wind', 'humidity', 'pressure'];
 const sky = (h) => (isWet(h.cond) ? classify({ ...h, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 }) : h.cond);
 const stepsOf = (hours) => hours.flatMap((h, i) => {
   const n = hours[i + 1];
-  if (n && beginsAt(n) > h.t) return [{ ...h, precip: null, pRain: null, cond: sky(h) }, { ...n, t: beginsAt(n) }];
+  if (n && beginsAt(n) > h.t) return [{ ...h, precip: null, amount: null, pRain: null, cond: sky(h) }, { ...n, t: beginsAt(n) }];
   if (!h.obs || h.onward || !n?.cond || n.obs || !h.cond) return [onward(h)];
-  return [{ ...h, span: n.span, precip: n.precip, pRain: n.pRain, kind: n.kind, cond: isWet(n.cond) ? n.cond : sky(h) }];
+  return [{ ...h, span: n.span, precip: n.precip, amount: n.amount, pRain: n.pRain, kind: n.kind, cond: isWet(n.cond) ? n.cond : sky(h) }];
 });
 
 const STEP = 15 * 60e3;                                  // the arrow keys move a quarter of an hour
@@ -370,7 +370,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
   const hs = obs.length ? [...obs, ...fcHours.filter((h) => h.t > obsEnd)] : fcHours;
   const fs = hs.filter((h) => h.full || h.obs);
   /* the kinds that fall during the day itself, not in the hours either side of it that carry the curves to its edges */
-  const falls = fs.filter((h) => h.span > 0 && (h.precip ?? 0) >= 0.05 && h.t > x0 && beginsAt(h) < x1);
+  const falls = fs.filter((h) => h.span > 0 && amountOf(h) >= 0.05 && h.t > x0 && beginsAt(h) < x1);
   const kinds = KIND_KEYS.filter((k) => falls.some((h) => h.kind === k));
   /* a series drawn in two parts: dashed through the observed hours, solid through the forecast */
   const split = (it, list, f) => {
@@ -436,7 +436,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     const tPts = hs.filter((h) => h.t2 != null).map((h) => [h.t, T(h.t2)]);
     const left = domain(tPts.map((p) => p[1]), { span: 6, pad: 0.22 });
     left.fmt = (x) => `${Math.round(x)}°`;
-    const bars = fs.filter((h) => h.span > 0 && (h.precip ?? 0) >= 0.05).map((h) => [h.t - h.span * 36e5, h.t, (h.precip ?? 0) / h.span, (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
+    const bars = fs.filter((h) => h.span > 0 && amountOf(h) >= 0.05).map((h) => [h.t - h.span * 36e5, h.t, amountOf(h) / h.span, (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
     /* the bars keep to the lower third: a heavy hour (4 mm) reaches a third of the way up */
     const right = { lo: 0, hi: Math.max(4, ...bars.map((b) => b[2])) * 3, ticks: [], fmt: () => '', hidden: true };
     plot = {
@@ -455,7 +455,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         return (
           <>{tipHead(t, h)}
             <div>Temperature <b>{deg(v('t2', t, hs, T))}</b> · feels {deg(v('feels', t, hs.filter((x) => x.feels != null), T))}</div>
-            {h.precip != null && <div>{h.precip >= 0.05 ? <><b>{U.fmtRain(h.precip)}</b> {`of ${what}`}{h.span > 1 ? ` in ${SPANS[h.span] ?? h.span} hours` : ''}</> : h.likely ? POSSIBLE[h.kind] : isWet(h.cond) ? `A trace of ${what}` : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>}
+            {amountOf(h) != null && <div>{amountOf(h) >= 0.05 ? <><b>{U.fmtRain(amountOf(h))}</b> {`of ${what}`}{h.span > 1 ? ` in ${SPANS[h.span] ?? h.span} hours` : ''}</> : h.likely ? POSSIBLE[h.kind] : isWet(h.cond) ? `A trace of ${what}` : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>}
             <div>Wind {U.fmtWind(v('wind', t))} {compass(hourAt(t).wdir)}{gust != null ? `, gusts ${U.fmtWind(gust)}` : ''}</div>
           </>
         );
@@ -504,7 +504,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     legend = [['Temperature', 'linear-gradient(90deg,#4fc8f0,#f2d43c,#ff7a2f)'], ['Feels like', 'rgba(255,255,255,0.75)'], ['Dew point', '#7fe0cf']];
   } else if (metric === 'rain') {
     /* each bar in the colour of what is falling (PRECIP_KINDS, as on the precipitation card) */
-    const bars = fs.filter((h) => h.span > 0).map((h) => [h.t - h.span * 36e5, h.t, U.precip((h.precip ?? 0) / h.span), (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
+    const bars = fs.filter((h) => h.span > 0).map((h) => [h.t - h.span * 36e5, h.t, U.precip((amountOf(h) ?? 0) / h.span), (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
     const left = domain(bars.map((b) => b[2]), { min: 0, span: U.precipUnit === 'in' ? 0.04 : 1 });
     left.fmt = (x) => (x ? `${x}` : '0');
     const right = { lo: 0, hi: 100, ticks: [0, 50, 100], fmt: (x) => `${x}%` };
@@ -515,7 +515,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         const h = fs.find((x) => x.span > 0 && t >= x.t - x.span * 36e5 && t < x.t) || hourAt(t);
         return (
           <>{tipHead(t)}
-            <div><b>{U.fmtRain(h.precip ?? 0)}</b> {h.span > 1 ? `in the ${h.span === 6 ? 'six' : 'three'} hours to ${hhmm(h.t)}` : `in the hour to ${hhmm(h.t)}`}{(h.precip ?? 0) >= 0.05 ? ` · ${(PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).long || (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name}` : ''}</div>
+            <div><b>{U.fmtRain(amountOf(h) ?? 0)}</b> {h.span > 1 ? `in the ${h.span === 6 ? 'six' : 'three'} hours to ${hhmm(h.t)}` : `in the hour to ${hhmm(h.t)}`}{amountOf(h) >= 0.05 ? ` · ${(PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).long || (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name}` : ''}</div>
             <div>Chance of rain {rnd(v('pRain', t))}%</div>
           </>
         );

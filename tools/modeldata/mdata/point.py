@@ -139,7 +139,8 @@ def cube(run_s):
 #   mix        the days: the MWUK Mix (UKV + ICON-EU, mdata/mix.py)
 #   consensus  MWUK (since 26 Dec 2026), which the page lays over the hours and the days alike: a day's title came from
 #              one model and the hours under it from another, and on 8 days of 75 they told two stories. The layers
-#              made for each of its runs anyway, to T+168, and from them what falls over each step (mdata/carry.py)
+#              made for each of its runs anyway, to T+168, and from them what falls over each step: by its maps of the rain
+#              (mdata/carry.py), which say what an hour is drawn as, and by its map of the running total (_mwuk_sum), its amount
 #   mo_global  the days beyond the Mix: the Met Office Global from T+90, read straight from AWS
 #              (frames already made are used), only the steps and fields the days need
 #
@@ -367,12 +368,25 @@ def _by_the_day(falls, total, steps, told=-1):
     return out
 
 
+def _snow_by_air(t, td):
+    """How likely what falls is snow by the air at the ground (temperature and dew point, C), as the logarithm of the odds: the rule of
+    the places abroad (server/worldWeather.js snowShare, which names its source)."""
+    rh = 100 * np.exp(17.625 * td / (243.04 + td) - 17.625 * t / (243.04 + t))
+    return (10.04 - 1.41 * t - 0.09 * np.clip(rh, 0, 100)).astype(np.float32)
+
+
+def _odds(p):
+    p = np.clip(p, 0.02, 0.98)
+    return np.log(p / (1 - p))
+
+
 def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
     """What falls over each of MWUK's steps, the rain carried from its map at one end to the one at the other (mdata/carry.py)
-    and brought to the day's sum (_by_the_day), and how much of that is snow: two stacks of bytes, precip_step's and per
-    cent, none at the first step. Its type of precipitation at both ends says how much is snow; where it was dry at both and
-    something fell between, that of the rain about it, or failing that its temperature. Worked out on a wider window, so that
-    rain can come in from beyond this one's edges."""
+    and brought to the day's sum (_by_the_day), and how much of what falls there is snow: two stacks of bytes, precip_step's and per
+    cent, none at the first step. Its type of precipitation at both ends says how much is snow; where it was dry at both, the
+    air does (_snow_by_air), moved by up to 0.7 C to where what falls round about turns to snow: a valley at 5 C under hills with
+    snow on them has rain (27 Dec 2026: "5 C, falling as snow" at Inverness). Worked out on a wider window, so that rain can come
+    in from beyond this one's edges."""
     from scipy import ndimage
     from .carry import amount
     from .common import encode
@@ -393,7 +407,7 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
         code = np.nan_to_num(get('ptype', h)).astype(np.int32)
         share = np.select([code > 189, code > 126, code > 63], [0.0, 1.0, 0.5], 0.0).astype(np.float32)     # derived.typed_rate
         wet = np.where(code > 0, np.nan_to_num(rate), 0).astype(np.float32)
-        return dict(rate=rate, wet=wet, snow=wet * share)
+        return dict(rate=rate, wet=wet, snow=wet * share, air=_snow_by_air(get('t2', h), get('td2', h)))
     before = None
     for i, h in enumerate(steps):
         try:
@@ -407,13 +421,11 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
             total[i] = None if h else np.zeros(now['rate'].shape, np.float16)
         if before is not None:
             mm = amount(before['rate'], now['rate'], h - steps[i - 1])
-            w, s = before['wet'] + now['wet'], before['snow'] + now['snow']
-            W, S = ndimage.gaussian_filter(w, 6), ndimage.gaussian_filter(s, 6)
+            w, s, air = before['wet'] + now['wet'], before['snow'] + now['snow'], (before['air'] + now['air']) / 2
+            W, S, A = (ndimage.gaussian_filter(x, 6) for x in (w, s, w / (1 + np.exp(-np.nan_to_num(air)))))
             with np.errstate(invalid='ignore', divide='ignore'):
-                part = np.select([w > 0, W > 0.002], [s / w, S / W], np.nan)
-            loose = (mm > 0) & ~np.isfinite(part)
-            if loose.any():
-                part = np.where(loose, np.clip((2.0 - get('t2', h)) / 2.0, 0, 1), part)
+                p = 1 / (1 + np.exp(-air - np.where(W > 0.002, np.clip(_odds(S / W) - _odds(A / W), -1, 1), 0)))
+                part = np.select([w > 0, p < 0.1, p > 0.9], [s / w, 0, 1], p)       # (_mwuk_sum has an amount where the maps have none)
             falls[i] = mm.astype(np.float16)
             snow[i] = np.where(np.isfinite(mm), np.rint(100 * np.nan_to_num(part)), 255).astype(np.uint8)[cut]
         before = now
@@ -423,8 +435,49 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
     return out, snow
 
 
+def _mwuk_sum(run, steps, r0, r1, c0, c1, total=None):
+    """What MWUK's map of its running total adds over each of its steps, in precip_step's bytes, none at the first: the amount of an
+    hour, a half-day or a day at a place, so that they add up to what that map says fell (28 Dec 2026). precip_step goes on saying
+    which hours are drawn as wet ones and how hard it rains in them: it has rain only where the members have it at once, and so a
+    day with a chance of 93 % stood there without a drop, while each of them had its 3 mm at one time or another.
+    Against the radar at some 860 points, on start times of 2026 (40 for the hours of the first day, 59 for the rest) and with
+    nothing fitted to them, a day's amount is wrong by 1.93 mm instead of 1.97 in the first two days, 2.24 instead of 2.49 on the
+    fourth and 2.80 instead of 2.92 on the seventh (in winter 2.41, 2.48 and 3.53 instead of 2.56, 2.83 and 3.89); half a day's by
+    1.12 instead of 1.15, 1.35 instead of 1.46 and 1.69 instead of 1.71; a single hour's of the first day by as much as before
+    (0.15). Of the half-days with 0.5 mm or more the page called 26 % dry in the first two days, 50 % on the fourth and 54 % on the
+    seventh: now 5, 9 and 11 %. (It has 0.2 mm or more on more of those that stay dry: 27, 32 and 49 % instead of 8, 5 and 16.)
+    Where the maps draw 2 to 4 mm in an hour, 1.5 came, and this has 1.6.
+    Each amount is reckoned from what the bytes have come to so far, so that their rounding does not add up."""
+    from .common import encode
+    from .models import MODELS
+
+    def own(h):
+        try:
+            return MODELS['consensus']._total(run, h, 'precip_total')
+        except (OSError, ValueError, KeyError):                # (a member's frames are gone: the map's own, rounded as it is)
+            q, head = _raw_again(run_dir('consensus', run, 'precip_total') / f'{h}.bin')
+            return _lut(head)[q]
+    total = total or own
+    enc = VARIABLES['precip_step']
+    lut = np.nan_to_num(_lut({'scale': 'lin', **enc}))
+    out = np.full((len(steps), r1 - r0, c1 - c0), 255, np.uint8)
+    said = None                                                # what the bytes have come to so far
+    for i, h in enumerate(steps):
+        try:
+            now = np.asarray(total(h), np.float32)[r0:r1, c0:c1] if h else np.zeros(out.shape[1:], np.float32)
+        except (OSError, ValueError, KeyError):
+            said = None                                        # (a step not made: nothing is said of the time either side of it)
+            continue
+        if said is None:
+            said = now.copy()
+            continue
+        out[i] = encode(np.maximum(now - said, 0), enc)
+        said += lut[out[i]]
+    return out
+
+
 # MWUK's first hours are joined to the newest radar image again and again (mdata/ahead.py): what changes of a place with them
-RADAR_VARS = ('precip_rate', 'precip_step', 'p_rain', 'snow_share')
+RADAR_VARS = ('precip_rate', 'precip_step', 'p_rain', 'snow_share', 'precip_sum')
 
 
 def radar_start(run, model='consensus'):
@@ -458,8 +511,9 @@ def radar_part(run_s):
         rate[i] = _raw_again(run_dir('consensus', run, 'precip_rate') / f'{h}.bin')[0][r0:r0 + nr, c0:c0 + nc]
     mm, snow = _mwuk_rain(run, steps, r0, r0 + nr, c0, c0 + nc, told=n - 1)
     rain = _own_chance(run, steps, r0, r0 + nr, c0, c0 + nc)
+    adds = _mwuk_sum(run, steps, r0, r0 + nr, c0, c0 + nc)
     name = f"radar-{_utc(start['at']):%Y%m%dT%H%MZ}.u8"
-    np.stack([a.reshape(n, nr * nc).T for a in (rate, mm, rain, snow)], 1).tofile(base / f'{name}.part')
+    np.stack([a.reshape(n, nr * nc).T for a in (rate, mm, rain, snow, adds)], 1).tofile(base / f'{name}.part')
     os.replace(base / f'{name}.part', base / name)
     write_json(base / 'radar.json', {'at': start['at'], 'to': start['to'], 'file': name, 'order': list(RADAR_VARS), 'steps': steps,
                                      'built': datetime.now(timezone.utc).isoformat()})
@@ -572,6 +626,7 @@ def cube2(model, run_s):
             put('p_rain', _own_chance(run, steps, r0, r1, c0, c1) if model == 'consensus' else _chance(arr, _lut(enc), 0.1, disc(spec['rain_km'])), PCT, have)
             if snowy is not None:
                 put('snow_share', snowy, PCT, have)
+                put('precip_sum', _mwuk_sum(run, steps, r0, r1, c0, c1), enc, have)
         if v == 'lightning' and 'bolt_km' in spec:
             put('p_thunder', _chance(arr, _lut(enc), 0.01, disc(spec['bolt_km'])), PCT, have)
         if v in ('precip_step', 'precip_rate', 'snow_rate') and model == 'mo_global':

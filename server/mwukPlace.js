@@ -6,6 +6,10 @@
    chance of fog. Everything else (the wind's direction, the layers and the base of the cloud, lightning, UV, the freezing level)
    stays the finer model's.
 
+   What falls has two numbers (28 Dec 2026): `precip_step`, the rain MWUK's maps have over the hour, which says whether it is a wet one
+   and how hard it falls, and `precip_sum`, what its map of the running total adds over it, which is the amount the page gives. So the
+   hours, a half-day and a day add up to what that map says fell (mdata/point.py _mwuk_sum).
+
    Measured at 165 weather stations in the UK and Ireland, 3 to 72 hours ahead, weeks not used to fit it: against the UKV's own
    run of three hours LATER, MWUK's temperature is 6 to 14 % nearer, its dew point 9 to 28 %, its wind 8 to 13 %, its gusts 5 to 15 %
    and its cloud 3 to 15 %. From the same start it is ahead of MWUK SHORT as well, but for cloud and gusts in the first day (even). Its
@@ -77,8 +81,8 @@ function holesFilled(base, { times: T, v: X }) {
   return { ...base, times: rows.map((r) => r.t), src: put(base.src, () => base.runs.length), span: put(base.span), v, p_rain: put(base.p_rain), p_thunder: put(base.p_thunder) };
 }
 
-/** `base` (locationWeather.js layered) with MWUK's own (`mw`, the same from its cube: precip_step over each of its steps,
-    snow_share how much of that is snow, per cent) laid over it from MWUK's first step to its last; a day past that its level
+/** `base` (locationWeather.js layered) with MWUK's own (`mw`, the same from its cube: precip_step and precip_sum over each of its steps,
+    snow_share how much of them is snow, per cent) laid over it from MWUK's first step to its last; a day past that its level
     has faded out. Nothing of either is changed. Adds MWUK's run to `runs`, and `mwuk`: { ri, from, to, fog: the chance of fog is
     its own }; a hole in `base` has MWUK's own times in it. */
 export function layMwuk(given, mw) {
@@ -159,7 +163,7 @@ export function layMwuk(given, mw) {
   }
 
   /* ── what falls ── the hours a step's amount covers: the base's own, and MWUK's where only it has one there */
-  const mm = X.precip_step || [], rate = X.precip_rate || [], share = X.snow_share || [], chance = mw.p_rain || [];
+  const mm = X.precip_step || [], total = X.precip_sum || [], rate = X.precip_rate || [], share = X.snow_share || [], chance = mw.p_rain || [];
   const old = base.v.precip_step || [];
   let prev = null;
   for (let i = 0; i < n; i++) {
@@ -186,7 +190,7 @@ export function layMwuk(given, mw) {
     if (k1 < 0 || !(w > 0) || (old[i] == null && !(T[k1] === t && has('tcc', i)))) continue;
     const a = t - w;
     if (a < T[0] || t > T[last]) continue;
-    let sum = 0, snow = 0, whole = true;
+    let sum = 0, snow = 0, whole = true, adds = 0, addsSnow = 0;
     const told = [];
     for (let k = stepAt(a) + 1; k <= last && T[k - 1] < t; k++) {
       if (mm[k] == null) { whole = false; break; }
@@ -198,12 +202,18 @@ export function layMwuk(given, mw) {
       }
       sum += mm[k] * part;
       snow += mm[k] * part * ((share[k] ?? 0) / 100);
+      adds = total[k] == null || adds == null ? null : adds + total[k] * part;                     // (none of a cube made before there was one)
+      addsSnow += (total[k] ?? 0) * part * ((share[k] ?? 0) / 100);
       if (chance[k] != null) told.push({ p: part >= 0.999 ? chance[k] : chanceIn(chance[k], part), span: (to - from) / HOUR });
     }
     if (!whole) continue;
     const now = T[k1] === t && rate[k1] != null ? rate[k1] : sum / (w / HOUR), white = sum > 0 ? snow / sum : (share[k1] ?? 0) / 100;
     col('precip_step')[i] = r2(sum);
     col('snow_step')[i] = r2(snow);
+    if (adds != null) {
+      col('precip_sum')[i] = r2(adds);
+      col('snow_sum')[i] = r2(addsSnow);
+    }
     col('precip_rate')[i] = r2(now);
     col('snow_rate')[i] = r2(now * white);
     if (told.length) pRain[i] = Math.round(chanceOver(told, (t - T[0]) / DAY));

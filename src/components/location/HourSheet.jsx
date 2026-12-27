@@ -11,7 +11,7 @@ import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
 import {
   atClock, hhmm, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
-  sourceName, fromThisHour, onward, wxWords,
+  sourceName, fromThisHour, onward, wxWords, amountOf,
 } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
@@ -71,6 +71,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
   const deg = (c) => (c == null ? '—' : `${Math.round(U.temp(c))}${U.tempUnit}`);
   const rate = rateOf(x);
   const falling = rate >= 0.1 || (x.precip ?? 0) >= 0.1;
+  const amount = x.span > 0 ? amountOf(x) : null, inIt = amount >= 0.05 ? `${U.fmtRain(amount, 1)} in ${x.span === 1 ? 'the hour' : `${x.span} hours`}` : null;
   const kind = PRECIP_KINDS[x.kind] || PRECIP_KINDS.rain;
   const sc = snowChance(x.snowCond);
   const ts = thunderRisk(x.nova);
@@ -140,11 +141,12 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
         <div className="lw-sh-body">
           {falling ? (
             <Row icon={Umbrella} label={kind.name} value={U.fmtRate(rate)}
-              sub={[x.span > 0 && x.precip != null ? `${U.fmtRain(x.precip, 1)} in ${x.span === 1 ? 'the hour' : `${x.span} hours`}` : null, x.pRain != null ? `chance ${x.pRain}%` : null].filter(Boolean).join(' · ')}>
+              sub={[inIt, x.pRain != null ? `chance ${x.pRain}%` : null].filter(Boolean).join(' · ')}>
               <i className="lw-sh-kind" style={{ background: `linear-gradient(180deg, ${kind.top}, ${kind.bottom})` }} />
             </Row>
           ) : (
-            <Row icon={Umbrella} label={x.likely ? kind.name : 'Rain'} value={x.likely ? 'Possible' : 'Dry'} sub={x.pRain != null ? `chance ${x.pRain}%` : null} />
+            <Row icon={Umbrella} label={x.likely || amount >= 0.1 ? kind.name : 'Rain'} value={x.likely || amount >= 0.1 ? 'Possible' : 'Dry'}
+              sub={[amount >= 0.1 ? inIt : null, x.pRain != null ? `chance ${x.pRain}%` : null].filter(Boolean).join(' · ') || null} />
           )}
           {sc && <Row icon={Snowflake} label="Snow chance" value={sc.word}><i className="lw-sh-kind" style={{ background: sc.colour }} /></Row>}
           {ts && <Row icon={Zap} label="Thunderstorms" value={inPct(x.nova.p / 100)} sub={`${ts.word} risk · TCM NOVA`} />}

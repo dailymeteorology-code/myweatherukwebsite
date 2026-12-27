@@ -87,6 +87,29 @@ test('a longer step\'s rain is shared among the hours in it, half evenly and hal
   near(out.v.precip_rate[5], out.v.precip_step[5]);            // between two, what falls in the hour
 });
 
+test('the amount of an hour is what the running total adds over it, and the maps\' rain stays beside it', () => {
+  /* four steps the maps have dry but for the last, while the total grows by 1.8 mm; a third of it snow in the second */
+  const b = steps(range(0, 12), { ...UKV, precip_step: (h) => (h === 8 ? 2 : 0) });
+  const own = { precip_rate: 0, precip_step: (h, i) => (i ? (h === 12 ? 3 : 0) : null), precip_sum: (h, i) => (i ? [0, 0.3, 0.6, 0.6, 0.3][i] : null), snow_share: (h) => (h === 6 ? 50 : 0) };
+  const out = layMwuk(b, mwuk([0, 3, 6, 9, 12], own)), sum = (k, from, to) => range(from, to).reduce((s, h) => s + out.v[k][h], 0);
+  assert.equal(out.v.precip_step[2], 0);                       // what the hour's symbol goes by
+  near(out.v.precip_sum[2], 0.1);
+  near(sum('precip_sum', 1, 12), 1.8, 0.03);
+  near(sum('precip_step', 1, 12), 3, 0.03);
+  near(out.v.precip_sum[8], 0.6 * (1 / 3 + 1) / 2);            // inside a longer step as its rain is
+  near(sum('snow_sum', 4, 6), 0.3, 0.02);
+  assert.equal(out.v.snow_step[5], 0);
+  assert.equal(out.v.precip_sum[0], null);
+  /* three of its hours in one step of the other model */
+  near(layMwuk(steps([0, 3, 6], UKV), mwuk(range(0, 6), { precip_step: 0, precip_sum: (h, i) => (i ? h / 10 : null) })).v.precip_sum[2], 1.5);
+  /* a cube made before there was such a number, or one step without it: none, and all else as it was */
+  const { precip_sum, ...before } = own, old = layMwuk(b, mwuk([0, 3, 6, 9, 12], before)), { precip_sum: s, snow_sum: w, ...rest } = out.v;          // eslint-disable-line no-unused-vars
+  assert.equal(old.v.precip_sum, undefined);
+  assert.deepEqual(old.v, rest);
+  const gap = layMwuk(steps([0, 6, 12], UKV), mwuk([0, 3, 6, 9, 12], { ...own, precip_sum: (h) => (h === 3 ? null : 0.4) })).v.precip_sum;
+  assert.deepEqual(gap, [null, null, 0.8]);
+});
+
 test('three of its hours make a step of three, with the chance of all of them together', () => {
   const b = steps([0, 3, 6], UKV);
   const out = layMwuk(b, mwuk(range(0, 6), { precip_step: (h, i) => (i ? h / 10 : null), snow_share: (h) => (h > 4 ? 100 : 0) }, { p: (h) => 10 * h }));

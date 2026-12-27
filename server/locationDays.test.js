@@ -4,8 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hailSize } from '../src/lib/location/storm.js';
-import { chanceOf, compareDays, howDry, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
-import { eventsAhead, fogSpells } from '../src/lib/location/situations.js';
+import { amountOf, chanceOf, compareDays, dayText, howDry, quartersOf, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
+import { eventsAhead, fogSpells, snowSettle } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
 
@@ -57,6 +57,9 @@ test('what changed since the last run never gives a day another number than the 
   assert.deepEqual(says(c, { hi: 12.6, lo: 1.2, rainSoFar: null }), []);                                  // and 1 this morning
   /* 12 mm to come and 3 fallen: the page's 15 */
   assert.deepEqual(says(ch(run(10, 1), run(10, 0.25)), { hi: 10, lo: 4, rainSoFar: 3 }), ['wetter, 15 mm of rain, not 6 mm']);
+  /* the amounts the page adds up, where both runs have them; of two of which one has not, nothing is said */
+  assert.deepEqual(says(ch(run(10, 0, { amount: 1 }), run(10, 0, { amount: 0.25 })), { hi: 10, lo: 4, rainSoFar: 3 }), ['wetter, 15 mm of rain, not 6 mm']);
+  assert.deepEqual(says(ch(run(10, 0, { amount: 1 }), run(10, 0)), { hi: 10, lo: 4 }), []);
   /* a step of three hours with its own highest */
   assert.deepEqual(says(ch(run(10, 1, { span: 3, hi: 12 }), run(10, 1)), { hi: 12, lo: 4 }), ['warmer, a high of 12°C, not 10°C']);
 });
@@ -394,6 +397,82 @@ test('a half-day wet by its chance alone: its likeliest hours show it, and one w
   }
   assert.equal(wed.dayPart.cond, 'showers');
   assert.equal(onward(at(m.full, '29T21')).likely, true);               // the hour shown at 21:00 is the one that begins there
+});
+
+test('a day has the rain that the running total adds, and the symbols of its hours stay those of the maps', () => {
+  /* Inverness, 31 December 2026, from the page of 27 December: 37 to 48 % in every three hours, every map of them dry, 3 mm in the total */
+  const t0 = utc('2026-12-27T12:00'), hour = Array.from({ length: 49 }, (_, i) => t0 + i * H), three = Array.from({ length: 26 }, (_, i) => t0 + 48 * H + (i + 1) * 3 * H), times = [...hour, ...three];
+  const of = (f) => times.map(f), day = (t) => t > utc('2026-12-31T06:00') && t <= utc('2027-01-01T06:00'), wet = (t) => t === utc('2026-12-30T12:00');
+  const page = (t2, amounts = true) => {
+    const mm = of((t) => (wet(t) ? 1.2 : 0)), adds = of((t) => (day(t) ? 0.4 : wet(t) ? 0.7 : 0)), snowy = t2 < 1 ? 1 : 0;
+    const fc = {
+      times, src: of(() => 0), span: of((_, i) => (i === 0 ? 0 : i < 49 ? 1 : 3)), p_rain: of((t) => (day(t) ? 42 : wet(t) ? 70 : 5)), p_thunder: of(() => 0), cell: {},
+      runs: [{ model: 'mix', run: new Date(t0).toISOString() }, { model: 'consensus', run: new Date(t0).toISOString() }], mwuk: { ri: 1, from: t0, to: times.at(-1) },
+      v: { t2: of(() => t2), td2: of(() => t2 - 1), tskin: of(() => t2 - 1), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1005), tcc: of(() => 90), vis: of(() => 20),
+        precip_rate: mm.map((x) => x / 3), precip_step: mm, snow_rate: mm.map((x) => (snowy * x) / 3), snow_step: mm.map((x) => snowy * x), ...(amounts ? { precip_sum: adds, snow_sum: adds.map((x) => snowy * x) } : {}) },
+    };
+    const m = shape(answer({ forecast: fc, outlook: fc }), t0 + 6 * H), days = m.outlook.days;
+    return { m, thu: days.find((d) => d.day === '2026-12-31'), wed: days.find((d) => d.day === '2026-12-30') };
+  };
+  const { m, thu, wed } = page(6), was = page(6, false);
+  assert.ok(Math.abs(thu.rain - 3.2) < 1e-9, `${thu.rain}`);
+  assert.equal(was.thu.rain, 0);
+  assert.ok(Math.abs(wed.rain - 0.7) < 1e-9);                                    // less than the maps have, where the total says so
+  for (const k of ['dayPart', 'nightPart']) assert.deepEqual([thu[k].cond, thu[k].pRain, wed[k].cond], [was.thu[k].cond, was.thu[k].pRain, was.wed[k].cond]);
+  assert.ok(thu.dayPart.rain > 1.5);
+  assert.equal(thu.dayPart.fallKind, 'rain');
+  const plain = (list) => JSON.parse(JSON.stringify(list, (k, x) => (/^amount/.test(k) ? undefined : x)));
+  assert.deepEqual(plain(m.full), plain(was.m.full));                             // the hours themselves: their weather, kind and rate as they were
+  const h = m.full.find((x) => day(x.t));
+  assert.deepEqual([h.precip, amountOf(h), amountOf(onward(m.full[m.full.indexOf(h) - 1]))], [0, 0.4, 0.4]);
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm, d = 1) => `${mm.toFixed(d)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };
+  assert.match(dayText(m.days.find((d) => d.day === '2026-12-31'), U), / · 2\.4 mm of rain$/);
+  /* and as snow by the same share: 3 cm on frozen ground, though no hour of it is drawn as a snowy one */
+  const cold = page(-1);
+  assert.ok(Math.abs(cold.thu.snow - 3.2) < 1e-9);
+  assert.equal(cold.thu.dayPart.fallKind, 'snow');
+  assert.equal(cold.m.full.find((x) => day(x.t)).kind, 'snow');
+  const settled = snowSettle({ ...cold.m, full: cold.m.full.filter((x) => x.t >= utc('2026-12-30T00:00')) }, utc('2026-12-30T06:00'));
+  assert.ok(settled.depth > 3 && settled.depth < 4, `${settled.depth}`);
+});
+
+test('the quarters of an hour share both its numbers: what the maps have for their weather, what the total adds for their amounts', () => {
+  const t0 = utc('2026-12-30T00:00'), times = Array.from({ length: 30 }, (_, i) => t0 + i * H), of = (f) => times.map((_, i) => f(i));
+  const drawn = { 13: 0.8, 14: 0.8 }, adds = { 11: 0.2, 13: 0.4, 14: 1.2 };
+  const fc = {
+    times, src: of(() => 0), span: of((i) => (i ? 1 : 0)), p_rain: of((i) => (drawn[i] ? 80 : 30)), p_thunder: of(() => 0), runs: [{ model: 'mix', run: new Date(t0).toISOString() }], cell: {},
+    v: { t2: of(() => 8), td2: of(() => 6), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1005), tcc: of(() => 90), vis: of(() => 20),
+      precip_rate: of((i) => (i === 13 ? 1.6 : 0)), precip_step: of((i) => drawn[i] ?? 0), snow_rate: of(() => 0), snow_step: of(() => 0), precip_sum: of((i) => adds[i] ?? 0), snow_sum: of(() => 0) },
+  };
+  const m = shape(answer({ forecast: fc, outlook: fc }), t0 + H), at = (i) => quartersOf(m, m.full.find((h) => h.t === t0 + (i - 1) * H), t0 + H);
+  const sum = (qs, f) => Math.round(1000 * qs.reduce((s, q) => s + f(q), 0)) / 1000;
+  assert.deepEqual([11, 13, 14].map((i) => [at(i).length, sum(at(i), amountOf), sum(at(i), (q) => q.precipRate / 4)]), [[4, 0.2, 0], [4, 0.4, 0.8], [4, 1.2, 0.8]]);
+  assert.ok(at(11).every((q) => !isWet(q.cond)) && at(13).some((q) => isWet(q.cond)));
+  delete fc.v.precip_sum;                                                        // a cube without the amounts: as it was, the rate for a quarter of an hour
+  const was = shape(answer({ forecast: fc, outlook: fc }), t0 + H);
+  assert.ok(quartersOf(was, was.full.find((h) => h.t === t0 + 12 * H), t0 + H).every((q) => amountOf(q) == null));
+});
+
+test('a day has the rain and the chance of its own hours, from midnight to midnight', () => {
+  /* steps of three hours past two days: 2 mm from 21:00 to midnight on the 30th, 3 mm in the three hours after it */
+  const t0 = utc('2026-12-27T00:00'), times = [...Array.from({ length: 49 }, (_, i) => t0 + i * H), ...Array.from({ length: 28 }, (_, i) => t0 + 48 * H + (i + 1) * 3 * H)];
+  const page = (t0, times) => {
+    const of = (f) => times.map(f), rain = (t) => (t === utc('2026-12-31T00:00') || t === utc('2027-07-02T00:00') ? 2 : t === utc('2026-12-31T03:00') ? 3 : 0);
+    const fc = {
+      times, src: of(() => 0), span: of((t, i) => (i ? (t - times[i - 1]) / H : 0)), p_rain: of((t) => (rain(t) ? 90 : 0)), p_thunder: of(() => 0), runs: [{ model: 'mix', run: new Date(t0).toISOString() }], cell: {},
+      v: { t2: of(() => 8), td2: of(() => 6), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1005), tcc: of(() => 90), vis: of(() => 20),
+        precip_rate: of((t) => rain(t) / 3), precip_step: of(rain), snow_rate: of(() => 0), snow_step: of(() => 0) },
+    };
+    return shape(answer({ forecast: fc, outlook: fc }), t0 + H).days;
+  };
+  const say = (days, d) => { const x = days.find((y) => y.day === d); return [Math.round(x.rain * 100) / 100, x.pRain]; };
+  const winter = page(t0, times);
+  assert.deepEqual(['2026-12-29', '2026-12-30', '2026-12-31'].map((d) => say(winter, d)), [[0, 0], [2, 90], [3, 90]]);
+  /* in summer a step goes over midnight: two of its three hours are the first day's */
+  const s0 = utc('2027-06-29T00:00'), summer = page(s0, Array.from({ length: 40 }, (_, i) => s0 + i * 3 * H));
+  const [a, b] = [say(summer, '2027-07-01'), say(summer, '2027-07-02')];
+  assert.deepEqual([a[0], b[0]], [1.33, 0.67]);
+  assert.ok(a[1] > b[1] && a[1] < 90 && b[1] > 50, `${a[1]} ${b[1]}`);
 });
 
 test('the last days: of a wet half-day the likeliest hours are the wet ones, and one with next to nothing in it is possible', () => {

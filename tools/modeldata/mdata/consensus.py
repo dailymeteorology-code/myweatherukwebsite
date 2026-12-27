@@ -49,9 +49,9 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
     the first hours, and past two days by how many of ECMWF's 30 to 50 forecasts bring it too (mdata/chance.py);
   * vis, fog_chance (since 27 Dec 2026): the visibility, and in how many of 100 such cases there is fog (under 1 km), by how
     near its dew point five of the members have the air (mdata/fog.py), to T+168;
-  * precip_total, snow_total: the median of each member's total since this run's own time (TOTALS:
-    a member's run can start up to 12 hours earlier), going on from where it was when one of them ends (the
-    module's Totals); snow_acc is snow_total in cm at 10:1;
+  * precip_total, snow_total: what falls since this run's own time, day by day the middle of the members' own (TOTALS: a
+    member's run can start up to 12 hours earlier), going on from where it was when one of them ends (the module's Totals);
+    snow_acc is snow_total in cm at 10:1;
   * wdir10: the direction of the members' mean wind;
   * rain_agree: the share of the members giving rain there (0.2 mm/h or more, each read as the radar's);
   * t2_spread, mslp_spread: how far apart the members are (their standard deviation);
@@ -70,8 +70,8 @@ those forecasts), those that are a mean since the step before taken about the mo
 together say where it falls, each by its share (SHARE); and that ground is given the rates they have between
 them. On the same forecasts, each half read with the tables of the other, the rain covers 11 %, 2 mm/h or more
 1.6 %, and the fractions skill (over 6 to 62 km, the mean of 0.1, 0.5 and 2 mm/h) is 0.465 where the median had
-0.373: 0.501 and 0.430 in the first day, 0.423 and 0.245 from the fourth on. The totals are still the median of the
-members' totals: over a day they were near what England's rain gauges caught.
+0.373: 0.501 and 0.430 in the first day, 0.423 and 0.245 from the fourth on. The totals are the members' own, not the
+rates' (Totals, below): over a day they were near what England's rain gauges caught.
 
 Measured again on 26 Dec 2026, for the first two days, on 118 start times of 5 January to 22 December 2026, 3 to 48
 hours ahead, every week read with tables from the other weeks. Of the 2 km cells where the radar or the forecast had
@@ -95,9 +95,20 @@ Totals (26 Dec 2026). A member that ends, or whose longer run takes over, had an
 jumped as it went: on that morning's 06Z run it fell by up to 10 mm as the UKV's short run ended (T+57) and by up to 26 mm
 at T+120, and as GDPS ended (T+240) by more than 1 mm on 29 % of the map, so that "rain in the last 6 hours" had holes and
 rain that never fell. Now what falls from one step to the next is the difference of two medians of the same members, those
-with one run that has both ends, on top of the total before it (`_total`). Where all go on, that is their median, as before.
+with one run that has both ends, on top of the total before it (`_total`).
 The rounding stays (8 bits, 0.8 mm at 25 mm): sums of the members' hourly amounts would be finer, but the frame it is
 written to is rounded as much again.
+By days (28 Dec 2026). The middle of totals since the start is now one member's and now another's, so what it added over a
+day well ahead was no member's day: on the seventh it had 2 mm or more 1.3 times as often as the radar. Now each day from
+midnight to midnight UTC has the middle of what the members say falls in that day, and the total is one day after another
+(`_days`, `_sum`). The middle is the mean of the middle half of them (`_middle_half`): as near as the median, and it says
+less often that nothing falls, as it does not hang on one member and the rounding of its frame. On 59 start times of 2026 (a
+good third of them from November to February), at some 860 points that the radar sees well, a day's amount was wrong by 1.93
+mm instead of 1.99 in the first two days, 2.24 instead of 2.40 on the fourth and 2.80 instead of 3.01 on the seventh (in
+winter 2.41, 2.48 and 3.53 instead of 2.48, 2.67 and 3.83). Nothing in it was fitted to them. Windows of 12, 6 or 3 hours
+instead of 24 come a little nearer (1 to 4 %), but each is drier than the one before, and this has too little already from
+the fourth day on; the mean of all members was worse, and so were the shares they have in the rain. A place's hours have
+their amounts from it (mdata/point.py _mwuk_sum).
 
 A member's layers that are not made yet are made first: those on this grid here, those on the wide
 grid each in a process of its own (a process works on one grid, mdata/common.py).
@@ -135,7 +146,7 @@ SRC_OF = {'rain_chance': ['precip_rate'], 'rain_agree': ['precip_rate'], 't2_spr
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
 RAIN_MADE = 2                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
-TOTALS_MADE = 1                # the same for the totals; none before 26 Dec 2026
+TOTALS_MADE = 2                # the same for the totals; none before 26 Dec 2026, 1 until they were added up by days (28 Dec 2026)
 MEANS = {'icon', 'icon_europe', 'ifs', 'aifs', 'aigfs', 'arpege'}   # their rate is the mean since the step before
 # The rates of each member that come as often as the radar's rain.RADAR (0.05, 0.1, 0.2, 0.5, 1, 2, 4 and 8 mm/h), those
 # of MEANS about the moment. From 118 start times of 5 January to 22 December 2026, 3 to 48 hours ahead (ICON-EU 108 of
@@ -203,6 +214,22 @@ def _median(A):
         if gap.any():
             out[gap] = np.nanmedian(A[:, gap], 0)
     return out.astype(np.float32)
+
+
+def _middle_half(A):
+    """The mean of the middle half of a stack of fields, of those there are at each place: their values in order, from a quarter of
+    them up to three quarters (of nine, the middle three in full and three quarters of the two about them)."""
+    A = np.sort(A, 0)                                      # (gaps come last)
+    many = np.isfinite(A).sum(0)
+    out = np.full(many.shape, np.nan, np.float32)
+    for n in np.unique(many[many > 0]):
+        k = np.arange(n)
+        w = (np.clip(np.minimum(k + 1, 0.75 * n) - np.maximum(k, 0.25 * n), 0, None) / (0.5 * n)).astype(np.float32)
+        at = many == n
+        if at.all():
+            return np.tensordot(w[w > 0], A[:n][w > 0], 1)
+        out[at] = np.tensordot(w, A[:n, at], 1)
+    return out
 
 
 def _utc(s):
@@ -386,7 +413,7 @@ class ConsensusModel:
         self._entries, self._msteps = {}, {}           # makes MWUK's rain in a process of the wide grid)
         self._frac = None
         self._flock = threading.Lock()
-        self._ends, self._starts, self._joins, self._jlock = {}, {}, {}, threading.Lock()              # (the running totals: _total)
+        self._ends, self._starts, self._joins, self._jlock = {}, {}, {}, threading.RLock()             # (the running totals: _total)
         self._grown, self._more, self._mlock = {}, None, threading.Lock()                              # (and the radar's part in them)
 
     def runs(self, n=None):
@@ -690,9 +717,9 @@ class ConsensusModel:
             out.append(tuple(who.items()))
         return (out[1:2] or out) + out[1:]                 # (the first step has none before it: those of the next)
 
-    def _since(self, mid, mrun, run, var, h):
-        """A member's total at T+h since this run's own time, on this model's grid. Between two of its steps, or where one of
-        its frames is not there: drawn between those about it."""
+    def _since(self, mid, mrun, run, var, h, begin=0):
+        """A member's total at T+h since T+begin, on this model's grid. Between two of its steps, or where one of its frames is not
+        there: drawn between those about it."""
         own, before = self._mstep_list(mid, mrun), (run - mrun).total_seconds() / 3600
 
         def at(lead):
@@ -717,19 +744,19 @@ class ConsensusModel:
                 lo, a = 0, np.zeros_like(b)
             return a + (lead - lo) / (s - lo) * (b - a)
         a = at(before + h)
-        if before > 1e-6:                                  # less what had fallen by this run's own time: the same for all its steps
-            k = (mid, mrun, run, var)
+        if before + begin > 1e-6:                          # less what had fallen by then: the same for all the steps of a day
+            k = (mid, mrun, run, var, begin)
             start = self._starts.get(k)
             if start is None:
-                if len(self._starts) > 12:
+                if len(self._starts) > 27:                 # (nine members, three days: the steps come in their order)
                     self._starts.clear()
-                start = self._starts[k] = at(before).astype(np.float16)
+                start = self._starts[k] = at(before + begin).astype(np.float16)
             a = np.maximum(a - start, 0)
         return self._onto(mid, a, True)
 
     def _middle(self, who, fields):
-        """The middle of these members' fields."""
-        return _median(np.stack(fields))
+        """The middle of these members' totals."""
+        return _middle_half(np.stack(fields))
 
     def _total(self, run, h, var):
         """The running total at T+h: the members' own, and what the weather radar changes in it (the module's Radar)."""
@@ -774,34 +801,54 @@ class ConsensusModel:
             return ahead.own_total(run, self.grid, self.made.get(var, 0), h, lambda: self._sum(run, h, var))
         return self._sum(run, h, var)
 
+    def _days(self, run):
+        """Where the days of a run's total begin, as numbers of its steps: its first, and for every midnight UTC the last by then."""
+        st, out, night = self.steps(run), [0], run.replace(hour=0) + timedelta(days=1)
+        while night < run + timedelta(hours=st[-1]):
+            i = max(k for k, h in enumerate(st) if run + timedelta(hours=h) <= night)
+            if i > out[-1]:
+                out.append(i)
+            night += timedelta(days=1)
+        return out
+
     def _sum(self, run, h, var):
-        """The members' running total at T+h: the middle of those who say what falls up to it, and what the total was ahead of
-        them each time that one before them ended."""
+        """The members' running total at T+h: the days before it, one by one, and the hours since midnight. Of each the middle of
+        those who say what falls up to its end; and within it what the total was ahead of them each time that one before them ended."""
         st = self.steps(run)
         i = st.index(h)
         if h == 0:
             return np.zeros((GRIDS[self.grid]['ny'], GRIDS[self.grid]['nx']), np.float32)
 
-        def level(who, k):
+        def level(who, a, k):
             if len(who) < MIN_NOW:
                 raise KeyError(f'{self.label}: {len(who)} members at T+{st[k]}')
-            fields = [self._since(mid, mrun, run, var, st[k]) for mid, mrun in who]
+            fields = [self._since(mid, mrun, run, var, st[k], st[a]) for mid, mrun in who]
             with _COMBINE:
                 return self._middle([mid for mid, _ in who], fields)
+
+        def once(key, make):
+            with self._jlock:                              # worked out once, by the first step that needs it
+                if key not in self._joins:
+                    if len(self._joins) > 27:              # (one run's: fourteen days, and where its members end)
+                        self._joins = {k: v for k, v in self._joins.items() if k[:2] == (run, var)}
+                    self._joins[key] = np.nan_to_num(make()).astype(np.float16)
+                return self._joins[key]
+
+        def falls(who, a, b):
+            """What falls from step a, where a day begins, to b."""
+            out = level(who[b], a, b)
+            for k in range(a + 1, b):
+                if who[k] != who[k + 1]:
+                    out = out + once((run, var, k, who[k], who[k + 1]), lambda: level(who[k], a, k) - level(who[k + 1], a, k))        # noqa: B023 (called at once)
+            return np.maximum(out, 0)
         while True:
             try:
                 who = self._givers(run, var)
-                out = level(who[i], i)
-                for k in range(1, i):
-                    if who[k] != who[k + 1]:
-                        key = (run, var, k, who[k], who[k + 1])
-                        with self._jlock:                  # worked out once, by the first step that needs it
-                            if key not in self._joins:
-                                if len(self._joins) > 12:
-                                    self._joins.clear()
-                                self._joins[key] = np.nan_to_num(level(who[k], k) - level(who[k + 1], k)).astype(np.float16)
-                            out = out + self._joins[key]
-                return np.maximum(out, 0).astype(np.float32)
+                begins = [k for k in self._days(run) if k < i]
+                out = falls(who, begins[-1], i)
+                for a, b in zip(begins, begins[1:]):
+                    out = out + once((run, var, a, b, tuple(who[a + 1:b + 1])), lambda: falls(who, a, b))        # noqa: B023
+                return out.astype(np.float32)
             except _Ended as e:                            # a layer that was not made to its end: that run counts as far as it goes
                 self._ends[e.args[0], e.args[1], var] = e.args[2]
 

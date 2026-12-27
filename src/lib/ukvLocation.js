@@ -13,7 +13,7 @@
    ════════════════════════════════════════════════════════════════════════════ */
 
 import { RISKS, levelOfChances } from './stormRisk.js';
-import { chanceOver } from './rainChance.js';
+import { chanceIn, chanceOver } from './rainChance.js';
 
 const D = Math.PI / 180;
 
@@ -388,7 +388,15 @@ export function kindOf(share, t2, hail = 0, rate = 0) {
 }
 /** The share of an hour's precipitation falling as snow (its amounts, else its rates). */
 export const snowShareOf = (h) => ((h.precip ?? 0) > 0 && h.snow != null ? Math.min(1, h.snow / h.precip)
-  : h.precipRate ? Math.min(1, (h.snowRate ?? 0) / h.precipRate) : 0);
+  : h.precipRate ? Math.min(1, (h.snowRate ?? 0) / h.precipRate) : (h.amount ?? 0) > 0 ? Math.min(1, (h.amountSnow ?? 0) / h.amount) : 0);
+/* HOW MUCH FALLS (28 Dec 2026). An hour has two numbers. `precip` is the rain MWUK's maps have over it: it says whether the hour is a wet
+   one, how hard it falls and which symbol it gets. `amount` is what the map of the running total adds over it, and that is the number to
+   give and to add up. The maps are as sharp as rain is, so where the nine models agree on some rain in the day but not on when, every
+   hour of them is dry, and "Showers, 93 %" stood over a day without an amount while the total had 3 mm (Inverness, 27 Dec 2026). So an
+   hour at 40 % keeps the sky for its symbol and has its 0.2 mm. */
+/** The mm that fall in an hour (or a longer step): what the running total adds, else what the maps have; `snowIn`: as snow (its water). */
+export const amountOf = (h) => h.amount ?? h.precip ?? null;
+export const snowIn = (h) => (h.amount != null ? h.amountSnow ?? 0 : h.snow ?? null);
 /** mm/h over an hour (its amount over the hours it covers), or the rate at it. */
 export const rateOf = (h) => (h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0);
 
@@ -404,7 +412,7 @@ function giveOnward(list) {
     const n = list[i + 1];
     if (!n || !n.cond || !h.cond || beginsAt(n) > h.t) return;      // the last hour keeps its own
     h.onward = {
-      span: n.span, precip: n.precip, precipRate: n.precipRate, snow: n.snow, snowRate: n.snowRate, hailRate: n.hailRate,
+      span: n.span, precip: n.precip, amount: n.amount, amountSnow: n.amountSnow, precipRate: n.precipRate, snow: n.snow, snowRate: n.snowRate, hailRate: n.hailRate,
       pRain: n.pRain, snowCond: n.snowCond, kind: n.kind, likely: n.likely, to: n.t,
       cond: isWet(n.cond) ? n.cond : isWet(h.cond) ? drySky(h) : h.cond,
     };
@@ -546,6 +554,7 @@ function shaped(resp, nowMs) {
       t2: at('t2', i), td: at('td2', i), rh: at('rh2', i), ground: at('tskin', i),
       wind: at('wind10', i), gust: at('gust10', i), wdir: at('wdir10', i), mslp: at('mslp', i),
       precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
+      amount: at('precip_sum', i), amountSnow: at('snow_sum', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i),
       cloudBase: at('cloud_base', i), vis: at('vis', i), fog: at('fog', i), cape: at('cape_mu', i), lightning: at('lightning', i),
       frz: at('frz', i), snowLying: at('snow_swe', i), sw: at('sw_down', i),
@@ -607,6 +616,7 @@ function shaped(resp, nowMs) {
        hour where only MWUK has it (server/locationWeather.js fogNow, 27 Dec 2026: Princetown read "Fog" with a chance of 32 in 100). */
     ...(an?.vis != null ? { vis: an.vis, fog: an.vis < 1 ? an.fog ?? 100 : null } : {}),
     precipRate: radarRate ?? cur.precipRate, span: radarRate != null ? 0 : cur.span, precip: radarRate != null ? null : cur.precip,
+    ...(radarRate != null ? { amount: null, amountSnow: null } : {}),
     sun: sunElevation(nowMs, lat, lon), analysed: !!an, measured: radarRate != null, airports: an?.airports || null,
   };
   nowHour.isDay = nowHour.sun > -0.833;
@@ -673,21 +683,27 @@ function shaped(resp, nowMs) {
     const ahead = isToday ? hs.filter((h) => h.t >= nowMs - 60 * 60e3) : hs;
     const { hi = null, lo = null, hiAt = null, loAt = null } = dayRange(day) || {};
     const fullHs = hs.filter((h) => h.full);
-    const sum = (list, k) => list.reduce((s, h) => s + (h.span > 0 ? h[k] ?? 0 : 0), 0);
+    /* what falls in it, by the hours that each step covers: one that ends at midnight is the day's before (28 Dec 2026: with steps of three
+       hours a day had the rain from 21:00 to 21:00), and of one that goes over midnight, in summer, each day has its part */
+    const [d0, d1] = [atClock(day, 0), atClock(nextDay(day), 0)];
+    const falls = allFull.map((h) => ({ h, part: h.span > 0 ? (Math.min(h.t, d1) - Math.max(h.t - h.span * 36e5, d0)) / (h.span * 36e5) : 0 })).filter((x) => x.part > 1e-6);
+    const sum = (list, of) => list.reduce((s, { h, part }) => s + part * (of(h) ?? 0), 0);
     /* today: the radar's rain since midnight and the forecast for the hours still to come. The
        forecast's own total for the whole day counted the hours already gone as forecast, so a
        wet night under a dry morning still read as a rainy day. */
     const rainSoFar = isToday && observed?.precip_total != null ? observed.precip_total : null;
-    const rainAhead = rainSoFar != null ? sum(fullHs.filter((h) => h.t > nowMs), 'precip') : null;
-    const rain = rainSoFar != null ? rainSoFar + rainAhead : sum(fullHs, 'precip');
-    const snow = sum(fullHs, 'snow');
+    const toCome = rainSoFar != null ? falls.filter(({ h }) => h.t > nowMs) : falls;
+    const rainAhead = rainSoFar != null ? sum(toCome, amountOf) : null;
+    const rain = (rainSoFar ?? 0) + sum(toCome, amountOf);
+    const snow = sum(falls, snowIn);
+    const inHours = (rainSoFar ?? 0) + sum(toCome, (h) => h.precip);                // (what its wet hours have, for the day's symbol)
     const daylight = fullHs.filter((h) => h.isDay);
     const pool = (isToday ? ahead.filter((h) => h.full) : daylight.length ? daylight : fullHs);
     /* the day's weather: the most telling daytime hour once rain is worth a mention, else the cloud */
     let cond = 'cloudy';
     if (pool.length) {
       const wetHours = pool.filter((h) => isWet(h.cond));
-      if (wetHours.length && (rain >= 0.5 || wetHours.length >= 2)) cond = wetHours.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
+      if (wetHours.length && (inHours >= 0.5 || wetHours.length >= 2)) cond = wetHours.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
       else {
         const dry = pool.filter((h) => !isWet(h.cond));
         const fogs = dry.filter((h) => h.cond === 'fog' && fogLikely([h])).length;
@@ -706,7 +722,7 @@ function shaped(resp, nowMs) {
     const windyHours = pool.filter((h) => h.windy).length;
     return {
       day, label: dayLabel(day, today), isToday, hi, lo, hiAt, loAt, cond, rain, rainSoFar, rainAhead, snow, windy: windyHours >= 2,
-      pRain: whole(chanceOver(fullHs.filter((h) => !isToday || h.t > nowMs).map((h) => ({ p: h.pRain, span: h.span })), (atClock(day, 12) - nowMs) / 864e5)), pThunder: max('pThunder'), thunderPeak, gust: max('gust'), wind: max('wind'), wdir: strongest?.wdir ?? null,
+      pRain: whole(chanceOver(falls.filter(({ h }) => !isToday || h.t > nowMs).map(({ h, part }) => ({ p: part > 0.999 ? h.pRain : chanceIn(h.pRain, part), span: part * h.span })), (atClock(day, 12) - nowMs) / 864e5)), pThunder: max('pThunder'), thunderPeak, gust: max('gust'), wind: max('wind'), wdir: strongest?.wdir ?? null,
       uvi: max('uvi'), cape: max('cape'), sun: sunTimes(day, lat, lon), hours: hs,
       partial: hs.length && (hs[hs.length - 1].t - hs[0].t) < 18 * 36e5 && !isToday,
     };
@@ -824,7 +840,8 @@ export function minutelyText(mm, nowLabel) {
    between them the temperature, wind, cloud and pressure are drawn straight from one hour to the next
    (the wind's direction through its components), and the precipitation falling in the hour (the next
    hour's amount, what falls in the hour up to it) is shared among its quarters by the model's rates at
-   either end. While the radar carried forward reaches (the next hour and a half), each quarter's rain,
+   either end: what the maps have for their weather, what the running total adds (amountOf) for their
+   amounts. While the radar carried forward reaches (the next hour and a half), each quarter's rain,
    its chance and what is falling are the radar's. Of the hour we are in, only the quarters still to
    begin are given. */
 const QUARTER = 15 * 60e3;
@@ -836,7 +853,7 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
   const h1 = list[i + 1];
   if (i < 0 || !h1 || h1.t - h0.t !== 36e5) return [];
   const lerp = (a, b, f) => (a == null ? b : b == null ? a : a + (b - a) * f);
-  const amount = h1.span === 1 ? h1.precip : null;
+  const amount = h1.span === 1 ? h1.precip : null, adds = h1.span === 1 ? h1.amount ?? null : null;
   const r0 = h0.precipRate ?? 0, r1 = h1.precipRate ?? 0;
   const mids = [0, 1, 2, 3].map((k) => Math.max(0, lerp(r0, r1, (k + 0.5) / 4)));
   const sum = mids.reduce((s, x) => s + x, 0);
@@ -849,7 +866,8 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
     const t = h0.t + k * QUARTER;
     if (t < nowMs) continue;                                       // begun already
     const f = k / 4, near = k < 2 ? h0 : h1;
-    const mm = amount == null ? mids[k] * 0.25 : sum > 0 ? amount * (mids[k] / sum) : amount / 4;
+    const part = sum > 0 ? mids[k] / sum : 0.25;
+    const mm = amount == null ? mids[k] * 0.25 : amount * part;
     let rate = mm * 4, chance = h1.pRain, kind = null, radar = false;
     const seen = mins.filter((m) => m.t >= t && m.t < t + QUARTER);
     if (seen.length >= 14) {                                       // the radar reaches this quarter
@@ -868,6 +886,7 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
       hcc: lerp(h0.hcc, h1.hcc, f), vis: lerp(h0.vis, h1.vis, f), fog: near.fog, cape: near.cape, lightning: near.lightning,
       precipRate: rate, precip: null, snowRate: rate * (kind ? KIND_SHARE[kind] : share), snow: null, hailRate: h1.hailRate,
       pRain: chance, pThunder: near.pThunder, nova: near.nova, snowCond: near.snowCond,
+      ...(radar || adds == null ? {} : { amount: adds * part, amountSnow: (h1.amountSnow ?? 0) * part }),
     };
     q.feels = feelsLike(q.t2, q.td, q.wind);
     q.sun = sunElevation(t, model.lat, model.lon);
@@ -952,8 +971,9 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const max = (xs) => (xs.length ? Math.max(...xs) : null), min = (xs) => (xs.length ? Math.min(...xs) : null);
   const hi = max([...vals('t2'), ...amt.map((s) => s.tmax).filter((v) => v != null)]);
   const lo = min([...vals('t2'), ...amt.map((s) => s.tmin).filter((v) => v != null)]);
-  const rain = amt.reduce((s, x) => s + (x.precip ?? 0), 0);
-  const snow = amt.reduce((s, x) => s + (x.snow ?? 0), 0);
+  const rain = amt.reduce((s, x) => s + (amountOf(x) ?? 0), 0);
+  const snow = amt.reduce((s, x) => s + (snowIn(x) ?? 0), 0);
+  const inHours = amt.reduce((s, x) => s + (x.precip ?? 0), 0);                    // (what its wet hours have, for the symbol)
   /* the chance of rain at any time of it: that of all its hours together (rainChance.js: more than the likeliest one's), and past two
      days ahead that over the half-day itself, in which ECMWF's forecasts have their say (server/worldWeather.js mixChances) */
   const long = to - from >= 9 * 36e5, halves = long ? amt.filter((s) => s.pHalf != null) : [];       // (an evening has its own hours' chance)
@@ -962,15 +982,15 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const full = inst.filter((s) => s.cond);
   const wet = amt.filter((s) => s.cond && isWet(s.cond));
   const wetHours = wet.reduce((s, x) => s + (x.span || 1), 0);
-  const kinds = amt.filter((s) => (s.precip ?? 0) >= 0.1);
+  const kinds = amt.filter((s) => (s.amount != null ? s.amount > 0 : (s.precip ?? 0) >= 0.1));
   const byKind = {};
-  for (const s of kinds) byKind[s.kind] = (byKind[s.kind] || 0) + s.precip;
+  for (const s of kinds) byKind[s.kind] = (byKind[s.kind] || 0) + amountOf(s);
   const fallKind = Object.keys(byKind).sort((a, b) => byKind[b] - byKind[a])[0] || null;
   /* the part's weather: its most telling wet hour of what falls most (a night of sleet with an hour of
      snow said "Snow" over "0.7 mm, falling as sleet"), else the sky */
   let cond = full.length ? skyCond(full) : 'cloudy';
   const mostly = wet.filter((s) => s.kind === fallKind);
-  if (wet.length && (rain >= 0.5 || wetHours >= 2)) cond = (mostly.length ? mostly : wet).reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
+  if (wet.length && (inHours >= 0.5 || wetHours >= 2)) cond = (mostly.length ? mostly : wet).reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
   else if (full.filter((s) => s.cond === 'fog' && fogLikely([s])).length >= Math.max(1, full.length / 2)) cond = 'fog';
   else if (full.filter((s) => s.cond === 'windy').length >= 2) cond = 'windy';
   /* and so is whether it is wet: from a chance of 65 % on it is more likely than not a wet one, of two hours with rain or 0.5 mm (36 half-days
@@ -1042,6 +1062,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       t, span: ol.span[i] || 1, model: run.model !== 'ECMWF' && mwukHas(ol, t) ? 'consensus' : run.model, t2: at('t2', i), tmax: at('tmax_step', i), tmin: at('tmin_step', i),
       td: at('td2', i), rh: at('rh2', i), ground: at('tskin', i), wind: at('wind10', i), gust: at('gust10', i), wdir: at('wdir10', i),
       mslp: at('mslp', i), precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
+      amount: at('precip_sum', i), amountSnow: at('snow_sum', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i), vis: at('vis', i),
       fog: at('fog', i), uvi: uvIndex(at('uv_down', i), run.model), snowCond: at('snow_cond', i), pRain: ol.p_rain?.[i] ?? null,
       sw: at('sw_down', i), cape: at('cape_mu', i), pHalf: at('p_rain12', i),

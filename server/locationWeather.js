@@ -1169,7 +1169,7 @@ function strikesNear(lightning, lat, lon, km = 60) {
    the page gave 9); the UKV's where there are not two of MWUK's. */
 const changing = (x, to) => {
   const now = Date.now();
-  return x.times.map((t, i) => ({ t, t2: x.v.t2?.[i] ?? null, hi: x.v.tmax_step?.[i] ?? null, lo: x.v.tmin_step?.[i] ?? null, precip: x.v.precip_step?.[i] ?? null, snow: x.v.snow_step?.[i] ?? null, gust: x.v.gust10?.[i] ?? null, span: x.span[i] }))
+  return x.times.map((t, i) => ({ t, t2: x.v.t2?.[i] ?? null, hi: x.v.tmax_step?.[i] ?? null, lo: x.v.tmin_step?.[i] ?? null, precip: x.v.precip_step?.[i] ?? null, snow: x.v.snow_step?.[i] ?? null, amount: x.v.precip_sum?.[i] ?? null, amountSnow: x.v.snow_sum?.[i] ?? null, gust: x.v.gust10?.[i] ?? null, span: x.span[i] }))
     .filter((h) => h.t > now && h.t <= to);
 };
 async function changesAt(lat, lon) {

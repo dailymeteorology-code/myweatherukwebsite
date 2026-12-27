@@ -171,7 +171,7 @@ def place(mid):
 # ── several fields as one ───────────────────────────────────────────────
 if njit:
     @njit(cache=True, nogil=True)
-    def _middle_kernel(A, s, at, W, least):
+    def _middle_kernel(A, s, at, W, least, core):
         M, ny, nx = A.shape
         out = np.empty((ny, nx), np.float32)
         v, w = np.empty(M), np.empty(M)
@@ -195,7 +195,7 @@ if njit:
                 if all_ < least:
                     out[j, i] = np.nan
                     continue
-                lo, hi = 0.45 * all_, 0.55 * all_
+                lo, hi = (0.5 - core / 2) * all_, (0.5 + core / 2) * all_
                 got, seen = 0.0, 0.0
                 for k in range(n):
                     a = max(seen, lo)
@@ -219,13 +219,13 @@ def _weights(mids, shares=None):
         np.stack(some) if some else np.zeros((1, 1, 1), np.float32)
 
 
-def middle(fields, mids, least=0.0):
+def middle(fields, mids, least=0.0, core=0.1):
     """The members' middle, each by how much it counts there: the mean of the values that lie, by weight, in the central
     tenth of them. Of up to ten that all count in full it is their median; as one counts less it moves smoothly to the
-    median of the others. NaN where less than `least` members' worth is there."""
+    median of the others. (`core`: how much of their weight that central part is.) NaN where less than `least` members' worth is there."""
     s, at, W = _weights(mids)
     if njit:
-        return _middle_kernel(np.stack(fields).astype(np.float32), s, at, W, float(max(least, LEAST)))
+        return _middle_kernel(np.stack(fields).astype(np.float32), s, at, W, float(max(least, LEAST)), float(core))
     A = np.stack(fields).astype(np.float32)                      # no numba: the same, slower
     w = np.stack([np.isfinite(a) * (1.0 if at[k] < 0 else W[at[k]]) for k, a in enumerate(fields)])
     w[w < 1e-3] = 0
@@ -233,8 +233,8 @@ def middle(fields, mids, least=0.0):
     A, w = np.take_along_axis(np.nan_to_num(A), o, 0), np.take_along_axis(w, o, 0)
     top = np.cumsum(w, 0)
     all_ = top[-1]
-    part = np.clip(np.minimum(top, 0.55 * all_) - np.maximum(top - w, 0.45 * all_), 0, None)
-    return np.where(all_ < max(least, LEAST), np.nan, (part * A).sum(0) / np.maximum(0.1 * all_, 1e-9)).astype(np.float32)
+    part = np.clip(np.minimum(top, (0.5 + core / 2) * all_) - np.maximum(top - w, (0.5 - core / 2) * all_), 0, None)
+    return np.where(all_ < max(least, LEAST), np.nan, (part * A).sum(0) / np.maximum(core * all_, 1e-9)).astype(np.float32)
 
 
 def mean(fields, mids, shares=None):
@@ -373,7 +373,7 @@ class ConsensusEurope(Wide):
         return np.nan_to_num(on_wide(a))
 
     def _middle(self, who, fields):
-        return middle(fields, who, C.MIN_NOW)
+        return middle(fields, who, C.MIN_NOW, 0.5)                # (C._middle_half, each by how much it counts)
 
     def _kinds(self, mid, mrun, lead, idx):
         if grid_of(mid) == self.grid:

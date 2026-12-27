@@ -121,6 +121,11 @@ def test_a_step_with_too_few_members_is_not_made():
 
 
 # ── the running totals ──────────────────────────────────────────────────
+def half(*x):
+    """The mean of the middle half of these numbers: each four times over, in their order, the middle two of its four quarters."""
+    return np.repeat(np.sort(np.float64(x)), 4)[len(x):3 * len(x)].mean()
+
+
 class Falling(C.ConsensusModel):
     """Members whose rain falls evenly, each at its own rate (mm/h) in every one of its runs, with a frame every three hours to
     that run's end. `runs`: {member: [(hours it is older than this run, its last step, its rate), ...]}, the main one first."""
@@ -152,9 +157,49 @@ class Falling(C.ConsensusModel):
         return np.array([float(self.field(T0, h, var, None)[0, 0]) for h in self.steps(T0)])
 
 
-def test_a_total_is_the_members_median_while_all_go_on():
-    m = Falling({'ukv': [(0, 60, 1.0)], 'icon': [(0, 60, 2.0)], 'gfs': [(6, 66, 5.0)], 'ifs': [(12, 72, 3.0)], 'aifs': [(0, 60, 0.0)]})
-    assert np.allclose(m.all(), 2.0 * np.array(m.steps(T0)))            # since this run's own time, whenever theirs began; between two maps too
+def test_a_total_is_the_middle_of_the_members_while_all_go_on():
+    m = Falling({'ukv': [(0, 60, 1.0)], 'icon': [(0, 60, 2.0)], 'gfs': [(6, 66, 6.0)], 'ifs': [(12, 72, 3.0)], 'aifs': [(0, 60, 0.0)]})
+    assert np.allclose(m.all(), half(1, 2, 6, 3, 0) * np.array(m.steps(T0)), rtol=1e-3)          # since this run's own time, whenever theirs began; between two maps too
+
+
+def test_every_day_of_a_total_is_the_middle_of_that_day():
+    """Each of five members has 10 mm on one day, two of them on the same: since the start all have as much, day by day most have none."""
+    class Days(Falling):
+        wet = {'ukv': 0, 'icon': 1, 'gfs': 1, 'ifs': 1, 'aifs': 2}
+
+        def _raw(self, mid, mrun, var, step):
+            super()._raw(mid, mrun, var, step)
+            since = 18 + 24 * (self.wet[mid] - 1)                      # T0 is 06 UTC: the first midnight at T+18
+            return np.full((3, 4), 10 * np.clip((step - since) / 24, 0, 1), np.float32)
+    m = Days({k: [(0, 60, 0)] for k in Days.wet})
+    t = dict(zip(m.steps(T0), m.all()))
+    second = half(0, 10, 10, 10, 0)
+    assert t[18] == pytest.approx(half(10 * 18 / 24, 0, 0, 0, 0), abs=0.02) and t[42] - t[18] == pytest.approx(second, abs=0.02) and second == 7.0
+    assert t[60] - t[42] == pytest.approx(half(0, 0, 0, 0, 7.5), abs=0.02)
+    assert t[30] - t[18] == pytest.approx(second / 2, abs=0.02)         # and within a day the middle of what has fallen since midnight
+
+
+def test_the_days_of_a_run_begin_at_midnight_utc():
+    m = C.ConsensusModel()
+    m.steps = lambda run: C.LEADS
+    for hour, first in ((0, 24), (3, 21), (6, 18), (9, 15), (15, 9), (18, 6), (21, 3)):
+        run = T0.replace(hour=hour)
+        at = [C.LEADS[k] for k in m._days(run)]
+        assert at[:3] == [0, first, first + 24] and len(at) == 15 + (hour > 0)
+        days = [run + timedelta(hours=h) for h in at[1:]]
+        assert all(d.hour in (0, 21, 18) and d + timedelta(hours=6) > d.replace(hour=0) + timedelta(days=d.hour > 0) for d in days)      # (the last step by midnight, where none is at it)
+    assert [C.LEADS[k] for k in m._days(T0)][-1] == 354
+
+
+def test_the_middle_half_of_those_there_are():
+    x = np.random.default_rng(4).gamma(0.5, 4, (9, 20, 30)).astype(np.float32)
+    x[3, :, :7] = np.nan
+    x[5:, 2, 2] = np.nan
+    x[:, 4, 4] = np.nan
+    got = C._middle_half(x)
+    assert np.isnan(got[4, 4]) and np.isnan(got).sum() == 1
+    for j, i in ((0, 0), (0, 20), (2, 2), (11, 13)):
+        assert got[j, i] == pytest.approx(half(*[v for v in x[:, j, i] if v == v]), rel=1e-5)
 
 
 def test_a_total_goes_on_from_where_it_was_when_a_member_ends():
@@ -162,16 +207,16 @@ def test_a_total_goes_on_from_where_it_was_when_a_member_ends():
     h, t = np.array(m.steps(T0)), m.all()
     rate = np.diff(t) / np.diff(h)
     # each step by those who have both of its ends: the middle of 9 6 1 2 3 4 0, then without 0, without 9, without 6
-    assert np.allclose(rate, np.select([h[1:] <= 24, h[1:] <= 30, h[1:] <= 45], [3.0, 3.5, 3.0], 2.5))
-    alone = np.median([1.0, 2, 3, 4]) * 60
-    assert t[-1] == pytest.approx(3 * 24 + 3.5 * 6 + 3 * 15 + 2.5 * 15) and t[-1] > alone + 5           # (their median alone: a fall)
+    by = [half(9, 6, 1, 2, 3, 4, 0), half(9, 6, 1, 2, 3, 4), half(6, 1, 2, 3, 4), half(1, 2, 3, 4)]
+    assert np.allclose(rate, np.select([h[1:] <= 24, h[1:] <= 30, h[1:] <= 45], by[:3], by[3]), atol=0.02)
+    assert t[-1] == pytest.approx(np.dot(by, [24, 6, 15, 15]), abs=0.1) and t[-1] > by[3] * 60 + 5           # (that of the last four alone: a fall)
 
 
 def test_a_longer_run_takes_over_without_a_jump():
     # the UKV's short run ends at T+30; its run of six hours before, which had twice the rain, goes on
     m = Falling({'ukv': [(0, 30, 2.0), (6, 66, 4.0)], 'icon': [(0, 60, 1.0)], 'gfs': [(0, 60, 6.0)]})
     h, t = np.array(m.steps(T0)), m.all()
-    assert np.allclose(np.diff(t) / np.diff(h), np.where(h[1:] <= 30, 2.0, 4.0))
+    assert np.allclose(np.diff(t) / np.diff(h), np.where(h[1:] <= 30, half(2, 1, 6), half(4, 1, 6)), atol=0.02)
     assert np.array_equal(t, m.all('snow_total'))
 
 
@@ -193,12 +238,12 @@ def test_a_total_never_falls():
 def test_a_total_with_frames_missing():
     runs = {'ukv': [(0, 60, 1.0)], 'icon': [(0, 60, 2.0)], 'gfs': [(0, 60, 8.0)], 'ifs': [(0, 60, 9.0)], 'aifs': [(0, 60, 0.0)]}
     whole = Falling(runs).all()
-    assert np.allclose(Falling(runs, gone={('icon', 21), ('icon', 24), ('gfs', 0)}).all(), whole)        # drawn between those about them
+    assert np.allclose(Falling(runs, gone={('icon', 21), ('icon', 24), ('gfs', 0)}).all(), whole, atol=0.05)        # drawn between those about them
     m = Falling(runs, gone={('icon', s) for s in range(36, 61, 3)})     # not made to its end: that run counts as far as it goes
     h, t = np.array(m.steps(T0)), m.all()
-    assert np.allclose(np.diff(t) / np.diff(h), np.where(h[1:] <= 33, 2.0, 4.5))
+    assert np.allclose(np.diff(t) / np.diff(h), np.where(h[1:] <= 33, half(1, 2, 8, 9, 0), half(1, 8, 9, 0)), atol=0.02)
     never = Falling(runs, gone={('icon', s) for s in range(61)}).all()
-    assert np.allclose(never, 4.5 * h)
+    assert np.allclose(never, half(1, 8, 9, 0) * h, rtol=1e-3)
     with pytest.raises(KeyError):
         Falling({'ukv': [(0, 60, 1.0)], 'icon': [(0, 60, 2.0)]}).field(T0, 6, 'precip_total', None)
 
