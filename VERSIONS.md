@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.43.001 | 2026-12-27 | Patch | — | Places abroad: rain at the airports counts for the next hours | The Christmas list (Dec) |
 | 1.43.000 | 2026-12-27 | Update | — | Rain amounts that match MWUK's map | The Christmas list (Dec) |
 | 1.42.000 | 2026-12-27 | Update | 4bfb504 | Places abroad: right now comes from the airports there | The Christmas list (Dec) |
 | 1.41.000 | 2026-12-27 | Update | dd9a9b2 | Places abroad: a second model beside the Met Office's | The Christmas list (Dec) |

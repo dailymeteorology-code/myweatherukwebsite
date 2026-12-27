@@ -1,7 +1,7 @@
 /* What the airports report now, and a forecast abroad held to it (worldNow.js), on reports and forecasts made here. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { airportsAt, around, falling, holdTo, nowOf, outBy, readReports, rhOf, spread, wetNow } from './worldNow.js';
+import { airportsAt, around, chanceBy, falling, holdTo, nowOf, outBy, rainSaid, readReports, rhOf, spread } from './worldNow.js';
 
 process.env.MODELDATA_TEST = '1';
 const { snowShare } = await import('./worldWeather.js');
@@ -15,6 +15,10 @@ test('the file of reports: the newest of each airport, in the page\'s units', ()
     'METAR LEMD 272030Z 36007KT CAVOK 10/02 Q1029,LEMD,2026-12-27T20:30:00.000Z,40.47,-3.56,10,2,360,7,,6+,,CAVOK,,,,610',
     'METAR GMMN 272030Z VRB01KT 0800 FG SCT003 11/10,GMMN,2026-12-27T20:30:00.000Z,33.37,-7.59,11,10,VRB,1,,0.5,FG,SCT,300,,,200',
     'SPECI XXXX no place,XXXX,2026-12-27T20:30:00.000Z,,,11,10,VRB,1,,0.5,FG,SCT,300,,,200', ''].join('\n');
+  /* a station without anything to tell rain with is not a dry one, unless somebody saw some */
+  const one = (raw, wx = '') => readReports([HEAD, `${raw},KAAA,2026-12-27T20:50:00.000Z,40,-90,8,2,50,10,,10+,${wx},CLR,,,,3`].join('\n'))[0];
+  assert.deepEqual(['METAR KAAA 272050Z AUTO 05010KT 10SM CLR 08/02 A3028 RMK AO2', 'METAR KAAA 272050Z AUTO 05010KT 10SM CLR 08/02 A3028 RMK AO1', 'METAR KAAA 272050Z AUTO 05010KT 9999 // NCD 08/02 Q1010', 'METAR KAAA 272050Z AUTO 05010KT 9999 NCD 08/02 Q////'].map((x) => one(x).wet), [false, null, null, false]);
+  assert.equal(one('METAR KAAA 272050Z 05010KT 5SM RA 08/02 A3028 RMK AO1', 'RA').wet, true);
   const by = Object.fromEntries(readReports(text).map((o) => [o.id, o]));
   assert.deepEqual(Object.keys(by).sort(), ['GMMN', 'KJFK', 'LEMD']);
   assert.equal(by.KJFK.t2, 8.3); near(by.KJFK.wind, 11.51); near(by.KJFK.gust, 23.02);
@@ -77,7 +81,7 @@ const HOURS = [-2, -1, 0, 1, 2, 3, 6, 12, 24, 48];
 const forecast = (more = {}) => ({ times: HOURS.map((h) => NOW + h * H), span: HOURS.map((h) => (h > 12 ? 6 : 1)), p_rain: HOURS.map(() => 10), runs: [],
   v: Object.fromEntries(Object.entries({ t2: 1, td2: 0, rh2: Math.round(rhOf(1, 0)), wind10: 10, gust10: 20, wdir10: 200, mslp: 1010, tcc: 80, lcc: 40, mcc: 0, hcc: 60, vis: 20, fog: 1, precip_step: 0, precip_rate: 0, snow_step: 0, snow_rate: 0, ...more })
     .map(([k, x]) => [k, HOURS.map(() => x)])) });
-const HELD = { at: NOW, t2: 0, td2: 0, wind: 0, sky: 0, vis: 0, fog: false, near: [], n: 4, km: 12 };
+const HELD = { at: NOW, t2: 0, td2: 0, wind: 0, sky: 0, vis: 0, fog: false, rain: null, n: 4, km: 12 };
 const at0 = HOURS.indexOf(0), at6 = HOURS.indexOf(6);
 
 test('the hours are held to it round now, and let go of again', () => {
@@ -118,15 +122,39 @@ test('fog that an airport near by reports is there now, and is not for ever', ()
   assert.ok(wide(-0.05) > 20 && wide(-0.35) < wide(-0.2) && wide(-0.2) < wide(-0.05)); near(wide(Math.log(0.4)), 4, 0.05);
 });
 
-test('rain now: by the airports round it and the forecast\'s chance together', () => {
-  const wet = (km, on, fall = { rate: 2.5, snow: 0 }) => ({ km, wet: on, fall: on ? fall : null });
-  const c = (list, p) => wetNow(list, p).chance;
-  assert.ok(c([wet(8, true), wet(20, true)], 20) > 0.5 && c([wet(8, false), wet(20, false)], 70) < 0.27);
-  assert.ok(c([wet(8, true), wet(20, false)], 60) > c([wet(8, false), wet(20, true)], 60));
-  assert.equal(wetNow([{ km: 5, wet: null }], 50), null); assert.equal(wetNow([wet(95, true)], 50), null);
-  const list = [wet(6, true, { rate: 0.6, snow: 1 }), wet(15, true, { rate: 0.6, snow: 1 })], n = nowOf(forecast({ t2: -4, td2: -5, rh2: 93 }), { ...HELD, near: list }, snowShare, NOW + 20 * 60e3);
-  near(n.radar, 0.6); assert.equal(n.snow, 1); assert.equal(n.airports.n, 4);
-  assert.equal(nowOf(forecast({ precip_step: 1, precip_rate: 1 }), { ...HELD, near: [wet(6, false), wet(9, false)] }, snowShare, NOW).radar, 0);
+const wet = (km, on, fall = { rate: 2.5, snow: 0 }) => ({ km, wet: on, fall: on ? fall : null });
+test('the chance of rain: by the airports round it and the forecast\'s own together, less from hour to hour', () => {
+  const p = (list, own, hours = 0) => chanceBy(rainSaid(list), own, hours);
+  assert.ok(p([wet(8, true), wet(20, true)], 20) > 60 && p([wet(8, false), wet(20, false)], 60) < 25);
+  assert.ok(p([wet(8, true), wet(20, false)], 60) > p([wet(8, false), wet(20, true)], 60));
+  const on = [0, 1, 2, 4, 8].map((h) => p([wet(8, true)], 20, h)), off = [0, 1, 2, 4, 8].map((h) => p([wet(8, false)], 60, h));
+  on.forEach((x, i) => assert.ok(x >= 20 && (!i || x < on[i - 1]))); off.forEach((x, i) => assert.ok(x <= 60 && (!i || x > off[i - 1])));
+  near(on[4], 20, 3); near(off[4], 60, 4);
+  assert.deepEqual([p([wet(1, false), wet(3, false)], 0), p([{ km: 4, wet: false }], 0, 5)].map((x) => Math.round(x)), [0, 0]);      // dry round about and dry by the forecast stays so
+  assert.equal(rainSaid([{ km: 5, wet: null }]), null); assert.equal(rainSaid([wet(95, true)]), null);
+  for (const own of [0, 100]) for (const list of [[wet(1, true)], [wet(1, false)]]) assert.ok(p(list, own) >= 0 && p(list, own) <= 100);
+});
+
+test('the hours after their reports have it too: their chances, and the amounts by as much', () => {
+  const f = forecast({ precip_step: 0.4, precip_rate: 0.4, snow_step: 0.1, snow_rate: 0.1 }); f.p_rain = HOURS.map(() => 50);
+  const by = (list) => holdTo(f, { ...HELD, rain: rainSaid(list) }, snowShare), on = by([wet(4, true), wet(9, true)]), off = by([wet(4, false), wet(9, false)]);
+  assert.ok(on.p_rain[at0] > 80 && on.p_rain[at0 + 1] < on.p_rain[at0] && on.p_rain[at6] < 60 && off.p_rain[at0] < 25 && off.p_rain[at6] > 40);
+  assert.deepEqual([on.p_rain.at(-1), off.p_rain.at(-1), on.v.precip_step.at(-1)], [50, 50, 0.4]);
+  near(on.v.precip_step[at0], (0.4 * on.p_rain[at0]) / 50); near(off.v.precip_step[at0], (0.4 * off.p_rain[at0]) / 50); near(off.v.snow_step[at0] / off.v.precip_step[at0], 0.25, 0.08);
+  assert.deepEqual(f.v.precip_step, HOURS.map(() => 0.4));    // the one it is made from stays
+  /* an hour the forecast had dry is a light rain where it rains round about, and a snowfall where the air has snow */
+  const dry = forecast(); dry.p_rain = HOURS.map(() => 25); const rain = holdTo(dry, { ...HELD, rain: rainSaid([wet(4, true), wet(9, true)]) }, snowShare);
+  assert.ok(rain.p_rain[at0] >= 45 && rain.v.precip_step[at0] === 0.25 && rain.v.precip_step[at6] === 0);
+  const cold = forecast({ t2: -5, td2: -6, rh2: 93 }); cold.p_rain = HOURS.map(() => 25);
+  assert.equal(holdTo(cold, { ...HELD, rain: rainSaid([wet(4, true), wet(9, true)]) }, snowShare).v.snow_step[at0], 0.25);
+  assert.equal(holdTo(f, HELD, snowShare).p_rain, f.p_rain);  // none says: the forecast's own
+});
+
+test('rain now: by the chance of the hour, with the airports in it', () => {
+  const at = (f, list, now = NOW) => { const h = { ...HELD, rain: rainSaid(list) }; return nowOf(holdTo(f, h, snowShare), h, snowShare, now); };
+  const n = at(forecast({ t2: -4, td2: -5, rh2: 93 }), [wet(6, true, { rate: 0.6, snow: 1 }), wet(15, true, { rate: 0.6, snow: 1 })], NOW - 20 * 60e3);
+  near(n.radar, 0.6, 0.2); assert.equal(n.snow, 1); assert.equal(n.airports.n, 4);
+  assert.equal(at(forecast({ precip_step: 1, precip_rate: 1 }), [wet(6, false), wet(9, false)]).radar, 0);
   assert.equal('radar' in nowOf(forecast(), HELD, snowShare, NOW), false);                    // none says: the forecast's hour stays
   assert.equal(nowOf(forecast(), null, snowShare, NOW), null);
 });

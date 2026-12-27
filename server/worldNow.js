@@ -9,7 +9,10 @@
      temperature, dew point, wind, cloud, how far it can be seen   what the page's own forecast is out by at the eight airports nearest to the
            place, spread to it by how alike such errors are over that distance and that difference in height (spread), fading out of the hours
            round now (FADE)
-     rain  only for now: by how many of the airports round it report some, and the forecast's own chance of it (wetNow) */
+     rain  by how many of the airports within 80 km report some, and the forecast's own chance of it (chanceBy), for now and, less from
+           hour to hour, for the time after it. Against 24 hours of reports of 4,500 airports (two runs of 27 December) the hits of an
+           hour shown wet go from .42 to .48 in the first hour, .41 to .46 in the second and .41 to .44 in the third, and the chance's
+           Brier skill from .39 to .45 in the first. An airport that has nothing to tell rain with does not count as a dry one (MUTE) */
 import zlib from 'node:zlib';
 import { haversineKm } from './aiw/geometry.js';
 import { fogHeld } from './mwukPlace.js';
@@ -35,6 +38,9 @@ const fields = (s) => {
   out.push(c);
   return out;
 };
+/** A station that cannot tell whether it rains: an American automatic one says so by "AO1" in its remarks (411 airports, with rain in 0.5 % of
+    their reports where 13 % was to be expected), the others by "//" in the place of the weather. */
+const MUTE = /\bA[O0]1A?\b|\bAUTO\b.* \/\/ /;
 /** What is falling in a report's weather ("-SHRA BR"): { rate (mm/h), snow (0 to 1) }, or null. What is only near by ("VCSH") is not. */
 export function falling(wx) {
   for (const w of String(wx || '').split(' ')) {
@@ -65,7 +71,7 @@ export function readReports(text) {
     o.bare = !layers.length && NOTHING.test(f[raw]);
     o.sky = layers.length ? Math.max(0, ...low) : o.bare ? 0 : null;
     o.fall = falling(f[wx]);
-    o.wet = o.vis == null && !f[wx] ? null : !!o.fall;        // a report without weather or visibility does not say
+    o.wet = o.fall ? true : (o.vis == null && !f[wx]) || MUTE.test(f[raw]) ? null : false;      // a report without weather or visibility does not say
     last.set(o.id, o);
   }
   return [...last.values()];
@@ -129,21 +135,30 @@ export function outBy(o, f) {
 }
 const middle = (xs) => { const s = [...xs].sort((a, b) => a - b), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : 0; };
 
-/** Whether it rains at a place now, from the airports within 80 km (`near`), the nearest counting most, and the forecast's own chance (%):
-    { chance (0 to 1), rate (mm/h) and snow (0 to 1) of those that report some }, or null where none of them says. */
-export function wetNow(near, chance) {
+/** What the airports within 80 km (`near`) say of rain, the nearest counting most: { share (0 to 1) of them that report some, said (0 to 1)
+    how much they say at all, rate (mm/h) and snow (0 to 1) of what they report }, or null where none of them says. */
+export function rainSaid(near) {
   const say = near.filter((o) => o.wet != null && o.km <= 80).map((o) => ({ o, w: Math.exp(-o.km / 25) }));
-  const all = say.reduce((s, x) => s + x.w, 0), wet = say.filter((x) => x.o.wet), some = wet.reduce((s, x) => s + x.w, 0);
   if (!say.length) return null;
-  const [a, b, c, d] = WET, s = a + (b * some) / (all + 0.15) + (c * all) / (all + 0.15) + d * Math.log(((chance ?? 10) + 1) / (101 - (chance ?? 10)));
-  return { chance: 1 / (1 + Math.exp(-s)), rate: some ? wet.reduce((x, y) => x + y.w * y.o.fall.rate, 0) / some : null, snow: some ? wet.reduce((x, y) => x + y.w * y.o.fall.snow, 0) / some : null };
+  const wet = say.filter((x) => x.o.wet), all = say.reduce((s, x) => s + x.w, 0), some = wet.reduce((s, x) => s + x.w, 0);
+  const of = (k) => (some ? wet.reduce((s, x) => s + x.w * x.o.fall[k], 0) / some : null);
+  return { share: some / (all + 0.15), said: all / (all + 0.15), rate: of('rate'), snow: of('snow') };
 }
-const WET = [-0.47, 4.66, -1.88, 0.59], RAINS = 0.27;        // the chance from which on the most of it is found for the least said wrongly
+/* What they say counts by as much less an hour, to a third in `hours`. Found on the 24 hours of reports named above. */
+const RAIN = { share: 4, said: 1.8, own: 0.45, hours: 2.5 };
+/** The chance of rain (%) so many `hours` from their reports, by them and the forecast's own chance (%). */
+export function chanceBy(rain, own, hours) {
+  const L = Math.log((own + 1) / (101 - own)), d = Math.exp(-hours / RAIN.hours);
+  const odds = Math.exp(L + d * (RAIN.share * rain.share - rain.said * Math.max(0, RAIN.said + RAIN.own * L)));
+  return clamp((101 * odds - 1) / (1 + odds), 0, 100);
+}
+const WET_NOW = 30, WET_HOUR = 45;                           // %: from here on it rains now; and an hour near them has at least a light rain
+const LIGHT = 0.25;                                          // mm/h: what fell in such hours by the gauges of America's airports (0.22)
 
 const MOST_OFF = { t2: 7, td2: 7, wind: 25 };                // an airport further than this from the middle of the others has a broken instrument
 /** The place's hours held to its airports: { at (ms), t2, td2, wind, sky (what to add), vis (the same for its logarithm), fog (an airport of
-    the place's own level within 20 km is in it), near, n, km }, or null where no airport is near enough. `soon(o)`: the forecast's own values
-    at an airport at the time of its report. `skip`: an airport to leave out (for trials). */
+    the place's own level within 20 km is in it), rain (rainSaid), n, km }, or null where no airport is near enough. `soon(o)`: the
+    forecast's own values at an airport at the time of its report. `skip`: an airport to leave out (for trials). */
 export async function airportsAt(lat, lon, z, soon, { now = Date.now(), skip = null, list = reports } = {}) {
   const near = around(lat, lon, now, list).filter((o) => o.id !== skip && o.z != null);
   const got = (await Promise.all(near.slice(0, MOST + 2).map(async (o) => { const f = await soon(o).catch(() => null); return f && { ...o, f, e: outBy(o, f) }; }))).filter(Boolean);
@@ -160,7 +175,7 @@ export async function airportsAt(lat, lon, z, soon, { now = Date.now(), skip = n
   const beside = got.find((o) => o.km <= 20 && o.vis != null && z - o.z <= 250 && o.z - z <= 120);
   held.fog = beside?.vis < 1;
   if (held.fog && beside.e.vis != null) held.vis = r2(Math.min(held.vis, beside.e.vis));           // in fog close by nothing is taken off it
-  held.near = near.filter((o) => o.km <= 80);
+  held.rain = rainSaid(near);
   return held;
 }
 
@@ -210,7 +225,29 @@ export function holdTo(out, held, snowShare) {
     });
     change('fog', (x, i) => fogHeld(x, out.v.vis[i], v.vis[i], Math.abs(T[i] - held.at) / HOUR));
   }
-  return { ...out, v };
+  return { ...out, v, p_rain: held.rain ? rainHeld(out, v, held, snowShare) : out.p_rain };
+}
+/** The chances of rain with what the airports report of it in them (chanceBy), and in `v`, the held values, the amounts with it: as much more
+    or less as the chance is, and at least a light rain in an hour that is likely wet by them. */
+function rainHeld(out, v, held, snowShare) {
+  const had = (names) => names.filter((k) => v[k]), chances = out.p_rain.slice();
+  const amounts = had(['precip_step', 'precip_sum']), rates = had(['precip_rate']), white = { precip_step: 'snow_step', precip_sum: 'snow_sum', precip_rate: 'snow_rate' };
+  for (const k of [...amounts, ...rates]) { v[k] = v[k].slice(); if (v[white[k]]) v[white[k]] = v[white[k]].slice(); }
+  out.times.forEach((t, i) => {
+    const own = out.p_rain[i], span = out.span[i] || 1, from = t - span * HOUR;
+    const hours = held.at > from && held.at <= t ? 0 : Math.abs((from + t) / 2 - held.at) / HOUR;
+    if (own == null || hours > 5 * RAIN.hours) return;
+    const p = chanceBy(held.rain, own, hours), more = clamp(p / Math.max(own, 1), 0, 2), least = held.rain.share > 0 && p >= WET_HOUR ? LIGHT : 0;
+    chances[i] = Math.round(p);
+    for (const k of [...amounts, ...rates]) {
+      const was = v[k][i], snow = v[white[k]];
+      if (was == null) continue;
+      const part = !snow ? 0 : was > 0 ? Math.min(1, (snow[i] ?? 0) / was) : v.t2?.[i] == null ? 0 : snowShare(v.t2[i], v.rh2?.[i] ?? 85);
+      v[k][i] = r2(Math.max(was * more, least * (rates.includes(k) ? 1 : span)));
+      if (snow) snow[i] = r2(v[k][i] * part);
+    }
+  });
+  return chances;
 }
 /** This minute out of a forecast that is held to the airports, as the page takes what is measured (ukvLocation.js), or null. `valid` is
     when the airports reported. */
@@ -223,11 +260,10 @@ export function nowOf(out, held, snowShare, now = Date.now()) {
   const i = out.times.findIndex((t) => t >= now), j = i > 0 && now - out.times[i - 1] < out.times[i] - now ? i - 1 : i;
   o.wdir10 = out.v.wdir10?.[j] ?? null;
   if (held.fog && o.vis < 1) o.fog = 100;                    // it is reported, so it is there
-  const wet = wetNow(held.near, out.p_rain[i]);
-  if (wet) {
-    const own = out.span[i] > 0 ? (out.v.precip_step?.[i] ?? 0) / out.span[i] : 0;
-    o.radar = wet.chance >= RAINS ? r2(Math.max(0.15, wet.rate == null ? own : own >= 0.1 ? (wet.rate + own) / 2 : wet.rate)) : 0;
-    o.snow = r2(o.radar ? (snowShare(o.t2, o.rh2 ?? 85) + (wet.snow ?? snowShare(o.t2, o.rh2 ?? 85))) / 2 : 0);
+  if (held.rain) {                                           // the hour's own chance has them in it: it rains now, or it does not, by that one number
+    const { rate, snow } = held.rain, own = out.span[i] > 0 ? (out.v.precip_step?.[i] ?? 0) / out.span[i] : 0, air = snowShare(o.t2, o.rh2 ?? 85);
+    o.radar = out.p_rain[i] >= WET_NOW ? r2(Math.max(0.15, rate == null ? own : own >= 0.1 ? (rate + own) / 2 : rate)) : 0;
+    o.snow = r2(o.radar ? (air + (snow ?? air)) / 2 : 0);
   }
   o.airports = { n: held.n, km: held.km };
   return o;

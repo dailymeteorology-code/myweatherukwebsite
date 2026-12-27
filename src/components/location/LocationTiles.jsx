@@ -126,6 +126,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   /* rain */
   const rain24 = n24.reduce((s, h) => s + (h.span > 0 ? amountOf(h) ?? 0 : 0), 0);
   const wetDay = (model.outlook?.days || model.days).find((d) => !d.isToday && d.rain >= 1);                    // the ten-day list's day: a night's rain is the evening's before, there and here
+  const atNight = (wetDay?.nightPart?.rain ?? 0) >= 0.7 * (wetDay?.rain ?? 1);                                  // ("Tomorrow: mostly dry" stood beside "Tomorrow: 14 mm")
   /* pressure trend over the next three hours */
   const p3 = model.full.find((h) => h.t >= nowMs + 3 * 36e5);
   const dp = p3 && now.mslp != null ? p3.mslp - now.mslp : 0;
@@ -189,7 +190,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
         <div className="lw-mini">{asSnow ? 'in the next 24 hours, as water' : 'in the next 24 hours'}</div>
         <div className="lw-foot">
           {obs?.precip_total != null && <>Today so far {U.fmtRain(obs.precip_total)} (radar). </>}
-          {wetDay ? `${wetDay.label}: ${U.fmtRain(wetDay.rain)} expected.` : 'No wetter day in the forecast.'}
+          {wetDay ? `${atNight ? `${wetDay.label} night` : wetDay.label}: ${U.fmtRain(wetDay.rain)} expected.` : 'No wetter day in the forecast.'}
         </div>
       </Tile>
 
