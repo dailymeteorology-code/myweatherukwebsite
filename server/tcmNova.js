@@ -102,6 +102,7 @@ function startJob(product, init) {
   const logFile = path.join(DATA, product, 'job.log');
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const out = fs.createWriteStream(logFile, { flags: 'a' });
+  out.on('error', (e) => console.warn(`[nova] ${product}'s log: ${e.message}`));                // (a full disk, say: never the site's end)
   out.write(`\n=== ${new Date().toISOString()} ${product} init ${localIso} (London)\n`);
   child.stdout.pipe(out, { end: false });
   child.stderr.pipe(out, { end: false });

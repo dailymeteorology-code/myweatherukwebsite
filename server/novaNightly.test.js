@@ -62,6 +62,16 @@ test('a night is made once, again after a failure, and a missed one is made up',
   await new Promise((r) => setTimeout(r, 50));
 });
 
+test('a log that cannot be written stops neither the night nor the site', async (t) => {
+  const started = [], s = site(t, () => { const c = new EventEmitter(); c.pid = 999999; c.kill = () => {}; started.push(c); return c; });
+  fs.mkdirSync(path.join(s.root, 'nightly', 'job.log'), { recursive: true });                 // a folder where the log should be
+  assert.equal(s.n.check(at('2026-12-26T01:36:00Z')), true);
+  await new Promise((r) => setTimeout(r, 100));
+  s.put('2026-12-25');
+  started[0].emit('exit', 0, null);
+  assert.deepEqual([s.n.state(at('2026-12-26T02:00:00Z')).failed, s.n.state(at('2026-12-26T02:00:00Z')).waiting], [false, false]);
+});
+
 test('the routes give the newest night, any night and the numbers, and nothing before there is one', (t) => {
   const s = site(t);
   assert.equal(s.call('/api/nova/nightly').body.latest, null);

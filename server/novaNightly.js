@@ -69,6 +69,7 @@ export function mountNightly(app, { data, tool, python, port = process.env.PORT 
     const log = path.join(HOME, 'job.log');
     try { if (fs.statSync(log).size > 1e6) fs.renameSync(log, `${log}.old`); } catch { /* the first night */ }
     const out = fs.createWriteStream(log, { flags: 'a' });
+    out.on('error', (e) => console.warn(`[nova] the calibration's log: ${e.message}`));      // (a full disk, say: never the site's end)
     out.write(`\n=== ${new Date(now).toISOString()}\n`);
     const child = start(python, ['-W', 'ignore', '-m', 'nova.nightly'], { cwd: tool, windowsHide: true,
       env: { ...process.env, PYTHONPATH: tool, PYTHONDONTWRITEBYTECODE: '1', OPENBLAS_NUM_THREADS: '1', NOVA_DATA: data, NOVA_LIGHTNING: `http://127.0.0.1:${port}/api/lightning` } });
