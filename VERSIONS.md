@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.38.002 | 2026-12-27 | Patch | — | The flood card no longer touches the card under it | The Christmas list (Dec) |
 | 1.38.001 | 2026-12-27 | Patch | — | Comparing places fits a phone, and rain that comes again is said to | The Christmas list (Dec) |
 | 1.38.000 | 2026-12-27 | Update | ec8758a | What's New since Christmas, shown until the next card | The Christmas list (Dec) |
 | 1.37.000 | 2026-12-27 | Update | dfa977e | The radar's look ahead begins from the newest radar picture | The Christmas list (Dec) |
