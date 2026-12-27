@@ -69,6 +69,9 @@ export function skyDarkness(cond, sun) {
   return sun < -6 ? Math.max(base, 0.7) : sun < 7 ? Math.max(base, 0.45) : base;
 }
 
+/** a whitish sky, on which white words are lost without darker glass under them: fog, snow or low cloud by day */
+export const paleSky = (cond, sun) => sun >= -6 && ['fog', 'snow', 'blizzard', 'cloudy', 'freezing'].includes(skyGroup(cond));
+
 /* what the weather puts in the sky, before smoothing: amounts 0…1 (rain can go a little over 1
    for torrential), the wind 0…1 with its slant, cloud cover and shade */
 const RAINY = { drizzle: 0.25, lightRain: 0.5, rain: 2, heavyRain: 6, showers: 1.5, heavyShowers: 6, torrentialRain: 22, freezingRain: 1.5, thunder: 6, thunderShowers: 4, sleet: 1, hail: 3 };

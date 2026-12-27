@@ -40,7 +40,7 @@ import LocationWarnings, { warningIcon, warningName, warningSpan, severityFill, 
 import LocationRadar from '@/components/location/LocationRadar';
 import LocationTiles from '@/components/location/LocationTiles';
 import { tempColour } from '@/components/location/LocationCharts';
-import SkyBackdrop, { CardFrost, CardRain, CardSnow, WindowRain, CardMist, CardFog, skyDarkness } from '@/components/location/SkyBackdrop';
+import SkyBackdrop, { CardFrost, CardRain, CardSnow, WindowRain, CardMist, CardFog, paleSky, skyDarkness } from '@/components/location/SkyBackdrop';
 import SkyPreview, { PREVIEW_START, previewSky } from '@/components/location/SkyPreview';
 import TodayCard from '@/components/location/TodayCard';
 import SituationCards, { NightSkyCard } from '@/components/location/SituationCards';
@@ -1349,7 +1349,7 @@ export default function LocationForecast() {
   const pageHidden = hidePage || story;
 
   return (
-    <div className="lw-page" data-sky={dark < 0.3 ? 'bright' : dark < 0.55 ? 'mid' : 'dark'}>
+    <div className="lw-page" data-sky={paleSky(sky.cond, sky.sun) ? 'pale' : dark < 0.3 ? 'bright' : dark < 0.55 ? 'mid' : 'dark'}>
       <WhileShown>
       <SkyBackdrop {...sky} />
       {model && !pageHidden && <CardRain cond={sky.cond} rate={sky.rate} wind={sky.wind} wdir={sky.wdir} />}

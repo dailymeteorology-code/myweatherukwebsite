@@ -1,14 +1,15 @@
 /* Location Weather — liquid glass.
    Frosted, translucent cards over the live sky, a specular edge along the top, tinted a little
-   darker when the sky behind is bright so white text always reads. */
+   darker when the sky behind is bright so white text always reads: most under a pale sky (fog, snow, low
+   cloud by day), where the small print had stood at 1.6 to 1 (27 Dec 2026). */
 
 .lw-page {
   --ink: #ffffff;
-  --ink2: rgba(255, 255, 255, 0.78);
-  --ink3: rgba(255, 255, 255, 0.55);
+  --ink2: rgba(255, 255, 255, 0.88);
+  --ink3: rgba(255, 255, 255, 0.74);
   --line: rgba(255, 255, 255, 0.14);
-  --tint: rgba(12, 36, 72, 0.22);
-  --tint2: rgba(12, 36, 72, 0.12);
+  --tint: rgba(12, 36, 72, 0.28);
+  --tint2: rgba(12, 36, 72, 0.18);
   position: relative;
   min-height: 100vh;
   color: var(--ink);
@@ -16,7 +17,8 @@
   -webkit-font-smoothing: antialiased;
   font-feature-settings: 'tnum' 1;
 }
-.lw-page[data-sky='mid'] { --tint: rgba(18, 26, 40, 0.26); --tint2: rgba(18, 26, 40, 0.14); }
+.lw-page[data-sky='mid'] { --tint: rgba(18, 26, 40, 0.34); --tint2: rgba(18, 26, 40, 0.24); }
+.lw-page[data-sky='pale'] { --tint: rgba(16, 28, 48, 0.46); --tint2: rgba(16, 28, 48, 0.38); }
 .lw-page[data-sky='dark'] { --tint: rgba(255, 255, 255, 0.07); --tint2: rgba(255, 255, 255, 0.03); }
 
 .lw-sky-in { animation: lw-fade 1.4s ease both; }
@@ -91,7 +93,12 @@
 .lw-seg button[aria-pressed='true'] { background: rgba(255, 255, 255, 0.92); color: #0b1a2c; }
 
 /* ── hero ── */
-.lw-hero { text-align: center; padding: 22px 0 26px; text-shadow: 0 1px 12px rgba(0, 10, 30, 0.25); }
+.lw-hero { position: relative; isolation: isolate; text-align: center; padding: 22px 0 26px; text-shadow: 0 1px 12px rgba(0, 10, 30, 0.38), 0 0 2px rgba(0, 10, 30, 0.18); }
+/* the words that stand on the sky itself, under a pale one: a soft shade behind them, and darker glass for the buttons */
+.lw-page[data-sky='pale'] .lw-hero { text-shadow: 0 0 12px rgba(18, 32, 56, 0.5), 0 1px 2px rgba(18, 32, 56, 0.45); }
+.lw-page[data-sky='pale'] .lw-hero::before { content: ''; position: absolute; z-index: -1; top: -14%; bottom: -10%; left: 50%; width: min(calc(100% + 24px), 1000px); transform: translateX(-50%); pointer-events: none; background: radial-gradient(closest-side, rgba(34, 50, 78, 0.38), rgba(34, 50, 78, 0.31) 30%, rgba(34, 50, 78, 0.19) 55%, rgba(34, 50, 78, 0.07) 80%, rgba(34, 50, 78, 0)); }
+.lw-page[data-sky='pale'] :is(.lw-hero-where, .lw-hero-cond, .lw-hero-vs, .lw-hero-meta) { color: #ffffff; }
+.lw-page[data-sky='pale'] .lw-places-head b { color: #ffffff; text-shadow: 0 0 8px rgba(18, 32, 56, 0.7), 0 1px 2px rgba(18, 32, 56, 0.6); }
 .lw-hero-name { font-size: clamp(28px, 4.5vw, 36px); font-weight: 500; letter-spacing: -0.01em; }
 .lw-hero-where { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; margin-top: 2px; font-size: 14px; font-weight: 500; color: var(--ink2); }
 .lw-hero-temp { font-size: clamp(84px, 14vw, 112px); font-weight: 200; line-height: 1; letter-spacing: -0.04em; margin: 2px 0 2px 0.12em; }
@@ -732,7 +739,7 @@
   pointer-events: none;
   background-image:
     var(--fern, none),
-    linear-gradient(180deg, rgba(244, 250, 255, 0.62) 0%, rgba(228, 242, 255, 0.22) 38%, rgba(228, 242, 255, 0) 100%),
+    linear-gradient(180deg, rgba(244, 250, 255, 0.34) 0%, rgba(228, 242, 255, 0.12) 38%, rgba(228, 242, 255, 0) 100%),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180'%3E%3Cfilter id='a' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.6 -1.35'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.014 0.075' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.92 0 0 0 0 0.97 0 0 0 0 1 0 0 0 1.5 -0.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23b)' opacity='0.75'/%3E%3Crect width='100%25' height='100%25' filter='url(%23a)'/%3E%3C/svg%3E");
   background-size: 520px 190px, 100% 100%, 260px 180px;
   background-repeat: repeat-x, no-repeat, repeat;
@@ -743,6 +750,8 @@
   transition: opacity 1.5s ease;
 }
 @media (prefers-reduced-motion: reduce) { .lw-glass.lw-frosted::after { transition: none; } }
+/* the heading stands on the ice itself: white with a dark edge */
+.lw-glass.lw-frosted > .lw-title, .lw-glass.lw-frosted .lw-title:first-child { color: #ffffff; text-shadow: 0 0 5px rgba(10, 24, 46, 0.6), 0 1px 1px rgba(10, 24, 46, 0.4); }
 /* frost ferns at -5 C and below (SkyBackdrop.jsx fernImage, set on the page as --lw-fern) */
 .lw-glass.lw-ferns { --fern: var(--lw-fern); }
 /* misted glass in saturated air (CardMist): a faint haze, thicker low down, and the finest droplets */
@@ -921,6 +930,8 @@ html:not([lang^='en']):not([lang='zh']) .lw-today-text p { grid-template-columns
 .lw-hero-acts { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; text-shadow: none; }
 .lw-hero-acts .lw-chip { background: rgba(255, 255, 255, 0.14); color: var(--ink); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .lw-hero-acts .lw-chip:hover { background: rgba(255, 255, 255, 0.24); }
+.lw-page[data-sky='pale'] :is(.lw-hero-acts, .lw-places-head) .lw-chip { background: rgba(22, 36, 60, 0.48); color: #ffffff; }
+.lw-page[data-sky='pale'] :is(.lw-hero-acts, .lw-places-head) .lw-chip:hover { background: rgba(22, 36, 60, 0.62); }
 
 .lw-offline { display: flex; align-items: center; gap: 8px; max-width: 600px; margin: 0 auto 12px; padding: 9px 14px; border-radius: 14px; background: rgba(250, 204, 21, 0.16); border: 1px solid rgba(253, 224, 71, 0.42); color: #fef9c3; font-size: 13px; line-height: 1.35; }
 .lw-offline svg { flex: none; }
