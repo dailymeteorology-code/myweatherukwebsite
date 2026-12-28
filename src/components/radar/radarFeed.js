@@ -18,9 +18,13 @@
    ════════════════════════════════════════════════════════════════════════════ */
 import { parseRadarCrop } from '@/lib/ukRadar';
 import { radarFrames, wantsBetween } from '@/lib/radarTimeline';
+import { foldCells } from '@/lib/foldCells';
 
 const INDEX_FRESH = 60e3;             // a list of scans younger than this is used as it is
 const PARALLEL = 6;
+/* the pictures worked out between the scans are twice as many as the scans, 2.4 MB each: they are kept folded up (lib/foldCells), the scans
+   and the forecast as they are (Storm chase reads those cell by cell) */
+const folded = (url, crop) => (/[?&]t=\d{8}T\d{4}-/.test(url) ? foldCells(crop, crop.head.nx, crop.head.ny) : crop);
 
 let index = null, indexAt = 0, indexP = null, indexTried = false;
 const bytes = new Map();              // url -> crop when in, null when it failed, a promise while on its way
@@ -89,7 +93,7 @@ function pump() {
     const url = queue.shift();
     if (bytes.has(url)) continue;
     running++;
-    const p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? parseRadarCrop(b) : null)).catch(() => null)
+    const p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? folded(url, parseRadarCrop(b)) : null)).catch(() => null)
       .then((crop) => {
         running--;
         if (bytes.get(url) === p) bytes.set(url, crop);      // unless let go meanwhile

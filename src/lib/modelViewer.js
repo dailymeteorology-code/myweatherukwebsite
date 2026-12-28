@@ -20,6 +20,7 @@ import { dateTimeWords } from '@/lib/dateFmt';
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES } from '@/lib/frostKey';
 import { radarIn } from '@/lib/radarStart';
+import { foldCells } from '@/lib/foldCells';
 import { betweenTime } from '@/lib/radarTimeline';
 
 export const API = '/api/modeldata';
@@ -950,47 +951,6 @@ function imageCanvas(frame, varKey, cache) {
   return cv;
 }
 
-/* The radar's pictures are 4 million cells each (4 MB), nearly all of them dry, and since 28 Dec 2026 its twelve hours are up to 145 of them.
-   So each is kept as the runs of equal cells along its rows, a few per cent of that, and written out in full when it is drawn; the last few
-   written out stay so. `cellAt(i, j)` reads one cell without any of that (a place's rain through the steps). */
-const WHOLE = 5, whole = new Map();
-let lastFrame = null, lastCells = null;
-export function packFrame(f) {
-  const { nx, ny, q } = f, rows = new Uint32Array(ny + 1);
-  let runs = new Uint32Array(1 << 16), n = 0;
-  for (let j = 0, p = 0; j < ny; j++) {
-    rows[j] = n;
-    for (const end = p + nx; p < end;) {
-      const v = q[p], from = p;
-      do p++; while (p < end && q[p] === v);
-      if (n === runs.length) { const more = new Uint32Array(n * 2); more.set(runs); runs = more; }
-      runs[n++] = (v << 16) | (p - from);
-    }
-  }
-  rows[ny] = n;
-  if (n * 8 > q.length) return f;                             // so broken up that little would be saved
-  runs = runs.slice(0, n);
-  const cells = () => {
-    if (lastFrame === f) return lastCells;
-    let out = whole.get(f);
-    if (out) whole.delete(f);                                 // (to the end again: the oldest used goes first)
-    else {
-      out = new Uint8Array(nx * ny);
-      for (let i = 0, p = 0; i < n; i++) {
-        const v = runs[i] >>> 16, end = p + (runs[i] & 0xffff);
-        if (v && end - p > 16) { out.fill(v, p, end); p = end; } else if (v) while (p < end) out[p++] = v; else p = end;
-      }
-    }
-    whole.set(f, out);
-    if (whole.size > WHOLE) whole.delete(whole.keys().next().value);
-    lastFrame = f; lastCells = out;
-    return out;
-  };
-  Object.defineProperty(f, 'q', { enumerable: true, configurable: true, get: cells });
-  f.cellAt = (i, j) => { for (let k = rows[j], x = 0; k < rows[j + 1]; k++) { x += runs[k] & 0xffff; if (i < x) return runs[k] >>> 16; } return 255; };
-  return f;
-}
-
 /** One picture of a live layer: `t` its time (ISO), or for the radar the name of a picture worked out between two of its images
     (lib/radarTimeline), which says so in its head (`made`). */
 export async function loadLive(product, t, ext, signal) {
@@ -999,7 +959,7 @@ export async function loadLive(product, t, ext, signal) {
   const valid = new Date(between ?? t).toISOString();
   if (ext === 'bin') {
     const f = await loadBin(url, signal, { valid, live: product });
-    return f.nx && product.startsWith('radar') ? packFrame(f) : f;
+    return f.nx && product.startsWith('radar') ? foldCells(f, f.nx, f.ny) : f;      // (4 MB each, and up to 145 of them)
   }
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
   return { head: { valid }, img, k: 0.5, live: product };
@@ -1174,7 +1134,7 @@ export function pressureCentres(frame, cache, opts) {
   return calc(cache, frame, 'hl', 'centres', args, { ...(opts || { sync: true }), max: 40 });
 }
 
-function drawPressure(ctx, P, X, Y, R, u, st) {
+function drawPressure(ctx, P, X, Y, R, u, st, keep) {
   const light = st === MAP_STYLES.light;
   if (P.lines) {
     ctx.save();
@@ -1187,7 +1147,7 @@ function drawPressure(ctx, P, X, Y, R, u, st) {
       ctx.stroke();
     }
     ctx.restore();
-    drawContourLabels(ctx, P.lines, X, Y, R, u, st);
+    drawContourLabels(ctx, P.lines, X, Y, R, u, st, keep);
   }
   if (!P.symbols && !P.centres) return;
   ctx.save();
@@ -1673,24 +1633,24 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
   const box = [Math.max(0, gx0), Math.max(0, gy0), Math.min(gx1, NX), Math.min(gy1, NY)];
   const G = L.grid, A = L.arrows, K = L.risk, P = L.pressure, T = L.star, Wx = L.wx, Wn = L.warnings;
   const labels = L.contours && L.contourLabels ? L.contours : null;
-  const Hl = L.highlight;
+  const Hl = L.highlight, keep = L.cities || T || labels || P ? marksBox(rect, u, L.chrome, st) : null;   // (the source and the site's mark come last, over all)
   if (G?.frame || A?.frame || K?.areas?.length || Wn?.areas?.length || L.strikes?.length || labels || P || L.cities || T || Hl?.rings?.length) {
     layer('over', [G?.frame, G?.varKey, G?.unit, A?.frame, K?.areas, K?.alpha, Wn?.areas, Wn?.alpha, Wn?.look, Wn?.labels, L.strikes, L.strikesDaily, L.strikeStyle, labels, Hl?.rings,
       P?.lines, P?.list, P?.symbols, P?.centres, L.cities, L.cityValues?.frame, L.cityValues?.unit, Wx?.frame, Wx?.utcMs, T?.frame, T?.unit, T?.floor,
-      T?.at?.gx, T?.at?.gy, T?.at?.v, T?.at?.place, !!L.chrome, L.chrome?.sub ? 1 : 0, (L.chrome?.extras || []).length, L.chrome?.brand, L.chrome?.time, L.chrome?.head, L.chrome?.inset?.top, L.chrome?.inset?.bottom, L.style, KEY_SCALE, KEY_FADE], (c) => {
+      T?.at?.gx, T?.at?.gy, T?.at?.v, T?.at?.place, !!L.chrome, L.chrome?.sub ? 1 : 0, (L.chrome?.extras || []).length, L.chrome?.brand, L.chrome?.time, L.chrome?.head, L.chrome?.inset?.top, L.chrome?.inset?.bottom, keep?.join(), L.style, KEY_SCALE, KEY_FADE], (c) => {
       if (G?.frame) drawValueGrid(c, G, X, Y, ...box, s, u, st);
       if (A?.frame) drawArrows(c, A, X, Y, ...box, s, u, st);
       if (K?.areas?.length) drawRisk(c, K, X, Y, u);
       if (Wn?.areas?.length) drawWarnings(c, Wn, X, Y, u);
       if (Hl?.rings?.length) drawHighlight(c, Hl, X, Y, u);
       if (L.strikes?.length) drawStrikes(c, L.strikes, X, Y, u, L.strikesDaily, L.strikeStyle);
-      if (labels) drawContourLabels(c, labels, X, Y, rect, u, st);
-      if (P) drawPressure(c, P, X, Y, rect, u, st);
-      if (L.cities) drawCities(c, L.cities, X, Y, rect, zk, u, st, L.chrome ? chromeTop(rect, u, L.chrome) : rect.y, L.chrome ? chromeFoot(u, L.chrome) : 0, Wx, L.cityValues);
+      if (labels) drawContourLabels(c, labels, X, Y, rect, u, st, keep);
+      if (P) drawPressure(c, P, X, Y, rect, u, st, keep);
+      if (L.cities) drawCities(c, L.cities, X, Y, rect, zk, u, st, L.chrome ? chromeTop(rect, u, L.chrome) : rect.y, L.chrome ? chromeFoot(u, L.chrome) : 0, Wx, L.cityValues, keep);
       if (Wn?.areas?.length && Wn.labels) drawWarningLabels(c, Wn, X, Y, rect, u);
       if (T) {
         /* the highest value in view, kept clear of the title card and the key */
-        const top = L.chrome ? chromeTop(rect, u, L.chrome) - rect.y + 10 * u : 20 * u, bot = L.chrome ? chromeFoot(u, L.chrome) : 20 * u;
+        const top = L.chrome ? chromeTop(rect, u, L.chrome) - rect.y + 10 * u : 20 * u, bot = L.chrome ? Math.max(chromeFoot(u, L.chrome), keep ? rect.y + rect.h - keep[1] + 24 * u : 0) : 20 * u;
         const m = T.at || frameMax(T.frame, (rect.x + 20 * u - ox) / s + cx, (rect.y + top - oy) / s + cy,
           (rect.x + rect.w - 20 * u - ox) / s + cx, (rect.y + rect.h - bot - oy) / s + cy);
         if (m && !(T.floor != null && m.v < T.floor)) drawStar(c, X(m.gx), Y(m.gy), u, st, `${fmtValue(m.v, T.unit)}${m.place ? ` · ${m.place}` : ''}`, rect);
@@ -2404,7 +2364,7 @@ function haloText(ctx, t, x, y, st, w) {
   ctx.fillText(t, x, y);
 }
 
-function drawContourLabels(ctx, contours, X, Y, R, u, st) {
+function drawContourLabels(ctx, contours, X, Y, R, u, st, keep) {
   ctx.font = `700 ${15 * u}px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -2415,6 +2375,7 @@ function drawContourLabels(ctx, contours, X, Y, R, u, st) {
       for (let i = 10; i < ring.length; i += 140) {
         const x = X(ring[i][0]), y = Y(ring[i][1]);
         if (x < R.x + 40 * u || y < R.y + 170 * u || x > R.x + R.w - 40 * u || y > R.y + R.h - 140 * u) continue;
+        if (keep && x > keep[0] - 24 * u && x < keep[2] + 24 * u && y > keep[1] - 10 * u && y < keep[3] + 10 * u) continue;
         if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 110 * u)) continue;
         placed.push([x, y]);
         haloText(ctx, (Number.isInteger(c.value) ? String(c.value) : c.value.toFixed(0)) + (c.pct ? '%' : ''), x, y, st, 4 * u);
@@ -2468,7 +2429,7 @@ function placeValue(v, unit) {
   const a = Math.abs(v);
   return a >= 10 ? String(Math.round(v)) : a >= 1 ? v.toFixed(1).replace(/\.0$/, '') : a >= 0.05 ? v.toFixed(1) : '';
 }
-function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx, vals) {
+function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx, vals, keep) {
   /* by map scale (cellPx is screen px per 2 km on either grid), then the bigger places first
      and no label over another: the wide map has far more places than fit when zoomed out */
   const th = themeOf(st);
@@ -2477,7 +2438,7 @@ function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx, vals) 
      Ireland by size (lib/modelPlaces), each zoom step letting in the next */
   const maxRank = pxKm > 18 ? 9 : pxKm > 12 ? 8 : pxKm > 8 ? 7 : pxKm > 5.5 ? 6 : pxKm > 3.8 ? 5 : pxKm > 2.6 ? 4
     : pxKm > 1.6 ? 3 : pxKm > 0.75 ? 2 : 1;
-  const placed = [];
+  const placed = keep ? [keep] : [];                        // (no name under the source and the site's mark)
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   for (const c of byRank(cities)) {
@@ -2864,9 +2825,8 @@ function drawChrome(ctx, R, u, C, st) {
 
   // ── the keys (or a warnings window's list), low on the left; the source low on the right ──
   const footY = R.y + R.h - M - (C.inset?.bottom || 0);       // above the app's floating bar, if any
-  let keysTop = footY, keysRight = R.x + M;
-  const uk = u * KEY_SCALE;                                 // the keys' own unit (bigger on phones)
   if (KEY_FADE) {
+    const uk = u * KEY_SCALE;                               // the keys' own unit (bigger on phones)
     /* one soft fade up from the foot behind all the keys, edge to edge, no box */
     const keysH = C.warnList ? 160 * uk : [C, ...(C.extras || [])].reduce((n, K) => n + keyHeight(K, uk) + 16 * uk, 0);
     const top = footY - keysH - 36 * u;
@@ -2876,44 +2836,74 @@ function drawChrome(ctx, R, u, C, st) {
     ctx.fillStyle = g2;
     ctx.fillRect(R.x, top, R.w, R.y + R.h - top);
   }
-  if (C.warnList) {
-    const r = drawWarnKey(ctx, R, uk, C, M, th);
-    keysTop = r.top; keysRight = r.right;
-  } else {
-    let foot = footY;
-    /* the first key is headed by the run, in plain words, when the layer is named at the top */
-    const run = runTitleOf(C);
-    for (const K of [run ? { ...C, keyTitle: run.slice(0, 2).join('  ').trim(), runTitle: run } : C, ...(C.extras || [])]) {
-      const k = drawKey(ctx, R, uk, K, foot, M, th);
-      foot -= k.h + 16 * uk;
-      keysRight = Math.max(keysRight, k.right);
+  const marks = marksAt(ctx, R, u, C, drawKeys(ctx, R, u, C, M, th));
+  if (marks) {
+    const { source, via, base, right, sw, vw, viaW, X } = marks;
+    if (source) {
+      ctx.font = `600 ${14 * u}px ${FONT}`;
+      inkText(ctx, fitText(ctx, source, W), Math.max(R.x + M, right - sw), via ? base - 25 * u : base, th.muted, th.halo, 4 * u);
     }
-    keysTop = foot + 16 * uk;
-  }
-  /* low on the right: where the data is from, and under it the site's own mark */
-  const source = C.source || '', via = C.via !== false && C.head !== false && C.brand !== false;   // once a graphic: in the window with the brand
-  if (source || via) {
-    const right = R.x + R.w - M, VIA = 'VIA', X = 9.6 * u;          // X: the lettering's x-height
-    ctx.font = `700 ${13 * u}px ${FONT}`;
-    spacing(ctx, 0.08 * 13 * u);
-    const vw = ctx.measureText(VIA).width + 8 * u;
-    spacing(ctx, 0);
-    const siteW = siteMarkWidth(X), viaW = via ? vw + siteW : 0;
-    ctx.font = `600 ${14 * u}px ${FONT}`;
-    const sw = source ? Math.min(ctx.measureText(source).width, R.w - 2 * M) : 0;
-    /* beside the keys where there is room, else above them */
-    const base = right - Math.max(sw, viaW) > keysRight + 20 * u ? footY : keysTop - 14 * u;
-    if (source) inkText(ctx, fitText(ctx, source, R.w - 2 * M), Math.max(R.x + M, right - sw), via ? base - 25 * u : base, th.muted, th.halo, 4 * u);
     if (via) {
       const x = Math.max(R.x + M, right - viaW);
       ctx.font = `700 ${13 * u}px ${FONT}`;
       spacing(ctx, 0.08 * 13 * u);
-      inkText(ctx, VIA, x, base, th.muted, th.halo, 4 * u);
+      inkText(ctx, 'VIA', x, base, th.muted, th.halo, 4 * u);
       spacing(ctx, 0);
       drawSiteMark(ctx, x + vw, base, X, th, 4 * u);
     }
   }
   ctx.restore();
+}
+
+/* the keys (or a warnings window's list), low on the left: where they end above and to the right */
+function drawKeys(ctx, R, u, C, M, th) {
+  const footY = R.y + R.h - M - (C.inset?.bottom || 0);       // above the app's floating bar, if any
+  const uk = u * KEY_SCALE;                                   // the keys' own unit (bigger on phones)
+  if (C.warnList) { const r = drawWarnKey(ctx, R, uk, C, M, th); return { footY, top: r.top, right: r.right }; }
+  let foot = footY, right = R.x + M;
+  /* the first key is headed by the run, in plain words, when the layer is named at the top */
+  const run = runTitleOf(C);
+  for (const K of [run ? { ...C, keyTitle: run.slice(0, 2).join('  ').trim(), runTitle: run } : C, ...(C.extras || [])]) {
+    const k = drawKey(ctx, R, uk, K, foot, M, th);
+    foot -= k.h + 16 * uk;
+    right = Math.max(right, k.right);
+  }
+  return { footY, top: foot + 16 * uk, right };
+}
+/* low on the right, where the data is from and under it the site's own mark: beside the keys where there is room, else above them.
+   `box` [left, top, right, bottom] is the ground they take */
+function marksAt(ctx, R, u, C, keys) {
+  const source = C.source || '', via = C.via !== false && C.head !== false && C.brand !== false;   // once a graphic: in the window with the brand
+  if (!source && !via) return null;
+  const M = 40 * u, right = R.x + R.w - M, X = 9.6 * u;       // X: the lettering's x-height
+  ctx.font = `700 ${13 * u}px ${FONT}`;
+  spacing(ctx, 0.08 * 13 * u);
+  const vw = ctx.measureText('VIA').width + 8 * u;
+  spacing(ctx, 0);
+  const viaW = via ? vw + siteMarkWidth(X) : 0;
+  ctx.font = `600 ${14 * u}px ${FONT}`;
+  const sw = source ? Math.min(ctx.measureText(source).width, R.w - 2 * M) : 0, w = Math.max(sw, viaW);
+  const base = right - w > keys.right + 20 * u ? keys.footY : keys.top - 14 * u;
+  return { source, via, base, right, sw, vw, viaW, X, box: [right - w, base - (source && via ? 25 : 0) * u - 14 * u, right, base + 6 * u] };
+}
+/** The ground the source and the site's mark take in a graphic, for what is drawn before them (place names, labels, the star): worked out as
+    they will be drawn, on a canvas nobody sees, and kept (every frame of a loop asks). */
+const marksKept = new Map(), scaleIds = new WeakMap();
+let scaleN = 0;
+function marksBox(R, u, C, st) {
+  if (!C) return null;
+  const idOf = (s) => { if (!s) return 0; if (!scaleIds.has(s)) scaleIds.set(s, ++scaleN); return scaleIds.get(s); };
+  const key = [R.x, R.y, R.w, R.h, u, KEY_SCALE, st.glass, C.source, C.via, C.head, C.brand, C.badge, C.inset?.bottom, C.warnList?.length,
+    ...[C, ...(C.extras || [])].map((K) => `${K.keyTitle}~${K.variable}~${K.unit}~${idOf(K.scale)}`)].join('|');
+  if (!marksKept.has(key)) {
+    measureCtx ||= document.createElement('canvas').getContext('2d');
+    measureCtx.save();
+    const m = marksAt(measureCtx, R, u, C, drawKeys(measureCtx, R, u, C, 40 * u, themeOf(st)));
+    measureCtx.restore();
+    if (marksKept.size > 40) marksKept.delete(marksKept.keys().next().value);
+    marksKept.set(key, m && m.box.map(Math.round));
+  }
+  return marksKept.get(key);
 }
 
 /* a warnings window's key: what is in force, and when */

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { betweenTime, frameNear, holdOf, inOrder, lastSeen, radarFrames, radarPlaces, shareOf } from '../src/lib/radarTimeline.js';
+import { foldCells } from '../src/lib/foldCells.js';
 
 const D = '2026-12-28T';
 const index = {
@@ -55,4 +56,27 @@ test('the pictures between neither lengthen the timeline nor slow it down', () =
   assert.equal(new Date(betweenTime('20261228T2355-10')).toISOString(), '2026-12-28T23:55:00.000Z');
   assert.equal(betweenTime('2026-12-28T16:15:00+00:00'), null);                                            // an image's time
   assert.deepEqual(radarPlaces([all[0]]), [0]);
+});
+
+test('a picture kept folded up reads back the same, cell for cell', () => {
+  const nx = 300, ny = 80;
+  const rain = (seed) => {                                             // dry ground with showers, and a strip the radar does not see
+    const q = new Uint8Array(nx * ny);
+    let r = seed;
+    const next = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let n = 0; n < 12; n++) {
+      const cx = next() * nx, cy = next() * ny, size = 2 + next() * 9;
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const d = Math.hypot(i - cx, j - cy); if (d < size) q[j * nx + i] = Math.max(q[j * nx + i], Math.round(200 * (1 - d / size))); }
+    }
+    for (let j = 0; j < ny; j++) for (let i = nx - 7; i < nx; i++) q[j * nx + i] = 255;
+    return q;
+  };
+  const own = Array.from({ length: 8 }, (_, k) => rain(k + 1));
+  const kept = own.map((q) => foldCells({ q: q.slice() }, nx, ny));
+  for (const k of [0, 7, 3, 0, 5, 6, 1, 2, 4, 3, 7]) assert.deepEqual(kept[k].q, own[k]);        // (more of them than stay written out, in any order)
+  for (let p = 0; p < nx * ny; p += 7) assert.equal(kept[2].cellAt(p % nx, Math.floor(p / nx)), own[2][p]);
+  const noise = Uint8Array.from({ length: nx * ny }, (_, i) => (i * 37) % 251);
+  const same = foldCells({ q: noise }, nx, ny);
+  assert.equal(same.q, noise);                                          // nothing to gain: left as it was
+  assert.equal(same.cellAt, undefined);
 });
