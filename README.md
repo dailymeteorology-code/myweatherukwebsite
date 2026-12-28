@@ -209,10 +209,10 @@ The seed sets up a working shell: a `SiteSettings` record, the three
   previous 3–5 July export is kept at `myweatheruk-export-2026-07-05/`.
   Anything changed on the live site since 6 Sept is not here — take a fresh
   export and re-run the update below.
-- Images are hot-linked to `media.base44.com` in a handful of components
-  (TCM hero, storm-graphic backgrounds). They still load, but they are an
-  external dependency; download and re-point them if you want to be fully
-  self-contained.
+- No picture comes from `media.base44.com` any more (28 December 2026): the
+  storm graphics' background and TCM V3's logo are `public/uploads/storm-bg.png`
+  and `public/uploads/tcm-logo.png`. The two outlook tools still hot-link one
+  photo from `images.unsplash.com`.
 - `sendOutlookEmailAlert` used a Base44-brokered Gmail connection. It reports
   "Gmail not connected" unless you put an OAuth token in `GMAIL_ACCESS_TOKEN`.
 - Stripe subscription pages render but have no payment backend behind them.

@@ -189,7 +189,7 @@ export const STORM_HAZARDS = [
   { id: 'wind',      label: 'Strong Winds',   Icon: Wind,           color: '#0ea5e9', hatched: false },
   { id: 'severe',    label: 'Severe',         Icon: AlertTriangle,  color: '#a5b4fc', hatched: true  },
 ];
-export const STORM_BG_URL = 'https://media.base44.com/images/public/69945c97e07811f2b5427aa6/fd5fe1cb8_generated_image.png';
+export const STORM_BG_URL = '/uploads/storm-bg.png';
 
 export function HailIcon({ size = 12, color = '#22d3ee' }) {
   return (

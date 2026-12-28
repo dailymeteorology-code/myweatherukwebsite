@@ -664,7 +664,7 @@ function TCMThemeProvider({ children }) {
   return <TCMThemeContext.Provider value={value}>{children}</TCMThemeContext.Provider>;
 }
 
-const INLINE_LOGO = 'https://media.base44.com/images/public/69945c97e07811f2b5427aa6/c5edb1383_IMG_73723.png';
+const INLINE_LOGO = '/uploads/tcm-logo.png';
 const TCMLogoContext = createContext({ logoUrl: INLINE_LOGO, refresh: () => {} });
 const useLogo = () => useContext(TCMLogoContext);
 function TCMLogoProvider({ children }) {
