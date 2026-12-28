@@ -638,7 +638,8 @@ class MetOffice:
             stem = 'precipitation_accumulation' if var.startswith('precip') else 'snowfall_accumulation'
             if h == 0:
                 return np.zeros((NY, NX), np.float32), 0
-            # hourly accumulations to T+54, 3-hourly beyond (where only every third hour is published);
+            # hourly accumulations to T+54, 3-hourly beyond (where only every third hour is published), and the Global's
+            # 6-hourly from T+144 on (left out until 28 Dec 2026: its totals ended a day before the run did);
             # returns (mm, hours covered) so job.py can chain them into a running total
             if stem == 'snowfall_accumulation' and self.id == 'mo_global':
                 # the Global publishes no snowfall amounts: the precipitation amount times the share
@@ -649,7 +650,7 @@ class MetOffice:
                 with np.errstate(invalid='ignore', divide='ignore'):
                     frac = np.where(pr > 1e-7, np.clip(sr / np.maximum(pr, 1e-9), 0, 1), 0)
                 return (amt * frac).astype(np.float32), hours
-            for hours in ((1,) if var.endswith('_1h') else (1, 3)):
+            for hours in ((1,) if var.endswith('_1h') else (6,) if h > 144 else (1, 3)):
                 try:
                     a, units = self._read(run, h, f'{stem}-PT{hours:02d}H')
                     return a * (1000.0 if units == 'm' else 1.0), hours

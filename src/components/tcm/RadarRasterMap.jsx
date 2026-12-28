@@ -2,7 +2,7 @@
 // page.  Renders a high-resolution, band-stepped raster that looks like an
 // actual weather-radar product rather than filled risk polygons.
 //
-// Data source: the Open-Meteo ensemble grid already fetched for the TCM run.
+// Data source: the run's own points.
 // For every hourly step we combine two proxy fields:
 //
 //   • RAIN RATE (mm/hr) — stratiform background (wide, soft) boosted where the

@@ -14,8 +14,7 @@
 // sentinel). It now lives once in upsertCacheKey(). The persisted grid shape and
 // every localStorage / DB key format are UNCHANGED, so the archive, the
 // verification backend, and cross-device loads all keep working exactly as
-// before. bbox is now also persisted, so a cross-device "Continue" can re-fetch
-// the extended day range instead of falling back to a full re-run.
+// before.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { mwuk } from '@/api/mwuk';
@@ -25,16 +24,12 @@ import { v3Row } from '@/lib/tcmApp';
 
 const CACHE_PREFIX  = 'tcm_forecast_v4';
 const LATEST_PREFIX = 'tcm_forecast_v4_latest';
-const DAILY_PREFIX  = 'tcm_daily_v4';                 // keyed by "YYYY-MM-DD_<region>"
+const DAILY_PREFIX  = 'tcm_daily_v4';                 // copies by the day, no longer made: any left are cleared
 const DRAWN_LS_KEY  = (region) => `tcm_drawn_outlooks_${region}`;
 const MAX_AGE_MS    = 7 * 86400_000;
 
-// The four scheduled UTC run hours (mirrors tcmFetchPolicy.js).
-export const DAILY_RUN_HOURS = [0, 6, 12, 18];
-
 const keyFor    = (region, runISO) => `${CACHE_PREFIX}_${region}_${runISO}`;
 const latestKey = (region) => `${LATEST_PREFIX}_${region}`;
-const dailyKey  = (region, isoDate) => `${DAILY_PREFIX}_${isoDate}_${region}`;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // localStorage run cache
@@ -59,49 +54,14 @@ export function loadLatestRunFromCache(region) {
   return readFresh(latestKey(region));
 }
 
-export function loadDailyRunsFromCache(region, isoDate) {
-  try {
-    const k = dailyKey(region, isoDate);
-    const raw = localStorage.getItem(k);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    const cutoff = Date.now() - MAX_AGE_MS;
-    let changed = false;
-    for (const h of DAILY_RUN_HOURS) {
-      if (parsed[h] && parsed[h].builtAt < cutoff) { delete parsed[h]; changed = true; }
-    }
-    if (changed) {
-      if (Object.keys(parsed).length === 0) { localStorage.removeItem(k); return {}; }
-      localStorage.setItem(k, JSON.stringify(parsed));
-    }
-    return parsed;
-  } catch { return {}; }
-}
-
 export function saveRunToCache(region, run, payload) {
-  // Strip the in-memory-only fields before persisting: _rawById (the "continue
-  // available" marker) and _realGrid (legacy) must never hit the LS quota.
-  const { _rawById, _realGrid, ...slim } = payload || {};
-  const stamped = { ...slim, builtAt: payload?.builtAt || Date.now(), run: run.toISOString() };
+  const stamped = { ...payload, builtAt: payload?.builtAt || Date.now(), run: run.toISOString() };
   const write = () => {
     localStorage.setItem(keyFor(region, run.toISOString()), JSON.stringify(stamped));
     localStorage.setItem(latestKey(region), JSON.stringify(stamped));
-    _saveToDailyArchive(region, run, stamped);
   };
   try { write(); }
   catch { pruneOldForecastRuns(); try { write(); } catch {} }
-}
-
-function _saveToDailyArchive(region, run, stamped) {
-  try {
-    const runHour = run.getUTCHours();
-    if (!DAILY_RUN_HOURS.includes(runHour)) return;
-    const k = dailyKey(region, run.toISOString().slice(0, 10));
-    let existing = {};
-    try { const raw = localStorage.getItem(k); if (raw) existing = JSON.parse(raw); } catch {}
-    existing[runHour] = stamped;
-    localStorage.setItem(k, JSON.stringify(existing));
-  } catch {}
 }
 
 export function pruneOldForecastRuns() {
@@ -112,15 +72,11 @@ export function pruneOldForecastRuns() {
       if (!k) continue;
       const isForecast = k.startsWith(`${CACHE_PREFIX}_`) || k.startsWith(`${LATEST_PREFIX}_`);
       const isDaily = k.startsWith(`${DAILY_PREFIX}_`);
-      if (!isForecast && !isDaily) continue;
+      if (isDaily) { localStorage.removeItem(k); continue; }
+      if (!isForecast) continue;
       try {
         const parsed = JSON.parse(localStorage.getItem(k) || '{}');
-        if (isDaily) {
-          const oldest = Math.min(...Object.values(parsed).map(e => e?.builtAt || Infinity));
-          if (oldest < cutoff) localStorage.removeItem(k);
-        } else if (!parsed?.builtAt || parsed.builtAt < cutoff) {
-          localStorage.removeItem(k);
-        }
+        if (!parsed?.builtAt || parsed.builtAt < cutoff) localStorage.removeItem(k);
       } catch { localStorage.removeItem(k); }
     }
   } catch {}
@@ -348,13 +304,6 @@ export async function loadLatestTCMFromDBFresh(region) {
     const payload = await newestRow(region);
     if (payload) setLatestInMem(region, payload);
     return payload;
-  } catch { return null; }
-}
-
-export async function loadTCMRunFromDB(region, run) {
-  try {
-    const rows = await mwuk.entities.RiskGridCache.filter({ cache_key: dbCacheKey(region, run) }, '-generated_at', 1);
-    return rows?.[0]?.grid_data?.grid?.length ? rows[0].grid_data : null;
   } catch { return null; }
 }
 

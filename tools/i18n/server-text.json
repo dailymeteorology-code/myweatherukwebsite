@@ -204,7 +204,8 @@
   "The forecast for the rest of the world is being prepared. Try again in a few minutes.", "The forecast could not be read. Try again in a moment.",
   "Sign in to set up notifications.", "Turn notifications on for this device first.", "Choose where your notifications are for first.", "Notifications cover the UK and Ireland. Pick a place there.",
   "That device is no longer on your account.", "No device to add.", "This browser gave a push address the site does not recognise.", "That is enough tests for now. Try again in a few minutes.", "That test is for the admin.",
-  "The forecast is being prepared. Try again in a few minutes.", "The forecast could not be read just now. Try again in a few minutes.", "Too many changes at once. Try again in a minute.", "Too many requests — slow down."
+  "The forecast is being prepared. Try again in a few minutes.", "The forecast could not be read just now. Try again in a few minutes.", "Too many changes at once. Try again in a minute.", "Too many requests — slow down.",
+  "Some rain at times", "some rain at times", "Unsettled with rain", "unsettled with rain", "stormy", "warm for the time of year", "cold for the time of year", "rather cool", "near-average temperatures", "Each scenario is one model’s forecast.", "How likely each is comes from how well the models agree: their average pressure maps for the week are compared, and the one the others back most ranks highest.", "It measures agreement; it is not a calibrated probability.", "There are no scenarios yet.", "westerly", "northerly", "north-easterly", "south-easterly", "southerly", "south-westerly", "north-westerly"
  ],
  "patterns": [
   "{0} is not answering", "The next run is {0} late", "No new run for {0}", "The newest run is {0} old",
@@ -288,6 +289,7 @@
   "Max temperature (past {0} h)", "Min temperature (past {0} h)", "Highest temperature ({0} h)", "Lowest temperature ({0} h)", "Precipitation in the last {0} hours",
   "Precipitation in the last {0} days", "Snowfall in the last {0} hours", "Temperature change over {0} hours", "Pressure change over {0} hours", "Rain/precipitation ({0} h)",
   "Flood alert for {0}", "Flood warning for {0}", "Severe flood warning for {0}",
-  "The Met Office has sent nothing since {0}", "EUMETSAT has sent nothing since {0}", "No new data since {0}"
+  "The Met Office has sent nothing since {0}", "EUMETSAT has sent nothing since {0}", "No new data since {0}",
+  "A {0} flow with high pressure (≈{1} hPa)", "An easterly flow with high pressure (≈{0} hPa)", "Light, slack winds with high pressure (≈{0} hPa)", "A {0} flow with fairly high pressure (≈{1} hPa)", "An easterly flow with fairly high pressure (≈{0} hPa)", "Light, slack winds with fairly high pressure (≈{0} hPa)", "A {0} flow with low pressure (≈{1} hPa)", "An easterly flow with low pressure (≈{0} hPa)", "Light, slack winds with low pressure (≈{0} hPa)", "A {0} flow with very low pressure (≈{1} hPa)", "An easterly flow with very low pressure (≈{0} hPa)", "Light, slack winds with very low pressure (≈{0} hPa)", "High pressure, fronts on the edge: {0}", "High pressure in charge: {0}", "High pressure nearby: {0}", "Atlantic westerlies: {0}", "Atlantic south-westerlies: {0}", "Atlantic north-westerlies: {0}", "Weak fronts and troughs: {0}", "Atlantic lows: {0}", "Low pressure: {0}", "Deep low pressure: {0}", "Wettest: {0} ≈{1} mm; strongest winds ≈{2} mph near {3}", "{0}% with ECMWF", "{0}% with GFS", "{0}% with UKMO"
  ]
 }

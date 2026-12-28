@@ -2,8 +2,8 @@
  * TCM V3 — AWS runs made on GitHub (.github/workflows/tcm-v3.yml), mirrored here.
  *
  * Every 10 minutes this pulls the `tcm-v3` release; when a new run appears it
- *   - keeps the full payload on disk and serves it at /api/tcm-v3/latest (the V3 page's
- *     "Run Model"/due-check path reads this — Open-Meteo is no longer used), and
+ *   - keeps the full payload on disk and serves it at /api/tcm-v3/latest (an admin's
+ *     "Load the newest run" on the V3 page reads this), and
  *   - upserts the RiskGridCache rows V3's own saveTCMRunToDB produced on GitHub, so every
  *     visitor's normal DB read shows the new run even if no admin opens the page.
  *

@@ -129,8 +129,7 @@ function srhOverLayers(vecs, cMotion) {
   return srh;
 }
 
-// K-Index (°C) from pressure-level temps/dewpoints — Open-Meteo's own docs
-// recommend exactly this for thunderstorm potential.
+// K-Index (°C) from pressure-level temps/dewpoints.
 function kIndexReal(T850, T700, T500, Td850, Td700) {
   if ([T850, T700, T500, Td850, Td700].some(v => v == null)) return null;
   return (T850 - T500) + Td850 - (T700 - Td700);
@@ -284,7 +283,7 @@ export function engineScores(env) {
       ? ramp(lr850_500, 5.0, 8.0)
       : lapseProxy;
 
-  // Lifted Index: served by Open-Meteo (negative = unstable). When absent the
+  // Lifted Index: from the models (negative = unstable). When absent the
   // instability TERM falls back to a CAPE ramp — a labelled internal proxy, never
   // surfaced as an "LI" reading (see metrics.li below).
   const LI = num(liftedIndex, null);

@@ -4,7 +4,7 @@
 // This file used to be ~2,200 lines: a SECOND, independent copy of the entire
 // scoring engine, a SECOND fetch pipeline (runTCM), and the featuresFromHourly /
 // combineEnsemble / scoreFromCombined machinery. None of it was ever called — the
-// live TCM runs entirely through lib/openMeteoTCM.js + lib/tcmEngineScores.js — and
+// TCM V3 runs entirely through lib/tcmV3Engine.js + lib/tcmEngineScores.js — and
 // the duplicate scorer had already DIVERGED from the real one (missing the parcel-
 // physics blend, the CAPE×shear coupling and the variable cross-checks), so it was
 // both dead weight and a correctness trap: anyone reading it would have believed
@@ -16,7 +16,7 @@
 // are kept together here.
 //
 // The convective SCORING that produces the outlook lives in lib/tcmEngineScores.js;
-// the DATA PIPELINE that fetches and assembles a run lives in lib/openMeteoTCM.js.
+// what assembles a run from the models' series is lib/tcmV3Engine.js.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Marshall–Palmer reflectivity (dBZ) from a rain rate (mm/hr): Z = 200·R^1.6.

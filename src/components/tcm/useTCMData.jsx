@@ -7,10 +7,8 @@
 //   3. RiskGridCache DB (the last published run); when it cannot be read the page says so and tries again by itself
 //   4. "no data" when none has been published
 //
-// Regular users never trigger a live Open-Meteo fetch; only the admin "Run Model"
-// button does (via WeatherPatterns), so everyone sees the most recent admin-
-// approved run. The state SETTERS are returned so that path can drive this hook's
-// data/loading/progress directly while a manual run is in flight.
+// The runs come in on the server by themselves (server/tcmV3.js). The state SETTERS are returned
+// so that an admin's "Load the newest run" can drive this hook's data/loading/progress directly.
 //
 // Cancellation: each load captures a monotonically increasing token; a load whose
 // token is no longer current (a quick region/run switch, or unmount happened

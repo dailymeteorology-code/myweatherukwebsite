@@ -54,7 +54,7 @@ const SPEEDS = [
 
 // ─── Rain: convective rate proxy ───────────────────────────────────────────────
 // Returns a convective peak rate (mm/hr) for use in the CONVECTIVE pass.
-// Open-Meteo ensemble-mean precip is conservative (~0.1–2 mm/hr even in storms).
+// The blended precipitation is conservative (~0.1–2 mm/hr even in storms).
 // We scale it by a multiplier that grows with thunderstorm score and CAPE so
 // active convective cells push into the Heavy/VHeavy palette bands.
 function convectiveRainRate(metrics, scores) {
@@ -674,7 +674,7 @@ function RadarLegend({ mode, lightMode }) {
 
       <div style={{ marginTop: 6, fontSize: 8, color: subC, borderTop: `1px solid ${border}`, paddingTop: 5, lineHeight: 1.4 }}>
         {mode === 'radar-rain'
-          ? 'Stratiform + convective rate proxy\nOpen-Meteo ensemble'
+          ? 'Rain rate worked out from the run’s own models'
           : 'Hail-size proxy — CAPE + shear + freeze level'}
       </div>
     </div>

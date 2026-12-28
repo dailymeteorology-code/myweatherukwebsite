@@ -62,7 +62,7 @@ import { ACTIVITIES, scoreHours, goodSpells } from '@/lib/everydayIndices';
 import { compareWords } from '@/lib/location/outside';
 import { fetchKp } from '@/lib/location/feeds';
 import { showersAt, auroraKp } from '@/lib/location/situations';
-import { isCurrentUserAdmin } from '@/lib/tcmFetchPolicy';
+import { isCurrentUserAdmin } from '@/lib/adminCheck';
 import WxIcon from '@/components/location/WxIcon';
 import '@/components/location/location.css';
 import { currentUser, loadRecent, rememberSearch, forgetSearch, clearRecent } from '@/lib/locationHistory';

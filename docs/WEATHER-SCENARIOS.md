@@ -117,32 +117,32 @@ month), never forecast probabilities. Definitions are shown on the page.
 
 ## Live model scenarios (week ahead)
 
-The *Live model scenarios* tab shows three scenarios for the next seven days,
-one from each deterministic global model: **ECMWF IFS, NOAA GFS and the Met
-Office global model (UKMO 10 km)**, from the Open-Meteo forecast API in a
-single request (225 grid points, 48–62°N, 14°W–7°E).
+The *Live model scenarios* tab shows three scenarios for seven days, one from
+each of three global models: **ECMWF IFS, NOAA GFS and the Met Office Global
+(10 km)**, read from the site's own model data (the Model Data page's layers on
+the wide 10 km grid; since 28 December 2026, before that from an outside
+service).
 
-- **Variables (daily):** max and min temperature, precipitation total, max
-  10 m wind speed (mph), dominant wind direction, and mean sea-level pressure
-  (for isobars, highs/lows and the flow over the UK).
-- **Likelihood** (`server/scenarios/live/ensemble.mjs`): each model's 7-day
-  mean pressure pattern is compared with the other two (RMS difference over
-  the grid; agreement falls to zero at 8 hPa). Weight = 1 + its agreement with
-  each other model, normalised and rounded to 100. The model the others back
-  most is *Most likely*. This is a consensus measure, not a calibrated
-  probability, and the graphic says so.
+- **Which run** (`server/scenarios/live/runs.js`): the newest 00Z run that all
+  three have, so the forecasts compared began at the same moment and each has
+  the seven UK days from then on whole. The server looks every ten minutes; the
+  scenarios change about eight in the morning.
+- **Variables (daily):** max and min temperature, precipitation total and max
+  10 m wind speed (mph) at twelve cities, and mean sea-level pressure and rain
+  over a map of 841 points, 48-62 N, 14 W-7 E (for isobars, highs and lows, the
+  flow over the UK and the rain shading).
+- **Likelihood** (`server/scenarios/live/week.js`): each model's mean pressure
+  pattern is compared with the other two's over the days both have (RMS
+  difference over the map; agreement falls to zero at 8 hPa). Weight = 1 + its
+  agreement with each other model, normalised and rounded to 100. The model the
+  others back most is *Most likely*. This is a consensus measure, not a
+  calibrated probability, and the graphic says so.
 - **Each scenario shows:** pressure map with isobars and H/L, 7-day rain
   shading, headline and summary built from the numbers, average highs/lows
-  with anomaly against UK 1991–2020, UK-average rain, peak wind, a 7-day
-  strip, and agreement with the other two models. The UKMO run is a day
-  shorter, so its last day can show *no data*.
-- **Graphic** (`src/components/scenarios/LiveScenarios.jsx`): 2400×1960
+  with anomaly against UK 1991-2020, UK-average rain, peak wind, a 7-day
+  strip, and agreement with the other two models. A day a model does not have
+  whole shows *no data*.
+- **Graphic** (`src/components/scenarios/LiveScenarios.jsx`): 2400x1960
   canvas with the real logo; *Download JPG* saves exactly that image.
-- **Schedule — works with the PC off:** `.github/workflows/live-scenarios.yml`
-  runs on GitHub at 06:00 UK time daily (two UTC crons; only the one that is
-  06:00 UK time builds) and force-pushes `live-scenarios.json` to the
-  `live-data` branch. Run it by hand from the Actions tab (*Run workflow*).
-- **Self-hosted server** (`server/scenarios/live/index.js`): reads the GitHub
-  copy on start-up and every 30 minutes, builds itself at 06:00 if running,
-  and on start-up if nothing is newer than 24 h. Newest wins.
-  `GET /api/scenarios/live`. Manual build: `node server/scenarios/live/run.mjs`.
+- **Server** (`server/scenarios/live/index.js`): `GET /api/scenarios/live`;
+  the last ones are kept in `server/data/scenarios-local/live-scenarios.json`.

@@ -4,7 +4,7 @@
 // These turn a deterministic environment into a well-CALIBRATED probability by
 // sampling a distribution of outcomes (a synthetic Gaussian member cloud drawn
 // from mean + spread) and remapping the result through a stored reliability
-// calibration. When Open-Meteo only serves model MEANS (our standard case), the
+// calibration. When the models only give their MEANS (our standard case), the
 // probability-of-exceedance can otherwise land only on 0/20/40/…/100 %; the
 // synthetic cloud fills in a smooth, calibrated distribution.
 //

@@ -1,72 +1,52 @@
 /**
- * Live scenarios on the self-hosted server.
+ * The week ahead as three scenarios, on the server.
  *
- * Two sources, newest wins:
- *  - GitHub: the scheduled workflow publishes live-scenarios.json to the
- *    `live-data` branch every day at 06:00 UK time, even when this PC is off.
- *    The server checks it on start-up and every 30 minutes.
- *  - Local: if this server is running at 06:00 UK time it also builds the
- *    scenarios itself (and on start-up if nothing is newer than 24 h).
+ * Made here from the site's own ECMWF, GFS and Met Office Global data (week.js, runs.js), once the day's midnight run
+ * of all three is whole: about eight in the morning. (Until 28 Dec 2026 a job on GitHub made them from an outside
+ * service, once a day.) The last ones are kept in a file, so a restart shows them at once.
  *
- *   GET /api/scenarios/live   → the latest result (404 until one exists)
+ *   GET /api/scenarios/live   the newest scenarios (404 until there are any)
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runLive } from './run.mjs';
+import { MODELDATA_DIR } from '../../modelData.js';
+import { makeWeek } from './week.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const LOCAL = path.resolve(here, '../../data/scenarios-local/live-scenarios.json');
-const GH_URL = process.env.LIVE_SCENARIOS_URL || 'https://raw.githubusercontent.com/dailymeteorology-code/myweatherukwebsite/live-data/live-scenarios.json';
+const KEPT = path.resolve(here, '../../data/scenarios-local/live-scenarios.json');
+const CLIMATE = path.resolve(here, '../../data/scenarios/climate-1991-2020.json');
+const LOOK_MS = 10 * 60e3;
 
-let current = null;
-let building = false;
-let lastError = null;
+let current = null, making = false, lastError = null;
 
-const ageH = (r) => (r ? (Date.now() - Date.parse(r.issued)) / 3.6e6 : Infinity);
-function consider(r, from) {
-  if (!r?.scenarios?.length) return;
-  if (!current || Date.parse(r.issued) > Date.parse(current.issued)) current = { ...r, source: from };
-}
-function loadLocal() { try { consider(JSON.parse(fs.readFileSync(LOCAL, 'utf8')), 'local'); } catch { /* none yet */ } }
-async function pullGitHub() {
+async function look() {
+  if (making) return;
+  making = true;
   try {
-    const res = await fetch(`${GH_URL}?t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' } });
-    if (res.ok) consider(await res.json(), 'github');
-  } catch { /* offline */ }
-}
-async function buildLocal(reason) {
-  if (building) return;
-  building = true;
-  console.log(`[live-scenarios] building (${reason})`);
-  try { consider(await runLive({ out: LOCAL, log: (m) => console.log(`[live-scenarios] ${m}`) }), 'local'); lastError = null; } catch (e) { lastError = e.message; console.warn('[live-scenarios] failed:', e.message); }
-  building = false;
-}
-
-/** Hour and date in UK local time (handles BST automatically). */
-function ukNow() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', year: 'numeric', month: '2-digit', day: '2-digit', hour12: false }).formatToParts(new Date());
-  const g = (t) => parts.find((p) => p.type === t)?.value;
-  return { hour: +g('hour'), minute: +g('minute'), date: `${g('year')}-${g('month')}-${g('day')}` };
+    const climate = JSON.parse(await fs.promises.readFile(CLIMATE, 'utf8')), t = Date.now();
+    const week = await makeWeek(path.join(MODELDATA_DIR, 'frames_eu'), { climate, known: current?.key ?? null });
+    /* a run already gone from the disk is no reason to go back to an older one */
+    if (week && !(current && Date.parse(week.run) < Date.parse(current.run))) {
+      current = week;
+      await fs.promises.mkdir(path.dirname(KEPT), { recursive: true });
+      await fs.promises.writeFile(KEPT, JSON.stringify(week));
+      console.log(`[live-scenarios] made from ${week.key} in ${((Date.now() - t) / 1000).toFixed(1)} s: ${week.scenarios.map((s) => `${s.model} ${s.probability}%`).join(', ')}`);
+    }
+    lastError = null;
+  } catch (e) {
+    if (lastError !== e.message) console.warn('[live-scenarios] failed:', e.message);
+    lastError = e.message;
+  } finally { making = false; }
 }
 
 export function startLiveScenarios(app) {
   app.get('/api/scenarios/live', (req, res) => {
-    if (!current) return res.status(404).json({ error: building ? 'Building the scenarios — this takes a few seconds.' : 'No live scenarios yet.', building, lastError });
+    if (!current) return res.status(404).json({ error: 'There are no scenarios yet.', building: making });
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.json({ ...current, building, ageHours: Math.round(ageH(current) * 10) / 10 });
+    res.json({ ...current, ageHours: Math.round((Date.now() - Date.parse(current.issued)) / 3.6e5) / 10 });
   });
-
-  loadLocal();
-  pullGitHub().then(() => { if (ageH(current) > 24) buildLocal('no data from the last 24 hours'); });
-
-  let ranOn = null;
-  setInterval(() => {
-    const t = ukNow();
-    if (t.hour === 6 && ranOn !== t.date) {
-      ranOn = t.date;
-      buildLocal('daily 06:00 run');
-    }
-  }, 60_000);
-  setInterval(pullGitHub, 30 * 60_000);
+  try { const kept = JSON.parse(fs.readFileSync(KEPT, 'utf8')); if (kept.key && kept.run) current = kept; } catch { /* none yet */ }
+  setTimeout(look, current ? 45e3 : 5e3).unref?.();      // with none to show, at once
+  setInterval(look, LOOK_MS).unref?.();
 }

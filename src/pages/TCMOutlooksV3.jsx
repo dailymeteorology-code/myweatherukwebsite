@@ -2,14 +2,12 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext } from 'react';
 import { useSectionActive } from '@/components/app/sectionActive';
-import { AlertTriangle, CloudLightning, Wind, Zap, CloudRain, Play, MapPin, Loader2, Database, Thermometer, CheckCircle, Map as MapIcon, Download, FileText, Pen, Trash2, Save, PenLine, Eraser } from 'lucide-react';
+import { AlertTriangle, CloudLightning, Wind, Zap, CloudRain, MapPin, Loader2, Database, Thermometer, Map as MapIcon, Download, FileText, Pen, Trash2, Save, PenLine, Eraser } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
-import TCMApiStatus from '@/components/tcm/TCMApiStatus';
 import TCMLeafletBase, { MapNote } from '@/components/tcm/TCMLeafletBase';
 import { SHADES, SPANS, strikeWords, ukDay } from '@/lib/stormStrikes';
 import { StrikeMarks, useStormStrikes } from '@/components/tcm/strikeOverlay';
 import LightningCheck from '@/components/tcm/LightningCheck';
-import AIAuthCard from '@/components/tcm/AIAuthCard';
 import { smoothBlobPath } from '@/components/tcm/smoothBlobPath';
 import { ringToSvgPath, buildFineGrid, buildSmoothedField } from '@/components/tcm/geometryEngine';
 // Canonical outlook-layer builders (single implementation) — the local
@@ -20,16 +18,11 @@ import {
   buildOutlookLayersForStep as _stepLayers,
 } from '@/lib/tcmOutlookLayers';
 import { isInUKIreland, UK_IRELAND_COUNTIES } from '@/components/tcm/ukIrelandMask';
-import { fetchOpenMeteoTCM, continueTCM } from '@/lib/openMeteoTCM';
-// Open-Meteo Ensemble is the ONLY data source for the TCM page. The legacy
-// tcmGrid backend, AI fallback and DB-read paths have been removed — every
-// payload that reaches the UI comes directly from the canonical Open-Meteo
-// URL documented in lib/openMeteoTCM.js. saveTCMRunToDB is retained purely
-// as a write-only archival hook so admin refreshes can still be persisted
-// for verification, but it is never read back as a data source.
-import { loadRunFromCache, loadLatestRunFromCache, saveRunToCache, pruneOldForecastRuns, saveTCMRunToDB, listRunsFromDB, loadRunByKeyFromDB, listAdminDrawnOutlooks, saveAdminDrawnOutlook, deleteAdminDrawnOutlook, loadLatestAdminOutlookFromDB, updateAdminDrawnOutlook, loadLatestTCMFromDB } from '@/lib/tcmForecastCache';
+import { fetchLatestRun } from '@/lib/tcmV3Engine';
+// The runs are made on GitHub from open data (tools/tcm-v3) and the site brings each one in by itself (server/tcmV3.js);
+// this page reads them from the site's records, and an admin can also load the newest one whole.
+import { loadRunFromCache, saveRunToCache, pruneOldForecastRuns, listRunsFromDB, loadRunByKeyFromDB, listAdminDrawnOutlooks, saveAdminDrawnOutlook, deleteAdminDrawnOutlook, loadLatestAdminOutlookFromDB, updateAdminDrawnOutlook, loadLatestTCMFromDB } from '@/lib/tcmForecastCache';
 import useTCMData from '@/components/tcm/useTCMData';
-import OMDataSourcePanel from '@/components/tcm/OMDataSourcePanel';
 
 import { runWhen } from '@/lib/runWords';
 import { londonDay, dayLong, dayShort } from '@/components/frost/frostModel';
@@ -38,7 +31,7 @@ import { V3_HAZARDS, v3Of } from '@/lib/tcmApp';
 import { useMapStyle } from '@/components/tcm/mapStyle';
 import { Act, Areas, Bar, Days, Field, Frame, Key, Layers, More, Past, RunField, Say, Seg, Sep, Spot, StyleSeg, Title, useStormPage } from '@/components/tcm/stormFrame';
 import { HAZARD_WORD, V3Days, V3Map, V3Place, V3Words, V3_AREAS, keyOfV3, levelOfScore, nearTown, placeOf } from '@/components/tcm/v3View';
-import { setLastFetch, isCurrentUserAdmin } from '@/lib/tcmFetchPolicy';
+import { isCurrentUserAdmin } from '@/lib/adminCheck';
 /* ═══════════════════════════════════════════════════════════════════════════
    CONSTANTS
 ═══════════════════════════════════════════════════════════════════════════ */
@@ -281,11 +274,6 @@ function stepLabel(step, run) {
    CACHE
 ═══════════════════════════════════════════════════════════════════════════ */
 function tcmCacheKey(region) { return `tcm_${RUN_CACHE_VERSION}_${region}_active`; }
-// Per-run cache key so each model run (00Z/06Z/12Z/18Z) is stored separately
-// and selecting a different run actually shows that run's data.
-function tcmRunCacheKey(region, run) {
-  return `tcm_${RUN_CACHE_VERSION}_${region}_run_${run.toISOString().slice(0,13)}`;
-}
 function loadCachedTCM(region) {
   try {const c = localStorage.getItem(tcmCacheKey(region));return c ? JSON.parse(c) : null;} catch {return null;}
 }
@@ -300,111 +288,7 @@ function pruneOldRuns() {
   } catch {}
 }
 
-const _bgRefreshInFlight = new Set();
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   DATA FETCHING — single source: Open-Meteo Ensemble
-   Canonical endpoint (see lib/openMeteoTCM.js):
-     https://ensemble-api.open-meteo.com/v1/ensemble
-       ?latitude=…&longitude=…
-       &daily=precipitation_sum,cape_mean,cape_max
-       &hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,
-               apparent_temperature,weather_code,surface_pressure,pressure_msl,
-               cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,
-               wind_speed_10m,wind_speed_80m,wind_direction_10m,wind_direction_80m,
-               wind_gusts_10m,surface_temperature,cape,convective_inhibition,
-               freezing_level_height
-       &models=ncep_gefs05_ensemble_mean,ecmwf_ifs025_ensemble_mean,
-               ecmwf_aifs025_ensemble_mean,ukmo_global_ensemble_mean_20km,
-               ukmo_uk_ensemble_mean_2km
-       &timezone=Europe%2FLondon&wind_speed_unit=mph
-   The tcmGrid backend, Deno API, AI fallback and DB-cache reads have all been
-   removed. Open-Meteo is the only path to fresh data.
-═══════════════════════════════════════════════════════════════════════════ */
-// Single-source fetch: Open-Meteo Ensemble only.
-//
-// force:true is passed unconditionally because doFetch is itself only called
-// from runTCM when no usable local cache exists (cold load) or when the
-// admin Refresh button is pressed — in both cases we WANT live data and
-// must bypass the FETCH_NOT_DUE gate that exists inside fetchOpenMeteoTCM
-// for routine page loads inside an already-fetched run window.
-async function doFetch({ region, run, onProgress, fastMode, maxDay = 3 }) {
-  const reg = REGIONS[region];
-  const key = tcmCacheKey(region);
-  onProgress?.(0.05);
-
-  let payload;
-  try {
-    payload = await fetchOpenMeteoTCM({
-      bbox:       reg.bbox,
-      gridStep:   reg.gridStep,
-      run,
-      onProgress: (p) => onProgress?.(0.05 + p * 0.9),
-      fastMode,
-      force:      true,
-      maxDay,
-    });
-  } catch (awsErr) {
-    console.error('[TCM] AWS run unavailable:', awsErr?.message);
-    throw new Error(`TCM V3 run unavailable: ${awsErr?.message || 'unknown error'}`);
-  }
-
-  if (!payload?.grid?.length) {
-    throw new Error('TCM V3 run has no grid data');
-  }
-  console.info(`[TCM] AWS model run — ${payload.grid.length} pts`);
-
-  payload.region = region;
-  payload.run = payload.run || run.toISOString();
-
-  // NOTE: we intentionally do NOT strip non-UK/IE grid points from payload.grid here.
-  // The buildContourRiskLayers / buildFineGrid pipeline needs neighbouring grid points
-  // from just outside the UK coast so IDW interpolation at coastal cells doesn't
-  // collapse to zero (which was causing jagged spike artefacts along shorelines).
-  // Offshore bleed is handled downstream by clipRingToUKIreland which clips every
-  // contour ring to land BEFORE it reaches the renderer.
-
-  // NOTE: bias calibration has been removed — it was applying a single regional
-  // score_offset uniformly across all grid points, which caused the map to show
-  // inflated or deflated scores independent of the actual model data, creating
-  // the "bias to a region" effect that was reported. Scores now come directly
-  // from the Open-Meteo engine with no post-processing adjustment.
-
-  // Save both to the "active" key AND a per-run key so switching run shows that run.
-  // IMPORTANT: _rawById (retained raw JSON for free "Continue") can be tens of MB
-  // for a full-grid Day-1 run — far over the localStorage quota. We keep it ONLY
-  // on the in-memory payload (so Continue works within the session with no
-  // re-fetch) and strip it from the localStorage copy. A reload therefore loses
-  // the raw and Continue falls back to a re-fetch (handled), but the common
-  // Run→Continue→Continue flow in one session stays network-free.
-  const runKey = tcmRunCacheKey(region, run);
-  const { _rawById, _realGrid, ...persistable } = payload;
-  const persistStr = JSON.stringify(persistable);
-  try {localStorage.setItem(key, persistStr);}
-  catch {pruneOldRuns();try {localStorage.setItem(key, persistStr);} catch {}}
-  try {localStorage.setItem(runKey, persistStr);} catch {}
-
-  onProgress?.(1);
-  return payload;   // in-memory payload still carries _rawById
-}
-
-function loadCachedTCMForRun(region, run) {
-  try {
-    const c = localStorage.getItem(tcmRunCacheKey(region, run));
-    return c ? JSON.parse(c) : null;
-  } catch {return null;}
-}
-
-// Validate that cached data actually covers the full region bbox
-// (reject caches from the Deno API that only returned a single lat row).
-//
-// LOOSENED so the page renders rather than blanking when the backend
-// returns a slightly sparser-than-expected grid. The previous 25-pt /
-// 70%-span gate caused the entire fallback chain to fire — and then,
-// if Open-Meteo was throttled or returned a partial response, the
-// Outlook tab simply never populated. 15 pts and 50% span is enough
-// to form meaningful clusters, and anything smaller still falls
-// through to the OM / AI fallback as before.
+// A copy kept by this browser is only worth keeping if it covers its region (ten points or more, over a third of the box).
 function isValidCache(cached, region) {
   const grid = cached?.grid;
   if (!grid?.length || grid.length < 10) return false;
@@ -419,81 +303,7 @@ function isValidCache(cached, region) {
     if (p.lon < lonMin) lonMin = p.lon;
     if (p.lon > lonMax) lonMax = p.lon;
   }
-  const latSpan = latMax - latMin;
-  const lonSpan = lonMax - lonMin;
-  const expectedLatSpan = bbox.latMax - bbox.latMin;
-  const expectedLonSpan = bbox.lonMax - bbox.lonMin;
-  return latSpan >= expectedLatSpan * 0.35 && lonSpan >= expectedLonSpan * 0.35;
-}
-
-async function runTCM({ region, run, onProgress, force = false, maxDay = 3 }) {
-  // 1. Prefer a cache entry for THIS exact run so switching runs always shows
-  //    that run's data instantly. Local caches are themselves snapshots of
-  //    previous Open-Meteo responses, so they do not violate the
-  //    "Open-Meteo is the only data source" rule — they just avoid re-hitting
-  //    the API for the same run.
-  const exactRunCached = loadCachedTCMForRun(region, run) || loadRunFromCache(region, run);
-  if (exactRunCached && !force && isValidCache(exactRunCached, region)) {
-    onProgress?.(1);
-    return exactRunCached;
-  }
-
-  // 2. Fall back to the most recently SAVED snapshot for the region — this
-  //    is the "latest run" the user expects to see on a cold page load.
-  const latest = !force ? loadLatestRunFromCache(region) : null;
-
-  // 3. Admin force-refresh — pull a fresh Open-Meteo payload immediately and
-  //    archive it (best-effort) so it can be inspected later. The archive
-  //    write is intentionally NOT used as a read path anywhere; Open-Meteo
-  //    remains the only source the page ever reads from.
-  if (force) {
-    onProgress?.(0.05);
-    const payload = await doFetch({ region, run, onProgress, fastMode: true, maxDay });
-    const made = runOf(payload, run);
-    saveRunToCache(region, made, payload);
-    try {
-      await saveTCMRunToDB(region, made, payload);
-      console.info('[TCM] archived admin refresh to RiskGridCache (write-only)');
-    } catch (e) {
-      console.warn('[TCM] DB archive failed (data still served locally):', e?.message);
-    }
-    return payload;
-  }
-
-  // 4. No exact cache → try the most recent local snapshot before going to
-  //    the network. This is just a "show something instantly" optimisation;
-  //    the scheduled background fetch effect will refresh from Open-Meteo
-  //    the moment a new 00/06/12/18 UTC run window opens.
-  if (latest && isValidCache(latest, region)) { onProgress?.(1); return latest; }
-  const cached = loadCachedTCM(region);
-  if (cached && isValidCache(cached, region)) { onProgress?.(1); return cached; }
-
-  // 5. No usable cache anywhere — fetch live from Open-Meteo. _bgRefreshInFlight
-  //    de-duplicates concurrent fetches for the same region (e.g. the page
-  //    mounting twice in StrictMode or the scheduled effect firing at the
-  //    same instant as a manual reload).
-  if (!_bgRefreshInFlight.has(region)) {
-    _bgRefreshInFlight.add(region);
-    onProgress?.(0.05);
-    try {
-      const payload = await doFetch({ region, run, onProgress, fastMode: false });
-      setLastFetch(region, Date.now());
-      saveRunToCache(region, runOf(payload, run), payload);
-      return payload;
-    } finally {
-      _bgRefreshInFlight.delete(region);
-    }
-  }
-
-  // 6. A fetch is already in flight for this region — wait briefly then
-  //    return whatever landed in the local cache. If still nothing, throw
-  //    so useTCMData's .catch path can surface a clear error to the user
-  //    rather than silently returning null (which left the loading
-  //    spinner spinning forever).
-  await new Promise(r => setTimeout(r, 4000));
-  const afterWait = loadCachedTCMForRun(region, run) || loadCachedTCM(region);
-  if (afterWait && isValidCache(afterWait, region)) return afterWait;
-  throw new Error('Open-Meteo fetch in progress — please try again in a moment.');
+  return latMax - latMin >= (bbox.latMax - bbox.latMin) * 0.35 && lonMax - lonMin >= (bbox.lonMax - bbox.lonMin) * 0.35;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -514,7 +324,7 @@ function getRiskScore(pt, riskType, dayIdx) {
   // Kent, Sussex). This created the visible bias toward Ireland / Wales /
   // Northern England even when the actual OM data had equal or higher risk
   // over central and southern England. The pure model signal is now used
-  // directly — if Open-Meteo says CAPE=800 over Sussex, Sussex gets the score.
+  // directly — if the models say CAPE=800 over Sussex, Sussex gets the score.
   return pt.perDay?.[dayIdx]?.scores?.[riskType] ?? 0;
 }
 
@@ -565,7 +375,7 @@ function clusterToPath(cluster, projector, gridStep = 0.3, level = 'Very Low') {
 // (modal) lat/lon difference. Using the minimum was unreliable — floating
 // point noise could return a tiny value (e.g. 0.01°) even for a 1° grid,
 // causing searchR to be far too small and no clusters to form.
-// Known grid step values used by Open-Meteo and ECMWF ensemble products.
+// Known grid step values.
 // Used to snap the detected step to the nearest exact value so that
 // FINE_RES / gridStep is always an integer ratio (e.g. 0.25/1.25 = 5),
 // ensuring source-grid points land exactly on fine-grid cells and the
@@ -747,8 +557,7 @@ function DrawnMap({ region, onInspect, pin = null, strikes = null, strikeColour 
 /* ═══════════════════════════════════════════════════════════════════════════
    TEMPERATURE MAP — daily max/min 2 m temperature (from the same TCM run)
 ═══════════════════════════════════════════════════════════════════════════ */
-// Daily max/min temperature at a grid point (°C). Populated by openMeteoTCM
-// during the normal run — no extra API request.
+// Daily max/min temperature at a grid point (°C), from the run itself.
 function getTemp(point, dayIdx, mode) {
   const t = point?.perDay?.[dayIdx]?.temp;
   if (!t) return null;
@@ -826,9 +635,8 @@ const TemperatureMap = React.memo(function TemperatureMap({ data, region, dayIdx
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
   const mapHeight = isMobile ? Math.min(320, window.innerHeight * 0.55) : Math.max(420, Math.min(720, window.innerHeight * 0.66));
 
-  // Interpolation source points — the Met Office (UKMO) temperature is baked onto
-  // every TCM grid cell at run time (assignMetOfficeTemps in openMeteoTCM.js), so
-  // we read it straight off the grid. No per-visitor fetch.
+  // Interpolation source points — each point of the run has its own temperature
+  // (the models' blend, the UKV first), read straight off the grid.
   const pts = useMemo(() => {
     const out = [];
     if (grid.length && bbox) for (const p of grid) {
@@ -1176,7 +984,7 @@ function PinPlace({ pin, data, temps, onClose, onShow }) {
 
 /* what each map is called: those the page's own map does not have */
 const MAP_NAMES = { 'temp-max': 'Highest temperature', 'temp-min': 'Lowest temperature', hoco: 'HOCO lightning outlook', 'admin-outlook': 'Drawn by hand', animated: 'Every 3 hours', radar: 'Rain and hail' };
-function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, summary, refreshStartTime, savedOutlooks = [], onViewModeChange, isAdmin = false, showLightning, setShowLightning, strikeSpan, setStrikeSpan }) {
+function MainMapSection({ data, region, riskType, dayIdx, run, onClickPoint, summary, savedOutlooks = [], onViewModeChange, isAdmin = false, showLightning, setShowLightning, strikeSpan, setStrikeSpan }) {
   const { t } = useTCMTheme();
   const [viewMode,     setViewMode]     = useState(() => { const v = readHashParams().get('view'); return MAP_NAMES[v] ? v : 'temp-max'; });
   const setViewModeAndNotify = (mode) => { setViewMode(mode); if (onViewModeChange) onViewModeChange(mode); };
@@ -1579,7 +1387,6 @@ function TCMPageContent() {
   // happened. Earlier code preferred today's 06Z even after 12Z/18Z had
   // passed, which caused the page to show a stale run by default.
   const [run, setRun] = useState(() => utcRunForDate(new Date()));
-  const [refreshStartTime, setRefreshStartTime] = useState(null); // set on admin refresh, clears filters Day1
   const [isAdmin, setIsAdmin] = useState(false);
   // Admin drawn outlooks
   const [showDrawTool, setShowDrawTool] = useState(false);
@@ -1686,11 +1493,6 @@ function TCMPageContent() {
     return () => clearInterval(id);
   }, [run]);
 
-  // NOTE: The scheduled 6-hourly background fetch has been intentionally removed.
-  // Data is only refreshed when the admin clicks "Run Model" (handleRerun below).
-  // Regular users always see the most recent admin-approved run loaded from
-  // localStorage or the DB — never auto-triggered Open-Meteo fetches.
-
   /* each day by the calendar: the first day of a run made yesterday afternoon is yesterday, not today */
   const dayNameOf = (x) => { const k = Math.round((new Date(x).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / 86400_000); return k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : k === -1 ? 'Yesterday' : x.toLocaleDateString(undefined, { weekday: 'long' }); };
   const dayLabels = [0, 1, 2].map((d) => {
@@ -1699,241 +1501,22 @@ function TCMPageContent() {
   });
 
   const [runStatus, setRunStatus] = useState(null); // null | 'running' | 'done' | 'error'
-  const [lastRunInfo, setLastRunInfo] = useState(null); // { time, region, points }
+  const [runSaid, setRunSaid] = useState('');              // which run was loaded, or why none could be
 
-  const handleRerun = async () => {
-    if (!isAdmin) { alert('Manual model run is restricted to administrators.'); return; }
-
-    // Clear any stuck in-flight marker
-    _bgRefreshInFlight.delete(region);
-
-    // Record when the admin pressed refresh — Day 1 will only show data from this time forward
-    const refreshedAt = new Date();
-    setRefreshStartTime(refreshedAt);
-
-    setData(null);
-    setLoading(true);
-    setProgress(0);
-    setRunStatus('running');
-    setDayIdx(0);   // a fresh run starts at Day 1
-
+  /* The newest run whole, with its three-hourly steps: the records everyone reads leave those out. */
+  const loadNewest = async () => {
+    setLoading(true); setProgress(0); setRunStatus('running'); setRunSaid('');
     try {
-      // Force-fetch fresh data from the canonical Open-Meteo Ensemble endpoint.
-      // runTCM(force:true) fetches live data, saves to localStorage, and returns the payload.
-      // maxDay:2 ⇒ the full 3-day outlook in ONE run. Each model is fetched only
-      // for the days it feeds (Day 1 = 6 models, Day 2 = 4, Day 3 = 3), so the run
-      // stays light enough to repeat twice a day inside the Open-Meteo free tier.
-      const payload = await runTCM({ region, run, onProgress: setProgress, force: true, maxDay: 2 });
-
-      if (!payload?.grid?.length) throw new Error('Model run returned empty grid — try again');
+      const payload = { ...(await fetchLatestRun({ onProgress: setProgress })), region: 'uk' };
+      if (!payload.grid?.length) throw new Error('The newest run is empty');
       const made = runOf(payload, run);
-
-      // 1. Save to localStorage cache so this user sees it instantly on reload
-      saveRunToCache(region, made, payload);
-      setLastFetch(region, Date.now());
-
-      // 2. Render NOW — the moment the data is ready. The DB publish (step 3)
-      //    happens AFTER this so a slow or hung network write can never leave the
-      //    button stuck on "Running Model…" at 100% with a finished map behind
-      //    it. That ordering was the "reaches 100% then nothing happens" symptom.
-      setData(payload);
-      setLoading(false);
-      setProgress(1);
-      setRunStatus('done');
-      setLastRunInfo({
-        time: new Date().toISOString(),
-        region: (REGIONS[region] ?? {}).label ?? region,
-        points: payload.grid.length,
-        runLabel: fmtRun(made),
-        dbSaved: null,            // pending — updated by the publish below
-        dbSaveError: null,
-      });
-
-      // 3. Publish to DB (RiskGridCache) so ALL users get this run on their next
-      //    page load. Non-blocking for the UI: the map is already up. The payload
-      //    is slimmed inside saveTCMRunToDB so the write reliably lands. One retry
-      //    rides out a transient backend hiccup. We report the outcome honestly.
-      setSaveMsg({ ok: true, text: 'Publishing to all devices…' });
-      (async () => {
-        let dbSaved = false;
-        let dbSaveError = null;
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          try {
-            await saveTCMRunToDB(region, made, payload);
-            dbSaved = true;
-            console.info(`[TCM] Admin run published — ${made.toISOString()} (${payload.grid.length} pts)`);
-            break;
-          } catch (dbErr) {
-            dbSaveError = dbErr?.message || String(dbErr);
-            console.warn(`[TCM] DB publish attempt ${attempt} failed:`, dbSaveError);
-            if (attempt < 2) await new Promise(r => setTimeout(r, 1500));
-          }
-        }
-        setLastRunInfo(prev => ({ ...(prev || {}), dbSaved, dbSaveError }));
-        setSaveMsg(dbSaved
-          ? { ok: true, text: `Published ${fmtRun(made)} to all devices · ${payload.grid.length} pts` }
-          : { ok: false, text: `Publish failed: ${dbSaveError || 'DB write failed'} — saved on this device. Use “Save & Publish” to retry.` });
-      })();
-
+      saveRunToCache('uk', made, payload);
+      setData(payload); setDayIdx(0);
+      setRunStatus('done'); setRunSaid(`Loaded: ${fmtRun(made)}, ${payload.grid.length} points, ${payload.daysAvailable ?? 3} days`);
     } catch (err) {
-      setLoading(false);
-      setProgress(0);
-      setRunStatus('error');
-      console.error('[TCM] Admin model run failed:', err);
-    }
-  };
-
-  // ── Manual "Save / Publish" ────────────────────────────────────────────────
-  // Re-publishes the CURRENTLY loaded run to the DB on demand, independent of a
-  // fresh model run. Useful when the automatic publish at the end of a run hit a
-  // transient error, or when an admin wants to (re)push the run that's on screen
-  // so every other device/browser picks it up. Saves to localStorage too so this
-  // browser's instant-load cache matches what was published.
-  const [savingRun, setSavingRun] = useState(false);
-  const [saveMsg, setSaveMsg] = useState(null); // {ok:boolean, text:string}
-  const handleManualSave = async () => {
-    if (!isAdmin) { alert('Saving runs is restricted to administrators.'); return; }
-    if (!data?.grid?.length) { setSaveMsg({ ok: false, text: 'No run loaded to save — run the model first.' }); return; }
-    setSavingRun(true);
-    setSaveMsg(null);
-    try {
-      // Keep this browser's caches current with what we publish.
-      const made = runOf(data, run);
-      saveRunToCache(region, made, data);
-      setLastFetch(region, Date.now());
-
-      // Publish to the DB (slimmed inside saveTCMRunToDB) so every device sees it.
-      // One retry on failure to ride out a transient backend hiccup.
-      let lastErr = null;
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-          await saveTCMRunToDB(region, made, data);
-          lastErr = null;
-          break;
-        } catch (e) {
-          lastErr = e;
-          if (attempt < 2) await new Promise(r => setTimeout(r, 1500));
-        }
-      }
-      if (lastErr) throw lastErr;
-
-      setSaveMsg({ ok: true, text: `Published ${fmtRun(made)} to all devices · ${data.grid.length} pts` });
-      setLastRunInfo(prev => ({
-        ...(prev || {}),
-        time: new Date().toISOString(),
-        region: (REGIONS[region] ?? {}).label ?? region,
-        points: data.grid.length,
-        runLabel: fmtRun(made),
-        dbSaved: true,
-        dbSaveError: null,
-      }));
-    } catch (err) {
-      console.error('[TCM] Manual save/publish failed:', err);
-      setSaveMsg({ ok: false, text: `Publish failed: ${err?.message || 'unknown error'} — data is still saved on this device.` });
-    } finally {
-      setSavingRun(false);
-    }
-  };
-
-  // ── Continue to the next forecast day ──────────────────────────────────────
-  // Extends the current partial run by one day WITHOUT any new network calls,
-  // by re-scoring the raw data already fetched (payload._rawById) via
-  // continueTCM. Renders the new day on the map immediately. Disabled once
-  // Day 4 (maxDay === 3) is reached — there is nowhere further to continue.
-  const [continuing, setContinuing] = useState(false);
-  const canContinue = isAdmin
-    && !!data?.grid?.length
-    && typeof data?.maxDay === 'number'
-    && data.maxDay < 2
-    && !!data?.bbox
-    && data?.runStartMs != null;   // bbox + run present ⇒ continueTCM can re-fetch the next day
-
-  const handleContinue = async () => {
-    if (!isAdmin) { alert('Continue is restricted to administrators.'); return; }
-    if (!canContinue || continuing || loading) return;
-
-    const nextDay = Math.min(3, (data.maxDay ?? 0) + 1);
-    setContinuing(true);
-    setProgress(0);
-    setRunStatus('running');
-
-    try {
-      // Pure CPU re-score of the already-fetched raw data for the wider day
-      // range — no Open-Meteo request is made here.
-      const extended = await continueTCM({
-        payload: data,
-        toDay:   nextDay,
-        onProgress: setProgress,
-      });
-
-      if (!extended?.grid?.length) throw new Error('Continue produced no grid');
-
-      // Persist locally and render immediately, then publish to the DB in the
-      // background so a slow write never freezes the UI at 100%.
-      extended.region = region;
-      extended.run = shownRun.toISOString();
-      saveRunToCache(region, shownRun, extended);
-
-      setData(extended);
-      setDayIdx(nextDay);          // jump the map to the day we just revealed
-      setProgress(1);
-      setRunStatus('done');
-      setLastRunInfo(prev => ({
-        ...(prev || {}),
-        time:   new Date().toISOString(),
-        region: (REGIONS[region] ?? {}).label ?? region,
-        points: extended.grid.length,
-        runLabel: fmtRun(shownRun),
-        daysAvailable: extended.daysAvailable,
-        dbSaved: null,
-        dbSaveError: null,
-      }));
-
-      setSaveMsg({ ok: true, text: `Publishing Day ${nextDay + 1}…` });
-      (async () => {
-        let dbSaved = false;
-        let dbSaveError = null;
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          try {
-            await saveTCMRunToDB(region, shownRun, extended);
-            dbSaved = true;
-            console.info(`[TCM] Continue → Day ${nextDay + 1} published (${extended.grid.length} pts)`);
-            break;
-          } catch (dbErr) {
-            dbSaveError = dbErr?.message || String(dbErr);
-            console.warn(`[TCM] Continue publish attempt ${attempt} failed:`, dbSaveError);
-            if (attempt < 2) await new Promise(r => setTimeout(r, 1500));
-          }
-        }
-        setLastRunInfo(prev => ({ ...(prev || {}), dbSaved, dbSaveError }));
-        setSaveMsg(dbSaved
-          ? { ok: true, text: `Published Day ${nextDay + 1} to all devices · ${extended.grid.length} pts` }
-          : { ok: false, text: `Publish failed: ${dbSaveError || 'DB write failed'} — saved on this device. Use “Save & Publish” to retry.` });
-      })();
-    } catch (err) {
-      setRunStatus('error');
-      console.error('[TCM] Continue failed:', err);
-      // If the raw data wasn't retained (e.g. an old cache), fall back to a
-      // full re-fetch of all days so the user still gets the later days.
-      if (err?.code === 'NO_RAW') {
-        try {
-          setLoading(true);
-          const full = await runTCM({ region, run, onProgress: setProgress, force: true, maxDay: 2 });
-          saveRunToCache(region, runOf(full, run), full);
-          try { await saveTCMRunToDB(region, runOf(full, run), full); } catch {}
-          setData(full);
-          setDayIdx(Math.min(3, (data.maxDay ?? 0) + 1));
-          setRunStatus('done');
-        } catch (e2) {
-          console.error('[TCM] Continue full-refetch fallback failed:', e2);
-          setRunStatus('error');
-        } finally {
-          setLoading(false);
-        }
-      }
-    } finally {
-      setContinuing(false);
-    }
+      setRunStatus('error'); setRunSaid(`${err?.message || 'It could not be loaded'}.`);
+      console.error('[TCM] the newest run could not be loaded:', err);
+    } finally { setProgress(1); setLoading(false); }
   };
 
   /* ── what is on show (25 Dec 2026: the page is laid out on components/tcm/stormFrame.jsx, as the other three models are) ── */
@@ -1942,9 +1525,9 @@ function TCMPageContent() {
   const [hover, setHover] = useState(null);
   const [pick, setPick] = useState(null);                  // the place that was pressed: { lat, lon }
   const [runs, reloadRuns] = useV3Runs(region);
-  const [france, setFrance] = useState(false);             // whether France has a run to show; an admin can make one
+  const [france, setFrance] = useState(false);             // whether France has a run to show (none has been made since October 2026)
   useEffect(() => { listRunsFromDB('fr').then((l) => setFrance(l.length > 0)); }, []);
-  const areas = isAdmin || france ? [V3_AREAS.uk, V3_AREAS.fr] : [V3_AREAS.uk], area = V3_AREAS[region];
+  const areas = france ? [V3_AREAS.uk, V3_AREAS.fr] : [V3_AREAS.uk], area = V3_AREAS[region];
   const day = v3?.days[dayIdx] || null, summary = data?.summary?.[dayIdx] || null;
   /* the section open below the map (links from before 25 Dec 2026 call three of them by other names) */
   const [tab, setTab] = useState(() => {
@@ -2005,8 +1588,8 @@ function TCMPageContent() {
 
         <div className="sf-stage">
           <V3Map area={area} v3={v3} day={dayIdx} hazard={riskType} style={style} dark={dark} strikes={strikes} pick={pick} onPick={setPick} onHover={setHover} />
-          {!v3 && <div className="sf-empty"><div>{loading || making ? <Loader2 className="animate-spin" /> : <Database />}<b>{making ? `Making a new run: ${Math.round(progress * 100)}%` : title}</b></div></div>}
-          {v3 && making && <div className="sf-busy" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{`Making a new run: ${Math.round(progress * 100)}%`}</div>}
+          {!v3 && <div className="sf-empty"><div>{loading || making ? <Loader2 className="animate-spin" /> : <Database />}<b>{making ? `Loading the newest run: ${Math.round(progress * 100)}%` : title}</b></div></div>}
+          {v3 && making && <div className="sf-busy" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{`Loading the newest run: ${Math.round(progress * 100)}%`}</div>}
           {hover ? <div className="sf-under">{`${levelOfScore(hover.v)?.word || 'None'} · ${Math.round(hover.v)} out of 100`}</div> : v3 && !pick && <div className="sf-under">Click the map for a place’s three days</div>}
           {v3 && pick && <Spot title={pick.name || nearTown(pick)} sub={placeOf(pick)} onClose={() => setPick(null)}><V3Place v3={v3} pick={pick} /></Spot>}
         </div>
@@ -2037,7 +1620,7 @@ function TCMPageContent() {
         {tab === 'maps' && (
           <div className="sf-old">
             <MainMapSection data={data || { grid: [] }} region={region} riskType={riskType} dayIdx={dayIdx} run={shownRun} onClickPoint={([lat, lon]) => { setPick({ lat, lon }); top(); }} summary={summary}
-              refreshStartTime={refreshStartTime} savedOutlooks={savedOutlooks} onViewModeChange={setActiveViewMode} isAdmin={isAdmin}
+              savedOutlooks={savedOutlooks} onViewModeChange={setActiveViewMode} isAdmin={isAdmin}
               showLightning={showLightning} setShowLightning={setShowLightning} strikeSpan={strikeSpan} setStrikeSpan={setStrikeSpan} />
             {activeViewMode === 'admin-outlook' && savedOutlooks.map((o, i) => {
               const x = o.data;
@@ -2085,66 +1668,28 @@ function TCMPageContent() {
         {tab === 'runs' && <><h2>Past runs</h2><PastRuns runs={runs} shown={shownRun} onOpen={async (r) => { if (await openRun(r)) top(); }} reload={reloadRuns} isAdmin={isAdmin} /></>}
         {tab === 'admin' && isAdmin && (
             <div className="sf-old" style={{ display:'flex', flexDirection:'column', gap:14 }}>
-              {/* Self-host data source — admin-only, saves for this session */}
-              <OMDataSourcePanel />
               {/* Run controls */}
               <Card style={{ padding:'14px 16px', position:'relative', zIndex:100, overflow:'visible' }}>
                 <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:12, flexWrap:'wrap' }}>
                   <Database style={{ width:13, height:13, color:t.textMuted }} />
                   <span style={{ fontSize:'0.7rem', fontWeight:800, color:t.textMuted, textTransform:'uppercase', letterSpacing:'0.08em' }}>Model Control</span>
-                  {refreshStartTime && dayIdx === 0 && (
-                    <span style={{ fontSize:'0.62rem', color:'#f59e0b', fontFamily:"'DM Mono',monospace", background:'rgba(245,158,11,0.1)', border:'1px solid rgba(245,158,11,0.25)', padding:'2px 7px', borderRadius:5 }}>
-                      Day 1 showing from {refreshStartTime.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})} UTC
-                    </span>
-                  )}
                 </div>
+                <p style={{ margin:'0 0 12px', fontSize:'0.72rem', color:t.textMuted, maxWidth:560 }}>A new run is made at 03:00 and 15:00 UK time and comes in by itself for everyone. Load it here to have its three-hourly maps as well.</p>
                 <div style={{ display:'flex', gap:8, flexWrap:'wrap', alignItems:'center' }}>
-                  <button onClick={handleRerun} disabled={loading || runStatus==='running'}
-                    style={{ padding:'9px 15px', borderRadius:10, background:runStatus==='done'?'rgba(34,197,94,0.16)':runStatus==='error'?'rgba(239,68,68,0.16)':'rgba(99,102,241,0.14)', border:`1px solid ${runStatus==='done'?'rgba(34,197,94,0.45)':runStatus==='error'?'rgba(239,68,68,0.45)':'rgba(99,102,241,0.35)'}`, color:runStatus==='done'?'#22c55e':runStatus==='error'?'#f87171':'#818cf8', fontSize:'0.78rem', fontWeight:800, cursor:(loading||runStatus==='running')?'wait':'pointer', display:'flex', alignItems:'center', gap:7, opacity:(loading||runStatus==='running')?0.7:1 }}>
-                    {(loading||runStatus==='running')
-                      ? <><Loader2 className="animate-spin" style={{width:14,height:14}}/> Running Model…</>
-                      : runStatus==='done'
-                      ? <><CheckCircle style={{width:14,height:14}}/> Model Run Complete</>
+                  <button onClick={loadNewest} disabled={loading || making || region !== 'uk'}
+                    style={{ padding:'9px 15px', borderRadius:10, background:runStatus==='error'?'rgba(239,68,68,0.16)':'rgba(99,102,241,0.14)', border:`1px solid ${runStatus==='error'?'rgba(239,68,68,0.45)':'rgba(99,102,241,0.4)'}`, color:runStatus==='error'?'#ef4444':'#818cf8', fontSize:'0.78rem', fontWeight:800, cursor:(loading||making)?'wait':'pointer', display:'flex', alignItems:'center', gap:7, fontFamily:'inherit' }}>
+                    {making
+                      ? <><Loader2 className="animate-spin" style={{width:14,height:14}}/> Loading…</>
                       : runStatus==='error'
-                      ? <><AlertTriangle style={{width:14,height:14}}/> Run Failed — Retry</>
-                      : <><Play style={{width:14,height:14}}/> Run Model</>}
+                      ? <><AlertTriangle style={{width:14,height:14}}/> Try again</>
+                      : <><Download style={{width:14,height:14}}/> Load the newest run</>}
                   </button>
-                  {canContinue && (
-                    <button onClick={handleContinue} disabled={continuing || loading || runStatus==='running'}
-                      style={{ padding:'9px 15px', borderRadius:10, background:'rgba(16,185,129,0.14)', border:'1px solid rgba(16,185,129,0.4)', color:'#10b981', fontSize:'0.78rem', fontWeight:800, cursor:(continuing||loading)?'wait':'pointer', display:'flex', alignItems:'center', gap:7, opacity:(continuing||loading)?0.7:1 }}>
-                      {continuing
-                        ? <><Loader2 className="animate-spin" style={{width:14,height:14}}/> Computing Day {Math.min(4,(data?.maxDay ?? 0) + 2)}…</>
-                        : <><Play style={{width:14,height:14}}/> Continue → Day {Math.min(4,(data?.maxDay ?? 0) + 2)}</>}
-                    </button>
-                  )}
-                  {!!data?.grid?.length && (
-                    <button onClick={handleManualSave} disabled={savingRun || loading || runStatus==='running'}
-                      style={{ padding:'9px 15px', borderRadius:10, background:'rgba(56,189,248,0.14)', border:'1px solid rgba(56,189,248,0.4)', color:'#38bdf8', fontSize:'0.78rem', fontWeight:800, cursor:(savingRun||loading)?'wait':'pointer', display:'flex', alignItems:'center', gap:7, opacity:(savingRun||loading)?0.7:1 }}>
-                      {savingRun
-                        ? <><Loader2 className="animate-spin" style={{width:14,height:14}}/> Publishing…</>
-                        : <><Save style={{width:14,height:14}}/> Save &amp; Publish</>}
-                    </button>
-                  )}
                   <button onClick={() => setShowDrawTool(v => !v)}
                     style={{ padding:'9px 15px', borderRadius:10, background:showDrawTool?'rgba(245,158,11,0.18)':'rgba(245,158,11,0.08)', border:`1px solid ${showDrawTool?'rgba(245,158,11,0.5)':'rgba(245,158,11,0.25)'}`, color:showDrawTool?'#f59e0b':'#d97706', fontSize:'0.78rem', fontWeight:800, cursor:'pointer', display:'flex', alignItems:'center', gap:7 }}>
                     <PenLine style={{width:14,height:14}}/> {showDrawTool ? 'Close Draw Tool' : 'Draw Outlook'}
                   </button>
                 </div>
-                {!!data?.daysAvailable && (
-                  <div style={{ fontSize:'0.62rem', color:t.textMuted, fontFamily:"'DM Mono',monospace", marginTop:10 }}>
-                    {data.daysAvailable >= 3 ? 'All 3 days computed' : `Days 1–${data.daysAvailable} computed · Continue for more`}
-                  </div>
-                )}
-                {lastRunInfo && (
-                  <div style={{ fontSize:'0.62rem', color: lastRunInfo.dbSaved === false ? '#f59e0b' : t.textMuted, fontFamily:"'DM Mono',monospace", marginTop:4 }}>
-                    Last run: {lastRunInfo.runLabel} · {lastRunInfo.points} pts · {lastRunInfo.dbSaved === false ? `saved locally only — NOT published (${lastRunInfo.dbSaveError || 'DB write failed'})` : 'saved to DB'}
-                  </div>
-                )}
-                {saveMsg && (
-                  <div style={{ fontSize:'0.62rem', color: saveMsg.ok ? '#22c55e' : '#f59e0b', fontFamily:"'DM Mono',monospace", marginTop:4, maxWidth:520 }}>
-                    {saveMsg.text}
-                  </div>
-                )}
+                {runSaid && <div role="status" style={{ fontSize:'0.72rem', color: runStatus==='error' ? '#ef4444' : t.textMuted, marginTop:10 }}>{runSaid}</div>}
               </Card>
         {isAdmin && showDrawTool && (() => {
           const DRAW_LEVELS = [
@@ -2404,9 +1949,6 @@ function TCMPageContent() {
             </Card>
           );
         })()}
-              {/* Diagnostics */}
-              <AIAuthCard verdict={null} loading={false} tokens={t} />
-              <TCMApiStatus tokens={t} />
             </div>
         )}
       </More>

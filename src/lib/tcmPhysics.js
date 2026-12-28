@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // TCM PHYSICS ENGINE — parcel theory from the real pressure-level sounding.
 //
-// The risk engine (engineScores) consumes Open-Meteo's pre-computed cape / cin /
+// The risk engine (engineScores) consumes the models' pre-computed cape / cin /
 // lifted_index plus lapse-rate & shear proxies. Now that the fetch serves the
 // full 850/700/500 hPa profile, we do proper thermodynamics: lift a surface
 // parcel along the dry then moist adiabat, find its LCL / LFC / EL, and integrate

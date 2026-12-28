@@ -18,8 +18,6 @@ async function json(url) {
 export async function getJson(apiPath, staticPath) {
   try { return await json(apiPath); } catch (e) { if (!staticPath) throw e; return json(staticPath); }
 }
-/** Live week-ahead scenarios: local server, else GitHub's daily copy. */
-export const LIVE_FALLBACK = 'https://raw.githubusercontent.com/dailymeteorology-code/myweatherukwebsite/live-data/live-scenarios.json';
 
 let staticItems = null;
 let catalogPromise = null;

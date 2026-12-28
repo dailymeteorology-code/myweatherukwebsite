@@ -4,7 +4,7 @@
 //   node tools/tcm-v3/build.mjs score   out/points.json.gz out/
 //
 // `coords` writes V3's own 0.5° UK & Ireland node list (same buildCoords as the page).
-// `score` runs V3's own engine (buildTCMFromPoints in src/lib/openMeteoTCM.js) on the AWS
+// `score` runs V3's own engine (buildTCMFromPoints in src/lib/tcmV3Engine.js) on the AWS
 // point series made by tools/tcm-nova/nova/v3_points.py, then V3's own saveTCMRunToDB
 // against an in-memory stand-in for the database, so the published DB rows are byte-for-
 // byte what the page itself would have written. Outputs:
@@ -24,7 +24,7 @@ async function loadEngine() {
   const out = path.join(here, '.bundle.mjs');
   await esbuild.build({
     stdin: {
-      contents: `export * from '@/lib/openMeteoTCM'; export { saveTCMRunToDB } from '@/lib/tcmForecastCache';`,
+      contents: `export * from '@/lib/tcmV3Engine'; export { saveTCMRunToDB } from '@/lib/tcmForecastCache';`,
       resolveDir: src, loader: 'js',
     },
     bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'warning',

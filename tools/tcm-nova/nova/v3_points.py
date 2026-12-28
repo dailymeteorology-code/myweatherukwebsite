@@ -1,9 +1,9 @@
-"""TCM V3 input from AWS models (replaces the Open-Meteo ensemble feed).
+"""TCM V3 input from AWS models.
 
     python -m nova.v3_points coords.json points.json.gz [--init 2026-10-19T03:00] [--days 3]
 
-V3's risk engine (src/lib/openMeteoTCM.js) scores per-point hourly series keyed
-`<variable>_<model>` in Open-Meteo's units (°C, mph, mm, hPa, %, J/kg, m). This module
+V3's risk engine (src/lib/tcmV3Engine.js) scores per-point hourly series keyed
+`<variable>_<model>` in these units (°C, mph, mm, hPa, %, J/kg, m). This module
 builds exactly that structure, but every number comes from AWS open data:
 
   ukv_aws        UKV 2 km                  physics (850/700/500/300 hPa)   weight 4.0

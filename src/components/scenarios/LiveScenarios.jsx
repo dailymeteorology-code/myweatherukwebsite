@@ -1,14 +1,14 @@
 /**
  * Live week-ahead scenarios graphic.
  *
- * Three scenarios built from 100 real ensemble members (ECMWF, GFS, UKMO),
- * drawn on one canvas so the exact image on screen can be downloaded as a
- * JPG and shared. Data: GET /api/scenarios/live (rebuilt daily at 06:00 UK
- * time by GitHub Actions, see .github/workflows/live-scenarios.yml).
+ * Three scenarios, one each from ECMWF, GFS and the Met Office Global, drawn
+ * on one canvas so the exact image on screen can be downloaded as a JPG and
+ * shared. Data: GET /api/scenarios/live, made by the server every morning from
+ * the site's own model data (server/scenarios/live).
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw } from 'lucide-react';
-import { getJson, LIVE_FALLBACK } from './scenarioApi';
+import { getJson } from './scenarioApi';
 
 const W = 2400; const H = 1960;
 const PANEL_W = 746; const PANEL_X = (i) => 40 + i * (PANEL_W + 40);
@@ -167,7 +167,7 @@ function drawGraphic(ctx, data, ukGeo, ctxGeo, logo) {
 
     const w = s.week; const statY = y + 14; const cw = (PANEL_W - 60 - 30) / 4;
     const anom = (a) => (a == null ? '' : `${a >= 0 ? '+' : ''}${a.toFixed(1)}° vs avg`);
-    [['Highs', `${Math.round(w.tmax)}°C`, anom(w.tmaxAnom)], ['Lows', `${Math.round(w.tmin)}°C`, anom(w.tminAnom)], ['Rain (UK avg)', `${Math.round(w.rain)} mm`, 'over 7 days'], ['Peak wind', `${w.windiest.mph} mph`, w.windiest.city]].forEach(([l, v, sub], k) => {
+    [['Highs', `${Math.round(w.tmax)}°C`, anom(w.tmaxAnom)], ['Lows', `${Math.round(w.tmin)}°C`, anom(w.tminAnom)], ['Rain (UK avg)', `${Math.round(w.rain)} mm`, `over ${s.daysAvailable} days`], ['Peak wind', `${w.windiest.mph} mph`, w.windiest.city]].forEach(([l, v, sub], k) => {
       const x = px + 30 + k * (cw + 10);
       rr(ctx, x, statY, cw, 118, 16); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill();
       ctx.fillStyle = '#8ea3c4'; ctx.font = `700 19px ${FONT}`; ctx.fillText(l, x + 14, statY + 30);
@@ -207,7 +207,7 @@ function drawGraphic(ctx, data, ukGeo, ctxGeo, logo) {
   let kx = 180;
   for (const [t, c] of RAIN) { ctx.fillStyle = c.replace(/[\d.]+\)$/, '1)'); rr(ctx, kx, fy - 20, 30, 22, 5); ctx.fill(); ctx.fillStyle = '#c9d6ea'; ctx.fillText(`${t}+mm`, kx + 38, fy); kx += 140; }
   ctx.fillStyle = '#6f84a6'; ctx.font = `600 17px ${FONT}`; ctx.textAlign = 'right';
-  ctx.fillText('Isobars: 7-day mean pressure (4 hPa). Likelihood = agreement between models, not a calibrated probability. Data: ECMWF, NOAA GFS, Met Office via Open-Meteo.', W - 40, fy);
+  ctx.fillText('Isobars: the week’s mean pressure (4 hPa). Likelihood = agreement between models, not a calibrated probability. Data: ECMWF, NOAA GFS, Met Office.', W - 40, fy);
   ctx.textAlign = 'left';
 }
 function wrap(ctx, text, x, y, maxW, lh, maxLines) {
@@ -231,7 +231,7 @@ export default function LiveScenarios() {
 
   const load = () => {
     setErr(null);
-    getJson('/api/scenarios/live', `${LIVE_FALLBACK}?t=${Math.floor(Date.now() / 600000)}`).then(setData).catch(() => setErr('The week-ahead scenarios are not available at the moment. They are made again every day.'));
+    getJson('/api/scenarios/live').then(setData).catch(() => setErr('The week-ahead scenarios are not available at the moment. They are made again every day.'));
   };
   useEffect(load, []);
 

@@ -1,55 +1,18 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// OPEN-METEO ENSEMBLE TCM — data pipeline (fetch → ensemble → score → smooth).
-//
-// The single data source for the TCM outlook. It fetches the Open-Meteo ENSEMBLE
-// endpoint, scores every grid cell through the risk engine, and returns a payload
-// the map / cache / archive all consume unchanged.
-//
-// ── API-USAGE STRATEGY (the top priority) ───────────────────────────────────
-// Three levers cut Open-Meteo usage ~60–70 % per run vs the previous pipeline,
-// with no loss of ensemble members or forecast quality:
-//
-//   1. TIERED VARIABLES.  The full pressure-level physics set (surface + the
-//      850/700/500/300 hPa thermodynamics & kinematics — ~45 variables) is
-//      fetched ONLY from the two highest-skill models for the British Isles
-//      (UKV 2 km + ECMWF IFS). The other ensemble models carry a lean ~19-
-//      variable surface/convective set — they contribute ensemble SPREAD and a
-//      weighted mean, for which pressure-level payloads add almost nothing. The
-//      deterministic central scenario still uses full physics (from the two
-//      physics models); the lean members score on surface proxies, exactly as
-//      the engine already does when a field is absent. Because Open-Meteo cannot
-//      mix variable sets across models in one request, each batch issues a
-//      "physics-tier" and a "lean-tier" request and merges them per location —
-//      two lighter requests instead of one heavy one, for far less total data.
-//
-//   2. FETCH ONLY THE DAYS NEEDED.  A Day-1 run fetches ONE forecast day, not
-//      the previous "+2 days" of headroom. Each outlook day is scored purely
-//      from that day's own hourly timestamps, so lastDay+1 days is exact — this
-//      alone roughly halves the hourly payload of the common Day-1 run.
-//      Extending to later days ("Continue") re-fetches on demand rather than
-//      paying for days that are usually never shown.
-//
-//   3. SCORE ONCE.  Every hourly timestep is scored exactly ONCE (memoised); the
-//      3-hourly `perStep` view and the daily `perDay` peaks both read that cache.
-//      Convectively DEAD cells (no signal, no CAPE reservoir) skip the expensive
-//      ensemble member cloud entirely (see dispersionWorthwhile). On a quiet UK
-//      day this removes the overwhelming majority of engine evaluations.
-//
-// ── OTHER CORRECTNESS FIXES ──────────────────────────────────────────────────
-//   • timezone=UTC (was Europe/London while parsing times as UTC) — removes the
-//     one-hour BST shift that mis-timed the diurnal heating peak and the daily
-//     CAPE/precip aggregation boundaries all summer.
-//   • No display densification. The map's geometry engine builds its own dense
-//     Gaussian contour field from the real nodes, so cloning the heavy score
-//     payload onto a 16×-finer lattice was pure memory/CPU waste (the cross-
-//     device DB path already renders from the un-densified real nodes).
-//   • Neighbourhood ensemble probability (NEP) smoothing of the day scores — the
-//     SPC "within ~40 km" semantics — for coherent, hand-drawn-looking areas.
-//
-// STRICT FETCH POLICY: fetchOpenMeteoTCM() throws FETCH_NOT_DUE outside the
-// current UTC run window (or if this run was already fetched) unless force:true.
-// Only the admin "Run Model" path passes force:true.
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * TCM V3's engine: from the models' hourly series at each point to the outlook's scores.
+ *
+ * A run is made on GitHub at 03:00 and 15:00 UK time (.github/workflows/tcm-v3.yml): tools/tcm-nova/nova/v3_points.py
+ * reads eight models' open data on AWS into `<variable>_<model>` series at the points of buildCoords, and
+ * tools/tcm-v3/build.mjs scores them with buildTCMFromPoints below. The site keeps the newest run (server/tcmV3.js) and
+ * this page's readers fetch it with fetchLatestRun. Nothing here asks a weather service for anything.
+ *
+ *   - every hour is scored once and remembered; the three-hourly and the daily views read the same scores
+ *   - a point with no convective signal at all skips the ensemble's member cloud (dispersionWorthwhile)
+ *   - the day's scores are smoothed over the neighbourhood (applyNEP), as "within about 40 km" means
+ *
+ * (Until 28 Dec 2026 this file also held the older pipeline, which asked an outside service for the models from the
+ * browser. It had not been called since the runs moved to GitHub in October.)
+ */
 
 import {
   engineScores, clamp, clamp01, num,
@@ -59,51 +22,6 @@ import {
 import {
   SYN_MEMBERS_PER_MODEL, perturbedProfile, memberValuesFor, applyProbCalibration, dispersionWorthwhile,
 } from '@/lib/tcmHoco';
-import { isInRunWindow, lastRunStartMs } from '@/lib/tcmFetchPolicy';
-
-// Forecast verification & calibration utilities live in lib/tcmVerification.js;
-// re-exported so existing '@/lib/openMeteoTCM' imports keep working.
-export { verifyForecast, rocAuc, calibrateThresholds } from '@/lib/tcmVerification';
-
-// ── Data source ──────────────────────────────────────────────────────────────
-// The ensemble endpoint can be repointed at a SELF-HOSTED Open-Meteo node (e.g.
-// a local Docker container at http://localhost:8080). The base URL is stored
-// per-browser in localStorage, so ONLY the admin machine running Docker fetches
-// from localhost — every visitor reads the cached run from the database. Empty
-// string = use the public Open-Meteo API. Set/cleared via the admin Data Source
-// panel (Admin Settings → TCM).
-const OM_BASE_URL_KEY = 'tcm_om_base_url_v1';
-// Reduce any pasted value to JUST the origin (protocol + host + port), so both a
-// full "http://localhost:8080/v1/ensemble?..." URL and a bare "localhost:8080"
-// collapse to "http://localhost:8080". Prevents double-path/query mangling.
-export function normalizeOmBase(input) {
-  let s = (input || '').trim();
-  if (!s) return '';
-  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
-  try { return new URL(s).origin; }
-  catch { return s.replace(/\/+$/, ''); }
-}
-// Kept in memory too, so the setting survives where the browser blocks localStorage.
-let _omBaseCache = null;
-export function getOmBaseUrl() {
-  if (_omBaseCache != null) return _omBaseCache;
-  try { _omBaseCache = normalizeOmBase(localStorage.getItem(OM_BASE_URL_KEY) || ''); }
-  catch { _omBaseCache = ''; }
-  return _omBaseCache;
-}
-export function setOmBaseUrl(url) {
-  const clean = normalizeOmBase(url);
-  _omBaseCache = clean;                 // always holds for this session
-  try {
-    if (clean) localStorage.setItem(OM_BASE_URL_KEY, clean);
-    else localStorage.removeItem(OM_BASE_URL_KEY);
-  } catch { /* localStorage blocked — in-memory cache still holds it */ }
-}
-const OM_ENSEMBLE_PUBLIC = 'https://ensemble-api.open-meteo.com/v1/ensemble';
-function omEnsembleEndpoint() {
-  const b = getOmBaseUrl();
-  return b ? `${b}/v1/ensemble` : OM_ENSEMBLE_PUBLIC;
-}
 
 const STEPS_PER_DAY  = 8;
 const HOURS_PER_STEP = 3;
@@ -113,39 +31,19 @@ const TOTAL_STEPS    = 32;
 const THUNDER_CODES = new Set([95, 96, 97, 98, 99]);
 const SHOWERY_CODES = new Set([80, 81, 82, 85, 86, 95, 96, 97, 98, 99]);
 
-// ── Fetch grid resolution ────────────────────────────────────────────────────
-// 0.5° (~35 km) keeps every response inside the free-tier data-volume cap while
-// the geometry engine rebuilds a smooth 0.05° contour field from these nodes.
+// The points lie half a degree apart (about 35 km); the map draws a smooth 0.05-degree field from them.
 const FETCH_STEP = 0.5;
 
-// ── Batching / pacing (ONE model governs all three: run, estimate, guard) ────
-// Lighter tiered requests let us pack more locations per request than the old
-// 25-cap without breaching the data-volume limit or the URL-length (414) limit.
-const BATCH_SIZE        = 40;
-const CONCURRENCY       = 5;    // more parallel workers → a full 3-day run finishes in well under a minute
-const INTER_BATCH_MS    = 300;  // lighter per-worker pacing (still inside the minutely call cap)
-const FETCH_MAX_ATTEMPTS = 3;
-const FETCH_BACKOFF_MS     = [0, 2000, 5000];
-const FETCH_BACKOFF_429_MS = [0, 10000, 30000];
-const FETCH_TIMEOUT_MS   = 30000;
-const TOTAL_FETCH_BUDGET_MS = 600 * 1000;
-
-// ── Variable sets ────────────────────────────────────────────────────────────
-// LEAN — surface + convective indices. Enough to score a member on surface
-// proxies and to contribute ensemble spread.
-const HOURLY_LEAN = [
+// ── Variables ────────────────────────────────────────────────────────────────
+// What a model may give at a point: the surface and convective fields, and the pressure levels that real lapse rates,
+// bulk shear, SRH, K-index, TT and the SCP/STP/EHI composites need. A model that lacks some is scored on the rest.
+const KNOWN_VARS = [
   'temperature_2m', 'relative_humidity_2m', 'dew_point_2m', 'precipitation',
   'weather_code', 'pressure_msl',
   'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
   'wind_speed_10m', 'wind_speed_80m', 'wind_direction_10m', 'wind_gusts_10m',
   'is_day', 'cape', 'convective_inhibition', 'lifted_index',
   'freezing_level_height', 'boundary_layer_height',
-];
-// FULL — lean + the extra surface fields + the pressure-level thermodynamics &
-// kinematics that drive real lapse rates, bulk shear, SRH, K-index, TT and the
-// SCP/STP/EHI composites. Fetched only from the physics-tier models.
-export const HOURLY_FULL = [
-  ...HOURLY_LEAN,
   'surface_pressure', 'surface_temperature', 'apparent_temperature',
   'visibility', 'cloud_cover', 'wind_direction_80m',
   'temperature_850hPa', 'temperature_700hPa', 'temperature_500hPa',
@@ -156,142 +54,17 @@ export const HOURLY_FULL = [
   'wind_direction_850hPa', 'wind_direction_700hPa', 'wind_direction_500hPa', 'wind_direction_300hPa',
   'vertical_velocity_700hPa',
 ];
-const HOURLY_FULL_STR = HOURLY_FULL.join(',');
-const HOURLY_LEAN_STR = HOURLY_LEAN.join(',');
-const DAILY_VARS = 'precipitation_sum,cape_mean,cape_max';
 
-// Every variable name the member parser may encounter (the full set).
-const ENSEMBLE_KNOWN_VARS = HOURLY_FULL;
-
-// ── Model registry (8 ensemble models) ──────────────────────────────────────
-// Each model is defined by:
-//   weight  — UK-tuned blend weight (admin-overridable via setModelWeights)
-//   physics — carries the full pressure-level set (kept to the two best models)
-//   maxDay  — the highest OUTLOOK DAY this model contributes to (0=Day 1 … 2=Day 3)
-//
-// maxDay is the lever that gives the requested per-day model counts WITHOUT
-// wasted data: a model is fetched only for the days it feeds, so the 5th/6th
-// models pull 1 day, the 4th pulls 2, and the top 3 pull all 3. The result:
-//   Day 1 = all 6 models · Day 2 = 4 models · Day 3 = 3 models.
-// All six are single-series ensemble means (or the ICON-EU control), so each is
-// cheap; ICON-EU (dwd_icon_eu) adds a strong European member for the near term.
+// ── The models and their weights in the blend (UK-tuned; as tools/tcm-nova/nova/v3_points.py reads them) ──
 const MODELS = [
-  { id: 'ukmo_uk_ensemble_mean_2km',         weight: 4.0, physics: true,  maxDay: 2 }, // UKV 2 km — best for UK & Ireland (pressure levels)
-  { id: 'ecmwf_ifs025_ensemble_mean',        weight: 2.4, physics: true,  maxDay: 2 }, // ECMWF IFS ensemble (pressure levels)
-  { id: 'ukmo_global_ensemble_mean_20km',    weight: 3.0, physics: false, maxDay: 2 }, // MOGREPS-G
-  { id: 'google_weathernext2_ensemble_mean', weight: 2.2, physics: false, maxDay: 2 }, // Google WeatherNext 2 (AI)
-  { id: 'dwd_icon_eps_ensemble_mean',        weight: 2.0, physics: false, maxDay: 1 }, // DWD ICON-EPS (EU)
-  { id: 'ecmwf_aifs025_ensemble_mean',       weight: 1.6, physics: false, maxDay: 1 }, // ECMWF AIFS (AI)
-  { id: 'cmc_gem_geps_ensemble_mean',        weight: 1.4, physics: false, maxDay: 2 }, // Canadian GEM-GEPS
-  { id: 'ncep_gefs_ensemble_mean_seamless',  weight: 1.2, physics: false, maxDay: 2 }, // NCEP GEFS (seamless)
-];
-// AWS-sourced models (built by tools/tcm-nova/nova/v3_points.py on GitHub). These are what
-// TCM V3 runs on now; the Open-Meteo ids above are kept only so old archived runs still parse.
-export const AWS_MODELS = [
   { id: 'ukv_aws', weight: 4.0 }, { id: 'mo_global_aws', weight: 3.0 }, { id: 'ifs_aws', weight: 2.4 },
   { id: 'ifs_ens_aws', weight: 2.2 }, { id: 'aifs_aws', weight: 1.6 }, { id: 'gfs_aws', weight: 1.4 },
   { id: 'aifs_ens_aws', weight: 1.2 }, { id: 'gefs_aws', weight: 1.2 },
 ];
-const DEFAULT_MODEL_WEIGHTS = Object.fromEntries([...MODELS, ...AWS_MODELS].map(m => [m.id, m.weight]));
-
-// A run to `maxDay` (0..2) issues one request per distinct (physics, forecast-
-// days) group: every model appears once, fetched for exactly min(maxDay, its
-// maxDay)+1 days. Shorter-coverage models simply have no data on the later days,
-// so those days' ensembles use fewer members automatically.
-function requestPlan(maxDay) {
-  const lastDay = clamp(Math.round(num(maxDay, 2)), 0, 2);   // Day 4 removed → cap at 2
-  const groups = new Map();
-  for (const m of MODELS) {
-    const fd = Math.min(lastDay, m.maxDay) + 1;
-    const key = `${m.physics ? 'P' : 'L'}${fd}`;
-    let g = groups.get(key);
-    if (!g) { g = { physics: m.physics, forecastDays: fd, models: [] }; groups.set(key, g); }
-    g.models.push(m.id);
-  }
-  return { lastDay, tiers: [...groups.values()], allModels: MODELS.map(m => m.id) };
-}
-
-// ── Admin-tunable per-model weights (localStorage) ───────────────────────────
-const TCM_MODEL_WEIGHTS_KEY = 'tcm_model_weights_v1';
-let _mwCache = null, _mwCacheAt = 0;
-export function getModelWeights() {
-  const now = Date.now();
-  if (_mwCache && (now - _mwCacheAt) < 30000) return _mwCache;
-  _mwCacheAt = now;
-  const merged = { ...DEFAULT_MODEL_WEIGHTS };
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(TCM_MODEL_WEIGHTS_KEY);
-      if (raw) {
-        const obj = JSON.parse(raw);
-        if (obj && typeof obj === 'object') {
-          for (const k of Object.keys(DEFAULT_MODEL_WEIGHTS)) {
-            const v = Number(obj[k]);
-            if (Number.isFinite(v) && v >= 0) merged[k] = Math.min(20, v);
-          }
-        }
-      }
-    }
-  } catch { /* fall back to defaults */ }
-  _mwCache = merged;
-  return merged;
-}
-export function setModelWeights(partial) {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      if (partial && typeof partial === 'object' && Object.keys(partial).length) {
-        let existing = {};
-        try { existing = JSON.parse(localStorage.getItem(TCM_MODEL_WEIGHTS_KEY) || '{}'); } catch {}
-        const next = { ...existing };
-        for (const k of Object.keys(DEFAULT_MODEL_WEIGHTS)) {
-          if (k in partial) {
-            const v = Number(partial[k]);
-            if (Number.isFinite(v) && v >= 0) next[k] = Math.min(20, v);
-          }
-        }
-        localStorage.setItem(TCM_MODEL_WEIGHTS_KEY, JSON.stringify(next));
-      } else {
-        localStorage.removeItem(TCM_MODEL_WEIGHTS_KEY);
-      }
-    }
-  } catch {}
-  _mwCache = null; _mwCacheAt = 0;
-  return getModelWeights();
-}
-// Longest-first so the parser's prefix match is unambiguous.
-const KNOWN_MODELS = Object.keys(DEFAULT_MODEL_WEIGHTS).sort((a, b) => b.length - a.length);
-
-// ── API-usage tracking (per HTTP request — the real API-call metric) ─────────
-function trackOMApiCall() {
-  try {
-    const today = new Date().toISOString().slice(0, 10);
-    const raw = localStorage.getItem('om_api_usage');
-    const data = raw ? JSON.parse(raw) : {};
-    if (!data[today]) data[today] = { primary: 0, backup: 0, total: 0 };
-    data[today].primary += 1;
-    data[today].total   += 1;
-    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 7);
-    for (const k of Object.keys(data)) if (new Date(k) < cutoff) delete data[k];
-    localStorage.setItem('om_api_usage', JSON.stringify(data));
-  } catch {}
-}
-export function getOMApiUsage() {
-  try { const raw = localStorage.getItem('om_api_usage'); return raw ? JSON.parse(raw) : {}; }
-  catch { return {}; }
-}
-
-// ── Per-run fetch marker (the non-forced gate) ───────────────────────────────
-const FETCH_GATE_KEY = 'tcm_last_om_fetch';
-function hasAlreadyFetchedThisRun(now = Date.now()) {
-  try { return Number(localStorage.getItem(FETCH_GATE_KEY) || '0') >= lastRunStartMs(now); }
-  catch { return false; }
-}
-function markFetchDone(now = Date.now()) {
-  try { localStorage.setItem(FETCH_GATE_KEY, String(now)); } catch {}
-}
+const MODEL_WEIGHTS = Object.fromEntries(MODELS.map((m) => [m.id, m.weight]));
 
 // ─────────────────────────────────────────────────────────────────────────────
-// UK / Ireland point-in-region mask — decides which grid points get FETCHED.
+// UK / Ireland point-in-region mask — decides which grid points are scored.
 // Must stay in lock-step with isInUKIreland() in ukIrelandMask.jsx (which clips
 // the rendered polygons): British Isles + surrounding seas + Channel Islands +
 // a ~50 km northern-France Channel strip, excluding Belgium/NL/deep France.
@@ -326,109 +99,6 @@ export function buildCoords(bbox, step) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Tiered fetch — one HTTP request per model tier, merged per location.
-// ─────────────────────────────────────────────────────────────────────────────
-async function fetchTier(coords, models, hourlyVars, forecastDays, timeoutMs) {
-  const lats = coords.map(c => c.lat).join(',');
-  const lons = coords.map(c => c.lon).join(',');
-  const url = `${omEnsembleEndpoint()}?latitude=${lats}&longitude=${lons}`
-    + `&hourly=${hourlyVars}&daily=${DAILY_VARS}&models=${models.join(',')}`
-    + `&timezone=UTC&wind_speed_unit=mph&forecast_days=${forecastDays}`;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { signal: ctrl.signal });
-    clearTimeout(timer);
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      const err = new Error(`HTTP ${res.status}: ${body.slice(0, 100)}`);
-      err.status = res.status;
-      throw err;
-    }
-    const json = await res.json();
-    trackOMApiCall();
-    const results = Array.isArray(json) ? json : [json];
-    if (!results.length || !results[0]?.hourly?.time?.length) throw new Error('tier returned no data');
-    // Open-Meteo suffixes variable keys with the model name ONLY when more than
-    // one model is requested (`cape_<model>`); a single-model request returns
-    // bare keys (`cape`). Our per-day tiering can produce single-model tiers
-    // (e.g. MOGREPS-G alone on Day 3), so normalise those to the suffixed form —
-    // otherwise the merge across tiers and the member parser would misattribute
-    // the data to the wrong model.
-    if (models.length === 1) {
-      const suffix = `_${models[0]}`;
-      for (const r of results) {
-        for (const block of ['hourly', 'daily']) {
-          const b = r?.[block];
-          if (!b) continue;
-          for (const k of Object.keys(b)) {
-            if (k === 'time') continue;
-            b[`${k}${suffix}`] = b[k];
-            delete b[k];
-          }
-        }
-      }
-    }
-    return results;
-  } catch (e) {
-    clearTimeout(timer);
-    throw e;
-  }
-}
-async function fetchTierWithRetry(coords, models, hourlyVars, forecastDays, timeoutMs) {
-  let lastErr = null;
-  for (let attempt = 1; attempt <= FETCH_MAX_ATTEMPTS; attempt++) {
-    if (attempt > 1) {
-      const table = lastErr?.status === 429 ? FETCH_BACKOFF_429_MS : FETCH_BACKOFF_MS;
-      await new Promise(r => setTimeout(r, table[Math.min(attempt - 1, table.length - 1)] + Math.random() * 250));
-    }
-    try { return await fetchTier(coords, models, hourlyVars, forecastDays, timeoutMs); }
-    catch (e) { lastErr = e; if (e?.name === 'AbortError') break; }
-  }
-  throw lastErr ?? new Error('fetchTierWithRetry: no error captured');
-}
-
-// Merge series objects, keeping the LONGEST time axis. Different tiers request
-// different forecast_days, so their time arrays differ in length; the widest
-// (3-day) tier defines the canonical axis, and shorter-coverage models simply
-// have no values past their own length — which is exactly how a model drops out
-// of the later days' ensemble.
-function mergeKeepLongest(acc, add) {
-  if (!add) return acc;
-  if (!acc) { const out = {}; for (const k in add) out[k] = add[k]; return out; }
-  for (const k in add) {
-    if (k === 'time') { if (!acc.time || add.time.length > acc.time.length) acc.time = add.time; }
-    else acc[k] = add[k];
-  }
-  return acc;
-}
-
-// Fetch every model tier for a batch (one request per distinct physics/forecast-
-// days group) and merge each location's series. A tier that fails after retries
-// is skipped — the batch degrades (fewer members) rather than dying.
-async function fetchBatchMerged(coords, plan, timeoutMs) {
-  let lastErr = null;
-  const tierResults = await Promise.all(plan.tiers.map(t =>
-    fetchTierWithRetry(coords, t.models, t.physics ? HOURLY_FULL_STR : HOURLY_LEAN_STR, t.forecastDays, timeoutMs)
-      .catch(e => { lastErr = e; return null; })));
-
-  if (tierResults.every(r => !r)) throw (lastErr || new Error('batch: all tiers failed'));
-
-  const n = coords.length;
-  const merged = new Array(n);
-  for (let i = 0; i < n; i++) {
-    let hourly = null, daily = null;
-    for (const res of tierResults) {
-      if (!res?.[i]) continue;
-      hourly = mergeKeepLongest(hourly, res[i].hourly);
-      daily  = mergeKeepLongest(daily, res[i].daily);
-    }
-    merged[i] = hourly ? { hourly, daily: daily && Object.keys(daily).length ? daily : null } : null;
-  }
-  return merged;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Ensemble parsing / weighted collapse (per merged location).
 // ─────────────────────────────────────────────────────────────────────────────
 const MEMBER_SUFFIX_RE = /_member(\d+)$/;
@@ -440,7 +110,7 @@ function parseEnsembleMembers(hourly, weights) {
     if (key === 'time') continue;
     if (!Array.isArray(hourly[key])) continue;
     let variable = null;
-    for (const v of ENSEMBLE_KNOWN_VARS) {
+    for (const v of KNOWN_VARS) {
       if (key === v || key.startsWith(`${v}_`)) { if (!variable || v.length > variable.length) variable = v; }
     }
     if (!variable) continue;
@@ -448,8 +118,8 @@ function parseEnsembleMembers(hourly, weights) {
     let memberNum = 0;
     const m = MEMBER_SUFFIX_RE.exec(rest);
     if (m) { memberNum = +m[1]; rest = rest.slice(0, -m[0].length); }
-    let model = rest || KNOWN_MODELS[0];
-    if (rest && !weights[model]) continue;
+    const model = rest;
+    if (!weights[model]) continue;
     const gk = `${model}__${memberNum}`;
     let grp = groups.get(gk);
     if (!grp) { grp = { model, memberNum, variables: {} }; groups.set(gk, grp); }
@@ -798,7 +468,7 @@ function ensembleScore(ctx) {
 function buildPointFromJSON(lat, lon, json, runStartMs, maxDay) {
   const hourly = json?.hourly;
   if (!hourly?.time?.length) return null;
-  const weights = getModelWeights();
+  const weights = MODEL_WEIGHTS;
   const members = parseEnsembleMembers(hourly, weights);
   const totalW = members.reduce((s, m) => s + m.weight, 0);
 
@@ -1109,87 +779,14 @@ function buildSummary(grid) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Run-time estimator — mirrors the fetch plan so the UI countdown is honest.
+// The newest run, from the site.
 // ─────────────────────────────────────────────────────────────────────────────
-export function estimateRunSeconds({ bbox, gridStep, maxDay = 0 }) {
-  const step = Math.min(gridStep || FETCH_STEP, FETCH_STEP);
-  const total = buildCoords(bbox, step).length || 1;
-  const plan = requestPlan(maxDay);
-  const nBatches = Math.ceil(total / BATCH_SIZE);
-  const batchesPerWorker = Math.ceil(nBatches / CONCURRENCY);
-  // All tiers fire in parallel per batch, so the round-trip scales with the
-  // widest (3-day physics) request — more forecast days ⇒ a larger response.
-  const perBatchMs = 2500 + 400 * (plan.lastDay + 1);
-  const totalMs = batchesPerWorker * perBatchMs + Math.max(0, batchesPerWorker - 1) * INTER_BATCH_MS;
-  return Math.max(5, Math.round(totalMs / 1000) + 3);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Main entry — fetch, score, enhance, smooth, summarise.
-// ─────────────────────────────────────────────────────────────────────────────
-// ─────────────────────────────────────────────────────────────────────────────
-// Met Office temperature — the daily max/min shown on the temperature maps (and
-// used as the app's temperature everywhere) is the UK Met Office model (UKMO
-// "seamless": the 2 km UKV near-term, backed by the Met Office global model so
-// all three days are covered), pulled through Open-Meteo's CORS-friendly gateway
-// ONCE per run and baked onto every grid cell — overwriting the coarse ensemble-
-// mean temperature. Best-effort: if a chunk fails, its ensemble temp is kept.
-// ─────────────────────────────────────────────────────────────────────────────
-async function assignMetOfficeTemps(grid, lastDay) {
-  if (!Array.isArray(grid) || !grid.length) return 0;
-  const days = Math.max(1, Math.min(3, lastDay + 1));
-  // Pick the national high-res temperature model for the active region: Météo-
-  // France's seamless (AROME 1.3 km + ARPEGE) over France, the Met Office's
-  // seamless (UKV) over the UK & Ireland. Inferred from the grid's mean latitude
-  // (France box ~46°N, UK box ~55°N — cleanly split at 48°N) so no extra plumbing.
-  const meanLat = grid.reduce((s, p) => s + p.lat, 0) / grid.length;
-  const tempModel = meanLat < 48 ? 'meteofrance_seamless' : 'ukmo_seamless';
-  const CHUNK = 100;
-  const deadline = Date.now() + 20000; // hard cap so a slow response can't stall the run
-  let assigned = 0;
-  for (let i = 0; i < grid.length; i += CHUNK) {
-    if (Date.now() > deadline) break;
-    const slice = grid.slice(i, i + CHUNK);
-    const url = 'https://api.open-meteo.com/v1/forecast'
-      + `?latitude=${slice.map(p => p.lat.toFixed(3)).join(',')}`
-      + `&longitude=${slice.map(p => p.lon.toFixed(3)).join(',')}`
-      + `&daily=temperature_2m_max,temperature_2m_min&models=${tempModel}&forecast_days=${days}&timezone=UTC`;
-    try {
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const arr = await res.json();
-      const list = Array.isArray(arr) ? arr : [arr];
-      for (let j = 0; j < slice.length && j < list.length; j++) {
-        const dly = list[j]?.daily; const mx = dly?.temperature_2m_max, mn = dly?.temperature_2m_min;
-        if (!Array.isArray(mx)) continue;
-        const pt = slice[j];
-        for (let d = 0; d < pt.perDay.length && d < mx.length; d++) {
-          const hi = mx[d], lo = mn?.[d];
-          if (hi == null && lo == null) continue;
-          pt.perDay[d].temp = {
-            max: hi != null ? Math.round(hi * 10) / 10 : null,
-            min: lo != null ? Math.round(lo * 10) / 10 : null,
-          };
-        }
-        assigned++;
-      }
-    } catch { /* keep the ensemble temp for this chunk */ }
-  }
-  return assigned;
-}
-
-/* ── TCM V3 now runs on AWS data ─────────────────────────────────────────────
-   GitHub Actions builds each run at 03:00 and 15:00 UK time from AWS open data
-   (.github/workflows/tcm-v3.yml) with this same engine (buildTCMFromPoints), and the
-   site serves the newest one at /api/tcm-v3/latest. "Run Model" and the page's own
-   due-checks now load that run; nothing calls Open-Meteo any more. The name is kept so
-   every existing caller keeps working unchanged. */
-export async function fetchOpenMeteoTCM({ onProgress } = {}) {
+export async function fetchLatestRun({ onProgress } = {}) {
   onProgress?.(0.1);
   const r = await fetch('/api/tcm-v3/latest', { cache: 'no-store' });
   if (!r.ok) {
-    const e = new Error(r.status === 404 ? 'FETCH_NOT_DUE: no AWS run published yet (runs at 03:00 and 15:00 UK)' : `TCM V3 run unavailable (${r.status})`);
-    e.code = r.status === 404 ? 'FETCH_NOT_DUE' : 'FETCH_FAILED';
+    const e = new Error(r.status === 404 ? 'No run has been made yet (they are made at 03:00 and 15:00 UK time)' : `TCM V3 run unavailable (${r.status})`);
+    e.code = r.status === 404 ? 'NO_RUN' : 'FETCH_FAILED';
     throw e;
   }
   const payload = await r.json();
@@ -1197,159 +794,8 @@ export async function fetchOpenMeteoTCM({ onProgress } = {}) {
   return payload;
 }
 
-/** Legacy Open-Meteo pipeline — no longer called by the site. */
-export async function fetchOpenMeteoTCMLegacy({ bbox, gridStep, run, onProgress, fastMode = false, force = false, maxDay = 2 }) {
-  const now = Date.now();
-  const plan = requestPlan(maxDay);
-
-  if (!force) {
-    if (!isInRunWindow(now)) { const e = new Error('FETCH_NOT_DUE: outside 00/06/12/18 UTC window'); e.code = 'FETCH_NOT_DUE'; throw e; }
-    if (hasAlreadyFetchedThisRun(now)) { const e = new Error('FETCH_NOT_DUE: this run already fetched'); e.code = 'FETCH_NOT_DUE'; throw e; }
-  }
-
-  const effectiveStep = Math.min(gridStep || FETCH_STEP, FETCH_STEP);
-  const coords = buildCoords(bbox, effectiveStep);
-  // Shuffle so failures/rate-limits spread evenly across the region.
-  for (let i = coords.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [coords[i], coords[j]] = [coords[j], coords[i]];
-  }
-
-  const runStartMs = run.getTime();
-  const grid = [];
-  const failures = [];
-  let failedCount = 0, failedRateLimit = 0, done = 0, cursor = 0, pauseUntil = 0;
-  const total = coords.length;
-  const fetchStart = Date.now(), fetchDeadline = fetchStart + TOTAL_FETCH_BUDGET_MS;
-  let budgetExceeded = false;
-
-  async function worker() {
-    while (cursor < total) {
-      if (Date.now() >= fetchDeadline) { budgetExceeded = true; break; }
-      const wait = pauseUntil - Date.now();
-      if (wait > 0) await new Promise(r => setTimeout(r, wait));
-      const start = cursor;
-      cursor = Math.min(cursor + BATCH_SIZE, total);
-      const batch = coords.slice(start, cursor);
-      if (!batch.length) break;
-      try {
-        const merged = await fetchBatchMerged(batch, plan, FETCH_TIMEOUT_MS);
-        for (let i = 0; i < batch.length; i++) {
-          if (!merged[i]) continue;
-          const pt = buildPointFromJSON(batch[i].lat, batch[i].lon, merged[i], runStartMs, plan.lastDay);
-          if (pt) grid.push(pt);
-        }
-        if (cursor < total) await new Promise(r => setTimeout(r, INTER_BATCH_MS));
-      } catch (e) {
-        for (const c of batch) {
-          failedCount++;
-          if (e?.status === 429) failedRateLimit++;
-          if (failures.length < 25) failures.push({ lat: c.lat, lon: c.lon, msg: e?.message, status: e?.status });
-        }
-        if (e?.status === 429) pauseUntil = Math.max(pauseUntil, Date.now() + FETCH_BACKOFF_429_MS[FETCH_BACKOFF_429_MS.length - 1]);
-      }
-      done += batch.length;
-      onProgress?.(Math.min(0.95, (done / total) * 0.95));
-    }
-  }
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-
-  const fetchElapsedMs = Date.now() - fetchStart;
-  const requested = cursor, skipped = total - requested;
-  const coverage = requested > 0 ? grid.length / requested : 0;
-  if (grid.length < 80 || coverage < 0.40) {
-    throw new Error(
-      `Open-Meteo fetch unusable: ${grid.length} cells, ${(coverage * 100).toFixed(0)}% of attempted, ` +
-      `${failedRateLimit} 429s, ${(fetchElapsedMs / 1000).toFixed(1)}s${budgetExceeded ? ' (budget exceeded)' : ''}`);
-  }
-  if (failedCount || skipped) {
-    console.warn(`[TCM] Fetched ${grid.length}/${total} cells · ${failedCount} failed · ${skipped} skipped · ${(fetchElapsedMs / 1000).toFixed(1)}s`);
-  }
-  markFetchDone(now);
-
-  // Bake the Met Office (UKMO) temperature onto every cell — this is the app's
-  // temperature source everywhere (temperature maps + any temp readout on any
-  // view). Best-effort; ensemble temp remains as the fallback.
-  onProgress?.(0.955);
-  let metOfficeTempCells = 0;
-  try { metOfficeTempCells = await assignMetOfficeTemps(grid, plan.lastDay); } catch { /* keep ensemble temp */ }
-
-  onProgress?.(0.96);
-  await new Promise(r => setTimeout(r, 0));
-  applyConvergenceEnhancement(grid, effectiveStep);
-  onProgress?.(0.98);
-  await new Promise(r => setTimeout(r, 0));
-  applyNEP(grid, effectiveStep);
-  const summary = buildSummary(grid);
-  onProgress?.(1);
-
-  return {
-    grid,
-    summary,
-    builtAt: Date.now(),
-    source: 'open-meteo-ensemble',
-    tempSource: metOfficeTempCells > 0 ? 'metoffice-ukmo-seamless' : 'ensemble-mean',
-    metOfficeTempCells,
-    cellCount: grid.length,
-    realCellCount: grid.length,
-    models: plan.allModels,
-    requestedCells: total,
-    attemptedCells: requested,
-    skippedCells: skipped,
-    failedCells: failedCount,
-    failedRateLimit,
-    coveragePct: Math.round(100 * grid.length / total),
-    fetchElapsedMs,
-    budgetExceeded,
-    gridStep: effectiveStep,
-    fineGridStep: effectiveStep,     // no densification — geometry engine builds the fine field
-    maxDay: plan.lastDay,
-    daysAvailable: plan.lastDay + 1,
-    runStartMs,
-    bbox,                            // enables continueTCM to re-fetch the extended range
-    // A tiny in-memory marker so the "Continue" control stays enabled this
-    // session (stripped before persistence). continueTCM re-fetches on demand.
-    _rawById: { __continue: true },
-  };
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// continueTCM — extend an existing run to a higher day. Under the tiered-variable
-// policy a fresh fetch of the extended range is cheap, so we re-fetch rather than
-// pay upfront for days that are usually never displayed.
-// ─────────────────────────────────────────────────────────────────────────────
-export async function continueTCM({ payload, toDay, onProgress }) {
-  if (!payload || typeof payload !== 'object') throw new Error('continueTCM: no payload');
-  if (payload.source === 'aws') {                // AWS runs are built with all days up front
-    const fresh = await fetchOpenMeteoTCM({ onProgress });
-    return { ...fresh, region: payload.region, run: fresh.run ?? payload.run };
-  }
-  const target = clamp(Math.round(num(toDay, 2)), 0, 2);
-  const already = clamp(Math.round(num(payload.maxDay, 2)), 0, 2);
-  if (target <= already) return payload;
-
-  const bbox = payload.bbox;
-  const runStartMs = Number(payload.runStartMs);
-  if (!bbox || !Number.isFinite(runStartMs)) {
-    const err = new Error('continueTCM: payload missing bbox/run — re-run the model to extend');
-    err.code = 'NO_RAW';
-    throw err;
-  }
-  const extended = await fetchOpenMeteoTCMLegacy({
-    bbox,
-    gridStep: payload.gridStep || FETCH_STEP,
-    run: new Date(runStartMs),
-    onProgress,
-    force: true,
-    maxDay: target,
-  });
-  return { ...extended, region: payload.region, run: payload.run ?? new Date(runStartMs).toISOString() };
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// buildTCMFromPoints — the same scoring as the live pipeline, from pre-built point
-// series (AWS). Runs on GitHub (tools/tcm-v3/build.mjs); no network calls.
+// buildTCMFromPoints — a run from the points' series. Runs on GitHub (tools/tcm-v3/build.mjs).
 // ─────────────────────────────────────────────────────────────────────────────
 export function buildTCMFromPoints({ input, bbox, gridStep = FETCH_STEP, maxDay = 2 }) {
   const runStartMs = Date.parse(input.init_utc);
