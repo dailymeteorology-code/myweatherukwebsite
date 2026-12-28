@@ -15,7 +15,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ukZone } from '@/lib/ukZone';
 import { Thermometer, RefreshCw, Download, Loader2, Clock, CalendarClock, Sun, Moon, Type, Map as MapIcon, ChevronLeft, ChevronRight, Maximize, ZoomIn, ZoomOut } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
+import { authHeaders } from '@/lib/session';
 import { StudioLayout, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
 import { loadCounties, loadTowns } from '@/components/studio/studioGeo';
 import { stepReady } from '@/lib/modelGuide';
@@ -85,7 +86,6 @@ const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * D) / 2));
 const invMercY = (y) => Math.atan(Math.sinh(y)) / D;
 const LONDON = (iso, o) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/London', ...o });
 const tzName = (iso) => ukZone(iso);   // BST or GMT at that time (lib/ukZone)
-const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
 
 /* ── Leaflet (pan and zoom only) ───────────────────────────────────────────────────────────── */
 let leafletPromise = null;
@@ -393,7 +393,7 @@ export default function TemperatureMapTool({ siteLogoUrl = '' }) {
     let live = true;
     (async () => {
       let url = siteLogoUrl;
-      if (!url) url = (await base44.entities.SiteSettings.list().catch(() => []))?.[0]?.logo_url;
+      if (!url) url = (await mwuk.entities.SiteSettings.list().catch(() => []))?.[0]?.logo_url;
       if (!url) return;
       const img = new Image(); img.crossOrigin = 'anonymous';
       img.onload = () => live && setLogo(img); img.src = url;

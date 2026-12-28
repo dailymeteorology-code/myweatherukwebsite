@@ -14,7 +14,7 @@
  */
 import crypto from 'node:crypto';
 import db from './db.js';
-import { sendEmail } from './integrations.js';
+import { sendEmail } from './email.js';
 import { limited, clientIp } from './entityAccess.js';
 
 const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;

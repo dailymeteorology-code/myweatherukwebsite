@@ -13,7 +13,7 @@
    ═════════════════════════════════════════════════════════════════════════ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw, CloudLightning, CloudRain, Snowflake, CloudHail, Thermometer, Wind, Sun } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { FONT, roundRect, glassCard, pill, fitFont, loadImage, backdrop, brandFooter, downloadCanvas } from '@/lib/canvasGraphic';
 
 const W = 1080, H = 1920;
@@ -85,7 +85,7 @@ export default function TrafficLightGraphicTool({ siteLogoUrl = '' }) {
 
   useEffect(() => {
     if (siteLogoUrl) return;
-    base44.entities.SiteSettings.list().then((l) => { if (l[0]?.logo_url) setLogoUrl(l[0].logo_url); }).catch(() => {});
+    mwuk.entities.SiteSettings.list().then((l) => { if (l[0]?.logo_url) setLogoUrl(l[0].logo_url); }).catch(() => {});
   }, [siteLogoUrl]);
   const load = useCallback(async () => {
     setLoading(true); setError('');

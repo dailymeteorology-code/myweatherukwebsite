@@ -6,7 +6,7 @@ import {
   Home, MapPin, Database, CloudLightning, Layers, Zap, LayoutGrid, AlertTriangle,
   Archive, BarChart3, Target,
   Newspaper, Settings as SettingsIcon, ShieldAlert, Bell,
-  ChevronDown, Menu, X, Radar, Sun, Moon, Activity,
+  ChevronDown, X, Radar, Sun, Moon, Activity,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
@@ -461,7 +461,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
  * things people open the site for; this is where everything else lives, with
  * its headings intact so the list stays readable as pages are added.
  *
- * Portalled to <body> for the same reason BottomTabBar is: the page-transition
+ * Portalled to <body>, as the tab bar is: the page-transition
  * wrapper applies a transform, which would otherwise trap `position: fixed`.
  */
 function MobileSheet({ roles }) {

@@ -18,7 +18,7 @@
 // the extended day range instead of falling back to a full re-run.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { novaFetch } from '@/lib/novaRuns';
 import { LOST } from '@/lib/reach';
 import { v3Row } from '@/lib/tcmApp';
@@ -131,11 +131,8 @@ export function pruneOldForecastRuns() {
 //   Model runs:     tcm_<region>_<YYYY-MM-DDTHH>Z  (+ _latest pointer + archive)
 //   Admin outlooks: tcm_drawn_<region>_<isoDate>_<ts>  (+ _latest pointer)
 // ─────────────────────────────────────────────────────────────────────────────
-// In-memory "latest run" cache. localStorage is BLOCKED inside the Base44
-// sandboxed iframe, so the LS fast-paths below silently miss and EVERY region /
-// run switch pays a full DB round-trip (a big grid_data row). This module-level
-// Map survives the iframe, so re-loading a region — e.g. flipping UK⇄France and
-// back, or a prefetched region — is instant instead of a fresh network fetch.
+// The newest run of each region, in memory: going back to a region is instant instead of
+// another read of a big row, also where the browser blocks localStorage.
 const _latestMem = new Map();          // region -> { payload, at }
 const MEM_TTL_MS = 6 * 60_000;         // re-check the DB for a newer run after 6 min
 export function getLatestFromMem(region) {
@@ -161,18 +158,18 @@ async function upsertCacheKey(cacheKey, record, { verify = false } = {}) {
   let writeErr = null;
   let existingId = null;
   try {
-    const existing = await base44.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1);
+    const existing = await mwuk.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1);
     existingId = existing?.[0]?.id ?? null;
   } catch (e) { /* lookup failure isn't fatal; the write below is authoritative */ }
 
   if (existingId) {
-    try { await base44.entities.RiskGridCache.update(existingId, row); } catch (e) { writeErr = e; }
+    try { await mwuk.entities.RiskGridCache.update(existingId, row); } catch (e) { writeErr = e; }
   } else {
     try {
-      await base44.entities.RiskGridCache.create(row);
+      await mwuk.entities.RiskGridCache.create(row);
     } catch (e) {
-      const again = await base44.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1).catch(() => []);
-      if (again?.[0]?.id) { try { await base44.entities.RiskGridCache.update(again[0].id, row); } catch (e2) { writeErr = e2; } }
+      const again = await mwuk.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1).catch(() => []);
+      if (again?.[0]?.id) { try { await mwuk.entities.RiskGridCache.update(again[0].id, row); } catch (e2) { writeErr = e2; } }
       else writeErr = e;
     }
   }
@@ -180,7 +177,7 @@ async function upsertCacheKey(cacheKey, record, { verify = false } = {}) {
   if (verify) {
     let confirmed = false;
     try {
-      const after = await base44.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1);
+      const after = await mwuk.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1);
       confirmed = !!after?.[0]?.id;
     } catch (e) { if (!writeErr) writeErr = e; }
     if (!confirmed) throw new Error(`DB write for "${cacheKey}" did not persist (${writeErr?.message || 'no row after write'})`);
@@ -315,7 +312,7 @@ export async function listRunsFromDB(region) {
 
 export async function loadRunByKeyFromDB(cacheKey) {
   try {
-    const rows = await base44.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1);
+    const rows = await mwuk.entities.RiskGridCache.filter({ cache_key: cacheKey }, '-generated_at', 1);
     return rows?.[0]?.grid_data?.grid?.length ? rows[0].grid_data : null;
   } catch { return null; }
 }
@@ -356,7 +353,7 @@ export async function loadLatestTCMFromDBFresh(region) {
 
 export async function loadTCMRunFromDB(region, run) {
   try {
-    const rows = await base44.entities.RiskGridCache.filter({ cache_key: dbCacheKey(region, run) }, '-generated_at', 1);
+    const rows = await mwuk.entities.RiskGridCache.filter({ cache_key: dbCacheKey(region, run) }, '-generated_at', 1);
     return rows?.[0]?.grid_data?.grid?.length ? rows[0].grid_data : null;
   } catch { return null; }
 }
@@ -395,7 +392,7 @@ export async function saveAdminDrawnOutlook(region, isoDate, drawnData) {
 
   let dbId = null;
   try {
-    const created = await base44.entities.RiskGridCache.create({ ...record, cache_key: key });
+    const created = await mwuk.entities.RiskGridCache.create({ ...record, cache_key: key });
     dbId = created?.id ?? null;
   } catch (e) { console.warn('[saveAdminDrawnOutlook] DB save failed:', e?.message); }
   // Latest sentinel so first-time visitors (empty LS) can still load it.
@@ -432,7 +429,7 @@ export async function deleteAdminDrawnOutlook(id, cacheKey, region) {
     const existing = _loadDrawnFromLS(region) || [];
     _saveDrawnToLS(region, existing.filter(r => r.id !== id && r.cacheKey !== cacheKey));
   }
-  try { if (id) await base44.entities.RiskGridCache.delete(id); } catch {}
+  try { if (id) await mwuk.entities.RiskGridCache.delete(id); } catch {}
 }
 
 export async function updateAdminDrawnOutlook(id, region, isoDate, drawnData) {
@@ -448,8 +445,8 @@ export async function updateAdminDrawnOutlook(id, region, isoDate, drawnData) {
   const cacheKey = id ? undefined : dbDrawnKey(region, isoDate, drawnData.createdAt || Date.now());
   let updatedId = id;
   try {
-    if (id) await base44.entities.RiskGridCache.update(id, record);
-    else { const created = await base44.entities.RiskGridCache.create({ ...record, cache_key: cacheKey }); updatedId = created?.id ?? null; }
+    if (id) await mwuk.entities.RiskGridCache.update(id, record);
+    else { const created = await mwuk.entities.RiskGridCache.create({ ...record, cache_key: cacheKey }); updatedId = created?.id ?? null; }
   } catch (e) { console.warn('[updateAdminDrawnOutlook] DB update failed:', e?.message); }
   await upsertCacheKey(`tcm_drawn_${region}_latest`, { ...record, model_run: `Admin drawn outlook — latest (${region})` });
 
@@ -464,7 +461,7 @@ export async function loadLatestAdminOutlookFromDB(region) {
   try {
     const latestK = `tcm_drawn_${region}_latest`;
     const rows = await Promise.race([
-      base44.entities.RiskGridCache.filter({ cache_key: latestK }, '-generated_at', 1),
+      mwuk.entities.RiskGridCache.filter({ cache_key: latestK }, '-generated_at', 1),
       new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 7000)),
     ]);
     const gd = rows?.[0]?.grid_data;

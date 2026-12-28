@@ -20,7 +20,7 @@ import {
   GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea, RiskAreas, AREA_COVER,
   waitForImages, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { LEVEL_RANGE } from '@/components/tcm/riskConfig';
 import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
 import { RADAR_BANDS, UKRadarLayer } from '@/lib/ukRadar';
@@ -143,7 +143,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const [siteLogoUrl, setSiteLogoUrl] = useState(myWeatherLogoUrl || null);
   useEffect(() => {
     if (!myWeatherLogoUrl) {
-      base44.entities.SiteSettings.list().then(list => {
+      mwuk.entities.SiteSettings.list().then(list => {
         const logo = list[0]?.logo_url;
         if (logo) setSiteLogoUrl(logo);
       }).catch(() => {});
@@ -289,7 +289,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const handleSaveToStudio = async (quick = false) => {
     const title = saveName.trim() || (quick ? autoTitle() : '');
     if (!title) return;
-    if (basic && !me) { base44.auth.redirectToLogin(); return; }
+    if (basic && !me) { mwuk.auth.redirectToLogin(); return; }
     setSaving(true);
     try {
       await saveStudioGraphic({ basic, me, title, state: captureState() });
@@ -1358,7 +1358,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           {!isRadar && !basic && <Btn primary color="#7c3aed" icon={Download} disabled={isExporting} onClick={handleExportVideo} title="Render a WebM of the timeline sweep">Export WebM</Btn>}
         </div>
         {basic && !me && (
-          <p className="sg-note">Log in to save your graphics to your account and open them again later. <button type="button" className="sg-link" onClick={() => base44.auth.redirectToLogin()}>Log in</button></p>
+          <p className="sg-note">Log in to save your graphics to your account and open them again later. <button type="button" className="sg-link" onClick={() => mwuk.auth.redirectToLogin()}>Log in</button></p>
         )}
         <div className="sg-row" style={{ flexWrap: 'nowrap' }}>
           <input className="sg-input" value={saveName} onChange={(e) => setSaveName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSaveToStudio()} placeholder="Name this graphic (e.g. Day 1 Slight Risk)" />

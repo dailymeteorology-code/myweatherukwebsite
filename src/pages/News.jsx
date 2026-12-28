@@ -11,7 +11,7 @@ import {
   Newspaper, Search, X, ArrowLeft, ArrowRight, Calendar, Clock, Share2, Check, ExternalLink,
   BarChart3, CloudLightning, Thermometer, CloudSun, Megaphone, ListTree,
 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import NewsShell from '@/components/news/NewsShell';
 import ArticleBody, { parseArticle } from '@/components/news/ArticleBody';
 
@@ -294,7 +294,7 @@ export default function News() {
   const { data: articles, isLoading, isError } = useQuery({
     queryKey: ['news-articles'],
     queryFn: async () => {
-      const all = await base44.entities.NewsArticle.list('-published_at');
+      const all = await mwuk.entities.NewsArticle.list('-published_at');
       return (all || []).filter((a) => a.published && a.title)
         .sort((x, y) => (Date.parse(y.published_at) || 0) - (Date.parse(x.published_at) || 0));
     },

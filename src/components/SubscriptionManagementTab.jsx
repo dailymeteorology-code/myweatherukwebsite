@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@/components/ui/button';
@@ -32,13 +32,13 @@ function PlansTab() {
 
   const { data: plans = [], isLoading } = useQuery({
     queryKey: ['adminPlans'],
-    queryFn: () => base44.entities.SubscriptionPlan.list('sort_order'),
+    queryFn: () => mwuk.entities.SubscriptionPlan.list('sort_order'),
   });
 
   const saveMutation = useMutation({
     mutationFn: (data) => editing === 'new'
-      ? base44.entities.SubscriptionPlan.create(data)
-      : base44.entities.SubscriptionPlan.update(editing, data),
+      ? mwuk.entities.SubscriptionPlan.create(data)
+      : mwuk.entities.SubscriptionPlan.update(editing, data),
     onSuccess: () => { qc.invalidateQueries(['adminPlans']); qc.invalidateQueries(['subscriptionPlans']); setEditing(null); },
   });
 
@@ -52,7 +52,7 @@ function PlansTab() {
     onError: (_err, _vars, ctx) => {
       if (ctx?.previous) qc.setQueryData(['adminPlans'], ctx.previous);
     },
-    mutationFn: (id) => base44.entities.SubscriptionPlan.delete(id),
+    mutationFn: (id) => mwuk.entities.SubscriptionPlan.delete(id),
     onSuccess: () => qc.invalidateQueries(['adminPlans']),
   });
 
@@ -233,18 +233,18 @@ function SalesTab() {
 
   const { data: sales = [] } = useQuery({
     queryKey: ['adminSales'],
-    queryFn: () => base44.entities.SubscriptionSale.list('-created_date'),
+    queryFn: () => mwuk.entities.SubscriptionSale.list('-created_date'),
   });
 
   const saveMutation = useMutation({
     mutationFn: (data) => editingId
-      ? base44.entities.SubscriptionSale.update(editingId, data)
-      : base44.entities.SubscriptionSale.create(data),
+      ? mwuk.entities.SubscriptionSale.update(editingId, data)
+      : mwuk.entities.SubscriptionSale.create(data),
     onSuccess: () => { qc.invalidateQueries(['adminSales']); qc.invalidateQueries(['subscriptionSales']); resetForm(); },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id) => base44.entities.SubscriptionSale.delete(id),
+    mutationFn: (id) => mwuk.entities.SubscriptionSale.delete(id),
     onSuccess: () => qc.invalidateQueries(['adminSales']),
   });
 
@@ -385,18 +385,18 @@ function CouponsTab() {
 
   const { data: coupons = [] } = useQuery({
     queryKey: ['adminCoupons'],
-    queryFn: () => base44.entities.SubscriptionCoupon.list('-created_date'),
+    queryFn: () => mwuk.entities.SubscriptionCoupon.list('-created_date'),
   });
 
   const saveMutation = useMutation({
     mutationFn: (data) => editingId
-      ? base44.entities.SubscriptionCoupon.update(editingId, data)
-      : base44.entities.SubscriptionCoupon.create(data),
+      ? mwuk.entities.SubscriptionCoupon.update(editingId, data)
+      : mwuk.entities.SubscriptionCoupon.create(data),
     onSuccess: () => { qc.invalidateQueries(['adminCoupons']); qc.invalidateQueries(['subscriptionCoupons']); resetForm(); },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id) => base44.entities.SubscriptionCoupon.delete(id),
+    mutationFn: (id) => mwuk.entities.SubscriptionCoupon.delete(id),
     onSuccess: () => qc.invalidateQueries(['adminCoupons']),
   });
 
@@ -509,7 +509,7 @@ function SubscribersTab() {
 
   const { data: subscribers = [] } = useQuery({
     queryKey: ['adminSubscribers'],
-    queryFn: () => base44.entities.UserSubscription.list('-created_date'),
+    queryFn: () => mwuk.entities.UserSubscription.list('-created_date'),
   });
 
   const saveMutation = useMutation({
@@ -527,8 +527,8 @@ function SubscribersTab() {
       if (ctx?.previous) qc.setQueryData(['adminSubscribers'], ctx.previous);
     },
     mutationFn: (data) => editingId
-      ? base44.entities.UserSubscription.update(editingId, data)
-      : base44.entities.UserSubscription.create(data),
+      ? mwuk.entities.UserSubscription.update(editingId, data)
+      : mwuk.entities.UserSubscription.create(data),
     onSuccess: () => { qc.invalidateQueries(['adminSubscribers']); resetForm(); },
   });
 
@@ -543,7 +543,7 @@ function SubscribersTab() {
     onError: (_err, _vars, ctx) => {
       if (ctx?.previous) qc.setQueryData(['adminSubscribers'], ctx.previous);
     },
-    mutationFn: (id) => base44.entities.UserSubscription.delete(id),
+    mutationFn: (id) => mwuk.entities.UserSubscription.delete(id),
     onSuccess: () => qc.invalidateQueries(['adminSubscribers']),
   });
 

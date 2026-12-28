@@ -12,7 +12,7 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { CloudLightning, CloudSnow, Droplets, Zap } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import {
   GRAPHIC_W, GRAPHIC_H, FONT, DRAW_VB, SHEET_S, EUROPE_NOTICE, STORM_LEVELS, STORM_HAZARDS, STORM_BG_URL, mapBox, drawBox, drawZoomOf,
   GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, RiskAreas, drawGraphic, jpegOf,
@@ -50,7 +50,7 @@ export const kindOf = (doc) => KINDS[doc?.kind] || KINDS.storm;
 
 let LOGO = null, logoLoad = null;
 const loadLogo = () => {
-  logoLoad ||= base44.entities.SiteSettings.list().then((l) => (LOGO = l?.[0]?.logo_url || null)).catch(() => { logoLoad = null; return null; });
+  logoLoad ||= mwuk.entities.SiteSettings.list().then((l) => (LOGO = l?.[0]?.logo_url || null)).catch(() => { logoLoad = null; return null; });
   return logoLoad;
 };
 function useLogo() {

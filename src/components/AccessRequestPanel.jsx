@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,7 +14,7 @@ export default function AccessRequestPanel() {
 
   const { data: requests = [], isLoading } = useQuery({
     queryKey: ['accessRequests'],
-    queryFn: () => base44.entities.AccessRequest.list('-created_date'),
+    queryFn: () => mwuk.entities.AccessRequest.list('-created_date'),
   });
 
   const { mutate: processRequest, isPending } = useMutation({
@@ -33,7 +33,7 @@ export default function AccessRequestPanel() {
       if (!request) throw new Error('Request not found');
 
       // Persist the status change
-      await base44.entities.AccessRequest.update(request_id, {
+      await mwuk.entities.AccessRequest.update(request_id, {
         status,
         admin_notes: adminNotes,
         email_sent: true,
@@ -48,7 +48,7 @@ export default function AccessRequestPanel() {
         ].join('-').toUpperCase();
 
         // Create SiteAccessCode record linked to this user
-        await base44.entities.SiteAccessCode.create({
+        await mwuk.entities.SiteAccessCode.create({
           email: request.email,
           code,
           is_active: true,
@@ -56,14 +56,14 @@ export default function AccessRequestPanel() {
         });
 
         // Send approval email
-        await base44.integrations.Core.SendEmail({
+        await mwuk.sendEmail({
           to: request.email,
           subject: 'Access Approved – Welcome to MyWeather',
           body: `Hi ${request.full_name},\n\nGreat news — your request to access MyWeather has been approved.\n\nYou can now proceed to access the website using your unique access code, which will be provided in a separate email shortly.\n\nWe're excited to have you on board.\n\n– MyWeather Team`,
         });
 
         // Send access code email
-        await base44.integrations.Core.SendEmail({
+        await mwuk.sendEmail({
           to: request.email,
           subject: 'Your Access Code – MyWeather',
           body: `Hi ${request.full_name},\n\nYour access to MyWeather is now active.\n\nHere is your unique access code:\n\n  ${code}\n\nEnter this code on the website to gain full access.\n\nPlease keep this code secure and do not share it with others.\n\nIf you experience any issues, feel free to contact us.\n\nEnjoy the experience.\n\n– MyWeather Team`,
@@ -72,7 +72,7 @@ export default function AccessRequestPanel() {
         console.log(`[AccessRequest] APPROVED: ${request.full_name} (${request.email}) — Code: ${code}`);
       } else {
         // Send rejection email
-        await base44.integrations.Core.SendEmail({
+        await mwuk.sendEmail({
           to: request.email,
           subject: 'Access Request Update – MyWeather',
           body: `Hi ${request.full_name},\n\nThank you for your interest in MyWeather.\n\nUnfortunately, we're unable to approve your access request at this time.\n\nWe may reopen applications again in the future, so please feel free to try again later.\n\nThank you for your understanding.\n\n– MyWeather Team`,

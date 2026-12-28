@@ -2,7 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import {
   Archive, Search, Image as ImageIcon, Loader2, MapPin, X,
   Edit2, Upload, Plus, Check, Bold, Italic, Palette, RotateCcw, ChevronDown,
@@ -40,7 +40,7 @@ function RichText({ html, auto = false, className = '' }) {
   );
 }
 
-/* Robust to base44 returning arrays as JSON strings or CSV */
+/* a list as it was saved: an array, or (older records) its JSON or its parts with commas */
 function normalizeList(v) {
   if (Array.isArray(v)) return v.filter(Boolean);
   if (typeof v === 'string') {
@@ -830,11 +830,11 @@ export default function MyWeatherArchive() {
   const queryClient = useQueryClient();
   const { isDark } = useTheme();
 
-  // Admin / owner detection via base44 auth
+  // is the owner signed in?
   const { data: currentUser } = useQuery({
     queryKey: ['current-user'],
     queryFn: async () => {
-      try { return await base44.auth.me(); } catch (_) { return null; }
+      try { return await mwuk.auth.me(); } catch (_) { return null; }
     },
     staleTime: 5 * 60 * 1000,
     retry: false,
@@ -847,7 +847,7 @@ export default function MyWeatherArchive() {
   );
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }) => base44.entities.WeatherGraphic.update(id, data),
+    mutationFn: ({ id, data }) => mwuk.entities.WeatherGraphic.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['graphics-archive'] });
       queryClient.invalidateQueries({ queryKey: ['forecasts'] });
@@ -859,7 +859,7 @@ export default function MyWeatherArchive() {
     if (!file) return;
     setUploading(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await mwuk.uploadFile(file);
       return file_url;
     } finally {
       setUploading(false);
@@ -897,7 +897,7 @@ export default function MyWeatherArchive() {
 
   const { data: allGraphics = [], isLoading } = useQuery({
     queryKey: ['graphics-archive'],
-    queryFn: () => base44.entities.WeatherGraphic.list('-created_date'),
+    queryFn: () => mwuk.entities.WeatherGraphic.list('-created_date'),
   });   // no initialData: an empty list would read as "nothing has ended yet" while it loads
 
   /* ended graphics: archived by hand, or past their expiry */

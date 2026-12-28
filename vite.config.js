@@ -10,7 +10,6 @@ const pkg = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'))
 const siteVersion = (() => { try { return JSON.parse(fs.readFileSync(path.join(here, 'version.json'), 'utf8')).version; } catch { return pkg.version; } })();
 const API_PORT = process.env.API_PORT || 8787;
 
-// Self-hosted build: no @base44/vite-plugin, no Base44 SDK.
 // The "@/" alias and the /api proxy are all the app needs.
 export default defineConfig({
   resolve: {

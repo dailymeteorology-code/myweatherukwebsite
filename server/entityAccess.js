@@ -1,10 +1,9 @@
 /**
  * Who may read and write each entity through /api/entities.
  *
- * The entity API used to answer anyone: every record could be read, changed or deleted by
- * whoever reached the server (the newsletter's subscribers, access requests and codes, every
- * user's saved studio graphics with their emails, the site settings with the universal access
- * key). Base44 enforced row-level security on its side; the self-hosted server now does.
+ * Without this the records would be anyone's who reaches the server: the newsletter's subscribers,
+ * access requests and codes, the graphics people saved with their emails, the settings with the key
+ * of the closed site. (Until Nov 2026 they were.)
  *
  * Levels, for reading and for each kind of write:
  *   public  anyone
@@ -167,13 +166,4 @@ export function clientIp(req) {
   if (!LOOPBACK.has(peer)) return peer;
   const fwd = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   return fwd || peer;
-}
-
-/* ── the server functions (/api/functions/:name) ──────────────────────────────
-   Visitors may run only those the site's own pages call. The rest are scheduled jobs and probes (one,
-   getMetOfficeForecast, spends the site's Met Office DataHub quota on every call): the admin's, or this
-   PC's own (direct local requests, as the server's own jobs make them). */
-export const PUBLIC_FUNCTIONS = new Set(['getMetOfficeLocationWeather', 'getMetOfficeWarnings', 'historicalLightning', 'sendOutlookEmailAlert']);
-export function functionAllowed(name, { admin = false, local = false } = {}) {
-  return admin || local || PUBLIC_FUNCTIONS.has(name);
 }

@@ -18,7 +18,7 @@ import { Link } from 'react-router-dom';
 import { ChevronLeft, Info, Loader2, Pause, Play, RefreshCw } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useAuth } from '@/lib/AuthContext';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import PatternMap, { buildLand } from '@/components/patterns/patternMap';
 import PatternIcon, { GustIcon } from '@/components/patterns/PatternIcon';
 import ConfidencePanel, { useConfidence } from '@/components/confidence/ConfidenceGraph';
@@ -465,7 +465,7 @@ export default function WeatherPatterns() {
   const runNow = async () => {
     setRunMsg('Starting…');
     try {
-      const token = base44.auth.getToken();
+      const token = mwuk.auth.getToken();
       const r = await fetch('/api/patterns/run', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} });
       const j = await r.json().catch(() => ({}));
       setRunMsg(r.ok ? (j.started ? 'Update started.' : 'An update is already running.') : (j.error || `Failed (${r.status})`));

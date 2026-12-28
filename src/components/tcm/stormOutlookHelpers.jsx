@@ -23,9 +23,7 @@ function strikeTimeMs(t) {
 // The strikes are the Met Office's (LEELA, through /api/nova/lightning/day): every UK &
 // Ireland strike for a UK calendar day, the same feed as the TCM pages and the site's live
 // lightning layer, read on the server and cached there for three minutes. It used to be pieced
-// together in the browser from Base44 functions and a Base44 table that the self-hosted site
-// does not have, a Blitzortung relay on Render and a live Blitzortung socket, so it loaded
-// nothing or only part of the day. Today (from UK midnight) and yesterday are read, so a
+// together in the browser from several feeds, so it loaded nothing or only part of the day. Today (from UK midnight) and yesterday are read, so a
 // rolling window can reach back past midnight, and both are read again every minute while the
 // overlay is on. Used by StormOutlookGraphicTool (the snow and wind graphics have no lightning); the colour, outline
 // and window settings stay theirs (saved with the graphic) and are passed in.

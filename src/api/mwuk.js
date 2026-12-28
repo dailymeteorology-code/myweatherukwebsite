@@ -1,34 +1,18 @@
 /**
- * Self-hosted replacement for the Base44 SDK client.
+ * The site's own client: every page talks to the server (../../server) through this.
  *
- * Every page and component in this project is a byte-identical copy of the
- * Base44 export, so they all still call `base44.entities.X.list()`,
- * `base44.auth.me()`, `base44.functions.invoke()` and so on. This module keeps
- * that exact call surface but points it at the local Express server in
- * ../../server instead of Base44's cloud backend. Nothing else in the app had
- * to change, which means a fresh export of any component drops straight in.
- *
- * Surface implemented (everything the app actually uses):
- *   entities.<Name>.list(sort?, limit?) / .filter(query, sort?, limit?)
- *   entities.<Name>.get(id) / .create(data) / .update(id, data) / .delete(id)
- *   entities.<Name>.subscribe(cb) -> unsubscribe()
- *   auth.me / login / logout / redirectToLogin / setToken / getToken
- *   auth.loginViaEmailPassword / loginWithProvider / register
- *   auth.verifyOtp / resendOtp / resetPasswordRequest / resetPassword
- *   functions.invoke(name, payload)
- *   integrations.Core.InvokeLLM / SendEmail / UploadFile
- *   appLogs.logUserInApp(pageName)
- *   getConfig()
+ *   mwuk.entities.<Name>.list(sort?, limit?) / .filter(query, sort?, limit?)      the site's records
+ *   mwuk.entities.<Name>.create(data) / .update(id, data) / .delete(id) / .subscribe(cb) -> unsubscribe()
+ *   mwuk.auth.*                      signing in and out, who is signed in, codes and passwords
+ *   mwuk.refreshWarnings()           have the server read the Met Office's warnings now
+ *   mwuk.sendOutlookEmails(outlook)  tell the people who asked to hear of new outlooks (admin)
+ *   mwuk.sendEmail({ to, subject, body })
+ *   mwuk.uploadFile(file)            -> { file_url }
+ *   mwuk.logPageView(name)
  */
+import { authHeaders, readToken, writeToken } from '@/lib/session';
 
 const API = import.meta.env.VITE_API_BASE_URL || '/api';
-
-/* ── session token ─────────────────────────────────────────────────────────
- * Base44 kept its access token in localStorage under `base44_access_token`
- * and app-params.js still reads that key, so we use the same one. The local
- * server issues opaque session tokens; nothing parses them client-side.
- */
-const TOKEN_KEY = 'base44_access_token';
 
 /* ── inside the iPhone app ──────────────────────────────────────────────────
  * The app (MyWeatherUK-app, SiteView) shows this site in a web view whose user agent says
@@ -52,7 +36,7 @@ if (typeof window !== 'undefined' && /[#&]mwuk_(token|error)=/.test(window.locat
     const token = params.get('mwuk_token');
     const failed = params.get('mwuk_error');
     if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
+      writeToken(token);
       localStorage.removeItem('mwuk_auto_login_off');
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } else if (failed) {
@@ -88,14 +72,6 @@ function setAutoLoginDisabled(off) {
   }
 }
 
-function readToken() {
-  try {
-    return localStorage.getItem(TOKEN_KEY) || null;
-  } catch {
-    return null; // private mode / storage disabled
-  }
-}
-
 /* The account lock (3 Dec 2026, server/accountGate.js): the site's own plain fetch() calls to /api/ carry the
    session too, so account-only data (MWUK and TCM models, the less common Model Data models) loads for a
    signed-in visitor without each page adding the header. Same-site /api/ requests only, and never in place
@@ -121,24 +97,10 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function' && !wind
   };
 }
 
-function writeToken(token) {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* not fatal — the session just won't survive a reload */
-  }
-}
-
 async function request(path, options = {}) {
-  const token = readToken();
   const res = await fetch(`${API}${path}`, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
-    },
+    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(options.headers || {}) },
   });
   if (!res.ok) {
     let detail = '';
@@ -156,9 +118,8 @@ async function request(path, options = {}) {
 }
 
 /**
- * Base44's list/filter take a sort string like '-created_date' and an optional
- * limit; filter also takes an equality query object. Encode all three as query
- * params so the server can apply them.
+ * list and filter take a sort string like '-created_date' and an optional limit; filter also takes an
+ * equality query object. All three go into the address, so the server applies them.
  */
 function buildQuery({ query, sort, limit }) {
   const params = new URLSearchParams();
@@ -170,9 +131,8 @@ function buildQuery({ query, sort, limit }) {
 }
 
 /* ── live updates ──────────────────────────────────────────────────────────
- * Base44 pushed entity changes to subscribers. The local server exposes the
- * same thing over Server-Sent Events; one shared connection fans out to every
- * subscriber so multiple components don't each open a stream.
+ * The server sends changes to the records as they happen (Server-Sent Events); one shared connection
+ * serves every subscriber, so several components don't each open a stream.
  */
 const listeners = new Map(); // entityName -> Set<callback>
 let eventSource = null;
@@ -190,12 +150,11 @@ function ensureEventStream() {
       }
       const subs = listeners.get(event.entity);
       if (!subs) return;
-      // Shape matches the SDK's callback payload: { type, data }.
       for (const cb of subs) {
         try {
           cb({ type: event.type, data: event.data });
         } catch (err) {
-          console.error('[base44Client] subscriber threw:', err);
+          console.error('[live updates] a listener failed:', err);
         }
       }
     };
@@ -203,7 +162,7 @@ function ensureEventStream() {
       // EventSource reconnects on its own; nothing to do but avoid noisy logs.
     };
   } catch (err) {
-    console.warn('[base44Client] live updates unavailable:', err?.message);
+    console.warn('[live updates] unavailable:', err?.message);
   }
 }
 
@@ -248,17 +207,8 @@ function makeEntity(name) {
     async filter(query, sort, limit) {
       return readWithFallback(name, { query, sort, limit });
     },
-    async get(id) {
-      return request(`/entities/${name}/${encodeURIComponent(id)}`);
-    },
     async create(data) {
       return request(`/entities/${name}`, { method: 'POST', body: JSON.stringify(data) });
-    },
-    async bulkCreate(rows) {
-      return request(`/entities/${name}/bulk`, {
-        method: 'POST',
-        body: JSON.stringify(Array.isArray(rows) ? rows : [rows]),
-      });
     },
     async update(id, data) {
       return request(`/entities/${name}/${encodeURIComponent(id)}`, {
@@ -281,11 +231,7 @@ function makeEntity(name) {
   };
 }
 
-/**
- * Entities are created on first access rather than from a fixed list, so an
- * export that adds a new entity needs no change here — the server creates the
- * collection the first time it is written to.
- */
+/** Records of any name: the server makes a collection the first time it is written to. */
 const entityCache = new Map();
 const entities = new Proxy(
   {},
@@ -341,21 +287,6 @@ function tryAutoLogin() {
 const auth = {
   getToken: readToken,
 
-  setToken(token) {
-    writeToken(token);
-    return token;
-  },
-
-  /** Cheap signed-in check that never throws. */
-  async isAuthenticated() {
-    try {
-      await auth.me();
-      return true;
-    } catch {
-      return false;
-    }
-  },
-
   async me() {
     // With no token of our own, see if the server will just sign us in as the
     // admin. The app treats a rejected me() as "signed out", so keep that
@@ -385,11 +316,11 @@ const auth = {
     return IN_APP && user.role === 'admin' ? { ...user, role: 'user' } : user;
   },
 
-  /** Which sign-in buttons work here: { apple, google }. */
+  /** Which ways to sign in work here: { apple, google, email }. Without email a new account cannot be confirmed by code. */
   async providers() {
-    let google = false;
-    try { google = !!(await request('/auth/providers'))?.google; } catch { /* no button */ }
-    return { apple: !!appBridge(), google };
+    let on = null;
+    try { on = await request('/auth/providers'); } catch { /* no Google button */ }
+    return { apple: !!appBridge(), google: !!on?.google, email: on?.email !== false };
   },
 
   async loginViaEmailPassword(email, password) {
@@ -402,11 +333,6 @@ const auth = {
       setAutoLoginDisabled(false); // signing in ends an earlier opt-out
     }
     return result;
-  },
-
-  /** Alias kept for callers that use the SDK's generic login(). */
-  async login(email, password) {
-    return auth.loginViaEmailPassword(email, password);
   },
 
   /** Sign in with 'apple' or 'google'. In the app the app does it (Apple's sheet, or Google's in a
@@ -491,76 +417,31 @@ const auth = {
   },
 
   redirectToLogin(fromUrl) {
-    // No hosted login page when self-hosting — the app serves its own /login.
     if (typeof window === 'undefined') return;
     const next = fromUrl || window.location.href;
     window.location.href = `/login?from_url=${encodeURIComponent(next)}`;
   },
 };
 
-const functions = {
-  async invoke(name, payload = {}) {
-    return request(`/functions/${encodeURIComponent(name)}`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+/** One of the server's own jobs by its name (server/index.js JOBS). */
+
+export const mwuk = {
+  entities,
+  auth,
+  /** Have the server read the Met Office's warnings now; it answers with the record it keeps. */
+  refreshWarnings: () => request('/functions/getMetOfficeWarnings', { method: 'POST', body: '{}' }),
+  /** Email a new outlook to the people who asked for it (admin): { recipients, sent, message }. */
+  sendOutlookEmails: (outlook) => request('/outlook-emails', { method: 'POST', body: JSON.stringify(outlook) }),
+  sendEmail: (message) => request('/integrations/send-email', { method: 'POST', body: JSON.stringify(message || {}) }),
+
+  /** Keeps the file in the server's uploads and gives its address: { file_url }. */
+  async uploadFile(file) {
+    const body = new FormData();
+    body.append('file', file);
+    const res = await fetch(`${API}/upload`, { method: 'POST', headers: authHeaders(), body });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Upload failed: ${res.status}`);
+    return res.json();
   },
+
+  logPageView: (page) => request('/logs/page-view', { method: 'POST', body: JSON.stringify({ page, at: new Date().toISOString() }) }),
 };
-
-const integrations = {
-  Core: {
-    /**
-     * Base44 ran these server-side with its own provider keys. The local server
-     * does the same with whatever is configured in .env, and returns a clear
-     * error when nothing is — see server/integrations.js.
-     */
-    async InvokeLLM(params) {
-      return request('/integrations/invoke-llm', {
-        method: 'POST',
-        body: JSON.stringify(params || {}),
-      });
-    },
-
-    async SendEmail(params) {
-      return request('/integrations/send-email', {
-        method: 'POST',
-        body: JSON.stringify(params || {}),
-      });
-    },
-
-    /** Stores the file under server/uploads and returns its served URL. */
-    async UploadFile({ file }) {
-      const token = readToken();
-      const body = new FormData();
-      body.append('file', file);
-      const res = await fetch(`${API}/upload`, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body,
-      });
-      if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
-      return res.json(); // { file_url }
-    },
-  },
-};
-
-/** Page-view logging. Base44 collected these centrally; we keep them local. */
-const appLogs = {
-  async logUserInApp(pageName) {
-    return request('/logs/page-view', {
-      method: 'POST',
-      body: JSON.stringify({ page: pageName, at: new Date().toISOString() }),
-    });
-  },
-};
-
-/** Some components read the app id off the client to build API URLs. */
-function getConfig() {
-  return {
-    appId: import.meta.env.VITE_BASE44_APP_ID || 'self-hosted',
-    serverUrl: API,
-  };
-}
-
-export const base44 = { entities, auth, functions, integrations, appLogs, getConfig };
-export default base44;

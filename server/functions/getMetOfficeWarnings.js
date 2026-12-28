@@ -1,15 +1,12 @@
 /**
- * Node port of the Base44 edge function `getMetOfficeWarnings`.
+ * The Met Office's weather warnings, as the site keeps them.
  *
- * The Base44 original scraped the Met Office accessible-warnings page and sent
- * the stripped text to an LLM to turn into JSON. That needed an LLM key and
- * could hallucinate a warning. This port parses the same page deterministically
- * and falls back to the Met Office RSS feed, so it needs no API key at all.
- *
- * Everything downstream is unchanged: warnings come back as
+ * From the Met Office's own warnings service where there is a key for it
+ * (nswws.js), otherwise from its public accessible-warnings page, read word for
+ * word, with its RSS feed behind that. They come out as
  *   { type, severity, regions[], description, validFrom, validTo, impacts }
- * and are merged into the single CachedWarnings record the way they were before
- * (fresh warnings first, then recently-expired ones for up to five days).
+ * and are merged into the single CachedWarnings record: those in force first,
+ * then the ones that ended in the last five days.
  */
 
 import fetchNswwsWarnings, { hasNswwsKey } from './nswws.js';
@@ -112,20 +109,6 @@ function sliceByClass(html, className) {
     if (depth === 0) return html.slice(m.index + m[0].length, hit.index);
   }
   return html.slice(m.index + m[0].length);
-}
-
-/** All inner-HTML chunks for elements carrying `className`. */
-function allByClass(html, className) {
-  const out = [];
-  let rest = html;
-  for (let guard = 0; guard < 200; guard += 1) {
-    const chunk = sliceByClass(rest, className);
-    if (chunk === null) break;
-    out.push(chunk);
-    const at = rest.indexOf(chunk);
-    rest = rest.slice(at + chunk.length);
-  }
-  return out;
 }
 
 /* ── field extraction ───────────────────────────────────────────────────── */

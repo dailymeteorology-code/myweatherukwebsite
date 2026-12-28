@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AC, ADMIN_FONT, tint } from '@/components/admin/adminTheme';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -122,20 +122,20 @@ export default function AnnouncementsAdmin() {
 
   const { data: announcements = [], isLoading } = useQuery({
     queryKey: ['announcements'],
-    queryFn: () => base44.entities.Announcement.list('-created_date'),
+    queryFn: () => mwuk.entities.Announcement.list('-created_date'),
   });
 
   const saveMutation = useMutation({
     mutationFn: async (data) => {
       const { id, ...rest } = data;
-      return id ? base44.entities.Announcement.update(id, rest) : base44.entities.Announcement.create(rest);
+      return id ? mwuk.entities.Announcement.update(id, rest) : mwuk.entities.Announcement.create(rest);
     },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['announcements'] }); setEditing(null); toast.success('Announcement saved'); },
     onError: () => toast.error('Failed to save'),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: id => base44.entities.Announcement.delete(id),
+    mutationFn: id => mwuk.entities.Announcement.delete(id),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['announcements'] }); toast.success('Deleted'); },
   });
 

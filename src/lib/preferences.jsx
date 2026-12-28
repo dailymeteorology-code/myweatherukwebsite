@@ -9,9 +9,9 @@
    the theme reads its choice from here (ThemeContext), and the language drives the site's
    translator (lib/i18n). */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { authHeaders, readToken } from '@/lib/session';
 
 const KEY = 'mwuk_prefs';
-const TOKEN_KEY = 'base44_access_token';
 
 /* the choices (server/auth.js checks against the same lists) */
 export const LANGUAGES = [
@@ -76,7 +76,6 @@ function readLocal() {
   }
 }
 const writeLocal = (p) => { try { window.localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* storage blocked */ } };
-const token = () => { try { return window.localStorage.getItem(TOKEN_KEY); } catch { return null; } };
 
 const PreferencesContext = createContext(null);
 
@@ -91,9 +90,8 @@ export function PreferencesProvider({ children }) {
 
   /* signed in: the account's preferences win; an account without any takes this browser's */
   useEffect(() => {
-    const t = token();
-    if (!t) return;
-    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${t}` } })
+    if (!readToken()) return;
+    fetch('/api/auth/me', { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((me) => {
         if (!me) return;
@@ -124,7 +122,7 @@ export function PreferencesProvider({ children }) {
     timer.current = setTimeout(() => {
       fetch('/api/auth/me/preferences', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ preferences: p }),
       }).then((r) => setSync(r.ok ? 'account' : 'error')).catch(() => setSync('error'));
     }, 350);

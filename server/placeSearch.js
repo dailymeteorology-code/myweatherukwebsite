@@ -89,6 +89,17 @@ async function postcodes(raw) {
   return [];
 }
 
+/** What a point is called, for one picked on a map or given by the device: { name, countryCode }, nulls where nobody can say
+    (OpenStreetMap's Nominatim). */
+export async function reverseName(lat, lon) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=10&addressdetails=1`, { headers: UA, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(String(r.status));
+    const j = await r.json(), a = j.address || {};
+    return { name: a.city || a.town || a.village || a.suburb || a.county || j.name || null, countryCode: (a.country_code || '').toUpperCase() || null };
+  } catch { return { name: null, countryCode: null }; }
+}
+
 const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos((a.lat * Math.PI) / 180));
 /** How far (km) a point is from the nearest of the UK's and Ireland's places in the local list. */
 export const homeKm = (lat, lon) => LOCAL.reduce((d, p) => Math.min(d, km({ lat, lon }, p)), Infinity);

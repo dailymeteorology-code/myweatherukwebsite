@@ -1,17 +1,16 @@
 /**
- * Local API server — the self-hosted stand-in for Base44's backend.
+ * The site's server: what the pages and the iPhone app ask for.
  *
- * Serves everything the site asks of its backend:
- *   /api/entities/*      CRUD over the JSON store
- *   /api/events          Server-Sent Events, so entity.subscribe() still works
- *   /api/auth/*          local accounts (see auth.js)
- *   /api/functions/*     the Base44 edge functions, run unmodified (denoAdapter)
- *   /api/integrations/*  InvokeLLM / SendEmail
- *   /api/upload          file uploads (integrations.Core.UploadFile)
- *   /api/logs/page-view  the page-view breadcrumb NavigationTracker sends
+ *   /api/entities/*      the site's records (db.js; who may do what: entityAccess.js)
+ *   /api/events          their changes as they happen (Server-Sent Events)
+ *   /api/auth/*          accounts and signing in (auth.js)
+ *   /api/warnings/*      the Met Office's weather warnings (functions/getMetOfficeWarnings.js)
+ *   /api/upload          the admin's files
+ *   and what each part of the site mounts itself, further down: the models, the
+ *   place forecasts, lightning, notifications, the status page …
  *
- * In production it also serves the built frontend from ./dist, so the whole
- * site is one `npm start` on one port.
+ * In production it also serves the built pages from ./dist, so the whole site is
+ * one process on one port.
  */
 import express from 'express';
 import cors from 'cors';
@@ -21,21 +20,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import db, { isValidEntityName } from './db.js';
-import { setFunctionInvoker } from './base44Server.js';
 import { authRouter, ensureAdminAccount, userFromRequest, requireAdmin, isDirectLocalRequest } from './auth.js';
 import { accountGate } from './accountGate.js';
 import {
   canRead, canWrite, isOwner, visibleRows, redactRows, prepareCreate, prepareUpdate, broadcastable, readLevel, limited, clientIp,
-  functionAllowed,
 } from './entityAccess.js';
 import { mountPublicFlows } from './publicFlows.js';
-import { invokeLLM, sendEmail } from './integrations.js';
-import { loadEdgeFunctions, runEdgeFunction } from './denoAdapter.js';
+import { sendEmail } from './email.js';
+import { sendOutlookEmails } from './outlookEmails.js';
 import { createBackup, listBackups, formatBytes } from './backup.js';
 import getMetOfficeWarnings, { slotStart, nextSlot, warningsFeedChanged } from './functions/getMetOfficeWarnings.js';
-import getMetOfficeLocationWeather from './functions/getMetOfficeLocationWeather.js';
 import worldWarnings, { worldWarningDetail } from './worldWarnings.js';
-import radarPhase from './radarPhase.js';
 import { mountTcmV5 } from './tcmV5.js';
 import { mountTcmNova, nightlyHealth, novaHealth, wholeDayOf } from './tcmNova.js';
 import { mountTcmOutlook } from './tcmOutlook.js';
@@ -230,7 +225,7 @@ mountPublicFlows(app);
 
 app.use('/api/auth', authRouter());
 
-/* ── integrations ───────────────────────────────────────────────────────── */
+/* ── email ───────────────────────────────────────────────────────── */
 
 /** Wrap a promise-returning handler so a rejection becomes a clean JSON error. */
 function jsonRoute(handler) {
@@ -243,12 +238,6 @@ function jsonRoute(handler) {
   };
 }
 
-/* The AI is the admin's (it spends the site's key; no public page uses it). */
-app.post(
-  '/api/integrations/invoke-llm',
-  requireAdmin,
-  jsonRoute((req) => invokeLLM(req.body || {}))
-);
 /* Email: anything for an admin. For anyone else only the closed site's own emails (the codes it
    sends to the address being checked), one recipient at a time, from the site's own address, and
    rate-limited by sender and recipient, so it cannot be used to send mail to the world. The
@@ -284,44 +273,28 @@ app.post('/api/logs/page-view', (req, res) => {
   res.status(204).end();
 });
 
-/* ── functions ──────────────────────────────────────────────────────────── */
+/* ── the weather warnings ─────────────────────────────────────────────── */
 
-/**
- * The Base44 edge functions run unmodified through denoAdapter. Two of them
- * are overridden here:
- *
- *  getMetOfficeWarnings — the original asks an LLM to turn the Met Office page
- *    into JSON, which needs a key and can invent a warning. The local port
- *    parses the same page deterministically. Set USE_ORIGINAL_WARNINGS=true to
- *    run the export's version instead.
- */
-const edge = { handlers: {}, failures: [] };
-
-const OVERRIDES = {
-  async getMetOfficeWarnings() {
+/* The warnings in force as they are kept (CachedWarnings), read again first when the ten-minute slot has passed. The address is the
+   one that the pages and the iPhone app have always asked. */
+app.post('/api/functions/getMetOfficeWarnings', async (req, res) => {
+  const admin = userFromRequest(req)?.role === 'admin';
+  if (!admin && !isDirectLocalRequest(req) && limited('fn-ip', clientIp(req), 120, 5 * 60e3)) {
+    return res.status(429).json({ error: 'Too many requests. Please wait a few minutes and try again.' });
+  }
+  try {
     const result = await getMetOfficeWarnings(db);
     const record = db.list('CachedWarnings')[0];
     if (record) broadcast('CachedWarnings', 'update', record);
-    return result;
-  },
+    return res.json(result);
+  } catch (err) {
+    console.error('[warnings]', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
 
-  /*  getMetOfficeLocationWeather — the original needs a paid Met Office
-   *  DataHub key. This one gets the same Met Office model data from Open-Meteo
-   *  without a key. */
-  getMetOfficeLocationWeather: (payload) => getMetOfficeLocationWeather(payload),
-};
-
-/** Env switches that hand a name back to the Base44 original. */
-const USE_ORIGINAL = {
-  getMetOfficeWarnings: 'USE_ORIGINAL_WARNINGS',
-  getMetOfficeLocationWeather: 'USE_ORIGINAL_LOCATION_WEATHER',
-};
-
-function overridden(name) {
-  const flag = USE_ORIGINAL[name];
-  if (flag && process.env[flag] === 'true') return null;
-  return OVERRIDES[name] || null;
-}
+/* The emails about an outlook that the admin has just published: { recipients, sent, message }. */
+app.post('/api/outlook-emails', requireAdmin, jsonRoute((req) => sendOutlookEmails(req.body || {})));
 
 /* The permanent warnings archive, for the day-by-day history panel.
  *
@@ -508,74 +481,6 @@ app.get('/api/world-warnings/cap', async (req, res) => {
   }
 });
 
-app.post('/api/functions/:name', async (req, res) => {
-  const { name } = req.params;
-
-  /* visitors: only the functions the pages call (entityAccess.js PUBLIC_FUNCTIONS), and not too often */
-  const admin = userFromRequest(req)?.role === 'admin';
-  const local = isDirectLocalRequest(req);
-  if (!functionAllowed(name, { admin, local })) return res.status(403).json({ error: 'Not allowed' });
-  if (!admin && !local && limited('fn-ip', clientIp(req), 120, 5 * 60e3)) {
-    return res.status(429).json({ error: 'Too many requests. Please wait a few minutes and try again.' });
-  }
-
-  const override = overridden(name);
-  if (override) {
-    try {
-      return res.json(await override(req.body || {}, req));
-    } catch (err) {
-      console.error(`[functions/${name}]`, err);
-      return res.status(500).json({ error: err.message });
-    }
-  }
-
-  const handler = edge.handlers[name];
-  if (!handler) {
-    return res.status(404).json({
-      error: `Function "${name}" is not available in the self-hosted build.`,
-    });
-  }
-
-  try {
-    await runEdgeFunction(handler, req, res);
-  } catch (err) {
-    console.error(`[functions/${name}]`, err);
-    if (!res.headersSent) res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * Function-to-function calls from inside an edge function. Returns the parsed
- * JSON body, matching the SDK.
- */
-setFunctionInvoker(async (name, payload = {}) => {
-  const override = overridden(name);
-  if (override) return override(payload, null);
-
-  const handler = edge.handlers[name];
-  if (!handler) throw new Error(`Function "${name}" is not available`);
-
-  const request = new Request(`http://localhost:${PORT}/api/functions/${name}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const response = await handler(request);
-  return response.json().catch(() => null);
-});
-
-/* ── radar precipitation phase ──────────────────────────────────────────────
-   A coarse thermal field the radar uses to decide whether an echo is rain,
-   sleet, snow or freezing rain. Cached server-side, so every visitor's map
-   shares one set of requests upstream. */
-
-app.get('/api/radar/phase', async (req, res) => {
-  const field = await radarPhase();
-  if (!field) return res.status(503).json({ error: 'phase field unavailable' });
-  res.set('Cache-Control', 'public, max-age=300');
-  res.json(field);
-});
-
 /* ── TCM V5 ─────────────────────────────────────────────────────────────────
    Forecast bundles exported by the V5 platform and copied in under
    server/data/tcm-v5. Read from disk; nothing here talks to the Python
@@ -653,21 +558,11 @@ if (IS_PROD) {
 
 /* ── start ──────────────────────────────────────────────────────────────── */
 
-const loaded = await loadEdgeFunctions();
-edge.handlers = loaded.handlers;
-edge.failures = loaded.failures;
-
 ensureAdminAccount();
 
 app.listen(PORT, () => {
   console.log(`[server] API on http://localhost:${PORT}/api`);
   if (IS_PROD) console.log(`[server] site on http://localhost:${PORT}`);
-  console.log(
-    `[server] ${Object.keys(edge.handlers).length} Base44 functions loaded` +
-      (edge.failures.length ? `, ${edge.failures.length} failed` : '')
-  );
-  for (const failure of edge.failures) console.warn(`  ! ${failure}`);
-
   // Warm the warnings cache on boot, then keep it fresh. Failures are logged
   // and retried on the next tick rather than taking the server down.
   const refresh = () =>

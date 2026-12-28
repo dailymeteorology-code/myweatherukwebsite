@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useTheme } from '@/components/ThemeContext';
 import { GROUPS, ACCOUNT_ITEMS } from '@/components/nav/SiteNav';
 import { APP_TABS } from '@/components/app/AppTabBar';
@@ -23,7 +23,7 @@ const GROUP_TITLES = { forecast: 'Weather', graphics: 'Graphics', verification: 
 export default function More() {
   const { isDark } = useTheme();
   const [role, setRole] = useState(null);
-  useEffect(() => { base44.auth.me().then((u) => setRole(u?.role || null)).catch(() => setRole(null)); }, []);
+  useEffect(() => { mwuk.auth.me().then((u) => setRole(u?.role || null)).catch(() => setRole(null)); }, []);
   const isAdmin = role === 'admin';
   const show = (item) => !ON_TABS.has(item.path) && (!item.adminOnly || isAdmin) && (!item.betaOnly || isAdmin);
   const sections = [...GROUPS, { id: 'account', label: 'Account', items: ACCOUNT_ITEMS }]

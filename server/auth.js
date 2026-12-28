@@ -1,11 +1,8 @@
 /**
- * Local accounts, replacing Base44's hosted auth.
- *
- * The Login / Register / ForgotPassword / ResetPassword pages are unchanged
- * copies of the Base44 export, so this implements exactly the flow they drive:
- * register -> emailed 6-digit code -> verify -> session token. With no mail
- * service configured the code is printed to the server console instead, which
- * is the right trade for a site serving one operator on one machine.
+ * The site's accounts: register -> emailed 6-digit code -> verify -> session token,
+ * a new password by an emailed link, and signing in with Apple or Google
+ * (socialAuth.js). With no mail server set up the code is printed to the server's
+ * log instead.
  *
  * Passwords are scrypt-hashed with a per-user salt. Session tokens are opaque
  * random strings kept in the JSON store; nothing is signed, because nothing
@@ -14,9 +11,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import express from 'express';
-import db from './db.js';
-import { publicUser } from './base44Server.js';
-import { sendEmail } from './integrations.js';
+import db, { publicUser } from './db.js';
+import { codesArrive, sendEmail } from './email.js';
 import { codeEmail, resetEmail } from './authEmails.js';
 import { clientIp, exhausted, forget, limited, note } from './entityAccess.js';
 import { socialRoutes } from './socialAuth.js';
@@ -42,7 +38,7 @@ const TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
  * can't work self-hosted, and being asked for a password to reach your own
  * admin panel on localhost is friction with nothing behind it. It hands out a
  * real session token rather than faking authentication, so everything
- * downstream — entity writes, the admin-only edge functions — sees an ordinary
+ * downstream — records, the admin's own routes — sees an ordinary
  * signed-in user.
  *
  * Only the owner is auto-logged-in (see isDirectLocalRequest / device keys
@@ -181,6 +177,10 @@ async function deliverCode(email, mail, line) {
   if (!sent?.delivered) console.log(`\n  [auth] ${mail.subject} for ${email} (not emailed)\n         ${line}\n`);
 }
 
+/* With no way to send a code or a link, say so at once instead of leaving somebody to wait for it (28 Dec 2026). */
+const NO_SIGN_UP = 'New accounts with an email address are on hold: the site cannot send its codes at the moment. Continue with Google instead, or with Apple on an iPhone.';
+const NO_EMAIL = 'The site cannot send emails at the moment. If your address is also a Google account, continue with Google: it opens the same account.';
+
 /* what a user's preferences may hold (src/lib/preferences.jsx keeps the same lists) */
 const PREF_CHOICES = { language: ['en', 'es', 'pl', 'zh', 'fr', 'de'], theme: ['system', 'light', 'dark'], radar: ['type', 'rate'] };
 const UNIT_CHOICES = {
@@ -244,7 +244,7 @@ export function authRouter() {
 
   /**
    * Mint a session for the admin without credentials. The client calls this
-   * only when it has no token of its own; see base44Client.js.
+   * only when it has no token of its own; see src/api/mwuk.js.
    */
   router.post('/auto-login', (req, res) => {
     if (!AUTO_LOGIN) {
@@ -289,6 +289,7 @@ export function authRouter() {
     if (existing?.verified) {
       return res.status(409).json({ error: 'An account with that email already exists' });
     }
+    if (!codesArrive()) return res.status(422).json({ error: NO_SIGN_UP });
 
     const { hash, salt } = hashPassword(password);
     const otp = sixDigits();
@@ -345,6 +346,7 @@ export function authRouter() {
   });
 
   router.post('/resend-otp', async (req, res) => {
+    if (!codesArrive()) return res.status(422).json({ error: NO_EMAIL });
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (limited('otp-send-ip', clientIp(req), 5, HOUR) || limited('otp-send-to', email, 3, HOUR)) {
       return res.status(429).json({ error: TOO_MANY });
@@ -392,6 +394,7 @@ export function authRouter() {
   });
 
   router.post('/reset-request', async (req, res) => {
+    if (!codesArrive()) return res.status(422).json({ error: NO_EMAIL });
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (limited('reset-ip', clientIp(req), 5, HOUR) || limited('reset-to', email, 3, HOUR)) {
       return res.status(429).json({ error: TOO_MANY });

@@ -24,8 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { BETWEEN_RE, MODELDATA_DIR, POINT_DIR, builtCubes, radarAhead } from './modelData.js';
-import { geocode, reverseName } from './functions/getMetOfficeLocationWeather.js';
-import { homeKm, searchPlaces } from './placeSearch.js';
+import { homeKm, reverseName, searchPlaces } from './placeSearch.js';
 import { countryOf, nearestPlace, readPlaces, sightAt } from './worldPlaces.js';
 import { novaThunderAt, novaWideAt } from './novaPoint.js';
 import { accountOf } from './accountGate.js';
@@ -1390,15 +1389,9 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
       if (!(Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) {
         if (!q) return res.status(400).json({ error: 'Search for a town, city or postcode.' });
         /* typed and entered without picking a suggestion: the best suggestion, the same engine */
-        const best = (await searchPlaces(q, 1, world))[0];
-        if (best) {
-          lat = best.lat; lon = best.lon; country = best.cc; name = best.name;
-        } else {
-          const hit = await geocode(q);
-          if (!hit) return res.status(404).json({ error: `Could not find "${q}". Try a nearby town or postcode.` });
-          lat = hit.latitude; lon = hit.longitude; country = hit.country_code;
-          name = hit.name + (hit.admin1 && hit.admin1 !== hit.name ? `, ${hit.admin1}` : '');
-        }
+        const best = (await searchPlaces(q, 1, world))[0] || (world ? null : (await searchPlaces(q, 1, true))[0]);
+        if (!best) return res.status(404).json({ error: `Could not find "${q}". Try a nearby town or postcode.` });
+        lat = best.lat; lon = best.lon; country = best.cc; name = best.name;
       } else if (!name && !(world && (far = await placeAbroad(lat, lon)))) {
         const r = await reverseName(lat, lon);
         name = r.name || `${lat.toFixed(3)}, ${lon.toFixed(3)}`;

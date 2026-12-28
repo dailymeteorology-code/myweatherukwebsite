@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AC, ADMIN_FONT, tint } from '@/components/admin/adminTheme';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -246,7 +246,7 @@ export default function ManualWarningsAdmin() {
 
   const { data: warnings = [], isLoading } = useQuery({
     queryKey: ['manualWarnings'],
-    queryFn: () => base44.entities.ManualWarning.list('-valid_from'),
+    queryFn: () => mwuk.entities.ManualWarning.list('-valid_from'),
   });
 
   // Auto-scraped Met Office warnings (from CachedWarnings) — read-only source
@@ -254,7 +254,7 @@ export default function ManualWarningsAdmin() {
   const { data: metWarnings = [], isLoading: metLoading } = useQuery({
     queryKey: ['cachedMetWarnings'],
     queryFn: async () => {
-      const recs = await base44.entities.CachedWarnings.list();
+      const recs = await mwuk.entities.CachedWarnings.list();
       const all = Array.isArray(recs?.[0]?.all_warnings) ? recs[0].all_warnings : [];
       const now = new Date();
       // Only offer current / upcoming ones for import (skip expired)
@@ -270,15 +270,15 @@ export default function ManualWarningsAdmin() {
       // not a ManualWarning field, so drop it before persisting (areas covers it).
       const { regions: _regions, ...clean } = data;
       const payload = { ...clean, valid_from: clean.valid_from || null, valid_to: clean.valid_to || null };
-      if (clean.id) { const { id, ...rest } = payload; return base44.entities.ManualWarning.update(id, rest); }
-      return base44.entities.ManualWarning.create(payload);
+      if (clean.id) { const { id, ...rest } = payload; return mwuk.entities.ManualWarning.update(id, rest); }
+      return mwuk.entities.ManualWarning.create(payload);
     },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['manualWarnings'] }); closeForm(); toast.success('Warning saved'); },
     onError: () => toast.error('Failed to save warning'),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: id => base44.entities.ManualWarning.delete(id),
+    mutationFn: id => mwuk.entities.ManualWarning.delete(id),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['manualWarnings'] }); toast.success('Warning deleted'); },
     onError: () => toast.error('Failed to delete'),
   });

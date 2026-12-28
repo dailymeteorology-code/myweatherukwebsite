@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,7 +105,7 @@ export default function UpdatesTab() {
 
   const { data: updates = [], isLoading } = useQuery({
     queryKey: ['appUpdates'],
-    queryFn: () => base44.entities.AppUpdate.list('-created_date'),
+    queryFn: () => mwuk.entities.AppUpdate.list('-created_date'),
   });
 
   useEffect(() => {
@@ -118,17 +118,17 @@ export default function UpdatesTab() {
   }, [updates]);
 
   const createMutation = useMutation({
-    mutationFn: (data) => base44.entities.AppUpdate.create(data),
+    mutationFn: (data) => mwuk.entities.AppUpdate.create(data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['appUpdates'] }); resetForm(); },
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }) => base44.entities.AppUpdate.update(id, data),
+    mutationFn: ({ id, data }) => mwuk.entities.AppUpdate.update(id, data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['appUpdates'] }); resetForm(); },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id) => base44.entities.AppUpdate.delete(id),
+    mutationFn: (id) => mwuk.entities.AppUpdate.delete(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['appUpdates'] }),
   });
 
@@ -156,7 +156,7 @@ export default function UpdatesTab() {
     try {
       await Promise.all(
         newOrder.map((item, idx) =>
-          base44.entities.AppUpdate.update(item.id, { sort_order: idx })
+          mwuk.entities.AppUpdate.update(item.id, { sort_order: idx })
         )
       );
       queryClient.invalidateQueries({ queryKey: ['appUpdates'] });

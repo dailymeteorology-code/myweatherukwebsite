@@ -30,8 +30,8 @@ function LayoutContent({ children, currentPageName }) {
   useEffect(() => {
     (async () => {
       try {
-        const { base44 } = await import('@/api/base44Client');
-        const user = await base44.auth.me();
+        const { mwuk } = await import('@/api/mwuk');
+        const user = await mwuk.auth.me();
         setUserRole(user?.role);
         setIsAuthenticated(true);
       } catch {
@@ -45,14 +45,8 @@ function LayoutContent({ children, currentPageName }) {
       style={{ paddingLeft: 'env(safe-area-inset-left, 0px)', paddingRight: 'env(safe-area-inset-right, 0px)' }}>
       {!appScreen && <MobileHeader />}
       {showSiteNav && <SiteNav userRole={userRole} isAuthenticated={isAuthenticated} />}
-      {/* No pull to refresh (17 Nov 2026, at the user's request): GlobalPullToRefresh wrapped the pages here. */}
-        {/* Room for BottomTabBar, which is `md:hidden fixed` — so on desktop
-            there is no bar to clear and this padding was 56px of dead space
-            below the footer on every page. It was an INLINE style, which beats
-            the `md:pb-0` class next to it however the breakpoint resolves, so
-            the class never did anything. As a class it can lose to the
-            breakpoint the way it was always meant to. */}
-        {/* room for the floating tab bar on phones (its height lives in app-tabbar.css) */}
+        {/* room for the floating tab bar on phones (its height lives in app-tabbar.css); no pull to refresh
+            (17 Nov 2026, at the user's request) */}
         <div className="pb-[var(--app-tabbar-space)] md:pb-0">
           {children}
         </div>

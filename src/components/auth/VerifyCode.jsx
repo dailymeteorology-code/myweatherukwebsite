@@ -3,7 +3,7 @@
    for once a minute. */
 import React, { useEffect, useRef, useState } from 'react';
 import { MailCheck } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import AuthShell, { Notice, Submit, plainError, nextPage } from '@/components/auth/AuthShell';
 
@@ -28,7 +28,7 @@ export default function VerifyCode({ email, onBack, justSent = true }) {
     tried.current = value;
     setError(''); setInfo(''); setBusy(true);
     try {
-      await base44.auth.verifyOtp({ email, otpCode: value });
+      await mwuk.auth.verifyOtp({ email, otpCode: value });
       window.location.href = nextPage();
     } catch (err) {
       setError(plainError(err, 'That code is not right. Check it and try again.'));
@@ -42,7 +42,7 @@ export default function VerifyCode({ email, onBack, justSent = true }) {
   const resend = async () => {
     setError(''); setInfo('');
     try {
-      await base44.auth.resendOtp(email);
+      await mwuk.auth.resendOtp(email);
       setInfo('A new code is on its way. It can take a minute or two to arrive.');
       setCode(''); tried.current = '';
       setWait(WAIT);

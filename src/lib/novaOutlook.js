@@ -22,12 +22,10 @@ import { airLead, fieldUrl, halves } from '@/lib/novaRuns';
 import { RISKS, RISK_DTYPE, fromByte, riskMap } from '@/lib/stormRisk';
 import { areaOf, fromBNG } from '@/lib/stormArea';
 import { EUROPE_PART, partOf } from '@/lib/novaAreas';
+import { authHeaders } from '@/lib/session';
 
 export { fromBNG };
 
-const authHeaders = () => {
-  try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; }
-};
 async function novaGet(url) {
   const r = await fetch(url, { headers: authHeaders() });
   if (r.status === 401 || r.status === 403) throw new Error('TCM NOVA needs a free account: sign in to see it.');

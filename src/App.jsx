@@ -12,7 +12,6 @@ import RequireAccount from '@/components/auth/AccountGate';
 import { ACCOUNT_PAGES } from '@/lib/accountAccess';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import SiteDisabled from '@/pages/SiteDisabled';
-import RestrictedSiteOverlay from '@/components/RestrictedSiteOverlay';
 const AdminSettings = lazyPage(() => import('@/pages/AdminSettings'));
 import AdminOnlyRoute from '@/components/AdminOnlyRoute';
 const Lightning = lazyPage(() => import('@/pages/Lightning'));
@@ -44,8 +43,8 @@ import ScreenBoundary from '@/components/app/ScreenBoundary';
 const TCMScreen = lazyPage(() => import('@/components/tcm/TCMScreen'));
 const HomeClassic = lazyPage(() => import('@/pages/HomeClassic'));
 import { prefetchRadar } from '@/components/radar/radarFeed';
-import { motion, AnimatePresence } from 'framer-motion';
-import { base44 } from '@/api/base44Client';
+import { motion } from 'framer-motion';
+import { mwuk } from '@/api/mwuk';
 
 const PHONE_Q = '(max-width: 767.98px)';
 const { Pages, Layout, mainPage } = pagesConfig;
@@ -107,7 +106,7 @@ function LandingSection({ phone }) {
   const [Page, setPage] = useState(() => MainPage);
   const [named, setNamed] = useState(null);
   useEffect(() => {
-    base44.entities.SiteSettings.list().then((list) => {
+    mwuk.entities.SiteSettings.list().then((list) => {
       const lp = list[0]?.landing_page;
       setNamed(lp || null);
       setPage(() => (lp && Pages[lp]) || MainPage);
@@ -462,7 +461,7 @@ const AuthenticatedApp = () => {
   const [launch, setLaunch] = useState(undefined);
   useEffect(() => {
     let alive = true;
-    const token = base44.auth.getToken?.();
+    const token = mwuk.auth.getToken?.();
     fetch('/api/launch', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null)).then((j) => { if (alive) setLaunch(j); }).catch(() => { if (alive) setLaunch(null); });
     return () => { alive = false; };
@@ -470,10 +469,10 @@ const AuthenticatedApp = () => {
 
   useEffect(() => {
     const checkAndLoad = async () => {
-      const list = await base44.entities.SiteSettings.list().catch(() => []);
+      const list = await mwuk.entities.SiteSettings.list().catch(() => []);
       const s = list[0] || null;
       if (s && s.site_disabled && s.countdown_enabled && s.countdown_target && new Date(s.countdown_target) <= new Date()) {
-        await base44.entities.SiteSettings.update(s.id, { site_disabled: false }).catch(() => {});
+        await mwuk.entities.SiteSettings.update(s.id, { site_disabled: false }).catch(() => {});
         setSiteSettings({ ...s, site_disabled: false });
       } else {
         setSiteSettings(s);
@@ -483,7 +482,7 @@ const AuthenticatedApp = () => {
     const interval = setInterval(async () => {
       setSiteSettings(prev => {
         if (prev && prev.site_disabled && prev.countdown_enabled && prev.countdown_target && new Date(prev.countdown_target) <= new Date()) {
-          base44.entities.SiteSettings.update(prev.id, { site_disabled: false }).catch(() => {});
+          mwuk.entities.SiteSettings.update(prev.id, { site_disabled: false }).catch(() => {});
           return { ...prev, site_disabled: false };
         }
         return prev;
@@ -517,17 +516,10 @@ const AuthenticatedApp = () => {
     // The site is public — visitors can browse without logging in. Pages that
     // must stay private (e.g. AdminSettings) are still gated by AdminOnlyRoute /
     // ProtectedRoute below, which redirect to /login only for THOSE routes.
-    // (For the site to be fully public, the base44 app's visibility/auth setting
-    // must also be set to public in the dashboard — that is enforced server-side
-    // and cannot be changed from the frontend.)
   }
-
-  const isRestrictedUser = accessGranted && siteSettings?.site_disabled && (!isAuthenticated || user?.role !== 'admin');
-
 
   return (
     <div>
-      {isRestrictedUser && <RestrictedSiteOverlay settings={siteSettings} />}
       <NotifyHere />
 
       {/* The site's version (5.##.###, version.json) is at the foot of More, and nowhere else (17 Nov 2026, at

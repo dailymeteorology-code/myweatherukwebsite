@@ -1,9 +1,9 @@
 {
   "name": "myweatheruk-selfhost",
   "private": true,
-  "version": "1.48.11",
+  "version": "1.48.12",
   "type": "module",
-  "description": "The full MyWeatherUK site, self-hosted. No Base44 runtime dependency.",
+  "description": "MyWeatherUK: the website, its server and its weather models.",
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "node --env-file-if-exists=.env server/index.js",
@@ -12,7 +12,6 @@
     "start": "cross-env UV_THREADPOOL_SIZE=24 NODE_ENV=production node --env-file-if-exists=.env server/index.js",
     "preview": "vite preview",
     "warnings:refresh": "node --env-file-if-exists=.env server/refresh-warnings.js",
-    "sync": "node --env-file-if-exists=.env server/sync-from-live.js",
     "backup": "node server/backup.js",
     "backup:list": "node server/backup.js list",
     "backup:restore": "node server/backup.js restore",

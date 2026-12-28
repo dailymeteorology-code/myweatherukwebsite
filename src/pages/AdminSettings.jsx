@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useTheme } from '@/components/ThemeContext';
 import { AC, ADMIN_FONT, ADMIN_CSS, tint } from '@/components/admin/adminTheme';
 import SubscriptionAnimation from '@/components/SubscriptionAnimation';
@@ -785,8 +785,8 @@ function SiteControlTab() {
   const handleSummerToggle = async (val) => {
     setSummerThemeEnabled(val);
     try {
-      if (settingsId) await base44.entities.SiteSettings.update(settingsId, { summer_theme: val });
-      else { const made = await base44.entities.SiteSettings.create({ site_name: 'MyWeatherUK', summer_theme: val }); setSettingsId(made?.id || null); }
+      if (settingsId) await mwuk.entities.SiteSettings.update(settingsId, { summer_theme: val });
+      else { const made = await mwuk.entities.SiteSettings.create({ site_name: 'MyWeatherUK', summer_theme: val }); setSettingsId(made?.id || null); }
       try {
         localStorage.setItem(SUMMER_KEY, String(val));
         window.dispatchEvent(new StorageEvent('storage', { key: SUMMER_KEY, newValue: String(val), storageArea: localStorage }));
@@ -801,7 +801,7 @@ function SiteControlTab() {
 
   const { data: existingSettings } = useQuery({
     queryKey: ['settings'],
-    queryFn: async () => { const list = await base44.entities.SiteSettings.list(); return list[0] || null; },
+    queryFn: async () => { const list = await mwuk.entities.SiteSettings.list(); return list[0] || null; },
   });
 
   useEffect(() => {
@@ -855,8 +855,8 @@ function SiteControlTab() {
     e.preventDefault(); setSaving(true);
     try {
       const payload = payloadNow;
-      if (settingsId) await base44.entities.SiteSettings.update(settingsId, payload);
-      else await base44.entities.SiteSettings.create({ site_name: 'MyWeatherUK', ...payload });
+      if (settingsId) await mwuk.entities.SiteSettings.update(settingsId, payload);
+      else await mwuk.entities.SiteSettings.create({ site_name: 'MyWeatherUK', ...payload });
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       toast.success('Site settings saved');
     } catch { toast.error('Failed to save'); }
@@ -1123,7 +1123,7 @@ function NewsArticleForm({ initial = BLANK_ARTICLE, onSave, onCancel, saving }) 
     if (!file) return;
     setImgBusy(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await mwuk.uploadFile(file);
       const marker = `[[img:${file_url}${imgCaption.trim() ? `|${imgCaption.trim()}` : ''}]]`;
       setForm(p => ({ ...p, body: p.body ? `${p.body.trimEnd()}\n\n${marker}\n\n` : `${marker}\n\n` }));
       setImgCaption('');
@@ -1230,14 +1230,14 @@ function NewsTab() {
   // ── SiteSettings (for landing page toggle) ──
   const { data: siteSettings } = useQuery({
     queryKey: ['settings'],
-    queryFn: async () => { const list = await base44.entities.SiteSettings.list(); return list[0] || null; },
+    queryFn: async () => { const list = await mwuk.entities.SiteSettings.list(); return list[0] || null; },
   });
 
   // ── NewsArticle CRUD — safe fallback if entity doesn't exist yet ──
   const { data: articles = [], isLoading } = useQuery({
     queryKey: ['admin-news-articles'],
     queryFn: async () => {
-      try { return await base44.entities.NewsArticle.list('-published_at'); }
+      try { return await mwuk.entities.NewsArticle.list('-published_at'); }
       catch { return []; }
     },
   });
@@ -1255,8 +1255,8 @@ function NewsTab() {
     setLocalLanding(page); // instant UI feedback
     setLandingSaving(true);
     try {
-      if (siteSettings?.id) await base44.entities.SiteSettings.update(siteSettings.id, { landing_page: page });
-      else await base44.entities.SiteSettings.create({ site_name: 'MyWeatherUK', landing_page: page });
+      if (siteSettings?.id) await mwuk.entities.SiteSettings.update(siteSettings.id, { landing_page: page });
+      else await mwuk.entities.SiteSettings.create({ site_name: 'MyWeatherUK', landing_page: page });
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       toast.success(`Landing page set to "${page}"`);
     } catch {
@@ -1283,10 +1283,10 @@ function NewsTab() {
         published_at: editing ? (editing.published_at || new Date().toISOString()) : new Date().toISOString(),
       };
       if (editing) {
-        await base44.entities.NewsArticle.update(editing.id, payload);
+        await mwuk.entities.NewsArticle.update(editing.id, payload);
         toast.success('Article updated');
       } else {
-        await base44.entities.NewsArticle.create(payload);
+        await mwuk.entities.NewsArticle.create(payload);
         toast.success('Article published');
       }
       queryClient.invalidateQueries({ queryKey: ['admin-news-articles'] });
@@ -1303,7 +1303,7 @@ function NewsTab() {
   const handleDelete = async (id) => {
     if (!confirm('Delete this article permanently?')) return;
     try {
-      await base44.entities.NewsArticle.delete(id);
+      await mwuk.entities.NewsArticle.delete(id);
       queryClient.invalidateQueries({ queryKey: ['admin-news-articles'] });
       toast.success('Article deleted');
     } catch { toast.error('Failed to delete'); }
@@ -1311,7 +1311,7 @@ function NewsTab() {
 
   const handleTogglePublish = async (article) => {
     try {
-      await base44.entities.NewsArticle.update(article.id, { published: !article.published });
+      await mwuk.entities.NewsArticle.update(article.id, { published: !article.published });
       queryClient.invalidateQueries({ queryKey: ['admin-news-articles'] });
       toast.success(article.published ? 'Article unpublished' : 'Article published');
     } catch { toast.error('Failed to update'); }
@@ -1880,7 +1880,7 @@ function PastFutureTools({ logoUrl }) {
 // ─── Main export ────────────────────────────────────────────────────────────────
 const SETTINGS_FIELDS = ['site_name', 'description', 'logo_url', 'banner_url', 'version', 'twitter_url', 'facebook_url', 'instagram_url', 'youtube_url', 'discord_url', 'buymeacoffee_url'];
 const formFrom = (s) => Object.fromEntries(SETTINGS_FIELDS.map((k) => [k, s?.[k] || '']));
-const listOf = (entity, order) => async () => { try { return (await base44.entities[entity].list(order)) || []; } catch { return []; } };
+const listOf = (entity, order) => async () => { try { return (await mwuk.entities[entity].list(order)) || []; } catch { return []; } };
 
 export default function AdminSettings() {
   const queryClient = useQueryClient();
@@ -1929,7 +1929,7 @@ export default function AdminSettings() {
   // Admin data refreshes on the Refresh button, not on a timer.
   const { data: existingSettings, isLoading, refetch } = useQuery({
     queryKey: ['settings'],
-    queryFn: async () => { const list = await base44.entities.SiteSettings.list(); return list[0] || null; },
+    queryFn: async () => { const list = await mwuk.entities.SiteSettings.list(); return list[0] || null; },
     refetchOnWindowFocus: false,
     refetchInterval: false,
     staleTime: Infinity,
@@ -1970,8 +1970,8 @@ export default function AdminSettings() {
   const saveMutation = useMutation({
     mutationFn: async (data) =>
       existingSettings
-        ? base44.entities.SiteSettings.update(existingSettings.id, data)
-        : base44.entities.SiteSettings.create(data),
+        ? mwuk.entities.SiteSettings.update(existingSettings.id, data)
+        : mwuk.entities.SiteSettings.create(data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['settings'] }); toast.success('Settings saved'); },
     onError: (e) => toast.error(`Could not save the settings${e?.message ? `: ${e.message}` : ''}`),
   });
@@ -1992,7 +1992,7 @@ export default function AdminSettings() {
     }
     setUploadingBanner(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await mwuk.uploadFile(file);
       setFormData((prev) => ({ ...prev, banner_url: file_url }));
     } catch (err) {
       // a failed upload used to vanish silently, leaving the old banner in place
@@ -2008,7 +2008,7 @@ export default function AdminSettings() {
   const handleCroppedLogo = async (file) => {
     setUploadingLogo(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await mwuk.uploadFile(file);
       setFormData((prev) => ({ ...prev, logo_url: file_url }));
       setLogoCrop(null);
       toast.success('Logo cropped — press Save to publish it');

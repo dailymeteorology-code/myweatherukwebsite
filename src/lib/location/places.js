@@ -3,7 +3,7 @@
    signed-in reader also on their account, in the same LocationSearchHistory record as their recent
    searches (src/lib/locationHistory.js), so they follow them to other devices; the account's copy wins
    when the page loads. */
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 const KEY = 'lw-places-v1';
 export const MAX_PLACES = 12;
@@ -27,7 +27,7 @@ const readLocal = () => { try { return clean(JSON.parse(localStorage.getItem(KEY
 export const localPlaces = () => readLocal();
 const writeLocal = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* storage blocked */ } };
 
-const entity = () => base44.entities.LocationSearchHistory;
+const entity = () => mwuk.entities.LocationSearchHistory;
 async function rowFor(email) {
   try { return (await entity().filter({ user_email: email }))?.[0] || null; } catch { return null; }
 }

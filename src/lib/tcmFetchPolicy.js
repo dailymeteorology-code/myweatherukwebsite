@@ -9,13 +9,6 @@
 // fetch; cached data is served instead. Admins may still force-refresh via the
 // explicit "Run Model" button (which passes force:true and bypasses this gate).
 //
-// This file previously had a near-identical twin, lib/tcmDataFetch.js, which was
-// imported by nothing and carried a WEAKER admin check (it recognised only the
-// exact string role 'admin', missing 'ADMIN', the isAdmin boolean and the roles
-// array shapes Base44 can return). That twin is now redundant and should be
-// deleted — this module is the single source of the policy, with the robust
-// admin detection folded in.
-//
 // Semantics (unchanged): a run is "valid" for the whole 6-hour window that starts
 // at its UTC run hour; within that window a fetch is DUE once, until it has been
 // recorded via setLastFetch. The four run-hour helpers are exported so the data
@@ -23,7 +16,7 @@
 // keeping its own copy.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 // TCM V3 runs twice a day, at 03:00 and 15:00 UK time (Europe/London, so it follows
 // BST/GMT). The runs are made on GitHub from AWS data (.github/workflows/tcm-v3.yml).
@@ -97,17 +90,8 @@ export function formatRemaining(ms) {
 }
 
 // ── Admin detection ──────────────────────────────────────────────────────────
-// Base44 can return the admin flag in several shapes depending on how the app is
-// configured — a role string ('admin' or 'ADMIN'), a boolean isAdmin flag, or a
-// roles array. Recognise all of them. (Server-side RLS still enforces admin on
-// every write, so this client check only governs which controls are shown.)
-function detectAdmin(user) {
-  if (!user) return false;
-  if (user.role === 'admin' || user.role === 'ADMIN') return true;
-  if (user.isAdmin === true) return true;
-  if (Array.isArray(user.roles) && user.roles.some(r => r === 'admin' || r === 'ADMIN')) return true;
-  return false;
-}
+// The server checks every write itself; this only governs which controls are shown.
+const detectAdmin = (user) => user?.role === 'admin';
 
 // Result is cached briefly and concurrent calls are de-duplicated, so the many
 // components that gate on admin status don't each fire their own auth.me().
@@ -123,7 +107,7 @@ export async function isCurrentUserAdmin() {
   _adminInFlight = (async () => {
     let result = false;
     try {
-      const user = await base44.auth.me();
+      const user = await mwuk.auth.me();
       if (import.meta.env?.MODE !== 'production') {
         console.log('[TCM] auth.me() result:', JSON.stringify(user));
       }

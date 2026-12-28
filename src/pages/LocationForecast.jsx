@@ -920,7 +920,7 @@ export default function LocationForecast() {
   /* the best-time finder's activity (HourlyCard), kept on this device */
   const [bestFor, setBestFor] = useState(() => { try { return localStorage.getItem('lw-best-for') || null; } catch { return null; } });
   useEffect(() => { try { if (bestFor) localStorage.setItem('lw-best-for', bestFor); else localStorage.removeItem('lw-best-for'); } catch { /* storage blocked */ } }, [bestFor]);
-  /* time travel (TimeTravel.jsx): the hour the page shows, null for now; story mode; the share sheet;
+  /* the hour the page shows, null for now (story mode moves it); story mode; the share sheet;
      and the forecast shown without a connection ({ at: when it was saved }) */
   const [travelT, setTravelT] = useState(null);
   const [story, setStory] = useState(false);
@@ -1445,7 +1445,7 @@ export default function LocationForecast() {
 
         {model && (
           <>
-            {/* the hero: now, or the hour travelled to (TimeTravel.jsx) */}
+            {/* the hero: now, or the hour looked at */}
             <header className="lw-hero" aria-live={travelT == null ? 'polite' : 'off'}>
               <div className="lw-hero-name"><span translate="no">{model.location.name}</span><SaveStar place={place} data={placesData} onChange={changePlaces} /></div>
               {/* abroad: which one it is, and what the time is there (every time on the page is the place's own) */}

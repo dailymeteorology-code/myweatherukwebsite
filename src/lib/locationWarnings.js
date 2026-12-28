@@ -11,7 +11,7 @@
  * would tell somebody in a county's far corner that they are warned when the
  * shape plainly misses them — worse than saying nothing.
  */
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 export const SEVERITY_COLOUR = {
   Yellow: '#facc15',
@@ -62,7 +62,7 @@ export function pointInGeometry(geometry, lat, lon) {
  */
 export async function fetchWarningsForPoint(lat, lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-  const records = await base44.entities.CachedWarnings.list('-fetched_at', 1).catch(() => []);
+  const records = await mwuk.entities.CachedWarnings.list('-fetched_at', 1).catch(() => []);
   const all = Array.isArray(records?.[0]?.all_warnings) ? records[0].all_warnings : [];
   const now = Date.now();
 
@@ -114,7 +114,7 @@ function inManualDrawing(warning, lat, lon) {
  */
 export async function fetchManualWarningsForPoint(lat, lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-  const rows = await base44.entities.ManualWarning.list().catch(() => []);
+  const rows = await mwuk.entities.ManualWarning.list().catch(() => []);
   const now = Date.now();
   return rows
     .filter(w => w.is_published !== false)

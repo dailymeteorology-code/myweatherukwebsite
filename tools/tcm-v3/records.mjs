@@ -6,7 +6,7 @@ const match = (row, q) => Object.entries(q || {}).every(([k, v]) => row[k] === v
 
 export const rows = () => store.map((r) => ({ ...r }));
 
-export const base44 = {
+export const mwuk = {
   auth: { me: async () => null },
   entities: new Proxy({}, {
     get: () => ({
@@ -18,4 +18,3 @@ export const base44 = {
     }),
   }),
 };
-export default base44;

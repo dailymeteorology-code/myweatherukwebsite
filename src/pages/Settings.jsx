@@ -10,7 +10,7 @@ import {
   Settings as SettingsIcon, Languages, Palette, Ruler, Bell, User, Monitor, Sun, Moon, Check, Loader2, Cloud, CloudOff,
   LogOut, LogIn, UserPlus, Trash2, AlertTriangle, HardDrive,
 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useAuth } from '@/lib/AuthContext';
 import { useTheme } from '@/components/ThemeContext';
 import { usePreferences, LANGUAGES } from '@/lib/preferences';
@@ -174,7 +174,7 @@ function SyncChip({ signedIn, sync }) {
   return <span className="st-sync" style={{ '--k': k }} role="status"><Icon className={sync === 'saving' && signedIn ? 'animate-spin' : undefined} />{text}</span>;
 }
 
-/* email alerts when a new severe weather outlook is published (sent by sendOutlookEmailAlert) */
+/* email alerts when a new severe weather outlook is published (sent by server/outlookEmails.js) */
 function EmailAlerts({ user }) {
   const [pref, setPref] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -184,7 +184,7 @@ function EmailAlerts({ user }) {
 
   useEffect(() => {
     let alive = true;
-    base44.entities.EmailNotificationPref.filter({ user_email: user.email })
+    mwuk.entities.EmailNotificationPref.filter({ user_email: user.email })
       .then((rows) => { if (alive) setPref(rows?.[0] || null); })
       .catch(() => {})
       .finally(() => { if (alive) setLoading(false); });
@@ -195,8 +195,8 @@ function EmailAlerts({ user }) {
     setSaving(true); setError(null);
     try {
       const row = pref?.id
-        ? { ...pref, ...(await base44.entities.EmailNotificationPref.update(pref.id, patch)), ...patch }
-        : await base44.entities.EmailNotificationPref.create({ user_email: user.email, outlook_alerts_enabled: false, min_risk_level: 'Moderate', ...patch });
+        ? { ...pref, ...(await mwuk.entities.EmailNotificationPref.update(pref.id, patch)), ...patch }
+        : await mwuk.entities.EmailNotificationPref.create({ user_email: user.email, outlook_alerts_enabled: false, min_risk_level: 'Moderate', ...patch });
       setPref(row);
       setSaved(true);
       setTimeout(() => setSaved(false), 1600);
@@ -243,9 +243,9 @@ function DeleteDialog({ onClose }) {
   const remove = async () => {
     setBusy(true); setError(null);
     try {
-      const r = await fetch('/api/auth/me', { method: 'DELETE', headers: { Authorization: `Bearer ${base44.auth.getToken()}` } });
+      const r = await fetch('/api/auth/me', { method: 'DELETE', headers: { Authorization: `Bearer ${mwuk.auth.getToken()}` } });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The account could not be deleted.');
-      base44.auth.logout('/');
+      mwuk.auth.logout('/');
     } catch (e) {
       setError(e.message);
       setBusy(false);
@@ -365,7 +365,7 @@ export default function Settings() {
                       <div className="st-fact"><small>Account</small><b>{user.role === 'admin' ? 'Administrator' : 'Member'}</b></div>
                     </div>
                     <div className="st-btns">
-                      <button type="button" className="st-btn" onClick={() => base44.auth.logout('/')}><LogOut />Sign out</button>
+                      <button type="button" className="st-btn" onClick={() => mwuk.auth.logout('/')}><LogOut />Sign out</button>
                     </div>
                     {user.role !== 'admin' && (
                       <div className="st-danger">

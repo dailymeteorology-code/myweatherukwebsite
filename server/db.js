@@ -1,5 +1,5 @@
 /**
- * JSON-file datastore standing in for Base44's hosted database.
+ * The site's records, in one JSON file.
  *
  * One file, one process, synchronous writes — deliberately boring. This is a
  * single-operator site running on one PC; there is no reason to run a database
@@ -7,9 +7,8 @@
  * (the lightning tables are the ones that would), swap this module for SQLite:
  * every caller goes through the small surface below.
  *
- * Collections are created on demand, so an entity added to a future export
- * needs no change here. The known list below only seeds the empty file and
- * documents what the app expects.
+ * Collections are created on demand. The known list below only seeds the empty
+ * file and documents what the site keeps.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,9 +21,8 @@ const SEED_PATH = path.join(here, 'data', 'seed.json');
 const SCHEMA_DIR = path.join(here, 'schemas');
 
 /**
- * Entity names, read from the schemas copied out of the Base44 export.
- * MapProject and NewsArticle are referenced by the app but have no schema file
- * in the export, so they are named explicitly.
+ * The kinds of record, read from their descriptions in schemas/. MapProject and
+ * NewsArticle have none, so they are named here.
  */
 function knownEntities() {
   let fromSchemas = [];
@@ -162,8 +160,8 @@ const nowIso = () => new Date().toISOString();
 const newId = () => crypto.randomBytes(12).toString('hex');
 
 /**
- * Base44 sort strings are a field name, optionally prefixed with '-' for
- * descending: '-created_date', 'valid_from'.
+ * A sort is a field's name, with '-' in front for descending: '-created_date',
+ * 'valid_from'.
  */
 function applySort(rows, sort) {
   if (!sort) return rows;
@@ -180,7 +178,7 @@ function applySort(rows, sort) {
   });
 }
 
-/** Base44's filter() is equality matching; an array field matches on contains. */
+/** A filter is equality; a field that holds a list matches on containing it. */
 function matches(row, query) {
   return Object.entries(query).every(([key, want]) => {
     const have = row?.[key];
@@ -360,5 +358,12 @@ export const db = {
     return load()._logs.slice(-limit).reverse();
   },
 };
+
+/** A user as others may see them: without the password, codes and reset links. */
+export function publicUser(user) {
+  if (!user) return null;
+  const { password_hash, password_salt, otp_code, otp_expires, reset_token, reset_expires, ...safe } = user;
+  return safe;
+}
 
 export default db;

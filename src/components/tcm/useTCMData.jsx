@@ -76,8 +76,8 @@ export default function useTCMData({ region, run }) {
       } catch {}
     };
 
-    // 0. In-memory cache (instant, and — unlike localStorage — works inside the
-    //    Base44 sandbox iframe). Makes re-loading / prefetched regions immediate.
+    // 0. In-memory cache (instant, and works where the browser blocks localStorage):
+    //    re-loading a region, or one loaded ahead, is immediate.
     const mem = getLatestFromMem(region);
     if (mem?.grid?.length) { apply(mem, 'cache'); freshenFromDB(mem.builtAt); return; }
 

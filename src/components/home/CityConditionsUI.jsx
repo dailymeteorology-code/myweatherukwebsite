@@ -251,7 +251,7 @@ export function CityCard({ city, index, bandId, isWarmest }) {
                    ${href ? 'hover:ring-white/25 hover:shadow-[0_14px_36px_rgba(2,6,23,0.45)] hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400' : ''}`}
       >
         {/* the sky, drifting very slightly closer on hover */}
-        <div className="absolute inset-0 transition-transform duration-[900ms] ease-out group-hover:scale-[1.06]" aria-hidden="true">
+        <div className="absolute inset-0 transition-transform [transition-duration:900ms] ease-out group-hover:scale-[1.06]" aria-hidden="true">
           <SkyBackdrop contained cond={cond || 'cloudy'} sun={sun ?? 30} morning={morning}
             wind={current?.wind_speed_10m ?? 8} wdir={current?.wind_direction_10m ?? 240} rate={rate ?? 0} cloud={cloud ?? 60} />
         </div>

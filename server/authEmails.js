@@ -1,11 +1,12 @@
 /* The emails the sign-in pages send (3 Dec 2026): the six-figure code that confirms a new account, and the
    password-reset link. Each is { subject, text, html }: plain text for every mail app, and a simple HTML version
    (inline styles and a table, the only layout every mail app keeps) with no images, so nothing is blocked or
-   tracked. Sent through server/integrations.js sendEmail (SMTP: deploy/oracle/set-email.sh sets it up). */
+   tracked. Sent by server/email.js (SMTP: deploy/oracle/set-email.sh sets it up). */
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function page({ preview, heading, lead, middle, after }) {
+/** One email of the site: a heading, a line under it, its own part (`middle`, already HTML) and the small print. */
+export function emailPage({ preview, heading, lead, middle, after }) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(heading)}</title></head>
 <body style="margin:0;padding:0;background:#eef3f9;">
@@ -31,7 +32,7 @@ export function codeEmail(code, minutes = 15) {
   const after = `The code works for ${minutes} minutes. If you didn't ask for it, you can ignore this email: nothing happens without the code.`;
   const text = `Your MyWeatherUK code\n\n${lead}\n\n    ${code}\n\n${after}\n\n— MyWeatherUK · myweatheruk.com\n`;
   const middle = `<div style="font-size:34px;font-weight:800;letter-spacing:0.28em;text-align:center;padding:16px 0;border-radius:12px;background:#eef5fd;color:#0b3d6e;font-family:'SF Mono',Menlo,Consolas,monospace;">${esc(code)}</div>`;
-  return { subject, text, html: page({ preview: `Your code is ${code}`, heading: 'Your MyWeatherUK code', lead, middle, after }) };
+  return { subject, text, html: emailPage({ preview: `Your code is ${code}`, heading: 'Your MyWeatherUK code', lead, middle, after }) };
 }
 
 /** The link that sets a new password. */
@@ -43,5 +44,5 @@ export function resetEmail(link, minutes = 60) {
   const middle = `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center" style="border-radius:12px;background:#0b6fc2;">
 <a href="${esc(link)}" style="display:block;padding:14px 18px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;">Choose a new password</a></td></tr></table>
 <div style="padding-top:12px;font-size:12px;line-height:1.5;color:#6a7f97;word-break:break-all;">Or open this link: <a href="${esc(link)}" style="color:#0b6fc2;">${esc(link)}</a></div>`;
-  return { subject, text, html: page({ preview: 'Choose a new password for MyWeatherUK', heading: 'Reset your password', lead, middle, after }) };
+  return { subject, text, html: emailPage({ preview: 'Choose a new password for MyWeatherUK', heading: 'Reset your password', lead, middle, after }) };
 }

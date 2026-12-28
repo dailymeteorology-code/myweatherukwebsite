@@ -15,7 +15,7 @@ import {
   Sparkles, Server, MapPin, Radar, AlertTriangle, Zap, Layers, Wind, Languages, CalendarRange, History, Palette,
   Target, Cpu, Orbit, Snowflake, CloudLightning, BellRing, KeyRound, Lock, X, Volume2, VolumeX,
 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useAuth } from '@/lib/AuthContext';
 import { createCore } from '@/components/launch/core';
 import { createSound, soundWanted } from '@/components/launch/sound';
@@ -37,7 +37,7 @@ const launchDay = (ms) => {
 };
 
 export async function fetchLaunch(as = null) {
-  const token = base44.auth.getToken?.();
+  const token = mwuk.auth.getToken?.();
   const r = await fetch(`/api/launch${as != null ? `?as=${Math.round(as)}` : ''}`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store' });
   if (!r.ok) throw new Error(`launch ${r.status}`);
   return r.json();

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext } from 'react';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { AlertTriangle, CloudLightning, Wind, Zap, CloudRain, Play, MapPin, Loader2, Database, Thermometer, CheckCircle, Map as MapIcon, Download, FileText, Pen, Trash2, Save, PenLine, Eraser } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import TCMApiStatus from '@/components/tcm/TCMApiStatus';
 import TCMLeafletBase, { MapNote } from '@/components/tcm/TCMLeafletBase';
 import { SHADES, SPANS, strikeWords, ukDay } from '@/lib/stormStrikes';
@@ -1282,7 +1282,7 @@ function PastRuns({ runs, shown, onOpen, reload, isAdmin }) {
   const [all, setAll] = useState(false), [opening, setOpening] = useState(null), [sure, setSure] = useState(null);
   const open = async (r) => { setOpening(r.id); await onOpen(r); setOpening(null); };
   const remove = async (r) => {
-    try { for (const id of r.ids || []) await base44.entities.RiskGridCache.delete(id); await reload(); } catch { /* still in the list */ }     // kept under its hour and as a snapshot
+    try { for (const id of r.ids || []) await mwuk.entities.RiskGridCache.delete(id); await reload(); } catch { /* still in the list */ }     // kept under its hour and as a snapshot
     setSure(null);
   };
   if (!runs) return <p>Loading the runs…</p>;
@@ -2203,8 +2203,13 @@ function TCMPageContent() {
               setOutlookThunderstormOverview('');
               setOutlookPeak24h(DEFAULT_PEAK_24H_WP);
               setEditingOutlookId(null);
-              setShowDrawTool(false); if (!editingOutlookId) { base44.functions.invoke('sendOutlookEmailAlert', { overall_risk: outlookOverallRisk?.match(/Severe|High|Moderate|Slight|Marginal|Low|Very Low/i)?.[0] || activeDrawLevel || 'Marginal', label: drawnData.label, description: outlookDescription, peak_window: outlookPeakWindow, thunderstorm_overview: outlookThunderstormOverview, isoDate, region }).then(res => console.info('[OutlookEmailAlert]', res?.data || res)).catch(err => console.warn('[OutlookEmailAlert] failed:', err?.message || err)); }
-              alert(editingOutlookId ? 'Outlook updated successfully.' : 'Outlook saved and published to all users.');
+              setShowDrawTool(false);
+              let mailed = '';                                 // who was told of it by email, or why nobody was
+              if (!editingOutlookId) {
+                mailed = await mwuk.sendOutlookEmails({ overall_risk: outlookOverallRisk?.match(/Severe|High|Moderate|Slight|Marginal|Low|Very Low/i)?.[0] || activeDrawLevel || 'Marginal', label: drawnData.label, description: outlookDescription, peak_window: outlookPeakWindow, thunderstorm_overview: outlookThunderstormOverview, isoDate, region })
+                  .then((r) => r?.message || '').catch((e) => `The emails about it could not be sent: ${e?.message || 'no answer'}.`);
+              }
+              alert(editingOutlookId ? 'Outlook updated successfully.' : `Outlook saved and published to all users.${mailed ? ` ${mailed}` : ''}`);
             } catch (e) {
               alert('Save failed: ' + (e?.message || 'unknown error'));
             }

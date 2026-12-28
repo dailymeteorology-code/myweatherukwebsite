@@ -4,7 +4,7 @@
    moved with the home page (components/app/FirstVisitNotices.jsx). Its glass look is components/hub/glass.jsx. */
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, ChevronRight, ExternalLink, Sparkles, Megaphone, Zap } from 'lucide-react';
@@ -68,7 +68,7 @@ export default function Home() {
 
   // ── Auth bootstrap ──
   useEffect(() => {
-    base44.auth.me().
+    mwuk.auth.me().
     then((user) => setIsOwner(user?.role === 'admin')).
     catch(() => setIsOwner(false));
   }, []);
@@ -77,7 +77,7 @@ export default function Home() {
   // ── Remote queries ──
   const { data: settings } = useQuery({
     queryKey: ['settings'],
-    queryFn: async () => {try {const l = await base44.entities.SiteSettings.list();return l?.[0] || null;} catch {return null;}},
+    queryFn: async () => {try {const l = await mwuk.entities.SiteSettings.list();return l?.[0] || null;} catch {return null;}},
     // every 30 s rather than every 5: an admin's change still shows within the half-minute,
     // and visitors are not each asking twelve times a minute for something that rarely changes
     refetchInterval: 30000, retry: 2, retryDelay: 1000
@@ -99,13 +99,13 @@ export default function Home() {
 
   const { data: featuredGraphics = [] } = useQuery({
     queryKey: ['featuredGraphics'],
-    queryFn: async () => {try {return (await base44.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [];} catch {return [];}},
+    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [];} catch {return [];}},
     retry: 2, retryDelay: 1000
   });
 
   const { data: forecasts = [] } = useQuery({
     queryKey: ['forecasts'],
-    queryFn: async () => {try {return (await base44.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [];} catch {return [];}},
+    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [];} catch {return [];}},
     initialData: [], retry: 2, retryDelay: 1000
   });
 

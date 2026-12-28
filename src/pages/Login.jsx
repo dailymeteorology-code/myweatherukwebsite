@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import AuthShell, { Field, PasswordField, Submit, Notice, plainError, nextPage, useCarry } from '@/components/auth/AuthShell';
 import SocialSignIn from '@/components/auth/SocialSignIn';
 import VerifyCode from '@/components/auth/VerifyCode';
@@ -12,7 +12,7 @@ export default function Login() {
   const carry = useCarry();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  /* back from a Google sign-in that did not work (api/base44Client.js leaves its reason here once) */
+  /* back from a Google sign-in that did not work (api/mwuk.js leaves its reason here once) */
   const [error, setError] = useState(() => {
     let why = '';
     try { why = sessionStorage.getItem('mwuk_signin_error') || ''; sessionStorage.removeItem('mwuk_signin_error'); } catch { /* storage off */ }
@@ -29,7 +29,7 @@ export default function Login() {
     e.preventDefault();
     setError(''); setUnconfirmed(false); setBusy(true);
     try {
-      await base44.auth.loginViaEmailPassword(email.trim(), password);
+      await mwuk.auth.loginViaEmailPassword(email.trim(), password);
       window.location.href = nextPage();
     } catch (err) {
       if (err?.status === 403 && /verify/i.test(err.message || '')) setUnconfirmed(true);
@@ -41,7 +41,7 @@ export default function Login() {
 
   const sendCode = async () => {
     setError('');
-    try { await base44.auth.resendOtp(email.trim()); setVerify(true); }
+    try { await mwuk.auth.resendOtp(email.trim()); setVerify(true); }
     catch (err) { setError(plainError(err, 'We could not send a code. Please try again.')); }
   };
 

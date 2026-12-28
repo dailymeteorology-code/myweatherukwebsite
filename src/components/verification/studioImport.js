@@ -10,7 +10,7 @@
    and the areas are then scored against the lightning (scoreAreas), as the studio's Accuracy card
    does: the share of strikes inside a risk area (at its own hours, give or take an hour) and the
    share of areas that saw a strike, and their harmonic mean. */
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { boxToLatLon } from '@/components/studio/studioGeo';
 import { savedTimeline, buildCells, cellLevels, markedSpan, keyMs } from '@/components/studio/studioTimeline';
 import { loadLand, mercator, traceRings } from './landOutline';
@@ -31,7 +31,7 @@ const isOverlay = (id) => id === SEVERE || id === COND_SEVERE;
 
 /** The admin studio's saved thunderstorm outlooks that have areas, newest first. */
 export async function savedOutlooks() {
-  const rows = await base44.entities.WeatherGraphic.filter({}, '-created_date', 200);
+  const rows = await mwuk.entities.WeatherGraphic.filter({}, '-created_date', 200);
   return (rows || []).filter((g) => {
     const s = g.graphic_tool_state;
     return s && !s._scenarioTool && (!s.tool || s.tool === 'outlook') && Array.isArray(s.shapes) && s.shapes.some((sh) => sh.points?.length >= 3);
@@ -179,7 +179,7 @@ export async function renderOutlook({ areas, periodLabel, opacity = 0.7 }) {
 /** Upload a rendered picture: its URL. */
 export async function uploadPicture(blob, name) {
   const file = new File([blob], `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'outlook'}.png`, { type: 'image/png' });
-  const { file_url } = await base44.integrations.Core.UploadFile({ file });
+  const { file_url } = await mwuk.uploadFile(file);
   return file_url;
 }
 

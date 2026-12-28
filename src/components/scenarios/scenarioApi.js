@@ -4,11 +4,7 @@
  * memoised, admin calls authenticated with the site's existing token.
  */
 import { useEffect, useState } from 'react';
-
-const TOKEN_KEY = 'base44_access_token';
-function authHeaders() {
-  try { const t = localStorage.getItem(TOKEN_KEY); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; }
-}
+import { authHeaders } from '@/lib/session';
 
 /** Try the server API; with no server (the Netlify build) fall back to the
     static copies written by `npm run export:public`. */

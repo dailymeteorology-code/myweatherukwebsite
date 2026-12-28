@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,11 +76,11 @@ function AnnouncementsAndUpdatesTab() {
   // ── Queries ──────────────────────────────────────────────────────────────────
   const { data: announcements = [], isLoading: loadAnn } = useQuery({
     queryKey: ['announcements'],
-    queryFn: () => base44.entities.Announcement.list('-created_date'),
+    queryFn: () => mwuk.entities.Announcement.list('-created_date'),
   });
   const { data: updates = [], isLoading: loadUpd } = useQuery({
     queryKey: ['appUpdates'],
-    queryFn: () => base44.entities.AppUpdate.list('-created_date'),
+    queryFn: () => mwuk.entities.AppUpdate.list('-created_date'),
   });
 
   // ── Initialise panelOrder from server data — only once ──────────────────────
@@ -127,29 +127,29 @@ function AnnouncementsAndUpdatesTab() {
 
   // ── Announcement mutations ────────────────────────────────────────────────────
   const createAnn = useMutation({
-    mutationFn: (data) => base44.entities.Announcement.create(data),
+    mutationFn: (data) => mwuk.entities.Announcement.create(data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['announcements'] }); resetAnnForm(); },
   });
   const updateAnn = useMutation({
-    mutationFn: ({ id, data }) => base44.entities.Announcement.update(id, data),
+    mutationFn: ({ id, data }) => mwuk.entities.Announcement.update(id, data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['announcements'] }); resetAnnForm(); },
   });
   const deleteAnn = useMutation({
-    mutationFn: (id) => base44.entities.Announcement.delete(id),
+    mutationFn: (id) => mwuk.entities.Announcement.delete(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['announcements'] }),
   });
 
   // ── Update mutations ──────────────────────────────────────────────────────────
   const createUpd = useMutation({
-    mutationFn: (data) => base44.entities.AppUpdate.create(data),
+    mutationFn: (data) => mwuk.entities.AppUpdate.create(data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['appUpdates'] }); resetUpdForm(); },
   });
   const updateUpd = useMutation({
-    mutationFn: ({ id, data }) => base44.entities.AppUpdate.update(id, data),
+    mutationFn: ({ id, data }) => mwuk.entities.AppUpdate.update(id, data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['appUpdates'] }); resetUpdForm(); },
   });
   const deleteUpd = useMutation({
-    mutationFn: (id) => base44.entities.AppUpdate.delete(id),
+    mutationFn: (id) => mwuk.entities.AppUpdate.delete(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['appUpdates'] }),
   });
 
@@ -191,8 +191,8 @@ function AnnouncementsAndUpdatesTab() {
     try {
       await Promise.all(
         panelOrder.map((item, idx) => {
-          if (item.type === 'announcement') return base44.entities.Announcement.update(item.id, { sort_order: idx });
-          else                              return base44.entities.AppUpdate.update(item.id, { sort_order: idx });
+          if (item.type === 'announcement') return mwuk.entities.Announcement.update(item.id, { sort_order: idx });
+          else                              return mwuk.entities.AppUpdate.update(item.id, { sort_order: idx });
         })
       );
       // Invalidate quietly — hasInitialisedOrder stays true so panelOrder won't be reset.
@@ -488,7 +488,7 @@ export default function Dashboard() {
   const [isAdmin, setIsAdmin] = useState(null);
 
   useEffect(() => {
-    base44.auth.me()
+    mwuk.auth.me()
       .then(user => setIsAdmin(user?.role === 'admin'))
       .catch(() => setIsAdmin(false));
   }, []);

@@ -32,7 +32,7 @@ export async function listV3(region = 'uk') {
 }
 /* its map is latitude and longitude as they are: metres of a degree, so that it is drawn as any other grid */
 const DEGREE = 111195, PLAIN = { ...AREAS.uk, project: (lat, lon) => [lon * DEGREE, lat * DEGREE], rim: 60e3 };
-/** A run as it is stored, by its key; null when there is none under it. A connection that is lost throws (lib/reach.js): base44's own reader
+/** A run as it is stored, by its key; null when there is none under it. A connection that is lost throws (lib/reach.js): the site's own reader of records
     answers it with an empty list, and the page then said that there was no run (28 Dec 2026). */
 export async function v3Row(key) {
   const r = await reach(`/api/entities/RiskGridCache?${new URLSearchParams({ q: JSON.stringify({ cache_key: key }), sort: '-generated_at', limit: '1' })}`);

@@ -19,7 +19,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { loadWarningAreas, matchAreas } from '@/lib/ukWarningAreas';
 import { newestUkRadar } from '@/lib/ukRadar';
 import { fixLeaflet } from '@/lib/leafletMend';
@@ -46,8 +46,6 @@ const SEVERITY = {
 };
 
 const WARNING_TYPES = ['Rain', 'Wind', 'Snow', 'Ice', 'Thunderstorm', 'Fog', 'Flood', 'Extreme Heat', 'Lightning'];
-
-const RENDER_WORKER_HTTP = 'https://blitzortungworker-3.onrender.com';
 
 /* ───────── UK towns & cities (used for the polygon report) ─────────────
  * A representative gazetteer of UK settlements with coordinates. Not every
@@ -141,15 +139,6 @@ function pointInPolygon(lat, lon, poly) {
     if (intersect) inside = !inside;
   }
   return inside;
-}
-
-function strikeTimeMs(t) {
-  const n = Number(t);
-  if (!Number.isFinite(n)) return NaN;
-  if (n > 1e15) return Math.floor(n / 1e6);
-  if (n > 1e12) return n;
-  if (n > 1e9)  return n * 1000;
-  return n;
 }
 
 function loadScriptOnce(src, id) {
@@ -266,7 +255,7 @@ function LiveStreamInner() {
     let cancelled = false;
     const fetchWarnings = async () => {
       try {
-        const res = await base44.functions.invoke('getMetOfficeWarnings', {});
+        const res = await mwuk.refreshWarnings();
         const data = res?.data || res;
         const list = data?.all_warnings || data?.warnings || (Array.isArray(data) ? data : []);
         if (!cancelled && Array.isArray(list)) setWarnings(list);
@@ -278,40 +267,14 @@ function LiveStreamInner() {
   }, []);
 
   /* ─────────────────────── lightning count ─────────────────────── */
+  /* today's strikes over the UK and Ireland, from the site's own record (server/lightning): the number of the Lightning page */
   useEffect(() => {
-    let cancelled = false;
-    const todayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
-    const fetchCount = async () => {
-      try {
-        const tStart = todayStart();
-        const [ukRes, workerRes] = await Promise.allSettled([
-          base44.functions.invoke('historicalLightning', { region: 'uk', daysBack: 0 }),
-          fetch(`${RENDER_WORKER_HTTP}/strikes`).then(r => (r.ok ? r.json() : [])).then(b => (Array.isArray(b) ? b : b?.strikes || [])).catch(() => []),
-        ]);
-        const seen = new Set();
-        let n = 0;
-        const add = (lat, lon, time) => {
-          if (lat == null || lon == null) return;
-          const t = strikeTimeMs(time);
-          if (!Number.isFinite(t) || t < tStart) return;
-          if (lat < 49.5 || lat > 61.0 || lon < -10.8 || lon > 2.5) return;
-          const k = `${Math.round(t / 1000)}_${Math.round(lat * 1000)}_${Math.round(lon * 1000)}`;
-          if (seen.has(k)) return;
-          seen.add(k); n++;
-        };
-        if (ukRes.status === 'fulfilled') {
-          const s = ukRes.value?.data?.strikes || ukRes.value?.strikes || [];
-          s.forEach(x => add(x.lat, x.lon, x.time));
-        }
-        if (workerRes.status === 'fulfilled' && Array.isArray(workerRes.value)) {
-          workerRes.value.forEach(x => add(x.lat, x.lon, x.time));
-        }
-        if (!cancelled) setUkStrikes(n);
-      } catch (_) {}
-    };
-    fetchCount();
-    const iv = setInterval(fetchCount, 20 * 1000);
-    return () => { cancelled = true; clearInterval(iv); };
+    let gone = false;
+    const read = () => fetch('/api/lightning/summary').then((r) => (r.ok ? r.json() : null))
+      .then((s) => { if (!gone && Number.isFinite(s?.regions?.uk?.today)) setUkStrikes(s.regions.uk.today); }).catch(() => {});
+    read();
+    const iv = setInterval(read, 20 * 1000);
+    return () => { gone = true; clearInterval(iv); };
   }, []);
 
   /* ─────────────────────── slideshows (10s each) ─────────────────────── */

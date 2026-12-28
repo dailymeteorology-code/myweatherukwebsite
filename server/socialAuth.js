@@ -1,7 +1,7 @@
 /**
  * Sign in or sign up with Apple or Google (mounted under /api/auth by auth.js).
  *
- *   GET  /providers        which buttons work: { apple, google }
+ *   GET  /providers        which ways to sign in work: { apple, google, email } (email: can a sign-up's code arrive?)
  *   POST /apple            { identityToken, fullName? } from Sign in with Apple in the iPhone app
  *   GET  /google/start     ?next=/path (the website) or ?app=<the app's return address>
  *   GET  /google/callback  Google's answer: a session, handed back in the address
@@ -19,8 +19,8 @@
  */
 import crypto from 'node:crypto';
 import express from 'express';
-import db from './db.js';
-import { publicUser } from './base44Server.js';
+import db, { publicUser } from './db.js';
+import { codesArrive } from './email.js';
 import { clientIp, limited } from './entityAccess.js';
 
 const APPLE_KEYS = 'https://appleid.apple.com/auth/keys';
@@ -104,7 +104,7 @@ export function socialRoutes({ hashPassword, sessionTtlMs }) {
   const router = express.Router();
   const signIn = (user) => ({ access_token: db.createSession(user.id, sessionTtlMs), user: publicUser(user) });
 
-  router.get('/providers', (req, res) => res.json({ apple: true, google: googleReady() }));
+  router.get('/providers', (req, res) => res.json({ apple: true, google: googleReady(), email: codesArrive() }));
 
   router.post('/apple', async (req, res) => {
     if (limited('apple-ip', clientIp(req), 20, MIN15)) return res.status(429).json({ error: TOO_MANY });

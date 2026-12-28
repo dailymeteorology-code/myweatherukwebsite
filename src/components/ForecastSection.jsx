@@ -9,7 +9,7 @@ import {
   Bold, Italic, Palette, Edit2, Flag, RefreshCw, ChevronDown, Maximize2,
   ImagePlus, Info, CheckCircle2, CalendarClock, Clock3, Gauge, Type, AlignLeft, Eraser,
 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, isValid, isPast } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
@@ -1164,7 +1164,7 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
 
   /* mutations */
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }) => base44.entities.WeatherGraphic.update(id, data),
+    mutationFn: ({ id, data }) => mwuk.entities.WeatherGraphic.update(id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['forecasts'] }),
     onError: (e) => setSaveError(e?.message || 'Could not update the graphic. Please try again.'),
   });
@@ -1172,7 +1172,7 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
   // The dialog only closes once the save has actually landed — it used to shut
   // on the edit path before the request resolved, so a failure vanished with it.
   const createMutation = useMutation({
-    mutationFn: (data) => base44.entities.WeatherGraphic.create({ ...data, is_forecast: true, published: true }),
+    mutationFn: (data) => mwuk.entities.WeatherGraphic.create({ ...data, is_forecast: true, published: true }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['forecasts'] });
       setSaveError('');
@@ -1184,7 +1184,7 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
   });
 
   const archiveMutation = useMutation({
-    mutationFn: (id) => base44.entities.WeatherGraphic.update(id, { is_archived: true }),
+    mutationFn: (id) => mwuk.entities.WeatherGraphic.update(id, { is_archived: true }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['forecasts'] }),
   });
 
@@ -1193,7 +1193,7 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
     setUploading(true);
     setSaveError('');
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await mwuk.uploadFile(file);
       return file_url;
     } catch (err) {
       // A throw here used to leave `uploading` stuck true forever, with the
@@ -1222,7 +1222,7 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
     // If continuation, archive the parent graphic first
     if (form.is_continuation && form.parent_graphic_id) {
       try {
-        await base44.entities.WeatherGraphic.update(form.parent_graphic_id, { is_archived: true });
+        await mwuk.entities.WeatherGraphic.update(form.parent_graphic_id, { is_archived: true });
       } catch (e) {
         console.warn('[ForecastSection] Could not archive parent graphic:', e?.message);
       }
@@ -1259,7 +1259,7 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
     //    Only do this the first time — if it's already been marked as initial, keep it
     try {
       const wasAlreadyLabelled = editingForecast.forecast_update_label;
-      await base44.entities.WeatherGraphic.update(editingForecast.id, {
+      await mwuk.entities.WeatherGraphic.update(editingForecast.id, {
         forecast_update_label: wasAlreadyLabelled || 'Initial Forecast',
         is_archived: false, // keep visible as historical entry
         is_initial_forecast: true,

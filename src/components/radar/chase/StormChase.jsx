@@ -46,7 +46,7 @@ import {
   Navigation2, LocateFixed, Search, X, Loader2, CloudLightning, CloudHail, CloudRain, TriangleAlert, ChevronUp, Volume2,
 } from 'lucide-react';
 import { laea, laeaInverse } from '@/lib/ukRadar';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { pointInGeometry } from '@/lib/locationWarnings';
 import { createNarrator, voiceLabel } from '@/lib/chaseNarrator';
 import {
@@ -619,7 +619,7 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
     let alive = true;
     const load = async () => {
       const [met, aiw] = await Promise.all([
-        base44.entities.CachedWarnings.list('-fetched_at', 1).then((r) => (Array.isArray(r?.[0]?.all_warnings) ? r[0].all_warnings : [])).catch(() => []),
+        mwuk.entities.CachedWarnings.list('-fetched_at', 1).then((r) => (Array.isArray(r?.[0]?.all_warnings) ? r[0].all_warnings : [])).catch(() => []),
         fetch('/api/aiw/active').then((r) => (r.ok ? r.json() : null)).then((j) => (j?.items || []).filter((w) => !w.isTest && w.status === 'active'
           && (w.countryCodes || []).some((c) => ['GB', 'IE', 'IM', 'JE', 'GG'].includes(c)))).catch(() => []),
       ]);

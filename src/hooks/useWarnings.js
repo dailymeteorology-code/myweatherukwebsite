@@ -2,7 +2,7 @@
    helpers and the merging are pages/Home.jsx's own, moved here unchanged. */
 import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -101,7 +101,7 @@ export function useWarnings({ poll = 0, active = true } = {}) {
   const loadWarningsFromDB = useCallback(async (retries = 2, { quiet = false } = {}) => {
     if (!quiet) setLoadingWarnings(true);
     try {
-      const records = await base44.entities.CachedWarnings.list();
+      const records = await mwuk.entities.CachedWarnings.list();
       const record = records?.[0];
       if (record) {
         const all = Array.isArray(record.all_warnings) ? record.all_warnings : [];
@@ -136,7 +136,7 @@ export function useWarnings({ poll = 0, active = true } = {}) {
   const fetchWarnings = useCallback(async (retries = 2) => {
     setRefreshing(true); setLoadingWarnings(true);
     try {
-      await base44.functions.invoke('getMetOfficeWarnings', {});
+      await mwuk.refreshWarnings();
       await loadWarningsFromDB();
     } catch (error) {
       if (retries > 0) setTimeout(() => fetchWarnings(retries - 1), 1500);
@@ -154,12 +154,12 @@ export function useWarnings({ poll = 0, active = true } = {}) {
          warnings load without an admin pressing Refresh (`false` only when the read worked and found
          nothing; a failed read retries on its own) */
       if (!cancelled && found === false) {
-        base44.functions.invoke('getMetOfficeWarnings', {})
+        mwuk.refreshWarnings()
           .then(() => loadWarningsFromDB())
           .catch((e) => console.warn('[warnings] cold-start fetch failed:', e?.message));
       }
     })();
-    const unsub = base44.entities.CachedWarnings.subscribe((event) => {
+    const unsub = mwuk.entities.CachedWarnings.subscribe((event) => {
       if (event.type === 'create' || event.type === 'update') {
         try {
           const all = Array.isArray(event.data?.all_warnings) ? event.data.all_warnings : [];
@@ -177,7 +177,7 @@ export function useWarnings({ poll = 0, active = true } = {}) {
 
   const { data: rawManualWarnings = [] } = useQuery({
     queryKey: ['manualWarnings'],
-    queryFn: async () => { try { return (await base44.entities.ManualWarning.list('-valid_from')) || []; } catch { return []; } },
+    queryFn: async () => { try { return (await mwuk.entities.ManualWarning.list('-valid_from')) || []; } catch { return []; } },
     refetchInterval: 30000, retry: 2, retryDelay: 1000,
   });
   const normalisedManual = rawManualWarnings.filter((w) => w.is_published).map(normaliseManualWarning);
@@ -197,7 +197,7 @@ export function useWarnings({ poll = 0, active = true } = {}) {
     if (!warning?.id || !warning?.isManual) return;
     if (!window.confirm(`Delete "${warning.title || warning.type + ' Warning'}"? This cannot be undone.`)) return;
     try {
-      await base44.entities.ManualWarning.delete(warning.id);
+      await mwuk.entities.ManualWarning.delete(warning.id);
       queryClient.invalidateQueries({ queryKey: ['manualWarnings'] });
     } catch (e) {
       console.error('Failed to delete warning:', e);

@@ -1,8 +1,8 @@
 /** What a site reachable from the internet allows visitors: whose address a request carries, the
-    counting behind the sign-in limits, and which server functions a visitor may run. */
+    counting behind the sign-in limits. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clientIp, exhausted, forget, functionAllowed, note } from './entityAccess.js';
+import { clientIp, exhausted, forget, note } from './entityAccess.js';
 
 const req = (ip, headers = {}) => ({ socket: { remoteAddress: ip }, headers });
 
@@ -27,15 +27,4 @@ test('failures are counted up to the limit, and forgiven on success', () => {
   assert.equal(exhausted('t', key, 5, 60e3), true, 'five failures: no more tries');
   forget('t', key);
   assert.equal(exhausted('t', key, 5, 60e3), false, 'forgotten: tries again');
-});
-
-test('visitors may run only the functions the pages call', () => {
-  for (const name of ['getMetOfficeLocationWeather', 'getMetOfficeWarnings', 'historicalLightning', 'sendOutlookEmailAlert']) {
-    assert.equal(functionAllowed(name), true, name);
-  }
-  for (const name of ['verifyDailyForecast', 'getMetOfficeForecast', 'tcmApiPing', 'aiForecastCache', 'nonsense']) {
-    assert.equal(functionAllowed(name), false, name);
-    assert.equal(functionAllowed(name, { admin: true }), true, `${name} (admin)`);
-    assert.equal(functionAllowed(name, { local: true }), true, `${name} (this PC)`);
-  }
 });

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -36,7 +36,7 @@ export default function SiteControlTab() {
   const { data: settings, isLoading } = useQuery({
     queryKey: ['settings'],
     queryFn: async () => {
-      const list = await base44.entities.SiteSettings.list();
+      const list = await mwuk.entities.SiteSettings.list();
       return list[0] || null;
     },
   });
@@ -68,9 +68,9 @@ export default function SiteControlTab() {
       countdown_target: data.countdown_target ? new Date(data.countdown_target).toISOString() : '',
     };
     if (settings) {
-      await base44.entities.SiteSettings.update(settings.id, payload);
+      await mwuk.entities.SiteSettings.update(settings.id, payload);
     } else {
-      await base44.entities.SiteSettings.create({ site_name: 'My Site', ...payload });
+      await mwuk.entities.SiteSettings.create({ site_name: 'My Site', ...payload });
     }
     queryClient.invalidateQueries({ queryKey: ['settings'] });
   };

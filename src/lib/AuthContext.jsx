@@ -1,18 +1,9 @@
 import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 /**
- * Self-hosted AuthContext.
- *
- * The Base44 original asked its cloud for the app's "public settings" to learn
- * whether the app required auth, then checked the user's token against that.
- * Self-hosted there is no such gatekeeper: the site is public, and the only
- * question is whether *this* visitor happens to be signed in — which decides
- * whether admin controls show. So the public-settings step becomes a local
- * constant and only the user check does any work.
- *
- * The exported surface is unchanged, because App.jsx and several components
- * destructure all of these.
+ * Who is signed in. The site is public: the only question is whether *this* visitor has a
+ * session, which decides what is saved for them and whether the admin's controls show.
  */
 
 const AuthContext = createContext();
@@ -42,7 +33,7 @@ export const AuthProvider = ({ children }) => {
 
     setIsLoadingAuth(true);
     try {
-      const currentUser = await base44.auth.me();
+      const currentUser = await mwuk.auth.me();
       setUser(currentUser);
       setIsAuthenticated(true);
     } catch (error) {
@@ -68,12 +59,12 @@ export const AuthProvider = ({ children }) => {
   const logout = (shouldRedirect = true) => {
     setUser(null);
     setIsAuthenticated(false);
-    if (shouldRedirect) base44.auth.logout(window.location.href);
-    else base44.auth.logout();
+    if (shouldRedirect) mwuk.auth.logout(window.location.href);
+    else mwuk.auth.logout();
   };
 
   const navigateToLogin = () => {
-    base44.auth.redirectToLogin(window.location.href);
+    mwuk.auth.redirectToLogin(window.location.href);
   };
 
   return (

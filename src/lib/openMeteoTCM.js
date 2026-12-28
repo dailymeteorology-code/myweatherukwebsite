@@ -83,12 +83,7 @@ export function normalizeOmBase(input) {
   try { return new URL(s).origin; }
   catch { return s.replace(/\/+$/, ''); }
 }
-// In-memory cache so the setting survives even when localStorage is BLOCKED.
-// Base44 can serve the app inside a sandboxed iframe where localStorage.setItem
-// throws; the old code swallowed that error, so Save silently no-opped and the
-// URL vanished on save (Test still worked because it reads the input directly).
-// The cache keeps the value for THIS session — which is all Run Model needs,
-// since the admin runs the model right after saving in the same session.
+// Kept in memory too, so the setting survives where the browser blocks localStorage.
 let _omBaseCache = null;
 export function getOmBaseUrl() {
   if (_omBaseCache != null) return _omBaseCache;

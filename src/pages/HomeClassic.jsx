@@ -2,9 +2,9 @@
    request ("on PC have the website go back to how it was which was the home page being first not the location
    weather"). Phones keep the app's Home (the weather where you are) and its tabs. This is the file from before
    5.59.000, less the pull to refresh and the first-visit pop-ups (the Layout shows those now). */
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -241,10 +241,6 @@ function injectThemeStyles() {
   if (el.textContent !== THEME_STYLES) el.textContent = THEME_STYLES;
 }
 
-const cookieConsentPending = () => {
-  try { return !localStorage.getItem('cookie_consent'); } catch { return false; }
-};
-
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const SEV_RANK = { Yellow: 1, Amber: 2, Red: 3 };
@@ -473,19 +469,19 @@ export default function HomeClassic() {
      been fetched. */
   const { data: announcements = [], isSuccess: announcementsLoaded } = useQuery({
     queryKey: ['announcements'],
-    queryFn: async () => {try {return (await base44.entities.Announcement.filter({ is_active: true }, '-created_date')) || [];} catch {return [];}},
+    queryFn: async () => {try {return (await mwuk.entities.Announcement.filter({ is_active: true }, '-created_date')) || [];} catch {return [];}},
     retry: 2, retryDelay: 1000
   });
   const { data: appUpdates = [], isSuccess: updatesLoaded } = useQuery({
     queryKey: ['appUpdates'],
     // Every PUBLISHED app update shows in the banner stack alongside active announcements.
-    queryFn: async () => { try { return (await base44.entities.AppUpdate.filter({ is_published: true }, '-created_date')) || []; } catch { return []; } },
+    queryFn: async () => { try { return (await mwuk.entities.AppUpdate.filter({ is_published: true }, '-created_date')) || []; } catch { return []; } },
     retry: 1, retryDelay: 2000
   });
 
   // ── Auth bootstrap ──
   useEffect(() => {
-    base44.auth.me().
+    mwuk.auth.me().
     then((user) => setIsOwner(user?.role === 'admin')).
     catch(() => setIsOwner(false));
   }, []);
@@ -494,7 +490,7 @@ export default function HomeClassic() {
   const loadWarningsFromDB = useCallback(async (retries = 2) => {
     setLoadingWarnings(true);
     try {
-      const records = await base44.entities.CachedWarnings.list();
+      const records = await mwuk.entities.CachedWarnings.list();
       const record = records?.[0];
       if (record) {
         const all = Array.isArray(record.all_warnings) ? record.all_warnings : [];
@@ -518,7 +514,7 @@ export default function HomeClassic() {
   const fetchWarnings = useCallback(async (retries = 2) => {
     setRefreshing(true);setLoadingWarnings(true);
     try {
-      await base44.functions.invoke('getMetOfficeWarnings', {});
+      await mwuk.refreshWarnings();
       await loadWarningsFromDB();
     } catch (error) {
       if (retries > 0) setTimeout(() => fetchWarnings(retries - 1), 1500);else
@@ -540,13 +536,13 @@ export default function HomeClassic() {
       // (`false` only when the read worked and found nothing — a failed read
       // retries on its own.)
       if (!cancelled && found === false) {
-        base44.functions.invoke('getMetOfficeWarnings', {})
+        mwuk.refreshWarnings()
           .then(() => loadWarningsFromDB())
           .catch((e) => console.warn('[Home] cold-start warnings fetch failed:', e?.message));
       }
     })();
 
-    const unsub = base44.entities.CachedWarnings.subscribe((event) => {
+    const unsub = mwuk.entities.CachedWarnings.subscribe((event) => {
       if (event.type === 'create' || event.type === 'update') {
         try {
           const all = Array.isArray(event.data?.all_warnings) ? event.data.all_warnings : [];
@@ -565,7 +561,7 @@ export default function HomeClassic() {
   // ── Remote queries ──
   const { data: settings } = useQuery({
     queryKey: ['settings'],
-    queryFn: async () => {try {const l = await base44.entities.SiteSettings.list();return l?.[0] || null;} catch {return null;}},
+    queryFn: async () => {try {const l = await mwuk.entities.SiteSettings.list();return l?.[0] || null;} catch {return null;}},
     // every 30 s rather than every 5: an admin's change still shows within the half-minute,
     // and visitors are not each asking twelve times a minute for something that rarely changes
     refetchInterval: 30000, retry: 2, retryDelay: 1000
@@ -587,13 +583,13 @@ export default function HomeClassic() {
 
   const { data: featuredGraphics = [] } = useQuery({
     queryKey: ['featuredGraphics'],
-    queryFn: async () => {try {return (await base44.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [];} catch {return [];}},
+    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [];} catch {return [];}},
     retry: 2, retryDelay: 1000
   });
 
   const { data: forecasts = [] } = useQuery({
     queryKey: ['forecasts'],
-    queryFn: async () => {try {return (await base44.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [];} catch {return [];}},
+    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [];} catch {return [];}},
     initialData: [], retry: 2, retryDelay: 1000
   });
 
@@ -603,7 +599,7 @@ export default function HomeClassic() {
 
   const { data: rawManualWarnings = [] } = useQuery({
     queryKey: ['manualWarnings'],
-    queryFn: async () => {try {return (await base44.entities.ManualWarning.list('-valid_from')) || [];} catch {return [];}},
+    queryFn: async () => {try {return (await mwuk.entities.ManualWarning.list('-valid_from')) || [];} catch {return [];}},
     refetchInterval: 30000, retry: 2, retryDelay: 1000
   });
 
@@ -629,7 +625,7 @@ export default function HomeClassic() {
     if (!warning?.id || !warning?.isManual) return;
     if (!window.confirm(`Delete "${warning.title || warning.type + ' Warning'}"? This cannot be undone.`)) return;
     try {
-      await base44.entities.ManualWarning.delete(warning.id);
+      await mwuk.entities.ManualWarning.delete(warning.id);
       queryClient.invalidateQueries({ queryKey: ['manualWarnings'] });
     } catch (e) {
       console.error('Failed to delete warning:', e);

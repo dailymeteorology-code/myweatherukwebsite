@@ -104,7 +104,7 @@ function MoonDisc({ phase }) {
 export default function LocationTiles({ model, outside = null, onOpen = null }) {
   const U = useUnits();
   const deg = (c) => (c == null ? '—' : `${Math.round(U.temp(c))}°`);
-  /* model.at: an hour the page has travelled to (TimeTravel.jsx), else now */
+  /* model.at: an hour the page has travelled to (story mode), else now */
   const now = model.now, nowMs = model.at ?? Date.now();
   const next = (hrs) => model.full.filter((h) => h.t > nowMs - 30 * 60e3 && h.t <= nowMs + hrs * 36e5);
   const today = model.days[0];

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { KeyRound, CheckCircle2, LinkIcon } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import AuthShell, { PasswordField, Submit, Notice, plainError } from '@/components/auth/AuthShell';
 
 export default function ResetPassword() {
@@ -37,7 +37,7 @@ export default function ResetPassword() {
     if (password.length < 8) { setBad('Use at least 8 characters'); return; }
     setBad(''); setError(''); setBusy(true);
     try {
-      await base44.auth.resetPassword({ resetToken, newPassword: password });
+      await mwuk.auth.resetPassword({ resetToken, newPassword: password });
       setDone(true);
     } catch (err) {
       setError(err?.status === 400 && /invalid|expired/i.test(err.message || '')

@@ -4,7 +4,7 @@
 
    Works in Chrome, Edge and Firefox on computers and Android, Safari on a Mac, and on an iPhone or iPad only once
    MyWeatherUK has been added to the Home Screen and opened from there (Apple's rule). */
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 const HERE_KEY = 'mwuk_notify_here';            // '1': this device reports where it is
 
@@ -27,7 +27,7 @@ export function deviceName() {
 export async function api(method, path, body) {
   const r = await fetch(`/api/notify/${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${base44.auth.getToken()}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mwuk.auth.getToken()}` },
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => ({}));

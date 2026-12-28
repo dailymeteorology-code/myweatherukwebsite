@@ -9,9 +9,9 @@
    after them (tools/tcm-nova/nova/hourly.py). `?hourly` asks for those too, one in place of a full run of the same time. Such a
    manifest names its own store (`store`: mainh, europeh) and reads like any other. */
 import { reach } from './reach.js';
+import { authHeaders } from './session.js';
 import { RISK_DTYPE, fromByte } from './stormRisk.js';
 
-const authHeaders = () => { try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
 export const novaFetch = (url) => reach(url, { headers: authHeaders() });
 
 /** The time a run was made for, from its name (main-20261223T0900Z), and a product's run of a time. */

@@ -120,8 +120,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
   };
 
   return (
-    /* touches stay in the sheet: the site's pull-to-refresh (GlobalPullToRefresh) would take a drag
-       down near the top of the page as a reload */
+    /* touches stay in the sheet: a drag in it is not one on the page behind */
     <div className="lw-sh-wrap" onClick={onClose}
       onTouchStart={(e) => e.stopPropagation()} onTouchMove={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
       <div ref={sheetRef} className="lw-sh lw-glass" role="dialog" aria-modal="true" aria-label={`The forecast for ${when}`}

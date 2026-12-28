@@ -3,8 +3,8 @@
    ────────────────────────────────────────────────────────────────────────────
    A plain UK & Ireland map with a marker per location: the weather symbol above
    the point, the name below it, and the obscuration and peak time under that.
-   Symbols can be set by hand or pulled from the Met Office for a chosen date,
-   taking the forecast hour closest to each location's own peak time.
+   Symbols can be set by hand or taken from the site's own forecast for a chosen
+   date, at the forecast hour closest to each location's own peak time.
 
    NO COVERAGE SHADING. An earlier version tinted the map with a coverage ramp,
    which meant the card carried a field of colour that nothing had computed —
@@ -21,11 +21,11 @@ import html2canvas from 'html2canvas';
 import {
   Download, Plus, Trash2, MapPin, Loader2, Upload, Check, CloudDownload, AlertTriangle, Sun,
 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { weatherIcons } from '@/components/WeatherIcons';
 import { loadSynopticGeo } from '@/lib/synopticGeo';
-import { codeInfo } from '@/lib/metOfficeWeatherCodes';
-import { hourNearest } from '@/lib/eclipseForecast';
+import { fetchLocation, shape } from '@/lib/ukvLocation';
+import { hourNearest, iconFor } from '@/lib/eclipseForecast';
 import { StudioStyles, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
 
 const GRAPHIC_W = 1240;
@@ -41,21 +41,23 @@ const ICON_KEYS = Object.keys(weatherIcons);
 const DEFAULTS = {
   eyebrow: 'PARTIAL SOLAR ECLIPSE  ·  UK & IRELAND',
   title: 'SOLAR ECLIPSE FORECAST',
-  date: 'Wednesday 12 August 2026',
-  isoDate: '2026-08-12',
+  date: 'Monday 2 August 2027',
+  isoDate: '2027-08-02',
 };
 
-/* Figures read off the reference card. dx/dy nudge a label clear of its
-   neighbours — the Midlands and the south-east crowd otherwise. */
+/* The next eclipse seen from here: total in southern Spain and North Africa, partial over the UK and Ireland. Each place's
+   greatest coverage and its time (BST) are worked out from the positions of the Sun and the Moon (Meeus's Astronomical
+   Algorithms); the same sums give the published figures of 12 August 2026 to within 0.01 %. There is no symbol until one is
+   chosen or taken from the forecast. dx/dy nudge a label clear of its neighbours. */
 const START_LOCATIONS = [
-  { id: 1, name: 'Inverness',  lat: 57.478, lon: -4.224, pct: 90.74, time: '19:03', icon: 'Sunny',           dx: -18, dy: 0 },
-  { id: 2, name: 'Edinburgh',  lat: 55.953, lon: -3.188, pct: 90.71, time: '19:06', icon: 'Partly Cloudy',   dx: -14, dy: 0 },
-  { id: 3, name: 'Newcastle',  lat: 54.978, lon: -1.618, pct: 90.22, time: '19:07', icon: 'Cloudy',          dx: 74, dy: 6 },
-  { id: 4, name: 'Belfast',    lat: 54.597, lon: -5.930, pct: 93.09, time: '19:08', icon: 'Light Rain',      dx: -66, dy: 0 },
-  { id: 5, name: 'Birmingham', lat: 52.486, lon: -1.890, pct: 91.79, time: '19:12', icon: 'Sunny Intervals', dx: 62, dy: -10 },
-  { id: 6, name: 'Cardiff',    lat: 51.481, lon: -3.179, pct: 93.24, time: '19:13', icon: 'Partly Cloudy',   dx: -76, dy: 18 },
-  { id: 7, name: 'London',     lat: 51.507, lon: -0.128, pct: 91.41, time: '19:13', icon: 'Sunny',           dx: 74, dy: 30 },
-  { id: 8, name: 'Plymouth',   lat: 50.376, lon: -4.143, pct: 94.66, time: '19:16', icon: 'Overcast',        dx: -70, dy: 22 },
+  { id: 1, name: 'Inverness',  lat: 57.478, lon: -4.224, pct: 22.75, time: '10:01', icon: '', dx: -18, dy: 0 },
+  { id: 2, name: 'Edinburgh',  lat: 55.953, lon: -3.188, pct: 27.27, time: '10:00', icon: '', dx: -14, dy: 0 },
+  { id: 3, name: 'Newcastle',  lat: 54.978, lon: -1.618, pct: 30.24, time: '10:01', icon: '', dx: 74, dy: 6 },
+  { id: 4, name: 'Belfast',    lat: 54.597, lon: -5.930, pct: 31.58, time: '09:57', icon: '', dx: -66, dy: 0 },
+  { id: 5, name: 'Birmingham', lat: 52.486, lon: -1.890, pct: 38.59, time: '09:59', icon: '', dx: 62, dy: -10 },
+  { id: 6, name: 'Cardiff',    lat: 51.481, lon: -3.179, pct: 42.20, time: '09:57', icon: '', dx: -76, dy: 18 },
+  { id: 7, name: 'London',     lat: 51.507, lon: -0.128, pct: 41.87, time: '10:00', icon: '', dx: 74, dy: 30 },
+  { id: 8, name: 'Plymouth',   lat: 50.376, lon: -4.143, pct: 46.22, time: '09:56', icon: '', dx: -70, dy: 22 },
 ];
 
 /** Upload an image and store its URL on SiteSettings under `field`. */
@@ -69,11 +71,11 @@ function LogoUpload({ label, field, url, onDone }) {
     if (!file) return;
     setBusy(true); setErr('');
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
-      const list = await base44.entities.SiteSettings.list();
+      const { file_url } = await mwuk.uploadFile(file);
+      const list = await mwuk.entities.SiteSettings.list();
       const row = list?.[0];
-      if (row) await base44.entities.SiteSettings.update(row.id, { [field]: file_url });
-      else await base44.entities.SiteSettings.create({ site_name: 'MyWeatherUK', [field]: file_url });
+      if (row) await mwuk.entities.SiteSettings.update(row.id, { [field]: file_url });
+      else await mwuk.entities.SiteSettings.create({ site_name: 'MyWeatherUK', [field]: file_url });
       onDone(file_url);
     } catch (e2) {
       setErr(e2?.message || 'Upload failed.');
@@ -139,7 +141,7 @@ export default function SolarEclipseGraphicTool() {
 
   useEffect(() => {
     let dead = false;
-    base44.entities.SiteSettings.list()
+    mwuk.entities.SiteSettings.list()
       .then((list) => {
         if (dead) return;
         setLogos({ site: list?.[0]?.logo_url || '', tcm: list?.[0]?.tcm_logo_url || '' });
@@ -161,43 +163,30 @@ export default function SolarEclipseGraphicTool() {
     setLocations(ls => [...ls, {
       id: Date.now(), name: 'New location',
       lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)),
-      pct: 90, time: '', icon: 'Sunny', dx: 0, dy: 0,
+      pct: null, time: '', icon: '', dx: 0, dy: 0,
     }]);
     setPlacing(false);
   }, [placing, geo]);
 
-  /* Pull each location's symbol from the Met Office for the chosen date.
-     Sequential, not parallel: eight simultaneous calls hammer one API key that
-     the rest of the site shares, and the whole run still takes a few seconds. */
+  /* Each location's symbol from the site's own forecast, at the hour of its peak on the chosen date. */
   const fetchForecasts = async () => {
     setFetching(true);
     setFetchNote('');
-    const failures = [];
-    let got = 0;
-
-    for (const loc of locations) {
+    const results = await Promise.all(locations.map(async (loc) => {
       try {
-        const res = await base44.functions.invoke('getMetOfficeLocationWeather', {
-          location: loc.name, latitude: loc.lat, longitude: loc.lon,
-        });
-        const body = res?.data ?? res;
-        const entry = hourNearest(body?.rawHourly, meta.isoDate, loc.time);
-        if (!entry) { failures.push(`${loc.name} (no hour for that date)`); continue; }
-        const info = codeInfo(entry.significantWeatherCode);
-        setLoc(loc.id, { icon: info.icon });
-        got += 1;
-      } catch (e) {
-        const body = e?.response?.data;
-        failures.push(`${loc.name}${body?.error ? ` (${body.error})` : ''}`);
-      }
-    }
-
+        const answer = await fetchLocation({ lat: loc.lat, lon: loc.lon, name: loc.name }, undefined, true);
+        if (answer.code) return { name: loc.name, why: 'no forecast there' };
+        const hour = hourNearest(shape(answer), meta.isoDate, loc.time);
+        return hour ? { id: loc.id, icon: iconFor(hour) } : { name: loc.name, why: 'the forecast does not reach that date' };
+      } catch (e) { return { name: loc.name, why: e?.message || 'no answer' }; }
+    }));
+    const got = new Map(results.filter((r) => r.icon).map((r) => [r.id, r.icon])), missing = results.filter((r) => !r.icon);
+    setLocations((ls) => ls.map((l) => (got.has(l.id) ? { ...l, icon: got.get(l.id) } : l)));
     setFetching(false);
-    setFetchNote(
-      failures.length
-        ? `${got} of ${locations.length} updated. Not updated: ${failures.join('; ')}`
-        : `All ${got} locations updated from the Met Office.`,
-    );
+    const same = missing.length && missing.every((m) => m.why === missing[0].why);
+    setFetchNote(!missing.length ? `All ${got.size} locations updated from the forecast.`
+      : same && !got.size ? `Nothing updated: ${missing[0].why}.`
+        : `${got.size} of ${locations.length} updated. Not updated: ${missing.map((m) => `${m.name} (${m.why})`).join('; ')}`);
   };
 
   const download = async () => {
@@ -249,7 +238,7 @@ export default function SolarEclipseGraphicTool() {
             <Field label="Forecast date"><input className="sg-input" type="date" value={meta.isoDate} onChange={e => setField('isoDate', e.target.value)} /></Field>
           </div>
           <div className="sg-row">
-            <Btn on={fetching} color="#2dd4bf" icon={fetching ? Loader2 : CloudDownload} disabled={fetching} onClick={fetchForecasts}>{fetching ? 'Fetching…' : 'Fetch Met Office symbols'}</Btn>
+            <Btn on={fetching} color="#2dd4bf" icon={fetching ? Loader2 : CloudDownload} disabled={fetching} onClick={fetchForecasts}>{fetching ? 'Fetching…' : 'Symbols from the forecast'}</Btn>
           </div>
           {fetchNote && (
             <p className="sg-note" style={{ display: 'flex', gap: 7, color: fetchNote.startsWith('All') ? 'var(--sg-green)' : 'var(--sg-amber)' }}>
@@ -268,10 +257,11 @@ export default function SolarEclipseGraphicTool() {
             {locations.map(l => (
               <div key={l.id} className="sg-panel" style={{ display: 'grid', gap: 8, alignItems: 'end', gridTemplateColumns: 'repeat(auto-fit, minmax(92px, 1fr)) 34px', padding: 9 }}>
                 <Field label="Name"><input className="sg-input" value={l.name} onChange={e => setLoc(l.id, { name: e.target.value })} /></Field>
-                <Field label="%"><input className="sg-input" type="number" step="0.01" value={l.pct} onChange={e => setLoc(l.id, { pct: Number(e.target.value) })} /></Field>
+                <Field label="%"><input className="sg-input" type="number" step="0.01" value={l.pct ?? ''} onChange={e => setLoc(l.id, { pct: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
                 <Field label="Time"><input className="sg-input" value={l.time} onChange={e => setLoc(l.id, { time: e.target.value })} /></Field>
                 <Field label="Weather symbol">
                   <select className="sg-input" value={l.icon} onChange={e => setLoc(l.id, { icon: e.target.value })}>
+                    <option value="">No symbol</option>
                     {ICON_KEYS.map(k => <option key={k} value={k}>{k}</option>)}
                   </select>
                 </Field>
@@ -423,22 +413,16 @@ export default function SolarEclipseGraphicTool() {
                         <span style={{ fontSize: 26, fontWeight: 800, color: '#fff', textShadow: '0 2px 10px rgba(2,6,23,0.98)' }}>
                           {l.name}
                         </span>
-                        <span style={{
+                        {(l.pct != null || l.time) && <span style={{
                           marginTop: 3, display: 'inline-flex', alignItems: 'center', gap: 8,
                           fontFamily: "'DM Mono', ui-monospace, monospace",
                           background: 'rgba(2,6,23,0.86)', border: '1px solid rgba(148,163,184,0.34)',
                           borderRadius: 9, padding: '3px 10px',
                         }}>
-                          <span style={{ fontSize: 20, fontWeight: 800, color: '#fff' }}>
-                            {Number(l.pct).toFixed(2)}%
-                          </span>
-                          {l.time && (
-                            <>
-                              <span style={{ width: 1, height: 16, background: 'rgba(148,163,184,0.4)' }} />
-                              <span style={{ fontSize: 19, fontWeight: 700, color: '#5eead4' }}>{l.time}</span>
-                            </>
-                          )}
-                        </span>
+                          {l.pct != null && <span style={{ fontSize: 20, fontWeight: 800, color: '#fff' }}>{Number(l.pct).toFixed(2)}%</span>}
+                          {l.pct != null && l.time && <span style={{ width: 1, height: 16, background: 'rgba(148,163,184,0.4)' }} />}
+                          {l.time && <span style={{ fontSize: 19, fontWeight: 700, color: '#5eead4' }}>{l.time}</span>}
+                        </span>}
                       </span>
                     </div>
                   );

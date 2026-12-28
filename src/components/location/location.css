@@ -940,32 +940,6 @@ html:not([lang^='en']):not([lang='zh']) .lw-today-text p { grid-template-columns
 .lw-offline { display: flex; align-items: center; gap: 8px; max-width: 600px; margin: 0 auto 12px; padding: 9px 14px; border-radius: 14px; background: rgba(250, 204, 21, 0.16); border: 1px solid rgba(253, 224, 71, 0.42); color: #fef9c3; font-size: 13px; line-height: 1.35; }
 .lw-offline svg { flex: none; }
 
-/* time travel: a ruler of hours under a fixed marker (TimeTravel.jsx); it stays in view while away from now */
-.lw-travel { max-width: 760px; margin: 0 auto 14px; padding: 8px 0 4px; border-radius: 18px; }
-.lw-travel.is-away { position: sticky; top: 126px; z-index: 15; }
-@media (max-width: 767px) { .lw-travel.is-away { top: 54px; } }   /* under the site's 48 px phone header */
-.lw-travel-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 12px 2px 14px; font-size: 13px; color: var(--ink2); }
-.lw-travel-when { font-size: 15px; font-weight: 700; color: var(--ink); }
-.lw-travel-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink3); }
-.lw-travel-back { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.92); color: #0b1a2c; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-.lw-travel-ruler { position: relative; }
-.lw-travel-scroll {
-  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-snap-type: x mandatory; cursor: grab; outline: none; touch-action: pan-x;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
-}
-.lw-travel-scroll::-webkit-scrollbar { display: none; }
-.lw-travel-scroll.is-dragging { scroll-snap-type: none; cursor: grabbing; }
-.lw-travel-scroll:focus-visible { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55); border-radius: 12px; }
-.lw-travel-track { position: relative; height: 40px; }
-.lw-travel-snap { position: absolute; top: 0; width: 1px; height: 1px; scroll-snap-align: center; pointer-events: none; }
-.lw-travel-mark { position: absolute; top: 7px; width: 1px; height: 6px; margin-left: -0.5px; background: rgba(255, 255, 255, 0.28); pointer-events: none; }
-.lw-travel-mark.is-major { height: 9px; background: rgba(255, 255, 255, 0.45); }
-.lw-travel-mark.is-mid { top: 3px; width: 2px; height: 15px; margin-left: -1px; background: rgba(255, 255, 255, 0.85); }
-.lw-travel-mark em { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 11px; font-weight: 600; color: var(--ink3); white-space: nowrap; }
-.lw-travel-mark.is-mid em { top: 18px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); }
-.lw-travel-now { position: absolute; top: 21px; transform: translateX(-50%); font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); pointer-events: none; }
-.lw-travel-marker { position: absolute; left: 50%; top: 1px; width: 2px; height: 19px; margin-left: -1px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 10, 30, 0.2), 0 0 10px rgba(255, 255, 255, 0.55); pointer-events: none; }
-
 /* story mode: full-screen cards over the live sky (StoryMode.jsx) */
 .lw-story {
   position: fixed; inset: 0; z-index: 80; display: flex; justify-content: center; color: #fff; outline: none;

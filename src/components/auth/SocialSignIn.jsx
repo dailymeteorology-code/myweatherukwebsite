@@ -4,10 +4,10 @@
    Apple: in the iPhone app (Apple's own sign-in sheet, through the app). Google: wherever the site has a
    Google sign-in set up (server/socialAuth.js, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env); in the
    app it opens in a secure sign-in sheet, as Google requires. Each button shows only where it works, and with
-   none the section is not there at all. */
+   none the section is not there at all. `only`: no email form follows. */
 import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import GoogleIcon from '@/components/GoogleIcon';
 
 function AppleIcon({ className }) {
@@ -18,13 +18,13 @@ function AppleIcon({ className }) {
   );
 }
 
-export default function SocialSignIn({ redirect = '/', onError, verb = 'Continue' }) {
+export default function SocialSignIn({ redirect = '/', onError, verb = 'Continue', only = false }) {
   const [providers, setProviders] = useState({ apple: false, google: false });
   const [busy, setBusy] = useState(null);
 
   useEffect(() => {
     let alive = true;
-    base44.auth.providers().then((p) => { if (alive) setProviders(p); }).catch(() => {});
+    mwuk.auth.providers().then((p) => { if (alive) setProviders(p); }).catch(() => {});
     return () => { alive = false; };
   }, []);
 
@@ -33,7 +33,7 @@ export default function SocialSignIn({ redirect = '/', onError, verb = 'Continue
   const go = async (provider) => {
     setBusy(provider);
     try {
-      await base44.auth.loginWithProvider(provider, redirect);
+      await mwuk.auth.loginWithProvider(provider, redirect);
     } catch (err) {
       if (err?.message && !err.cancelled) onError?.(err.message);
     } finally {
@@ -57,7 +57,7 @@ export default function SocialSignIn({ redirect = '/', onError, verb = 'Continue
           </button>
         )}
       </div>
-      <div className="au-or">or with your email</div>
+      {!only && <div className="au-or">or with your email</div>}
     </>
   );
 }

@@ -39,7 +39,7 @@ function fromNow(iso) {
   return m >= 0 ? `in ${w}` : `${w} ago`;
 }
 
-/* Robust to base44 returning arrays as JSON strings or CSV */
+/* a list as it was saved: an array, or (older records) its JSON or its parts with commas */
 function normalizeList(v) {
   if (Array.isArray(v)) return v.filter(Boolean);
   if (typeof v === 'string') {

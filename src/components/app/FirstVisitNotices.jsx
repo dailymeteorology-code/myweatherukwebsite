@@ -4,7 +4,7 @@
    followed them is gone (17 Nov 2026, at the user's request); it only stored the answer, which nothing read. */
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import CombinedBannerStack from '@/components/CombinedBannerStack';
 
 export default function FirstVisitNotices() {
@@ -13,12 +13,12 @@ export default function FirstVisitNotices() {
   /* No initialData: with it the queries reported "loaded" at once, empty, before anything had been fetched. */
   const { data: announcements = [], isSuccess: announcementsLoaded } = useQuery({
     queryKey: ['announcements'],
-    queryFn: async () => { try { return (await base44.entities.Announcement.filter({ is_active: true }, '-created_date')) || []; } catch { return []; } },
+    queryFn: async () => { try { return (await mwuk.entities.Announcement.filter({ is_active: true }, '-created_date')) || []; } catch { return []; } },
     retry: 2, retryDelay: 1000,
   });
   const { data: appUpdates = [], isSuccess: updatesLoaded } = useQuery({
     queryKey: ['appUpdates'],
-    queryFn: async () => { try { return (await base44.entities.AppUpdate.filter({ is_published: true }, '-created_date')) || []; } catch { return []; } },
+    queryFn: async () => { try { return (await mwuk.entities.AppUpdate.filter({ is_published: true }, '-created_date')) || []; } catch { return []; } },
     retry: 1, retryDelay: 2000,
   });
 

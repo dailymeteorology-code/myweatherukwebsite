@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { AlertTriangle, AlertOctagon, Siren } from 'lucide-react';
+import { authHeaders } from '@/lib/session';
 
 /* ── severity identity ────────────────────────────────────────────────── */
 
@@ -29,10 +30,6 @@ export const sevText = (s, light) => (light ? SEV[s]?.inkOnGlass : SEV[s]?.color
 
 /* ── API ──────────────────────────────────────────────────────────────── */
 
-const TOKEN_KEY = 'base44_access_token';
-function authHeaders() {
-  try { const t = localStorage.getItem(TOKEN_KEY); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; }
-}
 
 export async function aiwGet(path, params) {
   const qs = params ? `?${new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : String(v)]))}` : '';

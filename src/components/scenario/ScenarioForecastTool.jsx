@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { toJpeg } from 'html-to-image';
 import { StudioStyles, Section, Btn, Seg, Field, Swatches } from '@/components/studio/StudioUI';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import NWEuropeMap, { VIEWS, VIEW_W, VIEW_H, useLandPaths, legacyToGeo } from './NWEuropeMap';
 import { EnsembleLayer } from './ensembleLayer';
 import { StoryCardsPanel, defaultCards, ecmwfTrack } from './scenarioCards';
@@ -500,7 +500,7 @@ export default function ScenarioForecastTool({ siteLogoUrl = '' }) {
   const [isExporting, setIsExporting] = useState(false);
   const [logo, setLogo] = useState(siteLogoUrl || null);
   useEffect(() => {
-    if (!siteLogoUrl) base44.entities.SiteSettings.list().then((l) => { if (l[0]?.logo_url) setLogo(l[0].logo_url); }).catch(() => {});
+    if (!siteLogoUrl) mwuk.entities.SiteSettings.list().then((l) => { if (l[0]?.logo_url) setLogo(l[0].logo_url); }).catch(() => {});
   }, [siteLogoUrl]);
 
   const pickTool = (t) => { setTool(t); setSelectedId(null); if (TOOL[t]?.color) setOpts((o) => ({ ...o, color: TOOL[t].color })); };
@@ -545,7 +545,7 @@ export default function ScenarioForecastTool({ siteLogoUrl = '' }) {
     if (!saveName.trim()) return;
     setSaving(true);
     try {
-      await base44.entities.WeatherGraphic.create({
+      await mwuk.entities.WeatherGraphic.create({
         title: saveName.trim(),
         graphic_tool_state: { _scenarioTool: true, v: 3, title, validDate, endDate, version, viewId, scenarios, pcts, keyLabels, fireworks, cards },
         published: false, is_forecast: false,
@@ -555,7 +555,7 @@ export default function ScenarioForecastTool({ siteLogoUrl = '' }) {
   };
   const openLoad = async () => {
     setShowLoad(true); setLoadingList(true);
-    try { setSavedList((await base44.entities.WeatherGraphic.filter({}, '-created_date', 50)).filter((g) => g.graphic_tool_state?._scenarioTool)); } finally { setLoadingList(false); }
+    try { setSavedList((await mwuk.entities.WeatherGraphic.filter({}, '-created_date', 50)).filter((g) => g.graphic_tool_state?._scenarioTool)); } finally { setLoadingList(false); }
   };
   const loadState = (g) => {
     const s = g.graphic_tool_state; if (!s) return;

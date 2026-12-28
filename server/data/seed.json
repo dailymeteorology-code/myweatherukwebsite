@@ -1,5 +1,5 @@
 {
-  "_comment": "Starting content for the self-hosted site. Copied into data/db.json on first run. To reset, delete db.json and restart. Your real site content still lives in the Base44 cloud database and is NOT here — see README, 'Bringing your live content across'.",
+  "_comment": "What a new site starts with: copied to db.json at the first start. To start afresh, delete db.json and start the server again.",
   "_users": [],
   "_sessions": {},
   "_logs": [],

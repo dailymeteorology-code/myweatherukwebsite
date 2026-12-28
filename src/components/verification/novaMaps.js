@@ -5,11 +5,9 @@ import { RISKS } from '@/lib/stormRisk';
 import { RISK_LOOK, look, steps } from '@/lib/stormLooks';
 import { novaAt, novaField, withRisk } from '@/lib/tcmApp';
 import { runKey } from '@/lib/novaRuns';
+import { authHeaders } from '@/lib/session';
 
 /* the session goes with every archive request: an admin also gets runs under a day old */
-export const authHeaders = () => {
-  try { const t = localStorage.getItem('base44_access_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; }
-};
 export async function archiveJson(url) {
   const r = await fetch(url, { headers: authHeaders() });
   if (!r.ok) throw new Error(`${r.status}`);

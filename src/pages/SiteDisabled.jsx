@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { ArrowRight, ArrowLeft, Mail, KeyRound, UserPlus, Eye, EyeOff, RotateCcw, CheckCircle2, Loader2 } from "lucide-react";
 
 /* ─── Email HTML builder ──────────────────────────────────────── */
@@ -453,7 +453,7 @@ function RequestAccessForm({ onDone }) {
     localStorage.setItem('pending_verify_code', c);
     localStorage.setItem('pending_verify_email', email);
     // Pass HTML as the body — SendEmail renders it as HTML automatically
-    await base44.integrations.Core.SendEmail({
+    await mwuk.sendEmail({
       to: email,
       subject: 'Verify your email — MyWeatherUK',
       body: buildEmail({ type: 'verify', email, code: c }),
@@ -483,11 +483,11 @@ function RequestAccessForm({ onDone }) {
     setLoading(true);
     try {
       const savedEmail = localStorage.getItem('pending_verify_email');
-      try { await base44.entities.AccessRequest.create({ full_name: form.full_name, email: savedEmail, social_media_handle: form.reason, status: 'pending' }); } catch { }
+      try { await mwuk.entities.AccessRequest.create({ full_name: form.full_name, email: savedEmail, social_media_handle: form.reason, status: 'pending' }); } catch { }
       /* the code itself is made, inactive, by the server (server/entityAccess.js) */
-      try { await base44.entities.SiteAccessCode.create({ email: savedEmail }); } catch { }
+      try { await mwuk.entities.SiteAccessCode.create({ email: savedEmail }); } catch { }
       try {
-        await base44.integrations.Core.SendEmail({
+        await mwuk.sendEmail({
           to: savedEmail,
           subject: 'Access request received — MyWeatherUK',
           body: buildEmail({ type: 'requestReceived', name: form.full_name, email: savedEmail }),
@@ -617,7 +617,7 @@ function SignInForm({ onGrantAccess }) {
     setLoading(true);
     const c = Math.floor(100000 + Math.random() * 900000).toString();
     localStorage.setItem('forgot_verify_code', c); localStorage.setItem('forgot_verify_email', email.trim());
-    await base44.integrations.Core.SendEmail({
+    await mwuk.sendEmail({
       to: email.trim(),
       subject: 'Verify your identity — MyWeatherUK',
       body: buildEmail({ type: 'forgotVerify', email: email.trim(), code: c }),
@@ -684,7 +684,7 @@ function SignInForm({ onGrantAccess }) {
             const c = Math.floor(100000 + Math.random() * 900000).toString();
             localStorage.setItem('forgot_verify_code', c);
             const em = localStorage.getItem('forgot_verify_email');
-            await base44.integrations.Core.SendEmail({
+            await mwuk.sendEmail({
               to: em,
               subject: 'Verify your identity — MyWeatherUK',
               body: buildEmail({ type: 'forgotVerify', email: em, code: c }),

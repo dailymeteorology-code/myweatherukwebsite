@@ -1,42 +1,22 @@
-/* Picking the right forecast hour for an eclipse marker.
- *
- * Kept apart from the component so it can be exercised directly: choosing the
- * nearest hour to each location's own peak time is the whole point of the
- * fetch, and choosing the wrong one would be invisible on the finished card.
- */
+/* The weather symbol for a place on the eclipse graphic: the site's own forecast for the place (the one its Location page shows), at
+   the hour nearest to the eclipse's peak there. */
+import { atClock } from './ukvLocation.js';
 
-const HALF_DAY_MS = 12 * 3600000;
+/* the forecast's kinds of weather, by the names of the symbol library (components/WeatherIcons.jsx) */
+const ICON = {
+  thunder: 'Thunderstorms', thunderShowers: 'Thundery Shower', blizzard: 'Blizzard', hail: 'Hail', heavySnow: 'Heavy Snow', snow: 'Snow', snowShowers: 'Flurry',
+  freezingRain: 'Sleet', sleet: 'Sleet', mix: 'Light Sleet', torrentialRain: 'Torrential Rain', heavyRain: 'Heavy Rain', heavyShowers: 'Heavy Showers',
+  rain: 'Moderate Rain', showers: 'Rain Shower', lightRain: 'Light Rain', drizzle: 'Drizzle', fog: 'Fog', mist: 'Mist', windy: 'Windy',
+  overcast: 'Overcast', cloudy: 'Cloudy', mostlyCloudy: 'Cloudy', partly: 'Partly Cloudy', mostlyClear: 'Sunny Intervals', hot: 'Sunny', clear: 'Sunny',
+};
+export const iconFor = (hour) => ICON[hour?.cond] || 'Cloudy';
 
-/**
- * The forecast hour closest to `hhmm` on `isoDate`, from a rawHourly payload.
- *
- * Times on the card are local (BST in August); the series is stamped UTC.
- * Comparing instants sidesteps having to reason about the offset at all.
- *
- * Returns null when the series does not reach that date — beyond half a day the
- * "nearest" hour is not a forecast for that moment in any meaningful sense, and
- * labelling a marker with the wrong day's weather would be worse than leaving
- * it as it was.
- */
-export function hourNearest(rawHourly, isoDate, hhmm) {
-  const series = rawHourly?.features?.[0]?.properties?.timeSeries || [];
-  if (!series.length || !isoDate) return null;
-
-  const [h, m] = String(hhmm || '12:00').split(':').map(Number);
-  const hh = Number.isFinite(h) ? h : 12;
-  const mm = Number.isFinite(m) ? m : 0;
-  const target = new Date(
-    `${isoDate}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`,
-  ).getTime();
-  if (Number.isNaN(target)) return null;
-
-  let best = null;
-  let bestGap = Infinity;
-  for (const entry of series) {
-    const t = new Date(entry.time).getTime();
-    if (Number.isNaN(t)) continue;
-    const gap = Math.abs(t - target);
-    if (gap < bestGap) { bestGap = gap; best = entry; }
-  }
-  return bestGap <= HALF_DAY_MS ? best : null;
+/** The forecast's hour nearest to `hhmm` on `day` by the place's clock, from a place's model (lib/ukvLocation.js shape). Null when the
+    forecast does not reach it: another hour's weather would be no forecast for that moment. */
+export function hourNearest(model, day, hhmm) {
+  const clock = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '') || !model?.full?.length) return null;
+  const at = atClock(day, clock ? Number(clock[1]) : 12, clock ? Number(clock[2]) : 0);
+  const best = model.full.reduce((a, h) => (h.cond && (!a || Math.abs(h.t - at) < Math.abs(a.t - at)) ? h : a), null);
+  return best && Math.abs(best.t - at) <= (best.span || 1) * 36e5 ? best : null;
 }

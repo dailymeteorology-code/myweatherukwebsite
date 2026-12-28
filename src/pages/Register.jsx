@@ -1,10 +1,11 @@
 /* Create account (rebuilt 3 Dec 2026: components/auth/AuthShell.jsx). Name (optional), email and one password
    with a strength meter and a show button in place of a second "confirm" box; then the emailed code
-   (components/auth/VerifyCode.jsx), which signs you in. */
-import React, { useState } from 'react';
+   (components/auth/VerifyCode.jsx), which signs you in. While the site cannot send that code (28 Dec 2026), the page says so and
+   offers Google alone. */
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, User } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import AuthShell, { Field, PasswordField, Submit, Notice, plainError, nextPage, useCarry } from '@/components/auth/AuthShell';
 import SocialSignIn from '@/components/auth/SocialSignIn';
 import VerifyCode from '@/components/auth/VerifyCode';
@@ -21,6 +22,8 @@ export default function Register() {
   const [bad, setBad] = useState({});
   const [busy, setBusy] = useState(false);
   const [verify, setVerify] = useState(false);
+  const [byEmail, setByEmail] = useState(true);              // can the code reach anybody?
+  useEffect(() => { let on = true; mwuk.auth.providers().then((p) => { if (on) setByEmail(p.email); }).catch(() => {}); return () => { on = false; }; }, []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -32,7 +35,7 @@ export default function Register() {
     if (Object.keys(problems).length) return;
     setBusy(true);
     try {
-      await base44.auth.register({ email: mail, password, full_name: name.trim() || undefined });
+      await mwuk.auth.register({ email: mail, password, full_name: name.trim() || undefined });
       setVerify(true);
     } catch (err) {
       if (err?.status === 409) setTaken(true);
@@ -45,7 +48,7 @@ export default function Register() {
   return (
     <AuthShell mode="register" title="Create your account" subtitle="Free, and it takes under a minute."
       foot={<>Already have an account? <Link className="au-link" to={carry('/login')}>Sign in</Link></>}>
-      <SocialSignIn redirect={nextPage()} onError={setError} />
+      <SocialSignIn redirect={nextPage()} onError={setError} only={!byEmail} />
       {error && <Notice>{error}</Notice>}
       {taken && (
         <Notice tone="info">
@@ -53,7 +56,13 @@ export default function Register() {
           <p><Link className="au-link" to={carry('/login')}>Sign in</Link> or <Link className="au-link" to={carry('/forgot-password')}>reset the password</Link>.</p>
         </Notice>
       )}
-      <form className="au-form" onSubmit={submit} noValidate>
+      {!byEmail && (
+        <Notice tone="info">
+          <p>Creating an account with an email address and a password is on hold: the site cannot send its codes at the moment.</p>
+          <p>Continue with Google instead. It takes one tap.</p>
+        </Notice>
+      )}
+      {byEmail && <form className="au-form" onSubmit={submit} noValidate>
         <Field id="name" label="Your name" optional icon={User} type="text" autoComplete="name" autoFocus
           placeholder="What should we call you?" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
         <Field id="email" label="Email" icon={Mail} type="email" autoComplete="email" inputMode="email" required
@@ -62,8 +71,8 @@ export default function Register() {
         <PasswordField id="password" label="Choose a password" autoComplete="new-password" meter value={password} error={bad.password}
           onChange={(e) => { setPassword(e.target.value); if (bad.password) setBad((b) => ({ ...b, password: undefined })); }} />
         <Submit busy={busy} busyText="Creating your account…">Create account</Submit>
-      </form>
-      <p className="au-small">We will email you a code to confirm the address is yours.</p>
+      </form>}
+      {byEmail && <p className="au-small">We will email you a code to confirm the address is yours.</p>}
     </AuthShell>
   );
 }

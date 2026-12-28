@@ -22,7 +22,7 @@
    ═════════════════════════════════════════════════════════════════════════ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw, Thermometer, CloudRain, Sun, Snowflake, Droplets, Moon } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { loadUKCoastline, makeProjector, makeInverseProjector } from '@/lib/ukCoastline';
 import { FONT, roundRect, fitFont, loadImage, downloadCanvas } from '@/lib/canvasGraphic';
 import { StudioSplit, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
@@ -116,7 +116,7 @@ export default function ClimateAnomalyGraphicTool({ siteLogoUrl = '' }) {
 
   useEffect(() => {
     if (siteLogoUrl) return;
-    base44.entities.SiteSettings.list().then((l) => { if (l[0]?.logo_url) setLogoUrl(l[0].logo_url); }).catch(() => {});
+    mwuk.entities.SiteSettings.list().then((l) => { if (l[0]?.logo_url) setLogoUrl(l[0].logo_url); }).catch(() => {});
   }, [siteLogoUrl]);
   useEffect(() => {
     fetch('/static-data/uk-climate-districts.geo.json').then((r) => r.json()).then(setGeo).catch(() => setError('District outlines missing'));

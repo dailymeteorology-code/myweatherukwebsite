@@ -1,5 +1,5 @@
 /* Web-sized copies of this site's own uploads (server/imageSizes.js). Anything that is not a
-   local upload (an older Base44 media URL, say) is returned untouched. */
+   local upload (a picture on another site, say) is returned untouched. */
 const LOCAL = /^\/uploads\/([\w.-]+\.(?:jpe?g|png|webp))$/i;
 
 export function sized(url, w) {

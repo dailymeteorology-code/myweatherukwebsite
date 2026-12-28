@@ -5,7 +5,7 @@
    and the movable panel a clicked warning opens in over the map. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Globe, GripVertical, Loader2, Search, X } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 /* ── Met Office ─────────────────────────────────────────────────────────── */
 
@@ -18,11 +18,11 @@ export const MO_LEVEL = {
 
 export async function fetchMetOfficeWarnings() {
   try {
-    const rec = (await base44.entities.CachedWarnings.list())?.[0];
+    const rec = (await mwuk.entities.CachedWarnings.list())?.[0];
     if (rec?.all_warnings?.length) return rec.all_warnings;
   } catch { /* fall through */ }
   try {
-    const r = await base44.functions.invoke('getMetOfficeWarnings', {});
+    const r = await mwuk.refreshWarnings();
     const list = r?.data?.all_warnings || r?.all_warnings;
     if (Array.isArray(list)) return list;
   } catch { /* none */ }

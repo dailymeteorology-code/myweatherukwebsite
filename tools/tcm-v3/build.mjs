@@ -32,7 +32,7 @@ async function loadEngine() {
     plugins: [{
       name: 'alias',
       setup(b) {
-        b.onResolve({ filter: /^@\/api\/base44Client$/ }, () => ({ path: './base44-stub.mjs', external: true }));   // shared with this script (same instance)
+        b.onResolve({ filter: /^@\/api\/mwuk$/ }, () => ({ path: './records.mjs', external: true }));   // shared with this script (same instance)
         b.onResolve({ filter: /^@\// }, (a) => {
           const p = path.join(src, a.path.slice(2));
           for (const ext of ['', '.js', '.jsx', '/index.js']) if (fs.existsSync(p + ext) && fs.statSync(p + ext).isFile()) return { path: p + ext };
@@ -56,7 +56,7 @@ if (cmd === 'coords') {
   const payload = eng.buildTCMFromPoints({ input, bbox: UK, gridStep: eng.FETCH_STEP, maxDay: 2 });
   if (payload.grid.length < Number(process.env.V3_MIN_CELLS || 80)) throw new Error(`only ${payload.grid.length} cells scored — refusing to publish`);
   payload.region = 'uk';
-  const { rows } = await import('./base44-stub.mjs');
+  const { rows } = await import('./records.mjs');
   await eng.saveTCMRunToDB('uk', new Date(payload.runStartMs), payload);
   fs.mkdirSync(a2, { recursive: true });
   fs.writeFileSync(path.join(a2, 'payload.json.gz'), zlib.gzipSync(JSON.stringify(payload)));

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader2, CheckCircle2 } from 'lucide-react';
@@ -20,7 +20,7 @@ export default function RequestAccess() {
   const { data: settings } = useQuery({
     queryKey: ['settings'],
     queryFn: async () => {
-      try { const l = await base44.entities.SiteSettings.list(); return l?.[0] || null; }
+      try { const l = await mwuk.entities.SiteSettings.list(); return l?.[0] || null; }
       catch { return null; }
     },
     staleTime: 60_000,
@@ -50,7 +50,7 @@ export default function RequestAccess() {
     }
 
     try {
-      await base44.entities.AccessRequest.create({
+      await mwuk.entities.AccessRequest.create({
         full_name: formData.full_name,
         email: formData.email,
         social_media_handle: formData.social_media_handle,
@@ -59,7 +59,7 @@ export default function RequestAccess() {
       });
 
       // Send confirmation email
-      await base44.integrations.Core.SendEmail({
+      await mwuk.sendEmail({
         to: formData.email,
         subject: 'Access Request Received – MyWeather',
         body: `Hi ${formData.full_name},\n\nThanks for requesting access to MyWeather.\n\nThe website is currently unavailable to the public, but your request has been successfully submitted and is now under review by our team.\n\nWe'll notify you as soon as a decision has been made.\n\nThank you for your patience.\n\n– MyWeather Team`,

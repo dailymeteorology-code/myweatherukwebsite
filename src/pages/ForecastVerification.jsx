@@ -7,7 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BarChart3, Plus, Zap, Pencil, Trash2, Download, Play, Pause, ChevronLeft, ChevronRight, Loader2, ImagePlus, Clock, Target } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { useAuth } from '@/lib/AuthContext';
 import VfPage, { Stat } from '@/components/verification/VfPage';
 import GraphicOverlay, { insideBounds, drawStrikes } from '@/components/verification/GraphicOverlay';
@@ -163,7 +163,7 @@ function Detail({ it, admin, onEdit, onDelete, onCount, prev, next, go }) {
   /* a finished period's count is kept with the graphic (for the totals at the top) */
   useEffect(() => {
     if (admin && ended && strikes && it.strike_count !== strikes.length) {
-      base44.entities.GraphicVerification.update(it.id, { strike_count: strikes.length }).then(() => onCount(strikes.length)).catch(() => {});
+      mwuk.entities.GraphicVerification.update(it.id, { strike_count: strikes.length }).then(() => onCount(strikes.length)).catch(() => {});
     }
   }, [admin, ended, strikes]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -265,7 +265,7 @@ export default function ForecastVerification() {
   const top = useRef(null);
 
   useEffect(() => {
-    base44.entities.GraphicVerification.list('-valid_from', 500)
+    mwuk.entities.GraphicVerification.list('-valid_from', 500)
       .then((r) => setItems((r || []).filter((x) => x.image_url && x.bounds && x.valid_from && x.valid_to)))
       .catch(() => setErr('The graphics could not be loaded.'));
   }, []);
@@ -286,7 +286,7 @@ export default function ForecastVerification() {
   const remove = async (it) => {
     if (!window.confirm(`Delete “${it.title || 'this graphic'}” from Forecast Verification?`)) return;
     try {
-      await base44.entities.GraphicVerification.delete(it.id);
+      await mwuk.entities.GraphicVerification.delete(it.id);
       setItems((list) => list.filter((x) => x.id !== it.id));
       setParams((p) => { const n = new URLSearchParams(p); n.delete('id'); return n; }, { replace: true });
     } catch (e) {

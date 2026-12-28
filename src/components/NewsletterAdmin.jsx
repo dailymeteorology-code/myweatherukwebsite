@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { AC } from '@/components/admin/adminTheme';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { Mail, Send, Users, CheckCircle, XCircle, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 
 /* the admin colours: CSS variables that Admin Settings sets for its light and dark themes */
@@ -18,7 +18,7 @@ export default function NewsletterAdmin() {
   const load = async () => {
     setLoading(true);
     try {
-      const subs = await base44.entities.NewsletterSubscriber.list('-subscribed_at');
+      const subs = await mwuk.entities.NewsletterSubscriber.list('-subscribed_at');
       setSubscribers(subs);
     } finally { setLoading(false); }
   };
@@ -40,7 +40,7 @@ export default function NewsletterAdmin() {
 
     for (const sub of verified) {
       try {
-        await base44.integrations.Core.SendEmail({
+        await mwuk.sendEmail({
           to: sub.email,
           subject: subject.trim(),
           body: body.trim() + '\n\n—\nMyWeatherUK Newsletter\nUnsubscribe: reply with "unsubscribe"',
@@ -60,7 +60,7 @@ export default function NewsletterAdmin() {
 
   const handleDelete = async (id) => {
     if (!window.confirm('Remove this subscriber?')) return;
-    await base44.entities.NewsletterSubscriber.delete(id);
+    await mwuk.entities.NewsletterSubscriber.delete(id);
     load();
   };
 

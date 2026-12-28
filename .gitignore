@@ -7,8 +7,6 @@ server/data/db.json.tmp
 server/data/db.json.corrupt-*
 server/uploads/*
 !server/uploads/.gitkeep
-# Regenerated from server/base44-functions on every boot.
-server/.functions-build/
 
 # Local backups — your data, not part of the build.
 backups/

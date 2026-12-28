@@ -2,6 +2,7 @@
 module.exports = {
     darkMode: ["class"],
     content: ["./index.html", "./src/**/*.{ts,tsx,js,jsx}"],
+    blocklist: ["[-:T]"],                                  // part of a pattern in the code, not the name of a style
   theme: {
   	extend: {
   		borderRadius: {

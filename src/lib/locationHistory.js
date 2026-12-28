@@ -11,11 +11,11 @@
  * Signed-out readers get nothing persisted — that is deliberate, not an
  * oversight. Every function here is a no-op without a user.
  */
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 
 export const MAX_RECENT = 8;
 
-const entity = () => base44.entities.LocationSearchHistory;
+const entity = () => mwuk.entities.LocationSearchHistory;
 
 /** Same place? Compare position, not spelling — two gazetteers may differ. */
 const samePlace = (a, b) =>
@@ -25,7 +25,7 @@ const samePlace = (a, b) =>
 /** The signed-in user, or null. Never throws. */
 export async function currentUser() {
   try {
-    return await base44.auth.me();
+    return await mwuk.auth.me();
   } catch {
     return null;
   }

@@ -13,7 +13,7 @@
    span, and the areas are kept with the record so the page can score them against the lightning. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Upload, Loader2, Save, X, ZoomIn, ZoomOut, RotateCcw, MoveHorizontal, MoveVertical, ImagePlus, FolderOpen, DownloadCloud } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { mwuk } from '@/api/mwuk';
 import { loadLand, mercator, traceRings } from './landOutline';
 import { drawStrikes, insideBounds, useFitted } from './GraphicOverlay';
 import { fetchStrikes } from './novaMaps';
@@ -169,7 +169,7 @@ export default function GraphicEditor({ item = null, onSaved, onCancel }) {
     if (!file.type.startsWith('image/')) { setErr('Choose a picture (JPG, PNG or WebP).'); return; }
     setErr(null); setBusy('Uploading…');
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await mwuk.uploadFile(file);
       const img = await new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = file_url; });
       setImage({ url: file_url, w: img.naturalWidth, h: img.naturalHeight });
       setBox(guessBox(img.naturalWidth, img.naturalHeight));
@@ -228,7 +228,7 @@ export default function GraphicEditor({ item = null, onSaved, onCancel }) {
       areas: areas || null, source_graphic: areas ? source : null,
     };
     try {
-      const saved = item ? await base44.entities.GraphicVerification.update(item.id, payload) : await base44.entities.GraphicVerification.create(payload);
+      const saved = item ? await mwuk.entities.GraphicVerification.update(item.id, payload) : await mwuk.entities.GraphicVerification.create(payload);
       onSaved({ ...payload, ...saved });
     } catch (e) {
       setErr(`It could not be saved (${e.message || e}).`);
