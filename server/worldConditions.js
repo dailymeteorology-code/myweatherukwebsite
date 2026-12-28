@@ -1,7 +1,8 @@
 /**
  * The weather right now in the home page's cities outside the UK, from the Met Office's own
  * global model through DataHub site-specific (the key is in .env and never reaches the browser).
- * The UK cities read the UKV analysis instead (/api/location/now).
+ * Since 28 Dec 2026 this is the reserve: the cards read what the cities' own pages do
+ * (/api/location/now), and ask here only for a city that has nothing there.
  *
  * THE QUOTA DECIDES THE SHAPE OF THIS. Site-specific is one call per place, and the allowance is a
  * few hundred calls a day shared with the eclipse tool; spend it and DataHub answers 403 to

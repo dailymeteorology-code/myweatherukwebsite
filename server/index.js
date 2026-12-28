@@ -478,9 +478,9 @@ app.get('/api/modeldata/warnings', (req, res) => {
   }
 });
 
-/* The home page's city cards: the UK ones read the UKV analysis (/api/location/now), the rest
-   the Met Office global model through DataHub on the site's key (worldConditions.js, mounted
-   below), cached so it costs a few dozen calls a day however many people visit. */
+/* The home page's city cards read what the cities' own pages do (/api/location/now); a city that has
+   nothing there falls back on the Met Office global model through DataHub on the site's key
+   (worldConditions.js, mounted below), cached so it costs a few dozen calls a day at most. */
 
 /* Worldwide severe-weather warnings — the WMO's aggregation of every national
    met service's CAP alerts, with the US National Weather Service's GeoJSON

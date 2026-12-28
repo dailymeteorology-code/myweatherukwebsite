@@ -226,7 +226,7 @@ export function BandHeading({ group, cities }) {
 /* ── city card ──────────────────────────────────────────────────────────── */
 
 /* The Location page's live sky inside the card (for this city's weather and the sun's height
-   there now) under its Apple-style symbol. UK and Irish cards open the full forecast. */
+   there now) under its Apple-style symbol. Every card opens the city's forecast. */
 export function CityCard({ city, index, bandId, isWarmest }) {
   const { fmtTemp, fmtWind } = useUnits();
   const { name, current, localTime, error, cond, day, sun, morning, rate, cloud, desc, href, windy } = city;
