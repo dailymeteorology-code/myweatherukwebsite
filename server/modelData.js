@@ -205,6 +205,16 @@ const framesRoot = (model) => path.join(DATA, gridOf(model) === 'uk' ? 'frames' 
 const frameDir = (model, run, v) => (model === 'frost' ? path.join(FROST_RUNS, run, v)
   : ENS_MODELS.has(model) ? path.join(framesRoot(model), 'ens', model, run, v) : path.join(framesRoot(model), model, run, v));
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+/* The maps of now that were made without the radar's image are made again when it comes in after all (mdata/now.py), so a browser
+   does not keep those (28 Dec 2026). */
+let bare = { at: null, of: new Set() };
+export function madeAgain(stamp) {
+  const f = path.join(DATA, 'live', 'now_wx', 'index.json');
+  let at = 0;
+  try { at = fs.statSync(f).mtimeMs; } catch { /* no maps of now here */ }
+  if (at !== bare.at) bare = { at, of: new Set((readJson(f)?.without_radar || []).map((t) => t.replace(/[-:]/g, '').slice(0, 13))) };
+  return bare.of.has(stamp);
+}
 /* The frames sit on an external hard drive that can take most of a second a file when it is busy;
    where files are read in bulk (every catalogue refresh reads ~30 status files) they are read
    without holding up the site (a bulk synchronous read froze it for 2 s on 12 Nov 2026). */
@@ -1260,9 +1270,9 @@ export function mountModelData(app) {
      frames came out ~0.6 s apart and every other request waited behind them. The headers that let a
      browser keep it go out only once the file has opened, so a missing frame is never kept as missing. */
   const IMMUTABLE = 'public, max-age=86400, immutable';
-  const sendGz = (res, f) => {
+  const sendGz = (res, f, cache = IMMUTABLE) => {
     const s = fs.createReadStream(f);
-    s.once('open', () => { res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': IMMUTABLE }); s.pipe(res); });
+    s.once('open', () => { res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': cache }); s.pipe(res); });
     s.once('error', (e) => { if (!res.headersSent) res.status(e.code === 'ENOENT' ? 404 : 500).end(); else res.destroy(e); });
   };
   app.get('/api/modeldata/live/:product/:time', (req, res) => {
@@ -1270,7 +1280,7 @@ export function mountModelData(app) {
     const m = /^(\d{8}T\d{4})\.(jpg|png|bin)$/.exec(time);
     if (!LIVE_PRODUCTS.has(product) || !m) return res.status(400).end();
     const f = path.join(DATA, 'live', product, time);
-    if (m[2] === 'bin') return sendGz(res, f);
+    if (m[2] === 'bin') return sendGz(res, f, product.startsWith('now_') && madeAgain(m[1]) ? 'no-cache' : IMMUTABLE);
     res.sendFile(f, { headers: { 'Cache-Control': IMMUTABLE } }, (e) => { if (e && !res.headersSent) res.status(404).end(); });
   });
 

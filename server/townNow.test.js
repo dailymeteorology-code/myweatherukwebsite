@@ -10,7 +10,7 @@ import { classify, shape, skyNow, windyOf, wxWords } from '../src/lib/ukvLocatio
 import { keepFresh } from '../src/lib/location/nowAt.js';
 
 process.env.MODELDATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mwuk-now-'));
-const { fogSeen, hourNow } = await import('./locationWeather.js');
+const { fogSeen, hourNow, withHour } = await import('./locationWeather.js');
 
 const H = 36e5, from = Date.UTC(2026, 11, 26, 6), now = Date.UTC(2026, 11, 26, 15, 50);           // nearest hour: 16:00, the eleventh
 function forecast(v, chance) {
@@ -81,6 +81,21 @@ test('fog is seen where an airport near by reports it, at a height like the plac
 test('past the forecast\'s last hour there is nothing to say', () => {
   assert.equal(hourNow(forecast({}, 0), from + 60 * H), null);
   assert.equal(hourNow(null, now), null);
+});
+
+/* 28 Dec 2026: with the radar down, or out of its sight, every town was dry */
+test('where there is no radar a town has the rain of its own page', () => {
+  const seen = { t2: 7.1, td2: 6, wind10: 10, gust10: 18, tcc: 95, vis: 12, valid: '2026-12-26T16:00:00.000Z' }, h = { t2: 6, tcc: 80, radar: 1.4, snow: 0, forecast: true, valid: '2026-12-26T16:00:00.000Z' };
+  const without = withHour(seen, h);
+  assert.equal(without.t2, 7.1);
+  assert.equal(without.radar, 1.4);
+  assert.ok(!without.forecast);                                                                // (the rest is measured)
+  assert.equal(classify(skyNow(without)), 'rain');
+  assert.equal(withHour({ ...seen, radar: 0 }, h).radar, 0);                                    // the radar sees that it is dry
+  assert.equal(withHour({ ...seen, radar: 2 }, h).snow, 0);
+  assert.deepEqual(withHour(null, h), { ...h });
+  assert.equal(withHour({ radar: 3 }, h).t2, 6);
+  assert.equal(withHour(seen, null), seen);
 });
 
 /* a page left open: what it shows is read again, and not while nobody looks (28 Dec 2026: "Your places" kept the temperatures the page was opened with) */

@@ -30,7 +30,7 @@
   "Up to date", "No forecast is available", "Its newest run is older than it should be",
   "The outlook is being made", "The month and season outlook is missing", "The last update did not finish",
   "Paused for now", "Not checking for storms", "Checking for storms more slowly than usual", "Waiting for live lightning",
-  "Watching for storms", "New runs are not arriving at the moment", "Starting up",
+  "Watching for storms", "New runs are not arriving at the moment", "Starting up", "Live, but with the rain from the forecast while the radar is down",
   "Not live: the Met Office feed is not answering", "Connected, but strikes are arriving late",
   "Not live: not connected to the network", "No pictures at the moment", "Not checked yet",
   "The forecast is running out: waiting for a new run", "Slow to answer at the moment", "Answering normally",
@@ -286,6 +286,6 @@
   "Max temperature (past {0} h)", "Min temperature (past {0} h)", "Highest temperature ({0} h)", "Lowest temperature ({0} h)", "Precipitation in the last {0} hours",
   "Precipitation in the last {0} days", "Snowfall in the last {0} hours", "Temperature change over {0} hours", "Pressure change over {0} hours", "Rain/precipitation ({0} h)",
   "Flood alert for {0}", "Flood warning for {0}", "Severe flood warning for {0}",
-  "The Met Office has sent nothing since {0}", "EUMETSAT has sent nothing since {0}", "Made with the radar, which has sent nothing since {0}"
+  "The Met Office has sent nothing since {0}", "EUMETSAT has sent nothing since {0}", "No new data since {0}"
  ]
 }

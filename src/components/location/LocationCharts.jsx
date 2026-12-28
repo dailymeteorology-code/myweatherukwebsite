@@ -393,7 +393,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
      variable, on no other"), which hands over the step the moment falls in (`h`) */
   const tipHead = (t, h = null) => (
     <div className="lw-tip-head">
-      <b>{hhmm(t)}</b>{t < obsEnd && <em className="lw-tip-obs">Observed</em>}
+      <b>{hhmm(t)}</b>{t < obsEnd && <em className="lw-tip-obs">{obs.find((h) => h.t >= t)?.rainSaid ? 'Observed, rain from the forecast' : 'Observed'}</em>}
       {h?.cond && <><WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={22} /><span>{wxWords(h)}</span></>}
     </div>
   );

@@ -1,8 +1,11 @@
 """Current conditions on the display grid every 15 minutes, and every day's observed extremes.
 
-    run from `python -m mdata.live update` (every 2 minutes); works only on new radar times
+    run from `python -m mdata.live update` (every 2 minutes); works only on new times
 
-Analysis, at each radar time t:
+Analysis, every quarter of an hour t: as soon as the radar's image of t is in, or without it once it has been waited for
+WAIT_MIN minutes. Until 28 Dec 2026 there was none without an image, and when the Met Office's radar stopped (26 Dec 2026, 14:15)
+the temperature, the wind and the pressure stopped with it, though none of them needs it. Of these maps only the weather's rain
+does: without the image it is MWUK's (rain_at). A time done without its image is done again when that comes in after all.
   1. Background: the newest UKV run's fields at t, linear between its hourly steps (2 km — the
      display grid itself).
   2. Observations: the METAR reports of the UK and Irish airports (NOAA aviationweather.gov, the
@@ -32,7 +35,9 @@ each METAR station's own extremes. Updated with every analysis and kept for good
 """
 from __future__ import annotations
 
+import gzip
 import json
+import struct
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -43,6 +48,7 @@ from . import fog
 from .common import DATA, DX, NX, NY, PROJ, STATIC, X0, Y_TOP, frames_root, read_frame, write_frame, write_json
 from .derived import RT_HI, radar_phase, typed_rate, weather_type
 from .models import UKV, _feels, _windchill
+from .motion import midway, motion
 
 LIVE = DATA / 'live'
 OBS = DATA / 'observed'
@@ -50,6 +56,7 @@ CACHE = LIVE / '_ukv'
 LONDON = ZoneInfo('Europe/London')
 KEEP_H = 12
 PER_CYCLE = 6                                    # analyses per 2-minute cycle (backfill catches up)
+WAIT_MIN = 12                                    # an image is in 5 to 7 minutes after its time: later than this it is not waited for
 # By country, two hours at a time. The bounding-box query this used thinned a large box to 64
 # stations (Luton, Gatwick, Oxford and Newcastle among those left out), and every answer stops
 # at 400 reports, which three hours of the UK's 88 stations overrun.
@@ -366,21 +373,39 @@ def _spread_vis(st, L_km, oro):
     return num / (den + 0.25)
 
 
-def mwuk_vis(t):
-    """MWUK's visibility at t, km (mdata/fog.py: made for the places with every run of its), from its newest run that has the hours about
-    t, between two hours by its logarithm; None where there is none."""
+def _mwuk(t, var, fit=lambda status: True):
+    """(MWUK's map of the whole hour at or before t, that of the next, how far t is from the one to the other: 0 to 1), from its newest
+    run that has both and whose status `fit`s; None where there is none."""
     V0 = t.replace(minute=0, second=0, microsecond=0)
-    f = np.float32((t - V0).total_seconds() / 3600)
+    f = (t - V0).total_seconds() / 3600
     for d in sorted((frames_root('uk') / 'consensus').glob('*Z'), reverse=True)[:4]:
         try:
             h = int((V0 - datetime.strptime(d.name, '%Y%m%dT%H%MZ').replace(tzinfo=timezone.utc)).total_seconds() // 3600)
-            if h < 0 or json.loads((d / 'vis' / 'status.json').read_text()).get('made') != fog.MADE:      # (the way before: the middle of the models')
+            if h < 0 or not fit(json.loads((d / var / 'status.json').read_text())):
                 continue
-            a, b = (np.log(np.maximum(read_frame(d / 'vis' / f'{h + k}.bin')[0], 0.03)) for k in (0, int(f > 0)))
+            a, b = (read_frame(d / var / f'{h + k}.bin')[0] for k in (0, int(f > 0)))
         except Exception:                                         # not made yet, or not that far
             continue
-        return np.exp(a + f * (b - a)).astype(np.float32)
+        return a, b, f
     return None
+
+
+def mwuk_vis(t):
+    """MWUK's visibility at t, km (mdata/fog.py: made for the places with every run of its), between two hours by its logarithm."""
+    got = _mwuk(t, 'vis', lambda status: status.get('made') == fog.MADE)               # (the way before: the middle of the models')
+    if got is None:
+        return None
+    a, b = (np.log(np.maximum(x, 0.03)) for x in got[:2])
+    return np.exp(a + np.float32(got[2]) * (b - a)).astype(np.float32)
+
+
+def rain_at(t):
+    """MWUK's rain at t, mm/h, for a time the radar has no image of (its last one is in the hours after it, mdata/ahead.py): between two
+    hours the rain of the one is carried on and that of the other back; None where there is none."""
+    got = _mwuk(t, 'precip_rate')
+    if got is None or not got[2]:
+        return got and got[0]
+    return midway(*got, 1.0, motion(got[:2], [0.0, 1.0]))
 
 
 def analyse_vis(bg, near, t2, td2, skip=None):
@@ -691,7 +716,9 @@ def analyse(t, reports):
     r1 = radar_1km(t)
     blocks = None if r1 is None else r1.reshape(NY, 2, NX, 2)
     r2 = None if blocks is None else np.nanmean(blocks, axis=(1, 3))
-    pr = np.where(np.isfinite(r2), r2, B.get('precip_rate', 0)) if r2 is not None else B.get('precip_rate', np.zeros((NY, NX)))
+    pr = rain_at(t) if r2 is None else np.where(np.isfinite(r2), r2, B.get('precip_rate', 0))
+    if pr is None:                                                # no radar and no MWUK: the UKV's
+        pr = B.get('precip_rate', np.zeros((NY, NX)))
     # what is falling: rain, sleet, snow or freezing rain (derived.radar_phase), for the weather
     # symbols (as a snow rate, its share of what falls; freezing rain shows as rain there) and as
     # now_ptype, wherever the radar has any echo in the cell
@@ -706,8 +733,6 @@ def analyse(t, reports):
         top = np.nanmax(blocks, axis=(1, 3))
         A['ptype'] = np.where(np.isfinite(top), np.where(top >= 0.05, code, 0), np.nan).astype(np.float32)
         extra['radar_type'] = typed_rate(r1, np.repeat(np.repeat(code, 2, axis=0), 2, axis=1))
-    else:
-        A['ptype'] = np.where(prn >= 0.1, code, 0).astype(np.float32)
     return A, {'stations': len(near), 'used': used, 'radar': r2 is not None, 'cloud': 'satellite' if sat is not None else 'ukv', 'fog': in_fog(near)}, near, extra
 
 
@@ -751,21 +776,36 @@ def type_frames(t, model_ok=False, reports=None):
     return True
 
 
-def write_index(p, cut):
-    """A live layer's index of its times (older ones' frames removed). Each layer on its own: one
+def without_radar():
+    """The times whose maps of now were made without the radar's image (their frames say so)."""
+    out = set()
+    for f in (LIVE / 'now_wx').glob('*.bin'):
+        try:
+            with gzip.open(f) as g:
+                if json.loads(g.read(struct.unpack('<I', g.read(4))[0])).get('radar') is False:
+                    out.add(f.stem)
+        except (OSError, EOFError, ValueError, struct.error):     # being replaced, or cut short
+            pass
+    return out
+
+
+def write_index(p, cut, alone=()):
+    """A live layer's index of its times (older ones' frames removed), and which of them were made without the radar (`alone`: they are
+    made again when its image comes in, so a browser must not keep them: server/modelData.js). Each layer on its own: one
     failing never holds up the rest."""
     d = LIVE / p
     if not d.exists():
         return
     try:
-        keep = []
+        keep, bare = [], []
         for f in sorted(d.glob('*.bin')):
             tt = datetime.strptime(f.stem, '%Y%m%dT%H%M').replace(tzinfo=timezone.utc)
             if tt < cut:
                 f.unlink(missing_ok=True)
             else:
                 keep.append(tt.isoformat())
-        write_json(d / 'index.json', {'product': p, 'times': keep, 'ext': 'bin'})
+                bare += [tt.isoformat()] if f.stem in alone else []
+        write_json(d / 'index.json', {'product': p, 'times': keep, 'ext': 'bin', **({'without_radar': bare} if bare else {})})
         for f in d.glob('*.tmp'):              # a write that failed part-way leaves its temporary file
             if time.time() - f.stat().st_mtime > 600:
                 f.unlink(missing_ok=True)
@@ -1067,18 +1107,29 @@ def publish_day(day, state):
 
 
 # ── the cycle ────────────────────────────────────────────────────────────────
+RADARS = ('now_ptype', 'radar_type')             # the kind of what the radar sees: only at the times of its images
+
+
 def update():
-    """Analyse the radar times that have none yet (newest first, a few per cycle), write the
+    """Analyse the quarter-hours that have none yet (newest first, a few per cycle), write the
     products and their index, and fold each into its day."""
+    now = datetime.now(timezone.utc)
     times = radar_index()
-    if not times:
-        return 'no radar yet'
-    # the radar's times (the 'now' products), and every quarter-hour of today since midnight, so
-    # the day's extremes include the night before the live layers had any of it
-    slots = sorted(set(times) | set(today_slots(max(times))), reverse=True)
-    cut = min(datetime.now(timezone.utc), max(times)) - timedelta(hours=KEEP_H)       # counted from the newest scan: in an outage the last maps stay
+    # The radar's times, and every quarter-hour of today since midnight, so the day's extremes include
+    # the night before the live layers had any of it: up to the newest image, or to the last
+    # quarter-hour whose image is no longer waited for
+    due = now - timedelta(minutes=WAIT_MIN)
+    due -= timedelta(minutes=due.minute % 15, seconds=due.second, microseconds=due.microsecond)
+    slots = sorted(set(times) | set(today_slots(max([due, *times]))) | {due - timedelta(minutes=15 * k) for k in range(12)}, reverse=True)
+
     def stamps(p):
         return {f.stem for f in (LIVE / p).glob('*.bin')} if (LIVE / p).exists() else set()
+
+    def at(stamp):
+        return datetime.strptime(stamp, '%Y%m%dT%H%M').replace(tzinfo=timezone.utc)
+    # what is kept is counted from the newest there is: should nothing come in for long, the last maps stay
+    old = min(now, max(times, default=due)) - timedelta(hours=KEEP_H)
+    cut = min(now, max([*times, *map(at, stamps('now_t2'))], default=due)) - timedelta(hours=KEEP_H)
     # The radar's type first: each recent scan without one gets it now (from its analysis where that
     # is done, from the UKV alone where not), and its index goes out straight away, so the radar loops
     # show rain, snow, sleet and ice within the cycle the scan arrives, even while the analyses are
@@ -1090,16 +1141,16 @@ def update():
     except Exception:
         recent = []
     for t in sorted(times, reverse=True)[:QUICK_TYPES]:
-        if t < cut or f'{t:%Y%m%dT%H%M}' in typed:
+        if t < old or f'{t:%Y%m%dT%H%M}' in typed:
             continue
         try:
             quick += bool(type_frames(t, model_ok=True, reports=recent))
         except Exception as e:
             print(f'[now] type of {t:%H:%M}: {type(e).__name__}: {e}', flush=True)
     if quick:
-        for p in ('now_ptype', 'radar_type'):
-            write_index(p, cut)
-    have = stamps('now_t2')
+        for p in RADARS:
+            write_index(p, old)
+    have, again = stamps('now_t2'), without_radar() & stamps('radar')      # (these have their image since)
     days = {}
 
     def analysed(t):
@@ -1110,7 +1161,7 @@ def update():
             except Exception:
                 days[day] = set()
         stamp = f'{t:%Y%m%dT%H%M}'
-        return stamp in days[day] and (t < cut or stamp in have)
+        return stamp in days[day] and (t < cut or (stamp in have and stamp not in again))
     todo = [t for t in slots if not analysed(t)][:PER_CYCLE]
     made = []
     published = False
@@ -1128,7 +1179,8 @@ def update():
             stamp = f'{t:%Y%m%dT%H%M}'
             if t >= cut:                                        # older slots only feed their day
                 for p, (_, _, enc, _) in NOW.items():
-                    write_frame(LIVE / p / f'{stamp}.bin', A[p[4:]], enc, {'product': p, 'valid': t.isoformat(), 'k': 1, **info})
+                    if p[4:] in A:
+                        write_frame(LIVE / p / f'{stamp}.bin', A[p[4:]], enc, {'product': p, 'valid': t.isoformat(), 'k': 1, **info})
                 if 'radar_type' in extra:
                     write_frame(LIVE / 'radar_type' / f'{stamp}.bin', extra['radar_type'], RADAR_TYPE_ENC,
                                 {'product': 'radar_type', 'valid': t.isoformat(), 'k': 0.5, 'rate_hi': RT_HI, **info})
@@ -1138,8 +1190,7 @@ def update():
                 # the whole cycle had finished. The older slots fill in behind it.
                 if not published:
                     published = True
-                    for p in [*NOW, 'radar_type']:
-                        write_index(p, cut)
+                    index(cut, old)
                     try:
                         from . import live
                         live.catalog()
@@ -1152,19 +1203,24 @@ def update():
     try:
         missing = sorted((stamps('now_t2') & stamps('radar')) - stamps('now_ptype'), reverse=True)
         for stamp in missing[:TYPE_BACKFILL]:
-            t = datetime.strptime(stamp, '%Y%m%dT%H%M').replace(tzinfo=timezone.utc)
-            if t >= cut:
-                type_frames(t, reports=recent)
+            if at(stamp) >= old:
+                type_frames(at(stamp), reports=recent)
     except Exception as e:
         print(f'[now] type backfill: {type(e).__name__}: {e}', flush=True)
     rained = fold_radar()
-    for p in [*NOW, 'radar_type']:
-        write_index(p, cut)
+    index(cut, old)
     for f in CACHE.glob('*.npz') if CACHE.exists() else []:     # background hours older than the window
         if datetime.strptime(f.stem, '%Y%m%dT%H').replace(tzinfo=timezone.utc) < cut - timedelta(hours=2):
             f.unlink(missing_ok=True)
     write_json(OBS / 'days.json', {'days': sorted((p.name for p in OBS.iterdir() if p.is_dir() and (p / 'summary.json').exists()), reverse=True)}) if OBS.exists() else None
     return (f'analysed {made}' if made else 'up to date') + (f', radar into {rained}' if rained else '')
+
+
+def index(cut, old):
+    """The indexes of all these layers: those of now with their times from `cut` on, the radar's by kind with theirs from `old` on."""
+    alone = without_radar()
+    for p in dict.fromkeys([*NOW, *RADARS]):
+        write_index(p, old if p in RADARS else cut, alone)
 
 
 def catalog_entries():
@@ -1175,7 +1231,8 @@ def catalog_entries():
         except Exception:
             idx = {'times': [], 'ext': 'bin'}
         out[p] = {'label': label, 'kind': 'grid', 'source': 'UKV + METAR observations + Met Office radar', 'step': 15,
-                  'times': idx['times'], 'ext': 'bin', 'lo': enc['lo'], 'hi': enc['hi'], 'unit': unit}
+                  'times': idx['times'], 'ext': 'bin', 'lo': enc['lo'], 'hi': enc['hi'], 'unit': unit,
+                  **({'without_radar': idx['without_radar']} if idx.get('without_radar') else {})}
     try:
         idx = json.loads((LIVE / 'radar_type' / 'index.json').read_text())
     except Exception:

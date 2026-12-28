@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.46.009 | 2026-12-28 | Patch | — | The world lightning feed is no longer cut in quiet spells | The Christmas list (Dec) |
+| 1.47.000 | 2026-12-28 | Update | — | Live maps go on when the radar is down | The Christmas list (Dec) |
+| 1.46.009 | 2026-12-28 | Patch | 11f1a0b | The world lightning feed is no longer cut in quiet spells | The Christmas list (Dec) |
 | 1.46.008 | 2026-12-28 | Patch | 00c5e4b | The snow and storm maps no longer wait for one slow source | The Christmas list (Dec) |
 | 1.46.007 | 2026-12-28 | Patch | 24ffd22 | Rain that arrives within the hour starts at the same time in every sentence | The Christmas list (Dec) |
 | 1.46.006 | 2026-12-28 | Patch | 5892bca | Your places and your commute keep up with the page | The Christmas list (Dec) |

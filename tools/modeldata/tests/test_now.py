@@ -1,7 +1,9 @@
 """The right-now analysis (mdata/now.py): what the airports report is spread round them, but not what is only a matter of timing."""
+import json
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
+import pytest
 
 from mdata import fog, now as W
 from mdata.common import NX, NY, write_frame, write_json
@@ -94,3 +96,138 @@ def test_the_live_visibility_is_mwuks_held_to_the_reports(monkeypatch):
     near = {'A': {'id': 'A', 'gx': 600.5, 'gy': 500.5, 'vis': 0.3, 'elev': None, 'wx': 'FG'}}
     a = W.analyse_vis(mine, near, t2, td2)
     assert a[500, 100] < 0.5 and a[500, 600] < 1 and a[100, 900] > 25
+
+
+# ── without the radar (28 Dec 2026) ──────────────────────────────────────────
+UTC = timezone.utc
+SMALL = (60, 80)
+
+
+def rain_run(root, tag, maps):
+    """A run of MWUK with these maps of rain at its hours."""
+    d = root / 'consensus' / tag / 'precip_rate'
+    for h, a in maps.items():
+        write_frame(d / f'{h}.bin', a, VARIABLES['precip_rate'], {})
+    write_json(d / 'status.json', {'state': 'complete'})
+
+
+def band(col, wide=12, shape=(240, 320)):
+    """Rain in a band down the map, with something in it to follow."""
+    j, i = np.meshgrid(np.arange(shape[0]), np.arange(shape[1]), indexing='ij')
+    a = np.clip(1 - np.abs(i - col - 10 * np.sin(j / 23)) / wide, 0, 1) * (4 + 2 * np.sin(j / 9))
+    return a.astype(np.float32)
+
+
+def test_the_rain_without_the_radar_is_mwuks_and_moves_between_its_hours(monkeypatch, tmp_path):
+    monkeypatch.setattr(W, 'frames_root', lambda grid: tmp_path)
+    at = lambda *t: W.rain_at(datetime(2026, 12, 26, *t, tzinfo=UTC))           # noqa: E731
+    assert at(16, 0) is None
+    rain_run(tmp_path, '20261226T1200Z', {4: band(100), 5: band(130)})
+    where = lambda a: float((np.nan_to_num(a).sum(0) * np.arange(a.shape[1])).sum() / np.nan_to_num(a).sum())       # noqa: E731
+    np.testing.assert_allclose(at(16, 0), band(100), atol=0.15)
+    assert abs(where(at(16, 30)) - 115) < 2 and abs(where(at(16, 45)) - 122.5) < 2
+    assert np.nanmax(at(16, 30)) > 4.5                                           # one band, not two halves of one
+    assert at(17, 15) is None                                                    # the run has no 18:00 yet
+    rain_run(tmp_path, '20261226T1500Z', {0: band(40)})                          # a newer run that is still being made
+    assert abs(where(at(16, 30)) - 115) < 2
+
+
+class Lane:
+    """The live lane in a folder of its own, by a clock of its own. The analysis notes what it was asked for."""
+    def __init__(self, folder, monkeypatch):
+        self.live, self.obs, self.clock, self.done = folder / 'live', folder / 'observed', None, []
+        for name, to in (('LIVE', self.live), ('OBS', self.obs), ('CACHE', self.live / '_ukv')):
+            monkeypatch.setattr(W, name, to)
+        lane = self
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return lane.clock.astimezone(tz) if tz else lane.clock
+        monkeypatch.setattr(W, 'datetime', Clock)
+        monkeypatch.setattr(W, 'metars', lambda hours: [])
+        monkeypatch.setattr(W, 'analyse', self.analyse)
+        monkeypatch.setattr(W, 'type_frames', self.type_frames)
+        monkeypatch.setattr(W, 'fold_radar', lambda: [])
+        monkeypatch.setattr(W, 'update_day', self.update_day)
+        from mdata import live
+        monkeypatch.setattr(live, 'catalog', lambda: None)
+
+    def image(self, *stamps):
+        for s in stamps:
+            write_frame(self.live / 'radar' / f'{s}.bin', np.ones(SMALL, np.float32), dict(lo=0, hi=128, scale='sqrt'), {'k': 0.5})
+        times = sorted(f.stem for f in (self.live / 'radar').glob('*.bin'))
+        write_json(self.live / 'radar' / 'index.json', {'times': [datetime.strptime(s, '%Y%m%dT%H%M').replace(tzinfo=UTC).isoformat() for s in times]})
+
+    def seen(self, t):
+        return (self.live / 'radar' / f'{t:%Y%m%dT%H%M}.bin').exists()
+
+    def analyse(self, t, reports):
+        radar = self.seen(t)
+        self.done.append((f'{t:%H%M}', radar))
+        A = {p[4:]: np.full(SMALL, 5, np.float32) for p in W.NOW if radar or p != 'now_ptype'}
+        return A, {'radar': radar}, {}, ({'radar_type': np.zeros(SMALL, np.float32)} if radar else {})
+
+    def type_frames(self, t, model_ok=False, reports=None):
+        assert self.seen(t)
+        for p in W.RADARS:
+            write_frame(self.live / p / f'{t:%Y%m%dT%H%M}.bin', np.zeros(SMALL, np.float32), W.RADAR_TYPE_ENC, {})
+        return True
+
+    def update_day(self, t, A, near):
+        f = self.obs / t.astimezone(W.LONDON).date().isoformat() / 'work' / 'state.json'
+        was = json.loads(f.read_text())['analyses'] if f.exists() else []
+        write_json(f, {'analyses': sorted({*was, f'{t:%Y%m%dT%H%M}'})})
+
+    def run(self, h, m, day=26):
+        """What an update at this time of the day makes."""
+        self.clock, self.done = datetime(2026, 12, day, h, m, tzinfo=UTC), []
+        W.update()
+        return self.done
+
+    def index(self, p):
+        j = json.loads((self.live / p / 'index.json').read_text())
+        return [t[11:16] for t in j['times']], [t[11:16] for t in j.get('without_radar', [])]
+
+
+@pytest.fixture
+def lane(tmp_path, monkeypatch):
+    lane = Lane(tmp_path, monkeypatch)
+    lane.image(*(f'20261226T{h:02d}{m:02d}' for h in range(0, 14) for m in (0, 15, 30, 45)), '20261226T1400', '20261226T1415')
+    while lane.run(14, 21):
+        pass
+    return lane
+
+
+def test_the_maps_of_now_go_on_when_the_radar_stops(lane):
+    assert lane.index('now_t2') == lane.index('radar_type')                     # every scan of the last twelve hours
+    assert lane.index('now_t2')[0][-1] == '14:15' and not lane.index('now_t2')[1]
+    assert lane.run(14, 41) == []                                               # the image of 14:30 may still come
+    assert lane.run(14, 43) == [('1430', False)]
+    assert lane.run(14, 45) == []
+    assert lane.run(15, 28) == [('1515', False), ('1500', False), ('1445', False)]
+    times, alone = lane.index('now_t2')
+    assert times[-1] == '15:15' and alone == ['14:30', '14:45', '15:00', '15:15'] and lane.index('now_wx') == (times, alone)
+    assert lane.index('radar_type')[0][-1] == '14:15' and lane.index('now_ptype')[0][-1] == '14:15'          # what the radar would have seen, nobody knows
+
+
+def test_what_was_made_without_the_radar_is_made_again_with_it(lane):
+    lane.run(15, 28)
+    lane.image('20261226T1445', '20261226T1500')
+    assert lane.run(15, 30) == [('1500', True), ('1445', True)]
+    assert lane.run(15, 32) == []
+    assert lane.index('now_wx')[1] == ['14:30', '15:15']
+    lane.image('20261226T1530')
+    assert lane.run(15, 37) == [('1530', True)]                                 # the radar is back: no waiting
+    assert lane.index('radar_type')[0][-3:] == ['14:45', '15:00', '15:30']
+
+
+def test_a_long_outage_keeps_the_last_radar_maps_and_the_last_twelve_hours_of_now(lane):
+    for day, h in [*((26, h) for h in range(15, 24)), *((27, h) for h in range(4))]:
+        while lane.run(h, 13, day=day):
+            pass
+    times, alone = lane.index('now_t2')
+    assert times[-1] == '03:00' and len(times) == 49 and alone == times
+    assert lane.index('radar_type')[0] == [f'{h:02d}:{m:02d}' for h in range(2, 15) for m in (0, 15, 30, 45)][1:-2]
+    lane.image('20261227T0300')
+    assert lane.run(3, 21, day=27)[0] == ('0300', True)

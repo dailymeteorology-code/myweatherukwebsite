@@ -492,7 +492,7 @@ function pastHours(list, lat, lon) {
   return (list || []).map((o) => {
     const rain = o.rain ?? 0, wx = o.wx == null ? null : Math.round(o.wx);
     const h = {
-      t: o.t, obs: true, span: 1, day: ukDay(o.t),
+      t: o.t, obs: true, span: 1, day: ukDay(o.t), rainSaid: !!o.est,          // (its rain is the forecast's: the radar was down)
       t2: o.t2, td: o.td2, wind: o.wind, gust: o.gust, wdir: o.wdir, mslp: o.mslp, tcc: o.tcc, vis: o.vis,
       precip: rain, precipRate: rain,
       snowRate: wx >= 10 && wx <= 12 ? rain : wx === 9 ? rain * 0.6 : 0,
@@ -718,7 +718,7 @@ function shaped(resp, nowMs) {
     /* today: the radar's rain since midnight and the forecast for the hours still to come. The
        forecast's own total for the whole day counted the hours already gone as forecast, so a
        wet night under a dry morning still read as a rainy day. */
-    const rainSoFar = isToday && observed?.precip_total != null ? observed.precip_total : null;
+    const rainSoFar = isToday && observed?.precip_total != null ? observed.precip_total + past.reduce((s, h) => s + (h.rainSaid && h.day === today ? h.precip : 0), 0) : null;
     const toCome = rainSoFar != null ? falls.filter(({ h }) => h.t > nowMs) : falls;
     const rainAhead = rainSoFar != null ? sum(toCome, amountOf) : null;
     const rain = (rainSoFar ?? 0) + sum(toCome, amountOf);

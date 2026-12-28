@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { OK, DEG, OUT, span, byAge, runState, worst, londonDay, lastDays, record, mountStatus } from './status.js';
-import { feedHealth, layerHealth, sinceWords } from '../src/lib/liveHealth.js';
+import { feedHealth, layerHealth, sinceWords, withoutRadar } from '../src/lib/liveHealth.js';
 
 const H = 3600e3, MIN = 60e3;
 const NOW = Date.parse('2026-12-04T21:30:00Z');
@@ -174,8 +174,45 @@ test('a live feed is late, then down, by the age of its newest picture', () => {
   assert.equal(layerHealth('radar_type', products, now).state, 'down');
   assert.equal(layerHealth('now_wx', products, now).feed, 'now');
   assert.equal(layerHealth('now_wx', products, now).state, 'down');
+  assert.equal(withoutRadar(products, now), null);
   assert.equal(layerHealth('sat_vis', products, now).state, 'ok');
+  /* 28 Dec 2026: with the radar down the maps of now go on, and only the weather, whose rain is the radar's, says so */
+  const going = { ...products, now_t2: { times: [at(18)] } };
+  assert.equal(layerHealth('now_t2', going, now).state, 'ok');
+  assert.deepEqual(layerHealth('now_wx', going, now), { feed: 'radar', state: 'part', at: now - 90 * 60e3 });
+  assert.equal(layerHealth('radar_type', going, now).state, 'down');
+  assert.equal(layerHealth('now_wx', { ...going, radar: { times: [at(12)] } }, now).state, 'ok');
   assert.equal(sinceWords(Date.UTC(2026, 11, 26, 14, 15), now), '14:15');
   assert.equal(sinceWords(Date.UTC(2026, 11, 25, 22, 30), now), '25 Dec, 22:30');
   assert.equal(sinceWords(Date.UTC(2026, 6, 1, 12, 0), Date.UTC(2026, 6, 1, 14, 0)), '13:00');           // the clock on the wall in summer
+});
+
+/* 28 Dec 2026, the user: "keep them going" (the temperature, wind and pressure maps stopped with the radar on 26 Dec) */
+test('while the radar is down its own item is an outage and the live conditions are not', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-')), now = Date.now(), ago = (m) => [new Date(now - m * MIN).toISOString()];
+  let products = {};
+  const srv = http.createServer((req, res) => {
+    const mine = req.url.startsWith('/api/modeldata/live/catalog');
+    res.writeHead(mine ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(mine ? { products } : {}));
+  });
+  await new Promise((r) => { srv.listen(0, '127.0.0.1', r); });
+  t.after(() => srv.close());
+  const ask = async (radar, conditions) => {
+    products = { radar: { times: ago(radar) }, now_t2: { times: ago(conditions) }, sat_ir: { times: ago(20) } };
+    const routes = {};
+    mountStatus({ get: (p, h) => { routes[p] = h; } }, {
+      base: `http://127.0.0.1:${srv.address().port}`, dir, timers: false, env: {}, notify: null,
+      db: { resolveSession: () => null, list: () => [] }, frostRuns: async () => [], novaHealth: () => ({ run_id: null, init_utc: null, sync: {} }),
+    });
+    let body = null;
+    await routes['/api/status']({}, { set() {}, status() { return this; }, json(b) { body = b; } });
+    const of = (id) => body.groups.flatMap((g) => g.items).find((x) => x.id === id);
+    return [of('radar').state, of('conditions').state, of('conditions').text];
+  };
+  assert.deepEqual(await ask(15, 15), [OK, OK, 'Live']);
+  assert.deepEqual(await ask(180, 20), [OUT, DEG, 'Live, but with the rain from the forecast while the radar is down']);
+  const [radar, conditions, text] = await ask(180, 180);
+  assert.deepEqual([radar, conditions], [OUT, OUT]);
+  assert.match(text, /^No new data since /);
 });

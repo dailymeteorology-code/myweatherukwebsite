@@ -836,6 +836,8 @@ export function hourNow(fc, nowMs = Date.now()) {
     mslp: at('mslp'), tcc: at('tcc'), vis: at('vis'), fog: at('fog'), radar: wetOnMap(h) || wetByChance(h) ? r2(Math.max(rateSaid(h), 0.1)) : 0, snow: r2(snowShareOf(h)),
   };
 }
+/** What is observed now (nowAt) with the forecast's hour (hourNow) for what is not. */
+export const withHour = (n, h) => (!h ? n : { ...(n?.t2 == null ? h : null), ...n, radar: n?.radar ?? h.radar, snow: n?.snow ?? h.snow });
 /* Fog now (27 Dec 2026). The analysis has it round about an airport that reports it, and also where MWUK has it and nobody looks: that was
    there in 36 cases of 100 (tools/modeldata/mdata/now.py analyse_vis). So with the visibility under 1 km goes the chance of fog: 100 where an
    airport within 20 km reports it, on ground no more than 120 m above the place's or 250 m below it (the same cloud, as the reports are
@@ -969,6 +971,7 @@ function pastHoursAt(lat, lon) {
       if (t > now) continue;
       const h = { t };
       m.fields.forEach(([name], k) => { h[name] = r2(dec[k](buf[k * S + slot])); });
+      if (m.without_radar?.includes(slot)) h.est = true;                       // its rain is the forecast's: the radar was down
       if (h.t2 != null) out.push(h);
     }
   }
@@ -1416,12 +1419,13 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     const got = await abroadAt(lat, lon, { height: heightAbroad(lat, lon, far), zone: far.zone || 'UTC' }), h = hourNow(got?.forecast);
     return h && { ...h, ...got.now, world: true };
   };
-  /* here: what is observed now, and the forecast's hour where there is none, or where the radar's rain has no type */
+  /* here: what is observed now, and the forecast's hour where there is none, or where the radar's rain has no type; its rain where there
+     is no radar (28 Dec 2026: with that down, or out of its sight, every town was dry) */
   const nowHere = async (lat, lon) => {
     const n = nowAt(lat, lon), blind = n?.t2 == null;
-    if (!blind && !(n.vis < 1) && (n.snow != null || !(n.radar >= 0.1))) return n;
-    const fc = (await pointAt(lat, lon).catch(() => null))?.fc, h = hourNow(fc);
-    return fogNow(!h ? n : blind ? { ...h, ...n, snow: n?.snow ?? h.snow } : { ...n, snow: n.snow ?? h.snow }, fc, lat, lon);
+    if (!blind && n.radar != null && !(n.vis < 1) && (n.snow != null || n.radar < 0.1)) return n;
+    const fc = (await pointAt(lat, lon).catch(() => null))?.fc;
+    return fogNow(withHour(n, hourNow(fc)), fc, lat, lon);
   };
   app.get('/api/location/now', async (req, res) => {
     const pts = String(req.query.p || '').split('|').slice(0, 12).map((x) => x.split(',').map(Number))

@@ -13,6 +13,10 @@ frame a quarter of an hour. Each whole hour of it goes into the day's own store 
 slot = whole hours since the day's midnight in London (a day has 23, 24 or 25 of them). The values are the
 frames' own 0-254 steps (255 = none), each field in its live encoding; `rain` is the radar's mean rate over the
 hour to the slot's time (its four quarter-hour scans, mm in that hour), on the 2 km grid.
+
+While the radar is down (28 Dec 2026) the hours go on, with MWUK's rain: hours.json lists those as `without_radar`. One that
+was put away before all its radar images were in stays `open` ({slot: [its images then, whether its maps had theirs]}) and is
+made again when there are more.
 """
 from __future__ import annotations
 
@@ -22,8 +26,9 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
+from .carry import amount
 from .common import NX, NY, encode, read_frame, write_json
-from .now import LIVE, LONDON, NOW, OBS
+from .now import LIVE, LONDON, NOW, OBS, _mwuk, without_radar
 
 FIELDS = (('t2', 'now_t2'), ('td2', 'now_td2'), ('wind', 'now_wind10'), ('gust', 'now_gust10'), ('wdir', 'now_wdir10'),
           ('mslp', 'now_mslp'), ('tcc', 'now_tcc'), ('vis', 'now_vis'), ('wx', 'now_wx'), ('rain', None))
@@ -42,14 +47,17 @@ def _midnight(day: str):
     return d.astimezone(timezone.utc)
 
 
+def _images(t):
+    """The radar's images of the hour to t that are here."""
+    files = (LIVE / 'radar' / f'{t - timedelta(minutes=m):%Y%m%dT%H%M}.bin' for m in (45, 30, 15, 0))
+    return [f for f in files if f.exists()]
+
+
 def _rain_hour(t):
-    """mm in the hour to t: the mean of its quarter-hour radar scans (at least two), 1 km -> 2 km."""
+    """(mm in the hour to t, whether the radar saw it): the mean of its quarter-hour scans (at least two), 1 km -> 2 km; else
+    what falls in it by MWUK (None where that has no such hour)."""
     got = []
-    for m in (45, 30, 15, 0):
-        s = t - timedelta(minutes=m)
-        f = LIVE / 'radar' / f'{s:%Y%m%dT%H%M}.bin'
-        if not f.exists():
-            continue
+    for f in _images(t):
         try:
             a, _ = read_frame(f)
         except Exception:
@@ -59,9 +67,10 @@ def _rain_hour(t):
         if a.shape == (NY, NX):
             got.append(a)
     if len(got) < 2:
-        return None
+        maps = _mwuk(t - timedelta(minutes=30), 'precip_rate')       # the hour before and t's own
+        return maps and amount(*maps[:2]), False
     with np.errstate(invalid='ignore'):
-        return np.nanmean(np.stack(got), axis=0)
+        return np.nanmean(np.stack(got), axis=0), True
 
 
 def _state(day):
@@ -86,9 +95,10 @@ def _store(day):
 
 
 def update():
-    """Every whole hour the live analysis still has and the day's store has not: a few a cycle."""
+    """Every whole hour the live analysis still has and the day's store has not, or not with all of its radar: a few a cycle."""
     if not (LIVE / 'now_t2').exists():
         return 'no analysis'
+    alone = without_radar()
     stamps = sorted((f.stem for f in (LIVE / 'now_t2').glob('*.bin') if f.stem.endswith('00')), reverse=True)
     done, open_ = [], {}
     for stamp in stamps:
@@ -100,13 +110,14 @@ def update():
             open_[day] = _store(day)
         st, mm = open_[day]
         slot = int(round((t - datetime.fromisoformat(st['start'])).total_seconds() / 3600))
-        if not 0 <= slot < SLOTS or slot in st['have']:
+        has, was = [len(_images(t)), stamp not in alone], st.setdefault('open', {})
+        if not 0 <= slot < SLOTS or (slot in st['have'] and was.get(str(slot), has) == has):
             continue
-        layers = []
+        layers, seen = [], True
         for name, p in FIELDS:
             a = None
             if p is None:
-                a = _rain_hour(t)
+                a, seen = _rain_hour(t)
             else:
                 f = LIVE / p / f'{stamp}.bin'
                 if f.exists():
@@ -117,6 +128,10 @@ def update():
             layers.append(np.full((NY, NX), 255, np.uint8) if a is None or a.shape != (NY, NX) else encode(a, _enc(p)))
         mm[:, :, :, slot] = np.stack(layers, axis=-1)
         st['have'] = sorted(set(st['have']) | {slot})
+        st['without_radar'] = sorted(set(st.get('without_radar', [])) - {slot} | (set() if seen else {slot}))
+        was.pop(str(slot), None)
+        if has != [4, True]:
+            was[str(slot)] = has
         done.append(f'{day} {slot:02d}')
     for day, (st, mm) in open_.items():
         mm.flush()

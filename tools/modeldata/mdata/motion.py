@@ -141,3 +141,12 @@ def carried(r, moves, hours):
     ok = (j >= 0) & (j < ny) & (i >= 0) & (i < nx)
     out[ok] = r[j[ok], i[ok]]
     return out
+
+
+def midway(a, b, f, hours, moves):
+    """The rain a part f of the way from map a to map b, which are so many hours apart: the first carried on and the second carried back
+    to that moment, the nearer in time counting for more; the one alone where the other does not see."""
+    if moves is not None:
+        a, b = carried(a, moves, f * hours), carried(b, moves, (f - 1) * hours)
+    mix = (1 - f) * a + f * b
+    return np.where(np.isfinite(mix), mix, np.where(np.isfinite(a), a, b)).astype(np.float32)

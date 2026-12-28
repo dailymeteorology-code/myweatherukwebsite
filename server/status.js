@@ -21,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FEEDS, feedHealth, sinceWords } from '../src/lib/liveHealth.js';
+import { FEEDS, feedHealth, sinceWords, withoutRadar } from '../src/lib/liveHealth.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MIN = 60e3, H = 3600e3;
@@ -309,12 +309,13 @@ export function mountStatus(app, {
       if (!live.ok) return { id, name, blurb, ...unreachable(name) };
       /* the rule the maps themselves go by when they say that they are down (src/lib/liveHealth.js) */
       const { state: is, at } = feedHealth(feed, live.json?.products?.[key]?.times?.at(-1), now), state = { ok: OK, late: DEG, down: OUT }[is];
-      const text = state === OK ? 'Live' : at == null ? 'No pictures at the moment' : state === OUT ? (feed === 'now' ? `Made with the radar, which has sent nothing since ${sinceWords(at, now)}` : `${FEEDS[feed].from} has sent nothing since ${sinceWords(at, now)}`) : `The newest picture is ${span(now - at)} old`;
+      const text = state === OK ? 'Live' : at == null ? 'No pictures at the moment' : state === OUT ? (feed === 'now' ? `No new data since ${sinceWords(at, now)}` : `${FEEDS[feed].from} has sent nothing since ${sinceWords(at, now)}`) : `The newest picture is ${span(now - at)} old`;
       return { id, name, blurb, state, text, at: iso(at), atLabel: 'Newest picture' };
     };
     liveItems.push(liveProduct('radar', 'radar', 'Rain radar', 'The Met Office 1 km radar, every 15 minutes', 'radar'));
     liveItems.push(liveProduct('satellite', 'sat_ir', 'Satellite', 'Meteosat pictures, every 10 minutes', 'sat'));
-    liveItems.push(liveProduct('conditions', 'now_t2', 'Live conditions map', 'Temperature, wind and weather right now', 'now'));
+    const conditions = liveProduct('conditions', 'now_t2', 'Live conditions map', 'Temperature, wind and weather right now', 'now');
+    liveItems.push(live.ok && withoutRadar(live.json?.products, now) ? { ...conditions, state: DEG, text: 'Live, but with the rain from the forecast while the radar is down' } : conditions);
     {
       const at = Date.parse(db ? await safe(() => db.list('CachedWarnings')[0]?.fetched_at, null) : null);
       const state = db ? byAge(now - at, 100 * MIN, 6 * H) : OUT;

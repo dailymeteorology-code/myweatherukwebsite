@@ -397,23 +397,26 @@ function useRunFrames(model, run, v, wantStep, on) {
 /* frames of one more variable of the same model run (wind direction, weather type, cloud) */
 const useCompanion = (model, run, v, wantStep, on) => useRunFrames(model, run, v, wantStep, on)?.frames ?? null;
 
+/* A picture of a live product by its time, as this page keeps count of those it has. One made without the radar is another than the one
+   that takes its place when its scan has come in (mdata/now.py), so that is asked for then. */
+const liveId = (prod) => (t) => (prod?.without_radar?.includes(t) ? `${t} without radar` : t);
 /* a live product's frames by time (ms), for overlays: cloud under the radar, arrows, symbols */
 function useLiveCompanion(liveCat, product, on) {
   const [frames, setFrames] = useState({});
   const prod = on && product ? liveCat?.products?.[product] : null;
-  const times = prod?.times?.join(',') || '';
+  const id = liveId(prod), times = prod?.times?.map(id).join(',') || '';
   const got = useRef(new Set());
   useEffect(() => { got.current = new Set(); setFrames({}); }, [product]);
   useEffect(() => {
     if (!prod?.times?.length) return undefined;
     const ac = new AbortController();
     let alive = true;
-    const todo = prod.times.filter((t) => !got.current.has(t)).reverse();
+    const todo = prod.times.filter((t) => !got.current.has(id(t))).reverse();
     (async () => {
       for (let i = 0; i < todo.length && alive; i += 6) {
         await Promise.all(todo.slice(i, i + 6).map(async (t) => {
-          got.current.add(t);
-          try { const f = await loadLive(product, t, prod.ext, ac.signal); if (alive) setFrames((o) => ({ ...o, [Date.parse(t)]: f })); } catch { got.current.delete(t); }
+          got.current.add(id(t));
+          try { const f = await loadLive(product, t, prod.ext, ac.signal); if (alive) setFrames((o) => ({ ...o, [Date.parse(t)]: f })); } catch { got.current.delete(id(t)); }
         }));
       }
     })();
@@ -844,6 +847,7 @@ export default function ModelData() {
   const liveItem = LIVE[liveKey];
   const liveProd = liveCat?.products?.[liveItem.src];
   const health = isLive && liveCat ? layerHealth(liveItem.src, liveCat.products) : null, liveDown = health?.state === 'down';     // is its feed still coming?
+  const livePart = health?.state === 'part';                   // the weather, going on without the radar: with the forecast's rain
   const preset = PRESET[presetKey];
   /* the threshold as typed: kept as text while typing ('-', '1.'), applied whenever it is a number */
   const [thrText, setThrText] = useState('50');
@@ -1309,10 +1313,10 @@ export default function ModelData() {
   useEffect(() => {
     if (!isLive || !liveProd?.times?.length || !liveProd.ext) return undefined;
     const ac = new AbortController();
-    const times = liveProd.times;
+    const times = liveProd.times, id = liveId(liveProd);
     const at = wantStep.current && times.some((t) => Date.parse(t) === wantStep.current) ? wantStep.current : Date.parse(times[times.length - 1]);
-    const todo = times.filter((t) => !liveWant.current.has(t));
-    todo.forEach((t) => liveWant.current.add(t));
+    const todo = times.filter((t) => !liveWant.current.has(id(t)));
+    todo.forEach((t) => liveWant.current.add(id(t)));
     const shown = new Set();
     /* as the forecast layers' (lib/modelViewer framePool): six on their way at all times, nearest
        the time on screen first; any not shown when this ends are asked for again next time */
@@ -1320,10 +1324,10 @@ export default function ModelData() {
       load: (t) => loadLive(liveItem.src, t, liveProd.ext, ac.signal),
       near: (t) => Math.abs(Date.parse(t) - at),
       got: (b) => { const add = {}; for (const t in b) { shown.add(t); add[Date.parse(t)] = b[t]; } setFrames((o) => ({ ...o, ...add })); },
-      failed: (t) => liveWant.current.delete(t),
+      failed: (t) => liveWant.current.delete(id(t)),
     });
     pool.add(todo);
-    return () => { pool.stop(); ac.abort(); for (const t of todo) if (!shown.has(t)) liveWant.current.delete(t); };
+    return () => { pool.stop(); ac.abort(); for (const t of todo) if (!shown.has(t)) liveWant.current.delete(id(t)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, liveSrc, liveProd]);
 
@@ -1848,7 +1852,8 @@ export default function ModelData() {
   /* where the live and observed layers are from (a forecast's key names its model and run) */
   const credit = !model || !timeSteps ? '' : isObs
     ? (['precip_total', 'rain_rate_max'].includes(obsKey) ? 'Met Office radar via AWS' : 'UKV analysis + METAR station reports')
-    : (liveItem.src === 'radar' ? 'Met Office radar via AWS' : liveItem.src === 'radar_type' ? 'Met Office radar via AWS · type from UKV + METAR' : liveItem.src.startsWith('now_') ? 'UKV + METAR + Met Office radar' : liveProd?.source?.startsWith('Meteosat') ? `${liveProd.source} · EUMETSAT` : 'EUMETSAT');
+    : (liveItem.src === 'radar' ? 'Met Office radar via AWS' : liveItem.src === 'radar_type' ? 'Met Office radar via AWS · type from UKV + METAR'
+      : liveItem.src === 'now_wx' ? `UKV + METAR + ${livePart ? 'MWUK' : 'Met Office radar'}` : liveItem.src.startsWith('now_') ? 'UKV + METAR station reports' : liveProd?.source?.startsWith('Meteosat') ? `${liveProd.source} · EUMETSAT` : 'EUMETSAT');
   /* the line under the headline and the badge, for the STRATA graphic */
   const radarObs = ['precip_total', 'rain_rate_max'].includes(obsKey);
   /* the line under the headline: only the Chances' question (the user asked, 15 Nov 2026, for no short
@@ -3897,7 +3902,7 @@ export default function ModelData() {
           style={{ width: '100%', height: '100%', display: 'block', cursor: interacting ? 'grabbing' : 'crosshair', touchAction: 'none' }} />
       </div>
       {/* the feed behind this layer has stopped: said over its map */}
-      {liveDown && <LiveOutage health={health} label={liveItem.label} style={{ zIndex: 1, ...(phone ? { top: topH + 74, right: 48 } : { top: topH + 4 }) }} />}
+      {(liveDown || livePart) && <LiveOutage health={health} label={liveItem.label} style={{ zIndex: 1, ...(phone ? { top: topH + 74, right: 48 } : { top: topH + 4, ...(['square', 'portrait', 'story'].includes(frameKey) && { justifyContent: 'flex-start' }) }) }} />}
       {!auth.loading && !timeSteps && (lockedModel(model) || lockedModel(modelB)) && (() => {
         const lm = lockedModel(model) ? model : modelB, name = SHORT_NAMES[lm.id] || lm.label;
         return (
