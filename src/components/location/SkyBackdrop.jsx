@@ -263,6 +263,7 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
     [cond, group, phase, wind, wdir, rate, cloud, rainbow, aurora, meteors]);
   const paramsRef = useRef(params);
   useEffect(() => { paramsRef.current = params; }, [params]);
+  const stillRef = useRef(null);                           // reduced motion: draws a card's still sky again
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -746,10 +747,11 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
     const onResize = () => { resize(); if (reduce) frame(performance.now()); };
     let ro = null, io = null;
     if (contained) {
+      stillRef.current = reduce ? () => frame(performance.now()) : null;
       ro = new ResizeObserver(onResize);
       ro.observe(wrapRef.current);
       /* a card off screen stops drawing until it is scrolled back */
-      io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; start(); });
+      io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; if (reduce) frame(performance.now()); else start(); });
       io.observe(wrapRef.current);
     } else {
       window.addEventListener('resize', onResize);
@@ -767,15 +769,18 @@ export default function SkyBackdrop({ cond = 'cloudy', sun = 30, morning = true,
     return () => {
       cancelAnimationFrame(raf);
       ro?.disconnect(); io?.disconnect();
+      stillRef.current = null;
       if (!contained) window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [contained]);
 
-  /* a reduced-motion reader still gets the new sky when the weather changes */
+  /* a reduced-motion reader still gets the new sky when the weather changes. A card draws its own again: it does not listen to the
+     window (28 Dec 2026: the home page's cities kept the cloud they have while loading, sunny Rome and a clear Tokyo as well) */
   useEffect(() => {
-    if (STILL || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) window.dispatchEvent(new Event('resize'));
-  }, [params]);
+    if (contained) stillRef.current?.();
+    else if (STILL || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) window.dispatchEvent(new Event('resize'));
+  }, [params, contained]);
 
   return (
     <div ref={wrapRef} aria-hidden="true" style={{ position: contained ? 'absolute' : 'fixed', inset: 0, zIndex: 0, pointerEvents: 'none', overflow: 'hidden' }}>
