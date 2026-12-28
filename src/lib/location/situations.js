@@ -42,11 +42,25 @@ function spells(cells, min = 1, gapH = 3) {
   return out;
 }
 
+/* How far you can see and how cold the ground is are given for the hour itself, not for the hour up to it as rain is: a spell of either
+   lasts from its first hour (or is there already, `here`, where that is the first hour of all) to the next hour without, as in the
+   day's own chart and in the words. `open`: it goes on past the hours asked for */
+function standing(cells, gapH = 3) {
+  const after = (t) => cells.find((c) => c.t > t)?.t ?? t + 36e5;
+  return spells(cells, 1, gapH).map((s) => {
+    const here = s.hours[0] === cells[0];
+    return { ...s, here, open: s.hours.at(-1) === cells.at(-1), from: here ? s.from : s.hours[0].t, to: after(s.hours.at(-1).t) };
+  });
+}
+/* "from 23:00 to 09:00 tomorrow"; there already: until when, not from when, as nobody has said when it came */
+const lasts = (s, nowMs, ahead) => `${s.broken ? 'on and off ' : ''}${!s.here ? fromTo(s.from, s.to, nowMs, s.open)
+  : s.open ? `for at least the next ${ahead} hours` : `until ${when(s.to, nowMs)}`}`;
+
 /* ── 30 road ice: the model's ground (skin) temperature at or below freezing on wet or damp surfaces ──
    2: icy stretches likely (rain, sleet or snow in the last three hours, or lying snow, freezing)
    1: patches of frost or ice possible (dew or frost forming on frozen ground, or freezing just after rain) */
-export function roadIce(model, nowMs = Date.now()) {
-  const hs = within(model, nowMs - 30 * 60e3, nowMs + 36 * 36e5).filter((h) => h.ground != null);
+export function roadIce(model, nowMs = Date.now(), ahead = 36) {
+  const hs = within(model, nowMs - 30 * 60e3, nowMs + ahead * 36e5).filter((h) => h.ground != null);
   if (!hs.length) return null;
   const cells = hs.map((h, i) => {
     const g = h.ground;
@@ -59,11 +73,11 @@ export function roadIce(model, nowMs = Date.now()) {
     else if (g <= 1 && recentWet && (h.t2 ?? 9) <= 1) level = 1;
     return { t: h.t, span: h.span || 1, level, ground: g };
   });
-  const sp = spells(cells);
+  const sp = standing(cells);
   if (!sp.length) return null;
   const first = sp[0];
   const cold = hs.reduce((a, b) => (b.ground < a.ground ? b : a));
-  const span = `${first.broken ? 'on and off ' : ''}${fromTo(first.from, first.to, nowMs, first.to >= hs[hs.length - 1].t)}`;
+  const span = lasts(first, nowMs, ahead);
   const headline = first.level >= 2 ? `Untreated roads and paths icy ${span}` : `Patches of frost or ice possible ${span}`;
   return { cells, spells: sp, headline, cold: { t: cold.t, v: cold.ground } };
 }
@@ -79,19 +93,11 @@ export function fogSpells(model, nowMs = Date.now(), ahead = 36) {
     const { vis, fog } = i ? h : own;
     return { t: h.t, span: h.span || 1, level: vis >= 1 || snowsHard(h) ? 0 : vis < 0.2 ? 2 : 1, vis, fog };
   });
-  /* how far you can see is given for the hour itself, not for the hour up to it as rain is: a spell lasts from its first foggy hour (or is
-     there already, where that is the first hour of all) to the next hour without, as in the day's own chart and in the words */
-  const after = (t) => cells.find((c) => c.t > t)?.t ?? t + 36e5;
-  const sp = spells(cells, 1, 1).map((s) => {
-    const here = s.hours[0] === cells[0];
-    return { ...s, here, open: s.hours.at(-1) === cells.at(-1), from: here ? s.from : s.hours[0].t, to: after(s.hours.at(-1).t), likely: fogLikely(s.hours) };
-  });
+  const sp = standing(cells, 1).map((s) => ({ ...s, likely: fogLikely(s.hours) }));
   if (!sp.length) return null;
   const first = sp[0];
   const worst = first.hours.reduce((a, b) => (b.vis < a.vis ? b : a));
-  /* there already: until when, not from when, as nobody has said when it came */
-  const time = !first.here ? fromTo(first.from, first.to, nowMs, first.open) : first.open ? `for at least the next ${ahead} hours` : `until ${when(first.to, nowMs)}`;
-  const span = `${first.broken ? 'on and off ' : ''}${time}`;
+  const span = lasts(first, nowMs, ahead);
   const headline = `${!first.likely ? 'Fog patches possible' : first.level >= 2 ? 'Dense fog' : 'Fog'} ${span}, visibility down to ${worst.vis < 1 ? `${Math.round(worst.vis * 1000 / 10) * 10} m` : `${worst.vis.toFixed(1)} km`}`;
   return { cells, spells: sp, headline };
 }
@@ -166,7 +172,7 @@ export function nightSky(model, kp, nowMs = Date.now()) {
     const next = days[days.indexOf(d) + 1];
     const rise = next?.sun?.rise ?? set + 14 * 36e5;
     if (rise < nowMs) continue;
-    const hs = model.full.filter((h) => h.t > Math.max(set, nowMs - 36e5) && h.t <= rise && (h.sun ?? 0) < -12 && h.tcc != null);
+    const hs = model.full.filter((h) => h.t > Math.max(set, nowMs - 30 * 60e3) && h.t <= rise && (h.sun ?? 0) < -12 && h.tcc != null);
     if (!hs.length) continue;
     const cloud = hs.reduce((s, h) => s + h.tcc, 0) / hs.length;
     const mid = (set + rise) / 2;
@@ -194,7 +200,8 @@ export function nightSky(model, kp, nowMs = Date.now()) {
     nights.push({
       day: d.day, label: dayLabel(d.day, ukDay(nowMs)) === 'Today' ? 'Tonight' : `${dayLabel(d.day, ukDay(nowMs))} night`,
       set, rise, cloud, moon, score, word: score >= 8 ? 'Excellent' : score >= 6 ? 'Good' : score >= 4 ? 'Fair' : 'Poor',
-      best: best && best.length >= 2 ? { from: best[0].t - 36e5, to: best[best.length - 1].t } : null,
+      /* the cloud is the hour's own too: from the first clear one to the next without, or to the last of the dark */
+      best: best && best.length >= 2 ? { from: best[0].t, to: (hs[hs.indexOf(best.at(-1)) + 1] ?? best.at(-1)).t } : null,
       showers, kpMax, kpNeed: need, aurora,
     });
   }

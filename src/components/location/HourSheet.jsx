@@ -31,6 +31,10 @@ export function hourFor(model, ms) {
   return best && Math.abs(best.t - ms) <= 3 * 36e5 ? best : null;
 }
 
+/* from a week ahead on with its date: "Thu" was both this week's and the next one's */
+const dayNamed = (day, today = ukDay(Date.now())) => (Date.parse(day) - Date.parse(today) < 7 * 864e5 ? dayLabel(day)
+  : `${dayLabel(day)} ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`);
+
 const PHONE = '(max-width: 640px)';
 
 function Row({ icon: Icon, label, value, sub, children }) {
@@ -77,7 +81,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
   const ts = thunderRisk(x.nova);
   const bf = beaufort(x.wind);
   const moon = moonPhase(h.t);
-  const when = isNow ? 'Now' : `${dayLabel(h.day)} ${hhmm(h.t)}`;
+  const when = isNow ? 'Now' : `${dayNamed(h.day)} ${hhmm(h.t)}`;
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(linkFor(h.t)); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard blocked */ }
@@ -151,7 +155,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
           {sc && <Row icon={Snowflake} label="Snow chance" value={sc.word}><i className="lw-sh-kind" style={{ background: sc.colour }} /></Row>}
           {ts && <Row icon={Zap} label="Thunderstorms" value={inPct(x.nova.p / 100)} sub={`${ts.word} risk · TCM NOVA`} />}
           <Row icon={Wind} label="Wind" value={`${U.fmtWind(x.wind)} ${compass(x.wdir)}`} sub={`gusts ${U.fmtWind(x.gust)} · ${bf.name.toLowerCase()}`}>
-            <svg className="lw-sh-arrow" width="14" height="14" viewBox="-5 -5 10 10" style={{ transform: `rotate(${(x.wdir ?? 0) + 180}deg)` }} aria-hidden="true"><path d="M0 -5 L3.5 3 L0 1.4 L-3.5 3Z" fill="currentColor" /></svg>
+            <svg className="lw-sh-arrow" width="14" height="14" viewBox="-5 -5 10 10" style={{ transform: `rotate(${(x.wdir ?? 0) + 180}deg)` }} aria-hidden="true"><path d="M0 -5 L2.6 4 L0 2.3 L-2.6 4Z" fill="currentColor" /></svg>
           </Row>
           {x.tcc != null && (
             <Row icon={Cloud} label="Cloud" value={`${Math.round(x.tcc)}%`}

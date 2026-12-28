@@ -4,8 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hailSize } from '../src/lib/location/storm.js';
-import { amountOf, chanceOf, compareDays, dayText, howDry, quartersOf, shape, onward, nextHoursText, minutelyText, rainSoon, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
-import { eventsAhead, fogSpells, snowSettle } from '../src/lib/location/situations.js';
+import { amountOf, bandOf, chanceOf, compareDays, dayText, howDry, quartersOf, rainAheadText, rateOf, shape, onward, nextHoursText, minutelyText, rainSoon, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
+import { eventsAhead, fogSpells, nightSky, roadIce, snowSettle } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
 
@@ -42,6 +42,29 @@ test('the next hour in words knows of every shower in it, not of the first alone
   assert.equal(minutelyText(of([0, 8, 0.4], [20, 61, 0.5]), 'Showers'), 'Showers now, on and off for at least the next hour.');
   assert.equal(minutelyText(of([0, 8, 0.4], [13, 14, 0.4])), 'Light rain now, stopping in about 8 min.');              // one wet minute is no shower
   assert.equal(minutelyText(of([5, 12, 0.4], [30, 45, 0.6, 'sleet'])), 'Precipitation starting in about 5 min, on and off: rain, then sleet.');
+  /* a page left alone for a while knows less than an hour of it */
+  const less = of([0, 8, 0.4], [20, 61, 0.5]);
+  assert.equal(minutelyText({ ...less, mins: less.mins.slice(0, 41) }, 'Showers'), 'Showers now, on and off for the next 40 min.');
+  /* snow that turns to rain within the hour (Aviemore, 28 Dec 2026) */
+  const snowThen = (o) => ({ ...o, mins: o.mins.map((m, i) => ({ ...m, kind: i < 20 ? 'snow' : 'rain' })) });
+  assert.equal(minutelyText(snowThen(of([0, 10, 0.4], [33, 61, 0.6])), 'Snow'), 'Snow now, turning to rain in about 33 min and carrying on for at least the next hour.');
+  assert.equal(minutelyText(snowThen(of([0, 40, 0.4])), 'Snow'), 'Snow now, turning to rain in about 20 min and stopping in about 40 min.');
+});
+
+test('the 12 hours of the rain card in words: now, what comes after it, and only a heavier hour as the heaviest', () => {
+  const nowMs = Math.floor(Date.now() / H) * H, at = (k, rate, cond) => ({ t: nowMs + (k + 1) * H, span: 1, precip: rate, precipRate: rate, cond: cond ?? (rate ? 'lightRain' : 'cloudy'), isDay: true });
+  const hs = (rates) => Array.from({ length: 12 }, (_, k) => at(k, rates[k] ?? 0)), says = (now, rates) => rainAheadText({ now: { span: 0, precipRate: now, cond: now ? (now >= 4 ? 'heavyRain' : 'showers') : 'cloudy' }, full: [], minutely: null }, hs(rates));
+  const clock = (k) => new Date(nowMs + k * H).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  assert.equal(says(0, {}), 'No rain in the next 12 hours.');
+  assert.equal(says(1, {}), 'Showers now, then dry for the next 12 hours.');
+  assert.equal(says(6, { 5: 0.5 }), 'Heavy rain now.');
+  assert.equal(says(1, { 5: 3 }), `Showers now, heaviest around ${clock(5)}.`);
+  assert.equal(says(0, { 3: 0.4 }), `Light rain from about ${clock(3)}.`);
+  assert.equal(says(0, { 3: 0.4, 6: 2 }), `Light rain from about ${clock(3)}, heaviest around ${clock(6)}.`);
+  /* something else than now in its heaviest hour: that is named ("Snow now, heaviest around 21:00" was 5 mm of rain) */
+  const now = { span: 0, precipRate: 0.1, cond: 'snow' }, rain = hs({}).map((h, k) => (k === 2 ? at(2, 5, 'heavyRain') : h)), snow = hs({}).map((h, k) => (k === 2 ? at(2, 3, 'heavySnow') : h));
+  assert.equal(rainAheadText({ now, full: [], minutely: null }, rain), `Snow now, heavy rain around ${clock(2)}.`);
+  assert.equal(rainAheadText({ now, full: [], minutely: null }, snow), `Snow now, heaviest around ${clock(2)}.`);
 });
 
 test('what changed since the last run never gives a day another number than the page', () => {
@@ -270,6 +293,56 @@ test('fog that is there already is not told as still to come', (t) => {
   assert.match(nextHoursText(wet), /Fog clearing by about 03:00 overnight\.$/); assert.ok(wet.full.some((h) => isWet(h.cond) && inFog(h)));
   assert.equal(nextHoursText(at(() => 0.1, () => -2)), 'Dry for the next 12 hours. Staying foggy and below freezing.');
   assert.equal(nextHoursText(at((x) => (x < three ? 9 : 0.1), (x) => (x < three ? 2 : -1))), 'Dry for the next 12 hours. Freezing fog from about 03:00 overnight.');
+});
+
+test('ice on the roads and the clearest of the night are told at their own hours, as the strip and the words have them', (t) => {
+  const now = utc('2026-12-27T14:20'), from = utc('2026-12-27T20:00'), to = from + 3 * H;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` };
+  const at = (cold, cloudy = () => true) => {
+    const fc = forecast(utc('2026-12-27T00:00'), 72, () => 2);
+    Object.assign(fc.v, { td2: fc.times.map(() => 1.8), tskin: fc.times.map((x) => (cold(x) ? -1 : 2)), tcc: fc.times.map((x) => (cloudy(x) ? 90 : 5)) });
+    return shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), Date.now());
+  };
+  const chip = (m) => mattersToday(m, [], U).find((x) => x.kind === 'ice')?.sub;
+  /* the ground is at or below freezing at 20, 21 and 22 o'clock: "20:00 to 21:00" stood over a strip with 21:00 to 22:00 (28 Dec 2026) */
+  const m = at((x) => x >= from && x < to), ice = roadIce(m);
+  assert.deepEqual(ice.cells.filter((c) => c.level).map((c) => c.t), [from, from + H, from + 2 * H]);
+  assert.equal(ice.headline, 'Patches of frost or ice possible from 20:00 to 23:00');
+  assert.equal(chip(m), 'from 20:00');
+  /* there already: until when; and all the time */
+  assert.deepEqual([roadIce(at((x) => x < to)).headline, chip(at((x) => x < to))], ['Patches of frost or ice possible until 23:00', 'now']);
+  assert.equal(roadIce(at(() => true)).headline, 'Patches of frost or ice possible for at least the next 36 hours');
+  assert.equal(roadIce(at(() => false)), null);
+  /* clear at 20, 21 and 22 o'clock */
+  const best = nightSky(at(() => false, (x) => !(x >= from && x < to)), null).nights[0].best;
+  assert.deepEqual([best.from, best.to], [from, to]);
+});
+
+test('the chance of storms and their time are of the same hours in the line at the top, the tile and the words', (t) => {
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` }, two = utc('2026-07-10T14:00');
+  const at = (now) => {
+    t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now });
+    const fc = forecast(utc('2026-07-10T00:00'), 72, () => 22), times = series(two - 2 * H, 40, (x) => x);
+    const p = times.map((x) => (x === two ? 60 : x === two + H ? 45 : x === two + 2 * H ? 30 : 2));
+    const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] }, nova: { times, p, s: p.map(() => 0), src: p.map(() => 0), nb_km: p.map(() => 0) } }), now);
+    return [mattersToday(m, [], U).find((x) => x.kind === 'thunder').sub, writtenForecast(m, U)[0].text.match(/mainly around ([\d:]+)/)?.[1], nextHoursText(m, U).match(/mainly around ([\d:]+)/)?.[1],
+      new Date(stormsAhead(m, now).at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })];
+  };
+  /* 60 % at 15:00 UK time: it speaks of the hour and a half either side, so for half an hour more it is the nearest to now */
+  for (const [now, hour] of [[two - 5 * 60e3, '15:00'], [two + 20 * 60e3, '15:00'], [two + 40 * 60e3, '16:00']]) assert.deepEqual(at(now), [`around ${hour}`, hour, hour, hour]);
+});
+
+test('heavy rain is named by the hour it falls in, as in the rain card, and not from the hour that has gone', (t) => {
+  const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` }, two = utc('2026-12-27T14:00');
+  const says = (now, wet) => {
+    t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now });
+    const fc = forecast(utc('2026-12-27T00:00'), 72, () => 8, (x) => (x === wet ? 6 : 0));
+    return mattersToday(shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now), [], U).find((x) => x.kind === 'rain')?.sub;
+  };
+  assert.equal(says(two + 10 * 60e3, two + 4 * H), 'around 17:00');
+  assert.equal(says(two + 10 * 60e3, two + H), 'now');
+  assert.equal(says(two + 10 * 60e3, two), undefined);                       // it fell from one to two
 });
 
 test('what is left of a short winter day is told with its high, though most of it is dark', (t) => {
@@ -533,6 +606,9 @@ test('the quarters of an hour share both its numbers: what the maps have for the
   const sum = (qs, f) => Math.round(1000 * qs.reduce((s, q) => s + f(q), 0)) / 1000;
   assert.deepEqual([11, 13, 14].map((i) => [at(i).length, sum(at(i), amountOf), sum(at(i), (q) => q.precipRate / 4)]), [[4, 0.2, 0], [4, 0.4, 0.8], [4, 1.2, 0.8]]);
   assert.ok(at(11).every((q) => !isWet(q.cond)) && at(13).some((q) => isWet(q.cond)));
+  /* and how hard by the amount beside it, as the hour does (28 Dec 2026: "Moderate" over 0 mm) */
+  for (const i of [13, 14]) assert.ok(at(i).every((q) => Math.abs(rateOf(q) - 4 * amountOf(q)) < 1e-9), String(i));
+  assert.deepEqual([...new Set(at(13).filter((q) => isWet(q.cond)).map((q) => bandOf(rateOf(q))))], [1]);
   delete fc.v.precip_sum;                                                        // a cube without the amounts: as it was, the rate for a quarter of an hour
   const was = shape(answer({ forecast: fc, outlook: fc }), t0 + H);
   assert.ok(quartersOf(was, was.full.find((h) => h.t === t0 + 12 * H), t0 + H).every((q) => amountOf(q) == null));
@@ -625,7 +701,7 @@ test('an hour of MWUK\'s own is wet from an even chance on, though the map has n
 });
 
 test('an hour wet by its chance: the hours, the days, its quarters and now tell the same, and the radar knows better', () => {
-  const t0 = utc('2026-12-30T00:00'), times = Array.from({ length: 30 }, (_, i) => t0 + i * H), of = (f) => times.map((_, i) => f(i)), some = (i) => i === 9 || i === 13;
+  const t0 = utc('2026-12-30T00:00'), times = Array.from({ length: 30 }, (_, i) => t0 + i * H), of = (f) => times.map((_, i) => f(i)), some = (i) => i === 10 || i === 13;                 // (the tenth ends at 10:00: at nine o'clock we are in it)
   const fc = {
     times, src: of(() => 0), span: of((i) => (i ? 1 : 0)), p_rain: of((i) => (some(i) ? 60 : 30)), p_thunder: of(() => 0), runs: [{ model: 'consensus', run: new Date(t0).toISOString() }], cell: {},
     mwuk: { from: t0, to: t0 + 29 * H },

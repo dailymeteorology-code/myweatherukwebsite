@@ -791,6 +791,9 @@ async function warmLive() {
     await frostPoint(52.5, -1.5).catch(() => null);             // a new TCM FROST run's point cube, inflated before anyone asks
   } catch { /* the next round */ }
 }
+/** The radar's type at a minute (the nowcast's `kind`: 0 rain, 1 the sleet band, 2 snow, 3 ice) as the share of it that is snow, the sleet band
+    by the hour's own share, as the place's page has it (ukvLocation.js nextHour, SNOW_IN); null where it has none. */
+export const typeShare = (type, hourShare = null) => (type == null ? null : type === 2 ? 1 : type === 1 ? (hourShare >= 0.5 ? 0.6 : 0.4) : 0);
 function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
   const cat = liveCatalog();
   const out = {};
@@ -812,7 +815,8 @@ function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
      the newest scan at the place */
   if (nc?.rate[0] != null) {
     out.radar = nc.rate[0]; out.radar_valid = nc.start; out.radar_scan = nc.scan;
-    out.snow = { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 }[nc.kind?.[0]] ?? null;         // how much of it is snow, where the radar's type is known
+    out.type = nc.kind?.[0] ?? null;
+    out.snow = typeShare(out.type);                                      // how much of it is snow, where the radar's type is known
   } else {
     const rt = liveIndex('radar')?.times?.at(-1);
     if (rt && age(rt) <= NC_MAX_AGE * 60e3) {
@@ -823,22 +827,26 @@ function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
   if (valid) return { valid, ...out };
   return out.radar != null ? out : null;
 }
-/* What the forecast has for this moment, in nowAt's words: its hour nearest now, as the place's own page takes it (ukvLocation.js shaped):
-   what fell in that hour, and whether it is a wet one by the page's own rule (wetOnMap, wetByChance). For places abroad, and here
-   while there is no analysis: on 26 Dec 2026 the Met Office's radar stopped, and with it every town's "Right now". */
+/* What the forecast has for this moment, in nowAt's words, as the place's own page takes it (ukvLocation.js shaped): its hour nearest now, and what
+   falls, with its thunder, in the hour we are in: whether that is a wet one by the page's own rule (wetOnMap, wetByChance). For places abroad, and
+   here while there is no analysis: on 26 Dec 2026 the Met Office's radar stopped, and with it every town's "Right now". */
 export function hourNow(fc, nowMs = Date.now()) {
   const i = fc?.times ? fc.times.findIndex((t) => t >= nowMs - 30 * 60e3) : -1;
   if (i < 0) return null;
-  const at = (k) => fc.v[k]?.[i] ?? null;
-  const h = { span: fc.span?.[i] ?? 0, precip: at('precip_step'), precipRate: at('precip_rate'), snow: at('snow_step'), snowRate: at('snow_rate'), amount: at('precip_sum'),
-    amountSnow: at('snow_sum'), pRain: fc.p_rain?.[i] ?? null, t2: at('t2'), mwuk: mwukHas(fc, fc.times[i]) };
+  const in_ = fc.times.findIndex((t, k) => t > nowMs && t - (fc.span?.[k] || 1) * 36e5 <= nowMs), j = in_ < 0 ? i : in_;
+  const at = (k) => fc.v[k]?.[i] ?? null, falls = (k) => fc.v[k]?.[j] ?? null;
+  const h = { span: fc.span?.[j] ?? 0, precip: falls('precip_step'), precipRate: falls('precip_rate'), snow: falls('snow_step'), snowRate: falls('snow_rate'), amount: falls('precip_sum'),
+    amountSnow: falls('snow_sum'), pRain: fc.p_rain?.[j] ?? null, t2: falls('t2'), mwuk: mwukHas(fc, fc.times[j]) };
   return {
     valid: new Date(fc.times[i]).toISOString(), forecast: true, t2: at('t2'), td2: at('td2'), rh2: at('rh2'), wind10: at('wind10'), wdir10: at('wdir10'), gust10: at('gust10'),
-    mslp: at('mslp'), tcc: at('tcc'), vis: at('vis'), fog: at('fog'), radar: wetOnMap(h) || wetByChance(h) ? r2(Math.max(rateSaid(h), 0.1)) : 0, snow: r2(snowShareOf(h)),
+    mslp: at('mslp'), tcc: at('tcc'), lcc: at('lcc'), mcc: at('mcc'), hcc: at('hcc'), vis: at('vis'), fog: at('fog'),
+    radar: wetOnMap(h) || wetByChance(h) ? r2(Math.max(rateSaid(h), 0.1)) : 0, snow: r2(snowShareOf(h)),
+    thunder: fc.p_thunder?.[j] ?? null, lightning: falls('lightning'), cape: falls('cape_mu'), hail: falls('hail_rate'),
   };
 }
 /** What is observed now (nowAt) with the forecast's hour (hourNow) for what is not. */
-export const withHour = (n, h) => (!h ? n : { ...(n?.t2 == null ? h : null), ...n, radar: n?.radar ?? h.radar, snow: n?.snow ?? h.snow });
+const UNSEEN = ['thunder', 'lightning', 'cape', 'hail'];
+export const withHour = (n, h) => (!h ? n : { ...(n?.t2 == null ? h : Object.fromEntries(UNSEEN.filter((k) => h[k] != null).map((k) => [k, h[k]]))), ...n, radar: n?.radar ?? h.radar, snow: typeShare(n?.type, h.snow) ?? n?.snow ?? h.snow });
 /* Fog now (27 Dec 2026). The analysis has it round about an airport that reports it, and also where MWUK has it and nobody looks: that was
    there in 36 cases of 100 (tools/modeldata/mdata/now.py analyse_vis). So with the visibility under 1 km goes the chance of fog: 100 where an
    airport within 20 km reports it, on ground no more than 120 m above the place's or 250 m below it (the same cloud, as the reports are
@@ -1452,11 +1460,11 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     const got = await abroadAt(lat, lon, { height: heightAbroad(lat, lon, far), zone: far.zone || 'UTC' }), h = hourNow(got?.forecast);
     return h && { ...h, ...got.now, world: true };
   };
-  /* here: what is observed now, and the forecast's hour where there is none, or where the radar's rain has no type; its rain where there
-     is no radar (28 Dec 2026: with that down, or out of its sight, every town was dry) */
+  /* here: what is observed now, and the forecast's hour where there is none, or where it rains (for its type, where the radar has none, and
+     its thunder); its rain where there is no radar (28 Dec 2026: with that down, or out of its sight, every town was dry) */
   const nowHere = async (lat, lon) => {
     const n = nowAt(lat, lon), blind = n?.t2 == null;
-    if (!blind && n.radar != null && !(n.vis < 1) && (n.snow != null || n.radar < 0.1)) return n;
+    if (!blind && n.radar != null && !(n.vis < 1) && n.radar < 0.1) return n;
     const fc = (await pointAt(lat, lon).catch(() => null))?.fc;
     return fogNow(withHour(n, hourNow(fc)), fc, lat, lon);
   };

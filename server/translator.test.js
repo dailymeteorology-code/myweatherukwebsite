@@ -90,6 +90,13 @@ test('a day with its time, and a range with its unit', () => {
   assert.equal(translate(dict.de, 'Thunderstorms: towns with the highest scores'), 'Gewitter: Orte mit den höchsten Werten');
 });
 
+test('a weather word and its adjective stay together in every form of the coming hours', () => {
+  const says = { 'Heavy rain for the next 12 hours.': 'Lluvia intensa durante las próximas 12 horas.', 'Heavy rain at times throughout': 'Lluvia intensa a ratos en todo el periodo', 'Snow now, heavy rain around 21:00.': 'Nieve ahora, lluvia fuerte hacia 21:00.' };
+  for (const [en, es] of Object.entries(says)) assert.equal(translate(dict.es, en), es);
+  assert.equal(translate(dict.de, 'Snow now, turning to rain in about 33 min and stopping in about 50 min.'), 'Schnee jetzt, Regen in etwa 33 Min., Ende in etwa 50 Min.');
+  assert.equal(translate(dict.zh, 'Heavy snow for the next 12 hours, rain around 03:00 overnight.'), '未来 12 小时大雪，夜间 03:00 前后有雨。');
+});
+
 test('the moon is lit by the sun, not by lightning', () => {
   assert.deepEqual(['es', 'pl', 'zh', 'fr', 'de'].map((c) => translate(dict[c], '% lit')), ['% iluminada', '% oświetlenia', '% 被照亮', '% éclairée', '% beleuchtet']);
 });

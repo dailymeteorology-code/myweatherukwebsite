@@ -9,13 +9,16 @@ import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
-import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, nextHourFrom, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, dayWords, wetLater, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
+import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, nextHourFrom, shape, skyNow, sunElevation, windyOf, hhmm, ukDay, dayLabel, dayWords, wetLater, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
 import { keepFresh, useNowAt } from '@/lib/location/nowAt';
 import { parseMoment } from '@/components/location/HourSheet';
 
-/* the sky now from /api/location/now as a symbol, the one the place's own page has */
-const nowCond = (n, lat, lon) => ({ cond: classify(skyNow(n || {})), day: sunElevation(Date.now(), lat, lon) > -0.833 });   // nothing yet: a middling sky until it comes
+/* the sky now from /api/location/now as a symbol, the one the place's own page has, and in its words */
+function nowSky(n, lat, lon) {
+  const day = sunElevation(Date.now(), lat, lon) > -0.833, wx = skyNow(n || {}, day), cond = classify(wx), windy = windyOf(wx);           // nothing yet: a middling sky until it comes
+  return { cond, day, windy, title: wxWords({ cond, fog: wx.fog }, day, windy) };
+}
 
 export function SaveStar({ place, data, onChange }) {
   if (!place) return null;
@@ -45,13 +48,13 @@ export function PlacesStrip({ data, current, read = null, onOpen, onChange, onCo
         {data.places.map((p, i) => {
           const here = current && samePlace(current, p);
           const n = here && now[i] && read?.t2 != null ? { ...now[i], ...read } : now[i];
-          const { cond, day } = nowCond(n, p.lat, p.lon);
+          const { cond, day, windy, title } = nowSky(n, p.lat, p.lon);
           return (
             <div key={`${p.lat},${p.lon}`} className={`lw-place lw-glass${here ? ' is-here' : ''}`}>
-              <button type="button" className="lw-place-open" onClick={() => onOpen(p)} aria-label={`${p.name}${n ? `, ${Math.round(U.temp(n.t2))} degrees` : ''}`}>
+              <button type="button" className="lw-place-open" onClick={() => onOpen(p)} aria-label={`${p.name}${n?.t2 != null ? `, ${Math.round(U.temp(n.t2))} degrees` : ''}`}>
                 <span className="lw-place-name">{p.label === 'home' && <Home size={12} />}{p.label === 'work' && <Briefcase size={12} />}{p.name}</span>
                 <span className="lw-place-now">
-                  {n ? <><WxIcon cond={cond} day={day} size={26} title={wxWords({ cond, fog: n.fog }, day)} /><b>{Math.round(U.temp(n.t2))}°</b></> : <i className="lw-place-wait" />}
+                  {n?.t2 != null ? <><WxIcon cond={cond} day={day} windy={windy} size={26} title={title} /><b>{Math.round(U.temp(n.t2))}°</b></> : <i className="lw-place-wait" />}
                 </span>
               </button>
               {edit && (

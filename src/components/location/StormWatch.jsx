@@ -72,7 +72,7 @@ export function StormWatch({ model }) {
   /* the storm environment: the UKV's CAPE over the next day, at its peak, with the NOVA risk */
   const env = useMemo(() => {
     const now = Date.now();
-    const hs = model.full.filter((h) => h.t > now - 36e5 && h.t <= now + 24 * 36e5 && h.cape != null);
+    const hs = model.full.filter((h) => h.t > now - 30 * 60e3 && h.t <= now + 24 * 36e5 && h.cape != null);
     const peak = hs.reduce((a, b) => ((b.cape ?? 0) > (a?.cape ?? -1) ? b : a), null);
     return { peak, ...stormsAhead(model, now) };
   }, [model]);

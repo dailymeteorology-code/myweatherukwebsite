@@ -140,7 +140,7 @@ export default function StoryMode({ model, onSky, onClose, onShare }) {
                     <span>{hhmm(h.t)}</span>
                     <WxIcon cond={h.cond} day={h.isDay} windy={h.windy} size={38} />
                     <b>{deg(h.temp)}</b>
-                    <small>{h.pRain != null && h.pRain >= 10 ? `${Math.round(h.pRain / 10) * 10}%` : ' '}</small>
+                    <small>{h.pRain != null && h.pRain >= 10 ? `${h.pRain}%` : ' '}</small>
                   </div>
                 ))}
               </div>

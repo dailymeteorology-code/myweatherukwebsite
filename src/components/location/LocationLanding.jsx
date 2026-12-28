@@ -113,7 +113,7 @@ export default function LocationLanding({
           {POPULAR.map((c, i) => {
             const n = now[i];
             const day = sunElevation(Date.now(), c.lat, c.lon) > -0.833;
-            const wx = n?.t2 != null ? skyNow(n) : null;
+            const wx = n?.t2 != null ? skyNow(n, day) : null;
             const cond = wx ? classify(wx) : null;
             const windy = wx ? windyOf(wx) : false;
             return (

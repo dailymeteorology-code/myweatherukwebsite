@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { amountOf, snowIn, spellOf, condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom, rainSoon } from '../ukvLocation.js';
+import { amountOf, snowIn, spellOf, condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, stormHours, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom, rainSoon, heaviestSaid } from '../ukvLocation.js';
 import { daqiWord } from './outside.js';
 import { roadIce, fogSpells } from './situations.js';
 
@@ -45,12 +45,12 @@ function wetWords(hs, isDay) {
   const start = spell[0];
   const what = condLabel(start.cond, isDay);
   const again = k >= 0 && wet.slice(k).some(Boolean);
-  const heaviest = (h) => (h && h !== start ? `, heaviest around ${clock(from(h))}` : ''), harder = bandOf(rateOf(peak)) > bandOf(rateOf(start)) ? peak : null;
+  const heaviest = (h, named = start) => (h && h !== start ? `, ${heaviestSaid(h, named)} around ${clock(from(h))}` : ''), harder = bandOf(rateOf(peak)) > bandOf(rateOf(start)) ? peak : null;
   let s;
   if (i0 === 0 && k < 0) {
     /* wet all through: named by what falls in most of it ("Drizzle at times throughout" stood over 5.7 mm, for that is how it began) */
     const whole = spellOf(spell), usual = condLabel(whole.usual.cond, isDay);
-    s = whole.peak === start ? `${what} at first, then ${low(usual)} at times` : `${usual} at times throughout${heaviest(whole.peak)}`;
+    s = whole.peak === start ? `${what} at first, then ${low(usual)} at times` : `${usual} at times throughout${heaviest(whole.peak, whole.usual)}`;
   } else if (i0 === 0) s = `${what}${heaviest(harder)}, clearing by ${clock(from(hs[k]))}`;
   else {
     s = `${what} from about ${clock(from(start))}${heaviest(harder)}`;
@@ -145,7 +145,7 @@ function partWords(model, part, from, to, U, day = null) {
   }
 
   /* the one hazard most worth knowing in the part: thunder (TCM NOVA), snow, ice, fog, then high UV */
-  const storm = thunderOver((model.nova?.hours || []).filter((x) => x.t > from && x.t <= to && x.t >= Date.now() - 36e5), model.nova?.day);
+  const storm = thunderOver(stormHours(model, nowMs, to).filter((x) => startsNow || x.t > from), model.nova?.day);
   /* past NOVA's map, thunder where the forecast itself has it (the day's symbol does), unless the weather above began with it */
   const thunderAt = storm || /hunder/.test(out[0] || '') ? null : hs.find((h) => h.cond === 'thunder' || h.cond === 'thunderShowers');
   const sc = snowChance(Math.max(0, ...hs.map((h) => h.snowCond ?? 0)));
@@ -234,7 +234,7 @@ export function mattersToday(model, warnings, U, outside = null) {
   const aq = outside?.air?.days?.find((d) => d.day === ukDay(nowMs));
   if (aq && aq.v >= 4) out.push({ key: 'air', kind: 'air', label: `Air quality ${daqiWord(aq.v).toLowerCase()}`, sub: `index ${aq.v} of 10`, card: 'tiles', rank: aq.v >= 7 ? 1.6 : 9.5 });
   if (!hs.length) return out.sort((a, b) => a.rank - b.rank).slice(0, 3);
-  const storm = thunderOver((model.nova?.hours || []).filter((x) => x.t > nowMs - 36e5 && x.t <= end), model.nova?.day);
+  const storm = thunderOver(stormHours(model, nowMs, end), model.nova?.day);
   if (worthSaying(storm)) out.push({ key: 'thunder', kind: 'thunder', label: `Thunderstorms: ${thunderRisk(storm).word.toLowerCase()} risk`, sub: `around ${clock(storm.t)}`, card: 'thunder', rank: 1 });
   const scH = maxBy(hs, (h) => h.snowCond ?? 0);
   const sc = snowChance(scH?.snowCond);
@@ -242,9 +242,8 @@ export function mattersToday(model, warnings, U, outside = null) {
   /* ice and fog as their own card sees them (situations.js), before 06:00 tomorrow */
   const ice = roadIce(model, nowMs)?.spells.find((s) => s.from < end);
   if (ice) out.push({ key: 'ice', kind: 'ice', label: ice.level >= 2 ? 'Icy roads and paths' : 'Frost or ice in places', sub: since(ice.from), card: 'roads', rank: 3 });
-  const wetPeak = maxBy(hs, rateOf);
-  const total = sum(hs, amountOf);
-  if (rateOf(wetPeak) >= 4 || total >= 15) out.push({ key: 'rain', kind: 'rain', label: 'Heavy rain', sub: `around ${clock(wetPeak.t)}`, card: 'precip', rank: 4 });
+  const wets = hs.filter((h) => h.t > nowMs), wetPeak = wets.length ? maxBy(wets, rateOf) : null;           // what falls from the hour we are in on, an hour by its start as in the rain card
+  if (wetPeak && (rateOf(wetPeak) >= 4 || sum(wets, amountOf) >= 15)) out.push({ key: 'rain', kind: 'rain', label: 'Heavy rain', sub: beginsAt(wetPeak) <= nowMs ? 'now' : `around ${clock(beginsAt(wetPeak))}`, card: 'precip', rank: 4 });
   const fog = fogSpells(model, nowMs)?.spells.find((s) => s.from < end);
   if (fog) out.push(fogChip(fog, nowMs));
   const gusty = maxBy(hs, (h) => h.gust);

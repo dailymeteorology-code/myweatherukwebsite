@@ -28,8 +28,9 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /* German writes its nouns with a capital even inside a sentence, its adjectives without: the first words that lose theirs */
 const DE_SMALL = /^(?:sehr|meist|überwiegend|teilweise|zeitweise|vereinzelt|sonnig|heiter|wolkig|klar|bewölkt|bedeckt|neblig|dicht|heiß|warm|mild|kühl|kalt|trocken|windig|gefrierend|gefühlt|leicht|schwach|gering|niedrig|mäßig|frisch|stark|kräftig|heftig|hoh|erhöht|wärmer|kälter|nasser|höher|niedriger|stärker|schwächer|weniger|mehr|später|früher)(?:e[rsnm]?)?(?=[\s,.]|$)/i;
-/* a value that runs on into the sentence's next clause ("rain, clearing by 21:00") */
-const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gusting|staying|\d)/;
+/* a value that runs on into the sentence's next clause ("rain, clearing by 21:00", "rain for the next 12 hours, heavy snow around 03:00"), or holds
+   the rest of the clause itself ("Heavy {0}" of "rain for the next 12 hours": the adjective went to the end of it) */
+const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gusting|staying|\d|[a-z ]+ around )|^[a-z ]+ (?:for the next \d|at times|from about \d)/;
 
 /* a date's own order and signs: "25 de diciembre de 2026", "Freitag, 25. Dezember", "1er mai", "2026年12月25日" */
 const ES_MONTH = 'enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre';

@@ -780,7 +780,7 @@ export function mountLightning(app, { ingest } = {}) {
 
   app.get('/api/lightning/days', (req, res) => {
     const n = Math.min(60, Math.max(1, Number(req.query.n) || 30));
-    const uk = req.query.uk === 'bz' ? 'bz' : 'mo';
+    const { uk } = opts(req.query);                          // (asked for both networks, it gave the Met Office's alone until 28 Dec 2026)
     sendJson(req, res, { days: L.availableDays(n).map((d) => L.dayTotals(d, uk)) }, 60);
   });
 

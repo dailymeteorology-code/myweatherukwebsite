@@ -69,9 +69,9 @@ import { currentUser, loadRecent, rememberSearch, forgetSearch, clearRecent } fr
 import { fetchAllWarningsForPoint } from '@/lib/locationWarnings';
 import {
   amountOf, chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourFrom, hourOf, sunElevation, compass,
-  minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
+  minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
-  clockZone, dayWords, setClock, timeThere, wxWords, rainSoon,
+  clockZone, dayWords, setClock, timeThere, wxWords, rainAheadText,
 } from '@/lib/ukvLocation';
 import { snowRiskLevel, cmText } from '@/lib/frostKey';
 import { inPct } from '@/lib/stormRisk';
@@ -279,22 +279,22 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           const x = k === 0 ? { ...h, ...model.now } : h;
           let body;
           if (view === 'precip') {
-            const rate = k === 0 ? (model.now.precipRate ?? rateOf(h)) : rateOf(x);
-            const amount = q ? q.amount ?? (rate ?? 0) * 0.25 : x.span > 0 && x.precip != null ? amountOf(x) : rate ?? 0;
+            /* "Now" is what the radar sees falling, so much an hour; the hours and their quarters have what falls in them */
+            const rate = rateOf(x), anHour = !q && !(x.span > 0 && x.precip != null), amount = anHour ? rate : amountOf(x) ?? rate * 0.25;
             const band = intensityOf(rate), kd = PRECIP_KINDS[x.kind] || PRECIP_KINDS.rain;
             body = (
               <>
                 <span className="lw-h-meter" title={`${INTENSITY[band]}${band ? `, ${U.fmtRate(rate)}` : ''}`}>
                   <i style={band ? { height: `${Math.max(12, Math.min(100, (Math.sqrt(rate) / 3) * 100))}%`, background: `linear-gradient(180deg, ${kd.top}, ${kd.bottom})` } : { height: '6%' }} />
                 </span>
-                <span className="lw-h-temp lw-h-amt">{amount >= 0.05 ? U.fmtRain(amount).replace(/ (mm|in)$/, '') : '0'}<small>{U.precipUnit}</small></span>
+                <span className="lw-h-temp lw-h-amt">{amount >= 0.05 ? U.fmtRain(amount).replace(/ (mm|in)$/, '') : '0'}<small>{U.precipUnit}{anHour ? '/h' : ''}</small></span>
                 <span className={`lw-h-int is-b${band}`}>{band ? INTENSITY[band] : (h.pRain >= 10 ? `${h.pRain}%` : 'Dry')}</span>
               </>
             );
           } else if (view === 'wind') {
             body = (
               <>
-                <svg className="lw-h-arrow" width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true" style={{ transform: `rotate(${(x.wdir ?? 0) + 180}deg)` }}><path d="M0 -10 L6.5 7 L0 3.6 L-6.5 7Z" fill="currentColor" /></svg>
+                <svg className="lw-h-arrow" width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true" style={{ transform: `rotate(${(x.wdir ?? 0) + 180}deg)` }}><path d="M0 -10.5 L5.2 7.5 L0 4.2 L-5.2 7.5Z" fill="currentColor" /></svg>
                 <span className="lw-h-temp">{Math.round(U.windSpeed(x.wind))}</span>
                 <span className="lw-h-int" title={`Gusts ${U.fmtWind(x.gust)}`}>{x.gust != null ? `G ${Math.round(U.windSpeed(x.gust))}` : ''}</span>
                 <span className="lw-h-wind">{compass(x.wdir)}</span>
@@ -339,7 +339,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
                   <span className="lw-h-pop">{pop}</span>
                   <span className="lw-h-temp">{Math.round(T(k === 0 ? model.now.t2 : h.t2))}°</span>
                   <span className="lw-h-wind" title={`Wind ${U.fmtWind(w.wind)} from the ${compass(w.wdir)}`}>
-                    <svg width="9" height="9" viewBox="-5 -5 10 10" style={{ transform: `rotate(${(w.wdir ?? 0) + 180}deg)` }}><path d="M0 -5 L3.5 3 L0 1.4 L-3.5 3Z" fill="currentColor" /></svg>
+                    <svg width="9" height="9" viewBox="-5 -5 10 10" style={{ transform: `rotate(${(w.wdir ?? 0) + 180}deg)` }}><path d="M0 -5 L2.6 4 L0 2.3 L-2.6 4Z" fill="currentColor" /></svg>
                     {Math.round(U.windSpeed(w.wind))}
                   </span>
                 </>
@@ -441,13 +441,7 @@ function PrecipCard({ model }) {
     foot = hm ? <><b>{hhmm(hm.t)}</b> · {word(bandOf(hm.rate), hm.kind)}{hm.rate >= 0.1 ? ` · ${U.fmtRate(hm.rate)} · ${hm.chance}% chance` : ''}</>
       : null;
   } else {
-    const rate = rateOf;
-    const soon = rainSoon(model), wetOnes = soon ? [soon, ...wetHours] : wetHours, first = wetOnes[0];
-    const peak = wetOnes.length ? wetOnes.reduce((a, b) => (rate(b) > rate(a) ? b : a)) : null;
-    const heaviest = !peak || peak === first || peak === hs[0] ? '' : `, heaviest around ${hhmm(startOf(peak))}`;
-    const head = !wetOnes.length ? 'No rain in the next 12 hours.' : nowWet
-      ? `${condLabel(model.now.cond, true)} now${heaviest}.`
-      : `${condLabel(first.cond, first.isDay)} from about ${hhmm(first.begins ?? startOf(first))}${heaviest}.`;
+    const rate = rateOf, head = rainAheadText(model, hs);
     const hh = hover == null ? null : hover === 0 ? { ...hs[0], ...model.now } : hs[hover];
     /* the hour we are in has the chance of what is left of it, 100 while it rains (ukvLocation.js leftOf): the hourly forecast's number under "Now" as well */
     shown = [...new Set(hs.map((h, k) => (k === 0 ? model.now : h)).filter((h) => rate(h) >= 0.05).map((h) => h.kind))];
@@ -473,7 +467,7 @@ function PrecipCard({ model }) {
         </div>
       </>
     );
-    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{hs[hover].pRain != null ? ` · ${hs[hover].pRain}% chance of rain` : ''}</>
+    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {wxWords(hh, hh.isDay, false)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{hs[hover].pRain != null ? ` · ${hs[hover].pRain}% ${chanceOf(hh.t2)}` : ''}</>
       : null;
   }
   /* 4 Dec 2026 (the user: "make the precipitation forecast much smaller, and only show the precipitation type colour

@@ -148,8 +148,8 @@ function useLightning() {
 
 const json = (url, ms) => fetch(url, { signal: AbortSignal.timeout(ms) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 /* a card's reading, from what the server has for the place now */
-function readingOf(n) {
-  const wx = skyNow(n), cond = classify(wx);
+function readingOf(n, { lat, lon }) {
+  const wx = skyNow(n, sunElevation(Date.now(), lat, lon) > -0.833), cond = classify(wx);
   return {
     windy: windyOf(wx),
     current: { temperature_2m: n.t2, apparent_temperature: n.feels ?? feelsLike(n.t2, n.td2, n.wind10), relative_humidity_2m: n.rh2, wind_speed_10m: n.wind10, wind_direction_10m: n.wdir10 },
@@ -167,7 +167,7 @@ export default function CityConditions({ ukOnly = false }) {
   const load = useCallback(async () => {
     const groups = ukOnly ? CITY_GROUPS.filter((g) => g.id === 'uk') : CITY_GROUPS, got = {};
     const take = (g) => json(`/api/location/now?p=${g.cities.map((c) => `${c.lat},${c.lon}`).join('|')}`, 20000)
-      .then((j) => g.cities.forEach((c, i) => { const n = j?.places?.[i]; if (n?.t2 != null) got[c.id] = readingOf(n); }));
+      .then((j) => g.cities.forEach((c, i) => { const n = j?.places?.[i]; if (n?.t2 != null) got[c.id] = readingOf(n, c); }));
     await Promise.all(groups.map(take));
     const cities = groups.flatMap((g) => g.cities);
     if (cities.some((c) => !got[c.id])) {

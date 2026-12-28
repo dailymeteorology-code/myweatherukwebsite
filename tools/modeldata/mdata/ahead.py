@@ -6,8 +6,8 @@ for it, with those of the hours since its own time and how the rain moves (`keep
 made of the radar and the members together (`joined`):
 
   * where the radar's rain is at the hour: its newest image moved along its motion (mdata/motion.py). What it says of a
-    single place is worth less by the hour, so it is smoothed by KM_H for every hour it is carried (by SHOWER_H only where
-    there are showers and no band: smoothed like a band they would be gone);
+    single place is worth less by the hour, so it is smoothed by KM_H for every hour it is carried, but for DETAIL of its own
+    detail (by SHOWER_H only where there are showers and no band: smoothed like a band they would be gone);
   * how much it says beside all the members together: SAY, less by the hour (FADE), nothing past REACH_H;
   * then as for the members among themselves (mdata/rain.py): both together say where, and that ground is given the rates
     the two have between them, so the rain covers as much as in both on average and no heavy rain is watered down. They are
@@ -71,6 +71,23 @@ On these, 22 of them in the winter, its newest run of then so many hours after t
 It covers 0.97 to 1.02 times the radar's ground with 0.5 mm/h without it, 0.94 to 0.99 with it; where there are only showers 2.3 to
 2.5 times, and 1.6 to 1.8 for the first three hours with it.
 
+All of that is without DETAIL, as it was until 28 Dec 2026. The ground of a band is given its rates by rank of the smoothed image,
+so a ragged area of rain went over the map as an even oval (that day over Angus, three hours on). Now the image keeps so much of its
+own detail there that the rain is as ragged as the model's own at every hour. Fewer of the very cells are hit, and the right
+neighbourhood more often. MWUK SHORT on the 71 start times 1 to 5 h after the image, MWUK on 20 others 1 1/4 to 4 1/4 h after it,
+without the detail and with it:
+
+    sides of a cell that end the ground with 0.5 mm/h in bands
+      MWUK SHORT (its own .46 .46 .46 .44 .44)        .30 .33 .41 .43 .44           .47 .46 .45 .44 .44
+      MWUK (its own .23 .24 .24 .25)                  .18 .19 .22 .24               .28 .25 .24 .24
+    hits at 0.5 mm/h
+      MWUK SHORT                                      .372 .290 .258 .245 .242      .364 .282 .255 .245 .242
+      MWUK                                            .437 .386 .366 .348           .432 .382 .365 .348
+    fractions skill within 52 km at 1 mm/h
+      MWUK SHORT (the first four)                     .790 .678 .630 .610           .805 .685 .633 .612
+      MWUK                                            .812 .731 .699 .689           .821 .739 .699 .690
+    mean error                                        MWUK SHORT up to 3 % more, MWUK up to 1 %
+
 The same images are used for every layer made from the rain, on the UK's map and on Europe's, whenever it is made: its kind
 (consensus._ptype; MWUK SHORT's from its frames of the rain and the snow, mix._lone, job.derived_at), and the running total. That grows in the hours gone by as the radar's scans say, then to the last hour made
 with it by what falls between two of these maps (mdata/carry.py, as a place's hours do), and by the members' own from there on,
@@ -125,6 +142,7 @@ SAY, FADE, KM_H = 7.0, 0.7, 8.0            # its say (all the members': 1) at no
 REACH_H = 5.25                             # hours: the furthest an image is carried
 LOOKS = 6                                  # an hour: how often the rain is looked at as it is carried `through` it
 SHOWER_H = 2.0                             # the smoothing where there are showers and no band (km an hour)
+DETAIL = {'consensus': 0.3, 'mix': 0.5}    # the part of its own detail that the image keeps in a band's ground, by model: as ragged as its own rain
 NEAR_KM = 150.0                            # how far about a place the rates are counted: twice as far every hour
 WET, ABOUT_KM, BAND = 0.1, 20.0, (0.1, 0.3)                        # a band is where, within so many km, more than so much of the ground has so many mm/h (`_band`)
 EDGE_KM = 120.0, 80.0
@@ -427,7 +445,8 @@ def joined(run, h, own, place, of=MWUK):
     two = [np.where(seen, own, np.nan).astype(np.float32), np.where(seen, a, np.nan).astype(np.float32)]
     band = _band(two, km)
     l = np.log1p(10 * np.minimum(two[1], 200))
-    z = band * _smooth(l, KM_H * age / km) + (1 - band) * _smooth(l, SHOWER_H * age / km)
+    keeps = DETAIL[of.uk]
+    z = band * ((1 - keeps) * _smooth(l, KM_H * age / km) + keeps * np.nan_to_num(l)) + (1 - band) * _smooth(l, SHOWER_H * age / km)
     z = np.where(seen, (place + p * z) / (1 + p), 0).astype(np.float32)
     both = R.pooled_near(two, [1.0, say], z, int(round(NEAR_KM * 2 ** age / km)), kind=band)
     return np.where(seen, w * np.nan_to_num(both) + (1 - w) * np.nan_to_num(own), own).astype(np.float32)

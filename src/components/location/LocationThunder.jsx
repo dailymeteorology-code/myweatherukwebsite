@@ -7,7 +7,7 @@
    time of it, and the source said plainly: NOVA's, not the Met Office's. */
 import React, { useRef, useState } from 'react';
 import { CloudLightning, Info, Zap } from 'lucide-react';
-import { clockZone, THUNDER_LEVELS, thunderOver, thunderRisk, riskOfThunder, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
+import { clockZone, THUNDER_LEVELS, stormHours, thunderOver, thunderRisk, riskOfThunder, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
 
 const runHour = (iso) => (iso ? `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z` : '');
 const pct = (p) => (p < 1 ? '<1%' : `${Math.round(p)}%`);
@@ -43,8 +43,7 @@ export default function LocationThunder({ model }) {
   const [info, setInfo] = useState(false);
   const barsRef = useRef(null);
   if (!nova?.hours?.length) return null;
-  const start = Math.floor(Date.now() / 3600e3) * 3600e3;
-  const hs = nova.hours.filter((h) => h.t >= start).slice(0, 48);
+  const ahead = stormHours(model), hs = ahead.slice(0, 48);
   if (!hs.length) return null;
   const top = Math.max(20, ...hs.map((h) => h.p * 1.15));               // the scale, in per cent
   const step = top <= 24 ? 5 : top <= 48 ? 10 : 25, guides = [1, 2, 3, 4].map((k) => k * step).filter((v) => v < top * 0.97);
@@ -53,9 +52,8 @@ export default function LocationThunder({ model }) {
   const byDay = (model.outlook?.days ? model.outlook.days.map((d) => ({ day: d.day, label: d.label, risk: d.thunder })) : model.days.map((d) => ({ day: d.day, label: d.label, risk: d.thunderPeak }))).filter((d) => d.risk);
   /* nothing in sight: only the sentence, as the snow card does (22 Dec 2026, the user: "have the Thunderstorm outlook
      show the same as the snow risk outlook ... if there is no risk") */
-  const ahead = nova.hours.filter((h) => h.t >= start);
   if (!ahead.some(thunderRisk) && !byDay.some((d) => thunderRisk(d.risk))) {
-    const days = Math.max(1, Math.round((ahead[ahead.length - 1].t - start) / 864e5));
+    const days = Math.max(1, Math.round((ahead[ahead.length - 1].t - ahead[0].t) / 864e5));
     return (
       <div className="lw-glass lw-card lw-thunder">
         <div className="lw-title">

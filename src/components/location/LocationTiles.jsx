@@ -12,7 +12,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
-import { amountOf, snowIn, beaufort, compass, condLabel, feelsLike, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { amountOf, snowIn, beaufort, classify, compass, condLabel, feelsLike, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
@@ -190,7 +190,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
         <div className="lw-mini">{asSnow ? 'in the next 24 hours, as water' : 'in the next 24 hours'}</div>
         <div className="lw-foot">
           {obs?.precip_total != null && <>Today so far {U.fmtRain(obs.precip_total)} (radar). </>}
-          {wetDay ? `${atNight ? `${wetDay.label} night` : wetDay.label}: ${U.fmtRain(wetDay.rain)} expected.` : 'No wetter day in the forecast.'}
+          {wetDay ? `${atNight ? `${wetDay.label} night` : `${wetDay.label}, day and night`}: ${U.fmtRain(wetDay.rain)} expected.` : 'No wetter day in the forecast.'}
         </div>
       </Tile>
 
@@ -215,7 +215,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
           layers are now's too (server/worldNow.js). */}
       <Tile icon={Cloud} label="Cloud cover" layer="cloud" onOpen={onOpen}>
         <div className="lw-big">{now.tcc == null ? '—' : `${Math.round(now.tcc)}%`}</div>
-        <div className="lw-word">{now.tcc == null ? '' : condLabel(now.tcc < 12 ? 'clear' : now.tcc < 35 ? 'mostlyClear' : now.tcc < 62 ? 'partly' : now.tcc < 85 ? 'mostlyCloudy' : now.tcc < 96 ? 'cloudy' : 'overcast', now.isDay)}</div>
+        <div className="lw-word">{now.tcc == null ? '' : condLabel(classify({ tcc: now.tcc, lcc: now.lcc, mcc: now.mcc }), now.isDay)}</div>
         <div className="lw-mini" style={{ marginTop: 6 }}>{model.world ? (model.analysis?.tcc != null ? 'Now, by airport reports and the forecast. Layer by layer:' : 'Layer by layer:') : model.analysis?.tcc != null ? 'Now, by satellite and airport reports. Layers, UKV forecast:' : 'Layers, UKV forecast:'}</div>
         <div style={{ display: 'grid', gap: 4, marginTop: 4 }}>
           {[['High', layers.hcc], ['Middle', layers.mcc], ['Low', layers.lcc]].map(([l, v]) => (

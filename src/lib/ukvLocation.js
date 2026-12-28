@@ -198,8 +198,10 @@ export function condLabel(key, day, windy = false) {
   return windy && !['windy', 'blizzard', 'sunrise', 'sunset'].includes(key) ? `${base} and windy` : base;
 }
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
-/** /api/location/now's answer for a place, as classify and windyOf take an hour: the towns' tiles show the sky the place's own page shows. */
-export const skyNow = (n) => ({ tcc: n.tcc, precipRate: n.radar ?? 0, snowRate: (n.snow ?? 0) * (n.radar ?? 0), span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2, vis: n.vis ?? null, fog: n.fog ?? null, measured: !n.forecast });
+/** /api/location/now's answer for a place, as classify and windyOf take an hour: the towns' tiles show the sky the place's own page shows. So it has
+    the layers of the cloud where they are known (sun through thin high cloud), the hour's thunder and hail, and `day`: whether the sun is up there. */
+export const skyNow = (n, day) => ({ tcc: n.tcc, lcc: n.lcc ?? null, mcc: n.mcc ?? null, precipRate: n.radar ?? 0, snowRate: (n.snow ?? 0) * (n.radar ?? 0), hailRate: n.hail ?? 0, pThunder: n.thunder ?? null,
+  lightning: n.lightning ?? null, cape: n.cape ?? null, span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2, vis: n.vis ?? null, fog: n.fog ?? null, measured: !n.forecast, isDay: day });
 /* WHETHER AN HOUR IS A WET ONE (28 Dec 2026). By the maps: 0.1 mm or more just there. A trace of it in an hour that hardly any of the
    forecasts have rain in is not that hour's weather ("Drizzle, clearing by 07:00" stood over a 17 % chance, 26 Dec 2026); what the radar
    sees is. And by its chance: rain that all the forecasts have near by, each in another valley, is on the map only where the one drawn has
@@ -351,12 +353,17 @@ export function thunderOver(hours, k) {
   return { t: top.t, p, s: Math.max(p * share, ...hours.map((h) => h.s ?? 0)) };
 }
 
+/** TCM NOVA's hours from now to a time. Each speaks of the hour and a half either side of it, so the one nearest to now is the first.
+    Everything on the page that gives a storm's chance or its time counts these (until 28 Dec 2026 the line at the top had the hour just gone
+    as well, the tile half of it and the words none, so they could name three times). */
+export const stormHours = (model, nowMs = Date.now(), to = Infinity) => (model.nova?.hours || []).filter((h) => h.t > nowMs - 30 * 60e3 && h.t <= to);
+
 /** Whether storms are in the forecast for the next 24 hours, for everything on the page that speaks of them: { risk, any, at }.
     `risk` is TCM NOVA's where its map reaches; past it, storms are where the forecast itself has thunder. Storm fuel alone (CAPE)
     makes no storm: Sydney's page said "storms are unlikely" and "large hail possible" on one screen (27 Dec 2026). */
 export function stormsAhead(model, nowMs = Date.now()) {
   const soon = (h) => h.t > nowMs - 30 * 60e3 && h.t <= nowMs + 24 * 36e5;
-  const risk = thunderOver((model.nova?.hours || []).filter(soon), model.nova?.day);
+  const risk = thunderOver(stormHours(model, nowMs, nowMs + 24 * 36e5), model.nova?.day);
   if (risk) return { risk, any: !!thunderRisk(risk), at: risk.t };
   const h = (model.full || []).find((x) => soon(x) && (x.cond === 'thunder' || x.cond === 'thunderShowers' || (x.pThunder ?? 0) >= 30));
   return { risk: null, any: !!h, at: h?.t ?? null };
@@ -421,6 +428,10 @@ export function spellOf(hs) {
   const wet = hs.filter((h) => isWet(h.cond)).sort((a, b) => rateOf(a) - rateOf(b) || b.t - a.t), usual = wet[wet.length >> 1], peak = wet.at(-1);
   return { usual, peak: peak && bandOf(rateOf(peak)) > bandOf(rateOf(usual)) ? peak : null };
 }
+const sortOf = (cond) => (/snow|blizzard/i.test(cond) ? 'snow' : cond === 'sleet' || cond === 'mix' ? 'sleet' : cond === 'freezingRain' ? 'ice' : 'rain');
+/** What a sentence calls a spell's hardest hour: "heaviest", or, where something else falls then than what the sentence began with (`named`),
+    that: "Snow now, heaviest around 21:00" stood over 5 mm of rain (Aviemore, 28 Dec 2026). */
+export const heaviestSaid = (h, named) => (sortOf(h.cond) === sortOf(named.cond) ? 'heaviest' : lower(condLabel(h.cond, h.isDay)));
 
 /* AN HOUR AS IT IS NAMED (24 Dec 2026). The models give the rain that fell in the hour UP TO a time. Shown under that time it
    sat an hour late: the hourly strip's "14" had what falls from 13:00 to 14:00, while the rain card beside it (its columns named
@@ -623,14 +634,17 @@ function shaped(resp, nowMs) {
 
   const nowIdx = Math.max(0, hours.findIndex((h) => h.t >= nowMs - 30 * 60e3));
   const cur = hours[nowIdx] || hours[0];
-  const under = full.find((h) => h.t > nowMs && h.t - (h.span || 1) * 36e5 <= nowMs) || cur;           // the hour we are in: `cur` is the nearest time, until half past the one before
-  const minutely = nextHour(resp.nowcast, cur, nowMs);
+  /* The hour we are in: `cur` is the nearest time, until half past the one before. What falls, how likely it is and its thunder are that hour's:
+     where no radar sees the place, "now" had the rain of the hour that was over (28 Dec 2026). */
+  const under = full.find((h) => h.t > nowMs && h.t - (h.span || 1) * 36e5 <= nowMs) || cur;
+  const falls = Object.fromEntries(['span', 'precip', 'precipRate', 'amount', 'amountSnow', 'snow', 'snowRate', 'hailRate', 'pRain', 'pThunder', 'lightning', 'cape', 'mwuk'].map((k) => [k, under[k]]));
+  const minutely = nextHour(resp.nowcast, under, nowMs);
   /* NOW: the 15-minute analysis where it has the field (it is UKV corrected by the latest
      station reports), the forecast hour otherwise; the radar, carried forward to this minute,
      decides whether it is raining and how hard */
   const radarRate = minutely?.mins[0]?.rate ?? an?.radar;
   const nowHour = {
-    ...cur,
+    ...cur, ...falls,
     t2: an?.t2 ?? cur.t2, td: an?.td2 ?? cur.td, rh: an?.rh2 ?? cur.rh, wind: an?.wind10 ?? cur.wind,
     gust: an?.gust10 ?? cur.gust, wdir: an?.wdir10 ?? cur.wdir, mslp: an?.mslp ?? cur.mslp, tcc: an?.tcc ?? cur.tcc,
     /* the observed cloud has no layers: the forecast hour's would contradict it (an hour the UKV
@@ -640,9 +654,7 @@ function shaped(resp, nowMs) {
        page read "Overcast" in fog at 350 m. With it the chance of fog now: 100 where an airport near by reports it, MWUK's own for the
        hour where only MWUK has it (server/locationWeather.js fogNow, 27 Dec 2026: Princetown read "Fog" with a chance of 32 in 100). */
     ...(an?.vis != null ? { vis: an.vis, fog: an.vis < 1 ? an.fog ?? 100 : null } : {}),
-    ...(radarRate != null ? { pRain: under.pRain } : {}),
-    precipRate: radarRate ?? cur.precipRate, span: radarRate != null ? 0 : cur.span, precip: radarRate != null ? null : cur.precip,
-    ...(radarRate != null ? { amount: null, amountSnow: null } : {}),
+    ...(radarRate != null ? { precipRate: radarRate, span: 0, precip: null, amount: null, amountSnow: null } : {}),
     sun: sunElevation(nowMs, lat, lon), analysed: !!an, measured: radarRate != null, airports: an?.airports || null,
   };
   nowHour.isDay = nowHour.sun > -0.833;
@@ -651,7 +663,7 @@ function shaped(resp, nowMs) {
      analysis'), else the hour's own snow share, applied to the radar's rate */
   const kind0 = minutely?.mins[0]?.rate >= 0.1 ? minutely.mins[0].kind : null;
   if (radarRate != null) {
-    const share = kind0 ? SNOW_IN[kind0] : resp.world && an?.snow != null ? an.snow : snowShareOf(cur);
+    const share = kind0 ? SNOW_IN[kind0] : resp.world && an?.snow != null ? an.snow : snowShareOf(under);
     nowHour.snowRate = radarRate * share;
     nowHour.snow = null;
   }
@@ -744,7 +756,7 @@ function shaped(resp, nowMs) {
     const whole = (p) => (p == null ? null : Math.round(p));
     const strongest = fullHs.reduce((a, b) => ((b.wind ?? 0) > (a?.wind ?? -1) ? b : a), null);
     /* the day's thunderstorm risk: over its NOVA hours still to come (every hour of the day, the 3-hourly UKV hours too) */
-    const dayNova = novaHours.filter((x) => ukDay(x.t) === day && x.t >= nowMs - 60 * 60e3);
+    const dayNova = novaHours.filter((x) => ukDay(x.t) === day && x.t > nowMs - 30 * 60e3);
     const thunderPeak = thunderOver(dayNova, nova?.day);
     const windyHours = pool.filter((h) => h.windy).length;
     return {
@@ -846,9 +858,15 @@ export function minutelyText(mm, nowLabel) {
   };
   if (nowLabel || wetMinute(mins[0])) {
     const b0 = bandOf(mins[0].rate), all = showers(0);
+    /* rain after the snow, or the other way round ("Snow now, on and off" stood over ten minutes of snow and then rain, Aviemore, 28 Dec 2026) */
+    const other = mins.findIndex((_, i) => lasting(i, (m) => wetMinute(m) && m.kind !== mins[0].kind)), last = mins.findLast(wetMinute);
+    if (other > 0 && last.kind !== mins[0].kind) {
+      return `${nowLabel || word(b0)} now, turning to ${NOUN[mins[other].kind]} ${inMin(other)} and ${all.stop > 0 ? `stopping ${inMin(all.stop)}`
+        : n > 55 ? 'carrying on for at least the next hour' : `carrying on for the next ${n - 1} min`}.`;
+    }
     if (all.more) {
       return `${nowLabel || word(b0)} now, on and off${bandOf(mins[all.peak].rate) > Math.max(1, b0) ? `, heaviest ${inMin(all.peak)}`
-        : all.stop > 0 ? `, stopping ${inMin(all.stop)}` : ' for at least the next hour'}.`;
+        : all.stop > 0 ? `, stopping ${inMin(all.stop)}` : n > 55 ? ' for at least the next hour' : ` for the next ${n - 1} min`}.`;
     }
     const { stop, peak } = scan(0);
     let ease = -1;
@@ -879,8 +897,8 @@ export function minutelyText(mm, nowLabel) {
    between them the temperature, wind, cloud and pressure are drawn straight from one hour to the next
    (the wind's direction through its components), and the precipitation falling in the hour (the next
    hour's amount, what falls in the hour up to it) is shared among its quarters by the model's rates at
-   either end: what the maps have for their weather, what the running total adds (amountOf) for their
-   amounts. While the radar carried forward reaches (the next hour and a half), each quarter's rain,
+   either end: what the maps have for whether they are wet, what the running total adds (amountOf) for their
+   amounts and for how hard it falls, as for the hour (until 28 Dec 2026 a quarter said "Moderate" over 0 mm). While the radar carried forward reaches (the next hour and a half), each quarter's rain,
    its chance and what is falling are the radar's. Of the hour we are in, only the quarters still to
    begin are given. */
 const QUARTER = 15 * 60e3;
@@ -925,7 +943,7 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
       hcc: lerp(h0.hcc, h1.hcc, f), vis: lerp(h0.vis, h1.vis, f), fog: near.fog, cape: near.cape, lightning: near.lightning,
       precipRate: rate, precip: null, snowRate: rate * (kind ? KIND_SHARE[kind] : share), snow: null, hailRate: h1.hailRate,
       pRain: chance, pThunder: near.pThunder, nova: near.nova, snowCond: near.snowCond, mwuk: h1.mwuk, ...(likely && !radar ? { likely } : {}),
-      ...(radar || adds == null ? {} : { amount: adds * part, amountSnow: (h1.amountSnow ?? 0) * part }),
+      ...(radar || adds == null ? {} : { span: 0.25, precip: mm, snow: mm * share, amount: adds * part, amountSnow: adds * part * share }),
     };
     q.feels = feelsLike(q.t2, q.td, q.wind);
     q.sun = sunElevation(t, model.lat, model.lon);
@@ -1051,7 +1069,7 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const uvH = (base.hours || []).filter((h) => h.t >= from && h.t <= to && h.uvi != null).map((h) => h.uvi);
   const uvi = kind === 'day' ? max(uvH.length ? uvH : vals('uvi')) : null;
   const rhs = vals('rh');
-  const nova = (base.nova?.hours || []).filter((x) => x.t >= from && x.t <= to && x.t >= nowMs - 36e5);
+  const nova = stormHours(base, nowMs, to).filter((x) => x.t >= from);
   const thunder = thunderOver(nova, base.nova?.day);
   const sc = max(vals('snowCond'));
   return {
@@ -1142,7 +1160,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
     showLikeliest(steps, dayPart);
     showLikeliest(steps, nightPart);
     const fd = base.frost?.days?.find((x) => x.date === day) || null;
-    const allNova = (base.nova?.hours || []).filter((x) => x.t >= d6 && x.t < n6 && x.t >= nowMs - 36e5);
+    const allNova = stormHours(base, nowMs, n6 - 1).filter((x) => x.t >= d6);
     const thunder = thunderOver(allNova, base.nova?.day);
     const parts = [dayPart, nightPart].filter(Boolean);
     days.push({
@@ -1204,6 +1222,15 @@ export function rainSoon(m) {
     begins: Math.max(Math.round(mins[i].t / 3e5), Math.ceil(nowMs / 3e5)) * 3e5 };
   return { ...hour, cond: classify(hour) };
 }
+/** The rain card's 12 hours in words. `hs`: its columns, the hour we are in first. With rain falling now, a later hour is only told of as the
+    heaviest where it is heavier than now, and with none after it the words say so ("No rain in the next 12 hours." stood over a shower;
+    "Heavy rain now, heaviest around 22:00" over a drizzle then). */
+export function rainAheadText(m, hs) {
+  const now = isWet(m.now.cond) ? `${condLabel(m.now.cond, true)} now` : null, soon = rainSoon(m), later = hs.slice(1).filter((h) => isWet(h.cond)), wet = soon ? [soon, ...later] : later;
+  if (!wet.length) return now ? `${now}, then dry for the next 12 hours.` : 'No rain in the next 12 hours.';
+  const first = wet[0], peak = wet.reduce((a, b) => (rateOf(b) > rateOf(a) ? b : a)), heavier = now ? rateOf(peak) > rateOf(m.now) : peak !== first;
+  return `${now || `${condLabel(first.cond, first.isDay)} from about ${hhmm(first.begins ?? beginsAt(first))}`}${heavier ? `, ${heaviestSaid(peak, now ? m.now : first)} around ${hhmm(beginsAt(peak))}` : ''}.`;
+}
 const SUMMARY_H = 12;
 /** One or two short sentences for the hourly card about the next 12 hours: the rain as it comes
     and goes (or the sky when it stays dry), then the one other thing most worth knowing in those
@@ -1233,11 +1260,11 @@ export function nextHoursText(m, U) {
   if (isWet(m.now.cond)) {
     const k = dryFrom(0), now = condLabel(m.now.cond, m.now.isDay), band = bandOf(rateOf(m.now));
     const spell = hs.slice(0, k < 0 ? hs.length : k), { usual, peak } = spellOf(spell), top = peak || usual;
-    if (k >= 0) first = `${now}, ${sayTimes([...(top && bandOf(rateOf(top)) > band ? [['heaviest around', from(top)]] : []), ...until(k)])}.`;
+    if (k >= 0) first = `${now}, ${sayTimes([...(top && bandOf(rateOf(top)) > band ? [[`${heaviestSaid(top, m.now)} around`, from(top)]] : []), ...until(k)])}.`;
     /* wet to the end of it: what falls in most of those hours, not what falls now ("Heavy rain for the next 12 hours" was one shower and
        3 mm in all of them, Fort William, 27 Dec 2026) */
     else if (band > bandOf(rateOf(top))) first = `${now} now, then ${lower(condLabel(usual.cond, usual.isDay))} for the next ${SUMMARY_H} hours.`;
-    else first = `${condLabel(usual.cond, usual.isDay)} for the next ${SUMMARY_H} hours${peak ? `, ${sayTimes([['heaviest around', from(peak)]])}` : ''}.`;
+    else first = `${condLabel(usual.cond, usual.isDay)} for the next ${SUMMARY_H} hours${peak ? `, ${sayTimes([[`${heaviestSaid(peak, usual)} around`, from(peak)]])}` : ''}.`;
   } else {
     const i0 = soon ? 0 : wet.findIndex((w, i) => w && hs[i].t > nextHour0);
     if (i0 >= 0) {
@@ -1246,7 +1273,7 @@ export function nextHoursText(m, U) {
       const peak = spell.reduce((a, b) => (rateOf(b) > rateOf(a) ? b : a));
       const start = spell[0];
       const bits = [[`${condLabel(start.cond, start.isDay)} from about`, from(start)]];
-      if (peak !== start && bandOf(rateOf(peak)) > bandOf(rateOf(start))) bits.push(['heaviest around', from(peak)]);
+      if (peak !== start && bandOf(rateOf(peak)) > bandOf(rateOf(start))) bits.push([`${heaviestSaid(peak, start)} around`, from(peak)]);
       if (k >= 0) bits.push(...until(k));
       first = `${sayTimes(bits)}.`;
     } else {
@@ -1257,8 +1284,7 @@ export function nextHoursText(m, U) {
     }
   }
   /* one more thing, the most telling: thunderstorms (TCM NOVA), gusts, fog (two hours of it running), then frost */
-  const ts = (m.nova?.hours || []).filter((x) => x.t > nowMs && x.t <= end);
-  const storm = thunderOver(ts, m.nova?.day);
+  const storm = thunderOver(stormHours(m, nowMs, end), m.nova?.day);
   const gusty = hs.reduce((a, b) => ((b.gust ?? 0) > (a.gust ?? 0) ? b : a));
   const frost = hs.find((h) => (h.ground ?? 9) <= 0 || (h.t2 ?? 9) <= 0);
   const fog = hs.map((h) => h.cond === 'fog'), foggyNow = m.now.cond === 'fog';

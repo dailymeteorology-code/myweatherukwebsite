@@ -156,7 +156,7 @@ def test_no_edge_shows_where_the_radars_sight_ends(run):
     finally:
         A._HELD.clear()
         A._HELD.update(was)
-    step = float(np.abs(np.diff(dry[190, 210:])).max())
+    step = float(np.abs(np.diff(dry[190, 320:])).max())                              # its sight ends at 380
     assert dry[190, 375:].max() < 0.4 and dry[190, 250] > 1 and step < 1.2           # it comes in from nothing, not at a line
 
 
@@ -205,6 +205,35 @@ def test_small_showers_are_not_spent_on_the_edges_of_a_front(run):
                 assert (f[behind] >= least).mean() == pytest.approx((small[behind] >= least).mean() * say / (1 + say), rel=0.45)
             assert ((f >= 0.5) & (small >= 0.1))[behind].sum() > 0.9 * (f >= 0.5)[behind].sum()
             assert (f[on] >= 0.5).mean() == pytest.approx(((own[on] >= 0.5).mean() + say * (image[on] >= 0.5).mean()) / (1 + say), rel=0.15)
+    finally:
+        A._HELD.clear()
+        A._HELD.update(was)
+
+
+def test_a_band_is_as_ragged_as_a_models_own_and_no_even_oval(run, monkeypatch):
+    """Given its rates by rank of an image smoothed by 8 km an hour alone, a ragged area of rain went over the map as an even oval
+    (28 Dec 2026, over Angus). It keeps a part of its own detail, and covers as much as before."""
+    from scipy import ndimage
+    y, x = np.mgrid[:NY, :NX]
+    rough = ndimage.gaussian_filter(np.random.default_rng(3).normal(size=(NY, NX)), 2)
+    image = 3 * np.exp(-(((y - 190) / 45.0) ** 2 + ((x - 210) / 45.0) ** 2)) * np.exp(1.5 * rough / rough.std())
+    image[image < 0.05] = 0
+    own = (2 * np.exp(-(((y - 200) / 50.0) ** 2 + ((x - 195) / 50.0) ** 2))).astype(np.float32)
+    was, k, p = dict(A._HELD), A.kept(run), A.tag(run)
+    A._HELD[p] = (A._HELD[p][0], ({q: np.where(SEES, np.round(100 * np.minimum(image, 100)), -1).astype(np.int16) for q in k[0]}, k[1], (np.zeros_like(k[2][0]), k[2][1]), k[3]))
+
+    def ends(f):                                                         # sides of its cells that end the ground with 0.5 mm/h
+        wet = f >= 0.5
+        return ((wet[1:] != wet[:-1]).sum() + (wet[:, 1:] != wet[:, :-1]).sum()) / wet.sum(), wet.sum()
+    try:
+        for h in (5, 6):
+            got = []
+            for keeps in (0, A.DETAIL['consensus'], A.DETAIL['mix']):
+                monkeypatch.setitem(A.DETAIL, 'consensus', keeps)
+                got.append(ends(A.joined(run, h, own, R.where([own], [1.0]))))
+                monkeypatch.undo()
+            assert got[1][0] > 1.25 * got[0][0] and got[2][0] > 1.15 * got[1][0], (h, got)
+            assert got[2][0] < ends(image)[0] and all(g[1] == pytest.approx(got[0][1], rel=0.05) for g in got), (h, got)
     finally:
         A._HELD.clear()
         A._HELD.update(was)

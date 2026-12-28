@@ -7,10 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { classify, shape, skyNow, windyOf, wxWords } from '../src/lib/ukvLocation.js';
-import { keepFresh } from '../src/lib/location/nowAt.js';
+import { byPlace, keepFresh } from '../src/lib/location/nowAt.js';
 
 process.env.MODELDATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mwuk-now-'));
-const { fogSeen, hourNow, withHour } = await import('./locationWeather.js');
+const { fogSeen, hourNow, typeShare, withHour } = await import('./locationWeather.js');
 
 const H = 36e5, from = Date.UTC(2026, 11, 26, 6), now = Date.UTC(2026, 11, 26, 15, 50);           // nearest hour: 16:00, the eleventh
 function forecast(v, chance) {
@@ -19,7 +19,8 @@ function forecast(v, chance) {
   return { times, src: of(0), span: times.map((_, i) => (i ? 1 : 0)), p_rain: of(chance), p_thunder: of(0), runs: [{ model: 'ukv', run: new Date(from).toISOString() }], cell: {},
     v: Object.fromEntries(Object.entries(all).map(([k, x]) => [k, of(x)])) };
 }
-const page = (fc) => shape({ location: { name: 'Here', lat: 51.5, lon: -0.1, country: 'GB' }, forecast: fc, now: null, nowcast: null, nova: null, frost: null, observed: null, past: [], yesterday: null }, now).now;
+const answer = (fc, seen = null) => ({ location: { name: 'Here', lat: 51.5, lon: -0.1, country: 'GB' }, forecast: fc, now: seen, nowcast: null, nova: null, frost: null, observed: null, past: [], yesterday: null });
+const page = (fc, at = now) => shape(answer(fc), at).now;
 
 test('with nothing observed a town has the forecast\'s hour, and the same sky as its own page', () => {
   const cases = {
@@ -76,6 +77,44 @@ test('fog is seen where an airport near by reports it, at a height like the plac
   assert.equal(await fogSeen(50.545, -3.993), false);                 // Princetown, 46 km from it
   assert.equal(await fogSeen(53.80, -1.55), false);                   // Leeds, 170 m below its airport: that may be cloud on the hill
   assert.equal(await fogSeen(53.87, -1.80), true);                    // Ilkley Moor, above it
+});
+
+/* 28 Dec 2026: until half past, "now" had the rain, the chance and the words of the hour that was over */
+test('what falls now is the hour\'s we are in, on the page and on the tiles, and the temperature the nearest hour\'s', () => {
+  const fc = forecast({}, 5), at = Date.UTC(2026, 11, 26, 15, 10), hour = (h) => fc.times.indexOf(Date.UTC(2026, 11, 26, h));
+  Object.assign(fc.v, { t2: fc.times.map((_, i) => i), lightning: fc.times.map(() => 0) });
+  const wet = (h, chance, thunder = 0) => { const i = hour(h); fc.v.precip_rate[i] = 1.6; fc.v.precip_step[i] = 1.6; fc.p_rain[i] = chance; fc.p_thunder[i] = thunder; };
+  const says = (t) => { const m = page(fc, t), n = hourNow(fc, t); assert.equal(classify(skyNow(n, true)), m.cond); assert.equal(n.t2, m.t2); return [m.cond, m.pRain, m.t2]; };
+  wet(15, 80);                                                                                   // it fell from two to three
+  assert.deepEqual(says(at), ['cloudy', 5, hour(15)]);
+  wet(16, 85, 40);                                                                               // from three to four, with thunder
+  assert.deepEqual([says(at), says(at + 40 * 60e3)], [['thunder', 85, hour(15)], ['thunder', 85, hour(16)]]);
+});
+
+test('the tiles know the layers of the cloud, a hot day from a warm night, and the thunder in what the radar sees', () => {
+  const thin = forecast({ tcc: 90, lcc: 2, mcc: 6, hcc: 90 }, 0), warm = forecast({ tcc: 10, t2: 29, td2: 15 }, 0);
+  assert.deepEqual([page(thin).cond, classify(skyNow(hourNow(thin, now), true))], ['partly', 'partly']);
+  assert.deepEqual([true, false].map((day) => classify(skyNow(hourNow(warm, now), day))), ['hot', 'clear']);
+  const seen = { t2: 18, td2: 16, wind10: 10, gust10: 18, tcc: 95, vis: 12, radar: 3, snow: 0, valid: '2026-12-26T15:45:00.000Z' };
+  const stormy = forecast({ t2: 18, td2: 16, precip_rate: 1, precip_step: 1 }, 80);
+  stormy.p_thunder = stormy.p_thunder.map(() => 45);
+  assert.equal(classify(skyNow(withHour(seen, hourNow(stormy, now)), true)), 'thunder');
+  assert.equal(shape(answer(stormy, seen), now).now.cond, 'thunder');
+});
+
+/* 28 Dec 2026: Aviemore's tile had rain over a page that said "Snow": the radar's type was looked up by a name, and it is a number */
+test('what falls is the radar\'s to say: snow in an hour of rain is snow on the tile too', () => {
+  const seen = { t2: 2.8, td2: 0.8, wind10: 14, gust10: 24, tcc: 100, vis: 17, radar: 0.43, valid: '2026-12-26T15:45:00.000Z' };
+  const tile = (v, type) => classify(skyNow(withHour({ ...seen, type, snow: typeShare(type) }, hourNow(forecast({ t2: 2.8, precip_rate: 1, precip_step: 1, ...v }, 90), now)), true));
+  assert.deepEqual([0, 1, 2, 3, null].map((type) => tile({}, type)), ['lightRain', 'mix', 'snow', 'lightRain', 'lightRain']);
+  assert.deepEqual([0, 1, 2, null].map((type) => tile({ snow_rate: 0.8, snow_step: 0.8 }, type)), ['lightRain', 'sleet', 'snow', 'snow']);      // (its hour mostly snow)
+  assert.deepEqual([typeShare(1), typeShare(null), typeShare(undefined)], [0.4, null, null]);
+});
+
+test('a place taken off the list leaves the others their own readings', () => {
+  const was = byPlace({}, '51.5,-0.1|57.1,-2.1|40.4,-3.7', [{ t2: 9 }, { t2: 4 }, { t2: 13 }]);
+  assert.deepEqual(['57.1,-2.1', '40.4,-3.7'].map((k) => was[k].t2), [4, 13]);
+  assert.deepEqual(byPlace(was, '57.1,-2.1|40.4,-3.7', [{ t2: 5 }, null]), { '51.5,-0.1': { t2: 9 }, '57.1,-2.1': { t2: 5 }, '40.4,-3.7': { t2: 13 } });      // (no answer for a place: what there was)
 });
 
 test('past the forecast\'s last hour there is nothing to say', () => {

@@ -239,7 +239,7 @@ export async function drawForecastPicture(model, { U, warnings = [] }) {
         if (dayIcons[k]) ctx.drawImage(dayIcons[k], L + 296, mid - 28, 56, 56);
         if ((d.pRain ?? 0) >= 20) {
           font(ctx, 700, 25); ctx.fillStyle = '#8fd0ff';
-          ctx.fillText(`${Math.round(d.pRain / 10) * 10}%`, L + 372, mid + 9);
+          ctx.fillText(`${Math.round(d.pRain)}%`, L + 372, mid + 9);
         }
         ctx.textAlign = 'right';
         font(ctx, 500, 32); ctx.fillStyle = 'rgba(255,255,255,0.62)';

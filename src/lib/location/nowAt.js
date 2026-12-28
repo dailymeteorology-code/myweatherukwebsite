@@ -11,17 +11,21 @@ export function keepFresh(go, ms) {
   return () => { clearInterval(id); document.removeEventListener('visibilitychange', run); };
 }
 
-/** What it is like now at up to twelve places (/api/location/now, the reading each place's own page shows), as new as five minutes. */
+/** The readings of an answer, each under its place (`key`: the places asked for, "lat,lon|lat,lon"), over those there were. */
+export const byPlace = (was, key, list) => ({ ...was, ...Object.fromEntries(key.split('|').map((k, i) => [k, list?.[i]]).filter(([, n]) => n)) });
+/** What it is like now at up to twelve places (/api/location/now, the reading each place's own page shows), as new as five minutes: one for each
+    of `places`, undefined until it is there. They are kept by place, not by number: with one taken off the list the others had each
+    other's temperatures until the next answer (28 Dec 2026). */
 export function useNowAt(places) {
-  const [now, setNow] = useState([]);
+  const [now, setNow] = useState({});
   const key = places.map((p) => `${p.lat},${p.lon}`).join('|');
   useEffect(() => {
     if (!key) return undefined;
     const ac = new AbortController();
     const stop = keepFresh(() => {
-      fetch(`/api/location/now?p=${key}`, { signal: ac.signal }).then((r) => (r.ok ? r.json() : null)).then((j) => j && setNow(j.places || [])).catch(() => {});
+      fetch(`/api/location/now?p=${key}`, { signal: ac.signal }).then((r) => (r.ok ? r.json() : null)).then((j) => j && setNow((was) => byPlace(was, key, j.places))).catch(() => {});
     }, 5 * 60e3);
     return () => { stop(); ac.abort(); };
   }, [key]);
-  return now;
+  return places.map((p) => now[`${p.lat},${p.lon}`]);
 }
