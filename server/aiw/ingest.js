@@ -76,7 +76,9 @@ export function coverageAt(lat, lon) {
 
 /* ── Blitzortung adapter ──────────────────────────────────────────────── */
 
-const BLITZ_SERVERS = ['wss://ws1.blitzortung.org', 'wss://ws7.blitzortung.org', 'wss://ws8.blitzortung.org'];
+/* The network's servers. Three are used at a time, in this order: the last two stand in for one that is out (ws7 refused every
+   connection on 28 December 2026). All of them send the same strikes. */
+const BLITZ_SERVERS = ['ws1', 'ws7', 'ws8', 'ws2', 'ws3'].map((s) => `wss://${s}.blitzortung.org`);
 
 function lzwDecode(raw) {
   try {
@@ -105,23 +107,37 @@ export const blitzortung = {
   licence: 'Blitzortung.org community data — non-commercial use, attribution required',
   start(onStrikes, onHealth) {
     const POOL = 3;
-    const SILENT_MS = 25000;
+    /* A connection is lost when it is silent for SILENT_MS while another has heard of strikes since. When all of them are silent it is
+       mostly the weather (in quiet hours the feed brings ten strikes a minute for the whole world, and half a minute can pass between
+       two): they are left standing, and after QUIET_MS one is made anew to make sure. Until 28 December 2026 all three were cut after
+       25 seconds: the status page told of an outage many times a day, and the engine issued no warning in such a minute. */
+    const SILENT_MS = 25000, QUIET_MS = 40000;
+    const REST_MS = 5 * 60e3;                     // a server that would not have us, or sent nothing, is left alone this long
     const sockets = new Set();
+    const rest = new Map();                       // its address -> until when
     let stopped = false;
-    let idx = 0;
 
+    const standing = () => [...sockets].filter((s) => s.readyState === 1);
+    const report = () => onHealth({ sockets: standing().length, socketsTarget: POOL });
+    /** One more connection, to a server not in use. -> whether one is under way. */
     const open = () => {
-      if (stopped) return;
-      const inUse = new Set([...sockets].map((s) => s._url));
-      let url = BLITZ_SERVERS[idx++ % BLITZ_SERVERS.length];
-      for (let i = 0; i < BLITZ_SERVERS.length && inUse.has(url); i += 1) url = BLITZ_SERVERS[idx++ % BLITZ_SERVERS.length];
+      const now = Date.now(), inUse = new Set([...sockets].map((s) => s._url));
+      const free = BLITZ_SERVERS.filter((u) => !inUse.has(u)), until = (u) => rest.get(u) || 0;
+      // with none at all the one that has rested longest is asked, however short that is: the fault may be on this side
+      const url = free.find((u) => until(u) <= now) || (sockets.size ? null : free.sort((a, b) => until(a) - until(b))[0]);
+      if (stopped || !url) return false;
       let ws;
-      try { ws = new WebSocket(url); } catch (err) { onHealth({ lastError: String(err.message || err) }); return; }
-      ws._url = url; ws._last = Date.now(); ws._opened = Date.now();
+      try { ws = new WebSocket(url); } catch (err) { rest.set(url, now + REST_MS); onHealth({ lastError: String(err.message || err) }); return false; }
+      ws._url = url; ws._last = now; ws._opened = now; ws._heard = 0;
       sockets.add(ws);
-      ws.onopen = () => { ws._last = Date.now(); try { ws.send('{"a":111}'); } catch { /* ignore */ } };
-      ws.onmessage = (ev) => {
+      ws.onopen = () => {
         ws._last = Date.now();
+        if (standing().length === 1) rest.clear();                        // back on the network: the others may have failed for want of it
+        try { ws.send('{"a":111}'); } catch { /* ignore */ }
+        report();
+      };
+      ws.onmessage = (ev) => {
+        ws._last = ws._heard = Date.now();
         const data = typeof ev.data === 'string' ? ev.data : String(ev.data);
         let parsed = null;
         try { parsed = JSON.parse(data); } catch { parsed = lzwDecode(data); }
@@ -137,25 +153,29 @@ export const blitzortung = {
         if (out.length) onStrikes(out);
         if (bad) onHealth({ invalidDelta: bad });
       };
-      const gone = () => { sockets.delete(ws); };
-      ws.onerror = gone;
-      ws.onclose = gone;
+      ws.onerror = () => drop(ws);
+      ws.onclose = () => drop(ws);
+      return true;
+    };
+    const drop = (ws) => {
+      if (!sockets.delete(ws)) return;
+      if (!ws._heard) rest.set(ws._url, Date.now() + REST_MS);
+      try { ws.close(); } catch { /* ignore */ }
     };
 
     const audit = setInterval(() => {
-      const now = Date.now();
+      const now = Date.now(), heard = Math.max(0, ...standing().map((s) => s._heard));
       for (const ws of [...sockets]) {
-        const dead = ws.readyState === 3 || ws.readyState === 2
-          || (ws.readyState === 1 && now - ws._last > SILENT_MS)
-          || (ws.readyState === 0 && now - ws._opened > SILENT_MS);
-        if (dead) { sockets.delete(ws); try { ws.close(); } catch { /* ignore */ } }
+        const silent = now - ws._last > SILENT_MS;
+        if (ws.readyState > 1 || (silent && (ws.readyState === 0 || heard - ws._last > 10e3))) drop(ws);
       }
-      while (sockets.size < POOL) open();
-      const live = [...sockets].filter((s) => s.readyState === 1).length;
-      onHealth({ sockets: live, socketsTarget: POOL });
+      const all = standing();
+      if (all.length && all.every((s) => now - s._last > QUIET_MS)) drop(all.sort((a, b) => a._opened - b._opened)[0]);
+      while (sockets.size < POOL && open()) { /* the next one */ }
+      report();
     }, 5000);
     audit.unref?.();
-    for (let i = 0; i < POOL; i += 1) open();
+    while (sockets.size < POOL && open()) { /* the next one */ }
 
     return () => {
       stopped = true;
@@ -251,11 +271,12 @@ export function createIngest({ providers = [blitzortung], archive = true } = {})
       const out = {};
       for (const [id, h] of Object.entries(health)) {
         const age = h.lastStrikeAt ? now - h.lastStrikeAt : null;
-        // Worldwide, Blitzortung reports several strikes a second on any day of
-        // the year. Two silent minutes means the feed is broken, not that the
-        // planet has no thunderstorms.
+        // Worldwide there are strikes every minute of the year. Two silent minutes
+        // means the feed is broken, not that the planet has no thunderstorms. While
+        // it was heard half a minute ago it is live, even if a connection is just
+        // being made anew.
         const stale = age == null ? now - h.startedAt > 120e3 : age > 120e3;
-        out[id] = { ...h, lastStrikeAgeMs: age, status: stale ? 'stale' : h.sockets > 0 ? 'live' : 'connecting' };
+        out[id] = { ...h, lastStrikeAgeMs: age, status: stale ? 'stale' : h.sockets > 0 || (age != null && age < 30e3) ? 'live' : 'connecting' };
       }
       return out;
     },

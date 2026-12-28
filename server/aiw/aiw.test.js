@@ -16,7 +16,7 @@ const { _setStateForTests, getState } = await import('./store.js');
 const { decide, reconcile, computeExpiry, issueTestWarning, tickTests } = await import('./warnings.js');
 const { DEFAULT_CONFIG } = await import('./config.js');
 const { fieldToGeoJSON, isValidGeometry, geoAreaKm2, makeGrid, pointInGeo, geoCentroid } = await import('./geometry.js');
-const { normaliseStrike, createIngest, coverageAt } = await import('./ingest.js');
+const { normaliseStrike, createIngest, coverageAt, blitzortung } = await import('./ingest.js');
 const { fitLogistic, createScorer } = await import('./model.js');
 const { clusterStrikes, updateTracks, summariseCluster, historyMotion } = await import('./nowcast.js');
 const { describe: describeText, announcementText } = await import('./describe.js');
@@ -328,6 +328,113 @@ test('ingest de-duplicates across a second boundary, but keeps a later strike at
   assert.equal(ing.window(t - 5000).length, 1);
   ing.inject([{ ...s, time: t + 5000 }]);
   assert.equal(ing.window(t - 5000).length, 2);
+});
+
+/** The lightning network as it might be: `out` are the servers that will not have us, `made` the connections asked for. */
+function network(t, out = []) {
+  const made = [], health = {}, heard = [];
+  class Socket {
+    constructor(url) {
+      Object.assign(this, { name: url.slice(6, 9), readyState: 0 });
+      made.push(this);
+      setTimeout(() => { if (out.includes(this.name)) this.end(); else if (this.readyState === 0) { this.readyState = 1; this.onopen(); } }, 200);
+    }
+
+    end() { if (this.readyState < 3) { this.readyState = 3; this.onerror({}); this.onclose({}); } }
+
+    send() {}
+
+    close() { this.readyState = 3; }
+  }
+  const real = globalThis.WebSocket;
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: Date.parse('2026-12-28T15:00:00Z') });
+  globalThis.WebSocket = Socket;
+  const stop = blitzortung.start((s) => heard.push(...s), (h) => Object.assign(health, h));
+  t.after(() => { stop(); globalThis.WebSocket = real; });
+  const standing = () => made.filter((s) => s.readyState === 1);
+  let fewest = Infinity;
+  /** So many seconds go by, with a strike every `each` seconds that `who` of the connections hear of. */
+  const pass = (seconds, each = 0, who = () => true) => {
+    fewest = Infinity;
+    for (let i = 1; i <= seconds; i += 1) {
+      t.mock.timers.tick(1000);
+      if (each && i % each === 0) for (const s of standing().filter(who)) s.onmessage({ data: JSON.stringify({ time: Date.now() * 1e6, lat: 40 + i / 1e3, lon: 10 }) });
+      fewest = Math.min(fewest, standing().length);
+    }
+    return fewest;
+  };
+  return { made, out, health, heard, pass, names: () => standing().map((s) => s.name).sort().join(' ') };
+}
+
+test('the lightning feed: a quiet spell is not a lost connection', (t) => {
+  const n = network(t);
+  n.pass(5);
+  assert.equal(n.names(), 'ws1 ws7 ws8');
+  assert.equal(n.pass(600, 35), 3, 'none is cut while there is a strike every 35 seconds');
+  assert.equal(n.made.length, 3);
+  assert.equal(n.health.sockets, 3);
+  // not one strike for four minutes: one connection after another is made anew, and two are always there
+  assert.ok(n.pass(240) >= 2);
+  assert.ok(n.made.length > 5 && n.made.length < 12, String(n.made.length));
+});
+
+test('the lightning feed: a connection that no longer hears what the others do is made anew', (t) => {
+  const n = network(t);
+  n.pass(5);
+  const deaf = n.made[2];
+  n.pass(40, 4, (s) => s !== deaf);
+  assert.equal(deaf.readyState, 3);
+  assert.equal(n.made.length, 4);
+  assert.equal(n.health.sockets, 3);
+  assert.equal(n.pass(600, 4), 3);
+  assert.equal(n.made.length, 4, 'and after that nothing changes');
+});
+
+test('the lightning feed: another server stands in for one that is out, which is then left alone', (t) => {
+  const n = network(t, ['ws7']);
+  n.pass(20, 3);
+  assert.equal(n.names(), 'ws1 ws2 ws8');
+  n.pass(3600, 3);
+  assert.equal(n.names(), 'ws1 ws2 ws8');
+  assert.ok(n.made.filter((s) => s.name === 'ws7').length <= 2, 'it used to be asked every five seconds');
+  // one of the three is lost much later: the first one free is asked again, and once more another takes its place
+  n.made.find((s) => s.name === 'ws8' && s.readyState === 1).end();
+  assert.ok(n.pass(20, 3) >= 2);
+  assert.equal(n.names().split(' ').length, 3);
+});
+
+test('the lightning feed: back soon after the network was gone altogether', (t) => {
+  const n = network(t);
+  n.pass(5);
+  n.out.push('ws1', 'ws7', 'ws8', 'ws2', 'ws3');
+  for (const s of [...n.made]) s.end();
+  const before = n.made.length;
+  n.pass(600);
+  assert.equal(n.health.sockets, 0);
+  assert.ok(n.made.length - before <= 125, 'one is asked every five seconds');
+  n.out.length = 0;
+  n.pass(12, 3);
+  assert.equal(n.health.sockets, 3);
+});
+
+test('the lightning feed is live while it was heard just now, and not when it is gone', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T15:00:00Z') });
+  let say;
+  const ing = createIngest({ providers: [{ id: 'net', name: 'net', start(onStrikes, onHealth) { say = { onStrikes, onHealth }; return () => {}; } }], archive: false });
+  ing.start();
+  const is = () => ing.status().net.status;
+  assert.equal(is(), 'connecting');
+  say.onHealth({ sockets: 3 });
+  say.onStrikes([{ time: Date.now(), lat: 40, lon: 10 }]);
+  say.onHealth({ sockets: 0 });
+  t.mock.timers.tick(20e3);
+  assert.equal(is(), 'live', 'a connection made anew is no outage');
+  t.mock.timers.tick(20e3);
+  assert.equal(is(), 'connecting');
+  say.onHealth({ sockets: 2 });
+  assert.equal(is(), 'live');
+  t.mock.timers.tick(100e3);
+  assert.equal(is(), 'stale');
 });
 
 test('coverage: good / partial / none', () => {
