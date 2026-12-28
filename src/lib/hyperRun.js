@@ -90,9 +90,9 @@ export function cellOf(grid, lat, lon) {
   const [x, y] = toBNG(lat, lon), i = (x - grid.x0) / grid.dx_m - 0.5, j = (y - grid.y0) / grid.dx_m - 0.5;
   return i < 0 || j < 0 || i > grid.nx - 1 || j > grid.ny - 1 ? null : { i, j };
 }
-/** The next hours at a place (server/tcmNova.js): { t: [ms], rain: [mm/h], snow, p_rain, p_thunder } or null off the map. */
+/** The next hours at a place (server/tcmNova.js; an older run's from the archive): { t: [ms], rain: [mm/h], snow, p_rain, p_thunder } or null off the map. */
 export async function loadPlace(m, lat, lon) {
-  const r = await novaFetch(`/api/nova/hyper/runs/${m.run_id}/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  const r = await novaFetch(`/api/${m.archive ? 'tcm-archive' : 'nova'}/hyper/runs/${m.run_id}/point?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
   if (r.status === 416) return null;
   if (!r.ok) throw new Error('This place could not be read');
   return r.json();

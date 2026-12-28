@@ -48,7 +48,7 @@ import { Act, Areas, Bar, Days, Field, Frame, Key, Layers, More, Now, Past, RunF
 import { useMapStyle } from '@/components/tcm/mapStyle';
 import { HourRow, levelOfTime } from '@/components/tcm/hourRow';
 import { anyTime, isChance, isHourly, meansDay, reachOf, threeHours } from '@/lib/novaChance';
-import { frameNear, heldField, idAt, listRuns, newerRun, novaFetch, olderRuns, openRun, readField, sameRun, timeOf } from '@/lib/novaRuns';
+import { frameNear, heldField, idAt, isWhole, listRuns, newerRun, novaFetch, olderRuns, openRun, readField, sameRun, timeOf } from '@/lib/novaRuns';
 import { chancesOf, hasField, novaField, readAhead, withRisk } from '@/lib/tcmApp';
 import { laidIn, shownOf, twinOf } from '@/lib/novaAround';
 import { AGAIN, LOST } from '@/lib/reach';
@@ -282,7 +282,7 @@ function useRuns(product) {
     const [runs, latest, status] = await Promise.all([list, newest, novaFetch(`/api/nova/${product}/status`).then((x) => (x.ok ? x.json() : null)).catch(() => null)]);
     setGot((g) => {
       const was = g[product] || {};
-      return { ...g, [product]: { runs: runs || was.runs, latest: latest && !sameRun(latest, was.latest) ? latest : was.latest, status: status || was.status, read: true, lost } };
+      return { ...g, [product]: { runs: runs || was.runs, latest: latest && !(sameRun(latest, was.latest) && isWhole(latest) === isWhole(was.latest)) ? latest : was.latest, status: status || was.status, read: true, lost } };
     });
   }, [product]);
   useEffect(() => { load(); const t = setInterval(load, 120000); return () => clearInterval(t); }, [load]);
@@ -697,7 +697,7 @@ function NovaModel({ isHyper, asked }) {
             hyper={isHyper ? { run, moments, clock, playing, drawn, tracks: tracks && tracksNow(run, words), pick, onPick: setPick, read: readAt } : null} />
           {!manifest && <div className="sf-empty"><div>{loading || lost ? <Loader2 className="animate-spin" /> : <Database />}<b>{loading ? 'Loading the run…' : noRun}</b></div></div>}
           {hover && Number.isFinite(hover.v) ? <div className="sf-under">{hoverText(hover, layer, { combine, avg: combine && how === 'mean' && layerKey !== 'precip_accum', any, rain: rainOn, three })}</div>
-            : run && !pick && !run.archive && <div className="sf-under">Click anywhere on the map to see when rain is coming there.</div>}
+            : run && !pick && <div className="sf-under">Click anywhere on the map to see when rain is coming there.</div>}
           {isHyper && pick && (
             <Spot title="Rain at a place" sub={`${Math.abs(pick.lat).toFixed(2)}°${pick.lat < 0 ? 'S' : 'N'} ${Math.abs(pick.lon).toFixed(2)}°${pick.lon < 0 ? 'W' : 'E'}`} onClose={() => setPick(null)}><PlaceRain place={place} run={run} /></Spot>
           )}
@@ -830,16 +830,17 @@ function ChanceNote({ manifest, area, leadH }) {
 }
 /* Hyper-Short: the rain to come at the place clicked on the map */
 function PlaceRain({ place, run }) {
-  if (run?.archive) return <p>Of a run this old only the maps are kept.</p>;
   if (!place) return <p>Loading…</p>;
   if (place.off) return <p>This place is off the map of Hyper-Short.</p>;
   if (place.error) return <p>This place could not be read.</p>;
-  const peak = place.t ? Math.max(0, ...place.p_thunder.filter((v, i) => v != null && place.t[i] > Date.now() - 9e5 && place.t[i] < Date.now() + 6 * 36e5)) : 0;
+  const over = Date.now() > place.t.at(-1), now = over ? place.t[0] : Date.now(), { hours } = barsOf(place);      // a run that is over is read from its start, as its words are
+  const peak = Math.max(0, ...place.p_thunder.filter((v, i) => v != null && place.t[i] > now - 9e5 && place.t[i] < now + 6 * 36e5));
   return (
     <>
       <p className="sf-spot-lead">{placeWords(place)}</p>
       <PlaceBars d={place} />
-      <p className="is-small"><span>{barsOf(place).hours === 6 ? 'The next 6 hours. Taller is heavier, paler is less certain.' : 'The next 24 hours. Taller is heavier, paler is less certain.'}</span>{peak >= 0.05 && <>{' '}<span>{run?.chance ? `Chance of thunder within 25 miles: up to ${Math.round(peak * 100)}%.` : `Chance of thunder within 15 km: up to ${Math.round(peak * 100)}%.`}</span></>}</p>
+      <p className="is-small"><span>{over ? (hours === 6 ? 'The first 6 hours of this run. Taller is heavier, paler is less certain.' : 'The 24 hours of this run. Taller is heavier, paler is less certain.')
+        : hours === 6 ? 'The next 6 hours. Taller is heavier, paler is less certain.' : 'The next 24 hours. Taller is heavier, paler is less certain.'}</span>{peak >= 0.05 && <>{' '}<span>{run?.chance ? `Chance of thunder within 25 miles: up to ${Math.round(peak * 100)}%.` : `Chance of thunder within 15 km: up to ${Math.round(peak * 100)}%.`}</span></>}</p>
     </>
   );
 }

@@ -18,6 +18,7 @@ import { db } from './db.js';
 import { isDirectLocalRequest, userFromRequest } from './auth.js';
 import { visibleRows } from './entityAccess.js';
 import { releaseAssets } from './githubReleases.js';
+import { runHere } from './runClock.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = process.env.NOVA_REPO || 'dailymeteorology-code/myweatherukwebsite';
@@ -26,10 +27,16 @@ let state = { last: null, error: null, run: null };
 
 const assets = () => releaseAssets('tcm-v3');
 
+/* a run's time, when it was finished and when it was here, for the countdown (runClock.js) */
+const clocked = (p, here) => runHere('v3', Date.parse(p.run), Number(p.builtAt), here);
 /* the run kept on disk: after a restart nothing has been synced yet, and the status (and the Status
    page, which read it as "no forecast") must still say which run the site holds */
 function diskRun() {
-  try { return JSON.parse(fs.readFileSync(path.join(DIR, 'latest.json'), 'utf8')).run || null; } catch { return null; }
+  try {
+    const f = path.join(DIR, 'latest.json'), p = JSON.parse(fs.readFileSync(f, 'utf8'));
+    clocked(p, fs.statSync(f).mtimeMs);
+    return p.run || null;
+  } catch { return null; }
 }
 
 async function download(a) {
@@ -62,7 +69,8 @@ export async function syncTcmV3() {
     fs.writeFileSync(path.join(DIR, 'latest.json'), payload);
     upsertRows(rows);
     fs.writeFileSync(marker, JSON.stringify({ updated_at: pay.updated_at, rows: rows.map((r) => r.cache_key) }));
-    const run = JSON.parse(payload.toString()).run;
+    const p = JSON.parse(payload.toString()), { run } = p;
+    clocked(p, Date.now());
     state = { last: new Date().toISOString(), error: null, run };
     console.log(`[tcm-v3] synced AWS run ${run} (${rows.length} DB rows)`);
   } catch (e) {

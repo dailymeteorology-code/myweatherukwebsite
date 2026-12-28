@@ -44,7 +44,7 @@ function infoFor(k, I) {
     ['What it is', [X.what]],
     ['How to read it', [X.strong,
       'Each tile is a week. Pick one for what it looks like and how sure that is: "almost certainly" is a chance of 95% or more, "very likely" 85%, "likely" 70%, "leaning" 58%.',
-      'On the chart the black line is what has been measured (NOAA\'s Climate Prediction Center) and the blue line the forecast. The true value has been inside the dark band half of the time, and inside the light band 8 times in 10.',
+      'On the chart the line up to today is what has been measured (NOAA\'s Climate Prediction Center), and the blue line after it the forecast. The true value has been inside the inner band half of the time, and inside the outer band 8 times in 10.',
       n < I.weeks.length && 'The chart turns grey where past forecasts that far ahead were no better than the average of recent years. No forecast is given there.']],
     ['Why it matters for the UK', [X.why]],
     ['How good it has been', [

@@ -18,6 +18,8 @@
 }
 .lo-line svg { width: 15px; height: 15px; flex-shrink: 0; }
 .lo-line b { font-weight: 700; }
+/* on a small map: one line where it fits, else the time below the words */
+.is-brief .lo-line { flex-wrap: wrap; justify-content: flex-start; gap: 1px 7px; padding: 6px 11px; border-radius: 12px; font-size: 12px; white-space: nowrap; text-align: left; }
 .lo-card :focus-visible, .lo-line:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 @media (max-width: 767.98px) {
   .rs .lo { top: calc(184px + env(safe-area-inset-top, 0px)); }     /* under the Radar page's heading, buttons and key */

@@ -9,10 +9,10 @@
 import React, { useMemo, useState } from 'react';
 import { ChartHead, Explainer, Choice } from './LrInfo';
 import LrDownload from './LrDownload';
-import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, NOTHING, GREY_TEXT } from './MapViews';
+import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, useGrey, GREY_TEXT } from './MapViews';
 import { VARS, REGIONS, PlacePicker, boxesOf } from '@/components/modeldata/Seasonal';
-import { gridValues, drawMap, drawKey, loadOutlines, PAL, VIEWS, rgb, issuedText } from './lrCommon';
-import { WEEK_VARS, NO_GAIN, hasChances, colourOf, weekLabel, weekDates, weekSource, weekMade, readers, anyNothing, weekAt, weekWords, tens, LEAN } from './weekly';
+import { gridValues, drawMap, drawKey, loadOutlines, PAL, rgb, issuedText } from './lrCommon';
+import { WEEK_VARS, NO_GAIN, NOTHING, hasChances, colourOf, weekLabel, weekDates, weekSource, weekMade, readers, showsGrey, weekAt, weekWords, tens, LEAN } from './weekly';
 
 const inkOn = (c) => ((c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) > 150 ? '#14202F' : '#FFFFFF');
 
@@ -144,11 +144,11 @@ export function WeeklyMaps({ t, phone, data, varKey: k, place: placeIn, setPlace
   const show = chances ? mode : 'anom';
   const layer = useMemo(() => layerOf(R[i], k, show, t.light), [R, i, k, show, t.light]);
   const lines = useMemo(() => linesOf(data, weeks[i], k, t.light, R[i]), [data, weeks, i, k, t.light, R]);
+  const grey = useGrey(view, layer);
   if (!weeks.length) return <p style={{ fontSize: 13, color: t.ink2 }}>The weekly maps are being made from the newest GEFS run: back soon.</p>;
   const c = at[i], say = weekWords(k, c), K = keyOf(k, show), wk = weeks[i];
   const where = place.name === 'the UK' ? 'The whole UK' : place.name;
   const source = weekSource(data, k);
-  const masked = (n) => anyNothing(data, k, n, VIEWS[view].box);
   const getSpec = () => ({
     name: `${V.name.replace(/[^A-Za-z0-9]+/g, '')}_weeks_${data.run.slice(0, 10)}`, W: 1080, H: 1350, light: t.light, count: weeks.length, current: i, delay: () => 2200,
     title: V.title, label: (n) => `${weekLabel(weeks[n])} · ${where}: ${weekWords(k, at[n]).title}`, source, issued: issuedText(data.run.replace('Z', ':00Z')),
@@ -158,7 +158,7 @@ export function WeeklyMaps({ t, phone, data, varKey: k, place: placeIn, setPlace
       const mapH = b.h - 122, mw = Math.min(b.w, mapH / 0.82), x = b.x + b.w * 0.06, y = b.y + mapH + 38;
       drawMap(ctx, b.x + (b.w - mw) / 2, b.y, mw, mapH, { view, light: t.light, layer: L, lines: linesOf(data, weeks[n], k, t.light, R[n]), step: 2, place: place.id === 'pt' ? place : null });
       drawKey(ctx, x, y, b.w * 0.88, { ...K, light: t.light, h: 18 });
-      if (masked(n)) drawGreyKey(ctx, x, y + 50, b.w * 0.88, t.light);
+      if (showsGrey(view, L, mapH / mw)) drawGreyKey(ctx, x, y + 50, b.w * 0.88, t.light);
     },
   });
   const p = { margin: '4px 0 0', fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: t.ink3 };
@@ -200,7 +200,7 @@ export function WeeklyMaps({ t, phone, data, varKey: k, place: placeIn, setPlace
             onPick={(q) => setPlace?.({ id: 'pt', lat: q.lat, lon: q.lon, name: `${q.lat.toFixed(1)}°N ${Math.abs(q.lon).toFixed(1)}°${q.lon < 0 ? 'W' : 'E'}` })} />
             : <p style={{ fontSize: 13, color: t.ink2 }}>This week is not in the newest run yet.</p>}
           <HtmlKey t={t} {...K} />
-          {masked(i) && <GreyKey t={t} />}
+          {grey && <GreyKey t={t} />}
         </div>
         <div>
           {!phone && answer}

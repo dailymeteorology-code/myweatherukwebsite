@@ -64,6 +64,7 @@ function build() {
     run: fc ? { model: fc.model, name: fc.name, tag: fc.run, runMs: Date.parse(fc.init) } : null,
     state: frames.some((f) => f.ready) ? 'ready' : settled ? 'none' : 'loading',
     newest: Date.parse(index?.past?.at(-1)) || null,          // the newest scan the server has, whether or not it is in here yet
+    readAt: indexAt || null,                                  // and when it said so: back after hours, the list is an old one until it is read again
   };
 }
 /* Told at most every 120 ms (17 Nov 2026, the user: the Radar tab "very laggy"): the frames of a first load come in

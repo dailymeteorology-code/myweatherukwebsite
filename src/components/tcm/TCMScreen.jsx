@@ -456,7 +456,7 @@ export default function TCMScreen() {
     const mx = onShow?.max;
     if (!m || !starOn || isHyper || !mx || !(mx.v > 0)) return undefined;
     const val = engine === 'v3' ? `${Math.round(mx.v)}/100` : engine === 'frost' ? SNOW_LAYERS[snowLayer].short(mx.v) : novaHazard === 'risk' ? levelOfRisk(mx.v)?.word : pct(mx.v);
-    if (!val) return undefined;
+    if (!val || val === 'none') return undefined;                     // so little snow that it reads "none"
     starMarker.current = L.marker([mx.lat, mx.lon], {
       icon: L.divIcon({ className: 'tc-star', iconSize: [0, 0], html: `<span><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#ffd60a" stroke="#1c1300" stroke-width="1.4" stroke-linejoin="round"/></svg><b>${val}</b></span>` }),
       interactive: false, keyboard: false, zIndexOffset: 2000,

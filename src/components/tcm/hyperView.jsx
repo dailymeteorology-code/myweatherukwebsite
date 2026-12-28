@@ -268,7 +268,7 @@ export function useStormTracks(mapRef, run, on) {
     }
     /* the speeds, the worst storm's first: on whichever side of it is clear of every track and of the speeds already
        there, or not at all where there is no such place on the map */
-    const SIDES = ['right', 'left', 'above', 'below'];
+    const SIDES = ['right', 'left', 'above', 'below', 'ne', 'se', 'nw', 'sw'];
     const place = () => {
       const wide = m.getSize().x, taken = [], paths = [];
       for (const [, pts] of tags) {                            // each track, past and to come, as points a few pixels apart
@@ -277,7 +277,7 @@ export function useStormTracks(mapRef, run, on) {
       }
       for (const [here, , w, tag] of tags) {
         const { x, y } = m.latLngToContainerPoint(here), el = tag.getElement();
-        const at = { left: [x - w - 8, y], right: [x + 8, y], above: [x - w / 2, y - 18], below: [x - w / 2, y + 18] };     // its left end and its middle line
+        const at = { left: [x - w - 8, y], right: [x + 8, y], above: [x - w / 2, y - 18], below: [x - w / 2, y + 18], ne: [x + 8, y - 18], se: [x + 8, y + 18], nw: [x - w - 8, y - 18], sw: [x - w - 8, y + 18] };     // its left end and its middle line
         const side = SIDES.find((k) => { const [l, c] = at[k];
           return l > 2 && l + w < wide - 2 && taken.every((t) => l + w < t[0] || l > t[0] + t[1] || Math.abs(c - t[2]) > 20) && !paths.some(([a, b]) => a > l - 2 && a < l + w + 2 && Math.abs(b - c) < 12); });
         if (side) taken.push([at[side][0], w, at[side][1]]);
@@ -374,8 +374,9 @@ export function placeWords(d, at = Date.now()) {
   if (sp.now) return sp.to ? `${what} until about ${near(sp.to)}${day(sp.to)}${more}` : `${what} on and off for the whole forecast`;
   return `${what} from about ${near(sp.from)}${day(sp.from)}${sp.to ? ` until ${near(sp.to)}${day(sp.from) === day(sp.to) ? '' : day(sp.to)}` : ''}${more}`;
 }
-/** What the bars show: the next six hours by the quarter of an hour or, when the rain only comes later, the next 24 by the hour. */
-export function barsOf(d, now = Date.now()) {
+/** What the bars show: the next six hours by the quarter of an hour or, when the rain only comes later, the next 24 by the hour (of a run that is over: from its start). */
+export function barsOf(d, at0 = Date.now()) {
+  const now = at0 > d.t[d.t.length - 1] ? d.t[0] : at0;
   const from = Math.max(0, d.t.findIndex((t) => t > now) - 1), at = (i) => ({ t: d.t[i], rate: d.rain[i], snow: d.snow?.[i] || 0, sure: d.p_rain?.[i] ?? 1 });
   const all = d.t.slice(from).map((_, i) => at(from + i)), first = spellOf(all)?.from;
   if (first == null || first <= now + 6 * 36e5) return { hours: 6, list: all.filter((x) => x.t <= now + 6 * 36e5) };

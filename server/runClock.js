@@ -9,8 +9,8 @@
  * All of it is measured. The storm and snow models are made on GitHub's servers, where a job asks about every nine minutes what is due and
  * starts it. It notes every ask and every start (starts.json in the releases nova-state and tcm-frost: tools/tcm-nova/route_ci.py,
  * tools/tcm-frost/frost/route.py), so the next start is known to within seconds. A run's own notes say when it was finished, and this server
- * when it was here. MWUK and MWUK SHORT are made by this server itself (modelData.js), once the models they are made of are in: from then
- * until their much-used layers are.
+ * when it was here. TCM V3 is started by the first of the same asks after 03:00 and 15:00 (.github/workflows/nova.yml). MWUK and MWUK SHORT
+ * are made by this server itself (modelData.js), once the models they are made of are in: from then until their much-used layers are.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,6 +30,7 @@ export const RUN_MODELS = {
   europeh: { job: 'hourly', move: 90e3, most: 25 * MIN },
   europe: { job: 'europe', move: 150e3, most: 65 * MIN },
   hyper: { job: 'hyper', move: 75e3, most: 25 * MIN },
+  v3: { job: 'v3', move: 5 * MIN, most: 3 * H },
   frost: { job: 'uk', move: 120e3, most: 4 * H },
   frost_eu: { job: 'eu', move: 150e3, most: 4 * H },
   consensus: { job: 'consensus', move: 0, most: 5 * H },
@@ -67,6 +68,10 @@ export function takeNote(st, which, note) {
   for (const job of which === 'nova' ? ['main', 'europe', 'hourly', 'hyper'] : ['uk', 'eu']) {
     for (const r of note?.[job] || []) if (addStart(st, job, Date.parse(r?.[0]), Date.parse(r?.[1]))) any = true;
   }
+  if (which === 'nova' && asked.length) {                                // TCM V3's start is that of the first ask after its time
+    const run = v3At(asked.at(-1)), at = asked.find((t) => t >= run);
+    if (at - run < 30 * MIN && !(st.starts.v3 || []).some(([r]) => r === run) && addStart(st, 'v3', run, at)) any = true;
+  }
   return any;
 }
 
@@ -97,6 +102,7 @@ const ukHour = (t) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europ
 const isMain = (t) => ukHour(t) % 6 === 3;                               // 03, 09, 15 and 21 by the UK's clock
 const mainAt = (t) => { let h = Math.floor(t / H) * H; while (!isMain(h)) h -= H; return h; };
 const mainAfter = (t) => { let h = Math.floor(t / H) * H + H; while (!isMain(h)) h += H; return h; };
+const v3At = (t) => { let h = Math.floor(t / H) * H; while (ukHour(h) % 12 !== 3) h -= H; return h; };      // 03 and 15 by the UK's clock
 const Q = 15 * MIN, PICTURE = 5.5 * MIN;                                 // a radar picture is there some five minutes after its time
 const SOURCES = 8.5 * H;                                                 // MWUK FROST's sources are all in this long after a run's time (frost/route.py)
 const AGAIN = 25e3;                                                      // a finished Main Run has the next ask come at once
@@ -126,6 +132,10 @@ function nextStart(st, job, now) {
       if (run > last) return { run, start: a };
     }
     return null;
+  }
+  if (job === 'v3') {
+    const due = v3At(now), run = begun(due) || (st.runs.v3 || []).some(([r]) => r >= due) ? v3At(due + 14 * H) : due;
+    return { run, start: ask('nova', run) };
   }
   if (job === 'uk' || job === 'eu') {
     const c = Math.floor((now - SOURCES) / (6 * H)) * 6 * H, run = begun(c) ? c + 6 * H : c;
@@ -161,17 +171,21 @@ const save = () => {
   saving = setTimeout(() => { saving = null; fs.promises.writeFile(file, JSON.stringify(state)).catch((e) => console.warn(`[runs] ${e.message}`)); }, 2000);
   saving.unref?.();
 };
-/** Where it is kept. The first time it begins with the runs of 25 and 26 December 2026, from GitHub's public record of the jobs. */
+/** What is not known of a model yet, from the runs it begins with (runClock.first.json): all of it the first time, later a model that has
+    come onto the clock since. What is known of the others stays as it is. */
+export function beginWith(st, first) {
+  let any = false;
+  for (const [k, add] of [['starts', addStart], ['runs', addRun]]) {
+    for (const [of, rows] of Object.entries(first[k])) if (!st[k][of]?.length) for (const [r, a] of rows) any = add(st, of, Date.parse(r), Date.parse(a)) || any;
+  }
+  return any;
+}
+/** Where it is kept. It begins with runs of December 2026, from GitHub's public record of the jobs. */
 export function openClock(dir) {
   if (file) return;
   file = path.join(dir, 'run_clock.json');
-  try { state = { ...fresh(), ...JSON.parse(fs.readFileSync(file, 'utf8')) }; return; } catch { /* the first time */ }
-  try {
-    const first = JSON.parse(fs.readFileSync(path.join(HERE, 'runClock.first.json'), 'utf8'));
-    for (const [job, rows] of Object.entries(first.starts)) for (const [r, a] of rows) addStart(state, job, Date.parse(r), Date.parse(a));
-    for (const [m, rows] of Object.entries(first.runs)) for (const [r, a] of rows) addRun(state, m, Date.parse(r), Date.parse(a));
-    save();
-  } catch (e) { console.warn(`[runs] ${e.message}`); }
+  try { state = { ...fresh(), ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { /* the first time */ }
+  try { if (beginWith(state, JSON.parse(fs.readFileSync(path.join(HERE, 'runClock.first.json'), 'utf8')))) save(); } catch (e) { console.warn(`[runs] ${e.message}`); }
 }
 /** A run of ours was started, or is here: `run` its own time, `made` when it was finished. */
 export const runBegan = (job, run, at = Date.now()) => { if (addStart(state, job, run, at)) save(); };

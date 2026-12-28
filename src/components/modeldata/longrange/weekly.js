@@ -6,7 +6,7 @@
      gain   how much better than expecting an average week of recent years the forecasts were, each year tested with a
             fit made without it (0 = no better)
      hit    how often they were on the right side of normal, %          base   the same for a guess from recent years, 50 at least */
-import { sampler, gridValues, PAL, sign, fmtDay, dayMs } from './lrCommon.js';
+import { landIn, sampler, projFor, PAL, sign, fmtDay, dayMs } from './lrCommon.js';
 
 /* below this the forecast has shown nothing here, and nothing is drawn */
 export const NO_GAIN = 0.01;
@@ -71,15 +71,21 @@ export function readers(data, k) {
   }));
 }
 
-/* is anything greyed out inside a view's box [west, south, east, north]? The key names the grey only then */
-export function anyGrey(g, b64, [lo, hi], [x0, y0, x1, y1]) {
-  if (!g || !b64) return false;
-  return gridValues(g, b64, lo, hi).some((x, n) => {
-    const lon = g.lon0 + (n % g.nx) * g.d, lat = g.lat0 - Math.floor(n / g.nx) * g.d;
-    return x < NO_GAIN && lon >= x0 && lon <= x1 && lat >= y0 && lat <= y1;
-  });
+/* a map layer's value where past forecasts were no better than expecting the average: drawn grey, and the key says what that is */
+export const NOTHING = 1e6;
+/** Is there any of it on the map of a view? The whole map is asked, corners and all: it reaches further than the box its view must show, and
+    grey out there went without its key. Of a map drawn on land alone, the land is. A point or two are no patch of it. aspect: the map's
+    height by its width. */
+export function showsGrey(view, layer, aspect = 0.82, landOf = landIn) {
+  if (!layer) return false;
+  const W = 48, H = Math.round(W * aspect), proj = projFor(view, W, H), land = layer.landOnly ? landOf(proj, W, H) : null;
+  let n = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = !land || land(x, y) ? proj.invert([x + 0.5, y + 0.5]) : null;
+    if (p && layer.value(p[1], p[0]) === NOTHING && (n += 1) > 3) return true;
+  }
+  return false;
 }
-export const anyNothing = (data, k, i, box) => anyGrey(data?.record?.grid, data?.record?.[k]?.gain?.[i], data?.record?.[k]?.gain_range || [0, 1], box);
 
 /* the three chances to the nearest 5%, none under 5: the middle one is what is left */
 export function threeChances(lo, hi) {

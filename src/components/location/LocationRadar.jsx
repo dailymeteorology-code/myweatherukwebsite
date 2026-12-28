@@ -52,6 +52,8 @@ import { useSectionActive } from '@/components/app/sectionActive';
 import { useBackCloses } from '@/lib/appBack';
 import { usePreferences } from '@/lib/preferences';
 import { SharpRadar } from '@/lib/radarSharp';
+import { feedHealth } from '@/lib/liveHealth';
+import LiveOutage from '@/components/LiveOutage';
 import './location.css';
 
 const VIEWS = {
@@ -117,6 +119,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
   const [bolts, setBolts] = useState(false);
   const [strikes, setStrikes] = useState(null);
   const [round, setRound] = useState(0);
+  const [health, setHealth] = useState(null);           // is the Met Office's radar still coming? as the list of its pictures last said
 
   const box = useMemo(() => radarBox(cLat, cLon, V.halfKm), [cLat, cLon, V.halfKm]);
 
@@ -264,6 +267,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
       mine.busy = true;
       try {
         const index = await fetch('/api/location/radar', { signal: ac.signal }).then((r) => r.json());
+        if (alive && index?.past) setHealth({ feed: 'radar', ...feedHealth('radar', index.past.at(-1)) });
         const list = radarFrames(index, cutAt), between = list.filter((f) => f.kind === 'between'), rest = list.filter((f) => f.kind !== 'between');
         const scan = rest.filter((f) => f.kind === 'radar').at(-1);
         if (!mine.any && scan) { const one = await load([scan]); if (one.length) show(one); }
@@ -376,6 +380,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               {f.kind === 'between' && !playing && <span className="lw-tag is-mid" title="Worked out from the radar images on either side: the radar has one every 15 minutes">Estimated</span>}
             </div>
           )}
+          {health?.state === 'down' && <LiveOutage brief ahead health={health} style={{ zIndex: 700, top: full ? 'calc(56px + env(safe-area-inset-top, 0px))' : 48, justifyContent: 'flex-start', padding: '0 56px 0 10px' }} />}
           {/* the buttons, down the right: lightning, the key, the colours, the whole screen */}
           <div className="lw-radar-tools">
             <button type="button" className={`lw-radar-btn is-round${bolts ? ' is-on' : ''}`} onClick={() => setBolts((b) => !b)} aria-pressed={bolts}

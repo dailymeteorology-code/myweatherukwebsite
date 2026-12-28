@@ -126,23 +126,23 @@ function around(q) {
   for (const [[n, as, what], m] of hits) {
     if (met.has(what) || (!what.sight && q.length < ENOUGH * n.length)) continue;      // it goes by more than one name that fits
     met.add(what);
-    const { area, sight, town } = what;
+    const { area, sight, town } = what, own = (names) => (norm(names[0]).startsWith(q) ? names[0] : null);      // its main name where that fits too: "eiffel" is the Eiffel Tower, not the Eiffelturm
     if (town !== undefined) {                                // "Londres"
       out.push({ ...townOf(-1 - town), region: DATA.areas.home[town][6] || countryOf(DATA.areas.home[town][5]), score: townOf(-1 - town).score + m - (n === q ? 15 : 25) });
       continue;
     }
     if (sight) {
       const [names, kind, lat, lon, cc, metres, zone, known] = sight;
-      out.push({ name: as.length > 3 ? as : names[0], region: cc ? countryOf(cc) : '', kind, cc, lat, lon, pop: 0, zone: DATA.zones[zone] || null, metres, score: m + SIGHT_BASE + Math.log10(known + 1) * 20 });
+      out.push({ name: own(names) || (as.length > 3 ? as : names[0]), region: cc ? countryOf(cc) : '', kind, cc, lat, lon, pop: 0, zone: DATA.zones[zone] || null, metres, score: m + SIGHT_BASE + Math.log10(known + 1) * 20 });
       continue;
     }
-    const [, cc, ids, known] = area, towns = ids.map(townOf), less = AREA_LESS - 6 * Math.log10(known + 1);     // Bali the island before a Bali in India
+    const [names, cc, ids, known] = area, towns = ids.map(townOf), less = AREA_LESS - 6 * Math.log10(known + 1);     // Bali the island before a Bali in India
     if (towns.some((t) => norm(t.name) === n)) continue;      // "Barcelona" the province: the town says it all
     /* in the list's own order: the capital first, then by size, the first of them worth as much as the largest */
     let s = Math.max(...towns.map((t) => t.score)) + 0.5;
     towns.slice(0, n === q ? TOWNS : 2).forEach((t, i) => {
       s = i ? Math.min(s - 0.5, t.score) : s;
-      out.push({ ...t, region: norm(countryOf(cc)) === n ? countryOf(cc) : `${as}, ${countryOf(t.cc)}`, score: s + m - less });
+      out.push({ ...t, region: norm(countryOf(cc)) === n ? countryOf(cc) : `${own(names) || as}, ${countryOf(t.cc)}`, score: s + m - less });
     });
   }
   return out;

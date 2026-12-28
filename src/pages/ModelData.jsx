@@ -18,7 +18,7 @@
    frame can hold two windows with a white line between them: two runs, models or layers at the same
    valid time, or the warnings beside a layer.
    GIFs and videos are made smooth by working out the frames between the steps (lib/modelTween). */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   PenLine, Undo2, Loader2, Play, Pause, ChevronLeft, ChevronRight, Download, Film, ImageIcon, ZoomIn, ZoomOut, Maximize,
   Waves, MapPin, ChevronDown, X, Layers, Star, Minus, Plus, Zap, Route, Grid3x3, Navigation, CloudSun, Cloud,
@@ -516,6 +516,13 @@ function creditOf(m, rn, lead) {
 /* the STRATA graphic's badge (15 Nov 2026): the model and its run's hour in white, the lead time in
    the accent; and the source, as the foot of the frame */
 const runHour = (iso) => `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z`;
+/** The first of some wordings, given from the fullest to the shortest, that fits its line: on a phone the end of it was cut off, the run's
+    hour or the radar's time. (Made anew, by its key, for other words or another width.) */
+function Fit({ of }) {
+  const el = useRef(null), [n, setN] = useState(0);
+  useLayoutEffect(() => { const e = el.current; if (n < of.length - 1 && e.scrollWidth > e.clientWidth) setN(n + 1); }, [n]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <span ref={el} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{of[n]}</span>;
+}
 const badgeOf = (m, rn, lead, v) => [(rn?.name ? `${rn.name} · GFS ${runHour(rn.run)}` : `${SHORT_NAMES[m.id] || m.label}${rn ? ` ${runHour(rn.run)}` : ''}`).toUpperCase(), lead != null ? `T+${lead}` : '', radarIs(rn && v ? radarIn(m.id, runTag(rn.run), v) : null, rn, lead)];
 /* an hour of MWUK's that has the radar in it says so (lib/radarStart): one gone by has the image of its own hour, a later one the newest,
    whose time is given */
@@ -854,7 +861,7 @@ export default function ModelData() {
   useEffect(() => { const t = setInterval(() => setClock(Date.now()), 30000); return () => clearInterval(t); }, []);
   const liveItem = LIVE[liveKey];
   const liveProd = liveCat?.products?.[liveItem.src];
-  const health = isLive && liveCat ? layerHealth(liveItem.src, liveCat.products) : null, liveDown = health?.state === 'down';     // is its feed still coming?
+  const health = isLive && liveCat ? layerHealth(liveItem.src, liveCat.products, liveCat.readAt) : null, liveDown = health?.state === 'down';     // is its feed still coming?
   const livePart = health?.state === 'part';                   // the weather, going on without the radar: with the forecast's rain
   const preset = PRESET[presetKey];
   /* the threshold as typed: kept as text while typing ('-', '1.'), applied whenever it is a number */
@@ -1124,7 +1131,7 @@ export default function ModelData() {
     if (!isLive) return undefined;
     let stop = false;
     const get = () => {
-      fetch(`${API}/live/catalog`).then((r) => (r.ok ? r.json() : null)).then((c) => !stop && c && setLiveCat(c)).catch(() => {});
+      fetch(`${API}/live/catalog`).then((r) => (r.ok ? r.json() : null)).then((c) => !stop && c && setLiveCat({ ...c, readAt: Date.now() })).catch(() => {});
       fetch(`${API}/live/lightning`).then((r) => (r.ok ? r.json() : null)).then((c) => !stop && c && setStrikes(c.strikes || [])).catch(() => {});
     };
     get();
@@ -2685,12 +2692,15 @@ export default function ModelData() {
   const setModeTo = (m) => { setMode(m); setVarOpen(false); setModeOpen(false); if (m === 'observed') setShowStar(true); };
   const layerLabel = isObs ? obsItem.label : isLive ? liveItem.label : isProb ? preset.label : vmeta?.label || 'Choose a layer';
   const liveTime = run ? new Date(run.run).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : null;
-  const radarSaid = !isProb && !timeSteps ? radarIs(radarStart, run, step) : '';
-  const chipSub = !cat ? (err || 'Finding the latest runs…') : isObs ? (obsDays ? `${obsDays.length} day${obsDays.length === 1 ? '' : 's'} recorded` : 'Loading the archive…')
+  const radarSaid = !isProb && !timeSteps ? radarIs(radarStart, run, step) : '', ofModel = model && (SHORT_NAMES[model.id] || model.label);
+  /* from the fullest wording to the shortest: the first that fits the chip is shown (Fit) */
+  const chipSays = !cat ? (err || 'Finding the latest runs…') : isObs ? (obsDays ? `${obsDays.length} day${obsDays.length === 1 ? '' : 's'} recorded` : 'Loading the archive…')
     : isLive ? (liveTime ? `${liveDown ? 'Not live' : 'Live'} · latest ${liveTime}` : 'Live · starting…')
     : model ? (run?.name ? `${run.name} · GFS ${runLabelYear(run.run)}`        // a storm replay: the storm first
-      : radarSaid ? `${SHORT_NAMES[model.id] || model.label} · ${runLabel(run.run)} · ${radarSaid}`
-        : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''}${run ? ` · run ${runLabel(run.run)}` : ''}`) : 'Loading…';
+      : radarSaid ? [`${ofModel} · ${runLabel(run.run)} · ${radarSaid}`, `${ofModel} · ${runHour(run.run)} · ${radarSaid}`, `${ofModel} ${runHour(run.run)} · ${radarSaid}`, `${ofModel} · ${runHour(run.run)}`]
+        : run ? [`${ofModel} · ${MODEL_INFO[model.id]?.[1] || ''} · run ${runLabel(run.run)}`, `${ofModel} · run ${runLabel(run.run)}`, `${ofModel} · ${runLabel(run.run)}`, `${ofModel} · ${runHour(run.run)}`]
+          : `${ofModel} · ${MODEL_INFO[model.id]?.[1] || ''}`) : 'Loading…';
+  const chipSub = [chipSays].flat();
 
   /* the layer on show as the picker's button: its category's icon on a navy badge and its name */
   const layerIcon = categoryOf((isObs ? obsItem.group : isLive ? liveItem.group : isProb ? preset.group : vmeta?.group) || '').icon;
@@ -2719,7 +2729,7 @@ export default function ModelData() {
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: err && !cat ? '#fca5a5' : T.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {isLive && liveTime && <span style={{ width: 6, height: 6, borderRadius: 99, background: '#ff4d4f', boxShadow: '0 0 6px #ff4d4f', flexShrink: 0 }} />}
           {!cat && !err && <Loader2 className="animate-spin" style={{ width: 11, height: 11, flexShrink: 0 }} />}
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{chipSub}</span>
+          <Fit key={`${vw}|${chipSub[0]}`} of={chipSub} />
         </span>
       </span>
       <ChevronDown style={{ width: 16, height: 16, opacity: 0.7, flexShrink: 0, transform: varOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
@@ -3362,7 +3372,7 @@ export default function ModelData() {
       onPick={pickVar} onClose={closePanels} layout={layout} style={pos} query={q} setQuery={setQ} note={pickerNote} extra={extra}
       ready={isObs || isLive || isProb || timeSteps ? null : readyLayers}
       title={isObs ? 'Observed' : isLive ? 'Live' : isProb ? 'Chances' : 'Layers'}
-      subtitle={!model ? '' : isProb ? `${model.label} · ${model.members} members` : timeSteps ? chipSub
+      subtitle={!model ? '' : isProb ? `${model.label} · ${model.members} members` : timeSteps ? chipSub[0]
         : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''} · ${browserItems.length} layers`} />
   );
   /* several counties outlined together: one outline, its name the counties' names */
@@ -3970,7 +3980,7 @@ export default function ModelData() {
                   {isEns && <div ref={setEnsHead} style={{ display: 'contents' }} />}
                   {flat && !isLong && <span className="md-sep" aria-hidden="true" />}
                   {!isLong && (isObs
-                    ? statusField('Archive', chipSub)
+                    ? statusField('Archive', chipSub[0])
                     : isLive
                     ? statusField('Updated', <><span style={{ width: 8, height: 8, borderRadius: 99, background: '#ff4d4f', boxShadow: '0 0 8px #ff4d4f', flexShrink: 0 }} />{liveTime ? `Latest ${liveTime}` : 'Starting…'}</>)
                     : isProb
@@ -4264,7 +4274,7 @@ export default function ModelData() {
           favs={favLayers} onFav={(k) => updFavs((fv) => toggleLayer(fv, `${mode}:${k}`))}
           onPick={pickVar} onClose={closePanels} query={q} setQuery={setQ} note={pickerNote} extra={modelRunRow} light={T.light}
           title={isObs ? 'Observed' : isLive ? 'Live' : isProb ? 'Chances' : 'Layers'}
-          subtitle={!model ? '' : isProb ? `${model.label} · ${model.members} members` : timeSteps ? chipSub
+          subtitle={!model ? '' : isProb ? `${model.label} · ${model.members} members` : timeSteps ? chipSub[0]
             : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''} · ${browserItems.length} layers`} />
       )}
       {phone && mapOpen && (

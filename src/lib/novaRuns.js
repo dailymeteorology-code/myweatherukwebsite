@@ -48,11 +48,18 @@ export async function newestRun(product) {
   if (!r.ok) throw new Error(r.status !== 404 ? 'This run could not be read' : product === 'europe' ? 'The first run for Europe is on its way' : `No ${product === 'hyper' ? 'Hyper-Short' : 'Main'} run yet`);
   return ofPages(await r.json());
 }
-/** A product's newest run, or null when `have`, read before, still is it: a small question before the whole of it is read again.
+/** Whether a run has the day it began in whole. The server puts that together just after the run has come in (server/novaDay.js). */
+export const isWhole = (m) => !!m?.days?.some((d) => d.whole);
+const AWAITED = 20 * 60e3;
+/** A product's newest run, or null when `have`, read before, still is it: a small question before the whole of it is read again. A run
+    read before its first day was whole is read once more when it is, or the page kept that day as it was until the next run.
     listed: a promise of the runs there are, where they are asked for anyway. */
 export async function newerRun(product, have, listed = null) {
   const top = have && (await (listed || listRuns(product)).catch(() => null))?.[0];
-  return top && top.id === have.run_id && top.published && top.published === have.published_utc ? null : newestRun(product);
+  if (!top || top.id !== have.run_id || !top.published || top.published !== have.published_utc) return newestRun(product);
+  if (product === 'hyper' || isWhole(have) || !(Date.now() - Date.parse(have.published_utc) < AWAITED)) return null;
+  const again = await newestRun(product).catch(() => null);
+  return isWhole(again) ? again : null;
 }
 /** The run a product made for a time (ms): its manifest, from the runs made every hour, the full ones or else the archive. */
 export async function openRun(product, t) {
@@ -66,7 +73,7 @@ export async function openRun(product, t) {
 }
 /** Whether two manifests are of the same run as it was published (a run made again keeps its name). */
 export const sameRun = (a, b) => !!a && !!b && a.run_id === b.run_id && a.published_utc === b.published_utc;
-export const runKey = (m) => (m ? `${m.run_id}|${m.published_utc || ''}` : '');
+export const runKey = (m) => (m ? `${m.run_id}|${m.published_utc || ''}${isWhole(m) ? '|whole' : ''}` : '');
 
 /** The address of one of a run's files: a field of a frame (`lead`, minutes) or of a whole day. A run made again has the same
     name, so when it was published is part of the address: a browser that kept the old file asks for the new one. The day the

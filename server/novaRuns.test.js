@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { anyTime, isChance, meansDay, windowHours } from '../src/lib/novaChance.js';
 import zlib from 'node:zlib';
-import { airLead, fieldUrl, frameNear, heldField, idAt, isHeld, listRuns, newerRun, ofPages, openRun, runKey, sameRun, tally, timeOf } from '../src/lib/novaRuns.js';
+import { airLead, fieldUrl, frameNear, heldField, idAt, isHeld, isWhole, listRuns, newerRun, ofPages, openRun, runKey, sameRun, tally, timeOf } from '../src/lib/novaRuns.js';
 
 const day = JSON.parse(fs.readFileSync(new URL('../tools/tcm-nova/nova/nova3_combine.json', import.meta.url), 'utf8')).day;
 
@@ -83,6 +83,20 @@ test('a run made every hour is found by its time, before a full one of the same,
     assert.equal((await newerRun('main', { ...h, published_utc: '2026-12-24T19:00:00Z' })).published_utc, latest.published_utc);
     assert.equal((await newerRun('main', null)).run_id, h.run_id);
     assert.ok(asked.every((u) => u.endsWith('?hourly')));
+  });
+
+  /* a page that was quicker than the whole of the run's first day reads the run once more when that is there */
+  const just = { ...h, published_utc: new Date(now - 4 * 60e3).toISOString(), days: [{ date: '2026-12-24', level: 1, stats: {} }] };
+  const done = { ...just, days: [{ ...just.days[0], whole: { stamp: 'abc', level: 2, stats: {} } }] }, listed = { runs: [{ run_id: h.run_id, published_utc: just.published_utc }] };
+  await asking({ '/api/nova/main/runs': listed, '/api/nova/main/latest': just }, async () => assert.equal(await newerRun('main', just), null));
+  await asking({ '/api/nova/main/runs': listed, '/api/nova/main/latest': done }, async (asked) => {
+    const got = await newerRun('main', just);
+    assert.ok(isWhole(got) && !isWhole(just) && sameRun(got, just) && got.days[0].level === 2);
+    assert.notEqual(runKey(got), runKey(just));                                   // its first day is drawn again
+    asked.length = 0;
+    assert.equal(await newerRun('main', got), null);
+    assert.equal(await newerRun('main', { ...just, published_utc: '2026-12-24T19:20:41Z' }, Promise.resolve([{ id: h.run_id, published: '2026-12-24T19:20:41Z' }])), null);   // not for ever: a run that began with its day has no other
+    assert.ok(!asked.some((u) => u.includes('/latest')));
   });
 });
 

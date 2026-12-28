@@ -21,9 +21,9 @@ import { Thermometer, CloudRain, Wind, MapPin, ArrowUp, ArrowDown, ArrowUpDown, 
 import { ChartHead, Explainer, Choice } from '@/components/modeldata/longrange/LrInfo';
 import LrDownload from '@/components/modeldata/longrange/LrDownload';
 import { aChance } from '@/lib/frostKey';
-import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, NOTHING } from '@/components/modeldata/longrange/MapViews';
-import { MONTHS, ymName, ymShort, sampler, drawMap, drawKey, loadOutlines, PAL, VIEWS, issuedText, sign, fmtDay, dayMs } from '@/components/modeldata/longrange/lrCommon';
-import { NO_GAIN, LEAN, anyGrey, threeChances } from '@/components/modeldata/longrange/weekly';
+import { MapCanvas, HtmlKey, GreyKey, drawGreyKey, greyOf, useGrey } from '@/components/modeldata/longrange/MapViews';
+import { MONTHS, ymName, ymShort, sampler, drawMap, drawKey, loadOutlines, PAL, issuedText, sign, fmtDay, dayMs } from '@/components/modeldata/longrange/lrCommon';
+import { NO_GAIN, NOTHING, LEAN, showsGrey, threeChances } from '@/components/modeldata/longrange/weekly';
 import { areaOf, shownNothing, monthSays, monthRecord, skillLevel, knownDays, leansOneWay, sideOf, seasonSignals, longTest } from '@/components/modeldata/longrange/monthly';
 
 /* the three weathers, each with its own colours (as the outlook the user showed: blue / red, brown / teal,
@@ -605,14 +605,14 @@ export function ChanceMapsView({ sea, t, phone, varKey, place, setPlace }) {
   const st = steps[at];
   const layer = useMemo(() => (st ? chanceLayer(sea, st.p, varKey, mode, t.light) : null), [sea, st, varKey, mode, t.light]);
   const ss = useMemo(() => (st ? samplersOf(sea, st.p) : null), [sea, st]);
+  const grey = useGrey(view, layer, 1);
   if (!st || !layer) return <p style={{ fontSize: 13, color: t.ink2 }}>No map for this yet.</p>;
   const V = VARS[varKey];
   const K = chanceKey(varKey, mode, ss[varKey].unit);
   const picked = place?.id === 'pt' ? place : null, shown = place || REGIONS[0];            // a marked place on the map; the place the words are about
   const c = ss[varKey] ? chancesAt(ss[varKey], shown) : null;
   const made = steps.some((x) => madeByDays(x.p));
-  const three = !!sea.three, [gainGrid, gainRange] = gainOf(sea);
-  const greyed = (x) => anyGrey(gainGrid, x.p.vars[varKey]?.gain, gainRange, VIEWS[view].box);
+  const three = !!sea.three;
   const first = sea.periods?.find((p) => p.key === 'month')?.months[0];
   const sourceOf = (x) => {
     if (!madeByDays(x.p)) return sourcesLine(sea);
@@ -630,7 +630,7 @@ export function ChanceMapsView({ sea, t, phone, varKey, place, setPlace }) {
       const mw = Math.min(b.w, b.h - 122), x = b.x + b.w * 0.06, y = b.y + mw + 38;                  // a square, as on the page: the frame its data fills
       drawMap(ctx, b.x + (b.w - mw) / 2, b.y, mw, mw, { view, light: t.light, layer: L, step: 2, place: picked });
       drawKey(ctx, x, y, b.w * 0.88, { ...chanceKey(varKey, mode, S.unit), light: t.light, h: 18 });
-      if (greyed(steps[i])) drawGreyKey(ctx, x, y + 50, b.w * 0.88, t.light);
+      if (showsGrey(view, L, 1)) drawGreyKey(ctx, x, y + 50, b.w * 0.88, t.light);
     },
   });
   return (
@@ -652,7 +652,7 @@ export function ChanceMapsView({ sea, t, phone, varKey, place, setPlace }) {
             onPick={(p) => setPlace({ id: 'pt', lat: p.lat, lon: p.lon, name: `${p.lat.toFixed(1)}°N ${Math.abs(p.lon).toFixed(1)}°${p.lon < 0 ? 'W' : 'E'}` })}
             label={`${V.name} map, ${st.label}: tap a place to see its chances`} />
           <HtmlKey t={t} {...K} />
-          {greyed(st) && <GreyKey t={t} />}
+          {grey && <GreyKey t={t} />}
         </div>
         <div>
           <div style={{ fontSize: 13.5, fontWeight: 800, color: t.ink, marginBottom: 4 }}><span>{placeTitle(shown)}</span>{' · '}<span>{st.days || st.label}</span></div>

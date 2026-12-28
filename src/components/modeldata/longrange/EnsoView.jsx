@@ -189,7 +189,7 @@ function infoFor(e) {
     ['What it is', ['El Niño and La Niña are the warm and cold swings of the tropical Pacific Ocean that come every few years. They are measured by the sea temperature along the equator south of Hawaii, the Niño 3.4 area. Half a degree or more above normal is El Niño, half a degree or more below is La Niña. From 1.5 °C it is strong, from 2 °C very strong.']],
     ['How to read it', [
       'Each tile is a month: red is warmer than normal, blue colder. Pick a month for the chances of El Niño, La Niña and neither.',
-      'On the chart the black line is every week as measured, and the blue line the forecast. The true value has been inside the dark band half of the time, and inside the light band 8 times in 10.',
+      'On the chart the line up to today is every week as measured, and the blue line after it the forecast. The true value has been inside the inner band half of the time, and inside the outer band 8 times in 10.',
       'The words say how sure it is: "almost certainly" is a chance of 95% or more, "very likely" 85%, "likely" 70%, "leaning" 58%.']],
     ['Why it matters for the UK', [
       'It moves the weather of much of the world, but its pull on the UK is weak. El Niño winters have more often started mild and wet, in November and December. For January to March the record since 1950 shows no clear difference.']],

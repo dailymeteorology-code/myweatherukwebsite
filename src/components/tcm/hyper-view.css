@@ -23,6 +23,10 @@
 .hv-storm.left span { transform: translate(calc(-100% - 8px), -50%); }
 .hv-storm.above span { transform: translate(-50%, calc(-50% - 18px)); }
 .hv-storm.below span { transform: translate(-50%, calc(-50% + 18px)); }
+.hv-storm.ne span { transform: translate(8px, calc(-50% - 18px)); }
+.hv-storm.se span { transform: translate(8px, calc(-50% + 18px)); }
+.hv-storm.nw span { transform: translate(calc(-100% - 8px), calc(-50% - 18px)); }
+.hv-storm.sw span { transform: translate(calc(-100% - 8px), calc(-50% + 18px)); }
 .hv-storm.off span { display: none; }
 .hv-bars { width: 100%; }
 .hv-bars-row { display: flex; align-items: flex-end; gap: 2px; height: 34px; }

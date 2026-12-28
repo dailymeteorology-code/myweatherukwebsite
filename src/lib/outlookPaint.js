@@ -68,7 +68,9 @@ function gauss(a, nx, ny, s) {
   return all;
 }
 /* Patches of a level too small to be drawn are taken down below it, holes too small are filled; `least`: in cells. A patch is
-   walked from its first cell of a row; one that turns out large enough, or runs into one that did, is left as it is. */
+   walked from its first cell of a row; one that turns out large enough, or runs into one that did, is left as it is. So is one with
+   nothing of the other kind beside it: a small island, with no data in the sea around it, is no hole in anything (28 Dec 2026: such
+   islands were filled to the highest colour of the map, with no snow on them at all). */
 function tidy(p, nx, ny, levels, least) {
   const part = least > 1 ? partOf(p, nx, ny, 1) : null;
   if (!part) return;
@@ -83,7 +85,7 @@ function tidy(p, nx, ny, levels, least) {
         for (let x = x0; x < x1; x += 1) {
           const i = y * nx + x;
           if (seen[i] || !inside(i) || (x > 0 && inside(i - 1))) continue;
-          let depth = 0, n = 0, large = false;
+          let depth = 0, n = 0, large = false, by = false;
           stack[depth++] = i; seen[i] = 1;
           while (depth && !large) {
             const k = stack[--depth], kx = k % nx;
@@ -91,12 +93,13 @@ function tidy(p, nx, ny, levels, least) {
             if (n >= least || (!over && (!kx || kx === nx - 1 || k < nx || k >= p.length - nx))) { large = true; break; }
             for (let d = 0; d < 4; d += 1) {
               const j = d === 0 ? (kx ? k - 1 : -1) : d === 1 ? (kx < nx - 1 ? k + 1 : -1) : d === 2 ? k - nx : k + nx;
-              if (j < 0 || j >= p.length || !inside(j)) continue;
+              if (j < 0 || j >= p.length) continue;
+              if (!inside(j)) { if (p[j] === p[j]) by = true; continue; }
               if (seen[j] === 2) { large = true; break; }
               if (!seen[j]) { seen[j] = 1; stack[depth++] = j; }
             }
           }
-          if (large) { for (let k = 0; k < n; k += 1) seen[mine[k]] = 2; while (depth) seen[stack[--depth]] = 2; } else for (let k = 0; k < n; k += 1) p[mine[k]] = over ? q - 0.04 : q + 0.04;
+          if (large || !by) { for (let k = 0; k < n; k += 1) seen[mine[k]] = 2; while (depth) seen[stack[--depth]] = 2; } else for (let k = 0; k < n; k += 1) p[mine[k]] = over ? q - 0.04 : q + 0.04;
         }
       }
     }

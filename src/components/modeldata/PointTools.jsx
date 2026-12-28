@@ -365,7 +365,7 @@ export function Sounding({ t, phone, place, url, onClose }) {
     <ToolCard t={t} phone={phone} title="The air above" onClose={onClose}
       sub={s ? `${place} · GFS run ${s.run.slice(8, 10)}/${s.run.slice(5, 7)} ${s.run.slice(11, 13)}Z · ${fmtT(Date.parse(s.valid))}` : place}
       info={['A skew-T diagram: the temperature (red) and the dew point (green) of the air above this place, from the ground up to about 16 km (100 hPa), from NOAA’s GFS model. Height goes up the chart; the lines slope to the right because the temperature lines are drawn tilted.',
-        'Where red and green are close the air is nearly saturated: cloud. The dashed black line is a bubble of air lifted from the ground: where it is warmer than the air around it (shaded red) it keeps rising, and that warmth is the CAPE, the energy for showers and thunderstorms.',
+        'Where red and green are close the air is nearly saturated: cloud. The bold dashed line is a bubble of air lifted from the ground: where it is warmer than the air around it (shaded red) it keeps rising, and that warmth is the CAPE, the energy for showers and thunderstorms.',
         'LCL is where the lifted air makes cloud (the cloud base), LFC where it starts to rise freely, EL where it stops (the storm tops). The barbs on the right are the wind at each height; the small circle chart beside the numbers (the hodograph) shows how the wind turns and strengthens with height, which is what organises storms.',
         'The numbers are worked out here from GFS’s levels, so they can differ a little from the model’s own CAPE.']}>
       {busy && <Busy t={t} text="Fetching the GFS levels from NOAA…" />}

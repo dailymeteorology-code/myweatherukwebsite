@@ -9,13 +9,14 @@ export const RUN_NAMES = {
   europeh: ['TCM Main Run', 'Europe, every hour'],
   europe: ['TCM Main Run', 'Europe, from new data of every model'],
   hyper: ['TCM Hyper-Short', 'From each new radar picture'],
+  v3: ['TCM V3', 'UK and Ireland, twice a day'],
   frost: ['MWUK FROST', 'UK and Ireland, four times a day'],
   frost_eu: ['MWUK FROST', 'Europe, four times a day'],
   consensus: ['MWUK', 'Every three hours'],
   mix: ['MWUK SHORT', 'Every three hours'],
 };
 /** The clocks of what is on show: the engine of the TCM & MWUK page, and whether its map is the UK's. */
-export const clocksOf = (engine, uk) => (engine === 'hyper' ? ['hyper'] : engine === 'frost' ? [uk ? 'frost' : 'frost_eu'] : uk ? ['mainh', 'main'] : ['europeh', 'europe']);
+export const clocksOf = (engine, uk) => (engine === 'hyper' || engine === 'v3' ? [engine] : engine === 'frost' ? [uk ? 'frost' : 'frost_eu'] : uk ? ['mainh', 'main'] : ['europeh', 'europe']);
 
 /** What is left, to the second within the hour: "17 min 24 s", "2 h 5 min". */
 export function leftWords(ms) {

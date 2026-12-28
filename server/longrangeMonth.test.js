@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { areaOf, shownNothing, leansOneWay, sideOf, monthSays, monthRecord, seasonSignals, longTest, skillLevel, knownDays, rangeLabel, seasonLabel, skillRows, changeRows } from '../src/components/modeldata/longrange/monthly.js';
-import { threeChances, anyGrey, NO_GAIN } from '../src/components/modeldata/longrange/weekly.js';
+import { threeChances, showsGrey, NOTHING } from '../src/components/modeldata/longrange/weekly.js';
 
 const rec = (uk, eu = uk) => ({ n: 183, uk, eu });
 const R = { rpss: 0.37, recent: 0.19, hit: 81, guess: 80, out: 0.65, out_recent: 0.82 };
@@ -134,14 +134,16 @@ test('the accuracy table: a row for each outlook, grey where it was no better, e
   assert.deepEqual(changeRows(sea).map((r) => [r.id, r.label, r.n]), [['t', 'Temperature, the month ahead', 184], ['p', 'Rain, the month ahead', 184], ['st', 'Temperature, the three months', 179], ['sp', 'Rain, the three months', 168]]);
 });
 
-test('the grey key is shown only when the map has grey in it', () => {
-  const g = { lon0: -60, lat0: 75, d: 3, nx: 36, ny: 16 }, a = new Uint8Array(36 * 16).fill(100), b64 = () => Buffer.from(a).toString('base64');
-  assert.ok(100 / 250 * 0.5 - 0.05 > NO_GAIN);
-  const box = [-11, 3, 49, 61];
-  assert.equal(anyGrey(g, b64(), [-0.05, 0.45], box), false);
-  a[0] = 0;                                                                       // far from the UK
-  assert.equal(anyGrey(g, b64(), [-0.05, 0.45], box), false);
-  a[7 * 36 + 19] = 0;                                                             // 54N, 3W
-  assert.equal(anyGrey(g, b64(), [-0.05, 0.45], box), true);
-  assert.equal(anyGrey(undefined, undefined, [0, 1], box), false);
+test('the grey key is shown only when the map has grey in it, its corners too', () => {
+  const on = (grey, aspect = 1) => showsGrey('uk', { value: (la, lo) => (grey(la, lo) ? NOTHING : 1) }, aspect);
+  assert.equal(on(() => false), false);
+  assert.equal(on((la, lo) => lo > 20), false);                                   // far from the UK
+  assert.equal(on((la, lo) => la < 55 && lo > -3), true);
+  assert.equal(on((la, lo) => lo > 6), true);                                     // the square map of the UK goes on past the box it must show, to 2.6E
+  assert.equal(on((la, lo) => lo > 6, 1.6), false);                               // a tall one does not
+  assert.equal(on((la, lo) => Math.hypot(la - 54, lo + 2) < 0.2), false);         // a point of it is no patch
+  assert.equal(showsGrey('uk', null), false);
+  /* a map drawn on the land alone: grey over the sea is not on it */
+  const land = { value: () => NOTHING, landOnly: true };
+  assert.deepEqual([() => false, () => true, (x, y) => x > 20 && y > 20, null].map((of) => showsGrey('uk', land, 1, () => of)), [false, true, true, true]);
 });

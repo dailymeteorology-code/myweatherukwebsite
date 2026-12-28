@@ -99,6 +99,16 @@ export function loadOutlines() {
   return waiting;
 }
 export const getOutlines = () => outlines;
+/** Which points of a small picture of a map are land: (x, y) => true or false. Null until the outlines are in: the map is drawn without them too. */
+export function landIn(proj, W, H) {
+  if (!outlines) return null;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.beginPath(); geoPath(proj, g)(outlines.land); g.fill();
+  const { data } = g.getImageData(0, 0, W, H);
+  return (x, y) => data[(y * W + x) * 4 + 3] > 127;
+}
 
 /* ── the map views ── */
 export const VIEWS = {
@@ -174,8 +184,9 @@ export function drawMap(ctx, x, y, W, H, { view, light, layer, lines = [], place
   for (const L of lines) {
     ctx.save();
     if (L.seaOnly && o) { ctx.beginPath(); ctx.rect(0, 0, W, H); geoPath(proj, ctx)(o.land); ctx.clip('evenodd'); }
-    drawContours(ctx, proj, L, W);
+    const tags = drawContours(ctx, proj, L, W);
     ctx.restore();
+    drawTags(ctx, tags, L.colour, W);                         // over the coast too: cut off at it they could not be read
   }
   if (place?.lat != null) {
     const p = proj([place.lon, place.lat]);
@@ -192,7 +203,7 @@ function drawContours(ctx, proj, L, W) {
   const { values, grid: g, step, colour, width = 1.2, label } = L;
   let lo = Infinity, hi = -Infinity;
   for (const v of values) if (!Number.isNaN(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
-  if (!Number.isFinite(lo)) return;
+  if (!Number.isFinite(lo)) return [];
   const th = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) th.push(v);
   const filled = Float64Array.from(values, (v) => (Number.isNaN(v) ? lo - step : v));
@@ -229,16 +240,21 @@ function drawContours(ctx, proj, L, W) {
       if (p && p[0] > 20 && p[1] > 14 && p[0] < W - 20) labels.push([p, label(c.value)]);
     }
   }
-  if (labels.length) {
-    ctx.font = `700 ${Math.round(Math.max(10, W / 70))}px system-ui, -apple-system, Segoe UI, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const placed = [];
-    for (const [p, txt] of labels) {
-      if (placed.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < W / 14)) continue;
-      placed.push(p);
-      ctx.lineWidth = 3; ctx.strokeStyle = /^#[C-F]/i.test(colour) ? 'rgba(10,17,29,0.85)' : 'rgba(255,255,255,0.9)'; ctx.strokeText(txt, p[0], p[1]);
-      ctx.fillStyle = colour; ctx.fillText(txt, p[0], p[1]);
-    }
+  ctx.restore();
+  return labels;
+}
+/* the lines' numbers, each in the middle of its longest line */
+function drawTags(ctx, tags, colour, W) {
+  if (!tags.length) return;
+  ctx.save();
+  ctx.font = `700 ${Math.round(Math.max(10, W / 70))}px system-ui, -apple-system, Segoe UI, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const placed = [];
+  for (const [p, txt] of tags) {
+    if (placed.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < W / 14)) continue;
+    placed.push(p);
+    ctx.lineWidth = 3; ctx.strokeStyle = /^#[C-F]/i.test(colour) ? 'rgba(10,17,29,0.85)' : 'rgba(255,255,255,0.9)'; ctx.strokeText(txt, p[0], p[1]);
+    ctx.fillStyle = colour; ctx.fillText(txt, p[0], p[1]);
   }
   ctx.restore();
 }

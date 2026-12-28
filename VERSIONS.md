@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.48.005 | 2026-12-28 | Patch | — | Location Weather's small faults, and a truer first hour of rain | The Christmas list (Dec) |
+| 1.48.006 | 2026-12-28 | Patch | — | The rest of the small faults: maps, keys, countdowns and places | The Christmas list (Dec) |
+| 1.48.005 | 2026-12-28 | Patch | d0040ec | Location Weather's small faults, and a truer first hour of rain | The Christmas list (Dec) |
 | 1.48.004 | 2026-12-28 | Patch | bed1191 | Lighter radar, and nothing written over anything | The Christmas list (Dec) |
 | 1.48.003 | 2026-12-28 | Patch | bbe86e3 | Only the newest radar picture is now | The Christmas list (Dec) |
 | 1.48.002 | 2026-12-28 | Patch | fab6b4f | New radar pictures show within a minute | The Christmas list (Dec) |

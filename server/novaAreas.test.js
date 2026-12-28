@@ -82,6 +82,15 @@ test('the map is shown as far as its lightning is, and fades out beyond', () => 
   assert.deepEqual([seen(28, -40), seen(50, 10), seen(20, 55), seen(28, -48), seen(10, 10), seen(40, 66)], [200, 200, 200, 0, 0, 0]);
 });
 
+test('specks go and pinholes are filled, but an island in a sea without data is neither', () => {
+  const grid = { name: 'x', x0: 0, y0: 0, dx_m: 2000, nx: 160, ny: 160 }, look = { id: 'x', colours: [[1, 1, 1], [2, 2, 2]], place: (v) => v, soft: { outlook: [0.01, 400] } }, km = 2;
+  const round = (x, y, r, i) => Math.hypot(i % 160 - x, Math.floor(i / 160) - y) * km <= r;
+  /* the land: a large one, with a hole and a speck in it, and two islands of 100 km2, one with nothing on it and one with 1 */
+  const raw = Float32Array.from({ length: 160 * 160 }, (_, i) => (round(40, 60, 70, i) ? (round(30, 60, 30, i) && !round(30, 60, 5, i) ? 1 : round(62, 70, 5, i) ? 2 : 0) : round(120, 40, 5.6, i) ? 0 : round(120, 100, 5.6, i) ? 1 : NaN));
+  const { p } = ready(raw, grid, look), at = (x, y) => Math.floor(p[y * 160 + x]);
+  assert.deepEqual([at(30, 60), at(36, 60), at(62, 70), at(120, 40), at(120, 100)], [1, 1, 0, 0, 1]);
+});
+
 /* a run on the small map with a storm in the south and a lesser one in the north */
 const N = SMALL.nx * SMALL.ny, LAT = Array.from({ length: N }, (_, i) => latOf(SMALL, i)), NORTH = LAT.map((v) => v >= 34), SOUTH = LAT.map((v) => v <= 37.6);
 const pick = (north, south, rest = 0) => Float32Array.from(LAT, (v) => (v > 38 ? north : v < 33.5 ? south : rest));

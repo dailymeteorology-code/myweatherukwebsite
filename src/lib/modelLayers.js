@@ -36,7 +36,6 @@ export const LAYER_DESC = {
   snow_cond: 'Where the ingredients and the temperatures favour snow: a conditions estimate, not a probability',
   snow_chance: 'The chance of snow falling, from about 180 forecasts',
   snow_expected: 'The new snow MWUK FROST expects to settle, from the start of the run',
-  snow_24h: 'Snow in the 24 hours to the time on show',
   t2: 'Air temperature 2 m above the ground',
   t2max: 'The highest temperature in the past hour',
   t2min: 'The lowest temperature in the past hour',

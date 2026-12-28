@@ -1,7 +1,8 @@
 /* Long range maps (1.10 update, 10 Dec 2026): the map every long-range view draws on (MapCanvas, HtmlKey, GreyKey). Drawn by
    lrCommon's drawMap, so the screen and the downloads are the same picture. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { drawMap, loadOutlines, projFor, rgb } from './lrCommon';
+import { drawMap, getOutlines, loadOutlines, projFor, rgb } from './lrCommon';
+import { showsGrey } from './weekly';
 
 /* the width a chart has to fill */
 export function useWidth(ref, fallback = 600) {
@@ -16,12 +17,23 @@ export function useWidth(ref, fallback = 600) {
 }
 
 /* a map on the screen: draws itself again when anything it shows changes; a tap picks a place */
+/* the coasts and borders, once they are in */
+function useOutlines() {
+  const [o, setO] = useState(getOutlines);
+  useEffect(() => { let on = true; loadOutlines().then((x) => { if (on) setO(x); }).catch(() => {}); return () => { on = false; }; }, []);
+  return o;
+}
+/** Whether the map on show has grey in it, which its key then names (weekly.js showsGrey). */
+export function useGrey(view, layer, aspect) {
+  const o = useOutlines();
+  return useMemo(() => showsGrey(view, layer, aspect), [view, layer, aspect, o]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export function MapCanvas({ view, light, layer, lines, place, onPick, aspect = 0.82, maxW = 760, label }) {
   const box = useRef(null);
   const cv = useRef(null);
   const width = useWidth(box);
-  const [o, setO] = useState(0);
-  useEffect(() => { loadOutlines().then(() => setO((x) => x + 1)).catch(() => {}); }, []);
+  const o = useOutlines();
   const W = Math.max(260, Math.min(maxW, width)), H = Math.round(W * aspect);
   const proj = useMemo(() => projFor(view, W, H), [view, W, H]);
   useEffect(() => {
@@ -68,8 +80,7 @@ export function HtmlKey({ t, colour, from, to, labels, title }) {
   );
 }
 
-/* where past forecasts were no better than expecting the average, a map draws this grey and its key says so */
-export const NOTHING = 1e6;                                // the layer's value there
+/* where past forecasts were no better than expecting the average (weekly.js NOTHING, showsGrey), a map draws this grey and its key says so */
 export const GREY_TEXT = 'No better than the average here';
 export const greyOf = (light) => (light ? [196, 201, 209] : [88, 97, 112]);
 export function GreyKey({ t }) {

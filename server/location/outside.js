@@ -179,9 +179,9 @@ function normalsFile() {
   if (!normals) { try { normals = JSON.parse(fs.readFileSync(NORMALS, 'utf8')); } catch { normals = { series: {} }; } }
   return normals;
 }
-function districtOf(lat, lon, where) {
+export function districtOf(lat, lon, where) {
   const country = where?.country || (inScotland(lat, lon) ? 'Scotland' : null);
-  if (country === 'Scotland') return lat >= 57 ? (lon < -2.8 ? 'Scotland_N' : 'Scotland_E') : lat < 55.6 ? (lon < -3.3 ? 'Scotland_W' : 'Scotland_E') : lon > -3.7 ? 'Scotland_E' : 'Scotland_W';
+  if (country === 'Scotland') return lat >= 57 ? (lon < -2.8 || lat > 58 ? 'Scotland_N' : 'Scotland_E') : lat < 55.6 ? (lon < -3.3 ? 'Scotland_W' : 'Scotland_E') : lon > -3.7 ? 'Scotland_E' : 'Scotland_W';
   if (country === 'Northern Ireland') return 'Northern_Ireland';
   if (country === 'Wales') return lat < 52.3 ? 'England_SW_and_S_Wales' : 'England_NW_and_N_Wales';
   const byRegion = {

@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { userFromRequest } from '../auth.js';
 import { levelsOf, withLevels } from '../novaLevels.js';
 import { riskFrom, sendRisk, withRisk } from '../novaRisk.js';
+import { placeOf } from '../hyperPlace.js';
 import { NAMES_DAY_KM2 } from '../../src/lib/stormRisk.js';
 import { inArea } from '../../src/lib/novaAreas.js';
 import { createVerifier } from './verify.js';
@@ -359,6 +360,19 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     if (!openTo(req, m)) { res.status(404).json({ error: 'no such run in the archive' }); return; }
     const dir = path.join(ROOT, p, m.run_id), levels = await levelsOf(m, dir).catch(() => null);        // each time named as on the pages of the runs of today
     res.json(withLevels(withRisk(m, dir), levels));
+  });
+
+  /* a place in a Hyper-Short run, as /api/nova gives it for the runs of the last two days */
+  app.get('/api/tcm-archive/hyper/runs/:id/point', async (req, res) => {
+    const m = archivedManifest('hyper', req.params.id), lat = parseFloat(req.query.lat), lon = parseFloat(req.query.lon);
+    if (!openTo(req, m)) return res.status(404).json({ error: 'no such run in the archive' });
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).json({ error: 'give lat and lon' });
+    try {
+      const d = await placeOf(path.join(ROOT, 'hyper', m.run_id), m, lat, lon);
+      if (!d) return res.status(416).json({ error: 'off the map of this run' });
+      res.set('Cache-Control', 'private, max-age=86400');
+      return res.json(d);
+    } catch (e) { return res.status(500).json({ error: e.message }); }
   });
 
   app.get('/api/tcm-archive/:product/runs/:id/frame/:lead/:field', (req, res) => {

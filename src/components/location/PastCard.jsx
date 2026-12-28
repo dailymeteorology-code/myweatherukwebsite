@@ -33,7 +33,8 @@ export function monthStats(rows, y, m) {
   };
 }
 
-function Summary({ off, rain, nRain, usual, usualWords, U }) {
+/* over: a year that is done; none: a place without rain figures (out of the radars' reach, as Shetland is) */
+function Summary({ off, rain, nRain, usual, usualWords, U, over = false, none = false }) {
   const deg = off == null ? null : Math.abs(U.isF ? off * 1.8 : off);
   const pct = nRain ? Math.round((rain / nRain) * 100) : null;
   const span = usual ? Math.max(usual, rain || 0) : null;
@@ -41,17 +42,17 @@ function Summary({ off, rain, nRain, usual, usualWords, U }) {
     <div className="lw-past-sum">
       <div>
         <Thermometer size={16} />
-        <p>{off == null ? 'No temperatures yet' : deg < 0.25 ? <b>About average</b> : <><b>{off > 0 ? `${deg.toFixed(1)}° above average` : `${deg.toFixed(1)}° below average`}</b> over the days so far</>}</p>
+        <p>{off == null ? 'No temperatures yet' : deg < 0.25 ? <b>About average</b> : <><b>{off > 0 ? `${deg.toFixed(1)}° above average` : `${deg.toFixed(1)}° below average`}</b>{' '}{over ? 'over the year' : 'over the days so far'}</>}</p>
       </div>
       <div>
         <CloudRain size={16} />
-        <p>{rain == null ? 'No rain figures yet' : <><b>{U.fmtRain(rain, 0)}</b> of rain{pct != null ? <>, <b>{pct}%</b> of the usual by now</> : null}</>}</p>
+        <p>{rain == null ? (none ? 'No rain figures for this place' : 'No rain figures yet') : <><b>{U.fmtRain(rain, 0)}</b> of rain{pct != null ? <>, <b>{pct}%</b>{' '}{over ? 'of the usual' : 'of the usual by now'}</> : null}</>}</p>
       </div>
       {span && rain != null && (
-        <div className="lw-past-bar" role="img" aria-label={`${U.fmtRain(rain, 0)} of rain so far; usually ${U.fmtRain(nRain, 0)} by now and ${U.fmtRain(usual, 0)} in all`}>
+        <div className="lw-past-bar" role="img" aria-label={over ? `${U.fmtRain(rain, 0)} of rain; usually ${U.fmtRain(usual, 0)}` : `${U.fmtRain(rain, 0)} of rain so far; usually ${U.fmtRain(nRain, 0)} by now and ${U.fmtRain(usual, 0)} in all`}>
           <i style={{ width: `${(rain / span) * 100}%` }} />
           <b style={{ left: `${Math.min(100, (nRain / span) * 100)}%` }} />
-          <span>Usual by now {U.fmtRain(nRain, 0)}</span><span>{usualWords} {U.fmtRain(usual, 0)}</span>
+          {!over && <span>Usual by now {U.fmtRain(nRain, 0)}</span>}<span>{usualWords} {U.fmtRain(usual, 0)}</span>
         </div>
       )}
     </div>
@@ -60,8 +61,9 @@ function Summary({ off, rain, nRain, usual, usualWords, U }) {
 
 /* the twelve months: highs and lows, and the rain, each with its average as a line across the month. Drawn at the
    card's own size, so its figures are as easy to read on a phone as on a computer. */
-const T0 = 24, TH = 132, R0 = T0 + TH + 40, RH = 66, MH = R0 + RH + 24;
-function MonthBars({ stats, open, onOpen, U }) {
+const T0 = 24, TH = 132, R0 = T0 + TH + 40, RH = 66;
+function MonthBars({ stats, open, onOpen, U, none }) {
+  const MH = none ? R0 + 8 : R0 + RH + 24;                    // no row for the rain where there is none to show
   const box = useRef(null);
   const [W, setW] = useState(0);
   useLayoutEffect(() => {
@@ -109,13 +111,13 @@ function MonthBars({ stats, open, onOpen, U }) {
               </g>
             );
           })}
-          <line className="lw-dstrip-base" x1={0} x2={W} y1={R0 + RH + 0.5} y2={R0 + RH + 0.5} />
+          {!none && <line className="lw-dstrip-base" x1={0} x2={W} y1={R0 + RH + 0.5} y2={R0 + RH + 0.5} />}
         </svg>
       )}
       <div className="lw-past-hits">
         {stats.map((s, i) => (
           <button key={i} type="button" disabled={!s} aria-pressed={open === i} onClick={() => onOpen(open === i ? null : i)}
-            aria-label={s ? `${MONTHS[i]}: average high ${Math.round(U.temp(s.hi))}°, average low ${Math.round(U.temp(s.lo))}°, ${U.fmtRain(s.rain ?? 0, 0)} of rain. Open its days` : `${MONTHS[i]}: nothing yet`} />
+            aria-label={s ? `${MONTHS[i]}: average high ${Math.round(U.temp(s.hi))}°, average low ${Math.round(U.temp(s.lo))}°${s.rain == null ? '' : `, ${U.fmtRain(s.rain, 0)} of rain`}. Open its days` : `${MONTHS[i]}: nothing yet`} />
         ))}
       </div>
     </div>
@@ -172,7 +174,7 @@ export default function PastCard({ lat, lon, normal }) {
   const usualYear = normal.rain ? normal.rain.reduce((s, x) => s + x, 0) : null;
   const pick = (t) => { setTab(t); if (t === 'month') { setYear(null); setOpen(null); } };
   const openRows = open === 'all' ? rows : open != null ? byMonth[open] : null;
-  const name = normal.name;
+  const name = normal.name, none = rows.length > 6 && rows.every((r) => r.rain == null);
 
   return (
     <div id="lw-card-month" className="lw-glass lw-card lw-past">
@@ -186,7 +188,7 @@ export default function PastCard({ lat, lon, normal }) {
         const s = monthStats(monthRows, thisYear, mNow);
         return (
           <>
-            <Summary off={s.off} rain={s.rain} nRain={s.nRain} usual={s.usual} usualWords={`Usual for ${MONTHS[mNow]}`} U={U} />
+            <Summary off={s.off} rain={s.rain} nRain={s.nRain} usual={s.usual} usualWords={`Usual for ${MONTHS[mNow]}`} U={U} none={none} />
             <DayStrip rows={monthRows} usual={usual} label={`Each day of ${MONTHS[mNow]}`} />
           </>
         );
@@ -200,9 +202,9 @@ export default function PastCard({ lat, lon, normal }) {
           </div>
           {!src ? <p className="lw-past-wait">Loading {y}…</p> : (
             <>
-              <Summary off={yearOff} rain={kept.length ? sum('rain') : null} nRain={sum('nRain')} usual={usualYear} usualWords="Usual for a year" U={U} />
-              <MonthBars stats={stats} open={open === 'all' ? null : open} onOpen={setOpen} U={U} />
-              <div className="lw-legend"><span><i style={{ background: 'linear-gradient(90deg,#4fc8f0,#f2d43c,#ff7a2f)' }} />Average high to low</span><span><i style={{ background: RAIN }} />Rain ({U.precipUnit})</span><span><i className="lw-month-dash" />Usual</span></div>
+              <Summary off={yearOff} rain={kept.some((s) => s.rain != null) ? sum('rain') : null} nRain={sum('nRain')} usual={usualYear} usualWords="Usual for a year" U={U} over={y !== thisYear} none={none} />
+              <MonthBars stats={stats} open={open === 'all' ? null : open} onOpen={setOpen} U={U} none={none} />
+              <div className="lw-legend"><span><i style={{ background: 'linear-gradient(90deg,#4fc8f0,#f2d43c,#ff7a2f)' }} />Average high to low</span>{!none && <span><i style={{ background: RAIN }} />Rain ({U.precipUnit})</span>}<span><i className="lw-month-dash" />Usual</span></div>
               <div className="lw-past-act">
                 <span>{open == null ? 'Press a month to see its days.' : open === 'all' ? `Every day of ${y}` : `${MONTHS[open]}, day by day`}</span>
                 {open !== 'all' && <button type="button" className="lw-chip" onClick={() => setOpen('all')}>Every day</button>}

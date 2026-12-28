@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { RUN_MODELS, addRun, addStart, clockOf, fresh, nextAsk, runsNow, takeNote, took } from './runClock.js';
+import { RUN_NAMES, clocksOf } from '../src/lib/runClock.js';
+import { RUN_MODELS, addRun, addStart, beginWith, clockOf, fresh, nextAsk, runsNow, takeNote, took } from './runClock.js';
 
 const T = (s) => Date.parse(`2026-12-${s}Z`), MIN = 60e3, hm = (t) => new Date(t).toISOString().slice(8, 16).replace('T', ' ');
 /* asks every nine minutes and a quarter up to `to` */
@@ -98,6 +99,33 @@ test('Hyper-Short: the first ask that finds a newer radar picture', () => {
   assert.deepEqual([hm(n.run), hm(n.start)], ['26 18:30', '26 18:41']);
 });
 
+test('TCM V3: from the first ask after 03:00 and 15:00 until its run is here', () => {
+  const st = base(T('26T14:57')), next = (t) => { const n = clockOf(st, 'v3', T(t)).next; return [hm(n.run), hm(n.start)]; };
+  assert.equal(next('26T14:58')[0], '26 03:00');                                              // nothing known of the one of 03:00: it is still due
+  addStart(st, 'v3', T('26T03:00'), T('26T03:05')); addRun(st, 'v3', T('26T03:00'), T('26T03:31'), T('26T03:36'));
+  assert.deepEqual(next('26T14:58'), ['26 15:00', '26 15:06']);                               // 14:57, 15:06:15
+  takeNote(st, 'nova', { asked: ['2026-12-26T15:06:20Z', '2026-12-26T15:15:30Z'] });
+  takeNote(st, 'nova', { asked: ['2026-12-26T15:24:40Z'] });                                  // the later asks start nothing
+  assert.deepEqual(st.starts.v3.slice(1), [[T('26T15:00'), T('26T15:06:20')]]);
+  assert.equal(hm(clockOf(st, 'v3', T('26T15:26')).going.run), '26 15:00');
+  assert.deepEqual(next('26T15:26')[0], '27 03:00');
+  addRun(st, 'v3', T('26T15:00'), T('26T15:30:20'), T('26T15:36:20'));
+  const c = clockOf(st, 'v3', T('26T15:37'));
+  assert.deepEqual([c.going, c.average / MIN, hm(c.last.here)], [null, 25, '26 15:36']);
+  /* the site was away while it was made: here all the same, and no start is made up from an ask of hours later */
+  const away = base(T('27T08:00')), late = Array.from({ length: 24 }, (_, i) => new Date(T('27T04:30') + i * 9 * MIN).toISOString());
+  addRun(away, 'v3', T('27T03:00'), T('27T03:31'), T('27T07:59')); takeNote(away, 'nova', { asked: late });
+  assert.equal(away.starts.v3, undefined);
+  assert.deepEqual(hm(clockOf(away, 'v3', T('27T08:01')).next.run), '27 15:00');
+  assert.equal(new Date(clockOf(fresh(), 'v3', Date.parse('2026-07-01T13:59:00Z')).next.run).toISOString(), '2026-07-01T02:00:00.000Z');       // 03:00 by the UK's clock
+});
+
+test('every model on the clock has its name, and each engine of the page its own clocks', () => {
+  assert.deepEqual(Object.keys(RUN_NAMES).sort(), Object.keys(RUN_MODELS).sort());
+  assert.deepEqual([clocksOf('v3', true), clocksOf('v3', false), clocksOf('hyper', true), clocksOf('nova', true), clocksOf('nova', false), clocksOf('frost', false)],
+    [['v3'], ['v3'], ['hyper'], ['mainh', 'main'], ['europeh', 'europe'], ['frost_eu']]);
+});
+
 test('MWUK FROST: eight and a half hours after its time', () => {
   const st = base(T('26T18:32'));
   addStart(st, 'uk', T('26T06:00'), T('26T14:36'));
@@ -137,11 +165,17 @@ test('MWUK, which the server makes itself, is here once it is made, also in the 
 
 test('the first averages are there, and the answer has every model', () => {
   const first = JSON.parse(fs.readFileSync(new URL('./runClock.first.json', import.meta.url), 'utf8')), st = fresh();
-  for (const [job, rows] of Object.entries(first.starts)) for (const [r, a] of rows) assert.ok(addStart(st, job, Date.parse(r), Date.parse(a)));
-  for (const [m, rows] of Object.entries(first.runs)) for (const [r, a] of rows) assert.ok(addRun(st, m, Date.parse(r), Date.parse(a)));
+  /* a clock kept from before a model came onto it begins with that model's, and keeps what it knows of the others */
+  addStart(st, 'main', T('26T15:00'), T('26T15:05'));
+  assert.equal(beginWith(st, first), true);
+  assert.equal(st.starts.main.length, 1);
+  st.starts.main = [];
+  assert.equal(beginWith(st, first), true);
+  assert.equal(beginWith(st, first), false);
+  for (const k of ['starts', 'runs']) for (const [of, rows] of Object.entries(first[k])) assert.equal(st[k][of].length, rows.length, of);
   const { models } = runsNow(T('26T19:10'), st), of = Object.fromEntries(models.map((m) => [m.id, m]));
   assert.deepEqual(models.map((m) => m.id), Object.keys(RUN_MODELS));
-  assert.deepEqual(models.map((m) => Math.round(m.seconds / 30) / 2), [1, 5, 2.5, 7.5, 2.5, 14.5, 21.5, 21, 19]);
+  assert.deepEqual(models.map((m) => Math.round(m.seconds / 30) / 2), [1, 5, 2.5, 7.5, 2.5, 25.5, 14.5, 21.5, 21, 19]);
   assert.ok(models.every((m) => m.next && m.next.ready > m.next.start && m.last));
   assert.equal(of.main.next.run, '2026-12-26T21:00:00.000Z');
 });

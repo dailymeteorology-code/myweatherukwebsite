@@ -115,7 +115,7 @@ function infoFor(s) {
     ['What it is', ['How warm the surface of the sea is, and how that compares with the 1991–2020 normal for the time of year, from the Arctic to the Canaries.']],
     ['How to read it', [
       'Pick a sea, or tap any place on the map. The tiles are now and the next six months: red is warmer than normal, blue colder.',
-      'On the chart the black line is every week as measured, the dashed line the normal and the blue line the forecast. The true value has been inside the dark band half of the time, and inside the light band 8 times in 10.',
+      'On the chart the line up to today is every week as measured, the blue line after it the forecast and the dashed line the normal. The true value has been inside the inner band half of the time, and inside the outer band 8 times in 10.',
       'The words say how sure it is: "almost certainly" is a chance of 95% or more, "very likely" 85%, "likely" 70%, "leaning" 58%.']],
     ['Why it matters for the UK', ['The sea is the UK’s storage heater. Warm seas round the coasts keep nights and winters milder, feed heavier showers and rain, and make snow near coasts less likely.',
       'The sea warms and cools slowly, so what it is like now still shows in it months later. That makes it easier to forecast than the weather above it.']],

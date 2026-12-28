@@ -83,7 +83,7 @@ test('API keeps products apart and enforces the horizon', async () => {
 });
 
 /* a Hyper-Short 3 run on four by four cells round 52 N, 1 W */
-async function reelRun(id) {
+async function reelRun(id, at = Date.UTC(2026, 11, 22, 18, 15)) {
   const { toBNG } = await import('./novaPoint.js');
   const [x, y] = toBNG(52, -1), dir = path.join(tmp, 'hyper', id);
   const grid = { nx: 4, ny: 4, dx_m: 1500, x0: x - 3000, y0: y - 3000 }, n = 16;       // the place is where the four middle cells meet
@@ -96,7 +96,7 @@ async function reelRun(id) {
     write(lead, 'p_thunder', half(p));
   });
   write(0, 'mu_cape', half(0.5));
-  const at = Date.UTC(2026, 11, 22, 18, 15), when = (m) => new Date(at + m * 60e3).toISOString();
+  const when = (m) => new Date(at + m * 60e3).toISOString();
   const m = { run_id: id, product: 'hyper', status: 'published', horizon_h: 24, init_utc: when(0), published_utc: when(6), grid, reel: { nx: 4, ny: 4 },
     frames: [0, 15, 60].map((lead) => ({ lead_min: lead, valid: when(lead), env_lead: 0, window_min: 30 })), fields: { reel: 'reel', p_rain: 'float16', p_thunder: 'float16', mu_cape: 'float16' } };
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
@@ -211,6 +211,8 @@ test("the archive keeps Europe's runs too, and a run's moving rain", async () =>
   };
   put('europe', eu, { p_thunder: 'float16', ingredients: 'int8', conv10: 'float16' });
   put('hyper', hy, { precip: 'float16', reel: 'reel', seen_15: 'reel', t2: 'float16' }, { reel: { nx: 2, ny: 2 }, seen: [{ lead_min: -15, field: 'seen_15' }] });
+  const old = `hyper-${new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10).replace(/-/g, '')}T0600Z`;
+  await reelRun(old, Date.now() - 4 * 864e5);
   const express = (await import('express')).default, app = express();
   const archive = mountTcmArchive(app, { schedule: false, lightning: { collect: () => ({ strikes: [] }) } });
   await archive.pass();
@@ -229,6 +231,11 @@ test("the archive keeps Europe's runs too, and a run's moving rain", async () =>
     const h = await (await fetch(`${base}/hyper/runs/${hy}`)).json();
     assert.deepEqual([Object.keys(h.fields).sort(), !!h.reel, h.seen.length], [['precip', 'reel', 'seen_15'], true, 1]);
     assert.equal((await fetch(`${base}/hyper/runs/${hy}/frame/0/seen_15`)).status, 200);
+    /* the hours at a place of a run that only the archive still has, as they were given while it was new */
+    const at = `${base}/hyper/runs/${old}/point`, d = await (await fetch(`${at}?lat=52&lon=-1`)).json();
+    assert.deepEqual([d.run, d.t.length, d.p_rain], [old, 3, [0, 0.25, 0.5]]);
+    assert.ok(Math.abs(d.rain[2] - 8) < 0.25, String(d.rain));
+    assert.deepEqual(await Promise.all([`${at}?lat=52`, `${at}?lat=40&lon=-1`, `${at.replace('hyper-', 'main-')}?lat=52&lon=-1`].map(async (u) => (await fetch(u)).status)), [400, 416, 404]);
   } finally { srv.close(); }
 });
 

@@ -92,6 +92,16 @@ def test_a_day_that_is_over_gets_its_rain_made_again_and_nothing_else(days):
     assert st['stations'] == {'EGCC': {'tmax': 9}} and st['rain_qc'] == W.RAIN_QC
 
 
+def test_where_no_radar_ever_saw_there_is_no_total(days):
+    """It read "0 mm", and a place there was told it had had no rain all year."""
+    folder, _ = days
+    recorded(folder, '2026-12-24', 2, ['20261224T0015'] * 60)
+    assert W.mend('2026-12-24') == 96
+    a, _h = W.read_frame(folder / 'observed' / '2026-12-24' / 'precip_total.bin')
+    assert np.isnan(a[:10]).all() and np.isfinite(a[10:]).all()
+    assert a[75, 90] == pytest.approx(48, rel=0.01) and a[40, 40] == 0
+
+
 def test_the_day_the_clocks_go_back_has_25_hours(days):
     folder, asked = days
     recorded(folder, '2026-10-25', 2, ['a'] * 83)

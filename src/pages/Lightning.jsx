@@ -749,7 +749,7 @@ export default function Lightning() {
           <div className="lx-tabs lx-glass" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'activity'} onClick={() => setTab('activity')}><Activity size={14} /> Activity</button>
             <button type="button" role="tab" aria-selected={tab === 'warnings'} onClick={() => setTab('warnings')}><ShieldAlert size={14} /> Warnings{aiwCount + moList.length ? <em>{aiwCount + moList.length}</em> : null}</button>
-            <button type="button" role="tab" aria-selected={tab === 'world'} onClick={() => { setTab('world'); if (!on('world')) toggleLayer('world'); }}><Globe size={14} /> World</button>
+            <button type="button" role="tab" aria-selected={tab === 'world'} onClick={() => { setTab('world'); if (!on('world')) toggleLayer('world'); }}><Globe size={14} /> World alerts</button>
           </div>
 
           {tab === 'activity' && (

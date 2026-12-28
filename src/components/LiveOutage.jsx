@@ -2,16 +2,19 @@
    which shows the data for this specific thing is down"): what is down and since when, on a card at the top of the map. Closed, it stays as
    a small line, so that an old picture is never taken for the latest; a press on that opens it again. `health` is lib/liveHealth.js
    layerHealth's; `label` the live layer on show; `ahead`: the page has a forecast that goes on. The weather goes on without the radar,
-   with the forecast's rain (state 'part'): it has the small line from the start. */
+   with the forecast's rain (state 'part'): it has the small line from the start, and so has a small map (`brief`). What was closed stays
+   closed on every page until something new has stopped. */
 import React, { useState } from 'react';
 import { TriangleAlert, X } from 'lucide-react';
 import { FEEDS, sinceWords } from '@/lib/liveHealth';
 import './live-outage.css';
 
-export default function LiveOutage({ health, label = null, ahead = false, style = undefined }) {
-  const { feed, at } = health, part = health.state === 'part', key = `${feed}/${at}/${part}`;
-  const [pressed, setPressed] = useState(null), small = (pressed === key) !== part;
-  const press = () => setPressed(pressed === key ? null : key);
+const last = { card: null, brief: null };                  // the notice pressed last, kept while the app is open
+
+export default function LiveOutage({ health, label = null, ahead = false, brief = false, style = undefined }) {
+  const { feed, at } = health, part = health.state === 'part', key = `${feed}/${at}/${part}`, kind = brief ? 'brief' : 'card';
+  const [pressed, setPressed] = useState(last[kind]), small = (pressed === key) !== (part || brief);
+  const press = () => { last[kind] = pressed === key ? null : key; setPressed(last[kind]); };
   const title = feed === 'radar' ? 'Radar data outage' : feed === 'sat' ? 'Satellite data outage' : 'Live data outage';
   const since = at == null ? null : sinceWords(at);
   const what = feed === 'sat' ? 'satellite pictures' : 'radar pictures';
@@ -19,7 +22,7 @@ export default function LiveOutage({ health, label = null, ahead = false, style 
     : feed === 'now' ? `There has been no new live data since ${since}.` : `${FEEDS[feed].from} has sent no ${what} since ${since}.`;
   const back = feed === 'now' ? 'It will be back by itself as soon as new data comes in.' : ahead ? 'It will be back by itself as soon as new pictures come in. The forecast ahead still works.' : 'It will be back by itself as soon as new pictures come in.';
   return (
-    <div className="lo" style={style} role="status">
+    <div className={`lo ${brief ? 'is-brief' : ''}`} style={style} role="status">
       {small ? (
         <button type="button" className="lo-line" onClick={press} title="What has happened?">
           <TriangleAlert aria-hidden="true" /><b>{title}</b>{part ? <span>Rain from the forecast</span> : since && <span>{`Last update: ${since}`}</span>}

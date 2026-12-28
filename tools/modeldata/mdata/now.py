@@ -1063,6 +1063,9 @@ def rain_fields(day):
         if not f.exists():
             continue
         a = np.load(f)
+        peak = d / 'work' / 'rain_rate_max.npy'
+        if name == 'precip_total' and peak.exists():        # where no radar ever saw there is no total: it read "0 mm" in Shetland
+            a = np.where(np.isfinite(np.load(peak)), a, np.nan)
         write_frame(d / f'{name}.bin', a, enc, {'product': name, 'day': day, 'valid': f'{day}T12:00:00+00:00', 'k': 0.5})
         m = np.where(mask & np.isfinite(a), a, np.nan)
         if np.isfinite(m).any():

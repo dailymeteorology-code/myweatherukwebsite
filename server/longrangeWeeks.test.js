@@ -4,7 +4,7 @@
    have been no better than expecting an average week. The maps here are made up. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NO_GAIN, readers, anyNothing, weekAt, weekWords, weekSource, weekMade, sureness, weekDates, weekLabel, colourOf, WEEK_VARS } from '../src/components/modeldata/longrange/weekly.js';
+import { NO_GAIN, readers, weekAt, weekWords, weekSource, weekMade, sureness, weekDates, weekLabel, colourOf, WEEK_VARS } from '../src/components/modeldata/longrange/weekly.js';
 import { PAL } from '../src/components/modeldata/longrange/lrCommon.js';
 
 const grid = { lon0: -10, lat0: 60, d: 1, nx: 15, ny: 12, scale: 250, none: 255 };
@@ -51,11 +51,6 @@ test('where past forecasts were no better than an average week, nothing is claim
   assert.equal(w.nothing, true);
   assert.equal(weekAt(readers(data('t', { t: 1.6 }, { gain: 0.02, hit: 64, base: 64 }), 't')[0], UK).nothing, false);
   assert.ok(NO_GAIN > 0);
-  // the key names the grey only where the map shows some
-  const box = [-8, 50, 2, 59];
-  assert.equal(anyNothing(data('t', { t: 1.6 }, { gain: 0, hit: 64, base: 64 }), 't', 0, box), true);
-  assert.equal(anyNothing(data('t', { t: 1.6 }), 't', 0, box), false);
-  assert.equal(anyNothing(data('t', { t: 1.6 }, null), 't', 0, box), false);
 });
 
 test('a number that rounds to nothing carries no sign', () => {

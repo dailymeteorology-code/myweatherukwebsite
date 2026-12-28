@@ -520,7 +520,7 @@ export default function RadarScreen() {
   const seenTo = lastSeen(frames);
   const split = seenTo >= 0 ? pct(seenTo) : 100;         // where the radar ends and the forecast begins
   const isLive = !!f && f.kind !== 'ahead', isMade = f?.kind === 'between';      // of the radar; and worked out between two of its scans
-  const health = { feed: 'radar', ...feedHealth('radar', newest, now) }, down = newest != null && health.state === 'down';     // is the Met Office's radar still coming?
+  const health = { feed: 'radar', ...feedHealth('radar', newest, feed?.readAt || now) }, down = newest != null && health.state === 'down';     // is the Met Office's radar still coming?
   const runText = f?.run ? `${fcRun?.name || 'MWUK SHORT'} ${f.run.slice(9, 11)}Z` : '';
 
   return (

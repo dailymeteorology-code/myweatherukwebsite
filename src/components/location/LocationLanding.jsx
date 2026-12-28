@@ -90,7 +90,7 @@ export default function LocationLanding({
                 <button type="button" onClick={() => onSearch({ name: r.name, region: r.region, lat: r.lat, lon: r.lon })}
                   onMouseEnter={() => prefetchLocation(r)} onFocus={() => prefetchLocation(r)} onTouchStart={() => prefetchLocation(r)}
                   style={{ background: 'none', border: 0, color: '#fff', font: 'inherit', fontWeight: 600, padding: '6px 4px 6px 12px', cursor: 'pointer' }}>
-                  {r.name}{r.at && <span style={{ fontWeight: 500, color: 'var(--ink3)', marginLeft: 6, fontSize: 11 }}>{timeAgo(r.at)}</span>}
+                  {r.name}{r.region && recent.some((o) => o !== r && o.name === r.name) && <span style={{ fontWeight: 500 }}>{`, ${r.region}`}</span>}{r.at && <span style={{ fontWeight: 500, color: 'var(--ink3)', marginLeft: 6, fontSize: 11 }}>{timeAgo(r.at)}</span>}
                 </button>
                 <button type="button" onClick={() => onForget(r)} aria-label={`Remove ${r.name}`}
                   style={{ background: 'none', border: 0, color: 'var(--ink3)', padding: '6px 10px 6px 2px', cursor: 'pointer', lineHeight: 0 }}>

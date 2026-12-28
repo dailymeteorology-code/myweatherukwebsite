@@ -63,6 +63,11 @@ test('the islands round Britain, and a place by the island it is on', () => {
   for (const q of ['oia santorini', 'oia, santorini']) assert.equal(searchWorld(q)[0].cc, 'GR', q);
 });
 
+test('a landmark by the name it goes by, unless another of its names was typed', () => {
+  assert.deepEqual(['eiffel', 'eiffelturm', 'vesuv', 'lake gard', 'gardasee'].map((q) => first(q).name), ['Eiffel Tower', 'Eiffelturm', 'Vesuvius', 'Lake Garda', 'Gardasee']);
+  assert.deepEqual(['majorca', 'mallorca'].map((q) => first(q).region), ['Majorca, Spain', 'Mallorca, Spain']);
+});
+
 test('what the site\'s Chinese readers type, in simplified characters', () => {
   for (const [q, cc] of [['东京', 'JP'], ['伦敦', 'GB'], ['巴黎', 'FR'], ['西班牙', 'ES'], ['普吉岛', 'TH'], ['马略卡岛', 'ES']]) assert.equal(searchWorld(q)[0]?.cc, cc, q);
 });
