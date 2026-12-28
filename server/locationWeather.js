@@ -662,6 +662,33 @@ function typedNear(scanMs) {
   }
   return null;
 }
+/* The chance that it is raining at a minute (28 Dec 2026): how much of the ground has 0.1 mm/h or more about where its rain comes from in
+   the scan, as far about it as the radar carried on is wrong by then: 0.25 km for every minute since the scan (a Gaussian's sd). Until
+   then it was looked at as closely as the rate, 3 km an hour on, and was far too sure. On 70 days of 2026, 14 km apart:
+                               15 min   30    45    60    75    90 after the scan
+     skill (Brier), before       .691  .556  .467  .391  .346  .297
+     now                         .738  .630  .562  .508  .473  .438
+   and an hour on, where it says 65 % it is raining 62 times in 100 (41 before), where it says 97 % 93 times (79 where it said 99). */
+const NC_SPREAD = 0.25, NC_SPREAD_MAX = 30;                                      // km a minute, km
+export function minuteChance(f, row, col, lead) {
+  const km = f.dx / 1000, sig = Math.max(1, Math.min(NC_SPREAD_MAX, NC_SPREAD * lead)) / km;
+  const by = Math.max(1, Math.floor(sig / 3)), n = Math.ceil((2.5 * sig) / by);     // a look at every third of the width is enough
+  let all = 0, wet = 0;
+  for (let i = -n; i <= n; i++) {
+    const r = Math.round(row + i * by);
+    if (r < 0 || r >= f.ny) continue;
+    for (let j = -n; j <= n; j++) {
+      const c = Math.round(col + j * by);
+      if (c < 0 || c >= f.nx) continue;
+      const v = f.lut[f.q[r * f.nx + c]];
+      if (Number.isNaN(v)) continue;
+      const w = Math.exp(-((r - row) ** 2 + (c - col) ** 2) / (2 * sig * sig));
+      all += w;
+      if (v >= 0.1) wet += w;
+    }
+  }
+  return all ? Math.round((100 * wet) / all) : null;
+}
 function nowcastAt(lat, lon) {
   const times = liveIndex('radar')?.times || [];
   const t0 = times.at(-1);
@@ -695,11 +722,11 @@ function nowcastAt(lat, lon) {
   for (let m = 0; m <= NC_MINUTES; m++) {
     const lead = (start + m * 60e3 - scan) / 60e3;
     if (lead > NC_MAX_LEAD) break;
-    /* where the rain over the place at this minute is in the scan, and how sure that is: a
+    /* where the rain over the place at this minute is in the scan, and how hard it falls: what is there, a
        Gaussian of 0.7 km at the scan, about 3 km an hour on (wider when the motion is unknown) */
     const sr = row - vr * lead, sc = col - vc * lead;
     const sig = 0.7 + (mv ? 0.035 : 0.06) * lead, reach = Math.ceil(sig * 2);
-    let sw = 0, sv = 0, swet = 0;
+    let sw = 0, sv = 0;
     for (let r = Math.floor(sr) - reach; r <= Math.ceil(sr) + reach; r++) {
       if (r < 0 || r >= f.ny) continue;
       for (let c = Math.floor(sc) - reach; c <= Math.ceil(sc) + reach; c++) {
@@ -709,11 +736,11 @@ function nowcastAt(lat, lon) {
         const d2 = (r - sr) ** 2 + (c - sc) ** 2;
         if (d2 > 4 * sig * sig) continue;
         const w = Math.exp(-d2 / (2 * sig * sig));
-        sw += w; sv += w * v; if (v >= 0.1) swet += w;
+        sw += w; sv += w * v;
       }
     }
     rate.push(sw ? r2(sv / sw) : null);
-    chance.push(sw ? Math.round((swet / sw) * 100) : null);
+    chance.push(sw ? minuteChance(f, sr, sc, lead) : null);
     kind.push(sw && sv / sw >= 0.05 ? kindAt(sr, sc) : null);
   }
   /* the motion for the page's words: speed and the compass direction it is heading */

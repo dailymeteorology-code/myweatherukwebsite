@@ -26,7 +26,7 @@ export const API = '/api/modeldata';
    models moved to the wide grid, 26 Oct 2026, so their old UK-grid frames must not come from cache) */
 const FRAME_V = 4;                                        // 4: the wide grid grew (15 Nov 2026)
 /* and per layer, when one layer's frames change: ptype v2 (12 Nov 2026) carries its kind and strength */
-const VAR_V = { ptype: 2, snow_cond: 2 };
+const VAR_V = { ptype: 2, snow_cond: 2, rain_chance: 2 };
 /* and per model, when a model's frames change: AIFS v2 (13 Nov 2026) its precipitation no longer 1000x */
 /* ICON-EU 2: its weather symbols and precipitation types remade with rounded edges (15 Nov 2026) */
 /* GDPS 3: its rain rates no longer 1000x at most steps, its own type codes read right (15 Nov 2026) */

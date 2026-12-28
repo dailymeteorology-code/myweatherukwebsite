@@ -101,7 +101,9 @@ export function dailyText(kind, fc, now = Date.now(), place = '') {
 
 /* ── rain starting and stopping: the radar nowcast ─────────────────────────── */
 const KIND_WORD = ['rain', 'sleet', 'snow', 'hail'];
-const wetMin = (nc, i) => (nc.chance?.[i] ?? 0) >= 50 && (nc.rate?.[i] ?? 0) >= 0.1;
+/* From a chance of 30 % on (28 Dec 2026, when the minutes' chance became an honest one: server/locationWeather.js minuteChance; it was 50 of the old). Half an hour
+   ahead that finds 72 of 100 wet minutes and is right 78 times in 100 (before: 74 and 75). */
+const wetMin = (nc, i) => (nc.chance?.[i] ?? 0) >= 30 && (nc.rate?.[i] ?? 0) >= 0.1;
 
 /** The wet spells in the nowcast, as [from, to) minutes from its start: short gaps (under 5 min) joined, blips
     (under 3 min) dropped. */

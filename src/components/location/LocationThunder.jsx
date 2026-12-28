@@ -48,11 +48,13 @@ export default function LocationThunder({ model }) {
   if (!hs.length) return null;
   const top = Math.max(20, ...hs.map((h) => h.p * 1.15));               // the scale, in per cent
   const step = top <= 24 ? 5 : top <= 48 ? 10 : 25, guides = [1, 2, 3, 4].map((k) => k * step).filter((v) => v < top * 0.97);
-  const byDay = model.days.filter((d) => d.thunderPeak);
+  /* each day as the list of the days has it, its night with it ("Today: low, tomorrow: marginal" stood here, today marginal and tomorrow
+     nothing there: these were counted from midnight to midnight) */
+  const byDay = (model.outlook?.days ? model.outlook.days.map((d) => ({ day: d.day, label: d.label, risk: d.thunder })) : model.days.map((d) => ({ day: d.day, label: d.label, risk: d.thunderPeak }))).filter((d) => d.risk);
   /* nothing in sight: only the sentence, as the snow card does (22 Dec 2026, the user: "have the Thunderstorm outlook
      show the same as the snow risk outlook ... if there is no risk") */
   const ahead = nova.hours.filter((h) => h.t >= start);
-  if (!ahead.some(thunderRisk) && !byDay.some((d) => thunderRisk(d.thunderPeak))) {
+  if (!ahead.some(thunderRisk) && !byDay.some((d) => thunderRisk(d.risk))) {
     const days = Math.max(1, Math.round((ahead[ahead.length - 1].t - start) / 864e5));
     return (
       <div className="lw-glass lw-card lw-thunder">
@@ -112,10 +114,10 @@ export default function LocationThunder({ model }) {
       {byDay.length > 1 && (
         <div className="lw-tdays" aria-label="The chance of lightning within 25 miles, each day">
           {byDay.map((d) => {
-            const lv = thunderRisk(d.thunderPeak);
+            const lv = thunderRisk(d.risk);
             return (
               <span key={d.day} className="lw-day-fact" style={lv ? { boxShadow: `inset 0 0 0 1.5px ${lv.colour}` } : undefined}>
-                <b>{d.label}</b>{lv ? <><i style={{ background: lv.colour }} />{lv.word} · {pct(d.thunderPeak.p)}</> : 'No risk'}
+                <b>{d.label}</b>{lv ? <><i style={{ background: lv.colour }} />{lv.word} · {pct(d.risk.p)}</> : 'No risk'}
               </span>
             );
           })}

@@ -11,8 +11,9 @@ can say it, for they do not agree:
      where a shower goes: at the place alone they tell less (Brier skill .337 against .397), and on 10 km (.369) or 160 km (.363).
   2. How often it rained when so many voted for it (HOUR): where half of the votes were for it 66 times in a hundred at T+3 and 57
      at T+48, where none was 0.2 and 0.8 times.
-  3. In the first hours the radar has its say, carried along with the rain (ahead.seen): how much of the ground within 25 km its
-     image has wet, less with every hour of the image's age (RADAR, FADE), and less near where its sight ends.
+  3. In the first hours the radar has its say: its image is carried along with the rain through the whole hour (ahead.through),
+     and it counts how much of the ground about gets 0.1 mm so (SIGHT_KM: the older the image, the wider about), less with every
+     hour of the image's age (RADAR, FADE), and less near where its sight ends.
   4. An hour that has gone by has no chance any more. It is 100 where the radar's scans say that 0.1 mm or more fell in it and 0
      where they do not. (Out of its sight nobody saw it, and the members' chance stays.)
   5. Past T+48 a step is of three or six hours, and the way is the same with numbers of its own (LATER, SIX).
@@ -34,9 +35,22 @@ found on, at those places:
     the UKV's                 .311 .277 .210 .177 .144 .162 .051 .031   .170    .145
 
 It means what it says: where it gave 10 to 20 % it rained in 14 of 100, 30 to 40 % in 35, 50 to 60 % in 54, 70 to 80 % in 76, 90 %
-and more in 94 (in winter 15, 35, 54, 74 and 93). With the radar in it, one hour and a quarter past its image it has .560 in place
-of .453 (the map with the radar in it, within 10 km: .432), two hours and a quarter past it .508 in place of .456 (.359), measured
-on 78 starts it was not found on.
+and more in 94 (in winter 15, 35, 54, 74 and 93).
+
+With the radar in it, by how old its image is when the hour ends (71 starts of 2026, and 40 for the first and the last three; on weeks
+the numbers were not found on, 80 km and more within its sight). Until 28 Dec 2026 its rain was looked at where it is when the hour
+ends: a shower that crossed a place within the hour counted next to nothing there (Glasgow that day: rain in 30 of the next 61 minutes
+by the radar, 24 and 10 % for the two hours).
+
+                              0.25 h  0.5   0.75    1   1.25  1.75  2.25  3.25  4.25  5.25
+    the members alone          .501  .469  .469  .469   .469  .469  .468  .464  .461  .448
+    where it is at the end     .670                     .562  .532  .513  .488  .482  .465
+    carried through the hour   .761  .779  .754  .705   .653  .578  .538  .491  .482  .462
+
+The next hour (1.25) was nearer on 66 of the 71 starts, and what is shown wet from 45 % on has .647 of all that was wet or shown wet in
+place of .565. It means what it says in every season: 45 % came 46, 45, 48 and 40 times in 100 from winter to autumn, 75 % 74, 72, 73 and
+71 times. Those are the radar's five scans of the hour; with its rain followed from one to the next, so that a shower which passes
+between two of them counts, 45 % came 46 to 51 times. (The numbers are midway between the two.)
 
 Past two days, at 59 starts and again on weeks the numbers were not found on (of those days only the world's models are kept, and
 sixteen of ECMWF's forecasts were read):
@@ -81,13 +95,14 @@ from . import ahead
 from .common import DATA, GRIDS, _replace, lonlat
 
 RAIN = 0.1                                 # mm/h: a member that has so much votes for rain; mm: so much in the time is rain
-ABOUT_KM, SIGHT_KM = 30.0, 12.5            # the ground about a place that votes are counted on, and what the radar has wet (a gaussian's sd)
+ABOUT_KM = 30.0                            # the ground about a place that votes are counted on (a gaussian's sd)
+SIGHT_KM = 4.0, 2.5                        # and that what the radar's rain wets is counted on: so many km, and so many more with every hour of the image's age
 LEAST = 0.0002                             # the votes are never read as fewer (a share)
 # What the logit of the chance is made of, by the share v of the votes, x = `_logit`(v):
 HOUR = 0.2713, 0.7078, 1.0278, -0.1442, -0.0827                      # of an hour: a + b ln(v + LEAST) - c ln(1.01 - v) + ln(T / 12) (d + e x)
 LATER, SIX = (0.4052, 0.3630, -1.0187, -0.2882), 0.3858              # of three hours: a + b x + ln(T / 96) (d + e x); so much more of six
 FITTED = (3, 48), (51, 336)                # the leads those were found at: past either end they stay
-RADAR, FADE = (1.0990, -0.7785, 0.9215), 0.4                         # the radar adds exp(-FADE x its image's age in hours) (a + b logit + c x), x that of the ground it has wet
+RADAR, FADE = (0.220, -1.055, 1.155), 0.5                            # the radar adds exp(-FADE x its image's age in hours) (a + b logit + c x), x that of the ground its rain wets in the hour
 # past T+48 with ECMWF's forecasts: a + b logit + c x, x that of the share of them with rain on the ground about (a gaussian's sd in km); a, b, c at T+120 and before it, and at T+240
 SHARE, SHARE_AT, OVER_KM = ((-0.448, -0.075), (0.589, 0.0), (0.505, 0.889)), (120, 240), 28.0
 # and where what the members let fall over the whole step is counted as well (`falls`): a + b logit + c x + d y, y that of the share of them that is wet by it, at the
@@ -102,7 +117,7 @@ AS_WET = {
 HOME, HOME_KM = (-10.6, 1.9, 49.9, 60.9), (100, 400)                 # where that is so: the British Isles (west, east, south, north), whole so many km about them and not at all so many off
 UPTO = 240, 264                                                      # from where to where that goes over into the members' alone, for there the forecasts end
 ENS, ENS_KEEP = DATA / 'world' / 'rain', 6                           # those shares (`keep_share`), of so many of ECMWF's runs
-MADE = 2                                   # raised when the way it is made changes (consensus.ConsensusModel.made)
+MADE = 3                                   # raised when the way it is made changes (consensus.ConsensusModel.made)
 
 
 def _logit(v, least=LEAST, top=0.01):
@@ -172,13 +187,13 @@ def _inside(ok, km, over):
 
 
 def _with_radar(m, run, h, n, km):
-    """The logit with what the radar's image says of the hour up to T+h, carried there."""
-    got = ahead.seen(run, h)
+    """The logit with what the radar's image says of the hour up to T+h, carried through it."""
+    got = ahead.through(run, h)
     if got is None:
         return m
     a, age = got
     whole = _blocks(np.isfinite(a), n)
-    x = _logit(np.clip(np.nan_to_num(_about(_blocks(a >= RAIN, n), whole, SIGHT_KM / km)), 0, 1), 0.001)
+    x = _logit(np.clip(np.nan_to_num(_about(_blocks(a >= RAIN, n), whole, (SIGHT_KM[0] + SIGHT_KM[1] * age) / km)), 0, 1), 0.003)
     w = _inside(whole >= 0.5, km, ahead.EDGE_KM[0]) * np.exp(-FADE * age)
     return m + w * (RADAR[0] + RADAR[1] * m + RADAR[2] * x)
 

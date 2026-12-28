@@ -121,6 +121,7 @@ RADAR = DATA / 'live' / 'radar'            # its images, 1 km, every quarter of 
 STAMP = DATA / 'radar_start.json'
 SAY, FADE, KM_H = 7.0, 0.7, 8.0            # its say (all the members': 1) at no age, how fast that goes (an hour), the smoothing (km an hour)
 REACH_H = 5.25                             # hours: the furthest an image is carried
+LOOKS = 6                                  # an hour: how often the rain is looked at as it is carried `through` it
 SHOWER_H = 2.0                             # the smoothing where there are showers and no band (km an hour)
 NEAR_KM = 150.0                            # how far about a place the rates are counted: twice as far every hour
 WET, ABOUT_KM, BAND = 0.1, 20.0, (0.1, 0.3)                        # a band is where, within so many km, more than so much of the ground has so many mm/h (`_band`)
@@ -375,6 +376,20 @@ def seen(run, h, of=MWUK):
     age = _hours(run + timedelta(hours=h), q)
     a = _mm(images[q])
     return carried(a, moves, age) if age else a, abs(age)
+
+
+def through(run, h, of=MWUK):
+    """(What falls in the hour up to T+h, in mm, as the image that `seen` has for T+h is carried through it, its age at the end of the
+    hour), or None. The map at the end of an hour has a shower where it is by then; here it counts wherever it has passed."""
+    q = tells(run, h, of)
+    if q is None:
+        return None
+    images, _, moves, _ = kept(run, of)
+    a, age, mm = _mm(images[q]), _hours(run + timedelta(hours=h), q), 0
+    for i in range(LOOKS + 1):
+        t = age - 1 + i / LOOKS
+        mm = mm + np.float32((0.5 if i in (0, LOOKS) else 1) / LOOKS) * (a if abs(t) < 1e-6 else carried(a, moves, t))
+    return mm, abs(age)
 
 
 def _part(run, h, of=MWUK):

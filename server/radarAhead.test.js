@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ahead-'));
 process.env.MODELDATA_DIR = tmp;
 const { pickAhead, radarAhead, madeOtherwise } = await import('./modelData.js');
-const { mountLocationWeather, radarOf, withRadar } = await import('./locationWeather.js');
+const { mountLocationWeather, radarOf, withRadar, minuteChance } = await import('./locationWeather.js');
 
 const H = 3600e3;
 const tagOf = (iso) => `${iso.replace(/[-:]/g, '').slice(0, 13)}Z`;
@@ -117,6 +117,25 @@ test('the radar list: the scans, then MWUK SHORT; frames of the old rain are pas
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('a minute\'s chance is how much of the ground about has rain, the wider about the longer after the scan', () => {
+  const nx = 200, ny = 200, lut = Float32Array.from({ length: 256 }, (_, q) => (q === 255 ? NaN : q / 10));
+  const map = (wet, seen = () => true) => ({ dx: 1000, nx, ny, lut, q: Uint8Array.from({ length: nx * ny }, (_, i) => { const r = Math.floor(i / nx), c = i % nx; return !seen(r, c) ? 255 : wet(r, c) ? 20 : 0; }) });
+  const shower = map((r, c) => Math.hypot(r - 100, c - 100) < 6);                 // 12 km across, all dry about it
+  const at = [2, 10, 20, 30, 60, 90].map((lead) => minuteChance(shower, 100, 100, lead));
+  assert.equal(at[0], 100);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] <= at[i - 1], `${at}`);
+  assert.ok(at[1] > 85 && at[3] > 20 && at[3] < 50 && at[5] < 15, `${at}`);       // sure of it for ten minutes, no longer in half an hour
+  assert.equal(minuteChance(shower, 100, 112, 2), 0);                              // and beside its way
+  assert.ok(minuteChance(shower, 100, 112, 45) > 2);
+  const band = map((r, c) => c < 100);
+  assert.deepEqual([2, 30, 90].map((lead) => minuteChance(band, 100, 20, lead)), [100, 100, 100]);
+  assert.ok(Math.abs(minuteChance(band, 100, 99.5, 60) - 50) <= 6);                // at its edge: one or the other
+  assert.equal(minuteChance(map(() => true, () => false), 100, 100, 30), null);   // out of the radar's sight
+  assert.equal(minuteChance(map(() => true, (r, c) => c > 95), 100, 96, 40), 100); // only the ground that it sees counts
+  const fine = { ...map((r, c) => Math.hypot(r - 100, c - 100) < 6), dx: 2000 };   // cells twice as wide: a shower twice as wide, for longer
+  assert.ok(minuteChance(fine, 100, 100, 30) > minuteChance(shower, 100, 100, 30) + 20);
+});
 
 test('MWUK\'s first hours at a place are the radar\'s newer ones, the rest of it stays', async () => {
   const dir = path.join(tmp, 'point2/consensus/20261223T1200Z'), man = { steps: [0, 1, 2, 3], order: ['t2', 'precip_rate', 'precip_step'] };

@@ -147,6 +147,42 @@ def test_the_radar_says_what_the_members_do_not_know(monkeypatch):
     assert np.abs(np.diff(line)).max() < 5 and line[-1] == pytest.approx(alone(4, wet=7), abs=0.1)
 
 
+def moving(monkeypatch, image, across, last=LAST):
+    """The radar's newest image, whose rain moves so many cells to the east an hour."""
+    V = np.zeros((2, 2, NY // 8 + 1, NX // 8 + 1), np.float32)
+    V[:, 1] = across
+    k = {last: np.where(SEES, np.round(100 * image), -1).astype(np.int16)}, last, (V, 8), {}
+    monkeypatch.setattr(A, 'kept', lambda *a: k)
+
+
+def test_a_shower_counts_wherever_it_passes_within_the_hour(monkeypatch):
+    # 14 km across, 48 km an hour to the east: at the image's time (T+3:45) in column 170, at T+4 in 176, at T+5 in 200
+    moving(monkeypatch, np.where(np.hypot(J - 190, I - 170) < 4, 5.0, 0.0), 24)
+    mm, age = A.through(T0, 5)
+    assert age == pytest.approx(1.25) and (mm[190, 174:203] >= 0.1).all()          # wet all along its way
+    assert (mm[190, 90:172] == 0).all() and (mm[190, 205:300] == 0).all() and (mm[182:185, 188] == 0).all() and np.isnan(mm[0, 0])
+    assert mm[190, 180:196].mean() == pytest.approx(5 * 7 / 24, rel=0.02)            # 5 mm/h for as long as its seven columns take to pass
+    p = X.field(T0, 5, 1, 'uk', ballots(2))
+    along, beside, gone = p[190, 188], p[150, 188], p[190, 150]
+    assert along > alone(5, wet=2) + 15 and along > beside + 25 and along > gone + 25
+    assert along > p[190, 222]                                          # more likely in the middle of its way than ahead of where it is at the end
+
+
+def test_the_hour_under_way_has_what_the_image_saw_of_it(monkeypatch):
+    # the image is a quarter to the hour: three quarters of it have gone by, the rain was there and has moved on
+    moving(monkeypatch, np.where(np.hypot(J - 190, I - 190) < 8, 2.0, 0.0), 30)
+    mm, age = A.through(T0, 4)
+    assert age == pytest.approx(0.25) and (mm[190, 170:195] >= 0.1).all() and mm[190, 215] == 0
+    p = X.field(T0, 4, 1, 'uk', ballots(2))
+    assert p[190, 178] > 60 and p[190, 240] < 15
+
+
+def test_the_further_on_the_wider_it_looks(monkeypatch):
+    radar(monkeypatch, np.where(np.abs(I - 210) < 6, 3.0, 0.0))          # a line of rain that stands still
+    near, far = (X.field(T0, h, 1, 'uk', ballots(4)) for h in (4, 7))
+    assert near[190, 210] > far[190, 210] and near[190, 228] < far[190, 228] < far[190, 210]
+
+
 def test_without_an_image_it_is_the_members_alone():
     for h in (0, 1, 5, 9):
         assert np.allclose(X.field(T0, h, 1, 'uk', ballots(3)), alone(h, wet=3), atol=0.1)
