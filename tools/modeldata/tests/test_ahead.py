@@ -606,15 +606,17 @@ def test_a_run_goes_on_from_a_newer_image(site):
         lay(m)
     A.keep(T0, NOW)
     A.tell(T0, LAST)
-    lay(15)
+    lay(15)                                                              # every image counts for the newest run (28 Dec 2026; until then one of half an hour)
     done, failed = A.again(NOW + timedelta(minutes=15))
-    assert not failed and not site and 'has that of 12:45' in done[0]    # a quarter of an hour: not worth it
+    assert not failed and len(done) == 1 and 'the radar of 13:00 for that of 12:45' in done[0] and [a[0::2][:2] for a, _ in site] == [('consensus', list(range(4, 10))), ('consensus_eu', list(range(4, 10)))]
+    site.clear()
+    assert 'has that of 13:00' in A.again(NOW + timedelta(minutes=20))[0][0] and not site
     lay(30)
     lay(60)
     done, failed = A.again(NOW + timedelta(minutes=60))
-    assert not failed and len(done) == 1 and '12:45' in done[0] and '13:45' in done[0]
-    at, hours, steps = (LAST + timedelta(hours=1)).isoformat(), list(range(4, 11)), list(range(0, 49)) + [51]
-    assert site == [(('consensus', T0.isoformat(), hours, steps), LAST.isoformat()), (('consensus_eu', T0.isoformat(), hours, steps, [1, 9]), LAST.isoformat())]
+    assert not failed and len(done) == 1 and '13:00' in done[0] and '13:45' in done[0]
+    at, was, hours, steps = (LAST + timedelta(hours=1)).isoformat(), (LAST + timedelta(minutes=15)).isoformat(), list(range(5, 11)), list(range(0, 49)) + [51]
+    assert site == [(('consensus', T0.isoformat(), hours, steps), was), (('consensus_eu', T0.isoformat(), hours, steps, [1, 9]), was)]
     layers = ['precip_rate', 'rain_chance', 'ptype', 'ice_risk', 'precip_total', 'precip_3h', 'precip_6h', 'precip_12h', 'precip_24h', 'precip_48h', 'precip_72h']
     assert json.loads((A.KEPT.parent / 'radar_start.json').read_text()) == {m: {'20261226T0900Z': {'at': at, 'to': 10, 'vars': layers}} for m in A.OF}   # told of last
     site.clear()                                                         # listed while no image came in: from the first there is
@@ -856,14 +858,14 @@ def test_the_runs_that_people_look_at(monkeypatch):
                       {'id': 'consensus', 'runs': [{'run': at(k).isoformat(), 'steps': steps(120)} for k in (0, -3)]}, {'id': 'gfs', 'runs': []}]}
     see = lambda: [(of.uk, round(A._hours(run, T0)), wide, newer == A.SOON) for of, run, _, wide, newer in A._shown(cat)]          # noqa: E731
     monkeypatch.setattr(A, '_whole', lambda *a: True)
-    assert see() == [('mix', 2, False, True), ('consensus', 0, True, False), ('mix', 0, True, False)]
+    assert see() == [('mix', 2, False, True), ('consensus', 0, True, True), ('mix', 0, True, False)]        # (the last: does every image count for it?)
     monkeypatch.setattr(A, '_whole', lambda run, maps, layers: run != at(2))                               # the newest is still being made: the one before is on show
-    assert see() == [('mix', 2, False, True), ('mix', 1, False, True), ('consensus', 0, True, False), ('mix', 0, True, False)]
+    assert see() == [('mix', 2, False, True), ('mix', 1, False, True), ('consensus', 0, True, True), ('mix', 0, True, False)]
     monkeypatch.setattr(A, '_whole', lambda *a: False)
     assert [x[:2] for x in see()] == [('mix', 2), ('mix', 1), ('consensus', 0), ('consensus', -3), ('mix', 0), ('mix', -3)]
     cat['models'][0]['runs'] = cat['models'][0]['runs'][2:]
     monkeypatch.setattr(A, '_whole', lambda *a: True)
-    assert see() == [('mix', 0, True, True), ('consensus', 0, True, False)]                                # the newest is both
+    assert see() == [('mix', 0, True, True), ('consensus', 0, True, True)]                                 # the newest is both
     assert A._shown({'models': []}) == []
 
 
@@ -879,9 +881,10 @@ def test_mwuk_shorts_runs_go_on_from_a_newer_image(site, monkeypatch):
         A.keep(r, NOW, A.SHORT)
         A.tell(r, LAST, A.SHORT)
     asked = lambda: [(a[0], a[1][11:13]) for a, _ in site]                # noqa: E731
-    lay(15)                                                              # every image counts for the run that the Radar page goes on with
+    lay(15)                                                              # every image counts for the newest run of each: the Radar page and the places' go on with them
     done, failed = A.again(NOW + timedelta(minutes=15))
-    assert not failed and 'the radar of 13:00 for that of 12:45' in done[0] and all('has that of 12:45' in d for d in done[1:]) and asked() == [('mix', '10')]
+    assert not failed and all('the radar of 13:00 for that of 12:45' in d for d in done[:2]) and 'has that of 12:45' in done[2]
+    assert asked() == [('mix', '10'), ('consensus', '09'), ('consensus_eu', '09')]
     site.clear()
     lay(30)
     done, failed = A.again(NOW + timedelta(minutes=30))

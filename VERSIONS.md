@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.46.002 | 2026-12-28 | Patch | — | MWUK's first hours follow every radar picture | The Christmas list (Dec) |
 | 1.46.001 | 2026-12-28 | Patch | — | The hour you are in has the chance of what is left of it | The Christmas list (Dec) |
 | 1.46.000 | 2026-12-28 | Update | 402941e | The chance of rain in the next hours follows the showers through the hour | The Christmas list (Dec) |
 | 1.45.000 | 2026-12-28 | Update | 63f5b45 | Places in Europe have their forecast from MWUK, and an hour as likely wet as dry is shown wet | The Christmas list (Dec) |

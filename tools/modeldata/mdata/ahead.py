@@ -84,8 +84,10 @@ An image goes a long way for an hour or two and hardly further. So the hours abo
     python -m mdata.ahead
 
 looks at the newest run of MWUK, at the newest of MWUK SHORT's and the newest of those that go further than half a day (`_shown`), and
-at the one before each until that is on show, and does nothing (a second or two) unless the radar has an image NEWER hours newer than
-the one their frames have, or any newer one for MWUK SHORT's newest, which the Radar page goes on with. Once it has been at work for
+at the one before each until that is on show, and does nothing (a second or two) unless the radar has a newer image than the one their
+frames have: any newer one for the newest of each, which the places' pages and the Radar page go on with (since 28 Dec 2026 for MWUK as
+well: it takes 47 s, and the chance of rain an hour and a quarter past an image has .653, an hour past it .705), one NEWER hours
+newer for MWUK SHORT's that goes further. Once it has been at work for
 TURN_S it leaves the runs after that to the next time, ten minutes later (the catalogue waits for it). The frames are replaced whole, one at a time;
 the last thing written is DATA/radar_start.json (STAMP), which says what every run's frames were made with: {model: {run's
 folder: {'at': the image's time, 'to': the last hour made with it, 'vars': the layers that have it in them}}}. The totals change
@@ -129,7 +131,7 @@ EDGE_KM = 120.0, 80.0
 LATE_H = 3                                 # an image older than this is not looked for
 QUARTERS = 6                               # the images its motion is found from
 ALONE = 5.0, 2.0                           # mm/h, times: no cell has more than so much and so many times what the third greatest of it and its eight neighbours has
-NEWER, SOON = 0.45, 0.2                    # hours: by how much an image must be newer for the hours about now to be made again; for the run that the Radar page goes on with (every image)
+NEWER, SOON = 0.45, 0.2                    # hours: by how much an image must be newer for the hours about now to be made again; for the newest runs of MWUK and MWUK SHORT (every image)
 TURN_S = 60.0                              # seconds by the clock that a call of `again` begins another run within
 LEAVE = 0.5, 0.005                         # the totals stay when it would change them by so many mm on less than this part of the ground it sees
 RATE = 'precip_rate', 'rain_chance', 'ptype', 'ice_risk'           # the layers made from the rate, each after those it is made from,
@@ -663,7 +665,7 @@ def _shown(cat):
     further than half a day; and beside each the one before it until the newest is on show."""
     of_ = {m['id']: [(datetime.fromisoformat(r['run']), r['steps']) for r in m['runs'][:9] if 'steps' in r] for m in cat['models'] if m['id'] in (MWUK.uk, SHORT.uk)}
     short, out = of_.get(SHORT.uk, []), []
-    for of, runs, maps, layers, newer in ((SHORT, short, (SHORT.uk,), ('precip_rate', 'ptype'), SOON), (MWUK, of_.get(MWUK.uk, []), OF, SHOWN, NEWER),
+    for of, runs, maps, layers, newer in ((SHORT, short, (SHORT.uk,), ('precip_rate', 'ptype'), SOON), (MWUK, of_.get(MWUK.uk, []), OF, SHOWN, SOON),
                                           (SHORT, [r for r in short if max(r[1]) > 12], (SHORT.uk, SHORT.eu), SHOWN, NEWER)):
         for run, steps in runs[:1] if runs and _whole(runs[0][0], maps, layers) else runs[:2]:
             if (of, run) not in [x[:2] for x in out]:
