@@ -121,26 +121,46 @@ def field(moves, shape, hours=1.0):
     return np.stack(_at(moves, *np.meshgrid(np.arange(shape[0]), np.arange(shape[1]), indexing='ij'), hours))
 
 
-def carried(r, moves, hours):
-    """A map of rain moved on by so many hours (back: less than none): each cell has the rate of the one whose rain the motion
-    brings there (none is watered down), NaN where that comes from where the map does not see."""
-    from scipy import ndimage
+def _between(n, m, every):
+    """(n, m): each of n cells as a mix of the two of m places, `every` cells apart, that it lies between (beyond the last: the last)."""
+    p = np.minimum(np.arange(n, dtype=np.float32) / every, m - 1)
+    k = np.minimum(p.astype(np.int32), max(m - 2, 0))
+    W = np.zeros((n, m), np.float32)
+    W[np.arange(n), k] = 1 - (p - k)
+    W[np.arange(n), np.minimum(k + 1, m - 1)] += p - k
+    return W
+
+
+def whence(shape, moves, hours):
+    """(rows, columns): the cell of a map of this shape whose rain the motion has brought to each cell after so many hours (back:
+    less than none). It may lie beyond the map's edges."""
     V, every = moves
-    ny, nx = r.shape
+    ny, nx = shape
     n = max(int(np.ceil(abs(hours))), 1)
     J, I = np.meshgrid(np.arange(V.shape[2], dtype=np.float32) * every, np.arange(V.shape[3], dtype=np.float32) * every, indexing='ij')
     y, x = J, I                                                        # back along the motion, an hour at a time, from every so many cells
     for _ in range(n):
         v = _at(moves, y, x, hours)
         y, x = y - v[0] * hours / n, x - v[1] * hours / n
-    jj, ii = np.arange(ny, dtype=np.float32), np.arange(nx, dtype=np.float32)
-    at = np.meshgrid(np.minimum(jj / every, V.shape[2] - 1), np.minimum(ii / every, V.shape[3] - 1), indexing='ij')
-    over = np.meshgrid(jj, ii, indexing='ij')
-    j, i = (np.rint(o + ndimage.map_coordinates(m - c, at, order=1, mode='nearest')).astype(np.int32) for o, m, c in zip(over, (y, x), (J, I)))
-    out = np.full(r.shape, np.nan, np.float32)
+    down, along = _between(ny, V.shape[2], every), _between(nx, V.shape[3], every).T
+    over = np.arange(ny, dtype=np.float32)[:, None], np.arange(nx, dtype=np.float32)[None]
+    return tuple(np.rint(o + down @ (m - c).astype(np.float32) @ along).astype(np.int32) for o, m, c in zip(over, (y, x), (J, I)))
+
+
+def taken(r, way):
+    """A map's rain from those cells (`whence`): NaN where they are not on it."""
+    j, i = way
+    ny, nx = r.shape
+    out = np.full(j.shape, np.nan, np.float32)
     ok = (j >= 0) & (j < ny) & (i >= 0) & (i < nx)
     out[ok] = r[j[ok], i[ok]]
     return out
+
+
+def carried(r, moves, hours):
+    """A map of rain moved on by so many hours (back: less than none): each cell has the rate of the one whose rain the motion
+    brings there (none is watered down), NaN where that comes from where the map does not see."""
+    return taken(r, whence(r.shape, moves, hours))
 
 
 def midway(a, b, f, hours, moves):

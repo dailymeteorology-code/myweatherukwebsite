@@ -11,8 +11,13 @@
    The data are the Location page's radar (server/locationWeather.js /api/location/radar and its frames). The
    same list names the forecast's run and hours: MWUK SHORT's since 23 Dec 2026 (the user: "make it so the MWUK
    SHORT model replaces the UKV model for the radar forecast"), which the server keeps made for each hour's run.
+
+   Last of all come the pictures worked out for the five minutes between the scans (28 Dec 2026, the user: "also auto generate frames
+   for missing 5 min frames between the 15 min uploads"; lib/radarTimeline). Each is on the timeline once it is in, and none are fetched
+   for a browser that asks to save data.
    ════════════════════════════════════════════════════════════════════════════ */
-import { parseRadarCrop, radarStamp } from '@/lib/ukRadar';
+import { parseRadarCrop } from '@/lib/ukRadar';
+import { radarFrames, wantsBetween } from '@/lib/radarTimeline';
 
 const INDEX_FRESH = 60e3;             // a list of scans younger than this is used as it is
 const PARALLEL = 6;
@@ -26,25 +31,14 @@ const subs = new Set();
 let snap = { frames: [], run: null, state: 'loading', newest: null };
 let emitPending = false;
 
-/* every frame the timeline has: the radar's scans, then the forecast's hours (kind 'ahead'). The first of those have the radar in them and
-   are made again as newer images come in: `r`, the image's time, gives them another address then */
-function listFrames() {
-  const at = 'scope=uk';
-  const typed = new Set(index?.pastTyped || []);
-  const past = (index?.past || []).map((t) => ({
-    kind: 'radar', valid: Date.parse(t), url: `/api/location/radar/frame?src=radar&t=${radarStamp(t)}&${at}&km=1`,
-    typeUrl: typed.has(t) ? `/api/location/radar/frame?src=radar&t=${radarStamp(t)}&kind=type&${at}` : null,
-  }));
-  const future = (index?.future || []).map((f) => ({
-    kind: 'ahead', valid: Date.parse(f.valid), run: f.run, url: `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&${at}${f.r ? `&r=${f.r}` : ''}`,
-    typeUrl: f.typed ? `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&kind=type&${at}${f.r ? `&r=${f.r}` : ''}` : null,
-  }));
-  return [...past, ...future];
-}
+/* every frame the timeline has (lib/radarTimeline): the radar's scans ('radar'), what is worked out between them ('between'), then the
+   forecast's hours ('ahead') */
+const listFrames = () => radarFrames(index, 'scope=uk', '&km=1').filter((f) => f.kind !== 'between' || wantsBetween());
 
 /* A frame is ready when its rain is in and its type is not still on its way (a type that failed, or that comes
    later, leaves the rain in the radar's own colours until it is in). One whose rain failed is left out; an hour ahead
-   whose newer picture has not come, or failed, keeps the one it had. */
+   whose newer picture has not come, or failed, keeps the one it had; one worked out between two scans is there once both its
+   rain and its type are in, so that playing never waits for it. */
 const isIn = (v) => v != null && !(v instanceof Promise);
 function build() {
   const frames = [];
@@ -52,6 +46,7 @@ function build() {
     const crop = bytes.get(f.url), was = f.kind === 'ahead' ? standIn.get(f.valid) : null;
     if (crop === null) { if (was) frames.push(was); continue; }
     const t = f.typeUrl ? bytes.get(f.typeUrl) : undefined;
+    if (f.kind === 'between' && !(isIn(crop) && isIn(t))) continue;
     const ready = isIn(crop) && (readyOnce.has(f.url) || !(t instanceof Promise));
     if (ready) readyOnce.add(f.url);
     const one = { ...f, crop: isIn(crop) ? crop : null, tcrop: isIn(t) ? t : null, ready };
@@ -138,13 +133,14 @@ export function prefetchRadar() {
 }
 
 /** Everything the timeline needs: the newest scan first, then the older ones newest first, then the forecast's
-    hours. `force` reads the list again however young it is. */
+    hours, then what is worked out between the scans. `force` reads the list again however young it is. */
 export function loadRadar(force = false) {
   readIndex(force).then(() => {
     tidy();
     const past = listFrames().filter((f) => f.kind === 'radar').reverse();
     want(past.flatMap((f) => [f.url, f.typeUrl]), true);
     want(listFrames().filter((f) => f.kind === 'ahead').flatMap((f) => [f.url, f.typeUrl]));
+    want(listFrames().filter((f) => f.kind === 'between').reverse().flatMap((f) => [f.url, f.typeUrl]));
     changed();
   });
 }

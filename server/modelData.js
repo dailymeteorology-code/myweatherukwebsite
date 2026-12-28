@@ -205,6 +205,9 @@ const framesRoot = (model) => path.join(DATA, gridOf(model) === 'uk' ? 'frames' 
 const frameDir = (model, run, v) => (model === 'frost' ? path.join(FROST_RUNS, run, v)
   : ENS_MODELS.has(model) ? path.join(framesRoot(model), 'ens', model, run, v) : path.join(framesRoot(model), model, run, v));
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+/* A picture worked out between the radar's images (tools/modeldata/mdata/between.py, 28 Dec 2026): its time, the minutes since the image
+   before it and, unless it is that one carried on alone, the minutes to the one after. The same picture always has the same name. */
+export const BETWEEN_RE = /^(\d{8}T\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/;
 /* The maps of now that were made without the radar's image are made again when it comes in after all (mdata/now.py), so a browser
    does not keep those (28 Dec 2026). */
 let bare = { at: null, of: new Set() };
@@ -1224,6 +1227,7 @@ export function mountModelData(app) {
   });
 
   /* live layers: satellite images, radar frames, lightning */
+  const BETWEEN = new Set(['radar_mid', 'radar_type_mid', 'now_ptype_mid']);     // the radar's pictures between its images (mdata/between.py)
   const LIVE_PRODUCTS = new Set(['sat_ir', 'sat_vis', 'sat_geo', 'sat_true', 'sat_fog', 'sat_wv', 'sat_airmass', 'sat_conv', 'sat_cth', 'radar',
     'now_t2', 'now_td2', 'now_rh2', 'now_wind10', 'now_wdir10', 'now_gust10', 'now_mslp', 'now_windchill', 'now_feels', 'now_tcc', 'now_wx',
     'now_ptype', 'radar_type']);
@@ -1277,9 +1281,10 @@ export function mountModelData(app) {
   };
   app.get('/api/modeldata/live/:product/:time', (req, res) => {
     const { product, time } = req.params;
+    const f = path.join(DATA, 'live', product, time);
+    if (BETWEEN.has(product) && /\.bin$/.test(time) && BETWEEN_RE.test(time.slice(0, -4))) return sendGz(res, f);
     const m = /^(\d{8}T\d{4})\.(jpg|png|bin)$/.exec(time);
     if (!LIVE_PRODUCTS.has(product) || !m) return res.status(400).end();
-    const f = path.join(DATA, 'live', product, time);
     if (m[2] === 'bin') return sendGz(res, f, product.startsWith('now_') && madeAgain(m[1]) ? 'no-cache' : IMMUTABLE);
     res.sendFile(f, { headers: { 'Cache-Control': IMMUTABLE } }, (e) => { if (e && !res.headersSent) res.status(404).end(); });
   });

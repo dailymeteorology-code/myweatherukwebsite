@@ -5,7 +5,8 @@
 
    The map fills the screen. "Radar" is written on it, and beside it a Layers button of Liquid Glass turns on the
    rain radar, lightning, pressure lines and satellite. The Met Office's 1 km rain radar for the last three hours
-   (every 15 minutes) and then the forecast's rain for up to nine hours ahead (every hour) are one timeline
+   (every 15 minutes, and since 28 Dec 2026 a picture worked out for every five minutes between: lib/radarTimeline)
+   and then the forecast's rain for up to nine hours ahead (every hour) are one timeline
    in a small glass dock above the tab bar: play, the time and which it is, and a thin slider you can grab anywhere,
    green for the radar and blue for the forecast with Now between them. The key sits small in the top right.
 
@@ -54,6 +55,8 @@ import { projection } from '@/lib/modelGrids';
 import { localPlaces } from '@/lib/location/places';
 import LiveOutage from '@/components/LiveOutage';
 import { feedHealth } from '@/lib/liveHealth';
+import { CanvasOverlay } from '@/lib/canvasOverlay';
+import { frameNear, holdOf, lastSeen, radarPlaces } from '@/lib/radarTimeline';
 import { loadRadar, subscribeRadar } from './radarFeed';
 import './radar-screen.css';
 import '@/components/app/liquid-glass.css';
@@ -117,27 +120,14 @@ const readLayers = () => {
   return out;
 };
 
-/* "now", "45 min ago", "in 2 h" */
+/* "now", "45 min ago", "in 2 h"; from an hour on to the nearest five minutes */
 function relative(ms, now) {
   const min = Math.round((ms - now) / 6e4);
   if (Math.abs(min) < 8) return 'now';
-  const a = Math.abs(min);
-  const txt = a < 60 ? `${a} min` : `${Math.floor(a / 60)} h${a % 60 >= 8 ? ` ${Math.round((a % 60) / 15) * 15} min` : ''}`;
+  const a = Math.abs(min), r = Math.round(a / 5) * 5;
+  const txt = r < 60 ? `${a} min` : `${Math.floor(r / 60)} h${r % 60 ? ` ${r % 60} min` : ''}`;
   return min < 0 ? `${txt} ago` : `in ${txt}`;
 }
-
-/* Leaflet's picture layer with a canvas in place of an <img> (as its own L.SVGOverlay takes an element): each frame
-   is drawn into it straight from its bytes, with no picture file made and read back */
-const CanvasOverlay = L.ImageOverlay.extend({
-  _initImage() {
-    const el = (this._image = this._url);
-    L.DomUtil.addClass(el, 'leaflet-image-layer');
-    if (this._zoomAnimated) L.DomUtil.addClass(el, 'leaflet-zoom-animated');
-    if (this.options.className) L.DomUtil.addClass(el, this.options.className);
-    el.onselectstart = L.Util.falseFn;
-    el.onmousemove = L.Util.falseFn;
-  },
-});
 
 /* the newest radar scan that is ready to show (else the newest scan) */
 function newestScan(frames) {
@@ -347,15 +337,15 @@ export default function RadarScreen() {
     fade(OPACITY);
   }, [f, layers.radar, box, rateOnly, chase]);
 
-  /* playing (only when asked): a beat a frame, a longer pause on Now and at the end, each frame waited for if it is
-     not in yet; it rests while another tab shows */
+  /* playing (only when asked): a beat for a quarter of an hour of the radar (what is worked out between two scans shares it) or an
+     hour of the forecast, a longer pause where the radar ends and at the end, each frame waited for if it is not in yet; it rests
+     while another tab shows */
   const nextReady = frames.length > 1 && !!frames[(idx + 1) % frames.length]?.ready;
   useEffect(() => {
     if (!playing || !active || !nextReady) return undefined;   // a frame not in yet: comes round again when it is
-    const hold = idx === lastPast || idx === frames.length - 1 ? 1400 : 520;
-    const t = setTimeout(() => setIdx((idx + 1) % frames.length), hold);
+    const t = setTimeout(() => setIdx((idx + 1) % frames.length), holdOf(frames, idx, 520, 1400));
     return () => clearTimeout(t);
-  }, [playing, active, idx, frames.length, lastPast, nextReady]);
+  }, [playing, active, idx, frames, nextReady]);
   const togglePlay = () => {
     if (playing) { setPlaying(false); follow.current = idx === lastPast; return; }
     follow.current = false;
@@ -431,7 +421,7 @@ export default function RadarScreen() {
   /* a frame's pressure: its key, and how to fetch it */
   const isoFor = (fr) => {
     if (!fr) return null;
-    if (fr.kind === 'radar') {
+    if (fr.kind !== 'ahead') {
       /* the analysis at that time, else the nearest within 45 minutes (the newest scan is in before its analysis) */
       let at = mslNow?.get(fr.valid);
       if (!at && mslNow) { let best = 45 * 6e4 + 1; for (const [ms, iso] of mslNow) { const d = Math.abs(ms - fr.valid); if (d < best) { best = d; at = iso; } } }
@@ -499,14 +489,14 @@ export default function RadarScreen() {
     isoLayer.current = g;
   }, [isoKey, isoTick, layers.pressure, isDark]);
 
-  /* ── the slider: grab it anywhere and drag; each step is an equal share of it ── */
+  /* ── the slider: grab it anywhere and drag; a quarter of an hour of the radar and an hour of the forecast are equal shares of it ── */
   const track = useRef(null);
   const scrub = useRef(null);
   const n = frames.length;
+  const places = useMemo(() => radarPlaces(frames), [frames]);
   const stepAt = (x) => {
     const r = track.current.getBoundingClientRect();
-    if (n < 2) return 0;
-    return Math.max(0, Math.min(n - 1, Math.round(((x - r.left) / r.width) * (n - 1))));
+    return frameNear(places, (x - r.left) / r.width);
   };
   const onDown = (e) => {
     if (!n || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -526,9 +516,10 @@ export default function RadarScreen() {
   };
 
   const now = Date.now();
-  const pct = (i) => (n < 2 ? 0 : (i / (n - 1)) * 100);
-  const split = lastPast >= 0 ? pct(lastPast) : 100;     // where the radar ends and the forecast begins
-  const isLive = f?.kind === 'radar';
+  const pct = (i) => (places[i] || 0) * 100;
+  const seenTo = lastSeen(frames);
+  const split = seenTo >= 0 ? pct(seenTo) : 100;         // where the radar ends and the forecast begins
+  const isLive = !!f && f.kind !== 'ahead', isMade = f?.kind === 'between';      // of the radar; and worked out between two of its scans
   const health = { feed: 'radar', ...feedHealth('radar', newest, now) }, down = newest != null && health.state === 'down';     // is the Met Office's radar still coming?
   const runText = f?.run ? `${fcRun?.name || 'MWUK SHORT'} ${f.run.slice(9, 11)}Z` : '';
 
@@ -573,6 +564,7 @@ export default function RadarScreen() {
             <button type="button" aria-pressed={!rateOnly} onClick={() => setPref('radar', 'type')}>Rain, sleet &amp; snow</button>
             <button type="button" aria-pressed={rateOnly} onClick={() => setPref('radar', 'rate')}>Rain rate</button>
           </div>
+          <p className="rs-every">The radar sends an image every 15 minutes. The ones marked “Estimated” are worked out between them, from the way the rain is moving.</p>
         </div>
       )}
 
@@ -604,7 +596,7 @@ export default function RadarScreen() {
             <>
               <b className={`rs-time ${isLive ? 'is-live' : 'is-fc'}`}>{hhmm(f.valid)}</b>
               <small className="rs-rel">
-                {f.ready ? <>{relative(f.valid, now)}{!isLive && runText ? ` · ${runText}` : ''}</> : <><Loader2 className="animate-spin" />Loading</>}
+                {f.ready ? <>{relative(f.valid, now)}{!isLive && runText ? ` · ${runText}` : ''}{isMade && !playing && <span className="rs-made">Estimated</span>}</> : <><Loader2 className="animate-spin" />Loading</>}
               </small>
             </>
           ) : (
@@ -613,14 +605,14 @@ export default function RadarScreen() {
         </div>
         <div ref={track} className="rs-track" role="slider" tabIndex={0} aria-label="Time"
           aria-valuemin={0} aria-valuemax={Math.max(0, n - 1)} aria-valuenow={idx}
-          aria-valuetext={f ? `${isLive ? 'Live radar' : 'Forecast'} ${hhmm(f.valid)}` : 'Loading'}
+          aria-valuetext={f ? `${isMade ? 'Estimated radar' : isLive ? 'Live radar' : 'Forecast'} ${hhmm(f.valid)}` : 'Loading'}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onKeyDown={onKey}
           style={{ '--rs-split': `${split}%`, '--rs-at': `${pct(idx)}%` }}>
           <div className="rs-rail">
             <span className="rs-rail-past" />
             <span className="rs-rail-fc" />
-            {lastPast >= 0 && <i className="rs-tick is-now" style={{ left: `${pct(lastPast)}%` }} />}
-            {n > 0 && <span className={`rs-thumb ${isLive ? 'is-live' : 'is-fc'}`} />}
+            {seenTo >= 0 && <i className="rs-tick is-now" style={{ left: `${split}%` }} />}
+            {n > 0 && <span className={`rs-thumb ${isLive ? 'is-live' : 'is-fc'}${isMade ? ' is-made' : ''}`} />}
           </div>
         </div>
       </div>

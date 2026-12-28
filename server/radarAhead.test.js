@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ahead-'));
 process.env.MODELDATA_DIR = tmp;
 const { pickAhead, radarAhead, madeOtherwise } = await import('./modelData.js');
-const { mountLocationWeather, radarOf, withRadar, minuteChance } = await import('./locationWeather.js');
+const { betweenImages, mountLocationWeather, radarOf, withRadar, minuteChance } = await import('./locationWeather.js');
 
 const H = 3600e3;
 const tagOf = (iso) => `${iso.replace(/[-:]/g, '').slice(0, 13)}Z`;
@@ -67,6 +67,7 @@ test('the radar list: the scans, then MWUK SHORT; frames of the old rain are pas
   const times = Array.from({ length: 20 }, (_, i) => new Date(scan - (19 - i) * 15 * 60e3).toISOString().replace('.000Z', '+00:00'));
   put('live/radar/index.json', { times });
   put('live/now_ptype/index.json', { times: times.slice(-3) });
+  put('live/radar_mid/index.json', { names: ['20261223T1105-5-10', '20261223T1620-5-10', '20261223T1635-5'] });
   put('catalog.json', { models: [
     { id: 'ukv', runs: [{ run: runAt(0), steps: span(54) }] },
     { id: 'mix', label: 'MWUK SHORT', made: { precip_rate: 2, ptype: 2 }, runs: [{ run: runAt(1), steps: span(12) }, { run: runAt(0), steps: span(54) }] },
@@ -97,6 +98,7 @@ test('the radar list: the scans, then MWUK SHORT; frames of the old rain are pas
   assert.equal(body.past.length, 12);
   assert.equal(body.past.at(-1), times.at(-1));
   assert.equal(body.pastTyped.length, 3);
+  assert.deepEqual(body.between.map((b) => b.t), ['20261223T1620-5-10', '20261223T1635-5']);      // (the first is before these images)
   assert.deepEqual(body.forecast, { model: 'mix', name: 'MWUK SHORT', run: tagOf(runAt(0)), init: '2026-12-23T12:00:00.000Z' });
   assert.deepEqual(body.future.map((f) => f.valid.slice(11, 16)), ['17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00', '00:00', '01:00']);
   assert.ok(body.future.every((f) => f.src === 'mix' && f.run === tagOf(runAt(0))));
@@ -114,6 +116,35 @@ test('the radar list: the scans, then MWUK SHORT; frames of the old rain are pas
   const kept = async (q) => (await ask('/api/location/radar/frame', { src: 'mix', run: tagOf(runAt(0)), h: '6', scope: 'uk', ...q })).head['Cache-Control'];
   assert.equal(await kept({ r: '2612231615' }), 'public, max-age=86400, immutable');
   assert.equal(await kept({}), 'public, max-age=600');
+
+  /* a picture worked out between two images: at its own address, its rain and its kind, kept for a day */
+  const frame = (nx, ny, k, fill) => { const h = Buffer.from(JSON.stringify({ valid: 'x', nx, ny, k, lo: 0, hi: 128, scale: 'sqrt' })), n = Buffer.alloc(4); n.writeUInt32LE(h.length); return zlib.gzipSync(Buffer.concat([n, h, Buffer.alloc(nx * ny, fill)])); };
+  const lay = (p, b) => { const f = path.join(tmp, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); };
+  lay('live/radar_mid/20261223T1620-5-10.bin', frame(2084, 1940, 0.5, 9));
+  lay('live/now_ptype_mid/20261223T1620-5-10.bin', frame(1042, 970, 1, 5));
+  const cut = async (q) => {
+    const a = await ask('/api/location/radar/frame', { src: 'radar', t: '20261223T1620-5-10', scope: 'uk', ...q });
+    const raw = a.body && zlib.gunzipSync(a.body), n = raw?.readUInt32LE(0);
+    return { ...a, head: a.head, at: raw && JSON.parse(raw.subarray(4, 4 + n)), first: raw?.[4 + n + 5000] };
+  };
+  const rain = await cut({ km: '1' });
+  assert.deepEqual([rain.at.dx, rain.first, rain.head['Cache-Control']], [1000, 9, 'public, max-age=86400, immutable']);
+  assert.deepEqual([(await cut({})).at.dx, (await cut({ kind: 'type' })).first], [2000, 5]);
+  assert.equal((await cut({ km: '1' })).body, rain.body);                         // cut once, for everyone
+  assert.equal((await cut({ scope: '', lat: '51.5', lon: '-0.1' })).at.dx, 1000);
+  assert.equal((await cut({ t: '20261223T1625-10-5' })).status, 404);
+  assert.equal((await cut({ t: '20261223T1625-10-5-5' })).status, 400);
+  assert.equal((await cut({ t: '../radar/20261223T1625' })).status, 400);
+});
+
+test('a picture between two images says which, and never stands where there is an image', () => {
+  const images = ['2026-12-28T16:00:00+00:00', '2026-12-28T16:15:00+00:00'];
+  assert.deepEqual(betweenImages(['20261228T1620-5', '20261228T1605-5-10', '20261228T1550-5-10', '20261228T1615-15', 'index'], images), [
+    { t: '20261228T1605-5-10', valid: '2026-12-28T16:05:00+00:00', from: images[0], to: images[1] },
+    { t: '20261228T1620-5', valid: '2026-12-28T16:20:00+00:00', from: images[1], to: null },
+  ]);
+  assert.deepEqual(betweenImages(undefined, images), []);
+  assert.deepEqual(betweenImages(['20261228T1605-5-10'], []), []);
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

@@ -305,8 +305,10 @@ def catalog():
                   'times': idx['times'], 'ext': idx.get('ext')}
         if P['kind'] == 'grid':
             out[k].update(lo=P['lo'], hi=P['hi'], scale=P['scale'], unit='mm/h')
-    from . import now
+    from . import between, now
     out.update(now.catalog_entries())
+    for k in ('radar', 'radar_type'):          # the names of the pictures worked out between its images (live/<k>_mid)
+        out[k]['between'] = between.listed()
     write_json(LIVE / 'catalog.json', {'updated': datetime.now(timezone.utc).isoformat(), 'products': out})
 
 
@@ -345,6 +347,12 @@ def update(lane='all'):
             nw = f'{nw}; {obshours.update()}'
         except Exception as e:
             nw = f'{nw}; hours failed: {type(e).__name__}: {e}'
+        catalog()
+        try:                                   # the radar's pictures at the five minutes between its images (mdata/between.py)
+            from . import between
+            nw = f'{nw}; {between.update()}'
+        except Exception as e:
+            nw = f'{nw}; between failed: {type(e).__name__}: {e}'
         catalog()
     if lane in ('sat', 'all'):
         with cf.ThreadPoolExecutor(4) as ex:

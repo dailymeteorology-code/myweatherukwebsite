@@ -143,6 +143,9 @@
 .rs-time.is-fc { color: var(--rs-fc); }
 .rs-rel { flex: 1; min-width: 0; font-size: 0.74rem; opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-rel svg { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.rs-made { margin-left: 7px; padding: 1px 7px 1.5px; border-radius: 99px; font-weight: 650; background: rgba(255, 255, 255, 0.16); }
+.rs.is-light .rs-made { background: rgba(15, 23, 42, 0.1); }
+.rs-every { margin: 9px 2px 0; font-size: 0.7rem; line-height: 1.42; opacity: 0.68; }
 .rs-badge { flex: none; padding: 2px 8px; border-radius: 99px; font-size: 0.64rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 .rs-badge.is-live { color: #04210d; background: var(--rs-live); }
 .rs-badge.is-fc { color: #fff; background: var(--rs-fc); }
@@ -166,6 +169,8 @@
   background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45), 0 0 0 3px var(--rs-live); transition: left 0.12s ease-out;
 }
 .rs-thumb.is-fc { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45), 0 0 0 3px var(--rs-fc); }
+/* a picture worked out between two scans: the ring alone, paler */
+.rs-thumb.is-made { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45), 0 0 0 3px color-mix(in srgb, var(--rs-live) 45%, #fff); }
 @media (prefers-reduced-motion: reduce) { .rs-thumb, .rs-play { transition: none; } .rs-layers { animation: none; } }
 
 /* Storm chase (10 Dec 2026): its button beside Layers; the mode's own look is chase/storm-chase.css */

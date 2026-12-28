@@ -40,9 +40,9 @@ function segments(t0, t1, unit) {
 
 /**
  * times:  each step's time (ms), in order;  idx: the step on show;  onPick(i);  loaded(i) -> bool
- * label:  ms -> words for the tip
+ * label:  ms -> words for the tip;  minor(i) -> bool: a step between two others (a radar picture worked out), with a smaller mark
  */
-export default function Timeline({ times, idx, onPick, loaded, label }) {
+export default function Timeline({ times, idx, onPick, loaded, label, minor = null }) {
   const ref = useRef(null);
   const held = useRef(null);                                    // the bar's place and size when a drag began
   const [tip, setTip] = useState(null);
@@ -91,7 +91,7 @@ export default function Timeline({ times, idx, onPick, loaded, label }) {
   let every = times.length > 1 ? times[1] - times[0] : 0;
   for (let i = 1; every < 23 * 3600e3 && i + 1 < times.length; i++) {
     const g = times[i + 1] - times[i];
-    if (g > every * 1.5 && (i + 2 >= times.length || times[i + 2] - times[i + 1] >= g * 0.9)) { changes.push({ t: times[i], h: Math.round(g / 3600e3) }); every = g; }
+    if (g >= 3600e3 && g > every * 1.5 && (i + 2 >= times.length || times[i + 2] - times[i + 1] >= g * 0.9)) { changes.push({ t: times[i], h: Math.round(g / 3600e3) }); every = g; }
   }
   const everyAt = (i) => { let h = null; for (const c of changes) if (times[i] > c.t) h = c.h; return h; };
   const tipText = (i) => { const h = everyAt(i); return `${label(times[i])}${h ? ` · every ${h} h` : ''}`; };
@@ -137,7 +137,9 @@ export default function Timeline({ times, idx, onPick, loaded, label }) {
           </div>
         );
       })}
-      {times.length <= 240 && times.map((t, i) => <i key={t} className={`mdt-tick${loaded(i) ? '' : ' is-wait'}`} style={{ left: `calc(${pos(t)}% - 1px)` }} />)}
+      {times.length <= 240 && times.map((t, i) => (minor?.(i)
+        ? ((t - times[i - 1]) / span) * width >= 3 && <i key={t} className="mdt-tick is-minor" style={{ left: `calc(${pos(t)}% - 0.5px)` }} />      // (left out where there is no room)
+        : <i key={t} className={`mdt-tick${loaded(i) ? '' : ' is-wait'}`} style={{ left: `calc(${pos(t)}% - 1px)` }} />))}
       {changes.map((c) => (
         <span key={c.t} className="mdt-every" style={{ left: `${pos(c.t)}%` }} title={`Every ${c.h} hours from ${label(c.t)}`}><b>{c.h}h</b></span>
       ))}

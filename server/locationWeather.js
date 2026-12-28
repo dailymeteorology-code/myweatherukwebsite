@@ -10,8 +10,9 @@
                                                                 radar nowcast minute by minute for 90 minutes
      GET /api/location/search?q=                                place suggestions as you type (server/placeSearch.js)
      GET /api/location/now?p=lat,lon|lat,lon…                   now at up to 12 places (the landing cards)
-     GET /api/location/radar                                    past radar times, the next hours' rain (MWUK SHORT's)
-     GET /api/location/radar/frame?src=radar&t=YYYYmmddTHHMM&lat=&lon=
+     GET /api/location/radar                                    past radar times, the pictures worked out between them
+                                                                (`between`), the next hours' rain (MWUK SHORT's)
+     GET /api/location/radar/frame?src=radar&t=YYYYmmddTHHMM&lat=&lon=       (t: a radar time's stamp, or a `t` of `between`)
      GET /api/location/radar/frame?src=mix|ukv&run=YYYYmmddTHHMMZ&h=N&lat=&lon=
                                                                 a 400 km crop round the place, gzip
      GET /api/location/lightning?lat=&lon=                      strikes within 60 km in the last hour
@@ -22,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { MODELDATA_DIR, POINT_DIR, builtCubes, radarAhead } from './modelData.js';
+import { BETWEEN_RE, MODELDATA_DIR, POINT_DIR, builtCubes, radarAhead } from './modelData.js';
 import { geocode, reverseName } from './functions/getMetOfficeLocationWeather.js';
 import { homeKm, searchPlaces } from './placeSearch.js';
 import { countryOf, nearestPlace, readPlaces, sightAt } from './worldPlaces.js';
@@ -81,9 +82,9 @@ const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
 
 /* ── whole frames (now analysis, observed day, radar, UKV rain), decoded once and kept ── */
 const frameCache = new Map();
-/* the radar loops alone ask for ~40 frames (the rain and its type, past and next hours), and the
-   page's own ~25 (now, today so far, the newest scans) are kept warm beside them */
-const FRAME_CACHE = 100;                                    // 80 until 3 Dec 2026: yesterday's ten observed frames are kept warm too
+/* a place's radar loop alone asks for ~95 frames (the rain and its type: the past every five minutes since 28 Dec 2026, and the next
+   hours), and the page's own ~25 (now, today so far, the newest scans) are kept warm beside them */
+const FRAME_CACHE = 150;                                    // 100 until 28 Dec 2026, 80 until 3 Dec: yesterday's ten observed frames are kept warm too
 function parseFrame(raw) {
   const n = raw.readUInt32LE(0);
   const head = JSON.parse(raw.subarray(4, 4 + n).toString('utf8'));
@@ -769,7 +770,7 @@ async function warmLive() {
   try {
     const cat = await readJsonAsync(path.join(LIVE, 'catalog.json'));
     if (cat) liveCat = { at: Date.now(), v: cat };
-    for (const name of ['radar', 'now_ptype']) {
+    for (const name of ['radar', 'now_ptype', 'radar_mid']) {
       const v = await readJsonAsync(path.join(LIVE, name, 'index.json'));
       if (v) liveIdx.set(name, { at: Date.now(), v });
     }
@@ -1058,17 +1059,31 @@ function trendAt(lat, lon) {
 const HALF_KM = 200;                                                         // a place's crop reaches 200 km each way
 /* the home page's UK-wide radar: the UK and Ireland, at 2 km (1 km radar coarsened) */
 const UK_VIEW = { lat: 54.8, lon: -4.0, halfKm: 700, km: 2 };
+/** The pictures worked out for the five minutes between these radar images, and on from the newest of them until the next is in
+    (mdata/between.py, 28 Dec 2026): { t: its name (the frame's address), valid, from, to: the images it is made from (`to` null: from
+    the one alone, carried on) }. Never a time that has an image. */
+export function betweenImages(names, images) {
+  const real = new Set(images.map((t) => Date.parse(t))), first = Math.min(...real);
+  const iso = (ms) => `${new Date(ms).toISOString().slice(0, 19)}+00:00`;
+  return (names || []).map((t) => {
+    const m = BETWEEN_RE.exec(t);
+    if (!m) return null;
+    const ms = Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8), +t.slice(9, 11), +t.slice(11, 13));
+    return ms > first && !real.has(ms) ? { ms, t, valid: iso(ms), from: iso(ms - m[2] * 6e4), to: m[3] ? iso(ms + m[3] * 6e4) : null } : null;
+  }).filter(Boolean).sort((a, b) => a.ms - b.ms).map(({ ms, ...x }) => x);
+}
 async function radarIndex() {
   const radar = liveIndex('radar')?.times || [];
   const past = radar.slice(-12);                                             // the last three hours, every 15 min
   /* which of them have their precipitation type (mdata/now.py now_ptype) */
   const typed = new Set(liveIndex('now_ptype')?.times || []);
+  const seen = { past, pastTyped: past.filter((t) => typed.has(t)), between: betweenImages(liveIndex('radar_mid')?.names, past) };
   /* the next hours: MWUK SHORT's newest run with its rain made (server/modelData.js radarAhead). Should it have none, or
      nothing newer than six hours (ICON-EU not arriving), the newest UKV cube's run, and the page says so */
   const from = past.length ? Date.parse(past[past.length - 1]) : Date.now();
   const short = await radarAhead(from).catch(() => null);
   const forecast = (model, name, run, runMs, steps) => ({
-    past, pastTyped: past.filter((t) => typed.has(t)),
+    ...seen,
     forecast: { model, name, run, init: new Date(runMs).toISOString() },
     future: steps.map(({ h, ms, typed: kind, r }) => ({ src: model, run, h, valid: new Date(ms).toISOString(), typed: kind, ...(r ? { r } : {}) })),   // (r: the radar image in it, for its address)
   });
@@ -1081,7 +1096,7 @@ async function radarIndex() {
     if (steps.length) return forecast('ukv', 'UKV', c.tag, c.runMs, steps);
   }
   if (short) return forecast(short.model, short.name, short.run, short.runMs, short.steps);
-  return { past, pastTyped: past.filter((t) => typed.has(t)), forecast: null, future: [] };
+  return { ...seen, forecast: null, future: [] };
 }
 /* asked for by every visitor's radar about once a minute: worked out once in 15 seconds */
 let radarList = { at: 0, p: null };
@@ -1127,6 +1142,24 @@ function cropFrame(f, lat, lon, halfKm = HALF_KM, step = 1) {
   const len = Buffer.alloc(4);
   len.writeUInt32LE(head.length);
   return zlib.gzipSync(Buffer.concat([len, head, body]), { level: 5 });
+}
+
+/* The pictures of the whole of the UK are the same for everyone, so each is cut once and kept (28 Dec 2026: with those between the
+   radar's images a loop has three times as many, and each took the server some 30 ms for every visitor). */
+const UK_CUTS = 320;
+const ukCuts = new Map();                                    // the file, when it was written and the cells' size -> its answer
+async function ukCut(file, km) {
+  let st;
+  try { st = await fs.promises.stat(file); } catch { return null; }
+  const key = `${file}|${st.mtimeMs}|${km}`;
+  let p = ukCuts.get(key);
+  ukCuts.delete(key);
+  if (!p) p = frameAtAsync(file).then((f) => cropFrame(f, UK_VIEW.lat, UK_VIEW.lon, UK_VIEW.halfKm, Math.max(1, Math.round((km * 1000) / (f?.dx || 2000))))).catch(() => null);
+  ukCuts.set(key, p);
+  while (ukCuts.size > UK_CUTS) ukCuts.delete(ukCuts.keys().next().value);
+  const body = await p;
+  if (!body && ukCuts.get(key) === p) ukCuts.delete(key);
+  return body;
 }
 
 /* ── storm tools (Location Weather, 15 Nov 2026) ─────────────────────────────────────────────────── */
@@ -1436,7 +1469,7 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
 
   app.get('/api/location/radar', async (req, res) => {
     res.set('Cache-Control', 'no-cache');
-    try { res.json(await radarNow()); } catch { res.json({ past: [], pastTyped: [], forecast: null, future: [] }); }
+    try { res.json(await radarNow()); } catch { res.json({ past: [], pastTyped: [], between: [], forecast: null, future: [] }); }
   });
 
   /* kind=type: the precipitation type at the same time (2 km ECMWF codes): the analysis's for the
@@ -1445,8 +1478,10 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     const lat = Number(req.query.lat), lon = Number(req.query.lon);
     if (req.query.scope !== 'uk' && (!Number.isFinite(lat) || !Number.isFinite(lon))) return res.status(400).end();
     const type = req.query.kind === 'type';
+    const t = String(req.query.t), layer = type ? 'now_ptype' : 'radar';
     let file;
-    if (req.query.src === 'radar' && /^\d{8}T\d{4}$/.test(String(req.query.t))) file = path.join(LIVE, type ? 'now_ptype' : 'radar', `${req.query.t}.bin`);
+    if (req.query.src === 'radar' && /^\d{8}T\d{4}$/.test(t)) file = path.join(LIVE, layer, `${t}.bin`);
+    else if (req.query.src === 'radar' && BETWEEN_RE.test(t)) file = path.join(LIVE, `${layer}_mid`, `${t}.bin`);
     else if (['mix', 'ukv'].includes(req.query.src) && RUN_RE.test(String(req.query.run)) && /^\d{1,3}$/.test(String(req.query.h))) {
       file = path.join(FRAMES, req.query.src, String(req.query.run), type ? 'ptype' : 'precip_rate', `${req.query.h}.bin`);
     } else return res.status(400).end();
@@ -1454,10 +1489,7 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     /* km=1: the radar at its own 1 km over the whole of the UK (the app's Radar tab, 17 Nov 2026: "significantly
        better quality"); the home page keeps the lighter 2 km */
     const km = req.query.km === '1' ? 1 : UK_VIEW.km;
-    const f = await frameAtAsync(file);
-    const body = uk
-      ? cropFrame(f, UK_VIEW.lat, UK_VIEW.lon, UK_VIEW.halfKm, Math.max(1, Math.round((km * 1000) / (f?.dx || 2000))))
-      : cropFrame(f, lat, lon);
+    const body = uk ? await ukCut(file, km) : cropFrame(await frameAtAsync(file), lat, lon);
     if (!body) return res.status(404).end();
     /* an hour of MWUK SHORT's that has the radar in it is made again as newer images come in, and its address says which it has (r=);
        asked for without (the iPhone app's builds before 28 Dec 2026), it is kept for ten minutes only */

@@ -9,9 +9,9 @@
      scope="uk"     the UK and Ireland (the home page): the radar coarsened to 2 km, keeping each
                     block's heaviest value so a small heavy shower still shows
 
-   The server cuts each frame (server/locationWeather.js). Here each one is drawn once, pixel by
-   pixel through the grid's ellipsoidal projection, into its own image over the map; playback only
-   changes which image shows, so it never flickers. The map and its controls are one unit, dark, or
+   The server cuts each frame (server/locationWeather.js). Here the one on show is drawn, pixel by
+   pixel through the grid's ellipsoidal projection, into one canvas over the map (lib/ukRadar
+   drawRadarFrame, about 20 ms), so it never flickers. The map and its controls are one unit, dark, or
    light with `light` (the home page follows its own theme); the rain colours are the same in both.
 
    3 Dec 2026 (the user: "make the radar much better"): everything floats on the map. The time stands alone
@@ -32,15 +32,20 @@
    at the screen's own pixels whenever the map comes to rest (lib/radarSharp), over the stretched picture, and
    the map goes two levels further in. A two-way switch on the map, "Rain, sleet & snow" or "Rain rate", says
    what the colours show (each kind in its own colours, or one scale for everything); it is kept with the
-   visitor's other choices and the key strip follows it. */
+   visitor's other choices and the key strip follows it.
+
+   28 Dec 2026 (the user: "also auto generate frames for missing 5 min frames between the 15 min uploads"): between the
+   radar's images, and on from the newest until the next is in, there is a picture for every five minutes, worked out on the
+   server from the rain's own motion (mdata/between.py, lib/radarTimeline). They have small marks on the timeline and
+   the word "Estimated" beside their time. */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { Pause, Play, Zap, Maximize2, Minimize2, List, Palette, Check } from 'lucide-react';
-import {
-  laeaInverse, mercHeight, paintRadarCrop, parseRadarCrop, radarBox, radarCropMapping, radarStamp, UK_EDGE, UK_RADAR_VIEW,
-} from '@/lib/ukRadar';
+import { drawRadarFrame, laeaInverse, mercHeight, parseRadarCrop, radarBox, UK_EDGE, UK_RADAR_VIEW } from '@/lib/ukRadar';
+import { holdOf, inOrder, lastSeen, radarFrames, shareOf, wantsBetween } from '@/lib/radarTimeline';
+import { CanvasOverlay } from '@/lib/canvasOverlay';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES } from '@/lib/modelViewer';
 import { hhmm } from '@/lib/ukvLocation';
 import { useSectionActive } from '@/components/app/sectionActive';
@@ -78,7 +83,10 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
   const V = VIEWS[scope] || VIEWS.point;
   const uk = scope === 'uk';
   const cLat = uk ? V.centre[0] : lat, cLon = uk ? V.centre[1] : lon;
-  const el = useRef(null), map = useRef(null), pin = useRef(null), layers = useRef([]), boltLayer = useRef(null);
+  const el = useRef(null), map = useRef(null), pin = useRef(null), boltLayer = useRef(null);
+  const picture = useRef(null);                        // the canvas the rain is drawn into: { cv, layer, pix, drawn: the frame in it }
+  const kept = useRef({ at: '', crops: new Map(), any: false });      // the crops of this place, by their address
+  const onShow = useRef(null);                         // the time on show (ms); null: the newest scan, whichever that is
   const root = useRef(null), sharp = useRef(null);
   /* what the colours show: each kind of precipitation in its own, or the rate alone (kept with the visitor's choices) */
   const { prefs, setPref } = usePreferences();
@@ -109,7 +117,6 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
   const [bolts, setBolts] = useState(false);
   const [strikes, setStrikes] = useState(null);
   const [round, setRound] = useState(0);
-  const made = useRef([]);
 
   const box = useMemo(() => radarBox(cLat, cLon, V.halfKm), [cLat, cLon, V.halfKm]);
 
@@ -198,97 +205,85 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     else pin.current = L.marker([lat, lon], { icon: pinIcon, interactive: false, keyboard: false }).addTo(m);
   }, [lat, lon, uk, V.zoom]);
 
-  /* the frames: fetched four at a time, each drawn once into its own image layer. The newest radar
-     scan is drawn first and shown on its own straight away, while the rest of the loop is drawn;
-     on a refresh the old set stays up until the new one is ready, so the map never blanks. */
+  /* the rain's picture: one canvas over the map, the frame on show drawn into it from its bytes. (Until 28 Dec 2026 each frame was made
+     into a picture file and laid over the others: with one for every five minutes there would have been fifty of them.) */
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return undefined;
+    const cv = document.createElement('canvas');
+    cv.width = V.outW; cv.height = mercHeight(box, V.outW);
+    const layer = new CanvasOverlay(cv, [[box.latMin, box.lonMin], [box.latMax, box.lonMax]], { pane: 'radar', opacity: 0, interactive: false }).addTo(m);
+    picture.current = { cv, layer, pix: null, drawn: '' };
+    return () => { layer.remove(); picture.current = null; };
+  }, [box, V.outW]);
+
+  /* the frames (lib/radarTimeline), fetched a few at a time and kept by their address, so that a look for new ones fetches those alone. The
+     newest radar scan is shown on its own straight away; then the loop, once its scans and the forecast's hours are in; then, among them,
+     the pictures worked out for the five minutes between the scans. On a refresh the old set stays up until the new one is ready, so the map
+     never blanks, and the time on show stays as it is, unless it is the newest scan. */
+  const cutAt = uk ? 'scope=uk' : `lat=${cLat.toFixed(3)}&lon=${cLon.toFixed(3)}`;
   useEffect(() => {
     const ac = new AbortController();
-    const urls = [];
-    let alive = true, first = null;
-    if (!layers.current.length) setState('loading');
+    let alive = true;
+    if (kept.current.at !== cutAt) { kept.current = { at: cutAt, crops: new Map(), any: false }; onShow.current = null; setFrames([]); setState('loading'); }
+    const mine = kept.current, { crops } = mine;
+    const get = async (u) => {
+      if (!u) return null;
+      if (!crops.has(u)) {
+        const r = await fetch(u, { signal: ac.signal });
+        if (!r.ok) return null;                            // (asked for again the next time)
+        crops.set(u, parseRadarCrop(await r.arrayBuffer()));
+      }
+      return crops.get(u);
+    };
+    /* these frames, four on their way at a time; one that is missing is skipped, and so is one between whose kinds are */
+    const load = async (list) => {
+      const out = [];
+      let next = 0;
+      const lane = async () => {
+        while (next < list.length && alive) {
+          const f = list[next++];
+          const [crop, tcrop] = await Promise.all([f.url, f.typeUrl].map((u) => get(u).catch(() => null)));
+          if (crop && (tcrop || f.kind !== 'between')) out.push({ ...f, crop, tcrop });
+        }
+      };
+      await Promise.all([lane(), lane(), lane(), lane()]);
+      return out;
+    };
+    const show = (list) => {
+      if (!alive) return;
+      const all = inOrder(list), t = onShow.current;
+      let i = Math.max(0, all.map((f) => f.kind).lastIndexOf('radar'));
+      if (t != null) all.forEach((f, k) => { if (Math.abs(f.valid - t) < Math.abs(all[i].valid - t)) i = k; });
+      mine.any = true;
+      setFrames(all); setIdx(i); setState('ready');
+    };
     (async () => {
       try {
         const index = await fetch('/api/location/radar', { signal: ac.signal }).then((r) => r.json());
-        const at = uk ? 'scope=uk' : `lat=${cLat.toFixed(3)}&lon=${cLon.toFixed(3)}`;
-        const typed = new Set(index.pastTyped || []);
-        const list = [
-          ...index.past.map((t) => ({
-            kind: 'radar', valid: t, url: `/api/location/radar/frame?src=radar&t=${radarStamp(t)}&${at}`,
-            typeUrl: typed.has(t) ? `/api/location/radar/frame?src=radar&t=${radarStamp(t)}&kind=type&${at}` : null,
-          })),
-          ...index.future.map((f) => ({
-            kind: 'ahead', valid: f.valid, url: `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&${at}${f.r ? `&r=${f.r}` : ''}`,      // (r: radarFeed.js)
-            typeUrl: f.typed ? `/api/location/radar/frame?src=${f.src || 'ukv'}&run=${f.run}&h=${f.h}&kind=type&${at}${f.r ? `&r=${f.r}` : ''}` : null,
-          })),
-        ];
-        if (!list.length) { if (!layers.current.length) setState('none'); return; }
-        const W = V.outW;
-        const H = mercHeight(box, W);
-        const maps = {};
-        const out = new Array(list.length).fill(null);
-        const newest = Math.max(0, index.past.length - 1);
-        const order = [newest, ...list.keys()].filter((k, i) => i === 0 || k !== newest);
-        let next = 0;
-        const worker = async () => {
-          while (next < order.length && alive) {
-            const k = order[next++];
-            try {
-              const get = (u) => fetch(u, { signal: ac.signal }).then((r) => (r.ok ? r.arrayBuffer() : null));
-              const [buf, tbuf] = await Promise.all([get(list[k].url), list[k].typeUrl ? get(list[k].typeUrl).catch(() => null) : null]);
-              if (!buf || !alive) continue;
-              const mapFor = (c) => {
-                const key = `${c.head.x0}|${c.head.y0}|${c.head.dx}|${c.head.nx}|${c.head.ny}`;
-                maps[key] = maps[key] || radarCropMapping(c.head, box, W, H);
-                return maps[key];
-              };
-              const crop = parseRadarCrop(buf);
-              const tcrop = tbuf ? parseRadarCrop(tbuf) : null;
-              const url = await paintRadarCrop(crop, mapFor(crop), W, H, tcrop && !rateOnly ? { crop: tcrop, map: mapFor(tcrop) } : null, uk ? UK_EDGE : 0);
-              urls.push(url);
-              out[k] = { ...list[k], img: url, crop, tcrop };
-              if (k === newest && alive && map.current && !layers.current.length) {
-                first = L.imageOverlay(url, [[box.latMin, box.lonMin], [box.latMax, box.lonMax]], { pane: 'radar', opacity: 0.88, interactive: false }).addTo(map.current);
-                setFrames([out[k]]); setIdx(0); setState('ready');
-              }
-            } catch { /* a missing frame is skipped */ }
-          }
-        };
-        await Promise.all([worker(), worker(), worker(), worker()]);
-        if (!alive || !map.current) return;
-        if (first) { first.remove(); first = null; }
-        const ok = out.filter(Boolean);
-        if (!ok.length) { if (!layers.current.length) setState('none'); return; }
-        const bounds = [[box.latMin, box.lonMin], [box.latMax, box.lonMax]];
-        const lastPast = ok.map((f) => f.kind).lastIndexOf('radar');
-        layers.current.forEach((l) => l.remove());
-        made.current.forEach((u) => URL.revokeObjectURL(u));
-        layers.current = ok.map((f, i) => L.imageOverlay(f.img, bounds, { pane: 'radar', opacity: i === Math.max(0, lastPast) ? 0.88 : 0, interactive: false }).addTo(map.current));
-        made.current = urls.splice(0);
-        setFrames(ok);
-        setIdx(Math.max(0, lastPast));
-        setState('ready');
+        const list = radarFrames(index, cutAt), between = list.filter((f) => f.kind === 'between'), rest = list.filter((f) => f.kind !== 'between');
+        const scan = rest.filter((f) => f.kind === 'radar').at(-1);
+        if (!mine.any && scan) { const one = await load([scan]); if (one.length) show(one); }
+        const loop = await load(rest);
+        if (!alive) return;
+        if (!loop.length) { if (!mine.any) setState('none'); return; }
+        const had = between.filter((f) => crops.has(f.url) && crops.has(f.typeUrl));      // (a refresh: most of them are here)
+        show([...loop, ...await load(had)]);
+        if (between.length > had.length && wantsBetween()) show([...loop, ...await load([...between].reverse())]);
+        const on = new Set(list.flatMap((f) => [f.url, f.typeUrl]));
+        for (const u of crops.keys()) if (!on.has(u)) crops.delete(u);
       } catch (e) {
-        if (alive && e?.name !== 'AbortError' && !layers.current.length) setState('none');
+        if (alive && e?.name !== 'AbortError' && !mine.any) setState('none');
       }
     })();
-    return () => {
-      alive = false;
-      ac.abort();
-      if (first) first.remove();
-      urls.forEach((u) => URL.revokeObjectURL(u));   // drawn for a set that never went up
-    };
-  }, [cLat, cLon, box, uk, V.outW, round, rateOnly]);
+    return () => { alive = false; ac.abort(); };
+  }, [cutAt, uk, round]);
 
   /* a new radar scan lands every fifteen minutes: look again every five while the page is in view */
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === 'visible') setRound((r) => r + 1); }, 5 * 60e3);
     return () => clearInterval(t);
   }, []);
-  useEffect(() => () => {
-    layers.current.forEach((l) => l.remove());
-    made.current.forEach((u) => URL.revokeObjectURL(u));
-  }, []);
-
   /* lightning: the Met Office LEELA strikes of the last three hours, every two minutes while on */
   useEffect(() => {
     if (!bolts) { setStrikes(null); return undefined; }
@@ -317,28 +312,44 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     }))).addTo(m);
   }, [strikes]);
 
-  /* show one frame */
+  /* the frame on show, drawn when it changes */
   useEffect(() => {
-    layers.current.forEach((l, i) => l.setOpacity(i === idx ? 0.88 : 0));
-    const fr = frames[idx];
-    sharp.current?.setFrame(fr?.crop || null, rateOnly ? null : fr?.tcrop || null);
-  }, [idx, frames, rateOnly]);
+    const p = picture.current, fr = frames[idx];
+    if (!p) return;
+    const tcrop = rateOnly ? null : fr?.tcrop || null, key = fr ? `${fr.url}|${tcrop ? 1 : 0}` : '';
+    if (p.drawn !== key) {
+      if (fr) {
+        const ctx = p.cv.getContext('2d');
+        p.pix = p.pix || ctx.createImageData(p.cv.width, p.cv.height);
+        drawRadarFrame(p.pix, fr.crop, box, tcrop, uk ? UK_EDGE : 0);
+        ctx.putImageData(p.pix, 0, 0);
+      }
+      p.drawn = key;
+      p.layer.setOpacity(fr ? 0.88 : 0);
+      sharp.current?.setFrame(fr?.crop || null, tcrop);
+    }
+  }, [idx, frames, rateOnly, box, uk]);
 
-  /* play: a beat per frame, a longer pause on the newest radar and at the end */
+  /* play: a beat for a quarter of an hour of the radar or an hour of the forecast (lib/radarTimeline: the pictures between two scans share
+     it), a longer pause where the radar ends and at the end */
   const lastPast = frames.map((f) => f.kind).lastIndexOf('radar');
+  const seenTo = lastSeen(frames);
   const shown = useSectionActive();                    // resting while another tab of the app is on show
   useEffect(() => {
     if (!playing || !shown || frames.length < 2) return undefined;
-    const hold = idx === lastPast || idx === frames.length - 1 ? 1500 : 520;
-    const t = setTimeout(() => setIdx((i) => (i + 1) % frames.length), hold);
+    const t = setTimeout(() => setIdx((i) => (i + 1) % frames.length), holdOf(frames, idx, 520, 1500));
     return () => clearTimeout(t);
-  }, [playing, shown, idx, frames.length, lastPast]);
+  }, [playing, shown, idx, frames]);
+  useEffect(() => { onShow.current = !frames[idx] || (idx === lastPast && !playing) ? null : frames[idx].valid; }, [idx, frames, lastPast, playing]);
 
   const scrub = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    if (!frames.length || r.width <= 0) return;
+    const marks = [...e.currentTarget.children].map((k) => k.getBoundingClientRect());
+    if (!marks.length) return;
+    const off = (r) => Math.max(r.left - e.clientX, e.clientX - r.right, 0);
+    let best = 0;
+    marks.forEach((r, i) => { if (off(r) < off(marks[best])) best = i; });
     setPlaying(false);
-    setIdx(Math.min(frames.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * frames.length))));
+    setIdx(best);
   };
   const f = frames[idx];
   const count = bolts && strikes ? strikes.length : null;
@@ -355,8 +366,9 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
           )}
           {f && (
             <div className="lw-radar-time">
-              {f.kind !== 'radar' && <span className="lw-tag is-fc">Forecast</span>}
-              {hhmm(Date.parse(f.valid))}
+              {f.kind === 'ahead' && <span className="lw-tag is-fc">Forecast</span>}
+              {hhmm(f.valid)}
+              {f.kind === 'between' && !playing && <span className="lw-tag is-mid" title="Worked out from the radar images on either side: the radar has one every 15 minutes">Estimated</span>}
             </div>
           )}
           {/* the buttons, down the right: lightning, the key, the colours, the whole screen */}
@@ -413,7 +425,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               {playing ? <Pause size={15} /> : <Play size={15} />}
             </button>
             <div className="lw-radar-ticks" role="slider" aria-label="Radar time" aria-valuemin={0} aria-valuemax={Math.max(0, frames.length - 1)} aria-valuenow={idx}
-              tabIndex={0}
+              aria-valuetext={f ? hhmm(f.valid) : undefined} tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowRight') { setPlaying(false); setIdx((i) => Math.min(frames.length - 1, i + 1)); }
                 if (e.key === 'ArrowLeft') { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }
@@ -421,8 +433,8 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); scrub(e); }}
               onPointerMove={(e) => { if (e.buttons || e.pointerType === 'touch') scrub(e); }}>
               {frames.map((fr, i) => (
-                <i key={fr.valid + fr.kind}
-                  className={`lw-tick ${fr.kind === 'radar' ? 'is-obs' : 'is-fc'}${i === idx ? ' is-on' : ''}${i === lastPast ? ' is-now' : ''}`} />
+                <i key={`${fr.valid} ${fr.kind}`} style={{ flexGrow: shareOf(frames, i) }}
+                  className={`lw-tick ${fr.kind === 'ahead' ? 'is-fc' : 'is-obs'}${fr.kind === 'between' ? ' is-mid' : ''}${i === idx ? ' is-on' : ''}${i === seenTo ? ' is-now' : ''}`} />
               ))}
             </div>
           </div>

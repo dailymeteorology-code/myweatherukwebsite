@@ -20,6 +20,7 @@ import { dateTimeWords } from '@/lib/dateFmt';
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES } from '@/lib/frostKey';
 import { radarIn } from '@/lib/radarStart';
+import { betweenTime } from '@/lib/radarTimeline';
 
 export const API = '/api/modeldata';
 /* bump when frames are re-made differently (v2: coarse models smooth, not blocks; v3: the global
@@ -907,7 +908,8 @@ function fineCanvas(frame, varKey, cache) {
   const ctx = cv.getContext('2d');
   const img = ctx.createImageData(frame.nx, frame.ny);
   const d = new Uint32Array(img.data.buffer);
-  for (let i = 0; i < d.length; i++) d[i] = lut[frame.q[i]];
+  const cells = frame.q;
+  for (let i = 0; i < d.length; i++) d[i] = lut[cells[i]];
   ctx.putImageData(img, 0, 0);
   cv.dataK = frame.k;
   cv.palette = palId();
@@ -948,11 +950,57 @@ function imageCanvas(frame, varKey, cache) {
   return cv;
 }
 
-export async function loadLive(product, iso, ext, signal) {
-  const stamp = iso.replace(/[-:]/g, '').slice(0, 13);
-  const url = `${API}/live/${product}/${stamp}.${ext}`;
-  const valid = new Date(iso).toISOString();
-  if (ext === 'bin') return loadBin(url, signal, { valid, live: product });
+/* The radar's pictures are 4 million cells each (4 MB), nearly all of them dry, and since 28 Dec 2026 its twelve hours are up to 145 of them.
+   So each is kept as the runs of equal cells along its rows, a few per cent of that, and written out in full when it is drawn; the last few
+   written out stay so. `cellAt(i, j)` reads one cell without any of that (a place's rain through the steps). */
+const WHOLE = 5, whole = new Map();
+let lastFrame = null, lastCells = null;
+export function packFrame(f) {
+  const { nx, ny, q } = f, rows = new Uint32Array(ny + 1);
+  let runs = new Uint32Array(1 << 16), n = 0;
+  for (let j = 0, p = 0; j < ny; j++) {
+    rows[j] = n;
+    for (const end = p + nx; p < end;) {
+      const v = q[p], from = p;
+      do p++; while (p < end && q[p] === v);
+      if (n === runs.length) { const more = new Uint32Array(n * 2); more.set(runs); runs = more; }
+      runs[n++] = (v << 16) | (p - from);
+    }
+  }
+  rows[ny] = n;
+  if (n * 8 > q.length) return f;                             // so broken up that little would be saved
+  runs = runs.slice(0, n);
+  const cells = () => {
+    if (lastFrame === f) return lastCells;
+    let out = whole.get(f);
+    if (out) whole.delete(f);                                 // (to the end again: the oldest used goes first)
+    else {
+      out = new Uint8Array(nx * ny);
+      for (let i = 0, p = 0; i < n; i++) {
+        const v = runs[i] >>> 16, end = p + (runs[i] & 0xffff);
+        if (v && end - p > 16) { out.fill(v, p, end); p = end; } else if (v) while (p < end) out[p++] = v; else p = end;
+      }
+    }
+    whole.set(f, out);
+    if (whole.size > WHOLE) whole.delete(whole.keys().next().value);
+    lastFrame = f; lastCells = out;
+    return out;
+  };
+  Object.defineProperty(f, 'q', { enumerable: true, configurable: true, get: cells });
+  f.cellAt = (i, j) => { for (let k = rows[j], x = 0; k < rows[j + 1]; k++) { x += runs[k] & 0xffff; if (i < x) return runs[k] >>> 16; } return 255; };
+  return f;
+}
+
+/** One picture of a live layer: `t` its time (ISO), or for the radar the name of a picture worked out between two of its images
+    (lib/radarTimeline), which says so in its head (`made`). */
+export async function loadLive(product, t, ext, signal) {
+  const between = betweenTime(t);
+  const url = between ? `${API}/live/${product}_mid/${t}.${ext}` : `${API}/live/${product}/${t.replace(/[-:]/g, '').slice(0, 13)}.${ext}`;
+  const valid = new Date(between ?? t).toISOString();
+  if (ext === 'bin') {
+    const f = await loadBin(url, signal, { valid, live: product });
+    return f.nx && product.startsWith('radar') ? packFrame(f) : f;
+  }
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
   return { head: { valid }, img, k: 0.5, live: product };
 }
@@ -1548,7 +1596,7 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
       /* on screen (opts.cache) a card still compiling its program is not waited for: this one draw
          goes the old way and the page draws again when it is ready (lib/modelGL warmCells); an
          export waits, so all its frames look alike */
-      const out = drawCells({ frame: f, q: f.q, W, H, K, lutKey: `${cv.key}|${palId()}|${f.prob ? 'chance' : `${f.head?.lo}|${f.head?.hi}|${f.head?.scale}`}`, lut: () => colourTable(f, cv.key),
+      const out = drawCells({ frame: f, get q() { return f.q; }, W, H, K, lutKey: `${cv.key}|${palId()}|${f.prob ? 'chance' : `${f.head?.lo}|${f.head?.hi}|${f.head?.scale}`}`, lut: () => colourTable(f, cv.key),
         x: x0, y: y0, w, h, ox, oy, s, cx, cy, nearest: cv.nearest || opts.coarse, soft: cv.soft, typed: cv.typed, wait: !opts.cache });
       if (out) {
         ctx.imageSmoothingEnabled = false;
@@ -2043,7 +2091,7 @@ export function sampleFrame(f, gx, gy) {
   const K = f.nx ? f.k || 1 : 1, W = f.nx || NX, H = f.ny || NY;
   const i = Math.floor(gx / K), j = Math.floor(gy / K);
   if (i < 0 || j < 0 || i >= W || j >= H) return NaN;
-  return f.table[f.q[j * W + i]];
+  return f.table[f.cellAt ? f.cellAt(i, j) : f.q[j * W + i]];
 }
 
 /* Smoothed radar and rain: the VALUES are interpolated (a light blur, then bicubic-like

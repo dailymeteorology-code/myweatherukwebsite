@@ -453,10 +453,10 @@ function blendBytes(qa, qb, t, fill = -1) {
 }
 /* directions, the short way round; the frames' table turns bytes into degrees and `lo`..`hi` back */
 function blendAngles(a, b, t) {
-  const n = a.q.length, out = new Uint8Array(n), T = a.table;
+  const A = a.q, B = b.q, n = A.length, out = new Uint8Array(n), T = a.table;
   const lo = T[0], hi = T[254], k = 254 / (hi - lo);
   for (let i = 0; i < n; i++) {
-    const p = a.q[i], q = b.q[i];
+    const p = A[i], q = B[i];
     if (p === NONE || q === NONE) { out[i] = t < 0.5 ? p : q; continue; }
     const da = T[p], d = ((T[q] - da + 540) % 360) - 180;
     out[i] = Math.max(0, Math.min(254, Math.round((((da + t * d) % 360 + 360) % 360 - lo) * k)));

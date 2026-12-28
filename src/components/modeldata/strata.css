@@ -119,6 +119,9 @@
 .mdt-tick { position: absolute; top: 34px; width: 2px; height: 7px; border-radius: 1px; background: var(--md-sub); opacity: 0.78; pointer-events: none;
   transition: opacity 0.25s ease, height 0.25s ease, top 0.25s ease; }
 .mdt-tick.is-wait { top: 36px; height: 3px; background: var(--md-faint); opacity: 0.32; }
+.mdt-tick.is-minor { width: 1px; height: 4px; opacity: 0.5; }
+/* a radar picture worked out between two images: the word under its time */
+.mdt-made { margin-left: 5px; padding: 0 5px; border-radius: 5px; font-style: normal; font-weight: 650; background: var(--md-tag, rgba(127, 140, 160, 0.22)); }
 /* the count beside the time: a ring that fills as the steps load */
 .mdt-load { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 0 4px; color: var(--md-ink); font-variant-numeric: tabular-nums; cursor: default; }
 .mdt-load svg { width: 20px; height: 20px; transform: rotate(-90deg); flex-shrink: 0; }

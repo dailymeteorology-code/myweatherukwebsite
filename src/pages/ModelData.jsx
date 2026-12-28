@@ -59,6 +59,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { novaRecentRuns, novaRun, runName, riskAreas, NOVA_LEVELS, OUTLOOK_KEY, londonDay } from '@/lib/novaOutlook';
 import LiveOutage from '@/components/LiveOutage';
 import { layerHealth } from '@/lib/liveHealth';
+import { betweenTime, wantsBetween } from '@/lib/radarTimeline';
 import { noteRadar, radarIn, radarSteps } from '@/lib/radarStart';
 import { modelNeedsAccount } from '@/lib/accountAccess';
 import { AccountNeeded, useMember } from '@/components/auth/AccountGate';
@@ -565,7 +566,7 @@ function readLink() {
 }
 /* the line under a live layer's headline */
 const liveLine = (it) => (it.src === 'radar' || it.src === 'radar_type'
-  ? `The Met Office 1 km rain radar, every 15 minutes${it.src === 'radar_type' ? ', each echo typed by the UKV and the station reports' : ''}`
+  ? `The Met Office 1 km rain radar: a new image every 15 minutes, and estimates every 5 minutes between them${it.src === 'radar_type' ? ', each echo typed by the UKV and the station reports' : ''}`
   : it.src.startsWith('now_') ? 'Now: the UKV corrected by the latest station reports, every 15 minutes'
     : it.src.startsWith('sat_') ? 'Meteosat imagery from EUMETSAT' : '');
 const imgCache = {};
@@ -706,15 +707,22 @@ function Sheet({ title, note, onClose, children, tall, clear }) {
 
 /* the value at a point through the steps: a small line, the step on show marked; click a
    point to go to that step */
-function Sparkline({ values, at, onPick, w = 268, h = 54 }) {
+function Sparkline({ values, at, onPick, times = null, w = 268, h = 54 }) {
   const t = React.useContext(ThemeCtx);
   const fin = values.filter((v) => Number.isFinite(v));
   if (fin.length < 2) return null;
   const lo = Math.min(...fin), hi = Math.max(...fin), span = hi - lo || 1;
-  const X = (i) => 4 + (i / Math.max(1, values.length - 1)) * (w - 8), Y = (v) => h - 5 - ((v - lo) / span) * (h - 10);
+  /* each step as far along as its place in the list, or (`times`) as its time */
+  const n = Math.max(1, values.length - 1), share = (i) => (times ? (times[i] - times[0]) / Math.max(1, times[n] - times[0]) : i / n);
+  const X = (i) => 4 + share(i) * (w - 8), Y = (v) => h - 5 - ((v - lo) / span) * (h - 10);
   let d = '', pen = false;
   values.forEach((v, i) => { if (Number.isFinite(v)) { d += `${pen ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; } else pen = false; });
-  const pick = (e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(Math.round(((e.clientX - r.left) / r.width * w - 4) / (w - 8) * (values.length - 1))); };
+  const pick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * w - 4) / (w - 8);
+    let best = 0;
+    values.forEach((_, i) => { if (Math.abs(share(i) - x) < Math.abs(share(best) - x)) best = i; });
+    onPick(best);
+  };
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} onClick={pick} style={{ display: 'block', cursor: 'pointer' }}>
       <path d={d} fill="none" stroke={t.light ? '#1f6fe0' : '#7cc8ff'} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
@@ -1142,8 +1150,21 @@ export default function ModelData() {
       .then((j) => j && setObsStrikes((o) => ({ ...o, [obsDayShown]: (j.strikes || []).map((s) => [s[1], s[2]]) }))).catch(() => {});
   }, [obsDayShown, showLightning, obsStrikes]);
 
-  const liveRun = useMemo(() => (liveProd?.times?.length
-    ? { run: liveProd.times[liveProd.times.length - 1], steps: liveProd.times.map((t) => Date.parse(t)) } : null), [liveProd]);
+  /* The radar's steps (28 Dec 2026, the user: "also auto generate frames for missing 5 min frames between the 15 min uploads"): its images,
+     and among them the pictures worked out on the server for every five minutes between (lib/radarTimeline), each once it is in, so that
+     neither playing nor the timeline ever waits for one. A phone has those of the last three hours; a browser asked to save data, none. */
+  const between = useMemo(() => {
+    if (!isLive || !RADARS.has(liveItem.src) || !liveProd?.between?.length || !liveProd.times?.length || !wantsBetween()) return [];
+    const images = new Set(liveProd.times.map((t) => Date.parse(t)));
+    const since = Date.parse(liveProd.times[liveProd.times.length - 1]) - (window.innerWidth < 768 ? 3 : 12) * 3600e3;
+    return liveProd.between.map((name) => ({ name, at: betweenTime(name) })).filter((b) => b.at > since && !images.has(b.at));
+  }, [isLive, liveItem, liveProd]);
+  const betweenIn = between.filter((b) => frames[b.at]).map((b) => b.at).join();
+  const liveRun = useMemo(() => {
+    if (!liveProd?.times?.length) return null;
+    const images = liveProd.times.map((t) => Date.parse(t)), made = betweenIn ? betweenIn.split(',').map(Number) : [];
+    return { run: liveProd.times[images.length - 1], newest: images[images.length - 1], steps: [...images, ...made].sort((a, b) => a - b), made: new Set(made) };
+  }, [liveProd, betweenIn]);
   const obsRun = useMemo(() => (obsDays?.length ? { run: obsDays[obsDays.length - 1], steps: obsDays.map(dayMs) } : null), [obsDays]);
   const timeSteps = isLive || isObs;                       // steps are times (ms), not forecast hours
   const hasObsDays = !!obsDays?.length;
@@ -1313,23 +1334,26 @@ export default function ModelData() {
   useEffect(() => {
     if (!isLive || !liveProd?.times?.length || !liveProd.ext) return undefined;
     const ac = new AbortController();
-    const times = liveProd.times, id = liveId(liveProd);
-    const at = wantStep.current && times.some((t) => Date.parse(t) === wantStep.current) ? wantStep.current : Date.parse(times[times.length - 1]);
-    const todo = times.filter((t) => !liveWant.current.has(id(t)));
+    const times = liveProd.times, id = liveId(liveProd), msOf = (t) => betweenTime(t) ?? Date.parse(t);
+    const every = [...times, ...between.map((b) => b.name)], on = new Set(every.map(msOf));
+    const at = wantStep.current && on.has(wantStep.current) ? wantStep.current : Date.parse(times[times.length - 1]);
+    const todo = every.filter((t) => !liveWant.current.has(id(t)));
     todo.forEach((t) => liveWant.current.add(id(t)));
     const shown = new Set();
+    setFrames((o) => { const old = Object.keys(o).filter((k) => !on.has(Number(k))); if (!old.length) return o; const n = { ...o }; for (const k of old) delete n[k]; return n; });
     /* as the forecast layers' (lib/modelViewer framePool): six on their way at all times, nearest
-       the time on screen first; any not shown when this ends are asked for again next time */
+       the time on screen first (those worked out between the radar's images after all of these); any
+       not shown when this ends are asked for again next time */
     const pool = framePool({
       load: (t) => loadLive(liveItem.src, t, liveProd.ext, ac.signal),
-      near: (t) => Math.abs(Date.parse(t) - at),
-      got: (b) => { const add = {}; for (const t in b) { shown.add(t); add[Date.parse(t)] = b[t]; } setFrames((o) => ({ ...o, ...add })); },
+      near: (t) => Math.abs(msOf(t) - at) + (betweenTime(t) ? 1e9 : 0),
+      got: (b) => { const add = {}; for (const t in b) { shown.add(t); add[msOf(t)] = b[t]; } setFrames((o) => ({ ...o, ...add })); },
       failed: (t) => liveWant.current.delete(id(t)),
     });
     pool.add(todo);
     return () => { pool.stop(); ac.abort(); for (const t of todo) if (!shown.has(t)) liveWant.current.delete(id(t)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLive, liveSrc, liveProd]);
+  }, [isLive, liveSrc, liveProd, between]);
 
   /* observed: the chosen field for each day, the day on screen first; today's is refetched
      as it fills in, past days are fixed */
@@ -1518,14 +1542,24 @@ export default function ModelData() {
     if (!warnMemo.current.has(key)) warnMemo.current.set(key, list);
     return warnMemo.current.get(key);
   }, [shapesOn]);
-  const atLatest = useRef(true);
+  /* Live and Observed open at the newest and stay with it as more come in (for the radar its newest image, not what is carried on from it:
+     `run.newest`), or with the last step of all when that is on show; at any other step, the time on show stays when the list grows or
+     moves on (as do the ends of the part chosen for a GIF or video). */
+  const newest = run?.newest != null ? steps.indexOf(run.newest) : steps.length - 1;
+  const atLatest = useRef('newest'), stepsWere = useRef(null);
   useEffect(() => {
     if (!timeSteps || !steps.length) return;
-    const goLatest = atLatest.current;                   // read now: the updater runs after the next effects
-    setIdx((i) => (goLatest ? steps.length - 1 : Math.min(i, steps.length - 1)));
-  }, [timeSteps, steps]);
-  useEffect(() => { if (timeSteps) atLatest.current = idx >= steps.length - 1; }, [timeSteps, idx, steps.length]);
-  useEffect(() => { if (timeSteps) atLatest.current = true; }, [timeSteps, liveSrc]);
+    const go = atLatest.current, was = stepsWere.current;                                       // read now: the updater runs after the next effects
+    stepsWere.current = steps;
+    const same = (i) => {
+      const t = was?.[Math.min(i, was.length - 1)];
+      return t == null ? Math.min(i, steps.length - 1) : steps.reduce((b, s, k) => (Math.abs(s - t) < Math.abs(steps[b] - t) ? k : b), 0);
+    };
+    setIdx((i) => (go === 'newest' ? newest : go ? steps.length - 1 : same(i)));
+    setExp((e) => (e.from || e.to != null ? { ...e, from: e.from ? same(e.from) : 0, to: e.to == null ? null : same(e.to) } : e));
+  }, [timeSteps, steps, newest]);
+  useEffect(() => { if (timeSteps) atLatest.current = idx === newest ? 'newest' : idx >= steps.length - 1 ? 'last' : ''; }, [timeSteps, idx, newest, steps.length]);
+  useEffect(() => { if (timeSteps) { atLatest.current = 'newest'; stepsWere.current = null; } }, [timeSteps, liveSrc]);
   /* the observed day named in the address, once the days are listed */
   const linkDay = useRef(link?.mode === 'observed' ? link.t : null);
   useEffect(() => {
@@ -1852,8 +1886,8 @@ export default function ModelData() {
   /* where the live and observed layers are from (a forecast's key names its model and run) */
   const credit = !model || !timeSteps ? '' : isObs
     ? (['precip_total', 'rain_rate_max'].includes(obsKey) ? 'Met Office radar via AWS' : 'UKV analysis + METAR station reports')
-    : (liveItem.src === 'radar' ? 'Met Office radar via AWS' : liveItem.src === 'radar_type' ? 'Met Office radar via AWS · type from UKV + METAR'
-      : liveItem.src === 'now_wx' ? `UKV + METAR + ${livePart ? 'MWUK' : 'Met Office radar'}` : liveItem.src.startsWith('now_') ? 'UKV + METAR station reports' : liveProd?.source?.startsWith('Meteosat') ? `${liveProd.source} · EUMETSAT` : 'EUMETSAT');
+    : RADARS.has(liveItem.src) ? `Met Office radar via AWS${run?.made?.size ? ' · 5-min steps estimated' : ''}${liveItem.src === 'radar_type' ? ' · type from UKV + METAR' : ''}`
+      : liveItem.src === 'now_wx' ? `UKV + METAR + ${livePart ? 'MWUK' : 'Met Office radar'}` : liveItem.src.startsWith('now_') ? 'UKV + METAR station reports' : liveProd?.source?.startsWith('Meteosat') ? `${liveProd.source} · EUMETSAT` : 'EUMETSAT';
   /* the line under the headline and the badge, for the STRATA graphic */
   const radarObs = ['precip_total', 'rain_rate_max'].includes(obsKey);
   /* the line under the headline: only the Chances' question (the user asked, 15 Nov 2026, for no short
@@ -1861,14 +1895,17 @@ export default function ModelData() {
   const chromeSub = isProb ? probLine(preset, dir, fmtThr(thr), fmeta?.unit, model?.members) : '';
   const timeBadge = isObs ? (radarObs ? 'MET OFFICE RADAR' : 'UKV + STATIONS')
     : isLive ? (liveItem.src.startsWith('sat_') ? 'METEOSAT' : liveItem.src.startsWith('now_') ? 'UKV + STATIONS' : 'MET OFFICE RADAR') : null;
+  /* a radar picture worked out between two images says so when it stands still; in motion, where every third is an image, the word would only
+     flicker, and the source's line says it for them all */
+  const moving = useRef(false);
   const chromeFor = useCallback((f) => (f && model && vmeta ? {
     variable: underMeta ? `${vmeta.label} · colours: ${underMeta.label.toLowerCase()}` : vmeta.label, unit: underMeta ? underMeta.unit : vmeta.unit,
     valid: f.head.valid, logo: statics?.logo, ...(timeSteps ? { credit } : creditOf(model, run, f.head.step)),
     scale: underMeta ? scaleFor(underVar) : (isLive && liveItem.src.startsWith('sat_')) || ['wdir10', 'mwd'].includes(scaleKey) ? {} : scaleFor(scaleKey),
     dayOnly: isObs,
     sub: chromeSub, source: timeSteps ? credit : sourceOf(model),
-    badge: timeSteps ? [timeBadge, isObs ? 'OBSERVED' : liveDown ? 'NOT LIVE' : 'LIVE'] : badgeOf(model, run, f.head.step, varKey),
-  } : null), [model, vmeta, run, varKey, scaleKey, statics, credit, isLive, isObs, liveItem, liveDown, timeSteps, underMeta, underVar, chromeSub, timeBadge]);
+    badge: timeSteps ? [timeBadge, isObs ? 'OBSERVED' : liveDown ? 'NOT LIVE' : f.head.made && !playing && !moving.current ? 'ESTIMATED' : 'LIVE'] : badgeOf(model, run, f.head.step, varKey),
+  } : null), [model, vmeta, run, varKey, scaleKey, statics, credit, isLive, isObs, liveItem, liveDown, timeSteps, underMeta, underVar, chromeSub, timeBadge, playing]);
   const metaB = !modelB ? null : isProb ? vmeta : cat?.variables?.[varB];
   /* the second window's: with nothing to show at this time, the time and a word saying why */
   const chromeForB = useCallback((f, ms) => {
@@ -2175,16 +2212,17 @@ export default function ModelData() {
     ctx.restore();
   }, [view, frame, layersFor, paneA, windowsFor, twoWin, diffOn, paneDiff, diffRaw, gridName, frameRect, bleedInset, interacting, pin, T]);
 
-  /* playback */
+  /* playback: a beat a step; the radar's five minutes share theirs, so that its loop takes as long with them as without */
+  const beat = run?.made?.size && idx + 1 < steps.length ? speed * Math.min(1, (steps[idx + 1] - steps[idx]) / 9e5) : speed;
   useEffect(() => {
     if (!playing || steps.length < 2) return undefined;
     const t = setInterval(() => setIdx((i) => {
       const lo = isLive && loopFrom != null ? Math.max(0, steps.findIndex((x) => x >= loopFrom)) : 0;
       const n = i + 1 >= steps.length || i + 1 < lo ? lo : i + 1;
       return frames[steps[n]] ? n : i;
-    }), speed);
+    }), beat);
     return () => clearInterval(t);
-  }, [playing, steps, frames, speed, isLive, loopFrom]);
+  }, [playing, steps, frames, beat, isLive, loopFrom]);
 
   /* keyboard: left/right step, Home/End, space plays, + and - zoom, Esc closes panels */
   const keyRef = useRef({});
@@ -2445,8 +2483,9 @@ export default function ModelData() {
     const typical = known.length ? known[known.length >> 1] : 3600e3;
     const spans = gaps.map((g) => g ?? typical);
     const total = spans.reduce((n, g) => n + g, 0) || 1;
-    const length = Math.min(gif ? 15 : 30, Math.max(4, 1.4 * Math.max(1, spans.length) ** 0.62)) * 1000;   // ms of motion
-    const msOf = (g) => Math.max(180, (g / total) * length);                                          // no step a blink
+    const five = list.some((s) => frames[s].head.made), parts = five ? total / 9e5 : spans.length;     // (the radar's five minutes count as its images do)
+    const length = Math.min(gif ? 15 : 30, Math.max(4, 1.4 * Math.max(1, parts) ** 0.62)) * 1000;       // ms of motion
+    const msOf = (g) => Math.max(five ? 60 : 180, (g / total) * length);                               // no step a blink
     const plan = [];
     const hold = (i, ms) => {
       if (gif) { plan.push({ i, t: 0, delay: Math.round(ms) }); return; }                                // a GIF frame can simply stay
@@ -2515,6 +2554,7 @@ export default function ModelData() {
       ctx.globalAlpha = 1;
     };
     gifCancel.current = false;
+    moving.current = true;
     setExp((e) => ({ ...e, busy: 0, job, err: null }));
     try {
       const blob = await (job === 'gif' ? makeGif : makeVideo)({
@@ -2528,6 +2568,7 @@ export default function ModelData() {
       setExp((x) => ({ ...x, err: e.message }));
       return null;
     } finally {
+      moving.current = false;
       setExp((e) => ({ ...e, busy: null }));
     }
   };
@@ -3179,7 +3220,7 @@ export default function ModelData() {
       const img = cv.toDataURL('image/jpeg', 0.84);
       const who = isObs ? 'Observed' : isLive ? 'Live' : `${SHORT_NAMES[model.id] || model.label}${isProb ? ' chances' : ''}`;
       const what = isProb ? `${layerLabel} ${dir === 'above' ? '≥' : '≤'} ${fmtThr(thr)} ${fmeta?.unit || ''}`.trim() : layerLabel;
-      const title = `${who} · ${what}${validLabel ? ` · ${validLabel}` : ''}`;
+      const title = `${who} · ${what}${validLabel ? ` · ${validLabel}` : ''}${frame.head.made ? ' (estimated)' : ''}`;
       const desc = caption || (run && !timeSteps ? `Run ${runLabel(run.run)} · T+${step} · MyWeatherUK Model Data` : 'MyWeatherUK Model Data');
       const r = await fetch(`${API}/share`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ img, q: linkQuery(true), title, desc }) });
       const d = await r.json().catch(() => ({}));
@@ -3297,7 +3338,7 @@ export default function ModelData() {
   const pickerNote = !model ? '' : simple && !isProb && !isLive && !isObs ? 'Simple mode: the main layers. Turn it off in Map to see all of them.' : isObs
     ? "Each day's highs, lows and totals across the UK and Ireland, kept from 20 October 2026 onwards: step back through the days on the timeline. Temperature, wind, pressure and humidity come from a 15-minute analysis that starts from the Met Office UKV model and is pulled to what the airport weather stations (METAR) measured; rainfall is the Met Office radar's own total."
     : isLive
-      ? "Live, observed: Met Office 1 km rain radar every 15 minutes (AWS), Meteosat-12 imagery every 10 minutes and Meteosat 0° every 15 (EUMETSAT), lightning from the Met Office LEELA network. 'Now' layers are a 15-minute analysis: the Met Office UKV model corrected to the UK and Irish airport weather reports (METAR), with the radar's rain and LEELA lightning for the weather symbols."
+      ? "Live, observed: Met Office 1 km rain radar every 15 minutes (AWS), with a picture estimated for every 5 minutes between its images from the way the rain moves, Meteosat-12 imagery every 10 minutes and Meteosat 0° every 15 (EUMETSAT), lightning from the Met Office LEELA network. 'Now' layers are a 15-minute analysis: the Met Office UKV model corrected to the UK and Irish airport weather reports (METAR), with the radar's rain and LEELA lightning for the weather symbols."
       : isProb
         ? `${model.label}: ${model.members} members. The chance is the share of members past your threshold, so drag the slider to ask a different question. Flooding uses 24 h rain or ECMWF runoff (wet ground runs off more); it is a signal, not a river forecast.`
         : model.source;
@@ -3751,7 +3792,7 @@ export default function ModelData() {
               </div>
               {numeric && fin.length > 1 && (
                 <>
-                  <Sparkline values={vals} at={at} w={narrow ? Math.min(496, (stageRef.current?.clientWidth || 360) - 44) : 268}
+                  <Sparkline values={vals} at={at} times={run?.made?.size ? steps : null} w={narrow ? Math.min(496, (stageRef.current?.clientWidth || 360) - 44) : 268}
                     onPick={(i) => { setPlaying(false); setIdx(Math.max(0, Math.min(steps.length - 1, i))); }} />
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: T.ink2 }}>
                     <span>{stepLabel(steps[0])}</span>
@@ -3842,7 +3883,7 @@ export default function ModelData() {
   };
   const slider = (
     <Timeline times={stepTimes} idx={Math.min(idx, Math.max(0, steps.length - 1))} onPick={(i) => { setPlaying(false); setIdx(i); }}
-      loaded={(i) => !!frames[steps[i]]} label={tipLabel} />
+      loaded={(i) => !!frames[steps[i]]} label={tipLabel} minor={run?.made?.size ? (i) => run.made.has(steps[i]) : null} />
   );
   const playBtn = (
     <button type="button" className="mdt-play" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pause (space)' : 'Play (space)'} aria-label={playing ? 'Pause' : 'Play'}
@@ -3871,7 +3912,7 @@ export default function ModelData() {
   const timeLabel = (
     <span className="mdt-time">
       <b><i>{dayPart}</i>{hourPart ? ` · ${hourPart}` : ''}</b>
-      <span>{subLabel}{(phone || tightBar) && loadMeter}</span>
+      <span>{subLabel}{frame?.head?.made && !playing && <em className="mdt-made">Estimated</em>}{(phone || tightBar) && loadMeter}</span>
     </span>
   );
   /* a tool in the phone's column: an icon in a finger-sized square, its name for screen readers and on a long press */

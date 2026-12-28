@@ -1222,6 +1222,9 @@ html:not([lang^='en']):not([lang='zh']) .lw-today-text p { grid-template-columns
 .lw-radar-ticks { height: 28px; cursor: pointer; touch-action: none; }
 .lw-radar-ticks:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; border-radius: 6px; }
 i.lw-tick { display: block; pointer-events: none; }
+/* a picture worked out between two of the radar's images (28 Dec 2026): a small mark between theirs */
+.lw-tag.is-mid { background: rgba(255, 255, 255, 0.16); color: rgba(255, 255, 255, 0.86); }
+.lw-radar.is-light .lw-tag.is-mid { background: rgba(15, 23, 42, 0.1); color: rgba(15, 23, 42, 0.72); }
 /* the key: one small strip, a bar and a word for each kind (4 Dec 2026: it was a panel a third of the map wide) */
 .lw-radar-key.is-float {
   position: absolute; left: 10px; bottom: 74px; z-index: 700; margin: 0; max-width: calc(100% - 20px); display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 7px;
@@ -1279,6 +1282,7 @@ html.lw-radar-full, html.lw-radar-full body { overflow: hidden; }
 .lw-radar-dock .lw-radar-btn.is-round svg { width: 13px; height: 13px; }
 .lw-radar-ticks { height: 20px; gap: 2px; }
 .lw-radar-dock .lw-tick { height: 6px; }
+.lw-radar-dock .lw-tick.is-mid { height: 2px; }
 .lw-radar-dock .lw-tick.is-on { height: 11px; }
 .lw-radar .lw-radar-key.is-float { bottom: 50px; }
 .lw-radar .leaflet-control-zoom { margin-bottom: 52px !important; }
