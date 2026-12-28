@@ -225,7 +225,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
   useEffect(() => {
     const ac = new AbortController();
     let alive = true;
-    if (kept.current.at !== cutAt) { kept.current = { at: cutAt, crops: new Map(), any: false }; onShow.current = null; setFrames([]); setState('loading'); }
+    if (kept.current.at !== cutAt) { kept.current = { at: cutAt, crops: new Map(), any: false, whole: false, id: '', busy: false }; onShow.current = null; setFrames([]); setState('loading'); }
     const mine = kept.current, { crops } = mine;
     const get = async (u) => {
       if (!u) return null;
@@ -252,13 +252,16 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
     };
     const show = (list) => {
       if (!alive) return;
-      const all = inOrder(list), t = onShow.current;
+      const all = inOrder(list), t = onShow.current, id = all.map((f) => `${f.url} ${f.tcrop ? 1 : 0}`).join();
+      if (mine.id === id) return;                                                           // nothing new since the last look
+      mine.id = id;
       let i = Math.max(0, all.map((f) => f.kind).lastIndexOf('radar'));
       if (t != null) all.forEach((f, k) => { if (Math.abs(f.valid - t) < Math.abs(all[i].valid - t)) i = k; });
       mine.any = true;
       setFrames(all); setIdx(i); setState('ready');
     };
     (async () => {
+      mine.busy = true;
       try {
         const index = await fetch('/api/location/radar', { signal: ac.signal }).then((r) => r.json());
         const list = radarFrames(index, cutAt), between = list.filter((f) => f.kind === 'between'), rest = list.filter((f) => f.kind !== 'between');
@@ -267,21 +270,23 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
         const loop = await load(rest);
         if (!alive) return;
         if (!loop.length) { if (!mine.any) setState('none'); return; }
-        const had = between.filter((f) => crops.has(f.url) && crops.has(f.typeUrl));      // (a refresh: most of them are here)
-        show([...loop, ...await load(had)]);
-        if (between.length > had.length && wantsBetween()) show([...loop, ...await load([...between].reverse())]);
+        const had = between.filter((f) => crops.has(f.url) && crops.has(f.typeUrl)), more = between.length > had.length && wantsBetween();
+        if (!more || !mine.whole) show([...loop, ...await load(had)]);                       // (a refresh: all in one, or the time on show could be missing for a moment)
+        mine.whole = true;
+        if (more) show([...loop, ...await load([...between].reverse())]);
         const on = new Set(list.flatMap((f) => [f.url, f.typeUrl]));
         for (const u of crops.keys()) if (!on.has(u)) crops.delete(u);
       } catch (e) {
         if (alive && e?.name !== 'AbortError' && !mine.any) setState('none');
-      }
+      } finally { if (alive) mine.busy = false; }
     })();
     return () => { alive = false; ac.abort(); };
   }, [cutAt, uk, round]);
 
-  /* a new radar scan lands every fifteen minutes: look again every five while the page is in view */
+  /* a new scan lands every fifteen minutes and there is a new picture every five: look again every minute while the page is in view,
+     once the last look has fetched what it found */
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === 'visible') setRound((r) => r + 1); }, 5 * 60e3);
+    const t = setInterval(() => { if (document.visibilityState === 'visible' && !kept.current.busy) setRound((r) => r + 1); }, 60e3);
     return () => clearInterval(t);
   }, []);
   /* lightning: the Met Office LEELA strikes of the last three hours, every two minutes while on */

@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.48.002 | 2026-12-28 | Patch | — | New radar pictures show within a minute | The Christmas list (Dec) |
 | 1.48.001 | 2026-12-28 | Patch | — | The radar's menu above its key | The Christmas list (Dec) |
 | 1.48.000 | 2026-12-28 | Update | 15a5a57 | The radar every five minutes | The Christmas list (Dec) |
 | 1.47.000 | 2026-12-28 | Update | 312614d | Live maps go on when the radar is down | The Christmas list (Dec) |

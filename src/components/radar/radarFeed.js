@@ -25,7 +25,7 @@ const PARALLEL = 6;
 let index = null, indexAt = 0, indexP = null, indexTried = false;
 const bytes = new Map();              // url -> crop when in, null when it failed, a promise while on its way
 const readyOnce = new Set();          // frames that have been ready: they stay ready (no flicker on a refresh)
-const standIn = new Map();            // an hour ahead (ms) -> its picture as it was last in, on show until its newer one has come
+const standIn = new Map();            // a time (ms) that is ahead or worked out -> its picture as it was last in, on show until its newer one has come
 let queue = [], running = 0;
 const subs = new Set();
 let snap = { frames: [], run: null, state: 'loading', newest: null };
@@ -38,19 +38,19 @@ const listFrames = () => radarFrames(index, 'scope=uk', '&km=1').filter((f) => f
 /* A frame is ready when its rain is in and its type is not still on its way (a type that failed, or that comes
    later, leaves the rain in the radar's own colours until it is in). One whose rain failed is left out; an hour ahead
    whose newer picture has not come, or failed, keeps the one it had; one worked out between two scans is there once both its
-   rain and its type are in, so that playing never waits for it. */
+   rain and its type are in, so that playing never waits for it, and it too keeps the one it had while its newer one (made with
+   the scan that has come in since) is on its way: the time someone is looking at never goes from under them. */
 const isIn = (v) => v != null && !(v instanceof Promise);
 function build() {
   const frames = [];
   for (const f of listFrames()) {
-    const crop = bytes.get(f.url), was = f.kind === 'ahead' ? standIn.get(f.valid) : null;
-    if (crop === null) { if (was) frames.push(was); continue; }
+    const crop = bytes.get(f.url), was = f.kind === 'radar' ? null : standIn.get(f.valid);
     const t = f.typeUrl ? bytes.get(f.typeUrl) : undefined;
-    if (f.kind === 'between' && !(isIn(crop) && isIn(t))) continue;
+    if (crop === null || (f.kind === 'between' && !(isIn(crop) && isIn(t)))) { if (was) frames.push(was); continue; }
     const ready = isIn(crop) && (readyOnce.has(f.url) || !(t instanceof Promise));
     if (ready) readyOnce.add(f.url);
     const one = { ...f, crop: isIn(crop) ? crop : null, tcrop: isIn(t) ? t : null, ready };
-    if (ready && f.kind === 'ahead') standIn.set(f.valid, one);
+    if (ready && f.kind !== 'radar') standIn.set(f.valid, one);
     frames.push(ready ? one : was || one);
   }
   const settled = indexTried && !indexP && !running && !queue.length;

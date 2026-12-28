@@ -282,11 +282,11 @@ export default function RadarScreen() {
   }, [isDark, chase]);
 
   /* the frames (radarFeed.js): everything the timeline needs whenever the tab comes on show (the newest scan is
-     usually in already), and the list of scans read again every five minutes while it shows */
+     usually in already), and the list of scans read again every minute while it shows: there is a new picture every five */
   useEffect(() => {
     if (!active) return undefined;
     loadRadar();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') loadRadar(true); }, 5 * 60e3);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') loadRadar(true); }, 60e3);
     return () => clearInterval(t);
   }, [active]);
 
