@@ -20,6 +20,8 @@
 
 import { base44 } from '@/api/base44Client';
 import { novaFetch } from '@/lib/novaRuns';
+import { LOST } from '@/lib/reach';
+import { v3Row } from '@/lib/tcmApp';
 
 const CACHE_PREFIX  = 'tcm_forecast_v4';
 const LATEST_PREFIX = 'tcm_forecast_v4_latest';
@@ -318,6 +320,8 @@ export async function loadRunByKeyFromDB(cacheKey) {
   } catch { return null; }
 }
 
+/** The region's newest published run; null when none has been published. One that could not be read throws, so that a page never says there is
+    none because the connection was slow (28 Dec 2026). */
 export async function loadLatestTCMFromDB(region) {
   // Fast path 1: in-memory cache (works even where localStorage is blocked).
   const mem = getLatestFromMem(region);
@@ -327,31 +331,26 @@ export async function loadLatestTCMFromDB(region) {
     const raw = localStorage.getItem(latestKey(region));
     if (raw) { const p = JSON.parse(raw); if (p?.grid?.length) { setLatestInMem(region, p); return p; } }
   } catch {}
-  try {
-    const rows = await Promise.race([
-      base44.entities.RiskGridCache.filter({ cache_key: dbLatestKey(region) }, '-generated_at', 1),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('DB timeout')), 7000)),
-    ]);
-    const payload = rows?.[0]?.grid_data;
-    if (!payload?.grid?.length) return null;
-    setLatestInMem(region, payload);
-    try { localStorage.setItem(latestKey(region), JSON.stringify({ ...payload, builtAt: payload.builtAt || Date.now() })); } catch {}
-    return payload;
-  } catch { return null; }
+  const payload = await newestRow(region);
+  if (!payload) return null;
+  setLatestInMem(region, payload);
+  try { localStorage.setItem(latestKey(region), JSON.stringify({ ...payload, builtAt: payload.builtAt || Date.now() })); } catch {}
+  return payload;
 }
+/* the newest run's row: half a minute at the most, some 25 kB on the way */
+const newestRow = (region) => Promise.race([
+  v3Row(dbLatestKey(region)),
+  new Promise((_, reject) => { setTimeout(() => reject(Object.assign(new Error(LOST), { lost: true })), 30e3); }),
+]);
 
 // Direct DB read of the region's latest published run — NO localStorage fast
 // path. Used for a background freshness check so a returning user who already
 // has an older run cached still picks up a newer admin-published run.
 export async function loadLatestTCMFromDBFresh(region) {
   try {
-    const rows = await Promise.race([
-      base44.entities.RiskGridCache.filter({ cache_key: dbLatestKey(region) }, '-generated_at', 1),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('DB timeout')), 7000)),
-    ]);
-    const payload = rows?.[0]?.grid_data;
-    if (payload?.grid?.length) { setLatestInMem(region, payload); return payload; }
-    return null;
+    const payload = await newestRow(region);
+    if (payload) setLatestInMem(region, payload);
+    return payload;
   } catch { return null; }
 }
 

@@ -4,8 +4,8 @@
 // Load order for EVERY user (admin and regular):
 //   1. exact-run localStorage cache   — instant, no network
 //   2. latest-run localStorage cache  — instant, no network
-//   3. RiskGridCache DB (admin's last saved run) — bounded by an 8 s timeout
-//   4. "no data" until an admin runs the model
+//   3. RiskGridCache DB (the last published run); when it cannot be read the page says so and tries again by itself
+//   4. "no data" when none has been published
 //
 // Regular users never trigger a live Open-Meteo fetch; only the admin "Run Model"
 // button does (via WeatherPatterns), so everyone sees the most recent admin-
@@ -19,6 +19,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { loadRunFromCache, loadLatestRunFromCache, loadLatestTCMFromDB, loadLatestTCMFromDBFresh, getLatestFromMem } from '@/lib/tcmForecastCache';
+import { AGAIN } from '@/lib/reach';
 import { RUN_CACHE_VERSION } from '@/components/tcm/riskConfig';
 
 const tcmRunCacheKey = (region, run) => `tcm_${RUN_CACHE_VERSION}_${region}_run_${run.toISOString().slice(0, 13)}`;
@@ -34,19 +35,24 @@ export default function useTCMData({ region, run }) {
   const [error, setError]         = useState(null);
   const [dataSource, setDataSource] = useState(null);   // 'cache' | 'db' | null
 
-  const loadToken = useRef(0);
+  const loadToken = useRef(0), again = useRef(0);
   const runMs = run?.getTime?.();
 
-  const load = useCallback(async () => {
+  /* quiet: asked again by itself, with what was said of it left on show */
+  const load = useCallback(async (quiet = false) => {
     const token = ++loadToken.current;
+    clearTimeout(again.current);
     const current = () => loadToken.current === token;
 
-    setError(null);
-    setLoading(true);
-    setProgress(0);
+    if (!quiet) {
+      setError(null);
+      setLoading(true);
+      setProgress(0);
+    }
 
-    const apply = (payload, source) => {
+    const apply = (payload, source, problem = null) => {
       if (!current()) return;
+      setError(problem);
       setData(payload);
       setDataSource(source);
       setProgress(payload ? 1 : 0);
@@ -81,17 +87,16 @@ export default function useTCMData({ region, run }) {
     const latest = loadLatestRunFromCache(region);
     if (latest?.grid?.length) { apply(latest, 'cache'); freshenFromDB(latest.builtAt); return; }
 
-    // 3. DB — bounded so we never hang on a slow/absent backend.
+    // 3. DB: bounded so we never hang on a slow/absent backend.
     try {
-      const dbPayload = await Promise.race([
-        loadLatestTCMFromDB(region),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('DB timeout')), 8000)),
-      ]);
+      const dbPayload = await loadLatestTCMFromDB(region);
       if (!current()) return;                          // superseded — drop
       if (dbPayload?.grid?.length) return apply(dbPayload, 'db');
     } catch (e) {
       if (!current()) return;
       console.warn('[useTCMData] DB load failed:', e?.message);
+      again.current = setTimeout(() => load(true), AGAIN);
+      return apply(null, null, e?.message || 'TCM V3 could not be read');
     }
 
     // 4. Nothing available.
@@ -102,7 +107,7 @@ export default function useTCMData({ region, run }) {
   // on cleanup so its async result can't land after a newer load has started.
   useEffect(() => {
     load();
-    return () => { loadToken.current++; };
+    return () => { loadToken.current++; clearTimeout(again.current); };
   }, [load]);
 
   // Mirror a DB payload into the per-run localStorage cache so the next load of
@@ -122,6 +127,6 @@ export default function useTCMData({ region, run }) {
     progress, setProgress,
     error, setError,
     dataSource,
-    retry: load,
+    retry: () => load(),
   };
 }

@@ -8,9 +8,9 @@
                 2 km or on Europe's own 10 km map (lib/stormArea.js).
 
    How a map is drawn is in lib/outlookPaint.js, its colours and key in lib/stormLooks.js. */
-import { base44 } from '@/api/base44Client';
 import { AREAS, projectionOf } from '@/lib/stormArea';
 import { airLead, heldField, isHeld, newerRun, newestRun, openRun } from '@/lib/novaRuns';
+import { reach } from '@/lib/reach';
 import { V3_LOOK } from '@/lib/stormLooks';
 import { RISKS, riskMap, riskOf } from '@/lib/stormRisk';
 
@@ -32,11 +32,18 @@ export async function listV3(region = 'uk') {
 }
 /* its map is latitude and longitude as they are: metres of a degree, so that it is drawn as any other grid */
 const DEGREE = 111195, PLAIN = { ...AREAS.uk, project: (lat, lon) => [lon * DEGREE, lat * DEGREE], rim: 60e3 };
+/** A run as it is stored, by its key; null when there is none under it. A connection that is lost throws (lib/reach.js): base44's own reader
+    answers it with an empty list, and the page then said that there was no run (28 Dec 2026). */
+export async function v3Row(key) {
+  const r = await reach(`/api/entities/RiskGridCache?${new URLSearchParams({ q: JSON.stringify({ cache_key: key }), sort: '-generated_at', limit: '1' })}`);
+  if (!r.ok) throw new Error('TCM V3 could not be read');
+  const g = (await r.json())?.[0]?.grid_data;
+  return g?.grid?.length ? g : null;
+}
 /** The newest V3 run, or an earlier one by its key (v3Of). */
 export async function loadV3(key = null) {
-  const rows = await base44.entities.RiskGridCache.filter({ cache_key: key || 'tcm_uk_latest' }, '-generated_at', 1);
-  const g = rows?.[0]?.grid_data;
-  if (!g?.grid?.length) throw new Error(key ? 'This run is no longer kept' : 'No TCM V3 run has been published yet');
+  const g = await v3Row(key || 'tcm_uk_latest');
+  if (!g) throw new Error(key ? 'This run is no longer kept' : 'No TCM V3 run has been published yet');
   return v3Of(g);
 }
 /** A V3 run as it is stored, as maps: { run, builtAt, models (what it was made from), runStartMs, days, summary, grid, field(day, hazard): its scores (0-100), row 0 =

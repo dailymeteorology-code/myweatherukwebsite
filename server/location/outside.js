@@ -40,6 +40,13 @@ function cached(key, ttlMs, make) {
   return value;
 }
 const settle = (p) => p.then((v) => v ?? null, () => null);
+/* the same, or LATE when it is not here by `end` (a moment): it is read on all the same, and is there for the next to ask */
+const LATE = Symbol('late');
+const by = (end, p) => new Promise((ok) => {
+  const id = setTimeout(() => ok(LATE), Math.max(0, end - Date.now()));
+  settle(p).then((v) => { clearTimeout(id); ok(v); });
+});
+const SOON = 2500, WHOLE = 20e3;                                  // how long an answer waits for its slowest source (ms)
 const cell = (lat, lon, dp = 2) => `${lat.toFixed(dp)},${lon.toFixed(dp)}`;
 const decode = (s) => String(s || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
   .replace(/&deg;/g, '°').replace(/&acute;/g, '´').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
@@ -157,14 +164,29 @@ async function airQuality(lat, lon) {
 
 /* ── the nearest tide gauge, and its last 26 hours ── */
 const EA = 'https://environment.data.gov.uk/flood-monitoring';
-async function tideGauge(lat, lon) {
-  /* (the stations search is slow, up to 20 s; a place's answer is kept a day) */
-  const st = await cached(`tg:${cell(lat, lon, 1)}`, 864e5, () => get(`${EA}/id/stations?lat=${lat.toFixed(3)}&long=${lon.toFixed(3)}&dist=12&parameter=level&qualifier=Tidal%20Level`, { timeout: 30000 }));
-  const near = (st.items || []).map((s) => {
+/** Its list of tide gauges as the page needs them: [{ name, lat, lon, measure, unit }]. */
+export function gaugesIn(list) {
+  return (list || []).map((s) => {
     const ms = [].concat(s.measures || []).filter((m) => m.qualifier === 'Tidal Level');
     const m = ms.find((x) => x.unitName === 'mAOD') || ms[0];
-    return m && Number.isFinite(s.lat) && Number.isFinite(s.long) ? { name: s.label, km: haversineKm(lat, lon, s.lat, s.long), measure: m['@id'], unit: m.unitName } : null;
-  }).filter(Boolean).sort((a, b) => a.km - b.km)[0];
+    return m?.['@id'] && Number.isFinite(s.lat) && Number.isFinite(s.long) ? { name: s.label, lat: s.lat, lon: s.long, measure: m['@id'], unit: m.unitName } : null;
+  }).filter(Boolean);
+}
+/** The one nearest a place, within 12 km, and how far it is. */
+export function nearestGauge(gauges, lat, lon) {
+  let best = null, km = 12;
+  for (const g of gauges) { const d = haversineKm(lat, lon, g.lat, g.lon); if (d <= km) { km = d; best = g; } }
+  return best && { ...best, km };
+}
+/* All of them (some 250) in one request of about ten seconds, kept a day. Its search for those near one place took up to 38 seconds, and
+   the flood warnings of a place waited for it (28 Dec 2026). */
+const tideGauges = () => cached('tides', 864e5, async () => {
+  const all = gaugesIn((await get(`${EA}/id/stations?parameter=level&qualifier=Tidal%20Level&_limit=2000`, { timeout: 60000 })).items);
+  if (!all.length) throw new Error('No tide gauges in the list');
+  return all;
+});
+async function tideGauge(lat, lon) {
+  const near = nearestGauge(await tideGauges(), lat, lon);
   if (!near) return null;
   const since = new Date(Date.now() - 26 * 36e5).toISOString().slice(0, 19) + 'Z';
   const r = await cached(`tgr:${near.measure}`, 10 * 60e3, () => get(`${near.measure.replace(/^http:/, 'https:')}/readings?_sorted&since=${since}&_limit=400`));
@@ -199,19 +221,24 @@ function normalFor(lat, lon, where) {
   return { district: key, name: s.name || key.replace(/_/g, ' '), period: normalsFile().period || '1991–2020', tmax: m('Tmax'), tmin: m('Tmin'), rain: m('Rainfall') };
 }
 
-/** Everything outside for a place; each part null (or empty) when its source has nothing or fails. */
-export async function outsideAt(lat, lon) {
-  const where = await settle(regionOf(lat, lon));
+/** Everything outside for a place; each part null (or empty) when its source has nothing or fails. The answer waits `wait` ms at the
+    most: the parts still on their way then are named in `late`, and are there when it is asked for again. */
+export async function outsideAt(lat, lon, wait = WHOLE) {
+  const end = Date.now() + wait, late = [];
+  const part = async (name, p) => { const v = await by(end, p); if (v !== LATE) return v; late.push(name); return null; };
+  const where = await part('where', regionOf(lat, lon));
   const scot = where?.country ? where.country === 'Scotland' : inScotland(lat, lon);
   const england = where?.country ? where.country === 'England' : !scot && lat < 55.9 && lon > -5.8;
   const [ea, sepa, health, air, tide] = await Promise.all([
-    england ? settle(eaFloods(lat, lon)) : null,
-    scot ? settle(sepaFloods()) : null,
-    where?.country === 'England' ? settle(healthAlerts(where.region)) : null,
-    settle(airQuality(lat, lon)),
-    england ? settle(tideGauge(lat, lon)) : null,
+    england ? part('floods', eaFloods(lat, lon)) : null,
+    scot ? part('floods', sepaFloods()) : null,
+    where?.country === 'England' ? part('health', healthAlerts(where.region)) : null,
+    part('air', airQuality(lat, lon)),
+    england ? part('tide', tideGauge(lat, lon)) : null,
   ]);
+  if (late.includes('where')) late.push('health', 'normal');          // (both hang on the region)
   return {
+    ...(late.length ? { late } : null),
     where: where ? { country: where.country, region: where.region } : null,
     floods: ea?.length || sepa?.length ? { england: ea || [], scotland: sepa || [] } : null,
     health: health?.length ? health : null,
@@ -221,10 +248,11 @@ export async function outsideAt(lat, lon) {
   };
 }
 
-/** GET /api/location/outside?lat=&lon= */
+/** GET /api/location/outside?lat=&lon=[&soon=1]: with `soon` what is there within a moment, for a page that asks again for what is `late`
+    (src/components/location/OutsideCards.jsx); without it everything, as the iPhone app asks for it. */
 export function mountOutside(app) {
   /* the shared feeds read ahead and kept warm, so no reader waits for the 1.7 MB air quality forecast */
-  const warm = () => { settle(airSites()); settle(cached('uk:cold', 20 * 60e3, () => get(`${UKHSA}/cold`))); settle(cached('uk:heat', 20 * 60e3, () => get(`${UKHSA}/heat`))); };
+  const warm = () => { settle(airSites()); settle(tideGauges()); settle(cached('uk:cold', 20 * 60e3, () => get(`${UKHSA}/cold`))); settle(cached('uk:heat', 20 * 60e3, () => get(`${UKHSA}/heat`))); };
   setTimeout(warm, 20e3);
   setInterval(warm, 20 * 60e3).unref?.();
   const answers = new Map();                                       // per 0.01° cell, five minutes
@@ -234,7 +262,8 @@ export function mountOutside(app) {
     const key = cell(lat, lon);
     const hit = answers.get(key);
     try {
-      const body = hit && Date.now() - hit.at < 5 * 60e3 ? hit.body : await outsideAt(lat, lon);
+      const body = hit && Date.now() - hit.at < 5 * 60e3 ? hit.body : await outsideAt(lat, lon, req.query.soon === '1' ? SOON : WHOLE);
+      if (body.late) { res.set('Cache-Control', 'no-store'); return res.json(body); }
       if (!hit || hit.body !== body) { answers.set(key, { at: Date.now(), body }); if (answers.size > 3000) answers.delete(answers.keys().next().value); }
       res.set('Cache-Control', 'public, max-age=120');
       res.json(body);

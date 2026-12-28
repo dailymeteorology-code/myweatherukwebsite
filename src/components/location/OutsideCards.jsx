@@ -8,23 +8,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Waves, HeartPulse, ExternalLink, Leaf, Droplets } from 'lucide-react';
 import { hhmm, dayLabel, ukDay } from '@/lib/ukvLocation';
-import { fetchOutside, FLOOD_LEVELS, HEALTH_COLOURS, tideNow, DAQI_COLOURS, daqiWord, DAQI_ADVICE } from '@/lib/location/outside';
+import { fetchOutside, withLate, FLOOD_LEVELS, HEALTH_COLOURS, tideNow, DAQI_COLOURS, daqiWord, DAQI_ADVICE } from '@/lib/location/outside';
 
-/** The outside feeds for a place: null until they arrive (or when they cannot be read). */
+/** The outside feeds for a place: null until they arrive (or when they cannot be read). What is late, or could not be read, is asked for
+    again a few times, and everything every ten minutes. */
+const AGAIN = [3e3, 6e3, 12e3, 25e3, 50e3];
 export function useOutside(lat, lon) {
   const [v, setV] = useState(null);
   useEffect(() => {
     setV(null);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return undefined;
-    let alive = true, ac = null;
+    let alive = true, ac = null, again = 0, tries = 0;
     const go = () => {
-      if (document.hidden) return;
       ac?.abort(); ac = new AbortController();
-      fetchOutside(lat, lon, ac.signal).then((x) => { if (alive) setV(x); }).catch(() => {});
+      const { signal } = ac;
+      const later = () => { if (alive && !signal.aborted && tries < AGAIN.length) again = setTimeout(go, AGAIN[tries++]); };
+      fetchOutside(lat, lon, signal).then((x) => { if (alive && !signal.aborted) { setV((had) => withLate(x, had)); if (x.late) later(); } }, later);
     };
     go();
-    const id = setInterval(go, 10 * 60e3);
-    return () => { alive = false; ac?.abort(); clearInterval(id); };
+    const id = setInterval(() => { if (document.hidden) return; clearTimeout(again); tries = 0; go(); }, 10 * 60e3);
+    return () => { alive = false; ac?.abort(); clearTimeout(again); clearInterval(id); };
   }, [lat, lon]);
   return v;
 }

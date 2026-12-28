@@ -299,10 +299,14 @@ export default function TCMScreen() {
   }, [active, engine]);
   useEffect(() => {
     if (engine !== 'v3' || (v3 && (picked.v3 || round === v3.round))) return undefined;
-    let alive = true;
+    let alive = true, again;
     loadV3(picked.v3).then((d) => { if (alive) { setV3s((x) => ({ ...x, [picked.v3 || 'latest']: { ...d, round } })); setErr((e) => ({ ...e, v3: null })); } })
-      .catch((e) => { if (alive) setErr((x) => ({ ...x, v3: e.message || 'TCM V3 could not be read' })); });
-    return () => { alive = false; };
+      .catch((e) => {
+        if (!alive) return;
+        if (e.lost) again = setTimeout(() => setRound((r) => r + 1), AGAIN);
+        if (!e.lost || !v3) setErr((x) => ({ ...x, v3: e.message || 'TCM V3 could not be read' }));
+      });
+    return () => { alive = false; clearTimeout(again); };
   }, [engine, round, picked.v3]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (engine !== 'nova' || (novas[product] && round === novas[product].round)) return undefined;

@@ -2,11 +2,14 @@
    weather-health alerts, DEFRA's air quality forecast, the nearest tide gauge and the 1991-2020 normals,
    from server/location/outside.js; and the words comparing a day with yesterday and with normal. */
 
+/** What the feeds say about a place, within a moment: a part whose source is slow is named in `late` and is there when it is asked for again. */
 export async function fetchOutside(lat, lon, signal) {
-  const r = await fetch(`/api/location/outside?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, { signal });
+  const r = await fetch(`/api/location/outside?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&soon=1`, { signal });
   if (!r.ok) throw new Error(`The outside feeds answered ${r.status}`);
   return r.json();
 }
+/** An answer whose late parts are what the answer before it had: a flood warning stays on the page while its source is slow. */
+export const withLate = (now, before) => (before && now?.late ? { ...now, ...Object.fromEntries(now.late.map((k) => [k, now[k] ?? before[k] ?? null])) } : now);
 
 /* DEFRA's daily air quality index, 1 to 10, in its own bands and colours */
 export const DAQI_COLOURS = [null, '#9cff9c', '#31ff00', '#31cf00', '#ffff00', '#ffcf00', '#ff9a00', '#ff6464', '#ff0000', '#990000', '#ce30ff'];
