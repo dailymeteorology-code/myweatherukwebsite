@@ -52,6 +52,8 @@ tools/tcm-v3/.bundle.mjs
 # Weather Patterns output and its download cache, when there is no D: drive (server/patterns).
 server/data/patterns/
 server/data/patterns-cache/
+# The outlines of England's flood areas, when there is no D: drive (server/location/outside.js).
+server/data/outside/
 # Lightning strike archive, when there is no D: drive (server/lightning).
 server/data/lightning/
 

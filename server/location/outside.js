@@ -1,7 +1,8 @@
 /* Location Weather's outside feeds (16 Nov 2026, Phase E): what other public bodies say about a place.
 
-     floods   the Environment Agency's flood warnings and alerts within 15 km (England), and SEPA's flood
-              warnings for a place in Scotland (Natural Resources Wales needs a key, so Wales has none yet)
+     floods   the Environment Agency's flood warnings and alerts whose area is within 15 km (England, from its
+              list of all of them, read every five minutes, and the areas' outlines), and SEPA's flood warnings
+              for a place in Scotland (Natural Resources Wales needs a key, so Wales has none yet)
      health   UKHSA's heat- and cold-health alerts for the place's English region, when one is in force
      air      DEFRA's daily air quality index (1-10) forecast at its nearest forecast site, within 40 km
      tide     the sea level at the Environment Agency's nearest tide gauge within 12 km (England), the last
@@ -9,14 +10,17 @@
      normal   the Met Office HadUK-Grid 1991-2020 monthly normals for the place's climate district
               (server/data/scenarios/climate-1991-2020.json): the high, the low and the rain
 
-   All keyless. Each is cached for as long as its source changes (minutes to a day), each fails on its
-   own to null, and nothing about the reader is sent anywhere: only the place's position, rounded. */
+   All keyless. Each is cached for as long as its source changes (minutes to a day), each is late or fails
+   on its own (it is named in `late` then, so that nothing read is not taken for nothing in force), and nothing
+   about the reader is sent anywhere: only the place's position, rounded. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { haversineKm } from '../aiw/geometry.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DATA = () => process.env.OUTSIDE_DATA || (process.env.FROST_DATA ? path.join(path.dirname(process.env.FROST_DATA), 'outside')
+  : fs.existsSync('D:/') ? 'D:/MyWeatherUK-data/outside' : path.join(HERE, '..', 'data', 'outside'));
 const NORMALS = path.join(HERE, '..', 'data', 'scenarios', 'climate-1991-2020.json');
 
 /* ── fetching, with a deadline, and a small cache of promises ── */
@@ -29,22 +33,23 @@ async function get(url, { text = false, timeout = 15000 } = {}) {
     return text ? await r.text() : await r.json();
   } finally { clearTimeout(timer); }
 }
-const memo = new Map();
+const memo = new Map(), FAILED = 30e3;                             // a source that did not answer is let be for half a minute
 function cached(key, ttlMs, make) {
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.value;
   const value = make();
   memo.set(key, { at: Date.now(), value });
-  value.catch(() => { if (memo.get(key)?.value === value) memo.delete(key); });
+  value.catch(() => { setTimeout(() => { if (memo.get(key)?.value === value) memo.delete(key); }, FAILED).unref?.(); });
   if (memo.size > 4000) for (const k of [...memo.keys()].slice(0, 1000)) memo.delete(k);
   return value;
 }
 const settle = (p) => p.then((v) => v ?? null, () => null);
-/* the same, or LATE when it is not here by `end` (a moment): it is read on all the same, and is there for the next to ask */
+/* its answer; or LATE when it is not here by `end` (a moment), where it is read on all the same and is there for the next to ask, and when
+   its source did not answer */
 const LATE = Symbol('late');
 const by = (end, p) => new Promise((ok) => {
   const id = setTimeout(() => ok(LATE), Math.max(0, end - Date.now()));
-  settle(p).then((v) => { clearTimeout(id); ok(v); });
+  p.then((v) => v ?? null, () => LATE).then((v) => { clearTimeout(id); ok(v); });
 });
 const SOON = 2500, WHOLE = 20e3;                                  // how long an answer waits for its slowest source (ms)
 const cell = (lat, lon, dp = 2) => `${lat.toFixed(dp)},${lon.toFixed(dp)}`;
@@ -75,19 +80,71 @@ function inScotland(lat, lon) {
 }
 
 /* ── floods ── */
-function eaFloods(lat, lon) {
-  return cached(`ea:${cell(lat, lon)}`, 10 * 60e3, async () => {
-    const j = await get(`https://environment.data.gov.uk/flood-monitoring/id/floods?lat=${lat.toFixed(4)}&long=${lon.toFixed(4)}&dist=15`);
-    return (j.items || []).filter((x) => x.severityLevel >= 1 && x.severityLevel <= 3).map((x) => ({
-      level: x.severityLevel,                                    // 1 severe flood warning, 2 flood warning, 3 flood alert
-      area: x.description || x.eaAreaName || 'An area near here',
-      water: x.floodArea?.riverOrSea || null,
-      raised: x.timeRaised || null,
-      changed: x.timeMessageChanged || null,
-      message: plain(x.message || '').slice(0, 700),
-      link: x.floodAreaID ? `https://check-for-flooding.service.gov.uk/target-area/${x.floodAreaID}` : 'https://check-for-flooding.service.gov.uk/',
-    })).sort((a, b) => a.level - b.level).slice(0, 6);
-  });
+const EA = 'https://environment.data.gov.uk/flood-monitoring';
+/** A flood area's outline from the Agency's GeoJSON: its rings, each [lon, lat, lon, lat, ...] to some ten metres. */
+export function ringsOf(j) {
+  return (j?.features || [j]).map((f) => f?.geometry || f).flatMap((g) => (g?.type === 'Polygon' ? g.coordinates : g?.type === 'MultiPolygon' ? g.coordinates.flat() : []))
+    .map((ring) => { const out = []; for (const [x, y] of ring) { const a = Math.round(x * 1e4) / 1e4, b = Math.round(y * 1e4) / 1e4; if (a !== out.at(-2) || b !== out.at(-1)) out.push(a, b); } return out; })
+    .filter((r) => r.length && r.every(Number.isFinite));
+}
+/** How far a place is from an area (km): 0 inside it, else to its nearest edge. */
+export function kmToArea(rings, lat, lon) {
+  const ky = 111.2, kx = ky * Math.cos((lat * Math.PI) / 180);
+  let best = Infinity, inside = false;
+  for (const r of rings) {
+    let x1 = (r[r.length - 2] - lon) * kx, y1 = (r[r.length - 1] - lat) * ky;
+    for (let i = 0; i < r.length; i += 2) {
+      const x2 = (r[i] - lon) * kx, y2 = (r[i + 1] - lat) * ky, dx = x2 - x1, dy = y2 - y1;
+      if ((y1 > 0) !== (y2 > 0) && x1 - (y1 * dx) / dy > 0) inside = !inside;
+      const f = Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(x1 + f * dx, y1 + f * dy));
+      x1 = x2; y1 = y2;
+    }
+  }
+  return inside ? 0 : best;
+}
+/* An area's outline, read when a warning is first in force there and kept on disk for a quarter of a year; its middle alone when it has none. */
+const areaOf = (code) => cached(`area:${code}`, 7 * 864e5, async () => {
+  const file = path.join(DATA(), 'flood-areas', `${String(code).replace(/\W/g, '_')}.json`), at = `${EA}/id/floodAreas/${encodeURIComponent(code)}`;
+  try { const kept = JSON.parse(await fs.promises.readFile(file, 'utf8')); if (Date.now() - Date.parse(kept.made) < 90 * 864e5) return kept.rings; } catch { /* not read yet */ }
+  let rings = ringsOf(await settle(get(`${at}/polygon`, { timeout: 30000 })));
+  if (!rings.length) { const m = (await get(at)).items; rings = Number.isFinite(m?.lat) && Number.isFinite(m?.long) ? [[m.long, m.lat]] : []; }
+  if (rings[0]?.length > 2) await fs.promises.mkdir(path.dirname(file), { recursive: true }).then(() => fs.promises.writeFile(file, JSON.stringify({ made: new Date().toISOString(), rings }))).catch(() => {});
+  return rings;
+});
+/* Every warning and alert in force in England and the area it is for, from one request of a second or two. The Agency's own search for those
+   near a place took up to a minute (28 Dec 2026), and a place then had none. */
+let last = { at: 0, xs: null };
+const readEngland = () => cached('ea', 240e3, async () => {
+  const on = ((await get(`${EA}/id/floods?_limit=2000`, { timeout: 40000 })).items || []).filter((x) => x.severityLevel >= 1 && x.severityLevel <= 3);      // (4: no longer in force)
+  const xs = [];
+  let unread = 0;                                                  // areas that could not be read: whether a place is in them is not known
+  for (let i = 0; i < on.length; i += 8) {
+    await Promise.all(on.slice(i, i + 8).map(async (x) => { try { const rings = await areaOf(x.floodAreaID); if (rings.length) xs.push({ x, rings }); } catch { unread += 1; } }));
+  }
+  last = { at: Date.now(), xs, unread };
+  return last;
+});
+/* the last list serves while the next is read, an hour at the most */
+function englandFloods() {
+  const next = readEngland();
+  if (!last.xs || Date.now() - last.at > 36e5) return next;
+  settle(next);
+  return last;
+}
+async function eaFloods(lat, lon) {
+  const { xs, unread } = await englandFloods();
+  const near = xs.map(({ x, rings }) => ({ x, km: kmToArea(rings, lat, lon) })).filter((f) => f.km <= 15).sort((a, b) => a.x.severityLevel - b.x.severityLevel || a.km - b.km);
+  if (!near.length && unread) throw new Error(`${unread} flood areas could not be read`);
+  return near.slice(0, 6).map(({ x }) => ({
+    level: x.severityLevel,                                        // 1 severe flood warning, 2 flood warning, 3 flood alert
+    area: x.description || x.eaAreaName || 'An area near here',
+    water: x.floodArea?.riverOrSea || null,
+    raised: x.timeRaised || null,
+    changed: x.timeMessageChanged || null,
+    message: plain(x.message || '').slice(0, 700),
+    link: x.floodAreaID ? `https://check-for-flooding.service.gov.uk/target-area/${x.floodAreaID}` : 'https://check-for-flooding.service.gov.uk/',
+  }));
 }
 /* What of SEPA's feed is in force, the worst first. The feed goes on listing a warning for hours after it has ended ("The FLOOD
    ALERT for Shetland is No longer in force", in the category "alertended"): on 27 Dec 2026 six of those were shown as "6 flood
@@ -111,11 +168,13 @@ const UKHSA = 'https://ukhsa-dashboard.data.gov.uk/api/proxy/alerts/v1';
 async function healthAlerts(region) {
   if (!region) return [];
   const out = [];
+  let lost = null;
+  const read = (key, url) => cached(key, 20 * 60e3, () => get(url)).catch((e) => { lost = e; return null; });
   for (const kind of ['cold', 'heat']) {
-    const list = await settle(cached(`uk:${kind}`, 20 * 60e3, () => get(`${UKHSA}/${kind}`)));
+    const list = await read(`uk:${kind}`, `${UKHSA}/${kind}`);
     const r = (list || []).find((x) => x.geography_name === region);
     if (!r || !r.status || r.status === 'Green') continue;
-    const d = await settle(cached(`uk:${kind}:${r.geography_code}`, 20 * 60e3, () => get(`${UKHSA}/${kind}/${r.geography_code}`)));
+    const d = await read(`uk:${kind}:${r.geography_code}`, `${UKHSA}/${kind}/${r.geography_code}`);
     if (!d) continue;
     out.push({
       kind, status: d.status, region: d.geography_name, from: d.period_start || null, to: d.period_end || null,
@@ -123,6 +182,7 @@ async function healthAlerts(region) {
       link: `https://ukhsa-dashboard.data.gov.uk/weather-health-alerts/${kind}`,
     });
   }
+  if (lost && !out.length) throw lost;                              // not the same as none in force
   return out;
 }
 
@@ -163,7 +223,6 @@ async function airQuality(lat, lon) {
 }
 
 /* ── the nearest tide gauge, and its last 26 hours ── */
-const EA = 'https://environment.data.gov.uk/flood-monitoring';
 /** Its list of tide gauges as the page needs them: [{ name, lat, lon, measure }]. Only those that give heights above Ordnance Datum, as the
     page says they are: a quarter count from a zero of their own, nearly all of them beside one that does not. */
 export function gaugesIn(list) {
@@ -183,18 +242,23 @@ const tideGauges = () => cached('tides', 864e5, async () => {
   if (!all.length) throw new Error('No tide gauges in the list');
   return all;
 });
-/* a gauge's last 26 hours, every 15 minutes; none when it does not answer */
+/* a gauge's last 26 hours, every 15 minutes */
 const heights = (g) => cached(`tgr:${g.measure}`, 10 * 60e3, async () => {
   const since = new Date(Date.now() - 26 * 36e5).toISOString().slice(0, 19) + 'Z';
-  const r = await settle(get(`${g.measure.replace(/^http:/, 'https:')}/readings?_sorted&since=${since}&_limit=400`, { timeout: 8000 }));
-  return (r?.items || []).map((x) => [Date.parse(x.dateTime), Number(x.value)]).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v)).sort((x, y) => x[0] - y[0]);
+  const r = await get(`${g.measure.replace(/^http:/, 'https:')}/readings?_sorted&since=${since}&_limit=400`, { timeout: 25000 });
+  return (r.items || []).map((x) => [Date.parse(x.dateTime), Number(x.value)]).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v)).sort((x, y) => x[0] - y[0]);
 });
-/* the nearest that reports: some are silent (on 28 Dec 2026 the first of Hull's with anything to say was its fourth) */
+/* The nearest that reports: some are silent (on 28 Dec 2026 the first of Hull's with anything to say was its fourth). The others are asked
+   only where the nearest is. */
 async function tideGauge(lat, lon) {
-  for (const near of gaugesNear(await tideGauges(), lat, lon).slice(0, 5)) {
-    const pts = await heights(near);
-    if (pts.length >= 8) return { station: near.name, km: Math.round(near.km * 10) / 10, unit: 'm above Ordnance Datum', points: pts };
+  const near = gaugesNear(await tideGauges(), lat, lon).slice(0, 5);
+  let lost = null;
+  for (const some of [near.slice(0, 1), near.slice(1)]) {
+    const got = await Promise.all(some.map((g) => heights(g).catch((e) => { lost = e; return []; })));
+    const i = got.findIndex((pts) => pts.length >= 8);
+    if (i >= 0) return { station: some[i].name, km: Math.round(some[i].km * 10) / 10, unit: 'm above Ordnance Datum', points: got[i] };
   }
+  if (lost) throw lost;
   return null;
 }
 
@@ -255,9 +319,10 @@ export async function outsideAt(lat, lon, wait = WHOLE) {
     (src/components/location/OutsideCards.jsx); without it everything, as the iPhone app asks for it. */
 export function mountOutside(app) {
   /* the shared feeds read ahead and kept warm, so no reader waits for the 1.7 MB air quality forecast */
-  const warm = () => { settle(airSites()); settle(tideGauges()); settle(cached('uk:cold', 20 * 60e3, () => get(`${UKHSA}/cold`))); settle(cached('uk:heat', 20 * 60e3, () => get(`${UKHSA}/heat`))); };
+  const warm = () => { settle(readEngland()); settle(airSites()); settle(tideGauges()); settle(cached('uk:cold', 20 * 60e3, () => get(`${UKHSA}/cold`))); settle(cached('uk:heat', 20 * 60e3, () => get(`${UKHSA}/heat`))); };
   setTimeout(warm, 20e3);
   setInterval(warm, 20 * 60e3).unref?.();
+  setInterval(() => settle(readEngland()), 5 * 60e3).unref?.();
   const answers = new Map();                                       // per 0.01° cell, five minutes
   app.get('/api/location/outside', async (req, res) => {
     const lat = Number(req.query.lat), lon = Number(req.query.lon);

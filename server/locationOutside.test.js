@@ -1,8 +1,11 @@
-/* What other public bodies say about a place (server/location/outside.js): Scotland's flood warnings.
+/* What other public bodies say about a place (server/location/outside.js): flood warnings above all.
    27 Dec 2026: SEPA's feed goes on listing a warning for hours after it has ended, and the page showed six ended ones as in force. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { districtOf, gaugesIn, gaugesNear, outsideAt, sepaInForce } from './location/outside.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { districtOf, gaugesIn, gaugesNear, kmToArea, outsideAt, ringsOf, sepaInForce } from './location/outside.js';
 import { withLate } from '../src/lib/location/outside.js';
 
 const item = (title, category, text = '', id = 1) => `<item>
@@ -57,15 +60,37 @@ test('the tide gauges near a place come from the list of all of them, within 12 
   assert.deepEqual(gaugesNear(all, 53.8, -1.55), []);                                                               // Leeds
 });
 
+/* a box about a place, as the Agency gives an area's outline */
+const box = (lat, lon, half) => ({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[lon - half, lat - half], [lon + half, lat - half], [lon + half, lat + half], [lon - half, lat + half], [lon - half, lat - half]]]] } }] });
+
+test('how far a place is from a flood area is told by its outline, not by its middle', () => {
+  const long = ringsOf(box(54.4, -3, 0.25));                                                                        // 56 by 32 km
+  assert.equal(long.length, 1);
+  assert.equal(kmToArea(long, 54.6, -3.2), 0);                                                                      // inside, 26 km from its middle
+  assert.ok(Math.abs(kmToArea(long, 54.75, -3) - 11.1) < 0.1 && kmToArea(long, 54.9, -3) > 15);
+  const hole = ringsOf({ type: 'Polygon', coordinates: [box(54, -2, 0.4), box(54, -2, 0.1)].map((b) => b.features[0].geometry.coordinates[0][0]) });
+  assert.ok(Math.abs(kmToArea(hole, 54, -2) - 6.5) < 0.1 && kmToArea(hole, 54.2, -2) === 0);                          // in its hole; and in it
+  assert.ok(Math.abs(kmToArea([[-2, 54]], 54.1, -2) - 11.1) < 0.1);                                                  // its middle alone
+  assert.deepEqual(ringsOf(null), []);
+});
+
 test('a slow source holds nothing else up: what is late is named, and is there when it is asked for again', async () => {
   const real = globalThis.fetch, soon = (ms, v) => new Promise((ok) => { setTimeout(() => ok(v), ms); });
-  const asked = [];
+  let down = false;
+  const asked = [], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'));
+  process.env.OUTSIDE_DATA = dir;
   globalThis.fetch = async (url) => {
     const u = String(url);
     asked.push(u);
     const say = (v) => ({ ok: true, status: 200, json: async () => v, text: async () => String(v) });
     if (u.includes('postcodes.io')) return say({ result: [{ country: 'England', region: 'Yorkshire and The Humber', admin_district: 'Hull' }] });
-    if (u.includes('/id/floods')) return soon(150, say({ items: [{ severityLevel: 2, description: 'River Hull at Hull', floodAreaID: 'H1' }] }));
+    if (u.endsWith('/H1/polygon')) return say(box(53.75, -0.35, 0.02));
+    if (u.endsWith('/Y1/polygon')) return say(box(53.96, -1.08, 0.05));
+    if (u.endsWith('/floodAreas/NEW')) return say({ items: { notation: 'NEW', lat: 53.77, long: -0.41 } });         // no outline yet: its middle
+    if (u.includes('/floodAreas/')) return { ok: false, status: down ? 503 : 404 };
+    if (down && u.includes('/id/floods')) throw new Error('503');
+    if (u.includes('/id/floods')) return soon(150, say({ items: [[3, 'Hull and Haltemprice', 'NEW'], [2, 'River Hull at Hull', 'H1'], [4, 'River Hull at Beverley', 'H1'], [1, 'River Ouse at York', 'Y1']]
+      .map(([severityLevel, description, floodAreaID]) => ({ severityLevel, description, floodAreaID })) }));
     if (u.includes('/id/stations')) return soon(150, say({ items: [['Silent', 53.76, -0.4], ['Hull', 53.74, -0.33]].map(([label, lat, long]) => ({ label, lat, long, measures: [{ '@id': `http://x/measures/${label}`, qualifier: 'Tidal Level', unitName: 'mAOD' }] })) }));
     if (u.includes('Silent/readings')) return say({ items: [] });                                                    // the nearest has nothing to say: the next one is asked
     if (u.includes('/readings')) return say({ items: Array.from({ length: 12 }, (_, i) => ({ dateTime: new Date(Date.now() - i * 9e5).toISOString(), value: i / 10 })) });
@@ -80,13 +105,20 @@ test('a slow source holds nothing else up: what is late is named, and is there w
     await soon(200);
     const next = await outsideAt(53.76, -0.4, 40);
     assert.ok(!('late' in next));
-    assert.deepEqual([next.floods.england[0].area, next.floods.england[0].level, next.tide.station, next.tide.points.length], ['River Hull at Hull', 2, 'Hull', 12]);
-    assert.equal(asked.filter((u) => u.includes('/id/stations')).length, 1);                                       // one list for every place
+    assert.deepEqual(next.floods.england.map((f) => [f.level, f.area]), [[2, 'River Hull at Hull'], [3, 'Hull and Haltemprice']]);       // the worst first; the one that is over and York's are not here
+    assert.deepEqual([next.tide.station, next.tide.points.length], ['Hull', 12]);
+    assert.deepEqual((await outsideAt(53.95, -1.1, 40)).floods.england.map((f) => [f.level, f.area]), [[1, 'River Ouse at York']]);
+    for (const list of ['/id/stations', '/id/floods?', '/H1/polygon', '/Y1/polygon']) assert.equal(asked.filter((u) => u.includes(list)).length, 1, `${list}: one for every place`);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'flood-areas')).sort(), ['H1.json', 'Y1.json']);                                    // kept for the next start
     /* asked for everything, it waits */
-    const whole = await outsideAt(53.9, -0.4);
-    assert.ok(!('late' in whole) && whole.floods.england.length === 1);
-    assert.equal(asked.filter((u) => u.includes('/id/stations')).length, 1);
-  } finally { globalThis.fetch = real; }
+    const whole = await outsideAt(54.1, -0.4);
+    assert.ok(!('late' in whole) && whole.floods === null);                                                         // far off: read, and none there
+    /* the list cannot be read any more: the last one serves an hour, and then it is late, not empty */
+    down = true;
+    const now = Date.now, late = [];
+    try { for (const min of [10, 50, 70]) { Date.now = () => now() + min * 60e3; const x = await outsideAt(53.76, -0.4, 40); late.push([x.floods?.england.length ?? null, x.late ?? null]); } } finally { Date.now = now; }
+    assert.deepEqual(late, [[2, null], [2, null], [null, ['floods']]]);
+  } finally { globalThis.fetch = real; delete process.env.OUTSIDE_DATA; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('what a page showed stays while its source is slow', () => {

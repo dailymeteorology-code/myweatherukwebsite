@@ -1,7 +1,8 @@
 /* What other public bodies say about the place (Location Weather, 16 Nov 2026, Phase E), from
    src/lib/location/outside.js:
      AlertsCard   flood warnings and alerts nearby (the Environment Agency; SEPA in Scotland) and UKHSA's
-                  heat- and cold-health alerts for the region, only while one is in force
+                  heat- and cold-health alerts for the region, only while one is in force, or while the flood
+                  warnings cannot be read
      CoastCard    the sea level at the nearest tide gauge over the last day, on the coast only
      AirTile      DEFRA's air quality forecast for the next days, one of the detail tiles
    and useOutside, which reads them for a place and again every ten minutes. */
@@ -11,7 +12,7 @@ import { hhmm, dayLabel, ukDay } from '@/lib/ukvLocation';
 import { fetchOutside, withLate, FLOOD_LEVELS, HEALTH_COLOURS, tideNow, DAQI_COLOURS, daqiWord, DAQI_ADVICE } from '@/lib/location/outside';
 
 /** The outside feeds for a place: null until they arrive (or when they cannot be read). What is late, or could not be read, is asked for
-    again a few times, and everything every ten minutes. */
+    again a few times, and everything every ten minutes. `gone` names what was still not there the last time. */
 const AGAIN = [3e3, 6e3, 12e3, 25e3, 50e3];
 export function useOutside(lat, lon) {
   const [v, setV] = useState(null);
@@ -23,7 +24,12 @@ export function useOutside(lat, lon) {
       ac?.abort(); ac = new AbortController();
       const { signal } = ac;
       const later = () => { if (alive && !signal.aborted && tries < AGAIN.length) again = setTimeout(go, AGAIN[tries++]); };
-      fetchOutside(lat, lon, signal).then((x) => { if (alive && !signal.aborted) { setV((had) => withLate(x, had)); if (x.late) later(); } }, later);
+      fetchOutside(lat, lon, signal).then((x) => {
+        if (!alive || signal.aborted) return;
+        const got = x.late && tries >= AGAIN.length ? { ...x, gone: x.late } : x;
+        setV((had) => withLate(got, had));
+        if (x.late) later();
+      }, later);
     };
     go();
     const id = setInterval(() => { if (document.hidden) return; clearTimeout(again); tries = 0; go(); }, 10 * 60e3);
@@ -62,13 +68,20 @@ const sepaHead = (xs) => {
 };
 export function AlertsCard({ outside }) {
   const ea = outside?.floods?.england || [], sepa = outside?.floods?.scotland || [], health = outside?.health || [];
-  if (!ea.length && !sepa.length && !health.length) return null;
-  const floods = ea.length + sepa.length;
+  const floods = ea.length + sepa.length, unread = !floods && !!outside?.gone?.includes('floods');
+  if (!floods && !unread && !health.length) return null;
   /* the title says what kind; each row's badge says which and how serious */
-  const title = floods && health.length ? 'Flood and health alerts' : floods ? ([...ea, ...sepa].some((x) => !(x.level > 2)) ? 'Flood warnings' : 'Flood alerts') : 'Weather-health alert';
+  const title = (floods || unread) && health.length ? 'Flood and health alerts' : unread || [...ea, ...sepa].some((x) => !(x.level > 2)) ? 'Flood warnings' : floods ? 'Flood alerts' : 'Weather-health alert';
+  const scot = outside?.where?.country === 'Scotland';
   return (
     <div id="lw-card-alerts" className="lw-glass lw-card lw-sit lw-alerts">
-      <div className="lw-title">{floods ? <Waves /> : <HeartPulse />}{title}<span className="lw-title-aside">{ea.length ? 'Within 15 km' : floods ? 'Scotland' : 'UK Health Security Agency'}</span></div>
+      <div className="lw-title">{floods || unread ? <Waves /> : <HeartPulse />}{title}<span className="lw-title-aside">{ea.length ? 'Within 15 km' : floods ? 'Scotland' : unread ? null : 'UK Health Security Agency'}</span></div>
+      {unread && (
+        <div className="lw-sit-row">
+          <p className="lw-sit-sub">Flood warnings cannot be read at the moment. None showing here does not mean that none is in force.</p>
+          <Link href={scot ? 'https://floodline.sepa.org.uk/' : 'https://check-for-flooding.service.gov.uk/'}>Check for flooding</Link>
+        </div>
+      )}
       {ea.map((x) => {
         const L = FLOOD_LEVELS[x.level];
         return (
@@ -101,7 +114,7 @@ export function AlertsCard({ outside }) {
         );
       })}
       <p className="lw-out-src">
-        {[floods && (ea.length ? 'Environment Agency' : 'SEPA'), health.length && 'UK Health Security Agency (for health and care services; England only)'].filter(Boolean).join(' · ')}.
+        {[(floods || unread) && (ea.length || (unread && !scot) ? 'Environment Agency' : 'SEPA'), health.length && 'UK Health Security Agency (for health and care services; England only)'].filter(Boolean).join(' · ')}.
       </p>
     </div>
   );
