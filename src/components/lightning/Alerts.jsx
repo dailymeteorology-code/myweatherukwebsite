@@ -22,8 +22,7 @@ export async function fetchMetOfficeWarnings() {
     if (rec?.all_warnings?.length) return rec.all_warnings;
   } catch { /* fall through */ }
   try {
-    const r = await mwuk.refreshWarnings();
-    const list = r?.data?.all_warnings || r?.all_warnings;
+    const list = (await mwuk.refreshWarnings())?.data?.record?.all_warnings;
     if (Array.isArray(list)) return list;
   } catch { /* none */ }
   return [];

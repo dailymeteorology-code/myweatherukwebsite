@@ -57,7 +57,6 @@ const LocationWeather = lazyPage(() => import('./pages/LocationForecast'));
 const Warnings = lazyPage(() => import('./pages/Warnings'));
 const More = lazyPage(() => import('./pages/More'));
 const Radar = lazyPage(() => import('./pages/Radar'));                  // the app's Radar tab (17 Nov 2026)
-const RequestAccess = lazyPage(() => import('./pages/RequestAccess'));
 const Settings = lazyPage(() => import('./pages/Settings'));
 
 
@@ -71,7 +70,6 @@ export const PAGES = {
     "More": More,
     "Radar": Radar,
     "Warnings": Warnings,
-    "RequestAccess": RequestAccess,
     "Settings": Settings,
 }
 

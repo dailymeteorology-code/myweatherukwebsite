@@ -6,8 +6,8 @@
 /* what each model is, in a sentence or two. Its name stands before it wherever this is shown, so none of them begins with it */
 export const MODEL_ABOUT = {
   ukv: 'The Met Office’s own model for the UK and Ireland, in 2 km squares. New runs come through the day and reach two to five days ahead. Its fine detail suits showers, hills, coasts and fog.',
-  mo_global: 'The Met Office’s model for the whole world, in 10 km squares, reaching about six days ahead: the Met Office’s view beyond the UKV’s range.',
-  ifs: 'ECMWF’s main model (often called the “European”), run for the whole world four times a day and reaching about ten days ahead. Shown here at 0.25° from ECMWF’s open data.',
+  mo_global: 'The Met Office’s model for the whole world, in 10 km squares, reaching about a week ahead (three days with the runs made in between): the Met Office’s view beyond the UKV’s range.',
+  ifs: 'ECMWF’s main model (often called the “European”), run for the whole world four times a day. Two of the runs reach fifteen days ahead, the two in between six. Shown here at 0.25° from ECMWF’s open data.',
   aifs: 'ECMWF’s AI model, trained on decades of past weather. It runs for the whole world and reaches about two weeks ahead. Often good on the big pattern, smoother on small details such as showers.',
   gfs: 'The Global Forecast System from NOAA in the USA. It covers the whole world at 0.25°, four times a day, hourly for five days and then every three hours to 16 days.',
   gefs_mean: 'The average of NOAA’s ensemble (GEFS): the same model run 31 times from slightly different starts. Smoother than any one run, it shows the most likely pattern to 16 days.',
@@ -15,7 +15,7 @@ export const MODEL_ABOUT = {
   frost: 'MyWeatherUK’s own snow model: the chance of snow and how much could settle, on the UKV’s 2 km map.',
   icon: 'DWD’s ICON-EU from Germany, in 6.5 km squares, shown on the UK’s 2 km map. Hourly to three days, then every three hours to five.',
   icon_europe: 'The same DWD ICON-EU over the whole of Europe, North Africa and the eastern Atlantic.',
-  mix: 'MyWeatherUK’s short-range model, three days ahead, with a new run every hour for the next twelve hours. A blend of the Met Office UKV and DWD ICON-EU, leaning on the UKV at first. In the first hours its rain begins from the newest radar picture, moved along the way the rain is going, and the two models take over from there. Newer pictures are taken in as they come. Its rain covers about as much ground as the Met Office radar shows, and it makes the radar’s forecast.',
+  mix: 'MyWeatherUK’s short-range model, two to five days ahead, with a new run every hour for the next twelve hours. A blend of the Met Office UKV and DWD ICON-EU, leaning on the UKV at first. In the first hours its rain begins from the newest radar picture, moved along the way the rain is going, and the two models take over from there. Newer pictures are taken in as they come. Its rain covers about as much ground as the Met Office radar shows, and it makes the radar’s forecast.',
   aigfs: 'NOAA’s AI version of the GFS. It covers the whole world at 0.25°, every six hours to 16 days.',
   gdps: 'Environment and Climate Change Canada’s global model (GDPS), in 15 km squares to ten days.',
   meps: 'MET Norway’s HARMONIE-AROME (MEPS), in 2.5 km squares over Scandinavia, the Baltic, the North Sea and the east of Britain, hourly to 66 hours.',

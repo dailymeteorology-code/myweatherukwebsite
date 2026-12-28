@@ -5,6 +5,7 @@ dist/
 server/data/db.json
 server/data/db.json.tmp
 server/data/db.json.corrupt-*
+server/data/RiskGridCache/
 server/uploads/*
 !server/uploads/.gitkeep
 

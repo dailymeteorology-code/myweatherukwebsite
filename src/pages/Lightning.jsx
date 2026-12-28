@@ -58,10 +58,12 @@ const LAYERS = [
 ];
 const SPEEDS = [{ id: 5, label: '5 min/s' }, { id: 15, label: '15 min/s' }, { id: 45, label: '45 min/s' }];
 
-/* RainViewer's own colour table for scheme 6, one entry per dBZ where it changes (the key is the
-   map's palette exactly), drawn at the tiles' opacity; ticks in mm/h by Marshall–Palmer. */
-const RV_STOPS = [[0, '#04e9e7'], [5, '#00efe7'], [10, '#009cf7'], [15, '#0000f7'], [20, '#00ff00'], [25, '#03b703'], [30, '#087305'], [35, '#ffff00'], [40, '#ecce00'], [45, '#fe9300'], [50, '#ff0000'], [55, '#bd0000'], [61, '#ca0032'], [65, '#fe00fe'], [70, '#9c52c6'], [75, '#fefefe'], [80, '#ffffff']];
-const RV_GRADIENT = `linear-gradient(90deg, ${RV_STOPS.map(([d, c], i) => `${c} ${(d / 80) * 100}%, ${c} ${((RV_STOPS[i + 1]?.[0] ?? 80) / 80) * 100}%`).join(', ')})`;
+/* RainViewer's colours, from its published table: it has one palette now, whichever is asked for (28 Dec 2026: the key still had the
+   colours of another one). Each group of colours runs from its first to its last dBZ and starts anew at the next; drawn at the tiles'
+   opacity. The weakest echoes, under 15 dBZ (0.3 mm/h), are a faint sand colour. Ticks in mm/h by Marshall–Palmer. */
+const RV_TOP = 70;
+const RV_BANDS = [[0, 14, '#827b6949', '#ded097be'], [15, 19, '#88ddee', '#1baee2'], [20, 34, '#00a3e0', '#004768'], [35, 44, '#ffee00', '#ff8100'], [45, 54, '#ff4400', '#5d0000'], [55, 64, '#ffaaff', '#ff4eff'], [65, 69, '#ffffff', '#ffffff']];
+const RV_GRADIENT = `linear-gradient(90deg, ${RV_BANDS.map(([a, b, from, to]) => `${from} ${(a / RV_TOP) * 100}%, ${to} ${((b + 1) / RV_TOP) * 100}%`).join(', ')})`;
 const basemap = (light) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${light ? 'World_Light_Gray_Base' : 'World_Dark_Gray_Base'}/MapServer/tile/{z}/{y}/{x}`;
 const RV_TICKS = [10, 20, 30, 40, 50, 60].map((dbz) => { const r = (10 ** (dbz / 10) / 200) ** (1 / 1.6); return { dbz, mm: r < 1 ? r.toFixed(1) : r < 10 ? r.toFixed(0) : String(Math.round(r / 5) * 5) }; });
 
@@ -444,7 +446,7 @@ export default function Lightning() {
         if (!f || stop) return;
         const hi = (window.devicePixelRatio || 1) >= 1.5;
         groups.current.radar.clearLayers();
-        L.tileLayer(`https://tilecache.rainviewer.com${f.path}/${hi ? 512 : 256}/{z}/{x}/{y}/6/1_1.png`, {
+        L.tileLayer(`https://tilecache.rainviewer.com${f.path}/${hi ? 512 : 256}/{z}/{x}/{y}/2/1_1.png`, {
           opacity: 0.6, tileSize: hi ? 512 : 256, zoomOffset: hi ? -1 : 0, maxNativeZoom: 7, maxZoom: 18, updateWhenZooming: false,
         }).addTo(groups.current.radar);
       } catch { /* try again in ten minutes */ }
@@ -662,7 +664,7 @@ export default function Lightning() {
                 ? 'Every strike either network caught: Blitzortung everywhere, within seconds, and the Met Office’s too, a minute or two later (a flash both caught is shown once).'
                 : prefs.uk === 'mo'
                   ? 'The Met Office network, recorded around the clock; strikes reach the map a minute or two after they happen. Blitzortung everywhere else.'
-                  : 'Blitzortung everywhere: within seconds, but only recorded while this site’s server is running.'}</p>
+                  : 'Blitzortung everywhere, within seconds.'}</p>
             </div>
           )}
 
@@ -733,12 +735,12 @@ export default function Lightning() {
                     <button key={d.day} type="button" className="lx-day" aria-pressed={mode.kind === 'day' && mode.day === d.day} onClick={() => pickDay(d.day)}>
                       <span>{dayLabel(d.day)}</span>
                       <b>{d.pending || d[region] == null ? '…' : fmtN(d[region])}</b>
-                      {!d.pending && d.bzHours < 24 && region !== 'uk' && <em title="Hours this server was recording Blitzortung">{d.bzHours}/24 h recorded</em>}
+                      {!d.pending && d.bzHours < 24 && region !== 'uk' && <em title="Hours of that day with Blitzortung’s strikes">{d.bzHours}/24 h recorded</em>}
                     </button>
                   ))}
                 </div>
               )}
-              <p className="lx-fine">UK & Ireland days are complete from the Met Office. Elsewhere, strikes are recorded while this site’s server is running.</p>
+              <p className="lx-fine">UK & Ireland days are complete from the Met Office. Elsewhere, Blitzortung’s strikes are recorded day and night.</p>
             </div>
           )}
           {loadError && <div className="lx-hint lx-glass lx-err">Could not load strikes ({loadError}). <button type="button" onClick={load}>Try again</button></div>}
@@ -778,14 +780,14 @@ export default function Lightning() {
                 </div>
                 <div className="lx-feed">
                   <i className={feeds?.cloud?.latestUpload && Date.now() - feeds.cloud.latestUpload < 45 * 60e3 ? 'is-on' : ''} />
-                  <div><b>Backup recorder</b><span>on GitHub, while this site is off · {feeds?.cloud?.latestUpload ? <Ago t={feeds.cloud.latestUpload} prefix="last saved " /> : feeds?.cloud?.lastError || (feeds?.cloud?.lastCheckAt ? 'waiting for its first save' : 'not checked yet')}</span></div>
+                  <div><b>Backup recorder</b><span>listens as well, all day · {feeds?.cloud?.latestUpload ? <Ago t={feeds.cloud.latestUpload} prefix="last saved " /> : feeds?.cloud?.lastError || (feeds?.cloud?.lastCheckAt ? 'waiting for its first save' : 'not checked yet')}</span></div>
                 </div>
                 {feeds?.blitzortung?.hours && (
                   <>
                     <div className="lx-hours" title="Each block is an hour: filled when Blitzortung was being recorded, here or by the backup recorder">
                       {feeds.blitzortung.hours.map((h, i) => <i key={i} className={h ? 'is-on' : ''} />)}
                     </div>
-                    <p className="lx-fine">Blitzortung recorded for {capturedHours} of the last 24 hours. While this site is off a recorder on GitHub keeps listening, and its strikes are added here when the site is back (within 20 minutes).{prefs.uk === 'bz' ? '' : prefs.uk === 'all' ? ' In the UK & Ireland the Met Office’s strikes are added too; its own 48-hour feed fills any gap.' : ' UK & Ireland strikes come from the Met Office, whose own 48-hour feed fills any gap.'}{lastLive ? <> Map updated <Ago t={lastLive} />.</> : ''}</p>
+                    <p className="lx-fine">Blitzortung recorded for {capturedHours} of the last 24 hours. A second recorder listens as well, and fills any gap within about 20 minutes.{prefs.uk === 'bz' ? '' : prefs.uk === 'all' ? ' In the UK & Ireland the Met Office’s strikes are added too; its own 48-hour feed fills any gap.' : ' UK & Ireland strikes come from the Met Office, whose own 48-hour feed fills any gap.'}{lastLive ? <> Map updated <Ago t={lastLive} />.</> : ''}</p>
                     <p className="lx-fine">About 1 in 200 of Blitzortung’s strikes is put in the wrong place, sometimes far out at sea. Those are left out: only one of its computers placed them there, and no other lightning was near.</p>
                   </>
                 )}
@@ -808,7 +810,7 @@ export default function Lightning() {
                   <>
                     <p className="lx-key-label">Rain radar (RainViewer), mm/h</p>
                     <div className="lx-ramp lx-ramp-rain"><i style={{ background: RV_GRADIENT }} /></div>
-                    <div className="lx-ticks lx-ticks-abs">{RV_TICKS.map((t) => <span key={t.dbz} style={{ left: `${(t.dbz / 80) * 100}%` }}>{t.mm}</span>)}</div>
+                    <div className="lx-ticks lx-ticks-abs">{RV_TICKS.map((t) => <span key={t.dbz} style={{ left: `${(t.dbz / RV_TOP) * 100}%` }}>{t.mm}</span>)}</div>
                   </>
                 )}
                 {on('aiw') && <><p className="lx-key-label">AI lightning warnings</p><AiwLegend lightMode={light} /></>}

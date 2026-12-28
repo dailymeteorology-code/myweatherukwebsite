@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import db from '../db.js';
 import { userFromRequest } from '../auth.js';
+import { clientIp } from '../entityAccess.js';
 import { accountOf } from '../accountGate.js';
 import { loadKeys, cleanSubscription } from './webpush.js';
 import { validExpoToken } from './expo.js';
@@ -105,7 +106,7 @@ export function mountNotify(app, { lightning = null, nowcastFor = null } = {}) {
 
   /* from the service worker, when the browser renews its push address (public/sw.js) */
   app.post('/api/notify/renew', (req, res) => {
-    if (limited(`r${req.ip}`, 10, 60e3)) return res.status(429).end();
+    if (limited(`r${clientIp(req)}`, 10, 60e3)) return res.status(429).end();
     const sub = cleanSubscription(req.body?.subscription);
     const old = String(req.body?.old || '');
     if (!sub || !old) return res.status(400).end();
@@ -218,7 +219,7 @@ export function mountNotify(app, { lightning = null, nowcastFor = null } = {}) {
     if (!signed && !accountOf(req)) return res.status(401).end();
     const key = `${lat},${lon},${km},${signed ? t : `now${Math.floor(Date.now() / 60e3)}`}`;
     if (!pngCache.has(key)) {
-      if (limited(`m${req.ip}`, 30, 60e3)) return res.status(429).end();
+      if (limited(`m${clientIp(req)}`, 30, 60e3)) return res.status(429).end();
       const at = signed ? t * 1000 : Date.now();
       let strikes = [];
       if (lightning) {

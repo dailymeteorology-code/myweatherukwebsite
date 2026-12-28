@@ -19,10 +19,13 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { mwuk } from '@/api/mwuk';
+import L from 'leaflet';
+import '@/lib/leafletFixes';
+import 'leaflet/dist/leaflet.css';
+import { useWarnings } from '@/hooks/useWarnings';
+import { areaOf } from '@/components/warnings/warningState';
 import { loadWarningAreas, matchAreas } from '@/lib/ukWarningAreas';
 import { newestUkRadar } from '@/lib/ukRadar';
-import { fixLeaflet } from '@/lib/leafletMend';
 
 /* ───────────────────────── Brand tokens ──────────────────────────────── */
 const BRAND = {
@@ -141,18 +144,6 @@ function pointInPolygon(lat, lon, poly) {
   return inside;
 }
 
-function loadScriptOnce(src, id) {
-  return new Promise((resolve, reject) => {
-    if (id && document.getElementById(id)) return resolve();
-    const s = document.createElement('script');
-    if (id) s.id = id;
-    s.src = src;
-    s.onload = () => resolve();
-    s.onerror = reject;
-    document.head.appendChild(s);
-  });
-}
-
 /* ════════════════════════════ PAGE ════════════════════════════════════ */
 /* Error boundary — if anything inside throws at runtime, show a readable
  * message on the broadcast surface instead of a blank white screen. */
@@ -193,8 +184,10 @@ export default function LiveStream() {
 
 function LiveStreamInner() {
   /* ───── data state ───── */
-  const [warnings, setWarnings] = useState([]);
-  const [ukStrikes, setUkStrikes] = useState(0);
+  /* the Met Office's warnings and our own, as the Warnings page has them, read again every minute (28 Dec 2026: this page asked for them
+     another way and never showed one) */
+  const { mergedAll: warnings } = useWarnings({ poll: 60_000 });
+  const [ukStrikes, setUkStrikes] = useState(null);         // null until they are read
   const [clock, setClock] = useState(new Date());
 
   /* ───── screen capture ───── */
@@ -250,27 +243,11 @@ function LiveStreamInner() {
     return () => clearInterval(iv);
   }, []);
 
-  /* ─────────────────────── warnings fetch ─────────────────────── */
-  useEffect(() => {
-    let cancelled = false;
-    const fetchWarnings = async () => {
-      try {
-        const res = await mwuk.refreshWarnings();
-        const data = res?.data || res;
-        const list = data?.all_warnings || data?.warnings || (Array.isArray(data) ? data : []);
-        if (!cancelled && Array.isArray(list)) setWarnings(list);
-      } catch (_) {}
-    };
-    fetchWarnings();
-    const iv = setInterval(fetchWarnings, 5 * 60 * 1000);
-    return () => { cancelled = true; clearInterval(iv); };
-  }, []);
-
   /* ─────────────────────── lightning count ─────────────────────── */
   /* today's strikes over the UK and Ireland, from the site's own record (server/lightning): the number of the Lightning page */
   useEffect(() => {
     let gone = false;
-    const read = () => fetch('/api/lightning/summary').then((r) => (r.ok ? r.json() : null))
+    const read = () => fetch('/api/lightning/summary?uk=all').then((r) => (r.ok ? r.json() : null))
       .then((s) => { if (!gone && Number.isFinite(s?.regions?.uk?.today)) setUkStrikes(s.regions.uk.today); }).catch(() => {});
     read();
     const iv = setInterval(read, 20 * 1000);
@@ -293,36 +270,23 @@ function LiveStreamInner() {
 
   /* ─────────────────────── Leaflet map init ─────────────────────── */
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (!document.getElementById('leaflet-css')) {
-        const l = document.createElement('link');
-        l.id = 'leaflet-css'; l.rel = 'stylesheet';
-        l.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-        document.head.appendChild(l);
-      }
-      if (!window.L) {
-        await loadScriptOnce('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'leaflet-js').catch(() => {});
-      }
-      if (cancelled || !window.L || !mapElRef.current || mapRef.current) return;
-      const L = fixLeaflet(window.L);
-      const map = L.map(mapElRef.current, {
-        center: [54.5, -3.0], zoom: 6, zoomControl: false, attributionControl: false,
-        preferCanvas: true,
-      });
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-        subdomains: 'abcd', maxZoom: 19, detectRetina: true,
-      }).addTo(map);
-      /* the radar gets its own pane between the base map and the overlays, so the warning shapes
-         and drawings always sit on top of it */
-      map.createPane('lsRadar').style.zIndex = 350;
-      radarLayerRef.current  = L.layerGroup().addTo(map);
-      moWarnLayerRef.current = L.layerGroup().addTo(map);
-      drawLayerRef.current   = L.layerGroup().addTo(map);
-      mapRef.current = map;
-      setMapReady(true);
-    })();
-    return () => { cancelled = true; };
+    if (!mapElRef.current || mapRef.current) return undefined;
+    const map = L.map(mapElRef.current, {
+      center: [54.5, -3.0], zoom: 6, zoomControl: false, attributionControl: false,
+      preferCanvas: true,
+    });
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 16, detectRetina: true,
+    }).addTo(map);
+    /* the radar gets its own pane between the base map and the overlays, so the warning shapes
+       and drawings always sit on top of it */
+    map.createPane('lsRadar').style.zIndex = 350;
+    radarLayerRef.current  = L.layerGroup().addTo(map);
+    moWarnLayerRef.current = L.layerGroup().addTo(map);
+    drawLayerRef.current   = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    setMapReady(true);
+    return () => { mapRef.current = null; map.remove(); };
   }, []);
 
   /* ─────────────────────── radar overlay ───────────────────────
@@ -331,9 +295,8 @@ function LiveStreamInner() {
      It covers the UK, Ireland and the near continent. A newer scan replaces the old one only once
      it is drawn, so the map never blanks; a refresh that loses a race to a newer one is dropped. */
   const refreshRadar = useCallback(async () => {
-    const L = window.L;
     const layer = radarLayerRef.current;
-    if (!L || !layer) return;
+    if (!layer) return;
     const run = radarRun.current;
     const gen = ++run.gen;
     if (!radarOn) {
@@ -367,9 +330,8 @@ function LiveStreamInner() {
      they are approximate). This used to lay the Met Office's warning-map PNG
      over the UK; that image is gone (404), so the toggle showed nothing. */
   useEffect(() => {
-    const L = window.L;
     const layer = moWarnLayerRef.current;
-    if (!mapReady || !L || !layer) return undefined;
+    if (!mapReady || !layer) return undefined;
     layer.clearLayers();
     if (!moWarnOn) return undefined;
     const t = Date.now();
@@ -386,8 +348,7 @@ function LiveStreamInner() {
     const colour = (w) => (SEVERITY[w.severity] || SEVERITY.Yellow).color;
     const approx = [];
     shown.forEach((w) => {
-      const geoms = (Array.isArray(w.polygons) && w.polygons.length ? w.polygons : [w.geometry])
-        .filter((g) => g && (g.type === 'Polygon' || g.type === 'MultiPolygon'));
+      const geoms = (areaOf(w) || []).filter((g) => g?.type === 'Polygon' || g?.type === 'MultiPolygon');
       if (!geoms.length) { approx.push(w); return; }
       geoms.forEach((g) => {
         try {
@@ -411,9 +372,8 @@ function LiveStreamInner() {
 
   /* ─────────────────────── drawing interactions ─────────────────────── */
   useEffect(() => {
-    const L = window.L;
     const map = mapRef.current;
-    if (!mapReady || !L || !map) return;
+    if (!mapReady || !map) return undefined;
 
     if (drawMode === 'off') { map.dragging.enable(); }
     else { map.dragging.disable(); }
@@ -449,9 +409,8 @@ function LiveStreamInner() {
 
   /* finalize polygon → compute towns/cities inside */
   const finishPolygon = useCallback(() => {
-    const L = window.L;
     const pts = polyPointsRef.current;
-    if (!L || pts.length < 3) return;
+    if (pts.length < 3) return;
     if (polyTempRef.current) drawLayerRef.current.removeLayer(polyTempRef.current);
     polyTempRef.current = null;
     L.polygon(pts, { color: drawColor, weight: 3, fillColor: drawColor, fillOpacity: 0.22 }).addTo(drawLayerRef.current);
@@ -573,7 +532,7 @@ function LiveStreamInner() {
             {curBanner ? (
               <WarningBanner key={bannerIdx} w={curBanner} />
             ) : (
-              <div style={S.bannerEmpty}>No active Met Office warnings</div>
+              <div style={S.bannerEmpty}>No weather warnings</div>
             )}
           </div>
 
@@ -587,7 +546,7 @@ function LiveStreamInner() {
             </div>
             <div style={S.infoChip}>
               <span style={S.infoLabel}>⚡ UK STRIKES TODAY</span>
-              <span style={{ ...S.infoValue, color: BRAND.sun }}>{ukStrikes.toLocaleString()}</span>
+              <span style={{ ...S.infoValue, color: BRAND.sun }}>{ukStrikes == null ? '–' : ukStrikes.toLocaleString('en-GB')}</span>
             </div>
           </div>
         </div>

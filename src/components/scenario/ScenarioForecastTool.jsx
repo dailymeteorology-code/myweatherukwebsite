@@ -34,6 +34,7 @@ import {
 import { toJpeg } from 'html-to-image';
 import { StudioStyles, Section, Btn, Seg, Field, Swatches } from '@/components/studio/StudioUI';
 import { mwuk } from '@/api/mwuk';
+import { authHeaders } from '@/lib/session';
 import NWEuropeMap, { VIEWS, VIEW_W, VIEW_H, useLandPaths, legacyToGeo } from './NWEuropeMap';
 import { EnsembleLayer } from './ensembleLayer';
 import { StoryCardsPanel, defaultCards, ecmwfTrack } from './scenarioCards';
@@ -514,7 +515,7 @@ export default function ScenarioForecastTool({ siteLogoUrl = '' }) {
     setEnsBusy(true); setEnsError('');
     try {
       if (rangeDays > 7) throw new Error('Pick at most 7 days');
-      const r = await fetch(`/api/pastfuture/ensemble?date=${validDate}&hour=12${rangeDays > 1 ? `&end=${endDate}` : ''}`);
+      const r = await fetch(`/api/pastfuture/ensemble?date=${validDate}&hour=12${rangeDays > 1 ? `&end=${endDate}` : ''}`, { headers: authHeaders() });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
       setPcts(Object.fromEntries(SCENARIO_DEFS.map((d, i) => [d.id, j.clusters[i]?.pct ?? 0])));

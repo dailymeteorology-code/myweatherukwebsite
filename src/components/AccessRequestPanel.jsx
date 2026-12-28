@@ -4,12 +4,24 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, CheckCircle2, XCircle, Clock } from 'lucide-react';
+import { Loader2, CheckCircle2, XCircle, Clock, Copy } from 'lucide-react';
 import { toast } from 'sonner';
+
+/** An access code, with a button that copies it. */
+function Code({ code }) {
+  const copy = () => navigator.clipboard.writeText(code).then(() => toast.success('Code copied')).catch(() => toast.error('Could not copy: select the code and copy it by hand'));
+  return (
+    <p className="mt-2 flex items-center gap-2">
+      <code className="ad-ink" style={{ fontWeight: 700, letterSpacing: '0.08em' }}>{code}</code>
+      <Button size="sm" variant="outline" onClick={copy}><Copy className="w-3.5 h-3.5 mr-1.5" />Copy</Button>
+    </p>
+  );
+}
 
 export default function AccessRequestPanel() {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [adminNotes, setAdminNotes] = useState('');
+  const [done, setDone] = useState(null);                          // the request just dealt with, and its code
   const queryClient = useQueryClient();
 
   const { data: requests = [], isLoading } = useQuery({
@@ -17,83 +29,40 @@ export default function AccessRequestPanel() {
     queryFn: () => mwuk.entities.AccessRequest.list('-created_date'),
   });
 
+  const { data: codes = [] } = useQuery({ queryKey: ['siteAccessCodes'], queryFn: () => mwuk.entities.SiteAccessCode.list('-created_date') });
+  const codeOf = (email) => codes.find((c) => c.is_active && c.code && String(c.email || '').toLowerCase() === String(email || '').toLowerCase())?.code || null;
+
+  /* An approval makes the person's access code, emails it to them, and always shows it here as well: the email may not go (28 Dec 2026: the
+     panel said "email sent" whatever happened, and the code was only in the browser's console). */
   const { mutate: processRequest, isPending } = useMutation({
-    // Optimistic update: flip the badge immediately so the admin sees instant
-    // feedback without waiting for the network round-trip + email sends.
-    onMutate: async ({ request_id, status }) => {
-      await queryClient.cancelQueries({ queryKey: ['accessRequests'] });
-      const previous = queryClient.getQueryData(['accessRequests']);
-      queryClient.setQueryData(['accessRequests'], (old = []) =>
-        old.map(r => r.id === request_id ? { ...r, status } : r)
-      );
-      return { previous };
-    },
-    mutationFn: async ({ request_id, status }) => {
-      const request = requests.find(r => r.id === request_id);
-      if (!request) throw new Error('Request not found');
-
-      // Persist the status change
-      await mwuk.entities.AccessRequest.update(request_id, {
-        status,
-        admin_notes: adminNotes,
-        email_sent: true,
-      });
-
+    mutationFn: async ({ request, status }) => {
+      let code = null;
       if (status === 'approved') {
-        // Generate unique secure access code
-        const code = [
-          Math.random().toString(36).substring(2, 6),
-          Math.random().toString(36).substring(2, 6),
-          Math.random().toString(36).substring(2, 6),
-        ].join('-').toUpperCase();
-
-        // Create SiteAccessCode record linked to this user
-        await mwuk.entities.SiteAccessCode.create({
-          email: request.email,
-          code,
-          is_active: true,
-          notes: `Auto-generated for approved request: ${request.full_name}`,
-        });
-
-        // Send approval email
-        await mwuk.sendEmail({
-          to: request.email,
-          subject: 'Access Approved – Welcome to MyWeather',
-          body: `Hi ${request.full_name},\n\nGreat news — your request to access MyWeather has been approved.\n\nYou can now proceed to access the website using your unique access code, which will be provided in a separate email shortly.\n\nWe're excited to have you on board.\n\n– MyWeather Team`,
-        });
-
-        // Send access code email
-        await mwuk.sendEmail({
-          to: request.email,
-          subject: 'Your Access Code – MyWeather',
-          body: `Hi ${request.full_name},\n\nYour access to MyWeather is now active.\n\nHere is your unique access code:\n\n  ${code}\n\nEnter this code on the website to gain full access.\n\nPlease keep this code secure and do not share it with others.\n\nIf you experience any issues, feel free to contact us.\n\nEnjoy the experience.\n\n– MyWeather Team`,
-        });
-
-        console.log(`[AccessRequest] APPROVED: ${request.full_name} (${request.email}) — Code: ${code}`);
-      } else {
-        // Send rejection email
-        await mwuk.sendEmail({
-          to: request.email,
-          subject: 'Access Request Update – MyWeather',
-          body: `Hi ${request.full_name},\n\nThank you for your interest in MyWeather.\n\nUnfortunately, we're unable to approve your access request at this time.\n\nWe may reopen applications again in the future, so please feel free to try again later.\n\nThank you for your understanding.\n\n– MyWeather Team`,
-        });
-
-        console.log(`[AccessRequest] REJECTED: ${request.full_name} (${request.email})`);
+        code = codeOf(request.email);
+        if (!code) {
+          const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(12));
+          code = [0, 4, 8].map((i) => [...r.slice(i, i + 4)].map((x) => letters[x % letters.length]).join('')).join('-');
+          await mwuk.entities.SiteAccessCode.create({ email: request.email, code, is_active: true, notes: `For the approved request of ${request.full_name}` });
+        }
       }
+      const mail = status === 'approved'
+        ? { subject: 'Your MyWeatherUK access code', body: `Hi ${request.full_name},\n\nYour request to use MyWeatherUK has been approved. This is your access code:\n\n  ${code}\n\nEnter it under "Sign In" on the website. It is yours alone, so please keep it to yourself.\n\nMyWeatherUK` }
+        : { subject: 'Your MyWeatherUK access request', body: `Hi ${request.full_name},\n\nThank you for your interest in MyWeatherUK. We can't give you access at this time.\n\nMyWeatherUK` };
+      const sent = await mwuk.sendEmail({ to: request.email, ...mail }).catch((e) => ({ delivered: false, reason: e?.message }));
+      await mwuk.entities.AccessRequest.update(request.id, { status, admin_notes: adminNotes, email_sent: !!sent?.delivered });
+      return { request, status, code, emailed: !!sent?.delivered, reason: sent?.reason || '' };
     },
-    onSuccess: () => {
+    onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ['accessRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['siteAccessCodes'] });
       setSelectedRequest(null);
       setAdminNotes('');
-      toast.success('Request processed and email sent');
+      setDone(r);
+      const what = r.status === 'approved' ? 'Approved' : 'Rejected';
+      if (r.emailed) toast.success(`${what}, and ${r.request.email} has been told by email`);
+      else toast.warning(`${what}, but no email was sent${r.reason ? `: ${r.reason}` : ''}`);
     },
-    /* one handler: a second onError key further up used to be silently replaced by this one,
-       so a failed request never rolled the optimistic badge back */
-    onError: (error, _vars, ctx) => {
-      if (ctx?.previous) queryClient.setQueryData(['accessRequests'], ctx.previous);
-      console.error('[AccessRequest] Error:', error);
-      toast.error(error.message || 'Failed to process request');
-    }
+    onError: (error) => toast.error(error.message || 'The request could not be processed'),
   });
 
   const pendingRequests = requests.filter(r => r.status === 'pending');
@@ -114,6 +83,17 @@ export default function AccessRequestPanel() {
 
   return (
     <div className="space-y-6">
+      <p className="text-sm ad-ink-mid">
+        People ask for access on the page they get while the site is closed (Site Control). An approved request gets a code of its own, which opens the site for that person.
+      </p>
+      {done?.status === 'approved' && (
+        <Card className="p-4 ad-legacy-card">
+          <p className="text-sm ad-ink">
+            {done.emailed ? `The code for ${done.request.full_name} has been emailed to ${done.request.email}.` : `No email was sent, so pass this code on to ${done.request.full_name} (${done.request.email}) yourself.`}
+          </p>
+          <Code code={done.code} />
+        </Card>
+      )}
       <div>
         <h3 className="text-lg font-semibold mb-4 ad-ink">
           Pending Requests ({pendingRequests.length})
@@ -132,7 +112,7 @@ export default function AccessRequestPanel() {
                   <div className="flex-1">
                     <p className="font-semibold ad-ink">{request.full_name}</p>
                     <p className="text-sm ad-ink-mid">{request.email}</p>
-                    <p className="text-xs mt-1 ad-ink-dim">@{request.social_media_handle}</p>
+                    <p className="text-xs mt-1 ad-ink-dim">{request.social_media_handle}</p>
                   </div>
                   {getStatusBadge(request.status)}
                 </div>
@@ -155,7 +135,7 @@ export default function AccessRequestPanel() {
               <p className="ad-ink">{selectedRequest.email}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase ad-ink-dim">Reason / Social Handle</p>
+              <p className="text-xs font-semibold uppercase ad-ink-dim">Why they are asking</p>
               <p className="ad-ink">{selectedRequest.social_media_handle}</p>
             </div>
           </div>
@@ -169,11 +149,11 @@ export default function AccessRequestPanel() {
             />
           </div>
           <div className="flex gap-2">
-            <Button onClick={() => processRequest({ request_id: selectedRequest.id, status: 'approved' })} disabled={isPending} className="flex-1 bg-green-600 hover:bg-green-700 text-white">
+            <Button onClick={() => processRequest({ request: selectedRequest, status: 'approved' })} disabled={isPending} className="flex-1 bg-green-600 hover:bg-green-700 text-white">
               {isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
-              Approve & Send Code
+              Approve and make a code
             </Button>
-            <Button onClick={() => processRequest({ request_id: selectedRequest.id, status: 'rejected' })} disabled={isPending} className="flex-1 bg-red-600 hover:bg-red-700 text-white">
+            <Button onClick={() => processRequest({ request: selectedRequest, status: 'rejected' })} disabled={isPending} className="flex-1 bg-red-600 hover:bg-red-700 text-white">
               {isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <XCircle className="w-4 h-4 mr-2" />}
               Reject
             </Button>
@@ -190,7 +170,8 @@ export default function AccessRequestPanel() {
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="font-medium text-sm ad-ink">{request.full_name}</p>
-                    <p className="text-xs ad-ink-mid">{request.email}</p>
+                    <p className="text-xs ad-ink-mid">{request.email}{request.email_sent === false ? ' · not told by email' : ''}</p>
+                    {request.status === 'approved' && codeOf(request.email) && <Code code={codeOf(request.email)} />}
                   </div>
                   {getStatusBadge(request.status)}
                 </div>

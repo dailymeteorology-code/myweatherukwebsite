@@ -46,7 +46,7 @@ export const PRODUCTS = {
 };
 const SHOWN = ['main', 'europe', 'hyper', 'mainh', 'europeh'];           // the products with runs to show
 const SAFE_ID = /^(mainh?|europeh?|hyper)-\d{8}T\d{4}Z$/;
-const SAFE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_DAY = { test: (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(Date.parse(`${d}T00:00:00Z`) || 0).toISOString().slice(0, 10) === d };   // a real one
 const SAFE_FIELD = /^[a-z0-9_]{1,40}$/;
 
 /** JSON as Python writes it, where a number that is none is NaN or Infinity: null here. */

@@ -56,9 +56,9 @@ import { Database, Download, Loader2, Route, Zap } from 'lucide-react';
 
 /* what each is called on a saved picture, and how it is made, in a sentence */
 const PRODUCTS = {
-  main: { label: 'TCM Main Run', made: 'A new run is made every hour, from seven models at 2 km, the UKV’s own lightning and the lightning of the last three hours.' },
-  europe: { label: 'TCM Main Run', made: 'A new run is made every hour at 10 km, from five models and four ensembles, with the ground, the season and the usual lightning of every place.' },
-  hyper: { label: 'TCM Hyper-Short', made: 'A new run is made every 15 minutes at 1.5 km, from the radar and the lightning, handing over to the latest UKV. It goes 24 hours ahead.' },
+  main: { label: 'TCM NOVA', made: 'A new run is made every hour, from seven models at 2 km, the UKV’s own lightning and the lightning of the last three hours.' },
+  europe: { label: 'TCM NOVA', made: 'A new run is made every hour at 10 km, from five models and four ensembles, with the ground, the season and the usual lightning of every place.' },
+  hyper: { label: 'Hyper-Short', made: 'A new run is made every 15 minutes at 1.5 km, from the radar and the lightning, handing over to the latest UKV. It goes 24 hours ahead.' },
 };
 
 /* the layers listed first beside the map, with the highest value of each */
@@ -657,7 +657,7 @@ function NovaModel({ isHyper, asked }) {
           <Areas areas={isHyper ? [region] : STORM_AREAS} area={region.id} onPick={setArea} />
           <Sep />
           <RunField runs={runs} value={old && !old.error ? runs.find((r) => r.at === pickedAt)?.id ?? old.id : null} at={pickedAt} onPick={pickRun} older={older}
-            foot={<Link to={`/TCMArchive?product=${product}`} className="rl-foot">Every run on a calendar</Link>} />
+            foot={<Link to={`/TCMArchive?product=${product}`} className="rl-foot">Older runs on a calendar</Link>} />
           <Field label="Layer" value={layer.label} kind="is-layer" list>{(close) => <Layers groups={layerGroups} current={layerKey} onPick={(k) => { setLayerKey(k); close(); }} />}</Field>
         </Bar>
 
@@ -947,7 +947,7 @@ function Overview({ manifest, frame, product }) {
         </>
       )}
       {manifest.checked && <><h3>How well it does</h3><p>{manifest.checked}</p></>}
-      <p className="is-small">{`Grid: ${manifest.grid.crs}, ${manifest.grid.dx_m} m, ${manifest.grid.nx} × ${manifest.grid.ny} · Version: ${String(manifest.engine_version).replace(/^.*-(?=\d)/, '')}`}{manifest.calibration ? <><br />{manifest.calibration}</> : null}</p>
+      <p className="is-small">{`On a ${manifest.grid.dx_m / 1000} km grid · Version ${String(manifest.engine_version).replace(/^.*-(?=\d)/, '')}`}{manifest.calibration ? <><br />{manifest.calibration}</> : null}</p>
     </>
   );
 }
@@ -977,8 +977,6 @@ function StatusPanel({ manifest, status, latest, reload, product }) {
       {/* the runs still to come, apart from the one on show */}
       <h3>The next run</h3>
       <RunClock ids={clocksOf(product, product === 'main')} onNew={reload} />
-      {status?.history?.length > 0 && <><h3>Recent job history</h3><ul className="is-small">{status.history.slice(-10).reverse().map((h, i) => <li key={i}>{h.at?.slice(0, 16)} {h.state} {h.run_id || ''}</li>)}</ul></>}
-      {manifest && <p className="is-small">{manifest.run_id}</p>}
     </>
   );
 }

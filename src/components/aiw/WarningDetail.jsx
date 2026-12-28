@@ -227,7 +227,7 @@ export default function WarningDetail({ warning, compact = false, lightMode, onS
 
           <Section icon={Database} title="Data and model" defaultOpen={false}>
             <div style={{ borderRadius: 12, padding: '2px 11px 7px', background: 'var(--glass-fill)', border: '1px solid var(--glass-hairline)' }}>
-              <Row label="Forecast model">{w.model?.version}{w.model?.trained ? '' : ' (baseline — no trained model validated yet)'}</Row>
+              <Row label="Forecast model">{w.model?.trained ? `Our own, taught by past strikes (version ${w.model.version})` : 'Our own, from the storms’ movement and growth'}</Row>
               <Row label="Lightning feed">{w.dataQuality?.feed}</Row>
               <Row label="Atmosphere">{w.dataQuality?.environment?.source}{w.dataQuality?.environment?.status ? ` (${w.dataQuality.environment.status})` : ''}</Row>
               <Row label="Radar / satellite">{w.dataQuality ? `${w.dataQuality.radar}; ${w.dataQuality.satellite}` : null}</Row>

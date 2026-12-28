@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import { mwuk } from '@/api/mwuk';
 import { ArrowRight, ArrowLeft, Mail, KeyRound, UserPlus, Eye, EyeOff, RotateCcw, CheckCircle2, Loader2 } from "lucide-react";
 
@@ -42,7 +43,7 @@ function buildEmail({ type, name = '', email = '', code = '', accessCode = '' })
     .step-text strong { color: rgba(255,255,255,0.75); }
   `;
   const logo = `<div class="logo-row"><div class="logo-wordmark">My<span>Weather</span>UK<span class="logo-sub">Early Access</span></div></div>`;
-  const footer = `<div class="footer"><p>MyWeatherUK &nbsp;·&nbsp; ${year}<br><a href="#">Unsubscribe</a> &nbsp;·&nbsp; <a href="#">Privacy Policy</a></p></div>`;
+  const footer = `<div class="footer"><p>MyWeatherUK &nbsp;·&nbsp; ${year}</p></div>`;
 
   if (type === 'verify') return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Verify your email — MyWeatherUK</title><style>${baseStyles}</style></head><body><div class="wrapper"><div class="container">${logo}<div class="card"><div class="card-header"><h1>Verify your email</h1><p>You're one step away from requesting early access to MyWeatherUK.</p></div><div class="card-body"><div class="code-box"><div class="code">${code}</div><div class="code-label">Email verification code</div></div><div class="note warning">⏱ This code expires in <strong style="color:rgba(255,255,255,0.65)">10 minutes</strong>.</div><hr class="divider"><p class="body-text">If you didn't request access, you can safely ignore this email.</p></div>${footer}</div></div></div></body></html>`;
   if (type === 'requestReceived') return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Access request received</title><style>${baseStyles}</style></head><body><div class="wrapper"><div class="container">${logo}<div class="card"><div class="card-header"><div class="status-badge-pending">Pending Review</div><h1>Request received${name ? `, ${name.split(' ')[0]}` : ''}</h1><p>Thanks for applying. Your request is now in the queue.</p></div><div class="card-body"><div class="steps"><div class="step"><div class="step-num">1</div><div class="step-text"><strong>Review</strong> — We'll look over your application within 24–48 hours.</div></div><div class="step"><div class="step-num">2</div><div class="step-text"><strong>Decision</strong> — You'll receive an email with the outcome.</div></div><div class="step"><div class="step-num">3</div><div class="step-text"><strong>Access granted</strong> — Your personal access code will be included.</div></div></div></div>${footer}</div></div></div></body></html>`;
@@ -567,7 +568,7 @@ function RequestAccessForm({ onDone }) {
 
 /* ─── Sign In Form ────────────────────────────────────────────── */
 // Accepts the universal access key (from settings) in addition to per-user codes.
-function SignInForm({ onGrantAccess }) {
+function SignInForm({ onGrantAccess, byEmail }) {
   const [view, setView] = useState('main');
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
@@ -724,12 +725,12 @@ function SignInForm({ onGrantAccess }) {
             </button>
           </div>
           <Btn variant="success" loading={loading} disabled={!code.trim()}>Sign In <ArrowRight style={{ width: 15, height: 15 }} /></Btn>
-          <button type="button" onClick={() => navigate('forgot')}
+          {byEmail && <button type="button" onClick={() => navigate('forgot')}
             style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.35)', fontSize: '0.75rem', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'center', transition: 'color 0.2s' }}
             onMouseEnter={e => e.currentTarget.style.color = 'rgba(255,255,255,0.6)'}
             onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.35)'}>
             Forgot your code?
-          </button>
+          </button>}
         </form>
       )}
     </AnimatedStep>
@@ -807,7 +808,7 @@ function WeatherBrandText({ phase, progress, stormText, sunnyText, settings }) {
 
   const title = adminTitle
     || (isStormy
-        ? (stormText?.title || sunnyText?.title || settings?.countdown_title || 'TCM Storm Centre')
+        ? (stormText?.title || sunnyText?.title || settings?.countdown_title || 'MyWeatherUK')
         : (sunnyText?.title || stormText?.title || settings?.countdown_title || 'MyWeatherUK'));
 
   const message = adminMessage
@@ -825,7 +826,7 @@ function WeatherBrandText({ phase, progress, stormText, sunnyText, settings }) {
         overflow: 'hidden', backdropFilter: 'blur(8px)',
         transition: 'border-color 1s ease, box-shadow 1s ease',
       }}>
-        <img src={settings?.tcm_logo_url || '/IMG_7372__2_.PNG'} alt="Logo"
+        <img src={settings?.tcm_logo_url || '/logo.png'} alt="MyWeatherUK"
           onError={e => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }}
           style={{ width: 76, height: 76, objectFit: 'contain', objectPosition: 'center' }} />
         <span style={{ fontSize: '2.2rem', display: 'none', alignItems: 'center', justifyContent: 'center' }}>
@@ -857,6 +858,9 @@ function WeatherBrandText({ phase, progress, stormText, sunnyText, settings }) {
 export default function SiteDisabled({ settings, onAccessGranted }) {
   const [panel, setPanel] = useState(null);
   const [submitted, setSubmitted] = useState(false);
+  /* asking for access and asking for a lost code both go by an emailed code: not offered while the site has no mail server */
+  const [byEmail, setByEmail] = useState(false);
+  useEffect(() => { let on = true; mwuk.auth.providers().then((p) => { if (on) setByEmail(p.email); }).catch(() => {}); return () => { on = false; }; }, []);
   const [mounted, setMounted] = useState(false);
   const [currentPhase, setCurrentPhase] = useState('storm');
   const [phaseProgress, setPhaseProgress] = useState(0);
@@ -932,7 +936,7 @@ export default function SiteDisabled({ settings, onAccessGranted }) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {!submitted ? (
+          {!byEmail ? null : !submitted ? (
             <Panel
               icon={<UserPlus style={{ width: 18, height: 18, color: panel === 'request' ? '#38bdf8' : 'rgba(255,255,255,0.4)', transition: 'color 0.25s' }} />}
               title={panelTitle}
@@ -965,12 +969,12 @@ export default function SiteDisabled({ settings, onAccessGranted }) {
             subtitle="Already have an access code?"
             expanded={panel === 'signin'}
             onToggle={() => togglePanel('signin')}>
-            <SignInForm onGrantAccess={onAccessGranted} />
+            <SignInForm onGrantAccess={onAccessGranted} byEmail={byEmail} />
           </Panel>
         </div>
 
-        <p style={{ textAlign: 'center', marginTop: 28, fontSize: '0.65rem', color: 'rgba(255,255,255,0.15)', letterSpacing: '0.08em' }}>
-          MyWeatherUK — Early Access
+        <p style={{ textAlign: 'center', marginTop: 26, fontSize: '0.74rem', color: 'rgba(255,255,255,0.4)' }}>
+          MyWeatherUK · <Link to="/login" style={{ color: 'rgba(255,255,255,0.62)' }}>Site owner sign in</Link>
         </p>
       </div>
     </div>

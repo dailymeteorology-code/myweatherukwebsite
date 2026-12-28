@@ -140,7 +140,7 @@ function RunList({ product, setProduct, date, runs, runId, setRunId }) {
           <div className="ar-runs">
             {runs.map((r) => (
               <button key={r.run_id} type="button" className={`ar-run${r.run_id === runId ? ' on' : ''}`} onClick={() => setRunId(r.run_id)}>
-                <span><b>{hhmm(r.init_utc)}</b><small>{r.frames} frames · to T+{r.horizon_h}{r.status === 'degraded' ? ' · with gaps' : ''}</small></span>
+                <span><b>{hhmm(r.init_utc)}</b><small>{`${r.frames} maps, ${r.horizon_h} hours ahead`}{r.status === 'degraded' ? ' · with gaps' : ''}</small></span>
                 <span className="vf-chip" title={product === 'europe' ? 'The highest chance of lightning this run gave for Europe' : 'The highest chance of lightning anywhere in the run'}><Zap />{r.peak.p_thunder >= 0.955 ? 'over 95%' : `up to ${pct(r.peak.p_thunder)}`}</span>
               </button>
             ))}
@@ -284,9 +284,9 @@ function Viewer({ product, manifest, dark }) {
       {old && <p className="vf-note ar-old">Made before 23 December 2026: its chances read lower than those of newer runs.</p>}
       <div className="ar-meta">
         <Stat label="Made" value={hhmm(run.init_utc)} note={london(run.init_utc, { weekday: 'long', day: 'numeric', month: 'long' })} />
-        <Stat label="Reaches" value={`T+${run.horizon_h} h`} note={`${run.frames.length} frames`} />
-        <Stat label="Grid" value={`${(run.resolution_m || run.grid.dx_m) / 1000} km`} note={run.grid.name} />
-        <Stat label="Engine" value={run.engine_version || '—'} note={run.status === 'degraded' ? 'published with gaps' : 'published'} />
+        <Stat label="Reaches" value={`${run.horizon_h} h ahead`} note={`${run.frames.length} maps`} />
+        <Stat label="Grid" value={`${(run.resolution_m || run.grid.dx_m) / 1000} km`} note={run.status === 'degraded' ? 'with gaps' : 'complete'} />
+        <Stat label="Version" value={String(run.engine_version || '—').replace(/^.*-(?=\d)/, '')} />
       </div>
     </section>
   );

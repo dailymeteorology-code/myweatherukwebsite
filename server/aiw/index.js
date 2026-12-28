@@ -11,7 +11,7 @@ import { createIngest } from './ingest.js';
 import { createEngine } from './engine.js';
 import { createRouter } from './api.js';
 import { flushArchive, readStrikes, archiveSummary, getState, TRAIN_STRIKE_DIR } from './store.js';
-import { compactArchive } from './warnings.js';
+import { compactArchive, historyReady } from './warnings.js';
 import { startEnvUpkeep } from './env.js';
 
 const WORKER_URL = 'https://blitzortungworker-3.onrender.com/strikes';
@@ -62,7 +62,10 @@ export function startAiw(app) {
 
   process.on('exit', flushArchive);
   // the warning history was written at full detail before 21 Oct 2026; slim it once, in the background
-  setTimeout(() => { compactArchive().catch((e) => console.warn(`[aiw] archive compaction failed: ${e.message}`)); }, 20e3).unref?.();
+  setTimeout(async () => {
+    await compactArchive().catch((e) => console.warn(`[aiw] archive compaction failed: ${e.message}`));
+    await historyReady().catch((e) => console.warn(`[aiw] past warnings not read: ${e.message}`));   // before anyone asks for them
+  }, 20e3).unref?.();
   console.log(`[aiw] started: ${history.length} strikes restored from archive, engine cycling every minute`);
   return { ingest, engine };
 }

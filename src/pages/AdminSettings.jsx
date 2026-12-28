@@ -39,7 +39,6 @@ import {
 
 import ManualWarningsAdmin from '@/components/ManualWarningsAdmin';
 import AccessRequestPanel from '@/components/AccessRequestPanel';
-import InvitationLinkGenerator from '@/components/InvitationLinkGenerator';
 import AnnouncementsAdmin from '@/components/AnnouncementsAdmin';
 import UpdatesTab from '@/components/UpdatesTab';
 import StormOutlookGraphicTool from '@/components/StormOutlookGraphicTool';
@@ -1016,7 +1015,7 @@ function SiteControlTab() {
           <CardBody>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <Field label="Headline">
-                <StyledInput placeholder="TCM Storm Centre" value={stormTitle} onChange={e => setStormTitle(e.target.value)} />
+                <StyledInput placeholder="MyWeatherUK" value={stormTitle} onChange={e => setStormTitle(e.target.value)} />
               </Field>
               <Field label="Description">
                 <StyledTextarea rows={2} placeholder="Professional storm chasing and severe weather tracking across the UK." value={stormMsg} onChange={e => setStormMsg(e.target.value)} />
@@ -1024,7 +1023,7 @@ function SiteControlTab() {
               {(stormTitle || stormMsg) && (
                 <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(129,140,248,0.06)', border: '1px solid rgba(129,140,248,0.15)' }}>
                   <p style={{ margin: '0 0 2px', fontSize: 10, color: 'rgba(129,140,248,0.5)', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 700 }}>Preview</p>
-                  <p style={{ margin: '0 0 4px', fontSize: 13.5, fontWeight: 700, color: C.text }}>{stormTitle || 'TCM Storm Centre'}</p>
+                  <p style={{ margin: '0 0 4px', fontSize: 13.5, fontWeight: 700, color: C.text }}>{stormTitle || 'MyWeatherUK'}</p>
                   <p style={{ margin: 0, fontSize: 12, color: C.textMid, lineHeight: 1.6 }}>{stormMsg || 'Description…'}</p>
                 </div>
               )}
@@ -1233,13 +1232,9 @@ function NewsTab() {
     queryFn: async () => { const list = await mwuk.entities.SiteSettings.list(); return list[0] || null; },
   });
 
-  // ── NewsArticle CRUD — safe fallback if entity doesn't exist yet ──
-  const { data: articles = [], isLoading } = useQuery({
+  const { data: articles = [], isLoading, isError: articlesFailed } = useQuery({
     queryKey: ['admin-news-articles'],
-    queryFn: async () => {
-      try { return await mwuk.entities.NewsArticle.list('-published_at'); }
-      catch { return []; }
-    },
+    queryFn: () => mwuk.entities.NewsArticle.list('-published_at'),
   });
 
   const [showForm, setShowForm]   = useState(false);
@@ -1287,7 +1282,7 @@ function NewsTab() {
         toast.success('Article updated');
       } else {
         await mwuk.entities.NewsArticle.create(payload);
-        toast.success('Article published');
+        toast.success(payload.published ? 'Article published' : 'Draft saved');
       }
       queryClient.invalidateQueries({ queryKey: ['admin-news-articles'] });
       setShowForm(false); setEditing(null);
@@ -1381,6 +1376,8 @@ function NewsTab() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '20px 0', color: C.textMid, fontSize: 13 }}>
               <Loader2 style={{ width: 16, height: 16, animation: 'spin 0.8s linear infinite' }} /> Loading articles…
             </div>
+          ) : articlesFailed ? (
+            <div role="alert" style={{ padding: '28px 0', textAlign: 'center', color: C.textMid, fontSize: 13 }}>The articles could not be loaded. Reload the page to try again.</div>
           ) : articles.length === 0 ? (
             <div style={{ padding: '28px 0', textAlign: 'center', color: C.textMid, fontSize: 13 }}>
               No articles yet. Click <strong style={{ color: '#34d399' }}>New Article</strong> to create your first.
@@ -2032,7 +2029,6 @@ export default function AdminSettings() {
     newsletter: <NewsletterAdmin />,
     access: (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <InvitationLinkGenerator />
         <AccessRequestPanel />
       </div>
     ),

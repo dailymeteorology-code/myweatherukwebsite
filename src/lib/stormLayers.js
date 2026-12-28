@@ -55,7 +55,7 @@ export const LAYERS = {
   charging_index: { label: 'Graupel–ice charging index (relative)', unit: '', stops: [[0.5, [254, 240, 138, 0]], [2, [250, 204, 21, 160]], [8, [249, 115, 22, 200]], [20, [220, 38, 38, 225]]] },
   lpi: { label: 'ICON-EU lightning potential index', unit: 'J/kg', stops: [[0.5, [254, 240, 138, 0]], [1, [250, 204, 21, 160]], [4, [249, 115, 22, 200]], [10, [220, 38, 38, 225]]] },
   htop_con: { label: 'Convective cloud top (ICON-EU)', unit: 'm', stops: [[2000, [203, 213, 225, 110]], [5000, [125, 211, 252, 150]], [8000, [250, 204, 21, 190]], [11000, [220, 38, 38, 220]]] },
-  p_thunder_uncal: { label: 'TCM V5’s own thunderstorm probability (before NOVA 3)', unit: '%', pct: true },
+  p_thunder_uncal: { label: 'Thunderstorm chance before the calibration', unit: '%', pct: true },
   p_lowcape: { label: 'Low-CAPE lightning index', unit: '%', pct: true, stops: [[0.0005, [56, 189, 248, 0]], [0.002, [56, 189, 248, 95]], [0.006, [74, 222, 128, 135]], [0.015, [250, 204, 21, 155]], [0.04, [249, 115, 22, 168]], [0.1, [239, 68, 68, 176]], [0.25, [192, 38, 211, 186]]] },
   ukv_flash_share: { label: 'UKV lightning nearby (its last five runs)', unit: '%', pct: true, stops: [[0.002, [254, 240, 138, 0]], [0.01, [250, 204, 21, 150]], [0.04, [249, 115, 22, 185]], [0.12, [220, 38, 38, 210]], [0.3, [168, 85, 247, 225]]] },
   cape_cold: { label: 'CAPE in the cold part of the cloud (−10 to −30 °C)', unit: 'J/kg', stops: [[5, [254, 240, 138, 0]], [20, [254, 240, 138, 150]], [60, [251, 191, 36, 180]], [150, [249, 115, 22, 200]], [350, [220, 38, 38, 215]], [800, [168, 85, 247, 230]]] },

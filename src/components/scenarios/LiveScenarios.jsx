@@ -231,7 +231,7 @@ export default function LiveScenarios() {
 
   const load = () => {
     setErr(null);
-    getJson('/api/scenarios/live', `${LIVE_FALLBACK}?t=${Math.floor(Date.now() / 600000)}`).then(setData).catch(() => setErr('The week-ahead scenarios are not available yet — they are rebuilt every day at 06:00 UK time.'));
+    getJson('/api/scenarios/live', `${LIVE_FALLBACK}?t=${Math.floor(Date.now() / 600000)}`).then(setData).catch(() => setErr('The week-ahead scenarios are not available at the moment. They are made again every day.'));
   };
   useEffect(load, []);
 
@@ -259,12 +259,12 @@ export default function LiveScenarios() {
   };
 
   if (err) return <div className="panel" style={{ padding: 18 }}><p style={{ margin: 0 }}>{err}</p><button type="button" className="btn" style={{ marginTop: 10 }} onClick={load}><RefreshCw size={14} aria-hidden="true" />Try again</button></div>;
-  if (!data) return <p className="muted"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading the latest ensemble scenarios…</p>;
+  if (!data) return <p className="muted"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading the latest scenarios…</p>;
   return (
     <div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
         <button type="button" className="btn primary" onClick={download} disabled={!ready}><Download size={15} aria-hidden="true" />Download JPG</button>
-        <span className="note">Updated daily at 06:00 UK time from ECMWF, GFS and UKMO · issued {new Date(data.issued).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' })}{data.ageHours > 30 ? ' — this is older than usual' : ''}</span>
+        <span className="note">Made every day from ECMWF, GFS and the Met Office’s global model · issued {new Date(data.issued).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' })}{data.ageHours > 30 ? ' — this is older than usual' : ''}</span>
       </div>
       <canvas ref={canvas} width={W} height={H} role="img" aria-label="Week-ahead UK weather scenarios graphic"
         style={{ width: '100%', height: 'auto', borderRadius: 16, border: '1px solid var(--line)', display: 'block', background: '#08101f' }} />
@@ -278,7 +278,7 @@ export default function LiveScenarios() {
           </section>
         ))}
       </div>
-      <p className="note" style={{ marginTop: 10 }}>{data.method} These are forecasts, not certainties; the percentages describe how the ensemble members split, not a guarantee.</p>
+      <p className="note" style={{ marginTop: 10 }}>{data.method} These are forecasts, not certainties. The percentages say how well each model agrees with the other two.</p>
     </div>
   );
 }

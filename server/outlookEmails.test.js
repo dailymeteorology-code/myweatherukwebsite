@@ -40,7 +40,7 @@ test('it says so when nothing was sent, or not to everyone', async () => {
 
 test('what the admin wrote is text in the email, never a part of the page', () => {
   const m = outlookEmail({ overall_risk: 'Slight', isoDate: '2026-12-31', region: 'uk', description: 'Hail <script>alert(1)</script> & gusts' });
-  assert.equal(m.subject, 'Slight risk of thunderstorms, Thursday 31 December');
+  assert.equal(m.subject, 'Enhanced risk of thunderstorms, Thursday 31 December');   // the word the maps print for a stored "Slight"
   assert.ok(m.html.includes('Hail &lt;script&gt;alert(1)&lt;/script&gt; &amp; gusts'));
   assert.ok(!m.html.includes('<script>'));
   assert.ok(m.text.includes('Hail <script>'));

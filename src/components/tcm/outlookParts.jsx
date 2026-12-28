@@ -52,7 +52,7 @@ export const LEVEL_NAME = { ...Object.fromEntries(RISKS.map((r) => [r.key, `${r.
 const SNOW_WORDS = { 'V LOW': 'Isolated snow', LOW: 'Sleet or snow', MRGL: 'Falling snow', SLGT: 'Some snow settling', MOD: 'Disruptive snow', HIGH: 'Significant snow' };
 export const OUTLOOKS = {
   storm: { name: 'Thunderstorms', title: 'Thunderstorm Outlook', page: 'TCMOutlook', archive: 'TCMOutlookArchive', api: 'tcm-outlook', model: 'TCM NOVA', modelPage: 'TCMNova', Icon: CloudLightning,
-    colour: LEVEL_COLOUR, words: LEVEL_NAME, low: 'low', every: 'Every Thunderstorm Outlook, day by day, with what was said two days before, the day before and on the day.', first: 'The first outlooks arrive with the next TCM NOVA Main Run.', none: 'No thunderstorms expected' },
+    colour: LEVEL_COLOUR, words: LEVEL_NAME, low: 'low', every: 'Every Thunderstorm Outlook, day by day, with what was said two days before, the day before and on the day.', first: 'The first outlooks arrive with the next TCM NOVA run.', none: 'No thunderstorms expected' },
   snow: { name: 'Snow', title: 'Snow Outlook', page: 'SnowOutlook', archive: 'SnowOutlookArchive', api: 'snow-outlook', model: 'MWUK FROST', modelPage: 'TCMFrost', Icon: CloudSnow,
     colour: Object.fromEntries(variantOf('risk').levels.map((l) => [l.short, l.color])), words: SNOW_WORDS, low: 'V LOW', every: 'Every Snow Outlook, day by day, with what was said two days before, the day before and on the day.', first: 'The first outlooks arrive with the next MWUK FROST run.', none: 'No snow expected' },
 };

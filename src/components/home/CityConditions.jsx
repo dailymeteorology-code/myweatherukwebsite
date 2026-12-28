@@ -120,7 +120,7 @@ function useLightning() {
     const load = async () => {
       if (document.visibilityState === 'hidden') return;      // nobody looking: skip the poll
       try {
-        const r = await fetch('/api/lightning/summary', { signal: AbortSignal.timeout(15000) });
+        const r = await fetch('/api/lightning/summary?uk=all', { signal: AbortSignal.timeout(15000) });
         if (!r.ok) throw new Error(String(r.status));
         const j = await r.json();
         if (stop) return;

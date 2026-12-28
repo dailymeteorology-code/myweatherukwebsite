@@ -9,7 +9,7 @@ import json
 import logging
 import time
 import warnings
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .common import DATA, GRIDS, frames_root, grid_meta, grid_of, write_json
 from .models import MODELS, SOURCES, VARIABLES
@@ -137,6 +137,11 @@ def prune(keep_hours=36):
         if md.name in KEEP_ALL:                            # the Storm replays: old runs on purpose, made once and kept
             continue
         runs = sorted(p for p in md.iterdir() if p.is_dir() and len(p.name) == 14)
+        # one dated after now is no run: it goes, and the real ones are not counted as old beside it
+        ahead = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime('%Y%m%dT%H%MZ')
+        for p in [p for p in runs if p.name > ahead]:
+            shutil.rmtree(p, ignore_errors=True)
+        runs = [p for p in runs if p.name <= ahead]
         if not runs:
             continue
         newest = datetime.strptime(runs[-1].name, '%Y%m%dT%H%MZ')

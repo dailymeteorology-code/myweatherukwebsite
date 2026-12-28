@@ -2,7 +2,7 @@
   "id": "/LocationWeather",
   "name": "MyWeatherUK Location Weather",
   "short_name": "MyWeatherUK",
-  "description": "Your place's forecast from the Met Office UKV model: the hours, the days, the radar, warnings and lightning, in a live sky.",
+  "description": "Ten days of weather for any place in the world: the hours, the days, the radar, warnings and lightning, in a live sky.",
   "start_url": "/LocationWeather?app=1",
   "scope": "/",
   "display": "standalone",

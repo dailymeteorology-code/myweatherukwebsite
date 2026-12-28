@@ -34,7 +34,6 @@ const ForgotPassword = lazyPage(() => import('@/pages/ForgotPassword'));
 const ResetPassword = lazyPage(() => import('@/pages/ResetPassword'));
 const Notifications = lazyPage(() => import('@/pages/Notifications'));
 import NotifyHere from '@/components/notify/NotifyHere';
-const Launch = lazyPage(() => import('@/pages/Launch'));
 import { Navigate } from 'react-router-dom';
 import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import '@/components/app/app-screens.css';
@@ -101,7 +100,8 @@ const sectionOf = (p, phone = true) => (!phone && p === '/LocationWeather' ? 'pl
 /* pages the sections show, so they are not routed twice */
 const IN_SECTIONS = new Set(['Home', 'LocationWeather', 'Warnings', 'Radar', 'More']);
 
-/* the landing page: the admin's choice (SiteSettings.landing_page), else the main page */
+/* the landing page: the admin's choice (SiteSettings.landing_page), else the main page. News is a page of its own, not one of pages.config's */
+const LANDING = { ...Pages, News };
 function LandingSection({ phone }) {
   const [Page, setPage] = useState(() => MainPage);
   const [named, setNamed] = useState(null);
@@ -109,7 +109,7 @@ function LandingSection({ phone }) {
     mwuk.entities.SiteSettings.list().then((list) => {
       const lp = list[0]?.landing_page;
       setNamed(lp || null);
-      setPage(() => (lp && Pages[lp]) || MainPage);
+      setPage(() => (lp && LANDING[lp]) || MainPage);
     }).catch(() => {});
   }, []);
   /* a computer opens on the home page unless the admin's landing-page setting names some other page */
@@ -234,8 +234,6 @@ function AppFrame() {
               <Route key={path} path={`/${path}`} element={<Page />} />
             ))}
             <Route path="/AdminSettings" element={<AdminOnlyRoute><AdminSettings /></AdminOnlyRoute>} />
-            {/* the launch screen, for the admin to look at (everyone else gets it in place of the site while it is locked) */}
-            <Route path="/Launch" element={<AdminOnlyRoute><Launch preview /></AdminOnlyRoute>} />
             <Route path="/Lightning" element={<Lightning />} />
             {/* The page was "TCM Lightning" for its whole life, so every bookmark, share and in-app deep link
                 still points at the old paths. They redirect rather than 404. */}
@@ -453,61 +451,33 @@ function PageLoader({ compact = false, note }) {
 
 // ─── Main authenticated app ───────────────────────────────────────────────
 const AuthenticatedApp = () => {
-  const { isLoadingAuth, isLoadingPublicSettings, authError, user, isAuthenticated } = useAuth();
+  const { isLoadingAuth, isLoadingPublicSettings, authError, user } = useAuth();
   const [siteSettings, setSiteSettings] = useState(null);
   const [accessGranted, setAccessGranted] = useState(() => localStorage.getItem('site_access_granted') === 'true');
-  /* the launch lock (server/launch): until the site opens, everyone but the admin gets the countdown. Asked at
-     once, alongside the sign-in check, and again when who is signed in changes. */
-  const [launch, setLaunch] = useState(undefined);
-  useEffect(() => {
-    let alive = true;
-    const token = mwuk.auth.getToken?.();
-    fetch('/api/launch', { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (alive) setLaunch(j); }).catch(() => { if (alive) setLaunch(null); });
-    return () => { alive = false; };
-  }, [user?.id]);
 
   useEffect(() => {
-    const checkAndLoad = async () => {
-      const list = await mwuk.entities.SiteSettings.list().catch(() => []);
-      const s = list[0] || null;
-      if (s && s.site_disabled && s.countdown_enabled && s.countdown_target && new Date(s.countdown_target) <= new Date()) {
-        await mwuk.entities.SiteSettings.update(s.id, { site_disabled: false }).catch(() => {});
-        setSiteSettings({ ...s, site_disabled: false });
-      } else {
-        setSiteSettings(s);
-      }
-    };
-    checkAndLoad();
-    const interval = setInterval(async () => {
-      setSiteSettings(prev => {
-        if (prev && prev.site_disabled && prev.countdown_enabled && prev.countdown_target && new Date(prev.countdown_target) <= new Date()) {
-          mwuk.entities.SiteSettings.update(prev.id, { site_disabled: false }).catch(() => {});
-          return { ...prev, site_disabled: false };
-        }
-        return prev;
-      });
-    }, 30000);
-    return () => clearInterval(interval);
+    mwuk.entities.SiteSettings.list().then((list) => setSiteSettings(list[0] || null)).catch(() => {});
+    /* a closed site opens by itself when its countdown ends: the server sees to that when the settings are read (server/index.js), and a page
+       that is open at the time does it here */
+    const over = (s) => s?.site_disabled && s.countdown_enabled && s.countdown_target && new Date(s.countdown_target) <= new Date();
+    const id = setInterval(() => setSiteSettings((s) => (over(s) ? { ...s, site_disabled: false } : s)), 30000);
+    return () => clearInterval(id);
   }, []);
 
-  if (isLoadingPublicSettings || isLoadingAuth || launch === undefined) {
+  if (isLoadingPublicSettings || isLoadingAuth) {
     return <PageLoader note="Loading" />;
   }
 
-  if (launch?.locked && user?.role !== 'admin') {
+  if (siteSettings?.site_disabled && user?.role !== 'admin' && !accessGranted) {
+    /* signing in stays open while the site is closed, or its owner could not get back in to open it (28 Dec 2026) */
     return (
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="*" element={<Launch info={launch} />} />
+        <Route path="*" element={<SiteDisabled settings={siteSettings} onAccessGranted={() => setAccessGranted(true)} />} />
       </Routes>
     );
-  }
-
-  if (siteSettings?.site_disabled && (!isAuthenticated || user?.role !== 'admin') && !accessGranted) {
-    return <SiteDisabled settings={siteSettings} onAccessGranted={() => setAccessGranted(true)} />;
   }
 
   if (authError) {

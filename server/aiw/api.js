@@ -29,10 +29,11 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { requireAdmin } from '../auth.js';
+import { clientIp } from '../entityAccess.js';
 import { getState, saveState, archiveSummary, MODEL_DIR, readJson, AIW_DIR, TRAIN_STRIKE_DIR } from './store.js';
 import { COVERAGE, coverageAt } from './ingest.js';
 import { getConfig, setConfig, DEFAULT_CONFIG, levelRank } from './config.js';
-import { allWarnings, findWarning, endWarning, issueTestWarning } from './warnings.js';
+import { allWarnings, eventsOf, findWarning, endWarning, issueTestWarning } from './warnings.js';
 import { searchPlaces, gazetteerSource } from './geo.js';
 import { pointInGeo, haversineKm } from './geometry.js';
 import { deriveThresholds, registerModel } from './train.js';
@@ -49,7 +50,7 @@ function rateLimit(perMinute) {
   const hits = new Map();
   setInterval(() => hits.clear(), 60e3).unref?.();
   return (req, res, next) => {
-    const ip = req.ip || req.socket?.remoteAddress || 'x';
+    const ip = clientIp(req);                                  // (req.ip was the gateway's, one address for every visitor)
     const n = (hits.get(ip) || 0) + 1;
     hits.set(ip, n);
     if (n > perMinute) return res.status(429).json({ error: 'Too many requests — slow down.' });
@@ -85,33 +86,18 @@ function forMap(w, now) {
   };
 }
 
-function full(w, now) {
-  const s = getState();
+async function full(w, now) {
+  const events = getState().events.filter((e) => e.warningId === w.id);
   return {
     ...forMap(w, now),
     versions: w.versions || [],
-    events: s.events.filter((e) => e.warningId === w.id).length
-      ? s.events.filter((e) => e.warningId === w.id)
-      : readEventsFor(w.id),
+    events: events.length ? events : await eventsOf(w.id),
     verification: w.verification || null,
     trackLog: w.trackLog || [],
     dataQuality: w.dataQuality, expiryBasis: w.expiryBasis, relatedTo: w.relatedTo || null,
     predictedExpiresAt: w.predictedExpiresAt, configUsed: w.configUsed || null,
     disclaimer: DISCLAIMER,
   };
-}
-
-function readEventsFor(id) {
-  const dir = path.join(AIW_DIR, 'warnings');
-  const out = [];
-  let files = [];
-  try { files = fs.readdirSync(dir).filter((f) => f.startsWith('events-')); } catch { return out; }
-  for (const f of files) {
-    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
-      if (line && line.includes(id)) { try { const e = JSON.parse(line); if (e.warningId === id) out.push(e); } catch { /* skip */ } }
-    }
-  }
-  return out;
 }
 
 function csvParam(v) {
@@ -182,7 +168,7 @@ export function createRouter({ engine, ingest }) {
     res.json({ now, items });
   });
 
-  r.get('/warnings', pub, (req, res) => {
+  r.get('/warnings', pub, async (req, res) => {
     const now = Date.now();
     const q = req.query;
     const statuses = csvParam(q.status);
@@ -196,7 +182,7 @@ export function createRouter({ engine, ingest }) {
     const pageSize = Math.max(5, Math.min(100, Number(q.pageSize) || 20));
     const sinceMs = Number(q.since) || 0;
 
-    let list = allWarnings().filter((w) => includeTest || !w.isTest);
+    let list = (await allWarnings()).filter((w) => includeTest || !w.isTest);
     // Facets are computed BEFORE the geographical filters so the dropdowns
     // always show every area that has warnings to choose from.
     const facetBase = list.filter((w) => (!statuses.length || statuses.includes(statusOf(w, now)))
@@ -234,11 +220,11 @@ export function createRouter({ engine, ingest }) {
     });
   });
 
-  r.get('/warnings/:id', pub, (req, res) => {
+  r.get('/warnings/:id', pub, async (req, res) => {
     const id = String(req.params.id).slice(0, 40);
-    const w = findWarning(id);
+    const w = await findWarning(id);
     if (!w) return res.status(404).json({ error: 'No such warning' });
-    res.json(full(w, Date.now()));
+    return res.json(await full(w, Date.now()));
   });
 
   r.get('/announcements', pub, (req, res) => {
@@ -279,7 +265,7 @@ export function createRouter({ engine, ingest }) {
   admin.use(requireAdmin);
   admin.use(express.json({ limit: '64kb' }));
 
-  admin.get('/overview', (req, res) => {
+  admin.get('/overview', async (req, res) => {
     const s = getState();
     const models = (s.models || []).slice(-20).reverse();
     const active = s.activeModel ? readJson(path.join(MODEL_DIR, `${s.activeModel}.json`), null) : null;
@@ -297,7 +283,7 @@ export function createRouter({ engine, ingest }) {
       active: s.warnings.filter((w) => w.status === 'active').map((w) => ({
         ...summarise(w), geometry: undefined, reasons: w.reasons, evidence: w.evidence, confidenceReasons: w.confidenceReasons,
       })),
-      verification: allWarnings().filter((w) => w.verification?.byLead).slice(-50).map((w) => ({ id: w.id, severity: w.severity, issuedAt: w.issuedAt, verification: w.verification })),
+      verification: (await allWarnings()).filter((w) => w.verification?.byLead).slice(-50).map((w) => ({ id: w.id, severity: w.severity, issuedAt: w.issuedAt, verification: w.verification })),
     });
   });
 

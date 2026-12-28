@@ -4,6 +4,5 @@ import L from 'leaflet';
 import { fixLeaflet } from '@/lib/leafletMend';
 
 fixLeaflet(L);
-if (typeof window !== 'undefined' && window.L && window.L !== L) fixLeaflet(window.L);
 
 export default L;

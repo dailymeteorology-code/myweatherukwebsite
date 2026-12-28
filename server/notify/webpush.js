@@ -40,6 +40,7 @@ export function cleanSubscription(s) {
   const p256dh = String(s?.keys?.p256dh || ''), auth = String(s?.keys?.auth || '');
   if (!validEndpoint(endpoint) || endpoint.length > 1000) return null;
   if (unb64u(p256dh).length !== 65 || unb64u(auth).length !== 16) return null;
+  try { crypto.ECDH.convertKey(unb64u(p256dh), 'prime256v1', undefined, undefined, 'uncompressed'); } catch { return null; }   // 65 bytes, but no key
   return { endpoint, keys: { p256dh, auth } };
 }
 

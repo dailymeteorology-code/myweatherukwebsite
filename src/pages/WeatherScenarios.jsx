@@ -99,7 +99,7 @@ export default function WeatherScenarios() {
         {data && view === 'about' && (<><SectionHead icon={BookOpen} title="Methods, definitions and sources" /><AboutView data={data} /></>)}
         {view === 'live' && (
           <>
-            <SectionHead icon={Activity} title="Live model scenarios" sub="A FORECAST view, unlike the rest of this page: the next seven days as three scenarios, one each from the ECMWF, GFS and Met Office (UKMO) global models, ranked by how well each agrees with the others. Rebuilt every day at 06:00 UK time." />
+            <SectionHead icon={Activity} title="Live model scenarios" sub="A FORECAST view, unlike the rest of this page: the next seven days as three scenarios, one each from the ECMWF, GFS and Met Office (UKMO) global models, ranked by how well each agrees with the others. Made again every day." />
             <Suspense fallback={<p className="muted">Loading live model data…</p>}><LiveScenarios /></Suspense>
           </>
         )}

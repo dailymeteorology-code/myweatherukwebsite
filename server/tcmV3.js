@@ -47,6 +47,7 @@ async function download(a) {
 
 function upsertRows(rows) {
   for (const row of rows) {
+    if (/^tcm_[a-z]{2}_archive_/.test(row.cache_key || '')) continue;   // the same run a second time, half a megabyte (28 Dec 2026)
     const { id, ...rest } = row;          // ids are GitHub-side stand-ins; the local DB assigns its own
     const existing = db.list('RiskGridCache', { query: { cache_key: rest.cache_key }, limit: 1 })?.[0];
     if (existing) db.update('RiskGridCache', existing.id, rest);

@@ -137,6 +137,7 @@ export default function AnnouncementsAdmin() {
   const deleteMutation = useMutation({
     mutationFn: id => mwuk.entities.Announcement.delete(id),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['announcements'] }); toast.success('Deleted'); },
+    onError: (e) => toast.error(`The announcement was not deleted: ${e?.message || 'please try again'}`),
   });
 
   if (isLoading) return (

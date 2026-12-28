@@ -27,7 +27,7 @@ function summaryOf(kind, europe, data, risky) {
         : 'Each day’s map shows the part of Europe with the highest risk of thunderstorms.';
   }
   return !data ? 'Thunderstorms over the next three days, from TCM NOVA.'
-    : data.waiting ? 'The first outlook is made with the next TCM NOVA Main Run.'
+    : data.waiting ? 'The first outlook is made with the next TCM NOVA run.'
       : risky === 0 ? 'No thunderstorms are expected over the next three days.'
         : risky === 1 ? 'There is a chance of thunderstorms on one of the next three days.'
           : `There is a chance of thunderstorms on ${risky} of the next three days.`;
@@ -38,12 +38,12 @@ function ruleOf(kind, europe, data) {
   const km2 = data.from_km2.toLocaleString('en-GB');
   if (kind === 'snow') {
     return europe
-      ? `An outlook for Europe gets a graphic when snow is likely to fall over at least ${km2} km² of land, about the size of Wales. Snow counts for more where many people live and where it is rare, and the text names the other areas. All times are UK time. Each day’s outlook is renewed with every new run until the day is half over.`
-      : `An outlook gets a graphic when snow is likely to fall over at least ${km2} km² of ground below ${data.below_m} m, or sleet and snow are possible over ${data.wide_km2.toLocaleString('en-GB')} km² of it. Each day’s outlook is renewed with every new run until the day is half over.`;
+      ? `An outlook for Europe gets a graphic when snow is likely to fall over at least ${km2} km² of land, about the size of Wales. Snow counts for more where many people live and where it is rare, and the text names the other areas. All times are UK time. Each day’s outlook is made again with every new run. The archive keeps the last one made before the day was half over.`
+      : `An outlook gets a graphic when snow is likely to fall over at least ${km2} km² of ground below ${data.below_m} m, or sleet and snow are possible over ${data.wide_km2.toLocaleString('en-GB')} km² of it. Each day’s outlook is made again with every new run. The archive keeps the last one made before the day was half over.`;
   }
   return europe
-    ? `An outlook for Europe gets a graphic when the risk is Marginal or higher over at least ${km2} km² of land, about the size of Wales. The map goes to the highest risk of the day, and the text names the others. Its risk levels are those of the TCM NOVA map, and all times are UK time. Each day's outlook is renewed with every new run until the day is half over.`
-    : `An outlook gets a graphic when the chance of lightning within 25 miles is ${data.from_pct}% or more over at least ${km2} km² of the UK and Ireland, or the risk is Marginal or higher. Its risk levels are those of the TCM NOVA map. Each day's outlook is renewed with every new run until the day is half over.`;
+    ? `An outlook for Europe gets a graphic when the risk is Marginal or higher over at least ${km2} km² of land, about the size of Wales. The map goes to the highest risk of the day, and the text names the others. Its risk levels are those of the TCM NOVA map, and all times are UK time. Each day's outlook is made again with every new run. The archive keeps the last one made before the day was half over.`
+    : `An outlook gets a graphic when the chance of lightning within 25 miles is ${data.from_pct}% or more over at least ${km2} km² of the UK and Ireland, or the risk is Marginal or higher. Its risk levels are those of the TCM NOVA map. Each day's outlook is made again with every new run. The archive keeps the last one made before the day was half over.`;
 }
 
 export default function TCMOutlook({ kind = 'storm' }) {

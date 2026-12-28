@@ -37,6 +37,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createIngest } from '../aiw/ingest.js';
 import { STRIKE_DIR as AIW_STRIKES } from '../aiw/store.js';
+import { clientIp, limited } from '../entityAccess.js';
 import { COMPANY_MS, Placed, placed } from './placed.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -735,7 +736,7 @@ export function createLightning({ ingest } = {}) {
 /* ── HTTP ───────────────────────────────────────────────────────────────── */
 
 function sendJson(req, res, value, maxAge = 0) {
-  const body = JSON.stringify(value);
+  const body = typeof value === 'string' ? value : JSON.stringify(value);
   res.set('Cache-Control', maxAge ? `public, max-age=${maxAge}` : 'no-cache');
   res.type('application/json');
   if (body.length > 2048 && /\bgzip\b/.test(req.get('accept-encoding') || '')) {
@@ -759,17 +760,28 @@ export function mountLightning(app, { ingest } = {}) {
 
   app.get('/api/lightning/summary', (req, res) => sendJson(req, res, L.summary(opts(req.query).uk)));
 
+  /* answers about a time gone by, kept: they do not change, and to read a day off the disk holds the site up */
+  const told = new Map();
+  const TOLD = 24;
   app.get('/api/lightning/strikes', (req, res) => {
     const { region, uk } = opts(req.query);
     let from, to;
     if (DAY_RE.test(req.query.day || '')) [from, to] = L.ukDayBounds(req.query.day);
     else { from = Number(req.query.from); to = Number(req.query.to) || Date.now() + 60e3; }
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return res.status(400).json({ error: 'give from/to in ms, or day=YYYY-MM-DD' });
-    if (to - from > 8 * 86400e3) return res.status(400).json({ error: 'at most eight days at a time' });
+    if (to - from > 50 * 3600e3) return res.status(400).json({ error: 'at most two days at a time' });
+    const past = to < Date.now() - 3600e3, key = `${from}|${to}|${region}|${uk}`;
+    if (past && told.has(key) && told.get(key).at > Date.now() - 1800e3) return sendJson(req, res, told.get(key).body, 600);
+    if (to - from > 7 * 3600e3 && limited('strikes', clientIp(req), 40, 60e3)) return res.status(429).json({ error: 'Too many requests. Please wait a minute and try again.' });
     const cursor = L.seq;                                    // taken first, so live updates from here miss nothing
     const { strikes, total, thinned } = L.collect(from, to, region, uk);
-    const past = to < Date.now() - 3600e3;
-    return sendJson(req, res, { from, to, region, uk, seq: cursor, total, thinned, fields: ['time_ms', 'lat', 'lon', 'src'], sources: ['Blitzortung', 'Met Office'], strikes }, past ? 600 : 0);
+    const body = JSON.stringify({ from, to, region, uk, seq: cursor, total, thinned, fields: ['time_ms', 'lat', 'lon', 'src'], sources: ['Blitzortung', 'Met Office'], strikes });
+    if (past) {
+      told.delete(key);
+      told.set(key, { at: Date.now(), body });
+      for (const k of told.keys()) { if (told.size <= TOLD) break; told.delete(k); }
+    }
+    return sendJson(req, res, body, past ? 600 : 0);
   });
 
   app.get('/api/lightning/live', (req, res) => {

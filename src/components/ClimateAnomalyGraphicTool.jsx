@@ -144,7 +144,7 @@ export default function ClimateAnomalyGraphicTool({ siteLogoUrl = '' }) {
 
   /* Anchors (stations + district area-averages) and the UK headline for the period. */
   const stats = useMemo(() => {
-    if (!data || !geo || !nValid) return null;
+    if (!data || data.variable !== variable || !geo || !nValid) return null;   // the figures of the one picked before are not this one's
     const { y, m } = start;
     const R = data.regions;
     const regionAnom = (id) => {
@@ -171,7 +171,7 @@ export default function ClimateAnomalyGraphicTool({ siteLogoUrl = '' }) {
       if (a != null) anchors.push({ lon: s.lon, lat: s.lat, a, w: 1 });
     }
     return { uk, rank, high, since, total: series.length, anchors };
-  }, [data, geo, start, n, nValid, meta]);
+  }, [data, variable, geo, start, n, nValid, meta]);
 
   const draw = useCallback(async () => {
     const cv = canvasRef.current;

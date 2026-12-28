@@ -12,6 +12,7 @@
  * In production it also serves the built pages from ./dist, so the whole site is
  * one process on one port.
  */
+import { answerErrors } from './asyncRoutes.js';                 // first: it is about every route made after it
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
@@ -23,7 +24,7 @@ import db, { isValidEntityName } from './db.js';
 import { authRouter, ensureAdminAccount, userFromRequest, requireAdmin, isDirectLocalRequest } from './auth.js';
 import { accountGate } from './accountGate.js';
 import {
-  canRead, canWrite, isOwner, visibleRows, redactRows, prepareCreate, prepareUpdate, broadcastable, readLevel, limited, clientIp,
+  canRead, canWrite, visibleRows, redactRows, prepareCreate, prepareUpdate, broadcastable, readLevel, limited, clientIp,
 } from './entityAccess.js';
 import { mountPublicFlows } from './publicFlows.js';
 import { sendEmail } from './email.js';
@@ -47,7 +48,6 @@ import { mountModelData } from './modelData.js';
 import { mountStudioTemperature } from './studioTemperature.js';
 import { mountLocationWeather, nowcastFor } from './locationWeather.js';
 import { mountNotify } from './notify/index.js';
-import { launchGate, mountLaunch } from './launch/index.js';
 import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
 import { mountConfidence } from './confidence/index.js';
@@ -70,13 +70,23 @@ const BACKUP_HOURS = Number(process.env.BACKUP_INTERVAL_HOURS ?? 24);
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
+/* a promise that failed with nobody waiting for it: said in the log, and the site goes on (it used to end the program) */
+process.on('unhandledRejection', (e) => console.error('[server] a promise failed with nobody waiting for it:', e));
+
 const app = express();
+app.disable('x-powered-by');
+/* The public site is https only. The server's bare address used to give the pages unencrypted as well (it was for the move of 3 Dec 2026). */
+const SITE = String(process.env.SITE_URL || '').replace(/\/+$/, ''), SECURE = /^https:/i.test(SITE);
+app.use((req, res, next) => {
+  if (SECURE && req.headers['x-forwarded-proto'] === 'http') return res.redirect(308, SITE + req.originalUrl);
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
+  if (SECURE && req.headers['x-forwarded-proto'] === 'https') res.set('Strict-Transport-Security', 'max-age=15552000');
+  return next();
+});
 app.use(cors());
-app.use(express.json({ limit: '25mb' }));
-/* the launch lock: until LAUNCH_AT the site is the admin's alone, everyone else gets the countdown
-   (server/launch); ahead of everything */
-app.use(launchGate);
-mountLaunch(app);
+/* what is sent here is small, but for the admin's articles and drawn maps */
+const SMALL = 200 * 1024, smallBody = express.json({ limit: SMALL }), largeBody = express.json({ limit: '25mb' });
+app.use((req, res, next) => (Number(req.headers['content-length']) > SMALL && userFromRequest(req)?.role === 'admin' ? largeBody : smallBody)(req, res, next));
 /* the account lock: MWUK and TCM data (TCM V3 open) and the less common Model Data models are for signed-in
    visitors only (server/accountGate.js, src/lib/accountAccess.js); ahead of every route that serves them */
 app.use(accountGate);
@@ -170,27 +180,21 @@ app.get('/api/entities/:entity', (req, res) => {
   res.json(rows);
 });
 
-/* the lightning importers' batch insert: the admin's only */
-app.post('/api/entities/:entity/bulk', requireAdmin, (req, res) => {
-  const rows = (Array.isArray(req.body) ? req.body : [req.body]).map((r) => prepareCreate(req.params.entity, r, req.user));
-  const created = db.bulkCreate(req.params.entity, rows);
-  broadcast(req.params.entity, 'create', created);
-  res.status(201).json(created);
-});
-
 app.get('/api/entities/:entity/:id', (req, res) => {
-  const { entity } = req.params;
-  const user = userFromRequest(req);
-  const row = db.get(entity, req.params.id);
-  const can = canRead(entity, user);
-  if (!row || !can || (can === 'own' && !isOwner(row, user))) return res.status(404).json({ error: 'Not found' });
-  res.json(redactRows(entity, [row], user)[0]);
+  const row = db.get(req.params.entity, req.params.id);
+  const seen = row && visibleRows(req.params.entity, [row], userFromRequest(req))[0];
+  if (!seen) return res.status(404).json({ error: 'Not found' });
+  res.json(seen);
 });
 
 app.post('/api/entities/:entity', (req, res) => {
   const { entity } = req.params;
   const user = userFromRequest(req);
   if (!canWrite(entity, 'create', user)) return denied(res, user);
+  /* what visitors may add (a request for access) is little, and has an end; more for someone signed in (their searches) */
+  if (user?.role !== 'admin' && (limited('create', user ? `u${user.id}` : clientIp(req), user ? 300 : 10, 3600e3) || (!user && db.list(entity).length >= 2000))) {
+    return res.status(429).json({ error: 'Too many requests. Please wait a while and try again.' });
+  }
   const row = db.create(entity, prepareCreate(entity, req.body || {}, user));
   broadcast(entity, 'create', row);
   res.status(201).json(redactRows(entity, [row], user)[0]);
@@ -244,7 +248,6 @@ function jsonRoute(handler) {
    newsletter's emails come from the server itself (publicFlows.js). */
 const PUBLIC_SUBJECTS = new Set([
   'Verify your email — MyWeatherUK', 'Access request received — MyWeatherUK', 'Verify your identity — MyWeatherUK',
-  'Access Request Received – MyWeather',
 ]);
 const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 app.post('/api/integrations/send-email', (req, res, next) => {
@@ -537,7 +540,10 @@ mountStatus(app, { port: PORT, db, lightning, notify, frostRuns, novaHealth, nig
 mountImageSizes(app, UPLOAD_DIR);
 startLiveScenarios(app);
 
-app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '1y' }));
+/* pictures, films and documents; nothing else that lies there */
+const MEDIA = /\.(png|jpe?g|jfif|gif|webp|avif|svg|ico|pdf|mp4|webm|mov|mp3|m4a|wav|woff2?|ttf|otf)$/i;
+app.use('/uploads', (req, res, next) => (MEDIA.test(req.path) ? next() : res.status(404).end()), express.static(UPLOAD_DIR, { maxAge: '1y', setHeaders: (res, p) => { if (/\.jfif$/i.test(p)) res.type('jpeg'); } }));
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 /* ── static frontend (production) ───────────────────────────────────────── */
 
@@ -555,6 +561,8 @@ if (IS_PROD) {
     console.warn('[server] NODE_ENV=production but ./dist is missing — run `npm run build`.');
   }
 }
+
+app.use(answerErrors);
 
 /* ── start ──────────────────────────────────────────────────────────────── */
 

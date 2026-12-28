@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { format, isValid, isPast } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
 import ForecastFurtherInfo from './ForecastFurtherInfo';
@@ -1186,6 +1187,7 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
   const archiveMutation = useMutation({
     mutationFn: (id) => mwuk.entities.WeatherGraphic.update(id, { is_archived: true }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['forecasts'] }),
+    onError: (e) => toast.error(`The graphic was not archived: ${e?.message || 'please try again'}`),
   });
 
   const uploadFile = async (file) => {

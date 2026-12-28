@@ -4,16 +4,16 @@
 
 /* every model on the clock, as the tabs name it, and which of its runs these are */
 export const RUN_NAMES = {
-  mainh: ['TCM Main Run', 'UK and Ireland, every hour'],
-  main: ['TCM Main Run', 'UK and Ireland, from new data of every model'],
-  europeh: ['TCM Main Run', 'Europe, every hour'],
-  europe: ['TCM Main Run', 'Europe, from new data of every model'],
-  hyper: ['TCM Hyper-Short', 'From each new radar picture'],
+  mainh: ['TCM NOVA', 'UK and Ireland, every hour'],
+  main: ['TCM NOVA', 'UK and Ireland, from new data of every model'],
+  europeh: ['TCM NOVA', 'Europe, every hour'],
+  europe: ['TCM NOVA', 'Europe, from new data of every model'],
+  hyper: ['Hyper-Short', 'From each new radar picture'],
   v3: ['TCM V3', 'UK and Ireland, twice a day'],
   frost: ['MWUK FROST', 'UK and Ireland, four times a day'],
   frost_eu: ['MWUK FROST', 'Europe, four times a day'],
   consensus: ['MWUK', 'Every three hours'],
-  mix: ['MWUK SHORT', 'Every three hours'],
+  mix: ['MWUK SHORT', 'From new data of its two models'],
 };
 /** The clocks of what is on show: the engine of the TCM & MWUK page, and whether its map is the UK's. */
 export const clocksOf = (engine, uk) => (engine === 'hyper' || engine === 'v3' ? [engine] : engine === 'frost' ? [uk ? 'frost' : 'frost_eu'] : uk ? ['mainh', 'main'] : ['europeh', 'europe']);

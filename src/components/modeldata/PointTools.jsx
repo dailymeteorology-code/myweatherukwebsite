@@ -124,7 +124,7 @@ export function ModelsAtPoint({ t, phone, place, lat, lon, v, label, unit, model
   return (
     <ToolCard t={t} phone={phone} title={`${label}: every model`} sub={`${place} · each model's newest run`} onClose={onClose}
       info={['Each line is one model’s newest run at this spot, for the layer on the map. Where the lines bunch together the models agree and the forecast is surer; where they fan out, it is not.',
-        'MWUK, in bold, is the middle of the models at each hour. A model whose layer has not been made yet shows no line: open it on the map once and it appears here.',
+        'MWUK, in bold, is our own forecast, made from these models: it leans on those that have done best and can lie away from their middle. A model whose layer has not been made yet shows no line: open it on the map once and it appears here.',
         'Point at the chart, or press on it on a phone or tablet, to read every model at that time.']}>
       <div style={{ position: 'relative' }}>
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'pan-y', userSelect: 'none' }}

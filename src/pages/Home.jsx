@@ -362,7 +362,7 @@ export default function Home() {
                 © {new Date().getFullYear()} {settings?.site_name || 'MyWeatherUK'}
               </p>
               <p style={{ margin: '3px 0 0', fontSize: '0.78rem', color: 'var(--ink-3)' }}>
-                Location Weather data sourced from the Met Office Data Hub
+                Location Weather: our own MWUK forecast in the UK and Europe, the Met Office and ECMWF elsewhere
               </p>
             </div>
             <div style={{ marginLeft: 'auto', textAlign: 'right' }}>

@@ -184,7 +184,7 @@ export function mountStatus(app, {
     /* ── MyWeatherUK's own models ── */
     const mwuk = [];
     mwuk.push({ ...modelItem('consensus', 'MWUK'), blurb: 'Nine of the world\'s models blended into one, on a 2 km grid' });
-    mwuk.push({ ...modelItem('mix', 'MWUK SHORT'), blurb: 'Our 2 km blend of the Met Office UKV and ICON-EU, three days ahead' });
+    mwuk.push({ ...modelItem('mix', 'MWUK SHORT'), blurb: 'Our 2 km blend of the Met Office UKV and ICON-EU, two to five days ahead' });
     mwuk.push({ ...modelItem('consensus_eu', OWN.consensus_eu), blurb: 'The same forecast as MWUK, across the whole of Europe on a 10 km grid' });
     mwuk.push({ ...modelItem('mix_eu', OWN.mix_eu), blurb: 'MWUK SHORT carried on across Europe with ICON-EU, ARPEGE and the Met Office Global model' });
     {
@@ -265,7 +265,7 @@ export function mountStatus(app, {
     if (hours) tcm.push(hours);
     const hoursEu = await safe(() => nova('europeh', 'nova-hours-europe', 'TCM NOVA Europe hour by hour', 'The same for Europe and North Africa, every hour', 3, 8));
     if (hoursEu) tcm.push(hoursEu);
-    const hyper = await safe(() => nova('hyper', 'nova-hyper', 'TCM NOVA Hyper-Short', 'The next few hours of rain and storms, every 15 minutes', 2, 6));
+    const hyper = await safe(() => nova('hyper', 'nova-hyper', 'TCM NOVA Hyper-Short', 'Rain and storms for the next 24 hours, made again every 15 minutes', 2, 6));
     if (hyper) tcm.push(hyper);
     const night = await safe(() => {
       const n = nightlyHealth ? nightlyHealth() : null, at = Date.parse(n?.made);
@@ -284,7 +284,7 @@ export function mountStatus(app, {
         j = { state, text: state === OK ? 'Up to date' : Number.isFinite(at) ? `No new run for ${span(now - at)}` : 'No forecast is available' };
         if (state === OK && v3.json.error) j = { state: DEG, text: 'New runs are not arriving at the moment' };
       }
-      tcm.push({ id: 'tcm-v3', name: 'TCM V3', blurb: 'The open thunderstorm outlook, twice a day', ...j, at: iso(at), atLabel: 'Newest run' });
+      tcm.push({ id: 'tcm-v3', name: 'TCM V3', blurb: 'Our earlier thunderstorm outlook, twice a day', ...j, at: iso(at), atLabel: 'Newest run' });
     }
 
     /* ── live data ── */
@@ -297,7 +297,7 @@ export function mountStatus(app, {
       else if (mo.status === 'live') j = { state: OK, text: 'Live' };
       else if (mo.status === 'starting' && now - started < 5 * MIN) j = { state: DEG, text: 'Starting up' };
       else j = { state: byAge(now - Number(mo.lastOkAt), 5 * MIN, 30 * MIN) === OUT ? OUT : DEG, text: 'Not live: the Met Office feed is not answering' };
-      liveItems.push({ id: 'lightning-uk', name: 'Lightning: UK and Ireland', blurb: 'Met Office strikes, within seconds', ...j, at: iso(Number(mo?.feedUpdatedAt || mo?.lastOkAt)), atLabel: 'Feed updated' });
+      liveItems.push({ id: 'lightning-uk', name: 'Lightning: UK and Ireland', blurb: 'Met Office strikes, within a minute or two', ...j, at: iso(Number(mo?.feedUpdatedAt || mo?.lastOkAt)), atLabel: 'Feed updated' });
       let k;
       if (!f || !bz) k = unreachable('The lightning map');
       else if (bz.status === 'live' && !(bz.lastStrikeAgeMs > 10 * MIN)) k = { state: OK, text: 'Live' };

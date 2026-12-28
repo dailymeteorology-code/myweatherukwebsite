@@ -1,5 +1,6 @@
 import React from 'react';
 import { RISK_META, RISK_PALETTES, LEVEL_RANGE } from '@/components/tcm/riskConfig';
+import { outlookLevelName } from '@/lib/outlookLevels';
 
 /**
  * What a published graphic says about itself: its weather conditions, the
@@ -146,7 +147,7 @@ export function GraphicLevelPill({ level, range = false, className = '', style }
   return (
     <span
       className={className}
-      title={g ? `${g.level}${g.range ? ` · ${g.range}` : ''}` : String(level)}
+      title={g ? `${outlookLevelName(g.level)}${g.range ? ` · ${g.range}` : ''}` : String(level)}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 8px', borderRadius: 99,
         fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.04em', lineHeight: 1.45, whiteSpace: 'nowrap',
@@ -169,7 +170,7 @@ export function GraphicLevelChoice({ level, selected, onClick, range = false, sm
   return (
     <button
       type="button" onClick={onClick} aria-pressed={!!selected}
-      title={g ? `${g.level}${g.range ? ` · ${g.range}` : ''}` : String(level)}
+      title={g ? `${outlookLevelName(g.level)}${g.range ? ` · ${g.range}` : ''}` : String(level)}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: small ? 5 : 7, padding: small ? '3px 9px 3px 6px' : '6px 12px 6px 8px',
         borderRadius: 99, cursor: 'pointer', font: 'inherit', fontSize: small ? 10.5 : 12, fontWeight: 700, letterSpacing: '0.03em', whiteSpace: 'nowrap',

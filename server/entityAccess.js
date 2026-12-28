@@ -28,7 +28,7 @@ export const RULES = {
   /* the site-closed gate: anyone may ask for access; what they ask is the admin's to read */
   AccessRequest: {
     read: ADMIN, create: PUBLIC,
-    clean: (b) => ({ ...pick(b, ['full_name', 'email', 'social_media_handle', 'invitation_token', 'reason', 'message']), status: 'pending' }),
+    clean: (b) => ({ full_name: str(b.full_name, 120), email: str(b.email, 200), social_media_handle: str(b.social_media_handle, 1000), status: 'pending' }),
   },
   SiteAccessCode: {
     read: ADMIN, create: PUBLIC,
@@ -49,6 +49,9 @@ export const RULES = {
   SubscriptionSale: { read: ADMIN },
   User: { read: ADMIN },
 };
+
+/** Not published (a draft article, a graphic kept in a tool, a warning taken off the site): for its maker and the admins alone. */
+export const isDraft = (row) => row?.published === false || row?.is_published === false;
 
 const OWNER_FIELDS = ['created_by', 'created_by_id'];
 const ruleOf = (entity) => RULES[entity] || {};
@@ -77,13 +80,20 @@ export function canRead(entity, user) {
 export function visibleRows(entity, rows, user) {
   const can = canRead(entity, user);
   if (!can) return [];
-  const own = can === 'own' ? rows.filter((r) => isOwner(r, user)) : rows;
+  const own = can === 'own' ? rows.filter((r) => isOwner(r, user)) : user?.role === 'admin' ? rows : rows.filter((r) => !isDraft(r) || isOwner(r, user));
   return redactRows(entity, own, user);
 }
+/** The rows as `user` gets them: without the fields that are the admins' alone, and without who made a record (an email address), unless
+    they did. */
 export function redactRows(entity, rows, user) {
-  const hide = ruleOf(entity).redact;
-  if (!hide?.length || user?.role === 'admin') return rows;
-  return rows.map((r) => { const c = { ...r }; for (const k of hide) delete c[k]; return c; });
+  if (user?.role === 'admin') return rows;
+  const hide = ruleOf(entity).redact || [];
+  return rows.map((r) => {
+    if (!hide.length && (r.created_by == null && r.created_by_id == null || isOwner(r, user))) return r;
+    const c = { ...r };
+    for (const k of [...hide, ...(isOwner(r, user) ? [] : OWNER_FIELDS)]) delete c[k];
+    return c;
+  });
 }
 
 /** May `user` make this write ('create' | 'update' | 'delete'), given the row it touches? */
@@ -116,12 +126,8 @@ export function prepareUpdate(body, user) {
 
 /** The live-update stream sends a change only where everyone may read it, redacted. */
 export function broadcastable(entity, data) {
-  if (readLevel(entity) !== PUBLIC) return null;
-  const hide = ruleOf(entity).redact;
-  if (!hide?.length || !data || typeof data !== 'object') return data;
-  const c = { ...data };
-  for (const k of hide) delete c[k];
-  return c;
+  if (readLevel(entity) !== PUBLIC || isDraft(data)) return null;
+  return !data || typeof data !== 'object' ? data : redactRows(entity, [data], null)[0];
 }
 
 /* ── a small in-memory rate limit, for the public routes ── */

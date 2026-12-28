@@ -106,7 +106,7 @@ export default function LocationThunder({ model }) {
         ) : null))}
       </div>
       <p className="lw-pnote">
-        {hh ? <><b>{when(hh.t)}</b> · {pct(hh.p)} chance of lightning within 25 miles{hh.s >= 1.5 ? `, ${pct(hh.s)} of severe storms` : ''}{hlv ? ` · ${hlv.word} risk` : ''} · {hh.src === 'hyper' ? 'Hyper-Short nowcast' : hh.src === 'blend' ? 'nowcast handing over to the Main Run' : 'Main Run'}</>
+        {hh ? <><b>{when(hh.t)}</b> · {pct(hh.p)} chance of lightning within 25 miles{hh.s >= 1.5 ? `, ${pct(hh.s)} of severe storms` : ''}{hlv ? ` · ${hlv.word} risk` : ''} · {hh.src === 'hyper' ? 'from Hyper-Short' : hh.src === 'blend' ? 'from Hyper-Short, handing over to TCM NOVA' : 'from TCM NOVA'}</>
           : 'The chance of lightning within 25 miles, in the three hours round each time.'}
       </p>
       {byDay.length > 1 && (

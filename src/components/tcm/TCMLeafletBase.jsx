@@ -18,7 +18,7 @@
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { UK_IRELAND_COUNTIES } from '@/components/tcm/ukIrelandMask';
-import { fixLeaflet } from '@/lib/leafletMend';
+import { ensureLeaflet } from '@/lib/leafletLoader';
 
 // ── Base-map style registry ──────────────────────────────────────────────────
 export const MAP_STYLES = {
@@ -90,30 +90,6 @@ export const MAP_STYLE_ORDER = ['counties', 'light', 'dark', 'voyager', 'satelli
 function resolveStyleKey(mapStyle, lightMode) {
   if (mapStyle && MAP_STYLES[mapStyle]) return mapStyle;
   return lightMode ? 'counties' : 'dark';
-}
-
-let leafletCSSLoaded = false;
-function ensureLeafletCSS() {
-  if (leafletCSSLoaded) return;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-  document.head.appendChild(link);
-  leafletCSSLoaded = true;
-}
-
-let leafletPromise = null;
-function loadLeaflet() {
-  if (leafletPromise) return leafletPromise;
-  leafletPromise = new Promise((resolve) => {
-    if (window.L) { resolve(fixLeaflet(window.L)); return; }
-    ensureLeafletCSS();
-    const script = document.createElement('script');
-    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.onload = () => resolve(fixLeaflet(window.L));
-    document.head.appendChild(script);
-  });
-  return leafletPromise;
 }
 
 // Spread onto any on-map control wrapper so clicks, drags, wheel and
@@ -270,7 +246,7 @@ export default function TCMLeafletBase({
 
     let map = null;
 
-    loadLeaflet().then((L) => {
+    ensureLeaflet().then((L) => {
       if (!containerRef.current || mapRef.current) return;
 
       map = L.map(el, {

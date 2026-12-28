@@ -20,7 +20,7 @@ import { authHeaders } from '@/lib/session';
 import { StudioLayout, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
 import { loadCounties, loadTowns } from '@/components/studio/studioGeo';
 import { stepReady } from '@/lib/modelGuide';
-import { fixLeaflet } from '@/lib/leafletMend';
+import { ensureLeaflet } from '@/lib/leafletLoader';
 
 /* ── the colour scale (°C) ─────────────────────────────────────────────────────────────────── */
 const TEMP_STOPS = [
@@ -86,25 +86,6 @@ const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * D) / 2));
 const invMercY = (y) => Math.atan(Math.sinh(y)) / D;
 const LONDON = (iso, o) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/London', ...o });
 const tzName = (iso) => ukZone(iso);   // BST or GMT at that time (lib/ukZone)
-
-/* ── Leaflet (pan and zoom only) ───────────────────────────────────────────────────────────── */
-let leafletPromise = null;
-function loadLeaflet() {
-  if (window.L) return Promise.resolve(fixLeaflet(window.L));
-  if (leafletPromise) return leafletPromise;
-  leafletPromise = new Promise((resolve, reject) => {
-    if (!document.querySelector('link[data-leaflet]')) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; link.setAttribute('data-leaflet', '1');
-      document.head.appendChild(link);
-    }
-    const script = document.createElement('script');
-    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.onload = () => resolve(fixLeaflet(window.L)); script.onerror = reject;
-    document.body.appendChild(script);
-  });
-  return leafletPromise;
-}
 
 /* the map's Web Mercator as a linear map from lon / Mercator-y to container pixels */
 function projOf(map) {
@@ -433,7 +414,7 @@ export default function TemperatureMapTool({ siteLogoUrl = '' }) {
   /* Leaflet: no tiles, only pan and zoom */
   useEffect(() => {
     let cancelled = false;
-    loadLeaflet().then((L) => {
+    ensureLeaflet().then((L) => {
       if (cancelled || !mapElRef.current || mapRef.current) return;
       const map = L.map(mapElRef.current, {
         zoomSnap: 0.25, zoomDelta: 0.5, minZoom: 4.5, maxZoom: 12.5, zoomControl: false, attributionControl: false,   // zoom is on the toolbar, clear of the cards

@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import React, { useState, useEffect, useRef } from 'react';
 import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -120,16 +121,19 @@ export default function UpdatesTab() {
   const createMutation = useMutation({
     mutationFn: (data) => mwuk.entities.AppUpdate.create(data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['appUpdates'] }); resetForm(); },
+    onError: (e) => toast.error(`The update was not saved: ${e?.message || 'please try again'}`),
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }) => mwuk.entities.AppUpdate.update(id, data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['appUpdates'] }); resetForm(); },
+    onError: (e) => toast.error(`The update was not saved: ${e?.message || 'please try again'}`),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id) => mwuk.entities.AppUpdate.delete(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['appUpdates'] }),
+    onError: (e) => toast.error(`The update was not deleted: ${e?.message || 'please try again'}`),
   });
 
   const resetForm = () => { setFormData(emptyForm); setEditingId(null); setShowForm(false); };

@@ -6,7 +6,7 @@
    words throughout: "Sign in" and "Create account", one name each. */
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, Loader2, AlertCircle, CheckCircle2, SlidersHorizontal, Image as ImageIcon, MapPin, ArrowUpFromLine } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Loader2, AlertCircle, CheckCircle2, SlidersHorizontal, Bell, MapPin, ArrowUpFromLine } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
 import './auth.css';
@@ -71,10 +71,10 @@ export default function AuthShell({ mode = null, icon: Icon = null, title, subti
         <section className="au-brand" aria-label="About accounts">
           <Wordmark logo={logo} />
           <h2>Your weather, set up your way.</h2>
-          <p>A free account keeps your choices and your work with you, on this computer, your phone and anywhere else you sign in.</p>
+          <p>A free account keeps your choices with you, on this computer, your phone and anywhere else you sign in.</p>
           <ul className="au-perks">
             <li><i><SlidersHorizontal /></i><div><b>Your settings everywhere</b><span>Units, theme and language follow you to every device you sign in on.</span></div></li>
-            <li><i><ImageIcon /></i><div><b>Your graphics saved</b><span>Keep what you make in the graphic tools and open it again later.</span></div></li>
+            <li><i><Bell /></i><div><b>Notifications</b><span>Your forecast when you want it, and word of rain, lightning and warnings on the way.</span></div></li>
             <li><i><MapPin /></i><div><b>Your places remembered</b><span>Your saved and recent places are there next time, on any device.</span></div></li>
           </ul>
         </section>

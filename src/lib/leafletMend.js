@@ -1,6 +1,6 @@
 /* Two faults of Leaflet 1.9 put right for every map on the site (9 Dec 2026). Each file that makes a Leaflet map
-   imports lib/leafletFixes once (it mends the site's own copy of Leaflet; lib/leafletLoader mends the copy some
-   older maps fetch for themselves). The mending itself is here, with no Leaflet of its own.
+   imports lib/leafletFixes once, and the maps that load Leaflet when they are drawn get it through
+   lib/leafletLoader, mended. The mending itself is here, with no Leaflet of its own.
 
    1. "For some reason we are over Turkey, not the UK" (the Warnings page). Our maps rest between whole zoom
       levels (zoomSnap 0.25, to frame the UK exactly). When a tile layer is redrawn in place (setUrl, as when the
@@ -19,7 +19,7 @@
       one pixel bigger than its place, so it laps under its neighbour and there is nothing to show through, and
       the tiles are laid over one another in the ordinary way (adding the colours would turn the lap into a
       bright line instead). */
-/** Mend a copy of Leaflet (the site's own, and the one some older maps fetch for themselves). */
+/** Mend a copy of Leaflet. */
 export function fixLeaflet(Lx) {
   const P = Lx?.GridLayer?.prototype;
   if (P) plainTiles();
@@ -51,7 +51,7 @@ export function fixLeaflet(Lx) {
   return Lx;
 }
 
-/* the tiles laid over one another in the ordinary way (said once, for every map and either copy of Leaflet) */
+/* the tiles laid over one another in the ordinary way (said once, for every map) */
 function plainTiles() {
   if (typeof document === 'undefined' || document.getElementById('mwuk-leaflet-mend')) return;
   const st = document.createElement('style');

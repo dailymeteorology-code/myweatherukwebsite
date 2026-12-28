@@ -29,6 +29,7 @@ import { mountModelExtras } from './modelExtras.js';
 import { mountEnsemble } from './ensemble.js';
 import { createWorkers } from './mdWorkers.js';
 import { runBegan, runHere } from './runClock.js';
+import { isDirectLocalRequest } from './auth.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..', 'tools', 'modeldata');
@@ -1207,6 +1208,12 @@ export function mountModelData(app) {
     if (!valid(req.params)) return res.status(400).json({ error: 'bad request' });
     const { model, run, v } = req.params;
     const st = await readJsonAsync(path.join(frameDir(model, run, v), 'status.json'));
+    /* only a run of the catalogue is made (or one that the site's own jobs ask for): a made-up one would get a folder, and the real runs
+       be cleared away as older than it (28 Dec 2026) */
+    if (stepsNow(model, run) == null && !isDirectLocalRequest(req)) {
+      res.set('Cache-Control', 'no-cache');
+      return st && !outdated(model, st) ? res.json(st) : res.status(404).json({ state: 'gone', done: [], missing: [], error: 'This run is not kept any more.' });
+    }
     const key = `${model}/${run}/${v}`;
     const first = /^\d{1,3}$/.test(String(req.query.first || '')) ? Number(req.query.first) : null;
     /* bg=1: MWUK's member layers asked for by its own background job (mdata/consensus.py _subjob), made as the

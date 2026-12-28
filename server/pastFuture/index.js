@@ -5,22 +5,18 @@
  *                                             (10 climate districts, 4 nations, UK) + the 37
  *                                             historic stations, full history, so the page can
  *                                             compute any month's 1991-2020 anomaly and rank.
- *   GET /api/pastfuture/likelihood            Met Office DataHub site-specific DAILY forecast
- *                                             for 13 UK places: the Met Office's own
- *                                             probabilities of thunder, heavy rain, snow, hail…
- *   GET /api/pastfuture/ensemble?date=…[&end=…]  ECMWF ENS (50 members) clustered into three
+ *   GET /api/pastfuture/ensemble?date=…[&end=…]  (admin) ECMWF ENS (50 members) clustered into three
  *                                             synoptic scenarios (ens_scenarios.py), for one
  *                                             day or a run of up to 7, with each scenario's
  *                                             main-low track.
  *
- * Everything is cached in memory; the climate series change once a month, the DataHub
- * calls are rationed (one per place per 3 hours) because they share the free allowance
- * with the Location Weather page.
+ * Everything is cached in memory; the climate series change once a month.
  */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { requireAdmin } from '../auth.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UA = 'Mozilla/5.0 (MyWeatherUK-selfhost)';
@@ -127,46 +123,6 @@ async function stations() {
   });
 }
 
-/* ── likelihood: DataHub daily probabilities ────────────────────────────── */
-
-export const LIKELIHOOD_PLACES = [
-  ['London', 51.507, -0.128], ['Southampton', 50.904, -1.404], ['Plymouth', 50.375, -4.143], ['Cardiff', 51.481, -3.179],
-  ['Birmingham', 52.486, -1.89], ['Norwich', 52.63, 1.297], ['Manchester', 53.48, -2.242], ['Leeds', 53.801, -1.549],
-  ['Newcastle', 54.978, -1.618], ['Belfast', 54.597, -5.93], ['Glasgow', 55.864, -4.252], ['Edinburgh', 55.953, -3.188],
-  ['Aberdeen', 57.149, -2.094], ['Inverness', 57.478, -4.224],
-];
-const DATAHUB_POINT = 'https://data.hub.api.metoffice.gov.uk/sitespecific/v0/point';
-const datahubKey = () => ['MET_OFFICE_SITESPECIFIC_API_KEY', 'MET_OFFICE_DATAHUB_API_KEY'].map((v) => process.env[v]).find(Boolean);
-
-async function placeDaily(name, lat, lon) {
-  return cached(`daily:${name}`, 3 * 3600e3, async () => {
-    const key = datahubKey();
-    if (!key) throw new Error('No Met Office DataHub key in .env');
-    const r = await fetch(`${DATAHUB_POINT}/daily?latitude=${lat}&longitude=${lon}&excludeParameterMetadata=true`, {
-      headers: { apikey: key, accept: 'application/json' },
-    });
-    if (!r.ok) throw new Error(`DataHub ${r.status}${r.status === 403 ? ' (daily allowance used up?)' : ''}`);
-    const j = await r.json();
-    const ts = j.features?.[0]?.properties?.timeSeries || [];
-    const days = ts.map((d) => ({
-      date: d.time.slice(0, 10),
-      tmax: d.dayMaxScreenTemperature, tmaxHi: d.dayUpperBoundMaxTemp, tmaxLo: d.dayLowerBoundMaxTemp,
-      tmin: d.nightMinScreenTemperature, tminHi: d.nightUpperBoundMinTemp, tminLo: d.nightLowerBoundMinTemp,
-      gust: Math.max(d.midday10MWindGust ?? 0, d.midnight10MWindGust ?? 0),
-      p: {
-        precip: Math.max(d.dayProbabilityOfPrecipitation ?? 0, d.nightProbabilityOfPrecipitation ?? 0),
-        rain: Math.max(d.dayProbabilityOfRain ?? 0, d.nightProbabilityOfRain ?? 0),
-        heavyRain: Math.max(d.dayProbabilityOfHeavyRain ?? 0, d.nightProbabilityOfHeavyRain ?? 0),
-        snow: Math.max(d.dayProbabilityOfSnow ?? 0, d.nightProbabilityOfSnow ?? 0),
-        heavySnow: Math.max(d.dayProbabilityOfHeavySnow ?? 0, d.nightProbabilityOfHeavySnow ?? 0),
-        hail: Math.max(d.dayProbabilityOfHail ?? 0, d.nightProbabilityOfHail ?? 0),
-        thunder: Math.max(d.dayProbabilityOfSferics ?? 0, d.nightProbabilityOfSferics ?? 0),
-      },
-    }));
-    return { name, lat, lon, modelRunDate: j.features?.[0]?.properties?.modelRunDate || null, days };
-  });
-}
-
 /* ── ensemble scenarios: Python + ecCodes ───────────────────────────────── */
 
 // A multi-day request caches ~25 MB per forecast step, so the cache lives on the external
@@ -218,6 +174,7 @@ function runEnsemble(validIso, lastDay) {
 
 /* ── routes ─────────────────────────────────────────────────────────────── */
 
+let making = null;                                          // the ensemble job under way; the next waits for it
 export function mountPastFuture(app) {
   const wrap = (fn) => async (req, res) => {
     try { res.json(await fn(req)); } catch (e) { res.status(502).json({ error: e.message }); }
@@ -227,16 +184,8 @@ export function mountPastFuture(app) {
     const [c, st] = await Promise.all([climate(v), stations().catch(() => [])]);
     return { ...c, stations: st, source: 'Met Office HadUK-Grid regional series and historic station data' };
   }));
-  app.get('/api/pastfuture/likelihood', wrap(async () => {
-    const places = [];
-    const errors = [];
-    for (const [n, la, lo] of LIKELIHOOD_PLACES) {
-      try { places.push(await placeDaily(n, la, lo)); } catch (e) { errors.push(`${n}: ${e.message}`); }
-    }
-    if (!places.length) throw new Error(errors[0] || 'no places');
-    return { places, errors, source: 'Met Office DataHub site-specific forecast' };
-  }));
-  app.get('/api/pastfuture/ensemble', wrap(async (req) => {
+  /* for the graphic tools: minutes of work a date, so the admin's alone, one at a time */
+  app.get('/api/pastfuture/ensemble', requireAdmin, wrap(async (req) => {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
     const hour = [0, 6, 12, 18].includes(+req.query.hour) ? +req.query.hour : 12;
     const iso = `${date}T${String(hour).padStart(2, '0')}:00:00Z`;
@@ -244,6 +193,10 @@ export function mountPastFuture(app) {
     let end = /^\d{4}-\d{2}-\d{2}$/.test(req.query.end || '') ? req.query.end : null;
     if (end && end <= date) end = null;
     if (end && (Date.parse(end) - Date.parse(date)) / 864e5 > 6) throw new Error('Pick at most 7 days');
-    return cached(`ens:${iso}:${end || ''}`, 6 * 3600e3, () => runEnsemble(iso, end));
+    return cached(`ens:${iso}:${end || ''}`, 6 * 3600e3, () => {
+      const mine = (making || Promise.resolve()).catch(() => {}).then(() => runEnsemble(iso, end));
+      making = mine;
+      return mine;
+    });
   }));
 }

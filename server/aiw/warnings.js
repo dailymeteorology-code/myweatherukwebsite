@@ -598,26 +598,6 @@ export function endWarning(w, status, reason, now, eventType = null, actor = 'en
 
 /* ── history archive ──────────────────────────────────────────────────── */
 
-/** Call fn for each line of a file, a few MB at a time, so a file of any size can be read. */
-function eachLine(file, fn) {
-  let fd;
-  try { fd = fs.openSync(file, 'r'); } catch { return; }
-  const buf = Buffer.alloc(8 << 20);
-  let rest = '';
-  try {
-    for (;;) {
-      const n = fs.readSync(fd, buf, 0, buf.length, null);
-      if (!n) break;
-      const parts = (rest + buf.toString('utf8', 0, n)).split('\n');
-      rest = parts.pop();
-      for (const line of parts) if (line) fn(line);
-    }
-    if (rest) fn(rest);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 /**
  * One-off repair: rewrite archive months that were written before archiveCopy (each warning with
  * every logged forecast at full detail) and lighten the shapes held in state.json. Streams a line
@@ -639,6 +619,7 @@ export async function compactArchive() {
     fs.rmSync(path.join(ARCHIVE_DIR, `_new-${f.slice(5)}`), { force: true });
   }
   files = fs.readdirSync(ARCHIVE_DIR).filter((f) => f.startsWith('warnings-') && f.endsWith('.ndjson'));
+  let done = 0;
   for (const f of files) {
     const file = path.join(ARCHIVE_DIR, f);
     let size = 0;
@@ -665,10 +646,11 @@ export async function compactArchive() {
     fs.renameSync(tmp, file);
     fs.rmSync(old, { force: true });
     mark[f] = COMPACT_SCHEME;
+    done += 1;
     fs.writeFileSync(markFile, JSON.stringify(mark));
     console.log(`[aiw] compacted ${f}: ${(size / 1048576).toFixed(0)} MB -> ${(fs.statSync(file).size / 1048576).toFixed(0)} MB (${lines} warnings)`);
   }
-  historyCache = null;
+  if (done) { history = new Map(); reading = null; }          // the months' files are new ones: read again when asked for
   const s = getState();
   for (const w of s.warnings) {
     w.versions = (w.versions || []).map((v) => ({ ...v, geometry: lightGeo(v.geometry), forecastEnd: lightGeo(v.forecastEnd) }));
@@ -677,7 +659,58 @@ export async function compactArchive() {
   saveState({ now: true });
 }
 
-let historyCache = null;
+/**
+ * The finished warnings of the last few months, as the lists need them: each without its long parts, and where the whole
+ * of it is in its month's file (`at` and `len`, in bytes). Whole, 8,331 of them took 1.5 GB of memory, and ten seconds in
+ * which the site answered nobody, at the first visit after every start (28 Dec 2026); now they are read in the background,
+ * a little at a time.
+ */
+let history = new Map();               // id -> { w, file, at, len }
+let reading = null;
+const LONG = ['corridor', 'forecast', 'versions', 'geography', 'configUsed', 'evidence', 'track', 'trackLog', 'dataQuality', 'confidenceReasons', 'reasons', 'expiryBasis', 'relatedTo'];
+const inBrief = (w) => {
+  const c = { ...w, model: w.model ? { version: w.model.version } : null };
+  for (const k of LONG) delete c[k];
+  return c;
+};
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Call fn(line, at, len) for each line of a file, `at` and `len` its place in bytes, with a pause after every 12 ms of work. */
+async function eachLineAt(file, fn) {
+  let fh;
+  try { fh = await fs.promises.open(file, 'r'); } catch { return; }
+  try {
+    const buf = Buffer.alloc(2 << 20);
+    let pos = 0, rest = Buffer.alloc(0), t = performance.now();
+    for (;;) {
+      const { bytesRead } = await fh.read(buf, 0, buf.length, pos);
+      if (!bytesRead) break;
+      const start = pos - rest.length, all = Buffer.concat([rest, buf.subarray(0, bytesRead)]);
+      pos += bytesRead;
+      let a = 0;
+      for (let b = all.indexOf(10); b >= 0; b = all.indexOf(10, a)) {
+        if (b > a) fn(all.toString('utf8', a, b), start + a, b - a);
+        a = b + 1;
+        if (performance.now() - t > 12) { await pause(15); t = performance.now(); }
+      }
+      rest = Buffer.from(all.subarray(a));
+    }
+    if (rest.length) fn(rest.toString('utf8'), pos - rest.length, rest.length);
+  } finally { await fh.close(); }
+}
+
+async function readHistory() {
+  let files = [];
+  try { files = fs.readdirSync(ARCHIVE_DIR).filter((f) => f.startsWith('warnings-') && f.endsWith('.ndjson')).sort().slice(-HISTORY_MONTHS); } catch { /* none */ }
+  for (const f of files) {
+    const file = path.join(ARCHIVE_DIR, f);
+    await eachLineAt(file, (line, at, len) => {
+      try { const w = JSON.parse(line); history.set(w.id, { w: inBrief(w), file, at, len }); } catch { /* a torn line */ }
+    });
+  }
+}
+/** The months held, read once; whoever asks meanwhile waits for them, and nobody else does. */
+export const historyReady = () => (reading ||= readHistory());
 
 /** Finished warnings leave state.json for a monthly archive file after an hour. */
 function archiveFinished(now) {
@@ -690,9 +723,12 @@ function archiveFinished(now) {
   if (!out.length) return;
   fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
   for (const w of out) {
-    const slim = archiveCopy(w);
-    fs.appendFileSync(path.join(ARCHIVE_DIR, `warnings-${new Date(w.issuedAt).toISOString().slice(0, 7)}.ndjson`), JSON.stringify(slim) + '\n');
-    if (historyCache) historyCache.set(w.id, slim);
+    const slim = archiveCopy(w), line = JSON.stringify(slim);
+    const file = path.join(ARCHIVE_DIR, `warnings-${new Date(w.issuedAt).toISOString().slice(0, 7)}.ndjson`);
+    let at = 0;
+    try { at = fs.statSync(file).size; } catch { /* the month's first */ }
+    fs.appendFileSync(file, `${line}\n`);
+    history.set(w.id, { w: inBrief(slim), file, at, len: Buffer.byteLength(line) });
   }
   s.warnings = keep;
 }
@@ -700,36 +736,56 @@ function archiveFinished(now) {
 /** Months of archive held in memory for the lists; older warnings are still found by id. */
 const HISTORY_MONTHS = 3;
 
-/** Every warning in the last few months of the archive, plus current state. */
-export function allWarnings() {
-  if (!historyCache) {
-    historyCache = new Map();
-    let files = [];
-    try { files = fs.readdirSync(ARCHIVE_DIR).filter((f) => f.startsWith('warnings-') && f.endsWith('.ndjson')).sort().slice(-HISTORY_MONTHS); } catch { /* none */ }
-    for (const f of files) {
-      eachLine(path.join(ARCHIVE_DIR, f), (line) => {
-        try { const w = JSON.parse(line); historyCache.set(w.id, w.trackLog ? archiveCopy(w) : w); } catch { /* skip */ }
-      });
-    }
-  }
-  const map = new Map(historyCache);
+/** Every warning of the last few months, the finished ones in brief, plus current state. */
+export async function allWarnings() {
+  await historyReady();
+  const map = new Map();
+  for (const [id, h] of history) map.set(id, h.w);
   for (const w of getState().warnings) map.set(w.id, w);
   return [...map.values()];
 }
 
-/** One warning by id, wherever it is: in state, in the months held in memory, or else read from
- *  its own month's file (ids carry their issue date, AIW-YYYYMMDD-…). */
-export function findWarning(id) {
-  const hit = allWarnings().find((x) => x.id === id);
-  if (hit) return hit;
+/** One warning by id, whole, wherever it is: in state, or in its month's file (ids carry their issue date, AIW-YYYYMMDD-…). */
+export async function findWarning(id) {
+  const live = getState().warnings.find((x) => x.id === id);
+  if (live) return live;
+  await historyReady();
+  const h = history.get(id);
+  if (h) {
+    const buf = Buffer.alloc(h.len);
+    try {
+      const fh = await fs.promises.open(h.file, 'r');
+      try { await fh.read(buf, 0, h.len, h.at); } finally { await fh.close(); }
+      const w = JSON.parse(buf.toString('utf8'));
+      if (w.id === id) return w;
+    } catch { /* the file changed meanwhile: it is looked for, below */ }
+  }
   const m = /^AIW-(\d{4})(\d{2})\d{2}-/.exec(id);
   if (!m) return null;
   let found = null;
-  eachLine(path.join(ARCHIVE_DIR, `warnings-${m[1]}-${m[2]}.ndjson`), (line) => {
+  await eachLineAt(path.join(ARCHIVE_DIR, `warnings-${m[1]}-${m[2]}.ndjson`), (line) => {
     if (found || !line.includes(`"id":"${id}"`)) return;
     try { found = JSON.parse(line); } catch { /* torn line */ }
   });
   return found;
+}
+
+/** What happened to one warning: from the months' event files, its own and the one after. */
+export async function eventsOf(id) {
+  const m = /^\w+-(\d{4})(\d{2})\d{2}-/.exec(id), out = [];
+  let files = [];
+  try { files = fs.readdirSync(ARCHIVE_DIR).filter((f) => f.startsWith('events-')).sort(); } catch { return out; }
+  if (m) {
+    const own = `${m[1]}-${m[2]}`, next = new Date(Date.UTC(+m[1], +m[2], 1)).toISOString().slice(0, 7);
+    files = files.filter((f) => f.includes(own) || f.includes(next));
+  }
+  for (const f of files) {
+    await eachLineAt(path.join(ARCHIVE_DIR, f), (line) => {
+      if (!line.includes(id)) return;
+      try { const e = JSON.parse(line); if (e.warningId === id) out.push(e); } catch { /* skip */ }
+    });
+  }
+  return out;
 }
 
 /* ── admin / test warnings ────────────────────────────────────────────── */

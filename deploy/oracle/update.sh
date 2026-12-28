@@ -4,7 +4,8 @@
 #
 #   sudo bash /srv/mwuk/app/deploy/oracle/update.sh [--force]
 #
-# Nothing new on GitHub: it stops at once. Otherwise:
+# Nothing new on GitHub since the last update that finished: it stops at once. (One that failed half way, for the network or for
+# itself, is tried again, six times at most.) Otherwise:
 #   1. it moves the code to the new commit; the database, uploads and .env are git-ignored and stay as they are;
 #   2. it lays /srv/mwuk/local over it: the files the PC's builds always took from its own copy, not from git;
 #   3. it installs packages, if their lists changed;
@@ -30,8 +31,14 @@ cd "$APP"
 as git fetch --quiet origin main
 OLD=$(as git rev-parse HEAD)
 NEW=$(as git rev-parse origin/main)
-if [ "$OLD" = "$NEW" ] && [ "$FORCE" = 0 ] && [ -d dist ]; then exit 0; fi
-CHANGED=$(as git diff --name-only "$OLD" "$NEW" || true)
+# where the last update that finished got to (the code moves first, so git alone would not tell)
+DONE=$(cat "$ROOT/built" 2>/dev/null || echo "$OLD")
+as git cat-file -e "$DONE^{commit}" 2>/dev/null || DONE=$OLD
+if [ "$DONE" = "$NEW" ] && [ "$OLD" = "$NEW" ] && [ "$FORCE" = 0 ] && [ -d dist ]; then exit 0; fi
+TRIES=$(sed -n "s/^$NEW //p" "$ROOT/tries" 2>/dev/null || true); TRIES=${TRIES:-0}
+if [ "$TRIES" -ge 6 ] && [ "$FORCE" = 0 ]; then exit 0; fi
+echo "$NEW $((TRIES + 1))" > "$ROOT/tries"
+CHANGED=$(as git diff --name-only "$DONE" "$NEW" || true)
 has() { [ "$FORCE" = 1 ] || grep -qE "$1" <<<"$CHANGED"; }
 echo "updating ${OLD:0:7} -> ${NEW:0:7}"
 
@@ -69,4 +76,5 @@ fi
 if has '^(server/|tools/|package(-lock)?\.json$|deploy/oracle/)' || ! systemctl is-active --quiet mwuk; then
   systemctl restart mwuk
 fi
+echo "$NEW" > "$ROOT/built"
 echo "updated to ${NEW:0:7}"

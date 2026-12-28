@@ -4,8 +4,9 @@
 import db from './db.js';
 import { emailPage, esc } from './authEmails.js';
 import { emailReady, sendEmail } from './email.js';
+import { OUTLOOK_LEVELS, outlookLevelWord } from '../src/lib/outlookLevels.js';
 
-const LEVELS = ['Very Low', 'Low', 'Marginal', 'Slight', 'Moderate', 'High', 'Severe'];
+const LEVELS = OUTLOOK_LEVELS.map((l) => l.stored);              // as they are kept; said as the maps print them
 /** Does someone who asked for `least` (a level, or "any") want an email about an outlook of `risk`? */
 export function wants(least, risk) {
   if (!least || least === 'any') return true;
@@ -19,7 +20,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function outlookEmail(o, site = 'https://myweatheruk.com') {
   const risk = LEVELS.includes(o?.overall_risk) ? o.overall_risk : 'Marginal', where = o?.region === 'uk' || !o?.region ? 'the UK and Ireland' : 'Europe';
   const day = DAY.test(o?.isoDate || '') ? new Date(`${o.isoDate}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : '';
-  const heading = `${risk} risk of thunderstorms`, lead = `A new outlook for ${where}${day ? ` for ${day}` : ''}.`;
+  const heading = `${outlookLevelWord(risk)} risk of thunderstorms`, lead = `A new outlook for ${where}${day ? ` for ${day}` : ''}.`;
   const parts = [[null, said(o?.label, 200)], [null, said(o?.description, 4000)], ['Most likely', said(o?.peak_window, 200)], ['Thunderstorms', said(o?.thunderstorm_overview, 4000)]]
     .filter(([, t]) => t);
   const link = `${site.replace(/\/+$/, '')}/TCMOutlooks`;
@@ -35,7 +36,7 @@ export function outlookEmail(o, site = 'https://myweatheruk.com') {
 export async function sendOutlookEmails(outlook, { prefs = db.list('EmailNotificationPref'), send = sendEmail, ready = emailReady(), site = process.env.SITE_URL } = {}) {
   const risk = LEVELS.includes(outlook?.overall_risk) ? outlook.overall_risk : 'Marginal';
   const to = [...new Set(prefs.filter((p) => p.outlook_alerts_enabled && p.user_email && wants(p.min_risk_level, risk)).map((p) => String(p.user_email).trim().toLowerCase()))];
-  if (!to.length) return { recipients: 0, sent: 0, message: `Nobody asked for an email about a ${risk} outlook.` };
+  if (!to.length) return { recipients: 0, sent: 0, message: `Nobody asked for an email about an outlook of this level (${outlookLevelWord(risk)}).` };
   if (!ready) return { recipients: to.length, sent: 0, message: `${to.length === 1 ? '1 person asked' : `${to.length} people asked`} for an email about this, but the site cannot send emails yet.` };
   const mail = outlookEmail(outlook, site || undefined);
   let sent = 0;

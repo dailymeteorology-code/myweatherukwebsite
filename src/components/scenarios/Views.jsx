@@ -305,22 +305,6 @@ export function AboutView({ data }) {
         </ul>
       </section>
       <section className="panel" style={{ padding: 18 }}>
-        <h3 className="h2">Quality-control checklist for new scenarios</h3>
-        <ol style={{ paddingLeft: 20, lineHeight: 1.7 }}>
-          <li>Unique kebab-case id; checked against existing ids and synonyms before adding.</li>
-          <li>Kind is stated (pattern, air mass, scenario, hazard, process or phenomenon).</li>
-          <li>Essential ingredients separated from factors that merely increase likelihood.</li>
-          <li>Alternatives given where the same setup can produce different outcomes.</li>
-          <li>Month codes justified; nothing marked impossible because it is uncommon.</li>
-          <li>Regions explained, not just listed.</li>
-          <li>Every number has a source, a period and an area. No invented percentages or recurrence periods.</li>
-          <li>Historical examples only from a citable official account.</li>
-          <li>Climate statements distinguish observation, projection and uncertainty — and are omitted rather than generalised.</li>
-          <li>Safety lines match the wording of the linked official guidance.</li>
-          <li>Run <code>npm test</code> (data structure, links between records) and <code>npm run scenarios:check-links</code> (every URL).</li>
-        </ol>
-      </section>
-      <section className="panel" style={{ padding: 18 }}>
         <h3 className="h2">Conceptual diagrams</h3>
         <p className="muted">Illustrations of how a process works. They are schematic — not maps of data and not forecasts.</p>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(320px,1fr))' }}>{DIAGRAM_IDS.map((id) => <Diagram key={id} id={id} />)}</div>

@@ -4,12 +4,14 @@
  * Everything that can't be rebuilt from source lives in two places:
  *
  *   server/data/db.json   site content, settings, accounts, sessions
+ *   server/data/<name>/   the collections whose rows have a file each (db.js, APART)
  *   server/uploads/       images and files uploaded through the site
  *
  * plus `.env`, which holds your API keys. A backup is a timestamped folder
  * under backups/ containing copies of those, and a manifest recording what was
  * in it. Restoring is a straight copy back — no archive format to get wrong,
- * and you can open any backup and read it.
+ * and you can open any backup and read it. A file that has not changed since
+ * the last backup is linked to that one's, so it takes no room a second time.
  *
  * Used two ways: from the CLI (`npm run backup`), and from the server, which
  * takes one on boot and then on a timer.
@@ -22,6 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APART } from './db.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
@@ -30,8 +33,10 @@ const UPLOAD_DIR = path.join(here, 'uploads');
 const ENV_PATH = path.join(ROOT, '.env');
 const BACKUP_ROOT = path.join(ROOT, 'backups');
 
-/** Keep this many backups; the oldest are pruned beyond it. 0 = keep all. */
+/** Keep this many backups, and the last of each day for a month; the others are pruned. 0 = keep all. (There is one at every start,
+    so on a day with many updates the newest twenty were all from that day: 28 Dec 2026.) */
 const DEFAULT_KEEP = Number(process.env.BACKUP_KEEP ?? 20);
+const DAYS = Number(process.env.BACKUP_DAYS ?? 30);
 
 /** A folder name that sorts chronologically and is legal on Windows. */
 function stamp(date = new Date()) {
@@ -46,6 +51,23 @@ function dirSize(dir) {
     total += entry.isDirectory() ? dirSize(full) : fs.statSync(full).size;
   }
   return total;
+}
+
+/** Copy a folder. A file that `last` (the same folder in the newest backup) has as it is now is linked to that one. */
+function copyTree(from, to, last) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const a = path.join(from, entry.name), b = path.join(to, entry.name), c = last && path.join(last, entry.name);
+    if (entry.isDirectory()) { copyTree(a, b, c); continue; }
+    if (entry.name.endsWith('.tmp')) continue;
+    const now = fs.statSync(a);
+    try {
+      const was = c && fs.statSync(c);
+      if (was && was.size === now.size && Math.abs(was.mtimeMs - now.mtimeMs) < 2) { fs.linkSync(c, b); continue; }
+    } catch { /* not there, or a disk without links: a copy, then */ }
+    fs.copyFileSync(a, b);
+    fs.utimesSync(b, now.atime, now.mtime);
+  }
 }
 
 export function formatBytes(bytes) {
@@ -83,6 +105,7 @@ function summarise(dbFile) {
 export function createBackup({ reason = 'manual', includeEnv = true, keep = DEFAULT_KEEP } = {}) {
   const name = stamp();
   const dest = path.join(BACKUP_ROOT, name);
+  const last = listBackups().find((b) => b.name !== name)?.path;
   fs.mkdirSync(dest, { recursive: true });
 
   const contents = [];
@@ -91,9 +114,15 @@ export function createBackup({ reason = 'manual', includeEnv = true, keep = DEFA
     fs.copyFileSync(DB_PATH, path.join(dest, 'db.json'));
     contents.push('db.json');
   }
+  for (const name of APART) {
+    const dir = path.join(path.dirname(DB_PATH), name);
+    if (!fs.existsSync(dir)) continue;
+    copyTree(dir, path.join(dest, name), last && path.join(last, name));
+    contents.push(`${name}/`);
+  }
 
   if (fs.existsSync(UPLOAD_DIR) && fs.readdirSync(UPLOAD_DIR).length) {
-    fs.cpSync(UPLOAD_DIR, path.join(dest, 'uploads'), { recursive: true });
+    copyTree(UPLOAD_DIR, path.join(dest, 'uploads'), last && path.join(last, 'uploads'));
     contents.push('uploads/');
   }
 
@@ -141,17 +170,22 @@ export function listBackups() {
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
-/** Delete all but the newest `keep`. Safety copies are never pruned. */
-export function pruneBackups(keep = DEFAULT_KEEP) {
+/** Of backups by name, newest first, the ones to delete: neither among the newest `keep` nor the last of one of the newest `days` days. */
+export function toPrune(names, keep = DEFAULT_KEEP, days = DAYS) {
   if (!keep || keep <= 0) return [];
-  const all = listBackups();
-  const prunable = all.filter((b) => b.reason !== 'pre-restore');
-  const removed = [];
-  for (const backup of prunable.slice(keep)) {
-    fs.rmSync(backup.path, { recursive: true, force: true });
-    removed.push(backup.name);
-  }
-  return removed;
+  const seen = new Set();
+  return names.filter((name, i) => {
+    const day = name.slice(0, 10), lastOfDay = !seen.has(day);
+    seen.add(day);
+    return i >= keep && !(lastOfDay && seen.size <= days);
+  });
+}
+
+/** Delete what need not be kept (toPrune). Safety copies are never pruned. */
+export function pruneBackups(keep = DEFAULT_KEEP) {
+  const old = toPrune(listBackups().filter((b) => b.reason !== 'pre-restore').map((b) => b.name), keep);
+  for (const name of old) fs.rmSync(path.join(BACKUP_ROOT, name), { recursive: true, force: true });
+  return old;
 }
 
 /**
@@ -171,6 +205,12 @@ export function restoreBackup(nameOrPath) {
 
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   fs.copyFileSync(sourceDb, DB_PATH);
+  // the large rows: the backup's own (one from before 1.48.013 has them in its db.json, and the site moves them out again)
+  for (const name of APART) {
+    const live = path.join(path.dirname(DB_PATH), name), kept = path.join(dir, name);
+    fs.rmSync(live, { recursive: true, force: true });
+    if (fs.existsSync(kept)) fs.cpSync(kept, live, { recursive: true });
+  }
 
   const sourceUploads = path.join(dir, 'uploads');
   if (fs.existsSync(sourceUploads)) {

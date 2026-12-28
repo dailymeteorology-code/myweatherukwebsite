@@ -71,7 +71,7 @@ const REFRESH_MS = 5 * 60e3;                 // live traffic: the route asked fo
 const SEVERITY_RANK = { Yellow: 1, Amber: 2, Red: 3 };
 /* the detailed street map while chasing (keyless; to street level in the UK) */
 const STREET = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
-const CREDIT = 'Map: Esri, HERE, Garmin, USGS, © OpenStreetMap contributors and the GIS User Community · radar and lightning © Met Office';
+const CREDIT = 'Map: Esri, HERE, Garmin, USGS, © OpenStreetMap contributors and the GIS User Community · radar © Met Office · lightning: Met Office and Blitzortung.org';
 /* the route's colours, fill over casing: the route's own blue where traffic is free, then slow, queue, standstill */
 const LINE = {
   light: { free: ['#2f7bff', '#1346a8'], slow: ['#ff9500', '#a65400'], queue: ['#e5322d', '#8a1210'], stopped: ['#8b0000', '#3a0000'], alt: ['#a7bfe8', '#5f80bd'] },

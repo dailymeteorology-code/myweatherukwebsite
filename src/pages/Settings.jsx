@@ -37,8 +37,8 @@ const UNIT_ROWS = [
 ];
 const ALERT_LEVELS = [
   { value: 'any', label: 'Every outlook', desc: 'Any new outlook, low risk included' },
-  { value: 'Marginal', label: 'Marginal or higher', desc: 'Marginal, Slight, Moderate, High, Severe' },
-  { value: 'Slight', label: 'Slight or higher', desc: 'Slight, Moderate, High, Severe' },
+  { value: 'Marginal', label: 'Slight or higher', desc: 'Slight, Enhanced, Moderate, High, Severe' },
+  { value: 'Slight', label: 'Enhanced or higher', desc: 'Enhanced, Moderate, High, Severe' },
   { value: 'Moderate', label: 'Moderate or higher', desc: 'Moderate, High, Severe' },
   { value: 'High', label: 'High or higher', desc: 'Only High and Severe' },
   { value: 'Severe', label: 'Severe only', desc: 'Only the most extreme outlooks' },
@@ -174,6 +174,13 @@ function SyncChip({ signedIn, sync }) {
   return <span className="st-sync" style={{ '--k': k }} role="status"><Icon className={sync === 'saving' && signedIn ? 'animate-spin' : undefined} />{text}</span>;
 }
 
+/** Whether the site can send emails at all; yes until it says no. */
+function useCanEmail() {
+  const [can, setCan] = useState(true);
+  useEffect(() => { let on = true; mwuk.auth.providers().then((p) => { if (on) setCan(p.email); }).catch(() => {}); return () => { on = false; }; }, []);
+  return can;
+}
+
 /* email alerts when a new severe weather outlook is published (sent by server/outlookEmails.js) */
 function EmailAlerts({ user }) {
   const [pref, setPref] = useState(null);
@@ -181,6 +188,7 @@ function EmailAlerts({ user }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
+  const canSend = useCanEmail();
 
   useEffect(() => {
     let alive = true;
@@ -213,9 +221,9 @@ function EmailAlerts({ user }) {
   return (
     <>
       <div className="st-row">
-        <div><b>Outlook email alerts</b><small>Sent to {user.email} when a new severe weather outlook is published.</small></div>
+        <div><b>Outlook email alerts</b><small>{canSend ? <>Sent to {user.email} when a new severe weather outlook is published.</> : 'Outlook emails are not being sent at the moment.'}</small></div>
         {saved && <span className="st-saved"><Check />Saved</span>}
-        <button type="button" role="switch" aria-checked={on} aria-label="Outlook email alerts" className="st-switch" disabled={saving} onClick={() => update({ outlook_alerts_enabled: !on })} />
+        <button type="button" role="switch" aria-checked={on} aria-label="Outlook email alerts" className="st-switch" disabled={saving || (!canSend && !on)} onClick={() => update({ outlook_alerts_enabled: !on })} />
       </div>
       {on && (
         <div className="st-levels" role="radiogroup" aria-label="Which outlooks to email">
@@ -230,6 +238,10 @@ function EmailAlerts({ user }) {
       {error && <div className="st-error" role="alert">{error}</div>}
     </>
   );
+}
+
+function SignInForEmails() {
+  return useCanEmail() ? <p className="st-note">Sign in to get an email when a new severe weather outlook is published.</p> : null;
 }
 
 function DeleteDialog({ onClose }) {
@@ -256,7 +268,7 @@ function DeleteDialog({ onClose }) {
       <div className="st-glass">
         <h3 id="st-del-h"><AlertTriangle />Delete your account?</h3>
         <p className="st-note">This permanently removes:</p>
-        <ul><li>your account and sign-in</li><li>your email alerts and saved graphics</li><li>your saved places and search history</li></ul>
+        <ul><li>your account and sign-in</li><li>your notifications and email alerts</li><li>your saved places and search history</li></ul>
         <p className="st-note"><b>This cannot be undone.</b></p>
         {error && <div className="st-error" role="alert">{error}</div>}
         <div className="st-btns">
@@ -345,17 +357,17 @@ export default function Settings() {
               <div className="st-example">For example: <b>{U.fmtTemp(18)}</b>, wind <b>{U.fmtWind(12)}</b> gusting <b>{U.fmtWind(31)}</b>, <b>{U.fmtRain(4.6)}</b> of rain and hail up to <b>{U.fmtHail(25)}</b>.</div>
             </Section>
 
-            <Section id="emails" icon={Bell} title="Emails and notifications" desc="Outlook alerts by email, and notifications on your phone and computer.">
+            <Section id="emails" icon={Bell} title="Emails and notifications" desc="Notifications on your phone and computer, and emails about new outlooks.">
               <div className="st-row" style={{ marginBottom: 16 }}>
                 <div><b>Notifications</b><small>Your forecast at the times you choose, rain starting or stopping, lightning nearby and Met Office warnings.</small></div>
                 <Link to="/Notifications" className="st-btn"><Bell />Set up</Link>
               </div>
               {isLoadingAuth ? <Loader2 className="animate-spin" style={{ width: 20, height: 20, color: 'var(--ad-text-dim)' }} />
                 : user ? <EmailAlerts user={user} />
-                  : <p className="st-note">Sign in to get an email when a new severe weather outlook is published.</p>}
+                  : <SignInForEmails />}
             </Section>
 
-            <Section id="account" icon={User} title="Account" desc={user ? 'Signed in.' : 'Sign in to keep your settings with your account and get email alerts.'}>
+            <Section id="account" icon={User} title="Account" desc={user ? 'Signed in.' : 'Sign in to keep your settings and places with your account.'}>
               {isLoadingAuth ? <Loader2 className="animate-spin" style={{ width: 20, height: 20, color: 'var(--ad-text-dim)' }} />
                 : user ? (
                   <>
@@ -370,7 +382,7 @@ export default function Settings() {
                     {user.role !== 'admin' && (
                       <div className="st-danger">
                         <b>Delete your account</b>
-                        <p>Removes your account, your email alerts and your saved graphics and places for good.</p>
+                        <p>Removes your account, your notifications, your email alerts and your saved places for good.</p>
                         <button type="button" className="st-btn is-danger-soft" onClick={() => setDeleting(true)}><Trash2 />Delete my account</button>
                       </div>
                     )}
