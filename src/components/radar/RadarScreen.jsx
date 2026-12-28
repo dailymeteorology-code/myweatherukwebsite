@@ -120,10 +120,10 @@ const readLayers = () => {
   return out;
 };
 
-/* "now", "45 min ago", "in 2 h"; from an hour on to the nearest five minutes */
+/* "now" (of the pictures, one every five minutes, only the nearest), "6 min ago", "in 2 h"; from an hour on to the nearest five minutes */
 function relative(ms, now) {
   const min = Math.round((ms - now) / 6e4);
-  if (Math.abs(min) < 8) return 'now';
+  if (Math.abs(min) < 3) return 'now';
   const a = Math.abs(min), r = Math.round(a / 5) * 5;
   const txt = r < 60 ? `${a} min` : `${Math.floor(r / 60)} h${r % 60 ? ` ${r % 60} min` : ''}`;
   return min < 0 ? `${txt} ago` : `in ${txt}`;

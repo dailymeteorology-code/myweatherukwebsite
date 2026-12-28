@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.48.002 | 2026-12-28 | Patch | — | New radar pictures show within a minute | The Christmas list (Dec) |
-| 1.48.001 | 2026-12-28 | Patch | — | The radar's menu above its key | The Christmas list (Dec) |
+| 1.48.003 | 2026-12-28 | Patch | — | Only the newest radar picture is now | The Christmas list (Dec) |
+| 1.48.002 | 2026-12-28 | Patch | fab6b4f | New radar pictures show within a minute | The Christmas list (Dec) |
+| 1.48.001 | 2026-12-28 | Patch | 5d37de7 | The radar's menu above its key | The Christmas list (Dec) |
 | 1.48.000 | 2026-12-28 | Update | 15a5a57 | The radar every five minutes | The Christmas list (Dec) |
 | 1.47.000 | 2026-12-28 | Update | 312614d | Live maps go on when the radar is down | The Christmas list (Dec) |
 | 1.46.009 | 2026-12-28 | Patch | 11f1a0b | The world lightning feed is no longer cut in quiet spells | The Christmas list (Dec) |
