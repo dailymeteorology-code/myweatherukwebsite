@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.48.010 | 2026-12-28 | Patch | — | The last two pictures from the old host are the site's own | The Christmas list (Dec) |
+| 1.48.011 | 2026-12-28 | Patch | — | The July 2026 article's maps are the site's own | The Christmas list (Dec) |
+| 1.48.010 | 2026-12-28 | Patch | ba655c4 | The last two pictures from the old host are the site's own | The Christmas list (Dec) |
 | 1.48.009 | 2026-12-28 | Patch | 4b558ed | Flood warnings near a place from one list for all of England | The Christmas list (Dec) |
 | 1.48.008 | 2026-12-28 | Patch | cd74573 | The tide: the nearest gauge that reports, above Ordnance Datum | The Christmas list (Dec) |
 | 1.48.007 | 2026-12-28 | Patch | 29dff52 | Flood warnings without the wait, and TCM V3 on a weak signal | The Christmas list (Dec) |
