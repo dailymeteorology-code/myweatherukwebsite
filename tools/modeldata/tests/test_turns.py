@@ -87,3 +87,20 @@ def test_the_fog(model, monkeypatch, tmp_path):
     for var in C.fog.LAYERS:
         assert np.isfinite(m.field(T0, 4, var, None)).all()
     assert turns.taken == 0 and not turns.twice
+
+
+def test_the_dew_point_around_the_uk(monkeypatch):
+    """It is held to the temperature there, which is joined in a turn of its own where the run's is not made yet."""
+    from mdata import weights as W
+    m, turns = E.ConsensusEurope(), Turns()
+    g = grid_meta('eu')
+    monkeypatch.setattr(C, '_COMBINE', turns)
+    monkeypatch.setitem(W._FIXED, 'heights', {'map': np.zeros((g['ny'], g['nx']), np.int16)})
+    monkeypatch.setattr(m, '_uk_own', lambda run, h, var: np.full((grid_meta('uk')['ny'], grid_meta('uk')['nx']), 1.0, np.float32))
+    monkeypatch.setattr(m, 'members', lambda run, var, h=None: [(k, T0) for k in ('icon_europe', 'ifs', 'aifs', 'gfs', 'mo_global')])
+    monkeypatch.setattr(m, '_mstep_list', lambda mid, mrun: [0, 6, 12] if mid in ('ifs', 'aifs') else [0, 3, 6, 9, 12])        # (so two need the others' bend)
+    monkeypatch.setattr(m, '_raw', lambda mid, mrun, var, step: np.full((g['ny'], g['nx']), {'t2': 5.0, 'td2': 3.0}[var], np.float32))
+    monkeypatch.setattr(m, '_status', lambda *a: (False, Path('nowhere')))
+    out = m.field(T0, 9, 'td2', None)
+    assert out.shape == (g['ny'], g['nx']) and np.isfinite(out).all() and out.max() < 4 and W.HILLY == ('t2', 'td2')
+    assert turns.taken >= 2 and not turns.twice, ''.join(turns.twice)

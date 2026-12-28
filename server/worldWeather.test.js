@@ -7,8 +7,10 @@ import path from 'node:path';
 import { chanceOver } from '../src/lib/rainChance.js';
 
 process.env.MODELDATA_TEST = '1';
-const { aheadOf, aiAt, aiUrls, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, leanOn, LEAN, lutOf, mixChances, moveOn, nearSteps, nearUrls, ownWeight, readPlace, settle, snowShare }
+process.env.MODELDATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'world-'));
+const { abroadAt, aheadOf, aiAt, aiUrls, carryOn, chancesOf, cornersOf, cubes3, curve, dueRuns, halfDay, halfway, lateSteps, lateUrls, leanOn, LEAN, lutOf, mixChances, moveOn, nearSteps, nearUrls, murkGone, mwukThere, ownWeight, readPlace, settle, snowShare, soonAt }
   = await import('./worldWeather.js');
+const { europeDue } = await import('./modelData.js');
 const H = 3600e3, near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 
 const VARS = {
@@ -322,4 +324,148 @@ test('a clock half an hour from the others: the steps on its hours, and what fal
   assert.equal(moveOn(out, 0), out);
   assert.equal(aheadOf('Asia/Kolkata', Date.parse('2026-12-25T12:00:00Z')), 330);
   assert.equal(aheadOf('America/New_York', Date.parse('2026-07-01T12:00:00Z')), -240);
+});
+
+/* ── places in Europe: MWUK laid over the Met Office Global (28 Dec 2026) ── */
+const EU = { name: 'eu', proj: '+proj=laea', ny: 1085, nx: 1273, dx: 10000 };
+test('the four cells of the map of Europe', () => {
+  /* where pyproj has them (row, column) */
+  for (const [lat, lon, row, col] of [[48.857, 2.352, 688.1971, 875.0689], [37.98, 23.73, 747.5877, 1073.437], [64.15, -21.94, 524.9534, 721.93], [71.1, 25.7, 415.079, 900.9398]]) {
+    const c = cornersOf(EU, lat, lon);
+    near(c.reduce((s, k) => s + k.w, 0), 1);
+    near(c.reduce((s, k) => s + k.w * k.row, 0), row, 1e-3); near(c.reduce((s, k) => s + k.w * k.col, 0), col, 1e-3);
+  }
+  assert.deepEqual(cornersOf(EU, -40, 170), []);                                              // far off it, and never round the other side of it
+});
+
+const WORLD = path.join(process.env.MODELDATA_DIR, 'world'), hour0 = Math.floor(Date.now() / H) * H, PARIS = [48.857, 2.352];
+const tagOf = (t) => `${new Date(t).toISOString().slice(0, 16).replace(/[-:]/g, '')}Z`;
+/** A cube whose cells all have the same, `v` (variable, hour) => value; steps, or those of one variable (`own`). */
+function world(kind, runMs, grid, cells, vars, steps, v, more = {}, own = {}) {
+  const tag = tagOf(runMs), d = path.join(WORLD, kind, tag), names = Object.keys(vars), of = (k) => own[k] || steps, base = -20;
+  fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true });
+  const row = Buffer.from([256 + base, 100, 0, 0, ...names.flatMap((k) => of(k).map((h) => code(vars[k], v(k, h), base)))]);
+  const ix = Buffer.alloc(4 * grid.ny * grid.nx, 0xff);
+  cells.forEach((c, n) => ix.writeInt32LE(n, 4 * (c.row * grid.nx + c.col)));
+  fs.writeFileSync(path.join(d, 'index.i32'), ix); fs.writeFileSync(path.join(d, 'cube.u8'), Buffer.concat(cells.map(() => row)));
+  fs.writeFileSync(path.join(d, 'manifest.json'), JSON.stringify({ version: 3, kind, run: new Date(runMs).toISOString(), tag, steps, head: 4, grid, order: names, built: `${kind}${Math.random()}`,
+    vars: Object.fromEntries(names.map((k) => [k, own[k] ? { ...vars[k], steps: own[k] } : vars[k]])), spans: steps.map((h, i) => (i ? h - steps[i - 1] : 0)), ...more }));
+  return d;
+}
+const G1 = { ny: 181, nx: 360, lat0: 90, dlat: -1, lon0: -180, dlon: 1 }, pct = { lo: 0, hi: 100 }, mph = { lo: 0, hi: 127 }, mm = { lo: 0, hi: 150, scale: 'sqrt' };
+const upTo = (a, b, by) => Array.from({ length: Math.floor((b - a) / by) + 1 }, (_, i) => a + i * by);
+/* the Global, from six hours ago: 10 degrees and a west wind, dry, half cloudy; ECMWF's days, 5 degrees; MWUK Europe, from three hours ago */
+const globalSteps = [...upTo(0, 54, 1), ...upTo(57, 144, 3), ...upTo(150, 168, 6)], six = globalSteps.filter((h) => h > 0 && h % 6 === 0);
+const setGlobal = () => world('near', hour0 - 6 * H, G1, cornersOf(G1, ...PARIS), {
+  t2: { rel: 0.25 }, tmax_step: { rel: 0.25 }, tmin_step: { rel: 0.25 }, precip_step: mm, p_rain: pct, tcc: pct, lcc: pct, mcc: pct, hcc: pct, wind10: mph, gust10: mph, wdir10: { lo: 0, hi: 360 }, rh2: pct,
+  mslp: { lo: 900, hi: 1080 }, vis: { lo: 0, hi: 100, scale: 'sqrt' }, fog: pct, uv_down: { lo: 0, hi: 5 }, cape_mu: { lo: 0, hi: 5000, scale: 'sqrt' } }, globalSteps,
+(k) => ({ t2: 10, tmax_step: 11, tmin_step: 9, precip_step: 0, p_rain: 3, tcc: 50, lcc: 50, mcc: 0, hcc: 0, wind10: 10, gust10: 20, wdir10: 270, rh2: 80, mslp: 1010, vis: 20, fog: 0, uv_down: 1, cape_mu: 0 })[k], {}, { tmax_step: six, tmin_step: six });
+const setLate = () => world('late', hour0 - 6 * H, G1, cornersOf(G1, ...PARIS), { ...VARS, precip_sum: mm }, upTo(156, 276, 6),
+  (k) => ({ ...Object.fromEntries(ORDER.map((n) => [n, plain(5)(n)])), precip_step: 0, precip_sum: 1.5 })[k], { members: { ifs: 25, aifs: 25 } }, { p_rain: upTo(6, 276, 6), p_rain12: upTo(6, 276, 6) });
+const ownSteps = [...upTo(0, 48, 1), ...upTo(51, 120, 3), ...upTo(126, 168, 6)], ownLater = upTo(174, 276, 6);
+const MW = { t2: { rel: 0.25 }, td2: { rel: 0.25 }, wind10: mph, gust10: mph, mslp: { lo: 900, hi: 1080 }, tcc: pct, precip_rate: mm, precip_step: mm, precip_sum: mm, snow_share: pct, p_rain: pct };
+const says = (k, h) => ({ t2: 4 + (h % 6) / 2, td2: 2, wind10: 25, gust10: 40, mslp: 990, tcc: 100, precip_rate: h % 2 ? 1 : 0, precip_step: h ? 0.5 : NaN, precip_sum: h ? 0.75 : NaN, snow_share: h ? 0 : NaN, p_rain: h ? (h > 168 ? 35 : 70) : NaN })[k];
+const setOwn = (runMs = hour0 - 3 * H) => world('mwuk', runMs, EU, cornersOf(EU, ...PARIS), MW, ownSteps, says, {}, { p_rain: [...ownSteps, ...ownLater] });
+/* (each asks for a place a hair's breadth away, for the lists of cubes and the places' answers are kept a while) */
+let asked = 0;
+const page = async (kinds) => {
+  const real = Date.now; asked += 1; Date.now = () => real() + asked * 25e3;                  // past the 20 s that the lists of cubes are kept
+  try { for (const k of kinds) await cubes3(k); return await abroadAt(PARIS[0] + asked * 1e-3, PARIS[1], { zone: 'Europe/Paris' }); } finally { Date.now = real; }
+};
+const KINDS = ['near', 'late', 'ai', 'mwuk'];
+
+test('a place in Europe has MWUK\'s forecast laid over the Global\'s, and its chance of rain to the end', async () => {
+  setGlobal(); setLate();
+  const was = await page(KINDS);
+  assert.equal(was.outlook.mwuk, undefined); assert.deepEqual(was.outlook.runs.map((r) => r.model), ['mo_global', 'ECMWF']);
+  setOwn();
+  const { forecast: fc, outlook: ol } = await page(KINDS), at = (t) => fc.times.indexOf(t), from = hour0 - 3 * H;
+  assert.deepEqual(ol.runs.map((r) => r.model), ['mo_global', 'consensus_eu', 'ECMWF']);
+  assert.ok(ol.mwuk && fc.mwuk && ol.mwuk.from === from && ol.mwuk.to === from + 168 * H && !ol.mwuk.fog);
+  const i = at(hour0 + 2 * H);                                                                // T+5 of its own
+  near(fc.v.t2[i], 6.5); near(fc.v.td2[i], 2, 0.13); near(fc.v.wind10[i], 25); near(fc.v.gust10[i], 40); near(fc.v.mslp[i], 990, 0.4); near(fc.v.tcc[i], 100);
+  near(fc.v.rh2[i], 100 * Math.exp((17.625 * 2) / 245.04 - (17.625 * 6.5) / 249.54), 1);
+  near(fc.v.precip_step[i], 0.5, 0.03); near(fc.v.precip_sum[i], 0.75, 0.03); near(fc.v.precip_rate[i], 1, 0.04); assert.equal(fc.v.snow_sum[i], 0); assert.equal(fc.p_rain[i], 70);
+  assert.deepEqual(['wdir10', 'vis', 'fog', 'uv_down'].map((k) => fc.v[k][i]), ['wdir10', 'vis', 'fog', 'uv_down'].map((k) => was.forecast.v[k][i]));        // these stay the Global's
+  assert.equal(fc.runs[fc.src[i]].model, 'mo_global');                                        // whose UV is its own kind (uvIndex)
+  assert.deepEqual([fc.v.lcc[i], fc.v.mcc[i]], [100, 0]);                                     // twice the cloud, in the layers there were
+  const before = at(hour0 - 5 * H);                                                           // before its first hour: as it was
+  assert.equal(fc.v.t2[before], was.forecast.v.t2[before]); assert.equal(fc.p_rain[before], was.forecast.p_rain[before]);
+  /* on through ECMWF's days: their weather, their amounts by the whole day, and MWUK's chance */
+  const j = ol.times.indexOf(from + 180 * H), s = ol.span[j];
+  assert.equal(ol.runs[ol.src[j]].model, 'ECMWF'); assert.equal(s, 3); near(ol.v.t2[j], 5, 0.13); assert.equal(ol.v.precip_step[j], 0); near(ol.v.precip_sum[j], 0.75, 0.03);
+  assert.ok(ol.p_rain[j] > 15 && ol.p_rain[j] < 35, `three hours of a step of six with 35 %: ${ol.p_rain[j]}`);
+  assert.ok(ol.mwuk.chanceTo >= from + 270 * H);
+  /* a day adds up to what its maps say */
+  const day = ol.times.map((t, k) => (t > from && t <= from + 24 * H ? ol.v.precip_sum[k] : 0)).reduce((a, b) => a + b, 0);
+  near(day, 24 * 0.75, 0.6);
+});
+
+test('what is not seen for rain that MWUK has not is no fog', () => {
+  const f = (falls, vis, fog) => ({ times: [1, 2, 3, 6].map((h) => h * H), span: [1, 1, 1, 3], v: { t2: [1, 1, 1, 1], precip_step: falls, precip_rate: falls.map((x) => x / 2), vis, fog } });
+  const base = f([0.5, 0.5, 0.5, 2], [0.6, 0.6, 5, null], [80, 80, 20, 90]), laid = f([0, 0.4, 0, 0.1], [0.6, 0.6, 5, null], [80, 80, 20, 90]);
+  const { v } = murkGone(laid, base);
+  assert.deepEqual([v.vis, v.fog, v.t2], [[null, 0.6, 5, null], [null, 80, null, null], [1, 1, 1, 1]]);
+  const dry = f([0.05, 0, 0, 0.15], [0.6, 0.6, 5, null], [80, 80, 20, 90]);                     // its fog in hours that are dry stays
+  assert.deepEqual(murkGone(laid, dry).v, laid.v); assert.equal(murkGone(dry, dry), dry);
+});
+
+test('the forecast an airport is compared with has the same in it as the page', async () => {
+  const [[near0], [own]] = [await cubes3('near'), await cubes3('mwuk')], t = hour0 + 1.5 * H;
+  const f = await soonAt(near0, undefined, own)({ id: 'LFXX', lat: PARIS[0], lon: PARIS[1], z: null, t }), g = await soonAt(near0, undefined)({ id: 'LFXX', lat: PARIS[0], lon: PARIS[1], z: null, t });
+  near(f.t2, 6.25, 0.01); near(f.td2, 2, 0.13); near(f.wind10, 25); near(f.tcc, 100); near(f.lcc, 100); assert.equal(f.vis, g.vis); assert.equal(f.wdir10, g.wdir10);
+  near(g.t2, 10); near(g.tcc, 50, 0.3);
+  assert.equal((await soonAt(near0, undefined, own)({ id: 'LFXY', lat: PARIS[0], lon: PARIS[1], z: null, t: hour0 - 4 * H })).t2, 10);           // before its first hour
+});
+
+test('without MWUK\'s cube, or with one half made or half a day old, a page is what it was', async () => {
+  const same = async (what) => {
+    const now = await page(KINDS);
+    for (const k of ['forecast', 'outlook']) assert.deepEqual(now[k], was[k], `${what}: ${k}`);
+  };
+  fs.rmSync(path.join(WORLD, 'mwuk'), { recursive: true, force: true });
+  const was = await page(KINDS), d = setOwn();
+  assert.notDeepEqual((await page(KINDS)).forecast.v.t2, was.forecast.v.t2);
+  fs.renameSync(path.join(d, 'manifest.json'), path.join(d, 'manifest.away'));
+  await same('no manifest');
+  fs.renameSync(path.join(d, 'manifest.away'), path.join(d, 'manifest.json'));
+  fs.truncateSync(path.join(d, 'cube.u8'), 10);
+  await same('a cut-off file');
+  fs.rmSync(path.join(d, 'cube.u8'));
+  await same('a file that is not there');
+  fs.rmSync(d, { recursive: true });
+  setOwn(hour0 - 19 * H);                                                                     // thirteen hours before the Global's
+  await same('an old one');
+  /* and one that has nothing there: out at sea, or past its map */
+  world('mwuk', hour0 - 3 * H, EU, cornersOf(EU, 60, 10), MW, ownSteps, says);
+  const [cube] = await (async () => { const real = Date.now; asked += 1; Date.now = () => real() + asked * 25e3; try { return await cubes3('mwuk'); } finally { Date.now = real; } })();
+  assert.equal(await mwukThere(cube, ...PARIS), null); assert.equal(await mwukThere(cube, 35.7, 139.7), null); assert.equal(await mwukThere(null, ...PARIS), null);
+  await same('nothing there');
+});
+
+test('days without an amount of their own, of a cube made before there was one', () => {
+  const S = [156, 162, 168], none = S.map(() => 1), v = { ...Object.fromEntries(ORDER.map((n) => [n, S.map((_, i) => plain(5)(n, i))])) }, cube = { runMs: 0, steps: S, man: { vars: {} } };
+  assert.ok(lateSteps(cube, v).every((s) => !('precip_sum' in s) && !('snow_sum' in s)));
+  const s = lateSteps(cube, { ...v, precip_sum: none });
+  assert.deepEqual(s.map((x) => [x.precip_sum, x.snow_sum]), s.map(() => [0.5, 0.25]));       // half of the six hours', and by the share that is snow
+  /* the first of them cut where the outlook before it ends, and moved on by half an hour: nothing is lost */
+  const out = carryOn({ times: [157.5 * H], src: [0], span: [1], v: { t2: [5], precip_step: [0], precip_sum: [0.1] }, p_rain: [0], p_thunder: [0], runs: [{ model: 'mo_global' }] }, { run: { model: 'ECMWF' }, steps: s });
+  assert.deepEqual(out.v.precip_sum.map((x) => +x.toFixed(2)), [0.1, 0.25, 0.5, 0.5, 0.5]);
+  const moved = moveOn(out, 30);
+  near(moved.v.precip_sum[1], 0.25 * (1 - 0.5 / 1.5) + 0.5 * (0.5 / 3), 0.01);
+});
+
+test('which run the cube of Europe is made of: the newest whose maps are whole, once', async () => {
+  const to = (h) => upTo(0, h, 6), run = (h, last, more = {}) => ({ run: new Date(Date.UTC(2026, 11, 27, h)).toISOString(), steps: to(last), ...more }), tag = (h) => `20261227T${String(h).padStart(2, '0')}00Z`;
+  const m = { made: { t2: 20000, precip_rate: 300 }, runs: [run(18, 354), run(15, 342), run(12, 348)] }, cube = { steps: to(168), made: { t2: 20000, precip_rate: 300, tcc: 0 } };
+  const due = (whole, have = {}, model = m) => europeDue(model, { have: async (t) => have[t] || null, whole: async (t) => whole.includes(t) });
+  assert.equal(await due([tag(18), tag(15)]), tag(18));
+  assert.equal(await due([tag(18), tag(15)], { [tag(18)]: cube }), null);                     // it is there
+  assert.equal(await due([tag(15)], { [tag(15)]: cube }), null);                              // the newest is not whole yet, and the one before it is there
+  assert.equal(await due([tag(15)]), tag(15));
+  assert.equal(await due([tag(12)]), null);                                                   // no older ones
+  assert.equal(await due([tag(18)], { [tag(18)]: { ...cube, made: { ...cube.made, t2: 10000 } } }), tag(18));            // out of maps made another way than now
+  assert.equal(await due([tag(18)], { [tag(18)]: { ...cube, steps: to(120) } }), tag(18));    // out of a run that has grown since
+  assert.equal(await due([tag(18), tag(15)], {}, { ...m, runs: [run(18, 48), run(15, 342)] }), tag(15));              // a run that only begins
+  assert.equal(await due([tag(18), tag(15)], {}, { ...m, runs: [run(18, 354, { kept: true }), run(15, 342)] }), tag(15));
 });

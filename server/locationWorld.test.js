@@ -132,6 +132,7 @@ test('a day whose rain comes in the night says so', () => {
   const day = (cond, night, p) => ({ dayPart: { cond }, nightPart: { cond: night, pRain: p } });
   assert.equal(dayWords(day('cloudy', 'rain', 79)), 'Cloudy, rain later');
   assert.equal(dayWords(day('mostlyCloudy', 'snowShowers', 91)), 'Mostly cloudy, snow later');
+  assert.deepEqual(['sleet', 'mix'].map((k) => dayWords(day('cloudy', k, 91))), ['Cloudy, sleet later', 'Cloudy, rain and snow later']);
   assert.equal(dayWords(day('clear', 'thunderShowers', 60)), 'Sunny, storms later');
   assert.equal(dayWords(day('cloudy', 'rain', 40)), 'Cloudy');
   /* side by side with other places, such a night has its own symbol beside the day's; a wet day needs none */

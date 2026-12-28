@@ -200,13 +200,22 @@ export function condLabel(key, day, windy = false) {
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 /** /api/location/now's answer for a place, as classify and windyOf take an hour: the towns' tiles show the sky the place's own page shows. */
 export const skyNow = (n) => ({ tcc: n.tcc, precipRate: n.radar ?? 0, snowRate: (n.snow ?? 0) * (n.radar ?? 0), span: 0, wind: n.wind10, gust: n.gust10, t2: n.t2, vis: n.vis ?? null, fog: n.fog ?? null, measured: !n.forecast });
+/* WHETHER AN HOUR IS A WET ONE (28 Dec 2026). By the maps: 0.1 mm or more just there. A trace of it in an hour that hardly any of the
+   forecasts have rain in is not that hour's weather ("Drizzle, clearing by 07:00" stood over a 17 % chance, 26 Dec 2026); what the radar
+   sees is. And by its chance: rain that all the forecasts have near by, each in another valley, is on the map only where the one drawn has
+   it, and Stornoway had a dry symbol over 72 % and 0.4 mm. So an hour of MWUK's own counts as wet from an even chance on, and light rain on
+   the map from a little less. Of 613,000 hours at 860 places in the UK (40 days, 7 to 24 hours ahead, by the radar) 58 % of the wet ones
+   are then said to be, 51 before, and of all hours 12.5 % are wrong, 12.8 before; the same at 95 gauges in Germany and Sweden, where it
+   finds the light snow. More hours are wet than are said to be, still (18 % against 15). A longer step has a chance of its own. */
+const EVEN = 45, NEARLY = 35, SOME = 25;                     // %
+const rateOnMap = (h) => (h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0);
+const ownHour = (h) => !!h.mwuk && (h.span === 1 || !!h.quarter) && !h.measured && !h.radar;
+export const wetOnMap = (h) => (rateOnMap(h) >= 0.1 || (h.precipRate ?? 0) >= 0.2) && (h.measured || rateOnMap(h) >= 0.3 || (h.pRain ?? 100) >= (ownHour(h) ? NEARLY : SOME));
+export const wetByChance = (h) => ownHour(h) && (h.pRain ?? 0) >= EVEN && !wetOnMap(h);
 export function classify(h) {
-  const rate = h.span > 0 && h.precip != null ? h.precip / h.span : h.precipRate ?? 0;
-  /* a trace of rain in an hour that hardly any of the forecasts have rain in is not that hour's weather ("Drizzle, clearing by
-     07:00" stood over a 17 % chance, 26 Dec 2026); what the radar sees is */
-  const wet = (rate >= 0.1 || (h.precipRate ?? 0) >= 0.2) && (h.measured || rate >= 0.3 || (h.pRain ?? 100) >= 25);
-  const showery = (h.tcc ?? 100) < 85 || (h.cape ?? 0) >= 150, hard = rateOf(h);                  // (how hard: by the mm that stand beside it)
-  const snowShare = (h.precip ?? 0) > 0 && h.snow != null ? h.snow / h.precip : (h.precipRate ? (h.snowRate ?? 0) / h.precipRate : 0);
+  const rate = rateOnMap(h), wet = wetOnMap(h) || wetByChance(h);
+  const showery = (h.tcc ?? 100) < 85 || (h.cape ?? 0) >= 150, hard = rateSaid(h);                // (how hard: by the mm that stand beside it)
+  const snowShare = snowShareOf(h);
   if (wet && ((h.pThunder ?? 0) >= 30 || (h.lightning ?? 0) >= 0.01 || (h.lightning == null && (h.cape ?? 0) >= 600 && rate >= 1))) return showery && (h.tcc ?? 100) < 85 ? 'thunderShowers' : 'thunder';
   if (wet) {
     if ((h.hailRate ?? 0) >= 0.05) return 'hail';
@@ -272,7 +281,8 @@ export function dayWords(d) {
   const a = d.dayPart, b = d.nightPart, lead = a || b || d, words = condLabel(lead.cond, !!a || !b, lead.windy);
   if (a && b && !isWet(a.cond) && !isWet(b.cond) && (d.pRain ?? 0) >= 45) return (d.hi ?? 9) <= 1 ? `${words}, snow possible` : `${words}, rain possible`;
   if (!wetLater(d)) return words;
-  return /^thunder/.test(b.cond) ? `${words}, storms later` : /snow|blizzard/i.test(b.cond) ? `${words}, snow later` : `${words}, rain later`;
+  return /^thunder/.test(b.cond) ? `${words}, storms later` : /snow|blizzard/i.test(b.cond) ? `${words}, snow later`
+    : b.cond === 'sleet' ? `${words}, sleet later` : b.cond === 'mix' ? `${words}, rain and snow later` : `${words}, rain later`;
 }
 
 /* ── the freezing level as it reads at the place ──────────────────────────────
@@ -387,9 +397,10 @@ export function kindOf(share, t2, hail = 0, rate = 0) {
   if (s >= 0.3) return 'mix';
   return t2 != null && t2 <= 0 ? 'ice' : 'rain';
 }
-/** The share of an hour's precipitation falling as snow (its amounts, else its rates). */
-export const snowShareOf = (h) => ((h.precip ?? 0) > 0 && h.snow != null ? Math.min(1, h.snow / h.precip)
-  : h.precipRate ? Math.min(1, (h.snowRate ?? 0) / h.precipRate) : (h.amount ?? 0) > 0 ? Math.min(1, (h.amountSnow ?? 0) / h.amount) : 0);
+/** The share of an hour's precipitation falling as snow: by what the map has, or where that is a trace beside its amount by the amount (0.01
+    of 0.03 mm made "Rain and snow" of Bergen's 3 degrees), else by its rates; one that is wet by its chance and has neither goes by the cold. */
+export const snowShareOf = (h) => ((h.precip ?? 0) < 0.1 && (h.amount ?? 0) > (h.precip ?? 0) ? Math.min(1, (h.amountSnow ?? 0) / h.amount) : (h.precip ?? 0) > 0 && h.snow != null ? Math.min(1, h.snow / h.precip)
+  : h.precipRate ? Math.min(1, (h.snowRate ?? 0) / h.precipRate) : wetByChance(h) && (h.t2 ?? 9) <= 0.5 ? 1 : 0);
 /* HOW MUCH FALLS (28 Dec 2026). An hour has two numbers. `precip` is the rain MWUK's maps have over it: it says whether the hour is a wet
    one, and of what. `amount` is what the map of the running total adds over it, and that is the number to give, to add up and to call
    light or heavy. The maps are as sharp as rain is, so where the nine models agree on some rain in the day but not on when, every
@@ -402,6 +413,8 @@ export const snowIn = (h) => (h.amount != null ? h.amountSnow ?? 0 : h.snow ?? n
     stood by 0.4 mm). Of 100 wet steps on 59 days of 2026 the radar had the word of the amount in 47 and that of the maps in 43, and one two
     steps harder or lighter in 5 against 10. Else the rate at that time. */
 export const rateOf = (h) => (h.span > 0 && h.precip != null ? (h.precip > 0 ? h.amount ?? h.precip : 0) / h.span : h.precipRate ?? 0);
+/** The same for the word: an hour that is wet by its chance has its amount alone to go by. */
+export const rateSaid = (h) => (wetByChance(h) ? (amountOf(h) ?? 0) / (h.span || 0.25) : rateOf(h));
 /** A wet spell by its hours: `usual`, what falls in most of it (the hour in the middle, by how hard it falls), and `peak`, its hardest
     hour (the first of them) where that is a step harder, else null. */
 export function spellOf(hs) {
@@ -575,6 +588,7 @@ function shaped(resp, nowMs) {
     h.sun = sunElevation(t, lat, lon);
     h.isDay = h.sun > -0.833;
     h.cond = h.full ? classify(h) : null;
+    if (h.full && wetByChance(h)) h.likely = true;
     h.windy = h.full && windyOf(h);
     h.kind = kindOf(snowShareOf(h), h.t2, h.hailRate, rateOf(h));
     return h;
@@ -639,6 +653,7 @@ function shaped(resp, nowMs) {
     nowHour.snow = null;
   }
   nowHour.cond = classify(nowHour);
+  nowHour.likely = wetByChance(nowHour) || undefined;          // (not the hour's, where the radar sees that it is dry)
   nowHour.windy = windyOf(nowHour);
   nowHour.kind = kind0 || kindOf(snowShareOf(nowHour), nowHour.t2, nowHour.hailRate, nowHour.precipRate ?? 0);
   nowHour.freeze = freezeLevel(nowHour.t2, cur.frz);
@@ -745,7 +760,7 @@ function shaped(resp, nowMs) {
     /* yesterday's and today's observed hours (dashed on the charts), and yesterday as a day the day view can
        step back to */
     past, pastDay: pastDayOf(past, nowMs),
-    runs: fc.runs, cell: fc.cell, lat, lon, anchor: fc.anchor || null, outlook, world: !!resp.world,
+    runs: fc.runs, cell: fc.cell, lat, lon, anchor: fc.anchor || null, outlook, world: !!resp.world, mwuk: !!fc.mwuk,
     /* every NOVA hour (not only the UKV's: hourly to the end of the Main Run) */
     nova: novaModel,
     /* the place's snow from MWUK FROST, MyWeatherUK's snow model (server/tcmFrost.js frostPoint) */
@@ -861,7 +876,7 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
   const h1 = list[i + 1];
   if (i < 0 || !h1 || h1.t - h0.t !== 36e5) return [];
   const lerp = (a, b, f) => (a == null ? b : b == null ? a : a + (b - a) * f);
-  const amount = h1.span === 1 ? h1.precip : null, adds = h1.span === 1 ? h1.amount ?? null : null;
+  const amount = h1.span === 1 ? h1.precip : null, adds = h1.span === 1 ? h1.amount ?? null : null, likely = wetByChance(h1);
   const r0 = h0.precipRate ?? 0, r1 = h1.precipRate ?? 0;
   const mids = [0, 1, 2, 3].map((k) => Math.max(0, lerp(r0, r1, (k + 0.5) / 4)));
   const sum = mids.reduce((s, x) => s + x, 0);
@@ -893,7 +908,7 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
       mslp: lerp(h0.mslp, h1.mslp, f), tcc: lerp(h0.tcc, h1.tcc, f), lcc: lerp(h0.lcc, h1.lcc, f), mcc: lerp(h0.mcc, h1.mcc, f),
       hcc: lerp(h0.hcc, h1.hcc, f), vis: lerp(h0.vis, h1.vis, f), fog: near.fog, cape: near.cape, lightning: near.lightning,
       precipRate: rate, precip: null, snowRate: rate * (kind ? KIND_SHARE[kind] : share), snow: null, hailRate: h1.hailRate,
-      pRain: chance, pThunder: near.pThunder, nova: near.nova, snowCond: near.snowCond,
+      pRain: chance, pThunder: near.pThunder, nova: near.nova, snowCond: near.snowCond, mwuk: h1.mwuk, ...(likely && !radar ? { likely } : {}),
       ...(radar || adds == null ? {} : { amount: adds * part, amountSnow: (h1.amountSnow ?? 0) * part }),
     };
     q.feels = feelsLike(q.t2, q.td, q.wind);
@@ -909,15 +924,15 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
 
 /* ── the days: a Day (06:00-18:00) and a Night (18:00-06:00) for each ──────────────────────────────
    From the outlook (server/locationWeather.js outlookAt): MWUK for a week (since 26 Dec 2026, laid over the MWUK Mix of the
-   UKV and ICON-EU and the Met Office Global, which give what it has not: server/mwukPlace.js), as the hours are, so that a
-   day and its hours tell one story; then ECMWF's ensembles. The temperatures (the day's high and
+   UKV and ICON-EU and the Met Office Global, which give what it has not: server/mwukPlace.js; since 28 Dec 2026 over the
+   Global for places in Europe too), as the hours are, so that a day and its hours tell one story; then ECMWF's ensembles. The temperatures (the day's high and
    low, the Day's high and the Night's low) are those of the hours the page draws: rangeFinder, above. Each part has its
    weather, its high or low, rain and its chance, what falls, wind and gusts, the snow from MWUK FROST, the
    thunderstorm risk from TCM NOVA, and (by day) the UV from the UKV. */
 const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
 const SOURCE_NAMES = { consensus: 'MWUK', mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV', ECMWF: 'ECMWF, 50 forecasts' };
 /* a moment MWUK's numbers are given for: its own steps, and the day past them in which its level fades out */
-const mwukHas = (fc, t) => !!fc.mwuk && t >= fc.mwuk.from && t <= fc.mwuk.to + 864e5;
+export const mwukHas = (fc, t) => !!fc.mwuk && t >= fc.mwuk.from && t <= fc.mwuk.to + 864e5;
 export const sourceName = (m) => SOURCE_NAMES[m] || m;
 
 /* THE DAYS PAST THE MET OFFICE GLOBAL'S END (25 Dec 2026, the user: "extend the location weather forecast to 10 days"): fifty
@@ -941,7 +956,7 @@ export function likelyCond(s) {
   return drySky(s);
 }
 /** An hour's weather without what falls in it. */
-const drySky = (s) => classify({ ...s, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 });
+export const drySky = (s) => classify({ ...s, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0, pRain: 0 });
 
 function skyCond(list) {
   const c = list.reduce((s, h) => s + (h.tcc ?? 50), 0) / Math.max(1, list.length);
@@ -1068,9 +1083,9 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
   const V = ol.v;
   const at = (k, i) => (V[k] ? V[k][i] ?? null : null);
   const steps = ol.times.map((t, i) => {
-    const run = ol.runs[ol.src[i]] || {};
+    const run = ol.runs[ol.src[i]] || {}, mwuk = run.model !== 'ECMWF' && mwukHas(ol, t);
     const s = {
-      t, span: ol.span[i] || 1, model: run.model !== 'ECMWF' && mwukHas(ol, t) ? 'consensus' : run.model, t2: at('t2', i), tmax: at('tmax_step', i), tmin: at('tmin_step', i),
+      t, span: ol.span[i] || 1, mwuk, model: mwuk ? 'consensus' : run.model, t2: at('t2', i), tmax: at('tmax_step', i), tmin: at('tmin_step', i),
       td: at('td2', i), rh: at('rh2', i), ground: at('tskin', i), wind: at('wind10', i), gust: at('gust10', i), wdir: at('wdir10', i),
       mslp: at('mslp', i), precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
       amount: at('precip_sum', i), amountSnow: at('snow_sum', i),
@@ -1091,6 +1106,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
     s.isDay = s.sun > -0.833;
     s.full = s.t2 != null && s.tcc != null;
     s.cond = s.full ? (s.ens ? likelyCond(s) : classify(s)) : null;
+    if (s.full && wetByChance(s)) s.likely = true;
     s.windy = s.full && windyOf(s);
     s.kind = s.ens && atOdds(s) ? 'mix' : kindOf(snowShareOf(s), s.t2, s.hailRate, rateOf(s));
     return s;

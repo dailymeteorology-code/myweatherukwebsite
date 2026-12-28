@@ -19,9 +19,9 @@
      • the days, with their ranges on one shared scale
      • the Met Office radar for the past three hours and MWUK SHORT's rain for the next hours
      • fourteen detail tiles and ten interactive charts
-   Anywhere in the world (25 Dec 2026): a place abroad has the Met Office Global for seven days and ECMWF's fifty
-   forecasts after it (server/worldWeather.js), on its own clock; what only the UK has (the radar, the
-   warnings, floods, the days so far) is left out there.
+   Anywhere in the world (25 Dec 2026): a place abroad has the Met Office Global for seven days, with MWUK laid
+   over it in Europe (28 Dec 2026), and ECMWF's fifty forecasts after it (server/worldWeather.js), on its own
+   clock; what only the UK has (the radar, the warnings, floods, the days so far) is left out there.
    The route key stays "LocationWeather" (pages.config.js), so every old link still works;
    ?location=Name opens a place directly. */
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1558,7 +1558,7 @@ export default function LocationForecast() {
             </div>
 
             {/* the sources, by name (17 Nov 2026, the user: "literally just the name of the companies") */}
-            <p className="lw-source">{model.world ? 'Met Office · ECMWF · NOAA · Blitzortung · GeoNames' : 'Met Office · DWD · ECMWF · NOAA · EUMETSAT · Blitzortung · Environment Agency · SEPA · DEFRA · UKHSA · Esri · OpenStreetMap · GeoNames'}</p>
+            <p className="lw-source">{model.world ? `Met Office · ${model.mwuk ? 'DWD · ECMWF · NOAA · Météo-France · Environment Canada' : 'ECMWF · NOAA'} · Blitzortung · GeoNames` : 'Met Office · DWD · ECMWF · NOAA · Météo-France · Environment Canada · EUMETSAT · Blitzortung · Environment Agency · SEPA · DEFRA · UKHSA · Esri · OpenStreetMap · GeoNames'}</p>
           </>
         )}
       </div>

@@ -11,7 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
-import { amountOf, atClock, isWet, beginsAt, classify, compass, condLabel, dayLead, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely, wxWords } from '@/lib/ukvLocation';
+import { amountOf, atClock, isWet, beginsAt, compass, condLabel, dayLead, drySky, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely, wxWords } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
 /* ── temperature colours (shared with the day rows) ── */
@@ -151,7 +151,7 @@ function LayerMenu({ value, onChange }) {
 }
 const ICON = 30;                                         // a weather symbol in the overview's band
 const SPANS = { 2: 'two', 3: 'three', 6: 'six' };        // the hours of a step, in words
-/* a step its half-day's chance makes wet, with no rain of its own (ukvLocation.js showLikeliest) */
+/* a step wet by its chance, or its half-day's, with no rain on the map (ukvLocation.js wetByChance, showLikeliest) */
 const POSSIBLE = { rain: 'Rain possible', mix: 'Rain or snow possible', sleet: 'Sleet possible', snow: 'Snow possible' };
 /* the layers whose line is dashed where it was observed (in the others a dashed line is another measure) */
 const DASHED = ['overview', 'temp', 'wind', 'humidity', 'pressure'];
@@ -160,12 +160,12 @@ const DASHED = ['overview', 'temp', 'wind', 'humidity', 'pressure'];
    site (`onward`, src/lib/ukvLocation.js). The last hour observed has none of its own to go on to: it takes the forecast's
    first. Where an hour is missing, what fell until the next one's step is not known (only the sky is), and that step is put in
    where it begins. */
-const sky = (h) => (isWet(h.cond) ? classify({ ...h, precip: 0, precipRate: 0, snow: 0, snowRate: 0, hailRate: 0 }) : h.cond);
+const sky = (h) => (isWet(h.cond) ? drySky(h) : h.cond);
 const stepsOf = (hours) => hours.flatMap((h, i) => {
   const n = hours[i + 1];
   if (n && beginsAt(n) > h.t) return [{ ...h, precip: null, amount: null, pRain: null, cond: sky(h) }, { ...n, t: beginsAt(n) }];
   if (!h.obs || h.onward || !n?.cond || n.obs || !h.cond) return [onward(h)];
-  return [{ ...h, span: n.span, precip: n.precip, amount: n.amount, pRain: n.pRain, kind: n.kind, cond: isWet(n.cond) ? n.cond : sky(h) }];
+  return [{ ...h, span: n.span, precip: n.precip, amount: n.amount, pRain: n.pRain, kind: n.kind, likely: n.likely, cond: isWet(n.cond) ? n.cond : sky(h) }];
 });
 
 const STEP = 15 * 60e3;                                  // the arrow keys move a quarter of an hour

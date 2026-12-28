@@ -10,6 +10,14 @@
             Global's temperature, dew point, wind and pressure are drawn towards (leanOn, 27 Dec 2026)
      late   days 7 to 11, everywhere: ECMWF's two ensembles, fifty forecasts in all. The middle of them, the range most of
             them fall in, and how many of them bring rain; that last one from the first day on
+     mwuk   MWUK Europe (28 Dec 2026): MyWeatherUK's own model of all the others, from Iceland to the Urals and Crete to the North
+            Cape. There it is laid over the first seven days as MWUK is over the UK's (mwukPlace.js layMwuk: temperature, dew
+            point, wind, gusts, pressure, cloud, the rain with its chance and its snow), so that a place says what the "MWUK,
+            Europe" map does; how far you can see, fog, the wind's direction, UV and storm fuel stay the Met Office Global's.
+            Without its cube a page is what it was. Against that page: at 47 airports of the continent, 36 start times of 2026, 6 to 120
+            hours ahead, the temperature is 4 % nearer, the dew point 4, wind 3, gusts 14, pressure 9 and cloud 11; at 95 rain gauges of
+            Germany and Sweden, 118 start times, 3 to 48 hours ahead, 43 % of the wet hours shown are not (0.2 mm or more) instead of 57,
+            with 59 % of such hours seen instead of 66, and the chance's Brier skill is .37 instead of .30
 
    The four cells are weighed by how near they are and by their land (a town on the coast is not given the sea's
    temperature), and their temperatures are brought from the model's ground to the place's own height. The hours round now
@@ -19,6 +27,8 @@ import path from 'node:path';
 import { MODELDATA_DIR, runPython } from './modelData.js';
 import { sunElevation } from '../src/lib/ukvLocation.js';
 import { chanceIn, chanceOver } from '../src/lib/rainChance.js';
+import { projection } from '../src/lib/modelGrids.js';
+import { laterMwuk, layMwuk, layersTo } from './mwukPlace.js';
 import { airportsAt, holdTo, nowOf, reportsAt, startReports } from './worldNow.js';
 
 const WORLD = path.join(MODELDATA_DIR, 'world');
@@ -55,12 +65,14 @@ export async function cubes3(kind, dir = path.join(WORLD, kind)) {
   return list;
 }
 
-/** The four cells round a point: [{ row, col, w }], w adding to 1. Longitude goes round; past a pole there is no cell. */
+/** The four cells round a point: [{ row, col, w }], w adding to 1. Longitude goes round; past a pole there is no cell. (A map's own grid,
+    `proj`, MWUK Europe's, has edges all round.) */
 export function cornersOf(g, lat, lon) {
-  const y = (lat - g.lat0) / g.dlat, x = ((lon - g.lon0) / g.dlon + g.nx) % g.nx;
+  const at = g.proj ? projection(g.name).toGrid(lon, lat).map((k) => k - 0.5) : null;
+  const y = at ? at[1] : (lat - g.lat0) / g.dlat, x = at ? at[0] : ((lon - g.lon0) / g.dlon + g.nx) % g.nx;
   const r = Math.floor(y), c = Math.floor(x), fy = y - r, fx = x - c;
   return [[0, 0, (1 - fy) * (1 - fx)], [0, 1, (1 - fy) * fx], [1, 0, fy * (1 - fx)], [1, 1, fy * fx]]
-    .map(([a, b, w]) => ({ row: r + a, col: (c + b) % g.nx, w })).filter((k) => k.w > 1e-6 && k.row >= 0 && k.row < g.ny);
+    .map(([a, b, w]) => ({ row: r + a, col: at ? c + b : (c + b) % g.nx, w })).filter((k) => k.w > 1e-6 && k.row >= 0 && k.row < g.ny && k.col >= 0 && k.col < g.nx);
 }
 const readAt = async (fh, n, at) => { const b = Buffer.alloc(n), { bytesRead } = await fh.read(b, 0, n, at); return bytesRead === n ? b : null; };
 /** A place's forecast out of a cube: { land, metres, v: { variable: [a value for each of its steps, NaN for none] } }, or null where
@@ -68,8 +80,10 @@ const readAt = async (fh, n, at) => { const b = Buffer.alloc(n), { bytesRead } =
     ground. */
 export async function readPlace(cube, lat, lon, height = null) {
   const g = cube.man.grid;
-  const [ix, body] = await Promise.all(['index.i32', 'cube.u8'].map((f) => fs.promises.open(path.join(cube.dir, f), 'r')));
+  const files = await Promise.allSettled(['index.i32', 'cube.u8'].map((f) => fs.promises.open(path.join(cube.dir, f), 'r'))), [ix, body] = files.map((f) => f.value);
   try {
+    const gone = files.find((f) => f.reason);                // (a cube cleared away since it was listed: the one that did open is closed again)
+    if (gone) throw gone.reason;
     const got = (await Promise.all(cornersOf(g, lat, lon).map(async (k) => {
       const at = await readAt(ix, 4, 4 * (k.row * g.nx + k.col)), n = at ? at.readInt32LE(0) : -1;
       const b = n >= 0 ? await readAt(body, cube.width, n * cube.width) : null;
@@ -93,7 +107,7 @@ export async function readPlace(cube, lat, lon, height = null) {
       });
     });
     return { land: mean((k) => k.land), metres: Math.round(mean((k) => k.metres)), v };
-  } finally { await Promise.all([ix.close(), body.close()]); }
+  } finally { await Promise.all([ix?.close(), body?.close()]); }
 }
 
 /* ── six hours drawn as two times three ──────────────────────────────────────────────────────────── */
@@ -131,6 +145,7 @@ export function lateSteps(cube, v) {
     const t = cube.runMs + cube.steps[i] * HOUR;
     const T = halfway(v.t2[i - 1], v.t2[i], v.tmax_step[i], v.tmin_step[i]);
     const mm = v.precip_step[i] / 2, share = Math.min(100, v.snow_share[i]) / 100;
+    const adds = v.precip_sum && { precip_sum: v.precip_sum[i] / 2, snow_sum: (v.precip_sum[i] / 2) * share };      // the amount, where the cube has one (mwukPlace.js says why there are two)
     for (const second of [false, true]) {
       const x = (name) => (second ? v[name][i] : between(v[name][i - 1], v[name][i]));
       const end = second ? T.second : T.first, t2 = second ? v.t2[i] : T.mid, rh = x('rh2');
@@ -140,7 +155,7 @@ export function lateSteps(cube, v) {
         tmin_lo: end.min + v.tmin_lo[i] - v.tmin_step[i], tmin_hi: end.min + v.tmin_hi[i] - v.tmin_step[i],
         rh2: rh, td2: rhToTd(t2, rh), wind10: x('wind10'), gust10: v.gust10[i], wdir10: second ? v.wdir10[i] : turnBetween(v.wdir10[i - 1], v.wdir10[i]),
         tcc: x('tcc'), mslp: x('mslp'), precip_step: mm, precip_rate: mm / 3, snow_step: mm * share, snow_rate: (mm * share) / 3,
-        p_rain: chanceIn(v.p_rain[at[i]], 0.5), p_rain12: v.p_rain12[at[i]], precip_hi: v.precip_hi[i],
+        ...adds, p_rain: chanceIn(v.p_rain[at[i]], 0.5), p_rain12: v.p_rain12[at[i]], precip_hi: v.precip_hi[i],
       });
     }
   }
@@ -185,6 +200,7 @@ export async function lateAt(lat, lon, height = null, { warm = false } = {}) {
   const { ifs, aifs } = cube.man.members;
   return { run: { model: 'ECMWF', tag: cube.tag, run: cube.man.run, built: cube.man.built, top: cube.steps.at(-1), members: ifs + aifs }, steps: settle(lateSteps(cube, at.v), warm), chances: chancesOf(cube, at.v), key: cube.key };
 }
+const AMOUNT = /^(precip|snow)_(step|sum)$/;                 // what falls over a step
 /** The outlook (locationWeather.js: { times, src, span, v, p_rain, p_thunder, runs, units }) carried on by the late steps after its
     last; the same outlook, changed. */
 export function carryOn(out, late) {
@@ -202,7 +218,7 @@ export function carryOn(out, late) {
     out.times.push(s.t);
     out.src.push(src);
     out.span.push(part < 1 ? s.span * part : s.span);
-    for (const k of Object.keys(out.v)) out.v[k].push((s[k] == null ? null : /^(precip_step|snow_step)$/.test(k) ? r2(s[k] * part) : s[k]));
+    for (const k of Object.keys(out.v)) out.v[k].push((s[k] == null ? null : AMOUNT.test(k) ? r2(s[k] * part) : s[k]));
     out.p_rain.push(s.p_rain ?? null);
     out.p_thunder.push(null);
   }
@@ -315,7 +331,7 @@ export function nearSteps(cube, v, lat, lon) {
   });
 }
 const UNITS = { t2: '°C', td2: '°C', tmax_step: '°C', tmin_step: '°C', rh2: '%', tcc: '%', lcc: '%', mcc: '%', hcc: '%', fog: '%', wind10: 'mph', gust10: 'mph', wdir10: '°',
-  mslp: 'hPa', vis: 'km', uv_down: 'W/m²', cape_mu: 'J/kg', precip_step: 'mm', precip_rate: 'mm/h', snow_step: 'mm', snow_rate: 'mm/h' };
+  mslp: 'hPa', vis: 'km', uv_down: 'W/m²', cape_mu: 'J/kg', precip_step: 'mm', precip_rate: 'mm/h', snow_step: 'mm', snow_rate: 'mm/h', precip_sum: 'mm', snow_sum: 'mm' };
 /* a list of steps, [{ t, span, ri, … }], as the Location page takes a forecast (locationWeather.js layered) */
 function listed(rows, runs) {
   const names = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((k) => !['t', 'span', 'ri', 'p_rain'].includes(k));
@@ -348,14 +364,14 @@ export async function nearAt(lat, lon, height = null) {
 export function moveOn(out, minutes) {
   if (!minutes) return out;
   const n = out.times.length - 1, part = (i) => (minutes * 60e3) / (out.times[i + 1] - out.times[i]);
-  const amount = /^(precip_step|snow_step)$/, hold = /^(tmax_|tmin_|precip_hi)/;
+  const hold = /^(tmax_|tmin_|precip_hi)/;
   const draw = (xs, k) => Array.from({ length: n }, (_, i) => {
     const a = xs[i], b = xs[i + 1], f = part(i);
     if (a == null || b == null) return a ?? b;
     if (hold.test(k)) return f < 0.5 ? a : b;
     if (k === 'wdir10') return Math.round((a + (((b - a + 540) % 360) - 180) * f + 360) % 360);
     /* a step's amount is over its own span: what is left of it, and the start of the next's */
-    return r2(amount.test(k) ? a * (1 - (minutes / 60) / (out.span[i] || 1)) + b * ((minutes / 60) / (out.span[i + 1] || 1)) : a + (b - a) * f);
+    return r2(AMOUNT.test(k) ? a * (1 - (minutes / 60) / (out.span[i] || 1)) + b * ((minutes / 60) / (out.span[i + 1] || 1)) : a + (b - a) * f);
   });
   const whole = (xs) => xs.map((x) => (x == null ? null : Math.round(x)));
   return {
@@ -437,6 +453,48 @@ export function leanOn(cube, v, ai, lean = LEAN) {
   out.mslp = own.mslp.map((h, i) => { const x = v.mslp[i] + say * lean.mslp * dP(h); return Number.isFinite(x) ? x : v.mslp[i]; });
   return out;
 }
+/* ── MWUK's own, in Europe ─────────────────────────────────────────────────────────────────────── */
+const MWUK_OLD = 12;                                         // hours older than the Met Office Global's newest run: no longer laid over it (it has a run every three)
+/** The cube of MWUK Europe to lay over the Met Office Global's newest (`near`), or null. */
+const mwukCube = async (near) => (await cubes3('mwuk')).find((c) => near && near.runMs - c.runMs <= MWUK_OLD * HOUR) || null;
+/** MWUK Europe at a place out of that cube, as layMwuk takes it, or null where it has nothing (at sea, and outside the part of the world it
+    was measured in: tools/modeldata/mdata/world.py MWUK_BOX). */
+export async function mwukThere(cube, lat, lon, height = null) {
+  const at = cube && await readPlace(cube, lat, lon, height);
+  if (!at) return null;
+  const time = (h) => cube.runMs + h * HOUR, { p_rain: chance, ...v } = at.v, n = cube.steps.length, rain = cube.man.vars.p_rain.steps || cube.steps;
+  const p = chance.map((x) => (Number.isNaN(x) ? null : Math.round(x)));
+  return {
+    times: cube.steps.map(time), v: Object.fromEntries(Object.entries(v).map(([k, xs]) => [k, xs.map(r2)])), p_rain: p.slice(0, n),
+    later: rain.slice(n).map((h, i) => ({ from: time(rain[n + i - 1]), t: time(h), p: p[n + i] })).filter((s) => s.p != null),
+    runs: [{ model: 'consensus_eu', tag: cube.tag, run: cube.man.run, built: cube.man.built, top: cube.steps.at(-1) }],
+  };
+}
+/** A forecast's values at one time (`f`, as soonAt has them) with MWUK Europe's (`mw`) laid over them, as layMwuk has them on the page. */
+function mwukThen(f, mw, t) {
+  const i = mw ? mw.times.findIndex((x) => x >= t) : -1;
+  if (i < 0 || (i === 0 && mw.times[0] !== t)) return f;
+  const out = { ...f };
+  for (const k of ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc']) {
+    const a = mw.v[k]?.[Math.max(i - 1, 0)], b = mw.v[k]?.[i];
+    if (a != null && b != null) out[k] = mw.times[i] === t ? b : a + ((b - a) * (t - mw.times[i - 1])) / (mw.times[i] - mw.times[i - 1]);
+  }
+  if (out.t2 != null && out.td2 != null) out.td2 = Math.min(out.t2, out.td2);
+  if (out.tcc !== f.tcc && f.lcc != null) [out.lcc, out.mcc, out.hcc] = layersTo([f.lcc, f.mcc ?? 0, f.hcc ?? 0], f.tcc, out.tcc);
+  return out;
+}
+/** The Met Office Global sees less far, and has its fog, in its own rain and snow too. Where MWUK has it dry then (`out`: its page laid over
+    the Global's, `base`), that goes with it, and no fog is said for it: of the Global's wet hours with under a kilometre to see 6 in 100 had
+    as little at the airports of Europe on 27 December 2026, of its dry ones 48. (Oslo's page read "Fog" for the Global's snow.) */
+export function murkGone(out, base) {
+  if (out === base) return out;
+  const at = new Map(base.times.map((t, i) => [t, i]));
+  const falls = (f, i) => i != null && ((f.v.precip_step?.[i] ?? 0) >= 0.1 * (f.span[i] || 1) || (f.v.precip_rate?.[i] ?? 0) >= 0.1);
+  const gone = out.times.map((t, i) => falls(base, at.get(t)) && !falls(out, i)), v = { ...out.v };
+  if (v.vis) v.vis = v.vis.map((km, i) => (gone[i] && km < 1 ? null : km));
+  if (v.fog) v.fog = v.fog.map((p, i) => (gone[i] ? null : p));
+  return { ...out, v };
+}
 /* ── held to the airports ──────────────────────────────────────────────────────────────────────── */
 const kept = (map, key, most, make) => {                     // a promise kept by its key, the oldest let go
   let hit = map.get(key);
@@ -449,9 +507,9 @@ const kept = (map, key, most, make) => {                     // a promise kept b
 };
 const thenCache = new Map(), heldCache = new Map(), abroadCache = new Map();
 /** The forecast's own values at an airport (worldNow.js: { id, lat, lon, z, t }) at the time of its report, as a place there would have them
-    before it is held to any: read from the newest near cube alone, a fifth of the work of a place's whole forecast. */
-export const soonAt = (cube, aiKey) => (o) => kept(thenCache, `${o.id}|${o.t}|${cube.key}|${aiKey}`, 6000, async () => {
-  const [at, ai] = await Promise.all([readPlace(cube, o.lat, o.lon, o.z), aiAt(o.lat, o.lon, o.z).catch(() => null)]);
+    before it is held to any: read from the newest near cube, a fifth of the work of a place's whole forecast, and MWUK Europe's (`own`). */
+export const soonAt = (cube, aiKey, own = null) => (o) => kept(thenCache, `${o.id}|${o.t}|${cube.key}|${aiKey}|${own?.key}`, 6000, async () => {
+  const [at, ai, mw] = await Promise.all([readPlace(cube, o.lat, o.lon, o.z), aiAt(o.lat, o.lon, o.z).catch(() => null), mwukThere(own, o.lat, o.lon, o.z).catch(() => null)]);
   if (!at) return null;
   const v = leanOn(cube, at.v, ai), h = (o.t - cube.runMs) / HOUR, f = {};
   for (const { name, steps } of cube.cols) {
@@ -461,23 +519,24 @@ export const soonAt = (cube, aiKey) => (o) => kept(thenCache, `${o.id}|${o.t}|${
     if (Number.isFinite(x)) f[name] = x;
   }
   if (f.t2 != null && f.rh2 != null) f.td2 = rhToTd(f.t2, f.rh2);
-  return f;
+  return mwukThen(f, mw, o.t);
 });
 /** The forecast of a place outside the UK and Ireland: { forecast (the hours: to 54 ahead), outlook (every step, ten days and more),
     ground (how high the model's own land is there, m) } as the Location page takes them; { sea: true } where no model has anything; null before the first cube is made. */
 export async function abroadAt(lat, lon, { height = null, zone = 'UTC' } = {}) {
   const [near, late, ai] = await Promise.all([cubes3('near'), cubes3('late'), cubes3('ai')]);
   if (!near.length) return null;
-  const key = `${lat.toFixed(3)},${lon.toFixed(3)},${height},${zone}|${[...near, ...late.slice(0, 1), ...ai.slice(0, 1)].map((c) => c.key).join(',')}`;
+  const own = await mwukCube(near[0]);
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)},${height},${zone}|${[...near, ...late.slice(0, 1), ...ai.slice(0, 1), ...(own ? [own] : [])].map((c) => c.key).join(',')}`;
   const base = await kept(abroadCache, key, 200, async () => {
-    const a = await nearAt(lat, lon, height);
+    const [a, mw] = await Promise.all([nearAt(lat, lon, height), mwukThere(own, lat, lon, height).catch(() => null)]);
     if (!a?.out) return a;
     const days = await lateAt(lat, lon, height).catch(() => null);
-    const out = mixChances(carryOn(a.out, days), days?.chances, lon, 0);
+    const out = mixChances(laterMwuk(carryOn(murkGone(layMwuk(a.out, mw), a.out), days), mw), days?.chances, lon, 0);
     return { out: moveOn(out, (60 - (((aheadOf(zone, Date.now()) % 60) + 60) % 60)) % 60), ground: a.ground };
   });
   if (!base?.out) return base;
-  const held = await kept(heldCache, `${key}|${reportsAt()}`, 300, () => airportsAt(lat, lon, height ?? base.ground, soonAt(near[0], ai[0]?.key))).catch(() => null);
+  const held = await kept(heldCache, `${key}|${reportsAt()}`, 300, () => airportsAt(lat, lon, height ?? base.ground, soonAt(near[0], ai[0]?.key, own))).catch(() => null);
   const out = holdTo(base.out, held, snowShare);
   const end = near[0].runMs + 54.5 * HOUR, n = out.times.filter((t) => t <= end).length, cut = (xs) => xs.slice(0, n);
   const hours = { ...out, times: cut(out.times), src: cut(out.src), span: cut(out.span), v: Object.fromEntries(Object.entries(out.v).map(([k, xs]) => [k, cut(xs)])),

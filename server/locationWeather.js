@@ -37,6 +37,7 @@ import { envPeek } from './aiw/env.js';
 import { mountOutside } from './location/outside.js';
 import { mountDayRecord } from './dayRecord.js';
 import { projection } from '../src/lib/modelGrids.js';
+import { mwukHas, rateSaid, snowShareOf, wetByChance, wetOnMap } from '../src/lib/ukvLocation.js';
 
 const LIVE = path.join(MODELDATA_DIR, 'live');
 const OBS = path.join(MODELDATA_DIR, 'observed');
@@ -795,16 +796,17 @@ function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
   return out.radar != null ? out : null;
 }
 /* What the forecast has for this moment, in nowAt's words: its hour nearest now, as the place's own page takes it (ukvLocation.js shaped):
-   what fell in that hour, and none where a trace of rain stands against hardly any chance of it (classify). For places abroad, and here
+   what fell in that hour, and whether it is a wet one by the page's own rule (wetOnMap, wetByChance). For places abroad, and here
    while there is no analysis: on 26 Dec 2026 the Met Office's radar stopped, and with it every town's "Right now". */
 export function hourNow(fc, nowMs = Date.now()) {
   const i = fc?.times ? fc.times.findIndex((t) => t >= nowMs - 30 * 60e3) : -1;
   if (i < 0) return null;
-  const at = (k) => fc.v[k]?.[i] ?? null, span = fc.span?.[i] ?? 0, fell = at('precip_step'), inst = at('precip_rate') ?? 0;
-  const rate = span > 0 && fell != null ? fell / span : inst, wet = (rate >= 0.1 || inst >= 0.2) && (rate >= 0.3 || (fc.p_rain?.[i] ?? 100) >= 25);
+  const at = (k) => fc.v[k]?.[i] ?? null;
+  const h = { span: fc.span?.[i] ?? 0, precip: at('precip_step'), precipRate: at('precip_rate'), snow: at('snow_step'), snowRate: at('snow_rate'), amount: at('precip_sum'),
+    amountSnow: at('snow_sum'), pRain: fc.p_rain?.[i] ?? null, t2: at('t2'), mwuk: mwukHas(fc, fc.times[i]) };
   return {
     valid: new Date(fc.times[i]).toISOString(), forecast: true, t2: at('t2'), td2: at('td2'), rh2: at('rh2'), wind10: at('wind10'), wdir10: at('wdir10'), gust10: at('gust10'),
-    mslp: at('mslp'), tcc: at('tcc'), vis: at('vis'), fog: at('fog'), radar: wet ? r2(Math.max(rate, 0.1)) : 0, snow: fell > 0 ? r2((at('snow_step') ?? 0) / fell) : inst > 0 ? r2((at('snow_rate') ?? 0) / inst) : 0,
+    mslp: at('mslp'), tcc: at('tcc'), vis: at('vis'), fog: at('fog'), radar: wetOnMap(h) || wetByChance(h) ? r2(Math.max(rateSaid(h), 0.1)) : 0, snow: r2(snowShareOf(h)),
   };
 }
 /* Fog now (27 Dec 2026). The analysis has it round about an airport that reports it, and also where MWUK has it and nobody looks: that was

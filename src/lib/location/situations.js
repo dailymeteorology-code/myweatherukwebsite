@@ -246,8 +246,8 @@ export function eventsAhead(model, holidays, nowMs = Date.now()) {
     out.push({
       day: d.day, label: d.label, date: d.date, name, part,
       cond: part ? condLabel(part.cond, part.kind !== 'night') : null,
-      hi: part?.hi ?? null, lo: part?.lo ?? null, gust: part?.gust ?? null,
-      pRain: (evening ? null : d.pRain) ?? part?.pRain ?? null,         // a whole day's chance as the days say it
+      hi: (evening ? null : d.hi) ?? part?.hi ?? null, lo: part?.lo ?? null, gust: part?.gust ?? null,
+      pRain: (evening ? null : d.pRain) ?? part?.pRain ?? null,         // a whole day's high and chance as the days say them
       evening, white,
     });
   }

@@ -42,6 +42,16 @@ ICON-EU's, Met Office Global's, IFS's, AIFS's and GFS's on all the starts. GDPS 
 archive has the AIGFS version the site gets (v1.1; ten days of it): theirs are from those 17 starts (ARPEGE 13 of them, the
 AIGFS 8), and they are let in only as far as so few cases can say. From T+96 on they are from 59 starts of the world models.
 
+Around the UK's map, on MWUK Europe's (`around`, 28 Dec 2026), the members count as they do here. Until then each had one vote there,
+for these counts had only been tried at the UK's and Ireland's stations. At 47 airports of the continent, from Brest and Bordeaux to
+Trondheim, Prague and Milan, 36 start times of February to December 2026, 6 to 120 hours ahead, none of them used to fit the counts, the
+root-mean-square error goes from 1.45 to 1.36 C (6 %), the dew point's from 1.43 to 1.38, the wind's from 3.05 to 3.00 mph, the pressure's
+from 1.23 to 1.18 hPa. On the site's own frames of four runs of 26 and 27 December, at 647 airports in all of Europe, 5 to 33 hours ahead:
+1.53 to 1.48 C, 3.92 to 3.86 mph, 1.14 to 1.07 hPa. For wind, gusts and pressure ICON-EU counts a third of what it does here (`LESS`: on
+those weeks it was best with a quarter to a half). Each member's temperature is first brought from its own ground to the map's (`_above`),
+for their hills differ by hundreds of metres in the Alps. The usual error and the UKV's detail stay at home: taken off there, the first
+made nothing better.
+
 Tried and left out: counts by season, by coast or by latitude (no better on weeks they had not seen); cloud (a mean is nearer
 only by turning clear and overcast into grey: it stays the middle of the members); visibility (MWUK gives fog and mist far too
 seldom, which needs another way than this one).
@@ -66,6 +76,9 @@ OWN = set(LAYERS) | set(MADE_FROM)
 ROUND_KM = 12.0                                              # the UKV's own detail and the hills: what stands out from this much smoothing
 STEADY = 3                                                   # hours either side whose maps the detail is the mean of
 MARGIN = 8                                                   # cells of the wide grid kept round the UK's map
+LAPSE = 0.0065                                               # C colder for each metre up
+LESS = {'wind10': 1 / 3, 'gust10': 1 / 3, 'mslp': 1 / 3}     # how much ICON-EU counts around the UK's map, of what it does on it
+HILLY = ('t2', 'td2')                                        # what is brought from a member's own ground to the map's
 GAP, BENDS = 3, 3                                            # a member whose maps are more than GAP hours apart follows that many others between them
 
 _FIXED, _LOCK = {}, threading.RLock()
@@ -162,6 +175,7 @@ def _between(m, mid, mrun, lead):
 def _bend(m, run, h, var, t0, t1, cut):
     """How far the hour of T+h lies off the straight line between two others, in the first BENDS of the wide grid's members with
     all three (their mean; nothing where none has): the afternoon's warmth between a noon and an evening map."""
+    from .europe import AREAS
     vt = run + timedelta(hours=h)
     f = (vt - t0) / (t1 - t0)
     got, ends = [], {}
@@ -169,8 +183,8 @@ def _bend(m, run, h, var, t0, t1, cut):
         end = ends.get(mid)                                  # a member's older run (its tail) is made only from where the newer one ends
         ends.setdefault(mid, mrun + timedelta(hours=max(m._mstep_list(mid, mrun))))
         leads = [(t - mrun).total_seconds() / 3600 for t in (t0, vt, t1)]
-        if grid_of(mid) == m.grid or (end and t0 < end) or not set(leads) <= set(m._mstep_list(mid, mrun)):
-            continue
+        if grid_of(mid) == 'uk' or (m.grid == 'eu' and mid in AREAS) or (end and t0 < end) or not set(leads) <= set(m._mstep_list(mid, mrun)):
+            continue                                         # (nor one whose map ends inside this one)
         try:
             a, b, c = (cut(mid, mrun, int(x)) for x in leads)
         except Exception:                                    # a map of its that is not there
@@ -181,9 +195,9 @@ def _bend(m, run, h, var, t0, t1, cut):
     return np.mean(got, 0) if got else 0.0
 
 
-def _parts(m, run, h, var, box):
-    """[(member, its field at T+h: the wide grid's part over the UK, or the UK's map)], each member once. One between its
-    maps is drawn there by the time, and given the others' bend where they are more than GAP hours apart."""
+def _parts(m, run, h, var, box, who=None):
+    """[(member, its field at T+h: the wide grid's part over the UK, or the UK's map)], each member once (of those `who` says yes to).
+    One between its maps is drawn there by the time, and given the others' bend where they are more than GAP hours apart."""
     vt, bends = run + timedelta(hours=h), {}
 
     def cut(mid, mrun, step):
@@ -191,7 +205,7 @@ def _parts(m, run, h, var, box):
 
     def get(mid, mrun):
         lead = (vt - mrun).total_seconds() / 3600
-        if grid_of(mid) == m.grid:
+        if grid_of(mid) == 'uk':
             return mid, m._member(mid, mrun, var, lead)
         lo, hi = _between(m, mid, mrun, lead)
         a = cut(mid, mrun, lo)
@@ -204,7 +218,7 @@ def _parts(m, run, h, var, box):
                 bends[t] = _bend(m, run, h, var, *t, cut)
             a = a + bends[t]
         return mid, a
-    return m._first(m.members(run, var, h), get)
+    return m._first([x for x in m.members(run, var, h) if who is None or who(x[0])], get)
 
 
 def _detail(m, run, h, var, ukv):
@@ -272,4 +286,53 @@ def joined(m, run, h, var):
             out -= np.float32(err) * g.land
         if 'stretch' in S:                                   # a mean of several winds falls short of the strong ones
             out += np.interp(out, S['stretch']['at'], S['stretch']['add'])
+        return np.clip(out, *S['range']).astype(np.float32)
+
+
+# ── around the UK's map ─────────────────────────────────────────────────
+def _heights():
+    """mdata/eu_ground.npz: `map`, the ground MWUK Europe's temperatures are for (the Met Office Global's; steps of 5 m), and how far
+    above it each other member's lies (steps of 20 m)."""
+    with _LOCK:
+        if 'heights' not in _FIXED:
+            with np.load(Path(__file__).with_name('eu_ground.npz')) as z:
+                _FIXED['heights'] = {k: z[k] for k in z.files}
+        return _FIXED['heights']
+
+
+def map_ground():
+    """How high the ground is (m) that each cell of MWUK Europe's map has its temperature for."""
+    return _heights()['map'].astype(np.float32) * 5
+
+
+def _above(mid):
+    """What a member's temperature gains on the way from its own ground to the map's (C), or None: nothing (the Met Office Global's own)."""
+    up = _heights().get('gfs' if mid == 'aigfs' else mid)
+    return None if up is None else up.astype(np.float32) * np.float32(20 * LAPSE)
+
+
+def _share(var, mid, h):
+    """How much a member counts at T+h around the UK's map: as on it, but for LESS. (The UKV has its say through the UK's own.)"""
+    if mid == 'icon_europe':
+        return LESS.get(var, 1.0) * count(var, 'icon', h)
+    return 0.0 if mid == 'ukv' else count(var, mid, h)
+
+
+def around(m, run, h, var):
+    """MWUK Europe's layer at T+h, for all but the UK's own map (m: europe.ConsensusEurope, which lays that in)."""
+    from . import consensus as C
+    from .europe import mean
+    if var == 'windchill':
+        from .models import _windchill
+        return _windchill(around(m, run, h, 't2'), around(m, run, h, 'wind10')).astype(np.float32)
+    got = _parts(m, run, h, var, (slice(None), slice(None)), lambda mid: _share(var, mid, h) > 0)
+    if len(got) < C.MIN_NOW:
+        raise KeyError(f'MWUK Europe: {len(got)} members at T+{h}')
+    S = LAYERS[var]
+    with C._COMBINE:
+        if var in HILLY:
+            got = [(mid, a if up is None else a + up) for mid, a in got for up in (_above(mid),)]
+        out = mean([a for _, a in got], [mid for mid, _ in got], [_share(var, mid, h) for mid, _ in got])
+        if 'stretch' in S:
+            out += np.interp(out, S['stretch']['at'], S['stretch']['add']).astype(np.float32)
         return np.clip(out, *S['range']).astype(np.float32)

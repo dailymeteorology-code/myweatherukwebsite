@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.44.001 | 2026-12-27 | Patch | — | A half-day with an even chance is wet where a millimetre is to fall | The Christmas list (Dec) |
+| 1.45.000 | 2026-12-28 | Update | — | Places in Europe have their forecast from MWUK, and an hour as likely wet as dry is shown wet | The Christmas list (Dec) |
+| 1.44.001 | 2026-12-27 | Patch | 452871d | A half-day with an even chance is wet where a millimetre is to fall | The Christmas list (Dec) |
 | 1.44.000 | 2026-12-27 | Update | 0ed456e | The chance of rain from day three on counts what each model lets fall | The Christmas list (Dec) |
 | 1.43.002 | 2026-12-27 | Patch | 94ef7c9 | The word for the rain goes with its amount | The Christmas list (Dec) |
 | 1.43.001 | 2026-12-27 | Patch | c122fe1 | Places abroad: rain at the airports counts for the next hours | The Christmas list (Dec) |

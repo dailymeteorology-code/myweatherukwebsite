@@ -98,6 +98,8 @@ test('what falls turns to rain where the airports are milder than the forecast',
   const snow = forecast({ t2: 0, td2: -0.5, rh2: 96, precip_step: 1, precip_rate: 1, snow_step: 0.8, snow_rate: 0.8 }), q = holdTo(snow, { ...HELD, t2: 4, td2: 4 }, snowShare);
   assert.ok(q.v.snow_step[at0] < 0.2, q.v.snow_step[at0]); assert.equal(q.v.snow_step.at(-1), 0.8);
   assert.equal(holdTo(snow, { ...HELD, t2: -6, td2: -6 }, snowShare).v.snow_step[at0], 1);        // never more than falls
+  const told = holdTo(forecast({ t2: 0, td2: -0.5, rh2: 96, precip_step: 0, snow_step: 0, precip_sum: 2, snow_sum: 1.6 }), { ...HELD, t2: 4, td2: 4 }, snowShare);
+  assert.ok(told.v.snow_sum[at0] < 0.4 && told.v.precip_sum[at0] === 2, 'the amount of an hour, too, where there is one');
 });
 
 test('cloud: the low and the middle by the airports, what is high above them as it was', () => {

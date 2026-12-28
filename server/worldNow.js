@@ -202,7 +202,7 @@ export function holdTo(out, held, snowShare) {
   change('tmin_step', (x, i) => (left(i, 't2') ? r2(Math.min(x + held.t2 * left(i, 't2'), v.t2[i] ?? 99)) : x));
   /* what falls is snow or rain by the air it falls through, so its share moves as that does */
   const share = T.map((_, i) => (left(i, 't2') && out.v.rh2?.[i] != null ? snowShare(v.t2[i], v.rh2[i]) - snowShare(out.v.t2[i], out.v.rh2[i]) : 0));
-  for (const [snow, all] of [['snow_step', 'precip_step'], ['snow_rate', 'precip_rate']]) change(snow, (x, i) => (share[i] && out.v[all]?.[i] > 0 ? r2(clamp(x + share[i] * out.v[all][i], 0, out.v[all][i])) : x));
+  for (const [snow, all] of [['snow_step', 'precip_step'], ['snow_rate', 'precip_rate'], ['snow_sum', 'precip_sum']]) change(snow, (x, i) => (share[i] && out.v[all]?.[i] > 0 ? r2(clamp(x + share[i] * out.v[all][i], 0, out.v[all][i])) : x));
   change('wind10', (x, i) => r2(Math.max(0, x + held.wind * left(i, 'wind'))));
   change('gust10', (x, i) => { const a = out.v.wind10?.[i], b = v.wind10?.[i]; return a == null || b == null || a === b ? x : r2(Math.max(b, x * clamp((b + 2) / (a + 2), 0.6, 1.6))); });
   /* cloud: the low and the middle by as much more or less of it, new cloud low (an airport's is), and the high cloud above as it was */

@@ -45,6 +45,17 @@ test('with nothing observed a town has the forecast\'s hour, and the same sky as
   assert.ok(!/rain|drizzle|shower/i.test(seen['a trace that hardly any forecast has']));
 });
 
+test('a town whose hour is wet by its chance alone shows it, and in the same words as its own page', () => {
+  const said = (v, chance) => {
+    const fc = { ...forecast({ precip_sum: 0, snow_sum: 0, ...v }, chance), mwuk: { from, to: from + 48 * H } }, own = page(fc).cond;
+    assert.equal(classify(skyNow(hourNow(fc, now))), own);
+    return own;
+  };
+  assert.deepEqual([said({ precip_sum: 0.2 }, 40), said({ precip_sum: 0.2 }, 60), said({ precip_sum: 0.4 }, 60)], ['cloudy', 'drizzle', 'lightRain']);
+  assert.equal(said({ t2: -2, td2: -3, precip_sum: 0.3, snow_sum: 0.3 }, 60), 'snow');
+  assert.equal(said({ precip_rate: 1.4, precip_step: 1.4, precip_sum: 0.6 }, 90), 'lightRain');                       // the amount, not the map's mm
+});
+
 test('a town in fog that no more than some of the forecasts have reads "Fog patches", as on its own page', () => {
   const said = (chance) => { const fc = forecast({ vis: 0.4, fog: chance, wind10: 2, gust10: 4 }, 5), wx = skyNow(hourNow(fc, now)); return [wxWords({ cond: classify(wx), fog: wx.fog }, true), wxWords(page(fc))]; };
   assert.deepEqual(said(25), ['Fog patches', 'Fog patches']);

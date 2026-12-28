@@ -368,6 +368,14 @@ test('a bank holiday moved from a weekend does not take the name of the day itse
   assert.equal(eventsAhead(m, null, now)[1].name, 'Boxing Day');       // and without the government's list
 });
 
+test('a day to plan for has the high that the days\' list has, be it in the evening', () => {
+  /* Paris, 1 January 2027: 8 by day and 9 at 19:30 */
+  const now = utc('2026-12-29T09:00'), fc = forecast(utc('2026-12-29T00:00'), 144, (t) => (new Date(t).toISOString().startsWith('2027-01-01T20') ? 8.7 : 8.2));
+  const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now), ev = eventsAhead(m, null, now).find((e) => e.day === '2027-01-01');
+  assert.equal(ev.hi, 8.7);
+  assert.equal(ev.hi, m.outlook.days.find((d) => d.day === '2027-01-01').hi);
+});
+
 test('the rain of the hour just gone is not told as still to come today', () => {
   const day0 = utc('2026-12-26T00:00'), rain = (t) => (t === utc('2026-12-26T14:00') ? 0.8 : 0), fc = forecast(day0, 60, () => 8, rain);
   const at = (now) => shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), utc(now)).outlook.days[0].dayPart;
@@ -560,4 +568,38 @@ test('a trace of rain that hardly any forecast has is not the hour\'s weather, b
   assert.equal(classify({ ...h, pRain: null }), 'drizzle');
   assert.equal(classify({ ...h, precip: 1.4, pRain: 17 }), 'rain');
   assert.equal(classify({ ...h, span: 0, precip: null, precipRate: 0.25, pRain: 10, measured: true }), 'lightRain');
+});
+
+test('an hour of MWUK\'s own is wet from an even chance on, though the map has none just there', () => {
+  /* Stornoway, 30 December 2026: a dry symbol over 72 % and 0.4 mm */
+  const h = { span: 1, precip: 0, precipRate: 0, snow: 0, snowRate: 0, amount: 0.2, amountSnow: 0, tcc: 90, t2: 7, isDay: false, mwuk: true };
+  assert.deepEqual([44, 45, 72].map((pRain) => classify({ ...h, pRain })), ['cloudy', 'drizzle', 'drizzle']);
+  assert.equal(classify({ ...h, amount: 0.4, pRain: 72 }), 'lightRain');                                          // the word goes with its amount
+  assert.equal(classify({ ...h, amount: 0.4, amountSnow: 0.4, t2: -2, pRain: 60 }), 'snow');
+  assert.equal(classify({ ...h, amount: null, amountSnow: null, t2: -2, pRain: 60 }), 'snow');                    // with no amount the cold says what, and it is no freezing rain
+  for (const other of [{ mwuk: false }, { span: 3 }, { measured: true }]) assert.equal(classify({ ...h, pRain: 72, ...other }), 'cloudy');
+  /* light rain on the map takes a little less, more of it no chance at all */
+  const light = { ...h, precip: 0.2 };
+  assert.deepEqual([30, 36].map((pRain) => classify({ ...light, pRain })), ['cloudy', 'drizzle']);
+  assert.equal(classify({ ...light, mwuk: false, pRain: 30 }), 'drizzle');
+  assert.equal(classify({ ...light, precip: 0.5, amount: 0.3, pRain: 30 }), 'lightRain');
+});
+
+test('an hour wet by its chance: the hours, the days, its quarters and now tell the same, and the radar knows better', () => {
+  const t0 = utc('2026-12-30T00:00'), times = Array.from({ length: 30 }, (_, i) => t0 + i * H), of = (f) => times.map((_, i) => f(i)), some = (i) => i === 9 || i === 13;
+  const fc = {
+    times, src: of(() => 0), span: of((i) => (i ? 1 : 0)), p_rain: of((i) => (some(i) ? 60 : 30)), p_thunder: of(() => 0), runs: [{ model: 'consensus', run: new Date(t0).toISOString() }], cell: {},
+    mwuk: { from: t0, to: t0 + 29 * H },
+    v: { t2: of(() => 8), td2: of(() => 6), wind10: of(() => 8), gust10: of(() => 15), wdir10: of(() => 240), mslp: of(() => 1005), tcc: of(() => 90), vis: of(() => 20), precip_rate: of(() => 0),
+      precip_step: of(() => 0), snow_rate: of(() => 0), snow_step: of(() => 0), precip_sum: of((i) => (some(i) ? 0.2 : 0.1)), snow_sum: of(() => 0) },
+  };
+  const now = t0 + 9 * H, m = shape(answer({ forecast: fc, outlook: fc }), now), at = (list, i) => list.find((h) => h.t === t0 + i * H);
+  for (const list of [m.full, m.outlook.steps]) assert.deepEqual([12, 13, 14].map((i) => [at(list, i).cond, at(list, i).likely]), [['cloudy', undefined], ['drizzle', true], ['cloudy', undefined]]);
+  const qs = quartersOf(m, at(m.full, 12), now), dry = quartersOf(m, at(m.full, 13), now);
+  assert.deepEqual(qs.map((q) => [q.cond, q.likely]), Array(4).fill(['drizzle', true]));
+  assert.equal(Math.round(100 * qs.reduce((s, q) => s + amountOf(q), 0)), 20);
+  assert.ok(dry.length === 4 && dry.every((q) => q.cond === 'cloudy' && !q.likely));
+  assert.deepEqual([m.now.cond, m.now.likely], ['drizzle', true]);
+  const seen = shape(answer({ forecast: fc, outlook: fc, now: { valid: new Date(now).toISOString(), t2: 8, td2: 6, tcc: 90, radar: 0 } }), now).now;
+  assert.deepEqual([seen.cond, seen.likely], ['cloudy', undefined]);
 });

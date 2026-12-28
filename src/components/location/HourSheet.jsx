@@ -172,7 +172,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
             sub={x.sun > 0 ? null : `${Math.round(moon.lit * 100)}% lit`} />
         </div>
         <p className="lw-sh-src">
-          {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : model.world ? (isNow && x.airports ? 'Now: the forecast, corrected with the latest reports from the airports near here.' : "Met Office Global 10 km, together with ECMWF's AI model.") : isNow ? 'Now: the UKV analysed with station reports and the radar.'
+          {h.ens ? `The middle of ECMWF's ${h.ens} forecasts, every three hours from here.` : h.ext ? `${sourceName(h.src)}, every three or six hours from here.` : model.world ? (isNow && x.airports ? 'Now: the forecast, corrected with the latest reports from the airports near here.' : h.mwuk ? 'MWUK, our own forecast, with the finer details from the Met Office Global.' : "Met Office Global 10 km, together with ECMWF's AI model.") : isNow ? 'Now: the UKV analysed with station reports and the radar.'
             : h.mwuk ? 'MWUK, our own forecast from nine models, with the finer details from the Met Office UKV.' : 'Met Office UKV 2 km.'}
           {h.ens && h.ownRain ? " The chance of rain is MWUK's own." : ''}
           {x.span > 1 && !isNow ? (h.onward ? ` Amounts are for the ${x.span} hours from ${hhmm(h.t)}.` : ` Amounts are for the ${x.span} hours to ${hhmm(h.t)}.`) : ''}

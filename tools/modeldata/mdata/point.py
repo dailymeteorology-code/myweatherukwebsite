@@ -172,6 +172,7 @@ LONG = {'ukv': 120, 'mix': 114}                              # hours: a run that
 MWUK_LATER = range(174, 277, 6)
 SKY = ('tcc', 'lcc', 'mcc', 'hcc')
 PCT = {'lo': 0, 'hi': 254, 'scale': 'lin', 'unit': '%'}       # a chance: the byte is the percentage
+KM = DX / 1000.0                                             # this grid's cells
 
 
 def _lut(enc):
@@ -214,12 +215,12 @@ def _chance(q, lut, thr, k):
     return out
 
 
-def _own_chance(run, steps, r0, r1, c0, c1):
+def _own_chance(run, steps, r0, r1, c0, c1, model='consensus'):
     """MWUK's own chance of rain over each of its steps, bytes of %: its layer `rain_chance` (mdata/chance.py) at the place itself,
-    the number its map shows there. None at the run's own time, which nothing falls over."""
+    the number its map shows there. None at the run's own time, which nothing falls over. (`model`: MWUK, or MWUK Europe.)"""
     out = np.full((len(steps), r1 - r0, c1 - c0), 255, np.uint8)
     for i, h in enumerate(steps):
-        p = run_dir('consensus', run, 'rain_chance') / f'{h}.bin'
+        p = run_dir(model, run, 'rain_chance') / f'{h}.bin'
         if h and p.exists():
             q, head = _raw_again(p)
             out[i] = np.append(np.rint(_lut(head)[:255]), 255).astype(np.uint8)[q[r0:r1, c0:c1]]
@@ -361,7 +362,7 @@ def _by_the_day(falls, total, steps, told=-1):
         if total[a] is None or total[b] is None or any(falls[k] is None for k in range(a + 1, b + 1)):
             continue
         if (a, b) not in seen:
-            smooth = lambda x: ndimage.gaussian_filter(np.nan_to_num(x).astype(np.float32), 8)       # noqa: E731
+            smooth = lambda x: ndimage.gaussian_filter(np.nan_to_num(x).astype(np.float32), 16 / KM)       # noqa: E731
             said = smooth(np.maximum(total[b].astype(np.float32) - total[a], 0))
             seen = {(a, b): np.clip((said + 0.3) / (smooth(sum(falls[k].astype(np.float32) for k in range(a + 1, b + 1))) + 0.3), 0.4, 2.0)}
         out[i] = falls[i] * seen[(a, b)] ** by
@@ -380,7 +381,7 @@ def _odds(p):
     return np.log(p / (1 - p))
 
 
-def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
+def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1, model='consensus'):
     """What falls over each of MWUK's steps, the rain carried from its map at one end to the one at the other (mdata/carry.py)
     and brought to the day's sum (_by_the_day), and how much of what falls there is snow: two stacks of bytes, precip_step's and per
     cent, none at the first step. Its type of precipitation at both ends says how much is snow; where it was dry at both, the
@@ -390,11 +391,12 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
     from scipy import ndimage
     from .carry import amount
     from .common import encode
-    R0, R1, C0, C1 = max(0, r0 - 60), min(NY, r1 + 60), max(0, c0 - 60), min(NX, c1 + 60)
+    wide = round(120 / KM)
+    R0, R1, C0, C1 = max(0, r0 - wide), min(NY, r1 + wide), max(0, c0 - wide), min(NX, c1 + wide)
     cut = (slice(r0 - R0, r1 - R0), slice(c0 - C0, c1 - C0))
 
     def frame(v, h):
-        q, head = _raw_again(run_dir('consensus', run, v) / f'{h}.bin')
+        q, head = _raw_again(run_dir(model, run, v) / f'{h}.bin')
         return _lut(head)[q[R0:R1, C0:C1]]
     get = frames or frame
     enc = VARIABLES['precip_step']
@@ -420,9 +422,9 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
         except (OSError, ValueError, KeyError):
             total[i] = None if h else np.zeros(now['rate'].shape, np.float16)
         if before is not None:
-            mm = amount(before['rate'], now['rate'], h - steps[i - 1])
+            mm = amount(before['rate'], now['rate'], h - steps[i - 1], KM)
             w, s, air = before['wet'] + now['wet'], before['snow'] + now['snow'], (before['air'] + now['air']) / 2
-            W, S, A = (ndimage.gaussian_filter(x, 6) for x in (w, s, w / (1 + np.exp(-np.nan_to_num(air)))))
+            W, S, A = (ndimage.gaussian_filter(x, 12 / KM) for x in (w, s, w / (1 + np.exp(-np.nan_to_num(air)))))
             with np.errstate(invalid='ignore', divide='ignore'):
                 p = 1 / (1 + np.exp(-air - np.where(W > 0.002, np.clip(_odds(S / W) - _odds(A / W), -1, 1), 0)))
                 part = np.select([w > 0, p < 0.1, p > 0.9], [s / w, 0, 1], p)       # (_mwuk_sum has an amount where the maps have none)
@@ -435,7 +437,7 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1):
     return out, snow
 
 
-def _mwuk_sum(run, steps, r0, r1, c0, c1, total=None):
+def _mwuk_sum(run, steps, r0, r1, c0, c1, total=None, model='consensus'):
     """What MWUK's map of its running total adds over each of its steps, in precip_step's bytes, none at the first: the amount of an
     hour, a half-day or a day at a place, so that they add up to what that map says fell (28 Dec 2026). precip_step goes on saying
     which hours are drawn as wet ones and how hard it rains in them: it has rain only where the members have it at once, and so a
@@ -453,9 +455,9 @@ def _mwuk_sum(run, steps, r0, r1, c0, c1, total=None):
 
     def own(h):
         try:
-            return MODELS['consensus']._total(run, h, 'precip_total')
+            return MODELS[model]._total(run, h, 'precip_total')
         except (OSError, ValueError, KeyError):                # (a member's frames are gone: the map's own, rounded as it is)
-            q, head = _raw_again(run_dir('consensus', run, 'precip_total') / f'{h}.bin')
+            q, head = _raw_again(run_dir(model, run, 'precip_total') / f'{h}.bin')
             return _lut(head)[q]
     total = total or own
     enc = VARIABLES['precip_step']

@@ -11,8 +11,11 @@ forecast to 10 days, make it so you can search any location in the world").
     ai     a second opinion on the first seven days: ECMWF's AI model (AIFS), every six hours, four runs a day, on ECMWF's grid of
            0.25 degrees. The server draws the Met Office Global's temperature, dew point, wind and pressure towards it
            (worldWeather.js leanOn), which at 73 airports of every continent outside Europe takes 23 % off the temperature's error.
+    mwuk   MWUK Europe, for the places its map was measured at: MyWeatherUK's own model of all the others, laid over the Met Office
+           Global there as MWUK is over the UK's (server/mwukPlace.js), so that a place says what the map does.
 
         python -m mdata.world near|late|ai [2026-12-25T12:00Z]   (without a run: the newest whole one, if it is not made yet)
+        MDATA_GRID=eu python -m mdata.world mwuk 2026-12-28T00:00Z
 
 A cube is laid out for one read a place, as mdata/point.py's are: <DATA>/world/<kind>/<run>/
     index.i32      the grid's cells, row by row from the north-west: the place of each in the cube, -1 for one not kept (open sea)
@@ -179,7 +182,7 @@ LATE_AIFS = {'2t': 25, 'tp': 25}
 WET6, WET12 = 0.2, 0.2
 LATE_VARS = {
     't2': REL, 'tmax_step': REL, 'tmin_step': REL, 'tmax_lo': REL, 'tmax_hi': REL, 'tmin_lo': REL, 'tmin_hi': REL,
-    'precip_step': of('precip_step'), 'precip_hi': of('precip_step'), 'p_rain': {**PCT, 'steps': RAIN_STEPS},
+    'precip_step': of('precip_step'), 'precip_hi': of('precip_step'), 'precip_sum': of('precip_step'), 'p_rain': {**PCT, 'steps': RAIN_STEPS},
     'p_rain12': {**PCT, 'steps': RAIN_STEPS}, 'snow_share': PCT,
     'wind10': of('wind10'), 'gust10': of('gust10'), 'wdir10': of('wdir10'), 'rh2': of('rh2'), 'tcc': of('tcc'), 'mslp': of('mslp'),
 }
@@ -218,6 +221,24 @@ def half_days(d6, d6b, wet12=WET12):
         share = np.where(a + b > 0, a / (a + b), 0.5)
     mid = np.where(p >= 50, mid, 0.0)
     return mid * share, mid * (1 - share), top, p
+
+
+def day_begins(lon):
+    """The six hours of UTC that a cell's day begins with, by the sun's midnight: 0 for those from 00, 1 from 06, 2 from 12, 3 from 18."""
+    return (np.rint(-np.asarray(lon) / 90).astype(int) % 4).astype(np.uint8)
+
+
+def day_sums(falls):
+    """What falls over each six hours of a day, out of every forecast's amounts in them ([(members, cells)], mm): the middle one of the
+    forecasts' days, shared among its six hours as they get it on average. A half-day's middle (half_days) is dry while most of them are,
+    and the middles of two halves are less than the whole's. Against the radar over the UK, on the tenth day (57 runs of 2026): a mean of
+    3.3 mm came, the halves came to 1.2 and this to 1.8; of the half-days with 0.5 mm or more 22 in 100 had no amount, and now 13. (Of
+    those with none 62 in 100 have one, where it was 49.) The day's mean error is as it was, 3.1 and 3.0 mm."""
+    each = np.stack([d.mean(axis=0) for d in falls]) + 1e-6
+    whole = falls[0]
+    for d in falls[1:]:
+        whole = whole + d
+    return np.median(whole, axis=0) * each / each.sum(axis=0)
 
 
 class Rows:
@@ -368,7 +389,7 @@ def late(run=None, steps=None):
     lat, lon = 90 - (cells // NX25) * 0.25, (cells % NX25) * 0.25 - 180
     zi, za, lsm = (a[cells] for a in heights25(run))
     up = (za.astype(np.float32) - zi) * LAPSE                 # the AIFS's temperatures brought to the IFS's ground
-    parity = day_parity(lon)
+    parity, begins, falls = day_parity(lon), day_begins(lon), []        # (falls: the last four six hours, every forecast's)
     rows = Rows(order, steps, cells.size)
     wet = Wet() if whole else None
     threads = int(os.environ.get('MDATA_THREADS', '6'))
@@ -456,6 +477,8 @@ def late(run=None, steps=None):
                 before = now
                 continue
             d6 = fell(before, now)
+            if h >= steps[0] - 6:
+                falls = [*falls[-3:], (h, np.concatenate([d6['ifs'], d6['aifs']]))]
             if h < steps[0]:
                 if whole:
                     chances(h, d_prev, d6)
@@ -475,7 +498,7 @@ def late(run=None, steps=None):
                 rows.put(f'{v}_hi', k, hi)
             # rain: the chance over the six hours, and what falls over the half-day the step ends or begins
             ends, p6 = chances(h, d_prev, d6)
-            all6 = np.concatenate([d6['ifs'], d6['aifs']])
+            all6 = falls[-1][1]
             first, second, top, _ = half_days(np.concatenate([d_prev['ifs'], d_prev['aifs']]), all6)
             rows.put('precip_step', k, second, ends)
             rows.put('precip_hi', k, top, ends)
@@ -485,6 +508,17 @@ def late(run=None, steps=None):
             if h == every[-1]:
                 rows.put('precip_step', k, np.where(p6 >= 50, np.median(all6, axis=0), 0), ~ends)
                 rows.put('precip_hi', k, np.percentile(all6, 90, axis=0), ~ends)
+            # what falls over each day, midnight to midnight, for the amounts (precip_step says which half-days are drawn as wet ones)
+            for b in range(4):
+                n = ((run + timedelta(hours=h)).hour // 6 - 1 - b) % 4 + 1         # so many six hours of the day that began with the b-th are over
+                on = begins == b
+                if (n == 4 or h == every[-1]) and on.any():
+                    day = falls[-n:]                          # (of the first day only what is known of it)
+                    for (x, _), mm in zip(day, day_sums([d[:, on] for _, d in day])):
+                        if x in steps:
+                            a = np.zeros(cells.size, np.float32)
+                            a[on] = mm
+                            rows.at('precip_sum', x, a, on)
             n = LATE_IFS['sf']
             water = np.maximum(now['ifs', 'tp'][:n] - before['ifs', 'tp'][:n], 0).sum(axis=0)
             snow = np.maximum(now['ifs', 'sf'] - before['ifs', 'sf'], 0).sum(axis=0)
@@ -721,8 +755,97 @@ def ai(run=None, steps=None):
     print(f'world ai {tag}: {len(steps)} steps, {cells.size} cells, {time.time() - t0:.0f} s')
 
 
+# ── places in Europe: MWUK's own maps there ─────────────────────────────────────────────────────
+MWUK_BOX = {'lon': (-25.0, 45.0), 'lat': (34.0, 72.0)}         # Iceland to the Urals' foot, Crete to the North Cape: where its map was measured
+MWUK_LAST = 168                                               # hours: as MWUK's in the UK (point.SPECS), and past it its chance of rain alone
+MWUK_KEEP = 2
+MWUK_MAPS = ('t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate')          # as they are; the rest is made of these and MWUK_ALSO's
+MWUK_ALSO = ('ptype', 'precip_total', 'rain_chance')
+MWUK_VARS = {v: REL if v in ('t2', 'td2') else of(v) for v in MWUK_MAPS} | {
+    'precip_step': of('precip_step'), 'precip_sum': of('precip_step'), 'snow_share': PCT, 'p_rain': PCT}
+
+
+def land_wide(land):
+    """MWUK Europe's cells for places on land in MWUK_BOX: the per cent of land at each cell of its map (between the four cells of the
+    Met Office Global's, `land`, about it), and the flat indices of those kept: any with land in them, and one round."""
+    from pyproj import Transformer
+    from .common import grid_meta, lonlat
+    lon, lat = lonlat('eu')
+    y, x = (lat - GRID10['lat0']) / GRID10['dlat'], (lon - GRID10['lon0']) / GRID10['dlon']
+    j, i = np.floor(y).astype(int), np.floor(x).astype(int)
+    fy, fx = y - j, x - i
+    at = lambda a, b: land[np.clip(j + a, 0, GRID10['ny'] - 1), (i + b) % GRID10['nx']].astype(np.float32)           # noqa: E731
+    share = (1 - fy) * ((1 - fx) * at(0, 0) + fx * at(0, 1)) + fy * ((1 - fx) * at(1, 0) + fx * at(1, 1))
+    some = share >= 1
+    inside = lambda lo, la: (lo >= MWUK_BOX['lon'][0]) & (lo <= MWUK_BOX['lon'][1]) & (la >= MWUK_BOX['lat'][0]) & (la <= MWUK_BOX['lat'][1])      # noqa: E731
+    r, c = np.nonzero(land)                                   # and the smallest islands, which lie between the middles of its cells
+    lo, la = GRID10['lon0'] + c * GRID10['dlon'], GRID10['lat0'] + r * GRID10['dlat']
+    on = inside(lo, la)
+    g = grid_meta('eu')
+    ex, no = Transformer.from_crs('EPSG:4326', g['proj'], always_xy=True).transform(lo[on], la[on])
+    some[np.rint((g['y_top'] - no) / g['dx']).astype(int), np.rint((ex - g['x0']) / g['dx']).astype(int)] = True
+    return np.rint(share).astype(np.uint8), np.flatnonzero(_round(some & inside(lon, lat)))
+
+
+def mwuk(run):
+    """MWUK Europe's cube, of its maps when they are all made (server/modelData.js europePlaces sees to that): what they have at a place's
+    four cells, and from them what falls over each step, as for a place in the UK (point._mwuk_rain, _mwuk_sum)."""
+    import json
+
+    from . import point, weights
+    from .common import GRID, grid_meta
+    from .job import run_dir, steps_for, wait_turn
+    if GRID != 'eu':
+        raise SystemExit('MWUK Europe is on the wide grid: run with MDATA_GRID=eu')
+    model, tag, t0 = 'consensus_eu', f'{run:%Y%m%dT%H%MZ}', time.time()
+
+    def way(v):
+        try:
+            return json.loads((run_dir(model, run, v) / 'status.json').read_text()).get('made') or 0
+        except (OSError, ValueError):
+            return 0
+
+    made = {v: way(v) for v in (*MWUK_MAPS, *MWUK_ALSO)}      # the way its maps were made, as they say themselves: once that is another, the cube is built again
+    every = steps_for(model, run)
+    steps = [h for h in every if h <= MWUK_LAST]
+    later = [h for h in every if h in point.MWUK_LATER]
+    share, cells = land_wide(np.load(LAND)['land'])
+    row, col = np.divmod(cells, point.NX)
+    r0, r1, c0, c1 = int(row.min()), int(row.max()) + 1, int(col.min()), int(col.max()) + 1
+    here = (row - r0) * (c1 - c0) + col - c0                  # their places in the window the rain is worked out on
+    kept = lambda q: q.reshape(len(q), -1)[:, here]                                                                  # noqa: E731
+    wait_turn()
+    rain = [kept(q) for q in point._mwuk_rain(run, steps, r0, r1, c0, c1, model=model)]        # first, with nothing else in memory: it takes the most
+    rows = Rows(MWUK_VARS | {'p_rain': {**PCT, 'steps': steps + later}}, steps, cells.size)
+    rows.bytes['precip_step'][:], rows.bytes['snow_share'][:] = rain
+    gone = 0
+    for v in MWUK_MAPS:
+        wait_turn()
+        for h in steps:
+            try:
+                q, head = point._raw_again(run_dir(model, run, v) / f'{h}.bin')
+            except (OSError, ValueError):                     # (a step that could not be made: a page goes by the ones either side)
+                gone += 1
+                continue
+            rows.at(v, h, point._lut(head)[q.ravel()[cells]])
+    if gone > len(steps) / 4:
+        raise SystemExit(f'{gone} maps of MWUK Europe {tag} are not there')
+    wait_turn()
+    rows.bytes['precip_sum'][:] = kept(point._mwuk_sum(run, steps, r0, r1, c0, c1, model=model))
+    rows.bytes['p_rain'][:] = kept(point._own_chance(run, steps + later, r0, r1, c0, c1, model=model))
+    folder = WORLD / 'mwuk' / tag
+    before = dict(zip(steps[1:], steps))
+    write_cube(folder, rows, cells, grid_meta('eu'), share.ravel()[cells], np.rint(weights.map_ground().ravel()[cells]).astype(np.int16), {
+        'kind': 'mwuk', 'run': run.isoformat(), 'tag': tag, 'spans': [h - before.get(h, h) for h in steps],
+        'made': made})
+    prune('mwuk', MWUK_KEEP)
+    print(f'world mwuk {tag}: {len(steps)} steps, {cells.size} cells, {time.time() - t0:.0f} s')
+
+
 if __name__ == '__main__':
-    if len(sys.argv) >= 2 and sys.argv[1] in ('late', 'near', 'ai'):
+    if len(sys.argv) == 3 and sys.argv[1] == 'mwuk':
+        mwuk(_utc(sys.argv[2]))
+    elif len(sys.argv) >= 2 and sys.argv[1] in ('late', 'near', 'ai'):
         {'late': late, 'near': near, 'ai': ai}[sys.argv[1]](_utc(sys.argv[2]) if len(sys.argv) > 2 else None)
     else:
         print(__doc__)

@@ -132,7 +132,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const dp = p3 && now.mslp != null ? p3.mslp - now.mslp : 0;
   const trend = dp >= 1 ? 1 : dp <= -1 ? -1 : 0;
   /* visibility, cloud, thunder, frost */
-  const fogSoon = n12.find((h) => h.cond === 'fog');
+  const fogSoon = n12.find((h) => h.cond === 'fog' && h.t > Date.now());                    // ("Fog likely by 14:00" stood there at 14:16)
   const thunder = n24.reduce((m, h) => Math.max(m, h.pThunder ?? 0), 0);
   const cape = n24.reduce((m, h) => Math.max(m, h.cape ?? 0), 0);
   /* the next 24 hours by TCM NOVA, MyWeatherUK's thunderstorm model */

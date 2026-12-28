@@ -9,10 +9,11 @@ different data for the UK"), so each is its UK model's own forecast there and ca
   ICON-EU and ARPEGE Europe: each counts less towards the edge of its own map (`place`), so the middle is a weighted
   one (`middle`: the mean of the members' central tenth, by weight; of members that all count in full it is the plain
   median) and no edge shows. Its rain is made as MWUK's is (mdata/rain.py), each model's rates read as the
-  radar's by tables for 10 km squares (AS_OFTEN), within windows of about 1000 km. MWUK's own rain and the chance of it,
-  and its own temperature, dew point, wind, gusts, pressure and wind chill (mdata/weights.py: how much each model counts
-  there was measured at the UK's and Ireland's weather stations only), are laid in over the UK's map, with a soft edge. What the
-  weather radar changes in MWUK's running total (mdata/ahead.py) this one's takes on as well.
+  radar's by tables for 10 km squares (AS_OFTEN), within windows of about 1000 km. Its temperature, dew point, wind, gusts,
+  pressure and wind chill are, since 28 Dec 2026, not the middle but the mean of the members by how much each counts so many
+  hours ahead (mdata/weights.py `around`). MWUK's own of these layers, and its own rain and chance of rain, are laid in over
+  the UK's map, with a soft edge. What the weather radar changes in MWUK's running total (mdata/ahead.py) this one's takes on
+  as well.
 
   MWUK SHORT Europe (`mix_eu`): over the UK's map MWUK SHORT itself, every layer of it; around it the mean of the
   three models that forecast Europe hour by hour in detail: ICON-EU 6.5 km, ARPEGE 0.1 degree and the Met Office
@@ -63,6 +64,7 @@ EDGE_KM, UK_EDGE_KM = 300.0, 150.0
 LEAST = 1e-3
 # raised, with the UK model's own number, when the way the rain is made changes (`made`)
 CONS_MADE, SHORT_MADE = 1, 1
+AROUND_MADE = 1                                              # and the way the layers of mdata/weights.py are around the UK's map; none before 28 Dec 2026
 STATE = DATA / 'mix_eu.json'
 
 SOURCE_CONS_EU = ('MWUK over Europe: the middle of nine models (ECMWF IFS and AIFS, NOAA GFS and AIGFS, Met Office Global and UKV, '
@@ -337,7 +339,7 @@ class ConsensusEurope(Wide):
 
     @property
     def made(self):
-        return self._made(100 * C.RAIN_MADE + CONS_MADE, 10000 * W.MADE, 1000000 * C.TOTALS_MADE, 100000 * chance.MADE)
+        return self._made(100 * C.RAIN_MADE + CONS_MADE, 10000 * (W.MADE + AROUND_MADE), 1000000 * C.TOTALS_MADE, 100000 * chance.MADE)
 
     @staticmethod
     def _listed(models):
@@ -423,6 +425,12 @@ class ConsensusEurope(Wide):
             code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet < 0.05)          # (wet here in none of them; with its turn given back, as there)
         return typed_rate(rate, code)
 
+    def _damp(self, run, h):
+        """The dew point around the UK's map, never above the temperature there (each is joined by itself: by night, in fog, they can cross)."""
+        whole, d = self._status(self.id, run, 't2')
+        warm = self._read(d / f'{h}.bin') if whole and (d / f'{h}.bin').exists() else W.around(self, run, h, 't2')
+        return np.fmin(W.around(self, run, h, 'td2'), warm)
+
     def field(self, run, h, var, prev_h, prev_raw=None):
         if var == 'ptype':
             return self._ptype(run, h, prev_h)
@@ -449,6 +457,8 @@ class ConsensusEurope(Wide):
             return np.mod(np.degrees(np.arctan2(-u, -v)), 360.0).astype(np.float32)
         if var in C.TOTALS:
             return self._total(run, h, var)
+        if var in W.OWN:
+            return laid_in(W.around(self, run, h, var) if var != 'td2' else self._damp(run, h), self._uk_own(run, h, var))
         got = self._fields(run, h, self.sources(var)[0])
         if len(got) < C.MIN_NOW:
             raise KeyError(f'{self.label}: {len(got)} members at T+{h}')
@@ -457,8 +467,7 @@ class ConsensusEurope(Wide):
             if var in ('t2_spread', 'mslp_spread'):
                 m = mean(fields, mids)
                 return np.sqrt(mean([(a - m) ** 2 for a in fields], mids))
-            out = middle(fields, mids, C.MIN_NOW)
-        return laid_in(out, self._uk_own(run, h, var)) if var in W.OWN else out
+            return middle(fields, mids, C.MIN_NOW)
 
 
 def consensus_entry(uk):

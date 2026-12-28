@@ -69,7 +69,7 @@ export default function LocationLanding({
           The weather, wherever you are
         </h1>
         <p style={{ margin: '10px auto 0', maxWidth: 470, fontSize: 16, lineHeight: 1.5, color: 'var(--ink2)' }}>
-          Ten days of weather for any town in the world. In the UK and Ireland it comes from MWUK, our own model, and the rain radar.
+          Ten days of weather for any town in the world. Across Europe it comes from MWUK, our own model, and in the UK and Ireland from the rain radar too.
         </p>
       </div>
 

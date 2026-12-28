@@ -627,7 +627,8 @@ const OWN_LAYERS = [...PREFETCH, ...POPULAR];
 const WIDE_LAYERS = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype', 'wind10', 'tcc', 'snow_acc', 'wx'];
 /* MWUK's chance of rain too (mdata/chance.py; right after the rain, whose job counts the votes for it): every place shows it */
 const withChance = (vs) => ['precip_rate', 'rain_chance', ...vs.filter((v) => v !== 'precip_rate')];
-const OWN_WARM = { consensus: withChance(OWN_LAYERS), mix: OWN_LAYERS, consensus_eu: withChance(WIDE_LAYERS), mix_eu: WIDE_LAYERS };
+/* (and MWUK Europe's dew point: with these the places there have it for their own, europePlaces) */
+const OWN_WARM = { consensus: withChance(OWN_LAYERS), mix: OWN_LAYERS, consensus_eu: withChance(WIDE_LAYERS.flatMap((v) => (v === 't2' ? [v, 'td2'] : [v]))), mix_eu: WIDE_LAYERS };
 
 /* Two lanes, each one job at a time: 'fast' (radar, lightning, the current-conditions analysis)
    and 'sat' (satellite imagery). Satellite catch-up after the PC has slept is long, and in one job
@@ -943,6 +944,35 @@ function letGo(model, tag) {
     q.rank = rankOf(m, r, v, true);
   }
 }
+/* MWUK Europe's cube, for the places there (28 Dec 2026, mdata/world.py mwuk; laid over the Met Office Global's by server/worldWeather.js):
+   out of the maps that are made ahead anyway, once all of a run's are whole. Nothing is asked for here; it is looked at when there is no
+   cube of the UK's to build, and those do not wait for it. */
+const EUROPE_FROM = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'precip_rate', 'ptype', 'precip_total', 'rain_chance'];      // world.py MWUK_MAPS, MWUK_ALSO
+/** The run to make it from now, or null: of the catalogue's MWUK Europe (`m`) the newest one out to five days whose maps are whole
+    (`whole(tag)`), unless its cube is there (`have(tag)`: its manifest) out of maps made the way they are now. */
+export async function europeDue(m, { have, whole }) {
+  for (const r of m.runs.filter((x) => Math.max(...x.steps) >= 120 && !x.kept).slice(0, 2)) {
+    const tag = runTag(r.run), man = await have(tag);
+    if (man && man.steps.length >= r.steps.filter((h) => h <= MWUK_TO).length && EUROPE_FROM.every((v) => (man.made?.[v] ?? 0) === (m.made?.[v] ?? 0))) return null;
+    if (await whole(tag)) return tag;
+  }
+  return null;
+}
+const europe = { busy: false, failed: null, at: 0 };
+async function europePlaces(cat) {
+  const m = cat?.models?.find((x) => x.id === 'consensus_eu');
+  if (!m || europe.busy) return;
+  const tag = await europeDue(m, {
+    have: (t) => readJsonAsync(path.join(DATA, 'world', 'mwuk', t, 'manifest.json')),
+    whole: async (t) => (await Promise.all(EUROPE_FROM.map((v) => readJsonAsync(path.join(frameDir('consensus_eu', t, v), 'status.json'))))).every((st) => st?.state === 'complete' && !grown('consensus_eu', t, st)),
+  });
+  if (!tag || europe.busy || (europe.failed === tag && Date.now() - europe.at < 30 * 60e3)) return;            // (tried a while ago: not over and over)
+  europe.busy = true;
+  python(['mdata.world', 'mwuk', runIso(tag)], (code, err) => {
+    Object.assign(europe, { busy: false, failed: code ? tag : null, at: Date.now() });
+    if (code) console.warn(`[modeldata] the places in Europe from ${tag} failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
+  }, { MDATA_GRID: 'eu', MDATA_LANE: 'background' });
+}
 async function refreshPoint(cat) {
   await keepAhead(cat);
   for (const model of ['ukv', 'consensus', 'mix', 'mo_global']) {
@@ -987,6 +1017,7 @@ async function refreshPoint(cat) {
       return;                                                              // one cube at a time
     }
   }
+  await europePlaces(cat);
 }
 
 export function mountModelData(app) {

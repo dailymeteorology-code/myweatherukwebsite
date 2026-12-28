@@ -54,18 +54,18 @@ if njit:
         return out
 
 
-def motion(A, B, hours=1):
-    """(2, rows, columns): how many cells down and across the rain of map A had moved by map B, `hours` later (mdata/motion.py;
-    not at all where there is too little of it to tell)."""
+def motion(A, B, hours=1, km=2.0):
+    """(2, rows, columns): how many cells (of so many `km`) down and across the rain of map A had moved by map B, `hours` later
+    (mdata/motion.py; not at all where there is too little of it to tell)."""
     from . import motion as way
-    moves = way.motion([A, B], [0.0, float(hours)])
+    moves = way.motion([A, B], [0.0, float(hours)], km)
     return np.zeros((2,) + A.shape, np.float32) if moves is None else way.field(moves, A.shape, hours / 2) * np.float32(hours)
 
 
-def between(A, B, hours=1, moved=None):
+def between(A, B, hours=1, moved=None, km=2.0):
     """The mean rate (mm/h) over the time from map A to map B at each cell, the rain carried from one to the other, LOOKS looks an
     hour; NaN where B has none."""
-    d = motion(A, B, hours) if moved is None else moved
+    d = motion(A, B, hours, km) if moved is None else moved
     a, b = (np.nan_to_num(x).astype(np.float32) for x in (A, B))
     if not a.any() and not b.any():
         return np.where(np.isfinite(B), 0, np.nan).astype(np.float32)
@@ -83,7 +83,7 @@ def between(A, B, hours=1, moved=None):
     return np.where(np.isfinite(B), s / looks, np.nan).astype(np.float32)
 
 
-def amount(A, B, hours=1):
+def amount(A, B, hours=1, km=2.0):
     """What falls (mm) between two maps of the rate `hours` apart, the rain carried from one to the other."""
-    mm = between(A, B, hours) * hours
+    mm = between(A, B, hours, km=km) * hours
     return np.where(mm < DRY, 0, mm).astype(np.float32)

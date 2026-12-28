@@ -262,7 +262,7 @@ def test_nothing_leaves_its_range(join):
 def test_every_layer_it_is_in_carries_its_number():
     uk, eu = MODELS['consensus'], MODELS['consensus_eu']
     for var in W.OWN:
-        assert uk.made[var] == 100 * W.MADE and eu.made[var] == 10000 * W.MADE, var
+        assert uk.made[var] == 100 * W.MADE and eu.made[var] == 10000 * (W.MADE + E.AROUND_MADE), var
     assert {'rh2', 'apparent', 'frost_risk', 't2_change24'} <= set(uk.made) and uk.made['rh2'] == 100 * W.MADE            # and all that is made from them
     assert uk.made['ice_risk'] == 100 * W.MADE + C.RAIN_MADE              # from the temperature and the rain both
     assert uk.made['precip_rate'] == C.RAIN_MADE and eu.made['precip_rate'] == 100 * C.RAIN_MADE + E.CONS_MADE            # the rain's own is as it was
@@ -271,11 +271,102 @@ def test_every_layer_it_is_in_carries_its_number():
     assert job.made_now('consensus', 't2') == 100 * W.MADE
 
 
-def test_the_uk_reads_the_same_on_both_maps(monkeypatch):
-    m = E.ConsensusEurope()
-    monkeypatch.setattr(m, '_uk_own', lambda run, h, var: np.full(UK, 7.0, np.float32))
-    monkeypatch.setattr(m, 'members', lambda run, var, h=None: [(mid, T0) for mid in ('ifs', 'gfs', 'gdps')])
-    monkeypatch.setattr(m, '_member', lambda mid, mrun, var, lead: np.full(WIDE, {'ifs': 1.0, 'gfs': 2.0, 'gdps': 30.0}[mid], np.float32))
+def test_the_uk_reads_the_same_on_both_maps(europe):
+    m, say = europe
+    say['t2'] = {'ifs': 1.0, 'gfs': 2.0, 'aifs': 6.0}
+    say['t850'] = {'ifs': 1.0, 'gfs': 2.0, 'aifs': 30.0}
     out = m.field(T0, 24, 't2', None)
-    assert out[spot(*LONDON, grid='eu')] == 7 and out[spot(*ROME, grid='eu')] == 2
+    assert out[spot(*LONDON, grid='eu')] == 7 and out[spot(*ROME, grid='eu')] == pytest.approx(3)
     assert np.allclose(m.field(T0, 24, 't850', None), 2)                  # a layer still made the old way: the middle everywhere
+
+
+# ── around the UK's map, on MWUK Europe's (28 Dec 2026) ─────────────────
+@pytest.fixture
+def europe(monkeypatch):
+    """MWUK Europe with members' maps made up ({layer: {member: a number or a field}}), simple counts and flat ground, and 7 all over the UK's."""
+    m, say = E.ConsensusEurope(), {}
+    for v in ('t2', 'td2', 'wind10', 'gust10', 'mslp'):
+        monkeypatch.setitem(W.LAYERS, v, dict(SIMPLE, bend=True, range=[0, 1100] if v == 'mslp' else [0, 250] if v.endswith('10') else [-60, 60]))
+    monkeypatch.setattr(W, 'KNOTS', [0])
+    monkeypatch.setattr(W, '_FIXED', {'heights': {'map': np.zeros(WIDE, np.int16)}})
+    monkeypatch.setattr(m, '_uk_own', lambda run, h, var: np.full(UK, 7.0, np.float32))
+    monkeypatch.setattr(m, '_status', lambda *a: (False, Path('nowhere')))
+    monkeypatch.setattr(m, 'members', lambda run, v, h=None: [(mid, T0) for mid in say[v]])
+    monkeypatch.setattr(m, '_mstep_list', lambda mid, mrun: list(range(0, 121, 6 if mid == 'aifs' else 3)))
+
+    def raw(mid, mrun, v, step):
+        a = say[v][mid]
+        a = a(step) if callable(a) else a
+        return np.full(UK if grid_of(mid) == 'uk' else WIDE, a, np.float32) if np.ndim(a) == 0 else a
+    monkeypatch.setattr(m, '_raw', raw)
+    return m, say
+
+
+def test_around_the_uk_each_counts_as_on_its_map(europe):
+    m, say = europe
+    say['t2'] = {'ukv': 50.0, 'icon_europe': 4.0, 'ifs': 1.0, 'gfs': 1.0, 'aifs': 2.0}
+    out = m.field(T0, 24, 't2', None)
+    assert out.shape == WIDE and out[spot(*LONDON, grid='eu')] == 7       # MWUK's own, and the UKV nowhere else
+    assert out[spot(*ROME, grid='eu')] == pytest.approx((4 + 1 + 1 + 2) / 4, abs=1e-4)
+    say['wind10'] = {k: v for k, v in say['t2'].items() if k != 'ukv'}    # of the wind ICON-EU has a third of its say here
+    assert W._share('wind10', 'icon_europe', 24) == pytest.approx(W.count('wind10', 'icon', 24) / 3) and W._share('wind10', 'ukv', 24) == 0
+    assert m.field(T0, 24, 'wind10', None)[spot(*ROME, grid='eu')] == pytest.approx((4 / 3 + 1 + 1 + 2) / (10 / 3), abs=1e-4)
+
+
+def test_around_the_uk_no_edge_shows_where_a_model_ends(europe):
+    m, say = europe
+    icon = np.where(E.place('icon_europe') > 0, 12.0, np.nan).astype(np.float32)        # its own map, and nothing beyond it
+    say['t2'] = {'icon_europe': icon, 'ifs': 2.0, 'gfs': 2.0, 'aifs': 2.0}
+    out = m.field(T0, 24, 't2', None)
+    assert np.isfinite(out).all() and out.max() == 7
+    beyond = E.place('ukv') == 0
+    assert out[beyond].max() == pytest.approx(4.5) and out[beyond].min() == pytest.approx(2.0)
+    step = np.maximum(np.abs(np.diff(out, axis=0, append=out[-1:])), np.abs(np.diff(out, axis=1, append=out[:, -1:])))
+    assert step[beyond].max() < 0.5
+
+
+def test_too_few_around_the_uk_make_nothing(europe):
+    m, say = europe
+    say['t2'] = {'ukv': 1.0, 'icon_europe': 1.0, 'ifs': 1.0, 'mo_global': 1.0}          # the UKV is not one there, and one here has no number
+    with pytest.raises(KeyError):
+        m.field(T0, 24, 't2', None)
+
+
+def test_each_temperature_is_brought_to_the_maps_ground(europe, monkeypatch):
+    """Over the Alps the models' hills differ by hundreds of metres: a cold one is one that stands higher."""
+    m, say = europe
+    monkeypatch.setitem(W._FIXED, 'heights', {'map': np.zeros(WIDE, np.int16), 'ifs': np.full(WIDE, 10, np.int8), 'gfs': np.full(WIDE, -5, np.int8)})
+    say['t2'] = say['td2'] = say['wind10'] = {'ifs': 1.0, 'gfs': 1.0, 'aifs': 1.0}
+    for v in ('t2', 'td2'):                                               # 200 m above it, and 100 below
+        assert m.field(T0, 24, v, None)[spot(*ROME, grid='eu')] == pytest.approx(1 + (200 - 100) * W.LAPSE / 3, abs=1e-4)
+    assert m.field(T0, 24, 'wind10', None)[spot(*ROME, grid='eu')] == pytest.approx(1)
+    assert np.array_equal(W._above('aigfs'), W._above('gfs')) and W._above('mo_global') is None
+
+
+def test_the_ground_kept_with_it():
+    """mdata/eu_ground.npz, as it is in the code: the Met Office Global's ground and how far above it the others' lies."""
+    z = W._heights()
+    assert set(z) == {'map', 'icon_europe', 'ifs', 'aifs', 'gfs', 'gdps'} and all(a.shape == WIDE for a in z.values())
+    at = lambda la, lo: float(W.map_ground()[spot(la, lo, grid='eu')])    # noqa: E731
+    assert at(46.5, 8.5) > 1500 and -10 < at(52.3, 4.8) < 20 and at(45, -20) == 0 and 500 < at(40.4, -3.7) < 900        # the Alps, Holland, the sea, Madrid
+    for mid in ('icon_europe', 'ifs', 'aifs', 'gfs', 'gdps'):
+        up = W._above(mid)
+        assert up.dtype == np.float32 and np.abs(up).max() < 20 and abs(up.mean()) < 0.2 and up[spot(45, -20, grid='eu')] == 0, mid
+
+
+def test_the_dew_point_around_the_uk_is_never_above_the_temperature(europe, monkeypatch, tmp_path):
+    m, say = europe
+    say['t2'], say['td2'] = {k: 3.0 for k in ('ifs', 'gfs', 'aifs')}, {k: 4.0 for k in ('ifs', 'gfs', 'aifs')}
+    assert m.field(T0, 24, 'td2', None)[spot(*ROME, grid='eu')] == 3
+    (tmp_path / '24.bin').touch()                                         # the run's own map of the temperature, where it is made
+    monkeypatch.setattr(m, '_status', lambda *a: (True, tmp_path))
+    monkeypatch.setattr(m, '_read', lambda p: np.full(WIDE, 2.5, np.float32))
+    assert m.field(T0, 24, 'td2', None)[spot(*ROME, grid='eu')] == 2.5
+
+
+def test_around_the_uk_a_map_every_six_hours_follows_the_day_of_those_that_reach_as_far(europe):
+    """The bend between the AIFS's maps is the others', but not ICON-EU's, whose map ends inside this one."""
+    m, say = europe
+    noon = lambda step: 6.0 if step % 6 else 0.0                          # noqa: E731
+    say['t2'] = {'ifs': noon, 'gfs': noon, 'aifs': 0.0, 'icon_europe': 0.0}
+    assert m.field(T0, 27, 't2', None)[spot(*ROME, grid='eu')] == pytest.approx((6 + 6 + 6 + 0) / 4, abs=1e-3)
