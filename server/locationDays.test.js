@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hailSize } from '../src/lib/location/storm.js';
-import { amountOf, chanceOf, compareDays, dayText, howDry, quartersOf, shape, onward, nextHoursText, minutelyText, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
+import { amountOf, chanceOf, compareDays, dayText, howDry, quartersOf, shape, onward, nextHoursText, minutelyText, rainSoon, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
 import { eventsAhead, fogSpells, snowSettle } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
@@ -398,6 +398,29 @@ test('the hour we are in has the chance of what is left of it by the radar, the 
   assert.deepEqual(at(radar((i) => (i < 4 ? 1.2 : 0), (i) => (i < 4 ? 78 : 10))), { chances: [100, 100, 100], half: ['lightRain', 100], now: 'rain', next: 1 });
   /* without the radar, or with a picture too old to tell of the hour, the hour's own */
   for (const none of [null, radar(() => 0, () => 5, now - 75 * 6e4)]) assert.deepEqual(at(none).chances, [80, 80, 80]);
+});
+
+test('rain that the radar brings within the hour we are in begins then in every sentence', (t) => {
+  /* Inverness, 28 December 2026: "Showers from about 16:00" under "Rain starting in about 14 min" */
+  const day0 = utc('2026-12-26T00:00'), now = utc('2026-12-26T15:06'), U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${Math.round(mm)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const at = (h) => utc(`2026-12-26T${h}:00`), iso = new Date(now).toISOString();
+  const fc = (rain) => forecast(day0, 60, () => 8, (x) => (rain.includes(x) ? 0.6 : 0));
+  const page = (wet, rain, kind = 0) => shape(answer({ forecast: fc(rain), outlook: { ...fc(rain), runs: [{ model: 'mix' }] },
+    nowcast: { scan: iso, start: iso, step: 1, motion: null, kind: Array(91).fill(kind), rate: Array.from({ length: 91 }, (_, i) => (i >= wet[0] && i < wet[1] ? wet[2] : 0)), chance: Array.from({ length: 91 }, (_, i) => (i >= wet[0] && i < wet[1] ? 80 : 4)) } }), now);
+  const says = (m) => [nextHoursText(m), writtenForecast(m, U)[0].text.split('. ')[0]];
+  const m = page([14, 29, 0.6], [at('16'), at('17'), at('18')]);
+  assert.equal(minutelyText(m.minutely), 'Light rain starting in about 14 min, stopping in about 29 min.');
+  assert.deepEqual(says(m), ['Light rain from about 15:20, clearing by 18:00.', 'Cloudy, with light rain from about 15:20']);          // ("today" ends at 18:00)
+  /* as hard as the radar has it, and over with the hour where the forecast has no more of it */
+  assert.deepEqual(says(page([14, 29, 5], [])), ['Heavy rain from about 15:20, clearing by 16:00.', 'Cloudy, with heavy rain from about 15:20, clearing by 16:00']);
+  assert.equal(nextHoursText(page([14, 29, 5], [at('19')])), 'Heavy rain from about 15:20, clearing by 16:00, then more from 18:00.');
+  /* from five to four on, it goes on into the next hour */
+  assert.equal(nextHoursText(page([49, 70, 0.6], [])), 'Light rain from about 15:55, clearing by 17:00.');
+  assert.equal(nextHoursText(page([14, 29, 0.6], [], 2)), 'Snow from about 15:20, clearing by 16:00.');
+  /* nothing in this hour (rain at five past four; one wet minute): the next hours' own, as before; and wet already: no beginning */
+  assert.equal(nextHoursText(page([59, 80, 0.6], [at('17')])), 'Light rain from about 16:00, clearing by 17:00.');
+  for (const none of [[59, 80, 0.6], [14, 15, 2], [0, 20, 0.6]]) assert.equal(rainSoon(page(none, [])), null);
 });
 
 test('a half-day wet by its chance alone: its likeliest hours show it, and one with rain in it stays as it is', () => {

@@ -71,7 +71,7 @@ import {
   amountOf, chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourFrom, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, snowChance, SNOW_CHANCE, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
-  clockZone, dayWords, setClock, timeThere, wxWords,
+  clockZone, dayWords, setClock, timeThere, wxWords, rainSoon,
 } from '@/lib/ukvLocation';
 import { snowRiskLevel, cmText } from '@/lib/frostKey';
 import { inPct } from '@/lib/stormRisk';
@@ -442,12 +442,12 @@ function PrecipCard({ model }) {
       : null;
   } else {
     const rate = rateOf;
-    const first = wetHours[0];
-    const peak = wetHours.length ? wetHours.reduce((a, b) => (rate(b) > rate(a) ? b : a)) : null;
+    const soon = rainSoon(model), wetOnes = soon ? [soon, ...wetHours] : wetHours, first = wetOnes[0];
+    const peak = wetOnes.length ? wetOnes.reduce((a, b) => (rate(b) > rate(a) ? b : a)) : null;
     const heaviest = !peak || peak === first || peak === hs[0] ? '' : `, heaviest around ${hhmm(startOf(peak))}`;
-    const head = !wetHours.length ? 'No rain in the next 12 hours.' : nowWet
+    const head = !wetOnes.length ? 'No rain in the next 12 hours.' : nowWet
       ? `${condLabel(model.now.cond, true)} now${heaviest}.`
-      : `${condLabel(first.cond, first.isDay)} from about ${hhmm(startOf(first))}${heaviest}.`;
+      : `${condLabel(first.cond, first.isDay)} from about ${hhmm(first.begins ?? startOf(first))}${heaviest}.`;
     const hh = hover == null ? null : hover === 0 ? { ...hs[0], ...model.now } : hs[hover];
     /* the hour we are in has the chance of what is left of it, 100 while it rains (ukvLocation.js leftOf): the hourly forecast's number under "Now" as well */
     shown = [...new Set(hs.map((h, k) => (k === 0 ? model.now : h)).filter((h) => rate(h) >= 0.05).map((h) => h.kind))];

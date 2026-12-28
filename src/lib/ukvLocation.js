@@ -651,7 +651,7 @@ function shaped(resp, nowMs) {
      analysis'), else the hour's own snow share, applied to the radar's rate */
   const kind0 = minutely?.mins[0]?.rate >= 0.1 ? minutely.mins[0].kind : null;
   if (radarRate != null) {
-    const share = kind0 ? { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 }[kind0] : resp.world && an?.snow != null ? an.snow : snowShareOf(cur);
+    const share = kind0 ? SNOW_IN[kind0] : resp.world && an?.snow != null ? an.snow : snowShareOf(cur);
     nowHour.snowRate = radarRate * share;
     nowHour.snow = null;
   }
@@ -1189,6 +1189,21 @@ function sayTimes(bits) {
     return `${words} ${clock(ms)}${p && p !== next ? ` ${p}` : ''}`;
   }).join(', ');
 }
+/** The rain the radar has on its way to a place that is dry now, where it arrives within the hour we are in: that hour as the radar has it,
+    `begins` the time to five minutes; null without. The list of the hours starts at the next one, so its sentence had "Showers from about
+    16:00" under the rain card's "Rain starting in about 14 min" (Inverness, 28 Dec 2026). */
+const SNOW_IN = { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 };
+export function rainSoon(m) {
+  const nowMs = Date.now(), end = nextHourFrom(nowMs), mins = m.minutely?.mins || [];
+  if (isWet(m.now.cond)) return null;
+  const i = mins.findIndex((x, k) => x.t < end && k + 3 <= mins.length && mins.slice(k, k + 3).every(wetMinute));        // three minutes running, as minutelyText counts it
+  const h = i < 0 ? null : m.full.find((x) => x.t > nowMs && beginsAt(x) <= nowMs);
+  if (!h) return null;
+  const top = mins.filter((x, k) => k >= i && (k < i + 10 || x.t < end)).reduce((a, b) => (b.rate > a.rate ? b : a));
+  const hour = { ...h, measured: true, likely: undefined, span: 0, precip: null, snow: null, amount: null, amountSnow: null, precipRate: top.rate, snowRate: top.rate * SNOW_IN[top.kind], kind: top.kind,
+    begins: Math.max(Math.round(mins[i].t / 3e5), Math.ceil(nowMs / 3e5)) * 3e5 };
+  return { ...hour, cond: classify(hour) };
+}
 const SUMMARY_H = 12;
 /** One or two short sentences for the hourly card about the next 12 hours: the rain as it comes
     and goes (or the sky when it stays dry), then the one other thing most worth knowing in those
@@ -1203,10 +1218,12 @@ export function nextHoursText(m, U) {
   const nowMs = Date.now(), end = nowMs + SUMMARY_H * 36e5;
   const hs = m.full.filter((h) => h.t > nowMs && h.t <= end);
   if (!hs.length) return '';
-  const wet = hs.map((h) => isWet(h.cond));
   /* an hour's rain begins where the hour does (as on the rain card); the hour we are in is the radar's to speak for */
-  const nextHour0 = nextHourFrom(nowMs);
-  const from = (h) => Math.max(nextHour0, beginsAt(h));
+  const nextHour0 = nextHourFrom(nowMs), soon = rainSoon(m);
+  if (soon) hs[0] = soon;
+  const wet = hs.map((h) => isWet(h.cond));
+  if (soon && soon.begins > nextHour0 - 15 * 60e3) wet[1] = true;       // from five to on: it goes on into the next hour
+  const from = (h) => h.begins ?? Math.max(nextHour0, beginsAt(h));
   /* dry again: two dry hours in a row (or the last hour) */
   const dryFrom = (i) => { for (let k = i; k < hs.length; k++) if (!wet[k] && (k === hs.length - 1 || !wet[k + 1])) return k; return -1; };
   /* and wet again after that: "clearing by 19:00" alone read as the end of it, with more on the strip from 21:00 (Reykjavik, 27 Dec 2026) */
@@ -1222,7 +1239,7 @@ export function nextHoursText(m, U) {
     else if (band > bandOf(rateOf(top))) first = `${now} now, then ${lower(condLabel(usual.cond, usual.isDay))} for the next ${SUMMARY_H} hours.`;
     else first = `${condLabel(usual.cond, usual.isDay)} for the next ${SUMMARY_H} hours${peak ? `, ${sayTimes([['heaviest around', from(peak)]])}` : ''}.`;
   } else {
-    const i0 = wet.findIndex((w, i) => w && hs[i].t > nextHour0);
+    const i0 = soon ? 0 : wet.findIndex((w, i) => w && hs[i].t > nextHour0);
     if (i0 >= 0) {
       const k = dryFrom(i0);
       const spell = hs.slice(i0, k < 0 ? hs.length : k);
