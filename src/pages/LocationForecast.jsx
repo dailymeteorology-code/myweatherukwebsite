@@ -449,9 +449,7 @@ function PrecipCard({ model }) {
       ? `${condLabel(model.now.cond, true)} now${heaviest}.`
       : `${condLabel(first.cond, first.isDay)} from about ${hhmm(startOf(first))}${heaviest}.`;
     const hh = hover == null ? null : hover === 0 ? { ...hs[0], ...model.now } : hs[hover];
-    /* "Now" is the radar's: what is falling now, carried forward this hour (not a model hour's guess) */
-    const radarNow = mm?.mins?.length ? Math.max(...mm.mins.slice(0, 15).map((m) => (m.rate >= 0.1 ? m.chance ?? 100 : 0))) : null;
-    const pOf = (h, k) => (k === 0 && radarNow != null ? Math.max(radarNow, nowWet ? 100 : 0, 0) : h.pRain);
+    /* the hour we are in has the chance of what is left of it, 100 while it rains (ukvLocation.js leftOf): the hourly forecast's number under "Now" as well */
     shown = [...new Set(hs.map((h, k) => (k === 0 ? model.now : h)).filter((h) => rate(h) >= 0.05).map((h) => h.kind))];
     body = (
       <>
@@ -470,12 +468,12 @@ function PrecipCard({ model }) {
         <div className="lw-phours">
           {hs.map((h, k) => (
             /* the chance under an hour only where there is one worth a number (10% or more) */
-            <span key={h.t}><b data-tight>{k === 0 ? 'Now' : String(hourOf(startOf(h))).padStart(2, '0')}</b>{pOf(h, k) != null && pOf(h, k) >= 10 ? <em>{pOf(h, k)}%</em> : null}</span>
+            <span key={h.t}><b data-tight>{k === 0 ? 'Now' : String(hourOf(startOf(h))).padStart(2, '0')}</b>{h.pRain != null && h.pRain >= 10 ? <em>{h.pRain}%</em> : null}</span>
           ))}
         </div>
       </>
     );
-    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{pOf(hh, hover) != null ? ` · ${pOf(hh, hover)}% chance of rain` : ''}</>
+    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {condLabel(hh.cond, hh.isDay)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{hs[hover].pRain != null ? ` · ${hs[hover].pRain}% chance of rain` : ''}</>
       : null;
   }
   /* 4 Dec 2026 (the user: "make the precipitation forecast much smaller, and only show the precipitation type colour

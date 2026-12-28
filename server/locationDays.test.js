@@ -384,6 +384,22 @@ test('the rain of the hour just gone is not told as still to come today', () => 
   assert.deepEqual([gone.cond, gone.pRain, gone.rain], ['cloudy', 3, 0]);                                  // (1 % in each of the four hours left)
 });
 
+test('the hour we are in has the chance of what is left of it by the radar, the same number everywhere, and 100 while it rains', () => {
+  /* Glasgow, 28 December 2026: 85 % under "Now" in the hourly list, 100 % in the bars below it */
+  const day0 = utc('2026-12-26T00:00'), H15 = utc('2026-12-26T15:00'), fc = forecast(day0, 60, () => 8, (t) => (t === H15 ? 0.25 : 0)), now = utc('2026-12-26T14:50');
+  const radar = (rate, chance, from = now) => ({ scan: new Date(from).toISOString(), start: new Date(from).toISOString(), step: 1, kind: Array(91).fill(null), motion: null,
+    rate: Array.from({ length: 91 }, (_, i) => rate(i)), chance: Array.from({ length: 91 }, (_, i) => chance(i)) });
+  const at = (nowcast) => {
+    const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] }, nowcast }), now), hour = (list) => list.find((h) => h.t === H15), half = m.outlook.days[0].dayPart;
+    return { chances: [m.now, hour(m.full), hour(m.outlook.steps)].map((h) => h.pRain), half: [half.cond, half.pRain], now: m.now.cond, next: m.full.find((h) => h.t === H15 + H).pRain };
+  };
+  /* its shower fell at five past two: ten minutes are left, dry and hardly any chance in them; the shower of half past three is another hour's */
+  assert.deepEqual(at(radar(() => 0, (i) => (i < 10 ? 6 + i : i > 35 ? 90 : 5))), { chances: [15, 15, 15], half: ['cloudy', 16], now: 'cloudy', next: 1 });
+  assert.deepEqual(at(radar((i) => (i < 4 ? 1.2 : 0), (i) => (i < 4 ? 78 : 10))), { chances: [100, 100, 100], half: ['lightRain', 100], now: 'rain', next: 1 });
+  /* without the radar, or with a picture too old to tell of the hour, the hour's own */
+  for (const none of [null, radar(() => 0, () => 5, now - 75 * 6e4)]) assert.deepEqual(at(none).chances, [80, 80, 80]);
+});
+
 test('a half-day wet by its chance alone: its likeliest hours show it, and one with rain in it stays as it is', () => {
   /* Edinburgh, the night of 29 December 2026: 73 % over the twelve hours, no rain in any of them */
   const t0 = utc('2026-12-26T00:00'), hour = Array.from({ length: 49 }, (_, i) => t0 + i * H), three = Array.from({ length: 24 }, (_, i) => t0 + 48 * H + (i + 1) * 3 * H);

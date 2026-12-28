@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.46.000 | 2026-12-28 | Update | — | The chance of rain in the next hours follows the showers through the hour | The Christmas list (Dec) |
+| 1.46.001 | 2026-12-28 | Patch | — | The hour you are in has the chance of what is left of it | The Christmas list (Dec) |
+| 1.46.000 | 2026-12-28 | Update | 402941e | The chance of rain in the next hours follows the showers through the hour | The Christmas list (Dec) |
 | 1.45.000 | 2026-12-28 | Update | 63f5b45 | Places in Europe have their forecast from MWUK, and an hour as likely wet as dry is shown wet | The Christmas list (Dec) |
 | 1.44.001 | 2026-12-27 | Patch | 452871d | A half-day with an even chance is wet where a millimetre is to fall | The Christmas list (Dec) |
 | 1.44.000 | 2026-12-27 | Update | 0ed456e | The chance of rain from day three on counts what each model lets fall | The Christmas list (Dec) |

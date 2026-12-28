@@ -570,6 +570,7 @@ function shaped(resp, nowMs) {
   const at = (k, i) => (V[k] ? V[k][i] : null);
   const novaHours = (nova?.times || []).map((t, k) => ({ t, p: nova.p[k], s: nova.s?.[k] ?? 0, src: nova.src[k], nb: nova.nb_km[k] }));
   const novaAt = new Map(novaHours.map((h) => [h.t, h]));
+  const left = leftOf(resp, nowMs);
   const hours = fc.times.map((t, i) => {
     const h = {
       t, i, day: ukDay(t), run: fc.src[i], span: fc.span[i],
@@ -581,7 +582,7 @@ function shaped(resp, nowMs) {
       cloudBase: at('cloud_base', i), vis: at('vis', i), fog: at('fog', i), cape: at('cape_mu', i), lightning: at('lightning', i),
       frz: at('frz', i), snowLying: at('snow_swe', i), sw: at('sw_down', i),
       uvi: uvIndex(at('uv_down', i), fc.runs?.[fc.src[i]]?.model),
-      pRain: fc.p_rain[i], pThunder: fc.p_thunder[i], nova: novaAt.get(t) ?? null, snowCond: at('snow_cond', i), mwuk: mwukHas(fc, t),
+      pRain: left(t, fc.span[i], fc.p_rain[i]), pThunder: fc.p_thunder[i], nova: novaAt.get(t) ?? null, snowCond: at('snow_cond', i), mwuk: mwukHas(fc, t),
     };
     h.full = h.tcc != null && h.wind != null;
     h.feels = feelsLike(h.t2, h.td, h.wind);
@@ -622,6 +623,7 @@ function shaped(resp, nowMs) {
 
   const nowIdx = Math.max(0, hours.findIndex((h) => h.t >= nowMs - 30 * 60e3));
   const cur = hours[nowIdx] || hours[0];
+  const under = full.find((h) => h.t > nowMs && h.t - (h.span || 1) * 36e5 <= nowMs) || cur;           // the hour we are in: `cur` is the nearest time, until half past the one before
   const minutely = nextHour(resp.nowcast, cur, nowMs);
   /* NOW: the 15-minute analysis where it has the field (it is UKV corrected by the latest
      station reports), the forecast hour otherwise; the radar, carried forward to this minute,
@@ -638,6 +640,7 @@ function shaped(resp, nowMs) {
        page read "Overcast" in fog at 350 m. With it the chance of fog now: 100 where an airport near by reports it, MWUK's own for the
        hour where only MWUK has it (server/locationWeather.js fogNow, 27 Dec 2026: Princetown read "Fog" with a chance of 32 in 100). */
     ...(an?.vis != null ? { vis: an.vis, fog: an.vis < 1 ? an.fog ?? 100 : null } : {}),
+    ...(radarRate != null ? { pRain: under.pRain } : {}),
     precipRate: radarRate ?? cur.precipRate, span: radarRate != null ? 0 : cur.span, precip: radarRate != null ? null : cur.precip,
     ...(radarRate != null ? { amount: null, amountSnow: null } : {}),
     sun: sunElevation(nowMs, lat, lon), analysed: !!an, measured: radarRate != null, airports: an?.airports || null,
@@ -773,6 +776,19 @@ function shaped(resp, nowMs) {
    the hour shown always starts at this minute. Rain or snow from the hour's model snow share. */
 /* rain bands, mm/h: light from 0.1, moderate from 1, heavy from 4 (as classify() words them) */
 export const bandOf = (r) => (r == null || r < 0.1 ? 0 : r < 1 ? 1 : r < 4 ? 2 : 3);
+/** The chance of rain (%) of a step: (its end, its hours, its own chance) => its own, but where the radar sees the place and we are in the
+    step, that of what is left of it (28 Dec 2026): 100 while it rains, else the greatest of the radar's minutes until its end. A step's
+    own counts what has fallen in it already: at ten to three "Now 90 %" would stand over a dry sky for the shower at five past two. (On
+    36 days of 2026, for the last 30 to 45 minutes of an hour: where it says 45 % it rained in 41 of 100, 75 % in 70, 98 % in 96.) */
+function leftOf({ nowcast: nc }, nowMs) {
+  const start = Date.parse(nc?.start), from = Math.max(0, Math.floor((nowMs - start) / 60e3)), rate = nc?.rate || [];
+  if (rate[from] == null || rate.length - from < 31) return (t, span, p) => p;             // (as nextHour: too old to say anything about the hour)
+  return (t, span, p) => {
+    if (p == null || t <= nowMs || t - (span || 1) * 36e5 > nowMs) return p;
+    const left = nc.chance.slice(from, Math.max(from + 1, Math.ceil((t - start) / 60e3))).filter((c) => c != null);
+    return rate[from] >= 0.1 ? 100 : left.length ? Math.max(...left) : p;
+  };
+}
 function nextHour(nc, cur, nowMs) {
   if (!nc?.rate?.length) return null;
   const from = Math.max(0, Math.floor((nowMs - Date.parse(nc.start)) / 60e3));
@@ -1082,6 +1098,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
   const { lat, lon } = resp.location;
   const V = ol.v;
   const at = (k, i) => (V[k] ? V[k][i] ?? null : null);
+  const left = leftOf(resp, nowMs);
   const steps = ol.times.map((t, i) => {
     const run = ol.runs[ol.src[i]] || {}, mwuk = run.model !== 'ECMWF' && mwukHas(ol, t);
     const s = {
@@ -1090,7 +1107,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       mslp: at('mslp', i), precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
       amount: at('precip_sum', i), amountSnow: at('snow_sum', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i), vis: at('vis', i),
-      fog: at('fog', i), uvi: uvIndex(at('uv_down', i), run.model), snowCond: at('snow_cond', i), pRain: ol.p_rain?.[i] ?? null,
+      fog: at('fog', i), uvi: uvIndex(at('uv_down', i), run.model), snowCond: at('snow_cond', i), pRain: left(t, ol.span[i], ol.p_rain?.[i] ?? null),
       sw: at('sw_down', i), cape: at('cape_mu', i), pHalf: at('p_rain12', i),
     };
     if (run.model === 'ECMWF') {
