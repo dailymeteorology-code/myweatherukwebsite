@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.48.008 | 2026-12-28 | Patch | — | The tide: the nearest gauge that reports, above Ordnance Datum | The Christmas list (Dec) |
 | 1.48.007 | 2026-12-28 | Patch | — | Flood warnings without the wait, and TCM V3 on a weak signal | The Christmas list (Dec) |
 | 1.48.006 | 2026-12-28 | Patch | 04ac66c | The rest of the small faults: maps, keys, countdowns and places | The Christmas list (Dec) |
 | 1.48.005 | 2026-12-28 | Patch | d0040ec | Location Weather's small faults, and a truer first hour of rain | The Christmas list (Dec) |

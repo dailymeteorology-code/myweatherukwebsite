@@ -164,19 +164,17 @@ async function airQuality(lat, lon) {
 
 /* ── the nearest tide gauge, and its last 26 hours ── */
 const EA = 'https://environment.data.gov.uk/flood-monitoring';
-/** Its list of tide gauges as the page needs them: [{ name, lat, lon, measure, unit }]. */
+/** Its list of tide gauges as the page needs them: [{ name, lat, lon, measure }]. Only those that give heights above Ordnance Datum, as the
+    page says they are: a quarter count from a zero of their own, nearly all of them beside one that does not. */
 export function gaugesIn(list) {
   return (list || []).map((s) => {
-    const ms = [].concat(s.measures || []).filter((m) => m.qualifier === 'Tidal Level');
-    const m = ms.find((x) => x.unitName === 'mAOD') || ms[0];
-    return m?.['@id'] && Number.isFinite(s.lat) && Number.isFinite(s.long) ? { name: s.label, lat: s.lat, lon: s.long, measure: m['@id'], unit: m.unitName } : null;
+    const m = [].concat(s.measures || []).find((x) => x.qualifier === 'Tidal Level' && x.unitName === 'mAOD');
+    return m?.['@id'] && Number.isFinite(s.lat) && Number.isFinite(s.long) ? { name: s.label, lat: s.lat, lon: s.long, measure: m['@id'] } : null;
   }).filter(Boolean);
 }
-/** The one nearest a place, within 12 km, and how far it is. */
-export function nearestGauge(gauges, lat, lon) {
-  let best = null, km = 12;
-  for (const g of gauges) { const d = haversineKm(lat, lon, g.lat, g.lon); if (d <= km) { km = d; best = g; } }
-  return best && { ...best, km };
+/** Those within 12 km of a place and how far each is, the nearest first. */
+export function gaugesNear(gauges, lat, lon) {
+  return gauges.map((g) => ({ ...g, km: haversineKm(lat, lon, g.lat, g.lon) })).filter((g) => g.km <= 12).sort((x, y) => x.km - y.km);
 }
 /* All of them (some 250) in one request of about ten seconds, kept a day. Its search for those near one place took up to 38 seconds, and
    the flood warnings of a place waited for it (28 Dec 2026). */
@@ -185,14 +183,19 @@ const tideGauges = () => cached('tides', 864e5, async () => {
   if (!all.length) throw new Error('No tide gauges in the list');
   return all;
 });
-async function tideGauge(lat, lon) {
-  const near = nearestGauge(await tideGauges(), lat, lon);
-  if (!near) return null;
+/* a gauge's last 26 hours, every 15 minutes; none when it does not answer */
+const heights = (g) => cached(`tgr:${g.measure}`, 10 * 60e3, async () => {
   const since = new Date(Date.now() - 26 * 36e5).toISOString().slice(0, 19) + 'Z';
-  const r = await cached(`tgr:${near.measure}`, 10 * 60e3, () => get(`${near.measure.replace(/^http:/, 'https:')}/readings?_sorted&since=${since}&_limit=400`));
-  const pts = (r.items || []).map((x) => [Date.parse(x.dateTime), Number(x.value)]).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v)).sort((a, b) => a[0] - b[0]);
-  if (pts.length < 8) return null;
-  return { station: near.name, km: Math.round(near.km * 10) / 10, unit: near.unit === 'mAOD' ? 'm above Ordnance Datum' : near.unit, points: pts };
+  const r = await settle(get(`${g.measure.replace(/^http:/, 'https:')}/readings?_sorted&since=${since}&_limit=400`, { timeout: 8000 }));
+  return (r?.items || []).map((x) => [Date.parse(x.dateTime), Number(x.value)]).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v)).sort((x, y) => x[0] - y[0]);
+});
+/* the nearest that reports: some are silent (on 28 Dec 2026 the first of Hull's with anything to say was its fourth) */
+async function tideGauge(lat, lon) {
+  for (const near of gaugesNear(await tideGauges(), lat, lon).slice(0, 5)) {
+    const pts = await heights(near);
+    if (pts.length >= 8) return { station: near.name, km: Math.round(near.km * 10) / 10, unit: 'm above Ordnance Datum', points: pts };
+  }
+  return null;
 }
 
 /* ── the place's 1991-2020 normals (Met Office HadUK-Grid climate districts) ── */

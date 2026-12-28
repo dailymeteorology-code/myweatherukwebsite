@@ -2,7 +2,7 @@
    27 Dec 2026: SEPA's feed goes on listing a warning for hours after it has ended, and the page showed six ended ones as in force. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { districtOf, gaugesIn, nearestGauge, outsideAt, sepaInForce } from './location/outside.js';
+import { districtOf, gaugesIn, gaugesNear, outsideAt, sepaInForce } from './location/outside.js';
 import { withLate } from '../src/lib/location/outside.js';
 
 const item = (title, category, text = '', id = 1) => `<item>
@@ -42,18 +42,19 @@ test('whose average a place in Scotland is held against: Shetland and Orkney are
   assert.deepEqual([[57.15, -2.09], [57.69, -2.01], [55.95, -3.19], [55.86, -4.25], [55.07, -3.6]].map((p) => of(...p)), ['Scotland_E', 'Scotland_E', 'Scotland_E', 'Scotland_W', 'Scotland_W']);
 });
 
-test('the nearest tide gauge comes from the list of all of them, within 12 km', () => {
+test('the tide gauges near a place come from the list of all of them, within 12 km and the nearest first', () => {
   const level = (id, unitName = 'mAOD', qualifier = 'Tidal Level') => ({ '@id': `http://x/measures/${id}`, qualifier, unitName });
   const all = gaugesIn([
     { label: 'Leith', lat: 55.99, long: -3.18, measures: [level('leith-local', 'm'), level('leith')] },
-    { label: 'Hull', lat: 53.74, long: -0.33, measures: level('hull', 'm') },                                       // one measure alone comes without its list
+    { label: 'Hull', lat: 53.74, long: -0.33, measures: level('hull') },                                            // one measure alone comes without its list
+    { label: 'Dover', lat: 51.12, long: 1.32, measures: [level('dover', 'm')] },                                     // from a zero of its own
     { label: 'A river', lat: 53.75, long: -0.34, measures: [level('river', 'mAOD', 'Stage')] },                      // no tide there
     { label: 'Nowhere', measures: [level('nowhere')] },
+    { label: 'New Holland', lat: 53.70, long: -0.36, measures: [level('holland')] },
   ]);
-  assert.deepEqual(all.map((g) => [g.name, g.measure, g.unit]), [['Leith', 'http://x/measures/leith', 'mAOD'], ['Hull', 'http://x/measures/hull', 'm']]);
-  assert.equal(nearestGauge(all, 53.76, -0.4).name, 'Hull');
-  assert.ok(nearestGauge(all, 53.76, -0.4).km < 6);
-  assert.equal(nearestGauge(all, 53.8, -1.55), null);                                                               // Leeds
+  assert.deepEqual(all.map((g) => [g.name, g.measure]), [['Leith', 'http://x/measures/leith'], ['Hull', 'http://x/measures/hull'], ['New Holland', 'http://x/measures/holland']]);
+  assert.deepEqual(gaugesNear(all, 53.74, -0.33).map((g) => [g.name, Math.round(g.km)]), [['Hull', 0], ['New Holland', 5]]);
+  assert.deepEqual(gaugesNear(all, 53.8, -1.55), []);                                                               // Leeds
 });
 
 test('a slow source holds nothing else up: what is late is named, and is there when it is asked for again', async () => {
@@ -65,7 +66,8 @@ test('a slow source holds nothing else up: what is late is named, and is there w
     const say = (v) => ({ ok: true, status: 200, json: async () => v, text: async () => String(v) });
     if (u.includes('postcodes.io')) return say({ result: [{ country: 'England', region: 'Yorkshire and The Humber', admin_district: 'Hull' }] });
     if (u.includes('/id/floods')) return soon(150, say({ items: [{ severityLevel: 2, description: 'River Hull at Hull', floodAreaID: 'H1' }] }));
-    if (u.includes('/id/stations')) return soon(150, say({ items: [{ label: 'Hull', lat: 53.74, long: -0.33, measures: [{ '@id': 'http://x/measures/hull', qualifier: 'Tidal Level', unitName: 'mAOD' }] }] }));
+    if (u.includes('/id/stations')) return soon(150, say({ items: [['Silent', 53.76, -0.4], ['Hull', 53.74, -0.33]].map(([label, lat, long]) => ({ label, lat, long, measures: [{ '@id': `http://x/measures/${label}`, qualifier: 'Tidal Level', unitName: 'mAOD' }] })) }));
+    if (u.includes('Silent/readings')) return say({ items: [] });                                                    // the nearest has nothing to say: the next one is asked
     if (u.includes('/readings')) return say({ items: Array.from({ length: 12 }, (_, i) => ({ dateTime: new Date(Date.now() - i * 9e5).toISOString(), value: i / 10 })) });
     if (u.includes('ukhsa')) return say([]);
     return say('<rss></rss>');
