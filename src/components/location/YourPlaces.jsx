@@ -11,6 +11,7 @@ import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
 import { chanceOf, classify, clockZone, compareDays, fetchLocation, cachedLocation, inZone, nextHourFrom, shape, skyNow, sunElevation, hhmm, ukDay, dayLabel, dayWords, wetLater, condLabel, rateOf, onward, wxWords, PRECIP_KINDS } from '@/lib/ukvLocation';
 import { isSaved, toggleSaved, setLabel, placeWith, samePlace } from '@/lib/location/places';
+import { keepFresh, useNowAt } from '@/lib/location/nowAt';
 import { parseMoment } from '@/components/location/HourSheet';
 
 /* the sky now from /api/location/now as a symbol, the one the place's own page has */
@@ -27,17 +28,11 @@ export function SaveStar({ place, data, onChange }) {
   );
 }
 
-export function PlacesStrip({ data, current, onOpen, onChange, onCompare }) {
+/* read: what the page has for the open place now (LocationForecast.jsx), so its tile and the page never differ */
+export function PlacesStrip({ data, current, read = null, onOpen, onChange, onCompare }) {
   const U = useUnits();
-  const [now, setNow] = useState([]);
   const [edit, setEdit] = useState(false);
-  const key = data.places.map((p) => `${p.lat},${p.lon}`).join('|');
-  useEffect(() => {
-    if (!data.places.length) return undefined;
-    const ac = new AbortController();
-    fetch(`/api/location/now?p=${key}`, { signal: ac.signal }).then((r) => (r.ok ? r.json() : null)).then((j) => j && setNow(j.places || [])).catch(() => {});
-    return () => ac.abort();
-  }, [key, data.places.length]);
+  const now = useNowAt(data.places);
   if (!data.places.length) return null;
   return (
     <section className="lw-places" aria-label="Your places">
@@ -48,9 +43,9 @@ export function PlacesStrip({ data, current, onOpen, onChange, onCompare }) {
       </div>
       <div className="lw-places-row">
         {data.places.map((p, i) => {
-          const n = now[i];
-          const { cond, day } = nowCond(n, p.lat, p.lon);
           const here = current && samePlace(current, p);
+          const n = here && now[i] && read?.t2 != null ? { ...now[i], ...read } : now[i];
+          const { cond, day } = nowCond(n, p.lat, p.lon);
           return (
             <div key={`${p.lat},${p.lon}`} className={`lw-place lw-glass${here ? ' is-here' : ''}`}>
               <button type="button" className="lw-place-open" onClick={() => onOpen(p)} aria-label={`${p.name}${n ? `, ${Math.round(U.temp(n.t2))} degrees` : ''}`}>
@@ -75,21 +70,26 @@ export function PlacesStrip({ data, current, onOpen, onChange, onCompare }) {
   );
 }
 
-/* a place's shaped forecast: what was fetched in the last 20 minutes at once, then fresh */
+/* a place's shaped forecast: what was fetched in the last 20 minutes at once, then fresh, and again every ten minutes */
 function useForecasts(places) {
   const [models, setModels] = useState({});
   const key = places.map((p) => `${p.lat},${p.lon}`).join('|');
   useEffect(() => {
+    if (!key) return undefined;
     const ac = new AbortController();
     for (const p of places) {
-      const k = `${p.lat},${p.lon}`;
       const c = cachedLocation({ lat: p.lat, lon: p.lon, name: p.name });
-      if (c?.location) { try { const m = shape(c); setModels((s) => ({ ...s, [k]: m })); } catch { /* fetch below */ } }
-      fetchLocation({ lat: p.lat, lon: p.lon, name: p.name }, ac.signal)
-        .then((r) => { if (r?.location) { const m = shape(r); setModels((s) => ({ ...s, [k]: m })); } else if (r?.code) setModels((s) => ({ ...s, [k]: false })); })      // (false: no forecast there, the open sea)
-        .catch(() => {});
+      if (c?.location) { try { const m = shape(c); setModels((s) => ({ ...s, [`${p.lat},${p.lon}`]: m })); } catch { /* fetched below */ } }
     }
-    return () => ac.abort();
+    const stop = keepFresh(() => {
+      for (const p of places) {
+        const k = `${p.lat},${p.lon}`;
+        fetchLocation({ lat: p.lat, lon: p.lon, name: p.name }, ac.signal)
+          .then((r) => { if (r?.location) { const m = shape(r); setModels((s) => ({ ...s, [k]: m })); } else if (r?.code) setModels((s) => ({ ...s, [k]: false })); })      // (false: no forecast there, the open sea)
+          .catch(() => {});
+      }
+    }, 10 * 60e3);
+    return () => { stop(); ac.abort(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return models;

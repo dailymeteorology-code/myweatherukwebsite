@@ -21,9 +21,10 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.46.005 | 2026-12-28 | Patch | — | A city's card has its own sky for readers who ask for less motion | The Christmas list (Dec) |
-| 1.46.004 | 2026-12-28 | Patch | — | The home page's cities show what their own pages show | The Christmas list (Dec) |
-| 1.46.003 | 2026-12-28 | Patch | — | The menu says what the forecast is today | The Christmas list (Dec) |
+| 1.46.006 | 2026-12-28 | Patch | — | Your places and your commute keep up with the page | The Christmas list (Dec) |
+| 1.46.005 | 2026-12-28 | Patch | 1056c5d | A city's card has its own sky for readers who ask for less motion | The Christmas list (Dec) |
+| 1.46.004 | 2026-12-28 | Patch | ee45e84 | The home page's cities show what their own pages show | The Christmas list (Dec) |
+| 1.46.003 | 2026-12-28 | Patch | 44e169c | The menu says what the forecast is today | The Christmas list (Dec) |
 | 1.46.002 | 2026-12-28 | Patch | 7f4d1a7 | MWUK's first hours follow every radar picture | The Christmas list (Dec) |
 | 1.46.001 | 2026-12-28 | Patch | 5914267 | The hour you are in has the chance of what is left of it | The Christmas list (Dec) |
 | 1.46.000 | 2026-12-28 | Update | 402941e | The chance of rain in the next hours follows the showers through the hour | The Christmas list (Dec) |

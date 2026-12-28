@@ -4,12 +4,13 @@
    The city cards' numbers are the 15-minute Met Office UKV analysis (corrected by station
    reports) and the radar at each city, read from this site's own server in one request; no
    per-card forecast call. */
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useUnits } from '@/components/useUnits';
 import { MapPin, Clock, Crosshair, X, Loader2, ShieldCheck } from 'lucide-react';
 import LocationSearchBox from './LocationSearchBox';
 import WxIcon from './WxIcon';
 import { classify, skyNow, sunElevation, windyOf, wxWords, prefetchLocation } from '@/lib/ukvLocation';
+import { useNowAt } from '@/lib/location/nowAt';
 
 const POPULAR = [
   { name: 'London', region: 'Greater London', lat: 51.5074, lon: -0.1278 },
@@ -50,13 +51,7 @@ export default function LocationLanding({
   onUseMyLocation, locating, geoError,
 }) {
   const { temp } = useUnits();
-  const [now, setNow] = useState(null);
-  useEffect(() => {
-    const ac = new AbortController();
-    fetch(`/api/location/now?p=${POPULAR.map((p) => `${p.lat},${p.lon}`).join('|')}`, { signal: ac.signal })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => j && setNow(j.places)).catch(() => {});
-    return () => ac.abort();
-  }, []);
+  const now = useNowAt(POPULAR);
 
   return (
     <div style={{ paddingTop: 8, paddingBottom: 40 }}>
@@ -116,7 +111,7 @@ export default function LocationLanding({
             underneath, so a long name never runs into the symbol */}
         <div className="lw-cities">
           {POPULAR.map((c, i) => {
-            const n = now?.[i];
+            const n = now[i];
             const day = sunElevation(Date.now(), c.lat, c.lon) > -0.833;
             const wx = n?.t2 != null ? skyNow(n) : null;
             const cond = wx ? classify(wx) : null;

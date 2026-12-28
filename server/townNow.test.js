@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { classify, shape, skyNow, windyOf, wxWords } from '../src/lib/ukvLocation.js';
+import { keepFresh } from '../src/lib/location/nowAt.js';
 
 process.env.MODELDATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mwuk-now-'));
 const { fogSeen, hourNow } = await import('./locationWeather.js');
@@ -80,4 +81,25 @@ test('fog is seen where an airport near by reports it, at a height like the plac
 test('past the forecast\'s last hour there is nothing to say', () => {
   assert.equal(hourNow(forecast({}, 0), from + 60 * H), null);
   assert.equal(hourNow(null, now), null);
+});
+
+/* a page left open: what it shows is read again, and not while nobody looks (28 Dec 2026: "Your places" kept the temperatures the page was opened with) */
+test('the tiles are read again every five minutes while the page is in view, and when it comes back', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-28T15:00:00Z') });
+  const seen = [], on = {}, minutes = (n) => { for (let i = 0; i < n; i++) t.mock.timers.tick(60e3); };
+  globalThis.document = { hidden: false, addEventListener: (k, f) => { on[k] = f; }, removeEventListener: (k) => { delete on[k]; } };
+  try {
+    const stop = keepFresh(() => seen.push(new Date().toISOString().slice(11, 16)), 5 * 60e3);
+    assert.deepEqual(seen, ['15:00']);
+    minutes(10);
+    assert.deepEqual(seen, ['15:00', '15:05', '15:10']);
+    on.visibilitychange();                                  // back after a moment: what is there is new enough
+    assert.equal(seen.length, 3);
+    document.hidden = true; minutes(62);
+    assert.equal(seen.length, 3);
+    document.hidden = false; on.visibilitychange();
+    assert.deepEqual(seen.slice(3), ['16:12']);
+    stop(); minutes(30);
+    assert.equal(seen.length, 4); assert.equal(on.visibilitychange, undefined);
+  } finally { delete globalThis.document; }
 });

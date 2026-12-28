@@ -1430,7 +1430,7 @@ export default function LocationForecast() {
         {geoError && model && <div className="lw-error" role="alert">{geoError}</div>}
 
         {/* your places, one tap away (YourPlaces.jsx); on the search page your commute too */}
-        <PlacesMemo data={placesData} current={place} onOpen={openPlace} onChange={changePlaces} onCompare={openCompare} />
+        <PlacesMemo data={placesData} current={place} read={resp?.now} onOpen={openPlace} onChange={changePlaces} onCompare={openCompare} />
         {!model && !loading && <CommuteCard data={placesData} onChange={changePlaces} />}
 
         {loading && !model && (
