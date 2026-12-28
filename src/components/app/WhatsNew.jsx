@@ -17,11 +17,12 @@ const UPDATE = '1.38';
 const KEY = `mwuk-whatsnew-${UPDATE}`;
 const TIMES = 3;
 
-/* 1.38 (27 Dec 2026): all that came out since 1.13's card of 25 Dec. */
+/* 1.38 (27 Dec 2026): all that came out since 1.13's card of 25 Dec. (28 Dec: MWUK across Europe, 1.45, and the showers in the chance of
+   rain, 1.46. The same card: who has seen it is not shown it again for two sentences.) */
 const ITEMS = [
-  [Globe, '#0a84ff', 'Ten days, anywhere in the world', 'Search any town on Location Weather for ten days of weather in its own local time. In the UK and Ireland it now comes from MWUK, our own model.'],
+  [Globe, '#0a84ff', 'Ten days, anywhere in the world', 'Search any town on Location Weather for ten days of weather in its own local time. In the UK and across Europe it now comes from MWUK, our own model.'],
   [CloudRain, '#5e5ce6', 'A forecast that begins from the radar', 'MWUK and MWUK SHORT take the newest radar picture and carry the rain on from there. MWUK now runs every three hours, with a map for each hour of the first two days.'],
-  [Umbrella, '#64d2ff', 'A chance of rain that means what it says', 'It comes from nine models and the radar. When it says 30%, it rains three times in ten, and it is the same number on every page.'],
+  [Umbrella, '#64d2ff', 'A chance of rain that means what it says', 'It comes from nine models and the radar, and in the next hours it follows each shower. When it says 30%, it rains three times in ten, and it is the same number on every page.'],
   [CloudFog, '#a1a7b3', 'Fog and mist', 'MWUK finds far more of the fog than before, and has a new map of the chance of fog. A place’s page says when fog is likely.'],
   [MapIcon, '#ff9f0a', 'All storm areas on one map', 'Press All on TCM NOVA to see every outlook area together, with the lightning. The storm risk now reaches across the central Atlantic.'],
   [MoonStar, '#ffd60a', 'A storm model that learns every night', 'Each night TCM NOVA checks its maps against the real lightning and corrects itself. The nightly calibration says in plain words what it changed.'],

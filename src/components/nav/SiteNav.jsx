@@ -53,11 +53,11 @@ export const GROUPS = [
          Hub. 3 Dec 2026, at the user's request: computers have the old menu back, the home page first and Location
          Weather a page of its own. `on` says which of the two an entry is for; an entry without it is for both. */
       { label: 'Home', path: '/', icon: Home, on: 'computer', blurb: 'Warnings, our graphics, live lightning, the weather around the world and the rain radar' },
-      { label: 'Location Weather', path: '/LocationWeather', icon: MapPin, on: 'computer', blurb: 'Hour-by-hour forecast for anywhere in the UK and Ireland, from the Met Office UKV' },
-      { label: 'Home', path: '/', icon: Home, on: 'phone', blurb: 'The forecast where you are, or anywhere you search, hour by hour from the Met Office UKV' },
+      { label: 'Location Weather', path: '/LocationWeather', icon: MapPin, on: 'computer', blurb: 'Ten days of weather for any town in the world, from our own model MWUK in the UK and across Europe' },
+      { label: 'Home', path: '/', icon: Home, on: 'phone', blurb: 'The forecast where you are, or for any town in the world, ten days ahead' },
       { label: 'Hub', path: '/Hub', icon: LayoutGrid, on: 'phone', blurb: 'Our graphics, live lightning, the weather across the UK and Ireland and the rain radar' },
       { label: 'Warnings', path: '/Warnings', icon: AlertTriangle, on: 'phone', blurb: 'Met Office and MyWeatherUK warnings in force and upcoming, on a map and in the archive' },
-      { label: 'Model Data', path: '/ModelData', icon: Database, blurb: 'Maps from UKV, Met Office Global, ECMWF and GFS, plus live radar and satellite' },
+      { label: 'Model Data', path: '/ModelData', icon: Database, blurb: 'Maps from MWUK, the Met Office, ECMWF, GFS and more, with live radar and satellite, and outlooks for the weeks and months ahead' },
       { label: 'Lightning', path: '/Lightning', icon: CloudLightning, blurb: 'Live strikes worldwide, past days to replay, and AI lightning warnings' },
       { label: 'TCM & MWUK', path: '/TCMOutlooks', also: ['/TCMNova', '/TCMHyper', '/TCMV5', '/TCMFrost'], icon: Zap, blurb: 'Our own models: thunderstorms from TCM NOVA and TCM V3, the next 24 hours from Hyper-Short, and snow for the next ten days from MWUK FROST' },
       { label: 'Weather Patterns', path: '/WeatherPatterns', icon: Layers, blurb: 'The pattern most likely for each of the next two weeks, and how sure the forecast is' },
