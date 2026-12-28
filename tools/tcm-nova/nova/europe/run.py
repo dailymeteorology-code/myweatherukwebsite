@@ -31,6 +31,7 @@ from .. import seen as SE
 from .. import store
 from ..config import MODELS
 from ..grid import Grid
+from ..io_aws import leave, spawn
 from ..nightly import force as NF
 from ..sources import READERS, log
 from . import areas as AR
@@ -44,6 +45,10 @@ NAME = 'TCM NOVA Europe'
 HORIZON_H, STEP_H = 96, 3
 KEEP = 8
 SOONER = {'icon_eu': 30, 'mo_global': 60}                 # hours a newer run must reach to be used for the first days (its others go to 120 and 168)
+#: A model still fetching this long (s) after its time was asked for is left out of that time, as in the UK run (v5_blend.Blender). On 28 December
+#: 2026 the German server took 298 s for one time of its ensemble and that part of the run 24 minutes instead of four; past 25 it is not
+#: waited for (cloud.collect_chunks), and its times are missing.
+FETCH_BUDGET_S = 180
 LONDON = ZoneInfo('Europe/London')
 # what is kept of a whole UK day: the chances at any time of it (chance.whole_day), and of these the greatest of its times (least for DAY_MIN)
 DAY_MAX = ('p_usual', 'p_initiation', 'uncertainty', 'flash_density', 'hail_size_max_cm', 'gust_max', 'precip', 'mu_cape', 'ml_cape',
@@ -92,9 +97,14 @@ def compute(init, leads, d: Path, only=None):
     log('europe: ' + ', '.join(f'{k} {f"{near[k]:%d %HZ} then " if k in near else ""}{r:%d %HZ}' for k, r in runs.items()))
     errors = {}
     st = SE.before(init, 'storm') if any(h in SE.LEADS for h in leads) else None           # the strikes of the three hours before
+    busy = {}                                               # a model -> its fetch for an earlier time, still going on
 
     def fetch(vt):
-        t0, a, b, secs = time.time(), {}, {}, {}
+        t0, a, b, secs, futs = time.time(), {}, {}, {}, {}
+
+        def left_out(k, why):
+            errors.setdefault(k, []).append(f'{vt:%d %HZ}: {why}: left out of this time')
+            log(f'europe: {errors[k][-1]} ({k})')
 
         def timed(k, fn, *args):
             t = time.time()
@@ -105,12 +115,20 @@ def compute(init, leads, d: Path, only=None):
                 return None
             finally:
                 secs[k] = round(time.time() - t, 1)
-        with cf.ThreadPoolExecutor(len(det) + len(ens) or 1) as ex:
-            fa = {k: ex.submit(timed, k, m.at, vt) for k, m in det.items()}
-            fb = {k: ex.submit(timed, k, members, k, readers[k], runs[k], vt, grid) for k in ens}
-            a = {k: r for k, f in fa.items() if (r := f.result()) is not None}
-            b = {k: r for k, f in fb.items() if (r := f.result()) is not None}
-        return a, b, round(time.time() - t0, 1), secs
+        for k in [*det, *ens]:
+            if k in busy and not busy[k].done():                                          # (a model's maps are kept: never two fetches at once)
+                left_out(k, 'still fetching an earlier one')
+                continue
+            busy.pop(k, None)
+            futs[k] = spawn(timed, k, det[k].at, vt) if k in det else spawn(timed, k, members, k, readers[k], runs[k], vt, grid)
+        cf.wait(futs.values(), timeout=FETCH_BUDGET_S)
+        for k, f in futs.items():
+            if not f.done():
+                busy[k], secs[k] = f, float(FETCH_BUDGET_S)
+                left_out(k, f'not in after {FETCH_BUDGET_S} s')
+            elif (r := f.result()) is not None:
+                (a if k in det else b)[k] = r
+        return a, b, round(time.time() - t0, 1), dict(secs)
     w = store.RunWriter.__new__(store.RunWriter)            # a writer of maps only
     w.dir, w.manifest, w.areas = d, {'frames': [], 'fields': {}}, AR.masks(S.GRID)
     (d / 'frames').mkdir(parents=True, exist_ok=True)
@@ -382,3 +400,5 @@ if __name__ == '__main__':
         print(assemble(start))
     else:
         print(run(start, _leads(a.leads) if a.leads else None, a.chunk, a.only.split(',') if a.only else None))
+        if a.chunk:
+            leave()

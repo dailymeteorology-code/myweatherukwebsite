@@ -6,7 +6,8 @@ Phase 1, every model in a process of its own (ecCodes is not thread-safe). A mod
 then its newest long run, with the same members, so that snow lying at the seam goes on lying. Step by step, the next one fetched
 while this one is worked, each member's rain, temperature and own share of snow go through frost.physics, which carries the snow on
 the ground of every voice from period to period. What fell, what settled, what settled in the last 24 hours and what lies are kept
-as bytes, a file for every model and period.
+as bytes, a file for every model and period. The models have a time limit together (PATIENCE_S): one whose server is slow counts as
+far as it has been read by then.
 
 Phase 2, the blend (frost.blend), period by period over all the models. The amount expected is the sum of its periods, so a total
 never jumps when a model's run ends, and a day's total is the sum of its hours.
@@ -34,6 +35,11 @@ import numpy as np
 from .config import CHANCE_CM, COPIES, DATA, ENGINE, GRIDS, HORIZON_H, LAGGED, LEADS, LONG, SOURCES
 
 LOG = []
+#: How long the models of a run may take (s), from the first one's start: they need 11 minutes in the UK's run and up to 20 in Europe's.
+#: The German server, the only one with that country's three models, now and then gives its files at a fifth of its speed: in three of 22
+#: runs of 25 to 28 December 2026 everything else was ready and waited an hour for them. When the time is up a model ends with the step it
+#: has reached, as one does whose run is shorter. One that begins late has LEAST_S all the same.
+PATIENCE_S, LEAST_S = 26 * 60, 5 * 60
 
 
 def log(*a):
@@ -110,12 +116,12 @@ def take(path):
 class Steps:
     """One run of a model read in the order of its steps, the next one fetched ahead. `state(h)` is what it says h hours after it
     began, between two of its steps where need be. A step that cannot be read is passed over; a gap of more than twelve hours ends
-    the run, as if it stopped there."""
+    the run, as if it stopped there. So does a step that is not in by `until` (`late`)."""
 
-    def __init__(self, src, run, lo, hi, note):
+    def __init__(self, src, run, lo, hi, note, until=None):
         every = sorted(src.schedule(run))
         first = max([s for s in every if s <= lo] or every[:1])
-        self.src, self.run, self.note = src, run, note
+        self.src, self.run, self.note, self.until, self.late = src, run, note, until, False
         self.steps = [s for s in every if first <= s <= hi + 6]
         self.ex = cf.ThreadPoolExecutor(1)
         self.it, self.a, self.b = self._stream(), None, None
@@ -126,6 +132,11 @@ class Steps:
             ahead(self.run, self.steps[:6])
         fut = self.ex.submit(self.src.fetch, self.run, self.steps[0]) if self.steps else None
         for i, s in enumerate(self.steps):
+            cf.wait([fut], None if self.until is None else max(1.0, self.until - time.time()))
+            if not fut.done():
+                self.late = True
+                self.note(f'T+{s}: not in when the time was up')
+                return
             try:
                 data = fut.result()
                 if data is None:
@@ -163,12 +174,14 @@ class Steps:
         self.ex.shutdown(wait=False, cancel_futures=True)
 
 
-def chain_job(job, region, cycle_iso, leads, work, max_members=None):
-    """Every period of one model, all its voices."""
+def chain_job(job, region, cycle_iso, leads, work, max_members=None, until=None):
+    """Every period of one model, all its voices, or as many as are in by `until`."""
     from . import physics as F
     from .grid import Cells
     from .sources import READERS
-    t0, notes = time.time(), []
+    t0, notes, late = time.time(), [], False
+    if until is not None:
+        until = max(until, t0 + LEAST_S)
 
     def note(msg):
         if len(notes) < 60:
@@ -196,15 +209,16 @@ def chain_job(job, region, cycle_iso, leads, work, max_members=None):
             run, lag = datetime.fromisoformat(job['runs'][k]['run']), job['runs'][k]['lag']
             if R is None:
                 zc = np.ascontiguousarray(src.ground(run), np.float32)
-                R = Steps(src, run, L0 + lag, max(leads) + lag, note)
+                R = Steps(src, run, L0 + lag, max(leads) + lag, note, until)
                 s0 = R.state(L0 + lag)
                 if s0 is None:
                     note(f'{run:%d %HZ}: nothing at T+{L0 + lag}')
             s1 = R.state(L + lag) if s0 is not None else None
             if s1 is not None:
                 break
+            late = R.late
             R.close()
-            R, s0, k = None, None, k + 1
+            R, s0, k = None, None, len(job['runs']) if late else k + 1
         if s1 is None:
             break
         hours = L - L0
@@ -248,7 +262,20 @@ def chain_job(job, region, cycle_iso, leads, work, max_members=None):
         src.close()
     notes += [f"{job['name']} {e}" for e in src.errors][:40]
     print(f"{time.strftime('%H:%M:%S')} {job['name']}: {M} member(s) to T+{have[-1] if have else 0}, {time.time() - t0:.0f} s", flush=True)
-    return {**job, 'members': M, 'copies': copies, 'have': have, 'notes': notes, 'seconds': round(time.time() - t0)}
+    return {**job, 'members': M, 'copies': copies, 'have': have, 'notes': notes, 'seconds': round(time.time() - t0), 'late': late}
+
+
+def finish(ex, late):
+    """The models' processes end. One that has left a model at its time limit still has that model's files coming in, and would see the
+    whole step through: it is stopped."""
+    procs = list((ex._processes or {}).values())
+    ex.shutdown(wait=not late, cancel_futures=True)
+    if late:
+        t = time.time() + 15
+        for p in procs:
+            p.join(max(0.1, t - time.time()))
+            if p.is_alive():
+                p.terminate()
 
 
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
@@ -261,6 +288,7 @@ def main():
     ap.add_argument('--horizon', type=int, default=HORIZON_H)
     ap.add_argument('--members', type=int, default=None, help='cap each ensemble (testing)')
     ap.add_argument('--workers', type=int, default=min(4, os.cpu_count() or 2))
+    ap.add_argument('--patience', type=float, default=PATIENCE_S, help='how long the models may take together (s)')
     ap.add_argument('--keep', action='store_true', help="keep the models' own files (testing)")
     a = ap.parse_args()
     from . import sources
@@ -282,20 +310,22 @@ def main():
     log(f'{ENGINE} {a.region}, cycle {cycle:%d %b %HZ}, snow lying on {100 * (D >= 1).mean():.0f}% of the land (from {", ".join(began) or "nothing"}): '
         + ', '.join(j['name'] + ' ' + ' then '.join(f"{datetime.fromisoformat(r['run']):%d %HZ}" for r in j['runs']) for j in jobs))
     done, failed = [], []
-    with cf.ProcessPoolExecutor(a.workers) as ex:
-        order = sorted(jobs, key=lambda j: -SOURCES[j['key']].get('cost', 1 if SOURCES[j['key']]['kind'] == 'det' else 5))
-        futs = {ex.submit(chain_job, j, a.region, cycle.isoformat(), leads, str(work), a.members): j for j in order}
-        for f in cf.as_completed(futs):
-            try:
-                d = f.result()
-                for line in d['notes']:
-                    log('  ' + line)
-                (done if d['have'] else failed).append(d)
-                log(f"{d['name']}: {d['members']} x {d['copies']} voices, {len(d['have'])}/{len(leads)} periods, {d['seconds']} s")
-            except Exception:                           # noqa: BLE001
-                tb = traceback.format_exc()
-                log(f"{futs[f]['name']} failed:\n{tb}")
-                failed.append({'name': futs[f]['name'], 'error': tb[-600:]})
+    ex = cf.ProcessPoolExecutor(a.workers)
+    order = sorted(jobs, key=lambda j: -SOURCES[j['key']].get('cost', 1 if SOURCES[j['key']]['kind'] == 'det' else 5))
+    futs = {ex.submit(chain_job, j, a.region, cycle.isoformat(), leads, str(work), a.members, time.time() + a.patience): j for j in order}
+    for f in cf.as_completed(futs):
+        try:
+            d = f.result()
+            for line in d['notes']:
+                log('  ' + line)
+            (done if d['have'] else failed).append(d)
+            log(f"{d['name']}: {d['members']} x {d['copies']} voices, {len(d['have'])}/{len(leads)} periods, {d['seconds']} s"
+                + (', left at that: its server is too slow' if d['late'] else ''))
+        except Exception:                               # noqa: BLE001
+            tb = traceback.format_exc()
+            log(f"{futs[f]['name']} failed:\n{tb}")
+            failed.append({'name': futs[f]['name'], 'error': tb[-600:]})
+    finish(ex, any(d.get('late') for d in done + failed))
     if not done:
         log('no model could be read')
         (out / 'log.txt').write_text('\n'.join(LOG), encoding='utf-8')
@@ -309,7 +339,7 @@ def main():
         'valid': [(cycle + timedelta(hours=L)).isoformat() for L in leads], 'fields': fields, 'days': days, 'began': began,
         'sources': [{'name': d['name'], 'key': d['key'], 'label': SOURCES[d['key']]['label'], 'run': d['runs'][0]['run'], 'lag_h': d['runs'][0]['lag'],
                      'then': [r['run'] for r in d['runs'][1:]], 'members': d['members'], 'periods': len(d['have']), 'to': d['have'][-1],
-                     'problems': len(d['notes']), 'seconds': d['seconds']} for d in done],
+                     'problems': len(d['notes']), 'seconds': d['seconds'], **({'late': True} if d['late'] else {})} for d in done],
         'failed': [{'name': d['name'], 'error': d.get('error', '; '.join(d.get('notes', []))[-600:])} for d in failed],
         'members': int(sum(d['members'] for d in done)),
         'seconds': {'members': round(t1 - t0), 'blend': round(time.time() - t1)},

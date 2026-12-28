@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.46.007 | 2026-12-28 | Patch | — | Rain that arrives within the hour starts at the same time in every sentence | The Christmas list (Dec) |
-| 1.46.006 | 2026-12-28 | Patch | — | Your places and your commute keep up with the page | The Christmas list (Dec) |
+| 1.46.008 | 2026-12-28 | Patch | — | The snow and storm maps no longer wait for one slow source | The Christmas list (Dec) |
+| 1.46.007 | 2026-12-28 | Patch | 24ffd22 | Rain that arrives within the hour starts at the same time in every sentence | The Christmas list (Dec) |
+| 1.46.006 | 2026-12-28 | Patch | 5892bca | Your places and your commute keep up with the page | The Christmas list (Dec) |
 | 1.46.005 | 2026-12-28 | Patch | 1056c5d | A city's card has its own sky for readers who ask for less motion | The Christmas list (Dec) |
 | 1.46.004 | 2026-12-28 | Patch | ee45e84 | The home page's cities show what their own pages show | The Christmas list (Dec) |
 | 1.46.003 | 2026-12-28 | Patch | 44e169c | The menu says what the forecast is today | The Christmas list (Dec) |

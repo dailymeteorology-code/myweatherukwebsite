@@ -20,7 +20,6 @@ The weighting (reworked for V5, `blend_weights`):
 from __future__ import annotations
 
 import concurrent.futures as cf
-import threading
 from datetime import timedelta
 
 import numpy as np
@@ -31,7 +30,7 @@ from . import weights as W
 from .weights import blend_weights
 from .config import GRIDS, LEVELS, MODELS
 from .grid import Grid
-from .io_aws import log, net_summary
+from .io_aws import log, net_summary, spawn
 from .main_run import NATIVE_STEP, SourceCache, wmean
 from .sources import READERS
 from . import v5_bridge as B
@@ -55,20 +54,6 @@ def consensus(items, shape):
     sig = 1.4826 * np.nanmedian(dev, axis=0) + 1e-6
     out = [(w * np.exp(-np.nan_to_num(d / sig / 2) ** 2), a) for (w, a), d in zip(items, dev)]
     return wmean(out, shape)
-
-
-def _spawn(fn, *args):
-    """fn(*args) on a daemon thread, as a Future: a fetch still stuck when the job ends
-    must not hold the process open (an executor's threads are joined at exit)."""
-    fut = cf.Future()
-
-    def run():
-        try:
-            fut.set_result(fn(*args))
-        except BaseException as e:            # noqa: BLE001 -- handed to the caller
-            fut.set_exception(e)
-    threading.Thread(target=run, daemon=True).start()
-    return fut
 
 
 class Blender:
@@ -118,7 +103,7 @@ class Blender:
                 errors[k] = ['still fetching an earlier frame (over the fetch budget): left out']
                 continue
             self.busy.pop(k, None)
-            futs[k] = _spawn(one, c)
+            futs[k] = spawn(one, c)
         key_of = {f: k for k, f in futs.items()}
         try:
             for f in cf.as_completed(list(futs.values()), timeout=budget):

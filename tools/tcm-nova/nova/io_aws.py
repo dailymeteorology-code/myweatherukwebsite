@@ -7,7 +7,9 @@ because the ECMWF bucket throttles per request, not per byte.
 from __future__ import annotations
 
 import collections
+import concurrent.futures as cf
 import json
+import os
 import sys
 import threading
 import time
@@ -137,6 +139,28 @@ def net_summary(t_start, t_end, sources=None):
     return out, locks
 
 
+def spawn(fn, *args):
+    """fn(*args) on a daemon thread, as a Future: a fetch still stuck when the job ends must not hold the process open (an
+    executor's threads are joined at exit)."""
+    fut = cf.Future()
+
+    def run():
+        try:
+            fut.set_result(fn(*args))
+        except BaseException as e:                  # noqa: BLE001  (handed to the caller)
+            fut.set_exception(e)
+    threading.Thread(target=run, daemon=True).start()
+    return fut
+
+
+def leave():
+    """Ends the process here and now. A fetch that nobody waits for any more (spawn) may have a pool of its own, and Python would see
+    all of it through before it ends."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
+
+
 def exists(url):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA, method='HEAD'), timeout=30):
@@ -162,7 +186,6 @@ def coalesce(ranges, gap=2_000_000):
 def fetch_ranges(url, ranges, gap=2_000_000, workers=6):
     """Fetch many byte ranges of one object with as few requests as possible
     (neighbours coalesced, groups fetched concurrently)."""
-    import concurrent.futures as cf
     groups = coalesce(ranges, gap)
 
     def one(g):

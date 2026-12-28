@@ -477,3 +477,6 @@ if __name__ == '__main__':
             from .cloud import ensure_main_inputs
             ensure_main_inputs()
         print(run(a.product, init, a.horizon, a.stride, a.workers, _leads(a.leads) if a.leads else None, a.chunk))
+        if a.chunk:
+            from .io_aws import leave
+            leave()

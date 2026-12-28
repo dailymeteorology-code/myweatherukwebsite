@@ -369,6 +369,59 @@ def test_which_run_is_due(monkeypatch):
     assert name('eu', 0) == 'frost-eu-2026122400.tar.gz'
 
 
+def test_a_slow_model_counts_as_far_as_it_has_come():
+    """The German server at a fifth of its speed held a whole run up for an hour (27 and 28 December 2026)."""
+    import threading
+    import time
+    from frost import run as R
+    going_on = threading.Event()
+
+    class Slow:
+        def schedule(self, run):
+            return [0, 3, 6, 9, 12, 15]
+
+        def fetch(self, run, step):
+            if step == 6:
+                raise TimeoutError('one file')          # of the server's own making: that step alone is passed over
+            if step >= 12:
+                going_on.wait(30)
+            return {k: np.full((1, 2), step, np.float32) for k in ('tp', 'sf', 't2', 'td2', 't850', 'ws')}
+    notes, t0 = [], time.time()
+    s = R.Steps(Slow(), None, 0, 15, notes.append, until=t0 + 1.5)
+    assert [s.state(h)['tp'][0, 0] for h in (0, 3, 6, 9)] == [0, 3, 6, 9] and not s.late
+    assert s.state(12) is None and s.late and time.time() - t0 < 6
+    assert notes == ['T+6: TimeoutError: one file', 'T+12: not in when the time was up']
+    going_on.set()
+    s.close()
+    # with time enough it goes to its end, and one that begins after the time is up still has a few minutes
+    s = R.Steps(Slow(), None, 0, 15, notes.append)
+    assert s.state(15)['tp'][0, 0] == 15 and not s.late
+    s.close()
+    assert R.LEAST_S < R.PATIENCE_S <= 30 * 60
+
+
+def test_the_processes_end_without_a_file_that_is_still_coming():
+    """A process with a download left running is stopped, not waited for."""
+    code = '''
+import concurrent.futures as cf, sys, threading, time
+sys.path[:0] = {path!r}
+from frost.run import finish
+def job(k):
+    if k == 0: threading.Thread(target=time.sleep, args=(90,)).start()
+    return k
+if __name__ == '__main__':
+    ex = cf.ProcessPoolExecutor(2)
+    print(sorted(f.result() for f in cf.as_completed([ex.submit(job, k) for k in range(3)])), flush=True)
+    finish(ex, True)
+    print('ended', flush=True)
+'''.format(path=[str(TOOLS / 'tcm-frost'), str(TOOLS / 'tcm-nova'), str(TOOLS / 'modeldata')])
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / 'pool.py'
+        f.write_text(code, encoding='utf-8')
+        out = subprocess.run([sys.executable, str(f)], capture_output=True, text=True, timeout=70)
+    assert out.stdout.split() == '[0, 1, 2] ended'.split() and out.returncode == 0, out.stderr[-500:]
+
+
 def test_old_runs_are_dropped():
     now = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
     names = ['frost-2026122400.tar.gz', 'frost-2026122212.tar.gz', 'frost-2026122100.tar.gz', 'frost-eu-2026122400.tar.gz', 'frost-eu-2026122200.tar.gz', 'frost-air-2026122300.tar.gz',

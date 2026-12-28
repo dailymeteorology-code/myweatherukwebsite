@@ -5,6 +5,7 @@ ingredients and where they meet, the ensembles, the whole days, and when a run i
 """
 import json
 import sys
+import tempfile
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -424,6 +425,68 @@ def test_the_days_of_a_run_are_put_together(tmp_path, monkeypatch):
     assert m['frames'][1]['areas']['europe']['p_initiation'] == pytest.approx(.3, abs=.001) and day['areas']['nafrica']['ml_cin'] == -60
     assert day['areas']['europe']['p_thunder'] == pytest.approx(day['stats']['p_thunder']['max'], abs=.001) and day['areas']['europe']['precip_accum'] == pytest.approx(24, abs=.05)
     assert json.loads((tmp_path / 'europe' / 'latest.json').read_text())['run_id'] == 'europe-20261222T0900Z'
+
+
+def test_a_model_that_takes_too_long_is_left_out_of_that_time(monkeypatch):
+    """The German server took five minutes for one time of its ensemble (28 December 2026, 03 UTC), and Europe's whole run waited."""
+    import threading
+    import time
+    from nova.europe import run as ER
+    init, gate, asked, used = datetime(2026, 12, 28, 3, tzinfo=timezone.utc), threading.Event(), [], {}
+    keys = ('gfs', 'icon_eps', 'gefs')
+
+    class Quick:
+        def __init__(self, key, *a):
+            self.errors = []
+
+        def at(self, vt):
+            return {'t2': np.zeros((2, 2), np.float32)}
+
+        def run_for(self, vt):
+            return init
+
+    def members(key, reader, run, vt, grid):
+        h = round((vt - init).total_seconds() / 3600)
+        asked.append((key, h))
+        if (key, h) == ('icon_eps', 3):
+            gate.wait(30)
+        if (key, h) == ('gefs', 6):                                  # by the next time but one it has come in
+            gate.set()
+            time.sleep(0.4)
+        return np.zeros((2, 2, 2), np.float32)
+
+    def frame(now, on, rain, vt, lead, w, we, st=None, init=None):
+        used[lead] = sorted(rain)
+        return None, 'no map in this test'
+    for where, name, what in ((ER, 'FETCH_BUDGET_S', 0.6), (ER, 'choose_runs', lambda i: ({k: None for k in keys}, {k: init for k in keys}, {})), (ER, 'Model', Quick),
+                              (ER, 'members', members), (ER.S, 'frame', frame), (ER.S, 'ground', lambda: None), (ER.SE, 'before', lambda *a: None)):
+        monkeypatch.setattr(where, name, what)
+    t0 = time.time()
+    with tempfile.TemporaryDirectory() as d:
+        _, _, errors, _ = ER.compute(init, [0, 3, 6, 9], Path(d))
+    assert time.time() - t0 < 20
+    assert errors == {'icon_eps': ['28 06Z: not in after 0.6 s: left out of this time', '28 09Z: still fetching an earlier one: left out of this time']}
+    assert [h for k, h in asked if k == 'icon_eps'] == [0, 3, 9, 12] and [h for k, h in asked if k == 'gefs'] == [0, 3, 6, 9, 12]
+    assert used == {0: ['gefs', 'icon_eps'], 3: ['gefs'], 6: ['gefs', 'icon_eps'], 9: ['gefs', 'icon_eps']}
+
+
+def test_a_part_ends_without_what_nobody_waits_for():
+    """A fetch left out goes on in a pool of its own; Python would see all of that through at the end."""
+    import subprocess
+    code = '''
+import concurrent.futures as cf, sys, time
+sys.path.insert(0, {tools!r})
+from nova.io_aws import leave, spawn
+def stuck():
+    with cf.ThreadPoolExecutor(2) as ex:
+        list(ex.map(time.sleep, [45] * 4))
+spawn(stuck)
+time.sleep(0.5)
+print('written')
+leave()
+'''.format(tools=str(Path(__file__).resolve().parents[1]))
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=40)
+    assert out.stdout.split() == ['written'] and out.returncode == 0, out.stderr[-500:]
 
 
 def test_the_maps_names_match_what_the_page_asks_for():
