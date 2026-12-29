@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { mwuk } from '@/api/mwuk';
+import { sized } from '@/lib/sizedImage';
 import { ArrowRight, ArrowLeft, Mail, KeyRound, UserPlus, Eye, EyeOff, RotateCcw, CheckCircle2, Loader2 } from "lucide-react";
 
 /* ─── Email HTML builder ──────────────────────────────────────── */
@@ -826,7 +827,7 @@ function WeatherBrandText({ phase, progress, stormText, sunnyText, settings }) {
         overflow: 'hidden', backdropFilter: 'blur(8px)',
         transition: 'border-color 1s ease, box-shadow 1s ease',
       }}>
-        <img src={settings?.tcm_logo_url || '/logo.png'} alt="MyWeatherUK"
+        <img src={sized(settings?.logo_url || '/logo.png', 320)} alt="MyWeatherUK"
           onError={e => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }}
           style={{ width: 76, height: 76, objectFit: 'contain', objectPosition: 'center' }} />
         <span style={{ fontSize: '2.2rem', display: 'none', alignItems: 'center', justifyContent: 'center' }}>

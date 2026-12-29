@@ -5,9 +5,9 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { mwuk } from '@/api/mwuk';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertTriangle, ChevronRight, ExternalLink, Sparkles, Megaphone, Zap } from 'lucide-react';
+import { AlertTriangle, ChevronRight } from 'lucide-react';
 import SocialLinks from '@/components/SocialLinks';
 import ForecastSection from '@/components/ForecastSection';
 import { sized, sizedSet } from '@/lib/sizedImage';
@@ -16,14 +16,13 @@ import LocationRadar from '@/components/location/LocationRadar';
 import CityConditions from '@/components/home/CityConditions';
 import { ConditionChips, ThunderstormRisks } from '@/components/graphics/GraphicMeta';
 import { useTheme } from '@/components/ThemeContext';
-import { injectThemeStyles, SectionHeader, Section, Pane, quietBtn } from '@/components/hub/glass';
+import { injectThemeStyles, SectionHeader, Section, Pane } from '@/components/hub/glass';
 import { useWarnings } from '@/hooks/useWarnings';
 import LargeTitle from '@/components/app/LargeTitle';
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function Home() {
-  const queryClient = useQueryClient();
   // ── Theme ──
   // Home shares the app-wide theme state (the same ThemeContext the hamburger
   // menu and the theme-toggle button use). Previously Home kept its OWN local
@@ -53,7 +52,7 @@ export default function Home() {
     return () => document.documentElement.classList.remove('summer-theme');
   }, [summerThemeOn]);
   // ── Weather warnings: only their status line here; the Warnings tab has them all ──
-  const { loadingWarnings, loadWarningsFromDB, statusDot, statusText, redWildfire } = useWarnings();
+  const { loadingWarnings, statusDot, statusText, redWildfire } = useWarnings();
   const navigate = useNavigate();
   const goToWarnings = () => navigate('/Warnings');
 
@@ -99,14 +98,14 @@ export default function Home() {
 
   const { data: featuredGraphics = [] } = useQuery({
     queryKey: ['featuredGraphics'],
-    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [];} catch {return [];}},
+    queryFn: async () => (await mwuk.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [],
     retry: 2, retryDelay: 1000
   });
 
-  const { data: forecasts = [] } = useQuery({
+  const { data: forecasts = [], isLoading: graphicsLoading, isError: graphicsFailed } = useQuery({
     queryKey: ['forecasts'],
-    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [];} catch {return [];}},
-    initialData: [], retry: 2, retryDelay: 1000
+    queryFn: async () => (await mwuk.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [],
+    retry: 2, retryDelay: 1000, refetchInterval: (q) => (q.state.status === 'error' ? 30e3 : false)
   });
 
   /* A MyWeatherUK graphic in force is the most important thing we publish, so while one is
@@ -228,67 +227,8 @@ export default function Home() {
             Rendered once. It used to appear in two places in the tree, the same
             component with the same props, picked between by whether the list was
             empty — which only moved where its empty state landed. */}
-        {!graphicsOnTop && <div id="forecasts"><ForecastSection forecasts={forecasts} isOwner={isOwner} /></div>}
+        {!graphicsOnTop && <div id="forecasts"><ForecastSection forecasts={forecasts} isOwner={isOwner} loading={graphicsLoading} failed={graphicsFailed} /></div>}
 
-        {/* ══ WHAT'S NEW ════════════════════════════════════════════════════════ */}
-        {settings?.news_title?.trim() && (() => {
-          const cat = (settings.news_category || 'announcement').toLowerCase();
-          const meta = {
-            announcement: { color: '#38bdf8', label: 'Announcement', Icon: Megaphone },
-            update:       { color: '#34d399', label: 'Update',       Icon: Sparkles },
-            alert:        { color: '#f59e0b', label: 'Alert',        Icon: AlertTriangle },
-            feature:      { color: '#a78bfa', label: 'New feature',  Icon: Zap },
-          }[cat] || { color: '#38bdf8', label: 'Announcement', Icon: Megaphone };
-          const { Icon: CatIcon } = meta;
-          const publishedAt = settings.news_published_at ? new Date(settings.news_published_at) : null;
-          return (
-            <Section id="news">
-              <SectionHeader eyebrow="From us" title="What's new" />
-              <Pane>
-                <div className="flex items-center flex-wrap" style={{ marginBottom: 13, gap: 10 }}>
-                  <span style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    padding: '4px 11px', borderRadius: 99,
-                    background: `${meta.color}1f`, border: `1px solid ${meta.color}44`,
-                    color: meta.color, fontSize: 11, fontWeight: 800,
-                    letterSpacing: '0.08em', textTransform: 'uppercase',
-                  }}>
-                    <CatIcon style={{ width: 11, height: 11 }} />{meta.label}
-                  </span>
-                  {publishedAt && (
-                    <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-                      {publishedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </span>
-                  )}
-                </div>
-
-                <h3 style={{
-                  margin: '0 0 9px', fontSize: 'clamp(1.05rem, 3vw, 1.35rem)', fontWeight: 700,
-                  letterSpacing: '-0.025em', lineHeight: 1.25, color: 'var(--ink-1)',
-                }}>
-                  {settings.news_title}
-                </h3>
-
-                {settings.news_body && (
-                  <p className="lg-body" style={{ margin: 0, whiteSpace: 'pre-line', maxWidth: '68ch' }}>
-                    {settings.news_body}
-                  </p>
-                )}
-
-                {settings.news_link_url && settings.news_link_label && (
-                  <a
-                    href={settings.news_link_url}
-                    target={settings.news_link_url.startsWith('http') ? '_blank' : undefined}
-                    rel="noopener noreferrer"
-                    style={{ ...quietBtn, marginTop: 16, textDecoration: 'none', color: 'var(--ink-1)' }}>
-                    {settings.news_link_label}
-                    <ExternalLink style={{ width: 13, height: 13 }} />
-                  </a>
-                )}
-              </Pane>
-            </Section>
-          );
-        })()}
 
         {/* ══ GRAPHICS ══════════════════════════════════════════════════════════ */}
         {featuredGraphics?.length > 0 && (

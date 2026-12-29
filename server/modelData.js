@@ -1097,7 +1097,7 @@ export function mountModelData(app) {
       await fs.promises.writeFile(path.join(SHARES, `${id}.json`), JSON.stringify({
         q: query, title: String(title || 'Model Data').slice(0, 140), desc: String(desc || '').slice(0, 300), at: new Date().toISOString(),
       }));
-    } catch (e) { return res.status(500).json({ error: 'The link could not be saved.' }); }
+    } catch { return res.status(500).json({ error: 'The link could not be saved.' }); }
     pruneShares();
     res.json({ id, url: `/m/${id}` });
   });
@@ -1236,7 +1236,7 @@ export function mountModelData(app) {
   /* live layers: satellite images, radar frames, lightning */
   const BETWEEN = new Set(['radar_mid', 'radar_type_mid', 'now_ptype_mid']);     // the radar's pictures between its images (mdata/between.py)
   const LIVE_PRODUCTS = new Set(['sat_ir', 'sat_vis', 'sat_geo', 'sat_true', 'sat_fog', 'sat_wv', 'sat_airmass', 'sat_conv', 'sat_cth', 'radar',
-    'now_t2', 'now_td2', 'now_rh2', 'now_wind10', 'now_wdir10', 'now_gust10', 'now_mslp', 'now_windchill', 'now_feels', 'now_tcc', 'now_wx',
+    'now_t2', 'now_td2', 'now_rh2', 'now_wind10', 'now_wdir10', 'now_gust10', 'now_mslp', 'now_windchill', 'now_feels', 'now_tcc', 'now_vis', 'now_wx',
     'now_ptype', 'radar_type']);
 
   /* observed days (mdata/now.py): each day's extremes, rainfall total and lightning, kept for good */

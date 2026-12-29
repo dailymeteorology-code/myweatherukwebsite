@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
+import { sized } from '@/lib/sizedImage';
 import BannerMarks from '@/components/nav/BannerMarks';
 import { season, winterBar, WinterBarDecor, FestiveWordmark } from '@/components/nav/WinterTheme';
 
@@ -80,7 +81,7 @@ export const GROUPS = [
     items: [
       { label: 'Forecast Verification', path: '/ForecastVerification', icon: BarChart3, blurb: 'Our forecast graphics with the lightning that followed drawn on top' },
       { label: 'TCM Verification', path: '/TCMVerification', icon: Target, blurb: 'Each day’s TCM NOVA lightning risk against the lightning that came' },
-      { label: 'TCM Archive', path: '/TCMArchive', icon: Archive, blurb: 'TCM NOVA’s runs over a day old: the Main Run, Europe and the Hyper-Short' },
+      { label: 'TCM Archive', path: '/TCMArchive', icon: Archive, blurb: 'TCM NOVA’s runs over a day old: the UK, Europe and the Hyper-Short' },
     ],
   },
   {
@@ -283,7 +284,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
         >
           {logoUrl && (
             <img
-              src={logoUrl}
+              src={sized(logoUrl, 96)}
               alt=""
               style={{ height: 28, width: 28, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
             />

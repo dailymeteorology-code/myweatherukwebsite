@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
 import NewsShell from '@/components/news/NewsShell';
-import ArticleBody, { parseArticle } from '@/components/news/ArticleBody';
+import ArticleBody from '@/components/news/ArticleBody';
+import { coverOf, introOf, parseArticle } from '@/lib/article';
 
 /* the NewsArticle categories (the admin editor's NEWS_CATS) */
 const CATS = {
@@ -122,9 +123,7 @@ const fmtDate = (iso) => {
 };
 const readMins = (body) => Math.max(1, Math.round((body || '').replace(/\[\[img:[^\]]*\]\]/g, '').split(/\s+/).filter(Boolean).length / 220));
 /** A story's picture for its card: its own, or else the first one in its text. */
-const coverOf = (a) => a.image_url || parseArticle(a.body).find((b) => b.kind === 'img' && b.src)?.src || null;
 /** The first paragraph, as plain text, for a card. */
-const preview = (body) => (parseArticle(body).find((b) => b.kind === 'p')?.text || '').replace(/\*\*/g, '');
 
 function Meta({ a }) {
   return (
@@ -192,7 +191,7 @@ function StoryList({ articles }) {
           <div className="nn-lead-text">
             <Meta a={lead} />
             <h2>{lead.title}</h2>
-            <p>{preview(lead.body)}</p>
+            <p>{introOf(lead.body)}</p>
             <span className="nn-more">Read the story<ArrowRight /></span>
           </div>
         </Link>
@@ -206,7 +205,7 @@ function StoryList({ articles }) {
               <div className="nn-card-text">
                 <Meta a={a} />
                 <h3>{a.title}</h3>
-                <p>{preview(a.body)}</p>
+                <p>{introOf(a.body)}</p>
                 <span className="nn-more">Read<ArrowRight /></span>
               </div>
             </Link>

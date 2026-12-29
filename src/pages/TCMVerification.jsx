@@ -204,7 +204,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
           </div>
           <div className="tv-side">
             <div>
-              <label className="vf-label" htmlFor="tv-run">Forecast from the Main Run made</label>
+              <label className="vf-label" htmlFor="tv-run">Forecast from the run made</label>
               <select id="tv-run" className="vf-input" value={v?.run.run_id || ''} onChange={(e) => setRun(e.target.value === v?.default_run ? null : e.target.value)} disabled={!v}>
                 {(v?.choices || []).map((c) => (
                   <option key={c.run_id} value={c.run_id}>{runName(c)}{c.run_id === v.default_run ? ' · the day before (default)' : ''}{c.complete ? '' : ' · part of the day'}</option>
@@ -307,7 +307,7 @@ export default function TCMVerification() {
       {err && <div className="vf-error">{err}</div>}
       {!err && days === null && <div className="vf-skel" style={{ height: 420, borderRadius: 24 }} />}
       {!err && days?.length === 0 && (
-        <section className="vf-glass vf-card"><div className="vf-empty"><Target /><b>No finished days yet</b><p>Each day is checked once it is over and the Main Run that forecast it is in the TCM Archive.</p></div></section>
+        <section className="vf-glass vf-card"><div className="vf-empty"><Target /><b>No finished days yet</b><p>Each day is checked once it is over and the run that forecast it is in the TCM Archive.</p></div></section>
       )}
       {current && (
         <div ref={top} style={{ scrollMarginTop: 80 }}>

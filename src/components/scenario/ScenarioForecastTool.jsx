@@ -34,6 +34,7 @@ import {
 import { toJpeg } from 'html-to-image';
 import { StudioStyles, Section, Btn, Seg, Field, Swatches } from '@/components/studio/StudioUI';
 import { mwuk } from '@/api/mwuk';
+import { toast } from 'sonner';
 import { authHeaders } from '@/lib/session';
 import NWEuropeMap, { VIEWS, VIEW_W, VIEW_H, useLandPaths, legacyToGeo } from './NWEuropeMap';
 import { EnsembleLayer } from './ensembleLayer';
@@ -556,7 +557,7 @@ export default function ScenarioForecastTool({ siteLogoUrl = '' }) {
   };
   const openLoad = async () => {
     setShowLoad(true); setLoadingList(true);
-    try { setSavedList((await mwuk.entities.WeatherGraphic.filter({}, '-created_date', 50)).filter((g) => g.graphic_tool_state?._scenarioTool)); } finally { setLoadingList(false); }
+    try { setSavedList((await mwuk.entities.WeatherGraphic.filter({}, '-created_date', 50)).filter((g) => g.graphic_tool_state?._scenarioTool)); } catch { toast.error('The saved graphics could not be loaded.'); } finally { setLoadingList(false); }
   };
   const loadState = (g) => {
     const s = g.graphic_tool_state; if (!s) return;

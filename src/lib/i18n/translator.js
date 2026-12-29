@@ -29,8 +29,13 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /* German writes its nouns with a capital even inside a sentence, its adjectives without: the first words that lose theirs */
 const DE_SMALL = /^(?:sehr|meist|überwiegend|teilweise|zeitweise|vereinzelt|sonnig|heiter|wolkig|klar|bewölkt|bedeckt|neblig|dicht|heiß|warm|mild|kühl|kalt|trocken|windig|gefrierend|gefühlt|leicht|schwach|gering|niedrig|mäßig|frisch|stark|kräftig|heftig|hoh|erhöht|wärmer|kälter|nasser|höher|niedriger|stärker|schwächer|weniger|mehr|später|früher)(?:e[rsnm]?)?(?=[\s,.]|$)/i;
 /* a value that runs on into the sentence's next clause ("rain, clearing by 21:00", "rain for the next 12 hours, heavy snow around 03:00"), or holds
-   the rest of the clause itself ("Heavy {0}" of "rain for the next 12 hours": the adjective went to the end of it) */
-const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gusting|staying|\d|[a-z ]+ around )|^[a-z ]+ (?:for the next \d|at times|from about \d)/;
+   the rest of the clause itself ("Heavy {0}" of "rain for the next 12 hours": the adjective went to the end of it). A time after a comma is part of
+   its date ("Wed 30 Dec, 03:00") */
+const NEXT_CLAUSE = /, (?:then|with|clearing|heaviest|mainly|around|feeling|gusting|staying|\d(?!\d:\d)|[a-z ]+ around )|^[a-z ]+ (?:for the next \d|at times|from about \d)/;
+
+/* the Met Office's warnings may be of two kinds at once, in any pair of these: "Snow & Ice", "Rain & Wind" */
+const KIND = '(?:rain|snow|ice|wind|fog|thunderstorms?|lightning|extreme heat)';
+const KINDS = new RegExp(`^${KIND}(?: & ${KIND})+$`, 'i'), AND = { es: ' y ', pl: ' i ', zh: '和', fr: ' et ', de: ' und ' };
 
 /* a date's own order and signs: "25 de diciembre de 2026", "Freitag, 25. Dezember", "1er mai", "2026年12月25日" */
 const ES_MONTH = 'enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre';
@@ -42,7 +47,9 @@ const PL_MONTHS = [['stycznia', 'styczeń', 'styczniu'], ['lutego', 'luty', 'lut
 const PL_GEN = PL_MONTHS.map((m) => m[0]).join('|');
 const plMonth = (from, to) => (w) => PL_MONTHS.find((m) => m[from] === w)?.[to] ?? w;
 const PL_NAMED = PL_MONTHS.map((m) => m[1]).join('|');
-const plEndings = (s) => s.replace(new RegExp(`(?<=(?:^| )(?:od|do|z|ze|dla|około|przebiegu?) )(?:${PL_NAMED})(?!\\p{L})`, 'gu'), plMonth(1, 0))
+/* a warning's colour, which goes with "ostrzeżenie" there */
+const PL_LEVEL = { Żółty: 'żółte', Pomarańczowy: 'pomarańczowe', Czerwony: 'czerwone' };
+const plEndings = (s) => s.replace(/(?<=Ostrzeżenie )(?:Żółty|Pomarańczowy|Czerwony)/g, (w) => PL_LEVEL[w]).replace(new RegExp(`(?<=(?:^| )(?:od|do|z|ze|dla|około|przebiegu?) )(?:${PL_NAMED})(?!\\p{L})`, 'gu'), plMonth(1, 0))
   .replace(new RegExp(`(?<=(?:^| )[wW] )(?:${PL_NAMED})(?!\\p{L})`, 'gu'), plMonth(1, 2));
 const DATE_ORDER = {
   pl: [[new RegExp(`^(?:${PL_MONTHS.map((m) => m[0]).join('|')})(?= \\d{4}$)`), plMonth(0, 1)],
@@ -85,7 +92,7 @@ export function compile(raw, code) {
   for (const list of buckets.values()) list.sort(bySpecific);
   leading.sort(bySpecific);
   const wordRe = Object.keys(words).length ? new RegExp(`\\b(${Object.keys(words).sort((a, b) => b.length - a.length).map(esc).join('|')})\\b`, 'g') : null;
-  return { text, words, short, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
+  return { text, words, short, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, and: AND[code] || ' & ', comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
     /* Polish: midnight's ending after "until", "from" and "about" */
     dates: DATE_ORDER[code] || [],
     /* Chinese: no space where a value and the words round it are all Chinese */
@@ -142,7 +149,7 @@ export function translate(d, s) {
         const m = core.includes(e.must) && core.match(e.re);
         if (!m) continue;
         /* each value is translated too, when it is text ("{0} Risk" with "High"). A value running
-           across a " · " or into the next sentence (those are for the splits below), or still
+           across a " · " or a "; ", or into the next sentence (those are for the splits below), or still
            holding English words, means the pattern is too loose for this text: the next is tried */
         const vals = e.order.map((_, k) => m[k + 1] ?? '');
         if (e.phrase && /[.!?]$/.test(vals[vals.length - 1])) continue;
@@ -155,13 +162,17 @@ export function translate(d, s) {
         }
         const done = vals.map((v) => translate(d, v));
         if (e.phrase && done[done.length - 1] != null && NEXT_CLAUSE.test(vals[vals.length - 1])) continue;
-        if (vals.some((v, k) => v.includes(' · ') || /[.!?] [A-Z]/.test(v) || (done[k] == null && englishLeft(v)))) continue;
+        if (vals.some((v, k) => v.includes(' · ') || v.includes('; ') || /[.!?] [A-Z]/.test(v) || (done[k] == null && englishLeft(v)))) continue;
         out = e.out.replace(/\{(\d+)\}/g, (_, i) => { const k = e.order.indexOf(Number(i)); return done[k] ?? vals[k]; });
         if (d.fix) out = d.fix(out);
         break;
       }
     }
     if (out == null) out = dateWords(d, core);
+    if (out == null && KINDS.test(core)) {
+      const done = core.split(' & ').map((p) => translate(d, p));
+      if (done.every((t) => t != null)) out = done.map((t, i) => (i && d.small?.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)).join(d.and);
+    }
     /* pieces joined with " · " in the code ("3 warnings in force · 3 upcoming"): each on its own */
     if (out == null && core.includes(' · ')) {
       const parts = core.split(' · ');
@@ -184,6 +195,11 @@ export function translate(d, s) {
     if (out == null && core.includes(', ')) {
       const done = core.split(', ').map((p) => translate(d, p));
       if (done.every((t) => t != null)) out = done.join(d.comma);
+    }
+    /* a list whose parts may hold commas ("Yellow warning of rain from 09:00; Red warning of wind all day"): the same */
+    if (out == null && core.includes('; ')) {
+      const done = core.split('; ').map((p) => translate(d, p));
+      if (done.every((t) => t != null)) out = done.join(d.comma === ', ' ? '; ' : '；');
     }
     if (d.cache.size > 20000) d.cache.clear();
     d.cache.set(core, out);

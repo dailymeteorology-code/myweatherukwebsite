@@ -16,3 +16,21 @@ export function ukOffset(d = new Date()) {
 
 /** 'BST' or 'GMT' at a moment (a Date, ms or ISO string; now by default). */
 export const ukZone = (d = new Date()) => (ukOffset(d) === 60 ? 'BST' : 'GMT');
+
+/* A date field (datetime-local) has no zone of its own: the browser reads and writes it by the clock of the computer it runs on. The admin's
+   fields are the UK's clock wherever that computer is, and what is kept is the moment itself (ISO, UTC). */
+
+/** A moment as a date field shows it, by the UK's clock: '2026-07-01T09:30' ('' where there is none). */
+export function toUkInput(d) {
+  const t = new Date(d);
+  if (!d || Number.isNaN(t.getTime())) return '';
+  return new Date(t.getTime() + ukOffset(t) * 60e3).toISOString().slice(0, 16);
+}
+
+/** What stands in a date field, meant by the UK's clock, as the moment it is (ISO); null where it is no date. */
+export function fromUkInput(text) {
+  const asUtc = Date.parse(`${text}Z`);
+  if (!text || Number.isNaN(asUtc)) return null;
+  const guess = asUtc - ukOffset(asUtc) * 60e3;                          // an hour out at most, on the night the clocks change
+  return new Date(asUtc - ukOffset(guess) * 60e3).toISOString();
+}

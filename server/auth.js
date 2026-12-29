@@ -235,7 +235,7 @@ export function authRouter() {
     if (user.role === 'admin') return res.status(403).json({ error: 'An admin account cannot be deleted from Settings.' });
     const email = String(user.email || '').toLowerCase();
     const mine = (r) => r.created_by_id === user.id || (!!email && String(r.user_email || r.email || r.created_by || '').toLowerCase() === email);
-    for (const entity of ['EmailNotificationPref', 'LocationSearchHistory', 'StudioGraphic', 'UserSubscription', 'SiteAccessCode']) {
+    for (const entity of ['EmailNotificationPref', 'LocationSearchHistory', 'StudioGraphic', 'SiteAccessCode']) {
       for (const r of db.list(entity).filter(mine)) db.remove(entity, r.id);
     }
     db.removeUser(user.id);

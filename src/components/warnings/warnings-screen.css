@@ -176,6 +176,7 @@
 .wm-none b { font-size: 1.55rem; font-weight: 760; letter-spacing: -0.025em; line-height: 1.15; color: #fff; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.45); }
 .wm.is-light .wm-none b { color: #0b1220; text-shadow: 0 1px 12px rgba(255, 255, 255, 0.7); }
 .wm-none-mark { width: 54px; height: 54px; border-radius: 18px; display: grid; place-items: center; background: rgba(48, 209, 88, 0.2); color: #30d158; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.wm-none-mark.is-unread { background: rgba(148, 163, 184, 0.22); color: #a8b4c4; }
 .wm-none-mark svg { width: 28px; height: 28px; }
 .wm-none-go {
   display: inline-flex; align-items: center; gap: 6px; padding: 10px 15px; border-radius: 16px; cursor: pointer;

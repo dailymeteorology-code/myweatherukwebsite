@@ -18,11 +18,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { AlertTriangle, Check, History, SlidersHorizontal, Tag, MapPin, ChevronRight, Download, Loader2 } from 'lucide-react';
+import { Check, CloudOff, History, SlidersHorizontal, Tag, MapPin, ChevronRight, Download, Loader2 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { attachPlaceLabels, readPlaceLabelsOn, writePlaceLabelsOn } from '@/lib/placeLabels';
 import { SEV_HEX, sevInkOn, insideGeometries } from '@/components/warnings/MetOfficeWarning';
-import { phaseOf, isUpdated, warningKey, areaOf } from '@/components/warnings/warningState';
+import { activeOn, areaOf, daysOn, isUpdated, phaseOf, warningKey } from '@/components/warnings/warningState';
 import WarningSheet from '@/components/warnings/WarningSheet';
 import WarningsArchiveModal from '@/components/warnings/WarningsArchiveModal';
 import { saveWarningImage } from '@/components/warnings/warningImage';
@@ -38,20 +38,12 @@ const PHONE = '(max-width: 767.98px)';
 const DAYS = 7;                                   // the Met Office warns up to a week ahead
 const basemap = (dark) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${dark ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`;
 
-/* the midnight n calendar days on (not n × 24 h, which a clock change throws off) */
-const daysOn = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const midnight = () => { const x = new Date(); x.setHours(0, 0, 0, 0); return x; };
-/** Is the warning in force at any point during that calendar day? (A warning from 21:00 to 03:00 is on both.) */
-function activeOn(w, day) {
-  const from = w.validFrom ? Date.parse(w.validFrom) : NaN, to = w.validTo ? Date.parse(w.validTo) : NaN;
-  if (!Number.isFinite(from) || !Number.isFinite(to)) return false;
-  return from < daysOn(day, 1).getTime() && to > day.getTime();
-}
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* the name tag on a warning's area: [Yellow | Rain ›], with "Updated" on one the Met Office has changed */
 function tagHtml(w) {
   const hex = SEV_HEX[w.severity] || SEV_HEX.Yellow;
-  return '<div class="wm-tag">'
+  return '<div class="wm-tag" data-map-tag>'
     + `<span class="wm-tag-sev" style="background:${hex};color:${sevInkOn(w.severity)}">${esc(w.severity || 'Yellow')}</span>`
     + `<span class="wm-tag-type">${esc(w.type || 'Weather')}${isUpdated(w) ? '<em>Updated</em>' : ''}`
     + '<svg width="7" height="11" viewBox="0 0 8 12" aria-hidden="true"><path d="M1.5 1 L6.5 6 L1.5 11" stroke="currentColor" stroke-width="2" fill="none"/></svg></span></div>';
@@ -59,7 +51,8 @@ function tagHtml(w) {
 const longDate = (d) => d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 const shortDate = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
-export default function WarningsMapScreen({ warnings = [], loading = false, checkedAt = null, banner = null }) {
+/* `unread`: the list could not be read, which is not the same as no warnings */
+export default function WarningsMapScreen({ warnings = [], loading = false, unread = false, banner = null }) {
   const { isDark } = useTheme();
   const rootRef = useRef(null);
   const mapEl = useRef(null);
@@ -348,8 +341,8 @@ export default function WarningsMapScreen({ warnings = [], loading = false, chec
       {empty && (
         <div className="wm-veil">
           <div className="wm-none" role="status">
-            <span className="wm-none-mark" aria-hidden="true"><Check strokeWidth={2.6} /></span>
-            <b>{hiddenHere > 0 ? 'Nothing to show' : 'No warnings in force'}</b>
+            <span className={`wm-none-mark${unread ? ' is-unread' : ''}`} aria-hidden="true">{unread ? <CloudOff strokeWidth={2.2} /> : <Check strokeWidth={2.6} />}</span>
+            <b>{hiddenHere > 0 ? 'Nothing to show' : unread ? 'The warnings could not be loaded' : 'No warnings in force'}</b>
             {hiddenHere > 0 && (
               <button type="button" className="wm-none-go" onClick={() => { setShowInForce(true); setShowUpcoming(true); setSevFilter([]); setTypeFilter([]); }}>
                 {hiddenHere} {hiddenHere === 1 ? 'warning is' : 'warnings are'} switched off here: show {hiddenHere === 1 ? 'it' : 'them'}

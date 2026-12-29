@@ -4,14 +4,6 @@ import '@/lib/leafletFixes';
 import { Maximize2, Minimize2, Trash2, Pen, Check, Undo2, X } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 
-const DRAW_COLORS = {
-  Low: '#22c55e',
-  SLGT: '#eab308',
-  Moderate: '#f97316',
-  High: '#ef4444',
-  Severe: '#9333ea',
-};
-
 // Geo-anchored SVG overlay: re-projects stored lat/lng paths on every render.
 // Also draws the in-progress click-to-place polygon (vertices + live outline).
 function GeoShapesOverlay({ paths, draftLatLngs, color, containerRef, mapRef }) {
@@ -75,7 +67,7 @@ function GeoShapesOverlay({ paths, draftLatLngs, color, containerRef, mapRef }) 
     paths.forEach(path => {
       if (!path.latLngs || path.latLngs.length < 2) return;
       const screenPts = path.latLngs.map(([lat, lng]) => latLngToCanvas(lat, lng));
-      drawPolygon(screenPts, path.color);
+      drawPolygon(screenPts, color);
     });
 
     // In-progress draft (click-to-place). Show the filling area live + vertex dots.
@@ -178,12 +170,24 @@ function DrawingCapture({ isDrawingMode, onAddPoint, mapRef }) {
   return null;
 }
 
-export default function ImpactDrawingMap({ paths = [], onPathsChange, isOwner = false }) {
+/* The area of a warning, drawn by hand: in the colour of its severity (`color`), as every map on the site shows it. */
+/* Opens on the area there is already, one being changed or one taken over from the Met Office; an area drawn here leaves the map where it is. */
+function OpenOnArea({ paths, drawnHere }) {
+  const map = useMap(), n = paths.length;
+  useEffect(() => {
+    if (!n || drawnHere.current) return undefined;
+    const id = setTimeout(() => { try { map.fitBounds(paths.flatMap((p) => p.latLngs || []), { padding: [16, 16], maxZoom: 9, animate: false }); } catch { /* no points in it */ } }, 90);
+    return () => clearTimeout(id);
+  }, [n, map]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+export default function ImpactDrawingMap({ paths = [], onPathsChange, color = '#ffe629', isOwner = false }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const drawnHere = useRef(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDrawingMode, setIsDrawingMode] = useState(false);
-  const [currentColor, setCurrentColor] = useState(DRAW_COLORS.Low);
   const [draftLatLngs, setDraftLatLngs] = useState([]); // in-progress vertices
 
   const toggleFullscreen = () => setIsFullscreen(f => !f);
@@ -196,7 +200,7 @@ export default function ImpactDrawingMap({ paths = [], onPathsChange, isOwner = 
 
   const finishArea = () => {
     if (draftLatLngs.length < 3) return;
-    onPathsChange?.([...paths, { latLngs: draftLatLngs, color: currentColor }]);
+    onPathsChange?.([...paths, { latLngs: draftLatLngs }]);
     setDraftLatLngs([]);
     setIsDrawingMode(false);
   };
@@ -207,6 +211,7 @@ export default function ImpactDrawingMap({ paths = [], onPathsChange, isOwner = 
   };
 
   const startDrawing = () => {
+    drawnHere.current = true;
     setDraftLatLngs([]);
     setIsDrawingMode(true);
   };
@@ -235,11 +240,12 @@ export default function ImpactDrawingMap({ paths = [], onPathsChange, isOwner = 
           />
 
           <ResizeHandler trigger={isFullscreen} mapRef={mapRef} />
+          <OpenOnArea paths={paths} drawnHere={drawnHere} />
 
           <GeoShapesOverlay
             paths={paths}
             draftLatLngs={draftLatLngs}
-            color={currentColor}
+            color={color}
             containerRef={containerRef}
             mapRef={mapRef}
           />
@@ -309,24 +315,6 @@ export default function ImpactDrawingMap({ paths = [], onPathsChange, isOwner = 
             >
               <X className="w-3.5 h-3.5" /> Cancel
             </button>
-          </div>
-        )}
-
-        {/* Drawing color picker */}
-        {isOwner && isDrawingMode && (
-          <div className="absolute bottom-3 left-3 z-[1001] flex items-center gap-2 bg-slate-900/90 backdrop-blur-sm rounded-xl px-3 py-2 border border-slate-600">
-            <span className="text-xs text-slate-400 mr-1">Colour:</span>
-            {Object.entries(DRAW_COLORS).map(([label, col]) => (
-              <button
-                key={label}
-                onClick={() => setCurrentColor(col)}
-                title={label}
-                className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                  currentColor === col ? 'scale-125 border-white' : 'border-slate-700'
-                }`}
-                style={{ backgroundColor: col }}
-              />
-            ))}
           </div>
         )}
 

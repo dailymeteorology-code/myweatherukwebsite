@@ -18,9 +18,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Save, Upload, Loader2, X, Palette, Share2, Home,
   ShieldAlert, CloudLightning, Lock,
-  Menu as MenuIcon, Zap,
+  Menu as MenuIcon,
   AlertTriangle, Megaphone, Sun, Moon, CloudRain, Eye, EyeOff,
-  Check, Info, RefreshCw, Bell, Layers, Activity, Clock,
+  Check, Info, RefreshCw, Layers, Activity, Clock,
   Newspaper, History, FileImage, Plus, Trash2, Edit, Thermometer, Radio,
   Pen, Map as MapIcon, Wind, Snowflake, CloudSnow, Target, Search, LayoutDashboard,
   ExternalLink, Users, Archive, Satellite, Gauge, BarChart3,
@@ -30,7 +30,8 @@ import { Link } from 'react-router-dom';
 import { mwuk } from '@/api/mwuk';
 import { useTheme } from '@/components/ThemeContext';
 import { AC, ADMIN_FONT, ADMIN_CSS, tint } from '@/components/admin/adminTheme';
-import SubscriptionAnimation from '@/components/SubscriptionAnimation';
+import { classifyManualWarnings, normaliseManualWarning } from '@/hooks/useWarnings';
+import { fromUkInput, toUkInput, ukZone } from '@/lib/ukZone';
 /* The real brand marks, shared with the social row on the home page so the two
    never drift apart. See that file for why they are not Lucide glyphs. */
 import {
@@ -54,7 +55,6 @@ import ClimateAnomalyGraphicTool from '@/components/ClimateAnomalyGraphicTool';
 import SynopticChartTool from '@/components/synoptic/SynopticChartTool';
 import WeatherTypeMapTool from '@/components/synoptic/WeatherTypeMapTool';
 import AreasOfInterestTool from '@/components/graphics/AreasOfInterestTool';
-import NewsletterAdmin from '@/components/NewsletterAdmin';
 
 // ─── Design tokens: the shared admin set (CSS variables, light and dark) ───────
 const C = AC;
@@ -65,14 +65,13 @@ const FONT = ADMIN_FONT;
    "maintenance" finds Site Control. */
 const NAV = [
   { id: 'overview', label: 'Overview',       icon: LayoutDashboard, group: 'Site',    desc: 'Status, counts & shortcuts',        color: '#56b6f5', keys: 'dashboard health status data radar' },
-  { id: 'general',  label: 'General',        icon: Palette,         group: 'Site',    desc: 'Branding & identity',               color: '#38bdf8', keys: 'logo banner name version social links twitter facebook instagram youtube discord' },
-  { id: 'site',     label: 'Site Control',   icon: Activity,        group: 'Site',    desc: 'Status & weather text',             color: '#4ade80', keys: 'maintenance offline countdown summer theme storm sunny request access page' },
+  { id: 'general',  label: 'General',        icon: Palette,         group: 'Site',    desc: 'Branding & identity',               color: '#38bdf8', keys: 'logo name version social links twitter facebook instagram youtube discord' },
+  { id: 'site',     label: 'Site Control',   icon: Activity,        group: 'Site',    desc: 'Open or closed, countdown',           color: '#4ade80', keys: 'maintenance offline closed countdown summer theme storm sunny request access page' },
   { id: 'news',     label: 'News',           icon: Newspaper,       group: 'Site',    desc: 'Articles & landing page',           color: '#34d399', keys: 'article landing' },
   { id: 'warnings', label: 'Warnings',       icon: AlertTriangle,   group: 'Content', desc: 'Manual weather alerts',             color: '#fbbf24', keys: 'alert yellow amber red' },
   { id: 'announce', label: 'Announcements',  icon: Megaphone,       group: 'Content', desc: 'Notices & changelog',               color: '#60a5fa', keys: 'banner notice updates changelog release' },
   // Past & Future Conditions lives inside Graphic Studio: everything under it is a graphic.
   { id: 'storm-graphic', label: 'Graphic Studio', icon: FileImage, group: 'Content', desc: 'Social media & broadcast graphics', color: '#ec4899', keys: 'thunderstorm outlook day ahead gif snow wind temperature areas interest synoptic eclipse climate scenario likelihood' },
-  { id: 'newsletter', label: 'Newsletter',   icon: Bell,            group: 'Content', desc: 'Subscribers & weekly email',        color: '#2dd4bf', keys: 'email subscribers' },
   { id: 'access',   label: 'Access',         icon: Lock,            group: 'Access',  desc: 'Codes & requests',                  color: '#f472b6', keys: 'invite invitation code request approve' },
 ];
 const GROUPS = ['Site', 'Content', 'Access'];
@@ -605,7 +604,7 @@ function ImageSlot({ label, hint, url, uploading, onUpload, onClear, size = 80, 
 }
 
 // ─── General Tab ─────────────────────────────────────────────────────────────────
-function GeneralTab({ formData, setFormData, saveMutation, handleImageUpload, uploadingLogo, uploadingBanner, setPreviewAnimTier, dirty, onDiscard }) {
+function GeneralTab({ formData, setFormData, saveMutation, handleLogoPick, uploadingLogo, dirty, onDiscard }) {
   const SOCIALS = [
     { key: 'twitter_url',   label: 'X (Twitter)',  icon: XIcon,         placeholder: 'https://x.com/yourhandle',         color: '#e7e9ea' },
     { key: 'facebook_url',  label: 'Facebook',     icon: FacebookIcon,  placeholder: 'https://facebook.com/yourpage',    color: '#1877f2' },
@@ -615,24 +614,17 @@ function GeneralTab({ formData, setFormData, saveMutation, handleImageUpload, up
     { key: 'buymeacoffee_url', label: 'Buy Me a Coffee (TCM support link)', icon: BuyMeACoffeeIcon, placeholder: 'https://buymeacoffee.com/yourname', color: '#ffdd00' },
   ];
 
-  const TIERS = [
-    { id: 'lite',      label: 'Lite',      color: '#60a5fa' },
-    { id: 'pro',       label: 'Pro',       color: '#a78bfa' },
-    { id: 'elite',     label: 'Elite',     color: '#fbbf24' },
-    { id: 'developer', label: 'Dev',       color: '#34d399' },
-  ];
-
   const charCount = formData.description?.length || 0;
 
   return (
     <form onSubmit={e => { e.preventDefault(); saveMutation.mutate(formData); }} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Branding */}
       <Card glow={C.sky}>
-        <CardHeader icon={Palette} color={C.sky} title="Branding" desc="Define your site's identity, logo, and version string" />
+        <CardHeader icon={Palette} color={C.sky} title="Branding" desc="The site's name, description and logo" />
         <CardBody>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <div className="ad-grid-name">
-              <Field label="Site Name" required hint="This appears in the browser tab and metadata">
+              <Field label="Site Name" required hint="Shown large on the home page">
                 <StyledInput
                   placeholder="MyWeatherUK"
                   value={formData.site_name}
@@ -642,18 +634,18 @@ function GeneralTab({ formData, setFormData, saveMutation, handleImageUpload, up
               </Field>
               {/* the site's version, numbered with every save of the site (version.json, scripts/version.mjs,
                   VERSIONS.md): shown here, set by each update, never typed */}
-              <Field label="Site version" hint="5 · ## a bigger update · ### a patch">
+              <Field label="Site version" hint="1 · ## a bigger update · ### a patch">
                 <StyledInput
                   value={typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''}
                   readOnly
                   aria-readonly="true"
-                  title="Numbered automatically with every update: the main version (5), the bigger updates (##) and the patches (###)"
+                  title="Numbered automatically with every update: the main version (1), the bigger updates (##) and the patches (###)"
                   style={{ fontVariantNumeric: 'tabular-nums', cursor: 'default' }}
                 />
               </Field>
             </div>
 
-            <Field label="Description / Tagline" hint={`${charCount}/160 characters · Shown in meta tags and headers`}>
+            <Field label="Description / Tagline" hint="Shown under the name on the home page (computers), and in search results">
               <div style={{ position: 'relative' }}>
                 <StyledTextarea
                   rows={2}
@@ -666,36 +658,24 @@ function GeneralTab({ formData, setFormData, saveMutation, handleImageUpload, up
               </div>
             </Field>
 
-            <Divider label="Media Assets" />
+            <Divider label="Logo" />
 
-            <div style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: 20, alignItems: 'start' }}>
-              <ImageSlot
-                label="Logo"
-                hint="Cropped to a circle when you pick it"
-                url={formData.logo_url}
-                uploading={uploadingLogo}
-                onUpload={e => handleImageUpload(e, 'logo')}
-                onClear={() => setFormData(p => ({ ...p, logo_url: '' }))}
-                size={92}
-              />
-              <ImageSlot
-                label="Banner Image"
-                hint="Recommended 1280×400px"
-                url={formData.banner_url}
-                uploading={uploadingBanner}
-                onUpload={e => handleImageUpload(e, 'banner')}
-                onClear={() => setFormData(p => ({ ...p, banner_url: '' }))}
-                size={92}
-                aspect="16/5"
-              />
-            </div>
+            <ImageSlot
+              label="Logo"
+              hint="Cropped to a circle when you pick it. Shown in the menu bar, and on the graphics made here."
+              url={formData.logo_url}
+              uploading={uploadingLogo}
+              onUpload={handleLogoPick}
+              onClear={() => setFormData(p => ({ ...p, logo_url: '' }))}
+              size={92}
+            />
           </div>
         </CardBody>
       </Card>
 
       {/* Social */}
       <Card glow="#34d399">
-        <CardHeader icon={Share2} color="#34d399" title="Social Media Links" desc="Connect your community channels for display in the site footer and profile" />
+        <CardHeader icon={Share2} color="#34d399" title="Social Media Links" desc="Shown at the foot of the home page; one left empty is not shown" />
         <CardBody>
           <div className="ad-grid-2">
             {SOCIALS.map(s => {
@@ -712,37 +692,6 @@ function GeneralTab({ formData, setFormData, saveMutation, handleImageUpload, up
               );
             })}
           </div>
-        </CardBody>
-      </Card>
-
-      {/* Subscription Animation Preview */}
-      <Card glow={C.violet}>
-        <CardHeader icon={Zap} color={C.violet} title="Subscription Animations" desc="Preview the upgrade celebration animations by tier" />
-        <CardBody>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            {TIERS.map(tier => (
-              <button
-                key={tier.id}
-                type="button"
-                onClick={() => setPreviewAnimTier(tier.id)}
-                style={{
-                  padding: '10px 20px', borderRadius: 10, fontSize: 13, fontWeight: 700,
-                  cursor: 'pointer', fontFamily: FONT,
-                  background: `${tint(tier.color, '10')}`,
-                  border: `1px solid ${tint(tier.color, '28')}`,
-                  color: tier.color,
-                  transition: 'all 0.15s',
-                  display: 'flex', alignItems: 'center', gap: 7,
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = `${tint(tier.color, '20')}`; e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = `${tint(tier.color, '10')}`; e.currentTarget.style.transform = 'none'; }}
-              >
-                <Zap style={{ width: 13, height: 13 }} />
-                {tier.label}
-              </button>
-            ))}
-          </div>
-          <p style={{ margin: '14px 0 0', fontSize: 12, color: C.textFaint }}>Click any tier to preview the full-screen animation overlay.</p>
         </CardBody>
       </Card>
 
@@ -773,6 +722,7 @@ function SiteControlTab() {
   const [countdownTarget, setCountdownTarget] = useState('');
   const [countdownTitle, setCountdownTitle] = useState('');
   const [countdownDesc, setCountdownDesc] = useState('');
+  const [countdownPlace, setCountdownPlace] = useState('disabled_page');
   const [saving, setSaving] = useState(false);
   const [settingsId, setSettingsId] = useState(null);
 
@@ -810,7 +760,8 @@ function SiteControlTab() {
     setDisabledTitle(existingSettings.disabled_title || '');
     setDisabledMsg(existingSettings.disabled_message || '');
     setCountdownEnabled(existingSettings.countdown_enabled || false);
-    setCountdownTarget(existingSettings.countdown_target || '');
+    setCountdownTarget(toUkInput(existingSettings.countdown_target));
+    setCountdownPlace(existingSettings.countdown_display || 'disabled_page');
     setCountdownTitle(existingSettings.countdown_title || '');
     setCountdownDesc(existingSettings.countdown_description || '');
     setSummerThemeEnabled(!!existingSettings.summer_theme);
@@ -830,9 +781,10 @@ function SiteControlTab() {
     disabled_title: disabledTitle,
     disabled_message: disabledMsg,
     countdown_enabled: countdownEnabled,
-    countdown_target: countdownTarget,
+    countdown_target: fromUkInput(countdownTarget) || '',
     countdown_title: countdownTitle,
     countdown_description: countdownDesc,
+    countdown_display: countdownPlace,
     storm_text: JSON.stringify({ title: stormTitle, message: stormMsg }),
     sunny_text: JSON.stringify({ title: sunnyTitle, message: sunnyMsg }),
   };
@@ -842,9 +794,10 @@ function SiteControlTab() {
     disabled_title: existingSettings.disabled_title || '',
     disabled_message: existingSettings.disabled_message || '',
     countdown_enabled: existingSettings.countdown_enabled || false,
-    countdown_target: existingSettings.countdown_target || '',
+    countdown_target: fromUkInput(toUkInput(existingSettings.countdown_target)) || '',
     countdown_title: existingSettings.countdown_title || '',
     countdown_description: existingSettings.countdown_description || '',
+    countdown_display: existingSettings.countdown_display || 'disabled_page',
     storm_text: textOf(existingSettings.storm_text),
     sunny_text: textOf(existingSettings.sunny_text),
   } : null;
@@ -862,12 +815,9 @@ function SiteControlTab() {
     setSaving(false);
   };
 
-  const PHASES = [
-    { label: '⛈ Storm',    dur: '40s', color: '#818cf8', bg: 'rgba(129,140,248,0.08)' },
-    { label: '🌦 Clearing', dur: '40s', color: '#60a5fa', bg: 'rgba(96,165,250,0.08)' },
-    { label: '☀ Sunny',    dur: '40s', color: C.amber,   bg: C.amberLow },
-    { label: '🌥 Clouding', dur: '40s', color: C.textMid, bg: C.surface2 },
-  ];
+  const target = fromUkInput(countdownTarget);
+  const targetWords = target ? `${new Date(target).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} ${ukZone(target)}` : '';
+  const targetPast = !!target && Date.parse(target) <= Date.now();
 
   return (
     <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -886,7 +836,7 @@ function SiteControlTab() {
           {siteDisabled && (
             <div style={{ marginBottom: 18 }}>
               <InfoBanner icon={AlertTriangle} variant="warning">
-                Site is currently in maintenance mode. All visitors are seeing the coming soon page.
+                The site is closed: visitors get the closed page, and only you and people with an access code (Access) get in.
               </InfoBanner>
             </div>
           )}
@@ -895,14 +845,14 @@ function SiteControlTab() {
               checked={siteDisabled}
               onChange={setSiteDisabled}
               label="Maintenance Mode"
-              desc="Redirect all visitors to a coming soon / maintenance page"
+              desc="Closes the site: visitors get the closed page, where they can ask for access. You still see everything."
               danger
             />
             <Toggle
               checked={countdownEnabled}
               onChange={setCountdownEnabled}
               label="Show Countdown Timer"
-              desc="Display a countdown clock on the maintenance page"
+              desc="A clock that counts down to a moment, on the closed page or on the home page"
             />
           </div>
 
@@ -914,9 +864,16 @@ function SiteControlTab() {
                 style={{ overflow: 'hidden' }}
               >
                 <div style={{ paddingTop: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <Divider label="Countdown Configuration" />
+                  <Divider label="Countdown" />
+                  <Field label="Where it shows">
+                    <div className="ad-seg" style={{ '--c': C.sky, alignSelf: 'flex-start' }}>
+                      {[['disabled_page', 'The closed page'], ['homepage', 'The home page']].map(([id, label]) => (
+                        <button key={id} type="button" aria-pressed={countdownPlace === id} onClick={() => setCountdownPlace(id)}>{label}</button>
+                      ))}
+                    </div>
+                  </Field>
                   <div className="ad-grid-2">
-                    <Field label="Target Date & Time" hint="Countdown ends at this moment">
+                    <Field label="Ends at (UK time)" hint={targetPast ? `${targetWords}: that is over already` : targetWords || 'Pick a day and a time'}>
                       <StyledInput type="datetime-local" value={countdownTarget} onChange={e => setCountdownTarget(e.target.value)} />
                     </Field>
                     <Field label="Headline" hint="Shown above the timer">
@@ -926,25 +883,32 @@ function SiteControlTab() {
                   <Field label="Supporting Description">
                     <StyledInput placeholder="Something big is coming. Stay tuned." value={countdownDesc} onChange={e => setCountdownDesc(e.target.value)} />
                   </Field>
+                  {siteDisabled && target && (
+                    <InfoBanner icon={Clock} variant={targetPast ? 'warning' : 'info'}>
+                      {targetPast
+                        ? 'This moment is over, so the site opens again as soon as you save. To keep it closed, pick a later one or switch the countdown off.'
+                        : `A closed site opens by itself when its countdown ends: ${targetWords}.`}
+                    </InfoBanner>
+                  )}
                 </div>
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Request Access page text — shown on the public Request Access page when site is disabled */}
+          {/* what the closed page says */}
           <div style={{ paddingTop: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <Divider label="Request Access Page" />
+            <Divider label="The closed page" />
             <InfoBanner icon={Info} variant="info">
-              These texts appear on the public Request Access page while the site is in maintenance mode.
+              What visitors read while the site is closed.
             </InfoBanner>
-            <Field label="Page Title" hint="Headline shown above the request form">
+            <Field label="Title" hint="In large letters at the top, and over the form where people ask for access">
               <StyledInput
                 placeholder="Request Access"
                 value={disabledTitle}
                 onChange={e => setDisabledTitle(e.target.value)}
               />
             </Field>
-            <Field label="Page Description" hint="The message visitors see when the site is down. Saved here and shown verbatim.">
+            <Field label="Message" hint="Under the title, exactly as you write it here">
               <StyledTextarea
                 rows={3}
                 placeholder="The website is currently undergoing maintenance. Fill out the form below to request access."
@@ -1011,7 +975,7 @@ function SiteControlTab() {
       <div className="ad-grid-2" style={{ gap: 18 }}>
         {/* Storm */}
         <Card>
-          <CardHeader icon={CloudRain} color="#818cf8" title="Storm Phase Text" desc="Content displayed during storm / TCM mode" badge="⛈ Thunder" badgeVariant="violet" />
+          <CardHeader icon={CloudRain} color="#818cf8" title="Storm Text" desc="On the closed page while its sky is stormy, where the title or message above is left empty" badge="⛈ Thunder" badgeVariant="violet" />
           <CardBody>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <Field label="Headline">
@@ -1033,7 +997,7 @@ function SiteControlTab() {
 
         {/* Sunny */}
         <Card>
-          <CardHeader icon={Sun} color={C.amber} title="Sunny Phase Text" desc="Content displayed during clear / sunny weather mode" badge="☀ Clear" badgeVariant="warning" />
+          <CardHeader icon={Sun} color={C.amber} title="Sunny Text" desc="On the closed page while its sky is clear, where the title or message above is left empty" badge="☀ Clear" badgeVariant="warning" />
           <CardBody>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <Field label="Headline">
@@ -1053,21 +1017,6 @@ function SiteControlTab() {
           </CardBody>
         </Card>
       </div>
-
-      {/* Cycle Info */}
-      <Card>
-        <CardHeader icon={Clock} color={C.textMid} title="Weather Cycle" desc="Automatic phase durations — read only" />
-        <CardBody style={{ paddingTop: 16, paddingBottom: 16 }}>
-          <div className="ad-grid-4">
-            {PHASES.map(({ label, dur, color, bg }) => (
-              <div key={label} style={{ padding: '12px 14px', borderRadius: 12, background: bg, border: `1px solid ${tint(color, '20')}`, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color }}>{label}</p>
-                <p style={{ margin: 0, fontSize: 10.5, color: C.textFaint, letterSpacing: '0.04em' }}>{dur} · auto</p>
-              </div>
-            ))}
-          </div>
-        </CardBody>
-      </Card>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
         {dirty && <span className="ad-dirty"><span className="ad-dot" style={{ background: 'currentColor' }} />Unsaved changes</span>}
@@ -1246,6 +1195,9 @@ function NewsTab() {
 
   const currentLanding = localLanding ?? siteSettings?.landing_page ?? 'Home';
 
+  /* the list here, the news page's own, and the count of the overview */
+  const articlesChanged = () => { for (const key of ['admin-news-articles', 'news-articles', 'admin-ov']) queryClient.invalidateQueries({ queryKey: [key] }); };
+
   const handleSaveLanding = async (page) => {
     setLocalLanding(page); // instant UI feedback
     setLandingSaving(true);
@@ -1275,7 +1227,8 @@ function NewsTab() {
         link_label:  text(form.link_label),
         image_url:   text(form.image_url),
         published:   !!form.published,
-        published_at: editing ? (editing.published_at || new Date().toISOString()) : new Date().toISOString(),
+        /* the date it is published on: a draft that goes out today is today's, one that was out already keeps its own */
+        published_at: editing?.published && editing.published_at ? editing.published_at : new Date().toISOString(),
       };
       if (editing) {
         await mwuk.entities.NewsArticle.update(editing.id, payload);
@@ -1284,7 +1237,7 @@ function NewsTab() {
         await mwuk.entities.NewsArticle.create(payload);
         toast.success(payload.published ? 'Article published' : 'Draft saved');
       }
-      queryClient.invalidateQueries({ queryKey: ['admin-news-articles'] });
+      articlesChanged();
       setShowForm(false); setEditing(null);
     } catch (err) {
       // The reason, not just the fact. A bare "Failed to save article" hid a
@@ -1299,7 +1252,7 @@ function NewsTab() {
     if (!confirm('Delete this article permanently?')) return;
     try {
       await mwuk.entities.NewsArticle.delete(id);
-      queryClient.invalidateQueries({ queryKey: ['admin-news-articles'] });
+      articlesChanged();
       toast.success('Article deleted');
     } catch { toast.error('Failed to delete'); }
   };
@@ -1307,7 +1260,7 @@ function NewsTab() {
   const handleTogglePublish = async (article) => {
     try {
       await mwuk.entities.NewsArticle.update(article.id, { published: !article.published });
-      queryClient.invalidateQueries({ queryKey: ['admin-news-articles'] });
+      articlesChanged();
       toast.success(article.published ? 'Article unpublished' : 'Article published');
     } catch { toast.error('Failed to update'); }
   };
@@ -1624,7 +1577,10 @@ function Stat({ icon: Icon, color, label, value, sub, onClick, to }) {
 }
 
 function OverviewTab({ go, data }) {
-  const { settings, graphics, warnings, notices, articles, requests, subscribers } = data;
+  const { settings, graphics, warnings, notices, articles, requests, failed } = data;
+  /* a list that could not be read is a dash, not a nought */
+  const count = (kind, n) => (failed[kind] ? '–' : n);
+  const under = (kind, words) => (failed[kind] ? 'could not be read, try Refresh' : words);
   const { data: live } = useQuery({
     queryKey: ['admin-live-health'],
     queryFn: async () => {
@@ -1638,8 +1594,9 @@ function OverviewTab({ go, data }) {
   const inForce = graphics.filter((g) => g.is_forecast !== false && g.published !== false && !g.is_archived && (!g.expires_at || Date.parse(g.expires_at) > now));
   const archived = graphics.filter((g) => g.is_archived || (g.expires_at && Date.parse(g.expires_at) <= now)).length;
   const lastIssued = graphics.reduce((m, g) => (g.created_date && (!m || g.created_date > m) ? g.created_date : m), null);
-  const activeWarn = warnings.filter((w) => w.status === 'active').length;
-  const upcomingWarn = warnings.filter((w) => w.status === 'upcoming').length;
+  const byClock = classifyManualWarnings(warnings.filter((w) => w.is_published).map(normaliseManualWarning), new Date(now));
+  const activeWarn = byClock.active.length;
+  const upcomingWarn = byClock.upcoming.length;
   const liveNotices = notices.filter((n) => n.is_active).length;
   const published = articles.filter((a) => a.published).length;
   const pending = requests.filter((r) => r.status === 'pending').length;
@@ -1664,15 +1621,14 @@ function OverviewTab({ go, data }) {
       <div className="ad-stats">
         <Stat icon={Activity} color={offline ? '#ef4444' : '#22c55e'} label="Site" onClick={() => go('site')}
           value={<><span className="ad-dot" style={{ background: offline ? '#ef4444' : '#22c55e', boxShadow: `0 0 0 4px ${tint(offline ? '#ef4444' : '#22c55e', '30')}` }} />{offline ? 'Maintenance' : 'Live'}</>}
-          sub={offline ? 'Visitors see the maintenance page' : `Landing page: ${settings?.landing_page || 'Home'}${settings?.summer_theme ? ' · summer theme on' : ''}`} />
-        <Stat icon={FileImage} color="#ec4899" label="Graphics in force" to="/#forecasts" value={inForce.length}
-          sub={`${archived} in the archive${lastIssued ? ` · last issued ${ukTime(lastIssued)}` : ''}`} />
-        <Stat icon={AlertTriangle} color="#f59e0b" label="Warnings" onClick={() => go('warnings')} value={activeWarn}
-          sub={`active now${upcomingWarn ? ` · ${upcomingWarn} upcoming` : ''} · ${warnings.length} in total`} />
-        <Stat icon={Megaphone} color="#60a5fa" label="Announcements" onClick={() => go('announce')} value={liveNotices} sub={`showing on the site · ${notices.length} in total`} />
-        <Stat icon={Newspaper} color="#34d399" label="News" onClick={() => go('news')} value={published} sub={`published · ${articles.length - published} draft${articles.length - published === 1 ? '' : 's'}`} />
-        <Stat icon={Users} color="#f472b6" label="Access requests" onClick={() => go('access')} value={pending} sub={pending ? 'waiting for a decision' : 'nothing waiting'} />
-        <Stat icon={Bell} color="#2dd4bf" label="Newsletter" onClick={() => go('newsletter')} value={subscribers.length} sub="subscribers" />
+          sub={offline ? 'Visitors get the closed page' : `Landing page: ${settings?.landing_page || 'Home'}${settings?.summer_theme ? ' · summer theme on' : ''}`} />
+        <Stat icon={FileImage} color="#ec4899" label="Graphics in force" to="/#forecasts" value={count('WeatherGraphic', inForce.length)}
+          sub={under('WeatherGraphic', `${archived} in the archive${lastIssued ? ` · last issued ${ukTime(lastIssued)}` : ''}`)} />
+        <Stat icon={AlertTriangle} color="#f59e0b" label="Your warnings" onClick={() => go('warnings')} value={count('ManualWarning', activeWarn)}
+          sub={under('ManualWarning', `in force now${upcomingWarn ? ` · ${upcomingWarn} upcoming` : ''} · ${warnings.length} in total`)} />
+        <Stat icon={Megaphone} color="#60a5fa" label="Announcements" onClick={() => go('announce')} value={count('Announcement', liveNotices)} sub={under('Announcement', `showing on the site · ${notices.length} in total`)} />
+        <Stat icon={Newspaper} color="#34d399" label="News" onClick={() => go('news')} value={count('NewsArticle', published)} sub={under('NewsArticle', `published · ${articles.length - published} draft${articles.length - published === 1 ? '' : 's'}`)} />
+        <Stat icon={Users} color="#f472b6" label="Access requests" onClick={() => go('access')} value={count('AccessRequest', pending)} sub={under('AccessRequest', pending ? 'waiting for a decision' : 'nothing waiting')} />
       </div>
 
       <p className="ad-section-title">Live data</p>
@@ -1693,7 +1649,7 @@ function OverviewTab({ go, data }) {
           { icon: FileImage, color: '#ec4899', title: 'Graphic Studio', sub: 'Make an outlook or map', onClick: () => go('storm-graphic') },
           { icon: Plus, color: '#38bdf8', title: 'Add a forecast graphic', sub: 'On the home page', to: '/#forecasts' },
           { icon: AlertTriangle, color: '#f59e0b', title: 'Issue a warning', sub: 'Manual weather alert', onClick: () => go('warnings') },
-          { icon: Megaphone, color: '#60a5fa', title: 'Post an announcement', sub: 'Banner across the site', onClick: () => go('announce') },
+          { icon: Megaphone, color: '#60a5fa', title: 'Post an announcement', sub: 'Opens over the home page', onClick: () => go('announce') },
           { icon: Newspaper, color: '#34d399', title: 'Write a news article', sub: 'The News page', onClick: () => go('news') },
           { icon: Archive, color: '#a78bfa', title: 'Graphics archive', sub: 'Everything that has ended', to: '/MyWeatherArchive' },
           { icon: Satellite, color: '#22d3ee', title: 'Model data', sub: 'Radar, satellite, models', to: '/ModelData' },
@@ -1748,7 +1704,7 @@ function ToolPanel({ tool, studio, children }) {
 function NoticesTab() {
   const [sub, setSub] = useState('announce');
   const SUBS = [
-    { id: 'announce', label: 'Announcements', icon: Megaphone, color: '#60a5fa', desc: 'Site-wide notices, shown in the banner at the top of every page.' },
+    { id: 'announce', label: 'Announcements', icon: Megaphone, color: '#60a5fa', desc: 'Notices that open over the home page when someone comes to the site, once a visit.' },
     { id: 'updates',  label: 'Updates',       icon: History,   color: '#a78bfa', desc: 'Changelog entries and release notes: what changed, and when.' },
   ];
   const cur = SUBS.find((s) => s.id === sub) || SUBS[0];
@@ -1875,9 +1831,9 @@ function PastFutureTools({ logoUrl }) {
 }
 
 // ─── Main export ────────────────────────────────────────────────────────────────
-const SETTINGS_FIELDS = ['site_name', 'description', 'logo_url', 'banner_url', 'version', 'twitter_url', 'facebook_url', 'instagram_url', 'youtube_url', 'discord_url', 'buymeacoffee_url'];
+const SETTINGS_FIELDS = ['site_name', 'description', 'logo_url', 'twitter_url', 'facebook_url', 'instagram_url', 'youtube_url', 'discord_url', 'buymeacoffee_url'];
 const formFrom = (s) => Object.fromEntries(SETTINGS_FIELDS.map((k) => [k, s?.[k] || '']));
-const listOf = (entity, order) => async () => { try { return (await mwuk.entities[entity].list(order)) || []; } catch { return []; } };
+const listOf = (entity, order) => async () => (await mwuk.entities[entity].list(order)) || [];
 
 export default function AdminSettings() {
   const queryClient = useQueryClient();
@@ -1888,11 +1844,9 @@ export default function AdminSettings() {
   const [drawer, setDrawer] = useState(false);
   const [formData, setFormData] = useState(() => formFrom(null));
   const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [uploadingBanner, setUploadingBanner] = useState(false);
   /* The data URL of a logo waiting to be cropped. Held here rather than in the
      slot so the cropper can be a full-screen overlay. */
   const [logoCrop, setLogoCrop] = useState(null);
-  const [previewAnimTier, setPreviewAnimTier] = useState(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const searchRef = useRef(null);
 
@@ -1933,15 +1887,15 @@ export default function AdminSettings() {
   });
   /* what the overview counts and the sidebar badges read */
   const ov = { staleTime: 60_000, refetchOnWindowFocus: false };
-  const { data: graphics = [] } = useQuery({ queryKey: ['admin-ov', 'WeatherGraphic'], queryFn: listOf('WeatherGraphic', '-created_date'), ...ov });
-  const { data: warnings = [] } = useQuery({ queryKey: ['admin-ov', 'ManualWarning'], queryFn: listOf('ManualWarning'), ...ov });
-  const { data: notices = [] } = useQuery({ queryKey: ['admin-ov', 'Announcement'], queryFn: listOf('Announcement'), ...ov });
-  const { data: articles = [] } = useQuery({ queryKey: ['admin-ov', 'NewsArticle'], queryFn: listOf('NewsArticle'), ...ov });
-  const { data: requests = [] } = useQuery({ queryKey: ['admin-ov', 'AccessRequest'], queryFn: listOf('AccessRequest'), ...ov });
-  const { data: subscribers = [] } = useQuery({ queryKey: ['admin-ov', 'NewsletterSubscriber'], queryFn: listOf('NewsletterSubscriber'), ...ov });
+  const { data: graphics = [], isError: noGraphics } = useQuery({ queryKey: ['admin-ov', 'WeatherGraphic'], queryFn: listOf('WeatherGraphic', '-created_date'), ...ov });
+  const { data: warnings = [], isError: noWarnings } = useQuery({ queryKey: ['admin-ov', 'ManualWarning'], queryFn: listOf('ManualWarning'), ...ov });
+  const { data: notices = [], isError: noNotices } = useQuery({ queryKey: ['admin-ov', 'Announcement'], queryFn: listOf('Announcement'), ...ov });
+  const { data: articles = [], isError: noArticles } = useQuery({ queryKey: ['admin-ov', 'NewsArticle'], queryFn: listOf('NewsArticle'), ...ov });
+  const { data: requests = [], isError: noRequests } = useQuery({ queryKey: ['admin-ov', 'AccessRequest'], queryFn: listOf('AccessRequest'), ...ov });
+  const failed = { WeatherGraphic: noGraphics, ManualWarning: noWarnings, Announcement: noNotices, NewsArticle: noArticles, AccessRequest: noRequests };
   const counts = {
     access: requests.filter((r) => r.status === 'pending').length,
-    warnings: warnings.filter((w) => w.status === 'active').length,
+    warnings: classifyManualWarnings(warnings.filter((w) => w.is_published).map(normaliseManualWarning), new Date()).active.length,
   };
 
   const handleManualRefresh = async () => {
@@ -1973,35 +1927,19 @@ export default function AdminSettings() {
     onError: (e) => toast.error(`Could not save the settings${e?.message ? `: ${e.message}` : ''}`),
   });
 
-  const handleImageUpload = async (e, type) => {
+  /* A picked logo goes through the circle cropper first: what is uploaded is the cut version, so what everyone
+     sees is what was chosen here. Clearing the input means picking the same file twice still opens the cropper. */
+  const handleLogoPick = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    /* The logo goes through the circle cropper first — what is uploaded is the
-       cut version, so what everyone sees is what was chosen here. Clearing the
-       input means picking the same file twice still reopens the cropper. */
-    if (type === 'logo') {
-      const reader = new FileReader();
-      reader.onload = () => setLogoCrop(String(reader.result));
-      reader.onerror = () => toast.error('That file could not be read');
-      reader.readAsDataURL(file);
-      e.target.value = '';
-      return;
-    }
-    setUploadingBanner(true);
-    try {
-      const { file_url } = await mwuk.uploadFile(file);
-      setFormData((prev) => ({ ...prev, banner_url: file_url }));
-    } catch (err) {
-      // a failed upload used to vanish silently, leaving the old banner in place
-      toast.error(`The banner could not be uploaded${err?.message ? `: ${err.message}` : ''}`);
-    } finally {
-      setUploadingBanner(false);
-      e.target.value = '';
-    }
+    const reader = new FileReader();
+    reader.onload = () => setLogoCrop(String(reader.result));
+    reader.onerror = () => toast.error('That file could not be read');
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
-  /* The cropper hands back a circular PNG; this puts it where the banner path
-     puts its file. Still needs Save, like every other field on this form. */
+  /* The cropper hands back a circular PNG. Still needs Save, like every other field on this form. */
   const handleCroppedLogo = async (file) => {
     setUploadingLogo(true);
     try {
@@ -2019,14 +1957,13 @@ export default function AdminSettings() {
   const cur = NAV.find((n) => n.id === activeTab) || NAV[0];
   const CurIcon = cur.icon;
   const tabContent = {
-    overview: <OverviewTab go={go} data={{ settings: existingSettings, graphics, warnings, notices, articles, requests, subscribers }} />,
-    general:  <GeneralTab formData={formData} setFormData={setFormData} saveMutation={saveMutation} handleImageUpload={handleImageUpload} uploadingLogo={uploadingLogo} uploadingBanner={uploadingBanner} setPreviewAnimTier={setPreviewAnimTier} dirty={generalDirty} onDiscard={() => setFormData(formFrom(existingSettings))} />,
+    overview: <OverviewTab go={go} data={{ settings: existingSettings, graphics, warnings, notices, articles, requests, failed }} />,
+    general:  <GeneralTab formData={formData} setFormData={setFormData} saveMutation={saveMutation} handleLogoPick={handleLogoPick} uploadingLogo={uploadingLogo} dirty={generalDirty} onDiscard={() => setFormData(formFrom(existingSettings))} />,
     site:     <SiteControlTab />,
     news:     <NewsTab />,
     warnings: <ManualWarningsAdmin />,
     announce: <NoticesTab />,
     'storm-graphic': <StormGraphicTab logoUrl={formData.logo_url} />,
-    newsletter: <NewsletterAdmin />,
     access: (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <AccessRequestPanel />
@@ -2095,13 +2032,6 @@ export default function AdminSettings() {
         </main>
       </div>
 
-      {previewAnimTier && (
-        <SubscriptionAnimation
-          tier={previewAnimTier}
-          planName={previewAnimTier.charAt(0).toUpperCase() + previewAnimTier.slice(1)}
-          onClose={() => setPreviewAnimTier(null)}
-        />
-      )}
     </div>
   );
 }

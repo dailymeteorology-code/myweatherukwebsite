@@ -97,8 +97,7 @@ export default function WarningSheet({ warning: w, onClose, actions = null, now 
   const updated = isUpdated(w);
   const changedAt = updatedAt(w);
   const issued = asDate(w.issuedDate);
-  /* our own warnings list their areas as plain names */
-  const groups = groupAreas(w).map((g) => (typeof g === 'string' ? { region: g, authorities: [] } : g)).filter((g) => g?.region);
+  const groups = groupAreas(w).filter((g) => g?.region);
   const expect = Array.isArray(w.whatToExpect) ? w.whatToExpect.filter(Boolean) : [];
   const full = String(w.furtherDetails || '').split(/\n+/).map((t) => t.trim()).filter(Boolean);
   /* our own warnings: their text is in `impacts` and their areas are plain names */

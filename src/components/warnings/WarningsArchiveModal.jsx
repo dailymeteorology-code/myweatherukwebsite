@@ -81,6 +81,7 @@ function ArchiveCard({ w, open, onToggle }) {
             <b>{w.severity} · {w.type}</b>
             {w.manual && <span className="wa-tag">Issued here</span>}
             {w.versions > 1 && <span className="wa-tag">Updated</span>}
+            {w.withdrawn_at && <span className="wa-tag">Withdrawn</span>}
           </span>
           <span className="wa-when">{when(w)}</span>
           {w.description && !open && <span className="wa-desc">{w.description}</span>}

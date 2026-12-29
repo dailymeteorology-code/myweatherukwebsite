@@ -70,7 +70,7 @@ export default function WhatsNew() {
       <div className="wn-card" role="dialog" aria-modal="true" aria-labelledby="wn-title" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="wn-x" onClick={() => setOpen(false)} aria-label="Close"><X size={16} /></button>
         <div className="wn-scroll">
-          <img src="/logo.png" alt="" className="wn-logo" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+          <img src="/icons/logo-320.webp" alt="" className="wn-logo" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
           <h2 id="wn-title">What&rsquo;s New in MyWeatherUK</h2>
           <p className="wn-ver">Version {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : UPDATE}</p>
           <ul>

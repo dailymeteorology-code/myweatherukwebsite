@@ -14,6 +14,9 @@
 
 import { RISKS, levelOfChances } from './stormRisk.js';
 import { chanceIn, chanceOver } from './rainChance.js';
+import { condLabel } from './condLabel.js';
+
+export { condLabel };
 
 const D = Math.PI / 180;
 
@@ -180,23 +183,10 @@ const RANK = {
   heavyRain: 6, heavyShowers: 6, rain: 5, showers: 4, lightRain: 3, drizzle: 2,
   fog: 1.5, mist: 1, windy: 0.9, overcast: 0.8, cloudy: 0.6, mostlyCloudy: 0.5, partly: 0.4, mostlyClear: 0.2, hot: 0.1, clear: 0,
 };
-const LABEL = {
-  thunder: 'Thunderstorms', thunderShowers: 'Thundery showers', blizzard: 'Blizzard', hail: 'Hail', heavySnow: 'Heavy snow', snow: 'Snow',
-  snowShowers: 'Snow showers', sleet: 'Sleet', mix: 'Rain and snow', freezingRain: 'Freezing rain', torrentialRain: 'Torrential rain',
-  heavyRain: 'Heavy rain', heavyShowers: 'Heavy showers', rain: 'Rain', showers: 'Showers', lightRain: 'Light rain', drizzle: 'Drizzle',
-  fog: 'Fog', fogPatches: 'Fog patches', mist: 'Mist', windy: 'Windy', overcast: 'Overcast', cloudy: 'Cloudy', mostlyCloudy: 'Mostly cloudy', partly: 'Partly cloudy', hot: 'Hot and sunny',
-  sunrise: 'Sunrise', sunset: 'Sunset',
-};
 /* windy: a mean wind of 25 mph or gusts of 40 (Beaufort 6, near-gale gusts); a gale on a dry
    hour (35 mph, or gusts of 50) is the weather itself */
 export const windyOf = (h) => (h?.gust ?? 0) >= 40 || (h?.wind ?? 0) >= 25;
 const galeOf = (h) => (h?.gust ?? 0) >= 50 || (h?.wind ?? 0) >= 35;
-/** The words for a weather type; `windy` adds the wind where the type does not already say it. */
-export function condLabel(key, day, windy = false) {
-  const base = key === 'clear' ? (day ? 'Sunny' : 'Clear') : key === 'mostlyClear' ? (day ? 'Mostly sunny' : 'Mostly clear')
-    : key === 'hot' && !day ? 'Warm night' : LABEL[key] || 'Cloudy';
-  return windy && !['windy', 'blizzard', 'sunrise', 'sunset'].includes(key) ? `${base} and windy` : base;
-}
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 /** /api/location/now's answer for a place, as classify and windyOf take an hour: the towns' tiles show the sky the place's own page shows. So it has
     the layers of the cloud where they are known (sun through thin high cloud), the hour's thunder and hail, and `day`: whether the sun is up there. */

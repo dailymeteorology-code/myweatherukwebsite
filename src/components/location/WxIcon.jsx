@@ -12,6 +12,7 @@
    any weather can say it is windy. 'windy' on its own is three gusts; a blizzard has its wind
    drawn in. */
 import React, { useId } from 'react';
+import { condLabel } from '@/lib/condLabel';
 
 const CLOUD_TONES = {
   white: ['#FFFFFF', '#DCE3EB'],
@@ -366,7 +367,7 @@ export default function WxIcon({ cond = 'cloudy', day = true, windy = false, siz
   }
   const marked = windy && !['windy', 'blizzard', 'sunrise', 'sunset'].includes(cond);
   return (
-    <svg viewBox="0 0 64 64" width={size} height={size} role="img" aria-label={title || cond} style={{ flexShrink: 0, overflow: 'visible', ...style }}>
+    <svg viewBox="0 0 64 64" width={size} height={size} role="img" aria-label={title || condLabel(cond, day, windy)} style={{ flexShrink: 0, overflow: 'visible', ...style }}>
       {marked ? <><g transform="scale(0.8)">{body}</g><WindMark /></> : body}
     </svg>
   );

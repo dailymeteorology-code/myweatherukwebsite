@@ -87,7 +87,7 @@ export default function ConfidenceGraphicTool({ siteLogoUrl }) {
     } catch (e) { toast.error(`The GIF could not be made: ${e.message}`); } finally { setJob(null); }
   };
 
-  const listSaved = async () => { try { setList(await listStudioGraphics({ basic: false, keep: (s) => s.tool === TOOL })); } catch { setList([]); } };
+  const listSaved = async () => { try { setList(await listStudioGraphics({ basic: false, keep: (s) => s.tool === TOOL })); } catch { setList([]); toast.error('The saved graphics could not be loaded.'); } };
   const save = async () => {
     setSaving('busy');
     try {

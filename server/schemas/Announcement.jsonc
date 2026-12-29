@@ -38,10 +38,6 @@
       ],
       "default": "general"
     },
-    "target_page": {
-      "type": "string",
-      "description": "Show only on this page (e.g. Home, Graphics). Leave empty for all pages."
-    },
     "link_url": {
       "type": "string",
       "description": "Optional link for Check it out button"

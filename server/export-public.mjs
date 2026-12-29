@@ -25,13 +25,13 @@ const OUT = path.join(ROOT, 'public/static-data');
 const PUB_UPLOADS = path.join(ROOT, 'public/uploads');
 
 const SETTINGS_FIELDS = [
-  'id', 'site_name', 'version', 'description', 'logo_url', 'banner_url', 'tcm_logo_url',
+  'id', 'site_name', 'description', 'logo_url', 'tcm_logo_url',
   'twitter_url', 'facebook_url', 'instagram_url', 'youtube_url', 'discord_url', 'buymeacoffee_url',
   'site_disabled', 'disabled_title', 'disabled_message', 'countdown_enabled', 'countdown_title',
-  'countdown_description', 'countdown_target', 'countdown_display', 'location_search_enabled',
+  'countdown_description', 'countdown_target', 'countdown_display',
   'storm_text', 'sunny_text', 'created_date', 'updated_date',
 ];
-const PUBLIC_ENTITIES = ['NewsArticle', 'Announcement', 'AppUpdate', 'MenuItemConfig', 'PublishedFeatures'];
+const PUBLIC_ENTITIES = ['NewsArticle', 'Announcement', 'AppUpdate'];
 const SECRET = /key|token|secret|password|passcode|access_code|email|phone|ip_?address|created_by|session/i;
 
 const scrub = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !SECRET.test(k)));

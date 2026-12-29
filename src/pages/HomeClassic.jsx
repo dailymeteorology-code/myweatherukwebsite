@@ -2,14 +2,15 @@
    request ("on PC have the website go back to how it was which was the home page being first not the location
    weather"). Phones keep the app's Home (the weather where you are) and its tabs. This is the file from before
    5.59.000, less the pull to refresh and the first-visit pop-ups (the Layout shows those now). */
-import React, { useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { mwuk } from '@/api/mwuk';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useWarnings } from '@/hooks/useWarnings';
+import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle, CloudSun, RefreshCw, Loader2, ChevronDown,
-  ExternalLink, Sparkles, Megaphone, Zap, History } from
+  ExternalLink, History } from
 'lucide-react';
 import WarningCard from '@/components/WarningCard';
 import SocialLinks from '@/components/SocialLinks';
@@ -243,71 +244,6 @@ function injectThemeStyles() {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const SEV_RANK = { Yellow: 1, Amber: 2, Red: 3 };
-const SEV_DOT = { Yellow: '#facc15', Amber: '#f59e0b', Red: '#ef4444' };
-
-function classifyWarnings(allWarnings) {
-  const now = new Date();
-  const active = [],upcoming = [],past = [];
-  for (const w of allWarnings) {
-    const from = w.validFrom ? new Date(w.validFrom) : null;
-    const to = w.validTo ? new Date(w.validTo) : null;
-    if (to && to < now) past.push(w);else
-    if (from && from > now) upcoming.push(w);else
-    active.push(w);
-  }
-  return { active, upcoming, past };
-}
-
-/**
- * The next scheduled warnings refresh: the next ten-minute slot (SLOT_MINUTES in
- * server/functions/getMetOfficeWarnings.js). This said ":00 or :30", a cadence
- * the server stopped using, so a record without `next_at` counted down to the
- * wrong time.
- *
- * The server fetches on those boundaries and nowhere else — opening the page
- * never triggers a fetch — so this countdown is the same for every visitor.
- * When the cached record carries the server's own `next_at`, that wins; this is
- * only the fallback for a record written before that field existed.
- */
-const SLOT_MINUTES = 10;
-function getNextRefreshTime(record) {
-  const fromServer = record?.next_at ? new Date(record.next_at) : null;
-  if (fromServer && !Number.isNaN(fromServer.getTime()) && fromServer > new Date()) {
-    return fromServer;
-  }
-  const next = new Date();
-  next.setSeconds(0, 0);
-  next.setMinutes(Math.floor(next.getMinutes() / SLOT_MINUTES) * SLOT_MINUTES + SLOT_MINUTES);
-  return next;
-}
-
-function normaliseManualWarning(w) {
-  return {
-    ...w,
-    validFrom: w.valid_from ?? null,
-    validTo: w.valid_to ?? null,
-    affectedAreas: w.areas ?? [],
-    // WarningMap reads `regions` (array) / `region` to draw polygons — manual
-    // warnings store their areas under `areas`, so mirror them onto `regions`
-    // so the map renders for manual warnings exactly like Met Office ones.
-    regions: Array.isArray(w.regions) ? w.regions : (w.areas ?? []),
-    isManual: true
-  };
-}
-
-function classifyManualWarnings(warnings, now) {
-  const active = [],upcoming = [],past = [];
-  for (const w of warnings) {
-    const from = w.validFrom ? new Date(w.validFrom) : null;
-    const to = w.validTo ? new Date(w.validTo) : null;
-    if (to && to <= now) past.push(w);else
-    if (from && from > now) upcoming.push(w);else
-    active.push(w);
-  }
-  return { active, upcoming, past };
-}
-
 
 // ─── Section header ──────────────────────────────────────────────────────────
 
@@ -405,7 +341,6 @@ function LoadingSpinner({ label }) {
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function HomeClassic() {
-  const queryClient = useQueryClient();
   // ── Theme ──
   // Home shares the app-wide theme state (the same ThemeContext the hamburger
   // menu and the theme-toggle button use). Previously Home kept its OWN local
@@ -435,18 +370,14 @@ export default function HomeClassic() {
     return () => document.documentElement.classList.remove('summer-theme');
   }, [summerThemeOn]);
 
-  // ── Met Office warnings ──
-  const [warnings, setWarnings] = useState([]);
-  const [upcomingWarnings, setUpcomingWarnings] = useState([]);
-  const [allWarnings, setAllWarnings] = useState([]);
-  const [loadingWarnings, setLoadingWarnings] = useState(true);
-  const [lastUpdated, setLastUpdated] = useState(null);
-  const [nextUpdate, setNextUpdate] = useState(null);
-  const [warningsSource, setWarningsSource] = useState(null);
+  // ── The warnings: the Met Office's and our own, as every page has them (hooks/useWarnings.js) ──
+  const {
+    mergedActive, mergedUpcoming, mergedAll, loadingWarnings, unread, refreshing, lastUpdated, nextUpdate, warningsSource,
+    fetchWarnings, deleteManualWarning, statusDot, statusText, redWildfire, now,
+  } = useWarnings();
 
   // ── UI ──
   const [isOwner, setIsOwner] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [severityFilter, setSeverityFilter] = useState(null);
   /* null = follow the content: whichever of in-force / upcoming has something
      in it. Once the reader picks a tab, their pick sticks. */
@@ -458,104 +389,12 @@ export default function HomeClassic() {
   const [showWarningsArchive, setShowWarningsArchive] = useState(false);
 
 
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-
-  // ── Announcements and app updates ──
-  /* No initialData: with it the queries reported "loaded" at once, empty, before anything had
-     been fetched. */
-  const { data: announcements = [], isSuccess: announcementsLoaded } = useQuery({
-    queryKey: ['announcements'],
-    queryFn: async () => {try {return (await mwuk.entities.Announcement.filter({ is_active: true }, '-created_date')) || [];} catch {return [];}},
-    retry: 2, retryDelay: 1000
-  });
-  const { data: appUpdates = [], isSuccess: updatesLoaded } = useQuery({
-    queryKey: ['appUpdates'],
-    // Every PUBLISHED app update shows in the banner stack alongside active announcements.
-    queryFn: async () => { try { return (await mwuk.entities.AppUpdate.filter({ is_published: true }, '-created_date')) || []; } catch { return []; } },
-    retry: 1, retryDelay: 2000
-  });
-
   // ── Auth bootstrap ──
   useEffect(() => {
     mwuk.auth.me().
     then((user) => setIsOwner(user?.role === 'admin')).
     catch(() => setIsOwner(false));
   }, []);
-
-
-  const loadWarningsFromDB = useCallback(async (retries = 2) => {
-    setLoadingWarnings(true);
-    try {
-      const records = await mwuk.entities.CachedWarnings.list();
-      const record = records?.[0];
-      if (record) {
-        const all = Array.isArray(record.all_warnings) ? record.all_warnings : [];
-        const { active, upcoming } = classifyWarnings(all);
-        setWarnings(active);setUpcomingWarnings(upcoming);setAllWarnings(all);
-        setLastUpdated(record.fetched_at ? new Date(record.fetched_at) : null);
-        setWarningsSource(record.source || null);
-      } else {
-        setWarnings([]);setUpcomingWarnings([]);setAllWarnings([]);
-      }
-      setNextUpdate(getNextRefreshTime(record));
-      return !!record;
-    } catch (error) {
-      if (retries > 0) setTimeout(() => loadWarningsFromDB(retries - 1), 1500);else
-      {console.error('Error loading warnings:', error);setWarnings([]);setUpcomingWarnings([]);}
-    } finally {
-      setLoadingWarnings(false);
-    }
-  }, []);
-
-  const fetchWarnings = useCallback(async (retries = 2) => {
-    setRefreshing(true);setLoadingWarnings(true);
-    try {
-      await mwuk.refreshWarnings();
-      await loadWarningsFromDB();
-    } catch (error) {
-      if (retries > 0) setTimeout(() => fetchWarnings(retries - 1), 1500);else
-      {console.error('Error fetching:', error);setLoadingWarnings(false);}
-    } finally {
-      setRefreshing(false);
-    }
-  }, [loadWarningsFromDB]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const found = await loadWarningsFromDB();
-      // ─── Cold-start bootstrap ─────────────────────────────────────────
-      // If the CachedWarnings collection is empty (e.g. first ever page-load
-      // on a fresh deployment, or after the cache was cleared), the public
-      // Home page would otherwise stay empty until an admin manually pressed
-      // Refresh. Trigger a one-off background fetch so data loads automatically.
-      // (`false` only when the read worked and found nothing — a failed read
-      // retries on its own.)
-      if (!cancelled && found === false) {
-        mwuk.refreshWarnings()
-          .then(() => loadWarningsFromDB())
-          .catch((e) => console.warn('[Home] cold-start warnings fetch failed:', e?.message));
-      }
-    })();
-
-    const unsub = mwuk.entities.CachedWarnings.subscribe((event) => {
-      if (event.type === 'create' || event.type === 'update') {
-        try {
-          const all = Array.isArray(event.data?.all_warnings) ? event.data.all_warnings : [];
-          const { active, upcoming } = classifyWarnings(all);
-          setWarnings(active);setUpcomingWarnings(upcoming);setAllWarnings(all);
-          setLastUpdated(event.data?.fetched_at ? new Date(event.data.fetched_at) : new Date());
-          setWarningsSource(event.data?.source || null);
-          setNextUpdate(getNextRefreshTime(event.data));
-        } catch (err) {console.error('Warning update error:', err);}
-      }
-    });
-    return () => { cancelled = true; unsub(); };
-  }, [loadWarningsFromDB]);
 
 
   // ── Remote queries ──
@@ -583,85 +422,29 @@ export default function HomeClassic() {
 
   const { data: featuredGraphics = [] } = useQuery({
     queryKey: ['featuredGraphics'],
-    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [];} catch {return [];}},
+    queryFn: async () => (await mwuk.entities.WeatherGraphic.filter({ is_featured: true, published: true }, '-created_date', 6)) || [],
     retry: 2, retryDelay: 1000
   });
 
-  const { data: forecasts = [] } = useQuery({
+  const { data: forecasts = [], isLoading: graphicsLoading, isError: graphicsFailed } = useQuery({
     queryKey: ['forecasts'],
-    queryFn: async () => {try {return (await mwuk.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [];} catch {return [];}},
-    initialData: [], retry: 2, retryDelay: 1000
+    queryFn: async () => (await mwuk.entities.WeatherGraphic.filter({ is_forecast: true }, '-created_date', 50)) || [],
+    retry: 2, retryDelay: 1000, refetchInterval: (q) => (q.state.status === 'error' ? 30e3 : false)
   });
 
   /* A MyWeatherUK graphic in force is the most important thing we publish, so while one is
      (not archived, not expired) the graphics section moves up to sit right under the title. */
   const graphicsOnTop = forecasts.some((f) => !f.is_archived && (!f.expires_at || new Date(f.expires_at) > now));
 
-  const { data: rawManualWarnings = [] } = useQuery({
-    queryKey: ['manualWarnings'],
-    queryFn: async () => {try {return (await mwuk.entities.ManualWarning.list('-valid_from')) || [];} catch {return [];}},
-    refetchInterval: 30000, retry: 2, retryDelay: 1000
-  });
-
-  const normalisedManual = rawManualWarnings.filter((w) => w.is_published).map(normaliseManualWarning);
-  const { active: manualActive, upcoming: manualUpcoming } = classifyManualWarnings(normalisedManual, now);
-
-  // ── Manual warnings with a hand-drawn area OVERRIDE the auto Met Office ones ──
-  // When an admin updates a warning and draws the exact area on the map, that
-  // warning takes over: the auto Met Office warnings of the same type are hidden
-  // so only the admin's drawn area is shown.
-  const hasDrawnArea = (w) => Array.isArray(w.area_drawing) && w.area_drawing.length > 0;
-  const overriddenTypes = new Set(
-    [...manualActive, ...manualUpcoming].filter(hasDrawnArea).map((w) => (w.type || '').toLowerCase())
-  );
-  const isOverridden = (w) => overriddenTypes.has((w.type || '').toLowerCase());
-
-  const mergedActive = [...warnings.filter((w) => !isOverridden(w)), ...manualActive];
-  const mergedUpcoming = [...upcomingWarnings.filter((w) => !isOverridden(w)), ...manualUpcoming];
-  const mergedAll = [...allWarnings.filter((w) => !isOverridden(w)), ...normalisedManual];
-
-  // ── Admin-only delete of a manual warning straight from the home page ──
-  const deleteManualWarning = useCallback(async (warning) => {
-    if (!warning?.id || !warning?.isManual) return;
-    if (!window.confirm(`Delete "${warning.title || warning.type + ' Warning'}"? This cannot be undone.`)) return;
-    try {
-      await mwuk.entities.ManualWarning.delete(warning.id);
-      queryClient.invalidateQueries({ queryKey: ['manualWarnings'] });
-    } catch (e) {
-      console.error('Failed to delete warning:', e);
-      window.alert('Could not delete the warning. Please try again.');
-    }
-  }, [queryClient]);
-
   const filteredWarnings = severityFilter ? mergedActive.filter((w) => w.severity === severityFilter) : mergedActive;
   const filteredUpcoming = severityFilter ? mergedUpcoming.filter((w) => w.severity === severityFilter) : mergedUpcoming;
 
-  /* The status line under the title. It used to count upcoming warnings as "in force" whenever
-     nothing was in force yet — on the eve of a storm it said "3 warnings in force" above an
-     empty In force tab. Its dot takes the worst warning in force. */
-  const worstActive = mergedActive.reduce(
-    (worst, w) => ((SEV_RANK[w.severity] || 0) > (SEV_RANK[worst] || 0) ? w.severity : worst), null);
-  const statusDot = SEV_DOT[worstActive] || (mergedUpcoming.length ? '#38bdf8' : '#34d399');
-  const statusText = mergedActive.length
-    ? `${mergedActive.length} warning${mergedActive.length === 1 ? '' : 's'} in force`
-      + (mergedUpcoming.length ? ` · ${mergedUpcoming.length} upcoming` : '')
-    : mergedUpcoming.length
-      ? `No warnings in force · ${mergedUpcoming.length} upcoming`
-      : 'No weather warnings in force';
-  /* …and it takes you to them, on the tab it is talking about. */
+  /* the status line under the title takes you to them, on the tab it is talking about */
   const goToWarnings = () => {
     setSeverityFilter(null);
     setWarnTab(mergedActive.length || !mergedUpcoming.length ? 'active' : 'upcoming');
     document.getElementById('activeWarnings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-
-  // ── Red Wild Fire nationwide banner ──
-  // The Met Office does not issue wildfire warnings; a Red "Wild Fire" manual
-  // warning is treated as a Scotland/UK-wide government alert and is called out
-  // under the active-warning dot at the top of the page.
-  const redWildfire = mergedActive.some(
-    (w) => (w.type || '').toLowerCase() === 'wild fire' && (w.severity || '').toLowerCase() === 'red'
-  );
 
   /* The admin's countdown (Admin Settings → Site Control): switched on, with a target, and set
      to show on the home page. */
@@ -797,6 +580,9 @@ export default function HomeClassic() {
                   </div>
                 ))}
               </motion.div>
+            ) : unread ? (
+              <EmptyState key="unread" icon={AlertTriangle} iconColor="var(--ink-3)"
+                title="The warnings could not be loaded" body="Please try again in a minute, or look at the Met Office’s own page below." />
             ) : (
               <EmptyState
                 key={`empty-${currentTab.id}-${severityFilter}`}
@@ -877,7 +663,7 @@ export default function HomeClassic() {
 
             {settings?.logo_url && (
               <motion.img
-                src={settings.logo_url} alt=""
+                src={sized(settings.logo_url, 320)} alt=""
                 style={{
                   height: 'clamp(56px, 11vw, 92px)', width: 'auto',
                   margin: '0 auto clamp(16px, 3vw, 24px)', display: 'block',
@@ -1022,67 +808,8 @@ export default function HomeClassic() {
             Rendered once. It used to appear in two places in the tree, the same
             component with the same props, picked between by whether the list was
             empty — which only moved where its empty state landed. */}
-        {!graphicsOnTop && <div id="forecasts"><ForecastSection forecasts={forecasts} isOwner={isOwner} /></div>}
+        {!graphicsOnTop && <div id="forecasts"><ForecastSection forecasts={forecasts} isOwner={isOwner} loading={graphicsLoading} failed={graphicsFailed} /></div>}
 
-        {/* ══ WHAT'S NEW ════════════════════════════════════════════════════════ */}
-        {settings?.news_title?.trim() && (() => {
-          const cat = (settings.news_category || 'announcement').toLowerCase();
-          const meta = {
-            announcement: { color: '#38bdf8', label: 'Announcement', Icon: Megaphone },
-            update:       { color: '#34d399', label: 'Update',       Icon: Sparkles },
-            alert:        { color: '#f59e0b', label: 'Alert',        Icon: AlertTriangle },
-            feature:      { color: '#a78bfa', label: 'New feature',  Icon: Zap },
-          }[cat] || { color: '#38bdf8', label: 'Announcement', Icon: Megaphone };
-          const { Icon: CatIcon } = meta;
-          const publishedAt = settings.news_published_at ? new Date(settings.news_published_at) : null;
-          return (
-            <Section id="news">
-              <SectionHeader eyebrow="From us" title="What's new" />
-              <Pane>
-                <div className="flex items-center flex-wrap" style={{ marginBottom: 13, gap: 10 }}>
-                  <span style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    padding: '4px 11px', borderRadius: 99,
-                    background: `${meta.color}1f`, border: `1px solid ${meta.color}44`,
-                    color: meta.color, fontSize: 11, fontWeight: 800,
-                    letterSpacing: '0.08em', textTransform: 'uppercase',
-                  }}>
-                    <CatIcon style={{ width: 11, height: 11 }} />{meta.label}
-                  </span>
-                  {publishedAt && (
-                    <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-                      {publishedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </span>
-                  )}
-                </div>
-
-                <h3 style={{
-                  margin: '0 0 9px', fontSize: 'clamp(1.05rem, 3vw, 1.35rem)', fontWeight: 700,
-                  letterSpacing: '-0.025em', lineHeight: 1.25, color: 'var(--ink-1)',
-                }}>
-                  {settings.news_title}
-                </h3>
-
-                {settings.news_body && (
-                  <p className="lg-body" style={{ margin: 0, whiteSpace: 'pre-line', maxWidth: '68ch' }}>
-                    {settings.news_body}
-                  </p>
-                )}
-
-                {settings.news_link_url && settings.news_link_label && (
-                  <a
-                    href={settings.news_link_url}
-                    target={settings.news_link_url.startsWith('http') ? '_blank' : undefined}
-                    rel="noopener noreferrer"
-                    style={{ ...quietBtn, marginTop: 16, textDecoration: 'none', color: 'var(--ink-1)' }}>
-                    {settings.news_link_label}
-                    <ExternalLink style={{ width: 13, height: 13 }} />
-                  </a>
-                )}
-              </Pane>
-            </Section>
-          );
-        })()}
 
         {/* ══ GRAPHICS ══════════════════════════════════════════════════════════ */}
         {featuredGraphics?.length > 0 && (

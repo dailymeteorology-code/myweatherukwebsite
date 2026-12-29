@@ -409,7 +409,7 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     if (londonDayBounds(req.params.date)[1] > Date.now()) return res.status(404).json({ error: 'that day has not finished' });
     const run = SAFE_ID.test(req.query.run || '') ? req.query.run : null;
     const v = verifier.day(req.params.date, run);
-    return v ? res.json(v) : res.status(404).json({ error: 'no Main Run in the archive forecast that day' });
+    return v ? res.json(v) : res.status(404).json({ error: 'no run in the archive forecast that day' });
   });
 
   if (schedule) {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AC, ADMIN_FONT, tint } from '@/components/admin/adminTheme';
 import { mwuk } from '@/api/mwuk';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -8,9 +8,13 @@ import {
   ShieldAlert, Clock, CheckCircle2, History, AlertTriangle, MapPin, EyeOff, Download, CloudDownload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { format, isValid } from 'date-fns';
 import MobileSelect from '@/components/MobileSelect';
 import ImpactDrawingMap from '@/components/ImpactDrawingMap';
+import { classifyManualWarnings, normaliseManualWarning } from '@/hooks/useWarnings';
+import { fromUkInput, toUkInput, ukZone } from '@/lib/ukZone';
+import { groupAreas, SEV_HEX } from '@/components/warnings/MetOfficeWarning';
+import { findPlaces, isWholeUk, loadPlaces } from '@/lib/ukWarningAreas';
+import { areaOf, placesNamed, polygonsOf, warningKind } from '@/lib/warningRules';
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 /* the admin colours: CSS variables that Admin Settings sets for its light and dark themes */
@@ -28,15 +32,20 @@ const inputBase = {
 };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const TYPES = ['Rain', 'Snow', 'Ice', 'Wind', 'Thunderstorms', 'Fog', 'Extreme Heat', 'Wild Fire', 'Other'];
+const TYPES = ['Rain', 'Snow', 'Ice', 'Snow & Ice', 'Wind', 'Thunderstorms', 'Fog', 'Extreme Heat', 'Wild Fire', 'Other'];
+/* the choices, with the one a warning came with: the Met Office also issues two in one ("Rain & Wind") */
+const typesWith = (type) => (!type || TYPES.includes(type) ? TYPES : [...TYPES.slice(0, -1), type, 'Other']);
 const SEVERITIES = ['Yellow', 'Amber', 'Red'];
-const STATUSES = ['active', 'upcoming', 'past'];
 
 const SEV = {
   Yellow: { bg: 'rgba(251,191,36,0.15)', text: '#fbbf24', border: 'rgba(251,191,36,0.3)', dot: '#fbbf24' },
   Amber:  { bg: 'rgba(251,146,60,0.15)', text: '#fb923c', border: 'rgba(251,146,60,0.3)', dot: '#fb923c' },
   Red:    { bg: 'rgba(248,113,113,0.15)', text: '#f87171', border: 'rgba(248,113,113,0.3)', dot: '#f87171' },
 };
+
+/* where a warning stands: worked out from its dates, as the site does */
+const STAT_WORDS = { active: 'in force', upcoming: 'upcoming', past: 'past' };
+const ukWhen = (iso) => { const t = new Date(iso); return Number.isNaN(t.getTime()) ? '' : `${t.toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} ${ukZone(t)}`; };
 
 const STAT = {
   active:   { bg: 'rgba(74,222,128,0.08)',  text: '#4ade80', border: 'rgba(74,222,128,0.2)',  icon: CheckCircle2 },
@@ -45,7 +54,7 @@ const STAT = {
 };
 
 const EMPTY = {
-  title: '', type: 'Rain', severity: 'Yellow', status: 'active',
+  title: '', type: 'Rain', severity: 'Yellow',
   description: '', areas: [], valid_from: '', valid_to: '', is_published: true,
 };
 
@@ -53,34 +62,22 @@ const EMPTY = {
 // can adjust its details and draw the area before publishing it as a warning.
 function metToEditing(w) {
   const rawType = (w.type || '').trim();
-  const typeMatch = TYPES.find(t => t.toLowerCase() === rawType.toLowerCase())
-    || TYPES.find(t => t.toLowerCase().startsWith(rawType.toLowerCase()))
-    || (/thunder/i.test(rawType) ? 'Thunderstorms' : 'Other');
+  const typeMatch = TYPES.find(t => warningKind({ type: t }) === warningKind(w)) || rawType || 'Other';
   const sevMatch = SEVERITIES.find(s => s.toLowerCase() === (w.severity || '').toLowerCase()) || 'Yellow';
-  const regions = Array.isArray(w.regions) ? w.regions : (w.region ? [w.region] : []);
-  const now = new Date();
-  const to = w.validTo ? new Date(w.validTo) : null;
-  const from = w.validFrom ? new Date(w.validFrom) : null;
-  const status = (to && to < now) ? 'past' : (from && from > now) ? 'upcoming' : 'active';
-  const toLocal = (iso) => {
-    if (!iso) return '';
-    const d = new Date(iso);
-    return isValid(d) ? format(d, "yyyy-MM-dd'T'HH:mm") : '';
-  };
-  const desc = [w.description, w.impacts && `Impacts: ${w.impacts}`].filter(Boolean).join('\n\n');
+  const regions = groupAreas(w).map((g) => g.region);
+  const expect = Array.isArray(w.whatToExpect) ? w.whatToExpect.filter(Boolean) : [];
+  const desc = [w.description, expect.length ? expect.map(t => `• ${t}`).join('\n') : w.impacts !== w.furtherDetails && w.impacts, w.furtherDetails].filter(Boolean).join('\n\n');
   return {
     ...EMPTY,
     title: `${typeMatch} Warning${regions.length ? ` — ${regions.slice(0, 2).join(', ')}` : ''}`,
     type: typeMatch,
     severity: sevMatch,
-    status,
     description: desc,
-    // Keep both: areas (text chips) AND regions (so WarningMap renders region
-    // polygons immediately, until the admin draws a custom area).
-    areas: regions,
-    regions,
-    valid_from: toLocal(w.validFrom),
-    valid_to: toLocal(w.validTo),
+    areas: placesNamed(w),
+    /* the Met Office's own outline, to keep as it is or to clear and draw again */
+    area_drawing: (areaOf(w) || []).flatMap(polygonsOf).map(([outer]) => ({ latLngs: outer.map(([lon, lat]) => [lat, lon]) })),
+    valid_from: toUkInput(w.validFrom),
+    valid_to: toUkInput(w.validTo),
     is_published: true,
   };
 }
@@ -124,16 +121,10 @@ function Field({ label, hint, required, children }) {
 
 
 // ─── Warning Row ──────────────────────────────────────────────────────────────
-function WarningRow({ warning: w, onEdit, onDelete, deleting }) {
+function WarningRow({ warning: w, state, onEdit, onDelete, deleting }) {
   const sev = SEV[w.severity] || SEV.Yellow;
-  const stat = STAT[w.status] || STAT.past;
+  const stat = STAT[state] || STAT.past;
   const StatIcon = stat.icon;
-
-  const fmtDate = d => {
-    if (!d) return null;
-    const p = new Date(d);
-    return isValid(p) ? format(p, 'dd MMM HH:mm') : d;
-  };
 
   return (
     <div style={{
@@ -165,7 +156,7 @@ function WarningRow({ warning: w, onEdit, onDelete, deleting }) {
             {w.type}
           </span>
           <span style={{ fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 4, background: stat.bg, color: stat.text, border: `1px solid ${stat.border}` }}>
-            <StatIcon style={{ width: 10, height: 10 }} />{w.status}
+            <StatIcon style={{ width: 10, height: 10 }} />{STAT_WORDS[state]}
           </span>
           {!w.is_published && (
             <span style={{ fontSize: 10, fontWeight: 600, padding: '2px 7px', borderRadius: 6, background: C.surface3, color: C.textFaint, border: `1px solid ${C.border2}` }}>
@@ -182,9 +173,9 @@ function WarningRow({ warning: w, onEdit, onDelete, deleting }) {
           {(w.valid_from || w.valid_to) && (
             <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: C.textDim }}>
               <Clock style={{ width: 11, height: 11 }} />
-              {w.valid_from && `From ${fmtDate(w.valid_from)}`}
+              {w.valid_from && `From ${ukWhen(w.valid_from)}`}
               {w.valid_from && w.valid_to && ' · '}
-              {w.valid_to && `To ${fmtDate(w.valid_to)}`}
+              {w.valid_to && `To ${ukWhen(w.valid_to)}`}
             </span>
           )}
           {w.areas?.length > 0 && (
@@ -229,10 +220,33 @@ function GroupHeader({ status, count }) {
       <div style={{ width: 24, height: 24, borderRadius: 7, background: stat.bg, border: `1px solid ${stat.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <Icon style={{ width: 12, height: 12, color: stat.text }} />
       </div>
-      <span style={{ fontSize: 11.5, fontWeight: 700, color: stat.text, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{status}</span>
+      <span style={{ fontSize: 11.5, fontWeight: 700, color: stat.text, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{STAT_WORDS[status] || status}</span>
       <span style={{ fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: stat.bg, color: stat.text, border: `1px solid ${stat.border}` }}>{count}</span>
       <div style={{ flex: 1, height: 1, background: `${stat.border}` }} />
     </div>
+  );
+}
+
+/* Where the warning being written will count. Without a drawing the maps, the place pages and the home page go by the names: a name none of them
+   knows is said here, as nobody would see a warning for it there. */
+function WhereItCounts({ names, drawn }) {
+  const [unknown, setUnknown] = useState([]);
+  const asked = names.filter((n) => !isWholeUk(n)).join('|');
+  useEffect(() => {
+    let live = true;
+    setUnknown([]);
+    if (!drawn && asked) findPlaces(asked.split('|')).then((r) => { if (live && !r.unread) setUnknown(r.unknown); });
+    return () => { live = false; };
+  }, [asked, drawn]);
+  const some = unknown.length > 0, all = !names.length || names.some(isWholeUk) || unknown.length === names.length;
+  return (
+    <p style={{ margin: 0, fontSize: 12, lineHeight: 1.6, color: some ? C.amber : C.textMid }}>
+      {drawn ? 'It counts inside the area drawn below; these names are only shown with it.'
+        : <>
+          {some && `The maps do not know ${unknown.map((n) => `“${n}”`).join(', ')}: name the county or council it is in, or draw the area below. `}
+          {all ? 'As it stands it counts for the whole of the UK.' : some ? 'As it stands it counts only in the others.' : 'It counts in the whole of each place named, unless you draw the area below.'}
+        </>}
+    </p>
   );
 }
 
@@ -243,6 +257,8 @@ export default function ManualWarningsAdmin() {
   const [areaInput, setAreaInput] = useState('');
 
   const [showImport, setShowImport] = useState(false);
+  const [places, setPlaces] = useState([]);                              // the names the maps know, offered while typing
+  useEffect(() => { loadPlaces().then((p) => setPlaces(p.names)).catch(() => {}); }, []);
 
   const { data: warnings = [], isLoading } = useQuery({
     queryKey: ['manualWarnings'],
@@ -262,30 +278,32 @@ export default function ManualWarningsAdmin() {
     },
   });
 
+  /* the list here, the home page's own, and the counts of the overview and the menu */
+  const changed = () => { queryClient.invalidateQueries({ queryKey: ['manualWarnings'] }); queryClient.invalidateQueries({ queryKey: ['admin-ov'] }); };
+
   const importMet = (w) => { setEditing(metToEditing(w)); setAreaInput(''); setShowImport(false); };
 
   const saveMutation = useMutation({
     mutationFn: async (data) => {
-      // `regions` is only used in-memory for the import flow / map preview — it's
-      // not a ManualWarning field, so drop it before persisting (areas covers it).
-      const { regions: _regions, ...clean } = data;
-      const payload = { ...clean, valid_from: clean.valid_from || null, valid_to: clean.valid_to || null };
+      /* `status` is what older ones still carry: not kept. The dates are kept as the moments they are. */
+      const { status: _status, ...clean } = data;
+      const payload = { ...clean, valid_from: fromUkInput(clean.valid_from), valid_to: fromUkInput(clean.valid_to) };
       if (clean.id) { const { id, ...rest } = payload; return mwuk.entities.ManualWarning.update(id, rest); }
       return mwuk.entities.ManualWarning.create(payload);
     },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['manualWarnings'] }); closeForm(); toast.success('Warning saved'); },
-    onError: () => toast.error('Failed to save warning'),
+    onSuccess: () => { changed(); closeForm(); toast.success('Warning saved'); },
+    onError: (e) => toast.error(`The warning was not saved: ${e?.message || 'please try again'}`),
   });
 
   const deleteMutation = useMutation({
     mutationFn: id => mwuk.entities.ManualWarning.delete(id),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['manualWarnings'] }); toast.success('Warning deleted'); },
-    onError: () => toast.error('Failed to delete'),
+    onSuccess: () => { changed(); toast.success('Warning deleted'); },
+    onError: (e) => toast.error(`The warning was not deleted: ${e?.message || 'please try again'}`),
   });
 
   const openNew = () => { setEditing({ ...EMPTY }); setAreaInput(''); };
   const closeForm = () => { setEditing(null); setAreaInput(''); };
-  const openEdit = w => { setEditing({ ...w, valid_from: w.valid_from?.slice(0, 16) || '', valid_to: w.valid_to?.slice(0, 16) || '' }); setAreaInput(''); };
+  const openEdit = w => { setEditing({ ...w, valid_from: toUkInput(w.valid_from), valid_to: toUkInput(w.valid_to) }); setAreaInput(''); };
   const patch = (k, v) => setEditing(p => ({ ...p, [k]: v }));
 
   const addArea = () => {
@@ -295,8 +313,18 @@ export default function ManualWarningsAdmin() {
     setAreaInput('');
   };
 
-  const grouped = { active: [], upcoming: [], past: [] };
-  warnings.forEach(w => { if (grouped[w.status]) grouped[w.status].push(w); });
+  const grouped = Object.fromEntries(Object.entries(classifyManualWarnings(warnings.map((w) => ({ ...normaliseManualWarning(w), record: w })), new Date()))
+    .map(([state, list]) => [state, list.map((w) => w.record)]));
+
+  /* where the warning being written stands by its dates, in words */
+  const from = fromUkInput(editing?.valid_from), to = fromUkInput(editing?.valid_to);
+  const backwards = !!from && !!to && to <= from;
+  const cannotSave = saveMutation.isPending || !editing?.title?.trim() || backwards;
+  const now = new Date().toISOString();
+  const standing = backwards ? 'It ends before it begins: please check the two times.'
+    : to && to <= now ? 'By these times it is over: it would only be found in the archive.'
+      : from && from > now ? `Upcoming: in force from ${ukWhen(from)}${to ? ` to ${ukWhen(to)}` : ', with no end'}.`
+        : `In force as soon as it is published${to ? `, until ${ukWhen(to)}` : ', until you delete it or give it an end'}.`;
 
   if (isLoading) return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}>
@@ -317,7 +345,7 @@ export default function ManualWarningsAdmin() {
           </div>
           <div>
             <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: C.text }}>Manual Warnings</p>
-            <p style={{ margin: 0, fontSize: 11, color: C.textDim }}>{warnings.length} total · {grouped.active.length} active</p>
+            <p style={{ margin: 0, fontSize: 11, color: C.textDim }}>{warnings.length} in total · {grouped.active.length} in force</p>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -354,7 +382,7 @@ export default function ManualWarningsAdmin() {
               <span style={{ fontSize: 13, fontWeight: 700, color: C.text }}>Auto Met Office Warnings</span>
             </div>
             <p style={{ margin: '0 0 14px', fontSize: 11.5, color: C.textDim, lineHeight: 1.6 }}>
-              Pick a warning to load it into the editor — then adjust the details and draw the exact area before publishing.
+              Pick a warning to load it into the editor with its area, then change what you like and publish it as ours.
             </p>
             {metLoading ? (
               <div style={{ display: 'flex', justifyContent: 'center', padding: '20px 0' }}>
@@ -368,7 +396,7 @@ export default function ManualWarningsAdmin() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {metWarnings.map((w, i) => {
                   const sev = SEV[w.severity] || SEV.Yellow;
-                  const regions = Array.isArray(w.regions) ? w.regions : (w.region ? [w.region] : []);
+                  const regions = groupAreas(w).map((g) => g.region);
                   return (
                     <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', background: C.surface2, border: `1px solid ${C.border}`, borderLeft: `3px solid ${sev.dot}`, borderRadius: 12 }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -437,7 +465,7 @@ export default function ManualWarningsAdmin() {
               <Field label="Warning Type">
                 <div className="hidden sm:block">
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {TYPES.map(t => {
+                    {typesWith(editing.type).map(t => {
                       const active = editing.type === t;
                       return (
                         <button key={t} type="button" onClick={() => patch('type', t)}
@@ -453,14 +481,14 @@ export default function ManualWarningsAdmin() {
                   <MobileSelect
                     value={editing.type}
                     onChange={v => patch('type', v)}
-                    options={TYPES.map(t => ({ value: t, label: t }))}
+                    options={typesWith(editing.type).map(t => ({ value: t, label: t }))}
                     placeholder="Select type..."
                     label="Warning Type"
                   />
                 </div>
               </Field>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+              <div>
                 {/* Severity */}
                 <Field label="Severity">
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -476,21 +504,6 @@ export default function ManualWarningsAdmin() {
                   </div>
                 </Field>
 
-                {/* Status */}
-                <Field label="Status">
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    {STATUSES.map(s => {
-                      const sc = STAT[s];
-                      const Icon = sc.icon;
-                      const active = editing.status === s;
-                      return (
-                        <button key={s} type="button" onClick={() => patch('status', s)}
-                          style={{ flex: 1, padding: '10px 0', borderRadius: 10, fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: FONT, transition: 'all 0.2s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, background: active ? sc.bg : C.surface3, border: `1.5px solid ${active ? sc.border : C.border2}`, color: active ? sc.text : C.textDim, textTransform: 'capitalize' }}
-                        ><Icon style={{ width: 11, height: 11 }} />{s}</button>
-                      );
-                    })}
-                  </div>
-                </Field>
               </div>
 
               {/* Visibility */}
@@ -505,19 +518,21 @@ export default function ManualWarningsAdmin() {
 
               {/* Date range */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <Field label="Valid From">
+                <Field label="Valid From (UK time)">
                   <DInput type="datetime-local" value={editing.valid_from || ''} onChange={e => patch('valid_from', e.target.value)} />
                 </Field>
-                <Field label="Valid To">
+                <Field label="Valid To (UK time)">
                   <DInput type="datetime-local" value={editing.valid_to || ''} onChange={e => patch('valid_to', e.target.value)} />
                 </Field>
               </div>
+              <p style={{ margin: '-10px 0 0', fontSize: 12, lineHeight: 1.6, color: backwards ? C.red : C.textMid }}>{standing}</p>
 
               {/* Areas */}
               <Field label="Areas Affected" hint="Press Enter or + to add. Comma-separated paste also works.">
                 <div style={{ display: 'flex', gap: 8 }}>
                   <DInput
                     placeholder="e.g. Yorkshire"
+                    list="mw-places"
                     value={areaInput}
                     onChange={e => setAreaInput(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addArea(); } }}
@@ -551,12 +566,15 @@ export default function ManualWarningsAdmin() {
                     ))}
                   </div>
                 )}
+                <datalist id="mw-places">{places.map((name) => <option key={name} value={name} />)}</datalist>
+                <WhereItCounts names={editing.areas || []} drawn={editing.area_drawing?.length > 0} />
               </Field>
 
               {/* Draw warning area */}
               <Field label="Warning Area" hint="Tap the pen icon, then click point-by-point around the area. The shape fills in as you go — press Finish when done. Shows to everyone exactly as drawn.">
                 <ImpactDrawingMap
                   isOwner
+                  color={SEV_HEX[editing.severity] || SEV_HEX.Yellow}
                   paths={editing.area_drawing || []}
                   onPathsChange={(paths) => patch('area_drawing', paths)}
                 />
@@ -566,8 +584,8 @@ export default function ManualWarningsAdmin() {
               <button
                 type="button"
                 onClick={() => saveMutation.mutate(editing)}
-                disabled={saveMutation.isPending || !editing?.title?.trim()}
-                style={{ width: '100%', padding: '12px 0', borderRadius: 12, fontSize: 13.5, fontWeight: 700, cursor: saveMutation.isPending || !editing?.title?.trim() ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: saveMutation.isPending || !editing?.title?.trim() ? C.surface3 : 'linear-gradient(135deg, #0ea5e9, #0284c7)', border: 'none', color: saveMutation.isPending || !editing?.title?.trim() ? C.textDim : '#fff', boxShadow: saveMutation.isPending || !editing?.title?.trim() ? 'none' : '0 4px 20px rgba(56,189,248,0.25)', transition: 'all 0.2s', fontFamily: FONT }}
+                disabled={cannotSave}
+                style={{ width: '100%', padding: '12px 0', borderRadius: 12, fontSize: 13.5, fontWeight: 700, cursor: cannotSave ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: cannotSave ? C.surface3 : 'linear-gradient(135deg, #0ea5e9, #0284c7)', border: 'none', color: cannotSave ? C.textDim : '#fff', boxShadow: cannotSave ? 'none' : '0 4px 20px rgba(56,189,248,0.25)', transition: 'all 0.2s', fontFamily: FONT }}
               >
                 {saveMutation.isPending ? <><Loader2 style={{ width: 15, height: 15, animation: 'spin 0.8s linear infinite' }} />Saving…</> : <><Save style={{ width: 15, height: 15 }} />{editing.id ? 'Update Warning' : 'Create Warning'}</>}
               </button>
@@ -585,7 +603,7 @@ export default function ManualWarningsAdmin() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {items.map(w => (
-                <WarningRow key={w.id} warning={w} onEdit={() => openEdit(w)}
+                <WarningRow key={w.id} warning={w} state={status} onEdit={() => openEdit(w)}
                   onDelete={() => { if (window.confirm(`Delete "${w.title}"?`)) deleteMutation.mutate(w.id); }}
                   deleting={deleteMutation.isPending} />
               ))}

@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { useLogo } from '@/components/MobileHeaderLogo';
+import { sized } from '@/lib/sizedImage';
 import BannerMarks from '@/components/nav/BannerMarks';
 import { useBack } from '@/lib/appBack';
 
@@ -9,12 +10,11 @@ import { useBack } from '@/lib/appBack';
    the admin pages are opened from More, and had no way back to it (4 Dec 2026, "back buttons ... dont work"). */
 const ROOT_PATHS = new Set(['/', '/Home', '/ModelData', '/TCMOutlooks', '/Warnings', '/Radar', '/More']);
 
-export default function MobileHeader({ siteSettings }) {
+export default function MobileHeader() {
   const location = useLocation();
   const handleBack = useBack();                 // the page before in this tab, else the tab's first page (lib/appBack.js)
   const isRoot = ROOT_PATHS.has(location.pathname);
-  const fallbackLogo = useLogo();
-  const logoUrl = siteSettings?.logo_url || fallbackLogo;
+  const logoUrl = useLogo();
 
   return (
     <header
@@ -29,10 +29,10 @@ export default function MobileHeader({ siteSettings }) {
       {isRoot ?
       <Link to="/" className="flex items-center gap-2 min-w-0">
           {logoUrl &&
-        <img src={logoUrl} alt="MyWeather" className="h-7 w-7 rounded-full object-cover flex-shrink-0 ring-1 ring-slate-200 dark:ring-slate-700 shadow-sm" />
+        <img src={sized(logoUrl, 96)} alt="" className="h-7 w-7 rounded-full object-cover flex-shrink-0 ring-1 ring-slate-200 dark:ring-slate-700 shadow-sm" />
         }
-          <span className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100 truncate">
-            {siteSettings?.site_name || 'MyWeather'}
+          <span translate="no" className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100 truncate">
+            MyWeatherUK
           </span>
         </Link> :
 

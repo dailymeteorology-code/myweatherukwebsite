@@ -611,7 +611,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     };
     legend = [['CAPE (storm fuel, J/kg)', '#ffb547'], ...(risk ? [[nova.length ? 'Thunderstorm risk, TCM NOVA (right)' : 'Chance of lightning (right)', '#ffe066']] : [])];
     note = nova.length ? (model.world ? 'Thunderstorm risk from MyWeatherUK’s TCM NOVA Europe, four days ahead; storm fuel from the Met Office Global.'
-      : 'Thunderstorm risk from MyWeatherUK’s TCM NOVA model, to the end of its Main Run (4 days); storm fuel from the UKV.')
+      : 'Thunderstorm risk from MyWeatherUK’s TCM NOVA, four days ahead; storm fuel from the UKV.')
       : model.world ? 'Storm fuel is the energy thunderstorms can grow from: over 1000 J/kg is a lot, but it takes a trigger to set them off.'
         : 'UKV forecasts lightning to T+54; beyond that only the storm fuel (CAPE) is shown.';
   } else if (metric === 'snow') {

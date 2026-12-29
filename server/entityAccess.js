@@ -1,8 +1,7 @@
 /**
  * Who may read and write each entity through /api/entities.
  *
- * Without this the records would be anyone's who reaches the server: the newsletter's subscribers,
- * access requests and codes, the graphics people saved with their emails, the settings with the key
+ * Without this the records would be anyone's who reaches the server: access requests and codes, the graphics people saved with their emails, the settings with the key
  * of the closed site. (Until Nov 2026 they were.)
  *
  * Levels, for reading and for each kind of write:
@@ -21,7 +20,6 @@
 import crypto from 'node:crypto';
 
 const PUBLIC = 'public', AUTH = 'auth', OWNER = 'owner', ADMIN = 'admin';
-const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj?.[k] !== undefined).map((k) => [k, obj[k]]));
 const str = (v, n) => (v == null ? v : String(v).slice(0, n));
 
 export const RULES = {
@@ -35,8 +33,6 @@ export const RULES = {
     /* a requested code: inactive until an admin approves it, its value made here */
     clean: (b) => ({ email: str(b.email, 200), code: crypto.randomBytes(5).toString('hex').toUpperCase().slice(0, 8), is_active: false }),
   },
-  /* sign-up and verification go through /api/newsletter (publicFlows.js) */
-  NewsletterSubscriber: { read: ADMIN },
   /* readable by everyone (the pages are built from them) bar the gate's key */
   SiteSettings: { redact: ['universal_access_key'] },
   /* each person's own */
@@ -44,9 +40,6 @@ export const RULES = {
   EmailNotificationPref: { read: OWNER, create: AUTH, update: OWNER, delete: OWNER },
   LocationSearchHistory: { read: OWNER, create: AUTH, update: OWNER, delete: OWNER },
   /* the admin's business only */
-  UserSubscription: { read: ADMIN },
-  SubscriptionCoupon: { read: ADMIN },
-  SubscriptionSale: { read: ADMIN },
   User: { read: ADMIN },
 };
 

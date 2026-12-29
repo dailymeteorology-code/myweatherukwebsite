@@ -96,8 +96,8 @@ self.addEventListener('push', (event) => {
   try { d = event.data ? event.data.json() : {}; } catch { d = { title: 'MyWeatherUK', body: event.data ? event.data.text() : '' }; }
   const opts = {
     body: d.body || '',
-    icon: ICON.test(d.icon) ? `/notify/${d.icon}.png` : '/logo.png',
-    badge: BADGE.test(d.badge) ? `/notify/${d.badge}.png` : '/logo.png',
+    icon: ICON.test(d.icon) ? `/notify/${d.icon}.png` : '/icons/app/app-192.png',
+    badge: BADGE.test(d.badge) ? `/notify/${d.badge}.png` : '/icons/app/app-192.png',
     tag: /^[\w-]{1,60}$/.test(d.tag || '') ? `mwuk-${d.tag}` : d.kind === 'daily' ? `mwuk-daily-${d.title || ''}` : `mwuk-${d.kind || 'note'}`,
     renotify: d.kind === 'lightning' || d.kind === 'precip' || d.kind === 'warning' || d.kind === 'test',
     timestamp: d.t || Date.now(),

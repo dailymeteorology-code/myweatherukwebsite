@@ -30,16 +30,6 @@
       ],
       "description": "Warning severity level"
     },
-    "status": {
-      "type": "string",
-      "enum": [
-        "active",
-        "upcoming",
-        "past"
-      ],
-      "default": "active",
-      "description": "Current status of the warning"
-    },
     "description": {
       "type": "string",
       "description": "Full warning details"
@@ -60,7 +50,7 @@
     },
     "valid_from": {
       "type": "string",
-      "description": "ISO datetime when warning comes into force"
+      "description": "ISO datetime when the warning comes into force; whether it is in force, upcoming or past follows from the two"
     },
     "valid_to": {
       "type": "string",

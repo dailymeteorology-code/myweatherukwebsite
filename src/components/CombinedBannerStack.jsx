@@ -244,7 +244,6 @@ function AccentBar({ items }) {
 export default function CombinedBannerStack({
   announcements = [],
   updates = [],
-  currentPage = '',
   onAllDismissed,
 }) {
   const [dismissed, setDismissed] = useState([]);
@@ -253,9 +252,7 @@ export default function CombinedBannerStack({
   // access" notice, and restricted mode no longer hides real announcements.
   const activeAnnouncements = announcements.filter(a => {
     if (a.is_active !== true) return false;
-    if (dismissed.includes(a.id)) return false;
-    if (a.target_page && currentPage && a.target_page !== currentPage) return false;
-    return true;
+    return !dismissed.includes(a.id);
   });
 
   const activeUpdates = updates.filter(

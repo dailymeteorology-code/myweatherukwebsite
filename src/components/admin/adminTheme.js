@@ -1,9 +1,9 @@
 /* The admin pages' look: liquid glass, in a dark and a light set that follow the site's theme.
 
    Admin Settings sets the variables on its root (.ad-root, plus .is-light in the light theme), and
-   every panel inside it (warnings, announcements, subscriptions, newsletter, access) takes its
-   colours from AC, so one switch re-colours the lot. They used to carry four private copies of
-   the same dark table, which is why the admin pages had no light mode at all.
+   every panel inside it (warnings, announcements, updates, access) takes its colours from AC, so
+   one switch re-colours the lot. They used to carry four private copies of the same dark table,
+   which is why the admin pages had no light mode at all.
 
    Light and dark are different materials, as on the home page: in the dark the glass is white at
    low alpha over a deep ground, in the light a near-opaque white with real hairlines and shadow. */

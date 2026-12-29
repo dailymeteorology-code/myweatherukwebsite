@@ -6,6 +6,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Globe, GripVertical, Loader2, Search, X } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
+import { groupAreas } from '@/components/warnings/MetOfficeWarning';
+import { ukZone } from '@/lib/ukZone';
+import { isWithdrawn } from '@/lib/warningRules';
 
 /* ── Met Office ─────────────────────────────────────────────────────────── */
 
@@ -16,19 +19,18 @@ export const MO_LEVEL = {
   Future: { color: '#94a3b8', fillOpacity: 0.10, weight: 1.5, dash: '5, 4' },
 };
 
+/** The Met Office's warnings that stand; null when they could not be read. */
 export async function fetchMetOfficeWarnings() {
   try {
-    const rec = (await mwuk.entities.CachedWarnings.list())?.[0];
-    if (rec?.all_warnings?.length) return rec.all_warnings;
-  } catch { /* fall through */ }
-  try {
-    const list = (await mwuk.refreshWarnings())?.data?.record?.all_warnings;
-    if (Array.isArray(list)) return list;
-  } catch { /* none */ }
-  return [];
+    const kept = (await mwuk.entities.CachedWarnings.list())?.[0];
+    const list = (kept || (await mwuk.refreshWarnings())?.data?.record)?.all_warnings;       // none kept yet: the server reads them now
+    return Array.isArray(list) ? list.filter((w) => !isWithdrawn(w)) : null;
+  } catch { return null; }
 }
 
 const fmtDT = (d) => (d ? new Date(d).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+/* the Met Office's are for the UK, so they keep its clock wherever they are read */
+const ukDT = (d) => (d ? `${new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} ${ukZone(new Date(d))}` : '—');
 const dur = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
 
 export function MetOfficeDetail({ w }) {
@@ -37,7 +39,7 @@ export function MetOfficeDetail({ w }) {
   const to = w.validTo ? Date.parse(w.validTo) : null;
   const future = from && from > now;
   const cfg = MO_LEVEL[future ? 'Future' : w.severity] || MO_LEVEL.Yellow;
-  const regions = Array.isArray(w.regions) ? w.regions.join(', ') : w.region || '';
+  const regions = groupAreas(w).map((g) => g.region).join(' · ');
   return (
     <div className="lx-detail">
       <div className="lx-detail-head">
@@ -50,8 +52,8 @@ export function MetOfficeDetail({ w }) {
       </div>
       {w.description && <p>{w.description}</p>}
       <dl>
-        <dt>From</dt><dd>{fmtDT(w.validFrom)}</dd>
-        <dt>Until</dt><dd>{fmtDT(w.validTo)}</dd>
+        <dt>From</dt><dd>{ukDT(w.validFrom)}</dd>
+        <dt>Until</dt><dd>{ukDT(w.validTo)}</dd>
         {to && <><dt>{future ? 'Starts' : 'Ends'}</dt><dd>{future ? `in ${dur(Math.round((from - now) / 60000))}` : `in ${dur(Math.max(0, Math.round((to - now) / 60000)))}`}</dd></>}
       </dl>
       {w.impacts && <p className="lx-muted">{w.impacts}</p>}

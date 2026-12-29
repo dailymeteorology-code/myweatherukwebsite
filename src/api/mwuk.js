@@ -166,20 +166,24 @@ function ensureEventStream() {
   }
 }
 
-/* ── static fallback (Netlify) ────────────────────────────────────────────
- * The GitHub → Netlify build has no server. When the API is unreachable (or
- * answers with the SPA's HTML instead of JSON), read the public snapshot that
- * `npm run export:public` writes to /static-data/<Entity>.json, and apply the
- * same filter / sort / limit here. Entities without a snapshot return [].
+/* ── when the server does not answer ───────────────────────────────────────
+ * The settings, news, announcements and update notes are kept as files as well, written at every build
+ * (server/export-public.mjs). With no server, or while it restarts, those stand in, with the same
+ * filter, sort and limit. No other kind has a file: such a read fails, and its page says so, because
+ * "could not be read" must never look like "there are none".
  */
-const staticCache = new Map();
-async function staticRows(name) {
-  if (!staticCache.has(name)) {
-    staticCache.set(name, fetch(`/static-data/${name}.json`)
-      .then((r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : []))
-      .catch(() => []));
+const KEPT_AS_FILES = new Set(['SiteSettings', 'NewsArticle', 'Announcement', 'AppUpdate']);
+const files = new Map();
+async function rowsFromFile(name) {
+  if (!KEPT_AS_FILES.has(name)) return null;
+  if (!files.has(name)) {
+    files.set(name, fetch(`/static-data/${name}.json`)
+      .then((r) => (r.ok && (r.headers.get('content-type') || '').includes('json') ? r.json() : null))
+      .catch(() => null));
   }
-  return staticCache.get(name);
+  const rows = await files.get(name);
+  if (!rows) files.delete(name);                                  // asked for again the next time
+  return rows;
 }
 function applyQuery(rows, { query, sort, limit }) {
   let out = Array.isArray(rows) ? rows.slice() : [];
@@ -194,8 +198,11 @@ async function readWithFallback(name, opts) {
   try {
     return await request(`/entities/${name}${buildQuery(opts)}`);
   } catch (err) {
-    if (err?.status && err.status !== 404 && err.status < 500) throw err; // real auth/validation errors
-    return applyQuery(await staticRows(name), opts);
+    /* signed out, or asked wrongly: that is the server's answer */
+    const refused = err?.status && err.status !== 404 && err.status < 500;
+    const rows = refused ? null : await rowsFromFile(name);
+    if (!rows) throw err;
+    return applyQuery(rows, opts);
   }
 }
 

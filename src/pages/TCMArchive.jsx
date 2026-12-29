@@ -22,7 +22,7 @@ import { RISKS, inPct } from '@/lib/stormRisk';
 import { isChance, meansDay } from '@/lib/novaChance';
 
 const PRODUCTS = {
-  main: { label: 'Main Run', blurb: '2 km · four a day · four days ahead' },
+  main: { label: 'UK and Ireland', blurb: '2 km · four a day · four days ahead' },
   europe: { label: 'Europe', blurb: '10 km · four a day · four days ahead' },
   hyper: { label: 'Hyper-Short', blurb: '1.5 km · one run an hour kept · 24 hours ahead' },
 };
@@ -107,7 +107,7 @@ function Calendar({ cal, month, setMonth, date, setDate }) {
             return (
               <button key={d} type="button" disabled={!x} className={`ar-day${d === date ? ' on' : ''}`} onClick={() => setDate(d)}
                 style={{ '--k': L ? levelColour(L) : 'transparent' }}
-                title={x ? `${dayLong(d)}: ${x.main} Main Run${x.main === 1 ? '' : 's'}, ${x.europe || 0} for Europe, ${x.hyper} Hyper-Short${x.outlook ? ` · seen the evening before: ${L ? `${L.word} risk` : 'no risk'}` : ''}` : undefined}>
+                title={x ? `${dayLong(d)}: ${x.main} for the UK, ${x.europe || 0} for Europe, ${x.hyper} Hyper-Short${x.outlook ? ` · seen the evening before: ${L ? `${L.word} risk` : 'no risk'}` : ''}` : undefined}>
                 {Number(d.slice(8))}
                 <i />
                 {x && <em>{x.main}·{x.europe || 0}·{x.hyper}</em>}
@@ -118,7 +118,7 @@ function Calendar({ cal, month, setMonth, date, setDate }) {
         <div className="vf-legend" style={{ marginTop: 12 }}>
           {RISKS.map((L) => <span key={L.key}><i style={{ background: L.colour }} />{L.word}</span>)}
         </div>
-        <p className="vf-note" style={{ margin: '10px 0 0' }}>The bar under a day is the thunderstorm risk the Main Run gave it the evening before. The small numbers are the runs made that day: Main Run · Europe · Hyper-Short.</p>
+        <p className="vf-note" style={{ margin: '10px 0 0' }}>The bar under a day is the thunderstorm risk TCM NOVA gave it the evening before. The small numbers are the runs made that day: UK · Europe · Hyper-Short.</p>
       </div>
     </section>
   );
@@ -348,7 +348,7 @@ export default function TCMArchive() {
 
   const hero = status && (
     <div className="vf-stats">
-      <Stat label="Main Runs" value={status.main.runs.toLocaleString()} note={status.main.oldest ? `since ${london(status.main.oldest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'none yet'} />
+      <Stat label="Runs for the UK" value={status.main.runs.toLocaleString()} note={status.main.oldest ? `since ${london(status.main.oldest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'none yet'} />
       {status.europe && <Stat label="Runs for Europe" value={status.europe.runs.toLocaleString()} note={status.europe.oldest ? `since ${london(status.europe.oldest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'none yet'} />}
       <Stat label="Hyper-Short runs" value={status.hyper.runs.toLocaleString()} note={status.hyper.oldest ? `since ${london(status.hyper.oldest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'none yet'} />
       <Stat label="Joins the archive" value={`${status.age_h} h old`} note="newer runs are on the TCM & MWUK page" />
@@ -357,7 +357,7 @@ export default function TCMArchive() {
 
   return (
     <VfPage title="TCM Archive" accent="#38bdf8" accent2="#a78bfa" css={CSS} hero={hero}
-      lede="TCM NOVA’s runs once they are a day old: the Main Run, Europe’s and the Hyper-Short. Pick a day, pick a run, and play it through with the lightning that was recorded at the time.">
+      lede="TCM NOVA’s runs once they are a day old: the UK’s, Europe’s and the Hyper-Short. Pick a day, pick a run, and play it through with the lightning that was recorded at the time.">
       {err && <div className="vf-error">{err}</div>}
       {!err && status && status.main.runs + (status.europe?.runs || 0) + status.hyper.runs === 0 && (
         <section className="vf-glass vf-card"><div className="vf-empty"><Archive /><b>The archive is filling up</b><p>Runs arrive here once they are a day old. Check back tomorrow.</p></div></section>

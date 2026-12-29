@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import { laea, laeaInverse } from '@/lib/ukRadar';
 import { mwuk } from '@/api/mwuk';
-import { pointInGeometry } from '@/lib/locationWarnings';
+import { isWithdrawn, pointInGeometry } from '@/lib/warningRules';
 import { createNarrator, voiceLabel } from '@/lib/chaseNarrator';
 import {
   bearing, compass, SHORT, createTracker, prepareRoute, distText, durText, durSpoken, distSpoken, metres, routeAhead, sameWay,
@@ -605,25 +605,28 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
   }, [newest?.valid, motionAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [strikes, setStrikes] = useState([]);
+  const [strikesAt, setStrikesAt] = useState(null);   // when they were last read; 0 when they could not be: "none near you" is said only of strikes that were read
   useEffect(() => {
     let alive = true;
     const load = () => fetch(`/api/lightning/strikes?from=${Date.now() - 20 * 60e3}&uk=all`).then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (alive && j) setStrikes((j.strikes || []).map(([t, la, lo]) => [t, la, lo])); }).catch(() => {});
+      .then((j) => { if (alive) { if (j) setStrikes((j.strikes || []).map(([t, la, lo]) => [t, la, lo])); setStrikesAt((was) => (j ? Date.now() : was ?? 0)); } })
+      .catch(() => { if (alive) setStrikesAt((was) => was ?? 0); });
     load();
     const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60e3);
     return () => { alive = false; clearInterval(t); };
   }, []);
 
-  const [warnings, setWarnings] = useState({ met: [], aiw: [] });
+  const [warnings, setWarnings] = useState({ met: [], aiw: [], read: null });
   useEffect(() => {
     let alive = true;
     const load = async () => {
       const [met, aiw] = await Promise.all([
-        mwuk.entities.CachedWarnings.list('-fetched_at', 1).then((r) => (Array.isArray(r?.[0]?.all_warnings) ? r[0].all_warnings : [])).catch(() => []),
-        fetch('/api/aiw/active').then((r) => (r.ok ? r.json() : null)).then((j) => (j?.items || []).filter((w) => !w.isTest && w.status === 'active'
-          && (w.countryCodes || []).some((c) => ['GB', 'IE', 'IM', 'JE', 'GG'].includes(c)))).catch(() => []),
+        mwuk.entities.CachedWarnings.list('-fetched_at', 1).then((r) => (Array.isArray(r?.[0]?.all_warnings) ? r[0].all_warnings : [])).catch(() => null),
+        fetch('/api/aiw/active').then((r) => (r.ok ? r.json() : null)).then((j) => j && (j.items || []).filter((w) => !w.isTest && w.status === 'active'
+          && (w.countryCodes || []).some((c) => ['GB', 'IE', 'IM', 'JE', 'GG'].includes(c)))).catch(() => null),
       ]);
-      if (alive) setWarnings({ met: met.filter((w) => !/cancel|withdraw/i.test(String(w.status || ''))), aiw });
+      /* a read that fails leaves what is there */
+      if (alive) setWarnings((was) => ({ met: met ? met.filter((w) => !isWithdrawn(w)) : was.met, aiw: aiw || was.aiw, read: !!met || !!was.read }));
     };
     load();
     const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5 * 60e3);
@@ -905,20 +908,22 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
   else if (rt?.lightning) alert = { k: 'ltg', icon: CloudLightning, text: `Lightning ${where}`, when: rt.lightning.inS };
   else if (warnOn[0]) alert = { k: `warn-${warnOn[0].severity.toLowerCase()}`, icon: TriangleAlert, text: `${warnOn[0].severity} warning: ${warnOn[0].what}`, when: null };
 
+  const strikesKnown = strikesAt > 0 && Date.now() - strikesAt < 5 * 60e3;
   const stormLine = !fix ? (geoErr || 'Finding where you are…')
     : storm?.nearestLightning ? `Lightning ${milesText(storm.nearestLightning.distKm * 1000)} ${SHORT[storm.nearestLightning.dir]}`
       : storm?.nearestHeavy ? `${heavyWord(storm.nearestHeavy.kind)} ${milesText(storm.nearestHeavy.distKm * 1000)} ${SHORT[storm.nearestHeavy.dir]}`
-        : radarSince != null ? 'Radar outage: rain near you can’t be seen' : newest ? 'No heavy rain or lightning within 40 miles' : 'Radar loading…';
+        : radarSince != null ? 'Radar outage: rain near you can’t be seen' : newest ? (strikesKnown || strikesAt == null ? 'No heavy rain or lightning within 40 miles' : 'No heavy rain within 40 miles; lightning not known') : 'Radar loading…';
   const stormRows = [];
   if (storm) {
     if (storm.nearestHeavy) stormRows.push(['Nearest heavy rain', `${heavyWord(storm.nearestHeavy.kind)} ${milesText(storm.nearestHeavy.distKm * 1000)} ${storm.nearestHeavy.dir}${storm.nearestHeavy.hail ? ', possible hail' : ''}`]);
     else if (newest || radarSince != null) stormRows.push(['Nearest heavy rain', newest ? 'None within 40 miles' : 'Not known: radar outage']);
     if (storm.nearestLightning) stormRows.push(['Nearest lightning', `${milesText(storm.nearestLightning.distKm * 1000)} ${storm.nearestLightning.dir}, ${Math.max(1, Math.round(storm.nearestLightning.ageMin))} min ago`]);
-    else stormRows.push(['Nearest lightning', 'None within 40 miles in 10 min']);
+    else stormRows.push(['Nearest lightning', strikesKnown ? 'None within 40 miles in 10 min' : strikesAt == null ? 'Loading…' : 'Not known: lightning outage']);
     stormRows.push(['Rain moving', motion ? (motion.sure ? (motion.speed < 2.2 ? 'Barely moving' : `${compass(motion.toward)}, ${motion.mph} mph`) : 'Not clear yet') : newest ? 'Too little rain to follow' : radarSince != null ? 'Not known: radar outage' : '…']);
     if (rt?.hail) stormRows.push(['Possible hail', `${where}, ${minsText(rt.hail.inS)}${rt.hail.distM > 500 ? `, ${distText(rt.hail.distM)} ahead` : ''}`]);
     if (rt?.heavy) stormRows.push([heavyWord(rt.heavy.kind), `${where}, ${minsText(rt.heavy.inS)}${rt.heavy.distM > 500 ? `, ${distText(rt.heavy.distM)} ahead` : ''}`]);
     if (rt?.lightning) stormRows.push(['Lightning', `${where}, ${minsText(rt.lightning.inS)}`]);
+    if (warnings.read === false) stormRows.push(['Weather warnings', 'Could not be loaded']);
     for (const w of warnOn) stormRows.push([`${w.severity} warning`, `${w.what} (${w.who})${w.inS > 90 ? `, in ${durText(w.inS)}` : ''}`]);
   }
   const radarAge = radarSince != null ? `Radar outage: the Met Office has sent nothing since ${hhmm(radarSince)}` : newest ? `Radar ${hhmm(newest.valid)} · looks ahead 1 hour` : 'Radar loading…';

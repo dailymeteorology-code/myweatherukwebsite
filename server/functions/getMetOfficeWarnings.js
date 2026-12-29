@@ -10,6 +10,7 @@
  */
 
 import fetchNswwsWarnings, { hasNswwsKey } from './nswws.js';
+import { isWithdrawn } from '../../src/lib/warningRules.js';
 
 /* ── refresh schedule ───────────────────────────────────────────────────────
  * Warnings refresh on the clock — never because someone opened the page.
@@ -419,6 +420,17 @@ function archiveWarnings(db, warnings, nowIso) {
   return written;
 }
 
+/* A warning the Met Office has withdrawn keeps its row in the archive, with when that was seen. One that was never seen in force has none. */
+function markWithdrawn(db, warnings, nowIso) {
+  for (const w of warnings) {
+    if (!w.warningId) continue;
+    try {
+      const row = (db.list('WarningArchive') || []).find((r) => r.warning_id === w.warningId);
+      if (row && !row.withdrawn_at) db.update('WarningArchive', row.id, { withdrawn_at: w.modifiedDate || nowIso });
+    } catch { /* the list matters more than its archive */ }
+  }
+}
+
 /**
  * Fetch, parse and cache. `db` is injected so this stays a plain function that
  * the HTTP route and the CLI refresh script can both call.
@@ -465,6 +477,10 @@ export default async function getMetOfficeWarnings(db) {
     source = 'rss';
   }
 
+  /* One taken back before its time: out of the list every page reads, and marked in the archive. */
+  const withdrawn = fresh.filter(isWithdrawn);
+  fresh = fresh.filter((w) => !isWithdrawn(w));
+
   const fetchedAt = now.toISOString();
   const existing = db.list('CachedWarnings')[0] || null;
   const previous = Array.isArray(existing?.all_warnings) ? existing.all_warnings : [];
@@ -505,6 +521,7 @@ export default async function getMetOfficeWarnings(db) {
      and the recently-expired tail alike, since the tail is the only record of
      warnings that ended between two polls. */
   const archived = archiveWarnings(db, all_warnings, fetchedAt);
+  markWithdrawn(db, withdrawn, fetchedAt);
 
   console.log(
     `[getMetOfficeWarnings] ${fresh.length} in force (+${historical.length} recent) via ${source}`

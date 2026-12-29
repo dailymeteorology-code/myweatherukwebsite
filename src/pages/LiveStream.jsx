@@ -23,8 +23,9 @@ import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
 import { useWarnings } from '@/hooks/useWarnings';
-import { areaOf } from '@/components/warnings/warningState';
-import { loadWarningAreas, matchAreas } from '@/lib/ukWarningAreas';
+import { groupAreas } from '@/components/warnings/MetOfficeWarning';
+import { areaOf, placesNamed } from '@/lib/warningRules';
+import { outlinesOf } from '@/lib/ukWarningAreas';
 import { newestUkRadar } from '@/lib/ukRadar';
 
 /* ───────────────────────── Brand tokens ──────────────────────────────── */
@@ -326,8 +327,8 @@ function LiveStreamInner() {
 
   /* ─────────────────────── Met Office warning overlay ───────────────────────
      Each warning in force, in its severity's colour: its own shape from the Met
-     Office feed where it has one, else the council areas it names (dashed, as
-     they are approximate). This used to lay the Met Office's warning-map PNG
+     Office feed where it has one, else the places it names (dashed, as they
+     are approximate). This used to lay the Met Office's warning-map PNG
      over the UK; that image is gone (404), so the toggle showed nothing. */
   useEffect(() => {
     const layer = moWarnLayerRef.current;
@@ -356,17 +357,9 @@ function LiveStreamInner() {
         } catch (_) { /* a malformed shape is skipped */ }
       });
     });
-    if (approx.length) {
-      loadWarningAreas().then((all) => {
-        if (!live) return;
-        approx.forEach((w) => {
-          const names = Array.isArray(w.counties) && w.counties.length ? w.counties : Array.isArray(w.regions) ? w.regions : (w.region ? [w.region] : []);
-          matchAreas(all, names).forEach((a) => a.rings.forEach((ring) => {
-            L.polygon(ring, { interactive: false, color: colour(w), weight: 1.4, opacity: 0.8, dashArray: '6, 5', fillColor: colour(w), fillOpacity: 0.18 }).addTo(layer);
-          }));
-        });
-      }).catch(() => {});
-    }
+    approx.forEach((w) => outlinesOf(placesNamed(w)).then((geoms) => {
+      if (live && geoms) L.geoJSON(geoms, { interactive: false, style: { color: colour(w), weight: 1.4, opacity: 0.8, dashArray: '6, 5', fillColor: colour(w), fillOpacity: 0.18 } }).addTo(layer);
+    }).catch(() => {}));
     return () => { live = false; };
   }, [mapReady, moWarnOn, typeFilter, sevFilter, warnings]);
 
@@ -633,7 +626,7 @@ function WarningBanner({ w }) {
   const from = w.validFrom ? new Date(w.validFrom).getTime() : 0;
   const isUpcoming = from > now;
   const sev = SEVERITY[w.severity] || SEVERITY.Yellow;
-  const regions = Array.isArray(w.regions) ? w.regions.join(' & ') : (w.region || 'UK');
+  const regions = groupAreas(w).map((g) => g.region), more = regions.length - 3;             // its regions, without every council in them
   const fmt = (iso) => {
     if (!iso) return '';
     const d = new Date(iso);
@@ -651,7 +644,7 @@ function WarningBanner({ w }) {
         <div style={BANNER.type}>{w.type || 'Weather'}</div>
       </div>
       <div style={{ ...BANNER.right, background: sev.color }}>
-        <div style={BANNER.region}>📍 {regions}</div>
+        <div style={BANNER.region}>📍 {regions.length ? `${regions.slice(0, 3).join(' · ')}${more > 0 ? ` +${more}` : ''}` : 'UK'}</div>
         <div style={BANNER.validLabel}>Valid</div>
         <div style={BANNER.validTime}>{fmt(w.validFrom)} – {fmt(w.validTo)}</div>
       </div>

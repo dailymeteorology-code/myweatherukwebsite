@@ -9,6 +9,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, Loader2, AlertCircle, CheckCircle2, SlidersHorizontal, Bell, MapPin, ArrowUpFromLine } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
+import { sized } from '@/lib/sizedImage';
 import './auth.css';
 
 /** Where to go once signed in: the page that sent the visitor here (?from_url=, same site only), else home. */
@@ -33,7 +34,7 @@ function useCarry() {
 function Wordmark({ logo }) {
   return (
     <Link to="/" className="au-logo" aria-label="MyWeatherUK home">
-      {logo ? <img src={logo} alt="" decoding="async" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : null}
+      {logo ? <img src={sized(logo, 320)} alt="" decoding="async" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : null}
       <b translate="no">MyWeather<span>UK</span></b>
     </Link>
   );

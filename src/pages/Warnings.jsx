@@ -11,12 +11,12 @@ import WarningsMapScreen from '@/components/warnings/WarningsMapScreen';
 
 export default function Warnings() {
   const active = useSectionActive();
-  const { mergedAll, loadingWarnings, checkedAt, redWildfire } = useWarnings({ poll: 60_000, active });
+  const { mergedAll, loadingWarnings, unread, redWildfire } = useWarnings({ poll: 60_000, active });
   return (
     <WarningsMapScreen
       warnings={mergedAll}
       loading={loadingWarnings}
-      checkedAt={checkedAt}
+      unread={unread}
       banner={redWildfire ? (
         /* a red "Wild Fire" warning of our own is the one thing allowed to interrupt */
         <div role="alert" style={{

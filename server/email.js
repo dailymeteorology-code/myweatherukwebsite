@@ -1,5 +1,5 @@
 /* The site's outgoing email, by SMTP (SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM: deploy/oracle/set-email.sh
-   sets them up on the server). Used by the sign-in pages (auth.js), the newsletter's and the closed site's codes (publicFlows.js)
+   sets them up on the server). Used by the sign-in pages (auth.js), the closed site's codes (publicFlows.js)
    and the outlook emails (outlookEmails.js). */
 
 let transport;                                             // undefined: not looked at yet; null: no mail server is set up

@@ -774,7 +774,7 @@ function WordsPanel({ manifest, product, area, layer, layerKey, rain, run, frame
         <>
           <h3>Combine hours</h3>
           <p>
-            {accum ? (combining.held ? 'The rain that falls between the first and the last time, from the run’s rain rate (Main Run frames hold for 3 h each).' : 'The rain that falls between the first and the last time.')
+            {accum ? (combining.held ? 'The rain that falls between the first and the last time, from the run’s rain rate (each map holds for 3 h).' : 'The rain that falls between the first and the last time.')
               : combining.how === 'mean' ? `Average: the mean of the ${combining.frames} frames at every point. It shows how long a risk lasts and always sits at or below the peak.`
                 : layer.risk ? 'At any time: the risk at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chances at a point and the likeliest time.'
                 : combining.any ? 'At any time: the chance at every point at any time in the window, worked out as the whole-day maps are. The longer the window, the higher it is. Hover the map for the chance at a point and its likeliest time.'

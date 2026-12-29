@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import db, { isValidEntityName } from './db.js';
+import db, { ENTITIES, isValidEntityName } from './db.js';
 import { authRouter, ensureAdminAccount, userFromRequest, requireAdmin, isDirectLocalRequest } from './auth.js';
 import { accountGate } from './accountGate.js';
 import {
@@ -32,7 +32,6 @@ import { sendOutlookEmails } from './outlookEmails.js';
 import { createBackup, listBackups, formatBytes } from './backup.js';
 import getMetOfficeWarnings, { slotStart, nextSlot, warningsFeedChanged } from './functions/getMetOfficeWarnings.js';
 import worldWarnings, { worldWarningDetail } from './worldWarnings.js';
-import { mountTcmV5 } from './tcmV5.js';
 import { mountTcmNova, nightlyHealth, novaHealth, wholeDayOf } from './tcmNova.js';
 import { mountTcmOutlook } from './tcmOutlook.js';
 import { mountTcmFrost, frostRuns } from './tcmFrost.js';
@@ -55,6 +54,7 @@ import { mountStormChase } from './stormChase.js';
 import { mountStatus } from './status.js';
 import { mountImageSizes, warmImageSizes } from './imageSizes.js';
 import { fastStatic, assetHeaders } from './staticFast.js';
+import { mountPages } from './pageHead.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
@@ -141,6 +141,8 @@ app.param('entity', (req, res, next, entity) => {
   if (!isValidEntityName(entity)) {
     return res.status(400).json({ error: `Invalid entity name: ${entity}` });
   }
+  /* a kind of record the site does not have (a mistyped name, one of a page that is gone) is not there for anybody but the admin */
+  if (!ENTITIES.includes(entity) && userFromRequest(req)?.role !== 'admin') return res.status(404).json({ error: 'Not found' });
   next();
 });
 
@@ -222,7 +224,7 @@ app.delete('/api/entities/:entity/:id', (req, res) => {
   res.status(204).end();
 });
 
-/* the newsletter sign-up and the closed site's access codes (publicFlows.js) */
+/* the closed site's access codes (publicFlows.js) */
 mountPublicFlows(app);
 
 /* ── auth ───────────────────────────────────────────────────────────────── */
@@ -244,8 +246,7 @@ function jsonRoute(handler) {
 
 /* Email: anything for an admin. For anyone else only the closed site's own emails (the codes it
    sends to the address being checked), one recipient at a time, from the site's own address, and
-   rate-limited by sender and recipient, so it cannot be used to send mail to the world. The
-   newsletter's emails come from the server itself (publicFlows.js). */
+   rate-limited by sender and recipient, so it cannot be used to send mail to the world. */
 const PUBLIC_SUBJECTS = new Set([
   'Verify your email — MyWeatherUK', 'Access request received — MyWeatherUK', 'Verify your identity — MyWeatherUK',
 ]);
@@ -344,13 +345,14 @@ app.get('/api/warning-archive', (req, res) => {
        looked on the map rather than just describing it. Normalised into the
        same shape as an archived one so the panel has a single list to render. */
     const manual = (db.list('ManualWarning') || [])
-      .filter((m) => m.is_published !== false && m.status !== 'draft' && m.valid_from)
+      .filter((m) => m.is_published !== false && m.valid_from)
       .map((m) => ({
         id: `manual:${m.id}`,
         warning_key: `manual|${m.id}`,
         type: m.type || 'Unknown',
         severity: String(m.severity || 'yellow').toLowerCase(),
         regions: Array.isArray(m.areas) ? m.areas : [],
+        areas: Array.isArray(m.areas) ? m.areas : [],
         description: m.description || m.title || '',
         headline: m.title || '',
         impacts: '',
@@ -484,11 +486,6 @@ app.get('/api/world-warnings/cap', async (req, res) => {
   }
 });
 
-/* ── TCM V5 ─────────────────────────────────────────────────────────────────
-   Forecast bundles exported by the V5 platform and copied in under
-   server/data/tcm-v5. Read from disk; nothing here talks to the Python
-   service. See tcmV5.js. */
-mountTcmV5(app);
 mountTcmNova(app);
 mountTcmOutlook(app, { whole: wholeDayOf });            // the 3-day Thunderstorm Outlook, made once per NOVA Main Run (9 Dec 2026)
 mountTcmFrost(app);
@@ -552,11 +549,9 @@ if (IS_PROD) {
   if (fs.existsSync(dist)) {
     // text files compressed and kept, /assets/ cached for a year (server/staticFast.js)
     app.use(fastStatic(dist));
-    app.use(express.static(dist, { setHeaders: assetHeaders }));
-    // Client-side routing: hand any non-API path back to index.html.
-    app.get(/^(?!\/(api|uploads)\/).*/, (req, res) =>
-      res.sendFile(path.join(dist, 'index.html'))
-    );
+    app.use(express.static(dist, { index: false, setHeaders: assetHeaders }));
+    // Every other address is a page: index.html with that page's own title, description and picture (server/pageHead.js)
+    mountPages(app, { dist, db, site: SITE });
   } else {
     console.warn('[server] NODE_ENV=production but ./dist is missing — run `npm run build`.');
   }

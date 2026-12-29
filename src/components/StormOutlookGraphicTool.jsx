@@ -167,7 +167,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const stampOverlays = useMemo(() => cellLevels(timelineStamps, timeline.over, SEV), [timelineStamps, timeline.over, SEV]);
   const [footerText, setFooterText]     = useState(FOOTER_CAPTION);
   const [handle, setHandle]             = useState('@MyWeatherUK');
-  const [version, setVersion]           = useState('v6.00');
+  const [version, setVersion]           = useState('');            // printed in the footer only where one is typed
   // Issue type: 'initial' = Initial Forecast, 'update' = Update #N
   const [forecastType, setForecastType] = useState('initial'); // 'initial' | 'update'
   const [updateNumber, setUpdateNumber] = useState(1);
@@ -313,6 +313,8 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
       /* this tool's own: saved before graphics carried their tool (and not the scenario board's), or
          'outlook' (in the public studio only its own: the old Thunderstorm Studio drew another map) */
       setSavedGraphics(await listStudioGraphics({ basic, me, keep: (st) => (basic ? st.tool === 'outlook' : !st._scenarioTool && (!st.tool || st.tool === 'outlook')) }));
+    } catch {
+      toast.error('The saved graphics could not be loaded.');
     } finally {
       setLoadingGraphics(false);
     }

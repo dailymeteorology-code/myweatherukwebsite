@@ -29,7 +29,9 @@ import { useAuth } from '@/lib/AuthContext';
 import { AGE_BANDS, DOT_COLOURS, HEAT_GRADIENT, HEAT_TICKS, makeDotLayer, makeHeatLayer, flashAt, thunder } from '@/components/lightning/strikeLayers';
 import { describePlace } from '@/components/lightning/places';
 import { MO_LEVEL, fetchMetOfficeWarnings, MetOfficeDetail, WORLD_SEV, WorldAlertsList, WorldAlertDetail, MapPanel } from '@/components/lightning/Alerts';
-import { MO_REGION_POLYS, moNormaliseRegion } from '@/components/tcm/metOfficeRegions';
+import { outlinesOf } from '@/lib/ukWarningAreas';
+import { areaOf, placesNamed, spanWords } from '@/lib/warningRules';
+import { groupAreas } from '@/components/warnings/MetOfficeWarning';
 import { useAiwLive, SEV, fmtAt } from '@/components/aiw/aiwClient';
 import { useAiwMapLayer, AIW_MAP_CSS } from '@/components/aiw/useAiwMapLayer';
 import { ForecastSlider, ForecastBanner, AiwLegend } from '@/components/aiw/AiwMapControls';
@@ -182,6 +184,7 @@ export default function Lightning() {
   const [worldLoading, setWorldLoading] = useState(false);
   const [worldDetail, setWorldDetail] = useState(null);
   const [moList, setMoList] = useState([]);
+  const [moRead, setMoRead] = useState(null);         // null while the list is on its way, false when it could not be read
   const [lastLive, setLastLive] = useState(null);
 
   const mapEl = useRef(null);
@@ -459,32 +462,31 @@ export default function Lightning() {
   /* ── Met Office warnings ── */
   useEffect(() => {
     const g = groups.current.mo;
-    if (!mapReady || !moOn) { g?.clearLayers(); setMoList([]); return undefined; }
-    let stop = false;
+    if (!mapReady || !moOn) { g?.clearLayers(); setMoList([]); setMoRead(null); return undefined; }
+    let stop = false, again = 0;
     const draw = async () => {
-      const list = (await fetchMetOfficeWarnings()).filter((w) => !w.validTo || Date.parse(w.validTo) > Date.now());
+      const read = await fetchMetOfficeWarnings();
+      if (stop) return;
+      setMoRead(!!read);
+      if (!read) { again = setTimeout(draw, 30e3); return; }              // what is there stays
+      const list = read.filter((w) => !w.validTo || Date.parse(w.validTo) > Date.now());
+      /* one without a shape of its own: the places it names, dashed, so that it is plain that the area is approximate */
+      const shapes = await Promise.all(list.map((w) => (areaOf(w) ? null : outlinesOf(placesNamed(w)).catch(() => null))));
       if (stop) return;
       g.clearLayers();
       setMoList(list);
-      for (const w of list) {
+      for (const [i, w] of list.entries()) {
         const future = w.validFrom && Date.parse(w.validFrom) > Date.now();
         const cfg = MO_LEVEL[future ? 'Future' : w.severity] || MO_LEVEL.Yellow;
         const open = () => setPanel({ kind: 'mo', w, accent: cfg.color });
         const style = { color: cfg.color, weight: cfg.weight, opacity: 0.95, fillColor: cfg.color, fillOpacity: cfg.fillOpacity, dashArray: cfg.dash || undefined };
-        const geom = w.geometry || w.area_drawing;
-        if (geom && ['Polygon', 'MultiPolygon', 'Feature', 'GeometryCollection'].includes(geom.type)) {
-          try { L.geoJSON(geom, { pane: 'warningsPane', renderer: warnRenderer.current, style }).on('click', open).addTo(g); continue; } catch { /* regions instead */ }
-        }
-        // no shape: the coarse regions, dashed, so it is plain the area is approximate
-        for (const name of new Set((Array.isArray(w.regions) ? w.regions : [w.region || 'UK']).map(moNormaliseRegion).filter(Boolean))) {
-          const poly = MO_REGION_POLYS[name];
-          if (poly) L.polygon(poly, { ...style, weight: 1.4, dashArray: '6, 5', fillOpacity: cfg.fillOpacity * 0.5, pane: 'warningsPane', renderer: warnRenderer.current }).on('click', open).addTo(g);
-        }
+        const shape = shapes[i] ? { ...style, weight: 1.4, dashArray: '6, 5', fillOpacity: cfg.fillOpacity * 0.5 } : style;
+        try { L.geoJSON(areaOf(w) || shapes[i] || [], { pane: 'warningsPane', renderer: warnRenderer.current, style: shape }).on('click', open).addTo(g); } catch { /* a malformed shape is left out */ }
       }
     };
     draw();
     const id = setInterval(draw, 10 * 60e3);
-    return () => { stop = true; clearInterval(id); };
+    return () => { stop = true; clearInterval(id); clearTimeout(again); };
   }, [moOn, mapReady]);
 
   /* ── worldwide alerts ── */
@@ -765,7 +767,8 @@ export default function Lightning() {
                   <div><span>Last 24 h</span><b>{fmtN(g?.last24)}</b></div>
                 </div>
                 <ActivityChart bins={g?.bins} binStart={summary?.binStart} from={mode.kind === 'live' ? windowStart(win) : null} />
-                <p className="lx-fine">{g?.newest ? <>Latest strike {hhmm(g.newest)} (<Ago t={g.newest} />). </> : 'No strikes in the last 48 hours. '}{others.map((r) => `${REGION_LABEL[r]} today: ${fmtN(summary?.regions?.[r]?.today)}`).join(' · ')}</p>
+                {/* (nothing is said about the strikes before they are counted) */}
+                {summary && <p className="lx-fine">{g?.newest ? <>Latest strike {hhmm(g.newest)} (<Ago t={g.newest} />). </> : 'No strikes in the last 48 hours. '}{others.map((r) => `${REGION_LABEL[r]} today: ${fmtN(summary.regions?.[r]?.today)}`).join(' · ')}</p>}
               </section>
 
               <section className="lx-card lx-glass">
@@ -838,16 +841,16 @@ export default function Lightning() {
               <IssuedWarningsCentre lightMode={light} isAdmin={isAdmin} selectedId={aiwSelected} onSelect={setAiwSelected} onShowOnMap={showAiw} refreshKey={aiwKey} coverage={aiw.status?.coverage} />
               <section className="lx-card lx-glass">
                 <header className="lx-card-head"><h2>Met Office warnings</h2>{!on('metoffice') && <button type="button" className="lx-btn" onClick={() => toggleLayer('metoffice')}>Show on map</button>}</header>
-                {!on('metoffice') ? <p className="lx-muted">Turn the layer on to see the Met Office’s warnings in force.</p>
+                {!on('metoffice') ? <p className="lx-muted">Turn the layer on to see the Met Office’s warnings, those in force and those to come.</p>
                   : moList.length ? moList.map((w, i) => {
                     const cfg = MO_LEVEL[w.validFrom && Date.parse(w.validFrom) > Date.now() ? 'Future' : w.severity] || MO_LEVEL.Yellow;
                     return (
                       <button key={i} type="button" className="lx-world-row" onClick={() => setPanel({ kind: 'mo', w, accent: cfg.color })}>
                         <i style={{ background: cfg.color }} />
-                        <span><b>{w.severity} {w.type || ''} warning</b><span>{Array.isArray(w.regions) ? w.regions.join(', ') : w.region}</span><em>until {w.validTo ? hhmm(Date.parse(w.validTo)) : '—'}</em></span>
+                        <span><b>{w.severity} {w.type || ''} warning</b><span>{groupAreas(w).map((a) => a.region).join(' · ')}</span><em>{spanWords(w)}</em></span>
                       </button>
                     );
-                  }) : <p className="lx-muted">No Met Office warnings in force.</p>}
+                  }) : <p className="lx-muted">{moRead == null ? 'Loading…' : moRead ? 'No Met Office warnings in force or to come.' : 'The warnings could not be loaded.'}</p>}
               </section>
               <p className="lx-fine lx-pad">{aiw.status?.disclaimer || 'MyWeatherUK AI lightning warnings are experimental and are not official warnings.'} Lightning: Met Office and Blitzortung.org. Places: GeoNames (CC BY 4.0).</p>
               {isAdmin && <AiwAdminPanel onAfterChange={() => { aiw.refresh(); setAiwKey((k) => k + 1); }} />}

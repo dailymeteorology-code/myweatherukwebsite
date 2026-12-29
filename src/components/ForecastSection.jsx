@@ -1143,7 +1143,7 @@ function ForecastModal({ mode = 'add', initial = null, onClose, onSave, uploadin
 /* ─────────────────────────────────────────────
    MAIN SECTION
 ───────────────────────────────────────────── */
-export default function ForecastSection({ forecasts = [], isOwner }) {
+export default function ForecastSection({ forecasts = [], isOwner, loading = false, failed = false }) {
   const [showAddNew, setShowAddNew] = useState(false);
   const [saveError, setSaveError] = useState('');
   // Both save handlers await before they reach the mutation, so isPending alone
@@ -1342,8 +1342,8 @@ export default function ForecastSection({ forecasts = [], isOwner }) {
         <div className="lg-pane fg-empty">
           <CloudSun size={28} />
           <div>
-            <b>No graphics in force right now</b>
-            <span>New MyWeatherUK forecasts appear here, and move to the top of the page, as soon as they are issued.</span>
+            <b>{loading ? 'Loading…' : failed ? 'The graphics could not be loaded.' : 'No graphics in force right now'}</b>
+            {!loading && <span>{failed ? 'Please try again in a minute.' : 'New MyWeatherUK forecasts appear here, and move to the top of the page, as soon as they are issued.'}</span>}
           </div>
         </div>
       )}

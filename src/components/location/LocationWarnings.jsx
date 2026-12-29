@@ -12,6 +12,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { warningSymbol } from '@/components/warnings/WarningSymbols';
+import { spanWords } from '@/lib/warningRules';
 import { AnimatePresence, motion } from 'framer-motion';
 
 /* the type's symbol (MyWeatherUK's own, warnings/WarningSymbols): the same one the bar on the hourly forecast carries */
@@ -31,19 +32,6 @@ const rgba = (hex, a) => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 };
 
-const DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' });
-const HM = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
-const dayOf = (ms) => DAY.format(new Date(ms));
-
-/** "Fri 23 Oct, 10:00 – 21:00", or "Fri 23 Oct, 18:00 – Sat 24 Oct, 06:00" across midnight. */
-export function warningSpan(w) {
-  if (!w.startMs || !w.endMs) return '';
-  const a = dayOf(w.startMs), b = dayOf(w.endMs - 1);
-  return a === b
-    ? `${a}, ${HM.format(new Date(w.startMs))} – ${HM.format(new Date(w.endMs))}`
-    : `${a}, ${HM.format(new Date(w.startMs))} – ${dayOf(w.endMs)}, ${HM.format(new Date(w.endMs))}`;
-}
-
 const inWords = (ms) => {
   const min = Math.max(1, Math.round(ms / 60e3));
   if (min < 60) return `${min} min`;
@@ -56,7 +44,8 @@ const inWords = (ms) => {
 /** Where the warning stands now: { live, text }. */
 export function warningStatus(w, now = Date.now()) {
   if (w.startMs && now < w.startMs) return { live: false, text: `Starts in ${inWords(w.startMs - now)}` };
-  if (w.endMs && now < w.endMs) return { live: true, text: `In force now · ends in ${inWords(w.endMs - now)}` };
+  if (!w.endMs) return { live: true, text: 'In force now' };
+  if (now < w.endMs) return { live: true, text: `In force now · ends in ${inWords(w.endMs - now)}` };
   return { live: false, text: 'Ended' };
 }
 
@@ -79,7 +68,7 @@ function WarningCard({ warning: w, open, onToggle, now }) {
             <b className="lw-warn-badge" style={{ background: fill, color: ink }}>{w.severity}</b>
             <span className="lw-warn-type">{`${w.type} warning`}</span>
           </span>
-          <span className="lw-warn-when">{warningSpan(w)}</span>
+          <span className="lw-warn-when">{spanWords(w)}</span>
           <span className={`lw-warn-status${status.live ? ' is-live' : ''}`}>
             <i style={{ background: status.live ? fill : 'rgba(255,255,255,0.7)' }} />{status.text}
           </span>

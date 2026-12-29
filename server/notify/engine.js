@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sendWebPush } from './webpush.js';
 import { sendExpo } from './expo.js';
+import { isWithdrawn } from '../../src/lib/warningRules.js';
 import { dailyText, precipEvent, precipText, lightningText, warningText, warningAlert, precipLook, LIGHTNING_LOOK, covers, levelOf, LEVEL } from './texts.js';
 
 const TZ = 'Europe/London';
@@ -205,7 +206,7 @@ export function createEngine({ store, keys, lightning = null, nowcastFor = null,
     for (const w of list) {
       const id = String(w.warningId || w.id || '');
       if (!id || levelOf(w) < LEVEL[wp.level]) continue;
-      if (Date.parse(w.validTo) < now || /cancel/i.test(String(w.status || ''))) continue;
+      if (Date.parse(w.validTo) < now || isWithdrawn(w)) continue;
       if (!covers(w, pl.lon, pl.lat)) continue;
       const ver = String(w.warningVersion ?? w.version ?? '');
       next[id] = ver;

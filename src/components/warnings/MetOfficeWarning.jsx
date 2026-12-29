@@ -8,6 +8,7 @@
 import React from 'react';
 import './warnings-glass.css';
 import { X, AlertTriangle, Check } from 'lucide-react';
+import { ukZone } from '@/lib/ukZone';
 
 /* ── Official matrix ─────────────────────────────────────────────────────────
    Rows are likelihood (Very High at the top), columns impact (Minor on the
@@ -90,7 +91,8 @@ const MO_REGIONS = [
 ];
 const REGION_SET = new Set(MO_REGIONS.map((r) => r.toLowerCase()));
 export function groupAreas(w) {
-  if (Array.isArray(w.areas) && w.areas.length) return w.areas;
+  /* our own warnings list their places as plain names */
+  if (Array.isArray(w.areas) && w.areas.length) return w.areas.map((a) => (typeof a === 'string' ? { region: a, authorities: [] } : a));
   const out = [];
   for (const name of w.regions || []) {
     if (REGION_SET.has(String(name).toLowerCase()) || !out.length) out.push({ region: name, authorities: [] });
@@ -102,11 +104,6 @@ export function groupAreas(w) {
 /* ── Time ────────────────────────────────────────────────────────────────── */
 const TZ = 'Europe/London';
 const hm = (d) => d.toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-export function utcOffsetLabel(d) {
-  const part = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, timeZoneName: 'shortOffset' })
-    .formatToParts(d).find((p) => p.type === 'timeZoneName')?.value || 'GMT';
-  return part.replace('GMT', 'UTC').replace(/^UTC$/, 'UTC+0');
-}
 
 export const SEV_HEX = { Yellow: '#ffe629', Amber: '#ff9b00', Red: '#d1063b' };
 
@@ -152,7 +149,7 @@ export function WarningDetailBody({ warning: w, flat = false, children }) {
       {issued && (
         <>
           <h3>Issued</h3>
-          <p className="wg-d-soft">{hm(issued)} ({utcOffsetLabel(issued)}) on {longDay(issued)} {issued.toLocaleDateString('en-GB', { timeZone: TZ, year: 'numeric' })}{w.warningVersion && w.warningVersion !== '1.0' ? ` · version ${w.warningVersion}` : ''}</p>
+          <p className="wg-d-soft">{hm(issued)} ({ukZone(issued)}) on {longDay(issued)} {issued.toLocaleDateString('en-GB', { timeZone: TZ, year: 'numeric' })}{w.warningVersion && w.warningVersion !== '1.0' ? ` · version ${w.warningVersion}` : ''}</p>
         </>
       )}
       {groups.length > 0 && (
@@ -188,14 +185,14 @@ export function WarningDetailPanel({ warning: w, onClose, style, actions = null 
           <button type="button" className="wg-btn wg-icon" onClick={onClose} aria-label="Close warning details"><X /></button>
         )}
       </div>
-      {from && to && (
+      {from && (
         <div className="wg-d-time">
           <div><b>{hm(from)}</b><small>{longDay(from)}</small></div>
           <div>
             <div className="wg-d-bar" style={{ background: `linear-gradient(90deg, ${hex}99, ${hex})` }} />
-            <span className="wg-d-dur">{dur ? `${dur} · ` : ''}{utcOffsetLabel(from)}</span>
+            <span className="wg-d-dur">{dur ? `${dur} · ` : ''}{ukZone(from)}</span>
           </div>
-          <div style={{ textAlign: 'right' }}><b>{hm(to)}</b><small>{longDay(to)}</small></div>
+          <div style={{ textAlign: 'right' }}>{to ? <><b>{hm(to)}</b><small>{longDay(to)}</small></> : <small>Until further notice</small>}</div>
         </div>
       )}
       <WarningDetailBody warning={w} />
@@ -206,28 +203,10 @@ export function WarningDetailPanel({ warning: w, onClose, style, actions = null 
 /* ── Map name tag: [Yellow] Wind › ───────────────────────────────────────── */
 export function warningTagHtml(w) {
   const hex = SEV_HEX[w.severity] || SEV_HEX.Yellow;
-  return `<div style="display:inline-flex;align-items:stretch;transform:translate(-50%,-50%);white-space:nowrap;font:700 14px Inter,system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.45);cursor:pointer">`
+  return `<div data-map-tag style="display:inline-flex;align-items:stretch;transform:translate(-50%,-50%);white-space:nowrap;font:700 14px Inter,system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.45);cursor:pointer">`
     + `<span style="background:${hex};color:${sevInkOn(w.severity)};padding:5px 9px">${w.severity}</span>`
     + `<span style="background:#2b2111;color:#fff;padding:5px 9px;display:inline-flex;align-items:center;gap:6px">${w.type}<svg width="8" height="12" viewBox="0 0 8 12"><path d="M1.5 1 L6.5 6 L1.5 11" stroke="#fff" stroke-width="2" fill="none"/></svg></span></div>`;
 }
 
-/* ── Geometry ────────────────────────────────────────────────────────────── */
-function inRing(lon, lat, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i]; const [xj, yj] = ring[j];
-    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-/** Is (lat, lon) inside any of these GeoJSON Polygon/MultiPolygon geometries? Holes respected. */
-export function insideGeometries(geoms, lat, lon) {
-  for (const g of geoms || []) {
-    const polys = g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : [];
-    for (const rings of polys) {
-      if (!rings?.length || !inRing(lon, lat, rings[0])) continue;
-      if (!rings.slice(1).some((h) => inRing(lon, lat, h))) return true;
-    }
-  }
-  return false;
-}
+/* is a place inside any of these areas? */
+export { insideGeometries } from '@/lib/warningRules';

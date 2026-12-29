@@ -10,7 +10,7 @@
  * (?r=region), compare (?cmp=a,b), seasons, history, about, live (the original
  * live-model dashboard), admin. Any view can open a scenario (?s=id).
  */
-import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   CalendarDays, Library as LibraryIcon, Grid3x3, Map as MapIcon, Scale, CalendarRange, History, BookOpen, Activity, Settings2,
@@ -69,13 +69,21 @@ export default function WeatherScenarios() {
   const addCompare = useCallback((id) => { const next = [...new Set([...cmpIds, id])].slice(-4); update({ view: 'compare', cmp: next.join(','), s: null }); }, [cmpIds, update]);
 
   const tabs = isAdmin ? [...TABS, ['admin', 'Admin', Settings2]] : TABS;
+  /* on a phone the row of tabs runs off the screen: the one that is open comes to its middle */
+  const tabRow = useRef(null);
+  useEffect(() => {
+    const row = tabRow.current, tab = row?.querySelector('[aria-selected="true"]');
+    if (!tab) return;
+    const a = row.getBoundingClientRect(), b = tab.getBoundingClientRect();
+    row.scrollTo({ left: row.scrollLeft + b.left - a.left - (a.width - b.width) / 2, behavior: 'smooth' });
+  }, [view]);
 
   return (
     <div className={`wsx${isDark ? '' : ' light'}`}>
       <style>{WSX_CSS}</style>
       <Hero data={data} month={focusMonth} onMonth={openMonth} onTab={go} />
       <div className="wrap" style={{ position: 'sticky', top: 0, zIndex: 20, paddingTop: 8, paddingBottom: 8, background: 'var(--bg)', borderBottom: '1px solid var(--line)' }}>
-        <div role="tablist" aria-label="Weather Scenarios sections" className="tabs">
+        <div ref={tabRow} role="tablist" aria-label="Weather Scenarios sections" className="tabs">
           {tabs.map(([id, label, I]) => (
             <button key={id} role="tab" type="button" className="tab" aria-selected={view === id} onClick={() => go(id)}><I size={14} aria-hidden="true" />{label}</button>
           ))}

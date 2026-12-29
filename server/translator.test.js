@@ -21,10 +21,10 @@ test('a date is written the way each language writes it', () => {
 });
 
 test('a date inside a sentence keeps that order', () => {
-  const s = 'Made every hour from the newest Main Run (1 May, 09:00 UTC).';
-  assert.equal(translate(dict.de, s), 'Jede Stunde aus dem neuesten Main Run (1. Mai, 09:00 UTC) erstellt.');
-  assert.equal(translate(dict.zh, s), '每小时根据最新的 Main Run（5月1日, 09:00 UTC）制作。');
-  assert.equal(translate(dict.fr, s), 'Fait chaque heure à partir de la Main Run la plus récente (1er mai, 09:00 UTC).');
+  const s = 'Made every hour from the newest run for the UK (1 May, 09:00 UTC).';
+  assert.equal(translate(dict.de, s), 'Jede Stunde aus dem neuesten Lauf für Großbritannien (1. Mai, 09:00 UTC) erstellt.');
+  assert.equal(translate(dict.zh, s), '每小时根据最新的英国运行（5月1日, 09:00 UTC）制作。');
+  assert.equal(translate(dict.fr, s), 'Fait chaque heure à partir du calcul le plus récent pour le Royaume-Uni (1er mai, 09:00 UTC).');
 });
 
 test('a Polish month has the ending that its place in the sentence asks for', () => {
@@ -109,4 +109,21 @@ test('the next hour\'s rain is one whole sentence in every language', () => {
     'Precipitation starting in about 5 min, stopping in about 40 min: rain, then snow.': { es: 'Precipitación en unos 5 min, y para en unos 40 min: lluvia, luego nieve.', de: 'Niederschlag in etwa 5 Min., Ende in etwa 40 Min.: Regen, dann Schnee.' },
   };
   for (const [en, by] of Object.entries(says)) for (const [code, out] of Object.entries(by)) assert.equal(translate(dict[code], en), out, `${code}: ${en}`);
+});
+
+test('a warning of two kinds, in any pair of them', () => {
+  const says = {
+    'Rain & Wind': ['Lluvia y viento', 'Deszcz i wiatr', '降雨和风', 'Pluie et vent', 'Regen und Wind'],
+    'Yellow snow & ice warning from Wed 03:00': ['Aviso Amarillo: nieve y hielo, desde mié 03:00', 'Ostrzeżenie żółte: śnieg i lód, od śr. 03:00', '黄色冰雪预警，自周三 03:00 起',
+      'Avertissement Jaune : neige et verglas, à partir de mer. 03:00', 'Warnung (Gelb): Schnee und Eis, ab Mi. 03:00'],
+    'Until Wed 30 Dec, 23:59': ['Hasta el mié 30 dic, 23:59', 'Do śr. 30 gru, 23:59', '至周三 12月30日, 23:59', 'Jusqu’au mer. 30 déc., 23:59', 'Bis Mi. 30. Dez., 23:59'],
+  };
+  for (const [en, out] of Object.entries(says)) assert.deepEqual(Object.keys(dict).map((c) => translate(dict[c], en)), out, en);
+  assert.equal(translate(dict.es, 'Fish & chips'), null);
+});
+
+test('a list whose parts hold commas is taken apart at its semicolons', () => {
+  const s = 'Red warning of wind, until 19:07; Yellow warning of snow & ice, all day';
+  assert.equal(translate(dict.es, s), 'Aviso Rojo: viento, hasta 19:07; Aviso Amarillo: nieve y hielo, todo el día');
+  assert.equal(translate(dict.zh, s), '红色风预警，直至 19:07；黄色冰雪预警，全天');
 });

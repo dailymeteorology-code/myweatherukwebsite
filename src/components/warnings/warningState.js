@@ -1,13 +1,23 @@
 /* Where a warning stands (17 Nov 2026, the Warnings tab): in force or still to come, whether the Met Office has
    changed it since it was first issued, and its area as GeoJSON polygons for a map. */
+import { areaOf, isWithdrawn, spanOf } from '@/lib/warningRules';
 
-/** 'upcoming' before it starts, 'inforce' while it runs, 'ended' after. */
+export { areaOf };
+
+/** 'upcoming' before it starts, 'inforce' while it runs, 'ended' after, or once it has been withdrawn. */
 export function phaseOf(w, now = Date.now()) {
-  const from = w?.validFrom ? Date.parse(w.validFrom) : NaN;
-  const to = w?.validTo ? Date.parse(w.validTo) : NaN;
-  if (Number.isFinite(to) && to <= now) return 'ended';
-  if (Number.isFinite(from) && from > now) return 'upcoming';
-  return 'inforce';
+  const [from, to] = spanOf(w);
+  if (to <= now || isWithdrawn(w)) return 'ended';
+  return from > now ? 'upcoming' : 'inforce';
+}
+
+/** The midnight `n` calendar days on: not n × 24 h, which the clock change (a 23- or 25-hour day) throws off. */
+export const daysOn = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+/** Is it in force at any point during that calendar day? One from 21:00 to 03:00 is on both; one without an end is on every day from its first. */
+export function activeOn(w, day) {
+  const [from, to] = spanOf(w);
+  return from < daysOn(day, 1).getTime() && to > day.getTime();
 }
 
 /** Has the Met Office reissued it with changes? Its version goes 1.0, 2.0, 3.0… with each update, and an update
@@ -26,16 +36,3 @@ export function updatedAt(w) {
 
 /** One warning's identity across refreshes and versions. */
 export const warningKey = (w) => String(w?.warningId || w?.id || `${w?.type}|${w?.severity}|${w?.validFrom}|${w?.validTo}`);
-
-/** The warning's area as a list of GeoJSON Polygon/MultiPolygon geometries, or null when it has none to draw.
-    Met Office warnings carry theirs as `polygons` or `geometry`; our own keep a hand-drawn area under
-    `area_drawing` as [lat, lng] rings. */
-export function areaOf(w) {
-  if (Array.isArray(w?.polygons) && w.polygons.length) return w.polygons;
-  if (w?.geometry && (w.geometry.type === 'Polygon' || w.geometry.type === 'MultiPolygon')) return [w.geometry];
-  const drawn = (w?.area_drawing || [])
-    .map((s) => (s?.latLngs || []).filter((p) => Array.isArray(p) && p.length === 2))
-    .filter((ring) => ring.length >= 3)
-    .map((ring) => ({ type: 'Polygon', coordinates: [ring.map(([lat, lng]) => [lng, lat])] }));
-  return drawn.length ? drawn : null;
-}

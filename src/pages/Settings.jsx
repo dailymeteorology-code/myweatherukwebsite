@@ -184,6 +184,7 @@ function useCanEmail() {
 /* email alerts when a new severe weather outlook is published (sent by server/outlookEmails.js) */
 function EmailAlerts({ user }) {
   const [pref, setPref] = useState(null);
+  const [unread, setUnread] = useState(false);        // changed without knowing what it was, it would be kept twice
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -194,7 +195,7 @@ function EmailAlerts({ user }) {
     let alive = true;
     mwuk.entities.EmailNotificationPref.filter({ user_email: user.email })
       .then((rows) => { if (alive) setPref(rows?.[0] || null); })
-      .catch(() => {})
+      .catch(() => { if (alive) setUnread(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [user.email]);
@@ -216,6 +217,7 @@ function EmailAlerts({ user }) {
   };
 
   if (loading) return <Loader2 className="animate-spin" style={{ width: 20, height: 20, color: 'var(--ad-text-dim)' }} />;
+  if (unread) return <div className="st-error" role="alert">This setting could not be loaded. Please reload the page to try again.</div>;
   const on = pref?.outlook_alerts_enabled ?? false;
   const level = pref?.min_risk_level ?? 'Moderate';
   return (

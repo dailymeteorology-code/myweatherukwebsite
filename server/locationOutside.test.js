@@ -75,7 +75,9 @@ test('how far a place is from a flood area is told by its outline, not by its mi
 });
 
 test('a slow source holds nothing else up: what is late is named, and is there when it is asked for again', async () => {
-  const real = globalThis.fetch, soon = (ms, v) => new Promise((ok) => { setTimeout(() => ok(v), ms); });
+  const real = globalThis.fetch, soon = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+  let answer;
+  const slow = new Promise((ok) => { answer = ok; });                                                             // the slow sources, until they are let answer
   let down = false;
   const asked = [], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'));
   process.env.OUTSIDE_DATA = dir;
@@ -89,21 +91,21 @@ test('a slow source holds nothing else up: what is late is named, and is there w
     if (u.endsWith('/floodAreas/NEW')) return say({ items: { notation: 'NEW', lat: 53.77, long: -0.41 } });         // no outline yet: its middle
     if (u.includes('/floodAreas/')) return { ok: false, status: down ? 503 : 404 };
     if (down && u.includes('/id/floods')) throw new Error('503');
-    if (u.includes('/id/floods')) return soon(150, say({ items: [[3, 'Hull and Haltemprice', 'NEW'], [2, 'River Hull at Hull', 'H1'], [4, 'River Hull at Beverley', 'H1'], [1, 'River Ouse at York', 'Y1']]
+    if (u.includes('/id/floods')) return slow.then(() => say({ items: [[3, 'Hull and Haltemprice', 'NEW'], [2, 'River Hull at Hull', 'H1'], [4, 'River Hull at Beverley', 'H1'], [1, 'River Ouse at York', 'Y1']]
       .map(([severityLevel, description, floodAreaID]) => ({ severityLevel, description, floodAreaID })) }));
-    if (u.includes('/id/stations')) return soon(150, say({ items: [['Silent', 53.76, -0.4], ['Hull', 53.74, -0.33]].map(([label, lat, long]) => ({ label, lat, long, measures: [{ '@id': `http://x/measures/${label}`, qualifier: 'Tidal Level', unitName: 'mAOD' }] })) }));
+    if (u.includes('/id/stations')) return slow.then(() => say({ items: [['Silent', 53.76, -0.4], ['Hull', 53.74, -0.33]].map(([label, lat, long]) => ({ label, lat, long, measures: [{ '@id': `http://x/measures/${label}`, qualifier: 'Tidal Level', unitName: 'mAOD' }] })) }));
     if (u.includes('Silent/readings')) return say({ items: [] });                                                    // the nearest has nothing to say: the next one is asked
     if (u.includes('/readings')) return say({ items: Array.from({ length: 12 }, (_, i) => ({ dateTime: new Date(Date.now() - i * 9e5).toISOString(), value: i / 10 })) });
     if (u.includes('ukhsa')) return say([]);
     return say('<rss></rss>');
   };
   try {
-    const t0 = Date.now(), first = await outsideAt(53.76, -0.4, 40);
-    assert.ok(Date.now() - t0 < 140, 'it does not wait for the slow ones');
+    const first = await outsideAt(53.76, -0.4, 40);                                                                // it comes back though the slow ones have not answered
     assert.deepEqual([first.late.sort(), first.floods, first.tide], [['floods', 'tide'], null, null]);
     assert.ok(first.normal?.tmax?.length === 12 && first.where.country === 'England');
-    await soon(200);
-    const next = await outsideAt(53.76, -0.4, 40);
+    answer();
+    let next = null;
+    for (let i = 0; i < 100 && (!next || 'late' in next); i++) { await soon(20); next = await outsideAt(53.76, -0.4, 40); }
     assert.ok(!('late' in next));
     assert.deepEqual(next.floods.england.map((f) => [f.level, f.area]), [[2, 'River Hull at Hull'], [3, 'Hull and Haltemprice']]);       // the worst first; the one that is over and York's are not here
     assert.deepEqual([next.tide.station, next.tide.points.length], ['Hull', 12]);

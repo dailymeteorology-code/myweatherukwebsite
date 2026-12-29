@@ -895,7 +895,7 @@ export default function MyWeatherArchive() {
     });
   };
 
-  const { data: allGraphics = [], isLoading } = useQuery({
+  const { data: allGraphics = [], isLoading, isError } = useQuery({
     queryKey: ['graphics-archive'],
     queryFn: () => mwuk.entities.WeatherGraphic.list('-created_date'),
   });   // no initialData: an empty list would read as "nothing has ended yet" while it loads
@@ -1007,8 +1007,8 @@ export default function MyWeatherArchive() {
         ) : !filtered.length ? (
           <div className="ga-glass ga-empty">
             <Archive size={28} />
-            <b>{archived.length ? 'Nothing matches those filters' : 'No graphics have ended yet'}</b>
-            <span>{archived.length ? 'Try another search, or clear the filters.' : 'Graphics move here once they expire or are archived.'}</span>
+            <b>{archived.length ? 'Nothing matches those filters' : isError ? 'The archive could not be loaded just now.' : 'No graphics have ended yet'}</b>
+            <span>{archived.length ? 'Try another search, or clear the filters.' : isError ? 'Please try again in a minute.' : 'Graphics move here once they expire or are archived.'}</span>
             {filtersOn && <button type="button" className="ga-btn" onClick={() => { setSearch(''); setCond('All'); setYear('All'); setRisk('Any'); }}><RotateCcw size={14} />Clear filters</button>}
           </div>
         ) : (

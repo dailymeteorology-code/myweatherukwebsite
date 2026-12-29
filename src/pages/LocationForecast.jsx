@@ -36,7 +36,8 @@ import LocationThunder from '@/components/location/LocationThunder';
 import LocationSnow from '@/components/location/LocationSnow';
 import LocationSearchBox from '@/components/location/LocationSearchBox';
 import LocationLanding from '@/components/location/LocationLanding';
-import LocationWarnings, { warningIcon, warningName, warningSpan, severityFill, severityInk } from '@/components/location/LocationWarnings';
+import { spanWords } from '@/lib/warningRules';
+import LocationWarnings, { warningIcon, warningName, severityFill, severityInk } from '@/components/location/LocationWarnings';
 import LocationRadar from '@/components/location/LocationRadar';
 import LocationTiles from '@/components/location/LocationTiles';
 import { tempColour } from '@/components/location/LocationCharts';
@@ -58,7 +59,6 @@ import { useInstall, useLocationApp } from '@/lib/location/app';
 import { useOutside, AlertsCard, CoastCard } from '@/components/location/OutsideCards';
 import TrendCard from '@/components/location/TrendCard';
 import PastCard from '@/components/location/PastCard';
-import { ACTIVITIES, scoreHours, goodSpells } from '@/lib/everydayIndices';
 import { compareWords } from '@/lib/location/outside';
 import { fetchKp } from '@/lib/location/feeds';
 import { showersAt, auroraKp } from '@/lib/location/situations';
@@ -83,24 +83,13 @@ const COL_W = 58;                                  // every column of the strip 
 const LANE_H = 24;                                 // one warning bar, with its gap
 const QUARTER_HOURS = 12;                          // the hours that open into their quarters: the next twelve
 const STRIP_HOURS = 24;                            // the strip stops a day ahead (3 Dec 2026, the user: "only show the next 24 hours"); later hours are in each day's view
-/* the best-time finder's activities: Out and about's (src/lib/everydayIndices.js), but cycling, whose score
-   needs the way you ride (Out and about asks for it) */
-const BEST_FOR = ACTIVITIES.filter(([k]) => k !== 'cycle');
 /* 9 Dec 2026 (the user: "4 buttons on the hourly forecast to swap between (they are symbols): the current normal
    view, precipitation (shows amount and intensity), then wind speed and gusts, and pressure") */
 const HOUR_VIEWS = [['normal', 'Weather and temperature', CloudSun], ['precip', 'Precipitation: amount and how heavy', Umbrella], ['wind', 'Wind speed and gusts', Wind], ['pressure', 'Pressure', Gauge]];
 const INTENSITY = ['Dry', 'Light', 'Moderate', 'Heavy'];
 const intensityOf = (r) => (!(r >= 0.1) ? 0 : r < 1 ? 1 : r < 4 ? 2 : 3);
-const spellDay = (t) => {
-  const d = ukDay(t), today = ukDay(Date.now());
-  if (d === today) return 'today';
-  if (d === ukDay(Date.now() + 864e5)) return 'tomorrow';
-  return new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() });
-};
-/* `onHour`: tapping an hour (or one of its quarters) opens the hour sheet for it; `sheetT` marks it.
-   `bestFor`: the activity the best-time finder is showing (Phase G, from the user's brainstorm): its
-   good hours get a green bar under them across the whole forecast, and its best spells are listed. */
-function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, bestFor = null, onBestFor }) {
+/* `onHour`: tapping an hour (or one of its quarters) opens the hour sheet for it; `sheetT` marks it. */
+function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT }) {
   const U = useUnits();
   /* the hours opened into their quarters (by the hour's time), and each of the next twelve hours' quarters */
   const [open, setOpen] = useState(() => new Set());
@@ -112,23 +101,6 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
     return all.filter((h) => h.t <= end);
   }, [model]);
   const quarters = useMemo(() => new Map(hs.slice(0, QUARTER_HOURS + 1).map((h) => [h.t, quartersOf(model, h)])), [model, hs]);
-  /* the best-time finder: every waking hour (07:00 to 22:00) scored for the activity (Out and about's rules
-     of thumb), the good ones (6 out of 10 or better) marked, and each day's longest good spell listed */
-  const best = useMemo(() => {
-    if (!bestFor) return null;
-    const awake = (t) => { const hr = hourOf(t); return hr >= 7 && hr <= 21; };
-    const scored = scoreHours(hs.map(onward), bestFor).map((x) => (awake(x.t) ? x : { ...x, score: 0 }));
-    const span = new Map(hs.map((h) => [h.t, Math.max(1, onward(h).span || 1)]));
-    /* a spell ends with its last good hour (a three-hourly step ends three hours on), and by 22:00 */
-    const endOf = (sp) => { const d = ukDay(sp.from); let e = sp.to + span.get(sp.to) * 36e5; while (e - 36e5 > sp.from && (ukDay(e - 1) !== d || hourOf(e - 1) >= 22)) e -= 36e5; return e; };
-    const spells = goodSpells(scored).map((sp) => { const end = endOf(sp); return { ...sp, end, hours: (end - sp.from) / 36e5 }; });
-    const byDay = new Map();
-    for (const sp of spells) {
-      const d = ukDay(sp.from), cur = byDay.get(d);
-      if (!cur || sp.hours > cur.hours || (sp.hours === cur.hours && sp.best > cur.best)) byDay.set(d, sp);
-    }
-    return { score: new Map(scored.map((x) => [x.t, x.score])), days: [...byDay.values()].sort((a, b) => a.from - b.from) };
-  }, [hs, bestFor]);
   const items = useMemo(() => {
     if (!hs.length) return [];
     const from = Math.max(hs[0].t, Date.now()), to = hs[hs.length - 1].t;          // (a sunset gone by has no place after "Now")
@@ -156,14 +128,14 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
     if (!items.length) return [];
     const out = [];
     for (const w of warnings) {
-      if (!w.startMs || !w.endMs) continue;
+      const from = w.startMs ?? -Infinity, to = w.endMs ?? Infinity;                   // one of our own may have no beginning or no end
       let a = -1, b = -1;
       items.forEach((it, k) => {
         const t0 = it.t, t1 = it.h ? it.t + Math.max(1, it.h.span || 1) * 3600e3 : it.q ? it.t + 15 * 60e3 : it.t + 1;
-        if (t0 < w.endMs && t1 > w.startMs) { if (a < 0) a = k; b = k; }
+        if (t0 < to && t1 > from) { if (a < 0) a = k; b = k; }
       });
       if (a < 0) continue;
-      out.push({ w, a, b, openStart: w.startMs < items[0].t, openEnd: w.endMs > items[items.length - 1].t + 3600e3 });
+      out.push({ w, a, b, openStart: from < items[0].t, openEnd: to > items[items.length - 1].t + 3600e3 });
     }
     return out;
   }, [items, warnings]);
@@ -186,24 +158,6 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           <button key={k} type="button" role="radio" aria-checked={view === k} aria-label={label} title={label} onClick={() => setView(k)}><Icon size={13} strokeWidth={2.3} /></button>
         ))}
       </div>
-      {onBestFor && (
-        <div className="lw-best">
-          <span className="lw-best-label">Best time for</span>
-          <div className="lw-best-chips" role="group" aria-label="Find the best time for">
-            {BEST_FOR.map(([k, l]) => (
-              <button key={k} type="button" className="lw-chip" aria-pressed={bestFor === k} onClick={() => onBestFor(bestFor === k ? null : k)}>{l}</button>
-            ))}
-          </div>
-          {best && (
-            <p className="lw-best-say" aria-live="polite">
-              {best.days.length
-                ? <>Best {best.days.slice(0, 5).map((sp, i, list) => <span key={sp.from}>{i ? (i === list.length - 1 ? ' and ' : ', ') : ''}<b>{spellDay(sp.from)} {hhmm(sp.from)}–{hhmm(sp.end)}</b></span>)}.</>
-                : <>No good spell between 07:00 and 22:00 in the forecast.</>}
-              {' '}Every good hour has green under it.
-            </p>
-          )}
-        </div>
-      )}
       <div className="lw-hours" ref={stripRef}
         onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) { e.currentTarget.scrollLeft += e.deltaY; } }}>
         <div className="lw-hours-track" style={lanes.length ? { paddingBottom: lanes.length * LANE_H + 6 } : undefined}>
@@ -221,14 +175,15 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
               <div className="lw-wahead" style={{ width: a * COL_W, bottom }}>
                 <button type="button" onClick={toBar}>
                   <Icon size={12} strokeWidth={2.4} style={{ color: fill }} />
-                  {w.severity} {String(w.type).toLowerCase()} warning from {new Date(w.startMs).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() })} {hhmm(w.startMs)}
+                  {/* one text, so that another language can put it in its own order */}
+                  {`${w.severity} ${String(w.type).toLowerCase()} warning from ${new Date(w.startMs).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() })} ${hhmm(w.startMs)}`}
                   <ChevronRight size={13} />
                 </button>
               </div>
             )}
             <div role="button" tabIndex={0} className="lw-wbar"
               onClick={() => onWarning(w.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onWarning(w.id); } }}
-              title={`${warningName(w)}, ${warningSpan(w)}`} aria-label={`${warningName(w)}, ${warningSpan(w)}. Show the warning.`}
+              title={`${warningName(w)}, ${spanWords(w)}`} aria-label={`${warningName(w)}, ${spanWords(w)}. Show the warning.`}
               style={{
                 left: a * COL_W + (openStart ? 0 : 3), width: (b - a + 1) * COL_W - (openStart ? 0 : 3) - (openEnd ? 0 : 3),
                 bottom, background: fill, color: severityInk(w.severity),
@@ -315,7 +270,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT, b
           }
           return (
             <div key={q ? `q${q.t}` : h.t}
-              className={`lw-hour is-tap${k === 0 ? ' is-now' : ''}${dayStart ? ' is-day-start' : ''}${q ? ' is-quarter' : ''}${lastQ ? ' is-qend' : ''}${isOpen ? ' is-open' : ''}${!q && sheetT === h.t ? ' is-sel' : ''}${!q && best ? ((best.score.get(h.t) ?? 0) >= 0.8 ? ' is-best is-ideal' : (best.score.get(h.t) ?? 0) >= 0.6 ? ' is-best' : '') : ''}`}
+              className={`lw-hour is-tap${k === 0 ? ' is-now' : ''}${dayStart ? ' is-day-start' : ''}${q ? ' is-quarter' : ''}${lastQ ? ' is-qend' : ''}${isOpen ? ' is-open' : ''}${!q && sheetT === h.t ? ' is-sel' : ''}`}
               data-day={q ? undefined : h.day} data-t={q ? undefined : h.t}
               role="button" tabIndex={0} onClick={open1}
               onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open1(); } }}
@@ -503,11 +458,11 @@ function PrecipCard({ model }) {
 /* ── the days ─────────────────────────────────────────────────────────────── */
 /* the part of a warning that falls on a day: "10:00–21:00", "from 18:00", "until 06:00" or "all day" */
 function warningHours(w, day) {
-  const s = ukDay(w.startMs) === day ? hhmm(w.startMs) : null;
-  const e = ukDay(w.endMs - 1) === day ? hhmm(w.endMs) : null;
+  const s = w.startMs && ukDay(w.startMs) === day ? hhmm(w.startMs) : null;
+  const e = w.endMs && ukDay(w.endMs - 1) === day ? hhmm(w.endMs) : null;
   return s && e ? `${s}–${e}` : s ? `from ${s}` : e ? `until ${e}` : 'all day';
 }
-const onDay = (w, day) => w.startMs && w.endMs && ukDay(w.startMs) <= day && ukDay(w.endMs - 1) >= day;
+const onDay = (w, day) => (!w.startMs || ukDay(w.startMs) <= day) && (!w.endMs || ukDay(w.endMs - 1) >= day);
 
 /* ── the days, overhauled (15 Nov 2026): the MWUK Mix of the UKV and ICON-EU, then the Met Office
    Global as far as it reaches, each day a Day (06:00-18:00) and a Night (18:00-06:00), with MWUK FROST's
@@ -669,7 +624,7 @@ function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
                 <WxIcon cond={lead.cond} day={!!dp} windy={lead.windy} size={36} title={`${dp ? 'Day' : 'Night'}: ${condLabel(lead.cond, !!dp, lead.windy)}`} />
                 {ws.length > 0 && (
                   <span className="lw-day-warn" style={{ background: severityFill(ws[0].severity), color: severityInk(ws[0].severity) }}
-                    title={ws.map((w) => `${warningName(w)} ${warningHours(w, d.day)}`).join('; ')}>
+                    title={ws.map((w) => `${warningName(w)}, ${warningHours(w, d.day)}`).join('; ')}>
                     <AlertTriangle size={9} strokeWidth={3} />
                   </span>
                 )}
@@ -730,7 +685,7 @@ function DaysCard({ model, T, dayIdx, onDay: pick, warnings }) {
                 {d.pRain != null && d.pRain >= 20 && isWet(d.cond) ? <b>{d.pRain}%</b> : null}
                 {ws.length > 0 && (
                   <span className="lw-day-warn" style={{ background: severityFill(ws[0].severity), color: severityInk(ws[0].severity) }}
-                    title={ws.map((w) => `${warningName(w)} ${warningHours(w, d.day)}`).join('; ')}>
+                    title={ws.map((w) => `${warningName(w)}, ${warningHours(w, d.day)}`).join('; ')}>
                     <AlertTriangle size={9} strokeWidth={3} />
                   </span>
                 )}
@@ -917,9 +872,6 @@ export default function LocationForecast() {
   const [placesData, setPlacesData] = useState(() => localPlaces());
   const [comparing, setComparing] = useState(false);
   const openCompare = useCallback(() => setComparing(true), []);
-  /* the best-time finder's activity (HourlyCard), kept on this device */
-  const [bestFor, setBestFor] = useState(() => { try { return localStorage.getItem('lw-best-for') || null; } catch { return null; } });
-  useEffect(() => { try { if (bestFor) localStorage.setItem('lw-best-for', bestFor); else localStorage.removeItem('lw-best-for'); } catch { /* storage blocked */ } }, [bestFor]);
   /* the hour the page shows, null for now (story mode moves it); story mode; the share sheet;
      and the forecast shown without a connection ({ at: when it was saved }) */
   const [travelT, setTravelT] = useState(null);
@@ -937,6 +889,7 @@ export default function LocationForecast() {
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [warnings, setWarnings] = useState([]);
+  const [warnUnread, setWarnUnread] = useState(false);     // the list could not be read, and there is no earlier one
   const [openWarn, setOpenWarn] = useState(null);
   /* a warning's bar on the hourly forecast, or its chip on a day, opens its card above */
   const showWarning = useCallback((id) => {
@@ -1145,10 +1098,23 @@ export default function LocationForecast() {
   const lat = place?.lat, lon = place?.lon, abroad = !!resp?.world;       // abroad: none of the UK's own feeds
   useEffect(() => {
     let cancelled = false;
-    setWarnings([]); setOpenWarn(null);
+    setWarnings([]); setWarnUnread(false); setOpenWarn(null);
     if (abroad || !Number.isFinite(lat) || !Number.isFinite(lon)) return undefined;
-    fetchAllWarningsForPoint(lat, lon).then((list) => { if (!cancelled) setWarnings(list); });
-    return () => { cancelled = true; };
+    /* read again on the page's beat, and when it comes back into view: a warning issued since then shows without opening the place
+       again. A read that fails leaves what is there, and is tried again soon. */
+    let have = false, again = 0;
+    const read = () => {
+      clearTimeout(again);
+      if (!document.hidden) fetchAllWarningsForPoint(lat, lon).then((list) => {
+        if (cancelled) return;
+        if (list) { have = true; setWarnings(list); } else again = setTimeout(read, 20e3);
+        setWarnUnread(!have);
+      });
+    };
+    read();
+    const id = setInterval(read, REFRESH_MS);
+    document.addEventListener('visibilitychange', read);
+    return () => { cancelled = true; clearInterval(id); clearTimeout(again); document.removeEventListener('visibilitychange', read); };
   }, [lat, lon, abroad]);
 
   const model = useMemo(() => {
@@ -1283,12 +1249,7 @@ export default function LocationForecast() {
   const anySheet = openDay != null || sheetT != null || story || sharing || comparing;
   useBackCloses(anySheet, () => { closeDay(); setSheetT(null); if (story) closeStory(); setSharing(false); setComparing(false); });
 
-  /* a day picked on the charts (by its place in the UKV's days) or in the days card (by its date):
-     both follow, and the hourly strip scrolls to it where it reaches */
-  const showDay = useCallback((day) => {
-    const el = day && stripRef.current?.querySelector(`[data-day="${day}"]`);
-    if (el && stripRef.current) stripRef.current.scrollTo({ left: el.offsetLeft - 8, behavior: 'smooth' });
-  }, []);
+  /* a day picked on the charts (by its place in the days) or in the days card (by its date) opens as a day */
   const pickDay = useCallback((i) => {
     setDayIdx(i);
     const d = model?.days[i];
@@ -1470,11 +1431,16 @@ export default function LocationForecast() {
               <div className="lw-offline" role="status"><WifiOff size={15} />No connection. This is the forecast saved {savedWhen(offline.at)}.</div>
             )}
 
-            {warnings.length > 0 && (
+            {(warnings.length > 0 || warnUnread) && (
               /* lw-warn-card: the top card while there is a warning, the one the rain and snow land on */
               <div id="lw-card-warnings" className="lw-glass lw-card lw-warn-card" style={{ marginBottom: 14 }}>
-                <div className="lw-title"><AlertTriangle />Weather warnings<span className="lw-title-aside">{warnings.length === 1 ? '1 for this place' : `${warnings.length} for this place`}</span></div>
-                <LocationWarnings warnings={warnings} openId={openWarn} onToggle={setOpenWarn} />
+                <div className="lw-title"><AlertTriangle />Weather warnings{warnings.length > 0 && <span className="lw-title-aside">{warnings.length === 1 ? '1 for this place' : `${warnings.length} for this place`}</span>}</div>
+                {warnings.length > 0 ? <LocationWarnings warnings={warnings} openId={openWarn} onToggle={setOpenWarn} /> : (
+                  <div className="lw-warn-foot" style={{ marginTop: 2 }}>
+                    <span>The warnings could not be loaded just now. This page keeps trying.</span>{' '}
+                    <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings" target="_blank" rel="noopener noreferrer">View on the Met Office website</a>
+                  </div>
+                )}
               </div>
             )}
 

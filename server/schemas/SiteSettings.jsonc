@@ -8,23 +8,15 @@
     },
     "description": {
       "type": "string",
-      "description": "Site description/tagline"
+      "description": "Under the name on the home page (computers), and in search results"
     },
     "logo_url": {
       "type": "string",
       "description": "URL to your logo image"
     },
-    "banner_url": {
-      "type": "string",
-      "description": "URL to your banner image"
-    },
     "tcm_logo_url": {
       "type": "string",
       "description": "URL to the TCM page logo"
-    },
-    "version": {
-      "type": "string",
-      "description": "Website version number"
     },
     "twitter_url": {
       "type": "string"
@@ -42,10 +34,13 @@
       "type": "string",
       "description": "Discord server invite URL"
     },
+    "buymeacoffee_url": {
+      "type": "string"
+    },
     "site_disabled": {
       "type": "boolean",
       "default": false,
-      "description": "Disable the site \u2014 visitors will see a maintenance page"
+      "description": "Disable the site — visitors will see a maintenance page"
     },
     "disabled_title": {
       "type": "string",
@@ -55,6 +50,14 @@
       "type": "string",
       "description": "Message shown to visitors when the site is disabled",
       "default": "This website is temporarily unavailable."
+    },
+    "storm_text": {
+      "type": "string",
+      "description": "JSON {title, message}: the closed page while its sky is stormy, where the title or message above is empty"
+    },
+    "sunny_text": {
+      "type": "string",
+      "description": "The same while its sky is clear"
     },
     "universal_access_key": {
       "type": "string",
@@ -67,7 +70,7 @@
     },
     "countdown_target": {
       "type": "string",
-      "description": "ISO datetime for the countdown target"
+      "description": "The moment the countdown ends (ISO); a closed site opens then"
     },
     "countdown_title": {
       "type": "string",
@@ -86,22 +89,19 @@
       "default": "disabled_page",
       "description": "Where to display the countdown"
     },
-    "location_weather_api_url": {
+    "landing_page": {
       "type": "string",
-      "description": "Legacy API endpoint URL (unused)"
+      "enum": [
+        "Home",
+        "News"
+      ],
+      "default": "Home",
+      "description": "What \"/\" opens"
     },
-    "met_office_api_key": {
-      "type": "string",
-      "description": "Met Office DataHub API key for location weather forecasts"
-    },
-    "location_search_enabled": {
+    "summer_theme": {
       "type": "boolean",
-      "default": true,
-      "description": "Show the floating location search bar"
-    },
-    "admin_photo_outlook": {
-      "type": "string",
-      "description": "JSON payload for the admin's photo-backed risk outlook (photoUrl + drawn shapes)"
+      "default": false,
+      "description": "The summer look of the home page"
     }
   },
   "required": [

@@ -168,7 +168,7 @@ export default function DayAheadGraphicTool({ siteLogoUrl = '' }) {
 
   /* ── saved graphics ── */
   const listSaved = useCallback(async () => {
-    try { setSaved(await listStudioGraphics({ basic: false, keep: (s) => s.tool === TOOL })); } catch { setSaved([]); }
+    try { setSaved(await listStudioGraphics({ basic: false, keep: (s) => s.tool === TOOL })); } catch { setSaved([]); toast.error('The saved graphics could not be loaded.'); }
   }, []);
   const save = async () => {
     setSaving('busy');

@@ -141,7 +141,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const stampOverlays = useMemo(() => cellLevels(timelineStamps, timeline.over, SEV), [timelineStamps, timeline.over, SEV]);
   const [footerText, setFooterText]     = useState(V.footer);
   const [handle, setHandle]             = useState('@MyWeatherUK');
-  const [version, setVersion]           = useState('v6.00');
+  const [version, setVersion]           = useState('');            // printed in the footer only where one is typed
   // Issue type: 'initial' = Initial Forecast, 'update' = Update #N
   const [forecastType, setForecastType] = useState('initial'); // 'initial' | 'update'
   const [updateNumber, setUpdateNumber] = useState(1);
@@ -280,6 +280,8 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     setLoadingGraphics(true);
     try {
       setSavedGraphics(await listStudioGraphics({ basic, me, keep: (st) => st.tool === V.tool }));
+    } catch {
+      toast.error('The saved graphics could not be loaded.');
     } finally {
       setLoadingGraphics(false);
     }

@@ -1,7 +1,7 @@
 /* The site's English text, for the translations in src/lib/i18n/strings.
 
    Walks the source from the app's entry (src/main.jsx) through every import a visitor's pages
-   reach, leaving out the admin-only pages (Admin Settings, the Dashboard, the live-stream surface)
+   reach, leaving out the admin-only pages (Admin Settings, the live-stream surface)
    and data modules (place names). It collects:
      - JSX text, and string literals in text attributes (placeholder, title, aria-label, alt, label…)
        and in text properties of objects ({ label: 'Rain', desc: '…' })
@@ -26,8 +26,8 @@ const traverse = require(path.join(ROOT, 'node_modules/@babel/traverse')).defaul
 
 /* never followed: admin-only pages, and data that is not to be translated */
 const SKIP = new Set([
-  'pages/AdminSettings.jsx', 'pages/Dashboard.jsx', 'pages/LiveStream.jsx',
-  'components/tcm/cityDB.jsx', 'components/tcm/ukIrelandMask.jsx',
+  'pages/AdminSettings.jsx', 'pages/LiveStream.jsx',
+  'components/tcm/cityDB.jsx', 'components/tcm/ukIrelandMask.jsx', 'lib/pageMeta.js',
 ]);
 const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label', 'blurb', 'desc', 'description', 'text',
   'tooltip', 'subtitle', 'heading', 'caption', 'hint', 'note', 'message', 'empty', 'what', 'dayWords', 'lede', 'busyText', 'backLabel',

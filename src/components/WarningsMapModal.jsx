@@ -40,6 +40,7 @@ import { useTheme } from '@/components/ThemeContext';
 import { createPortal } from 'react-dom';
 import { X, AlertTriangle, SlidersHorizontal, MapPin, Tag, ArrowRight, Check, Download, Loader2 } from 'lucide-react';
 import { WarningDetailPanel, warningTagHtml, insideGeometries } from '@/components/warnings/MetOfficeWarning';
+import { activeOn, areaOf, daysOn, phaseOf, warningKey } from '@/components/warnings/warningState';
 import { saveWarningImage } from '@/components/warnings/warningImage';
 import { useLogo } from '@/components/MobileHeaderLogo';
 import '@/components/warnings/warnings-glass.css';
@@ -68,23 +69,7 @@ function besideDetails(el) {
   return { paddingTopLeft: [24, 86], paddingBottomRight: [Math.min(430, w - 24) + 36, 40], maxZoom: 9 };
 }
 
-/** One warning's identity, the same on a home-page card and on the map's copy of it. */
-const warningKey = (w) => String(w.warningId || w.id || `${w.type}|${w.severity}|${w.validFrom}|${w.validTo}`);
-
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
-/* the midnight `n` calendar days on: not n × 24 h, which the clock change (a 23- or 25-hour day) throws off */
-const daysOn = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-
-/** Is the warning in force at any point during that calendar day? */
-function activeOn(w, day) {
-  const from = w.validFrom ? new Date(w.validFrom).getTime() : null;
-  const to   = w.validTo   ? new Date(w.validTo).getTime()   : null;
-  if (!from || !to) return false;
-  const s = day.getTime(), e = daysOn(day, 1).getTime();
-  // Overlap, not containment: a warning running 21:00-03:00 belongs to both days.
-  return from < e && to > s;
-}
-
 const dayLabel = (d, i) => {
   if (i === 0) return 'Today';
   if (i === 1) return 'Tomorrow';
@@ -148,25 +133,11 @@ export default function WarningsMapModal({ isOpen, onClose, warnings = [], focus
     return () => clearInterval(id);
   }, [isOpen]);
 
-  /* Only warnings with real geometry can be drawn. One that never got a polygon
-     would otherwise count towards a day's badge and then not appear when that
-     day is opened, which reads as a broken map.
-
-     Manually-issued warnings keep their hand-drawn area under `area_drawing`
-     as [lat, lng] rings, so convert those to the same GeoJSON shape the Met
-     Office feed uses rather than teaching the drawing code a second format. */
-  const mappable = useMemo(
-    () => warnings.filter(w => !w.validTo || Date.parse(w.validTo) > now).map(w => {
-      if (Array.isArray(w.polygons) && w.polygons.length > 0) return w;
-      // Met Office NSWWS warnings carry their official area as `geometry`.
-      if (w.geometry && (w.geometry.type === 'Polygon' || w.geometry.type === 'MultiPolygon')) return { ...w, polygons: [w.geometry] };
-      const drawn = (w.area_drawing || [])
-        .map(s => (s?.latLngs || []).filter(p => Array.isArray(p) && p.length === 2))
-        .filter(ring => ring.length >= 3)
-        .map(ring => ({ type: 'Polygon', coordinates: [ring.map(([lat, lng]) => [lng, lat])] }));
-      return drawn.length ? { ...w, polygons: drawn } : w;
-    }).filter(w => Array.isArray(w.polygons) && w.polygons.length > 0),
-    [warnings, now]);
+  /* the ones that stand, each with its area: one without could not be drawn, and would count towards a day that then showed nothing */
+  const mappable = useMemo(() => warnings
+    .filter(w => phaseOf(w, now) !== 'ended')
+    .map(w => ({ ...w, polygons: areaOf(w) }))
+    .filter(w => w.polygons), [warnings, now]);
 
   const types = useMemo(
     () => Array.from(new Set(mappable.map(w => w.type).filter(Boolean))).sort(),
@@ -478,7 +449,7 @@ export default function WarningsMapModal({ isOpen, onClose, warnings = [], focus
                 <span>
                   {forDay.length === 0
                     ? `The Met Office has no weather warnings for ${dayWord}.`
-                    : `${forDay.length} warning${forDay.length === 1 ? '' : 's'} on this day ${forDay.length === 1 ? 'is' : 'are'} hidden by the filters.`}
+                    : forDay.length === 1 ? '1 warning on this day is hidden by the filters.' : `${forDay.length} warnings on this day are hidden by the filters.`}
                 </span>
               </span>
               {forDay.length === 0 && nextWarnedDay != null && (
@@ -494,7 +465,7 @@ export default function WarningsMapModal({ isOpen, onClose, warnings = [], focus
         )}
 
         {/* the day strip: one day at a time, each marked with its worst warning */}
-        <div className="wg-days wg-glass">
+        <div className={`wg-days wg-glass${selected ? ' is-beside' : ''}`}>
           {days.map((d, i) => {
             const peak = dayPeak[i];
             return (

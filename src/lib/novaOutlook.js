@@ -56,12 +56,12 @@ export async function novaRun(product, id) {
   return product === 'europe' ? { ...m, ...partOf(m.grid, EUROPE_PART) } : m;
 }
 
-/** "Main Run 14Z Thu 23 Oct" / "Europe 15Z Thu 23 Oct" / "Hyper-Short 15:30Z Thu 23 Oct" */
+/** "TCM NOVA 14Z Thu 23 Oct" / "Europe 15Z Thu 23 Oct" / "Hyper-Short 15:30Z Thu 23 Oct" */
 export function runName(r) {
   const t = new Date(r.init_utc);
   const hh = String(t.getUTCHours()).padStart(2, '0'), mm = t.getUTCMinutes();
   const at = r.product === 'hyper' ? `${hh}:${String(mm).padStart(2, '0')}Z` : `${hh}Z`;
-  return `${r.product === 'hyper' ? 'Hyper-Short' : r.product === 'europe' ? 'Europe' : 'Main Run'} ${at} ${t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  return `${r.product === 'hyper' ? 'Hyper-Short' : r.product === 'europe' ? 'Europe' : 'TCM NOVA'} ${at} ${t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
 }
 
 const FIELDS = new Map();

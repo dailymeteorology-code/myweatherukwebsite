@@ -28,7 +28,7 @@ export default function FirstVisitNotices() {
     if (decided.current || !announcementsLoaded || !updatesLoaded) return;
     decided.current = true;
     const anything =
-      announcements.some((a) => a.is_active === true && (!a.target_page || a.target_page === 'Home')) ||
+      announcements.some((a) => a.is_active === true) ||
       appUpdates.some((u) => u.is_published === true);
     let shown = false;
     try { shown = sessionStorage.getItem('bannersShown') === 'true'; } catch { /* storage blocked */ }
@@ -44,7 +44,6 @@ export default function FirstVisitNotices() {
         <CombinedBannerStack
           announcements={announcements}
           updates={appUpdates}
-          currentPage="Home"
           onAllDismissed={() => setShowBanners(false)} />
       )}
     </>

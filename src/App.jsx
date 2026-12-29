@@ -271,6 +271,8 @@ function AppFrame() {
             {/* the Newsletter and Subscription pages were taken off the site on 3 Dec 2026: old links land somewhere real */}
             <Route path="/NewsletterSignup" element={<Navigate to="/News" replace />} />
             <Route path="/Subscription" element={<Navigate to="/" replace />} />
+            {/* the first admin page, which Admin Settings had long taken over (gone on 29 Dec 2026) */}
+            <Route path="/Dashboard" element={<Navigate to="/AdminSettings" replace />} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>
           </ScreenBoundary>

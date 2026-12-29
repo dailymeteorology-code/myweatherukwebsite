@@ -1,18 +1,23 @@
 /* The weather warnings, shared by the Hub and the Warnings tab (17 Nov 2026, the iOS-app redesign). The
    helpers and the merging are pages/Home.jsx's own, moved here unchanged. */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { mwuk } from '@/api/mwuk';
+import { SEV_RANK, areaOf, isWithdrawn, rankOf, spanOf, stillTheirs } from '@/lib/warningRules';
+import { areaByName } from '@/lib/ukWarningAreas';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-export const SEV_RANK = { Yellow: 1, Amber: 2, Red: 3 };
+/* the cards' order: the most serious first, then the one that starts first */
+const worstFirst = (a, b) => { const [x] = spanOf(a), [y] = spanOf(b); return rankOf(b) - rankOf(a) || (x < y ? -1 : x > y ? 1 : 0); };
+
 export const SEV_DOT = { Yellow: '#facc15', Amber: '#f59e0b', Red: '#ef4444' };
 
 export function classifyWarnings(allWarnings) {
   const now = new Date();
   const active = [],upcoming = [],past = [];
   for (const w of allWarnings) {
+    if (isWithdrawn(w)) { past.push(w); continue; }
     const from = w.validFrom ? new Date(w.validFrom) : null;
     const to = w.validTo ? new Date(w.validTo) : null;
     if (to && to < now) past.push(w);else
@@ -72,10 +77,9 @@ export function classifyManualWarnings(warnings, now) {
 }
 
 /**
- * The warnings, as the home page always put them together: the Met Office's (CachedWarnings, kept fresh by
- * the server and pushed here as it changes) and our own (ManualWarning, published), with a hand-drawn manual
- * warning taking over from the Met Office's of the same type. Used by the Hub (its status line) and the
- * Warnings tab (everything). Moved from pages/Home.jsx unchanged, 17 Nov 2026.
+ * The warnings as every page has them: the Met Office's (CachedWarnings, kept fresh by the server and pushed here as it changes) and our
+ * own (ManualWarning, published). One of ours with a hand-drawn area takes over from the Met Office's it was drawn for
+ * (lib/warningRules.js). Used by both home pages, the Warnings tab and the Live page.
  */
 /* `poll` (ms): read the warnings again on that beat while the page is in view, quietly (the Warnings tab: every
    minute, 17 Nov 2026). The server checks the Met Office every minute and pushes a change as it lands; the
@@ -86,6 +90,7 @@ export function useWarnings({ poll = 0, active = true } = {}) {
   const [upcomingWarnings, setUpcomingWarnings] = useState([]);
   const [allWarnings, setAllWarnings] = useState([]);
   const [loadingWarnings, setLoadingWarnings] = useState(true);
+  const [unread, setUnread] = useState(false);        // the list could not be read, and there is no earlier one to show
   const [lastUpdated, setLastUpdated] = useState(null);
   const [nextUpdate, setNextUpdate] = useState(null);
   const [warningsSource, setWarningsSource] = useState(null);
@@ -97,53 +102,58 @@ export function useWarnings({ poll = 0, active = true } = {}) {
     return () => clearInterval(id);
   }, []);
 
-  const [checkedAt, setCheckedAt] = useState(null);   // when this page last read the warnings
-  const loadWarningsFromDB = useCallback(async (retries = 2, { quiet = false } = {}) => {
-    if (!quiet) setLoadingWarnings(true);
-    try {
-      const records = await mwuk.entities.CachedWarnings.list();
-      const record = records?.[0];
-      if (record) {
-        const all = Array.isArray(record.all_warnings) ? record.all_warnings : [];
-        const { active, upcoming } = classifyWarnings(all);
-        setWarnings(active); setUpcomingWarnings(upcoming); setAllWarnings(all);
-        setLastUpdated(record.fetched_at ? new Date(record.fetched_at) : null);
-        setWarningsSource(record.source || null);
-        setCheckedAt(new Date());
-      } else {
-        setWarnings([]); setUpcomingWarnings([]); setAllWarnings([]);
-      }
-      setNextUpdate(getNextRefreshTime(record));
-      return !!record;
-    } catch (error) {
-      if (retries > 0) setTimeout(() => loadWarningsFromDB(retries - 1, { quiet }), 1500);
-      else if (!quiet) { console.error('Error loading warnings:', error); setWarnings([]); setUpcomingWarnings([]); }
-    } finally {
-      if (!quiet) setLoadingWarnings(false);
-    }
+  const have = useRef(false);
+  const take = useCallback((record) => {
+    const all = Array.isArray(record?.all_warnings) ? record.all_warnings : [];
+    const { active: inForce, upcoming } = classifyWarnings(all);
+    setWarnings(inForce); setUpcomingWarnings(upcoming); setAllWarnings(all);
+    setLastUpdated(record?.fetched_at ? new Date(record.fetched_at) : null);
+    setWarningsSource(record?.source || null);
+    setNextUpdate(getNextRefreshTime(record));
+    have.current = true; setUnread(false);
   }, []);
+  /* true: read; false: read, and the server has none yet; null: it could not be read (three tries, or one on the quiet beat). What was
+     on the page stays then: "no warnings" is said only when the list says so. */
+  const loadWarningsFromDB = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoadingWarnings(true);
+    let found = null;
+    for (let tries = quiet ? 1 : 3; tries > 0 && found === null; tries -= 1) {
+      try {
+        const record = (await mwuk.entities.CachedWarnings.list())?.[0];
+        take(record); found = !!record;
+      } catch (error) {
+        if (tries > 1) await new Promise((ok) => { setTimeout(ok, 1500); });
+        else if (!quiet) console.error('Error loading warnings:', error);
+      }
+    }
+    if (found === null && !have.current) setUnread(true);
+    if (!quiet) setLoadingWarnings(false);
+    return found;
+  }, [take]);
 
   /* the quiet re-read on a beat, and as soon as the page comes back into view */
   useEffect(() => {
     if (!poll || !active) return undefined;
-    const again = () => { if (!document.hidden) loadWarningsFromDB(0, { quiet: true }); };
+    const again = () => { if (!document.hidden) loadWarningsFromDB({ quiet: true }); };
     const id = setInterval(again, poll);
     document.addEventListener('visibilitychange', again);
     again();
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', again); };
   }, [poll, active, loadWarningsFromDB]);
 
-  const fetchWarnings = useCallback(async (retries = 2) => {
+  /* with no list to show at all, it is asked for again until there is one */
+  useEffect(() => {
+    if (!unread) return undefined;
+    const id = setInterval(() => { if (!document.hidden) loadWarningsFromDB({ quiet: true }); }, 20e3);
+    return () => clearInterval(id);
+  }, [unread, loadWarningsFromDB]);
+
+  /* the admin's Refresh: the server asks the Met Office now */
+  const fetchWarnings = useCallback(async () => {
     setRefreshing(true); setLoadingWarnings(true);
-    try {
-      await mwuk.refreshWarnings();
-      await loadWarningsFromDB();
-    } catch (error) {
-      if (retries > 0) setTimeout(() => fetchWarnings(retries - 1), 1500);
-      else { console.error('Error fetching:', error); setLoadingWarnings(false); }
-    } finally {
-      setRefreshing(false);
-    }
+    try { await mwuk.refreshWarnings(); } catch (error) { console.error('Error fetching:', error); }
+    await loadWarningsFromDB();
+    setRefreshing(false);
   }, [loadWarningsFromDB]);
 
   useEffect(() => {
@@ -151,8 +161,7 @@ export function useWarnings({ poll = 0, active = true } = {}) {
     (async () => {
       const found = await loadWarningsFromDB();
       /* an empty cache (a fresh deployment, or after it was cleared): one background fetch, so the
-         warnings load without an admin pressing Refresh (`false` only when the read worked and found
-         nothing; a failed read retries on its own) */
+         warnings load without an admin pressing Refresh */
       if (!cancelled && found === false) {
         mwuk.refreshWarnings()
           .then(() => loadWarningsFromDB())
@@ -160,37 +169,36 @@ export function useWarnings({ poll = 0, active = true } = {}) {
       }
     })();
     const unsub = mwuk.entities.CachedWarnings.subscribe((event) => {
-      if (event.type === 'create' || event.type === 'update') {
-        try {
-          const all = Array.isArray(event.data?.all_warnings) ? event.data.all_warnings : [];
-          const { active, upcoming } = classifyWarnings(all);
-          setWarnings(active); setUpcomingWarnings(upcoming); setAllWarnings(all);
-          setLastUpdated(event.data?.fetched_at ? new Date(event.data.fetched_at) : new Date());
-          setWarningsSource(event.data?.source || null);
-          setNextUpdate(getNextRefreshTime(event.data));
-          setCheckedAt(new Date());
-        } catch (err) { console.error('Warning update error:', err); }
-      }
+      if (event.type === 'create' || event.type === 'update') take(event.data);
     });
     return () => { cancelled = true; unsub(); };
-  }, [loadWarningsFromDB]);
+  }, [loadWarningsFromDB, take]);
 
-  const { data: rawManualWarnings = [] } = useQuery({
+  /* our own; a read that fails leaves the ones already here */
+  const { data: rawManualWarnings } = useQuery({
     queryKey: ['manualWarnings'],
-    queryFn: async () => { try { return (await mwuk.entities.ManualWarning.list('-valid_from')) || []; } catch { return []; } },
+    queryFn: async () => (await mwuk.entities.ManualWarning.list('-valid_from')) || [],
     refetchInterval: 30000, retry: 2, retryDelay: 1000,
   });
-  const normalisedManual = rawManualWarnings.filter((w) => w.is_published).map(normaliseManualWarning);
-  const { active: manualActive, upcoming: manualUpcoming } = classifyManualWarnings(normalisedManual, now);
+  const ours = useMemo(() => (rawManualWarnings || []).filter((w) => w.is_published).map(normaliseManualWarning), [rawManualWarnings]);
+  /* one without a drawing: the outlines of the places it names, or of the whole UK, so that the maps have it too */
+  const bare = ours.filter((w) => !areaOf(w));
+  const { data: outlines } = useQuery({
+    queryKey: ['warningOutlines', bare.map((w) => [w.id, w.regions])],
+    enabled: bare.length > 0, staleTime: Infinity,
+    queryFn: async () => Object.fromEntries(await Promise.all(bare.map(async (w) => [w.id, await areaByName(w.regions)]))),
+  });
 
-  /* a manual warning with a hand-drawn area takes over from the Met Office's of the same type */
-  const hasDrawnArea = (w) => Array.isArray(w.area_drawing) && w.area_drawing.length > 0;
-  const overriddenTypes = new Set(
-    [...manualActive, ...manualUpcoming].filter(hasDrawnArea).map((w) => (w.type || '').toLowerCase()));
-  const isOverridden = (w) => overriddenTypes.has((w.type || '').toLowerCase());
-  const mergedActive = [...warnings.filter((w) => !isOverridden(w)), ...manualActive];
-  const mergedUpcoming = [...upcomingWarnings.filter((w) => !isOverridden(w)), ...manualUpcoming];
-  const mergedAll = [...allWarnings.filter((w) => !isOverridden(w)), ...normalisedManual];
+  const { mergedActive, mergedUpcoming, mergedAll } = useMemo(() => {
+    const normalisedManual = ours.map((w) => (outlines?.[w.id] ? { ...w, polygons: outlines[w.id] } : w));
+    const { active: manualActive, upcoming: manualUpcoming } = classifyManualWarnings(normalisedManual, now);
+    const theirs = (list) => stillTheirs(list, [...manualActive, ...manualUpcoming], now.getTime());
+    return {
+      mergedActive: [...theirs(warnings), ...manualActive].sort(worstFirst),
+      mergedUpcoming: [...theirs(upcomingWarnings), ...manualUpcoming].sort(worstFirst),
+      mergedAll: [...theirs(allWarnings), ...normalisedManual],
+    };
+  }, [ours, outlines, warnings, upcomingWarnings, allWarnings, now]);
 
   /* an admin can delete a manual warning straight from its card */
   const deleteManualWarning = useCallback(async (warning) => {
@@ -208,8 +216,9 @@ export function useWarnings({ poll = 0, active = true } = {}) {
   /* the status line: never counts upcoming warnings as in force; its dot takes the worst in force */
   const worstActive = mergedActive.reduce(
     (worst, w) => ((SEV_RANK[w.severity] || 0) > (SEV_RANK[worst] || 0) ? w.severity : worst), null);
-  const statusDot = SEV_DOT[worstActive] || (mergedUpcoming.length ? '#38bdf8' : '#34d399');
-  const statusText = mergedActive.length
+  const unknown = unread && !mergedActive.length && !mergedUpcoming.length;
+  const statusDot = SEV_DOT[worstActive] || (unknown ? '#94a3b8' : mergedUpcoming.length ? '#38bdf8' : '#34d399');
+  const statusText = unknown ? 'The warnings could not be loaded' : mergedActive.length
     ? `${mergedActive.length} warning${mergedActive.length === 1 ? '' : 's'} in force`
       + (mergedUpcoming.length ? ` · ${mergedUpcoming.length} upcoming` : '')
     : mergedUpcoming.length
@@ -220,7 +229,7 @@ export function useWarnings({ poll = 0, active = true } = {}) {
     (w) => (w.type || '').toLowerCase() === 'wild fire' && (w.severity || '').toLowerCase() === 'red');
 
   return {
-    mergedActive, mergedUpcoming, mergedAll, loadingWarnings, refreshing, lastUpdated, nextUpdate, warningsSource, checkedAt,
-    loadWarningsFromDB, fetchWarnings, deleteManualWarning, worstActive, statusDot, statusText, redWildfire, now,
+    mergedActive, mergedUpcoming, mergedAll, loadingWarnings, unread: unknown, refreshing, lastUpdated, nextUpdate, warningsSource,
+    fetchWarnings, deleteManualWarning, worstActive, statusDot, statusText, redWildfire, now,
   };
 }

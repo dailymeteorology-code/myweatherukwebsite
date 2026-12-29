@@ -111,7 +111,8 @@ export function describe(f) {
 export function shortSummary(f) {
   const where = areaPhrase(f.geo, 2);
   const dir = f.motion && f.motion.speedKmh >= 5 ? `, moving ${compass8(f.motion.towardDeg)}` : '';
-  return `${f.ratePerMin >= 1 ? `${Math.round(f.ratePerMin)} strikes/min` : 'Lightning'} near ${where}${dir}.`;
+  const n = Math.round(f.ratePerMin);
+  return `${f.ratePerMin >= 1 ? `${n} strike${n === 1 ? '' : 's'}/min` : 'Lightning'} near ${where}${dir}.`;
 }
 
 export function title(f) {
