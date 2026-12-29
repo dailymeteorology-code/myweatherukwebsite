@@ -135,7 +135,8 @@ export function mountModelExtras(app, { DATA }) {
       res.set('Cache-Control', 'public, max-age=86400');
       res.json(body);
     } catch (e) {
-      res.status(502).json({ error: `The road could not be fetched (${String(e.message || e).slice(0, 120)}).` });
+      console.warn(`[roads] ${ref}: ${String(e.message || e).slice(0, 160)}`);
+      res.status(502).json({ error: 'The road could not be fetched just now: try again in a minute.' });
     }
   });
 

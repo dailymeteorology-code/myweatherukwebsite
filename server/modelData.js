@@ -843,7 +843,7 @@ async function worthMore(model, r, v) {
 /* A run is out (server/runWatch.js): its model's runs are read again by themselves, in seconds, beside the radar's turn too; right after a round of all
    models when one is under way. */
 const landed = new Set();
-let roundDue = false;                                                // a round left out for the radar's turn
+let roundDue = false;                                                // a round left out for the radar's turn, or for a listing of a few models' runs
 function takeIn(models = []) {
   for (const m of models) landed.add(m);
   if (!landed.size || catalogBusy) return;
@@ -852,11 +852,11 @@ function takeIn(models = []) {
   refreshCatalog(ids);
 }
 function refreshCatalog(only = null) {
-  if (catalogBusy) return;
+  if (catalogBusy) { roundDue ||= !only && catalogBusy === 'some'; return; }
   if (aheadBusy && !only) { roundDue = true; return; }               // the radar's turn takes a minute or so: right after it, then
   if (!only) roundDue = false;
   if (aheadBusy && only?.includes('mix')) { only = only.filter((x) => x !== 'mix'); roundDue = true; }          // MWUK SHORT's run begins with the radar, whose turn it is: with the round right after it
-  catalogBusy = true;
+  catalogBusy = only ? 'some' : 'all';
   /* a catalogue that hangs (it wrote catalog.json at 18:25 on 30 Nov 2026 and then sat for days, waiting on
      the network or the failing D: drive) held catalogBusy, so no new run was ever cubed for the Location
      page: one that runs past 8 minutes is stopped, and the next refresh starts afresh */
@@ -911,6 +911,7 @@ function refreshCatalog(only = null) {
     }
     if (landed.size) takeIn();
     else if (aheadDue) refreshAhead();
+    else if (roundDue) refreshCatalog();
   });
   const limit = setTimeout(() => {
     if (done) return;
@@ -1147,9 +1148,9 @@ export function mountModelData(app) {
   if (process.env.MODELDATA_TEST !== '1') {
     refreshCatalog();
     setInterval(() => refreshCatalog(), 3 * 60 * 1000).unref();      // every model's runs and steps
-    /* and ECMWF's, GFS's and the ensembles' new runs within seconds (server/runWatch.js) */
+    /* and each model's new run within seconds (server/runWatch.js) */
     const listed = (id) => { const c = catalogNow(); return [...(c?.models || []), ...(c?.ensembles || [])].find((m) => m.id === id)?.runs?.map((r) => ({ run: r.run, to: r.steps?.at(-1) ?? -1 })) || []; };
-    createWatch({ runsOf: listed, seenOf: (id) => arrivals[id] || {}, here: (models, run) => { console.log(`[modeldata] the ${new Date(run).getUTCHours()} UTC run of ${models[0]} is out`); takeIn(models); } }).begin();
+    createWatch({ runsOf: listed, seenOf: (id) => arrivals[id] || {}, here: (models, run, to) => { console.log(`[modeldata] the ${new Date(run).getUTCHours()} UTC run of ${models[0]} is out to T+${to}`); takeIn(models); } }).begin();
     setInterval(() => watchJobs().catch(() => {}), 5 * 60 * 1000).unref();   // a layer that stands still
     radarFirst = readRadarStart();
     setInterval(refreshAhead, 10 * 60 * 1000).unref();       // MWUK's first hours from the newest radar image (and as soon as one is in)

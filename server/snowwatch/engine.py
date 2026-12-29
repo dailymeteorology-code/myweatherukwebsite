@@ -25,6 +25,7 @@ of the days watched. Every forecast counts once.
 """
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -456,6 +457,9 @@ def icon(p):
             p.snow[m] = np.maximum(tot[(m, T1)] - (tot.get((m, T0), 0) if p.step(T0) > 0 else 0), 0)
 
 
+_line = threading.local()                                          # a thread keeps its connection: a new one for every piece costs more than the piece
+
+
 class Web(io.RawIOBase):
     """A file on the web of which only the asked-for stretches are fetched."""
 
@@ -466,29 +470,49 @@ class Web(io.RawIOBase):
         self.have.append((0, first))
 
     def _fetch(self, a, b, head=False):
-        for k in range(5):
+        host, path = self.url.split('/', 3)[2:]
+        for k in range(6):
+            c = getattr(_line, 'c', None)
+            if c is None or c.host != host:
+                c = _line.c = http.client.HTTPSConnection(host, timeout=60)
             try:
-                rq = urllib.request.Request(self.url, headers={**UA, 'Range': f'bytes={a}-{b}'})
-                with urllib.request.urlopen(rq, timeout=60) as r:
-                    if head:
-                        self.size = int(r.headers['Content-Range'].split('/')[1])
-                    d = r.read()
-                    self.read_ += len(d)
-                    return d
-            except urllib.error.HTTPError as e:
-                if e.code in (403, 404):
-                    raise Gone(self.url) from None
-                err = e
-            except Exception as e:                                 # noqa: BLE001
-                err = e
-            time.sleep(1 + k)
+                c.request('GET', '/' + path, headers={**UA, 'Range': f'bytes={a}-{b}'})
+                r = c.getresponse()
+                d = r.read()
+                if r.status in (403, 404):
+                    raise Gone(self.url)
+                if r.status != 206:
+                    raise OSError(f'{r.status} {r.reason}')
+                if head:
+                    self.size = int(r.headers['Content-Range'].split('/')[1])
+                self.read_ += len(d)
+                return d
+            except Gone:
+                raise
+            except Exception as e:                                 # noqa: BLE001  (a line that was let go: a new one, at once)
+                err, _line.c = e, None
+                c.close()
+            time.sleep(k)
         raise RuntimeError(f'{self.url}: {err}')
 
-    def ahead(self, spans):
+    def index(self):
+        """What HDF5 will ask for before the first value: the file's end and its table of chunks. It would fetch them one small piece at a time
+        with every other file waiting for it (29 Dec 2026: 35 pieces a file, two thirds of the ten minutes and more a run took)."""
+        d = self.have[0][1]
+        if self.size < 6e6:                                        # a small file: all of it
+            if self.size > len(d):
+                self.have.append((len(d), self._fetch(len(d), self.size - 1)))
+            return
+        k = d.find(b'TREE\x01\x01')                                # the table's root: where each of its leaves is
+        n = int.from_bytes(d[k + 6:k + 8], 'little') if k >= 0 else 0
+        kids = [int.from_bytes(d[q:q + 8], 'little') for q in range(k + 64, k + 64 + 48 * n, 48)] if k + 64 + 48 * n <= len(d) else []
+        self.ahead([(a, a + 3136) for a in kids if 0 < a < self.size - 3136] + [(self.size - 65536, self.size)], 150000)
+
+    def ahead(self, spans, gap=60000):
         """Stretches that will be wanted, fetched together: neighbours in one request."""
         spans, out = sorted(spans), []
         for a, b in spans:
-            if out and a - out[-1][1] <= 60000:
+            if out and a - out[-1][1] <= gap:
                 out[-1][1] = max(out[-1][1], b)
             else:
                 out.append([a, b])
@@ -537,6 +561,7 @@ def mogreps(p):
     def one(j):
         t, f = j
         w = Web(f'{base}{t:%Y%m%dT%H%M}Z-PT{p.step(t):04d}H00M-{f}.nc')
+        w.index()
         lat, lon = (LA, NA) if f == P else (LB, NB)
         with lock:
             h = h5py.File(io.BufferedReader(w, 1 << 16), 'r')
@@ -580,7 +605,7 @@ def mogreps(p):
                 if f == S:
                     snow[m] += np.maximum(g, 0) * 1000
 
-    each(jobs, one, use, 10)
+    each(jobs, one, use, 16)
     full = seen == 2 * len(p.hours(1))
     p.snow[full], p.fell[full] = snow[full], np.cumsum(six, 1)[full]
 

@@ -38,10 +38,12 @@ export function lagOf(seen, run) {
 const EARLY = 6 * MIN, KEEN = 25 * MIN;
 /**
  * How long to wait until the next look, in ms, for a run usually here at `due` and never before `first`: every `keen` ms from six minutes before
- * the soonest it has been until 25 minutes after its usual time, then every minute, and every three once it is two hours late.
+ * the soonest it has been until 25 minutes after its usual time, then every minute, and every three once it is two hours late. Where the soonest was
+ * long before the usual (Meteo-France's come up to two and a half hours apart), every minute until 25 minutes before that.
  */
 export function nextLook({ now, first, due, keen = 10e3 }) {
   if (now < first - EARLY) return Math.min(first - EARLY - now, 30 * MIN);
+  if (now < due - KEEN) return Math.min(Math.max(keen, MIN), due - KEEN - now);
   if (now <= due + KEEN) return keen;
   return now <= due + 2 * H ? Math.max(keen, MIN) : 3 * MIN;
 }
@@ -61,11 +63,28 @@ const met = (model, to) => (run) => {
   return [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/${model}/${tag(run)}/${tag(new Date(run).getTime() + step * H)}-PT${String(step).padStart(4, '0')}H00M-temperature_at_screen_level.nc`];
 };
 const UKV_LAST = (hour) => (hour % 12 === 3 ? 120 : 54);
+const iso = (run) => new Date(run).toISOString().slice(0, 13), three = (n) => String(n).padStart(3, '0');
+const dwd = (model, field, member = '') => (step) => (run) => [`https://opendata.dwd.de/weather/nwp/v1/m/${model}/p/${field}/r/${iso(run)}%3A00/${member}s/PT${three(step(stamp(run).hour))}H00M.grib2`];
+const ICON_LAST = (hour) => (hour % 6 ? 51 : 120), DWD_AGE = 125e3;
+/* Meteo-France's come in files of 12 hours (ARPEGE) or 6 (AROME): the last hour of one -> its name. The package of fields that is there last of those a run's maps are made from */
+const french = (model, grid, pkg, parts) => (step) => (run) => { const t = `${iso(run)}:00:00Z`; return [`https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt/${t}/${model}/${grid}/${pkg}/${model}__${grid}__${pkg}__${parts[step()]}__${t}.grib2`]; };
+const gdps = (step) => (run) => { const { d, h } = stamp(run), s = three(step()); return [`https://dd.weather.gc.ca/${d}/WXO-DD/model_gdps/15km/${h}/${s}/${d}T${h}Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT${s}H.grib2`]; };
+const gefs = (kind) => (step) => (run) => {                                    // its members: the last of them, member 30, a file of its own to T+240 and another after
+  const { d, h } = stamp(run), s = step(), sub = kind === 'mean' || s > 240 ? ['pgrb2ap5', 'pgrb2a.0p50'] : ['pgrb2sp25', 'pgrb2s.0p25'];
+  return [`https://noaa-gefs-pds.s3.amazonaws.com/gefs.${d}/${h}/atmos/${sub[0]}/${kind === 'mean' ? 'geavg' : 'gep30'}.t${h}z.${sub[1]}.f${three(s)}.idx`];
+};
+const aigfs = (step) => (run) => { const { d, h } = stamp(run); return [`https://nomads.ncep.noaa.gov/pub/data/nccf/com/aigfs/v1.1/aigfs.${d}/${h}/model/atmos/grib2/aigfs.t${h}z.sfc.f${three(step())}.grib2.idx`]; };
+/** A model whose steps come one after another: its first ones are asked for, and then its last, `after` minutes later (the rounds of all models take in what comes between). */
+const parts = (id, { lists = [id], every, ask, first = 0, last, after, ...more }) => ({
+  [id]: { lists, every, to: () => first, ask: ask(() => first), ...more },
+  [`${id}_end`]: { lists, every, keen: 30e3, to: last, after: (hour) => after(hour) * MIN, ask: ask(last), ...more },
+});
 /**
  * The models watched: `lists`, what the catalogue takes in when a run is there (the first is the one whose runs are gone by); `every`, from one run to
  * the next; `ask(run)`, the addresses of a file that says the run is out; `to(hour)`, the step that file is of (0: the first): a run the catalogue has not
- * got so far of yet is still waited for; `after(hour)`, how long that step comes after the run is first listed. ECMWF's runs come whole, within a minute
- * or two: its last step is asked for, so that they are listed whole. The others come step by step: the first one.
+ * got so far of yet is still waited for; `after(hour)`, how long that step comes after the run is first listed; `ripe`, how old a file must be before
+ * the catalogue takes it in. ECMWF's runs come whole, within a minute or two: its last step is asked for, so that they are listed whole. The others come
+ * step by step: the first one, and for most the last as well.
  * (ECMWF's 12 UTC run of 29 Dec 2026, the first with this watch: a round of all models had listed ten steps of it in the middle of its release, and
  * the watch, which then took it for there, left the other 75 to the next round, three minutes later. Hence `to`.)
  */
@@ -82,40 +101,59 @@ export const WATCHED = {
   ukv_long: { lists: ['ukv', 'mix'], every: 3 * H, to: UKV_LAST, after: (hour) => (hour % 12 === 3 ? 59 : 29) * MIN, ask: met('uk-deterministic-2km', UKV_LAST) },
   mo_global: { lists: ['mo_global'], every: 6 * H, ask: met('global-deterministic-10km', () => 0) },
   gfs: { lists: ['gfs'], every: 6 * H, ask: (run) => { const { d, h } = stamp(run); return [`https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${d}/${h}/atmos/gfs.t${h}z.pgrb2.0p25.f000.idx`]; } },
+  /* and the rest, which were found 1 to 5 minutes after their first files were out, as were their last ones. The minutes between the two are those of the runs
+     of 28 and 29 December. DWD's files are taken in two minutes after they come, when the step's other fields are there too (mdata/models.py _icon_listing) */
+  ...parts('icon_europe', { lists: ['icon_europe', 'icon'], every: 3 * H, ask: dwd('icon-eu', 'T_2M'), first: 3, last: ICON_LAST, after: (hour) => (hour % 6 ? 12 : 30), ripe: DWD_AGE }),
+  ...parts('icon_eps', { lists: ['icon_eps', 'icon_epsm'], every: 6 * H, ask: dwd('icon-eu-eps', 'PMSL', 'e/40/'), last: () => 120, after: () => 29, keen: 30e3 }),
+  ...parts('arpege', { every: 6 * H, ask: french('arpege', '01', 'SP2', { 12: '000H012H', 102: '097H102H' }), first: 12, last: () => 102, after: () => 36 }),
+  ...parts('arome', { every: 3 * H, ask: french('arome', '0025', 'SP3', { 12: '07H12H', 51: '49H51H' }), first: 12, last: () => 51, after: () => 40 }),
+  ...parts('gdps', { every: 12 * H, ask: gdps, last: () => 240, after: () => 65 }),
+  ...parts('gefs', { every: 6 * H, ask: gefs('members'), last: () => 384, after: () => 160, keen: 30e3 }),
+  ...parts('gefs_mean', { every: 6 * H, ask: gefs('mean'), last: () => 384, after: () => 162, keen: 30e3 }),
+  ...parts('aigfs', { every: 6 * H, ask: aigfs, last: () => 384, after: () => 37 }),
 };
 
 const refused = new Map();                                               // a server that would not answer -> when it is asked again
-/** Is one of these there? One question each, without any data; a server that answers "too often" (429, 503) is left alone for a minute. */
-export async function anyThere(urls, { fetch: get = fetch, now = Date.now } = {}) {
-  const said = await Promise.all(urls.map(async (u) => {
-    const host = new URL(u).host;
+const line = new Map();                                                  // a server -> the last question put to it
+/** One question without any data, once the server has answered those before it; one that says "too often" (429, 503) is left alone for a minute. */
+function isThere(u, { fetch: get = fetch, now = Date.now, patience = 6000 }) {
+  const { host } = new URL(u);
+  const mine = (line.get(host) || Promise.resolve()).then(async () => {
     if ((refused.get(host) || 0) > now()) return false;
     try {
-      const r = await get(u, { method: 'HEAD', headers: { 'User-Agent': 'weather-maps/1.0' }, signal: AbortSignal.timeout(6000) });
+      const r = await get(u, { method: 'HEAD', headers: { 'User-Agent': 'weather-maps/1.0' }, signal: AbortSignal.timeout(patience) });
       if (r.status === 429 || r.status === 503) refused.set(host, now() + MIN);
       return r.ok;
     } catch { return false; }
-  }));
-  return said.some(Boolean);
+  });
+  line.set(host, mine);
+  return mine;
+}
+/** Is one of these there? The first yes is enough: a server that is down holds nobody up but itself. */
+export function anyThere(urls, how = {}) {
+  return new Promise((done) => {
+    let left = urls.length;
+    for (const u of urls) isThere(u, how).then((yes) => { left -= 1; if (yes || !left) done(yes); });
+  });
 }
 
 /**
- * The watch itself. `runsOf(model)`: the runs the catalogue has of it ({ run: ISO time, to: its last step so far }); `seenOf(model)`: when each was first here; `here(models, run)`: called once
- * when a run is out, and again as long as the catalogue does not have it: a minute later, then two, four, eight ... (it may be one it cannot list).
+ * The watch itself. `runsOf(model)`: the runs the catalogue has of it ({ run: ISO time, to: its last step so far }); `seenOf(model)`: when each was first here; `here(models, run, to)`: called once
+ * when a run is out so far, and again as long as the catalogue does not have it: a minute later, then two, four, eight ... (it may be one it cannot list).
  */
 export function createWatch({ runsOf, seenOf, here, there = anyThere, watched = WATCHED, now = Date.now }) {
   const timers = new Map(), told = new Map();
-  /** The run waited for: { run, first, due }, or null while too little is known of the model's runs. */
+  /** The run waited for, and the step: { run, to, first, due }, or null while too little is known of the model's runs. */
   function waited(id) {
     const { lists: [model], every, to = () => 0, after = () => 0 } = watched[id], hour = (t) => new Date(t).getUTCHours();
     const newest = Math.max(0, ...runsOf(model).filter((r) => r.to >= to(hour(r.run))).map((r) => Date.parse(r.run)));
     if (!newest) return null;
     const at = (run) => {
       const lag = lagOf(seenOf(model), new Date(run).toISOString());
-      return lag && { run, first: run + lag.first + after(hour(run)), due: run + lag.usual + after(hour(run)) };
+      return lag && { run, to: to(hour(run)), first: run + lag.first + after(hour(run)), due: run + lag.usual + after(hour(run)) };
     };
     let w = at(newest + every);
-    for (let n = 0, next; n < 48 && w && (next = at(w.run + every)) && next.first <= now(); n++) w = next;          // one that never came, or not all of it: the one after it is due by now
+    for (let n = 0, next; n < 48 && w && (next = at(w.run + every)) && next.first - EARLY <= now(); n++) w = next;          // one that never came, or not all of it: it is time to look for the one after it
     return w;
   }
   async function look(id) {
@@ -123,12 +161,14 @@ export function createWatch({ runsOf, seenOf, here, there = anyThere, watched = 
     if (!w) return 5 * MIN;
     const wait = nextLook({ now: now(), first: w.first, due: w.due, keen: watched[id].keen });
     if (now() < w.first - EARLY) return wait;
-    const key = `${id}/${w.run}`, { at = 0, times = 0 } = told.get(key) || {};
+    const key = `${id}/${w.run}`, { at = 0, times = 0, came = 0 } = told.get(key) || {}, { ripe = 0 } = watched[id];
     if (now() - at < MIN * 2 ** Math.max(0, times - 1)) return wait;           // the catalogue is at it
     if (!(await there(watched[id].ask(w.run)))) return wait;
-    if (told.size > 60) told.clear();
-    told.set(key, { at: now(), times: times + 1 });
-    here(watched[id].lists, w.run);
+    const since = came || now(), left = since + ripe - now();
+    while (told.size > 200) told.delete(told.keys().next().value);
+    told.set(key, left > 0 ? { at, times, came: since } : { at: now(), times: times + 1, came: since });
+    if (left > 0) return left;                                                 // out, but the catalogue would not take it in yet
+    here(watched[id].lists, w.run, w.to);
     return MIN;
   }
   const next = (id, ms) => { const t = setTimeout(async () => { next(id, await look(id).catch(() => MIN)); }, ms); t.unref?.(); timers.set(id, t); };

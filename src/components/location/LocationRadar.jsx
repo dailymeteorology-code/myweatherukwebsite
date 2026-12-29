@@ -435,7 +435,7 @@ export default function LocationRadar({ lat, lon, scope = 'point', light = false
               {playing ? <Pause size={15} /> : <Play size={15} />}
             </button>
             <div className="lw-radar-ticks" role="slider" aria-label="Radar time" aria-valuemin={0} aria-valuemax={Math.max(0, frames.length - 1)} aria-valuenow={idx}
-              aria-valuetext={f ? `${{ between: 'Estimated radar', ahead: 'Forecast' }[f.kind] || 'Live radar'} ${hhmm(f.valid)}` : undefined} tabIndex={0}
+              aria-valuetext={f ? `${{ between: 'Estimated radar', ahead: 'Forecast' }[f.kind] || 'Live radar'} · ${hhmm(f.valid)}` : undefined} tabIndex={0}
               onKeyDown={(e) => {
                 const last = frames.length - 1;
                 const to = { ArrowRight: (i) => Math.min(last, i + 1), ArrowLeft: (i) => Math.max(0, i - 1), Home: () => 0, End: () => last }[e.key];

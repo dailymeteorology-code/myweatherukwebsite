@@ -331,6 +331,8 @@
   transform: scaleX(0); transition: transform 0.2s ease; }
 .md-flat .md-tab[aria-pressed='true']::after { transform: scaleX(1); }
 .md-flat .md-tab:focus-visible { outline: 2px solid var(--md-accent); outline-offset: -3px; border-radius: 6px; }
+/* a narrow window: all seven stay on it, in the longer languages too */
+@media (max-width: 767px) { .md-flat .md-tab { padding: 0 6px; font-size: 12.5px; } .md-flat .md-tab::after { left: 5px; right: 5px; } }
 .md-flat .md-sep { flex-shrink: 0; width: 1px; height: 26px; margin: 0 8px; background: var(--md-line); }
 .md-flat .md-field { height: 46px; border-radius: 8px; background: transparent; box-shadow: none; padding-left: 10px; }
 .md-flat .md-field > .md-field-lab { left: 10px; top: 9px; }

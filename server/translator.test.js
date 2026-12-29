@@ -148,8 +148,26 @@ test("a model run's day and hour, alone and inside a phrase", () => {
   assert.equal(translate(dict.zh, 'A newer run, 29 Dec 12Z, is in the list.'), '12月29日 12Z 的较新运行在列表中。');
 });
 
+test('words that begin with a sign and a number', () => {
+  assert.deepEqual(Object.keys(dict).map((c) => translate(dict[c], '~5 s left')), ['~5 s restantes', 'zostało ~5 s', '还剩约 5 秒', '~5 s restantes', '~5 Sek. übrig']);
+  assert.equal(translate(dict.es, '+4 min in traffic'), '+4 min por el tráfico');
+});
+
+test("a scenario's pressure over the UK, and what it feels like", () => {
+  assert.equal(translate(dict.es, 'Higher pressure over the UK (+3 hPa), highest against the rest (+6 hPa) to the north-west: drier and more settled.'),
+    'Presión más alta sobre el Reino Unido (+3 hPa), con la mayor diferencia al alza frente al resto (+6 hPa) al noroeste: más seco y estable.');
+  assert.equal(translate(dict.de, 'Lower pressure over the UK (-4 hPa): more unsettled, wetter and windier.'), 'Tieferer Druck über dem UK (-4 hPa): unbeständiger, nasser und windiger.');
+});
+
 test('what stands after a label of its own', () => {
   const out = [': Vigilando las tormentas', ': Obserwuje burze', '：正在监视风暴', ' : Surveille les orages', ': Beobachtet Gewitter'];
   assert.deepEqual(Object.keys(dict).map((c) => translate(dict[c], ': Watching for storms')), out);
   assert.equal(translate(dict.es, ': nothing the dictionary has'), null);
+});
+
+test("a place whose name holds a small word is a name, not English left over", () => {
+  const d = compile({ patterns: { 'Snow near {0}.': 'Nieve cerca de {0}.' } }, 'es');
+  for (const name of ['Newcastle upon Tyne', 'Wells-next-the-Sea', 'Bo’ness', "King's Lynn", 'Stoke-on-Trent']) assert.equal(translate(d, `Snow near ${name}.`), `Nieve cerca de ${name}.`);
+  for (const words of ['the coast', 'South-west Wales', 'Dover until noon']) assert.equal(translate(d, `Snow near ${words}.`), null, words);
+  assert.equal(translate(dict.de, 'Across: the A904 from Bo’ness to Newcastle upon Tyne (12 km). Down: time.'), 'Von links nach rechts: die A904, Bo’ness bis Newcastle upon Tyne (12 km). Nach unten: die Zeit.');
 });

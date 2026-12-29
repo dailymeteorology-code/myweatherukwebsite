@@ -34,6 +34,10 @@ test('it looks every few seconds about the time a run comes, and seldom long bef
   assert.equal(nextLook({ now: at(29, 19, 50), first, due, keen: 20e3 }), 20e3);
   assert.equal(nextLook({ now: at(29, 20, 30), first, due }), MIN);
   assert.equal(nextLook({ now: at(29, 23, 0), first, due }), 3 * MIN);
+  const once = at(29, 17, 0);
+  assert.equal(nextLook({ now: at(29, 17, 30), first: once, due }), MIN, 'it has once come two and a half hours sooner');
+  assert.equal(nextLook({ now: at(29, 19, 9, 30), first: once, due }), 30e3);
+  assert.equal(nextLook({ now: at(29, 19, 10), first: once, due }), 10e3);
 });
 test("the files asked for: the last step of ECMWF's runs, the first of GFS's", () => {
   const noon = at(29, 12), six = at(29, 6);
@@ -47,6 +51,131 @@ test("the files asked for: the last step of ECMWF's runs, the first of GFS's", (
   assert.deepEqual(WATCHED.ukv.ask(Date.parse('2026-12-29T16:00:00Z')), ['https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/uk-deterministic-2km/20261229T1600Z/20261230T0400Z-PT0012H00M-temperature_at_screen_level.nc'],
     'named after the time it is for');
   assert.ok(WATCHED.mo_global.ask(noon)[0].endsWith('/global-deterministic-10km/20261229T1200Z/20261229T1200Z-PT0000H00M-temperature_at_screen_level.nc'));
+});
+test("the files asked for: the first and the last of ICON-EU's, ARPEGE's, AROME's, GDPS's, GEFS's and the AI GFS's runs", () => {
+  const noon = at(29, 12), three = at(29, 3), DWD = 'https://opendata.dwd.de/weather/nwp/v1/m', MF = 'https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt/2026-12-29T12:00:00Z', NOAA = 'https://noaa-gefs-pds.s3.amazonaws.com/gefs.20261229/12/atmos';
+  for (const [id, run, address] of [
+    ['icon_europe', noon, `${DWD}/icon-eu/p/T_2M/r/2026-12-29T12%3A00/s/PT003H00M.grib2`],
+    ['icon_europe_end', noon, `${DWD}/icon-eu/p/T_2M/r/2026-12-29T12%3A00/s/PT120H00M.grib2`],
+    ['icon_europe_end', three, `${DWD}/icon-eu/p/T_2M/r/2026-12-29T03%3A00/s/PT051H00M.grib2`],
+    ['icon_eps', noon, `${DWD}/icon-eu-eps/p/PMSL/r/2026-12-29T12%3A00/e/40/s/PT000H00M.grib2`],
+    ['icon_eps_end', noon, `${DWD}/icon-eu-eps/p/PMSL/r/2026-12-29T12%3A00/e/40/s/PT120H00M.grib2`],
+    ['arpege', noon, `${MF}/arpege/01/SP2/arpege__01__SP2__000H012H__2026-12-29T12:00:00Z.grib2`],
+    ['arpege_end', noon, `${MF}/arpege/01/SP2/arpege__01__SP2__097H102H__2026-12-29T12:00:00Z.grib2`],
+    ['arome', noon, `${MF}/arome/0025/SP3/arome__0025__SP3__07H12H__2026-12-29T12:00:00Z.grib2`],
+    ['arome_end', noon, `${MF}/arome/0025/SP3/arome__0025__SP3__49H51H__2026-12-29T12:00:00Z.grib2`],
+    ['gdps', noon, 'https://dd.weather.gc.ca/20261229/WXO-DD/model_gdps/15km/12/000/20261229T12Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT000H.grib2'],
+    ['gdps_end', noon, 'https://dd.weather.gc.ca/20261229/WXO-DD/model_gdps/15km/12/240/20261229T12Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT240H.grib2'],
+    ['gefs', noon, `${NOAA}/pgrb2sp25/gep30.t12z.pgrb2s.0p25.f000.idx`],                     // the last of its members
+    ['gefs_end', noon, `${NOAA}/pgrb2ap5/gep30.t12z.pgrb2a.0p50.f384.idx`],
+    ['gefs_mean', noon, `${NOAA}/pgrb2ap5/geavg.t12z.pgrb2a.0p50.f000.idx`],
+    ['gefs_mean_end', noon, `${NOAA}/pgrb2ap5/geavg.t12z.pgrb2a.0p50.f384.idx`],
+    ['aigfs', noon, 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/aigfs/v1.1/aigfs.20261229/12/model/atmos/grib2/aigfs.t12z.sfc.f000.grib2.idx'],
+    ['aigfs_end', noon, 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/aigfs/v1.1/aigfs.20261229/12/model/atmos/grib2/aigfs.t12z.sfc.f384.grib2.idx'],
+  ]) assert.deepEqual(WATCHED[id].ask(run), [address], id);
+});
+
+/* ── every source at once: one that is down, runs listed in part, a whole day, and runs that never come ── */
+const host = (u) => new URL(u).host, HOSTS = [...new Set(Object.values(WATCHED).flatMap((w) => w.ask(at(29, 12)).map(host)))];
+test('a server that is down holds nobody up but itself, and each is asked one thing at a time', async () => {
+  assert.equal(HOSTS.length, 9);
+  for (const down of HOSTS) {
+    const busy = {}, most = {}, stuck = [], said = {};
+    const get = (u) => new Promise((yes, no) => {
+      const h = host(u), end = (f, x) => () => { busy[h] -= 1; f(x); };
+      busy[h] = (busy[h] || 0) + 1;
+      most[h] = Math.max(most[h] || 0, busy[h]);
+      if (h === down) stuck.push(end(no, new Error('no answer')));
+      else setTimeout(end(yes, { ok: true, status: 200 }), 2);
+    });
+    const all = Object.entries(WATCHED).map(([id, w]) => { const urls = w.ask(at(29, 12)); return [id, urls, anyThere(urls, { fetch: get }).then((yes) => { said[id] = yes; })]; });
+    const others = all.filter(([, urls]) => urls.some((u) => host(u) !== down)), its = all.filter(([, urls]) => urls.every((u) => host(u) === down));
+    await Promise.all(others.map(([, , done]) => done));
+    for (const [id] of others) assert.equal(said[id], true, `${id} while ${down} is down`);
+    for (const [id] of its) assert.equal(said[id], undefined, `${id} is still waiting for ${down}`);
+    while (Object.values(busy).some(Boolean)) { stuck.shift()?.(); await new Promise((r) => { setTimeout(r, 1); }); }     // it gives up, one question after another
+    for (const [id] of its) assert.equal(said[id], false, `${id} asks again later`);
+    assert.deepEqual(Object.keys(most).sort(), [...HOSTS].sort());
+    assert.ok(Object.values(most).every((n) => n === 1), JSON.stringify(most));
+  }
+});
+/* each source's runs as they came on 28 and 29 December: minutes after their time until the first files asked for, and until the last */
+const CAME = { ifs: [454], aifs: [325], ecmwf_ens: [503], aifs_ens: [450], ukv: [196, (h) => (h % 12 === 3 ? 256 : 226)], mo_global: [330], gfs: [211], icon_europe: [161, (h) => (h % 6 ? 172 : 191)], icon_eps: [164, () => 191],
+  arpege: [161, () => 197], arome: [206, () => 256], gdps: [238, () => 304], gefs: [230, () => 392], gefs_mean: [230, () => 392], aigfs: [215, () => 252] };
+const kin = (id) => id.replace(/_(end|long)$/, ''), cameAt = (id, run) => run + CAME[kin(id)][kin(id) === id ? 0 : 1]?.call?.(null, new Date(run).getUTCHours()) * MIN || run + CAME[kin(id)][0] * MIN;
+/** The watch with a clock of its own, from the 28th at 00 UTC on: what it asks, and when each run is listed (`never`: the one that does not come). The catalogue takes a dozen seconds, and lists what is out and old enough. */
+async function days(watched, { hours = 48, never = null } = {}) {
+  const from = at(28, 0), out = (id, run) => (run === never ? Infinity : cameAt(id, run)), asked = [], got = {};
+  const mine = Object.fromEntries(Object.entries(watched).map(([id, w]) => [id, { ...w, ask: (run) => [[id, run]] }])), models = [...new Set(Object.values(watched).map((w) => w.lists[0]))];
+  let now = from;
+  const ids = (model) => Object.keys(watched).filter((id) => watched[id].lists[0] === model), hour = (run) => new Date(run).getUTCHours();
+  const every = (model) => Math.min(...ids(model).map((id) => watched[id].every)), listed = {}, seen = {};
+  const list = (model, t) => {                                              // the runs of the last day and a half, as far as they are out
+    listed[model] = [];
+    for (let run = at(28, 0) - 72 * H; run <= t; run += every(model)) {
+      const there = ids(model).filter((id) => (run - at(28, 0)) % watched[id].every === 0 && out(id, run) + (watched[id].ripe || 0) - 5e3 <= t), to = Math.max(-1, ...there.map((id) => (watched[id].to || (() => 0))(hour(run))));
+      for (const id of there) got[`${id}/${run}`] ??= t;
+      if (to < 0) continue;
+      listed[model].unshift({ run: new Date(run).toISOString(), to });
+      (seen[model] ||= {})[new Date(run).toISOString()] ??= run < from - 12 * H ? Math.min(...there.map((id) => out(id, run))) + 2 * MIN : t;
+    }
+  };
+  models.forEach((m) => list(m, from));
+  const w = createWatch({ watched: mine, now: () => now, runsOf: (m) => listed[m] || [], seenOf: (m) => seen[m] || {}, here: ([m]) => list(m, now + 12e3),
+    there: async ([[id, run]]) => { asked.push({ id, run, at: now }); return out(id, run) <= now; } });
+  const next = Object.keys(watched).map((id, i) => [from + 20e3 + 1500 * i, id]);
+  while (next.length) {
+    next.sort((a, b) => a[0] - b[0]);
+    const [t, id] = next.shift();
+    if (t > from + hours * H) break;
+    now = t;
+    const wait = await w.look(id);
+    assert.ok(wait >= 1000, `${id} waits ${wait} ms`);
+    next.push([now + wait, id]);
+  }
+  return { asked, out, got };
+}
+test('two days of all of them: each run listed within seconds of being out, nothing asked before its time, and few questions', async () => {
+  const { asked, out, got } = await days(WATCHED);
+  for (const [id, { every, keen = 10e3, ripe = 0 }] of Object.entries(WATCHED)) {
+    for (let run = at(29, 0); out(id, run) + ripe + MIN < at(30, 0); run += every) {
+      const late = got[`${id}/${run}`] - out(id, run) - ripe, mine = asked.filter((x) => x.id === id && x.run === run);
+      assert.ok(late <= keen + 13e3, `${id} ${iso(new Date(run).getUTCDate(), new Date(run).getUTCHours()).slice(8, 13)}: listed ${late / 1000} s after it could be`);
+      assert.ok(!mine.length || mine[0].at >= out(id, run) - (kin(id) === id ? 8 : 18) * MIN, `${id} is first asked for ${(out(id, run) - mine[0]?.at) / MIN} minutes before it is out`);
+      assert.ok(mine.length <= 60, `${id}: ${mine.length} questions`);
+    }
+  }
+  const perDay = asked.filter((x) => x.at >= at(29, 0)).length;
+  assert.ok(perDay < 4500, `${perDay} questions a day, of nine servers`);
+});
+test('a run that never comes is given up when the next one is due, whatever the model', async () => {
+  for (const [id, w] of Object.entries(WATCHED)) {
+    const { every, keen = 10e3, ripe = 0 } = w, never = at(28, 12), after = never + every, { asked, out, got } = await days({ [id]: w, ...(kin(id) !== id && { [kin(id)]: WATCHED[kin(id)] }) }, { never });
+    const mine = asked.filter((x) => x.id === id && x.run === never);
+    assert.equal(got[`${id}/${never}`], undefined);
+    assert.ok(mine.length > 30 && mine.length < 500, `${id}: ${mine.length} questions`);
+    assert.ok(mine.at(-1).at < out(id, after), `${id}: not asked for any more when the next is due`);
+    assert.ok(got[`${id}/${after}`] - out(id, after) - ripe <= keen + 13e3, `${id}: and the next is listed on time, ${(got[`${id}/${after}`] - out(id, after)) / 1000} s after it is out`);
+  }
+});
+test('a run that is listed in part is not taken for whole, whatever the model', () => {
+  const noon = at(29, 12);
+  for (const [id, { lists: [m], every, to = () => 0 }] of Object.entries(WATCHED)) {
+    const history = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [new Date(noon - n * every).toISOString(), noon - n * every + 3 * H + n * 1000])), last = to(12);
+    const waited = (far) => createWatch({ runsOf: (x) => (x === m ? [{ run: new Date(noon).toISOString(), to: far }, { run: new Date(noon - every).toISOString(), to: 999 }] : []), seenOf: () => history, now: () => noon + 3.2 * H, here() {}, there: async () => false }).waited(id).run;
+    for (const far of new Set([-1, 0, Math.floor(last / 2), last - 1])) if (far < last) assert.equal(waited(far), noon, `${id} to T+${far} of ${last}`);
+    assert.equal(waited(last), noon + every, `${id}, whole`);
+  }
+});
+test("DWD's files are taken in when they are two minutes old: said once, then", async () => {
+  let now = at(29, 14, 41);
+  const told = [], history = Object.fromEntries([1, 2, 3, 4].map((n) => [new Date(at(29, 12) - n * 3 * H).toISOString(), at(29, 12) - n * 3 * H + 162 * MIN + n * 1000]));
+  const w = createWatch({ runsOf: () => [{ run: iso(29, 9), to: 51 }], seenOf: () => history, now: () => now, here: (m, r, to) => told.push([m, r, to, now]), there: async () => now >= at(29, 14, 41) });
+  assert.equal(await w.look('icon_europe'), 125e3);
+  assert.equal(told.length, 0);
+  now += 125e3;
+  assert.equal(await w.look('icon_europe'), MIN);
+  assert.deepEqual(told, [[['icon_europe', 'icon'], at(29, 12), 3, at(29, 14, 43, 5)]]);
 });
 test('one of the places is enough, and one that says "too often" is left alone for a minute', async () => {
   const asked = [], say = { 'a.test': 503, 'b.test': 200 };

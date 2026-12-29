@@ -183,7 +183,7 @@
   "Snowfall rate (water equiv.)", "Snowfall (past hour, water equiv.)", "Total snowfall (water equiv.)", "Snowfall since the previous step (water equiv.)",
   "Lying snow (water equiv.)", "Wet-bulb freezing level", "Max temperature (past hour)", "Min temperature (past hour)", "Relative humidity (2 m)", "Ground / sea surface temperature",
   "Feels-like temperature", "Wind speed (10 m)", "Wind speed (100 m)", "Max gust (past hour)", "Max gust so far (this run)", "Mean sea-level pressure", "Total cloud", "Medium cloud",
-  "Cloud below 1000 ft", "Cloud base height", "Fog areas", "Visibility in fog", "CAPE (most unstable)", "CAPE (surface)", "CAPE (mixed layer)", "CAPE (convection scheme)",
+  "Cloud below 1000 ft", "Cloud base height", "Fog areas", "Visibility in fog", "Visibility in miles", "Frost risk", "CAPE (most unstable)", "CAPE (surface)", "CAPE (mixed layer)", "CAPE (convection scheme)",
   "CAPE (thunderstorm energy)", "CIN (surface)", "CIN (most unstable)", "CIN (mixed layer)", "Wind shear 0-5.5 km", "Storm-relative helicity 0-3 km", "Lightning (past hour)",
   "Jet stream (250 hPa wind)", "Tropopause pressure", "Tropopause temperature", "Solar radiation (downward)", "Longwave radiation (downward)", "UV radiation (downward)",
   "Diffuse solar radiation", "Direct sunshine (radiation)", "Net longwave radiation (negative: heat lost)", "Outgoing longwave (satellite-like cloud tops)", "Sensible heat flux",

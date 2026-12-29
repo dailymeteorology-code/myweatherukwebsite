@@ -150,7 +150,7 @@ export function CoastCard({ outside }) {
   return (
     <div id="lw-card-coast" className="lw-glass lw-card lw-sit">
       <div className="lw-title"><Droplets />The tide<span className="lw-title-aside">{tide.station} gauge · {tide.km} km</span></div>
-      <p className="lw-sit-head">{way}: the sea is at {m(now.v)}, measured at {hhmm(now.t)}.</p>
+      <p className="lw-sit-head">{`${way}: the sea is at ${m(now.v)}, measured at ${hhmm(now.t)}.`}</p>
       <TideLine tide={tide} now={now} />
       <div className="lw-tide-axis"><span>A day ago</span><span>Now</span></div>
       <p className="lw-sit-sub">

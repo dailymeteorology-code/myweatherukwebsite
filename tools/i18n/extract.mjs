@@ -29,7 +29,7 @@ const SKIP = new Set([
   'pages/AdminSettings.jsx', 'pages/LiveStream.jsx',
   'components/tcm/cityDB.jsx', 'components/tcm/ukIrelandMask.jsx', 'lib/pageMeta.js',
 ]);
-const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label', 'blurb', 'desc', 'description', 'text',
+const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'aria-valuetext', 'alt', 'label', 'blurb', 'desc', 'description', 'text',
   'tooltip', 'subtitle', 'heading', 'caption', 'hint', 'note', 'message', 'empty', 'what', 'dayWords', 'lede', 'busyText', 'backLabel',
   'prefix', 'suffix']);
 const TEXT_KEYS = new Set([...TEXT_ATTRS, 'name', 'short', 'long', 'summary', 'detail', 'headline', 'tip', 'help', 'body', 'cta', 'action', 'word', 'reason', 'error']);
@@ -47,7 +47,7 @@ function codey(s, loose = false) {
   if (/^[A-Z][a-z]+([A-Z][a-z]*)+$/.test(t)) return true;                                                          // PascalCase ids
   if (/\w_\w/.test(t) && !/\s/.test(t)) return true;                                                                // snake_case ids
   const toks = t.split(/\s+/);
-  if (toks.every((w) => /^[a-z0-9:\-[\]/.%!#_]+$/.test(w)) && toks.some((w) => /[-:]/.test(w))) return true;     // tailwind / class lists
+  if (!loose && toks.every((w) => /^[a-z0-9:\-[\]/.%!#_]+$/.test(w)) && toks.some((w) => /[a-z]:[a-z[]|-/.test(w))) return true;     // tailwind / class lists ("the number there: what it says" is text)
   if (!loose && toks.length === 1 && !/^[A-Z][a-z]/.test(t) && !/^[A-Z]{2,}$/.test(t)) return true;               // a lone lowercase word or id
   if (/^[a-z]+([A-Z][a-z]+)+$/.test(t)) return true;                                                               // camelCase
   if (/^[A-Z_]+$/.test(t) && t.includes('_')) return true;                                                         // CONSTANT_NAMES

@@ -7,7 +7,7 @@ import {
 } from './snowWatch';
 
 export const POSTER = { W: 2160, H: 2700 };
-const INK = '#0B1A31', SUB = '#4A5A72', PAGE = '#EEF3F9', PAD = 72, GAP = 32, FOOT = 152;
+const INK = '#0B1A31', SUB = '#4A5A72', PAGE = '#EEF3F9', PAD = 72, GAP = 32, FOOT = 160;
 const YES = { snow: '1 cm+', rain: '10 mm+', ice: 'chance', gust: '50 mph+' };
 const TITLE = { snow: 'Snow, cm', rain: 'Rain, mm', ice: 'Chance of ice, %', gust: 'Gusts, mph' };
 const LIKELY = { snow: 'Snow, 1 cm or more', rain: 'Rain, 10 mm or more', ice: 'Ice', gust: 'Gusts, 50 mph or more' };
@@ -124,7 +124,14 @@ async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple }) {
   /* the hill: beside the one map, or in a cell of its own */
   const put = (hx, hy, hw) => {                                     // as wide as there is room
     ctx.save(); ctx.translate(hx, hy); drawHill(ctx, { W: hw, H, watch, view, hill, lat, k: one ? 1.9 : 1.75, names: one ? 0 : 92 }); ctx.restore(); };
-  if (one) { const [cx, cy] = cell(0); put(cx + mw, cy, cellW - mw); return; }
+  if (one) {
+    const [cx, cy] = cell(0), hw = cellW - mw, all = hill.map((r) => r.n[0] + r.n[1] + r.n[2]), most = Math.max(...all, 1e-6);
+    put(cx + mw, cy, hw);
+    /* its name at the top, where the hill leaves room for it */
+    const free = hill.every((r, j) => { const v = view.project(0, r.lat)[1]; return v < -10 || v > 110 || (all[j] / most) * hw < hw - 150; });
+    if (free) ['Forecasts', 'by path'].forEach((s, j) => text(ctx, s, cx + cellW, cy + 32 + j * 36, { size: 28, weight: 750, colour: SUB, align: 'right' }));
+    return;
+  }
   if (kinds.length < 4) { const [cx, cy] = cell(kinds.length); text(ctx, 'Forecasts by path', cx, cy + 34, { size: 34, weight: 800, colour: INK, width: cellW }); put(cx - 6, cy + head, cellW + 6); }
   if (kinds.length === 2) {                                        // the fourth cell: the numbers for the towns that get the most
     const [cx, cy] = cell(3), f = kinds.map((q) => fieldAt(watch, q, lat)), n = Math.min(8, Math.floor(H / 70)), step = H / n;
@@ -203,6 +210,6 @@ export async function drawPoster(ctx, { watch, kinds = ['snow'], lat = null, sim
   const small = { size: 26, weight: 550, colour: SUB }, fw = W - 2 * PAD - 460;
   const src = [`The vote: 1 cm of snow or more on at least half of ${watch.event.south} is "much", on at least a tenth "parts".`,
     `Totals of ${watch.event.days}, 1 mm of melted snow counted as 1 cm. Updated ${updatedText(watch.updated)}. Contains data from ${sourcesText(watch.sources)}.${!simple && watch.lines.some((l) => l.v < 0) ? ' Rings: a model without snow of its own.' : ''}`].flatMap((s) => wrapText(ctx, s, fw, small));
-  src.slice(0, 4).forEach((l, i) => text(ctx, l, PAD, H - FOOT + 44 + i * 32, small));
-  text(ctx, 'myweatheruk.com', W - PAD, H - FOOT + 88, { size: 46, weight: 850, colour: '#0A5FC2', align: 'right' });
+  src.slice(0, 4).forEach((l, i) => text(ctx, l, PAD, H - FOOT + 42 + i * 31, small));
+  text(ctx, 'myweatheruk.com', W - PAD, H - FOOT + 90, { size: 46, weight: 850, colour: '#0A5FC2', align: 'right' });
 }

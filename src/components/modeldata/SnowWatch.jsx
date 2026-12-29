@@ -11,9 +11,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Download, Loader2, Pause, Play, Plus } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
+import { useLanguage } from '@/lib/i18n';
 import {
   KINDS, KIND_IDS, SURE, TALL, VOTES, chanceField, clock, dayMonth, dotAt, drawGround, drawHill, drawIsles, drawLows, drawStrip, drawVote, drawWay, fieldAt, glowOf, hillOf, hourText, inOrder, islesLand,
-  islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, updatedText, valueAt, voteColour, wayOf, wideLand, wideProjection, yesOf,
+  islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, updatedText, valueAt, voteColour, voteLayout, wayOf, wideLand, wideProjection, yesOf,
 } from '@/lib/snowWatch';
 
 const EVERY = 120e3;
@@ -106,7 +107,7 @@ function Tip({ t, watch, line, x, y, W, H, extra }) {
 function Vote({ t, phone, watch, hot, setHot, simple }) {
   const [ref, width] = useWidth(), [at, setAt] = useState(null);
   const W = Math.min(width, 620), H = Math.round(W * 0.535);
-  const draw = useMemo(() => () => (ctx) => drawVote(ctx, { W, H, watch, light: t.light, hot, simple }), [W, H, watch, t.light, hot, simple]);
+  const draw = useMemo(() => () => (ctx) => drawVote(ctx, { W, H, watch, light: t.light, hot, simple, words: false }), [W, H, watch, t.light, hot, simple]), lay = useMemo(() => (W ? voteLayout(watch, W, H) : null), [watch, W, H]);
   const find = (e) => { if (simple) return; const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = seatAt(watch, W, H, x, y); setHot(s?.l || null); setAt(s ? { x, y } : null); };
   const off = () => { setHot(null); setAt(null); };
   return (
@@ -115,6 +116,13 @@ function Vote({ t, phone, watch, hot, setHot, simple }) {
       <div style={{ position: 'relative', width: W, margin: '0 auto' }}>
         {W > 0 && <Canvas W={W} H={H} prepare={draw} label={`${snowShare(watch.votes)}% of ${watch.votes.n} forecasts bring snow to the south`} style={{ touchAction: 'pan-y' }}
           onPointerMove={(e) => { if (e.pointerType === 'mouse') find(e); }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') off(); }} onPointerUp={(e) => { if (e.pointerType !== 'mouse') find(e); }} />}
+        {/* what it comes to, as words of the page: in the visitor's language, and large enough on a phone */}
+        {lay && (
+          <div aria-hidden="true" style={{ position: 'absolute', pointerEvents: 'none', left: lay.cx, bottom: H - lay.cy - lay.R * 0.05, transform: 'translateX(-50%)', width: lay.R * (simple ? 1.06 : 0.7), textAlign: 'center' }}>
+            <div style={{ fontSize: lay.R * (simple ? 0.3 : 0.22), fontWeight: 850, letterSpacing: '-0.02em', lineHeight: 1, color: t.ink }}>{snowShare(watch.votes)}%</div>
+            <div style={{ fontSize: Math.max(simple ? 12 : 10.5, lay.R * (simple ? 0.07 : 0.056)), fontWeight: 700, lineHeight: 1.2, marginTop: 2, textWrap: 'balance', color: t.ink2 }}>of forecasts bring snow to the south</div>
+          </div>
+        )}
         {at && hot && <Tip t={t} watch={watch} line={hot} x={at.x} y={at.y} W={W} H={H} />}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: phone ? 8 : 12, marginTop: 12 }}>
@@ -207,11 +215,11 @@ function Swarm({ t, phone, watch, hot, setHot }) {
 
 /* the same, plain: the band that holds 8 out of 10 lows, with the middle of it as an arrow */
 function Way({ t, phone, watch }) {
-  const [ref, W] = useWidth(), H = Math.round(W * (phone ? 0.86 : 0.655)), way = useMemo(() => wayOf(watch), [watch]);
+  const [ref, W] = useWidth(), H = Math.round(W * (phone ? 0.86 : 0.655)), way = useMemo(() => wayOf(watch), [watch]), { lang } = useLanguage();
   const draw = useMemo(() => async () => {
     const view = wideProjection(W, H, phone ? { w: -26, e: 7, s: 45.6, n: 61.4 } : undefined), land = await wideLand(W, H, view);
-    return (ctx) => drawWay(ctx, { W, H, watch, view, land, way, light: t.light, k: phone ? 0.92 : 1 });
-  }, [W, H, watch, way, t.light, phone]);
+    return (ctx) => drawWay(ctx, { W, H, watch, view, land, way, light: t.light, k: phone ? 0.92 : 1, lang: lang === 'en' ? 'en-GB' : lang });
+  }, [W, H, watch, way, t.light, phone, lang]);
   return (
     <div ref={ref} style={{ minWidth: 0 }}>
       <Head t={t} phone={phone} title="Where the low goes" sub="In 8 out of 10 forecasts it stays inside the pink band" />
@@ -376,7 +384,7 @@ function Towns({ t, phone, watch, kinds, lat, hot, setHot, simple }) {
           <div style={{ display: 'flex', height: 34 }}>
             {pieces.map((p) => (
               <span key={p.id} title={`${p.name}: ${Math.round((p.n / n) * 100)}%`} style={{ width: `${(p.n / n) * 100}%`, boxSizing: 'border-box', borderLeft: `2px solid ${t.ink3}`, paddingLeft: 5, overflow: 'hidden', whiteSpace: 'nowrap', fontSize: 11.5, lineHeight: 1.3, color: t.ink }}>
-                {(p.n / n) * wide > 66 && <><b style={{ display: 'block' }}>{Math.round((p.n / n) * 100)}%</b><span style={{ color: t.ink2 }}>{p.short || watch.paths.find((q) => q.id === p.id).short}</span></>}
+                {(p.n / n) * wide > 66 && <><b style={{ display: 'block' }}>{Math.round((p.n / n) * 100)}%</b><span data-tight="" style={{ display: 'block', color: t.ink2, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.short || watch.paths.find((q) => q.id === p.id).short}</span></>}
               </span>
             ))}
           </div>
@@ -514,7 +522,7 @@ export default function SnowWatch({ t, phone, style }) {
           {!simple && <Trend t={t} phone={phone} watch={watch} />}
           <div style={{ fontSize: 12, lineHeight: 1.5, color: t.ink2, borderTop: `1px solid ${t.line}`, paddingTop: 10 }}>
             <p style={{ margin: 0 }}>{`${watch.forecasts} forecasts for ${watch.event.days}.${silent.length ? ` ${silent.map((s) => `${s} gives no snow of its own, so it has no vote.`).join(' ')}` : ''}`}</p>
-            <p style={{ margin: '4px 0 0' }}>Contains data from {watch.sources.map((s, i) => <React.Fragment key={s.id}>{i > 0 && ', '}<span style={{ whiteSpace: 'nowrap' }}>{`${s.name} ${runText(s.run)}, ${dayMonth(s.run)}`}</span></React.Fragment>)}</p>
+            <p style={{ margin: '4px 0 0' }}>Contains data from {watch.sources.map((s, i) => <React.Fragment key={s.id}>{i > 0 && ', '}<span style={{ whiteSpace: 'nowrap' }}>{s.name} {`${runText(s.run)}, ${dayMonth(s.run)}`}</span></React.Fragment>)}</p>
           </div>
         </section>
       )}

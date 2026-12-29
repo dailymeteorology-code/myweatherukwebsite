@@ -222,22 +222,30 @@ class _MF:
     def schedule(self, run):
         return list(range(0, self.LAST + 1))
 
-    def _pkg_files(self, run, pkg):
-        """{(first h, last h): (path, size)} of one package of a run (listed again after 10 minutes
+    def _pkg_files(self, run, pkg, keep=600):
+        """{(first h, last h): (path, size)} of one package of a run (listed again after `keep` seconds
         while the run is still arriving)."""
         key = (run, pkg)
-        got = self._files.get(key)
-        if got and (got[0] > time.time() - 600 or got[2]):
-            return got[1]
-        iso = f'{run:%Y-%m-%dT%H:%M:%S}Z'
-        files = {}
-        for k, size in _list(f'pnt/{iso}/{self.MODEL}/{self.RES}/{pkg}/'):
-            m = re.search(rf'__{pkg}__(\d+)H(\d+)H__', k)
-            if m:
-                files[(int(m.group(1)), int(m.group(2)))] = ('/' + k, size)
-        done = bool(files) and max(b for a, b in files) >= self.LAST
-        self._files[key] = (time.time(), files, done)
-        return files
+
+        def kept():
+            got = self._files.get(key)
+            return got[1] if got and (got[0] > time.time() - keep or got[2]) else None
+        files = kept()
+        if files is not None:
+            return files
+        with _lock(f'{self.MODEL}/{run}/{pkg}'):                 # one listing for all of a job's threads
+            files = kept()
+            if files is not None:
+                return files
+            iso = f'{run:%Y-%m-%dT%H:%M:%S}Z'
+            files = {}
+            for k, size in _list(f'pnt/{iso}/{self.MODEL}/{self.RES}/{pkg}/'):
+                m = re.search(rf'__{pkg}__(\d+)H(\d+)H__', k)
+                if m:
+                    files[(int(m.group(1)), int(m.group(2)))] = ('/' + k, size)
+            done = bool(files) and max(b for a, b in files) >= self.LAST
+            self._files[key] = (time.time(), files, done)
+            return files
 
     def runs(self, n=None):
         """The runs in the bucket, newest first (back 24 hours, or the newest n), each with the steps
@@ -264,12 +272,14 @@ class _MF:
         return out
 
     def _msg(self, run, pkg, key, h):
-        """(path, offset, length) of one field at step h."""
-        for (a, b), (path, size) in self._pkg_files(run, pkg).items():
-            if a <= h <= b or (a == 0 and h == 0):
-                for rec in index(path, size):
+        """(path, offset, length) of one field at step h. A run coming in is made as its files come (29 Dec 2026),
+        and a worker's list of them may be older than the step asked for: it is read again then, not ten minutes later."""
+        for keep in (600, 15):
+            its = next((f for (a, b), f in self._pkg_files(run, pkg, keep).items() if a <= h <= b or (a == 0 and h == 0)), None)
+            if its:
+                for rec in index(*its):
                     if tuple(rec[:7]) == key and _valid(rec) == h:
-                        return path, rec[10], rec[9]
+                        return its[0], rec[10], rec[9]
                 break
         raise KeyError(f'{self.MODEL} {pkg} has no {key} at T+{h}')
 

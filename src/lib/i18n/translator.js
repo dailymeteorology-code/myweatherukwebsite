@@ -14,7 +14,7 @@
    it again. Switching back to English puts every original back. Anything marked translate="no" (or
    class "notranslate"), and code, inputs and editable text, are left alone. */
 
-const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+const ATTRS = ['placeholder', 'title', 'aria-label', 'aria-valuetext', 'alt'];
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'TEXTAREA', 'INPUT', 'KBD', 'SAMP']);
 
 let dict = null;            // the language now on the page, compiled
@@ -84,7 +84,7 @@ export function compile(raw, code) {
     /* "the A14": one thing, not a list that begins with one ("the Netherlands, Belgium and Germany (west)") */
     const single = src === 'the {0}';
     const entry = { re, out, order, phrase, must, single, fixed: pieces.join('').length };
-    const first = src.match(/^[^{\s]+/)?.[0];
+    const first = src.match(/^[^{\s]+(?=\s|$)/)?.[0];      // its first word, where that is whole: "~{0} s left" begins with a value ("~5")
     if (first) { if (!buckets.has(first)) buckets.set(first, []); buckets.get(first).push(entry); } else leading.push(entry);
   }
   /* the most specific first: "gusts near {0} mph" before "gusts {0} mph"; of two alike, the one with fewer values */
@@ -103,7 +103,9 @@ export function compile(raw, code) {
 
 /* a lowercase English word that is not a unit or a time ("the", "next"; not "min" or "pm") */
 const UNITS = new Set(['min', 'mins', 'mph', 'kph', 'kmh', 'hrs', 'sec', 'secs', 'kts', 'utc', 'bst', 'gmt']);
-const englishLeft = (v) => v.split(/[^A-Za-z]+/).some((w) => /^[a-z]{3,}$/.test(w) && !UNITS.has(w));
+/* the small words inside a place's name are not English left over: "Wells-next-the-Sea", "Bo’ness", "Newcastle upon Tyne" */
+const NAMES = /\p{Lu}[\p{L}’']*(?:-[\p{L}’']+)*-\p{Lu}[\p{L}’']*|\p{Lu}\p{L}*[’']\p{L}+/gu;
+const englishLeft = (v) => v.replace(NAMES, ' ').replace(/(\p{Lu}\p{L}+) upon (?=\p{Lu})/gu, '$1 ').split(/[^A-Za-z]+/).some((w) => /^[a-z]{3,}$/.test(w) && !UNITS.has(w));
 
 /* text the code lowercased ("elevated lightning risk"), found under its capital, and lowercased again */
 function lowered(d, s) {

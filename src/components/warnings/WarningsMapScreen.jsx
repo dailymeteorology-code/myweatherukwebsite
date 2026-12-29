@@ -345,7 +345,7 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
             <b>{hiddenHere > 0 ? 'Nothing to show' : unread ? 'The warnings could not be loaded' : 'No warnings in force'}</b>
             {hiddenHere > 0 && (
               <button type="button" className="wm-none-go" onClick={() => { setShowInForce(true); setShowUpcoming(true); setSevFilter([]); setTypeFilter([]); }}>
-                {hiddenHere} {hiddenHere === 1 ? 'warning is' : 'warnings are'} switched off here: show {hiddenHere === 1 ? 'it' : 'them'}
+                {hiddenHere === 1 ? '1 warning is switched off here: show it' : `${hiddenHere} warnings are switched off here: show them`}
               </button>
             )}
             {hiddenHere === 0 && othersText && (

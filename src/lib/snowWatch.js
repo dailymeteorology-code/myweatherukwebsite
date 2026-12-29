@@ -35,7 +35,7 @@ export const look = (light) => LOOK[light ? 'light' : 'dark'];
 export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /* ── words ── */
-const london = (iso, opt) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/London', ...opt });
+const london = (iso, opt, lang = 'en-GB') => new Date(iso).toLocaleString(lang, { timeZone: 'Europe/London', ...opt });
 export const clock = (iso) => london(iso, { hour: '2-digit', minute: '2-digit', hour12: false });
 export const dayMonth = (iso) => london(iso, { day: 'numeric', month: 'short' });
 export const updatedText = (iso) => `${clock(iso)}, ${dayMonth(iso)}`;
@@ -337,7 +337,7 @@ export function wayOf(watch) {
   return even(even(even(rows)));
 }
 /** The way on the map: the band of 8 out of 10, the middle of it as an arrow, and the hours along it. */
-export function drawWay(ctx, { W, H, watch, view, land, way, light = true, k = 1 }) {
+export function drawWay(ctx, { W, H, watch, view, land, way, light = true, k = 1, lang }) {
   const c = look(light), { project } = view, line = (key) => way.map((r) => project(r.lon, r[key]));
   drawGround(ctx, { W, H, land, light, dot: 5 * k });
   if (way.length < 4) return;
@@ -363,7 +363,7 @@ export function drawWay(ctx, { W, H, watch, view, land, way, light = true, k = 1
     if (x < 34 * k || x > W - 44 * k) continue;
     ctx.fillStyle = c.lowInk; ctx.strokeStyle = c.low; ctx.lineWidth = 2.6 * k; ctx.beginPath(); ctx.arc(x, y, 5.5 * k, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
     const t = hourIso(watch, h);
-    text(ctx, london(t, { weekday: 'short' }), x, y - 27 * k, { size: 12.5 * k, weight: 800, colour: c.ink, align: 'center', halo: c.halo });
+    text(ctx, london(t, { weekday: 'short' }, lang), x, y - 27 * k, { size: 12.5 * k, weight: 800, colour: c.ink, align: 'center', halo: c.halo });
     text(ctx, clock(t), x, y - 13 * k, { size: 12.5 * k, weight: 800, colour: c.ink, align: 'center', halo: c.halo });
   }
   ctx.restore();

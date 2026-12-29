@@ -99,7 +99,7 @@ export function NightSkyCard({ model }) {
               {Math.round(n.cloud)}% cloud through the dark hours{n.best ? `, clearest ${hhmm(n.best.from)}–${hhmm(n.best.to)}` : ''}. {n.moon.name}, {Math.round(n.moon.lit * 100)}% lit.
             </p>
             {n.showers.map((s) => (
-              <p key={s.name} className="lw-sit-note"><Sparkles size={13} />The {s.name} peak: up to {s.zhr} meteors an hour under a dark sky{n.score >= 6 ? ', and the sky looks good for them' : ''}.</p>
+              <p key={s.name} className="lw-sit-note"><Sparkles size={13} />{`The ${s.name} peak: up to ${s.zhr} meteors an hour under a dark sky${n.score >= 6 ? ', and the sky looks good for them' : ''}.`}</p>
             ))}
             {n.aurora && (
               <p className="lw-sit-note is-aurora"><Sparkles size={13} />Aurora: {n.aurora.toLowerCase()} (Kp up to {n.kpMax.toFixed(1)}; here it needs about {n.kpNeed.toFixed(1)}). {model.lat < 0 ? 'Look south, away from lights.' : 'Look north, away from lights.'}</p>

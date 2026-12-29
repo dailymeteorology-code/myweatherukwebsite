@@ -605,7 +605,7 @@ export default function RadarScreen() {
         </div>
         <div ref={track} className="rs-track" role="slider" tabIndex={0} aria-label="Time"
           aria-valuemin={0} aria-valuemax={Math.max(0, n - 1)} aria-valuenow={idx}
-          aria-valuetext={f ? `${isMade ? 'Estimated radar' : isLive ? 'Live radar' : 'Forecast'} ${hhmm(f.valid)}` : 'Loading'}
+          aria-valuetext={f ? `${isMade ? 'Estimated radar' : isLive ? 'Live radar' : 'Forecast'} · ${hhmm(f.valid)}` : 'Loading'}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onKeyDown={onKey}
           style={{ '--rs-split': `${split}%`, '--rs-at': `${pct(idx)}%` }}>
           <div className="rs-rail">

@@ -115,7 +115,7 @@ export default function RouteForecast({ t, phone, road, busy, err, onRoad, label
   return (
     <div style={{ ...t.glass, borderRadius: 22, padding: phone ? 12 : '14px 16px', display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <h2 style={{ flex: 1, margin: 0, fontSize: phone ? 16 : 17.5, fontWeight: 800, color: t.ink }}>{road ? `${road.ref}: ${label}` : 'A road’s forecast'}</h2>
+        <h2 style={{ flex: 1, margin: 0, fontSize: phone ? 16 : 17.5, fontWeight: 800, color: t.ink }}>{road ? <>{road.ref}: {label}</> : 'A road’s forecast'}</h2>
         <button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)" style={{ border: 'none', cursor: 'pointer', width: 30, height: 30, borderRadius: 999, display: 'grid', placeItems: 'center', background: t.track, color: t.ink3 }}><X size={15} /></button>
       </div>
       <form onSubmit={(e) => { e.preventDefault(); if (ref.trim()) onRoad(ref.trim().toUpperCase()); }} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -164,7 +164,7 @@ export default function RouteForecast({ t, phone, road, busy, err, onRoad, label
             </svg>
           </div>
           <div style={{ fontSize: 12.5, lineHeight: 1.5, color: t.ink3, display: 'grid', gap: 2 }}>{words.map((w, i) => <span key={i}>{w}</span>)}</div>
-          <div style={{ fontSize: 11, color: t.ink2 }}>Across: the {road.ref} from {startName || 'its south or west end'} to {endName || 'its far end'} ({Math.round(nKm)} km). Down: time. The dashed line is your drive. Road: {road.source}.</div>
+          <div style={{ fontSize: 11, color: t.ink2 }}>{`Across: the ${road.ref} from ${startName || 'its south or west end'} to ${endName || 'its far end'} (${Math.round(nKm)} km). Down: time. The dashed line is your drive. Road: ${road.source}.`}</div>
         </>
       )}
     </div>

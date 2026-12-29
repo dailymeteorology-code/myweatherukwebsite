@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.51.002 | 2026-12-29 | Patch | — | Scenarios graphic: all models together may take up to 40 minutes, and the page says how long the first time takes | iPhone app and Admin (Dec) |
+| 1.51.003 | 2026-12-29 | Patch | — | Snow Watch in every language, and new runs seen sooner | The Christmas list (Dec) |
+| 1.51.002 | 2026-12-29 | Patch | da13f72 | Scenarios graphic: all models together may take up to 40 minutes, and the page says how long the first time takes | iPhone app and Admin (Dec) |
 | 1.51.001 | 2026-12-29 | Patch | a70a335 | Scenarios graphic: the support table has the cards' own names | iPhone app and Admin (Dec) |
 | 1.51.000 | 2026-12-29 | Update | bccd1d6 | Graphic Studio: the new Scenarios graphic — the UK close up with each scenario's snow, rain or gusts, its likelihood, and whether it gains or loses support, from one ensemble or all | iPhone app and Admin (Dec) |
 | 1.50.000 | 2026-12-29 | Update | 4bd201f | Snow Watch: one low in seven ensembles, more layers for ECMWF's AIFS, and the Met Office's runs sooner | The Christmas list (Dec) |
