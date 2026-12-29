@@ -856,8 +856,8 @@ async function builtCubesAsync() {
 }
 
 /* ── version 2 (15 Nov 2026, mdata/point.py cube2) ─────────────────────────────────────────────
-   The Location page's hours from the UKV, its days from the MWUK Mix (the UKV and DWD ICON-EU), and the
-   days beyond the Mix from the Met Office Global: each a cube a place is read from in one go. MWUK's (26 Dec
+   The Location page's hours from the UKV, its days from MWUK SHORT (the UKV and DWD ICON-EU), and the
+   days beyond that from the Met Office Global: each a cube a place is read from in one go. MWUK's (26 Dec
    2026) is laid over all of them. The frames each needs are queued in the 'point' lane, then its cube is built, one at
    a time; so are MWUK's, for its newest run, since that evening: left to the warming, they waited behind the maps nobody
    had asked for, and the places had the run before an hour and a half after the maps had the new one. The Mix's
@@ -882,16 +882,16 @@ async function built2(model) {
     return names.map((t, i) => ({ tag: t, man: mans[i] })).filter((x) => x.man);
   } catch { return []; }
 }
-/* The runs to cube: the newest long one (the UKV's 03Z and 15Z to T+120, the Mix's pairs of those to
-   T+114 or more, the Global's 00Z and 12Z to T+168) and, for the UKV and the Mix, the newest shorter
-   one once it is three hours newer than that and than every cube built (topped up as it grows). A
-   place's first two days then come from a run at most about six hours old. */
-function targets2(cat, model, built) {
+/* The runs to cube: the newest long one (the UKV's 03Z and 15Z to T+120, the Global's 00Z and 12Z to T+168; MWUK SHORT's
+   three-hourly runs are all long ones since 29 Dec 2026, T+111 or more) and, for the UKV, the newest shorter one once it is
+   three hours newer than that and than every cube built (topped up as it grows): so is MWUK SHORT's newest while it is still
+   arriving. A place's first two days then come from a run at most about six hours old. */
+export function targets2(cat, model, built) {
   const m = cat?.models?.find((x) => x.id === model);
   if (!m?.runs?.length) return [];
   const top = (r) => Math.max(...r.steps);
   if (model === 'consensus') return m.runs.filter((r) => top(r) >= 120 && !r.kept).slice(0, 2);      // the newest made whole: the one before it meanwhile
-  const need = model === 'mix' ? 114 : model === 'mo_global' ? 168 : 120;
+  const need = model === 'mix' ? 108 : model === 'mo_global' ? 168 : 120;          // (point.py LONG)
   const long = m.runs.find((r) => top(r) >= need && (model !== 'mo_global' || r.complete));
   if (model === 'mo_global') return long ? [long] : [];
   const short = m.runs.find((r) => top(r) >= 54 && !r.kept);
@@ -900,6 +900,13 @@ function targets2(cat, model, built) {
   if (short && short !== long && (tagMs(runTag(short.run)) - ref >= 3 * 3600e3 || built.some((x) => x.tag === runTag(short.run)))) out.unshift(short);
   return out;
 }
+/** The layers a run's cube is made from, each [model, layer, its run]. MWUK SHORT's step amounts are made from its UKV run's own (the same
+    run, the same tag) and, past the hours of that, from the long run's that goes on (mdata/mix.py): those too. */
+export const cubeNeeds = (model, r) => {
+  const tag = runTag(r.run), from = model === 'mix' ? [tag, ...(r.pair?.long ? [runTag(r.pair.long)] : [])] : [];
+  return [...POINT2_VARS[model].map((v) => [model, v, tag]), ...from.flatMap((t) => [['ukv', 'precip_step', t], ['ukv', 'snow_step', t]]),
+    ...(model === 'consensus' ? MWUK_ALSO.map((v) => [model, v, tag]) : [])];
+};
 /* the version 1 cubes, once the page reads version 2: gone (each 0.5-1.2 GB) */
 async function pruneLegacy() {
   if ((await built2('ukv')).length < 2) return;
@@ -1016,12 +1023,10 @@ async function refreshPoint(cat) {
         }
         break;
       }
-      /* the Mix's step amounts are made from its UKV run's own (the same run, the same tag): those too */
-      const need = [...POINT2_VARS[model].map((v) => [model, v]), ...(model === 'mix' ? [['ukv', 'precip_step'], ['ukv', 'snow_step']] : []),
-        ...(model === 'consensus' ? MWUK_ALSO.map((v) => [model, v]) : [])];
-      const sts = await Promise.all(need.map(([m, v]) => readJsonAsync(path.join(frameDir(m, tag, v), 'status.json'))));
-      const ready = sts.every((st, i) => st?.state === 'complete' && !grown(need[i][0], tag, st));
-      if (!ready) { if (model !== 'consensus' || r === runs[0]) need.forEach(([m, v], i) => ensureJob(m, tag, v, 'point', null, sts[i])); continue; }
+      const need = cubeNeeds(model, r);
+      const sts = await Promise.all(need.map(([m, v, t]) => readJsonAsync(path.join(frameDir(m, t, v), 'status.json'))));
+      const ready = sts.every((st, i) => st?.state === 'complete' && !grown(need[i][0], need[i][2], st));
+      if (!ready) { if (model !== 'consensus' || r === runs[0]) need.forEach(([m, v, t], i) => ensureJob(m, t, v, 'point', null, sts[i])); continue; }
       if (pointBusy) return;
       pointBusy = true;
       python(['mdata.point', 'cube2', model, runIso(tag)], (code, err) => {

@@ -14,6 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw, CloudLightning, CloudRain, Snowflake, CloudHail, Thermometer, Wind, Sun } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
+import { authHeaders } from '@/lib/session';
 import { FONT, roundRect, glassCard, pill, fitFont, loadImage, backdrop, brandFooter, downloadCanvas } from '@/lib/canvasGraphic';
 
 const W = 1080, H = 1920;
@@ -90,7 +91,7 @@ export default function TrafficLightGraphicTool({ siteLogoUrl = '' }) {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const r = await fetch('/api/pastfuture/likelihood');
+      const r = await fetch('/api/pastfuture/likelihood', { headers: authHeaders() });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
       setData(j);

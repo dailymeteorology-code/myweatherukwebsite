@@ -19,7 +19,9 @@ different data for the UK"), so each is its UK model's own forecast there and ca
   three models that forecast Europe hour by hour in detail: ICON-EU 6.5 km, ARPEGE 0.1 degree and the Met Office
   Global 10 km (the last alone where the other two end). Its runs are MWUK SHORT's three-hourly ones, with the ICON-EU
   run that one is paired with and each of the other two's newest whole run, fixed when the run is first listed
-  (DATA/mix_eu.json).
+  (DATA/mix_eu.json). They go as far as MWUK SHORT's, T+111 to T+117 (29 Dec 2026): the Global's 06Z and 18Z runs end at
+  T+69, and past that its 00Z or 12Z run before goes on (`tails`, as MWUK's); ARPEGE's all end at T+102, the last
+  half day has the other two.
 
 Measured against Europe's weather radars (EUMETNET OPERA, read as the Met Office's over the UK), on 10 km squares:
   * 84 forecasts of 17 April to 8 November 2026, 9 to 108 hours ahead, of the members with an archive, each half read
@@ -56,6 +58,8 @@ AS_OFTEN = {
     'aigfs': (0.278, 0.330, 0.405, 0.566, 0.800, 1.23, 1.94, 3.11),
     'gdps': (0.216, 0.290, 0.400, 0.645, 1.01, 1.84, 3.56, 7.40),
     'arpege': (0.210, 0.290, 0.405, 0.650, 1.01, 1.74, 3.10, 4.86)}
+# ICON-EU's past its hourly steps, for MWUK SHORT Europe: as MWUK SHORT's own table there is to the one before (mdata/mix.py)
+ICON_3H = tuple(a * b / c for a, b, c in zip(AS_OFTEN['icon_europe'], M.AS_OFTEN['icon_3h'], M.AS_OFTEN['icon']))
 WINDOW = 100                                                 # cells of 10 km between the middles of the rain's windows
 # The maps that end inside this one: west, south, east, north. Each model counts from nothing at its edge to in full
 # EDGE_KM inside it; the UKV and MWUK SHORT, whose map is the UK's grid, from UK_EDGE_KM.
@@ -284,11 +288,16 @@ class Wide(ConsensusModel):
 
         def get(mid, mrun):
             lead = (vt - mrun).total_seconds() / 3600
-            return mid, R.like_radar(self._rate(mid, mrun, lead), AS_OFTEN[mid]), self.share(mid, h, lead)
+            return mid, R.like_radar(self._rate(mid, mrun, lead), self.often(mid, lead)), self.share(mid, h, lead)
         got = self._first(self.members(run, 'precip_rate', h), get)
         if len(got) < self.MIN_RAIN:
             raise KeyError(f'{self.label}: {len(got)} members at T+{h}')
         return got
+
+    @staticmethod
+    def often(mid, lead):
+        """The table that a member's rates are read by at this hour of its run."""
+        return AS_OFTEN[mid]
 
     @staticmethod
     def _together(got):
@@ -313,17 +322,10 @@ class Wide(ConsensusModel):
             return mid, (self._onto(mid, -s * np.sin(d)), self._onto(mid, -s * np.cos(d)))
         return self._first(self.members(run, 'wdir10', h), get)
 
-    def _fields(self, run, h, var, since=False):
-        """[(member, its field at T+h)]; `since`: a running total, from this run's own time."""
+    def _fields(self, run, h, var):
+        """[(member, its field at T+h)]."""
         vt = run + timedelta(hours=h)
-
-        def get(mid, mrun):
-            a = self._member(mid, mrun, var, (vt - mrun).total_seconds() / 3600)
-            before = (run - mrun).total_seconds() / 3600
-            if since and before > 1e-6:
-                a = a - self._member(mid, mrun, var, before)
-            return mid, (np.maximum(a, 0) if since else a)
-        return self._first(self.members(run, var, h), get)
+        return self._first(self.members(run, var, h), lambda mid, mrun: (mid, self._member(mid, mrun, var, (vt - mrun).total_seconds() / 3600)))
 
 
 class ConsensusEurope(Wide):
@@ -512,6 +514,10 @@ class ShortEurope(Wide):
         other = _fixed('icon or arpege', lambda: np.maximum(place('icon_europe'), place('arpege')))
         return 1 - (1 - np.float32(np.clip((55 - lead) / 9, 0, 1))) * other
 
+    @staticmethod
+    def often(mid, lead):
+        return ICON_3H if mid == 'icon_europe' and M.reads(lead) == 'icon_3h' else AS_OFTEN[mid]
+
     def _rate(self, mid, mrun, lead, var='precip_rate'):
         """As MWUK's, but a rate of the moment is its nearest map's (an hour off at most): one drawn between two maps
         three hours apart would be two bands of rain, neither of them where it is."""
@@ -576,9 +582,37 @@ class ShortEurope(Wide):
         s = np.clip(np.nan_to_num(mean(snow, mids)) / np.maximum(np.nan_to_num(mean(all_, mids)), 1e-6), 0, 1)
         return p * (s if var == 'snow_rate' else 1 - s)
 
+    def _sum(self, run, h, var):
+        """The three's running total at T+h: the mean of those that say what falls and, from where one of them ends or goes on with
+        an older run, what falls from there on by those that are left, so that it never jumps."""
+        st = self.steps(run)
+        i = st.index(h)
+
+        def falls(who, a, b):
+            if not who:
+                raise KeyError(f'{self.label}: no {var} at T+{st[b]}')
+            return mean([self._since(mid, mrun, run, var, st[b], st[a]) for mid, mrun in who], [mid for mid, _ in who])
+        while True:
+            who = self._givers(run, var)
+            begins = [0] + [k for k in range(1, i) if who[k] != who[k + 1]]
+            try:
+                out = falls(who[i], begins[-1], i)
+                for a, b in zip(begins, begins[1:]):
+                    key = run, var, a, b, who[b]
+                    with self._jlock:                        # worked out once, by the first step that needs it
+                        if key not in self._joins:
+                            self._joins = {k: v for k, v in self._joins.items() if k[:2] == (run, var)}
+                            self._joins[key] = falls(who[b], a, b)
+                        out = out + self._joins[key]
+                return out.astype(np.float32)
+            except C._Ended as e:                            # a layer that was not made to its end: that run counts as far as it goes
+                self._ends[e.args[0], e.args[1], var] = e.args[2]
+
     def field(self, run, h, var, prev_h, prev_raw=None):
         if var in M.RAIN:
             return laid_in(self.fall(run, h, var), self._short(run, h, var))
+        if var in M.TOTALS:
+            return laid_in(self._sum(run, h, var), self._short(run, h, var))
         if var == 'wdir10':
             got = self._wind(run, h)
             mids = [m for m, _ in got]
@@ -586,7 +620,7 @@ class ShortEurope(Wide):
             u = laid_in(mean([w[0] for _, w in got], mids), -s * np.sin(d))
             v = laid_in(mean([w[1] for _, w in got], mids), -s * np.cos(d))
             return np.mod(np.degrees(np.arctan2(-u, -v)), 360.0).astype(np.float32)
-        got = self._fields(run, h, var, since=var in M.TOTALS)
+        got = self._fields(run, h, var)
         if not got:
             raise KeyError(f'{self.label}: no {var} at T+{h}')
         mids, fields = zip(*got)
@@ -627,8 +661,13 @@ def short_entry(models, save=True):
             if 'icon_europe' not in got or len(got) < 3 and now - T < timedelta(hours=5) or len(got) < 2:
                 continue                                         # one of them is still to come: a little later
             state[key] = {'members': got, 'listed': now.isoformat()}
-        runs.append({'run': r['run'], 'steps': r['steps'], 'complete': bool(r.get('complete')), 'members': state[key]['members'],
-                     'tails': {}, 'tfrom': -1})
+        s = state[key]
+        if 'tails' not in s:                                     # who goes on where one of them ends (a run of before 29 Dec 2026 had none)
+            steps = {mid: next((x['steps'] for x in by.get(mid, {}).get('runs', []) if _utc(x['run']) == _utc(t)), None) for mid, t in s['members'].items()}
+            ends = C._tails(models, T, {mid: (_utc(t), steps[mid]) for mid, t in s['members'].items() if steps[mid]})
+            s['tails'] = {mid: t.isoformat() for mid, (t, _) in ends.items()}
+        runs.append({'run': r['run'], 'steps': r['steps'], 'complete': bool(r.get('complete')), 'members': s['members'],
+                     'tails': s['tails'], 'tfrom': -1})
     if save:
         write_json(STATE, {k: v for k, v in state.items() if now - _utc(k) <= timedelta(hours=48)})
     if not runs:

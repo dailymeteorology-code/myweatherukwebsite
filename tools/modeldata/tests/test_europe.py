@@ -219,6 +219,26 @@ def test_mwuk_shorts_european_runs(tmp_path, monkeypatch):
     assert E.short_entry(later, save=False)['runs'][0]['members'] == a['members']
 
 
+def test_a_run_to_the_fifth_day_goes_on_with_the_globals_longer_run(tmp_path, monkeypatch):
+    """29 Dec 2026: the Met Office Global's 06Z and 18Z runs end at T+69, its 00Z and 12Z ones at T+168."""
+    monkeypatch.setattr(E, 'STATE', tmp_path / 'mix_eu.json')
+    now = T0 + timedelta(hours=9)
+    monkeypatch.setattr(E, 'datetime', type('D', (datetime,), {'now': classmethod(lambda c, tz=None: now)}))
+    iso = lambda h: (T0 + timedelta(hours=h)).isoformat()          # noqa: E731
+    ms = _models()
+    for r in ms[3]['runs'][1:]:
+        r['steps'] = [*range(55), *range(57, 115, 3)]
+    a, b = E.short_entry(ms)['runs']
+    assert a['steps'][-1] == b['steps'][-1] == 114
+    assert a['tails'] == {'mo_global': iso(-6)} == b['tails']      # the others have no longer run to go on with
+    assert json.loads((tmp_path / 'mix_eu.json').read_text())[iso(3)]['tails'] == a['tails']
+    # one that was listed before there were any gets its own; and they stay, whatever is listed later
+    (tmp_path / 'mix_eu.json').write_text(json.dumps({iso(3): {'members': a['members'], 'listed': iso(4)}}))
+    assert E.short_entry(ms)['runs'][0]['tails'] == a['tails']
+    ms[1]['runs'] = ms[1]['runs'][:1]
+    assert E.short_entry(ms)['runs'][0]['tails'] == a['tails']
+
+
 def test_a_run_waits_for_its_third_model(tmp_path, monkeypatch):
     monkeypatch.setattr(E, 'STATE', tmp_path / 'mix_eu.json')
     ms = [m for m in _models() if m['id'] != 'arpege']
@@ -298,13 +318,50 @@ def test_mwuk_short_europe(monkeypatch):
     assert set(m.variables) == set(M.MixModel.variables) and grid_of(m.id) == 'eu'
     assert m.made['precip_rate'] == 100 * M.RAIN_MADE + E.SHORT_MADE and 't2' not in m.made
     monkeypatch.setattr(m, 'members', lambda run, var, h=None: [('icon_europe', T0), ('mo_global', T0), ('arpege', T0)])
-    monkeypatch.setattr(m, '_member', lambda mid, mrun, var, lead: np.full(WIDE, {'icon_europe': 6.0, 'mo_global': 9.0, 'arpege': 3.0}[mid] * (lead if var == 'precip_total' else 1), np.float32))
+    monkeypatch.setattr(m, '_member', lambda mid, mrun, var, lead: np.full(WIDE, {'icon_europe': 6.0, 'mo_global': 9.0, 'arpege': 3.0}[mid], np.float32))
+    monkeypatch.setattr(m, '_raw', lambda mid, mrun, var, step: np.full(WIDE, {'icon_europe': 6.0, 'mo_global': 9.0, 'arpege': 3.0}[mid] * step, np.float32))
+    monkeypatch.setattr(m, '_mstep_list', lambda mid, mrun: list(range(0, 61)))
+    monkeypatch.setattr(m, 'steps', lambda run: list(range(0, 55)))
     monkeypatch.setattr(m, '_short', lambda run, h, var: np.full(UK, 20.0, np.float32))
     out = m.field(T0 + timedelta(hours=3), 6, 't2', None)
     assert out[spot(*LONDON)] == 20 and np.isclose(out[spot(*ROME)], 6)            # MWUK SHORT itself, and the mean of three
     assert np.isclose(out[spot(25.0, -60.0)], 9)                                   # out on the ocean: the Met Office Global alone
     total = m.field(T0 + timedelta(hours=3), 6, 'precip_total', None)              # since this run's own time, not the members'
     assert np.isclose(total[spot(*ROME)], 6 * 6)
+
+
+def test_mwuk_short_europes_total_never_jumps(monkeypatch):
+    """To the fifth day: past T+66 the Global's longer run goes on (one with twice the rain so far), and ARPEGE ends at T+99."""
+    m, run = E.ShortEurope(), T0 + timedelta(hours=3)
+    before = T0 - timedelta(hours=6)
+    steps = [*range(55), *range(57, 118, 3)]
+    rate = {('icon_europe', T0): 6.0, ('mo_global', T0): 9.0, ('mo_global', before): 18.0, ('arpege', T0): 3.0}
+    ends = {('mo_global', T0): 69, ('arpege', T0): 102}
+    monkeypatch.setattr(m, 'steps', lambda r: steps)
+    monkeypatch.setattr(m, 'members', lambda r, var, h=None: [('icon_europe', T0), ('mo_global', T0), ('arpege', T0), ('mo_global', before)])
+    monkeypatch.setattr(m, '_mstep_list', lambda mid, mrun: list(range(0, ends.get((mid, mrun), 126) + 1, 3 if mid != 'arpege' else 1)))
+    monkeypatch.setattr(m, '_raw', lambda mid, mrun, var, step: np.full(WIDE, rate[mid, mrun] * step, np.float32))
+    monkeypatch.setattr(m, '_short', lambda r, h, var: np.full(UK, 20.0, np.float32))
+    t = {h: m.field(run, h, 'precip_total', None) for h in (0, 54, 66, 69, 96, 99, 102, 117)}
+    fell = lambda a, b, place: float((t[b] - t[a])[spot(*place)]) / (b - a)                     # noqa: E731
+    assert t[0][spot(*ROME)] == 0 and fell(0, 66, ROME) == pytest.approx(6.0)
+    assert fell(66, 69, ROME) == pytest.approx(9.0) == fell(69, 99, ROME)    # (6 + 18 + 3) / 3: what falls from there on, not its total by then
+    assert fell(99, 102, ROME) == pytest.approx(12.0) == fell(102, 117, ROME)
+    assert fell(0, 66, (25.0, -60.0)) == pytest.approx(9.0) and fell(66, 117, (25.0, -60.0)) == pytest.approx(18.0)          # out on the ocean
+    assert t[117][spot(*LONDON)] == 20
+
+
+def test_icon_is_read_by_its_other_table_past_its_hourly_steps(monkeypatch):
+    """By MWUK SHORT Europe as by MWUK SHORT; MWUK Europe's is of all its hours together."""
+    assert E.ShortEurope.often('icon_europe', 77) == E.AS_OFTEN['icon_europe'] == E.ConsensusEurope.often('icon_europe', 99)
+    late = E.ShortEurope.often('icon_europe', 78)
+    assert late == E.ICON_3H and (np.diff(late) > 0).all() and late[0] > E.AS_OFTEN['icon_europe'][0] and late[-1] < E.AS_OFTEN['icon_europe'][-1]
+    assert E.ShortEurope.often('mo_global', 99) == E.AS_OFTEN['mo_global']
+    m = E.ShortEurope()
+    monkeypatch.setattr(m, 'members', lambda run, var, h=None: [('icon_europe', T0), ('arpege', T0)])
+    monkeypatch.setattr(m, '_rate', lambda mid, mrun, lead, var='precip_rate': np.full(WIDE, 0.22, np.float32))
+    wet = {h: {mid: float(a.max()) for mid, a, _ in m.rates(T0, h)} for h in (75, 78)}
+    assert wet[75]['icon_europe'] > 0 and wet[78]['icon_europe'] == 0 and wet[75]['arpege'] == wet[78]['arpege'] > 0
 
 
 def test_the_met_office_global_bows_out_as_its_hours_end(monkeypatch):

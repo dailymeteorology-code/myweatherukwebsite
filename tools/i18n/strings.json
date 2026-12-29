@@ -1,5 +1,5 @@
 {
- "made": "2026-12-29T14:52:29.284Z",
+ "made": "2026-12-29T16:05:14.605Z",
  "files": 335,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -3146,7 +3146,7 @@
   "MyWeatherUK’s own snow model",
   "MyWeatherUK’s own snow model: the chance of snow and how much could settle, on the UKV’s 2 km map.",
   "MyWeatherUK's own thunderstorm model",
-  "MyWeatherUK’s short-range model, two to five days ahead, with a new run every hour for the next twelve hours. A blend of the Met Office UKV and DWD ICON-EU, leaning on the UKV at first. In the first hours its rain begins from the newest radar picture, moved along the way the rain is going, and the two models take over from there. Newer pictures are taken in as they come. Its rain covers about as much ground as the Met Office radar shows, and it makes the radar’s forecast.",
+  "MyWeatherUK’s short-range model. A new run every three hours reaches almost five days ahead, and one every hour covers the next twelve hours. A blend of the Met Office UKV and DWD ICON-EU, leaning on the UKV at first. In the first hours its rain begins from the newest radar picture, moved along the way the rain is going, and the two models take over from there. Newer pictures are taken in as they come. Its rain covers about as much ground as the Met Office radar shows, and it makes the radar’s forecast.",
   "N Scotland",
   "Name",
   "Name A–Z",
@@ -3719,7 +3719,7 @@
   "Other graphics in force",
   "Other:",
   "Others:",
-  "Our 2 km blend of the Met Office UKV and ICON-EU, two to five days ahead",
+  "Our 2 km blend of the Met Office UKV and ICON-EU, almost five days ahead",
   "Our earlier thunderstorm outlook, twice a day",
   "Our forecast for the next three days",
   "Our forecast graphics with the lightning that followed drawn on top",
@@ -5607,7 +5607,7 @@
   "The west-to-east wind about 30 km up: the ring of strong westerlies is the polar vortex; easterlies (red) mean it has broken down",
   "The westerly wind at 60 degrees north and 10 hPa: point at or press on a line to see what it says",
   "the whole day",
-  "The whole of Europe, on a 10 km map, two to five days ahead. Over the UK and Ireland it is MWUK SHORT itself. Around them it brings together three detailed models: DWD ICON-EU, Météo-France ARPEGE and the Met Office Global.",
+  "The whole of Europe, on a 10 km map, almost five days ahead. Over the UK and Ireland it is MWUK SHORT itself. Around them it brings together three detailed models: DWD ICON-EU, Météo-France ARPEGE and the Met Office Global.",
   "The whole of Europe, on a 10 km map. It is the same forecast as MWUK, so a place in the UK or Ireland reads the same on both. Further out it joins the models that reach there. For temperature, dew point, wind, gusts and pressure, how much each one counts was measured against weather stations, and its rain covers about as much ground as Europe’s weather radars show. On the Location page, places in Europe have this forecast.",
   "the whole run",
   "The whole run",

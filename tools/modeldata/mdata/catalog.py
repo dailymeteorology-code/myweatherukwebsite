@@ -106,16 +106,16 @@ def prune_icon_raw(keep_hours=30, cap_gb=40.0):
                     f.unlink(missing_ok=True)
 
 
-def mix_entry(models):
+def mix_entry(models, before=None):
     """MWUK Mix, MyWeatherUK's UKV + ICON-EU blend (mdata/mix.py): its runs paired from the UKV's and
-    ICON's entries."""
+    ICON's entries (`before`: its entry in the last catalogue)."""
     from .mix import MixModel, pairs
     by = {m['id']: m for m in models}
     if not by.get('ukv', {}).get('runs') or not by.get('icon', {}).get('runs'):
         return None
     m = MODELS.get('mix') or MixModel()                         # the one its extra layers were added to (mdata/recipes.py)
     return {'id': 'mix', 'label': m.label, 'res_km': m.res_km, 'grid': grid_of('mix'), 'source': SOURCES['mix'], 'variables': m.variables,
-            'made': m.made, 'runs': pairs(by['ukv']['runs'], by['icon']['runs'])}
+            'made': m.made, 'runs': pairs(by['ukv']['runs'], by['icon']['runs'], (before or {}).get('runs') or ())}
 
 
 KEEP_ALL = {'replay'}
@@ -176,7 +176,7 @@ def main():
     frost = frost_entry()
     if frost:
         models.append(frost)
-    mix = mix_entry(models)
+    mix = mix_entry(models, old.get('mix'))
     if mix:
         models.append(mix)
         try:                                              # a run that has just come begins with the radar's newest image

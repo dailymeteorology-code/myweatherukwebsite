@@ -740,8 +740,8 @@ class Two(M.MixModel):
     """MWUK SHORT of two models with the same showers, elsewhere than the radar's, and half a millimetre an hour in their own totals."""
     air = 6.0
 
-    def pair(self, run):
-        return run, run - timedelta(hours=3)
+    def at(self, run, h):
+        return (run, h), (run - timedelta(hours=3), h + 3)
 
     def steps(self, run):
         return list(range(49)) + [51, 54]

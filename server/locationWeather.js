@@ -497,7 +497,7 @@ async function hoursAt(lat, lon, mw) {
   if (!out.times.length) return null;
   return { ...snowFits(layMwuk(out, mw)), cell: { row: at.row, col: at.col, offset_km: at.km } };
 }
-/** The days: the freshest MWUK Mix, the newest long one (T+114) round and beyond it, then the Met Office Global, MWUK's own
+/** The days: the freshest MWUK SHORT, the newest long one round and beyond it (T+111 or more), then the Met Office Global, MWUK's own
     (`mw`) laid over them all, then ECMWF's ensembles to the tenth day and past it (`days`: worldWeather.js, 25 Dec 2026).
     With no Mix yet, the UKV stands in for it (runs[].model says which). */
 async function outlookAt(lat, lon, days, mw) {

@@ -47,6 +47,52 @@ def test_every_hourly_run_is_there_with_a_partner_that_is_three_hours_older():
     assert later[0]['pair']['icon'] == iso(I0 + timedelta(hours=6))
 
 
+# ── days three to five (29 Dec 2026) ────────────────────────────────────────
+LONG = {'steps': [*range(55), *range(55, 121)], 'complete': True}       # (the UKV lists every hour to T+120; most fields are there every third)
+ICON = {'steps': [*range(79), *range(81, 121, 3)], 'complete': True}
+
+
+def a_day(newest=18):
+    """The UKV's runs of a day and the evening before it, the newest first, and ICON-EU's."""
+    day = T0.replace(hour=0)
+    ukv = [run_of(day + timedelta(hours=k), 54 if k % 3 == 0 else 12) | (LONG if k % 12 == 3 else {}) for k in range(newest, newest - 28, -1)]
+    return ukv, [{'run': iso(day + timedelta(hours=k)), **ICON} for k in range(newest - newest % 6, newest - 37, -6)]
+
+
+def test_every_three_hourly_run_goes_on_to_the_fifth_day():
+    got = {(_h := datetime.fromisoformat(r['run'])).hour + 24 * (_h.day - T0.day): r for r in M.pairs(*a_day())}
+    reach = {k: r['steps'][-1] for k, r in got.items() if k >= 0}
+    assert {k: reach[k] for k in range(0, 19, 3)} == {0: 111, 3: 117, 6: 114, 9: 114, 12: 111, 15: 117, 18: 114}
+    assert all(reach[k] == 12 for k in reach if k % 3)                  # the hourly ones end where the Met Office's do
+    for k in range(0, 19, 3):
+        assert got[k]['steps'] == [*range(55), *range(57, reach[k] + 1, 3)] and got[k]['complete']
+    # its own hours first; from there the newest long run before it, with its own ICON-EU partner all the way
+    six = got[6]['pair']
+    assert six == {'ukv': iso(T0 + timedelta(hours=3)), 'icon': iso(T0 - timedelta(hours=3)), 'long': iso(T0), 'to': 54}
+    assert got[0]['pair']['long'] == iso(T0 - timedelta(hours=12)) and got[18]['pair']['long'] == iso(T0 + timedelta(hours=12))
+    assert 'long' not in got[3]['pair'] and 'long' not in got[15]['pair'] and 'long' not in got[7]['pair']
+
+
+def test_it_goes_on_once_it_is_whole_and_only_with_a_long_run_of_the_last_half_day():
+    ukv, icon = a_day()
+    here = lambda runs: next(r for r in M.pairs(runs, icon) if r['run'] == iso(T0 + timedelta(hours=3)))            # noqa: E731
+    six = next(u for u in ukv if u['run'] == iso(T0 + timedelta(hours=3)))
+    arriving = here([dict(u, steps=list(range(41)), complete=False) if u is six else u for u in ukv])
+    assert arriving['steps'][-1] == 40 and 'long' not in arriving['pair']       # (no hole between what has come and what goes on)
+    late = here([dict(u, complete=False) if u['run'] == iso(T0) else u for u in ukv])
+    assert late['steps'][-1] == 54 and 'long' not in late['pair']       # the day before's is too old: it waits
+
+
+def test_what_a_run_goes_on_with_stays():
+    ukv, icon = a_day()
+    first = M.pairs(ukv, icon)
+    left = [u for u in ukv if u['run'] != iso(T0)]                      # the long run is out of the list
+    six = lambda runs: next(r for r in runs if r['run'] == iso(T0 + timedelta(hours=3)))                             # noqa: E731
+    assert six(M.pairs(left, icon))['steps'][-1] == 54
+    assert six(M.pairs(left, icon, first)) == six(first)
+    assert six(M.pairs(ukv, icon, M.pairs(left, icon))) == six(first)   # and one listed without it gets it
+
+
 def test_a_run_still_arriving_is_there_from_twelve_hours_on():
     icon = [run_of(I0, 78)]
     assert M.pairs([run_of(T0, 11, False)], icon) == []
@@ -60,8 +106,7 @@ def test_an_unfinished_partner_is_never_used():
 
 
 # ── the rain ────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize('often', [M.AS_OFTEN, M.AS_OFTEN_HOUR])
-@pytest.mark.parametrize('src', ['ukv', 'icon'])
+@pytest.mark.parametrize('src, often', [(s, t) for t in (M.AS_OFTEN, M.AS_OFTEN_HOUR) for s in t])
 def test_a_rate_becomes_the_radars_that_comes_as_often(src, often):
     at = np.array(often[src], np.float32)
     assert np.allclose(M.like_radar(at, src, often), M.RADAR[:len(at)], rtol=2e-3)
@@ -74,8 +119,37 @@ def test_a_rate_becomes_the_radars_that_comes_as_often(src, often):
 
 def test_each_model_has_a_rate_for_each_of_the_radars():
     """26 Dec 2026: ICON-EU's rows ended at 2 mm/h and held their ratio from there, a quarter too much heavy rain."""
-    for src in M.SOURCES:
+    assert set(M.SOURCES) < set(M.AS_OFTEN)
+    for src in M.AS_OFTEN:
         assert len(M.AS_OFTEN[src]) == len(M.RADAR) and (np.diff(M.AS_OFTEN[src]) > 0).all()
+
+
+def test_a_dry_hour_leaves_the_total_as_it_was(monkeypatch):
+    """29 Dec 2026: the radar's part was kept to half a hundredth of a millimetre, and here and there the map's total fell by a step in a dry hour."""
+    from mdata.common import encode
+    m, wet = M.MixModel(), np.linspace(0, 60, 40000, dtype=np.float32).reshape(200, 200)
+    monkeypatch.setattr(m, 'own_total', lambda run, h, own=None: wet * 0.37 * min(h, 3))
+    more = m.radars(T0, [(1, 1.0, wet), (2, 0.6, wet * 0.21), (3, 1.0, 0 * wet), (4, 1.0, 0 * wet)])
+    total = [wet * 0.37 * min(h, 3) + more[h - 1] for h in (1, 2, 3, 4)]
+    enc = dict(lo=0, hi=400, scale='sqrt')
+    assert (total[1] - total[0] > 0.1).any()
+    for a, b in zip(total[1:], total[2:]):
+        assert np.abs(b - a).max() < 1e-4 and (encode(a, enc).astype(int) - encode(b, enc) > 0).mean() < 1e-3
+
+
+def test_icon_has_a_table_of_its_own_where_its_steps_are_three_hours_long(monkeypatch):
+    """29 Dec 2026: a mean of six hours is wider and weaker than one of two: more of its light rain is dry, less of its heavy is lost."""
+    assert [M.reads(h) for h in (0, 77, 78, 120)] == ['icon', 'icon', 'icon_3h', 'icon_3h']
+    a = np.array([0.3, 0.38, 2.0, 5.0], np.float32)
+    short, long = M.like_radar(a, 'icon'), M.like_radar(a, 'icon_3h')
+    assert short[0] > 0 and long[0] == 0 and 0 < long[1] < short[1] and (long[2:] > short[2:]).all()
+    m, i = M.MixModel(), np.linspace(0, 6, 400, dtype=np.float32).reshape(20, 20)
+    monkeypatch.setattr(m, 'at', lambda run, h: ((run, h), (run - timedelta(hours=3), h + 3)))
+    monkeypatch.setattr(m, '_frame', lambda src, srun, var, lead: i)
+    monkeypatch.setattr(m, '_icon_steps', lambda r: ICON['steps'])
+    monkeypatch.setattr(A, 'tells', lambda *a: None)
+    for h, table in ((72, 'icon'), (75, 'icon_3h'), (111, 'icon_3h')):       # T+75, T+78 and T+114 of the ICON-EU run
+        assert np.array_equal(m.fall(T0, h, 'precip_rate'), M.rain(i, i, 0.5, icon=table)), h
 
 
 def two(shape=(200, 200)):
@@ -123,6 +197,56 @@ def test_where_one_model_ends_the_other_stands():
     assert np.isnan(r[0, 199]) and np.isnan(r[0, 0]) and np.isfinite(r[1:, :150]).all()
     alone = M.rain(u, None, 0.75)
     assert np.array_equal(np.nan_to_num(alone), np.nan_to_num(M.like_radar(u, 'ukv')))
+
+
+def test_the_hours_past_a_runs_own_are_the_long_runs(monkeypatch):
+    """Each map of the UKV's from the run and the hour it is of, for every way a layer is made; ICON-EU's from the one partner."""
+    m, six = M.MixModel(), T0 + timedelta(hours=3)
+    monkeypatch.setattr(m, 'entry', lambda run, anew=False: next(r for r in M.pairs(*a_day()) if r['run'] == iso(run)))
+    assert m.at(six, 54) == ((six, 54), (I0, 60)) and m.at(six, 57) == ((T0, 60), (I0, 63)) and m.at(six, 114) == ((T0, 117), (I0, 120))
+    asked = []
+
+    def frame(src, srun, var, lead):
+        asked.append((src, iso(srun), var, lead))
+        return np.full((4, 4), {'t2': 10.0 if src == 'ukv' else 6.0}.get(var, 1.0), np.float32)
+    monkeypatch.setattr(m, '_frame', frame)
+    monkeypatch.setattr(m, '_icon_steps', lambda i: ICON['steps'])
+    monkeypatch.setattr(A, 'tells', lambda *a: None)
+    for var, prev in (('t2', 81), ('precip_rate', 81), ('snow_rate', 81), ('precip_total', 81), ('snow_total', 81), ('wdir10', 81)):
+        asked.clear()
+        out = m.field(six, 84, var, prev)
+        assert {(r, h) for s, r, v, h in asked if s == 'ukv'} == {(iso(T0), 87)}, var
+        assert {r for s, r, v, h in asked if s == 'icon'} == {iso(I0)} and {h for s, r, v, h in asked if s == 'icon'} <= {90, 93}, var
+        if var == 't2':
+            assert np.allclose(out, 8.0)                                # an even split, days ahead
+    asked.clear()
+    m.field(six, 48, 't2', 47)
+    assert {(s, r, h) for s, r, v, h in asked} == {('ukv', iso(six), 48), ('icon', iso(I0), 54)}
+
+
+def test_a_worker_that_saw_a_run_arrive_finds_what_it_goes_on_with(monkeypatch, tmp_path):
+    ukv, icon = a_day()
+    six, cat = T0 + timedelta(hours=3), tmp_path / 'catalog.json'
+    lay_out = lambda runs: cat.write_text(json.dumps({'models': [{'id': 'ukv', 'runs': runs}, {'id': 'icon', 'runs': icon}, {'id': 'mix', 'runs': M.pairs(runs, icon)}]}))       # noqa: E731
+    monkeypatch.setattr(M, 'DATA', tmp_path)
+    monkeypatch.setattr(job, 'DATA', tmp_path)
+    started = []
+    monkeypatch.setattr(M._POOL, 'submit', lambda make, src, run, var, first, each: started.append((src, run, var, first)))
+    monkeypatch.setattr(M, '_JOBS', {})
+    m = M.MixModel()
+    lay_out([dict(u, steps=list(range(31)), complete=False) if u['run'] == iso(six) else u for u in ukv])
+    m.prepare(six, 't2', 6)
+    assert started == [('ukv', iso(six), 't2', 6), ('icon', iso(I0), 't2', 12)] and m.steps(six)[-1] == 30
+    lay_out(ukv)
+    started.clear()
+    M._JOBS.clear()
+    m.prepare(six, 't2', 6)
+    assert started == [('ukv', iso(six), 't2', 6), ('icon', iso(I0), 't2', 12), ('ukv', iso(T0), 't2', 60)]           # the long run from where it is wanted
+    assert m.steps(six)[-1] == 114 and m.at(six, 114)[0] == (T0, 117)
+    started.clear()
+    M._JOBS.clear()
+    m.prepare(six, 't2', 96)
+    assert started[-1] == ('ukv', iso(T0), 't2', 99)                     # and from the step on screen when that is further on
 
 
 def test_the_ukv_leads_and_lets_go():

@@ -37,8 +37,9 @@ const VAR_V = { ptype: 2, snow_cond: 2, rain_chance: 2 };
    MWUK 5 and MWUK Europe 4 (26 Dec 2026): running totals that go on where they were when one of its models ends.
    MWUK 6 and MWUK Europe 5 (27 Dec 2026): its visibility from how damp the models' air is, not the middle of theirs.
    MWUK 7 and MWUK Europe 6 (27 Dec 2026): its running totals day by day, each the middle of what its models have for that day.
-   MWUK Europe 8 (28 Dec 2026): its temperature, wind and pressure around the UK's map from what each model is worth, too */
-const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 3, consensus: 8, consensus_eu: 8, mix_eu: 2 };
+   MWUK Europe 8 (28 Dec 2026): its temperature, wind and pressure around the UK's map from what each model is worth, too.
+   MWUK SHORT 4 and MWUK SHORT Europe 3 (29 Dec 2026): the rain of its fourth and fifth day as wide as the radar's */
+const MODEL_V = { aifs: 2, icon: 2, icon_europe: 2, gdps: 3, mix: 4, consensus: 8, consensus_eu: 8, mix_eu: 3 };
 
 /* The display grid in use (lib/modelGrids): the UKV's 2 km grid or the global models' wide 8 km
    one. NX, NY, GRID and REGIONS are live bindings: setGrid() switches them for every importer. */

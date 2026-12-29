@@ -371,7 +371,7 @@ def mwuk(monkeypatch):
     fields = [(k, np.where(np.abs(I - 130 - 40 * n) < 45, 2.0, 0.0).astype(np.float32)) for n, k in enumerate(FIVE)]
     monkeypatch.setattr(m, 'rates', lambda run, h: asked.append(h) or fields)
     monkeypatch.setattr(m, 'steps', lambda run: C.LEADS)
-    monkeypatch.setattr(m, 'entry', lambda run: {})
+    monkeypatch.setattr(m, 'entry', lambda run, anew=False: {})
     m.asked = asked
     return m
 
@@ -422,7 +422,7 @@ def test_a_place_has_the_same_on_europes_map(mwuk, monkeypatch):
     g, m = GRIDS['eu'], E.ConsensusEurope()
     monkeypatch.setattr(m, '_uk', mwuk)
     monkeypatch.setattr(m, 'steps', lambda run: C.LEADS)
-    monkeypatch.setattr(m, 'entry', lambda run: {})
+    monkeypatch.setattr(m, 'entry', lambda run, anew=False: {})
     asked = []
     monkeypatch.setattr(m, 'rates', lambda run, h: asked.append(h) or [(k, np.full((g['ny'], g['nx']), 0.0 if n else 1.0, np.float32), 1.0) for n, k in enumerate(('mo_global', 'ifs', 'aifs', 'gfs'))])
     box, w = E.uk_block()
@@ -441,7 +441,7 @@ def test_a_place_has_the_same_on_europes_map(mwuk, monkeypatch):
 def test_a_place_has_the_same_on_europes_map_with_ecmwfs_forecasts_in_it(mwuk, monkeypatch, ecmwf):
     m, of = E.ConsensusEurope(), ecmwf({h: np.where(COL < 710, 90, 10) for h in range(6, 277, 6)})          # most of them wet west of 2.5 W
     for x in (mwuk, m):
-        monkeypatch.setattr(x, 'entry', lambda run: {'ens': of})
+        monkeypatch.setattr(x, 'entry', lambda run, anew=False: {'ens': of})
         monkeypatch.setattr(x, 'steps', lambda run: C.LEADS)
     monkeypatch.setattr(m, '_uk', mwuk)
     monkeypatch.setattr(mwuk, '_falls', lambda run, before, h: [(1.0, np.where(I < 100 * k, 1.0, 0.0), 0.2) for k in range(5)])

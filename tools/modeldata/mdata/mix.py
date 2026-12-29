@@ -1,16 +1,25 @@
 """MWUK Mix: MyWeatherUK's blend of the Met Office UKV (2 km) and DWD ICON-EU (6.5 km), on the UKV's
 own 2 km grid (15 Nov 2026, at the user's request: "the UKV and ICON combined into 1 model").
 
-Runs. Each Mix run is a UKV run (every three hours to T+54, T+120 at 03Z and 15Z; since 23 Dec 2026 the
-UKV's hourly ones to T+12 too: the radar's forecast is this model's, and a fresher run places the rain a
-little better every hour), paired with the newest ICON-EU main run (00/06/12/18Z, to T+120) at least three
-hours older than it.
+Runs. Each Mix run is a UKV run (every three hours; since 23 Dec 2026 the UKV's hourly ones to T+12 too:
+the radar's forecast is this model's, and a fresher run places the rain a little better every hour), paired
+with the newest ICON-EU main run (00/06/12/18Z, to T+120) at least three hours older than it.
 ICON publishes about 3.5 hours after its time and the UKV about 2, so by the time a UKV run is listed
 its partner is already complete, and the pair never changes afterwards. The Mix has the UKV run's
 steps that the ICON run covers where both models give their own fields: hourly to T+54, then every
-three hours (most UKV fields are three-hourly from there; ICON's are from T+78, and the long UKV
-runs, 03Z and 15Z, pair with ICON runs three hours older, so the steps line up), never an hour made
-up by drawing between two.
+three hours (most UKV fields are three-hourly from there; ICON's are from T+78; the runs of both are
+whole threes of hours apart, so the steps line up), never an hour made up by drawing between two.
+
+Days three to five (29 Dec 2026, the user: "make the MWUK SHORT model longer so it covers 4-5 days").
+The UKV goes to T+120 at 03Z and 15Z alone; its other three-hourly runs end at T+54, and until then so did
+six of the eight here. Now where a run's own hours end, the UKV's newest long run before it goes on (`long`
+in its pair, from the step after `to`): three to nine hours older, and always whole by the time the run is
+listed. ICON-EU's is the run's own partner all the way. So every three-hourly run reaches T+111 to T+117,
+with both models at every step; the hourly ones end at T+12, as the Met Office's do. Measured on 39 starts of
+12 February to 17 December 2026, T+57 to T+111, the UKV's long run and the partner of its own time: against
+181 weather stations the two together are 1.61 degrees out in temperature (the UKV alone 1.81, ICON-EU 1.75), 5.0
+mph in wind (5.4, 5.5) and 2.1 hPa in pressure (2.3, 2.6), and half of each is the best share for all of them,
+the rain's place too, or within a hundredth of it.
 
 Making a layer. The source layers it needs that are not made yet are made here, all at once, each
 starting from the step on screen; a Mix step is made as soon as its own source frames are written
@@ -32,7 +41,10 @@ Steps. Each is made from the two models' own frames at the same valid time (both
     either model alone. Those five days did not say enough of heavy rain: over 118 starts of 2026 (26 Dec), 3 to
     48 hours ahead, 1 mm/h covered 9 % more ground than the radar sees and 4 mm/h a quarter more; with tables made
     from all of them, tried on weeks not used for theirs, every rate from 0.1 to 4 mm/h covers the radar's to one
-    part in a hundred. What of it is snow is both models' share. The totals add up what falls between the steps,
+    part in a hundred. Past T+78 ICON's steps are three hours long and its mean round the moment is one of six
+    hours: read by the same table it had light rain on a fifth more ground than the radar and a third of the heavy,
+    so it has a table of its own there (`icon_3h`); the UKV's holds to the fifth day. What of it is snow is both
+    models' share. The totals add up what falls between the steps,
     put together the same way (`amount`). In the hours about a run's listing the weather radar has its part in all
     of it (27 Dec 2026, mdata/ahead.py; the user's Radar page goes on with this model where its scans end): its
     newest image, carried on along its motion;
@@ -68,15 +80,19 @@ BLEND = ['precip_rate', 'rain_rate', 'precip_total', 'snow_rate', 'snow_total', 
          'z850', 'z500', 'thick', 'rh850', 'rh700', 'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'sw_down']
 RAIN = {'precip_rate', 'rain_rate', 'snow_rate'}           # made by `rain`, and so are the totals, step by step
 TOTALS = {'precip_total': 'precip_step', 'snow_total': 'snow_step'}
-RAIN_MADE = 3                                               # raised when the way the rain is made changes: MixModel.made
+RAIN_MADE = 4                                               # raised when the way the rain is made changes: MixModel.made
 SHORTEST = 12                                               # a UKV run is a Mix run from this reach (hours)
+OWN, LONGEST = 54, 120                                      # where the UKV's three-hourly runs end, and its long ones, 03Z and 15Z
 # The rates of each model that come as often as the radar's RADAR (mm/h), 3 to 48 hours ahead: from 118 starts of
 # 5 January to 22 December 2026 (ICON-EU, the mean of the hour before and the one after: 108 of them, from
 # 10 February on; until 26 Dec its rows were of five wet December days, and gave it far too much heavy rain).
-# Above the last, its ratio is held.
+# Above the last, its ratio is held. 'icon_3h': where ICON-EU's steps are three hours long, from HOURLY_TO on (195 maps of the
+# 39 starts of days three to five, the docstring: each half of them read by the other half's covers what the radar's does).
 RADAR = R.RADAR
 AS_OFTEN = {'ukv': (0.130, 0.180, 0.267, 0.575, 1.08, 2.10, 4.27, 8.50),
-            'icon': (0.294, 0.342, 0.418, 0.640, 0.968, 1.55, 2.61, 4.41)}
+            'icon': (0.294, 0.342, 0.418, 0.640, 0.968, 1.55, 2.61, 4.41),
+            'icon_3h': (0.360, 0.410, 0.480, 0.660, 0.910, 1.33, 2.00, 3.11)}
+HOURLY_TO = 78                                              # of an ICON-EU run
 # The same for what falls in an hour. A passing shower wets far more ground in an hour than it covers at any
 # moment, and there the models are much nearer the radar (its scans of 3-4 and 22-23 December, carried from one
 # to the next): only their drizzle is too much. Half-way between their own amounts and those that come as often
@@ -96,12 +112,15 @@ def _utc(s):
     return datetime.fromisoformat(s.replace('Z', '+00:00')).astimezone(timezone.utc)
 
 
-def pairs(ukv_runs, icon_runs):
-    """The Mix runs from the catalogue's UKV and ICON entries: [{run, steps, complete, pair}]."""
+def pairs(ukv_runs, icon_runs, before=()):
+    """The Mix runs from the catalogue's UKV and ICON entries: [{run, steps, complete, pair}]. `before`: the Mix runs as they were
+    last listed: what a run goes on with past its own hours stays, though that is no longer among the UKV's runs itself."""
     mains = [(_utc(r['run']), r) for r in icon_runs if _utc(r['run']).hour % 6 == 0 and r.get('complete')]
+    longs = [(_utc(r['run']), r) for r in ukv_runs if r.get('complete') and max(r.get('steps') or [0]) >= LONGEST]
+    was = {r['run']: r for r in before if r['pair'].get('long')}
     out = []
     for u in ukv_runs:
-        if not u.get('steps') or max(u['steps']) < SHORTEST or u.get('kept') and max(u['steps']) < 120:
+        if not u.get('steps') or max(u['steps']) < SHORTEST or u.get('kept') and max(u['steps']) < LONGEST:
             continue
         ut = _utc(u['run'])
         partner = max((x for x in mains if x[0] <= ut - timedelta(hours=3)), key=lambda x: x[0], default=None)
@@ -109,10 +128,22 @@ def pairs(ukv_runs, icon_runs):
             continue
         it, ir = partner
         top = it + timedelta(hours=max(ir['steps']))
-        steps = [h for h in u['steps'] if (h <= 54 or h % 3 == 0) and ut + timedelta(hours=h) <= top]
-        if steps:
-            out.append({'run': u['run'], 'steps': steps, 'complete': bool(u.get('complete')),
-                        'pair': {'ukv': u['run'], 'icon': ir['run']}, **({'kept': True} if u.get('kept') else {})})
+        steps = [h for h in u['steps'] if (h <= OWN or h % 3 == 0) and ut + timedelta(hours=h) <= top]
+        if not steps:
+            continue
+        pair = {'ukv': u['run'], 'icon': ir['run']}
+        if u.get('complete') and OWN <= max(u['steps']) < LONGEST:       # whole, and its own hours end: the long one goes on
+            same = was.get(u['run'])
+            if same and same['pair']['icon'] == pair['icon']:
+                pair, steps = same['pair'], same['steps']
+            else:
+                lt, lr = max((x for x in longs if timedelta(0) < ut - x[0] <= timedelta(hours=12)), key=lambda x: x[0], default=(ut, u))
+                older = (ut - lt) // timedelta(hours=1)
+                more = [x - older for x in lr['steps'] if x % 3 == 0 and x - older > steps[-1] and lt + timedelta(hours=x) <= top]
+                if more:
+                    pair, steps = dict(pair, long=lr['run'], to=steps[-1]), steps + more
+        out.append({'run': u['run'], 'steps': steps, 'complete': bool(u.get('complete')), 'pair': pair,
+                    **({'kept': True} if u.get('kept') else {})})
     return out
 
 
@@ -156,15 +187,21 @@ def like_radar(a, src, often=AS_OFTEN):
     return R.like_radar(a, often[src])
 
 
-def rain(u, i, w, often=AS_OFTEN, placed=False):
+def rain(u, i, w, often=AS_OFTEN, placed=False, icon='icon'):
     """The two models' precipitation (mm/h; the UKV's at the moment, ICON-EU's mean about it) as one; `often`
-    AS_OFTEN_HOUR for their means over the same hours. `placed`: and where they put it (rain.where), for ahead.joined."""
+    AS_OFTEN_HOUR for their means over the same hours, `icon` the table that ICON-EU's is read by (`reads`). `placed`: and
+    where they put it (rain.where), for ahead.joined."""
     a = like_radar(u, 'ukv', often)
     if i is None or not np.isfinite(i).any():
         return (a, R.where([a], [1.0])) if placed else a
-    b = like_radar(i, 'icon', often)
+    b = like_radar(i, icon, often)
     p = pooled(a, b, w, R.where((u, i), (w, 1 - w)))
     return (p, R.where((a, b), (w, 1 - w))) if placed else p
+
+
+def reads(lead):
+    """The table for ICON-EU's mean about this hour of its run."""
+    return 'icon_3h' if lead >= HOURLY_TO else 'icon'
 
 
 def snow_part(u, su, i, si, w):
@@ -197,11 +234,12 @@ class MixModel:
         from .recipes import made_of
         return made_of(self.variables, RAIN | set(TOTALS) | {'ptype', 'wx'}, RAIN_MADE) | {'snow_cond': SNOW_COND_MADE}
 
-    def entry(self, run):
+    def entry(self, run, anew=False):
         """A Mix run's catalogue entry: the catalogue's own, or (before it lists the Mix) worked out from
-        its UKV and ICON entries the same way."""
+        its UKV and ICON entries the same way. `anew`: as the catalogue has it by now (a run still arriving grows, and
+        what it goes on with is only known once it is whole; a worker outlives that)."""
         key = run.isoformat()
-        if key not in self._pairs:
+        if anew or key not in self._pairs:
             cat = json.loads((DATA / 'catalog.json').read_text())
             by = {m['id']: m for m in cat['models']}
             runs = by['mix']['runs'] if 'mix' in by else pairs(by.get('ukv', {}).get('runs', []), by.get('icon', {}).get('runs', []))
@@ -211,10 +249,12 @@ class MixModel:
             self._pairs[key] = r
         return self._pairs[key]
 
-    def pair(self, run):
-        """The UKV and ICON runs behind a Mix run."""
-        r = self.entry(run)
-        return _utc(r['pair']['ukv']), _utc(r['pair']['icon'])
+    def at(self, run, h):
+        """Where T+h comes from: (the UKV run, how many hours into it), (the ICON run, how many into that). The UKV's is the run's own,
+        and past the last hour of that the long one that goes on."""
+        p = self.entry(run)['pair']
+        u, i = _utc(p['long'] if 'long' in p and h > p['to'] else p['ukv']), _utc(p['icon'])
+        return (u, h + (run - u).total_seconds() / 3600), (i, h + (run - i).total_seconds() / 3600)
 
     def steps(self, run):
         return self.entry(run)['steps']
@@ -242,11 +282,14 @@ class MixModel:
         arriving is topped up), all at once, each from the step on screen. Returns at once: each Mix
         step waits only for its own source frames (_frame)."""
         from .job import main as make_frames, steps_for
+        p = self.entry(run, anew=True)['pair']
         if var == 'precip_total' and ahead.kept(run, ahead.SHORT):         # the radar's part in it is of the rate's maps: those too (_radar_in)
             self.prepare(run, 'precip_rate', first)
-        u_run, i_run = self.pair(run)
+        sources = [('ukv', _utc(p['ukv']), first), ('icon', _utc(p['icon']), first)]
+        if 'long' in p:                                      # wanted only where the run's own hours end: made from there on
+            sources.append(('ukv', _utc(p['long']), max(int(first or 0), p['to'] + 3)))
         jobs = []
-        for src, srun in (('ukv', u_run), ('icon', i_run)):
+        for src, srun, at in sources:
             want = len(steps_for(src, srun))
             for v in self.inputs(var, src):
                 st = FRAMES / src / f'{srun:%Y%m%dT%H%MZ}' / v / 'status.json'
@@ -256,8 +299,7 @@ class MixModel:
                 except Exception:
                     done = False
                 if not done:
-                    f = None if first is None else int(first) + (0 if src == 'ukv' else int((u_run - i_run).total_seconds() // 3600))
-                    jobs.append((src, srun.isoformat(), v, f))
+                    jobs.append((src, srun.isoformat(), v, None if at is None else int(at) + int((run - srun).total_seconds() // 3600)))
         each = max(3, min(16, 48 // max(1, len(jobs))))    # downloads in flight shared out: about 48 in all
         with _LOCK:
             for src, srun_s, v, f in jobs:
@@ -326,14 +368,12 @@ class MixModel:
 
     def fall(self, run, h, var):
         """What falls at T+h, mm/h: all of it, or the snow or the rain of it; with the weather radar's part, in the hours that has one."""
-        u_run, i_run = self.pair(run)
-        vt = run + timedelta(hours=h)
-        lu, li = ((vt - r).total_seconds() / 3600 for r in (u_run, i_run))
-        w, radar = rain_weight(lu), ahead.tells(run, h, ahead.SHORT)
+        (u_run, lu), (i_run, li) = self.at(run, h)
+        w, radar = rain_weight(h), ahead.tells(run, h, ahead.SHORT)
         u, i = self._frame('ukv', u_run, 'precip_rate', lu), self._about(i_run, 'precip_rate', li)
-        p = self._rates.get((run, h, radar)) if radar else rain(u, i, w)
+        p = self._rates.get((run, h, radar)) if radar else rain(u, i, w, icon=reads(li))
         if p is None:                                        # (kept: the snow of it and the rain of it are made right after it)
-            p = ahead.joined(run, h, *rain(u, i, w, placed=True), ahead.SHORT)
+            p = ahead.joined(run, h, *rain(u, i, w, placed=True, icon=reads(li)), ahead.SHORT)
             with self._mlock:
                 self._rates[run, h, radar] = p
                 for k in list(self._rates)[:-9]:
@@ -378,11 +418,11 @@ class MixModel:
     def amount(self, run, h, prev_h, var):
         """What falls between two steps (mm of water): 'precip_step', or 'snow_step' the snow of it, put together as
         `fall` does. Where ICON's steps do not fill the hours (the edge of its run) the UKV's stands alone."""
-        u_run, i_run = self.pair(run)
-        u = self._frame('ukv', u_run, 'precip_step', h)
+        (u_run, lu), (i_run, li) = self.at(run, h)
+        u = self._frame('ukv', u_run, 'precip_step', lu)
         if prev_h is None or h <= prev_h:
             return np.where(np.isfinite(u), 0, np.nan).astype(np.float32)
-        span, off = h - prev_h, (u_run - i_run).total_seconds() / 3600
+        span, off = h - prev_h, li - h
         steps = self._icon_steps(i_run)
         parts = [s for s in steps if prev_h + off < s <= h + off]
         before = {s: (steps[k - 1] if k else None) for k, s in enumerate(steps)}
@@ -400,7 +440,7 @@ class MixModel:
         si = icon('snow_rate') if i is not None else None
         if si is None:
             i = None
-        return p * snow_part(u / span, self._frame('ukv', u_run, 'snow_step', h) / span, i, si, w)
+        return p * snow_part(u / span, self._frame('ukv', u_run, 'snow_step', lu) / span, i, si, w)
 
     # ── what the weather radar changes in the running total (mdata/ahead.py: `fell`) ──
     def uk_rate(self, run, h):
@@ -422,8 +462,8 @@ class MixModel:
         out = list(had)
         for h, s, mm in parts[len(out):]:
             own = np.maximum(self.own_total(run, h) - self.own_total(run, h - 1), 0)
-            out.append(((out[-1] if out else np.float32(0)) + np.nan_to_num(np.float32(s) * (np.float32(mm) - own))).astype(np.float16))
-        return out
+            out.append(((out[-1] if out else np.float32(0)) + np.nan_to_num(np.float32(s) * (np.float32(mm) - own))).astype(np.float32))
+        return out                                           # (not rounded: at 10 mm half a hundredth less is a whole step less on the map)
 
     def _radar_in(self, run, h):
         """How many mm more or less there are by T+h with the radar: the same from the last hour that it is carried into on."""
@@ -454,11 +494,8 @@ class MixModel:
             return self.fall(run, h, var)
         if var in TOTALS:                                    # added up by job.py, step by step
             return self.amount(run, h, prev_h, TOTALS[var]), h - (prev_h if prev_h is not None else h)
-        u_run, i_run = self.pair(run)
-        vt = run + timedelta(hours=h)
-        lu = (vt - u_run).total_seconds() / 3600
-        li = (vt - i_run).total_seconds() / 3600
-        w = weight(lu)
+        (u_run, lu), (i_run, li) = self.at(run, h)
+        w = weight(h)
         if var == 'wdir10':
             def comp(src, srun, lead):
                 s = self._frame(src, srun, 'wind10', lead)

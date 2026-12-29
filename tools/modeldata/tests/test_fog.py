@@ -212,7 +212,7 @@ def test_each_is_asked_for_what_it_has_a_part_in(monkeypatch):
         assert X.needs(k) is None or set(X.needs(k)) <= set(MODELS[k].variables)
     assert X.needs('icon_europe') == X.needs('icon') == X.AIR
     whole = C.ConsensusModel()
-    monkeypatch.setattr(whole, 'entry', lambda run: {'members': {k: T0.isoformat() for k in C.MEMBERS}, 'tails': {'ukv': T0.isoformat(), 'gfs': T0.isoformat()}, 'tfrom': 48})
+    monkeypatch.setattr(whole, 'entry', lambda run, anew=False: {'members': {k: T0.isoformat() for k in C.MEMBERS}, 'tails': {'ukv': T0.isoformat(), 'gfs': T0.isoformat()}, 'tfrom': 48})
     for v in X.LAYERS:
         assert {k for k, _ in whole.members(T0, v, 24)} == set(ALL) and [k for k, _ in whole.members(T0, v, 60)].count('ukv') == 2
     assert {k for k, _ in whole.members(T0, 'tcc', 24)} > set(ALL) - {'aifs'}                  # the other layers' are as they were
@@ -302,7 +302,7 @@ def test_only_their_own_numbers_move_when_they_are_made_another_way(monkeypatch)
 
 def test_every_member_is_asked_to_make_only_its_own_part(monkeypatch):
     m, jobs = C.ConsensusModel(), []
-    monkeypatch.setattr(m, 'entry', lambda run: {'members': {k: T0.isoformat() for k in C.MEMBERS}})
+    monkeypatch.setattr(m, 'entry', lambda run, anew=False: {'members': {k: T0.isoformat() for k in C.MEMBERS}})
     monkeypatch.setattr(m, '_mstep_list', lambda mid, mrun: [0, 3])
     monkeypatch.setattr(C, '_JOBS', {})
 

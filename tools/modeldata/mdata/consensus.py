@@ -433,10 +433,11 @@ class ConsensusModel:
                                                              (set(TOTALS), totals), ({'rain_chance'}, chances), (set(fog.LAYERS), fog.MADE))]
         return {v: sum(x.get(v, 0) for x in by) for v in self.variables if any(v in x for x in by)}
 
-    def entry(self, run):
-        """A Consensus run's catalogue entry (or, before the catalogue lists it, worked out the same way)."""
+    def entry(self, run, anew=False):
+        """A Consensus run's catalogue entry (or, before the catalogue lists it, worked out the same way). `anew`: as the
+        catalogue has it by now (MWUK SHORT's runs grow as they arrive, and a worker outlives that)."""
         key = run.isoformat()
-        if key not in self._entries:
+        if anew or key not in self._entries:
             cat = json.loads((DATA / 'catalog.json').read_text())
             r = None
             for m in cat['models']:
@@ -507,12 +508,12 @@ class ConsensusModel:
         """Start making the members' layers this needs that are not made yet, each from the step on screen.
         Returns at once: each Consensus step waits only for its own member frames (_member)."""
         from .job import main as make_frames
+        e = self.entry(run, anew=True)
         if var == 'ptype' or (var == 'precip_total' and ahead.kept(run)):      # made from the precip_rate layer too: those members as well
             self.prepare(run, 'precip_rate', first)
         if var in TOTALS:                                  # what an earlier try found missing may be there now
             with self._mlock, self._jlock:
                 self._ends, self._starts, self._joins, self._grown, self._more = {}, {}, {}, {}, None
-        e = self.entry(run)
         tails = {m: _utc(t) for m, t in (e.get('tails') or {}).items()}
         jobs = []
         for mid, mrun in self.members(run, var):
@@ -817,7 +818,7 @@ class ConsensusModel:
                 now = self._members_total(run, h, 'precip_total')
                 self._grown[h], last = np.maximum(now - last, 0).astype(np.float16), (h, now)
             d = d + np.nan_to_num(self._of_uk(s) * (self._of_uk(mm) - self._grown[h]))
-            out.append(d.astype(np.float16))
+            out.append(d.astype(np.float32))               # (not rounded: at 10 mm half a hundredth less is a whole step less on the map)
         return out
 
     def _of_uk(self, a):

@@ -83,7 +83,7 @@ const MODEL_INFO = {
   ecmwf_ens: ['ECMWF', '0.25°', 'ECMWF open data'], aifs_ens: ['ECMWF', '0.25°', 'ECMWF open data'], gefs: ['NOAA', '0.25°', 'NOAA via AWS'],
   /* DWD ICON-EU: the UK on the 2 km grid, or its whole area (Europe, North Africa, the eastern Atlantic) */
   icon: ['DWD', '6.5 km', 'Source: Deutscher Wetterdienst'], icon_europe: ['DWD', '6.5 km', 'Source: Deutscher Wetterdienst'],
-  /* MWUK SHORT (was MWUK Mix, renamed 4 Dec 2026): MyWeatherUK's three-day blend of the UKV and ICON-EU on the UKV's
+  /* MWUK SHORT (was MWUK Mix, renamed 4 Dec 2026): MyWeatherUK's five-day blend of the UKV and ICON-EU on the UKV's
      2 km grid (tools/modeldata/mdata/mix.py); the foot of a picture says MWUK SHORT */
   mix: ['MyWeatherUK', '2 km', 'MyWeatherUK short-range model'],
   /* MWUK (the middle of nine models, tools/modeldata/mdata/consensus.py): its credit and the foot of the frame (16 Nov 2026, the user's words) */

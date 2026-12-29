@@ -184,7 +184,7 @@ export function mountStatus(app, {
     /* ── MyWeatherUK's own models ── */
     const mwuk = [];
     mwuk.push({ ...modelItem('consensus', 'MWUK'), blurb: 'Nine of the world\'s models blended into one, on a 2 km grid' });
-    mwuk.push({ ...modelItem('mix', 'MWUK SHORT'), blurb: 'Our 2 km blend of the Met Office UKV and ICON-EU, two to five days ahead' });
+    mwuk.push({ ...modelItem('mix', 'MWUK SHORT'), blurb: 'Our 2 km blend of the Met Office UKV and ICON-EU, almost five days ahead' });
     mwuk.push({ ...modelItem('consensus_eu', OWN.consensus_eu), blurb: 'The same forecast as MWUK, across the whole of Europe on a 10 km grid' });
     mwuk.push({ ...modelItem('mix_eu', OWN.mix_eu), blurb: 'MWUK SHORT carried on across Europe with ICON-EU, ARPEGE and the Met Office Global model' });
     {
