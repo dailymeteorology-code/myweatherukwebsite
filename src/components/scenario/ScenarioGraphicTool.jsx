@@ -142,7 +142,7 @@ export default function ScenarioGraphicTool({ siteLogoUrl }) {
             <div key={i} className="sg-panel">
               <span className="sg-label" style={{ margin: 0 }}>{names[i]} · {s.pct}%</span>
               <input className="sg-input" aria-label={`Scenario ${i + 1}, heading`} value={texts[i]?.head || ''} maxLength={90} onChange={(e) => setText(i, 'head', e.target.value)} />
-              <textarea className="sg-input" aria-label={`Scenario ${i + 1}, text`} rows={2} value={texts[i]?.text || ''} maxLength={220} onChange={(e) => setText(i, 'text', e.target.value)} />
+              <textarea className="sg-input" aria-label={`Scenario ${i + 1}, text`} rows={3} value={texts[i]?.text || ''} maxLength={220} onChange={(e) => setText(i, 'text', e.target.value)} />
             </div>
           ))}
         </Section>
@@ -152,7 +152,7 @@ export default function ScenarioGraphicTool({ siteLogoUrl }) {
         <Section id="scg-support" icon={CalendarDays} color="#fbbf24" title="Support, model by model" sub="Share of each ensemble, and the run before">
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
-              <thead><tr>{['', 'Scenario 1', 'Scenario 2', 'Scenario 3'].map((h) => <th key={h} style={{ textAlign: h ? 'right' : 'left', padding: '4px 6px', color: 'var(--sg-dim)', fontWeight: 650 }}>{h}</th>)}</tr></thead>
+              <thead><tr>{['', ...names].map((h, i) => <th key={i} style={{ textAlign: h ? 'right' : 'left', padding: '4px 6px', color: 'var(--sg-dim)', fontWeight: 650 }}>{h}</th>)}</tr></thead>
               <tbody>
                 {data.models.map((m) => (
                   <tr key={m.id} style={{ borderTop: '1px solid var(--sg-border)' }}>
