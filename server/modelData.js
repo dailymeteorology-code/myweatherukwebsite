@@ -58,9 +58,10 @@ const NO_WARM = new Set(['mix', 'aifs_ensm', 'icon_epsm', 'consensus', 'consensu
 /* models warmed with only these layers (15 Nov 2026, "faster ECMWF ENS"): the ECMWF ENS mean's
    temperature and pressure, whose 50 members each (~1.5 GB a field a run) are fetched in the
    background as each run lands, so its first open is not a five-minute wait (the Chances view
-   shares them). And the GEFS mean's temperature, some 80 s a run: Location Weather's two weeks
-   ahead are read from it (locationWeather.js buildTrend) */
-const WARM_ONLY = { ecmwf_ensm: ['t2', 'mslp'], gefs_mean: ['t2'] };
+   shares them). First of them its gusts (29 Dec 2026): the Chances view opens on the chance of 50 mph, and the first
+   to look at a new run waited half a minute for one map and three minutes for all of them. And the GEFS mean's
+   temperature, some 80 s a run: Location Weather's two weeks ahead are read from it (locationWeather.js buildTrend) */
+const WARM_ONLY = { ecmwf_ensm: ['gust10', 't2', 'mslp'], gefs_mean: ['t2'] };
 /* 29 Dec 2026, the user: "fix it so it all comes in faster and I am one of the first to get the model data onto the website". These were made
    only when MWUK asked for its members' layers, 1 to 3 1/2 hours after their runs were out (ICON-EU 85 minutes, ARPEGE 85 to 130, the
    Global 75, GDPS 200). MWUK needs these layers of theirs anyway: they are made as the runs come in, after the much-used ones of
@@ -70,6 +71,9 @@ for (const m of ['icon_europe', 'icon', 'arpege', 'mo_global', 'gdps', 'aigfs'])
 /* and the kind of precipitation and the snowfall of those whose MWUK takes: its own new run makes them second and third (MWUK_FIRST), and that evening
    waited for the Global's and GDPS's, a minute and a half each */
 for (const m of ['icon_europe', 'arpege', 'mo_global', 'gdps']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total'];
+/* ICON's kind of precipitation, snowfall and snow lying on both its maps: while a run comes out DWD's server gives a file every 3 to 5 s, so one of these
+   was a wait of minutes for whoever opened it first that evening */
+for (const m of ['icon', 'icon_europe']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total', 'snow_depth'];
 /* never made ahead: the AIFS's CAPE, worked out from 17 fields a step, took one of the server's two cores for three minutes */
 const NOT_AHEAD = { aifs: ['cape_mu'] };
 /** The layers of a model's run that are made first, before anyone asks for them. */
@@ -471,6 +475,11 @@ const stepsNow = (model, run) => {
   const m = [...(catalogNow()?.models || []), ...(catalogNow()?.ensembles || [])].find((x) => x.id === model);
   return m?.runs?.find((x) => x.run.replace(/[-:]/g, '').slice(0, 13) + 'Z' === run)?.steps.length ?? null;
 };
+/** Has the model such a layer, as the catalogue lists it? (Yes where there is no list to go by.) */
+export const hasLayer = (cat, model, v) => {
+  const m = [...(cat?.models || []), ...(cat?.ensembles || [])].find((x) => x.id === model), has = m?.variables || m?.fields;
+  return !has?.length || has.includes(v);
+};
 /** ensureJob, reading the status file in the background first. */
 async function ensureJobAsync(model, run, v, prefetch = false, first = null) {
   const key = `${model}/${run}/${v}`;
@@ -677,12 +686,24 @@ export function defaultRun(m) {
   return runs.find((r) => farEnough(m, r, longest(runs))) || runs[0] || m.runs[0];
 }
 /** The run that is coming in: newer than the one the page opens on, and one it will open on once more of it is out, as it did on the last run of the same
-    hour. GFS's files take an hour and three quarters to come: its first maps used to wait until 60 % of them were there. Or null. */
+    hour. GFS's files take an hour and three quarters to come: its first maps used to wait until 60 % of them were there. Or null.
+    Where that run is gone, the one of twelve hours before tells as well: DWD takes the ICON run of the day before away within minutes of the new one's
+    first hour, so nothing of ICON's 18 UTC run of 29 Dec 2026 was made from 20:41 until most of it was out, twenty minutes later (the user: "it is not
+    loading in new data properly"), and it was so four times a day. */
 export function comingRun(m) {
   const runs = m.runs.filter((r) => !r.kept), n = runs[0], hour = (r) => new Date(r.run).getUTCHours();
   if (!n || n.complete || n === defaultRun(m)) return null;
-  const last = m.runs.slice(m.runs.indexOf(n) + 1).find((r) => hour(r) === hour(n));
+  const older = m.runs.slice(m.runs.indexOf(n) + 1);
+  const last = older.find((r) => hour(r) === hour(n)) || older.find((r) => hour(r) % 12 === hour(n) % 12);
   return last && farEnough(m, last, longest(runs)) ? n : null;
+}
+
+/** ICON-EU's runs in between, to two days (03, 09, 15 and 21 UTC): the page opens on the long ones, so nothing of these was there for whoever picked the
+    newest (29 Dec 2026). The newest one, whole or coming in, or null. */
+const BETWEEN_TOO = new Set(['icon', 'icon_europe']);
+export function shortRun(m) {
+  const n = BETWEEN_TOO.has(m.id) ? m.runs.find((r) => !r.kept) : null;
+  return n && n !== defaultRun(m) && n !== comingRun(m) ? n : null;
 }
 
 /* Warmed in the background (one job at a time) for each model's default run: these much-used layers
@@ -833,11 +854,13 @@ function prewalkMF(cat) {
   }
 }
 
-/* A run that is coming in is added to by the dozen steps, not at every round: some of its layers are worked out from all of its steps again each time */
-const DOZEN = 12;
+/* A run that is coming in is added to by the dozen steps, not at every round: some of its layers are worked out from all of its steps again each time.
+   ICON's are not (mdata/job.py), and some eleven hours of it come out between two rounds: at every one. */
+const DOZEN = 12, FEWER = { icon: 4, icon_europe: 4 };
+export const enoughMore = (model, r, made) => r.steps.length - made >= (r.complete ? 1 : FEWER[model] || DOZEN);
 async function worthMore(model, r, v) {
   const st = await readJsonAsync(path.join(frameDir(model, runTag(r.run), v), 'status.json'));
-  return st?.state !== 'complete' || r.steps.length - (st.steps?.length || 0) >= DOZEN;
+  return st?.state !== 'complete' || enoughMore(model, r, st.steps?.length || 0);
 }
 
 /* A run is out (server/runWatch.js): its model's runs are read again by themselves, in seconds, beside the radar's turn too; right after a round of all
@@ -888,7 +911,7 @@ function refreshCatalog(only = null) {
         const first = aheadLayers(m);
         /* the run that is coming in: its much-used layers as its files come (29 Dec 2026). Not the totals of the Met Office's models, which are added up
            from every step again each time there is one more */
-        const coming = OWN_WARM[m.id] ? null : comingRun(m);
+        const coming = OWN_WARM[m.id] ? null : comingRun(m) || shortRun(m);
         if (coming) for (const v of first) if (!(['precip_total', 'snow_total'].includes(v) && ['ukv', 'mo_global'].includes(m.id)) && await worthMore(m.id, coming, v)) warm.push([m.id, runTag(coming.run), v]);
         const popular = only || WARM === 'prefetch' ? [] : POPULAR.filter((x) => m.variables?.includes(x) && !first.includes(x));
         const rest = WARM === 'all' && r.complete && !WARM_FIRST_ONLY.has(m.id) && !only ? (m.variables || []).filter((x) => !first.includes(x) && !popular.includes(x)) : [];
@@ -1309,6 +1332,12 @@ export function mountModelData(app) {
     if (stepsNow(model, run) == null && !isDirectLocalRequest(req)) {
       res.set('Cache-Control', 'no-cache');
       return st && !outdated(model, st) ? res.json(st) : res.status(404).json({ state: 'gone', done: [], missing: [], error: 'This run is not kept any more.' });
+    }
+    /* nor a layer the model does not have (29 Dec 2026: a page on snow depth that was turned to ARPEGE asked for ARPEGE's, and a worker looked for it in
+       all 103 hours of the run) */
+    if (!hasLayer(catalogNow(), model, v) && !isDirectLocalRequest(req)) {
+      res.set('Cache-Control', 'no-cache');
+      return res.status(404).json({ state: 'gone', done: [], missing: [], error: 'This model has no such layer.' });
     }
     const key = `${model}/${run}/${v}`;
     const first = /^\d{1,3}$/.test(String(req.query.first || '')) ? Number(req.query.first) : null;

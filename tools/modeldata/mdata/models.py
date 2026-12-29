@@ -1658,6 +1658,42 @@ def _icon_listing():
         return out
 
 
+GETTING_S = 90.0                              # a file another worker has been fetching for longer than this is fetched here as well
+
+
+def _being_fetched(p, claim):
+    """(the file, False) where the other map's worker had it or was fetching it just now; else (None, whether it is claimed for this one).
+
+    Both maps of ICON-EU are made from the same files at the same time, by a worker each. On the evening of 29 Dec 2026 DWD's server gave
+    0.2 to 0.4 MB/s a connection while the 18 UTC run came out, 3 to 5 s a file, and each file was asked for twice."""
+    t0 = time.time()
+    while time.time() - t0 < GETTING_S:
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            os.close(os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            held = True
+        except FileExistsError:
+            held = False
+        except OSError:
+            return None, False                                    # nothing can be kept here: fetched all the same
+        try:
+            blob = p.read_bytes()                                 # it came in between
+            if held:
+                claim.unlink(missing_ok=True)
+            return blob, False
+        except OSError:
+            pass
+        if held:
+            return None, True
+        try:
+            if time.time() - claim.stat().st_mtime > GETTING_S:   # left behind by one that was stopped
+                claim.unlink(missing_ok=True)
+        except OSError:
+            pass                                                  # done or given up this moment: looked at again
+        time.sleep(0.1)
+    return None, False
+
+
 # ICON's present weather (WMO ww) -> the weather symbols' codes (derived.py WX_NAMES): 0 clear,
 # 1 partly cloudy, 2 cloudy, 3 overcast, 4 fog, 5 drizzle, 6/7/8 light/moderate/heavy rain, 9 sleet,
 # 10/11/12 light/moderate/heavy snow, 13 thunderstorm, 14 hail
@@ -1773,7 +1809,7 @@ class ICON:
     # ── one field from DWD (or the copy kept on D:) ──
     def _msg(self, run, step, name, kind='single-level', lev=None):
         """A field's GRIB message. Fetched once: kept in icon_raw, and two threads wanting the same
-        file at once share one download."""
+        file at once share one download, as do the workers of the two maps (_being_fetched)."""
         if kind == 'time-invariant':
             p = ICON_RAW / f'static_{name}.grib2'                 # the model's hills and land never change
             url = _icon_url(run, 0, name)
@@ -1796,7 +1832,12 @@ class ICON:
                 return p.read_bytes()
             except OSError:
                 pass                                              # that fetch failed: try again here
+        claim = p.with_name(f'{p.name}.getting')
+        ours = False
         try:
+            theirs, ours = _being_fetched(p, claim)
+            if theirs is not None:
+                return theirs
             blob = get(url, tries=4, timeout=120)
             try:
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -1807,6 +1848,11 @@ class ICON:
                 pass                                              # not kept: the next layer fetches it again
             return blob
         finally:
+            if ours:
+                try:
+                    claim.unlink(missing_ok=True)
+                except OSError:
+                    pass
             if mine:
                 with self._lock:
                     self._inflight.pop(p, None)

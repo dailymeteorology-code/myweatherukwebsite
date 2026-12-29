@@ -350,6 +350,27 @@ def alias(model, run_s, var, steps, d, status):
     status['missing'].extend(left)
 
 
+def _rate(var, raw, before, hours):
+    """From two totals since the start, `hours` apart: mm -> mm/h; J/m2 -> W/m2."""
+    return np.maximum(raw - before, 0) / hours if var in RATE_DIFF else (raw - before) / (hours * 3600.0)
+
+
+def _rates_kept(d, steps):
+    """Before a rate's job adds to its frames: one made from another step before it than it has now (an hour of the run came in after the one that follows
+    it), or left blank because that step could not be read, goes, to be made again. Which step each came from is in the status it was made with."""
+    import json
+    try:
+        st = json.loads((d / 'status.json').read_text())
+    except Exception:
+        st = {}
+    old, lost = st.get('steps') or [], set(st.get('missing') or [])
+    was, now = dict(zip(old, [None, *old])), dict(zip(steps, [None, *steps]))
+    for s in steps:
+        p = d / f'{s}.bin'
+        if p.exists() and (s not in was or was[s] != now[s] or was[s] in lost):
+            p.unlink(missing_ok=True)
+
+
 def main(model, run_s, var, first=None, threads=None):
     logging.disable(logging.WARNING)
     warnings.filterwarnings('ignore')
@@ -361,6 +382,8 @@ def main(model, run_s, var, first=None, threads=None):
     d.mkdir(parents=True, exist_ok=True)
     status = {'model': model, 'run': run.isoformat(), 'var': var, 'steps': steps, 'done': [], 'missing': [],
               'state': 'running', 'started': time.time()}
+    if (model, var) in DIFFERENCED:
+        _rates_kept(d, steps)
     made = made_now(model, var)
     if made is not None:                           # frames of this layer made another way: thrown away, and made again
         import json
@@ -397,6 +420,10 @@ def main(model, run_s, var, first=None, threads=None):
     buckets = (model, var) in BUCKET_CHAIN
     need_all = accum or diff or chain or buckets   # these need every raw step, even if frames exist
     prev = {s: (steps[i - 1] if i else None) for i, s in enumerate(steps)}
+    # A rate is the difference from the step before it, so of the steps already made only the last one before a new one is read again (29 Dec 2026: for
+    # two more hours of ICON-EU's run its rain was read from the first hour on, 15 s every time).
+    there = {s for s in steps if (d / f'{s}.bin').exists()} if diff else set()
+    for_next = {prev[s] for s in steps if s not in there}
     # a layer that ends before its run does (MWUK's fog): said at once, so that the page counts only the steps that will come, and
     # `never` of them, so that the site does not ask for them again as it does for steps that failed
     gone = set(M.never(run, var, steps)) if hasattr(M, 'never') else set()
@@ -414,7 +441,7 @@ def main(model, run_s, var, first=None, threads=None):
     def fetch(h):
         if CANCEL.is_set():                        # asked to stop: the steps not yet begun are left for next time
             return h, CANCEL
-        if not need_all and (d / f'{h}.bin').exists():
+        if (not need_all and (d / f'{h}.bin').exists()) or (h in there and h not in for_next):
             return h, 'have'
         wait_turn()
         if CANCEL.is_set():                        # asked to stop while it waited its turn
@@ -457,14 +484,30 @@ def main(model, run_s, var, first=None, threads=None):
     # the step on screen first, on its own, with the whole connection to itself: started together
     # with the rest, its download shared the link with fifteen others and the page waited 40 s
     head = [fetch(order[0])] if first is not None and not need_all and order else []
+    if first is not None and diff and order:       # a rate's too, from the step before it: the page used to wait for every hour up to its own
+        at = min(order, key=lambda s: abs(s - int(first)))
+        if at not in there and prev[at] is not None:
+            try:
+                with cf.ThreadPoolExecutor(2) as two:
+                    b, a = two.map(lambda s: M.field(run, s, var, prev[s]), (prev[at], at))
+                vt = run + timedelta(hours=at)
+                write_frame(d / f'{at}.bin', _rate(var, a, b, at - prev[at]), enc,
+                            {'model': model, 'run': run.isoformat(), 'var': var, 'step': at, 'valid': vt.isoformat()})
+                there.add(at)
+                status['done'].append(at)
+                write_json(d / 'status.json', status)
+            except Exception:
+                pass                               # made with the rest, then
     with _Pool(threads) as ex:                     # downloads are latency-bound: many in flight
         for h, a in __import__('itertools').chain(head, _in_order(ex, fetch, order[len(head):])):
             if a is CANCEL or CANCEL.is_set():     # status.json stays 'running': asked for again, it resumes
                 raise Cancelled(f'{model} {run:%d %HZ} {var}')
             vt = run + timedelta(hours=h)
             meta = {'model': model, 'run': run.isoformat(), 'var': var, 'step': h, 'valid': vt.isoformat()}
-            if isinstance(a, str):
-                status['done'].append(h)
+            if isinstance(a, str) or (h in there and isinstance(a, Exception)):      # it is there (a rate's total that could not be read again is only the next one's loss)
+                if h not in status['done']:
+                    status['done'].append(h)
+                last_raw, last_h = None, None
                 continue
             if isinstance(a, Exception):
                 status['missing'].append(h)        # not published at this step (a running total carries on)
@@ -513,14 +556,21 @@ def main(model, run_s, var, first=None, threads=None):
                 status['missing'].append(h)        # a 'past hour' field that is really 3-hourly
                 continue
             if diff:
-                raw = a
-                if last_raw is None or last_h is None:
-                    out = np.full_like(raw, np.nan) if h else np.zeros_like(raw)
-                else:
-                    dt = h - last_h
-                    delta = np.maximum(raw - last_raw, 0) if var in RATE_DIFF else (raw - last_raw)
-                    out = delta / dt if var in RATE_DIFF else delta / (dt * 3600.0)   # mm since the start -> mm/h; J/m2 -> W/m2
+                raw, before, since = a, last_raw, last_h
                 last_raw, last_h = raw, h
+                if h in there:                     # made already: read for the next one
+                    if h not in status['done']:
+                        status['done'].append(h)
+                    continue
+                if before is not None:
+                    out = _rate(var, raw, before, h - since)
+                elif h != steps[0]:                # the step before did not come: this one is made when it has, not kept blank
+                    status['missing'].append(h)
+                    status.setdefault('why', {}).setdefault(str(h), 'the step before it is not there')
+                    flush()
+                    continue
+                else:
+                    out = np.full_like(raw, np.nan) if h else np.zeros_like(raw)
             save(h, out, meta)
     flush(force=True)
     writes.shutdown()

@@ -1194,7 +1194,8 @@ export default function ModelData() {
   const fieldKey = isProb ? preset.field : varKey;
   const fmeta = isProb ? cat?.ens_fields?.[preset.field] : null;
   /* the frames wanted: this model, run and variable (made on demand on the server) */
-  const key = !timeSteps && run && model && !lockedModel(model) ? `${model.id}/${runTag(run.run)}/${fieldKey}` : null;
+  const key = !timeSteps && run && model && !lockedModel(model) && (isProb ? model.fields : model.variables)?.includes(fieldKey)
+    ? `${model.id}/${runTag(run.run)}/${fieldKey}` : null;                                   // not of a layer this model lacks, on the way to one it has
   /* A chance is counted on the server (29 Dec 2026: a phone used to fetch every member, over 300 MB a run), so another threshold is other
      maps. They are asked for as the slider rests, or every 0.4 s while it moves, the step on screen first; until that one is in the map stays
      as it was, and what is written about it (`askShown`) is the question it answers. */

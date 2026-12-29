@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WATCHED, anyThere, createWatch, lagOf, lags, nextLook } from './runWatch.js';
-import { aheadLayers, comingRun, defaultRun } from './modelData.js';
+import { aheadLayers, comingRun, defaultRun, enoughMore, hasLayer, shortRun } from './modelData.js';
 
 const MIN = 60e3, H = 3600e3, DAY = '2026-12-29';
 const at = (d, h, m = 0, s = 0) => Date.UTC(2026, 11, d, h, m, s);
@@ -263,9 +263,16 @@ test("what is made before anyone asks: the much-used layers, what MWUK takes of 
   assert.deepEqual(of('ifs'), ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'cape_mu']);
   assert.ok(!of('aifs').includes('cape_mu'), "three minutes of the server's time");
   assert.deepEqual(of('gdps').slice(-2), ['ptype', 'snow_total']);
-  assert.ok(!of('icon').includes('ptype') && !of('aigfs', ['precip_rate', 't2']).includes('mslp'));
+  assert.ok(!of('aigfs').includes('ptype') && !of('aigfs', ['precip_rate', 't2']).includes('mslp'));
+  assert.deepEqual(of('icon', [...variables, 'snow_depth']).slice(-3), ['ptype', 'snow_total', 'snow_depth'], "what is opened first in winter, and DWD's server is slow");
   assert.deepEqual(of('consensus').slice(0, 4), ['precip_rate', 'ptype', 'snow_total', 'snow_acc']);
-  assert.deepEqual(of('ecmwf_ensm'), ['t2', 'mslp']);
+  assert.deepEqual(of('ecmwf_ensm'), ['gust10', 't2', 'mslp'], 'the gusts are what the Chances view opens on');
+});
+test('a layer the model does not have is not looked for', () => {
+  const cat = { models: [{ id: 'arpege', variables: ['precip_rate', 'snow_total'] }, { id: 'icon', variables: ['precip_rate', 'snow_depth'] }], ensembles: [{ id: 'gefs', fields: ['t2'] }] };
+  assert.ok(hasLayer(cat, 'icon', 'snow_depth') && hasLayer(cat, 'gefs', 't2'));
+  assert.ok(!hasLayer(cat, 'arpege', 'snow_depth') && !hasLayer(cat, 'gefs', 'gust'));
+  assert.ok(hasLayer(cat, 'ukv', 'anything') && hasLayer(null, 'icon', 't2'), 'no list, no telling');
 });
 test('the run that is coming in is made ahead from its first files, one that will stay short is not', () => {
   const gfs = (n, more) => ({ id: 'gfs', runs: [run(29, 12, steps(n, 1), more), run(29, 6, steps(209, 1), { complete: true }), run(28, 12, steps(209, 1), { complete: true })] });
@@ -277,4 +284,16 @@ test('the run that is coming in is made ahead from its first files, one that wil
   assert.equal(comingRun(ukv(14, 13, 6)), null);
   assert.equal(comingRun(ukv(14, 13, 13)), null);
   assert.equal(comingRun({ id: 'gfs', runs: [run(29, 12, steps(4, 1)), run(29, 6, steps(209, 1), { complete: true })] }), null, 'nothing to go by');
+  /* ICON-EU's list as it stood at 20:44 on 29 Dec 2026: DWD had taken the 18 UTC run of the day before away already */
+  const icon = (h, n) => ({ id: 'icon', runs: [run(29, h, steps(n, 1), { complete: false }), ...[15, 12, 9, 6, 3, 0].filter((x) => x < h).map((x) => run(29, x, steps(x % 6 ? 52 : 93, 1), { complete: true })),
+    run(28, 21, steps(52, 1), { complete: true })] });
+  assert.equal(comingRun(icon(18, 10)).run, iso(29, 18), 'the 06 UTC run says how far it goes');
+  assert.equal(comingRun(icon(15, 10)), null, 'and the 03 UTC run that this one stays short');
+  assert.equal(shortRun(icon(15, 10)).run, iso(29, 15), 'made as it comes in all the same');
+  assert.equal(shortRun(icon(18, 10)), null);
+  assert.equal(shortRun(icon(18, 80)), null, 'the page opens on it');
+  assert.equal(shortRun(ukv(14, 13, 13)), null, "ICON's only");
+  /* how many more hours are worth another turn */
+  assert.ok(enoughMore('icon', { steps: steps(21, 1) }, 10) && !enoughMore('icon', { steps: steps(12, 1) }, 10) && !enoughMore('gfs', { steps: steps(21, 1) }, 10));
+  assert.ok(enoughMore('icon', { steps: steps(52, 1), complete: true }, 51) && !enoughMore('icon', { steps: steps(52, 1), complete: true }, 52), 'and its last ones');
 });
