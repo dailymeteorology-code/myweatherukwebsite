@@ -180,7 +180,7 @@ function Field({ label, hint, required, children, row }) {
 // ─── Card ─────────────────────────────────────────────────────────────────────────
 function Card({ children, style = {}, glow }) {
   return (
-    <div className="ad-glass ad-card" style={{
+    <div className="mwa-glass mwa-card" style={{
       ...(glow ? { boxShadow: `var(--ad-shadow), inset 0 1px 0 var(--ad-highlight), 0 0 0 1px ${tint(glow, '22')}` } : {}),
       ...style,
     }}>
@@ -623,7 +623,7 @@ function GeneralTab({ formData, setFormData, saveMutation, handleLogoPick, uploa
         <CardHeader icon={Palette} color={C.sky} title="Branding" desc="The site's name, description and logo" />
         <CardBody>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <div className="ad-grid-name">
+            <div className="mwa-grid-name">
               <Field label="Site Name" required hint="Shown large on the home page">
                 <StyledInput
                   placeholder="MyWeatherUK"
@@ -677,7 +677,7 @@ function GeneralTab({ formData, setFormData, saveMutation, handleLogoPick, uploa
       <Card glow="#34d399">
         <CardHeader icon={Share2} color="#34d399" title="Social Media Links" desc="Shown at the foot of the home page; one left empty is not shown" />
         <CardBody>
-          <div className="ad-grid-2">
+          <div className="mwa-grid-2">
             {SOCIALS.map(s => {
               const SIcon = s.icon;
               return (
@@ -698,8 +698,8 @@ function GeneralTab({ formData, setFormData, saveMutation, handleLogoPick, uploa
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, paddingTop: 4, flexWrap: 'wrap' }}>
         {dirty && (
           <>
-            <span className="ad-dirty"><span className="ad-dot" style={{ background: 'currentColor' }} />Unsaved changes</span>
-            <button type="button" className="ad-btn" onClick={onDiscard}>Discard</button>
+            <span className="mwa-dirty"><span className="mwa-dot" style={{ background: 'currentColor' }} />Unsaved changes</span>
+            <button type="button" className="mwa-btn" onClick={onDiscard}>Discard</button>
           </>
         )}
         <SaveButton loading={saveMutation.isPending} disabled={!formData.site_name || !dirty} />
@@ -866,13 +866,13 @@ function SiteControlTab() {
                 <div style={{ paddingTop: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <Divider label="Countdown" />
                   <Field label="Where it shows">
-                    <div className="ad-seg" style={{ '--c': C.sky, alignSelf: 'flex-start' }}>
+                    <div className="mwa-seg" style={{ '--c': C.sky, alignSelf: 'flex-start' }}>
                       {[['disabled_page', 'The closed page'], ['homepage', 'The home page']].map(([id, label]) => (
                         <button key={id} type="button" aria-pressed={countdownPlace === id} onClick={() => setCountdownPlace(id)}>{label}</button>
                       ))}
                     </div>
                   </Field>
-                  <div className="ad-grid-2">
+                  <div className="mwa-grid-2">
                     <Field label="Ends at (UK time)" hint={targetPast ? `${targetWords}: that is over already` : targetWords || 'Pick a day and a time'}>
                       <StyledInput type="datetime-local" value={countdownTarget} onChange={e => setCountdownTarget(e.target.value)} />
                     </Field>
@@ -972,7 +972,7 @@ function SiteControlTab() {
       </Card>
 
       {/* Weather Phase Text */}
-      <div className="ad-grid-2" style={{ gap: 18 }}>
+      <div className="mwa-grid-2" style={{ gap: 18 }}>
         {/* Storm */}
         <Card>
           <CardHeader icon={CloudRain} color="#818cf8" title="Storm Text" desc="On the closed page while its sky is stormy, where the title or message above is left empty" badge="⛈ Thunder" badgeVariant="violet" />
@@ -1019,7 +1019,7 @@ function SiteControlTab() {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
-        {dirty && <span className="ad-dirty"><span className="ad-dot" style={{ background: 'currentColor' }} />Unsaved changes</span>}
+        {dirty && <span className="mwa-dirty"><span className="mwa-dot" style={{ background: 'currentColor' }} />Unsaved changes</span>}
         <SaveButton loading={saving} disabled={!dirty} />
       </div>
     </form>
@@ -1136,7 +1136,7 @@ function NewsArticleForm({ initial = BLANK_ARTICLE, onSave, onCancel, saving }) 
       </Field>
 
       <Divider label="Call-to-action link (optional)" />
-      <div className="ad-grid-2" style={{ gap: 12 }}>
+      <div className="mwa-grid-2" style={{ gap: 12 }}>
         <Field label="Link URL"><StyledInput placeholder="https://…" value={form.link_url} onChange={e => set('link_url', e.target.value)} /></Field>
         <Field label="Link Label"><StyledInput placeholder="Read more" value={form.link_label} onChange={e => set('link_label', e.target.value)} /></Field>
       </div>
@@ -1279,7 +1279,7 @@ function NewsTab() {
           desc="Choose which page users see first when they visit the site root (/)."
           badge={currentLanding === 'News' ? 'NEWS' : 'HOME'} badgeVariant="info" />
         <CardBody>
-          <div className="ad-grid-2" style={{ gap: 12 }}>
+          <div className="mwa-grid-2" style={{ gap: 12 }}>
             {LANDING_OPTIONS.map(opt => {
               const active = currentLanding === opt.id;
               return (
@@ -1378,141 +1378,141 @@ function NewsTab() {
 
 // ─── The shell: sidebar / drawer, top bar ─────────────────────────────────────────
 const SHELL_CSS = `
-.ad-side { position: sticky; top: 16px; z-index: 2; flex-shrink: 0; width: 272px; height: calc(100vh - 32px); height: calc(100dvh - 32px); margin: 16px 0 16px 16px; display: flex; flex-direction: column; overflow: hidden; border-radius: 26px; }
-.ad-brand { display: flex; align-items: center; gap: 12px; padding: 18px 18px 14px; }
-.ad-brand img, .ad-brand-mark { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; object-fit: cover; display: grid; place-items: center; color: var(--ad-sky); background: var(--ad-sky-low); border: 1px solid var(--ad-border2); }
-.ad-brand b { display: block; font-size: 15px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; }
-.ad-brand small { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--ad-text-faint); }
-.ad-search { position: relative; margin: 0 14px 12px; }
-.ad-search > svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--ad-text-faint); pointer-events: none; }
-.ad-search input { width: 100%; height: 38px; padding: 0 46px 0 34px; border-radius: 12px; font: inherit; font-size: 14px; color: var(--ad-text); background: var(--ad-surface3); border: 1px solid var(--ad-border2); outline: none; transition: border-color .15s, box-shadow .15s; }
-.ad-search input::placeholder { color: var(--ad-text-faint); }
-.ad-search input:focus { border-color: var(--ad-sky); box-shadow: 0 0 0 3px var(--ad-sky-low); }
-.ad-search kbd { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 10.5px; font-weight: 650; padding: 1px 6px; border-radius: 6px; color: var(--ad-text-faint); border: 1px solid var(--ad-border2); pointer-events: none; }
-.ad-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 10px; display: flex; flex-direction: column; gap: 14px; }
-.ad-nav-group > p { margin: 0 0 6px 10px; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ad-text-faint); }
-.ad-nav-group > div { display: flex; flex-direction: column; gap: 2px; }
-.ad-nav-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 14px; border: 1px solid transparent; background: none; cursor: pointer; text-align: left; font: inherit; color: var(--ad-text-mid); transition: background .15s, border-color .15s, color .15s; }
-.ad-nav-item:hover { background: var(--ad-surface2); color: var(--ad-text); }
-.ad-nav-item.is-on { background: color-mix(in srgb, var(--c) 14%, transparent); border-color: color-mix(in srgb, var(--c) 32%, transparent); color: var(--ad-text); }
-.ad-nav-icon { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 11px; background: var(--ad-surface2); color: var(--c); }
-.ad-nav-item.is-on .ad-nav-icon { background: color-mix(in srgb, var(--c) 22%, transparent); }
-.ad-nav-icon svg { width: 15px; height: 15px; }
-.ad-nav-text { flex: 1; min-width: 0; }
-.ad-nav-text b { display: block; font-size: 13.5px; font-weight: 650; line-height: 1.25; }
-.ad-nav-text small { display: block; font-size: 11px; color: var(--ad-text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ad-nav-badge { font-style: normal; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; display: grid; place-items: center; font-size: 11px; font-weight: 750; color: #fff; background: var(--c, var(--ad-red)); }
-.ad-nav-empty { margin: 8px 10px; font-size: 12.5px; color: var(--ad-text-dim); }
-.ad-side-foot { padding: 10px; border-top: 1px solid var(--ad-border); display: flex; flex-direction: column; gap: 2px; }
-.ad-side-link { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 550; color: var(--ad-text-mid); text-decoration: none; text-align: left; background: none; border: 0; cursor: pointer; }
-.ad-side-link:hover { background: var(--ad-surface2); color: var(--ad-text); }
-.ad-side-link svg { width: 15px; height: 15px; flex-shrink: 0; }
-.ad-side-link em { margin-left: auto; font-style: normal; font-size: 11.5px; color: var(--ad-text-faint); }
-.ad-main { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ad-top { position: sticky; top: 16px; z-index: 20; margin: 16px 16px 0; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-radius: 20px; }
-.ad-top-icon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 13px; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
-.ad-top-icon svg { width: 18px; height: 18px; }
-.ad-top-text { min-width: 0; }
-.ad-top h1 { margin: 0; font-size: 18px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; color: var(--ad-text); }
-.ad-top p { margin: 1px 0 0; font-size: 12px; color: var(--ad-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ad-top-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
-.ad-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 14px; border-radius: 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; color: var(--ad-text); background: var(--ad-surface2); border: 1px solid var(--ad-border2); text-decoration: none; white-space: nowrap; transition: border-color .15s, background .15s; }
-.ad-btn:hover { border-color: var(--ad-border3); }
-.ad-btn.is-icon { width: 38px; padding: 0; }
-.ad-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
-.ad-btn:disabled { opacity: .55; cursor: wait; }
-.ad-menu-btn { display: none !important; }
-.ad-content { width: 100%; max-width: 1000px; margin: 0 auto; padding: 22px 24px 72px; }
-.ad-drawer-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(2,6,14,.5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-.ad-drawer { position: fixed; z-index: 61; top: 8px; bottom: 8px; left: 8px; width: min(310px, calc(100vw - 40px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 24px; background: var(--ad-bg-alt) !important; }
-.ad-drawer-x { position: absolute; top: 14px; right: 12px; }
+.mwa-side { position: sticky; top: 16px; z-index: 2; flex-shrink: 0; width: 272px; height: calc(100vh - 32px); height: calc(100dvh - 32px); margin: 16px 0 16px 16px; display: flex; flex-direction: column; overflow: hidden; border-radius: 26px; }
+.mwa-brand { display: flex; align-items: center; gap: 12px; padding: 18px 18px 14px; }
+.mwa-brand img, .mwa-brand-mark { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; object-fit: cover; display: grid; place-items: center; color: var(--ad-sky); background: var(--ad-sky-low); border: 1px solid var(--ad-border2); }
+.mwa-brand b { display: block; font-size: 15px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; }
+.mwa-brand small { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--ad-text-faint); }
+.mwa-search { position: relative; margin: 0 14px 12px; }
+.mwa-search > svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--ad-text-faint); pointer-events: none; }
+.mwa-search input { width: 100%; height: 38px; padding: 0 46px 0 34px; border-radius: 12px; font: inherit; font-size: 14px; color: var(--ad-text); background: var(--ad-surface3); border: 1px solid var(--ad-border2); outline: none; transition: border-color .15s, box-shadow .15s; }
+.mwa-search input::placeholder { color: var(--ad-text-faint); }
+.mwa-search input:focus { border-color: var(--ad-sky); box-shadow: 0 0 0 3px var(--ad-sky-low); }
+.mwa-search kbd { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 10.5px; font-weight: 650; padding: 1px 6px; border-radius: 6px; color: var(--ad-text-faint); border: 1px solid var(--ad-border2); pointer-events: none; }
+.mwa-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 10px; display: flex; flex-direction: column; gap: 14px; }
+.mwa-nav-group > p { margin: 0 0 6px 10px; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ad-text-faint); }
+.mwa-nav-group > div { display: flex; flex-direction: column; gap: 2px; }
+.mwa-nav-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 14px; border: 1px solid transparent; background: none; cursor: pointer; text-align: left; font: inherit; color: var(--ad-text-mid); transition: background .15s, border-color .15s, color .15s; }
+.mwa-nav-item:hover { background: var(--ad-surface2); color: var(--ad-text); }
+.mwa-nav-item.is-on { background: color-mix(in srgb, var(--c) 14%, transparent); border-color: color-mix(in srgb, var(--c) 32%, transparent); color: var(--ad-text); }
+.mwa-nav-icon { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 11px; background: var(--ad-surface2); color: var(--c); }
+.mwa-nav-item.is-on .mwa-nav-icon { background: color-mix(in srgb, var(--c) 22%, transparent); }
+.mwa-nav-icon svg { width: 15px; height: 15px; }
+.mwa-nav-text { flex: 1; min-width: 0; }
+.mwa-nav-text b { display: block; font-size: 13.5px; font-weight: 650; line-height: 1.25; }
+.mwa-nav-text small { display: block; font-size: 11px; color: var(--ad-text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mwa-nav-badge { font-style: normal; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; display: grid; place-items: center; font-size: 11px; font-weight: 750; color: #fff; background: var(--c, var(--ad-red)); }
+.mwa-nav-empty { margin: 8px 10px; font-size: 12.5px; color: var(--ad-text-dim); }
+.mwa-side-foot { padding: 10px; border-top: 1px solid var(--ad-border); display: flex; flex-direction: column; gap: 2px; }
+.mwa-side-link { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 550; color: var(--ad-text-mid); text-decoration: none; text-align: left; background: none; border: 0; cursor: pointer; }
+.mwa-side-link:hover { background: var(--ad-surface2); color: var(--ad-text); }
+.mwa-side-link svg { width: 15px; height: 15px; flex-shrink: 0; }
+.mwa-side-link em { margin-left: auto; font-style: normal; font-size: 11.5px; color: var(--ad-text-faint); }
+.mwa-main { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mwa-top { position: sticky; top: 16px; z-index: 20; margin: 16px 16px 0; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-radius: 20px; }
+.mwa-top-icon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 13px; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.mwa-top-icon svg { width: 18px; height: 18px; }
+.mwa-top-text { min-width: 0; }
+.mwa-top h1 { margin: 0; font-size: 18px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; color: var(--ad-text); }
+.mwa-top p { margin: 1px 0 0; font-size: 12px; color: var(--ad-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mwa-top-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+.mwa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 14px; border-radius: 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; color: var(--ad-text); background: var(--ad-surface2); border: 1px solid var(--ad-border2); text-decoration: none; white-space: nowrap; transition: border-color .15s, background .15s; }
+.mwa-btn:hover { border-color: var(--ad-border3); }
+.mwa-btn.is-icon { width: 38px; padding: 0; }
+.mwa-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+.mwa-btn:disabled { opacity: .55; cursor: wait; }
+.mwa-menu-btn { display: none !important; }
+.mwa-content { width: 100%; max-width: 1000px; margin: 0 auto; padding: 22px 24px 72px; }
+.mwa-drawer-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(2,6,14,.5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.mwa-drawer { position: fixed; z-index: 61; top: 8px; bottom: 8px; left: 8px; width: min(310px, calc(100vw - 40px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 24px; background: var(--ad-bg-alt) !important; }
+.mwa-drawer-x { position: absolute; top: 14px; right: 12px; }
 @media (max-width: 1023px) {
-  .ad-side { display: none; }
-  .ad-menu-btn { display: inline-flex !important; }
-  .ad-top { top: 8px; margin: 8px 8px 0; padding: 8px 8px 8px 10px; }
-  .ad-top-icon { width: 36px; height: 36px; }
-  .ad-top h1 { font-size: 16px; }
-  .ad-top p, .ad-hide-sm { display: none !important; }
-  .ad-content { padding: 14px 10px calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .mwa-side { display: none; }
+  .mwa-menu-btn { display: inline-flex !important; }
+  .mwa-top { top: 8px; margin: 8px 8px 0; padding: 8px 8px 8px 10px; }
+  .mwa-top-icon { width: 36px; height: 36px; }
+  .mwa-top h1 { font-size: 16px; }
+  .mwa-top p, .mwa-hide-sm { display: none !important; }
+  .mwa-content { padding: 14px 10px calc(96px + env(safe-area-inset-bottom, 0px)); }
 }
 /* phones: the site keeps its own 48 px header on top, so the bar sits under it, not behind it */
-@media (max-width: 767px) { .ad-top { top: 56px; } }
+@media (max-width: 767px) { .mwa-top { top: 56px; } }
 /* section heroes, tool pickers and tool panels */
-.ad-hero { padding: 18px 20px 20px; }
-.ad-hero-eyebrow { margin: 0 0 4px; font-size: 10.5px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; color: var(--c); }
-.ad-hero h2 { margin: 0; font-size: 19px; font-weight: 750; letter-spacing: -.02em; color: var(--ad-text); }
-.ad-hero > p:not(.ad-hero-eyebrow) { margin: 6px 0 0; max-width: 620px; font-size: 13px; line-height: 1.5; color: var(--ad-text-mid); }
-.ad-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; margin-top: 16px; }
-.ad-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 13px 8px 11px; border-radius: 16px; cursor: pointer; font: inherit; text-align: center; color: var(--ad-text-mid); background: var(--ad-surface); border: 1px solid var(--ad-border); transition: background .15s, border-color .15s, transform .15s, box-shadow .15s; }
-.ad-tile:hover { background: var(--ad-surface2); color: var(--ad-text); transform: translateY(-1px); }
-.ad-tile.is-on { color: var(--ad-text); background: color-mix(in srgb, var(--c) 14%, transparent); border-color: color-mix(in srgb, var(--c) 48%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent); }
-.ad-tile > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
-.ad-tile > span svg { width: 19px; height: 19px; }
-.ad-tile b { font-size: 11.5px; font-weight: 700; line-height: 1.25; }
-.ad-tool { overflow: hidden; }
-.ad-tool-head { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--ad-border); }
-.ad-tool-head svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--c); }
-.ad-tool-head b { font-size: 13px; font-weight: 700; color: var(--ad-text); }
-.ad-tool-head small { font-size: 12px; color: var(--ad-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ad-tool-body { padding: 20px 18px; }
-.ad-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--ad-surface3); border: 1px solid var(--ad-border); flex-wrap: wrap; }
-.ad-seg button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 13px; border-radius: 10px; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; color: var(--ad-text-mid); background: transparent; }
-.ad-seg button svg { width: 15px; height: 15px; color: var(--c); }
-.ad-seg button[aria-pressed='true'] { color: var(--ad-text); background: var(--ad-surface2); box-shadow: var(--ad-shadow), inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
+.mwa-hero { padding: 18px 20px 20px; }
+.mwa-hero-eyebrow { margin: 0 0 4px; font-size: 10.5px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; color: var(--c); }
+.mwa-hero h2 { margin: 0; font-size: 19px; font-weight: 750; letter-spacing: -.02em; color: var(--ad-text); }
+.mwa-hero > p:not(.mwa-hero-eyebrow) { margin: 6px 0 0; max-width: 620px; font-size: 13px; line-height: 1.5; color: var(--ad-text-mid); }
+.mwa-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; margin-top: 16px; }
+.mwa-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 13px 8px 11px; border-radius: 16px; cursor: pointer; font: inherit; text-align: center; color: var(--ad-text-mid); background: var(--ad-surface); border: 1px solid var(--ad-border); transition: background .15s, border-color .15s, transform .15s, box-shadow .15s; }
+.mwa-tile:hover { background: var(--ad-surface2); color: var(--ad-text); transform: translateY(-1px); }
+.mwa-tile.is-on { color: var(--ad-text); background: color-mix(in srgb, var(--c) 14%, transparent); border-color: color-mix(in srgb, var(--c) 48%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent); }
+.mwa-tile > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.mwa-tile > span svg { width: 19px; height: 19px; }
+.mwa-tile b { font-size: 11.5px; font-weight: 700; line-height: 1.25; }
+.mwa-tool { overflow: hidden; }
+.mwa-tool-head { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--ad-border); }
+.mwa-tool-head svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--c); }
+.mwa-tool-head b { font-size: 13px; font-weight: 700; color: var(--ad-text); }
+.mwa-tool-head small { font-size: 12px; color: var(--ad-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mwa-tool-body { padding: 20px 18px; }
+.mwa-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--ad-surface3); border: 1px solid var(--ad-border); flex-wrap: wrap; }
+.mwa-seg button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 13px; border-radius: 10px; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; color: var(--ad-text-mid); background: transparent; }
+.mwa-seg button svg { width: 15px; height: 15px; color: var(--c); }
+.mwa-seg button[aria-pressed='true'] { color: var(--ad-text); background: var(--ad-surface2); box-shadow: var(--ad-shadow), inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
 @media (max-width: 720px) {
-  .ad-tool-body { padding: 12px 8px; }
-  .ad-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ad-tile { padding: 11px 4px 9px; }
+  .mwa-tool-body { padding: 12px 8px; }
+  .mwa-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mwa-tile { padding: 11px 4px 9px; }
 }
 /* overview */
-.ad-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; }
-@media (max-width: 520px) { .ad-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .ad-stat { padding: 13px; } .ad-stat > b { font-size: 24px; } }
-.ad-stat { display: flex; flex-direction: column; gap: 6px; padding: 16px; text-align: left; font: inherit; color: inherit; cursor: pointer; text-decoration: none; transition: transform .2s; }
-.ad-stat:hover { transform: translateY(-2px); }
-.ad-stat-top { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ad-text-faint); }
-.ad-stat-top svg { width: 15px; height: 15px; color: var(--c); }
-.ad-stat > b { display: flex; align-items: center; gap: 8px; font-size: 28px; font-weight: 750; letter-spacing: -.03em; line-height: 1.05; color: var(--ad-text); }
-.ad-stat > small { font-size: 12.5px; line-height: 1.4; color: var(--ad-text-mid); }
-.ad-dot { display: inline-block; width: 9px; height: 9px; flex-shrink: 0; border-radius: 99px; }
-.ad-section-title { margin: 24px 4px 10px; font-size: 11.5px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: var(--ad-text-faint); }
-.ad-health { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; padding: 12px; }
-.ad-health-row { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 14px; font-size: 13px; background: var(--ad-surface2); border: 1px solid var(--ad-border); }
-.ad-health-row b { flex: 1; min-width: 0; font-weight: 650; color: var(--ad-text); }
-.ad-health-row b small { display: block; margin-top: 1px; font-size: 11.5px; font-weight: 500; color: var(--ad-text-dim); }
-.ad-health-row span { color: var(--ad-text-mid); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ad-quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.ad-action { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; font: inherit; color: var(--ad-text); cursor: pointer; text-decoration: none; border-radius: 18px !important; transition: transform .2s; }
-.ad-action:hover { transform: translateY(-2px); }
-.ad-action > span { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border-radius: 12px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
-.ad-action svg { width: 17px; height: 17px; }
-.ad-action b { display: block; font-size: 13.5px; font-weight: 650; }
-.ad-action small { display: block; font-size: 11.5px; color: var(--ad-text-dim); }
-.ad-dirty { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--ad-amber); }
-.ad-grid-name { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 14px; }
-@media (max-width: 720px) { .ad-grid-name { grid-template-columns: minmax(0, 1fr); } }
+.mwa-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+@media (max-width: 520px) { .mwa-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .mwa-stat { padding: 13px; } .mwa-stat > b { font-size: 24px; } }
+.mwa-stat { display: flex; flex-direction: column; gap: 6px; padding: 16px; text-align: left; font: inherit; color: inherit; cursor: pointer; text-decoration: none; transition: transform .2s; }
+.mwa-stat:hover { transform: translateY(-2px); }
+.mwa-stat-top { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ad-text-faint); }
+.mwa-stat-top svg { width: 15px; height: 15px; color: var(--c); }
+.mwa-stat > b { display: flex; align-items: center; gap: 8px; font-size: 28px; font-weight: 750; letter-spacing: -.03em; line-height: 1.05; color: var(--ad-text); }
+.mwa-stat > small { font-size: 12.5px; line-height: 1.4; color: var(--ad-text-mid); }
+.mwa-dot { display: inline-block; width: 9px; height: 9px; flex-shrink: 0; border-radius: 99px; }
+.mwa-section-title { margin: 24px 4px 10px; font-size: 11.5px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: var(--ad-text-faint); }
+.mwa-health { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; padding: 12px; }
+.mwa-health-row { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 14px; font-size: 13px; background: var(--ad-surface2); border: 1px solid var(--ad-border); }
+.mwa-health-row b { flex: 1; min-width: 0; font-weight: 650; color: var(--ad-text); }
+.mwa-health-row b small { display: block; margin-top: 1px; font-size: 11.5px; font-weight: 500; color: var(--ad-text-dim); }
+.mwa-health-row span { color: var(--ad-text-mid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mwa-quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.mwa-action { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; font: inherit; color: var(--ad-text); cursor: pointer; text-decoration: none; border-radius: 18px !important; transition: transform .2s; }
+.mwa-action:hover { transform: translateY(-2px); }
+.mwa-action > span { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border-radius: 12px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
+.mwa-action svg { width: 17px; height: 17px; }
+.mwa-action b { display: block; font-size: 13.5px; font-weight: 650; }
+.mwa-action small { display: block; font-size: 11.5px; color: var(--ad-text-dim); }
+.mwa-dirty { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--ad-amber); }
+.mwa-grid-name { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 14px; }
+@media (max-width: 720px) { .mwa-grid-name { grid-template-columns: minmax(0, 1fr); } }
 `;
 
 /* the sections, filtered by the search, in their groups, with a count where something waits */
 function NavList({ active, go, query, counts }) {
   const q = query.trim().toLowerCase();
   const items = NAV.filter((n) => !q || `${n.label} ${n.desc} ${n.keys || ''}`.toLowerCase().includes(q));
-  if (!items.length) return <p className="ad-nav-empty">No section matches &ldquo;{query}&rdquo;.</p>;
+  if (!items.length) return <p className="mwa-nav-empty">No section matches &ldquo;{query}&rdquo;.</p>;
   return GROUPS.map((group) => {
     const list = items.filter((n) => n.group === group);
     if (!list.length) return null;
     return (
-      <div key={group} className="ad-nav-group">
+      <div key={group} className="mwa-nav-group">
         <p>{group}</p>
         <div>
           {list.map((item) => {
             const Icon = item.icon;
             const n = counts?.[item.id];
             return (
-              <button key={item.id} type="button" className={`ad-nav-item${active === item.id ? ' is-on' : ''}`} style={{ '--c': item.color }}
+              <button key={item.id} type="button" className={`mwa-nav-item${active === item.id ? ' is-on' : ''}`} style={{ '--c': item.color }}
                 aria-current={active === item.id ? 'page' : undefined} onClick={() => go(item.id)}>
-                <span className="ad-nav-icon"><Icon /></span>
-                <span className="ad-nav-text"><b>{item.label}</b><small>{item.desc}</small></span>
-                {n ? <em className="ad-nav-badge" title={`${n} waiting`}>{n}</em> : null}
+                <span className="mwa-nav-icon"><Icon /></span>
+                <span className="mwa-nav-text"><b>{item.label}</b><small>{item.desc}</small></span>
+                {n ? <em className="mwa-nav-badge" title={`${n} waiting`}>{n}</em> : null}
               </button>
             );
           })}
@@ -1529,26 +1529,26 @@ function NavPanel({ active, go, counts, logoUrl, siteName, searchRef, isDark, to
   const first = NAV.find((n) => q && `${n.label} ${n.desc} ${n.keys || ''}`.toLowerCase().includes(q));
   return (
     <>
-      <div className="ad-brand">
-        {logoUrl ? <img src={logoUrl} alt="" /> : <span className="ad-brand-mark"><ShieldAlert size={18} /></span>}
+      <div className="mwa-brand">
+        {logoUrl ? <img src={logoUrl} alt="" /> : <span className="mwa-brand-mark"><ShieldAlert size={18} /></span>}
         <div style={{ minWidth: 0 }}><b>{siteName || 'MyWeatherUK'}</b><small>Control centre</small></div>
       </div>
-      <label className="ad-search">
+      <label className="mwa-search">
         <Search />
         <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a section"
           aria-label="Find a section" onKeyDown={(e) => { if (e.key === 'Enter' && first) pick(first.id); if (e.key === 'Escape') setQuery(''); }} />
         <kbd>Ctrl K</kbd>
       </label>
-      <nav className="ad-nav" aria-label="Admin sections">
+      <nav className="mwa-nav" aria-label="Admin sections">
         <NavList active={active} go={pick} query={query} counts={counts} />
       </nav>
-      <div className="ad-side-foot">
-        <button type="button" className="ad-side-link" onClick={toggleTheme}>
+      <div className="mwa-side-foot">
+        <button type="button" className="mwa-side-link" onClick={toggleTheme}>
           {isDark ? <Sun /> : <Moon />}{isDark ? 'Light mode' : 'Dark mode'}<em>site-wide</em>
         </button>
-        <Link to="/" className="ad-side-link"><Home style={{ color: 'var(--ad-sky)' }} />Back to the site</Link>
-        <Link to="/Lightning" className="ad-side-link"><CloudLightning style={{ color: 'var(--ad-violet)' }} />Lightning</Link>
-        <Link to="/LiveStream" className="ad-side-link"><Radio style={{ color: '#e0322f' }} />Live Stream</Link>
+        <Link to="/" className="mwa-side-link"><Home style={{ color: 'var(--ad-sky)' }} />Back to the site</Link>
+        <Link to="/Lightning" className="mwa-side-link"><CloudLightning style={{ color: 'var(--ad-violet)' }} />Lightning</Link>
+        <Link to="/LiveStream" className="mwa-side-link"><Radio style={{ color: '#e0322f' }} />Live Stream</Link>
       </div>
     </>
   );
@@ -1566,14 +1566,14 @@ const ukTime = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { timeZone:
 function Stat({ icon: Icon, color, label, value, sub, onClick, to }) {
   const body = (
     <>
-      <span className="ad-stat-top"><Icon />{label}</span>
+      <span className="mwa-stat-top"><Icon />{label}</span>
       <b>{value}</b>
       {sub && <small>{sub}</small>}
     </>
   );
   return to
-    ? <Link to={to} className="ad-glass ad-stat" style={{ '--c': color }}>{body}</Link>
-    : <button type="button" className="ad-glass ad-stat" style={{ '--c': color }} onClick={onClick}>{body}</button>;
+    ? <Link to={to} className="mwa-glass mwa-stat" style={{ '--c': color }}>{body}</Link>
+    : <button type="button" className="mwa-glass mwa-stat" style={{ '--c': color }} onClick={onClick}>{body}</button>;
 }
 
 function OverviewTab({ go, data }) {
@@ -1618,9 +1618,9 @@ function OverviewTab({ go, data }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
-      <div className="ad-stats">
+      <div className="mwa-stats">
         <Stat icon={Activity} color={offline ? '#ef4444' : '#22c55e'} label="Site" onClick={() => go('site')}
-          value={<><span className="ad-dot" style={{ background: offline ? '#ef4444' : '#22c55e', boxShadow: `0 0 0 4px ${tint(offline ? '#ef4444' : '#22c55e', '30')}` }} />{offline ? 'Maintenance' : 'Live'}</>}
+          value={<><span className="mwa-dot" style={{ background: offline ? '#ef4444' : '#22c55e', boxShadow: `0 0 0 4px ${tint(offline ? '#ef4444' : '#22c55e', '30')}` }} />{offline ? 'Maintenance' : 'Live'}</>}
           sub={offline ? 'Visitors get the closed page' : `Landing page: ${settings?.landing_page || 'Home'}${settings?.summer_theme ? ' · summer theme on' : ''}`} />
         <Stat icon={FileImage} color="#ec4899" label="Graphics in force" to="/#forecasts" value={count('WeatherGraphic', inForce.length)}
           sub={under('WeatherGraphic', `${archived} in the archive${lastIssued ? ` · last issued ${ukTime(lastIssued)}` : ''}`)} />
@@ -1631,20 +1631,20 @@ function OverviewTab({ go, data }) {
         <Stat icon={Users} color="#f472b6" label="Access requests" onClick={() => go('access')} value={count('AccessRequest', pending)} sub={under('AccessRequest', pending ? 'waiting for a decision' : 'nothing waiting')} />
       </div>
 
-      <p className="ad-section-title">Live data</p>
-      <div className="ad-glass ad-health">
-        {!live && <div className="ad-health-row"><Loader2 style={{ width: 15, height: 15, animation: 'spin .8s linear infinite' }} /><b>Checking the live feeds…</b></div>}
+      <p className="mwa-section-title">Live data</p>
+      <div className="mwa-glass mwa-health">
+        {!live && <div className="mwa-health-row"><Loader2 style={{ width: 15, height: 15, animation: 'spin .8s linear infinite' }} /><b>Checking the live feeds…</b></div>}
         {feeds.map((f) => (
-          <div key={f.label} className="ad-health-row">
-            <span className="ad-dot" style={{ background: f.colour, boxShadow: `0 0 0 4px ${tint(f.colour, '30')}` }} />
+          <div key={f.label} className="mwa-health-row">
+            <span className="mwa-dot" style={{ background: f.colour, boxShadow: `0 0 0 4px ${tint(f.colour, '30')}` }} />
             <b>{f.label}{f.extra && <small>{f.extra}</small>}</b>
             <span>{f.when}</span>
           </div>
         ))}
       </div>
 
-      <p className="ad-section-title">Shortcuts</p>
-      <div className="ad-quick">
+      <p className="mwa-section-title">Shortcuts</p>
+      <div className="mwa-quick">
         {[
           { icon: FileImage, color: '#ec4899', title: 'Graphic Studio', sub: 'Make an outlook or map', onClick: () => go('storm-graphic') },
           { icon: Plus, color: '#38bdf8', title: 'Add a forecast graphic', sub: 'On the home page', to: '/#forecasts' },
@@ -1656,8 +1656,8 @@ function OverviewTab({ go, data }) {
         ].map((a) => {
           const inner = (<><span><a.icon /></span><div><b>{a.title}</b><small>{a.sub}</small></div></>);
           return a.to
-            ? <Link key={a.title} to={a.to} className="ad-glass ad-action" style={{ '--c': a.color }}>{inner}</Link>
-            : <button key={a.title} type="button" className="ad-glass ad-action" style={{ '--c': a.color }} onClick={a.onClick}>{inner}</button>;
+            ? <Link key={a.title} to={a.to} className="mwa-glass mwa-action" style={{ '--c': a.color }}>{inner}</Link>
+            : <button key={a.title} type="button" className="mwa-glass mwa-action" style={{ '--c': a.color }} onClick={a.onClick}>{inner}</button>;
         })}
       </div>
     </div>
@@ -1667,15 +1667,15 @@ function OverviewTab({ go, data }) {
 // ─── Section hero with a tool picker, and the open tool's panel ────────────────────
 function ToolPicker({ eyebrow, title, desc, color, tools, value, onPick }) {
   return (
-    <div className="ad-glass ad-hero" style={{ '--c': color }}>
-      {eyebrow && <p className="ad-hero-eyebrow">{eyebrow}</p>}
+    <div className="mwa-glass mwa-hero" style={{ '--c': color }}>
+      {eyebrow && <p className="mwa-hero-eyebrow">{eyebrow}</p>}
       {title && <h2>{title}</h2>}
       {desc && <p>{desc}</p>}
-      <div className="ad-tiles" role="tablist" aria-label={title || eyebrow}>
+      <div className="mwa-tiles" role="tablist" aria-label={title || eyebrow}>
         {tools.map((t) => {
           const TIcon = t.icon;
           return (
-            <button key={t.id} type="button" role="tab" aria-selected={value === t.id} className={`ad-tile${value === t.id ? ' is-on' : ''}`}
+            <button key={t.id} type="button" role="tab" aria-selected={value === t.id} className={`mwa-tile${value === t.id ? ' is-on' : ''}`}
               style={{ '--c': t.color }} onClick={() => onPick(t.id)} title={t.desc}>
               <span><TIcon /></span><b>{t.label}</b>
             </button>
@@ -1691,9 +1691,9 @@ function ToolPicker({ eyebrow, title, desc, color, tools, value, onPick }) {
 function ToolPanel({ tool, studio, children }) {
   const TIcon = tool.icon;
   return (
-    <div className="ad-glass ad-tool" style={{ '--c': tool.color }}>
-      <div className="ad-tool-head"><TIcon /><b>{tool.label}</b><small>{tool.desc}</small></div>
-      <div className={`ad-tool-body${studio ? ' ad-studio-glass' : ''}`}>{children}</div>
+    <div className="mwa-glass mwa-tool" style={{ '--c': tool.color }}>
+      <div className="mwa-tool-head"><TIcon /><b>{tool.label}</b><small>{tool.desc}</small></div>
+      <div className={`mwa-tool-body${studio ? ' mwa-studio-glass' : ''}`}>{children}</div>
     </div>
   );
 }
@@ -1710,13 +1710,13 @@ function NoticesTab() {
   const cur = SUBS.find((s) => s.id === sub) || SUBS[0];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="ad-glass ad-hero" style={{ '--c': cur.color, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+      <div className="mwa-glass mwa-hero" style={{ '--c': cur.color, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <p className="ad-hero-eyebrow">Announcements &amp; Updates</p>
+          <p className="mwa-hero-eyebrow">Announcements &amp; Updates</p>
           <h2>{cur.label}</h2>
           <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.5, color: 'var(--ad-text-mid)' }}>{cur.desc}</p>
         </div>
-        <div className="ad-seg" role="tablist">
+        <div className="mwa-seg" role="tablist">
           {SUBS.map((s) => (
             <button key={s.id} type="button" role="tab" aria-pressed={sub === s.id} style={{ '--c': s.color }} onClick={() => setSub(s.id)}>
               <s.icon />{s.label}
@@ -1742,7 +1742,7 @@ function MapDrawingSection({ logoUrl }) {
   ];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="ad-seg" role="tablist" style={{ alignSelf: 'flex-start' }}>
+      <div className="mwa-seg" role="tablist" style={{ alignSelf: 'flex-start' }}>
         {TOOLS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-pressed={sub === t.id} title={t.desc} onClick={() => setSub(t.id)}
             style={{ '--c': t.color }}>
@@ -1813,7 +1813,7 @@ function PastFutureTools({ logoUrl }) {
   ];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="ad-seg" role="tablist" style={{ alignSelf: 'flex-start' }}>
+      <div className="mwa-seg" role="tablist" style={{ alignSelf: 'flex-start' }}>
         {SUBS.map((s) => (
           <button key={s.id} type="button" role="tab" aria-pressed={sub === s.id} title={s.desc} onClick={() => setSub(s.id)}
             style={{ '--c': s.color }}>
@@ -1824,7 +1824,7 @@ function PastFutureTools({ logoUrl }) {
       {sub === 'climate'
         ? <ClimateAnomalyGraphicTool siteLogoUrl={logoUrl} />
         : sub === 'traffic'
-          ? <div className="ad-studio" style={{ borderRadius: 18, padding: 16 }}><TrafficLightGraphicTool siteLogoUrl={logoUrl} /></div>
+          ? <div className="mwa-studio" style={{ borderRadius: 18, padding: 16 }}><TrafficLightGraphicTool siteLogoUrl={logoUrl} /></div>
           : <ScenarioForecastTool siteLogoUrl={logoUrl} />}
     </div>
   );
@@ -1973,9 +1973,9 @@ export default function AdminSettings() {
   const navProps = { active: activeTab, go, counts, logoUrl: formData.logo_url || existingSettings?.logo_url, siteName: existingSettings?.site_name, isDark, toggleTheme };
 
   return (
-    <div className={`ad-root${isDark ? '' : ' is-light'}`}>
+    <div className={`mwa-root${isDark ? '' : ' is-light'}`}>
       <style>{ADMIN_CSS + SHELL_CSS}</style>
-      <div className="ad-ambient" aria-hidden="true"><i /><i /><i /></div>
+      <div className="mwa-ambient" aria-hidden="true"><i /><i /><i /></div>
 
       <AnimatePresence>
         {logoCrop && (
@@ -1983,43 +1983,43 @@ export default function AdminSettings() {
         )}
       </AnimatePresence>
 
-      <aside className="ad-glass ad-side"><NavPanel {...navProps} searchRef={searchRef} /></aside>
+      <aside className="mwa-glass mwa-side"><NavPanel {...navProps} searchRef={searchRef} /></aside>
 
       <AnimatePresence>
         {drawer && (
           <>
-            <motion.div key="scrim" className="ad-drawer-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)} />
-            <motion.aside key="drawer" className="ad-glass ad-drawer" initial={{ x: -330 }} animate={{ x: 0 }} exit={{ x: -330 }} transition={{ type: 'spring', stiffness: 320, damping: 32 }}>
-              <button type="button" className="ad-btn is-icon ad-drawer-x" onClick={() => setDrawer(false)} aria-label="Close the menu"><X /></button>
+            <motion.div key="scrim" className="mwa-drawer-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)} />
+            <motion.aside key="drawer" className="mwa-glass mwa-drawer" initial={{ x: -330 }} animate={{ x: 0 }} exit={{ x: -330 }} transition={{ type: 'spring', stiffness: 320, damping: 32 }}>
+              <button type="button" className="mwa-btn is-icon mwa-drawer-x" onClick={() => setDrawer(false)} aria-label="Close the menu"><X /></button>
               <NavPanel {...navProps} />
             </motion.aside>
           </>
         )}
       </AnimatePresence>
 
-      <div className="ad-main">
-        <header className="ad-glass ad-top" style={{ '--c': cur.color }}>
-          <button type="button" className="ad-btn is-icon ad-menu-btn" onClick={() => setDrawer(true)} aria-label="Open the menu"><MenuIcon /></button>
-          <span className="ad-top-icon"><CurIcon /></span>
-          <div className="ad-top-text">
+      <div className="mwa-main">
+        <header className="mwa-glass mwa-top" style={{ '--c': cur.color }}>
+          <button type="button" className="mwa-btn is-icon mwa-menu-btn" onClick={() => setDrawer(true)} aria-label="Open the menu"><MenuIcon /></button>
+          <span className="mwa-top-icon"><CurIcon /></span>
+          <div className="mwa-top-text">
             <h1>{cur.label}</h1>
             <p>Admin · {cur.desc}</p>
           </div>
-          <div className="ad-top-actions">
-            <button type="button" className="ad-btn is-icon" onClick={toggleTheme} aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} title={isDark ? 'Light mode' : 'Dark mode'}>
+          <div className="mwa-top-actions">
+            <button type="button" className="mwa-btn is-icon" onClick={toggleTheme} aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} title={isDark ? 'Light mode' : 'Dark mode'}>
               {isDark ? <Sun /> : <Moon />}
             </button>
-            <button type="button" className="ad-btn" onClick={handleManualRefresh} disabled={manualRefreshing} title="Reload the admin data">
+            <button type="button" className="mwa-btn" onClick={handleManualRefresh} disabled={manualRefreshing} title="Reload the admin data">
               {manualRefreshing ? <Loader2 style={{ animation: 'spin .8s linear infinite' }} /> : <RefreshCw />}
-              <span className="ad-hide-sm">{manualRefreshing ? 'Refreshing…' : 'Refresh'}</span>
+              <span className="mwa-hide-sm">{manualRefreshing ? 'Refreshing…' : 'Refresh'}</span>
             </button>
-            <Link to="/" className="ad-btn ad-hide-sm"><ExternalLink />View site</Link>
+            <Link to="/" className="mwa-btn mwa-hide-sm"><ExternalLink />View site</Link>
           </div>
         </header>
 
-        <main className="ad-content">
+        <main className="mwa-content">
           {isLoading ? (
-            <div className="ad-glass" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 22, color: C.textMid, fontSize: 14 }}>
+            <div className="mwa-glass" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 22, color: C.textMid, fontSize: 14 }}>
               <Loader2 style={{ width: 18, height: 18, color: C.sky, animation: 'spin .8s linear infinite' }} />Loading the admin panel…
             </div>
           ) : (

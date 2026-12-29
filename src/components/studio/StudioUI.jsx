@@ -25,12 +25,12 @@ const CSS = `
 .sg-controls > .sg-sec { break-inside: avoid; margin-bottom: 12px; }
 .sg-preview { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .sg-preview > .sg-toolbar { position: sticky; top: 10px; z-index: 6; }
-.ad-root .sg-preview > .sg-toolbar { top: 84px; }   /* clear of Admin Settings' sticky top bar */
+.mwa-root .sg-preview > .sg-toolbar { top: 84px; }   /* clear of Admin Settings' sticky top bar */
 /* the tools that draw a fixed-size picture: the sections beside it, the picture held in view */
 .sg-split { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
 .sg-split > .sg-side { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .sg-split > .sg-shot { flex: 0 1 auto; min-width: 0; max-width: 100%; position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; }
-.ad-root .sg-split > .sg-shot { top: 86px; }
+.mwa-root .sg-split > .sg-shot { top: 86px; }
 @media (max-width: 760px) { .sg-split > .sg-shot { position: static; } }
 .sg-canvas { display: block; max-width: 100%; height: auto; border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.35); }
 .sg-sec { position: relative; background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 20px;

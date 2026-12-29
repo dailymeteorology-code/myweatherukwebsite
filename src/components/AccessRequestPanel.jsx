@@ -12,7 +12,7 @@ function Code({ code }) {
   const copy = () => navigator.clipboard.writeText(code).then(() => toast.success('Code copied')).catch(() => toast.error('Could not copy: select the code and copy it by hand'));
   return (
     <p className="mt-2 flex items-center gap-2">
-      <code className="ad-ink" style={{ fontWeight: 700, letterSpacing: '0.08em' }}>{code}</code>
+      <code className="mwa-ink" style={{ fontWeight: 700, letterSpacing: '0.08em' }}>{code}</code>
       <Button size="sm" variant="outline" onClick={copy}><Copy className="w-3.5 h-3.5 mr-1.5" />Copy</Button>
     </p>
   );
@@ -42,9 +42,9 @@ function CodeForEveryone() {
   const make = () => { if (!code || window.confirm('Make a new code? The one you have given out stops working at once.')) keep(newCode()); };
   const drop = () => { if (window.confirm('Take this code away? Nobody can use it to get in after that.')) keep(''); };
   return (
-    <Card className="p-4 ad-legacy-card">
-      <p className="flex items-center gap-2 font-semibold ad-ink"><KeyRound className="w-4 h-4" />One code for everyone</p>
-      <p className="mt-1 text-sm ad-ink-mid">
+    <Card className="p-4 mwa-legacy-card">
+      <p className="flex items-center gap-2 font-semibold mwa-ink"><KeyRound className="w-4 h-4" />One code for everyone</p>
+      <p className="mt-1 text-sm mwa-ink-mid">
         {code ? 'Whoever types this code on the closed page gets in, as many people as you give it to.' : 'Make a code to pass round: whoever types it on the closed page gets in, without asking first.'}
       </p>
       {code && <Code code={code} />}
@@ -107,12 +107,12 @@ export default function AccessRequestPanel() {
 
   return (
     <div className="space-y-6">
-      <p className="text-sm ad-ink-mid">
+      <p className="text-sm mwa-ink-mid">
         People ask for access on the page they get while the site is closed (Site Control). An approved request gets a code of its own, which opens the site for that person.
       </p>
       {done?.status === 'approved' && (
-        <Card className="p-4 ad-legacy-card">
-          <p className="text-sm ad-ink">
+        <Card className="p-4 mwa-legacy-card">
+          <p className="text-sm mwa-ink">
             {done.emailed ? `The code for ${done.request.full_name} has been emailed to ${done.request.email}.` : `No email was sent, so pass this code on to ${done.request.full_name} (${done.request.email}) yourself.`}
           </p>
           <Code code={done.code} />
@@ -120,24 +120,24 @@ export default function AccessRequestPanel() {
       )}
       <CodeForEveryone />
       <div>
-        <h3 className="text-lg font-semibold mb-4 ad-ink">
+        <h3 className="text-lg font-semibold mb-4 mwa-ink">
           Pending Requests ({pendingRequests.length})
         </h3>
         {pendingRequests.length === 0 ? (
-          <p className="text-sm ad-ink-mid">No pending requests</p>
+          <p className="text-sm mwa-ink-mid">No pending requests</p>
         ) : (
           <div className="space-y-3">
             {pendingRequests.map((request) => (
               <Card
                 key={request.id}
-                className={`p-4 cursor-pointer transition-colors ad-legacy-card${selectedRequest?.id === request.id ? ' ad-picked' : ''}`}
+                className={`p-4 cursor-pointer transition-colors mwa-legacy-card${selectedRequest?.id === request.id ? ' mwa-picked' : ''}`}
                 onClick={() => setSelectedRequest(request)}
               >
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
-                    <p className="font-semibold ad-ink">{request.full_name}</p>
-                    <p className="text-sm ad-ink-mid">{request.email}</p>
-                    <p className="text-xs mt-1 ad-ink-dim">{request.reason}</p>
+                    <p className="font-semibold mwa-ink">{request.full_name}</p>
+                    <p className="text-sm mwa-ink-mid">{request.email}</p>
+                    <p className="text-xs mt-1 mwa-ink-dim">{request.reason}</p>
                   </div>
                   {getStatusBadge(request.status)}
                 </div>
@@ -148,29 +148,29 @@ export default function AccessRequestPanel() {
       </div>
 
       {selectedRequest && selectedRequest.status === 'pending' && (
-        <Card className="p-6 ad-legacy-card">
-          <h4 className="text-lg font-semibold mb-4 ad-ink">Review Request</h4>
+        <Card className="p-6 mwa-legacy-card">
+          <h4 className="text-lg font-semibold mb-4 mwa-ink">Review Request</h4>
           <div className="space-y-3 mb-4">
             <div>
-              <p className="text-xs font-semibold uppercase ad-ink-dim">Full Name</p>
-              <p className="ad-ink">{selectedRequest.full_name}</p>
+              <p className="text-xs font-semibold uppercase mwa-ink-dim">Full Name</p>
+              <p className="mwa-ink">{selectedRequest.full_name}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase ad-ink-dim">Email</p>
-              <p className="ad-ink">{selectedRequest.email}</p>
+              <p className="text-xs font-semibold uppercase mwa-ink-dim">Email</p>
+              <p className="mwa-ink">{selectedRequest.email}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase ad-ink-dim">Why they are asking</p>
-              <p className="ad-ink">{selectedRequest.reason}</p>
+              <p className="text-xs font-semibold uppercase mwa-ink-dim">Why they are asking</p>
+              <p className="mwa-ink">{selectedRequest.reason}</p>
             </div>
           </div>
           <div className="mb-4">
-            <label className="block text-sm font-medium mb-2 ad-ink-mid">Your own notes (optional)</label>
+            <label className="block text-sm font-medium mb-2 mwa-ink-mid">Your own notes (optional)</label>
             <Textarea
               value={adminNotes}
               onChange={(e) => setAdminNotes(e.target.value)}
               placeholder="Only admins see these; they are not sent to the person"
-              className="min-h-20 ad-field-bg"
+              className="min-h-20 mwa-field-bg"
             />
           </div>
           <div className="flex gap-2">
@@ -188,14 +188,14 @@ export default function AccessRequestPanel() {
 
       {processedRequests.length > 0 && (
         <div>
-          <h3 className="text-lg font-semibold mb-4 ad-ink">Processed ({processedRequests.length})</h3>
+          <h3 className="text-lg font-semibold mb-4 mwa-ink">Processed ({processedRequests.length})</h3>
           <div className="space-y-2">
             {processedRequests.map((request) => (
-              <Card key={request.id} className="p-3 ad-legacy-card">
+              <Card key={request.id} className="p-3 mwa-legacy-card">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="font-medium text-sm ad-ink">{request.full_name}</p>
-                    <p className="text-xs ad-ink-mid">{request.email}{request.email_sent === false ? ' · not told by email' : ''}</p>
+                    <p className="font-medium text-sm mwa-ink">{request.full_name}</p>
+                    <p className="text-xs mwa-ink-mid">{request.email}{request.email_sent === false ? ' · not told by email' : ''}</p>
                     {request.status === 'approved' && codeOf(request.email) && <Code code={codeOf(request.email)} />}
                   </div>
                   {getStatusBadge(request.status)}

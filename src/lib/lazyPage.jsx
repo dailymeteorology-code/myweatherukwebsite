@@ -12,9 +12,12 @@
    A script that cannot be fetched (the site was updated while this tab stayed open, or the connection dropped)
    reloads the page once to pick up the new site, and after that leaves the error to the screen's own boundary
    (components/app/ScreenBoundary.jsx), which offers to try again. */
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 
-const RELOADED = 'mwuk-script-reload';
+/* Kept per page (29 Dec 2026): it used to be one note for them all, which any other page that loaded wiped, so a page whose script
+   kept failing reloaded the tab over and over. And a page that had failed stayed failed, whatever "Try again" said: React's lazy()
+   remembers its first answer, so a failure now gets a new one. */
+let count = 0;
 
 function PageLoading() {
   return (
@@ -25,7 +28,8 @@ function PageLoading() {
 }
 
 export function lazyPage(load, { fallback } = {}) {
-  let p = null;
+  const RELOADED = `mwuk-script-reload-${count += 1}`;
+  let p = null, Inner = null;
   const once = () => (p ||= load().then((m) => {
     try { sessionStorage.removeItem(RELOADED); } catch { /* storage blocked */ }
     return m;
@@ -38,11 +42,13 @@ export function lazyPage(load, { fallback } = {}) {
       window.location.reload();
       return new Promise(() => {});                        // the page is on its way out
     }
+    Inner = lazy(once);                                    // the next try asks again
     throw e;
   }));
-  const Inner = lazy(once);
+  Inner = lazy(once);
   function LazyPage(props) {
-    return <Suspense fallback={fallback === undefined ? <PageLoading /> : fallback}><Inner {...props} /></Suspense>;
+    const [Page] = useState(() => Inner);                  // the one it began with, until it is opened afresh
+    return <Suspense fallback={fallback === undefined ? <PageLoading /> : fallback}><Page {...props} /></Suspense>;
   }
   LazyPage.preload = () => once().catch(() => {});
   return LazyPage;

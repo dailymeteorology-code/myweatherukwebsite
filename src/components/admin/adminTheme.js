@@ -1,6 +1,6 @@
 /* The admin pages' look: liquid glass, in a dark and a light set that follow the site's theme.
 
-   Admin Settings sets the variables on its root (.ad-root, plus .is-light in the light theme), and
+   Admin Settings sets the variables on its root (.mwa-root, plus .is-light in the light theme), and
    every panel inside it (warnings, announcements, updates, access) takes its colours from AC, so
    one switch re-colours the lot. They used to carry four private copies of the same dark table,
    which is why the admin pages had no light mode at all.
@@ -59,39 +59,39 @@ ${dark} {
 `;
 
 export const ADMIN_CSS = `
-${adTokens('.ad-root', '.ad-root.is-light')}
-.ad-root {
+${adTokens('.mwa-root', '.mwa-root.is-light')}
+.mwa-root {
   position: relative; min-height: 100vh; min-height: 100dvh; display: flex; background: var(--ad-bg); color: var(--ad-text);
   font-family: ${ADMIN_FONT}; -webkit-font-smoothing: antialiased; transition: background .4s ease;
 }
-.ad-root *, .ad-root *::before, .ad-root *::after { box-sizing: border-box; }
-.ad-root ::-webkit-scrollbar { width: 6px; height: 6px; }
-.ad-root ::-webkit-scrollbar-track { background: transparent; }
-.ad-root ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ad-text-mid) 30%, transparent); border-radius: 10px; }
-.ad-root select option { background: var(--ad-bg); color: var(--ad-text); }
-.ad-root input[type='datetime-local'], .ad-root input[type='date'], .ad-root input[type='time'] { color-scheme: dark; }
-.ad-root.is-light input[type='datetime-local'], .ad-root.is-light input[type='date'], .ad-root.is-light input[type='time'] { color-scheme: light; }
-.ad-ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-.ad-ambient i { position: absolute; display: block; border-radius: 50%; }
-.ad-ambient i:nth-child(1) { width: 70vw; height: 70vw; top: -26vw; left: -18vw; background: radial-gradient(circle, var(--ad-orb-a), transparent 62%); }
-.ad-ambient i:nth-child(2) { width: 60vw; height: 60vw; top: 18vh; right: -24vw; background: radial-gradient(circle, var(--ad-orb-b), transparent 62%); }
-.ad-ambient i:nth-child(3) { width: 56vw; height: 56vw; bottom: -24vw; left: 18vw; background: radial-gradient(circle, var(--ad-orb-c), transparent 62%); }
-.ad-glass { position: relative; background: var(--ad-surface); border: 1px solid var(--ad-border); border-radius: 22px;
+.mwa-root *, .mwa-root *::before, .mwa-root *::after { box-sizing: border-box; }
+.mwa-root ::-webkit-scrollbar { width: 6px; height: 6px; }
+.mwa-root ::-webkit-scrollbar-track { background: transparent; }
+.mwa-root ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ad-text-mid) 30%, transparent); border-radius: 10px; }
+.mwa-root select option { background: var(--ad-bg); color: var(--ad-text); }
+.mwa-root input[type='datetime-local'], .mwa-root input[type='date'], .mwa-root input[type='time'] { color-scheme: dark; }
+.mwa-root.is-light input[type='datetime-local'], .mwa-root.is-light input[type='date'], .mwa-root.is-light input[type='time'] { color-scheme: light; }
+.mwa-ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.mwa-ambient i { position: absolute; display: block; border-radius: 50%; }
+.mwa-ambient i:nth-child(1) { width: 70vw; height: 70vw; top: -26vw; left: -18vw; background: radial-gradient(circle, var(--ad-orb-a), transparent 62%); }
+.mwa-ambient i:nth-child(2) { width: 60vw; height: 60vw; top: 18vh; right: -24vw; background: radial-gradient(circle, var(--ad-orb-b), transparent 62%); }
+.mwa-ambient i:nth-child(3) { width: 56vw; height: 56vw; bottom: -24vw; left: 18vw; background: radial-gradient(circle, var(--ad-orb-c), transparent 62%); }
+.mwa-glass { position: relative; background: var(--ad-surface); border: 1px solid var(--ad-border); border-radius: 22px;
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); box-shadow: var(--ad-shadow), inset 0 1px 0 var(--ad-highlight); }
-.ad-card { overflow: hidden; }
-.ad-studio { background: #0a1220; color: #f1f5f9; color-scheme: dark; }
-.ad-studio-glass { padding: 16px 14px; }
-@media (max-width: 720px) { .ad-studio-glass { padding: 10px 6px; } }
-.ad-legacy-card { background: var(--ad-surface) !important; border: 1px solid var(--ad-border) !important; border-radius: 20px !important;
+.mwa-card { overflow: hidden; }
+.mwa-studio { background: #0a1220; color: #f1f5f9; color-scheme: dark; }
+.mwa-studio-glass { padding: 16px 14px; }
+@media (max-width: 720px) { .mwa-studio-glass { padding: 10px 6px; } }
+.mwa-legacy-card { background: var(--ad-surface) !important; border: 1px solid var(--ad-border) !important; border-radius: 20px !important;
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); box-shadow: var(--ad-shadow), inset 0 1px 0 var(--ad-highlight) !important; color: var(--ad-text); }
-.ad-legacy-card.cursor-pointer:hover { background: var(--ad-surface2) !important; }
-.ad-picked { border-color: var(--ad-sky) !important; box-shadow: 0 0 0 1px var(--ad-sky), var(--ad-shadow) !important; }
-.ad-soft { background: var(--ad-surface2) !important; border-radius: 14px; }
-.ad-ink { color: var(--ad-text) !important; } .ad-ink-mid { color: var(--ad-text-mid) !important; } .ad-ink-dim { color: var(--ad-text-dim) !important; }
-.ad-field-bg { background: var(--ad-surface3) !important; border-color: var(--ad-border2) !important; color: var(--ad-text) !important; }
-.ad-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-.ad-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 720px) { .ad-grid-2 { grid-template-columns: minmax(0, 1fr); } .ad-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.mwa-legacy-card.cursor-pointer:hover { background: var(--ad-surface2) !important; }
+.mwa-picked { border-color: var(--ad-sky) !important; box-shadow: 0 0 0 1px var(--ad-sky), var(--ad-shadow) !important; }
+.mwa-soft { background: var(--ad-surface2) !important; border-radius: 14px; }
+.mwa-ink { color: var(--ad-text) !important; } .mwa-ink-mid { color: var(--ad-text-mid) !important; } .mwa-ink-dim { color: var(--ad-text-dim) !important; }
+.mwa-field-bg { background: var(--ad-surface3) !important; border-color: var(--ad-border2) !important; color: var(--ad-text) !important; }
+.mwa-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.mwa-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 720px) { .mwa-grid-2 { grid-template-columns: minmax(0, 1fr); } .mwa-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .ad-root * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mwa-root * { transition: none !important; } }
 `;
