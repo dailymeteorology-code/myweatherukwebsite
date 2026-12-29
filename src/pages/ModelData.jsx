@@ -52,6 +52,7 @@ import RouteForecast from '@/components/modeldata/RouteForecast';
 import { AirPath, CrossSection, EnsemblePlume, ModelsAtPoint, Scenarios, Sounding, TRAJ_COLOURS } from '@/components/modeldata/PointTools';
 import { readDrawings, saveDrawings, shapePoints, isClosed } from '@/lib/mapDrawings';
 import LongRange from '@/components/modeldata/LongRange';
+import SnowWatch from '@/components/modeldata/SnowWatch';
 import EnsembleView from '@/components/modeldata/EnsembleView';
 import { tweenFrame } from '@/lib/modelTween';
 import { EUROPE_OF, GRIDS, gridOfModel, projection, UK_OF } from '@/lib/modelGrids';
@@ -111,9 +112,9 @@ const fetchedFrom = (id) => MODEL_INFO[id]?.[3] || (MODEL_INFO[id]?.[0] === 'DWD
 /* the viewer's settings, remembered in this browser between visits */
 const PREFS_KEY = 'md-prefs-v1';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
-const MODES = ['forecast', 'prob', 'ens', 'live', 'observed', 'long'];
+const MODES = ['forecast', 'prob', 'ens', 'live', 'observed', 'long', 'snow'];
 const OBS_PANEL_W = 320;                                    // the observed side panel, CSS px
-/* the four views: [key, name, what it is] (the phone's view menu says what each one is for) */
+/* the views: [key, name, what it is] (the phone's view menu says what each one is for) */
 const MODE_INFO = [
   ['forecast', 'Forecast', 'Every model and every layer, run by run'],
   ['prob', 'Chances', 'The chance of rain, wind, frost and more, from ensembles'],
@@ -121,8 +122,9 @@ const MODE_INFO = [
   ['live', 'Live', 'Radar, satellite, lightning and the weather now'],
   ['observed', 'Observed', 'Each day’s highs, lows and totals, kept day by day'],
   ['long', 'Long range', 'MWUK Long Range: the month and three months ahead, and the polar vortex and the MJO'],
+  ['snow', 'Snow Watch', 'Where the next low could go, and the snow and wind it could bring, from seven ensembles'],
 ];
-const MODE_SHORT = { forecast: 'Forecast', prob: 'Chances', ens: 'Ensemble', live: 'Live', observed: 'Observed', long: 'Long range' };
+const MODE_SHORT = { forecast: 'Forecast', prob: 'Chances', ens: 'Ensemble', live: 'Live', observed: 'Observed', long: 'Long range', snow: 'Snow Watch' };
 /* playback speeds, in words (ms per step) */
 const SPEEDS = [[2000, 'Very slow'], [1300, 'Slower'], [900, 'Slow'], [650, 'Steady'], [450, 'Normal'], [300, 'Fast'], [200, 'Faster'], [120, 'Fastest']];
 const londonToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
@@ -799,7 +801,7 @@ export default function ModelData() {
      Like Long range it lies over the forecast map, whose own bars and cards step aside (isLong). */
   const isEns = mode === 'ens';
   const [ensHead, setEnsHead] = useState(null);   // the Ensemble view's choices go into the top bar (EnsembleView.jsx)
-  const isLong = mode === 'long' || isEns;          // Long range: the polar vortex and the MJO, as charts over the map (components/modeldata/LongRange)
+  const isLong = mode === 'long' || mode === 'snow' || isEns;   // Long range: the polar vortex and the MJO, as charts over the map (components/modeldata/LongRange); Snow Watch lies over it in the same way
   const obsItem = OBS[obsKey];
   const [liveKey, setLiveKey] = useState(LIVE[link?.l] ? link.l : LIVE[prefs.liveKey] ? prefs.liveKey : 'radar');
   const [liveCat, setLiveCat] = useState(null);
@@ -1125,14 +1127,14 @@ export default function ModelData() {
 
   /* catalogue + static layers */
   useEffect(() => {
-    let stop = false;
-    const get = () => fetch(`${API}/catalog`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`catalogue ${r.status}`))))
-      .then((c) => { if (!stop) { setCat(noteRadar(c)); setErr(null); } })
+    let stop = false, was = '';                                             // the last one, as it came: the page is drawn again only when something is new
+    const get = () => fetch(`${API}/catalog`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`catalogue ${r.status}`))))
+      .then((s) => { if (stop) return; if (s !== was) { setCat(noteRadar(JSON.parse(s))); was = s; } setErr(null); })
       .catch((e) => { if (!stop) { setErr(e.message); setTimeout(get, 15000); } });
     const next = () => fetch(`${API}/nextruns`).then((r) => (r.ok ? r.json() : null)).then((n) => { if (!stop && n) setNextRuns(n); }).catch(() => {});
     get(); next();
-    const t = setInterval(() => { get(); next(); }, 2 * 60 * 1000);           // a new run shows up here within minutes of reaching AWS
-    return () => { stop = true; clearInterval(t); };
+    const t = setInterval(get, 30 * 1000), t2 = setInterval(next, 2 * 60 * 1000);           // a new run is on the page within half a minute of being on the site
+    return () => { stop = true; clearInterval(t); clearInterval(t2); };
   }, []);
   useEffect(() => {
     if (!isLive) return undefined;
@@ -2196,7 +2198,7 @@ export default function ModelData() {
     let L = S ? null : diffOn && paneDiff ? layersFor(paneDiff, diffRaw(frame)) : layersFor(paneA, frame);
     const ins = bleedInset();
     /* a phone's map: no title on the map (the bars say it), and the key above the dock */
-    if (L?.chrome && ins) L = { ...L, chrome: { ...L.chrome, head: false, inset: ins } };
+    if (L?.chrome && ins) L = { ...L, chrome: isLong ? null : { ...L.chrome, head: false, inset: ins } };          // under a card that covers the map its key has nothing to say
     ctx.clearRect(0, 0, c.width, c.height);
     // the dimmed map around the frame: map, data and coastlines only (the overlays are for the
     // graphic itself, and drawing them twice doubled the cost of every pan)
@@ -2245,7 +2247,7 @@ export default function ModelData() {
       }
     }
     ctx.restore();
-  }, [view, frame, layersFor, paneA, windowsFor, twoWin, diffOn, paneDiff, diffRaw, gridName, frameRect, bleedInset, interacting, pin, T]);
+  }, [view, frame, layersFor, paneA, windowsFor, twoWin, diffOn, paneDiff, diffRaw, gridName, frameRect, bleedInset, interacting, pin, T, isLong]);
 
   /* playback: a beat a step; the radar's five minutes share theirs, so that its loop takes as long with them as without */
   const beat = run?.made?.size && idx + 1 < steps.length ? speed * Math.min(1, (steps[idx + 1] - steps[idx]) / 9e5) : speed;
@@ -4178,7 +4180,8 @@ export default function ModelData() {
       <div aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{caption}</div>
 
       {/* Long range: the polar vortex and the MJO, over the map */}
-      {isLong && !isEns && <LongRange t={T} phone={phone} onMap={showVortex} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
+      {mode === 'long' && <LongRange t={T} phone={phone} onMap={showVortex} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
+      {mode === 'snow' && <SnowWatch t={T} phone={phone} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
       {isEns && <EnsembleView t={T} phone={phone} cat={cat} mapStyle={style} active={sectionActive} headSlot={ensHead} top={topH}
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: phone ? 0 : topH - 8, zIndex: 5 }} />}
 

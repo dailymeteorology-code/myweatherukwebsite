@@ -150,7 +150,7 @@ export function mountStatus(app, {
   if (timers) setInterval(() => { const n = Date.now(); lagMax = Math.max(lagMax, n - beat - 1000); beat = n; }, 1000).unref();
 
   async function collect(now = Date.now()) {
-    const [cat, next, workers, live, long, patterns, confidence, aiw, v3, providers, place, lsum] = await Promise.all([
+    const [cat, next, workers, live, long, patterns, confidence, snow, aiw, v3, providers, place, lsum] = await Promise.all([
       get('/api/modeldata/catalog'),
       get('/api/modeldata/nextruns'),
       get('/api/modeldata/workers'),
@@ -158,6 +158,7 @@ export function mountStatus(app, {
       get('/api/modeldata/longrange', 10 * MIN, 20e3),
       get('/api/patterns', 10 * MIN, 20e3),
       get('/api/confidence', 10 * MIN, 20e3),
+      get('/api/snow-watch', 10 * MIN, 20e3),
       get('/api/aiw/status'),
       get('/api/tcm-v3/status'),
       get('/api/auth/providers', 5 * MIN),
@@ -227,6 +228,14 @@ export function mountStatus(app, {
         if (state === OK && r.json?.meta?.status?.lastError) j = { state: DEG, text: 'The last update did not finish' };
       }
       mwuk.push({ id, name, blurb, ...j, at: iso(at), atLabel: 'Last issued', next: j.state === OK ? r.json?.meta?.next || null : null });
+    }
+    if (!snow.ok || !snow.json?.wait?.over) {                    // made again with every ensemble's new run, several times in six hours, for as long as the event lasts
+      const at = Date.parse(snow.json?.watch?.updated);
+      let j;
+      if (!snow.ok) j = unreachable('Snow Watch');
+      else if (!Number.isFinite(at)) j = { state: DEG, text: 'The first one is being made' };
+      else { const state = snow.json.wait?.next?.length === 0 ? OK : byAge(now - at, 9 * H, 24 * H); j = { state, text: state === OK ? 'Up to date' : `Last made ${span(now - at)} ago` }; }
+      mwuk.push({ id: 'snowwatch', name: 'Snow Watch', blurb: 'One low in every ensemble: who gets snow, rain, ice and wind', ...j, at: iso(at), atLabel: 'Last made', next: null });
     }
     {
       let j; let at = NaN;

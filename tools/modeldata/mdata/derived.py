@@ -85,11 +85,11 @@ SNOW_COND_MADE = 2                                       # raised when the way i
 
 def snow_cond_inputs(variables):
     """The frames snow_cond is made from, out of what a model has: the melting layer from the wet-bulb
-    freezing level (UKV, above the ground), the snowfall limit less the model's own hills (ICON), or
-    the freezing level (the rest)."""
+    freezing level (UKV, above the ground; the AIFS's is above the sea, so less its own hills), the snowfall
+    limit less the model's own hills (ICON), or the freezing level (the rest)."""
     want = ['precip_rate', 'snow_rate', 't2', 'td2', 't850', 'thick', 'rh850']
     if 'wbfz' in variables:
-        want.append('wbfz')
+        want += ['wbfz', 'orog']
     elif 'snow_line' in variables and 'orog' in variables:
         want += ['snow_line', 'orog']
     elif 'frz' in variables:
@@ -130,7 +130,8 @@ def snow_cond_score(f, cell_km=2.0):
     tw = wet_bulb(t2, np.nan_to_num(f['td2'], nan=10.0)) if 'td2' in f else t2
     parts = [(1 - _rising(tw, 1.0, 0.35), 0.4)]
     if 'wbfz' in f:                                         # wet-bulb 0 C level above the ground (m)
-        parts.append((1 - _rising(np.nan_to_num(f['wbfz'], nan=2000.0), 300, 90), 0.25))
+        agl = np.nan_to_num(f['wbfz'], nan=6000.0) - np.nan_to_num(f.get('orog', 0.0), nan=0.0)
+        parts.append((1 - _rising(agl, 300, 90), 0.25))
     elif 'snow_line' in f:                                  # the snowfall limit above the ground (m)
         agl = np.nan_to_num(f['snow_line'], nan=3000.0) - np.nan_to_num(f.get('orog', 0.0), nan=0.0)
         parts.append((1 - _rising(agl, 120, 90), 0.25))

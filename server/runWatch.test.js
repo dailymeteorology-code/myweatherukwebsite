@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WATCHED, anyThere, createWatch, lagOf, lags, nextLook } from './runWatch.js';
-import { comingRun, defaultRun } from './modelData.js';
+import { aheadLayers, comingRun, defaultRun } from './modelData.js';
 
 const MIN = 60e3, H = 3600e3, DAY = '2026-12-29';
 const at = (d, h, m = 0, s = 0) => Date.UTC(2026, 11, d, h, m, s);
@@ -10,6 +10,7 @@ const iso = (d, h) => `2026-12-${String(d).padStart(2, '0')}T${String(h).padStar
 const seen = Object.fromEntries([26, 27, 28, 29].flatMap((d) => [0, 6, 12, 18].filter((h) => d < 29 || h < 12)
   .map((h, i) => [iso(d, h), at(d, h) + (h % 12 ? 6 * H + 27 * MIN : 7 * H + 34 * MIN) + (1 + ((d + i) % 3)) * MIN])));
 const steps = (n, every = 3) => Array.from({ length: n }, (_, i) => i * every);
+const whole = (r) => ({ run: r, to: 360 });
 const run = (d, h, s, more) => ({ run: iso(d, h), steps: s, ...more });
 
 test('a run is due as long after its time as the runs of the same hour were', () => {
@@ -43,6 +44,9 @@ test("the files asked for: the last step of ECMWF's runs, the first of GFS's", (
   assert.deepEqual(WATCHED.ecmwf_ens.ask(noon), ['https://storage.googleapis.com/ecmwf-open-data/20261229/12z/ifs/0p25/enfo/20261229120000-360h-enfo-ef.grib2'], 'the data, where it can be had');
   assert.deepEqual(WATCHED.aifs_ens.ask(noon), ['https://storage.googleapis.com/ecmwf-open-data/20261229/12z/aifs-ens/0p25/enfo/20261229120000-360h-enfo-pf.grib2']);
   assert.ok(WATCHED.gfs.ask(noon)[0].endsWith('/gfs.20261229/12/atmos/gfs.t12z.pgrb2.0p25.f000.idx'));
+  assert.deepEqual(WATCHED.ukv.ask(Date.parse('2026-12-29T16:00:00Z')), ['https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/uk-deterministic-2km/20261229T1600Z/20261230T0400Z-PT0012H00M-temperature_at_screen_level.nc'],
+    'named after the time it is for');
+  assert.ok(WATCHED.mo_global.ask(noon)[0].endsWith('/global-deterministic-10km/20261229T1200Z/20261229T1200Z-PT0000H00M-temperature_at_screen_level.nc'));
 });
 test('one of the places is enough, and one that says "too often" is left alone for a minute', async () => {
   const asked = [], say = { 'a.test': 503, 'b.test': 200 };
@@ -60,7 +64,7 @@ test('one of the places is enough, and one that says "too often" is left alone f
   assert.equal(await anyThere(['https://c.test/x'], { fetch: async () => { throw new Error('no network'); }, now: () => t }), false);
 });
 test('the watch waits for the next run, says it is out once, and goes on to the one after it', async () => {
-  let now = at(29, 19, 0), runs = Object.keys(seen), out = false;
+  let now = at(29, 19, 0), runs = Object.keys(seen).map((r) => whole(r)), out = false;
   const told = [], asked = [];
   const w = createWatch({ watched: { ifs: WATCHED.ifs }, runsOf: () => runs, seenOf: () => seen, now: () => now, here: (m, r) => told.push([m, r]),
     there: async (urls) => { asked.push(urls); return out; } });
@@ -80,9 +84,33 @@ test('the watch waits for the next run, says it is out once, and goes on to the 
   now += 60e3;
   await w.look('ifs');
   assert.equal(told.length, 2, 'but again when it still has not got it a minute later');
-  runs = [iso(29, 12), ...runs];
+  runs = [{ run: iso(29, 12), to: 27 }, ...runs];
+  assert.equal(w.waited('ifs').run, at(29, 12), 'a round of all models had some of it, in the middle of its release');
+  now += 60e3;
+  await w.look('ifs');
+  assert.equal(told.length, 2, 'twice was no use: two minutes this time, then four');
+  now += 60e3;
+  await w.look('ifs');
+  assert.equal(told.length, 3, 'and it is taken in whole');
+  runs[0].to = 360;
   assert.equal(w.waited('ifs').run, at(29, 18));
   assert.equal(await createWatch({ watched: { ifs: WATCHED.ifs }, runsOf: () => [], seenOf: () => ({}), here() {}, there: async () => true }).look('ifs'), 5 * MIN);
+});
+
+test("the UKV's: every hour's first twelve, the last part of the longer runs, and one that never came is not waited for once the next is due", () => {
+  const hourly = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [new Date(at(28, 14 + i)).toISOString(), at(28, 14 + i, 197) + i]));
+  let now = at(29, 19, 10), runs = [{ run: iso(29, 15), to: 54 }, { run: iso(29, 14), to: 12 }, { run: iso(29, 13), to: 12 }, { run: iso(29, 12), to: 54 }, { run: iso(29, 3), to: 120 }];
+  const w = createWatch({ runsOf: (m) => (m === 'ukv' ? runs : []), seenOf: () => hourly, now: () => now, here() {}, there: async () => false });
+  assert.equal(w.waited('ukv').run, at(29, 16));
+  assert.equal(w.waited('ukv_long').run, at(29, 15), 'to T+120, which is not here yet');
+  assert.ok(Math.abs(w.waited('ukv_long').due - at(29, 15, 256)) < MIN && Math.abs(w.waited('ukv').due - at(29, 16, 197)) < MIN);
+  runs[0].to = 120;
+  assert.equal(w.waited('ukv_long').run, at(29, 18));
+  assert.ok(Math.abs(w.waited('ukv_long').due - at(29, 18, 226)) < MIN);
+  assert.ok(WATCHED.ukv_long.ask(at(29, 15))[0].endsWith('/20261229T1500Z/20270103T1500Z-PT0120H00M-temperature_at_screen_level.nc'));
+  assert.ok(WATCHED.ukv_long.ask(at(29, 18))[0].endsWith('/20261229T1800Z/20270101T0000Z-PT0054H00M-temperature_at_screen_level.nc'));
+  now = at(29, 21, 30);
+  assert.equal(w.waited('ukv').run, at(29, 18), 'the 16 and 17 UTC runs did not come: the 18 UTC one is due');
 });
 
 test("ECMWF's 06 and 18 UTC runs are opened on, though they end at six days", () => {
@@ -99,6 +127,16 @@ test("the UKV's runs to T+54 are too, its short ones between are not, and GFS's 
   const gfs = (n) => ({ id: 'gfs', runs: [run(29, 12, steps(n, 1)), run(29, 6, steps(209, 1), { complete: true }), run(28, 12, steps(209, 1), { complete: true })] });
   assert.equal(defaultRun(gfs(100)).run, iso(29, 6));
   assert.equal(defaultRun(gfs(121)).run, iso(29, 12));
+});
+test("what is made before anyone asks: the much-used layers, what MWUK takes of its members', and MWUK's own in its order", () => {
+  const variables = ['cape_mu', 'gust10', 'mslp', 'precip_rate', 'precip_total', 'ptype', 'rain_chance', 'snow_acc', 'snow_total', 't2', 'wind10', 'vis'];
+  const of = (id, more = variables) => aheadLayers({ id, variables: more });
+  assert.deepEqual(of('ifs'), ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'cape_mu']);
+  assert.ok(!of('aifs').includes('cape_mu'), "three minutes of the server's time");
+  assert.deepEqual(of('gdps').slice(-2), ['ptype', 'snow_total']);
+  assert.ok(!of('icon').includes('ptype') && !of('aigfs', ['precip_rate', 't2']).includes('mslp'));
+  assert.deepEqual(of('consensus').slice(0, 4), ['precip_rate', 'ptype', 'snow_total', 'snow_acc']);
+  assert.deepEqual(of('ecmwf_ensm'), ['t2', 'mslp']);
 });
 test('the run that is coming in is made ahead from its first files, one that will stay short is not', () => {
   const gfs = (n, more) => ({ id: 'gfs', runs: [run(29, 12, steps(n, 1), more), run(29, 6, steps(209, 1), { complete: true }), run(28, 12, steps(209, 1), { complete: true })] });

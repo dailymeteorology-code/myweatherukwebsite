@@ -1,0 +1,196 @@
+/**
+ * Snow Watch: the chance of each path of one low, from every open ensemble, and the wind and snow it would bring
+ * (29 Dec 2026, at the user's request: "auto updating each time there is a new run available").
+ *
+ *   GET /api/snow-watch          the newest graphic's numbers (engine.py's latest.json) and what is being waited for
+ *
+ * Every three minutes each ensemble's centre is asked whether a newer run has reached the last hour the watch needs
+ * (one small request a run). As soon as it has, that run is fetched and the low followed in all its members
+ * (engine.py part), and all the ensembles are put together again (engine.py join): the page shows it from then on,
+ * with nobody pressing anything. One run at a time, at low priority, so the maps' own work goes first.
+ *
+ * The event (its days, its paths, the runs it takes) is server/snowwatch/event.json. After its last run nothing more is
+ * fetched, and the page says that the watch is over.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { resolvePython } from '../python.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const EVENT = JSON.parse(fs.readFileSync(path.join(HERE, 'event.json'), 'utf8'));
+const DATA = process.env.SNOWWATCH_DIR
+  || (process.env.PATTERNS_DIR ? path.join(path.dirname(process.env.PATTERNS_DIR), 'snowwatch') : fs.existsSync('D:/') ? 'D:/MyWeatherUK-data/snowwatch' : path.join(HERE, '..', 'data', 'snowwatch'));
+const EVERY = 3 * 60e3;
+const TIMEOUT = 40 * 60e3;
+const HOUR = 3600e3;
+const p2 = (n) => String(n).padStart(2, '0');
+const p3 = (n) => String(n).padStart(3, '0');
+const day = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}`; };
+const hh = (t) => p2(new Date(t).getUTCHours());
+const iso = (t) => `${new Date(t).toISOString().slice(0, 16)}Z`;
+const [RUN0, RUN1] = EVENT.runs.map(Date.parse);
+const V = Number(/^V = (\d+)/m.exec(fs.readFileSync(path.join(HERE, 'engine.py'), 'utf8'))[1]);          // what is made by an older engine is made again
+const LAST = Math.max(Date.parse(EVENT.track[1]), Date.parse(EVENT.totals[1]));       // the last hour that a run must have reached
+
+const GOOGLE = 'https://storage.googleapis.com/ecmwf-open-data', ECAWS = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com';
+const MOGREPS = 'https://met-office-global-ensemble-model-data.s3.eu-west-2.amazonaws.com/global-ensemble';
+const DWD = 'https://opendata.dwd.de/weather/nwp/v1/m/icon-eu-eps/p';
+
+/* the ensembles: how often they run, how long after its hour a run is usually here (for "expected"), and the files that are
+   the last to arrive of what the watch needs. Each inner list is one file with its other addresses: any of them will do. */
+export const ENSEMBLES = {
+  icon: { name: 'DWD ICON-EPS', every: 6, usual: 4.0, last: (t, s) => [[`${DWD}/PMSL/r/${iso(t).slice(0, 13)}%3A00/e/40/s/PT${p3(s)}H00M.grib2`], [`${DWD}/VMAX_10M/r/${iso(t).slice(0, 13)}%3A00/e/40/s/PT${p3(s)}H00M.grib2`]] },
+  gefs: { name: 'NOAA GEFS', every: 6, usual: 5.0, last: (t, s) => [['gep30', 'gep29'].map((m) => `https://noaa-gefs-pds.s3.amazonaws.com/gefs.${day(t)}/${hh(t)}/atmos/pgrb2sp25/${m}.t${hh(t)}z.pgrb2s.0p25.f${p3(s)}.idx`).slice(0, 1), [`https://noaa-gefs-pds.s3.amazonaws.com/gefs.${day(t)}/${hh(t)}/atmos/pgrb2sp25/gec00.t${hh(t)}z.pgrb2s.0p25.f${p3(s)}.idx`]] },
+  aigefs: { name: 'NOAA AIGEFS', every: 6, usual: 4.5, last: (t, s) => [0, 30].map((m) => [`https://nomads.ncep.noaa.gov/pub/data/nccf/com/aigefs/prod/aigefs.${day(t)}/${hh(t)}/mem${p3(m)}/model/atmos/grib2/aigefs.t${hh(t)}z.sfc.f${p3(s)}.grib2`]) },
+  geps: { name: 'Canadian GEPS', every: 12, usual: 6.0, last: (t, s) => ['PRMSL_MSL_0', 'ASNOW_SFC_0'].map((f) => [`https://dd.weather.gc.ca/${day(t)}/WXO-DD/ensemble/geps/grib2/raw/${hh(t)}/${p3(s)}/CMC_geps-raw_${f}_latlon0p5x0p5_${day(t)}${hh(t)}_P${p3(s)}_allmbrs.grib2`]) },
+  aifs: { name: 'ECMWF AIFS ENS', every: 6, usual: 7.0, last: (t, s) => ['cf', 'pf'].map((k) => [GOOGLE, ECAWS].map((h) => `${h}/${day(t)}/${hh(t)}z/aifs-ens/0p25/enfo/${day(t)}${hh(t)}0000-${s}h-enfo-${k}.index`)) },
+  ifs: { name: 'ECMWF ENS', every: 6, usual: 8.0, last: (t, s) => ['oper/@-oper-fc', 'enfo/@-enfo-ef'].map((k) => [GOOGLE, ECAWS].map((h) => `${h}/${day(t)}/${hh(t)}z/ifs/0p25/${k.replace('@', `${day(t)}${hh(t)}0000-${s}h`)}.index`)) },
+  mogreps: { name: 'Met Office MOGREPS-G', every: 6, usual: 8.0, last: (t, s) => ['pressure_at_mean_sea_level', 'snowfall_accumulation-PT01H', 'wind_gust_at_10m_max-PT01H'].map((f) => { const d = new Date(t), v = new Date(t + s * HOUR); return [`${MOGREPS}/${d.getUTCFullYear()}/${p2(d.getUTCMonth() + 1)}/${p2(d.getUTCDate())}/T${hh(t)}00Z/${day(v)}T${hh(v)}00Z-PT${String(s).padStart(4, '0')}H00M-${f}.nc`]; }) },
+};
+
+const later = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
+
+/** The runs of an ensemble that the watch could take at a moment, the newest first: from the first the event allows, and none older than two days. */
+export function runsOf(e, now, { first = RUN0, last = RUN1 } = {}) {
+  const step = e.every * HOUR, out = [];
+  for (let t = Math.floor(Math.min(now, last) / step) * step; t >= first && t > now - 48 * HOUR; t -= step) out.push(t);
+  return out;
+}
+
+/* is a file there? true, false (the centre says it is not), or null (it could not be asked) */
+async function there(url) {
+  try {
+    const r = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(15e3), headers: { 'User-Agent': 'weather-maps/1.0' } });
+    return r.ok ? true : r.status === 404 || r.status === 403 ? false : null;
+  } catch { return null; }
+}
+async function whole(files, ask = there) {
+  for (const same of files) {
+    let any = false;
+    for (const u of same) if (await ask(u) === true) { any = true; break; }
+    if (!any) return false;
+  }
+  return true;
+}
+/** The newest run of an ensemble that is newer than the one we have and has reached the last hour needed, or null. */
+export async function newest(e, have, now, ask = there, span = {}) {
+  for (const t of runsOf(e, now, span)) {
+    if (have && t <= have) return null;
+    if (now - t < (e.usual - 2.5) * HOUR) continue;                     // it has never been here so soon
+    if (await whole(e.last(t, Math.round((LAST - t) / HOUR)), ask)) return t;
+  }
+  return null;
+}
+
+/* ── the work ── */
+const state = { busy: null, since: null, failed: {}, lastError: null, lastJoin: null };
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const partOf = (id) => { const j = readJson(path.join(DATA, 'parts', `${id}.json`)); return j && j.event === EVENT.id && j.v === V ? j : null; };
+
+function python(args) {
+  return new Promise((done) => {
+    const py = resolvePython();
+    let out = '', err = '';
+    const p = spawn(py.cmd, ['-X', 'utf8', '-B', path.join(HERE, 'engine.py'), ...args], { windowsHide: true, env: { ...process.env, ...py.env, OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1' } });
+    try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: no matter */ }
+    const kill = setTimeout(() => { err = 'it took too long and was stopped'; p.kill(); }, TIMEOUT);
+    p.stdout.on('data', (d) => { out = (out + d).slice(-4000); });
+    p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+    p.on('error', (e) => { clearTimeout(kill); done({ code: 1, out, err: e.message }); });
+    p.on('close', (code) => { clearTimeout(kill); done({ code, out: out.trim(), err: err.trim().split(/\r?\n/).pop() }); });
+  });
+}
+
+async function join() {
+  const r = await python(['join', DATA]);
+  if (r.code === 0) { state.lastJoin = Date.now(); console.log(`  [snow watch] ${r.out}`); } else { state.lastError = `putting together: ${r.err}`; console.warn(`  [snow watch] ${state.lastError}`); }
+  return r.code === 0;
+}
+
+let looking = false;
+async function look() {
+  if (looking) return;
+  looking = true;
+  try {
+    const now = Date.now();
+    for (const [id, e] of Object.entries(ENSEMBLES)) {
+      const had = partOf(id);
+      const t = await newest(e, had ? Date.parse(had.run) : 0, now);
+      if (!t) continue;
+      const key = `${id} ${iso(t)}`, bad = state.failed[key];
+      if (bad && (bad.n >= 6 || now - bad.at < 9 * 60e3 * bad.n)) continue;      // it went wrong: again after a while, not for ever
+      Object.assign(state, { busy: { id, run: iso(t) }, since: Date.now() });
+      const r = await python(['part', DATA, id, iso(t)]);
+      Object.assign(state, { busy: null, since: null });
+      if (r.code === 0) {
+        delete state.failed[key];
+        console.log(`  [snow watch] ${e.name} ${iso(t)}: ${Math.round((Date.now() - now) / 1000)} s`);
+        await join();
+      } else {
+        state.failed[key] = { n: (bad?.n || 0) + 1, at: Date.now() };
+        state.lastError = `${e.name} ${iso(t)}: ${r.err}`;
+        console.warn(`  [snow watch] ${state.lastError}`);
+      }
+    }
+    if (!fs.existsSync(path.join(DATA, 'latest.json')) && Object.keys(ENSEMBLES).some(partOf)) await join();
+  } catch (e) {
+    state.lastError = e.message;
+    console.warn('  [snow watch]', e.message);
+  } finally {
+    looking = false;
+  }
+}
+
+/* ── the answer ── */
+let kept = null;                                                      // { mtime, text, updated }
+function latest() {
+  const f = path.join(DATA, 'latest.json');
+  let st;
+  try { st = fs.statSync(f); } catch { return null; }
+  if (kept?.mtime === st.mtimeMs) return kept;
+  try {
+    const text = fs.readFileSync(f, 'utf8'), j = JSON.parse(text);
+    kept = { mtime: st.mtimeMs, text, updated: j.updated, event: j.event?.id };
+  } catch { /* being written: the last one serves */ }
+  return kept;
+}
+/** What the page says about the next runs: which are being worked through, and when each is usually here. */
+export function waiting(now, parts, busy, { first = RUN0, last = RUN1 } = {}) {
+  const next = Object.entries(ENSEMBLES).map(([id, e]) => {
+    const had = parts[id] ? Date.parse(parts[id].run) : 0, step = e.every * HOUR;
+    const t = had ? had + step : Math.floor(now / step) * step;
+    const run = busy?.id === id ? Date.parse(busy.run) : t;
+    return run > last || run < first ? null : { id, name: e.name, run: iso(run), at: iso(run + e.usual * HOUR), busy: busy?.id === id };
+  }).filter(Boolean).sort((a, b) => b.busy - a.busy || Date.parse(a.at) - Date.parse(b.at));
+  return { over: now > Date.parse(EVENT.ends), last: iso(last), next };
+}
+
+export const snowWatchHealth = () => ({ updated: latest()?.updated || null, busy: state.busy, error: state.lastError, ends: EVENT.ends, lastRun: EVENT.runs[1] });
+
+let packed = { key: null, gz: null };                                // the answer, packed once a minute at most and not for every visitor
+export function mountSnowWatch(app) {
+  app.get('/api/snow-watch', (req, res) => {
+    const l = latest(), key = `${l?.mtime} ${state.busy?.id} ${state.busy?.run} ${Math.floor(Date.now() / 60e3)}`;
+    if (packed.key !== key) {
+      const parts = Object.fromEntries(Object.keys(ENSEMBLES).map((id) => [id, partOf(id)]));
+      packed = { key, gz: zlib.gzipSync(`{"wait":${JSON.stringify(waiting(Date.now(), parts, state.busy))},"watch":${l ? l.text : 'null'}}`) };
+    }
+    res.set('Cache-Control', 'no-cache');
+    res.set('Vary', 'Accept-Encoding');
+    res.type('application/json');
+    if (!/\bgzip\b/.test(req.get('accept-encoding') || '')) return res.send(zlib.gunzipSync(packed.gz).toString('utf8'));
+    res.set('Content-Encoding', 'gzip');
+    return res.send(packed.gz);
+  });
+  if (process.env.SNOWWATCH_OFF === '1') return;
+  try { fs.mkdirSync(path.join(DATA, 'parts'), { recursive: true }); } catch (e) {        // no place for it: the site goes on without the watch
+    state.lastError = e.message;
+    console.warn('  [snow watch] off:', e.message);
+    return;
+  }
+  later(function round() { look().finally(() => { if (Date.now() < LAST) later(round, EVERY); }); }, 60e3);
+}

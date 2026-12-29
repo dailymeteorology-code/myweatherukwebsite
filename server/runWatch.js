@@ -55,17 +55,32 @@ const ecmwf = (kind, stream, last, hosts = [AWS, GOOGLE], file = 'index') => (ru
   return hosts.map((x) => `${x}/${d}/${h}z/${kind}/0p25/${stream.split('-')[0]}/${d}${h}0000-${last(hour)}h-${stream}.${file}`);
 };
 const LONG = (hour) => (hour % 12 === 0 ? 360 : 144);
+const tag = (t) => `${new Date(t).toISOString().slice(0, 13).replace(/-/g, '')}00Z`;
+const met = (model, to) => (run) => {
+  const step = to(new Date(run).getUTCHours());
+  return [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/${model}/${tag(run)}/${tag(new Date(run).getTime() + step * H)}-PT${String(step).padStart(4, '0')}H00M-temperature_at_screen_level.nc`];
+};
+const UKV_LAST = (hour) => (hour % 12 === 3 ? 120 : 54);
 /**
  * The models watched: `lists`, what the catalogue takes in when a run is there (the first is the one whose runs are gone by); `every`, from one run to
- * the next; `ask(run)`, the addresses of a file that says the run is out. ECMWF's runs come whole, within a minute or two: its last step is asked
- * for, so that they are listed whole. The others come step by step: the first one.
+ * the next; `ask(run)`, the addresses of a file that says the run is out; `to(hour)`, the step that file is of (0: the first): a run the catalogue has not
+ * got so far of yet is still waited for; `after(hour)`, how long that step comes after the run is first listed. ECMWF's runs come whole, within a minute
+ * or two: its last step is asked for, so that they are listed whole. The others come step by step: the first one.
+ * (ECMWF's 12 UTC run of 29 Dec 2026, the first with this watch: a round of all models had listed ten steps of it in the middle of its release, and
+ * the watch, which then took it for there, left the other 75 to the next round, three minutes later. Hence `to`.)
  */
 export const WATCHED = {
-  ifs: { lists: ['ifs'], every: 6 * H, ask: ecmwf('ifs', 'oper-fc', LONG) },
-  aifs: { lists: ['aifs'], every: 6 * H, ask: ecmwf('aifs-single', 'oper-fc', () => 360) },
+  ifs: { lists: ['ifs'], every: 6 * H, to: LONG, ask: ecmwf('ifs', 'oper-fc', LONG) },
+  aifs: { lists: ['aifs'], every: 6 * H, to: () => 360, ask: ecmwf('aifs-single', 'oper-fc', () => 360) },
   /* the ensembles in Google's copy, 40 to 100 minutes after AWS's: that one refuses most questions for data (mdata/ens.py _has) */
-  ecmwf_ens: { lists: ['ecmwf_ens', 'ecmwf_ensm'], every: 6 * H, keen: 30e3, ask: ecmwf('ifs', 'enfo-ef', LONG, [GOOGLE], 'grib2') },
-  aifs_ens: { lists: ['aifs_ens', 'aifs_ensm'], every: 6 * H, keen: 30e3, ask: ecmwf('aifs-ens', 'enfo-pf', () => 360, [GOOGLE], 'grib2') },
+  ecmwf_ens: { lists: ['ecmwf_ens', 'ecmwf_ensm'], every: 6 * H, keen: 30e3, to: LONG, ask: ecmwf('ifs', 'enfo-ef', LONG, [GOOGLE], 'grib2') },
+  aifs_ens: { lists: ['aifs_ens', 'aifs_ensm'], every: 6 * H, keen: 30e3, to: () => 360, ask: ecmwf('aifs-ens', 'enfo-pf', () => 360, [GOOGLE], 'grib2') },
+  /* the Met Office's, on AWS. The UKV's runs were found 1 to 5 minutes after they were out, every hour: their first twelve hours come within 20 seconds
+     of each other, so T+12 says that they are there, and MWUK SHORT's run is listed with them. Its longer runs come in parts, a quarter of an hour
+     apart, and MWUK's and MWUK SHORT's wait for the last: half an hour after the first (to T+54), or an hour (T+120). The Global's come step by step */
+  ukv: { lists: ['ukv', 'mix'], every: H, to: () => 12, ask: met('uk-deterministic-2km', () => 12) },
+  ukv_long: { lists: ['ukv', 'mix'], every: 3 * H, to: UKV_LAST, after: (hour) => (hour % 12 === 3 ? 59 : 29) * MIN, ask: met('uk-deterministic-2km', UKV_LAST) },
+  mo_global: { lists: ['mo_global'], every: 6 * H, ask: met('global-deterministic-10km', () => 0) },
   gfs: { lists: ['gfs'], every: 6 * H, ask: (run) => { const { d, h } = stamp(run); return [`https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${d}/${h}/atmos/gfs.t${h}z.pgrb2.0p25.f000.idx`]; } },
 };
 
@@ -85,27 +100,34 @@ export async function anyThere(urls, { fetch: get = fetch, now = Date.now } = {}
 }
 
 /**
- * The watch itself. `runsOf(model)`: the runs the catalogue has of it (ISO times); `seenOf(model)`: when each was first here; `here(models, run)`: called once
- * when a run is out, and again a minute later for as long as the catalogue does not have it.
+ * The watch itself. `runsOf(model)`: the runs the catalogue has of it ({ run: ISO time, to: its last step so far }); `seenOf(model)`: when each was first here; `here(models, run)`: called once
+ * when a run is out, and again as long as the catalogue does not have it: a minute later, then two, four, eight ... (it may be one it cannot list).
  */
 export function createWatch({ runsOf, seenOf, here, there = anyThere, watched = WATCHED, now = Date.now }) {
   const timers = new Map(), told = new Map();
   /** The run waited for: { run, first, due }, or null while too little is known of the model's runs. */
   function waited(id) {
-    const { lists: [model], every } = watched[id], newest = Math.max(0, ...runsOf(model).map((r) => Date.parse(r)));
+    const { lists: [model], every, to = () => 0, after = () => 0 } = watched[id], hour = (t) => new Date(t).getUTCHours();
+    const newest = Math.max(0, ...runsOf(model).filter((r) => r.to >= to(hour(r.run))).map((r) => Date.parse(r.run)));
     if (!newest) return null;
-    const run = newest + every, lag = lagOf(seenOf(model), new Date(run).toISOString());
-    return lag && { run, first: run + lag.first, due: run + lag.usual };
+    const at = (run) => {
+      const lag = lagOf(seenOf(model), new Date(run).toISOString());
+      return lag && { run, first: run + lag.first + after(hour(run)), due: run + lag.usual + after(hour(run)) };
+    };
+    let w = at(newest + every);
+    for (let n = 0, next; n < 48 && w && (next = at(w.run + every)) && next.first <= now(); n++) w = next;          // one that never came, or not all of it: the one after it is due by now
+    return w;
   }
   async function look(id) {
     const w = waited(id);
     if (!w) return 5 * MIN;
     const wait = nextLook({ now: now(), first: w.first, due: w.due, keen: watched[id].keen });
     if (now() < w.first - EARLY) return wait;
-    if (now() - (told.get(`${id}/${w.run}`) || 0) < MIN) return wait;       // the catalogue is at it
+    const key = `${id}/${w.run}`, { at = 0, times = 0 } = told.get(key) || {};
+    if (now() - at < MIN * 2 ** Math.max(0, times - 1)) return wait;           // the catalogue is at it
     if (!(await there(watched[id].ask(w.run)))) return wait;
     if (told.size > 60) told.clear();
-    told.set(`${id}/${w.run}`, now());
+    told.set(key, { at: now(), times: times + 1 });
     here(watched[id].lists, w.run);
     return MIN;
   }

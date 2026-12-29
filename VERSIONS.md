@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.50.000 | 2026-12-29 | Update | — | Snow Watch: one low in seven ensembles, more layers for ECMWF's AIFS, and the Met Office's runs sooner | The Christmas list (Dec) |
 | 1.49.004 | 2026-12-29 | Patch | — | Admin settings open with an ad blocker on | iPhone app and Admin (Dec) |
 | 1.49.003 | 2026-12-29 | Patch | 1a0d95b | MWUK from the newest run of every model, and ECMWF's runs on the site sooner | The Christmas list (Dec) |
 | 1.49.002 | 2026-12-29 | Patch | 6f15523 | Lighter Chances maps, and the M5 and the M6 back in the road forecast | The Christmas list (Dec) |

@@ -66,7 +66,14 @@ const WARM_ONLY = { ecmwf_ensm: ['t2', 'mslp'], gefs_mean: ['t2'] };
    Global 75, GDPS 200). MWUK needs these layers of theirs anyway: they are made as the runs come in, after the much-used ones of
    the UKV, ECMWF and GFS, so the maps are there an hour and more sooner and MWUK waits for less. */
 const MEMBERS_FIRST = ['precip_rate', 't2', 'mslp', 'gust10', 'wind10', 'precip_total'];
-for (const m of ['icon_europe', 'icon', 'arpege', 'mo_global', 'gdps']) WARM_ONLY[m] = MEMBERS_FIRST;
+for (const m of ['icon_europe', 'icon', 'arpege', 'mo_global', 'gdps', 'aigfs']) WARM_ONLY[m] = MEMBERS_FIRST;
+/* and the kind of precipitation and the snowfall of those whose MWUK takes: its own new run makes them second and third (MWUK_FIRST), and that evening
+   waited for the Global's and GDPS's, a minute and a half each */
+for (const m of ['icon_europe', 'arpege', 'mo_global', 'gdps']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total'];
+/* never made ahead: the AIFS's CAPE, worked out from 17 fields a step, took one of the server's two cores for three minutes */
+const NOT_AHEAD = { aifs: ['cape_mu'] };
+/** The layers of a model's run that are made first, before anyone asks for them. */
+export const aheadLayers = (m) => (OWN_WARM[m.id] || WARM_ONLY[m.id] || PREFETCH).filter((v) => m.variables?.includes(v) && !NOT_AHEAD[m.id]?.includes(v));
 /* the Storm replays' runs are fixed moments in the past: each storm's pressure and gusts are made once in
    the background (kept for good: mdata/catalog.py KEEP_ALL), so a storm opens at once; the rest when opened.
    Never a "next run" either. */
@@ -391,10 +398,10 @@ function pump() {
     if (!w) {
       if (!job.prefetch) makeRoom(grid);
       else {
-        if (more) {                                                        // the warming's other work gives way to it (never the Location page's, a person's, or MWUK's new run)
+        if (more) {                                                        // the warming's other work gives way to it (never the Location page's, a person's, or MWUK's new run), our own over Europe first: mostly they wait for others
           const lesser = (k) => { const [lane, tier] = rankOf(...k.split('/'), true); return lane === 2 && tier !== NEW_TIER; };
-          const theirs = new Set([...running].filter(([k, e]) => e.prefetch === true && !WIDE_OWN[modelOf(k)] && lesser(k)).map(([, e]) => e.worker));
-          giveWay(workers.busy(grid).filter((x) => theirs.has(x)));
+          const theirs = new Map([...running].filter(([k, e]) => e.prefetch === true && lesser(k)).map(([k, e]) => [e.worker, WIDE_OWN[modelOf(k)] ? 0 : 1]));
+          giveWay(workers.busy(grid).filter((x) => theirs.has(x)).sort((a, b) => theirs.get(a) - theirs.get(b)));
         }
         workers.grow(grid, most + (grid === 'eu' && (uk || wide.length) ? 1 : 0));
       }
@@ -527,7 +534,7 @@ const HOLD_MS = 3 * 3600e3;
 const HOLD_OTHERS_MS = 3600e3;           // the models with only a few layers made ahead (WARM_ONLY): an hour at the most
 async function runReady(m, r) {
   const tag = runTag(r.run);
-  const vs = PREFETCH.filter((x) => m.variables?.includes(x) && (MWUK_BOTH.has(m.id) ? MWUK_FIRST : OWN_WARM[m.id] || WARM_ONLY[m.id] || PREFETCH).includes(x));
+  const vs = aheadLayers(m).filter((x) => PREFETCH.includes(x) && (!MWUK_BOTH.has(m.id) || MWUK_FIRST.includes(x)));
   const ok = await Promise.all(vs.map(async (v) => {
     if (settled.has(`${m.id}/${tag}/${v}`)) return true;
     const st = await readJsonAsync(path.join(frameDir(m.id, tag, v), 'status.json'));
@@ -826,6 +833,13 @@ function prewalkMF(cat) {
   }
 }
 
+/* A run that is coming in is added to by the dozen steps, not at every round: some of its layers are worked out from all of its steps again each time */
+const DOZEN = 12;
+async function worthMore(model, r, v) {
+  const st = await readJsonAsync(path.join(frameDir(model, runTag(r.run), v), 'status.json'));
+  return st?.state !== 'complete' || r.steps.length - (st.steps?.length || 0) >= DOZEN;
+}
+
 /* A run is out (server/runWatch.js): its model's runs are read again by themselves, in seconds, beside the radar's turn too; right after a round of all
    models when one is under way. */
 const landed = new Set();
@@ -841,6 +855,7 @@ function refreshCatalog(only = null) {
   if (catalogBusy) return;
   if (aheadBusy && !only) { roundDue = true; return; }               // the radar's turn takes a minute or so: right after it, then
   if (!only) roundDue = false;
+  if (aheadBusy && only?.includes('mix')) { only = only.filter((x) => x !== 'mix'); roundDue = true; }          // MWUK SHORT's run begins with the radar, whose turn it is: with the round right after it
   catalogBusy = true;
   /* a catalogue that hangs (it wrote catalog.json at 18:25 on 30 Nov 2026 and then sat for days, waiting on
      the network or the failing D: drive) held catalogBusy, so no new run was ever cubed for the Location
@@ -870,11 +885,11 @@ function refreshCatalog(only = null) {
         if (!r) continue;
         const tag = r.run.replace(/[-:]/g, '').replace(/\+0000$/, 'Z').slice(0, 13) + 'Z';
         const only = OWN_WARM[m.id] || WARM_ONLY[m.id];
-        const first = (only || PREFETCH).filter((x) => m.variables?.includes(x));
+        const first = aheadLayers(m);
         /* the run that is coming in: its much-used layers as its files come (29 Dec 2026). Not the totals of the Met Office's models, which are added up
            from every step again each time there is one more */
         const coming = OWN_WARM[m.id] ? null : comingRun(m);
-        if (coming) for (const v of first) if (v !== 'precip_total' || !['ukv', 'mo_global'].includes(m.id)) warm.push([m.id, runTag(coming.run), v]);
+        if (coming) for (const v of first) if (!(['precip_total', 'snow_total'].includes(v) && ['ukv', 'mo_global'].includes(m.id)) && await worthMore(m.id, coming, v)) warm.push([m.id, runTag(coming.run), v]);
         const popular = only || WARM === 'prefetch' ? [] : POPULAR.filter((x) => m.variables?.includes(x) && !first.includes(x));
         const rest = WARM === 'all' && r.complete && !WARM_FIRST_ONLY.has(m.id) && !only ? (m.variables || []).filter((x) => !first.includes(x) && !popular.includes(x)) : [];
         for (const v of [...first, ...popular, ...rest]) warm.push([m.id, tag, v]);
@@ -1133,7 +1148,7 @@ export function mountModelData(app) {
     refreshCatalog();
     setInterval(() => refreshCatalog(), 3 * 60 * 1000).unref();      // every model's runs and steps
     /* and ECMWF's, GFS's and the ensembles' new runs within seconds (server/runWatch.js) */
-    const listed = (id) => { const c = catalogNow(); return [...(c?.models || []), ...(c?.ensembles || [])].find((m) => m.id === id)?.runs?.map((r) => r.run) || []; };
+    const listed = (id) => { const c = catalogNow(); return [...(c?.models || []), ...(c?.ensembles || [])].find((m) => m.id === id)?.runs?.map((r) => ({ run: r.run, to: r.steps?.at(-1) ?? -1 })) || []; };
     createWatch({ runsOf: listed, seenOf: (id) => arrivals[id] || {}, here: (models, run) => { console.log(`[modeldata] the ${new Date(run).getUTCHours()} UTC run of ${models[0]} is out`); takeIn(models); } }).begin();
     setInterval(() => watchJobs().catch(() => {}), 5 * 60 * 1000).unref();   // a layer that stands still
     radarFirst = readRadarStart();
