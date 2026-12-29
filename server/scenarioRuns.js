@@ -30,7 +30,7 @@ function runTool({ day, from }, tell, python) {
     const p = spawn(py.cmd, ['-m', 'mdata.day_scenarios', day, from], { cwd: TOOL, windowsHide: true,
       env: { ...process.env, ...py.env, MDATA_GRID: 'eu', PYTHONIOENCODING: 'utf-8', OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1' } });
     let out = '', err = '', part = '';
-    const timer = setTimeout(() => p.kill(), 15 * 60e3);
+    const timer = setTimeout(() => p.kill(), 40 * 60e3);   // all four take a quarter of an hour or more on a busy server; what is read is kept, so another go carries on
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => {
       const lines = (part + d).split('\n');

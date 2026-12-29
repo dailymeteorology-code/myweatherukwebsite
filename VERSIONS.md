@@ -21,10 +21,11 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.51.001 | 2026-12-29 | Patch | — | Scenarios graphic: the support table has the cards' own names | iPhone app and Admin (Dec) |
+| 1.51.002 | 2026-12-29 | Patch | — | Scenarios graphic: all models together may take up to 40 minutes, and the page says how long the first time takes | iPhone app and Admin (Dec) |
+| 1.51.001 | 2026-12-29 | Patch | a70a335 | Scenarios graphic: the support table has the cards' own names | iPhone app and Admin (Dec) |
 | 1.51.000 | 2026-12-29 | Update | bccd1d6 | Graphic Studio: the new Scenarios graphic — the UK close up with each scenario's snow, rain or gusts, its likelihood, and whether it gains or loses support, from one ensemble or all | iPhone app and Admin (Dec) |
 | 1.50.000 | 2026-12-29 | Update | 4bd201f | Snow Watch: one low in seven ensembles, more layers for ECMWF's AIFS, and the Met Office's runs sooner | The Christmas list (Dec) |
-| 1.49.004 | 2026-12-29 | Patch | — | Admin settings open with an ad blocker on | iPhone app and Admin (Dec) |
+| 1.49.004 | 2026-12-29 | Patch | 585cd27 | Admin settings open with an ad blocker on | iPhone app and Admin (Dec) |
 | 1.49.003 | 2026-12-29 | Patch | 1a0d95b | MWUK from the newest run of every model, and ECMWF's runs on the site sooner | The Christmas list (Dec) |
 | 1.49.002 | 2026-12-29 | Patch | 6f15523 | Lighter Chances maps, and the M5 and the M6 back in the road forecast | The Christmas list (Dec) |
 | 1.49.001 | 2026-12-29 | Patch | 4787949 | Explanations and run dates in every language | The Christmas list (Dec) |
