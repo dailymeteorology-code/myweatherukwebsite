@@ -68,7 +68,7 @@ FIELDS = {
     'ceiling':    dict(label='Cloud base (ceiling)', unit='m', lo=0, hi=5000, scale='sqrt'),
     # added 10 Dec 2026 for the Ensemble view's graphs and its weather patterns (mdata/regimes.py): only where an
     # ensemble publishes the field itself (ECMWF ENS: 2d, sd + rsn, t/gh at 850/500 hPa, lcc, tcwv; AIFS ENS: 2d,
-    # t/z at 850/500 hPa, lcc; GEFS: TMP 850, HGT 500, HGT at the 0 C isotherm; ICON-EU-EPS: T/FI at 850/500, TQV)
+    # t/z at 850/500 hPa, lcc, tcw; GEFS: TMP 850, HGT 500, HGT at the 0 C isotherm; ICON-EU-EPS: T/FI at 850/500, TQV)
     'z500':       dict(label='500 hPa height', unit='dam', lo=460, hi=600),
     't850':       dict(label='Temperature at 850 hPa', unit='°C', lo=-45, hi=35),
     'frzl':       dict(label='Freezing level', unit='m', lo=0, hi=6000),
@@ -205,7 +205,7 @@ class ECMWFEns:
             p = P[0]
             return raw_at(h, p) / (98.0665 if p.startswith('z@') else 10.0)
         if f == 'pw':
-            return raw_at(h, 'tcwv')
+            return raw_at(h, P[0])
         if f == 'snow_depth':                              # metres of water and the snow's density -> cm of snow
             sd, rsn = raw_at(h, 'sd'), raw_at(h, 'rsn')
             with np.errstate(all='ignore'):
@@ -225,7 +225,8 @@ class AIFSEns(ECMWFEns):
     id, label, members = 'aifs_ens', 'ECMWF AIFS ENS (AI)', 50
     PARAMS = {'wind': ['10u', '10v'], 't2': ['2t'], 'precip_6h': ['tp'], 'precip_24h': ['tp'], 'snow_24h': ['sf'],
               'mslp': ['msl'], 'tcc': ['tcc'],
-              'td2': ['2d'], 't850': ['t@850'], 'z500': ['z@500'], 'lcc': ['lcc']}      # 10 Dec 2026
+              'td2': ['2d'], 't850': ['t@850'], 'z500': ['z@500'], 'lcc': ['lcc'],      # 10 Dec 2026
+              'pw': ['tcw'], 'runoff_24h': ['rowe']}                                    # 29 Dec 2026: it gives these two as well
     fields = list(PARAMS)
 
     def base(self, run, h, host):
@@ -235,7 +236,7 @@ class AIFSEns(ECMWFEns):
         return list(range(0, 361, 6))
 
     def field(self, run, h, f, raw_at):
-        if f in ('precip_6h', 'precip_24h', 'snow_24h'):
+        if f in ('precip_6h', 'precip_24h', 'snow_24h', 'runoff_24h'):
             # AIFS writes accumulations in kg m-2, which is already mm (IFS: metres)
             win = 6 if f == 'precip_6h' else 24
             if h == 0:

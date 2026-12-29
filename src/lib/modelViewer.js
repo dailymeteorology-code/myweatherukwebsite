@@ -29,7 +29,7 @@ export const API = '/api/modeldata';
    models moved to the wide grid, 26 Oct 2026, so their old UK-grid frames must not come from cache) */
 const FRAME_V = 4;                                        // 4: the wide grid grew (15 Nov 2026)
 /* and per layer, when one layer's frames change: ptype v2 (12 Nov 2026) carries its kind and strength */
-const VAR_V = { ptype: 2, snow_cond: 2, rain_chance: 2 };
+const VAR_V = { ptype: 2, snow_cond: 2, rain_chance: 2, soil_m: 2 };          // soil_m 2 (29 Dec 2026): the AIFS's is no longer dry along the coasts
 /* and per model, when a model's frames change: AIFS v2 (13 Nov 2026) its precipitation no longer 1000x */
 /* ICON-EU 2: its weather symbols and precipitation types remade with rounded edges (15 Nov 2026) */
 /* GDPS 3: its rain rates no longer 1000x at most steps, its own type codes read right (15 Nov 2026) */
@@ -538,7 +538,7 @@ const SPREAD = (top) => ({ stops: [[0, '#ffffff', 0], [top * 0.05, '#e0f2fe', 12
 ticks: [0.05, 0.1, 0.2, 0.3, 0.4, 0.6, 0.8].map((f) => +(top * f).toFixed(1)) });
 Object.assign(SCALES, {
   t2_spread: SPREAD(10), mslp_spread: SPREAD(20),
-  gust_ensmax: SCALES.gust10, precip_24h_ensmax: SCALES.precip_24h, runoff_24h: SCALES.precip_24h, snow_24h: SCALES.snow_acc,
+  gust_ensmax: SCALES.gust10, precip_24h_ensmax: SCALES.precip_24h, runoff_24h: SCALES.precip_24h, snow_24h: SCALES.snow_acc, soil_m28: SCALES.soil_m,
 });
 
 /* On the light map (the STRATA look) white has nothing to stand out against: cloud is a cool grey

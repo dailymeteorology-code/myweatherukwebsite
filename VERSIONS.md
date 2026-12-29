@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.49.003 | 2026-12-29 | Patch | — | MWUK from the newest run of every model, and ECMWF's runs on the site sooner | The Christmas list (Dec) |
-| 1.49.002 | 2026-12-29 | Patch | — | Lighter Chances maps, and the M5 and the M6 back in the road forecast | The Christmas list (Dec) |
+| 1.50.000 | 2026-12-29 | Update | — | Snow Watch: one low in seven ensembles, more layers for ECMWF's AIFS, and the Met Office's runs sooner | The Christmas list (Dec) |
+| 1.49.003 | 2026-12-29 | Patch | 1a0d95b | MWUK from the newest run of every model, and ECMWF's runs on the site sooner | The Christmas list (Dec) |
+| 1.49.002 | 2026-12-29 | Patch | 6f15523 | Lighter Chances maps, and the M5 and the M6 back in the road forecast | The Christmas list (Dec) |
 | 1.49.001 | 2026-12-29 | Patch | 4787949 | Explanations and run dates in every language | The Christmas list (Dec) |
 | 1.49.000 | 2026-12-29 | Update | 3793906 | MWUK SHORT reaches almost five days ahead | The Christmas list (Dec) |
 | 1.48.020 | 2026-12-29 | Patch | 6ddbc4d | The July story shows its picture when it is shared | The Christmas list (Dec) |

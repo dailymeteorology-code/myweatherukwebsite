@@ -198,6 +198,7 @@ export const LAYER_DESC = {
   soil_t162: 'The soil temperature 1.6 m down',
   soil_m: 'How wet the soil is near the surface',
   soil_m27: 'How wet the soil is 9–27 cm down',
+  soil_m28: 'How wet the soil is 7–28 cm down',
   soil_m81: 'How wet the soil is 27–81 cm down',
   orog: 'The hills as the model sees them',
   swh: 'The height of the bigger waves',

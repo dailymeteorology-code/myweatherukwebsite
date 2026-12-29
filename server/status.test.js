@@ -159,6 +159,35 @@ test('the snow model says when its maps of the air have stopped, for the UK and 
   assert.deepEqual(await ask(run(12), run(null)), [DEG, DEG]);
 });
 
+test('Snow Watch is judged by its last update for as long as runs of its event are to come, and leaves the list once it is over', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-')), now = Date.now();
+  let answer = null;
+  const srv = http.createServer((req, res) => {
+    const mine = req.url === '/api/snow-watch' && answer;
+    res.writeHead(mine ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(mine || {}));
+  });
+  await new Promise((r) => { srv.listen(0, '127.0.0.1', r); });
+  t.after(() => srv.close());
+  const ask = async (a) => {
+    answer = a;
+    const routes = {};
+    mountStatus({ get: (p, h) => { routes[p] = h; } }, {
+      base: `http://127.0.0.1:${srv.address().port}`, dir, timers: false, env: {}, notify: null,
+      db: { resolveSession: () => null, list: () => [] }, frostRuns: async () => [], novaHealth: () => ({ run_id: null, init_utc: null, sync: {} }),
+    });
+    let body = null;
+    await routes['/api/status']({}, { set() {}, status() { return this; }, json(b) { body = b; } });
+    return body.groups.flatMap((g) => g.items).find((x) => x.id === 'snowwatch')?.state;
+  };
+  const made = (hours, next = [{ id: 'ifs' }], over = false) => ({ wait: { over, next }, watch: { updated: new Date(now - hours * H).toISOString() } });
+  assert.equal(await ask(null), OUT);
+  assert.equal(await ask({ wait: { over: false, next: [{ id: 'ifs' }] }, watch: null }), DEG);       // the first one is being made
+  assert.deepEqual([await ask(made(2)), await ask(made(12)), await ask(made(30))], [OK, DEG, OUT]);
+  assert.equal(await ask(made(30, [])), OK);                                                      // its last run is in: nothing more to come
+  assert.equal(await ask(made(30, [], true)), undefined);
+});
+
 /* 26 Dec 2026: the Met Office's radar stopped at 14:15 and the maps went on calling that picture live */
 test('a live feed is late, then down, by the age of its newest picture', () => {
   const now = Date.UTC(2026, 11, 26, 15, 45), at = (m) => new Date(now - m * 60e3).toISOString();

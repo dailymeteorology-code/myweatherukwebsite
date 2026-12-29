@@ -73,6 +73,39 @@ def test_mwuks_run_that_waited_is_listed_with_it(monkeypatch):
     assert not given                                                    # an ensemble is no member of MWUK's
 
 
+def test_mwuk_shorts_run_is_listed_with_the_ukvs_where_it_is_asked_for(monkeypatch):
+    monkeypatch.setattr(MODELS['ukv'], 'runs', lambda n=None: [(T[2], list(range(13)))], raising=False)
+    monkeypatch.setattr(catalog, 'mwuk_entries', lambda models: [])
+    asked = []
+
+    def short(models, before=None):
+        asked.append((next(m for m in models if m['id'] == 'ukv')['runs'][0]['run'], before))
+        return [{'id': 'mix', 'runs': [{'run': 'new'}]}, {'id': 'mix_eu', 'runs': [{'run': 'new'}]}]
+    monkeypatch.setattr(catalog, 'short_entries', short)
+    was = {'id': 'mix', 'runs': [{'run': 'old'}]}
+    put(dict(OLD, models=OLD['models'] + [was]))
+    catalog.only(['ukv'])                                               # in the radar's turn: with the round right after it
+    assert not asked and read()['models'][4] == was
+    catalog.only(['ukv', 'mix'])
+    assert asked == [(T[2].isoformat(), was)]
+    assert [(m['id'], m['runs'][0]['run']) for m in read()['models'][3:]] == [('consensus', 'ours'), ('mix', 'new'), ('mix_eu', 'new')]
+
+
+def test_the_order_of_the_models_on_the_page(monkeypatch):
+    """MWUK SHORT, MWUK, MWUK over Europe, MWUK SHORT there: as the page has them."""
+    from mdata import ahead, europe
+    begun = []
+    monkeypatch.setattr(catalog, 'mix_entry', lambda models, before=None: {'id': 'mix', 'runs': [{'run': 'a'}]} if models else None)
+    monkeypatch.setattr(ahead, 'begin', lambda runs: begun.append(runs))
+    monkeypatch.setattr(europe, 'short_entry', lambda models: {'id': 'mix_eu', 'runs': [{'run': [m['id'] for m in models]}]})
+    a, b = catalog.short_entries([{'id': 'ukv'}, {'id': 'consensus'}])
+    assert a['id'] == 'mix' and begun == [a['runs']] and b['id'] == 'mix_eu' and b['runs'][0]['run'] == ['ukv', 'mix'] and b['made'] == MODELS['mix_eu'].made
+    assert catalog.short_entries([]) == [] and len(begun) == 1
+    monkeypatch.setattr(ahead, 'begin', lambda runs: 1 / 0)              # listed with the radar's image or without
+    monkeypatch.setattr(europe, 'short_entry', lambda models: 1 / 0)
+    assert [m['id'] for m in catalog.short_entries([{'id': 'ukv'}])] == ['mix']
+
+
 def test_a_listing_that_fails_leaves_the_runs_there_were(monkeypatch):
     put(OLD)
     monkeypatch.setattr(MODELS['ifs'], 'runs', lambda n=None: 1 / 0, raising=False)

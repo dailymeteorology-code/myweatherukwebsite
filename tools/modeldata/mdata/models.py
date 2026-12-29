@@ -22,6 +22,7 @@ import re
 import threading
 import time
 import urllib.request
+import weakref
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -278,6 +279,7 @@ VARIABLES = {
     'soil_t54':     dict(label='Soil temperature (54 cm down)', unit='°C', group='Radiation & surface', lo=-30, hi=50),
     'soil_t162':    dict(label='Soil temperature (1.6 m down)', unit='°C', group='Radiation & surface', lo=-30, hi=50),
     'soil_m27':     dict(label='Soil moisture (9-27 cm)', unit='%', group='Radiation & surface', lo=0, hi=100),
+    'soil_m28':     dict(label='Soil moisture (7-28 cm)', unit='%', group='Radiation & surface', lo=0, hi=100),   # ECMWF's second layer (29 Dec 2026)
     'soil_m81':     dict(label='Soil moisture (27-81 cm)', unit='%', group='Radiation & surface', lo=0, hi=100),
     'orog':         dict(label="Model's ground height", unit='m', group='Radiation & surface', lo=-450, hi=4500),
     't300':         dict(label='Temperature 300 hPa', unit='°C', group='Upper air', lo=-70, hi=-10),
@@ -367,6 +369,14 @@ def _rh_from_q(t, q, p_hpa):
     """Relative humidity (%) from temperature (C) and specific humidity (kg/kg) at a pressure level."""
     e = q * p_hpa / (0.622 + 0.378 * q)
     return np.clip(100.0 * e / (6.112 * np.exp(17.67 * t / (t + 243.5))), 0, 100)
+
+
+def _rh_ecmwf(t, q, p_hpa):
+    """Relative humidity (%) as ECMWF gives it: against water above 0 C, against ice below -23 C, and between the two in between (IFS
+    documentation, part IV). The IFS's own r at 500 hPa comes out of its t and q to 1.6; against water alone it reads 11 too low there."""
+    liquid = np.clip((t + 23.0) / 23.0, 0, 1) ** 2
+    es = liquid * 6.1121 * np.exp(17.502 * t / (t + 240.97)) + (1 - liquid) * 6.1121 * np.exp(22.587 * t / (t + 273.86))
+    return np.clip(100.0 * q * p_hpa / (0.62198 + 0.37802 * q) / es, 0, 100)
 
 
 def _kindex(t850, t700, t500, rh850, rh700):
@@ -872,7 +882,8 @@ class ECMWF:
     def runs(self, n=None):
         return recent_runs(self._has, self.schedule, self.cycles, n=n)
 
-    def _get(self, run, h, wants, wave=False):
+    def _get(self, run, h, wants, wave=False, native=False):
+        """Some fields of a step on the display grid, or each as its file has it: (values, GRIB header), on the model's own grid."""
         idx = self.index(run, h, wave)
         ranges, names = [], []
         for w in wants:
@@ -886,6 +897,8 @@ class ECMWF:
             ranges.append((rec['_offset'], rec['_offset'] + rec['_length'] - 1, len(names)))
             names.append(w)
         blobs = self._pieces(run, h, wave, ranges)
+        if native:
+            return [decode_grib(blobs[i]) for i in range(len(names))]
         out = []
         for i in range(len(names)):
             a, meta = decode_grib(blobs[i])
@@ -989,6 +1002,7 @@ class ECMWF:
 AIFS_T = (1000, 925, 850, 700, 600, 500, 400, 300, 250, 200)     # the levels CAPE is summed over
 AIFS_Q = (1000, 925, 850, 700, 600, 500, 400)                     # moisture above 400 hPa is too little to matter
 AIFS_Z = (1000, 925, 850, 700, 600, 500, 400)                     # the freezing levels' search
+AIFS_WARM = (925, 850, 700)                                       # where a layer above 0 C lies when rain freezes at the ground
 
 
 class AIFS(ECMWF):
@@ -1006,35 +1020,135 @@ class AIFS(ECMWF):
                 wbfz=[('pl', 't', p) for p in AIFS_Z] + [('pl', 'q', p) for p in AIFS_Z] + [('pl', 'gh', p) for p in AIFS_Z],
                 li=[('sfc', '2t'), ('sfc', '2d'), ('sfc', 'sp'), ('pl', 't', 500)],
                 cape_mu=[('sfc', '2t'), ('sfc', '2d'), ('sfc', 'sp')] + [('pl', 't', p) for p in AIFS_T] + [('pl', 'q', p) for p in AIFS_Q],
-                snow_cover=[('sfc', 'fscov')], soil_t=[('sol', 'sot', 1)], soil_m=[('sol', 'vsw', 1)])
+                snow_cover=[('sfc', 'fscov')], soil_t=[('sol', 'sot', 1)], soil_m=[('sol', 'vsw', 1)],
+                # added 29 Dec 2026, the user: "make it so the ECMWF AIFS has precipitation type and any other missing variable": the rest of
+                # what it publishes, and what the other models' maps are made from that it has too. It gives no gusts, visibility, depth of
+                # lying snow, highest and lowest temperatures, heat fluxes or waves: those stay away
+                rain_total=[('sfc', 'tp'), ('sfc', 'sf')], runoff_total=[('sfc', 'rowe')], sp=[('sfc', 'sp')], q2=[('sfc', '2d'), ('sfc', 'sp')],
+                rh925=[('pl', 't', 925), ('pl', 'q', 925)], rh500=[('pl', 't', 500), ('pl', 'q', 500)],
+                wind200=[('pl', 'u', 200), ('pl', 'v', 200)], vort500=[('pl', 'u', 500), ('pl', 'v', 500)],
+                shear6=[('pl', 'u', 500), ('pl', 'v', 500), ('sfc', '10u'), ('sfc', '10v')],
+                showalter=[('pl', 't', 850), ('pl', 'q', 850), ('pl', 't', 500)],
+                soil_t18=[('sol', 'sot', 2)], soil_m28=[('sol', 'vsw', 2)])
+    # pressure levels as they are: layer -> (field, hPa, added, times)
+    LEVEL = {'t300': ('t', 300, -273.15, 1.0), 't50hpa': ('t', 50, -273.15, 1.0), 't10hpa': ('t', 10, -273.15, 1.0),
+             'z50hpa': ('gh', 50, 0.0, 0.1), 'z10hpa': ('gh', 10, 0.0, 0.1), 'u10hpa': ('u', 10, 0.0, 1.0), 'w500': ('w', 500, 0.0, 1.0)}
+
+    def __init__(self):
+        super().__init__()
+        self._lock, self._sums, self._still = threading.Lock(), weakref.WeakValueDictionary(), {}
 
     def schedule(self, run):
         return list(range(0, 361, 6))                      # every run to T+360 (it was T+240 here until 16 Nov 2026)
 
-    variables = ['precip_rate', 'rain_rate', 'conv_rain', 'precip_total', 'conv_total', 'ptype', 'snow_rate', 'frozen_pct', 'snow_total',
-                 'snow_acc', 'snow_cover', 'frz', 'wbfz', 't2', 'td2', 'rh2', 'tskin', 'feels', 'windchill', 'wind10', 'wdir10', 'wind100',
-                 'mslp', 'tcc', 'lcc', 'mcc', 'hcc', 'cape_mu', 'li', 'kindex', 'pw', 'wbpt850', 't925', 't850', 't700', 't500', 'z850',
-                 'z500', 'thick', 'rh850', 'rh700', 'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'w700', 'sw_down',
-                 'lw_down', 'soil_t', 'soil_m', 'wx']
+    variables = ['precip_rate', 'rain_rate', 'conv_rain', 'precip_total', 'rain_total', 'conv_total', 'ptype', 'runoff_total', 'snow_rate',
+                 'frozen_pct', 'snow_total', 'snow_acc', 'snow_cover', 'frz', 'wbfz', 't2', 'td2', 'rh2', 'q2', 'tskin', 'feels', 'windchill',
+                 'wind10', 'wdir10', 'wind100', 'mslp', 'sp', 'tcc', 'lcc', 'mcc', 'hcc', 'cape_mu', 'li', 'showalter', 'kindex', 'shear6', 'pw',
+                 'wbpt850', 't925', 't850', 't700', 't500', 't300', 'z850', 'z500', 'thick', 'rh925', 'rh850', 'rh700', 'rh500', 'wind925',
+                 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'wind200', 'w700', 'w500', 'vort500', 'z10hpa', 't10hpa', 'u10hpa',
+                 'z50hpa', 't50hpa', 'sw_down', 'lw_down', 'soil_t', 'soil_t18', 'soil_m', 'soil_m28', 'orog', 'wx']
+
+    def _since_start(self, run, h):
+        """Its precipitation and its snowfall since the run began (mm), to come. What fell in a step is two of these, its own less the
+        step before's: shared by the steps being made at the same time, and forgotten with them."""
+        with self._lock:
+            got = self._sums.get((run, h))
+            if got is not None:
+                return got
+            got = self._sums[(run, h)] = cf.Future()
+        try:
+            got.set_result([a * self.MM for a in self._get(run, h, [('sfc', 'tp'), ('sfc', 'sf')])])
+        except Exception as e:                                            # noqa: BLE001  (for whoever waits for it: the next to ask tries again)
+            with self._lock:
+                self._sums.pop((run, h), None)
+            got.set_exception(e)
+        return got
+
+    def _fell(self, run, h, prev_h):
+        """What fell since the step before (mm), and how much of it (0-1) as the model's own snow."""
+        now, was = self._since_start(run, h), self._since_start(run, prev_h)
+        (tp, sf), (tp0, sf0) = now.result(), was.result()
+        dp = np.maximum(tp - tp0, 0)
+        return dp, np.clip(np.maximum(sf - sf0, 0) / np.maximum(dp, 1e-6), 0, 1)
+
+    def _ptype(self, run, h, prev_h):
+        """The kind and strength of what fell since the step before, by the model's own snowfall (the shares of derived.precip_type), from its
+        own fields and not from the maps of its rates, so that the step on screen is there first. Ice is rain onto freezing ground, where
+        its own profile has a layer above 0 C over it for the snow to have melted in."""
+        from .derived import RT_LO, SLEET_SHARE, SNOW_SHARE, typed_rate
+        dp, share = self._fell(run, h, prev_h)
+        rate = dp / (h - prev_h)
+        code = np.select([share >= SNOW_SHARE, share >= SLEET_SHARE], [5, 7], 1)
+        ice = (code == 1) & (rate >= RT_LO)
+        if ice.any():
+            ice &= self._get(run, h, [('sfc', '2t')])[0] <= 273.15
+        if ice.any():
+            sp, *ts = self._get(run, h, [('sfc', 'sp')] + [('pl', 't', p) for p in AIFS_WARM])
+            ice &= np.any([(sp > 100.0 * p) & (t > 273.15) for p, t in zip(AIFS_WARM, ts)], axis=0)
+        return typed_rate(rate, np.where(ice, 3, code))
+
+    def _soil_water(self, run, h, want):
+        """How wet the soil is (0-1). The files give the mean over a cell with its water counted as dry, so that every coast looked like a desert
+        (29 Dec 2026: 3 % at Brighton, 36 % ten miles inland): a cell that is part water takes the mean of the whole-land ones up to two cells
+        away; an island without any, that of its own land (no more than its wettest kind of soil holds, 76.6 %); one too small to fill a cell, none."""
+        a, meta = self._get(run, h, [want], native=True)[0]
+        a, share = (np.reshape(x, (meta['Nj'], meta['Ni'])) for x in (a, self._fixed(run, ('sfc', 'lsm'))[0]))
+        soil, whole = np.isfinite(a), np.isfinite(a) & (share >= 0.9)
+
+        def about(x, k):                                                  # the sum over the cells up to k away
+            for axis in (0, 1):
+                x = sum(np.roll(x, j, axis) for j in range(-k, k + 1))
+            return x
+        n, land = about(whole.astype(np.float32), 2), about(np.where(soil, share, 0), 1)
+        isle = np.where(land >= 1, np.minimum(about(np.where(soil, a, 0), 1) / np.maximum(land, 1), 0.766), np.nan)
+        mean = np.where(n > 0, about(np.where(whole, a, 0), 2) / np.maximum(n, 1), isle)
+        return self._to_display(np.where(soil & ~whole, mean, a), meta)
+
+    def _fixed(self, run, want):
+        """What never changes, from a run's first step: its hills, its share of land, or the soil's own land. (values, GRIB header) on its own grid."""
+        if want not in self._still:
+            self._still[want] = self._get(run, 0, [want], native=True)[0]
+        return self._still[want]
 
     def field(self, run, h, var, prev_h, prev_raw=None):
         S = self.SPEC.get(var)
         if var in ('snow_rate', 'conv_rain'):
             return self._get(run, h, S)[0] * self.MM                      # mm since the start; job.py differences them
-        if var == 'rain_rate':
+        if var in ('rain_rate', 'rain_total'):
             tp, sf = self._get(run, h, S)
-            return (tp - sf) * self.MM
+            return (tp - sf) * self.MM if var == 'rain_rate' else np.maximum(tp - sf, 0) * self.MM
+        if var == 'runoff_total':
+            return self._get(run, h, S)[0] * self.MM
+        if var == 'ptype':
+            return self._ptype(run, h, prev_h) if h and prev_h is not None else np.zeros((NY, NX), np.float32)
         if var == 'frozen_pct':                                           # the snowfall's share of what fell since the step before
             if not h or prev_h is None:
                 return np.full((NY, NX), np.nan, np.float32)
-            tp, sf = self._get(run, h, S)
-            tp0, sf0 = self._get(run, prev_h, S)
-            dp, ds = np.maximum(tp - tp0, 0) * self.MM, np.maximum(sf - sf0, 0) * self.MM
-            return np.where(dp >= 0.1, 100.0 * np.clip(ds / np.maximum(dp, 1e-6), 0, 1), np.nan).astype(np.float32)
+            dp, share = self._fell(run, h, prev_h)
+            return np.where(dp >= 0.1, 100.0 * share, np.nan).astype(np.float32)
+        if var in self.LEVEL:
+            name, p, add, times = self.LEVEL[var]
+            return (self._get(run, h, [('pl', name, p)])[0] + add) * times
         if var in ('rh700', 'wbpt850'):
             t, q = self._get(run, h, S)
             p = 700.0 if var == 'rh700' else 850.0
             return _rh_from_q(t - 273.15, q, p) if var == 'rh700' else _theta_w(_theta_e(t, q, p))
+        if var in ('rh925', 'rh500'):
+            t, q = self._get(run, h, S)
+            return _rh_ecmwf(t - 273.15, q, float(var[2:]))
+        if var == 'wind200':
+            return np.hypot(*self._get(run, h, S)) * MPH
+        if var == 'vort500':                                              # of its own winds, on its own grid
+            from .models_more import _vort_ll
+            (u, meta), (v, _) = self._get(run, h, S, native=True)
+            u, v = (np.asarray(a, np.float32).reshape(meta['Nj'], meta['Ni']) for a in (u, v))
+            return self._to_display(_vort_ll(u, v, meta), meta) * 1e5
+        if var == 'shear6':                                               # knots: the 500 hPa wind less the 10 m wind, as GFS's
+            u5, v5, u, v = self._get(run, h, S)
+            return np.hypot(u5 - u, v5 - v) * 1.943844
+        if var == 'showalter':                                            # the 500 hPa air less the 850 hPa air lifted to it
+            t8, q8, t5 = self._get(run, h, S)
+            return (t5 - _parcel_t(t8 * (1000.0 / 850.0) ** 0.2854, _theta_e(t8, q8, 850.0), 500.0)).astype(np.float32)
         if var in ('frz', 'wbfz'):
             A = self._get(run, h, S)
             n = len(AIFS_Z)
@@ -1054,10 +1168,22 @@ class AIFS(ECMWF):
         if var == 'snow_cover':
             a = self._get(run, h, S)[0]
             return np.clip(a * 100.0 if np.nanmax(a) <= 1.01 else a, 0, 100).astype(np.float32)
+        if var == 'sp':
+            return self._get(run, h, S)[0] / 100.0
+        if var == 'q2':
+            td2, sp = self._get(run, h, S)
+            return (_q_from_rh(td2 - 273.15, 100.0, sp / 100.0) * 1000.0).astype(np.float32)
+        if var == 'orog':
+            z, meta = self._fixed(run, ('sfc', 'z'))
+            return self._to_display(z, meta) / 9.80665
         if var == 'soil_t':
             return self._get(run, h, S)[0] - 273.15
-        if var == 'soil_m':
-            return np.clip(self._get(run, h, S)[0] * 100.0, 0, 100).astype(np.float32)
+        if var == 'soil_t18':                                             # the 7-28 cm layer, whose middle is 18 cm down; it has a value under the sea too
+            a, meta = self._get(run, h, S, native=True)[0]
+            soil = np.isfinite(self._fixed(run, ('sol', 'vsw', 1))[0])
+            return self._to_display(np.where(soil, a, np.nan), meta) - 273.15
+        if var in ('soil_m', 'soil_m28'):
+            return np.clip(self._soil_water(run, h, S[0]) * 100.0, 0, 100).astype(np.float32)
         return super().field(run, h, var, prev_h, prev_raw)
 
 
@@ -1859,11 +1985,13 @@ from .models_more import DIFFERENCED_MORE, MODELS_MORE, SOURCES_MORE, VARIABLES_
 for _k, _v in VARIABLES_MORE.items():
     VARIABLES.setdefault(_k, _v)
 MODELS = {m.id: m for m in (UKV(), MOGlobal(), ECMWF(), AIFS(), GFS(), GEFSMean(), GEFSAerosol(), ICON(), ICONEurope(), MixModel(), *MODELS_MORE)}
-# the snow risk as a conditions index (mdata/derived.py), for the UKV and ICON-EU (the Mix lists its own)
+# the snow risk as a conditions index (mdata/derived.py), for the UKV, ICON-EU and the AIFS (the Mix lists its own)
 from .derived import SNOW_COND_MADE                          # noqa: E402
 UKV.variables = UKV.variables + ['snow_cond']
 ICON.variables = ICON.variables + ['snow_cond']
+AIFS.variables = AIFS.variables + ['snow_cond']              # 29 Dec 2026
 UKV.made = ICON.made = {'snow_cond': SNOW_COND_MADE}
+AIFS.made = {'snow_cond': SNOW_COND_MADE, 'soil_m': 2}       # its soil 2: no longer dry along every coast (29 Dec 2026: AIFS._soil_water)
 ICONEurope.variables = ICON.variables
 SOURCES = {
     'ukv': 'Met Office UKV 2 km — AWS open data (uk-deterministic-2km)',

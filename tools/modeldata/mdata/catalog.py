@@ -119,6 +119,28 @@ def mix_entry(models, before=None):
             'made': m.made, 'runs': pairs(by['ukv']['runs'], by['icon']['runs'], (before or {}).get('runs') or ())}
 
 
+def short_entries(models, before=None):
+    """MWUK SHORT's runs, from the UKV's and its other members' (mdata/mix.py): one that has just come begins with the radar's newest image. And the
+    same over the whole of Europe (mdata/europe.py)."""
+    mix = mix_entry(models, before)
+    if not mix:
+        return []
+    out = [mix]
+    try:
+        from .ahead import begin
+        begin(mix['runs'])
+    except Exception as e:                                # noqa: BLE001: a run is listed with it or without
+        print('the radar for MWUK SHORT:', e)
+    try:
+        from .europe import short_entry
+        e = short_entry([m for m in models if m['id'] not in OURS] + [mix])
+        if e and e['id'] in MODELS:
+            out.append(dict(e, variables=list(MODELS[e['id']].variables), made=MODELS[e['id']].made))
+    except Exception as e:                                # noqa: BLE001
+        print('listing over Europe failed:', e)
+    return out
+
+
 def mwuk_entries(models):
     """MWUK's runs, from its members' (mdata/consensus.py), and the same over the whole of Europe (mdata/europe.py)."""
     out = []
@@ -192,8 +214,9 @@ def only(ids):
         new = {i: e for (i, _), e in zip(read, ex.map(lambda x: x[1](), read)) if e.get('runs')}
     for k in ('models', 'ensembles'):
         cat[k] = [new.get(m['id'], m) for m in cat.get(k, [])]
-    if any(i in MODELS for i in new):                       # MWUK's run that waited for this one is listed with it
-        ours = {m['id']: m for m in mwuk_entries(cat['models'])}
+    if any(i in MODELS for i in new):                       # MWUK's run that waited for this one is listed with it, and MWUK SHORT's with the UKV's where it is asked for
+        short = short_entries(cat['models'], next((m for m in cat['models'] if m['id'] == 'mix'), None)) if 'mix' in ids and 'ukv' in new else []
+        ours = {m['id']: m for m in short + mwuk_entries(cat['models'])}
         cat['models'] = [ours.pop(m['id'], m) for m in cat['models']] + list(ours.values())
     cat['generated'] = datetime.now(timezone.utc).isoformat()
     write_json(DATA / 'catalog.json', cat)
@@ -227,22 +250,9 @@ def main():
     frost = frost_entry()
     if frost:
         models.append(frost)
-    mix = mix_entry(models, old.get('mix'))
-    if mix:
-        models.append(mix)
-        try:                                              # a run that has just come begins with the radar's newest image
-            from .ahead import begin
-            begin(mix['runs'])
-        except Exception as e:                            # noqa: BLE001: a run is listed with it or without
-            print('the radar for MWUK SHORT:', e)
-    models += mwuk_entries(models)                         # MWUK's runs, and those over the whole of Europe
-    try:                                                  # and MWUK SHORT's there (mdata/europe.py)
-        from .europe import short_entry
-        e = short_entry(models)
-        if e and e['id'] in MODELS:
-            models.append(dict(e, variables=list(MODELS[e['id']].variables), made=MODELS[e['id']].made))
-    except Exception as e:                                # noqa: BLE001
-        print('listing over Europe failed:', e)
+    short = short_entries(models, old.get('mix'))          # MWUK SHORT's runs, MWUK's, and both over the whole of Europe
+    models += short[:1]
+    models += mwuk_entries(models) + short[1:]
     write_json(DATA / 'catalog.json', {
         'generated': datetime.now(timezone.utc).isoformat(), 'grid': grid_meta('uk'), 'grids': {g: grid_meta(g) for g in GRIDS},
         'variables': VARIABLES, 'models': models, 'ensembles': ensembles, 'ens_fields': ens.FIELDS})

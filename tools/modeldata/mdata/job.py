@@ -379,7 +379,7 @@ def main(model, run_s, var, first=None, threads=None):
         status['seconds'] = round(time.time() - status['started'], 1)
         write_json(d / 'status.json', status)
         return
-    made_here = var == 'ptype' and model in ('ukv', 'mo_global', 'aifs', 'mix', 'mix_eu')   # the Met Office models, AIFS and the Mix give rates, not a type
+    made_here = var == 'ptype' and model in ('ukv', 'mo_global', 'mix', 'mix_eu')   # the Met Office models and the Mix give rates, not a type
     own_wx = var == 'wx' and getattr(M, 'OWN_WX', False)                       # ICON-EU: from its own present weather
     mix_own = model in ('mix', 'mix_eu') and var == 'snow_cond'                 # the Mix blends its two models' own indices (mdata/mix.py)
     if (var in ('wx', 'gust_peak', 'fog_vis') and not own_wx) or (var == 'snow_cond' and not mix_own) or var in ALIASES or made_here:
