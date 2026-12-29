@@ -118,7 +118,7 @@ export default function ScenarioGraphicTool({ siteLogoUrl }) {
         {job && (
           <div role="status">
             <div style={{ height: 7, borderRadius: 9, background: 'var(--sg-field)', overflow: 'hidden' }}><div style={{ height: '100%', width: `${pc}%`, background: 'var(--sg-accent)', transition: 'width .4s' }} /></div>
-            <p className="sg-note" style={{ marginTop: 6 }}>{job.total && job.done === job.total ? 'Sorting the forecasts…' : job.total ? `Reading ${job.what}: ${pc}%` : `${job.what}…`} The first time for a day can take a quarter of an hour or more with all models, less with one. It goes on if you leave this page.</p>
+            <p className="sg-note" style={{ marginTop: 6 }}>{job.total && job.done === job.total ? 'Sorting the forecasts…' : job.total ? `Reading ${job.what}: ${pc}%` : `${job.what}…`} The first time for a day takes about 5 to 10 minutes with all models, 2 with one. It goes on if you leave this page.</p>
           </div>
         )}
         {error && <p className="sg-note" role="alert" style={{ color: 'var(--sg-red)' }}>{error}</p>}

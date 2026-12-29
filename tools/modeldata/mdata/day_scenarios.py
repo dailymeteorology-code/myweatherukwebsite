@@ -27,6 +27,9 @@ import os
 import shutil
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
 import warnings
 from datetime import datetime, timedelta, timezone
 
@@ -35,6 +38,7 @@ from pyproj import Transformer
 from scipy.ndimage import minimum_filter
 
 from . import models as _models   # noqa: F401  (first: it and mdata.ens take from each other)
+from . import ens_icon
 from .common import DATA, DX, PROJ, X0, Y_TOP
 from .ens import C, CNX, CNY, ENSEMBLES, coarse_lonlat
 
@@ -94,6 +98,34 @@ def load(q, f):
     return np.where(q == -32768, np.nan, q / SCALE[f]).astype(np.float32)
 
 
+def prompt_get(url, tries=5, timeout=20, whole=25.0, **_):
+    """A small file (DWD gives each member of ICON one of 0.4 MB), asked for again when it is not whole within `whole` seconds. A socket's own
+    timeout sees only silence: on 29 Dec 2026 one file came so slowly that all four models waited ten minutes for it."""
+    last = None
+    for i in range(tries):
+        t0 = time.monotonic()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=timeout) as r:
+                parts = []
+                while b := r.read1(65536):
+                    parts.append(b)
+                    if time.monotonic() - t0 > whole:
+                        raise TimeoutError(f'{sum(map(len, parts))} bytes in {whole:.0f} s')
+                size, data = r.headers.get('Content-Length'), b''.join(parts)
+                if size and size.isdigit() and int(size) != len(data):
+                    raise OSError(f'{len(data)} of {size} bytes')
+                return data
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                raise
+            last = e
+            time.sleep(2 * (i + 1))
+        except OSError as e:                        # a timeout is one too
+            last = e
+            time.sleep(0.5)
+    raise RuntimeError(f'{url}: {last}')
+
+
 class Members:
     """One run of one ensemble, its fields asked for by step."""
 
@@ -111,7 +143,7 @@ class Members:
             fut = self._raw[k]
         if mine:
             try:
-                fut.set_result(self.M.raw(self.run, h, p))
+                fut.set_result(self.M.raw(self.run, h, p)[:, J0:J1, I0:I1].copy())     # the rest of the wide map let go at once: it is eight times as much
             except BaseException as e:              # noqa: BLE001  (whoever waits for it is told)
                 fut.set_exception(e)
         return fut.result()
@@ -132,7 +164,7 @@ class Members:
             return load(np.load(p), f)
         except (OSError, ValueError):
             pass
-        return save(p, np.asarray(self.make(f, h))[:, J0:J1, I0:I1], f)
+        return save(p, np.asarray(self.make(f, h)), f)
 
 
 def prune(days=3):
@@ -369,6 +401,7 @@ def sort_members(new, last, box):
 
 def main(day, which):
     logging.disable(logging.WARNING)
+    ens_icon.get = prompt_get                       # in this process only
     if hasattr(os, 'nice'):
         os.nice(10)                                 # the site's visitors come first
     noon = datetime.fromisoformat(day).replace(hour=12, tzinfo=timezone.utc)

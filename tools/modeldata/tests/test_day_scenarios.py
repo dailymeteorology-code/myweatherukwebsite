@@ -37,6 +37,34 @@ assert S.shared_low([np.zeros((0, 3))] * 10) is None
 # the track moves as the members' lows do, and does not jump where one of them ends
 paths = [{0: np.array([0., 0, 980]), 6: np.array([300., 0, 980]), **({12: np.array([600., 0, 980])} if k else {})} for k in range(5)]
 assert [round(p[0]) for _, p in S.shared_track((0., 0.), paths)] == [0, 300, 600]
+# a file that trickles in is asked for again, and one that is not there is told at once
+import http.server, threading, time
+seen = []
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen.append(self.path)
+        if self.path == '/gone':
+            return self.send_error(404)
+        self.send_response(200); self.send_header('Content-Length', '40'); self.end_headers()
+        for _ in range(40):
+            self.wfile.write(b'x'); self.wfile.flush()
+            if len(seen) == 1:
+                time.sleep(0.05)
+    def log_message(self, *a):
+        pass
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except OSError:
+            self.close_connection = True
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+at = f'http://127.0.0.1:{srv.server_port}'
+assert S.prompt_get(at + '/slow', whole=0.4) == b'x' * 40 and len(seen) == 2, seen
+try:
+    S.prompt_get(at + '/gone'); raise SystemExit('a missing file was given')
+except Exception as e:
+    assert '404' in str(e) and len(seen) == 3
 print('ok')
 '''
 
