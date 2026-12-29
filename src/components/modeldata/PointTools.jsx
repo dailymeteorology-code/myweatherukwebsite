@@ -13,10 +13,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { contours } from 'd3-contour';
+import { amountOf, isCoded, isLevelled, levelName, pointText, UNORDERED } from '@/lib/modelViewer';
 
 const KT = 1.943844;
 export const MODEL_COLOURS = {
-  consensus: '#0f172a', ukv: '#0284c7', mo_global: '#38bdf8', mix: '#0891b2', ifs: '#dc2626', aifs: '#f97316', gfs: '#16a34a',
+  consensus: '#0f172a', ukv: '#0284c7', mo_global: '#38bdf8', mix: '#2563eb', ifs: '#dc2626', aifs: '#f97316', gfs: '#16a34a',
   aigfs: '#65a30d', gefs_mean: '#86efac', icon: '#9333ea', icon_europe: '#c084fc', gdps: '#ca8a04', arpege: '#db2777', arome: '#f472b6', meps: '#0d9488',
 };
 const HIDE = new Set(['icon_europe', 'consensus_eu', 'mix_eu']);   // the same model on the other grid
@@ -91,15 +92,19 @@ export function ModelsAtPoint({ t, phone, place, lat, lon, v, label, unit, model
   }, [ids, v, lat, lon]);
   const [off, setOff] = useState(() => new Set());
   const now = useMemo(() => Date.now(), [v, lat, lon]);
-  const lines = ids.map((id) => ({ id, s: series[id], colour: MODEL_COLOURS[id] || t.ink2 })).filter((l) => l.s?.values?.length);
+  /* the values are the layer's own, codes too: a line is drawn of what they stand for, and each is said in the layer's words. A weather
+     type or a direction makes no line: there the models are listed, at the time on the map */
+  const listed = UNORDERED.has(v), levels = isLevelled(v), say = (val) => (isCoded(v) ? pointText(val, v, unit) : fmtNum(val, unit));
+  const lines = ids.map((id) => ({ id, s: series[id], colour: MODEL_COLOURS[id] || t.ink2 })).filter((l) => l.s?.values?.length)
+    .map((l) => ({ ...l, drawn: l.s.values.map(([x, y]) => [x, amountOf(y, v)]) }));
   const shown = lines.filter((l) => !off.has(l.id));
   const x0 = now - 6 * 3600e3;
   const x1 = Math.min(now + 10 * 86400e3, Math.max(x0 + 86400e3, ...lines.flatMap((l) => l.s.values.map(([x]) => x))));
-  const vals = shown.flatMap((l) => l.s.values.filter(([x]) => x >= x0 && x <= x1).map(([, y]) => y));
+  const vals = shown.flatMap((l) => l.drawn.filter(([x]) => x >= x0 && x <= x1).map(([, y]) => y));
   const lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 1;
   const pad = (hi - lo) * 0.08 || 1;
   const yMin = lo - pad, yMax = hi + pad;
-  const W = phone ? 480 : 760, H = phone ? 300 : 300, L = 44, R = 12, TOP = 12, B = 28;
+  const W = phone ? 480 : 760, H = phone ? 300 : 300, L = levels ? 66 : 44, R = 12, TOP = 12, B = 28;
   const X = (ms) => L + ((ms - x0) / (x1 - x0)) * (W - L - R);
   const Y = (y) => TOP + ((yMax - y) / (yMax - yMin)) * (H - TOP - B);
   const path = (pts) => pts.filter(([x]) => x >= x0 && x <= x1).map(([x, y], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join('');
@@ -108,7 +113,7 @@ export function ModelsAtPoint({ t, phone, place, lat, lon, v, label, unit, model
     const ms = Date.parse(new Date(d).toLocaleDateString('en-CA', { timeZone: 'Europe/London' }) + 'T00:00:00Z');
     if (ms > x0 && ms < x1 && !days.includes(ms)) days.push(ms);
   }
-  const step = (yMax - yMin) / 5, mag = 10 ** Math.floor(Math.log10(step || 1)), tickStep = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= step) || step;
+  const step = (yMax - yMin) / 5, mag = 10 ** Math.floor(Math.log10(step || 1)), tickStep = levels ? 1 : [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= step) || step;
   const ticks = [];
   for (let y = Math.ceil(yMin / tickStep) * tickStep; y <= yMax; y += tickStep) ticks.push(Math.round(y * 1000) / 1000);
   const [hover, setHover] = useState(null);
@@ -123,17 +128,34 @@ export function ModelsAtPoint({ t, phone, place, lat, lon, v, label, unit, model
   const notMade = ids.filter((id) => series[id] && !series[id].values?.length).map((id) => names[id] || id);
   return (
     <ToolCard t={t} phone={phone} title={`${label}: every model`} sub={`${place} · each model's newest run`} onClose={onClose}
-      info={['Each line is one model’s newest run at this spot, for the layer on the map. Where the lines bunch together the models agree and the forecast is surer; where they fan out, it is not.',
+      info={[listed ? 'Each row is one model’s newest run at this spot, at the time on the map. Where the rows say the same, the models agree and the forecast is surer.'
+        : 'Each line is one model’s newest run at this spot, for the layer on the map. Where the lines bunch together the models agree and the forecast is surer; where they fan out, it is not.',
         'MWUK, in bold, is our own forecast, made from these models: it leans on those that have done best and can lie away from their middle. A model whose layer has not been made yet shows no line: open it on the map once and it appears here.',
-        'Point at the chart, or press on it on a phone or tablet, to read every model at that time.']}>
-      <div style={{ position: 'relative' }}>
+        ...(listed ? [] : ['Point at the chart, or press on it on a phone or tablet, to read every model at that time.'])]}>
+      {listed && (() => {
+        const at = validMs ?? now, rows = shown.map((l) => ({ l, p: near(l.s.values, at) })).filter((r) => r.p);
+        return (
+          <div style={{ display: 'grid', gap: 2, fontSize: 12.5, color: t.ink3 }}>
+            <div style={{ fontWeight: 800, color: t.ink, marginBottom: 2 }}>{fmtT(at)}</div>
+            {rows.map(({ l, p }) => (
+              <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', borderTop: `1px solid ${t.line}` }}>
+                <span style={{ width: 12, height: 3, borderRadius: 2, background: l.id === 'consensus' ? t.ink : l.colour, flexShrink: 0 }} />
+                <span style={{ flex: 1, fontWeight: l.id === 'consensus' ? 800 : 600 }}>{names[l.id] || l.id}</span>
+                <b style={{ color: t.ink }}>{say(p[1])}</b>
+              </div>
+            ))}
+            {!rows.length && lines.length > 0 && <div style={{ color: t.ink2 }}>No model has a step at this time.</div>}
+          </div>
+        );
+      })()}
+      {!listed && (pending > 0 || lines.length > 0) && <div style={{ position: 'relative' }}>
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'pan-y', userSelect: 'none' }}
           onPointerDown={(e) => setHover(locate(e))} onPointerMove={(e) => { if (e.pointerType === 'mouse' || e.buttons) setHover(locate(e)); }}
           onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(null); }} role="img" aria-label={`${label} at ${place} from every model`}>
           {ticks.map((y) => (
             <g key={y}>
               <line x1={L} x2={W - R} y1={Y(y)} y2={Y(y)} stroke={t.line} />
-              <text x={L - 6} y={Y(y) + 4} textAnchor="end" fontSize="11" fill={t.ink2}>{y}</text>
+              <text x={L - 6} y={Y(y) + 4} textAnchor="end" fontSize="11" fill={t.ink2}>{levels ? levelName(y, v) : y}</text>
             </g>
           ))}
           {days.map((ms) => (
@@ -145,13 +167,13 @@ export function ModelsAtPoint({ t, phone, place, lat, lon, v, label, unit, model
           {validMs != null && validMs >= x0 && validMs <= x1 && <line x1={X(validMs)} x2={X(validMs)} y1={TOP} y2={H - B} stroke={t.accent} strokeWidth={1.4} opacity={0.6} />}
           <text x={L} y={TOP - 2} fontSize="11" fill={t.ink2}>{unit}</text>
           {shown.map((l) => (
-            <path key={l.id} d={path(l.s.values)} fill="none" stroke={l.id === 'consensus' ? (t.light ? '#0f172a' : '#f8fafc') : l.colour}
-              strokeWidth={l.id === 'consensus' ? 3.4 : 1.8} strokeLinejoin="round" opacity={hover != null && l.id !== 'consensus' ? 0.75 : 1} />
+            <path key={l.id} d={path(l.drawn)} fill="none" stroke={l.id === 'consensus' ? (t.light ? '#0f172a' : '#f8fafc') : l.colour}
+              strokeWidth={l.id === 'consensus' ? 3.4 : l.id === 'mix' ? 2.8 : 1.8} strokeLinejoin="round" opacity={hover != null && l.id !== 'consensus' ? 0.75 : 1} />
           ))}
           {hover != null && <line x1={X(hover)} x2={X(hover)} y1={TOP} y2={H - B} stroke={t.ink} strokeWidth={1} opacity={0.5} />}
         </svg>
         {hover != null && (() => {
-          const rows = shown.map((l) => ({ l, p: near(l.s.values, hover) })).filter((r) => r.p).sort((a, b) => b.p[1] - a.p[1]);
+          const rows = shown.map((l) => ({ l, p: near(l.s.values, hover) })).filter((r) => r.p).sort((a, b) => amountOf(b.p[1], v) - amountOf(a.p[1], v));
           if (!rows.length) return null;
           const px = (X(hover) / W) * 100;
           return (
@@ -162,13 +184,13 @@ export function ModelsAtPoint({ t, phone, place, lat, lon, v, label, unit, model
                 <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ width: 10, height: 3, borderRadius: 2, background: l.id === 'consensus' ? t.ink : l.colour, flexShrink: 0 }} />
                   <span style={{ flex: 1, fontWeight: l.id === 'consensus' ? 800 : 600 }}>{names[l.id] || l.id}</span>
-                  <b style={{ color: t.ink, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(p[1], unit)}</b>
+                  <b style={{ color: t.ink, fontVariantNumeric: 'tabular-nums' }}>{say(p[1])}</b>
                 </div>
               ))}
             </div>
           );
         })()}
-      </div>
+      </div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
         {lines.map((l) => (
           <button key={l.id} type="button" onClick={() => setOff((o) => { const n = new Set(o); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; })}
@@ -667,7 +689,7 @@ export function Scenarios({ t, phone, url, lines, ensName, onClose }) {
 export function EnsemblePlume({ t, phone, place, data, thr, dir, unit, label, ensName, validMs, onClose }) {
   const W = phone ? 480 : 760, H = 290, L = 44, R = 12, TOP = 12, B = 28;
   const [hover, setHover] = useState(null);
-  const ok = data && data.times.length > 1;
+  const ok = data?.times?.length > 1;
   const all = ok ? data.members.flat().filter((v) => v != null) : [];
   const lo0 = all.length ? Math.min(...all, thr) : 0, hi0 = all.length ? Math.max(...all, thr) : 1;
   const pad = (hi0 - lo0) * 0.08 || 1, yMin = lo0 - pad, yMax = hi0 + pad;
@@ -689,14 +711,14 @@ export function EnsemblePlume({ t, phone, place, data, thr, dir, unit, label, en
   };
   const row = hover != null && ok ? (() => {
     const v = data.members.map((m) => m[hover]).filter((x) => x != null).sort((a, b) => a - b);
-    const n = v.filter((x) => (dir === 'below' ? x <= thr : x >= thr)).length;
+    const n = v.filter((x) => (dir === 'below' ? x <= thr + 1e-6 : x >= thr - 1e-6)).length;
     return { ms: data.times[hover], n, of: v.length, min: v[0], max: v[v.length - 1], mean: mean[hover] };
   })() : null;
   return (
     <ToolCard t={t} phone={phone} title={`${label}: every member`} sub={`${place} · ${ensName}`} onClose={onClose}
       info={['Each thin line is one member of the ensemble: the same model run many times from slightly different starts. Together they show the range of what could happen at this spot.',
         'The bold line is their average; the dashed red line is the threshold of the chance on the map. Where most lines are past it, the chance is high; where they fan out widely, the forecast is unsure.']}>
-      {!ok && <Busy t={t} text="Waiting for the members to load…" />}
+      {!ok && (data?.err ? <Err t={t} text={data.err} /> : <Busy t={t} text="Waiting for the members to load…" />)}
       {ok && (
         <div style={{ position: 'relative' }}>
           <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'pan-y', userSelect: 'none' }} role="img" aria-label={`Every member's ${label} at ${place}`}

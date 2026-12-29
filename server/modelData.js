@@ -11,6 +11,7 @@
      GET /api/modeldata/static/eu/:file                 the same for the wide grid
      GET /api/modeldata/frames/:model/:run/:var/status  starts the job if needed; progress
      GET /api/modeldata/frames/:model/:run/:var/:step   one gzip frame (uint8 grid + JSON header)
+         ?thr=50&dir=above                              of an ensemble: the share of its members past a threshold (chances.js)
 
    It also keeps the UKV "point cubes" the Location page reads (mdata/point.py, read by
    server/locationWeather.js): the frames of POINT_VARS are queued as ordinary background jobs,
@@ -27,6 +28,7 @@ import { resolveEnsPython } from './pastFuture/index.js';
 import { FROST_RUNS } from './tcmFrost.js';
 import { mountModelExtras } from './modelExtras.js';
 import { mountEnsemble } from './ensemble.js';
+import { answerChance, chanceAsked, chanceMaker } from './chances.js';
 import { createWorkers } from './mdWorkers.js';
 import { runBegan, runHere } from './runClock.js';
 import { isDirectLocalRequest } from './auth.js';
@@ -278,7 +280,7 @@ function startJob(job, w) {
         queue.push({ ...job, prefetch: entry.prefetch, rank: rankOf(jm, jr, jv, entry.prefetch), seq: seq++, at: Date.now() });
       }
     } else if (code) console.warn(`[modeldata] job ${job.key} failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
-    else if (PREFETCH.includes(jv)) hotLoad(frameDir(jm, jr, jv)).catch(() => {});   // much-used: into memory now
+    else if (PREFETCH.includes(jv) && !ENS_MODELS.has(jm)) hotLoad(frameDir(jm, jr, jv)).catch(() => {});   // much-used: into memory now
     pump();
   });
 }
@@ -1164,7 +1166,7 @@ export function mountModelData(app) {
     const show = `${[...shown].join('|')}|${radarStart.raw}`;                     // the run each much-used model opens on (pickShown), and the radar in MWUK's first hours
     if (catWire.cat !== cat || catWire.show !== show) {
       const held = (m) => shown.has(m.id) && m.runs?.some((r) => r.run === shown.get(m.id));
-      const raw = Buffer.from(JSON.stringify({ ...cat, models: withRadarStart(cat.models, radarStart.of).map((m) => (held(m) ? { ...m, show: shown.get(m.id) } : m)) }));
+      const raw = Buffer.from(JSON.stringify({ ...cat, ens_chances: true, models: withRadarStart(cat.models, radarStart.of).map((m) => (held(m) ? { ...m, show: shown.get(m.id) } : m)) }));
       catWire = { cat, show, raw, gz: zlib.gzipSync(raw, { level: 6 }), tag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` };
     }
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: catWire.tag, Vary: 'Accept-Encoding' });
@@ -1302,11 +1304,14 @@ export function mountModelData(app) {
     res.sendFile(f, { headers: { 'Cache-Control': IMMUTABLE } }, (e) => { if (e && !res.headersSent) res.status(404).end(); });
   });
 
+  const makeChance = chanceMaker();
   app.get('/api/modeldata/frames/:model/:run/:v/:step', (req, res) => {
     if (!valid(req.params) || !/^\d{1,3}$/.test(req.params.step)) return res.status(400).end();
-    const { model, run, v, step } = req.params;
+    const { model, run, v, step } = req.params, ask = chanceAsked(req.query);
+    if (ask === false || (ask && !ENS_MODELS.has(model))) return res.status(400).end();
     const f = path.join(frameDir(model, run, v), `${step}.bin`);
     const send = (b) => { res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': IMMUTABLE }); res.end(b); };
+    if (ask) return void answerChance(res, f, ask, { kept: hotGet, keep: hotPut, make: makeChance, send });
     const b = hotGet(f);                                                   // kept in memory (hotPut)
     if (b) return send(b);
     fs.promises.readFile(f).then((buf) => { hotPut(f, buf); send(buf); }, (e) => res.status(e.code === 'ENOENT' ? 404 : 500).end());

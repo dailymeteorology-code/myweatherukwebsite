@@ -86,7 +86,8 @@ export const mph5 = (ms) => Math.max(5, Math.round((ms * 2.236936) / 5) * 5);
 
 /* ── a route made ready to follow ──────────────────────────────────────── */
 
-/** The route with its running distance (cum), the time at each instruction, and its length as drawn. */
+/** The route with its running distance (cum), the time at each instruction, and its length as drawn. TomTom can tell of the arrival twice, at
+    the street and at its end: only the last one counts. */
 export function prepareRoute(route) {
   const pts = route.points;
   const cum = new Float64Array(pts.length);
@@ -95,7 +96,8 @@ export function prepareRoute(route) {
   /* each instruction's place along the line as drawn: its point index when given (TomTom's offsets are along
      its own line, which this is), else its offset */
   let onRoad = null;
-  const instructions = (route.instructions || []).map((x, k) => {
+  const all = route.instructions || [], end = all.map(isArrival).lastIndexOf(true);
+  const instructions = all.filter((x, i) => i === end || !isArrival(x)).map((x, k) => {
     const out = { ...x, k, prevRoad: onRoad, alongM: Number.isInteger(x.index) && x.index < pts.length ? cum[x.index] : Math.min(total, x.offsetM || 0) };
     const r = (x.roads || []).find((n) => n && !/^E\s?\d/.test(n));
     if (r) onRoad = r;
@@ -132,13 +134,14 @@ export function pointAt(pr, along) {
   return [p[lo][0] + (p[hi][0] - p[lo][0]) * f, p[lo][1] + (p[hi][1] - p[lo][1]) * f];
 }
 
-/* the nearest point of segment a-b to p, on a flat local map (fine over a few km): fraction and metres off */
+/* the nearest point of segment a-b to p, on a flat local map (fine over a few km): fraction and metres off, and the segment itself in metres
+   east and north */
 function onSegment(p, a, b) {
   const kx = Math.cos(p[0] * D) * R * D, ky = R * D;
   const ax = (a[1] - p[1]) * kx, ay = (a[0] - p[0]) * ky, bx = (b[1] - p[1]) * kx, by = (b[0] - p[0]) * ky;
   const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
   const f = L2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
-  return { f, off: Math.hypot(ax + dx * f, ay + dy * f) };
+  return { f, off: Math.hypot(ax + dx * f, ay + dy * f), dx, dy };
 }
 
 /** Where p is on the route: { along, off (metres from the line), seg }, looked for near `hint` (the last
@@ -157,6 +160,26 @@ export function snap(pr, p, hint = 0) {
   return best;
 }
 
+/* Where somebody driving the route is on it, looked for between `from` and `to` metres along. A route can pass close by itself (one-way streets
+   round a block, the road out and the road back side by side), and the nearest stretch is then not always the right one: a stretch that runs
+   against the way you are going counts as 60 m further off, and one that is not where you should be by now (`expect`) as 1 m for every 20.
+   (Until 29 Dec 2026 the nearest of the next 400 points was taken: it could be a mile further on, and coming back from there looked like
+   having turned round, so a new route was found for somebody who had never left the old one.) */
+function whereOn(pr, p, { from = 0, to = pr.total, heading = null, expect = null } = {}) {
+  const { points: pts, cum } = pr, n = pts.length - 1;
+  const hx = heading == null ? 0 : Math.sin(heading * D), hy = heading == null ? 0 : Math.cos(heading * D);
+  let lo = 0, hi = n;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= from) lo = mid; else hi = mid; }
+  let best = null, least = Infinity;
+  for (let i = lo; i < n && cum[i] <= to; i++) {
+    const { f, off, dx, dy } = onSegment(p, pts[i], pts[i + 1]);
+    const along = cum[i] + f * (cum[i + 1] - cum[i]);
+    const cost = off + (dx * hx + dy * hy < -0.2 * Math.hypot(dx, dy) ? 60 : 0) + (expect == null ? 0 : Math.abs(along - expect) / 20);
+    if (cost < least) { least = cost; best = { seg: i, off, along }; }
+  }
+  return best;
+}
+
 /* ── the turns, and when to say them ───────────────────────────────────── */
 /* 12 Dec 2026 (the user: the voice "sounds too AI"): the words are made here from TomTom's own parts of each
    instruction (the manoeuvre, the road numbers, the junction, the roundabout exit, the signs), as a person in
@@ -167,6 +190,7 @@ export function snap(pr, p, hint = 0) {
    not known here. */
 
 const ARRIVE = /^ARRIVE/;
+const isArrival = (x) => ARRIVE.test(x.maneuver || '') || x.type === 'LOCATION_ARRIVAL';
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 const firstLower = (s) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -322,11 +346,11 @@ function stagesFor(speed) {
 }
 
 /** Following a route: feed it each position; it says where you are and what to say now.
-    update({ lat, lon, speed (m/s), accuracy (m), t (ms) }) -> {
+    update({ lat, lon, speed (m/s), heading (degrees or null), accuracy (m), t (ms) }) -> {
       along, off, remainingM, remainingS, next: { x, distM } | null, say: [text], offRoute, arrived, trafficAhead } */
 export function createTracker(route, { now = Date.now } = {}) {
   const pr = route.cum ? route : prepareRoute(route);
-  let seg = 0, lastAlong = null, offSince = null, offCount = 0, maxAlong = 0, arrived = false, prompts = 0;
+  let was = null, elsewhere = false, lastAlong = null, offSince = null, offCount = 0, maxAlong = 0, arrived = false, prompts = 0;
   const said = new Set();
   const last = pr.instructions[pr.instructions.length - 1];
   const dest = pr.points[pr.points.length - 1];
@@ -336,9 +360,17 @@ export function createTracker(route, { now = Date.now } = {}) {
     said,
     update(fix) {
       const p = [fix.lat, fix.lon];
-      const s = snap(pr, p, seg);
-      seg = s.seg;
       const speed = Number.isFinite(fix.speed) && fix.speed >= 0 ? fix.speed : 0;
+      /* on from where you were: as far as you have come since, or a little more or less */
+      const here = lastAlong ?? 0, went = was ? metres(was, p) : 0, heading = speed > 2 && Number.isFinite(fix.heading) ? fix.heading : null;
+      let s = whereOn(pr, p, { from: here - 200, to: here + 300 + went * 1.6, heading, expect: here + went });
+      /* not there: perhaps on another part of the route (a short cut). Believed the second time, as a single position can be far out */
+      if (s.off > 60) {
+        const other = whereOn(pr, p, { heading }), on = other.off <= 60;
+        if (on && (elsewhere || !was)) s = other;
+        elsewhere = on;
+      } else elsewhere = false;
+      was = p;
       /* off the route: far from the line on three fixes in a row over at least 6 s, or going back along it */
       const limit = Math.max(35, Math.min(90, (fix.accuracy || 20) * 1.5));
       const t = fix.t || now();
@@ -402,6 +434,12 @@ export function trafficSpeech(t) {
   const what = t.kind === 'roadworks' ? 'There are roadworks' : "There's a queue";
   const delay = t.delayS >= 60 ? ` ${t.kind === 'roadworks' ? "They're" : "It's"} adding about ${durSpoken(t.delayS)}.` : '';
   return `${what}${road ? ` on ${road}` : ''}${where}.${delay}`;
+}
+
+/** what to say of a weather warning: "There's an amber warning for wind on your route." */
+export function warningSpeech(w, onRoute) {
+  const where = onRoute ? 'on your route' : 'where you are';
+  return w.severity === 'Amber' ? `There’s an amber warning for ${w.what} ${where}.` : `There’s a ${w.severity.toLowerCase()} warning for ${w.what} ${where}.`;
 }
 
 /** How a stretch of the route's traffic is drawn: free (the route's own blue), slow (orange), queue (red),
@@ -471,26 +509,48 @@ export function routeBearing(pr, along, ahead = 60) {
 }
 
 
-/** How much of route b's first `km` follows route a (0-1): to tell a new way from the same way re-timed. */
-export function sameWay(a, b, km = 15) {
-  const pa = a.cum ? a : prepareRoute(a), pb = b.cum ? b : prepareRoute(b);
-  let n = 0, on = 0, hint = 0;
-  for (let d = 0; d <= Math.min(km * 1000, pb.total); d += 250) {
-    const s = snap(pa, pointAt(pb, d), hint);
-    hint = s.seg;
-    n++;
-    if (s.off < 40) on++;
+/* (p) -> is the route within `m` metres of p? Its stretches are filed by squares of some 500 m, each in every square it comes that near to, so
+   a point is held against the few in its own square: going along all of a long route for every point of another takes seconds. */
+function nearLine(pr, m) {
+  const LAT = 0.005, LON = 0.008, { points: pts, cum } = pr, squares = new Map();
+  const key = (y, x) => y * 1e5 + x, dLat = m / (R * D);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [a, b] = [pts[i], pts[i + 1]], parts = Math.max(1, Math.ceil((cum[i + 1] - cum[i]) / 400)), dLon = dLat / Math.cos(a[0] * D);
+    for (let k = 0; k < parts; k++) {
+      const la = [a[0] + ((b[0] - a[0]) * k) / parts, a[0] + ((b[0] - a[0]) * (k + 1)) / parts];
+      const lo = [a[1] + ((b[1] - a[1]) * k) / parts, a[1] + ((b[1] - a[1]) * (k + 1)) / parts];
+      for (let y = Math.floor((Math.min(...la) - dLat) / LAT); y <= Math.floor((Math.max(...la) + dLat) / LAT); y++) {
+        for (let x = Math.floor((Math.min(...lo) - dLon) / LON); x <= Math.floor((Math.max(...lo) + dLon) / LON); x++) {
+          const at = squares.get(key(y, x));
+          if (!at) squares.set(key(y, x), [i]); else if (at[at.length - 1] !== i) at.push(i);
+        }
+      }
+    }
   }
+  return (p) => (squares.get(key(Math.floor(p[0] / LAT), Math.floor(p[1] / LON))) || []).some((i) => onSegment(p, pts[i], pts[i + 1]).off < m);
+}
+
+/** How much of route b, or of its first `km`, runs on route a (0-1): to tell a new way from the same way re-timed. */
+export function sameWay(a, b, km = Infinity) {
+  const pa = a.cum ? a : prepareRoute(a), pb = b.cum ? b : prepareRoute(b), onA = nearLine(pa, 40);
+  let n = 0, on = 0;
+  for (let d = 0; d <= Math.min(km * 1000, pb.total); d += 250) { n++; if (onA(pointAt(pb, d))) on++; }
   return n ? on / n : 1;
 }
 
-/** Of fresh routes (each prepared), the one that keeps to the way chosen before: the most of its first 30 km on
-    the old route; the fastest (the first) when none keeps to it for at least half, or for a near tie. */
-export function pickSimilar(old, list, km = 30) {
+/** Of fresh routes (each prepared), the one that keeps to the way chosen before; the faster (the earlier) of two that keep to it alike; -1 when
+    none of them goes that way. All of each route is looked at: two ways can run together for a hundred miles before they part. */
+export function pickSimilar(old, list) {
   if (!old || !list?.length) return 0;
-  let best = 0, top = -1;
-  list.forEach((r, i) => { const s = sameWay(old, r, km); if (s > top + 0.05) { best = i; top = s; } });
-  return top >= 0.5 ? best : 0;
+  const on = list.map((r) => sameWay(old, r)), most = Math.max(...on);
+  return most >= 0.7 ? on.findIndex((x) => x > most - 0.02) : -1;      // (other ways share half of it at most, the same one asked for again 85 % or more)
+}
+
+/** What a new route spares you: the first closure, or queue of two minutes or more, in the old one's next 40 km that the new one does not go
+    through; or null. */
+export function sparedBy(fresh, old, along) {
+  const on = nearLine(fresh, 40);
+  return trafficAhead(old, along).find((t) => t.distM < 40e3 && (t.kind === 'closure' || t.delayS >= 120) && !on(old.points[(t.from + t.to) >> 1])) || null;
 }
 
 /** Points down the route every `stepM` metres from `along`, each with the seconds until you reach it, as far as

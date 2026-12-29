@@ -26,10 +26,10 @@ import {
 } from 'lucide-react';
 import {
   API, NX, NY, REGIONS, MAP_STYLES, FONT, scaleFor, loadFrame, framePool, preloadFrames, runTag, fieldLayer, frameContours, drawScene,
-  realtimeBasemap, fmtValue, download, makeGif, makeVideo, canMakeVideo, probFrame, loadLive, loadRoads, loadObserved, WX_NAMES, sampleFrame,
+  realtimeBasemap, fmtValue, download, makeGif, makeVideo, canMakeVideo, loadLive, loadRoads, loadObserved, sampleFrame, amountOf, amountText, endsOf, isCoded, isLevelled, pointText, UNORDERED,
   lonLatToGrid, STRIKE_STYLE, GRID, setGrid, staticUrl, pressureLines, pressureCentres, splitFrame, drawPanes, withGrid, viewOnGrid, WARN_COLOURS, diffScaleKey,
-  coversMap, SEE_THROUGH, setPalette, scaleSwatch, radarTypeOf, RADAR_FAMILIES,
-  setTone, onWxIcons, probScaleKey, scaleRamp, DISPLAY, INK, ACCENT, familyRate, onSatTiles, SAT_CREDIT, setKeyScale, setKeyFade,
+  coversMap, SEE_THROUGH, setPalette, scaleSwatch,
+  setTone, onWxIcons, probScaleKey, scaleRamp, DISPLAY, INK, ACCENT, onSatTiles, SAT_CREDIT, setKeyScale, setKeyFade,
 } from '@/lib/modelViewer';
 import '@/components/modeldata/strata.css';
 import { useBarOver, useSectionActive } from '@/components/app/sectionActive';
@@ -108,8 +108,6 @@ const MODEL_INFO = {
 const MODEL_AREA = { meps: [-4, 53, 38, 72] };
 /* where a model's frames are being fetched from, for the loading notices */
 const fetchedFrom = (id) => MODEL_INFO[id]?.[3] || (MODEL_INFO[id]?.[0] === 'DWD' ? 'DWD' : 'AWS');
-const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
-const compass = (deg) => COMPASS[Math.round(deg / 22.5) % 16];
 /* the viewer's settings, remembered in this browser between visits */
 const PREFS_KEY = 'md-prefs-v1';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
@@ -353,26 +351,30 @@ function useNewerRadar(key, steps, setFrames) {
   return radar;
 }
 
-/* frames of a run's variable, made on demand on the server, the step on screen first */
-function useRunFrames(model, run, v, wantStep, on) {
+/* frames of a run's variable, made on demand on the server, the step on screen first. `ask` is a question put to an ensemble (askOf): another
+   question means other maps, and the old ones stay until the first of the new is in, when all of them go (`asked`: the question of those held) */
+function useRunFrames(model, run, v, wantStep, on, ask = null) {
   const [frames, setFrames] = useState({});
+  const [asked, setAsked] = useState(null);
   const [status, setStatus] = useState(null);
   const key = on && model && run && (model.variables || model.fields)?.includes(v) ? `${model.id}/${runTag(run.run)}/${v}` : null;
-  const runLen = useRef(0);
+  const runLen = useRef(0), held = useRef(null);
   runLen.current = run?.steps?.length || 0;
   useEffect(() => {
-    setFrames({}); setStatus(null);
+    if (held.current !== key) { setFrames({}); setAsked(null); setStatus(null); }
+    held.current = key;
     if (!key) return undefined;
     const [m, rt, vv] = key.split('/');
     const ac = new AbortController();
-    let alive = true, timer = 0, behindPolls = 0;
+    let alive = true, timer = 0, behindPolls = 0, first = true;
     /* as the main layer's (framePool), four on their way: the main layer keeps the rest of the
        browser's six connections to the site */
     const pool = framePool({
       size: 4,
-      load: (s) => loadFrame(m, rt, vv, s, ac.signal),
+      lead: !!ask,
+      load: (s) => loadFrame(m, rt, vv, s, ac.signal, ask),
       near: (s) => Math.abs(s - (wantStep.current || 0)),
-      got: (b) => setFrames((o) => ({ ...o, ...b })),
+      got: (b) => { const fresh = !!ask && first; first = false; setFrames((o) => (fresh ? b : { ...o, ...b })); if (fresh) setAsked(ask); },
       failed: () => { if (alive && !timer) timer = setTimeout(poll, 2000); },
     });
     const poll = async () => {
@@ -391,9 +393,9 @@ function useRunFrames(model, run, v, wantStep, on) {
     poll();
     return () => { alive = false; ac.abort(); pool.stop(); clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, ask?.thr, ask?.dir]);
   useNewerRadar(key, status?.done, setFrames);
-  return key ? { frames, status, key } : null;
+  return key ? { frames, status, key, asked } : null;
 }
 /* frames of one more variable of the same model run (wind direction, weather type, cloud) */
 const useCompanion = (model, run, v, wantStep, on) => useRunFrames(model, run, v, wantStep, on)?.frames ?? null;
@@ -472,6 +474,9 @@ function extraFrameOf(map, raw, byTime) {
   for (const k of Object.keys(map)) if (Math.abs(k - at) <= 3 && (best == null || Math.abs(k - at) < Math.abs(best - at))) best = Number(k);
   return best == null ? null : map[best];
 }
+/* the Chances' question as the server takes it, and in words: 'Chance of strong gusts ≥ 45 mph' */
+const askOf = (q) => ({ thr: Math.max(-99999, Math.min(99999, Math.round(q.thr * 1000) / 1000)), dir: q.dir });
+const chanceName = (p, q, unit) => `Chance of ${(p?.label || '').toLowerCase()} ${q.dir === 'below' ? '≤' : '≥'} ${fmtThr(q.thr)}${unit ? ` ${unit}` : ''}`;
 const fmtThr = (v) => (Math.abs(v) >= 10 || Number.isInteger(v) ? String(Math.round(v * 10) / 10) : v.toFixed(v < 1 ? 2 : 1));
 
 function defaultRun(m) {
@@ -865,6 +870,8 @@ export default function ModelData() {
   const livePart = health?.state === 'part';                   // the weather, going on without the radar: with the forecast's rain
   const preset = PRESET[presetKey];
   /* the threshold as typed: kept as text while typing ('-', '1.'), applied whenever it is a number */
+  const [asked, setAsked] = useState(null);                 // the question the maps on show answer (and the layer they are of)
+  const [rested, setRested] = useState(null);               // the threshold once the slider has rested for a moment
   const [thrText, setThrText] = useState('50');
   useEffect(() => { setThrText((t) => (parseFloat(t) === thr ? t : fmtThr(thr))); }, [thr]);
   const nudge = (k) => setThr((v) => Math.round((v + k * preset.step) * 1000) / 1000);
@@ -1184,11 +1191,26 @@ export default function ModelData() {
   const run = isObs ? obsRun : isLive ? liveRun : model?.runs?.find((r) => r.run === curRunIso) || (model?.runs?.length ? defaultRun(model) : null);
   const fieldKey = isProb ? preset.field : varKey;
   const fmeta = isProb ? cat?.ens_fields?.[preset.field] : null;
+  /* the frames wanted: this model, run and variable (made on demand on the server) */
+  const key = !timeSteps && run && model && !lockedModel(model) ? `${model.id}/${runTag(run.run)}/${fieldKey}` : null;
+  /* A chance is counted on the server (29 Dec 2026: a phone used to fetch every member, over 300 MB a run), so another threshold is other
+     maps. They are asked for as the slider rests, or every 0.4 s while it moves, the step on screen first; until that one is in the map stays
+     as it was, and what is written about it (`askShown`) is the question it answers. */
+  const restBy = useRef(0);
+  useEffect(() => {
+    if (!isProb) return undefined;
+    const now = performance.now();
+    restBy.current ||= now + 400;
+    const t = setTimeout(() => { restBy.current = 0; setRested({ presetKey, thr, dir }); }, Math.max(0, Math.min(160, restBy.current - now)));
+    return () => clearTimeout(t);
+  }, [isProb, presetKey, thr, dir]);
+  const askNow = !isProb ? null : askOf(rested?.presetKey === presetKey ? rested : { thr, dir });
+  const askShown = !isProb ? null : asked && asked.of === key ? asked : askNow;
   const vmeta = useMemo(() => (isObs ? { label: obsItem.label, unit: obsItem.unit }
     : isLive ? { label: liveItem.label, unit: RADARS.has(liveItem.src) ? 'mm/h' : NOW_UNITS[liveItem.src] ?? '' }
     : isProb
-      ? { label: `Chance of ${preset.label.toLowerCase()} ${dir === 'below' ? '≤' : '≥'} ${fmtThr(thr)}${fmeta?.unit ? ` ${fmeta.unit}` : ''}`, unit: '%', group: preset.group }
-      : cat?.variables?.[varKey]), [isObs, obsItem, isLive, liveItem, isProb, preset, dir, thr, fmeta, cat, varKey]);
+      ? { label: chanceName(preset, askShown, fmeta?.unit), unit: '%', group: preset.group }
+      : cat?.variables?.[varKey]), [isObs, obsItem, isLive, liveItem, isProb, preset, askShown?.dir, askShown?.thr, fmeta, cat, varKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   /* a chance is coloured by what it is about (snow in the snow-chance colours, rain in blues …) */
   const scaleKey = isObs ? obsItem.scale : isLive ? (liveItem.scale || (liveItem.src === 'radar' ? 'radar' : liveKey)) : isProb ? probScaleKey(probFamily(preset)) : varKey;
 
@@ -1230,8 +1252,6 @@ export default function ModelData() {
   }, [timeSteps, model, run, curRunIso]);
   const choosePreset = (k) => { const p = PRESET[k]; setPresetKey(k); setThr(p.thr); setDir(p.dir); };
 
-  /* frames for this model / run / variable (made on demand on the server) */
-  const key = !timeSteps && run && model && !lockedModel(model) ? `${model.id}/${runTag(run.run)}/${fieldKey}` : null;
   /* switching variable, model or run keeps the same valid time: remember it before the
      switch, then land on that time (or the nearest the new run has) once its steps are known */
   const lastValid = useRef(link && link.mode !== 'observed' && link.mode !== 'live' ? link.t : null);    // the address's time, to land on first
@@ -1254,23 +1274,28 @@ export default function ModelData() {
   }, [key]);                                                 // eslint-disable-line react-hooks/exhaustive-deps
   const runLen = useRef(0);
   runLen.current = run?.steps?.length || 0;
-  const pollAgain = useRef(null);
+  const pollAgain = useRef(null), poolOn = useRef(null), heldKey = useRef(null);
   useEffect(() => {
+    const again = heldKey.current === key;                  // the same layer, another question: its maps stay until the first of the new is in
+    heldKey.current = key;
     if (!key) return undefined;
     const [m, rt, v] = key.split('/');
     const ac = new AbortController();
-    let alive = true, timer = 0, asking = false, behindPolls = 0;
+    let alive = true, timer = 0, asking = false, behindPolls = 0, first = true;
     if (targetValid.current != null) wantStep.current = Math.max(0, Math.round((targetValid.current - Date.parse(run.run)) / 3600e3));
-    setFrames({}); setStatus(null); colourCache.current.clear(); contourCache.current.clear();
+    if (!again) { setFrames({}); setAsked(null); setStatus(null); colourCache.current.clear(); contourCache.current.clear(); }
     /* every step the server has, the one on screen first and then outwards from it, six on their way
        at all times, the page drawn again for a handful at a time (lib/modelViewer framePool); the
        status is asked again only while the server is still making steps, or to retry a failed one */
     const pool = framePool({
-      load: (s) => loadFrame(m, rt, v, s, ac.signal),
+      lead: !!askNow,
+      load: (s) => loadFrame(m, rt, v, s, ac.signal, askNow),
       near: (s) => Math.abs(s - wantStep.current),
-      got: (b) => setFrames((o) => ({ ...o, ...b })),
+      got: (b) => { const fresh = !!askNow && first; first = false; setFrames((o) => (fresh ? b : { ...o, ...b })); if (fresh) setAsked({ ...askNow, of: key }); },
       failed: () => { if (alive && !timer) timer = setTimeout(poll, 1500); },
     });
+    poolOn.current = pool;
+    if (again && status?.of === key) pool.add(status.done || []);
     const poll = async () => {
       timer = 0;
       if (!alive) return;
@@ -1291,9 +1316,9 @@ export default function ModelData() {
     };
     pollAgain.current = () => { if (alive && !timer && !asking) poll(); };
     poll();
-    return () => { alive = false; pollAgain.current = null; ac.abort(); pool.stop(); clearTimeout(timer); };
+    return () => { alive = false; pollAgain.current = null; poolOn.current = null; ac.abort(); pool.stop(); clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);                                              // the key names the run; run.run is read with it
+  }, [key, askNow?.thr, askNow?.dir]);                    // the key names the run; run.run is read with it
   /* the run grew while its layer is open (the catalogue lists more of it): ask the server again, which tops it up */
   useEffect(() => { pollAgain.current?.(); }, [run?.steps?.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const radarStart = useNewerRadar(key, status?.done, setFrames);
@@ -1302,7 +1327,8 @@ export default function ModelData() {
      layer on screen is all in, the ones the server has made, most-used first. Every made layer's hour on screen;
      on a computer the six hours either side too for the first eight of them (a phone may be on mobile data: the
      hour on screen of the first ten only, and nothing at all for a visitor who has asked for less data). The
-     picker marks the made ones, so it is plain which open at once. */
+     picker marks the made ones, so it is plain which open at once. Of the Chances, only the hour on screen of the first
+     few, each at its usual threshold: the server counts them as they are asked for. */
   const [made, setMade] = useState({ run: null, layers: {} });
   const allIn = !!key && status?.state === 'complete' && Object.keys(frames).length >= (status.done?.length || 1);
   useEffect(() => {
@@ -1321,6 +1347,11 @@ export default function ModelData() {
         const near = [...(status.done || [])].sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
         if (!near.length || !ready.length) return;
         const small = window.innerWidth < 768;
+        if (askNow) {
+          const others = PRESETS.filter((p) => p.key !== presetKey && layers[p.field]?.complete).slice(0, small ? 3 : 8);
+          await preloadFrames(m, rt, others.map((p) => [p.field, [near[0]], askOf(p)]), ac.signal);
+          return;
+        }
         const plan = ready.slice(0, small ? 10 : 40).map((k) => [k, [near[0]]]);
         if (!small) for (const k of ready.slice(0, 8)) plan.push([k, near.slice(1, 13)]);
         await preloadFrames(m, rt, plan, ac.signal);
@@ -1434,14 +1465,13 @@ export default function ModelData() {
   /* the difference (16 Nov 2026, at the user's request): the first window minus the second, in one map,
      for the same layer or two in one unit (not types, directions or levels of risk); and the swipe,
      two windows over one frame with a line to drag between them */
-  const NO_DIFF = ['wx', 'ptype', 'radar_type', 'wdir10', 'mwd', 'snow_risk', 'snow_cond', 'frost_risk', 'ice_risk', 'beaufort'];
   const unitB = cat?.variables?.[varB]?.unit;
-  const canDiff = kindB === 'run' && !isProb && !!vmeta && unitB != null && vmeta.unit === unitB && !NO_DIFF.includes(scaleKey) && !NO_DIFF.includes(varB);
+  const canDiff = kindB === 'run' && !isProb && !!vmeta && unitB != null && vmeta.unit === unitB && !isCoded(scaleKey) && !isCoded(varB);
   const diffOn = canDiff && !!cmp.diff;
   const twoWin = !!kindB && !diffOn;
   const splitTwo = twoWin && cmp.split !== 'swipe';           // two windows side by side or stacked (a swipe keeps the whole frame)
   const wantStepB = useRef(0);
-  const dataB = useRunFrames(modelB, runB, fieldB, wantStepB, !!modelB && !lockedModel(modelB));
+  const dataB = useRunFrames(modelB, runB, fieldB, wantStepB, !!modelB && !lockedModel(modelB), askNow);
   const framesB = dataB?.frames || EMPTY, statusB = dataB?.status || null;
   const stepsB = useMemo(() => {
     if (!runB) return [];
@@ -1773,7 +1803,6 @@ export default function ModelData() {
     return imgs[`${grid}/${MAP_STYLES[style].base}`] || null;
   }, [style, imgs, gridName]);
 
-  const disp = useCallback((f) => (isProb && f ? probFrame(f, thr, dir) : f), [isProb, thr, dir]);
   /* strikes in the hour up to a frame's time, with their age in minutes */
   const strikesMemo = useRef({ ms: null, of: null, out: null });
   const strikesAt = useCallback((ms) => {
@@ -1840,23 +1869,25 @@ export default function ModelData() {
 
   /* Layers laid over or under the main one, from the same run or the same live or observed record. A
      fixed number of slots, as hooks must be. A chance is a preset at its usual threshold. The second
-     window lays the same layers over its own run, where its model has them. */
-  const extras = extrasBy[mode] || [];
-  const setExtraK = (i, k, v) => setExtrasBy((o) => ({ ...o, [mode]: o[mode].map((x, j) => (j === i ? { ...x, [k]: v } : x)) }));
-  const dropExtra = (i) => setExtrasBy((o) => ({ ...o, [mode]: o[mode].filter((x, j) => j !== i) }));
-  const addExtra = (v) => setExtrasBy((o) => (o[mode].length >= MAX_EXTRA ? o : { ...o, [mode]: [...o[mode], { v, place: coversMap(extraScale(v)) ? 'under' : 'over', alpha: coversMap(extraScale(v)) ? 1 : 0.8 }] }));
+     window lays the same layers over its own run, where its model has them. One that is chosen as the main
+     layer itself rests until another is (29 Dec 2026: it was fetched, drawn and named in the key twice). */
+  const onShow = isObs ? obsKey : isLive ? liveKey : isProb ? presetKey : varKey;
+  const extras = useMemo(() => (extrasBy[mode] || []).filter((x) => x.v !== onShow).slice(0, MAX_EXTRA), [extrasBy, mode, onShow]);
+  const setExtraK = (i, k, v) => setExtrasBy((o) => ({ ...o, [mode]: o[mode].map((x) => (x.v === extras[i].v ? { ...x, [k]: v } : x)) }));
+  const dropExtra = (i) => setExtrasBy((o) => ({ ...o, [mode]: o[mode].filter((x) => x.v !== extras[i].v) }));
+  const addExtra = (v) => setExtrasBy((o) => (extras.length >= MAX_EXTRA ? o : { ...o, [mode]: [...(o[mode].length < MAX_EXTRA ? o[mode] : extras),
+    { v, place: coversMap(extraScale(v)) ? 'under' : 'over', alpha: coversMap(extraScale(v)) ? 1 : 0.8 }] }));
   /* the field behind a layer's name in each view, its colours, and what its key says */
   const extraField = (v) => (isProb ? PRESET[v]?.field : isLive ? LIVE[v]?.src : v);
   const extraScale = (v) => (isObs ? OBS[v]?.scale : isLive ? LIVE[v]?.scale || (LIVE[v]?.src === 'radar' ? 'radar' : v) : isProb ? probScaleKey(probFamily(PRESET[v])) : v);
   const extraMeta = (v) => (isObs ? { label: OBS[v]?.label, unit: OBS[v]?.unit }
     : isLive ? { label: LIVE[v]?.label, unit: RADARS.has(LIVE[v]?.src) ? 'mm/h' : NOW_UNITS[LIVE[v]?.src] ?? '' }
-    : isProb ? { label: `Chance of ${(PRESET[v]?.label || '').toLowerCase()} ${PRESET[v]?.dir === 'below' ? '≤' : '≥'} ${fmtThr(PRESET[v]?.thr ?? 0)}${cat?.ens_fields?.[PRESET[v]?.field]?.unit ? ` ${cat.ens_fields[PRESET[v].field].unit}` : ''}`, unit: '%' }
+    : isProb ? { label: chanceName(PRESET[v], PRESET[v] || { thr: 0 }, cat?.ens_fields?.[PRESET[v]?.field]?.unit), unit: '%' }
     : cat?.variables?.[v] || { label: v, unit: '' });
-  const useModelExtra = (m, r, i, want) => useRunFrames(!timeSteps && !lockedModel(m) ? m : null, r, extras[i] ? extraField(extras[i].v) : null, want, !!extras[i]);
+  const useModelExtra = (m, r, i, want) => useRunFrames(!timeSteps && !lockedModel(m) ? m : null, r, extras[i] ? extraField(extras[i].v) : null, want, !!extras[i],
+    isProb && PRESET[extras[i]?.v] ? askOf(PRESET[extras[i].v]) : null);
   const x0 = useModelExtra(model, run, 0, wantStep), x1 = useModelExtra(model, run, 1, wantStep), x2 = useModelExtra(model, run, 2, wantStep);
-  const y0 = useRunFrames(!timeSteps && !lockedModel(modelB) ? modelB : null, runB, extras[0] ? extraField(extras[0].v) : null, wantStepB, !!extras[0]);
-  const y1 = useRunFrames(!timeSteps && !lockedModel(modelB) ? modelB : null, runB, extras[1] ? extraField(extras[1].v) : null, wantStepB, !!extras[1]);
-  const y2 = useRunFrames(!timeSteps && !lockedModel(modelB) ? modelB : null, runB, extras[2] ? extraField(extras[2].v) : null, wantStepB, !!extras[2]);
+  const y0 = useModelExtra(modelB, runB, 0, wantStepB), y1 = useModelExtra(modelB, runB, 1, wantStepB), y2 = useModelExtra(modelB, runB, 2, wantStepB);
   const lv0 = useLiveCompanion(liveCat, isLive && extras[0] ? LIVE[extras[0].v]?.src : null, true);
   const lv1 = useLiveCompanion(liveCat, isLive && extras[1] ? LIVE[extras[1].v]?.src : null, true);
   const lv2 = useLiveCompanion(liveCat, isLive && extras[2] ? LIVE[extras[2].v]?.src : null, true);
@@ -1865,12 +1896,9 @@ export default function ModelData() {
   const ob2 = useObservedCompanion(isObs ? obsDays : null, isObs && extras[2] ? extras[2].v : null);
   const extraCaches = useRef([new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]);
   /* a window's extras: what to read, how, and how to draw it */
-  const extraLayers = useCallback((maps, slot) => extras.map((x, i) => {
-    const p = isProb ? PRESET[x.v] : null;
-    return { ...x, map: maps[i]?.frames ?? maps[i], status: maps[i]?.status, byTime: timeSteps, scale: extraScale(x.v), meta: extraMeta(x.v), cache: extraCaches.current[slot + i],
-      prep: p ? (f) => (f ? probFrame(f, p.thr, p.dir) : f) : (f) => f };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [extras, isProb, timeSteps, isLive, isObs, cat]);
+  const extraLayers = useCallback((maps, slot) => extras.map((x, i) => ({ ...x, map: maps[i]?.frames ?? maps[i], status: maps[i]?.status, byTime: timeSteps,
+    scale: extraScale(x.v), meta: extraMeta(x.v), cache: extraCaches.current[slot + i] })),
+  [extras, isProb, timeSteps, isLive, isObs, cat]);         // eslint-disable-line react-hooks/exhaustive-deps
   const stackA = useMemo(() => extraLayers(timeSteps ? (isLive ? [lv0, lv1, lv2] : [ob0, ob1, ob2]) : [x0, x1, x2], 0), [extraLayers, timeSteps, isLive, lv0, lv1, lv2, ob0, ob1, ob2, x0, x1, x2]);
   const stackB = useMemo(() => (kindB === 'run' ? extraLayers([y0, y1, y2], 3) : []), [extraLayers, kindB, y0, y1, y2]);
   /* frames of the extras still to come for an export */
@@ -1899,7 +1927,7 @@ export default function ModelData() {
   const radarObs = ['precip_total', 'rain_rate_max'].includes(obsKey);
   /* the line under the headline: only the Chances' question (the user asked, 15 Nov 2026, for no short
      description under each layer's name; the badge and the source already say where it comes from) */
-  const chromeSub = isProb ? probLine(preset, dir, fmtThr(thr), fmeta?.unit, model?.members) : '';
+  const chromeSub = isProb ? probLine(preset, askShown.dir, fmtThr(askShown.thr), fmeta?.unit, model?.members) : '';
   const timeBadge = isObs ? (radarObs ? 'MET OFFICE RADAR' : 'UKV + STATIONS')
     : isLive ? (liveItem.src.startsWith('sat_') ? 'METEOSAT' : liveItem.src.startsWith('now_') ? 'UKV + STATIONS' : 'MET OFFICE RADAR') : null;
   /* a radar picture worked out between two images says so when it stands still; in motion, where every third is an image, the word would only
@@ -1913,7 +1941,9 @@ export default function ModelData() {
     sub: chromeSub, source: timeSteps ? credit : sourceOf(model),
     badge: timeSteps ? [timeBadge, isObs ? 'OBSERVED' : liveDown ? 'NOT LIVE' : f.head.made && !playing && !moving.current ? 'ESTIMATED' : 'LIVE'] : badgeOf(model, run, f.head.step, varKey),
   } : null), [model, vmeta, run, varKey, scaleKey, statics, credit, isLive, isObs, liveItem, liveDown, timeSteps, underMeta, underVar, chromeSub, timeBadge, playing]);
-  const metaB = !modelB ? null : isProb ? vmeta : cat?.variables?.[varB];
+  const askB = isProb ? dataB?.asked || askNow : null;          // the second window's maps may come a moment before or after the first's
+  const metaB = useMemo(() => (!modelB ? null : isProb ? { label: chanceName(preset, askB, fmeta?.unit), unit: '%', group: preset.group } : cat?.variables?.[varB]),
+    [!modelB, isProb, preset, askB?.thr, askB?.dir, fmeta, cat, varB]);                                // eslint-disable-line react-hooks/exhaustive-deps
   /* the second window's: with nothing to show at this time, the time and a word saying why */
   const chromeForB = useCallback((f, ms) => {
     if (!modelB || !metaB || ms == null) return null;
@@ -2000,7 +2030,7 @@ export default function ModelData() {
   }, [drawings, drawDraft, drawTool, gridName, trajLines, roadLines]);
   const layersFor = useCallback((P, raw, sync = false, ms = null) => {
     const tw = raw?.tween, C = P.caches, st = staticsBy[P.grid];
-    const f = tw ? tweenFrame(disp(tw.a), disp(tw.b), tw.t, P.scaleKey, cellBox(disp(tw.a), tw.box), nearOf(tw, disp)) : disp(raw);
+    const f = tw ? tweenFrame(tw.a, tw.b, tw.t, P.scaleKey, cellBox(tw.a, tw.box), nearOf(tw)) : raw;
     const later = sync ? undefined : { onReady: bump };
     const sc = scaleFor(P.scaleKey);
     const comp = (map, key, tol) => {
@@ -2015,9 +2045,9 @@ export default function ModelData() {
     const veil = (key) => (coversMap(key) ? SEE_THROUGH[style] ?? 1 : 1);
     const stacked = P.stack.flatMap((x) => {
       if (!raw) return [];
-      const a = x.prep(extraFrameOf(x.map, tw ? tw.a : raw, x.byTime));
-      const b = tw ? x.prep(extraFrameOf(x.map, tw.b, x.byTime)) : null;
-      const fr = tw && a && b ? tweenFrame(a, b, tw.t, x.scale, cellBox(a, tw.box), nearOf(tw, (r) => x.prep(extraFrameOf(x.map, r, x.byTime)))) : a || b;
+      const a = extraFrameOf(x.map, tw ? tw.a : raw, x.byTime);
+      const b = tw ? extraFrameOf(x.map, tw.b, x.byTime) : null;
+      const fr = tw && a && b ? tweenFrame(a, b, tw.t, x.scale, cellBox(a, tw.box), nearOf(tw, (r) => extraFrameOf(x.map, r, x.byTime))) : a || b;
       const canvas = fieldLayer(fr, x.scale, smooth, x.cache, x.cache, RAINY.has(x.scale));
       return canvas ? [{ canvas, alpha: x.alpha * (x.place === 'over' ? veil(x.scale) : 1), place: x.place, key: { variable: x.meta.label, unit: x.meta.unit, credit: x.place === 'over' ? 'Laid over' : 'Laid under', scale: NO_COLOURS.has(x.scale) ? {} : scaleFor(x.scale) } }] : [];
     });
@@ -2035,7 +2065,7 @@ export default function ModelData() {
     const ext = day ? obsSummary[day]?.fields?.[obsKey] : null;
     return {
       style, basemap: basemapFor(raw, P.grid, ms), lines: st?.lines, cities: showCities || wxF ? st?.cities : null,
-      cityValues: showCities && showVals && !wxF && f?.q && !picture && !sc.code && !NO_COLOURS.has(P.scaleKey) ? { frame: f, unit: P.meta?.unit, floor: sc.floor } : null,
+      cityValues: showCities && showVals && !wxF && f?.q && !picture && !sc.code && !NO_COLOURS.has(P.scaleKey) ? { frame: f, varKey: P.scaleKey, unit: P.meta?.unit, floor: sc.floor } : null,
       data: underF ? fieldLayer(underF, P.underVar, smooth, C.colour, C.smooth, false) : fieldLayer(f, P.scaleKey, smooth, C.colour, C.smooth, RAINY.has(P.scaleKey)), smooth,
       dataAlpha: layerAlpha * veil(underF ? P.underVar : P.scaleKey) * (coversMap(P.scaleKey) && !picture && stacked.some((x) => x.place === 'under') ? 0.7 : 1), dataBlend: onEarth ? 'screen' : null,
       under: stacked.filter((x) => x.place === 'under'), over: stacked.filter((x) => x.place === 'over'),
@@ -2047,7 +2077,7 @@ export default function ModelData() {
       contours: f && showContours && P.canContours ? frameContours(f, P.scaleKey, P.resKm, C.contour, later) : null,
       contourLabels: true, chrome: shown && stacked.length ? { ...shown, extras: stacked.map((x) => x.key) } : shown,
       star: isObs && showStar && ext?.value != null ? { at: { gx: ext.gx, gy: ext.gy, v: ext.value, place: ext.place }, unit: P.meta?.unit }
-        : showStar && P.canStar && f?.q && !isObs ? { frame: f, unit: P.meta?.unit, floor: sc.floor } : null,
+        : showStar && P.canStar && f?.q && !isObs ? { frame: f, varKey: P.scaleKey, unit: P.meta?.unit, floor: sc.floor } : null,
       strikes: !showLightning || !raw ? null : isLive ? (strikes ? strikesAt(at) : null) : isObs ? obsStrikes[day] || null : null,
       strikesDaily: isObs, strikeStyle,
       risk: raw && P.grid === gridName ? riskFor(at) : null,              // its shapes are made for the first window's grid
@@ -2061,10 +2091,10 @@ export default function ModelData() {
       } : null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [disp, style, basemapFor, staticsBy, showCities, showVals, smooth, showContours, fontsOk, showStar, isObs, isLive, showLightning, strikes, showRoads, roadsBy, showGrid, obsSummary, obsKey,
+  }, [style, basemapFor, staticsBy, showCities, showVals, smooth, showContours, fontsOk, showStar, isObs, isLive, showLightning, strikes, showRoads, roadsBy, showGrid, obsSummary, obsKey,
     obsStrikes, strikeStyle, riskFor, gridName, wn, warningsAt, msl, bump, calcTick, layerAlpha, palette, hlRings, drawing, drawLayer]);
-  useEffect(() => { colourCache.current.clear(); contourCache.current.clear(); smoothCache.current.clear(); }, [thr, dir, scaleKey]);
-  useEffect(() => { Object.values(cachesB).forEach((m) => m.clear()); }, [cachesB, dataB?.key, thr, dir, scaleB]);
+  useEffect(() => { colourCache.current.clear(); contourCache.current.clear(); smoothCache.current.clear(); }, [asked, scaleKey]);
+  useEffect(() => { Object.values(cachesB).forEach((m) => m.clear()); }, [cachesB, dataB?.key, dataB?.asked, scaleB]);
 
   /* a window of the Met Office warnings alone, in force at a time, with their list in the key */
   const warningLayers = useCallback((raw, ms, sync) => {
@@ -2131,15 +2161,14 @@ export default function ModelData() {
       for (const k of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, -1, -2]) {
         const raw = frames[steps[(idx + k + steps.length) % steps.length]];
         if (!raw) continue;
-        const f = disp(raw);
-        if (lines && f) frameContours(f, scaleKey, model?.res_km, contourCache.current, ahead);
+        if (lines) frameContours(raw, scaleKey, model?.res_km, contourCache.current, ahead);
         const mslF = !mslOn ? null : ownMsl ? raw : companionOf(isLive ? lvMsl : fcMsl, raw, isLive, 30);
         if (mslF && msl.isobars) pressureLines(mslF, msl.every, model?.res_km, pressureCache.current, ahead);
         if (mslF && (msl.symbols || msl.centres)) pressureCentres(mslF, centreCache.current, ahead);
       }
     }, 150);
     return () => clearTimeout(t);
-  }, [idx, steps, frames, disp, showContours, canContours, mslOn, ownMsl, msl, isLive, lvMsl, fcMsl, scaleKey, model, exp.busy]);
+  }, [idx, steps, frames, showContours, canContours, mslOn, ownMsl, msl, isLive, lvMsl, fcMsl, scaleKey, model, exp.busy]);
   useEffect(() => {
     const lines = showContours && paneB.canContours;
     if (kindB !== 'run' || (!lines && !mslOnB) || stepB == null || exp.busy != null) return undefined;
@@ -2148,15 +2177,14 @@ export default function ModelData() {
       for (const k of [1, 2, 3, 4, 5, 6, 7, 8, -1]) {
         const raw = framesB[stepsB[(at + k + n) % n]];
         if (!raw) continue;
-        const f = disp(raw);
-        if (lines && f) frameContours(f, scaleB, modelB?.res_km, cachesB.contour, ahead);
+        if (lines) frameContours(raw, scaleB, modelB?.res_km, cachesB.contour, ahead);
         const mslF = !mslOnB ? null : ownMslB ? raw : companionOf(fcMslB, raw, false);
         if (mslF && msl.isobars) pressureLines(mslF, msl.every, modelB?.res_km, cachesB.pressure, ahead);
         if (mslF && (msl.symbols || msl.centres)) pressureCentres(mslF, cachesB.centre, ahead);
       }
     }), 200);
     return () => clearTimeout(t);
-  }, [kindB, stepB, stepsB, framesB, disp, showContours, paneB, mslOnB, ownMslB, fcMslB, msl, gridB, scaleB, modelB, cachesB, exp.busy]);
+  }, [kindB, stepB, stepsB, framesB, showContours, paneB, mslOnB, ownMslB, fcMslB, msl, gridB, scaleB, modelB, cachesB, exp.busy]);
 
   /* draw: the map everywhere, dimmed outside the frame, the finished graphic inside it */
   useEffect(() => {
@@ -2393,7 +2421,7 @@ export default function ModelData() {
     const w = (wn.on || (at.second && kindB === 'warnings')) ? warningOver(at.second ? gridB : gridName, gx, gy) : null;
     const warn = w ? `${w.severity} warning · ${w.text}` : null;
     if (at.second && kindB === 'warnings') { setHover(warn ? { ...spot, text: warn } : null); return; }
-    const v = at.second ? withGrid(gridB, () => sampleFrame(disp(frameB), gx, gy)) : diffOn ? sampleFrame(diffRaw(frame), gx, gy) : sampleFrame(disp(frame), gx, gy);
+    const v = at.second ? withGrid(gridB, () => sampleFrame(frameB, gx, gy)) : diffOn ? sampleFrame(diffRaw(frame), gx, gy) : sampleFrame(frame, gx, gy);
     if (!Number.isFinite(v) && !warn) { setHover(null); return; }
     setHover({ ...spot, text: Number.isFinite(v) ? (at.second ? fmtPoint(v, scaleB, metaB) : fmtPoint(v)) : warn, warn: Number.isFinite(v) ? warn : null });
   };
@@ -2461,7 +2489,7 @@ export default function ModelData() {
   const stamp = (s) => (isObs ? dayOf(s) : isLive ? new Date(s).toISOString().slice(0, 16).replace(/[-:]/g, '') : `T${s}`);
   const secondName = () => (!kindB ? '' : kindB === 'warnings' ? '_with_warnings' : `_vs_${modelB.id}_${runTag(runB.run)}${isProb || varB === varKey ? '' : `_${varB}`}`);
   const fileBase = () => (isObs ? `MyWeatherUK_observed_${obsKey}${secondName()}_${frameKey}` : isLive ? `MyWeatherUK_live_${liveKey}${secondName()}_${frameKey}`
-    : `MyWeatherUK_${model.id}_${runTag(run.run)}_${isProb ? `${presetKey}_${dir}${fmtThr(thr)}` : varKey}${secondName()}_${frameKey}`);
+    : `MyWeatherUK_${model.id}_${runTag(run.run)}_${isProb ? `${presetKey}_${askShown.dir}${fmtThr(askShown.thr)}` : varKey}${secondName()}_${frameKey}`);
   const exportPng = () => {
     if (!frame) return;
     const [W, H] = exportSize(exp.png);
@@ -2626,7 +2654,7 @@ export default function ModelData() {
   }, [model, cat, isProb, isLive, isObs, style, palette]);
   const shownItems = useMemo(() => (simple && !isProb && !isLive && !isObs
     ? browserItems.filter((it) => ESSENTIALS.includes(it.key) || it.key === varKey) : browserItems), [simple, browserItems, isProb, isLive, isObs, varKey]);
-  const pending = key && status && status.state !== 'complete' ? Math.max(0, steps.length - loadedCount) : 0;
+  const pending = key && status ? Math.max(status.state !== 'complete' ? steps.length - loadedCount : 0, poolOn.current?.left() || 0) : 0;
   /* a new set of steps starts the export range afresh */
   useEffect(() => { setExp((e) => (e.from || e.to != null ? { ...e, from: 0, to: null } : e)); }, [mode, key, liveSrc, obsKey]);
   /* what holds a bar's controls together: a capsule on phones, nothing on the flat page (the bar is a strip) */
@@ -2644,13 +2672,7 @@ export default function ModelData() {
     : isLive ? new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : `T+${s}`);
 
   /* one value, as this layer reads: a weather type, a direction, or a number with its unit */
-  const fmtPoint = (v, sk = scaleKey, meta = vmeta) => (!Number.isFinite(v) ? '—' : sk === 'wx' ? WX_NAMES[Math.round(v)] ?? '—'
-    : sk === 'snow_risk' ? `${SNOW_RISK_NAMES[Math.round(v)] ?? '—'} risk of snow`
-    : sk === 'snow_cond' ? `${['None', 'Very low', 'Low', 'Moderate', 'High', 'Very high'][Math.round(v)] ?? '—'} snow risk (conditions)`
-    : sk === 'frost_risk' || sk === 'ice_risk' ? `${['No', 'Low', 'Moderate', 'High'][Math.round(v)] ?? '—'} ${sk === 'frost_risk' ? 'frost' : 'ice'} risk`
-    : sk === 'beaufort' ? (Math.round(v) ? `Force ${Math.round(v)}` : 'Calm')
-    : sk === 'ptype' || sk === 'radar_type' ? (() => { const t = radarTypeOf(v); return t ? `${RADAR_FAMILIES[t.family].name} · ${familyRate(t.family, t.rate).text}` : 'Dry'; })()
-    : sk === 'wdir10' || sk === 'mwd' ? `from the ${compass(v)} · ${Math.round(v)}°` : fmtValue(v, meta?.unit));
+  const fmtPoint = (v, sk = scaleKey, meta = vmeta) => pointText(v, sk, meta?.unit);
 
   /* panels: on a phone one at a time, as sheets from the bottom; elsewhere as cards */
   const panelOpen = { data: varOpen, layers: mapOpen, compare: cmpOpen, regions: regionsOpen, export: exp.open, summary: obsPanel && !sidePanel, mode: modeOpen, shape: shapeOpen, share: shareOpen };
@@ -2939,7 +2961,7 @@ export default function ModelData() {
   /* any layer over or under the one on show: everything this view has, grouped as in the picker */
   const extraGroups = (() => {
     if (!model) return [];
-    const taken = new Set([isObs ? obsKey : isLive ? liveKey : isProb ? presetKey : varKey, ...extras.map((x) => x.v)]);
+    const taken = new Set([onShow, ...extras.map((x) => x.v)]);
     const g = {};
     const add = (grp, k, label) => { if (!taken.has(k) && !NO_COLOURS.has(k)) (g[grp] ||= []).push([k, label]); };
     if (isObs) OBS_LIST.forEach((x) => add(x.group, x.key, x.label));
@@ -3229,7 +3251,7 @@ export default function ModelData() {
       renderAt(frame, cv.getContext('2d'), 1200, 630);
       const img = cv.toDataURL('image/jpeg', 0.84);
       const who = isObs ? 'Observed' : isLive ? 'Live' : `${SHORT_NAMES[model.id] || model.label}${isProb ? ' chances' : ''}`;
-      const what = isProb ? `${layerLabel} ${dir === 'above' ? '≥' : '≤'} ${fmtThr(thr)} ${fmeta?.unit || ''}`.trim() : layerLabel;
+      const what = isProb ? `${layerLabel} ${askShown.dir === 'above' ? '≥' : '≤'} ${fmtThr(askShown.thr)} ${fmeta?.unit || ''}`.trim() : layerLabel;
       const title = `${who} · ${what}${validLabel ? ` · ${validLabel}` : ''}${frame.head.made ? ' (estimated)' : ''}`;
       const desc = caption || (run && !timeSteps ? `Run ${runLabel(run.run)} · T+${step} · MyWeatherUK Model Data` : 'MyWeatherUK Model Data');
       const r = await fetch(`${API}/share`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ img, q: linkQuery(true), title, desc }) });
@@ -3599,31 +3621,30 @@ export default function ModelData() {
     if (!counties || !frame || isImg || isLong) { setCaption(''); return undefined; }
     const later = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 800 }) : (f) => setTimeout(f, 60);
     const cancel = window.cancelIdleCallback || clearTimeout;
-    const id = later(() => { try { setCaption(describe(disp(frame), scaleKey, vmeta, countyCells(counties, gridName), gridName)); } catch { setCaption(''); } });
+    const id = later(() => { try { setCaption(describe(frame, scaleKey, vmeta, countyCells(counties, gridName), gridName)); } catch { setCaption(''); } });
     return () => cancel(id);
-  }, [counties, frame, disp, scaleKey, vmeta, gridName, isImg, isLong]);
+  }, [counties, frame, scaleKey, vmeta, gridName, isImg, isLong]);
   const areaWet = RAINY.has(scaleKey) || /^(precip|snow|rain|frzr|icep|conv)_(total|1h|6h|24h|acc)$/.test(scaleKey) ? 0.1 : null;
   const areaNow = useMemo(() => {
     if (!areaCells?.length || !frame) return null;
-    const f = disp(frame);
-    if (scaleKey === 'ptype' || scaleKey === 'radar_type') return { typed: typedShares(f, areaCells, gridName) };
-    if (['wx', 'wdir10', 'mwd', 'snow_risk', 'snow_cond', 'frost_risk', 'ice_risk', 'beaufort'].includes(scaleKey) || isImg) return { none: true };
-    return areaStats(f, areaCells, gridName, areaWet);
-  }, [areaCells, frame, disp, scaleKey, gridName, areaWet, isImg]);
+    if (scaleKey === 'ptype' || scaleKey === 'radar_type') return { typed: typedShares(frame, areaCells, gridName) };
+    if (isCoded(scaleKey) || isImg) return { none: true };
+    return areaStats(frame, areaCells, gridName, areaWet);
+  }, [areaCells, frame, scaleKey, gridName, areaWet, isImg]);
   const areaRun = useMemo(() => {
     if (!areaCells?.length || !areaNow || areaNow.none || areaNow.typed) return null;
     let hi = null, lo = null, n = 0;
     for (const st of steps) {
       const f = frames[st];
       if (!f) continue;
-      const a = areaStats(disp(f), areaCells, gridName);
+      const a = areaStats(f, areaCells, gridName);
       if (!a) continue;
       n++;
       if (!hi || a.max > hi.v) hi = { v: a.max, st, c: a.imax };
       if (!lo || a.min < lo.v) lo = { v: a.min, st, c: a.imin };
     }
     return n > 1 ? { hi, lo, n } : null;
-  }, [areaCells, areaNow, steps, frames, disp, gridName]);
+  }, [areaCells, areaNow, steps, frames, gridName]);
   const nearPlace = (c) => {
     const nx = GRIDS[gridName].nx, gx = c % nx, gy = Math.floor(c / nx);
     const b = (statics?.cities || []).reduce((m, x) => { const d = Math.hypot(x.x - gx, x.y - gy); return !m || d < m.d ? { d, n: x.name } : m; }, null);
@@ -3706,23 +3727,25 @@ export default function ModelData() {
       .catch((e) => { if (on) setTraj({ err: `It could not be fetched (${e.message}).` }); });
     return () => { on = false; };
   }, [ptool]);                                              // eslint-disable-line react-hooks/exhaustive-deps
-  /* Chances: every member's value at the pin through the run (the members are in the frames already) */
-  const plume = useMemo(() => {
-    if (ptool?.kind !== 'plume' || !isProb || !run) return null;
-    const first = steps.map((x) => frames[x]).find((f) => f?.head?.members);
-    if (!first) return null;
-    const M = first.head.members, out = { times: [], members: Array.from({ length: M }, () => []) };
-    for (const st of steps) {
-      const ef = frames[st];
-      if (!ef?.q || !ef.head?.members) continue;
-      const { nx, ny } = ef.head, k = ef.head.k || 8, n = nx * ny;
-      const i = Math.floor(ptool.gx / k), j = Math.floor(ptool.gy / k);
-      if (i < 0 || j < 0 || i >= nx || j >= ny) continue;
-      out.times.push(Date.parse(run.run) + st * 3600e3);
-      for (let m = 0; m < M; m++) { const v = ef.q[m * n + j * nx + i]; out.members[m].push(v === 255 ? null : ef.table[v]); }
-    }
-    return out;
-  }, [ptool, isProb, run, steps, frames]);
+  /* Chances: every member's value at the pin through the run, as the maps count them (server/ensemble.js; the map itself is the chance
+     alone). GEFS's control is one of the members counted, ECMWF's is not. While the layer is still being made, asked for again. */
+  const [plume, setPlume] = useState(null);
+  const plumeAt = ptool?.kind === 'plume' && isProb && key ? `${key}/${ptool.lat.toFixed(4)}/${ptool.lon.toFixed(4)}` : null;
+  useEffect(() => {
+    setPlume(null);
+    if (!plumeAt) return undefined;
+    const [m, rt, f, lat, lon] = plumeAt.split('/');
+    let on = true, timer = 0;
+    const get = () => fetch(`${API}/ens/point?ens=${m}&run=${rt}&f=${f}&lat=${lat}&lon=${lon}&exact=1`).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!on) return;
+      if (j.members?.length) setPlume({ times: j.times, members: m === 'gefs' && j.control ? [j.control, ...j.members] : j.members });
+      else if (!r.ok && r.status < 500 && r.status !== 429) { setPlume({ err: j.error || 'The members could not be read here.' }); return; }
+      if (j.state !== 'complete') timer = setTimeout(get, 5000);
+    }).catch(() => { if (on) timer = setTimeout(get, 5000); });
+    get();
+    return () => { on = false; clearTimeout(timer); };
+  }, [plumeAt]);
   const loadRoad = (ref) => {
     setRoad({ busy: true });
     fetch(`/api/modeldata/road?ref=${encodeURIComponent(ref)}`)
@@ -3745,9 +3768,8 @@ export default function ModelData() {
     for (const st of steps) {
       const f = frames[st];
       if (!f) continue;
-      const df = disp(f);
       times.push(t0 + st * 3600e3);
-      rows.push(pts.map(([gx, gy]) => { const v = sampleFrame(df, gx, gy); return Number.isFinite(v) ? v : null; }));
+      rows.push(pts.map(([gx, gy]) => { const v = sampleFrame(f, gx, gy); return Number.isFinite(v) ? v : null; }));
     }
     /* the places along it: towns within 8 km of the road, a few spread out */
     const kmPer = rd.km / Math.max(1, pts.length - 1), dxKm = GRIDS[gridName].dx / 1000, near = [];
@@ -3760,12 +3782,13 @@ export default function ModelData() {
     const places = [];
     for (const q of near) if (!places.length || q.km - places[places.length - 1].km > rd.km / 7) places.push(q);
     return { rows, times, places };
-  }, [ptool, road, timeSteps, run, gridName, steps, frames, disp, statics]);
+  }, [ptool, road, timeSteps, run, gridName, steps, frames, statics]);
   const pinCard = pin && (() => {
-    const vals = steps.map((s) => (frames[s] ? sampleFrame(disp(frames[s]), pin.gx, pin.gy) : NaN));
+    const vals = steps.map((s) => (frames[s] ? sampleFrame(frames[s], pin.gx, pin.gy) : NaN));
     const at = Math.min(idx, Math.max(0, steps.length - 1));
-    const numeric = !['wx', 'ptype', 'wdir10', 'mwd'].includes(scaleKey);
-    const fin = vals.filter(Number.isFinite);
+    /* its line through the steps: of a precipitation type, how much is falling (its values are codes); of a level, the level */
+    const drawn = UNORDERED.has(scaleKey) ? null : vals.map((v) => amountOf(v, scaleKey)), had = vals.filter(Number.isFinite).length, ends = drawn && endsOf(vals, scaleKey);
+    const [lo, hi] = ends ? [ends.lo, ends.hi].map((v) => amountText(v, scaleKey, vmeta?.unit)) : [];
     const c = (statics?.cities || []).reduce((b, x) => { const d = Math.hypot(x.x - pin.gx, x.y - pin.gy); return !b || d < b.d ? { d, n: x.name } : b; }, null);
     const km = c ? (c.d * GRIDS[gridName].dx) / 1000 : null;          // cells to km on this grid (2 km or 10 km)
     /* a place or postcode picked from the search keeps its own name */
@@ -3789,29 +3812,29 @@ export default function ModelData() {
           ? <span style={{ fontSize: 12, color: T.ink2 }}>Satellite pictures carry no values: choose a radar, model, “now” or observed layer.</span>
           : <>
               <div>
-                <div style={{ fontSize: 22, fontWeight: 800, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{fmtPoint(vals[at])}</div>
+                <div style={{ fontSize: isLevelled(scaleKey) ? 18 : 22, lineHeight: 1.25, fontWeight: 800, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{fmtPoint(vals[at])}</div>
                 <div style={{ fontSize: 11.5, color: T.ink2 }}>{vmeta?.label} · {validLabel}</div>
                 {kindB === 'run' && frameB && (
                   <div style={{ fontSize: 12, color: T.ink3, marginTop: 3 }}>
                     Second window: <b>{fmtPoint(withGrid(gridB, () => {
                       const [bx, by] = gridB === gridName ? [pin.gx, pin.gy] : projection(gridB).toGrid(...projection(gridName).fromGrid(pin.gx, pin.gy));
-                      return sampleFrame(disp(frameB), bx, by);
+                      return sampleFrame(frameB, bx, by);
                     }), scaleB, metaB)}</b>
                   </div>
                 )}
               </div>
-              {numeric && fin.length > 1 && (
+              {drawn && had > 1 && (
                 <>
-                  <Sparkline values={vals} at={at} times={run?.made?.size ? steps : null} w={narrow ? Math.min(496, (stageRef.current?.clientWidth || 360) - 44) : 268}
+                  <Sparkline values={drawn} at={at} times={run?.made?.size ? steps : null} w={narrow ? Math.min(496, (stageRef.current?.clientWidth || 360) - 44) : 268}
                     onPick={(i) => { setPlaying(false); setIdx(Math.max(0, Math.min(steps.length - 1, i))); }} />
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: T.ink2 }}>
                     <span>{stepLabel(steps[0])}</span>
-                    <span>low {fmtValue(Math.min(...fin), vmeta?.unit)} · high {fmtValue(Math.max(...fin), vmeta?.unit)}</span>
+                    <span>{lo === hi ? `${lo} all through` : isLevelled(scaleKey) ? `lowest: ${lo} · highest: ${hi}` : `low ${lo} · high ${hi}`}</span>
                     <span>{stepLabel(steps[steps.length - 1])}</span>
                   </div>
                 </>
               )}
-              {numeric && fin.length <= 1 && steps.length > 1 && <span style={{ fontSize: 11.5, color: T.ink2 }}>The other steps are still loading.</span>}
+              {drawn && had <= 1 && steps.length > 1 && <span style={{ fontSize: 11.5, color: T.ink2 }}>The other steps are still loading.</span>}
               {!timeSteps && !STATIC_RUNS.has(model?.id) && (
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', paddingTop: 2 }}>
                   {[...(isProb ? [['plume', 'Members', 'Every member of the ensemble here, through the run']] : [['models', 'Every model', 'This layer from every model\u2019s newest run, here']]),
@@ -4069,7 +4092,7 @@ export default function ModelData() {
         const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
         const body = ptool.kind === 'models' ? (
           <ModelsAtPoint t={T} phone={phone} place={ptool.place} lat={ptool.lat} lon={ptool.lon} v={varKey} label={vmeta?.label || varKey} unit={vmeta?.unit || ''} validMs={validMs} onClose={close}
-            names={SHORT_NAMES} models={[...(cat?.models || []).filter((m) => m.runs?.length && m.variables?.includes(varKey) && !['frost', 'gefs_aer', 'ecmwf_ensm', 'aifs_ensm', 'icon_epsm', 'mix', 'mix_eu', 'consensus_eu'].includes(m.id)).map((m) => m.id)]} />
+            names={SHORT_NAMES} models={[...(cat?.models || []).filter((m) => m.runs?.length && m.variables?.includes(varKey) && !['frost', 'gefs_aer', 'ecmwf_ensm', 'aifs_ensm', 'icon_epsm', 'mix_eu', 'consensus_eu', 'replay'].includes(m.id)).map((m) => m.id)]} />
         ) : ptool.kind === 'plume' ? (
           <EnsemblePlume t={T} phone={phone} place={ptool.place} data={plume} thr={thr} dir={dir} unit={fmeta?.unit || ''} label={preset.label} ensName={model?.label || ''} validMs={validMs} onClose={close} />
         ) : ptool.kind === 'sounding' ? (
@@ -4081,7 +4104,7 @@ export default function ModelData() {
             url={g ? `/api/modeldata/section?${q({ run: g.run, step: g.step, lat1: ptool.lat1.toFixed(2), lon1: ptool.lon1.toFixed(2), lat2: ptool.lat2.toFixed(2), lon2: ptool.lon2.toFixed(2) })}` : null} />
         ) : ptool.kind === 'route' ? (
           <RouteForecast t={T} phone={phone} road={road?.data} busy={road?.busy} err={road?.err} onRoad={loadRoad} label={vmeta?.label || ''} unit={vmeta?.unit || ''}
-            scale={scaleFor(scaleKey)} rows={routeData?.rows} times={routeData?.times} places={routeData?.places || []} validMs={validMs} rainy={RAINY.has(scaleKey)} onClose={close} />
+            layer={scaleKey} scale={scaleFor(scaleKey)} rows={routeData?.rows} times={routeData?.times} places={routeData?.places || []} validMs={validMs} rainy={RAINY.has(scaleKey) || scaleKey === 'ptype'} onClose={close} />
         ) : ptool.kind === 'scenarios' && isProb && run && step != null ? (
           <Scenarios t={T} phone={phone} lines={statics?.lines} ensName={model?.label || ''} onClose={close} url={`/api/modeldata/scenarios?${q({ ens: model.id, run: run.run, step })}`} />
         ) : null;

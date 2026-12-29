@@ -5,7 +5,7 @@
    or a county's average of them, never invented. */
 import { areaStats, maskCells, typedShares } from '@/lib/areaStats';
 import { projection } from '@/lib/modelGrids';
-import { fmtValue } from '@/lib/modelViewer';
+import { amountText, isLevelled, UNORDERED } from '@/lib/modelViewer';
 
 const cache = new Map();                                   // grid -> each county's cells on it
 /** Every county's cells on a grid (worked out once a grid). */
@@ -28,7 +28,8 @@ const uniq = (xs) => [...new Set(xs)];
 /** A sentence or two about the frame over the UK and Ireland ('' where there is nothing to say). */
 export function describe(frame, key, meta, cc, grid) {
   if (!frame?.q || !cc?.length) return '';
-  const unit = meta?.unit || '', fv = (v) => fmtValue(v, unit);
+  if (UNORDERED.has(key)) return '';                       // a weather type or a direction has no highest
+  const unit = meta?.unit || '', fv = (v) => amountText(v, key, unit);
   if (key === 'ptype' || key === 'radar_type') {
     const rows = cc.map(({ c, cells }) => ({ c, s: typedShares(frame, cells, grid) })).filter((r) => r.s);
     if (!rows.length) return '';
@@ -39,6 +40,7 @@ export function describe(frame, key, meta, cc, grid) {
   const rows = [];
   for (const { c, cells } of cc) { const s = areaStats(frame, cells, grid, RAIN.has(key) ? 0.2 : null); if (s) rows.push({ c, s }); }
   if (!rows.length) return `${meta?.label || 'This layer'} has nothing over the UK and Ireland at this time.`;
+  if (isLevelled(key) && key !== 'beaufort' && !rows.some((r) => r.s.max >= 0.5)) return `${meta?.label || 'This layer'}: none over the UK and Ireland at this time.`;
   if (RAIN.has(key)) {
     const wet = rows.filter((r) => r.s.wetShare >= 0.25);
     if (!wet.length) return 'Dry almost everywhere across the UK and Ireland.';
@@ -55,5 +57,6 @@ export function describe(frame, key, meta, cc, grid) {
   if (key === 'tcc') return `Cloudiest over ${hi.c.name} (${fv(hi.s.mean)} cover), clearest over ${lo.c.name} (${fv(lo.s.mean)}).`;
   if (/^(gust|wind)/.test(key)) return `Windiest in ${hi.c.name} (up to ${fv(hi.s.max)}), calmest in ${lo.c.name}.`;
   if (key === 'mslp') return `Pressure highest over ${hi.c.name} (${fv(hi.s.mean)}), lowest over ${lo.c.name} (${fv(lo.s.mean)}).`;
+  if (fv(hi.s.max) === fv(lo.s.min)) return `${meta?.label || 'This layer'}: ${fv(hi.s.max)} all over the UK and Ireland at this time.`;
   return `${meta?.label || 'This layer'}: highest in ${hi.c.name} (${fv(hi.s.max)}), lowest in ${lo.c.name} (${fv(lo.s.min)}).`;
 }

@@ -51,8 +51,8 @@ import { isWithdrawn, pointInGeometry } from '@/lib/warningRules';
 import { createNarrator, voiceLabel } from '@/lib/chaseNarrator';
 import {
   bearing, compass, SHORT, createTracker, prepareRoute, distText, durText, durSpoken, distSpoken, metres, routeAhead, sameWay,
-  trafficSpeech, trafficAhead, pointAt, snap, milesText, milesSpoken, timeSpoken, turnText, trafficRuns, routeVia, lanesFor,
-  onMotorway, routeBearing, pickSimilar, ukRoads,
+  trafficSpeech, pointAt, snap, milesText, milesSpoken, timeSpoken, turnText, trafficRuns, routeVia, lanesFor,
+  onMotorway, routeBearing, pickSimilar, sparedBy, ukRoads, warningSpeech,
 } from '@/lib/chaseNav';
 import { assess, trackMotion, motionText, heavyWord, routeRisk, HORIZON_S } from '@/lib/chaseStorm';
 import { createCamera, cameraTarget, nextMode, queueAhead, wantedMode, junctionRange } from './chaseCamera';
@@ -246,7 +246,7 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
   const [prog, setProg] = useState(null);               // the tracker's last answer
   const [rerouting, setRerouting] = useState(false);
   const trackerRef = useRef(null), startedRef = useRef(false), destRef = useRef(null), routeRef = useRef(null);
-  const lastReroute = useRef(0), reroutingRef = useRef(false), arrivalRef = useRef(null), arrivalDone = useRef(false);
+  const lastReroute = useRef(0), lastTold = useRef(0), reroutingRef = useRef(false), arrivalRef = useRef(null), arrivalDone = useRef(false);
   const fastestRef = useRef(true);                      // the fastest was chosen (else keep to the way picked)
   startedRef.current = started; destRef.current = dest; routeRef.current = route;
 
@@ -277,18 +277,20 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
     }
   }, [ask, mock]);
 
-  /* routes taken on: a new tracker for the one chosen; `quiet` skips saying the turn you were already told about */
-  const adopt = useCallback((list, i = 0, quiet = false) => {
+  /* routes taken on: a new tracker for the one chosen. Returns what it has to say of the turn coming up, to go with the news of the new route,
+     or to be left out where you have been told of that turn already */
+  const adopt = useCallback((list, i = 0) => {
     const pr = list[i];
     const tr = createTracker(pr);
-    if (quiet && fixRef.current) tr.update(fixRef.current);
+    const first = startedRef.current && fixRef.current ? tr.update(fixRef.current).say : [];
     trackerRef.current = tr;
     routeRef.current = pr;
     setRoutes(list);
     setSel(i);
     arrivalRef.current = Date.now() + pr.timeS * 1000;
+    return first;
   }, []);
-  /* of fresh routes, the one that keeps to what was chosen: the fastest, or the way you picked */
+  /* of fresh routes, the one that keeps to what was chosen: the fastest, or the way you picked (-1: none of them goes that way) */
   const keepChoice = (old, list) => (fastestRef.current || !old ? 0 : pickSimilar(old, list));
 
   /* the routes for a destination as soon as there is a position to start from */
@@ -313,26 +315,38 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
     reroutingRef.current = false;
     setRerouting(false);
     if (list && startedRef.current) {
-      adopt(list, keepChoice(old, list));
-      narr.say('Okay, I’ve found you a new route.', { kind: 'info', force: true });
+      const i = keepChoice(old, list);
+      if (i < 0) fastestRef.current = true;                 // the way you picked is behind you: the fastest from here
+      const fresh = list[Math.max(0, i)], first = adopt(list, Math.max(0, i));
+      /* with the next turn in one line, which would cut it off. Not said of the very way you were on (a poor signal had put you beside it), and
+         once a minute at most (somebody looking for a parking space) */
+      const news = Date.now() - lastTold.current >= 60e3 && !(old && sameWay(old, fresh, 2) > 0.99) ? ['Okay, I’ve found you a new route.'] : [];
+      if (news.length) lastTold.current = Date.now();
+      narr.say([...news, ...first].join(' '), { kind: first.length ? 'turn' : 'info', force: true });
     }
   }, [getRoutes, adopt, narr]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* live traffic: the routes asked for again every five minutes; a new way is taken and said, and new queues */
+  /* live traffic: the routes asked for again every five minutes; a new way is taken and said, and new queues. The way you picked is kept to:
+     when none of the new routes goes that way, you go on with it as it is */
   const refresh = useCallback(async () => {
     const f = fixRef.current, d = destRef.current, old = routeRef.current, tr = trackerRef.current;
     if (!f || !d || !old || reroutingRef.current) return;
     const list = await getRoutes(f, d);
     if (!list || !startedRef.current) return;
     const i = keepChoice(old, list);
+    if (i < 0) return;
     const along = tr?.along ?? 0;
-    const same = sameWay(old, list[i]) >= 0.7;
+    /* a way that parts from yours only later on is a new way too, but the turns coming up are the ones you know */
+    const known = sameWay(old, list[i], 15) >= 0.7, same = known && sameWay(old, list[i]) >= 0.9;
     const was = arrivalRef.current;
-    adopt(list, i, same);
+    const first = adopt(list, i);
     if (!same) {
-      const jam = trafficAhead(old, along).find((t) => t.distM < 40e3 && (t.kind === 'closure' || t.delayS >= 120));
-      narr.say(jam ? `${trafficSpeech(jam)} I’ve found you a quicker way.` : 'Traffic’s changed, so I’ve found you a quicker way.',
-        { kind: 'traffic', key: `newroute:${Math.round(list[i].total / 500)}`, force: true });
+      if (!known) first.forEach((s) => narr.say(s, { kind: 'turn', force: true }));      // before the news, which it would cut off
+      const jam = sparedBy(list[i], old, along);
+      if (jam || fastestRef.current) {
+        narr.say(jam ? `${trafficSpeech(jam)} I’ve found you a quicker way.` : 'Traffic’s changed, so I’ve found you a quicker way.',
+          { kind: 'traffic', key: `newroute:${Math.round(list[i].total / 500)}`, force: true });
+      } else narr.say('Your route’s changed a little further on.', { kind: 'traffic', key: 'variant' });      // the way you picked, not quite as it was
     } else if (was && arrivalRef.current - was >= 5 * 60e3) {
       narr.say(`Traffic’s added about ${durSpoken((arrivalRef.current - was) / 1000)}. We should get there around ${timeSpoken(arrivalRef.current)}.`,
         { kind: 'traffic', key: `later:${Math.round(arrivalRef.current / 300e3)}` });
@@ -452,7 +466,7 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
       const car = onRoute ? pointAt(pr, u.along) : [f.lat, f.lon];
       const queue = queueAhead(u.trafficAhead);
       const want = wantedMode({ speed: f.speed, next: u.next, queue, motorway: onMotorway(pr, u.seg) || isMotorwayRoad(u.next?.x?.prevRoad) });
-      modeRef.current = nextMode(modeRef.current, want, Date.now());
+      modeRef.current = nextMode(modeRef.current, want, Date.now(), { next: u.next, queue });
       const mode = modeRef.current.mode;
       if (mode !== camModeRef.current) { camModeRef.current = mode; setCamMode(mode); }
       const lay = camLayout();
@@ -712,7 +726,7 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
       if (band) narr.say(`Lightning ${milesSpoken(nl.distKm * 1000)} to the ${nl.dir}${mt ? `, and the storms are ${mt}` : ''}.`, { kind: 'storm', key: `ltg:${band}` });
     }
     for (const w of warnOn) {
-      narr.say(`There’s a ${w.severity.toLowerCase()} warning for ${w.what} ${started ? 'on your route' : 'where you are'}.`, { kind: 'storm', key: `warn:${w.id}` });
+      narr.say(warningSpeech(w, started || !!route), { kind: 'storm', key: `warn:${w.id}` });
     }
   }, [storm, warnOn]); // eslint-disable-line react-hooks/exhaustive-deps
 

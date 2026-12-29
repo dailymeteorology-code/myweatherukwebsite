@@ -10,7 +10,8 @@
    GET /api/modeldata/ens/control/:ens/:run/:f/:step  the control run's frame of a field, one row in the
        members' format (mdata/ensctl.py); 202 while it is being made (asking starts it), 204 where there is none.
    GET /api/modeldata/ens/point?ens=&run=&f=&lat=&lon=  every member's value at a place through the run, with
-       the control's, read from the frames already made (asking starts the field if it is not).
+       the control's, read from the frames already made (asking starts the field if it is not), to a tenth;
+       with &exact=1 as the frames have them, so that counting them past a threshold gives the Chances map's share.
 
    GET /api/modeldata/ens/regimes?src=all|ecmwf_ens|aifs_ens|gefs[&run=]   (10 Dec 2026) the weather patterns: each
        member's day matched to one of seven North Atlantic-European patterns (mdata/regimes.py), day by day, with the
@@ -29,6 +30,7 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { resolveEnsPython } from './pastFuture/index.js';
 import { GRIDS, projection } from '../src/lib/modelGrids.js';
+import { BIG } from './chances.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..', 'tools', 'modeldata');
@@ -194,7 +196,8 @@ export function mountEnsemble(app, { frameDir, ensureJob, catalog }) {
     if (HAS_CONTROL_FILE.has(ens) && !fs.existsSync(path.join(dir, `${steps[0]}.ctl`)) && !fs.existsSync(path.join(dir, `${steps[0]}.noctl`))) {
       once(`ctl/${ens}/${run}/${f}`, 'mdata.ensctl', [ens, runIso(run), f]);
     }
-    const key = `${ens}/${run}/${f}/${Math.floor(gx / 3)}/${Math.floor(gy / 3)}/${steps.length}`;
+    const places = req.query.exact === '1' ? 1e4 : 10;
+    const key = `${ens}/${run}/${f}/${Math.floor(gx / 3)}/${Math.floor(gy / 3)}/${steps.length}/${places}`;
     const hit = kept.get(key);
     if (hit && Date.now() - hit.at < 10 * 60e3) return res.json(hit.body);
     if (reading >= 2) return res.status(503).json({ error: 'Busy reading another place: try again in a moment.' });
@@ -208,18 +211,22 @@ export function mountEnsemble(app, { frameDir, ensureJob, catalog }) {
         if (q === 255) return null;
         const lo = Number(head.lo), hi = Number(head.hi), x = q / 254;
         const v = head.scale === 'sqrt' ? (Math.sqrt(Math.max(lo, 0)) + (Math.sqrt(hi) - Math.sqrt(Math.max(lo, 0))) * x) ** 2 : lo + (hi - lo) * x;
-        return Math.round(v * 10) / 10;
+        return Math.round(v * places) / places;
       };
       const open = async (file) => {
-        const raw = await gunzip(await fs.promises.readFile(file));
+        const raw = await gunzip(await fs.promises.readFile(file), BIG);
         const hn = raw.readUInt32LE(0), head = JSON.parse(raw.subarray(4, 4 + hn).toString());
         const kk = head.k || 3, i = Math.min(head.nx - 1, Math.floor(gx / kk)), j = Math.min(head.ny - 1, Math.floor(gy / kk));
         return { head, raw, at: (m) => raw[4 + hn + m * head.nx * head.ny + j * head.nx + i] };
       };
       const times = [], used = [];
-      for (const s of steps) {                      // one at a time: each is 8 MB once unpacked
-        let fr;
-        try { fr = await open(path.join(dir, `${s}.bin`)); } catch { continue; }
+      const stepAt = (i) => (i < steps.length ? open(path.join(dir, `${steps[i]}.bin`)).catch(() => null) : null);
+      let ahead = stepAt(0);
+      for (const [i, s] of steps.entries()) {       // two at a time, one read and the next unpacked: each is 8 MB
+        const now = ahead;
+        ahead = stepAt(i + 1);
+        const fr = await now;
+        if (!fr) continue;
         const inFrame = CONTROL_IN_FRAME.has(ens) ? 1 : 0;
         const count = fr.head.members - inFrame;
         if (!members) { n = count; members = Array.from({ length: n }, () => []); }

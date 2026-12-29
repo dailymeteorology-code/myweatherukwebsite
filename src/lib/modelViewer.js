@@ -22,6 +22,7 @@ import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES } from '@/lib/frostKey';
 import { radarIn } from '@/lib/radarStart';
 import { foldCells } from '@/lib/foldCells';
 import { betweenTime } from '@/lib/radarTimeline';
+import { CHANCE_TABLE, chanceBytes, countMembers, countTable, decodeTable } from '@/lib/chance';
 
 export const API = '/api/modeldata';
 /* bump when frames are re-made differently (v2: coarse models smooth, not blocks; v3: the global
@@ -687,20 +688,12 @@ function baseColour(sc, v) {
 }
 
 /* ── frames ──────────────────────────────────────────────────────────────── */
-function decodeTable(h) {
-  const f = h.scale === 'sqrt' ? Math.sqrt : (v) => v;
-  const fi = h.scale === 'sqrt' ? (v) => v * v : (v) => v;
-  const flo = h.scale === 'sqrt' ? Math.sqrt(Math.max(h.lo, 0)) : h.lo;
-  const fhi = f(h.hi);
-  const t = new Float32Array(256);
-  for (let q = 0; q < 255; q++) t[q] = fi(flo + (q / 254) * (fhi - flo));
-  t[255] = NaN;
-  return t;
-}
-
-export const frameUrl = (model, runTag, v, step) => {
+/** A frame's address. `ask` { thr, dir } is a question put to an ensemble: the share of its members at or above (below) a threshold, which the
+    server counts (server/chances.js): some kilobytes, where every member's values are megabytes. */
+export const frameUrl = (model, runTag, v, step, ask = null) => {
   const radar = radarIn(model, runTag, v);
-  return `${API}/frames/${model}/${runTag}/${v}/${step}?v=${FRAME_V}${VAR_V[v] ? `.${VAR_V[v]}` : ''}${MODEL_V[model] ? `.m${MODEL_V[model]}` : ''}${radar ? `.r${radar.stamp}` : ''}`;
+  return `${API}/frames/${model}/${runTag}/${v}/${step}?v=${FRAME_V}${VAR_V[v] ? `.${VAR_V[v]}` : ''}${MODEL_V[model] ? `.m${MODEL_V[model]}` : ''}${radar ? `.r${radar.stamp}` : ''}${
+    ask ? `&thr=${ask.thr}&dir=${ask.dir}` : ''}`;
 };
 
 /** Layers brought in ahead of anyone choosing them (3 Dec 2026, "each variable should be pre loaded"). Once the
@@ -708,10 +701,10 @@ export const frameUrl = (model, runTag, v, step) => {
     nothing there) and fetches their frames quietly, two at a time: the hour on screen for each of them, most-used
     first, then the hours either side for the first few. A frame never changes, so the browser keeps it, and
     choosing that layer then draws from the browser's own copy instead of waiting on the network. `plan` is
-    [[layer, [steps]], ...] in the order wanted. Stops when `signal` does. */
+    [[layer, [steps], question of an ensemble], ...] in the order wanted. Stops when `signal` does. */
 export async function preloadFrames(model, runTag, plan, signal) {
   const urls = [];
-  for (const [v, steps] of plan) for (const s of steps) urls.push(frameUrl(model, runTag, v, s));
+  for (const [v, steps, ask] of plan) for (const s of steps) urls.push(frameUrl(model, runTag, v, s, ask));
   let i = 0;
   const lane = async () => {
     while (i < urls.length && !signal.aborted) {
@@ -722,14 +715,16 @@ export async function preloadFrames(model, runTag, plan, signal) {
   await Promise.all([lane(), lane()]);
 }
 
-export async function loadFrame(model, runTag, v, step, signal) {
-  const r = await fetch(frameUrl(model, runTag, v, step), { signal });
+export async function loadFrame(model, runTag, v, step, signal, ask = null) {
+  const r = await fetch(frameUrl(model, runTag, v, step, ask), { signal });
   if (!r.ok) throw new Error(`frame ${step}: ${r.status}`);
   const buf = await r.arrayBuffer();
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
-  const q = new Uint8Array(buf, 4 + n, head.nx * head.ny * (head.members || 1));
-  return { head, q, table: decodeTable(head) };
+  const q = new Uint8Array(buf, 4 + n, head.nx * head.ny * (head.prob ? 1 : head.members || 1));
+  if (head.prob) return chanceFrame(head, q);
+  const f = { head, q, table: decodeTable(head) };
+  return ask ? probFrame(f, ask.thr, ask.dir) : f;                         // from a server that sends the members instead
 }
 
 export const runTag = (iso) => iso.replace(/[-:]/g, '').slice(0, 13) + 'Z';
@@ -741,8 +736,9 @@ export const runTag = (iso) => iso.replace(/[-:]/g, '').slice(0, 13) + 'Z';
     by `near` (read at every pick, so a drag along the timeline mid-load turns it round), and what
     arrives is handed on in one go at most every `every` ms; the step on screen (near 0) and the first
     frame at once. A frame that failed is dropped from the list, so the next add() asks again (three
-    times at most). Returns { add(keys), stop() }. */
-export function framePool({ load, near, got, failed, size = 6, every = 120 }) {
+    times at most). With `lead` the first goes alone, the others once it is in: for what may be asked anew at any moment (the Chances'
+    slider). Returns { add(keys), left() how many are still to come, stop() }. */
+export function framePool({ load, near, got, failed, size = 6, every = 120, lead = false }) {
   const known = new Set(), tries = new Map(), queue = [];
   let busy = 0, held = null, timer = 0, first = true, live = true;
   const flush = () => {
@@ -757,7 +753,7 @@ export function framePool({ load, near, got, failed, size = 6, every = 120 }) {
     else if (!timer) timer = setTimeout(flush, every);
   };
   const pump = () => {
-    while (live && busy < size && queue.length) {
+    while (live && busy < (lead && first ? 1 : size) && queue.length) {
       let best = 0;
       for (let i = 1; i < queue.length; i++) if (near(queue[i]) < near(queue[best])) best = i;
       const k = queue.splice(best, 1)[0];
@@ -773,40 +769,18 @@ export function framePool({ load, near, got, failed, size = 6, every = 120 }) {
   };
   return {
     add(keys) { for (const k of keys) if (!known.has(k)) { known.add(k); queue.push(k); } pump(); },
+    left: () => queue.length + busy,
     stop() { live = false; queue.length = 0; clearTimeout(timer); held = null; },
   };
 }
 
-/* the chance (0-100 %) that the value is past a threshold, from every ensemble member:
-   members are compared in their encoded bytes, so this takes a millisecond or two */
-const PROB_TABLE = (() => { const t = new Float32Array(256); for (let q = 0; q < 255; q++) t[q] = (q / 254) * 100; t[255] = NaN; return t; })();
-const probCache = new WeakMap();
+/* a chance (0-100 %) as a frame: its header says of what question (prob, thr, dir) */
+const chanceFrame = (head, q) => ({ head, q, table: CHANCE_TABLE, nx: head.nx, ny: head.ny, k: head.k || 8, prob: true });
+/** The chance that the value is past a threshold, from a frame with every ensemble member in it (lib/chance: the server's own sum). */
 export function probFrame(ef, thr, dir) {
-  const key = `${thr}|${dir}`;
-  const c = probCache.get(ef);
-  if (c && c.key === key) return c.f;
-  const { nx, ny, members } = ef.head;
-  const n = nx * ny, t = ef.table;
-  let qa = 255, qb = -1;                                 // members >= thr (above) / <= thr (below)
-  for (let q = 0; q < 255; q++) {
-    if (qa === 255 && t[q] >= thr - 1e-6) qa = q;
-    if (t[q] <= thr + 1e-6) qb = q;
-  }
-  const cnt = new Uint16Array(n), seen = new Uint16Array(n);
-  for (let m = 0; m < members; m++) {
-    const o = m * n;
-    for (let i = 0; i < n; i++) {
-      const v = ef.q[o + i];
-      if (v === 255) continue;
-      seen[i]++;
-      if (dir === 'below' ? v <= qb : v >= qa) cnt[i]++;
-    }
-  }
-  const q = new Uint8Array(n);
-  for (let i = 0; i < n; i++) q[i] = seen[i] ? Math.round((cnt[i] / seen[i]) * 254) : 255;
-  const f = { head: ef.head, q, table: PROB_TABLE, nx, ny, k: ef.head.k || 8, prob: true };
-  probCache.set(ef, { key, f });
-  return f;
+  const { nx, ny, members } = ef.head, sums = new Uint16Array(nx * ny);
+  countMembers(ef.q, nx * ny, 0, members, countTable(ef.table, thr, dir), sums);
+  return chanceFrame({ ...ef.head, prob: true, thr, dir }, chanceBytes(sums));
 }
 
 /* the frame's colours as an NX x NY canvas (one pixel per grid cell) */
@@ -1515,6 +1489,57 @@ export const fmtValue = (v, unit) => {
   const s = a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1).replace(/\.0$/, '') : a >= 1 || a === 0 ? v.toFixed(1) : String(Number(v.toPrecision(2)));
   return `${s}${unit ? ` ${unit}` : ''}`;
 };
+
+/* What a layer's values are called (29 Dec 2026). Most are their own number. Some are codes: a precipitation type holds its kind and its
+   rate in one byte (radarTypeOf), a risk and a Beaufort force are levels with names, a weather type is a name, a direction a bearing.
+   Whatever writes a value, compares values or draws them as a line asks here, so that a code is never taken for an amount. */
+const RISKS = ['None', 'Low', 'Moderate', 'High'];
+const LEVELS = { snow_risk: SNOW_RISK_NAMES, snow_cond: ['None', 'Very low', 'Low', 'Moderate', 'High', 'Very high'], frost_risk: RISKS, ice_risk: RISKS };
+const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+/** Layers whose values have no order, so neither a line through time nor a highest or a lowest: a weather type, a direction. */
+export const UNORDERED = new Set(['wx', 'wdir10', 'mwd']);
+/** Layers that are levels with names: the levels in between mean nothing. */
+export const isLevelled = (key) => key === 'beaufort' || !!LEVELS[key];
+/** Layers whose values are codes of any kind. */
+export const isCoded = (key) => TYPED.has(key) || UNORDERED.has(key) || isLevelled(key);
+/** A level's name ('None', 'Moderate', 'Force 5'); null for a layer that has none. */
+export function levelName(v, key) {
+  if (!Number.isFinite(v)) return null;
+  const n = Math.round(v);
+  return key === 'beaufort' ? (n ? `Force ${n}` : 'Calm') : LEVELS[key]?.[n] ?? null;
+}
+/** The number a value stands for, to compare or to draw: a precipitation type's rate (0 where dry), any other its own. */
+export const amountOf = (v, key) => (TYPED.has(key) && Number.isFinite(v) ? radarTypeOf(v)?.rate ?? 0 : v);
+/** The amount alone, for the ends of a line: '4.8 mm/h', 'Moderate', '12.5 °C'. */
+export function amountText(v, key, unit) {
+  if (!Number.isFinite(v)) return '—';
+  if (TYPED.has(key)) { const t = radarTypeOf(v); return familyRate(t ? t.family : 0, t ? t.rate : 0).text; }
+  return levelName(v, key) ?? fmtValue(v, unit);
+}
+/** The whole of it, as a place's reading: 'Rain · 4.8 mm/h', 'Moderate frost risk', 'from the SW · 230°'. */
+export function pointText(v, key, unit) {
+  if (!Number.isFinite(v)) return '—';
+  if (key === 'wx') return WX_NAMES[Math.round(v)] ?? '—';
+  if (LEVELS[key]) {
+    const n = Math.round(v) ? levelName(v, key) ?? '—' : 'No';
+    return key === 'snow_risk' ? `${n} risk of snow` : key === 'snow_cond' ? `${n} snow risk (conditions)` : `${n} ${key === 'frost_risk' ? 'frost' : 'ice'} risk`;
+  }
+  if (key === 'beaufort') return levelName(v, key);
+  if (TYPED.has(key)) { const t = radarTypeOf(v); return t ? `${RADAR_FAMILIES[t.family].name} · ${familyRate(t.family, t.rate).text}` : 'Dry'; }
+  if (key === 'wdir10' || key === 'mwd') return `from the ${POINTS[Math.round(v / 22.5) % 16]} · ${Math.round(v)}°`;
+  return fmtValue(v, unit);
+}
+/** The lowest and highest of a layer's values, by what they stand for: { lo, hi } as they came (null when there is none). */
+export function endsOf(values, key) {
+  let lo = null, hi = null;
+  for (const v of values) {
+    const a = amountOf(v, key);
+    if (!Number.isFinite(a)) continue;
+    if (lo === null || a < amountOf(lo, key)) lo = v;
+    if (hi === null || a > amountOf(hi, key)) hi = v;
+  }
+  return lo === null ? null : { lo, hi };
+}
 const timeFmt = (iso, opts) => dateTimeWords(iso, 'en-GB', { timeZone: 'Europe/London', ...opts });   // a kept formatter: drawn every frame
 export const FONT = '"Inter", -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif';
 /* the STRATA display face for headlines and big numbers (public/fonts, the motion graphics' own) */
@@ -1637,7 +1662,7 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
   const Hl = L.highlight, keep = L.cities || T || labels || P ? marksBox(rect, u, L.chrome, st) : null;   // (the source and the site's mark come last, over all)
   if (G?.frame || A?.frame || K?.areas?.length || Wn?.areas?.length || L.strikes?.length || labels || P || L.cities || T || Hl?.rings?.length) {
     layer('over', [G?.frame, G?.varKey, G?.unit, A?.frame, K?.areas, K?.alpha, Wn?.areas, Wn?.alpha, Wn?.look, Wn?.labels, L.strikes, L.strikesDaily, L.strikeStyle, labels, Hl?.rings,
-      P?.lines, P?.list, P?.symbols, P?.centres, L.cities, L.cityValues?.frame, L.cityValues?.unit, Wx?.frame, Wx?.utcMs, T?.frame, T?.unit, T?.floor,
+      P?.lines, P?.list, P?.symbols, P?.centres, L.cities, L.cityValues?.frame, L.cityValues?.varKey, L.cityValues?.unit, Wx?.frame, Wx?.utcMs, T?.frame, T?.varKey, T?.unit, T?.floor,
       T?.at?.gx, T?.at?.gy, T?.at?.v, T?.at?.place, !!L.chrome, L.chrome?.sub ? 1 : 0, (L.chrome?.extras || []).length, L.chrome?.brand, L.chrome?.time, L.chrome?.head, L.chrome?.inset?.top, L.chrome?.inset?.bottom, keep?.join(), L.style, KEY_SCALE, KEY_FADE], (c) => {
       if (G?.frame) drawValueGrid(c, G, X, Y, ...box, s, u, st);
       if (A?.frame) drawArrows(c, A, X, Y, ...box, s, u, st);
@@ -1654,7 +1679,7 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
         const top = L.chrome ? chromeTop(rect, u, L.chrome) - rect.y + 10 * u : 20 * u, bot = L.chrome ? Math.max(chromeFoot(u, L.chrome), keep ? rect.y + rect.h - keep[1] + 24 * u : 0) : 20 * u;
         const m = T.at || frameMax(T.frame, (rect.x + 20 * u - ox) / s + cx, (rect.y + top - oy) / s + cy,
           (rect.x + rect.w - 20 * u - ox) / s + cx, (rect.y + rect.h - bot - oy) / s + cy);
-        if (m && !(T.floor != null && m.v < T.floor)) drawStar(c, X(m.gx), Y(m.gy), u, st, `${fmtValue(m.v, T.unit)}${m.place ? ` · ${m.place}` : ''}`, rect);
+        if (m && !(T.floor != null && m.v < T.floor)) drawStar(c, X(m.gx), Y(m.gy), u, st, `${amountText(m.v, T.varKey, T.unit)}${m.place ? ` · ${m.place}` : ''}`, rect);
       }
     });
   }
@@ -2451,7 +2476,7 @@ function drawCities(ctx, cities, X, Y, R, cellPx, u, st, top, footer, wx, vals, 
     let val = '';
     if (vals?.frame && c.rank <= 6) {
       const v = sampleFrame(vals.frame, c.x, c.y);
-      if (Number.isFinite(v) && (vals.floor == null || v >= vals.floor)) val = placeValue(v, vals.unit);
+      if (Number.isFinite(v) && (vals.floor == null || v >= vals.floor)) val = isLevelled(vals.varKey) ? gridLabel(v, vals.varKey) : placeValue(v, vals.unit);
     }
     const nameW = ctx.measureText(c.name).width;
     const tw = nameW + (val ? 7 * u + ctx.measureText(val).width * 1.12 : 0);

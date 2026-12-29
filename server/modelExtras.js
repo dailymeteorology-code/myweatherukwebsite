@@ -16,6 +16,7 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { resolveEnsPython } from './pastFuture/index.js';
 import { GRIDS, projection } from '../src/lib/modelGrids.js';
+import { createRoads } from './roads.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..', 'tools', 'modeldata');
@@ -118,157 +119,10 @@ export function mountModelExtras(app, { DATA }) {
     return r && step != null && r.steps.includes(step) && (ens.fields || []).includes('mslp') ? [ens.id, new Date(q.run).toISOString(), String(step)] : null;
   }, 'mdata.scenarios', { MDATA_GRID: 'eu' }));
 
-  /* ── a road by its number (16 Nov 2026, "route forecast along roads"): the M6, the A9... from
-     OpenStreetMap (Overpass API), its pieces joined into one line from its south or west end,
-     every kilometre, kept on D: for 90 days ── */
-  const ROADS = path.join(DATA, 'roads');
+  /* ── a road by its number: the M6, the A9... (roads.js) ── */
+  const { road, warm } = createRoads({ dir: path.join(DATA, 'roads') });
   const roadBusy = new Map();
-  async function road(ref) {
-    const base = ref.replace(/[^A-Za-z0-9]/g, '_');
-    const f = path.join(ROADS, `${base}.v2.json`), raw = path.join(ROADS, `${base}.osm.json`);
-    try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs < 90 * 86400e3) return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* not kept yet */ }
-    const esc = ref.replace(/[()]/g, (c) => `\\\\${c}`);           // A1(M): the brackets escaped in Overpass's regex
-    const q = `[out:json][timeout:90];area["ISO3166-1"~"^(GB|IE)$"][admin_level=2]->.a;way["highway"~"^(motorway|trunk|primary)$"]["ref"~"(^|;)${esc}(;|$)"](area.a);out geom;`;
-    /* OpenStreetMap's main road server, then its mirrors, each tried in turn (they turn work away when busy) */
-    let json = null, last = null;
-    try { if (Date.now() - fs.statSync(raw).mtimeMs < 90 * 86400e3) json = JSON.parse(fs.readFileSync(raw, 'utf8')); } catch { /* not fetched yet */ }
-    for (const host of json ? [] : ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter']) {
-      try {
-        const r = await fetch(host, { method: 'POST', body: `data=${encodeURIComponent(q)}`, signal: AbortSignal.timeout(150e3),
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'MyWeatherUK-modeldata/1.0' } });
-        if (!r.ok) throw new Error(`said ${r.status}`);
-        json = await r.json();
-        break;
-      } catch (e) { last = e; }
-    }
-    if (!json) throw new Error(`OpenStreetMap's road servers are busy (${last?.message || 'no answer'})`);
-    fs.mkdirSync(ROADS, { recursive: true });
-    fs.writeFileSync(raw, JSON.stringify(json));
-    /* roundabouts left out: round one, a line can come back down the other carriageway (the join bridges the gap) */
-    const ways = (json.elements || []).filter((w) => w.type === 'way' && w.geometry?.length > 1 && !['roundabout', 'circular'].includes(w.tags?.junction))
-      .map((w) => ({ pts: w.geometry.map((g) => [g.lon, g.lat]), oneway: w.tags?.highway === 'motorway' || ['yes', '1', 'true'].includes(w.tags?.oneway) }));
-    if (!ways.length) return null;
-    const km = (a, b) => { const r0 = Math.PI / 180, x = (b[0] - a[0]) * r0 * Math.cos(((a[1] + b[1]) / 2) * r0), y = (b[1] - a[1]) * r0; return 6371 * Math.hypot(x, y); };
-    const lenOf = (line) => line.reduce((s0, pt, i) => (i ? s0 + km(line[i - 1], pt) : 0), 0);
-    /* the pieces joined end to end into chains: a one-way piece (a motorway carriageway) only the way
-       it runs, so a chain never turns back down the other carriageway */
-    const key = (pt) => `${pt[0].toFixed(5)},${pt[1].toFixed(5)}`;
-    const starts = new Map(), endsAt = new Map();
-    const add = (m, k, i) => { if (!m.has(k)) m.set(k, []); m.get(k).push(i); };
-    ways.forEach((w, i) => { add(starts, key(w.pts[0]), i); add(endsAt, key(w.pts[w.pts.length - 1]), i); });
-    const used = new Set();
-    /* at each joint the piece that carries straight on, never one turning back (where a dual
-       carriageway meets a single one, the other carriageway turns back) */
-    const heading = (a, b) => Math.atan2(b[1] - a[1], (b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180));
-    const turn = (h1, h2) => { const d = Math.abs(h1 - h2) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
-    const pick = (cands, h0) => {
-      let best = null;
-      for (const c of cands) {
-        const s = h0 == null ? 0 : turn(h0, heading(c.pts[0], c.pts[Math.min(3, c.pts.length - 1)]));
-        if (s <= 2.1 && (!best || s < best.s)) best = { ...c, s };
-      }
-      return best;
-    };
-    const forward = (line) => {
-      for (;;) {
-        const n = line.length, k = key(line[n - 1]);
-        const h0 = n > 1 ? heading(line[Math.max(0, n - 4)], line[n - 1]) : null;
-        const cands = [...(starts.get(k) || []).filter((j) => !used.has(j)).map((j) => ({ j, pts: ways[j].pts })),
-          ...(endsAt.get(k) || []).filter((j) => !used.has(j) && !ways[j].oneway).map((j) => ({ j, pts: [...ways[j].pts].reverse() }))];
-        const c = pick(cands, h0);
-        if (!c) return line;
-        used.add(c.j);
-        line = line.concat(c.pts.slice(1));
-      }
-    };
-    const backward = (line) => {
-      for (;;) {
-        const k = key(line[0]);
-        const h0 = line.length > 1 ? heading(line[Math.min(3, line.length - 1)], line[0]) : null;   // going back along the line
-        const cands = [...(endsAt.get(k) || []).filter((j) => !used.has(j)).map((j) => ({ j, pts: [...ways[j].pts].reverse() })),
-          ...(starts.get(k) || []).filter((j) => !used.has(j) && !ways[j].oneway).map((j) => ({ j, pts: ways[j].pts }))];
-        const c = pick(cands, h0);
-        if (!c) return line;
-        used.add(c.j);
-        line = [...c.pts].reverse().slice(0, -1).concat(line);
-      }
-    };
-    const chains = [];
-    ways.forEach((w, i) => { if (!used.has(i)) { used.add(i); chains.push(backward(forward([...w.pts]))); } });
-    /* a chain that still ends where it began went up one carriageway and back: cut at its far point, the longer half kept */
-    for (let i = 0; i < chains.length; i++) {
-      const c = chains[i];
-      if (c.length > 4 && km(c[0], c[c.length - 1]) < 1.5 && lenOf(c) > 5) {
-        let far = 0;
-        c.forEach((pt, j) => { if (km(c[0], pt) > km(c[0], c[far])) far = j; });
-        const a0 = c.slice(0, far + 1), b0 = c.slice(far);
-        chains[i] = lenOf(a0) >= lenOf(b0) ? a0 : b0;
-      }
-    }
-    chains.sort((a, b) => lenOf(b) - lenOf(a));
-    /* a chain alongside one already kept is the other carriageway: left out */
-    const kept = [];
-    const near = (pt, line) => line.some((q, i) => i % 2 === 0 && km(pt, q) < 0.3);
-    for (const c of chains) {
-      if (lenOf(c) < 1) continue;
-      const sample = c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 25)) === 0);
-      if (kept.some((k) => sample.filter((pt) => near(pt, k)).length >= 0.6 * sample.length)) continue;
-      kept.push(c);
-    }
-    /* then joined across short gaps (a roundabout, a stretch shared with another number), only where
-       the road carries on away from where it began */
-    let route = kept.shift();
-    for (let joined = true; joined && kept.length;) {
-      joined = false;
-      let best = null;
-      kept.forEach((c, i) => {
-        const h = route[0], t = route[route.length - 1];
-        /* [the gap, the joined line, the piece's far end, the route's end it joins, the route's other end] */
-        for (const [gap, make, far, end, from] of [
-          [km(t, c[0]), () => route.concat(c), c[c.length - 1], t, h], [km(t, c[c.length - 1]), () => route.concat([...c].reverse()), c[0], t, h],
-          [km(h, c[c.length - 1]), () => c.concat(route), c[0], h, t], [km(h, c[0]), () => [...c].reverse().concat(route), c[c.length - 1], h, t]]) {
-          if (gap < 25 && km(far, from) > km(end, from) && (!best || gap < best.gap)) best = { gap, make, i };
-        }
-      });
-      if (best) { route = best.make(); kept.splice(best.i, 1); joined = true; }
-    }
-    if ((route[0][1] - route[route.length - 1][1]) + (route[0][0] - route[route.length - 1][0]) * 0.6 > 0) route.reverse();   // from the south or west end
-    /* every kilometre along it */
-    const pts = [route[0]], at = [0];
-    let total = 0, carry = 0;
-    for (let i = 1; i < route.length; i++) {
-      const d = km(route[i - 1], route[i]);
-      let used0 = 0;
-      while (carry + (d - used0) >= 1) {
-        const f = (used0 + (1 - carry)) / d;
-        pts.push([route[i - 1][0] + f * (route[i][0] - route[i - 1][0]), route[i - 1][1] + f * (route[i][1] - route[i - 1][1])]);
-        used0 += 1 - carry; carry = 0; total += 1; at.push(total);
-      }
-      carry += d - used0;
-    }
-    const out = { ref, km: Math.round(total + carry), points: pts.map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5]), source: 'OpenStreetMap contributors (ODbL)' };
-    fs.mkdirSync(ROADS, { recursive: true });
-    fs.writeFileSync(f, JSON.stringify(out));
-    return out;
-  }
-  /* the main roads fetched once in the background, one at a time with a pause between (OpenStreetMap's
-     road servers are shared), so a route is usually ready the moment it is asked for */
-  const MAIN_ROADS = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M8', 'M9', 'M11', 'M18', 'M20', 'M23', 'M25', 'M27', 'M40', 'M42', 'M48', 'M50', 'M53', 'M54',
-    'M55', 'M56', 'M58', 'M60', 'M61', 'M62', 'M65', 'M66', 'M69', 'M74', 'M77', 'M80', 'M90', 'M180', 'A1', 'A1(M)', 'A2', 'A3', 'A5', 'A6', 'A9', 'A11',
-    'A12', 'A14', 'A30', 'A303', 'A34', 'A35', 'A38', 'A39', 'A47', 'A55', 'A66', 'A69', 'A74(M)', 'A75', 'A76', 'A77', 'A82', 'A83', 'A85', 'A86', 'A87',
-    'A90', 'A92', 'A93', 'A95', 'A96', 'A99', 'A470', 'A483', 'A487', 'A835'];
-  const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
-  (async () => {
-    await sleep(3 * 60e3);
-    let fails = 0;
-    for (const ref of MAIN_ROADS) {
-      const kept = path.join(ROADS, `${ref.replace(/[^A-Za-z0-9]/g, '_')}.v2.json`);
-      try { if (Date.now() - fs.statSync(kept).mtimeMs < 80 * 86400e3) continue; } catch { /* not kept yet */ }
-      try { await road(ref); fails = 0; } catch { fails += 1; }
-      await sleep(fails >= 3 ? 30 * 60e3 : 20e3);
-      if (fails >= 3) fails = 0;
-    }
-  })();
+  warm();
 
   app.get('/api/modeldata/road', async (req, res) => {
     const ref = String(req.query.ref || '').toUpperCase().replace(/\s+/g, '');

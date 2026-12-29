@@ -27,7 +27,7 @@
                closer, less tilted (34°), turned to face the turn, and centred between you and it
      traffic   a queue or closure within 3 km: pulled out and nearly flat (20°) to show the whole queue
    ════════════════════════════════════════════════════════════════════════════ */
-import { bearing, destination, pointAt, routeBearing, trafficClass } from '@/lib/chaseNav';
+import { bearing, destination, pointAt, routeBearing, trafficClass } from '../../../lib/chaseNav.js';     // (its place in full: node tests this file too)
 
 const D = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -58,14 +58,19 @@ export function wantedMode({ speed = 0, next = null, queue = null, motorway = fa
 }
 /** Changing views calmly: the junction view comes in at once; any other change only once it has been wanted for
     2 s and the view on show has been there 3 s (so a gap in a queue, or a moment over 54 mph, does not swing the
-    camera about). state: { mode, since, want, wantSince } (null to start). */
-export function nextMode(state, want, now) {
-  if (!state) return { mode: want, since: now, want, wantSince: now };
-  let s = state;
-  if (want !== s.want) s = { ...s, want, wantSince: now };
-  if (want === s.mode) return s;
-  if (want === 'junction' || (now - s.wantSince >= 2000 && now - s.since >= 3000)) return { ...s, mode: want, since: now };
-  return s;
+    camera about). But a view ends at once when what it showed is gone, the junction behind you or the queue over
+    (29 Dec 2026: kept those seconds longer, it went on to look at the next turn, 70 miles on, or at no queue at
+    all); and the junction on show stays till you are through it, as slowing down for it must not put it out of range.
+    state: { mode, since, want, wantSince, turn } (null to start); next, queue: as wantedMode has them. */
+export function nextMode(state, want, now, { next = null, queue = null } = {}) {
+  const turn = next ? next.x.k : null;
+  const show = (mode) => ({ mode, since: now, want: mode, wantSince: now, turn: mode === 'junction' ? turn : null });
+  if (!state) return show(want);
+  const to = state.mode === 'junction' && turn != null && turn === state.turn && next.distM < 1000 ? 'junction' : want;
+  if (to === state.mode) return { ...state, want: to, wantSince: now, turn: to === 'junction' ? turn : null };
+  if (to === 'junction' || state.mode === 'junction' || (state.mode === 'traffic' && !queue)) return show(to);
+  const wantSince = to === state.want ? state.wantSince : now;
+  return now - wantSince >= 2000 && now - state.since >= 3000 ? show(to) : { ...state, want: to, wantSince };
 }
 
 /** the zoom at which `m` metres fill `px` screen pixels at latitude `lat` */
@@ -100,7 +105,7 @@ export function cameraTarget(mode, { pr, along = 0, car, heading = null, speed =
       carAt: null,
     };
   }
-  const p = PRESETS[mode] || PRESETS.follow;
+  const p = PRESETS[mode]?.zoom ? PRESETS[mode] : PRESETS.follow;      // (a junction or a queue with nothing to show: behind you, as ever)
   return { tilt: p.tilt, heading: h, zoom: p.zoom, centre: null, carAt: p.carAt };
 }
 
