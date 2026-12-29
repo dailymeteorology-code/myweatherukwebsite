@@ -2,12 +2,15 @@
  * Snow Watch: the chance of each path of one low, from every open ensemble, and the wind and snow it would bring
  * (29 Dec 2026, at the user's request: "auto updating each time there is a new run available").
  *
- *   GET /api/snow-watch          the newest graphic's numbers (engine.py's latest.json) and what is being waited for
+ *   GET /api/snow-watch                   the newest graphic's numbers (engine.py's latest.json), the snow outlook of each day, and what is waited for
+ *   GET /api/snow-watch/place?lat=&lon=   every forecast at one place of the British Isles
  *
  * Every three minutes each ensemble's centre is asked whether a newer run has reached the last hour the watch needs
  * (one small request a run). As soon as it has, that run is fetched and the low followed in all its members
  * (engine.py part), and all the ensembles are put together again (engine.py join): the page shows it from then on,
- * with nobody pressing anything. One run at a time, at low priority, so the maps' own work goes first.
+ * with nobody pressing anything. The snow outlook of each day is made from the same forecasts (outlook.js). One run at a
+ * time, at low priority, so the maps' own work goes first. What an engine makes is kept in a folder of its number (v3), so
+ * that a newer one never reads an older one's.
  *
  * The event (its days, its paths, the runs it takes) is server/snowwatch/event.json. After its last run nothing more is
  * fetched, and the page says that the watch is over.
@@ -19,6 +22,7 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolvePython } from '../python.js';
+import { V as OUTLOOK, inThread as outlookOf } from './outlook.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EVENT = JSON.parse(fs.readFileSync(path.join(HERE, 'event.json'), 'utf8'));
@@ -34,6 +38,7 @@ const hh = (t) => p2(new Date(t).getUTCHours());
 const iso = (t) => `${new Date(t).toISOString().slice(0, 16)}Z`;
 const [RUN0, RUN1] = EVENT.runs.map(Date.parse);
 const V = Number(/^V = (\d+)/m.exec(fs.readFileSync(path.join(HERE, 'engine.py'), 'utf8'))[1]);          // what is made by an older engine is made again
+const DIR = path.join(DATA, `v${V}`);
 const LAST = Math.max(Date.parse(EVENT.track[1]), Date.parse(EVENT.totals[1]));       // the last hour that a run must have reached
 
 const GOOGLE = 'https://storage.googleapis.com/ecmwf-open-data', ECAWS = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com';
@@ -89,7 +94,7 @@ export async function newest(e, have, now, ask = there, span = {}) {
 /* ── the work ── */
 const state = { busy: null, since: null, failed: {}, lastError: null, lastJoin: null };
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-const partOf = (id) => { const j = readJson(path.join(DATA, 'parts', `${id}.json`)); return j && j.event === EVENT.id && j.v === V ? j : null; };
+const partOf = (id) => { const j = readJson(path.join(DIR, 'parts', `${id}.json`)); return j && j.event === EVENT.id && j.v === V ? j : null; };
 
 function python(args) {
   return new Promise((done) => {
@@ -106,9 +111,24 @@ function python(args) {
 }
 
 async function join() {
-  const r = await python(['join', DATA]);
+  const r = await python(['join', DIR]);
   if (r.code === 0) { state.lastJoin = Date.now(); console.log(`  [snow watch] ${r.out}`); } else { state.lastError = `putting together: ${r.err}`; console.warn(`  [snow watch] ${state.lastError}`); }
+  if (r.code === 0) await outlook();
   return r.code === 0;
+}
+/* the snow outlook of every day, from the forecasts as they are now */
+async function outlook() {
+  const days = readJson(path.join(DIR, 'days.json')), had = readJson(path.join(DIR, 'outlook.json'));
+  if (!days || days.event !== EVENT.id || (had?.v === OUTLOOK && had.updated === days.updated)) return;
+  try {
+    const o = await outlookOf(days), f = path.join(DIR, 'outlook.json');
+    fs.writeFileSync(`${f}.tmp`, JSON.stringify(o));
+    fs.renameSync(`${f}.tmp`, f);
+    console.log(`  [snow watch] outlook: ${o.days.map((d) => `${d.date} ${d.expected ? d.level : 'nothing'}`).join(', ')}`);
+  } catch (e) {
+    state.lastError = `the outlook: ${e.message}`;
+    console.warn(`  [snow watch] ${state.lastError}`);
+  }
 }
 
 let looking = false;
@@ -124,7 +144,7 @@ async function look() {
       const key = `${id} ${iso(t)}`, bad = state.failed[key];
       if (bad && (bad.n >= 6 || now - bad.at < 9 * 60e3 * bad.n)) continue;      // it went wrong: again after a while, not for ever
       Object.assign(state, { busy: { id, run: iso(t) }, since: Date.now() });
-      const r = await python(['part', DATA, id, iso(t)]);
+      const r = await python(['part', DIR, id, iso(t)]);
       Object.assign(state, { busy: null, since: null });
       if (r.code === 0) {
         delete state.failed[key];
@@ -136,7 +156,8 @@ async function look() {
         console.warn(`  [snow watch] ${state.lastError}`);
       }
     }
-    if (!fs.existsSync(path.join(DATA, 'latest.json')) && Object.keys(ENSEMBLES).some(partOf)) await join();
+    if (!fs.existsSync(path.join(DIR, 'latest.json')) && Object.keys(ENSEMBLES).some(partOf)) await join();
+    else await outlook();                                                // where it was not made with its numbers, or is made another way now
   } catch (e) {
     state.lastError = e.message;
     console.warn('  [snow watch]', e.message);
@@ -146,18 +167,68 @@ async function look() {
 }
 
 /* ── the answer ── */
-let kept = null;                                                      // { mtime, text, updated }
-function latest() {
-  const f = path.join(DATA, 'latest.json');
+const kept = {};                                                      // by file: { mtime, text, j }
+/* a file of the engine's as it is now, read again when it has changed */
+function fileOf(name) {
+  const f = path.join(DIR, name);
   let st;
   try { st = fs.statSync(f); } catch { return null; }
-  if (kept?.mtime === st.mtimeMs) return kept;
+  if (kept[name]?.mtime === st.mtimeMs) return kept[name];
   try {
     const text = fs.readFileSync(f, 'utf8'), j = JSON.parse(text);
-    kept = { mtime: st.mtimeMs, text, updated: j.updated, event: j.event?.id };
+    if (j.event?.id === EVENT.id || j.event === EVENT.id) kept[name] = { mtime: st.mtimeMs, text, j };
   } catch { /* being written: the last one serves */ }
-  return kept;
+  return kept[name] || null;
 }
+const latest = () => fileOf('latest.json');
+
+/* ── one place ── */
+/** Where a place is on the engine's cells: [[its row in the file, what it counts for]], or null when none is near. */
+export function cellsRound({ grid: { lat0, lon0, d, ny, nx }, cells }, lat, lon) {
+  const y = (lat0 - lat) / d, x = (lon - lon0) / d, j = Math.floor(y), i = Math.floor(x), out = [];
+  for (const [jj, ii, w] of [[j, i, (1 - y + j) * (1 - x + i)], [j, i + 1, (1 - y + j) * (x - i)], [j + 1, i, (y - j) * (1 - x + i)], [j + 1, i + 1, (y - j) * (x - i)]]) {
+    const k = w > 1e-9 && jj >= 0 && jj < ny && ii >= 0 && ii < nx ? cells.indexOf(jj * nx + ii) : -1;
+    if (k >= 0) out.push([k, w]);
+  }
+  const sum = out.reduce((s, [, w]) => s + w, 0);
+  return sum > 0.5 ? out.map(([k, w]) => [k, w / sum]) : null;       // more than half of it the sea of a map's edge: not on this map
+}
+/** Every forecast at a place, from the cells round it. `rows`: [{ w, a (Int16Array: forecast after forecast, the values of `of`) }] */
+export function placeOf(meta, rows, lat, lon) {
+  const { of, forecasts: n, hours } = meta, many = of.reduce((s, [, m]) => s + m, 0), at = {};
+  let from = 0;
+  for (const [k, m, one] of of) { at[k] = { from, m, one }; from += m; }
+  const value = (k, f, q = 0) => {
+    let s = 0;
+    for (const { w, a } of rows) { const v = a[f * many + at[k].from + q]; if (v === -32768) return null; s += v * w; }
+    return s * at[k].one;
+  };
+  const every = (k, put, q = 0) => Array.from({ length: n }, (_, f) => { const v = value(k, f, q); return v == null ? null : put(v); });
+  const share = (a, yes) => { const got = a.filter((v) => v != null); return got.length ? Math.round((100 * got.filter(yes).length) / got.length) : null; };
+  const tenth = (v) => Math.round(v * 10) / 10, middle = (a) => { const got = a.filter((v) => v != null).sort((p, q) => p - q); return got.length ? [0.1, 0.5, 0.9].map((q) => tenth(got[Math.round(q * (got.length - 1))])) : null; };
+  const now = (a) => share(a, (v) => v >= 0.95), all = { snow: every('snow', tenth), rain: every('rain', Math.round), ice: every('ice', Math.round), gust: every('gust', Math.round) };
+  return {
+    updated: meta.updated, lat, lon, ...all,
+    /* the six hours one by one: in how many of the forecasts snow falls, rain falls, it is icy, or gusts reach 50 mph; and the temperature as they begin */
+    six: hours.slice(0, -1).map((h, q) => ({ at: h, snow: share(every('fall', tenth, q), (v) => v >= 0.2), rain: share(every('rain6', tenth, q), (v) => v >= 0.5), ice: share(every('ice6', Math.round, q), (v) => v >= 1), gust: share(every('gust6', Math.round, q), (v) => v >= 50),
+      lying: share(every('deep', tenth, q + 1), (v) => v >= 0.95), t: middle(every('t2', tenth, q)) })),
+    /* the chance at every update: from the cells' own chances; the newest is the one above, so that both say the same */
+    history: (meta.history || []).map((x) => ({ at: x.at, pct: x.at === meta.updated ? now(all.snow) : Math.round(rows.reduce((s, { w, k }) => s + x.cells[k] * w, 0)) })),
+  };
+}
+/* the file is read where the place is, and nowhere else */
+async function place(lat, lon) {
+  const meta = fileOf('cells.json')?.j;
+  if (!meta) return { status: 503, error: 'The forecasts are being put together: back in a few minutes.' };
+  const round = cellsRound(meta, lat, lon);
+  if (!round) return { status: 404, error: 'Snow Watch covers the UK and Ireland.' };
+  const size = meta.forecasts * meta.of.reduce((s, [, m]) => s + m, 0), fh = await fs.promises.open(path.join(DIR, meta.file), 'r');
+  try {
+    const rows = await Promise.all(round.map(async ([k, w]) => { const b = Buffer.alloc(size * 2); await fh.read(b, 0, b.length, k * size * 2); return { k, w, a: new Int16Array(b.buffer, b.byteOffset, size) }; }));
+    return { status: 200, body: placeOf(meta, rows, lat, lon) };
+  } finally { await fh.close(); }
+}
+
 /** What the page says about the next runs: which are being worked through, and when each is usually here. */
 export function waiting(now, parts, busy, { first = RUN0, last = RUN1 } = {}) {
   const next = Object.entries(ENSEMBLES).map(([id, e]) => {
@@ -169,15 +240,15 @@ export function waiting(now, parts, busy, { first = RUN0, last = RUN1 } = {}) {
   return { over: now > Date.parse(EVENT.ends), last: iso(last), next };
 }
 
-export const snowWatchHealth = () => ({ updated: latest()?.updated || null, busy: state.busy, error: state.lastError, ends: EVENT.ends, lastRun: EVENT.runs[1] });
+export const snowWatchHealth = () => ({ updated: latest()?.j.updated || null, busy: state.busy, error: state.lastError, ends: EVENT.ends, lastRun: EVENT.runs[1] });
 
 let packed = { key: null, gz: null };                                // the answer, packed once a minute at most and not for every visitor
 export function mountSnowWatch(app) {
   app.get('/api/snow-watch', (req, res) => {
-    const l = latest(), key = `${l?.mtime} ${state.busy?.id} ${state.busy?.run} ${Math.floor(Date.now() / 60e3)}`;
+    const l = latest(), o = fileOf('outlook.json'), key = `${l?.mtime} ${o?.mtime} ${state.busy?.id} ${state.busy?.run} ${Math.floor(Date.now() / 60e3)}`;
     if (packed.key !== key) {
       const parts = Object.fromEntries(Object.keys(ENSEMBLES).map((id) => [id, partOf(id)]));
-      packed = { key, gz: zlib.gzipSync(`{"wait":${JSON.stringify(waiting(Date.now(), parts, state.busy))},"watch":${l ? l.text : 'null'}}`) };
+      packed = { key, gz: zlib.gzipSync(`{"wait":${JSON.stringify(waiting(Date.now(), parts, state.busy))},"watch":${l ? l.text : 'null'},"outlook":${o ? o.text : 'null'}}`) };
     }
     res.set('Cache-Control', 'no-cache');
     res.set('Vary', 'Accept-Encoding');
@@ -186,8 +257,20 @@ export function mountSnowWatch(app) {
     res.set('Content-Encoding', 'gzip');
     return res.send(packed.gz);
   });
+  app.get('/api/snow-watch/place', async (req, res) => {
+    const [lat, lon] = ['lat', 'lon'].map((k) => Number(String(req.query[k] ?? '').slice(0, 12) || NaN));
+    res.set('Cache-Control', 'no-cache');
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return res.status(400).json({ error: 'Which place? lat and lon are needed.' });
+    try {
+      const r = await place(lat, lon);
+      return res.status(r.status).json(r.body || { error: r.error });
+    } catch (e) {
+      console.warn('  [snow watch] place:', e.message);
+      return res.status(503).json({ error: 'The forecasts are being put together: back in a few minutes.' });
+    }
+  });
   if (process.env.SNOWWATCH_OFF === '1') return;
-  try { fs.mkdirSync(path.join(DATA, 'parts'), { recursive: true }); } catch (e) {        // no place for it: the site goes on without the watch
+  try { fs.mkdirSync(path.join(DIR, 'parts'), { recursive: true }); } catch (e) {        // no place for it: the site goes on without the watch
     state.lastError = e.message;
     console.warn('  [snow watch] off:', e.message);
     return;

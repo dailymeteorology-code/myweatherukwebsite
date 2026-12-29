@@ -46,7 +46,8 @@ const KINDS = {
     ],
   },
 };
-export const kindOf = (doc) => KINDS[doc?.kind] || KINDS.storm;
+/* the outlooks of Snow Watch (server/snowwatch/outlook.js) are the same graphic, from every ensemble in place of MWUK FROST */
+export const kindOf = (doc) => { const K = KINDS[doc?.kind] || KINDS.storm; return doc?.by === 'watch' ? { ...K, madeBy: 'Snow Watch', caption: `From ${doc.forecasts} forecasts of ${doc.models} ensembles`, file: 'snow-watch-outlook' } : K; };
 
 let LOGO = null, logoLoad = null;
 const loadLogo = () => {

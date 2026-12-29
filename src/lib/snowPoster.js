@@ -3,13 +3,14 @@
    same sheet with the plain version of each. Drawn by the same functions as the page (snowWatch.js), at twice its measures. */
 import {
   FONT, KINDS, SURE, TALL, VOTES, box, chanceField, clock, dayMonth, drawGround, drawHill, drawIsles, drawLow, drawLows, drawSteps, drawStrip, drawSure, drawVote, drawWay, fieldAt, glowOf, hillOf,
-  hourText, inOrder, islesLand, islesProjection, look, nearPlace, passing, piecesOf, snowShare, sourcesText, stripOf, sureScale, text, updatedText, valueAt, voteColour, wayOf, wideLand, wideProjection, wrapText, yesOf,
+  hourText, inOrder, islesLand, islesProjection, look, nearPlace, passing, piecesOf, snowShare, sourcesText, stripOf, sureScale, text, townOrder, updatedText, valueAt, voteColour, wayOf, wideLand, wideProjection, wrapText, yesOf,
 } from './snowWatch';
 
 export const POSTER = { W: 2160, H: 2700 };
 const INK = '#0B1A31', SUB = '#4A5A72', PAGE = '#EEF3F9', PAD = 72, GAP = 32, FOOT = 160;
 const YES = { snow: '1 cm+', rain: '10 mm+', ice: 'chance', gust: '50 mph+' };
-const TITLE = { snow: 'Snow, cm', rain: 'Rain, mm', ice: 'Chance of ice, %', gust: 'Gusts, mph' };
+const TITLE = { snow: 'Snow lying, cm', rain: 'Rain, mm', ice: 'Chance of ice, %', gust: 'Gusts, mph' };
+const KEY = { snow: 'Snow, cm', rain: 'Rain, mm', ice: 'Ice', gust: 'Gusts, mph' };       // under the strips, where a narrow place is enough
 const LIKELY = { snow: 'Snow, 1 cm or more', rain: 'Rain, 10 mm or more', ice: 'Ice', gust: 'Gusts, 50 mph or more' };
 
 /* a white sheet with a soft edge, as the cards of the page, with its title and the line under it */
@@ -86,7 +87,7 @@ async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple }) {
     const [cx, cy] = cell(i), a = simple ? chanceField(watch, q) : fieldAt(watch, q, lat);
     if (!one) text(ctx, simple ? LIKELY[q] : TITLE[q], cx, cy + 34, { size: 34, weight: 800, colour: INK, width: cellW });
     framed(ctx, cx, cy + head, mw, H, (c) => {
-      drawIsles(c, { W: mw, H, watch, kind: q, a, land, view, k: one ? 2 : 1.6, lat: simple ? null : lat, mark: false, scale: simple ? sureScale(q) : KINDS[q] });
+      drawIsles(c, { W: mw, H, watch, kind: q, a, land, view, k: one ? 2 : 1.6, lat: simple ? null : lat, mark: false, pin: watch.places.find((p) => p.mine), scale: simple ? sureScale(q) : KINDS[q] });
       if (!simple) drawLow(c, ...view.project(watch.event.meridian, lat), one ? 30 : 21, look(true));
       if (!a) text(c, 'Too few forecasts', mw / 2, 60, { size: 30, weight: 750, colour: INK, align: 'center' });
     });
@@ -149,7 +150,7 @@ async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple }) {
 function towns(ctx, { x, y, w, h, watch, kinds, simple }) {
   sheet(ctx, x, y, w, h);
   const lines = inOrder(watch), n = lines.length, colW = kinds.length > 2 ? 108 : 124, yesW = colW * kinds.length + 12, nameW = 226, sx = x + 36 + nameW, sw = w - 72 - nameW - yesW;
-  const rows = watch.places.map((p, i) => ({ ...p, of: kinds.map((q) => { const values = stripOf(lines, q, i); return { kind: q, values, yes: yesOf(values, q) }; }) })).sort((a, b) => b.of[0].yes - a.of[0].yes);
+  const rows = watch.places.map((p, i) => ({ ...p, of: kinds.map((q) => { const values = stripOf(lines, q, i); return { kind: q, values, yes: yesOf(values, q) }; }) })).sort((a, b) => townOrder(a, b, (r) => r.of[0].yes));
   text(ctx, 'Town by town', x + 36, y + 70, { size: 48, weight: 850, colour: INK, width: w - 72 - yesW });
   text(ctx, simple ? 'How many forecasts say yes' : 'One thin line is one forecast', x + 36, y + 117, { size: 34, weight: 650, colour: SUB, width: w - 72 - yesW });
   kinds.forEach((q, i) => {
@@ -172,7 +173,7 @@ function towns(ctx, { x, y, w, h, watch, kinds, simple }) {
   const cols = kinds.length > 2 ? 2 : 1, keyRows = Math.ceil(kinds.length / cols), keyH = simple ? 0 : 20 + keyRows * 44, rh = (y + h - keyH - 26 - top) / rows.length, gapY = Math.max(10, rh * (simple ? 0.34 : 0.22)), inner = kinds.length > 2 ? 3 : 5, bar = (rh - gapY - (kinds.length - 1) * inner) / kinds.length;
   rows.forEach((row, j) => {
     const ry = top + j * rh + gapY / 2, mid = ry + (rh - gapY) / 2 + 14;
-    text(ctx, row.name, x + 36, mid, { size: nameZ, weight: 750, colour: INK });
+    text(ctx, row.name, x + 36, mid, { size: nameZ, weight: row.mine ? 850 : 750, colour: row.mine ? '#C2123B' : INK });
     row.of.forEach((q, i) => {
       const yy = ry + i * (bar + inner);
       if (simple) {
@@ -184,7 +185,7 @@ function towns(ctx, { x, y, w, h, watch, kinds, simple }) {
   });
   if (!simple) kinds.forEach((q, i) => {
     const kw = (w - 72) / cols, kx = x + 36 + (i % cols) * kw, ky = y + h - keyH + 18 + Math.floor(i / cols) * 44, kn = cols > 1 ? 166 : nameW, z = cols > 1 ? 27 : 29;
-    text(ctx, q === 'ice' ? 'Ice' : TITLE[q], kx, ky, { size: z + 1, weight: 750, colour: INK, width: kn - 14 });
+    text(ctx, KEY[q], kx, ky, { size: z + 1, weight: 750, colour: INK, width: kn - 14 });
     if (q === 'ice') { ctx.fillStyle = KINDS.ice.light[2]; box(ctx, kx + kn, ky - 22, 38, 23, 6); ctx.fill(); text(ctx, 'wet ground freezes', kx + kn + 50, ky, { size: z, weight: 650, colour: SUB, width: kw - kn - 60 }); } else drawSteps(ctx, kx + kn, ky, q, { size: z, box: [z * 1.3, z * 0.8], width: kw - kn - 24 });
   });
 }
@@ -208,8 +209,8 @@ export async function drawPoster(ctx, { watch, kinds = ['snow'], lat = null, sim
 
   /* the foot */
   const small = { size: 26, weight: 550, colour: SUB }, fw = W - 2 * PAD - 460;
-  const src = [`The vote: 1 cm of snow or more on at least half of ${watch.event.south} is "much", on at least a tenth "parts".`,
-    `Totals of ${watch.event.days}, 1 mm of melted snow counted as 1 cm. Updated ${updatedText(watch.updated)}. Contains data from ${sourcesText(watch.sources)}.${!simple && watch.lines.some((l) => l.v < 0) ? ' Rings: a model without snow of its own.' : ''}`].flatMap((s) => wrapText(ctx, s, fw, small));
+  const src = [`The vote: 1 cm of snow or more lying on at least half of ${watch.event.south} is "much", on at least a tenth "parts".`,
+    `Snow is the snow lying on the ground, new in ${watch.event.days}. Updated ${updatedText(watch.updated)}. Contains data from ${sourcesText(watch.sources)}.${!simple && watch.lines.some((l) => l.v < 0) ? ' Rings: a model without snow of its own.' : ''}`].flatMap((s) => wrapText(ctx, s, fw, small));
   src.slice(0, 4).forEach((l, i) => text(ctx, l, PAD, H - FOOT + 42 + i * 31, small));
   text(ctx, 'myweatheruk.com', W - PAD, H - FOOT + 90, { size: 46, weight: 850, colour: '#0A5FC2', align: 'right' });
 }

@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.51.004 | 2026-12-29 | Patch | — | New ICON runs fill in as they come out | The Christmas list (Dec) |
+| 1.52.000 | 2026-12-29 | Update | — | Snow Watch: an outlook for each day, and your own town | The Christmas list (Dec) |
+| 1.51.004 | 2026-12-29 | Patch | 401e073 | New ICON runs fill in as they come out | The Christmas list (Dec) |
 | 1.51.003 | 2026-12-29 | Patch | 9c8dd8c | Snow Watch in every language, and new runs seen sooner | The Christmas list (Dec) |
 | 1.51.002 | 2026-12-29 | Patch | da13f72 | Scenarios graphic: all models together may take up to 40 minutes, and the page says how long the first time takes | iPhone app and Admin (Dec) |
 | 1.51.001 | 2026-12-29 | Patch | a70a335 | Scenarios graphic: the support table has the cards' own names | iPhone app and Admin (Dec) |

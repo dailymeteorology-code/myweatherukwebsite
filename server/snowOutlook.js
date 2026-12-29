@@ -60,7 +60,7 @@ const SNOW = {
 /* a hazard is on the graphic from this chance at its highest; falling snow always is */
 const HAZARDS = [['snow', 'fall', 0], ['settle', 'p1', 0.10], ['heavysnow', 'p5', 0.05], ['blizzard', 'drift', 0.20], ['freezingrain', 'ice', 0.10]];
 /* how far the forecasts agree on whether 1 cm settles (FROST's `agree`, 0 to 1), as the graphic's five steps */
-const CONFIDENCE = [[0.8, 'very-high'], [0.6, 'high'], [0.4, 'medium'], [0.2, 'low'], [0, 'very-low']];
+export const CONFIDENCE = [[0.8, 'very-high'], [0.6, 'high'], [0.4, 'medium'], [0.2, 'low'], [0, 'very-low']];
 const USUAL = 45;                                     // % of days with snow falling at this time of year: "usual there"
 
 const along = (steps, v) => {

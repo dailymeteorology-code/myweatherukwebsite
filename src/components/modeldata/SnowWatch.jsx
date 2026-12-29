@@ -5,37 +5,28 @@
    One low, followed in every forecast of every open ensemble, in four pictures of our own: a vote, a swarm, a low to move, and a strip for
    every town. They hang together: the forecast under the pointer is brought forward in all of them, and the low that is moved marks its
    forecasts in the strips. "Simple" turns each of them into its plain version: three bands, one arrow, a map of the chance and a bar for
-   every town. The server makes the numbers again whenever an ensemble has a new run (server/snowwatch) and this page asks for
-   the newest every two minutes. All the drawing is in lib/snowWatch.js, the picture to download included (snowPoster.js). */
+   every town. Between them, since the same evening, the outlook of each day (SnowOutlooks.jsx) and any place somebody looks for
+   (SnowPlace.jsx), which is then a town of the list and a pin on the maps too. The server makes the numbers again whenever an ensemble has a
+   new run (server/snowwatch) and this page asks for the newest every two minutes. All the drawing is in lib/snowWatch.js and lib/snowPlace.js,
+   the pictures to download included (snowPoster.js). Every amount of snow is the snow that lies. */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, Loader2, Pause, Play, Plus } from 'lucide-react';
+import { Check, Loader2, MapPin, Pause, Play, Plus } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
+import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWidth } from './snowParts';
+import SnowOutlooks from './SnowOutlooks';
+import SnowPlace, { usePlace } from './SnowPlace';
 import { useLanguage } from '@/lib/i18n';
 import {
-  KINDS, KIND_IDS, SURE, TALL, VOTES, chanceField, clock, dayMonth, dotAt, drawGround, drawHill, drawIsles, drawLows, drawStrip, drawVote, drawWay, fieldAt, glowOf, hillOf, hourText, inOrder, islesLand,
-  islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, updatedText, valueAt, voteColour, voteLayout, wayOf, wideLand, wideProjection, yesOf,
+  KINDS, KIND_IDS, SURE, TALL, VOTES, chanceField, clock, dayMonth, dotAt, drawGround, drawHill, drawIsles, drawLows, drawVote, drawWay, fieldAt, glowOf, hillOf, hourText, inOrder, islesLand,
+  islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, townOrder, updatedText, valueAt, voteColour, voteLayout, wayOf, wideLand, wideProjection, withPlace, yesOf,
 } from '@/lib/snowWatch';
 
 const EVERY = 120e3;
 const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/* the width of an element, whenever it comes and however it changes: [ref, width] */
-function useWidth() {
-  const [w, setW] = useState(0), seen = useRef(null);
-  const ref = useCallback((el) => {
-    seen.current?.disconnect();
-    seen.current = null;
-    if (!el) return;
-    setW(el.clientWidth);
-    seen.current = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
-    seen.current.observe(el);
-  }, []);
-  return [ref, w];
-}
-
 function useWatch() {
-  const [data, setData] = useState(null), [err, setErr] = useState(null);
+  const [data, setData] = useState(null), [err, setErr] = useState(null), now = useRef(() => {});
   useEffect(() => {
     let on = true, timer = null;
     const load = async () => {
@@ -44,50 +35,18 @@ function useWatch() {
         const r = await fetch('/api/snow-watch', { cache: 'no-store' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
-        if (on) { setData((was) => (was?.watch && j.watch && was.watch.updated === j.watch.updated ? { ...j, watch: was.watch } : j)); setErr(null); }
+        if (on) { setData((was) => (was?.watch && j.watch && was.watch.updated === j.watch.updated ? { ...j, watch: was.watch, outlook: was.outlook?.updated === j.outlook?.updated ? was.outlook : j.outlook } : j)); setErr(null); }
       } catch (e) { if (on) setErr(`Snow Watch could not be loaded (${e.message}).`); }
       if (on) timer = setTimeout(() => (document.hidden ? null : load()), EVERY);
     };
     const back = () => { if (!document.hidden) load(); };
+    now.current = load;
     load();
     document.addEventListener('visibilitychange', back);
     return () => { on = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
   }, []);
-  return [data, err];
-}
-
-const sharp = () => Math.min(3, Math.max(1, window.devicePixelRatio || 1));
-/* a canvas as sharp as the screen. `prepare` gives (a promise of) what paints it, so a coastline still loading never leaves it half drawn */
-function Canvas({ W, H, prepare, label, style, ...rest }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    let on = true;
-    if (!W || !H) return undefined;
-    Promise.resolve(prepare()).then((paint) => {
-      const cv = ref.current;
-      if (!on || !cv) return;
-      const r = sharp();
-      cv.width = Math.round(W * r); cv.height = Math.round(H * r);
-      const ctx = cv.getContext('2d');
-      ctx.scale(r, r);
-      paint(ctx);
-    }).catch(() => { /* drawn again with the next numbers */ });
-    return () => { on = false; };
-  }, [W, H, prepare]);
-  return <canvas ref={ref} role="img" aria-label={label} style={{ width: W, height: H, display: 'block', ...style }} {...rest} />;
-}
-
-/* a title within the page, and a line under it */
-function Head({ t, phone, title, sub, right }) {
-  return (
-    <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-      <div style={{ minWidth: 0 }}>
-        <h3 style={{ margin: 0, fontSize: phone ? 16 : 17, fontWeight: 800, letterSpacing: '-0.01em', color: t.ink }}>{title}</h3>
-        {sub && <p style={{ margin: '2px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2 }}>{sub}</p>}
-      </div>
-      {right}
-    </div>
-  );
+  const again = useCallback(() => now.current(), []);
+  return [data, err, again];
 }
 
 /* one forecast in words, by the pointer */
@@ -245,27 +204,14 @@ function Kinds({ t, kinds, setKinds }) {
   );
 }
 
-function Steps({ t, kind }) {
-  const s = KINDS[kind];
-  return (
-    <span style={{ display: 'inline-flex', gap: '3px 8px', flexWrap: 'wrap', alignItems: 'center' }}>
-      {s.at.map((v, i) => (
-        <span key={v} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 11.5, fontWeight: 700, color: t.ink3, fontVariantNumeric: 'tabular-nums' }}>
-          <i style={{ width: 15, height: 11, borderRadius: 3, background: s[t.light ? 'light' : 'dark'][i] }} />{v}{i === s.at.length - 1 && kind !== 'ice' ? '+' : ''}
-        </span>
-      ))}
-    </span>
-  );
-}
-
 /* the British Isles with what one kind of weather brings where the low was put */
 function Falls({ t, W, watch, kind, lat = null, mark = true, label }) {
   const H = Math.round(W * TALL);
-  const field = useMemo(() => (lat == null ? chanceField(watch, kind) : fieldAt(watch, kind, lat)), [watch, kind, lat]);
+  const field = useMemo(() => (lat == null ? chanceField(watch, kind) : fieldAt(watch, kind, lat)), [watch, kind, lat]), pin = useMemo(() => watch.places.find((p) => p.mine), [watch]);
   const prepare = useMemo(() => async () => {
     const view = islesProjection(W, H), land = await islesLand(W, H, view);
-    return (ctx) => drawIsles(ctx, { W, H, watch, kind, a: field, land, light: t.light, view, lat, mark, scale: lat == null ? sureScale(kind) : KINDS[kind] });
-  }, [W, H, watch, kind, field, t.light, lat, mark]);
+    return (ctx) => drawIsles(ctx, { W, H, watch, kind, a: field, land, light: t.light, view, lat, mark, pin, scale: lat == null ? sureScale(kind) : KINDS[kind] });
+  }, [W, H, watch, kind, field, t.light, lat, mark, pin]);
   return (
     <div style={{ position: 'relative', width: W, height: H }}>
       <Canvas W={W} H={H} prepare={prepare} label={label} style={{ borderRadius: t.flat ? 10 : 14 }} />
@@ -274,7 +220,7 @@ function Falls({ t, W, watch, kind, lat = null, mark = true, label }) {
   );
 }
 
-const MAP_TITLE = { snow: 'Snow, cm', rain: 'Rain, mm', ice: 'Chance of ice, %', gust: 'Highest gusts, mph' };
+const MAP_TITLE = { snow: 'Snow lying, cm', rain: 'Rain, mm', ice: 'Chance of ice, %', gust: 'Highest gusts, mph' };
 /* 3. the low can be put anywhere along its meridian, and the maps show what falls then */
 function MoveLow({ t, phone, watch, kinds, lat, setLat }) {
   const [ref, width] = useWidth(), box = useRef(null);
@@ -344,20 +290,14 @@ function Likely({ t, phone, watch, kinds }) {
   );
 }
 
-/* a strip: a canvas one pixel high, a pixel a forecast, made as wide as its place */
-function Strip({ t, values, kind, height, label }) {
-  const ref = useRef(null);
-  useEffect(() => { const cv = ref.current; cv.width = values.length * 4; cv.height = 4; drawStrip(cv.getContext('2d'), { W: cv.width, H: 4, values, kind, light: t.light }); }, [values, kind, t.light]);
-  return <canvas ref={ref} role="img" aria-label={label} style={{ width: '100%', height, display: 'block', imageRendering: 'pixelated', borderRadius: 3 }} />;
-}
-
 const show = (kind, v) => (v == null ? '' : kind === 'ice' ? `${Math.round(v)}%` : `${v > 0 && v < 1 && kind === 'snow' ? '<1' : Math.round(v)} ${KINDS[kind].unit}`);
 const says = { snow: (v) => `${v} cm of snow`, rain: (v) => `${v} mm of rain`, ice: (v) => (v ? 'Ice' : 'No ice'), gust: (v) => `Gusts of ${v} mph` };
+const Mine = () => <MapPin aria-label="The place you chose" size={13} style={{ display: 'inline', color: '#E11D48', marginRight: 3, verticalAlign: -2 }} />;
 /* 4. a strip for every town with each forecast in it, from the lows that pass farthest south to those farthest north */
 function Towns({ t, phone, watch, kinds, lat, hot, setHot, simple }) {
   const [ref, width] = useWidth(), area = useRef(null), [at, setAt] = useState(null);
   const lines = useMemo(() => inOrder(watch), [watch]), pieces = useMemo(() => piecesOf(watch, lines), [watch, lines]), n = lines.length;
-  const rows = useMemo(() => watch.places.map((p, i) => ({ ...p, i, of: Object.fromEntries(kinds.map((k) => { const values = stripOf(lines, k, i); return [k, { values, yes: yesOf(values, k) }]; })) })).sort((a, b) => b.of.snow.yes - a.of.snow.yes), [watch, lines, kinds]);
+  const rows = useMemo(() => watch.places.map((p, i) => ({ ...p, i, of: Object.fromEntries(kinds.map((k) => { const values = stripOf(lines, k, i); return [k, { values, yes: yesOf(values, k) }]; })) })).sort((a, b) => townOrder(a, b, (r) => r.of.snow.yes)), [watch, lines, kinds]);
   const here = useMemo(() => Object.fromEntries(kinds.map((k) => { const f = fieldAt(watch, k, lat); return [k, watch.places.map((p) => valueAt(watch.grid, f, p.lat, p.lon, KINDS[k].mul))]; })), [watch, kinds, lat]);
   const name = phone ? 0 : 96, chance = phone ? 0 : 52, value = phone || simple ? 0 : 58, bar = kinds.length === 1 ? (phone ? 20 : 22) : 14, wide = Math.max(1, width - name - chance - value - (phone ? 0 : simple ? 18 : 27));
   const a = lines.findIndex((l) => l.lat != null && Math.abs(l.lat - lat) <= 0.434), many = lines.filter((l) => l.lat != null && Math.abs(l.lat - lat) <= 0.434).length;
@@ -396,10 +336,10 @@ function Towns({ t, phone, watch, kinds, lat, hot, setHot, simple }) {
             <div key={row.name} style={grid}>
               {phone ? (
                 <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', marginBottom: 3 }}>
-                  <b style={{ fontSize: 13.5, color: t.ink, flex: 1, minWidth: 0 }}>{row.name}</b>
+                  <b style={{ fontSize: 13.5, color: t.ink, flex: 1, minWidth: 0 }}>{row.mine && <Mine />}<span translate="no">{row.name}</span></b>
                   {kinds.map((k) => <span key={k} style={{ fontSize: 12.5, fontWeight: 800, color: t.ink, display: 'inline-flex', gap: 4, alignItems: 'center' }}><i style={{ width: 8, height: 8, borderRadius: 4, background: KINDS[k].dot }} />{row.of[k].yes == null ? '–' : `${row.of[k].yes}%`}</span>)}
                 </div>
-              ) : <b style={{ fontSize: 13, color: t.ink, whiteSpace: 'nowrap' }}>{row.name}</b>}
+              ) : <b title={row.name} style={{ fontSize: 13, color: t.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.mine && <Mine />}<span translate="no">{row.name}</span></b>}
               <div style={{ display: 'grid', gap: 2, touchAction: 'pan-y' }} onPointerMove={(e) => { if (e.pointerType === 'mouse') find(e, row); }} onPointerUp={(e) => { if (e.pointerType !== 'mouse') find(e, row); }}>
                 {kinds.map((k) => (simple ? <span key={k} aria-hidden="true" style={{ height: bar, borderRadius: 4, background: t.track, overflow: 'hidden' }}><i style={{ display: 'block', height: '100%', width: `${row.of[k].yes || 0}%`, minWidth: row.of[k].yes ? 3 : 0, borderRadius: 4, background: KINDS[k].dot }} /></span> : <Strip key={k} t={t} values={row.of[k].values} kind={k} height={bar} label={`${row.name}: ${KINDS[k].yesText} in ${row.of[k].yes}% of the forecasts`} />))}
               </div>
@@ -437,28 +377,6 @@ function Trend({ t, phone, watch }) {
   );
 }
 
-function Save({ t, watch, kinds, lat, simple }) {
-  const [state, setState] = useState(null);
-  const go = async () => {
-    setState('busy');
-    try {
-      const { POSTER, drawPoster } = await import('@/lib/snowPoster');
-      const cv = document.createElement('canvas');
-      cv.width = POSTER.W; cv.height = POSTER.H;
-      await drawPoster(cv.getContext('2d'), { watch, kinds, lat, simple, logo: await loadLogo() });
-      const [blob, { download }] = await Promise.all([new Promise((r) => cv.toBlob(r, 'image/png')), import('@/lib/modelViewer')]);
-      if (!blob) throw new Error('no picture');
-      download(blob, `MyWeatherUK_Snow_Watch_${simple ? 'Simple_' : ''}${watch.updated.slice(0, 16).replace(/[-:]/g, '')}Z.png`);
-      setState(null);
-    } catch { setState('err'); }
-  };
-  return (
-    <button type="button" onClick={go} disabled={state === 'busy'} style={{ border: 'none', cursor: 'pointer', display: 'inline-flex', gap: 7, alignItems: 'center', padding: '8px 13px', borderRadius: t.flat ? 8 : 999, background: t.on, color: t.onInk, fontSize: 13, fontWeight: 750 }}>
-      {state === 'busy' ? <Loader2 className="animate-spin" size={15} /> : <Download size={15} />}{state === 'err' ? 'Try again' : 'Download'}
-    </button>
-  );
-}
-
 /* what the watch waits for: the run being worked through, or the next one */
 function waitText(wait) {
   if (!wait) return '';
@@ -472,26 +390,35 @@ const whenText = (c) => (c ? `The low reaches England at about ${hour(c.median)}
 
 const INFO = [
   ['What this is', ['Weather centres run each forecast many times over, every time from a slightly different start. This page follows the same low in every one of those runs, from seven ensembles. A new run is added by itself as soon as it is out.']],
-  ['How to read it', ['The vote: each seat is one forecast. The first group puts 1 cm of snow or more on at least half of southern England and Wales, the second on at least a tenth of it, the third on less.',
+  ['How to read it', ['The vote: each seat is one forecast. The first group has 1 cm of snow or more lying on at least half of southern England and Wales, the second on at least a tenth of it, the third on less.',
     'All the lows at once: each dot is the centre of the low in one forecast. Where the dots lie close together the forecasts agree.',
     'Move the low: the maps show the average of the forecasts that take it past that place. The hill beside the map shows how many do.',
     'Town by town: each strip holds every forecast, a thin line each. Grey means less than 1 cm. The chance beside it is the share of the forecasts with 1 cm or more.',
+    'Your place: search for a town, village or postcode. The drift stands every forecast in a row as a column of snow, and the flags show how deep it is in one forecast in ten, in four and in two. In the window, the snow in each pane is as high as the chance that some falls in those six hours.',
+    'The outlook: one graphic a day for the whole UK and Ireland, with the levels and colours of the Snow Outlook. It counts all the forecasts here, while the Snow Outlook comes from MWUK FROST.',
     'Simple turns each of these into its plain version, with the same numbers: three bands, one arrow, a map of the chance and a bar for every town. Small chance means 10 to 30 in 100, possible 30 to 50, likely 50 to 70 and very likely more.']],
   ['Why the path matters', ['Snow falls mostly on the cold, northern side of the low, rain on the mild southern side. So a shift of a hundred miles decides who gets snow, who gets rain and who gets neither.']],
-  ['Good to know', ['The snow is each model’s own snowfall, with 1 mm of melted snow counted as 1 cm. Near 0 °C less than that lies, above all by the coast and in towns. The rain is all that falls but the snow.',
+  ['Good to know', ['Amounts of snow are the snow that lies on the ground, new in these days and at its deepest: each model’s own depth, or worked out from its snowfall and its temperature where it publishes no depth. Most of what falls just above 0 °C melts, so this is less than the snow that falls. The rain is all that falls but the snow.',
     'Ice means that the air is at 0 °C or below within 12 hours of rain, sleet or snow, looked at every six hours.', 'Not every ensemble gives snow and gusts: one without snow has no vote, and is a ring in the swarm.']],
 ];
 
 export default function SnowWatch({ t, phone, style }) {
-  const [data, err] = useWatch();
+  const [data, err, again] = useWatch();
   const [info, setInfo] = useState(false), [kinds, setKinds] = useState(['snow']), [hot, setHot] = useState(null), [put, setPut] = useState(null);
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem('snowwatch.simple') === '1'; } catch { return false; } });
   const plain = (v) => { setSimple(v === 'simple'); setHot(null); try { localStorage.setItem('snowwatch.simple', v === 'simple' ? '1' : '0'); } catch { /* not kept: no matter */ } };
-  const watch = data?.watch;
+  const spot = usePlace(data?.watch, again), mine = spot.own && spot.got?.data && spot.got.watch === data?.watch ? spot.got : null;
+  /* with the place somebody looked for as one of its towns */
+  const watch = useMemo(() => (data?.watch && mine ? withPlace(data.watch, mine.place, mine.data) : data?.watch), [data?.watch, mine]);
   const lat = useMemo(() => { if (!watch) return null; const r = reach(watch) || [48, 55]; return Math.max(r[0], Math.min(r[1], put ?? Math.round((watch.crosses?.lat ?? 51) * 20) / 20)); }, [watch, put]);
   useEffect(() => { setHot(null); }, [watch]);
   const card = { ...t.glass, borderRadius: t.flat ? 14 : 22, padding: phone ? '14px 14px 16px' : '16px 20px 20px', minWidth: 0 };
   const two = { display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(min(430px, 100%), 1fr))', gap: phone ? 24 : '26px 34px', alignItems: 'start' };
+  const picture = async () => {
+    const { POSTER, drawPoster } = await import('@/lib/snowPoster');
+    return [await pictureFile(POSTER.W, POSTER.H, async (ctx) => drawPoster(ctx, { watch, kinds, lat, simple, logo: await loadLogo() })), `MyWeatherUK_Snow_Watch_${simple ? 'Simple_' : ''}${fileStamp(watch.updated)}.png`];
+  };
+  const rule = { borderTop: `1px solid ${t.line}`, paddingTop: phone ? 16 : 18 };
   const silent = watch?.sources.filter((s) => !s.gives.includes('snow')).map((s) => s.name) || [];
   return (
     <div className="md-noscroll" style={{ ...style, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', borderRadius: t.flat ? 0 : 24,
@@ -504,7 +431,7 @@ export default function SnowWatch({ t, phone, style }) {
       {watch && (
         <section style={{ ...card, maxWidth: 1240, width: '100%', justifySelf: 'center', boxSizing: 'border-box', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: phone ? 24 : 28 }}>
           <div>
-            <ChartHead t={t} phone={phone} title={`Snow Watch: ${watch.event.name}`} sub={whenText(watch.crosses)} info infoOpen={info} onInfo={() => setInfo((v) => !v)} right={<><Choice t={t} label="How much to show" value={simple ? 'simple' : 'full'} onChange={plain} items={[['full', 'Detailed'], ['simple', 'Simple']]} /><Save t={t} watch={watch} kinds={kinds} lat={lat} simple={simple} /></>} />
+            <ChartHead t={t} phone={phone} title={`Snow Watch: ${watch.event.name}`} sub={whenText(watch.crosses)} info infoOpen={info} onInfo={() => setInfo((v) => !v)} right={<><Choice t={t} label="How much to show" value={simple ? 'simple' : 'full'} onChange={plain} items={[['full', 'Detailed'], ['simple', 'Simple']]} /><Save t={t} make={picture} /></>} />
             {info && <Explainer t={t} sections={INFO} onClose={() => setInfo(false)} />}
             <p style={{ margin: '4px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2, display: 'flex', gap: '2px 14px', flexWrap: 'wrap' }}><b style={{ color: t.ink3 }}>{`Updated ${updatedText(watch.updated)}`}</b><span>{waitText(data.wait)}</span></p>
           </div>
@@ -512,9 +439,11 @@ export default function SnowWatch({ t, phone, style }) {
             <Vote t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} simple={simple} />
             {simple ? <Way t={t} phone={phone} watch={watch} /> : <Swarm t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} />}
           </div>
-          <div style={{ borderTop: `1px solid ${t.line}`, paddingTop: phone ? 16 : 18 }}>
+          {data.outlook?.days?.length > 0 && <div style={rule}><SnowOutlooks t={t} phone={phone} outlook={data.outlook} /></div>}
+          <div style={rule}>
             <div style={{ display: 'flex', gap: '8px 12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: 18 }}><b style={{ fontSize: 13.5, color: t.ink }}>Show</b><Kinds t={t} kinds={kinds} setKinds={setKinds} /></div>
-            <div style={two}>
+            <SnowPlace t={t} phone={phone} spot={spot} watch={watch} kinds={kinds} simple={simple} hot={hot} setHot={setHot} />
+            <div style={{ ...two, ...rule, marginTop: phone ? 20 : 24 }}>
               {simple ? <Likely t={t} phone={phone} watch={watch} kinds={kinds} /> : <MoveLow t={t} phone={phone} watch={watch} kinds={kinds} lat={lat} setLat={setPut} />}
               <Towns t={t} phone={phone} watch={watch} kinds={kinds} lat={lat} hot={hot} setHot={setHot} simple={simple} />
             </div>

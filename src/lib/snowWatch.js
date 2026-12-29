@@ -33,6 +33,7 @@ const LOOK = {
 };
 export const look = (light) => LOOK[light ? 'light' : 'dark'];
 export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export const PIN = '#E11D48';
 
 /* ── words ── */
 const london = (iso, opt, lang = 'en-GB') => new Date(iso).toLocaleString(lang, { timeZone: 'Europe/London', ...opt });
@@ -270,7 +271,7 @@ export function valueAt(grid, a, lat, lon, mul = 1) {
   return (v(j, i) * (1 - fx) + v(j, i + 1) * fx) * (1 - fy) + (v(j + 1, i) * (1 - fx) + v(j + 1, i + 1) * fx) * fy;
 }
 /** The British Isles with a field on them, and the low where it was put. `land`: [all, ours]; `lat`: the low's latitude or null. */
-export function drawIsles(ctx, { W, H, watch, kind, a, land, light = true, k = 1, view, lat = null, mark = true, scale = KINDS[kind] }) {
+export function drawIsles(ctx, { W, H, watch, kind, a, land, light = true, k = 1, view, lat = null, mark = true, scale = KINDS[kind], pin = null }) {
   const c = look(light), s = scale, shade = s[light ? 'light' : 'dark'], { project } = view, { grid } = watch;
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
@@ -302,6 +303,7 @@ export function drawIsles(ctx, { W, H, watch, kind, a, land, light = true, k = 1
     ctx.strokeStyle = c.low; ctx.lineWidth = 1.4 * k; ctx.setLineDash([5 * k, 5 * k]); ctx.globalAlpha = 0.75; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     if (mark) drawLow(ctx, x, y, 11 * k, c);
   }
+  if (pin) drawPin(ctx, ...project(pin.lon, pin.lat), 6.5 * k, light);
   ctx.restore();
 }
 /* ── the plain versions: chances in words, and the way most lows take ── */
@@ -368,6 +370,15 @@ export function drawWay(ctx, { W, H, watch, view, land, way, light = true, k = 1
   }
   ctx.restore();
 }
+/** A pin with its point at (x, y): the place somebody looked for. */
+export function drawPin(ctx, x, y, r, light = true) {
+  const c = look(light), h = r * 2.1;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y - h, r, Math.PI * 0.85, Math.PI * 0.15); ctx.quadraticCurveTo(x + r * 0.55, y - h * 0.42, x, y); ctx.quadraticCurveTo(x - r * 0.55, y - h * 0.42, x - r * 0.89, y - h + r * 0.45); ctx.closePath();
+  ctx.strokeStyle = c.lowInk; ctx.lineWidth = r * 0.34; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fillStyle = PIN; ctx.fill();
+  ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(x, y - h, r * 0.38, 0, 2 * Math.PI); ctx.fill();
+  ctx.restore();
+}
 /** The L of a low. */
 export function drawLow(ctx, x, y, r, c) {
   ctx.save();
@@ -414,10 +425,20 @@ export function drawHill(ctx, { W, H, watch, view, hill, light = true, lat = nul
 }
 
 /* ── 4. the town strips ── */
+/** The watch with the place somebody looked for among its towns (`mine`). `p`: what the server says of the place, its lists in the order of watch.lines. */
+export function withPlace(watch, place, p) {
+  const same = watch.places.findIndex((q) => q.name === place.name && Math.hypot(q.lat - place.lat, (q.lon - place.lon) * 0.6) < 0.12);
+  if (same >= 0) return { ...watch, places: watch.places.map((q, i) => (i === same ? { ...q, mine: true } : q)) };
+  const more = { at_s: p.snow.map((v) => (v == null ? null : Math.round(v * 10))), at_r: p.rain, at_i: p.ice, at_g: p.gust };
+  return { ...watch, places: [...watch.places, { name: place.name, lat: place.lat, lon: place.lon, mine: true }],
+    lines: watch.lines.map((l, i) => ({ ...l, ...Object.fromEntries(Object.keys(more).filter((k) => l[k]).map((k) => [k, [...l[k], more[k][i]]])) })) };
+}
+/** The towns in the order they are shown: the place somebody looked for, then the likeliest first. `yes`: a town's chance of snow. */
+export const townOrder = (a, b, yes) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0) || yes(b) - yes(a);
 /** The forecasts from the one with its low farthest south to the one farthest north, those without a low over the meridian last; only those that give snow. */
 export const inOrder = (watch) => watch.lines.filter((l) => l.at_s).sort((a, b) => (a.lat ?? 99) - (b.lat ?? 99));
 /** What each of them brings to a place, in the unit of the kind; null where a model gives none. */
-export const stripOf = (lines, kind, place) => { const s = KINDS[kind], key = `at_${s.key}`; return lines.map((l) => (l[key] ? l[key][place] * s.mul : null)); };
+export const stripOf = (lines, kind, place) => { const s = KINDS[kind], key = `at_${s.key}`; return lines.map((l) => (l[key]?.[place] == null ? null : l[key][place] * s.mul)); };
 /** How many per cent of the forecasts that give it say yes: snow of 1 cm, rain of 10 mm, ice, gusts of 50 mph. */
 export function yesOf(values, kind) { const got = values.filter((v) => v != null); return got.length ? Math.round((got.filter((v) => v >= KINDS[kind].yes - (kind === 'snow' ? 0.051 : 0)).length / got.length) * 100) : null; }
 export function stripColour(kind, v, light = true) {

@@ -2,17 +2,20 @@
 (29 Dec 2026, at the user's request, for the New Year's Day low).
 
     python engine.py part <folder> <ensemble> <run>      one run of one ensemble   -> parts/<ensemble>.npz and .json
-    python engine.py join <folder>                       the newest of each, together -> latest.json (and history.json)
+    python engine.py join <folder>                       the newest of each, together:
+        latest.json    what the page shows                 history.json   the vote and the chances at every update
+        days.json      the chances of each day for the outlook (outlook.js)
+        cells-*.bin    every forecast at every place, for the search (index.js, placeOf), and cells.json, how it is laid out
 
 The event itself (its days, the hours in which the low is followed, roughly where to look, the paths) is in event.json.
 What is taken from each ensemble, as its own centre publishes it:
 
-    ECMWF ENS     51   pressure, gusts, snow       ECMWF open data
-    ECMWF AIFS    51   pressure, snow              ECMWF open data
-    MOGREPS-G     18   pressure, gusts, snow       Met Office on AWS
-    GEFS          31   pressure, gusts, snow       NOAA on AWS
+    ECMWF ENS     51   pressure, gusts, snow       ECMWF open data      its snow on the ground in steps of some 2 cm: see STEP
+    ECMWF AIFS    51   pressure, snow              ECMWF open data      no snow on the ground: worked out, see LIES
+    MOGREPS-G     18   pressure, gusts, snow       Met Office on AWS    its snow on the ground as water: see DENSE
+    GEFS          31   pressure, gusts, snow       NOAA on AWS          its snow on the ground in whole cm: see STEP
     AIGEFS        31   pressure                    NOAA (its AI ensemble gives neither gusts nor snow)
-    ICON-EPS      40   pressure, gusts, snow       DWD
+    ICON-EPS      40   pressure, gusts, snow       DWD                  no snow on the ground: worked out, see LIES
     GEPS          21   pressure, snow              Environment Canada
 
 The low. At each time every low, and every open wave with a clear spin, is a candidate. A member's track is the chain of
@@ -20,8 +23,10 @@ candidates that is strongest and moves most steadily, found in one go over all t
 after a neighbouring low. The guide only says roughly where and how fast to look: it may be hundreds of kilometres out
 without costing much.
 
-The snow is each model's own snowfall, 1 mm of melted snow counted as 1 cm. The gusts are each model's own, the highest
-of the days watched. Every forecast counts once.
+The snow is what lies: each model's own depth of snow on the ground, less what lay there when the days began, at its deepest
+(29 Dec 2026, the user's rule for every amount of snow on the site). A model that publishes no depth has it worked out from
+its own snowfall and temperature (LIES, lying). The gusts are each model's own, the highest of the days watched. Every
+forecast counts once.
 """
 from __future__ import annotations
 
@@ -43,7 +48,7 @@ from scipy import ndimage as nd
 
 HERE = Path(__file__).resolve().parent
 EVENT = json.loads(Path(os.environ.get('SNOWWATCH_EVENT') or HERE / 'event.json').read_text(encoding='utf-8'))
-V = 2                                                              # raised when a part is made another way
+V = 3                                                              # raised when a part is made another way
 H = timedelta(hours=1)
 UA = {'User-Agent': 'weather-maps/1.0'}
 
@@ -174,7 +179,12 @@ def grib(raw):
 
         keys = dict(num=k('perturbationNumber') if ec.codes_is_defined(g, 'perturbationNumber') else 0,
                     cat=k('parameterCategory'), par=k('parameterNumber'), units=k('units', str), a=k('startStep'), b=k('endStep'))
-        v = ec.codes_get_values(g)
+        if ec.codes_get(g, 'bitmapPresent'):                       # gaps (snow depth has no value over the sea)
+            ec.codes_set(g, 'missingValue', 1e20)
+            v = ec.codes_get_values(g)
+            v = np.where(v > 9e19, np.nan, v)
+        else:
+            v = ec.codes_get_values(g)
         grid = None
         if k('gridType', str) == 'regular_ll':
             v = v.reshape(k('Nj'), k('Ni'))
@@ -186,22 +196,35 @@ def grib(raw):
     return out
 
 
+_shore = {}
+
+
+def ashore(v, land, key):
+    """A field that has values on land only, carried on over the sea from the nearest land, so that a coastal cell of our map never
+    takes a share of a model's sea. `land`: the model's own land; `key`: which grid it is."""
+    if key not in _shore:
+        _shore[key] = nd.distance_transform_edt(~land, return_indices=True, return_distances=False)
+    i, j = _shore[key]
+    return v[i, j]
+
+
 class Part:
-    """What one run of one ensemble gives: the pressure of every member at every time, its highest gust, its snow, its rain and
-    where it has ice."""
+    """What one run of one ensemble gives: the pressure of every member at every time, and at every sixth hour of the days watched
+    its snow (fallen so far, and lying), its rain, its temperature and the highest gust of the six hours before."""
 
     def __init__(self, ens, run):
         self.ens, self.run, self.n = ens, run, ENSEMBLES[ens][1]
         self.msl = np.full((self.n, len(TM), len(LA), len(NA)), np.nan, 'f4')
-        self.gust = np.full((self.n, len(LB), len(NB)), np.nan, 'f4')          # mph
-        self.snow = np.full((self.n, len(LB), len(NB)), np.nan, 'f4')          # cm
-        self.rain = np.full((self.n, len(LB), len(NB)), np.nan, 'f4')          # mm
-        self.ice = np.full((self.n, len(LB), len(NB)), np.nan, 'f4')           # 1 where wet ground freezes, 0 where not
-        self.fell = np.full((self.n, len(SIX), len(LB), len(NB)), np.nan, 'f4')     # mm of rain and melted snow so far, at SIX
-        self.t2 = np.full((self.n, len(SIX), len(LB), len(NB)), np.nan, 'f4')       # Celsius, at SIX
+        six = (self.n, len(SIX), len(LB), len(NB))
+        self.gust = np.full((self.n, len(SIX) - 1, len(LB), len(NB)), np.nan, 'f4')     # mph, in the six hours to each of SIX but the first
+        self.flakes = np.full(six, np.nan, 'f4')                   # mm of melted snow fallen so far, at SIX
+        self.fell = np.full(six, np.nan, 'f4')                     # mm of rain and melted snow so far, at SIX
+        self.t2 = np.full(six, np.nan, 'f4')                       # Celsius, at SIX
+        self.deep = np.full(six, np.nan, 'f4')                     # cm of snow lying, at SIX, where the model says
+        self.water = np.full(six, np.nan, 'f4')                    # and mm of water in it, where it says only that
         for k, t in enumerate(SIX):
             if self.step(t) <= 0:
-                self.fell[:, k] = 0
+                self.fell[:, k] = self.flakes[:, k] = 0
         self.bytes = 0
 
     def step(self, t):
@@ -215,16 +238,13 @@ class Part:
         """The ends of the stretches of `every` hours that make up the days watched."""
         return [T0 + every * (k + 1) * H for k in range(int((T1 - T0) / H) // every)]
 
-    def blow(self, m, g):                                          # m/s
-        self.gust[m] = np.fmax(self.gust[m], g * MPH)
+    def blow(self, m, g, t):                                       # m/s, in the hours to t
+        k = next(k for k, s in enumerate(SIX) if t <= s) - 1
+        self.gust[m, k] = np.fmax(self.gust[m, k], g * MPH)
 
-    def sums(self):
-        """Rain: all that fell over the days watched but the snow. Ice: at one of the hours looked at, every sixth, the air is at
-        0 C or below and there was rain, sleet or snow in the 12 hours before."""
-        self.rain = np.where(np.isfinite(self.snow), np.maximum(self.fell[:, -1] - self.fell[:, 0] - self.snow, 0), np.nan).astype('f4')
-        wet = np.stack([self.fell[:, k] - self.fell[:, max(0, k - 2)] >= WET for k in range(1, len(SIX))], 1)
-        got = np.isfinite(self.fell).all(1) & np.isfinite(self.t2[:, 1:]).all(1)
-        self.ice = np.where(got, (wet & (self.t2[:, 1:] <= 0)).any(1), np.nan).astype('f4')
+    def look(self):
+        """The hours at which rain so far, the temperature and the snow are taken that this run has not begun after."""
+        return [t for t in SIX if self.step(t) >= 0]
 
 
 # ── the ensembles ─────────────────────────────────────────────────────────────
@@ -241,15 +261,15 @@ def ecmwf(p):
     want = {}
     for t in p.times(3 if ifs else 6):
         want.setdefault(t, set()).add('msl')
-    for t in (T0, T1):
-        if p.step(t) > 0:
-            want.setdefault(t, set()).add('sf')
     for t in SIX:
         if p.step(t) > 0:
-            want.setdefault(t, set()).update(('tp', '2t') if t > T0 else ('tp',))
+            want.setdefault(t, set()).update(('tp', 'sf', '2t'))
     if ifs:
         for t in p.hours(3):
             want.setdefault(t, set()).add('gust')
+        for t in p.look():                                         # the water in the snow that lies, and how dense it is
+            want.setdefault(t, set()).update(('sd', 'rsn'))
+        want[p.look()[0]].add('lsm')
 
     def index(t):
         rows = []
@@ -272,7 +292,12 @@ def ecmwf(p):
 
     with ThreadPoolExecutor(8) as ex:
         jobs = [j for r in ex.map(index, sorted(want)) for j in r]
-    sf = {}
+    first = [j for j in jobs if j[1] == 'lsm'][:1]                 # the same for every member
+    jobs = [j for j in jobs if j[1] != 'lsm']
+    snow, land = {}, None
+    for j in first:
+        _, v, g = grib(get(j[3], (j[4], j[4] + j[5] - 1)))[0]
+        land = to_grid(v, *g, LB, NB) > .5
 
     def use(j, raw):
         t, q, m = j[:3]
@@ -281,18 +306,17 @@ def ecmwf(p):
         if q == 'msl':
             p.msl[m, TM.index(t)] = to_grid(v, *g, LA, NA) / 100
         elif q == 'gust':
-            p.blow(m, to_grid(v, *g, LB, NB))
+            p.blow(m, to_grid(v, *g, LB, NB), t)
         elif q == '2t':
             p.t2[m, SIX.index(t)] = to_grid(v, *g, LB, NB) - 273.15
-        elif q == 'tp':
-            p.fell[m, SIX.index(t)] = to_grid(v, *g, LB, NB) * (1000 if keys['units'].startswith('m') else 1)
-        else:
-            sf[(m, t)] = to_grid(v, *g, LB, NB) * (1000 if keys['units'].startswith('m') else 1)
+        elif q in ('tp', 'sf'):
+            (p.fell if q == 'tp' else p.flakes)[m, SIX.index(t)] = to_grid(v, *g, LB, NB) * (1000 if keys['units'].startswith('m') else 1)
+        else:                                                      # sd in metres of water, rsn in kg a cubic metre
+            snow[(m, t, q)] = to_grid(v, *g, LB, NB)
+            if (m, t, 'sd') in snow and (m, t, 'rsn') in snow:
+                p.deep[m, SIX.index(t)] = ashore(snow.pop((m, t, 'sd')) * 1e5 / np.maximum(snow.pop((m, t, 'rsn')), 50), land, 'ifs')
 
     each(jobs, lambda j: get(j[3], (j[4], j[4] + j[5] - 1)), use, 14)
-    for m in range(p.n):
-        if (m, T1) in sf:
-            p.snow[m] = np.maximum(sf[(m, T1)] - (sf.get((m, T0), 0) if p.step(T0) > 0 else 0), 0)
 
 
 def stretches(idx, hit):
@@ -308,7 +332,8 @@ def stretches(idx, hit):
 
 
 def gefs(p):
-    """0.25 degrees, 3-hourly. Its snow is the precipitation that its own types call snow; its gusts are those of each third hour."""
+    """0.25 degrees, 3-hourly. Its snowfall is the precipitation that its own types call snow, its lying snow the depth it gives; its gusts
+    are those of each third hour."""
     day, hh = f'{p.run:%Y%m%d}', f'{p.run:%H}'
     ends, tr = set(p.hours(3)), set(p.times(3))
     part = {}
@@ -317,8 +342,8 @@ def gefs(p):
         t, m = j
         u = f'https://noaa-gefs-pds.s3.amazonaws.com/gefs.{day}/{hh}/atmos/pgrb2sp25/ge{"c00" if m == 0 else f"p{m:02d}"}.t{hh}z.pgrb2s.0p25.f{p.step(t):03d}'
         idx = [x.split(':') for x in get(u + '.idx').decode().splitlines() if x]
-        want = ({'PRMSL'} if t in tr else set()) | ({'GUST', 'APCP', 'CSNOW', 'CICEP', 'CFRZR', 'CRAIN'} if t in ends else set())
-        warm = t in SIX and t > T0
+        want = ({'PRMSL'} if t in tr else set()) | ({'GUST', 'APCP', 'CSNOW', 'CICEP', 'CFRZR', 'CRAIN'} if t in ends else set()) | ({'SNOD'} if t in SIX else set())
+        warm = t in SIX
         return b''.join(get(u, r) for r in stretches(idx, [i for i, x in enumerate(idx) if x[3] in want or (warm and x[3] == 'TMP' and x[4].startswith('2 m '))]))
 
     def use(j, raw):
@@ -330,9 +355,12 @@ def gefs(p):
             if c == (3, 1):
                 p.msl[m, TM.index(t)] = to_grid(v, *g, LA, NA) / 100
             elif c == (2, 22):
-                p.blow(m, to_grid(v, *g, LB, NB))
+                p.blow(m, to_grid(v, *g, LB, NB), t)
             elif c == (0, 0):
                 p.t2[m, SIX.index(t)] = to_grid(v, *g, LB, NB) - 273.15
+            elif c == (1, 11):
+                a = to_grid(v, *g, LB, NB)
+                p.deep[m, SIX.index(t)] = ashore(a, np.isfinite(a), 'gefs') * 100
             elif c[0] == 1 and c[1] in (8, 192, 193, 194, 195):
                 f[c[1]] = (np.nan_to_num(to_grid(v, *g, LB, NB)), k['a'], k['b'])
         if 8 in f and 195 in f:
@@ -340,12 +368,12 @@ def gefs(p):
             share = np.where(kinds > 0, f[195][0] / np.maximum(kinds, 1e-6), 0)
             part[(m, t)] = (f[8][0], share, f[8][1], f[8][2])
 
-    each([(t, m) for t in sorted(ends | tr) for m in range(p.n)], one, use, 14)
+    each([(t, m) for t in sorted(ends | tr | set(p.look())) for m in range(p.n)], one, use, 14)
     for m in range(p.n):                                           # the totals start again every 6 hours: 66-69, then 66-72
         if not all((m, t) in part for t in ends):
             continue
         s, fell = np.zeros((len(LB), len(NB)), 'f4'), np.zeros((len(LB), len(NB)), 'f4')
-        p.fell[m, 0] = 0
+        p.fell[m, 0] = p.flakes[m, 0] = 0
         for t in sorted(ends):
             mm, share, a, b = part[(m, t)]
             before = part.get((m, t - 3 * H))
@@ -356,8 +384,7 @@ def gefs(p):
             s += mm * share
             fell = fell + mm
             if t in SIX:
-                p.fell[m, SIX.index(t)] = fell
-        p.snow[m] = s
+                p.fell[m, SIX.index(t)], p.flakes[m, SIX.index(t)] = fell, s
 
 
 def aigefs(p):
@@ -415,13 +442,12 @@ def icon(p):
     ga, va = weights(gl, LA, NA, 40)
     hs = fixed(gl, 'HSURF')
     west = ~np.isfinite(wa[..., 0])
-    ts, ends = p.times(3), [t for t in (T0, T1) if p.step(t) > 0]
+    ts, six = p.times(3), [t for t in SIX if p.step(t) > 0]
     far = np.full((p.n, len(TM), int(west.sum())), np.nan, 'f4')
-    tot = {}
+    part = {}
     jobs = [(eu, 'PMSL', t, e) for t in ts for e in range(1, 41)] + [(gl, 'PS', t, e) for t in p.times(6) for e in range(1, 41)]
-    jobs += [(eu, f, t, e) for f in ('SNOW_GSP', 'SNOW_CON') for t in ends for e in range(1, 41)]
     jobs += [(eu, 'VMAX_10M', t, e) for t in p.hours(1) for e in range(1, 41)]
-    jobs += [(eu, f, t, e) for f in ('TOT_PREC', 'T_2M') for t in SIX for e in range(1, 41) if p.step(t) > 0 and (f == 'TOT_PREC' or t > T0)]
+    jobs += [(eu, f, t, e) for f in ('SNOW_GSP', 'SNOW_CON', 'TOT_PREC', 'T_2M') for t in six for e in range(1, 41)]
 
     def use(j, raw):
         mod, f, t, e = j
@@ -433,13 +459,15 @@ def icon(p):
             sea = v * np.exp(9.80665 * hs / (287.05 * (273.15 + .00325 * hs)))
             far[e - 1, TM.index(t)] = (sea[ga] * va).sum(-1)[west] / 100
         elif f == 'VMAX_10M':
-            p.blow(e - 1, (v[ib] * wb).sum(-1))
+            p.blow(e - 1, (v[ib] * wb).sum(-1), t)
         elif f == 'TOT_PREC':
             p.fell[e - 1, SIX.index(t)] = (v[ib] * wb).sum(-1)
         elif f == 'T_2M':
             p.t2[e - 1, SIX.index(t)] = (v[ib] * wb).sum(-1) - 273.15
-        else:
-            tot[(e - 1, t)] = tot.get((e - 1, t), 0) + (v[ib] * wb).sum(-1)
+        else:                                                      # the snow of its two kinds of cloud
+            part[(e - 1, t, f)] = (v[ib] * wb).sum(-1)
+            if (e - 1, t, 'SNOW_GSP') in part and (e - 1, t, 'SNOW_CON') in part:
+                p.flakes[e - 1, SIX.index(t)] = part.pop((e - 1, t, 'SNOW_GSP')) + part.pop((e - 1, t, 'SNOW_CON'))
 
     each(jobs, lambda j: get(url(j[0], j[1], p.step(j[2]), j[3])), use, 16)
     have = np.isfinite(far).any(axis=(0, 2))
@@ -453,8 +481,6 @@ def icon(p):
                     w = (HRS[q] - HRS[lo]) / (HRS[hi] - HRS[lo])
                     far[m, q] = far[m, lo] * (1 - w) + far[m, hi] * w
             p.msl[m, q][west] = far[m, q]
-        if (m, T1) in tot:
-            p.snow[m] = np.maximum(tot[(m, T1)] - (tot.get((m, T0), 0) if p.step(T0) > 0 else 0), 0)
 
 
 _line = threading.local()                                          # a thread keeps its connection: a new one for every piece costs more than the piece
@@ -551,11 +577,11 @@ def mogreps(p):
     """The Met Office's 18 members, 20 km, NetCDF: a file an hour and a field. Only the pieces over our maps are fetched."""
     import h5py
     base = f'https://met-office-global-ensemble-model-data.s3.eu-west-2.amazonaws.com/global-ensemble/{p.run:%Y/%m/%d}/T{p.run:%H}00Z/'
-    P, S, G = 'pressure_at_mean_sea_level', 'snowfall_accumulation-PT01H', 'wind_gust_at_10m_max-PT01H'
-    L, C = 'rainfall_accumulation-PT01H', 'temperature_at_screen_level'
-    jobs = [(t, P) for t in p.times(3)] + [(t, f) for f in (S, L, G) for t in p.hours(1)] + [(t, C) for t in SIX if t > T0 and p.step(t) > 0]
+    P, S, G, M = 'pressure_at_mean_sea_level', 'snowfall_accumulation-PT01H', 'wind_gust_at_10m_max-PT01H', 'landsea_mask'
+    L, C, D = 'rainfall_accumulation-PT01H', 'temperature_at_screen_level', 'snow_depth_water_equivalent'
+    jobs = [(t, P) for t in p.times(3)] + [(t, f) for f in (S, L, G) for t in p.hours(1)] + [(t, f) for f in (C, D) for t in p.look()]
     lock = threading.Lock()                                        # HDF5 one thread at a time; the fetching itself side by side
-    snow, seen, six = np.zeros_like(p.snow), np.zeros(p.n, int), np.zeros_like(p.fell)
+    seen, six, flakes = np.zeros(p.n, int), np.zeros_like(p.fell), np.zeros_like(p.fell)
     where = {}
 
     def one(j):
@@ -565,10 +591,14 @@ def mogreps(p):
         lat, lon = (LA, NA) if f == P else (LB, NB)
         with lock:
             h = h5py.File(io.BufferedReader(w, 1 << 16), 'r')
-            d = next(v for v in h.values() if getattr(v, 'ndim', 0) == 3)
+            d = next(v for v in h.values() if getattr(v, 'ndim', 0) == 3 or (f == M and getattr(v, 'ndim', 0) == 2 and v.shape[-1] > 100))
             la, lo = h['latitude'][:], h['longitude'][:]
             y0, y1 = np.searchsorted(la, (lat[-1] - 1, lat[0] + 1))
             x0, x1 = np.searchsorted(lo, (lon[0] - 1, lon[-1] + 1))
+            if f == M:                                             # which of its cells are land: the same for every member and hour
+                a = d[(0,) * (d.ndim - 2) + (slice(y0, y1), slice(x0, x1))]
+                h.close()
+                return a, w.read_
             cm, cy, cx = d.chunks
             spans = []
             for m in range(0, d.shape[0], cm):
@@ -592,28 +622,31 @@ def mogreps(p):
         a, n = got
         p.bytes += n
         for m in range(min(p.n, len(a))):
-            g = nd.map_coordinates(a[m], where[f], order=3 if f == P else 1, mode='nearest')
+            g = nd.map_coordinates(ashore(a[m], land, 'mogreps') if f == D else a[m], where[f], order=3 if f == P else 1, mode='nearest')
             if f == P:
                 p.msl[m, TM.index(t)] = g / 100
             elif f == G:
-                p.blow(m, g)
+                p.blow(m, g, t)
             elif f == C:
                 p.t2[m, SIX.index(t)] = g - 273.15
+            elif f == D:
+                p.water[m, SIX.index(t)] = np.maximum(g, 0) * 1000
             else:
-                six[m, next(k for k, s in enumerate(SIX) if t <= s)] += np.maximum(g, 0) * 1000
+                k = next(k for k, s in enumerate(SIX) if t <= s)
+                six[m, k] += np.maximum(g, 0) * 1000
                 seen[m] += 1
                 if f == S:
-                    snow[m] += np.maximum(g, 0) * 1000
+                    flakes[m, k] += np.maximum(g, 0) * 1000
 
+    land = one((p.look()[0], M))[0] > .5
     each(jobs, one, use, 16)
     full = seen == 2 * len(p.hours(1))
-    p.snow[full], p.fell[full] = snow[full], np.cumsum(six, 1)[full]
+    p.flakes[full], p.fell[full] = np.cumsum(flakes, 1)[full], np.cumsum(six, 1)[full]
 
 
 def geps(p):
     """Environment Canada, 21 members at half a degree; every member in one file per field. It gives no gusts."""
     day, hh = f'{p.run:%Y%m%d}', f'{p.run:%H}'
-    ends, tot = [t for t in (T0, T1) if p.step(t) > 0], {}
 
     def url(f, s):
         return f'https://dd.weather.gc.ca/{day}/WXO-DD/ensemble/geps/grib2/raw/{hh}/{s:03d}/CMC_geps-raw_{f}_latlon0p5x0p5_{day}{hh}_P{s:03d}_allmbrs.grib2'
@@ -626,18 +659,16 @@ def geps(p):
                 p.msl[k['num'], TM.index(t)] = to_grid(v, *g, LA, NA, 3) / 100
             elif f.startswith('TMP'):
                 p.t2[k['num'], SIX.index(t)] = to_grid(v, *g, LB, NB) - 273.15
-            elif f.startswith('APCP'):
-                p.fell[k['num'], SIX.index(t)] = to_grid(v, *g, LB, NB) * (1000 if k['units'].startswith('m') else 1)
+            elif f.startswith('SNOD'):
+                p.deep[k['num'], SIX.index(t)] = to_grid(ashore(v, np.isfinite(v), 'geps'), *g, LB, NB) * 100
             else:
-                tot[(k['num'], t)] = to_grid(v, *g, LB, NB) * (1000 if k['units'].startswith('m') else 1)
+                (p.fell if f.startswith('APCP') else p.flakes)[k['num'], SIX.index(t)] = to_grid(v, *g, LB, NB) * (1000 if k['units'].startswith('m') else 1)
 
-    six = [('APCP_SFC_0', t) for t in SIX if p.step(t) > 0] + [('TMP_TGL_2m', t) for t in SIX if t > T0 and p.step(t) > 0]
-    each([('PRMSL_MSL_0', t) for t in p.times(3)] + [('ASNOW_SFC_0', t) for t in ends] + six, lambda j: get(url(j[0], p.step(j[1]))), use, 6)
-    for m in range(p.n):
-        if (m, T1) in tot:
-            p.snow[m] = np.maximum(tot[(m, T1)] - (tot.get((m, T0), 0) if p.step(T0) > 0 else 0), 0)
+    six = [(f, t) for f in ('APCP_SFC_0', 'ASNOW_SFC_0') for t in SIX if p.step(t) > 0] + [(f, t) for f in ('TMP_TGL_2m', 'SNOD_SFC_0') for t in p.look()]
+    each([('PRMSL_MSL_0', t) for t in p.times(3)] + six, lambda j: get(url(j[0], p.step(j[1]))), use, 6)
 
 
+FIELDS = ('flakes', 'fell', 'deep', 'water', 't2', 'gust')
 FETCH = {'ifs': ecmwf, 'aifs': ecmwf, 'mogreps': mogreps, 'gefs': gefs, 'aigefs': aigefs, 'icon': icon, 'geps': geps}
 
 
@@ -826,21 +857,19 @@ def make_part(folder, ens, run):
     t0 = time.time()
     p = Part(ens, run)
     FETCH[ens](p)
-    p.sums()
     t1 = time.time()
     T = tracks(p.msl)
     d = Path(folder) / 'parts'
     d.mkdir(parents=True, exist_ok=True)
 
     def write(f):
-        with open(f, 'wb') as fh:
-            np.savez_compressed(fh, track=T.astype('f4'), gust=p.gust, snow=p.snow, rain=p.rain, ice=p.ice)
+        with open(f, 'wb') as fh:                                  # to a hundredth of a degree, a cm, a mm and a mph
+            np.savez_compressed(fh, track=T.astype('f4'), **{k: np.round(getattr(p, k), 2).astype('f4') for k in FIELDS})
 
     replace(d / f'{ens}.npz', write)
     whole = int(np.isfinite(p.msl[:, [TM.index(t) for t in p.times(6)]][:, :, ::16, ::16]).all(axis=(1, 2, 3)).sum())
     meta = dict(v=V, event=EVENT['id'], ens=ens, run=f'{run:%Y-%m-%dT%H:%MZ}', members=p.n, whole=whole, low=int(np.isfinite(T[:, :, 0]).any(1).sum()),
-                gust=int(np.isfinite(p.gust).any(axis=(1, 2)).sum()), snow=int(np.isfinite(p.snow).any(axis=(1, 2)).sum()),
-                rain=int(np.isfinite(p.rain).any(axis=(1, 2)).sum()), ice=int(np.isfinite(p.ice).any(axis=(1, 2)).sum()),
+                **{k: int(np.isfinite(getattr(p, k)).reshape(p.n, -1).any(1).sum()) for k in FIELDS},
                 made=f'{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}', seconds=round(time.time() - t0), mb=round(p.bytes / 1e6))
     replace(d / f'{ens}.json', lambda f: f.write_text(json.dumps(meta), encoding='utf-8'))
     print(json.dumps(meta), f'fetched in {t1 - t0:.0f} s, followed in {time.time() - t1:.0f} s', flush=True)
@@ -900,8 +929,55 @@ def at_places(a):
     return np.stack([nd.map_coordinates(f, [y, x], order=1, mode='nearest') for f in a])
 
 
+# The snow that lies is each model's own. Where its centre publishes only what falls (ECMWF's AIFS, DWD's ICON-EPS), or the depth in coarse steps (ECMWF's
+# ENS: 2 cm; NOAA: 1 cm), it is worked out from the snowfall and the temperature: the cm that lie for a mm of melted snow, by the mean temperature of the six
+# hours (KNOTS), the cm that thaw in six hours for a degree above zero, and from what temperature on. Fitted on 29 Dec 2026 on forecasts that give both:
+# ECMWF's on its ensemble (on land that was bare, within the step it publishes at 94 of 100 hours; AIFS learnt from the same model), ICON's on the depths of
+# ICON-EU over Europe (where it had not been fitted: right about 1 cm in 92 of 100 cells, r .94), NOAA's on GEFS
+KNOTS = (-2, 0, 1, 2, 4)
+LIES = dict(ifs=((1.0, .57, .46, .42, .42), .2, .3), icon=((.39, .39, .28, .28, .17), .29, 0), gefs=((.77, .52, .16, .12, .12), .05, 1))
+LIES['aifs'] = LIES['ifs']
+STEP = dict(ifs=1.03, gefs=.5)                                     # cm: half the step in which the depth is published. Within it, the snowfall says how much
+DENSE = ((-5, -2, 0), (.8, .65, .55))                              # the Met Office gives the water in the snow: cm for a mm of it, as dense as ECMWF has new snow
+
+# land, as ECMWF has it: over the sea the snow, the rain and the temperature are those of the nearest land, so that a place on the coast has none of the sea's
+_land = np.zeros(len(LB) * len(NB), bool)
+_land[CELLS['land']] = True
+_km, _near = nd.distance_transform_edt(~_land.reshape(len(LB), len(NB)), sampling=(27.8, 16.3), return_indices=True)
+SHORE = [np.where(_km <= 60, q, own) for q, own in zip(_near, np.indices(_km.shape))]
+
+
+def lying(ens, z):
+    """The snow on the ground in cm at each of SIX [member, hour, lat, lon]."""
+    deep, water, T = z['deep'], z['water'], (z['t2'][:, 1:] + z['t2'][:, :-1]) / 2
+    fall, own = np.maximum(np.diff(z['flakes'], axis=1), 0), bool(np.isfinite(deep).any())
+    if own and ens not in STEP:
+        return deep
+    out = np.zeros_like(z['flakes'])
+    if np.isfinite(water).any():                                   # more water in it is new snow; when some has gone, as much of the depth has
+        for k in range(1, len(SIX)):
+            was, now = water[:, k - 1], water[:, k]
+            out[:, k] = np.where(now >= was, out[:, k - 1] + (now - was) * np.interp(T[:, k - 1], *DENSE), out[:, k - 1] * now / np.maximum(was, 1e-6))
+        return np.where(np.isfinite(water).all(1, keepdims=True), out, np.nan)
+    if ens not in LIES:
+        return np.full_like(deep, np.nan)
+    r, thaw, off = LIES[ens]
+    if own:
+        out[:, 0] = deep[:, 0]
+    for k in range(1, len(SIX)):
+        d = np.maximum(out[:, k - 1] + fall[:, k - 1] * np.interp(T[:, k - 1], KNOTS, r) - thaw * np.maximum(T[:, k - 1] - off, 0), 0)
+        out[:, k] = np.clip(d, np.where(deep[:, k] > 0, deep[:, k] - STEP[ens], 0), deep[:, k] + STEP[ens]) if own else d
+    return np.where(np.isfinite(T).all(1, keepdims=True) & np.isfinite(z['flakes']).all(1, keepdims=True), out, np.nan)
+
+
+def rise(D):
+    """How much new snow lies at its deepest within the hours given: the rise over the least that has lain since the first of them, so that old
+    snow that settles or thaws hides none of the new."""
+    return (D - np.minimum.accumulate(D, axis=1)).max(1)
+
+
 def votes(S):
-    """What each forecast brings to the south: the share of its land that gets 1 cm of snow or more (nan where a model gives none),
+    """What each forecast brings to the south: the share of its land on which 1 cm of snow or more comes to lie (nan where a model gives none),
     and the vote: 2 when that is half of it or more, 1 from a tenth on, 0 below, -1 without snow of its own."""
     got = np.isfinite(S).any(axis=(1, 2))
     white = np.where(got, (S.reshape(len(S), -1)[:, SOUTH] >= .95).mean(1), np.nan)
@@ -927,25 +1003,103 @@ def moves(lat_at, fields):
     return out
 
 
-def join(folder):
-    d = Path(folder)
-    src, who, T, F = [], [], [], {k: [] for k in ('gust', 'snow', 'rain', 'ice')}
-    for ens, (name, n) in ENSEMBLES.items():
+def newest(folder):
+    """The newest run of every ensemble, all their forecasts one after another: the ensembles, which of them each forecast is of, the lows' tracks, and
+    the weather at each of SIX."""
+    d, src, who, T, F = Path(folder) / 'parts', [], [], [], {k: [] for k in ('snow', *FIELDS)}
+    for ens, (name, _) in ENSEMBLES.items():
         try:
-            meta = json.loads((d / 'parts' / f'{ens}.json').read_text(encoding='utf-8'))
+            meta = json.loads((d / f'{ens}.json').read_text(encoding='utf-8'))
             if meta['v'] != V or meta['event'] != EVENT['id']:
                 continue
-            with np.load(d / 'parts' / f'{ens}.npz') as z:
-                T.append(z['track'].astype(float))
-                for k in F:
-                    F[k].append(z[k])
+            with np.load(d / f'{ens}.npz') as z:
+                z = {k: z[k] if k in ('track', 'gust') else z[k][:, :, SHORE[0], SHORE[1]] for k in z.files}
+            z['t2'][:, 0] = np.where(np.isfinite(z['t2'][:, 0]), z['t2'][:, 0], z['t2'][:, 1])       # a run that begins with the days watched: six hours on
         except (OSError, ValueError, KeyError):
             continue
-        src.append(dict(id=ens, name=name, run=meta['run'], members=meta['members'], gives=[k for k in ('snow', 'rain', 'ice', 'gust') if meta[k] > 0], made=meta['made']))
+        T.append(z['track'].astype(float))
+        for k in FIELDS:
+            F[k].append(z[k])
+        F['snow'].append(lying(ens, z))
+        src.append(dict(id=ens, name=name, run=meta['run'], members=meta['members'], made=meta['made'],
+                        gives=[k for k, got in (('snow', np.isfinite(F['snow'][-1]).any()), ('rain', meta['fell'] and meta['flakes']), ('ice', meta['fell'] and meta['t2']), ('gust', meta['gust'])) if got],
+                        **({'worked': 1} if np.isfinite(F['snow'][-1]).any() and not np.isfinite(z['deep']).any() else {})))
         who += [(len(src) - 1, m) for m in range(meta['members'])]
     if not src:
         raise SystemExit('no ensemble has been made yet')
-    T, G, S, W, I = np.concatenate(T), *(np.concatenate(F[k]) for k in ('gust', 'snow', 'rain', 'ice'))
+    return src, who, np.concatenate(T), {k: np.concatenate(v) for k, v in F.items()}
+
+
+def weather(F):
+    """What the forecasts bring, from the hours of SIX: the new snow that lies at its deepest (cm), the rain (mm), ice (1 or 0) and the highest gust
+    (mph) of the days watched, and the same six hours by six hours."""
+    fall = np.maximum(np.diff(F['flakes'], axis=1), 0)
+    fell = np.maximum(np.diff(F['fell'], axis=1), 0)
+    rain = np.maximum(fell - fall, 0)                              # all that falls but the snow
+    # ice: the air is at 0 C or below at the end of the six hours and there was rain, sleet or snow in the 12 hours before
+    wet = np.stack([F['fell'][:, k] - F['fell'][:, max(0, k - 2)] >= WET for k in range(1, len(SIX))], 1)
+    ice = np.where(np.isfinite(F['fell'][:, 1:]) & np.isfinite(F['t2'][:, 1:]), wet & (F['t2'][:, 1:] <= 0), np.nan).astype('f4')
+    six = dict(fall=fall, rain=rain, ice=ice, gust=F['gust'])
+    return dict(snow=np.round(rise(F['snow']), 2), rain=np.round(rain.sum(1), 1), ice=ice.max(1), gust=np.round(F['gust'].max(1), 1)), six
+
+
+def blown(D, t2, gust):
+    """The chance that new snow is blown about in a day of a forecast (0 to 1; nan without gusts): as MWUK FROST has it (tools/tcm-frost blend.py
+    Drifting: Li and Pomeroy 1997), from the gusts, a mean wind being some two thirds of its gusts over land."""
+    from scipy.special import ndtr
+    out, wet, new = None, None, D[:, 1:] - np.minimum.accumulate(D, axis=1)[:, 1:]
+    for k in range(gust.shape[1]):
+        T = np.minimum((t2[:, k] + t2[:, k + 1]) / 2, 0)
+        thaw = np.maximum(t2[:, k], t2[:, k + 1]) > 0
+        wet = thaw if wet is None else np.where(D[:, k + 1] - D[:, k] >= .2, thaw, wet | thaw)
+        wind = gust[:, k] / MPH / 1.55
+        mean, wide = np.where(wet, 21, 11.2 + .365 * T + .00706 * T * T + .9 * np.log(3)), np.where(wet, 7, 4.3 + .145 * T + .00196 * T * T)
+        p = np.where(new[:, k] >= .95, ndtr((wind - mean) / wide), 0)
+        out = p if out is None else np.maximum(out, p)
+    return np.where(np.isfinite(gust).all(1) & np.isfinite(D).all(1), out, np.nan)
+
+
+def days_of(F, six):
+    """What the snow outlook of each day watched is made of (outlook.js), on the cells of the British Isles: the share of the forecasts, in per cent,
+    in which snow falls, in which 0.2, 1, 5 and 10 cm of new snow come to lie, and in which it is blown about; the mean of all of them; and the
+    same for every six hours."""
+    n = 24 // 6
+    got = np.isfinite(F['snow']).all(axis=(1, 2, 3))
+    D, pct, out = F['snow'][got], lambda a: [round(float(v), 1) for v in np.nanmean(a, 0).ravel()[ISLES] * 100], []
+    for d in range((len(SIX) - 1) // n):
+        a, b = d * n, (d + 1) * n
+        new, fall = rise(D[:, a:b + 1]), six['fall'][got][:, a:b]
+        p = {f'p{str(k).replace(".", "")}': pct(new >= k - k / 20) for k in (.2, 1, 5, 10)}
+        drift = blown(F['snow'][got][:, a:b + 1], F['t2'][got][:, a:b + 1], F['gust'][got][:, a:b])
+        more = np.maximum(np.diff(D[:, a:b + 1], axis=1), 0)
+        has = new >= .95                                           # and what lies in the middle one of those that have 1 cm or more, where five do
+        deep = np.where(has.sum(0) >= 5, np.nan_to_num(np.nanmedian(np.where(has | (has.sum(0) == 0), new, np.nan), 0)), 0)
+        out.append(dict(date=f'{SIX[a]:%Y-%m-%d}', fall=pct(fall.max(1) >= .2), p0=p.pop('p02'), **p, drift=pct(drift[np.isfinite(drift).all(axis=(1, 2))]), cm=[round(float(v), 2) for v in new.mean(0).ravel()[ISLES]],
+                        deep=[round(float(v), 1) for v in deep.ravel()[ISLES]],
+                        six=[dict(at=f'{SIX[a + k]:%Y-%m-%dT%H:%MZ}', fall=pct(fall[:, k] >= .2), cm=[round(float(v), 2) for v in more[:, k].mean(0).ravel()[ISLES]]) for k in range(n)]))
+    return dict(n=int(got.sum()), days=out)
+
+
+# the cells a place can be asked for: the British Isles, and the Channel Islands
+AREA = np.unique(np.r_[ISLES, [j * len(NB) + i for j, la in enumerate(LB) for i, lo in enumerate(NB) if 49 <= la <= 50 and -3 <= lo <= -1.75 or 49.75 <= la <= 50.25 and -6.5 <= lo <= -6]]).astype(int)
+# what the file for the places holds of each forecast in each cell, as whole numbers: how many, and what one of them is
+OF_CELL = (('snow', 1, .01), ('rain', 1, .1), ('ice', 1, 1), ('gust', 1, .1), ('deep', len(SIX), .1), ('fall', len(SIX) - 1, .1), ('rain6', len(SIX) - 1, .1), ('ice6', len(SIX) - 1, 1), ('gust6', len(SIX) - 1, .1), ('t2', len(SIX), .1))
+
+
+def cells_file(path, F, all_, six):
+    """Every forecast in every cell, cell after cell, so that a place's few are read without the rest: [cell][forecast][OF_CELL], two bytes each."""
+    n = len(F['snow'])
+    new = F['snow'] - np.minimum.accumulate(F['snow'], axis=1)
+    of = dict(snow=all_['snow'][:, None], rain=all_['rain'][:, None], ice=all_['ice'][:, None], gust=all_['gust'][:, None], deep=new, fall=six['fall'], rain6=six['rain'], ice6=six['ice'], gust6=six['gust'], t2=F['t2'])
+    a = np.concatenate([np.where(np.isfinite(of[k]), np.round(of[k] / one), -32768).reshape(n, many, -1)[:, :, AREA] for k, many, one in OF_CELL], 1)
+    a.transpose(2, 0, 1).astype('<i2').tofile(path)
+
+
+def join(folder):
+    d = Path(folder)
+    src, who, T, F = newest(folder)
+    all_, six = weather(F)
+    S, W, I, G = (all_[k] for k in ('snow', 'rain', 'ice', 'gust'))
     paths, lon = EVENT['paths'], EVENT['meridian']
     none = len(paths) - 1
     white, vote = votes(S)
@@ -965,14 +1119,14 @@ def join(folder):
             r.update(h=int(t[0]), e=int(t[-1]), xy=[round(float(v), 2) for k in keep for v in (lo[k], la[k])], low=int(round(float(hpa.min()))))
         if c:
             r.update(lat=round(float(c[0]), 2), at=round(float(c[1]), 1))
-        # what it brings to each place: snow in mm of melted water (a cm lying at most), rain in mm, ice or none, the highest gust in mph
+        # what it brings to each place: new snow lying at its deepest in tenths of a cm, rain in mm, ice or none, the highest gust in mph
         for k, (a, m) in {'s': (at_['s'], 10), 'r': (at_['r'], 1), 'i': (at_['i'], 1), 'g': (at_['g'], 1)}.items():
             if np.isfinite(a[i]).all():
                 r['at_' + k] = [int(round(float(v) * m)) for v in a[i]]
         lines.append(r)
     count = [int((cls == i).sum()) for i in range(len(paths))]
     seats = [int((vote == k).sum()) for k in (2, 1, 0)]
-    # the chance of each kind, in per cent of the forecasts that give it: 1 cm of snow, 10 mm of rain, ice, gusts of 50 mph
+    # the chance of each kind, in per cent of the forecasts that give it: 1 cm of snow lying, 10 mm of rain, ice, gusts of 50 mph
     chance = {}
     for k, a, least in (('snow', S, .95), ('rain', W, 9.5), ('ice', I, .5), ('gust', G, 49.5)):
         got = np.isfinite(a).any(axis=(1, 2))
@@ -995,16 +1149,29 @@ def join(folder):
         past = json.loads((d / 'history.json').read_text(encoding='utf-8'))
     except (OSError, ValueError):
         pass
-    past = [x for x in past if x.get('event') == EVENT['id'] and 'seats' in x]
-    row = dict(event=EVENT['id'], at=now, n=len(T), seats=seats, pct=share(seats), count=count, runs={s['id']: s['run'] for s in src})
+    past = [x for x in past if x.get('event') == EVENT['id'] and x.get('v') == V]
+    # each update with its vote, and the chance of 1 cm in every cell a place can be asked for
+    got = np.isfinite(S).any(axis=(1, 2))
+    row = dict(v=V, event=EVENT['id'], at=now, n=len(T), seats=seats, pct=share(seats), count=count, runs={s['id']: s['run'] for s in src}, cells=[int(round(float(x) * 100)) for x in (S[got] >= .95).mean(0).ravel()[AREA]])
     if past and past[-1]['runs'] == row['runs']:                   # the same runs again: the last row made anew
         past[-1] = {**row, 'at': past[-1]['at']}
         r['updated'] = past[-1]['at']
     else:
         past.append(row)
+    past = past[-80:]
     r['history'] = [dict(at=x['at'], pct=x['pct'], n=sum(x['seats'])) for x in past if x['n'] >= .9 * len(T)][-60:]                   # an update with a large ensemble missing is another vote, not a moved one
-    replace(d / 'history.json', lambda f: f.write_text(json.dumps(past, ensure_ascii=False), encoding='utf-8'))
-    replace(d / 'latest.json', lambda f: f.write_text(json.dumps(r, ensure_ascii=False, separators=(',', ':')), encoding='utf-8'))
+    put = lambda name, j: replace(d / name, lambda f: f.write_text(json.dumps(j, ensure_ascii=False, separators=(',', ':')), encoding='utf-8'))          # noqa: E731
+    put('history.json', past)
+    # for the snow outlook, and for a place that is asked for
+    put('days.json', dict(v=V, event=EVENT['id'], updated=r['updated'], newest=max(s['run'] for s in src if 'snow' in s['gives']), models=sum('snow' in s['gives'] for s in src), grid=dict(lat0=float(LB[0]), lon0=float(NB[0]), d=.25, ny=len(LB), nx=len(NB)), cells=ISLES.tolist(), **days_of(F, six)))
+    stamp = r['updated'].replace('-', '').replace(':', '')
+    cells_file(d / f'cells-{stamp}.tmp', F, all_, six)
+    os.replace(d / f'cells-{stamp}.tmp', d / f'cells-{stamp}.bin')
+    put('cells.json', dict(v=V, event=EVENT['id'], updated=r['updated'], file=f'cells-{stamp}.bin', forecasts=len(T), grid=dict(lat0=float(LB[0]), lon0=float(NB[0]), d=.25, ny=len(LB), nx=len(NB)), cells=AREA.tolist(),
+                           of=[list(q) for q in OF_CELL], hours=[f'{t:%Y-%m-%dT%H:%MZ}' for t in SIX], history=[dict(at=x['at'], cells=x['cells']) for x in past if x['n'] >= .9 * len(T)][-60:]))
+    put('latest.json', r)
+    for f in sorted(d.glob('cells-*.bin'), key=lambda f: f.stat().st_mtime)[:-2]:                    # the one before stays for whoever is reading it
+        f.unlink(missing_ok=True)
     print(f"{len(T)} forecasts of {len(src)} ensembles; snow over most of the south {seats[0]}, over parts {seats[1]}, little or none {seats[2]}; the low: "
           + ', '.join(f"{q['name']} {q['pct']} %" for q in r['paths']), flush=True)
     return r

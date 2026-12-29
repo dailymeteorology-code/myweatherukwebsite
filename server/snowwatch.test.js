@@ -3,8 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENSEMBLES, newest, runsOf, waiting } from './snowwatch/index.js';
-import { KINDS, SURE, VOTES, chanceField, fieldAt, inOrder, lowAt, nearPlace, passing, piecesOf, reach, seatPlan, snowShare, stripOf, valueAt, voteLayout, voters, wayOf, yesOf } from '../src/lib/snowWatch.js';
+import { ENSEMBLES, cellsRound, newest, placeOf, runsOf, waiting } from './snowwatch/index.js';
+import { outlookOf } from './snowwatch/outlook.js';
+import { KINDS, SURE, VOTES, chanceField, fieldAt, inOrder, lowAt, nearPlace, passing, piecesOf, reach, seatPlan, snowShare, stripOf, townOrder, valueAt, voteLayout, voters, wayOf, withPlace, yesOf } from '../src/lib/snowWatch.js';
+import { apart, bandsOf, columnAt, columnsOf, driftLayout, ifItSnows, modelsOf, reached, seriesOf, sureWord, wayWords, waysOf, windowLayout } from '../src/lib/snowPlace.js';
 
 const at = Date.parse, H = 3600e3, SPAN = { first: at('2026-12-28T00:00Z'), last: at('2027-01-01T12:00Z') };
 const NOW = at('2026-12-29T19:40Z');
@@ -112,6 +114,97 @@ test('the simple version: the chance on the grid, four words with their limits, 
   assert.ok(way.length > 5);
   assert.ok(way.every((r) => r.lo <= r.mid && r.mid <= r.hi && r.lo >= 49.8 - 1e-6 && r.hi <= 51.2 + 1e-6));
   assert.ok(way.every((r, i) => !i || r.h >= way[i - 1].h), 'it goes on in time');
+});
+
+/* one place: what the server reads for it */
+const GRID = { lat0: 52, lon0: -3, d: 1, ny: 3, nx: 3 };
+test('the cells round a place: each by its nearness, the open sea of the edge left out, nothing for a place that is not on the map', () => {
+  assert.deepEqual(cellsRound({ grid: GRID, cells: [0, 1, 3, 4] }, 51.5, -2.5), [[0, 0.25], [1, 0.25], [2, 0.25], [3, 0.25]]);
+  assert.deepEqual(cellsRound({ grid: GRID, cells: [0, 1, 3, 4] }, 51, -2), [[3, 1]], 'on a cell itself');
+  const [[k, w], ...rest] = cellsRound({ grid: GRID, cells: [0] }, 51.8, -2.9);
+  assert.ok(k === 0 && Math.abs(w - 1) < 1e-9 && !rest.length, 'the one cell there is counts for all');
+  assert.equal(cellsRound({ grid: GRID, cells: [0] }, 51.5, -2.5), null, 'three quarters of it are not on the map');
+  assert.equal(cellsRound({ grid: GRID, cells: [0, 1, 3, 4] }, 10, 10), null);
+});
+
+test('a place: every forecast in its own unit, none for a model that does not give it, and the newest chance of its history the one its list gives', () => {
+  const NONE = -32768, of = [['snow', 1, 0.01], ['rain', 1, 0.1], ['ice', 1, 1], ['gust', 1, 0.1], ['deep', 2, 0.1], ['fall', 1, 0.1], ['rain6', 1, 0.1], ['ice6', 1, 1], ['gust6', 1, 0.1], ['t2', 2, 0.1]];
+  const many = of.reduce((s, [, m]) => s + m, 0), a = [120, 55, 1, 401, 0, 12, 3, 6, 1, 510, -10, 5], b = Array(many).fill(NONE), c = [40, 0, 0, 200, 0, 4, 0, 0, 0, 100, 30, 40];
+  const meta = { updated: 'B', forecasts: 3, of, hours: ['2027-01-01T00:00Z', '2027-01-01T06:00Z'], history: [{ at: 'A', cells: [10, 30] }, { at: 'B', cells: [90, 90] }] };
+  const p = placeOf(meta, [{ k: 0, w: 0.5, a: Int16Array.from([...a, ...b, ...c]) }, { k: 1, w: 0.5, a: Int16Array.from([...a, ...b, ...c]) }], 51, -2);
+  assert.deepEqual([p.snow, p.rain, p.ice, p.gust], [[1.2, null, 0.4], [6, null, 0], [1, null, 0], [40, null, 20]]);
+  assert.deepEqual(p.six, [{ at: '2027-01-01T00:00Z', snow: 50, rain: 50, ice: 50, gust: 50, lying: 50, t: [-1, 3, 3] }]);
+  assert.deepEqual(p.history, [{ at: 'A', pct: 20 }, { at: 'B', pct: 50 }], 'the earlier one from the cells, the newest from the list above it');
+});
+
+test('a place somebody looks for joins the towns: in every strip, first in the list, and a town of the list is not there twice', () => {
+  const watch = { ...WATCH, places: [{ name: 'London', lat: 51.51, lon: -0.13 }, { name: 'Bristol', lat: 51.45, lon: -2.59 }] }, p = { snow: [2, 0, null, 0.4, 1], rain: [1, 2, null, 4, 5], ice: [0, 1, null, 1, 0], gust: [null, null, null, null, null] };
+  const more = withPlace(watch, { name: 'Brecon', lat: 51.95, lon: -3.39 }, p);
+  assert.equal(more.places.length, 3);
+  assert.deepEqual(more.lines.map((l) => l.at_s?.at(-1)), [20, 0, null, undefined, 10], 'a model without snow stays without it');
+  assert.equal(yesOf(stripOf(inOrder(more), 'snow', 2), 'snow'), 67, 'two of the three that give it');
+  assert.deepEqual([...more.places].sort((a, b) => townOrder(a, b, (q) => ({ London: 9, Bristol: 40, Brecon: 1 })[q.name])).map((q) => q.name), ['Brecon', 'Bristol', 'London']);
+  const same = withPlace(watch, { name: 'Bristol', lat: 51.46, lon: -2.6 }, p);
+  assert.deepEqual(same.places.map((q) => [q.name, !!q.mine]), [['London', false], ['Bristol', true]]);
+});
+
+/* ten forecasts of two ensembles at one place, 5 cm down to none, and one model without snow */
+const HERE = { ...WATCH, edges: [50.5, 52], sources: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }], lines: Array.from({ length: 11 }, (_, i) => ({ s: i === 10 ? 2 : i % 2, m: i, p: i < 8 ? 1 : 0 })) };
+const THERE = { snow: [5, 4, 3, 2, 1.5, 1, 0.9, 0, 0, 0, null], rain: [0, 1, 2, 3, 4, 5, 6, 9, 7, 8, null], ice: Array(11).fill(0), gust: Array(11).fill(null) };
+
+test('one place: the columns of the drift, what a share of them reaches, and the most likely depth of those that have snow', () => {
+  const cols = columnsOf(HERE, THERE);
+  assert.equal(cols.length, 10, 'a model without snow has no column');
+  assert.deepEqual(seriesOf(cols, 'snow'), [5, 4, 3, 2, 1.5, 1, 0.9, 0, 0, 0]);
+  assert.deepEqual(seriesOf(cols, 'rain').slice(-3), [7, 8, 9], 'without snow, by the rain');
+  assert.deepEqual([0.1, 0.25, 0.5].map((q) => reached(cols, q)), [5, 3, 1]);
+  assert.deepEqual(ifItSnows(cols), [2, 4]);
+  assert.equal(ifItSnows(cols.slice(3)), null, 'too few of them have any');
+  assert.deepEqual([0, 9, 10, 38, 50, 90].map(sureWord), ['Unlikely', 'Unlikely', 'Small chance', 'Possible', 'Likely', 'Very likely']);
+  assert.deepEqual(modelsOf(HERE, cols).map((s) => [s.id, s.yes, s.of, s.pct]), [['a', 3, 5, 60], ['b', 3, 5, 60]]);
+});
+
+test('one place: the ways of the low, no chance where hardly a forecast goes, and their words moved apart', () => {
+  const ways = waysOf(HERE, columnsOf(HERE, THERE));
+  assert.deepEqual(ways.map((w) => [w.id, w.yes, w.of, w.pct]), [['channel', 0, 2, null], ['south', 6, 8, 75], ['none', 0, 0, null]]);
+  assert.deepEqual(ways.map(wayWords), ['Only 2 forecasts go there', '6 of 8 forecasts', 'No forecast goes there']);
+  const bands = bandsOf(HERE, ways, { project: (lon, lat) => [0, (60 - lat) * 10] }, 120);
+  assert.deepEqual(bands.map((b) => [b.way.id, b.y0, b.y1]), [['channel', 95, 120], ['south', 80, 95]], 'from its northern edge to its southern, the ones without a low left out');
+  const y = apart([10, 100, 110, 115], 40, 20, 200);
+  assert.ok(y.every((v, i) => !i || v - y[i - 1] >= 39.9) && y[0] >= 20 && y[3] <= 200, String(y));
+  assert.deepEqual(apart([30, 90], 40, 0, 200), [30, 90], 'those with room stay where they are');
+});
+
+test('one place: the drift has a ruler that holds the deepest, its flags lie on no other, and a point of it finds its forecast', () => {
+  const cols = columnsOf(HERE, THERE);
+  for (const [W, H] of [[325, 228], [508, 262], [1936, 790]]) {
+    const k = W > 1000 ? 2.5 : 1, l = driftLayout(cols, W, H, k);
+    assert.ok(l.top >= 5 && l.yes === 6 && l.x0 < l.x1 && l.y0 < H);
+    l.flags.forEach((f, i) => { assert.ok(f.y >= 0 && f.x + f.w <= W + 72 * k && f.cm >= 1); l.flags.slice(0, i).forEach((g) => assert.ok(f.x >= g.x + g.w || f.y >= g.y + g.h, `${W}: ${f.words} on ${g.words}`)); });
+    assert.equal(columnAt(cols, l, l.x0 + 2.5 * l.wide), cols[2]);
+    assert.equal(columnAt(cols, l, l.x1 + 5), null);
+  }
+  assert.equal(driftLayout(columnsOf(HERE, { ...THERE, snow: Array(11).fill(0) }), 325, 228).flags.length, 0, 'none where no snow lies');
+  const six = Array.from({ length: 8 }, (_, i) => ({ at: new Date(at('2027-01-01T00:00Z') + 6 * H * i).toISOString() })), w = windowLayout(six, 325, 262, 1, 18);
+  assert.ok(w.rows === 2 && w.panes.every((p) => p.x >= 0 && p.x + p.w <= 325.01 && p.y + p.h <= 262), 'two rows of four panes, all inside');
+  assert.ok(w.panes[4].y > w.panes[0].y + w.panes[0].h + w.foot);
+});
+
+test('the snow outlook: a day with snow in some of the forecasts has its area, its level and the depth where it settles, a day without has none', () => {
+  const own = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'snowwatch', 'cells.json'), 'utf8')).isles, grid = { lat0: 61.5, lon0: -12, d: 0.25, ny: 53, nx: 65 };
+  const near = own.map((c) => Math.exp(-((((61.5 - 0.25 * Math.floor(c / 65)) - 52.2) / 0.9) ** 2) - ((((-12 + 0.25 * (c % 65)) + 3.5) / 0.9) ** 2)));      // Wales, and less and less round it
+  const of = (most) => near.map((v) => Math.round(v * most)), none = own.map(() => 0);
+  const six = (date, most) => [0, 6, 12, 18].map((h) => ({ at: `${date}T${String(h).padStart(2, '0')}:00Z`, fall: h === 6 ? of(most) : none, cm: h === 6 ? near.map((v) => (v * most) / 40) : none }));
+  const day = (date, most) => ({ date, fall: of(most * 1.4), p0: of(most * 1.2), p1: of(most), p5: of(most / 4), p10: none, drift: none, cm: near.map((v) => (v * most) / 40), deep: near.map((v) => (most && v > 0.05 ? 3 : 0)), six: six(date, most) });
+  const o = outlookOf({ event: 'x', updated: '2026-12-29T20:00Z', newest: '2026-12-29T12:00Z', n: 212, models: 6, grid, cells: own, days: [day('2027-01-01', 45), day('2027-01-02', 0)] });
+  const [a, b] = o.days;
+  assert.ok(a.expected && a.level && a.doc.areas.length, a.headline);
+  assert.match(a.headline, /Wales/);
+  assert.match(a.text, /If it settles, expect about 3 cm\./, a.text);
+  assert.doesNotMatch(a.text, /is expected in most of that area/, 'the mean of all the forecasts is not what lies in those that have the snow');
+  assert.deepEqual([a.doc.by, a.doc.forecasts, a.doc.models], ['watch', 212, 6]);
+  assert.notEqual(a.doc.confidence, 'high', 'fewer than half of them have it');
+  assert.deepEqual([b.expected, b.level, b.doc], [false, null, null]);
 });
 
 test('the event on file is whole: its days, the runs it takes, the places and the parts of the map', () => {
