@@ -31,6 +31,7 @@ import { mountEnsemble } from './ensemble.js';
 import { answerChance, chanceAsked, chanceMaker } from './chances.js';
 import { createWorkers } from './mdWorkers.js';
 import { runBegan, runHere } from './runClock.js';
+import { createWatch, lagOf } from './runWatch.js';
 import { isDirectLocalRequest } from './auth.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -60,6 +61,12 @@ const NO_WARM = new Set(['mix', 'aifs_ensm', 'icon_epsm', 'consensus', 'consensu
    shares them). And the GEFS mean's temperature, some 80 s a run: Location Weather's two weeks
    ahead are read from it (locationWeather.js buildTrend) */
 const WARM_ONLY = { ecmwf_ensm: ['t2', 'mslp'], gefs_mean: ['t2'] };
+/* 29 Dec 2026, the user: "fix it so it all comes in faster and I am one of the first to get the model data onto the website". These were made
+   only when MWUK asked for its members' layers, 1 to 3 1/2 hours after their runs were out (ICON-EU 85 minutes, ARPEGE 85 to 130, the
+   Global 75, GDPS 200). MWUK needs these layers of theirs anyway: they are made as the runs come in, after the much-used ones of
+   the UKV, ECMWF and GFS, so the maps are there an hour and more sooner and MWUK waits for less. */
+const MEMBERS_FIRST = ['precip_rate', 't2', 'mslp', 'gust10', 'wind10', 'precip_total'];
+for (const m of ['icon_europe', 'icon', 'arpege', 'mo_global', 'gdps']) WARM_ONLY[m] = MEMBERS_FIRST;
 /* the Storm replays' runs are fixed moments in the past: each storm's pressure and gusts are made once in
    the background (kept for good: mdata/catalog.py KEEP_ALL), so a storm opens at once; the rest when opened.
    Never a "next run" either. */
@@ -93,7 +100,8 @@ const envInt = (name, dflt, min = 1) => {
    when someone opens it, the step on screen first. It used to be 'all': every layer of every run (the PC downloaded
    ~100 layers a model, round the clock, for layers nobody opened). */
 const WARM = ['core', 'all', 'popular', 'prefetch', 'off'].includes(process.env.MODELDATA_WARM) ? process.env.MODELDATA_WARM : 'core';
-const CORE_MODELS = new Set(['ukv', 'ifs', 'gfs']);
+/* ECMWF's AI model too since 29 Dec 2026: its runs are out two hours before those of the IFS */
+const CORE_MODELS = new Set(['ukv', 'ifs', 'aifs', 'gfs']);
 const MAX_USER_JOBS = envInt('MODELDATA_MAX_USER_JOBS', 4);   // what someone is waiting for
 /* background warming: two at a time since the workers (17 Nov 2026). With one, and none at all while anyone
    waited, it never caught up: at 18:00 that day ECMWF's 00Z run had 0 of its 81 layers made, GFS's 12Z 3 of 102 */
@@ -169,16 +177,29 @@ let seq = 0;
    use. Now the model the page opens on comes first and a step ahead of the others: the UKV's much-used layers,
    then its popular ones and the other models' much-used, then the rest of the UKV with the others' popular
    ones, and only then the others' rest, each time in this order of use. */
-const WARM_ORDER = ['ukv', 'mix', 'ifs', 'gfs', 'consensus', 'mix_eu', 'consensus_eu', 'icon_europe', 'arome', 'aifs', 'icon', 'gdps', 'arpege', 'meps', 'aigfs'];
+const WARM_ORDER = ['ukv', 'mix', 'ifs', 'gfs', 'aifs', 'consensus', 'mix_eu', 'consensus_eu', 'icon_europe', 'arome', 'icon', 'gdps', 'arpege', 'meps', 'aigfs'];
 const warmOrder = (model) => { const i = WARM_ORDER.indexOf(model); return model === 'mo_global' ? 99 : i < 0 ? 50 : i; };
 function rankOf(model, run, v, prefetch) {
   const lane = prefetch === true ? 2 : prefetch === 'point' ? 1 : 0;
   /* MWUK's own two wait for their members' layers anyway: their much-used go with the others' popular, their
      popular after */
+  const place = MWUK_BOTH.has(model) ? MWUK_FIRST.indexOf(v) : -1;
+  if (lane && place >= 0 && justIn(model, run)) return [1, 2 + (place + 1) / 100, warmOrder(model), -tagMs(run)];
   const use = OWN_WARM[model] ? (PREFETCH.includes(v) ? 2 : 3) : PREFETCH.includes(v) ? 1 : POPULAR.includes(v) ? 2 : 3;
-  const tier = model === WARM_ORDER[0] ? use - 1 : use;
+  const tier = lane === 2 && use < 3 && justIn(model, run) ? (use === 1 ? NEW_TIER : 0) : model === WARM_ORDER[0] ? use - 1 : use;
   return [lane, tier, warmOrder(model), -tagMs(run)];
 }
+/* A run of the UKV, ECMWF or GFS that has just come in (29 Dec 2026): its much-used layers go before everything else in the background, what MWUK
+   waits for too (hurry), and the job in their way stops between two of its steps for them (pump). ECMWF's 00 UTC run of that day had its
+   seventh layer eleven minutes after the first question for it, among those of eight other models. */
+const NEW_TIER = -2, NEW_MS = 2 * 3600e3;
+const cameAt = (model, run) => { for (const [r, t] of Object.entries(arrivals[model] || {})) if (runTag(r) === run) return t; return 0; };
+const justIn = (model, run) => (CORE_MODELS.has(model) || MWUK_BOTH.has(model)) && Date.now() - cameAt(model, run) < NEW_MS;
+/* MWUK's own new run (the user, the same day: "make it as fast as possible"): these layers first and in this order, on the UK's map, and on Europe's as
+   soon as the UK's of the same name is made. All in the Location page's lane, behind the UKV's and MWUK SHORT's there: that page needs some of them, and
+   those went before the rest, so the snow of that day's 12 UTC run was made last, 25 minutes after its rain */
+const MWUK_BOTH = new Set(['consensus', 'consensus_eu']);
+const MWUK_FIRST = ['precip_rate', 'ptype', 'snow_total', 'snow_acc', 'mslp', 't2', 'gust10', 'rain_chance', 'wind10', 'precip_total'];
 const before = (a, b) => {
   for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return a.rank[i] - b.rank[i];
   return a.seq - b.seq;
@@ -280,7 +301,10 @@ function startJob(job, w) {
         queue.push({ ...job, prefetch: entry.prefetch, rank: rankOf(jm, jr, jv, entry.prefetch), seq: seq++, at: Date.now() });
       }
     } else if (code) console.warn(`[modeldata] job ${job.key} failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
-    else if (PREFETCH.includes(jv) && !ENS_MODELS.has(jm)) hotLoad(frameDir(jm, jr, jv)).catch(() => {});   // much-used: into memory now
+    else if (PREFETCH.includes(jv) && !ENS_MODELS.has(jm)) {
+      hotLoad(frameDir(jm, jr, jv)).catch(() => {});                                                       // much-used: into memory now
+      showSoon();
+    }
     pump();
   });
 }
@@ -349,7 +373,8 @@ function pump() {
       continue;
     }
     const model = modelOf(job.key), grid = gridOf(model), uk = WIDE_OWN[model];
-    if ((!uk && count(job.prefetch) >= LIMIT(job.prefetch)) || (job.prefetch && waiting.has(grid))) { i++; continue; }
+    const more = job.prefetch === true && job.rank[1] === NEW_TIER ? 1 : 0;          // a run just in has two of its grid's workers for its much-used layers
+    if ((!uk && count(job.prefetch) >= LIMIT(job.prefetch) + more) || (job.prefetch && waiting.has(grid))) { i++; continue; }
     const wide = [...running].filter(([k]) => WIDE_OWN[modelOf(k)]).map(([, e]) => e.worker);
     if (uk) {
       const own = uk + job.key.slice(model.length);
@@ -361,10 +386,18 @@ function pump() {
       }
     }
     let w = workers.idle(grid);
-    if (w && job.prefetch && !uk && workers.busy(grid).filter((x) => x.task.lane === 'background' && !wide.includes(x)).length >= BG_WORKERS) w = null;
+    const most = BG_WORKERS + more;
+    if (w && job.prefetch && !uk && workers.busy(grid).filter((x) => x.task.lane === 'background' && !wide.includes(x)).length >= most) w = null;
     if (!w) {
       if (!job.prefetch) makeRoom(grid);
-      else workers.grow(grid, BG_WORKERS + (grid === 'eu' && (uk || wide.length) ? 1 : 0));
+      else {
+        if (more) {                                                        // the warming's other work gives way to it (never the Location page's, a person's, or MWUK's new run)
+          const lesser = (k) => { const [lane, tier] = rankOf(...k.split('/'), true); return lane === 2 && tier !== NEW_TIER; };
+          const theirs = new Set([...running].filter(([k, e]) => e.prefetch === true && !WIDE_OWN[modelOf(k)] && lesser(k)).map(([, e]) => e.worker));
+          giveWay(workers.busy(grid).filter((x) => theirs.has(x)));
+        }
+        workers.grow(grid, most + (grid === 'eu' && (uk || wide.length) ? 1 : 0));
+      }
       i++;
       continue;
     }
@@ -491,9 +524,10 @@ function requeue(model, run, v) {
 const shown = new Map();                 // model -> the run on show (its ISO time, as the catalogue has it)
 const heldSince = new Map();             // model/run -> when the new run was first held back
 const HOLD_MS = 3 * 3600e3;
+const HOLD_OTHERS_MS = 3600e3;           // the models with only a few layers made ahead (WARM_ONLY): an hour at the most
 async function runReady(m, r) {
   const tag = runTag(r.run);
-  const vs = PREFETCH.filter((x) => m.variables?.includes(x) && (OWN_WARM[m.id] || PREFETCH).includes(x));
+  const vs = PREFETCH.filter((x) => m.variables?.includes(x) && (MWUK_BOTH.has(m.id) ? MWUK_FIRST : OWN_WARM[m.id] || WARM_ONLY[m.id] || PREFETCH).includes(x));
   const ok = await Promise.all(vs.map(async (v) => {
     if (settled.has(`${m.id}/${tag}/${v}`)) return true;
     const st = await readJsonAsync(path.join(frameDir(m.id, tag, v), 'status.json'));
@@ -504,7 +538,7 @@ async function runReady(m, r) {
 async function pickShown(cat) {
   if (WARM === 'off') { shown.clear(); return; }
   for (const m of cat?.models || []) {
-    if (!(CORE_MODELS.has(m.id) || OWN_WARM[m.id]) || !m.runs?.length) continue;
+    if (!(CORE_MODELS.has(m.id) || OWN_WARM[m.id] || WARM_ONLY[m.id]) || !m.runs?.length) continue;
     const d = defaultRun(m);
     let show = d.run;
     const hk = `${m.id}/${d.run}`;
@@ -518,8 +552,8 @@ async function pickShown(cat) {
         while (heldSince.size > 40) heldSince.delete(heldSince.keys().next().value);
         if (clocked && shown.size) runBegan(m.id, clocked);                          // not of one found half made when the server starts
       }
-      if (Date.now() - heldSince.get(hk) < HOLD_MS) {
-        const older = m.runs.filter((r) => !r.kept && Date.parse(r.run) < Date.parse(d.run) && r.steps.length >= 0.6 * d.steps.length);
+      if (Date.now() - heldSince.get(hk) < (WARM_ONLY[m.id] ? HOLD_OTHERS_MS : HOLD_MS)) {
+        const older = m.runs.filter((r) => !r.kept && Date.parse(r.run) < Date.parse(d.run) && farEnough(m, r, d.steps.length));
         let keep = older.find((r) => r.run === shown.get(m.id));
         if (!keep) for (const r of older.slice(0, 3)) if (await runReady(m, r)) { keep = r; break; }
         if (keep) show = keep.run;
@@ -527,6 +561,12 @@ async function pickShown(cat) {
     }
     shown.set(m.id, show);
   }
+}
+/* looked at again as soon as a much-used layer is in, not with the next catalogue (29 Dec 2026) */
+let showTimer = null;
+function showSoon() {
+  showTimer ||= setTimeout(() => { showTimer = null; pickShown(catalogNow()).catch(() => {}); }, 400);
+  showTimer.unref?.();
 }
 
 /* has the run published more steps since this variable's frames were made? (a run reaches AWS
@@ -605,6 +645,7 @@ function refreshAhead() {
     clearTimeout(limit);
     aheadBusy = false;
     if (code) console.warn(`[modeldata] the radar in the first hours of MWUK and MWUK SHORT failed: ${err.split('\n').filter(Boolean).slice(-1)[0] || code}`);
+    if (roundDue) refreshCatalog();                                      // the round that was left out for it, now and not with the next one
     if (await readRadarStart()) await refreshPoint(catalogNow());
   }, { MDATA_LANE: 'background' });
   const limit = setTimeout(() => {
@@ -617,12 +658,24 @@ function refreshAhead() {
   limit.unref();
 }
 
-/* the run the page opens on: the newest run that reaches most of the way (UKV runs every
-   hour, but only some go beyond T+12) */
+/* the run the page opens on: the newest run that reaches most of the way (UKV runs every hour, but only some go beyond T+12), or
+   (29 Dec 2026) five days ahead, and the UKV's two days. ECMWF's 06 and 18 UTC runs end at T+144, 49 steps where the others have 85, and the
+   UKV's three-hourly ones at T+54, 55 steps where two a day have 121: both just short of most of the way. The page never opened on one,
+   and none of ECMWF's were made ahead: at 18:35 that day it opened the UKV on its 03 UTC run and ECMWF on its 00 UTC one. */
+const FAR = 120, FAR_OF = { ukv: 48 };
+const farEnough = (m, r, most) => r.steps.length >= 0.6 * most || Math.max(...r.steps) >= (FAR_OF[m.id] || FAR);
+const longest = (runs) => Math.max(0, ...runs.map((r) => r.steps.length));
 export function defaultRun(m) {
   const runs = m.runs.filter((r) => !r.kept);                      // a run kept only for its reach is never the default
-  const most = Math.max(0, ...runs.map((r) => r.steps.length));
-  return runs.find((r) => r.steps.length >= 0.6 * most) || runs[0] || m.runs[0];
+  return runs.find((r) => farEnough(m, r, longest(runs))) || runs[0] || m.runs[0];
+}
+/** The run that is coming in: newer than the one the page opens on, and one it will open on once more of it is out, as it did on the last run of the same
+    hour. GFS's files take an hour and three quarters to come: its first maps used to wait until 60 % of them were there. Or null. */
+export function comingRun(m) {
+  const runs = m.runs.filter((r) => !r.kept), n = runs[0], hour = (r) => new Date(r.run).getUTCHours();
+  if (!n || n.complete || n === defaultRun(m)) return null;
+  const last = m.runs.slice(m.runs.indexOf(n) + 1).find((r) => hour(r) === hour(n));
+  return last && farEnough(m, last, longest(runs)) ? n : null;
 }
 
 /* Warmed in the background (one job at a time) for each model's default run: these much-used layers
@@ -642,8 +695,8 @@ const POPULAR = ['ptype', 'wind10', 't850', 'tcc', 'snow_acc', 'wx', 'td2'];
 const OWN_LAYERS = [...PREFETCH, ...POPULAR];
 /* and over the whole of Europe: the same, but for the upper-air ones and the radar picture (25 Dec 2026) */
 const WIDE_LAYERS = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype', 'wind10', 'tcc', 'snow_acc', 'wx'];
-/* MWUK's chance of rain too (mdata/chance.py; right after the rain, whose job counts the votes for it): every place shows it */
-const withChance = (vs) => ['precip_rate', 'rain_chance', ...vs.filter((v) => v !== 'precip_rate')];
+/* MWUK's chance of rain too (mdata/chance.py; after the rain, whose job counts the votes for it): every place shows it */
+const withChance = (vs) => [...MWUK_FIRST, ...vs.filter((v) => !MWUK_FIRST.includes(v))];
 /* (and MWUK Europe's dew point: with these the places there have it for their own, europePlaces) */
 const OWN_WARM = { consensus: withChance(OWN_LAYERS), mix: OWN_LAYERS, consensus_eu: withChance(WIDE_LAYERS.flatMap((v) => (v === 't2' ? [v, 'td2'] : [v]))), mix_eu: WIDE_LAYERS };
 
@@ -697,14 +750,10 @@ function nextRuns() {
     const gaps = times.slice(1).map((t, i) => t - times[i]).filter((g) => g > 0);
     const every = median(gaps.slice(-8));                  // of the last ones: MWUK went from every six hours to every three on 26 Dec 2026
     if (!every) continue;
-    /* runs that share the moment they were seen came in a batch: none of those times is an arrival */
-    const at = {};
-    for (const r of runs) if (seen[r] > 0) at[seen[r]] = (at[seen[r]] || 0) + 1;
-    const late = runs.filter((r) => seen[r] > 0 && at[seen[r]] === 1).map((r) => seen[r] - Date.parse(r)).filter((x) => x > 0 && x < 24 * 3600e3);
-    const latency = late.length >= 2 ? median(late) : null;
-    const next = times[times.length - 1] + every;
-    out[id] = { next: new Date(next).toISOString(), every_h: every / 3600e3, due: latency != null ? new Date(next + latency).toISOString() : null,
-      latency_min: latency != null ? Math.round(latency / 60e3) : null, seen: late.length };
+    /* as long as the runs of the same hour took (29 Dec 2026): ECMWF's 00 and 12 UTC runs take over an hour longer than its others */
+    const next = times[times.length - 1] + every, lag = lagOf(seen, new Date(next).toISOString());
+    out[id] = { next: new Date(next).toISOString(), every_h: every / 3600e3, due: lag ? new Date(next + lag.usual).toISOString() : null,
+      latency_min: lag ? Math.round(lag.usual / 60e3) : null, seen: lag?.of || 0 };
   }
   return out;
 }
@@ -777,19 +826,32 @@ function prewalkMF(cat) {
   }
 }
 
-function refreshCatalog() {
-  if (catalogBusy || aheadBusy) return;                              // the radar's turn takes a minute or so: the next one, then
+/* A run is out (server/runWatch.js): its model's runs are read again by themselves, in seconds, beside the radar's turn too; right after a round of all
+   models when one is under way. */
+const landed = new Set();
+let roundDue = false;                                                // a round left out for the radar's turn
+function takeIn(models = []) {
+  for (const m of models) landed.add(m);
+  if (!landed.size || catalogBusy) return;
+  const ids = [...landed];
+  landed.clear();
+  refreshCatalog(ids);
+}
+function refreshCatalog(only = null) {
+  if (catalogBusy) return;
+  if (aheadBusy && !only) { roundDue = true; return; }               // the radar's turn takes a minute or so: right after it, then
+  if (!only) roundDue = false;
   catalogBusy = true;
   /* a catalogue that hangs (it wrote catalog.json at 18:25 on 30 Nov 2026 and then sat for days, waiting on
      the network or the failing D: drive) held catalogBusy, so no new run was ever cubed for the Location
      page: one that runs past 8 minutes is stopped, and the next refresh starts afresh */
   let done = false;
-  const child = python(['mdata.catalog'], async (code, err) => {
+  const child = python(['mdata.catalog', ...(only ? ['only', ...only] : [])], async (code, err) => {
     if (done) return;
     done = true;
     clearTimeout(limit);
     catalogBusy = false;
-    if (code) { console.warn(`[modeldata] catalogue failed: ${err.slice(-300)}`); return; }
+    if (code) { console.warn(`[modeldata] catalogue failed: ${err.slice(-300)}`); takeIn(); return; }
     try {
       const cat = await readJsonAsync(path.join(DATA, 'catalog.json'));
       if (cat) catCache = { at: Date.now(), cat };
@@ -809,6 +871,10 @@ function refreshCatalog() {
         const tag = r.run.replace(/[-:]/g, '').replace(/\+0000$/, 'Z').slice(0, 13) + 'Z';
         const only = OWN_WARM[m.id] || WARM_ONLY[m.id];
         const first = (only || PREFETCH).filter((x) => m.variables?.includes(x));
+        /* the run that is coming in: its much-used layers as its files come (29 Dec 2026). Not the totals of the Met Office's models, which are added up
+           from every step again each time there is one more */
+        const coming = OWN_WARM[m.id] ? null : comingRun(m);
+        if (coming) for (const v of first) if (v !== 'precip_total' || !['ukv', 'mo_global'].includes(m.id)) warm.push([m.id, runTag(coming.run), v]);
         const popular = only || WARM === 'prefetch' ? [] : POPULAR.filter((x) => m.variables?.includes(x) && !first.includes(x));
         const rest = WARM === 'all' && r.complete && !WARM_FIRST_ONLY.has(m.id) && !only ? (m.variables || []).filter((x) => !first.includes(x) && !popular.includes(x)) : [];
         for (const v of [...first, ...popular, ...rest]) warm.push([m.id, tag, v]);
@@ -816,6 +882,8 @@ function refreshCatalog() {
       for (const m of WARM === 'off' ? [] : (cat?.models || []).filter((x) => STATIC_RUNS.has(x.id))) {
         for (const r of m.runs || []) for (const v of REPLAY_WARM.filter((x) => m.variables?.includes(x))) warm.push([m.id, runTag(r.run), v]);
       }
+      const firstOf = new Map(warm.map((w) => [w, { rank: rankOf(...w, true), seq: 0 }]));
+      warm.sort((a, b) => before(firstOf.get(a), firstOf.get(b)));       // in the order they are to be made: the first to be queued takes a worker with nothing to do
       const wanted = new Set(warm.map(([mid, tag, v]) => `${mid}/${tag}/${v}`));
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].prefetch === true && !wanted.has(queue[i].key)) queue.splice(i, 1);
       for (const [mid, tag, v] of warm) await ensureJobAsync(mid, tag, v, true);
@@ -826,7 +894,8 @@ function refreshCatalog() {
     } catch (e) {
       console.warn(`[modeldata] after the catalogue: ${e.message}`);
     }
-    if (aheadDue) refreshAhead();
+    if (landed.size) takeIn();
+    else if (aheadDue) refreshAhead();
   });
   const limit = setTimeout(() => {
     if (done) return;
@@ -1062,7 +1131,10 @@ export function mountModelData(app) {
   let refreshLong = () => {};
   if (process.env.MODELDATA_TEST !== '1') {
     refreshCatalog();
-    setInterval(refreshCatalog, 3 * 60 * 1000).unref();      // new runs and new steps within ~3 min of reaching AWS
+    setInterval(() => refreshCatalog(), 3 * 60 * 1000).unref();      // every model's runs and steps
+    /* and ECMWF's, GFS's and the ensembles' new runs within seconds (server/runWatch.js) */
+    const listed = (id) => { const c = catalogNow(); return [...(c?.models || []), ...(c?.ensembles || [])].find((m) => m.id === id)?.runs?.map((r) => r.run) || []; };
+    createWatch({ runsOf: listed, seenOf: (id) => arrivals[id] || {}, here: (models, run) => { console.log(`[modeldata] the ${new Date(run).getUTCHours()} UTC run of ${models[0]} is out`); takeIn(models); } }).begin();
     setInterval(() => watchJobs().catch(() => {}), 5 * 60 * 1000).unref();   // a layer that stands still
     radarFirst = readRadarStart();
     setInterval(refreshAhead, 10 * 60 * 1000).unref();       // MWUK's first hours from the newest radar image (and as soon as one is in)

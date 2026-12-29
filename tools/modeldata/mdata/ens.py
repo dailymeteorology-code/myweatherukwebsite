@@ -135,7 +135,13 @@ class ECMWFEns:
         return list(range(0, 361, 6)) if run.hour in (0, 12) else list(range(0, 145, 6))
 
     def _has(self, run, h):
-        return any(exists(self.base(run, h, host) + '.index') for host in self.hosts)
+        """Is the step out where its members can be had? AWS's copy has it 40 to 100 minutes before Google's, but refuses most questions for data,
+        and a map needs 50 members' at every step: the mean temperature of the 00 UTC run of 29 Dec 2026 stood still for 41 minutes, and the
+        wide maps behind it. So AWS's counts only when Google's is long overdue. (Google's index comes before its data.)"""
+        google, *others = self.hosts
+        if exists(self.base(run, h, google) + '.grib2'):
+            return True
+        return datetime.now(timezone.utc) - run > timedelta(hours=10) and any(exists(self.base(run, h, x) + '.index') for x in others)
 
     def runs(self, n=None):
         return recent_runs(self._has, self.schedule, n=n)
@@ -478,17 +484,17 @@ def main(model, run_s, f, first=None):
     print(f'{model} {run:%d %HZ} {f}: {len(status["done"])} frames, {len(status["missing"])} missing, {status["seconds"]} s')
 
 
+def entry(m):
+    try:
+        runs = m.runs()
+    except Exception as e:
+        return {'id': m.id, 'error': str(e)[:200], 'runs': []}
+    return {'id': m.id, 'label': m.label, 'members': m.members, 'fields': m.fields,
+            'runs': [{'run': r.isoformat(), 'steps': s} for r, s in runs]}
+
+
 def catalog_entries():
-    out = []
-    for m in ENSEMBLES.values():
-        try:
-            runs = m.runs()
-        except Exception as e:
-            out.append({'id': m.id, 'error': str(e)[:200], 'runs': []})
-            continue
-        out.append({'id': m.id, 'label': m.label, 'members': m.members, 'fields': m.fields,
-                    'runs': [{'run': r.isoformat(), 'steps': s} for r, s in runs]})
-    return out
+    return [entry(m) for m in ENSEMBLES.values()]
 
 
 if __name__ == '__main__':

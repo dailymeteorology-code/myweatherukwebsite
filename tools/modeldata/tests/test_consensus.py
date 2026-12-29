@@ -4,6 +4,7 @@
 twice the ground the radar shows and had next to no heavy rain in it: each model is read by the radar first now, and the
 rain covers what it does in them on average.
 """
+import json
 import os
 import sys
 import tempfile
@@ -275,7 +276,11 @@ def test_the_layers_its_rain_is_in_carry_its_number():
 
 
 # ── its runs and its steps ──────────────────────────────────────────────
-WHOLE = {'ukv': 3.7, 'icon': 3.2, 'mo_global': 5.8, 'ifs': 8.0, 'aifs': 6.2, 'gfs': 5.0, 'aigfs': 4.6, 'gdps': 5.0, 'arpege': 4.1}      # hours after its time that a run is all there
+WHOLE = {'ukv': 3.7, 'icon': 3.2, 'mo_global': 5.8, 'ifs': 7.6, 'aifs': 6.2, 'gfs': 5.0, 'aigfs': 4.6, 'gdps': 5.0, 'arpege': 4.1}      # hours after its time that a run is all there
+
+
+def whole(mid, hour):
+    return 6.5 if mid == 'ifs' and hour % 12 else WHOLE[mid]               # (its runs of 06 and 18 UTC end at six days)
 
 
 def reach(mid, hour):
@@ -297,7 +302,7 @@ def on_the_site(now, without=lambda mid, run: False):
                 continue
             top = reach(mid, R.hour)
             runs.append({'run': R.isoformat(), 'steps': list(range(0, top + 1, 1 if mid in ('ukv', 'icon') else 3 if mid != 'aifs' else 6)),
-                         'complete': (now - R).total_seconds() >= WHOLE[mid] * 3600})
+                         'complete': (now - R).total_seconds() >= whole(mid, R.hour) * 3600})
         out.append({'id': mid, 'runs': runs})
     return out
 
@@ -324,34 +329,49 @@ def test_a_run_every_three_hours_each_with_the_newest_there_is(at):
     r = at(datetime(2026, 12, 25, 13, 30, tzinfo=UTC))
     assert list(r) == ['25 09', '25 06', '25 03', '25 00', '24 21', '24 18', '24 15', '24 12']      # newest first; the UKV's 12 UTC run is not whole yet
     of = lambda d: {k: v[8:13].replace('T', ' ') for k, v in d.items()}                                      # noqa: E731
-    assert of(r['25 09']['members']) == {'ukv': '25 09', 'icon': '25 06', 'mo_global': '25 06', 'ifs': '25 00', 'aifs': '25 06', 'gfs': '25 06',
+    assert of(r['25 09']['members']) == {'ukv': '25 09', 'icon': '25 06', 'mo_global': '25 06', 'ifs': '25 06', 'aifs': '25 06', 'gfs': '25 06',
                                          'aigfs': '25 06', 'gdps': '25 00', 'arpege': '25 06'}                # ICON-EU's main run, not its short one of 09 UTC
-    assert of(r['25 09']['tails']) == {'ukv': '25 03', 'mo_global': '25 00'}
+    assert of(r['25 09']['tails']) == {'ukv': '25 03', 'mo_global': '25 00', 'ifs': '25 00'}
     for k, x in r.items():                                              # each goes on to two weeks, with a map for every hour first
         assert x['steps'][:49] == list(range(49)) and x['steps'][-1] >= 330 and int(x['members']['icon'][11:13]) % 6 == 0, k
 
 
 def test_a_run_in_between_waits_for_the_ukvs_own(at):
-    r = at(datetime(2026, 12, 25, 7, 20, tzinfo=UTC))
-    assert list(r)[0] == '25 03' and r['25 03']['members']['ifs'][8:13] == '24T18' and r['25 03']['tails']['ifs'][8:13] == '24T12'     # 15 hours old, or it would end at ten days
-    assert r['25 03']['steps'][-1] == 342
-    late, now = lambda mid, R: mid == 'ukv' and R.hour % 6 == 3, datetime(2026, 12, 26, 7, 20, tzinfo=UTC)    # noqa: E731
+    late, now = lambda mid, R: mid == 'ukv' and R.hour % 6 == 3, datetime(2026, 12, 26, 8, 20, tzinfo=UTC)    # noqa: E731
     got = set(at(now, without=late))
     assert not {'26 03', '25 21', '25 15'} & got and {'26 00', '25 18', '25 12'} <= got
     assert {'27 03', '26 21'} <= set(at(now + timedelta(days=1), without=lambda mid, R: mid == 'icon' and R.hour % 6 == 3))                # ICON-EU's do not matter
 
 
-def test_a_run_in_between_keeps_the_main_ones_aigfs_and_arpege(at):
-    main = at(datetime(2026, 12, 25, 10, 30, tzinfo=UTC))['25 06']['members']                                # AIGFS's run of that hour is not whole yet
-    assert main['aigfs'][8:13] == '25T00' and main['arpege'][8:13] == '25T06' and main['gfs'][8:13] == '25T00'
-    r = at(datetime(2026, 12, 25, 13, 30, tzinfo=UTC))                  # it is now, and so are GFS's and Met Office Global's
-    assert {m: r['25 09']['members'][m][8:13] for m in ('aigfs', 'arpege', 'mo_global', 'gfs')} == {
-        'aigfs': '25T00', 'arpege': '25T06', 'mo_global': '25T06', 'gfs': '25T06'}
-    assert r['25 06']['members'] == main
+def test_a_run_in_between_is_made_of_new_runs_only(at):
+    """29 Dec 2026, the user: "make it so the MWUK 15z run is made on all the new data not old data". ECMWF's of 00 and 12 UTC come out seven hours
+    and a half after that hour, a quarter of an hour after the UKV's of 03 and 15 UTC."""
+    assert list(at(datetime(2026, 12, 25, 7, 20, tzinfo=UTC)))[0] == '25 00'                                  # the UKV's is whole; ECMWF's is not out yet
+    r = at(datetime(2026, 12, 25, 7, 40, tzinfo=UTC))
+    assert list(r)[0] == '25 03' and {m: t[8:13] for m, t in r['25 03']['members'].items()} == {m: '25T03' if m == 'ukv' else '25T00' for m in C.MEMBERS}
+    main = r['25 00']['members']                                        # the main one before it could not wait for them, and keeps those it was listed with
+    assert main['ifs'][8:13] == '24T18' and main['ukv'][8:13] == '25T00'
+
+
+def test_a_run_in_between_does_not_wait_for_ever(at, tmp_path):
+    gone = lambda mid, R: mid == 'ifs' and (R.day, R.hour) == (25, 0)                                                 # noqa: E731
+    assert '25 03' not in at(datetime(2026, 12, 25, 8, 10, tzinfo=UTC), without=gone)
+    r = at(datetime(2026, 12, 25, 8, 16, tzinfo=UTC), without=gone)['25 03']
+    assert r['members']['ifs'][8:13] == '24T18' and r['tails']['ifs'][8:13] == '24T12' and r['steps'][-1] == 342      # 15 hours old, or it would end at ten days
+    C.STATE.unlink()
+    r = at(datetime(2026, 12, 25, 7, 40, tzinfo=UTC), without=lambda mid, R: mid == 'gdps')                   # a model that has had none for a day is not waited for
+    assert 'gdps' not in r['25 03']['members'] and len(r['25 03']['members']) == 8
+
+
+def test_a_record_without_members_is_none(at):
+    now = datetime(2026, 12, 25, 7, 40, tzinfo=UTC)
+    C.STATE.write_text(json.dumps({'2026-12-25T03:00:00+00:00': {'members': {}, 'msteps': {}, 'tails': {}, 'tsteps': {}, 'tfrom': -1},
+                                   '2026-12-25T06:00:00+00:00': {'members': {}, 'msteps': {}, 'tails': {}, 'tsteps': {}, 'tfrom': -1}}))
+    assert list(at(now))[0] == '25 03' and '2026-12-25T06:00:00+00:00' not in json.loads(C.STATE.read_text())
 
 
 def test_who_takes_part_is_fixed_when_a_run_is_first_listed(at):
-    first = at(datetime(2026, 12, 25, 7, 20, tzinfo=UTC))['25 03']
+    first = at(datetime(2026, 12, 25, 7, 40, tzinfo=UTC))['25 03']
     later = at(datetime(2026, 12, 25, 10, 30, tzinfo=UTC))
     assert later['25 03'] == first and later['25 06']['members']['ifs'][8:13] == '25T00'
 
@@ -360,7 +380,7 @@ def test_whose_forecasts_count_for_its_chance_of_rain_is_fixed_then_too(at, monk
     """What is made of them: mdata/chance.py and test_chance.py."""
     from mdata import chance, europe
     monkeypatch.setattr(chance, 'ENS', tmp_path / 'rain')
-    r = at(datetime(2026, 12, 25, 7, 20, tzinfo=UTC))
+    r = at(datetime(2026, 12, 25, 7, 40, tzinfo=UTC))
     assert not any('ens' in x for x in r.values())                       # none there yet: the members' alone, and it stays so
     chance.keep_share(datetime(2026, 12, 25, 0, tzinfo=UTC), {6: np.zeros((2, 2))})
     later = at(datetime(2026, 12, 25, 10, 30, tzinfo=UTC))

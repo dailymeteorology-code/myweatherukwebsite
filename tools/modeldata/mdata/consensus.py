@@ -10,13 +10,15 @@ Runs. One every three hours. A main one (00, 06, 12 or 18 UTC) is listed once at
 whole run of that hour and six or more have one no more than 12 hours older: each member gives its newest
 whole run of that hour or before that reaches two days or more, so a slow model takes part with its last run.
 One between two main ones (03, 09, 15 or 21 UTC; since 26 Dec 2026) is listed once the UKV's run of that hour
-is whole, about 3 3/4 hours after it. By then the world models' runs that the main one before it could not
-wait for are in as well: on 33 start times its rain had 2.3 to 2.6 % more hits (the module's Rain) at the same hours
-than that main run's, 3 to 6 % in its first six hours. ICON-EU takes part with its main runs only, AIGFS and
-ARPEGE with the runs the main one before it has (SAME): nothing else here needs theirs of those hours, 0.2 to
-0.5 GB each to fetch, and neither ICON-EU's short one nor AIGFS's added anything to the rain (ARPEGE's could not
-be measured: its files are kept for two weeks). Who takes part is fixed the first time the run is listed
-(DATA/consensus.json), so its frames never mix two sets of models.
+is whole, about 3 3/4 hours after it, and every world model's run of the main hour before it is in (_late): on 33
+start times its rain had 2.3 to 2.6 % more hits (the module's Rain) at the same hours than that main run's, 3 to 6 %
+in its first six hours. Since 29 Dec 2026 (the user: "make it so the MWUK 15z run is made on all the new data not old
+data") those of 03 and 15 UTC wait for ECMWF's of 00 and 12 UTC, which come out seven hours and 34 minutes after that
+hour, a quarter of an hour after the UKV's (until then the IFS took part with the run before it, 9 hours old), but no
+longer than WAIT; and AIGFS and ARPEGE take part with their newest run as the others do (until then with the one the
+main run before has). ICON-EU takes part with its main runs only: its short ones end after two days and added nothing
+to the rain. Who takes part is fixed the first time the run is listed (DATA/consensus.json), so its frames never mix
+two sets of models.
 
 Tails (17 Nov 2026, the user: "if you can extend the range of the model, please do"). Some members' runs
 end early at some hours: the ECMWF IFS's 06 and 18 UTC runs at six days (its 00 and 12 UTC runs at
@@ -182,7 +184,7 @@ STATE = DATA / 'consensus.json'
 # To T+360 (16 Nov 2026): GFS, IFS, AIFS and AIGFS reach it. Every hour of the first two days since 26 Dec 2026
 LEADS = list(range(0, 49)) + list(range(51, 121, 3)) + list(range(126, 361, 6))
 MAIN, EVERY = 6, 3             # hours: from one main run to the next, and from one run to the next (one between two main ones: `Runs`)
-SAME = ('aigfs', 'arpege')     # who takes part in a run between with the run the main one before it has
+WAIT = timedelta(hours=5, minutes=15)     # a run between two main ones is listed without what is not in this long after its hour
 
 SOURCE_CONS = ('MWUK: nine models as one (Met Office UKV and Global, ECMWF IFS and AIFS, NOAA GFS and AIGFS, '
                'DWD ICON-EU, ECCC GDPS, Meteo-France ARPEGE), on the UKV 2 km grid')
@@ -237,20 +239,14 @@ def _utc(s):
     return datetime.fromisoformat(str(s).replace('Z', '+00:00')).astimezone(timezone.utc)
 
 
-def _choose(models, R, before=None):
+def _choose(models, R):
     """Each member's run for a Consensus run R, from the catalogue's entries: its newest whole run of
-    R's hour or before, reaching two days or more, no more than 12 hours older than R. For a run between
-    two main ones ICON-EU's is a main one, and those of SAME are the ones the main run before it has (`before`,
-    its record in DATA/consensus.json): the module's Runs."""
+    R's hour or before, reaching two days or more, no more than 12 hours older than R; ICON-EU's a main one
+    (the module's Runs)."""
     by = {m['id']: m for m in models}
     out = {}
     for mid in MEMBERS:
         best = None
-        if before and mid in SAME and mid in before['members']:
-            t = _utc(before['members'][mid])
-            if R - t <= timedelta(hours=12):
-                out[mid] = (t, before['msteps'][mid])
-                continue
         for r in by.get(mid, {}).get('runs', []):
             t = _utc(r['run'])
             if t > R or R - t > timedelta(hours=12) or not r.get('complete') or not r.get('steps') or max(r['steps']) < 48:
@@ -262,6 +258,16 @@ def _choose(models, R, before=None):
         if best:
             out[mid] = best
     return out
+
+
+def _late(chosen, R, now):
+    """The members a run between two main ones still waits for: those whose run of the main hour before it is yet to come
+    (GDPS has one at 00 and 12 UTC only). Nobody any more once WAIT is over, nor a model that has had none for half a day
+    (it is not among the chosen)."""
+    M = R - timedelta(hours=R.hour % MAIN)
+    if now - R >= WAIT:
+        return []
+    return [m for m, (t, _) in chosen.items() if t < M and not (m == 'gdps' and M.hour % 12)]
 
 
 def _reaches(t, st, vt):
@@ -315,14 +321,15 @@ def catalog_entry(models, save=True):
     base = now.replace(minute=0, second=0, microsecond=0)
     base -= timedelta(hours=base.hour % EVERY)
     runs = []
-    for k in range(24 // EVERY, -1, -1):               # the oldest first: one between two main ones looks at the one before it
+    for k in range(24 // EVERY, -1, -1):
         R = base - timedelta(hours=EVERY * k)
         key = R.isoformat()
         between = R.hour % MAIN > 0
-        if key not in state:
-            chosen = _choose(models, R, state.get((R - timedelta(hours=EVERY)).isoformat()) if between else None)
+        if not state.get(key, {}).get('members'):          # (a record without members is none)
+            chosen = _choose(models, R)
             own = {m for m, (t, _) in chosen.items() if t == R}
-            if len(chosen) < 6 or ('ukv' not in own if between else len(own) < 3):
+            if len(chosen) < 6 or (('ukv' not in own or _late(chosen, R, now)) if between else len(own) < 3):
+                state.pop(key, None)
                 continue
             tails = _tails(models, R, chosen, 15 if between else 12)
             state[key] = {'members': {m: t.isoformat() for m, (t, _) in chosen.items()},

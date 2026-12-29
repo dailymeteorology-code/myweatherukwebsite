@@ -832,21 +832,39 @@ class ECMWF:
         path, stem = ('ifs/0p25/wave', 'wave-fc') if wave else (self.path, self.stem)
         return f'{host}/{run:%Y%m%d}/{run:%H}z/{path}/{run:%Y%m%d%H}0000-{h}h-{stem}'
 
+    def _turns(self, run):
+        """The seconds to wait before each try for a file (29 Dec 2026). ECMWF lets go of all of a run in the same minute, and Google's copy has
+        its first step within seconds and its last two minutes later: the maps are begun with what is there, and wait for the rest as it
+        comes. AWS's has all of it sooner, but refuses most questions for data (503 for 7 of 8 that day). An old run is asked for once."""
+        return (0, 3, 5, 8, 12, 16, 20, 30) if datetime.now(timezone.utc) - run < timedelta(hours=9) else (0,)
+
     def index(self, run, h, wave=False):
-        k = (run, h, wave)
-        if k not in self._idx:
-            last = None
+        k, last, turns = (run, h, wave), None, self._turns(run)
+        if k in self._idx:
+            return self._idx[k]
+        for wait in turns:
+            time.sleep(wait)
             for host in ECM_HOSTS:
                 try:
-                    txt = get(self.base(run, h, host, wave) + '.index', tries=2, timeout=8).decode()
+                    txt = get(self.base(run, h, host, wave) + '.index', tries=2 if len(turns) == 1 else 1, timeout=8).decode()
                     if txt.strip():
                         self._idx[k], self._host[k] = ecmwf_index(txt), host
-                        break
+                        return self._idx[k]
                 except Exception as e:
                     last = e
-            else:
-                raise FileNotFoundError(f'{self.id} {run:%d%HZ} T+{h}: {last}')
-        return self._idx[k]
+        raise FileNotFoundError(f'{self.id} {run:%d%HZ} T+{h}: {last}')
+
+    def _pieces(self, run, h, wave, ranges):
+        """These parts of a step's file, from the copy its index came from, or else from the other: they are the same to the byte."""
+        first, last = self._host[(run, h, wave)], None
+        for wait in self._turns(run):
+            time.sleep(wait)
+            for host in (first, *(x for x in ECM_HOSTS if x != first)):
+                try:
+                    return fetch_ranges(self.base(run, h, host, wave) + '.grib2', ranges, gap=0, workers=12)
+                except Exception as e:
+                    last = e
+        raise last
 
     def _has(self, run, h):
         return any(exists(self.base(run, h, host) + '.index') for host in ECM_HOSTS)
@@ -856,7 +874,6 @@ class ECMWF:
 
     def _get(self, run, h, wants, wave=False):
         idx = self.index(run, h, wave)
-        host = self._host[(run, h, wave)]
         ranges, names = [], []
         for w in wants:
             lt, p = w[0], w[1]
@@ -868,7 +885,7 @@ class ECMWF:
                 raise KeyError(f'{w} not in {self.id} T+{h}')
             ranges.append((rec['_offset'], rec['_offset'] + rec['_length'] - 1, len(names)))
             names.append(w)
-        blobs = fetch_ranges(self.base(run, h, host, wave) + '.grib2', ranges, gap=0, workers=12)
+        blobs = self._pieces(run, h, wave, ranges)
         out = []
         for i in range(len(names)):
             a, meta = decode_grib(blobs[i])

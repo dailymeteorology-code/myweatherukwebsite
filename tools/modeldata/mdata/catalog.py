@@ -1,6 +1,7 @@
 """Which runs exist right now, for every model -> catalog.json (refreshed by the server).
 
     python -m mdata.catalog
+    python -m mdata.catalog only ifs gfs      these models' runs only, the rest of it as it is
 """
 from __future__ import annotations
 
@@ -118,6 +119,30 @@ def mix_entry(models, before=None):
             'made': m.made, 'runs': pairs(by['ukv']['runs'], by['icon']['runs'], (before or {}).get('runs') or ())}
 
 
+def mwuk_entries(models):
+    """MWUK's runs, from its members' (mdata/consensus.py), and the same over the whole of Europe (mdata/europe.py)."""
+    out = []
+    try:
+        from .consensus import catalog_entry as consensus_entry
+        cons = consensus_entry([m for m in models if m['id'] not in OURS])
+        if cons:
+            if 'consensus' in MODELS:
+                cons['variables'] = list(MODELS['consensus'].variables)
+                cons['made'] = MODELS['consensus'].made
+            out.append(cons)
+    except Exception as e:                                # noqa: BLE001
+        cons = None
+        print('consensus listing failed:', e)
+    try:
+        from .europe import consensus_entry as wide_entry
+        e = wide_entry(cons)
+        if e and e['id'] in MODELS:
+            out.append(dict(e, variables=list(MODELS[e['id']].variables), made=MODELS[e['id']].made))
+    except Exception as e:                                # noqa: BLE001
+        print('listing over Europe failed:', e)
+    return out
+
+
 KEEP_ALL = {'replay'}
 OURS = ('mix', 'consensus', 'mix_eu', 'consensus_eu')       # our own blends: listed from the other models' runs
 
@@ -148,6 +173,32 @@ def prune(keep_hours=36):
         for p in runs:
             if (newest - datetime.strptime(p.name, '%Y%m%dT%H%MZ')).total_seconds() > keep_hours * 3600:
                 shutil.rmtree(p, ignore_errors=True)
+
+
+def only(ids):
+    """The runs of some models read again, the rest of the catalogue as it is (29 Dec 2026): a run that has just come out is listed within
+    seconds, not with the next round of them all (server/runWatch.js). Never beside a round: the later one would write its own reading over
+    the other's (server/modelData.js refreshCatalog). A model whose listing fails keeps the runs it had."""
+    logging.disable(logging.WARNING)
+    warnings.filterwarnings('ignore')
+    from . import ens
+    t = time.time()
+    cat = json.loads((DATA / 'catalog.json').read_text())
+    read = [(i, lambda m=MODELS[i]: model_entry(m)) for i in ids if i in MODELS and i not in OURS]
+    read += [(i, lambda m=ens.ENSEMBLES[i]: dict(ens.entry(m), grid=grid_of(m.id))) for i in ids if i in ens.ENSEMBLES]
+    if not read:
+        return []
+    with cf.ThreadPoolExecutor(len(read)) as ex:
+        new = {i: e for (i, _), e in zip(read, ex.map(lambda x: x[1](), read)) if e.get('runs')}
+    for k in ('models', 'ensembles'):
+        cat[k] = [new.get(m['id'], m) for m in cat.get(k, [])]
+    if any(i in MODELS for i in new):                       # MWUK's run that waited for this one is listed with it
+        ours = {m['id']: m for m in mwuk_entries(cat['models'])}
+        cat['models'] = [ours.pop(m['id'], m) for m in cat['models']] + list(ours.values())
+    cat['generated'] = datetime.now(timezone.utc).isoformat()
+    write_json(DATA / 'catalog.json', cat)
+    print(f'catalog: {[(i, e["runs"][0]["run"][:13], len(e["runs"][0]["steps"])) for i, e in new.items()]} in {time.time() - t:.1f} s')
+    return list(new)
 
 
 def main():
@@ -184,22 +235,12 @@ def main():
             begin(mix['runs'])
         except Exception as e:                            # noqa: BLE001: a run is listed with it or without
             print('the radar for MWUK SHORT:', e)
-    try:                                                  # MWUK Consensus: its runs from its members' (mdata/consensus.py)
-        from .consensus import catalog_entry as consensus_entry
-        cons = consensus_entry([m for m in models if m['id'] != 'mix'])
-        if cons:
-            if 'consensus' in MODELS:
-                cons['variables'] = list(MODELS['consensus'].variables)
-                cons['made'] = MODELS['consensus'].made
-            models.append(cons)
-    except Exception as e:                                # noqa: BLE001
-        cons = None
-        print('consensus listing failed:', e)
-    try:                                                  # and both over the whole of Europe (mdata/europe.py)
-        from .europe import consensus_entry as wide_entry, short_entry
-        for e in (wide_entry(cons), short_entry(models)):
-            if e and e['id'] in MODELS:
-                models.append(dict(e, variables=list(MODELS[e['id']].variables), made=MODELS[e['id']].made))
+    models += mwuk_entries(models)                         # MWUK's runs, and those over the whole of Europe
+    try:                                                  # and MWUK SHORT's there (mdata/europe.py)
+        from .europe import short_entry
+        e = short_entry(models)
+        if e and e['id'] in MODELS:
+            models.append(dict(e, variables=list(MODELS[e['id']].variables), made=MODELS[e['id']].made))
     except Exception as e:                                # noqa: BLE001
         print('listing over Europe failed:', e)
     write_json(DATA / 'catalog.json', {
@@ -213,4 +254,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    import sys
+    only(sys.argv[2:]) if sys.argv[1:2] == ['only'] else main()
