@@ -10,7 +10,7 @@ import sys
 from PIL import Image, ImageOps
 
 src, dst, width = sys.argv[1], sys.argv[2], int(sys.argv[3])
-im = ImageOps.exif_transpose(Image.open(src))
+im = ImageOps.exif_transpose(Image.open(src, formats=('JPEG', 'PNG', 'WEBP')))        # what the site takes, and nothing else
 if im.mode not in ('RGB', 'RGBA'):
     im = im.convert('RGBA' if 'A' in im.getbands() else 'RGB')
 if im.width > width:

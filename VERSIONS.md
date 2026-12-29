@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.48.017 | 2026-12-29 | Patch | — | Whole maps, two weeks ahead, and a safer door | The Christmas list (Dec) |
+| 1.48.018 | 2026-12-29 | Patch | — | The outside parts the site is built from, brought up to date | The Christmas list (Dec) |
+| 1.48.017 | 2026-12-29 | Patch | 81e1c7f | Whole maps, two weeks ahead, and a safer door | The Christmas list (Dec) |
 | 1.48.016 | 2026-12-29 | Patch | 64de8d7 | One set of rules for warnings, and a tidy site | The Christmas list (Dec) |
 | 1.48.015 | 2026-12-29 | Patch | 3e13964 | Met Office warnings on every place's page | The Christmas list (Dec) |
 | 1.48.014 | 2026-12-28 | Patch | 3d0cf21 | Every forecast from its own data | The Christmas list (Dec) |

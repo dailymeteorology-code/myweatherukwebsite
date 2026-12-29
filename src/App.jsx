@@ -516,7 +516,8 @@ function App() {
   return (
     <AuthProvider>
       <QueryClientProvider client={queryClientInstance}>
-        <Router>
+        {/* a page opens at once, also while the one before it is still busy drawing */}
+        <Router useTransitions={false}>
           <NavigationTracker />
           <AuthenticatedApp />
         </Router>

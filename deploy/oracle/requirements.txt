@@ -8,6 +8,6 @@ pyproj==3.7.2
 eccodes==2.48.0
 h5py==3.16.0
 netCDF4==1.7.5
-pillow==12.3.0
+pillow==13.0.0
 matplotlib==3.11.1
 tifffile==2026.3.3
