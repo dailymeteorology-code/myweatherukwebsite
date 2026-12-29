@@ -93,6 +93,7 @@ export function compile(raw, code) {
   leading.sort(bySpecific);
   const wordRe = Object.keys(words).length ? new RegExp(`\\b(${Object.keys(words).sort((a, b) => b.length - a.length).map(esc).join('|')})\\b`, 'g') : null;
   return { text, words, short, wordRe, buckets, leading, small: code === 'zh' ? null : code === 'de' ? DE_SMALL : /^/, and: AND[code] || ' & ', comma: code === 'zh' ? '，' : ', ', stop: code === 'zh' ? '。' : '.',
+    colon: code === 'zh' ? '：' : code === 'fr' ? ' : ' : ': ',
     /* Polish: midnight's ending after "until", "from" and "about" */
     dates: DATE_ORDER[code] || [],
     /* Chinese: no space where a value and the words round it are all Chinese */
@@ -119,6 +120,10 @@ function asSentence(d, s) {
   return out == null ? null : out.charAt(0).toUpperCase() + out.slice(1) + d.stop;
 }
 
+/* a phrase that takes a date apart ("run {0} {1}Z" with "29" and "Dec 12"): each language has its own order for the two */
+const MONTH = /^(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec|January|February|March|April|August|September|October|November|December)\b/;
+const cutsDate = (core, vals) => vals.some((v, k) => /(^|\s)\d{1,2}$/.test(v) && MONTH.test(vals[k + 1] ?? '') && core.includes(`${v} ${vals[k + 1]}`));
+
 /* dates and times as the browser writes them: only names, numbers and punctuation */
 const DATEISH = /^[\p{L}\s\d,.:–\-/()+]+$/u;
 function dateWords(d, s) {
@@ -128,7 +133,7 @@ function dateWords(d, s) {
     const out = dateWords(d, s.replace(/[A-Z]{3,}/g, (w) => w[0] + w.slice(1).toLowerCase()));
     return out && out.toUpperCase();
   }
-  const rest = s.replace(d.wordRe, '').replace(/\b(at|am|pm|BST|GMT|UTC)\b/gi, '');
+  const rest = s.replace(d.wordRe, '').replace(/\b(at|am|pm|BST|GMT|UTC|\d\dZ)\b/gi, '');      // "29 Dec 13Z": a model run's hour
   if (/\p{L}/u.test(rest)) return null;
   d.wordRe.lastIndex = 0;
   const out = s.replace(d.wordRe, (w) => d.words[w]);
@@ -142,6 +147,7 @@ export function translate(d, s) {
   if (!core || !/\p{L}/u.test(core)) return null;
   let out = d.cache.get(core);
   if (out === undefined) {
+    let spare = null;
     out = d.text.get(core) ?? lowered(d, core) ?? asSentence(d, core);
     if (out == null) {
       const first = core.match(/^[^\s]+/)?.[0];
@@ -163,8 +169,10 @@ export function translate(d, s) {
         const done = vals.map((v) => translate(d, v));
         if (e.phrase && done[done.length - 1] != null && NEXT_CLAUSE.test(vals[vals.length - 1])) continue;
         if (vals.some((v, k) => v.includes(' · ') || v.includes('; ') || /[.!?] [A-Z]/.test(v) || (done[k] == null && englishLeft(v)))) continue;
-        out = e.out.replace(/\{(\d+)\}/g, (_, i) => { const k = e.order.indexOf(Number(i)); return done[k] ?? vals[k]; });
-        if (d.fix) out = d.fix(out);
+        const said = e.out.replace(/\{(\d+)\}/g, (_, i) => { const k = e.order.indexOf(Number(i)); return done[k] ?? vals[k]; })
+          .replace(/(\p{L})\.\.(?=[ ,;]|$)/gu, '$1.');      // a value that has its stop ("36 Min.") at the sentence's end
+        if (cutsDate(core, vals)) { spare ??= d.fix ? d.fix(said) : said; continue; }      // only where nothing else fits
+        out = d.fix ? d.fix(said) : said;
         break;
       }
     }
@@ -172,6 +180,11 @@ export function translate(d, s) {
     if (out == null && KINDS.test(core)) {
       const done = core.split(' & ').map((p) => translate(d, p));
       if (done.every((t) => t != null)) out = done.map((t, i) => (i && d.small?.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)).join(d.and);
+    }
+    /* what stands after a label of its own (": Watching for storms", after "Operational") */
+    if (out == null && /^[:,·] /.test(core)) {
+      const t = translate(d, core.slice(2));
+      if (t != null) out = (core[0] === ':' ? d.colon : `${core[0]} `) + t;
     }
     /* pieces joined with " · " in the code ("3 warnings in force · 3 upcoming"): each on its own */
     if (out == null && core.includes(' · ')) {
@@ -181,9 +194,14 @@ export function translate(d, s) {
     }
     /* sentences built one after another ("Light rain, clearing by 21:00. Gusts up to 44 mph around 15:00.") */
     if (out == null && /[.!?] [A-Z]/.test(core)) {
-      const parts = core.split(/(?<=[.!?]) (?=[A-Z])/);
-      const done = parts.map((p) => translate(d, p));
-      if (done.some((t) => t != null)) out = parts.map((p, i) => done[i] ?? p).reduce((a, b) => a + (/[。！？]$/.test(a) ? '' : ' ') + b);
+      const parts = core.split(/(?<=[.!?]) (?=[A-Z])/), said = [];
+      /* some of them may stand in the dictionary as one text (a model's description, with "Next run: …" after it): the longest first */
+      for (let i = 0, n; i < parts.length; i += n) {
+        for (n = parts.length - i; n > 1 && !d.text.has(parts.slice(i, i + n).join(' ')); n--);
+        const p = parts.slice(i, i + n).join(' ');
+        said.push([p, n > 1 ? d.text.get(p) : translate(d, p)]);
+      }
+      if (said.some(([, t]) => t != null)) out = said.map(([p, t]) => t ?? p).reduce((a, b) => a + (/[。！？]$/.test(a) ? '' : ' ') + b);
     }
     /* one sentence without a translation of its own: its words without the full stop */
     if (out == null && /[^.]\.$/.test(core)) {
@@ -201,6 +219,7 @@ export function translate(d, s) {
       const done = core.split('; ').map((p) => translate(d, p));
       if (done.every((t) => t != null)) out = done.join(d.comma === ', ' ? '; ' : '；');
     }
+    out ??= spare;
     if (d.cache.size > 20000) d.cache.clear();
     d.cache.set(core, out);
   }

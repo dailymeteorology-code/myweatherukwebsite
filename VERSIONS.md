@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.49.000 | 2026-12-29 | Update | — | MWUK SHORT reaches almost five days ahead | The Christmas list (Dec) |
+| 1.49.001 | 2026-12-29 | Patch | — | Explanations and run dates in every language | The Christmas list (Dec) |
+| 1.49.000 | 2026-12-29 | Update | 3793906 | MWUK SHORT reaches almost five days ahead | The Christmas list (Dec) |
 | 1.48.020 | 2026-12-29 | Patch | 6ddbc4d | The July story shows its picture when it is shared | The Christmas list (Dec) |
 | 1.48.019 | 2026-12-29 | Patch | 9c45944 | The model runs on GitHub use the current versions of its steps | The Christmas list (Dec) |
 | 1.48.018 | 2026-12-29 | Patch | edb2a7a | The outside parts the site is built from, brought up to date | The Christmas list (Dec) |

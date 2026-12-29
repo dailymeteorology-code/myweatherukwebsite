@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { compile, translate } from '../src/lib/i18n/translator.js';
+import { MODEL_ABOUT } from '../src/lib/modelHelp.js';
 
 const raw = (c) => JSON.parse(fs.readFileSync(new URL(`../src/lib/i18n/strings/${c}.json`, import.meta.url), 'utf8'));
 const dict = Object.fromEntries(['es', 'pl', 'zh', 'fr', 'de'].map((c) => [c, compile(raw(c), c)]));
@@ -126,4 +127,29 @@ test('a list whose parts hold commas is taken apart at its semicolons', () => {
   const s = 'Red warning of wind, until 19:07; Yellow warning of snow & ice, all day';
   assert.equal(translate(dict.es, s), 'Aviso Rojo: viento, hasta 19:07; Aviso Amarillo: nieve y hielo, todo el día');
   assert.equal(translate(dict.zh, s), '红色风预警，直至 19:07；黄色冰雪预警，全天');
+});
+
+test("a model's description is found with the line about its next run after it", () => {
+  const next = 'Next run: 14Z, usually here about 17:18 GMT, in 36 min.';
+  assert.equal(translate(dict.de, next), 'Nächster Lauf: 14Z, normalerweise hier gegen 17:18 GMT, in 36 Min.');
+  for (const [id, about] of Object.entries(MODEL_ABOUT)) for (const [code, d] of Object.entries(dict)) {
+    assert.ok(translate(d, about), `${code}: ${id}`);
+    assert.equal(translate(d, `${about} ${next}`), [translate(d, about), translate(d, next)].join(code === 'zh' ? '' : ' '), `${code}: ${id}`);
+  }
+});
+
+test("a model run's day and hour, alone and inside a phrase", () => {
+  const says = {
+    '29 Dec 13Z · T+12 · latest': ['29 dic 13Z · T+12 · última', '29 gru 13Z · T+12 · najnowszy', '12月29日 13Z · T+12 · 最新', '29 déc. 13Z · T+12 · dernier', '29. Dez. 13Z · T+12 · neuester'],
+    'run 29 Dec 12Z': ['ejecución 29 dic 12Z', 'przebieg 29 gru 12Z', '运行 12月29日 12Z', 'exécution 29 déc. 12Z', 'Lauf 29. Dez. 12Z'],
+    'GFS run 29 Dec 2026 00Z': ['ejecución del GFS 29 dic 2026 00Z', 'przebieg GFS 29 gru 2026 00Z', 'GFS 运行 2026年12月29日 00Z', 'exécution du GFS 29 déc. 2026 00Z', 'GFS-Lauf 29. Dez. 2026 00Z'],
+  };
+  for (const [en, out] of Object.entries(says)) assert.deepEqual(Object.keys(dict).map((c) => translate(dict[c], en)), out, en);
+  assert.equal(translate(dict.zh, 'A newer run, 29 Dec 12Z, is in the list.'), '12月29日 12Z 的较新运行在列表中。');
+});
+
+test('what stands after a label of its own', () => {
+  const out = [': Vigilando las tormentas', ': Obserwuje burze', '：正在监视风暴', ' : Surveille les orages', ': Beobachtet Gewitter'];
+  assert.deepEqual(Object.keys(dict).map((c) => translate(dict[c], ': Watching for storms')), out);
+  assert.equal(translate(dict.es, ': nothing the dictionary has'), null);
 });
