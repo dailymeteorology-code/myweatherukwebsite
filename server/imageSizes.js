@@ -48,16 +48,18 @@ export function warmImageSizes(uploadDir, file) {
   })();
 }
 
-export function mountImageSizes(app, uploadDir) {
-  fs.mkdirSync(CACHE, { recursive: true });
+/** folders: where the pictures lie, the first that has one counts (the admin's uploads, then those that come with the site: the
+    pictures of the news stories). */
+export function mountImageSizes(app, folders, { cache = CACHE } = {}) {
+  fs.mkdirSync(cache, { recursive: true });
   app.get('/api/img/:file', async (req, res) => {
     const { file } = req.params;
     if (!FILE_RE.test(file)) return res.status(400).end();
-    const src = path.join(uploadDir, file);
-    if (!fs.existsSync(src)) return res.status(404).end();
+    const src = folders.map((d) => path.join(d, file)).find((f) => fs.existsSync(f));
+    if (!src) return res.status(404).end();
     const asked = Number(req.query.w) || 1200;
     const w = WIDTHS.find((x) => x >= asked) || WIDTHS[WIDTHS.length - 1];
-    const dst = path.join(CACHE, `${file}.${w}.webp`);
+    const dst = path.join(cache, `${file}.${w}.webp`);
     try {
       if (!fs.existsSync(dst)) await make(src, dst, w);
       res.set({ 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Type': 'image/webp' });

@@ -511,7 +511,7 @@ mountConfidence(app);             // the Forecast Confidence Index, worked out a
 mountStormChase(app);            // the Radar's Storm chase: TomTom directions and traffic, key from TOMTOM_KEY (server/stormChase.js)
 /* the status page: is each model, live feed and service working (server/status.js) */
 mountStatus(app, { port: PORT, db, lightning, notify, frostRuns, novaHealth, nightlyHealth });
-mountImageSizes(app, UPLOAD_DIR);
+mountImageSizes(app, [UPLOAD_DIR, path.join(ROOT, 'public', 'uploads')]);
 startLiveScenarios(app);
 
 /* pictures, films and documents; nothing else that lies there */
