@@ -87,7 +87,7 @@ jobs:
       train: ${{ steps.t.outputs.train }}
       days: ${{ steps.t.outputs.days }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { sparse-checkout: tools/tcm-nova/route_ci.py, sparse-checkout-cone-mode: false }
       - id: r
         run: |
@@ -147,7 +147,7 @@ jobs:
     env:
       NOVA_PREFETCH: /tmp/nova/prefetch.done
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # the terrain, downloaded while the environment restores (only what
       # the Main Run reads; the chunk waits for $NOVA_PREFETCH and fills any gap itself)
       - run: |
@@ -158,13 +158,13 @@ jobs:
       - uses: ./.github/actions/nova-setup
       # The three DWD models' triangles -> the 2 km grid (otherwise made again from DWD's grid
       # files inside every chunk's first download)
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /tmp/nova/cache/dwd_*_gb_v5laea2km_*.npz
           key: nova-dwd-maps-gb_v5laea2km-v1
       - name: TCM V5 frames T+${{ matrix.leads }}
         run: bash tools/tcm-nova/again.sh 14m python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --leads "${{ matrix.leads }}" --chunk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: main-chunk-${{ strategy.job-index }}
           path: /tmp/nova/data/main/
@@ -196,11 +196,11 @@ jobs:
           echo "$RID: this run started $SINCE, last published $AT"
           if [ -n "$SINCE" ] && [[ "$AT" > "$SINCE" ]]; then echo "published=true" >> "$GITHUB_OUTPUT"; echo "published by this run"; fi
       - if: steps.done.outputs.published != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - if: steps.done.outputs.published != 'true'
         uses: ./.github/actions/nova-setup
       - if: steps.done.outputs.published != 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with: { pattern: main-chunk-*, merge-multiple: true, path: /tmp/nova/data/main/ }
       - if: steps.done.outputs.published != 'true'
         run: python -m nova.v5_run --product main --init "${{ needs.route.outputs.main_init }}" --assemble && python -m nova.cloud publish main
@@ -218,22 +218,22 @@ jobs:
     env:
       NUMBA_CACHE_DIR: /tmp/numba-europe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
       - run: |
           mkdir -p "$NOVA_DATA" "$NOVA_CACHE"
           gh release download nova-static -R "$GITHUB_REPOSITORY" -D "$NOVA_CACHE" -p 'pseudoadiabat_*.npy' || true
-      - uses: actions/cache@v4             # DWD's triangles -> the 10 km map
+      - uses: actions/cache@v6             # DWD's triangles -> the 10 km map
         with:
           path: /tmp/nova/cache/dwd_*_storm10km_*.npz
           key: nova-dwd-maps-storm10km-v1
-      - uses: actions/cache@v4             # its own compiled kernel, apart from the UK engine's
+      - uses: actions/cache@v6             # its own compiled kernel, apart from the UK engine's
         with:
           path: /tmp/numba-europe
           key: nova-europe-kernel-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/europe/ingredients.py', 'tools/tcm-nova/nova/europe/trees.py', 'tools/tcm-nova/requirements.txt') }}
       - name: Europe T+${{ matrix.leads }}
         run: bash tools/tcm-nova/again.sh 14m python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --leads "${{ matrix.leads }}" --chunk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: europe-chunk-${{ strategy.job-index }}
           path: /tmp/nova/data/europe/
@@ -248,9 +248,9 @@ jobs:
     timeout-minutes: 20
     concurrency: { group: nova-europe-publish, cancel-in-progress: false }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { pattern: europe-chunk-*, merge-multiple: true, path: /tmp/nova/data/europe/ }
       - run: python -m nova.europe.run --init "${{ needs.route.outputs.europe_init }}" --assemble && python -m nova.cloud publish europe
       - run: gh workflow run nova.yml -R "$GITHUB_REPOSITORY" -f job=auto || true      # this hour's, made from the run before it, is made again from this one
@@ -263,7 +263,7 @@ jobs:
     timeout-minutes: 25
     concurrency: { group: nova-hourly, cancel-in-progress: false }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
       - name: The UK and Ireland
         run: python -m nova.hourly uk --init "${{ needs.route.outputs.hourly_init }}" --state --publish
@@ -282,12 +282,12 @@ jobs:
       matrix:
         hours: ${{ fromJSON(needs.route.outputs.ukv_env_chunks) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
       - run: python -m nova.cloud fetch-static
       - name: TCM V5 on UKV ${{ needs.route.outputs.ukv_env_cycle }} T+${{ matrix.hours }}
         run: bash tools/tcm-nova/again.sh 10m python -m nova.hyper.v5env --cycle "${{ needs.route.outputs.ukv_env_cycle }}" --hours "${{ matrix.hours }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ukv-env-${{ strategy.job-index }}
           path: /tmp/nova/cache/ukvenv/
@@ -300,11 +300,11 @@ jobs:
     timeout-minutes: 10
     concurrency: { group: nova-ukvenv-publish, cancel-in-progress: false }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { sparse-checkout: tools/tcm-nova, sparse-checkout-cone-mode: true }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: '3.11' }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { pattern: ukv-env-*, merge-multiple: true, path: /tmp/nova/cache/ukvenv/ }
       - run: pip install -q numpy && python -m nova.cloud publish-ukvenv "${{ needs.route.outputs.ukv_env_cycle }}"
 
@@ -318,9 +318,9 @@ jobs:
     env:
       NUMBA_CACHE_DIR: /tmp/numba-hyper            # its own compiled kernels: a saved cache holds only what the job that saved it had compiled
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /tmp/numba-hyper
           key: nova-hyper-kernel-${{ runner.os }}-${{ hashFiles('tools/tcm-nova/nova/hyper/*.py', 'tools/tcm-nova/requirements.txt') }}
@@ -340,7 +340,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
       - run: python -m nova.cloud fetch-static
 
@@ -354,14 +354,14 @@ jobs:
       max-parallel: 8
       matrix: { day: '${{ fromJson(needs.route.outputs.days) }}' }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
       - run: python -m nova.cloud fetch-static
       - name: Hindcast ${{ matrix.day }}
         run: python -c "from datetime import date; from nova.calibrate import hindcast; hindcast([date.fromisoformat('${{ matrix.day }}')])"
       - name: Turn the hindcast into training pairs (radar + lightning verification)
         run: python -c "from nova.calibrate import collect; collect()"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: train-${{ matrix.day }}
           path: |
@@ -376,10 +376,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/nova-setup
       - run: python -m nova.cloud fetch-static && python -m nova.cloud fetch-state
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { pattern: 'train-*', path: /tmp/nova/train, merge-multiple: true }
       - name: Merge day results
         run: |

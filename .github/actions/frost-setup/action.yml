@@ -3,9 +3,9 @@ description: Python, ecCodes and the TCM FROST requirements (the installed envir
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with: { python-version: '3.11' }
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       id: pyenv
       with:
         path: ${{ env.pythonLocation }}

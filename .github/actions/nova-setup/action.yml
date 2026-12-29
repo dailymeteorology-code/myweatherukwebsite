@@ -5,11 +5,11 @@ runs:
   steps:
     - shell: bash
       run: mkdir -p /tmp/nova
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with: { python-version: '3.11' }
     # the whole installed environment is cached (restores in seconds; pip only runs when
     # requirements.txt changes)
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       id: pyenv
       with:
         path: ${{ env.pythonLocation }}
@@ -24,11 +24,11 @@ runs:
     # kernel can never be served from an old compilation.
     - shell: bash
       run: find tools/tcm-nova/nova tools/tcm-v5/app -name '*.py' -exec touch -d '2026-01-01T00:00:00Z' {} +
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       with:
         path: /tmp/numba
         key: nova-kernels-${{ runner.os }}-v5x-${{ hashFiles('tools/tcm-nova/nova/v5x/*.py', 'tools/tcm-nova/requirements.txt') }}
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       with:
         path: /tmp/nova/cache/v5_pseudoadiabat_rk4_v1.npy
         key: nova-pseudoadiabat-v1

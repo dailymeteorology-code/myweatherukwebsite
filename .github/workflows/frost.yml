@@ -54,7 +54,7 @@ jobs:
     outputs:
       parts: ${{ steps.r.outputs.parts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { sparse-checkout: tools/tcm-frost/frost }
       - id: r
         env:
@@ -78,7 +78,7 @@ jobs:
         part: ${{ fromJSON(needs.route.outputs.parts) }}
     concurrency: { group: 'tcm-frost-${{ matrix.part }}', cancel-in-progress: false }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: What is due
         id: route
         env:
