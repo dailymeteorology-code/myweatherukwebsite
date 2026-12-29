@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.48.014 | 2026-12-28 | Patch | — | Every forecast from its own data | The Christmas list (Dec) |
+| 1.48.015 | 2026-12-29 | Patch | — | Met Office warnings on every place's page | The Christmas list (Dec) |
+| 1.48.014 | 2026-12-28 | Patch | 3d0cf21 | Every forecast from its own data | The Christmas list (Dec) |
 | 1.48.013 | 2026-12-28 | Patch | aebb4a5 | Steadier, quicker, and true to itself | The Christmas list (Dec) |
 | 1.48.012 | 2026-12-28 | Patch | 08ddf08 | The site stands on its own: nothing left of Base44 | The Christmas list (Dec) |
 | 1.48.011 | 2026-12-28 | Patch | 46e1a69 | The July 2026 article's maps are the site's own | The Christmas list (Dec) |

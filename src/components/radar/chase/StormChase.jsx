@@ -623,7 +623,7 @@ export default function StormChase({ map, frames, radarSince = null, isDark, onE
         fetch('/api/aiw/active').then((r) => (r.ok ? r.json() : null)).then((j) => (j?.items || []).filter((w) => !w.isTest && w.status === 'active'
           && (w.countryCodes || []).some((c) => ['GB', 'IE', 'IM', 'JE', 'GG'].includes(c)))).catch(() => []),
       ]);
-      if (alive) setWarnings({ met: met.filter((w) => (w.status ?? 'active') === 'active'), aiw });
+      if (alive) setWarnings({ met: met.filter((w) => !/cancel|withdraw/i.test(String(w.status || ''))), aiw });
     };
     load();
     const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5 * 60e3);

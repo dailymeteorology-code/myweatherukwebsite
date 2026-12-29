@@ -67,16 +67,16 @@ export async function fetchWarningsForPoint(lat, lon) {
   const now = Date.now();
 
   return all
-    .filter(w => (w.status ?? 'active') === 'active')
+    .filter(w => !/cancel|withdraw/i.test(String(w.status || '')))          // the Met Office's feed says ISSUED for one that stands
     .filter(w => !w.validTo || new Date(w.validTo).getTime() >= now)
     .filter(w => Array.isArray(w.polygons) && w.polygons.some(g => pointInGeometry(g, lat, lon)))
     .map(w => ({
-      id: w.id || `${w.type}-${w.severity}-${w.validFrom}`,
+      id: w.id || w.warningId || `${w.type}-${w.severity}-${w.validFrom}`,
       type: w.type || 'Weather',
       severity: w.severity || 'Yellow',
       colour: severityColour(w.severity),
-      headline: w.headline || '',
-      description: w.description || '',
+      headline: w.headline || w.description || '',                                       // its one line
+      description: w.furtherDetails || (w.headline ? w.description : '') || '',           // the Met Office's full text
       whatToExpect: Array.isArray(w.whatToExpect) ? w.whatToExpect : [],
       validFrom: w.validFrom || null,
       validTo: w.validTo || null,
