@@ -280,12 +280,18 @@ export function districtOf(lat, lon, where) {
   };
   return byRegion[where?.region] || (country === 'England' ? 'England' : null);
 }
+/* the districts as people say them (the same words as in the week's outlook, server/patterns/engine.py) */
+const DISTRICT_WORDS = {
+  Scotland_N: 'northern Scotland', Scotland_E: 'eastern Scotland', Scotland_W: 'western Scotland', Northern_Ireland: 'Northern Ireland',
+  England_E_and_NE: 'eastern and north-east England', England_NW_and_N_Wales: 'north-west England and north Wales', Midlands: 'the Midlands',
+  East_Anglia: 'East Anglia', England_SW_and_S_Wales: 'south-west England and south Wales', England_SE_and_Central_S: 'south-east and central southern England',
+};
 function normalFor(lat, lon, where) {
   const key = districtOf(lat, lon, where);
   const s = key && normalsFile().series?.[key];
   if (!s) return null;
   const m = (v) => s.vars?.[v]?.months || null;
-  return { district: key, name: s.name || key.replace(/_/g, ' '), period: normalsFile().period || '1991–2020', tmax: m('Tmax'), tmin: m('Tmin'), rain: m('Rainfall') };
+  return { district: key, name: DISTRICT_WORDS[key] || s.name || key.replace(/_/g, ' '), period: normalsFile().period || '1991–2020', tmax: m('Tmax'), tmin: m('Tmin'), rain: m('Rainfall') };
 }
 
 /** Everything outside for a place; each part null (or empty) when its source has nothing or fails. The answer waits `wait` ms at the

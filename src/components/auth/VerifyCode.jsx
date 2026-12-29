@@ -57,7 +57,7 @@ export default function VerifyCode({ email, onBack, justSent = true }) {
       {info && <Notice tone="ok">{info}</Notice>}
       <form onSubmit={(e) => { e.preventDefault(); check(); }}>
         <div className="au-otp">
-          <InputOTP maxLength={6} value={code} onChange={(v) => setCode(v.replace(/\D/g, ''))} autoFocus autoComplete="one-time-code" inputMode="numeric" aria-label="Six-figure code">
+          <InputOTP maxLength={6} value={code} onChange={(v) => setCode(v.replace(/\D/g, ''))} pasteTransformer={(t) => t.replace(/\D/g, '')} autoFocus autoComplete="one-time-code" inputMode="numeric" aria-label="Six-figure code">
             <InputOTPGroup>
               {[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} className="au-otp-slot" />)}
             </InputOTPGroup>

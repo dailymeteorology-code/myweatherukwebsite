@@ -235,11 +235,11 @@ test('abroad, thunder that comes after a start with showers is said, once', () =
 test('the words go with the chance of rain beside them, and with the cold', () => {
   const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm) => `${mm} mm`, fmtWind: (v) => `${v} mph` };
   const from = utc('2026-01-20T00:00');
-  const page = (p, t2, get) => {
+  const page = (p, t2, get, now = from + 6 * H) => {
     const fc = forecast(from, 72, t2);
-    fc.p_rain = fc.times.map(() => p);
-    const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), from + 6 * H), real = Date.now;
-    Date.now = () => from + 6 * H;
+    fc.p_rain = fc.times.map((t) => (typeof p === 'function' ? p((t / H) % 24) : p));
+    const m = shape(answer({ forecast: fc, outlook: { ...fc, runs: [{ model: 'mix' }] } }), now), real = Date.now;
+    Date.now = () => now;
     try { return get(m); } finally { Date.now = real; }
   };
   const said = (p, t2 = () => 8) => page(p, t2, (m) => [nextHoursText(m, U), writtenForecast(m, U).find((x) => x.key === 'tomorrow').text, Math.round(m.outlook.days[1].dayPart.pRain)]);
@@ -249,6 +249,10 @@ test('the words go with the chance of rain beside them, and with the cold', () =
     assert.match(a, first, `${chance} %`); assert.match(b, words, `${chance} %`);
     assert.equal(/and dry/.test(b), chance < 25); assert.equal(/possible/.test(b), chance >= 45);
   }
+  assert.deepEqual([24, 25, 45, 69, 70, 99].map((c) => howDry(c, 8)), ['dry', 'mostly dry', 'rain possible', 'rain possible', 'rain likely', 'rain likely']);
+  assert.equal(howDry(80, 0), 'snow likely');
+  /* an afternoon and an evening, neither of them wet by itself, but the twelve hours of both most likely are */
+  assert.match(page((h) => (h >= 12 ? 18 : 0), () => 8, (m) => nextHoursText(m, U), from + 12 * H), /^Rain likely at some time in the next 12 hours\./);
   assert.match(said(11, () => -2)[1], /^Cloudy, snow possible\. Highs of -2°C[^.]*\. Staying below freezing\./);
   const siberia = said(1, () => -40);
   assert.match(siberia[1], /^Cloudy and dry\. Highs of -40°C/); assert.doesNotMatch(siberia[1], /frosty start|Staying/);

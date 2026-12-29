@@ -6,16 +6,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TrendingUp } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
-import { dayLabel } from '@/lib/ukvLocation';
 import { normalOn } from '@/lib/location/outside';
 
 const SUMMER = new Set([4, 5, 6, 7, 8]);                       // May to September: "warmer", not "milder"
 const dateWords = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-const partOfMonth = (day) => {
-  const d = new Date(`${day}T12:00:00Z`);
-  const m = d.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
-  return `${d.getUTCDate() <= 10 ? 'early' : d.getUTCDate() <= 20 ? 'mid-' : 'late'}${d.getUTCDate() <= 10 || d.getUTCDate() > 20 ? ' ' : ''}${m}`;
-};
+const weekday = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+const SPAN = 36;                                              // a bar's length (px) at 6 °C from normal, the most it is drawn
 
 export default function TrendCard({ lat, lon, normal, fromDay }) {
   const U = useUnits();
@@ -42,30 +38,37 @@ export default function TrendCard({ lat, lon, normal, fromDay }) {
   }, [tr, normal, fromDay]);
   if (rows.length < 4) return null;
 
-  const diff = (d) => Math.round(U.isF ? (d * 9) / 5 : d);
-  const mean = rows.reduce((s, r) => s + r.anom, 0) / rows.length;
+  const diff = (d) => Math.round(U.isF ? (d * 9) / 5 : d) || 0;   // whole degrees (never "-0")
+  const mean = rows.reduce((t, r) => t + r.anom, 0) / rows.length, far = Math.abs(mean);
   const warm = SUMMER.has(new Date(`${rows[0].day}T12:00:00Z`).getUTCMonth()) ? 'warmer' : 'milder';
-  const lean = mean <= -2.5 ? 'much colder than normal' : mean <= -1 ? 'colder than normal' : mean >= 2.5 ? `much ${warm} than normal` : mean >= 1 ? `${warm} than normal` : 'close to normal';
-  const by = Math.abs(diff(mean));
-  /* the bars: each day's difference from normal, blue below and orange above, out to 6 C either way */
-  const W = 320, H = 92, mid = 44, span = 36, bw = W / rows.length;
+  const lean = far < 1 ? 'close to normal for the time of year'
+    : `${far >= 2.5 ? 'much ' : ''}${mean < 0 ? 'colder' : warm} than normal for the time of year, by about ${Math.abs(diff(mean))}°`;
+  /* one column a day: a bar from the line of the normal, orange above it and blue below, with its degrees at its end */
+  const long = rows.map((r) => (Math.max(-6, Math.min(6, r.anom)) / 6) * SPAN);
+  const above = Math.max(8, ...long.map((h) => (h >= 0 ? h + 20 : 0))), below = Math.max(8, ...long.map((h) => (h < 0 ? 20 - h : 0)));
   return (
     <div className="lw-glass lw-card lw-trend">
       <div className="lw-title"><TrendingUp />The two weeks ahead<span className="lw-title-aside">GEFS ensemble average</span></div>
-      <p className="lw-sit-head">
-        From {dateWords(rows[0].day)} the weather leans {lean}{by >= 1 && lean !== 'close to normal' ? `, about ${by}° ${mean < 0 ? 'below' : 'above'} the average for ${partOfMonth(rows[0].day)}` : ''}.
-      </p>
-      <svg className="lw-trend-bars" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
-        aria-label={rows.map((r) => `${dayLabel(r.day)} ${diff(r.anom) > 0 ? '+' : ''}${diff(r.anom)} degrees`).join(', ')}>
-        <line x1="0" x2={W} y1={mid} y2={mid} stroke="rgba(255,255,255,0.35)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-        {rows.map((r, i) => {
-          const h = (Math.max(-6, Math.min(6, r.anom)) / 6) * span;
-          return <rect key={r.day} x={i * bw + bw * 0.18} width={bw * 0.64} y={h >= 0 ? mid - h : mid} height={Math.max(1.5, Math.abs(h))} rx="3" fill={r.anom < 0 ? '#6ab0ff' : '#ff9a5c'} opacity="0.9" />;
+      <p className="lw-sit-head">{`From ${dateWords(rows[0].day)} it looks ${lean}.`}</p>
+      <div className="lw-trend-days">
+        <i style={{ top: above }} />
+        {rows.map((r, n) => {
+          const h = Math.max(2, Math.abs(long[n])), v = diff(r.anom);
+          return (
+            <div key={r.day}>
+              <span className="lw-trend-bar" style={{ height: above + below }}>
+                <i style={{ top: r.anom < 0 ? above : above - h, height: h, background: r.anom < 0 ? '#6ab0ff' : '#ff9a5c' }} />
+                <b style={{ top: r.anom < 0 ? above + h + 2 : above - h - 18 }}>{`${v > 0 ? '+' : ''}${v}°`}</b>
+              </span>
+              <span>{weekday(r.day)}</span>
+              <span>{Number(r.day.slice(8))}</span>
+            </div>
+          );
         })}
-      </svg>
-      <div className="lw-trend-days">{rows.map((r) => <span key={r.day}>{dayLabel(r.day).slice(0, 3)}</span>)}</div>
+      </div>
       <p className="lw-sit-sub">
-        Each bar is a day&rsquo;s average temperature against the 1991&ndash;2020 normal{normal?.name ? ` for ${normal.name}` : ''}. It is the average of {tr.members} runs of the US GEFS model, so it shows which way the weather leans, not any one day&rsquo;s weather.
+        <span>{`How far each day’s average temperature is from the 1991–2020 normal for ${normal.name}.`}</span>{' '}
+        <span>{`The average of ${tr.members} runs of the US GEFS model: it shows which way the weather leans, not one day’s weather.`}</span>
       </p>
     </div>
   );

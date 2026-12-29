@@ -6,7 +6,7 @@
  *   mwuk.auth.*                      signing in and out, who is signed in, codes and passwords
  *   mwuk.refreshWarnings()           have the server read the Met Office's warnings now
  *   mwuk.sendOutlookEmails(outlook)  tell the people who asked to hear of new outlooks (admin)
- *   mwuk.sendEmail({ to, subject, body })
+ *   mwuk.access.request({ full_name, email, reason, code })
  *   mwuk.uploadFile(file)            -> { file_url }
  *   mwuk.logPageView(name)
  */
@@ -430,7 +430,20 @@ const auth = {
   },
 };
 
-/** One of the server's own jobs by its name (server/index.js JOBS). */
+/** The closed site: asking for access, and the codes that open it (server/closedSite.js). */
+const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) });
+const access = {
+  /** Does this code open the site? { ok, email } */
+  check: (code) => post('/access/check', { code }),
+  /** Send a six-figure code to an address, to show that it is theirs. */
+  verify: (email) => post('/access/verify', { email }),
+  /** Ask for access: { full_name, email, reason, code }, with the code that was sent. */
+  request: (form) => post('/access/request', form),
+  /** Email a person their own access code again. */
+  sendCode: (email) => post('/access/send-code', { email }),
+  /** Approve a request or turn it down (admin): { status, code, emailed, reason }. */
+  answer: (answer) => post('/access/answer', answer),
+};
 
 export const mwuk = {
   entities,
@@ -439,7 +452,7 @@ export const mwuk = {
   refreshWarnings: () => request('/functions/getMetOfficeWarnings', { method: 'POST', body: '{}' }),
   /** Email a new outlook to the people who asked for it (admin): { recipients, sent, message }. */
   sendOutlookEmails: (outlook) => request('/outlook-emails', { method: 'POST', body: JSON.stringify(outlook) }),
-  sendEmail: (message) => request('/integrations/send-email', { method: 'POST', body: JSON.stringify(message || {}) }),
+  access,
 
   /** Keeps the file in the server's uploads and gives its address: { file_url }. */
   async uploadFile(file) {

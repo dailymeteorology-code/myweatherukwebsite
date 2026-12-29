@@ -10,13 +10,9 @@
       "type": "string",
       "description": "Email address"
     },
-    "social_media_handle": {
+    "reason": {
       "type": "string",
-      "description": "Social media handle or username"
-    },
-    "invitation_token": {
-      "type": "string",
-      "description": "Invitation token for access"
+      "description": "Why they are asking"
     },
     "status": {
       "type": "string",
@@ -41,25 +37,6 @@
   "required": [
     "full_name",
     "email",
-    "social_media_handle",
-    "invitation_token"
-  ],
-  "rls": {
-    "create": {},
-    "read": {
-      "user_condition": {
-        "role": "admin"
-      }
-    },
-    "update": {
-      "user_condition": {
-        "role": "admin"
-      }
-    },
-    "delete": {
-      "user_condition": {
-        "role": "admin"
-      }
-    }
-  }
+    "reason"
+  ]
 }

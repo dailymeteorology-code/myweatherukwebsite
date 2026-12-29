@@ -6,9 +6,8 @@
  * committed — it is live data, and its audit log holds admin emails).
  *
  * The authored format is compact (a 12-letter month string, region groups).
- * `buildCatalogue()` validates everything and normalises it into separate
- * tables, as the brief asks: scenarios, month links, region links,
- * ingredients, impacts, safety, relations, events, event links and sources.
+ * `buildCatalogue()` validates everything and works out what belongs together:
+ * the regions, the related scenarios and the past events of each.
  * The page reads a light index for speed and fetches one full record when a
  * scenario is opened.
  */
@@ -206,12 +205,10 @@ export function buildCatalogue({ overrides = loadOverrides(), includeUnpublished
   }
   events.sort((a, b) => a.start.localeCompare(b.start));
 
-  // Normalised relationship tables.
-  const tables = { monthLinks: [], regionLinks: [], ingredients: [], impacts: [], safety: [], relations: [], eventLinks: [], frequency: [] };
+  // How relevant each scenario is to each region, and what belongs together. Related scenarios are listed both ways (A names B,
+  // so B lists A too): links never dead-end.
+  const regionLinks = [], relatedMap = new Map(valid.map((s) => [s.id, new Set()])), eventsByScenario = new Map();
   for (const s of valid) {
-    [...s.months].forEach((code, m) => {
-      tables.monthLinks.push({ scenario: s.id, month: MONTH_KEYS[m], code, note: (s.monthNotes || {})[MONTH_KEYS[m]] || null });
-    });
     const byRegion = new Map();
     for (const r of expandRegions(s.regions)) {
       const prev = byRegion.get(r.region);
@@ -219,23 +216,15 @@ export function buildCatalogue({ overrides = loadOverrides(), includeUnpublished
     }
     for (const id of regionIds) {
       const r = byRegion.get(id);
-      tables.regionLinks.push({ scenario: s.id, region: id, level: r ? r.level : 'low', reason: r ? r.reason : '', explicit: !!r });
+      regionLinks.push({ scenario: s.id, region: id, level: r ? r.level : 'low', reason: r ? r.reason : '', explicit: !!r });
     }
-    for (const kind of ['essential', 'favourable']) for (const text of (s.setup || {})[kind] || []) tables.ingredients.push({ scenario: s.id, kind, text });
-    for (const [area, text] of Object.entries(s.impacts || {})) tables.impacts.push({ scenario: s.id, area, text });
-    for (const [text, source] of s.safety || []) tables.safety.push({ scenario: s.id, text, source });
-    for (const r of s.related || []) if (validIds.has(r)) tables.relations.push({ from: s.id, to: r });
-    tables.frequency.push({ scenario: s.id, description: s.frequency, stats: s.stats || [] });
+    for (const id of s.related || []) if (validIds.has(id)) { relatedMap.get(s.id).add(id); relatedMap.get(id).add(s.id); }
   }
-  for (const ev of events) for (const sid of ev.scenarios) tables.eventLinks.push({ event: ev.id, scenario: sid });
-
-  // Symmetric related lists (A→B implies B lists A too) so links never dead-end.
-  const relatedMap = new Map(valid.map((s) => [s.id, new Set()]));
-  for (const { from, to } of tables.relations) { relatedMap.get(from).add(to); relatedMap.get(to)?.add(from); }
-  const eventsByScenario = new Map();
-  for (const l of tables.eventLinks) {
-    if (!eventsByScenario.has(l.scenario)) eventsByScenario.set(l.scenario, []);
-    eventsByScenario.get(l.scenario).push(l.event);
+  for (const ev of events) {
+    for (const id of ev.scenarios) {
+      if (!eventsByScenario.has(id)) eventsByScenario.set(id, []);
+      eventsByScenario.get(id).push(ev.id);
+    }
   }
 
   const climate = readJson(path.join(DATA_DIR, 'climate-1991-2020.json'), null);
@@ -243,8 +232,8 @@ export function buildCatalogue({ overrides = loadOverrides(), includeUnpublished
 
   return {
     version, builtAt: new Date().toISOString(), problems,
-    scenarios: valid, events, sources: [...sourceMap.values()], tables, climate,
-    relatedMap, eventsByScenario,
+    scenarios: valid, events, sources: [...sourceMap.values()], climate,
+    regionLinks, relatedMap, eventsByScenario,
   };
 }
 
@@ -268,7 +257,7 @@ export function lightPayload() {
   const c = catalogue();
   const regionRank = (id) => {
     const out = {};
-    for (const r of c.tables.regionLinks) if (r.scenario === id && r.explicit) out[r.region] = RELEVANCE[r.level].rank;
+    for (const r of c.regionLinks) if (r.scenario === id && r.explicit) out[r.region] = RELEVANCE[r.level].rank;
     return out;
   };
   const body = {
@@ -302,7 +291,7 @@ export function fullRecord(id) {
   const s = c.scenarios.find((x) => x.id === id);
   if (!s) return null;
   const sources = new Map(c.sources.map((x) => [x.id, x]));
-  const regionRows = c.tables.regionLinks.filter((r) => r.scenario === id);
+  const regionRows = c.regionLinks.filter((r) => r.scenario === id);
   return {
     ...s,
     regionRows,

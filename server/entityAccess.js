@@ -5,34 +5,21 @@
  * of the closed site. (Until Nov 2026 they were.)
  *
  * Levels, for reading and for each kind of write:
- *   public  anyone
+ *   public  anyone (reading only)
  *   auth    anyone signed in
  *   owner   the signed-in user who made the record (created_by_id / created_by / user_email)
  *   admin   admins only
  * Admins may do anything. Unless an entity says otherwise, reading is public and writing is
  * admin-only. A read a visitor may not make returns nothing (an empty list, or 404 for one
  * record) rather than an error, so the pages that look for, say, their own saves stay quiet.
- *
- * Public writes are cleaned (`clean`): a visitor's access request is always pending and their
- * access code always inactive, whatever the request says. Who made a record is set by the
- * server and cannot be supplied or changed by the client.
+ * Who made a record is set by the server and cannot be supplied or changed by the client.
  */
-import crypto from 'node:crypto';
-
 const PUBLIC = 'public', AUTH = 'auth', OWNER = 'owner', ADMIN = 'admin';
-const str = (v, n) => (v == null ? v : String(v).slice(0, n));
 
 export const RULES = {
-  /* the site-closed gate: anyone may ask for access; what they ask is the admin's to read */
-  AccessRequest: {
-    read: ADMIN, create: PUBLIC,
-    clean: (b) => ({ full_name: str(b.full_name, 120), email: str(b.email, 200), social_media_handle: str(b.social_media_handle, 1000), status: 'pending' }),
-  },
-  SiteAccessCode: {
-    read: ADMIN, create: PUBLIC,
-    /* a requested code: inactive until an admin approves it, its value made here */
-    clean: (b) => ({ email: str(b.email, 200), code: crypto.randomBytes(5).toString('hex').toUpperCase().slice(0, 8), is_active: false }),
-  },
+  /* asking for access to the closed site, and the codes that open it: written by closedSite.js */
+  AccessRequest: { read: ADMIN },
+  SiteAccessCode: { read: ADMIN },
   /* readable by everyone (the pages are built from them) bar the gate's key */
   SiteSettings: { redact: ['universal_access_key'] },
   /* each person's own */
@@ -89,24 +76,20 @@ export function redactRows(entity, rows, user) {
   });
 }
 
-/** May `user` make this write ('create' | 'update' | 'delete'), given the row it touches? */
+/** May `user` make this write ('create' | 'update' | 'delete'), given the row it touches? Nobody writes without signing in. */
 export function canWrite(entity, op, user, row = null) {
-  if (user?.role === 'admin') return true;
+  if (!user) return false;
+  if (user.role === 'admin') return true;
   const lv = writeLevel(entity, op);
-  if (lv === PUBLIC) return true;
-  if (lv === AUTH) return !!user;
-  if (lv === OWNER) return !!user && isOwner(row, user);
-  return false;
+  return lv === AUTH || (lv === OWNER && isOwner(row, user));
 }
 
-/** A create's payload as it is stored: cleaned for visitors, with who made it set here. */
-export function prepareCreate(entity, body, user) {
-  const clean = ruleOf(entity).clean;
-  const base = user?.role === 'admin' || !clean ? { ...body } : clean(body || {});
+/** A new record as it is stored, with who made it set here. */
+export function prepareCreate(body, user) {
+  const base = { ...(body || {}) };
   for (const k of OWNER_FIELDS) delete base[k];
-  if (user) { base.created_by = user.email || null; base.created_by_id = user.id; }
-  /* a signed-in user's own records carry their own email, never someone else's */
-  if (user && user.role !== 'admin' && 'user_email' in base) base.user_email = user.email || '';
+  base.created_by = user.email || null; base.created_by_id = user.id;
+  if (user.role !== 'admin' && 'user_email' in base) base.user_email = user.email || '';      // their own, never someone else's
   return base;
 }
 /** An update's patch, never changing who made the record (or, for a non-admin, whose it is). */

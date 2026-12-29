@@ -2,56 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { mwuk } from '@/api/mwuk';
 import { sized } from '@/lib/sizedImage';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { ArrowRight, ArrowLeft, Mail, KeyRound, UserPlus, Eye, EyeOff, RotateCcw, CheckCircle2, Loader2 } from "lucide-react";
-
-/* ─── Email HTML builder ──────────────────────────────────────── */
-function buildEmail({ type, name = '', email = '', code = '', accessCode = '' }) {
-  const year = new Date().getFullYear();
-  const baseStyles = `
-    body { margin: 0; padding: 0; background-color: #0d1829; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
-    .wrapper { width: 100%; background-color: #0d1829; padding: 40px 16px; }
-    .container { max-width: 520px; margin: 0 auto; }
-    .logo-row { text-align: center; margin-bottom: 32px; }
-    .logo-wordmark { display: inline-block; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #f1f5f9; }
-    .logo-wordmark span { color: #38bdf8; }
-    .logo-sub { display: block; font-size: 11px; color: rgba(255,255,255,0.3); letter-spacing: 0.1em; text-transform: uppercase; margin-top: 4px; font-weight: 400; }
-    .card { background: #111e30; border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; overflow: hidden; }
-    .card-header { padding: 36px 40px 28px; border-bottom: 1px solid rgba(255,255,255,0.06); }
-    .card-header h1 { margin: 0 0 10px; font-size: 22px; font-weight: 700; color: #f1f5f9; letter-spacing: -0.02em; }
-    .card-header p { margin: 0; font-size: 14px; color: rgba(255,255,255,0.5); line-height: 1.65; }
-    .card-body { padding: 28px 40px; }
-    .code-box { background: linear-gradient(135deg, rgba(56,189,248,0.07), rgba(129,140,248,0.07)); border: 1px solid rgba(56,189,248,0.2); border-radius: 14px; padding: 22px; text-align: center; margin: 20px 0; }
-    .code-box .code { font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 0.18em; color: #38bdf8; }
-    .code-box .code-label { font-size: 11px; color: rgba(255,255,255,0.3); letter-spacing: 0.12em; text-transform: uppercase; margin-top: 6px; }
-    .access-box { background: linear-gradient(135deg, rgba(34,197,94,0.08), rgba(16,163,74,0.04)); border: 1px solid rgba(34,197,94,0.2); border-radius: 14px; padding: 22px; text-align: center; margin: 20px 0; }
-    .access-box .code { font-family: 'Courier New', Courier, monospace; font-size: 26px; font-weight: 800; letter-spacing: 0.14em; color: #22c55e; }
-    .access-box .code-label { font-size: 11px; color: rgba(255,255,255,0.3); letter-spacing: 0.12em; text-transform: uppercase; margin-top: 6px; }
-    .note { background: rgba(255,255,255,0.03); border-left: 3px solid rgba(56,189,248,0.3); border-radius: 0 10px 10px 0; padding: 14px 18px; margin: 20px 0; font-size: 13px; color: rgba(255,255,255,0.45); line-height: 1.6; }
-    .note.warning { border-left-color: rgba(251,191,36,0.4); }
-    .note.success { border-left-color: rgba(34,197,94,0.4); }
-    .divider { border: none; border-top: 1px solid rgba(255,255,255,0.06); margin: 24px 0; }
-    .body-text { font-size: 14px; color: rgba(255,255,255,0.55); line-height: 1.7; margin: 0 0 14px; }
-    .highlight { color: #f1f5f9; font-weight: 600; }
-    .footer { text-align: center; padding: 28px 40px; }
-    .footer p { font-size: 11px; color: rgba(255,255,255,0.2); line-height: 1.7; margin: 0; }
-    .footer a { color: rgba(56,189,248,0.5); text-decoration: none; }
-    .status-badge-pending { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; background: rgba(251,191,36,0.1); border: 1px solid rgba(251,191,36,0.25); color: #fbbf24; margin-bottom: 16px; }
-    .status-badge-approved { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); color: #22c55e; margin-bottom: 16px; }
-    .steps { margin: 20px 0; }
-    .step { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
-    .step-num { flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: rgba(56,189,248,0.1); border: 1px solid rgba(56,189,248,0.2); font-size: 12px; font-weight: 700; color: #38bdf8; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
-    .step-text { font-size: 13px; color: rgba(255,255,255,0.5); line-height: 1.6; }
-    .step-text strong { color: rgba(255,255,255,0.75); }
-  `;
-  const logo = `<div class="logo-row"><div class="logo-wordmark">My<span>Weather</span>UK<span class="logo-sub">Early Access</span></div></div>`;
-  const footer = `<div class="footer"><p>MyWeatherUK &nbsp;·&nbsp; ${year}</p></div>`;
-
-  if (type === 'verify') return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Verify your email — MyWeatherUK</title><style>${baseStyles}</style></head><body><div class="wrapper"><div class="container">${logo}<div class="card"><div class="card-header"><h1>Verify your email</h1><p>You're one step away from requesting early access to MyWeatherUK.</p></div><div class="card-body"><div class="code-box"><div class="code">${code}</div><div class="code-label">Email verification code</div></div><div class="note warning">⏱ This code expires in <strong style="color:rgba(255,255,255,0.65)">10 minutes</strong>.</div><hr class="divider"><p class="body-text">If you didn't request access, you can safely ignore this email.</p></div>${footer}</div></div></div></body></html>`;
-  if (type === 'requestReceived') return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Access request received</title><style>${baseStyles}</style></head><body><div class="wrapper"><div class="container">${logo}<div class="card"><div class="card-header"><div class="status-badge-pending">Pending Review</div><h1>Request received${name ? `, ${name.split(' ')[0]}` : ''}</h1><p>Thanks for applying. Your request is now in the queue.</p></div><div class="card-body"><div class="steps"><div class="step"><div class="step-num">1</div><div class="step-text"><strong>Review</strong> — We'll look over your application within 24–48 hours.</div></div><div class="step"><div class="step-num">2</div><div class="step-text"><strong>Decision</strong> — You'll receive an email with the outcome.</div></div><div class="step"><div class="step-num">3</div><div class="step-text"><strong>Access granted</strong> — Your personal access code will be included.</div></div></div></div>${footer}</div></div></div></body></html>`;
-  if (type === 'accessApproved') return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>You've been approved</title><style>${baseStyles}</style></head><body><div class="wrapper"><div class="container">${logo}<div class="card"><div class="card-header"><div class="status-badge-approved">Approved</div><h1>You're in${name ? `, ${name.split(' ')[0]}` : ''}!</h1><p>Your access request has been approved.</p></div><div class="card-body"><div class="access-box"><div class="code">${accessCode}</div><div class="code-label">Your personal access code</div></div><div class="note success">🔒 Keep this code private.</div></div>${footer}</div></div></div></body></html>`;
-  if (type === 'forgotVerify') return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Verify your identity</title><style>${baseStyles}</style></head><body><div class="wrapper"><div class="container">${logo}<div class="card"><div class="card-header"><h1>Identity verification</h1><p>Enter the code below to confirm it's you.</p></div><div class="card-body"><div class="code-box"><div class="code">${code}</div><div class="code-label">Identity verification code</div></div><div class="note warning">⏱ Expires in <strong style="color:rgba(255,255,255,0.65)">10 minutes</strong>.</div></div>${footer}</div></div></div></body></html>`;
-  return '';
-}
 
 /* ─── Sky color interpolation ─────────────────────────────────── */
 const SKY_COLORS = {
@@ -359,38 +311,22 @@ function ErrorBanner({ msg }) {
 }
 
 /* ─── OTP input ───────────────────────────────────────────────── */
-function CodeInput({ value, onChange, length = 6 }) {
-  const refs = useRef([]);
-  const digits = value.split('').concat(Array(length).fill('')).slice(0, length);
-  const handleKey = (i, e) => {
-    if (e.key === 'Backspace') {
-      const next = digits.map((d, idx) => idx === i ? '' : d).join('').slice(0, length);
-      onChange(next);
-      if (i > 0) refs.current[i - 1]?.focus();
-    } else if (/^[a-zA-Z0-9]$/.test(e.key)) {
-      const next = [...digits]; next[i] = e.key.toUpperCase();
-      onChange(next.join('').slice(0, length));
-      if (i < length - 1) refs.current[i + 1]?.focus();
-    }
-  };
-  const handlePaste = (e) => {
-    const pasted = e.clipboardData.getData('text').replace(/\s/g, '').toUpperCase().slice(0, length);
-    if (pasted) { onChange(pasted); refs.current[Math.min(pasted.length, length - 1)]?.focus(); }
-    e.preventDefault();
-  };
+/* one field under six boxes, as on the sign-up page: typing, pasting and a phone filling the code in all work */
+function CodeInput({ value, onChange }) {
   return (
-    <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-      {digits.map((d, i) => (
-        <input key={i} ref={el => refs.current[i] = el} value={d} onChange={() => {}} onKeyDown={e => handleKey(i, e)} onPaste={handlePaste} onFocus={e => e.target.select()} maxLength={1}
-          style={{
-            width: 44, height: 52, textAlign: 'center', fontSize: '1.3rem', fontWeight: 700,
-            background: d ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.06)',
-            border: `1.5px solid ${d ? 'rgba(56,189,248,0.45)' : 'rgba(255,255,255,0.12)'}`,
-            borderRadius: 12, color: '#f1f5f9', outline: 'none', fontFamily: 'monospace',
-            cursor: 'text', caretColor: '#38bdf8', transition: 'all 0.2s cubic-bezier(0.4,0,0.2,1)',
-            transform: d ? 'scale(1.04)' : 'scale(1)',
-          }} />
-      ))}
+    <div style={{ display: 'flex', justifyContent: 'center' }}>
+      <InputOTP maxLength={6} value={value} onChange={(v) => onChange(v.replace(/\D/g, ''))} pasteTransformer={(t) => t.replace(/\D/g, '')}
+        autoFocus autoComplete="one-time-code" inputMode="numeric" aria-label="Six-figure code">
+        <InputOTPGroup style={{ gap: 8 }}>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <InputOTPSlot key={i} index={i} style={{
+              width: 44, height: 52, fontSize: '1.3rem', fontWeight: 700, borderRadius: 12, color: '#f1f5f9',
+              background: value[i] ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.06)',
+              border: `1.5px solid ${value[i] ? 'rgba(56,189,248,0.45)' : 'rgba(255,255,255,0.12)'}`,
+            }} />
+          ))}
+        </InputOTPGroup>
+      </InputOTP>
     </div>
   );
 }
@@ -435,7 +371,11 @@ function AnimatedStep({ children, stepKey }) {
   );
 }
 
+/** What to show when the server refuses: its own words, or that something went wrong. */
+const refusal = (e) => (e?.status && e.status < 500 ? e.message : 'Something went wrong. Please try again.');
+
 /* ─── Request Access Form ─────────────────────────────────────── */
+/* The code that shows an address is theirs is made and checked by the server (server/closedSite.js). */
 function RequestAccessForm({ onDone }) {
   const [stepIdx, setStepIdx] = useState(0);
   const [form, setForm] = useState({ full_name: '', email: '', reason: '' });
@@ -450,56 +390,29 @@ function RequestAccessForm({ onDone }) {
     return () => clearTimeout(t);
   }, [resendCooldown]);
 
-  const sendVerification = async (email) => {
-    const c = Math.floor(100000 + Math.random() * 900000).toString();
-    localStorage.setItem('pending_verify_code', c);
-    localStorage.setItem('pending_verify_email', email);
-    // Pass HTML as the body — SendEmail renders it as HTML automatically
-    await mwuk.sendEmail({
-      to: email,
-      subject: 'Verify your email — MyWeatherUK',
-      body: buildEmail({ type: 'verify', email, code: c }),
-    });
+  const ask = async (work) => {
+    setError(''); setLoading(true);
+    try { await work(); } catch (e) { setError(refusal(e)); }
+    setLoading(false);
   };
+  const sendVerification = () => ask(async () => {
+    await mwuk.access.verify(form.email.trim());
+    setStepIdx(1); setResendCooldown(60);
+  });
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault(); setError('');
     if (!form.full_name.trim()) return setError('Please enter your full name.');
     if (!form.email.trim()) return setError('Please enter your email address.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return setError('Please enter a valid email address.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return setError('Please enter a valid email address.');
     if (!form.reason.trim()) return setError('Please tell us why you are applying.');
-    setLoading(true);
-    try {
-      await sendVerification(form.email);
-      setStepIdx(1); setResendCooldown(60);
-    } catch {
-      setError('Failed to send verification email. Please try again.');
-    }
-    setLoading(false);
+    sendVerification();
   };
 
-  const handleVerify = async (e) => {
-    if (e?.preventDefault) e.preventDefault(); setError('');
-    const stored = localStorage.getItem('pending_verify_code');
-    if (code.replace(/\s/g, '') !== stored) return setError('Incorrect code. Please check your email and try again.');
-    setLoading(true);
-    try {
-      const savedEmail = localStorage.getItem('pending_verify_email');
-      try { await mwuk.entities.AccessRequest.create({ full_name: form.full_name, email: savedEmail, social_media_handle: form.reason, status: 'pending' }); } catch { }
-      /* the code itself is made, inactive, by the server (server/entityAccess.js) */
-      try { await mwuk.entities.SiteAccessCode.create({ email: savedEmail }); } catch { }
-      try {
-        await mwuk.sendEmail({
-          to: savedEmail,
-          subject: 'Access request received — MyWeatherUK',
-          body: buildEmail({ type: 'requestReceived', name: form.full_name, email: savedEmail }),
-        });
-      } catch { }
-      localStorage.removeItem('pending_verify_code'); localStorage.removeItem('pending_verify_email');
-      setStepIdx(2); setTimeout(() => onDone('requested'), 2000);
-    } catch { setError('Something went wrong. Please try again.'); }
-    setLoading(false);
-  };
+  const handleVerify = () => ask(async () => {
+    await mwuk.access.request({ ...form, code });
+    setStepIdx(2); setTimeout(() => onDone('requested'), 2000);
+  });
 
   const fieldStyle = {
     width: '100%', boxSizing: 'border-box', padding: '11px 14px 11px 38px',
@@ -540,14 +453,9 @@ function RequestAccessForm({ onDone }) {
               <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.83rem', lineHeight: 1.6, margin: 0 }}>We sent a 6-digit code to<br /><strong style={{ color: '#38bdf8' }}>{form.email}</strong></p>
             </div>
             <ErrorBanner msg={error} />
-            <CodeInput value={code} onChange={setCode} length={6} />
+            <CodeInput value={code} onChange={setCode} />
             <Btn loading={loading} onClick={handleVerify} disabled={code.length < 6 || loading}>Verify & Submit <ArrowRight style={{ width: 15, height: 15 }} /></Btn>
-            <button onClick={async () => {
-              if (resendCooldown > 0) return;
-              setLoading(true);
-              await sendVerification(form.email);
-              setLoading(false); setResendCooldown(60);
-            }} disabled={resendCooldown > 0}
+            <button onClick={sendVerification} disabled={loading || resendCooldown > 0}
               style={{ background: 'none', border: 'none', color: resendCooldown > 0 ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.5)', fontSize: '0.75rem', cursor: resendCooldown > 0 ? 'default' : 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, transition: 'color 0.2s' }}>
               <RotateCcw style={{ width: 12, height: 12 }} /> {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
             </button>
@@ -573,17 +481,9 @@ function SignInForm({ onGrantAccess, byEmail }) {
   const [view, setView] = useState('main');
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
-  const [verifyCode, setVerify] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showCode, setShowCode] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(0);
-
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const t = setTimeout(() => setResendCooldown(c => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendCooldown]);
 
   const navigate = (v) => { setView(v); setError(''); };
 
@@ -592,53 +492,25 @@ function SignInForm({ onGrantAccess, byEmail }) {
     if (!code.trim()) return setError('Please enter your access code.');
     setLoading(true);
 
-    /* the server checks the code against the universal key and the active codes
-       (server/publicFlows.js): neither is readable from the browser any more */
-    let res = null;
+    /* the server checks the code against the one for everyone and those of single people: neither can be read from the browser */
     try {
-      const r = await fetch('/api/access/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.trim() }) });
-      res = await r.json().catch(() => null);
-      if (!r.ok) { setLoading(false); return setError(res?.error || 'Could not check the code. Please try again.'); }
-    } catch {
-      setLoading(false);
-      return setError('Could not check the code. Please try again.');
-    }
-    setLoading(false);
-    if (res?.ok) {
-      localStorage.setItem('site_access_granted', 'true');
-      localStorage.setItem('site_access_email', res.email || '');
-      onGrantAccess();
-    } else {
+      const res = await mwuk.access.check(code.trim());
+      if (res?.ok) {
+        localStorage.setItem('site_access_granted', 'true');
+        localStorage.setItem('site_access_email', res.email || '');
+        return onGrantAccess();
+      }
       setError('Invalid or inactive code. Please check and try again.');
-    }
+    } catch (err) { setError(refusal(err)); }
+    setLoading(false);
   };
 
-  const handleForgotSend = async (e) => {
-    e.preventDefault(); setError('');
+  const handleForgot = async (e) => {
+    e?.preventDefault?.(); setError('');
     if (!email.trim()) return setError('Enter your email address.');
     setLoading(true);
-    const c = Math.floor(100000 + Math.random() * 900000).toString();
-    localStorage.setItem('forgot_verify_code', c); localStorage.setItem('forgot_verify_email', email.trim());
-    await mwuk.sendEmail({
-      to: email.trim(),
-      subject: 'Verify your identity — MyWeatherUK',
-      body: buildEmail({ type: 'forgotVerify', email: email.trim(), code: c }),
-    });
-    setLoading(false); navigate('forgotVerify'); setResendCooldown(60);
-  };
-
-  const handleForgotVerify = async (e) => {
-    e.preventDefault(); setError('');
-    const stored = localStorage.getItem('forgot_verify_code');
-    const storedEmail = localStorage.getItem('forgot_verify_email');
-    if (verifyCode.trim() !== stored) return setError('Incorrect code.');
-    setLoading(true);
-    /* the server emails the address its own active code, if it has one (server/publicFlows.js) */
-    try {
-      await fetch('/api/access/send-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: storedEmail }) });
-    } catch { /* the page says the same either way */ }
-    localStorage.removeItem('forgot_verify_code'); localStorage.removeItem('forgot_verify_email');
-    setLoading(false); navigate('forgotDone');
+    try { await mwuk.access.sendCode(email.trim()); navigate('forgotDone'); } catch (err) { setError(refusal(err)); }
+    setLoading(false);
   };
 
   const inputBase = { width: '100%', boxSizing: 'border-box', padding: '11px 14px 11px 38px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 12, color: '#f1f5f9', fontSize: '0.85rem', outline: 'none', fontFamily: 'inherit', transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease' };
@@ -660,42 +532,15 @@ function SignInForm({ onGrantAccess, byEmail }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ textAlign: 'center', marginBottom: 4 }}>
             <div style={{ fontSize: '1.8rem', marginBottom: 6 }}>🔑</div>
-            <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: '0.8rem', margin: 0, lineHeight: 1.6 }}>Enter your email and we'll verify your identity, then resend your access code.</p>
+            <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: '0.8rem', margin: 0, lineHeight: 1.6 }}>Enter your email address and we'll send your access code there again.</p>
           </div>
           <ErrorBanner msg={error} />
           <div style={{ position: 'relative' }}>
             <Mail style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', width: 15, height: 15, color: 'rgba(255,255,255,0.3)' }} />
             <input type="email" placeholder="Your email address" value={email} onChange={e => setEmail(e.target.value)} style={inputBase} onFocus={onFocusIn} onBlur={onFocusOut} />
           </div>
-          <Btn loading={loading} onClick={handleForgotSend}>Send Verification Code <ArrowRight style={{ width: 15, height: 15 }} /></Btn>
+          <Btn loading={loading} onClick={handleForgot}>Send my code <ArrowRight style={{ width: 15, height: 15 }} /></Btn>
           <BackBtn to="main" />
-        </div>
-      )}
-
-      {view === 'forgotVerify' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ textAlign: 'center', marginBottom: 4 }}>
-            <div style={{ fontSize: '1.8rem', marginBottom: 6 }}>📧</div>
-            <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: '0.8rem', margin: 0, lineHeight: 1.6 }}>Code sent to <strong style={{ color: '#38bdf8' }}>{localStorage.getItem('forgot_verify_email')}</strong></p>
-          </div>
-          <ErrorBanner msg={error} />
-          <CodeInput value={verifyCode} onChange={setVerify} length={6} />
-          <Btn loading={loading} onClick={handleForgotVerify} disabled={verifyCode.length < 6}>Verify Identity</Btn>
-          <button onClick={async () => {
-            if (resendCooldown > 0) return;
-            const c = Math.floor(100000 + Math.random() * 900000).toString();
-            localStorage.setItem('forgot_verify_code', c);
-            const em = localStorage.getItem('forgot_verify_email');
-            await mwuk.sendEmail({
-              to: em,
-              subject: 'Verify your identity — MyWeatherUK',
-              body: buildEmail({ type: 'forgotVerify', email: em, code: c }),
-            });
-            setResendCooldown(60);
-          }} disabled={resendCooldown > 0}
-            style={{ background: 'none', border: 'none', color: resendCooldown > 0 ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.5)', fontSize: '0.75rem', cursor: resendCooldown > 0 ? 'default' : 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, transition: 'color 0.2s' }}>
-            <RotateCcw style={{ width: 12, height: 12 }} /> {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
-          </button>
         </div>
       )}
 
@@ -704,8 +549,8 @@ function SignInForm({ onGrantAccess, byEmail }) {
           <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px', animation: 'popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)' }}>
             <Mail style={{ width: 24, height: 24, color: '#22c55e' }} />
           </div>
-          <p style={{ color: '#22c55e', fontWeight: 700, fontSize: '0.9rem', margin: '0 0 6px' }}>Access code sent!</p>
-          <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: '0.78rem', margin: '0 0 16px' }}>Check your inbox and use the code to sign in.</p>
+          <p style={{ color: '#22c55e', fontWeight: 700, fontSize: '0.9rem', margin: '0 0 6px' }}>Check your inbox</p>
+          <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: '0.78rem', margin: '0 0 16px' }}>If this address has an access code, it has been sent there again.</p>
           <BackBtn to="main" label="Back to sign in" />
         </div>
       )}

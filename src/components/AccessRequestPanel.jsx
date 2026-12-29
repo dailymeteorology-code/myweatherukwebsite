@@ -72,25 +72,9 @@ export default function AccessRequestPanel() {
   const { data: codes = [] } = useQuery({ queryKey: ['siteAccessCodes'], queryFn: () => mwuk.entities.SiteAccessCode.list('-created_date') });
   const codeOf = (email) => codes.find((c) => c.is_active && c.code && String(c.email || '').toLowerCase() === String(email || '').toLowerCase())?.code || null;
 
-  /* An approval makes the person's access code, emails it to them, and always shows it here as well: the email may not go (28 Dec 2026: the
-     panel said "email sent" whatever happened, and the code was only in the browser's console). */
+  /* An approval makes the person's access code and emails it to them (server/closedSite.js); it is always shown here as well: the email may not go. */
   const { mutate: processRequest, isPending } = useMutation({
-    mutationFn: async ({ request, status }) => {
-      let code = null;
-      if (status === 'approved') {
-        code = codeOf(request.email);
-        if (!code) {
-          code = newCode();
-          await mwuk.entities.SiteAccessCode.create({ email: request.email, code, is_active: true, notes: `For the approved request of ${request.full_name}` });
-        }
-      }
-      const mail = status === 'approved'
-        ? { subject: 'Your MyWeatherUK access code', body: `Hi ${request.full_name},\n\nYour request to use MyWeatherUK has been approved. This is your access code:\n\n  ${code}\n\nEnter it under "Sign In" on the website. It is yours alone, so please keep it to yourself.\n\nMyWeatherUK` }
-        : { subject: 'Your MyWeatherUK access request', body: `Hi ${request.full_name},\n\nThank you for your interest in MyWeatherUK. We can't give you access at this time.\n\nMyWeatherUK` };
-      const sent = await mwuk.sendEmail({ to: request.email, ...mail }).catch((e) => ({ delivered: false, reason: e?.message }));
-      await mwuk.entities.AccessRequest.update(request.id, { status, admin_notes: adminNotes, email_sent: !!sent?.delivered });
-      return { request, status, code, emailed: !!sent?.delivered, reason: sent?.reason || '' };
-    },
+    mutationFn: async ({ request, approve }) => ({ request, ...await mwuk.access.answer({ id: request.id, approve, notes: adminNotes }) }),
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ['accessRequests'] });
       queryClient.invalidateQueries({ queryKey: ['siteAccessCodes'] });
@@ -153,7 +137,7 @@ export default function AccessRequestPanel() {
                   <div className="flex-1">
                     <p className="font-semibold ad-ink">{request.full_name}</p>
                     <p className="text-sm ad-ink-mid">{request.email}</p>
-                    <p className="text-xs mt-1 ad-ink-dim">{request.social_media_handle}</p>
+                    <p className="text-xs mt-1 ad-ink-dim">{request.reason}</p>
                   </div>
                   {getStatusBadge(request.status)}
                 </div>
@@ -177,24 +161,24 @@ export default function AccessRequestPanel() {
             </div>
             <div>
               <p className="text-xs font-semibold uppercase ad-ink-dim">Why they are asking</p>
-              <p className="ad-ink">{selectedRequest.social_media_handle}</p>
+              <p className="ad-ink">{selectedRequest.reason}</p>
             </div>
           </div>
           <div className="mb-4">
-            <label className="block text-sm font-medium mb-2 ad-ink-mid">Admin Notes (optional)</label>
+            <label className="block text-sm font-medium mb-2 ad-ink-mid">Your own notes (optional)</label>
             <Textarea
               value={adminNotes}
               onChange={(e) => setAdminNotes(e.target.value)}
-              placeholder="Add notes or rejection reason..."
+              placeholder="Only admins see these; they are not sent to the person"
               className="min-h-20 ad-field-bg"
             />
           </div>
           <div className="flex gap-2">
-            <Button onClick={() => processRequest({ request: selectedRequest, status: 'approved' })} disabled={isPending} className="flex-1 bg-green-600 hover:bg-green-700 text-white">
+            <Button onClick={() => processRequest({ request: selectedRequest, approve: true })} disabled={isPending} className="flex-1 bg-green-600 hover:bg-green-700 text-white">
               {isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
               Approve and make a code
             </Button>
-            <Button onClick={() => processRequest({ request: selectedRequest, status: 'rejected' })} disabled={isPending} className="flex-1 bg-red-600 hover:bg-red-700 text-white">
+            <Button onClick={() => processRequest({ request: selectedRequest, approve: false })} disabled={isPending} className="flex-1 bg-red-600 hover:bg-red-700 text-white">
               {isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <XCircle className="w-4 h-4 mr-2" />}
               Reject
             </Button>

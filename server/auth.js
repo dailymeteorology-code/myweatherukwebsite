@@ -24,9 +24,9 @@ const RESET_TTL_MS = 60 * 60 * 1000;
 const MIN_PASSWORD = 8;
 
 /* ── limits, for a site that can be reached from the internet ────────────────
-   Wrong passwords: 10 per visitor and 10 per account in 15 minutes (then a wait), so a password cannot
-   be guessed. A code: 5 wrong tries and it is void (a new one must be asked for). Sign-ups, new codes
-   and reset links: a few an hour per visitor and per address, so the site cannot be made to email
+   Wrong passwords: 10 per visitor and 50 per account in 15 minutes (then a wait), so a password cannot
+   be guessed, and nobody can keep an account's owner out by typing ten wrong ones. A code: 5 wrong tries
+   and it is void (a new one must be asked for). Sign-ups, new codes and reset links: a few an hour per visitor and per address, so the site cannot be made to email
    codes to the world. The admin is never locked out of this PC itself: it signs in automatically. */
 const MIN15 = 15 * 60e3, HOUR = 3600e3;
 const TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
@@ -100,7 +100,7 @@ function verifyPassword(password, user) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-const sixDigits = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+export const sixDigits = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 
 /* ── bootstrap ──────────────────────────────────────────────────────────── */
 
@@ -167,7 +167,7 @@ export function requireAdmin(req, res, next) {
  * mail server set up, or the send failed) is it printed to the server's log, so
  * the operator can still reach it; a sent one never lands in the log.
  */
-async function deliverCode(email, mail, line) {
+export async function deliverCode(email, mail, line) {
   let sent = null;
   try {
     sent = await sendEmail({ to: email, subject: mail.subject, body: mail.text, html: mail.html });
@@ -179,7 +179,7 @@ async function deliverCode(email, mail, line) {
 
 /* With no way to send a code or a link, say so at once instead of leaving somebody to wait for it (28 Dec 2026). */
 const NO_SIGN_UP = 'New accounts with an email address are on hold: the site cannot send its codes at the moment. Continue with Google instead, or with Apple on an iPhone.';
-const NO_EMAIL = 'The site cannot send emails at the moment. If your address is also a Google account, continue with Google: it opens the same account.';
+export const NO_EMAIL = 'The site cannot send emails at the moment. If your address is also a Google account, continue with Google: it opens the same account.';
 
 /* what a user's preferences may hold (src/lib/preferences.jsx keeps the same lists) */
 const PREF_CHOICES = { language: ['en', 'es', 'pl', 'zh', 'fr', 'de'], theme: ['system', 'light', 'dark'], radar: ['type', 'rate'] };
@@ -235,7 +235,7 @@ export function authRouter() {
     if (user.role === 'admin') return res.status(403).json({ error: 'An admin account cannot be deleted from Settings.' });
     const email = String(user.email || '').toLowerCase();
     const mine = (r) => r.created_by_id === user.id || (!!email && String(r.user_email || r.email || r.created_by || '').toLowerCase() === email);
-    for (const entity of ['EmailNotificationPref', 'LocationSearchHistory', 'StudioGraphic', 'SiteAccessCode']) {
+    for (const entity of ['EmailNotificationPref', 'LocationSearchHistory', 'StudioGraphic', 'AccessRequest', 'SiteAccessCode']) {
       for (const r of db.list(entity).filter(mine)) db.remove(entity, r.id);
     }
     db.removeUser(user.id);
@@ -368,7 +368,7 @@ export function authRouter() {
     const password = String(req.body?.password || '');
 
     const ip = clientIp(req);
-    if (exhausted('login-ip', ip, 10, MIN15) || exhausted('login-acct', email, 10, MIN15)) {
+    if (exhausted('login-ip', ip, 10, MIN15) || exhausted('login-acct', email, 50, MIN15)) {
       return res.status(429).json({ error: 'Too many sign-in attempts. Please wait 15 minutes and try again.' });
     }
     const user = db.findUserByEmail(email);
@@ -433,6 +433,7 @@ export function authRouter() {
       reset_expires: null,
       verified: true,
     });
+    db.endSessions(user.id);                                 // whoever was signed in with the old password no longer is
     res.json({ ok: true });
   });
 

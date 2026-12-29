@@ -26,8 +26,7 @@ import { accountGate } from './accountGate.js';
 import {
   canRead, canWrite, visibleRows, redactRows, prepareCreate, prepareUpdate, broadcastable, readLevel, limited, clientIp,
 } from './entityAccess.js';
-import { mountPublicFlows } from './publicFlows.js';
-import { sendEmail } from './email.js';
+import { mountClosedSite } from './closedSite.js';
 import { sendOutlookEmails } from './outlookEmails.js';
 import { createBackup, listBackups, formatBytes } from './backup.js';
 import getMetOfficeWarnings, { slotStart, nextSlot, warningsFeedChanged } from './functions/getMetOfficeWarnings.js';
@@ -149,7 +148,7 @@ app.param('entity', (req, res, next, entity) => {
 /* Every entity route asks entityAccess.js who may do what (reading is public and writing is
    admin-only unless an entity says otherwise). A read someone may not make gives an empty list,
    or 404 for one record; a write gives 401 signed out, 403 signed in. */
-const denied = (res, user) => res.status(user ? 403 : 401).json({ error: user ? 'Not allowed' : 'Not authenticated' });
+const denied = (res, user) => (user ? res.status(403).json({ error: 'Not allowed' }) : res.status(401).json({ error: 'Not authenticated' }));
 
 /* A closed site opens itself when its countdown ends. Visitors' browsers used to write that
    back to the settings; the server does it now, the first time the settings are read after. */
@@ -193,11 +192,10 @@ app.post('/api/entities/:entity', (req, res) => {
   const { entity } = req.params;
   const user = userFromRequest(req);
   if (!canWrite(entity, 'create', user)) return denied(res, user);
-  /* what visitors may add (a request for access) is little, and has an end; more for someone signed in (their searches) */
-  if (user?.role !== 'admin' && (limited('create', user ? `u${user.id}` : clientIp(req), user ? 300 : 10, 3600e3) || (!user && db.list(entity).length >= 2000))) {
+  if (user.role !== 'admin' && limited('create', user.id, 300, 3600e3)) {
     return res.status(429).json({ error: 'Too many requests. Please wait a while and try again.' });
   }
-  const row = db.create(entity, prepareCreate(entity, req.body || {}, user));
+  const row = db.create(entity, prepareCreate(req.body, user));
   broadcast(entity, 'create', row);
   res.status(201).json(redactRows(entity, [row], user)[0]);
 });
@@ -224,8 +222,8 @@ app.delete('/api/entities/:entity/:id', (req, res) => {
   res.status(204).end();
 });
 
-/* the closed site's access codes (publicFlows.js) */
-mountPublicFlows(app);
+/* asking for access to the closed site, and the codes that open it (closedSite.js) */
+mountClosedSite(app);
 
 /* ── auth ───────────────────────────────────────────────────────────────── */
 
@@ -243,27 +241,6 @@ function jsonRoute(handler) {
     }
   };
 }
-
-/* Email: anything for an admin. For anyone else only the closed site's own emails (the codes it
-   sends to the address being checked), one recipient at a time, from the site's own address, and
-   rate-limited by sender and recipient, so it cannot be used to send mail to the world. */
-const PUBLIC_SUBJECTS = new Set([
-  'Verify your email — MyWeatherUK', 'Access request received — MyWeatherUK', 'Verify your identity — MyWeatherUK',
-]);
-const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
-app.post('/api/integrations/send-email', (req, res, next) => {
-  const user = userFromRequest(req);
-  if (user?.role === 'admin') return next();
-  const { to, subject, body } = req.body || {};
-  if (typeof to !== 'string' || !EMAIL_RE.test(to.trim()) || !PUBLIC_SUBJECTS.has(subject) || String(body || '').length > 20000) {
-    return res.status(403).json({ error: 'Not allowed' });
-  }
-  if (limited('mail-ip', clientIp(req), 6, 3600e3) || limited('mail-to', to.trim().toLowerCase(), 4, 3600e3)) {
-    return res.status(429).json({ error: 'Too many emails. Please wait a few minutes and try again.' });
-  }
-  req.body = { to: to.trim(), subject, body };
-  next();
-}, jsonRoute((req) => sendEmail(req.body || {})));
 
 /* ── page-view log ──────────────────────────────────────────────────────── */
 

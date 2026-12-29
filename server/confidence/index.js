@@ -4,7 +4,6 @@
  *   GET  /api/confidence          the last finished index, the run's status and when the next one is due
  *        ?issue=<id>              an earlier one (the last 60 are kept); an id from Weather Patterns works
  *                                 too: the index made nearest to that issue is given, if there is one
- *   POST /api/confidence/run      admins: work it out now
  *
  * It runs by itself after every Weather Patterns run (so the two never share the small server's
  * processor), and on start-up when the last one was missed. A run that fails is tried once more 20
@@ -16,7 +15,6 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { requireAdmin } from '../auth.js';
 import { resolvePython } from '../python.js';
 import { lastSlot, nextSlot, onPatternsFinished, patternsBusy } from '../patterns/index.js';
 
@@ -122,11 +120,6 @@ export function mountConfidence(app) {
     res.set('Content-Encoding', 'gzip');
     res.set('Vary', 'Accept-Encoding');
     return res.send(zlib.gzipSync(body));
-  });
-
-  app.post('/api/confidence/run', requireAdmin, (req, res) => {
-    const started = startConfidence(`admin ${req.user?.email || ''}`.trim());
-    res.json({ started, busy: !started && patternsBusy() ? 'Weather Patterns is being worked out: this follows it' : null, status });
   });
 
   onPatternsFinished(() => later(() => startConfidence('after Weather Patterns'), 5e3));

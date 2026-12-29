@@ -371,11 +371,7 @@ export const db = {
     const idx = data._users.findIndex((u) => u.id === id);
     if (idx === -1) return false;
     data._users.splice(idx, 1);
-    // Drop any sessions the deleted account still held.
-    for (const [token, session] of Object.entries(data._sessions)) {
-      if (session.userId === id) delete data._sessions[token];
-    }
-    persist();
+    db.endSessions(id);
     return true;
   },
 
@@ -401,6 +397,13 @@ export const db = {
       return null;
     }
     return db.findUserById(session.userId);
+  },
+
+  /** Signs an account out on every device. */
+  endSessions(userId) {
+    const data = load();
+    for (const [token, session] of Object.entries(data._sessions)) if (session.userId === userId) delete data._sessions[token];
+    persist();
   },
 
   destroySession(token) {

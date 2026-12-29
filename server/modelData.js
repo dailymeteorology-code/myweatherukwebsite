@@ -55,8 +55,9 @@ const NO_WARM = new Set(['mix', 'aifs_ensm', 'icon_epsm', 'consensus', 'consensu
 /* models warmed with only these layers (15 Nov 2026, "faster ECMWF ENS"): the ECMWF ENS mean's
    temperature and pressure, whose 50 members each (~1.5 GB a field a run) are fetched in the
    background as each run lands, so its first open is not a five-minute wait (the Chances view
-   shares them) */
-const WARM_ONLY = { ecmwf_ensm: ['t2', 'mslp'] };
+   shares them). And the GEFS mean's temperature, some 80 s a run: Location Weather's two weeks
+   ahead are read from it (locationWeather.js buildTrend) */
+const WARM_ONLY = { ecmwf_ensm: ['t2', 'mslp'], gefs_mean: ['t2'] };
 /* the Storm replays' runs are fixed moments in the past: each storm's pressure and gusts are made once in
    the background (kept for good: mdata/catalog.py KEEP_ALL), so a storm opens at once; the rest when opened.
    Never a "next run" either. */

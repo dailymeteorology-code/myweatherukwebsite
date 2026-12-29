@@ -5,7 +5,6 @@
  *   GET /api/scenarios/catalogue         light index (gzip, ETag)
  *   GET /api/scenarios/item/:id          one full record
  *   GET /api/scenarios/regions.geo.json  region boundaries (gzip)
- *   GET /api/scenarios/tables            the normalised relationship tables
  *
  * Admin (existing auth, role 'admin'; every write audited)
  *   GET    /api/scenarios/admin/overview           validation report, edits, audit, link check
@@ -73,10 +72,6 @@ export function mountScenarios(app) {
   });
   r.get('/regions.geo.json', (req, res) => sendGzipJson(req, res, geoPayload(), 86400));
   r.get('/context.geo.json', (req, res) => { res.setHeader('Cache-Control', 'public, max-age=86400'); res.sendFile(path.resolve(here, '../data/scenarios/context.geo.json')); });
-  r.get('/tables', (req, res) => {
-    const c = catalogue();
-    res.json({ version: c.version, ...c.tables, events: c.events.length, sources: c.sources.length });
-  });
 
   /* ── admin ── */
   const admin = express.Router();

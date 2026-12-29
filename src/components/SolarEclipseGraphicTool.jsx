@@ -24,6 +24,7 @@ import {
 import { mwuk } from '@/api/mwuk';
 import { weatherIcons } from '@/components/WeatherIcons';
 import { loadSynopticGeo } from '@/lib/synopticGeo';
+import { ukZone } from '@/lib/ukZone';
 import { fetchLocation, shape } from '@/lib/ukvLocation';
 import { hourNearest, iconFor } from '@/lib/eclipseForecast';
 import { StudioStyles, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
@@ -48,16 +49,17 @@ const DEFAULTS = {
 /* The next eclipse seen from here: total in southern Spain and North Africa, partial over the UK and Ireland. Each place's
    greatest coverage and its time (BST) are worked out from the positions of the Sun and the Moon (Meeus's Astronomical
    Algorithms); the same sums give the published figures of 12 August 2026 to within 0.01 %. There is no symbol until one is
-   chosen or taken from the forecast. dx/dy nudge a label clear of its neighbours. */
+   chosen or taken from the forecast. dx/dy move a place's label, never its dot, clear of its neighbours: these are the nearest
+   spots where no label, symbol or dot touches another. */
 const START_LOCATIONS = [
-  { id: 1, name: 'Inverness',  lat: 57.478, lon: -4.224, pct: 22.75, time: '10:01', icon: '', dx: -18, dy: 0 },
-  { id: 2, name: 'Edinburgh',  lat: 55.953, lon: -3.188, pct: 27.27, time: '10:00', icon: '', dx: -14, dy: 0 },
-  { id: 3, name: 'Newcastle',  lat: 54.978, lon: -1.618, pct: 30.24, time: '10:01', icon: '', dx: 74, dy: 6 },
-  { id: 4, name: 'Belfast',    lat: 54.597, lon: -5.930, pct: 31.58, time: '09:57', icon: '', dx: -66, dy: 0 },
-  { id: 5, name: 'Birmingham', lat: 52.486, lon: -1.890, pct: 38.59, time: '09:59', icon: '', dx: 62, dy: -10 },
-  { id: 6, name: 'Cardiff',    lat: 51.481, lon: -3.179, pct: 42.20, time: '09:57', icon: '', dx: -76, dy: 18 },
-  { id: 7, name: 'London',     lat: 51.507, lon: -0.128, pct: 41.87, time: '10:00', icon: '', dx: 74, dy: 30 },
-  { id: 8, name: 'Plymouth',   lat: 50.376, lon: -4.143, pct: 46.22, time: '09:56', icon: '', dx: -70, dy: 22 },
+  { id: 1, name: 'Inverness',  lat: 57.478, lon: -4.224, pct: 22.75, time: '10:01', icon: '', dx: 70, dy: 10 },
+  { id: 2, name: 'Edinburgh',  lat: 55.953, lon: -3.188, pct: 27.27, time: '10:00', icon: '', dx: -110, dy: -50 },
+  { id: 3, name: 'Newcastle',  lat: 54.978, lon: -1.618, pct: 30.24, time: '10:01', icon: '', dx: 0, dy: 0 },
+  { id: 4, name: 'Belfast',    lat: 54.597, lon: -5.930, pct: 31.58, time: '09:57', icon: '', dx: 0, dy: 0 },
+  { id: 5, name: 'Birmingham', lat: 52.486, lon: -1.890, pct: 38.59, time: '09:59', icon: '', dx: 110, dy: -50 },
+  { id: 6, name: 'Cardiff',    lat: 51.481, lon: -3.179, pct: 42.20, time: '09:57', icon: '', dx: -110, dy: -50 },
+  { id: 7, name: 'London',     lat: 51.507, lon: -0.128, pct: 41.87, time: '10:00', icon: '', dx: 90, dy: 40 },
+  { id: 8, name: 'Plymouth',   lat: 50.376, lon: -4.143, pct: 46.22, time: '09:56', icon: '', dx: 110, dy: -50 },
 ];
 
 /** Upload an image and store its URL on SiteSettings under `field`. */
@@ -220,7 +222,6 @@ export default function SolarEclipseGraphicTool() {
     return {
       peak: top,
       window: times.length ? `${times[0]} – ${times[times.length - 1]}` : '',
-      count: locations.length,
     };
   }, [locations]);
 
@@ -265,8 +266,8 @@ export default function SolarEclipseGraphicTool() {
                     {ICON_KEYS.map(k => <option key={k} value={k}>{k}</option>)}
                   </select>
                 </Field>
-                <Field label="Nudge X"><input className="sg-input" type="number" value={l.dx} onChange={e => setLoc(l.id, { dx: Number(e.target.value) })} /></Field>
-                <Field label="Nudge Y"><input className="sg-input" type="number" value={l.dy} onChange={e => setLoc(l.id, { dy: Number(e.target.value) })} /></Field>
+                <Field label="Label across"><input className="sg-input" type="number" value={l.dx} onChange={e => setLoc(l.id, { dx: Number(e.target.value) })} /></Field>
+                <Field label="Label down"><input className="sg-input" type="number" value={l.dy} onChange={e => setLoc(l.id, { dy: Number(e.target.value) })} /></Field>
                 <Btn danger icon={Trash2} onClick={() => removeLoc(l.id)} aria-label={`Remove ${l.name}`} />
               </div>
             ))}
@@ -341,22 +342,21 @@ export default function SolarEclipseGraphicTool() {
             display: 'flex', gap: 10, alignItems: 'stretch',
           }}>
             {[
-              { k: 'PEAK WINDOW', v: summary.window || '—', c: '#5eead4' },
-              { k: 'GREATEST COVERAGE', v: summary.peak ? `${summary.peak.pct.toFixed(2)}%` : '—', c: '#fff', sub: summary.peak?.name },
-              { k: 'LOCATIONS', v: String(summary.count), c: '#fff' },
+              { k: 'Peak between', v: summary.window || '—', c: '#5eead4' },
+              { k: 'Greatest cover', v: summary.peak ? `${summary.peak.pct.toFixed(2)}%` : '—', c: '#fff', sub: summary.peak?.name },
             ].map(s => (
               <div key={s.k} style={{
                 flex: 1, padding: '9px 16px', borderRadius: 12,
                 background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(148,163,184,0.18)',
                 display: 'flex', alignItems: 'baseline', gap: 10,
               }}>
-                <span style={{ fontFamily: "'DM Mono', ui-monospace, monospace", fontSize: 11, letterSpacing: '0.16em', color: '#94a3b8' }}>
+                <span style={{ fontSize: 19, fontWeight: 600, color: '#b6c2d2' }}>
                   {s.k}
                 </span>
-                <span style={{ marginLeft: 'auto', fontFamily: "'DM Mono', ui-monospace, monospace", fontSize: 20, fontWeight: 800, color: s.c }}>
+                <span style={{ marginLeft: 'auto', fontFamily: "'DM Mono', ui-monospace, monospace", fontSize: 23, fontWeight: 800, color: s.c }}>
                   {s.v}
                 </span>
-                {s.sub && <span style={{ fontSize: 14, color: '#94a3b8' }}>{s.sub}</span>}
+                {s.sub && <span style={{ fontSize: 19, color: '#b6c2d2' }}>{s.sub}</span>}
               </div>
             ))}
           </div>
@@ -380,19 +380,18 @@ export default function SolarEclipseGraphicTool() {
                         stroke="rgba(148,163,184,0.5)" strokeWidth="1.3" strokeLinejoin="round" />
                 </svg>
 
-                {/* One marker per location, anchored on its dot. The wrapper has
-                    no size, so `left/top` IS the projected coordinate: the dot
-                    is centred on it, the symbol sits above, labels below. */}
+                {/* One marker per location. The wrapper has no size, so `left/top` IS the projected coordinate: the dot is
+                    centred on it, and the symbol (above) and the label (below) move together by the location's nudge. */}
                 {placed.map(l => {
                   const Icon = weatherIcons[l.icon];
                   return (
                     <div key={l.id} style={{
-                      position: 'absolute', left: l.x + (l.dx || 0), top: l.y + (l.dy || 0),
+                      position: 'absolute', left: l.x, top: l.y,
                       width: 0, height: 0, pointerEvents: 'none',
                     }}>
                       {Icon && (
                         <span style={{
-                          position: 'absolute', left: 0, bottom: 13, transform: 'translateX(-50%)',
+                          position: 'absolute', left: l.dx || 0, bottom: 13 - (l.dy || 0), transform: 'translateX(-50%)',
                           filter: 'drop-shadow(0 3px 8px rgba(0,0,0,0.7))',
                         }}>
                           <Icon className="w-16 h-16" />
@@ -407,7 +406,7 @@ export default function SolarEclipseGraphicTool() {
                       }} />
 
                       <span style={{
-                        position: 'absolute', left: 0, top: 13, transform: 'translateX(-50%)',
+                        position: 'absolute', left: l.dx || 0, top: 13 + (l.dy || 0), transform: 'translateX(-50%)',
                         display: 'flex', flexDirection: 'column', alignItems: 'center', whiteSpace: 'nowrap',
                       }}>
                         <span style={{ fontSize: 26, fontWeight: 800, color: '#fff', textShadow: '0 2px 10px rgba(2,6,23,0.98)' }}>
@@ -439,23 +438,18 @@ export default function SolarEclipseGraphicTool() {
             padding: '11px 18px', borderRadius: 12,
             background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(148,163,184,0.16)',
           }}>
-            <span style={{ fontFamily: "'DM Mono', ui-monospace, monospace", fontSize: 12, letterSpacing: '0.2em', color: '#94a3b8' }}>
-              KEY
-            </span>
             {[
-              { c: '#ffffff', t: 'COVERAGE AT MAXIMUM ECLIPSE' },
-              { c: '#5eead4', t: 'PEAK OBSCURATION TIME · BST' },
+              { c: '#ffffff', t: 'How much of the Sun is covered at most' },
+              { c: '#5eead4', t: `When that is (${ukZone(`${meta.isoDate}T12:00:00Z`)})` },
             ].map(k => (
               <div key={k.t} style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: k.c }} />
-                <span style={{ fontFamily: "'DM Mono', ui-monospace, monospace", fontSize: 13, letterSpacing: '0.07em', color: '#cbd5e1' }}>
+                <span style={{ width: 16, height: 16, borderRadius: 4, background: k.c }} />
+                <span style={{ fontSize: 19, color: '#cbd5e1' }}>
                   {k.t}
                 </span>
               </div>
             ))}
-            <span style={{ marginLeft: 'auto', fontFamily: "'DM Mono', ui-monospace, monospace", fontSize: 12, color: 'rgba(148,163,184,0.7)' }}>
-              SYMBOLS · MET OFFICE FORECAST
-            </span>
+            {placed.some((l) => weatherIcons[l.icon]) && <span style={{ marginLeft: 'auto', fontSize: 19, color: '#9fb0c4' }}>Symbols: Met Office forecast</span>}
           </div>
 
           {/* Footer */}

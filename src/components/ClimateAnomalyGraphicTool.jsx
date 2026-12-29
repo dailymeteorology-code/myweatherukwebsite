@@ -23,7 +23,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw, Thermometer, CloudRain, Sun, Snowflake, Droplets, Moon } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
-import { loadUKCoastline, makeProjector, makeInverseProjector } from '@/lib/ukCoastline';
+import { loadLand, makeProjector, makeInverseProjector, UK_AND_IRELAND } from '@/lib/synopticGeo';
 import { FONT, roundRect, fitFont, loadImage, downloadCanvas } from '@/lib/canvasGraphic';
 import { StudioSplit, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
 
@@ -120,7 +120,7 @@ export default function ClimateAnomalyGraphicTool({ siteLogoUrl = '' }) {
   }, [siteLogoUrl]);
   useEffect(() => {
     fetch('/static-data/uk-climate-districts.geo.json').then((r) => r.json()).then(setGeo).catch(() => setError('District outlines missing'));
-    loadUKCoastline({ bbox: BBOX, viewW: MAP_W, viewH: MAP_H }).then(setCoast);
+    loadLand({ bbox: BBOX, viewW: MAP_W, viewH: MAP_H }, UK_AND_IRELAND).then((land) => setCoast(land.paths));
   }, []);
 
   const load = useCallback(async (v) => {

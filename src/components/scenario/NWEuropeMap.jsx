@@ -11,6 +11,7 @@
  * without anything moving off its place.
  */
 import React, { useEffect, useState } from 'react';
+import { landPaths } from '@/lib/countryOutlines';
 
 export const VIEW_W = 600, VIEW_H = 540;
 const D2R = Math.PI / 180;
@@ -41,76 +42,15 @@ export function legacyToGeo([nx, ny]) {
   return [b.lonMin + nx * (b.lonMax - b.lonMin), invMercY(yTop - ny * (yTop - yBot))];
 }
 
-const GEO_SOURCES = [
-  'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson',
-  'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson',
-];
-
-let featuresPromise = null;
-function loadFeatures() {
-  if (!featuresPromise) {
-    featuresPromise = (async () => {
-      for (const url of GEO_SOURCES) {
-        try {
-          const gj = await fetch(url).then((r) => { if (!r.ok) throw new Error('fetch'); return r.json(); });
-          if (gj.features?.length) return gj.features;
-        } catch { /* next mirror */ }
-      }
-      featuresPromise = null;
-      return [];
-    })();
-  }
-  return featuresPromise;
-}
-
-// Sutherland–Hodgman clip of a lon/lat ring against a box.
-function clipRing(ring, c) {
-  const edges = [
-    [(p) => p[0] >= c.lonMin, (a, b) => [c.lonMin, a[1] + ((b[1] - a[1]) * (c.lonMin - a[0])) / (b[0] - a[0] || 1e-9)]],
-    [(p) => p[0] <= c.lonMax, (a, b) => [c.lonMax, a[1] + ((b[1] - a[1]) * (c.lonMax - a[0])) / (b[0] - a[0] || 1e-9)]],
-    [(p) => p[1] >= c.latMin, (a, b) => [a[0] + ((b[0] - a[0]) * (c.latMin - a[1])) / (b[1] - a[1] || 1e-9), c.latMin]],
-    [(p) => p[1] <= c.latMax, (a, b) => [a[0] + ((b[0] - a[0]) * (c.latMax - a[1])) / (b[1] - a[1] || 1e-9), c.latMax]],
-  ];
-  let out = ring;
-  for (const [inside, cut] of edges) {
-    const input = out; out = [];
-    for (let i = 0; i < input.length; i++) {
-      const cur = input[i], prev = input[(i + input.length - 1) % input.length];
-      if (inside(cur)) { if (!inside(prev)) out.push(cut(prev, cur)); out.push(cur); } else if (inside(prev)) out.push(cut(prev, cur));
-    }
-    if (!out.length) break;
-  }
-  return out;
-}
-
-const pathCache = new Map();
-function buildPaths(features, view) {
-  if (pathCache.has(view.id)) return pathCache.get(view.id);
-  const b = view.bbox, c = { lonMin: b.lonMin - 4, lonMax: b.lonMax + 4, latMin: b.latMin - 3, latMax: b.latMax + 3 };
-  const out = [];
-  for (const f of features) {
-    if (!f.geometry) continue;
-    const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
-    let d = '';
-    for (const poly of polys) for (const ring of poly) {
-      const r = clipRing(ring, c);
-      if (r.length < 3) continue;
-      r.forEach(([lo, la], i) => { const [x, y] = view.project(lo, la); d += `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; });
-      d += 'Z';
-    }
-    if (d) out.push(d);
-  }
-  pathCache.set(view.id, out);
-  return out;
-}
-
+const drawn = new Map();                                       // the views' land, once worked out
 /** Land outlines for a view, projected (null until loaded). */
 export function useLandPaths(view) {
-  const [paths, setPaths] = useState(() => pathCache.get(view.id) || null);
+  const [paths, setPaths] = useState(() => drawn.get(view.id) || null);
   useEffect(() => {
     let live = true;
-    if (pathCache.has(view.id)) { setPaths(pathCache.get(view.id)); return undefined; }
-    loadFeatures().then((f) => { if (live && f.length) setPaths(buildPaths(f, view)); });
+    if (drawn.has(view.id)) { setPaths(drawn.get(view.id)); return undefined; }
+    const { lonMin: w, lonMax: e, latMin: s, latMax: n } = view.bbox;
+    landPaths({ project: view.project, box: { w, s, e, n } }).then((p) => { drawn.set(view.id, p); if (live) setPaths(p); });
     return () => { live = false; };
   }, [view]);
   return paths;

@@ -114,7 +114,7 @@ test('combined filters work: snow and ice in Scotland in January', () => {
   for (const s of res) assert.ok(s.precip.includes('snow'));
 });
 test('every region has a row for every scenario in the normalised table', () => {
-  assert.equal(cat.tables.regionLinks.length, cat.scenarios.length * REGIONS.length);
+  assert.equal(cat.regionLinks.length, cat.scenarios.length * REGIONS.length);
 });
 
 /* ── matrix, seasons, comparison ── */

@@ -256,9 +256,9 @@ export const inFog = (h) => h?.cond === 'fog' || ((h?.vis ?? 9) < 1 && !snowsHar
 /** An hour's weather, or now's, in words: fog that is no more than possible there is patches of it, as in every other line of the page. */
 export const wxWords = (h, day = h.isDay, windy = h.windy) => condLabel(h.cond === 'fog' && !fogLikely([h]) ? 'fogPatches' : h.cond, day, windy);
 /** What a time without a wet hour is, by its chance (%) of rain at any time of it: "dry" under 25 %, "mostly dry" under 45 %, and
-    from there on "rain possible" (of 100 such times it rains in half), in the cold snow. The chance means what it says (rainChance.js),
+    from there on "rain possible" (of 100 such times it rains in half) and from 70 % "rain likely", in the cold snow. The chance means what it says (rainChance.js),
     so the words go with it: "Cloudy and dry" stood beside 58 % (Kathmandu, 27 Dec 2026). `warmest`: its highest temperature. */
-export const howDry = (chance, warmest) => ((chance ?? 0) < 25 ? 'dry' : chance < 45 ? 'mostly dry' : (warmest ?? 9) <= 1 ? 'snow possible' : 'rain possible');
+export const howDry = (chance, warmest) => ((chance ?? 0) < 25 ? 'dry' : chance < 45 ? 'mostly dry' : `${(warmest ?? 9) <= 1 ? 'snow' : 'rain'} ${chance < 70 ? 'possible' : 'likely'}`);
 /** "42% chance of rain"; of snow where it is far too cold for anything else. (Nearer zero the chance of snow is MWUK FROST's to say.) */
 export const chanceOf = (warmest) => ((warmest ?? 9) <= -3 ? 'chance of snow' : 'chance of rain');
 
@@ -271,7 +271,7 @@ export const wetLater = (d) => !!d.dayPart && !!d.nightPart && !isWet(d.dayPart.
     cloudy, rain possible" over 57 %; it read "Partly cloudy" alone up to 60). */
 export function dayWords(d) {
   const a = d.dayPart, b = d.nightPart, lead = a || b || d, words = condLabel(lead.cond, !!a || !b, lead.windy);
-  if (a && b && !isWet(a.cond) && !isWet(b.cond) && (d.pRain ?? 0) >= 45) return (d.hi ?? 9) <= 1 ? `${words}, snow possible` : `${words}, rain possible`;
+  if (a && b && !isWet(a.cond) && !isWet(b.cond) && (d.pRain ?? 0) >= 45) return `${words}, ${howDry(d.pRain, d.hi)}`;
   if (!wetLater(d)) return words;
   return /^thunder/.test(b.cond) ? `${words}, storms later` : /snow|blizzard/i.test(b.cond) ? `${words}, snow later`
     : b.cond === 'sleet' ? `${words}, sleet later` : b.cond === 'mix' ? `${words}, rain and snow later` : `${words}, rain later`;
@@ -1270,7 +1270,8 @@ export function nextHoursText(m, U) {
       const c = hs.reduce((s, h) => s + (h.tcc ?? 50), 0) / hs.length;
       const night = hs.filter((h) => !h.isDay).length > hs.length / 2;
       const rest = /possible/.test(how) ? `, ${how}` : hs.filter((h) => h.cond === 'fog').length > 1 ? '' : c < 30 ? (night ? ' with clear skies' : ' with plenty of sunshine') : c > 85 ? ', staying cloudy' : c < 55 ? (night ? ' with clear spells' : ' with sunny spells') : '';
-      first = how === 'dry' ? `Dry for the next ${SUMMARY_H} hours${rest}.` : `Mostly dry for the next ${SUMMARY_H} hours${rest}.`;
+      first = how === 'dry' ? `Dry for the next ${SUMMARY_H} hours${rest}.` : how === 'rain likely' ? `Rain likely at some time in the next ${SUMMARY_H} hours.`
+        : how === 'snow likely' ? `Snow likely at some time in the next ${SUMMARY_H} hours.` : `Mostly dry for the next ${SUMMARY_H} hours${rest}.`;
     }
   }
   /* one more thing, the most telling: thunderstorms (TCM NOVA), gusts, fog (two hours of it running), then frost */

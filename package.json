@@ -1,7 +1,7 @@
 {
   "name": "myweatheruk-selfhost",
   "private": true,
-  "version": "1.48.16",
+  "version": "1.48.17",
   "type": "module",
   "description": "MyWeatherUK: the website, its server and its weather models.",
   "scripts": {

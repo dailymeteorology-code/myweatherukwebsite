@@ -18,17 +18,5 @@
   },
   "required": [
     "title"
-  ],
-  "rls": {
-    "create": {},
-    "read": {
-      "created_by": "{{user.id}}"
-    },
-    "update": {
-      "created_by": "{{user.id}}"
-    },
-    "delete": {
-      "created_by": "{{user.id}}"
-    }
-  }
+  ]
 }

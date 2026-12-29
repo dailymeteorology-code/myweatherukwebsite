@@ -8,7 +8,7 @@
      - other string literals that read as text (a capital or a space), in JSX and in arrays, and
        any literal shown as a JSX child or a text attribute, even one lowercase word ('updated')
      - template literals as patterns, each ${…} as {0}, {1}… ("{0} min read")
-     - the server's user-facing error messages (json({ error: '…' }))
+     - the server's user-facing error messages (json({ error: '…' }), say(res, 400, '…'))
 
    Usage:  node tools/i18n/extract.mjs            writes tools/i18n/strings.json
            node tools/i18n/extract.mjs --missing  also lists what each language lacks */
@@ -145,7 +145,7 @@ while (queue.length) {
 /* the server's messages that reach the page */
 for (const f of fs.readdirSync(path.join(ROOT, 'server')).filter((x) => x.endsWith('.js'))) {
   const code = fs.readFileSync(path.join(ROOT, 'server', f), 'utf8');
-  for (const m of code.matchAll(/error:\s*'([^'\\]{4,200})'/g)) add(m[1], `server/${f}`);
+  for (const m of code.matchAll(/(?:error:\s*|say\(res, \d{3}, )'([^'\\]{4,200})'/g)) add(m[1], `server/${f}`);
 }
 /* and the wording the server writes for a page to show as it is (the Status page): a list kept by hand */
 const serverText = JSON.parse(fs.readFileSync(path.join(here, 'server-text.json'), 'utf8'));
