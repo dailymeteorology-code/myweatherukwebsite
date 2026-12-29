@@ -24,6 +24,7 @@ import {
   Newspaper, History, FileImage, Plus, Trash2, Edit, Thermometer, Radio,
   Pen, Map as MapIcon, Wind, Snowflake, CloudSnow, Target, Search, LayoutDashboard,
   ExternalLink, Users, Archive, Satellite, Gauge, BarChart3,
+  PenLine,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
@@ -50,6 +51,7 @@ import DayAheadGraphicTool from '@/components/DayAheadGraphicTool';
 import ConfidenceGraphicTool from '@/components/ConfidenceGraphicTool';
 import ClimateGraphTool from '@/components/ClimateGraphTool';
 import SolarEclipseGraphicTool from '@/components/SolarEclipseGraphicTool';
+import ScenarioGraphicTool from '@/components/scenario/ScenarioGraphicTool';
 import ScenarioForecastTool from '@/components/scenario/ScenarioForecastTool';
 import ClimateAnomalyGraphicTool from '@/components/ClimateAnomalyGraphicTool';
 import SynopticChartTool from '@/components/synoptic/SynopticChartTool';
@@ -1805,11 +1807,12 @@ function StormGraphicTab({ logoUrl }) {
 // How a month actually turned out against the long-term average, and how a coming
 // period might play out.
 function PastFutureTools({ logoUrl }) {
-  const [sub, setSub] = useState('climate');
+  const [sub, setSub] = useState('scenario');
   const SUBS = [
+    { id: 'scenario', label: 'Scenarios',          icon: Layers,    color: '#34d399', desc: 'Three ways a day could go, from the ensembles, and which gains support' },
     { id: 'climate',  label: 'Monthly Climate',   icon: CloudRain, color: '#22d3ee', desc: 'Rainfall, temperature, sun & cloud vs the 1991–2020 average' },
     { id: 'traffic',  label: 'Likelihood Card',   icon: Activity,  color: '#38bdf8', desc: 'Traffic-light risk tiers for social' },
-    { id: 'scenario', label: 'Scenario Forecast', icon: Layers,    color: '#34d399', desc: '3-way synoptic scenario board' },
+    { id: 'board',    label: 'Drawing Board',     icon: PenLine,   color: '#a78bfa', desc: 'Three maps to draw on by hand: fronts, arrows, areas' },
   ];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1825,7 +1828,7 @@ function PastFutureTools({ logoUrl }) {
         ? <ClimateAnomalyGraphicTool siteLogoUrl={logoUrl} />
         : sub === 'traffic'
           ? <div className="mwa-studio" style={{ borderRadius: 18, padding: 16 }}><TrafficLightGraphicTool siteLogoUrl={logoUrl} /></div>
-          : <ScenarioForecastTool siteLogoUrl={logoUrl} />}
+          : sub === 'board' ? <ScenarioForecastTool siteLogoUrl={logoUrl} /> : <ScenarioGraphicTool siteLogoUrl={logoUrl} />}
     </div>
   );
 }

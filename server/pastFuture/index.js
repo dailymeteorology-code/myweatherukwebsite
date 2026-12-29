@@ -13,6 +13,8 @@
  *                                             synoptic scenarios (ens_scenarios.py), for one
  *                                             day or a run of up to 7, with each scenario's
  *                                             main-low track.
+ *   GET /api/pastfuture/scenarios?day=&from=  -> three scenarios for a day from one or all ensembles, with their
+ *                                             support since the last run (../scenarioRuns.js)
  *
  * Everything is cached in memory; the climate series change once a month, and a place's daily
  * forecast is asked for once in three hours: the DataHub's free allowance is small.
@@ -22,6 +24,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { requireAdmin } from '../auth.js';
+import { mountScenarioRuns } from '../scenarioRuns.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UA = 'Mozilla/5.0 (MyWeatherUK-selfhost)';
@@ -221,6 +224,7 @@ function runEnsemble(validIso, lastDay) {
 
 let making = null;                                          // the ensemble job under way; the next waits for it
 export function mountPastFuture(app) {
+  mountScenarioRuns(app, { requireAdmin, python: resolveEnsPython });   // the Scenarios graphic, from any ensemble or all (29 Dec 2026)
   const wrap = (fn) => async (req, res) => {
     try { res.json(await fn(req)); } catch (e) { res.status(502).json({ error: e.message }); }
   };

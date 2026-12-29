@@ -557,7 +557,7 @@ export default function ScenarioForecastTool({ siteLogoUrl = '' }) {
   };
   const openLoad = async () => {
     setShowLoad(true); setLoadingList(true);
-    try { setSavedList((await mwuk.entities.WeatherGraphic.filter({}, '-created_date', 50)).filter((g) => g.graphic_tool_state?._scenarioTool)); } catch { toast.error('The saved graphics could not be loaded.'); } finally { setLoadingList(false); }
+    try { setSavedList((await mwuk.entities.WeatherGraphic.filter({}, '-created_date', 50)).filter((g) => g.graphic_tool_state?._scenarioTool && !(g.graphic_tool_state.v >= 4))); } catch { toast.error('The saved graphics could not be loaded.'); } finally { setLoadingList(false); }
   };
   const loadState = (g) => {
     const s = g.graphic_tool_state; if (!s) return;

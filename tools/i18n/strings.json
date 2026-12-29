@@ -1,5 +1,5 @@
 {
- "made": "2026-12-29T19:50:16.544Z",
+ "made": "2026-12-29T20:08:13.192Z",
  "files": 339,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -757,6 +757,7 @@
   "By age",
   "by day",
   "by day vs normal",
+  "by path",
   "By time",
   "cache hits",
   "calls ·",
@@ -3386,6 +3387,7 @@
   "No run has been made yet (they are made at 03:00 and 15:00 UK time)",
   "no run published yet",
   "no run reached the end of this one",
+  "no run reaches that day",
   "No run to show",
   "No runs are kept for this area yet.",
   "No runs yet.",
@@ -3890,6 +3892,7 @@
   "Photo: Brocken Inaglory, CC BY-SA 3.0",
   "Photo: Ximeg, CC BY-SA 3.0",
   "Pick a day",
+  "Pick a day from today to 16 days ahead.",
   "Pick a day on the calendar.",
   "Pick a day.",
   "Pick a layer with numbers (temperature, rain, wind…) to see its highest, lowest and average here.",
