@@ -332,6 +332,17 @@ def stretches(idx, hit):
     return out
 
 
+NOAA = 'https://noaa-gefs-pds.s3.amazonaws.com', 'https://storage.googleapis.com/gfs-ensemble-forecast-system'
+
+
+def noaa(url, rng=None):
+    """From Google's copy, which gives the server 1 MB a second where Amazon gives 0.05 (30 Dec 2026); Amazon's when it has not got it."""
+    try:
+        return get(url.replace(*NOAA), rng, tries=1)
+    except (Gone, RuntimeError):
+        return get(url, rng)
+
+
 def gefs(p):
     """0.25 degrees, 3-hourly. Its snowfall is the precipitation that its own types call snow, its lying snow the depth it gives; its gusts
     are those of each third hour."""
@@ -342,10 +353,10 @@ def gefs(p):
     def one(j):
         t, m = j
         u = f'https://noaa-gefs-pds.s3.amazonaws.com/gefs.{day}/{hh}/atmos/pgrb2sp25/ge{"c00" if m == 0 else f"p{m:02d}"}.t{hh}z.pgrb2s.0p25.f{p.step(t):03d}'
-        idx = [x.split(':') for x in get(u + '.idx').decode().splitlines() if x]
+        idx = [x.split(':') for x in noaa(u + '.idx').decode().splitlines() if x]
         want = ({'PRMSL'} if t in tr else set()) | ({'GUST', 'APCP', 'CSNOW', 'CICEP', 'CFRZR', 'CRAIN'} if t in ends else set()) | ({'SNOD'} if t in SIX else set())
         warm = t in SIX
-        return b''.join(get(u, r) for r in stretches(idx, [i for i, x in enumerate(idx) if x[3] in want or (warm and x[3] == 'TMP' and x[4].startswith('2 m '))]))
+        return b''.join(noaa(u, r) for r in stretches(idx, [i for i, x in enumerate(idx) if x[3] in want or (warm and x[3] == 'TMP' and x[4].startswith('2 m '))]))
 
     def use(j, raw):
         t, m = j

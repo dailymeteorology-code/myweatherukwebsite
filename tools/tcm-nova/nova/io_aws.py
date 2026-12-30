@@ -49,6 +49,7 @@ NET = collections.deque(maxlen=400_000)
 LOCKS = {'grib': collections.deque(maxlen=200_000), 'netcdf': collections.deque(maxlen=200_000)}
 _SOURCES = (('/ifs/0p25/oper/', 'ifs'), ('/ifs/0p25/enfo/', 'ifs_ens'), ('/aifs-single/', 'aifs'),
             ('/aifs-ens/', 'aifs_ens'), ('noaa-gfs-bdp-pds', 'gfs'), ('noaa-gefs-pds', 'gefs'),
+            ('/global-forecast-system/', 'gfs'), ('/gfs-ensemble-forecast-system/', 'gefs'),
             ('/uk-deterministic-2km/', 'ukv'), ('/global-deterministic-10km/', 'mo_global'),
             ('/icon-eu-eps/', 'icon_eps'), ('/icon-d2/', 'icon_d2'), ('/icon-eu/', 'icon_eu'))
 #: A byte-range transfer slower than this, once past the grace period, is abandoned and asked
@@ -80,7 +81,26 @@ def _read(r, t0):
             raise _Slow(f'{sum(map(len, parts)) / 1e6:.1f} MB in {time.time() - t0:.0f} s')
 
 
+#: The same files on another host that is asked first, {start of an address: start of its copy}; the address itself stays the back-up. Empty for TCM NOVA,
+#: whose runs are made elsewhere; the model maps' server fills it in (tools/modeldata/mdata/common.py).
+MIRROR = {}
+
+
+def copy_of(url):
+    return next((there + url[len(here):] for here, there in MIRROR.items() if url.startswith(here)), None)
+
+
 def get(url, rng=None, tries=8, timeout=180):
+    other = copy_of(url)
+    if other:
+        try:
+            return _get(other, rng, 1, min(timeout, 45))
+        except Exception:                           # not there yet, or not well: the address itself
+            pass
+    return _get(url, rng, tries, timeout)
+
+
+def _get(url, rng, tries, timeout):
     last = None
     src, host = source_of(url), url.split('/')[2]
     for i in range(tries):
@@ -162,6 +182,11 @@ def leave():
 
 
 def exists(url):
+    other = copy_of(url)
+    return bool(other and _there(other)) or _there(url)
+
+
+def _there(url):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA, method='HEAD'), timeout=30):
             return True

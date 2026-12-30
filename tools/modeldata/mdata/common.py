@@ -31,6 +31,13 @@ ROOT = HERE.parent                                    # tools/modeldata
 REPO = ROOT.parents[1]                                # myweatheruk-selfhost
 sys.path.insert(0, str(REPO / 'tools' / 'tcm-nova'))  # AWS/GRIB/NetCDF helpers shared with TCM NOVA
 
+from nova import io_aws   # noqa: E402
+
+# NOAA's own copies on Google are out as early as Amazon's (GFS 1 min earlier to 14 s later, GEFS up to 3 min later) and gave the server the same 0.9 MB in
+# 0.6 to 1.4 s of which Amazon had given a third at the most after 6 s (30 Dec 2026)
+io_aws.MIRROR.update({'https://noaa-gfs-bdp-pds.s3.amazonaws.com/': 'https://storage.googleapis.com/global-forecast-system/',
+                      'https://noaa-gefs-pds.s3.amazonaws.com/': 'https://storage.googleapis.com/gfs-ensemble-forecast-system/'})
+
 # Background work gives way on the disk (16 Nov 2026). The frames live on an external USB hard drive,
 # and after the PC had been off the warming's reads and writes queued every frame someone was waiting
 # for behind them: a run's 77 frames took 30-90 s to reach the page. Windows' background mode drops a

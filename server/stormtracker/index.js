@@ -32,7 +32,8 @@ const day = (t) => iso(t).slice(0, 10).replace(/-/g, ''), hh = (t) => p2(new Dat
 export const MODELS = {
   ec: { step: 3, soonest: 5.5, last: (t, h) => ['https://storage.googleapis.com/ecmwf-open-data', 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com']
     .map((b) => `${b}/${day(t)}/${hh(t)}z/ifs/0p25/oper/${day(t)}${hh(t)}0000-${h}h-oper-fc.index`) },
-  gfs: { step: 1, soonest: 3, last: (t, h) => [`https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${day(t)}/${hh(t)}/atmos/gfs.t${hh(t)}z.pgrb2.0p25.f${pn(h, 3)}.idx`] },
+  gfs: { step: 1, soonest: 3, last: (t, h) => ['https://storage.googleapis.com/global-forecast-system', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com']
+    .map((b) => `${b}/gfs.${day(t)}/${hh(t)}/atmos/gfs.t${hh(t)}z.pgrb2.0p25.f${pn(h, 3)}.idx`) },
   mo: { step: 3, soonest: 2.5, last: (t, h) => [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/${tight(t)}/${tight(t + h * HOUR)}-PT${pn(h, 4)}H00M-wind_gust_at_10m.nc`] }
 };
 /** The last hour of a run that is wanted: to the storm's end, three days at the most, on one of the model's steps. */
@@ -76,6 +77,7 @@ async function join() {
   say(r.ok ? r.out : state.error, !r.ok);
 }
 async function lookAtRuns() {
+  if (!fs.existsSync(path.join(DIR, 'track.json')) && Object.keys(MODELS).some(hadRun)) await join();     // stopped half way last time: with what there is
   for (const [id, m] of Object.entries(MODELS)) {
     const now = Date.now(), t = await newer(m, hadRun(id), now);
     if (!t) continue;

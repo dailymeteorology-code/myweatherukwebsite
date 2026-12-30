@@ -21,9 +21,10 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.66.002 | 2026-12-30 | Patch | — | Pictures are saved to Photos | The Christmas list (Dec) |
-| 1.66.001 | 2026-12-30 | Patch | — | The storm tracker is ready sooner | The Christmas list (Dec) |
-| 1.66.000 | 2026-12-30 | Update | — | The live storm tracker | The Christmas list (Dec) |
+| 1.66.003 | 2026-12-30 | Patch | — | GFS and GEFS are read faster | The Christmas list (Dec) |
+| 1.66.002 | 2026-12-30 | Patch | bb8f9cf | Pictures are saved to Photos | The Christmas list (Dec) |
+| 1.66.001 | 2026-12-30 | Patch | 09f5a3e | The storm tracker is ready sooner | The Christmas list (Dec) |
+| 1.66.000 | 2026-12-30 | Update | c01ece8 | The live storm tracker | The Christmas list (Dec) |
 | 1.65.003 | 2026-12-30 | Patch | c23e672 | The storm tracker's work on the server | The Christmas list (Dec) |
 | 1.65.002 | 2026-12-30 | Patch | 985ff06 | New ECMWF runs are read faster | The Christmas list (Dec) |
 | 1.65.001 | 2026-12-30 | Patch | 2a8136b | The satellite layer is live | The Christmas list (Dec) |

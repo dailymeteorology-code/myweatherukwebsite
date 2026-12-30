@@ -70,14 +70,25 @@ def of_grib(raw):
                    m['jDirectionIncrementInDegrees'] * (-1 if la1 < la0 else 1), m['iDirectionIncrementInDegrees'])
 
 
+GFS = ('https://storage.googleapis.com/global-forecast-system', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com')
+
+
 def gfs(run, h):
-    from nova.io_aws import get
-    u = f'https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.{run:%Y%m%d}/{run:%H}/atmos/gfs.t{run:%H}z.pgrb2.0p25.f{h:03d}'
-    rows = [r.split(':') for r in get(u + '.idx', tries=4, timeout=20).decode().splitlines()]
+    from nova.io_aws import get as ask
+    f = f'gfs.{run:%Y%m%d}/{run:%H}/atmos/gfs.t{run:%H}z.pgrb2.0p25.f{h:03d}'
+
+    def get(end='', rng=None):                              # Google's copy first: 3.5 MB a second to the server, Amazon's 0.1 (30 Dec 2026)
+        for host in GFS:
+            try:
+                return ask(f'{host}/{f}{end}', rng, tries=2, timeout=30)
+            except Exception as e:                          # noqa: BLE001
+                bad = e
+        raise bad
+    rows = [r.split(':') for r in get('.idx').decode().splitlines()]
     out = []
     for name in ('PRMSL', 'GUST'):
         i = next(i for i, r in enumerate(rows) if r[3] == name)
-        out.append(of_grib(get(u, (int(rows[i][1]), int(rows[i + 1][1]) - 1), tries=4, timeout=40)))
+        out.append(of_grib(get('', (int(rows[i][1]), int(rows[i + 1][1]) - 1))))
     return out[0] / 100, out[1] * MPH
 
 
