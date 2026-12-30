@@ -1,0 +1,373 @@
+"""Where the storm is, hour by hour (30 Dec 2026, the user: "add a live tracker of Storm Eric. It should follow the storm when it moves").
+
+  python track.py run  DIR MODEL 2026-12-30T12:00Z     fetch one run's sea-level pressure and gusts, follow the low in it   -> DIR/runs/MODEL-<run>.npz, .json
+  python track.py join DIR                             one track from the newest runs, and the isobars of every hour         -> DIR/track.json, DIR/lines/<hour>.json
+
+Three models at most, the ones with the best record for pressure over the Atlantic: the Met Office's Global (10 km), ECMWF's (9 km, open at 0.25 degrees)
+and NOAA's GFS (0.25 degrees). No instrument gives the centre of a low at sea minute by minute; a run's first hours, which start from every ship, buoy,
+aircraft and satellite report there is, are the best account of it. The hours gone by keep the run that was newest then.
+
+A low found in each model is a place, a pressure and a gust. The three are averaged, and their fields are slid on to the average place before they are
+averaged themselves, so that the isobars close round the marked centre and stay as deep as the models have them."""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import json
+import os
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+from scipy import ndimage as nd
+
+HERE = Path(__file__).resolve().parent
+for p in ('tools/tcm-nova', 'tools/modeldata'):
+    sys.path.insert(0, str(HERE.parents[1] / p))
+STORM = json.loads((HERE / 'storm.json').read_text(encoding='utf-8'))
+H = timedelta(hours=1)
+LA, LO = np.arange(72, 29.9, -.25), np.arange(-75, 40.1, .25)
+R, KM, MPH = 6371.0, 111.195, 2.236936
+NAMES = {'mo': 'Met Office', 'ec': 'ECMWF', 'gfs': 'NOAA GFS'}
+NEAR = 600                                                  # km round the centre in which its gusts are looked for
+
+
+def at(s):
+    return datetime.strptime(s, '%Y-%m-%dT%H:%MZ').replace(tzinfo=timezone.utc)
+
+
+def iso(t):
+    return t.strftime('%Y-%m-%dT%H:%MZ')
+
+
+T_SEED, T_FROM, T_END = at(STORM['seed'][0]), at(STORM['from']), at(STORM['until'])
+
+
+def dist(la1, lo1, la2, lo2):
+    a, b = np.radians(la1), np.radians(la2)
+    return R * np.arccos(np.clip(np.sin(a) * np.sin(b) + np.cos(a) * np.cos(b) * np.cos(np.radians(lo1 - lo2)), -1, 1))
+
+
+# ── fetching ──────────────────────────────────────────────────────────────────
+def on_grid(a, la0, lo0, dla, dlo):
+    """A global field (rows from la0, columns from lo0, signed steps in degrees) on the tracker's grid."""
+    a = np.asarray(a, 'f4')
+    if a[0].size and abs(a.shape[1] * dlo - 360) < 1.5 * dlo:
+        a = np.concatenate([a[:, -3:], a, a[:, :4]], 1)
+        lo0 -= 3 * dlo
+    fy, fx = (LA - la0) / dla, ((LO - lo0) % 360) / dlo
+    return nd.map_coordinates(a, np.meshgrid(fy, fx, indexing='ij'), order=1, mode='nearest').astype('f4')
+
+
+def of_grib(raw):
+    from nova.io_aws import decode_grib
+    v, m = decode_grib(raw)
+    la0, la1 = m['latitudeOfFirstGridPointInDegrees'], m['latitudeOfLastGridPointInDegrees']
+    return on_grid(np.reshape(v, (m['Nj'], m['Ni'])), la0, m['longitudeOfFirstGridPointInDegrees'],
+                   m['jDirectionIncrementInDegrees'] * (-1 if la1 < la0 else 1), m['iDirectionIncrementInDegrees'])
+
+
+def gfs(run, h):
+    from nova.io_aws import get
+    u = f'https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.{run:%Y%m%d}/{run:%H}/atmos/gfs.t{run:%H}z.pgrb2.0p25.f{h:03d}'
+    rows = [r.split(':') for r in get(u + '.idx', tries=4, timeout=20).decode().splitlines()]
+    out = []
+    for name in ('PRMSL', 'GUST'):
+        i = next(i for i, r in enumerate(rows) if r[3] == name)
+        out.append(of_grib(get(u, (int(rows[i][1]), int(rows[i + 1][1]) - 1), tries=4, timeout=40)))
+    return out[0] / 100, out[1] * MPH
+
+
+def ec(run, h):
+    from mdata import ecm
+    base = lambda host: f'{host}/{run:%Y%m%d}/{run:%H}z/ifs/0p25/oper/{run:%Y%m%d%H}0000-{h}h-oper-fc'      # noqa: E731
+    rows = {r['param']: r for r in ecm.index(run, base) if r.get('levtype') == 'sfc'}
+    want = [rows['msl']] + [rows[k] for k in ('10fg3', '10fg', '10fg6') if k in rows][:1]
+    got = ecm.pieces(run, base, [(r['_offset'], r['_offset'] + r['_length'] - 1, i) for i, r in enumerate(want)])
+    return of_grib(got[0]) / 100, of_grib(got[1]) * MPH if len(want) > 1 else None
+
+
+def mo(run, h):
+    from nova.io_aws import get, open_nc
+    out = []
+    for name in ('pressure_at_mean_sea_level', 'wind_gust_at_10m'):
+        v = run + h * H
+        try:
+            blob = get('https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/'
+                       f'{run:%Y%m%dT%H%MZ}/{v:%Y%m%dT%H%MZ}-PT{h:04d}H00M-{name}.nc', tries=4, timeout=60)
+        except Exception:
+            if out:
+                out.append(None)                            # (no gusts at the hour the run starts)
+                break
+            raise
+        with open_nc(blob) as d:
+            x = next(x for x in d.variables.values() if x.ndim == 2 and x.dimensions == ('latitude', 'longitude'))
+            la, lo = d['latitude'][:], d['longitude'][:]
+            out.append(on_grid(np.ma.filled(x[:], np.nan), float(la[0]), float(lo[0]), float(la[1] - la[0]), float(lo[1] - lo[0])))
+    return out[0] / 100, None if out[1] is None else out[1] * MPH
+
+
+#: how a run is read, the hours between two of its steps, how many files at once
+MODELS = {'mo': (mo, 3, 3), 'ec': (ec, 3, 6), 'gfs': (gfs, 1, 8)}
+
+
+# ── following ─────────────────────────────────────────────────────────────────
+def smooth(f, km):
+    """A Gaussian of the same width in kilometres at every latitude."""
+    s = km / (.25 * KM)
+    g = nd.gaussian_filter1d(f, s, axis=0, mode='nearest')
+    c = np.cos(np.radians(LA))
+    return np.stack([nd.gaussian_filter1d(g[j], s / c[j], mode='nearest') for j in range(len(LA))])
+
+
+def spin(p):
+    """The wind's turning round a point, from the pressure alone (1e-5 per second)."""
+    dy = .25 * KM * 1e3
+    c, f = np.cos(np.radians(LA))[:, None], 2 * 7.292e-5 * np.sin(np.radians(LA))[:, None]
+    q = p * 100
+    lap = (np.roll(q, 1, 0) + np.roll(q, -1, 0) - 2 * q) / dy ** 2 + (np.roll(q, 1, 1) + np.roll(q, -1, 1) - 2 * q) / (dy * c) ** 2
+    lap[[0, -1]] = 0
+    lap[:, [0, -1]] = 0
+    return lap / (1.25 * f) * 1e5
+
+
+def between(f, j, i):
+    """Where an extreme lies between the cells, from a parabola through its neighbours."""
+    def off(a, b, c):
+        d = a - 2 * b + c
+        return 0 if abs(d) < 1e-9 else float(np.clip(.5 * (a - c) / d, -.5, .5))
+    return LA[j] - .25 * off(f[j - 1, i], f[j, i], f[j + 1, i]), LO[i] + .25 * off(f[j, i - 1], f[j, i], f[j, i + 1])
+
+
+def lows(p):
+    """Every low of a pressure field: [lat, lon, hPa, spin, closed]. An open wave (a young storm without a closed isobar) counts by its spin."""
+    A, Z = smooth(p, 45), spin(smooth(p, 110))
+    size = (13, 21)
+    low = (nd.minimum_filter(A, size) == A)
+    top = (nd.maximum_filter(Z, size) == Z) & (Z > 2)
+    for m in (low, top):
+        m[:4] = m[-4:] = False
+        m[:, :4] = m[:, -4:] = False
+    out = []
+    for j, i in np.argwhere(low):
+        z = float(Z[max(0, j - 6):j + 7, max(0, i - 9):i + 10].max())
+        if z > 2:
+            la, lo = between(A, j, i)
+            out.append((la, lo, float(p[max(0, j - 2):j + 3, max(0, i - 3):i + 4].min()), z, 1))
+    for j, i in np.argwhere(top):
+        la, lo = between(Z, j, i)
+        if all(dist(la, lo, x[0], x[1]) > 250 for x in out if x[4]):
+            out.append((la, lo, float(p[j, i]), float(Z[j, i]), 0))
+    return np.array(out, float).reshape(-1, 5)
+
+
+def follow(times, found, seed_t, seed):
+    """The storm among the lows of every time: from the seed on, and from the seed back. Each step takes the low nearest to where the storm should have
+    got to, a closed and a strong one before a weak one. -> {time: (lat, lon, hPa, spin, closed)}"""
+    k0 = int(np.argmin([abs((t - seed_t).total_seconds()) for t in times]))
+    c = found[k0]
+    if not len(c):
+        return {}
+    away = abs((times[k0] - seed_t).total_seconds()) / 3600
+    d = dist(c[:, 0], c[:, 1], *seed)
+    cost = (d / (350 + 60 * away)) ** 2 - .25 * np.sqrt(np.clip(c[:, 3], 0, 25)) - .4 * c[:, 4]
+    if d[np.argmin(cost)] > 900 + 80 * away:
+        return {}
+    first = c[np.argmin(cost)]
+    out = {times[k0]: tuple(first)}
+    for way in (1, -1):
+        pos, vel, t0, k = first, None, times[k0], k0 + way
+        while 0 <= k < len(times):
+            dt = (times[k] - t0).total_seconds() / 3600
+            v = vel if vel is not None else np.zeros(2)
+            want = pos[:2] + v * dt
+            c = found[k]
+            if len(c):
+                d = dist(c[:, 0], c[:, 1], *want)
+                room = (90 if vel is None else 45) * abs(dt) + 90
+                cost = (d / room) ** 2 - .2 * np.sqrt(np.clip(c[:, 3], 0, 25)) - .3 * c[:, 4]
+                i = int(np.argmin(np.where(d < 2.6 * room, cost, 1e9)))
+                if d[i] < 2.6 * room and dist(c[i, 0], c[i, 1], *pos[:2]) < 130 * abs(dt) + 120:
+                    now = (c[i, :2] - pos[:2]) / dt
+                    vel = now if vel is None else .5 * vel + .5 * now
+                    pos, t0 = c[i], times[k]
+                    out[times[k]] = tuple(c[i])
+            if abs((times[k] - t0).total_seconds()) > 7 * 3600:
+                break                                       # lost, or not born yet
+            k += way
+    return dict(sorted(out.items()))
+
+
+def gust_near(g, la, lo):
+    if g is None:
+        return None
+    y, x = np.meshgrid(LA, LO, indexing='ij')
+    near = dist(y, x, la, lo) < NEAR
+    v = g[near]
+    return float(np.nanmax(smooth_small(np.where(near, g, np.nan)))) if v.size and np.isfinite(v).any() else None
+
+
+def smooth_small(g):
+    """A gust that one cell alone has is noise: the middle of each 3 by 3 cells."""
+    return nd.median_filter(np.nan_to_num(g), 3)
+
+
+# ── the two jobs ──────────────────────────────────────────────────────────────
+def put(path, data):
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_bytes(data if isinstance(data, bytes) else data.encode('utf-8'))
+    os.replace(tmp, path)
+
+
+def run_job(folder, model, run):
+    read, step, many = MODELS[model]
+    last = min((T_END - run) / H, 72)
+    hours = [h for h in range(0, int(last) + 1, step) if run + h * H >= T_FROM - 3 * H]
+    P, G = {}, {}
+    with cf.ThreadPoolExecutor(many) as ex:
+        for h, r in zip(hours, ex.map(lambda h: attempt(read, run, h), hours)):
+            if r is not None:
+                P[h], G[h] = r
+    if len(P) < 4:
+        raise SystemExit(f'only {len(P)} of {len(hours)} hours')
+    have = sorted(P)
+    times = [run + h * H for h in have]
+    with cf.ThreadPoolExecutor(2) as ex:
+        found = list(ex.map(lambda h: lows(P[h]), have))
+    tr = follow(times, found, T_SEED, STORM['seed'][1:])
+    d = folder / 'runs'
+    d.mkdir(parents=True, exist_ok=True)
+    name = f'{model}-{run:%Y%m%dT%HZ}'
+    q = np.stack([np.clip(np.round((P[h] - 1000) * 100), -32000, 32000).astype('i2') for h in have])
+    tmp = d / f'{name}.tmp.npz'
+    np.savez_compressed(tmp, p=q, h=np.array(have, 'i2'))
+    os.replace(tmp, d / f'{name}.npz')
+    pts = [dict(t=iso(t), lat=round(x[0], 2), lon=round(x[1], 2), hpa=round(x[2], 1), closed=int(x[4]),
+                gust=None if (g := gust_near(G[int((t - run) / H)], x[0], x[1])) is None else round(g)) for t, x in tr.items()]
+    put(d / f'{name}.json', json.dumps(dict(model=model, run=iso(run), storm=STORM['id'], points=pts)))
+    print(f'{NAMES[model]} {run:%d %HZ}: {len(have)} hours, the low in {len(pts)} of them')
+
+
+def attempt(read, run, h):
+    for k in range(3):
+        try:
+            return read(run, h)
+        except Exception as e:                              # noqa: BLE001
+            err = e
+            time.sleep(1.5 * k)
+    print(f'T+{h}: {err}', file=sys.stderr)
+    return None
+
+
+def spot(points, t):
+    """A run's low at an hour, on the straight way between its two nearest: (lat, lon, hPa, gust), or None outside its life."""
+    ts = [at(p['t']) for p in points]
+    if not ts or t < ts[0] or t > ts[-1]:
+        return None
+    k = max(i for i, x in enumerate(ts) if x <= t)
+    a, b = points[k], points[min(k + 1, len(ts) - 1)]
+    gap = (ts[min(k + 1, len(ts) - 1)] - ts[k]) / H
+    if gap > 6.5:
+        return None
+    w = ((t - ts[k]) / H) / gap if gap else 0
+    mix = lambda q: None if a[q] is None and b[q] is None else (a[q] if b[q] is None else b[q] if a[q] is None else a[q] * (1 - w) + b[q] * w)   # noqa: E731
+    return mix('lat'), mix('lon'), mix('hpa'), mix('gust')
+
+
+def slid(p, frm, to):
+    """The field with what is round `frm` moved to `to`: whole near the storm, less and less farther out, nothing from 2,000 km on."""
+    y, x = np.meshgrid(LA, LO, indexing='ij')
+    w = np.exp(-(dist(y, x, *to) / 900) ** 2)
+    dj, di = (to[0] - frm[0]) / -.25, (to[1] - frm[1]) / .25
+    jj, ii = np.indices(p.shape)
+    return nd.map_coordinates(p, [jj - w * dj, ii - w * di], order=1, mode='nearest')
+
+
+def isobars(p, step=4):
+    """[[hPa, [lon, lat, lon, lat ...]], ...]"""
+    import contourpy
+    c = contourpy.contour_generator(LO, LA, nd.gaussian_filter(p, 1.6))
+    out = []
+    for v in range(int(np.ceil(p.min() / step)) * step, int(p.max()) + 1, step):
+        for ln in c.lines(float(v)):
+            if len(ln) < 14:
+                continue
+            ln = np.vstack([ln[::2], ln[-1:]])
+            out.append([v, [round(float(k), 2) for k in ln.ravel()]])
+    return out
+
+
+def join_job(folder):
+    runs = {}
+    for f in sorted((folder / 'runs').glob('*.json')):
+        j = json.loads(f.read_text())
+        if j['storm'] == STORM['id'] and j['model'] in MODELS and len(j['points']) >= 3 and f.with_suffix('.npz').exists():
+            runs.setdefault(j['model'], []).append((at(j['run']), j['points'], f.with_suffix('.npz')))
+    if not runs:
+        raise SystemExit('no run has the storm')
+    kept = {}
+
+    def field(f, t, run, c0):
+        """The run's pressure at an hour; between two of its steps, both slid to where the low is then."""
+        if f not in kept:
+            z = np.load(f)
+            kept[f] = {int(h): k for k, h in enumerate(z['h'])}, z['p']
+        at_, q = kept[f]
+        h = (t - run) / H
+        lo_, hi = max((k for k in at_ if k <= h), default=None), min((k for k in at_ if k >= h), default=None)
+        if lo_ is None or hi is None:
+            return None
+        get = lambda k: q[at_[k]].astype('f4') / 100 + 1000                                   # noqa: E731
+        if lo_ == hi:
+            return get(lo_)
+        w, pts, out = (h - lo_) / (hi - lo_), next(p for r, p, g in sum(runs.values(), []) if g == f), 0
+        for k, part in ((lo_, 1 - w), (hi, w)):
+            c = spot(pts, run + k * H)
+            out = out + part * (slid(get(k), c[:2], c0) if c else get(k))
+        return out
+
+    lines, track, now = folder / 'lines', [], datetime.now(timezone.utc)
+    lines.mkdir(exist_ok=True)
+    t, used = T_FROM - 3 * H, {}
+    while t <= T_END:
+        got = []
+        for m, rs in runs.items():
+            ready = [r for r in rs if r[0] <= t]
+            for run, pts, f in reversed(ready or rs[:1]):     # the newest run that had begun by then
+                s = spot(pts, t)
+                if s:
+                    got.append((m, run, pts, f, s))
+                    break
+        if got:
+            la, lo, hpa = (float(np.mean([g[4][k] for g in got])) for k in range(3))
+            gu = [g[4][3] for g in got if g[4][3] is not None]
+            track.append(dict(t=iso(t), lat=round(la, 2), lon=round(lo, 2), hpa=round(hpa, 1), gust=round(float(np.median(gu))) if gu else None,
+                              spread=round(float(max(dist(la, lo, g[4][0], g[4][1]) for g in got))), n=len(got)))
+            key = '+'.join(f'{g[0]}{g[1]:%d%H}' for g in got)
+            out = lines / f'{t:%Y%m%dT%HZ}.json'
+            if t <= now + 30 * H and t >= now - 50 * H:
+                old = json.loads(out.read_text()).get('of') if out.exists() else None
+                if old != key:
+                    F = [slid(p, g[4][:2], (la, lo)) for g in got if (p := field(g[3], t, g[1], g[4][:2])) is not None]
+                    if F:
+                        put(out, json.dumps(dict(t=iso(t), of=key, lines=isobars(np.mean(F, 0))), separators=(',', ':')))
+            for m, run, *_ in got:
+                used[m] = max(used.get(m, run), run)
+        t += H
+    if len(track) < 3:
+        raise SystemExit('the storm is not in the runs')
+    for p in track:
+        f = lines / f'{at(p["t"]):%Y%m%dT%HZ}.json'
+        p['lines'] = json.loads(f.read_text())['of'] if f.exists() else None
+    put(folder / 'track.json', json.dumps(dict(storm=STORM['id'], updated=iso(now), track=track,
+                                               models=[dict(id=m, name=NAMES[m], run=iso(r)) for m, r in used.items()])))
+    print(f'{len(track)} hours from {track[0]["t"]} to {track[-1]["t"]}, {sum(bool(p["lines"]) for p in track)} with isobars')
+
+
+if __name__ == '__main__':
+    job, folder = sys.argv[1], Path(sys.argv[2])
+    if job == 'run':
+        run_job(folder, sys.argv[3], at(sys.argv[4]))
+    else:
+        join_job(folder)
