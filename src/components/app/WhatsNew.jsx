@@ -35,6 +35,7 @@ const number = (v) => { const [a, b] = String(v).split('.').map(Number); return 
 
 function shouldShow() {
   try {
+    if (window.name === 'mwuk-on-air') return false;                                 // a page shown on the live stream
     if (new URLSearchParams(window.location.search).has('whatsnew')) return true;     // a link that opens it again
     if (!(number(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '') >= number(UPDATE))) return false;
     if (sessionStorage.getItem(KEY)) return false;

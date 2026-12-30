@@ -34,6 +34,7 @@ const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'aria-valuetex
   'prefix', 'suffix']);
 const TEXT_KEYS = new Set([...TEXT_ATTRS, 'name', 'short', 'long', 'summary', 'detail', 'headline', 'tip', 'help', 'body', 'cta', 'action', 'word', 'reason', 'error']);
 
+const SKIP_DIRS = ['components/livestream/'];             // the live stream's studio and its picture: admin only, and English on air
 const reads = (s) => /[A-Za-z]{2}/.test(s);
 /* class lists, paths, colours, ids, CSS and code: not text */
 function codey(s, loose = false) {
@@ -91,7 +92,7 @@ const patternCodey = (t) => t.includes('**') || /[a-z]_\{|\}_|\.(png|jpg|svg)|px
 while (queue.length) {
   const file = queue.shift();
   const rel = path.relative(SRC, file).replace(/\\/g, '/');
-  if (visited.has(file) || SKIP.has(rel)) continue;
+  if (visited.has(file) || SKIP.has(rel) || SKIP_DIRS.some((d) => rel.startsWith(d))) continue;
   visited.add(file);
   const code = fs.readFileSync(file, 'utf8');
   let ast;

@@ -51,7 +51,7 @@ function LayoutContent({ children, currentPageName }) {
           {children}
         </div>
       <AppTabBar />
-      {isHome && <FirstVisitNotices />}
+      {isHome && window.name !== 'mwuk-on-air' && <FirstVisitNotices />}
       {/* the update's news, on the first three visits after it (WhatsNew.jsx) */}
       <WhatsNew />
     </div>
