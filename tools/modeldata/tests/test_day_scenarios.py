@@ -19,6 +19,9 @@ new, last = S.sort_members({'a': run((25, 15, 10))}, {'a': run((10, 15, 25))}, b
 now = [int((new['a'] == new['a'][k]).sum()) for k in (0, 25, 40)]
 was = [int((last['a'] == new['a'][k]).sum()) for k in (0, 25, 40)]
 assert now == [25, 15, 10] and was == [10, 15, 25], (now, was)          # a scenario is the same one in both runs
+two, _ = S.sort_members({'a': run((25, 15, 10))}, {}, box, 2)
+four, _ = S.sort_members({'a': run((25, 15, 10))}, {'a': run((10, 15, 25))}, box, 4)
+assert len(set(two['a'].tolist())) == 2 and len(set(four['a'].tolist())) == 4    # as many as are asked for
 X = run((3, 3, 3)).astype(float)
 F = S.fewer(X)
 assert abs(np.linalg.norm(F[0] - F[5]) - np.linalg.norm(X[0] - X[5])) < 1e-6

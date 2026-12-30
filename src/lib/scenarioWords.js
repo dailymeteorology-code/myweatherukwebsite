@@ -6,13 +6,13 @@ export const SAME_WITHIN = 5;
 
 export const RANKS = ['Most likely', 'Less likely', 'Least likely'];
 
-/** The names of the three by their shares, highest first. Shares that are equal are not told apart. */
+/** What each scenario is called by its share, in whatever order they stand. Shares that are equal are not told apart; of more than three only the
+    likeliest and the least likely are named, and one alone is not. */
 export function rankNames(pcts) {
-  const [a, b, c] = pcts;
-  if (a === b && b === c) return ['Equally likely', 'Equally likely', 'Equally likely'];
-  if (a === b) return ['Joint most likely', 'Joint most likely', 'Least likely'];
-  if (b === c) return ['Most likely', 'Joint least likely', 'Joint least likely'];
-  return RANKS;
+  const most = Math.max(...pcts), least = Math.min(...pcts), alike = (v) => pcts.filter((p) => p === v).length > 1;
+  if (pcts.length < 2) return pcts.map(() => '');
+  if (most === least) return pcts.map(() => 'Equally likely');
+  return pcts.map((p) => (p === most ? (alike(p) ? 'Joint most likely' : RANKS[0]) : p === least ? (alike(p) ? 'Joint least likely' : RANKS[2]) : pcts.length === 3 ? RANKS[1] : ''));
 }
 
 /** Whether a scenario gains or loses support since the run before: { id, label, detail }. `change` is in points of a hundred, `was` the share then
@@ -65,6 +65,20 @@ export function trackWords(card) {
   if (lat > 50.8) return 'The low crosses southern England';
   if (lat > 49.4) return 'The low runs along the Channel';
   return 'The low passes south, over France';
+}
+
+/** When the low reaches the UK's middle, and how deep it is at midday: "Fri 1 Jan, about 10:00 · 979 hPa". The hour only where its track gets there. */
+export function whenWords({ low, track = [] }) {
+  if (!low) return '';
+  const x = -2.5;
+  for (let i = 1; i < track.length; i += 1) {
+    const a = track[i - 1], b = track[i];
+    if (a.lon < x && b.lon >= x) {
+      const t = new Date(Math.round((Date.parse(a.at) + ((x - a.lon) / (b.lon - a.lon)) * (Date.parse(b.at) - Date.parse(a.at))) / 3600e3) * 3600e3), say = (o) => t.toLocaleString('en-GB', { timeZone: 'Europe/London', ...o });
+      return `${say({ weekday: 'short' })} ${say({ day: 'numeric', month: 'short' })}, about ${say({ hour: '2-digit', minute: '2-digit' })} · ${low.p} hPa`;
+    }
+  }
+  return `${low.p} hPa at midday`;
 }
 
 /** What it brings the UK, in two short sentences at most. */

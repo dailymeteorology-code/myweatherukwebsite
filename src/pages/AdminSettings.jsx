@@ -1809,7 +1809,7 @@ function StormGraphicTab({ logoUrl }) {
 function PastFutureTools({ logoUrl }) {
   const [sub, setSub] = useState('scenario');
   const SUBS = [
-    { id: 'scenario', label: 'Scenarios',          icon: Layers,    color: '#34d399', desc: 'Three ways a day could go, from the ensembles, and which gains support' },
+    { id: 'scenario', label: 'Scenarios',          icon: Layers,    color: '#34d399', desc: 'The ways a day could go: from the ensembles, or your own forecast with drawing tools' },
     { id: 'climate',  label: 'Monthly Climate',   icon: CloudRain, color: '#22d3ee', desc: 'Rainfall, temperature, sun & cloud vs the 1991–2020 average' },
     { id: 'traffic',  label: 'Likelihood Card',   icon: Activity,  color: '#38bdf8', desc: 'Traffic-light risk tiers for social' },
     { id: 'board',    label: 'Drawing Board',     icon: PenLine,   color: '#a78bfa', desc: 'Three maps to draw on by hand: fronts, arrows, areas' },

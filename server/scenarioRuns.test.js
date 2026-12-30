@@ -2,16 +2,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scenarioAsked, scenarioKeeper } from './scenarioRuns.js';
-import { dayWords, effectWords, rankNames, sourceWords, supportOf, trackWords } from '../src/lib/scenarioWords.js';
+import { dayWords, effectWords, rankNames, sourceWords, supportOf, trackWords, whenWords } from '../src/lib/scenarioWords.js';
 import { amountAt, isobars, unpack } from '../src/components/scenario/scenarioDraw.js';
 
 const GRID = { x0: -1935000, yTop: 2145000, dx: 30000, nx: 147, ny: 123 };
 const NOW = Date.parse('2026-12-29T20:00:00Z');
 
 test('a question is a real day within reach and one of the ensembles, or all', () => {
-  assert.deepEqual(scenarioAsked({ day: '2027-01-01' }, NOW), { day: '2027-01-01', from: 'all' });
-  assert.deepEqual(scenarioAsked({ day: '2026-12-29', from: 'gefs' }, NOW), { day: '2026-12-29', from: 'gefs' });
-  for (const bad of [{}, { day: '2026-12-28' }, { day: '2027-01-15' }, { day: '2027-02-31' }, { day: '2027-01-01; ls' }, { day: ['2027-01-01'] }, { day: '2027-01-01', from: 'ukv' }]) assert.equal(scenarioAsked(bad, NOW), null, JSON.stringify(bad));
+  assert.deepEqual(scenarioAsked({ day: '2027-01-01' }, NOW), { day: '2027-01-01', from: 'all', n: 3 });
+  assert.deepEqual(scenarioAsked({ day: '2026-12-29', from: 'gefs', n: '5' }, NOW), { day: '2026-12-29', from: 'gefs', n: 5 });
+  for (const bad of [{}, { day: '2026-12-28' }, { day: '2027-01-15' }, { day: '2027-02-31' }, { day: '2027-01-01; ls' }, { day: ['2027-01-01'] }, { day: '2027-01-01', from: 'ukv' }, { day: '2027-01-01', n: '6' }, { day: '2027-01-01', n: '3; ls' }, { day: '2027-01-01', n: ['3'] }]) assert.equal(scenarioAsked(bad, NOW), null, JSON.stringify(bad));
 });
 
 test('one is worked out at a time, an answer stands, and a failure is told once and tried again', async () => {
@@ -46,6 +46,10 @@ test('the ranks never tell equal shares apart', () => {
   assert.deepEqual(rankNames([42, 36, 22]), ['Most likely', 'Less likely', 'Least likely']);
   assert.deepEqual(rankNames([40, 40, 20]), ['Joint most likely', 'Joint most likely', 'Least likely']);
   assert.deepEqual(rankNames([50, 25, 25]), ['Most likely', 'Joint least likely', 'Joint least likely']);
+  assert.deepEqual(rankNames([20, 50, 30]), ['Least likely', 'Most likely', 'Less likely']);                  // in whatever order they stand
+  assert.deepEqual(rankNames([40, 30, 20, 10]), ['Most likely', '', '', 'Least likely']);
+  assert.deepEqual(rankNames([50, 50]), ['Equally likely', 'Equally likely']);
+  assert.deepEqual(rankNames([100]), ['']);
 });
 
 test('the words follow the figures', () => {
@@ -57,6 +61,10 @@ test('the words follow the figures', () => {
   assert.match(trackWords({ low: { lat: 55, lon: -12.7 }, track: [] }), /still west of Ireland/);
   assert.equal(effectWords({ regions: { gust: { wales: 30 }, snow: { wales: 3 }, rain: {} } }), 'Little or no snow. No strong winds for the UK.');
   assert.equal(effectWords({ regions: {} }), '');
+  const way = [{ lat: 50, lon: -10, at: '2027-01-01T00:00:00+00:00' }, { lat: 50, lon: -5, at: '2027-01-01T06:00:00+00:00' }, { lat: 50, lon: 0, at: '2027-01-01T12:00:00+00:00' }];
+  assert.equal(whenWords({ low: { p: 979 }, track: way }), 'Fri 1 Jan, about 09:00 · 979 hPa');
+  assert.equal(whenWords({ low: { p: 979 }, track: way.slice(0, 2) }), '979 hPa at midday');
+  assert.equal(whenWords({ low: null }), '');
   assert.equal(dayWords('2027-01-01'), 'Friday 1 January 2027');
   assert.equal(sourceWords({ members: 100, models: [{ id: 'ecmwf_ens', run: '2026-12-29T06:00:00+00:00' }, { id: 'aifs_ens', run: '2026-12-29T12:00:00+00:00' }] }), '100 forecasts from ECMWF 06Z and ECMWF AI 12Z, 29 Dec');
 });
@@ -69,17 +77,19 @@ test('a line of equal pressure round a low is one closed line', () => {
   assert.ok(Math.hypot(lines[988][0][0][0] - lines[988][0].at(-1)[0], lines[988][0][0][1] - lines[988][0].at(-1)[1]) < 0.01);
 });
 
-test('a town is told its snow before its rain, and nothing where there is next to none', () => {
+test('a town is told the figure of the layer on the map, and nothing where there is next to none', () => {
   const g = GRID, all = (v) => new Float32Array(g.nx * g.ny).fill(v), at = (f, layer = 'wet') => amountAt(f, g, layer, -1.9, 52.5);
-  assert.deepEqual(at({ snow: all(3.25), rain: all(9) }), { kind: 'snow', v: 3 });
-  assert.deepEqual(at({ snow: all(0.75), rain: all(9.5) }), { kind: 'rain', v: 10 });        // under a centimetre is not told as one
+  assert.deepEqual(at({ snow: all(64), rain: all(9.5) }), { v: 10, unit: ' mm' });
+  assert.deepEqual(at({ snow: all(64), rain: all(9) }, 'snow'), { v: 64, unit: '%' });                       // how likely, never how deep
+  assert.equal(at({ snow: all(3) }, 'snow'), null);
   assert.equal(at({ snow: all(0), rain: all(0.4) }), null);
-  assert.deepEqual(at({ gust: all(58) }, 'gust'), { kind: 'gust', v: 58 });
+  assert.deepEqual(at({ gust: all(58) }, 'gust'), { v: 58, unit: ' mph' });
   assert.equal(at({}, 'gust'), null);
 });
 
 test('the amounts come back as the server packed them', () => {
-  const b = (a) => Buffer.from(a).toString('base64'), f = unpack({ amounts: { snow: b([4, 255, 13]), rain: b([5]), gust: b([60]) } });
-  assert.deepEqual([...f.snow], [1, NaN, 3.25]);
+  const b = (a) => Buffer.from(a).toString('base64'), f = unpack({ amounts: { snowy: b([4, 255, 63]), snow: b([4, 255, 13]), rain: b([5]), gust: b([60]) } });
+  assert.deepEqual([...f.snow], [4, NaN, 63]);                                // the share of the forecasts with snow
+  assert.deepEqual([...unpack({ amounts: { snow: b([4, 3, 255]) } }).snow], [50, 0, NaN]);   // a graphic saved before there was one
   assert.equal(f.rain[0], 2.5); assert.equal(f.gust[0], 60); assert.equal(f.mslp, null);
 });

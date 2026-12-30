@@ -1,6 +1,6 @@
-/* The Scenarios graphic's three ways a day could go (29 Dec 2026), for the admin's Graphic Studio.
+/* The Scenarios graphic's ways a day could go (29 Dec 2026; two to five of them since 30 Dec), for the admin's Graphic Studio.
 
-     GET /api/pastfuture/scenarios?day=2027-01-01&from=all|ecmwf_ens|aifs_ens|gefs|icon_eps[&again=1]     (admin)
+     GET /api/pastfuture/scenarios?day=2027-01-01&from=all|ecmwf_ens|aifs_ens|gefs|icon_eps[&n=2-5][&again=1]     (admin)
 
    { state: 'ready', ...the answer } or { state: 'making', done, total, what } while tools/modeldata/mdata/day_scenarios.py works it out (the page asks
    again every two seconds), or { state: 'failed', error }. The first time for a day takes a few minutes, as the members of two runs of every ensemble
@@ -16,18 +16,18 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const AHEAD_DAYS = 16;
 
 /** The question as asked, or null when it cannot be one: a day from today to sixteen days ahead, and one of the ensembles or all. */
-export function scenarioAsked({ day, from = 'all' } = {}, now = Date.now()) {
-  if (typeof day !== 'string' || !DAY_RE.test(day) || !SCENARIO_FROM.includes(from)) return null;
+export function scenarioAsked({ day, from = 'all', n = '3' } = {}, now = Date.now()) {
+  if (typeof day !== 'string' || !DAY_RE.test(day) || !SCENARIO_FROM.includes(from) || typeof n !== 'string' || !/^[2-5]$/.test(n)) return null;
   const t = Date.parse(`${day}T00:00:00Z`), today = Math.floor(now / 864e5) * 864e5;
   if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== day || t < today || t > today + AHEAD_DAYS * 864e5) return null;
-  return { day, from };
+  return { day, from, n: Number(n) };
 }
 
 /* the Python, its progress lines given to `tell` */
-function runTool({ day, from }, tell, python) {
+function runTool({ day, from, n }, tell, python) {
   return new Promise((done, fail) => {
     const py = python();
-    const p = spawn(py.cmd, ['-m', 'mdata.day_scenarios', day, from], { cwd: TOOL, windowsHide: true,
+    const p = spawn(py.cmd, ['-m', 'mdata.day_scenarios', day, from, String(n)], { cwd: TOOL, windowsHide: true,
       env: { ...process.env, ...py.env, MDATA_GRID: 'eu', PYTHONIOENCODING: 'utf-8', OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1' } });
     let out = '', err = '', part = '';
     const timer = setTimeout(() => p.kill(), 40 * 60e3);   // all four take a quarter of an hour or more on a busy server; what is read is kept, so another go carries on
@@ -57,7 +57,7 @@ export function scenarioKeeper({ run, now = Date.now, stands = 30 * 60e3, atOnce
   const kept = new Map(), jobs = new Map();
   let line = Promise.resolve();
   return function ask(q, again = false) {
-    const key = `${q.day}/${q.from}`, job = jobs.get(key), had = kept.get(key);
+    const key = `${q.day}/${q.from}/${q.n}`, job = jobs.get(key), had = kept.get(key);
     if (job) return { state: 'making', ...job };
     if (had?.error) { kept.delete(key); return { state: 'failed', error: had.error }; }              // told once: the next question tries again
     if (had && now() - had.at < (again ? atOnce : stands)) return { state: 'ready', ...had.answer };

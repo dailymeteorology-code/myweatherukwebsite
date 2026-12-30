@@ -1,15 +1,15 @@
-"""Three ways a day could go, from the ensembles' members, and whether each gains or loses support (29 Dec 2026).
+"""The ways a day could go, from the ensembles' members, and whether each gains or loses support (29 Dec 2026).
 
-    python -m mdata.day_scenarios 2027-01-01 all|ecmwf_ens|aifs_ens|gefs|icon_eps          (MDATA_GRID=eu)
+    python -m mdata.day_scenarios 2027-01-01 all|ecmwf_ens|aifs_ens|gefs|icon_eps [2-5]    (MDATA_GRID=eu; three scenarios unless told)
 
 For the Graphic Studio's Scenarios graphic (server/scenarioRuns.js runs it, src/components/scenario draws it). The members are read
 straight from ECMWF's, NOAA's and DWD's open data through the readers of the Chances view (mdata/ens.py, mdata/ens_icon.py), but only the few
 steps the day needs, not a whole run.
 
-How the three come about
-    Every member's sea-level pressure round the British Isles at 06, 12 and 18 UTC of the day is sorted into three groups of charts that are
+How they come about (their number is the editor's to choose since 30 Dec 2026)
+    Every member's sea-level pressure round the British Isles at 06, 12 and 18 UTC of the day is sorted into groups of charts that are
     alike (k-means). The members of the newest run and of the run before are sorted TOGETHER, so that a scenario means the same in both, and
-    neither run has the say in what the three are. A scenario's likelihood is its share of the newest run's members, each counting once. Its
+    neither run has the say in what they are. A scenario's likelihood is its share of the newest run's members, each counting once. Its
     support is that share less its share of the run before, model by model the run before: the same models in both.
     What a card shows (the low, its track, snow, gusts, rain) is worked out from the newest run's members of that scenario alone.
 
@@ -61,11 +61,11 @@ REGIONS = {
     's_scotland': [(55.86, -4.25), (55.95, -3.19), (55.07, -3.6)],
     'n_ireland': [(54.6, -5.93), (54.6, -7.3)],
     'n_england': [(53.8, -1.55), (54.98, -1.62), (54.89, -2.94), (53.48, -2.24)],
-    'wales': [(51.48, -3.18), (52.41, -4.08), (53.05, -3.0)],
-    'midlands': [(52.48, -1.89), (52.95, -1.15), (53.23, -0.54)],
+    'wales': [(51.48, -3.18), (52.41, -4.08), (53.05, -3.0), (52.24, -3.38)],
+    'midlands': [(52.48, -1.89), (52.95, -1.15), (53.23, -0.54), (52.71, -2.75), (52.06, -2.72)],
     'e_england': [(52.63, 1.3), (52.2, 0.12)],
     'sw_england': [(50.37, -4.14), (50.26, -5.05), (51.45, -2.59)],
-    'se_england': [(51.5, -0.12), (50.9, -1.4), (51.28, 1.08)],
+    'se_england': [(51.5, -0.12), (50.9, -1.4), (51.28, 1.08), (51.89, -0.52)],
     'ireland': [(53.35, -6.26), (51.9, -8.47), (53.27, -9.05)],
     'n_france': [(48.86, 2.35), (48.39, -4.49), (50.63, 3.06)],
     'low_countries': [(52.37, 4.9), (50.85, 4.35)],
@@ -379,18 +379,18 @@ def packed(a, k, kind, none):
     return base64.b64encode(q.tobytes()).decode()
 
 
-def sort_members(new, last, box):
+def sort_members(new, last, box, k=3):
     """The scenario of every member. new, last: {ensemble: (members, cells) at the compared steps}. Returns ({ens: labels}, {ens: labels})."""
     parts = [('new', e, a) for e, a in new.items()] + [('last', e, a) for e, a in last.items()]
     X = np.concatenate([a for _, _, a in parts])
     ok = np.isfinite(X).all(0) & box
     X = X[:, ok].astype(np.float64)
     X = fewer(X)
-    lab = groups(X)
+    lab = groups(X, k)
     n_new = sum(len(a) for a in new.values())
-    if len(set(lab[:n_new].tolist())) < 3:          # a scenario the newest run no longer has: the newest run's own three then
-        own = groups(X[:n_new])
-        mid = np.array([X[:n_new][own == j].mean(0) for j in range(3)])
+    if len(set(lab[:n_new].tolist())) < k:          # a scenario the newest run no longer has: the newest run's own then
+        own = groups(X[:n_new], k)
+        mid = np.array([X[:n_new][own == j].mean(0) for j in range(k)])
         lab = np.concatenate([own, np.argmin(((X[n_new:, None] - mid[None]) ** 2).sum(2), axis=1)]) if len(X) > n_new else own
     out, at = {'new': {}, 'last': {}}, 0
     for when, e, a in parts:
@@ -399,7 +399,7 @@ def sort_members(new, last, box):
     return out['new'], out['last']
 
 
-def main(day, which):
+def main(day, which, k=3):
     logging.disable(logging.WARNING)
     ens_icon.get = prompt_get                       # in this process only
     if hasattr(os, 'nice'):
@@ -472,11 +472,11 @@ def main(day, which):
     if not new:
         raise RuntimeError('The ensembles could not be read just now. Try again in a few minutes')
     last = {e: a for e in new if runs[e][1] and (a := charts(e, 'last')) is not None}
-    lab, lab_last = sort_members(new, last, box)
+    lab, lab_last = sort_members(new, last, box, k)
     ens = [e for e in ORDER if e in new]
 
-    count = [int(sum((lab[e] == j).sum() for e in ens)) for j in range(3)]
-    order = sorted(range(3), key=lambda j: -count[j])
+    count = [int(sum((lab[e] == j).sum() for e in ens)) for j in range(k)]
+    order = sorted(range(k), key=lambda j: -count[j])
     pct = shares([count[j] for j in order])
     now_same = shares([int(sum((lab[e] == j).sum() for e in last)) for j in order])
     was = shares([int(sum((lab_last[e] == j).sum() for e in last)) for j in order])
@@ -542,11 +542,12 @@ def main(day, which):
             'low': low,
             'track': track, 'mslp': packed(mean, 10, '<i2', -32768),
             # the day's own weather in this scenario: snow in quarters of a cm, rain in halves of a mm, the strongest gust in mph
-            'amounts': {'snow': small(middle(snow), 4), 'rain': small(middle(rain), 2), 'gust': small(middle(gust), 1)},
+            # (snowy: in how many of a hundred of its members snow falls there, a centimetre or more)
+            'amounts': {'snow': small(middle(snow), 4), 'snowy': small(None if snow is None else 100 * nanmean(np.where(np.isfinite(snow), snow >= SNOW_CM, np.nan)), 1), 'rain': small(middle(rain), 2), 'gust': small(middle(gust), 1)},
             'regions': side,
         })
     print(json.dumps({
-        'v': 2, 'day': day, 'which': which, 'made': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'v': 3, 'day': day, 'which': which, 'made': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'members': sum(count),
         'models': [{'id': e, 'label': ENSEMBLES[e].label, 'members': len(lab[e]), 'run': runs[e][0].isoformat(),
                     'last': runs[e][1].isoformat() if e in last else None} for e in ens],
@@ -559,7 +560,7 @@ def main(day, which):
 
 if __name__ == '__main__':
     try:
-        main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else 'all')
+        main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else 'all', max(2, min(5, int(sys.argv[3]))) if len(sys.argv) > 3 else 3)
     except Exception as e:                          # noqa: BLE001  (told to the page in words)
         print(json.dumps({'error': str(e)}))
         sys.exit(1)
