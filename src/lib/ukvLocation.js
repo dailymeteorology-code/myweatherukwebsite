@@ -1032,11 +1032,15 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const kinds = amt.filter((s) => (s.amount != null ? s.amount > 0 : (s.precip ?? 0) >= 0.1));
   const byKind = {};
   for (const s of kinds) byKind[s.kind] = (byKind[s.kind] || 0) + amountOf(s);
-  const fallKind = Object.keys(byKind).sort((a, b) => byKind[b] - byKind[a])[0] || null;
+  let fallKind = Object.keys(byKind).sort((a, b) => byKind[b] - byKind[a])[0] || null;
+  /* rain for the most part, but with a quarter or more of it as snow and an hour or more that has it: that is rain and snow, and to say
+     "Rain" alone leaves out what matters (Dunstable, 1 January 2027; 30 Dec 2026) */
+  const withSnow = fallKind === 'rain' && rain >= 0.5 && snow / rain >= 0.25 ? wet.filter((s) => FALLS[s.cond]) : [];
+  if (withSnow.length) fallKind = 'mix';
   /* the part's weather: its most telling wet hour of what falls most (a night of sleet with an hour of
      snow said "Snow" over "0.7 mm, falling as sleet"), else the sky */
   let cond = full.length ? skyCond(full) : 'cloudy';
-  const mostly = wet.filter((s) => s.kind === fallKind);
+  const mostly = withSnow.length ? withSnow : wet.filter((s) => s.kind === fallKind);
   if (wet.length && (inHours >= 0.5 || wetHours >= 2)) cond = (mostly.length ? mostly : wet).reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)).cond;
   else if (full.filter((s) => s.cond === 'fog' && fogLikely([s])).length >= Math.max(1, full.length / 2)) cond = 'fog';
   else if (full.filter((s) => s.cond === 'windy').length >= 2) cond = 'windy';
@@ -1054,6 +1058,7 @@ function partOfDay(kind, from, to, ctx, start = from) {
       cond = cold ? (broken ? 'snowShowers' : 'snow') : broken ? 'showers' : 'lightRain';
     }
   }
+  if (withSnow.length && isWet(cond)) cond = 'mix';
   const strongest = inst.reduce((a, b) => ((b.wind ?? -1) > (a?.wind ?? -1) ? b : a), null);
   /* the UV from the UKV's own hours where they reach (the Mix has none), the Global's beyond */
   const uvH = (base.hours || []).filter((h) => h.t >= from && h.t <= to && h.uvi != null).map((h) => h.uvi);

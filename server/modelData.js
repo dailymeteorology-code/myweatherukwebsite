@@ -983,6 +983,7 @@ const POINT2_VARS = {
   consensus: ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog_chance', 'precip_rate'],
 };
 const MWUK_ALSO = ['ptype', 'precip_total', 'rain_chance'];              // what its amounts and its chance are made from as well (point.py _mwuk_rain, _own_chance)
+const SHARES_MADE = 1;                                                    // mdata/phase.py MADE: how its share of snow is made
 const MWUK_TO = 168;                                                     // and SPECS.consensus.to_lead
 const MOG_FROM = 90;                                                     // mdata/point.py SPECS.mo_global.from_lead
 async function built2(model) {
@@ -1119,7 +1120,7 @@ async function refreshPoint(cat) {
       /* built, the run has not grown since, and every field is in it (a cube made by hand before its
          frames were all made had no rain amounts, so no chances: 30 Nov 2026) */
       const made = cat?.models?.find((x) => x.id === model)?.made;                            // (nor has the way its rain is made changed)
-      const way = model === 'consensus' ? made && 1e9 * (made.vis || 0) + 1000 * ((made.precip_rate || 0) + (made.rain_chance || 0)) + (made.precip_total || 0) : made?.precip_rate;
+      const way = model === 'consensus' ? made && 1e9 * (made.vis || 0) + 1e8 * SHARES_MADE + 1000 * ((made.precip_rate || 0) + (made.rain_chance || 0)) + (made.precip_total || 0) : made?.precip_rate;
       if (have && have.steps.length >= want && POINT2_VARS[model].every((v) => have.vars?.[v]) && (way == null || have.made === way)) {
         if (model !== 'consensus') continue;
         /* up to date, but the radar in its first hours is older than the maps': those hours once more, beside the cube */

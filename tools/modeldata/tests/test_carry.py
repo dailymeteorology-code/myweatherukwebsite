@@ -237,7 +237,8 @@ def test_the_cube_has_the_visibility_and_the_chance_of_fog_as_the_maps_have_them
     assert 'later' not in man and not (base / 'later.u8').exists()       # (a run that ends with its cube)
     from mdata.models import MODELS
     made = MODELS['consensus'].made                                      # built again when its fog is made another way (server/modelData.js reckons the same)
-    assert man['made'] == 10**9 * made['vis'] + 1000 * (made['precip_rate'] + made['rain_chance']) + made['precip_total']
+    from mdata import phase
+    assert man['made'] == 10**9 * made['vis'] + 10**8 * phase.MADE + 1000 * (made['precip_rate'] + made['rain_chance']) + made['precip_total']
 
 
 def test_the_newest_long_cube_stays_beside_the_newest_ones(tmp_path, monkeypatch):

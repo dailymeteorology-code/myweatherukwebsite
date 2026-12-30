@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.55.000 | 2026-12-30 | Update | — | Warnings: a new picture to save, tall or wide, light or dark, and the area on a map in Location Weather | The Christmas list (Dec) |
+| 1.55.001 | 2026-12-30 | Patch | — | Location Weather: snow told from rain by every model, hour by hour | The Christmas list (Dec) |
+| 1.55.000 | 2026-12-30 | Update | 28e4847 | Warnings: a new picture to save, tall or wide, light or dark, and the area on a map in Location Weather | The Christmas list (Dec) |
 | 1.54.000 | 2026-12-30 | Update | a150643 | Model Data: find your place and its figures; Storm Éric in Snow Watch | The Christmas list (Dec) |
 | 1.53.000 | 2026-12-30 | Update | f3cd0d6 | Snow Watch: the likely scenarios, side by side | The Christmas list (Dec) |
 | 1.52.001 | 2026-12-29 | Patch | 29390c4 | Scenarios graphic: all models in about six minutes instead of eighteen, with less of the server's memory | iPhone app and Admin (Dec) |

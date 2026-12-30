@@ -381,14 +381,16 @@ def _odds(p):
     return np.log(p / (1 - p))
 
 
-def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1, model='consensus'):
+def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1, model='consensus', members=None):
     """What falls over each of MWUK's steps, the rain carried from its map at one end to the one at the other (mdata/carry.py)
     and brought to the day's sum (_by_the_day), and how much of what falls there is snow: two stacks of bytes, precip_step's and per
-    cent, none at the first step. Its type of precipitation at both ends says how much is snow; where it was dry at both, the
-    air does (_snow_by_air), moved by up to 0.7 C to where what falls round about turns to snow: a valley at 5 C under hills with
-    snow on them has rain (27 Dec 2026: "5 C, falling as snow" at Inverness). Worked out on a wider window, so that rain can come
-    in from beyond this one's edges."""
+    cent, none at the first step. The members say how much of it is snow, hour by hour (mdata/phase.py). Where they cannot be asked,
+    or where there is freezing rain, MWUK's own type of precipitation at both ends does; and where it was dry at both, the air
+    (_snow_by_air), moved by up to 0.7 C to where what falls round about turns to snow: a valley at 5 C under hills with snow on them
+    has rain (27 Dec 2026: "5 C, falling as snow" at Inverness). Worked out on a wider window, so that rain can come in from beyond
+    this one's edges."""
     from scipy import ndimage
+    from . import phase
     from .carry import amount
     from .common import encode
     wide = round(120 / KM)
@@ -402,6 +404,15 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1, model='consensu
     enc = VARIABLES['precip_step']
     out, snow = (np.full((len(steps), r1 - r0, c1 - c0), 255, np.uint8) for _ in range(2))
     falls, total = [None] * len(steps), [None] * len(steps)
+    if frames is None and members is None:
+        from .models import MODELS
+        members = phase.Shares(MODELS[model], run, r0, r1, c0, c1)
+
+    def by_members(a, b, cold):
+        try:
+            return members.at(a, b, cold) if members else None
+        except (OSError, ValueError, KeyError):
+            return None
 
     def at(h):
         """A step's rate, and the part of it that is snow: rain 0, sleet a half, snow 1 (freezing rain falls as rain)."""
@@ -409,7 +420,8 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1, model='consensu
         code = np.nan_to_num(get('ptype', h)).astype(np.int32)
         share = np.select([code > 189, code > 126, code > 63], [0.0, 1.0, 0.5], 0.0).astype(np.float32)     # derived.typed_rate
         wet = np.where(code > 0, np.nan_to_num(rate), 0).astype(np.float32)
-        return dict(rate=rate, wet=wet, snow=wet * share, air=_snow_by_air(get('t2', h), get('td2', h)))
+        t = get('t2', h)
+        return dict(rate=rate, wet=wet, snow=wet * share, ice=code > 189, t=t, air=_snow_by_air(t, get('td2', h)))
     before = None
     for i, h in enumerate(steps):
         try:
@@ -428,6 +440,11 @@ def _mwuk_rain(run, steps, r0, r1, c0, c1, frames=None, told=-1, model='consensu
             with np.errstate(invalid='ignore', divide='ignore'):
                 p = 1 / (1 + np.exp(-air - np.where(W > 0.002, np.clip(_odds(S / W) - _odds(A / W), -1, 1), 0)))
                 part = np.select([w > 0, p < 0.1, p > 0.9], [s / w, 0, 1], p)       # (_mwuk_sum has an amount where the maps have none)
+            cold = np.fmin(before['t'], now['t'])[cut] < phase.MILD if members else None
+            asked = by_members(steps[i - 1], h, cold) if members else None
+            if asked is not None:
+                said = np.where(cold, np.select([asked < 0.1, asked > 0.9, np.isfinite(asked)], [0, 1, asked], part[cut]), 0)
+                part[cut] = np.where((before['ice'] | now['ice'])[cut], part[cut], said)
             falls[i] = mm.astype(np.float16)
             snow[i] = np.where(np.isfinite(mm), np.rint(100 * np.nan_to_num(part)), 255).astype(np.uint8)[cut]
         before = now
@@ -583,7 +600,8 @@ def cube2(model, run_s):
     elif model == 'consensus':
         from .models import MODELS
         made = MODELS['consensus'].made
-        man['made'] = 10**9 * made.get('vis', 0) + 1000 * (made.get('precip_rate', 0) + made.get('rain_chance', 0)) + made.get('precip_total', 0)      # (server/modelData.js has the same)
+        from . import phase
+        man['made'] = 10**9 * made.get('vis', 0) + 10**8 * phase.MADE + 1000 * (made.get('precip_rate', 0) + made.get('rain_chance', 0)) + made.get('precip_total', 0)      # (server/modelData.js has the same)
         man['radar'] = radar_start(run)
 
     def put(v, q, enc, have):
