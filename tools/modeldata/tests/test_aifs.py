@@ -189,13 +189,13 @@ def test_every_layer_it_lists_can_be_made_from_what_its_files_hold(monkeypatch):
     f, m = Files(monkeypatch, {'sf': lambda h: 0.1 * h}), MODELS['aifs']
     assert set(m.variables) <= set(VARIABLES) and len(m.variables) == len(set(m.variables))
     monkeypatch.setattr(f.model, '_to_display', lambda a, meta, nearest=False: np.asarray(a, np.float32).reshape(LAT.shape))        # on the files' own grid: quicker
-    own = [v for v in m.variables if v not in m._recipes and v not in ALIASES and v not in ('wx', 'snow_cond')]
+    own = [v for v in m.variables if v not in m._recipes and v not in ALIASES and v not in ('wx', 'snow_cond', 'snow_depth')]      # (its depth is worked out from its snowfall: test_lying.py)
     for v in own:
         a = np.asarray(f.model.field(RUN, 48, v, 42))
         assert a.shape == LAT.shape and np.isfinite(a).all(), v
     for v in ('t2_change3', 'mslp_tend3', 'precip_3h'):                                      # its steps are six hours apart
         assert v not in m.variables, v
-    for v in ('gust10', 'vis', 'snow_depth', 'snow_swe', 'olr', 'hpbl', 'lightning'):         # it does not publish them, and nothing stands in for them
+    for v in ('gust10', 'vis', 'snow_swe', 'olr', 'hpbl', 'lightning'):         # it does not publish them, and nothing stands in for them
         assert v not in m.variables, v
 
 

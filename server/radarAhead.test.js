@@ -56,6 +56,7 @@ test('frames made another way than now are not the layer', () => {
   assert.equal(madeOtherwise(cat, 'mix', { var: 'precip_rate' }), true);            // before 23 Dec 2026: no number at all
   assert.equal(madeOtherwise(cat, 'mix', { var: 'precip_rate', made: 1 }), true);
   assert.equal(madeOtherwise(cat, 'mix', { var: 'precip_rate', made: 2 }), false);
+  assert.equal(madeOtherwise({ ensembles: [{ id: 'gefs', made: { snow_24h: 1 } }] }, 'gefs', { var: 'snow_24h' }), true);      // an ensemble's the same
   assert.equal(madeOtherwise(cat, 'mix', { var: 't2' }), false);                    // a layer with no number
   assert.equal(madeOtherwise(cat, 'ukv', { var: 'precip_rate' }), false);
   assert.equal(madeOtherwise(cat, 'mix', null), false);                             // nothing made yet

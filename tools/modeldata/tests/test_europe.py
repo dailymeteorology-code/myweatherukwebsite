@@ -290,7 +290,7 @@ def test_mwuk_europes_total_goes_on_when_a_member_ends(monkeypatch):
     assert fell(27, 30, ROME) == pytest.approx(3.0) == fell(30, 33, ROME)    # where the UKV does not reach
     assert all((t[b] >= t[a]).all() for a, b in zip((27, 30, 33, 45, 48), (30, 33, 45, 48, 60)))
     way = MODELS['consensus_eu'].made
-    assert way['precip_24h'] == way['snow_acc'] == 1000000 * C.TOTALS_MADE and 't850' not in way
+    assert way['precip_24h'] == way['snow_total'] == 1000000 * C.TOTALS_MADE and 't850' not in way
 
 
 def test_types_by_weighted_votes_and_the_ukvs_by_parts(monkeypatch):

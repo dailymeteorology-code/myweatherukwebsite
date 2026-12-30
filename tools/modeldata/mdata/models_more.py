@@ -342,7 +342,7 @@ class MEPS:
     }
     CODED = {'precipitation_type'}                      # categories: the nearest point, never averaged
     # (its lifting_condensation_level and convective_cloud_area_fraction are zero everywhere at every step: left out)
-    variables = ['precip_rate', 'precip_total', 'ptype', 'snow_rate', 'snow_total', 'snow_acc', 't2', 't2max', 't2min', 'td2', 'rh2',
+    variables = ['precip_rate', 'precip_total', 'ptype', 'snow_rate', 'snow_total', 'snow_acc', 'snow_depth', 't2', 't2max', 't2min', 'td2', 'rh2',
                  'q2', 'tskin', 'wind10', 'wdir10', 'gust10', 'gust_peak', 'mslp', 'sp', 'tcc', 'lcc', 'mcc', 'hcc',
                  'cloud_base', 'cloud_top', 'vis', 'fog', 'cape_sb', 'cin_sb', 'lightning_index', 'frz', 'hpbl', 'pw', 'sw_down',
                  'lw_down', 'olr', 'trop_p', 'trop_t', 't925', 't850', 't700', 't500', 't300', 'rh925', 'rh850', 'rh700', 'rh500',

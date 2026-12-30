@@ -424,7 +424,7 @@ class ARPEGE(_MF):
         'vort500': [('IP4', _pl(2, 12, 500)), lambda a: a * 1e5],
         'wbpt850': [('IP4', _pl(0, 3, 850)), C],
     }
-    variables = ['precip_rate', 'precip_total', 'ptype', 'rain_total', 'conv_total', 'snow_rate', 'snow_total', 'snow_acc',
+    variables = ['precip_rate', 'precip_total', 'ptype', 'rain_total', 'conv_total', 'snow_rate', 'snow_total', 'snow_acc', 'snow_depth',
                  't2', 't2max3', 't2min3', 'td2', 'rh2', 'q2', 'tskin', 'wind10', 'wdir10', 'gust_max', 'gust_peak', 'mslp', 'sp',
                  'tcc', 'lcc', 'mcc', 'hcc', 'vis', 'cape_mu', 'hpbl', 'pw', 'sw_down', 'lw_down',
                  't925', 't850', 't700', 't500', 't300', 'rh925', 'rh850', 'rh700', 'rh500', 'z850', 'z500', 'thick',
@@ -459,7 +459,7 @@ class AROME(_MF):
         'pw': [('SP3', PW), POS], 'lw_down': [('SP3', STRD), SAME],
         't2max': [('SP2', TMAX), C], 't2min': [('SP2', TMIN), C],
     }
-    variables = ['precip_rate', 'precip_total', 'ptype', 'rain_total', 'snow_rate', 'snow_total', 'snow_acc',
+    variables = ['precip_rate', 'precip_total', 'ptype', 'rain_total', 'snow_rate', 'snow_total', 'snow_acc', 'snow_depth',
                  't2', 't2max', 't2min', 'td2', 'rh2', 'q2', 'tskin', 'wind10', 'wdir10', 'gust_max', 'gust_peak',
                  'mslp', 'sp', 'tcc', 'lcc', 'mcc', 'hcc', 'cape_mu', 'hpbl', 'pw', 'sw_down', 'lw_down']
 

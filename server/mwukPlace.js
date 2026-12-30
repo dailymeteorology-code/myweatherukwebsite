@@ -129,6 +129,13 @@ export function layMwuk(given, mw) {
     fog = true;
   }
 
+  /* ── the snow on the ground ── MWUK's own (mdata/lying.py), from one of its steps to the next */
+  for (let i = 0; X.snow_depth && i < n; i++) {
+    const t = base.times[i], j = stepAt(t), k = T[j] === t ? j : j + 1;
+    if (j < 0 || k > last || X.snow_depth[j] == null || X.snow_depth[k] == null) continue;
+    col('snow_depth')[i] = r2(X.snow_depth[j] + (X.snow_depth[k] - X.snow_depth[j]) * (k === j ? 0 : (t - T[j]) / (T[k] - T[j])));
+  }
+
   const has = (k, i) => v[k]?.[i] != null;
   for (let i = 0; i < n; i++) {
     if (base.times[i] < T[0]) continue;

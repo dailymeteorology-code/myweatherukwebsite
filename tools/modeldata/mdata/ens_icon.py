@@ -19,6 +19,7 @@ import numpy as np
 
 from .common import recent_runs
 from .ens import CNX, CNY, coarse_lonlat
+from .lying import NEW_CM
 from .models import MPH, ICON_RAW, _icon_cells
 from nova.io_aws import exists, get   # noqa: E402
 
@@ -127,4 +128,4 @@ class ICONEUEps:
         def total(hh):
             return sum(raw_at(hh, n) for n in R)
         d = total(h) - (total(h - win) if h - win > 0 else 0.0)
-        return np.maximum(d, 0)                             # snow: 1 mm of water ~ 1 cm of snow (10:1), as the other ensembles
+        return np.maximum(d, 0) * (NEW_CM if f == 'snow_24h' else 1)      # snow: the cm it lies, as the other ensembles

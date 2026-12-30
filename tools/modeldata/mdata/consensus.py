@@ -54,7 +54,8 @@ Layers, on the UKV's 2 km grid (the global models drawn up onto it smoothly):
     near its dew point five of the members have the air (mdata/fog.py), to T+168;
   * precip_total, snow_total: what falls since this run's own time, day by day the middle of the members' own (TOTALS: a
     member's run can start up to 12 hours earlier), going on from where it was when one of them ends (the module's Totals);
-    snow_acc is snow_total in cm at 10:1;
+  * snow_depth (since 30 Dec 2026): the snow that lies, the middle half of the members' own, or worked out from the water in their lying snow
+    or from what falls in them (mdata/lying.py); snow_acc is the new snow of it that settles;
   * wdir10: the direction of the members' mean wind;
   * rain_agree: the share of the members giving rain there (0.2 mm/h or more, each read as the radar's);
   * t2_spread, mslp_spread: how far apart the members are (their standard deviation);
@@ -142,7 +143,7 @@ MEDIAN = ['t2', 'mslp', 'wind10', 'gust10', 'tcc', 't850', 'z500',
           # 17 Nov 2026: every layer five or more of the nine give (the recipes made from them come by themselves)
           'td2', 'tskin', 'windchill', 't925', 't700', 't500', 'rh850', 'rh700', 'z850', 'thick',
           'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'w700', 'vort500',
-          'lcc', 'mcc', 'hcc', 'sw_down', 'cape_mu', 'pw']
+          'lcc', 'mcc', 'hcc', 'sw_down', 'cape_mu', 'pw', 'snow_depth']
 TOTALS = ['precip_total', 'snow_total']                # running totals: each member's since this run's own time
 VARS = ['precip_rate', 'rain_chance'] + MEDIAN + [*fog.LAYERS] + TOTALS + ['snow_acc', 'ptype', 'wdir10', 'rain_agree', 't2_spread', 'mslp_spread']
 SRC_OF = {'rain_chance': ['precip_rate'], 'rain_agree': ['precip_rate'], 't2_spread': ['t2'], 'mslp_spread': ['mslp'], 'wdir10': ['wind10', 'wdir10'],
@@ -435,10 +436,11 @@ class ConsensusModel:
         return self._made(RAIN_MADE, 100 * W.MADE, 10 * TOTALS_MADE, 1000 * chance.MADE)
 
     def _made(self, rain, weights, totals, chances):
+        from . import lying
         from .recipes import made_of
         by = [made_of(self.variables, src, n) for src, n in (({'precip_rate', 'rain_chance', 'rain_agree', 'ptype'}, rain), (W.OWN, weights),
                                                              (set(TOTALS), totals), ({'rain_chance'}, chances), (set(fog.LAYERS), fog.MADE))]
-        return {v: sum(x.get(v, 0) for x in by) for v in self.variables if any(v in x for x in by)}
+        return {v: sum(x.get(v, 0) for x in by) for v in self.variables if any(v in x for x in by)} | lying.made(self.id, self.variables)
 
     def entry(self, run, anew=False):
         """A Consensus run's catalogue entry (or, before the catalogue lists it, worked out the same way). `anew`: as the
@@ -514,7 +516,7 @@ class ConsensusModel:
     def prepare(self, run, var, first=None):
         """Start making the members' layers this needs that are not made yet, each from the step on screen.
         Returns at once: each Consensus step waits only for its own member frames (_member)."""
-        from .job import main as make_frames
+        from .job import made_now, main as make_frames
         e = self.entry(run, anew=True)
         if var == 'ptype' or (var == 'precip_total' and ahead.kept(run)):      # made from the precip_rate layer too: those members as well
             self.prepare(run, 'precip_rate', first)
@@ -535,7 +537,7 @@ class ConsensusModel:
                 st = frames_root(grid_of(mid)) / mid / f'{mrun:%Y%m%dT%H%MZ}' / v / 'status.json'
                 try:                                       # complete, and not made before its run grew (16 Nov 2026: the
                     s = json.loads(st.read_text())         # UKV's ptype made at T+20 was never finished for the Consensus)
-                    done = s.get('state') == 'complete' and len(s.get('steps') or []) >= len(self._mstep_list(mid, mrun))
+                    done = s.get('state') == 'complete' and len(s.get('steps') or []) >= len(self._mstep_list(mid, mrun)) and s.get('made') == made_now(mid, v)
                 except Exception:
                     done = False
                 if not done:
@@ -1041,4 +1043,4 @@ class ConsensusModel:
             if var in ('t2_spread', 'mslp_spread'):
                 with np.errstate(all='ignore'):
                     return np.nanstd(A, 0).astype(np.float32)
-            return _median(A)
+            return _middle_half(A) if var == 'snow_depth' else _median(A)

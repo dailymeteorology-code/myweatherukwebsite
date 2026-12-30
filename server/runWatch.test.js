@@ -265,7 +265,7 @@ test("what is made before anyone asks: the much-used layers, what MWUK takes of 
   assert.deepEqual(of('gdps').slice(-2), ['ptype', 'snow_total']);
   assert.ok(!of('aigfs').includes('ptype') && !of('aigfs', ['precip_rate', 't2']).includes('mslp'));
   assert.deepEqual(of('icon', [...variables, 'snow_depth']).slice(-3), ['ptype', 'snow_total', 'snow_depth'], "what is opened first in winter, and DWD's server is slow");
-  assert.deepEqual(of('consensus').slice(0, 4), ['precip_rate', 'ptype', 'snow_total', 'snow_acc']);
+  assert.deepEqual(of('consensus', [...variables, 'snow_depth']).slice(0, 4), ['precip_rate', 'ptype', 'snow_depth', 'snow_acc']);
   assert.deepEqual(of('ecmwf_ensm'), ['gust10', 't2', 'mslp'], 'the gusts are what the Chances view opens on');
 });
 test('a layer the model does not have is not looked for', () => {

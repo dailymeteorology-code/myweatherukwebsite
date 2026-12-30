@@ -74,7 +74,7 @@ from . import ahead, rain as R
 from .common import DATA, DX, FRAMES, read_frame
 
 # fields both models have, blended directly (the others come from these: job.py derived/alias/peak)
-BLEND = ['precip_rate', 'rain_rate', 'precip_total', 'snow_rate', 'snow_total', 'snow_swe', 'frz',
+BLEND = ['precip_rate', 'rain_rate', 'precip_total', 'snow_rate', 'snow_total', 'snow_swe', 'snow_depth', 'frz',
          't2', 'td2', 'rh2', 'tskin', 'feels', 'windchill', 'wind10', 'wdir10', 'gust10', 'mslp',
          'tcc', 'lcc', 'mcc', 'hcc', 'cloud_base', 'vis', 'kindex', 'wbpt850', 't925', 't850', 't700', 't500',
          'z850', 'z500', 'thick', 'rh850', 'rh700', 'wind925', 'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'sw_down']
@@ -230,9 +230,10 @@ class MixModel:
     def made(self):
         """{layer: RAIN_MADE} for every layer the rain is in (recipes.made_of), none before 23 Dec 2026; and the snow
         conditions index's own number."""
+        from . import lying
         from .derived import SNOW_COND_MADE
         from .recipes import made_of
-        return made_of(self.variables, RAIN | set(TOTALS) | {'ptype', 'wx'}, RAIN_MADE) | {'snow_cond': SNOW_COND_MADE}
+        return made_of(self.variables, RAIN | set(TOTALS) | {'ptype', 'wx'}, RAIN_MADE) | {'snow_cond': SNOW_COND_MADE} | lying.made(self.id, self.variables)
 
     def entry(self, run, anew=False):
         """A Mix run's catalogue entry: the catalogue's own, or (before it lists the Mix) worked out from
@@ -281,7 +282,7 @@ class MixModel:
         """Start making both models' layers that this field needs and that are not complete (a run still
         arriving is topped up), all at once, each from the step on screen. Returns at once: each Mix
         step waits only for its own source frames (_frame)."""
-        from .job import main as make_frames, steps_for
+        from .job import made_now, main as make_frames, steps_for
         p = self.entry(run, anew=True)['pair']
         if var == 'precip_total' and ahead.kept(run, ahead.SHORT):         # the radar's part in it is of the rate's maps: those too (_radar_in)
             self.prepare(run, 'precip_rate', first)
@@ -295,7 +296,7 @@ class MixModel:
                 st = FRAMES / src / f'{srun:%Y%m%dT%H%MZ}' / v / 'status.json'
                 try:
                     s_ = json.loads(st.read_text())
-                    done = s_.get('state') == 'complete' and len(s_.get('steps', [])) >= want
+                    done = s_.get('state') == 'complete' and len(s_.get('steps', [])) >= want and s_.get('made') == made_now(src, v)
                 except Exception:
                     done = False
                 if not done:

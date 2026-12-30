@@ -36,7 +36,7 @@ VARIABLES_ENS = {
     'mslp_spread': dict(label='Pressure spread', unit='hPa', group='Wind & pressure', lo=0, hi=20),
     'gust_ensmax': dict(label='Strongest gust (any member)', unit='mph', group='Wind & pressure', lo=0, hi=150),
     'precip_24h_ensmax': dict(label='Wettest member (24 h)', unit='mm', group='Precipitation', lo=0, hi=300, scale='sqrt'),
-    'snow_24h': dict(label='Snowfall in 24 hours (10:1)', unit='cm', group='Snow & ice', lo=0, hi=100, scale='sqrt'),
+    'snow_24h': dict(label='New snow in 24 hours', unit='cm', group='Snow & ice', lo=0, hi=100, scale='sqrt'),
     'runoff_24h': dict(label='Runoff in 24 hours', unit='mm', group='Precipitation', lo=0, hi=200, scale='sqrt'),
 }
 
@@ -96,9 +96,10 @@ class EnsStats:
         """The members of the field this layer is made from, made first if they are not there yet."""
         from .ens import frame_dir, main
         f = SRC[var][0]
+        from .ens import FIELDS
         try:                                             # complete for every step the run has now (16 Nov 2026: the
             st = json.loads((frame_dir(self.ens_id, run, f) / 'status.json').read_text())   # ENS went to T+360)
-            done = st.get('state') == 'complete' and set(self.schedule(run)) <= set(st.get('steps') or [])
+            done = st.get('state') == 'complete' and set(self.schedule(run)) <= set(st.get('steps') or []) and st.get('made') == FIELDS[f].get('made')
         except Exception:                                # noqa: BLE001  (not made yet)
             done = False
         if not done:

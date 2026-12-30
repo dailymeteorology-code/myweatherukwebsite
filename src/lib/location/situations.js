@@ -2,7 +2,7 @@
    settle, the night sky (stargazing, aurora, meteor showers) and the weather for event days. Each
    function looks at the shaped forecast (ukvLocation.js shape) and returns null when it has nothing to
    say, so its card shows only when it matters. Every number comes from the forecast's own hours. */
-import { atClock, hhmm, ukDay, dayLabel, rateOf, snowIn, moonPhase, condLabel, weatherBetween, fogLikely, snowsHard } from '../ukvLocation.js';
+import { atClock, hhmm, ukDay, dayLabel, rateOf, snowIn, FRESH_CM, newLying, moonPhase, condLabel, weatherBetween, fogLikely, snowsHard } from '../ukvLocation.js';
 
 const clock = (ms) => (hhmm(ms) === '00:00' ? 'midnight' : hhmm(ms));
 /* "23:00" today, "05:00 tomorrow", "05:00 Tue": said from now */
@@ -104,24 +104,31 @@ export function fogSpells(model, nowMs = Date.now(), ahead = 36) {
 
 /* ── 32 will the snow settle? Hour by hour over the next three days: snow settles on ground at or
    below +0.5 C (or up to +2 C when it falls hard), sleet only on frozen ground; a covering melts on
-   ground above +1.5 C. Depths at 10:1 (1 mm of water ~ 1 cm of fresh snow); lying snow from the UKV
-   (water equivalent, settled ~ 0.4 cm a mm). ── */
+   ground above +1.5 C. How deep: the models' own snow on the ground where the place has it all through
+   (30 Dec 2026, `own`), else that rule, a mm of water FRESH_CM deep. ── */
 export function snowSettle(model, nowMs = Date.now()) {
   const hs = within(model, nowMs - 30 * 60e3, nowMs + 72 * 36e5);
   if (!hs.length) return null;
   const snowy = (h) => ['snow', 'sleet', 'mix'].includes(h.kind) && rateOf(h) >= 0.1;
   const falling = hs.filter(snowy);
-  const lying0 = (hs[0].snowLying ?? 0) * 0.4;
-  if (!falling.length && lying0 < 1) return null;
-  let depth = lying0, maxD = lying0, maxT = hs[0].t, settledHours = 0, firstSettle = null, firstFall = falling[0] || null;
+  const own = hs.length > 1 && hs.every((h) => h.snowDepth != null), rise = own ? newLying(hs) : 0;
+  const lying0 = own ? hs[0].snowDepth : (hs[0].snowLying ?? 0) * 0.35;
+  if (!falling.length && lying0 < 1 && rise < 0.5) return null;
+  let depth = lying0, maxD = lying0, maxT = hs[0].t, settledHours = 0, firstSettle = null, firstFall = falling[0] || null, least = lying0;
   for (const h of hs) {
     const g = h.ground ?? h.t2 ?? 5;
     const rate = rateOf(h);
     const water = h.span > 0 && h.snow != null ? snowIn(h) : (h.snowRate ?? 0) * Math.max(1, h.span || 1);
+    if (own) {
+      if (h.snowDepth > maxD) { maxD = h.snowDepth; maxT = h.t; }
+      least = Math.min(least, h.snowDepth);
+      if (h.snowDepth - least >= 0.2) firstSettle ||= h;
+      continue;
+    }
     const settles = snowy(h) && (h.kind === 'snow' ? g <= 0.5 || (g <= 2 && rate >= 1.5) : g <= 0 && rate >= 1);
-    if (!settles && h.kind === 'snow' && h.amount > 0 && g <= 0.5) depth += water;      // (the snow of an hour that is not drawn as a wet one: ukvLocation.js amountOf)
+    if (!settles && h.kind === 'snow' && h.amount > 0 && g <= 0.5) depth += water * FRESH_CM;      // (the snow of an hour that is not drawn as a wet one: ukvLocation.js amountOf)
     else if (settles) {
-      depth += water * (h.kind === 'snow' ? 1 : 0.5);
+      depth += water * FRESH_CM * (h.kind === 'snow' ? 1 : 0.5);
       settledHours += h.span || 1;
       if (!firstSettle) firstSettle = h;
     } else if (g > 1.5) depth -= (rate >= 0.5 && !snowy(h) ? 0.8 : 0.3) * (h.span || 1);
@@ -129,7 +136,8 @@ export function snowSettle(model, nowMs = Date.now()) {
     depth = Math.max(0, depth);
     if (depth > maxD) { maxD = depth; maxT = h.t; }
   }
-  const verdict = maxD >= 1 ? 'Likely' : settledHours > 0 || maxD > 0.2 ? 'Possible' : 'Unlikely';
+  if (own) firstFall = falling.find((h) => !firstSettle || h.t <= firstSettle.t) || firstSettle || firstFall;
+  const verdict = own ? (rise >= 1 ? 'Likely' : rise > 0.1 ? 'Possible' : 'Unlikely') : maxD >= 1 ? 'Likely' : settledHours > 0 || maxD > 0.2 ? 'Possible' : 'Unlikely';
   const cm = (v) => (v >= 10 ? `${Math.round(v)} cm` : `${Math.max(0.5, Math.round(v * 2) / 2)} cm`);
   let headline;
   if (lying0 >= 1 && !firstFall) headline = `About ${cm(lying0)} of snow lying now`;
@@ -138,7 +146,7 @@ export function snowSettle(model, nowMs = Date.now()) {
   else headline = `Snow from about ${when(firstFall.t, nowMs)} is unlikely to settle: the ground is too warm`;
   /* sledging: 3 cm or more lying, from the first daylight hour once it is deepest */
   const sledge = maxD >= 3 ? hs.find((h) => h.isDay && h.t >= maxT) || null : null;
-  return { verdict, headline, depth: maxD, at: maxT, lying: lying0, settledHours, falling: falling.length, sledge: sledge ? sledge.t : null };
+  return { verdict, headline, own, depth: maxD, at: maxT, lying: lying0, settledHours, falling: falling.length, sledge: sledge ? sledge.t : null };
 }
 
 /* ── 33 the night sky: the next three nights, darkness the sun 12 degrees below the horizon ── */

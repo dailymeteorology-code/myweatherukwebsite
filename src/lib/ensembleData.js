@@ -49,7 +49,7 @@ export const ENS_FIELDS = {
     chance: { dir: 'above', thr: 5, step: 1, min: 0.2, max: 60, word: 'heavy rain' } },
   precip_24h: { scale: 'precip_24h', name: 'Rain in 24 hours', levels: [5, 10, 25, 50], level: 10, digits: 1, icon: 'heavyRain',
     chance: { dir: 'above', thr: 10, step: 1, min: 0.5, max: 100, word: 'a wet day', at: 10 } },
-  snow_24h: { scale: 'snow_24h', name: 'Snowfall in 24 hours', levels: [1, 5, 10, 20], level: 5, digits: 1, icon: 'snow',
+  snow_24h: { scale: 'snow_24h', name: 'New snow in 24 hours', levels: [1, 5, 10, 20], level: 5, digits: 1, icon: 'snow',
     chance: { dir: 'above', thr: 1, step: 1, min: 0.5, max: 50, word: 'snow falling', at: 1 } },
   snow_depth: { scale: 'snow_depth', name: 'Snow depth', levels: [1, 5, 10, 20], level: 5, digits: 0, icon: 'heavySnow',
     chance: { dir: 'above', thr: 1, step: 1, min: 1, max: 50, word: 'snow lying', at: 1 } },

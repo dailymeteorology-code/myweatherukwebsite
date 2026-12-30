@@ -35,8 +35,8 @@ import { coarsenMax } from '@/lib/areaEvents';
 const HOUR = 3600e3, SIX_H = 6 * HOUR;
 /* the model of each map that goes by the hour, and what it calls the snow that fell, the gusts, and the snow falling */
 const DET = {
-  ukv: { id: 'ukv', name: 'the UKV', fell: 'snow_total', gust: 'gust_max', falling: 'snow_1h' },
-  icon_europe: { id: 'icon_europe', name: 'ICON-EU', fell: 'snow_total', gust: 'gust10', falling: 'snow_rate' },
+  ukv: { id: 'ukv', name: 'the UKV', fell: 'snow_acc', gust: 'gust_max', falling: 'snow_1h' },
+  icon_europe: { id: 'icon_europe', name: 'ICON-EU', fell: 'snow_acc', gust: 'gust10', falling: 'snow_rate' },
 };
 /* the ground the event is looked for on: the ensembles' own map goes from Canada to the Urals */
 const ALL_EUROPE = { lonMin: -26, lonMax: 48, latMin: 32, latMax: 72.5 };

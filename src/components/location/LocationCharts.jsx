@@ -663,7 +663,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
             {h.warmAloft != null && <div>Milder air above, freezing again by about {Math.round(h.warmAloft / 10) * 10} m</div>}
             <div>Air {deg(t2 == null ? null : T(t2))} · ground {deg(v('ground', t, fs.filter((x) => x.ground != null), T))}</div>
             {sc && <div>Snow chance <b>{sc.word}</b></div>}
-            {(h.snowLying ?? 0) > 0.5 && <div>Lying snow {Math.round(h.snowLying)} mm of water</div>}
+            {(h.snowDepth ?? 0) >= 0.5 && <div>Lying snow about {Math.round(h.snowDepth)} cm</div>}
           </>
         );
       },

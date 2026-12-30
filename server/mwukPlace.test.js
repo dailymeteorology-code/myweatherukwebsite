@@ -67,6 +67,12 @@ test('a cloud share stays between none and all, a wind above none', () => {
   near(out.v.tcc[3], 60);
 });
 
+test('the snow on the ground is its own, drawn from one of its steps to the next', () => {
+  const b = steps(range(-1, 8), { ...UKV, snow_depth: 9 }), out = layMwuk(b, mwuk([0, 3, 6], { snow_depth: (h) => h }));
+  assert.deepEqual(out.v.snow_depth, [9, 0, 1, 2, 3, 4, 5, 6, 9, 9]);          // before its first step and past its last the finer model's
+  assert.equal(layMwuk(steps(range(0, 6), UKV), mwuk([0, 3, 6])).v.snow_depth, undefined);
+});
+
 test('past its end its level fades out within a day', () => {
   const b = steps(range(0, 48), { ...UKV, t2: 5 }), out = layMwuk(b, mwuk(range(0, 12)));
   near(out.v.t2[12], 7);

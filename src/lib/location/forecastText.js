@@ -6,7 +6,7 @@
    say a number the hours and charts do not show. The day's parts are the days card's (the MWUK Mix and
    the Met Office Global: 06:00-18:00 and 18:00-06:00); the times inside them are the UKV's hours
    (hourly to T+54, then three-hourly), which carry the visibility, the ground temperature and TCM NOVA. */
-import { amountOf, snowIn, spellOf, condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, stormHours, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom, rainSoon, heaviestSaid } from '../ukvLocation.js';
+import { amountOf, snowIn, newLying, spellOf, condLabel, howDry, isWet, hhmm, thunderRisk, riskOfThunder, stormHours, thunderOver, worthSaying, snowChance, rateOf, bandOf, uvWord, sunTimes, ukDay, beginsAt, fogLikely, nextHourFrom, rainSoon, heaviestSaid } from '../ukvLocation.js';
 import { daqiWord } from './outside.js';
 import { roadIce, fogSpells } from './situations.js';
 
@@ -107,9 +107,9 @@ function partWords(model, part, from, to, U, day = null) {
   else weather = sky && hs.length >= 4 ? (/possible|likely/.test(how) ? `${sky}, ${how}` : `${sky.replace(' and ', ', ')} and ${how}`) : sky || null;       // "Hot, sunny and dry"
   if (weather && frostyStart) weather = `A frosty start, then ${low(weather)}`;
   if (weather) {
-    /* how much, when it is worth saying: rain in mm, snow as its depth (10 mm of water ~ 10 cm) */
-    const rain = sum(hs, amountOf), snow = sum(hs, snowIn);
-    if (snow >= 0.5 && snow >= rain / 2) weather += `, ${snow >= 10 ? Math.round(snow) : snow.toFixed(snow >= 1 ? 0 : 1)} cm of snow possible`;
+    /* how much, when it is worth saying: rain in mm, snow as the depth that settles */
+    const rain = sum(hs, amountOf), snow = sum(hs, snowIn), deep = newLying(hs);
+    if (deep >= 0.5 && snow >= rain / 2) weather += `, ${deep >= 10 ? Math.round(deep) : deep.toFixed(deep >= 1 ? 0 : 1)} cm of snow possible`;
     else if (rain >= 2) weather += `, around ${U.fmtRain(rain, rain >= 10 ? 0 : 1)} in all`;
     out.push(`${weather}.`);
   }

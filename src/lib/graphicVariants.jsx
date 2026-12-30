@@ -86,7 +86,7 @@ export const GRAPHIC_VARIANTS = {
     ]),
     severe: { short: 'SVRE', range: '30+ CM' },
     radar: true,
-    overlay: { v: 'snow_swe', scale: 1, mins: [0.3, 1, 2, 5, 10, 20], label: 'UKV lying snow', note: 'Met Office UKV 2 km lying snow (its water content, shown as depth at 10:1) from the AWS open data.',
+    overlay: { v: 'snow_depth', scale: 1, mins: [0.3, 1, 2, 5, 10, 20], label: 'UKV lying snow', note: 'Met Office UKV 2 km snow depth (worked out from the water in its lying snow) from the AWS open data.',
       europe: { v: 'snow_depth', label: 'ICON-EU lying snow', note: `DWD ICON-EU 7 km snow depth (the model’s own, in cm) ${DWD}.` } },
     guide: {
       kind: 'amount', title: 'Snowfall.', fmt: cm, mins: [0.3, 1, 2, 5, 10, 20],

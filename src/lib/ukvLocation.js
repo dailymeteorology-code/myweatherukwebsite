@@ -406,6 +406,16 @@ export const snowShareOf = (h) => ((h.precip ?? 0) < 0.1 && (h.amount ?? 0) > (h
 /** The mm that fall in an hour (or a longer step): what the running total adds, else what the maps have; `snowIn`: as snow (its water). */
 export const amountOf = (h) => h.amount ?? h.precip ?? null;
 export const snowIn = (h) => (h.amount != null ? h.amountSnow ?? 0 : h.snow ?? null);
+/** The new snow (cm) that settles over some hours in a row: how far the models' own snow on the ground rises, where the place has it all
+    through; else what falls, by as many cm for a mm of water as new snow lies (tools/modeldata/mdata/lying.py FRESH). */
+export const FRESH_CM = 0.56;
+export function newLying(hs) {
+  const own = hs.length > 1 && hs.every((h) => h.snowDepth != null);
+  if (!own) return FRESH_CM * hs.reduce((s, h) => s + (h.span > 0 ? snowIn(h) ?? 0 : 0), 0);
+  let least = Infinity, most = 0;
+  for (const h of hs) { least = Math.min(least, h.snowDepth); most = Math.max(most, h.snowDepth - least); }
+  return most;
+}
 /** How hard it falls, mm/h: over an hour that the maps have rain in by its amount, so that the word goes with the mm beside it ("Drizzle"
     stood by 0.4 mm). Of 100 wet steps on 59 days of 2026 the radar had the word of the amount in 47 and that of the maps in 43, and one two
     steps harder or lighter in 5 against 10. Else the rate at that time. */
@@ -581,7 +591,7 @@ function shaped(resp, nowMs) {
       amount: at('precip_sum', i), amountSnow: at('snow_sum', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i),
       cloudBase: at('cloud_base', i), vis: at('vis', i), fog: at('fog', i), cape: at('cape_mu', i), lightning: at('lightning', i),
-      frz: at('frz', i), snowLying: at('snow_swe', i), sw: at('sw_down', i),
+      frz: at('frz', i), snowLying: at('snow_swe', i), snowDepth: at('snow_depth', i), sw: at('sw_down', i),
       uvi: uvIndex(at('uv_down', i), fc.runs?.[fc.src[i]]?.model),
       pRain: left(t, fc.span[i], fc.p_rain[i]), pThunder: fc.p_thunder[i], nova: novaAt.get(t) ?? null, snowCond: at('snow_cond', i), mwuk: mwukHas(fc, t),
     };
@@ -1120,7 +1130,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       mslp: at('mslp', i), precipRate: at('precip_rate', i), precip: at('precip_step', i), snowRate: at('snow_rate', i), snow: at('snow_step', i),
       amount: at('precip_sum', i), amountSnow: at('snow_sum', i),
       hailRate: at('hail_rate', i), tcc: at('tcc', i), lcc: at('lcc', i), mcc: at('mcc', i), hcc: at('hcc', i), vis: at('vis', i),
-      fog: at('fog', i), uvi: uvIndex(at('uv_down', i), run.model), snowCond: at('snow_cond', i), pRain: left(t, ol.span[i], ol.p_rain?.[i] ?? null),
+      fog: at('fog', i), uvi: uvIndex(at('uv_down', i), run.model), snowCond: at('snow_cond', i), snowDepth: at('snow_depth', i), pRain: left(t, ol.span[i], ol.p_rain?.[i] ?? null),
       sw: at('sw_down', i), cape: at('cape_mu', i), pHalf: at('p_rain12', i),
     };
     if (run.model === 'ECMWF') {

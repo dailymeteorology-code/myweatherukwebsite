@@ -147,7 +147,7 @@ const PRESETS = [
   ['Rain & flooding', 'dry', 'Dry (24 h)', 'precip_24h', 'below', 0.5, 0.1, 5, 0.1],
   ['Rain & flooding', 'raining', 'Rain falling (6 h)', 'rain', 'above', 0.05, 0.05, 1, 0.05],
   ['Rain & flooding', 'moist', 'Very moist air (precipitable water)', 'pw', 'above', 30, 10, 60, 1],
-  ['Snow & ice', 'snow24', 'Snowfall (24 h)', 'snow_24h', 'above', 1, 0.5, 40, 0.5],
+  ['Snow & ice', 'snow24', 'New snow (24 h)', 'snow_24h', 'above', 1, 0.5, 40, 0.5],
   ['Snow & ice', 'snow_heavy', 'Heavy snow (24 h)', 'snow_24h', 'above', 10, 0.5, 60, 0.5],
   ['Snow & ice', 'snowdepth', 'Lying snow', 'snow_depth', 'above', 1, 1, 60, 1],
   ['Snow & ice', 'snowing', 'Snow falling (6 h)', 'snowing', 'above', 0.05, 0.05, 1, 0.05],

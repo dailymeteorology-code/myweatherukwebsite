@@ -228,8 +228,8 @@ VARIABLES = {
     'snow_expected': dict(label='Snow expected', unit='cm', group='Snow & ice', lo=0, hi=150, scale='sqrt'),
     'snow_24h':      dict(label='Snow in the last 24 h', unit='cm', group='Snow & ice', lo=0, hi=100, scale='sqrt'),
     'frozen_pct':   dict(label='Share of precipitation falling frozen', unit='%', group='Snow & ice', lo=0, hi=100),
-    # snowfall as a depth, at the usual 10:1 ratio of fresh snow to water
-    'snow_acc':     dict(label='Snow accumulation (10:1)', unit='cm', group='Snow & ice', lo=0, hi=200, scale='sqrt'),
+    # the new snow that settles, at its deepest since the run began (mdata/lying.py; all that falls at 10:1 until 30 Dec 2026)
+    'snow_acc':     dict(label='New snow that settles', unit='cm', group='Snow & ice', lo=0, hi=200, scale='sqrt'),
     # added 13 Nov 2026 with AIFS's and the GEFS mean's further fields
     'snow_cover':   dict(label='Snow cover', unit='%', group='Snow & ice', lo=0, hi=100),
     'soil_t':       dict(label='Soil temperature (top layer)', unit='°C', group='Radiation & surface', lo=-30, hi=50),
@@ -719,6 +719,8 @@ class MetOffice:
             return a / 1000.0
         if var == 'lightning':
             return a * 1e6
+        if var == 'snow_swe':                      # metres of water, read as mm until 30 Dec 2026: next to nothing ever lay
+            return a * (1000.0 if units == 'm' else 1.0)
         if var in ('cin_sb', 'cin_mu', 'cin_ml'):
             return -np.abs(a)
         return a
@@ -760,7 +762,7 @@ class UKV(MetOffice):
         'sw_direct': 'radiation_flux_in_shortwave_direct_downward_at_surface',
     }
     pl_files = dict(MO_PL, wind100=('wind_speed_on_height_levels', 100.0))
-    variables = list(files) + ['precip_1h', 'precip_total', 'snow_1h', 'snow_total', 'snow_acc', 'feels', 'windchill', 'wdir10', 'wx',
+    variables = list(files) + ['precip_1h', 'precip_total', 'snow_1h', 'snow_total', 'snow_acc', 'snow_depth', 'feels', 'windchill', 'wdir10', 'wx',
                                'fog_vis', 'gust_peak', 'wind100', 'ptype'] + MO_UPPER
 
 
@@ -785,7 +787,7 @@ class MOGlobal(MetOffice):
         'sw_direct': 'radiation_flux_in_shortwave_direct_downward_at_surface',
     }
     pl_files = dict(MO_PL, w700=('wind_vertical_velocity_on_pressure_levels', 70000.0))
-    variables = list(files) + ['precip_1h', 'precip_total', 'snow_1h', 'snow_total', 'snow_acc', 'feels', 'windchill', 'wdir10', 'wx',
+    variables = list(files) + ['precip_1h', 'precip_total', 'snow_1h', 'snow_total', 'snow_acc', 'snow_depth', 'feels', 'windchill', 'wdir10', 'wx',
                                'fog_vis', 'gust_peak', 'w700', 'ptype'] + MO_UPPER
 
 
@@ -1042,7 +1044,7 @@ class AIFS(ECMWF):
         return list(range(0, 361, 6))                      # every run to T+360 (it was T+240 here until 16 Nov 2026)
 
     variables = ['precip_rate', 'rain_rate', 'conv_rain', 'precip_total', 'rain_total', 'conv_total', 'ptype', 'runoff_total', 'snow_rate',
-                 'frozen_pct', 'snow_total', 'snow_acc', 'snow_cover', 'frz', 'wbfz', 't2', 'td2', 'rh2', 'q2', 'tskin', 'feels', 'windchill',
+                 'frozen_pct', 'snow_total', 'snow_acc', 'snow_depth', 'snow_cover', 'frz', 'wbfz', 't2', 'td2', 'rh2', 'q2', 'tskin', 'feels', 'windchill',
                  'wind10', 'wdir10', 'wind100', 'mslp', 'sp', 'tcc', 'lcc', 'mcc', 'hcc', 'cape_mu', 'li', 'showalter', 'kindex', 'shear6', 'pw',
                  'wbpt850', 't925', 't850', 't700', 't500', 't300', 'z850', 'z500', 'thick', 'rh925', 'rh850', 'rh700', 'rh500', 'wind925',
                  'wind850', 'wind700', 'wind500', 'wind300', 'wind250', 'wind200', 'w700', 'w500', 'vort500', 'z10hpa', 't10hpa', 'u10hpa',
@@ -2090,8 +2092,8 @@ RATE_DIFF = {'precip_rate', 'snow_rate', 'rain_rate', 'conv_rain'}
 BUCKET_CHAIN = {('gefs_mean', 'precip_total'), ('gefs_mean', 'snow_total')}
 # a running snowfall total built in job.py from a running precipitation total and the frozen share
 SNOW_CHAIN = {('gfs', 'snow_total')}
-# copies of another variable in other units: snow_acc is the snowfall total as cm of snow at 10:1
-ALIASES = {'snow_acc': 'snow_total'}
+# made from another layer of the same run, step after step: the new snow that settles from the snow that lies (job.py `settled`)
+ALIASES = {'snow_acc': 'snow_depth'}
 
 # layers made from other layers (mdata/recipes.py, 15 Nov 2026): registered here, and given to every
 # model whose own layers allow them (made in job.py from those layers' frames: no downloads)
@@ -2100,3 +2102,12 @@ for _v, (_ins, _fn, _meta) in RECIPES.items():
     if _meta and _v not in VARIABLES:
         VARIABLES[_v] = _meta
 RECIPE_ADDED = add_recipes(MODELS.values())
+
+# the snow that lies and settles is made another way since 30 Dec 2026 (mdata/lying.py): the numbers of the plain models' layers (our own models
+# have them in `made`)
+from . import lying as _lying                                # noqa: E402
+for _m in MODELS.values():
+    if not isinstance(getattr(type(_m), 'made', None), property):
+        _way = _lying.made(_m.id, _m.variables)
+        if _way:
+            _m.made = {**(getattr(_m, 'made', None) or {}), **_way}

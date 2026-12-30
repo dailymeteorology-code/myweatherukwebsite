@@ -19,7 +19,7 @@ os.environ['MODELDATA_DIR'] = tempfile.mkdtemp(prefix='mdata-test-')
 os.environ.pop('MDATA_GRID', None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mdata import ahead as A, job, mix as M, point                      # noqa: E402
+from mdata import ahead as A, job, lying, mix as M, point                      # noqa: E402
 from mdata.common import DATA, FRAMES, NX, NY, read_frame, write_frame  # noqa: E402
 from mdata.models import MODELS, VARIABLES                              # noqa: E402
 
@@ -339,9 +339,9 @@ def test_at_the_end_of_icons_run_the_ukv_stands_alone():
 # ── frames made another way ─────────────────────────────────────────────────
 def test_the_layers_the_rain_is_in_carry_its_number():
     way = MODELS['mix'].made
-    assert {'precip_rate', 'rain_rate', 'snow_rate', 'precip_total', 'snow_acc', 'ptype', 'wx', 'precip_24h', 'snow_acc24'} <= set(way)
-    assert not {'t2', 'mslp', 'gust10', 'snow_swe'} & set(way)
-    assert {n for v, n in way.items() if v != 'snow_cond'} == {M.RAIN_MADE}          # (the snow index has its own: test_snow_cond.py)
+    assert {'precip_rate', 'rain_rate', 'snow_rate', 'precip_total', 'snow_acc', 'ptype', 'wx', 'precip_24h', 'snow_acc24', 'snow_depth', 'snow_swe'} <= set(way)
+    assert not {'t2', 'mslp', 'gust10'} & set(way)
+    assert {n for v, n in way.items() if v not in {'snow_cond', *lying.made('mix', MODELS['mix'].variables)}} == {M.RAIN_MADE}      # (the snow index has its own: test_snow_cond.py; so has the snow that lies)
 
 
 def test_frames_made_another_way_are_made_again(made):

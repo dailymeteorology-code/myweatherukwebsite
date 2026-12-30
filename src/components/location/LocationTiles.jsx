@@ -12,7 +12,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
-import { amountOf, snowIn, beaufort, classify, compass, condLabel, feelsLike, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
+import { amountOf, snowIn, newLying, beaufort, classify, compass, condLabel, feelsLike, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
 const Tile = ({ icon: Icon, label, layer = null, onOpen = null, children }) => {
@@ -139,9 +139,9 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const storms = stormsAhead(model, nowMs), novaPeak = storms.risk;
   const novaLv = thunderRisk(novaPeak);
   const frost = next(18).reduce((a, h) => (h.ground != null && (a == null || h.ground < a.ground) ? h : a), null);
-  const lying = model.hours[model.nowIdx]?.snowLying ?? 0;
+  const lying = model.hours[model.nowIdx]?.snowDepth ?? 0;
   const coldest = next(18).reduce((a, h) => (h.t2 != null && (a == null || h.t2 < a.t2) ? h : a), null);
-  const snow24 = n24.reduce((s, h) => s + (h.span > 0 ? snowIn(h) ?? 0 : 0), 0);                // 1 mm of water is about 1 cm of new snow
+  const snow24 = n24.reduce((s, h) => s + (h.span > 0 ? snowIn(h) ?? 0 : 0), 0), settles = newLying(n24);          // (mm of water, and the cm that settle)
   const asSnow = rain24 >= 0.05 && snow24 >= 0.8 * rain24;
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);
@@ -259,7 +259,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
           <div className="lw-mini">{coldest ? `the lowest in the next 18 hours, around ${hhmm(coldest.t)}` : ''}</div>
           <div className="lw-foot">
             {coldest && coldest.t2 <= 0 ? 'Frost expected.' : 'No frost expected.'}
-            {snow24 >= 0.5 ? ` Snow in the next 24 hours: about ${Math.round(snow24)} cm where it settles.` : ''}
+            {settles >= 0.5 ? ` Snow in the next 24 hours: about ${Math.round(settles)} cm where it settles.` : ''}
           </div>
         </Tile>
       ) : (
@@ -271,7 +271,8 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
         <div className="lw-foot">
           {now.warmAloft != null ? `Milder air above: freezing again by about ${Math.round(now.warmAloft / 10) * 10} m. ` : ''}
           {frost && frost.ground <= 0 ? `Ground frost likely by ${hhmm(frost.t)} (${deg(frost.ground)}).` : `No frost expected; the ground stays above ${deg(frost?.ground)}.`}
-          {lying > 0.5 ? ` Lying snow: ${Math.round(lying)} mm of water.` : ''}
+          {lying >= 0.5 ? ` Lying snow: about ${Math.round(lying)} cm.` : ''}
+          {settles >= 0.5 ? ` New snow in the next 24 hours: about ${Math.round(settles)} cm.` : ''}
         </div>
       </Tile>
       )}

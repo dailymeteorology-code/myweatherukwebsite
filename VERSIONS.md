@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.56.000 | 2026-12-30 | Update | — | Scenarios graphic like Snow Watch's, own forecasts and drawing tools | The Christmas list (Dec) |
+| 1.57.000 | 2026-12-30 | Update | — | Snow depth in MWUK SHORT and MWUK, and snow totals that say what settles | The Christmas list (Dec) |
+| 1.56.000 | 2026-12-30 | Update | c66d561 | Scenarios graphic like Snow Watch's, own forecasts and drawing tools | The Christmas list (Dec) |
 | 1.55.002 | 2026-12-30 | Patch | 65eeb70 | Location Weather: slide through the thunderstorm and snow risks, and the possible high and low as dashed lines | The Christmas list (Dec) |
 | 1.55.001 | 2026-12-30 | Patch | 7eb8305 | Location Weather: snow told from rain by every model, hour by hour | The Christmas list (Dec) |
 | 1.55.000 | 2026-12-30 | Update | 28e4847 | Warnings: a new picture to save, tall or wide, light or dark, and the area on a map in Location Weather | The Christmas list (Dec) |

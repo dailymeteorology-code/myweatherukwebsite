@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hailSize } from '../src/lib/location/storm.js';
-import { amountOf, bandOf, chanceOf, compareDays, dayText, howDry, quartersOf, rainAheadText, rateOf, shape, onward, nextHoursText, minutelyText, rainSoon, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
+import { amountOf, newLying, bandOf, chanceOf, compareDays, dayText, howDry, quartersOf, rainAheadText, rateOf, shape, onward, nextHoursText, minutelyText, rainSoon, dayLead, isWet, likelyCond, classify, fogLikely, inFog, stormsAhead, wxWords } from '../src/lib/ukvLocation.js';
 import { eventsAhead, fogSpells, nightSky, roadIce, snowSettle } from '../src/lib/location/situations.js';
 import { writtenForecast, mattersToday } from '../src/lib/location/forecastText.js';
 import { changeWords } from '../src/lib/location/storm.js';
@@ -573,13 +573,21 @@ test('a day has the rain that the running total adds, and whether its hours are 
   assert.deepEqual([h.precip, amountOf(h), amountOf(onward(m.full[m.full.indexOf(h) - 1]))], [0, 0.4, 0.4]);
   const U = { temp: (c) => c, tempUnit: '°C', fmtRain: (mm, d = 1) => `${mm.toFixed(d)} mm`, fmtWind: (v) => `${Math.round(v)} mph` };
   assert.match(dayText(m.days.find((d) => d.day === '2026-12-31'), U), / · 2\.4 mm of rain$/);
-  /* and as snow by the same share: 3 cm on frozen ground, though no hour of it is drawn as a snowy one */
+  /* and as snow by the same share: 3 mm of water on frozen ground, though no hour of it is drawn as a snowy one */
   const cold = page(-1);
   assert.ok(Math.abs(cold.thu.snow - 3.2) < 1e-9);
   assert.equal(cold.thu.dayPart.fallKind, 'snow');
   assert.equal(cold.m.full.find((x) => day(x.t)).kind, 'snow');
   const settled = snowSettle({ ...cold.m, full: cold.m.full.filter((x) => x.t >= utc('2026-12-30T00:00')) }, utc('2026-12-30T06:00'));
-  assert.ok(settled.depth > 3 && settled.depth < 4, `${settled.depth}`);
+  assert.ok(settled.depth > 1.5 && settled.depth < 2.5, `${settled.depth}`);          // (3.2 mm and what fell before it, as new snow lies)
+  assert.equal(settled.own, false);
+  /* the models' own snow on the ground, where the place has it: 1 cm there, down to 0.4, then up to 6 by the afternoon */
+  const from = utc('2026-12-30T00:00'), lie = [1, 0.4, 0.4, 2, 6, 5];
+  const full = cold.m.full.filter((x) => x.t > from && x.t <= from + 72 * 36e5).map((x, i) => ({ ...x, snowDepth: lie[Math.min(i, lie.length - 1)] }));
+  const own = snowSettle({ ...cold.m, full }, from);
+  assert.deepEqual([own.own, own.depth, own.at, own.lying, own.verdict], [true, 6, full[4].t, 1, 'Likely']);
+  assert.ok(Math.abs(newLying(full) - 5.6) < 1e-9);
+  assert.equal(snowSettle({ ...cold.m, full: full.map((x) => ({ ...x, snowDepth: 0 })) }, from).verdict, 'Unlikely', 'it falls, and none of it lies');
 });
 
 test('a spell of rain that does not end in the time spoken of is named by what falls in most of it', (t) => {

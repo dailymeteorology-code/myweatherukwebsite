@@ -71,7 +71,9 @@ export function SettleCard({ model }) {
       <p className="lw-sit-sub">
         {s.lying >= 1 ? `Lying now: about ${Math.round(s.lying)} cm. ` : ''}
         {s.sledge ? `Deep enough for sledging from ${when(s.sledge)}. ` : ''}
-        {`Snow settles on ground at or below freezing; on milder ground it needs to fall hard. Depths at 10 cm of snow for every 1 cm of rain, from ${model.mwuk ? 'MWUK' : model.world ? 'the Met Office Global' : 'the UKV'}.`}
+        {s.own
+          ? `Snow settles on ground at or below freezing; on milder ground it needs to fall hard. The depths are the snow lying on the ground, by ${model.mwuk ? 'MWUK' : 'the UKV'}.`
+          : `Snow settles on ground at or below freezing; on milder ground it needs to fall hard. The depths are worked out from the snow that falls and how cold the ground is, by ${model.mwuk ? 'MWUK' : model.world ? 'the Met Office Global' : 'the UKV'}.`}
       </p>
     </div>
   );

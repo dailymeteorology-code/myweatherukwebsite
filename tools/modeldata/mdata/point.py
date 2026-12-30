@@ -146,9 +146,9 @@ def cube(run_s):
 #
 #     python -m mdata.point cube2 ukv 2026-11-15T03:00Z      (MDATA_GRID=eu for mo_global)
 POINT2 = DATA / 'point2'
-UKV_VARS2 = POINT_VARS + ['snow_cond']
+UKV_VARS2 = POINT_VARS + ['snow_cond', 'snow_depth']
 MIX_VARS = ['t2', 'td2', 'rh2', 'tskin', 'wind10', 'gust10', 'wdir10', 'mslp', 'precip_rate', 'precip_step',
-            'snow_rate', 'snow_step', 'tcc', 'lcc', 'mcc', 'hcc', 'vis', 'sw_down', 'snow_cond']
+            'snow_rate', 'snow_step', 'tcc', 'lcc', 'mcc', 'hcc', 'vis', 'sw_down', 'snow_cond', 'snow_depth']
 # (the pressure, the cloud's layers, the sunshine and the ground temperature too: the detailed forecast's
 # charts reach the last day from these, 15 Nov 2026)
 MOG_VARS = ['t2', 'tmax_step', 'tmin_step', 'td2', 'tskin', 'wind10', 'gust10', 'wdir10', 'mslp', 'precip_rate', 'precip_step',
@@ -157,7 +157,7 @@ MOG_VARS = ['t2', 'tmax_step', 'tmin_step', 'td2', 'tskin', 'wind10', 'gust10', 
 # highs and lows from those, not from the hours the steps happen to land on
 EXTRA_ENC = {'tmax_step': VARIABLES['t2'], 'tmin_step': VARIABLES['t2']}
 enc_of = lambda v: EXTRA_ENC.get(v) or VARIABLES[v]           # noqa: E731
-MWUK_VARS = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog_chance', 'precip_rate', 'precip_step']     # (p_rain and snow_share come with the last)
+MWUK_VARS = ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog_chance', 'snow_depth', 'precip_rate', 'precip_step']     # (p_rain and snow_share come with the last)
 SPECS = {
     'ukv': dict(grid='uk', vars=UKV_VARS2, keep=4, rain_km=10.0, bolt_km=16.0, sky_km=8.0),
     'mix': dict(grid='uk', vars=MIX_VARS, keep=3, rain_km=10.0, sky_km=8.0),

@@ -12,7 +12,7 @@ stores every member as one byte per cell; the browser counts the members past th
 threshold, so moving the threshold slider needs no new data.
 
 Fields (one job each, 6-hourly steps to T+240):
-    gust, wind (mph) · t2 (C) · precip_6h, precip_24h (mm) · snow_24h (cm, 10:1) ·
+    gust, wind (mph) · t2 (C) · precip_6h, precip_24h (mm) · snow_24h (cm, as new snow lies: mdata/lying.py) ·
     runoff_24h (mm, ECMWF: a flooding signal that knows how wet the ground is) · cape (J/kg) ·
     mslp (hPa) · tcc (%) · vis (km, GEFS) · snowing, frzr (0/1, GEFS categorical)
 """
@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from .common import DATA, DX, FRAMES, GRID, NX, NY, PROJ, X0, Y_TOP, recent_runs, smooth_sample, write_json
+from .lying import NEW_CM
 from .models import MPH, _utc
 from nova.io_aws import decode_grib, ecmwf_index, exists, fetch_ranges, get   # noqa: E402
 
@@ -48,7 +49,7 @@ FIELDS = {
     't2':         dict(label='Temperature (2 m)', unit='°C', lo=-35, hi=45),
     'precip_6h':  dict(label='Rain/precipitation (6 h)', unit='mm', lo=0, hi=200, scale='sqrt'),
     'precip_24h': dict(label='Rain/precipitation (24 h)', unit='mm', lo=0, hi=300, scale='sqrt'),
-    'snow_24h':   dict(label='Snowfall (24 h, approx.)', unit='cm', lo=0, hi=100, scale='sqrt'),
+    'snow_24h':   dict(label='New snow (24 h, approx.)', unit='cm', lo=0, hi=100, scale='sqrt', made=1),      # (all that falls at 10:1 until 30 Dec 2026)
     'snow_depth': dict(label='Snow depth', unit='cm', lo=0, hi=200, scale='sqrt'),
     'runoff_24h': dict(label='Runoff (24 h)', unit='mm', lo=0, hi=200, scale='sqrt'),
     'cape':       dict(label='CAPE (thunderstorm energy)', unit='J/kg', lo=0, hi=5000, scale='sqrt'),
@@ -217,7 +218,7 @@ class ECMWFEns:
         a = raw_at(h, P[0])
         b = raw_at(max(0, h - win), P[0]) if h - win > 0 else 0.0
         d = np.maximum(a - b, 0) * 1000.0                 # m -> mm (water equivalent)
-        return d                                         # snow: 1 mm water ~ 1 cm of snow (10:1)
+        return d * NEW_CM if f == 'snow_24h' else d      # snow: the cm it lies
 
 
 # ── ECMWF AIFS ENS (the machine-learned ensemble, 50 members) ────────────────
@@ -243,7 +244,7 @@ class AIFSEns(ECMWFEns):
                 raise KeyError('no accumulation at T+0')
             a = raw_at(h, self.PARAMS[f][0])
             b = raw_at(max(0, h - win), self.PARAMS[f][0]) if h - win > 0 else 0.0
-            return np.maximum(a - b, 0)
+            return np.maximum(a - b, 0) * (NEW_CM if f == 'snow_24h' else 1)
         return super().field(run, h, f, raw_at)
 
 
@@ -399,6 +400,15 @@ def main(model, run_s, f, first=None):
     d.mkdir(parents=True, exist_ok=True)
     status = {'model': model, 'run': run.isoformat(), 'var': f, 'steps': steps, 'done': [], 'missing': [], 'state': 'running',
               'members': M.members, 'started': time.time()}
+    if enc.get('made') is not None:                      # frames made another way than now: thrown away, and made again (as job.py)
+        try:
+            was = json.loads((d / 'status.json').read_text()).get('made')
+        except Exception:
+            was = None
+        if was != enc['made']:
+            for p in d.glob('*.bin'):
+                p.unlink(missing_ok=True)
+        status['made'] = enc['made']
     write_json(d / 'status.json', status)
     cache, lock = {}, __import__('threading').Lock()
 
@@ -490,7 +500,7 @@ def entry(m):
         runs = m.runs()
     except Exception as e:
         return {'id': m.id, 'error': str(e)[:200], 'runs': []}
-    return {'id': m.id, 'label': m.label, 'members': m.members, 'fields': m.fields,
+    return {'id': m.id, 'label': m.label, 'members': m.members, 'fields': m.fields, 'made': {f: FIELDS[f]['made'] for f in m.fields if 'made' in FIELDS[f]},
             'runs': [{'run': r.isoformat(), 'steps': s} for r, s in runs]}
 
 

@@ -29,7 +29,8 @@ export const API = '/api/modeldata';
    models moved to the wide grid, 26 Oct 2026, so their old UK-grid frames must not come from cache) */
 const FRAME_V = 4;                                        // 4: the wide grid grew (15 Nov 2026)
 /* and per layer, when one layer's frames change: ptype v2 (12 Nov 2026) carries its kind and strength */
-const VAR_V = { ptype: 2, snow_cond: 2, rain_chance: 2, soil_m: 2 };          // soil_m 2 (29 Dec 2026): the AIFS's is no longer dry along the coasts
+/* the snow layers 2 (30 Dec 2026): what lies and settles, not all that falls (tools/modeldata/mdata/lying.py) */
+const VAR_V = { ptype: 2, snow_cond: 2, rain_chance: 2, soil_m: 2, snow_acc: 2, snow_acc6: 2, snow_acc24: 2, snow_swe: 2, snow_24h: 2 };          // soil_m 2 (29 Dec 2026): the AIFS's is no longer dry along the coasts
 /* and per model, when a model's frames change: AIFS v2 (13 Nov 2026) its precipitation no longer 1000x */
 /* ICON-EU 2: its weather symbols and precipitation types remade with rounded edges (15 Nov 2026) */
 /* GDPS 3: its rain rates no longer 1000x at most steps, its own type codes read right (15 Nov 2026) */

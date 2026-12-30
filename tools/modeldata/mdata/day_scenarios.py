@@ -41,6 +41,7 @@ from . import models as _models   # noqa: F401  (first: it and mdata.ens take fr
 from . import ens_icon
 from .common import DATA, DX, PROJ, X0, Y_TOP
 from .ens import C, CNX, CNY, ENSEMBLES, coarse_lonlat
+from .lying import NEW_CM
 
 ORDER = ['ecmwf_ens', 'aifs_ens', 'gefs', 'icon_eps']
 CACHE = DATA / 'day_scenarios'
@@ -54,7 +55,7 @@ STEP_M = DX * C
 SCALE = {'mslp': 20.0, 'gust': 10.0, 'snow': 10.0, 'rain': 10.0}
 TRACK_H = range(-36, 13, 6)                         # the low is followed from a day and a half before noon to midnight after
 ALIKE_H = (-6, 0, 6)                                # the charts that are compared: 06, 12 and 18 UTC
-SNOW_CM = 1.0                                       # "snow" on a card: at least this much falls in the day
+SNOW_CM = 1.0                                       # "snow" on a card: at least this much new snow in the day
 UK = (53.0, -4.0)
 REGIONS = {
     'n_scotland': [(57.48, -4.22), (58.44, -3.09), (58.21, -6.39), (57.15, -2.1)],
@@ -79,7 +80,7 @@ def tag(run):
 
 
 def kept(ens, run, f, h):
-    return CACHE / ens / tag(run) / f'{f}_{h}.npy'
+    return CACHE / ens / tag(run) / f'{"lies" if f == "snow" else f}_{h}.npy'          # (its snow as it lies: another file than before 30 Dec 2026)
 
 
 def save(path, a, f):
@@ -155,7 +156,7 @@ class Members:
             tot = 0.0
             for hh in range(h, max(0, h - 24), -6):
                 tot = tot + np.where(M.field(run, hh, 'snowing', self.raw_at) >= 0.5, M.field(run, hh, 'precip_6h', self.raw_at), 0.0)
-            return tot
+            return tot * NEW_CM
         return M.field(run, h, {'snow': 'snow_24h', 'rain': 'precip_24h'}.get(f, f), self.raw_at)
 
     def get(self, f, h):

@@ -20,6 +20,7 @@ from datetime import timedelta
 import numpy as np
 
 from .common import FRAMES, write_frame, write_json, DATA
+from .lying import BY_FALL, BY_WATER
 from .models import ACCUM, ALIASES, BUCKET_CHAIN, DIFFERENCED, MODELS, RATE_DIFF, SNOW_CHAIN, STEP_VARS, VARIABLES, _utc
 
 
@@ -306,48 +307,60 @@ def fog_area(model, run_s, var, steps, d, status, first=None):
     status['missing'].extend(left)
 
 
-def alias(model, run_s, var, steps, d, status):
-    """A copy of another variable's frames in its own units (snow_acc: the snowfall total, read as cm
-    of fresh snow at the usual 10:1, so its numbers are the same). When the source is not complete it
-    is made alongside, and each of its frames is copied as soon as it is written, so the map fills in
-    step by step rather than after the whole run."""
-    import json
+def lying_snow(model, run_s, var, steps, d, status, first=None):
+    """The snow on the ground of a model that does not give its depth (snow_depth), and of every model the new snow that settles (snow_acc),
+    mdata/lying.py: each step from the one before it. What it is made from is made alongside, and each step is written as soon as that
+    is there, in order. A step without it is left out, and the next goes on from the last that had it."""
     import threading
-    from .common import read_frame
+    from . import lying
+    from .common import NX, NY, STATIC, read_frame
     run = _utc(run_s)
-    src = ALIASES[var]
-    sdir = run_dir(model, run, src)
-    done = covers(model, run, src, steps)
-    maker = None
-    if not done:
-        maker = threading.Thread(target=main, args=(model, run_s, src), daemon=True)
-        maker.start()
-    status['source'] = src
-    left = sorted(steps)
-
-    def copy_ready():
-        nonlocal left
-        rest = []
-        for h in left:
-            if (d / f'{h}.bin').exists():
-                status['done'].append(h)
-                continue
-            p = sdir / f'{h}.bin'
-            if not p.exists():
-                rest.append(h)
-                continue
+    deps = [ALIASES[var]] if var in ALIASES else ['snow_swe' if model in lying.BY_WATER else 'snow_total', 't2']
+    makers = [threading.Thread(target=main, args=(model, run_s, v, first), daemon=True) for v in deps if not covers(model, run, v, steps)]
+    for m in makers:
+        m.start()
+    status['source'] = deps
+    land = None
+    if model in lying.BY_FALL:
+        try:
+            land = np.load(STATIC / 'land_mask.npy') > 0
+            land = land if land.shape == (NY, NX) else None
+        except Exception:                          # none on a new machine yet: snow is then drawn on the sea as well
+            pass
+    settled, before = lying.Settled(), None        # before: (the step, its fields, the depth, its water)
+    said = 0.0
+    for h in sorted(steps):
+        paths = [run_dir(model, run, v) / f'{h}.bin' for v in deps]
+        while not all(p.exists() for p in paths) and any(m.is_alive() for m in makers):
+            if CANCEL.is_set():
+                raise Cancelled(f'{model} {run:%d %HZ} {var}')
+            time.sleep(0.25)
+        try:
+            f = [read_frame(p)[0] for p in paths]
+        except FileNotFoundError:
+            status['missing'].append(h)
+            continue
+        if var in ALIASES:
+            out = settled(f[0])
+        else:
+            hours = h - before[0] if before else h
+            t = f[1] if before is None else (f[1] + before[1][1]) / 2
+            if model in lying.BY_WATER:
+                out, water = lying.by_water(before and before[2], before and before[1][0], f[0], t, hours), None
+            else:
+                zero = np.zeros_like(f[0])
+                out, water = lying.by_fall(before[2] if before else zero, before[3] if before else zero, f[0] - (before[1][0] if before else 0), t, hours, land)
+            before = h, f, out, water
+        if not (d / f'{h}.bin').exists():
             vt = run + timedelta(hours=h)
-            write_frame(d / f'{h}.bin', read_frame(p)[0], VARIABLES[var],
-                        {'model': model, 'run': run.isoformat(), 'var': var, 'step': h, 'valid': vt.isoformat(), 'source': src})
-            status['done'].append(h)
+            write_frame(d / f'{h}.bin', out, VARIABLES[var],
+                        {'model': model, 'run': run.isoformat(), 'var': var, 'step': h, 'valid': vt.isoformat(), 'source': deps})
+        status['done'].append(h)
+        if time.time() - said >= 2.0:
+            said = time.time()
             write_json(d / 'status.json', status)
-        left = rest
-
-    while maker is not None and maker.is_alive():
-        copy_ready()
-        maker.join(2.0)
-    copy_ready()
-    status['missing'].extend(left)
+    for m in makers:
+        m.join()
 
 
 def _rate(var, raw, before, hours):
@@ -402,14 +415,20 @@ def main(model, run_s, var, first=None, threads=None):
         status['seconds'] = round(time.time() - status['started'], 1)
         write_json(d / 'status.json', status)
         return
+    if var in ALIASES or (var == 'snow_depth' and model in BY_WATER | BY_FALL):       # the snow that lies and settles, step after step
+        lying_snow(model, run_s, var, steps, d, status, first)
+        status['state'] = 'complete'
+        status['seconds'] = round(time.time() - status['started'], 1)
+        write_json(d / 'status.json', status)
+        return
     made_here = var == 'ptype' and model in ('ukv', 'mo_global', 'mix', 'mix_eu')   # the Met Office models and the Mix give rates, not a type
     own_wx = var == 'wx' and getattr(M, 'OWN_WX', False)                       # ICON-EU: from its own present weather
     mix_own = model in ('mix', 'mix_eu') and var == 'snow_cond'                 # the Mix blends its two models' own indices (mdata/mix.py)
-    if (var in ('wx', 'gust_peak', 'fog_vis') and not own_wx) or (var == 'snow_cond' and not mix_own) or var in ALIASES or made_here:
+    if (var in ('wx', 'gust_peak', 'fog_vis') and not own_wx) or (var == 'snow_cond' and not mix_own) or made_here:
         if var == 'fog_vis':
             fog_area(model, run_s, var, steps, d, status, first)
         else:
-            (derived if var in ('wx', 'ptype', 'snow_cond') else peak if var == 'gust_peak' else alias)(model, run_s, var, steps, d, status)
+            (derived if var in ('wx', 'ptype', 'snow_cond') else peak)(model, run_s, var, steps, d, status)
         status['state'] = 'complete'
         status['seconds'] = round(time.time() - status['started'], 1)
         write_json(d / 'status.json', status)

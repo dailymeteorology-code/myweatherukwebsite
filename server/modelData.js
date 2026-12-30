@@ -71,7 +71,7 @@ const MEMBERS_FIRST = ['precip_rate', 't2', 'mslp', 'gust10', 'wind10', 'precip_
 for (const m of ['icon_europe', 'icon', 'arpege', 'mo_global', 'gdps', 'aigfs']) WARM_ONLY[m] = MEMBERS_FIRST;
 /* and the kind of precipitation and the snowfall of those whose MWUK takes: its own new run makes them second and third (MWUK_FIRST), and that evening
    waited for the Global's and GDPS's, a minute and a half each */
-for (const m of ['icon_europe', 'arpege', 'mo_global', 'gdps']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total'];
+for (const m of ['icon_europe', 'arpege', 'mo_global', 'gdps']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total', 'snow_depth'];
 /* ICON's kind of precipitation, snowfall and snow lying on both its maps: while a run comes out DWD's server gives a file every 3 to 5 s, so one of these
    was a wait of minutes for whoever opened it first that evening */
 for (const m of ['icon', 'icon_europe']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total', 'snow_depth'];
@@ -211,7 +211,7 @@ const justIn = (model, run) => (CORE_MODELS.has(model) || MWUK_BOTH.has(model)) 
    soon as the UK's of the same name is made. All in the Location page's lane, behind the UKV's and MWUK SHORT's there: that page needs some of them, and
    those went before the rest, so the snow of that day's 12 UTC run was made last, 25 minutes after its rain */
 const MWUK_BOTH = new Set(['consensus', 'consensus_eu']);
-const MWUK_FIRST = ['precip_rate', 'ptype', 'snow_total', 'snow_acc', 'mslp', 't2', 'gust10', 'rain_chance', 'wind10', 'precip_total'];
+const MWUK_FIRST = ['precip_rate', 'ptype', 'snow_depth', 'snow_acc', 'mslp', 't2', 'gust10', 'rain_chance', 'wind10', 'precip_total', 'snow_total'];
 const before = (a, b) => {
   for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return a.rank[i] - b.rank[i];
   return a.seq - b.seq;
@@ -611,7 +611,7 @@ function grown(model, run, st) {
 /* Were these frames made another way than the layer is made now (23 Dec 2026: MWUK SHORT's rain, the catalogue's
    `made`; mdata/mix.py)? Then they are never shown: the layer reads as not made yet, and its job makes it again. */
 export const madeOtherwise = (cat, model, st) => {
-  const way = cat?.models?.find((x) => x.id === model)?.made?.[st?.var];
+  const way = [cat?.models, cat?.ensembles].map((l) => l?.find((x) => x.id === model)).find(Boolean)?.made?.[st?.var];
   return way != null && !!st && st.made !== way;
 };
 const outdated = (model, st) => madeOtherwise(catalogNow(), model, st);
@@ -714,7 +714,7 @@ export function shortRun(m) {
 const PREFETCH = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'refc', 'cape_mu'];
 /* next, for every model (the ones warmed with PREFETCH only too): the layers most opened after those (the jobs of
    16-17 Nov 2026, the Location page's own aside) */
-const POPULAR = ['ptype', 'wind10', 't850', 'tcc', 'snow_acc', 'wx', 'td2'];
+const POPULAR = ['ptype', 'wind10', 't850', 'tcc', 'snow_depth', 'snow_acc', 'wx', 'td2'];
 /* MWUK's own two models, MWUK (the consensus) and MWUK SHORT (the mix), are made from the other models' layers.
    17 Nov 2026: four layers of each were made ahead (before, none). 4 Dec 2026, the user: "make it so both the
    MWUK models are preloaded": now the same much-used and popular layers as the UKV, ECMWF and GFS (those each
@@ -723,7 +723,7 @@ const POPULAR = ['ptype', 'wind10', 't850', 'tcc', 'snow_acc', 'wx', 'td2'];
    background (mdata/consensus.py, mdata/mix.py). */
 const OWN_LAYERS = [...PREFETCH, ...POPULAR];
 /* and over the whole of Europe: the same, but for the upper-air ones and the radar picture (25 Dec 2026) */
-const WIDE_LAYERS = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype', 'wind10', 'tcc', 'snow_acc', 'wx'];
+const WIDE_LAYERS = ['precip_rate', 'precip_total', 't2', 'gust10', 'mslp', 'ptype', 'wind10', 'tcc', 'snow_depth', 'snow_acc', 'wx'];
 /* MWUK's chance of rain too (mdata/chance.py; after the rain, whose job counts the votes for it): every place shows it */
 const withChance = (vs) => [...MWUK_FIRST, ...vs.filter((v) => !MWUK_FIRST.includes(v))];
 /* (and MWUK Europe's dew point: with these the places there have it for their own, europePlaces) */
@@ -976,11 +976,11 @@ async function builtCubesAsync() {
    and the Global's few fields and steps (from T+90) are read by point.py itself. */
 export const POINT2_DIR = path.join(DATA, 'point2');
 const POINT2_VARS = {
-  ukv: [...POINT_VARS, 'snow_cond'],
+  ukv: [...POINT_VARS, 'snow_cond', 'snow_depth'],
   mix: ['t2', 'td2', 'rh2', 'tskin', 'wind10', 'gust10', 'wdir10', 'mslp', 'precip_rate', 'snow_rate', 'tcc', 'lcc',
-    'mcc', 'hcc', 'vis', 'sw_down', 'snow_cond'],
+    'mcc', 'hcc', 'vis', 'sw_down', 'snow_cond', 'snow_depth'],
   mo_global: [],
-  consensus: ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog_chance', 'precip_rate'],
+  consensus: ['t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'fog_chance', 'snow_depth', 'precip_rate'],
 };
 const MWUK_ALSO = ['ptype', 'precip_total', 'rain_chance'];              // what its amounts and its chance are made from as well (point.py _mwuk_rain, _own_chance)
 const SHARES_MADE = 1;                                                    // mdata/phase.py MADE: how its share of snow is made

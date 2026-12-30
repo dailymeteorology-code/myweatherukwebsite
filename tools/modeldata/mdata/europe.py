@@ -494,9 +494,10 @@ class ShortEurope(Wide):
 
     @property
     def made(self):
+        from . import lying
         from .derived import SNOW_COND_MADE
         from .recipes import made_of
-        return made_of(self.variables, M.RAIN | {'ptype', 'wx'} | set(M.TOTALS), 100 * M.RAIN_MADE + SHORT_MADE) | {'snow_cond': SNOW_COND_MADE}
+        return made_of(self.variables, M.RAIN | {'ptype', 'wx'} | set(M.TOTALS), 100 * M.RAIN_MADE + SHORT_MADE) | {'snow_cond': SNOW_COND_MADE} | lying.made(self.id, self.variables)
 
     @staticmethod
     def _listed(models):
