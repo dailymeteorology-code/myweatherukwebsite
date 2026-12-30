@@ -2,14 +2,15 @@
  * Snow Watch: the chance of each path of one low, from every open ensemble, and the wind and snow it would bring
  * (29 Dec 2026, at the user's request: "auto updating each time there is a new run available").
  *
- *   GET /api/snow-watch                   the newest graphic's numbers (engine.py's latest.json), the snow outlook of each day, and what is waited for
+ *   GET /api/snow-watch                   the newest graphic's numbers (engine.py's latest.json), the snow outlook of each day, the likely scenarios, and
+ *                                         what is waited for
  *   GET /api/snow-watch/place?lat=&lon=   every forecast at one place of the British Isles
  *
  * Every three minutes each ensemble's centre is asked whether a newer run has reached the last hour the watch needs
  * (one small request a run). As soon as it has, that run is fetched and the low followed in all its members
  * (engine.py part), and all the ensembles are put together again (engine.py join): the page shows it from then on,
- * with nobody pressing anything. The snow outlook of each day is made from the same forecasts (outlook.js). One run at a
- * time, at low priority, so the maps' own work goes first. What an engine makes is kept in a folder of its number (v3), so
+ * with nobody pressing anything. The snow outlook of each day and the likely scenarios are made from the same forecasts
+ * (outlook.js, scenarios.js). One run at a time, at low priority, so the maps' own work goes first. What an engine makes is kept in a folder of its number (v3), so
  * that a newer one never reads an older one's.
  *
  * The event (its days, its paths, the runs it takes) is server/snowwatch/event.json. After its last run nothing more is
@@ -23,6 +24,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolvePython } from '../python.js';
 import { V as OUTLOOK, inThread as outlookOf } from './outlook.js';
+import { V as SCENARIOS, inThread as scenariosOf } from './scenarios.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EVENT = JSON.parse(fs.readFileSync(path.join(HERE, 'event.json'), 'utf8'));
@@ -37,7 +39,7 @@ const day = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}${p2(d.
 const hh = (t) => p2(new Date(t).getUTCHours());
 const iso = (t) => `${new Date(t).toISOString().slice(0, 16)}Z`;
 const [RUN0, RUN1] = EVENT.runs.map(Date.parse);
-const V = Number(/^V = (\d+)/m.exec(fs.readFileSync(path.join(HERE, 'engine.py'), 'utf8'))[1]);          // what is made by an older engine is made again
+const [V, J] = ['V', 'J'].map((k) => Number(new RegExp(`^${k} = (\\d+)`, 'm').exec(fs.readFileSync(path.join(HERE, 'engine.py'), 'utf8'))[1]));    // what an older engine fetched is fetched again; what it only put together another way (J) is put together again
 const DIR = path.join(DATA, `v${V}`);
 const LAST = Math.max(Date.parse(EVENT.track[1]), Date.parse(EVENT.totals[1]));       // the last hour that a run must have reached
 
@@ -113,21 +115,29 @@ function python(args) {
 async function join() {
   const r = await python(['join', DIR]);
   if (r.code === 0) { state.lastJoin = Date.now(); console.log(`  [snow watch] ${r.out}`); } else { state.lastError = `putting together: ${r.err}`; console.warn(`  [snow watch] ${state.lastError}`); }
-  if (r.code === 0) await outlook();
+  if (r.code === 0) await inWords();
   return r.code === 0;
 }
-/* the snow outlook of every day, from the forecasts as they are now */
-async function outlook() {
-  const days = readJson(path.join(DIR, 'days.json')), had = readJson(path.join(DIR, 'outlook.json'));
-  if (!days || days.event !== EVENT.id || (had?.v === OUTLOOK && had.updated === days.updated)) return;
-  try {
-    const o = await outlookOf(days), f = path.join(DIR, 'outlook.json');
-    fs.writeFileSync(`${f}.tmp`, JSON.stringify(o));
-    fs.renameSync(`${f}.tmp`, f);
-    console.log(`  [snow watch] outlook: ${o.days.map((d) => `${d.date} ${d.expected ? d.level : 'nothing'}`).join(', ')}`);
-  } catch (e) {
-    state.lastError = `the outlook: ${e.message}`;
-    console.warn(`  [snow watch] ${state.lastError}`);
+/* what is said of the forecasts as they are now: the snow outlook of every day, and the likely scenarios */
+const SAID = [
+  { file: 'outlook.json', v: OUTLOOK, make: outlookOf, tell: (o) => `outlook: ${o.days.map((d) => `${d.date} ${d.expected ? d.level : 'nothing'}`).join(', ')}` },
+  { file: 'scenarios.json', v: SCENARIOS, make: scenariosOf, needs: 'scenes', tell: (o) => `scenarios: ${o.list.map((s) => `${s.id} ${s.pct} %${s.trend ? ` ${s.trend}` : ''}`).join(', ')}` },
+];
+async function inWords() {
+  const days = readJson(path.join(DIR, 'days.json'));
+  if (!days || days.event !== EVENT.id) return;
+  for (const { file, v, make, needs, tell } of SAID) {
+    const f = path.join(DIR, file), had = readJson(f);
+    if ((had?.v === v && had.updated === days.updated) || (needs && !days[needs])) continue;
+    try {
+      const o = await make(days);
+      fs.writeFileSync(`${f}.tmp`, JSON.stringify(o));
+      fs.renameSync(`${f}.tmp`, f);
+      console.log(`  [snow watch] ${tell(o)}`);
+    } catch (e) {
+      state.lastError = `${file}: ${e.message}`;
+      console.warn(`  [snow watch] ${state.lastError}`);
+    }
   }
 }
 
@@ -156,8 +166,8 @@ async function look() {
         console.warn(`  [snow watch] ${state.lastError}`);
       }
     }
-    if (!fs.existsSync(path.join(DIR, 'latest.json')) && Object.keys(ENSEMBLES).some(partOf)) await join();
-    else await outlook();                                                // where it was not made with its numbers, or is made another way now
+    if (readJson(path.join(DIR, 'latest.json'))?.j !== J && Object.keys(ENSEMBLES).some(partOf)) await join();      // none yet, or put together another way
+    else await inWords();                                                // where it was not made with its numbers, or is made another way now
   } catch (e) {
     state.lastError = e.message;
     console.warn('  [snow watch]', e.message);
@@ -245,10 +255,10 @@ export const snowWatchHealth = () => ({ updated: latest()?.j.updated || null, bu
 let packed = { key: null, gz: null };                                // the answer, packed once a minute at most and not for every visitor
 export function mountSnowWatch(app) {
   app.get('/api/snow-watch', (req, res) => {
-    const l = latest(), o = fileOf('outlook.json'), key = `${l?.mtime} ${o?.mtime} ${state.busy?.id} ${state.busy?.run} ${Math.floor(Date.now() / 60e3)}`;
+    const l = latest(), o = fileOf('outlook.json'), s = fileOf('scenarios.json'), key = `${l?.mtime} ${o?.mtime} ${s?.mtime} ${state.busy?.id} ${state.busy?.run} ${Math.floor(Date.now() / 60e3)}`;
     if (packed.key !== key) {
       const parts = Object.fromEntries(Object.keys(ENSEMBLES).map((id) => [id, partOf(id)]));
-      packed = { key, gz: zlib.gzipSync(`{"wait":${JSON.stringify(waiting(Date.now(), parts, state.busy))},"watch":${l ? l.text : 'null'},"outlook":${o ? o.text : 'null'}}`) };
+      packed = { key, gz: zlib.gzipSync(`{"wait":${JSON.stringify(waiting(Date.now(), parts, state.busy))},"watch":${l ? l.text : 'null'},"outlook":${o ? o.text : 'null'},"scenarios":${s ? s.text : 'null'}}`) };
     }
     res.set('Cache-Control', 'no-cache');
     res.set('Vary', 'Accept-Encoding');

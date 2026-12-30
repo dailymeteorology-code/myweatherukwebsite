@@ -18,7 +18,7 @@ import { HOUR } from '../outlook/tools.js';
 
 export const V = 1;                                                       // of the making: another number makes it again
 /* the outlook's own grid (snowOutlook.js, SNOW.uk): 4 km on the British grid */
-const geo = () => ukGeo({ x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 }, 4);
+export const geo = () => ukGeo({ x0: -230000, y0: 0, dx_m: 2000, nx: 465, ny: 625 }, 4);
 
 /** The four cells of the ensembles' map round each cell of the outlook's land, and what each counts for: { at: Int32Array, w: Float32Array } (at -1: none). */
 export function under(g, { lat0, lon0, d, ny, nx }, cells) {
@@ -36,7 +36,8 @@ export function under(g, { lat0, lon0, d, ny, nx }, cells) {
   }
   return { at, w };
 }
-function onto(values, { at, w }, times = 1) {
+/** A field of the ensembles' cells on the outlook's grid, between the cells; NaN where there is none. */
+export function onto(values, { at, w }, times = 1) {
   const n = at.length / 4, out = new Float32Array(n);
   for (let i = 0; i < n; i += 1) {
     let s = 0, any = false;

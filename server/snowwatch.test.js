@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ENSEMBLES, cellsRound, newest, placeOf, runsOf, waiting } from './snowwatch/index.js';
 import { outlookOf } from './snowwatch/outlook.js';
+import { scenariosOf, trendOf } from './snowwatch/scenarios.js';
 import { KINDS, SURE, VOTES, chanceField, fieldAt, inOrder, lowAt, nearPlace, passing, piecesOf, reach, seatPlan, snowShare, stripOf, townOrder, valueAt, voteLayout, voters, wayOf, withPlace, yesOf } from '../src/lib/snowWatch.js';
 import { apart, bandsOf, columnAt, columnsOf, driftLayout, ifItSnows, modelsOf, reached, seriesOf, sureWord, wayWords, waysOf, windowLayout } from '../src/lib/snowPlace.js';
 
@@ -207,12 +208,31 @@ test('the snow outlook: a day with snow in some of the forecasts has its area, i
   assert.deepEqual([b.expected, b.level, b.doc], [false, null, null]);
 });
 
+test('the scenarios: gaining and losing by more than chance, the snow by the names of its ground, each model counted', () => {
+  assert.deepEqual([[52, 41], [31, 28], [17, 17], [8, 24], [10, 7], [10, 8], [30, null]].map(([a, b]) => trendOf(a, b)), ['gaining', 'steady', 'steady', 'losing', 'gaining', 'steady', null]);
+  const own = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'snowwatch', 'cells.json'), 'utf8')).isles, grid = { lat0: 61.5, lon0: -12, d: 0.25, ny: 53, nx: 65 };
+  const near = own.map((c) => Math.exp(-((((61.5 - 0.25 * Math.floor(c / 65)) - 52.3) / 0.7) ** 2) - ((((-12 + 0.25 * (c % 65)) + 3.6) / 0.8) ** 2)));      // Wales
+  const scene = (id, p, n, pct, more) => ({ id, path: p, n, pct, by: [n, 0], at: '2027-01-01T09:20Z', hpa: 978, of: { snow: n, gust: n }, ...more });
+  const days = { event: 'x', updated: '2026-12-30T10:00:00Z', grid, cells: own, scenes: { storm: ['2027-01-01T00:00Z', '2027-01-02T06:00Z'], was: { at: '2026-12-29T22:00:00Z', pct: [40, 60] }, sources: [{ id: 'ifs', n: 51 }, { id: 'gefs', n: 31 }],
+    list: [scene('coast', 1, 41, 50, { snow: near.map((v) => Math.round(v * 90)), deep: near.map((v) => (v > 0.2 ? 3 : 0)), gust: near.map((v) => 30 + v * 32) }), scene('france', 0, 30, 37, { snow: own.map(() => 0), deep: own.map(() => 0) })] } };
+  const [a, b] = scenariosOf(days).list;
+  assert.deepEqual([a.was, a.trend, b.was, b.trend], [60, 'losing', 40, 'steady']);
+  assert.match(a.words.snow, /^Snow likely in Wales\b.*\.$/);
+  assert.equal(a.words.depth, 'About 3 cm where it settles.');
+  assert.match(a.words.wind, /^Gusts of about 55 mph in Wales\.$/);
+  assert.deepEqual([b.words.snow, b.words.depth, b.words.wind], ['Little or no snow in the UK and Ireland.', null, null], 'without gusts nothing is said of them');
+  assert.deepEqual(a.by, [{ id: 'ifs', n: 41, of: 51 }, { id: 'gefs', n: 0, of: 31 }]);
+});
+
 test('the event on file is whole: its days, the runs it takes, the places and the parts of the map', () => {
   const e = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'snowwatch', 'event.json'), 'utf8'));
   assert.ok(e.runs.map(at).every(Number.isFinite) && at(e.runs[0]) < at(e.runs[1]) && at(e.ends) > at(e.runs[1]));
   assert.ok(at(e.track[0]) < at(e.track[1]) && at(e.totals[0]) < at(e.totals[1]));
   assert.ok(e.places.length >= 10 && e.places.every(([n, la, lo]) => n && la > 49 && la < 61 && lo > -11 && lo < 3));
   assert.ok(e.paths.every((p) => p.id && p.name && p.short));
+  const edges = e.paths.slice(0, -1).map((p) => p.below);
+  assert.ok(edges.every((v, i) => !i || v > edges[i - 1]) && !('below' in e.paths.at(-1)), 'the paths from south to north, and one for no low');
+  assert.ok(e.storm.map(at).every((t) => (t - at(e.totals[0])) % (6 * H) === 0) && at(e.storm[0]) < at(e.storm[1]));
   const c = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'snowwatch', 'cells.json'), 'utf8'));
   assert.ok(c.south.length > 100 && c.isles.length > c.south.length);
 });

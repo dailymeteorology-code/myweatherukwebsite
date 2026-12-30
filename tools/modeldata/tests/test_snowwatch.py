@@ -1,5 +1,6 @@
 """Snow Watch's engine (server/snowwatch/engine.py): the snow that lies on the ground in each forecast, how much of it is new, and what it votes."""
 import importlib.util
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -76,3 +77,33 @@ def test_the_coast_has_the_snow_of_the_land_beside_it():
     moved = (y != np.indices(land.shape)[0]) | (x != np.indices(land.shape)[1])
     assert land[y[moved], x[moved]].all() and not moved[land].any()   # only the sea is given another's values, and always the land's
     assert moved.any()
+
+
+def test_the_scenarios_are_the_paths_with_their_own_snow_and_wind():
+    n = 40
+    cls = np.array([1] * 25 + [2] * 9 + [0] * 5 + [4])
+    snow = np.zeros((n, len(E.SIX), len(E.LB), len(E.NB)), 'f4')
+    snow[:20, 2:] = 4.                                               # four in five of the first path, and it lies on
+    snow[25:34] = 6.                                                 # old snow, there from the start: not new
+    snow[34] = np.nan                                                # one without a depth of its own
+    gust = np.full((n, len(E.SIX) - 1, len(E.LB), len(E.NB)), 30., 'f4')
+    gust[:25, 1] = 62.
+    which = np.array([0] * 30 + [1] * 10)
+    count = [int((cls == i).sum()) for i in range(5)]
+    out = E.scenarios(cls, count, np.full(n, 33.), np.full(n, 980.), which, [dict(id='a'), dict(id='b')], dict(snow=snow, gust=gust))
+    assert [s['id'] for s in out] == [E.EVENT['paths'][i]['id'] for i in (1, 2, 0)]
+    a, b, c = out
+    assert (a['n'], a['by'], sum(b['by'])) == (25, [25, 0], 9)
+    assert set(a['snow']) == {80} and set(a['deep']) == {4.0} and set(a['gust']) == {62}
+    assert set(b['snow']) == {0} and set(b['deep']) == {0.0}
+    assert 'snow' not in c and c['of']['snow'] == 4, 'four forecasts with a depth are too few for a map'
+
+
+def test_support_is_held_against_the_update_of_half_a_day_before_with_the_same_paths():
+    now = datetime(2026, 12, 30, 10, tzinfo=timezone.utc)
+    row = lambda at, count, **k: dict(at=at, n=sum(count), count=count, **{'edges': E.EDGES, **k})                                              # noqa: E731
+    past = [row('2026-12-29T08:00:00Z', [40, 60, 0, 0, 0]), row('2026-12-29T21:00:00Z', [30, 70, 0, 0, 0]), row('2026-12-29T21:30:00Z', [9, 91, 0, 0, 0], edges=[1]),
+            row('2026-12-30T02:00:00Z', [20, 80, 0, 0, 0])]
+    assert E.before(past, now, 100) == dict(at='2026-12-29T21:00:00Z', pct=[30, 70, 0, 0, 0])
+    assert E.before(past[3:], now, 100)['at'] == '2026-12-30T02:00:00Z', 'early in a watch, its first one'
+    assert E.before(past[3:], now.replace(hour=5), 100) is None

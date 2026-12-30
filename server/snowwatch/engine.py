@@ -4,7 +4,7 @@
     python engine.py part <folder> <ensemble> <run>      one run of one ensemble   -> parts/<ensemble>.npz and .json
     python engine.py join <folder>                       the newest of each, together:
         latest.json    what the page shows                 history.json   the vote and the chances at every update
-        days.json      the chances of each day for the outlook (outlook.js)
+        days.json      the chances of each day for the outlook (outlook.js), and the likely scenarios (scenarios.js)
         cells-*.bin    every forecast at every place, for the search (index.js, placeOf), and cells.json, how it is laid out
 
 The event itself (its days, the hours in which the low is followed, roughly where to look, the paths) is in event.json.
@@ -49,6 +49,7 @@ from scipy import ndimage as nd
 HERE = Path(__file__).resolve().parent
 EVENT = json.loads(Path(os.environ.get('SNOWWATCH_EVENT') or HERE / 'event.json').read_text(encoding='utf-8'))
 V = 3                                                              # raised when a part is made another way
+J = 2                                                              # raised when the parts are put together another way: index.js does it again then
 H = timedelta(hours=1)
 UA = {'User-Agent': 'weather-maps/1.0'}
 
@@ -908,6 +909,9 @@ def path_of(lat):
     return len(EVENT['paths']) - 1
 
 
+EDGES = [q['below'] for q in EVENT['paths'] if 'below' in q]
+
+
 def share(n):
     """Whole per cents that add up to 100: the largest remainders are rounded up."""
     n = np.asarray(n, float)
@@ -1080,6 +1084,36 @@ def days_of(F, six):
     return dict(n=int(got.sum()), days=out)
 
 
+def scenarios(cls, count, when, hpa, which, src, F):
+    """The likely scenarios: the paths that at least one forecast in twenty takes, three if there are three, the most likely first. For each: how many of every ensemble's forecasts
+    take it, when the low crosses the meridian and how deep it is there (the middle ones), and what those forecasts bring in the hours of the storm
+    (EVENT['storm']): in how many of them, in per cent, 1 cm of new snow or more comes to lie, how deep it is in the middle one of those, and the
+    middle one of their highest gusts."""
+    a, b = (SIX.index(at(t)) for t in EVENT['storm'])
+    new, gust, out = rise(F['snow'][:, a:b + 1]), F['gust'][:, a:b].max(1), []
+    has, blows = np.isfinite(new).all(axis=(1, 2)), np.isfinite(gust).all(axis=(1, 2))
+    for i in sorted(range(len(count) - 1), key=lambda i: -count[i]):
+        own = cls == i
+        if count[i] < (5 if len(out) < 3 else max(5, .05 * len(cls))):                  # a third one is shown even when few forecasts take it
+            continue
+        s, g = new[own & has], gust[own & blows]
+        white = s >= .95
+        deep = np.where(white.sum(0) >= 3, np.nan_to_num(np.nanmedian(np.where(white | (white.sum(0) == 0), s, np.nan), 0)), 0) if len(s) >= 5 else None
+        cells = lambda f, k=0: [round(float(v), k) if k else int(round(float(v))) for v in f.ravel()[ISLES]]                                       # noqa: E731
+        out.append(dict(id=EVENT['paths'][i]['id'], path=i, n=count[i], pct=share(count)[i], by=[int((own & (which == q)).sum()) for q in range(len(src))],
+                        at=f'{A0 + float(np.median(when[own])) * H:%Y-%m-%dT%H:%MZ}', hpa=int(round(float(np.median(hpa[own])))), of=dict(snow=len(s), gust=len(g)),
+                        **(dict(snow=cells(white.mean(0) * 100), deep=cells(deep, 1)) if len(s) >= 5 else {}), **(dict(gust=cells(np.median(g, 0))) if len(g) >= 5 else {})))
+    return out
+
+
+def before(past, now, n):
+    """What the shares are held against: the update that was the newest one twelve hours ago or, early in a watch, its first one if that is five hours old.
+    Only one with the paths as they are now, and with all the large ensembles."""
+    old = [(datetime.strptime(x['at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc), x) for x in past if x.get('edges') == EDGES and x['n'] >= .9 * n]
+    was = [x for t, x in old if t <= now - 12 * H][-1:] or [x for t, x in old if t <= now - 5 * H][:1]
+    return dict(at=was[0]['at'], pct=share(was[0]['count'])) if was else None
+
+
 # the cells a place can be asked for: the British Isles, and the Channel Islands
 AREA = np.unique(np.r_[ISLES, [j * len(NB) + i for j, la in enumerate(LB) for i, lo in enumerate(NB) if 49 <= la <= 50 and -3 <= lo <= -1.75 or 49.75 <= la <= 50.25 and -6.5 <= lo <= -6]]).astype(int)
 # what the file for the places holds of each forecast in each cell, as whole numbers: how many, and what one of them is
@@ -1104,12 +1138,12 @@ def join(folder):
     none = len(paths) - 1
     white, vote = votes(S)
     at_ = {'s': at_places(S), 'r': at_places(W), 'i': at_places(I), 'g': at_places(G)}
-    lines, cls, lat_at, when = [], np.full(len(T), none), np.full(len(T), np.nan), np.full(len(T), np.nan)
+    lines, cls, lat_at, when, hpa_at = [], np.full(len(T), none), np.full(len(T), np.nan), np.full(len(T), np.nan), np.full(len(T), np.nan)
     for i, tr in enumerate(T):
         ln = line(tr)
         c = crossing(ln, lon) if ln else None
         if c:
-            lat_at[i], when[i], cls[i] = c[0], c[1], path_of(c[0])
+            lat_at[i], when[i], cls[i], hpa_at[i] = c[0], c[1], path_of(c[0]), np.interp(c[1], ln[0], ln[3])
         r = dict(s=who[i][0], m=who[i][1], p=int(cls[i]), v=int(vote[i]))
         if vote[i] >= 0:
             r['w'] = int(round(float(white[i]) * 100))
@@ -1135,7 +1169,7 @@ def join(folder):
     now = f'{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}'
     crossed = np.isfinite(when)
     fmt = lambda h: f'{A0 + float(h) * H:%Y-%m-%dT%H:%MZ}'                                                       # noqa: E731
-    r = dict(v=V, event={k: EVENT[k] for k in ('id', 'name', 'about', 'question', 'south', 'days', 'totals', 'track', 'runs', 'ends', 'meridian', 'along')}, updated=now, forecasts=len(T),
+    r = dict(v=V, j=J, event={k: EVENT[k] for k in ('id', 'name', 'about', 'question', 'south', 'days', 'totals', 'track', 'runs', 'ends', 'meridian', 'along')}, updated=now, forecasts=len(T),
              sources=src, votes=dict(n=sum(seats), seats=seats, pct=share(seats)),
              paths=[dict(id=q['id'], name=q['name'], short=q['short'], n=count[i], pct=share(count)[i]) for i, q in enumerate(paths)], edges=[q.get('below') for q in paths[:-1]], lines=lines,
              crosses=dict(median=fmt(np.median(when[crossed])), early=fmt(np.percentile(when[crossed], 10)), late=fmt(np.percentile(when[crossed], 90)),
@@ -1152,7 +1186,7 @@ def join(folder):
     past = [x for x in past if x.get('event') == EVENT['id'] and x.get('v') == V]
     # each update with its vote, and the chance of 1 cm in every cell a place can be asked for
     got = np.isfinite(S).any(axis=(1, 2))
-    row = dict(v=V, event=EVENT['id'], at=now, n=len(T), seats=seats, pct=share(seats), count=count, runs={s['id']: s['run'] for s in src}, cells=[int(round(float(x) * 100)) for x in (S[got] >= .95).mean(0).ravel()[AREA]])
+    row = dict(v=V, event=EVENT['id'], at=now, n=len(T), seats=seats, pct=share(seats), count=count, edges=EDGES, runs={s['id']: s['run'] for s in src}, cells=[int(round(float(x) * 100)) for x in (S[got] >= .95).mean(0).ravel()[AREA]])
     if past and past[-1]['runs'] == row['runs']:                   # the same runs again: the last row made anew
         past[-1] = {**row, 'at': past[-1]['at']}
         r['updated'] = past[-1]['at']
@@ -1162,8 +1196,10 @@ def join(folder):
     r['history'] = [dict(at=x['at'], pct=x['pct'], n=sum(x['seats'])) for x in past if x['n'] >= .9 * len(T)][-60:]                   # an update with a large ensemble missing is another vote, not a moved one
     put = lambda name, j: replace(d / name, lambda f: f.write_text(json.dumps(j, ensure_ascii=False, separators=(',', ':')), encoding='utf-8'))          # noqa: E731
     put('history.json', past)
-    # for the snow outlook, and for a place that is asked for
-    put('days.json', dict(v=V, event=EVENT['id'], updated=r['updated'], newest=max(s['run'] for s in src if 'snow' in s['gives']), models=sum('snow' in s['gives'] for s in src), grid=dict(lat0=float(LB[0]), lon0=float(NB[0]), d=.25, ny=len(LB), nx=len(NB)), cells=ISLES.tolist(), **days_of(F, six)))
+    # for the snow outlook and the scenarios, and for a place that is asked for
+    scenes = dict(storm=EVENT['storm'], was=before(past[:-1], datetime.strptime(r['updated'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc), len(T)),
+                  sources=[dict(id=s['id'], n=s['members']) for s in src], list=scenarios(cls, count, when, hpa_at, np.array([w[0] for w in who]), src, F))
+    put('days.json', dict(v=V, event=EVENT['id'], updated=r['updated'], newest=max(s['run'] for s in src if 'snow' in s['gives']), models=sum('snow' in s['gives'] for s in src), grid=dict(lat0=float(LB[0]), lon0=float(NB[0]), d=.25, ny=len(LB), nx=len(NB)), cells=ISLES.tolist(), scenes=scenes, **days_of(F, six)))
     stamp = r['updated'].replace('-', '').replace(':', '')
     cells_file(d / f'cells-{stamp}.tmp', F, all_, six)
     os.replace(d / f'cells-{stamp}.tmp', d / f'cells-{stamp}.bin')

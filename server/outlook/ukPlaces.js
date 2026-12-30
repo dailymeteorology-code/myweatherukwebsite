@@ -39,7 +39,7 @@ const TOWNS = [['London', 51.507, -0.128], ['Birmingham', 52.486, -1.89], ['Manc
 
 export const REGIONS = ['northern Scotland', 'southern Scotland', 'Northern Ireland', 'Ireland', 'north-west England', 'north-east England',
   'Wales', 'the Midlands', 'eastern England', 'south-west England', 'central southern England', 'south-east England'];
-const GROUPS = [['Scotland', [0, 1]], ['England', [4, 5, 7, 8, 9, 10, 11]], ['northern England', [4, 5]], ['southern England', [9, 10, 11]]];
+export const GROUPS = [['Scotland', [0, 1]], ['England', [4, 5, 7, 8, 9, 10, 11]], ['northern England', [4, 5]], ['southern England', [9, 10, 11]]];
 function regionOf(e, n, island, republic) {
   if (island) return republic ? 3 : 2;
   if (n > lineAt(BORDER, e, 0)) return n >= 780 ? 0 : 1;

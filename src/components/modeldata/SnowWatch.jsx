@@ -5,8 +5,8 @@
    One low, followed in every forecast of every open ensemble, in four pictures of our own: a vote, a swarm, a low to move, and a strip for
    every town. They hang together: the forecast under the pointer is brought forward in all of them, and the low that is moved marks its
    forecasts in the strips. "Simple" turns each of them into its plain version: three bands, one arrow, a map of the chance and a bar for
-   every town. Between them, since the same evening, the outlook of each day (SnowOutlooks.jsx) and any place somebody looks for
-   (SnowPlace.jsx), which is then a town of the list and a pin on the maps too. The server makes the numbers again whenever an ensemble has a
+   every town. Between them, since the same evening, the likely scenarios (SnowScenes.jsx), the outlook of each day (SnowOutlooks.jsx) and any
+   place somebody looks for (SnowPlace.jsx), which is then a town of the list and a pin on the maps too. The server makes the numbers again whenever an ensemble has a
    new run (server/snowwatch) and this page asks for the newest every two minutes. All the drawing is in lib/snowWatch.js and lib/snowPlace.js,
    the pictures to download included (snowPoster.js). Every amount of snow is the snow that lies. */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +16,7 @@ import { loadLogo } from './ensemble/save';
 import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWidth } from './snowParts';
 import SnowOutlooks from './SnowOutlooks';
 import SnowPlace, { usePlace } from './SnowPlace';
+import SnowScenes from './SnowScenes';
 import { useLanguage } from '@/lib/i18n';
 import {
   KINDS, KIND_IDS, SURE, TALL, VOTES, chanceField, clock, dayMonth, dotAt, drawGround, drawHill, drawIsles, drawLows, drawVote, drawWay, fieldAt, glowOf, hillOf, hourText, inOrder, islesLand,
@@ -35,7 +36,7 @@ function useWatch() {
         const r = await fetch('/api/snow-watch', { cache: 'no-store' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
-        if (on) { setData((was) => (was?.watch && j.watch && was.watch.updated === j.watch.updated ? { ...j, watch: was.watch, outlook: was.outlook?.updated === j.outlook?.updated ? was.outlook : j.outlook } : j)); setErr(null); }
+        if (on) { setData((was) => (was?.watch && j.watch && was.watch.updated === j.watch.updated ? { ...j, watch: was.watch, ...Object.fromEntries(['outlook', 'scenarios'].map((k) => [k, was[k]?.updated === j[k]?.updated ? was[k] : j[k]])) } : j)); setErr(null); }
       } catch (e) { if (on) setErr(`Snow Watch could not be loaded (${e.message}).`); }
       if (on) timer = setTimeout(() => (document.hidden ? null : load()), EVERY);
     };
@@ -391,6 +392,7 @@ const whenText = (c) => (c ? `The low reaches England at about ${hour(c.median)}
 const INFO = [
   ['What this is', ['Weather centres run each forecast many times over, every time from a slightly different start. This page follows the same low in every one of those runs, from seven ensembles. A new run is added by itself as soon as it is out.']],
   ['How to read it', ['The vote: each seat is one forecast. The first group has 1 cm of snow or more lying on at least half of southern England and Wales, the second on at least a tenth of it, the third on less.',
+    'The likely scenarios: the forecasts sorted by where their low crosses the country, the most likely path first. Each map shows the snow with the low on that path, its middle track as an arrow, and the band that 8 out of 10 of those forecasts keep to in red. Support is gaining or losing when the share has moved by 5 points or more since the update of about twelve hours before (3 for a small share). A path with fewer than 5 in 100 forecasts is only shown when there would be fewer than three.',
     'All the lows at once: each dot is the centre of the low in one forecast. Where the dots lie close together the forecasts agree.',
     'Move the low: the maps show the average of the forecasts that take it past that place. The hill beside the map shows how many do.',
     'Town by town: each strip holds every forecast, a thin line each. Grey means less than 1 cm. The chance beside it is the share of the forecasts with 1 cm or more.',
@@ -439,6 +441,7 @@ export default function SnowWatch({ t, phone, style }) {
             <Vote t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} simple={simple} />
             {simple ? <Way t={t} phone={phone} watch={watch} /> : <Swarm t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} />}
           </div>
+          {data.scenarios?.updated === watch.updated && data.scenarios.list.length > 0 && <div style={rule}><SnowScenes t={t} phone={phone} watch={watch} data={data.scenarios} simple={simple} /></div>}
           {data.outlook?.days?.length > 0 && <div style={rule}><SnowOutlooks t={t} phone={phone} outlook={data.outlook} /></div>}
           <div style={rule}>
             <div style={{ display: 'flex', gap: '8px 12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: 18 }}><b style={{ fontSize: 13.5, color: t.ink }}>Show</b><Kinds t={t} kinds={kinds} setKinds={setKinds} /></div>

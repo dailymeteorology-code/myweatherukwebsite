@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.52.001 | 2026-12-29 | Patch | — | Scenarios graphic: all models in about six minutes instead of eighteen, with less of the server's memory | iPhone app and Admin (Dec) |
+| 1.53.000 | 2026-12-30 | Update | — | Snow Watch: the likely scenarios, side by side | The Christmas list (Dec) |
+| 1.52.001 | 2026-12-29 | Patch | 29390c4 | Scenarios graphic: all models in about six minutes instead of eighteen, with less of the server's memory | iPhone app and Admin (Dec) |
 | 1.52.000 | 2026-12-29 | Update | 8b29c0f | Snow Watch: an outlook for each day, and your own town | The Christmas list (Dec) |
 | 1.51.004 | 2026-12-29 | Patch | 401e073 | New ICON runs fill in as they come out | The Christmas list (Dec) |
 | 1.51.003 | 2026-12-29 | Patch | 9c8dd8c | Snow Watch in every language, and new runs seen sooner | The Christmas list (Dec) |

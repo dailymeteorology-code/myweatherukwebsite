@@ -246,7 +246,7 @@ export function fieldAt(watch, kind, lat) {
 }
 /* a field on the server's grid made finer (every cell into K x K, between the cells) and rounded a little, for even outlines */
 const K = 4;
-function finer(grid, a, mul = 1) {
+export function finer(grid, a, mul = 1) {
   const { nx, ny } = grid, w = (nx - 1) * K + 1, h = (ny - 1) * K + 1, out = new Float32Array(w * h);
   for (let j = 0; j < h; j += 1) {
     const y = Math.min(ny - 2, Math.floor(j / K)), fy = j / K - y;

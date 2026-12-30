@@ -7,6 +7,7 @@
   "days": "1 and 2 January",
   "totals": ["2027-01-01T00:00Z", "2027-01-03T00:00Z"],
   "track": ["2026-12-31T00:00Z", "2027-01-03T00:00Z"],
+  "storm": ["2027-01-01T00:00Z", "2027-01-02T06:00Z"],
   "runs": ["2026-12-29T00:00Z", "2027-01-01T00:00Z"],
   "ends": "2027-01-03T00:00Z",
   "meridian": -2,
@@ -20,10 +21,10 @@
     ["2027-01-02T00:00Z", 50.5, 10.2], ["2027-01-02T06:00Z", 51.5, 15.0], ["2027-01-02T12:00Z", 52.5, 18.2], ["2027-01-03T00:00Z", 54.0, 24.0]
   ],
   "paths": [
-    { "id": "channel", "name": "Along the Channel", "short": "Channel", "below": 50.7 },
-    { "id": "south", "name": "Southern England and Wales", "short": "The south", "below": 53.2 },
-    { "id": "north", "name": "Northern England", "short": "The north", "below": 55.8 },
-    { "id": "scotland", "name": "Scotland or further north", "short": "Scotland", "below": 90 },
+    { "id": "france", "name": "Across northern France", "short": "France", "below": 49.9 },
+    { "id": "coast", "name": "Along the south coast", "short": "South coast", "below": 51.4 },
+    { "id": "midlands", "name": "Across Wales and the Midlands", "short": "Midlands", "below": 53.2 },
+    { "id": "north", "name": "Across northern Britain", "short": "The north", "below": 90 },
     { "id": "none", "name": "No clear low", "short": "None" }
   ],
   "places": [
