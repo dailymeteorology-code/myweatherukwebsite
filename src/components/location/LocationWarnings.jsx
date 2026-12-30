@@ -4,7 +4,7 @@
  * it goes before the detail rather than after it. Each one is a card in its severity's colour:
  * the type's own symbol, the severity, when it runs, and a live line saying whether it is in force
  * now or how long until it starts. Tapped, it opens the Met Office's own wording — the headline,
- * what to expect, the full text — and a link to the Met Office.
+ * what to expect, the full text — a map of the warned area with the place on it, and a link to the Met Office.
  *
  * The same warnings also run along the hourly forecast as bars over the hours they cover
  * (LocationForecast.jsx); tapping one of those opens the matching card here (`openId`).
@@ -14,6 +14,7 @@ import { ChevronDown, ExternalLink } from 'lucide-react';
 import { warningSymbol } from '@/components/warnings/WarningSymbols';
 import { spanWords } from '@/lib/warningRules';
 import { AnimatePresence, motion } from 'framer-motion';
+import WarningAreaMap from './WarningAreaMap';
 
 /* the type's symbol (MyWeatherUK's own, warnings/WarningSymbols): the same one the bar on the hourly forecast carries */
 export const warningIcon = (type) => warningSymbol(type);
@@ -51,7 +52,7 @@ export function warningStatus(w, now = Date.now()) {
 
 const MET_OFFICE = 'https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings';
 
-function WarningCard({ warning: w, open, onToggle, now }) {
+function WarningCard({ warning: w, open, onToggle, now, place }) {
   const fill = severityFill(w.severity), ink = severityInk(w.severity);
   const Icon = warningIcon(w.type);
   const status = warningStatus(w, now);
@@ -83,6 +84,7 @@ function WarningCard({ warning: w, open, onToggle, now }) {
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             style={{ overflow: 'hidden' }}>
             <div className="lw-warn-body" style={{ borderTopColor: rgba(fill, 0.35) }}>
+              {place && w.area?.length > 0 && <WarningAreaMap warning={{ polygons: w.area, severity: w.severity, type: w.type }} place={place} />}
               {w.headline && <p className="lw-warn-headline">{w.headline}</p>}
               {w.whatToExpect.length > 0 && (
                 <>
@@ -111,7 +113,7 @@ function WarningCard({ warning: w, open, onToggle, now }) {
   );
 }
 
-export default function LocationWarnings({ warnings = [], openId = null, onToggle }) {
+export default function LocationWarnings({ warnings = [], openId = null, onToggle, place = null }) {
   /* the status lines count down, so the cards re-read the clock every minute */
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -122,7 +124,7 @@ export default function LocationWarnings({ warnings = [], openId = null, onToggl
   return (
     <div className="lw-warns">
       {warnings.map((w) => (
-        <WarningCard key={w.id} warning={w} now={now} open={openId === w.id} onToggle={() => onToggle?.(openId === w.id ? null : w.id)} />
+        <WarningCard key={w.id} warning={w} now={now} place={place} open={openId === w.id} onToggle={() => onToggle?.(openId === w.id ? null : w.id)} />
       ))}
     </div>
   );

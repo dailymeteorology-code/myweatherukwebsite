@@ -14,7 +14,7 @@ import { outlinesOf } from '@/lib/ukWarningAreas';
 const SEVERITY_COLOUR = { Yellow: '#facc15', Amber: '#f97316', Red: '#ef4444' };
 
 /** As the page shows one: `headline` its one line, `description` the full text, `startMs` and `endMs` null where it is open-ended. */
-function shown(w, { id, headline, description, whatToExpect = [], isManual = false }) {
+function shown(w, { id, headline, description, whatToExpect = [], area = null, isManual = false }) {
   const [from, to] = spanOf(w);
   return {
     id: id || `${w.type}-${w.severity}-${from}`,
@@ -24,6 +24,7 @@ function shown(w, { id, headline, description, whatToExpect = [], isManual = fal
     headline: headline || '',
     description: description || '',
     whatToExpect,
+    area,                                       // its outlines, for the map; null for the whole of the UK
     validFrom: w.validFrom ?? w.valid_from ?? null,
     validTo: w.validTo ?? w.valid_to ?? null,
     startMs: Number.isFinite(from) ? from : null,
@@ -34,9 +35,9 @@ function shown(w, { id, headline, description, whatToExpect = [], isManual = fal
 
 /* One of our own covers the place when it lies in its drawing, or, with none, in one of the places it names. With neither (or with names
    nobody knows) it is for the whole of the UK: the nationwide wildfire alert, which the Met Office does not issue. */
-async function oursCovers(w, lat, lon) {
+async function oursHere(w, lat, lon) {
   const area = areaOf(w) || await outlinesOf(placesNamed(w));
-  return area ? insideGeometries(area, lat, lon) : true;
+  return { area, covers: area ? insideGeometries(area, lat, lon) : true };
 }
 
 /**
@@ -57,9 +58,9 @@ export async function fetchAllWarningsForPoint(lat, lon) {
     .filter((w) => insideGeometries(areaOf(w), lat, lon))
     .map((w) => shown(w, {
       id: w.id || w.warningId, headline: w.headline || w.description, description: w.furtherDetails || (w.headline ? w.description : ''),
-      whatToExpect: Array.isArray(w.whatToExpect) ? w.whatToExpect : [],
+      whatToExpect: Array.isArray(w.whatToExpect) ? w.whatToExpect : [], area: areaOf(w),
     }));
-  const here = await Promise.all(own.map((w) => oursCovers(w, lat, lon)));
-  const mine = own.filter((_, i) => here[i]).map((w) => shown(w, { id: w.id, headline: w.title, description: w.description, isManual: true }));
+  const here = await Promise.all(own.map((w) => oursHere(w, lat, lon)));
+  const mine = own.flatMap((w, i) => (here[i].covers ? [shown(w, { id: w.id, headline: w.title, description: w.description, area: here[i].area, isManual: true })] : []));
   return [...met, ...mine].sort((a, b) => rankOf(b) - rankOf(a) || (a.startMs ?? 0) - (b.startMs ?? 0));
 }

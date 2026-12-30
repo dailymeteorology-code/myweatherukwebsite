@@ -1,50 +1,53 @@
 /* ════════════════════════════════════════════════════════════════════════════
-   One warning as a picture to save and share (the warning map's "Save JPG").
+   One warning as a picture to save and share (the warning map's "Save picture").
 
-   1920 × 1080. The map fills the frame — the same basemap as the warning map, light or dark
-   with the site — framed on the warning's area, which is drawn in its colour with the places
-   inside it named. A panel down the right gives the warning in full: the severity and type,
-   exactly when it starts and ends (weekday, date, time, BST or GMT) and for how long, the Met
-   Office's description, and the official likelihood-and-impact matrix with this warning's cell
-   ticked. Drawn straight onto a canvas rather than photographed from the page, so it comes out
-   the same on every screen.
+   Made again from the ground up on 30 Dec 2026, at the user's request ("just make the graphic overall much better", "choose if it exports in
+   light or dark mode", "9:16 … I can choose"). Tall (1080 × 1920: stories, TikTok, Reels) or wide (1920 × 1080: posts, websites), light or dark.
+   Plain bands, one thing each, read from the top: what it is (with the storm's name where the warning gives one); where, on a flat map of the
+   site's own outlines; when; how much, in the Met Office's own figures (lib/warningFacts.js); its one-line description; how likely and how bad.
+
+   In the tall one everything down to the description stands clear of what those apps draw over the top and the foot of a picture.
+
+   Drawn straight onto a canvas rather than photographed from the page, so it comes out the same on every screen. The map alone is also
+   Location Weather's, in an opened warning (`drawWarningArea`).
    ════════════════════════════════════════════════════════════════════════════ */
 import { ukZone } from '@/lib/ukZone';
-import { LIKELIHOOD, IMPACT, SEV_HEX, sevInkOn, insideGeometries } from './MetOfficeWarning';
+import { factsOf, stormOf } from '@/lib/warningFacts';
+import { loadLand, traceRings } from '@/components/verification/landOutline';
+import { LIKELIHOOD, IMPACT, insideGeometries } from './MetOfficeWarning';
+import { SOFT_OPACITY, WARNING_SYMBOLS, WIND_SYMBOL, symbolKey } from './warningSymbolShapes';
 
-const W = 1920, H = 1080;
-const PANEL = { x: 1196, y: 28, w: 696, h: 1024 };
-const MAP_BOX = { x: 70, y: 110, w: 1050, h: 880 };          // where the area is framed: left of the panel
+/** What can be chosen. */
+export const SHAPES = [
+  { id: 'tall', name: 'Tall', size: '9:16', use: 'Stories, TikTok, Reels' },
+  { id: 'wide', name: 'Wide', size: '16:9', use: 'Posts and websites' },
+];
+const SIZE = { tall: [1080, 1920], wide: [1920, 1080] };
+
+const LOOK = {
+  light: { page: '#ffffff', ink: '#0b1524', soft: '#5b6b80', line: '#dfe5ec', band: '#f1f4f8', sea: '#dbe7f1', land: '#fbfcfd', coast: '#9fb1c4', halo: 'rgba(255,255,255,0.95)', wash: 0.62, uk: '#1d74c4', cell: '#ffffff' },
+  dark: { page: '#0c1524', ink: '#f5f8fc', soft: '#9fb0c6', line: '#22304a', band: '#131f33', sea: '#0a1220', land: '#22314b', coast: '#4b6183', halo: 'rgba(8,14,26,0.92)', wash: 0.5, uk: '#56b6f5', cell: '#131f33' },
+};
+/* the warning's colour as a fill, as the line round its area (one that shows on white), and the ink on it */
+const SEV = { Yellow: { fill: '#ffd21a', edge: '#b98a00', ink: '#221a00' }, Amber: { fill: '#ff9416', edge: '#b85a00', ink: '#241000' }, Red: { fill: '#dc2341', edge: '#8f0f26', ink: '#ffffff' } };
+const CELL = { G: '#93d06b', Y: '#ffd21a', A: '#ff9416', R: '#dc2341' };
+const MATRIX = { 4: ['G', 'Y', 'A', 'R'], 3: ['G', 'Y', 'A', 'A'], 2: ['G', 'G', 'Y', 'A'], 1: ['G', 'G', 'Y', 'Y'] };
 const FONT = 'Inter, "Segoe UI", system-ui, -apple-system, sans-serif';
 const TZ = 'Europe/London';
-const MATRIX_COL = { G: '#c5e510', Y: '#ffe629', A: '#ff9b00', R: '#d1063b' };
-const MATRIX = { 4: ['G', 'Y', 'A', 'R'], 3: ['G', 'Y', 'A', 'A'], 2: ['G', 'G', 'Y', 'A'], 1: ['G', 'G', 'Y', 'Y'] };
+const font = (size, weight = 500) => `${weight} ${size}px ${FONT}`;
 
-/* ── Web Mercator ───────────────────────────────────────────────────────── */
-const worldX = (lon, z) => ((lon + 180) / 360) * 256 * 2 ** z;
-const worldY = (lat, z) => {
-  const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
-  return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * 2 ** z;
+/* ── words ──────────────────────────────────────────────────────────────── */
+const fmt = (o) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, ...o });
+const hm = fmt({ hour: '2-digit', minute: '2-digit' }), dayLong = fmt({ weekday: 'long', day: 'numeric', month: 'long' }), dayShort = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
+const lasts = (ms) => {
+  const h = Math.round(ms / 36e5), d = Math.floor(h / 24), r = h % 24, n = (v, w) => `${v} ${w}${v === 1 ? '' : 's'}`;
+  return !(h > 0) ? '' : h < 48 ? n(h, 'hour') : `${n(d, 'day')}${r ? ` ${n(r, 'hour')}` : ''}`;
 };
-
-const rings = (w) => (w.polygons || []).flatMap((g) => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []));
-
-function loadImage(src) {
-  return new Promise((resolve) => {
-    const im = new Image();
-    im.crossOrigin = 'anonymous';
-    im.onload = () => resolve(im);
-    im.onerror = () => resolve(null);
-    im.src = src;
-  });
-}
-
-/* ── text ───────────────────────────────────────────────────────────────── */
 function wrap(ctx, text, width) {
   const out = [];
   for (const para of String(text || '').split(/\n+/)) {
     let line = '';
-    for (const word of para.split(/\s+/).filter(Boolean)) {
+    for (const word of para.split(/[ \t]+/).filter(Boolean)) {
       const next = line ? `${line} ${word}` : word;
       if (ctx.measureText(next).width > width && line) { out.push(line); line = word; } else line = next;
     }
@@ -52,272 +55,292 @@ function wrap(ctx, text, width) {
   }
   return out;
 }
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+/* the largest size at which one line fits a width */
+function fitted(ctx, text, size, weight, width, least = 18) {
+  let s = size;
+  ctx.font = font(s, weight);
+  while (s > least && ctx.measureText(text).width > width) { s -= 1; ctx.font = font(s, weight); }
+  return s;
 }
-const font = (size, weight = 500) => `${weight} ${size}px ${FONT}`;
+/* a text whole in a room, in the largest letters that leave it whole; cut with a … only below the smallest. Gives the height it took. */
+function block(ctx, text, x, y, width, room, { size, least, weight, colour }) {
+  let s = size, lines = [];
+  for (; s >= least; s -= 1) { ctx.font = font(s, weight); lines = wrap(ctx, text, width); if (lines.length * s * 1.3 <= room) break; }
+  s = Math.max(least, s); ctx.font = font(s, weight);
+  const lh = s * 1.3, most = Math.max(1, Math.floor(room / lh));
+  if (lines.length > most) {
+    lines = lines.slice(0, most);
+    let last = lines[most - 1];
+    while (last && ctx.measureText(`${last}…`).width > width) last = last.slice(0, -1);
+    lines[most - 1] = `${last.replace(/[\s,.;:]+$/, '')}…`;
+  }
+  ctx.fillStyle = colour;
+  lines.forEach((ln, i) => ctx.fillText(ln, x, y + s + i * lh));
+  return lines.length * lh;
+}
 
-const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const hmFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-const zoneOf = (d) => ukZone(d);   // BST or GMT at that time (lib/ukZone; browsers name winter differently)
-const durationText = (ms) => {
-  const h = Math.round(ms / 36e5);
-  if (!(h > 0)) return '';
-  if (h < 24) return `${h} hour${h === 1 ? '' : 's'}`;
-  const d = Math.floor(h / 24), r = h % 24;
-  return `${d} day${d === 1 ? '' : 's'}${r ? ` ${r} hour${r === 1 ? '' : 's'}` : ''}`;
-};
+/* ── shapes ─────────────────────────────────────────────────────────────── */
+function rounded(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+const box = (ctx, x, y, w, h, r, colour) => { ctx.fillStyle = colour; rounded(ctx, x, y, w, h, r); ctx.fill(); };
+/* the warning type's own symbol (warningSymbolShapes.js), `size` pixels square */
+function symbol(ctx, type, x, y, size, colour) {
+  const key = symbolKey(type), { els } = key ? WARNING_SYMBOLS[key] : WIND_SYMBOL;
+  ctx.save(); ctx.translate(x, y); ctx.scale(size / 24, size / 24);
+  ctx.strokeStyle = colour; ctx.fillStyle = colour; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [tag, a] of els) {
+    const path = new Path2D(tag === 'path' ? a.d : undefined);
+    if (tag === 'circle') path.arc(a.cx, a.cy, a.r, 0, Math.PI * 2);
+    if (a.paint) { ctx.globalAlpha = a.paint === 'soft' || a.paint === 'wash' ? SOFT_OPACITY : 1; ctx.fill(path); ctx.globalAlpha = 1; }
+    if (a.paint !== 'dot' && a.paint !== 'wash') { ctx.lineWidth = a.strokeWidth || 2; ctx.stroke(path); }
+  }
+  ctx.restore();
+}
+function loadImage(src) {
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous'; im.onload = () => resolve(im); im.onerror = () => resolve(null); im.src = src;
+  });
+}
 
 /* ── the map ────────────────────────────────────────────────────────────── */
-async function drawMap(ctx, w, { dark }) {
-  const rs = rings(w);
-  let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
-  for (const poly of rs) for (const [lon, lat] of poly[0] || []) {
-    minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon);
-    minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
-  }
-  if (minLon > maxLon) { minLon = -8.6; maxLon = 2; minLat = 49.9; maxLat = 60.9; }   // no area: the UK
-  /* the zoom that fits the area into the box left of the panel, not so close that a small
-     warning loses the country around it */
-  const spanX = worldX(maxLon, 0) - worldX(minLon, 0), spanY = worldY(minLat, 0) - worldY(maxLat, 0);
-  const z = Math.max(4.6, Math.min(8.2, Math.log2(Math.min(MAP_BOX.w / Math.max(spanX, 1e-6), MAP_BOX.h / Math.max(spanY, 1e-6)))));
-  const cx = (worldX(minLon, z) + worldX(maxLon, z)) / 2, cy = (worldY(minLat, z) + worldY(maxLat, z)) / 2;
-  const ox = cx - (MAP_BOX.x + MAP_BOX.w / 2), oy = cy - (MAP_BOX.y + MAP_BOX.h / 2);   // world px -> canvas px
-  const px = (lon, lat) => [worldX(lon, z) - ox, worldY(lat, z) - oy];
+const worldX = (lon) => ((lon + 180) / 360) * 256;
+const worldY = (lat) => { const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256; };
+const polygonsIn = (w) => (w.polygons || []).flatMap((g) => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []));
+let placesP = null;
+const loadPlaces = () => (placesP ||= fetch('/data/uk-places.json').then((r) => r.json()).then((d) => d.places || []).catch(() => { placesP = null; return []; }));
 
-  /* ground, then the basemap tiles (whole zoom above, drawn smaller: crisper than stretching) */
-  ctx.fillStyle = dark ? '#1b1d21' : '#e9ebee';
-  ctx.fillRect(0, 0, W, H);
-  const zt = Math.min(10, Math.ceil(z));
-  const k = 2 ** (z - zt), size = 256 * k;
-  const t0x = Math.floor(ox / size), t1x = Math.floor((ox + W) / size);
-  const t0y = Math.max(0, Math.floor(oy / size)), t1y = Math.min(2 ** zt - 1, Math.floor((oy + H) / size));
-  const base = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${dark ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile`;
-  const jobs = [];
-  for (let ty = t0y; ty <= t1y; ty += 1) {
-    for (let tx = t0x; tx <= t1x; tx += 1) {
-      const wx = ((tx % 2 ** zt) + 2 ** zt) % 2 ** zt;
-      jobs.push(loadImage(`${base}/${zt}/${ty}/${wx}`).then((im) => { if (im) ctx.drawImage(im, tx * size - ox, ty * size - oy, size + 0.5, size + 0.5); }));
-    }
-  }
-  await Promise.all(jobs);
-
+/* A flat map in the rectangle `at`, framed on the warning's area inside `pad` (left, top, right, bottom). `big`: how large its letters are;
+   `taken`: boxes nothing may be named in; `most`: how many places at the most are named; `place`: one to mark, always named. */
+async function drawMap(ctx, w, { look, at, pad, big, taken = [], most = 9, place = null }) {
+  const c = LOOK[look], sev = SEV[w.severity] || SEV.Yellow, polys = polygonsIn(w), [land, places] = await Promise.all([loadLand(), loadPlaces()]);
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (const poly of polys) for (const [lon, lat] of poly[0] || []) { west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat); }
+  if (west > east) { west = -8.6; east = 2; south = 49.9; north = 60.9; }                                 // no area: the UK
+  /* the scale that fits the area, not so close that a small warning loses the country round it */
+  const room = [at.w - pad[0] - pad[2], at.h - pad[1] - pad[3]], spanX = worldX(east) - worldX(west), spanY = worldY(south) - worldY(north);
+  const k = Math.min(room[0] / Math.max(spanX, 1e-6), room[1] / Math.max(spanY, 1e-6), Math.max(at.w, at.h) / 2.4);
+  const ox = at.x + pad[0] + room[0] / 2 - ((worldX(west) + worldX(east)) / 2) * k, oy = at.y + pad[1] + room[1] / 2 - ((worldY(north) + worldY(south)) / 2) * k;
+  const px = (lon, lat) => [worldX(lon) * k + ox, worldY(lat) * k + oy];
+  ctx.save();
+  ctx.beginPath(); ctx.rect(at.x, at.y, at.w, at.h); ctx.clip();
+  ctx.fillStyle = c.sea; ctx.fillRect(at.x, at.y, at.w, at.h);
+  /* the land: every county's outline as coast first, then every county filled over it, so that only the outer line is left to see */
+  ctx.lineJoin = 'round';
+  const layers = [land.context, land.counties].filter((r) => r.length);
+  for (const rings of layers) { traceRings(ctx, rings, px); ctx.strokeStyle = c.coast; ctx.lineWidth = 3.2 * big; ctx.stroke(); }
+  for (const rings of layers) { traceRings(ctx, rings, px); ctx.fillStyle = c.land; ctx.strokeStyle = c.land; ctx.lineWidth = 2; ctx.fill('evenodd'); ctx.stroke(); }
   /* the area */
-  const hex = SEV_HEX[w.severity] || SEV_HEX.Yellow;
-  ctx.save();
   ctx.beginPath();
-  for (const poly of rs) for (const ring of poly) ring.forEach(([lon, lat], i) => { const [x, y] = px(lon, lat); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-  ctx.fillStyle = hex; ctx.globalAlpha = 0.4; ctx.fill('evenodd');
-  ctx.globalAlpha = 1; ctx.lineJoin = 'round';
-  ctx.strokeStyle = dark ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.3)'; ctx.lineWidth = 6; ctx.stroke();
-  ctx.strokeStyle = hex; ctx.lineWidth = 3; ctx.stroke();
-  ctx.restore();
-
-  /* places: the ones inside the area by name, and the big cities outside it faintly, to place it */
-  let places = [];
-  try { places = (await (await fetch('/data/uk-places.json')).json()).places || []; } catch { /* no names */ }
-  const maxTier = z <= 5.2 ? 2 : z <= 6.2 ? 3 : 4;
-  const placed = [[PANEL.x - 20, 0, W, H]];
-  const ink = dark ? '#f1f5f9' : '#0f172a', halo = dark ? 'rgba(10,12,18,0.9)' : 'rgba(255,255,255,0.95)';
-  for (const [name, lat, lon, tier] of places) {
-    const inside = insideGeometries(w.polygons, lat, lon);
-    if (inside ? tier > maxTier : tier > 1) continue;
-    const [x, y] = px(lon, lat);
-    if (x < 20 || x > PANEL.x - 30 || y < 20 || y > H - 20) continue;
-    const fs = tier === 1 ? 22 : tier === 2 ? 19 : 17;
-    ctx.font = font(fs, tier <= 2 ? 750 : 650);
-    const tw = ctx.measureText(name).width;
-    const box = [x - 6, y - fs / 2 - 4, x + 12 + tw + 4, y + fs / 2 + 4];
-    if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-    placed.push(box);
-    ctx.globalAlpha = inside ? 1 : 0.55;
-    ctx.fillStyle = ink; ctx.strokeStyle = halo; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(x, y, tier === 1 ? 5 : 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.textBaseline = 'middle';
-    ctx.strokeText(name, x + 11, y); ctx.fillText(name, x + 11, y);
-    ctx.globalAlpha = 1;
+  for (const poly of polys) for (const ring of poly) { ring.forEach(([lon, lat], i) => { const [x, y] = px(lon, lat); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
+  ctx.fillStyle = sev.fill; ctx.globalAlpha = c.wash; ctx.fill('evenodd'); ctx.globalAlpha = 1;
+  ctx.strokeStyle = look === 'dark' ? 'rgba(6,10,20,0.75)' : sev.edge; ctx.lineWidth = 6.5 * big; ctx.stroke();
+  ctx.strokeStyle = sev.fill; ctx.lineWidth = 3.6 * big; ctx.stroke();
+  /* names: the place asked for, then the largest inside the area, then the great cities outside it, faintly, to say where one is */
+  const used = [...taken], right = at.x + at.w - 12 * big, meets = (b) => used.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  if (place) used.push(markPlace(ctx, place, px(place.lon, place.lat), { look, big, right }));
+  let named = 0;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const inside = (p) => insideGeometries(w.polygons, p[1], p[2]);
+  const inIt = places.filter(inside).sort((a, b) => a[3] - b[3]), others = places.filter((p) => p[3] === 1 && !inside(p));
+  for (const [list, faint] of [[inIt, false], [others, true]]) {
+    for (const [name, lat, lon, tier] of list) {
+      if (place?.name === name || (!faint && named >= most)) continue;
+      const [x, y] = px(lon, lat), size = (tier === 1 ? 26 : tier === 2 ? 24 : 21) * big, r = (tier === 1 ? 5.5 : 4.6) * big;
+      ctx.font = font(size, tier <= 2 ? 720 : 640);
+      const tw = ctx.measureText(name).width, left = x + 14 * big + tw > right, tx = left ? x - 14 * big - tw : x + 14 * big;
+      const b = [Math.min(tx, x - r) - 5 * big, y - size * 0.62, Math.max(tx + tw, x + r) + 5 * big, y + size * 0.62];
+      if (b[0] < at.x + 8 * big || b[1] < at.y + 8 * big || b[3] > at.y + at.h - 8 * big || meets([b[0] - 6 * big, b[1] - 5 * big, b[2] + 6 * big, b[3] + 5 * big])) continue;
+      used.push(b); if (!faint) named += 1;
+      ctx.globalAlpha = faint ? 0.6 : 1; ctx.fillStyle = c.ink; ctx.strokeStyle = c.halo; ctx.lineJoin = 'round';
+      ctx.lineWidth = 3 * big; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.fill();
+      ctx.lineWidth = 5.5 * big; ctx.strokeText(name, tx, y); ctx.fillText(name, tx, y); ctx.globalAlpha = 1;
+    }
   }
+  ctx.restore();
 }
-
-/* ── the panel ──────────────────────────────────────────────────────────── */
-function drawMatrix(ctx, x, y, width, likelihood, impact, { ink, faint }) {
-  const L = Number(likelihood), I = Number(impact);
-  const has = L >= 1 && L <= 4 && I >= 1 && I <= 4;
-  const labelW = 132, gap = 4, cellW = (width - labelW - gap * 3) / 4, cellH = 50;
-  ctx.textBaseline = 'middle';
-  [4, 3, 2, 1].forEach((l, r) => {
-    const yy = y + r * (cellH + gap);
-    ctx.fillStyle = ink; ctx.textAlign = 'right';
-    ctx.font = font(17, 650); ctx.fillText(LIKELIHOOD[l][0], x + labelW - 14, yy + cellH / 2 - 9);
-    ctx.fillStyle = faint; ctx.font = font(14, 500); ctx.fillText(LIKELIHOOD[l][1], x + labelW - 14, yy + cellH / 2 + 11);
-    [1, 2, 3, 4].forEach((i, c) => {
-      const xx = x + labelW + c * (cellW + gap);
-      ctx.fillStyle = MATRIX_COL[MATRIX[l][i - 1]];
-      roundRect(ctx, xx, yy, cellW, cellH, 6); ctx.fill();
-      if (has && l === L && i === I) {
-        ctx.strokeStyle = '#111'; ctx.lineWidth = 3; roundRect(ctx, xx + 1.5, yy + 1.5, cellW - 3, cellH - 3, 5); ctx.stroke();
-        ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.beginPath(); ctx.moveTo(xx + cellW / 2 - 14, yy + cellH / 2 + 1); ctx.lineTo(xx + cellW / 2 - 4, yy + cellH / 2 + 10); ctx.lineTo(xx + cellW / 2 + 15, yy + cellH / 2 - 10); ctx.stroke();
-      }
-    });
-  });
-  const by = y + 4 * cellH + 3 * gap + 20;
-  ctx.textAlign = 'center'; ctx.fillStyle = ink; ctx.font = font(16, 600);
-  [1, 2, 3, 4].forEach((i, c) => ctx.fillText(IMPACT[i], x + labelW + c * (cellW + gap) + cellW / 2, by));
-  ctx.fillStyle = faint; ctx.font = font(14, 600);
-  ctx.fillText('IMPACT  →', x + labelW + (width - labelW) / 2, by + 26);
-  ctx.save(); ctx.translate(x + 10, y + (4 * cellH + 3 * gap) / 2); ctx.rotate(-Math.PI / 2);
-  ctx.fillText('LIKELIHOOD  →', 0, 0); ctx.restore();
-  ctx.textAlign = 'left';
-  return { bottom: by + 40, has, L, I };
-}
-
-function drawPanel(ctx, w, { dark, logo }) {
-  const hex = SEV_HEX[w.severity] || SEV_HEX.Yellow;
-  const ink = dark ? '#f4f7fb' : '#0b1220', soft = dark ? '#b4c0d0' : '#45566b', faint = dark ? '#8291a6' : '#6b7a8f';
-  const P = PANEL;
-  /* the card */
+/* a place marked on the map: a dot in the site's blue and its name on a plate. Gives the box it takes. */
+function markPlace(ctx, { name }, [x, y], { look, big, right }) {
+  const r = 10 * big, fs = 24 * big, pad = 11 * big, h = fs + 15 * big, dark = look === 'dark';
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12;
-  ctx.fillStyle = dark ? 'rgba(13,18,28,0.94)' : 'rgba(255,255,255,0.96)';
-  roundRect(ctx, P.x, P.y, P.w, P.h, 30); ctx.fill();
+  ctx.font = font(fs, 750); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const tw = name ? ctx.measureText(name).width : 0, w = tw + pad * 2, left = x + r + 8 * big + w > right, bx = left ? x - r - 8 * big - w : x + r + 8 * big;
+  if (name) { box(ctx, bx, y - h / 2, w, h, 9 * big, dark ? '#ffffff' : '#0b1524'); ctx.fillStyle = dark ? '#0b1524' : '#ffffff'; ctx.fillText(name, bx + pad, y + big); }
+  ctx.fillStyle = '#1d74c4'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4.5 * big;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.fill();
   ctx.restore();
-  ctx.strokeStyle = dark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.08)'; ctx.lineWidth = 1.5;
-  roundRect(ctx, P.x, P.y, P.w, P.h, 30); ctx.stroke();
-
-  const x = P.x + 46, width = P.w - 92;
-  let y = P.y + 44;
-  ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
-
-  /* brand */
-  if (logo) {
-    ctx.save(); ctx.beginPath(); ctx.arc(x + 26, y + 22, 26, 0, Math.PI * 2); ctx.clip();
-    ctx.drawImage(logo, x, y - 4, 52, 52); ctx.restore();
-  }
-  const bx = logo ? x + 68 : x;
-  ctx.fillStyle = ink; ctx.font = font(30, 800); ctx.fillText('MyWeather', bx, y + 24);
-  const mw = ctx.measureText('MyWeather').width;
-  ctx.fillStyle = dark ? '#56b6f5' : '#1d74c4'; ctx.fillText('UK', bx + mw, y + 24);
-  ctx.fillStyle = faint; ctx.font = font(14, 700); ctx.fillText('WEATHER WARNING', bx, y + 46);
-  y += 84;
-
-  /* severity and type */
-  ctx.fillStyle = hex; roundRect(ctx, x, y, width, 112, 20); ctx.fill();
-  ctx.fillStyle = sevInkOn(w.severity);
-  ctx.font = font(19, 800); ctx.fillText(`${String(w.severity).toUpperCase()} WARNING`, x + 28, y + 40);
-  ctx.font = font(44, 800); ctx.fillText(String(w.type || 'Weather'), x + 28, y + 90);
-  /* the triangle */
-  ctx.save(); ctx.translate(x + width - 76, y + 22); ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.moveTo(26, 0); ctx.lineTo(54, 50); ctx.lineTo(-2, 50); ctx.closePath();
-  ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 4.5; ctx.strokeStyle = sevInkOn(w.severity); ctx.stroke();
-  ctx.fillRect(24, 16, 4, 18); ctx.beginPath(); ctx.arc(26, 41, 2.8, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  y += 112 + 34;
-
-  /* starts / ends */
-  const from = w.validFrom ? new Date(w.validFrom) : null, to = w.validTo ? new Date(w.validTo) : null;
-  const half = (width - 30) / 2;
-  [['STARTS', from], ['ENDS', to]].forEach(([label, d], i) => {
-    const xx = x + i * (half + 30);
-    ctx.fillStyle = faint; ctx.font = font(14, 700); ctx.fillText(label, xx, y);
-    if (!d) { ctx.fillStyle = ink; ctx.font = font(24, 600); ctx.fillText('—', xx, y + 44); return; }
-    ctx.fillStyle = ink; ctx.font = font(46, 750); ctx.fillText(hmFmt.format(d), xx, y + 52);
-    const tw = ctx.measureText(hmFmt.format(d)).width;
-    ctx.fillStyle = soft; ctx.font = font(17, 650); ctx.fillText(zoneOf(d), xx + tw + 10, y + 52);
-    ctx.fillStyle = ink; ctx.font = font(18, 550);
-    const lines = wrap(ctx, dayFmt.format(d), half);
-    lines.slice(0, 2).forEach((ln, j) => ctx.fillText(ln, xx, y + 84 + j * 24));
-  });
-  y += 84 + 24 + 22;
-  if (from && to) {
-    ctx.fillStyle = hex; roundRect(ctx, x, y, width, 8, 4); ctx.fill();
-    ctx.fillStyle = soft; ctx.font = font(16, 600);
-    ctx.fillText(`In force for ${durationText(to - from)}`, x, y + 34);
-    y += 34;
-  }
-  y += 40;
-
-  /* the matrix, from the bottom up, so the description gets whatever room is left */
-  const matrixH = 4 * 50 + 3 * 4 + 20 + 40;
-  const footY = P.y + P.h - 40;
-  const matrixTop = footY - 46 - 34 - matrixH;
-
-  /* description */
-  const text = w.description || w.headline || '';
-  if (text) {
-    ctx.fillStyle = faint; ctx.font = font(14, 700); ctx.fillText('WHAT THE MET OFFICE SAYS', x, y);
-    y += 14;
-    ctx.fillStyle = ink; ctx.font = font(21, 500);
-    const lh = 30;
-    const room = Math.max(1, Math.floor((matrixTop - 46 - y) / lh));
-    let lines = wrap(ctx, text, width);
-    if (lines.length > room) {
-      lines = lines.slice(0, room);
-      let last = lines[room - 1];
-      while (last && ctx.measureText(`${last}…`).width > width) last = last.slice(0, -1);
-      lines[room - 1] = `${last.replace(/[\s,.;:]+$/, '')}…`;
-    }
-    lines.forEach((ln, i) => ctx.fillText(ln, x, y + 22 + i * lh));
-    y += 22 + (lines.length - 1) * lh + 20;
-  }
-
-  /* what to expect, in whatever room the description leaves: whole points only */
-  const expect = (Array.isArray(w.whatToExpect) ? w.whatToExpect : []).filter(Boolean);
-  const limit = matrixTop - 52;
-  if (expect.length && y + 40 + 2 * 26 < limit) {
-    y += 22;
-    ctx.fillStyle = faint; ctx.font = font(14, 700); ctx.fillText('WHAT TO EXPECT', x, y);
-    y += 10;
-    ctx.font = font(18, 500);
-    const lh = 25;
-    for (const point of expect) {
-      const lines = wrap(ctx, point, width - 22);
-      if (y + 6 + lines.length * lh > limit) break;
-      ctx.fillStyle = hex; ctx.beginPath(); ctx.arc(x + 5, y + 6 + lh / 2 + 2, 4, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = ink;
-      lines.forEach((ln, i) => ctx.fillText(ln, x + 22, y + 6 + lh * (i + 1) - 6));
-      y += lines.length * lh + 8;
-    }
-  }
-
-  /* likelihood and impact */
-  ctx.fillStyle = faint; ctx.font = font(14, 700); ctx.textBaseline = 'alphabetic';
-  ctx.fillText('LIKELIHOOD AND IMPACT', x, matrixTop - 16);
-  const m = drawMatrix(ctx, x, matrixTop, width, w.likelihood, w.impactLevel, { ink, faint });
-  ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.fillStyle = soft; ctx.font = font(17, 600);
-  ctx.fillText(m.has
-    ? `${LIKELIHOOD[m.L][0]} likelihood (${LIKELIHOOD[m.L][1]}), ${IMPACT[m.I].toLowerCase()} impact`
-    : 'The Met Office did not publish a likelihood and impact for this warning.', x, m.bottom + 4);
-
-  /* source */
-  const issued = w.issuedDate ? new Date(w.issuedDate) : null;
-  ctx.fillStyle = faint; ctx.font = font(14, 600);
-  ctx.fillText(w.isManual ? 'Issued by MyWeatherUK' : `Source: Met Office${issued ? ` · issued ${hmFmt.format(issued)} ${zoneOf(issued)}, ${new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(issued)}` : ''}`, x, footY);
+  return [Math.min(bx, x - r) - 6 * big, y - h / 2 - 6 * big, Math.max(bx + (name ? w : 0), x + r) + 6 * big, y + h / 2 + 6 * big];
 }
 
-/** Draw the warning and save it as a JPG. Resolves when the download has been handed over. */
-export async function saveWarningImage(w, { dark = true, logoUrl = '' } = {}) {
-  try { await document.fonts?.ready; } catch { /* system fonts */ }
-  const canvas = document.createElement('canvas');
+/* ── the bands ──────────────────────────────────────────────────────────── each at (x, y), `s` its size: 1 in the tall picture */
+/* the site's own mark */
+function drawBrand(ctx, logo, x, y, s, c) {
+  const d = 60 * s;
+  if (logo) { ctx.save(); ctx.beginPath(); ctx.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(logo, x, y, d, d); ctx.restore(); }
+  const tx = x + (logo ? d + 14 * s : 0);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = font(36 * s, 800);
+  ctx.fillStyle = c.ink; ctx.fillText('MyWeather', tx, y + d / 2 + 2 * s);
+  const mw = ctx.measureText('MyWeather').width;
+  ctx.fillStyle = c.uk; ctx.fillText('UK', tx + mw, y + d / 2 + 2 * s);
+  const all = tx + mw + ctx.measureText('UK').width - x;
+  ctx.textBaseline = 'alphabetic';
+  return all;
+}
+/* what it is: the symbol on the warning's colour, its type, the severity and the storm */
+function drawHead(ctx, w, x, y, width, s, c, sev) {
+  const d = 136 * s, storm = stormOf(w), type = String(w.type || 'Weather'), tx = x + d + 32 * s;
+  box(ctx, x, y, d, d, 32 * s, sev.fill); symbol(ctx, w.type, x + d * 0.17, y + d * 0.17, d * 0.66, sev.ink);
+  ctx.fillStyle = c.ink; fitted(ctx, type, 88 * s, 820, width - d - 32 * s, 30); ctx.fillText(type, tx - 4 * s, y + 76 * s);
+  const line = `${w.severity || 'Yellow'} warning`;
+  ctx.font = font(38 * s, 700); ctx.fillText(line, tx, y + 129 * s);
+  if (storm) {
+    const lx = tx + ctx.measureText(line).width + 20 * s, tw = ctx.measureText(storm).width;
+    box(ctx, lx, y + 91 * s, tw + 36 * s, 54 * s, 27 * s, c.ink); ctx.fillStyle = c.page; ctx.fillText(storm, lx + 18 * s, y + 130 * s);
+  }
+}
+/* when: the start and the end with a bar in the warning's colour between them */
+function drawTimes(ctx, w, x, y, width, s, c, sev) {
+  const from = w.validFrom ? new Date(w.validFrom) : null, to = w.validTo ? new Date(w.validTo) : null;
+  const one = (d, tx, align, none) => {
+    ctx.textAlign = align; ctx.fillStyle = c.soft; ctx.font = font(29 * s, 620); ctx.fillText(d ? dayLong.format(d) : none, tx, y + 28 * s);
+    let wide = ctx.measureText(d ? dayLong.format(d) : none).width;
+    if (d) { ctx.fillStyle = c.ink; ctx.font = font(64 * s, 800); ctx.fillText(hm.format(d), tx, y + 90 * s); wide = Math.max(wide, ctx.measureText(hm.format(d)).width); }
+    return wide;
+  };
+  const a = one(from, x, 'left', 'In force'), b = one(to, x + width, 'right', 'Until further notice');
+  const x0 = x + a + 32 * s, x1 = x + width - b - 32 * s;
+  if (x1 - x0 > 60 * s) {
+    box(ctx, x0, y + 58 * s, x1 - x0, 13 * s, 6.5 * s, sev.fill);
+    const text = from && to ? lasts(to - from) : '';
+    ctx.textAlign = 'center'; ctx.fillStyle = c.soft; ctx.font = font(27 * s, 680);
+    if (text && ctx.measureText(text).width < x1 - x0) ctx.fillText(text, (x0 + x1) / 2, y + 40 * s);
+    if (from) { ctx.font = font(23 * s, 620); ctx.fillText(ukZone(from), (x0 + x1) / 2, y + 102 * s); }
+  }
+  ctx.textAlign = 'left';
+}
+/* how much: the figures the warning itself gives, side by side */
+function drawFacts(ctx, facts, x, y, width, s, c, sev) {
+  const gap = 18 * s, w = (width - gap * (facts.length - 1)) / facts.length;
+  /* "Snow above 300 m", and under it "Small chance": a figure and its unit never on two lines */
+  ctx.font = font(27 * s, 620);
+  const about = facts.map((f) => [f.about.charAt(0).toUpperCase() + f.about.slice(1).replace(/(\d) m\b/g, '$1\u00a0m'), ...(f.chance ? ['Small chance'] : [])].flatMap((t) => wrap(ctx, t, w - 48 * s)).slice(0, 2));
+  const h = (about.some((a) => a.length > 1) ? 160 : 128) * s;
+  /* one size for all the figures, so that a longer one is not a smaller one */
+  const size = Math.min(...facts.map((f) => fitted(ctx, f.value, 60 * s, 820, w - 48 * s)));
+  facts.forEach((f, i) => {
+    const tx = x + i * (w + gap);
+    ctx.save(); rounded(ctx, tx, y, w, h, 24 * s); ctx.clip(); ctx.fillStyle = c.band; ctx.fillRect(tx, y, w, h); ctx.fillStyle = sev.fill; ctx.fillRect(tx, y, 9 * s, h); ctx.restore();
+    ctx.fillStyle = c.ink; ctx.font = font(size, 820); ctx.fillText(f.value, tx + 30 * s, y + 66 * s);
+    ctx.fillStyle = c.soft; ctx.font = font(27 * s, 620);
+    about[i].forEach((ln, j) => ctx.fillText(ln, tx + 30 * s, y + 104 * s + j * 34 * s));
+  });
+  return h;
+}
+/* how likely and how bad: the Met Office's matrix, the warning's own square standing out, and what it says in words */
+function drawMatrix(ctx, L, I, x, y, s, c) {
+  const cell = 58 * s, gap = 5 * s, all = cell * 4 + gap * 3;
+  ctx.fillStyle = c.soft; ctx.font = font(23 * s, 700); ctx.fillText('LIKELIHOOD ↑', x, y + 18 * s);
+  const top = y + 34 * s;
+  ctx.save(); rounded(ctx, x, top, all, all, 22 * s); ctx.clip();
+  [4, 3, 2, 1].forEach((l, r) => [1, 2, 3, 4].forEach((i, k) => {
+    ctx.globalAlpha = c === LOOK.dark ? 0.55 : 0.45; ctx.fillStyle = CELL[MATRIX[l][i - 1]]; ctx.fillRect(x + k * (cell + gap), top + r * (cell + gap), cell, cell);
+  }));
+  ctx.restore();
+  const cx = x + (I - 1) * (cell + gap), cy = top + (4 - L) * (cell + gap), out = 5 * s;
+  box(ctx, cx - out, cy - out, cell + out * 2, cell + out * 2, 15 * s, CELL[MATRIX[L][I - 1]]);
+  ctx.strokeStyle = c.ink; ctx.lineWidth = 5 * s; rounded(ctx, cx - out, cy - out, cell + out * 2, cell + out * 2, 15 * s); ctx.stroke();
+  ctx.strokeStyle = MATRIX[L][I - 1] === 'R' ? '#ffffff' : '#141414'; ctx.lineWidth = 8 * s; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(cx + cell * 0.26, cy + cell * 0.54); ctx.lineTo(cx + cell * 0.44, cy + cell * 0.71); ctx.lineTo(cx + cell * 0.76, cy + cell * 0.31); ctx.stroke();
+  ctx.fillStyle = c.soft; ctx.font = font(23 * s, 700); ctx.fillText('IMPACT →', x, top + all + 34 * s);
+  const tx = x + all + 52 * s, my = top + all / 2;
+  [[`${LIKELIHOOD[L][0].replace('Very High', 'Very high')} likelihood`, `${LIKELIHOOD[L][1].replace('-', '–')} chance`, my - 88 * s], [`${IMPACT[I]} impact`, 'if it happens', my + 24 * s]].forEach(([say, more, yy]) => {
+    ctx.fillStyle = c.ink; ctx.font = font(42 * s, 780); ctx.fillText(say, tx, yy + 38 * s);
+    ctx.fillStyle = c.soft; ctx.font = font(27 * s, 600); ctx.fillText(more, tx, yy + 74 * s);
+  });
+}
+/* what it can bring, as points, as many as there is room for whole */
+function drawPoints(ctx, w, x, y, width, room, s, c, sev) {
+  let yy = y;
+  ctx.font = font(28 * s, 560);
+  for (const point of (Array.isArray(w.whatToExpect) ? w.whatToExpect : []).filter(Boolean)) {
+    const lines = wrap(ctx, point, width - 34 * s), h = lines.length * 36 * s;
+    if (yy + h > y + room) break;
+    ctx.fillStyle = sev.fill; ctx.beginPath(); ctx.arc(x + 9 * s, yy + 19 * s, 7 * s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = c.soft; lines.forEach((ln, i) => ctx.fillText(ln, x + 34 * s, yy + 28 * s + i * 36 * s));
+    yy += h + 14 * s;
+  }
+}
+const sourceOf = (w) => {
+  const issued = w.issuedDate ? new Date(w.issuedDate) : null;
+  return w.isManual ? 'Issued by MyWeatherUK' : `Issued by the Met Office${issued ? `, ${hm.format(issued)} ${dayShort.format(issued)}` : ''}`;
+};
+
+/* ── the two shapes ─────────────────────────────────────────────────────── */
+async function draw(w, { shape, look, logo }) {
+  const canvas = document.createElement('canvas'), [W, H] = SIZE[shape];
   canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  const [logo] = await Promise.all([
-    (logoUrl ? loadImage(logoUrl) : Promise.resolve(null)).then((im) => im || loadImage('/logo.png')),
-    drawMap(ctx, w, { dark }),
-  ]);
-  drawPanel(ctx, w, { dark, logo });
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  const ctx = canvas.getContext('2d'), c = LOOK[look], sev = SEV[w.severity] || SEV.Yellow, facts = factsOf(w);
+  const L = Number(w.likelihood), I = Number(w.impactLevel), rated = L >= 1 && L <= 4 && I >= 1 && I <= 4, words = String(w.description || w.headline || '');
+  const line = (x, y, width) => { ctx.fillStyle = c.line; ctx.fillRect(x, y, width, 2); };
+  ctx.fillStyle = c.page; ctx.fillRect(0, 0, W, H);
+  if (shape === 'tall') {
+    const x = 56, width = W - 112, mapY = 284, mapH = facts.length ? 596 : 734, bandH = rated ? 376 : 0, bandY = 1800 - bandH;
+    drawHead(ctx, w, x, 118, width, 1, c, sev);
+    await drawMap(ctx, w, { look, at: { x: 0, y: mapY, w: W, h: mapH }, pad: [46, 40, 46, 40], big: 1.12 });
+    line(0, mapY - 1, W); line(0, mapY + mapH - 1, W);
+    let y = mapY + mapH + 36;
+    drawTimes(ctx, w, x, y, width, 1, c, sev); y += 138;
+    if (facts.length) y += drawFacts(ctx, facts, x, y, width, 1, c, sev) + 26;
+    const room = bandY - 24 - y, used = block(ctx, words, x, y, width, Math.min(room, 216), { size: 42, least: 28, weight: 680, colour: c.ink });
+    drawPoints(ctx, w, x, y + used + 26, width, room - used - 26, 1, c, sev);
+    if (rated) { ctx.fillStyle = c.band; ctx.fillRect(0, bandY, W, bandH); drawMatrix(ctx, L, I, x, bandY + 26, 1, c); }
+    drawBrand(ctx, logo, x, 1830, 1, c);
+    ctx.fillStyle = c.soft; ctx.textAlign = 'right'; ctx.font = font(25, 600); ctx.fillText(sourceOf(w), W - x, 1870); ctx.textAlign = 'left';
+  } else {
+    const mapW = 1092, x = mapW + 48, width = W - x - 48, s = 0.8, bandH = rated ? 302 : 0, bandY = 984 - bandH;
+    await drawMap(ctx, w, { look, at: { x: 0, y: 0, w: mapW, h: H }, pad: [56, 70, 56, 70], big: 1.12, most: 14 });
+    ctx.fillStyle = c.line; ctx.fillRect(mapW - 2, 0, 2, H);
+    drawHead(ctx, w, x, 48, width, s, c, sev);
+    let y = 196;
+    line(x, y - 14, width);
+    drawTimes(ctx, w, x, y, width, s, c, sev); y += 112;
+    if (facts.length) y += drawFacts(ctx, facts, x, y, width, s, c, sev) + 18;
+    const room = bandY - 18 - y, used = block(ctx, words, x, y, width, Math.min(room, 150), { size: 33, least: 22, weight: 680, colour: c.ink });
+    drawPoints(ctx, w, x, y + used + 18, width, room - used - 18, s, c, sev);
+    if (rated) { ctx.fillStyle = c.band; ctx.fillRect(mapW, bandY, W - mapW, bandH); drawMatrix(ctx, L, I, x, bandY + 20, s, c); }
+    drawBrand(ctx, logo, x, 1008, 0.8, c);
+    ctx.fillStyle = c.soft; ctx.textAlign = 'right'; ctx.font = font(20, 600); ctx.fillText(sourceOf(w), W - 48, 1039); ctx.textAlign = 'left';
+  }
+  return canvas;
+}
+
+const fontsReady = async () => { try { await document.fonts?.ready; } catch { /* system fonts */ } };
+
+/** The warning as a picture, on a canvas: `shape` tall or wide, `look` light or dark. */
+export async function drawWarningPicture(w, { shape = 'tall', look = 'light', logoUrl = '' } = {}) {
+  await fontsReady();
+  const logo = (logoUrl ? await loadImage(logoUrl) : null) || await loadImage('/logo.png');
+  return draw(w, { shape, look, logo });
+}
+
+/** Only the map of a warning's area, `width` × `height` on the page, with a place marked: for Location Weather. Gives a canvas. */
+export async function drawWarningArea(w, { width, height, dpr = 2, look = 'dark', place = null }) {
+  await fontsReady();
+  const canvas = document.createElement('canvas'), W = Math.round(width * dpr), H = Math.round(height * dpr), m = 26 * dpr;
+  canvas.width = W; canvas.height = H;
+  await drawMap(canvas.getContext('2d'), w, { look, at: { x: 0, y: 0, w: W, h: H }, pad: [m, m, m, m], big: dpr * 0.56, most: width < 420 ? 6 : 9, place });
+  return canvas;
+}
+
+/** Save a drawn picture as a JPG. Resolves when the download has been handed over. */
+export async function saveWarningPicture(canvas, w, { shape, look }) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
   if (!blob) throw new Error('The picture could not be made.');
   const day = w.validFrom ? new Date(w.validFrom).toISOString().slice(0, 10) : 'warning';
-  const name = `MyWeatherUK ${w.severity} ${w.type} warning ${day}.jpg`.replace(/[\\/:*?"<>|]+/g, '');
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const name = `MyWeatherUK ${w.severity} ${w.type} warning ${day} ${shape} ${look}.jpg`.replace(/[\\/:*?"<>|]+/g, '');
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30e3);

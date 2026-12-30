@@ -18,14 +18,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { Check, CloudOff, History, SlidersHorizontal, Tag, MapPin, ChevronRight, Download, Loader2 } from 'lucide-react';
+import { Check, CloudOff, History, SlidersHorizontal, Tag, MapPin, ChevronRight } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { attachPlaceLabels, readPlaceLabelsOn, writePlaceLabelsOn } from '@/lib/placeLabels';
 import { SEV_HEX, sevInkOn, insideGeometries } from '@/components/warnings/MetOfficeWarning';
 import { activeOn, areaOf, daysOn, isUpdated, phaseOf, warningKey } from '@/components/warnings/warningState';
 import WarningSheet from '@/components/warnings/WarningSheet';
 import WarningsArchiveModal from '@/components/warnings/WarningsArchiveModal';
-import { saveWarningImage } from '@/components/warnings/warningImage';
+import SavePicture from '@/components/warnings/SavePicture';
 import { useLogo } from '@/components/MobileHeaderLogo';
 import { useSectionActive } from '@/components/app/sectionActive';
 import './warnings-screen.css';
@@ -308,17 +308,8 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
   };
   sheetDrag.cancel = sheetDrag.up;
 
-  /* "Save picture": the warning as a picture to keep or share (components/warnings/warningImage.js) */
+  /* "Save picture": the warning as a picture to keep or share, wide or tall (components/warnings/SavePicture.jsx) */
   const logoUrl = useLogo();
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
-  useEffect(() => { setSaveError(''); }, [selectedKey]);
-  const savePicture = async () => {
-    if (!selected || saving) return;
-    setSaving(true); setSaveError('');
-    try { await saveWarningImage(selected, { dark: isDark, logoUrl }); } catch (e) { setSaveError(e?.message || 'The picture could not be made.'); }
-    setSaving(false);
-  };
 
   /* Escape closes the warning, then the filters */
   useEffect(() => {
@@ -428,11 +419,8 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
           <div className="wm-grab" aria-hidden="true"><i /></div>
           <WarningSheet warning={selected} now={now} onClose={() => setSelectedKey(null)}
             actions={(
-              <button type="button" className="wm-btn wm-icon" onClick={savePicture} disabled={saving} aria-label="Save this warning as a picture" title="Save this warning as a picture">
-                {saving ? <Loader2 className="animate-spin" /> : <Download />}
-              </button>
+              <SavePicture className="wm-btn wm-icon" warning={selected} dark={isDark} logoUrl={logoUrl} />
             )} />
-          {saveError && <p className="wm-save-err" role="alert">{saveError}</p>}
         </div>
       )}
 

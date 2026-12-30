@@ -1435,7 +1435,7 @@ export default function LocationForecast() {
               /* lw-warn-card: the top card while there is a warning, the one the rain and snow land on */
               <div id="lw-card-warnings" className="lw-glass lw-card lw-warn-card" style={{ marginBottom: 14 }}>
                 <div className="lw-title"><AlertTriangle />Weather warnings{warnings.length > 0 && <span className="lw-title-aside">{warnings.length === 1 ? '1 for this place' : `${warnings.length} for this place`}</span>}</div>
-                {warnings.length > 0 ? <LocationWarnings warnings={warnings} openId={openWarn} onToggle={setOpenWarn} /> : (
+                {warnings.length > 0 ? <LocationWarnings warnings={warnings} place={place} openId={openWarn} onToggle={setOpenWarn} /> : (
                   <div className="lw-warn-foot" style={{ marginTop: 2 }}>
                     <span>The warnings could not be loaded just now. This page keeps trying.</span>{' '}
                     <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings" target="_blank" rel="noopener noreferrer">View on the Met Office website</a>

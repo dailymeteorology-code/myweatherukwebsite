@@ -562,6 +562,11 @@
 @keyframes lw-pulse { 50% { opacity: 0.3; } }
 .lw-warn-chev { flex-shrink: 0; color: var(--ink2); transition: transform 0.2s; }
 .lw-warn-body { margin: 0 14px 0 16px; padding: 12px 0 14px; border-top: 1px solid; }
+/* the warned area on a map (WarningAreaMap.jsx): above the words, beside them where there is width for both */
+.lw-warn-map { position: relative; height: 250px; margin-bottom: 14px; border-radius: 14px; overflow: hidden; background: #1b1d21; }
+.lw-warn-map canvas { display: block; width: 100%; height: 100%; transition: opacity 0.25s; }
+.lw-warn-map span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: rgba(255, 255, 255, 0.8); }
+@media (min-width: 1024px) { .lw-warn-body::after { content: ''; display: block; clear: both; } .lw-warn-map { float: right; width: 46%; height: 300px; margin: 2px 0 12px 24px; } }
 .lw-warn-headline { margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.45; }
 .lw-warn-label { margin: 14px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink3); }
 .lw-warn-headline + .lw-warn-label { margin-top: 12px; }
@@ -577,6 +582,7 @@
   .lw-warn-head { gap: 10px; padding: 11px 10px 11px 14px; }
   .lw-warn-icon { width: 40px; height: 40px; border-radius: 12px; }
   .lw-warn-type { font-size: 15.5px; }
+  .lw-warn-map { height: 300px; }
 }
 @media (prefers-reduced-motion: reduce) { .lw-warn-status.is-live i, .lw-day-detail { animation: none; } }
 

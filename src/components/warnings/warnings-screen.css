@@ -207,8 +207,6 @@
   .wm-grab { display: none; }
   .wm-sheet .ws-head, .wm-sheet .ws-pills { touch-action: auto; }
 }
-.wm-save-err { margin: 0; padding: 8px 16px 12px; font-size: 0.8rem; color: #ff6b6b; }
-.wm.is-light .wm-save-err { color: #b91c1c; }
 
 @keyframes wm-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes wm-rise { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
