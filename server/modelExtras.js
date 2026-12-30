@@ -15,8 +15,9 @@ import { promisify } from 'util';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { resolveEnsPython } from './pastFuture/index.js';
-import { GRIDS, projection } from '../src/lib/modelGrids.js';
+import { GRIDS } from '../src/lib/modelGrids.js';
 import { createRoads } from './roads.js';
+import { cellOf } from './placeFigures.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..', 'tools', 'modeldata');
@@ -172,9 +173,9 @@ export function mountModelExtras(app, { DATA }) {
       if (!m.runs?.length || !(m.variables || []).includes(v) || (want ? !want.has(m.id) : SKIP.has(m.id))) continue;
       const grid = m.grid || 'eu';
       if (!GRIDS[grid]) continue;
-      const [x, y] = projection(grid).toGrid(lon, lat);
-      const j = Math.round(y), i = Math.round(x);
-      if (j < 0 || i < 0 || j >= GRIDS[grid].ny || i >= GRIDS[grid].nx) continue;
+      const cell = cellOf(grid, lat, lon);              // the cell the map itself reads there (30 Dec 2026: rounded, it was often the next one)
+      if (!cell) continue;
+      const [i, j] = cell;
       const r = m.runs.find((rr) => !rr.kept && rr.complete) || m.runs[0];
       const tag = `${r.run.slice(0, 4)}${r.run.slice(5, 7)}${r.run.slice(8, 10)}T${r.run.slice(11, 13)}${r.run.slice(14, 16)}Z`;
       const dir = path.join(framesRoot(grid), m.id, tag, v);

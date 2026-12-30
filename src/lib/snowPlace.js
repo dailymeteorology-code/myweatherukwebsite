@@ -295,7 +295,7 @@ export async function drawPlacePoster(ctx, { watch, place, data, kinds = ['snow'
   }
   if (!simple) {
     const x3 = PAD + w2 + GAP;
-    sheet(ctx, x3, y2, w3, h2, 'Where must the low go?', `Snow in ${place.name}, by the low’s path`);
+    sheet(ctx, x3, y2, w3, h2, `Where must ${watch.event.name} go?`, `Snow in ${place.name}, by the low’s path`);
     const mh = h2 - 190, mw = Math.min(w3 * 0.47, mh / TALL), hh = mw * TALL, view = islesProjection(mw, hh), land = await islesLand(Math.round(mw), Math.round(hh), view), bands = bandsOf(watch, ways, view, hh), y0 = y2 + 150 + (mh - hh) / 2;
     moved(ctx, x3 + 36, y0, (c) => drawWays(c, { W: mw, H: hh, watch, bands, place, land, view, k: 2.2 }));
     const mid = bands.map(({ y0: a, y1: b }) => y0 + (a + b) / 2), put = apart(mid, 176, y2 + 150 + 66, y2 + h2 - 100);

@@ -49,7 +49,7 @@ from scipy import ndimage as nd
 HERE = Path(__file__).resolve().parent
 EVENT = json.loads(Path(os.environ.get('SNOWWATCH_EVENT') or HERE / 'event.json').read_text(encoding='utf-8'))
 V = 3                                                              # raised when a part is made another way
-J = 2                                                              # raised when the parts are put together another way: index.js does it again then
+J = 3                                                              # raised when the parts are put together another way: index.js does it again then
 H = timedelta(hours=1)
 UA = {'User-Agent': 'weather-maps/1.0'}
 

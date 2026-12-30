@@ -182,7 +182,7 @@ function Way({ t, phone, watch }) {
   }, [W, H, watch, way, t.light, phone, lang]);
   return (
     <div ref={ref} style={{ minWidth: 0 }}>
-      <Head t={t} phone={phone} title="Where the low goes" sub="In 8 out of 10 forecasts it stays inside the pink band" />
+      <Head t={t} phone={phone} title={`Where ${watch.event.name} goes`} sub="In 8 out of 10 forecasts it stays inside the pink band" />
       {W > 0 && <Canvas W={W} H={H} prepare={draw} label="The likeliest way of the low, with the hours along it" style={{ borderRadius: t.flat ? 10 : 16 }} />}
     </div>
   );
@@ -235,7 +235,7 @@ function MoveLow({ t, phone, watch, kinds, lat, setLat }) {
   const near = passing(watch, lat);
   return (
     <div ref={ref} style={{ minWidth: 0 }}>
-      <Head t={t} phone={phone} title="Move the low yourself" sub="Pull the L north or south and see what falls where" />
+      <Head t={t} phone={phone} title={`Move ${watch.event.name} yourself`} sub="Pull the L north or south and see what falls where" />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}><b style={{ fontSize: 12.5, color: t.ink }}>{MAP_TITLE.snow}</b><Steps t={t} kind="snow" /></div>
       {W > 0 && (
         <div ref={box} style={{ position: 'relative', display: 'flex', height: H, cursor: 'pointer' }} onClick={drag}>
@@ -387,7 +387,7 @@ function waitText(wait) {
   return Date.parse(n.at) < Date.now() ? `Next in: ${n.name} ${runText(n.run)}, any time now` : `Next in: ${n.name} ${runText(n.run)}, usually about ${clock(n.at)}`;
 }
 const hour = (iso) => clock(new Date(Math.round(Date.parse(iso) / 3600e3) * 3600e3).toISOString());
-const whenText = (c) => (c ? `The low reaches England at about ${hour(c.median)} on ${dayMonth(c.median)}; in 8 out of 10 forecasts between ${hour(c.early)} and ${hour(c.late)}.` : '');
+const whenText = ({ crosses: c, event }) => (c ? `${event.name} reaches England at about ${hour(c.median)} on ${dayMonth(c.median)}; in 8 out of 10 forecasts between ${hour(c.early)} and ${hour(c.late)}.` : '');
 
 const INFO = [
   ['What this is', ['Weather centres run each forecast many times over, every time from a slightly different start. This page follows the same low in every one of those runs, from seven ensembles. A new run is added by itself as soon as it is out.']],
@@ -433,7 +433,7 @@ export default function SnowWatch({ t, phone, style }) {
       {watch && (
         <section style={{ ...card, maxWidth: 1240, width: '100%', justifySelf: 'center', boxSizing: 'border-box', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: phone ? 24 : 28 }}>
           <div>
-            <ChartHead t={t} phone={phone} title={`Snow Watch: ${watch.event.name}`} sub={whenText(watch.crosses)} info infoOpen={info} onInfo={() => setInfo((v) => !v)} right={<><Choice t={t} label="How much to show" value={simple ? 'simple' : 'full'} onChange={plain} items={[['full', 'Detailed'], ['simple', 'Simple']]} /><Save t={t} make={picture} /></>} />
+            <ChartHead t={t} phone={phone} title={`Snow Watch: ${watch.event.name}`} sub={whenText(watch)} info infoOpen={info} onInfo={() => setInfo((v) => !v)} right={<><Choice t={t} label="How much to show" value={simple ? 'simple' : 'full'} onChange={plain} items={[['full', 'Detailed'], ['simple', 'Simple']]} /><Save t={t} make={picture} /></>} />
             {info && <Explainer t={t} sections={INFO} onClose={() => setInfo(false)} />}
             <p style={{ margin: '4px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2, display: 'flex', gap: '2px 14px', flexWrap: 'wrap' }}><b style={{ color: t.ink3 }}>{`Updated ${updatedText(watch.updated)}`}</b><span>{waitText(data.wait)}</span></p>
           </div>

@@ -48,6 +48,7 @@ import { dateWords, dateTimeWords, timeWords } from '@/lib/dateFmt';
 import { countyCells, describe } from '@/lib/mapCaption';
 import RegionPicker, { gridBox, loadCounties } from '@/components/modeldata/RegionPicker';
 import DrawBar from '@/components/modeldata/DrawBar';
+import { Figures, PlaceFinder, useFigures } from '@/components/modeldata/PlaceFinder';
 import RouteForecast from '@/components/modeldata/RouteForecast';
 import { AirPath, CrossSection, EnsemblePlume, ModelsAtPoint, Scenarios, Sounding, TRAJ_COLOURS } from '@/components/modeldata/PointTools';
 import { readDrawings, saveDrawings, shapePoints, isClosed } from '@/lib/mapDrawings';
@@ -912,6 +913,7 @@ export default function ModelData() {
   const [shareOpen, setShareOpen] = useState(false);          // Share: a link to this map, with its picture
   const [share, setShare] = useState(null);                  // { busy } | { url, img, title } | { err }
   const [copied, setCopied] = useState(false);
+  const [findNote, setFindNote] = useState(null), [findNext, setFindNext] = useState(null), findRef = useRef(null);      // the search over the map: what it has to say; a place waiting for the wide map
   const [pin, setPin] = useState(null);                     // a clicked point: its value through the steps
   /* a county picked from the search (components/modeldata/RegionPicker), outlined in green over the
      map, on each grid's cells; it stays until another place is picked or it is closed */
@@ -958,7 +960,11 @@ export default function ModelData() {
       const [cx, cy] = projection(to).toGrid(lon, lat);
       setView({ cx, cy, s: Math.max(0.3, Math.min(30, view.s * (to.dx / from.dx))) });
     }
-    setPin(null);
+    /* the pin stays where it is on the earth: a place looked up is there for every model (where the new map reaches it) */
+    if (pin) {
+      const [gx, gy] = projection(to).toGrid(...projection(from).fromGrid(pin.gx, pin.gy));
+      setPin(gx >= 0 && gy >= 0 && gx < to.nx && gy < to.ny ? { ...pin, gx, gy } : null);
+    }
   }
   const statics = staticsBy[gridName] || null;
   const layout = vw < 640 ? 'phone' : vw < 1180 ? 'tablet' : 'desktop';
@@ -3423,6 +3429,22 @@ export default function ModelData() {
   /* zoom to a place: areas, their countries and their regions (components/modeldata/RegionPicker); its
      search also finds counties (zoomed to and outlined in green) and places (zoomed to, about 80 km
      across and at least 16 cells, and pinned, so their values show) */
+  const goTo = (p) => {
+    setHl(null);
+    const hs = Math.max(8, 40000 / GRIDS[gridName].dx), down = phone ? hs : 0;      // a phone's card covers the lower half: the place goes above it
+    fit([p.x - hs, p.y - hs + down, p.x + hs, p.y + hs + down]);
+    setPin({ gx: p.x, gy: p.y, label: p.name, region: p.region, exact: !!p.exact });
+  };
+  /* a place from the search over the map (components/modeldata/PlaceFinder). Beyond a UK map it opens on the model's map of Europe, where there is one */
+  const onMap = (g, p) => { const [x, y] = projection(g).toGrid(p.lon, p.lat); return x >= 0 && y >= 0 && x < GRIDS[g].nx && y < GRIDS[g].ny ? [x, y] : null; };
+  const findPlace = (p) => {
+    setFindNote(null);
+    const at = onMap(gridName, p);
+    if (at) { goTo({ x: at[0], y: at[1], name: p.name, region: p.region, exact: true }); return; }
+    if (hasArea && area === 'uk' && onMap('eu', p)) { chooseArea('europe'); setFitAfter(null); setFindNext(p); return; }
+    setFindNote(isLive || isObs ? `This map does not reach ${p.name}. It covers the UK and Ireland.` : `This model’s map does not reach ${p.name}. Try another model, such as ECMWF.`);
+  };
+  findRef.current = findPlace;
   const regionList = (
     <RegionPicker grid={gridName} phone={phone} titled={narrow} onPick={(b) => { setHl(null); fit(b); }} onClose={phone || layout === 'tablet' ? closePanels : () => setRegionsOpen(false)}
       wholeBox={(REGIONS.all || REGIONS.ukv)?.box} cities={statics?.cities}
@@ -3434,12 +3456,7 @@ export default function ModelData() {
       }}
       onDraw={() => { setHl(null); setPin(null); setDrawing({ pts: [] }); }}
       myPlaces={favs.places} onForget={(i) => updFavs((f) => removePlace(f, i))}
-      onPlace={(p) => {
-        setHl(null);
-        const hs = Math.max(8, 40000 / GRIDS[gridName].dx);
-        fit([p.x - hs, p.y - hs, p.x + hs, p.y + hs]);
-        setPin({ gx: p.x, gy: p.y, label: p.name });
-      }} />
+      onPlace={goTo} />
   );
   /* the playback speed, in words; a speed typed into the Download panel shows as its milliseconds */
   const speedOptions = (
@@ -3599,6 +3616,8 @@ export default function ModelData() {
   const areaCells = useMemo(() => (hlRings ? maskCells(hlRings[gridName] || [], gridName) : null), [hlRings, gridName]);
   const [counties, setCounties] = useState(null);
   useEffect(() => { let on = true; loadCounties().then((c) => on && setCounties(c)); return () => { on = false; }; }, []);
+  useEffect(() => { if (findNext && gridName === 'eu' && view) { setFindNext(null); findRef.current?.(findNext); } }, [findNext, gridName, view]);
+  useEffect(() => { setFindNote(null); }, [modelId, mode]);
   const linkMarks = useRef(link && (link.c || link.area || link.pin) ? link : null);
   useEffect(() => {
     const L = linkMarks.current;
@@ -3664,7 +3683,7 @@ export default function ModelData() {
     const swatch = <span style={{ width: 12, height: 12, borderRadius: 3, flexShrink: 0, background: 'rgba(34,197,94,0.3)', boxShadow: 'inset 0 0 0 2px #16a34a' }} />;
     /* at the top on the right, under the run's badge: the key sits bottom left and the pin card bottom right */
     return (
-      <div style={{ ...T.glass, borderRadius: T.rad(18), position: 'absolute', top: topH + (narrow ? 4 : 40), zIndex: 4, padding: '9px 10px 10px 12px', display: 'grid', gap: 3,
+      <div style={{ ...T.glass, borderRadius: T.rad(18), position: 'absolute', top: topH + (narrow ? 52 : 54), zIndex: 4, padding: '9px 10px 10px 12px', display: 'grid', gap: 3,
         ...(narrow ? { left: 10, right: 10, maxWidth: 520, margin: '0 auto' } : { right: 62, width: 330 }) }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {swatch}
@@ -3786,6 +3805,8 @@ export default function ModelData() {
     for (const q of near) if (!places.length || q.km - places[places.length - 1].km > rd.km / 7) places.push(q);
     return { rows, times, places };
   }, [ptool, road, timeSteps, run, gridName, steps, frames, statics]);
+  const pinAt = pin ? projection(gridName).fromGrid(pin.gx, pin.gy) : null;
+  const figs = useFigures(pinAt && mode === 'forecast' && !timeSteps && run && step != null ? { model: model.id, run: runTag(run.run), step, lat: pinAt[1], lon: pinAt[0] } : null);
   const pinCard = pin && (() => {
     const vals = steps.map((s) => (frames[s] ? sampleFrame(frames[s], pin.gx, pin.gy) : NaN));
     const at = Math.min(idx, Math.max(0, steps.length - 1));
@@ -3799,11 +3820,13 @@ export default function ModelData() {
     const [plon, plat] = projection(gridName).fromGrid(pin.gx, pin.gy);
     const savedAt = favs.places.findIndex((p) => Math.hypot(p.lon - plon, p.lat - plat) <= 0.01);
     return (
-      <div style={{ ...T.glass, borderRadius: T.rad(20), position: 'absolute', bottom: botH, zIndex: 4, padding: '10px 12px 12px', display: 'grid', gap: 6,
-        ...(narrow ? { left: 10, right: 10, maxWidth: 520, margin: '0 auto' } : { right: 10, width: 300 }) }}>
+      <div style={{ ...T.glass, borderRadius: T.rad(20), position: 'absolute', bottom: botH, zIndex: 4, padding: '10px 12px 12px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 6,
+        ...(narrow ? { left: 10, right: 10, maxWidth: 520, margin: '0 auto' } : { right: 58, width: 300 }) }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <MapPin size={14} style={{ color: '#ffd23f', flexShrink: 0 }} />
-          <span style={{ flex: 1, fontSize: 12.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{where}</span>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {pin.region ? <><span translate="no" style={{ fontSize: 14 }}>{where}</span><span translate="no" style={{ fontWeight: 550, color: T.ink2 }}> {pin.region}</span></> : where}
+          </span>
           <IconBtn title={savedAt >= 0 ? 'In your places (Zoom to): press to forget it' : 'Save this place: it shows in Zoom to'}
             onClick={() => updFavs((f) => (savedAt >= 0 ? removePlace(f, savedAt) : addPlace(f, { name: where, lon: Math.round(plon * 1e4) / 1e4, lat: Math.round(plat * 1e4) / 1e4 })))}
             style={{ width: narrow ? 30 : 24, height: narrow ? 30 : 24, color: savedAt >= 0 ? '#d97706' : undefined }}>
@@ -3838,6 +3861,8 @@ export default function ModelData() {
                 </>
               )}
               {drawn && had <= 1 && steps.length > 1 && <span style={{ fontSize: 11.5, color: T.ink2 }}>The other steps are still loading.</span>}
+              <Figures t={T} phone={narrow} got={figs} step={step} shown={varKey} units={cat?.variables} />
+              {pin.exact && <span style={{ fontSize: 11, lineHeight: 1.35, color: T.ink2 }}>{`Read from the ${GRIDS[gridName].dx / 1000} km square of the map this place lies in`}</span>}
               {!timeSteps && !STATIC_RUNS.has(model?.id) && (
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', paddingTop: 2 }}>
                   {[...(isProb ? [['plume', 'Members', 'Every member of the ensemble here, through the run']] : [['models', 'Every model', 'This layer from every model\u2019s newest run, here']]),
@@ -4073,6 +4098,11 @@ export default function ModelData() {
           {!timeSteps && <IconBtn on={ptool?.kind === 'route'} title="A road’s forecast (M6, A9…)" onClick={() => setPtool((o) => (o?.kind === 'route' ? null : { kind: 'route' }))}><Route size={14} /></IconBtn>}
           {isAdmin && <IconBtn on={drawOn} title="Draw on the map (admin)" onClick={() => { setDrawOn((o) => !o); setDrawDraft(null); }}><PenLine size={14} /></IconBtn>}
         </div>
+      )}
+      {/* find a place: your town, village or postcode, with the model's figures there on the pin's card */}
+      {!isLong && cat && !exp.open && !drawing && !drawOn && !sectionFrom && !(phone && (varOpen || mapOpen || cmpOpen || regionsOpen || modeOpen || shapeOpen || shareOpen || ptool)) && (
+        <PlaceFinder t={T} phone={phone} saved={favs.places} note={findNote} onPick={findPlace}
+          style={{ position: 'absolute', zIndex: 5, top: topH, ...(phone ? { left: 8 } : { right: 10, width: 320 }) }} />
       )}
       {layout === 'desktop' && regionsOpen && (
         <div style={{ ...T.glass, borderRadius: T.rad(18), position: 'absolute', right: flat ? 50 : 58, top: '50%', transform: 'translateY(-50%)', padding: 10, zIndex: 6, width: 290, display: 'flex' }}>{regionList}</div>

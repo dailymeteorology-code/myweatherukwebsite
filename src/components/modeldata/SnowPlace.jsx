@@ -184,7 +184,7 @@ function Ways({ t, phone, watch, place, cols }) {
   const gap = 77, tall = Math.max(H, bands.length * gap), down = Math.round((tall - H) / 2), mid = bands.map(({ y0, y1 }) => down + (y0 + y1) / 2), put = apart(mid, gap, gap / 2, tall - gap / 2);
   return (
     <div ref={ref} style={{ minWidth: 0 }}>
-      <Head t={t} phone={phone} title="Where must the low go?" sub="The chance of 1 cm or more here, for each path of the low" />
+      <Head t={t} phone={phone} title={`Where must ${watch.event.name} go?`} sub="The chance of 1 cm or more here, for each path of the low" />
       {W > 0 && (
         <div style={{ position: 'relative', height: tall }}>
           <div style={{ position: 'absolute', left: 0, top: down }}><Canvas W={mw} H={H} prepare={draw} label="The paths of the low, darker where they bring snow here" /></div>

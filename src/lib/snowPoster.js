@@ -65,7 +65,7 @@ function moved(ctx, { x, y, w, h, watch }) {
 /* the lows at the hour they reach England, or the way that most of them take */
 async function lows(ctx, { x, y, w, h, watch, simple }) {
   const k = watch.crosses, at = k ? Math.round((Date.parse(k.median) - Date.parse(watch.event.track[0])) / 3600e3) : 36;
-  sheet(ctx, x, y, w, h, simple ? 'Where the low goes' : 'Where is the low?', simple ? '8 out of 10 forecasts keep it in the pink band' : `${hourText(watch, at)}. One dot is one forecast`);
+  sheet(ctx, x, y, w, h, simple ? `Where ${watch.event.name} goes` : `Where is ${watch.event.name}?`, simple ? '8 out of 10 forecasts keep it in the pink band' : `${hourText(watch, at)}. One dot is one forecast`);
   const mw = w - 48, mh = h - 164, view = wideProjection(mw, mh, { w: -30, e: 6.5, s: 46.6, n: 61.3 }), land = await wideLand(mw, mh, view);
   framed(ctx, x + 24, y + 140, mw, mh, (c) => {
     if (simple) { drawWay(c, { W: mw, H: mh, watch, view, land, way: wayOf(watch), k: 2 }); return; }

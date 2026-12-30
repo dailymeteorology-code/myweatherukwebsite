@@ -79,7 +79,7 @@ export default function SnowScenes({ t, phone, watch, data, simple }) {
   const names = Object.fromEntries(watch.paths.map((p) => [p.id, p.name]));
   return (
     <div>
-      <Head t={t} phone={phone} title={`${howMany(n)} likely scenarios`} sub={`Where the low goes in ${data.forecasts} forecasts from ${data.models} models, and the snow it would bring there`} />
+      <Head t={t} phone={phone} title={`${howMany(n)} likely scenarios`} sub={`Where ${watch.event.name} goes in ${data.forecasts} forecasts from ${data.models} models, and the snow it would bring there`} />
       <div style={{ background: 'linear-gradient(170deg, #0A1430, #050A17)', borderRadius: t.flat ? 14 : 20, padding: pad, color: INK }}>
         <div ref={ref} style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap }}>
           {room > 0 && data.list.map((s, i) => <Scene key={s.id} s={s} i={i} n={n} name={names[s.id]} w={w} h={h} watch={watch} data={data} simple={simple} />)}

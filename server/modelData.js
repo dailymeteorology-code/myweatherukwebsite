@@ -27,6 +27,7 @@ import { fileURLToPath } from 'url';
 import { resolveEnsPython } from './pastFuture/index.js';
 import { FROST_RUNS } from './tcmFrost.js';
 import { mountModelExtras } from './modelExtras.js';
+import { mountPlaceFigures } from './placeFigures.js';
 import { mountEnsemble } from './ensemble.js';
 import { answerChance, chanceAsked, chanceMaker } from './chances.js';
 import { createWorkers } from './mdWorkers.js';
@@ -1152,6 +1153,7 @@ async function refreshPoint(cat) {
 
 export function mountModelData(app) {
   fs.mkdirSync(DATA, { recursive: true });
+  mountPlaceFigures(app, { DATA });                // the main figures at a place, from the map's own frames
   mountModelExtras(app, { DATA });                 // every model at a pin, soundings, cross-sections, the air's path, scenarios, roads (16 Nov 2026)
   mountEnsemble(app, { frameDir, ensureJob: (m, r, v) => ensureJob(m, r, v), catalog: catalogNow });   // the Ensemble view: Lows and Highs, the control run, every member at a place (9 Dec 2026)
   if (!fs.existsSync(path.join(DATA, 'static', 'sat_day.jpg'))) python(['mdata.static'], (c, e) => c && console.warn(`[modeldata] static build failed: ${e.slice(-300)}`));
