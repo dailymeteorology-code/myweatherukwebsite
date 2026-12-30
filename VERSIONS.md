@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.65.001 | 2026-12-30 | Patch | — | The satellite layer is live | The Christmas list (Dec) |
+| 1.65.002 | 2026-12-30 | Patch | — | New ECMWF runs are read faster | The Christmas list (Dec) |
+| 1.65.001 | 2026-12-30 | Patch | 2a8136b | The satellite layer is live | The Christmas list (Dec) |
 | 1.65.000 | 2026-12-30 | Update | 215634f | Warnings: a page of their own on phones, in short on the Location page | The Christmas list (Dec) |
 | 1.64.000 | 2026-12-30 | Update | 039fb6a | Model Data: a new way to find and choose layers | The Christmas list (Dec) |
 | 1.63.001 | 2026-12-30 | Patch | 458c5f2 | Lightning wherever the storm sky moves | The Christmas list (Dec) |

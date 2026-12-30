@@ -49,7 +49,7 @@ class Files:
     def __init__(self, monkeypatch, day=None, model=None):
         self.day, self.asked, self.model = {**DAY, **(day or {})}, [], model or AIFS()
         monkeypatch.setattr(self.model, 'index', self.index, raising=False)
-        monkeypatch.setattr(models, 'fetch_ranges', lambda url, ranges, **_: {i: (int(re.search(r'-(\d+)h-', url).group(1)), at) for at, _, i in ranges})
+        monkeypatch.setattr(models.ecm, 'pieces', lambda run, base, ranges, **_: {i: (int(re.search(r'-(\d+)h-', base('')).group(1)), at) for at, _, i in ranges})
         monkeypatch.setattr(models, 'decode_grib', self.decode)
 
     def holds(self, h):
@@ -57,7 +57,6 @@ class Files:
                 + [('pl', p, k) for p in ('gh', 't', 'u', 'v', 'w', 'z') for k in LEVELS] + [('pl', 'q', k) for k in LEVELS[:-1]])
 
     def index(self, run, h, wave=False):
-        self.model._host[(run, h, wave)] = 'files'
         return [{'levtype': t, 'param': p, 'levelist': k, '_offset': i, '_length': 1} for i, (t, p, k) in enumerate(self.holds(h))]
 
     def decode(self, blob):

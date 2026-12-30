@@ -29,7 +29,8 @@ import numpy as np
 
 from .common import DATA, NC_LOCK, NX, NY, X0, DX, RUN_WINDOW_H, _replace, recent_runs, regular_frac, smooth_sample
 
-from nova.io_aws import decode_grib, ecmwf_index, exists, fetch_ranges, get, open_nc   # noqa: E402
+from nova.io_aws import decode_grib, exists, fetch_ranges, get, open_nc   # noqa: E402
+from . import ecm   # noqa: E402
 from nova.io_aws import _codes as _GRIB_LOCK                                           # noqa: E402  (ecCodes: one thread at a time)
 
 MPH = 2.236936
@@ -792,7 +793,7 @@ class MOGlobal(MetOffice):
 
 
 # ── ECMWF (IFS, AIFS) ───────────────────────────────────────────────────────
-ECM_HOSTS = ('https://storage.googleapis.com/ecmwf-open-data', 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com')
+ECM_HOSTS = ecm.HOSTS
 
 
 class ECMWF:
@@ -832,7 +833,7 @@ class ECMWF:
                  'swh', 'mwp', 'pp1d', 'mwd']
 
     def __init__(self):
-        self._idx, self._host, self._ix = {}, {}, None
+        self._idx, self._ix = {}, None
 
     def schedule(self, run):
         # ECMWF's open data (checked 16 Nov 2026): 00Z and 12Z to T+360 (3-hourly to 144, then 6-hourly),
@@ -844,39 +845,15 @@ class ECMWF:
         path, stem = ('ifs/0p25/wave', 'wave-fc') if wave else (self.path, self.stem)
         return f'{host}/{run:%Y%m%d}/{run:%H}z/{path}/{run:%Y%m%d%H}0000-{h}h-{stem}'
 
-    def _turns(self, run):
-        """The seconds to wait before each try for a file (29 Dec 2026). ECMWF lets go of all of a run in the same minute, and Google's copy has
-        its first step within seconds and its last two minutes later: the maps are begun with what is there, and wait for the rest as it
-        comes. AWS's has all of it sooner, but refuses most questions for data (503 for 7 of 8 that day). An old run is asked for once."""
-        return (0, 3, 5, 8, 12, 16, 20, 30) if datetime.now(timezone.utc) - run < timedelta(hours=9) else (0,)
-
     def index(self, run, h, wave=False):
-        k, last, turns = (run, h, wave), None, self._turns(run)
-        if k in self._idx:
-            return self._idx[k]
-        for wait in turns:
-            time.sleep(wait)
-            for host in ECM_HOSTS:
-                try:
-                    txt = get(self.base(run, h, host, wave) + '.index', tries=2 if len(turns) == 1 else 1, timeout=8).decode()
-                    if txt.strip():
-                        self._idx[k], self._host[k] = ecmwf_index(txt), host
-                        return self._idx[k]
-                except Exception as e:
-                    last = e
-        raise FileNotFoundError(f'{self.id} {run:%d%HZ} T+{h}: {last}')
+        k = (run, h, wave)
+        if k not in self._idx:
+            self._idx[k] = ecm.index(run, lambda host: self.base(run, h, host, wave))
+        return self._idx[k]
 
     def _pieces(self, run, h, wave, ranges):
-        """These parts of a step's file, from the copy its index came from, or else from the other: they are the same to the byte."""
-        first, last = self._host[(run, h, wave)], None
-        for wait in self._turns(run):
-            time.sleep(wait)
-            for host in (first, *(x for x in ECM_HOSTS if x != first)):
-                try:
-                    return fetch_ranges(self.base(run, h, host, wave) + '.grib2', ranges, gap=0, workers=12)
-                except Exception as e:
-                    last = e
-        raise last
+        """These parts of a step's file, from the copy that gives them first (mdata/ecm.py)."""
+        return ecm.pieces(run, lambda host: self.base(run, h, host, wave), ranges)
 
     def _has(self, run, h):
         return any(exists(self.base(run, h, host) + '.index') for host in ECM_HOSTS)

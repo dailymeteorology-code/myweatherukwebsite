@@ -35,7 +35,8 @@ import numpy as np
 from .common import DATA, DX, FRAMES, GRID, NX, NY, PROJ, X0, Y_TOP, recent_runs, smooth_sample, write_json
 from .lying import NEW_CM
 from .models import MPH, _utc
-from nova.io_aws import decode_grib, ecmwf_index, exists, fetch_ranges, get   # noqa: E402
+from nova.io_aws import decode_grib, exists, get   # noqa: E402
+from . import ecm   # noqa: E402
 
 # members are kept on every C-th display cell: 16 km on the UK grid, 24 km on the wide one (the
 # ensembles themselves are ~18-50 km, and 51 members a step must stay a quick download)
@@ -118,7 +119,6 @@ def regrid(a, meta, cache):
 # ── ECMWF ENS ───────────────────────────────────────────────────────────────
 class ECMWFEns:
     id, label, members = 'ecmwf_ens', 'ECMWF ENS', 50
-    hosts = ('https://storage.googleapis.com/ecmwf-open-data', 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com')
     PARAMS = {'gust': ['10fg'], 'wind': ['10u', '10v'], 't2': ['2t'], 'precip_6h': ['tp'], 'precip_24h': ['tp'],
               'snow_24h': ['sf'], 'runoff_24h': ['ro'], 'cape': ['mucape'], 'mslp': ['msl'], 'tcc': ['tcc'],
               # 10 Dec 2026: 'name@level' is a pressure level (hPa)
@@ -126,7 +126,7 @@ class ECMWFEns:
     fields = list(PARAMS)
 
     def __init__(self):
-        self._idx, self._host, self._ll = {}, {}, {}
+        self._idx, self._ll = {}, {}
 
     def base(self, run, h, host):
         return f'{host}/{run:%Y%m%d}/{run:%H}z/ifs/0p25/enfo/{run:%Y%m%d%H}0000-{h}h-enfo-ef'
@@ -138,8 +138,9 @@ class ECMWFEns:
     def _has(self, run, h):
         """Is the step out where its members can be had? AWS's copy has it 40 to 100 minutes before Google's, but refuses most questions for data,
         and a map needs 50 members' at every step: the mean temperature of the 00 UTC run of 29 Dec 2026 stood still for 41 minutes, and the
-        wide maps behind it. So AWS's counts only when Google's is long overdue. (Google's index comes before its data.)"""
-        google, *others = self.hosts
+        wide maps behind it (and a minute after the 12 UTC run of 30 December came to it, it refused every one of 24). So AWS's counts only when
+        Google's is long overdue. (Google's index comes before its data.)"""
+        google, *others = ecm.HOSTS
         if exists(self.base(run, h, google) + '.grib2'):
             return True
         return datetime.now(timezone.utc) - run > timedelta(hours=10) and any(exists(self.base(run, h, x) + '.index') for x in others)
@@ -150,16 +151,7 @@ class ECMWFEns:
     def index(self, run, h):
         k = (run, h)
         if k not in self._idx:
-            for host in self.hosts:
-                try:
-                    txt = get(self.base(run, h, host) + '.index', tries=2, timeout=10).decode()
-                    if txt.strip():
-                        self._idx[k], self._host[k] = ecmwf_index(txt), host
-                        break
-                except Exception:
-                    continue
-            else:
-                raise FileNotFoundError(f'ENS T+{h}')
+            self._idx[k] = ecm.index(run, lambda host: self.base(run, h, host))
         return self._idx[k]
 
     def raw(self, run, h, param):
@@ -174,7 +166,7 @@ class ECMWFEns:
         if not recs:
             raise KeyError(f'{param} not at T+{h}')
         want = [(r['_offset'], r['_offset'] + r['_length'] - 1, i) for i, r in enumerate(recs)]
-        blobs = fetch_ranges(self.base(run, h, self._host[(run, h)]) + '.grib2', want, gap=0, workers=16)
+        blobs = ecm.pieces(run, lambda host: self.base(run, h, host), want, workers=16)
         out = np.empty((len(recs), CNY, CNX), np.float32)
         for i in range(len(recs)):
             a, meta = decode_grib(blobs[i])
