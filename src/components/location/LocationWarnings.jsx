@@ -3,18 +3,18 @@
  * Sits directly above the forecast: a warning is the single most important thing on the page, so
  * it goes before the detail rather than after it. Each one is a card in its severity's colour:
  * the type's own symbol, the severity, when it runs, and a live line saying whether it is in force
- * now or how long until it starts. Tapped, it opens the Met Office's own wording — the headline,
- * what to expect, the full text — a map of the warned area with the place on it, and a link to the Met Office.
+ * now or how long until it starts. Tapped, it opens the map of the warned area with the place on it, one line,
+ * when it starts and ends, and the way to the whole of it on the Warnings page (WarningPeek.jsx, 30 Dec 2026).
  *
  * The same warnings also run along the hourly forecast as bars over the hours they cover
- * (LocationForecast.jsx); tapping one of those opens the matching card here (`openId`).
+ * (LocationForecast.jsx); tapping one of those shows the same few things in a small sheet (WarningOver below).
  */
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, ExternalLink } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { warningSymbol } from '@/components/warnings/WarningSymbols';
 import { spanWords } from '@/lib/warningRules';
 import { AnimatePresence, motion } from 'framer-motion';
-import WarningAreaMap from './WarningAreaMap';
+import WarningPeek, { WarningShort } from './WarningPeek';
 
 /* the type's symbol (MyWeatherUK's own, warnings/WarningSymbols): the same one the bar on the hourly forecast carries */
 export const warningIcon = (type) => warningSymbol(type);
@@ -50,12 +50,28 @@ export function warningStatus(w, now = Date.now()) {
   return { live: false, text: 'Ended' };
 }
 
-const MET_OFFICE = 'https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings';
+/* its symbol, how serious, what of, when, and where it stands now */
+function WarningHead({ warning: w, now }) {
+  const fill = severityFill(w.severity), ink = severityInk(w.severity), Icon = warningIcon(w.type), status = warningStatus(w, now);
+  return (
+    <>
+      <span className="lw-warn-icon" style={{ background: fill, color: ink }}><Icon size={22} strokeWidth={2.2} /></span>
+      <span className="lw-warn-text">
+        <span className="lw-warn-top">
+          <b className="lw-warn-badge" style={{ background: fill, color: ink }}>{w.severity}</b>
+          <span className="lw-warn-type">{`${w.type} warning`}</span>
+        </span>
+        <span className="lw-warn-when">{spanWords(w)}</span>
+        <span className={`lw-warn-status${status.live ? ' is-live' : ''}`}>
+          <i style={{ background: status.live ? fill : 'rgba(255,255,255,0.7)' }} />{status.text}
+        </span>
+      </span>
+    </>
+  );
+}
 
 function WarningCard({ warning: w, open, onToggle, now, place }) {
-  const fill = severityFill(w.severity), ink = severityInk(w.severity);
-  const Icon = warningIcon(w.type);
-  const status = warningStatus(w, now);
+  const fill = severityFill(w.severity);
   return (
     <div id={`lw-warn-${w.id}`} className="lw-warn" style={{
       background: `linear-gradient(105deg, ${rgba(fill, 0.34)}, ${rgba(fill, 0.1)} 70%)`,
@@ -63,17 +79,7 @@ function WarningCard({ warning: w, open, onToggle, now, place }) {
       boxShadow: `inset 4px 0 0 ${fill}`,
     }}>
       <button type="button" className="lw-warn-head" onClick={onToggle} aria-expanded={open}>
-        <span className="lw-warn-icon" style={{ background: fill, color: ink }}><Icon size={22} strokeWidth={2.2} /></span>
-        <span className="lw-warn-text">
-          <span className="lw-warn-top">
-            <b className="lw-warn-badge" style={{ background: fill, color: ink }}>{w.severity}</b>
-            <span className="lw-warn-type">{`${w.type} warning`}</span>
-          </span>
-          <span className="lw-warn-when">{spanWords(w)}</span>
-          <span className={`lw-warn-status${status.live ? ' is-live' : ''}`}>
-            <i style={{ background: status.live ? fill : 'rgba(255,255,255,0.7)' }} />{status.text}
-          </span>
-        </span>
+        <WarningHead warning={w} now={now} />
         <ChevronDown className="lw-warn-chev" size={18} style={{ transform: open ? 'rotate(180deg)' : 'none' }} />
       </button>
 
@@ -83,34 +89,19 @@ function WarningCard({ warning: w, open, onToggle, now, place }) {
             initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             style={{ overflow: 'hidden' }}>
-            <div className="lw-warn-body" style={{ borderTopColor: rgba(fill, 0.35) }}>
-              {place && w.area?.length > 0 && <WarningAreaMap warning={{ polygons: w.area, severity: w.severity, type: w.type }} place={place} />}
-              {w.headline && <p className="lw-warn-headline">{w.headline}</p>}
-              {w.whatToExpect.length > 0 && (
-                <>
-                  <div className="lw-warn-label">What to expect</div>
-                  <ul className="lw-warn-list">
-                    {w.whatToExpect.map((b, i) => <li key={i}><i style={{ background: fill }} />{b}</li>)}
-                  </ul>
-                </>
-              )}
-              {w.description && (
-                <>
-                  {w.whatToExpect.length > 0 && <div className="lw-warn-label">Further details</div>}
-                  <p className="lw-warn-desc">{w.description}</p>
-                </>
-              )}
-              <div className="lw-warn-foot">
-                {w.isManual
-                  ? <span>Issued by MyWeatherUK</span>
-                  : <a href={MET_OFFICE} target="_blank" rel="noopener noreferrer">Met Office warnings<ExternalLink size={12} /></a>}
-              </div>
+            <div className="lw-warn-body" style={{ borderTopColor: rgba(fill, 0.35), '--wk-sev': fill }}>
+              <WarningShort warning={w} place={place} />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
     </div>
   );
+}
+
+/** One warning in a small sheet over the page. */
+export function WarningOver({ warning, place, onClose }) {
+  return <WarningPeek warning={warning} place={place} fill={severityFill(warning.severity)} onClose={onClose} head={<WarningHead warning={warning} now={Date.now()} />} />;
 }
 
 export default function LocationWarnings({ warnings = [], openId = null, onToggle, place = null }) {

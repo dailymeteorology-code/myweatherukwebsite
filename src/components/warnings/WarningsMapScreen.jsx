@@ -14,7 +14,8 @@
    middle, with the days that do have a warning under it. The warnings are read every minute, and a
    warning the Met Office has updated says so on its name tag and at the top of its sheet.
    ════════════════════════════════════════════════════════════════════════════ */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
@@ -24,6 +25,7 @@ import { attachPlaceLabels, readPlaceLabelsOn, writePlaceLabelsOn } from '@/lib/
 import { SEV_HEX, sevInkOn, insideGeometries } from '@/components/warnings/MetOfficeWarning';
 import { activeOn, areaOf, daysOn, isUpdated, phaseOf, warningKey } from '@/components/warnings/warningState';
 import WarningSheet from '@/components/warnings/WarningSheet';
+import WarningPage from '@/components/warnings/WarningPage';
 import WarningsArchiveModal from '@/components/warnings/WarningsArchiveModal';
 import SavePicture from '@/components/warnings/SavePicture';
 import { useLogo } from '@/components/MobileHeaderLogo';
@@ -35,6 +37,8 @@ const RANK = { Red: 3, Amber: 2, Yellow: 1 };
 const SEV_ORDER = ['Red', 'Amber', 'Yellow'];
 const UK = [[49.85, -8.65], [61.0, 2.05]];
 const PHONE = '(max-width: 767.98px)';
+const FADE = 340;                                 // ms a warning takes to go from the map (warnings-screen.css)
+const onPhone = () => !!window.matchMedia?.(PHONE).matches;
 const DAYS = 7;                                   // the Met Office warns up to a week ahead
 const basemap = (dark) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${dark ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`;
 
@@ -61,11 +65,12 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
   const sheetRef = useRef(null);
   const mapRef = useRef(null);
   const tilesRef = useRef(null);
-  const layersRef = useRef([]);
+  const layersRef = useRef(new Map());              // warningKey -> { version, polys, tag }
   const labelsRef = useRef(null);
   const geomsRef = useRef([]);
   const fitRef = useRef({ key: '', target: UK, side: false });
   const movedRef = useRef(false);
+  const framedRef = useRef(false);
 
   /* the screen's height: all of it below whatever sits above (the computer's site bar), measured while on show */
   const active = useSectionActive();
@@ -122,6 +127,23 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
   /* the warning open in the sheet, by its id, so a new version of it replaces the old as it arrives */
   const selected = selectedKey ? mappable.find((w) => warningKey(w) === selectedKey) || null : null;
   useEffect(() => { if (selectedKey && !selected) setSelectedKey(null); }, [selectedKey, selected]);
+  /* a warning by its address, /Warnings?w=its id (30 Dec 2026): on a phone it is a page of its own (WarningPage.jsx) and going back closes it; on a
+     computer it opens in the sheet. A place's page links here with it ("Further Detail"). */
+  const loc = useLocation(), nav = useNavigate(), asked = new URLSearchParams(loc.search).get('w');
+  const byLink = asked ? warnings.find((w) => [w.warningId, w.id, warningKey(w)].some((x) => x != null && String(x) === asked)) || null : null;
+  const paged = useMemo(() => (byLink ? { ...byLink, polygons: areaOf(byLink) || [] } : null), [byLink]);
+  const linked = byLink ? warningKey(byLink) : null, [phone, setPhone] = useState(onPhone);
+  useEffect(() => { const on = () => setPhone(onPhone()); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
+  useEffect(() => {
+    if (!byLink) return;
+    const i = days.findIndex((d) => activeOn(byLink, d));
+    if (i >= 0) setDayIdx((now) => (activeOn(byLink, days[now]) ? now : i));
+    if (!onPhone()) { setSelectedKey(linked); nav('/Warnings', { replace: true }); }
+  }, [linked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openWarning = (key) => { if (onPhone()) nav(`/Warnings?w=${encodeURIComponent(key)}`, { state: { back: true } }); else { setSelectedKey(key); setDetent('mid'); } };
+  const openRef = useRef(openWarning);
+  openRef.current = openWarning;
+  const closePage = useCallback(() => { if (loc.state?.back) nav(-1); else nav('/Warnings', { replace: true }); }, [loc.state, nav]);
   /* another day: the open warning stays open if it is on that day too */
   useEffect(() => { setSelectedKey((k) => { const w = k && mappable.find((x) => warningKey(x) === k); return w && activeOn(w, day) ? k : null; }); }, [dayIdx]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -153,7 +175,7 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
     if (sheet) return { paddingTopLeft: [24, topGap], paddingBottomRight: [Math.max(24, root.width - sheet.offsetLeft + 18), bottomGap], maxZoom: 9 };
     return { paddingTopLeft: [18, topGap], paddingBottomRight: [18, bottomGap] };
   };
-  const frame = (force = false) => {
+  const frame = (force = false, glide = false) => {
     const map = mapRef.current;
     if (!map || (movedRef.current && !force)) return;
     /* not while the tab is kept out of sight (it has no size then, and a fit to nothing lands anywhere): the
@@ -161,7 +183,8 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
     const box = mapEl.current?.getBoundingClientRect();
     if (!box || box.width < 2 || box.height < 2) return;
     const f = fitRef.current;
-    try { map.fitBounds(f.target, framing(f.side)); } catch { /* not laid out yet */ }
+    const clear = framing(f.side);
+    try { if (glide && map._loaded && framedRef.current) map.flyToBounds(f.target, { ...clear, duration: 0.75, easeLinearity: 0.35 }); else { map.stop(); map.fitBounds(f.target, { ...clear, animate: false }); } framedRef.current = true; } catch { /* not laid out yet */ }
   };
 
   /* ── the map, made once ────────────────────────────────────────────────── */
@@ -209,43 +232,47 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
     if (!map) return;
     ['dragging', 'touchZoom', 'doubleClickZoom', 'scrollWheelZoom', 'boxZoom', 'keyboard'].forEach((h) => { if (map[h]) (empty ? map[h].disable() : map[h].enable()); });
     /* and shows the whole of the UK, however it had been moved */
-    if (empty) { fitRef.current = { ...fitRef.current, target: UK, side: false }; movedRef.current = false; requestAnimationFrame(() => frame(true)); }
+    if (empty) { fitRef.current = { ...fitRef.current, target: UK, side: false }; movedRef.current = false; requestAnimationFrame(() => frame(true, true)); }
   }, [empty]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the warnings drawn ────────────────────────────────────────────────── */
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    layersRef.current.forEach((l) => { try { map.removeLayer(l); } catch { /* gone */ } });
-    layersRef.current = [];
+    /* each warning keeps its shape and its tag while it stays on the map: what comes fades in, what goes fades out, so one day turns into the next
+       (30 Dec 2026, the user: "add a smooth animation between days"). All of it was taken off and drawn again before, in one jump. */
+    const have = layersRef.current, wanted = new Set(visible.map(warningKey));
+    const leave = (layers) => { layers.forEach((l) => l.getElement?.()?.classList.add('is-leaving')); setTimeout(() => layers.forEach((l) => { try { l.remove(); } catch { /* gone */ } }), FADE); };
+    [...have].forEach(([key, had]) => { if (!wanted.has(key)) { have.delete(key); leave([...had.polys, had.tag].filter(Boolean)); } });
     const ordered = [...visible].sort((a, b) => (RANK[a.severity] || 1) - (RANK[b.severity] || 1));   // the worst on top
     const drawn = [], picked = [];
     ordered.forEach((w) => {
-      const key = warningKey(w);
-      const isSel = key === selectedKey;
-      const dim = selectedKey && !isSel;
-      const hex = SEV_HEX[w.severity] || SEV_HEX.Yellow;
-      let biggest = null, bigArea = -1;
-      w.polygons.forEach((g) => {
-        (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).forEach((rings) => {
-          const poly = L.polygon(rings.map((r) => r.map(([lng, lat]) => [lat, lng])), {
-            color: hex, fillColor: hex, weight: isSel ? 3 : 2, opacity: dim ? 0.5 : 1, fillOpacity: dim ? 0.14 : isSel ? 0.46 : 0.34,
-          }).addTo(map);
-          poly.on('click', () => { setSelectedKey(key); setDetent('mid'); });
-          layersRef.current.push(poly);
-          drawn.push(poly);
-          if (isSel) picked.push(poly);
-          const b = poly.getBounds();
-          const a = (b.getNorth() - b.getSouth()) * (b.getEast() - b.getWest());
-          if (a > bigArea) { bigArea = a; biggest = poly; }
-        });
-      });
-      if (namesOn && biggest) {
+      const key = warningKey(w), isSel = key === selectedKey, dim = selectedKey && !isSel, hex = SEV_HEX[w.severity] || SEV_HEX.Yellow;
+      const look = { color: hex, fillColor: hex, weight: isSel ? 3 : 2, opacity: dim ? 0.5 : 1, fillOpacity: dim ? 0.14 : isSel ? 0.46 : 0.34 };
+      const version = [w.severity, w.type, w.validFrom, w.validTo, w.warningVersion, w.modifiedDate, w.updated_date, isUpdated(w)].join('|');
+      let had = have.get(key);
+      if (had && had.version !== version) { leave([...had.polys, had.tag].filter(Boolean)); had = null; }
+      if (had) had.polys.forEach((p) => { p.setStyle(look); p.bringToFront(); });
+      else {
+        had = { version, polys: [], tag: null };
+        w.polygons.forEach((g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).forEach((rings) => {
+          const poly = L.polygon(rings.map((r) => r.map(([lng, lat]) => [lat, lng])), { ...look, className: 'wm-area' }).addTo(map);
+          poly.on('click', () => openRef.current(key));
+          had.polys.push(poly);
+        }));
+        have.set(key, had);
+      }
+      drawn.push(...had.polys);
+      if (isSel) picked.push(...had.polys);
+      if (had.tag && !namesOn) { leave([had.tag]); had.tag = null; }
+      if (had.tag) had.tag.setZIndexOffset(isSel ? 2000 : 1000);
+      else if (namesOn && had.polys.length) {
+        const size = (p) => { const b = p.getBounds(); return (b.getNorth() - b.getSouth()) * (b.getEast() - b.getWest()); };
+        const biggest = had.polys.reduce((m, p) => (size(p) > size(m) ? p : m));
         let at;
         try { at = biggest.getCenter(); } catch { at = biggest.getBounds().getCenter(); }
-        const m = L.marker(at, { icon: L.divIcon({ className: 'wm-tag-icon', iconSize: [0, 0], html: tagHtml(w) }), zIndexOffset: isSel ? 2000 : 1000, keyboard: false, title: `${w.severity} ${w.type} warning` }).addTo(map);
-        m.on('click', () => { setSelectedKey(key); setDetent('mid'); });
-        layersRef.current.push(m);
+        had.tag = L.marker(at, { icon: L.divIcon({ className: 'wm-tag-icon', iconSize: [0, 0], html: tagHtml(w) }), zIndexOffset: isSel ? 2000 : 1000, keyboard: false, title: `${w.severity} ${w.type} warning` }).addTo(map);
+        had.tag.on('click', () => openRef.current(key));
       }
     });
     geomsRef.current = visible.flatMap((w) => w.polygons);
@@ -260,7 +287,7 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
       fitRef.current = { key, target, side: !!picked.length };
       movedRef.current = false;
       /* after the sheet has its size */
-      requestAnimationFrame(() => frame(true));
+      requestAnimationFrame(() => frame(true, true));
     }
   }, [visible, selectedKey, namesOn, dayIdx]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -317,6 +344,17 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedKey]);
+
+  /* the mark behind the day on show slides to it */
+  const thumbRef = useRef(null);
+  useLayoutEffect(() => {
+    const strip = daysRef.current, put = () => { const on = strip?.querySelector('.wm-day.is-on'), t = thumbRef.current; if (on && t) { t.style.width = `${on.offsetWidth}px`; t.style.transform = `translateX(${on.offsetLeft}px)`; } };
+    put();
+    if (!strip) return undefined;
+    const ro = new ResizeObserver(put);
+    ro.observe(strip);
+    return () => ro.disconnect();
+  }, [dayIdx, dayPeak]);
 
   const toggle = (list, set, v) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   /* how many filters are narrowing the map (In force or Upcoming off counts as one each) */
@@ -400,6 +438,7 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
 
       {/* a week of days in one slim capsule, a dot in the colour of each day's worst warning */}
       <div ref={daysRef} className="wm-days lq" role="tablist" aria-label="Day">
+        <i ref={thumbRef} className="wm-day-thumb" aria-hidden="true" />
         {days.map((d, i) => {
           const peak = dayPeak[i];
           return (
@@ -423,6 +462,8 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
             )} />
         </div>
       )}
+
+      {active && phone && paged && <WarningPage warning={paged} dark={isDark} logoUrl={logoUrl} onClose={closePage} />}
 
       <WarningsArchiveModal isOpen={archiveOpen} onClose={() => setArchiveOpen(false)} />
     </div>

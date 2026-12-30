@@ -36,7 +36,7 @@ export default function Balanced({ children, className = '', least = 0 }) {
     const lay = () => {
       raf = 0;
       const all = [...el.children];
-      for (const c of all) if (!watch.has(c)) { watch.add(c); ro.observe(c); }
+      for (const c of all) for (const e of [c, ...c.children]) if (!watch.has(e)) { watch.add(e); ro.observe(e); }       // what is in a card too: the card itself is held to its rows, whatever opens in it
       const n = least ? Math.max(1, Math.floor((el.clientWidth + GAP) / (least + GAP))) : 2;
       el.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
       for (const c of all) { c.style.alignSelf = 'start'; if (c.style.gridColumn) c.style.gridColumn = `${Math.min(n, parseInt(c.style.gridColumn, 10) || 1)}`; }

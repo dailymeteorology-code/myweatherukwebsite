@@ -1,0 +1,39 @@
+/* A warning as a page on a phone (WarningPage.jsx): the picture you can save, then the words */
+.wp { --wp-page: #fff; --wp-ink: #0d1a2e; --wp-soft: #51607a; --wp-line: #dfe6ef; --wp-bar: rgba(255, 255, 255, 0.86); --wp-sev: #e0b400;
+  position: fixed; inset: 0; z-index: 10060; outline: 0; background: var(--wp-page); color: var(--wp-ink); font-family: Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; animation: wp-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.wp.is-dark { --wp-page: #0f1826; --wp-ink: #f2f6fc; --wp-soft: #a5b3c8; --wp-line: #26344a; --wp-bar: rgba(15, 24, 38, 0.86); --wp-sev: #facc15; }
+.wp.is-amber { --wp-sev: #f97316; } .wp.is-red { --wp-sev: #dc2626; }
+@keyframes wp-in { from { transform: translateX(100%); } }
+.wp-bar { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; pointer-events: none; }
+.wp-bar { transition: background 0.2s, box-shadow 0.2s; }
+.wp-bar b { font-size: 16px; font-weight: 700; opacity: 0; transition: opacity 0.2s; }
+.wp-bar.is-down { pointer-events: auto; background: var(--wp-page); box-shadow: 0 1px 0 var(--wp-line); }
+.wp-bar.is-down b { opacity: 1; }
+.wp-bar.is-down button { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.wp-bar button { pointer-events: auto; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; cursor: pointer; color: var(--wp-ink); background: var(--wp-bar); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 2px 12px rgba(10, 20, 40, 0.18); }
+.wp-bar svg { width: 21px; height: 21px; }
+.wp-scroll { height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+/* the picture down to its foot (the logo's own strip, 120 of its 1920, stays on the saved one); its empty top is where the buttons are */
+.wp-top { position: relative; margin-top: env(safe-area-inset-top, 0px); }
+.wp-picture { width: 100%; aspect-ratio: 1080 / 1800; overflow: hidden; background: var(--wp-page); }
+.wp-picture canvas { display: block; width: 100%; height: auto; animation: wp-show 0.3s ease both; }
+.wp-picture.is-failed { display: none; }
+@keyframes wp-show { from { opacity: 0; } }
+.wp-plain { margin: 0; padding: 72px 20px 10px; font-size: 19px; font-weight: 650; line-height: 1.45; }
+.wp-body { padding: 4px 20px calc(48px + env(safe-area-inset-bottom, 0px)); }
+.wp section { padding: 24px 0; border-top: 1px solid var(--wp-line); }
+.wp section:first-child { border-top: 0; }
+.wp h2 { margin: 0 0 12px; font: 700 22px/1.15 'Inter Tight', Inter, sans-serif; letter-spacing: -0.02em; }
+.wp p { margin: 0; font-size: 16.5px; line-height: 1.55; }
+.wp p + p, .wp ul + p { margin-top: 12px; }
+.wp ul { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
+.wp p + ul { margin-top: 12px; }
+.wp li { position: relative; padding-left: 22px; font-size: 16.5px; line-height: 1.5; }
+.wp li::before { content: ''; position: absolute; left: 2px; top: 0.52em; width: 8px; height: 8px; border-radius: 50%; background: var(--wp-sev); }
+.wp-area + .wp-area { margin-top: 14px; }
+.wp h3 { margin: 0 0 2px; font-size: 16.5px; font-weight: 700; }
+.wp .wp-area p { font-size: 15.5px; color: var(--wp-soft); }
+.wp dl { display: grid; gap: 14px; margin: 0; }
+.wp dt { font-size: 14px; font-weight: 600; color: var(--wp-soft); }
+.wp dd { margin: 1px 0 0; font-size: 17px; font-weight: 650; }
+.wp .wp-soft { margin-top: 14px; font-size: 14.5px; color: var(--wp-soft); }

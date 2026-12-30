@@ -27,7 +27,7 @@ import LocationSnow from '@/components/location/LocationSnow';
 import LocationSearchBox from '@/components/location/LocationSearchBox';
 import LocationLanding from '@/components/location/LocationLanding';
 import { spanWords } from '@/lib/warningRules';
-import LocationWarnings, { warningIcon, warningName, severityFill, severityInk } from '@/components/location/LocationWarnings';
+import LocationWarnings, { WarningOver, warningIcon, warningName, severityFill, severityInk } from '@/components/location/LocationWarnings';
 import LocationRadar from '@/components/location/LocationRadar';
 import LocationTiles from '@/components/location/LocationTiles';
 import Scene from '@/components/location/scene/Scene';
@@ -676,14 +676,10 @@ export default function LocationForecast() {
   const [warnings, setWarnings] = useState([]);
   const [warnUnread, setWarnUnread] = useState(false);     // the list could not be read, and there is no earlier one
   const [openWarn, setOpenWarn] = useState(null);
-  /* a warning's bar on the hourly forecast, or its chip on a day, opens its card above */
-  const showWarning = useCallback((id) => {
-    setTab('risks');
-    setOpenWarn(id);
-    /* after the card has opened: while it grows, the browser's scroll anchoring shifts the page
-       by the growth, which left the card's top under the search bar */
-    setTimeout(() => document.getElementById(`lw-warn-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 280);
-  }, []);
+  /* a warning's bar on the hourly forecast, or its chip on a day: that warning in a small sheet, right there */
+  const [peekWarn, setPeekWarn] = useState(null);
+  const showWarning = useCallback((id) => setPeekWarn(id), []), closePeek = useCallback(() => setPeekWarn(null), []);
+  const peeked = peekWarn && warnings.find((w) => w.id === peekWarn);
   /* admins can preview every sky (components/location/SkyPreview.jsx) */
   const [isAdmin, setIsAdmin] = useState(!!import.meta.env.DEV && window.location.search.includes('skypreview'));     // (while building the site: open to look at)
   const [preview, setPreview] = useState(null);
@@ -1237,8 +1233,10 @@ export default function LocationForecast() {
       {/* a day hour by hour, with its layers (DayView.jsx): from a day card, or the fog pop-up */}
       {model && openDay && !hidePage && (model.days.some((d) => d.day === openDay) || model.pastDay?.day === openDay) && (
         <DayView model={model} day={openDay} layer={dayLayer} T={T} onDay={setOpenDay} onClose={closeDay} moves={moves}
-          event={eventSay(model.event)} warnings={warnings} onWarning={(id) => { closeDay(); showWarning(id); }} />
+          event={eventSay(model.event)} warnings={warnings} onWarning={showWarning} />
       )}
+
+      {peeked && !hidePage && <WarningOver warning={peeked} place={place} onClose={closePeek} />}
 
       {/* one glass bar: back, the search, my location, and a menu for the rest */}
       <div className="lw-head" style={pageHidden ? { visibility: 'hidden' } : undefined}>

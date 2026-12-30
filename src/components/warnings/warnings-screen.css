@@ -66,6 +66,11 @@
 
 /* the name tag on an area */
 .wm-tag-icon { background: none; border: 0; }
+/* one day turning into the next: what comes fades in, what goes fades out (FADE in WarningsMapScreen.jsx). A fade and no more, so it stays for those
+   who ask their device for less movement. */
+.wm .wm-area, .wm .wm-tag-icon { animation: wm-appear 0.34s ease backwards; transition: opacity 0.32s ease, fill-opacity 0.3s ease, stroke-opacity 0.3s ease; }
+.wm .wm-area.is-leaving, .wm .wm-tag-icon.is-leaving { opacity: 0 !important; pointer-events: none !important; }
+@keyframes wm-appear { from { opacity: 0; } }
 .wm-tag {
   display: inline-flex; align-items: stretch; transform: translate(-50%, -50%); white-space: nowrap; cursor: pointer;
   font: 700 13px/1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;
@@ -160,8 +165,11 @@
 }
 .wm-day-dot { width: 6px; height: 6px; border-radius: 99px; flex: none; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.25); }
 .wm-day { color: inherit; opacity: 0.78; }
-.wm-day.is-on { opacity: 1; background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.1)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 3px 10px rgba(0, 0, 0, 0.18); }
-.wm.is-light .wm-day.is-on { background: linear-gradient(180deg, #fff, rgba(234, 239, 247, 0.9)); box-shadow: inset 0 1px 0 #fff, inset 0 0 0 0.5px rgba(15, 23, 42, 0.08), 0 3px 10px rgba(15, 23, 42, 0.12); }
+.wm-day.is-on { opacity: 1; }
+/* the mark behind the day on show: it slides from one to the next */
+.wm-day-thumb { position: absolute; left: 0; top: 4px; bottom: 4px; width: 0; border-radius: 99px; transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.1)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 3px 10px rgba(0, 0, 0, 0.18); }
+.wm.is-light .wm-day-thumb { background: linear-gradient(180deg, #fff, rgba(234, 239, 247, 0.9)); box-shadow: inset 0 1px 0 #fff, inset 0 0 0 0.5px rgba(15, 23, 42, 0.08), 0 3px 10px rgba(15, 23, 42, 0.12); }
 @media (max-width: 360px) { .wm-day { padding: 0 7px; font-size: 0.72rem; } }
 
 /* a day with nothing on it: the map greyed out and still, the news in the middle */
