@@ -34,8 +34,7 @@ import {
 import '@/components/modeldata/strata.css';
 import { useBarOver, useSectionActive } from '@/components/app/sectionActive';
 import { useImmersive } from '@/components/app/immersive';
-import LayerBrowser from '@/components/modeldata/LayerBrowser';
-import LayerSheet from '@/components/modeldata/LayerSheet';
+import VariablePicker from '@/components/modeldata/VariablePicker';
 import Timeline from '@/components/modeldata/Timeline';
 import { LAYER_DESC, POPULAR, probFamily, probLine, categoryOf } from '@/lib/modelLayers';
 import { withMorePlaces } from '@/lib/modelPlaces';
@@ -70,7 +69,7 @@ import { boxToLatLon } from '@/components/studio/studioGeo';
 import { frostRuns, frostRunName, snowSpans, snowKeyAt, snowOverlay } from '@/lib/frostOverlay';
 import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES, SNOW_AMOUNT_LEVELS, cmText } from '@/lib/frostKey';
 
-const GROUP_ORDER = ['Precipitation', 'Temperature', 'Wind & pressure', 'Cloud & visibility', 'Convection', 'Snow & ice', 'Sea & waves', 'Air quality', 'Upper air', 'Radiation & surface'];
+const GROUP_ORDER = ['Precipitation', 'Snow & ice', 'Temperature', 'Wind & pressure', 'Cloud & visibility', 'Convection', 'Sea & waves', 'Air quality', 'Upper air', 'Radiation & surface'];
 const FRAMES = { screen: { label: 'Screen', a: null }, square: { label: '1:1', a: 1 }, wide: { label: '16:9', a: 16 / 9 }, story: { label: '9:16', a: 9 / 16 }, portrait: { label: '4:5', a: 4 / 5 } };
 const SHORT_NAMES = { consensus: 'MWUK', consensus_eu: 'MWUK Europe', mix_eu: 'MWUK SHORT Europe', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
 /* models whose runs are fixed moments in the past (the Storm replays: each run is a storm, mdata/replays.py):
@@ -2633,7 +2632,7 @@ export default function ModelData() {
     };
   }
 
-  /* every layer this view offers, for the layer picker (components/modeldata/LayerBrowser): its name,
+  /* every layer this view offers, for the layer picker (components/modeldata/VariablePicker): its name,
      its group, one line saying what it shows, its unit, and its colours as the map draws them (in the
      tone and palette on show) */
   const browserItems = useMemo(() => {
@@ -3376,6 +3375,18 @@ export default function ModelData() {
     color: on ? T.onInk : T.ink3, background: on ? T.on : T.chip, boxShadow: on ? T.onShadow : T.chipShadow,
   });
   const pickVar = (k) => { if (isObs) setObsKey(k); else if (isLive) setLiveKey(k); else if (isProb) choosePreset(k); else setVarKey(k); setVarOpen(false); };
+  /* what this model has not, for the search: each with the models that have it (the best known first) */
+  const otherItems = useMemo(() => {
+    if (!varOpen || !cat || !model || isProb || isLive || isObs || simple) return [];
+    const first = ['ifs', 'ukv', 'gfs', 'icon', 'icon_europe', 'mix', 'consensus', 'aifs', 'arpege'], rank = (m) => (first.includes(m.id) ? first.indexOf(m.id) : 99);
+    const all = cat.models.filter((m) => m.runs?.length && m.id !== model.id && m.id !== 'replay' && !(gridName === 'uk' && UK_OF[m.id])).sort((a, b) => rank(a) - rank(b));
+    return Object.keys(cat.variables).filter((k) => !model.variables.includes(k)).map((k) => {
+      const have = all.filter((m) => m.variables?.includes(k)), v = cat.variables[k];
+      let ramp = null; try { ramp = scaleRamp(k); } catch { /* shown without its colours */ }
+      return have.length ? { key: k, label: v.label, group: v.group, unit: v.unit, desc: LAYER_DESC[k] || '', ramp, model: have[0].id, models: have.slice(0, 3).map((m) => SHORT_NAMES[m.id] || m.label) } : null;
+    }).filter(Boolean);
+  }, [varOpen, cat, model, isProb, isLive, isObs, simple, gridName]);
+  const pickOther = (k, id) => { setVarKey(k); setVarOpen(false); chooseModel(id); };
   const pickerNote = !model ? '' : simple && !isProb && !isLive && !isObs ? 'Simple mode: the main layers. Turn it off in Map to see all of them.' : isObs
     ? "Each day's highs, lows and totals across the UK and Ireland, kept from 20 October 2026 onwards: step back through the days on the timeline. Temperature, wind, pressure and humidity come from a 15-minute analysis that starts from the Met Office UKV model and is pulled to what the airport weather stations (METAR) measured; rainfall is the Met Office radar's own total."
     : isLive
@@ -3397,10 +3408,10 @@ export default function ModelData() {
   );
   /* the layer picker, where it opens */
   const browser = (pos, extra) => (
-    <LayerBrowser items={shownItems} popular={isProb || timeSteps || simple ? [] : POPULAR} selected={isObs ? obsKey : isLive ? liveKey : isProb ? presetKey : varKey}
+    <VariablePicker items={shownItems} light={T.light} popular={isProb || timeSteps || simple ? [] : POPULAR} selected={isObs ? obsKey : isLive ? liveKey : isProb ? presetKey : varKey}
       modelAbout={model && MODEL_ABOUT[model.id] ? { name: SHORT_NAMES[model.id] || model.label, text: `${MODEL_ABOUT[model.id]}${nr ? ` ${nr.long}` : ''}` } : null}
       favs={favLayers} onFav={(k) => updFavs((f) => toggleLayer(f, `${mode}:${k}`))}
-      onPick={pickVar} onClose={closePanels} layout={layout} style={pos} query={q} setQuery={setQ} note={pickerNote} extra={extra}
+      onPick={pickVar} others={otherItems} onOther={pickOther} onClose={closePanels} layout={layout} style={pos} query={q} setQuery={setQ} note={pickerNote} extra={extra}
       ready={isObs || isLive || isProb || timeSteps ? null : readyLayers}
       title={isObs ? 'Observed' : isLive ? 'Live' : isProb ? 'Chances' : 'Layers'}
       subtitle={!model ? '' : isProb ? `${model.label} · ${model.members} members` : timeSteps ? chipSub[0]
@@ -4326,10 +4337,10 @@ export default function ModelData() {
         </Sheet>
       )}
       {phone && varOpen && cat && (
-        <LayerSheet items={shownItems} popular={isProb || timeSteps || simple ? [] : POPULAR} selected={isObs ? obsKey : isLive ? liveKey : isProb ? presetKey : varKey}
+        <VariablePicker layout="phone" ready={isObs || isLive || isProb || timeSteps ? null : readyLayers} items={shownItems} popular={isProb || timeSteps || simple ? [] : POPULAR} selected={isObs ? obsKey : isLive ? liveKey : isProb ? presetKey : varKey}
           modelAbout={model && MODEL_ABOUT[model.id] ? { name: SHORT_NAMES[model.id] || model.label, text: `${MODEL_ABOUT[model.id]}${nr ? ` ${nr.long}` : ''}` } : null}
           favs={favLayers} onFav={(k) => updFavs((fv) => toggleLayer(fv, `${mode}:${k}`))}
-          onPick={pickVar} onClose={closePanels} query={q} setQuery={setQ} note={pickerNote} extra={modelRunRow} light={T.light}
+          onPick={pickVar} others={otherItems} onOther={pickOther} onClose={closePanels} query={q} setQuery={setQ} note={pickerNote} extra={modelRunRow} light={T.light}
           title={isObs ? 'Observed' : isLive ? 'Live' : isProb ? 'Chances' : 'Layers'}
           subtitle={!model ? '' : isProb ? `${model.label} · ${model.members} members` : timeSteps ? chipSub[0]
             : `${SHORT_NAMES[model.id] || model.label} · ${MODEL_INFO[model.id]?.[1] || ''} · ${browserItems.length} layers`} />

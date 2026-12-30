@@ -633,7 +633,7 @@ export function scaleSwatch(key, pale) {
   }).filter(Boolean);
   return parts.length > 1 ? `linear-gradient(90deg, ${parts.join(', ')})` : null;
 }
-/** A layer's colours as a CSS gradient for the layer picker (lib components/modeldata/LayerBrowser):
+/** A layer's colours as a CSS gradient for the layer picker (lib components/modeldata/VariablePicker):
     in hard steps where the map is drawn in steps, smooth where it is smooth; precipitation by type
     as its kinds side by side. Null for a layer with no colour scale. */
 export function scaleRamp(key) {

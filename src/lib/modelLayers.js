@@ -1,7 +1,7 @@
 /* What each Model Data layer is, in plain words, and how the layer picker sorts them (15 Nov 2026,
    the STRATA redesign): every layer has one line saying what it shows; the picker groups them into
    categories with the website's own weather icons, and puts the most-used ones first. Used by
-   components/modeldata/LayerBrowser.jsx and for the line under the headline of every graphic. */
+   components/modeldata/VariablePicker.jsx and for the line under the headline of every graphic. */
 
 /** One line for each forecast layer (tools/modeldata/mdata/models.py VARIABLES). */
 export const LAYER_DESC = {
@@ -215,7 +215,7 @@ export const LAYER_DESC = {
    website's weather icons (public/icons/wx) on a navy badge. Groups of the other views (chances,
    live, observed) find their icon by what they are about. */
 export const CATEGORY = {
-  Precipitation: { name: 'Rain & snow', icon: 'heavyRain' },
+  Precipitation: { name: 'Rain', icon: 'heavyRain' },
   'Snow & ice': { name: 'Snow & ice', icon: 'heavySnow' },
   Temperature: { name: 'Temperature', icon: 'hot' },
   'Wind & pressure': { name: 'Wind & pressure', icon: 'mostlyCloudy-windy' },
