@@ -28,12 +28,12 @@ const p2 = (n) => String(n).padStart(2, '0'), pn = (n, k) => String(n).padStart(
 const iso = (t) => `${new Date(t).toISOString().slice(0, 16)}Z`, tight = (t) => iso(t).replace(/[-:]/g, '');
 const day = (t) => iso(t).slice(0, 10).replace(/-/g, ''), hh = (t) => p2(new Date(t).getUTCHours());
 
-/* the models: how long after its hour a run can be here at the soonest, and the file that is the last to come of what is wanted, at its addresses */
+/* the models, the one that is fetched soonest first: how long after its hour a run can be here at the soonest, and the file that is the last to come of what is wanted, at its addresses */
 export const MODELS = {
-  mo: { step: 3, soonest: 2.5, last: (t, h) => [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/${tight(t)}/${tight(t + h * HOUR)}-PT${pn(h, 4)}H00M-wind_gust_at_10m.nc`] },
   ec: { step: 3, soonest: 5.5, last: (t, h) => ['https://storage.googleapis.com/ecmwf-open-data', 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com']
     .map((b) => `${b}/${day(t)}/${hh(t)}z/ifs/0p25/oper/${day(t)}${hh(t)}0000-${h}h-oper-fc.index`) },
-  gfs: { step: 1, soonest: 3, last: (t, h) => [`https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${day(t)}/${hh(t)}/atmos/gfs.t${hh(t)}z.pgrb2.0p25.f${pn(h, 3)}.idx`] }
+  gfs: { step: 1, soonest: 3, last: (t, h) => [`https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${day(t)}/${hh(t)}/atmos/gfs.t${hh(t)}z.pgrb2.0p25.f${pn(h, 3)}.idx`] },
+  mo: { step: 3, soonest: 2.5, last: (t, h) => [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/${tight(t)}/${tight(t + h * HOUR)}-PT${pn(h, 4)}H00M-wind_gust_at_10m.nc`] }
 };
 /** The last hour of a run that is wanted: to the storm's end, three days at the most, on one of the model's steps. */
 export const reach = (step, t, until = UNTIL) => Math.max(0, Math.floor(Math.min(72, (until - t) / HOUR) / step) * step);
@@ -76,17 +76,16 @@ async function join() {
   say(r.ok ? r.out : state.error, !r.ok);
 }
 async function lookAtRuns() {
-  let fresh = false;
   for (const [id, m] of Object.entries(MODELS)) {
     const now = Date.now(), t = await newer(m, hadRun(id), now);
     if (!t) continue;
     const key = `${id} ${iso(t)}`, bad = state.failed[key];
     if (bad && (bad.n >= 5 || now - bad.at < 5 * MIN * bad.n)) continue;                 // it went wrong: again after a while, not for ever
     const r = await python('track.py', ['run', DIR, id, iso(t)], 15 * MIN);
-    if (r.ok) { delete state.failed[key]; fresh = true; say(`${r.out}, ${Math.round((Date.now() - now) / 1000)} s`); }
+    if (r.ok) { delete state.failed[key]; say(`${r.out}, ${Math.round((Date.now() - now) / 1000)} s`); await join(); }
     else { state.failed[key] = { n: (bad?.n || 0) + 1, at: Date.now() }; state.error = `${key}: ${r.err}`; say(state.error, true); }
   }
-  if (fresh || (state.joined !== Math.floor(Date.now() / HOUR) && Object.keys(MODELS).some(hadRun))) await join();     // (each hour: the isobars of one hour more)
+  if (state.joined !== Math.floor(Date.now() / HOUR) && Object.keys(MODELS).some(hadRun)) await join();     // each hour: the isobars of one hour more
 }
 /* the satellite's picture of a time is there about twenty minutes after it: asked for from then on, and at once while older ones are still to come */
 let left = 1;

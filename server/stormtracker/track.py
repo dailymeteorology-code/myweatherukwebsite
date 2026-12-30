@@ -12,9 +12,11 @@ averaged themselves, so that the isobars close round the marked centre and stay 
 from __future__ import annotations
 
 import concurrent.futures as cf
+import io
 import json
 import os
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,7 +25,7 @@ import numpy as np
 from scipy import ndimage as nd
 
 HERE = Path(__file__).resolve().parent
-for p in ('tools/tcm-nova', 'tools/modeldata'):
+for p in ('tools/tcm-nova', 'tools/modeldata', 'server/snowwatch'):
     sys.path.insert(0, str(HERE.parents[1] / p))
 STORM = json.loads((HERE / 'storm.json').read_text(encoding='utf-8'))
 H = timedelta(hours=1)
@@ -88,28 +90,43 @@ def ec(run, h):
     return of_grib(got[0]) / 100, of_grib(got[1]) * MPH if len(want) > 1 else None
 
 
+_hdf = threading.Lock()                                    # HDF5 one thread at a time; the fetching itself side by side
+
+
 def mo(run, h):
-    from nova.io_aws import get, open_nc
+    """Only the pieces of each file over the North Atlantic, a tenth of it: the server's line brings in some 6 MB a second for everything it does, and
+    whole files took it more than ten minutes a run (30 Dec 2026)."""
+    import h5py
+    from engine import Gone, Web                            # (Snow Watch's reader of a file on the web in pieces)
     out = []
     for name in ('pressure_at_mean_sea_level', 'wind_gust_at_10m'):
         v = run + h * H
         try:
-            blob = get('https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/'
-                       f'{run:%Y%m%dT%H%MZ}/{v:%Y%m%dT%H%MZ}-PT{h:04d}H00M-{name}.nc', tries=4, timeout=60)
-        except Exception:
+            w = Web('https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/'
+                    f'{run:%Y%m%dT%H%MZ}/{v:%Y%m%dT%H%MZ}-PT{h:04d}H00M-{name}.nc')
+        except Gone:
             if out:
                 out.append(None)                            # (no gusts at the hour the run starts)
                 break
             raise
-        with open_nc(blob) as d:
-            x = next(x for x in d.variables.values() if x.ndim == 2 and x.dimensions == ('latitude', 'longitude'))
-            la, lo = d['latitude'][:], d['longitude'][:]
-            out.append(on_grid(np.ma.filled(x[:], np.nan), float(la[0]), float(lo[0]), float(la[1] - la[0]), float(lo[1] - lo[0])))
+        w.index()
+        with _hdf:
+            f = h5py.File(io.BufferedReader(w, 1 << 16), 'r')
+            d = next(x for x in f.values() if getattr(x, 'ndim', 0) == 2 and x.shape[1] > 100 and x.chunks)
+            la, lo = f['latitude'][:], f['longitude'][:]
+            y0, y1, x0, x1 = (int(k) for k in (*np.searchsorted(la, (LA[-1] - .5, LA[0] + .5)), *np.searchsorted(lo, (LO[0] - .5, LO[-1] + .5))))
+            cy, cx = d.chunks
+            got = [d.id.get_chunk_info_by_coord((y, x)) for y in range(y0 // cy * cy, y1, cy) for x in range(x0 // cx * cx, x1, cx)]
+        w.ahead([(c.byte_offset, c.byte_offset + c.size) for c in got if c.byte_offset is not None])
+        with _hdf:
+            a = d[y0:y1, x0:x1].astype('f4')
+            f.close()
+        out.append(on_grid(a, float(la[y0]), float(lo[x0]), float(la[1] - la[0]), float(lo[1] - lo[0])))
     return out[0] / 100, None if out[1] is None else out[1] * MPH
 
 
 #: how a run is read, the hours between two of its steps, how many files at once
-MODELS = {'mo': (mo, 3, 3), 'ec': (ec, 3, 6), 'gfs': (gfs, 1, 8)}
+MODELS = {'mo': (mo, 3, 4), 'ec': (ec, 3, 6), 'gfs': (gfs, 1, 8)}
 
 
 # ── following ─────────────────────────────────────────────────────────────────
@@ -223,7 +240,7 @@ def put(path, data):
 def run_job(folder, model, run):
     read, step, many = MODELS[model]
     last = min((T_END - run) / H, 72)
-    hours = [h for h in range(0, int(last) + 1, step) if run + h * H >= T_FROM - 3 * H]
+    hours = [h for h in range(0, int(last) + 1, step) if run + h * H >= T_FROM - 3 * H and (h <= 30 or h % 3 == 0)]
     P, G = {}, {}
     with cf.ThreadPoolExecutor(many) as ex:
         for h, r in zip(hours, ex.map(lambda h: attempt(read, run, h), hours)):
