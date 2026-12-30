@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import { Snowflake } from 'lucide-react';
 import { atClock, hhmm, ukDay, dayLabel } from '@/lib/ukvLocation';
 import { SNOW_RISK_LEVELS, aChance, snowRiskLevel, cmText } from '@/lib/frostKey';
+import { eventSay } from '@/lib/location/event';
 import RiskSlider, { likeliest } from '@/components/location/RiskSlider';
 
 const H = 3600e3;
@@ -75,7 +76,8 @@ export default function LocationSnow({ model }) {
     if (at > t0 + 2 * H) ticks.push({ at, label: dayName(d, today) });
     d = new Date(Date.parse(`${d}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
   }
-  const head = headline(days, today);
+  /* while Snow Watch follows a low, its finer numbers lead: one place never has two chances for the same snow */
+  const ev = eventSay(model.event), head = ev?.snow && ev.day ? `${ev.title} ${onDay(ev.day, today)}. ${ev.more}, by Snow Watch.` : headline(days, today);
 
   return (
     <div className="lw-glass lw-card lw-snow">

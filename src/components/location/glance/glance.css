@@ -138,3 +138,14 @@
   .lx .lw-source { margin: 28px 0 0; }
 }
 @media (prefers-reduced-motion: reduce) { .lx { transition: none; } }
+/* the event Snow Watch follows, at this place */
+.lx-ev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px 28px; }
+.lx-ev-grid > div > span { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+.lx-ev-grid strong { display: block; font-size: 25px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+.lx-ev-grid small { display: block; font-size: 12.5px; color: var(--ink3); }
+.lx-ev-bars { display: grid; grid-template-columns: 52px minmax(0, 1fr) 62px; gap: 5px 9px; align-items: center; margin-top: 9px; font-size: 12.5px; }
+.lx-ev-bars > span { color: var(--ink2); }
+.lx-ev-bars > i { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.lx-ev-bars > i > b { display: block; height: 100%; border-radius: 4px; }
+.lx-ev-bars > em { font-style: normal; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.lx-ev-go { display: inline-flex; align-items: center; gap: 3px; margin-top: 10px; font-size: 13.5px; font-weight: 650; color: var(--link, #9fd0ff); }

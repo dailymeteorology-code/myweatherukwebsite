@@ -702,7 +702,7 @@
 .lw-part-facts li { display: flex; align-items: flex-start; gap: 6px; line-height: 1.35; }
 .lw-part-facts li > svg { flex: 0 0 auto; margin-top: 2px; opacity: 0.85; }
 .lw-part-facts b { color: var(--ink); font-weight: 650; }
-.lw-part-facts em { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.05em; padding: 1px 6px; border-radius: 99px; margin-left: 3px; background: rgba(255, 255, 255, 0.14); color: var(--ink2); }
+.lw-part-facts em { white-space: nowrap; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.05em; padding: 1px 6px; border-radius: 99px; margin-left: 3px; background: rgba(255, 255, 255, 0.14); color: var(--ink2); }
 .lw-part-facts li.is-frost svg { color: #a5d8ff; }
 .lw-sc-pill { display: inline-block; padding: 0 7px; border-radius: 99px; font-size: 11.5px; line-height: 1.5; }
 .lw-day-fact.is-src { background: rgba(255, 255, 255, 0.08); color: var(--ink3); font-weight: 600; }

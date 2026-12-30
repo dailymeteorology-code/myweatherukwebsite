@@ -34,6 +34,8 @@ import DayChart from '@/components/location/glance/DayChart';
 import TenDays from '@/components/location/glance/TenDays';
 import Numbers from '@/components/location/glance/Numbers';
 import AlertLine, { alertsOf } from '@/components/location/glance/AlertLine';
+import EventCard from '@/components/location/EventCard';
+import { eventIn, eventSay } from '@/lib/location/event';
 import SkyPreview, { PREVIEW_START, previewSky } from '@/components/location/SkyPreview';
 import TodayCard from '@/components/location/TodayCard';
 import SituationCards, { NightSkyCard } from '@/components/location/SituationCards';
@@ -475,7 +477,8 @@ function partText(p, isDay, U) {
   if (!isDay && p.lo != null && p.lo <= 0) bits.push(p.lo <= -3 ? 'hard frost' : 'frost');
   return bits.join(' · ');
 }
-function PartPanel({ p, isDay, T, U }) {
+function PartPanel({ p, isDay, T, U, event }) {
+  const ev = eventIn(event, p.from, p.to);
   const ts = thunderRisk(p.thunder);
   const fr = p.frost;
   const temp = isDay ? p.hi : p.lo;
@@ -493,8 +496,10 @@ function PartPanel({ p, isDay, T, U }) {
         </div>
       </div>
       <ul className="lw-part-facts">
-        {(p.pRain != null || p.rain >= 0.2) && <li><Umbrella size={13} /><span>{p.pRain != null ? <><b>{pctText(p.pRain)}</b> {chanceOf(p.hi)}</> : null}{p.pRain != null && p.rain >= 0.2 ? ' · ' : ''}{p.rain >= 0.2 ? amountText(p, U) : ''}</span></li>}
-        {fr && (fr.chance >= 5 || fr.cm >= 0.2) && (
+        {(p.pRain != null || p.rain >= 0.2) && <li><Umbrella size={13} /><span>{p.pRain != null ? <><b>{pctText(p.pRain)}</b> {chanceOf(p.hi, p.fallKind)}</> : null}{p.pRain != null && p.rain >= 0.2 ? ' · ' : ''}{p.rain >= 0.2 ? amountText(p, U) : ''}</span></li>}
+        {ev ? (
+          <li className="is-frost"><Snowflake size={13} /><span><b>{ev.pct(ev.p1)}</b> chance of 1 cm settling · {ev.more.toLowerCase()} <em>SNOW WATCH</em></span></li>
+        ) : fr && (fr.chance >= 5 || fr.cm >= 0.2) && (
           <li className="is-frost"><Snowflake size={13} /><span>Snow <b>{pctText(fr.chance)}</b>{fr.cm >= 0.2 ? ` · ${cmText(fr.cm)}` : ''} <em>MWUK FROST</em></span></li>
         )}
         {ts && (
@@ -511,7 +516,7 @@ function PartPanel({ p, isDay, T, U }) {
 }
 /* What a day card used to unfold, now the lower half of the day view (DayView.jsx): the Day and Night
    panels, the day's warnings, MWUK FROST's snow, sunrise, sunset and the moon. */
-function OutlookDayDetail({ d, T, warnings, onWarning }) {
+function OutlookDayDetail({ d, T, warnings, onWarning, event }) {
   const U = useUnits();
   const ws = warnings.filter((w) => onDay(w, d.day));
   const dp = d.dayPart, np = d.nightPart;
@@ -519,8 +524,8 @@ function OutlookDayDetail({ d, T, warnings, onWarning }) {
   return (
     <div className="lw-day-detail lw-dv-detail">
       <div className={`lw-parts${dp && np ? '' : ' is-one'}`}>
-        {dp && <PartPanel p={dp} isDay T={T} U={U} />}
-        {np && <PartPanel p={np} isDay={false} T={T} U={U} />}
+        {dp && <PartPanel p={dp} isDay T={T} U={U} event={event} />}
+        {np && <PartPanel p={np} isDay={false} T={T} U={U} event={event} />}
       </div>
       {d.likely && (
         <p className="lw-day-text">
@@ -537,7 +542,7 @@ function OutlookDayDetail({ d, T, warnings, onWarning }) {
             </button>
           );
         })}
-        {frostLv && (
+        {frostLv && event?.day !== d.day && (
           <span className="lw-day-fact" style={{ boxShadow: `inset 0 0 0 1.5px ${frostLv.colour}` }} title="MWUK FROST, MyWeatherUK's snow model">
             <Snowflake size={13} />{frostLv.name} snow risk · {cmText(d.frost.cm)} · MWUK FROST
           </span>
@@ -710,7 +715,7 @@ function savedWhen(at) {
 }
 
 /* which part of a phone's page each card is in */
-const PART = { warnings: 'risks', alerts: 'risks', storm: 'risks', changes: 'risks', thunder: 'risks', snow: 'risks', settle: 'risks', roads: 'risks', events: 'risks', situations: 'risks', radar: 'radar', precip: 'radar',
+const PART = { warnings: 'risks', event: 'risks', alerts: 'risks', storm: 'risks', changes: 'risks', thunder: 'risks', snow: 'risks', settle: 'risks', roads: 'risks', events: 'risks', situations: 'risks', radar: 'radar', precip: 'radar',
   tiles: 'details', hours: 'details', trend: 'details', nightsky: 'details', coast: 'details', commute: 'details', month: 'past' };
 const WIDE = '(min-width: 1024px)';
 function useWide() {
@@ -1090,7 +1095,24 @@ export default function LocationForecast() {
     /* 'settle|snow': the first of them on the page */
     const names = String(name).split('|');
     setTab(PART[names[0]] || 'forecast');
-    setTimeout(() => [...names, 'tiles'].map(find).find(Boolean)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    /* the later cards may still be coming (a link opened just now), and those that come above it push it down: waited for up to 2.5 seconds,
+       and gone to again if it has moved since, unless the page was scrolled by hand meanwhile */
+    let tries = 0, hand = false;
+    const touched = () => { hand = true; };
+    ['wheel', 'touchmove', 'keydown'].forEach((k) => window.addEventListener(k, touched, { once: true, passive: true }));
+    const go = (el, again) => {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (again) setTimeout(() => { if (!hand && el.isConnected && Math.abs(el.getBoundingClientRect().top - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0)) > 30) go(el, again - 1); }, 1100);
+    };
+    const look = () => {
+      const el = names.map(find).find(Boolean);
+      if (el) return go(el, 2);
+      tries += 1;
+      if (tries < 25 && !hand) return setTimeout(look, 100);
+      if (!hand) { setTab('details'); setTimeout(() => { const t = find('tiles'); if (t) go(t, 0); }, 60); }
+      return undefined;
+    };
+    setTimeout(look, 60);
   }, []);
   const scrollStripTo = useCallback((t) => {
     const el = stripRef.current?.querySelector(`[data-t="${t}"]`);
@@ -1197,7 +1219,7 @@ export default function LocationForecast() {
      everything at a glimpse, than having to scroll for ages to just see the forecast"; "on PC it just needs a new layout"). A phone's first
      screen has the temperature, what is coming in a sentence, what is in force, the next 24 hours on one chart and all the days; everything
      else is behind one row of words. A computer has the same pieces side by side. */
-  const items = useMemo(() => alertsOf({ warnings, unread: warnUnread, outside: feeds }), [warnings, warnUnread, feeds]);
+  const items = useMemo(() => alertsOf({ warnings, unread: warnUnread, outside: feeds, event: model?.event }), [warnings, warnUnread, feeds, model?.event]);
   const said = model ? nextHoursText(model, U).split(/(?<=\.)\s+/) : [];
   const headline = !wide && said.join(' ').length > 92 ? said[0] : said.join(' ');
   const hero = model && (
@@ -1255,6 +1277,7 @@ export default function LocationForecast() {
           )}
         </div>
       )}
+      <EventCard event={model.event} />
       <AlertsMemo outside={feeds} />
       <div id="lw-card-storm" className="lw-slot">{late && <StormMemo model={late} />}</div>
       {!wide && thunder}
@@ -1335,7 +1358,7 @@ export default function LocationForecast() {
           {(() => {
             const od = model.outlook?.days?.find((d) => d.day === openDay);
             const ud = model.days.find((d) => d.day === openDay);
-            return od ? <OutlookDayDetail d={od} T={T} warnings={warnings} onWarning={(id) => { closeDay(); showWarning(id); }} />
+            return od ? <OutlookDayDetail d={od} T={T} event={eventSay(model.event)} warnings={warnings} onWarning={(id) => { closeDay(); showWarning(id); }} />
               : ud ? <UkvDayDetail d={ud} warnings={warnings} onWarning={(id) => { closeDay(); showWarning(id); }} /> : null;
           })()}
         </DayView>

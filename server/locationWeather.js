@@ -30,6 +30,7 @@ import { novaThunderAt, novaWideAt } from './novaPoint.js';
 import { accountOf } from './accountGate.js';
 import { apiNeedsAccount } from '../src/lib/accountAccess.js';
 import { frostPoint, groundAt } from './tcmFrost.js';
+import { snowWatchAt, WATCHED } from './snowwatch/index.js';
 import { abroadAt, carryOn, cubes3, lateAt, mixChances, startWorld } from './worldWeather.js';
 import { fogHeld, laterMwuk, laterOf, layMwuk, snowFits } from './mwukPlace.js';
 import { haversineKm, bearingDeg, kmPerDegLon } from './aiw/geometry.js';
@@ -1412,6 +1413,7 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     } else if (country && !COUNTRIES.has(country)) return res.json({ code: 'OUTSIDE_UK', resolvedCountry: country, resolvedName: name });
     /* the hours and days from the v2 cubes, at once with TCM FROST's snow; the v1 cubes while there
        are no v2 ones yet */
+    const eventP = snowWatchAt(lat, lon);
     const frostP = member ? frostPoint(lat, lon).catch(() => null) : Promise.resolve(null);   // TCM FROST's snow: never costs the page its forecast
     let fc, outlook = null;
     try {
@@ -1429,9 +1431,9 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     if (outlook) { try { outlook.anchor = anchorToNow(outlook, now); } catch { outlook.anchor = null; } }
     let nova = null;
     if (novaOpen) { try { nova = novaThunderAt(lat, lon); } catch { nova = null; } }           // likewise
-    const frost = await frostP;
+    const frost = await frostP, ev = await eventP, event = ev && { ...ev, first: ev.from, last: ev.to, ...WATCHED };      // the low Snow Watch follows, at this place
     res.set('Cache-Control', 'no-cache');
-    return sendJson(req, res, { location: { name, lat, lon, country }, forecast: fc, outlook, now, nowcast: nc, nova, frost, observed: observedAt(lat, lon), past: (() => { try { return pastHoursAt(lat, lon); } catch { return []; } })(), yesterday: observedAt(lat, lon, londonDay(new Date(Date.now() - 864e5))), generated: new Date().toISOString() });
+    return sendJson(req, res, { location: { name, lat, lon, country }, event, forecast: fc, outlook, now, nowcast: nc, nova, frost, observed: observedAt(lat, lon), past: (() => { try { return pastHoursAt(lat, lon); } catch { return []; } })(), yesterday: observedAt(lat, lon, londonDay(new Date(Date.now() - 864e5))), generated: new Date().toISOString() });
   });
 
   app.get('/api/location/search', async (req, res) => {

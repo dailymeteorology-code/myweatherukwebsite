@@ -266,7 +266,7 @@ export const wxWords = (h, day = h.isDay, windy = h.windy) => condLabel(h.cond =
     so the words go with it: "Cloudy and dry" stood beside 58 % (Kathmandu, 27 Dec 2026). `warmest`: its highest temperature. */
 export const howDry = (chance, warmest) => ((chance ?? 0) < 25 ? 'dry' : chance < 45 ? 'mostly dry' : `${(warmest ?? 9) <= 1 ? 'snow' : 'rain'} ${chance < 70 ? 'possible' : 'likely'}`);
 /** "42% chance of rain"; of snow where it is far too cold for anything else. (Nearer zero the chance of snow is MWUK FROST's to say.) */
-export const chanceOf = (warmest) => ((warmest ?? 9) <= -3 ? 'chance of snow' : 'chance of rain');
+export const chanceOf = (warmest, kind) => ((warmest ?? 9) <= -3 ? 'chance of snow' : ['snow', 'sleet', 'mix'].includes(kind) ? 'chance of rain or snow' : 'chance of rain');
 
 /** A day that stays dry before a night that more likely than not does not. */
 export const wetLater = (d) => !!d.dayPart && !!d.nightPart && !isWet(d.dayPart.cond) && isWet(d.nightPart.cond) && (d.nightPart.pRain ?? 0) >= 50;
@@ -782,6 +782,7 @@ function shaped(resp, nowMs) {
     nova: novaModel,
     /* the place's snow from MWUK FROST, MyWeatherUK's snow model (server/tcmFrost.js frostPoint) */
     frost: resp.frost || null,
+    event: resp.event || null,                                 // the low Snow Watch follows, here (lib/location/event.js)
   };
 }
 
