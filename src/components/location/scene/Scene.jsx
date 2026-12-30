@@ -11,7 +11,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SkyBackdrop from '@/components/location/SkyBackdrop';
 import { css, ease, facing, groundOf, lookOf } from './look';
 import { skyNumbers } from './frame';
-import { calm } from './moving';
 import { Lightning } from './bolts';
 import { makeSky } from './glSky';
 import { drawLand, madeUp, ridgesOf, seesSea } from './land';
@@ -60,7 +59,6 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
     const el = box.current, sky = makeSky(skyRef.current);
     if (!sky) { setPlain(true); return undefined; }
     const land = landRef.current, lg = land.getContext('2d'), fall = fallRef.current, fg = fall.getContext('2d'), pool = Falling();
-    const dark = calm();                                             // no lightning for whoever has asked for less motion
     let W = 0, H = 0, dpr = 1, share = 1, raf = 0, last = 0, clock = Math.random() * 500, seen = true, cur = null, view = null, drift = Math.random() * 40, landKey = '', n = 0, slow = 16;
     const lightning = new Lightning(boltRef.current);
     const wide = () => (W > 820 ? 170 : 120);
@@ -88,7 +86,7 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
       /* a slow device: a coarser sky, step by step */
       if (!first && gap < 400) { slow = slow * 0.97 + gap * 0.03; if (n > 90 && slow > 27 && share > 0.5) { share *= 0.8; n = 0; slow = 16; size(); } }
       const left = view - wide() / 2;
-      const flash = lightning.step(dt, cur.storm > 0.4 && !still && !dark, { W, H, hz });
+      const flash = lightning.step(dt, cur.storm > 0.4 && !still, { W, H, hz });
       /* every frame where the device has the time for it, every other one on a phone or a slow one */
       if (first || still || (W > 820 && slow < 19) || flash > 0.02 || n % 2 === 0) sky.draw(skyNumbers(cur, { W, H, hz, view, wide: wide(), clock, drift, ms, flash, flashAt: lightning.x }));
       if (rd) {
