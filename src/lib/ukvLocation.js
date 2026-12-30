@@ -522,6 +522,17 @@ function pastHours(list, lat, lon) {
     return h;
   }).filter((h) => h.t2 != null);
 }
+/** Some hours of a day as a part of it (as partOfDay has them), from the day's own hours: what was observed, or a day with no outlook. */
+export function partSeen(hours, from, to) {
+  const hs = hours.filter((h) => h.t >= from && h.t <= to), fell = hs.filter((h) => h.span > 0 && h.t > from), v = (k) => hs.map((h) => h[k]).filter((x) => x != null), max = (l) => (l.length ? Math.max(...l) : null), min = (l) => (l.length ? Math.min(...l) : null);
+  if (hs.filter((h) => h.t2 != null).length < 2) return null;
+  const rain = fell.reduce((s, h) => s + (h.obs ? h.precip ?? 0 : amountOf(h) ?? 0), 0), wet = fell.filter((h) => isWet(h.cond)), most = wet.length && (rain >= 0.5 || wet.length >= 2) ? wet.reduce((a, b) => (RANK[b.cond] > RANK[a.cond] ? b : a)) : null;
+  const strongest = hs.reduce((a, b) => ((b.wind ?? -1) > (a?.wind ?? -1) ? b : a), null), rh = v('rh'), pr = fell.filter((h) => h.pRain != null);
+  return {
+    from, to, hi: max(v('t2')), lo: min(v('t2')), cond: most ? most.cond : skyCond(hs), windy: hs.filter((h) => h.windy).length >= 2, rain, pRain: pr.length ? Math.round(chanceOver(pr.map((h) => ({ p: h.pRain, span: h.span })), 0)) : null,
+    fallKind: most?.kind || null, wind: strongest?.wind ?? null, wdir: strongest?.wdir ?? null, gust: max(v('gust')), feelsLo: min(v('feels')), feelsHi: max(v('feels')), rh: rh.length ? rh.reduce((a, b) => a + b, 0) / rh.length : null, vis: min(v('vis')), thunder: null, frost: null,
+  };
+}
 /* yesterday from its observed hours: its high and low, and the weather that mattered most in its daytime */
 function pastDayOf(past, nowMs) {
   const day = ukDay(nowMs - 864e5);
@@ -964,7 +975,7 @@ export function quartersOf(model, h0, nowMs = Date.now()) {
    low, the Day's high and the Night's low) are those of the hours the page draws: rangeFinder, above. Each part has its
    weather, its high or low, rain and its chance, what falls, wind and gusts, the snow from MWUK FROST, the
    thunderstorm risk from TCM NOVA, and (by day) the UV from the UKV. */
-const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+export const nextDay = (day) => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
 const SOURCE_NAMES = { consensus: 'MWUK', mix: 'MWUK SHORT', mo_global: 'Met Office Global', ukv: 'Met Office UKV', ECMWF: 'ECMWF, 50 forecasts' };
 /* a moment MWUK's numbers are given for: its own steps, and the day past them in which its level fades out */
 export const mwukHas = (fc, t) => !!fc.mwuk && t >= fc.mwuk.from && t <= fc.mwuk.to + 864e5;

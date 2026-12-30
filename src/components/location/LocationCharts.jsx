@@ -272,13 +272,16 @@ function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, head = nul
                 })}</g>
               );
             }
-            if (it.type === 'level') {
-              /* one value for the whole day, dashed from side to side, its name on it */
-              const y = Y(it.v, ax);
+            if (it.type === 'reach') {
+              /* how high and how low it may well be through the day: a soft band whose edges go up and down with the temperature, each with
+                 its name at its highest or its lowest */
+              const P = (list) => smooth(list.map(([t, v]) => [X(t), Y(v, ax)])), at = (list, sign) => list.filter(([t]) => t >= x0 && t <= x1).reduce((a, b) => (sign * b[1] > sign * a[1] ? b : a));
+              const name = (list, words, sign, colour) => { const [t, v] = at(list, sign); return <text x={Math.max(PL + 52, Math.min(PL + iw - 52, X(t)))} y={Y(v, ax) - 7 * sign + (sign < 0 ? 9 : 0)} textAnchor="middle" style={{ fill: colour }}>{words}</text>; };
               return (
                 <g key={k} className="lw-level">
-                  <line x1={PL} x2={PL + iw} y1={y} y2={y} stroke={it.colour} strokeWidth="1.8" strokeDasharray="7 5" />
-                  <text x={PL + iw - 4} y={it.under ? y + 14 : y - 6} textAnchor="end" style={{ fill: it.colour }}>{it.words}</text>
+                  <path d={`${P(it.top)}L${P([...it.low].reverse()).slice(1)}Z`} fill="rgba(255,255,255,0.08)" />
+                  <path d={P(it.top)} fill="none" stroke="#ffb37a" strokeWidth="1.8" strokeDasharray="6 5" strokeLinecap="round" /><path d={P(it.low)} fill="none" stroke="#8fd0ff" strokeWidth="1.8" strokeDasharray="6 5" strokeLinecap="round" />
+                  {name(it.top, it.words[0], 1, '#ffb37a')}{name(it.low, it.words[1], -1, '#8fd0ff')}
                 </g>
               );
             }
@@ -426,10 +429,16 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     </div>
   );
 
-  /* the longer range days have a range for their high and their low (ukvLocation.js likelyRange): the highest it may well get and the
-     lowest, as dashed lines across the day (30 Dec 2026, the user: "have a dashed line showing the possible high and low of the day") */
-  const likely = model.outlook?.days?.find((d) => d.day === day.day)?.likely;
-  const reach = likely ? [{ type: 'level', v: T(likely.hi[1]), colour: '#ffb37a', words: `Possible high ${deg(T(likely.hi[1]))}` }, { type: 'level', v: T(likely.lo[0]), colour: '#8fd0ff', words: `Possible low ${deg(T(likely.lo[0]))}`, under: true }] : [];
+  /* the longer range days have a range for their high and their low (ukvLocation.js likelyRange): the warmest and the coldest the day may well
+     be, as dashed lines that rise and fall with its temperature (30 Dec 2026, the user: "Don't have the range in a straight line, it should be
+     like an actual day temp range so it moves like an actual temp"). At the day's warmest they stand at the range of its high, at its coldest
+     at that of its low, and in between by how far the temperature is from one to the other. */
+  const likely = model.outlook?.days?.find((d) => d.day === day.day)?.likely, inIt = hs.filter((h) => h.t2 != null && h.t >= x0 && h.t <= x1).map((h) => h.t2);
+  const reach = likely && inIt.length > 2 ? (() => {
+    const [cold, warm] = [Math.min(...inIt), Math.max(...inIt)], part = (v) => (warm > cold ? Math.max(-0.1, Math.min(1.1, (v - cold) / (warm - cold))) : 0.5);
+    const edge = (k) => hs.filter((h) => h.t2 != null).map((h) => { const v = likely.lo[k] + part(h.t2) * (likely.hi[k] - likely.lo[k]); return [h.t, T(k ? Math.max(v, h.t2) : Math.min(v, h.t2))]; });
+    return [{ type: 'reach', low: edge(0), top: edge(1), words: [`Possible high ${deg(T(likely.hi[1]))}`, `Possible low ${deg(T(likely.lo[0]))}`] }];
+  })() : [];
   let plot = null, legend = [], note = null;
   const has = (...ks) => fs.some((h) => ks.some((k) => h[k] != null)), missing = gone && NEEDS[metric] && !has(...NEEDS[metric]);
   if (missing) note = 'This was not measured at this place on this day.';
@@ -452,7 +461,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       if (h && !marks.includes(h)) marks.push(h);
     }
     const tPts = hs.filter((h) => h.t2 != null).map((h) => [h.t, T(h.t2)]);
-    const left = domain([...tPts.map((p) => p[1]), ...reach.map((x) => x.v)], { span: 6, pad: 0.22 });
+    const left = domain([...tPts.map((p) => p[1]), ...reach.flatMap((x) => [...x.low, ...x.top].map((q) => q[1]))], { span: 6, pad: 0.22 });
     left.fmt = (x) => `${Math.round(x)}°`;
     const bars = fs.filter((h) => h.span > 0 && amountOf(h) >= 0.05).map((h) => [h.t - h.span * 36e5, h.t, amountOf(h) / h.span, (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
     /* the bars keep to the lower third: a heavy hour (4 mm) reaches a third of the way up */
@@ -509,7 +518,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     note = dense.length ? `${fogLikely(dense) ? 'Fog' : 'Fog patches possible'} (under 1 km) ${spells.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ')}${dense.some((h) => h.vis < 0.2) ? ', dense at times (under 200 m)' : ''}.`
       : gone ? 'No fog was measured at this place on this day.' : fg.length ? 'No fog expected at this place on this day.' : 'No fog forecast this far ahead.';
   } else if (metric === 'temp') {
-    const left = domain([...hs.flatMap((h) => [T(h.t2), T(h.feels), T(h.td)]), ...reach.map((x) => x.v)], { span: 6 });
+    const left = domain([...hs.flatMap((h) => [T(h.t2), T(h.feels), T(h.td)]), ...reach.flatMap((x) => [...x.low, ...x.top].map((q) => q[1]))], { span: 6 });
     left.fmt = (x) => `${Math.round(x)}°`;
     plot = {
       left,

@@ -20,7 +20,7 @@ import { useLocation } from 'react-router-dom';
 import { useBack, useBackCloses } from '@/lib/appBack';
 import {
   Clock3, Radar, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
-  Umbrella, Sunrise, Sunset, Zap, Snowflake, Sun, Moon, Wind, Droplets, Eye, Play, Share2, Share, Smartphone, WifiOff, CloudSun, Gauge, Star, X,
+  Umbrella, Zap, Wind, Play, Share2, Share, Smartphone, WifiOff, CloudSun, Gauge, Star, X,
 } from 'lucide-react';
 import LocationThunder from '@/components/location/LocationThunder';
 import LocationSnow from '@/components/location/LocationSnow';
@@ -38,7 +38,7 @@ import Numbers from '@/components/location/glance/Numbers';
 import Balanced from '@/components/location/glance/Balanced';
 import AlertLine, { alertsOf } from '@/components/location/glance/AlertLine';
 import EventCard from '@/components/location/EventCard';
-import { eventIn, eventSay } from '@/lib/location/event';
+import { eventSay } from '@/lib/location/event';
 import SkyPreview, { PREVIEW_START, previewSky } from '@/components/location/SkyPreview';
 import TodayCard from '@/components/location/TodayCard';
 import SituationCards, { NightSkyCard } from '@/components/location/SituationCards';
@@ -66,11 +66,10 @@ import { currentUser, loadRecent, rememberSearch, forgetSearch, clearRecent } fr
 import { fetchAllWarningsForPoint } from '@/lib/locationWarnings';
 import {
   amountOf, chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourFrom, hourOf, sunElevation, compass,
-  minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, dayText,
-  PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
+  minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf,
+  PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
   clockZone, setClock, timeThere, wxWords, rainAheadText,
 } from '@/lib/ukvLocation';
-import { snowRiskLevel, cmText } from '@/lib/frostKey';
 import { inPct } from '@/lib/stormRisk';
 
 const REFRESH_MS = 5 * 60e3;                       // a new radar scan every 15 minutes: the next hour follows each one
@@ -467,143 +466,6 @@ function PrecipCard({ model }) {
   );
 }
 
-/* ── the days ─────────────────────────────────────────────────────────────── */
-/* the part of a warning that falls on a day: "10:00–21:00", "from 18:00", "until 06:00" or "all day" */
-function warningHours(w, day) {
-  const s = w.startMs && ukDay(w.startMs) === day ? hhmm(w.startMs) : null;
-  const e = w.endMs && ukDay(w.endMs - 1) === day ? hhmm(w.endMs) : null;
-  return s && e ? `${s}–${e}` : s ? `from ${s}` : e ? `until ${e}` : 'all day';
-}
-const onDay = (w, day) => (!w.startMs || ukDay(w.startMs) <= day) && (!w.endMs || ukDay(w.endMs - 1) >= day);
-
-/* ── the days, overhauled (15 Nov 2026): the MWUK Mix of the UKV and ICON-EU, then the Met Office
-   Global as far as it reaches, each day a Day (06:00-18:00) and a Night (18:00-06:00), with MWUK FROST's
-   snow and TCM NOVA's thunderstorm risk (ukvLocation.js outlookOf) ── */
-const pctText = (p) => (p == null ? '—' : p < 1 ? '<1%' : `${Math.round(p)}%`);
-/* what falls in a part, as the model has it (snow and sleet as the water they melt to; MWUK FROST's line
-   gives the snow itself) */
-function amountText(p, U) {
-  if (!(p.rain >= 0.2)) return 'Dry';
-  const mm = U.fmtRain(p.rain, p.rain >= 10 ? 0 : 1);
-  const said = { mix: `${mm} of rain and snow`, sleet: `${mm}, falling as sleet`, snow: `${mm}, falling as snow`, ice: `${mm} of freezing rain` }[p.fallKind] || `${mm} of rain`;
-  /* a week and more ahead: the middle forecast's amount, and what one in ten of them passes */
-  return p.rainTop >= Math.max(1, 2 * p.rain) ? `${said} (perhaps ${U.fmtRain(p.rainTop, 0)})` : said;
-}
-function partText(p, isDay, U) {
-  const bits = [condLabel(p.cond, isDay, p.windy)];
-  if ((p.gust ?? 0) >= 35) bits.push(`gusts ${U.fmtWind(p.gust)}`);
-  if (!isDay && p.lo != null && p.lo <= 0) bits.push(p.lo <= -3 ? 'hard frost' : 'frost');
-  return bits.join(' · ');
-}
-function PartPanel({ p, isDay, T, U, event }) {
-  const ev = eventIn(event, p.from, p.to);
-  const ts = thunderRisk(p.thunder);
-  const fr = p.frost;
-  const temp = isDay ? p.hi : p.lo;
-  return (
-    <div className={`lw-part ${isDay ? 'is-day' : 'is-night'}`}>
-      <div className="lw-part-head">
-        {isDay ? <Sun size={13} /> : <Moon size={13} />}{isDay ? 'Day' : 'Night'}
-        <span>{p.from > p.start ? `now–${hhmm(p.to)}` : `${hhmm(p.from)}–${hhmm(p.to)}`}{p.partial && !(p.from > p.start) ? ' · part' : ''}</span>
-      </div>
-      <div className="lw-part-main">
-        <WxIcon cond={p.cond} day={isDay} windy={p.windy} size={46} title={condLabel(p.cond, isDay, p.windy)} />
-        <div className="lw-part-say">
-          <div className="lw-part-temp">{isDay ? 'High' : 'Low'} <b>{temp == null ? '—' : `${Math.round(T(temp))}°`}</b></div>
-          <div className="lw-part-cond">{partText(p, isDay, U)}</div>
-        </div>
-      </div>
-      <ul className="lw-part-facts">
-        {(p.pRain != null || p.rain >= 0.2) && <li><Umbrella size={13} /><span>{p.pRain != null ? <><b>{pctText(p.pRain)}</b> {chanceOf(p.hi, p.fallKind)}</> : null}{p.pRain != null && p.rain >= 0.2 ? ' · ' : ''}{p.rain >= 0.2 ? amountText(p, U) : ''}</span></li>}
-        {ev ? (
-          <li className="is-frost"><Snowflake size={13} /><span><b>{ev.pct(ev.p1)}</b> chance of 1 cm settling · {ev.more.toLowerCase()} <em>SNOW WATCH</em></span></li>
-        ) : fr && (fr.chance >= 5 || fr.cm >= 0.2) && (
-          <li className="is-frost"><Snowflake size={13} /><span>Snow <b>{pctText(fr.chance)}</b>{fr.cm >= 0.2 ? ` · ${cmText(fr.cm)}` : ''} <em>MWUK FROST</em></span></li>
-        )}
-        {ts && (
-          <li><Zap size={13} style={{ color: ts.colour }} /><span><b style={{ color: ts.colour }}>{ts.word}</b> thunderstorm risk · {pctText(p.thunder.p)} <em>TCM NOVA</em></span></li>
-        )}
-        <li><Wind size={13} /><span>{p.wind == null ? '—' : <>{compass(p.wdir)} <b>{U.fmtWind(p.wind)}</b></>}{p.gust != null ? `, gusts ${U.fmtWind(p.gust)}` : ''}</span></li>
-        <li><Thermometer size={13} /><span>Feels like <b>{(isDay ? p.feelsHi : p.feelsLo) == null ? '—' : `${Math.round(T(isDay ? p.feelsHi : p.feelsLo))}°`}</b></span></li>
-        {isDay && p.uvi != null && <li><Sun size={13} /><span>UV <b>{Math.round(p.uvi)}</b> {uvWord(p.uvi).toLowerCase()}</span></li>}
-        {p.rh != null && <li><Droplets size={13} /><span>Humidity <b>{Math.round(p.rh)}%</b></span></li>}
-        {p.vis != null && p.vis < 10 && <li><Eye size={13} /><span>Visibility <b>{visWord(p.vis).toLowerCase()}</b></span></li>}
-      </ul>
-    </div>
-  );
-}
-/* What a day card used to unfold, now the lower half of the day view (DayView.jsx): the Day and Night
-   panels, the day's warnings, MWUK FROST's snow, sunrise, sunset and the moon. */
-function OutlookDayDetail({ d, T, warnings, onWarning, event }) {
-  const U = useUnits();
-  const ws = warnings.filter((w) => onDay(w, d.day));
-  const dp = d.dayPart, np = d.nightPart;
-  const frostLv = snowRiskLevel(d.frost?.risk);
-  return (
-    <div className="lw-day-detail lw-dv-detail">
-      <div className={`lw-parts${dp && np ? '' : ' is-one'}`}>
-        {dp && <PartPanel p={dp} isDay T={T} U={U} event={event} />}
-        {np && <PartPanel p={np} isDay={false} T={T} U={U} event={event} />}
-      </div>
-      {d.likely && (
-        <p className="lw-day-text">
-          {`Less certain this far ahead: the high will most likely be between ${Math.round(T(d.likely.hi[0]))}° and ${Math.round(T(d.likely.hi[1]))}°, the low between ${Math.round(T(d.likely.lo[0]))}° and ${Math.round(T(d.likely.lo[1]))}°.`}
-        </p>
-      )}
-      <div className="lw-day-facts">
-        {ws.map((w) => {
-          const Icon = warningIcon(w.type);
-          return (
-            <button key={w.id} type="button" className="lw-day-fact is-warn" onClick={() => onWarning(w.id)}
-              style={{ background: severityFill(w.severity), color: severityInk(w.severity) }}>
-              <Icon size={13} strokeWidth={2.4} />{`${w.severity} ${String(w.type).toLowerCase()} warning · ${warningHours(w, d.day)}`}
-            </button>
-          );
-        })}
-        {frostLv && event?.day !== d.day && (
-          <span className="lw-day-fact" style={{ boxShadow: `inset 0 0 0 1.5px ${frostLv.colour}` }} title="MWUK FROST, MyWeatherUK's snow model">
-            <Snowflake size={13} />{frostLv.name} snow risk · {cmText(d.frost.cm)} · MWUK FROST
-          </span>
-        )}
-        {d.sun.rise && <span className="lw-day-fact"><Sunrise size={13} />{hhmm(d.sun.rise)}</span>}
-        {d.sun.set && <span className="lw-day-fact"><Sunset size={13} />{hhmm(d.sun.set)}</span>}
-        <span className="lw-day-fact"><Moon size={13} />{d.moon.name}</span>
-        <span className="lw-day-fact is-src">{d.models.map(sourceName).join(' + ')}{d.partial ? ' · part of the day' : ''}</span>
-      </div>
-    </div>
-  );
-}
-/* ...and the same for a day of the UKV's own (shown only while the outlook is not there) */
-function UkvDayDetail({ d, warnings, onWarning }) {
-  const U = useUnits();
-  const ws = warnings.filter((w) => onDay(w, d.day));
-  const tr = thunderRisk(d.thunderPeak);
-  return (
-    <div className="lw-day-detail lw-dv-detail">
-      <p className="lw-day-text">{dayText(d, U)}</p>
-      <div className="lw-day-facts">
-        {ws.map((w) => {
-          const Icon = warningIcon(w.type);
-          return (
-            <button key={w.id} type="button" className="lw-day-fact is-warn" onClick={() => onWarning(w.id)}
-              style={{ background: severityFill(w.severity), color: severityInk(w.severity) }}>
-              <Icon size={13} strokeWidth={2.4} />{`${w.severity} ${String(w.type).toLowerCase()} warning · ${warningHours(w, d.day)}`}
-            </button>
-          );
-        })}
-        {d.pRain != null && d.pRain >= 20 && <span className="lw-day-fact"><Umbrella size={13} />{`${d.pRain}% ${chanceOf(d.hi)}`}</span>}
-        {tr && (
-          <span className="lw-day-fact" title="TCM NOVA, MyWeatherUK's thunderstorm model" style={{ boxShadow: `inset 0 0 0 1.5px ${tr.colour}` }}>
-            <Zap size={13} />{`${tr.word} thunderstorm risk (${Math.round(d.thunderPeak.p)}%), mainly around ${hhmm(d.thunderPeak.t)} · TCM NOVA`}
-          </span>
-        )}
-        {d.sun?.rise && <span className="lw-day-fact"><Sunrise size={13} />{hhmm(d.sun.rise)}</span>}
-        {d.sun?.set && <span className="lw-day-fact"><Sunset size={13} />{hhmm(d.sun.set)}</span>}
-        {d.partial && <span className="lw-day-fact">Part day: the end of the model run</span>}
-      </div>
-    </div>
-  );
-}
 /* ── the top bar's "more" menu: units, a link to this place, and (admins) the sky preview ── */
 function BarMenu({ link, isAdmin, previewOn, onPreview, moves, onMoves, more = [] }) {
   const { isF, updateUnit } = useUnits();
@@ -1326,7 +1188,7 @@ export default function LocationForecast() {
   return (
     <div className="lw-page lx" data-sky="dark" style={{ '--ground': ground }}>
       <WhileShown>
-        <Scene weather={sky} t={sky.at} lat={model?.lat ?? 52.5} lon={model?.lon ?? -1.5} moves={moves} horizon={pageHidden || !wide ? 0.78 : 0.74} className={`is-full${pageHidden ? '' : ' is-behind'}${pageHidden ? ' is-bare' : ''}`} onGround={setGround} />
+        <Scene weather={sky} t={sky.at} lat={model?.lat ?? 52.5} lon={model?.lon ?? -1.5} moves={moves && !openDay} horizon={pageHidden || !wide ? 0.78 : 0.74} className={`is-full${pageHidden ? '' : ' is-behind'}${pageHidden ? ' is-bare' : ''}`} onGround={setGround} />
         <OnCards weather={sky} t={sky.at} lat={model?.lat} lon={model?.lon} moves={moves} off={pageHidden || !model} />
       </WhileShown>
 
@@ -1375,14 +1237,8 @@ export default function LocationForecast() {
 
       {/* a day hour by hour, with its layers (DayView.jsx): from a day card, or the fog pop-up */}
       {model && openDay && !hidePage && (model.days.some((d) => d.day === openDay) || model.pastDay?.day === openDay) && (
-        <DayView model={model} day={openDay} layer={dayLayer} T={T} onDay={setOpenDay} onClose={closeDay}>
-          {(() => {
-            const od = model.outlook?.days?.find((d) => d.day === openDay);
-            const ud = model.days.find((d) => d.day === openDay);
-            return od ? <OutlookDayDetail d={od} T={T} event={eventSay(model.event)} warnings={warnings} onWarning={(id) => { closeDay(); showWarning(id); }} />
-              : ud ? <UkvDayDetail d={ud} warnings={warnings} onWarning={(id) => { closeDay(); showWarning(id); }} /> : null;
-          })()}
-        </DayView>
+        <DayView model={model} day={openDay} layer={dayLayer} T={T} onDay={setOpenDay} onClose={closeDay} moves={moves}
+          event={eventSay(model.event)} warnings={warnings} onWarning={(id) => { closeDay(); showWarning(id); }} />
       )}
 
       {/* one glass bar: back, the search, my location, and a menu for the rest */}

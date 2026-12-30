@@ -74,7 +74,7 @@ function PressureGauge({ hpa, trend }) {
   );
 }
 
-function SunArc({ rise, set, now }) {
+export function SunArc({ rise, set, now }) {
   const f = rise && set ? (now - rise) / (set - rise) : null;
   const up = f != null && f >= 0 && f <= 1;
   const x = up ? 8 + f * 84 : f != null && f > 1 ? 92 : 8;
@@ -91,7 +91,7 @@ function SunArc({ rise, set, now }) {
   );
 }
 
-function MoonDisc({ phase }) {
+export function MoonDisc({ phase }) {
   const r = 30, cx = 50, cy = 36, k = Math.cos(2 * Math.PI * phase), right = phase < 0.5;
   const lit = `M${cx},${cy - r} A${r},${r} 0 0 ${right ? 1 : 0} ${cx},${cy + r} A${Math.abs(k) * r},${r} 0 0 ${right ? (k > 0 ? 0 : 1) : (k > 0 ? 1 : 0)} ${cx},${cy - r}Z`;
   return (
