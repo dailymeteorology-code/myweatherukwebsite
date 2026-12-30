@@ -459,13 +459,6 @@
 .lw-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
 
 /* ── sky preview (admins) ── */
-.lw-preview { position: fixed; right: 16px; bottom: 16px; z-index: 45; width: 370px; max-height: calc(100vh - 110px); overflow-y: auto; padding: 12px 14px 14px; --tint: rgba(14, 22, 36, 0.55); --tint2: rgba(14, 22, 36, 0.4); }
-@media (max-width: 767px) { .lw-preview { left: 10px; right: 10px; width: auto; bottom: 76px; max-height: 58vh; } }
-.lw-preview-now { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.lw-preview-now b { display: block; font-size: 16px; }
-.lw-preview-now span { display: block; font-size: 12px; color: var(--ink3); }
-.lw-preview-grid { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; margin-bottom: 10px; }
-.lw-preview-grid .lw-chip { padding: 4px 10px 4px 6px; font-size: 12px; }
 .lw-preview-wind { display: grid; grid-template-columns: 38px 1fr 56px; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); margin-bottom: 10px; }
 .lw-preview-wind input { accent-color: #fff; width: 100%; }
 
@@ -734,47 +727,6 @@
 .lw-hour .lw-src-tag { margin-top: 8px; padding: 2px 6px; border-radius: 99px; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; text-align: center; line-height: 1.2; color: #0b1a2c; background: rgba(255, 255, 255, 0.85); }
 .lw-hour .lw-src-sub { font-size: 10px; color: var(--ink3); text-align: center; line-height: 1.2; }
 
-/* ── frost on the cards (SkyBackdrop.jsx CardFrost): below freezing, the top of the glass frosts over,
-   ice crystals and a white haze fading down the card, under its text (z-index -1 inside the card's own
-   stacking context, which its backdrop blur gives it). --frost is the strength (0-1), --frost-h how far
-   down it reaches. The crystals: two layers of noise, fine bright speckles and soft feathery streaks. ── */
-.lw-glass.lw-frosted::after {
-  content: '';
-  position: absolute; left: 0; right: 0; top: 0; z-index: -1;
-  height: min(var(--frost-h, 60px), 55%);
-  border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
-  pointer-events: none;
-  background-image:
-    var(--fern, none),
-    linear-gradient(180deg, rgba(244, 250, 255, 0.34) 0%, rgba(228, 242, 255, 0.12) 38%, rgba(228, 242, 255, 0) 100%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180'%3E%3Cfilter id='a' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.6 -1.35'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.014 0.075' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.92 0 0 0 0 0.97 0 0 0 0 1 0 0 0 1.5 -0.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23b)' opacity='0.75'/%3E%3Crect width='100%25' height='100%25' filter='url(%23a)'/%3E%3C/svg%3E");
-  background-size: 520px 190px, 100% 100%, 260px 180px;
-  background-repeat: repeat-x, no-repeat, repeat;
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.78) 30%, rgba(0, 0, 0, 0.3) 70%, transparent 100%);
-          mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.78) 30%, rgba(0, 0, 0, 0.3) 70%, transparent 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 8px 16px -8px rgba(255, 255, 255, 0.7);
-  opacity: var(--frost, 0.5);
-  transition: opacity 1.5s ease;
-}
-@media (prefers-reduced-motion: reduce) { .lw-glass.lw-frosted::after { transition: none; } }
-/* the heading stands on the ice itself: white with a dark edge */
-.lw-glass.lw-frosted > .lw-title, .lw-glass.lw-frosted .lw-title:first-child { color: #ffffff; text-shadow: 0 0 5px rgba(10, 24, 46, 0.6), 0 1px 1px rgba(10, 24, 46, 0.4); }
-/* frost ferns at -5 C and below (SkyBackdrop.jsx fernImage, set on the page as --lw-fern) */
-.lw-glass.lw-ferns { --fern: var(--lw-fern); }
-/* misted glass in saturated air (CardMist): a faint haze, thicker low down, and the finest droplets */
-.lw-glass.lw-misted:not(.lw-frosted)::after {
-  content: '';
-  position: absolute; inset: 0; z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background-image:
-    linear-gradient(0deg, rgba(232, 240, 248, 0.2) 0%, rgba(232, 240, 248, 0.08) 55%, rgba(232, 240, 248, 0.03) 100%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='140'%3E%3Cfilter id='m' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='1' seed='9'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 5 -3.35'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
-  background-size: 100% 100%, 180px 140px;
-  opacity: var(--mist, 0.5);
-  transition: opacity 2s ease;
-}
-@media (prefers-reduced-motion: reduce) { .lw-glass.lw-misted::after { transition: none; } }
 
 /* ── the Today card (TodayCard.jsx, 15 Nov 2026): the forecast in words, and what matters today ── */
 .lw-today { margin-bottom: 14px; }

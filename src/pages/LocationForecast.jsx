@@ -2,10 +2,11 @@
 
    One place's weather from the Met Office UKV 2 km model on AWS (server/locationWeather.js), over a live sky
    above the real hills round the place (components/location/scene, server/skyline.js).
-     - A phone shows the whole forecast on its first screen: now, one line on what is coming, any warning
-       (glance/AlertLine.jsx), the next 24 hours as one chart (glance/DayChart.jsx) and all ten days
-       (glance/TenDays.jsx). Everything else is behind one row: Radar, Risks, Details, Past.
-     - A computer (from 1024 px) has the same pieces side by side, with nothing behind a row.
+     - A phone opens on the forecast: now, any warning (glance/AlertLine.jsx), the rain or snow of the next hour and
+       12 hours, the hours and all ten days (glance/TenDays.jsx). Everything else is behind one row: Radar, Risks,
+       Details, Past.
+     - A computer (from 1024 px) has the sky over the whole window and the same pieces side by side on it, with
+       nothing behind a row.
      - PART says which part a card is in, so that a link (&card=radar) opens the right one; &at=2026-11-21T15:00
        (the place's own time) opens an hour (HourSheet.jsx).
    Anywhere in the world (25 Dec 2026): a place abroad has the Met Office Global for seven days, with MWUK laid
@@ -30,7 +31,8 @@ import LocationWarnings, { warningIcon, warningName, severityFill, severityInk }
 import LocationRadar from '@/components/location/LocationRadar';
 import LocationTiles from '@/components/location/LocationTiles';
 import Scene from '@/components/location/scene/Scene';
-import DayChart from '@/components/location/glance/DayChart';
+import OnCards from '@/components/location/scene/OnCards';
+import { setSkyMoves, skyMoves } from '@/components/location/scene/moving';
 import TenDays from '@/components/location/glance/TenDays';
 import Numbers from '@/components/location/glance/Numbers';
 import AlertLine, { alertsOf } from '@/components/location/glance/AlertLine';
@@ -140,18 +142,18 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT })
   return (
     <div className="lw-glass lw-card">
       <div className="lw-title">
-        <Clock3 />Hourly forecast<span className="lw-title-aside">Next 24 hours</span>
+        <Clock3 />Hourly forecast
+        <span className="lw-hview" role="radiogroup" aria-label="What the hours show">
+          {HOUR_VIEWS.map(([k, label, Icon]) => (
+            <button key={k} type="button" role="radio" aria-checked={view === k} aria-label={label} title={label} onClick={() => setView(k)}><Icon size={14} strokeWidth={2.3} /></button>
+          ))}
+        </span>
         <span className="lw-hours-nav">
           <button type="button" className="lw-icon-btn" onClick={() => scroll(-1)} aria-label="Earlier hours"><ChevronLeft size={15} /></button>
           <button type="button" className="lw-icon-btn" onClick={() => scroll(1)} aria-label="Later hours"><ChevronRight size={15} /></button>
         </span>
       </div>
       <p className="lw-summary">{nextHoursText(model, U)}</p>
-      <div className="lw-hview" role="radiogroup" aria-label="What the hours show">
-        {HOUR_VIEWS.map(([k, label, Icon]) => (
-          <button key={k} type="button" role="radio" aria-checked={view === k} aria-label={label} title={label} onClick={() => setView(k)}><Icon size={13} strokeWidth={2.3} /></button>
-        ))}
-      </div>
       <div className="lw-hours" ref={stripRef}
         onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) { e.currentTarget.scrollLeft += e.deltaY; } }}>
         <div className="lw-hours-track" style={lanes.length ? { paddingBottom: lanes.length * LANE_H + 6 } : undefined}>
@@ -347,9 +349,15 @@ function PrecipCard({ model }) {
   const wetHours = hs.slice(1).filter((h) => isWet(h.cond));   // the hours to come; the radar speaks for now
   /* rain in the next hour counts as the words count it (minutelyText): three wet minutes running, or wet now.
      9 Dec 2026 (the user): none in the next hour but some in the 12 hours opens on the 12 hours; none in either,
-     no card. A lone wet minute used to open the card on "No rain expected in the next hour." */
+     no card. A lone wet minute used to open the card on "No rain expected in the next hour."
+     30 Dec 2026 (the user: "you should have the rain outlook for the next hour and 12 hours on the forecast section"):
+     always there; with nothing to come, it is one line that says so. */
   const wetSoon = !!mm?.mins.some((m, i) => wetMinute(m) && (i === 0 || mm.mins.slice(i, i + 3).length === 3 && mm.mins.slice(i, i + 3).every(wetMinute)));
-  if (!wetSoon && !(wetHours.length && hs.length >= 4)) return null;
+  if (!wetSoon && !(wetHours.length && hs.length >= 4)) {
+    return hs.length < 12 ? null : (
+      <div className="lw-glass lw-card lw-precip is-none"><Umbrella size={17} /><span><b>Dry for the next 12 hours</b>No rain or snow expected</span></div>
+    );
+  }
   const v = mm ? view || (wetSoon || !wetHours.length ? 'hour' : 'day') : 'day';
   const nowWet = isWet(model.now.cond);
   const nowLabel = nowWet ? condLabel(model.now.cond, true) : null;
@@ -587,7 +595,7 @@ function UkvDayDetail({ d, warnings, onWarning }) {
   );
 }
 /* ── the top bar's "more" menu: units, a link to this place, and (admins) the sky preview ── */
-function BarMenu({ link, isAdmin, previewOn, onPreview, more = [] }) {
+function BarMenu({ link, isAdmin, previewOn, onPreview, moves, onMoves, more = [] }) {
   const { isF, updateUnit } = useUnits();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -620,6 +628,13 @@ function BarMenu({ link, isAdmin, previewOn, onPreview, more = [] }) {
             <div className="lw-seg" role="group" aria-label="Temperature unit" style={{ marginLeft: 'auto' }}>
               <button type="button" aria-pressed={!isF} onClick={() => updateUnit('temperature', 'celsius')}>°C</button>
               <button type="button" aria-pressed={isF} onClick={() => updateUnit('temperature', 'fahrenheit')}>°F</button>
+            </div>
+          </div>
+          <div className="lw-menu-row is-static">
+            <Wind size={16} />Moving sky
+            <div className="lw-seg" role="group" aria-label="Moving sky" style={{ marginLeft: 'auto' }}>
+              <button type="button" aria-pressed={moves} onClick={() => onMoves(true)}>On</button>
+              <button type="button" aria-pressed={!moves} onClick={() => onMoves(false)}>Off</button>
             </div>
           </div>
           {more.map(([name, Icon, go]) => <button key={name} type="button" role="menuitem" className="lw-menu-row" onClick={() => { setOpen(false); go(); }}><Icon size={16} />{name}</button>)}
@@ -655,7 +670,6 @@ function BarMenu({ link, isAdmin, previewOn, onPreview, more = [] }) {
    props are the model and steady callbacks); the hero, the sky and the tiles follow it. */
 const HourlyMemo = React.memo(HourlyCard);
 const PrecipMemo = React.memo(PrecipCard);
-const ChartMemo = React.memo(DayChart);
 const DaysMemo = React.memo(TenDays);
 const RadarMemo = React.memo(LocationRadar);
 const SnowMemo = React.memo(LocationSnow);
@@ -715,8 +729,8 @@ function savedWhen(at) {
 }
 
 /* which part of a phone's page each card is in */
-const PART = { warnings: 'risks', event: 'risks', alerts: 'risks', storm: 'risks', changes: 'risks', thunder: 'risks', snow: 'risks', settle: 'risks', roads: 'risks', events: 'risks', situations: 'risks', radar: 'radar', precip: 'radar',
-  tiles: 'details', hours: 'details', trend: 'details', nightsky: 'details', coast: 'details', commute: 'details', month: 'past' };
+const PART = { warnings: 'risks', event: 'risks', alerts: 'risks', storm: 'risks', changes: 'risks', thunder: 'risks', snow: 'risks', settle: 'risks', roads: 'risks', events: 'risks', situations: 'risks', radar: 'radar',
+  tiles: 'details', trend: 'details', nightsky: 'details', coast: 'details', commute: 'details', month: 'past' };
 const WIDE = '(min-width: 1024px)';
 function useWide() {
   const [on, setOn] = useState(() => window.matchMedia(WIDE).matches);
@@ -796,10 +810,10 @@ export default function LocationForecast() {
     setTimeout(() => document.getElementById(`lw-warn-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 280);
   }, []);
   /* admins can preview every sky (components/location/SkyPreview.jsx) */
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(!!import.meta.env.DEV && window.location.search.includes('skypreview'));     // (while building the site: open to look at)
   const [preview, setPreview] = useState(null);
   const [hidePage, setHidePage] = useState(false);
-  useEffect(() => { isCurrentUserAdmin().then((a) => setIsAdmin(!!a)).catch(() => {}); }, []);
+  useEffect(() => { isCurrentUserAdmin().then((a) => setIsAdmin((had) => had || !!a)).catch(() => {}); }, []);
   const userRef = useRef(null);
   const abortRef = useRef(null);
   /* a place has been chosen (searched, opened, linked): the home page's own locate then stays out of the way */
@@ -808,6 +822,8 @@ export default function LocationForecast() {
   /* a computer's page, or a phone's with its row of parts; the ground colour the sky runs out into */
   const wide = useWide();
   const [tab, setTab] = useState('forecast'), [ground, setGround] = useState('#0d1728'), [placesOpen, setPlacesOpen] = useState(false);
+  const [moves, setMoves] = useState(skyMoves);
+  const changeMoves = useCallback((on) => { setSkyMoves(on); setMoves(on); }, []);
   const tabsRef = useRef(null);
   const goTab = useCallback((key) => {
     setTab(key);
@@ -1189,19 +1205,19 @@ export default function LocationForecast() {
 
   /* the sky: the weather now at the place, or a mild default before a search */
   const sky = useMemo(() => {
-    if (preview) { const p = previewSky(preview); return { ...p, snow: ['snow', 'heavySnow', 'snowShowers', 'blizzard'].includes(p.cond) ? Math.max(0.3, p.rate) : ['sleet', 'mix'].includes(p.cond) ? p.rate * 0.5 : 0, at: Date.now() }; }
+    if (preview) return { ...previewSky(preview), at: Date.now() };
     if (model) {
       const n = travel.now;
       const rate = rateOf(n);
       /* the snow falling now (mm/h of water): the radar's rate times what of it is snow */
       const snow = n.span > 0 && n.snow != null ? n.snow / n.span : n.snowRate ?? 0;
-      return { cond: n.cond, sun: n.sun, morning: hourOf(travel.at ?? Date.now()) < 12, wind: n.wind ?? 8, wdir: n.wdir ?? 240, rate, snow, cloud: n.tcc ?? 60, high: n.hcc, vis: n.vis, lying: n.snowLying ?? n.snowDepth, at: travel.at ?? Date.now(), rainbow: skyExtras.rainbow, aurora: skyExtras.aurora, meteors: skyExtras.meteors };
+      return { cond: n.cond, sun: n.sun, morning: hourOf(travel.at ?? Date.now()) < 12, wind: n.wind ?? 8, wdir: n.wdir ?? 240, rate, snow, cloud: n.tcc ?? 60, high: n.hcc, vis: n.vis, lying: n.snowLying ?? n.snowDepth, temp: n.t2, at: travel.at ?? Date.now(), rainbow: skyExtras.rainbow, aurora: skyExtras.aurora, meteors: skyExtras.meteors };
     }
     const sun = sunElevation(Date.now(), 52.5, -1.5);
     return { cond: 'partly', sun, morning: hourOf(Date.now()) < 12, wind: 10, wdir: 240, rate: 0, cloud: 45, at: Date.now() };
   }, [model, travel, preview, skyExtras]);
   const togglePreview = () => {
-    setHidePage(false);
+    setHidePage(!preview);                                             // the sky alone, so that it can be seen
     setPreview((p) => (p ? null : { ...PREVIEW_START, cond: model?.now.cond || PREVIEW_START.cond }));
   };
   /* today's high and low: the days card's (the Mix and today's observed), else the UKV's */
@@ -1217,11 +1233,9 @@ export default function LocationForecast() {
   }) : null;
   /* THE PAGE'S PIECES (30 Dec 2026, the user: "on mobile I want it more like a professional, posh, high quality weather app ... with
      everything at a glimpse, than having to scroll for ages to just see the forecast"; "on PC it just needs a new layout"). A phone's first
-     screen has the temperature, what is coming in a sentence, what is in force, the next 24 hours on one chart and all the days; everything
+     screen has the temperature, what is coming in a sentence, what is in force, the rain of the next hours, the hours and the days; everything
      else is behind one row of words. A computer has the same pieces side by side. */
   const items = useMemo(() => alertsOf({ warnings, unread: warnUnread, outside: feeds, event: model?.event }), [warnings, warnUnread, feeds, model?.event]);
-  const said = model ? nextHoursText(model, U).split(/(?<=\.)\s+/) : [];
-  const headline = !wide && said.join(' ').length > 92 ? said[0] : said.join(' ');
   const hero = model && (
     <header className="lx-hero" aria-live={travelT == null ? 'polite' : 'off'}>
       <div className="lx-hero-row">
@@ -1234,7 +1248,6 @@ export default function LocationForecast() {
           <span>{`${compass(travel.now.wdir)} wind `}<em>{U.fmtWind(travel.now.wind)}</em>{(travel.now.gust ?? 0) >= 20 ? <>{', gusts '}<em>{U.fmtWind(travel.now.gust)}</em></> : null}</span>
         </div>
       </div>
-      {headline && <p className="lx-headline">{headline}</p>}
       {(model.world || model.location.summit || (wide && vsLine)) && (
         <small>{[model.world && [model.location.region, timeThere(Date.now())].filter(Boolean).join(', '), model.location.summit && `Temperatures are for the summit, at ${model.location.summit.toLocaleString('en-GB')} m. The wind up there is stronger than shown here.`, wide && vsLine].filter(Boolean).map((x) => <span key={x} style={{ display: 'block' }}>{x}</span>)}</small>
       )}
@@ -1249,19 +1262,17 @@ export default function LocationForecast() {
     </header>
   );
   const alertLine = model && <AlertLine items={items} all={wide} onOpen={(a) => (a.id ? showWarning(a.id) : goCard(a.card))} />;
-  const chart = model && <ChartMemo model={model} T={T} warnings={warnings} onHour={setSheetT} tall={wide} />;
+  const precip = model && <div id="lw-card-precip" className="lw-slot"><PrecipMemo model={model} /></div>;
+  const hours = model && <div id="lw-card-hourly" className="lw-slot"><HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} /></div>;
   const days = late && <DaysMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} />;
   const words = model && <TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} onFogDay={openOutlookDay} />;
   const radar = model && (
-    <>
-      <div id="lw-card-precip" className="lw-slot"><PrecipMemo model={model} /></div>
-      <div id="lw-card-radar" className="lw-slot">
-        <div className="lw-glass lw-card">
-          <div className="lw-title"><Radar />Rain radar</div>
-          {late && <RadarMemo lat={late.lat} lon={late.lon} />}
-        </div>
+    <div id="lw-card-radar" className="lw-slot">
+      <div className="lw-glass lw-card">
+        <div className="lw-title"><Radar />Rain radar</div>
+        {late && <RadarMemo lat={late.lat} lon={late.lon} />}
       </div>
-    </>
+    </div>
   );
   const thunder = <div id="lw-card-thunder" className="lw-slot">{late && <ThunderMemo model={late} />}</div>;
   const risks = model && (
@@ -1288,7 +1299,6 @@ export default function LocationForecast() {
   const details = model && (
     <>
       <div id="lw-card-tiles" className="lw-slot">{lateTravel && (wide ? <TilesMemo model={lateTravel} outside={feeds} onOpen={openTile} /> : <Numbers model={lateTravel} outside={feeds} onOpen={openTile} />)}</div>
-      <div id="lw-card-hours" className="lw-slot"><HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} /></div>
       <div id="lw-card-trend" className="lw-slot">
         {late && !late.world && <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
           fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />}
@@ -1306,7 +1316,8 @@ export default function LocationForecast() {
   return (
     <div className="lw-page lx" data-sky="dark" style={{ '--ground': ground }}>
       <WhileShown>
-        <Scene weather={sky} t={sky.at} lat={model?.lat ?? 52.5} lon={model?.lon ?? -1.5} horizon={pageHidden ? 0.78 : wide ? 0.56 : 0.55} className={pageHidden ? 'is-full' : ''} onGround={setGround} />
+        <Scene weather={sky} t={sky.at} lat={model?.lat ?? 52.5} lon={model?.lon ?? -1.5} moves={moves} horizon={pageHidden ? 0.78 : wide ? 0.74 : 0.62} className={`${pageHidden || wide ? 'is-full' : ''}${wide && !pageHidden ? ' is-behind' : ''}${pageHidden ? ' is-bare' : ''}`} onGround={setGround} />
+        <OnCards weather={sky} t={sky.at} lat={model?.lat} lon={model?.lon} moves={moves} off={pageHidden || !model} />
       </WhileShown>
 
       {outside && (
@@ -1388,7 +1399,7 @@ export default function LocationForecast() {
           <button type="button" className="lw-bar-btn" onClick={useMyLocation} aria-label="Use my location" title="Use my location">
             {locating ? <Loader2 size={18} className="animate-spin" /> : <LocateFixed size={18} />}
           </button>
-          <BarMenu isAdmin={isAdmin} more={model && !wide ? [['Play the forecast', Play, () => setStory(true)], ['Share', Share2, () => setSharing(true)]] : []} previewOn={!!preview} onPreview={togglePreview}
+          <BarMenu isAdmin={isAdmin} moves={moves} onMoves={changeMoves} more={model && !wide ? [['Play the forecast', Play, () => setStory(true)], ['Share', Share2, () => setSharing(true)]] : []} previewOn={!!preview} onPreview={togglePreview}
             link={model ? `${window.location.origin}/LocationWeather?lat=${model.lat.toFixed(4)}&lon=${model.lon.toFixed(4)}&name=${encodeURIComponent(model.location.name)}` : null} />
         </div>
       </div>
@@ -1421,15 +1432,14 @@ export default function LocationForecast() {
           <>
             {wide ? (
               <>
-                <div className="lx-board">
-                  <div>{hero}{alertLine}<div className="lx-panel">{chart}</div></div>
-                  <div className="lx-right"><div className="lx-panel">{days}</div></div>
+                <div className="lx-main">
+                  <div className="lx-stack">{hero}{hours}{model.world ? thunder : radar}</div>
+                  <div className="lx-stack">{alertLine}{precip}{days}{words}</div>
                 </div>
-                <div className="lx-pair">
-                  <div className="lx-stack">{words}{!model.world && radar}{thunder}</div>
-                  <div className="lx-stack">{risks}</div>
-                </div>
-                <div className="lx-whole lx-stack">{details}{past}</div>
+                <h2 className="lx-h">Risks</h2>
+                <div className="lx-cols">{risks}{!model.world && thunder}</div>
+                <h2 className="lx-h">Details</h2>
+                <div className="lx-stack">{details}{past}</div>
               </>
             ) : (
               <>
@@ -1438,7 +1448,7 @@ export default function LocationForecast() {
                 <div ref={tabsRef} className="lx-tabs" role="tablist" aria-label="Parts of the forecast">
                   {tabs.map(([key, name]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => goTab(key)}>{name}</button>)}
                 </div>
-                {tab === 'forecast' && <>{chart}{days}<div className="lx-stack">{words}</div></>}
+                {tab === 'forecast' && <div className="lx-stack">{precip}{hours}{days}{words}</div>}
                 {tab === 'radar' && <div className="lx-stack lx-part">{radar}</div>}
                 {tab === 'risks' && <div className="lx-stack lx-part">{risks}</div>}
                 {tab === 'details' && <div className="lx-stack lx-part">{details}</div>}

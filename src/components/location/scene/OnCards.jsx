@@ -1,0 +1,53 @@
+/* The weather on the cards (glass.js): which of them it falls on, and how much of it there is. The top edge is the first card of each column,
+   the glass every card in sight. It rests out of sight; with the sky set to stand still, snow, drops and frost are there but do not move. */
+import { useEffect, useRef } from 'react';
+import { Edge, Pane } from './glass';
+import { lookOf } from './look';
+
+const shown = (el) => el.offsetParent !== null && el.offsetHeight > 20;
+const firstOf = (root) => (root ? [...root.querySelectorAll('.lx-alert, .lw-card')].find(shown) : null);
+function edgesNow() {
+  const columns = [...document.querySelectorAll('.lx-main > .lx-stack')];
+  return (columns.length ? columns.map(firstOf) : [firstOf(document.querySelector('.lx .lx-alerts')), firstOf(document.querySelector('.lx .lw-wrap > .lx-stack'))]).filter(Boolean);
+}
+
+export default function OnCards({ weather, t, lat, lon, moves = true, off = false }) {
+  const live = useRef({});
+  const l = lookOf(weather, t, lat ?? 52, lon ?? -1.5), temp = weather.temp ?? 8;
+  /* freezing rain wets and freezes; in snow the glass stays dry; hail bounces as rain does */
+  live.current = {
+    moves, off, day: l.day, horizon: l.horizon, rain: Math.min(1, l.rain), snow: l.snow > 0 ? Math.min(1, 0.25 + l.snow * 0.75) : 0, lying: weather.lying || 0, temp,
+    frost: Math.max(weather.frost || 0, temp <= 0 ? Math.min(1, 0.22 + -temp / 8) : 0), slant: l.slant * 0.6, blow: l.drift * 0.3, lean: Math.sign(l.drift) * l.wind, deep: 0,
+  };
+  useEffect(() => {
+    const edges = new Map(), panes = new Map();
+    let raf = 0, last = 0, seen = [], glass = [], stillFor = '';
+    const find = () => {
+      const s = live.current, tall = window.innerHeight, inSight = (el) => { const r = el.getBoundingClientRect(); return r.bottom > -80 && r.top < tall + 80; };
+      const tops = s.off ? [] : edgesNow(), cards = s.off ? [] : [...document.querySelectorAll('.lx .lw-wrap .lw-card')].filter((el) => shown(el) && inSight(el)).slice(0, 12);
+      for (const [m, keep] of [[edges, tops], [panes, new Set([...cards, ...[...panes.keys()].filter((el) => el.isConnected && !s.off)])]]) for (const [el, q] of m) if (!(keep.includes ? keep.includes(el) : keep.has(el))) { q.end(); m.delete(el); }
+      const need = s.rain > 0 || s.snow > 0;
+      for (const el of tops) if (!edges.has(el) && need) edges.set(el, new Edge(el));
+      for (const el of cards) if (!panes.has(el) && (s.rain > 0 || s.frost > 0)) panes.set(el, new Pane(el));
+      seen = [...edges].filter(([el]) => inSight(el)).map(([, q]) => q); glass = cards.map((el) => panes.get(el)).filter(Boolean);
+      go();
+    };
+    const frame = (now) => {
+      raf = 0;
+      const s = live.current, dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016), still = !s.moves;
+      last = now; s.deep = window.innerWidth > 820 ? 23 : 15;
+      const key = [s.rain, s.snow, s.frost, s.day, seen.length, glass.length, window.innerWidth].join();
+      if (still && key === stillFor) return;
+      stillFor = still ? key : '';
+      for (const e of seen) { e.step(s, dt, still); if (still) e.drawn = -9; e.draw(s); }
+      for (const p of glass) p.step(s, dt, still);
+      if (!still && !document.hidden && (s.rain > 0 || s.snow > 0 || seen.some((e) => e.busy) || glass.some((p) => p.busy))) raf = requestAnimationFrame(frame);
+    };
+    const go = () => { if (!raf && !document.hidden && (seen.length || glass.length)) { last = 0; raf = requestAnimationFrame(frame); } };
+    find();
+    const again = setInterval(find, 600);
+    window.addEventListener('scroll', find, { passive: true });
+    return () => { clearInterval(again); window.removeEventListener('scroll', find); cancelAnimationFrame(raf); for (const m of [edges, panes]) for (const q of m.values()) q.end(); };
+  }, []);
+  return null;
+}
