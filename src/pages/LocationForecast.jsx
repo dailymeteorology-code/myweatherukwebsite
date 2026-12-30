@@ -35,6 +35,7 @@ import OnCards from '@/components/location/scene/OnCards';
 import { setSkyMoves, skyMoves } from '@/components/location/scene/moving';
 import TenDays from '@/components/location/glance/TenDays';
 import Numbers from '@/components/location/glance/Numbers';
+import Balanced from '@/components/location/glance/Balanced';
 import AlertLine, { alertsOf } from '@/components/location/glance/AlertLine';
 import EventCard from '@/components/location/EventCard';
 import { eventIn, eventSay } from '@/lib/location/event';
@@ -1325,7 +1326,7 @@ export default function LocationForecast() {
   return (
     <div className="lw-page lx" data-sky="dark" style={{ '--ground': ground }}>
       <WhileShown>
-        <Scene weather={sky} t={sky.at} lat={model?.lat ?? 52.5} lon={model?.lon ?? -1.5} moves={moves} horizon={pageHidden ? 0.78 : wide ? 0.74 : 0.62} className={`${pageHidden || wide ? 'is-full' : ''}${wide && !pageHidden ? ' is-behind' : ''}${pageHidden ? ' is-bare' : ''}`} onGround={setGround} />
+        <Scene weather={sky} t={sky.at} lat={model?.lat ?? 52.5} lon={model?.lon ?? -1.5} moves={moves} horizon={pageHidden || !wide ? 0.78 : 0.74} className={`is-full${pageHidden ? '' : ' is-behind'}${pageHidden ? ' is-bare' : ''}`} onGround={setGround} />
         <OnCards weather={sky} t={sky.at} lat={model?.lat} lon={model?.lon} moves={moves} off={pageHidden || !model} />
       </WhileShown>
 
@@ -1446,7 +1447,7 @@ export default function LocationForecast() {
                   <div className="lx-stack">{alertLine}{precip}{days}{words}</div>
                 </div>
                 <h2 className="lx-h">Risks</h2>
-                <div className="lx-cols">{risks}{!model.world && thunder}</div>
+                <Balanced>{risks}{!model.world && thunder}</Balanced>
                 <h2 className="lx-h">Details</h2>
                 <div className="lx-stack">{details}{past}</div>
               </>

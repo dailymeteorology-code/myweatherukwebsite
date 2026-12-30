@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.60.001 | 2026-12-30 | Patch | — | Location Weather: warning times on the hourly forecast, snow and rain on the top card only | The Christmas list (Dec) |
-| 1.60.000 | 2026-12-30 | Update | — | Location Weather: rain and hours on the forecast, new skies, snow, rain and frost on the cards | The Christmas list (Dec) |
+| 1.61.000 | 2026-12-30 | Update | — | Location Weather: the sky across the whole screen, no gaps on computers, snow to play with | The Christmas list (Dec) |
+| 1.60.001 | 2026-12-30 | Patch | 504e417 | Location Weather: warning times on the hourly forecast, snow and rain on the top card only | The Christmas list (Dec) |
+| 1.60.000 | 2026-12-30 | Update | 09d9957 | Location Weather: rain and hours on the forecast, new skies, snow, rain and frost on the cards | The Christmas list (Dec) |
 | 1.59.002 | 2026-12-30 | Patch | 8e1fae6 | Location Weather: a softer end to the sky | The Christmas list (Dec) |
 | 1.59.001 | 2026-12-30 | Patch | 5eb78dc | Location Weather: Storm Éric's snow and gusts from Snow Watch | The Christmas list (Dec) |
 | 1.59.000 | 2026-12-30 | Update | 008aa58 | Location Weather: the whole forecast on one screen, and a new sky | The Christmas list (Dec) |

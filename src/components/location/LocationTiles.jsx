@@ -7,6 +7,7 @@
    that chart (`layer`, one of LocationCharts.jsx's; `onOpen` from the page), by a press, Enter or the space bar.
    The Moon and the air quality have no such chart and stay as they are. */
 import React from 'react';
+import Balanced from '@/components/location/glance/Balanced';
 import { useUnits } from '@/components/useUnits';
 import { AirTile } from '@/components/location/OutsideCards';
 import {
@@ -156,7 +157,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const obs = model.observed;
 
   return (
-    <div className="lw-tiles">
+    <Balanced className="lw-tiles" least={236}>
       <Tile icon={Thermometer} label="Feels like" layer="temp" onOpen={onOpen}>
         <div className="lw-big">{deg(now.feels)}</div>
         <div className="lw-foot">{feelText}</div>
@@ -301,6 +302,6 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       </Tile>}
       {/* DEFRA's air quality forecast (OutsideCards.jsx, Phase E) */}
       <AirTile outside={outside} />
-    </div>
+    </Balanced>
   );
 }

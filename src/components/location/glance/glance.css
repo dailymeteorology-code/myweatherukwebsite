@@ -1,4 +1,4 @@
-/* Location Weather at a glance (30 Dec 2026): one deep ground the sky runs out into, thin lines in place of glass boxes, no blur (which is
+/* Location Weather at a glance (30 Dec 2026): the sky over the whole screen, on every device, with the page in dark panes over it; no blur (which is
    what made the page stick while scrolling), and every number in the same figures. */
 .lx { --ground: #0d1728; --hair: rgba(255, 255, 255, 0.1); --ink2: rgba(255, 255, 255, 0.84); --ink3: rgba(255, 255, 255, 0.64); --warm: #ffd08a; background: var(--ground); transition: background-color 0.8s ease; font-variant-numeric: tabular-nums; }
 .lx-scene { position: absolute; z-index: 0; top: 0; left: 0; right: 0; height: 330px; overflow: hidden; pointer-events: none; background: #10203a; contain: strict; }
@@ -6,7 +6,8 @@
 .lx-sky, .lx-fall { width: 100%; }
 .lx-land { transform-origin: 0 0; will-change: transform; }
 .lx-fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6, 12, 24, 0.3) 0, rgba(6, 12, 24, 0.12) 26%, rgba(6, 12, 24, 0) 48%), linear-gradient(180deg, transparent 58%, var(--ground) 97%), linear-gradient(180deg, transparent 58%, var(--ground) 97%); /* the same twice: it runs out softly, without a line where the picture ends */ }
-.lx-scene.is-full { position: fixed; inset: 0; height: 100%; }
+.lx-scene.is-full { position: fixed; inset: 0 0 auto; height: 100vh; height: 100lvh; }      /* (the tallest the screen gets, so that a phone's address bar coming and going does not stretch it) */
+.lx-scene.is-behind .lx-fade { background: linear-gradient(180deg, rgba(6, 12, 24, 0.42) 0, rgba(6, 12, 24, 0.12) 46%, rgba(6, 12, 24, 0.34) 100%); }
 .lx-scene.is-full .lx-fade { background: linear-gradient(180deg, rgba(6, 12, 24, 0.22), transparent 30%); }
 
 /* (the canvases over a card's edge are wider than it: they must not widen the page) */
@@ -14,13 +15,16 @@
 /* the weather on the cards (scene/glass.js): behind their words, in front of their glass */
 .lx .lw-wrap :is(.lw-card, .lx-alert) { position: relative; isolation: isolate; }
 .lx-edge, .lx-wet, .lx-ice, .lx-under { position: absolute; pointer-events: none; display: block; }
-.lx-edge { left: -16px; top: -67px; z-index: 3; }
+.lx-edge { left: -16px; top: -141px; z-index: 3; }
+/* the snow can be taken hold of (scene/snowballs.js) */
+.lx-snow-grab, .lx-snow-ball { position: absolute; z-index: 4; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; }
+.lx-snow-grab { left: 0; right: 0; } .lx-snow-ball { border-radius: 50%; } :is(.lx-snow-grab, .lx-snow-ball):active { cursor: grabbing; }
 .lx-wet, .lx-ice { left: 0; top: 0; z-index: -1; border-radius: inherit; }
 .lx-ice { opacity: 0; transition: opacity 2.4s ease; }
 .lx-under { left: 0; top: 100%; z-index: 2; }
 
 /* the cards of the page, flat on the ground */
-.lx .lw-glass:not(.lw-menu, .lw-sh, .lw-pop, .lw-sg) { background: rgba(255, 255, 255, 0.045); -webkit-backdrop-filter: none; backdrop-filter: none; border: 1px solid rgba(255, 255, 255, 0.075); border-radius: 18px; box-shadow: none; animation: none; }
+.lx .lw-glass:not(.lw-menu, .lw-sh, .lw-pop, .lw-sg) { background: rgba(12, 21, 38, 0.74); -webkit-backdrop-filter: none; backdrop-filter: none; border: 1px solid rgba(255, 255, 255, 0.11); border-radius: 18px; box-shadow: none; animation: none; }
 .lx .lw-glass:not(.lw-menu, .lw-sh, .lw-pop, .lw-sg)::before { display: none; }
 .lx .lw-title { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink2); }
 .lx .lw-head { padding: 6px 10px 0; max-width: none; }
@@ -30,7 +34,7 @@
 .lx .lw-wrap > :is(.lw-error, .lw-offline, .lw-loading, .lw-land, .lw-places, .lw-sit) { margin-left: 14px; margin-right: 14px; }
 
 .lx h2 { margin: 0; font-size: 14px; font-weight: 650; color: #fff; letter-spacing: -0.005em; }
-.lx-hero { position: relative; z-index: 1; padding: 12px 18px 10px; min-height: 126px; display: flex; flex-direction: column; justify-content: flex-end; text-shadow: 0 1px 3px rgba(4, 10, 22, 0.6), 0 0 14px rgba(4, 10, 22, 0.55); }
+.lx-hero { position: relative; isolation: isolate; padding: 12px 18px 10px; min-height: 126px; display: flex; flex-direction: column; justify-content: flex-end; text-shadow: 0 1px 3px rgba(4, 10, 22, 0.6), 0 0 14px rgba(4, 10, 22, 0.55); }
 .lx-hero::before { content: ""; position: absolute; z-index: -1; left: -8%; right: 12%; top: 0; bottom: -14px; background: radial-gradient(closest-side, rgba(8, 16, 34, 0.42), rgba(8, 16, 34, 0.24) 55%, transparent); pointer-events: none; }
 .lx-hero-row { display: flex; align-items: center; gap: 14px; }
 .lx-temp { font-size: 76px; font-weight: 250; line-height: 0.95; letter-spacing: -0.05em; margin-left: -3px; }
@@ -51,9 +55,10 @@
 .lx-alert em { font-style: normal; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: rgba(255, 255, 255, 0.14); }
 .lx-alert > svg { flex: none; opacity: 0.6; }
 
-.lx-tabs { position: sticky; top: var(--lx-top, 0px); z-index: 15; display: flex; padding: 0 6px; background: linear-gradient(180deg, transparent, var(--ground) 40%); border-bottom: 1px solid var(--hair); }
-.lx-tabs.is-stuck { background: var(--ground); }
+.lx-tabs { position: sticky; top: var(--lx-top, 0px); z-index: 15; display: flex; padding: 0 6px; background: rgba(12, 21, 38, 0.5); border-bottom: 1px solid var(--hair); transition: background-color 0.2s ease; }
+.lx-tabs.is-stuck { background: rgba(10, 18, 34, 0.94); }
 .lx-tabs button { flex: 1; min-width: 0; height: 38px; border: 0; background: none; color: var(--ink3); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; position: relative; -webkit-tap-highlight-color: transparent; }
+.lx-tabs button:not([aria-selected='true']) { color: var(--ink2); }
 .lx-tabs button[aria-selected='true'] { color: #fff; }
 .lx-tabs button[aria-selected='true']::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: -1px; height: 2px; border-radius: 2px; background: var(--warm); }
 .lx :is(button, a):focus-visible { outline: 2px solid var(--warm); outline-offset: 2px; }
@@ -91,8 +96,8 @@
 .lx-stack > :empty { display: none; }
 .lx-stack .lw-slot { min-width: 0; }
 .lx-part { min-height: calc(100svh - 60px); }
-.lx-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.075); }
-.lx-nums > * { display: block; min-width: 0; min-height: 76px; padding: 9px 8px 8px 12px; border: 0; background: rgba(255, 255, 255, 0.045); color: #fff; font: inherit; text-align: left; }
+.lx-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.11); }
+.lx-nums > * { display: block; min-width: 0; min-height: 76px; padding: 9px 8px 8px 12px; border: 0; background: rgba(12, 21, 38, 0.74); color: #fff; font: inherit; text-align: left; }
 .lx-nums > button { cursor: pointer; }
 .lx-nums > button:active { background: rgba(255, 255, 255, 0.1); }
 .lx-nums :is(span, b, small) { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -106,9 +111,8 @@
 .lx-places .lw-places-row > * { min-width: 0; width: auto; }
 
 /* a computer: the sky over the whole window, and the same pieces on it side by side, with no choices to make */
-.lx-scene.is-behind .lx-fade { background: linear-gradient(180deg, rgba(6, 12, 24, 0.5) 0, rgba(6, 12, 24, 0.14) 46%, rgba(6, 12, 24, 0.34) 100%); }
 @media (min-width: 1024px) {
-  .lx .lw-glass:not(.lw-menu, .lw-sh, .lw-pop, .lw-sg, .lw-place) { background: rgba(12, 21, 38, 0.76); border-color: rgba(255, 255, 255, 0.11); border-radius: 20px; }
+  .lx .lw-glass:not(.lw-menu, .lw-sh, .lw-pop, .lw-sg, .lw-place) { border-radius: 20px; }
   .lx .lw-card { padding: 16px 18px 18px; }
   .lx .lw-title { font-size: 15px; }
   .lx .lw-head { position: relative; top: 0; padding: 14px 32px 0; max-width: 1520px; }
@@ -131,11 +135,20 @@
   .lx .lw-today { margin: 0; }
   .lx-day { height: 46px; }
   .lx-h { font-size: 22px !important; letter-spacing: -0.015em; margin: 34px 2px 14px !important; text-shadow: 0 1px 10px rgba(4, 10, 22, 0.6); }
-  .lx-cols { columns: 2; column-gap: 16px; }
-  .lx-cols > * { break-inside: avoid; margin: 0 0 16px; width: 100%; }
-  .lx-cols > :empty { display: none; }
+  /* the two columns end together: the radar on the left and the last card on the right take what is over */
+  .lx-main > .lx-stack { display: flex; flex-direction: column; }
+  .lx-main > .lx-stack > * { flex: none; }
+  .lx-main > .lx-stack > :last-child { flex: 1 0 auto; }
+  .lx-main #lw-card-radar { display: flex; } .lx-main #lw-card-radar > .lw-card { flex: 1; display: flex; flex-direction: column; min-height: 420px; }
+  .lx-main #lw-card-radar .lw-radar-host { flex: 1; min-height: 0; display: flex; }
+  .lx-main #lw-card-radar .lw-radar:not(.is-full) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .lx-main #lw-card-radar .lw-radar:not(.is-full) .lw-radar-box { flex: 1; min-height: 380px; } .lx-main #lw-card-radar .lw-radar:not(.is-full) .lw-radar-map { position: absolute; inset: 0; height: auto; }
+  /* Balanced.jsx gives each card its column and its rows */
+  .lx .lx-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px; gap: 0 16px; }
+  .lx-cols > * { min-width: 0; margin: 0; }
+  .lx-cols > .lw-slot > .lw-card:only-child { height: 100%; }
   .lx-cols .lw-situations { display: grid; gap: 16px; }
-  .lx .lw-tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+  .lx .lw-tile { min-height: 0; }
   .lx .lw-source { margin: 28px 0 0; }
   .lx .lw-hours { justify-content: space-between; }
   .lx .lw-hours-track { min-width: 100%; justify-content: space-between; }

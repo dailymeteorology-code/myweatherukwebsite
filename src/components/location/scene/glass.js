@@ -10,6 +10,7 @@
 
    Everything lies behind the card's own words. OnCards.jsx says which cards, and what the weather is. */
 import { css, hex, mix } from './look';
+import { Snowballs } from './snowballs';
 
 const R = Math.random, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), soft = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const h1 = (i) => { const s = Math.sin(i * 127.1) * 43758.5453; return s - Math.floor(s); };
@@ -30,7 +31,7 @@ function grain(g) {
 }
 
 /* ── the top edge ── */
-const UP = 66, DOWN = 70, SIDE = 16, STEP = 2;
+const UP = 140, DOWN = 70, SIDE = 16, STEP = 2, FROM = 66;       // px over and under the edge that are drawn on; FROM: where rain and snow begin
 export class Edge {
   constructor(el) { this.el = el; this.c = canvasIn(el, 'lx-edge'); this.drops = []; this.beads = []; this.rings = []; this.flakes = []; this.lumps = []; this.sparks = []; this.w = 0; this.h = null; this.film = 0; this.slide = 9 + R() * 12; this.drawn = 0; this.clock = R() * 60; }
 
@@ -51,16 +52,19 @@ export class Edge {
   /* the drift it is on its way to: hollows and swells, thinner to the ends, deeper on the side the wind blows to */
   full(x, s) { const { w } = this; return s.deep * soft(1, 30, x) * soft(1, 30, w - x) * (0.62 + 0.42 * n1(x / 57 + 3) + 0.14 * n1(x / 17 + 40)) * (1 + s.lean * (x / w - 0.5) * 0.55); }
 
-  step(s, dt, still) {
+  /* `wake`: called when somebody takes hold of the snow */
+  step(s, dt, still, wake) {
     this.size(); if (!this.w) return;
     const { w, h } = this, n = h.length;
     this.clock += dt;
+    if (this.begun && !this.play) this.play = new Snowballs(this, { step: STEP, up: UP, side: SIDE, wake });
+    if (this.play) { this.play.step1(dt, !this.begun || (s.snow <= 0 && s.temp > 0.3)); if (!this.begun && !this.play.list.length) { this.play.end(); this.play = null; } }
     /* snow */
     if (s.snow > 0) {
       if (!this.begun) { this.begun = true; const k = clamp(0.34 + s.lying / 7, 0.34, 0.92); for (let i = 0; i < n; i += 1) h[i] = Math.max(h[i], this.full(i * STEP, s) * k); this.stale = true; }
       const grow = (0.1 + 0.55 * s.snow) * dt;
       for (let i = 0; i < n; i += 1) { const f = this.full(i * STEP, s); if (h[i] < f) h[i] += grow * (1 - h[i] / f); }
-      if (!still) for (let k = w * (0.02 + 0.075 * s.snow) * dt; k > 0; k -= 1) { if (k < 1 && R() > k) break; const v = 26 + R() * 40; this.flakes.push({ x: R() * w - s.blow * 40, y: -UP + R() * 8, v, r: 0.8 + R() * R() * 2, p: R() * 6.3, a: 0 }); }
+      if (!still) for (let k = w * (0.02 + 0.075 * s.snow) * dt; k > 0; k -= 1) { if (k < 1 && R() > k) break; const v = 26 + R() * 40; this.flakes.push({ x: R() * w - s.blow * 40, y: -FROM + R() * 8, v, r: 0.8 + R() * R() * 2, p: R() * 6.3, a: 0 }); }
     } else {
       this.begun = this.begun && Math.max(...h) > 0.3;
       if (this.begun && s.temp > 0.3) { const go = (0.05 + 0.03 * Math.min(6, s.temp) + 0.25 * s.rain) * dt; for (let i = 0; i < n; i += 1) if (h[i] > 0) { h[i] = Math.max(0, h[i] - go * (0.7 + 0.6 * n1(i / 9))); } this.stale = true; }
@@ -88,7 +92,7 @@ export class Edge {
     for (const q of this.lumps) { q.t += dt; q.vy += 420 * dt; q.x += q.vx * dt; q.y += q.vy * dt; if (q.y > DOWN || q.t > 0.9) q.dead = true; }
     /* rain */
     this.film += ((s.rain > 0 ? 1 : 0) - this.film) * Math.min(1, dt * 0.8);
-    if (s.rain > 0 && !still) for (let k = w * (0.018 + 0.11 * s.rain) * dt; k > 0; k -= 1) { if (k < 1 && R() > k) break; const v = 820 + R() * 380 + 200 * s.rain, y = -UP - R() * 30; this.drops.push({ x: 4 + R() * (w - 8) + s.slant * y, y, v, l: 12 + R() * 12 + 8 * s.rain, big: R() }); }
+    if (s.rain > 0 && !still) for (let k = w * (0.018 + 0.11 * s.rain) * dt; k > 0; k -= 1) { if (k < 1 && R() > k) break; const v = 820 + R() * 380 + 200 * s.rain, y = -FROM - R() * 30; this.drops.push({ x: 4 + R() * (w - 8) + s.slant * y, y, v, l: 12 + R() * 12 + 8 * s.rain, big: R() }); }
     for (const d of this.drops) {
       d.y += d.v * dt; d.x += d.v * s.slant * dt;
       const i = Math.round(d.x / STEP), deep = h[i] || 0, top = this.rim(clamp(d.x, 0, w)) - deep;
@@ -170,6 +174,7 @@ export class Edge {
     for (const f of this.flakes) { g.globalAlpha = 0.9 * f.a; g.fillStyle = css(lit); g.beginPath(); g.arc(f.x, f.y, f.r, 0, 6.3); g.fill(); }
     for (const q of this.lumps) { const k = 1 - q.t / 0.9; g.globalAlpha = k; g.fillStyle = css(mix(lit, hex('#a9bfe0'), 0.25)); g.beginPath(); g.arc(q.x, q.y, q.r, 0, 6.3); g.fill(); g.globalAlpha = k * 0.16; g.beginPath(); g.arc(q.x, q.y - 3, q.r * 3.4, 0, 6.3); g.fill(); }
     g.globalAlpha = 1;
+    this.play?.draw(g, s.day);
     if (this.begun) for (const q of this.sparks) {                   // the light catching a crystal here and there
       const v = Math.max(0, Math.sin(this.clock * q.v + q.p)) ** 24, deep = this.h[q.i];
       if (v < 0.05 || deep < 3) continue;
@@ -179,8 +184,8 @@ export class Edge {
     g.restore();
   }
 
-  get busy() { return this.begun || this.film > 0.02 || this.drops.length || this.beads.length || this.flakes.length || this.lumps.length; }
-  end() { this.c.remove(); }
+  get busy() { return this.begun || this.play?.busy || this.film > 0.02 || this.drops.length || this.beads.length || this.flakes.length || this.lumps.length; }
+  end() { this.play?.end(); this.c.remove(); }
 }
 
 /* ── the glass ── */
