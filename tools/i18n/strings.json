@@ -1,5 +1,5 @@
 {
- "made": "2026-12-30T19:44:30.754Z",
+ "made": "2026-12-30T19:49:12.795Z",
  "files": 373,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -2624,6 +2624,7 @@
   "Laid under",
   "Lake",
   "Land heats faster than the sea in sunshine, so cooler sea air flows inland during the afternoon. Where breezes meet, air rises and showers can form.",
+  "Land photo",
   "Land, or no value there.",
   "Landmark",
   "Language",
@@ -8028,6 +8029,7 @@
   "Member {0}: {1}",
   "Met Office · {0} · Blitzortung · GeoNames",
   "Met Office radar via AWS{0}{1}",
+  "Meteosat picture from {0}",
   "mid {0}",
   "mid {0}%",
   "milder air above, up to {0} m",

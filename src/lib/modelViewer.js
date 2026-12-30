@@ -1164,7 +1164,7 @@ function drawPressure(ctx, P, X, Y, R, u, st, keep) {
 export const MAP_STYLES = {
   light: { label: 'Light', base: 'basemap_light.png?v=strata1', glass: 'light', coast: 'rgba(11,26,49,0.5)', border: 'rgba(11,26,49,0.32)', text: '#0B1A31', halo: 'rgba(255,255,255,0.94)', bg: '#9fbbd8' },
   dark: { label: 'Dark', base: 'basemap.png', glass: 'dark', coast: 'rgba(226,236,248,0.62)', border: 'rgba(226,236,248,0.42)', text: '#f2f6fb', halo: 'rgba(6,10,18,0.8)', bg: '#0e1b2a' },
-  satellite: { label: 'Satellite', base: 'sat_day.jpg', detail: true, glass: 'dark', coast: 'rgba(255,255,255,0.5)', border: 'rgba(255,255,255,0.4)', text: '#ffffff', halo: 'rgba(0,0,0,0.75)', bg: '#06111f' },
+  satellite: { label: 'Land photo', base: 'sat_day.jpg', detail: true, glass: 'dark', coast: 'rgba(255,255,255,0.5)', border: 'rgba(255,255,255,0.4)', text: '#ffffff', halo: 'rgba(0,0,0,0.75)', bg: '#06111f' },
   realtime: { label: 'Real-time', base: null, glass: 'dark', coast: 'rgba(255,255,255,0.45)', border: 'rgba(255,255,255,0.35)', text: '#ffffff', halo: 'rgba(0,0,0,0.75)', bg: '#050a14' },
 };
 

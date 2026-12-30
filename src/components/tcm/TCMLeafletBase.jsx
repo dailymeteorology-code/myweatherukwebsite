@@ -60,7 +60,7 @@ export const MAP_STYLES = {
     dark: false,
   },
   satellite: {
-    label: 'Satellite',
+    label: 'Land photo',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles © <a href="https://www.esri.com/">Esri</a> — Source: Esri, Maxar, Earthstar Geographics, GIS User Community',
     subdomains: [],

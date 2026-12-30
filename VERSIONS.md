@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.65.000 | 2026-12-30 | Update | — | Warnings: a page of their own on phones, in short on the Location page | The Christmas list (Dec) |
-| 1.64.000 | 2026-12-30 | Update | — | Model Data: a new way to find and choose layers | The Christmas list (Dec) |
+| 1.65.001 | 2026-12-30 | Patch | — | The satellite layer is live | The Christmas list (Dec) |
+| 1.65.000 | 2026-12-30 | Update | 215634f | Warnings: a page of their own on phones, in short on the Location page | The Christmas list (Dec) |
+| 1.64.000 | 2026-12-30 | Update | 039fb6a | Model Data: a new way to find and choose layers | The Christmas list (Dec) |
 | 1.63.001 | 2026-12-30 | Patch | 458c5f2 | Lightning wherever the storm sky moves | The Christmas list (Dec) |
 | 1.63.000 | 2026-12-30 | Update | — | Location Weather: lightning, snow in cm, one menu, a new radar card; updates without a restart | The Christmas list (Dec) |
 | 1.62.000 | 2026-12-30 | Update | 8af0e16 | Location Weather: a new day card, and a range that follows the temperature | The Christmas list (Dec) |

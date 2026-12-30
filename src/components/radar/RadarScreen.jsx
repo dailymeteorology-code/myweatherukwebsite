@@ -381,18 +381,30 @@ export default function RadarScreen() {
     }))).addTo(m);
   }, [strikes]);
 
-  /* satellite: Meteosat's GeoColour picture from EUMETSAT, under the rain */
+  /* satellite: Meteosat's GeoColour picture from EUMETSAT, under the rain. The time of the newest picture is always asked for by name: without one
+     the service gave some old picture (30 Dec 2026: a sunlit Atlantic at seven in the evening; the user: "it shows a pre made satellite photo but I
+     want the live photo"). A new picture comes every ten minutes, and is looked for every two. */
+  const [satTime, setSatTime] = useState(null);
+  useEffect(() => {
+    if (!layers.satellite || !active) return undefined;
+    let alive = true;
+    const look = () => fetch('/api/modeldata/live/catalog', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null))
+      .then((c) => { const t = c?.products?.sat_geo?.times?.at(-1); if (alive && t) setSatTime(new Date(t).toISOString()); }).catch(() => {});
+    look();
+    const every = setInterval(look, 2 * 60e3);
+    return () => { alive = false; clearInterval(every); };
+  }, [layers.satellite, active]);
   useEffect(() => {
     const m = mapRef.current;
     if (!m) return undefined;
-    if (!layers.satellite) return undefined;
+    if (!layers.satellite || !satTime) return undefined;
     const sat = L.tileLayer.wms(SAT_WMS, {
-      layers: 'mtg_fd:rgb_geocolour', format: 'image/png', transparent: true, version: '1.3.0', pane: 'sat', opacity: 0.85,
+      layers: 'mtg_fd:rgb_geocolour', format: 'image/png', transparent: true, version: '1.3.0', pane: 'sat', opacity: 1, time: satTime,
       attribution: 'satellite © EUMETSAT',
     }).addTo(m);
     satLayer.current = sat;
     return () => { sat.remove(); satLayer.current = null; };
-  }, [layers.satellite]);
+  }, [layers.satellite, satTime]);
 
   /* pressure lines: the isobars of the sea-level pressure at the time on show. For the radar's times, Model Data's
      15-minute analysis (the UKV corrected to the stations, made every 15 minutes, always there); ahead, the forecast
@@ -553,7 +565,7 @@ export default function RadarScreen() {
             return (
               <div key={l.id} className="rs-layer">
                 <span className="rs-layer-icon" aria-hidden="true"><Icon /></span>
-                <span className="rs-layer-text"><b>{l.name}</b><small>{l.id === 'lightning' && layers.lightning && strikes ? `${strikes.length.toLocaleString()} strikes in the last 3 hours` : l.note}</small></span>
+                <span className="rs-layer-text"><b>{l.name}</b><small>{l.id === 'satellite' && layers.satellite && satTime ? `Meteosat picture from ${hhmm(Date.parse(satTime))}` : l.id === 'lightning' && layers.lightning && strikes ? `${strikes.length.toLocaleString()} strikes in the last 3 hours` : l.note}</small></span>
                 <button type="button" role="switch" aria-checked={!!layers[l.id]} aria-label={l.name} className="lq-switch" onClick={() => flip(l.id)} />
               </div>
             );
