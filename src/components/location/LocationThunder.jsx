@@ -114,7 +114,7 @@ export default function LocationThunder({ model }) {
       {info && (
         <div className="lw-tmeans">
           <dl>{THUNDER_LEVELS.map((l) => <div key={l.key}><dt><i style={{ background: l.colour }} />{l.word}</dt><dd>{l.means}</dd></div>)}</dl>
-          <p>Severe storms bring hail of 2 cm or more, damaging gusts or a tornado. Lightning alone, however likely, is never more than a slight risk.</p>
+          <p>Severe storms bring hail of 0.8 inches or more, damaging gusts or a tornado. Lightning alone, however likely, is never more than a slight risk.</p>
         </div>
       )}
     </div>

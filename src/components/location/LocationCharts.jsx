@@ -11,6 +11,7 @@ import { useUnits } from '@/components/useUnits';
 import {
   ChartSpline, Check, CloudRain, Wind, Thermometer, CloudFog, Cloud, Droplets, Gauge, Sun, CloudLightning, Snowflake,
 } from 'lucide-react';
+import { fallen, inHour } from '@/lib/location/fall';
 import { amountOf, atClock, isWet, beginsAt, compass, condLabel, dayLead, drySky, hhmm, hourOf, longDay, uvWord, visWord, PRECIP_KINDS, KIND_KEYS, SNOW_CHANCE, snowChance, onward, fogLikely, wxWords } from '@/lib/ukvLocation';
 import WxIcon from '@/components/location/WxIcon';
 
@@ -483,7 +484,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         return (
           <>{tipHead(t, h)}
             <div>Temperature <b>{deg(v('t2', t, hs, T))}</b> · feels {deg(v('feels', t, hs.filter((x) => x.feels != null), T))}</div>
-            {amountOf(h) != null && <div>{amountOf(h) >= 0.05 ? <><b>{U.fmtRain(amountOf(h))}</b> {`of ${what}`}{h.span > 1 ? ` in ${SPANS[h.span] ?? h.span} hours` : ''}</> : h.likely ? POSSIBLE[h.kind] : isWet(h.cond) ? `A trace of ${what}` : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>}
+            {amountOf(h) != null && <div>{amountOf(h) >= 0.05 ? <><b>{fallen(inHour(h), U).join(' ')}</b> {`of ${what}`}{h.span > 1 ? ` in ${SPANS[h.span] ?? h.span} hours` : ''}</> : h.likely ? POSSIBLE[h.kind] : isWet(h.cond) ? `A trace of ${what}` : 'Dry'}{h.pRain != null ? ` · chance ${h.pRain}%` : ''}</div>}
             <div>Wind {U.fmtWind(v('wind', t))} {compass(hourAt(t).wdir)}{gust != null ? `, gusts ${U.fmtWind(gust)}` : ''}</div>
           </>
         );
@@ -534,7 +535,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     legend = [['Temperature', 'linear-gradient(90deg,#4fc8f0,#f2d43c,#ff7a2f)'], ['Feels like', 'rgba(255,255,255,0.75)'], ['Dew point', '#7fe0cf']];
   } else if (metric === 'rain') {
     /* each bar in the colour of what is falling (PRECIP_KINDS, as on the precipitation card) */
-    const bars = fs.filter((h) => h.span > 0).map((h) => [h.t - h.span * 36e5, h.t, U.precip((amountOf(h) ?? 0) / h.span), (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
+    const bars = fs.filter((h) => h.span > 0).map((h) => [h.t - h.span * 36e5, h.t, Number(fallen(inHour(h), U)[0]) / h.span, (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
     const left = domain(bars.map((b) => b[2]), { min: 0, span: U.precipUnit === 'in' ? 0.04 : 1 });
     left.fmt = (x) => (x ? `${x}` : '0');
     const right = { lo: 0, hi: 100, ticks: [0, 50, 100], fmt: (x) => `${x}%` }, chance = has('pRain');
@@ -545,15 +546,15 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
         const h = fs.find((x) => x.span > 0 && t >= x.t - x.span * 36e5 && t < x.t) || hourAt(t);
         return (
           <>{tipHead(t)}
-            <div><b>{U.fmtRain(amountOf(h) ?? 0)}</b> {h.span > 1 ? `in the ${h.span === 6 ? 'six' : 'three'} hours to ${hhmm(h.t)}` : `in the hour to ${hhmm(h.t)}`}{amountOf(h) >= 0.05 ? ` · ${(PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).long || (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name}` : ''}</div>
+            <div><b>{fallen(inHour(h), U).join(' ')}</b> {h.span > 1 ? `in the ${h.span === 6 ? 'six' : 'three'} hours to ${hhmm(h.t)}` : `in the hour to ${hhmm(h.t)}`}{amountOf(h) >= 0.05 ? ` · ${(PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).long || (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).name}` : ''}</div>
             {chance && <div>Chance of rain {rnd(v('pRain', t))}%</div>}
           </>
         );
       },
     };
-    legend = [...(kinds.length ? kinds : ['rain']).map((k) => [`${PRECIP_KINDS[k].name} (${U.precipUnit} per hour)`, PRECIP_KINDS[k].bottom]), ...(chance ? [['Chance of rain', '#9fd8ff']] : [])];
+    legend = [...(kinds.length ? kinds : ['rain']).map((k) => [`${PRECIP_KINDS[k].name} (${U.precipUnit === 'in' ? 'in' : k === 'snow' || k === 'sleet' ? 'cm' : 'mm'} per hour)`, PRECIP_KINDS[k].bottom]), ...(chance ? [['Chance of rain', '#9fd8ff']] : [])];
     const each = Math.max(1, ...fs.map((h) => h.span || 1));             // what one point of the dashed line stands for
-    note = !chance ? `Bars show each hour’s precipitation in ${U.precipUnit} per hour, coloured by what falls.` : `Bars show each hour’s precipitation in ${U.precipUnit} per hour, coloured by what falls; three- and six-hour totals further ahead are spread over their hours. The dashed line is the chance of 0.1 mm or more in ${each > 1 ? `each ${each} hours` : 'the hour'}, just enough to wet the ground: at 30% it rains about 3 times in 10.`;
+    note = !chance ? `Bars show what falls each hour, coloured by what it is: ${U.precipUnit === 'in' ? 'in inches, snow and sleet as they lie on the ground' : 'rain in mm, snow and sleet in cm as they lie on the ground'}.` : `Bars show what falls each hour, coloured by what it is: ${U.precipUnit === 'in' ? 'in inches, snow and sleet as they lie on the ground' : 'rain in mm, snow and sleet in cm as they lie on the ground'}; three- and six-hour totals further ahead are spread over their hours. The dashed line is the chance of 0.1 mm or more in ${each > 1 ? `each ${each} hours` : 'the hour'}, just enough to wet the ground: at 30% it rains about 3 times in 10.`;
   } else if (metric === 'wind') {
     const left = domain(fs.flatMap((h) => [U.windSpeed(h.wind), U.windSpeed(h.gust)]), { min: 0, span: 10 });
     left.fmt = (x) => `${x}`;

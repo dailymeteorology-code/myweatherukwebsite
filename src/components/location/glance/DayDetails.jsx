@@ -12,6 +12,7 @@ import { MoonDisc, SunArc } from '@/components/location/LocationTiles';
 import { severityFill, severityInk, warningIcon, warningName } from '@/components/location/LocationWarnings';
 import { eventIn } from '@/lib/location/event';
 import { cmText, snowRiskLevel } from '@/lib/frostKey';
+import { fallen, inPart } from '@/lib/location/fall';
 import { atClock, compass, condLabel, hhmm, moonPhase, nextDay, partSeen, sourceName, sunElevation, sunTimes, thunderRisk, ukDay, uvWord, visWord, weatherBetween } from '@/lib/ukvLocation';
 
 const HOUR = 36e5;
@@ -77,11 +78,11 @@ export function PartsTable({ parts, chosen, onChoose, noSnow, nowMs = Date.now()
         ))}
       </tr></thead>
       <tbody>
-        {any((p) => p.pRain != null || p.rain >= 0.1) && row(Umbrella, 'Rain', (p) => {
+        {any((p) => p.pRain != null || p.rain >= 0.1) && row(Umbrella, any((p) => p.rain >= 0.1 && ['snow', 'sleet', 'mix'].includes(p.fallKind)) ? 'Rain or snow' : 'Rain', (p) => {
           const kind = p.rain >= 0.1 ? KINDS[p.fallKind] : null;
-          return <>{p.pRain != null && <b>{pct(p.pRain)}</b>}<small>{p.rain >= 0.1 ? U.fmtRain(p.rain, p.rain >= 10 ? 0 : 1) : 'Dry'}</small>{kind && <small className="lx-dc-kind" style={{ color: kind[1] }}>{kind[0]}</small>}</>;
+          return <>{p.pRain != null && <b>{pct(p.pRain)}</b>}{p.rain < 0.1 ? <small>Dry</small> : p.fallKind === 'mix' ? <><small>{fallen({ mm: p.rain - (p.snow ?? 0) }, U).join(' ')}</small><small>{fallen({ ...inPart(p), kind: 'snow' }, U).join(' ')}</small></> : <small>{fallen(inPart(p), U).join(' ')}</small>}{kind && <small className="lx-dc-kind" style={{ color: kind[1] }}>{kind[0]}</small>}</>;
         })}
-        {!noSnow && any((p) => p.frost && (p.frost.chance >= 5 || p.frost.cm >= 0.2)) && row(Snowflake, 'Snow', (p) => <><b>{pct(p.frost?.chance)}</b>{p.frost?.cm >= 0.2 && <small>{cmText(p.frost.cm)}</small>}</>, 'MWUK FROST')}
+        {!noSnow && any((p) => p.frost && (p.frost.chance >= 5 || p.frost.cm >= 0.2)) && row(Snowflake, 'Snow chance', (p) => <b>{pct(p.frost?.chance)}</b>, 'MWUK FROST')}
         {any((p) => thunderRisk(p.thunder)) && row(Zap, 'Thunder', (p) => { const ts = thunderRisk(p.thunder); return ts ? <><b style={{ color: ts.colour }}>{pct(p.thunder.p)}</b><small>{ts.word}</small></> : <small>—</small>; }, 'TCM NOVA')}
         {row(Wind, 'Wind', (p) => (p.wind == null ? '—' : <><b className="lx-dc-wind">{p.wdir != null && <ArrowDown size={12} strokeWidth={2.8} style={{ transform: `rotate(${p.wdir}deg)` }} aria-label={compass(p.wdir)} />}{U.fmtWind(p.wind)}</b></>))}
         {any((p) => p.gust != null) && row(Waves, 'Gusts', (p) => <b className={p.gust >= 45 ? 'is-strong' : undefined}>{p.gust == null ? '—' : U.fmtWind(p.gust)}</b>)}

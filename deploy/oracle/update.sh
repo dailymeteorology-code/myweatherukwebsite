@@ -8,10 +8,11 @@
 # itself, is tried again, six times at most.) Otherwise:
 #   1. it moves the code to the new commit; the database, uploads and .env are git-ignored and stay as they are;
 #   2. it lays /srv/mwuk/local over it: the files the PC's builds always took from its own copy, not from git;
-#   3. it installs packages, if their lists changed;
+#   3. it installs packages, if their lists changed (more than the site's own version number);
 #   4. it builds the page beside the live one and swaps it in (the old build's files stay a fortnight, for tabs
 #      still open on it);
-#   5. it restarts the site, if the server's code, its Python or these settings changed.
+#   5. it restarts the site, if something the running site has read changed (deploy/oracle/needs-restart.mjs): a restart
+#      stops the model maps that are being made, so a change of the page alone does without one.
 # --force: all of it, whatever changed.
 set -euo pipefail
 export PATH=/usr/local/bin:$PATH          # Node is there; sudo on Oracle Linux leaves it off the path
@@ -40,12 +41,15 @@ if [ "$TRIES" -ge 6 ] && [ "$FORCE" = 0 ]; then exit 0; fi
 echo "$NEW $((TRIES + 1))" > "$ROOT/tries"
 CHANGED=$(as git diff --name-only "$DONE" "$NEW" || true)
 has() { [ "$FORCE" = 1 ] || grep -qE "$1" <<<"$CHANGED"; }
+# the packages: package.json and its lock also hold the site's version, which every save raises
+PACKAGES=$(as git diff -U0 "$DONE" "$NEW" -- package.json package-lock.json | grep -E '^[+-] ' | grep -vE '^[+-] +"version": ' || true)
+packages() { [ "$FORCE" = 1 ] || [ -n "$PACKAGES" ]; }
 echo "updating ${OLD:0:7} -> ${NEW:0:7}"
 
 as git reset --quiet --hard "$NEW"
 if [ -d "$ROOT/local" ]; then as cp -a "$ROOT/local/." "$APP/"; fi
 
-if has '^package(-lock)?\.json$' || [ ! -d node_modules ]; then
+if packages || [ ! -d node_modules ]; then
   as npm ci --no-audit --no-fund --loglevel=error
 fi
 if has '^deploy/oracle/requirements\.txt$'; then
@@ -72,8 +76,11 @@ if has '^(src/|public/|index\.html$|vite\.config|tailwind\.config|postcss\.confi
   rm -rf dist-old
 fi
 
-# the server, if its code, its Python or these settings changed (or it is not running)
-if has '^(server/|tools/|package(-lock)?\.json$|deploy/oracle/)' || ! systemctl is-active --quiet mwuk; then
+# the server, if something it has read changed: its code, its Python, its settings, its packages (or it is not running). Should the
+# question itself fail, it is restarted.
+WHY=$(as node deploy/oracle/needs-restart.mjs <<<"$CHANGED" || echo "(not known)")
+if packages || [ -n "$WHY" ] || has '^deploy/oracle/(mwuk\.(env|service)|requirements\.txt)$' || ! systemctl is-active --quiet mwuk; then
+  echo "restarting for: ${WHY//$'\n'/ }"
   systemctl restart mwuk
 fi
 echo "$NEW" > "$ROOT/built"

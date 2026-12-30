@@ -1,6 +1,5 @@
-/* The weather on the cards (glass.js): which of them it falls on, and how much of it there is. The top edge is one card's only: the warning
-   when there is one, otherwise the first card of the page (30 Dec 2026, the user: "always on the top card, so if there is a warning it should only
-   be on that card"). The glass is every card in sight. It rests out of sight; with the sky set to stand still, snow, drops and frost are there but do not move. */
+/* The weather on the cards (glass.js): which of them it falls on, and how much of it there is. The top edge is one card's only: the first
+   of the page (30 Dec 2026, the user: "always on the top card"). The glass is every card in sight. It rests out of sight; with the sky set to stand still, snow, drops and frost are there but do not move. */
 import { useEffect, useRef } from 'react';
 import { Edge, Pane } from './glass';
 import { lookOf } from './look';
@@ -8,8 +7,6 @@ import { lookOf } from './look';
 const shown = (el) => el.offsetParent !== null && el.offsetHeight > 20;
 /* `page`: this place's own page (a phone keeps the one of its Home tab beside it, out of sight) */
 function edgesNow(page) {
-  const alert = [...page.querySelectorAll('.lx-alert')].find(shown);
-  if (alert) return [alert];
   const top = (el) => el.getBoundingClientRect().top;
   return [...page.querySelectorAll('.lw-wrap .lw-card')].filter(shown).sort((a, b) => top(a) - top(b)).slice(0, 1);
 }

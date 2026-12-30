@@ -207,11 +207,11 @@ test('storms are spoken of where they are forecast, not for the fuel alone', () 
 
 test('hail: none large without wind shear, and none to speak of where it melts on the way down', () => {
   assert.equal(hailSize(3251, 16, null, 28), null, 'Singapore');
-  assert.equal(hailSize(2500, 20, 3000), 'Hail 1 to 2 cm', 'much energy, no shear');
-  assert.equal(hailSize(1200, 60, 3000), 'Large hail, 2 to 4 cm, possible');
-  assert.equal(hailSize(2200, 90, 3000), 'Very large hail, over 4 cm, possible', 'supercells');
-  assert.equal(hailSize(2200, 90, 3900), 'Large hail, 2 to 4 cm, possible', 'supercells in hot air');
-  assert.equal(hailSize(300, 30, 1500), 'Small hail, under 1 cm', 'a cold April shower');
+  assert.equal(hailSize(2500, 20, 3000), 'Hail 0.4 to 0.8 inches', 'much energy, no shear');
+  assert.equal(hailSize(1200, 60, 3000), 'Large hail, 0.8 to 1.6 inches, possible');
+  assert.equal(hailSize(2200, 90, 3000), 'Very large hail, over 1.6 inches, possible', 'supercells');
+  assert.equal(hailSize(2200, 90, 3900), 'Large hail, 0.8 to 1.6 inches, possible', 'supercells in hot air');
+  assert.equal(hailSize(300, 30, 1500), 'Small hail, under 0.4 inches', 'a cold April shower');
   assert.equal(hailSize(300, 30, 3800), null, 'a warm one');
   assert.equal(hailSize(100, 30, 1500), null);
 });

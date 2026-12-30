@@ -41,7 +41,7 @@ export function stormType(cape, shearKmh) {
   if (kt >= 20) return { type: 'Clusters or lines of storms', words: 'moderate wind shear: storms in clusters or lines that last longer' };
   return { type: 'Short-lived storms', words: 'weak wind shear: single storms that grow and die away within an hour' };
 }
-const HAIL = ['Small hail, under 1 cm', 'Hail 1 to 2 cm', 'Large hail, 2 to 4 cm, possible', 'Very large hail, over 4 cm, possible'];
+const HAIL = ['Small hail, under 0.4 inches', 'Hail 0.4 to 0.8 inches', 'Large hail, 0.8 to 1.6 inches, possible', 'Very large hail, over 1.6 inches, possible'];
 /** `frz`: the freezing level in metres; where the forecast has none (abroad) the temperature `t2` stands in, at 6 °C a kilometre. */
 export function hailSize(cape, shearKmh, frz, t2 = null) {
   if (cape == null || cape < 150) return null;

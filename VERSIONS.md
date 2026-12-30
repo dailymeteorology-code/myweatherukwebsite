@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.62.000 | 2026-12-30 | Update | — | Location Weather: a new day card, and a range that follows the temperature | The Christmas list (Dec) |
+| 1.63.000 | 2026-12-30 | Update | — | Location Weather: lightning, snow in cm, one menu, a new radar card; updates without a restart | The Christmas list (Dec) |
+| 1.62.000 | 2026-12-30 | Update | 8af0e16 | Location Weather: a new day card, and a range that follows the temperature | The Christmas list (Dec) |
 | 1.61.000 | 2026-12-30 | Update | 8a6df60 | Location Weather: the sky across the whole screen, no gaps on computers, snow to play with | The Christmas list (Dec) |
 | 1.60.001 | 2026-12-30 | Patch | 504e417 | Location Weather: warning times on the hourly forecast, snow and rain on the top card only | The Christmas list (Dec) |
 | 1.60.000 | 2026-12-30 | Update | 09d9957 | Location Weather: rain and hours on the forecast, new skies, snow, rain and frost on the cards | The Christmas list (Dec) |

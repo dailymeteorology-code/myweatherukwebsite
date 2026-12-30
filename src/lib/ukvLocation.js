@@ -530,7 +530,7 @@ export function partSeen(hours, from, to) {
   const strongest = hs.reduce((a, b) => ((b.wind ?? -1) > (a?.wind ?? -1) ? b : a), null), rh = v('rh'), pr = fell.filter((h) => h.pRain != null);
   return {
     from, to, hi: max(v('t2')), lo: min(v('t2')), cond: most ? most.cond : skyCond(hs), windy: hs.filter((h) => h.windy).length >= 2, rain, pRain: pr.length ? Math.round(chanceOver(pr.map((h) => ({ p: h.pRain, span: h.span })), 0)) : null,
-    fallKind: most?.kind || null, wind: strongest?.wind ?? null, wdir: strongest?.wdir ?? null, gust: max(v('gust')), feelsLo: min(v('feels')), feelsHi: max(v('feels')), rh: rh.length ? rh.reduce((a, b) => a + b, 0) / rh.length : null, vis: min(v('vis')), thunder: null, frost: null,
+    fallKind: most?.kind || null, snow: fell.reduce((s, h) => s + (snowIn(h) ?? 0), 0), cm: newLying(fell), wind: strongest?.wind ?? null, wdir: strongest?.wdir ?? null, gust: max(v('gust')), feelsLo: min(v('feels')), feelsHi: max(v('feels')), rh: rh.length ? rh.reduce((a, b) => a + b, 0) / rh.length : null, vis: min(v('vis')), thunder: null, frost: null,
   };
 }
 /* yesterday from its observed hours: its high and low, and the weather that mattered most in its daytime */
@@ -1093,13 +1093,15 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const sc = max(vals('snowCond'));
   return {
     kind, from, to, start, partial: cover < 0.95, hi, lo, cond, windy: inst.filter((s) => s.windy).length >= 2 || (strongest && windyOf(strongest)),
-    rain, snow, pRain, fallKind, wind: strongest?.wind ?? null, wdir: strongest?.wdir ?? null, gust: max(vals('gust')),
+    rain, snow, cm: newLying(amt), pRain, fallKind, wind: strongest?.wind ?? null, wdir: strongest?.wdir ?? null, gust: max(vals('gust')),
     feelsLo: min(vals('feels')), feelsHi: max(vals('feels')), uvi, rh: rhs.length ? rhs.reduce((s, x) => s + x, 0) / rhs.length : null,
     rainTop: halves.length && halves.length === amt.length ? max(halves.map((s) => s.rainTop).filter((v) => v != null)) : null,
     vis: min(vals('vis')), snowCond: sc, thunder, frost: frostOver(base.frost, from, to),
     models: [...new Set([...inst, ...amt].map((s) => s.model).filter(Boolean))],
   };
 }
+/* what most of a day's rain and snow falls as: snow in either half is said, being what people look for */
+const heaviestKind = (parts) => { const wet = parts.filter((p) => p.fallKind && p.rain >= 0.1); return wet.find((p) => p.fallKind === 'snow')?.fallKind ?? wet.sort((a, b) => b.rain - a.rain)[0]?.fallKind ?? null; };
 /** The weather between two moments, as a part of a day has it ({ cond, hi, lo, pRain, gust… }); null where the forecast does not reach. */
 export const weatherBetween = (model, from, to, nowMs = Date.now()) => (model.outlook?.steps?.length ? partOfDay('night', from, to, { steps: model.outlook.steps, base: model, nowMs }) : null);
 /* A half-day can be wet by its chance alone, with no rain in any of its hours, mostly past two days ahead: "Showers, 73 %"
@@ -1189,7 +1191,7 @@ export function outlookOf(resp, base, nowMs = Date.now()) {
       hi: Math.max(...parts.map((p) => p.hi ?? -99)), lo: Math.min(...parts.map((p) => p.lo ?? 99)), hiAt: null, loAt: null,      // shape() puts the day's own here
       cond: (dayPart || nightPart).cond, windy: (dayPart || nightPart).windy,
       pRain: Math.round(chanceOver(parts.map((p) => ({ p: p.pRain ?? 0, span: 12 })), (d18 - nowMs) / 864e5)),
-      rain: parts.reduce((s, p) => s + p.rain, 0), snow: parts.reduce((s, p) => s + p.snow, 0),
+      rain: parts.reduce((s, p) => s + p.rain, 0), snow: parts.reduce((s, p) => s + p.snow, 0), cm: parts.reduce((s, p) => s + p.cm, 0), fallKind: heaviestKind(parts),
       frost: fd, thunder, sun: sunTimes(day, lat, lon), moon: moonPhase(d18 + 6 * 36e5),
       models: [...new Set(parts.flatMap((p) => p.models))],
       partial: parts.some((p) => p.partial) || (!nightPart && !isToday),

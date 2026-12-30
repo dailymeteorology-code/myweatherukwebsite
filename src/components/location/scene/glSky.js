@@ -4,7 +4,7 @@
    there is a preip falling, the clouds should be fully filled in, not random spots"). Numbers from look.js. */
 const VERT = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
 const FRAG = `precision highp float;
-uniform vec2 R;uniform float T,HZ,ASP,PAN,COV,HIGH,THICK,FOG,STARS,AUR,BOW,FLASH,LOW,DAY,RAIN,LIT,SEL,FULL,LUMP,SIZE,STREAK,HAZE;
+uniform vec2 R;uniform float T,HZ,ASP,PAN,COV,HIGH,THICK,FOG,STARS,AUR,BOW,FLASH,FX,LOW,DAY,RAIN,LIT,SEL,FULL,LUMP,SIZE,STREAK,HAZE;
 uniform vec2 SUN,MOON,DR;uniform vec3 BC;uniform vec3 Z,H,G,CL,CS,FT;uniform sampler2D N;
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture2D(N,(i+f+.5)/256.).r;}
 float f3(vec2 p){return .55*n(p)+.29*n(p*2.03+17.3)+.16*n(p*4.1+31.7);}
@@ -41,7 +41,7 @@ void main(){
         lit=mix(lit,lit*.5+.16+.5*f,smoothstep(.75,1.,COV));
         vec3 k=mix(CS,CL,lit);k*=1.-.3*THICK*smoothstep(thr,thr+.45,f);
         k+=G*up*exp(-ds*3.4)*(1.-d)*.5*(1.-THICK*.7);
-        k+=vec3(.8,.86,1.)*FLASH*(.35+.9*f)*exp(-abs(q.x-ASP*.62)*1.5);
+        k+=vec3(.8,.86,1.)*FLASH*(.06+(.2+1.3*f*f)*exp(-pow((q.x-ASP*FX)*2.1,2.)));
         c=mix(c,k,d*mix(1.,.62,smoothstep(.16,0.,h)));}
     }
     if(FULL>.01){
@@ -52,7 +52,7 @@ void main(){
       float sc=smoothstep(.47,.74,f5(vec2(p.x*1.1,p.y*1.5)*SIZE+DR*1.9+7.));k=mix(k,CS*.86,sc*.55*RAIN*LUMP);
       k+=(CL*1.12-k)*up*exp(-ds*2.4)*.42*(1.-THICK*.8);
       k+=G*LOW*up*exp(-h*4.)*exp(-abs(q.x-SUN.x*ASP)*.9)*.3*(1.-THICK*.6);
-      k+=vec3(.8,.86,1.)*FLASH*(.25+.9*f)*exp(-abs(q.x-ASP*.62)*1.3);
+      k+=vec3(.8,.86,1.)*FLASH*(.07+(.16+1.5*f*f)*exp(-pow((q.x-ASP*FX)*2.,2.)-pow((h-.62)*1.5,2.)));
       c=mix(c,k,FULL);
     }
     c=mix(c,H,smoothstep(mix(.2,.34,FULL),0.,h)*mix(.5,.72,FULL));
@@ -62,7 +62,7 @@ void main(){
   c+=(h1(gl_FragCoord.xy+fract(T))-.5)/160.;
   gl_FragColor=vec4(c,1.);
 }`;
-const NAMES = ['R', 'T', 'HZ', 'ASP', 'PAN', 'COV', 'HIGH', 'THICK', 'FOG', 'STARS', 'AUR', 'BOW', 'FLASH', 'LOW', 'DAY', 'RAIN', 'LIT', 'SEL', 'FULL', 'LUMP', 'SIZE', 'STREAK', 'HAZE', 'SUN', 'MOON', 'DR', 'BC', 'Z', 'H', 'G', 'CL', 'CS', 'FT', 'N'];
+const NAMES = ['R', 'T', 'HZ', 'ASP', 'PAN', 'COV', 'HIGH', 'THICK', 'FOG', 'STARS', 'AUR', 'BOW', 'FLASH', 'FX', 'LOW', 'DAY', 'RAIN', 'LIT', 'SEL', 'FULL', 'LUMP', 'SIZE', 'STREAK', 'HAZE', 'SUN', 'MOON', 'DR', 'BC', 'Z', 'H', 'G', 'CL', 'CS', 'FT', 'N'];
 
 /** draws on `canvas`; null where there is no graphics chip to do it */
 export function makeSky(canvas) {

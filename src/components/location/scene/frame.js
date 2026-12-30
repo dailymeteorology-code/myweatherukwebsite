@@ -6,10 +6,10 @@ import { drawLand, madeUp, ridgesOf } from './land';
 
 export const moonLit = (ms) => { const p = (((ms - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % 29.530588 + 29.530588) % 29.530588 / 29.530588; return (0.5 - p) * 2 * Math.PI; };       // 0 full, ±π new
 
-export function skyNumbers(cur, { W, H, hz, view, wide, clock, drift, ms, flash = 0 }) {
+export function skyNumbers(cur, { W, H, hz, view, wide, clock, drift, ms, flash = 0, flashAt = 0.6 }) {
   const left = view - wide / 2, X = (az) => (((az - left + 540) % 360) - 180) / wide;
   const up = (e) => 1 - hz + (e >= 0 ? hz * 0.86 * Math.sin(Math.min(90, e) * Math.PI / 180) ** 0.82 : e * 0.006);
-  return { T: clock, HZ: 1 - hz, ASP: W / H, PAN: (view - 180) / 60, COV: cur.cover, HIGH: cur.high, THICK: cur.thick, FOG: cur.fog, STARS: cur.stars, AUR: cur.aurora, BOW: cur.rainbow, FLASH: flash * cur.storm, LOW: cur.low, DAY: cur.day,
+  return { T: clock, HZ: 1 - hz, ASP: W / H, PAN: (view - 180) / 60, COV: cur.cover, HIGH: cur.high, THICK: cur.thick, FOG: cur.fog, STARS: cur.stars, AUR: cur.aurora, BOW: cur.rainbow, FLASH: flash * cur.storm, FX: flashAt, LOW: cur.low, DAY: cur.day,
     RAIN: Math.min(1, cur.rain + cur.snow * 0.4), LIT: moonLit(ms), SEL: cur.sunEl, FULL: cur.full, LUMP: cur.lump, SIZE: cur.size, STREAK: cur.streak, HAZE: cur.haze,
     SUN: [X(cur.sunAz), up(cur.sunEl)], MOON: [X(cur.moonAz), cur.moonEl > 0 ? up(cur.moonEl) : -1], DR: [drift, clock * 0.006], BC: [X(cur.sunAz + 180), 1 - hz - cur.sunEl / wide * (W / H), 42 / wide], Z: cur.zenith, H: cur.horizon, G: cur.glow, CL: cur.light, CS: cur.shade, FT: cur.fogTone };
 }

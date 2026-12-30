@@ -12,6 +12,7 @@ import SkyBackdrop from '@/components/location/SkyBackdrop';
 import { css, ease, facing, groundOf, lookOf } from './look';
 import { skyNumbers } from './frame';
 import { calm } from './moving';
+import { Lightning } from './bolts';
 import { makeSky } from './glSky';
 import { drawLand, madeUp, ridgesOf, seesSea } from './land';
 
@@ -45,7 +46,7 @@ function Falling() { /* the pools of drops, flakes and stones, made once: more o
 }
 
 export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = true, className = '', style, onGround }) {
-  const box = useRef(null), skyRef = useRef(null), landRef = useRef(null), fallRef = useRef(null);
+  const box = useRef(null), skyRef = useRef(null), boltRef = useRef(null), landRef = useRef(null), fallRef = useRef(null);
   const skyline = useSkyline(lat, lon), [plain, setPlain] = useState(false);
   const target = useMemo(() => lookOf(weather, t, lat ?? 52, lon ?? -1.5), [weather, t, lat, lon]);
   const live = useRef({}); Object.assign(live.current, { target, t, horizon, still: !moves });
@@ -60,7 +61,8 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
     if (!sky) { setPlain(true); return undefined; }
     const land = landRef.current, lg = land.getContext('2d'), fall = fallRef.current, fg = fall.getContext('2d'), pool = Falling();
     const dark = calm();                                             // no lightning for whoever has asked for less motion
-    let W = 0, H = 0, dpr = 1, share = 1, raf = 0, last = 0, clock = Math.random() * 500, seen = true, cur = null, view = null, drift = Math.random() * 40, landKey = '', n = 0, slow = 16, flash = 0, next = 2;
+    let W = 0, H = 0, dpr = 1, share = 1, raf = 0, last = 0, clock = Math.random() * 500, seen = true, cur = null, view = null, drift = Math.random() * 40, landKey = '', n = 0, slow = 16;
+    const lightning = new Lightning(boltRef.current);
     const wide = () => (W > 820 ? 170 : 120);
     const size = () => {
       const b = el.getBoundingClientRect();
@@ -86,9 +88,9 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
       /* a slow device: a coarser sky, step by step */
       if (!first && gap < 400) { slow = slow * 0.97 + gap * 0.03; if (n > 90 && slow > 27 && share > 0.5) { share *= 0.8; n = 0; slow = 16; size(); } }
       const left = view - wide() / 2;
-      if (cur.storm > 0.4 && !still && !dark) { next -= dt; if (next <= 0) { flash = 1; next = 2.5 + Math.random() * 6; } flash *= Math.exp(-dt * 6); if (flash > 0.35 && flash < 0.45 && Math.random() < 0.3) flash = 0.9; } else flash = 0;
+      const flash = lightning.step(dt, cur.storm > 0.4 && !still && !dark, { W, H, hz });
       /* every frame where the device has the time for it, every other one on a phone or a slow one */
-      if (first || still || (W > 820 && slow < 19) || n % 2 === 0) sky.draw(skyNumbers(cur, { W, H, hz, view, wide: wide(), clock, drift, ms, flash }));
+      if (first || still || (W > 820 && slow < 19) || flash > 0.02 || n % 2 === 0) sky.draw(skyNumbers(cur, { W, H, hz, view, wide: wide(), clock, drift, ms, flash, flashAt: lightning.x }));
       if (rd) {
         const key = [W, H, hz, rd.list === live.current.drawn ? 1 : 0, cur.day, cur.low, cur.thick, cur.fog, cur.white, cur.cover, cur.horizon[0], cur.zenith[2]].map((v) => Math.round(v * 40)).join();
         if (key !== landKey && (!landKey || n % 3 === 0)) {                  // not on every frame while it glides
@@ -100,6 +102,7 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
       } else land.style.opacity = 0;
       const fd = fall.width / W;
       fg.setTransform(fd, 0, 0, fd, 0, 0); fg.clearRect(0, 0, W, H);
+      if (flash > 0.02) { fg.fillStyle = `rgba(196,210,255,${(flash * 0.1).toFixed(3)})`; fg.fillRect(0, 0, W, H); }          // the land lights up as well
       const near = Math.min(1, (W * H) / 900000) * 0.72 + 0.28;                // as thick on a small picture as on a great one
       if (cur.rain > 0.02) {
         const amount = Math.min(1, 0.14 + cur.rain * 0.8) * near, sl = cur.slant * (1 + 0.2 * Math.sin(clock * 0.8)), sp = 1.7 + cur.rain * 0.6;
@@ -147,6 +150,7 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
       {plain ? <SkyBackdrop contained {...weather} morning={morning} /> : (
         <>
           <canvas ref={skyRef} className="lx-sky" />
+          <canvas ref={boltRef} className="lx-bolt" style={{ opacity: 0 }} />
           <canvas ref={landRef} className="lx-land" />
           <canvas ref={fallRef} className="lx-fall" />
         </>

@@ -13,6 +13,7 @@ import { AirTile } from '@/components/location/OutsideCards';
 import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
+import { fallText, fallen, inPart } from '@/lib/location/fall';
 import { amountOf, snowIn, newLying, beaufort, classify, compass, condLabel, feelsLike, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
@@ -144,6 +145,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
   const coldest = next(18).reduce((a, h) => (h.t2 != null && (a == null || h.t2 < a.t2) ? h : a), null);
   const snow24 = n24.reduce((s, h) => s + (h.span > 0 ? snowIn(h) ?? 0 : 0), 0), settles = newLying(n24);          // (mm of water, and the cm that settle)
   const asSnow = rain24 >= 0.05 && snow24 >= 0.8 * rain24;
+  const all24 = fallen({ kind: 'snow', mm: rain24, cm: settles }, U);
   const moon = moonPhase(nowMs);
   const swPeak = today?.hours.filter((h) => h.full && h.sw != null).reduce((a, b) => (b.sw > (a?.sw ?? -1) ? b : a), null);
   const cur = model.hours[model.nowIdx] || {}, layers = now.lcc != null ? now : cur;
@@ -187,11 +189,11 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       </Tile>
 
       <Tile icon={Droplets} label={asSnow ? 'Snowfall' : 'Rain'} layer="rain" onOpen={onOpen}>
-        <div className="lw-big">{U.precipUnit === 'in' ? U.precip(rain24).toFixed(2) : r1(rain24)}<small>{U.precipUnit}</small></div>
-        <div className="lw-mini">{asSnow ? 'in the next 24 hours, as water' : 'in the next 24 hours'}</div>
+        <div className="lw-big">{asSnow ? all24[0] : U.precipUnit === 'in' ? U.precip(rain24).toFixed(2) : r1(rain24)}<small>{asSnow ? all24[1] : U.precipUnit}</small></div>
+        <div className="lw-mini">{asSnow ? 'where it settles, in the next 24 hours' : 'in the next 24 hours'}</div>
         <div className="lw-foot">
           {obs?.precip_total != null && <>Today so far {U.fmtRain(obs.precip_total)} (radar). </>}
-          {wetDay ? `${atNight ? `${wetDay.label} night` : `${wetDay.label}, day and night`}: ${U.fmtRain(wetDay.rain)} expected.` : 'No wetter day in the forecast.'}
+          {wetDay ? `${atNight ? `${wetDay.label} night` : `${wetDay.label}, day and night`}: ${fallText(inPart(wetDay), U)} expected.` : 'No wetter day in the forecast.'}
         </div>
       </Tile>
 

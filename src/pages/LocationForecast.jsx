@@ -2,8 +2,8 @@
 
    One place's weather from the Met Office UKV 2 km model on AWS (server/locationWeather.js), over a live sky
    above the real hills round the place (components/location/scene, server/skyline.js).
-     - A phone opens on the forecast: now, any warning (glance/AlertLine.jsx), the rain or snow of the next hour and
-       12 hours, the hours and all ten days (glance/TenDays.jsx). Everything else is behind one row: Radar, Risks,
+     - A phone opens on the forecast: now, the rain or snow of the next hour and 12 hours, the hours with any
+       warning, all ten days (glance/TenDays.jsx) and the radar. The rest is behind one menu (glance/PartMenu.jsx): Radar, Risks,
        Details, Past.
      - A computer (from 1024 px) has the sky over the whole window and the same pieces side by side on it, with
        nothing behind a row.
@@ -19,7 +19,7 @@ import { useUnits } from '@/components/useUnits';
 import { useLocation } from 'react-router-dom';
 import { useBack, useBackCloses } from '@/lib/appBack';
 import {
-  Clock3, Radar, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
+  Clock3, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
   Umbrella, Zap, Wind, Play, Share2, Share, Smartphone, WifiOff, CloudSun, Gauge, Star, X,
 } from 'lucide-react';
 import LocationThunder from '@/components/location/LocationThunder';
@@ -36,7 +36,9 @@ import { setSkyMoves, skyMoves } from '@/components/location/scene/moving';
 import TenDays from '@/components/location/glance/TenDays';
 import Numbers from '@/components/location/glance/Numbers';
 import Balanced from '@/components/location/glance/Balanced';
-import AlertLine, { alertsOf } from '@/components/location/glance/AlertLine';
+import { fallen, inHour, perHour } from '@/lib/location/fall';
+import PartMenu from '@/components/location/glance/PartMenu';
+import { alertsOf } from '@/components/location/glance/AlertLine';
 import EventCard from '@/components/location/EventCard';
 import { eventSay } from '@/lib/location/event';
 import SkyPreview, { PREVIEW_START, previewSky } from '@/components/location/SkyPreview';
@@ -69,6 +71,7 @@ import {
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
   clockZone, setClock, timeThere, wxWords, rainAheadText,
+  FRESH_CM,
 } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
@@ -86,7 +89,7 @@ const INTENSITY = ['Dry', 'Light', 'Moderate', 'Heavy'];
 const intensityOf = (r) => (!(r >= 0.1) ? 0 : r < 1 ? 1 : r < 4 ? 2 : 3);
 /* A warning's times, plainly, above the hours (30 Dec 2026, the user: "make sure you can see the warning times clearly on the card"): the strip
    stops a day ahead, and a warning may begin later than that. */
-const HOURS = 3600e3, WARN_AHEAD = 72 * HOURS;
+const HOURS = 3600e3, WARN_AHEAD = 8 * 24 * HOURS;
 const dateOf = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: clockZone() }).replace(',', '');
 function warnTimes(w, now = Date.now()) {
   const { startMs: a, endMs: b } = w, on = !a || a <= now, n = on ? 0 : (a - now) / HOURS;
@@ -240,14 +243,14 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT })
           let body;
           if (view === 'precip') {
             /* "Now" is what the radar sees falling, so much an hour; the hours and their quarters have what falls in them */
-            const rate = rateOf(x), anHour = !q && !(x.span > 0 && x.precip != null), amount = anHour ? rate : amountOf(x) ?? rate * 0.25;
+            const rate = rateOf(x), anHour = !q && !(x.span > 0 && x.precip != null), amount = anHour ? rate : amountOf(x) ?? rate * 0.25, fell = fallen(anHour || amountOf(x) == null ? perHour(x, amount) : inHour(x), U);
             const band = intensityOf(rate), kd = PRECIP_KINDS[x.kind] || PRECIP_KINDS.rain;
             body = (
               <>
-                <span className="lw-h-meter" title={`${INTENSITY[band]}${band ? `, ${U.fmtRate(rate)}` : ''}`}>
+                <span className="lw-h-meter" title={`${INTENSITY[band]}${band ? `, ${fallen(perHour(x), U).join(' ')}/h` : ''}`}>
                   <i style={band ? { height: `${Math.max(12, Math.min(100, (Math.sqrt(rate) / 3) * 100))}%`, background: `linear-gradient(180deg, ${kd.top}, ${kd.bottom})` } : { height: '6%' }} />
                 </span>
-                <span className="lw-h-temp lw-h-amt">{amount >= 0.05 ? U.fmtRain(amount).replace(/ (mm|in)$/, '') : '0'}<small>{U.precipUnit}{anHour ? '/h' : ''}</small></span>
+                <span className="lw-h-temp lw-h-amt">{amount >= 0.05 ? fell[0] : '0'}<small>{fell[1]}{anHour ? '/h' : ''}</small></span>
                 <span className={`lw-h-int is-b${band}`}>{band ? INTENSITY[band] : (h.pRain >= 10 ? `${h.pRain}%` : 'Dry')}</span>
               </>
             );
@@ -404,7 +407,7 @@ function PrecipCard({ model }) {
         <div className="lw-paxis"><span>Now</span><span>15 min</span><span>30 min</span><span>45 min</span><span>{mins.length > 55 ? '60 min' : `${mins.length - 1} min`}</span></div>
       </>
     );
-    foot = hm ? <><b>{hhmm(hm.t)}</b> · {word(bandOf(hm.rate), hm.kind)}{hm.rate >= 0.1 ? ` · ${U.fmtRate(hm.rate)} · ${hm.chance}% chance` : ''}</>
+    foot = hm ? <><b>{hhmm(hm.t)}</b> · {word(bandOf(hm.rate), hm.kind)}{hm.rate >= 0.1 ? ` · ${fallen({ kind: hm.kind, mm: hm.rate, cm: FRESH_CM * hm.rate * (hm.kind === 'snow' ? 1 : hm.kind === 'sleet' ? 0.45 : 0) }, U).join(' ')}/h · ${hm.chance}% chance` : ''}</>
       : null;
   } else {
     const rate = rateOf, head = rainAheadText(model, hs);
@@ -433,7 +436,7 @@ function PrecipCard({ model }) {
         </div>
       </>
     );
-    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {wxWords(hh, hh.isDay, false)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${U.fmtRate(rate(hh))}` : ''}{hs[hover].pRain != null ? ` · ${hs[hover].pRain}% ${chanceOf(hh.t2)}` : ''}</>
+    foot = hh ? <><b>{hover === 0 ? 'Now' : `${hhmm(startOf(hh))}–${hhmm(hh.t)}`}</b> · {wxWords(hh, hh.isDay, false)}{rate(hh) >= 0.05 ? ` · ${PRECIP_KINDS[hh.kind]?.name || 'Rain'} ${fallen(perHour(hh), U).join(' ')}/h` : ''}{hs[hover].pRain != null ? ` · ${hs[hover].pRain}% ${chanceOf(hh.t2)}` : ''}</>
       : null;
   }
   /* 4 Dec 2026 (the user: "make the precipitation forecast much smaller, and only show the precipitation type colour
@@ -1133,17 +1136,13 @@ export default function LocationForecast() {
       {offline && <div className="lw-offline" role="status"><WifiOff size={15} />No connection. This is the forecast saved {savedWhen(offline.at)}.</div>}
     </header>
   );
-  const alertLine = model && <AlertLine items={items} all={wide} onOpen={(a) => (a.id ? showWarning(a.id) : goCard(a.card))} />;
   const precip = model && <div id="lw-card-precip" className="lw-slot"><PrecipMemo model={model} /></div>;
   const hours = model && <div id="lw-card-hourly" className="lw-slot"><HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} /></div>;
   const days = late && <DaysMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} />;
   const words = model && <TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} onFogDay={openOutlookDay} />;
   const radar = model && (
     <div id="lw-card-radar" className="lw-slot">
-      <div className="lw-glass lw-card">
-        <div className="lw-title"><Radar />Rain radar</div>
-        {late && <RadarMemo lat={late.lat} lon={late.lon} />}
-      </div>
+      <div className="lw-glass lw-card lw-rc">{late && <RadarMemo lat={late.lat} lon={late.lon} card />}</div>
     </div>
   );
   const thunder = <div id="lw-card-thunder" className="lw-slot">{late && <ThunderMemo model={late} />}</div>;
@@ -1299,8 +1298,8 @@ export default function LocationForecast() {
             {wide ? (
               <>
                 <div className="lx-main">
-                  <div className="lx-stack">{hero}{hours}{model.world ? thunder : radar}</div>
-                  <div className="lx-stack">{alertLine}{precip}{days}{words}</div>
+                  <div className="lx-stack">{hero}{hours}{precip}{words}</div>
+                  <div className="lx-stack">{days}{model.world ? thunder : radar}</div>
                 </div>
                 <h2 className="lx-h">Risks</h2>
                 <Balanced>{risks}{!model.world && thunder}</Balanced>
@@ -1310,12 +1309,9 @@ export default function LocationForecast() {
             ) : (
               <>
                 {hero}
-                {alertLine}
-                <div ref={tabsRef} className="lx-tabs" role="tablist" aria-label="Parts of the forecast">
-                  {tabs.map(([key, name]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => goTab(key)}>{name}</button>)}
-                </div>
-                {tab === 'forecast' && <div className="lx-stack">{precip}{hours}{days}{words}</div>}
-                {tab === 'radar' && <div className="lx-stack lx-part">{radar}</div>}
+                <PartMenu parts={tabs} value={tab} onChange={goTab} alerts={items} barRef={tabsRef} />
+                {tab === 'forecast' && <div className="lx-stack">{precip}{hours}{days}{!model.world && radar}{words}</div>}
+                {tab === 'radar' && <div className="lx-stack lx-part is-tall">{radar}</div>}
                 {tab === 'risks' && <div className="lx-stack lx-part">{risks}</div>}
                 {tab === 'details' && <div className="lx-stack lx-part">{details}</div>}
                 {tab === 'past' && <div className="lx-stack lx-part">{past}</div>}

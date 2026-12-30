@@ -13,6 +13,7 @@ import {
   atClock, hhmm, ukDay, dayLabel, compass, beaufort, uvWord, visWord, thunderRisk, snowChance, rateOf, PRECIP_KINDS, moonPhase,
   sourceName, fromThisHour, onward, wxWords, amountOf,
 } from '@/lib/ukvLocation';
+import { fallen, inHour, perHour } from '@/lib/location/fall';
 import { inPct } from '@/lib/stormRisk';
 
 /* ── a moment in a link: the date and clock time at the place, 2026-11-21T15:00 ── */
@@ -75,7 +76,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
   const deg = (c) => (c == null ? '—' : `${Math.round(U.temp(c))}${U.tempUnit}`);
   const rate = rateOf(x);
   const falling = rate >= 0.1 || (x.precip ?? 0) >= 0.1;
-  const amount = x.span > 0 ? amountOf(x) : null, inIt = amount >= 0.05 ? `${U.fmtRain(amount, 1)} in ${x.span === 1 ? 'the hour' : `${x.span} hours`}` : null;
+  const amount = x.span > 0 ? amountOf(x) : null, inIt = amount >= 0.05 ? `${fallen(inHour(x), U).join(' ')} in ${x.span === 1 ? 'the hour' : `${x.span} hours`}` : null;
   const kind = PRECIP_KINDS[x.kind] || PRECIP_KINDS.rain;
   const sc = snowChance(x.snowCond);
   const ts = thunderRisk(x.nova);
@@ -143,7 +144,7 @@ export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
         </div>
         <div className="lw-sh-body">
           {falling ? (
-            <Row icon={Umbrella} label={kind.name} value={U.fmtRate(rate)}
+            <Row icon={Umbrella} label={kind.name} value={`${fallen(perHour(x), U).join(' ')}/h`}
               sub={[inIt, x.pRain != null ? `chance ${x.pRain}%` : null].filter(Boolean).join(' · ')}>
               <i className="lw-sh-kind" style={{ background: `linear-gradient(180deg, ${kind.top}, ${kind.bottom})` }} />
             </Row>

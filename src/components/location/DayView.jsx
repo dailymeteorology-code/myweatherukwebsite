@@ -28,6 +28,7 @@ import Scene from '@/components/location/scene/Scene';
 import { DaySky, DaySnow, DaySource, DaySure, DayWarnings, PartsTable, partsOf } from '@/components/location/glance/DayDetails';
 import WxIcon from '@/components/location/WxIcon';
 import LocationCharts from '@/components/location/LocationCharts';
+import { fallText, inPart } from '@/lib/location/fall';
 import { atClock, condLabel, dayLead, longDay } from '@/lib/ukvLocation';
 
 const PHONE = '(max-width: 640px)';
@@ -90,6 +91,8 @@ export default function DayView({ model, day, onDay, onClose, T, layer = null, m
 
   /* the day's rain and strongest gust, as the ten-day list has them */
   const chance = d.past ? null : od?.pRain ?? d.pRain ?? null, rain = d.past ? d.hours.reduce((q, h) => q + (h.precip ?? 0), 0) : od?.rain ?? d.rain ?? 0;
+  const main = parts.map((x) => x.p).filter((p) => p.rain >= 0.1).sort((a, b) => b.rain - a.rain)[0], all = (k) => parts.reduce((s, x) => s + (x.p[k] ?? 0), 0);
+  const fell = inPart({ ...(od ?? { fallKind: main?.fallKind, snow: all('snow'), cm: all('cm') }), cond: main?.cond, rain });
   const gusts = parts.map((x) => x.p.gust).filter((x) => x != null), gust = gusts.length ? Math.max(...gusts) : null;
 
   /* on a phone: drag the handle or the header down to put the sheet away */
@@ -160,7 +163,7 @@ export default function DayView({ model, day, onDay, onClose, T, layer = null, m
           </div>
           <div className="lx-dc-temps"><strong>{deg(hi)}</strong><span>{deg(lo)}</span></div>
           <div className="lx-dc-chips">
-            {(chance != null || rain >= 0.1) && <span><Umbrella size={14} />{[chance != null ? `${Math.round(chance)}%` : null, rain >= 0.1 ? U.fmtRain(rain, rain >= 10 ? 0 : 1) : null].filter(Boolean).join(' · ')}</span>}
+            {(chance != null || rain >= 0.1) && <span><Umbrella size={14} />{[chance != null ? `${Math.round(chance)}%` : null, rain >= 0.1 ? fallText(fell, U) : null].filter(Boolean).join(' · ')}</span>}
             {gust != null && <span><Wind size={14} />{`gusts ${U.fmtWind(gust)}`}</span>}
           </div>
         </div>
