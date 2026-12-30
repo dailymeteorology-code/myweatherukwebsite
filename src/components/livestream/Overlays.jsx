@@ -161,7 +161,8 @@ function Laid({ id, o, on, how, show, canMove, set, k }) {
     <div className={`ls-come c-${it.entrance || how} ${on ? 'in' : 'out'}`}><Kind o={it} show={show} /></div></div>);
 }
 export default function Overlays({ show, scene, set, canMove, k }) {
-  const over = show.over || {}, seen = useRef(new Map());
+  /* the logo stands aside while a page of the website fills the picture: it would lie on the page's own title */
+  const over = show.over || {}, seen = useRef(new Map()), at = show.scenes?.[scene], paged = (at?.layout || 'full') === 'full' && at?.slots?.[0]?.type === 'page';
   for (const [id, o] of Object.entries(over)) if (o) seen.current.set(id, true);
-  return <div className="ls-overs">{[...seen.current.keys()].map((id) => <Laid key={id} id={id} o={over[id]} on={showsIn(over[id], scene)} how={show.entrance || 'frost'} show={show} set={set} canMove={canMove} k={k} />)}</div>;
+  return <div className="ls-overs">{[...seen.current.keys()].map((id) => <Laid key={id} id={id} o={over[id]} on={showsIn(over[id], scene) && !(paged && over[id].type === 'logo')} how={show.entrance || 'frost'} show={show} set={set} canMove={canMove} k={k} />)}</div>;
 }
