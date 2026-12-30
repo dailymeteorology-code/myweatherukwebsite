@@ -1,24 +1,13 @@
-/* Location Weather.
+/* Location Weather (laid out anew on 30 Dec 2026).
 
-   One place's weather from the Met Office UKV 2 km model on AWS (server/locationWeather.js),
-   in liquid glass over a live animated sky:
-     • the hero: the temperature now, from the 15-minute UKV + station analysis
-     • weather warnings whose area covers the place
-     • the Today card: the forecast in words for today, tonight and tomorrow, and the few things that
-       matter most today as chips to their cards, which also come up the page on a phone (TodayCard.jsx,
-       src/lib/location/forecastText.js)
-     • the hourly strip to T+120 (hourly to T+54, then three-hourly, as UKV publishes); tapping an hour
-       opens the hour sheet with everything for it (HourSheet.jsx), and a link can open one directly:
-       …&at=2026-11-21T15:00 (the place's own time), …&card=radar to go to a card
-     • precipitation, when there is any: the next hour minute by minute (the Met Office radar
-       carried forward by the rain's own motion), or the next 12 hours from UKV
-     • rain splashing on the top row of cards while it rains (CardRain in SkyBackdrop.jsx; the warnings
-       card when there is one), snow settling on them while it snows (CardSnow), frost on the glass
-       below freezing, more of it and on more cards the colder it is (CardFrost), and drops on every
-       card's glass, as on a window (WindowRain)
-     • the days, with their ranges on one shared scale
-     • the Met Office radar for the past three hours and MWUK SHORT's rain for the next hours
-     • fourteen detail tiles and ten interactive charts
+   One place's weather from the Met Office UKV 2 km model on AWS (server/locationWeather.js), over a live sky
+   above the real hills round the place (components/location/scene, server/skyline.js).
+     - A phone shows the whole forecast on its first screen: now, one line on what is coming, any warning
+       (glance/AlertLine.jsx), the next 24 hours as one chart (glance/DayChart.jsx) and all ten days
+       (glance/TenDays.jsx). Everything else is behind one row: Radar, Risks, Details, Past.
+     - A computer (from 1024 px) has the same pieces side by side, with nothing behind a row.
+     - PART says which part a card is in, so that a link (&card=radar) opens the right one; &at=2026-11-21T15:00
+       (the place's own time) opens an hour (HourSheet.jsx).
    Anywhere in the world (25 Dec 2026): a place abroad has the Met Office Global for seven days, with MWUK laid
    over it in Europe (28 Dec 2026), and ECMWF's fifty forecasts after it (server/worldWeather.js), on its own
    clock; what only the UK has (the radar, the warnings, floods, the days so far) is left out there.
@@ -29,8 +18,8 @@ import { useUnits } from '@/components/useUnits';
 import { useLocation } from 'react-router-dom';
 import { useBack, useBackCloses } from '@/lib/appBack';
 import {
-  Clock3, CalendarDays, Radar, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
-  Umbrella, Sunrise, Sunset, Zap, Snowflake, Sun, Moon, Wind, Droplets, Eye, Play, Share2, Share, Smartphone, WifiOff, CloudSun, Gauge,
+  Clock3, Radar, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
+  Umbrella, Sunrise, Sunset, Zap, Snowflake, Sun, Moon, Wind, Droplets, Eye, Play, Share2, Share, Smartphone, WifiOff, CloudSun, Gauge, Star, X,
 } from 'lucide-react';
 import LocationThunder from '@/components/location/LocationThunder';
 import LocationSnow from '@/components/location/LocationSnow';
@@ -40,21 +29,23 @@ import { spanWords } from '@/lib/warningRules';
 import LocationWarnings, { warningIcon, warningName, severityFill, severityInk } from '@/components/location/LocationWarnings';
 import LocationRadar from '@/components/location/LocationRadar';
 import LocationTiles from '@/components/location/LocationTiles';
-import { tempColour } from '@/components/location/LocationCharts';
-import SkyBackdrop, { CardFrost, CardRain, CardSnow, WindowRain, CardMist, CardFog, paleSky, skyDarkness } from '@/components/location/SkyBackdrop';
+import Scene from '@/components/location/scene/Scene';
+import DayChart from '@/components/location/glance/DayChart';
+import TenDays from '@/components/location/glance/TenDays';
+import Numbers from '@/components/location/glance/Numbers';
+import AlertLine, { alertsOf } from '@/components/location/glance/AlertLine';
 import SkyPreview, { PREVIEW_START, previewSky } from '@/components/location/SkyPreview';
 import TodayCard from '@/components/location/TodayCard';
 import SituationCards, { NightSkyCard } from '@/components/location/SituationCards';
-import SwipeCards from '@/components/location/SwipeCards';
 import { useSectionActive } from '@/components/app/sectionActive';
 import StormWatch from '@/components/location/StormWatch';
 import { SaveStar, PlacesStrip, CompareSheet, CommuteCard } from '@/components/location/YourPlaces';
-import { loadPlaces, savePlaces, placeWith, samePlace, localPlaces } from '@/lib/location/places';
+import { loadPlaces, savePlaces, isSaved, placeWith, samePlace, localPlaces } from '@/lib/location/places';
 import HourSheet, { hourFor, momentParam, parseMoment } from '@/components/location/HourSheet';
 import DayView from '@/components/location/DayView';
 import StoryMode from '@/components/location/StoryMode';
 import ShareSheet from '@/components/location/ShareSheet';
-import { travelModel, travelSteps, dayRange, travelLabel } from '@/lib/location/travel';
+import { travelModel, travelSteps, dayRange } from '@/lib/location/travel';
 import { useInstall, useLocationApp } from '@/lib/location/app';
 import { useOutside, AlertsCard, CoastCard } from '@/components/location/OutsideCards';
 import TrendCard from '@/components/location/TrendCard';
@@ -65,13 +56,14 @@ import { showersAt, auroraKp } from '@/lib/location/situations';
 import { isCurrentUserAdmin } from '@/lib/adminCheck';
 import WxIcon from '@/components/location/WxIcon';
 import '@/components/location/location.css';
+import '@/components/location/glance/glance.css';
 import { currentUser, loadRecent, rememberSearch, forgetSearch, clearRecent } from '@/lib/locationHistory';
 import { fetchAllWarningsForPoint } from '@/lib/locationWarnings';
 import {
   amountOf, chanceOf, fetchLocation, shape, condLabel, isWet, nextHoursText, hhmm, hourFrom, hourOf, sunElevation, compass,
   minutelyText, wetMinute, bandOf, ukDay, thunderRisk, fromThisHour, quartersOf, dayText,
   PRECIP_KINDS, KIND_KEYS, rateOf, sourceName, cachedLocation, uvWord, visWord, cachedLocationAny, lastOpenedPlace, dayLabel, onward,
-  clockZone, dayWords, setClock, timeThere, wxWords, rainAheadText,
+  clockZone, setClock, timeThere, wxWords, rainAheadText,
 } from '@/lib/ukvLocation';
 import { snowRiskLevel, cmText } from '@/lib/frostKey';
 import { inPct } from '@/lib/stormRisk';
@@ -589,123 +581,8 @@ function UkvDayDetail({ d, warnings, onWarning }) {
     </div>
   );
 }
-function OutlookCard({ model, T, selected, onDay: pick, warnings, onWarning }) {
-  const ol = model.outlook;
-  const ds = ol.days;
-  const his = ds.map((d) => d.hi).filter((v) => v != null), los = ds.map((d) => d.lo).filter((v) => v != null);
-  /* the days past the Met Office Global's end: the pale bar is where the high and the low most likely fall (d.likely) */
-  const wide = ds.flatMap((d) => (d.likely ? [d.likely.lo[0], d.likely.hi[1]] : []));
-  const gLo = Math.min(...los, ...his, ...wide), gHi = Math.max(...his, ...los, ...wide);
-  const span = Math.max(1, gHi - gLo);
-  const nowT = model.now.t2;
-  const firstLikely = ds.find((d) => d.likely)?.day;
-  return (
-    <div className="lw-glass lw-card lw-outlook">
-      <div className="lw-title"><CalendarDays />{`${ds.length}-day forecast`}</div>
-      {ds.map((d) => {
-        const on = d.day === selected;
-        const lo = d.lo ?? d.hi, hi = d.hi ?? d.lo;
-        const left = (((lo ?? gLo) - gLo) / span) * 100, width = Math.max(4, (((hi ?? gHi) - (lo ?? gLo)) / span) * 100);
-        const ws = warnings.filter((w) => onDay(w, d.day));                   // most severe first already
-        const dp = d.dayPart, np = d.nightPart;
-        const lead = dp || np;
-        const frostLv = snowRiskLevel(d.frost?.risk);
-        const snowy = frostLv || (d.frost?.p0 ?? 0) >= 20;
-        const ts = thunderRisk(d.thunder);
-        return (
-          <React.Fragment key={d.day}>
-          {d.day === firstLikely && (
-            <p className="lw-day-from">{`Less certain from here: the middle of ${d.likely.of} forecasts. The high and the low most likely fall within the pale bar.`}</p>
-          )}
-          <div className={`lw-dayrow${on ? ' is-on' : ''}`}>
-            <button type="button" className="lw-day lw-day2" onClick={() => pick(d.day)} aria-haspopup="dialog" aria-label={`${d.label} ${d.date}: the day hour by hour`}>
-              <span className="lw-day-name">{d.label}<small>{d.date}</small></span>
-              <span className="lw-day-icon">
-                <WxIcon cond={lead.cond} day={!!dp} windy={lead.windy} size={36} title={`${dp ? 'Day' : 'Night'}: ${condLabel(lead.cond, !!dp, lead.windy)}`} />
-                {ws.length > 0 && (
-                  <span className="lw-day-warn" style={{ background: severityFill(ws[0].severity), color: severityInk(ws[0].severity) }}
-                    title={ws.map((w) => `${warningName(w)}, ${warningHours(w, d.day)}`).join('; ')}>
-                    <AlertTriangle size={9} strokeWidth={3} />
-                  </span>
-                )}
-              </span>
-              {/* in words, with the chance of rain and any snow or thunder under it (30 Nov 2026: the row was
-                  seven narrow columns of icons; now four things a glance can read) */}
-              <span className="lw-day-say">
-                <span className="lw-day-cond">{dayWords(d)}</span>
-                <span className="lw-day-tags">
-                  {d.pRain != null && <span className={`lw-day-rain${d.pRain >= 40 ? ' is-wet' : ''}`}><Umbrella size={11} strokeWidth={2.6} />{d.pRain}%</span>}
-                  {snowy && <span className="lw-day-tag" style={{ color: frostLv?.colour || '#e6f2ff' }}><Snowflake size={11} strokeWidth={2.6} />{frostLv ? frostLv.name : `${d.frost.p0}%`}</span>}
-                  {ts && ts.key !== 'TSTM' && <span className="lw-day-tag" style={{ color: ts.colour }}><Zap size={11} strokeWidth={2.6} fill="currentColor" />{ts.word}</span>}
-                </span>
-              </span>
-              <span className="lw-day-temps">
-                <span className="lw-day-lo">{lo == null ? '' : `${Math.round(T(lo))}°`}</span>
-                <span className="lw-range">
-                  {d.likely && <i className="is-likely" title={`Most likely between ${Math.round(T(d.likely.lo[0]))}° and ${Math.round(T(d.likely.hi[1]))}°`} style={{
-                    left: `${((d.likely.lo[0] - gLo) / span) * 100}%`, width: `${((d.likely.hi[1] - d.likely.lo[0]) / span) * 100}%`,
-                    background: `linear-gradient(90deg, ${tempColour(d.likely.lo[0])}, ${tempColour(d.likely.hi[1])})` }} />}
-                  <i style={{ left: `${left}%`, width: `${width}%`, background: `linear-gradient(90deg, ${tempColour(lo ?? gLo)}, ${tempColour(hi ?? gHi)})` }} />
-                  {d.isToday && nowT != null && <em style={{ left: `${Math.min(100, Math.max(0, ((nowT - gLo) / span) * 100))}%` }} />}
-                </span>
-                <span className="lw-day-hi">{hi == null ? '' : `${Math.round(T(hi))}°`}</span>
-              </span>
-              <ChevronRight className="lw-day-chev" size={16} />
-            </button>
-          </div>
-          </React.Fragment>
-        );
-      })}
-    </div>
-  );
-}
-
-/* the UKV's own days: shown only while the outlook (the Mix and the Global) is not there */
-function DaysCard({ model, T, dayIdx, onDay: pick, warnings }) {
-  const ds = model.days.filter((d) => d.hi != null);
-  const gLo = Math.min(...ds.map((d) => d.lo)), gHi = Math.max(...ds.map((d) => d.hi));
-  const span = Math.max(1, gHi - gLo);
-  const nowT = model.now.t2;
-  return (
-    <div className="lw-glass lw-card">
-      <div className="lw-title"><CalendarDays />{`${ds.length}-day forecast`}</div>
-      {ds.map((d) => {
-        const i = model.days.indexOf(d);
-        const on = i === dayIdx;
-        const left = ((d.lo - gLo) / span) * 100, width = Math.max(4, ((d.hi - d.lo) / span) * 100);
-        const ws = warnings.filter((w) => onDay(w, d.day));                   // most severe first already
-        return (
-          /* The selected day and its description are one highlighted block: the description used to
-             hang underneath the highlight, outside it, looking like part of the next row. */
-          <div key={d.day} className={`lw-dayrow${on ? ' is-on' : ''}`}>
-            <button type="button" className="lw-day" onClick={() => pick(i)} aria-haspopup="dialog" aria-label={`${d.label}: the day hour by hour`}>
-              <span className="lw-day-name">{d.label}</span>
-              <span className="lw-day-icon">
-                <WxIcon cond={d.cond} day windy={d.windy} size={30} title={condLabel(d.cond, true, d.windy)} />
-                {d.pRain != null && d.pRain >= 20 && isWet(d.cond) ? <b>{d.pRain}%</b> : null}
-                {ws.length > 0 && (
-                  <span className="lw-day-warn" style={{ background: severityFill(ws[0].severity), color: severityInk(ws[0].severity) }}
-                    title={ws.map((w) => `${warningName(w)}, ${warningHours(w, d.day)}`).join('; ')}>
-                    <AlertTriangle size={9} strokeWidth={3} />
-                  </span>
-                )}
-              </span>
-              <span className="lw-day-lo">{Math.round(T(d.lo))}°</span>
-              <span className="lw-range">
-                <i style={{ left: `${left}%`, width: `${width}%`, background: `linear-gradient(90deg, ${tempColour(d.lo)}, ${tempColour(d.hi)})` }} />
-                {d.isToday && nowT != null && <em style={{ left: `${Math.min(100, Math.max(0, ((nowT - gLo) / span) * 100))}%` }} />}
-              </span>
-              <span className="lw-day-hi">{Math.round(T(d.hi))}°</span>
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /* ── the top bar's "more" menu: units, a link to this place, and (admins) the sky preview ── */
-function BarMenu({ link, isAdmin, previewOn, onPreview }) {
+function BarMenu({ link, isAdmin, previewOn, onPreview, more = [] }) {
   const { isF, updateUnit } = useUnits();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -740,6 +617,7 @@ function BarMenu({ link, isAdmin, previewOn, onPreview }) {
               <button type="button" aria-pressed={isF} onClick={() => updateUnit('temperature', 'fahrenheit')}>°F</button>
             </div>
           </div>
+          {more.map(([name, Icon, go]) => <button key={name} type="button" role="menuitem" className="lw-menu-row" onClick={() => { setOpen(false); go(); }}><Icon size={16} />{name}</button>)}
           {link && (
             <button type="button" role="menuitem" className="lw-menu-row" onClick={copy}>
               {copied ? <Check size={16} /> : <Link2 size={16} />}{copied ? 'Link copied' : 'Copy a link to this place'}
@@ -772,8 +650,8 @@ function BarMenu({ link, isAdmin, previewOn, onPreview }) {
    props are the model and steady callbacks); the hero, the sky and the tiles follow it. */
 const HourlyMemo = React.memo(HourlyCard);
 const PrecipMemo = React.memo(PrecipCard);
-const OutlookMemo = React.memo(OutlookCard);
-const DaysMemo = React.memo(DaysCard);
+const ChartMemo = React.memo(DayChart);
+const DaysMemo = React.memo(TenDays);
 const RadarMemo = React.memo(LocationRadar);
 const SnowMemo = React.memo(LocationSnow);
 const ThunderMemo = React.memo(LocationThunder);
@@ -831,6 +709,20 @@ function savedWhen(at) {
   return `at ${hhmm(at)}${ukDay(at) !== ukDay(Date.now()) ? ` on ${dayLabel(ukDay(at))}` : ''} (${ago})`;
 }
 
+/* which part of a phone's page each card is in */
+const PART = { warnings: 'risks', alerts: 'risks', storm: 'risks', changes: 'risks', thunder: 'risks', snow: 'risks', settle: 'risks', roads: 'risks', events: 'risks', situations: 'risks', radar: 'radar', precip: 'radar',
+  tiles: 'details', hours: 'details', trend: 'details', nightsky: 'details', coast: 'details', commute: 'details', month: 'past' };
+const WIDE = '(min-width: 1024px)';
+function useWide() {
+  const [on, setOn] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const q = window.matchMedia(WIDE), go = () => setOn(q.matches);
+    q.addEventListener('change', go);
+    return () => q.removeEventListener('change', go);
+  }, []);
+  return on;
+}
+
 export default function LocationForecast() {
   const routerLocation = useLocation();
   const [query, setQuery] = useState('');
@@ -847,7 +739,6 @@ export default function LocationForecast() {
      home page finding you: the phone's or the browser's Back then returns to the search (lib/appBack.js) */
   const [opened, setOpened] = useState(false);
   const [outside, setOutside] = useState(null);
-  const [dayIdx, setDayIdx] = useState(0);
   /* the day opened in the days card (its Day and Night): today's at first */
   const [openDay, setOpenDay] = useState(null);           // the day open in the day view (DayView.jsx), by its date
   const [dayLayer, setDayLayer] = useState(null);         // the layer it opens on, when something asks for one (the fog pop-up)
@@ -893,6 +784,7 @@ export default function LocationForecast() {
   const [openWarn, setOpenWarn] = useState(null);
   /* a warning's bar on the hourly forecast, or its chip on a day, opens its card above */
   const showWarning = useCallback((id) => {
+    setTab('risks');
     setOpenWarn(id);
     /* after the card has opened: while it grows, the browser's scroll anchoring shifts the page
        by the growth, which left the card's top under the search bar */
@@ -908,6 +800,16 @@ export default function LocationForecast() {
   /* a place has been chosen (searched, opened, linked): the home page's own locate then stays out of the way */
   const chosenRef = useRef(false);
   const stripRef = useRef(null);
+  /* a computer's page, or a phone's with its row of parts; the ground colour the sky runs out into */
+  const wide = useWide();
+  const [tab, setTab] = useState('forecast'), [ground, setGround] = useState('#0d1728'), [placesOpen, setPlacesOpen] = useState(false);
+  const tabsRef = useRef(null);
+  const goTab = useCallback((key) => {
+    setTab(key);
+    /* the forecast has the top of the page; any other part takes the whole screen, its row at the top of it */
+    const el = tabsRef.current;
+    if (el) requestAnimationFrame(() => window.scrollTo({ top: key === 'forecast' ? 0 : el.offsetTop + (el.offsetParent?.getBoundingClientRect().top ?? 0) + window.scrollY, behavior: 'smooth' }));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -943,7 +845,7 @@ export default function LocationForecast() {
     if (cached?.location) {
       setResp(cached);
       setPlace({ name: cached.location.name, lat: cached.location.lat, lon: cached.location.lon, region: p.region || '' });
-      setDayIdx(0); setOpenDay(null); setLoading(false); setRefreshing(true);
+      setOpenDay(null); setLoading(false); setRefreshing(true);
     }
     try {
       const body = await fetchLocation({ lat: p.lat, lon: p.lon, name }, ac.signal);
@@ -954,7 +856,7 @@ export default function LocationForecast() {
       setPlace({ name: body.location.name, lat: body.location.lat, lon: body.location.lon, region: p.region || '' });
       if (auto) saveHere(body.location);                    // where it found you, shown first next time
       if (!quiet) {
-        if (!cached) { setDayIdx(0); setOpenDay(null); }
+        if (!cached) { setOpenDay(null); }
         rememberSearch(userRef.current, { name: body.location.name, region: p.region || '', lat: body.location.lat, lon: body.location.lon })
           .then((list) => { if (list) setRecent(list); });
       }
@@ -1186,8 +1088,9 @@ export default function LocationForecast() {
   const goCard = useCallback((name) => {
     const find = (n) => { const el = document.getElementById(`lw-card-${n}`); return el && el.offsetParent !== null && el.childElementCount ? el : null; };
     /* 'settle|snow': the first of them on the page */
-    const el = [...String(name).split('|'), 'tiles'].map(find).find(Boolean);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const names = String(name).split('|');
+    setTab(PART[names[0]] || 'forecast');
+    setTimeout(() => [...names, 'tiles'].map(find).find(Boolean)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   }, []);
   const scrollStripTo = useCallback((t) => {
     const el = stripRef.current?.querySelector(`[data-t="${t}"]`);
@@ -1246,21 +1149,14 @@ export default function LocationForecast() {
   const backOut = () => { if (model) toSearch(); else goBack(); };
   const atTabRoot = routerLocation.pathname === '/' || routerLocation.pathname === '/Home';
   useBackCloses(opened && !!place, toSearch);
-  const anySheet = openDay != null || sheetT != null || story || sharing || comparing;
-  useBackCloses(anySheet, () => { closeDay(); setSheetT(null); if (story) closeStory(); setSharing(false); setComparing(false); });
+  const anySheet = openDay != null || sheetT != null || story || sharing || comparing || placesOpen;
+  useBackCloses(anySheet, () => { closeDay(); setSheetT(null); if (story) closeStory(); setSharing(false); setComparing(false); setPlacesOpen(false); });
 
-  /* a day picked on the charts (by its place in the days) or in the days card (by its date) opens as a day */
-  const pickDay = useCallback((i) => {
-    setDayIdx(i);
-    const d = model?.days[i];
-    if (d) { setDayLayer(null); setOpenDay(d.day); }
-  }, [model]);
+  /* a day picked among the days opens as a day */
   const openOutlookDay = useCallback((day, layer = null) => {
     setDayLayer(layer);
     setOpenDay(day);
-    const i = day ? model?.days.findIndex((d) => d.day === day) : -1;
-    if (i >= 0) setDayIdx(i);
-  }, [model]);
+  }, []);
   /* a tile pressed (4 Dec 2026, the user: "click or press on the cards towards the bottom to see a hourly overview
      like pressing on a day"): the day view on that tile's measure, for today or the day travelled to */
   const openTile = useCallback((layer) => {
@@ -1271,22 +1167,21 @@ export default function LocationForecast() {
 
   /* the sky: the weather now at the place, or a mild default before a search */
   const sky = useMemo(() => {
-    if (preview) { const p = previewSky(preview); return { ...p, snow: ['snow', 'heavySnow', 'snowShowers', 'blizzard'].includes(p.cond) ? Math.max(0.3, p.rate) : ['sleet', 'mix'].includes(p.cond) ? p.rate * 0.5 : 0 }; }
+    if (preview) { const p = previewSky(preview); return { ...p, snow: ['snow', 'heavySnow', 'snowShowers', 'blizzard'].includes(p.cond) ? Math.max(0.3, p.rate) : ['sleet', 'mix'].includes(p.cond) ? p.rate * 0.5 : 0, at: Date.now() }; }
     if (model) {
       const n = travel.now;
       const rate = rateOf(n);
       /* the snow falling now (mm/h of water): the radar's rate times what of it is snow */
       const snow = n.span > 0 && n.snow != null ? n.snow / n.span : n.snowRate ?? 0;
-      return { cond: n.cond, sun: n.sun, morning: hourOf(travel.at ?? Date.now()) < 12, wind: n.wind ?? 8, wdir: n.wdir ?? 240, rate, snow, cloud: n.tcc ?? 60, rainbow: skyExtras.rainbow, aurora: skyExtras.aurora, meteors: skyExtras.meteors };
+      return { cond: n.cond, sun: n.sun, morning: hourOf(travel.at ?? Date.now()) < 12, wind: n.wind ?? 8, wdir: n.wdir ?? 240, rate, snow, cloud: n.tcc ?? 60, high: n.hcc, vis: n.vis, lying: n.snowLying ?? n.snowDepth, at: travel.at ?? Date.now(), rainbow: skyExtras.rainbow, aurora: skyExtras.aurora, meteors: skyExtras.meteors };
     }
     const sun = sunElevation(Date.now(), 52.5, -1.5);
-    return { cond: 'partly', sun, morning: hourOf(Date.now()) < 12, wind: 10, wdir: 240, rate: 0, cloud: 45 };
+    return { cond: 'partly', sun, morning: hourOf(Date.now()) < 12, wind: 10, wdir: 240, rate: 0, cloud: 45, at: Date.now() };
   }, [model, travel, preview, skyExtras]);
   const togglePreview = () => {
     setHidePage(false);
     setPreview((p) => (p ? null : { ...PREVIEW_START, cond: model?.now.cond || PREVIEW_START.cond }));
   };
-  const dark = skyDarkness(sky.cond, sky.sun);
   /* today's high and low: the days card's (the Mix and today's observed), else the UKV's */
   const olToday = model?.outlook?.days?.find((d) => d.isToday);
   const today = olToday ? { hi: olToday.hi, lo: olToday.lo } : model?.days[0];
@@ -1298,21 +1193,97 @@ export default function LocationForecast() {
     yesterdayHi: travelT == null && (model.yesterday?.analyses ?? 0) >= 64 ? model.yesterday.t2_max ?? null : null,
     normal: feeds?.normal, day: travelT ?? Date.now(), U,
   }) : null;
+  /* THE PAGE'S PIECES (30 Dec 2026, the user: "on mobile I want it more like a professional, posh, high quality weather app ... with
+     everything at a glimpse, than having to scroll for ages to just see the forecast"; "on PC it just needs a new layout"). A phone's first
+     screen has the temperature, what is coming in a sentence, what is in force, the next 24 hours on one chart and all the days; everything
+     else is behind one row of words. A computer has the same pieces side by side. */
+  const items = useMemo(() => alertsOf({ warnings, unread: warnUnread, outside: feeds }), [warnings, warnUnread, feeds]);
+  const said = model ? nextHoursText(model, U).split(/(?<=\.)\s+/) : [];
+  const headline = !wide && said.join(' ').length > 92 ? said[0] : said.join(' ');
+  const hero = model && (
+    <header className="lx-hero" aria-live={travelT == null ? 'polite' : 'off'}>
+      <div className="lx-hero-row">
+        <div className="lx-temp">{deg(travel.now.t2)}</div>
+        <div className="lx-hero-say">
+          <b>{wxWords(travel.now)}</b>
+          <span>{'High '}<em>{deg(heroRange?.hi)}</em>{', low '}<em>{deg(heroRange?.lo)}</em>{', '}</span>
+          <span>{'feels like '}<em>{deg(travel.now.feels)}</em></span>
+          <br />
+          <span>{`${compass(travel.now.wdir)} wind `}<em>{U.fmtWind(travel.now.wind)}</em>{(travel.now.gust ?? 0) >= 20 ? <>{', gusts '}<em>{U.fmtWind(travel.now.gust)}</em></> : null}</span>
+        </div>
+      </div>
+      {headline && <p className="lx-headline">{headline}</p>}
+      {(model.world || model.location.summit || (wide && vsLine)) && (
+        <small>{[model.world && [model.location.region, timeThere(Date.now())].filter(Boolean).join(', '), model.location.summit && `Temperatures are for the summit, at ${model.location.summit.toLocaleString('en-GB')} m. The wind up there is stronger than shown here.`, wide && vsLine].filter(Boolean).map((x) => <span key={x} style={{ display: 'block' }}>{x}</span>)}</small>
+      )}
+      {wide && (
+        <div className="lx-hero-acts">
+          <SaveStar place={place} data={placesData} onChange={changePlaces} />
+          <button type="button" className="lw-chip" onClick={() => setStory(true)}><Play size={14} />Play the forecast</button>
+          <button type="button" className="lw-chip" onClick={() => setSharing(true)}><Share2 size={14} />Share</button>
+        </div>
+      )}
+      {offline && <div className="lw-offline" role="status"><WifiOff size={15} />No connection. This is the forecast saved {savedWhen(offline.at)}.</div>}
+    </header>
+  );
+  const alertLine = model && <AlertLine items={items} all={wide} onOpen={(a) => (a.id ? showWarning(a.id) : goCard(a.card))} />;
+  const chart = model && <ChartMemo model={model} T={T} warnings={warnings} onHour={setSheetT} tall={wide} />;
+  const days = late && <DaysMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} />;
+  const words = model && <TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} onFogDay={openOutlookDay} />;
+  const radar = model && (
+    <>
+      <div id="lw-card-precip" className="lw-slot"><PrecipMemo model={model} /></div>
+      <div id="lw-card-radar" className="lw-slot">
+        <div className="lw-glass lw-card">
+          <div className="lw-title"><Radar />Rain radar</div>
+          {late && <RadarMemo lat={late.lat} lon={late.lon} />}
+        </div>
+      </div>
+    </>
+  );
+  const thunder = <div id="lw-card-thunder" className="lw-slot">{late && <ThunderMemo model={late} />}</div>;
+  const risks = model && (
+    <>
+      {(warnings.length > 0 || warnUnread) && (
+        <div id="lw-card-warnings" className="lw-glass lw-card lw-warn-card">
+          <div className="lw-title"><AlertTriangle />Weather warnings{warnings.length > 0 && <span className="lw-title-aside">{warnings.length === 1 ? '1 for this place' : `${warnings.length} for this place`}</span>}</div>
+          {warnings.length > 0 ? <LocationWarnings warnings={warnings} place={place} openId={openWarn} onToggle={setOpenWarn} /> : (
+            <div className="lw-warn-foot" style={{ marginTop: 2 }}>
+              <span>The warnings could not be loaded just now. This page keeps trying.</span>{' '}
+              <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings" target="_blank" rel="noopener noreferrer">View on the Met Office website</a>
+            </div>
+          )}
+        </div>
+      )}
+      <AlertsMemo outside={feeds} />
+      <div id="lw-card-storm" className="lw-slot">{late && <StormMemo model={late} />}</div>
+      {!wide && thunder}
+      <div id="lw-card-snow" className="lw-slot">{late && <SnowMemo model={late} />}</div>
+      <div id="lw-card-situations" className="lw-slot lw-situations">{late && <SituationsMemo model={late} />}</div>
+    </>
+  );
+  const details = model && (
+    <>
+      <div id="lw-card-tiles" className="lw-slot">{lateTravel && (wide ? <TilesMemo model={lateTravel} outside={feeds} onOpen={openTile} /> : <Numbers model={lateTravel} outside={feeds} onOpen={openTile} />)}</div>
+      <div id="lw-card-hours" className="lw-slot"><HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} /></div>
+      <div id="lw-card-trend" className="lw-slot">
+        {late && !late.world && <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
+          fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />}
+      </div>
+      {late && <NightSkyMemo model={late} />}
+      <CoastMemo outside={feeds} />
+      {atCommutePlace && <CommuteMemo data={placesData} onChange={changePlaces} />}
+    </>
+  );
+  const past = late && !late.world && <PastMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />;
+  const tabs = model?.world ? [['forecast', 'Forecast'], ['risks', 'Risks'], ['details', 'Details']] : [['forecast', 'Forecast'], ['radar', 'Radar'], ['risks', 'Risks'], ['details', 'Details'], ['past', 'Past']];
   /* story mode shows the sky alone behind its cards */
   const pageHidden = hidePage || story;
 
   return (
-    <div className="lw-page" data-sky={paleSky(sky.cond, sky.sun) ? 'pale' : dark < 0.3 ? 'bright' : dark < 0.55 ? 'mid' : 'dark'}>
+    <div className="lw-page lx" data-sky="dark" style={{ '--ground': ground }}>
       <WhileShown>
-      <SkyBackdrop {...sky} />
-      {model && !pageHidden && <CardRain cond={sky.cond} rate={sky.rate} wind={sky.wind} wdir={sky.wdir} />}
-      {model && !pageHidden && <CardSnow cond={sky.cond} rate={sky.snow} wind={sky.wind} wdir={sky.wdir} />}
-      {/* frost on the glass below freezing: the temperature now (the sky preview's snowy skies at -3 C) */}
-      {model && !pageHidden && <CardFrost temp={preview ? (preview.extras?.ferns ? -8 : sky.snow > 0 ? -3 : null) : travel.now.t2} />}
-      {model && !pageHidden && <WindowRain cond={sky.cond} rate={sky.rate} wind={sky.wind} wdir={sky.wdir} />}
-      {/* misted glass in saturated air, and fog drifting over the cards in fog (Phase G) */}
-      {model && !pageHidden && <CardMist amount={preview ? (preview.extras?.mist ? 0.85 : 0) : skyExtras.mist} />}
-      {model && !pageHidden && <CardFog amount={preview ? (preview.extras?.fog ? 0.9 : 0) : skyExtras.fog} wdir={sky.wdir} />}
+        <Scene weather={sky} t={sky.at} lat={model?.lat ?? 52.5} lon={model?.lon ?? -1.5} horizon={pageHidden ? 0.78 : wide ? 0.56 : 0.55} className={pageHidden ? 'is-full' : ''} onGround={setGround} />
       </WhileShown>
 
       {outside && (
@@ -1333,6 +1304,20 @@ export default function LocationForecast() {
       )}
 
       {comparing && <CompareSheet data={placesData} current={place} onClose={() => setComparing(false)} />}
+
+      {/* a phone's places: behind the star, so that they take no room from the forecast */}
+      {placesOpen && model && !wide && (
+        <div className="lw-sh-wrap lw-pop-wrap lx-places" onClick={() => setPlacesOpen(false)}>
+          <div className="lw-pop lw-glass" role="dialog" aria-modal="true" aria-label="Your places" onClick={(e) => e.stopPropagation()}>
+            <div className="lw-title"><Star />{place.name}<span className="lw-title-aside" />
+              <button type="button" className="lw-icon-btn lw-pop-x" onClick={() => setPlacesOpen(false)} aria-label="Close"><X size={16} /></button>
+            </div>
+            <SaveStar place={place} data={placesData} onChange={changePlaces} />
+            {!placesData.places.length && <p className="lw-places-hint">Save the places you look at most, and they are one tap away here.</p>}
+            <PlacesStrip data={placesData} current={place} read={resp?.now} onOpen={(p) => { setPlacesOpen(false); openPlace(p); }} onChange={changePlaces} onCompare={() => { setPlacesOpen(false); openCompare(); }} />
+          </div>
+        </div>
+      )}
 
       {/* the forecast card by card over the live sky (StoryMode.jsx), and as a picture (ShareSheet.jsx) */}
       {model && story && <StoryMode model={model} onSky={setTravelT} onClose={closeStory} onShare={shareFromStory} />}
@@ -1366,16 +1351,21 @@ export default function LocationForecast() {
           ) : <span className="lw-bar-gap" aria-hidden="true" />}
           {model || loading || error ? (
             <div className="lw-bar-search">
-              <LocationSearchBox size="bar" value={query} onChange={setQuery} onSearch={(p) => run(p)} loading={loading} />
+              <LocationSearchBox size="bar" value={query} onChange={setQuery} onSearch={(p) => run(p)} loading={loading || refreshing} />
             </div>
           ) : (
             <div className="lw-bar-title">Location weather</div>
           )}
           <span className="lw-bar-sep" aria-hidden="true" />
+          {model && !wide && (
+            <button type="button" className="lw-bar-btn" onClick={() => setPlacesOpen(true)} aria-haspopup="dialog" aria-label="Your places" title="Your places">
+              <Star size={18} fill={isSaved(placesData, place) ? 'currentColor' : 'none'} />
+            </button>
+          )}
           <button type="button" className="lw-bar-btn" onClick={useMyLocation} aria-label="Use my location" title="Use my location">
             {locating ? <Loader2 size={18} className="animate-spin" /> : <LocateFixed size={18} />}
           </button>
-          <BarMenu isAdmin={isAdmin} previewOn={!!preview} onPreview={togglePreview}
+          <BarMenu isAdmin={isAdmin} more={model && !wide ? [['Play the forecast', Play, () => setStory(true)], ['Share', Share2, () => setSharing(true)]] : []} previewOn={!!preview} onPreview={togglePreview}
             link={model ? `${window.location.origin}/LocationWeather?lat=${model.lat.toFixed(4)}&lon=${model.lon.toFixed(4)}&name=${encodeURIComponent(model.location.name)}` : null} />
         </div>
       </div>
@@ -1384,8 +1374,8 @@ export default function LocationForecast() {
         {error && <div className="lw-error" role="alert">{error}</div>}
         {geoError && model && <div className="lw-error" role="alert">{geoError}</div>}
 
-        {/* your places, one tap away (YourPlaces.jsx); on the search page your commute too */}
-        <PlacesMemo data={placesData} current={place} read={resp?.now} onOpen={openPlace} onChange={changePlaces} onCompare={openCompare} />
+        {/* on the search page, and on a computer, your places stand open; on a phone's forecast they are behind the star */}
+        {(!model || wide) && <PlacesMemo data={placesData} current={place} read={resp?.now} onOpen={openPlace} onChange={changePlaces} onCompare={openCompare} />}
         {!model && !loading && <CommuteCard data={placesData} onChange={changePlaces} />}
 
         {loading && !model && (
@@ -1406,114 +1396,32 @@ export default function LocationForecast() {
 
         {model && (
           <>
-            {/* the hero: now, or the hour looked at */}
-            <header className="lw-hero" aria-live={travelT == null ? 'polite' : 'off'}>
-              <div className="lw-hero-name"><span translate="no">{model.location.name}</span><SaveStar place={place} data={placesData} onChange={changePlaces} /></div>
-              {/* abroad: which one it is, and what the time is there (every time on the page is the place's own) */}
-              {model.world && <div className="lw-hero-where">{model.location.region && <span translate="no">{model.location.region}</span>}<span>{timeThere(Date.now())}</span></div>}
-              {/* a summit: the air is brought up to its height, the wind is not */}
-              {model.location.summit && <div className="lw-hero-where">{`Temperatures are for the summit, at ${model.location.summit.toLocaleString('en-GB')} m. The wind up there is stronger than shown here.`}</div>}
-              <div className="lw-hero-temp">{deg(travel.now.t2)}</div>
-              <div className="lw-hero-cond">{wxWords(travel.now)}</div>
-              {heroRange && <div className="lw-hero-hl">H:{deg(heroRange.hi)}&nbsp;&nbsp;L:{deg(heroRange.lo)}</div>}
-              {vsLine && <div className="lw-hero-vs" title={feeds?.normal ? `Normal: the Met Office ${feeds.normal.period} average for ${feeds.normal.name}` : undefined}>{vsLine}</div>}
-              <div className="lw-hero-meta">
-                Feels like {deg(travel.now.feels)}
-                {travelT != null ? ` · the forecast for ${travelLabel(travelT)}` : model.analysis?.valid ? (model.world ? ` · airport reports ${hhmm(Date.parse(model.analysis.valid))}` : ` · observed analysis ${hhmm(Date.parse(model.analysis.valid))}`) : ''}
-                {refreshing ? <span className="lw-updating"><Loader2 size={11} className="animate-spin" />updating</span> : null}
-              </div>
-              <div className="lw-hero-acts">
-                <button type="button" className="lw-chip" onClick={() => setStory(true)}><Play size={14} />Play the forecast</button>
-                <button type="button" className="lw-chip" onClick={() => setSharing(true)}><Share2 size={14} />Share</button>
-              </div>
-            </header>
-            {offline && (
-              <div className="lw-offline" role="status"><WifiOff size={15} />No connection. This is the forecast saved {savedWhen(offline.at)}.</div>
+            {wide ? (
+              <>
+                <div className="lx-board">
+                  <div>{hero}{alertLine}<div className="lx-panel">{chart}</div></div>
+                  <div className="lx-right"><div className="lx-panel">{days}</div></div>
+                </div>
+                <div className="lx-pair">
+                  <div className="lx-stack">{words}{!model.world && radar}{thunder}</div>
+                  <div className="lx-stack">{risks}</div>
+                </div>
+                <div className="lx-whole lx-stack">{details}{past}</div>
+              </>
+            ) : (
+              <>
+                {hero}
+                {alertLine}
+                <div ref={tabsRef} className="lx-tabs" role="tablist" aria-label="Parts of the forecast">
+                  {tabs.map(([key, name]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => goTab(key)}>{name}</button>)}
+                </div>
+                {tab === 'forecast' && <>{chart}{days}<div className="lx-stack">{words}</div></>}
+                {tab === 'radar' && <div className="lx-stack lx-part">{radar}</div>}
+                {tab === 'risks' && <div className="lx-stack lx-part">{risks}</div>}
+                {tab === 'details' && <div className="lx-stack lx-part">{details}</div>}
+                {tab === 'past' && <div className="lx-stack lx-part">{past}</div>}
+              </>
             )}
-
-            {(warnings.length > 0 || warnUnread) && (
-              /* lw-warn-card: the top card while there is a warning, the one the rain and snow land on */
-              <div id="lw-card-warnings" className="lw-glass lw-card lw-warn-card" style={{ marginBottom: 14 }}>
-                <div className="lw-title"><AlertTriangle />Weather warnings{warnings.length > 0 && <span className="lw-title-aside">{warnings.length === 1 ? '1 for this place' : `${warnings.length} for this place`}</span>}</div>
-                {warnings.length > 0 ? <LocationWarnings warnings={warnings} place={place} openId={openWarn} onToggle={setOpenWarn} /> : (
-                  <div className="lw-warn-foot" style={{ marginTop: 2 }}>
-                    <span>The warnings could not be loaded just now. This page keeps trying.</span>{' '}
-                    <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings" target="_blank" rel="noopener noreferrer">View on the Met Office website</a>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* flood warnings nearby and UKHSA's health alerts, while one is in force */}
-            <AlertsMemo outside={feeds} />
-
-            {/* The page from top to bottom (17 Nov 2026, the user's order): the rain hour by hour and over 12 hours,
-                the hours, the forecast in words, the 7 days, the radar, the detailed forecast, then thunderstorms,
-                snow, the night sky and the two weeks ahead on one card swiped left and right, then the smaller
-                cards. One column; a card with nothing to show takes no room. The cards under the first screen are
-                drawn a moment after it (late, above).
-                On a computer (3 Dec 2026, "make the location weather page much better"): the page was two columns
-                filled row by row, so each row was as tall as its taller card and the other side stood empty, and
-                the small cards sat squeezed into the left half with nothing to their right. Now the hours run the
-                full width (twice as many on show), under them two columns each filled on its own (the rain, the
-                words, the charts and the swiped card; the days and the radar), and under those the tiles and the
-                small cards across the whole width. On a phone the columns are not there at all (display:
-                contents) and each card's order (lw-ord-N) is the one above. */}
-            <div className="lw-layout">
-              <div className="lw-col lw-col-wide">
-                <div id="lw-card-hourly" className="lw-slot lw-ord-2">
-                  <HourlyMemo model={model} T={T} stripRef={stripRef} warnings={warnings} onWarning={showWarning} onHour={setSheetT} sheetT={sheetT} />
-                </div>
-              </div>
-              <div className="lw-col">
-                <div id="lw-card-precip" className="lw-slot lw-ord-1"><PrecipMemo model={model} /></div>
-                {/* the forecast in words, and what matters most today (TodayCard.jsx) */}
-                <div className="lw-slot lw-ord-4"><TodayMemo model={model} warnings={warnings} onCard={goCard} outside={feeds} onFogDay={openOutlookDay} /></div>
-                <div className="lw-slot lw-ord-7">
-                  {late && (
-                    <SwipeCards label="Thunderstorms, snow, the night sky and the two weeks ahead" ids={['lw-card-thunder', 'lw-card-snow', null, 'lw-card-trend']}
-                      names={['Thunderstorms', 'Snow', 'Night sky', 'Two weeks ahead']}>
-                      <ThunderMemo model={late} />
-                      <SnowMemo model={late} />
-                      <NightSkyMemo model={late} />
-                      {!late.world && <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
-                        fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />}
-                    </SwipeCards>
-                  )}
-                </div>
-              </div>
-              <div className="lw-col">
-                {/* the days straight after the hours (30 Nov 2026, the user: the days were "too far down") */}
-                <div id="lw-card-days" className="lw-slot lw-ord-3">
-                  {late && (late.outlook?.days?.length
-                    ? <OutlookMemo model={late} T={T} selected={openDay} onDay={openOutlookDay} warnings={warnings} onWarning={showWarning} />
-                    : <DaysMemo model={late} T={T} dayIdx={dayIdx} onDay={pickDay} warnings={warnings} onWarning={showWarning} />)}
-                </div>
-                {!model.world && (
-                  <div id="lw-card-radar" className="lw-slot lw-ord-5">
-                    <div className="lw-glass lw-card">
-                      <div className="lw-title"><Radar />Rain radar</div>
-                      {late && <RadarMemo lat={late.lat} lon={late.lon} />}
-                    </div>
-                  </div>
-                )}
-              </div>
-              {/* this month and this year, day by day (22 Dec 2026): its own card, since its days slide sideways */}
-              <div className="lw-col lw-col-wide">
-                <div className="lw-slot lw-ord-8">{late && !late.world && <PastMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />}</div>
-              </div>
-              {/* the smaller cards: the tiles, then each that has something to say (lightning near here, heavy
-                  rain on its way, road ice and fog, snow settling, event days, the coast, the commute) */}
-              <div className="lw-smalls lw-ord-9">
-                <div id="lw-card-tiles" className="lw-slot">{lateTravel && <TilesMemo model={lateTravel} outside={feeds} onOpen={openTile} />}</div>
-                <div id="lw-card-storm" className="lw-slot">{late && <StormMemo model={late} />}</div>
-                <div id="lw-card-situations" className="lw-slot lw-situations">
-                  {atCommutePlace && <CommuteMemo data={placesData} onChange={changePlaces} />}
-                  {late && <SituationsMemo model={late} />}
-                  <CoastMemo outside={feeds} />
-                </div>
-              </div>
-            </div>
 
             {/* the sources, by name (17 Nov 2026, the user: "literally just the name of the companies") */}
             <p className="lw-source">{model.world ? `Met Office · ${model.mwuk ? 'DWD · ECMWF · NOAA · Météo-France · Environment Canada' : 'ECMWF · NOAA'} · Blitzortung · GeoNames` : 'Met Office · DWD · ECMWF · NOAA · Météo-France · Environment Canada · EUMETSAT · Blitzortung · Environment Agency · SEPA · DEFRA · UKHSA · Esri · OpenStreetMap · GeoNames'}</p>

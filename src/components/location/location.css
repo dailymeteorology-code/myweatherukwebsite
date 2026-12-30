@@ -1053,33 +1053,6 @@ html:not([lang^='en']):not([lang='zh']) .lw-today-text p { grid-template-columns
 .lw-trend-bar i { position: absolute; left: 20%; right: 20%; border-radius: 3px; }
 .lw-trend-bar b { position: absolute; left: 0; right: 0; text-align: center; font-size: 12.5px; line-height: 16px; color: var(--ink); }
 
-/* ── thunderstorms, snow, the night sky and the two weeks ahead: one card swiped left and right (SwipeCards.jsx,
-   17 Nov 2026). Each page is a card the width of the box; the box takes the height of the page on show. ── */
-.lw-swipe-wrap { position: relative; }
-.lw-swipe {
-  display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
-  scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x pan-y; border-radius: 22px;
-  transition: height 0.28s cubic-bezier(0.3, 0.7, 0.25, 1);
-}
-.lw-swipe::-webkit-scrollbar { display: none; }
-.lw-swipe-page { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; }
-.lw-swipe-page:empty { display: none; }
-.lw-swipe-page > .lw-card { margin: 0; }
-/* the cards' names above them, the one on show lit (4 Dec 2026; they were dots under the card) */
-.lw-swipe-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 0 8px; }
-.lw-swipe-tabs::-webkit-scrollbar { display: none; }
-.lw-swipe-tabs button {
-  flex: 1 1 auto; white-space: nowrap; padding: 6px 8px; border-radius: 99px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
-  color: var(--ink); background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.2);
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: background 0.2s ease, color 0.2s ease;
-}
-.lw-swipe-tabs button.is-on { background: rgba(255, 255, 255, 0.92); color: #0b1a2c; border-color: transparent; }
-/* in the deck a swipe that begins on a chart's bars moves the deck (the chart kept sideways movement to itself, so
-   the thunderstorm and snow cards could not be swiped away); a bar is read by pressing it */
-/* 9 Dec 2026 (the user: "unable to see and drag through the snow risk from MWUK Frost view"): a chart in the deck
-   keeps a sideways slide for itself, so a finger read along it; a quick flick across it still changes the card
-   (SwipeCards.jsx), and up and down still scrolls the page */
-.lw-swipe .lw-pchart { touch-action: pan-y; }
 /* the risks read by sliding (RiskSlider.jsx, 30 Dec 2026) */
 .lw-rread { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .lw-rread > div { flex: 1; min-width: 0; min-height: 66px; display: flex; flex-direction: column; justify-content: center; text-align: center; }

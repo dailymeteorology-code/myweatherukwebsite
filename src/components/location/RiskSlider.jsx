@@ -3,8 +3,7 @@
    the finger's hand, and a quick slide turned to the next card instead.
 
    Now a finger anywhere on the chart or on its times moves the marker, at any speed, and it stays where it is left; what it stands
-   on is said large above the bars; ‹ and › go one bar at a time, and so do the arrow keys. It begins on the likeliest time. The card
-   itself is changed by the names above it, or by a swipe anywhere but on the chart (SwipeCards.jsx).
+   on is said large above the bars; ‹ and › go one bar at a time, and so do the arrow keys. It begins on the likeliest time.
 
    bars: [{ key, from, to (0 to 1 across), p (per cent), colour (or null), dry }]; at, onAt: the bar the marker is
    on; read: { when, value, what, level: { word, colour }, more }; ticks: [{ x, label, odd }]; lines: [x], the days' beginnings. */
