@@ -14,20 +14,21 @@ import { Check, Loader2, MapPin, Pause, Play, Plus } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
 import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWidth } from './snowParts';
+import SnowDetail from './SnowDetail';
 import SnowOutlooks from './SnowOutlooks';
 import SnowPlace, { usePlace } from './SnowPlace';
 import SnowScenes from './SnowScenes';
 import { useLanguage } from '@/lib/i18n';
 import {
-  KINDS, KIND_IDS, SURE, TALL, VOTES, chanceField, clock, dayMonth, dotAt, drawGround, drawHill, drawIsles, drawLows, drawVote, drawWay, fieldAt, glowOf, hillOf, hourText, inOrder, islesLand,
-  islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, townOrder, updatedText, valueAt, voteColour, voteLayout, wayOf, wideLand, wideProjection, withPlace, yesOf,
+  KINDS, KIND_IDS, SURE, TALL, VOTES, chanceAt, chanceField, clock, dayMonth, dotAt, drawGround, drawHill, drawIsles, drawLows, drawVote, drawWay, fieldAt, glowOf, hillOf, hourText, inOrder, islesLand,
+  islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, townOrder, updatedText, valueAt, voteColour, voteLayout, wayOf, wideLand, wideProjection, withPlace,
 } from '@/lib/snowWatch';
 
 const EVERY = 120e3;
 const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 function useWatch() {
-  const [data, setData] = useState(null), [err, setErr] = useState(null), now = useRef(() => {});
+  const [data, setData] = useState(null), [fine, setFine] = useState(null), [err, setErr] = useState(null), now = useRef(() => {});
   useEffect(() => {
     let on = true, timer = null;
     const load = async () => {
@@ -36,7 +37,7 @@ function useWatch() {
         const r = await fetch('/api/snow-watch', { cache: 'no-store' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
-        if (on) { setData((was) => (was?.watch && j.watch && was.watch.updated === j.watch.updated ? { ...j, watch: was.watch, ...Object.fromEntries(['outlook', 'scenarios'].map((k) => [k, was[k]?.updated === j[k]?.updated ? was[k] : j[k]])) } : j)); setErr(null); }
+        if (on) { setData((was) => (was?.watch && j.watch && was.watch.updated === j.watch.updated ? { ...j, watch: was.watch, ...Object.fromEntries(['outlook', 'scenarios'].map((k) => [k, was[k]?.updated === j[k]?.updated ? was[k] : j[k]])) } : j)); setFine((f) => (f?.stamp === j.fine?.stamp ? f : j.fine || null)); setErr(null); }
       } catch (e) { if (on) setErr(`Snow Watch could not be loaded (${e.message}).`); }
       if (on) timer = setTimeout(() => (document.hidden ? null : load()), EVERY);
     };
@@ -47,7 +48,7 @@ function useWatch() {
     return () => { on = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
   }, []);
   const again = useCallback(() => now.current(), []);
-  return [data, err, again];
+  return [data, err, again, fine];
 }
 
 /* one forecast in words, by the pointer */
@@ -271,8 +272,8 @@ function MoveLow({ t, phone, watch, kinds, lat, setLat }) {
 
 /* the same, plain: how likely each kind is, in four words */
 const CHANCE_TITLE = { snow: 'Snow, 1 cm or more', rain: 'Rain, 10 mm or more', ice: 'Ice', gust: 'Gusts of 50 mph or more' };
-function Likely({ t, phone, watch, kinds }) {
-  const [ref, width] = useWidth(), one = kinds.length === 1, gap = 12, W = one ? Math.min(phone ? width : 380, width) : Math.floor((width - gap) / 2);
+function Likely({ t, phone, watch, kinds: all, fine }) {
+  const kinds = fine ? all.filter((k) => k !== 'snow' && k !== 'gust') : all, [ref, width] = useWidth(), one = kinds.length === 1, gap = 12, W = one ? Math.min(phone ? width : 380, width) : Math.floor((width - gap) / 2);
   return (
     <div ref={ref} style={{ minWidth: 0 }}>
       <Head t={t} phone={phone} title="How likely is it?" sub={`All the forecasts together, ${watch.event.days}`} />
@@ -295,10 +296,10 @@ const show = (kind, v) => (v == null ? '' : kind === 'ice' ? `${Math.round(v)}%`
 const says = { snow: (v) => `${v} cm of snow`, rain: (v) => `${v} mm of rain`, ice: (v) => (v ? 'Ice' : 'No ice'), gust: (v) => `Gusts of ${v} mph` };
 const Mine = () => <MapPin aria-label="The place you chose" size={13} style={{ display: 'inline', color: '#E11D48', marginRight: 3, verticalAlign: -2 }} />;
 /* 4. a strip for every town with each forecast in it, from the lows that pass farthest south to those farthest north */
-function Towns({ t, phone, watch, kinds, lat, hot, setHot, simple }) {
+function Towns({ t, phone, watch, kinds, lat, hot, setHot, simple, fine }) {
   const [ref, width] = useWidth(), area = useRef(null), [at, setAt] = useState(null);
   const lines = useMemo(() => inOrder(watch), [watch]), pieces = useMemo(() => piecesOf(watch, lines), [watch, lines]), n = lines.length;
-  const rows = useMemo(() => watch.places.map((p, i) => ({ ...p, i, of: Object.fromEntries(kinds.map((k) => { const values = stripOf(lines, k, i); return [k, { values, yes: yesOf(values, k) }]; })) })).sort((a, b) => townOrder(a, b, (r) => r.of.snow.yes)), [watch, lines, kinds]);
+  const rows = useMemo(() => watch.places.map((p, i) => ({ ...p, i, of: Object.fromEntries(kinds.map((k) => { const values = stripOf(lines, k, i); return [k, { values, yes: chanceAt(p, k, values) }]; })) })).sort((a, b) => townOrder(a, b, (r) => r.of.snow.yes)), [watch, lines, kinds]);
   const here = useMemo(() => Object.fromEntries(kinds.map((k) => { const f = fieldAt(watch, k, lat); return [k, watch.places.map((p) => valueAt(watch.grid, f, p.lat, p.lon, KINDS[k].mul))]; })), [watch, kinds, lat]);
   const name = phone ? 0 : 96, chance = phone ? 0 : 52, value = phone || simple ? 0 : 58, bar = kinds.length === 1 ? (phone ? 20 : 22) : 14, wide = Math.max(1, width - name - chance - value - (phone ? 0 : simple ? 18 : 27));
   const a = lines.findIndex((l) => l.lat != null && Math.abs(l.lat - lat) <= 0.434), many = lines.filter((l) => l.lat != null && Math.abs(l.lat - lat) <= 0.434).length;
@@ -314,7 +315,7 @@ function Towns({ t, phone, watch, kinds, lat, hot, setHot, simple }) {
   const small = { fontSize: 11.5, fontWeight: 700, color: t.ink2, lineHeight: 1.2 };
   return (
     <div ref={ref} style={{ minWidth: 0 }}>
-      <Head t={t} phone={phone} title="Town by town" sub={simple ? 'The share of the forecasts that say yes' : 'Every forecast is one thin line in each strip, from the lows that pass farthest south to those farthest north'} />
+      <Head t={t} phone={phone} title="Town by town" sub={simple ? 'How likely it is in each of them' : 'Every forecast is one thin line in each strip, from the lows that pass farthest south to those farthest north'} />
       <div style={{ display: 'flex', gap: '6px 18px', flexWrap: 'wrap', marginBottom: 10 }}>
         {simple ? kinds.map((k) => <span key={k} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5, fontWeight: 700, color: t.ink3 }}><i style={{ width: 11, height: 11, borderRadius: 6, background: KINDS[k].dot }} />{CHANCE_TITLE[k]}</span>) : kinds.map((k) => <span key={k} style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><b style={{ fontSize: 12.5, color: t.ink }}>{k === 'ice' ? 'Ice' : MAP_TITLE[k].replace('Highest gusts', 'Gusts')}</b>{k === 'ice' ? <i style={{ width: 15, height: 11, borderRadius: 3, background: KINDS.ice[t.light ? 'light' : 'dark'][t.light ? 2 : 3] }} /> : <Steps t={t} kind={k} />}</span>)}
       </div>
@@ -354,7 +355,7 @@ function Towns({ t, phone, watch, kinds, lat, hot, setHot, simple }) {
         {!simple && hot?.at_s && <div aria-hidden="true" style={{ position: 'absolute', pointerEvents: 'none', top: 38, bottom: -4, left: name + (phone ? 0 : 9) + ((lines.indexOf(hot) + 0.5) / n) * wide - 1, width: 2, background: t.accent }} />}
         {at && hot && <Tip t={t} watch={watch} line={hot} x={at.x} y={at.y} W={width} H={area.current?.clientHeight || 400} extra={at.extra} />}
       </div>
-      {!simple && <p style={{ margin: '9px 0 0', fontSize: 12, lineHeight: 1.45, color: t.ink2 }}>{`Chance: ${kinds.map((k) => ({ snow: 'snow of 1 cm or more', rain: 'rain of 10 mm or more', ice: 'ice', gust: 'gusts of 50 mph or more' }[k])).join(', ')}, ${watch.event.days}. The frame marks the forecasts that take the low where you put the L.`}</p>}
+      {!simple && <p style={{ margin: '9px 0 0', fontSize: 12, lineHeight: 1.45, color: t.ink2 }}>{`Chance: ${kinds.map((k) => ({ snow: 'snow of 1 cm or more', rain: 'rain of 10 mm or more', ice: 'ice', gust: 'gusts of 50 mph or more' }[k])).join(', ')}, ${watch.event.days}${fine ? '. For snow and gusts it comes from the detailed maps' : ''}. The frame marks the forecasts that take the low where you put the L.`}</p>}
     </div>
   );
 }
@@ -391,7 +392,8 @@ const whenText = ({ crosses: c, event }) => (c ? `${event.name} reaches England 
 
 const INFO = [
   ['What this is', ['Weather centres run each forecast many times over, every time from a slightly different start. This page follows the same low in every one of those runs, from seven ensembles. A new run is added by itself as soon as it is out.']],
-  ['How to read it', ['The vote: each seat is one forecast. The first group has 1 cm of snow or more lying on at least half of southern England and Wales, the second on at least a tenth of it, the third on less.',
+  ['How to read it', ['Snow and gusts in detail: every square is 500 m wide. The best estimate is the likeliest amount, and could reach is what one forecast in ten goes beyond. The chances count the Met Office’s 2 km ensemble most, then the UKV and ICON-EU, then the global ensembles, which are fitted to the height of the land. If the low goes over: the chance of 1 cm in the forecasts with that path alone.',
+    'The vote: each seat is one forecast. The first group has 1 cm of snow or more lying on at least half of southern England and Wales, the second on at least a tenth of it, the third on less.',
     'The likely scenarios: the forecasts sorted by where their low crosses the country, the most likely path first. Each map shows the snow with the low on that path, its middle track as an arrow, and the band that 8 out of 10 of those forecasts keep to in red. Support is gaining or losing when the share has moved by 5 points or more since the update of about twelve hours before (3 for a small share). A path with fewer than 5 in 100 forecasts is only shown when there would be fewer than three.',
     'All the lows at once: each dot is the centre of the low in one forecast. Where the dots lie close together the forecasts agree.',
     'Move the low: the maps show the average of the forecasts that take it past that place. The hill beside the map shows how many do.',
@@ -405,20 +407,24 @@ const INFO = [
 ];
 
 export default function SnowWatch({ t, phone, style }) {
-  const [data, err, again] = useWatch();
+  const [data, err, again, fine] = useWatch();
   const [info, setInfo] = useState(false), [kinds, setKinds] = useState(['snow']), [hot, setHot] = useState(null), [put, setPut] = useState(null);
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem('snowwatch.simple') === '1'; } catch { return false; } });
   const plain = (v) => { setSimple(v === 'simple'); setHot(null); try { localStorage.setItem('snowwatch.simple', v === 'simple' ? '1' : '0'); } catch { /* not kept: no matter */ } };
   const spot = usePlace(data?.watch, again), mine = spot.own && spot.got?.data && spot.got.watch === data?.watch ? spot.got : null;
   /* with the place somebody looked for as one of its towns */
-  const watch = useMemo(() => (data?.watch && mine ? withPlace(data.watch, mine.place, mine.data) : data?.watch), [data?.watch, mine]);
+  const watch = useMemo(() => {
+    if (!data?.watch) return data?.watch;
+    const of = fine ? { ...data.watch, places: data.watch.places.map((p) => ({ ...p, fine: fine.towns[p.name] || null })) } : data.watch;
+    return mine ? withPlace(of, mine.place, mine.data) : of;
+  }, [data?.watch, mine, fine]);
   const lat = useMemo(() => { if (!watch) return null; const r = reach(watch) || [48, 55]; return Math.max(r[0], Math.min(r[1], put ?? Math.round((watch.crosses?.lat ?? 51) * 20) / 20)); }, [watch, put]);
   useEffect(() => { setHot(null); }, [watch]);
   const card = { ...t.glass, borderRadius: t.flat ? 14 : 22, padding: phone ? '14px 14px 16px' : '16px 20px 20px', minWidth: 0 };
   const two = { display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(min(430px, 100%), 1fr))', gap: phone ? 24 : '26px 34px', alignItems: 'start' };
   const picture = async () => {
     const { POSTER, drawPoster } = await import('@/lib/snowPoster');
-    return [await pictureFile(POSTER.W, POSTER.H, async (ctx) => drawPoster(ctx, { watch, kinds, lat, simple, logo: await loadLogo() })), `MyWeatherUK_Snow_Watch_${simple ? 'Simple_' : ''}${fileStamp(watch.updated)}.png`];
+    return [await pictureFile(POSTER.W, POSTER.H, async (ctx) => drawPoster(ctx, { watch, kinds, lat, simple, fine, logo: await loadLogo() })), `MyWeatherUK_Snow_Watch_${simple ? 'Simple_' : ''}${fileStamp(watch.updated)}.png`];
   };
   const rule = { borderTop: `1px solid ${t.line}`, paddingTop: phone ? 16 : 18 };
   const silent = watch?.sources.filter((s) => !s.gives.includes('snow')).map((s) => s.name) || [];
@@ -437,7 +443,8 @@ export default function SnowWatch({ t, phone, style }) {
             {info && <Explainer t={t} sections={INFO} onClose={() => setInfo(false)} />}
             <p style={{ margin: '4px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2, display: 'flex', gap: '2px 14px', flexWrap: 'wrap' }}><b style={{ color: t.ink3 }}>{`Updated ${updatedText(watch.updated)}`}</b><span>{waitText(data.wait)}</span></p>
           </div>
-          <div style={two}>
+          {fine && <SnowDetail t={t} phone={phone} fine={fine} watch={watch} place={mine?.place || null} simple={simple} />}
+          <div style={fine ? { ...two, ...rule } : two}>
             <Vote t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} simple={simple} />
             {simple ? <Way t={t} phone={phone} watch={watch} /> : <Swarm t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} />}
           </div>
@@ -447,8 +454,8 @@ export default function SnowWatch({ t, phone, style }) {
             <div style={{ display: 'flex', gap: '8px 12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: 18 }}><b style={{ fontSize: 13.5, color: t.ink }}>Show</b><Kinds t={t} kinds={kinds} setKinds={setKinds} /></div>
             <SnowPlace t={t} phone={phone} spot={spot} watch={watch} kinds={kinds} simple={simple} hot={hot} setHot={setHot} />
             <div style={{ ...two, ...rule, marginTop: phone ? 20 : 24 }}>
-              {simple ? <Likely t={t} phone={phone} watch={watch} kinds={kinds} /> : <MoveLow t={t} phone={phone} watch={watch} kinds={kinds} lat={lat} setLat={setPut} />}
-              <Towns t={t} phone={phone} watch={watch} kinds={kinds} lat={lat} hot={hot} setHot={setHot} simple={simple} />
+              {simple ? (!fine || kinds.some((k) => k === 'rain' || k === 'ice')) && <Likely t={t} phone={phone} watch={watch} kinds={kinds} fine={fine} /> : <MoveLow t={t} phone={phone} watch={watch} kinds={kinds} lat={lat} setLat={setPut} />}
+              <Towns t={t} phone={phone} watch={watch} kinds={kinds} lat={lat} hot={hot} setHot={setHot} simple={simple} fine={fine} />
             </div>
           </div>
           {!simple && <Trend t={t} phone={phone} watch={watch} />}

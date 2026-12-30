@@ -5,6 +5,7 @@
  *   GET /api/snow-watch                   the newest graphic's numbers (engine.py's latest.json), the snow outlook of each day, the likely scenarios, and
  *                                         what is waited for
  *   GET /api/snow-watch/place?lat=&lon=   every forecast at one place of the British Isles
+ *   GET /api/snow-watch/map/…             the detailed maps of the snow and the gusts (fine.js), and /api/snow-watch/at?lat=&lon= what they have for one spot
  *
  * Every three minutes each ensemble's centre is asked whether a newer run has reached the last hour the watch needs
  * (one small request a run). As soon as it has, that run is fetched and the low followed in all its members
@@ -23,6 +24,7 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolvePython } from '../python.js';
+import { detailed } from './fine.js';
 import { V as OUTLOOK, inThread as outlookOf } from './outlook.js';
 import { V as SCENARIOS, inThread as scenariosOf } from './scenarios.js';
 
@@ -98,11 +100,11 @@ const state = { busy: null, since: null, failed: {}, lastError: null, lastJoin: 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const partOf = (id) => { const j = readJson(path.join(DIR, 'parts', `${id}.json`)); return j && j.event === EVENT.id && j.v === V ? j : null; };
 
-function python(args) {
+function python(args, file = 'engine.py') {
   return new Promise((done) => {
     const py = resolvePython();
     let out = '', err = '';
-    const p = spawn(py.cmd, ['-X', 'utf8', '-B', path.join(HERE, 'engine.py'), ...args], { windowsHide: true, env: { ...process.env, ...py.env, OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1' } });
+    const p = spawn(py.cmd, ['-X', 'utf8', '-B', path.join(HERE, file), ...args], { windowsHide: true, env: { ...process.env, ...py.env, OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1' } });
     try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: no matter */ }
     const kill = setTimeout(() => { err = 'it took too long and was stopped'; p.kill(); }, TIMEOUT);
     p.stdout.on('data', (d) => { out = (out + d).slice(-4000); });
@@ -141,6 +143,13 @@ async function inWords() {
   }
 }
 
+/* the detailed maps: the Met Office's UK ensemble, the UKV, ICON-EU and these ensembles on squares of 500 m */
+const FINE = detailed({ dir: DIR, event: EVENT.id, first: RUN0, last: RUN1, end: Date.parse(EVENT.totals[1]), places: EVENT.places, run: (args) => python(args, 'fine.py'), whole, state,
+  say: (s, bad = false) => (bad ? console.warn : console.log)(`  [snow watch] ${s}`) });
+/** What the detailed maps have for a place (the page of a place's weather asks too), or null where or while there is nothing. `days`: those the watch is about. */
+export const snowWatchAt = async (lat, lon) => { try { return Date.now() < Date.parse(EVENT.ends) ? await FINE.at(lat, lon) : null; } catch { return null; } };
+export const WATCHED = { name: EVENT.name, from: Date.parse(EVENT.totals[0]), to: Date.parse(EVENT.totals[1]) };
+
 let looking = false;
 async function look() {
   if (looking) return;
@@ -168,6 +177,7 @@ async function look() {
     }
     if (readJson(path.join(DIR, 'latest.json'))?.j !== J && Object.keys(ENSEMBLES).some(partOf)) await join();      // none yet, or put together another way
     else await inWords();                                                // where it was not made with its numbers, or is made another way now
+    await FINE.look(Date.now());
   } catch (e) {
     state.lastError = e.message;
     console.warn('  [snow watch]', e.message);
@@ -235,7 +245,7 @@ async function place(lat, lon) {
   const size = meta.forecasts * meta.of.reduce((s, [, m]) => s + m, 0), fh = await fs.promises.open(path.join(DIR, meta.file), 'r');
   try {
     const rows = await Promise.all(round.map(async ([k, w]) => { const b = Buffer.alloc(size * 2); await fh.read(b, 0, b.length, k * size * 2); return { k, w, a: new Int16Array(b.buffer, b.byteOffset, size) }; }));
-    return { status: 200, body: placeOf(meta, rows, lat, lon) };
+    return { status: 200, body: { ...placeOf(meta, rows, lat, lon), fine: await snowWatchAt(lat, lon) } };
   } finally { await fh.close(); }
 }
 
@@ -254,11 +264,11 @@ export const snowWatchHealth = () => ({ updated: latest()?.j.updated || null, bu
 
 let packed = { key: null, gz: null };                                // the answer, packed once a minute at most and not for every visitor
 export function mountSnowWatch(app) {
-  app.get('/api/snow-watch', (req, res) => {
-    const l = latest(), o = fileOf('outlook.json'), s = fileOf('scenarios.json'), key = `${l?.mtime} ${o?.mtime} ${s?.mtime} ${state.busy?.id} ${state.busy?.run} ${Math.floor(Date.now() / 60e3)}`;
+  app.get('/api/snow-watch', async (req, res) => {
+    const l = latest(), o = fileOf('outlook.json'), s = fileOf('scenarios.json'), key = `${l?.mtime} ${o?.mtime} ${s?.mtime} ${FINE.stamp()} ${state.busy?.id} ${state.busy?.run} ${Math.floor(Date.now() / 60e3)}`;
     if (packed.key !== key) {
-      const parts = Object.fromEntries(Object.keys(ENSEMBLES).map((id) => [id, partOf(id)]));
-      packed = { key, gz: zlib.gzipSync(`{"wait":${JSON.stringify(waiting(Date.now(), parts, state.busy))},"watch":${l ? l.text : 'null'},"outlook":${o ? o.text : 'null'},"scenarios":${s ? s.text : 'null'}}`) };
+      const parts = Object.fromEntries(Object.keys(ENSEMBLES).map((id) => [id, partOf(id)])), fine = await FINE.text().catch(() => 'null');
+      packed = { key, gz: zlib.gzipSync(`{"wait":${JSON.stringify(waiting(Date.now(), parts, state.busy))},"watch":${l ? l.text : 'null'},"outlook":${o ? o.text : 'null'},"scenarios":${s ? s.text : 'null'},"fine":${fine}}`) };
     }
     res.set('Cache-Control', 'no-cache');
     res.set('Vary', 'Accept-Encoding');
@@ -266,6 +276,30 @@ export function mountSnowWatch(app) {
     if (!/\bgzip\b/.test(req.get('accept-encoding') || '')) return res.send(zlib.gunzipSync(packed.gz).toString('utf8'));
     res.set('Content-Encoding', 'gzip');
     return res.send(packed.gz);
+  });
+  app.get('/api/snow-watch/map/:stamp/:layer', async (req, res) => {
+    const { stamp, layer } = req.params;
+    if (!/^\d{8}T\d{6}Z$/.test(stamp) || !/^[a-z_0-9]{1,20}$/.test(layer)) return res.status(400).json({ error: 'Which map?' });
+    try {
+      const gz = await FINE.layer(stamp, layer);
+      if (!gz) return res.status(404).set('Cache-Control', 'no-store').json({ error: 'That map has been replaced by a newer one.' });
+      res.set('Cache-Control', 'public, max-age=86400, immutable');
+      res.set('Vary', 'Accept-Encoding');
+      res.type('application/octet-stream');
+      if (!/\bgzip\b/.test(req.get('accept-encoding') || '')) return res.send(zlib.gunzipSync(gz));
+      res.set('Content-Encoding', 'gzip');
+      return res.send(gz);
+    } catch (e) {
+      console.warn('  [snow watch] map:', e.message);
+      return res.status(503).json({ error: 'The map could not be read just now.' });
+    }
+  });
+  app.get('/api/snow-watch/at', async (req, res) => {
+    const [lat, lon] = ['lat', 'lon'].map((k) => Number(String(req.query[k] ?? '').slice(0, 12) || NaN));
+    res.set('Cache-Control', 'no-cache');
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return res.status(400).json({ error: 'Which place? lat and lon are needed.' });
+    const v = await snowWatchAt(lat, lon);
+    return v ? res.json(v) : res.status(404).json({ error: 'There is nothing for this place.' });
   });
   app.get('/api/snow-watch/place', async (req, res) => {
     const [lat, lon] = ['lat', 'lon'].map((k) => Number(String(req.query[k] ?? '').slice(0, 12) || NaN));

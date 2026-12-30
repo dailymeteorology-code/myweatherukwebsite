@@ -247,7 +247,7 @@ export function apart(at, gap, from, to) {
 const moved = (ctx, x, y, draw) => { ctx.save(); ctx.translate(x, y); draw(ctx); ctx.restore(); };
 
 export async function drawPlacePoster(ctx, { watch, place, data, kinds = ['snow'], simple = false, logo }) {
-  const { W, H } = PLACE_POSTER, cols = columnsOf(watch, data), pct = yesOf(seriesOf(cols, 'snow'), 'snow'), range = ifItSnows(cols), others = kinds.filter((q) => q !== 'snow');
+  const { W, H } = PLACE_POSTER, cols = columnsOf(watch, data), fine = data.fine, pct = fine ? Math.round(fine.p1) : yesOf(seriesOf(cols, 'snow'), 'snow'), range = ifItSnows(cols), others = kinds.filter((q) => q !== 'snow');
   ctx.fillStyle = '#EEF3F9'; ctx.fillRect(0, 0, W, H);
   let right = W - PAD;
   if (logo) { const lh = 180, lw = (logo.width / logo.height) * lh; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(logo, W - PAD - lw, 48, lw, lh); right = W - PAD - lw - 40; }
@@ -259,8 +259,8 @@ export async function drawPlacePoster(ctx, { watch, place, data, kinds = ['snow'
   sheet(ctx, PAD, top, full, h1, simple ? null : 'The drift', simple ? null : 'Every forecast is one column of snow, the deepest first');
   const line = (x, y, w, align) => {
     const n = text(ctx, `${pct}%`, x, y, { size: simple ? 250 : 170, weight: 850, colour: INK, align });
-    text(ctx, 'of the forecasts bring 1 cm of snow or more', x, y + (simple ? 78 : 62), { size: simple ? 52 : 40, weight: 750, colour: INK, align, width: w });
-    if (range) text(ctx, `If it settles: most likely ${range[0] === range[1] ? `about ${range[0]}` : `${range[0]} to ${range[1]}`} cm`, x, y + (simple ? 148 : 116), { size: simple ? 48 : 38, weight: 700, colour: '#9C1478', align, width: w });
+    text(ctx, fine ? 'chance of 1 cm of snow or more settling' : 'of the forecasts bring 1 cm of snow or more', x, y + (simple ? 78 : 62), { size: simple ? 52 : 40, weight: 750, colour: INK, align, width: w });
+    if (fine) { if (fine.most >= 0.95) text(ctx, `Best estimate ${fine.snow < 0.95 ? 'under 1' : Math.round(fine.snow)} cm, could reach ${Math.round(fine.most)} cm`, x, y + (simple ? 148 : 116), { size: simple ? 48 : 38, weight: 700, colour: '#9C1478', align, width: w }); } else if (range) text(ctx, `If it settles: most likely ${range[0] === range[1] ? `about ${range[0]}` : `${range[0]} to ${range[1]}`} cm`, x, y + (simple ? 148 : 116), { size: simple ? 48 : 38, weight: 700, colour: '#9C1478', align, width: w });
     return n;
   };
   if (simple) {
@@ -309,7 +309,7 @@ export async function drawPlacePoster(ctx, { watch, place, data, kinds = ['snow'
   }
   if (trend) {
     const y = y2 + h2 + GAP, rows = data.history.slice(-16), x0 = PAD + 640, room = full - 640 - 40, gap = 12, cw = Math.min(210, (room - gap * (rows.length - 1)) / rows.length), left = x0 + room - rows.length * cw - (rows.length - 1) * gap, most = Math.max(40, ...rows.map((r) => r.pct));
-    sheet(ctx, PAD, y, full, trend, 'How it has moved', 'The chance at every update');
+    sheet(ctx, PAD, y, full, trend, 'How it has moved', 'Forecasts with 1 cm or more');
     rows.forEach((r, i) => {
       const cx = left + i * (cw + gap), hh = Math.max(3, (76 * r.pct) / most);
       ctx.fillStyle = PINK; box(ctx, cx, y + 134 - hh, cw, hh, 6); ctx.fill();

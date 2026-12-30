@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.57.002 | 2026-12-30 | Patch | — | Snow told from sleet and rain as it comes, on Location Weather and MWUK's maps | The Christmas list (Dec) |
+| 1.58.000 | 2026-12-30 | Update | — | Snow Watch: detailed maps of snow and wind gusts | The Christmas list (Dec) |
+| 1.57.002 | 2026-12-30 | Patch | 37043e7 | Snow told from sleet and rain as it comes, on Location Weather and MWUK's maps | The Christmas list (Dec) |
 | 1.57.001 | 2026-12-30 | Patch | 2c66d7e | The last 6 and 24 hours of snow made again for every model | The Christmas list (Dec) |
 | 1.57.000 | 2026-12-30 | Update | 8dd1e5b | Snow depth in MWUK SHORT and MWUK, and snow totals that say what settles | The Christmas list (Dec) |
 | 1.56.000 | 2026-12-30 | Update | c66d561 | Scenarios graphic like Snow Watch's, own forecasts and drawing tools | The Christmas list (Dec) |

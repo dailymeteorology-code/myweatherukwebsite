@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENSEMBLES, cellsRound, newest, placeOf, runsOf, waiting } from './snowwatch/index.js';
+import { SQ as FINE_SQ, squareAt, ukLast, ukRuns, valuesOf } from './snowwatch/fine.js';
 import { outlookOf } from './snowwatch/outlook.js';
 import { scenariosOf, trendOf } from './snowwatch/scenarios.js';
-import { KINDS, SURE, VOTES, chanceField, fieldAt, inOrder, lowAt, nearPlace, passing, piecesOf, reach, seatPlan, snowShare, stripOf, townOrder, valueAt, voteLayout, voters, wayOf, withPlace, yesOf } from '../src/lib/snowWatch.js';
+import { SQ as PAGE_SQ, toLonLat, toMap } from '../src/lib/snowFine.js';
+import { KINDS, SURE, VOTES, chanceAt, chanceField, fieldAt, inOrder, lowAt, nearPlace, passing, piecesOf, reach, seatPlan, snowShare, stripOf, townOrder, valueAt, voteLayout, voters, wayOf, withPlace, yesOf } from '../src/lib/snowWatch.js';
 import { apart, bandsOf, columnAt, columnsOf, driftLayout, ifItSnows, modelsOf, reached, seriesOf, sureWord, wayWords, waysOf, windowLayout } from '../src/lib/snowPlace.js';
 
 const at = Date.parse, H = 3600e3, SPAN = { first: at('2026-12-28T00:00Z'), last: at('2027-01-01T12:00Z') };
@@ -235,4 +237,33 @@ test('the event on file is whole: its days, the runs it takes, the places and th
   assert.ok(e.storm.map(at).every((t) => (t - at(e.totals[0])) % (6 * H) === 0) && at(e.storm[0]) < at(e.storm[1]));
   const c = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'snowwatch', 'cells.json'), 'utf8'));
   assert.ok(c.south.length > 100 && c.isles.length > c.south.length);
+});
+
+/* ── the detailed maps (server/snowwatch/fine.js, src/lib/snowFine.js) ── */
+test('the detailed maps: the runs of the Met Office’s ensemble reach the last hour, the newest first, and none is asked for before it can be whole', () => {
+  const span = { first: at('2026-12-29T00:00Z'), last: at('2027-01-01T12:00Z'), end: at('2027-01-02T00:00Z') }, runs = ukRuns(at('2026-12-30T17:00Z'), span);
+  assert.ok(runs.length > 3 && runs[0] < at('2026-12-30T16:00Z'), 'an hour that cannot be whole yet is left');
+  runs.forEach((t, i) => { if (i) assert.equal(runs[i - 1] - t, H); });
+  assert.equal(ukRuns(at('2026-12-20T17:00Z'), span).length, 0, 'nothing before the watch');
+  for (const [u] of ukLast(at('2026-12-30T14:00Z'), span.end)) assert.match(u, /\/2026\/12\/30\/T1400Z\/20270102T0000Z-PT0058H00M-/);
+});
+
+test('the detailed maps: a place finds its own square of land, the sea has none, and the page and the server count the same squares', () => {
+  const dunstable = squareAt(51.886, -0.521);
+  assert.ok(dunstable > 0 && squareAt(51.9, -0.521) < dunstable, 'the squares further north come first');
+  assert.ok(squareAt(50.371, -4.143) > dunstable, 'Plymouth lies further south');
+  assert.equal(squareAt(54.5, 1.5), -1, 'the North Sea');
+  assert.equal(squareAt(40.4, -3.7), -1, 'off the map');
+  assert.deepEqual(FINE_SQ, PAGE_SQ);
+  const [lon, lat] = toLonLat(...toMap(-0.521, 51.886));
+  assert.ok(Math.abs(lon + 0.521) < 1e-4 && Math.abs(lat - 51.886) < 1e-4);
+});
+
+test('the detailed maps: a square’s numbers are read as they were written, and what is missing stays missing', () => {
+  const layers = [['snow', 'cm'], ['snow_1', '%'], ['gust', 'mph'], ['storms', 'risk'], ['first', 'h'], ['last', 'h']].map(([id, unit]) => ({ id, unit }));
+  const v = valuesOf({ updated: 'u', cm: [0, 0.5, 2.5], from_: '2027-01-01T00:00Z', layers }, [2, 32, 45, 36, 10, 255]);
+  assert.deepEqual([v.snow, v.p1, v.gust, v.storm, v.from, v.to], [2.5, 32, 45, 1, '2027-01-01T10:00:00.000Z', null]);
+  assert.equal(chanceAt({ fine: { p1: 31.6, g50: 12.2 } }, 'snow', [0, 0]), 32);
+  assert.equal(chanceAt({ fine: { p1: 31.6, g50: 12.2 } }, 'gust', [0, 0]), 12);
+  assert.equal(chanceAt({}, 'snow', [0, 5]), 50, 'without the detailed maps the forecasts are counted');
 });

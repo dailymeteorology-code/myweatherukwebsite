@@ -428,9 +428,9 @@ export function drawHill(ctx, { W, H, watch, view, hill, light = true, lat = nul
 /** The watch with the place somebody looked for among its towns (`mine`). `p`: what the server says of the place, its lists in the order of watch.lines. */
 export function withPlace(watch, place, p) {
   const same = watch.places.findIndex((q) => q.name === place.name && Math.hypot(q.lat - place.lat, (q.lon - place.lon) * 0.6) < 0.12);
-  if (same >= 0) return { ...watch, places: watch.places.map((q, i) => (i === same ? { ...q, mine: true } : q)) };
+  if (same >= 0) return { ...watch, places: watch.places.map((q, i) => (i === same ? { ...q, mine: true, fine: p.fine || q.fine } : q)) };
   const more = { at_s: p.snow.map((v) => (v == null ? null : Math.round(v * 10))), at_r: p.rain, at_i: p.ice, at_g: p.gust };
-  return { ...watch, places: [...watch.places, { name: place.name, lat: place.lat, lon: place.lon, mine: true }],
+  return { ...watch, places: [...watch.places, { name: place.name, lat: place.lat, lon: place.lon, mine: true, fine: p.fine || null }],
     lines: watch.lines.map((l, i) => ({ ...l, ...Object.fromEntries(Object.keys(more).filter((k) => l[k]).map((k) => [k, [...l[k], more[k][i]]])) })) };
 }
 /** The towns in the order they are shown: the place somebody looked for, then the likeliest first. `yes`: a town's chance of snow. */
@@ -441,6 +441,9 @@ export const inOrder = (watch) => watch.lines.filter((l) => l.at_s).sort((a, b) 
 export const stripOf = (lines, kind, place) => { const s = KINDS[kind], key = `at_${s.key}`; return lines.map((l) => (l[key]?.[place] == null ? null : l[key][place] * s.mul)); };
 /** How many per cent of the forecasts that give it say yes: snow of 1 cm, rain of 10 mm, ice, gusts of 50 mph. */
 export function yesOf(values, kind) { const got = values.filter((v) => v != null); return got.length ? Math.round((got.filter((v) => v >= KINDS[kind].yes - (kind === 'snow' ? 0.051 : 0)).length / got.length) * 100) : null; }
+/** A town's chance of a kind: from the detailed maps where they have it (30 Dec 2026: they see the hills and the coasts, and the Met Office's own 2 km ensemble), else the
+    share of the global forecasts. */
+export const chanceAt = (place, kind, values) => (place.fine && kind === 'snow' ? Math.round(place.fine.p1) : place.fine && kind === 'gust' ? Math.round(place.fine.g50) : yesOf(values, kind));
 export function stripColour(kind, v, light = true) {
   const s = KINDS[kind], shade = s[light ? 'light' : 'dark'];
   if (v == null) return null;

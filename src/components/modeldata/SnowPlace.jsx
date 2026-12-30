@@ -92,14 +92,15 @@ function Box({ t, phone, onPick }) {
 }
 
 /* the chance, in the size it deserves, a word for it, and how much */
-function Numbers({ t, phone, simple, cols, pct }) {
-  const range = ifItSnows(cols), of = cols.filter((c) => c.snow >= 0.95).length;
+function Numbers({ t, phone, simple, cols, pct, fine }) {
+  const range = fine ? null : ifItSnows(cols), of = cols.filter((c) => c.snow >= 0.95).length;
   return (
     <div style={{ display: 'flex', gap: '4px 16px', alignItems: 'center', flexWrap: 'wrap' }}>
       <div style={{ fontSize: simple ? (phone ? 74 : 96) : (phone ? 58 : 68), fontWeight: 850, letterSpacing: '-0.035em', lineHeight: 0.95, color: t.ink, fontVariantNumeric: 'tabular-nums' }}>{pct}%</div>
       <div style={{ flex: '1 1 190px', minWidth: 0 }}>
         <b style={{ display: 'block', fontSize: simple ? 19 : 16, fontWeight: 850, lineHeight: 1.25, color: KINDS.snow[t.light ? 'light' : 'dark'][3] }}>{sureWord(pct)}</b>
-        <span style={{ display: 'block', fontSize: 13.5, fontWeight: 650, lineHeight: 1.4, color: t.ink }}>{`${of} of ${cols.length} forecasts bring 1 cm of snow or more`}</span>
+        <span style={{ display: 'block', fontSize: 13.5, fontWeight: 650, lineHeight: 1.4, color: t.ink }}>{fine ? 'The chance of 1 cm of snow or more settling' : `${of} of ${cols.length} forecasts bring 1 cm of snow or more`}</span>
+        {fine && fine.most >= 0.95 && <span style={{ display: 'block', fontSize: 13.5, fontWeight: 650, lineHeight: 1.4, color: t.ink3 }}>{`Best estimate: ${fine.snow < 0.95 ? 'under 1' : Math.round(fine.snow)} cm. It could reach ${Math.round(fine.most)} cm`}</span>}
         {range && <span style={{ display: 'block', fontSize: 13.5, fontWeight: 650, lineHeight: 1.4, color: t.ink3 }}>{range[0] === range[1] ? `If it settles: most likely about ${range[0]} cm` : `If it settles: most likely ${range[0]} to ${range[1]} cm`}</span>}
       </div>
     </div>
@@ -226,7 +227,7 @@ function Moved({ t, phone, rows }) {
   if (h.length < 2) return null;
   return (
     <div style={{ minWidth: 0 }}>
-      <Head t={t} phone={phone} title="How the chance has moved" sub="A column for every update, the newest at the right" />
+      <Head t={t} phone={phone} title="How the forecasts have moved" sub="The share of them with 1 cm or more, at every update" />
       <div role="img" aria-label={h.map((r) => `${updatedText(r.at)}: ${r.pct}%`).join(', ')} style={{ display: 'flex', gap: 5, height: 104, alignItems: 'flex-end' }}>
         {h.map((r) => (
           <span key={r.at} title={`${updatedText(r.at)}: ${r.pct}%`} style={{ flex: '1 1 0', maxWidth: 64, minWidth: 0, display: 'grid', gap: 3, textAlign: 'center' }}>
@@ -243,7 +244,7 @@ function Moved({ t, phone, rows }) {
 export default function SnowPlace({ t, phone, spot, watch, kinds, simple, hot, setHot }) {
   const { own, pick, got, name, region } = spot, fits = got?.data && got.watch.updated === watch.updated;
   /* its columns hold the page's own forecasts, so that one brought forward here is brought forward everywhere */
-  const cols = useMemo(() => (fits ? columnsOf(watch, got.data) : null), [fits, watch, got]), pct = cols?.length ? yesOf(seriesOf(cols, 'snow'), 'snow') : null;
+  const cols = useMemo(() => (fits ? columnsOf(watch, got.data) : null), [fits, watch, got]), fine = fits ? got.data.fine : null, pct = fine ? Math.round(fine.p1) : cols?.length ? yesOf(seriesOf(cols, 'snow'), 'snow') : null;
   const two = { display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(min(430px, 100%), 1fr))', gap: phone ? 22 : '26px 34px', alignItems: 'start' }, part = { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: phone ? 22 : 26 };
   const picture = async () => [await pictureFile(PLACE_POSTER.W, PLACE_POSTER.H, async (ctx) => drawPlacePoster(ctx, { watch: got.watch, place: got.place, data: got.data, kinds, simple, logo: await loadLogo() })),
     `MyWeatherUK_Snow_Watch_${name.replace(/[^A-Za-z0-9]+/g, '_')}_${simple ? 'Simple_' : ''}${fileStamp(got.watch.updated)}.png`];
@@ -263,7 +264,7 @@ export default function SnowPlace({ t, phone, spot, watch, kinds, simple, hot, s
       {cols && (
         <div style={two}>
           <div style={part}>
-            <Numbers t={t} phone={phone} simple={simple} cols={cols} pct={pct} />
+            <Numbers t={t} phone={phone} simple={simple} cols={cols} pct={pct} fine={fine} />
             {!simple && <Drift t={t} phone={phone} watch={watch} cols={cols} kinds={kinds} hot={hot} setHot={setHot} />}
             {!simple && <Models t={t} phone={phone} watch={watch} cols={cols} />}
             {!simple && <Moved t={t} phone={phone} rows={got.data.history} />}
@@ -274,7 +275,7 @@ export default function SnowPlace({ t, phone, spot, watch, kinds, simple, hot, s
           </div>
         </div>
       )}
-      {cols && <p style={{ margin: '14px 0 0', fontSize: 12, lineHeight: 1.45, color: t.ink2 }}>The forecasts work in boxes of about 25 km. Hills inside such a box get more snow than it says, and coasts and towns often less.</p>}
+      {cols && <p style={{ margin: '14px 0 0', fontSize: 12, lineHeight: 1.45, color: t.ink2 }}>{fine ? 'The large number comes from the detailed maps above. The columns, the panes and the paths are the global forecasts, which work in boxes of about 25 km.' : 'The forecasts work in boxes of about 25 km. Hills inside such a box get more snow than it says, and coasts and towns often less.'}</p>}
     </section>
   );
 }

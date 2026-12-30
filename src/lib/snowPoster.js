@@ -2,9 +2,10 @@
    the low where it was put, and the towns, with the rain, the ice and the wind beside the snow where they were chosen. "Simple" is the
    same sheet with the plain version of each. Drawn by the same functions as the page (snowWatch.js), at twice its measures. */
 import {
-  FONT, KINDS, SURE, TALL, VOTES, box, chanceField, clock, dayMonth, drawGround, drawHill, drawIsles, drawLow, drawLows, drawSteps, drawStrip, drawSure, drawVote, drawWay, fieldAt, glowOf, hillOf,
-  hourText, inOrder, islesLand, islesProjection, look, nearPlace, passing, piecesOf, snowShare, sourcesText, stripOf, sureScale, text, townOrder, updatedText, valueAt, voteColour, wayOf, wideLand, wideProjection, wrapText, yesOf,
+  FONT, KINDS, SURE, TALL, VOTES, box, chanceAt, chanceField, clock, dayMonth, drawGround, drawHill, drawIsles, drawLow, drawLows, drawSteps, drawStrip, drawSure, drawVote, drawWay, fieldAt, glowOf, hillOf,
+  hourText, inOrder, islesLand, islesProjection, look, nearPlace, passing, piecesOf, snowShare, sourcesText, stripOf, sureScale, text, townOrder, updatedText, valueAt, voteColour, wayOf, wideLand, wideProjection, wrapText,
 } from './snowWatch';
+import { PLACES, drawFine, fit, loadGround, loadLayer, scaleOf } from './snowFine';
 
 export const POSTER = { W: 2160, H: 2700 };
 const INK = '#0B1A31', SUB = '#4A5A72', PAGE = '#EEF3F9', PAD = 72, GAP = 32, FOOT = 160;
@@ -75,7 +76,7 @@ async function lows(ctx, { x, y, w, h, watch, simple }) {
 }
 
 /* the maps: what falls with the low where it was put, or how likely it is. One large, or two by two with the hill of the forecasts among them */
-async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple }) {
+async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple, fine }) {
   const near = nearPlace(watch, lat);
   sheet(ctx, x, y, w, h, simple ? 'How likely is it?' : `With the low near ${near}`, simple ? `All the forecasts together, ${watch.event.days}` : `${passing(watch, lat)} of ${watch.forecasts} forecasts pass within 30 miles`);
   const one = kinds.length === 1, rows = simple && kinds.length < 3 && !one ? 1 : 2, key = simple && !one ? 92 : 54, head = one ? 0 : 48;
@@ -83,7 +84,16 @@ async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple }) {
   const view = islesProjection(mw, H), land = await islesLand(mw, H, view), hill = hillOf(watch);
   const free = simple && kinds.length === 2 ? cellH - H - head - key : 0;           // below two maps side by side: the towns where each is likeliest
   const cell = (i) => (one ? [x + 36, y + 148 + (room - H - key) / 2] : [x + 36 + (i % 2) * (cellW + 24), y + 148 + Math.floor(i / 2) * cellH]);
+  /* how likely the snow and the gusts are: the detailed maps, where they are made */
+  const near500 = simple && fine ? await loadGround().then(async (ground) => ({ ground, ...Object.fromEntries(await Promise.all([['snow', 'snow_1'], ['gust', 'gust_50']].filter(([q]) => kinds.includes(q)).map(async ([q, id]) => [q, { id, a: await loadLayer(fine, id) }]))) })).catch(() => null) : null;
   kinds.forEach((q, i) => {
+    if (near500?.[q]) {
+      const [cx, cy] = cell(i), { id, a } = near500[q], s = scaleOf(id, true), ky = cy + head + H, cw = mw / s.at.length;
+      if (!one) text(ctx, LIKELY[q], cx, cy + 34, { size: 34, weight: 800, colour: INK, width: cellW });
+      framed(ctx, cx, cy + head, mw, H, (c) => drawFine(c, { W: mw, H, view: fit(mw, H, PLACES.all), a, id, ground: near500.ground, q: 1, size: 2.1, roads: false, names: 180000, pin: watch.places.find((p) => p.mine) }));
+      s.at.forEach((v, j) => { ctx.fillStyle = s.colours[j]; ctx.fillRect(cx + j * cw, ky + 12, cw - 3, 18); text(ctx, `${v}${j === s.at.length - 1 ? '%+' : ''}`, cx + j * cw, ky + 54, { size: 24, weight: 700, colour: SUB, width: cw - 3 }); });
+      return;
+    }
     const [cx, cy] = cell(i), a = simple ? chanceField(watch, q) : fieldAt(watch, q, lat);
     if (!one) text(ctx, simple ? LIKELY[q] : TITLE[q], cx, cy + 34, { size: 34, weight: 800, colour: INK, width: cellW });
     framed(ctx, cx, cy + head, mw, H, (c) => {
@@ -97,7 +107,7 @@ async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple }) {
     else SURE.words.forEach((s, j, all) => { const z = evenSize(ctx, all, 26, 650, cellW / 2 - 50), kx = cx + (j % 2) * (cellW / 2), yy = ky + 34 + Math.floor(j / 2) * 38; ctx.fillStyle = KINDS[q].light[j]; box(ctx, kx, yy - 20, 28, 21, 6); ctx.fill(); text(ctx, s, kx + 36, yy, { size: z, weight: 650, colour: INK }); });
   });
   if (simple) {
-    const lines = inOrder(watch), likeliest = (q) => watch.places.map((p, j) => ({ name: p.name, yes: yesOf(stripOf(lines, q, j), q) ?? 0 })).sort((a, b) => b.yes - a.yes);
+    const lines = inOrder(watch), likeliest = (q) => watch.places.map((p, j) => ({ name: p.name, yes: chanceAt(p, q, stripOf(lines, q, j)) ?? 0 })).sort((a, b) => b.yes - a.yes);
     if (free > 260) {
       kinds.forEach((q, i) => {
         const [cx, cy] = cell(i), yy = cy + head + H + key + 30, n = Math.min(4, Math.floor((free - 90) / 62));
@@ -150,9 +160,9 @@ async function maps(ctx, { x, y, w, h, watch, kinds, lat, simple }) {
 function towns(ctx, { x, y, w, h, watch, kinds, simple }) {
   sheet(ctx, x, y, w, h);
   const lines = inOrder(watch), n = lines.length, colW = kinds.length > 2 ? 108 : 124, yesW = colW * kinds.length + 12, nameW = 226, sx = x + 36 + nameW, sw = w - 72 - nameW - yesW;
-  const rows = watch.places.map((p, i) => ({ ...p, of: kinds.map((q) => { const values = stripOf(lines, q, i); return { kind: q, values, yes: yesOf(values, q) }; }) })).sort((a, b) => townOrder(a, b, (r) => r.of[0].yes));
+  const rows = watch.places.map((p, i) => ({ ...p, of: kinds.map((q) => { const values = stripOf(lines, q, i); return { kind: q, values, yes: chanceAt(p, q, values) }; }) })).sort((a, b) => townOrder(a, b, (r) => r.of[0].yes));
   text(ctx, 'Town by town', x + 36, y + 70, { size: 48, weight: 850, colour: INK, width: w - 72 - yesW });
-  text(ctx, simple ? 'How many forecasts say yes' : 'One thin line is one forecast', x + 36, y + 117, { size: 34, weight: 650, colour: SUB, width: w - 72 - yesW });
+  text(ctx, simple ? 'How likely it is in each' : 'One thin line is one forecast', x + 36, y + 117, { size: 34, weight: 650, colour: SUB, width: w - 72 - yesW });
   kinds.forEach((q, i) => {
     const cx = x + w - 36 - colW * (kinds.length - 1 - i);
     text(ctx, KINDS[q].name, cx, y + 76, { size: 33, weight: 800, colour: INK, align: 'right', width: colW - 12 });
@@ -190,7 +200,7 @@ function towns(ctx, { x, y, w, h, watch, kinds, simple }) {
   });
 }
 
-export async function drawPoster(ctx, { watch, kinds = ['snow'], lat = null, simple = false, logo }) {
+export async function drawPoster(ctx, { watch, kinds = ['snow'], lat = null, simple = false, fine = null, logo }) {
   const { W, H } = POSTER, place = lat ?? watch.crosses?.lat ?? 51, k = watch.crosses, hour = (iso) => clock(new Date(Math.round(Date.parse(iso) / 3600e3) * 3600e3).toISOString());
   ctx.fillStyle = PAGE; ctx.fillRect(0, 0, W, H);
   /* the question, and whose it is */
@@ -204,7 +214,7 @@ export async function drawPoster(ctx, { watch, kinds = ['snow'], lat = null, sim
   await lows(ctx, { x: PAD + w1 + GAP, y: top, w: W - 2 * PAD - w1 - GAP, h: h1, watch, simple });
   if (trend) moved(ctx, { x: PAD, y: top + h1 + GAP, w: W - 2 * PAD, h: trend, watch });
   const wm = kinds.length === 1 ? (simple ? 830 : 940) : simple && kinds.length === 2 ? 960 : 760;
-  await maps(ctx, { x: PAD, y: y2, w: wm, h: h2, watch, kinds, lat: place, simple });
+  await maps(ctx, { x: PAD, y: y2, w: wm, h: h2, watch, kinds, lat: place, simple, fine });
   towns(ctx, { x: PAD + wm + GAP, y: y2, w: W - 2 * PAD - wm - GAP, h: h2, watch, kinds, simple });
 
   /* the foot */
