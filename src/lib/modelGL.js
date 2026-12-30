@@ -248,7 +248,7 @@ export function warmCells(onReady) {
 }
 /* the Model Data page itself: start as soon as the browser has a moment, before the page has even
    asked for its first frame (only there: other pages never draw layers) */
-if (!dead && typeof location !== 'undefined' && /^\/modeldata/i.test(location.pathname)) {
+if (!dead && typeof location !== 'undefined' && /^\/(modeldata|snowwatch)/i.test(location.pathname)) {
   (window.requestIdleCallback || ((f) => setTimeout(f, 200)))(() => warmCells(), { timeout: 1500 });
 }
 

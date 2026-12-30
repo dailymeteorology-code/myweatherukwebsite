@@ -34,7 +34,7 @@ export default function EventCard({ event }) {
       {s.hours && <p className="lw-sit-sub">{`If it snows, most likely ${s.hours}.`}</p>}
       <div className="lx-ev-ways">
         <StormTrackerLink className="lx-ev-go" />
-        <Link className="lx-ev-go" to="/ModelData?mode=snow">Open Snow Watch<ChevronRight size={15} /></Link>
+        <Link className="lx-ev-go" to="/SnowWatch">Open Snow Watch<ChevronRight size={15} /></Link>
       </div>
     </div>
   );

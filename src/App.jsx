@@ -59,7 +59,7 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
   const small = window.matchMedia(PHONE_Q).matches;
   const byPath = {
     '/': small ? Pages.Home : HomeClassic, '/home': small ? Pages.Home : HomeClassic, '/hub': small ? Pages.Hub : HomeClassic,
-    '/locationweather': Pages.LocationWeather, '/modeldata': ModelData, '/m': ModelData, '/warnings': Pages.Warnings, '/radar': Pages.Radar, '/more': Pages.More,
+    '/locationweather': Pages.LocationWeather, '/modeldata': ModelData, '/snowwatch': ModelData, '/m': ModelData, '/warnings': Pages.Warnings, '/radar': Pages.Radar, '/more': Pages.More,
     '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks, '/tcmfrost': small ? TCMScreen : TCMOutlooks, '/tcmhyper': small ? TCMScreen : TCMOutlooks,
     '/lightning': Lightning, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
     '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
@@ -87,7 +87,7 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout
    and page-name flash made every tap feel like loading a new page. */
 const SECTIONS = [
   { id: 'home', test: (p) => p === '/' || p === '/Home' || p === '/LocationWeather' },
-  { id: 'model', test: (p) => p === '/ModelData' },
+  { id: 'model', test: (p) => p === '/ModelData' || p === '/SnowWatch' },
   { id: 'tcm', test: (p) => /^\/tcm(outlooks|nova|hyper|v5|frost)\/?$/i.test(p) },
   { id: 'warnings', test: (p) => p === '/Warnings' },
   { id: 'radar', test: (p) => p === '/Radar' },
@@ -246,7 +246,9 @@ function AppFrame() {
             <Route path="/WeatherPatterns" element={<WeatherPatterns />} />
             <Route path="/Status" element={<Status />} />
             {/* the live tracker of a named storm is a part of Snow Watch (30 Dec 2026, components/modeldata/StormTracker.jsx) */}
-            <Route path="/StormTracker" element={<Navigate to="/ModelData?mode=snow&storm=full" replace />} />
+            <Route path="/StormTracker" element={<Navigate to="/SnowWatch?storm=full" replace />} />
+            {/* Snow Watch is a view of the Model Data section above; this is its address typed in small letters */}
+            <Route path="/SnowWatch" element={<Navigate to="/SnowWatch" replace />} />
             <Route path="/TCMArchive" element={<RequireAccount what={ACCOUNT_PAGES.tcmarchive}><TCMArchive /></RequireAccount>} />
             {/* the 3-day Thunderstorm Outlook from TCM NOVA and its day-by-day archive (9 Dec 2026, server/tcmOutlook.js) */}
             <Route path="/TCMOutlook" element={<TCMOutlook />} />

@@ -8,7 +8,7 @@ import { useBack } from '@/lib/appBack';
 
 /* The app's tabs' first pages have no Back (17 Nov 2026). Only those: Settings, Lightning, Weather Patterns, News and
    the admin pages are opened from More, and had no way back to it (4 Dec 2026, "back buttons ... dont work"). */
-const ROOT_PATHS = new Set(['/', '/Home', '/ModelData', '/TCMOutlooks', '/Warnings', '/Radar', '/More']);
+const ROOT_PATHS = new Set(['/', '/Home', '/ModelData', '/SnowWatch', '/TCMOutlooks', '/Warnings', '/Radar', '/More']);
 
 export default function MobileHeader() {
   const location = useLocation();

@@ -8,5 +8,5 @@ import STORM from '../../server/stormtracker/storm.json';
 export const followed = (now = Date.now()) => now > Date.parse(STORM.from) && now < Date.parse(STORM.until);
 export default function StormTrackerLink({ className = '', style }) {
   if (!followed()) return null;
-  return <Link className={className} style={style} to="/ModelData?mode=snow&storm=full">{`Follow ${STORM.name} live`}<ChevronRight size={15} aria-hidden="true" /></Link>;
+  return <Link className={className} style={style} to="/SnowWatch?storm=full">{`Follow ${STORM.name} live`}<ChevronRight size={15} aria-hidden="true" /></Link>;
 }

@@ -18,7 +18,7 @@ import './app-tabbar.css';
 /* Every page belongs to one tab: the first whose test it passes, so More takes everything the others don't. */
 export const APP_TABS = [
   { id: 'home', name: 'Home', icon: House, path: '/', match: (p) => p === '/' || p === '/Home' || p.startsWith('/LocationWeather') },
-  { id: 'model', name: 'Model Data', icon: Layers, path: '/ModelData', match: (p) => p.startsWith('/ModelData') },
+  { id: 'model', name: 'Model Data', icon: Layers, path: '/ModelData', match: (p) => p.startsWith('/ModelData') || p === '/SnowWatch' },
   { id: 'tcm', name: 'TCM & MWUK', icon: Zap, path: '/TCMOutlooks', match: (p) => /^\/(TCM|SnowOutlook)/.test(p) },
   { id: 'warnings', name: 'Warnings', icon: TriangleAlert, path: '/Warnings', match: (p) => p.startsWith('/Warnings') },
   { id: 'radar', name: 'Radar', icon: Radar, path: '/Radar', match: (p) => p.startsWith('/Radar') },

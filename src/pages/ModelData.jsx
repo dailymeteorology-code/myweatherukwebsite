@@ -19,7 +19,7 @@
    valid time, or the warnings beside a layer.
    GIFs and videos are made smooth by working out the frames between the steps (lib/modelTween). */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   PenLine, Undo2, Loader2, Play, Pause, ChevronLeft, ChevronRight, Download, Film, ImageIcon, ZoomIn, ZoomOut, Maximize,
   Waves, MapPin, ChevronDown, X, Layers, Star, Minus, Plus, Zap, Route, Grid3x3, Navigation, CloudSun, Cloud,
@@ -566,13 +566,14 @@ const tCompact = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace(/[-:
 const tParse = (x) => { const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})?Z?$/.exec(x || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +(m[5] || 0)) : null; };
 function readLink() {
   try {
+    const snow = /^\/snowwatch\/?$/i.test(window.location.pathname);           // Snow Watch has an address of its own
     const q = new URLSearchParams(window.location.search);
-    if (![...q.keys()].length) return null;
+    if (![...q.keys()].length && !snow) return null;
     const nums = (k, n) => { const a = (q.get(k) || '').split(',').map(Number); return a.length === n && a.every(Number.isFinite) ? a : null; };
     const area = (q.get('area') || '').split('_').map((xy) => xy.split(',').map(Number)).filter((a) => a.length === 2 && a.every(Number.isFinite));
     const thr = q.get('thr') == null ? NaN : Number(q.get('thr'));
     return {
-      mode: MODES.includes(q.get('mode')) ? q.get('mode') : 'forecast', m: q.get('m'), r: tParse(q.get('r')), v: q.get('v'), t: tParse(q.get('t')),
+      mode: snow ? 'snow' : MODES.includes(q.get('mode')) ? q.get('mode') : 'forecast', m: q.get('m'), r: tParse(q.get('r')), v: q.get('v'), t: tParse(q.get('t')),
       at: nums('at', 4), c: q.get('c') ? q.get('c').split(',') : null, area: area.length >= 3 ? area : null, pin: nums('pin', 2), pn: q.get('pn'),
       cmp: q.get('cmp'), cv: q.get('cv'), p: q.get('p'), thr: Number.isFinite(thr) ? thr : null, dir: ['above', 'below'].includes(q.get('dir')) ? q.get('dir') : null,
       l: q.get('l'), o: q.get('o'), tool: q.get('tool'),
@@ -762,14 +763,17 @@ export default function ModelData() {
   /* the app keeps this page while another tab shows (App.jsx): it stops playing and leaves the address alone */
   const sectionActive = useSectionActive();
   useEffect(() => { if (!sectionActive) setPlaying(false); }, [sectionActive]);
-  /* a link to one of the views, pressed while this page was already kept open behind another tab, and one to the storm's tracker over the whole screen */
-  const address = useLocation(), [stormAsk, setStormAsk] = useState(null);
+  /* Snow Watch has an address of its own (30 Dec 2026, the user: "make the link on the Snow Watch page myweatheruk.com/SnowWatch"): that address opens it
+     and /ModelData the maps, also when this page was already kept open behind another tab. Its old one (?mode=snow) leads there, and ?storm=full opens the
+     storm's tracker over the whole screen. */
+  const address = useLocation(), navigate = useNavigate(), [stormAsk, setStormAsk] = useState(null), lastMaps = useRef('forecast');
   useEffect(() => {
-    const q = new URLSearchParams(address.search);
-    if (MODES.includes(q.get('mode'))) setMode(q.get('mode'));
-    if (q.get('storm') === 'full') {
+    const q = new URLSearchParams(address.search), here = address.pathname === '/SnowWatch', full = q.get('storm') === 'full';
+    if (!here && q.get('mode') === 'snow') { setMode('snow'); navigate(`/SnowWatch${full ? '?storm=full' : ''}`, { replace: true }); return; }
+    setMode((m) => (here ? 'snow' : m !== 'snow' ? m : MODES.includes(q.get('mode')) ? q.get('mode') : lastMaps.current));
+    if (here && full) {
       setStormAsk(address.key);
-      window.history.replaceState(window.history.state, '', `${window.location.pathname}?mode=snow`);      // asked once: closed, or the page loaded again, it stays closed
+      window.history.replaceState(window.history.state, '', '/SnowWatch');      // asked once: closed, or the page loaded again, it stays closed
     }
   }, [address.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [speed, setSpeed] = useState(prefs.speed || 450);
@@ -798,7 +802,8 @@ export default function ModelData() {
   const [obsSummary, setObsSummary] = useState({});
   const [obsStrikes, setObsStrikes] = useState({});
   const [obsPanel, setObsPanel] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1000);
-  const [mode, setMode] = useState(link ? link.mode : MODES.includes(prefs.mode) ? prefs.mode : 'forecast');
+  const [mode, setMode] = useState(link ? link.mode : MODES.includes(prefs.mode) && prefs.mode !== 'snow' ? prefs.mode : 'forecast');
+  if (mode !== 'snow') lastMaps.current = mode;
   const [ensId, setEnsId] = useState((link?.mode === 'prob' && link.m) || 'ecmwf_ens');
   const [ensRunIso, setEnsRunIso] = useState(null);
   const linkPreset = link?.p && PRESET[link.p] ? PRESET[link.p] : null;
@@ -2730,7 +2735,7 @@ export default function ModelData() {
     setModeTo('forecast'); setModelId(pick[0]); setRunIso(null); setVarKey(pick[1]); setNowAfter(true);
   };
   const showVortex = () => { setModeTo('forecast'); setModelId('gfs'); setRunIso(null); setVarKey('u10hpa'); setFitAfter([-180, 58, 180, 90]); };
-  const setModeTo = (m) => { setMode(m); setVarOpen(false); setModeOpen(false); if (m === 'observed') setShowStar(true); };
+  const setModeTo = (m) => { setMode(m); if ((m === 'snow') !== (address.pathname === '/SnowWatch')) navigate(m === 'snow' ? '/SnowWatch' : m === 'forecast' ? '/ModelData' : `/ModelData?mode=${m}`, { replace: true }); setVarOpen(false); setModeOpen(false); if (m === 'observed') setShowStar(true); };
   const layerLabel = isObs ? obsItem.label : isLive ? liveItem.label : isProb ? preset.label : vmeta?.label || 'Choose a layer';
   const liveTime = run ? new Date(run.run).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : null;
   const radarSaid = !isProb && !timeSteps ? radarIs(radarStart, run, step) : '', ofModel = model && (SHORT_NAMES[model.id] || model.label);
@@ -3254,11 +3259,11 @@ export default function ModelData() {
   useEffect(() => {
     if (qNow == null || playing || interacting || !sectionActive) return undefined;
     const t = setTimeout(() => {
-      const url = `${window.location.pathname}${qNow ? `?${qNow}` : ''}`;
+      const url = mode === 'snow' ? '/SnowWatch' : `/ModelData${qNow ? `?${qNow}` : ''}`;
       if (url !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(window.history.state, '', url);
     }, 500);
     return () => clearTimeout(t);
-  }, [qNow, playing, interacting, sectionActive]);
+  }, [qNow, mode, playing, interacting, sectionActive]);
   /* Share: a 1200 x 630 picture of the frame (the size link previews use) and the view's address go to
      the server, which gives back a short link (/m/<id>) that opens this map and shows that picture */
   const makeShare = async () => {
