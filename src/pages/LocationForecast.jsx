@@ -76,7 +76,7 @@ const REFRESH_MS = 5 * 60e3;                       // a new radar scan every 15 
 
 /* ── the hourly strip ────────────────────────────────────────────────────── */
 const COL_W = 58;                                  // every column of the strip (.lw-hour, border-box)
-const LANE_H = 24;                                 // one warning bar, with its gap
+const LANE_H = 30;                                 // one warning bar, with its gap
 const QUARTER_HOURS = 12;                          // the hours that open into their quarters: the next twelve
 const STRIP_HOURS = 24;                            // the strip stops a day ahead (3 Dec 2026, the user: "only show the next 24 hours"); later hours are in each day's view
 /* 9 Dec 2026 (the user: "4 buttons on the hourly forecast to swap between (they are symbols): the current normal
@@ -84,6 +84,16 @@ const STRIP_HOURS = 24;                            // the strip stops a day ahea
 const HOUR_VIEWS = [['normal', 'Weather and temperature', CloudSun], ['precip', 'Precipitation: amount and how heavy', Umbrella], ['wind', 'Wind speed and gusts', Wind], ['pressure', 'Pressure', Gauge]];
 const INTENSITY = ['Dry', 'Light', 'Moderate', 'Heavy'];
 const intensityOf = (r) => (!(r >= 0.1) ? 0 : r < 1 ? 1 : r < 4 ? 2 : 3);
+/* A warning's times, plainly, above the hours (30 Dec 2026, the user: "make sure you can see the warning times clearly on the card"): the strip
+   stops a day ahead, and a warning may begin later than that. */
+const HOURS = 3600e3, WARN_AHEAD = 72 * HOURS;
+const dateOf = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: clockZone() }).replace(',', '');
+function warnTimes(w, now = Date.now()) {
+  const { startMs: a, endMs: b } = w, on = !a || a <= now, n = on ? 0 : (a - now) / HOURS;
+  const times = a && b ? `${hhmm(a)} – ${hhmm(b)}` : b ? `Until ${hhmm(b)}` : a ? `From ${hhmm(a)}` : 'In force';
+  const day = a && b && dateOf(a) !== dateOf(b - 1) ? `${dateOf(a)} to ${dateOf(b - 1)}` : a || b ? dateOf(a || b - 1) : '';
+  return { times, day, state: on ? 'In force now' : n < 1.5 ? 'Starts in 1 hour' : n < 48 ? `Starts in ${Math.round(n)} hours` : `Starts in ${Math.round(n / 24)} days` };
+}
 /* `onHour`: tapping an hour (or one of its quarters) opens the hour sheet for it; `sheetT` marks it. */
 function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT }) {
   const U = useUnits();
@@ -138,6 +148,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT })
   const scroll = (dir) => stripRef.current?.scrollBy({ left: dir * stripRef.current.clientWidth * 0.8, behavior: 'smooth' });
   const anyThunder = items.some((it) => thunderRisk((it.h || it.q)?.nova));
   const anyOpen = open.size > 0;
+  const soon = warnings.filter((w) => (!w.endMs || w.endMs > Date.now()) && (!w.startMs || w.startMs < Date.now() + WARN_AHEAD));
   let lastDay = null;
   return (
     <div className="lw-glass lw-card">
@@ -154,6 +165,16 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT })
         </span>
       </div>
       <p className="lw-summary">{nextHoursText(model, U)}</p>
+      {soon.map((w) => {
+        const Icon = warningIcon(w.type), q = warnTimes(w);
+        return (
+          <button key={w.id} type="button" className="lx-hwarn" style={{ '--w': severityFill(w.severity) }} onClick={() => onWarning(w.id)}>
+            <span className="lx-alert-ico" style={{ background: severityFill(w.severity), color: severityInk(w.severity) }}><Icon size={15} strokeWidth={2.4} /></span>
+            <span><b>{warningName(w)}</b><small>{q.state}</small></span>
+            <span className="is-when"><b>{q.times}</b><small>{q.day}</small></span>
+          </button>
+        );
+      })}
       <div className="lw-hours" ref={stripRef}
         onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) { e.currentTarget.scrollLeft += e.deltaY; } }}>
         <div className="lw-hours-track" style={lanes.length ? { paddingBottom: lanes.length * LANE_H + 6 } : undefined}>
@@ -161,22 +182,10 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT })
           const Icon = warningIcon(w.type);
           const fill = severityFill(w.severity);
           const bottom = 4 + (lanes.length - 1 - j) * LANE_H;
-          const toBar = () => stripRef.current?.scrollTo({ left: Math.max(0, a * COL_W - 24), behavior: 'smooth' });
           return (
             <React.Fragment key={w.id}>
             {/* the hours it covers, washed faintly in its colour */}
-            <i className="lw-wwash" aria-hidden="true" style={{ left: a * COL_W, width: (b - a + 1) * COL_W, background: `linear-gradient(180deg, ${fill}00, ${fill}24)` }} />
-            {/* until the bar is in view, its lane says what is coming and takes you there */}
-            {a >= 5 && (
-              <div className="lw-wahead" style={{ width: a * COL_W, bottom }}>
-                <button type="button" onClick={toBar}>
-                  <Icon size={12} strokeWidth={2.4} style={{ color: fill }} />
-                  {/* one text, so that another language can put it in its own order */}
-                  {`${w.severity} ${String(w.type).toLowerCase()} warning from ${new Date(w.startMs).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() })} ${hhmm(w.startMs)}`}
-                  <ChevronRight size={13} />
-                </button>
-              </div>
-            )}
+            <i className="lw-wwash" aria-hidden="true" style={{ left: a * COL_W, width: (b - a + 1) * COL_W, background: `linear-gradient(180deg, ${fill}14, ${fill}38)`, borderLeft: openStart ? 0 : `2px solid ${fill}`, borderRight: openEnd ? 0 : `2px solid ${fill}` }} />
             <div role="button" tabIndex={0} className="lw-wbar"
               onClick={() => onWarning(w.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onWarning(w.id); } }}
               title={`${warningName(w)}, ${spanWords(w)}`} aria-label={`${warningName(w)}, ${spanWords(w)}. Show the warning.`}
@@ -185,7 +194,7 @@ function HourlyCard({ model, T, stripRef, warnings, onWarning, onHour, sheetT })
                 bottom, background: fill, color: severityInk(w.severity),
                 borderRadius: `${openStart ? 0 : 8}px ${openEnd ? 0 : 8}px ${openEnd ? 0 : 8}px ${openStart ? 0 : 8}px`,
               }}>
-              <span className="lw-wbar-label"><Icon size={13} strokeWidth={2.4} />{w.severity} warning · {w.type}</span>
+              <span className="lw-wbar-label"><Icon size={13} strokeWidth={2.4} />{w.type}<b>{warnTimes(w).times}</b></span>
             </div>
             </React.Fragment>
           );

@@ -1,9 +1,10 @@
 /* Sky preview (admins only): every sky the Location page can show, on the live page. Made anew on 30 Dec 2026 (the user: "fix ... the sky
    preview so it is more clear"): the sky stands alone behind it, bright and without the page's shade, and each kind of weather is a small
    picture of its own sky at the time of day chosen, so that one can be found by looking. With the page back, the rain, snow and frost on
-   the cards can be seen as well. */
+   the cards can be seen as well. The panel has a small size, only the name and the arrows, which a phone starts with, and can be put away
+   altogether: an arrow at the edge of the screen brings it back. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Palette, Pause, Play, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Palette, Pause, Play, X } from 'lucide-react';
 import { condLabel } from '@/lib/ukvLocation';
 import { stills } from './scene/frame';
 
@@ -43,6 +44,7 @@ function onwards(p) {
 
 export default function SkyPreview({ value, onChange, onClose, hidePage, onHidePage }) {
   const [playing, setPlaying] = useState(false), [pictures, setPictures] = useState({});
+  const [small, setSmall] = useState(() => window.innerWidth < 768), [away, setAway] = useState(false);
   useEffect(() => {
     if (!playing) return undefined;
     const t = setInterval(() => onChange((v) => onwards(v)), 4500);
@@ -52,6 +54,7 @@ export default function SkyPreview({ value, onChange, onClose, hidePage, onHideP
   const list = useMemo(() => CONDS.map((cond) => previewSky({ cond, time, wind: WIND[cond] ?? 12, extras: { frost, lying } })), [time, frost, lying]);
   /* drawn four at a time, so that the panel opens at once */
   useEffect(() => {
+    if (small || away) return undefined;                            // drawn only when they are to be seen
     let i = 0, on = true;
     const some = () => {
       if (!on || i >= CONDS.length) return;
@@ -61,23 +64,28 @@ export default function SkyPreview({ value, onChange, onClose, hidePage, onHideP
     };
     some();
     return () => { on = false; };
-  }, [list]);
+  }, [list, small, away]);
   const pick = (cond) => { setPlaying(false); onChange((v) => ({ ...v, cond, wind: WIND[cond] ?? (WIND[v.cond] ? 12 : v.wind) })); };
   const step = (by) => pick(CONDS[(CONDS.indexOf(value.cond) + by + CONDS.length) % CONDS.length]);
   const day = time !== 'night', name = condLabel(value.cond, day, value.wind >= 25), when = (TIMES.find((x) => x[0] === time) || TIMES[0])[1];
 
+  if (away) return <button type="button" className="lx-pv-out" onClick={() => setAway(false)} aria-label="Bring back the sky preview" title="Sky preview"><ChevronLeft size={22} /></button>;
   return (
-    <aside className="lx-pv" role="dialog" aria-label="Sky preview">
+    <aside className={`lx-pv${small ? ' is-small' : ''}`} role="dialog" aria-label="Sky preview">
       <header>
         <span><Palette size={14} />Sky preview</span>
-        <button type="button" className="lw-icon-btn" onClick={onClose} aria-label="Close the sky preview"><X size={16} /></button>
+        <div>
+          <button type="button" className="lw-icon-btn" onClick={() => setSmall((s) => !s)} aria-expanded={!small} aria-label={small ? 'Show all the skies' : 'Make it smaller'} title={small ? 'Show all the skies' : 'Make it smaller'}>{small ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</button>
+          <button type="button" className="lw-icon-btn" onClick={() => setAway(true)} aria-label="Hide to the edge" title="Hide to the edge"><ChevronRight size={17} /></button>
+          <button type="button" className="lw-icon-btn" onClick={onClose} aria-label="Close the sky preview" title="Close"><X size={16} /></button>
+        </div>
       </header>
       <div className="lx-pv-now">
         <button type="button" className="lw-icon-btn" onClick={() => step(-1)} aria-label="The weather before"><ChevronLeft size={18} /></button>
         <div><b>{name}</b><small>{`${when}, wind ${value.wind} mph`}</small></div>
         <button type="button" className="lw-icon-btn" onClick={() => step(1)} aria-label="The next weather"><ChevronRight size={18} /></button>
       </div>
-      <div className="lw-seg lx-pv-seg" role="group" aria-label="Time of day">
+      {!small && <><div className="lw-seg lx-pv-seg" role="group" aria-label="Time of day">
         {TIMES.map(([k, l]) => <button key={k} type="button" aria-pressed={time === k} onClick={() => { setPlaying(false); onChange((v) => ({ ...v, time: k })); }}>{l}</button>)}
       </div>
       <div className="lw-seg lx-pv-seg" role="group" aria-label="What to show">
@@ -108,7 +116,7 @@ export default function SkyPreview({ value, onChange, onClose, hidePage, onHideP
           </div>
         </section>
       </div>
-      <button type="button" className="lw-chip lx-pv-play" aria-pressed={playing} onClick={() => setPlaying((p) => !p)}>{playing ? <Pause size={14} /> : <Play size={14} />}{playing ? 'Stop' : 'Play through all'}</button>
+      <button type="button" className="lw-chip lx-pv-play" aria-pressed={playing} onClick={() => setPlaying((p) => !p)}>{playing ? <Pause size={14} /> : <Play size={14} />}{playing ? 'Stop' : 'Play through all'}</button></>}
     </aside>
   );
 }

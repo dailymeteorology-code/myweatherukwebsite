@@ -30,7 +30,8 @@
 .lx .lw-wrap > :is(.lw-error, .lw-offline, .lw-loading, .lw-land, .lw-places, .lw-sit) { margin-left: 14px; margin-right: 14px; }
 
 .lx h2 { margin: 0; font-size: 14px; font-weight: 650; color: #fff; letter-spacing: -0.005em; }
-.lx-hero { position: relative; padding: 12px 18px 10px; min-height: 126px; display: flex; flex-direction: column; justify-content: flex-end; text-shadow: 0 1px 3px rgba(4, 10, 22, 0.6), 0 0 14px rgba(4, 10, 22, 0.55); }
+.lx-hero { position: relative; z-index: 1; padding: 12px 18px 10px; min-height: 126px; display: flex; flex-direction: column; justify-content: flex-end; text-shadow: 0 1px 3px rgba(4, 10, 22, 0.6), 0 0 14px rgba(4, 10, 22, 0.55); }
+.lx-hero::before { content: ""; position: absolute; z-index: -1; left: -8%; right: 12%; top: 0; bottom: -14px; background: radial-gradient(closest-side, rgba(8, 16, 34, 0.42), rgba(8, 16, 34, 0.24) 55%, transparent); pointer-events: none; }
 .lx-hero-row { display: flex; align-items: center; gap: 14px; }
 .lx-temp { font-size: 76px; font-weight: 250; line-height: 0.95; letter-spacing: -0.05em; margin-left: -3px; }
 .lx-hero-say { min-width: 0; font-size: 13.5px; font-weight: 500; line-height: 1.4; color: rgba(255, 255, 255, 0.95); }
@@ -141,6 +142,13 @@
 }
 @media (prefers-reduced-motion: reduce) { .lx { transition: none; } }
 
+/* a warning's times, above the hours */
+.lx-hwarn { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 8px; padding: 7px 11px 7px 8px; border: 1px solid color-mix(in srgb, var(--w) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--w) 13%, transparent); color: #fff; font: inherit; text-align: left; cursor: pointer; }
+.lx-hwarn > span:nth-child(2) { flex: 1; min-width: 0; }
+.lx-hwarn b, .lx-hwarn small { display: block; line-height: 1.3; } .lx-hwarn b { font-size: 13.5px; font-weight: 650; } .lx-hwarn small { font-size: 12px; color: var(--ink2); }
+.lx-hwarn .is-when { flex: none; text-align: right; } .lx-hwarn .is-when b { font-size: 15.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lx .lw-wbar { height: 26px; } .lx .lw-wbar-label { font-size: 12.5px; } .lx .lw-wbar-label b { font-weight: 800; font-variant-numeric: tabular-nums; }
+
 /* the day in words as well, where there is room for them */
 @media (min-width: 768px) and (max-width: 1023px), (min-width: 1280px) {
   .lx-day { grid-template-columns: 78px 36px minmax(0, 1.1fr) 34px minmax(90px, 1fr) 34px 14px; }
@@ -151,6 +159,9 @@
 .lx-scene.is-bare .lx-fade { opacity: 0.35; }
 .lx-pv { position: fixed; z-index: 45; right: 16px; top: 84px; bottom: 16px; width: 372px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border-radius: 20px; background: rgba(9, 16, 30, 0.94); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 18px 50px rgba(0, 4, 14, 0.5); }
 .lx-pv header { display: flex; align-items: center; justify-content: space-between; }
+.lx-pv header > div { display: flex; gap: 6px; } .lx-pv header .lw-icon-btn { width: 34px; height: 34px; }
+.lx-pv.is-small { top: auto; width: 300px; gap: 6px; padding: 8px 10px 10px; }
+.lx-pv-out { position: fixed; z-index: 45; right: 0; top: 50%; width: 34px; height: 64px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, 0.2); border-right: 0; border-radius: 16px 0 0 16px; background: rgba(9, 16, 30, 0.9); color: #fff; cursor: pointer; }
 .lx-pv header span { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--ink2); }
 .lx-pv-now { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: center; }
 .lx-pv-now b { display: block; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; }
@@ -167,7 +178,7 @@
 .lx-pv-grid button[aria-pressed='true'] span { color: #fff; font-weight: 650; margin-top: 7px; }
 .lx-pv-extras { display: flex; flex-wrap: wrap; gap: 6px; } .lx-pv-extras small { margin-left: 5px; opacity: 0.65; }
 .lx-pv-play { justify-content: center; }
-@media (max-width: 767px) { .lx-pv { left: 8px; right: 8px; width: auto; top: 40%; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 767px) { .lx-pv { left: 8px; right: 8px; width: auto; top: 40%; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); } .lx-pv.is-small { width: auto; } }
 /* the event Snow Watch follows, at this place */
 .lx-ev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px 28px; }
 .lx-ev-grid > div > span { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink2); }

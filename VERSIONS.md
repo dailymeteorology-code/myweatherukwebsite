@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.60.001 | 2026-12-30 | Patch | — | Location Weather: warning times on the hourly forecast, snow and rain on the top card only | The Christmas list (Dec) |
 | 1.60.000 | 2026-12-30 | Update | — | Location Weather: rain and hours on the forecast, new skies, snow, rain and frost on the cards | The Christmas list (Dec) |
 | 1.59.002 | 2026-12-30 | Patch | 8e1fae6 | Location Weather: a softer end to the sky | The Christmas list (Dec) |
 | 1.59.001 | 2026-12-30 | Patch | 5eb78dc | Location Weather: Storm Éric's snow and gusts from Snow Watch | The Christmas list (Dec) |

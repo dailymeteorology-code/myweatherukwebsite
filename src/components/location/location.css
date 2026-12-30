@@ -172,14 +172,6 @@
 .lw-hour { position: relative; z-index: 1; }
 .lw-wwash { position: absolute; top: 0; bottom: 0; z-index: 0; border-radius: 12px; pointer-events: none; }
 .lw-wbar { z-index: 2; }
-/* before the bar: what is coming, as a quiet link, until the bar itself scrolls into view */
-.lw-wahead { position: absolute; left: 0; height: 20px; z-index: 2; pointer-events: none; }
-.lw-wahead button {
-  position: sticky; left: 6px; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px 0 7px;
-  border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 8px; background: rgba(255, 255, 255, 0.08);
-  color: var(--ink2); font: inherit; font-size: 11.5px; font-weight: 650; white-space: nowrap; cursor: pointer; pointer-events: auto;
-}
-.lw-wahead button:hover { background: rgba(255, 255, 255, 0.16); color: var(--ink); }
 @media (hover: hover) and (min-width: 768px) {
   .lw-hours-nav { display: inline-flex; gap: 6px; margin-left: auto; }
   .lw-hours-nav button { width: 26px; height: 26px; border-radius: 99px; }

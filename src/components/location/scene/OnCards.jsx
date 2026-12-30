@@ -1,14 +1,16 @@
-/* The weather on the cards (glass.js): which of them it falls on, and how much of it there is. The top edge is the first card of each column,
-   the glass every card in sight. It rests out of sight; with the sky set to stand still, snow, drops and frost are there but do not move. */
+/* The weather on the cards (glass.js): which of them it falls on, and how much of it there is. The top edge is one card's only: the warning
+   when there is one, otherwise the first card of the page (30 Dec 2026, the user: "always on the top card, so if there is a warning it should only
+   be on that card"). The glass is every card in sight. It rests out of sight; with the sky set to stand still, snow, drops and frost are there but do not move. */
 import { useEffect, useRef } from 'react';
 import { Edge, Pane } from './glass';
 import { lookOf } from './look';
 
 const shown = (el) => el.offsetParent !== null && el.offsetHeight > 20;
-const firstOf = (root) => (root ? [...root.querySelectorAll('.lx-alert, .lw-card')].find(shown) : null);
 function edgesNow() {
-  const columns = [...document.querySelectorAll('.lx-main > .lx-stack')];
-  return (columns.length ? columns.map(firstOf) : [firstOf(document.querySelector('.lx .lx-alerts')), firstOf(document.querySelector('.lx .lw-wrap > .lx-stack'))]).filter(Boolean);
+  const alert = [...document.querySelectorAll('.lx .lx-alert')].find(shown);
+  if (alert) return [alert];
+  const top = (el) => el.getBoundingClientRect().top;
+  return [...document.querySelectorAll('.lx .lw-wrap .lw-card')].filter(shown).sort((a, b) => top(a) - top(b)).slice(0, 1);
 }
 
 export default function OnCards({ weather, t, lat, lon, moves = true, off = false }) {
