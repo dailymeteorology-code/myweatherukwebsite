@@ -1,6 +1,6 @@
 {
- "made": "2026-12-30T20:04:22.334Z",
- "files": 376,
+ "made": "2026-12-30T20:09:24.716Z",
+ "files": 377,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
   "— options",
@@ -4535,6 +4535,7 @@
   "Save this warning as a picture",
   "Save this window as a 1080×1920 image",
   "Save thresholds",
+  "Save to Photos",
   "Saved",
   "Saved exactly as the frame on the map shows it",
   "Saved in this browser",
@@ -6959,6 +6960,7 @@
   "Your location is blocked. Allow this site to use it to be followed on the map.",
   "Your name",
   "your notifications and email alerts",
+  "Your picture is ready",
   "Your place: search for a town, village or postcode. The drift stands every forecast in a row as a column of snow, and the flags show how deep it is in one forecast in ten, in four and in two. In the window, the snow in each pane is as high as the chance that some falls in those six hours.",
   "Your places",
   "Your places remembered",
@@ -6972,6 +6974,7 @@
   "Your trip",
   "Your trusted source for UK weather forecasts and alerts.",
   "Your unsaved graphic from",
+  "Your video is ready",
   "Your weather, set up your way.",
   "Zakopane",
   "Zoom in",

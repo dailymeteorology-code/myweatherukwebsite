@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.66.002 | 2026-12-30 | Patch | — | Pictures are saved to Photos | The Christmas list (Dec) |
 | 1.66.001 | 2026-12-30 | Patch | — | The storm tracker is ready sooner | The Christmas list (Dec) |
 | 1.66.000 | 2026-12-30 | Update | — | The live storm tracker | The Christmas list (Dec) |
 | 1.65.003 | 2026-12-30 | Patch | c23e672 | The storm tracker's work on the server | The Christmas list (Dec) |

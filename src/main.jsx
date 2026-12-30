@@ -5,6 +5,9 @@ import '@/index.css'
 import { ThemeProvider } from '@/components/ThemeContext'
 import { PreferencesProvider } from '@/lib/preferences'
 import { LanguageSync } from '@/lib/i18n'
+import { catchDownloads } from '@/lib/saveToPhotos'
+
+catchDownloads();                       // on iPhones and iPads every picture saved goes to Photos, not to Files
 
 // In dev/preview, tear down any stale service worker BEFORE React mounts.
 // A previously-installed service worker can still be CONTROLLING the page and
