@@ -45,7 +45,7 @@ def made(model, variables):
     from .recipes import made_of
     if 'snow_24h' in variables:                      # an ensemble's mean (mdata/ensmean.py)
         return {'snow_24h': MADE}
-    ours = {'snow_acc'} | ({'snow_depth'} if model in BY_WATER | BY_FALL or model.startswith(('mix', 'consensus')) else set())
+    ours = {'snow_acc', 'snow_acc6', 'snow_acc24'} | ({'snow_depth'} if model in BY_WATER | BY_FALL or model.startswith(('mix', 'consensus')) else set())
     return made_of(variables, ours | ({'snow_swe'} if model in BY_WATER or model.startswith('mix') else set()), MADE)
 
 

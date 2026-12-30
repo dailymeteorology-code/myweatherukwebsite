@@ -60,6 +60,8 @@ def test_every_model_with_new_snow_has_the_depth_it_is_made_from_and_its_number(
         if 'snow_acc' in m.variables:
             assert 'snow_depth' in m.variables, m.id
             assert job.made_now(m.id, 'snow_acc') == lying.MADE, m.id
+        for v in ('snow_acc6', 'snow_acc24'):                                # the last hours' too, of a model whose depth is its own as well
+            assert v not in m.variables or job.made_now(m.id, v) == lying.MADE, (m.id, v)
     for mid in ('mix', 'mix_eu', 'consensus', 'consensus_eu', 'ukv', 'arpege', 'aifs'):
         assert job.made_now(mid, 'snow_depth') == lying.MADE, mid
     assert job.made_now('icon', 'snow_depth') is None                        # its own, as it was
