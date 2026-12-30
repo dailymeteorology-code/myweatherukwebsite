@@ -1,0 +1,350 @@
+/* The live tracker of a named storm (30 Dec 2026, the user: "add a live tracker of Storm Eric. It should follow the storm when it moves, with live
+   satellite photos, updating in real time and the same with radar or precip overlay (depending where it is, if in radar range it uses radar)").
+
+   One map that keeps the storm in its middle: Meteosat's picture of every ten minutes, what is falling (the Met Office's radar where it sees, the rate
+   worked out from the satellite beyond it), the pressure lines, and the way the centre has come and is forecast to go. The bar at the bottom runs from
+   the pictures of the last hours on into the forecast. Everything comes ready from the server (server/stormtracker); this asks once a minute. */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import '@/lib/leafletFixes';
+import 'leaflet/dist/leaflet.css';
+import { ChevronLeft, CloudRain, Gauge, Layers, Loader2, LocateFixed, Pause, Play, Route, Satellite, X } from 'lucide-react';
+import { useBack } from '@/lib/appBack';
+import { useBarOver } from '@/components/app/sectionActive';
+import { useUnits } from '@/components/useUnits';
+import { CanvasOverlay } from '@/lib/canvasOverlay';
+import { localPlaces } from '@/lib/location/places';
+import { familyColour, KIND_ORDER, RADAR_FAMILIES, radarTypeOf } from '@/lib/modelViewer';
+import { loadOutlines } from '@/components/modeldata/longrange/lrCommon';
+import { change, linesAt, miles, motion, nearest, reachesUk, round, stampOf, steps, stormAt, toUk } from '@/lib/stormTracker';
+import '@/components/app/liquid-glass.css';
+import './storm-tracker.css';
+
+const API = '/api/storm-tracker';
+const LABELS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
+const ZONE = { timeZone: 'Europe/London' };
+const hhmm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { ...ZONE, hour: '2-digit', minute: '2-digit' });
+const dayOf = (ms) => new Date(ms).toLocaleDateString('en-GB', { ...ZONE, weekday: 'short', day: 'numeric', month: 'short' });
+const when = (ms) => `${dayOf(ms)}, ${hhmm(ms)}`;
+function ago(ms, now) {
+  const m = Math.round((now - ms) / 6e4);
+  if (m < -2) return m > -60 ? `in ${-m} min` : `in ${Math.floor(-m / 60)} h${-m % 60 >= 5 ? ` ${-m % 60} min` : ''}`;
+  return m < 3 ? 'now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''} ago`;
+}
+
+const LAYERS = [
+  { id: 'sat', name: 'Satellite', note: 'Meteosat, a new picture every 10 minutes', icon: Satellite },
+  { id: 'rain', name: 'Rain and snow', note: 'Radar near the UK, satellite farther out', icon: CloudRain },
+  { id: 'lines', name: 'Pressure lines', note: 'Isobars every 4 hPa', icon: Gauge },
+  { id: 'path', name: 'The storm’s path', note: 'Where it has been and is forecast to go', icon: Route },
+];
+const KEPT = 'mwuk_storm_layers';
+const firstLayers = () => { const on = { sat: true, rain: true, lines: true, path: true }; try { Object.assign(on, JSON.parse(localStorage.getItem(KEPT) || '{}')); } catch { /* storage blocked */ } return on; };
+
+/* the codes of the rain's picture as colours: the radar's own on every map of the site */
+let lut = null;
+function colours() {
+  if (lut) return lut;
+  lut = new Uint32Array(256);
+  for (let v = 1; v <= 252; v += 1) { const t = radarTypeOf(v), c = familyColour(t.family, t.rate); if (c) lut[v] = (Math.round(c[3] * 0.82) << 24) | (c[2] << 16) | (c[1] << 8) | c[0]; }
+  return lut;
+}
+const KEY_LO = Math.log(0.1), KEY_HI = Math.log(32), CELLS = 24, TICKS = [0.5, 2, 8];
+const Key = ({ radar }) => (
+  <div className="st-key">
+    <div className="st-key-body">
+      {(radar ? KIND_ORDER : [0]).map((k) => (
+        <React.Fragment key={k}>
+          <b>{RADAR_FAMILIES[k].name}</b>
+          <span className="st-key-bar">{Array.from({ length: CELLS }, (_, i) => { const c = familyColour(k, Math.exp(KEY_LO + ((i + 0.5) / CELLS) * (KEY_HI - KEY_LO))); return <i key={i} style={{ background: c ? `rgb(${c[0]},${c[1]},${c[2]})` : 'transparent' }} />; })}</span>
+        </React.Fragment>
+      ))}
+      <em>mm/h</em>
+      <span className="st-key-ticks">{TICKS.map((t) => <span key={t} style={{ left: `${((Math.log(t) - KEY_LO) / (KEY_HI - KEY_LO)) * 100}%` }}>{t}</span>)}</span>
+    </div>
+    <p>{radar ? 'Radar near the UK, a satellite estimate beyond it' : 'A satellite estimate: the storm is beyond the radar’s range'}</p>
+  </div>
+);
+
+/* pictures already fetched: the next step of the bar is there at once */
+const got = new Map();
+function image(url) {
+  if (got.has(url)) return got.get(url);
+  const p = new Promise((ok, no) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().then(() => ok(i), () => ok(i)) : ok(i)); i.onerror = () => { got.delete(url); no(new Error('no picture')); }; i.src = url; });
+  got.set(url, p);
+  if (got.size > 90) got.delete(got.keys().next().value);
+  return p;
+}
+const satUrl = (ms) => `${API}/sat/${stampOf(ms)}.webp`, rainUrl = (ms) => `${API}/rain/${stampOf(ms)}.png`;
+const boxOf = (b) => [[b[1], b[0]], [b[3], b[2]]];
+
+export default function StormTracker() {
+  const back = useBack(), { units, fmtWind } = useUnits();
+  useBarOver(false);
+  const root = useRef(null), el = useRef(null), map = useRef(null), layer = useRef({});
+  const [data, setData] = useState(null), [failed, setFailed] = useState(false), [now, setNow] = useState(Date.now());
+  const [on, setOn] = useState(firstLayers), [open, setOpen] = useState(false);
+  const [follow, setFollow] = useState(true), [play, setPlay] = useState(false);
+  const [at, setAt] = useState(null);                    // the moment on show; null: the newest picture, and each newer one as it comes
+  const [shown, setShown] = useState(null);              // the picture that is on the map
+  useEffect(() => { try { localStorage.setItem(KEPT, JSON.stringify(on)); } catch { /* storage blocked */ } }, [on]);
+
+  /* the screen's height is what is left under whatever sits above (a computer's menu); the credits stay clear of the panel */
+  useEffect(() => {
+    const e = root.current, measure = () => {
+      e.style.setProperty('--top', `${Math.max(0, Math.round(e.getBoundingClientRect().top + window.scrollY))}px`);
+      e.style.setProperty('--dock', `${e.querySelector('.st-dock')?.offsetHeight || 178}px`);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(e.querySelector('.st-dock'));
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+
+  /* ── the storm, once a minute ── */
+  useEffect(() => {
+    let alive = true;
+    const look = () => { setNow(Date.now()); if (document.hidden) return; fetch(API, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((j) => {
+      if (!alive) return;
+      const ms = (x) => ({ ...x, ms: Date.parse(x.t) });
+      setData({ ...j, track: j.track?.map(ms), frames: j.frames?.map(ms) });
+      setFailed(false);
+    }).catch(() => alive && setFailed(true)); };
+    look();
+    const t = setInterval(look, 60e3), seen = () => { if (!document.hidden) look(); };
+    document.addEventListener('visibilitychange', seen);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', seen); };
+  }, []);
+
+  const track = data?.track, over = data?.state === 'over';
+  const bar = useMemo(() => steps(data?.frames, track, over ? data.frames?.at(-1)?.ms : now), [data, track, over, now]);
+  const last = bar.findLastIndex((s) => s.kind === 'seen');
+  const idx = at == null ? last : Math.max(0, bar.reduce((b, s, i) => (Math.abs(s.ms - at) < Math.abs(bar[b].ms - at) ? i : b), 0));
+  const step = bar[idx] || null, storm = useMemo(() => (track && step ? stormAt(track, step.ms) : null), [track, step]);
+  const ahead = step?.kind === 'ahead';
+
+  /* ── the map, made once ── */
+  useEffect(() => {
+    const m = L.map(el.current, { zoomControl: false, minZoom: 4, maxZoom: 9, zoomSnap: 0.25, attributionControl: true, maxBounds: [[25, -95], [76, 50]] }).setView([55, -40], 5);
+    if (import.meta.env.DEV) el.current.__map = m;
+    m.attributionControl.setPrefix(false).addAttribution('satellite © EUMETSAT · radar © Met Office · names © Esri');
+    L.control.zoom({ position: 'topright' }).addTo(m);
+    for (const [name, z] of [['land', 205], ['sat', 210], ['coast', 260], ['rain', 300], ['lines', 420], ['path', 440], ['names', 460], ['storm', 640]]) { const p = m.createPane(name); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
+    L.tileLayer(LABELS, { pane: 'names', opacity: 0.85, maxNativeZoom: 9 }).addTo(m);
+    const none = [[54, -41], [55, -40]], blank = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+    const pair = [0, 1].map(() => L.imageOverlay(blank, none, { pane: 'sat', opacity: 0, className: 'st-sat', interactive: false }).addTo(m));
+    const cv = document.createElement('canvas'); cv.width = 2; cv.height = 2;
+    layer.current = { sat: pair, front: 0, cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false, className: 'st-rain' }).addTo(m), lines: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
+    map.current = m;
+    m.on('dragstart', () => setFollow(false));
+    let alive = true;
+    loadOutlines().then((o) => {
+      if (!alive) return;
+      /* the land round the North Atlantic: its outline over the pictures, and dark ground under them for the forecast, which has none */
+      const all = (o.land.features || [o.land]).flatMap((f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates));
+      const near = all.filter(([r]) => { const x = r.map((p) => p[0]), y = r.map((p) => p[1]); return Math.max(...x.slice(0, 5000)) > -100 && Math.min(...x.slice(0, 5000)) < 50 && Math.max(...y.slice(0, 5000)) > 24; });
+      const land = { type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: near } };
+      L.geoJSON(land, { pane: 'land', interactive: false, renderer: L.canvas({ pane: 'land', padding: 0.4 }), style: { stroke: false, fillColor: '#263449', fillOpacity: 1 } }).addTo(m);
+      L.geoJSON(land, { pane: 'coast', interactive: false, renderer: L.canvas({ pane: 'coast', padding: 0.4 }), style: { color: 'rgba(255,255,255,0.62)', weight: 0.9, fill: false } }).addTo(m);
+    }).catch(() => { /* the names and the pictures do without */ });
+    const ro = new ResizeObserver(() => m.invalidateSize({ animate: false }));
+    ro.observe(el.current);
+    return () => { alive = false; ro.disconnect(); m.remove(); map.current = null; };
+  }, []);
+
+  /* ── the storm in the middle of what is free of the panels ── */
+  const place = useCallback((p, animate) => {
+    const m = map.current;
+    if (!m || !p) return;
+    const box = root.current.getBoundingClientRect(), dock = root.current.querySelector('.st-dock')?.getBoundingClientRect(), top = root.current.querySelector('.st-top')?.getBoundingClientRect();
+    const low = dock ? box.bottom - dock.top : 0, high = top ? top.bottom - box.top : 0;
+    const c = m.project([p.lat, p.lon]).add([0, (low - high) / 2]);
+    m.panTo(m.unproject(c), animate ? { animate: true, duration: 0.5, easeLinearity: 0.5 } : { animate: false });
+  }, []);
+  const been = useRef(false), hold = useRef(null);
+  hold.current = follow ? storm : null;
+  useEffect(() => { const m = map.current, stay = () => { if (hold.current) place(hold.current, true); }; m.on('zoomend', stay); return () => { m.off('zoomend', stay); }; }, [place]);
+  useEffect(() => {
+    if (!follow || !storm) return;
+    place(storm, been.current);
+    been.current = true;
+  }, [follow, storm, place]);
+
+  /* ── the pictures of the moment: the new one fades in over the old one, the rain changes with it ── */
+  const turn = useRef(0);
+  const satOn = on.sat && !ahead, rainOn = on.rain && !ahead;
+  useEffect(() => {
+    const l = layer.current, mine = (turn.current += 1);
+    if (!step || !l.sat) return;
+    if (ahead) { l.sat.forEach((x) => x.setOpacity(0)); l.rain.setOpacity(0); setShown(step.ms); return; }
+    Promise.all([satOn ? image(satUrl(step.ms)) : null, rainOn && step.rain ? image(rainUrl(step.ms)).catch(() => null) : null]).then(([, rain]) => {
+      if (turn.current !== mine || !map.current) return;
+      const b = boxOf(step.box);
+      if (satOn) {
+        const next = l.sat[1 - l.front], old = l.sat[l.front];
+        next.setUrl(satUrl(step.ms)); next.setBounds(b); next.setOpacity(1); next.bringToFront(); old.setOpacity(0);
+        l.front = 1 - l.front;
+      } else l.sat.forEach((x) => x.setOpacity(0));
+      if (rain) {
+        const half = play ? 2 : 1, W = Math.round(rain.naturalWidth / half), H = Math.round(rain.naturalHeight / half), { cv } = l;
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'copy'; g.drawImage(rain, 0, 0, W, H);
+        const d = g.getImageData(0, 0, W, H), px = new Uint32Array(d.data.buffer), c = colours();
+        for (let i = 0; i < px.length; i += 1) px[i] = c[px[i] & 255];
+        g.putImageData(d, 0, 0);
+        l.rain.setBounds(b); l.rain.setOpacity(1);
+      } else l.rain.setOpacity(0);
+      setShown(step.ms);
+    }).catch(() => { if (turn.current === mine) setShown(null); });
+  }, [step?.ms, step?.rain, satOn, rainOn, ahead, play]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ── its marker, its path, the pressure lines ── */
+  useEffect(() => {
+    const l = layer.current;
+    if (!storm || !l.storm) return;
+    l.storm.setLatLng([storm.lat, storm.lon]).setOpacity(1);
+    const e = l.storm.getElement()?.querySelector('span');
+    if (e) e.textContent = `${Math.round(storm.hpa)}`;
+  }, [storm]);
+  useEffect(() => {
+    const g = layer.current.path;
+    if (!g) return;
+    g.clearLayers();
+    if (!on.path || !track || !storm) return;
+    const here = [storm.lat, storm.lon], ll = (p) => [p.lat, p.lon], line = (pts, o) => { L.polyline(pts, { pane: 'path', color: 'rgba(4,10,20,0.6)', weight: 5.5, interactive: false }).addTo(g); L.polyline(pts, { pane: 'path', weight: 2.6, interactive: false, ...o }).addTo(g); };
+    line([...track.filter((p) => p.ms < storm.ms).map(ll), here], { color: '#ffffff' });
+    line([here, ...track.filter((p) => p.ms > storm.ms).map(ll)], { color: '#ffd23f', dashArray: '3 7' });
+    for (const p of track) {
+      const h = Number(new Date(p.ms).toLocaleTimeString('en-GB', { ...ZONE, hour: '2-digit' }));
+      if (h % 6 || Math.abs(p.ms - storm.ms) < 2 * 36e5) continue;
+      L.circleMarker(ll(p), { pane: 'path', radius: 4, weight: 2, color: '#0a1220', fillColor: p.ms < storm.ms ? '#fff' : '#ffd23f', fillOpacity: 1, interactive: false }).addTo(g);
+      L.marker(ll(p), { pane: 'path', interactive: false, keyboard: false, icon: L.divIcon({ className: 'st-hour', iconSize: [0, 0], html: `<span>${h === 0 ? dayOf(p.ms).split(' ').slice(0, 2).join(' ').replace(',', '') : hhmm(p.ms)}</span>` }) }).addTo(g);
+    }
+  }, [track, storm, on.path]);
+  const lineKey = useMemo(() => (on.lines && step ? linesAt(track, step.ms) : null), [on.lines, step, track]);
+  const kept = useRef(new Map());
+  useEffect(() => {
+    const g = layer.current.lines;
+    if (!g) return undefined;
+    if (!lineKey) { g.clearLayers(); return undefined; }
+    let alive = true;
+    const url = `${API}/lines/${lineKey.stamp}.json?of=${encodeURIComponent(lineKey.of)}`;
+    if (!kept.current.has(url)) kept.current.set(url, fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).catch(() => { kept.current.delete(url); return null; }));
+    kept.current.get(url).then((j) => {
+      if (!alive || !j || !map.current) return;
+      g.clearLayers();
+      for (const [v, xy] of j.lines) {
+        const pts = [];
+        for (let i = 0; i < xy.length; i += 2) pts.push([xy[i + 1], xy[i]]);
+        L.polyline(pts, { pane: 'lines', color: 'rgba(255,255,255,0.72)', weight: v % 20 === 0 ? 2 : 1.1, interactive: false, smoothFactor: 1.4 }).addTo(g);
+        /* its value where the path has nothing to say */
+        const free = [0.38, 0.6, 0.2, 0.8, 0.5, 0.1, 0.9].map((s) => pts[Math.floor(pts.length * s)]).find(([la, lo]) => !track.some((p) => Math.abs(p.lat - la) < 2.4 && Math.abs(p.lon - lo) < 3.6));
+        if (pts.length > 16 && free) L.marker(free, { pane: 'lines', interactive: false, keyboard: false, icon: L.divIcon({ className: 'st-hpa', iconSize: [0, 0], html: `<span>${v}</span>` }) }).addTo(g);
+      }
+    });
+    return () => { alive = false; };
+  }, [lineKey?.stamp, lineKey?.of]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ── playing: the pictures one after another, each waited for, a rest on the newest ── */
+  useEffect(() => {
+    if (!play || !step) return undefined;
+    if (shown !== step.ms) return undefined;
+    const next = ahead ? (idx + 1 < bar.length ? idx + 1 : 0) : idx + 1 <= last ? idx + 1 : 0;
+    const t = setTimeout(() => setAt(bar[next].ms), idx === last ? 1500 : 420);
+    for (let i = 1; i <= 3; i += 1) { const s = bar[idx + i]; if (s?.kind === 'seen') { if (on.sat) image(satUrl(s.ms)).catch(() => {}); if (on.rain && s.rain) image(rainUrl(s.ms)).catch(() => {}); } }
+    return () => clearTimeout(t);
+  }, [play, shown, step, idx, bar, last, ahead, on.sat, on.rain]);
+  const toggle = () => { if (play) { setPlay(false); if (idx === last) setAt(null); } else { if (idx >= last || ahead) setAt(bar[0].ms); setPlay(true); } };
+
+  /* ── the bar: grabbed anywhere ── */
+  const rail = useRef(null), held = useRef(null);
+  const go = (i) => { setPlay(false); setAt(i === last ? null : bar[i].ms); };
+  const span = bar.length > 1 ? bar.length - 1 : 1, share = (i) => (i / span) * 100;
+  const pick = (x) => { const r = rail.current.getBoundingClientRect(); go(Math.round(Math.max(0, Math.min(1, (x - r.left) / r.width)) * span)); };
+  const grip = {
+    onPointerDown: (e) => { if (!bar.length || (e.pointerType === 'mouse' && e.button)) return; held.current = e.pointerId; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* follows without */ } pick(e.clientX); },
+    onPointerMove: (e) => { if (held.current === e.pointerId) pick(e.clientX); },
+    onPointerUp: () => { held.current = null; }, onPointerCancel: () => { held.current = null; },
+    onKeyDown: (e) => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (d) { e.preventDefault(); go(Math.max(0, Math.min(bar.length - 1, idx + d))); } }
+  };
+
+  /* ── what is said of it ── */
+  const metric = units.windSpeed === 'kmh', far = (d) => (metric ? `${round(d)} km` : `${round(miles(d))} miles`);
+  const facts = useMemo(() => {
+    if (!storm) return null;
+    const go6 = change(track, storm.ms), way = motion(track, storm.ms), d = toUk(storm);
+    return { go6, way, d };
+  }, [storm, track]);
+  const home = useMemo(() => { try { return localPlaces().places.find((p) => p.label === 'home') || localPlaces().places[0] || null; } catch { return null; } }, []);
+  const next = useMemo(() => {
+    if (!track || over) return null;
+    const n = home && nearest(track, home), first = reachesUk(track);
+    return { near: n && n.km < 800 && n.ms > now ? n : null, first: first > now ? first : null };
+  }, [track, home, now, over]);
+  const loading = step && !ahead && shown !== step.ms;
+  const names = { mo: 'Met Office', ec: 'ECMWF', gfs: 'GFS' };
+
+  return (
+    <div ref={root} className="st">
+      <div ref={el} className="st-map" aria-label={`Live map of ${data?.storm?.name || 'the storm'}`} />
+      <div className="st-top">
+        <button type="button" className="lq lq-btn is-round" onClick={back} aria-label="Back"><ChevronLeft /></button>
+        <div className="st-name">
+          <h1 className="lq-title">{data?.storm?.name || 'Storm tracker'}</h1>
+          <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier today') : 'Live storm tracker'}</p>
+        </div>
+        <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Map layers"><Layers /></button>
+      </div>
+
+      {open && (
+        <div className="st-layers lq" role="dialog" aria-label="Map layers">
+          <div className="st-layers-head"><b>Map layers</b><button type="button" onClick={() => setOpen(false)} aria-label="Close the layers"><X /></button></div>
+          {LAYERS.map((l) => (
+            <div key={l.id} className="st-layer">
+              <span className="st-layer-icon" aria-hidden="true"><l.icon /></span>
+              <span className="st-layer-text"><b>{l.name}</b><small>{l.note}</small></span>
+              <button type="button" role="switch" aria-checked={!!on[l.id]} aria-label={l.name} className="lq-switch" onClick={() => setOn((o) => ({ ...o, [l.id]: !o[l.id] }))} />
+            </div>
+          ))}
+          <p className="st-how">The centre is the average of the newest runs of three weather models, which start from the latest measurements. The satellite’s pictures reach us about 20 minutes after they are taken.</p>
+          {data?.models && <p className="st-how" translate="no">{data.models.map((m) => `${names[m.id]} ${m.run.slice(11, 13)}Z`).join(' · ')}</p>}
+        </div>
+      )}
+      {!open && rainOn && step?.rain ? <Key radar={!!step.radar} /> : null}
+      {!follow && storm && <button type="button" className="lq lq-btn st-follow" onClick={() => { setFollow(true); place(storm, true); }}><LocateFixed /><span>Follow the storm</span></button>}
+
+      <div className="st-dock lq">
+        {!data || !storm ? (
+          <p className="st-wait">{failed && !data ? 'The tracker cannot be reached just now. It tries again every minute.' : data && !data.track ? 'The storm’s first positions are being worked out: back in a few minutes.' : data && !bar.length ? 'The first satellite pictures are on their way.' : <><Loader2 className="animate-spin" />Loading…</>}</p>
+        ) : (
+          <>
+            <div className="st-facts">
+              <div><small>Pressure</small><b>{`${Math.round(storm.hpa)} hPa`}</b><span>{facts.go6 == null ? '' : facts.go6 === 0 ? 'steady for 6 h' : facts.go6 < 0 ? `down ${-facts.go6} in 6 h` : `up ${facts.go6} in 6 h`}</span></div>
+              <div><small>Moving</small><b>{facts.way ? fmtWind(miles(facts.way.kmh)) : 'n/a'}</b><span>{facts.way ? facts.way.toward : ''}</span></div>
+              <div><small>Strongest gusts</small><b>{storm.gust == null ? 'n/a' : fmtWind(storm.gust)}</b><span>near the storm</span></div>
+              <div><small>From the UK</small><b>{miles(facts.d) < 25 ? 'Here' : far(facts.d)}</b><span>{miles(facts.d) < 25 ? 'over the UK' : 'from its centre'}</span></div>
+            </div>
+            {next && (next.first || next.near) && (
+              <p className="st-next">
+                {next.first && <span>{`Its centre reaches the UK ${when(next.first)}`}</span>}
+                {next.near && <span>{`Closest to ${home.name || home.label}: ${when(next.near.ms)}, ${far(next.near.km)}`}</span>}
+              </p>
+            )}
+            <div className="st-now">
+              <button type="button" className="st-play" onClick={toggle} disabled={last < 1} aria-label={play ? 'Pause' : 'Play'}>{play ? <Pause /> : <Play />}</button>
+              <b>{hhmm(step.ms)}</b>
+              <small>{loading && !play ? <><Loader2 className="animate-spin" />Loading</> : ahead ? `${dayOf(step.ms)} · ${ago(step.ms, now)}` : ago(step.ms, now)}</small>
+              {(at != null || play) && <button type="button" className="st-tolive" onClick={() => { setPlay(false); setAt(null); setFollow(true); }}>{over ? 'Newest' : 'Live'}</button>}
+            </div>
+            <div className="st-track" role="slider" tabIndex={0} aria-label="Time" aria-valuemin={0} aria-valuemax={bar.length - 1} aria-valuenow={idx} aria-valuetext={when(step.ms)} {...grip}>
+              <div ref={rail} className="st-rail" style={{ '--split': `${share(last)}%`, '--at': `${share(idx)}%` }}><i /><em /><span className={ahead ? 'is-ahead' : ''} /></div>
+            </div>
+            <div className="st-ends"><span>{bar[0] && hhmm(bar[0].ms)}</span><span>{bar.at(-1).kind === 'ahead' ? `Forecast to ${when(bar.at(-1).ms)}` : ''}</span></div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

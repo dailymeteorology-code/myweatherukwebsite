@@ -2,6 +2,7 @@
 import React from 'react';
 import { ChevronRight, Snowflake } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import StormTrackerLink from '@/components/StormTrackerLink';
 import { eventSay } from '@/lib/location/event';
 
 const Bars = ({ rows, colour, pct }) => (
@@ -31,7 +32,10 @@ export default function EventCard({ event }) {
         </div>
       </div>
       {s.hours && <p className="lw-sit-sub">{`If it snows, most likely ${s.hours}.`}</p>}
-      <Link className="lx-ev-go" to="/ModelData?mode=snow">Open Snow Watch<ChevronRight size={15} /></Link>
+      <div className="lx-ev-ways">
+        <StormTrackerLink className="lx-ev-go" />
+        <Link className="lx-ev-go" to="/ModelData?mode=snow">Open Snow Watch<ChevronRight size={15} /></Link>
+      </div>
     </div>
   );
 }

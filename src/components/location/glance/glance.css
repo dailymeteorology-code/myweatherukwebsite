@@ -193,6 +193,7 @@
 .lx-ev-bars > i { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .lx-ev-bars > i > b { display: block; height: 100%; border-radius: 4px; }
 .lx-ev-bars > em { font-style: normal; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.lx-ev-ways { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .lx-ev-go { display: inline-flex; align-items: center; gap: 3px; margin-top: 10px; font-size: 13.5px; font-weight: 650; color: var(--link, #9fd0ff); }
 
 /* ── the day card (DayView.jsx, DayDetails.jsx) ── */

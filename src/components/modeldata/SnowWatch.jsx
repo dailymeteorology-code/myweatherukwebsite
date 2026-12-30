@@ -14,6 +14,7 @@ import { Check, Loader2, MapPin, Pause, Play, Plus } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
 import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWidth } from './snowParts';
+import StormTrackerLink from '@/components/StormTrackerLink';
 import SnowDetail from './SnowDetail';
 import SnowOutlooks from './SnowOutlooks';
 import SnowPlace, { usePlace } from './SnowPlace';
@@ -442,6 +443,7 @@ export default function SnowWatch({ t, phone, style }) {
             <ChartHead t={t} phone={phone} title={`Snow Watch: ${watch.event.name}`} sub={whenText(watch)} info infoOpen={info} onInfo={() => setInfo((v) => !v)} right={<><Choice t={t} label="How much to show" value={simple ? 'simple' : 'full'} onChange={plain} items={[['full', 'Detailed'], ['simple', 'Simple']]} /><Save t={t} make={picture} /></>} />
             {info && <Explainer t={t} sections={INFO} onClose={() => setInfo(false)} />}
             <p style={{ margin: '4px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2, display: 'flex', gap: '2px 14px', flexWrap: 'wrap' }}><b style={{ color: t.ink3 }}>{`Updated ${updatedText(watch.updated)}`}</b><span>{waitText(data.wait)}</span></p>
+            <StormTrackerLink style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 8, fontSize: 13.5, fontWeight: 650, color: t.accent || '#3b82f6' }} />
           </div>
           {fine && <SnowDetail t={t} phone={phone} fine={fine} watch={watch} place={mine?.place || null} simple={simple} />}
           <div style={fine ? { ...two, ...rule } : two}>

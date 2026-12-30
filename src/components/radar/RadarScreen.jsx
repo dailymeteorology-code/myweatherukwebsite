@@ -54,6 +54,7 @@ import { familyColour, KIND_ORDER, RADAR_FAMILIES, loadFrame, loadLive, pressure
 import { projection } from '@/lib/modelGrids';
 import { localPlaces } from '@/lib/location/places';
 import LiveOutage from '@/components/LiveOutage';
+import StormTrackerLink from '@/components/StormTrackerLink';
 import { feedHealth } from '@/lib/liveHealth';
 import { CanvasOverlay } from '@/lib/canvasOverlay';
 import { frameNear, holdOf, lastSeen, radarPlaces } from '@/lib/radarTimeline';
@@ -576,6 +577,7 @@ export default function RadarScreen() {
             <button type="button" aria-pressed={!rateOnly} onClick={() => setPref('radar', 'type')}>Rain, sleet &amp; snow</button>
             <button type="button" aria-pressed={rateOnly} onClick={() => setPref('radar', 'rate')}>Rain rate</button>
           </div>
+          <StormTrackerLink className="rs-storm" />
           <p className="rs-every">The radar sends an image every 15 minutes. The ones marked “Estimated” are worked out between them, from the way the rain is moving.</p>
         </div>
       )}

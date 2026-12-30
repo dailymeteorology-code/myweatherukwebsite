@@ -12,6 +12,7 @@ const PAGES = {
   '/LocationWeather': { title: 'Location Weather', description: 'Ten days of weather for any town in the world, from our own model MWUK in the UK and across Europe.' },
   '/Warnings': { title: 'Warnings', description: 'Met Office and MyWeatherUK warnings in force and upcoming, on a map and in the archive.' },
   '/Radar': { title: 'Radar', description: 'The live rain radar with lightning and warnings, and where the rain is heading in the hours ahead.' },
+  '/StormTracker': { title: 'Storm Tracker', description: 'Follow a named storm live: satellite pictures, rain radar, its path and when it reaches the UK.' },
   '/ModelData': { title: 'Model Data', description: 'Maps from MWUK, the Met Office, ECMWF, GFS and more, with live radar and satellite, and outlooks for the weeks and months ahead.' },
   '/Lightning': { title: 'Lightning', description: 'Live strikes worldwide, past days to replay, and AI lightning warnings.' },
   '/TCMOutlooks': { title: 'TCM & MWUK', description: 'Our own models: thunderstorms from TCM NOVA and TCM V3, the next 24 hours from Hyper-Short, and snow for the next ten days from MWUK FROST.' },
