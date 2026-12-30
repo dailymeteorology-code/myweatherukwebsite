@@ -14,7 +14,8 @@ import { Check, Loader2, MapPin, Pause, Play, Plus } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
 import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWidth } from './snowParts';
-import StormTrackerLink from '@/components/StormTrackerLink';
+import { followed } from '@/components/StormTrackerLink';
+import { lazyPage } from '@/lib/lazyPage';
 import SnowDetail from './SnowDetail';
 import SnowOutlooks from './SnowOutlooks';
 import SnowPlace, { usePlace } from './SnowPlace';
@@ -25,6 +26,7 @@ import {
   islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, townOrder, updatedText, valueAt, voteColour, voteLayout, wayOf, wideLand, wideProjection, withPlace,
 } from '@/lib/snowWatch';
 
+const StormTracker = lazyPage(() => import('./StormTracker'), { fallback: <div style={{ height: 560 }} /> });   // (with its map library: only for those who open Snow Watch)
 const EVERY = 120e3;
 const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -407,7 +409,7 @@ const INFO = [
     'Ice means that the air is at 0 °C or below within 12 hours of rain, sleet or snow, looked at every six hours.', 'Not every ensemble gives snow and gusts: one without snow has no vote, and is a ring in the swarm.']],
 ];
 
-export default function SnowWatch({ t, phone, style }) {
+export default function SnowWatch({ t, phone, style, ask, onAsked }) {
   const [data, err, again, fine] = useWatch();
   const [info, setInfo] = useState(false), [kinds, setKinds] = useState(['snow']), [hot, setHot] = useState(null), [put, setPut] = useState(null);
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem('snowwatch.simple') === '1'; } catch { return false; } });
@@ -443,9 +445,9 @@ export default function SnowWatch({ t, phone, style }) {
             <ChartHead t={t} phone={phone} title={`Snow Watch: ${watch.event.name}`} sub={whenText(watch)} info infoOpen={info} onInfo={() => setInfo((v) => !v)} right={<><Choice t={t} label="How much to show" value={simple ? 'simple' : 'full'} onChange={plain} items={[['full', 'Detailed'], ['simple', 'Simple']]} /><Save t={t} make={picture} /></>} />
             {info && <Explainer t={t} sections={INFO} onClose={() => setInfo(false)} />}
             <p style={{ margin: '4px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2, display: 'flex', gap: '2px 14px', flexWrap: 'wrap' }}><b style={{ color: t.ink3 }}>{`Updated ${updatedText(watch.updated)}`}</b><span>{waitText(data.wait)}</span></p>
-            <StormTrackerLink style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 8, fontSize: 13.5, fontWeight: 650, color: t.accent || '#3b82f6' }} />
           </div>
-          {fine && <SnowDetail t={t} phone={phone} fine={fine} watch={watch} place={mine?.place || null} simple={simple} />}
+          {followed() && <StormTracker t={t} phone={phone} ask={ask} onAsked={onAsked} />}
+          {fine && <div style={followed() ? rule : undefined}><SnowDetail t={t} phone={phone} fine={fine} watch={watch} place={mine?.place || null} simple={simple} /></div>}
           <div style={fine ? { ...two, ...rule } : two}>
             <Vote t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} simple={simple} />
             {simple ? <Way t={t} phone={phone} watch={watch} /> : <Swarm t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} />}

@@ -1,5 +1,5 @@
 {
- "made": "2026-12-30T20:09:24.716Z",
+ "made": "2026-12-30T20:50:09.804Z",
  "files": 377,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -1763,7 +1763,6 @@
   "Fog, under 1 km",
   "Foggy",
   "Föhn effect",
-  "Follow a named storm live: satellite pictures, rain radar, its path and when it reaches the UK",
   "Follow the road signs and the law: directions and traffic can be wrong.",
   "Follow the route",
   "Follow the storm",
@@ -2840,6 +2839,8 @@
   "Live radar · UKV forecast",
   "Live storm tracker",
   "Live strikes worldwide, past days to replay, and AI lightning warnings",
+  "Live tracker",
+  "Live tracker, full screen",
   "Live traffic on the map",
   "Live, but with the rain from the forecast while the radar is down",
   "Live, observed: Met Office 1 km rain radar every 15 minutes (AWS), with a picture estimated for every 5 minutes between its images from the way the rain moves, Meteosat-12 imagery every 10 minutes and Meteosat 0° every 15 (EUMETSAT), lightning from the Met Office LEELA network. 'Now' layers are a 15-minute analysis: the Met Office UKV model corrected to the UK and Irish airport weather reports (METAR), with the radar's rain and LEELA lightning for the weather symbols.",
@@ -5085,8 +5086,6 @@
   "Storm rain rate",
   "Storm replays",
   "Storm surge",
-  "Storm tracker",
-  "Storm Tracker",
   "Storm tracks",
   "Storm watch",
   "Storm-force easterly winds",

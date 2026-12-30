@@ -3,14 +3,19 @@
 
    One map that keeps the storm in its middle: Meteosat's picture of every ten minutes, what is falling (the Met Office's radar where it sees, the rate
    worked out from the satellite beyond it), the pressure lines, and the way the centre has come and is forecast to go. The bar at the bottom runs from
-   the pictures of the last hours on into the forecast. Everything comes ready from the server (server/stormtracker); this asks once a minute. */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+   the pictures of the last hours on into the forecast. Everything comes ready from the server (server/stormtracker); this asks once a minute.
+
+   Since the same evening a part of Snow Watch, with a button that opens it over the whole screen (the user: "the storm tracker should be on the same page
+   as the snow watch. But make it so you can expand the screen to go full screen to view it more up close"). In the page a finger on the map moves the
+   page, two zoom, and a tap opens the full screen, where the map is dragged freely. */
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { ChevronLeft, CloudRain, Gauge, Layers, Loader2, LocateFixed, Pause, Play, Route, Satellite, X } from 'lucide-react';
-import { useBack } from '@/lib/appBack';
-import { useBarOver } from '@/components/app/sectionActive';
+import { CloudRain, Gauge, Layers, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, Route, Satellite, X } from 'lucide-react';
+import { useBackCloses } from '@/lib/appBack';
+import { useSectionActive } from '@/components/app/sectionActive';
+import { ChartHead } from './longrange/LrInfo';
 import { useUnits } from '@/components/useUnits';
 import { CanvasOverlay } from '@/lib/canvasOverlay';
 import { localPlaces } from '@/lib/location/places';
@@ -78,9 +83,10 @@ function image(url) {
 const satUrl = (ms) => `${API}/sat/${stampOf(ms)}.webp`, rainUrl = (ms) => `${API}/rain/${stampOf(ms)}.png`;
 const boxOf = (b) => [[b[1], b[0]], [b[3], b[2]]];
 
-export default function StormTracker() {
-  const back = useBack(), { units, fmtWind } = useUnits();
-  useBarOver(false);
+/* ask: a link asked for the full screen (it is told once that it was heard) */
+export default function StormTracker({ t, phone, ask, onAsked }) {
+  const { units, fmtWind } = useUnits(), active = useSectionActive();
+  const [full, setFull] = useState(false);
   const root = useRef(null), el = useRef(null), map = useRef(null), layer = useRef({});
   const [data, setData] = useState(null), [failed, setFailed] = useState(false), [now, setNow] = useState(Date.now());
   const [on, setOn] = useState(firstLayers), [open, setOpen] = useState(false);
@@ -89,21 +95,16 @@ export default function StormTracker() {
   const [shown, setShown] = useState(null);              // the picture that is on the map
   useEffect(() => { try { localStorage.setItem(KEPT, JSON.stringify(on)); } catch { /* storage blocked */ } }, [on]);
 
-  /* the screen's height is what is left under whatever sits above (a computer's menu); the credits stay clear of the panel */
+  /* the credits and the button over the map stay clear of the panel */
   useEffect(() => {
-    const e = root.current, measure = () => {
-      e.style.setProperty('--top', `${Math.max(0, Math.round(e.getBoundingClientRect().top + window.scrollY))}px`);
-      e.style.setProperty('--dock', `${e.querySelector('.st-dock')?.offsetHeight || 178}px`);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(e.querySelector('.st-dock'));
-    window.addEventListener('resize', measure);
-    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+    const e = root.current, dock = e.querySelector('.st-dock'), ro = new ResizeObserver(() => e.style.setProperty('--dock', `${dock.offsetHeight || 178}px`));
+    ro.observe(dock);
+    return () => ro.disconnect();
   }, []);
 
   /* ── the storm, once a minute ── */
   useEffect(() => {
+    if (!active) return undefined;                       // another tab of the app is on show
     let alive = true;
     const look = () => { setNow(Date.now()); if (document.hidden) return; fetch(API, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((j) => {
       if (!alive) return;
@@ -115,7 +116,8 @@ export default function StormTracker() {
     const t = setInterval(look, 60e3), seen = () => { if (!document.hidden) look(); };
     document.addEventListener('visibilitychange', seen);
     return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', seen); };
-  }, []);
+  }, [active]);
+  useEffect(() => { if (!active) setPlay(false); }, [active]);
 
   const track = data?.track, over = data?.state === 'over';
   const bar = useMemo(() => steps(data?.frames, track, over ? data.frames?.at(-1)?.ms : now), [data, track, over, now]);
@@ -126,7 +128,7 @@ export default function StormTracker() {
 
   /* ── the map, made once ── */
   useEffect(() => {
-    const m = L.map(el.current, { zoomControl: false, minZoom: 4, maxZoom: 9, zoomSnap: 0.25, attributionControl: true, maxBounds: [[25, -95], [76, 50]] }).setView([55, -40], 5);
+    const m = L.map(el.current, { zoomControl: false, minZoom: 3.5, maxZoom: 9, zoomSnap: 0.25, attributionControl: true, scrollWheelZoom: false, dragging: !L.Browser.mobile, maxBounds: [[25, -95], [76, 50]] }).setView([55, -40], phone ? 4.25 : 5);
     if (import.meta.env.DEV) el.current.__map = m;
     m.attributionControl.setPrefix(false).addAttribution('satellite © EUMETSAT · radar © Met Office · names © Esri');
     L.control.zoom({ position: 'topright' }).addTo(m);
@@ -138,6 +140,7 @@ export default function StormTracker() {
     layer.current = { sat: pair, front: 0, cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false, className: 'st-rain' }).addTo(m), lines: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
     map.current = m;
     m.on('dragstart', () => setFollow(false));
+    if (L.Browser.mobile) m.on('click', () => setFull(true));
     let alive = true;
     loadOutlines().then((o) => {
       if (!alive) return;
@@ -157,8 +160,8 @@ export default function StormTracker() {
   const place = useCallback((p, animate) => {
     const m = map.current;
     if (!m || !p) return;
-    const box = root.current.getBoundingClientRect(), dock = root.current.querySelector('.st-dock')?.getBoundingClientRect(), top = root.current.querySelector('.st-top')?.getBoundingClientRect();
-    const low = dock ? box.bottom - dock.top : 0, high = top ? top.bottom - box.top : 0;
+    const box = el.current.getBoundingClientRect(), dock = root.current.querySelector('.st-dock')?.getBoundingClientRect(), top = root.current.querySelector('.st-top')?.getBoundingClientRect();
+    const low = dock ? Math.max(0, box.bottom - dock.top) : 0, high = top ? top.bottom - box.top : 0;
     const c = m.project([p.lat, p.lon]).add([0, (low - high) / 2]);
     m.panTo(m.unproject(c), animate ? { animate: true, duration: 0.5, easeLinearity: 0.5 } : { animate: false });
   }, []);
@@ -170,6 +173,34 @@ export default function StormTracker() {
     place(storm, been.current);
     been.current = true;
   }, [follow, storm, place]);
+
+  /* ── the full screen: its element goes to the end of the app's root and back (a card that blurs what is behind it holds a fixed layer inside itself),
+     closer in, and the map can be dragged there with one finger and zoomed with the wheel ── */
+  useLayoutEffect(() => {
+    const node = root.current, m = map.current;
+    if (!full || !node?.parentNode || !m) return undefined;
+    const spot = document.createComment('storm'), was = m.getZoom(), touch = L.Browser.mobile;
+    const settle = (z) => { m.invalidateSize({ animate: false }); m.setZoom(z, { animate: false }); if (hold.current) place(hold.current, false); };
+    node.parentNode.insertBefore(spot, node);
+    (document.getElementById('root') || document.body).appendChild(node);
+    document.documentElement.classList.add('st-open');
+    m.dragging.enable(); m.scrollWheelZoom.enable();
+    settle(Math.min(9, was + 1));
+    const key = (e) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('keydown', key);
+      document.documentElement.classList.remove('st-open');
+      if (spot.parentNode) { spot.parentNode.insertBefore(node, spot); spot.remove(); }
+      if (!map.current) return;
+      if (touch) m.dragging.disable();
+      m.scrollWheelZoom.disable();
+      setFollow(true);                                     // back in the page: the storm in the middle again
+      requestAnimationFrame(() => { if (map.current) settle(was); });
+    };
+  }, [full, place]);
+  useBackCloses(full, () => setFull(false));
+  useEffect(() => { if (ask) { setFull(true); onAsked?.(); } }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the pictures of the moment: the new one fades in over the old one, the rain changes with it ── */
   const turn = useRef(0);
@@ -287,63 +318,66 @@ export default function StormTracker() {
   const names = { mo: 'Met Office', ec: 'ECMWF', gfs: 'GFS' };
 
   return (
-    <div ref={root} className="st">
-      <div ref={el} className="st-map" aria-label={`Live map of ${data?.storm?.name || 'the storm'}`} />
-      <div className="st-top">
-        <button type="button" className="lq lq-btn is-round" onClick={back} aria-label="Back"><ChevronLeft /></button>
-        <div className="st-name">
-          <h1 className="lq-title">{data?.storm?.name || 'Storm tracker'}</h1>
-          <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier today') : 'Live storm tracker'}</p>
+    <div className="st-part">
+      <ChartHead t={t} phone={phone} title="Live tracker" sub="The storm now, with satellite and rain" />
+      <div ref={root} className={`st${full ? ' is-full' : ''}${t.flat ? ' is-flat' : ''}`} {...(full ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Live tracker, full screen' } : {})}>
+        <div ref={el} className="st-map" aria-label={`Live map of ${data?.storm?.name || 'the storm'}`} />
+        <div className="st-top">
+          <div className="st-name">
+            {full && <b className="lq-title">{data?.storm?.name || 'Live tracker'}</b>}
+            <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier today') : 'Live storm tracker'}</p>
+          </div>
+          <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Map layers"><Layers /></button>
+          <button type="button" className="lq lq-btn is-round" onClick={() => setFull((v) => !v)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'}>{full ? <Minimize2 /> : <Maximize2 />}</button>
         </div>
-        <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Map layers"><Layers /></button>
-      </div>
 
-      {open && (
-        <div className="st-layers lq" role="dialog" aria-label="Map layers">
-          <div className="st-layers-head"><b>Map layers</b><button type="button" onClick={() => setOpen(false)} aria-label="Close the layers"><X /></button></div>
-          {LAYERS.map((l) => (
-            <div key={l.id} className="st-layer">
-              <span className="st-layer-icon" aria-hidden="true"><l.icon /></span>
-              <span className="st-layer-text"><b>{l.name}</b><small>{l.note}</small></span>
-              <button type="button" role="switch" aria-checked={!!on[l.id]} aria-label={l.name} className="lq-switch" onClick={() => setOn((o) => ({ ...o, [l.id]: !o[l.id] }))} />
-            </div>
-          ))}
-          <p className="st-how">The centre is the average of the newest runs of three weather models, which start from the latest measurements. The satellite’s pictures reach us about 20 minutes after they are taken.</p>
-          {data?.models && <p className="st-how" translate="no">{data.models.map((m) => `${names[m.id]} ${m.run.slice(11, 13)}Z`).join(' · ')}</p>}
-        </div>
-      )}
-      {!open && rainOn && step?.rain ? <Key radar={!!step.radar} /> : null}
-      {!follow && storm && <button type="button" className="lq lq-btn st-follow" onClick={() => { setFollow(true); place(storm, true); }}><LocateFixed /><span>Follow the storm</span></button>}
-
-      <div className="st-dock lq">
-        {!data || !storm ? (
-          <p className="st-wait">{failed && !data ? 'The tracker cannot be reached just now. It tries again every minute.' : data && !data.track ? 'The storm’s first positions are being worked out: back in a few minutes.' : data && !bar.length ? 'The first satellite pictures are on their way.' : <><Loader2 className="animate-spin" />Loading…</>}</p>
-        ) : (
-          <>
-            <div className="st-facts">
-              <div><small>Pressure</small><b>{`${Math.round(storm.hpa)} hPa`}</b><span>{facts.go6 == null ? '' : facts.go6 === 0 ? 'steady for 6 h' : facts.go6 < 0 ? `down ${-facts.go6} in 6 h` : `up ${facts.go6} in 6 h`}</span></div>
-              <div><small>Moving</small><b>{facts.way ? fmtWind(miles(facts.way.kmh)) : 'n/a'}</b><span>{facts.way ? facts.way.toward : ''}</span></div>
-              <div><small>Strongest gusts</small><b>{storm.gust == null ? 'n/a' : fmtWind(storm.gust)}</b><span>near the storm</span></div>
-              <div><small>From the UK</small><b>{miles(facts.d) < 25 ? 'Here' : far(facts.d)}</b><span>{miles(facts.d) < 25 ? 'over the UK' : 'from its centre'}</span></div>
-            </div>
-            {next && (next.first || next.near) && (
-              <p className="st-next">
-                {next.first && <span>{`Its centre reaches the UK ${when(next.first)}`}</span>}
-                {next.near && <span>{`Closest to ${home.name || home.label}: ${when(next.near.ms)}, ${far(next.near.km)}`}</span>}
-              </p>
-            )}
-            <div className="st-now">
-              <button type="button" className="st-play" onClick={toggle} disabled={last < 1} aria-label={play ? 'Pause' : 'Play'}>{play ? <Pause /> : <Play />}</button>
-              <b>{hhmm(step.ms)}</b>
-              <small>{loading && !play ? <><Loader2 className="animate-spin" />Loading</> : ahead ? `${dayOf(step.ms)} · ${ago(step.ms, now)}` : ago(step.ms, now)}</small>
-              {(at != null || play) && <button type="button" className="st-tolive" onClick={() => { setPlay(false); setAt(null); setFollow(true); }}>{over ? 'Newest' : 'Live'}</button>}
-            </div>
-            <div className="st-track" role="slider" tabIndex={0} aria-label="Time" aria-valuemin={0} aria-valuemax={bar.length - 1} aria-valuenow={idx} aria-valuetext={when(step.ms)} {...grip}>
-              <div ref={rail} className="st-rail" style={{ '--split': `${share(last)}%`, '--at': `${share(idx)}%` }}><i /><em /><span className={ahead ? 'is-ahead' : ''} /></div>
-            </div>
-            <div className="st-ends"><span>{bar[0] && hhmm(bar[0].ms)}</span><span>{bar.at(-1).kind === 'ahead' ? `Forecast to ${when(bar.at(-1).ms)}` : ''}</span></div>
-          </>
+        {open && (
+          <div className="st-layers lq" role="dialog" aria-label="Map layers">
+            <div className="st-layers-head"><b>Map layers</b><button type="button" onClick={() => setOpen(false)} aria-label="Close the layers"><X /></button></div>
+            {LAYERS.map((l) => (
+              <div key={l.id} className="st-layer">
+                <span className="st-layer-icon" aria-hidden="true"><l.icon /></span>
+                <span className="st-layer-text"><b>{l.name}</b><small>{l.note}</small></span>
+                <button type="button" role="switch" aria-checked={!!on[l.id]} aria-label={l.name} className="lq-switch" onClick={() => setOn((o) => ({ ...o, [l.id]: !o[l.id] }))} />
+              </div>
+            ))}
+            <p className="st-how">The centre is the average of the newest runs of three weather models, which start from the latest measurements. The satellite’s pictures reach us about 20 minutes after they are taken.</p>
+            {data?.models && <p className="st-how" translate="no">{data.models.map((m) => `${names[m.id]} ${m.run.slice(11, 13)}Z`).join(' · ')}</p>}
+          </div>
         )}
+        {!open && rainOn && step?.rain ? <Key radar={!!step.radar} /> : null}
+        {!follow && storm && <button type="button" className="lq lq-btn st-follow" onClick={() => { setFollow(true); place(storm, true); }}><LocateFixed /><span>Follow the storm</span></button>}
+
+        <div className="st-dock lq">
+          {!data || !storm ? (
+            <p className="st-wait">{failed && !data ? 'The tracker cannot be reached just now. It tries again every minute.' : data && !data.track ? 'The storm’s first positions are being worked out: back in a few minutes.' : data && !bar.length ? 'The first satellite pictures are on their way.' : <><Loader2 className="animate-spin" />Loading…</>}</p>
+          ) : (
+            <>
+              <div className="st-facts">
+                <div><small>Pressure</small><b>{`${Math.round(storm.hpa)} hPa`}</b><span>{facts.go6 == null ? '' : facts.go6 === 0 ? 'steady for 6 h' : facts.go6 < 0 ? `down ${-facts.go6} in 6 h` : `up ${facts.go6} in 6 h`}</span></div>
+                <div><small>Moving</small><b>{facts.way ? fmtWind(miles(facts.way.kmh)) : 'n/a'}</b><span>{facts.way ? facts.way.toward : ''}</span></div>
+                <div><small>Strongest gusts</small><b>{storm.gust == null ? 'n/a' : fmtWind(storm.gust)}</b><span>near the storm</span></div>
+                <div><small>From the UK</small><b>{miles(facts.d) < 25 ? 'Here' : far(facts.d)}</b><span>{miles(facts.d) < 25 ? 'over the UK' : 'from its centre'}</span></div>
+              </div>
+              {next && (next.first || next.near) && (
+                <p className="st-next">
+                  {next.first && <span>{`Its centre reaches the UK ${when(next.first)}`}</span>}
+                  {next.near && <span>{`Closest to ${home.name || home.label}: ${when(next.near.ms)}, ${far(next.near.km)}`}</span>}
+                </p>
+              )}
+              <div className="st-now">
+                <button type="button" className="st-play" onClick={toggle} disabled={last < 1} aria-label={play ? 'Pause' : 'Play'}>{play ? <Pause /> : <Play />}</button>
+                <b>{hhmm(step.ms)}</b>
+                <small>{loading && !play ? <><Loader2 className="animate-spin" />Loading</> : ahead ? `${dayOf(step.ms)} · ${ago(step.ms, now)}` : ago(step.ms, now)}</small>
+                {(at != null || play) && <button type="button" className="st-tolive" onClick={() => { setPlay(false); setAt(null); setFollow(true); }}>{over ? 'Newest' : 'Live'}</button>}
+              </div>
+              <div className="st-track" role="slider" tabIndex={0} aria-label="Time" aria-valuemin={0} aria-valuemax={bar.length - 1} aria-valuenow={idx} aria-valuetext={when(step.ms)} {...grip}>
+                <div ref={rail} className="st-rail" style={{ '--split': `${share(last)}%`, '--at': `${share(idx)}%` }}><i /><em /><span className={ahead ? 'is-ahead' : ''} /></div>
+              </div>
+              <div className="st-ends"><span>{bar[0] && hhmm(bar[0].ms)}</span><span>{bar.at(-1).kind === 'ahead' ? `Forecast to ${when(bar.at(-1).ms)}` : ''}</span></div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -6,7 +6,7 @@ import {
   Home, MapPin, Database, CloudLightning, Layers, Zap, LayoutGrid, AlertTriangle,
   Archive, BarChart3, Target,
   Newspaper, Settings as SettingsIcon, ShieldAlert, Bell,
-  ChevronDown, X, Radar, Sun, Moon, Activity, Tornado,
+  ChevronDown, X, Radar, Sun, Moon, Activity,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
@@ -59,7 +59,6 @@ export const GROUPS = [
       { label: 'Hub', path: '/Hub', icon: LayoutGrid, on: 'phone', blurb: 'Our graphics, live lightning, the weather across the UK and Ireland and the rain radar' },
       { label: 'Warnings', path: '/Warnings', icon: AlertTriangle, on: 'phone', blurb: 'Met Office and MyWeatherUK warnings in force and upcoming, on a map and in the archive' },
       { label: 'Model Data', path: '/ModelData', icon: Database, blurb: 'Maps from MWUK, the Met Office, ECMWF, GFS and more, with live radar and satellite, and outlooks for the weeks and months ahead' },
-      { label: 'Storm Tracker', path: '/StormTracker', icon: Tornado, blurb: 'Follow a named storm live: satellite pictures, rain radar, its path and when it reaches the UK' },
       { label: 'Lightning', path: '/Lightning', icon: CloudLightning, blurb: 'Live strikes worldwide, past days to replay, and AI lightning warnings' },
       { label: 'TCM & MWUK', path: '/TCMOutlooks', also: ['/TCMNova', '/TCMHyper', '/TCMV5', '/TCMFrost'], icon: Zap, blurb: 'Our own models: thunderstorms from TCM NOVA and TCM V3, the next 24 hours from Hyper-Short, and snow for the next ten days from MWUK FROST' },
       { label: 'Weather Patterns', path: '/WeatherPatterns', icon: Layers, blurb: 'The pattern most likely for each of the next two weeks, and how sure the forecast is' },

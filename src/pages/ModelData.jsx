@@ -19,6 +19,7 @@
    valid time, or the warnings beside a layer.
    GIFs and videos are made smooth by working out the frames between the steps (lib/modelTween). */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   PenLine, Undo2, Loader2, Play, Pause, ChevronLeft, ChevronRight, Download, Film, ImageIcon, ZoomIn, ZoomOut, Maximize,
   Waves, MapPin, ChevronDown, X, Layers, Star, Minus, Plus, Zap, Route, Grid3x3, Navigation, CloudSun, Cloud,
@@ -761,6 +762,16 @@ export default function ModelData() {
   /* the app keeps this page while another tab shows (App.jsx): it stops playing and leaves the address alone */
   const sectionActive = useSectionActive();
   useEffect(() => { if (!sectionActive) setPlaying(false); }, [sectionActive]);
+  /* a link to one of the views, pressed while this page was already kept open behind another tab, and one to the storm's tracker over the whole screen */
+  const address = useLocation(), [stormAsk, setStormAsk] = useState(null);
+  useEffect(() => {
+    const q = new URLSearchParams(address.search);
+    if (MODES.includes(q.get('mode'))) setMode(q.get('mode'));
+    if (q.get('storm') === 'full') {
+      setStormAsk(address.key);
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}?mode=snow`);      // asked once: closed, or the page loaded again, it stays closed
+    }
+  }, [address.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [speed, setSpeed] = useState(prefs.speed || 450);
   const [loopFrom, setLoopFrom] = useState(null);            // Live: the time the loop starts from (16 Nov 2026; null: the whole of it)
   /* Simple mode (15 Nov 2026, at the user's request; off unless turned on in Map): questions to start
@@ -4223,7 +4234,7 @@ export default function ModelData() {
 
       {/* Long range: the polar vortex and the MJO, over the map */}
       {mode === 'long' && <LongRange t={T} phone={phone} onMap={showVortex} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
-      {mode === 'snow' && <SnowWatch t={T} phone={phone} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
+      {mode === 'snow' && <SnowWatch t={T} phone={phone} ask={stormAsk} onAsked={() => setStormAsk(null)} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
       {isEns && <EnsembleView t={T} phone={phone} cat={cat} mapStyle={style} active={sectionActive} headSlot={ensHead} top={topH}
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: phone ? 0 : topH - 8, zIndex: 5 }} />}
 

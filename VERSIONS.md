@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.66.003 | 2026-12-30 | Patch | — | GFS and GEFS are read faster | The Christmas list (Dec) |
+| 1.67.000 | 2026-12-30 | Update | — | Storm tracker in Snow Watch, with full screen | The Christmas list (Dec) |
+| 1.66.003 | 2026-12-30 | Patch | 91e97fc | GFS and GEFS are read faster | The Christmas list (Dec) |
 | 1.66.002 | 2026-12-30 | Patch | bb8f9cf | Pictures are saved to Photos | The Christmas list (Dec) |
 | 1.66.001 | 2026-12-30 | Patch | 09f5a3e | The storm tracker is ready sooner | The Christmas list (Dec) |
 | 1.66.000 | 2026-12-30 | Update | c01ece8 | The live storm tracker | The Christmas list (Dec) |

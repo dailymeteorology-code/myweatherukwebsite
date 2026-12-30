@@ -1,4 +1,4 @@
-/* A followed storm's numbers (30 Dec 2026, pages/StormTracker.jsx): where it is at a moment, which way it goes, how far from the UK, and what is in the
+/* A followed storm's numbers (30 Dec 2026, components/modeldata/StormTracker.jsx): where it is at a moment, which way it goes, how far from the UK, and what is in the
    server's pictures of what is falling. Plain functions, so that they can be tested (server/stormTracker.test.js). */
 
 const RAD = Math.PI / 180;

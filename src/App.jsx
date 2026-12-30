@@ -18,7 +18,6 @@ const Lightning = lazyPage(() => import('@/pages/Lightning'));
 const WeatherPatterns = lazyPage(() => import('@/pages/WeatherPatterns'));
 const TCMOutlooks = lazyPage(() => import('@/pages/TCMOutlooks'));
 const Status = lazyPage(() => import('@/pages/Status'));
-const StormTracker = lazyPage(() => import('@/pages/StormTracker'));
 const News = lazyPage(() => import('@/pages/News'));
 const ModelData = lazyPage(() => import('@/pages/ModelData'));
 const TCMArchive = lazyPage(() => import('@/pages/TCMArchive'));
@@ -62,7 +61,7 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
     '/': small ? Pages.Home : HomeClassic, '/home': small ? Pages.Home : HomeClassic, '/hub': small ? Pages.Hub : HomeClassic,
     '/locationweather': Pages.LocationWeather, '/modeldata': ModelData, '/m': ModelData, '/warnings': Pages.Warnings, '/radar': Pages.Radar, '/more': Pages.More,
     '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks, '/tcmfrost': small ? TCMScreen : TCMOutlooks, '/tcmhyper': small ? TCMScreen : TCMOutlooks,
-    '/lightning': Lightning, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status, '/stormtracker': StormTracker,
+    '/lightning': Lightning, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
     '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
     '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
     '/tcmoutlook': TCMOutlook, '/tcmoutlookarchive': TCMOutlookArchive, '/snowoutlook': TCMOutlook, '/snowoutlookarchive': TCMOutlookArchive,
@@ -246,8 +245,8 @@ function AppFrame() {
                 /TCMFrost, the snow model, is a view of the TCM & MWUK section above since 17 Dec 2026, which holds to the same list */}
             <Route path="/WeatherPatterns" element={<WeatherPatterns />} />
             <Route path="/Status" element={<Status />} />
-            {/* the live tracker of a named storm (30 Dec 2026, server/stormtracker) */}
-            <Route path="/StormTracker" element={<StormTracker />} />
+            {/* the live tracker of a named storm is a part of Snow Watch (30 Dec 2026, components/modeldata/StormTracker.jsx) */}
+            <Route path="/StormTracker" element={<Navigate to="/ModelData?mode=snow&storm=full" replace />} />
             <Route path="/TCMArchive" element={<RequireAccount what={ACCOUNT_PAGES.tcmarchive}><TCMArchive /></RequireAccount>} />
             {/* the 3-day Thunderstorm Outlook from TCM NOVA and its day-by-day archive (9 Dec 2026, server/tcmOutlook.js) */}
             <Route path="/TCMOutlook" element={<TCMOutlook />} />
