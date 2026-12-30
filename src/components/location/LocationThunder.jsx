@@ -1,13 +1,14 @@
 /* The thunderstorm risk at the place, hour by hour, from MyWeatherUK's own TCM NOVA model
    (server/novaPoint.js): its Hyper-Short nowcast for the next few hours, then its Main Run.
 
-   A bar per hour for the next two days: as high as the chance of lightning within 25 miles in the
+   A bar per hour for as far as it goes (two days until 30 Dec 2026, when its days went on without bars): as high as the chance of lightning within 25 miles in the
    three hours round its time, and in the colour of the risk level (Low to High: lib/stormRisk.js, the
    levels of the TCM NOVA maps, where the upper ones are for severe storms). Then each day's, at any
    time of it, and the source said plainly: NOVA's, not the Met Office's. */
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { CloudLightning, Info, Zap } from 'lucide-react';
 import { clockZone, THUNDER_LEVELS, stormHours, thunderOver, thunderRisk, riskOfThunder, hhmm, hourOf, ukDay, dayLabel } from '@/lib/ukvLocation';
+import RiskSlider, { likeliest } from '@/components/location/RiskSlider';
 
 const runHour = (iso) => (iso ? `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z` : '');
 const pct = (p) => (p < 1 ? '<1%' : `${Math.round(p)}%`);
@@ -39,11 +40,10 @@ function headline(hs, k) {
 
 export default function LocationThunder({ model }) {
   const nova = model.nova;
-  const [hover, setHover] = useState(null);
+  const [picked, setPicked] = useState(null);                            // the time the marker was put on; before that, the likeliest hour
   const [info, setInfo] = useState(false);
-  const barsRef = useRef(null);
   if (!nova?.hours?.length) return null;
-  const ahead = stormHours(model), hs = ahead.slice(0, 48);
+  const ahead = stormHours(model), hs = ahead;
   if (!hs.length) return null;
   const top = Math.max(20, ...hs.map((h) => h.p * 1.15));               // the scale, in per cent
   const step = top <= 24 ? 5 : top <= 48 ? 10 : 25, guides = [1, 2, 3, 4].map((k) => k * step).filter((v) => v < top * 0.97);
@@ -64,12 +64,18 @@ export default function LocationThunder({ model }) {
       </div>
     );
   }
-  const pick = (e) => {
-    const r = barsRef.current?.getBoundingClientRect();
-    if (r) setHover(Math.max(0, Math.min(hs.length - 1, Math.floor(((e.clientX - r.left) / r.width) * hs.length))));
-  };
-  const hh = hover != null ? hs[hover] : null;
-  const hlv = thunderRisk(hh);
+  const at = Math.max(0, hs.findIndex((h) => h.t === picked) + 1 || likeliest(hs.map((h) => h.p)) + 1) - 1;
+  const hh = hs[at], hlv = thunderRisk(hh), n = hs.length;
+  /* a day's chip goes to its likeliest hour, where the bars reach it */
+  const peakOf = (day) => { const inDay = hs.filter((h) => ukDay(h.t) === day); return inDay.length ? inDay[likeliest(inDay.map((h) => h.p))].t : null; };
+
+  /* past two days the names of the days, each at its midday; else the hours */
+  const long = n > 54, name = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() });
+  const ticks = hs.flatMap((h, k) => {
+    if (k === 0) return long && hs.slice(1, 9).some((x) => hourOf(x.t) === 0) ? [] : [{ x: 0, label: 'Now' }];
+    if (long) return hourOf(h.t) === 12 && k > 6 ? [{ x: (k + 0.5) / n, label: name(h.t) }] : [];
+    return k % 6 ? [] : [{ x: (k + 0.5) / n, label: hourOf(h.t) === 0 ? name(h.t) : String(hourOf(h.t)).padStart(2, '0') }];
+  });
 
   return (
     <div className="lw-glass lw-card lw-thunder">
@@ -78,45 +84,25 @@ export default function LocationThunder({ model }) {
         <span className="lw-nova-badge" title="MyWeatherUK's own thunderstorm model"><Zap size={11} strokeWidth={2.6} />TCM NOVA</span>
       </div>
       <p className="lw-summary lw-psum">{headline(hs, nova.day)}</p>
-      <div className="lw-pchart lw-tchart" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHover(null)}
-        role="img" aria-label={`Thunderstorm risk each hour for the next ${hs.length} hours, from TCM NOVA. ${headline(hs, nova.day)}`}>
-        {guides.map((v) => (
-          <React.Fragment key={v}>
-            <i className="lw-pguide" style={{ bottom: `${(v / top) * 100}%` }} />
-            <span className="lw-pband" style={{ bottom: `${(v / top) * 100}%` }}>{v}%</span>
-          </React.Fragment>
-        ))}
-        <div className="lw-pbars lw-tbars" ref={barsRef}>
-          {hs.map((h, k) => {
-            const lv = thunderRisk(h);
-            const newDay = k > 0 && hourOf(h.t) === 0;
-            return (
-              <i key={h.t} className={`${lv ? '' : 'is-dry'}${hover === k ? ' is-on' : ''}${newDay ? ' is-day' : ''}`}
-                style={{ height: `${Math.max(lv ? 4 : 1.5, (h.p / top) * 100)}%`, ...(lv ? { background: `linear-gradient(180deg, ${lv.colour}, ${lv.colour}aa)` } : {}) }} />
-            );
-          })}
-          {hover != null && <b className="lw-pcursor" style={{ left: `${((hover + 0.5) / hs.length) * 100}%` }} />}
-        </div>
-      </div>
-      <div className="lw-paxis lw-taxis">
-        {hs.map((h, k) => (k % 6 === 0 ? (
-          <span key={h.t} style={{ left: `${((k + 0.5) / hs.length) * 100}%` }}>
-            {k === 0 ? 'Now' : hourOf(h.t) === 0 ? new Date(h.t).toLocaleDateString('en-GB', { weekday: 'short', timeZone: clockZone() }) : String(hourOf(h.t)).padStart(2, '0')}
-          </span>
-        ) : null))}
-      </div>
-      <p className="lw-pnote">
-        {hh ? <><b>{when(hh.t)}</b> · {pct(hh.p)} chance of lightning within 25 miles{hh.s >= 1.5 ? `, ${pct(hh.s)} of severe storms` : ''}{hlv ? ` · ${hlv.word} risk` : ''} · {hh.src === 'hyper' ? 'from Hyper-Short' : hh.src === 'blend' ? 'from Hyper-Short, handing over to TCM NOVA' : 'from TCM NOVA'}</>
-          : 'The chance of lightning within 25 miles, in the three hours round each time.'}
-      </p>
+      <RiskSlider at={at} onAt={(k) => setPicked(hs[k].t)} top={top} guides={guides}
+        label={`Thunderstorm risk each hour for the next ${hs.length} hours, from TCM NOVA. ${headline(hs, nova.day)}`}
+        bars={hs.map((h, k) => {
+          const lv = thunderRisk(h);
+          return { key: h.t, from: k / n, to: (k + 1) / n, p: h.p, dry: !lv, colour: lv ? `linear-gradient(180deg, ${lv.colour}, ${lv.colour}aa)` : null };
+        })}
+        lines={hs.flatMap((h, k) => (k > 0 && hourOf(h.t) === 0 ? [k / n] : []))}
+        ticks={ticks}
+        read={{ when: when(hh.t), value: pct(hh.p), what: 'chance of lightning within 25 miles', level: hlv && { word: `${hlv.word} risk`, colour: hlv.colour },
+          more: hh.s >= 1.5 ? `${pct(hh.s)} chance of severe storms` : hh.src === 'hyper' ? 'from Hyper-Short' : hh.src === 'blend' ? 'from Hyper-Short, handing over to TCM NOVA' : 'from TCM NOVA' }} />
+      <p className="lw-pnote">The chance of lightning within 25 miles, in the three hours round each time.</p>
       {byDay.length > 1 && (
         <div className="lw-tdays" aria-label="The chance of lightning within 25 miles, each day">
           {byDay.map((d) => {
-            const lv = thunderRisk(d.risk);
+            const lv = thunderRisk(d.risk), peak = peakOf(d.day), Chip = peak == null ? 'span' : 'button';
             return (
-              <span key={d.day} className="lw-day-fact" style={lv ? { boxShadow: `inset 0 0 0 1.5px ${lv.colour}` } : undefined}>
+              <Chip key={d.day} {...(peak == null ? {} : { type: 'button', onClick: () => setPicked(peak) })} className={`lw-day-fact${ukDay(hh.t) === d.day ? ' is-here' : ''}`} style={lv ? { boxShadow: `inset 0 0 0 1.5px ${lv.colour}` } : undefined}>
                 <b>{d.label}</b>{lv ? <><i style={{ background: lv.colour }} />{lv.word} · {pct(d.risk.p)}</> : 'No risk'}
-              </span>
+              </Chip>
             );
           })}
         </div>

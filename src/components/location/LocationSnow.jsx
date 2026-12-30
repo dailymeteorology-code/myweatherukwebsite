@@ -6,10 +6,11 @@
    falling in it and coloured by the snow risk of the 24 hours to its end; then each day: its risk,
    the snow expected and the chance of a centimetre or more. Amounts are the new snow that settles
    in the day. Out of the snow season, with no snow anywhere in sight, the card stays away. */
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Snowflake } from 'lucide-react';
 import { atClock, hhmm, ukDay, dayLabel } from '@/lib/ukvLocation';
 import { SNOW_RISK_LEVELS, aChance, snowRiskLevel, cmText } from '@/lib/frostKey';
+import RiskSlider, { likeliest } from '@/components/location/RiskSlider';
 
 const H = 3600e3;
 const runHour = (iso) => (iso ? `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z` : '');
@@ -48,8 +49,7 @@ function headline(days, today) {
 
 export default function LocationSnow({ model }) {
   const fr = model.frost;
-  const [hover, setHover] = useState(null);
-  const barsRef = useRef(null);
+  const [picked, setPicked] = useState(null);                 // the end of the period the marker was put on; before that, the likeliest
   if (!fr?.steps?.length) return null;
   const now = Date.now(), today = ukDay(now);
   const run0 = Date.parse(fr.run);
@@ -63,15 +63,11 @@ export default function LocationSnow({ model }) {
 
   const t0 = Math.max(periods[0].t0, now), t1 = periods[periods.length - 1].t, span = t1 - t0;
   const top = Math.max(30, ...periods.map((p) => p.chance * 1.12));
-  const pick = (e) => {
-    const r = barsRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const t = t0 + ((e.clientX - r.left) / r.width) * span;
-    const k = periods.findIndex((p) => p.t >= t);
-    setHover(k < 0 ? periods.length - 1 : k);
-  };
-  const hp = hover != null ? periods[hover] : null;
-  const hlv = hp && snowRiskLevel(hp.risk);
+  const at = Math.max(0, periods.findIndex((p) => p.t === picked) + 1 || likeliest(periods.map((p) => p.chance)) + 1) - 1;
+  const hp = periods[at], hlv = snowRiskLevel(hp.risk);
+  const x = (t) => (Math.min(Math.max(t, t0), t1) - t0) / span;
+  /* a day's chip goes to its likeliest period */
+  const peakOf = (day) => { const inDay = periods.filter((p) => ukDay((Math.max(p.t0, t0) + p.t) / 2) === day); return inDay.length ? inDay[likeliest(inDay.map((p) => p.chance))].t : null; };
   const ticks = [];
   for (let d = ukDay(t0 + 12 * H); ; ) {
     const at = atClock(d, 0);                                 // the place's midnight
@@ -90,38 +86,17 @@ export default function LocationSnow({ model }) {
       <p className="lw-summary lw-psum">{head}</p>
       {signal && (
         <>
-          <div className="lw-pchart lw-schart" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHover(null)}
-            role="img" aria-label={`The chance of snow falling here in each period for the next ten days, from MWUK FROST. ${head}`}>
-            {[25, 50, 75].filter((v) => v < top).map((v) => (
-              <React.Fragment key={v}>
-                <i className="lw-pguide" style={{ bottom: `${(v / top) * 100}%` }} />
-                <span className="lw-pband" style={{ bottom: `${(v / top) * 100}%` }}>{v}%</span>
-              </React.Fragment>
-            ))}
-            <div className="lw-pbars lw-sbars" ref={barsRef}>
-              {periods.map((p, k) => {
-                const lv = snowRiskLevel(p.risk);
-                const w = (Math.min(p.t, t1) - Math.max(p.t0, t0)) / H;
-                return (
-                  <i key={p.lead} className={`${p.chance >= 1 ? '' : 'is-dry'}${hover === k ? ' is-on' : ''}`}
-                    style={{ flex: `${Math.max(0.5, w)} 1 0`, height: `${Math.max(p.chance >= 1 ? 3 : 1.5, (p.chance / top) * 100)}%`,
-                      background: lv ? `linear-gradient(180deg, ${lv.colour}, ${lv.colour}99)` : p.chance >= 1 ? 'linear-gradient(180deg, #ffffff, #c9dbef)' : undefined }} />
-                );
-              })}
-              {ticks.map((x) => <b key={x.at} className="lw-sday" style={{ left: `${((x.at - t0) / span) * 100}%` }} />)}
-              {hp && <b className="lw-pcursor" style={{ left: `${(((Math.max(hp.t0, t0) + hp.t) / 2 - t0) / span) * 100}%` }} />}
-            </div>
-          </div>
-          <div className="lw-paxis lw-saxis">
-            <span style={{ left: 0, transform: 'none' }}>Now</span>
-            {ticks.map((x, k) => ((x.at - t0) / span < 0.05 ? null : <span key={x.at} className={k % 2 ? 'is-odd' : undefined} style={{ left: `${((x.at - t0) / span) * 100}%` }}>{x.label}</span>))}
-          </div>
-          <p className="lw-pnote">
-            {hp ? (
-              <><b>{dayName(ukDay(hp.t0 + 60e3), today)} {hhmm(Math.max(hp.t0, run0))}–{hhmm(hp.t)}</b> · {pct(hp.chance)} chance of snow falling
-                {hp.acc_cm >= 0.2 ? ` · ${cmText(hp.acc_cm)} expected by then` : ''}{hlv ? ` · ${hlv.name} risk over the 24 hours to then` : ''}</>
-            ) : '\u00a0'}
-          </p>
+          <RiskSlider at={at} onAt={(k) => setPicked(periods[k].t)} top={top} guides={[25, 50, 75].filter((v) => v < top)}
+            label={`The chance of snow falling here in each period for the next ten days, from MWUK FROST. ${head}`}
+            bars={periods.map((p) => {
+              const lv = snowRiskLevel(p.risk);
+              return { key: p.lead, from: x(p.t0), to: x(p.t), p: p.chance, dry: p.chance < 1,
+                colour: lv ? `linear-gradient(180deg, ${lv.colour}, ${lv.colour}99)` : p.chance >= 1 ? 'linear-gradient(180deg, #ffffff, #c9dbef)' : null };
+            })}
+            lines={ticks.map((d) => x(d.at))}
+            ticks={[...(ticks.length && x(ticks[0].at) < 0.09 ? [] : [{ x: 0, label: 'Now' }]), ...ticks.flatMap((d, k) => (d.at + 12 * H > t1 ? [] : [{ x: x(d.at + 12 * H), label: d.label, odd: k % 2 }]))]}
+            read={{ when: `${dayName(ukDay(hp.t0 + 60e3), today)} ${hhmm(Math.max(hp.t0, run0))}–${hhmm(hp.t)}`, value: pct(hp.chance), what: 'chance of snow falling',
+              level: hlv && { word: `${hlv.name} risk`, colour: hlv.colour }, more: hp.acc_cm >= 0.2 ? `${cmText(hp.acc_cm)} expected by then` : '' }} />
         </>
       )}
       {days.length > 0 && signal && (
@@ -129,11 +104,12 @@ export default function LocationSnow({ model }) {
           {days.map((d) => {
             const lv = snowRiskLevel(d.risk);
             const tip = `${dayName(d.date, today)}: ${lv ? `${lv.name} risk. ` : ''}${cmText(d.cm)} expected; chance of a dusting ${pct(d.p0)}, 1 cm ${pct(d.p1)}, 5 cm ${pct(d.p5)}, 10 cm ${pct(d.p10)}`;
+            const peak = peakOf(d.date), Chip = peak == null ? 'span' : 'button', here = ukDay((Math.max(hp.t0, t0) + hp.t) / 2) === d.date;
             return (
-              <span key={d.date} className="lw-day-fact" title={tip} style={lv ? { boxShadow: `inset 0 0 0 1.5px ${lv.colour}` } : undefined}>
+              <Chip key={d.date} {...(peak == null ? {} : { type: 'button', onClick: () => setPicked(peak) })} className={`lw-day-fact${here ? ' is-here' : ''}`} title={tip} style={lv ? { boxShadow: `inset 0 0 0 1.5px ${lv.colour}` } : undefined}>
                 <b>{dayName(d.date, today)}</b>
                 {lv ? <><i style={{ background: lv.colour }} />{lv.name}{d.cm >= 0.2 ? ` · ${cmText(d.cm)}` : ''}</> : d.p0 >= 5 ? `${pct(d.p0)} chance` : 'None'}
-              </span>
+              </Chip>
             );
           })}
         </div>

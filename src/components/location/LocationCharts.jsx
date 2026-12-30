@@ -272,6 +272,16 @@ function Plot({ width, x0, x1, nowMs, left, right, items, range, tip, head = nul
                 })}</g>
               );
             }
+            if (it.type === 'level') {
+              /* one value for the whole day, dashed from side to side, its name on it */
+              const y = Y(it.v, ax);
+              return (
+                <g key={k} className="lw-level">
+                  <line x1={PL} x2={PL + iw} y1={y} y2={y} stroke={it.colour} strokeWidth="1.8" strokeDasharray="7 5" />
+                  <text x={PL + iw - 4} y={it.under ? y + 14 : y - 6} textAnchor="end" style={{ fill: it.colour }}>{it.words}</text>
+                </g>
+              );
+            }
             const segs = runs(it.pts.map(([t, v]) => [X(t), v == null ? null : Y(v, ax)]));
             if (it.type === 'area') {
               return (
@@ -416,6 +426,10 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     </div>
   );
 
+  /* the longer range days have a range for their high and their low (ukvLocation.js likelyRange): the highest it may well get and the
+     lowest, as dashed lines across the day (30 Dec 2026, the user: "have a dashed line showing the possible high and low of the day") */
+  const likely = model.outlook?.days?.find((d) => d.day === day.day)?.likely;
+  const reach = likely ? [{ type: 'level', v: T(likely.hi[1]), colour: '#ffb37a', words: `Possible high ${deg(T(likely.hi[1]))}` }, { type: 'level', v: T(likely.lo[0]), colour: '#8fd0ff', words: `Possible low ${deg(T(likely.lo[0]))}`, under: true }] : [];
   let plot = null, legend = [], note = null;
   const has = (...ks) => fs.some((h) => ks.some((k) => h[k] != null)), missing = gone && NEEDS[metric] && !has(...NEEDS[metric]);
   if (missing) note = 'This was not measured at this place on this day.';
@@ -438,7 +452,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       if (h && !marks.includes(h)) marks.push(h);
     }
     const tPts = hs.filter((h) => h.t2 != null).map((h) => [h.t, T(h.t2)]);
-    const left = domain(tPts.map((p) => p[1]), { span: 6, pad: 0.22 });
+    const left = domain([...tPts.map((p) => p[1]), ...reach.map((x) => x.v)], { span: 6, pad: 0.22 });
     left.fmt = (x) => `${Math.round(x)}°`;
     const bars = fs.filter((h) => h.span > 0 && amountOf(h) >= 0.05).map((h) => [h.t - h.span * 36e5, h.t, amountOf(h) / h.span, (PRECIP_KINDS[h.kind] || PRECIP_KINDS.rain).bottom]);
     /* the bars keep to the lower third: a heavy hour (4 mm) reaches a third of the way up */
@@ -449,6 +463,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       items: [
         { type: 'bars', axis: 'right', bars },
         { type: 'area', pts: tPts, colour: '#ffffff', opacity: 0.1 },
+        ...reach,
         ...split({ type: 'line', gradient: (x) => tempColour(U.isF ? ((x - 32) * 5) / 9 : x), width: 3.4 }, hs.filter((h) => h.t2 != null), (h) => T(h.t2)),
       ],
       tip: (t) => {
@@ -494,11 +509,12 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
     note = dense.length ? `${fogLikely(dense) ? 'Fog' : 'Fog patches possible'} (under 1 km) ${spells.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ')}${dense.some((h) => h.vis < 0.2) ? ', dense at times (under 200 m)' : ''}.`
       : gone ? 'No fog was measured at this place on this day.' : fg.length ? 'No fog expected at this place on this day.' : 'No fog forecast this far ahead.';
   } else if (metric === 'temp') {
-    const left = domain(hs.flatMap((h) => [T(h.t2), T(h.feels), T(h.td)]), { span: 6 });
+    const left = domain([...hs.flatMap((h) => [T(h.t2), T(h.feels), T(h.td)]), ...reach.map((x) => x.v)], { span: 6 });
     left.fmt = (x) => `${Math.round(x)}°`;
     plot = {
       left,
       items: [
+        ...reach,
         /* past T+54 the dew point is three-hourly: drawn through the hours that have it, not broken up */
         { type: 'line', pts: hs.filter((h) => h.td != null).map((h) => [h.t, T(h.td)]), colour: '#7fe0cf', width: 1.6 },
         { type: 'line', pts: hs.filter((h) => h.feels != null).map((h) => [h.t, T(h.feels)]), colour: 'rgba(255,255,255,0.75)', width: 1.8, dash: '4 4' },
@@ -656,6 +672,7 @@ export default function LocationCharts({ model, dayIdx = 0, onDay, day: dayKey =
       ...(cells.length ? [['Snow chance (top): very low to very high', `linear-gradient(90deg,${SNOW_CHANCE.map((x) => x.colour).join(',')})`]] : [])];
     if (fz.length) note = 'The freezing level is measured from the ground: when the air at the ground is at (or within a few tenths of) 0 °C, it is the ground itself. The dashed line shows milder air above freezing ground, where rain can fall and freeze.';
   }
+  if (plot && reach.length && ['overview', 'temp'].includes(metric)) legend.push(['Dashed: the possible high and low', 'repeating-linear-gradient(90deg,#ffb37a 0 5px,transparent 5px 8px,#8fd0ff 8px 13px,transparent 13px 16px)']);
   if (plot && obsEnd > x0 && DASHED.includes(metric)) legend.push(['Dashed: observed', 'repeating-linear-gradient(90deg,rgba(255,255,255,0.85) 0 4px,transparent 4px 8px)']);
   /* a day past the UKV (the outlook's Met Office Global): three- and six-hourly, with fewer measures */
   const itsOwn = hs.filter((h) => h.t > x0 && h.t <= x1), ext = itsOwn.filter((h) => h.ext);       // not the hours either side, which carry the curves to its edges

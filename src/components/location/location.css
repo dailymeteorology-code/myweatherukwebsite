@@ -1080,6 +1080,36 @@ html:not([lang^='en']):not([lang='zh']) .lw-today-text p { grid-template-columns
    keeps a sideways slide for itself, so a finger read along it; a quick flick across it still changes the card
    (SwipeCards.jsx), and up and down still scrolls the page */
 .lw-swipe .lw-pchart { touch-action: pan-y; }
+/* the risks read by sliding (RiskSlider.jsx, 30 Dec 2026) */
+.lw-rread { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.lw-rread > div { flex: 1; min-width: 0; min-height: 66px; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.lw-rread > button {
+  flex: none; width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  color: var(--ink); background: rgba(255, 255, 255, 0.13); border: 1px solid rgba(255, 255, 255, 0.18); touch-action: manipulation;
+}
+.lw-rread > button:hover { background: rgba(255, 255, 255, 0.22); }
+.lw-rread > button:disabled { opacity: 0.35; cursor: default; }
+.lw-rwhen { font-size: 13px; font-weight: 600; color: var(--ink2); }
+.lw-rval { font-size: 13.5px; line-height: 1.25; color: var(--ink); }
+.lw-rval b { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 2px; }
+.lw-rmore { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 9px; min-height: 17px; font-size: 12px; color: var(--ink3); }
+.lw-rmore em { font-style: normal; font-weight: 650; color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
+.lw-rmore em i { width: 9px; height: 9px; border-radius: 3px; }
+.lw-rtouch { margin-top: 4px; padding: 8px 0 10px; touch-action: pan-y; cursor: ew-resize; border-radius: 10px; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+.lw-rtouch:focus { outline: none; }
+.lw-rtouch:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+.lw-rchart { margin-top: 0; height: 128px; cursor: inherit; }
+.lw-rbars { gap: 1px; }
+.lw-rbars i { border-radius: 3px 3px 1px 1px; opacity: 0.72; transition: none; }
+.lw-rbars.is-many { gap: 0.5px; }
+.lw-rbars.is-many i { border-radius: 1.5px 1.5px 0 0; }
+.lw-rbars i.is-on { opacity: 1; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9); }
+.lw-rmark { position: absolute; top: 0; bottom: -7px; width: 2px; margin-left: -1px; border-radius: 2px; background: rgba(255, 255, 255, 0.85); pointer-events: none; }
+.lw-rmark::after { content: ''; position: absolute; left: 50%; bottom: -8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); }
+.lw-raxis { margin-top: 19px; }
+.lw-tdays button.lw-day-fact { cursor: pointer; }
+.lw-tdays .lw-day-fact.is-here { background: rgba(255, 255, 255, 0.24); }
+.lw-level text { font-size: 11.5px; font-weight: 650; paint-order: stroke; stroke: rgba(10, 20, 36, 0.55); stroke-width: 3px; stroke-linejoin: round; }
 /* the smaller cards under it: one column on a phone, two side by side on a computer */
 .lw-smalls { display: flex; flex-direction: column; gap: 14px; }
 @media (min-width: 1024px) { .lw-smalls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }

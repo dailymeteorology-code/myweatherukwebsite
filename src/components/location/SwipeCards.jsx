@@ -62,11 +62,12 @@ export default function SwipeCards({ children, ids = [], names = [], label }) {
     if (el && p) el.scrollTo({ left: p.offsetLeft, behavior: 'smooth' });
   };
   const nameOf = (p) => names[[...(ref.current?.children || [])].indexOf(p)] || '';
-  /* 9 Dec 2026: a chart keeps a slow sideways slide (it is read that way); a quick flick across it changes the card */
+  /* 9 Dec 2026: a chart keeps a slow sideways slide (it is read that way); a quick flick across it changes the card, but for the
+     risks' own (RiskSlider.jsx), which are read at any speed */
   const flick = useRef(null);
   const onTouchStart = (e) => {
     const t = e.touches[0];
-    flick.current = e.touches.length === 1 && e.target.closest?.('.lw-pchart') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+    flick.current = e.touches.length === 1 && e.target.closest?.('.lw-pchart') && !e.target.closest('.lw-rtouch') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
   };
   const onTouchEnd = (e) => {
     const f = flick.current;
