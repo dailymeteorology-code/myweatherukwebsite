@@ -204,19 +204,25 @@ const rateOnMap = (h) => (h.span > 0 && h.precip != null ? h.precip / h.span : h
 const ownHour = (h) => !!h.mwuk && (h.span === 1 || !!h.quarter) && !h.measured && !h.radar;
 export const wetOnMap = (h) => (rateOnMap(h) >= 0.1 || (h.precipRate ?? 0) >= 0.2) && (h.measured || rateOnMap(h) >= 0.3 || (h.pRain ?? 100) >= (ownHour(h) ? NEARLY : SOME));
 export const wetByChance = (h) => ownHour(h) && (h.pRain ?? 0) >= EVEN && !wetOnMap(h);
+/* WHAT FALLS, by how much of it falls as snow (30 Dec 2026). The share of MWUK's hours is what nine models make of it together. From 30 to 70
+   per cent was "rain and snow" or "sleet", which is where the models are when some have snow and others rain; what then comes is seldom
+   sleet: 10 of 100 reports of Europe's airports between -1.5 and 4 degrees. Dunstable had "Sleet" for 1 January 2027 while most of the
+   models, and everybody else, had snow. On 3,478 of those reports, 9 to 41 hours ahead, what falls is told rightly in 77 of 100 this way
+   and was in 69; between 0 and 2.5 degrees in 65 instead of 48, and 84 of 100 hours of snow are said to be, instead of 60. */
+const SNOW_FROM = 0.5, SLEET_FROM = 0.4;
+export const fallsAs = (share) => ((share ?? 0) >= SNOW_FROM - 1e-6 ? 'snow' : (share ?? 0) >= SLEET_FROM - 1e-6 ? 'sleet' : 'rain');
 export function classify(h) {
   const rate = rateOnMap(h), wet = wetOnMap(h) || wetByChance(h);
   const showery = (h.tcc ?? 100) < 85 || (h.cape ?? 0) >= 150, hard = rateSaid(h);                // (how hard: by the mm that stand beside it)
-  const snowShare = snowShareOf(h);
+  const as = fallsAs(snowShareOf(h));
   if (wet && ((h.pThunder ?? 0) >= 30 || (h.lightning ?? 0) >= 0.01 || (h.lightning == null && (h.cape ?? 0) >= 600 && rate >= 1))) return showery && (h.tcc ?? 100) < 85 ? 'thunderShowers' : 'thunder';
   if (wet) {
     if ((h.hailRate ?? 0) >= 0.05) return 'hail';
-    if (snowShare >= 0.7) {
+    if (as === 'snow') {
       if (hard >= 0.7 && windyOf(h)) return 'blizzard';
       return hard >= 2 ? 'heavySnow' : showery && hard < 1 ? 'snowShowers' : 'snow';
     }
-    if (snowShare >= 0.5) return 'sleet';                   // mostly wet snow
-    if (snowShare >= 0.3) return 'mix';                     // rain and snow together, mostly rain
+    if (as === 'sleet') return 'sleet';
     if (h.t2 != null && h.t2 <= 0) return 'freezingRain';
     if (hard >= 16) return 'torrentialRain';
     if (hard >= 4) return showery ? 'heavyShowers' : 'heavyRain';
@@ -374,9 +380,8 @@ export const SNOW_CHANCE = [
 export const snowChance = (v) => (v == null || v < 0.5 ? null : SNOW_CHANCE[Math.min(5, Math.round(v)) - 1]);
 
 /* ── what is falling: five kinds, each in its own colour ──────────────────────────────────────────
-   By the share of it falling as snow, as the rest of the site types precipitation (rain under 30 %,
-   snow from 70 %: mdata/derived.py), with the middle split in two, rain and snow mixed (mostly rain,
-   under 50 %) and sleet (mostly wet snow); rain at or below freezing, and the model's hail, are ice. */
+   By the share of it falling as snow (fallsAs, above, as MWUK's own map has it); 'mix' is a part of a day that has rain
+   and then snow, or snow and then rain; rain at or below freezing, and the model's hail, are ice. */
 export const PRECIP_KINDS = {
   rain: { name: 'Rain', top: '#7cc9ff', bottom: '#2a7fff' },
   mix: { name: 'Mix', long: 'Rain and snow mixed', top: '#d2c4ff', bottom: '#7c4dff' },
@@ -388,11 +393,8 @@ export const KIND_KEYS = ['rain', 'mix', 'sleet', 'snow', 'ice'];
 /** The kind for a share falling as snow (0-1), the temperature, and the model's hail rate. */
 export function kindOf(share, t2, hail = 0, rate = 0) {
   if ((hail ?? 0) >= 0.1 && hail >= rate / 3) return 'ice';
-  const s = share ?? 0;
-  if (s >= 0.7) return 'snow';
-  if (s >= 0.5) return 'sleet';
-  if (s >= 0.3) return 'mix';
-  return t2 != null && t2 <= 0 ? 'ice' : 'rain';
+  const as = fallsAs(share);
+  return as !== 'rain' ? as : t2 != null && t2 <= 0 ? 'ice' : 'rain';
 }
 /** The share of an hour's precipitation falling as snow: by what the map has, or where that is a trace beside its amount by the amount (0.01
     of 0.03 mm made "Rain and snow" of Bergen's 3 degrees), else by its rates; one that is wet by its chance and has neither goes by the cold. */
@@ -804,11 +806,9 @@ function leftOf({ nowcast: nc }, nowMs) {
 function nextHour(nc, cur, nowMs) {
   if (!nc?.rate?.length) return null;
   const from = Math.max(0, Math.floor((nowMs - Date.parse(nc.start)) / 60e3));
-  const snowShare = snowShareOf(cur);
-  /* each minute's kind: the radar's type carried with the rain (server: 0 rain, 1 the sleet band,
-     2 snow, 3 ice), the sleet band split by the hour's own snow share; the hour's kind without one */
+  /* each minute's kind: the radar's type carried with the rain (server: 0 rain, 1 the sleet band, 2 snow, 3 ice); the hour's kind without one */
   const hourKind = (cur.precip ?? 0) > 0 || (cur.precipRate ?? 0) > 0 ? cur.kind : (cur.t2 ?? 9) <= 1 ? 'snow' : 'rain';
-  const kindAt = (c) => (c == null ? hourKind : c === 0 ? 'rain' : c === 2 ? 'snow' : c === 3 ? 'ice' : snowShare >= 0.5 ? 'sleet' : 'mix');
+  const kindAt = (c) => (c == null ? hourKind : c === 0 ? 'rain' : c === 2 ? 'snow' : c === 3 ? 'ice' : 'sleet');
   const mins = [];
   for (let k = 0; k <= 90; k++) {
     const i = from + k;
@@ -903,7 +903,7 @@ export function minutelyText(mm, nowLabel) {
    begin are given. */
 const QUARTER = 15 * 60e3;
 const modeOf = (xs) => xs.reduce((a, b) => (xs.filter((x) => x === b).length > xs.filter((x) => x === a).length ? b : a), xs[0]);
-const KIND_SHARE = { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 };
+const KIND_SHARE = { rain: 0, mix: 0.45, sleet: 0.45, snow: 1, ice: 0 };
 export function quartersOf(model, h0, nowMs = Date.now()) {
   const list = model.full;
   const i = list.indexOf(h0);
@@ -976,15 +976,14 @@ export const sourceName = (m) => SOURCE_NAMES[m] || m;
    has over all of it.
    The fifty can disagree on the air as much as on the rain: in Reykjavik the wet ones were mild and the dry ones cold, which
    read "Light rain" at -4°. Where the two do not go together it takes more of them to call it wet, and it is then either. */
-const atOdds = (s) => s.t2 != null && (s.t2 <= 0 ? snowShareOf(s) < 0.3 : s.t2 >= 5 && snowShareOf(s) >= 0.5);
+const atOdds = (s) => s.t2 != null && (s.t2 <= 0 ? fallsAs(snowShareOf(s)) === 'rain' : s.t2 >= 5 && fallsAs(snowShareOf(s)) === 'snow');
 export function likelyCond(s) {
   const broken = (s.tcc ?? 50) < 85, odd = atOdds(s);
   if ((s.pHalf ?? 0) >= (odd ? 65 : 50) && (s.precip ?? 0) > 0) {
     if (odd) return 'mix';
-    const mm = (s.precip / s.span) * 12, snow = snowShareOf(s);
-    if (snow >= 0.7) return mm >= 8 ? 'heavySnow' : broken ? 'snowShowers' : 'snow';
-    if (snow >= 0.5) return 'sleet';
-    if (snow >= 0.3) return 'mix';
+    const mm = (s.precip / s.span) * 12, as = fallsAs(snowShareOf(s));
+    if (as === 'snow') return mm >= 8 ? 'heavySnow' : broken ? 'snowShowers' : 'snow';
+    if (as === 'sleet') return 'sleet';
     return mm >= 12 ? (broken ? 'heavyShowers' : 'heavyRain') : broken ? 'showers' : mm >= 2 ? 'rain' : 'lightRain';
   }
   return drySky(s);
@@ -1043,8 +1042,11 @@ function partOfDay(kind, from, to, ctx, start = from) {
   const byKind = {};
   for (const s of kinds) byKind[s.kind] = (byKind[s.kind] || 0) + amountOf(s);
   let fallKind = Object.keys(byKind).sort((a, b) => byKind[b] - byKind[a])[0] || null;
-  /* rain for the most part, but with a quarter or more of it as snow and an hour or more that has it: that is rain and snow, and to say
-     "Rain" alone leaves out what matters (Dunstable, 1 January 2027; 30 Dec 2026) */
+  /* Snow is what people look for. Where snow and sleet are the most of what falls, and snow falls for two hours or as 1 mm of water or more, the
+     part is one of snow; and rain for the most part, but with a quarter or more of it as snow and an hour or more that has it, is rain and
+     snow: "Rain" or "Sleet" alone leaves out what matters (Dunstable, 1 January 2027; 30 Dec 2026). */
+  const white = wet.filter((s) => s.kind === 'snow'), whiteMm = byKind.snow || 0;
+  if (fallKind === 'sleet' && (whiteMm >= 1 || white.reduce((s, x) => s + (x.span || 1), 0) >= 2) && whiteMm >= 0.2 * rain) fallKind = 'snow';
   const withSnow = fallKind === 'rain' && rain >= 0.5 && snow / rain >= 0.25 ? wet.filter((s) => FALLS[s.cond]) : [];
   if (withSnow.length) fallKind = 'mix';
   /* the part's weather: its most telling wet hour of what falls most (a night of sleet with an hour of
@@ -1215,7 +1217,7 @@ function sayTimes(bits) {
 /** The rain the radar has on its way to a place that is dry now, where it arrives within the hour we are in: that hour as the radar has it,
     `begins` the time to five minutes; null without. The list of the hours starts at the next one, so its sentence had "Showers from about
     16:00" under the rain card's "Rain starting in about 14 min" (Inverness, 28 Dec 2026). */
-const SNOW_IN = { rain: 0, mix: 0.4, sleet: 0.6, snow: 1, ice: 0 };
+const SNOW_IN = { rain: 0, mix: 0.45, sleet: 0.45, snow: 1, ice: 0 };
 export function rainSoon(m) {
   const nowMs = Date.now(), end = nextHourFrom(nowMs), mins = m.minutely?.mins || [];
   if (isWet(m.now.cond)) return null;

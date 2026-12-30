@@ -790,9 +790,9 @@ async function warmLive() {
     await frostPoint(52.5, -1.5).catch(() => null);             // a new TCM FROST run's point cube, inflated before anyone asks
   } catch { /* the next round */ }
 }
-/** The radar's type at a minute (the nowcast's `kind`: 0 rain, 1 the sleet band, 2 snow, 3 ice) as the share of it that is snow, the sleet band
-    by the hour's own share, as the place's page has it (ukvLocation.js nextHour, SNOW_IN); null where it has none. */
-export const typeShare = (type, hourShare = null) => (type == null ? null : type === 2 ? 1 : type === 1 ? (hourShare >= 0.5 ? 0.6 : 0.4) : 0);
+/** The radar's type at a minute (the nowcast's `kind`: 0 rain, 1 the sleet band, 2 snow, 3 ice) as the share of it that is snow, as the
+    place's page has it (ukvLocation.js SNOW_IN); null where it has none. */
+export const typeShare = (type) => (type == null ? null : type === 2 ? 1 : type === 1 ? 0.45 : 0);
 function nowAt(lat, lon, nc = tryNowcast(lat, lon)) {
   const cat = liveCatalog();
   const out = {};
@@ -845,7 +845,7 @@ export function hourNow(fc, nowMs = Date.now()) {
 }
 /** What is observed now (nowAt) with the forecast's hour (hourNow) for what is not. */
 const UNSEEN = ['thunder', 'lightning', 'cape', 'hail'];
-export const withHour = (n, h) => (!h ? n : { ...(n?.t2 == null ? h : Object.fromEntries(UNSEEN.filter((k) => h[k] != null).map((k) => [k, h[k]]))), ...n, radar: n?.radar ?? h.radar, snow: typeShare(n?.type, h.snow) ?? n?.snow ?? h.snow });
+export const withHour = (n, h) => (!h ? n : { ...(n?.t2 == null ? h : Object.fromEntries(UNSEEN.filter((k) => h[k] != null).map((k) => [k, h[k]]))), ...n, radar: n?.radar ?? h.radar, snow: typeShare(n?.type) ?? n?.snow ?? h.snow });
 /* Fog now (27 Dec 2026). The analysis has it round about an airport that reports it, and also where MWUK has it and nobody looks: that was
    there in 36 cases of 100 (tools/modeldata/mdata/now.py analyse_vis). So with the visibility under 1 km goes the chance of fog: 100 where an
    airport within 20 km reports it, on ground no more than 120 m above the place's or 250 m below it (the same cloud, as the reports are

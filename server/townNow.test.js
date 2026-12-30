@@ -106,9 +106,9 @@ test('the tiles know the layers of the cloud, a hot day from a warm night, and t
 test('what falls is the radar\'s to say: snow in an hour of rain is snow on the tile too', () => {
   const seen = { t2: 2.8, td2: 0.8, wind10: 14, gust10: 24, tcc: 100, vis: 17, radar: 0.43, valid: '2026-12-26T15:45:00.000Z' };
   const tile = (v, type) => classify(skyNow(withHour({ ...seen, type, snow: typeShare(type) }, hourNow(forecast({ t2: 2.8, precip_rate: 1, precip_step: 1, ...v }, 90), now)), true));
-  assert.deepEqual([0, 1, 2, 3, null].map((type) => tile({}, type)), ['lightRain', 'mix', 'snow', 'lightRain', 'lightRain']);
+  assert.deepEqual([0, 1, 2, 3, null].map((type) => tile({}, type)), ['lightRain', 'sleet', 'snow', 'lightRain', 'lightRain']);
   assert.deepEqual([0, 1, 2, null].map((type) => tile({ snow_rate: 0.8, snow_step: 0.8 }, type)), ['lightRain', 'sleet', 'snow', 'snow']);      // (its hour mostly snow)
-  assert.deepEqual([typeShare(1), typeShare(null), typeShare(undefined)], [0.4, null, null]);
+  assert.deepEqual([typeShare(1), typeShare(null), typeShare(undefined)], [0.45, null, null]);
 });
 
 test('a place taken off the list leaves the others their own readings', () => {

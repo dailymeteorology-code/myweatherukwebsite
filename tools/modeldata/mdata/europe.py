@@ -400,7 +400,7 @@ class ConsensusEurope(Wide):
 
     def _ptype(self, run, h, prev_h=None):
         """MWUK's precipitation type (ConsensusModel._ptype), each member's vote by how much it counts there."""
-        from .derived import RT_LO, SLEET_SHARE, SNOW_SHARE, typed_rate
+        from .derived import RT_LO, typed_rate
         whole, d = self._status(self.id, run, 'precip_rate')
         own = d / f'{h}.bin'
         rate = self._read(own) if whole and own.exists() else self.field(run, h, 'precip_rate', prev_h)
@@ -418,12 +418,9 @@ class ConsensusEurope(Wide):
                 n_ice = np.sum([v * i for v, (_, _, i, _) in zip(votes, got)], 0)
                 S = np.stack([g[3] for g in got])
                 V = np.where(np.isfinite(S), np.stack(votes), 0)
-                o = np.argsort(np.where(V > 0, S, np.inf), 0)
-                S, V = np.take_along_axis(np.nan_to_num(S), o, 0), np.take_along_axis(V, o, 0)
-                top = np.cumsum(V, 0)
-                part = np.clip(np.minimum(top, 0.55 * top[-1]) - np.maximum(top - V, 0.45 * top[-1]), 0, None)
-                share = np.where(top[-1] > LEAST, (part * S).sum(0) / np.maximum(0.1 * top[-1], 1e-9), np.nan)
-                c = np.select([(n_ice >= 1.5) & (2 * n_ice >= n_wet), share >= SNOW_SHARE - 1e-6, share >= SLEET_SHARE - 1e-6], [3, 5, 7], 1)
+                all_ = V.sum(0)
+                share = np.where(all_ > LEAST, (V * np.nan_to_num(S)).sum(0) / np.maximum(all_, 1e-9), np.nan)
+                c = np.select([(n_ice >= 1.5) & (2 * n_ice >= n_wet), share >= C.SNOW_FROM - 1e-6, share >= C.SLEET_FROM - 1e-6], [3, 5, 7], 1)
             code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet < 0.05)          # (wet here in none of them; with its turn given back, as there)
         return typed_rate(rate, code)
 

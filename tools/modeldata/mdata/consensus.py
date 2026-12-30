@@ -150,6 +150,13 @@ SRC_OF = {'rain_chance': ['precip_rate'], 'rain_agree': ['precip_rate'], 't2_spr
           'ptype': ['ptype']}          # the eight members with a type (not AIGFS); its rate is precip_rate's, all nine
 RAIN = 0.2                     # mm/h: a member gives rain there
 RAIN_MADE = 2                  # raised when the way the rain is made changes (ConsensusModel.made); none before 25 Dec 2026
+KIND_MADE = 1                  # the same for the type of precipitation alone; none before 30 Dec 2026
+# WHAT IT IS THAT FALLS, by how much of it the members have as snow. "Sleet" where that was anything from 30 to 70 per cent stood for
+# their disagreement, not for sleet: airports have it in 10 of 100 reports between -1.5 and 4 C, and it was said in 25. Dunstable had
+# "sleet" on 1 January 2027 while five of eight models had snow. By 3,478 reports from Europe's airports (29 and 30 December 2026, 9 to 41
+# hours ahead) rain, sleet and snow are told apart rightly in 75 to 77 of 100 this way and in 68 to 69 before; between 0 and 2.5 C, 61 to 65
+# instead of 48 to 50, and 79 to 84 of 100 hours of snow are said to be, instead of 60 to 65. (src/lib/ukvLocation.js has the same.)
+SNOW_FROM, SLEET_FROM = 0.5, 0.4
 TOTALS_MADE = 2                # the same for the totals; none before 26 Dec 2026, 1 until they were added up by days (28 Dec 2026)
 MEANS = {'icon', 'icon_europe', 'ifs', 'aifs', 'aigfs', 'arpege'}   # their rate is the mean since the step before
 # The rates of each member that come as often as the radar's rain.RADAR (0.05, 0.1, 0.2, 0.5, 1, 2, 4 and 8 mm/h), those
@@ -439,7 +446,7 @@ class ConsensusModel:
         from . import lying
         from .recipes import made_of
         by = [made_of(self.variables, src, n) for src, n in (({'precip_rate', 'rain_chance', 'rain_agree', 'ptype'}, rain), (W.OWN, weights),
-                                                             (set(TOTALS), totals), ({'rain_chance'}, chances), (set(fog.LAYERS), fog.MADE))]
+                                                             (set(TOTALS), totals), ({'rain_chance'}, chances), ({'ptype'}, 10**7 * KIND_MADE), (set(fog.LAYERS), fog.MADE))]
         return {v: sum(x.get(v, 0) for x in by) for v in self.variables if any(v in x for x in by)} | lying.made(self.id, self.variables)
 
     def entry(self, run, anew=False):
@@ -923,11 +930,10 @@ class ConsensusModel:
         """Precipitation type (16 Nov 2026, at the user's request): the Consensus's own rate (its
         precip_rate, so the two maps agree) in the kind its members give where it falls. Of the members
         with something falling there: ice (freezing rain, ice pellets, hail) where at least two, and half
-        or more of them, give ice; otherwise the middle of how frozen theirs is, snow from 0.7 and sleet
-        from 0.3 as in every model's own (derived.SNOW_SHARE, SLEET_SHARE). A wet cell none of them has
+        or more of them, give ice; otherwise by how frozen theirs is on average (SNOW_FROM, SLEET_FROM). A wet cell none of them has
         wet (at the edges, where their rates and types round differently, or where the radar alone has rain) takes
         the nearest kind, or what the air makes of it (_lone)."""
-        from .derived import RT_LO, SLEET_SHARE, SNOW_SHARE, typed_rate
+        from .derived import RT_LO, typed_rate
         rate = self.uk_rate(run, h)
         idx = np.flatnonzero(np.nan_to_num(rate) >= RT_LO)
         code = np.ones(rate.shape, np.int32)
@@ -940,12 +946,10 @@ class ConsensusModel:
             with _COMBINE:
                 n_wet = np.sum([g[0] for g in got], 0)
                 n_ice = np.sum([g[1] for g in got], 0)
-                S = np.sort(np.stack([g[2] for g in got]), 0)   # the voters' shares first, NaN last
-                n = np.isfinite(S).sum(0)
-                a = np.take_along_axis(S, np.maximum((n - 1) // 2, 0)[None], 0)[0]
-                b = np.take_along_axis(S, np.minimum(n // 2, len(S) - 1)[None], 0)[0]
-                share = np.where(n > 0, (a + b) / 2, np.nan)    # their median
-                c = np.select([(n_ice >= 2) & (2 * n_ice >= n_wet), share >= SNOW_SHARE, share >= SLEET_SHARE], [3, 5, 7], 1)
+                S = np.stack([g[2] for g in got])
+                n = np.isfinite(S).sum(0)                       # those with a share: something falls, and not ice
+                share = np.where(n > 0, np.nansum(S, 0) / np.maximum(n, 1), np.nan)
+                c = np.select([(n_ice >= 2) & (2 * n_ice >= n_wet), share >= SNOW_FROM - 1e-6, share >= SLEET_FROM - 1e-6], [3, 5, 7], 1)
             # with its turn given back: the air's wet bulb may have to be worked out, and that takes turns of its own. Until
             # 26 Dec 2026 a step kept this one meanwhile, and three of them at once waited for each other for good
             code.flat[idx] = self._lone(run, h, rate.shape, idx, c, n_wet == 0)
