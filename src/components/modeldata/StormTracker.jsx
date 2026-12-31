@@ -348,6 +348,9 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     return { near: n && n.km < 800 && n.ms > now ? n : null, first: first > now ? first : null };
   }, [track, home, now, over]);
   const loading = step && !ahead && shown !== step.ms;
+  /* where the instruments round it put the centre, against the models' newest runs: said when it is ten miles or more (server/stormtracker/measured.py) */
+  const north = over ? null : data?.measured?.north, aside = north == null || Math.abs(north) < 16 ? null
+    : north < 0 ? `Its centre is ${far(-north)} farther south than the models had it` : `Its centre is ${far(north)} farther north than the models had it`;
 
   /* ── the screen as a picture: what is on it now, and the part of the map that is in view between the panels ── */
   const [picture, setPicture] = useState(null), closePicture = useCallback(() => setPicture(null), []);
@@ -376,7 +379,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     } });
   };
   const pane = forecasts && <StormModels data={forecasts} picked={picked} onPick={setPicked} from={from} onFrom={setFrom} metric={metric} onWhole={whole} />;
-  const names = { mo: 'Met Office', ec: 'ECMWF', gfs: 'GFS' };
+  const names = { mo: 'Met Office', ec: 'ECMWF', gfs: 'GFS', icon: 'ICON' };
 
   return (
     <div className="st-part">
@@ -386,7 +389,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
         <div className="st-top">
           <div className="st-name">
             {full && <b className="lq-title">{data?.storm?.name || 'Live tracker'}</b>}
-            <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier pictures') : 'Live storm tracker'}</p>
+            <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? (data.forecast ? `Forecast: ICON, ${hhmm(Date.parse(data.forecast.run))} run` : 'Forecast: pressure lines and centre') : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier pictures') : 'Live storm tracker'}</p>
           </div>
           <button type="button" className="lq lq-btn is-round" onClick={take} disabled={!storm} aria-haspopup="dialog" aria-label="Save picture" title="Save picture"><ImageDown /></button>
           <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => { setOpen((v) => !v); setChoosing(false); }} aria-expanded={open} aria-label="Map layers"><Layers /></button>
@@ -419,8 +422,9 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
                 <button type="button" role="switch" aria-checked={!!on[l.id]} aria-label={l.name} className="lq-switch" onClick={() => setOn((o) => ({ ...o, [l.id]: !o[l.id] }))} />
               </div>
             ))}
-            <p className="st-how">The centre is the average of the newest runs of three weather models, which start from the latest measurements. The satellite’s pictures reach us about 20 minutes after they are taken.</p>
-            {data?.models && <p className="st-how" translate="no">{data.models.map((m) => `${names[m.id]} ${m.run.slice(11, 13)}Z`).join(' · ')}</p>}
+            <p className="st-how">The centre comes from the air pressure measured by buoys, platforms and airports round the storm. Its forecast is the newest run of the German weather service’s ICON model. The satellite’s pictures reach us about 20 minutes after they are taken.</p>
+            {data?.measured && <p className="st-how">{`Last measured at ${hhmm(Date.parse(data.measured.t))}, from ${data.measured.n} readings.`}</p>}
+            {data?.models && <p className="st-how" translate="no">{[...data.models, ...(data.forecast ? [data.forecast] : [])].map((m) => `${names[m.id]} ${m.run.slice(11, 13)}Z`).join(' · ')}</p>}
           </div>
         )}
         {!open && !(full && choosing) && rainOn && step?.rain ? <Key radar={!!step.radar} /> : null}
@@ -437,10 +441,11 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
                 <div><small>Strongest gusts</small><b>{storm.gust == null ? 'n/a' : fmtWind(storm.gust)}</b><span>near the storm</span></div>
                 <div><small>From the UK</small><b>{miles(facts.d) < 25 ? 'Here' : far(facts.d)}</b><span>{miles(facts.d) < 25 ? 'over the UK' : 'from its centre'}</span></div>
               </div>
-              {next && (next.first || next.near) && (
+              {(aside || (next && (next.first || next.near))) && (
                 <p className="st-next">
-                  {next.first && <span>{`Its centre reaches the UK ${when(next.first)}`}</span>}
-                  {next.near && <span>{`Closest to ${home.name || home.label}: ${when(next.near.ms)}, ${far(next.near.km)}`}</span>}
+                  {aside && <span className="st-aside">{aside}</span>}
+                  {next?.first && <span>{`Its centre reaches the UK ${when(next.first)}`}</span>}
+                  {next?.near && <span>{`Closest to ${home.name || home.label}: ${when(next.near.ms)}, ${far(next.near.km)}`}</span>}
                 </p>
               )}
               <div className="st-now">

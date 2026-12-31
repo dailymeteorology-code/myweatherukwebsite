@@ -6,7 +6,8 @@ moment").
 
 Nine forecasts, each run on its own at least at 00 and 12 UTC. Where the storm really was is the average of the first hours of the newest runs, which start
 from every ship, buoy, aircraft and satellite report there is (nothing measures the centre of a low at sea itself). A model is never judged against
-its own first hours: they are left out of the truth it is held against. What is compared is the same for all: the same runs, the same hours, so that
+its own first hours: they are left out of the truth it is held against. Since the evening of 31 Dec 2026 the place that the buoys, platforms and airports
+round the storm give (measured.py) goes before that average wherever there is one. What is compared is the same for all: the same runs, the same hours, so that
 nobody gains by a forecast that was easier."""
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ import numpy as np
 from scipy import ndimage as nd
 
 import track as T
-from track import H, LA, LO, at, dist, iso, on_grid, put
+from track import H, LA, LO, at, dist, iso, on_grid, place, put
 
 NAMES = {'mwuk': 'MWUK', 'ec': 'ECMWF', 'aifs': 'ECMWF AIFS (AI)', 'mo': 'Met Office', 'gfs': 'NOAA GFS', 'aigfs': 'NOAA AIGFS (AI)', 'icon': 'DWD ICON', 'arpege': 'Météo-France ARPEGE',
          'gdps': 'Canadian GDPS'}
@@ -94,22 +95,28 @@ def mo(run, h):
 _near = {}
 
 
-def icon(run, h):
-    """DWD's triangles: each place of our grid takes the four nearest. DWD keeps a day: an older run is taken from Model Data's own maps, from 23 W on."""
-    from engine import Gone as NotThere, get, grib
+def dwd(run, h, what='PMSL'):
+    """DWD's triangles: each place of our grid takes the four nearest."""
+    from engine import get, grib
     base, r = 'https://opendata.dwd.de/weather/nwp/v1/m/icon/p', f'{run:%Y-%m-%dT%H}%3A00'
+    if 'icon' not in _near:
+        from scipy.spatial import cKDTree
+        la, lo = (grib(get(f'{base}/{f}/r/{r}/s/PT000H00M.grib2', tries=2))[0][1] for f in ('CLAT', 'CLON'))
+        if np.abs(la).max() > 2:
+            la, lo = np.radians(la), np.radians(lo)
+        xyz = lambda a, b: np.stack([np.cos(a) * np.cos(b), np.cos(a) * np.sin(b), np.sin(a)], -1)             # noqa: E731
+        d, i = cKDTree(xyz(la, lo)).query(xyz(*np.meshgrid(np.radians(LA), np.radians(LO), indexing='ij')), k=4)
+        w = 1 / np.maximum(d, 1e-5) ** 2
+        _near['icon'] = i, w / w.sum(-1, keepdims=True)
+    i, w = _near['icon']
+    return (grib(get(f'{base}/{what}/r/{r}/s/PT{h:03d}H00M.grib2', tries=3))[-1][1][i] * w).sum(-1).astype('f4')
+
+
+def icon(run, h):
+    """DWD keeps a day: an older run is taken from Model Data's own maps, from 23 W on."""
+    from engine import Gone as NotThere
     try:
-        if 'icon' not in _near:
-            from scipy.spatial import cKDTree
-            la, lo = (grib(get(f'{base}/{f}/r/{r}/s/PT000H00M.grib2', tries=2))[0][1] for f in ('CLAT', 'CLON'))
-            if np.abs(la).max() > 2:
-                la, lo = np.radians(la), np.radians(lo)
-            xyz = lambda a, b: np.stack([np.cos(a) * np.cos(b), np.cos(a) * np.sin(b), np.sin(a)], -1)         # noqa: E731
-            d, i = cKDTree(xyz(la, lo)).query(xyz(*np.meshgrid(np.radians(LA), np.radians(LO), indexing='ij')), k=4)
-            w = 1 / np.maximum(d, 1e-5) ** 2
-            _near['icon'] = i, w / w.sum(-1, keepdims=True)
-        i, w = _near['icon']
-        return ((grib(get(f'{base}/PMSL/r/{r}/s/PT{h:03d}H00M.grib2', tries=3))[-1][1][i] * w).sum(-1) / 100).astype('f4')
+        return dwd(run, h) / 100
     except NotThere:
         _near['edge'] = -21.5                               # (its map begins at 23.5 W: a low is only looked for well inside it)
         return ours('icon_europe')(run, h)
@@ -175,23 +182,6 @@ def run_job(folder, model, run):
 
 
 # ── what each is worth ────────────────────────────────────────────────────────
-def place(points, t):
-    """A run's low at an hour on a smooth way through its steps: a six-hourly model is not made to cut the corners."""
-    ts = np.array([(at(p['t']) - t) / H for p in points])
-    if not len(ts) or ts[0] > 0 or ts[-1] < 0:
-        return None
-    k = int(np.searchsorted(ts, 0, 'right')) - 1
-    if ts[k] == 0:
-        return points[k]['lat'], points[k]['lon']
-    if ts[k + 1] - ts[k] > 6.5:
-        return None
-    i0 = max(0, min(k - 1, len(ts) - 4))
-    n = slice(i0, i0 + 4)
-    x = ts[n]
-    w = np.array([np.prod([-x[b] / (x[a] - x[b]) for b in range(len(x)) if b != a]) for a in range(len(x))])
-    return tuple(float(sum(w * np.array([p[q] for p in points[n]]))) for q in ('lat', 'lon'))
-
-
 def truth(runs, t, but=None):
     """Where the storm was at an hour: the average of the newest runs that had begun by then, without the model that is judged."""
     got = []
@@ -208,12 +198,12 @@ def truth(runs, t, but=None):
     return tuple(float(np.mean([got[k][j] for k in keep])) for j in (0, 1)) if len(keep) >= 2 else None
 
 
-def score(runs, now, min_share=.4):
+def score(runs, now, min_share=.4, real=None):
     """{model: [km, how many]} over what all of them have forecast, and the runs and hours that were. Every third hour gone by, each run of 00 and 12 UTC."""
     hours = [JUDGED + 3 * k * H for k in range(int((min(now, T.T_END) - JUDGED) / (3 * H)) + 1)]
     err = {}
     for m, rs in runs.items():
-        true = {t: truth(runs, t, m) for t in hours}
+        true = {t: (real[t]['lat'], real[t]['lon']) if real and t in real else truth(runs, t, m) for t in hours}
         for run, pts in rs:
             if run.hour % 12:
                 continue
@@ -227,7 +217,7 @@ def score(runs, now, min_share=.4):
         return None
     rows = {m: float(np.mean([e[m] for e in same.values()])) for m in fair}
     return dict(rows=[dict(id=m, km=round(rows[m], 1)) for m in sorted(rows, key=rows.get)], n=len(same), runs=sorted({iso(r) for r, _ in same}),
-                start=iso(min(t for _, t in same)), end=iso(max(t for _, t in same)))
+                start=iso(min(t for _, t in same)), end=iso(max(t for _, t in same)), measured=sum(1 for t in {t for _, t in same} if real and t in real))
 
 
 def every_run(folder):
@@ -246,7 +236,7 @@ def join_job(folder):
     for m, rs in runs.items():                              # one that has taken another low for the storm is no forecast of it
         runs[m] = [(r, p) for r, p in rs if np.median([dist(q['lat'], q['lon'], *where[at(q['t'])]) for q in p if at(q['t']) in where] or [9e3]) < 600]
     runs = {m: rs for m, rs in runs.items() if rs}
-    s = score(runs, now)
+    s = score(runs, now, real=T.measured(folder))
     out = [dict(id=m, name=NAMES[m], runs=[dict(run=iso(r), points=[[p['t'], p['lat'], p['lon'], p['hpa']] for p in pts])
                                            for r, pts in rs if not r.hour % 12 or r == rs[-1][0]]) for m, rs in runs.items()]
     put(folder / 'models.json', json.dumps(dict(storm=T.STORM['id'], updated=iso(now), models=out, score=s), separators=(',', ':')))

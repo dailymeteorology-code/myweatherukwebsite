@@ -70,7 +70,7 @@ export default function StormModels({ data, picked, onPick, from, onFrom, metric
         <button type="button" onClick={() => onPick(judged.slice(0, 3).map((r) => r.id))} disabled={!judged.length}>Best three</button>
         <button type="button" onClick={() => onPick([])} disabled={!picked.length}>Hide all</button>
       </div>
-      {data.score && <p className="sm-how">{`Every model is judged on the same ${data.score.n} forecast positions, from ${madeAt(Date.parse(data.score.start))} to ${madeAt(Date.parse(data.score.end))}. The real position is worked out from the first hours of the other models’ newest runs, which start from the latest measurements.`}</p>}
+      {data.score && <p className="sm-how">{`Every model is judged on the same ${data.score.n} forecast positions, from ${madeAt(Date.parse(data.score.start))} to ${madeAt(Date.parse(data.score.end))}. The real position comes from the air pressure measured by buoys, platforms and airports round the storm, and where there were too few of them from the first hours of the other models’ newest runs.`}</p>}
     </div>
   );
 }

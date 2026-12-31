@@ -7,9 +7,12 @@
  *   GET /api/storm-tracker/wide/<time>.webp       the same over the North Atlantic, the UK and Europe, for the last six hours
  *   GET /api/storm-tracker/rain/<time>.png        what is falling there (codes, see pictures.py)
  *   GET /api/storm-tracker/lines/<hour>.json      the isobars of an hour
+ *   GET /api/storm-tracker/field/<hour>.json      the pressure they are drawn from, for a map on which they move
  *   GET /api/storm-tracker/models                 the storm's track in every run of nine models, and how far each has been from the real one (models.py)
  *
- * The place comes from the newest runs of the Met Office's, ECMWF's and NOAA's global models (track.py), each looked for every three minutes; the
+ * The place comes from the newest runs of the Met Office's, ECMWF's and NOAA's global models and the forecast from DWD's ICON (track.py), each looked for
+ * every three minutes; the
+ * instruments round the storm say where its centre really is (measured.py, every ten minutes: the models had it too far north on 31 Dec 2026); the
  * pictures are asked for as soon as the satellite's next one can be there (pictures.py). The storm is storm.json; when it is over nothing more is
  * fetched and the last days stay to be looked at.
  */
@@ -36,7 +39,9 @@ export const MODELS = {
     .map((b) => `${b}/${day(t)}/${hh(t)}z/ifs/0p25/oper/${day(t)}${hh(t)}0000-${h}h-oper-fc.index`) },
   gfs: { step: 1, soonest: 3, last: (t, h) => ['https://storage.googleapis.com/global-forecast-system', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com']
     .map((b) => `${b}/gfs.${day(t)}/${hh(t)}/atmos/gfs.t${hh(t)}z.pgrb2.0p25.f${pn(h, 3)}.idx`) },
-  mo: { step: 3, soonest: 2.5, last: (t, h) => [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/${tight(t)}/${tight(t + h * HOUR)}-PT${pn(h, 4)}H00M-wind_gust_at_10m.nc`] }
+  mo: { step: 3, soonest: 2.5, last: (t, h) => [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/${tight(t)}/${tight(t + h * HOUR)}-PT${pn(h, 4)}H00M-wind_gust_at_10m.nc`] },
+  /* the forecast of the storm: its hours to come are this model's newest run (track.py) */
+  icon: { step: 3, soonest: 2.5, last: (t, h) => [`https://opendata.dwd.de/weather/nwp/v1/m/icon/p/VMAX_10M/r/${iso(t).slice(0, 13)}%3A00/s/PT${pn(h, 3)}H00M.grib2`] }
 };
 /** The last hour of a run that is wanted: to the storm's end, three days at the most, on one of the model's steps. */
 export const reach = (step, t, until = UNTIL) => Math.max(0, Math.floor(Math.min(72, (until - t) / HOUR) / step) * step);
@@ -120,6 +125,17 @@ async function lookAtRuns() {
   }
   if (state.joined !== Math.floor(Date.now() / HOUR) && Object.keys(MODELS).some(hadRun)) await join();     // each hour: the isobars of one hour more
 }
+/* the readings of the buoys, platforms and airports round it: a new measured centre, a new track */
+async function lookAtReadings() {
+  if (!Object.keys(MODELS).some(hadRun)) return;
+  const r = await python('measured.py', [DIR], 4 * MIN);
+  if (r.err) say(`readings: ${r.err}`, true);
+  if (!r.ok) return;                                                                   // the models' own places do until the next time
+  const j = JSON.parse(r.out.split(/\r?\n/).pop());
+  if (!j.new) return;
+  say(`measured: ${j.last.lat} N ${j.last.lon} E at ${j.last.t}, ${j.last.n} readings, within ${j.last.room} km`);
+  await join(); await judge();
+}
 /* the other models' forecasts, one run after another, and the reckoning after each; as time goes by it is made again each hour */
 const runTimes = (sub, id) => {
   try { return fs.readdirSync(path.join(DIR, sub)).filter((f) => f.startsWith(`${id}-`) && f.endsWith('.json')).map((f) => { const m = /-(\d{4})(\d\d)(\d\d)T(\d\d)Z/.exec(f); return Date.UTC(m[1], m[2] - 1, m[3], m[4]); }); } catch { return []; }
@@ -174,7 +190,7 @@ function kept(name) {
 export function answer(track, frames, now = Date.now()) {
   if (track?.storm !== STORM.id) return { storm: { id: STORM.id, name: STORM.name }, state: now > UNTIL ? 'over' : 'soon', now };
   return {
-    storm: { id: STORM.id, name: STORM.name, until: STORM.until }, state: now > UNTIL ? 'over' : 'live', now, updated: track.updated, models: track.models, track: track.track,
+    storm: { id: STORM.id, name: STORM.name, until: STORM.until }, state: now > UNTIL ? 'over' : 'live', now, updated: track.updated, models: track.models, measured: track.measured || null, forecast: track.forecast || null, track: track.track,
     frames: (frames || []).filter((f) => f.storm === STORM.id && f.sat).map(({ t, box, wide, rain, radar }) => ({ t, box, wide: wide || 0, rain, radar }))
   };
 }
@@ -192,6 +208,7 @@ export function mountStormTracker(app) {
   app.get('/api/storm-tracker/sat/:name.webp', file(/^\d{8}T\d{4}$/, 'sat', 'webp'));
   app.get('/api/storm-tracker/wide/:name.webp', file(/^\d{8}T\d{4}$/, 'wide', 'webp'));
   app.get('/api/storm-tracker/rain/:name.png', file(/^\d{8}T\d{4}$/, 'rain', 'png'));
+  app.get('/api/storm-tracker/field/:name.json', file(/^\d{8}T\d\dZ$/, 'fields', 'json'));
   app.get('/api/storm-tracker/lines/:name.json', file(/^\d{8}T\d\dZ$/, 'lines', 'json'));       // (asked for with ?of=, which changes with the runs they are made from)
   if (process.env.STORMTRACKER_OFF === '1' || Date.now() > UNTIL) return;
   try { fs.mkdirSync(DIR, { recursive: true }); } catch (e) { state.error = e.message; say(`off: ${e.message}`, true); return; }
@@ -202,5 +219,5 @@ export function mountStormTracker(app) {
     };
     setTimeout(round, first).unref?.();
   };
-  if (Date.now() >= FROM - 6 * HOUR) { every(3 * MIN, 20e3, lookAtRuns); every(MIN, 40e3, lookForPictures); every(4 * MIN, 75e3, lookAtForecasts); }
+  if (Date.now() >= FROM - 6 * HOUR) { every(3 * MIN, 20e3, lookAtRuns); every(10 * MIN, 30e3, lookAtReadings); every(MIN, 40e3, lookForPictures); every(4 * MIN, 75e3, lookAtForecasts); }
 }

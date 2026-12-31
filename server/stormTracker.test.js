@@ -97,3 +97,37 @@ print('ok')`;
   const r = spawnSync(py.cmd, ['-X', 'utf8', '-B', '-c', code, here], { env: { ...process.env, ...py.env }, encoding: 'utf8' });
   assert.equal(r.stdout?.trim(), 'ok', r.stderr);
 });
+
+/* ── the centre by the instruments (measured.py, 31 Dec 2026: the storm was farther south than every model had it) ── */
+test('readings round the storm move its centre to where it is, few of them only a little, and the hours to come go with it', async () => {
+  const { resolvePython } = await import('./python.js');
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const code = `
+import sys
+sys.path.insert(0, sys.argv[1])
+import numpy as np
+import track as T, measured as M
+la, lo = np.meshgrid(T.LA, T.LO, indexing='ij')
+low = lambda a, b, deep: 1012 - deep * np.exp(-(T.dist(la, lo, a, b) / 420) ** 2) + .25 * (55 - la)
+model = low(53.8, -16.8, 20)
+real = low(53.4, -17.3, 21)
+spots = [(53.1, -15.9), (51, -13.5), (55.4, -11.8), (49, -16.5), (51.2, -10.5), (52.7, -8.9), (54.6, -6.2), (57.5, -7.4), (48.7, -12.4), (59.1, -11.8)]
+obs = [(a, b, float(M.on(real, np.array([a]), np.array([b]))[0])) for a, b in spots]
+at = (53.8, -16.8, float(model.min()))
+g = M.fit(model, at, obs)
+assert T.dist(g[0], g[1], 53.4, -17.3) < 25 and g[5] < g[4], g
+few = M.fit(model, at, obs[-2:])
+assert T.dist(few[0], few[1], 53.8, -16.8) < 35 and few[3] > 1.4 * g[3], few
+same = M.fit(real, (53.4, -17.3, float(real.min())), obs)
+assert T.dist(same[0], same[1], 53.4, -17.3) < 3, same
+t = T.at('2026-12-31T20:00Z')
+assert abs(M.reading({'2026-12-31T19:50Z': 996.0, '2026-12-31T20:20Z': 993.0}, t) - 995) < .01
+assert M.reading({'2026-12-31T19:50Z': 996.0}, t) is None and M.reading({'2026-12-31T20:00Z': 990.0, '2026-12-31T19:50Z': 1}, t) == 990
+assert abs(M.sea_level(1000, 0, 5) - 1000.5) < .01 and 1000.5 < M.sea_level(1000, 100, 0) < 1001.8
+assert T.carried(0) == (1, 1) and T.carried(5)[0] > .9 and T.carried(24) == (.7, .4)
+print('ok')`;
+  const py = resolvePython(), here = fileURLToPath(new URL('./stormtracker', import.meta.url));
+  const r = spawnSync(py.cmd, ['-X', 'utf8', '-B', '-c', code, here], { env: { ...process.env, ...py.env }, encoding: 'utf8' });
+  assert.equal(r.stdout?.trim(), 'ok', r.stderr);
+});
