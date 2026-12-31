@@ -25,6 +25,7 @@ const PAGES = {
   '/SnowOutlookArchive': { title: 'Snow Outlook Archive', description: 'Every Snow Outlook since they began, day by day.' },
   '/WeatherPatterns': { title: 'Weather Patterns', description: 'The pattern most likely for each of the next two weeks, and how sure the forecast is.' },
   '/WeatherScenarios': { title: 'Weather Scenarios', description: 'A library of the weather the UK can get, month by month and region by region.' },
+  '/ActiveGraphics': { title: 'Active Graphics', description: 'Every forecast graphic of ours in force, and those coming up.' },
   '/MyWeatherArchive': { title: 'Archive', description: 'Every graphic we have issued, to look back on once it has ended.' },
   '/ForecastVerification': { title: 'Forecast Verification', description: 'Our forecast graphics with the lightning that followed drawn on top.' },
   '/TCMVerification': { title: 'TCM Verification', description: 'Each day’s TCM NOVA lightning risk against the lightning that came.' },
@@ -45,7 +46,7 @@ const PAGES = {
 /* addresses that lead to another page (App.jsx) */
 const OLD = {
   '/Home': '/', '/WeatherCriteria': '/', '/Subscription': '/', '/NewsletterSignup': '/News', '/TCMLightning': '/Lightning', '/TCM': '/Lightning',
-  '/TCMV5': '/TCMNova', '/ModelFeedback': '/ForecastVerification', '/Graphics': '/Hub', '/MyWeatherGraphics': '/Hub',
+  '/TCMV5': '/TCMNova', '/ModelFeedback': '/ForecastVerification', '/Graphics': '/ActiveGraphics', '/MyWeatherGraphics': '/ActiveGraphics',
   '/StormTracker': '/SnowWatch', '/Dashboard': '/AdminSettings', '/GraphicStudio': '/AdminSettings', '/ThunderstormStudio': '/AdminSettings',
 };
 

@@ -22,6 +22,7 @@ const News = lazyPage(() => import('@/pages/News'));
 const ModelData = lazyPage(() => import('@/pages/ModelData'));
 const TCMArchive = lazyPage(() => import('@/pages/TCMArchive'));
 const MyWeatherArchive = lazyPage(() => import('@/pages/MyWeatherArchive'));
+const ActiveGraphics = lazyPage(() => import('@/pages/ActiveGraphics'));
 const WeatherScenarios = lazyPage(() => import('@/pages/WeatherScenarios'));
 const ForecastVerification = lazyPage(() => import('@/pages/ForecastVerification'));
 const LiveStream = lazyPage(() => import('@/pages/LiveStream'));
@@ -63,7 +64,7 @@ const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
     '/tcmoutlooks': small ? TCMScreen : TCMOutlooks, '/tcmnova': small ? TCMScreen : TCMOutlooks, '/tcmv5': small ? TCMScreen : TCMOutlooks, '/tcmfrost': small ? TCMScreen : TCMOutlooks, '/tcmhyper': small ? TCMScreen : TCMOutlooks,
     '/lightning': Lightning, '/weatherpatterns': WeatherPatterns, '/weatherscenarios': WeatherScenarios, '/news': News, '/status': Status,
     '/forecastverification': ForecastVerification, '/livestream': LiveStream, '/login': Login, '/register': Register,
-    '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive,
+    '/settings': Pages.Settings, '/adminsettings': AdminSettings, '/tcmarchive': TCMArchive, '/myweatherarchive': MyWeatherArchive, '/activegraphics': ActiveGraphics,
     '/tcmoutlook': TCMOutlook, '/tcmoutlookarchive': TCMOutlookArchive, '/snowoutlook': TCMOutlook, '/snowoutlookarchive': TCMOutlookArchive,
   };
   byPath[first]?.preload?.();
@@ -257,12 +258,12 @@ function AppFrame() {
             <Route path="/SnowOutlook" element={<TCMOutlook kind="snow" />} />
             <Route path="/SnowOutlookArchive" element={<TCMOutlookArchive kind="snow" />} />
             <Route path="/MyWeatherArchive" element={<MyWeatherArchive />} />
+            <Route path="/ActiveGraphics" element={<ActiveGraphics />} />
             <Route path="/WeatherScenarios" element={<RequireAccount what={ACCOUNT_PAGES.weatherscenarios}><WeatherScenarios /></RequireAccount>} />
             <Route path="/ForecastVerification" element={<RequireAccount what={ACCOUNT_PAGES.forecastverification}><ForecastVerification /></RequireAccount>} />
-            {/* the graphics in force are on the Hub: these two pages are gone (MyWeatherGraphics drew nothing;
-                Graphics was removed on 22 Oct 2026), and old links land there */}
-            <Route path="/MyWeatherGraphics" element={<Navigate to="/Hub" replace />} />
-            <Route path="/Graphics" element={<Navigate to="/Hub" replace />} />
+            {/* two older pages of graphics, long gone: their links land on the page there is now */}
+            <Route path="/MyWeatherGraphics" element={<Navigate to="/ActiveGraphics" replace />} />
+            <Route path="/Graphics" element={<Navigate to="/ActiveGraphics" replace />} />
             {/* the public Graphic Studio is gone (4 Dec 2026, the user: "just keep it on the admin page"): graphics
                 are made in Admin Settings → Graphic Studio, and old links land there for the admin, home for
                 everyone else */}

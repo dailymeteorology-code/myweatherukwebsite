@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.76.001 | 2026-12-31 | Patch | — | Outlook graphics: tidy outlines, outline colours, own titles | The Christmas list (Dec) |
+| 1.77.000 | 2026-12-31 | Update | — | Active Graphics page and a better upload tool | The Christmas list (Dec) |
+| 1.76.001 | 2026-12-31 | Patch | 46d89cf | Outlook graphics: tidy outlines, outline colours, own titles | The Christmas list (Dec) |
 | 1.76.000 | 2026-12-31 | Update | 9a7570a | Snow graphics: Winter Hazards, clearer colours, percentages | The Christmas list (Dec) |
 | 1.75.000 | 2026-12-31 | Update | 5ce9053 | Live stream: the chance of snow, UK-wide and then the Midlands, south and Wales | The Christmas list (Dec) |
 | 1.74.000 | 2026-12-31 | Update | 536a1f8 | Live stream: sharp radar, whole-screen satellite without flashes, your camera over the map | The Christmas list (Dec) |

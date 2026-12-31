@@ -15,7 +15,7 @@ const ON_TABS = new Set(['/', '/LocationWeather', ...APP_TABS.filter((t) => t.id
 /* each row's tile colour, as iOS colours its Settings rows */
 const TILE = {
   '/Hub': '#0a84ff', '/Lightning': '#ff9f0a', '/WeatherPatterns': '#5e5ce6', '/WeatherScenarios': '#30d158',
-  '/MyWeatherArchive': '#bf5af2', '/ForecastVerification': '#32ade6', '/TCMVerification': '#ff9f0a',
+  '/ActiveGraphics': '#0a84ff', '/MyWeatherArchive': '#bf5af2', '/ForecastVerification': '#32ade6', '/TCMVerification': '#ff9f0a',
   '/TCMArchive': '#8e8e93', '/News': '#ff453a', '/AdminSettings': '#636366', '/Notifications': '#ff3b30', '/Status': '#30d158',
 };
 const GROUP_TITLES = { forecast: 'Weather', graphics: 'Graphics', verification: 'Verification', news: 'News', account: 'Account' };

@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, MapPin, Database, CloudLightning, Layers, Zap, LayoutGrid, AlertTriangle,
-  Archive, BarChart3, Target,
+  Archive, Image as ImageIcon, BarChart3, Target,
   Newspaper, Settings as SettingsIcon, ShieldAlert, Bell,
   ChevronDown, X, Radar, Sun, Moon, Activity,
 } from 'lucide-react';
@@ -68,10 +68,10 @@ export const GROUPS = [
   {
     id: 'graphics',
     label: 'Graphics',
-    /* The graphics in force are the first thing on the home page, so the menu has no shortcut to
-       them; the past ones are here. (The Graphics page is gone: graphics are posted from the home page
-       and made in the admin Graphic Studio, the only one since 4 Dec 2026.) */
+    /* the graphics in force have a page of their own again since 31 Dec 2026 (they are on the home page as well); graphics are
+       posted from either and made in the admin Graphic Studio */
     items: [
+      { label: 'Active Graphics', path: '/ActiveGraphics', icon: ImageIcon, blurb: 'Every forecast graphic of ours in force, and those coming up' },
       { label: 'Archive', path: '/MyWeatherArchive', icon: Archive, blurb: 'Every graphic we have issued, to look back on once it has ended' },
     ],
   },

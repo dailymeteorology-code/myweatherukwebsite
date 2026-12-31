@@ -1624,7 +1624,7 @@ function OverviewTab({ go, data }) {
         <Stat icon={Activity} color={offline ? '#ef4444' : '#22c55e'} label="Site" onClick={() => go('site')}
           value={<><span className="mwa-dot" style={{ background: offline ? '#ef4444' : '#22c55e', boxShadow: `0 0 0 4px ${tint(offline ? '#ef4444' : '#22c55e', '30')}` }} />{offline ? 'Maintenance' : 'Live'}</>}
           sub={offline ? 'Visitors get the closed page' : `Landing page: ${settings?.landing_page || 'Home'}${settings?.summer_theme ? ' · summer theme on' : ''}`} />
-        <Stat icon={FileImage} color="#ec4899" label="Graphics in force" to="/#forecasts" value={count('WeatherGraphic', inForce.length)}
+        <Stat icon={FileImage} color="#ec4899" label="Graphics in force" to="/ActiveGraphics" value={count('WeatherGraphic', inForce.length)}
           sub={under('WeatherGraphic', `${archived} in the archive${lastIssued ? ` · last issued ${ukTime(lastIssued)}` : ''}`)} />
         <Stat icon={AlertTriangle} color="#f59e0b" label="Your warnings" onClick={() => go('warnings')} value={count('ManualWarning', activeWarn)}
           sub={under('ManualWarning', `in force now${upcomingWarn ? ` · ${upcomingWarn} upcoming` : ''} · ${warnings.length} in total`)} />
@@ -1649,7 +1649,7 @@ function OverviewTab({ go, data }) {
       <div className="mwa-quick">
         {[
           { icon: FileImage, color: '#ec4899', title: 'Graphic Studio', sub: 'Make an outlook or map', onClick: () => go('storm-graphic') },
-          { icon: Plus, color: '#38bdf8', title: 'Add a forecast graphic', sub: 'On the home page', to: '/#forecasts' },
+          { icon: Plus, color: '#38bdf8', title: 'Add a forecast graphic', sub: 'One or several at once', to: '/ActiveGraphics?add=1' },
           { icon: AlertTriangle, color: '#f59e0b', title: 'Issue a warning', sub: 'Manual weather alert', onClick: () => go('warnings') },
           { icon: Megaphone, color: '#60a5fa', title: 'Post an announcement', sub: 'Opens over the home page', onClick: () => go('announce') },
           { icon: Newspaper, color: '#34d399', title: 'Write a news article', sub: 'The News page', onClick: () => go('news') },
