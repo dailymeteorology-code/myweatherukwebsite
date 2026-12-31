@@ -123,6 +123,8 @@ test('the snow is of the newest run that reaches far enough ahead, not of one mu
   assert.equal(pickRun([run(1, 12), run(2, 12), run(3, 117)], T0).steps.length, 118);
   assert.equal(pickRun([run(1, 12), run(6, 117)], T0).steps.length, 13);
   assert.equal(pickRun([run(1, 30), run(3, 117)], T0).steps.length, 31);
+  assert.equal(pickRun([{ ...run(1, 25), complete: false }, run(4, 117)], T0).steps.length, 26);      // still coming in, and far enough already
+  assert.equal(pickRun([{ ...run(1, 9), complete: false }, run(4, 117)], T0).steps.length, 118);
 });
 
 test('the snow is where it lies, and from the low’s coming in Wales and the south', () => {

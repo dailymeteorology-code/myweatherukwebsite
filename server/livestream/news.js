@@ -9,7 +9,7 @@ export const SOURCES = {
   tracks: ['/api/storm-tracker/models', 20e3, (j) => j.updated],
   frost: ['/api/frost/runs', 20e3, (j) => [j.runs?.[0]?.tag, j.runs?.[0]?.created]],
   watch: ['/api/snow-watch', 45e3, (j) => [j.fine?.stamp, j.outlook?.updated]],
-  snow: ['/api/modeldata/catalog', 30e3, (j) => { const m = Array.isArray(j.models) ? j.models.find((x) => x.id === 'mix') : j.models?.mix; return (m?.runs || []).slice(0, 2).map((r) => [r.run, r.complete, r.steps?.length]); }],
+  snow: ['/api/modeldata/catalog', 30e3, (j) => ['icon', 'mix'].flatMap((id) => ((Array.isArray(j.models) ? j.models.find((x) => x.id === id) : j.models?.[id])?.runs || []).slice(0, 2).map((r) => [id, r.run, r.complete, r.steps?.length]))],
 };
 
 /** read(url) gives the answer, tell([names]) says what is new, open() whether anyone is there to hear it. */

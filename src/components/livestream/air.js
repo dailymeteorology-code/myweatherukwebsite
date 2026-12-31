@@ -161,6 +161,6 @@ export const sees = ([la, lo, z], lat, lon) => { const deg = 360 / (256 * 2 ** z
 export const AHEAD = 16;
 /** The run whose snow is shown at a moment, of its runs, the newest first. */
 export function pickRun(runs, now) {
-  const whole = runs.filter((r) => r.complete !== false && r.steps?.length > 6 && Date.parse(r.run) <= now), far = whole.find((r) => Date.parse(r.run) + r.steps.at(-1) * HOUR >= now + AHEAD * HOUR);
-  return far && Date.parse(whole[0].run) - Date.parse(far.run) <= 4 * HOUR ? far : whole[0] || runs[0];
+  const whole = runs.filter((r) => r.complete !== false && r.steps?.length > 6 && Date.parse(r.run) <= now), far = runs.find((r) => r.steps?.length > 6 && Date.parse(r.run) <= now && Date.parse(r.run) + r.steps.at(-1) * HOUR >= now + AHEAD * HOUR);      // (one still coming in will do, once it reaches far enough)
+  return far && (!whole[0] || Date.parse(whole[0].run) - Date.parse(far.run) <= 4 * HOUR) ? far : whole[0] || runs[0];
 }

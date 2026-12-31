@@ -1,6 +1,8 @@
-/* The snow lying on the ground, hour by hour (31 Dec 2026, the user: "I should also be able to see live snow accumulations"): MWUK SHORT's own depth of lying
-   snow on its 2 km squares, a picture for each hour of the next seventeen, so that what a low coming in tomorrow brings is there tonight. Most of its runs
-   end after twelve: it is the newest that reaches that far, unless that one is more than four hours older than the newest. Asked for while something shows it. */
+/* The snow lying on the ground, hour by hour (31 Dec 2026, the user: "I should also be able to see live snow accumulations"): a model's own depth of lying
+   snow on 2 km squares, a picture for each hour of the next seventeen, so that what a low coming in tomorrow brings is there tonight. Asked for while
+   something shows it. It is the newest run of DWD's ICON, as the storm's track is: MWUK SHORT's runs end after twelve hours but for one in three, and the
+   one that reached far enough was four hours older and had 2 cm for Luton where ICON and ECMWF had 6 (the user: "shows like 2cm for Luton while it is like
+   5-7cm"). MWUK SHORT stands in when ICON has not come for twelve hours. */
 import { AHEAD, pickRun } from './air';
 import { useSyncExternalStore } from 'react';
 import { decodeTable } from '@/lib/chance';
@@ -8,20 +10,20 @@ import { colourAt, loadFrame, runTag, scaleFor } from '@/lib/modelViewer';
 import { toMap } from '@/lib/snowFine';
 import { nowMs, onNews } from './clock';
 
-const MODEL = 'mix', VAR = 'snow_depth', HOUR = 36e5; export const GRID = { x0: -1158000, yt: 902000, d: 2000, nx: 1042, ny: 970 };
+const MODELS = [['icon', 'DWD ICON'], ['mix', 'MWUK SHORT']], VAR = 'snow_depth', HOUR = 36e5; export const GRID = { x0: -1158000, yt: 902000, d: 2000, nx: 1042, ny: 970 };
 let snap = { run: null, frames: [] }, timer = null, busy = false; const subs = new Set();
 const json = (u) => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(25e3) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
 async function look() {
   clearTimeout(timer); timer = null; if (busy || !subs.size) return; busy = true; let wait = 4 * 60e3;
   try {
-    const cat = await json('/api/modeldata/catalog'), m = Array.isArray(cat.models) ? cat.models.find((x) => x.id === MODEL) : cat.models?.[MODEL];
-    const run = pickRun(m?.runs || [], nowMs());
-    if (run && run.run !== snap.run) {
+    const cat = await json('/api/modeldata/catalog'), of = (id) => pickRun((Array.isArray(cat.models) ? cat.models.find((x) => x.id === id) : cat.models?.[id])?.runs || [], nowMs());
+    const [MODEL, name] = MODELS.find(([id]) => { const r = of(id); return r && nowMs() - Date.parse(r.run) < 12 * HOUR; }) || MODELS[1], run = of(MODEL);
+    if (run && MODEL + run.run !== snap.key) {
       const tag = runTag(run.run), ms = Date.parse(run.run), first = Math.max(0, Math.floor((nowMs() - ms) / HOUR)), st = await json(`/api/modeldata/frames/${MODEL}/${tag}/${VAR}/status?first=${first}`).catch(() => null);
       const steps = run.steps.filter((s) => s >= first - 1 && s <= first + 1 + AHEAD);
       if (st && steps.length && steps.every((s) => st.done?.includes(s) || st.missing?.includes(s))) {
         const got = []; for (const s of steps) { if (!st.done.includes(s)) continue; const f = await loadFrame(MODEL, tag, VAR, s); got.push({ ms: ms + s * HOUR, q: f.q, t: f.table || decodeTable(f.head) }); }
-        if (got.length) { snap = { run: run.run, frames: got }; subs.forEach((f) => f()); }
+        if (got.length) { snap = { key: MODEL + run.run, name, run: run.run, frames: got }; subs.forEach((f) => f()); }
       } else wait = snap.frames.length ? 30e3 : 6e3;           // being made: looked at again
     }
   } catch { wait = 20e3; }

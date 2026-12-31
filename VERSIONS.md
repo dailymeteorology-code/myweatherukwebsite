@@ -21,9 +21,10 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.83.002 | 2026-12-31 | Patch | — | Storm tracker: a steady way through the measured hours | The Christmas list (Dec) |
-| 1.83.001 | 2026-12-31 | Patch | — | Live stream: pressure lines without gaps | The Christmas list (Dec) |
-| 1.83.000 | 2026-12-31 | Update | — | Live stream: a forecast that glides, fresh chances of snow, and the snow where the low brings it | The Christmas list (Dec) |
+| 1.83.003 | 2026-12-31 | Patch | — | Live stream: snow amounts from the newest ICON | The Christmas list (Dec) |
+| 1.83.002 | 2026-12-31 | Patch | 969e039 | Storm tracker: a steady way through the measured hours | The Christmas list (Dec) |
+| 1.83.001 | 2026-12-31 | Patch | 1d895e3 | Live stream: pressure lines without gaps | The Christmas list (Dec) |
+| 1.83.000 | 2026-12-31 | Update | 456a382 | Live stream: a forecast that glides, fresh chances of snow, and the snow where the low brings it | The Christmas list (Dec) |
 | 1.82.000 | 2026-12-31 | Update | 0545242 | Storm tracker: the centre is measured, the forecast is the newest ICON | The Christmas list (Dec) |
 | 1.81.001 | 2026-12-31 | Patch | 20cd93a | Snow Accumulation graphic without a timeline; the graphics' video export works | iPhone app and Admin (Dec) |
 | 1.81.000 | 2026-12-31 | Update | 5281b38 | Drag the bottom edge of an outlook graphic; a smaller storm tracker on phones | iPhone app and Admin (Dec) |
