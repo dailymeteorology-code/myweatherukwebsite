@@ -10,36 +10,54 @@ import { OmDataType, OmFileReader } from '@openmeteo/file-reader';
 const TAIL = 400_000;                                    // the end of a file: the list of its fields and each one's index
 class Missing extends Error {}
 
-/** One request for part of a file; `heard` is called when the answer begins. */
-async function once(url, range, signal, heard) {
-  const r = await fetch(url, { headers: { Range: `bytes=${range}`, 'User-Agent': 'weather-maps/1.0' }, signal });
-  heard();
-  if (r.status === 404 || r.status === 403) throw new Missing(`no file ${url}`);
-  if (r.status !== 206) throw new Error(`${r.status} for ${url}`);
-  return { bytes: new Uint8Array(await r.arrayBuffer()), whole: Number(r.headers.get('content-range').split('/')[1]) };
-}
-/** Part of a file. The store answers within half a second, but now and then a connection to it never says a word (one in twenty, measured on
-    31 December 2026): so after 2.5 s without an answer, or 12 s without the whole of it, it is asked again, and what comes first is taken. */
-function ask(url, range) {
-  return new Promise((resolve, reject) => {
-    const stop = new AbortController();
-    let begun = 0, running = 0, over = false;
-    const timers = new Set();
-    const end = (f, x) => { if (over) return; over = true; for (const t of timers) clearTimeout(t); f(x); stop.abort(); };
-    const later = (ms) => { const t = setTimeout(() => { timers.delete(t); start(); }, ms); timers.add(t); return t; };
-    const start = () => {
-      if (over || begun >= 5) return;
-      begun += 1; running += 1;
-      const silent = later(2500), slow = later(12_000);
-      const drop = (t) => { clearTimeout(t); timers.delete(t); };
-      once(url, range, AbortSignal.any([stop.signal, AbortSignal.timeout(40_000)]), () => drop(silent)).then((x) => end(resolve, x), (e) => {
-        running -= 1; drop(silent); drop(slow);
-        if (e instanceof Missing || (begun >= 5 && !running)) end(reject, e);
-        else if (begun < 5) later(400 * begun);
-      });
-    };
-    start();
-  });
+/* The line to the store is long and thin (31 December 2026: 4.5 MB a second at best, a third of that with thirty downloads at once), and now and then a
+   connection never says a word. So there are only so many at a time, and one that has gone quiet is asked again from where it stopped. */
+const AT_ONCE = 12, SILENT = 4000, STALLED = 6000;
+let busy = 0;
+const line = [];
+const turn = () => (busy < AT_ONCE ? (busy += 1, null) : new Promise((r) => { line.push(r); }));
+const done = () => { const next = line.shift(); if (next) next(); else busy -= 1; };
+
+/** Bytes from `from` to `to` of a file, or its last so many where `from` is below 0; and how long it is. */
+async function ask(url, from, to = 0) {
+  await turn();
+  try {
+    const parts = [];
+    let got = 0, whole = 0, last;
+    for (let tries = 0; tries < 6; tries += 1) {
+      const stop = new AbortController();
+      let clock = setTimeout(() => stop.abort(), SILENT);
+      const before = got;
+      try {
+        const r = await fetch(url, { headers: { Range: from < 0 ? `bytes=${from}` : `bytes=${from + got}-${to}`, 'User-Agent': 'weather-maps/1.0' }, signal: stop.signal });
+        if (r.status === 404 || r.status === 403) throw new Missing(`no file ${url}`);
+        if (r.status !== 206) throw new Error(`${r.status} for ${url}`);
+        const [, a, b, n] = /(\d+)-(\d+)\/(\d+)/.exec(r.headers.get('content-range')).map(Number);
+        if (from < 0) { from = a; to = b; }
+        whole = n;
+        for (const reader = r.body.getReader(); ;) {
+          clearTimeout(clock);
+          clock = setTimeout(() => stop.abort(), STALLED);
+          const { value, done: end } = await reader.read();
+          if (end) break;
+          parts.push(value);
+          got += value.length;
+        }
+        if (got >= to - from + 1) return { bytes: new Uint8Array(Buffer.concat(parts)), whole };
+        throw new Error(`${got} of ${to - from + 1} bytes of ${url}`);
+      } catch (e) {
+        if (e instanceof Missing) throw e;
+        last = e;
+        if (got > before) tries = Math.max(tries - 1, 0);          // it was getting on: that does not count as a failure
+      } finally {
+        clearTimeout(clock);
+        stop.abort();
+      }
+    }
+    throw last;
+  } finally {
+    done();
+  }
 }
 
 /** A file far away, whose end is kept. */
@@ -48,7 +66,7 @@ class Far {
   async count() { return this.whole; }
   async getBytes(offset, size) {
     if (offset >= this.at) return this.end.subarray(offset - this.at, offset - this.at + size);
-    const { bytes } = await ask(this.url, `${offset}-${offset + size - 1}`);
+    const { bytes } = await ask(this.url, offset, offset + size - 1);
     if (bytes.length !== size) throw new Error(`${bytes.length} of ${size} bytes of ${this.url}`);
     return bytes;
   }
@@ -61,7 +79,7 @@ function opened(url) {
   let f = files.get(url);
   if (f) files.delete(url);
   else {
-    f = ask(url, `-${TAIL}`).then(async (end) => {
+    f = ask(url, -TAIL).then(async (end) => {
       const top = await OmFileReader.create(new Far(url, end)), fields = new Map();
       for (let i = 0; i < top.numberOfChildren(); i += 1) { const c = await top.getChild(i); fields.set(c.getName(), c); }
       return fields;
@@ -69,7 +87,7 @@ function opened(url) {
     f.catch(() => files.delete(url));
   }
   files.set(url, f);
-  while (files.size > 40) files.delete(files.keys().next().value);
+  while (files.size > 160) files.delete(files.keys().next().value);
   return f;
 }
 
