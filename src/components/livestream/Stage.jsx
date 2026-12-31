@@ -14,7 +14,9 @@ import { useAway } from './away';
 import { useRoom } from './room';
 import { H, TRANSITIONS, W, layoutOf, newId, showsIn, sitePath } from './model';
 import { painter, sway } from './transitions';
+import { moving } from './glide';
 import './live.css';
+import Music from './Player';
 
 /* ── what stands in a slot ── */
 const Note = ({ icon, children }) => <div className="ls-note"><img src="/logo.png" alt="" /><p>{children}</p>{icon}</div>;
@@ -165,28 +167,42 @@ function Pen({ show, set, k, root }) {
 
 const EDGES = { none: 0, slim: 34, wide: 62 };
 const none = () => {};
-export default function Stage({ show: own, set: tell, cams, canMove: may, sound = true, still = false, tellPart }) {
+export default function Stage({ show: own, set: tell, cams, canMove: may, sound = true, still = false, tellPart, music = false, onHeld }) {
   const show = useAway(own, cams, tellPart), away = show !== own, canMove = may && !away, set = away ? none : tell;
-  const root = useRef(null), frame = useRef(null), cv = useRef(null), paint = useRef(undefined), [k, setK] = useState(0.5), [shown, setShown] = useState(show.live), [next, setNext] = useState(null), refs = useRef({}), run = useRef(null), readies = useRef(new Set());
+  const root = useRef(null), frame = useRef(null), cv = useRef(null), paint = useRef(undefined), [k, setK] = useState(0.5), [shown, setShown] = useState(show.live), [next, setNext] = useState(null), [under, setUnder] = useState(null), refs = useRef({}), run = useRef(null), readies = useRef(new Set());
   useLayoutEffect(() => { const e = root.current, fit = () => setK(Math.min(e.clientWidth / W, e.clientHeight / H) || 0.1), ro = new ResizeObserver(fit); ro.observe(e); fit(); return () => ro.disconnect(); }, []);
   useRoom(frame, k);
+  /* a scene that is leaving stands as it was when it was on air: the show may already be about the next one */
+  const last = useRef({}); if (show.scenes?.[show.live]) last.current = { ...Object.fromEntries([shown, under].filter((id) => last.current[id]).map((id) => [id, last.current[id]])), [show.live]: show }; const of = (id) => (id === show.live ? show : last.current[id] || show);
   const theme = show.theme || {}, dressed = (theme.festive && theme.festive !== 'none') || (theme.weather && theme.weather !== 'none'), edge = theme.edge === 'none' ? 0 : dressed ? EDGES[theme.edge || 'wide'] : 0;
-  const lay = layoutOf(show.scenes?.[shown]?.layout), pad = edge || (lay.slots.length > 1 && !lay.over ? 22 : 0), inner = [W - pad * 2, H - pad * 2];
+  const lay = layoutOf(of(shown).scenes?.[shown]?.layout), pad = edge || (lay.slots.length > 1 && !lay.over ? 22 : 0), inner = [W - pad * 2, H - pad * 2];
 
   /* ── from one scene to the next ── */
   const list = useMemo(() => (show.order || []).filter((id) => show.scenes?.[id]), [show.order, show.scenes]);
   const live = show.scenes?.[show.live] ? show.live : list[0];
   useEffect(() => { if (still) return undefined; const t = setTimeout(() => { if (paint.current === undefined && cv.current) paint.current = painter(cv.current); const p = show.trans?.pick, all = TRANSITIONS.filter((x) => p === 'turns' || x.id === p); all.forEach((x) => paint.current?.warm(x.n)); }, 400); return () => clearTimeout(t); }, [show.trans?.pick, still]);
   const ready = useCallback((id) => { readies.current.add(id); }, []);
-  const swap = useCallback((id) => { setShown(id); setNext(null); }, []);
+  const swap = useCallback((id) => { setShown(id); setNext(null); setUnder(null); }, []);
   useEffect(() => {
     if (!live || live === shown || run.current) return;
     const pick = show.trans?.pick || 'strike', cut = Number(show.cut) || 0, it = pick === 'turns' ? TRANSITIONS[cut % TRANSITIONS.length] : TRANSITIONS.find((x) => x.id === pick);
-    if (still || pick === 'cut' || document.hidden || !show.scenes?.[shown]) { swap(live); return; }
+    if (still || pick === 'cut' || document.hidden || !of(shown).scenes?.[shown]) { swap(live); return; }
     readies.current.delete(live); setNext(live);
+    /* one scene melts into the next: the old one stays whole underneath until the new one covers it, so nothing dark shows between them */
+    if (pick === 'glide') {
+      const from = shown, to = live, t0 = performance.now(), me = { raf: 0 }; run.current = me; moving.add(run); let on = 0;
+      const look = (at) => {
+        const e = refs.current[to];
+        if (!on) { if (e) e.style.opacity = 0; if (e && (readies.current.has(to) || at - t0 > 3400)) { on = at; setUnder(from); setShown(to); } me.raf = requestAnimationFrame(look); return; }
+        const p = Math.min(1, (at - on) / 1300); if (e) e.style.opacity = p < 1 ? p * p * (3 - 2 * p) : '';
+        if (p < 1) { me.raf = requestAnimationFrame(look); return; }
+        run.current = null; moving.delete(run); setNext(null); setUnder(null); setTick((x) => x + 1);
+      };
+      me.raf = requestAnimationFrame(look); return;
+    }
     if (paint.current === undefined && cv.current) paint.current = painter(cv.current);
     const from = shown, to = live, gl = it && paint.current && !paint.current.lost() ? paint.current : null, secs = (it?.secs || 1.1) / (show.trans?.speed || 1), seed = ((cut * 0.6180339 + 0.31) % 1);
-    const me = { P: 0, T: 0, last: performance.now(), held: 0, swapped: false, raf: 0 }; run.current = me;
+    const me = { P: 0, T: 0, last: performance.now(), held: 0, swapped: false, raf: 0 }; run.current = me; moving.add(run);
     const style = (id, t, o) => { const e = refs.current[id]; if (e) { e.style.transform = t || ''; e.style.opacity = o ?? ''; } };
     const step = (at) => {
       const dt = Math.min(0.08, (at - me.last) / 1000); me.last = at; me.T += dt;
@@ -195,22 +211,25 @@ export default function Stage({ show: own, set: tell, cams, canMove: may, sound 
       if (!me.swapped && me.P > 0.5 && !wait) { me.P = Math.max(0.5, Math.min(me.P, 0.52)); if (!me.told) { me.told = true; setShown(to); } if (refs.current[to]?.dataset.on === '1' || me.held > 3.6) { me.swapped = true; setNext(null); } }
       if (gl) { gl.draw(it.n, me.P, me.T, seed); cv.current.style.opacity = 1; if (me.P < 0.5) style(from, sway(it.id, me.P, me.T)); else { style(to, sway(it.id, me.P, me.T)); } } else { const o = me.P < 0.5 ? 1 - me.P * 2 : me.P * 2 - 1; style(me.P < 0.5 ? from : to, '', o); }
       if (me.P < 1) { me.raf = requestAnimationFrame(step); return; }
-      gl?.clear(); cv.current.style.opacity = 0; style(to); style(from); run.current = null; setShown((s) => s); setTick((x) => x + 1);
+      gl?.clear(); cv.current.style.opacity = 0; style(to); style(from); run.current = null; moving.delete(run); setShown((s) => s); setTick((x) => x + 1);
     };
     me.raf = requestAnimationFrame(step);
   }); // looked at after every change: a scene asked for while one is on its way comes next
   const [, setTick] = useState(0);
-  useEffect(() => () => { if (run.current) cancelAnimationFrame(run.current.raf); }, []);
+  useEffect(() => () => { if (run.current) cancelAnimationFrame(run.current.raf); moving.delete(run); }, []);
   /* a window behind others is not drawn: the change is made at once */
-  useEffect(() => { const h = () => { const r = run.current; if (document.hidden && r) { cancelAnimationFrame(r.raf); run.current = null; if (cv.current) { paint.current?.clear?.(); cv.current.style.opacity = 0; } Object.values(refs.current).forEach((e) => { if (e) { e.style.transform = ''; e.style.opacity = ''; } }); swap(show.live); } }; document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h); }, [show.live, swap]);
+  useEffect(() => { const h = () => { const r = run.current; if (document.hidden && r) { cancelAnimationFrame(r.raf); run.current = null; moving.delete(run); if (cv.current) { paint.current?.clear?.(); cv.current.style.opacity = 0; } Object.values(refs.current).forEach((e) => { if (e) { e.style.transform = ''; e.style.opacity = ''; } }); swap(show.live); } }; document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h); }, [show.live, swap]);
 
-  const both = next && next !== shown ? [shown, next] : [shown], aim = show.aim && Date.now() - show.aim.t < 4000 ? show.aim : null;
+  const both = [...new Set([shown, next, under])].filter(Boolean).sort(), aim = show.aim && Date.now() - show.aim.t < 4000 ? show.aim : null;
+  /* someone speaks: a camera whose sound is on, on air now (the same order as Slot's) */
+  const talks = sound && (() => { let nth = 0; const s = of(shown).scenes?.[shown], list = Object.keys(cams || {}).sort(); return lay.slots.some((_, i) => { const q = s?.slots?.[i]; if (q?.type !== 'camera') return false; const d = q.device || list[nth++ % Math.max(1, list.length)]; return !!(cams?.[d]?.stream && show.cams?.[d]?.sound); }); })();
   return (
     <div className="ls-window" ref={root}>
-      <div className={`ls-stage ${theme.look === 'dark' ? 'dark' : 'light'}${dressed ? ' dressed' : ''}`} ref={frame} style={{ width: W, height: H, transform: `translate(-50%,-50%) scale(${k})` }}>
+      {!still && <Music show={own} mine={music} talks={talks} onHeld={onHeld} />}
+      <div className={`ls-stage ${theme.look === 'dark' ? 'dark' : 'light'}${dressed ? ' dressed' : ''}`} data-phase={show.phase} ref={frame} style={{ width: W, height: H, transform: `translate(-50%,-50%) scale(${k})` }}>
         <Backdrop theme={theme} look={theme.look === 'dark' ? 'dark' : 'light'} />
         <div className="ls-scenes" style={{ inset: pad, borderRadius: pad ? 26 : 0 }}>
-          {both.map((id) => <div key={id} className="ls-scene" data-on={id === shown ? '1' : '0'} ref={(e) => { refs.current[id] = e; }} style={{ visibility: id === shown ? 'visible' : 'hidden', zIndex: id === shown ? 1 : 0 }}><Scene id={id} show={show} set={set} canMove={canMove} cams={cams} live={sound && id === shown} inner={inner} onReady={ready} /></div>)}
+          {both.map((id) => <div key={id} className="ls-scene" data-on={id === shown ? '1' : '0'} ref={(e) => { refs.current[id] = e; }} style={{ visibility: id === shown || id === under ? 'visible' : 'hidden', zIndex: id === shown ? 1 : 0 }}><Scene id={id} show={of(id)} set={set} canMove={canMove} cams={cams} live={sound && id === shown} inner={inner} onReady={ready} /></div>)}
         </div>
         {!still && <Edge theme={theme} calm={theme.edge === 'slim' || lay.slots.some((_, i) => show.scenes?.[shown]?.slots?.[i]?.type === 'page')} />}
         <svg className="ls-drawn" viewBox={`0 0 ${W} ${H}`}><Shapes all={show.draw?.screen} to={(p) => [(p[0] / 100) * W, (p[1] / 100) * H]} />{aim && <g className="ls-aim"><circle cx={aim.x} cy={aim.y} r="26" /><circle cx={aim.x} cy={aim.y} r="9" /></g>}</svg>

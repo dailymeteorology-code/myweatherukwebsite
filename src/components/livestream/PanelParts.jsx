@@ -1,9 +1,11 @@
 /* The control panel's newer parts (31 Dec 2026): the time and what plays, the warnings, and the away mode. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Eye, EyeOff, Footprints, Pause, Play, Radio, SkipForward, Tv, X } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Footprints, Music2, Pause, Play, Plus, Radio, SkipForward, Trash2, Tv, Volume2, VolumeX, X } from 'lucide-react';
 import { useWarnings } from '@/hooks/useWarnings';
 import { rankOf, spanOf, spanWords } from '@/lib/warningRules';
 import { EARLIEST, LATEST, PARTS, SPANS, newest, played, playing, timeOf, warnKey, wanted } from './air';
+import { mwuk } from '@/api/mwuk';
+import { MOODS, allOf, keepOn, listOf, playingNow, putOn, urlOf, wantsMusic } from './music';
 import { useClock, useRadarList, useStorm } from './live';
 import { saysOf, warnView } from './Read';
 
@@ -55,9 +57,37 @@ export function WarnTab({ show, set }) {
 export function Away({ show, set }) {
   const a = show.away || {}, storm = useStorm(), name = storm?.name || 'the storm', [more, setMore] = useState(false), on = !!a.on, skip = a.skip || {}, left = PARTS.filter(([k]) => !skip[k]);
   useEffect(() => { if (on) setMore(false); }, [on]);
-  return (<div className={`lp-away${on ? ' on' : ''}`}><header><Footprints size={22} /><p><b>{on ? 'Away mode is on' : 'Away mode'}</b><span>{on ? PARTS.find(([k]) => k === a.part)?.[1] || 'Starting…' : `Follows ${name} and changes the scenes by itself`}</span></p>{on && <button type="button" className="next" onClick={() => set(['away', 'next'], (Number(a.next) || 0) + 1)}><SkipForward size={16} />Next</button>}</header>
-    <div className="lp-two"><button type="button" className="go" onClick={() => set([[['away', 'on'], !on], [['read'], null]])}>{on ? "I'm back" : 'Start it'}</button><button type="button" aria-expanded={more} onClick={() => setMore(!more)}>What it shows</button></div>
+  return (<div className={`lp-away${on ? ' on' : ''}`}><header><Footprints size={22} /><p><b>{on ? 'Away mode is on' : 'Away mode'}</b><span>{on ? `${PARTS.find(([k]) => k === a.part)?.[1] || 'Starting…'}${wantsMusic(show) ? ', with music' : ''}` : `Follows ${name} and changes the scenes by itself`}</span></p>{on && <button type="button" className="next" onClick={() => set(['away', 'next'], (Number(a.next) || 0) + 1)}><SkipForward size={16} />Next</button>}</header>
+    <div className="lp-two"><button type="button" className="go" onClick={() => set([[['away', 'on'], !on], [['read'], null], ...(!on && (show.music?.when || 'away') === 'away' ? [[['music', 'since'], Date.now()], [['music', 'first'], null]] : [])])}>{on ? "I'm back" : 'Start it'}</button><button type="button" aria-expanded={more} onClick={() => setMore(!more)}>What it shows</button></div>
     {more && <><div className="picks">{PARTS.map(([k, n]) => <button key={k} type="button" className={skip[k] ? '' : 'on'} aria-pressed={!skip[k]} disabled={!skip[k] && left.length < 2} onClick={() => set(['away', 'skip', k], skip[k] ? null : true)}>{n}</button>)}</div>
       <div className="lp-chips small">{[[0.7, 'Slow'], [1, 'Normal'], [1.5, 'Fast']].map(([v, n]) => <button key={v} type="button" className={(a.pace || 1) === v ? 'on' : ''} aria-pressed={(a.pace || 1) === v} onClick={() => set(['away', 'pace'], v)}>{n}</button>)}</div>
+      <h3>From one to the next</h3><div className="lp-chips small">{[['weather', 'Smooth, with some weather'], ['smooth', 'Smooth only']].map(([v, n]) => <button key={v} type="button" className={(a.cross || 'weather') === v ? 'on' : ''} aria-pressed={(a.cross || 'weather') === v} onClick={() => set(['away', 'cross'], v)}>{n}</button>)}</div>
       <p className="lp-hint">Only what there is something of comes on: warnings while there are any, lightning while it strikes, snow while it lies. Keep the stream&apos;s window or OBS open; this panel can be closed. Your own scenes come back as you left them.</p></>}</div>);
+}
+
+/* ── the music ── */
+const MS = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+const lengthOf = (f) => new Promise((ok) => { const a = new Audio(), u = URL.createObjectURL(f), end = (v) => { URL.revokeObjectURL(u); ok(v); }; a.onloadedmetadata = () => end(Number.isFinite(a.duration) ? a.duration : 0); a.onerror = () => end(0); a.src = u; });
+export function MusicTab({ show, set, who }) {
+  const M = show.music || {}, when = M.when || 'away', now = useClock(1000), on = wantsMusic(show), p = playingNow(M, now), list = new Set(listOf(M).map((x) => x.id)), open = who.some((w) => w.as === 'stage' || w.as === 'screen'), obs = who.some((w) => w.as === 'screen'), [busy, setBusy] = useState(false), [no, setNo] = useState(null), [try_, setTry] = useState(null), ear = useRef(null);
+  /* while the stream is silent a piece can be listened to here, in the panel */
+  const listen = (x) => { ear.current?.pause(); ear.current = null; if (!x || try_ === x.id) { setTry(null); return; } const a = new Audio(urlOf(x)); a.volume = 0.7; a.onended = () => setTry(null); a.play().catch(() => setTry(null)); ear.current = a; setTry(x.id); };
+  useEffect(() => { if (on) listen(null); }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => ear.current?.pause(), []);
+  const change = (key, v, more) => set([[['music', ...key], v], ...keepOn(M, more)]);
+  const flip = (id) => { const isOn = list.has(id) && !M.off?.[id]; if (isOn && list.size < 2) return; change(['off', id], isOn ? true : null, { off: { ...M.off, [id]: isOn } }); };
+  const add = async (files) => {
+    setNo(null); setBusy(true);
+    for (const f of files) { try { const secs = await lengthOf(f); if (secs < 6) throw new Error('kind'); if (f.size > 25e6) throw new Error('size'); const r = await mwuk.uploadFile(f), id = `own${Date.now().toString(36)}`; set(['music', 'own', id], { name: f.name.replace(/\.[^.]+$/, '').slice(0, 60), url: r.file_url, secs: Math.round(secs * 10) / 10 }); } catch (e) { setNo(e.message === 'size' ? `${f.name} is larger than 25 MB.` : e.message === 'kind' ? `${f.name} cannot be played here. Use an MP3, M4A or WAV file.` : `${f.name} could not be sent. Try again.`); } }
+    setBusy(false);
+  };
+  const Piece = (x) => { const is = list.has(x.id), nowOn = on && p?.piece.id === x.id; return (<div key={x.id} className={is ? 'on' : ''}><button type="button" className="eye" role="switch" aria-checked={is} aria-label={`${x.title} in the music`} onClick={() => flip(x.id)}>{is ? <Volume2 size={18} /> : <VolumeX size={18} />}</button><button type="button" className="name" disabled={on && !is} onClick={() => (on ? set(putOn(x.id)) : listen(x))}><b>{x.title}</b><span>{nowOn ? 'Playing now' : try_ === x.id ? 'Playing here only, press to stop' : `${MS(x.secs)}${!is ? ', left out' : on ? ', press to play it now' : ', press to listen'}`}</span></button>{x.mood === 'own' && <button type="button" className="bin" aria-label={`Remove ${x.title}`} onClick={() => { const { [x.id]: _, ...own } = M.own; change(['own', x.id], null, { own }); }}><Trash2 size={16} /></button>}</div>); };
+  const all = allOf(M), own = all.filter((x) => x.mood === 'own');
+  return (<section><div className={`lp-away lp-music${on ? ' on' : ''}`}><header><Music2 size={22} /><p><b>{on ? p.piece.title : 'Music'}</b><span>{on ? `${MS(p.at)} of ${MS(p.piece.secs)}, then ${p.next.title}` : when === 'off' ? 'Turned off' : 'Starts by itself with the away mode'}</span></p>{on && <button type="button" className="next" onClick={() => set(putOn(p.next.id))}><SkipForward size={16} />Next</button>}</header>{on && <i className="bar"><i style={{ width: `${Math.min(100, (p.at / p.piece.secs) * 100)}%` }} /></i>}</div>
+    {on && M.held && !obs && <p className="lp-no">Your browser is holding the sound back. Press once anywhere on the stream&apos;s own window.</p>}{on && !open && <p className="lp-no">The stream&apos;s window is closed, so nothing is heard.</p>}
+    <h3>When it plays</h3><div className="lp-chips">{[['away', 'While I am away'], ['always', 'All the time'], ['off', 'Never']].map(([v, n]) => <button key={v} type="button" className={when === v ? 'on' : ''} aria-pressed={when === v} onClick={() => set(['music', 'when'], v)}>{n}</button>)}</div>
+    <label className="lp-row wide"><span>Volume</span><input type="range" min={0} max={1} step={0.05} value={M.volume ?? 0.6} onChange={(e) => set(['music', 'volume'], Number(e.target.value))} /><em>{Math.round((M.volume ?? 0.6) * 100)}%</em></label>
+    {MOODS.map(([k, n]) => <div key={k}><h3>{n}</h3><div className="lp-list">{all.filter((x) => x.mood === k).map(Piece)}</div></div>)}
+    <h3>Your own</h3><div className="lp-list">{own.map(Piece)}</div><label className="lp-btn"><Plus size={16} />{busy ? 'Sending…' : 'Add your own music'}<input type="file" accept="audio/*" multiple hidden disabled={busy} onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ''; add(f); }} /></label>{no && <p className="lp-no">{no}</p>}
+    <p className="lp-hint">The pieces above were made for MyWeatherUK, so they are yours to stream. Of other music, only add what you have the right to use: TikTok and YouTube can mute a stream for it. The music goes quiet while a camera with its sound on is on air.</p></section>);
 }

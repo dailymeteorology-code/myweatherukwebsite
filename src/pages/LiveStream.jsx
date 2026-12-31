@@ -9,6 +9,7 @@ import AdminOnlyRoute from '@/components/AdminOnlyRoute';
 import { createLink, useLink } from '@/components/livestream/link';
 import { createReceiver } from '@/components/livestream/video';
 import { layoutOf } from '@/components/livestream/model';
+import { heardIn } from '@/components/livestream/music';
 import '@/components/livestream/live.css';
 
 const Stage = lazy(() => import('@/components/livestream/Stage'));
@@ -27,6 +28,9 @@ class Safe extends React.Component {
 const useCams = (link, full) => { const rx = useMemo(() => createReceiver(link, full), [link, full]); useEffect(() => () => rx.stop(), [rx]); return useSyncExternalStore(rx.subscribe, rx.get); };
 const useMade = (as, key) => { const link = useMemo(() => (key ? createLink({ as, key }) : null), [as, key]); useEffect(() => () => link?.stop(), [link]); return link; };
 
+/* the music is heard in one window only, however many show the stream */
+const useHeard = (as, snap) => heardIn(snap.who, { id: snap.me, as, since: snap.since }) === snap.me && !!snap.me;
+
 /* the phones are told when they are on air, for the red light on their screen */
 function useTally(link, snap) {
   const last = useRef(new Map());
@@ -38,16 +42,16 @@ function useTally(link, snap) {
 }
 
 function Output({ showKey }) {
-  const link = useMade('screen', showKey), snap = useLink(link), cams = useCams(link, true);
+  const link = useMade('screen', showKey), snap = useLink(link), cams = useCams(link, true), music = useHeard('screen', snap);
   useEffect(() => { document.documentElement.style.background = '#0a1526'; }, []);
   if (snap.state === 'over') return <Wait>This link has been changed. Copy the new one from the control panel.</Wait>;
   if (!snap.show?.scenes) return <Wait>Joining the stream…</Wait>;
-  return <div className="ls-page-root"><Stage show={snap.show} set={() => {}} cams={cams} canMove={false} /></div>;
+  return <div className="ls-page-root"><Stage show={snap.show} set={() => {}} cams={cams} canMove={false} music={music} /></div>;
 }
 
 const popup = () => window.open('/LiveStream?panel=1', 'mwuk-live-panel', `popup=yes,width=440,height=820,left=${Math.max(0, window.screenX + window.outerWidth - 470)},top=${window.screenY + 70}`);
 function Studio({ keys }) {
-  const link = useMade('stage', keys.hub), snap = useLink(link), cams = useCams(link, true), [ask, setAsk] = useState(false), [bar, setBar] = useState(false), t = useRef(null), pip = useRef(null), panel = snap.who.some((w) => w.as === 'panel');
+  const link = useMade('stage', keys.hub), snap = useLink(link), cams = useCams(link, true), [ask, setAsk] = useState(false), [bar, setBar] = useState(false), t = useRef(null), pip = useRef(null), panel = snap.who.some((w) => w.as === 'panel'), music = useHeard('stage', snap);
   if (import.meta.env.DEV) window.__live = link;             // for trying things by hand, on a computer that builds the site only
   useTally(link, snap);
   useEffect(() => { let off = () => {}; panelParts().then((m) => { if (snap.state === 'on' && !link.get().show?.scenes) link.set(Object.entries(m.firstShow()).map(([k, v]) => [[k], v])); }); return () => off(); }, [link, snap.state]);
@@ -60,11 +64,13 @@ function Studio({ keys }) {
   /* always on top of the other windows: Chrome and Edge can keep a small window there */
   const top = async () => { try { const w = await window.documentPictureInPicture.requestWindow({ width: 420, height: 760 }); pip.current = w; w.document.body.style.margin = '0'; const f = w.document.createElement('iframe'); f.src = `${window.location.origin}/LiveStream?panel=1`; f.allow = 'clipboard-write'; f.style.cssText = 'border:0;width:100vw;height:100vh;display:block'; w.document.body.append(f); } catch { popup(); } };
   const tellPart = useCallback((p) => { if ((link.get().show?.away?.part || null) !== p) link.set(['away', 'part'], p); }, [link]);
+  /* a browser plays nothing before the first press on its page: the panel says so */
+  const held = useCallback((v) => { if (!!link.get().show?.music?.held !== v) link.set(['music', 'held'], v || null); }, [link]);
   const move = (e) => { if (e.clientY < 90) { setBar(true); clearTimeout(t.current); t.current = setTimeout(() => setBar(false), 2600); } };
   if (snap.state === 'full') return <Wait>The stream is open in too many windows. Close one and read this page again.</Wait>;
   if (!snap.show?.scenes) return <Wait>Opening the stream…</Wait>;
   return (<div className="ls-page-root" onPointerMove={move}>
-    <Stage show={snap.show} set={link.set} cams={cams} canMove tellPart={tellPart} />
+    <Stage show={snap.show} set={link.set} cams={cams} canMove tellPart={tellPart} music={music} onHeld={held} />
     <div className={`ls-bar${bar ? ' on' : ''}`}><button type="button" onClick={popup}>Control panel</button>{'documentPictureInPicture' in window && <button type="button" onClick={top}>Panel on top of everything</button>}<button type="button" onClick={full}>Full screen</button></div>
     {ask && <button type="button" className="ls-ask" onClick={() => { setAsk(false); popup(); }}><div><h2>Open the control panel</h2><p>It is a small window of its own, to put anywhere on your screen. To have it open by itself, allow pop-ups for myweatheruk.com.</p><span className="go">Open it</span></div></button>}
   </div>);

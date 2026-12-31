@@ -76,7 +76,8 @@ test('a window that no longer answers is let go, and makes room', () => {
 });
 
 /* ── what plays, the warnings and the away mode (31 Dec 2026) ── */
-import { after, awayShow, newest, played, playing, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
+import { crossOf, after, awayShow, newest, played, playing, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
+import { PIECES, heardIn, keepOn, playingNow, wantsMusic } from '../src/components/livestream/music.js';
 const T0 = Date.UTC(2026, 11, 31, 12), M = 6e4, frames = [...Array(20)].map((_, i) => ({ valid: T0 - 90 * M + i * 15 * M, kind: i <= 6 ? 'radar' : 'ahead' }));
 
 test('an old show without a time is live, and what plays keeps to its two ends', () => {
@@ -107,4 +108,32 @@ test('the away mode shows only what there is, goes round, and leaves the user’
   const show = { live: 'x', scenes: { x: { name: 'Mine', layout: 'full', slots: {} } }, order: ['x'], over: { a: { type: 'logo', on: true }, b: { type: 'headline', on: true } }, map: { view: { radar: [54, -3, 7] }, layers: {} } }, was = JSON.stringify(show);
   for (const p of l) { const s = awayShow(show, p, W, 1, T0); assert.ok(s.scenes[s.live] && s.over.a && !s.over.b); }
   assert.equal(JSON.stringify(show), was);
+});
+
+test('a change in the away mode has three steps: the cards leave, the map moves, the new cards come', () => {
+  const W = { now: T0, storm: null, models: 0, warnings: [warn('a', 'Yellow', -1, 5)], strikes: 3, snow: 2, gust: 0, cams: 0 }, l = round(W), show = { live: 'x', scenes: { x: { layout: 'full', slots: {} } }, order: ['x'], over: {}, map: { layers: {} } };
+  for (const p of l) {
+    const words = (phase) => { const x = awayShow(show, p, W, 1, T0, { phase }); return Object.values(x.over).filter((o) => o.type !== 'ticker').length + (x.read ? 1 : 0); };
+    assert.ok(words('say') > 0, p.id); assert.equal(words('move'), 0, p.id); assert.equal(words('leave'), 0, p.id);
+  }
+  assert.equal(crossOf('snow'), 'flakes'); assert.ok(!crossOf('snow', 'smooth')); assert.ok(!crossOf('radar'));
+});
+
+test('the music: the same piece at the same moment for everyone, all of them in turn, never one twice running', () => {
+  const M = { since: T0, first: 'west-wind' }, heard = [];
+  assert.deepEqual(playingNow(M, T0).piece.id, 'west-wind'); assert.equal(playingNow(M, T0 + 30e3).at, 30);
+  for (let t = T0, i = 0; i < 40; i += 1) { const p = playingNow(M, t + 1); heard.push(p.piece.id); t = p.start + (p.piece.secs - 2.5) * 1000; assert.equal(playingNow(M, t + 1).piece.id, p.next.id); }
+  for (let i = 1; i < heard.length; i += 1) assert.notEqual(heard[i], heard[i - 1]);
+  for (let i = 0; i < 40; i += PIECES.length) assert.equal(new Set(heard.slice(i, i + PIECES.length)).size, PIECES.length);
+  /* one is left out while another plays: that one goes on where it is */
+  const at = T0 + 6e5, was = playingNow(M, at), other = PIECES.find((p) => p.id !== was.piece.id).id, more = { off: { [other]: true } }, then = { ...M, ...more }; for (const [[, k], v] of keepOn(M, more, at)) then[k] = v;
+  assert.equal(playingNow(then, at).piece.id, was.piece.id); assert.ok(Math.abs(playingNow(then, at).at - was.at) < 0.01);
+  const two = { since: T0, off: Object.fromEntries(PIECES.slice(2).map((p) => [p.id, true])) }; assert.notEqual(playingNow(two, T0).piece.id, playingNow(two, T0).next.id);
+  assert.ok(playingNow({}, T0).piece); assert.ok(wantsMusic({ away: { on: true } }) && !wantsMusic({}) && wantsMusic({ music: { when: 'always' } }) && !wantsMusic({ away: { on: true }, music: { when: 'off' } }));
+});
+
+test('one window is heard: OBS while it has the stream, otherwise the stream’s own window', () => {
+  const stage = { id: 's', as: 'stage', since: 5 }, obs = { id: 'o', as: 'screen', since: 9 }, panel = { id: 'p', as: 'panel', since: 1 };
+  assert.equal(heardIn([panel], stage), 's'); assert.equal(heardIn([panel, obs], stage), 'o'); assert.equal(heardIn([panel, stage], obs), 'o');
+  assert.equal(heardIn([stage], { ...stage, id: 't', since: 7 }), 's');
 });

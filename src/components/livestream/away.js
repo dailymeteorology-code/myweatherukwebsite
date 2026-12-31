@@ -3,7 +3,8 @@
    again at every step; the user's own scenes, overlays and map are not touched and are back the moment it is switched off. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useWarnings } from '@/hooks/useWarnings';
-import { after, awayShow, round, viewOf, wanted, warnKey } from './air';
+import { after, awayShow, crossOf, round, viewOf, wanted, warnKey } from './air';
+import { moving } from './glide';
 import { useCities, useClock, useStorm, useStrikes, useTowns, useTracks } from './live';
 import { warnView } from './Read';
 import { snowAt, snowFrame, useSnow } from './snow';
@@ -19,21 +20,26 @@ export function useAway(show, cams, tellPart) {
   const lying = useMemo(() => { const f = snowFrame(snow, now); return f ? towns.map((t) => [t.lat, t.lon, snowAt(f, t.lat, t.lon) ?? 0]).filter((t) => t[2] >= 0.5) : []; }, [snow, towns, now]);
   const W = { now, storm, models: tracks?.length || 0, warnings, strikes: strikes?.lastHour || 0, snow: Math.max(0, ...lying.map((t) => Math.round(t[2]))), gust: Math.max(0, ...cities.map((c) => c.now.gust || 0)), cams: devices.length, devices, views: { ...views, lightning: bolts, snow: lying.length ? viewOf(lying, { left: 220, right: 700, top: 200, bottom: 260, most: 7.2, least: 5.75 }) : null } };
   const list = round(W, show.away?.skip, show.away?.pace), known = useRef({}); known.current = { W, list };
-  const [part, setPart] = useState(null), cut = useRef(Number(show.cut) || 0), was = useRef([]), base = useRef({});
-  /* on: from the start of the round. The first storm figures may take a moment: they are waited for a little */
-  useEffect(() => { if (!on) { setPart(null); return undefined; } const t = setTimeout(() => setPart((p) => p || { ...known.current.list[0], n: 1, since: Date.now() }), 1500); return () => clearTimeout(t); }, [on]);
-  const go = useRef(null); go.current = () => setPart((p) => { const l = known.current.list, q = after(l, p?.id, was.current); was.current = l; return { ...q, n: (p?.n || 0) + 1, since: Date.now() }; });
-  useEffect(() => { if (!part) return undefined; if (!was.current.length) was.current = known.current.list; const t = setTimeout(() => go.current(), part.secs * 1000); return () => clearTimeout(t); }, [part?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* a change goes in steps, one after the other: the old cards go, the camera moves, and only once all is still the new ones come and the time runs */
+  const [part, setPart] = useState(null), was = useRef([]), side = useRef(''), how = show.away?.cross;
+  const take = (q, n) => { const cross = n > 1 ? crossOf(q.part, how) : null; if (cross) side.current = side.current ? '' : '-b'; setPart({ ...q, cross, side: q.part === 'cameras' ? '' : side.current, n, phase: 'move', since: Date.now() + 6e4, ends: 0 }); };
+  useEffect(() => { if (!on) { setPart(null); was.current = []; return undefined; } const t = setTimeout(() => { was.current = known.current.list; take(known.current.list[0], 1); }, 1500); return () => clearTimeout(t); }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  const n = part?.n, phase = part?.phase, leave = useRef(null); leave.current = () => setPart((p) => (p?.phase === 'say' ? { ...p, phase: 'leave' } : p));
+  useEffect(() => {
+    if (!n) return undefined;
+    if (phase === 'leave') { const t = setTimeout(() => { const l = known.current.list, q = after(l, part.id, was.current); was.current = l; if (q.id === part.id) setPart({ ...part, phase: 'say', since: Date.now(), ends: Date.now() + part.secs * 1000 }); else take(q, n + 1); }, 620); return () => clearTimeout(t); }
+    if (phase === 'say') { const t = setTimeout(() => leave.current(), part.secs * 1000); return () => clearTimeout(t); }
+    const t0 = Date.now(), t = setInterval(() => { const d = Date.now() - t0; if (d < 1300 || (moving.size && d < 9000)) return; clearInterval(t); setPart((p) => ({ ...p, phase: 'say', since: Date.now(), ends: Date.now() + p.secs * 1000 })); }, 100);
+    return () => clearInterval(t);
+  }, [n, phase]); // eslint-disable-line react-hooks/exhaustive-deps
   /* "Next" on the panel */
   const next = Number(show.away?.next) || 0, had = useRef(next);
-  useEffect(() => { if (next !== had.current) { had.current = next; if (part) go.current(); } }, [next]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (next !== had.current) { had.current = next; leave.current(); } }, [next]);
   useEffect(() => { tellPart?.(part?.part || null); }, [part?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the screen stays on */
   useEffect(() => { if (!on || !navigator.wakeLock) return undefined; let lock = null, alive = true; const get = () => { if (!document.hidden) navigator.wakeLock.request('screen').then((l) => { if (alive) lock = l; else l.release(); }).catch(() => {}); }; get(); document.addEventListener('visibilitychange', get); return () => { alive = false; document.removeEventListener('visibilitychange', get); lock?.release?.().catch(() => {}); }; }, [on]);
   if (!on || !part) return show;
-  const id = `${part.part.startsWith('cam') ? part.id : ['now', 'ahead', 'models'].includes(part.part) ? 'storm' : 'radar'}`;
-  if (base.current.id !== id) { cut.current += 1; base.current = { id }; }
   /* a part whose matter has gone meanwhile (the storm is over, a warning was withdrawn) gives way to the radar */
   const p = (['now', 'ahead', 'models', 'near'].includes(part.part) && !storm) || (part.part === 'warnings' && !warnings.some((w) => warnKey(w) === part.key)) ? { ...part, part: 'radar' } : part;
-  return awayShow(show, p, W, cut.current, part.since);
+  return awayShow(show, p, W, (Number(show.cut) || 0) + part.n, part.since, { phase: part.phase, next: list.length > 1 ? after(list, part.id, was.current) : null, ends: part.ends });
 }

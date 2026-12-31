@@ -50,7 +50,8 @@ function Ticker({ o, show }) {
   }, [o.text, o.auto, warns, s?.lastHour, s?.today, storm]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = items.join('|');
   useEffect(() => { if (box.current) setSecs(Math.max(14, box.current.scrollWidth / 2 / 110)); }, [key]);
-  return (<div className="ls-ticker"><strong>{o.tag || 'Latest'}</strong><div><p ref={box} style={{ animationDuration: `${secs}s` }}>{[0, 1].map((k) => <span key={k} aria-hidden={k === 1}>{items.map((x, i) => <em key={i}>{x}</em>)}</span>)}</p></div></div>);
+  return (<div className="ls-ticker"><strong>{o.tag || 'Latest'}</strong><div><p ref={box} style={{ animationDuration: `${secs}s` }}>{[0, 1].map((k) => <span key={k} aria-hidden={k === 1}>{items.map((x, i) => <em key={i}>{x}</em>)}</span>)}</p></div>
+    {o.next && <div className="next">{o.ends > 0 && <i key={o.ends} style={{ animationDuration: `${o.ends - o.from}ms`, animationDelay: `${Math.min(0, o.from - Date.now())}ms` }} />}<small>Next</small><b>{o.next}</b></div>}</div>);
 }
 function Clock({ o }) { const now = useClock(1000); return <div className="ls-card clock"><b>{(o.secs ? HMS : HM).format(now)}</b>{o.day && <span>{DAY.format(now)}</span>}</div>; }
 function Countdown({ o }) { const left = useLeft(o.to || midnight()); if (!left) return null; return <div className="ls-card countdown"><span>{o.title}</span><b>{left.days > 0 ? <>{left.days}<small>{left.days === 1 ? 'day' : 'days'}</small></> : null}{left.text}</b></div>; }

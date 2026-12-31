@@ -26,7 +26,7 @@ function changed(obj, p, v, i = 0) {
 }
 
 export function createLink({ as, key, name = '' }) {
-  let snap = { state: 'joining', show: null, who: [], me: null, clock: 0 }, source = null, pass = null, stopped = false, wait = 800, n = 0, queue = new Map(), timer = null, sending = false;
+  let snap = { state: 'joining', show: null, who: [], me: null, since: 0, clock: 0 }, source = null, pass = null, stopped = false, wait = 800, n = 0, queue = new Map(), timer = null, sending = false;
   const subs = new Set(), ears = new Set(), mine = Math.random().toString(36).slice(2, 8), heard = new Set();
   const tell = (more) => { snap = { ...snap, ...more }; subs.forEach((f) => f()); };
   const wire = as !== 'camera' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('mwuk-live-show') : null;
@@ -84,7 +84,7 @@ export function createLink({ as, key, name = '' }) {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.k === 'hello') {
         greeted = true; wait = 800; pass = m.pass;
-        tell({ state: 'on', me: m.id, who: m.who, clock: m.now - Date.now(), ...(m.show ? { show: [...queue.values()].reduce((s, o) => changed(s, o.p, o.v), m.show) } : {}) });
+        tell({ state: 'on', me: m.id, since: m.now, who: m.who, clock: m.now - Date.now(), ...(m.show ? { show: [...queue.values()].reduce((s, o) => changed(s, o.p, o.v), m.show) } : {}) });
         ears.forEach((f) => f({ k: 'hello' }));
         if (queue.size) flush();
       } else if (m.k === 'op') take(m.ops);

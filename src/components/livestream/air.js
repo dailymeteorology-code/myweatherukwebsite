@@ -26,6 +26,7 @@ export function holds(list, speed = 1) { const last = lastSeen(list); return lis
 /** Which is on, by the clock, so that every window shows the same: its number and how long it still stays (ms). */
 export function playing(list, T, now) {
   if (list.length < 2) return [0, 1e4];
+  if (now < T.since) return [0, Math.min(5000, T.since - now)];     // it is held on its first picture until then
   const h = holds(list, T.speed), all = h.reduce((a, b) => a + b, 0); let left = (((now - T.since) % all) + all) % all;
   for (let i = 0; i < h.length; i += 1) { if (left < h[i]) return [i, h[i] - left]; left -= h[i]; }
   return [list.length - 1, 100];
@@ -107,11 +108,15 @@ export function made(p, W, since) {
     default: return radar({ view: { radar: UK }, time: play(-180, 540, 1) }, { ...say('Radar and forecast', 'The last three hours, then the hours ahead') });
   }
 }
-/** The show as it stands while the away mode runs one part: the user's own is left as it is, for when they are back. */
-export function awayShow(show, p, W, cut, since) {
-  const m = made(p, W, since), id = `away-${m.scene}`, keep = Object.fromEntries(Object.entries(show.over || {}).filter(([, o]) => o && ['logo', 'live', 'clock', 'frame', 'qr', 'social'].includes(o.type)).map(([k, o]) => [k, { ...o, in: 'all' }]));
-  const laid = Object.fromEntries(Object.entries(m.over).map(([k, o]) => [`away-${p.part}-${k}`, o]));
-  return { ...show, live: id, cut, scenes: { ...show.scenes, [id]: { name: '', layout: 'full', slots: m.slots } }, order: [...(show.order || []), id], tool: null, draw: {}, aim: null, read: m.read || null,
+/** The weather that brings a part on, where its matter is that weather; the others are glided to. */
+export const crossOf = (part, how) => (how === 'smooth' ? null : { snow: 'flakes', lightning: 'strike', wind: 'gust' }[part] || null);
+export const nameOf = (p) => (p ? (p.part === 'warnings' && 'Weather warning') || PARTS.find(([k]) => k === p.part)?.[1] || '' : '');
+/** The show as it stands while the away mode runs one part: the user's own is left as it is, for when they are back. A change has three steps, `phase`:
+    leave (the cards of the old part go), move (the camera, or one scene into the next) and say (the new cards come, and the time starts to run). */
+export function awayShow(show, p, W, cut, since, { phase = 'say', next = null, ends = 0 } = {}) {
+  const m = made(p, W, since), id = `away-${m.scene}${p.side || ''}`, says = phase === 'say', keep = Object.fromEntries(Object.entries(show.over || {}).filter(([, o]) => o && ['logo', 'live', 'clock', 'frame', 'qr', 'social'].includes(o.type)).map(([k, o]) => [k, { ...o, in: 'all' }]));
+  const laid = says ? Object.fromEntries(Object.entries(m.over).map(([k, o]) => [`away-${p.part}-${k}`, { ...o, entrance: k === 'side' ? 'come2' : 'come1' }])) : {};
+  return { ...show, live: id, cut, phase, trans: { pick: p.cross || 'glide', speed: 1 }, scenes: { ...show.scenes, [id]: { name: '', layout: 'full', slots: m.slots } }, order: [...(show.order || []), id], tool: null, draw: {}, aim: null, read: (says && m.read) || null,
     map: m.map ? { ...show.map, stamp: true, ...m.map, layers: { ...m.map.layers }, view: { ...show.map?.view, ...m.map.view } } : show.map,
-    over: { ...keep, ...laid, 'away-ticker': over('ticker', 0, 100, 'bl', { tag: 'Latest', auto: true, text: '', entrance: 'slide' }) } };
+    over: { ...keep, ...laid, 'away-ticker': over('ticker', 0, 100, 'bl', { tag: 'Latest', auto: true, text: '', entrance: 'slide', next: nameOf(next), from: since, ends }) } };
 }

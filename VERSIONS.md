@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.71.003 | 2026-12-31 | Patch | — | Small lightning dots at every zoom on the live stream | The Christmas list (Dec) |
-| 1.71.002 | 2026-12-31 | Patch | — | Smaller lightning dots on the live stream | The Christmas list (Dec) |
+| 1.72.000 | 2026-12-31 | Update | — | Smoother away mode and music on the live stream | The Christmas list (Dec) |
+| 1.71.003 | 2026-12-31 | Patch | caf459d | Small lightning dots at every zoom on the live stream | The Christmas list (Dec) |
+| 1.71.002 | 2026-12-31 | Patch | b442246 | Smaller lightning dots on the live stream | The Christmas list (Dec) |
 | 1.71.001 | 2026-12-31 | Patch | 557c0d2 | ICON is ranked with the other models | The Christmas list (Dec) |
 | 1.71.000 | 2026-12-31 | Update | 94fb6c1 | Save the storm map as a picture, framed any way | The Christmas list (Dec) |
 | 1.70.000 | 2026-12-31 | Update | ec49516 | Live stream: control of time, warnings, snow, model tracks and an away mode | The Christmas list (Dec) |

@@ -15,6 +15,7 @@ import { linesAt, stampOf, stormAt } from '@/lib/stormTracker';
 import { Shapes } from './Draw';
 import { airAt, useClock, useStormData, useTowns, useTracks } from './live';
 import { nearestTo, newest, played, playing, timeOf, wanted, warnKey } from './air';
+import { glide, moving } from './glide';
 import { BOX, KEY, paintSnow, snowAt, snowFrame, useSnow } from './snow';
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
@@ -66,22 +67,30 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   /* ── the view: the show's, whatever the size of the slot; moved here, it is everyone's ── */
   const data = useStormData(), track = data?.track, here = track ? stormAt(track, now) : null;
   const want = view || (storm ? (here ? [here.lat, here.lon, 5.4] : [55, -14, 4.6]) : [54.9, -4.2, 5.9]);
-  const wantKey = `${want[0].toFixed(3)},${want[1].toFixed(3)},${want[2].toFixed(2)}`, first = useRef(true);
+  const wantKey = `${want[0].toFixed(3)},${want[1].toFixed(3)},${want[2].toFixed(2)}`, first = useRef(true), off = useRef(null);
+  useEffect(() => () => off.current?.(), []);
   useEffect(() => {
     const m = map.current;
     if (!m || !size[0]) return;
     if (said.current === wantKey && !first.current && !busy.current) { if (Math.abs(m.getZoom() - want[2] - dz) > 0.02) m.setView([want[0], want[1]], want[2] + dz, { animate: false }); return; }
     said.current = wantKey;
-    if (first.current) { first.current = false; m.setView([want[0], want[1]], want[2] + dz, { animate: false }); return; }
-    busy.current = true;
-    m.flyTo([want[0], want[1]], want[2] + dz, { duration: 1.5, easeLinearity: 0.2 });
-    m.once('moveend', () => { busy.current = false; });
+    const secs = show.phase ? 2.8 : 1.5, go = (s) => { busy.current = true; off.current = glide(m, [want[0], want[1]], want[2] + dz, s, () => { busy.current = false; }); };
+    if (first.current) {
+      first.current = false;
+      /* taking over from another map: opened on what that one shows, and off to its own view once it can be seen */
+      const from = show.trans?.pick === 'glide' && [...MAPS].find((x) => x.map !== m && x.el.offsetWidth === size[0] && x.el.closest('.ls-scene')?.dataset.on === '1');
+      if (!from) { m.setView([want[0], want[1]], want[2] + dz, { animate: false }); return; }
+      m.setView(from.map.getCenter(), from.map.getZoom(), { animate: false }); busy.current = true;
+      const me = {}; moving.add(me); let n = 0; const t = setInterval(() => { n += 1; if (el.current?.closest('.ls-scene')?.dataset.on !== '1' && n < 60) return; clearInterval(t); setTimeout(() => { moving.delete(me); if (map.current) go(3); }, 450); }, 100);
+      off.current = () => { clearInterval(t); moving.delete(me); }; return;
+    }
+    off.current?.(); go(secs);
   }, [wantKey, size[0], size[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const m = map.current;
     if (!canMove) return undefined;
     let mine = false, last = 0;
-    const begin = () => { m.stop(); busy.current = false; mine = true; };
+    const begin = () => { off.current?.(); m.stop(); busy.current = false; mine = true; };
     const tell = (end) => { if (!mine || busy.current) return; const t = performance.now(); if (!end && t - last < 110) return; last = t; const c = m.getCenter(), v = [+c.lat.toFixed(3), +c.lng.toFixed(3), +(m.getZoom() - dz).toFixed(2)], k = `${v[0].toFixed(3)},${v[1].toFixed(3)},${v[2].toFixed(2)}`; if (k !== said.current) { said.current = k; set(['map', 'view', what], v); } if (end) mine = false; };
     const mv = () => tell(false), done = () => tell(true), e = el.current;
     m.on('move', mv); m.on('moveend', done);
@@ -132,13 +141,14 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
 
   /* ── the warnings ── */
   const { mergedActive, mergedUpcoming } = useWarnings({ poll: 120e3 }), minute = Math.floor(now / 6e4), warns = useMemo(() => wanted([...mergedActive, ...mergedUpcoming], show.warn, now), [mergedActive, mergedUpcoming, show.warn, minute]); // eslint-disable-line react-hooks/exhaustive-deps
-  const warnKeys = warns.map(warnKey).join('|'), press = canMove && !show.tool?.k;
+  const warnKeys = warns.map(warnKey).join('|'), press = canMove && !show.tool?.k, hadWarn = useRef(false), wantsWarn = useRef(false); wantsWarn.current = !!on.warnings;
   useEffect(() => {
     if (!on.warnings) return undefined;
-    const m = map.current, g = L.layerGroup().addTo(m); let alive = true;
+    const m = map.current, g = L.layerGroup().addTo(m), pane = m.getPane('warn'); let alive = true;
+    pane.classList.toggle('fresh', !hadWarn.current); hadWarn.current = true;
     const render = L.svg({ pane: 'warn', padding: 0.5 });
     [...warns].sort((a, b) => rankOf(a) - rankOf(b)).forEach((w) => outlineFor(w).then((shapes) => { if (!alive || !shapes) return; const c = SEV[rankOf(w)] || SEV[1]; const key = warnKey(w), read = show.read === key; shapes.forEach((s) => { if (read) L.geoJSON(s, { pane: 'warn', renderer: render, interactive: false, style: { color: '#fff', weight: 9, opacity: 1, fill: false } }).addTo(g); const a = L.geoJSON(s, { pane: 'warn', renderer: render, interactive: !!press, style: { color: c, weight: read ? 5 : 3, opacity: 0.95, fillColor: c, fillOpacity: read ? 0.3 : 0.16 } }).addTo(g); if (press) a.on('click', () => set(['read'], read ? null : key)); }); }));
-    return () => { alive = false; if (map.current) g.remove(); };
+    return () => { alive = false; if (!map.current) return; if (wantsWarn.current) { g.remove(); return; } hadWarn.current = false; pane.classList.add('going'); setTimeout(() => { if (map.current) g.remove(); pane.classList.remove('going'); }, 480); };
   }, [on.warnings, warnKeys, show.read, press]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the snow on the ground ── */
@@ -202,13 +212,13 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const bar = T.mode !== 'live' && list.length > 1 && M.bar !== false ? list : null, places = bar ? radarPlaces(bar) : [], on2 = bar ? Math.max(0, bar.indexOf(step)) : 0, turnAt = bar ? places[newest(bar)] ?? 1 : 1;
   const grab = (e) => { if (!canMove || !bar || (e.type === 'pointermove' && !e.buttons)) return; const r = e.currentTarget.getBoundingClientRect(), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), i = places.reduce((b, p, n) => (Math.abs(p - x) < Math.abs(places[b] - x) ? n : b), 0); set(['map', 'time'], { ...T, mode: 'still', at: bar[i].valid }); };
   return (
-    <div className={`ls-map g-${base}${canMove ? ' can' : ''}`}>
+    <div className={`ls-map g-${base}${canMove ? ' can' : ''}${show.phase === 'leave' ? ' leaving' : ''}`}>
       <div ref={el} className="ls-leaf" />
       <canvas ref={spark} className="ls-over" />
       {m && size[0] > 0 && (
         <svg className="ls-over" width={size[0]} height={size[1]} viewBox={`0 0 ${size[0]} ${size[1]}`}>
           {lines && (storm || on.isobars) && lines.map(([v, xy], i) => { const p = []; for (let k = 0; k < xy.length; k += 2) p.push(to([xy[k + 1], xy[k]])); return <path key={i} d={`M${p.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L')}`} fill="none" stroke="#fff" strokeOpacity="0.55" strokeWidth={v % 20 === 0 ? 2.4 : 1.2} />; })}
-          {ways.map((w) => <g key={w.id} className="ls-way"><path d={path(w.points)} stroke="#081528" strokeOpacity="0.55" strokeWidth={small ? 5 : 9} /><path d={path(w.points)} stroke={w.colour} strokeWidth={small ? 2.4 : 4.5} /></g>)}
+          {ways.map((w) => <g key={w.id} className="ls-way"><path pathLength="1" className="draws" d={path(w.points)} stroke="#081528" strokeOpacity="0.28" strokeWidth={small ? 4 : 7.5} /><path pathLength="1" className="draws" d={path(w.points)} stroke={w.colour} strokeWidth={small ? 2.4 : 4.5} /></g>)}
           {shots.map((s) => <g key={s.name + s.x.toFixed(0)} className="ls-cm" transform={`translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`}><rect x={-37} y="-17" width="74" height="34" rx="17" /><text>{s.cm} cm</text></g>)}
           {showStorm && (<g className="ls-track">
             {past.length > 1 && <path d={path([...past, spot])} fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />}

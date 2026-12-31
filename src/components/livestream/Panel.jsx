@@ -2,7 +2,7 @@
    my PC, with me being able to open any page on my website which loads onto the preview, change scenes, add, change or remove a overlay"). A small window of its
    own; opened on a phone or an iPad it does the same there. */
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowDown, ArrowUp, Camera, Check, Copy, Eraser, ExternalLink, Eye, EyeOff, Layers, LayoutGrid, Map as MapIcon, MonitorPlay, Palette, Pencil, PenLine, Plus, RefreshCw, Search, Trash2, TriangleAlert, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Check, Copy, Eraser, ExternalLink, Eye, EyeOff, Layers, LayoutGrid, Map as MapIcon, MonitorPlay, Music2, Palette, Pencil, PenLine, Plus, RefreshCw, Search, Trash2, TriangleAlert, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
 import { ENTRANCES, FESTIVE, LAYOUTS, MAP_VIEWS, OVERLAYS, PAGES, PLAIN, SOURCES, START, TRANSITIONS, WEATHER, layoutOf, newId, newOverlay, overlayOf, sitePath } from './model';
 import { INKS, MARKS, TOOLS } from './Draw';
@@ -10,7 +10,7 @@ import { Qr } from './Overlays';
 import { useStormData } from './live';
 import { viewOf } from './air';
 import { createReceiver } from './video';
-import { Away, TimeControl, WarnTab } from './PanelParts';
+import { Away, MusicTab, TimeControl, WarnTab } from './PanelParts';
 import './panel.css';
 
 const Row = ({ label, children, wide }) => <label className={`lp-row${wide ? ' wide' : ''}`}><span>{label}</span>{children}</label>;
@@ -170,7 +170,7 @@ function Look({ show, set }) {
     <h3>Overlays and cards</h3><Chips small all={[['light', 'Light'], ['dark', 'Dark']]} on={t.look || 'light'} pick={(v) => put('look', v)} /></section>);
 }
 
-const TABS = [['scenes', 'Scenes', LayoutGrid], ['over', 'Overlays', Layers], ['map', 'Map', MapIcon], ['warn', 'Warnings', TriangleAlert], ['draw', 'Draw', PenLine], ['cams', 'Cameras', Camera], ['look', 'Look', Palette]];
+const TABS = [['scenes', 'Scenes', LayoutGrid], ['over', 'Overlays', Layers], ['map', 'Map', MapIcon], ['warn', 'Warnings', TriangleAlert], ['draw', 'Draw', PenLine], ['cams', 'Cameras', Camera], ['music', 'Music', Music2], ['look', 'Look', Palette]];
 export default function Panel({ link, snap, keys, renew, openStage }) {
   const { show, who, state } = snap, [tab, setTab] = useState('scenes'), set = link.set;
   const names = useMemo(() => { const n = {}; for (const [d, c] of Object.entries(show.cams || {})) if (c?.name) n[d] = c.name; for (const w of who) if (w.as === 'camera' && !n[w.device]) n[w.device] = w.name || 'Phone'; return n; }, [show.cams, who]), cams = useMemo(() => Object.fromEntries(who.filter((w) => w.as === 'camera').map((w) => [w.device, w])), [who]);
@@ -178,7 +178,7 @@ export default function Panel({ link, snap, keys, renew, openStage }) {
   const P = { show, set, link, who, keys, renew, go, cams, names };
   return (<div className="lp"><header className="lp-top"><img src="/logo.png" alt="" /><b>Live stream</b><span className={state === 'on' ? (stage ? 'ok' : 'idle') : 'bad'}>{state !== 'on' ? 'Joining again…' : stage ? 'Connected' : 'Stream window closed'}</span>{!stage && <button type="button" onClick={openStage} aria-label="Open the stream's window"><ExternalLink size={16} /></button>}</header>
     <nav className="lp-tabs">{TABS.map(([k, n, Icon]) => <button key={k} type="button" className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}><Icon size={18} />{n}{k === 'cams' && Object.keys(cams).length > 0 && <i>{Object.keys(cams).length}</i>}{k === 'draw' && show.tool?.k && <i className="dot" />}</button>)}</nav>
-    <main>{tab === 'scenes' && <Scenes {...P} />}{tab === 'over' && <Over {...P} />}{tab === 'map' && <MapTab {...P} />}{tab === 'warn' && <WarnTab {...P} />}{tab === 'draw' && <DrawTab {...P} />}{tab === 'cams' && <Cams {...P} />}{tab === 'look' && <Look {...P} />}</main></div>);
+    <main>{tab === 'scenes' && <Scenes {...P} />}{tab === 'over' && <Over {...P} />}{tab === 'map' && <MapTab {...P} />}{tab === 'warn' && <WarnTab {...P} />}{tab === 'draw' && <DrawTab {...P} />}{tab === 'cams' && <Cams {...P} />}{tab === 'music' && <MusicTab {...P} />}{tab === 'look' && <Look {...P} />}</main></div>);
 }
 /** A scene goes on air, with the next number for its transition. */
 export function goLive(link, id) { const s = link.get().show; if (!s?.scenes?.[id]) return; const back = s.away?.on ? [[['away', 'on'], false], [['read'], null]] : []; if (s.live !== id) back.push([['cut'], (Number(s.cut) || 0) + 1], [['live'], id]); if (back.length) link.set(back); }
