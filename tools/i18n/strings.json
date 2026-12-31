@@ -1,5 +1,5 @@
 {
- "made": "2026-12-31T17:32:20.263Z",
+ "made": "2026-12-31T18:19:42.037Z",
  "files": 386,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -2426,6 +2426,8 @@
   "ICON-EU lying snow",
   "ICON-EU snowfall",
   "ICON-EU’s strongest gust in each hour (7 km), or the ECMWF ENS median of each 6-hour maximum.",
+  "ICON, ECMWF and GFS combined (or the models you pick), the ECMWF ENS median, or ICON-EU (7 km) for the next two to five days.",
+  "ICON, ECMWF and GFS combined (or the models you pick), the ECMWF ENS median, or the UKV 2 km for the next two to five days.",
   "Icy ground",
   "Icy Patches",
   "Icy roads and paths",
@@ -3216,6 +3218,7 @@
   "Models",
   "Models agree",
   "Models agreeing",
+  "Models combined",
   "Models showing rain",
   "Models used",
   "Models whose air is taken apart",
@@ -5571,8 +5574,6 @@
   "The download could not be made.",
   "The drift",
   "The dry air makes it feel cooler than it is.",
-  "The ECMWF ENS median (50 members, 16 km), or ICON-EU (7 km) for the next two to five days.",
-  "The ECMWF ENS median (50 members, 16 km), or the UKV 2 km for the next two to five days.",
   "The El Niño forecast is being worked out from the newest measurements: back soon.",
   "The end is before the start.",
   "The end must be after the start.",

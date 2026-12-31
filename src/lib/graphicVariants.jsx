@@ -99,11 +99,11 @@ export const GRAPHIC_VARIANTS = {
       europe: { v: 'snow_depth', label: 'ICON-EU lying snow', note: `DWD ICON-EU 7 km snow depth (the model’s own, in cm) ${DWD}.` } },
     guide: {
       kind: 'amount', title: 'Snowfall.', fmt: cm, mins: [0.3, 1, 2, 5, 10, 20],
-      note: 'The ECMWF ENS median (50 members, 16 km), or the UKV 2 km for the next two to five days.',
-      sources: [['ens', 'ECMWF ENS median'], ['ukv', 'UKV 2 km']],
+      note: 'ICON, ECMWF and GFS combined (or the models you pick), the ECMWF ENS median, or the UKV 2 km for the next two to five days.',
+      sources: [['blend', 'Models combined'], ['ens', 'ECMWF ENS median'], ['ukv', 'UKV 2 km']],
       europe: {
-        sources: [['ens', 'ECMWF ENS median'], ['icon_europe', 'ICON-EU 7 km']],
-        note: 'The ECMWF ENS median (50 members, 16 km), or ICON-EU (7 km) for the next two to five days.',
+        sources: [['blend', 'Models combined'], ['ens', 'ECMWF ENS median'], ['icon_europe', 'ICON-EU 7 km']],
+        note: 'ICON, ECMWF and GFS combined (or the models you pick), the ECMWF ENS median, or ICON-EU (7 km) for the next two to five days.',
       },
     },
   },

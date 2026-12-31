@@ -1,0 +1,115 @@
+/* The combined snow forecast's arithmetic (31 Dec 2026, the user: "a snow accumulation forecast from the ICON, ECMWF and GFS combined or I can
+   select the amount of models I want and if I want the deterministic or deterministic and ensemble"). Nothing here reads anything: lib/snowModels
+   fetches the maps, components/studio/ModelGuidePanel asks.
+
+   - What a forecast gives for a period is the new snow that settles in it: how far its own snow depth rises above the least that has lain since the
+     period began. (The difference of two running totals would lose Friday's snow where Thursday's had thawed.) The two ensembles that publish no
+     depth give their days of snow as new snow lies (`windows`).
+   - EVERY MODEL COUNTS THE SAME, however many forecasts it has: ICON's 40 members do not outvote GFS's 30. With its ensemble, a model's main run
+     has MAIN of the model's say, as it is finer than a member, and the members share the rest.
+   - At each place the forecasts give the middle amount (as much of the say above as below) or the average. */
+
+const HOUR = 3600e3;
+export const SIX_H = 6 * HOUR;
+export const MAIN = 0.25;
+
+/** The models to choose from. `main`: its main run, the first of two that has the time (`at`: only these runs give a depth). `ens`: its
+    ensemble, by its depth or by its days of snow (`v`). `uk`: it only covers the UK's map. */
+export const SNOW_MODELS = [
+  { id: 'icon', name: 'ICON', main: [{ id: 'icon_europe' }], ens: { id: 'icon_eps', v: 'snow_24h' } },
+  { id: 'ecmwf', name: 'ECMWF', main: [{ id: 'ifs9', at: [0, 12] }, { id: 'ifs' }], ens: { id: 'ecmwf_ens', v: 'snow_depth' } },
+  { id: 'gfs', name: 'GFS', main: [{ id: 'gfs' }], ens: { id: 'gefs', v: 'snow_depth' } },
+  { id: 'aifs', name: 'ECMWF AIFS', main: [{ id: 'aifs' }], ens: { id: 'aifs_ens', v: 'snow_24h' } },
+  { id: 'ukv', name: 'UKV', uk: true, main: [{ id: 'ukv' }] },
+  { id: 'mo_global', name: 'Met Office Global', main: [{ id: 'mo_global' }] },
+  { id: 'arpege', name: 'ARPEGE', main: [{ id: 'arpege' }] },
+  { id: 'gdps', name: 'GDPS', main: [{ id: 'gdps' }] },
+];
+export const SNOW_FIRST = ['icon', 'ecmwf', 'gfs'];
+
+/** A period on the six-hourly times all the models have, at least six hours of it. */
+export function sixHourly(from, to) {
+  const a = Math.round(from / SIX_H) * SIX_H, b = Math.round(to / SIX_H) * SIX_H;
+  return [a, Math.max(b, a + SIX_H)];
+}
+
+/** The runs that can give a period, the best first: those that hold all of it, the newest first, then those that began inside it.
+    `sources`: [{ id, at?, runs: [{ run, steps }] }]. Each: { id, run, t0, first, last } in hours of the run, `whole` when it holds it all. */
+export function runsFor(sources, from, to) {
+  const out = [];
+  sources.forEach((s, order) => {
+    for (const r of s.runs || []) {
+      const t0 = Date.parse(r.run), last = (to - t0) / HOUR, first = Math.max(0, (from - t0) / HOUR);
+      if ((s.at && !s.at.includes(new Date(t0).getUTCHours())) || first >= last || !r.steps?.includes(last) || (first > 0 && !r.steps.includes(first))) continue;
+      out.push({ id: s.id, run: r.run, t0, first, last, steps: r.steps, whole: t0 <= from, order });
+    }
+  });
+  return out.sort((a, b) => b.whole - a.whole || b.t0 - a.t0 || a.order - b.order);
+}
+
+/** The steps a depth is read at from `first` to `last`: every three hours over up to two days, else every six. */
+export function depthSteps({ steps, first, last }, every = last - first > 48 ? 6 : 3) {
+  return steps.filter((h) => h === first || h === last || (h > first && h < last && h % every === 0));
+}
+
+/** The days of snow that make up a period: [[step, 1 or -1]]. A step's day is the 24 hours before it, or what there is since the run began, so
+    that all the snow up to h is that of h, h - 24, h - 48...; the period's is that up to its end less that up to its beginning. */
+export function windows(first, last) {
+  const n = new Map(), add = (h, s) => { for (let x = h; x > 0; x -= 24) n.set(x, (n.get(x) || 0) + s); };
+  add(last, 1);
+  add(first, -1);
+  return [...n].filter(([, s]) => s).sort((a, b) => b[0] - a[0]);
+}
+
+/** New snow that settles, from the depths step by step (arrays of one length): call it with each in turn, `.most` is the answer. */
+export class Rise {
+  constructor(n) { this.least = new Float32Array(n).fill(NaN); this.most = new Float32Array(n).fill(NaN); }
+
+  add(depth) {
+    const { least, most } = this;
+    for (let i = 0; i < depth.length; i++) {
+      const d = depth[i];
+      if (d !== d) continue;
+      if (!(least[i] <= d)) least[i] = d;
+      const up = d - least[i];
+      if (!(most[i] >= up)) most[i] = up;
+    }
+  }
+}
+
+/** Each forecast's say: `models` as [{ main: 0 or 1, members }], the answer as [{ main, member }], all of them together 1. */
+export function says(models) {
+  const n = models.length;
+  return models.map((m) => {
+    const main = !m.main ? 0 : m.members ? MAIN : 1;
+    return { main: main / n, member: m.members ? (1 - main) / m.members / n : 0 };
+  });
+}
+
+/** The forecasts' middle amount or average at every place. `list`: [{ data, say }], arrays of one length; one that has nothing at a place has no
+    say there, and a place without any is NaN. */
+export function blend(list, how = 'middle') {
+  const n = list[0]?.data.length || 0, out = new Float32Array(n).fill(NaN), M = list.length;
+  const v = new Float32Array(M), w = new Float64Array(M), order = [];
+  for (let i = 0; i < n; i++) {
+    let c = 0, all = 0, sum = 0, top = 0;
+    for (let m = 0; m < M; m++) {
+      const x = list[m].data[i];
+      if (x !== x) continue;
+      v[c] = x; w[c++] = list[m].say; all += list[m].say; sum += x * list[m].say;
+      if (x > top) top = x;
+    }
+    if (!c) continue;
+    if (how === 'average' || !top) { out[i] = sum / all; continue; }
+    order.length = c;
+    for (let k = 0; k < c; k++) order[k] = k;
+    order.sort((a, b) => v[a] - v[b]);
+    let s = 0;
+    for (let k = 0; k < c; k++) {
+      s += w[order[k]];
+      if (s > all / 2 + 1e-9) { out[i] = v[order[k]]; break; }
+      if (s > all / 2 - 1e-9) { out[i] = (v[order[k]] + v[order[Math.min(k + 1, c - 1)]]) / 2; break; }
+    }
+  }
+  return out;
+}

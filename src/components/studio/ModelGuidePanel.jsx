@@ -5,7 +5,8 @@
    What each graphic takes is set in lib/graphicVariants (`guide`):
    - Snow chance / Snow risk: the chance, across 100 ECMWF ENS and AIFS ENS members, of 24 hours'
      snowfall reaching 1 cm (chance) or 5 cm (risk) within about 15 miles.
-   - Snow accumulation: the snowfall over the span, the ensemble median or the UKV 2 km.
+   - Snow accumulation: several models combined (ICON, ECMWF and GFS unless others are picked; their main runs, or their ensembles
+     as well: lib/snowModels), or the snowfall over the span of the ensemble median or the UKV 2 km.
    - Wind: gusts, the UKV 2 km hourly maximum or the ECMWF ENS median.
    On a map of Europe DWD's ICON-EU (7 km) is used where the UK's has the UKV; the areas are found over the whole of it first,
    and "Fit the map to the event" then frames the part the most of the highest levels is in: the areas and the timeline are that part's.
@@ -31,6 +32,8 @@ import {
   detCoverage, FINE,
 } from '@/lib/modelGuide';
 import { coarsenMax } from '@/lib/areaEvents';
+import { SNOW_FIRST, SNOW_MODELS } from '@/lib/snowBlend';
+import { snowFromModels } from '@/lib/snowModels';
 
 const HOUR = 3600e3, SIX_H = 6 * HOUR;
 /* the model of each map that goes by the hour, and what it calls the snow that fell, the gusts, and the snow falling */
@@ -51,6 +54,9 @@ const synopticIn = (from, to) => {
   for (let t = Math.ceil((from + 1) / SIX_H) * SIX_H; t <= to; t += SIX_H) out.push(t);
   return out.length ? out : [nearestSynoptic(to)];
 };
+/* "Fri 1 Jan, 00:00 to Sat 2 Jan, 00:00" and what each model of a combined snow forecast brought, in words */
+const runName = (iso) => `${iso.slice(11, 13)}Z`;
+const brought = (m) => [m.main && `main run ${runName(m.main)}`, m.ens && `${m.members} ensemble forecasts ${runName(m.ens)}`].filter(Boolean).join(' and ');
 const PREF_KEY = 'mwuk_studio_import';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } };
 
@@ -127,14 +133,19 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
   const [span, setSpan] = useState(days.includes(validDate) ? validDate : days[0]);
   const [custom, setCustom] = useState(() => ({ from: timeline?.from || '', to: timeline?.to || '' }));
   const [source, setSource] = useState(guide.sources?.[0]?.[0] || 'ens');
-  const [prefs, setPrefs] = useState(() => ({ stat: 'peak', shape: 'smooth', timed: true, fit: true, ...readPrefs() }));
+  const [prefs, setPrefs] = useState(() => ({ stat: 'peak', shape: 'smooth', timed: true, fit: true, snowModels: SNOW_FIRST, snowWith: 'both', snowHow: 'middle', ...readPrefs() }));
   const [marks, setMarks] = useState(true);       // a period's timeline stamps marked from the gusts
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
+  const [combined, setCombined] = useState(null);   // what the models of the last combined snow forecast brought
   const pref = (k) => (v) => setPrefs((p) => { const n = { ...p, [k]: v }; try { localStorage.setItem(PREF_KEY, JSON.stringify({ ...readPrefs(), ...n })); } catch { /* storage blocked */ } return n; });
   const isDay = span !== 'custom';
   const hasStat = guide.kind !== 'amount';
   const usesDet = source === det.id && guide.kind !== 'chance';
+  /* several models' snow combined: the ones on this map, and those picked (never none) */
+  const blends = source === 'blend' && guide.kind === 'amount';
+  const offered = SNOW_MODELS.filter((m) => !(europe && m.uk)), picked = offered.filter((m) => prefs.snowModels.includes(m.id));
+  const pickModel = (id) => { const on = prefs.snowModels.includes(id); if (!on || picked.length > 1) pref('snowModels')(on ? prefs.snowModels.filter((x) => x !== id) : [...prefs.snowModels, id]); };
 
   const { cover, hours } = useModelHours(usesDet, det.id);
   /* with the hourly model, only the days it reaches */
@@ -144,6 +155,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
   const run = async (mode) => {
     setBusy(true);
     setStatus('Finding the model runs…');
+    setCombined(null);
     try {
       let from, to;
       if (isDay) [from, to] = dayBounds(span);
@@ -163,6 +175,13 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
       if (guide.kind === 'chance') {
         field = await ensChance(['ecmwf_ens', 'aifs_ens'], 'snow_24h', isDay ? [nearestSynoptic(to)] : synopticIn(from, to), guide.threshold, how, opts);
         if (field) field = maxWithin(field, 1);
+      } else if (blends) {
+        field = await snowFromModels({
+          ids: picked.length ? picked.map((m) => m.id) : SNOW_FIRST, ensembles: prefs.snowWith === 'both', how: prefs.snowHow, from, to,
+          box: europe ? ALL_EUROPE : box, europe: !!europe,
+        }, opts);
+        if (!field) throw new Error('None of these models reaches that time yet.');
+        field.used = [`${field.models.map((m) => m.name).join(', ')} combined`];
       } else if (guide.kind === 'amount') {
         field = usesDet
           ? await detAccum(det.id, det.fell, from, to, opts)
@@ -179,7 +198,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
       const out = { mode, day: isDay ? span : null }, wide = europe ? EUROPE_WIDE : 1;
       /* `mask`: the ground the areas may lie on; `seen`: the ground that is on the graphic, which the highest value and the timeline are
          of (on a map of Europe the areas may run on past it) */
-      let mask, seen;
+      let mask, seen, shown = box;
       if (europe) {
         let part = [europe.box.lonMin, europe.box.latMin, europe.box.lonMax, europe.box.latMax];
         if (prefs.fit) {
@@ -188,7 +207,8 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
           out.frame = await europe.fit(all);
           if (out.frame) part = out.frame;
         }
-        seen = boxMaskOf(field, frameBox(part));
+        shown = frameBox(part);
+        seen = boxMaskOf(field, shown);
         mask = boxMaskOf(field, frameBox(part, 0.6, 0.4));
       } else seen = mask = boxMaskOf(field, box);
       /* when each area happens: gusts from their own frames, snow from when the hourly model has it falling */
@@ -222,6 +242,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
         out.timeline = tl;
       }
       onImport(out);
+      if (blends) { const most = field.mostIn(shown); setCombined({ ...field, models: field.models.map((m, i) => ({ ...m, most: most[i] })) }); }
       const pk = peakOf(field, seen);
       const word = hasStat && how === 'mean' ? 'highest average' : 'peak';
       const timed = !prefs.timed ? '' : spells > 1 ? ` · ${spells} spells, first to last` : timing ? '' : guide.kind === 'gust' ? ' · one time only, nothing to split' : ` · not timed (beyond ${det.name})`;
@@ -256,6 +277,24 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
           <Seg value={source} onChange={setSource} color="#38bdf8" options={guide.sources} />
         </div>
       )}
+      {blends && (
+        <>
+          <div>
+            <span className="sg-label">Models to combine</span>
+            <div className="sg-row">{offered.map((m) => <Btn key={m.id} sm on={picked.includes(m)} color="#38bdf8" onClick={() => pickModel(m.id)}>{m.name}</Btn>)}</div>
+          </div>
+          <div className="sg-row">
+            <div>
+              <span className="sg-label">Forecasts</span>
+              <Seg value={prefs.snowWith} onChange={pref('snowWith')} color="#38bdf8" options={[['main', 'Main runs only'], ['both', 'Main runs and ensembles']]} />
+            </div>
+            <div>
+              <span className="sg-label">Amount</span>
+              <Seg value={prefs.snowHow} onChange={pref('snowHow')} color="#38bdf8" options={[['middle', 'Middle'], ['average', 'Average']]} />
+            </div>
+          </div>
+        </>
+      )}
       <div className="sg-row">
         {hasStat && (
           <div>
@@ -284,10 +323,18 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
         <Btn disabled={busy} onClick={() => run('append')}>Add to areas</Btn>
       </div>
       {status && <span className="sg-status" style={{ '--c': busy ? '#facc15' : '#4ade80' }}><i />{status}</span>}
+      {combined && (
+        <p className="sg-note">
+          {combined.models.map((m) => <React.Fragment key={m.id}><b>{m.name}</b>: {brought(m)}, up to {guide.fmt(m.most)}.<br /></React.Fragment>)}
+          {combined.left.length > 0 && <>Left out, as they have no map for that time: {combined.left.join(', ')}.<br /></>}
+          Snow that settles between {hourLabel(combined.from)} and {hourLabel(combined.to)}.
+        </p>
+      )}
       <p className="sg-note">
         {europe ? (prefs.fit ? 'The map goes to the part of Europe the event is in. ' : 'Inside the part of Europe on the graphic only. ') : view && !view.whole ? `Inside the ${view.label} view only. ` : ''}
         {guide.kind === 'chance' ? (isDay ? 'A day is its 24-hour snowfall. ' : 'Over dates and times, the 24-hour snowfall ending at each 6-hourly step inside them. ') : ''}
-        {guide.kind === 'amount' ? (usesDet ? `The total of ${det.name} is what falls between the start and the end. ` : 'The ensemble gives the 24 hours ending at the end. ') : ''}
+        {blends ? `Every model counts the same, however many forecasts it has${prefs.snowWith === 'both' ? '; its main run has a quarter of its say, its ensemble the rest' : ''}. ${prefs.snowHow === 'middle' ? 'Middle: as many forecasts have more snow as have less. ' : 'Average: a few forecasts with a lot of snow raise it. '}It is the new snow that settles, not all that falls. ` : ''}
+        {guide.kind === 'amount' && !blends ? (usesDet ? `The total of ${det.name} is what falls between the start and the end. ` : 'The ensemble gives the 24 hours ending at the end. ') : ''}
         {hasStat ? (prefs.stat === 'mean' ? 'Average shows how long it lasts at each place. ' : 'Peak is the most at any time. ') : ''}
         {prefs.timed ? (guide.kind === 'gust' ? 'Split by time times each area from the same frames. ' : `Split by time times each area by when ${det.name} has snow falling there (within its range). `) : ''}
         Levels follow this graphic's key ({levels.map((l, i) => `${l.short} ${guide.fmt(guide.mins[i])}`).join(', ')}).
