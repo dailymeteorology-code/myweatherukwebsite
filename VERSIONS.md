@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.72.000 | 2026-12-31 | Update | — | Smoother away mode and music on the live stream | The Christmas list (Dec) |
+| 1.72.001 | 2026-12-31 | Patch | — | Whole warnings and a clear clock on the live stream | The Christmas list (Dec) |
+| 1.72.000 | 2026-12-31 | Update | c22cc0b | Smoother away mode and music on the live stream | The Christmas list (Dec) |
 | 1.71.003 | 2026-12-31 | Patch | caf459d | Small lightning dots at every zoom on the live stream | The Christmas list (Dec) |
 | 1.71.002 | 2026-12-31 | Patch | b442246 | Smaller lightning dots on the live stream | The Christmas list (Dec) |
 | 1.71.001 | 2026-12-31 | Patch | 557c0d2 | ICON is ranked with the other models | The Christmas list (Dec) |

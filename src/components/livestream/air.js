@@ -2,7 +2,7 @@
    just tracks storm Eric live and does stuff for me"). Plain functions with nothing of the page in them (server/livestream.test.js). */
 import { stormAt, toUk, miles, reachesUk } from '../../lib/stormTracker.js';
 import { lastSeen } from '../../lib/radarTimeline.js';
-import { rankOf, spanOf } from '../../lib/warningRules.js';
+import { placesNamed, rankOf, spanOf } from '../../lib/warningRules.js';
 
 /* ── the time ── */
 const MIN = 60e3, HOUR = 60 * MIN;
@@ -47,6 +47,16 @@ export function wanted(warnings, W = {}, now = Date.now()) {
   return warnings.filter((w) => rankOf(w) >= (W.least || 1) && !(W.when === 'now' && spanOf(w)[0] > now) && !W.off?.[warnKey(w)]).sort((a, b) => rankOf(b) - rankOf(a) || spanOf(a)[0] - spanOf(b)[0]);
 }
 
+const lines = (t) => String(t || '').split(/\n+/).map((x) => x.trim()).filter(Boolean);
+/** What a warning says, in its parts: [[heading or null, [paragraphs], [points]], …]. */
+export function saysOf(w) {
+  const expect = (Array.isArray(w.whatToExpect) ? w.whatToExpect : []).filter(Boolean), full = lines(w.furtherDetails), impacts = !expect.length && w.impacts && w.impacts !== w.description ? lines(w.impacts) : [], todo = lines(w.whatShouldIDo);
+  const areas = (w.areas || []).filter((a) => a?.region), named = areas.length ? areas.map((a) => (a.authorities?.length ? `${a.region}: ${a.authorities.join(', ')}` : a.region)) : [placesNamed(w).join(', ')].filter(Boolean);
+  return [w.description && [null, lines(w.description), []], (expect.length || impacts.length) && ['What to expect', impacts, expect], full.length && ['Further detail', full, []], todo.length && ['What to do', todo, []], named.length && ['Where', named, []]].filter(Boolean);
+}
+/** How long a warning's words take to read, in seconds: 220 words a minute, and a moment to find one's place. */
+export const readSecs = (w) => Math.max(14, Math.round(saysOf(w).flat(2).filter(Boolean).join(' ').split(/\s+/).length / 3.7) + 4);
+
 /* ── a view of the map that has these places in it: [lat, lon, zoom] for the 1920 by 1080 picture, with room kept free (px) at its sides ── */
 const Y = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 export function viewOf(points, { left = 90, right = 90, top = 130, bottom = 130, most = 8.6, least = 3.6 } = {}) {
@@ -70,7 +80,7 @@ export function round(W, skip = {}, pace = 1) {
   const now = W.now ?? Date.now(), here = W.storm ? stormAt(W.storm.track, now) : null, away = here ? miles(toUk(here)) : null, out = [], add = (part, secs, more) => { if (!skip[part]) out.push({ id: more?.key ? `${part}-${more.key}` : part, part, secs: secs / pace, ...more }); };
   if (here) { add('now', 36); add('ahead', 34); if (W.models) add('models', 32); if (away < 260) add('near', 40); }
   add('radar', 46);
-  for (const w of (W.warnings || []).slice(0, 6)) add('warnings', 24, { key: warnKey(w) });
+  for (const w of (W.warnings || []).slice(0, 6)) add('warnings', readSecs(w) + 3, { key: warnKey(w) });      // each until it has been read to its end
   if (W.strikes > 0) add('lightning', 26);
   if (W.snow >= 1) add('snow', 34);
   if (W.gust >= 35) add('wind', 24);

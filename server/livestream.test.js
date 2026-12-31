@@ -76,7 +76,7 @@ test('a window that no longer answers is let go, and makes room', () => {
 });
 
 /* ── what plays, the warnings and the away mode (31 Dec 2026) ── */
-import { crossOf, after, awayShow, newest, played, playing, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
+import { crossOf, after, awayShow, readSecs, newest, played, playing, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
 import { PIECES, heardIn, keepOn, playingNow, wantsMusic } from '../src/components/livestream/music.js';
 const T0 = Date.UTC(2026, 11, 31, 12), M = 6e4, frames = [...Array(20)].map((_, i) => ({ valid: T0 - 90 * M + i * 15 * M, kind: i <= 6 ? 'radar' : 'ahead' }));
 
@@ -89,6 +89,15 @@ test('an old show without a time is live, and what plays keeps to its two ends',
 });
 
 const warn = (id, severity, a, b) => ({ id, severity, type: 'Wind', validFrom: new Date(T0 + a * 60 * M).toISOString(), validTo: new Date(T0 + b * 60 * M).toISOString() });
+test('a warning stays until it has been read to its end', () => {
+  const T = Date.UTC(2026, 11, 31, 12), short = { id: 's', severity: 'Yellow', type: 'Ice', validFrom: new Date(T).toISOString(), validTo: new Date(T + 36e5).toISOString(), description: 'Icy patches.' };
+  const long = { ...short, id: 'l', furtherDetails: Array(370).fill('word').join(' '), whatToExpect: ['Some roads closed'], areas: [{ region: 'Wales', authorities: ['Gwynedd', 'Powys'] }] };
+  assert.equal(readSecs(short), 14);
+  assert.ok(readSecs(long) >= 100 && readSecs(long) < 115, String(readSecs(long)));
+  const of = (pace) => round({ now: T, storm: null, models: 0, warnings: [short, long], strikes: 0, snow: 0, gust: 0, cams: 0 }, {}, pace).filter((p) => p.part === 'warnings').map((p) => p.secs);
+  assert.deepEqual(of(1), [readSecs(short) + 3, readSecs(long) + 3]);
+  assert.ok(of(1.5)[1] > readSecs(long) / 1.5);                              // faster, never cut off
+});
 test('only the warnings that were asked for', () => {
   const all = [warn('a', 'Yellow', -1, 5), warn('b', 'Amber', 6, 9)];
   assert.equal(wanted(all, {}, T0).length, 2);

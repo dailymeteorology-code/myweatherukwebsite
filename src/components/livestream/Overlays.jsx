@@ -1,6 +1,6 @@
 /* What can be laid over the stream (30 Dec 2026). Each is a small plate in the site's look; the ones about the weather read the site's own live figures and stay
    away while they have none. An overlay comes and goes with the entrance the panel has picked. */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import WxIcon from '@/components/location/WxIcon';
 import { useWarnings } from '@/hooks/useWarnings';
 import { placesNamed, rankOf, spanWords } from '@/lib/warningRules';
@@ -69,11 +69,14 @@ function WarnCount({ show }) {
   const all = useWanted(show), n = [3, 2, 1].map((r) => all.filter((w) => rankOf(w) === r).length);
   return <div className="ls-card counts"><span>Weather warnings</span><p>{[['Red', '#dc2626'], ['Amber', '#f97316'], ['Yellow', '#facc15']].map(([k, c], i) => <i key={k} className={n[i] ? '' : 'nil'}><em style={{ background: c, color: i === 2 ? '#3b2a00' : '#fff' }}>{n[i]}</em>{k}</i>)}</p></div>;
 }
-const areasOf = (w) => { const r = (w.areas || []).map((a) => a?.region).filter(Boolean); const p = r.length ? r : placesNamed(w); return p.length > 6 ? `${p.slice(0, 6).join(', ')} and more` : p.join(', '); };
+const areasOf = (w) => { const r = (w.areas || []).map((a) => a?.region).filter(Boolean); const p = r.length ? r : placesNamed(w); return p.join(', '); };
+/* a card's turn: as long as its words take, 9 seconds or more */
+const turnOf = (w) => Math.max(9, areasOf(w).split(/\s+/).length / 3 + 6) * 1000;
 function WarnCard({ o, show, set, canMove }) {
   const all = useWanted(show), now = useClock(1000);
   if (!all.length) return <div className="ls-card"><b>{show?.warn ? 'No warnings to show' : 'No weather warnings in force'}</b></div>;
-  const w = all[o.which === 'Most serious' ? 0 : Math.floor(now / 9000) % all.length], r = rankOf(w);
+  let at = 0; if (o.which !== 'Most serious') { let left = now % all.reduce((n, x) => n + turnOf(x), 0); while (left >= turnOf(all[at]) && at < all.length - 1) { left -= turnOf(all[at]); at += 1; } }
+  const w = all[at], r = rankOf(w);
   return (<div className={`ls-card warn r${r}`} key={w.id || spanWords(w) + w.type} role={canMove ? 'button' : undefined} data-press={canMove ? '1' : undefined} onClick={canMove ? () => set(['read'], warnKey(w)) : undefined}><header><Badge cond={WARN_ICON(w.type)} size={70} /><div><b>{w.severity} warning</b><span>{w.type}</span></div></header><p>{spanWords(w)}</p><p className="where">{areasOf(w)}</p>{all.length > 1 && o.which !== 'Most serious' && <footer>{all.map((x, i) => <i key={i} className={x === w ? 'on' : ''} />)}</footer>}</div>);
 }
 function Strikes() {
@@ -142,6 +145,18 @@ const KINDS = {
 };
 const HANG = { t: 0, c: 50, b: 100, l: 0, r: 100 };
 
+/** Where an overlay stands clear of all the others, the time on the map and a warning read out: null while its own place is free, else [x, y, hang]:
+    down its own side first, then the others. */
+function spotFor(e, o, k, stage) {
+  const all = e.parentElement;
+  const at = stage.getBoundingClientRect(), rect = (n) => { const r = n.getBoundingClientRect(); return [(r.left - at.left) / k, (r.top - at.top) / k, (r.right - at.left) / k, (r.bottom - at.top) / k]; };
+  const there = [...all.children].filter((n) => n !== e && !n.classList.contains('t-frame')).concat([...stage.querySelectorAll('.ls-scene[data-on="1"] .ls-stamp, .ls-read')]).map(rect), s = o.s || 1, w = e.offsetWidth * s, h = e.offsetHeight * s;
+  const box = (x, y, hang) => { const a = hang === 'cc' ? 'cc' : hang, l = (x / 100) * W - (w * (HANG[a[1]] ?? 0)) / 100, u = (y / 100) * H - (h * (HANG[a[0]] ?? 0)) / 100; return [l, u, l + w, u + h]; }, free = (b) => b[0] >= 0 && b[1] >= 0 && b[2] <= W && b[3] <= H && !there.some((r) => b[0] < r[2] + 16 && b[2] > r[0] - 16 && b[1] < r[3] + 16 && b[3] > r[1] - 16);
+  if (free(box(o.x, o.y, o.hang))) return null;
+  const side = o.x < 34 ? 'l' : o.x > 66 ? 'r' : 'c', X = { l: 4, c: 50, r: 96 }, down = o.hang?.[0] !== 'b', ys = Array.from({ length: 45 }, (_, i) => 6 + i * 2);
+  for (const c of [side, 'r', 'l', 'c']) for (const y of down ? ys : ys.map((v) => 100 - v)) { const g = `${down ? 't' : 'b'}${c}`; if (free(box(X[c], y, g))) return [X[c], y, g]; }
+  return null;
+}
 /* one overlay: it stays a moment after it is taken away, for its way out */
 function Laid({ id, o, on, how, show, canMove, set, k }) {
   const [here, setHere] = useState(on), kept = useRef(o), el = useRef(null), grip = useRef(null);
@@ -154,22 +169,20 @@ function Laid({ id, o, on, how, show, canMove, set, k }) {
     const look = () => {
       const now = `${el.current?.offsetWidth}x${el.current?.offsetHeight}`; same = now === was ? same + 1 : 0; was = now; tries += 1;
       if (same < 4 && tries < 24) { t = setTimeout(look, 130); return; }
-      const e = el.current, all = e?.parentElement, stage = all?.closest('.ls-stage'); if (!stage) return;
-      const at = stage.getBoundingClientRect(), rect = (n) => { const r = n.getBoundingClientRect(); return [(r.left - at.left) / k, (r.top - at.top) / k, (r.right - at.left) / k, (r.bottom - at.top) / k]; };
-      const there = [...all.children].filter((n) => n !== e && !n.classList.contains('t-frame')).concat([...stage.querySelectorAll('.ls-scene[data-on="1"] .ls-stamp, .ls-read')]).map(rect), s = o.s || 1, w = e.offsetWidth * s, h = e.offsetHeight * s;
-      const box = (x, y, hang) => { const a = hang === 'cc' ? 'cc' : hang, l = (x / 100) * W - (w * (HANG[a[1]] ?? 0)) / 100, u = (y / 100) * H - (h * (HANG[a[0]] ?? 0)) / 100; return [l, u, l + w, u + h]; }, free = (b) => b[0] >= 0 && b[1] >= 0 && b[2] <= W && b[3] <= H && !there.some((r) => b[0] < r[2] + 16 && b[2] > r[0] - 16 && b[1] < r[3] + 16 && b[3] > r[1] - 16);
-      const ops = [[['over', id, 'find'], null]];
-      if (!free(box(o.x, o.y, o.hang))) {
-        const side = o.x < 34 ? 'l' : o.x > 66 ? 'r' : 'c', X = { l: 4, c: 50, r: 96 }, down = o.hang?.[0] !== 'b', ys = Array.from({ length: 45 }, (_, i) => 6 + i * 2); let got = null;
-        for (const c of [side, 'r', 'l', 'c']) { for (const y of down ? ys : ys.map((v) => 100 - v)) { const g = `${down ? 't' : 'b'}${c}`; if (free(box(X[c], y, g))) { got = [X[c], y, g]; break; } } if (got) break; }
-        if (got) ops.push([['over', id, 'x'], got[0]], [['over', id, 'y'], got[1]], [['over', id, 'hang'], got[2]]);
-      }
+      const e = el.current, stage = e?.closest('.ls-stage'); if (!stage) return;
+      const got = spotFor(e, o, k, stage), ops = [[['over', id, 'find'], null]]; if (got) ops.push([['over', id, 'x'], got[0]], [['over', id, 'y'], got[1]], [['over', id, 'hang'], got[2]]);
       set(ops);
     };
     t = setTimeout(look, 60);
     return () => clearTimeout(t);
   }, [on, o?.find]); // eslint-disable-line react-hooks/exhaustive-deps
-  const it = kept.current, Kind = KINDS[it?.type];
+  /* the away mode's own cards make room for what the user has put there, such as the clock (the user: "move the storm Eric info card so it doesnt cover the
+     current time"): in each window for itself, before it is painted, and again when a card grows */
+  const [spot, setSpot] = useState(null), clear = useRef(null), own = on && id.startsWith('away-') && o?.type !== 'ticker';
+  clear.current = () => { const e = el.current, stage = e?.closest('.ls-stage'); if (!own || !stage) return; const got = spotFor(e, o, k, stage); setSpot((was) => (String(was) === String(got) ? was : got)); };
+  useLayoutEffect(() => { clear.current(); });
+  useEffect(() => { if (!own || !here || !el.current) return undefined; const eye = new ResizeObserver(() => clear.current()); eye.observe(el.current); return () => eye.disconnect(); }, [own, here]);
+  const it = spot && kept.current ? { ...kept.current, x: spot[0], y: spot[1], hang: spot[2] } : kept.current, Kind = KINDS[it?.type];
   if (!here || !Kind) return null;
   const fixed = it.type === 'ticker' || it.type === 'frame', [v, h] = it.hang === 'cc' ? ['c', 'c'] : [it.hang?.[0] || 't', it.hang?.[1] || 'l'], ox = HANG[h] ?? 0, oy = HANG[v] ?? 0;
   const down = (e) => { if (!canMove || fixed || e.button) return; e.preventDefault(); e.stopPropagation(); grip.current = [e.clientX, e.clientY, it.x, it.y]; };
