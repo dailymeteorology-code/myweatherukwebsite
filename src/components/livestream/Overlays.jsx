@@ -9,8 +9,9 @@ import { compass, sunTimes, ukDay, hhmm } from '@/lib/ukvLocation';
 import { round } from '@/lib/stormTracker';
 import { inside, useAir, useCities, useClock, usePlaceNow, useStorm, useStrikes, useTowns, useTracks } from './live';
 import { wanted, warnKey } from './air';
+import { chanceAt, useFrost } from './frost';
 import { snowAt, snowFrame, useSnow } from './snow';
-import { H, W, showsIn } from './model';
+import { AREAS, H, W, inPart, ofUk, showsIn } from './model';
 import { qr } from './qr';
 import { Camera, Own, useOwn } from './Camera';
 import { nowMs } from './clock';
@@ -126,6 +127,17 @@ function Models() {
   const all = useTracks(), s = useStorm(); if (!all?.length) return null; const j = all.filter((m) => m.off != null), most = Math.max(1, ...j.map((m) => m.off));
   return <div className="ls-card board models"><b>Which model has {s?.name || 'it'} right?</b><span>How far each has been from the real centre, on average</span>{all.map((m, i) => <p key={m.id}><strong>{m.off == null ? '' : i + 1}</strong><u style={{ background: m.colour }} /><span>{m.name}</span>{m.off == null ? <small>too new to judge</small> : <><i style={{ width: `${(m.off / most) * 110}px`, background: m.colour }} /><em>{m.off} miles</em></>}</p>)}</div>;
 }
+/* the towns likeliest to see snow in the next 24 hours, each with its likeliest three hours */
+const H3 = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+/* seven of them, none next door to another that is on the list already; Luton always, in its place by its own chance */
+function apart(list) { const out = [], own = list.find((t) => t.name === 'Luton'); for (const t of list) { if (!out.some((x) => Math.hypot((x.lat - t.lat) * 69, (x.lon - t.lon) * 42) < 14)) out.push(t); if (out.length > 6) break; } if (own && !out.includes(own)) out.splice(6, out.length, own); return out; }
+function Odds({ o }) {
+  const f = useFrost(), all = useTowns(), part = o.area === AREAS[1];
+  const top = useMemo(() => (f ? apart(all.filter((t) => ofUk(t) && (!part || inPart(t.lat, t.lon))).map((t) => ({ ...t, ...chanceAt(f, t.lat, t.lon) })).filter((t) => t.p >= 5 || (t.name === 'Luton' && t.p >= 1)).sort((a, b) => b.p - a.p || b.n - a.n)) : []), [f, all, part]);
+  if (!f) return null;
+  return <div className="ls-card board odds"><b>Most likely to see snow</b><span>Towns, the highest chance in three hours</span>{top.length ? top.map((t) => <p key={t.name + t.lat}><span>{t.name}<small>{H3.format(t.ms - 3 * 36e5)} to {HM.format(t.ms)}</small></span><i style={{ width: `${t.p * 1.2}px` }} /><em>{t.p}%</em></p>) : <p className="none">5% or more in no town</p>}</div>;
+}
+
 /* the camera outside, laid over the map (31 Dec 2026, the user: "add a option to overlay my camera of outside onto this as well"): a phone's or this
    computer's, the away mode's too. It is left out while the very same camera fills the scene. */
 const deviceOf = (o, cams) => o.device || Object.keys(cams || {}).sort()[0] || null;
@@ -135,7 +147,7 @@ export const camsOver = (show, scene, cams) => Object.values(show.over || {}).fi
 function Cam({ o, show, canMove, cams, sound, scene }) {
   const mine = useOwn('webcam'), own = o.device === 'own', d = own ? null : deviceOf(o, cams), got = own ? mine : cams?.[d]?.stream;
   if ((!got && !canMove) || (!own && filled(show, scene, cams).includes(d))) return null;
-  return (<div className={`ls-cambox ${(o.shape || 'Wide').toLowerCase()}${show.read ? ' small' : ''}`}><div className="pic">{own ? <Own kind="webcam" canMove={canMove} cam={{ fit: 'fill' }} /> : <Camera stream={got} cam={{ fit: 'fill', ...show.cams?.[d] }} sound={sound && !!show.cams?.[d]?.sound} wait={o.device ? `Waiting for ${show.cams?.[d]?.name || 'the camera'}` : 'Waiting for a camera'} />}</div>{o.title && <p><i />{o.title}</p>}</div>);
+  return (<div className={`ls-cambox ${(o.shape || 'Wide').toLowerCase()}${show.read ? ' small' : o.mid ? ' mid' : ''}`}><div className="pic">{own ? <Own kind="webcam" canMove={canMove} cam={{ fit: 'fill' }} /> : <Camera stream={got} cam={{ fit: 'fill', ...show.cams?.[d] }} sound={sound && !!show.cams?.[d]?.sound} wait={o.device ? `Waiting for ${show.cams?.[d]?.name || 'the camera'}` : 'Waiting for a camera'} />}</div>{o.title && <p><i />{o.title}</p>}</div>);
 }
 function Towns({ o, show }) {
   const all = useTowns(), areas = Object.values(show.draw?.map || {}).filter((s) => s?.k === 'area' && s.done), key = JSON.stringify(areas.map((a) => a.pts));
@@ -150,7 +162,7 @@ const KINDS = {
   points: ({ o }) => <List o={o} />, upnext: ({ o }) => <List o={o} mark />, comment: ({ o }) => <div className="ls-card comment"><span>{o.title}<em>{o.from}</em></span><p>{o.text}</p></div>, words: ({ o }) => <div className="ls-words">{o.title}</div>,
   live: ({ o }) => <div className="ls-live"><i />{o.title || 'Live'}</div>, logo: () => <img className="ls-logo" src="/logo.png" alt="MyWeatherUK" />, clock: Clock, countdown: Countdown, social: Social,
   qr: ({ o }) => <div className="ls-card qr"><Qr text={o.link} />{o.title && <span>{o.title}</span>}</div>, picture: ({ o }) => (o.url ? <img className="ls-pic" src={o.url} alt="" /> : null), frame: ({ o }) => <div className="ls-frame" style={{ borderColor: o.colour || '#0f2f57' }} />,
-  warncount: WarnCount, warncard: WarnCard, strikes: Strikes, place: Place, cities: Cities, gust: Gust, windiest: () => <Board what="windiest" />, coldest: () => <Board what="coldest" />, storm: StormFacts, stormeta: StormEta, sun: Sun, key: Key, towns: Towns, snow: Snow, models: Models, cam: Cam,
+  warncount: WarnCount, warncard: WarnCard, strikes: Strikes, place: Place, cities: Cities, gust: Gust, windiest: () => <Board what="windiest" />, coldest: () => <Board what="coldest" />, storm: StormFacts, stormeta: StormEta, sun: Sun, key: Key, towns: Towns, snow: Snow, odds: Odds, models: Models, cam: Cam,
 };
 const HANG = { t: 0, c: 50, b: 100, l: 0, r: 100 };
 

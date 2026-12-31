@@ -3,6 +3,7 @@
 import { stormAt, toUk, miles, reachesUk } from '../../lib/stormTracker.js';
 import { lastSeen } from '../../lib/radarTimeline.js';
 import { rankOf, spanOf } from '../../lib/warningRules.js';
+import { AREAS, PART } from './model.js';
 import { nowMs } from './clock.js';
 
 /* ── the time ── */
@@ -77,11 +78,12 @@ export function within([lat, lon, z], [west, south, east, north], w = 1920, h = 
 /* ── the away mode: what comes on, one after another, from what there is to show ── */
 export const PARTS = [
   ['now', 'The storm now'], ['ahead', 'Where it goes next'], ['models', 'Every model’s track'], ['radar', 'Radar and forecast'], ['near', 'Close to the storm, near the UK'],
-  ['warnings', 'Each weather warning'], ['lightning', 'Lightning'], ['snow', 'Snow on the ground'], ['wind', 'Strongest winds'], ['cameras', 'Your cameras'],
+  ['warnings', 'Each weather warning'], ['lightning', 'Lightning'], ['snowrisk', 'Chance of snow'], ['snow', 'Snow on the ground'], ['wind', 'Strongest winds'], ['cameras', 'Your cameras'],
 ];
 const UK = [54.7, -4.2, 5.75];
 /**
  * The round, from what there is now: [{ id, part, secs }]. W is what is known: { storm: { track, name } | null, models, warnings, strikes, snow (deepest at a town, cm),
+ * odds: { uk, part, until } (the highest chance of snow at a town in the next 24 hours, %, and at one in the Midlands, the south and Wales),
  * gust (the strongest now, mph), cams (how many are connected) }; skip: { part: true } is what the user left out.
  */
 export function round(W, skip = {}, pace = 1) {
@@ -90,6 +92,8 @@ export function round(W, skip = {}, pace = 1) {
   add('radar', 46);
   for (const w of (W.warnings || []).slice(0, 6)) add('warnings', readSecs(w) + 3, { key: warnKey(w) });      // each until it has been read to its end
   if (W.strikes > 0) add('lightning', 26);
+  if (W.odds?.uk >= 5) add('snowrisk', 26, { key: 'uk' });
+  if (W.odds?.part >= 5) add('snowrisk', 32, { key: 'part' });         // (from the whole UK the map goes closer to them)
   if (W.snow >= 1) add('snow', 34);
   if (W.gust >= 35) add('wind', 24);
   for (let i = 0; i < Math.min(3, W.cams || 0); i += 1) add('cameras', 26, { key: String(i), cam: i });
@@ -120,6 +124,7 @@ export function made(p, W, since) {
     case 'near': return radar({ view: { radar: [here.lat, here.lon, 7] }, time: play(-120, 0, 1), layers: { ...layers, isobars: true } }, { ...say(`${name} on the radar`, here ? `${Math.round(here.hpa)} hPa, ${eta2}` : ''), ...side('storm') });
     case 'warnings': return radar({ view: { radar: W.views?.[p.key] || UK }, time: { mode: 'live' }, layers: { ...layers, warnings: true, storm: false } }, {}, p.key);
     case 'lightning': return radar({ view: { radar: W.views?.lightning || UK }, time: { mode: 'live' }, layers }, { ...say('Lightning now', 'Every strike of the last hour, the newest in white'), ...side('strikes') });
+    case 'snowrisk': { const near = p.key === 'part', by = W.odds?.until ? `until ${DHM.format(W.odds.until)}` : 'over the next 24 hours'; return radar({ view: { radar: near ? viewOf(PART, { left: 70, right: 620, top: 110, bottom: 190 }) : viewOf([[50, -7.8], [59.2, 1.8]], { left: 120, right: 620, top: 90, bottom: 120 }) }, time: { mode: 'live' }, layers: { ...layers, radar: false, lightning: false, storm: false, risk: true } }, { ...say('Chance of snow', near ? `The Midlands, the south and Wales, ${by}` : `Across the UK, ${by}`), ...side('odds', { area: AREAS[near ? 1 : 0] }) }); }
     case 'snow': return radar({ view: { radar: W.views?.snow || UK }, time: play(0, 540, 0.8), layers: { ...layers, radar: true, snow: true, storm: false } }, { ...say('Snow on the ground', 'Now, and over the next hours'), ...side('snow') });
     case 'wind': return radar({ view: { radar: UK }, time: { mode: 'live' }, layers: { ...layers, isobars: !!here } }, { ...say('The strongest winds now', 'Gusts in the largest cities'), ...side('windiest') });
     case 'cameras': return { scene: `cam${p.cam}`, slots: { 0: { type: 'camera', device: W.devices?.[p.cam] || null } }, map: null, over: {} };
@@ -129,10 +134,13 @@ export function made(p, W, since) {
 /** The weather that brings a part on, where its matter is that weather; the others are glided to. */
 export const crossOf = (part, how) => (how === 'smooth' ? null : { snow: 'flakes', lightning: 'strike', wind: 'gust' }[part] || null);
 export const nameOf = (p) => (p ? (p.part === 'warnings' && 'Weather warning') || PARTS.find(([k]) => k === p.part)?.[1] || '' : '');
+/* the camera over the map in the away mode: smaller, and from the lower left, where the words and the keys stand, to where the part's own map has sea: over the
+   Atlantic when it is the whole UK, in the lower middle when it is closer or the storm's */
+const LOW = ['now', 'ahead', 'models', 'snow'], dock = (o, p) => ({ mid: true, ...(p.part === 'warnings' || o.x >= 40 || o.y <= 45 ? {} : LOW.includes(p.part) || p.key === 'part' ? { x: 53, y: 91.5, hang: 'bc' } : { x: 4, y: 41, hang: 'cl' }) });
 /** The show as it stands while the away mode runs one part: the user's own is left as it is, for when they are back. A change has three steps, `phase`:
     leave (the cards of the old part go), move (the camera, or one scene into the next) and say (the new cards come, and the time starts to run). */
 export function awayShow(show, p, W, cut, since, { phase = 'say', next = null, ends = 0 } = {}) {
-  const m = made(p, W, since), id = `away-${m.scene}${p.side || ''}`, says = phase === 'say', keep = Object.fromEntries(Object.entries(show.over || {}).filter(([, o]) => o && ['logo', 'live', 'clock', 'frame', 'qr', 'social', 'cam'].includes(o.type)).map(([k, o]) => [k, { ...o, in: 'all' }]));
+  const m = made(p, W, since), id = `away-${m.scene}${p.side || ''}`, says = phase === 'say', keep = Object.fromEntries(Object.entries(show.over || {}).filter(([, o]) => o && ['logo', 'live', 'clock', 'frame', 'qr', 'social', 'cam'].includes(o.type)).map(([k, o]) => [k, { ...o, in: 'all', ...(o.type === 'cam' ? dock(o, p) : {}) }]));
   const laid = says ? Object.fromEntries(Object.entries(m.over).map(([k, o]) => [`away-${p.part}-${k}`, { ...o, entrance: k === 'side' ? 'come2' : 'come1' }])) : {};
   return { ...show, live: id, cut, phase, trans: { pick: p.cross || 'glide', speed: 1 }, scenes: { ...show.scenes, [id]: { name: '', layout: 'full', slots: m.slots } }, order: [...(show.order || []), id], tool: null, draw: {}, aim: null, read: (says && m.read) || null,
     map: m.map ? { ...show.map, stamp: true, ...m.map, layers: { ...m.map.layers }, view: { ...show.map?.view, ...m.map.view } } : show.map,

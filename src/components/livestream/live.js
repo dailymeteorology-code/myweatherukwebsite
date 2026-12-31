@@ -58,10 +58,12 @@ export const CITIES = [['London', 51.507, -0.128], ['Birmingham', 52.48, -1.9], 
 const NO = [];
 export function useCities(wants = true) { const now = useNowAt(wants ? CITIES : NO); return useMemo(() => CITIES.map((c, i) => ({ ...c, now: skyOf(now[i], c) })).filter((c) => c.now), [now]); }
 
+/* Luton stands for its part of the country, not Milton Keynes (31 Dec 2026, the user: "replace MK with Luton"), each town always with its own numbers */
+const LEFT = new Set(['Milton Keynes', 'Bletchley', 'Wolverton', 'Newport Pagnell']);
 let towns = null;
 export function useTowns(wants = true) {
   const [t, set] = useState([]);
-  useEffect(() => { if (!wants) return undefined; let on = true; towns ||= fetch('/geo/uk-ie-towns.json').then((r) => r.json()).then((j) => j.rows.map(([name, lon, lat, n]) => ({ name, lon, lat, n }))).catch(() => { towns = null; return []; }); towns.then((x) => on && set(x)); return () => { on = false; }; }, [wants]);
+  useEffect(() => { if (!wants) return undefined; let on = true; towns ||= fetch('/geo/uk-ie-towns.json').then((r) => r.json()).then((j) => j.rows.filter((r) => !LEFT.has(r[0])).map(([name, lon, lat, n]) => ({ name, lon, lat, n }))).catch(() => { towns = null; return []; }); towns.then((x) => on && set(x)); return () => { on = false; }; }, [wants]);
   return t;
 }
 export function inside(ring, lat, lon) {

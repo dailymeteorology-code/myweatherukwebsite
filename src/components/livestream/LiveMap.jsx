@@ -18,8 +18,10 @@ import { Shapes } from './Draw';
 import { airAt, useClock, useStormData, useTowns, useTracks } from './live';
 import { nearestTo, newest, played, playing, timeOf, wanted, warnKey, within } from './air';
 import { glide, moving } from './glide';
+import { CHANCES, chanceAt, paintChance, stepOf, useFrost } from './frost';
 import { BOX, KEY, paintSnow, snowAt, snowFrame, useSnow } from './snow';
 import { nowMs, onNews } from './clock';
+import { ofUk } from './model';
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
 const BASES = { dark: ['Canvas/World_Dark_Gray_Base', 'Canvas/World_Dark_Gray_Reference'], light: ['Canvas/World_Light_Gray_Base', 'Canvas/World_Light_Gray_Reference'], photo: ['World_Imagery', 'Reference/World_Boundaries_and_Places'] };
@@ -44,6 +46,9 @@ async function unpacked(url) {
 let warnedOutlines = new Map();
 export const outlineFor = (w) => { const own = areaOf(w); if (own) return Promise.resolve(own); const names = placesNamed(w), key = names.join('|'); if (!warnedOutlines.has(key)) warnedOutlines.set(key, outlinesOf(names).catch(() => { warnedOutlines.delete(key); return null; })); return warnedOutlines.get(key); };
 
+/* how wide some words are at the size of a town's sign */
+let ruler = null; const wideAs = (t) => { if (!ruler) { ruler = document.createElement('canvas').getContext('2d'); ruler.font = `700 21px ${getComputedStyle(document.body).fontFamily}`; } return ruler.measureText(t).width; };
+
 export default function LiveMap({ what, show, set, canMove, onReady }) {
   const el = useRef(null), map = useRef(null), put = useRef({}), [size, setSize] = useState([0, 0]), [, turn] = useState(0);
   const M = show.map || {}, on = M.layers || {}, storm = what === 'storm', view = M.view?.[what] || null, base = storm && !M.stormBase ? 'dark' : M.base || 'dark';
@@ -53,7 +58,7 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   useEffect(() => {
     const m = L.map(el.current, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 140, wheelDebounceTime: 16, zoomAnimation: false, fadeAnimation: true, minZoom: 2, maxZoom: 13, keyboard: false, doubleClickZoom: false, inertia: true, dragging: !!canMove, scrollWheelZoom: !!canMove, touchZoom: !!canMove, boxZoom: false }).setView([54.9, -4.2], 5);
     if (import.meta.env.DEV) el.current.__map = m;
-    for (const [n, z] of [['sat', 210], ['snow', 270], ['radar', 300], ['radar2', 301], ['sat2', 215], ['warn', 320], ['iso', 420], ['roads', 330], ['track', 440], ['names', 460]]) { const p = m.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
+    for (const [n, z] of [['sat', 210], ['snow', 270], ['risk', 272], ['radar', 300], ['radar2', 301], ['sat2', 215], ['warn', 320], ['iso', 420], ['roads', 330], ['track', 440], ['names', 460]]) { const p = m.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
     map.current = m;
     let raf = 0; const draw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; turn((x) => x + 1); }); };
     m.on('move zoom resize viewreset', draw);
@@ -69,9 +74,9 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     const a = L.tileLayer(`${ESRI}/${ground}/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: base === 'photo' ? 17 : 14, className: 'ls-tile', keepBuffer: 3 }).addTo(m);
     a.once('load', told);
     const t = setTimeout(told, 1800);
-    const b = on.names !== false ? L.tileLayer(`${ESRI}/${names}/MapServer/tile/{z}/{y}/{x}`, { pane: 'names', maxNativeZoom: base === 'photo' ? 13 : 14, className: 'ls-tile' }).addTo(m) : null;
+    const b = on.names !== false && !on.risk ? L.tileLayer(`${ESRI}/${names}/MapServer/tile/{z}/{y}/{x}`, { pane: 'names', maxNativeZoom: base === 'photo' ? 13 : 14, className: 'ls-tile' }).addTo(m) : null;
     return () => { clearTimeout(t); if (map.current) { a.remove(); b?.remove(); } };
-  }, [base, on.names]);
+  }, [base, on.names, on.risk]);
 
   /* ── the view: the show's, whatever the size of the slot; moved here, it is everyone's ── */
   const data = useStormData(), track = data?.track, here = track ? stormAt(track, now) : null;
@@ -191,6 +196,16 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   }, [lying]);
   const deep = useMemo(() => (lying ? towns.map((t) => ({ ...t, cm: Math.round(snowAt(lying, t.lat, t.lon) ?? 0) })).filter((t) => t.cm >= 1) : []), [lying, towns]);
 
+  /* ── the chance of snow, with the towns' own numbers in place of the map's names ── */
+  const riskOn = !storm && !!on.risk, risk = useFrost(riskOn), cities = useTowns(riskOn);
+  useEffect(() => {
+    const p = put.current; if (!risk) { p.risk?.setOpacity(0); return; }
+    if (p.riskOf !== risk) { p.riskCv ||= document.createElement('canvas'); paintChance(p.riskCv, risk); p.riskOf = risk; }
+    if (!p.risk) p.risk = new CanvasOverlay(p.riskCv, BOX, { pane: 'risk', opacity: 0.92, interactive: false }).addTo(map.current);
+    p.risk.setOpacity(0.92);
+  }, [risk]);
+  const odds = useMemo(() => (risk ? cities.filter(ofUk).map((t) => ({ ...t, p: chanceAt(risk, t.lat, t.lon)?.p })).filter((t) => t.p != null).sort((a, b) => b.n - a.n) : []), [risk, cities]);
+
   /* ── main roads ── */
   useEffect(() => {
     if (!on.roads) return undefined;
@@ -239,6 +254,8 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const path = (list) => `M${list.map((p) => to([p.lat, p.lon]).map((x) => x.toFixed(1)).join(' ')).join('L')}`;
   const every = next.filter((p) => new Date(p.ms).getUTCHours() % 6 === 0), hp = showStorm ? to([spot.lat, spot.lon]) : null, small = size[0] < 900;
   const shots = []; if (deep.length && m) for (const t of [...deep].sort((a, b) => (b.n || 0) - (a.n || 0))) { const [x, y] = to([t.lat, t.lon]); if (x > 40 && y > 40 && x < size[0] - 40 && y < size[1] - 40 && !shots.some((s) => Math.abs(s.x - x) < 104 && Math.abs(s.y - y) < 46)) shots.push({ x, y, cm: t.cm, name: t.name }); if (shots.length > 44) break; }
+  /* the largest towns first, none over another, and no more than leave the map to be seen */
+  const signs = [], far = want[2] < 7; if (odds.length && m) for (const t of odds) { const [x, y] = to([t.lat, t.lon]), h = small ? 20 : 38, w = wideAs(`${t.name} ${t.p}%`) * (small ? 0.55 : 1) + (small ? 26 : 62), gap = small ? 6 : far ? 30 : 22; if (x > w / 2 + 12 && y > 30 && x < size[0] - w / 2 - 12 && y < size[1] - (small ? 14 : 90) && (small || x - w / 2 > 610 || y < size[1] - 400) && !signs.some((s) => Math.abs(s.x - x) < (s.w + w) / 2 + gap && Math.abs(s.y - y) < h + gap)) signs.push({ x, y, w, p: t.p, name: t.name }); if (signs.length >= (far ? 16 : 24)) break; }
   const fc = step?.kind === 'ahead', label = step && (radarOn || storm) ? `${fc ? 'Forecast' : storm ? 'Satellite' : 'Radar'} ${(storm || Math.abs(step.valid - now) > 6 * 36e5 ? DAYTIME : TIME).format(step.valid)}` : null;
   const bar = T.mode !== 'live' && list.length > 1 && M.bar !== false ? list : null, places = bar ? radarPlaces(bar) : [], on2 = bar ? Math.max(0, bar.indexOf(step)) : 0, turnAt = bar ? places[newest(bar)] ?? 1 : 1;
   const grab = (e) => { if (!canMove || !bar || (e.type === 'pointermove' && !e.buttons)) return; const r = e.currentTarget.getBoundingClientRect(), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), i = places.reduce((b, p, n) => (Math.abs(p - x) < Math.abs(places[b] - x) ? n : b), 0); set(['map', 'time'], { ...T, mode: 'still', at: bar[i].valid }); };
@@ -265,9 +282,11 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
       {label && !small && M.stamp !== false && (<div className={`ls-stamp ls-fix${fc ? ' fc' : ''}`} data-at="tc tl tr bc" data-near="220"><p>{label}{step.kind === 'between' ? <i>Estimated</i> : null}</p>
         {bar && <div className="ls-time" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab(e); }} onPointerMove={grab}><span style={{ width: `${turnAt * 100}%` }} /><u style={{ left: `${turnAt * 100}%` }} /><b style={{ left: `${places[on2] * 100}%` }} /></div>}</div>)}
       {lying && !small && <div className="ls-key2 ls-fix" data-at="bl br tl tr"><p>Snow on the ground, {TIME.format(lying.ms)}</p><div>{KEY.map((x) => <span key={x.v}><i style={{ background: `rgb(${x.c.slice(0, 3).join(',')})` }} />{x.v}</span>)}<em>cm</em></div><small>MWUK SHORT, from the run of {TIME.format(Date.parse(snow.run))}</small></div>}
+      {signs.map((s) => { const c = stepOf(s.p); return <div key={s.name + s.x.toFixed(0)} className={`ls-odds${small ? ' small' : ''}${c ? '' : ' few'}`} style={{ left: s.x, top: s.y }}><i style={{ background: c ? `rgb(${c.c.slice(0, 3)})` : 'transparent' }} />{s.name}<b>{s.p < 1 ? '<1' : s.p}%</b></div>; })}
+      {risk && !small && <div className="ls-key2 ls-fix odds" data-at="bl br tl tr"><p>Chance of snow until {DAYTIME.format(risk.until)}</p><div>{CHANCES.map((x) => <span key={x.v}><i style={{ background: x.c }} />{x.v}</span>)}<em>%</em></div><small>The highest in any three hours. MWUK FROST, {risk.members ? `${risk.members} forecasts, ` : ''}run of {TIME.format(Date.parse(risk.run))}</small></div>}
       {ways.length > 0 && !small && !ranked && <div className="ls-key2 ls-fix ways" data-at="bl br tl tr"><p>Model tracks</p>{ways.map((w) => <span key={w.id}><i style={{ background: w.colour }} />{w.name}</span>)}</div>}
       {storm && data && !here && <div className="ls-nothing">No named storm to follow at the moment</div>}
-      <div className="ls-credit">{storm ? 'Satellite © EUMETSAT · ' : 'Radar © Met Office · '}Map © Esri</div>
+      <div className="ls-credit">{storm ? 'Satellite © EUMETSAT · ' : radarOn ? 'Radar © Met Office · ' : ''}Map © Esri</div>
     </div>
   );
 }

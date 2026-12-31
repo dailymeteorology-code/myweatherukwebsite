@@ -61,6 +61,10 @@ export function sitePath(text, here = 'https://myweatheruk.com') {
 
 /* ── overlays. f: what the panel asks for [key, name, kind, options or hint]; at: where it stands first, the point of the frame and of itself it hangs by ── */
 const TEXT = 'text', LONG = 'long', PLACE = 'place', PICK = 'pick', TIME = 'time', PIC = 'picture', YES = 'yes';
+/* the chance of snow: the whole of it, or the Midlands, the south and Wales together */
+export const AREAS = ['The whole UK', 'Midlands, south and Wales'], PART = [[50.05, -5.5], [53.35, 1.8]], inPart = (la, lo) => la >= PART[0][0] && la <= PART[1][0] && lo >= PART[0][1] && lo <= PART[1][1];
+/** A town (of 20,000 people or more) of the UK, not of the Republic of Ireland, whose towns are on the same list. */
+export const ofUk = (t) => t.n >= 20000 && (t.lon > -5.35 || t.lat > 55.4 || (t.lat > 54.05 && t.lon > -8.18 && !(t.lon < -7.5 && t.lat > 54.65)));
 export const OVERLAYS = [
   { id: 'headline', name: 'Headline', group: 'Words', at: [4, 88, 'bl'], d: { title: 'Storm Éric', text: 'Live coverage through the night' }, f: [['title', 'Headline', TEXT], ['text', 'Line below', TEXT]] },
   { id: 'nametag', name: 'Name tag', group: 'Words', at: [4, 88, 'bl'], d: { title: 'MyWeatherUK', text: 'Live from the studio' }, f: [['title', 'Name', TEXT], ['text', 'Line below', TEXT]] },
@@ -95,6 +99,7 @@ export const OVERLAYS = [
   { id: 'sun', name: 'Sunrise and sunset', group: 'Weather', at: [4, 88, 'bl'], d: { place: { name: 'Dunstable', lat: 51.886, lon: -0.521 } }, f: [['place', 'Place', PLACE]] },
   { id: 'key', name: 'Radar colours', group: 'Weather', at: [4, 94, 'bl'], d: {}, f: [] },
   { id: 'snow', name: 'Snow on the ground', group: 'Weather', at: [96, 50, 'cr'], d: {}, f: [] },
+  { id: 'odds', name: 'Most likely to see snow', group: 'Weather', at: [96, 50, 'cr'], d: { area: AREAS[0] }, f: [['area', 'Shows', PICK, AREAS]] },
   { id: 'models', name: 'Which model has it right', group: 'Weather', at: [96, 50, 'cr'], d: {}, f: [] },
   { id: 'towns', name: 'Towns in your area', group: 'Weather', at: [4, 50, 'cl'], d: { title: 'In this area' }, f: [['title', 'Heading', TEXT]] },
 ];

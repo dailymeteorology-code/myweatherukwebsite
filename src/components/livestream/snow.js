@@ -32,33 +32,35 @@ export const useSnow = (on = true) => useSyncExternalStore(on ? join : apart, on
 /** The hour nearest to a moment. */
 export const snowFrame = (s, ms) => s.frames.reduce((b, f) => (!b || Math.abs(f.ms - ms) < Math.abs(b.ms - ms) ? f : b), null);
 /** How deep it lies at a place, cm; null outside the squares. */
-export function snowAt(f, lat, lon) {
-  if (!f) return null; const [x, y] = toMap(lon, lat), i = Math.floor((x - GRID.x0) / GRID.d), j = Math.floor((GRID.yt - y) / GRID.d);
-  if (i < 0 || j < 0 || i >= GRID.nx || j >= GRID.ny) return null; const v = f.t[f.q[j * GRID.nx + i]]; return Number.isFinite(v) ? v : null;
-}
+export function snowAt(f, lat, lon) { const n = f ? squareAt(lat, lon) : -1, v = n < 0 ? NaN : f.t[f.q[n]]; return Number.isFinite(v) ? v : null; }
+/** The square a place is in; -1 outside them. */
+export function squareAt(lat, lon) { const [x, y] = toMap(lon, lat), i = Math.floor((x - GRID.x0) / GRID.d), j = Math.floor((GRID.yt - y) / GRID.d); return i < 0 || j < 0 || i >= GRID.nx || j >= GRID.ny ? -1 : j * GRID.nx + i; }
 
 /* ── its picture: on the map's own projection, softened between the squares ── */
-export const BOX = [[49.6, -10.9], [61, 2.3]]; const W = 1000, merc = (la) => Math.log(Math.tan(Math.PI / 4 + (la * Math.PI) / 360)), TOP = merc(BOX[1][0]), LOW = merc(BOX[0][0]);
-const H = Math.round((W * (TOP - LOW)) / (((BOX[1][1] - BOX[0][1]) * Math.PI) / 180)), N = 10; let where = null;
-function places() {                                            // which square each tenth pixel is on; those between are on the straight line
-  if (where) return where; const nx = Math.ceil(W / N) + 2, ny = Math.ceil(H / N) + 2, a = new Float32Array(nx * ny * 2);
+export const BOX = [[49.6, -10.9], [61, 2.3]]; const merc = (la) => Math.log(Math.tan(Math.PI / 4 + (la * Math.PI) / 360)), TOP = merc(BOX[1][0]), LOW = merc(BOX[0][0]), N = 10, where = new Map();
+function places(W, H) {                                        // which square each tenth pixel is on; those between are on the straight line
+  if (where.has(W)) return where.get(W); const nx = Math.ceil(W / N) + 2, ny = Math.ceil(H / N) + 2, a = new Float32Array(nx * ny * 2);
   for (let j = 0; j < ny; j += 1) { const lat = (2 * Math.atan(Math.exp(TOP - ((j * N) / H) * (TOP - LOW))) - Math.PI / 2) * (180 / Math.PI); for (let i = 0; i < nx; i += 1) { const [x, y] = toMap(BOX[0][1] + ((i * N) / W) * (BOX[1][1] - BOX[0][1]), lat); a[(j * nx + i) * 2] = (x - GRID.x0) / GRID.d - 0.5; a[(j * nx + i) * 2 + 1] = (GRID.yt - y) / GRID.d - 0.5; } }
-  where = { a, nx }; return where;
+  where.set(W, { a, nx }); return where.get(W);
 }
 export const KEY = [1, 3, 6, 12, 25, 50].map((v) => ({ v, c: colourAt({ ...scaleFor('snow_depth'), floor: null }, v) }));
-export function paintSnow(cv, f) {
-  if (cv.width !== W) { cv.width = W; cv.height = H; }
-  const g = cv.getContext('2d'), im = g.createImageData(W, H), o = im.data, { a, nx } = places(), { q, t } = f, sc = scaleFor('snow_depth'), look2 = new Map();
-  const col = (v) => { const k = Math.round(v * 10); if (!look2.has(k)) look2.set(k, colourAt(sc, v)); return look2.get(k); };
+/** The 2 km squares q (a byte each, 255 none; t: what the bytes stand for, themselves without it) painted W pixels wide in the colours of col(value). */
+export function paintGrid(cv, W, q, col, t = null) {
+  const H = Math.round((W * (TOP - LOW)) / (((BOX[1][1] - BOX[0][1]) * Math.PI) / 180)); if (cv.width !== W) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d'), im = g.createImageData(W, H), o = im.data, { a, nx } = places(W, H);
   for (let y = 0; y < H; y += 1) {
     const j = Math.floor(y / N), v = (y % N) / N;
     for (let x = 0; x < W; x += 1) {
-      const i = Math.floor(x / N), u = (x % N) / N, k = (j * nx + i) * 2, l = k + nx * 2, mix = (n) => (a[k + n] * (1 - u) + a[k + 2 + n] * u) * (1 - v) + (a[l + n] * (1 - u) + a[l + 2 + n] * u) * v, gx = mix(0), gy = mix(1), c = Math.floor(gx), r = Math.floor(gy);
+      const i = Math.floor(x / N), u = (x % N) / N, k = (j * nx + i) * 2, l = k + nx * 2, e = 1 - u, h = 1 - v, gx = (a[k] * e + a[k + 2] * u) * h + (a[l] * e + a[l + 2] * u) * v, gy = (a[k + 1] * e + a[k + 3] * u) * h + (a[l + 1] * e + a[l + 3] * u) * v, c = Math.floor(gx), r = Math.floor(gy);
       if (c < 0 || r < 0 || c >= GRID.nx - 1 || r >= GRID.ny - 1) continue;
       const n = r * GRID.nx + c, A = q[n], B = q[n + 1], C = q[n + GRID.nx], D = q[n + GRID.nx + 1]; if (!(A | B | C | D) || (A === 255 && B === 255 && C === 255 && D === 255)) continue;
-      const p = gx - c, s = gy - r, z = (e) => (e === 255 ? 0 : t[e]), d = (z(A) * (1 - p) + z(B) * p) * (1 - s) + (z(C) * (1 - p) + z(D) * p) * s, rgb = col(d); if (!rgb) continue;
-      const m = (y * W + x) * 4; [o[m], o[m + 1], o[m + 2]] = rgb; o[m + 3] = rgb[3] ?? 230;
+      const p = gx - c, s = gy - r, z = (b) => (b === 255 ? 0 : t ? t[b] : b), rgb = col((z(A) * (1 - p) + z(B) * p) * (1 - s) + (z(C) * (1 - p) + z(D) * p) * s); if (!rgb) continue;
+      const m = (y * W + x) * 4; o[m] = rgb[0]; o[m + 1] = rgb[1]; o[m + 2] = rgb[2]; o[m + 3] = rgb[3] ?? 230;
     }
   }
   g.putImageData(im, 0, 0);
+}
+export function paintSnow(cv, f) {
+  const sc = scaleFor('snow_depth'), had = new Map(), col = (v) => { const k = Math.round(v * 10); if (!had.has(k)) had.set(k, colourAt(sc, v)); return had.get(k); };
+  paintGrid(cv, 1000, f.q, col, f.t);
 }

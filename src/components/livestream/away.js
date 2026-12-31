@@ -7,11 +7,13 @@ import { after, awayShow, crossOf, round, viewOf, wanted, warnKey } from './air'
 import { moving } from './glide';
 import { useCities, useClock, useStorm, useStrikes, useTowns, useTracks } from './live';
 import { warnView } from './Read';
+import { chanceAt, useFrost } from './frost';
+import { inPart, ofUk } from './model';
 import { snowAt, snowFrame, useSnow } from './snow';
 import { nowMs } from './clock';
 
 export function useAway(show, cams, tellPart) {
-  const on = !!show.away?.on, now = useClock(20e3), storm = useStorm(), tracks = useTracks(on), strikes = useStrikes(on), cities = useCities(on), snow = useSnow(on), towns = useTowns(on), { mergedActive, mergedUpcoming } = useWarnings({ poll: 45e3 });
+  const on = !!show.away?.on, now = useClock(20e3), storm = useStorm(), tracks = useTracks(on), strikes = useStrikes(on), cities = useCities(on), snow = useSnow(on), frost = useFrost(on), towns = useTowns(on), { mergedActive, mergedUpcoming } = useWarnings({ poll: 45e3 });
   const warnings = useMemo(() => wanted([...mergedActive, ...mergedUpcoming], show.warn, now), [mergedActive, mergedUpcoming, show.warn, now]), [views, setViews] = useState({}), devices = Object.keys(cams || {}).filter((d) => cams[d]?.stream).sort();
   const keys = warnings.map(warnKey).join(), laid = Object.values(show.over || {}).some((o) => o?.type === 'cam' && o.on && (o.device === 'own' || devices.length > 0));
   useEffect(() => { if (!on) return undefined; let alive = true; warnings.forEach((w) => { const k = warnKey(w); if (!views[k] || views[k].cam !== laid) warnView(w, laid).then((v) => { if (alive && v) setViews((s) => ({ ...s, [k]: Object.assign(v, { cam: laid }) })); }); }); return () => { alive = false; }; }, [on, keys, laid]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -19,7 +21,8 @@ export function useAway(show, cams, tellPart) {
   const [bolts, setBolts] = useState(null), some = on && strikes?.lastHour > 0;
   useEffect(() => { if (!some) { setBolts(null); return undefined; } let alive = true; const go = () => { const n = nowMs(); fetch(`/api/lightning/strikes?from=${n - 36e5}&to=${n}&region=uk&uk=all`).then((r) => r.json()).then((j) => { const p = [], a = j.strikes || []; for (let i = 0; i + 3 < a.length; i += 4) p.push([a[i + 1], a[i + 2]]); if (alive && p.length) setBolts(viewOf(p, { left: 260, right: 620, top: 220, bottom: 260, most: 7.6, least: 5.4 })); }).catch(() => {}); }; go(); const t = setInterval(go, 120e3); return () => { alive = false; clearInterval(t); }; }, [some]);
   const lying = useMemo(() => { const f = snowFrame(snow, now); return f ? towns.map((t) => [t.lat, t.lon, snowAt(f, t.lat, t.lon) ?? 0]).filter((t) => t[2] >= 0.5) : []; }, [snow, towns, now]);
-  const W = { now, storm, models: tracks?.length || 0, warnings, strikes: strikes?.lastHour || 0, snow: Math.max(0, ...lying.map((t) => Math.round(t[2]))), gust: Math.max(0, ...cities.map((c) => c.now.gust || 0)), cams: devices.length, devices, views: { ...views, lightning: bolts, snow: lying.length ? viewOf(lying, { left: 220, right: 700, top: 200, bottom: 260, most: 7.2, least: 5.75 }) : null } };
+  const odds = useMemo(() => { if (!frost) return null; let uk = 0, part2 = 0; for (const t of towns) { if (!ofUk(t)) continue; const c = chanceAt(frost, t.lat, t.lon)?.p || 0; uk = Math.max(uk, c); if (inPart(t.lat, t.lon)) part2 = Math.max(part2, c); } return { uk, part: part2, until: frost.until }; }, [frost, towns]);
+  const W = { now, storm, odds, models: tracks?.length || 0, warnings, strikes: strikes?.lastHour || 0, snow: Math.max(0, ...lying.map((t) => Math.round(t[2]))), gust: Math.max(0, ...cities.map((c) => c.now.gust || 0)), cams: devices.length, devices, views: { ...views, lightning: bolts, snow: lying.length ? viewOf(lying, { left: 220, right: 700, top: 200, bottom: 260, most: 7.2, least: 5.75 }) : null } };
   const list = round(W, show.away?.skip, show.away?.pace), known = useRef({}); known.current = { W, list };
   /* a change goes in steps, one after the other: the old cards go, the camera moves, and only once all is still the new ones come and the time runs */
   const [part, setPart] = useState(null), was = useRef([]), side = useRef(''), how = show.away?.cross;

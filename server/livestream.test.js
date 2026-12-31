@@ -191,5 +191,20 @@ test('a warning that is over goes, and its words have no list of places', () => 
 });
 test('the camera over the map stays on in the away mode', () => {
   const s = awayShow({ over: { c: { type: 'cam', on: true, in: 'radar' }, t: { type: 'towns', on: true } }, scenes: {}, order: [] }, { part: 'radar', key: '', secs: 20 }, { now: T0, warnings: [] }, 1, T0);
-  assert.equal(s.over.c.in, 'all'); assert.equal(s.over.t, undefined);
+  assert.equal(s.over.c.in, 'all'); const low = { over: { c: { type: 'cam', on: true, x: 4, y: 85, hang: 'bl' } }, scenes: {}, order: [] }, at = (part) => awayShow(low, { part, key: '', secs: 20 }, { now: T0, warnings: [] }, 1, T0).over.c.hang; assert.deepEqual([at('radar'), at('ahead'), at('warnings')], ['cl', 'bc', 'bl']); assert.equal(s.over.t, undefined);
+});
+
+/* ── the chance of snow (31 Dec 2026, the user: "a auto play layer which shows the percentage risk of snow across the UK, then … midlands, south and wales") ── */
+import { made } from '../src/components/livestream/air.js';
+import { AREAS, inPart, ofUk } from '../src/components/livestream/model.js';
+test('the chance of snow comes on for the whole UK and then closer, and only while there is one', () => {
+  const ids = (odds) => round({ now: T0, warnings: [], odds }).map((p) => p.id);
+  assert.deepEqual(ids({ uk: 49, part: 42 }), ['radar', 'snowrisk-uk', 'snowrisk-part']); assert.deepEqual(ids({ uk: 30, part: 2 }), ['radar', 'snowrisk-uk']); assert.deepEqual(ids({ uk: 3, part: 1 }), ['radar']);
+  const W = { now: T0, warnings: [], odds: { uk: 49, part: 42, until: T0 + 27 * 60 * M } }, all = made({ part: 'snowrisk', key: 'uk' }, W, T0), near = made({ part: 'snowrisk', key: 'part' }, W, T0);
+  assert.ok(near.map.view.radar[2] > all.map.view.radar[2] + 0.7); assert.equal(near.map.layers.risk, true); assert.equal(near.map.layers.radar, false);
+  assert.equal(near.over.side.area, AREAS[1]); assert.equal(near.over.words.text, 'The Midlands, the south and Wales, until Friday 15:00');
+});
+test('Luton, Cardiff and Norwich are in the closer part, Leeds is not; Dublin and Letterkenny are not UK towns, Derry is', () => {
+  assert.ok(inPart(51.88, -0.42) && inPart(51.48, -3.18) && inPart(52.63, 1.3) && !inPart(53.8, -1.55));
+  const t = (lat, lon) => ofUk({ n: 90000, lat, lon }); assert.ok(!t(53.35, -6.26) && !t(54.95, -7.73) && !t(54.0, -6.4) && t(54.997, -7.32) && t(54.6, -5.93) && t(50.27, -5.05));
 });
