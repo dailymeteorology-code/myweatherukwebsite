@@ -72,7 +72,7 @@ import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES, SNOW_AMOUNT_LEVELS, cmText } from '@
 
 const GROUP_ORDER = ['Precipitation', 'Snow & ice', 'Temperature', 'Wind & pressure', 'Cloud & visibility', 'Convection', 'Sea & waves', 'Air quality', 'Upper air', 'Radiation & surface'];
 const FRAMES = { screen: { label: 'Screen', a: null }, square: { label: '1:1', a: 1 }, wide: { label: '16:9', a: 16 / 9 }, story: { label: '9:16', a: 9 / 16 }, portrait: { label: '4:5', a: 4 / 5 } };
-const SHORT_NAMES = { consensus: 'MWUK', consensus_eu: 'MWUK Europe', mix_eu: 'MWUK SHORT Europe', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
+const SHORT_NAMES = { consensus: 'MWUK', consensus_eu: 'MWUK Europe', mix_eu: 'MWUK SHORT Europe', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', ifs9: 'ECMWF 9 km', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
 /* models whose runs are fixed moments in the past (the Storm replays: each run is a storm, mdata/replays.py):
    never "newer" or "next", and the tools that read today's GFS are not offered */
 const STATIC_RUNS = new Set(['replay']);
@@ -80,7 +80,7 @@ const STATIC_RUNS = new Set(['replay']);
 const MODEL_INFO = {
   frost: ['MyWeatherUK', '2 km', 'MyWeatherUK’s own snow model'],
   ukv: ['Met Office', '2 km', 'Met Office via AWS'], mo_global: ['Met Office', '10 km', 'Met Office via AWS'],
-  ifs: ['ECMWF', '0.25°', 'ECMWF open data'], aifs: ['ECMWF', '0.25°', 'ECMWF open data'],
+  ifs: ['ECMWF', '0.25°', 'ECMWF open data'], ifs9: ['ECMWF', '9 km', 'ECMWF open data, from Open-Meteo’s store on AWS'], aifs: ['ECMWF', '0.25°', 'ECMWF open data'],
   gfs: ['NOAA', '0.25°', 'NOAA via AWS'], gefs_mean: ['NOAA', '0.5°', 'NOAA via AWS'], gefs_aer: ['NOAA', '0.25°', 'NOAA via AWS'],
   ecmwf_ens: ['ECMWF', '0.25°', 'ECMWF open data'], aifs_ens: ['ECMWF', '0.25°', 'ECMWF open data'], gefs: ['NOAA', '0.25°', 'NOAA via AWS'],
   /* DWD ICON-EU: the UK on the 2 km grid, or its whole area (Europe, North Africa, the eastern Atlantic) */

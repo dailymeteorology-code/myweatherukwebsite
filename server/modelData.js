@@ -44,6 +44,7 @@ const STATIC_FILES = new Set(['basemap.png', 'basemap_light.png', 'sat_day.jpg',
    both read the same DWD files (mdata/models.py ICON keeps each on D: once fetched) */
 const MODELS = new Set(['ukv', 'mo_global', 'ifs', 'aifs', 'gfs', 'gefs_mean', 'gefs_aer', 'frost', 'icon', 'icon_europe', 'mix',
   'aigfs', 'gdps', 'meps',               // 15 Nov 2026: NOAA AIGFS, ECCC GDPS, MET Norway MEPS (mdata/models_more.py)
+  'ifs9',                                // ECMWF's IFS at its own 9 km, two hours before its open files (mdata/ifs9.py, 31 Dec 2026)
   'arpege', 'arome',                     // Météo-France ARPEGE (wide grid) and AROME (the UK's 2 km grid): mdata/mf.py
   'ecmwf_ensm', 'aifs_ensm',             // the ensembles' means in Forecast mode, from the Chances view's members (mdata/ensmean.py)
   'icon_epsm',                           // DWD ICON-EU-EPS's mean, 40 members over Europe (9 Dec 2026, mdata/ens_icon.py)
@@ -72,6 +73,9 @@ for (const m of ['icon_europe', 'icon', 'arpege', 'mo_global', 'gdps', 'aigfs'])
 /* and the kind of precipitation and the snowfall of those whose MWUK takes: its own new run makes them second and third (MWUK_FIRST), and that evening
    waited for the Global's and GDPS's, a minute and a half each */
 for (const m of ['icon_europe', 'arpege', 'mo_global', 'gdps']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total', 'snow_depth'];
+/* ECMWF's 9 km run comes two hours before its open files, an hour of the forecast at a time: the much-used layers are made as it does, the rest when
+   someone opens them (31 Dec 2026, the user: "It should come earlier") */
+WARM_ONLY.ifs9 = [...MEMBERS_FIRST, 'ptype', 'snow_depth'];
 /* ICON's kind of precipitation, snowfall and snow lying on both its maps: while a run comes out DWD's server gives a file every 3 to 5 s, so one of these
    was a wait of minutes for whoever opened it first that evening */
 for (const m of ['icon', 'icon_europe']) WARM_ONLY[m] = [...MEMBERS_FIRST, 'ptype', 'snow_total', 'snow_depth'];
@@ -189,7 +193,7 @@ let seq = 0;
    use. Now the model the page opens on comes first and a step ahead of the others: the UKV's much-used layers,
    then its popular ones and the other models' much-used, then the rest of the UKV with the others' popular
    ones, and only then the others' rest, each time in this order of use. */
-const WARM_ORDER = ['ukv', 'mix', 'ifs', 'gfs', 'aifs', 'consensus', 'mix_eu', 'consensus_eu', 'icon_europe', 'arome', 'icon', 'gdps', 'arpege', 'meps', 'aigfs'];
+const WARM_ORDER = ['ukv', 'mix', 'ifs', 'ifs9', 'gfs', 'aifs', 'consensus', 'mix_eu', 'consensus_eu', 'icon_europe', 'arome', 'icon', 'gdps', 'arpege', 'meps', 'aigfs'];
 const warmOrder = (model) => { const i = WARM_ORDER.indexOf(model); return model === 'mo_global' ? 99 : i < 0 ? 50 : i; };
 function rankOf(model, run, v, prefetch) {
   const lane = prefetch === true ? 2 : prefetch === 'point' ? 1 : 0;

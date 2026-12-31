@@ -64,6 +64,8 @@ test("the files asked for: the first and the last of ICON-EU's, ARPEGE's, AROME'
     ['arpege_end', noon, `${MF}/arpege/01/SP2/arpege__01__SP2__097H102H__2026-12-29T12:00:00Z.grib2`],
     ['arome', noon, `${MF}/arome/0025/SP3/arome__0025__SP3__07H12H__2026-12-29T12:00:00Z.grib2`],
     ['arome_end', noon, `${MF}/arome/0025/SP3/arome__0025__SP3__49H51H__2026-12-29T12:00:00Z.grib2`],
+    ['ifs9', noon, 'https://openmeteo.s3.us-west-2.amazonaws.com/data_spatial/ecmwf_ifs/2026/12/29/1200Z/2026-12-29T1200.om'],
+    ['ifs9_end', noon, 'https://openmeteo.s3.us-west-2.amazonaws.com/data_spatial/ecmwf_ifs/2026/12/29/1200Z/2027-01-13T1200.om'],
     ['gdps', noon, 'https://dd.weather.gc.ca/20261229/WXO-DD/model_gdps/15km/12/000/20261229T12Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT000H.grib2'],
     ['gdps_end', noon, 'https://dd.weather.gc.ca/20261229/WXO-DD/model_gdps/15km/12/240/20261229T12Z_MSC_GDPS_AirTemp_AGL-2m_LatLon0.15_PT240H.grib2'],
     ['gefs', noon, `${NOAA}/pgrb2sp25/gep30.t12z.pgrb2s.0p25.f000.idx`],                     // the last of its members
@@ -78,7 +80,7 @@ test("the files asked for: the first and the last of ICON-EU's, ARPEGE's, AROME'
 /* ── every source at once: one that is down, runs listed in part, a whole day, and runs that never come ── */
 const host = (u) => new URL(u).host, HOSTS = [...new Set(Object.values(WATCHED).flatMap((w) => w.ask(at(29, 12)).map(host)))];
 test('a server that is down holds nobody up but itself, and each is asked one thing at a time', async () => {
-  assert.equal(HOSTS.length, 9);
+  assert.equal(HOSTS.length, 10);
   for (const down of HOSTS) {
     const busy = {}, most = {}, stuck = [], said = {};
     const get = (u) => new Promise((yes, no) => {
@@ -101,7 +103,7 @@ test('a server that is down holds nobody up but itself, and each is asked one th
 });
 /* each source's runs as they came on 28 and 29 December: minutes after their time until the first files asked for, and until the last */
 const CAME = { ifs: [454], aifs: [325], ecmwf_ens: [503], aifs_ens: [450], ukv: [196, (h) => (h % 12 === 3 ? 256 : 226)], mo_global: [330], gfs: [211], icon_europe: [161, (h) => (h % 6 ? 172 : 191)], icon_eps: [164, () => 191],
-  arpege: [161, () => 197], arome: [206, () => 256], gdps: [238, () => 304], gefs: [230, () => 392], gefs_mean: [230, () => 392], aigfs: [215, () => 252] };
+  arpege: [161, () => 197], arome: [206, () => 256], gdps: [238, () => 304], ifs9: [325, (h) => (h % 12 ? 356 : 378)], gefs: [230, () => 392], gefs_mean: [230, () => 392], aigfs: [215, () => 252] };
 const kin = (id) => id.replace(/_(end|long)$/, ''), cameAt = (id, run) => run + CAME[kin(id)][kin(id) === id ? 0 : 1]?.call?.(null, new Date(run).getUTCHours()) * MIN || run + CAME[kin(id)][0] * MIN;
 /** The watch with a clock of its own, from the 28th at 00 UTC on: what it asks, and when each run is listed (`never`: the one that does not come). The catalogue takes a dozen seconds, and lists what is out and old enough. */
 async function days(watched, { hours = 48, never = null } = {}) {

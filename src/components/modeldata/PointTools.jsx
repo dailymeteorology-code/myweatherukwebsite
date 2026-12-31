@@ -17,7 +17,7 @@ import { amountOf, isCoded, isLevelled, levelName, pointText, UNORDERED } from '
 
 const KT = 1.943844;
 export const MODEL_COLOURS = {
-  consensus: '#0f172a', ukv: '#0284c7', mo_global: '#38bdf8', mix: '#2563eb', ifs: '#dc2626', aifs: '#f97316', gfs: '#16a34a',
+  consensus: '#0f172a', ukv: '#0284c7', mo_global: '#38bdf8', mix: '#2563eb', ifs: '#dc2626', ifs9: '#fb7185', aifs: '#f97316', gfs: '#16a34a',
   aigfs: '#65a30d', gefs_mean: '#86efac', icon: '#9333ea', icon_europe: '#c084fc', gdps: '#ca8a04', arpege: '#db2777', arome: '#f472b6', meps: '#0d9488',
 };
 const HIDE = new Set(['icon_europe', 'consensus_eu', 'mix_eu']);   // the same model on the other grid

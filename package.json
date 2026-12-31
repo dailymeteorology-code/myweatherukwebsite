@@ -1,7 +1,7 @@
 {
   "name": "myweatheruk-selfhost",
   "private": true,
-  "version": "1.77.0",
+  "version": "1.78.0",
   "type": "module",
   "description": "MyWeatherUK: the website, its server and its weather models.",
   "scripts": {
@@ -23,6 +23,7 @@
     "prebuild": "node server/export-public.mjs"
   },
   "dependencies": {
+    "@openmeteo/file-reader": "^0.0.21",
     "@radix-ui/react-label": "^2.1.2",
     "@radix-ui/react-slot": "^1.1.2",
     "@radix-ui/react-switch": "^1.1.3",

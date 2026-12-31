@@ -74,6 +74,10 @@ const gefs = (kind) => (step) => (run) => {                                    /
   return [`https://noaa-gefs-pds.s3.amazonaws.com/gefs.${d}/${h}/atmos/${sub[0]}/${kind === 'mean' ? 'geavg' : 'gep30'}.t${h}z.${sub[1]}.f${three(s)}.idx`];
 };
 const aigfs = (step) => (run) => { const { d, h } = stamp(run); return [`https://nomads.ncep.noaa.gov/pub/data/nccf/com/aigfs/v1.1/aigfs.${d}/${h}/model/atmos/grib2/aigfs.t${h}z.sfc.f${three(step())}.grib2.idx`]; };
+const ifs9 = (step) => (run) => {                                              // Open-Meteo's copy of it on AWS, a file for each hour of the forecast
+  const { hour } = stamp(run), at = (t) => new Date(t).toISOString(), t = at(run);
+  return [`https://openmeteo.s3.us-west-2.amazonaws.com/data_spatial/ecmwf_ifs/${t.slice(0, 10).replace(/-/g, '/')}/${t.slice(11, 13)}00Z/${at(new Date(run).getTime() + step(hour) * H).slice(0, 13)}00.om`];
+};
 /** A model whose steps come one after another: its first ones are asked for, and then its last, `after` minutes later (the rounds of all models take in what comes between). */
 const parts = (id, { lists = [id], every, ask, first = 0, last, after, ...more }) => ({
   [id]: { lists, every, to: () => first, ask: ask(() => first), ...more },
@@ -107,6 +111,7 @@ export const WATCHED = {
   ...parts('icon_eps', { lists: ['icon_eps', 'icon_epsm'], every: 6 * H, ask: dwd('icon-eu-eps', 'PMSL', 'e/40/'), last: () => 120, after: () => 29, keen: 30e3 }),
   ...parts('arpege', { every: 6 * H, ask: french('arpege', '01', 'SP2', { 12: '000H012H', 102: '097H102H' }), first: 12, last: () => 102, after: () => 36 }),
   ...parts('arome', { every: 3 * H, ask: french('arome', '0025', 'SP3', { 12: '07H12H', 51: '49H51H' }), first: 12, last: () => 51, after: () => 40 }),
+  ...parts('ifs9', { every: 6 * H, ask: ifs9, last: LONG, after: (hour) => (hour % 12 ? 31 : 53) }),
   ...parts('gdps', { every: 12 * H, ask: gdps, last: () => 240, after: () => 65 }),
   ...parts('gefs', { every: 6 * H, ask: gefs('members'), last: () => 384, after: () => 160, keen: 30e3 }),
   ...parts('gefs_mean', { every: 6 * H, ask: gefs('mean'), last: () => 384, after: () => 162, keen: 30e3 }),

@@ -494,6 +494,11 @@ SOURCES_MORE.update(SOURCES_MF)
 MODELS_MORE += MODELS_MF
 DIFFERENCED_MORE |= DIFFERENCED_MF
 
+# ECMWF's IFS at its own 9 km, hour by hour as it is worked out (mdata/ifs9.py)
+from .ifs9 import IFS9, SOURCE_IFS9   # noqa: E402
+SOURCES_MORE['ifs9'] = SOURCE_IFS9
+MODELS_MORE.append(IFS9())
+
 # the ensembles' means (and spreads) in Forecast mode (mdata/ensmean.py)
 from .ensmean import MODELS_ENS, SOURCES_ENS, VARIABLES_ENS   # noqa: E402
 SOURCES_MORE.update(SOURCES_ENS)

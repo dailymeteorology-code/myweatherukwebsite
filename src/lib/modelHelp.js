@@ -8,6 +8,7 @@ export const MODEL_ABOUT = {
   ukv: 'The Met Office’s own model for the UK and Ireland, in 2 km squares. New runs come through the day and reach two to five days ahead. Its fine detail suits showers, hills, coasts and fog.',
   mo_global: 'The Met Office’s model for the whole world, in 10 km squares, reaching about a week ahead (three days with the runs made in between): the Met Office’s view beyond the UKV’s range.',
   ifs: 'ECMWF’s main model (often called the “European”), run for the whole world four times a day. Two of the runs reach fifteen days ahead, the two in between six. Shown here at 0.25° from ECMWF’s open data.',
+  ifs9: 'The same ECMWF model in its own 9 km squares, and about two hours sooner: a new run fills in hour by hour while ECMWF is still working it out. It shows the weather near the ground, hourly for almost four days. For the maps higher up in the air, pick ECMWF IFS.',
   aifs: 'ECMWF’s AI model, trained on decades of past weather. It runs for the whole world and reaches about two weeks ahead. Often good on the big pattern, smoother on small details such as showers.',
   gfs: 'The Global Forecast System from NOAA in the USA. It covers the whole world at 0.25°, four times a day, hourly for five days and then every three hours to 16 days.',
   gefs_mean: 'The average of NOAA’s ensemble (GEFS): the same model run 31 times from slightly different starts. Smoother than any one run, it shows the most likely pattern to 16 days.',

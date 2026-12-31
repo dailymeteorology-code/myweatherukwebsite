@@ -1,5 +1,5 @@
 {
- "made": "2026-12-31T17:12:15.731Z",
+ "made": "2026-12-31T17:32:20.263Z",
  "files": 386,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -264,6 +264,7 @@
   "8 out of 10 forecasts keep it in the pink band",
   "8 times in 10",
   "850 hPa temperature",
+  "9 km",
   "9 Nov",
   "9pm",
   "a 25% chance of a dusting (0.2 cm)",
@@ -1461,6 +1462,7 @@
   "ECMWF",
   "ECMWF · GFS · UKMO model runs",
   "ECMWF · NOAA",
+  "ECMWF 9 km",
   "ECMWF AI ensemble (50 runs)",
   "ECMWF AI main run",
   "ECMWF AIFS",
@@ -1475,6 +1477,7 @@
   "ECMWF IFS ensemble",
   "ECMWF main run",
   "ECMWF open data",
+  "ECMWF open data, from Open-Meteo’s store on AWS",
   "ECMWF open data, the mean of 50 members",
   "ECMWF, 50 forecasts",
   "ECMWF’s AI model, trained on decades of past weather. It runs for the whole world and reaches about two weeks ahead. Often good on the big pattern, smoother on small details such as showers.",
@@ -5913,6 +5916,7 @@
   "The runs could not be listed",
   "The same day:",
   "The same DWD ICON-EU over the whole of Europe, North Africa and the eastern Atlantic.",
+  "The same ECMWF model in its own 9 km squares, and about two hours sooner: a new run fills in hour by hour while ECMWF is still working it out. It shows the weather near the ground, hourly for almost four days. For the maps higher up in the air, pick ECMWF IFS.",
   "The same for Europe and North Africa, every hour",
   "The same forecast as MWUK, across the whole of Europe on a 10 km grid",
   "The same pattern gives different weather by season, moisture and track.",
