@@ -12,7 +12,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { CloudRain, Gauge, Layers, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, Route, Satellite, Spline, X } from 'lucide-react';
+import { CloudRain, Gauge, ImageDown, Layers, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, Route, Satellite, Spline, X } from 'lucide-react';
 import { useBackCloses } from '@/lib/appBack';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { ChartHead } from './longrange/LrInfo';
@@ -22,6 +22,8 @@ import { localPlaces } from '@/lib/location/places';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES, radarTypeOf } from '@/lib/modelViewer';
 import { loadOutlines } from '@/components/modeldata/longrange/lrCommon';
 import { change, km, linesAt, miles, motion, nearest, reachesUk, round, stampOf, steps, stormAt, toUk } from '@/lib/stormTracker';
+import StormPicture from './StormPicture';
+import { world } from './stormShot';
 import StormModels, { COLOURS, madeTimes, shortName, useForecasts } from './StormModels';
 import '@/components/app/liquid-glass.css';
 import './storm-tracker.css';
@@ -350,6 +352,33 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     return { near: n && n.km < 800 && n.ms > now ? n : null, first: first > now ? first : null };
   }, [track, home, now, over]);
   const loading = step && !ahead && shown !== step.ms;
+
+  /* ── the screen as a picture: what is on it now, and the part of the map that is in view between the panels ── */
+  const [picture, setPicture] = useState(null), closePicture = useCallback(() => setPicture(null), []);
+  const take = async () => {
+    const m = map.current, l = layer.current;
+    if (!m || !storm || !facts) return;
+    setPlay(false); setOpen(false); setChoosing(false);
+    const b = el.current.getBoundingClientRect(), dock = full ? root.current.querySelector('.st-dock')?.getBoundingClientRect() : null, top = root.current.querySelector('.st-top')?.getBoundingClientRect();
+    const y0 = full && top ? Math.max(0, top.bottom - b.top) : 0, y1 = dock ? Math.max(y0 + 60, dock.top - b.top) : b.height, corner = (x, y) => { const p = m.containerPointToLatLng([x, y]); return world(p.lat, p.lng); }, a = corner(0, y0), z = corner(b.width, y1);
+    const url = lineKey && `${API}/lines/${lineKey.stamp}.json?of=${encodeURIComponent(lineKey.of)}`, [sat, lines] = await Promise.all([satOn ? image(satUrl(step)).catch(() => null) : null, url ? kept.current.get(url) : null]);
+    let rain = null;
+    if (rainOn && step.rain && shown === step.ms) { rain = document.createElement('canvas'); rain.width = l.cv.width; rain.height = l.cv.height; rain.getContext('2d').drawImage(l.cv, 0, 0); }
+    const unit = metric ? 'km' : 'miles', first = !over && !ahead ? reachesUk(track) : null;
+    setPicture({ seen: [a[0], a[1], z[0], z[1]], wide: b.width > y1 - y0, scene: {
+      name: data.storm?.name || 'The storm', step, storm, track, on, sat, rain, lines: lines?.lines || null,
+      rainKey: { colours: Array.from({ length: CELLS }, (_, i) => { const q = familyColour(0, Math.exp(KEY_LO + ((i + 0.5) / CELLS) * (KEY_HI - KEY_LO))); return q ? `rgb(${q[0]},${q[1]},${q[2]})` : 'transparent'; }), ticks: TICKS.map((v) => [v, (Math.log(v) - KEY_LO) / (KEY_HI - KEY_LO)]) },
+      models: drawn.map((d) => ({ ...d, colour: COLOURS[d.id] })), off: (d) => `${Math.round(metric ? d : miles(d))} ${unit} off`,
+      facts: [
+        { name: 'Pressure', value: `${Math.round(storm.hpa)} hPa`, more: facts.go6 == null ? '' : facts.go6 === 0 ? 'steady for 6 h' : facts.go6 < 0 ? `down ${-facts.go6} in 6 h` : `up ${facts.go6} in 6 h` },
+        { name: 'Moving', value: facts.way ? fmtWind(miles(facts.way.kmh)) : 'n/a', more: facts.way ? facts.way.toward : '' },
+        { name: 'Strongest gusts', value: storm.gust == null ? 'n/a' : fmtWind(storm.gust), more: 'near the storm' },
+        { name: 'From the UK', value: miles(facts.d) < 25 ? 'Here' : far(facts.d), more: miles(facts.d) < 25 ? 'over the UK' : 'from its centre' },
+      ],
+      note: first && first > step.ms ? `Its centre reaches the UK ${when(first)}` : '',
+      credit: [sat && 'Satellite © EUMETSAT', rain && 'Rain: radar © Met Office near the UK, a satellite estimate beyond', 'Land: Natural Earth'].filter(Boolean).join(' · '),
+    } });
+  };
   const pane = forecasts && <StormModels data={forecasts} picked={picked} onPick={setPicked} from={from} onFrom={setFrom} metric={metric} onWhole={whole} />;
   const names = { mo: 'Met Office', ec: 'ECMWF', gfs: 'GFS' };
 
@@ -363,6 +392,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
             {full && <b className="lq-title">{data?.storm?.name || 'Live tracker'}</b>}
             <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier pictures') : 'Live storm tracker'}</p>
           </div>
+          <button type="button" className="lq lq-btn is-round" onClick={take} disabled={!storm} aria-haspopup="dialog" aria-label="Save picture" title="Save picture"><ImageDown /></button>
           <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => { setOpen((v) => !v); setChoosing(false); }} aria-expanded={open} aria-label="Map layers"><Layers /></button>
           <button type="button" className="lq lq-btn is-round" onClick={() => setFull((v) => !v)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'}>{full ? <Minimize2 /> : <Maximize2 />}</button>
         </div>
@@ -432,6 +462,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
         </div>
         {!full && pane}
       </div>
+      {picture && <StormPicture {...picture} dark={!t.light} onClose={closePicture} />}
     </div>
   );
 }
