@@ -19,6 +19,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import io
 import json
+import math
 import os
 import sys
 import threading
@@ -496,6 +497,13 @@ def measured(folder):
         return {}
 
 
+def steadied(gone, real):
+    """What each measured hour is off the models' way, held to its neighbours: an hour has ten readings or so and can be 50 km out, and a storm of this size
+    does not swerve and come back within two hours. Every hour counts for as much as it is certain, less the farther away it is in time."""
+    return {k: sum(math.exp(-0.5 * ((q - k) / H / 1.5) ** 2) / max(real[q]['room'], 15) ** 2 * d for q, d in gone.items())
+            / sum(math.exp(-0.5 * ((q - k) / H / 1.5) ** 2) / max(real[q]['room'], 15) ** 2 for q in gone) for k in gone}
+
+
 def join_job(folder):
     runs = here(folder)
     if not runs:
@@ -512,6 +520,7 @@ def join_job(folder):
         off = tuple(np.mean(d, 0)) if d else None
     three = lambda k: np.mean([g[4][:3] for g in at_hour(runs, k, (real[k]['lat'], real[k]['lon']))], 0)                      # noqa: E731
     gone = {k: np.array([real[k][q] for q in ('lat', 'lon', 'hpa')]) - three(k) for k in real}
+    gone = steadied(gone, real)
     ahead = here(folder, True).get(AHEAD, [])
     fields = folder / 'fields'
     for d in (lines, fields):
