@@ -42,3 +42,4 @@
 
 @media(min-width:560px){.lp-tabs{grid-template-columns:repeat(8,1fr)}}
 .lp-music .bar{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.22);margin-top:11px;overflow:hidden}.lp-music .bar i{display:block;height:100%;background:#fff;border-radius:2px;transition:width 1s linear}
+.lp-away.two.on h3{color:#c9d8ea;margin-top:14px}.lp .lp-away.two.on .lp-chips button{background:rgba(255,255,255,.13);color:#fff}.lp .lp-away.two.on .lp-chips button.on{background:#fff;color:#0f2f57}.lp-away.two .lp-two{grid-template-columns:1fr}

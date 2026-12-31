@@ -35,7 +35,7 @@ export function playingNow(M = {}, now = nowMs()) {
 }
 /** Which window is heard: OBS while it has the stream, otherwise the stream's own window; the one that has been open longest. */
 export function heardIn(who, me) {
-  const all = [...who.filter((w) => w.as === 'stage' || w.as === 'screen'), ...(me?.id ? [me] : [])], of = all.some((w) => w.as === 'screen') ? 'screen' : 'stage';
+  const all = [...who.filter((w) => (w.as === 'stage' && w.device !== 'data') || w.as === 'screen'), ...(me?.id ? [me] : [])], of = all.some((w) => w.as === 'screen') ? 'screen' : 'stage';
   return all.filter((w) => w.as === of).sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))[0]?.id || null;
 }
 /** The changes that put a piece on now. */

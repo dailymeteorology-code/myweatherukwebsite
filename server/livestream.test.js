@@ -256,3 +256,28 @@ test('Luton, Cardiff and Norwich are in the closer part, Leeds is not; Dublin an
   assert.ok(inPart(51.88, -0.42) && inPart(51.48, -3.18) && inPart(52.63, 1.3) && !inPart(53.8, -1.55));
   const t = (lat, lon) => ofUk({ n: 90000, lat, lon }); assert.ok(!t(53.35, -6.26) && !t(54.95, -7.73) && !t(54.0, -6.4) && t(54.997, -7.32) && t(54.6, -5.93) && t(50.27, -5.05));
 });
+
+test('two monitors: the data screen goes with the map, and nothing stands on both', async () => {
+  const { secondOf, mapOnly, phaseOf, crossed, otherOf, dataOpen } = await import('../src/components/livestream/two.js');
+  const S = { live: 'radar', scenes: { radar: { slots: { 0: { type: 'radar' } } }, storm: { slots: { 0: { type: 'storm' } } } }, map: { layers: {}, view: { radar: [57, -4, 7] } }, over: { a: { type: 'snow', on: true }, b: { type: 'logo', on: true } } };
+  assert.equal(secondOf(S).page, 'cities'); assert.equal(secondOf({ ...S, live: 'storm' }).page, 'storm');
+  const snow = { ...S, map: { ...S.map, layers: { snow: true } } }; assert.deepEqual(secondOf(snow), { page: 'snow', key: null, view: [57, -4, 7] });
+  assert.deepEqual(Object.keys(mapOnly(snow).over), ['b']); assert.equal(mapOnly(S), S);
+  assert.deepEqual(secondOf({ ...S, read: 'w1' }), { page: 'warning', key: 'w1' });
+  const away = { ...S, away: { on: true, now: { id: 'warnings-w2', part: 'warnings', key: 'w2', phase: 'move', cross: null } } };
+  assert.deepEqual(secondOf(away), { page: 'warning', key: 'w2' }); assert.equal(phaseOf(away), 'move'); assert.equal(crossed(away, 'radar'), false);
+  assert.equal(phaseOf({ ...away, two: { shows: 'storm' } }), 'say'); assert.equal(secondOf({ ...away, two: { shows: 'storm' } }).page, 'storm');
+  assert.equal(crossed({ ...S, trans: { pick: 'strike' } }, 'storm'), true); assert.equal(crossed({ ...S, trans: { pick: 'cut' } }, 'storm'), false); assert.equal(crossed(S, 'radar'), false);
+  const A = { left: 0, top: 0, width: 1920, height: 1080 }, B = { left: 1920, top: 0, width: 2560, height: 1440 };
+  assert.equal(otherOf([A, B], [900, 500]), B); assert.equal(otherOf([A, B], [2500, 500]), A); assert.equal(otherOf([A], [900, 500]), null);
+  assert.equal(dataOpen([{ as: 'stage', device: 'abc' }]), false); assert.equal(dataOpen([{ as: 'stage', device: 'data' }]), true);
+});
+
+test('two monitors: in the away mode the map has its whole screen and no cards of numbers', () => {
+  const track = Array.from({ length: 40 }, (_, i) => ({ ms: T0 + (i - 10) * 36e5, lat: 51, lon: -14 + i * 0.5, hpa: 980, gust: 60 })), W = { now: T0, storm: { name: 'Storm X', track }, models: 5, views: {} };
+  for (const part of ['now', 'models', 'near', 'snow', 'wind', 'lightning']) { assert.ok(made({ part }, W, T0).over.side, part); assert.equal(made({ part }, { ...W, two: true }, T0).over.side, undefined, part); assert.ok(made({ part }, { ...W, two: true }, T0).over.words, part); }
+});
+
+test('the music is never given to the data screen', () => {
+  assert.equal(heardIn([{ id: 'd', as: 'stage', device: 'data', since: 1 }], { id: 'm', as: 'stage', since: 5 }), 'm');
+});

@@ -11,6 +11,8 @@ import { useWarnings } from '@/hooks/useWarnings';
 import { rankOf, spanWords } from '@/lib/warningRules';
 import { wanted, warnKey } from './air';
 import { useAway } from './away';
+import { mapOnly } from './two';
+import { tellWeather } from './live';
 import { useRoom } from './room';
 import { H, TRANSITIONS, W, layoutOf, newId, showsIn, sitePath } from './model';
 import { painter, sway } from './transitions';
@@ -134,8 +136,9 @@ function Pen({ show, set, k, root }) {
 
 const EDGES = { none: 0, slim: 34, wide: 62 };
 const none = () => {};
-export default function Stage({ show: own, set: tell, cams, canMove: may, sound = true, still = false, tellPart, music = false, onHeld }) {
-  const show = useAway(own, cams, tellPart), away = show !== own, canMove = may && !away, set = away ? none : tell;
+export default function Stage({ show: own, set: tell, cams, canMove: may, sound = true, still = false, tellPart, music = false, onHeld, two = false }) {
+  /* with two monitors this is the map's: the numbers and the words of a warning are on the other one (two.js, Second.jsx) */
+  const got = useAway(own, cams, tellPart, two), show = useMemo(() => (two ? mapOnly(got) : got), [two, got]), away = got !== own, canMove = may && !away, set = away ? none : tell;
   const root = useRef(null), frame = useRef(null), cv = useRef(null), paint = useRef(undefined), [k, setK] = useState(0.5), [shown, setShown] = useState(show.live), [next, setNext] = useState(null), [under, setUnder] = useState(null), refs = useRef({}), run = useRef(null), readies = useRef(new Set());
   useLayoutEffect(() => { const e = root.current, fit = () => setK(Math.min(e.clientWidth / W, e.clientHeight / H) || 0.1), ro = new ResizeObserver(fit); ro.observe(e); fit(); return () => ro.disconnect(); }, []);
   useRoom(frame, k);
@@ -147,7 +150,8 @@ export default function Stage({ show: own, set: tell, cams, canMove: may, sound 
   /* ── from one scene to the next ── */
   const list = useMemo(() => (show.order || []).filter((id) => show.scenes?.[id]), [show.order, show.scenes]);
   const live = show.scenes?.[show.live] ? show.live : list[0];
-  useEffect(() => { if (still) return undefined; const t = setTimeout(() => { if (paint.current === undefined && cv.current) paint.current = painter(cv.current); const p = show.trans?.pick, all = TRANSITIONS.filter((x) => p === 'turns' || x.id === p); all.forEach((x) => paint.current?.warm(x.n)); }, 400); return () => clearTimeout(t); }, [show.trans?.pick, still]);
+  useEffect(() => { if (still) return undefined; const t = setTimeout(() => { if (paint.current === undefined && cv.current) paint.current = painter(cv.current); const p = show.trans?.pick, all = TRANSITIONS.filter((x) => p === 'turns' || x.id === p || (own.away?.on && ['flakes', 'strike', 'gust'].includes(x.id)));      // (made ready before they are wanted)
+      all.forEach((x) => paint.current?.warm(x.n)); }, 400); return () => clearTimeout(t); }, [show.trans?.pick, still, own.away?.on]);
   const ready = useCallback((id) => { readies.current.add(id); }, []);
   const swap = useCallback((id) => { setShown(id); setNext(null); setUnder(null); }, []);
   useEffect(() => {
@@ -176,8 +180,10 @@ export default function Stage({ show: own, set: tell, cams, canMove: may, sound 
       const wait = !me.swapped && me.P >= 0.499 && !readies.current.has(to) && me.held < 3.2;
       if (wait) me.held += dt; else me.P = Math.min(1, me.P + dt / secs);
       if (!me.swapped && me.P > 0.5 && !wait) { me.P = Math.max(0.5, Math.min(me.P, 0.52)); if (!me.told) { me.told = true; setShown(to); } if (refs.current[to]?.dataset.on === '1' || me.held > 3.6) { me.swapped = true; setNext(null); } }
+      if (two) tellWeather({ id: it?.id, n: it?.n, P: me.P, T: me.T, seed, over: me.swapped });
       if (gl) { gl.draw(it.n, me.P, me.T, seed); cv.current.style.opacity = 1; if (me.P < 0.5) style(from, sway(it.id, me.P, me.T)); else { style(to, sway(it.id, me.P, me.T)); } } else { const o = me.P < 0.5 ? 1 - me.P * 2 : me.P * 2 - 1; style(me.P < 0.5 ? from : to, '', o); }
       if (me.P < 1) { me.raf = requestAnimationFrame(step); return; }
+      if (two) tellWeather(null);
       gl?.clear(); cv.current.style.opacity = 0; style(to); style(from); run.current = null; moving.delete(run); setShown((s) => s); setTick((x) => x + 1);
     };
     me.raf = requestAnimationFrame(step);
@@ -200,7 +206,7 @@ export default function Stage({ show: own, set: tell, cams, canMove: may, sound 
         </div>
         {!still && <Edge theme={theme} calm={theme.edge === 'slim' || lay.slots.some((_, i) => show.scenes?.[shown]?.slots?.[i]?.type === 'page')} />}
         <svg className="ls-drawn" viewBox={`0 0 ${W} ${H}`}><Shapes all={show.draw?.screen} to={(p) => [(p[0] / 100) * W, (p[1] / 100) * H]} />{aim && <g className="ls-aim"><circle cx={aim.x} cy={aim.y} r="26" /><circle cx={aim.x} cy={aim.y} r="9" /></g>}</svg>
-        <Read show={show} set={set} canMove={canMove && !show.tool?.k} />
+        {!two && <Read show={show} set={set} canMove={canMove && !show.tool?.k} />}
         <Overlays show={show} scene={shown} set={set} canMove={canMove && !show.tool?.k} k={k} cams={cams} sound={sound} />
         {canMove && <Pen show={show} set={set} k={k} root={frame} />}
         <canvas ref={cv} className="ls-weather" width={1280} height={720} />

@@ -10,7 +10,8 @@ import { Qr } from './Overlays';
 import { useStormData } from './live';
 import { viewOf } from './air';
 import { createReceiver } from './video';
-import { Away, MusicTab, TimeControl, WarnTab } from './PanelParts';
+import { Away, MusicTab, TimeControl, Two, WarnTab } from './PanelParts';
+import { DATA } from './two';
 import './panel.css';
 import { nowMs } from './clock';
 
@@ -69,7 +70,7 @@ function SceneForm({ id, show, set, close, cams, names }) {
     <footer><button type="button" disabled={at < 1} onClick={() => swap(-1)}><ArrowUp size={15} />Earlier</button><button type="button" disabled={at > order.length - 2} onClick={() => swap(1)}><ArrowDown size={15} />Later</button><button type="button" onClick={() => { const n = newId('s'); set([[['scenes', n], { ...structuredClone(s), name: `${s.name} 2` }], [['order'], [...order, n]]]); }}><Copy size={15} />Copy</button><button type="button" className="bad" disabled={order.length < 2 || show.live === id} onClick={() => { set([[['order'], order.filter((x) => x !== id)], [['scenes', id], null]]); close(); }}><Trash2 size={15} />Delete</button></footer>
   </section>);
 }
-function Scenes({ show, set, go, cams, names }) {
+function Scenes({ show, set, go, cams, names, who }) {
   const [edit, setEdit] = useState(null), [page, setPage] = useState(''), [bad, setBad] = useState(false), order = (show.order || []).filter((id) => show.scenes?.[id]);
   if (edit && show.scenes?.[edit]) return <SceneForm id={edit} show={show} set={set} close={() => setEdit(null)} cams={cams} names={names} />;
   /* a page goes where a page is on air; where there is none, to the first scene that has one, which goes on air */
@@ -81,7 +82,7 @@ function Scenes({ show, set, go, cams, names }) {
     const i = has(id); set([[['scenes', id, 'slots', String(i), 'path'], p], [['scenes', id, 'slots', String(i), 'y'], 0]]); go(id);
   };
   const pick = show.trans?.pick || 'strike', groups = [...new Set(TRANSITIONS.map((t) => t.group))];
-  return (<section><Away show={show} set={set} />
+  return (<section><Away show={show} set={set} /><Two show={show} set={set} who={who} />
     <div className="lp-scenes">{order.map((id, i) => <div key={id} className={id === show.live ? 'on' : ''}><button type="button" className="go" onClick={() => go(id)} aria-pressed={id === show.live}><Mini layout={show.scenes[id].layout} slots={show.scenes[id].slots} /><span>{i < 9 && <kbd>{i + 1}</kbd>}{show.scenes[id].name}</span>{id === show.live && <em>On air</em>}</button><button type="button" className="edit" aria-label={`Change ${show.scenes[id].name}`} onClick={() => setEdit(id)}><Pencil size={14} /></button></div>)}
       <button type="button" className="add" onClick={() => { const id = newId('s'); set([[['scenes', id], { name: `Scene ${order.length + 1}`, layout: 'pipbr', slots: { 0: { type: 'radar' }, 1: { type: 'camera' } } }], [['order'], [...order, id]]]); setEdit(id); }}><Plus size={20} />New scene</button></div>
     <h3>Open a page of the website</h3>
@@ -178,7 +179,7 @@ const TABS = [['scenes', 'Scenes', LayoutGrid], ['over', 'Overlays', Layers], ['
 export default function Panel({ link, snap, keys, renew, openStage }) {
   const { show, who, state } = snap, [tab, setTab] = useState('scenes'), set = link.set;
   const names = useMemo(() => { const n = {}; for (const [d, c] of Object.entries(show.cams || {})) if (c?.name) n[d] = c.name; for (const w of who) if (w.as === 'camera' && !n[w.device]) n[w.device] = w.name || 'Phone'; return n; }, [show.cams, who]), cams = useMemo(() => Object.fromEntries(who.filter((w) => w.as === 'camera').map((w) => [w.device, w])), [who]);
-  const go = (id) => goLive(link, id), stage = who.some((w) => w.as === 'stage' || w.as === 'screen');
+  const go = (id) => goLive(link, id), stage = who.some((w) => (w.as === 'stage' && w.device !== DATA) || w.as === 'screen');
   const P = { show, set, link, who, keys, renew, go, cams, names };
   return (<div className="lp"><header className="lp-top"><img src="/logo.png" alt="" /><b>Live stream</b><span className={state === 'on' ? (stage ? 'ok' : 'idle') : 'bad'}>{state !== 'on' ? 'Joining again…' : stage ? 'Connected' : 'Stream window closed'}</span>{!stage && <button type="button" onClick={openStage} aria-label="Open the stream's window"><ExternalLink size={16} /></button>}</header>
     <nav className="lp-tabs">{TABS.map(([k, n, Icon]) => <button key={k} type="button" className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}><Icon size={18} />{n}{k === 'cams' && Object.keys(cams).length > 0 && <i>{Object.keys(cams).length}</i>}{k === 'draw' && show.tool?.k && <i className="dot" />}</button>)}</nav>

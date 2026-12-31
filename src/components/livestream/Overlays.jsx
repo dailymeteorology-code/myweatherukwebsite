@@ -130,7 +130,7 @@ function Models() {
 /* the towns likeliest to see snow in the next 24 hours, each with its likeliest three hours */
 const H3 = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
 /* seven of them, none next door to another that is on the list already; Luton always, in its place by its own chance */
-function apart(list) { const out = [], own = list.find((t) => t.name === 'Luton'); for (const t of list) { if (!out.some((x) => Math.hypot((x.lat - t.lat) * 69, (x.lon - t.lon) * 42) < 14)) out.push(t); if (out.length > 6) break; } if (own && !out.includes(own)) out.splice(6, out.length, own); return out; }
+export function apart(list, n = 7) { const out = [], own = list.find((t) => t.name === 'Luton'); for (const t of list) { if (!out.some((x) => Math.hypot((x.lat - t.lat) * 69, (x.lon - t.lon) * 42) < 14)) out.push(t); if (out.length >= n) break; } if (own && !out.includes(own)) out.splice(n - 1, out.length, own); return out; }
 function Odds({ o }) {
   const f = useFrost(), all = useTowns(), part = o.area === AREAS[1];
   const top = useMemo(() => (f ? apart(all.filter((t) => ofUk(t) && (!part || inPart(t.lat, t.lon))).map((t) => ({ ...t, ...chanceAt(f, t.lat, t.lon) })).filter((t) => t.p >= 5 || (t.name === 'Luton' && t.p >= 1)).sort((a, b) => b.p - a.p || b.n - a.n)) : []), [f, all, part]);

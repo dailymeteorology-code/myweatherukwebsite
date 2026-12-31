@@ -26,7 +26,7 @@ function changed(obj, p, v, i = 0) {
   return { ...was, [k]: changed(was[k], p, v, i + 1) };
 }
 
-export function createLink({ as, key, name = '' }) {
+export function createLink({ as, key, name = '', device = null }) {
   let snap = { state: 'joining', show: null, who: [], me: null, since: 0, clock: 0 }, source = null, pass = null, stopped = false, wait = 800, n = 0, queue = new Map(), timer = null, sending = false;
   const subs = new Set(), ears = new Set(), mine = Math.random().toString(36).slice(2, 8), heard = new Set();
   const tell = (more) => { snap = { ...snap, ...more }; subs.forEach((f) => f()); };
@@ -80,7 +80,7 @@ export function createLink({ as, key, name = '' }) {
     clearTimeout(again);
     source?.close();
     if (stopped) return;
-    const q = new URLSearchParams({ key: key || '', as, device: deviceId(), name });
+    const q = new URLSearchParams({ key: key || '', as, device: device || deviceId(), name });
     source = new EventSource(`${API}/live?${q}`);
     let greeted = false;
     source.onmessage = (e) => {

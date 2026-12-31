@@ -13,10 +13,10 @@ import { nowMs } from './clock';
 
 export { saysOf };
 /** The map's view that has a warning's area in it, beside the words and, when one lies over the map, the camera. */
-export async function warnView(w, cam = false) {
+export async function warnView(w, cam = false, alone = false) {
   const shapes = await outlineFor(w).catch(() => null), pts = []; for (const s of shapes || []) for (const f of s.features || [s]) for (const p of polygonsOf(f.geometry || f)) for (const [lon, lat] of p[0]) pts.push([lat, lon]);
   if (!pts.length) for (const p of polygonsOf(areaOf(w))) for (const [lon, lat] of p[0]) pts.push([lat, lon]);
-  return pts.length ? viewOf(pts, { right: 800, left: cam ? 440 : 110, top: 150, bottom: 150 }) : null;
+  return pts.length ? viewOf(pts, { right: alone ? 110 : 800, left: cam ? 440 : 110, top: 150, bottom: 150 }) : null;
 }
 
 export default function Read({ show, set, canMove }) {

@@ -1,6 +1,6 @@
 /* The control panel's newer parts (31 Dec 2026): the time and what plays, the warnings, and the away mode. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Eye, EyeOff, Footprints, Music2, Pause, Play, Plus, Radio, SkipForward, Trash2, Tv, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ExternalLink, Eye, EyeOff, Footprints, Monitor, Music2, Pause, Play, Plus, Radio, SkipForward, Trash2, Tv, Volume2, VolumeX, X } from 'lucide-react';
 import { useWarnings } from '@/hooks/useWarnings';
 import { rankOf, spanOf, spanWords } from '@/lib/warningRules';
 import { EARLIEST, LATEST, PARTS, SPANS, flowing, newest, played, timeOf, warnKey, wanted } from './air';
@@ -9,6 +9,7 @@ import { MOODS, allOf, keepOn, listOf, playingNow, putOn, urlOf, wantsMusic } fr
 import { useClock, useRadarList, useStorm } from './live';
 import { saysOf, warnView } from './Read';
 import { nowMs } from './clock';
+import { DATA, SHOWS, dataOpen, openData } from './two';
 
 const MIN = 6e4, HM = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }), DHM = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
 
@@ -66,11 +67,21 @@ export function Away({ show, set }) {
       <p className="lp-hint">Only what there is something of comes on: warnings while there are any, lightning while it strikes, snow while it lies. Keep the stream&apos;s window or OBS open; this panel can be closed. Your own scenes come back as you left them.</p></>}</div>);
 }
 
+/* ── two monitors: the map on one, the numbers on the other (31 Dec 2026, two.js) ── */
+export function Two({ show, set, who }) {
+  const t = show.two || {}, on = !!t.on, open = dataOpen(who), [no, setNo] = useState(false), touch = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
+  const go = () => setNo(!openData());
+  return (<div className={`lp-away${on ? ' on two' : ''}`}><header><Monitor size={22} /><p><b>Two monitors</b><span>{!on ? 'The map on one, the numbers on the other' : open ? 'The map on one, the numbers on the other' : 'The data screen is not open'}</span></p>{on && !open && !touch && <button type="button" className="next" onClick={go}><ExternalLink size={16} />Open it</button>}</header>
+    <div className="lp-two"><button type="button" className="go" onClick={() => { set(['two', 'on'], !on); if (!on && !touch) go(); }}>{on ? 'Back to one' : 'Use two'}</button></div>
+    {on && <><h3>The data screen shows</h3><div className="lp-chips small">{SHOWS.map(([k, n]) => <button key={k} type="button" className={(t.shows || 'follow') === k ? 'on' : ''} aria-pressed={(t.shows || 'follow') === k} onClick={() => set(['two', 'shows'], k)}>{n}</button>)}</div>
+      <p className="lp-hint">{no ? 'The browser stopped the new window. Allow pop-ups for myweatheruk.com, then press Open it.' : touch ? 'Open the data screen on the computer: press “Two monitors” at the top of the stream’s window.' : 'If the data screen is on the wrong monitor, drag it to the other one. Press F in each window for full screen.'}</p></>}</div>);
+}
+
 /* ── the music ── */
 const MS = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 const lengthOf = (f) => new Promise((ok) => { const a = new Audio(), u = URL.createObjectURL(f), end = (v) => { URL.revokeObjectURL(u); ok(v); }; a.onloadedmetadata = () => end(Number.isFinite(a.duration) ? a.duration : 0); a.onerror = () => end(0); a.src = u; });
 export function MusicTab({ show, set, who }) {
-  const M = show.music || {}, when = M.when || 'away', now = useClock(1000), on = wantsMusic(show), p = playingNow(M, now), list = new Set(listOf(M).map((x) => x.id)), open = who.some((w) => w.as === 'stage' || w.as === 'screen'), obs = who.some((w) => w.as === 'screen'), [busy, setBusy] = useState(false), [no, setNo] = useState(null), [try_, setTry] = useState(null), ear = useRef(null);
+  const M = show.music || {}, when = M.when || 'away', now = useClock(1000), on = wantsMusic(show), p = playingNow(M, now), list = new Set(listOf(M).map((x) => x.id)), open = who.some((w) => (w.as === 'stage' && w.device !== DATA) || w.as === 'screen'), obs = who.some((w) => w.as === 'screen'), [busy, setBusy] = useState(false), [no, setNo] = useState(null), [try_, setTry] = useState(null), ear = useRef(null);
   /* while the stream is silent a piece can be listened to here, in the panel */
   const listen = (x) => { ear.current?.pause(); ear.current = null; if (!x || try_ === x.id) { setTry(null); return; } const a = new Audio(urlOf(x)); a.volume = 0.7; a.onended = () => setTry(null); a.play().catch(() => setTry(null)); ear.current = a; setTry(x.id); };
   useEffect(() => { if (on) listen(null); }, [on]); // eslint-disable-line react-hooks/exhaustive-deps

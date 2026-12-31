@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.83.003 | 2026-12-31 | Patch | — | Live stream: snow amounts from the newest ICON | The Christmas list (Dec) |
+| 1.84.000 | 2026-12-31 | Update | — | Live stream: two monitors, the map on one and the data on the other | The Christmas list (Dec) |
+| 1.83.003 | 2026-12-31 | Patch | 1f37175 | Live stream: snow amounts from the newest ICON | The Christmas list (Dec) |
 | 1.83.002 | 2026-12-31 | Patch | 969e039 | Storm tracker: a steady way through the measured hours | The Christmas list (Dec) |
 | 1.83.001 | 2026-12-31 | Patch | 1d895e3 | Live stream: pressure lines without gaps | The Christmas list (Dec) |
 | 1.83.000 | 2026-12-31 | Update | 456a382 | Live stream: a forecast that glides, fresh chances of snow, and the snow where the low brings it | The Christmas list (Dec) |

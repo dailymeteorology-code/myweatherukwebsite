@@ -16,7 +16,7 @@ function feed(url, ms, shape = (j) => j, news = null) {
   return (wants = true) => useSyncExternalStore(wants ? on : off, () => (wants ? snap : null));
 }
 const at = (x) => ({ ...x, ms: Date.parse(x.t) });
-export const useStrikes = feed('/api/lightning/summary?uk=all', 20e3, (j) => j.regions?.uk || null);
+export const useStrikes = feed('/api/lightning/summary?uk=all', 20e3, (j) => (j.regions?.uk ? { ...j.regions.uk, from: j.binStart, mins: j.binMinutes } : null));
 export const useRadarList = feed('/api/location/radar', 60e3, (j) => radarFrames(j, 'scope=uk', '&km=1').filter((f) => f.kind !== 'between' || wantsBetween()), 'radar');
 const shorts = { ec: 'ECMWF', aifs: 'ECMWF AIFS', mo: 'Met Office', gfs: 'GFS', aigfs: 'AIGFS', icon: 'ICON', arpege: 'ARPEGE', gdps: 'GDPS', mwuk: 'MWUK' };
 /* the newest track of every model, with how far each has been from the storm so far, the most accurate first */
@@ -26,8 +26,14 @@ export const useTracks = feed('/api/storm-tracker/models', 180e3, (j) => {
     .sort((a, b) => (a.off ?? 1e9) - (b.off ?? 1e9));
 }, 'tracks');
 /* the moment the map on show is at, for what stands beside it; null: now */
-let air = null; const airs = new Set();
-export const airAt = (ms) => { if (ms !== air) { air = ms; airs.forEach((f) => f()); } };
+let air = null, leads = false, follows = false; const airs = new Set(), sky = typeof document !== 'undefined' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('mwuk-live-air') : null;
+const airIs = (ms) => { if (ms !== air) { air = ms; airs.forEach((f) => f()); } };
+export const airAt = (ms) => { if (follows) return; leads = true; if (ms !== air) sky?.postMessage({ at: ms }); airIs(ms); };
+/** The data screen goes by the time of the map on the other monitor, which is another window of this browser. */
+export const followAir = () => { follows = true; sky?.postMessage('?'); };
+/** The weather that takes the map from one scene to the next, frame by frame, so that the data screen has the same over it at the same moment. */
+const seers = new Set(); export const tellWeather = (w) => sky?.postMessage({ weather: w }), onWeather = (f) => { seers.add(f); return () => seers.delete(f); };
+if (sky) sky.onmessage = ({ data }) => { if (data === '?') { if (leads) sky.postMessage({ at: air }); } else if (follows && data) { if ('weather' in data) seers.forEach((f) => f(data.weather)); else airIs(data.at ?? null); } };
 export const useAir = () => useSyncExternalStore((f) => { airs.add(f); return () => airs.delete(f); }, () => air);
 export const useStormData = feed('/api/storm-tracker', 60e3, (j) => ({ ...j, track: j.track?.map(at), frames: j.frames?.map(at) }), 'storm');
 
