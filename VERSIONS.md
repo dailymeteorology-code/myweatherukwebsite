@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.78.001 | 2026-12-31 | Patch | — | ECMWF 9 km: its maps come in steadily, with fewer downloads at once | iPhone app and Admin (Dec) |
+| 1.78.002 | 2026-12-31 | Patch | — | ECMWF 9 km: the hour on screen comes first, and the other models' maps are not held up | iPhone app and Admin (Dec) |
+| 1.78.001 | 2026-12-31 | Patch | d5cb55b | ECMWF 9 km: its maps come in steadily, with fewer downloads at once | iPhone app and Admin (Dec) |
 | 1.78.000 | 2026-12-31 | Update | e5d3107 | ECMWF at its own 9 km, hour by hour as the run comes out, about two hours before ECMWF's open files | iPhone app and Admin (Dec) |
 | 1.77.000 | 2026-12-31 | Update | 97021e6 | Active Graphics page and a better upload tool | The Christmas list (Dec) |
 | 1.76.001 | 2026-12-31 | Patch | 46d89cf | Outlook graphics: tidy outlines, outline colours, own titles | The Christmas list (Dec) |

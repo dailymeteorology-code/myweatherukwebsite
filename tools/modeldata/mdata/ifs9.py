@@ -92,7 +92,8 @@ class _Reader:
 
     def __call__(self, url, name, lo, hi):
         """Squares lo to hi of a field. FileNotFoundError where there is no such file, or no such field in it."""
-        q = {'url': url, 'name': name, 'lo': lo, 'hi': hi}
+        from . import job
+        q = {'url': url, 'name': name, 'lo': lo, 'hi': hi, 'ahead': job.LANE != 'user'}
         try:
             return self._ask(q)
         except ConnectionResetError:                 # it was just stopping: once more, with a new one
