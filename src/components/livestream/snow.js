@@ -1,22 +1,24 @@
 /* The snow lying on the ground, hour by hour (31 Dec 2026, the user: "I should also be able to see live snow accumulations"): MWUK SHORT's own depth of lying
-   snow on its 2 km squares, from the newest run, a picture for each hour from now on. Asked for while something shows it. */
+   snow on its 2 km squares, a picture for each hour of the next seventeen, so that what a low coming in tomorrow brings is there tonight. Most of its runs
+   end after twelve: it is the newest that reaches that far, unless that one is more than four hours older than the newest. Asked for while something shows it. */
+import { AHEAD, pickRun } from './air';
 import { useSyncExternalStore } from 'react';
 import { decodeTable } from '@/lib/chance';
 import { colourAt, loadFrame, runTag, scaleFor } from '@/lib/modelViewer';
 import { toMap } from '@/lib/snowFine';
 import { nowMs, onNews } from './clock';
 
-const MODEL = 'mix', VAR = 'snow_depth', HOUR = 36e5, GRID = { x0: -1158000, yt: 902000, d: 2000, nx: 1042, ny: 970 };
+const MODEL = 'mix', VAR = 'snow_depth', HOUR = 36e5; export const GRID = { x0: -1158000, yt: 902000, d: 2000, nx: 1042, ny: 970 };
 let snap = { run: null, frames: [] }, timer = null, busy = false; const subs = new Set();
 const json = (u) => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(25e3) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
 async function look() {
   clearTimeout(timer); timer = null; if (busy || !subs.size) return; busy = true; let wait = 4 * 60e3;
   try {
     const cat = await json('/api/modeldata/catalog'), m = Array.isArray(cat.models) ? cat.models.find((x) => x.id === MODEL) : cat.models?.[MODEL];
-    const run = (m?.runs || []).find((r) => r.complete !== false && r.steps?.length > 6 && Date.parse(r.run) <= nowMs()) || m?.runs?.[0];
+    const run = pickRun(m?.runs || [], nowMs());
     if (run && run.run !== snap.run) {
       const tag = runTag(run.run), ms = Date.parse(run.run), first = Math.max(0, Math.floor((nowMs() - ms) / HOUR)), st = await json(`/api/modeldata/frames/${MODEL}/${tag}/${VAR}/status?first=${first}`).catch(() => null);
-      const steps = run.steps.filter((s) => s >= first - 1 && s <= first + 11);
+      const steps = run.steps.filter((s) => s >= first - 1 && s <= first + 1 + AHEAD);
       if (st && steps.length && steps.every((s) => st.done?.includes(s) || st.missing?.includes(s))) {
         const got = []; for (const s of steps) { if (!st.done.includes(s)) continue; const f = await loadFrame(MODEL, tag, VAR, s); got.push({ ms: ms + s * HOUR, q: f.q, t: f.table || decodeTable(f.head) }); }
         if (got.length) { snap = { run: run.run, frames: got }; subs.forEach((f) => f()); }
@@ -31,8 +33,16 @@ const join = (f) => { subs.add(f); if (!timer && !busy) look(); return () => { s
 export const useSnow = (on = true) => useSyncExternalStore(on ? join : apart, on ? now : none);
 /** The hour nearest to a moment. */
 export const snowFrame = (s, ms) => s.frames.reduce((b, f) => (!b || Math.abs(f.ms - ms) < Math.abs(b.ms - ms) ? f : b), null);
-/** How deep it lies at a place, cm; null outside the squares. */
-export function snowAt(f, lat, lon) { const n = f ? squareAt(lat, lon) : -1, v = n < 0 ? NaN : f.t[f.q[n]]; return Number.isFinite(v) ? v : null; }
+/** The two hours a moment lies between: { ms, a, b, u }; before the first and after the last, that one. */
+export function snowMix(s, ms) {
+  const l = s.frames; if (!l.length) return null; let i = l.length - 1; while (i > 0 && l[i].ms > ms) i -= 1; const a = l[i], b = l[i + 1];
+  return b && ms > a.ms ? { ms, a, b, u: (ms - a.ms) / (b.ms - a.ms) } : { ms: a.ms, a, b: null, u: 0 };
+}
+/** How deep it lies at a place, cm, in an hour or between two; null outside the squares. */
+export function snowAt(f, lat, lon) {
+  const n = f ? squareAt(lat, lon) : -1, one = (x) => { const v = n < 0 ? NaN : x.t[x.q[n]]; return Number.isFinite(v) ? v : null; }; if (!f?.a) return f ? one(f) : null;
+  const a = one(f.a), b = f.b ? one(f.b) : null; return a == null || b == null ? a : a + (b - a) * f.u;
+}
 /** The square a place is in; -1 outside them. */
 export function squareAt(lat, lon) { const [x, y] = toMap(lon, lat), i = Math.floor((x - GRID.x0) / GRID.d), j = Math.floor((GRID.yt - y) / GRID.d); return i < 0 || j < 0 || i >= GRID.nx || j >= GRID.ny ? -1 : j * GRID.nx + i; }
 

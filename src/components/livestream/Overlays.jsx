@@ -8,9 +8,9 @@ import { RADAR_FAMILIES } from '@/lib/modelViewer';
 import { compass, sunTimes, ukDay, hhmm } from '@/lib/ukvLocation';
 import { round } from '@/lib/stormTracker';
 import { inside, useAir, useCities, useClock, usePlaceNow, useStorm, useStrikes, useTowns, useTracks } from './live';
-import { wanted, warnKey } from './air';
+import { sees, wanted, warnKey } from './air';
 import { chanceAt, useFrost } from './frost';
-import { snowAt, snowFrame, useSnow } from './snow';
+import { snowAt, snowMix, useSnow } from './snow';
 import { AREAS, H, W, inPart, ofUk, showsIn } from './model';
 import { qr } from './qr';
 import { Camera, Own, useOwn } from './Camera';
@@ -117,11 +117,11 @@ function Key() {
   const css = (c) => (Array.isArray(c) ? `rgb(${c.slice(0, 3).join(',')})` : c);
   return <div className="ls-card key"><span>Radar: light to heavy</span>{RADAR_FAMILIES.filter((f) => f.short !== 'ice').map((f) => { const st = (f.scale.stops || []).map((s) => css(s[1])).filter(Boolean); return <p key={f.name}><em>{f.name}</em><i style={{ background: `linear-gradient(90deg,${st.join(',')})` }} /></p>; })}</div>;
 }
-function Snow() {
-  const s = useSnow(), all = useTowns(), air = useAir(), now = useClock(60e3), f = snowFrame(s, air ?? now);
-  const top = useMemo(() => (f ? all.map((t) => ({ ...t, cm: Math.round(snowAt(f, t.lat, t.lon) ?? 0) })).filter((t) => t.cm >= 1).sort((a, b) => b.cm - a.cm || (b.n || 0) - (a.n || 0)).slice(0, 8) : []), [f, all]);
+function Snow({ o }) {
+  const s = useSnow(), all = useTowns(), air = useAir(), now = useClock(60e3), at = air ?? Math.round(now / 3e5) * 3e5, f = useMemo(() => snowMix(s, at), [s, at]), part = o.area === AREAS[1];
+  const top = useMemo(() => (f ? all.filter((t) => (part ? inPart(t.lat, t.lon) : !o.view || sees(o.view, t.lat, t.lon))).map((t) => ({ ...t, cm: Math.round(snowAt(f, t.lat, t.lon) ?? 0) })).filter((t) => t.cm >= 1).sort((a, b) => b.cm - a.cm || (b.n || 0) - (a.n || 0)).slice(0, 8) : []), [f, all, part, o.view]);
   if (!f || !all.length) return null; const most = Math.max(5, top[0]?.cm || 0);
-  return <div className="ls-card board snow"><b>Snow on the ground</b><span>Towns, {f.ms > now + 36e5 ? 'forecast for ' : ''}{HM.format(f.ms)}</span>{top.length ? top.map((t) => <p key={t.name + t.lat}><span>{t.name}</span><i style={{ width: `${(t.cm / most) * 150}px` }} /><em>{t.cm} cm</em></p>) : <p className="none">None of 1 cm or more in any town</p>}</div>;
+  return <div className="ls-card board snow"><b>Snow on the ground</b><span>Towns, {f.ms > now + 36e5 ? 'forecast for ' : ''}{HM.format(Math.round(f.ms / 3e5) * 3e5)}</span>{top.length ? top.map((t) => <p key={t.name + t.lat}><span>{t.name}</span><i style={{ width: `${(t.cm / most) * 150}px` }} /><em>{t.cm} cm</em></p>) : <p className="none">None of 1 cm or more in any town</p>}</div>;
 }
 function Models() {
   const all = useTracks(), s = useStorm(); if (!all?.length) return null; const j = all.filter((m) => m.off != null), most = Math.max(1, ...j.map((m) => m.off));
@@ -135,7 +135,7 @@ function Odds({ o }) {
   const f = useFrost(), all = useTowns(), part = o.area === AREAS[1];
   const top = useMemo(() => (f ? apart(all.filter((t) => ofUk(t) && (!part || inPart(t.lat, t.lon))).map((t) => ({ ...t, ...chanceAt(f, t.lat, t.lon) })).filter((t) => t.p >= 5 || (t.name === 'Luton' && t.p >= 1)).sort((a, b) => b.p - a.p || b.n - a.n)) : []), [f, all, part]);
   if (!f) return null;
-  return <div className="ls-card board odds"><b>Most likely to see snow</b><span>Towns, the highest chance in three hours</span>{top.length ? top.map((t) => <p key={t.name + t.lat}><span>{t.name}<small>{H3.format(t.ms - 3 * 36e5)} to {HM.format(t.ms)}</small></span><i style={{ width: `${t.p * 1.2}px` }} /><em>{t.p}%</em></p>) : <p className="none">5% or more in no town</p>}</div>;
+  return <div className="ls-card board odds"><b>Most likely to {f.watch ? 'have snow settle' : 'see snow'}</b><span>{f.watch ? `Chance of 1 cm or more, ${f.days}` : 'Towns, the highest chance in three hours'}</span>{top.length ? top.map((t) => <p key={t.name + t.lat}><span>{t.name}<small>{t.ms ? `${H3.format(t.start ?? t.ms - 3 * 36e5)} to ${HM.format(t.ms)}` : ''}</small></span><i style={{ width: `${t.p * 1.2}px` }} /><em>{t.p}%</em></p>) : <p className="none">5% or more in no town</p>}</div>;
 }
 
 /* the camera outside, laid over the map (31 Dec 2026, the user: "add a option to overlay my camera of outside onto this as well"): a phone's or this

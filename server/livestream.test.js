@@ -76,7 +76,9 @@ test('a window that no longer answers is let go, and makes room', () => {
 });
 
 /* ── what plays, the warnings and the away mode (31 Dec 2026) ── */
-import { crossOf, after, awayShow, readSecs, newest, played, playing, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
+import { crossOf, after, awayShow, readSecs, flowing, newest, pairAt, pickRun, played, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
+import { wayNow } from '../src/components/livestream/motion.js';
+import { between, finer } from '../src/components/livestream/isobars.js';
 import { PIECES, heardIn, keepOn, playingNow, wantsMusic } from '../src/components/livestream/music.js';
 const T0 = Date.UTC(2026, 11, 31, 12), M = 6e4, frames = [...Array(20)].map((_, i) => ({ valid: T0 - 90 * M + i * 15 * M, kind: i <= 6 ? 'radar' : 'ahead' }));
 
@@ -85,7 +87,43 @@ test('an old show without a time is live, and what plays keeps to its two ends',
   const T = timeOf({ time: { mode: 'play', from: -60, to: 0, speed: 1, since: T0 } }), l = played(frames, T, T0);
   assert.ok(l.length >= 4 && l.every((f) => f.valid >= T0 - 61 * M && f.valid <= T0 + 1), JSON.stringify(l.map((f) => (f.valid - T0) / M)));
   assert.equal(newest(frames), 6);
-  assert.deepEqual(playing(l, T, T0 + 4000), playing(l, T, T0 + 4000));
+});
+
+test('playing, the time runs on without a jump, waits where the radar ends, and goes back only while the weather is faded out', () => {
+  const T = timeOf({ time: { mode: 'play', from: -90, to: 195, speed: 1, since: T0 } }), l = played(frames, T, T0); let was = null, still = 0, turns = 0;
+  for (let t = T0; t < T0 + 3e4; t += 16) {
+    const f = flowing(l, T, t), [i, u] = pairAt(l, f.ms); assert.ok(f.ms >= l[0].valid && f.ms <= l.at(-1).valid && u >= 0 && u <= 1 && i < l.length);
+    if (was) { if (f.ms < was.ms) { turns += 1; assert.ok(was.fade < 0.1 && f.fade < 0.1, `${was.fade} ${f.fade}`); } else { assert.ok(f.ms - was.ms < 2.5 * M, String(f.ms - was.ms)); if (f.ms === l[newest(l)].valid) still += 16; } }
+    was = f;
+  }
+  assert.ok(turns >= 1 && still > 700, `${turns} ${still}`);
+  assert.deepEqual(pairAt(l, l[2].valid), [2, 0]); assert.equal(flowing(l, T, T0 - 5000).ms, l[0].valid);
+});
+
+test('the way the rain goes is found from two pictures, and between two hours a storm has one centre', () => {
+  const head = { lo: 0, hi: 128, scale: 'sqrt', dx: 2000, nx: 500, ny: 500, x0: 0, y0: 1e6 }, spots = [[180, 200, 14], [260, 320, 20], [330, 150, 10], [120, 380, 16]];
+  const at = (dx, dy) => { const q = new Uint8Array(250000); for (let j = 0; j < 500; j += 1) for (let i = 0; i < 500; i += 1) for (const [x, y, r] of spots) { const d = Math.hypot(i - x - dx, j - y - dy); if (d < r * 2) q[j * 500 + i] = Math.max(q[j * 500 + i], Math.round(150 * Math.exp(-((d / r) ** 2)))); } return { head, q }; };
+  const w = wayNow(at(0, 0), at(30, 12), 1), n = Math.round((520e3 - w.x0) / w.step), m = Math.round((w.y0 - 360e3) / w.step), k = (m * w.nx + n) * 2;      // 60 km east and 24 km south in the hour
+  assert.ok(Math.abs(w.d[k] - 60) < 6 && Math.abs(w.d[k + 1] + 24) < 6, `${w.d[k]} ${w.d[k + 1]}`);
+  const low = (la, lo) => finer({ la: 60, lo: -20, d: 0.5, nx: 61, ny: 41, at: [la, lo], q: [...Array(41 * 61)].map((_, i) => Math.round((110 - 40 * Math.exp(-(((60 - Math.floor(i / 61) * 0.5 - la) / 2) ** 2 + ((-20 + (i % 61) * 0.5 - lo) / 3) ** 2))) * 10)) });
+  const A = low(52, -9), B = low(51, -5); let best = 1e9, where = null; for (let la = 48; la < 56; la += 0.25) for (let lo = -14; lo < 0; lo += 0.25) { const p = between(A, B, 0.5, la, lo); if (p < best) { best = p; where = [la, lo]; } }
+  assert.deepEqual(where, [51.5, -7]); assert.ok(Math.abs(best - 970) < 1.5, String(best)); assert.equal(between(A, B, 0, 52, -9), between(A, null, 0, 52, -9));
+});
+
+test('the snow is of the newest run that reaches far enough ahead, not of one much older', () => {
+  const run = (h, to) => ({ run: new Date(T0 - h * 36e5).toISOString(), complete: true, steps: [...Array(to + 1).keys()] });
+  assert.equal(pickRun([run(1, 12), run(2, 12), run(3, 117)], T0).steps.length, 118);
+  assert.equal(pickRun([run(1, 12), run(6, 117)], T0).steps.length, 13);
+  assert.equal(pickRun([run(1, 30), run(3, 117)], T0).steps.length, 31);
+});
+
+test('the snow is where it lies, and from the low’s coming in Wales and the south', () => {
+  const quiet = { now: T0, storm: null, models: 0, warnings: [], strikes: 0, snow: 3, gust: 0, cams: 0 }, ids = (W) => round(W).filter((p) => p.part === 'snow').map((p) => p.id);
+  const track = (h) => ({ name: 'Storm Éric', track: [...Array(40)].map((_, i) => ({ ms: T0 + (i - 6) * 36e5, lat: 51.3, lon: -5.2 + (i - 6 - h) * 1.6, hpa: 980 })) });
+  assert.deepEqual(ids(quiet), ['snow']);
+  assert.deepEqual(ids({ ...quiet, coming: 2, storm: track(9) }), ['snow', 'snow-south']);
+  assert.deepEqual(ids({ ...quiet, coming: 0, storm: track(2) }), ['snow-south']);
+  assert.ok(awayShow({ scenes: {}, over: {}, map: { layers: {} } }, round({ ...quiet, storm: track(2) }).find((p) => p.key === 'south'), { ...quiet, storm: track(2) }, 1, T0).map.view.radar[0] < 53);
 });
 
 const warn = (id, severity, a, b) => ({ id, severity, type: 'Wind', validFrom: new Date(T0 + a * 60 * M).toISOString(), validTo: new Date(T0 + b * 60 * M).toISOString() });

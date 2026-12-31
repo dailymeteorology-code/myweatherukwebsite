@@ -21,18 +21,20 @@ export function played(frames, T, now) {
   const got = frames.filter((f) => f.valid >= now + T.from * MIN - 8 * MIN && f.valid <= now + T.to * MIN + 8 * MIN);
   return got.length > 1 ? got : frames;
 }
-const BEAT = 420;
-const gapOf = (a, b) => (b.kind === 'ahead' ? 1.5 : Math.max(0.34, Math.min(1, (b.valid - a.valid) / (15 * MIN))));
-/** How long each is held while playing: longer where the radar ends and at the end. */
-export function holds(list, speed = 1) { const last = lastSeen(list); return list.map((f, i) => (i === list.length - 1 ? 2400 : i === last ? 1500 : BEAT * gapOf(f, list[i + 1])) / speed); }
-/** Which is on, by the clock, so that every window shows the same: its number and how long it still stays (ms). */
-export function playing(list, T, now) {
-  if (list.length < 2) return [0, 1e4];
-  if (now < T.since) return [0, Math.min(5000, T.since - now)];     // it is held on its first picture until then
-  const h = holds(list, T.speed), all = h.reduce((a, b) => a + b, 0); let left = (((now - T.since) % all) + all) % all;
-  for (let i = 0; i < h.length; i += 1) { if (left < h[i]) return [i, h[i] - left]; left -= h[i]; }
-  return [list.length - 1, 100];
+/* the time runs on without a step (31 Dec 2026, the user: "make it so the forecast on the livestream moves smoothly like in my motion graphics"): an hour of
+   it takes 1.7 s, less where there is so much to come that a round would last longer than 26 s */
+const HOUR_MS = 1700, ROUND = 26e3, SOFT = 700, TURN = 1100, END = 2200, FADE = 380;
+/** The moment on show, by the clock, so that every window shows the same: { ms, fade }. It sets off and stops softly, waits where the radar ends and at the
+    end, and goes back to the beginning while the weather is faded out. */
+export function flowing(list, T, now) {
+  const from = list[0].valid, end = list.at(-1).valid; if (list.length < 2 || now < T.since) return { ms: from, fade: 1 };
+  const seen = list[lastSeen(list)]?.valid, legs = seen > from && seen < end ? [[from, seen], [seen, end]] : [[from, end]], per = Math.min(HOUR_MS, (ROUND * HOUR) / (end - from)) / (T.speed || 1), wait = 1 / Math.max(1, T.speed || 1);
+  const parts = legs.flatMap(([a, b], i) => [[a, b, ((b - a) / HOUR) * per + SOFT], [b, b, (i === legs.length - 1 ? END : TURN) * wait]]), all = parts.reduce((n, p) => n + p[2], 0), at = (((now - T.since) % all) + all) % all;
+  let left = at, ms = end; for (const [a, b, d] of parts) { if (left >= d) { left -= d; continue; } const r = Math.min(SOFT, d / 2), v = 1 / (d - r), x = left < r ? (v * left * left) / (2 * r) : left > d - r ? 1 - (v * (d - left) ** 2) / (2 * r) : v * (left - r / 2); ms = a + (b - a) * x; break; }
+  return { ms, fade: Math.max(0, Math.min(1, now - T.since < FADE ? 1 : at / FADE, (all - at) / FADE)) };
 }
+/** The two pictures a moment lies between and how far it is from the one to the other: [i, u]. */
+export function pairAt(list, ms) { let i = list.length - 1; while (i > 0 && list[i].valid > ms) i -= 1; const n = list[i + 1]; return [i, n && ms > list[i].valid ? Math.min(1, (ms - list[i].valid) / (n.valid - list[i].valid)) : 0]; }
 /** The newest that has been seen: what "live" is. */
 export const newest = (frames) => Math.max(0, lastSeen(frames));
 export const nearestTo = (frames, ms) => frames.reduce((b, f, i) => (Math.abs(f.valid - ms) < Math.abs(frames[b].valid - ms) ? i : b), 0);
@@ -94,7 +96,11 @@ export function round(W, skip = {}, pace = 1) {
   if (W.strikes > 0) add('lightning', 26);
   if (W.odds?.uk >= 5) add('snowrisk', 26, { key: 'uk' });
   if (W.odds?.part >= 5) add('snowrisk', 32, { key: 'part' });         // (from the whole UK the map goes closer to them)
-  if (W.snow >= 1) add('snow', 34);
+  /* the snow lying: where it lies, and where the low brings it. Once the low is in, only there (31 Dec 2026, the user: "move to wales and southern England when
+     the low arrives, as it is only focusing on Scotland") */
+  const eta = W.storm ? reachesUk(W.storm.track) : null, isIn = eta != null && now > eta - 3 * HOUR && now < eta + 24 * HOUR;
+  if (W.snow >= 1 && !isIn) add('snow', 34);
+  if (isIn || W.coming >= 0.5) add('snow', 40, { key: 'south' });
   if (W.gust >= 35) add('wind', 24);
   for (let i = 0; i < Math.min(3, W.cams || 0); i += 1) add('cameras', 26, { key: String(i), cam: i });
   if (!out.length) out.push({ id: 'radar', part: 'radar', secs: 46 / pace });
@@ -124,8 +130,9 @@ export function made(p, W, since) {
     case 'near': return radar({ view: { radar: [here.lat, here.lon, 7] }, time: play(-120, 0, 1), layers: { ...layers, isobars: true } }, { ...say(`${name} on the radar`, here ? `${Math.round(here.hpa)} hPa, ${eta2}` : ''), ...side('storm') });
     case 'warnings': return radar({ view: { radar: W.views?.[p.key] || UK }, time: { mode: 'live' }, layers: { ...layers, warnings: true, storm: false } }, {}, p.key);
     case 'lightning': return radar({ view: { radar: W.views?.lightning || UK }, time: { mode: 'live' }, layers }, { ...say('Lightning now', 'Every strike of the last hour, the newest in white'), ...side('strikes') });
-    case 'snowrisk': { const near = p.key === 'part', by = W.odds?.until ? `until ${DHM.format(W.odds.until)}` : 'over the next 24 hours'; return radar({ view: { radar: near ? viewOf(PART, { left: 70, right: 620, top: 110, bottom: 190 }) : viewOf([[50, -7.8], [59.2, 1.8]], { left: 120, right: 620, top: 90, bottom: 120 }) }, time: { mode: 'live' }, layers: { ...layers, radar: false, lightning: false, storm: false, risk: true } }, { ...say('Chance of snow', near ? `The Midlands, the south and Wales, ${by}` : `Across the UK, ${by}`), ...side('odds', { area: AREAS[near ? 1 : 0] }) }); }
-    case 'snow': return radar({ view: { radar: W.views?.snow || UK }, time: play(0, 540, 0.8), layers: { ...layers, radar: true, snow: true, storm: false } }, { ...say('Snow on the ground', 'Now, and over the next hours'), ...side('snow') });
+    case 'snowrisk': { const near = p.key === 'part', by = W.odds?.days ? `on ${W.odds.days}` : W.odds?.until ? `until ${DHM.format(W.odds.until)}` : 'over the next 24 hours'; return radar({ view: { radar: near ? viewOf(PART, { left: 70, right: 620, top: 110, bottom: 190 }) : viewOf([[50, -7.8], [59.2, 1.8]], { left: 120, right: 620, top: 90, bottom: 120 }) }, time: { mode: 'live' }, layers: { ...layers, radar: false, lightning: false, storm: false, risk: true } }, { ...say(W.odds?.days ? 'Chance of 1 cm of snow or more' : 'Chance of snow', near ? `The Midlands, the south and Wales, ${by}` : `Across the UK, ${by}`), ...side('odds', { area: AREAS[near ? 1 : 0] }) }); }
+    case 'snow': if (p.key === 'south') return radar({ view: { radar: viewOf(PART, { left: 70, right: 560, top: 110, bottom: 190 }) }, time: play(0, 540, 1), layers: { ...layers, snow: true } }, { ...say(name ? `Snow from ${name}` : 'Snow on the ground', 'Wales, the Midlands and southern England, over the next hours'), ...side('snow', { area: AREAS[1] }) });
+      return radar({ view: { radar: W.views?.snow || UK }, time: play(0, 540, 0.8), layers: { ...layers, radar: true, snow: true, storm: false } }, { ...say('Snow on the ground', 'Now, and over the next hours'), ...side('snow', { view: W.views?.snow || null }) });
     case 'wind': return radar({ view: { radar: UK }, time: { mode: 'live' }, layers: { ...layers, isobars: !!here } }, { ...say('The strongest winds now', 'Gusts in the largest cities'), ...side('windiest') });
     case 'cameras': return { scene: `cam${p.cam}`, slots: { 0: { type: 'camera', device: W.devices?.[p.cam] || null } }, map: null, over: {} };
     default: return radar({ view: { radar: UK }, time: play(-180, 540, 1) }, { ...say('Radar and forecast', 'The last three hours, then the hours ahead') });
@@ -145,4 +152,15 @@ export function awayShow(show, p, W, cut, since, { phase = 'say', next = null, e
   return { ...show, live: id, cut, phase, trans: { pick: p.cross || 'glide', speed: 1 }, scenes: { ...show.scenes, [id]: { name: '', layout: 'full', slots: m.slots } }, order: [...(show.order || []), id], tool: null, draw: {}, aim: null, read: (says && m.read) || null,
     map: m.map ? { ...show.map, stamp: true, ...m.map, layers: { ...m.map.layers }, view: { ...show.map?.view, ...m.map.view } } : show.map,
     over: { ...keep, ...laid, 'away-ticker': over('ticker', 0, 100, 'bl', { tag: 'Latest', auto: true, text: '', entrance: 'slide', next: nameOf(next), from: since, ends }) } };
+}
+
+/** Whether a view of a full map (its middle and zoom, 1920 by 1080) has a place in it. */
+export const sees = ([la, lo, z], lat, lon) => { const deg = 360 / (256 * 2 ** z); return Math.abs(lon - lo) < 940 * deg && Math.abs(lat - la) < 520 * deg * Math.cos((la * Math.PI) / 180); };
+
+/** Up to this many hours ahead the snow on the ground is shown. */
+export const AHEAD = 16;
+/** The run whose snow is shown at a moment, of its runs, the newest first. */
+export function pickRun(runs, now) {
+  const whole = runs.filter((r) => r.complete !== false && r.steps?.length > 6 && Date.parse(r.run) <= now), far = whole.find((r) => Date.parse(r.run) + r.steps.at(-1) * HOUR >= now + AHEAD * HOUR);
+  return far && Date.parse(whole[0].run) - Date.parse(far.run) <= 4 * HOUR ? far : whole[0] || runs[0];
 }

@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Eye, EyeOff, Footprints, Music2, Pause, Play, Plus, Radio, SkipForward, Trash2, Tv, Volume2, VolumeX, X } from 'lucide-react';
 import { useWarnings } from '@/hooks/useWarnings';
 import { rankOf, spanOf, spanWords } from '@/lib/warningRules';
-import { EARLIEST, LATEST, PARTS, SPANS, newest, played, playing, timeOf, warnKey, wanted } from './air';
+import { EARLIEST, LATEST, PARTS, SPANS, flowing, newest, played, timeOf, warnKey, wanted } from './air';
 import { mwuk } from '@/api/mwuk';
 import { MOODS, allOf, keepOn, listOf, playingNow, putOn, urlOf, wantsMusic } from './music';
 import { useClock, useRadarList, useStorm } from './live';
@@ -20,7 +20,7 @@ export function TimeControl({ show, set, storm }) {
   const where = (e) => { const r = bar.current.getBoundingClientRect(); return EARLIEST + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (LATEST - EARLIEST); };
   const go = (e) => { const m = where(e), what = drag.current; if (what === 'from') put({ from: Math.min(Math.round(m / 15) * 15, T.to - 30) }); else if (what === 'to') put({ to: Math.max(Math.round(m / 15) * 15, T.from + 30) }); else { const t = now + m * MIN, f = frames.length ? frames.reduce((b, q) => (Math.abs(q.valid - t) < Math.abs(b.valid - t) ? q : b)).valid : t; if (T.mode !== 'still' || f !== T.at) put({ mode: 'still', at: f }); } };
   const down = (e) => { drag.current = e.target.dataset?.end || 'at'; e.currentTarget.setPointerCapture(e.pointerId); if (drag.current === 'at') go(e); };
-  const shownNow = () => { const all = frames, l = played(all, T, nowMs()); return l[playing(l, T, nowMs())[0]]?.valid || live; };
+  const shownNow = () => { const all = frames, l = played(all, T, nowMs()); return l.length ? Math.round(flowing(l, T, nowMs()).ms / 3e5) * 3e5 : live; };
   const step = (d) => { if (!frames.length) return; const i = frames.findIndex((f) => f.valid === kind.valid), n = frames[Math.max(0, Math.min(frames.length - 1, i + d))]; put({ mode: 'still', at: n.valid }); };
   const key = (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); } };
   const span = SPANS.find(([, a, b]) => a === T.from && b === T.to)?.[0];

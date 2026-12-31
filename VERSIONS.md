@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.82.000 | 2026-12-31 | Update | — | Storm tracker: the centre is measured, the forecast is the newest ICON | The Christmas list (Dec) |
+| 1.83.000 | 2026-12-31 | Update | — | Live stream: a forecast that glides, fresh chances of snow, and the snow where the low brings it | The Christmas list (Dec) |
+| 1.82.000 | 2026-12-31 | Update | 0545242 | Storm tracker: the centre is measured, the forecast is the newest ICON | The Christmas list (Dec) |
 | 1.81.001 | 2026-12-31 | Patch | 20cd93a | Snow Accumulation graphic without a timeline; the graphics' video export works | iPhone app and Admin (Dec) |
 | 1.81.000 | 2026-12-31 | Update | 5281b38 | Drag the bottom edge of an outlook graphic; a smaller storm tracker on phones | iPhone app and Admin (Dec) |
 | 1.80.000 | 2026-12-31 | Update | 231bc2f | Graphic Studio: building areas from the models also fills in the timeline, on the snow and wind graphics | iPhone app and Admin (Dec) |

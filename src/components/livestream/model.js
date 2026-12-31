@@ -98,7 +98,7 @@ export const OVERLAYS = [
   { id: 'stormeta', name: 'Storm arrival', group: 'Weather', at: [50, 12, 'tc'], d: {}, f: [] },
   { id: 'sun', name: 'Sunrise and sunset', group: 'Weather', at: [4, 88, 'bl'], d: { place: { name: 'Dunstable', lat: 51.886, lon: -0.521 } }, f: [['place', 'Place', PLACE]] },
   { id: 'key', name: 'Radar colours', group: 'Weather', at: [4, 94, 'bl'], d: {}, f: [] },
-  { id: 'snow', name: 'Snow on the ground', group: 'Weather', at: [96, 50, 'cr'], d: {}, f: [] },
+  { id: 'snow', name: 'Snow on the ground', group: 'Weather', at: [96, 50, 'cr'], d: { area: AREAS[0] }, f: [['area', 'Shows', PICK, AREAS]] },
   { id: 'odds', name: 'Most likely to see snow', group: 'Weather', at: [96, 50, 'cr'], d: { area: AREAS[0] }, f: [['area', 'Shows', PICK, AREAS]] },
   { id: 'models', name: 'Which model has it right', group: 'Weather', at: [96, 50, 'cr'], d: {}, f: [] },
   { id: 'towns', name: 'Towns in your area', group: 'Weather', at: [4, 50, 'cl'], d: { title: 'In this area' }, f: [['title', 'Heading', TEXT]] },

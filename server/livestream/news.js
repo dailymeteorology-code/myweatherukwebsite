@@ -8,6 +8,7 @@ export const SOURCES = {
   storm: ['/api/storm-tracker', 5e3, (j) => [j.updated, j.frames?.length, j.frames?.at(-1)]],
   tracks: ['/api/storm-tracker/models', 20e3, (j) => j.updated],
   frost: ['/api/frost/runs', 20e3, (j) => [j.runs?.[0]?.tag, j.runs?.[0]?.created]],
+  watch: ['/api/snow-watch', 45e3, (j) => [j.fine?.stamp, j.outlook?.updated]],
   snow: ['/api/modeldata/catalog', 30e3, (j) => { const m = Array.isArray(j.models) ? j.models.find((x) => x.id === 'mix') : j.models?.mix; return (m?.runs || []).slice(0, 2).map((r) => [r.run, r.complete, r.steps?.length]); }],
 };
 

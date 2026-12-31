@@ -13,13 +13,16 @@ import { useWarnings } from '@/hooks/useWarnings';
 import { areaOf, placesNamed, rankOf } from '@/lib/warningRules';
 import { radarPlaces } from '@/lib/radarTimeline';
 import { outlinesOf } from '@/lib/ukWarningAreas';
-import { linesAt, stampOf, stormAt } from '@/lib/stormTracker';
+import { stampOf, stormAt } from '@/lib/stormTracker';
 import { Shapes } from './Draw';
 import { airAt, useClock, useStormData, useTowns, useTracks } from './live';
-import { nearestTo, newest, played, playing, timeOf, wanted, warnKey, within } from './air';
+import { flowing, nearestTo, newest, pairAt, played, timeOf, wanted, warnKey, within } from './air';
 import { glide, moving } from './glide';
-import { CHANCES, chanceAt, paintChance, stepOf, useFrost } from './frost';
-import { BOX, KEY, paintSnow, snowAt, snowFrame, useSnow } from './snow';
+import { CHANCES, chanceAt, paintChance, stepOf, useFrost, wordsOf } from './frost';
+import { BOX, GRID, KEY, paintSnow, snowAt, snowFrame, snowMix, useSnow } from './snow';
+import { Flow, RAIN, SNOW, rainOf, snowOf } from './flow';
+import { way } from './motion';
+import { drawIsobars, pressureAt } from './isobars';
 import { nowMs, onNews } from './clock';
 import { ofUk } from './model';
 
@@ -55,17 +58,20 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const dz = size[0] ? Math.log2(Math.min(size[0] / 1920, size[1] / 1080)) : 0, busy = useRef(false), said = useRef(''), ready = useRef(onReady); ready.current = onReady;
   const now = useClock(30e3);
 
+  /* a layer that moves on the graphics card, made when it is first wanted; false where the browser has none */
+  const smooth = (k, pane) => { const p = put.current; if (!map.current) return true; p[k] ||= new Flow(map.current, pane); return p[k].works; };
+
   useEffect(() => {
     const m = L.map(el.current, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 140, wheelDebounceTime: 16, zoomAnimation: false, fadeAnimation: true, minZoom: 2, maxZoom: 13, keyboard: false, doubleClickZoom: false, inertia: true, dragging: !!canMove, scrollWheelZoom: !!canMove, touchZoom: !!canMove, boxZoom: false }).setView([54.9, -4.2], 5);
     if (import.meta.env.DEV) el.current.__map = m;
-    for (const [n, z] of [['sat', 210], ['snow', 270], ['risk', 272], ['radar', 300], ['radar2', 301], ['sat2', 215], ['warn', 320], ['iso', 420], ['roads', 330], ['track', 440], ['names', 460]]) { const p = m.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
+    for (const [n, z] of [['sat', 210], ['snow', 306], ['risk', 272], ['radar', 300], ['radar2', 301], ['sat2', 215], ['warn', 320], ['iso', 420], ['roads', 330], ['track', 440], ['names', 460]]) { const p = m.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
     map.current = m;
     let raf = 0; const draw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; turn((x) => x + 1); }); };
     m.on('move zoom resize viewreset', draw);
     const me = { el: el.current, map: m, what }; MAPS.add(me);
     const ro = new ResizeObserver(() => { const e = el.current; if (!e) return; m.invalidateSize({ animate: false }); setSize([e.offsetWidth, e.offsetHeight]); });
     ro.observe(el.current);
-    return () => { MAPS.delete(me); ro.disconnect(); cancelAnimationFrame(raf); m.remove(); map.current = null; put.current = {}; };
+    return () => { MAPS.delete(me); ro.disconnect(); cancelAnimationFrame(raf); put.current.rain?.remove(); put.current.snow?.remove(); m.remove(); map.current = null; put.current = {}; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the ground and its names ── */
@@ -130,26 +136,42 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   useEffect(() => { if (!storm || T.mode !== 'play') return undefined; let alive = true; (async () => { const have = {}; for (const f of [...sat].reverse()) { if (!alive) return; await unpacked(satUrl(f)).then(() => { have[f.ms] = true; }).catch(() => {}); } if (alive) setRipe(have); })(); return () => { alive = false; }; }, [storm, T.mode, whole, sat.length, sat.at(-1)?.ms]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the storm's hours ahead have no picture: its isobars and its centre go on over the plain map */
   const ahead = useMemo(() => (storm ? (track || []).filter((p) => p.lines && p.ms > (sat.at(-1)?.ms ?? now)).map((p) => ({ kind: 'ahead', valid: p.ms })) : []), [storm, track, sat]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* the snow on the ground is known further ahead than the radar's own forecast: its hours go on over the plain map */
+  const snowOn = !storm && !!on.snow, snow = useSnow(snowOn), snowAhead = useMemo(() => { const last = Math.max(now, ...seen.map((f) => f.valid)); return snowOn && seen.length ? snow.frames.filter((f) => f.ms > last).map((f) => ({ kind: 'ahead', valid: f.ms })) : []; }, [snowOn, snow, seen]); // eslint-disable-line react-hooks/exhaustive-deps
   const whenAll = Object.keys(ripe).length > 0;             // the loop begins once all of it is here; until then the newest picture stands
-  const reel = useMemo(() => (storm ? [...sat.filter((f) => T.mode !== 'play' || ripe[f.ms] || (!whenAll && f === sat.at(-1))).map((f) => ({ ...f, kind: 'radar', valid: f.ms })), ...(T.mode === 'play' && (!whenAll || (T.to || 0) <= 0) ? [] : ahead)] : seen), [storm, sat, ahead, seen, ripe, whenAll, T.mode, T.to]), farAhead = storm && T.to >= 540 ? 36 * 60 : T.to;
+  const reel = useMemo(() => (storm ? [...sat.filter((f) => T.mode !== 'play' || ripe[f.ms] || (!whenAll && f === sat.at(-1))).map((f) => ({ ...f, kind: 'radar', valid: f.ms })), ...(T.mode === 'play' && (!whenAll || (T.to || 0) <= 0) ? [] : ahead)] : [...seen, ...snowAhead]), [storm, sat, ahead, seen, snowAhead, ripe, whenAll, T.mode, T.to]), farAhead = T.to >= 540 ? (storm ? 36 * 60 : on.snow ? 17 * 60 : T.to) : T.to;
   const list = useMemo(() => (T.mode === 'live' || !reel.length ? reel : played(reel, { ...T, to: farAhead }, nowMs())), [reel, T.mode, T.from, farAhead]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [at, setAt] = useState(null);
-  useEffect(() => { if (T.mode !== 'play' || list.length < 2) { setAt(null); return undefined; } let t; const go = () => { const [i, left] = playing(list, T, nowMs()); setAt(i); t = setTimeout(go, Math.max(40, left)); }; go(); return () => clearTimeout(t); }, [T.mode, T.speed, T.since, list]); // eslint-disable-line react-hooks/exhaustive-deps
-  const step = !reel.length ? null : T.mode === 'play' && at != null ? list[at] || list.at(-1) : T.mode === 'still' && T.at ? reel[nearestTo(reel, T.at)] : reel[newest(reel)];
-  const frame = storm && step?.kind === 'ahead' ? null : step, when = T.mode === 'live' || !step ? now : step.valid;
-  useEffect(() => { if (size[0] < 900) return undefined; airAt(T.mode === 'live' ? null : when); return () => airAt(null); }, [T.mode, when, size[0]]);
+  const [flow, setFlow] = useState(null), plays = T.mode === 'play' && list.length > 1;
+  /* the time runs on with every frame of the screen (on the panel's small map ten times a second) */
+  useEffect(() => { if (!plays) { setFlow(null); return undefined; } let r, last = 0; const slow = size[0] < 900 ? 100 : 0, go = (t) => { r = requestAnimationFrame(go); if (t - last < slow) return; last = t; const f = flowing(list, T, nowMs()); setFlow((w) => (w && w.ms === f.ms && w.fade === f.fade ? w : f)); }; setFlow(flowing(list, T, nowMs())); r = requestAnimationFrame(go); return () => cancelAnimationFrame(r); }, [plays, T.speed, T.since, list, size[0] < 900]); // eslint-disable-line react-hooks/exhaustive-deps
+  const moves = plays && flow, [at, part] = moves ? pairAt(list, flow.ms) : [0, 0], fade = moves ? flow.fade : 1;
+  const step = !reel.length ? null : moves ? list[at] : T.mode === 'still' && T.at ? reel[nearestTo(reel, T.at)] : reel[newest(reel)];
+  const frame = storm && (step?.kind === 'ahead' || (moves && part > 0.15 && list[at + 1].kind === 'ahead')) ? null : step, when = moves ? flow.ms : T.mode === 'live' || !step ? now : step.valid, said5 = Math.round(when / 3e5) * 3e5;
+  useEffect(() => { if (size[0] < 900) return undefined; airAt(T.mode === 'live' ? null : said5); return () => airAt(null); }, [T.mode, said5, size[0]]);
+  const solid = snowOn ? 0.34 : 0.86;                       // under the snow on the ground the rain stands back
   useEffect(() => {
     const m = map.current, p = put.current;
-    if (!radarOn) { p.radar?.setOpacity(0); p.sharp?.setFrame(null); return; }
-    if (!frame?.crop) return;
+    if (!radarOn || (moves && smooth('rain', 'radar2'))) { p.radar?.setOpacity(0); p.sharp?.setFrame(null); return; }
+    if (!frame?.crop) { if (frame?.kind === 'ahead') { p.radar?.setOpacity(0); p.sharp?.setFrame(null); } return; }
     const box = p.box || (p.box = radarBox(UK_RADAR_VIEW.lat, UK_RADAR_VIEW.lon, UK_RADAR_VIEW.halfKm));
     if (!p.cv) { p.cv = document.createElement('canvas'); p.cv.width = 1300; p.cv.height = mercHeight(box, 1300); p.radar = new CanvasOverlay(p.cv, [[box.latMin, box.lonMin], [box.latMax, box.lonMax]], { pane: 'radar', opacity: 0.86, interactive: false }).addTo(m); p.g = p.cv.getContext('2d'); p.px = p.g.createImageData(p.cv.width, p.cv.height); }
-    p.radar.setOpacity(0.86);
+    p.radar.setOpacity(solid);
     drawRadarFrame(p.px, frame.crop, box, frame.tcrop, UK_EDGE); p.g.putImageData(p.px, 0, 0);
     /* close up: drawn at the screen's own pixels over the stretched one, as on the Radar page (31 Dec 2026, the user: "very poor quality when zoomed in") */
     p.sharp ||= new SharpRadar({ pane: 'radar2', clip: m.getPane('radar'), opacity: 0.86, padding: 0.04, maxPixels: 4e6, quickPixels: 2.4e6 }).addTo(m);
-    p.sharp.setFrame(frame.crop, frame.tcrop);
-  }, [radarOn, frame]);
+    p.sharp.setOpacity(solid); p.sharp.setFrame(frame.crop, frame.tcrop);
+  }, [radarOn, solid, moves ? (put.current.rain?.works === false ? frame : 'moves') : frame]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* playing: the rain goes along its way from one picture to the next (motion.js); a quarter of an hour of the radar has one way, whatever is worked out in it */
+  const quarter = (t) => Math.floor(t / 9e5) * 9e5, wayOf = (A, B) => {
+    if (!A || !B) return null; let a = A, b = B; if (B.kind !== 'ahead') { const x = list.findLast((f) => f.valid <= quarter(A.valid)) || list[0], y = list.find((f) => f.kind !== 'ahead' && f.valid >= quarter(A.valid) + 9e5), w = y ? x : list.findLast((f) => f.valid <= x.valid - 9e5); if (w && (y || x).valid > w.valid) { a = w; b = y || x; } }
+    const of = a.crop && b.crop ? way(a.crop, b.crop, (b.valid - a.valid) / 36e5) : null; return of && { of, share: (B.valid - A.valid) / (b.valid - a.valid) };
+  };
+  useEffect(() => { if (plays && radarOn) for (let i = at; i < at + list.length - 1; i += 1) { const k = i % list.length; wayOf(list[k], list[k + 1]); } }, [plays, radarOn, list]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const p = put.current; if (!radarOn || !moves || !p.rain?.works) { p.rain?.hide(); return; }
+    const a = list[at], b = part > 0 ? list[at + 1] : null; if (!a?.crop) { p.rain.hide(); return; }
+    p.rain.show({ look: RAIN, a: rainOf(a), b: b?.crop ? rainOf(b) : null, u: part, way: b ? wayOf(a, b) : null, alpha: solid * fade * (b && !b.crop ? 1 - part : 1) });
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the satellite, the isobars and the track of the storm ── */
   useEffect(() => {
@@ -172,8 +194,17 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     pane.style.transition = 'none'; pane.style.opacity = 0; t.once('load', () => { pane.style.transition = 'opacity .8s linear'; pane.style.opacity = 1; }); t.addTo(map.current);
     return () => { if (map.current) t.remove(); };
   }, [near]);
-  const iso = (storm || on.isobars) && track ? linesAt(track, when) : null, [lines, setLines] = useState(null);
-  useEffect(() => { if (!iso) { setLines(null); return undefined; } let alive = true; fetch(`/api/storm-tracker/lines/${iso.stamp}.json?of=${encodeURIComponent(iso.of)}`).then((r) => (r.ok ? r.json() : null)).then((j) => alive && setLines(j?.lines || null)).catch(() => {}); return () => { alive = false; }; }, [iso?.stamp, iso?.of]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* the isobars, drawn for the very moment that is on, between the two hours round it */
+  const isoOn = !!((storm || on.isobars) && track), hours = useMemo(() => (track || []).filter((p) => p.lines), [track]), isoCv = useRef(null);
+  useEffect(() => { if (!isoOn || !plays) return; const a = list[0].valid - 36e5, b = list.at(-1).valid + 36e5; hours.forEach((p) => { if (p.ms >= a && p.ms <= b) pressureAt(p); }); }, [isoOn, plays, hours, list]);
+  const [, came] = useState(0), hA = isoOn ? hours.findLast((p) => p.ms <= when) : null, hB = isoOn ? hours.find((p) => p.ms > when) : null, near2 = [hA, hB].filter((p) => p && Math.abs(p.ms - when) < 36e5 + 1);
+  useEffect(() => { let alive = true; for (const p of near2) { const e = pressureAt(p); if (!e.v) e.on.then(() => alive && came((x) => x + 1)); } return () => { alive = false; }; }, [near2.map((p) => `${p.ms}${p.lines}`).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const c = isoCv.current, mm = map.current; if (!c || !mm) return; if (c.width !== size[0] || c.height !== size[1]) { c.width = size[0]; c.height = size[1]; }
+    const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); if (!near2.length || !size[0]) return;
+    const [p, q] = near2, A = pressureAt(p).v, B = q && pressureAt(q).v; if (!A && !B) return; g.globalAlpha = 1;
+    drawIsobars(g, mm, A || B, A && B ? B : null, A && B ? (when - p.ms) / (q.ms - p.ms) : 0, { alpha: 0.55 * fade, thick: size[0] < 900 ? 0.7 : 1 });
+  });
 
   /* ── the warnings ── */
   const { mergedActive, mergedUpcoming } = useWarnings({ poll: 45e3 }), minute = Math.floor(now / 6e4), warns = useMemo(() => wanted([...mergedActive, ...mergedUpcoming], show.warn, now), [mergedActive, mergedUpcoming, show.warn, minute]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -188,12 +219,13 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   }, [on.warnings, warnKeys, show.read, press]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the snow on the ground ── */
-  const snowOn = !storm && !!on.snow, snow = useSnow(snowOn), lying = snowOn ? snowFrame(snow, when) : null, towns = useTowns(snowOn);
+  const mixed = snowOn ? snowMix(snow, when) : null, lying = useMemo(() => (snowOn ? snowMix(snow, said5) : null), [snowOn, snow, said5]), towns = useTowns(snowOn), bySquare = snowOn && !smooth('snow', 'snow') ? snowFrame(snow, when) : null;
   useEffect(() => {
-    const p = put.current; if (!lying) { p.snow?.setOpacity(0); return; }
-    if (!p.snow) { p.snowCv = document.createElement('canvas'); paintSnow(p.snowCv, lying); p.snow = new CanvasOverlay(p.snowCv, BOX, { pane: 'snow', opacity: 0.92, interactive: false }).addTo(map.current); } else paintSnow(p.snowCv, lying);
-    p.snow.setOpacity(0.92);
-  }, [lying]);
+    const p = put.current; if (!bySquare) { p.snowOld?.setOpacity(0); return; }
+    if (!p.snowOld) { p.snowCv = document.createElement('canvas'); paintSnow(p.snowCv, bySquare); p.snowOld = new CanvasOverlay(p.snowCv, BOX, { pane: 'snow', opacity: 0.92, interactive: false }).addTo(map.current); } else paintSnow(p.snowCv, bySquare);
+    p.snowOld.setOpacity(0.92);
+  }, [bySquare]);
+  useEffect(() => { const p = put.current; if (!mixed || !p.snow?.works) { p.snow?.hide(); return; } p.snow.show({ look: SNOW, a: snowOf(mixed.a, GRID), b: mixed.b && snowOf(mixed.b, GRID), u: mixed.u, way: null, alpha: 0.92 * fade }); });
   const deep = useMemo(() => (lying ? towns.map((t) => ({ ...t, cm: Math.round(snowAt(lying, t.lat, t.lon) ?? 0) })).filter((t) => t.cm >= 1) : []), [lying, towns]);
 
   /* ── the chance of snow, with the towns' own numbers in place of the map's names ── */
@@ -256,16 +288,16 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const shots = []; if (deep.length && m) for (const t of [...deep].sort((a, b) => (b.n || 0) - (a.n || 0))) { const [x, y] = to([t.lat, t.lon]); if (x > 40 && y > 40 && x < size[0] - 40 && y < size[1] - 40 && !shots.some((s) => Math.abs(s.x - x) < 104 && Math.abs(s.y - y) < 46)) shots.push({ x, y, cm: t.cm, name: t.name }); if (shots.length > 44) break; }
   /* the largest towns first, none over another, and no more than leave the map to be seen */
   const signs = [], far = want[2] < 7; if (odds.length && m) for (const t of odds) { const [x, y] = to([t.lat, t.lon]), h = small ? 20 : 38, w = wideAs(`${t.name} ${t.p}%`) * (small ? 0.55 : 1) + (small ? 26 : 62), gap = small ? 6 : far ? 30 : 22; if (x > w / 2 + 12 && y > 30 && x < size[0] - w / 2 - 12 && y < size[1] - (small ? 14 : 90) && (small || x - w / 2 > 610 || y < size[1] - 400) && !signs.some((s) => Math.abs(s.x - x) < (s.w + w) / 2 + gap && Math.abs(s.y - y) < h + gap)) signs.push({ x, y, w, p: t.p, name: t.name }); if (signs.length >= (far ? 16 : 24)) break; }
-  const fc = step?.kind === 'ahead', label = step && (radarOn || storm) ? `${fc ? 'Forecast' : storm ? 'Satellite' : 'Radar'} ${(storm || Math.abs(step.valid - now) > 6 * 36e5 ? DAYTIME : TIME).format(step.valid)}` : null;
-  const bar = T.mode !== 'live' && list.length > 1 && M.bar !== false ? list : null, places = bar ? radarPlaces(bar) : [], on2 = bar ? Math.max(0, bar.indexOf(step)) : 0, turnAt = bar ? places[newest(bar)] ?? 1 : 1;
+  const shown = moves ? said5 : step?.valid, fc = step?.kind === 'ahead' || (moves && part > 0 && list[at + 1].kind === 'ahead'), label = step && (radarOn || storm) ? `${fc ? 'Forecast' : storm ? 'Satellite' : 'Radar'} ${(storm || Math.abs(shown - now) > 6 * 36e5 ? DAYTIME : TIME).format(shown)}` : null;
+  const bar = T.mode !== 'live' && list.length > 1 && M.bar !== false ? list : null, places = bar ? radarPlaces(bar) : [], on2 = bar ? (moves ? places[at] + ((places[at + 1] ?? places[at]) - places[at]) * part : places[Math.max(0, bar.indexOf(step))]) : 0, turnAt = bar ? places[newest(bar)] ?? 1 : 1;
   const grab = (e) => { if (!canMove || !bar || (e.type === 'pointermove' && !e.buttons)) return; const r = e.currentTarget.getBoundingClientRect(), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), i = places.reduce((b, p, n) => (Math.abs(p - x) < Math.abs(places[b] - x) ? n : b), 0); set(['map', 'time'], { ...T, mode: 'still', at: bar[i].valid }); };
   return (
     <div className={`ls-map g-${base}${canMove ? ' can' : ''}${show.phase === 'leave' ? ' leaving' : ''}`}>
       <div ref={el} className="ls-leaf" />
+      <canvas ref={isoCv} className="ls-over" />
       <canvas ref={spark} className="ls-over" />
       {m && size[0] > 0 && (
         <svg className="ls-over" width={size[0]} height={size[1]} viewBox={`0 0 ${size[0]} ${size[1]}`}>
-          {lines && (storm || on.isobars) && lines.map(([v, xy], i) => { const p = []; for (let k = 0; k < xy.length; k += 2) p.push(to([xy[k + 1], xy[k]])); return <path key={i} d={`M${p.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L')}`} fill="none" stroke="#fff" strokeOpacity="0.55" strokeWidth={v % 20 === 0 ? 2.4 : 1.2} />; })}
           {ways.map((w) => <g key={w.id} className="ls-way"><path pathLength="1" className="draws" d={path(w.points)} stroke="#081528" strokeOpacity="0.28" strokeWidth={small ? 4 : 7.5} /><path pathLength="1" className="draws" d={path(w.points)} stroke={w.colour} strokeWidth={small ? 2.4 : 4.5} /></g>)}
           {shots.map((s) => <g key={s.name + s.x.toFixed(0)} className="ls-cm" transform={`translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`}><rect x={-37} y="-17" width="74" height="34" rx="17" /><text>{s.cm} cm</text></g>)}
           {showStorm && (<g className="ls-track">
@@ -279,14 +311,14 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
           <Shapes all={show.draw?.map} to={to} size={small ? 0.6 : 1} />
         </svg>
       )}
-      {label && !small && M.stamp !== false && (<div className={`ls-stamp ls-fix${fc ? ' fc' : ''}`} data-at="tc tl tr bc" data-near="220"><p>{label}{step.kind === 'between' ? <i>Estimated</i> : null}</p>
-        {bar && <div className="ls-time" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab(e); }} onPointerMove={grab}><span style={{ width: `${turnAt * 100}%` }} /><u style={{ left: `${turnAt * 100}%` }} /><b style={{ left: `${places[on2] * 100}%` }} /></div>}</div>)}
-      {lying && !small && <div className="ls-key2 ls-fix" data-at="bl br tl tr"><p>Snow on the ground, {TIME.format(lying.ms)}</p><div>{KEY.map((x) => <span key={x.v}><i style={{ background: `rgb(${x.c.slice(0, 3).join(',')})` }} />{x.v}</span>)}<em>cm</em></div><small>MWUK SHORT, from the run of {TIME.format(Date.parse(snow.run))}</small></div>}
+      {label && !small && M.stamp !== false && (<div className={`ls-stamp ls-fix${fc ? ' fc' : ''}`} data-at="tc tl tr bc" data-near="220"><p>{label}{!moves && step.kind === 'between' ? <i>Estimated</i> : null}</p>
+        {bar && <div className="ls-time" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab(e); }} onPointerMove={grab}><span style={{ width: `${turnAt * 100}%` }} /><u style={{ left: `${turnAt * 100}%` }} /><b style={{ left: `${on2 * 100}%` }} /></div>}</div>)}
+      {lying && !small && <div className="ls-key2 ls-fix" data-at="bl br tl tr"><p>Snow on the ground, {(lying.ms - now > 6 * 36e5 ? DAYTIME : TIME).format(Math.round(lying.ms / 3e5) * 3e5)}</p><div>{KEY.map((x) => <span key={x.v}><i style={{ background: `rgb(${x.c.slice(0, 3).join(',')})` }} />{x.v}</span>)}<em>cm</em></div><small>MWUK SHORT, from the run of {TIME.format(Date.parse(snow.run))}</small></div>}
       {signs.map((s) => { const c = stepOf(s.p); return <div key={s.name + s.x.toFixed(0)} className={`ls-odds${small ? ' small' : ''}${c ? '' : ' few'}`} style={{ left: s.x, top: s.y }}><i style={{ background: c ? `rgb(${c.c.slice(0, 3)})` : 'transparent' }} />{s.name}<b>{s.p < 1 ? '<1' : s.p}%</b></div>; })}
-      {risk && !small && <div className="ls-key2 ls-fix odds" data-at="bl br tl tr"><p>Chance of snow until {DAYTIME.format(risk.until)}</p><div>{CHANCES.map((x) => <span key={x.v}><i style={{ background: x.c }} />{x.v}</span>)}<em>%</em></div><small>The highest in any three hours. MWUK FROST, {risk.members ? `${risk.members} forecasts, ` : ''}run of {TIME.format(Date.parse(risk.run))}</small></div>}
+      {risk && !small && <div className="ls-key2 ls-fix odds" data-at="bl br tl tr"><p>{risk.watch ? `${wordsOf(risk).title} or more, ${risk.days}` : `Chance of snow until ${DAYTIME.format(risk.until)}`}</p><div>{CHANCES.map((x) => <span key={x.v}><i style={{ background: x.c }} />{x.v}</span>)}<em>%</em></div><small>{risk.watch ? `Snow Watch, from ${risk.members} forecasts, updated at ${TIME.format(risk.updated)}` : `The highest in any three hours. MWUK FROST, ${risk.members ? `${risk.members} forecasts, ` : ''}run of ${TIME.format(Date.parse(risk.run))}`}</small></div>}
       {ways.length > 0 && !small && !ranked && <div className="ls-key2 ls-fix ways" data-at="bl br tl tr"><p>Model tracks</p>{ways.map((w) => <span key={w.id}><i style={{ background: w.colour }} />{w.name}</span>)}</div>}
       {storm && data && !here && <div className="ls-nothing">No named storm to follow at the moment</div>}
-      <div className="ls-credit">{storm ? 'Satellite © EUMETSAT · ' : radarOn ? 'Radar © Met Office · ' : ''}Map © Esri</div>
+      <div className="ls-credit">{storm ? 'Satellite © EUMETSAT · ' : radarOn ? `Radar © Met Office${moves ? ', the motion between its images worked out' : ''} · ` : ''}Map © Esri</div>
     </div>
   );
 }
