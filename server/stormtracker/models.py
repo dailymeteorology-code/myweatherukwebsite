@@ -208,7 +208,7 @@ def truth(runs, t, but=None):
     return tuple(float(np.mean([got[k][j] for k in keep])) for j in (0, 1)) if len(keep) >= 2 else None
 
 
-def score(runs, now, min_share=.6):
+def score(runs, now, min_share=.4):
     """{model: [km, how many]} over what all of them have forecast, and the runs and hours that were. Every third hour gone by, each run of 00 and 12 UTC."""
     hours = [JUDGED + 3 * k * H for k in range(int((min(now, T.T_END) - JUDGED) / (3 * H)) + 1)]
     err = {}
