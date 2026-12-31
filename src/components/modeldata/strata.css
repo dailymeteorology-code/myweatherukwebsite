@@ -287,3 +287,43 @@
 .mdb-ready { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); vertical-align: 0.1em; }
 
 /* 3 Dec 2026: smaller layer cards, so a long category (Upper air: 22) is in view without scrolling */
+
+/* ── phones (31 Dec 2026, the user: "anything else which is hard to see or hard to access"): the tools have their names, what is
+   pressed is a finger's size, and nothing to read is under 12 px ── */
+.is-phone .md-ptools { border-radius: 20px !important; padding: 3px 2px; gap: 0; }
+.is-phone .md-ptool { width: 56px; height: 48px; border-radius: 15px; align-content: center; gap: 3px; }
+.md-ptool-name { font: 650 11px/1 'Inter', sans-serif; letter-spacing: -0.02em; }
+.is-phone .md-ptool-badge { top: 3px; right: 8px; min-width: 17px; height: 17px; line-height: 17px; font-size: 11px; }
+.is-phone .md-dock-time .mdt-time b { font-size: 18px; }
+.is-phone .md-dock-time .mdt-time > span { font-size: 13px; }
+.is-phone .mdt { height: 52px; }
+.is-phone .mdt-lab { font-size: 12.5px; letter-spacing: 0.03em; top: 5px; color: var(--md-muted); }
+.is-phone .mdt-lab.is-on { color: var(--md-ink); }
+.is-phone .mdt-track { top: 27px; height: 7px; }
+.is-phone .mdt-head { top: 21px; width: 19px; height: 19px; margin-left: -9.5px; }
+.is-phone .mdt-tick { top: 39px; } .is-phone .mdt-tick.is-wait { top: 41px; }
+.is-phone .mdt-tip { font-size: 14px; bottom: 58px; }
+.is-phone .mdt-time .mdt-load b { font-size: 12.5px; } .is-phone .mdt-load i { font-size: 12px; }
+.is-phone .md-sec-t { font-size: 13px; letter-spacing: 0.04em; }
+.is-phone .md-sec-n { font-size: 13px; }
+.is-phone .mdb-extra-lab { font-size: 12.5px; letter-spacing: 0.02em; width: 52px; }
+.is-phone [role="dialog"] input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--md-accent); }
+.is-phone [role="dialog"] label { min-height: 40px; }
+.is-phone input[type="range"] { height: 40px; }
+.is-phone .md-act { min-height: 44px; font-size: 15px; }
+.is-phone .md-row-i svg { width: 19px; height: 19px; }
+.is-phone .md-ptools.is-row { flex-direction: row; max-width: calc(100% - 78px); box-sizing: border-box; overflow-x: auto; scrollbar-width: none; }
+.is-phone .md-ptools.is-row .md-ptool { flex: 0 0 auto; width: 55px; }
+.is-phone .mdt-load > span { display: inline-flex; gap: 5px; }
+.is-phone .mdb-extra .mdb-fields .md-field { height: 56px; }
+.is-phone .mdb-extra .mdb-fields .md-field + .md-field { flex-grow: 1.3; }
+.is-phone .md-field > .md-field-lab { top: 9px; }
+.is-phone .md-field-lab, .is-phone .md-area-lab { font-size: 11.5px; letter-spacing: 0.04em; }
+.is-phone .md-field-note { font-size: 12px; }
+.is-phone .md-area button { height: 42px; }
+.mdr.is-phone .mdr-search { height: 48px; border-radius: 14px; padding: 0 6px 0 14px; }
+.mdr.is-phone .mdr-search input { font-size: 16px; }
+.mdr.is-phone .mdr-clear { width: 38px; height: 38px; }
+.mdr.is-phone .mdr-name i, .mdr.is-phone .mdr-more, .mdr.is-phone .mdr-sub { font-size: 13px; }
+.is-phone .md-long button:not([aria-label^="What this is"]):not([role="option"]), .is-phone .md-long select { min-height: 42px; }
+.is-phone .md-long select { font-size: 16px !important; }

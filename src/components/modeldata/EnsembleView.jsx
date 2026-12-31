@@ -771,7 +771,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
     </span>
   );
   const playBtn = (
-    <button type="button" className="mdt-play" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pause' : 'Play'} aria-label={playing ? 'Pause' : 'Play'} style={phone ? { width: 38, height: 38 } : undefined}>
+    <button type="button" className="mdt-play" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pause' : 'Play'} aria-label={playing ? 'Pause' : 'Play'} style={phone ? { width: 48, height: 48 } : undefined}>
       {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: 2 }} />}
     </button>
   );
@@ -779,7 +779,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   const mapBits = (
     <>
       <canvas ref={canvasRef} className={dragging ? 'is-drag' : ''} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-      <div className="ensx-tag" style={phone ? { top: top + 4, right: 62 } : null}>
+      <div className="ensx-tag" style={phone ? { top: top + 4, right: 76 } : null}>
         <b>{`${whoName(who)} · ${F.name}`}</b>
         <small>{tagText}</small>
       </div>
@@ -790,7 +790,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
         </div>
       )}
       {ramp && esNow && !noControl && (
-        <div className="ensx-mkey" style={phone ? { bottom: 'calc(var(--app-tabbar-space, 0px) + 114px)' } : null}>
+        <div className="ensx-mkey" style={phone ? { bottom: 'calc(var(--app-tabbar-space, 0px) + 128px)' } : null}>
           <b>{`${F.short || F.name} (${unit})`}</b><i style={{ background: ramp }} /><div><span>{keyTicks[0]}</span><span>{keyTicks[Math.floor(keyTicks.length / 2)]}</span><span>{keyTicks[keyTicks.length - 1]}</span></div>
         </div>
       )}
@@ -799,8 +799,8 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
 
   /* ── a phone: the map edge to edge, tools down the right, the time at the foot, panels from the bottom ── */
   if (phone) {
-    const tool = (icon, label, key) => (
-      <button key={key} type="button" onClick={() => setSheet((o) => (o === key ? null : key))} aria-pressed={sheet === key} aria-label={label} title={label} className={`md-ptool${sheet === key ? ' is-on' : ''}`}>{icon}</button>
+    const tool = (icon, label, key, short) => (
+      <button key={key} type="button" onClick={() => setSheet((o) => (o === key ? null : key))} aria-pressed={sheet === key} aria-label={label} title={label} className={`md-ptool${sheet === key ? ' is-on' : ''}`}>{icon}<span className="md-ptool-name">{short || label}</span></button>
     );
     const sheets = {
       choose: ['Ensemble, run and layer', (
@@ -824,19 +824,19 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
         {head(phoneChip)}
         <div className="ensx-map" ref={boxRef}>{mapBits}</div>
         <div className="md-ptools" style={{ ...t.capsule, position: 'absolute', right: 8, top, zIndex: 3 }}>
-          {tool(<Layers size={18} />, 'Map', 'map')}
-          {tool(<LineChart size={18} />, 'Graphs', 'graphs')}
-          {tool(<BarChart3 size={18} />, 'Weather patterns', 'patterns')}
-          {tool(<Wind size={18} />, 'Lows and Highs', 'lows')}
-          {tool(<Download size={18} />, 'Download', 'save')}
-          {tool(<Info size={18} />, 'About ensembles', 'info')}
+          {tool(<Layers size={20} />, 'Map', 'map')}
+          {tool(<LineChart size={20} />, 'Graphs', 'graphs')}
+          {tool(<BarChart3 size={20} />, 'Weather patterns', 'patterns', 'Patterns')}
+          {tool(<Wind size={20} />, 'Lows and Highs', 'lows', 'Tracks')}
+          {tool(<Download size={20} />, 'Download', 'save')}
+          {tool(<Info size={20} />, 'About ensembles', 'info', 'About')}
         </div>
         <div className="md-phone-bar md-dock" style={{ ...t.glass, position: 'absolute', left: 8, right: 8, bottom: 'calc(var(--app-tabbar-space, 0px) + 8px)', borderRadius: 22, padding: '6px 8px 4px 6px', display: 'grid', gap: 0, zIndex: 3 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {playBtn}
             <div className="md-dock-time" style={{ flex: 1, minWidth: 0 }}>{timeLabel}</div>
-            <button type="button" className="ensx-ib is-round" aria-label="Previous time" title="Previous time" onClick={() => { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }}><ChevronLeft size={18} /></button>
-            <button type="button" className="ensx-ib is-round" aria-label="Next time" title="Next time" onClick={() => { setPlaying(false); setIdx((i) => Math.min(times.length - 1, i + 1)); }}><ChevronRight size={18} /></button>
+            <button type="button" className="ensx-ib is-round" aria-label="Previous time" title="Previous time" onClick={() => { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }}><ChevronLeft size={24} /></button>
+            <button type="button" className="ensx-ib is-round" aria-label="Next time" title="Next time" onClick={() => { setPlaying(false); setIdx((i) => Math.min(times.length - 1, i + 1)); }}><ChevronRight size={24} /></button>
           </div>
           <div style={{ display: 'flex', minWidth: 0, padding: '0 2px' }}>{slider}</div>
         </div>

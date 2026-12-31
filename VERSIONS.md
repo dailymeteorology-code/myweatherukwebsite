@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.72.001 | 2026-12-31 | Patch | — | Whole warnings and a clear clock on the live stream | The Christmas list (Dec) |
+| 1.73.000 | 2026-12-31 | Update | — | Model Data on phones: larger and easier to use | The Christmas list (Dec) |
+| 1.72.001 | 2026-12-31 | Patch | c875f21 | Whole warnings and a clear clock on the live stream | The Christmas list (Dec) |
 | 1.72.000 | 2026-12-31 | Update | c22cc0b | Smoother away mode and music on the live stream | The Christmas list (Dec) |
 | 1.71.003 | 2026-12-31 | Patch | caf459d | Small lightning dots at every zoom on the live stream | The Christmas list (Dec) |
 | 1.71.002 | 2026-12-31 | Patch | b442246 | Smaller lightning dots on the live stream | The Christmas list (Dec) |

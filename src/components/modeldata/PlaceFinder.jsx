@@ -13,7 +13,7 @@ const KEEP = 'md-found-places';
 const read = () => { try { const l = JSON.parse(localStorage.getItem(KEEP) || '[]'); return Array.isArray(l) ? l.filter((p) => p?.name && Number.isFinite(p.lat) && Number.isFinite(p.lon)).slice(0, 5) : []; } catch { return []; } };
 const same = (a, b) => Math.hypot(a.lat - b.lat, a.lon - b.lon) < 0.005;
 
-export function PlaceFinder({ t, phone, saved = [], note, onPick, style }) {
+export function PlaceFinder({ t, phone, tight, saved = [], note, onPick, style }) {
   const [open, setOpen] = useState(!phone), [q, setQ] = useState(''), [hits, setHits] = useState(null), [dead, setDead] = useState(false), [busy, setBusy] = useState(false);
   const [list, setList] = useState(false), [cursor, setCursor] = useState(0), [found, setFound] = useState(read), [geo, setGeo] = useState(null);
   const box = useRef(null), field = useRef(null), s = q.trim();
@@ -60,26 +60,26 @@ export function PlaceFinder({ t, phone, saved = [], note, onPick, style }) {
   if (!open) {
     return (
       <div style={style}>
-        <button type="button" onClick={() => { setOpen(true); setList(true); setTimeout(() => field.current?.focus(), 0); }}
-          style={{ ...face, border: 'none', cursor: 'pointer', height: 44, padding: '0 15px 0 12px', display: 'flex', alignItems: 'center', gap: 8, color: t.ink, fontFamily: FONT, fontSize: 14, fontWeight: 700 }}>
-          <Search aria-hidden="true" size={17} />Find a place
+        <button type="button" className="md-over" onClick={() => { setOpen(true); setList(true); setTimeout(() => field.current?.focus(), 0); }}
+          style={{ ...face, border: 'none', cursor: 'pointer', height: tight ? 54 : 46, ...(tight ? { width: 54, padding: 0, justifyContent: 'center' } : { padding: '0 16px 0 13px' }), display: 'flex', alignItems: 'center', gap: 8, color: t.ink, fontFamily: FONT, fontSize: 15, fontWeight: 700 }} aria-label="Find a place">
+          <Search aria-hidden="true" size={tight ? 21 : 18} />{!tight && 'Find a place'}
         </button>
         {note && <Note t={t}>{note}</Note>}
       </div>
     );
   }
-  const row = (on) => ({ display: 'flex', alignItems: 'center', gap: 9, width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer', borderRadius: t.flat ? 7 : 12, padding: phone ? '10px 10px' : '8px 10px',
-    background: on ? t.track : 'none', color: t.ink, fontFamily: FONT, fontSize: 14, fontWeight: 700, lineHeight: 1.3 });
+  const row = (on) => ({ display: 'flex', alignItems: 'center', gap: 9, width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer', borderRadius: t.flat ? 7 : 12, padding: phone ? '12px 10px' : '8px 10px',
+    background: on ? t.track : 'none', color: t.ink, fontFamily: FONT, fontSize: phone ? 15.5 : 14, fontWeight: 700, lineHeight: 1.3 });
   return (
     <div ref={box} style={phone ? { ...style, right: 8 } : style}>
-      <div style={{ ...face, display: 'flex', gap: 8, alignItems: 'center', height: 44, padding: '0 12px' }}>
+      <div style={{ ...face, display: 'flex', gap: 8, alignItems: 'center', height: phone ? 48 : 44, padding: phone ? '0 4px 0 13px' : '0 12px' }}>
         <Search aria-hidden="true" size={17} style={{ color: t.ink2, flexShrink: 0 }} />
         <input ref={field} type="text" value={q} onChange={(e) => { setQ(e.target.value); setList(true); }} onKeyDown={key} onFocus={() => { setList(true); setCursor(0); }}
           placeholder={phone ? 'Town, village or postcode' : 'Find your town, village or postcode'} aria-label="Find a place on the map" role="combobox" aria-expanded={list} aria-controls="md-places" autoComplete="off" spellCheck={false} enterKeyHint="search"
           style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'none', color: t.ink, fontFamily: FONT, fontSize: phone ? 16 : 14, fontWeight: 600, padding: 0 }} />
         {busy && typed ? <Loader2 className="animate-spin" size={16} style={{ color: t.ink2, flexShrink: 0 }} />
           : (q || phone) && <button type="button" onClick={() => { if (q) { setQ(''); field.current?.focus(); } else shut(); }} aria-label={q ? 'Clear search' : 'Close'}
-            style={{ border: 'none', background: 'none', padding: 6, margin: -6, cursor: 'pointer', color: t.ink2, display: 'grid' }}><X size={16} /></button>}
+            style={{ border: 'none', background: 'none', ...(phone ? { width: 42, height: 42, padding: 0, placeItems: 'center' } : { padding: 6, margin: -6 }), cursor: 'pointer', color: t.ink2, display: 'grid' }}><X size={phone ? 20 : 16} /></button>}
       </div>
       {note && !list && <Note t={t}>{note}</Note>}
       {list && (
@@ -95,7 +95,7 @@ export function PlaceFinder({ t, phone, saved = [], note, onPick, style }) {
           {rows.map((h, i) => (
             <button key={`${h.name}${h.lat}${h.lon}`} type="button" role="option" aria-selected={i === cursor} onClick={() => take({ name: h.name, region: h.region || '', lat: h.lat, lon: h.lon }, !h.star)} onPointerMove={() => setCursor(i)} style={row(i === cursor)}>
               {h.star ? <Star aria-hidden="true" size={15} fill="#f59e0b" style={{ color: '#d97706', flexShrink: 0 }} /> : <MapPin aria-hidden="true" size={15} style={{ color: t.ink2, flexShrink: 0 }} />}
-              <span style={{ minWidth: 0 }}><span translate="no">{h.name}</span>{h.region && <span translate="no" style={{ display: 'block', fontSize: 12, fontWeight: 550, color: t.ink2 }}>{h.region}</span>}</span>
+              <span style={{ minWidth: 0 }}><span translate="no">{h.name}</span>{h.region && <span translate="no" style={{ display: 'block', fontSize: phone ? 13 : 12, fontWeight: 550, color: t.ink2 }}>{h.region}</span>}</span>
             </button>
           ))}
           {typed && hits && !hits.length && <p style={{ margin: 0, padding: '9px 10px', fontSize: 13, lineHeight: 1.45, color: t.ink2 }}>{dead ? 'The place search is not answering. Try again in a moment.' : 'No place has this name. Try a nearby town or a postcode.'}</p>}
@@ -152,8 +152,8 @@ export function Figures({ t, phone, got, step, shown, units }) {
     <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))', gap: '6px 10px', padding: '7px 0 2px', borderTop: `1px solid ${t.line}` }}>
       {list.map((k) => (
         <div key={k} style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 11, lineHeight: 1.3, color: t.ink2 }}>{NAMES[k]}</div>
-          <div style={{ fontSize: 13, lineHeight: 1.3, fontWeight: 750, color: t.ink, fontVariantNumeric: 'tabular-nums' }}>{f[k] == null ? <Loader2 className="animate-spin" size={12} style={{ color: t.ink2 }} /> : now ? say(k, f[k], units?.[k]?.unit) : '–'}</div>
+          <div style={{ fontSize: phone ? 12.5 : 11, lineHeight: 1.3, color: t.ink2 }}>{NAMES[k]}</div>
+          <div style={{ fontSize: phone ? 14.5 : 13, lineHeight: 1.3, fontWeight: 750, color: t.ink, fontVariantNumeric: 'tabular-nums' }}>{f[k] == null ? <Loader2 className="animate-spin" size={12} style={{ color: t.ink2 }} /> : now ? say(k, f[k], units?.[k]?.unit) : '–'}</div>
         </div>
       ))}
     </div>

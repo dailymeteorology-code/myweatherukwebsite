@@ -30,7 +30,7 @@ import {
   realtimeBasemap, fmtValue, download, makeGif, makeVideo, canMakeVideo, loadLive, loadRoads, loadObserved, sampleFrame, amountOf, amountText, endsOf, isCoded, isLevelled, pointText, UNORDERED,
   lonLatToGrid, STRIKE_STYLE, GRID, setGrid, staticUrl, pressureLines, pressureCentres, splitFrame, drawPanes, withGrid, viewOnGrid, WARN_COLOURS, diffScaleKey,
   coversMap, SEE_THROUGH, setPalette, scaleSwatch,
-  setTone, onWxIcons, probScaleKey, scaleRamp, DISPLAY, INK, ACCENT, onSatTiles, SAT_CREDIT, setKeyScale, setKeyFade,
+  setTone, onWxIcons, probScaleKey, scaleRamp, DISPLAY, INK, ACCENT, onSatTiles, SAT_CREDIT, setKeyScale, setKeyFade, setMapScale,
 } from '@/lib/modelViewer';
 import '@/components/modeldata/strata.css';
 import { useBarOver, useSectionActive } from '@/components/app/sectionActive';
@@ -643,13 +643,13 @@ const ThemeCtx = React.createContext(THEMES.dark);
 function Seg({ items, value, onChange, small }) {
   const t = React.useContext(ThemeCtx);
   return (
-    <div style={{ display: 'inline-flex', padding: t.flat ? 2 : 3, gap: 2, borderRadius: t.flat ? 8 : 999, background: t.track, boxShadow: t.trackShadow }}>
+    <div className="md-noscroll" style={{ display: 'inline-flex', padding: t.flat ? 2 : 3, gap: 2, borderRadius: t.flat ? 8 : 999, background: t.track, boxShadow: t.trackShadow, ...(t.flat ? null : { maxWidth: '100%', overflowX: 'auto' }) }}>
       {items.map(([k, label, tip]) => {
         const on = k === value;
         return (
           <button key={k} onClick={() => onChange(k)} title={tip} aria-pressed={on} style={{
-            border: 'none', cursor: 'pointer', fontFamily: FONT, fontSize: small ? 11.5 : 12.5, fontWeight: 650, letterSpacing: '-0.01em',
-            padding: small ? '5px 10px' : '6px 13px', borderRadius: t.flat ? 6 : 999, whiteSpace: 'nowrap', transition: 'all .18s ease',
+            border: 'none', cursor: 'pointer', fontFamily: FONT, fontSize: t.flat ? (small ? 11.5 : 12.5) : 14, fontWeight: 650, letterSpacing: '-0.01em', flexShrink: 0,
+            ...(t.flat ? null : { minHeight: 40 }), padding: t.flat ? (small ? '5px 10px' : '6px 13px') : '0 14px', borderRadius: t.flat ? 6 : 999, whiteSpace: 'nowrap', transition: 'all .18s ease',
             color: on ? t.onInk : t.ink2, background: on ? t.on : 'transparent', boxShadow: on ? t.onShadow : 'none',
           }}>{label}</button>
         );
@@ -664,28 +664,28 @@ function IconBtn({ on, title, onClick, children, style }) {
       border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center',
       color: on ? t.accent : t.ink3, background: on ? t.vars['--md-accent-soft'] : undefined, ...style, ...(on ? null : { background: undefined, boxShadow: undefined }),
     } : {
-      border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: 999, display: 'grid', placeItems: 'center',
-      color: on ? t.onInk : t.ink3, background: on ? t.on : t.idle, boxShadow: on ? t.onShadow : t.trackShadow, ...style,
+      border: 'none', cursor: 'pointer', width: 42, height: 42, borderRadius: 999, display: 'grid', placeItems: 'center',
+      color: on ? t.onInk : t.ink3, background: on ? t.on : t.idle, boxShadow: on ? t.onShadow : t.trackShadow, ...style, ...(style?.width < 40 && { width: 40, height: 40 }),
     }}>{children}</button>
   );
 }
 /* one row of the Layers panel: icon, name, a note, and a switch (locked when the layer on
    show already includes it) */
 function LayerRow({ icon, label, note, on, onClick, locked }) {
-  const t = React.useContext(ThemeCtx);
+  const t = React.useContext(ThemeCtx), big = !t.flat;             // phones: finger-sized, and readable at arm's length
   return (
     <button onClick={locked ? undefined : onClick} disabled={locked} aria-pressed={!!on} style={{
-      all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '7px 8px', borderRadius: 12,
+      all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', alignItems: 'center', gap: big ? 12 : 10, padding: big ? '9px 4px' : '7px 8px', minHeight: big ? 54 : undefined, borderRadius: 12,
       cursor: locked ? 'default' : 'pointer', opacity: locked ? 0.75 : 1,
     }}>
-      <span style={{ width: 28, height: 28, borderRadius: 999, display: 'grid', placeItems: 'center', flexShrink: 0, background: on ? t.on : t.idle, boxShadow: on ? t.onShadow : 'none', color: on ? t.onInk : t.ink2 }}>{icon}</span>
+      <span className="md-row-i" style={{ width: big ? 36 : 28, height: big ? 36 : 28, borderRadius: 999, display: 'grid', placeItems: 'center', flexShrink: 0, background: on ? t.on : t.idle, boxShadow: on ? t.onShadow : 'none', color: on ? t.onInk : t.ink2 }}>{icon}</span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: t.ink }}>{label}</span>
-        {note && <span style={{ display: 'block', fontSize: 11, color: t.ink2, marginTop: 1 }}>{note}</span>}
+        <span style={{ display: 'block', fontSize: big ? 15.5 : 12.5, fontWeight: 700, color: t.ink }}>{label}</span>
+        {note && <span style={{ display: 'block', fontSize: big ? 13 : 11, lineHeight: big ? 1.35 : undefined, color: big ? t.ink3 : t.ink2, marginTop: 1 }}>{note}</span>}
       </span>
-      <span style={{ width: 34, height: 20, borderRadius: 999, flexShrink: 0, position: 'relative', transition: 'background .18s',
+      <span style={{ width: big ? 48 : 34, height: big ? 28 : 20, borderRadius: 999, flexShrink: 0, position: 'relative', transition: 'background .18s',
         background: on ? t.accent : t.track, boxShadow: t.trackShadow }}>
-        <span style={{ position: 'absolute', top: 2, left: on ? 16 : 2, width: 16, height: 16, borderRadius: 999, background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.3)', transition: 'left .18s' }} />
+        <span style={{ position: 'absolute', top: 2, left: on ? (big ? 22 : 16) : 2, width: big ? 24 : 16, height: big ? 24 : 16, borderRadius: 999, background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.3)', transition: 'left .18s' }} />
       </span>
     </button>
   );
@@ -710,9 +710,9 @@ function Sheet({ title, note, onClose, children, tall, clear }) {
         <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ padding: '8px 14px', touchAction: 'none', cursor: 'grab', flexShrink: 0 }}>
           <div style={{ width: 40, height: 5, borderRadius: 5, background: t.light ? 'rgba(15,23,34,0.2)' : 'rgba(255,255,255,0.28)', margin: '0 auto 10px' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ flex: 1, fontSize: 15, fontWeight: 800 }}>{title}</span>
-            {note && <span style={{ fontSize: 11.5, color: t.ink2 }}>{note}</span>}
-            <IconBtn title="Close" onClick={onClose} style={{ width: 32, height: 32 }}><X size={15} /></IconBtn>
+            <span style={{ flex: 1, fontSize: t.flat ? 15 : 19, fontWeight: 800 }}>{title}</span>
+            {note && <span style={{ fontSize: t.flat ? 11.5 : 13, color: t.ink2 }}>{note}</span>}
+            <IconBtn title="Close" onClick={onClose} style={t.flat ? { width: 32, height: 32 } : { width: 44, height: 44 }}><X size={t.flat ? 15 : 20} /></IconBtn>
           </div>
         </div>
         <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y', padding: '2px 14px 22px' }}>{children}</div>
@@ -789,7 +789,7 @@ export default function ModelData() {
   const [showVals, setShowVals] = useState(prefs.showVals ?? true);
   const [showStar, setShowStar] = useState(!!prefs.showStar);
   const [showRoads, setShowRoads] = useState(!!prefs.showRoads);
-  const [showGrid, setShowGrid] = useState(!!prefs.showGrid);
+  const [showGrid, setShowGrid] = useState(!!prefs.showGrid), [gridSize, setGridSize] = useState(['s', 'm', 'l'].includes(prefs.gridSize) ? prefs.gridSize : 'm');
   const [showArrows, setShowArrows] = useState(!!prefs.showArrows);
   /* sea-level pressure over any layer: isobars (every 2, 4 or 8 hPa), H and L, and the centres' pressures */
   const [msl, setMsl] = useState(() => ({ on: false, isobars: true, symbols: true, centres: true, every: 4, ...(prefs.msl || {}) }));
@@ -988,17 +988,18 @@ export default function ModelData() {
   const phone = layout === 'phone', narrow = layout !== 'desktop';
   /* keys: on a phone small and on a soft fade rather than a patch (17 Nov 2026, at the user's request: "much
      smaller on mobile, with the fade thing, not a box"); a tablet's a little bigger to read (downloads match) */
-  setKeyScale(phone ? 1.35 : layout === 'tablet' ? 1.2 : 1);
+  setKeyScale(phone ? 1.5 : layout === 'tablet' ? 1.2 : 1);
   setKeyFade(phone);
+  setMapScale(phone ? 1.75 : layout === 'tablet' ? 1.25 : 1, phone ? 41 : layout === 'tablet' ? 20 : 0);
   const [modeOpen, setModeOpen] = useState(false);            // phones: the view menu
   const [shapeOpen, setShapeOpen] = useState(false);          // phones: the frame's shape
   const [exp, setExp] = useState({ open: false, png: 1080, gif: 720, video: 1080, fps: 60, smooth: true, from: 0, to: null, busy: null, job: null, err: null });
   useEffect(() => {
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify({ ui: 2, mode, modelId, varKey, liveKey, obsKey, style, frameKey, speed, smooth, showContours,
-        showCities, showVals, showStar, showRoads, showGrid, showArrows, showWx, showClouds, showLightning, strikeStyle, ov, sn, msl, wn, cmp, extras: extrasBy, layerAlpha, palette, simple }));
+        showCities, showVals, showStar, showRoads, showGrid, gridSize, showArrows, showWx, showClouds, showLightning, strikeStyle, ov, sn, msl, wn, cmp, extras: extrasBy, layerAlpha, palette, simple }));
     } catch { /* private window: nothing to remember */ }
-  }, [simple, mode, modelId, varKey, liveKey, obsKey, style, frameKey, speed, smooth, showContours, showCities, showVals, showStar, showRoads, showGrid, showArrows, showWx, showClouds, showLightning, msl,
+  }, [simple, mode, modelId, varKey, liveKey, obsKey, style, frameKey, speed, smooth, showContours, showCities, showVals, showStar, showRoads, showGrid, gridSize, showArrows, showWx, showClouds, showLightning, msl,
     strikeStyle, ov, sn, wn, cmp, extrasBy, layerAlpha, palette]);
 
   /* the overlay's runs (the last 48 hours), the newest Main Run chosen unless one already is */
@@ -1686,6 +1687,8 @@ export default function ModelData() {
   };
   /* a phone's map on screen bleeds to every edge, the bars over it (the graphic's shapes keep their frame) */
   const bleed = phone && frameKey === 'screen' && !twoWin && !sidePanel;
+  /* two windows, or a graphic's shape, on a phone: the tools lie in a row above the picture, not over it */
+  const toolRow = phone && !bleed;
   const frameRect = useCallback(() => {
     const c = canvasRef.current, st = stageRef.current;
     if (!c || !st) return null;
@@ -1696,7 +1699,7 @@ export default function ModelData() {
     const edge = flat && frameKey === 'screen';
     const m = edge ? 0 : 12 * dpr;
     const room = barRoom();
-    const top = (room.top + (edge ? 0 : 10)) * dpr + m;
+    const top = (room.top + (edge ? 0 : 10) + (toolRow ? 54 : 0)) * dpr + m;
     const bot = (room.bottom + (edge ? 0 : 10)) * dpr + m;
     const side = sidePanel ? (OBS_PANEL_W + 20) * dpr : 0;           // the observed panel docks on the left
     const safe = { x: m + side, y: top, w: c.width - 2 * m - side, h: Math.max(80, c.height - top - bot) };
@@ -1705,7 +1708,7 @@ export default function ModelData() {
     const w = Math.min(safe.w, safe.h * a), h = w / a;
     return { x: safe.x + (safe.w - w) / 2, y: safe.y + (safe.h - h) / 2, w, h };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frameKey, size, sidePanel, bleed, flat]);
+  }, [frameKey, size, sidePanel, bleed, flat, toolRow]);
   /* where the bars sit over a bled frame, in canvas px: the words on the map keep clear of them */
   const bleedInset = useCallback(() => {
     const c = canvasRef.current, st = stageRef.current;
@@ -2095,7 +2098,7 @@ export default function ModelData() {
       under: stacked.filter((x) => x.place === 'under'), over: stacked.filter((x) => x.place === 'over'),
       overlay: cloudF ? { canvas: fieldLayer(cloudF, P.live ? 'sat_clouds' : 'tcc', true, C.overlay, C.overlay, false), alpha: P.live ? 0.92 : 0.7 } : null,
       roads: showRoads ? roadsBy[P.grid] || null : null,
-      grid: showGrid && P.canGrid && f?.q ? { frame: f, varKey: P.scaleKey, unit: P.meta?.unit } : null,
+      grid: showGrid && P.canGrid && f?.q ? { frame: f, varKey: P.scaleKey, unit: P.meta?.unit, size: gridSize } : null,
       arrows: arrowsF ? { frame: arrowsF } : null,
       wx: wxF ? { frame: wxF, utcMs: at } : null,
       contours: f && showContours && P.canContours ? frameContours(f, P.scaleKey, P.resKm, C.contour, later) : null,
@@ -2115,7 +2118,7 @@ export default function ModelData() {
       } : null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [style, basemapFor, staticsBy, showCities, showVals, smooth, showContours, fontsOk, showStar, isObs, isLive, showLightning, strikes, showRoads, roadsBy, showGrid, obsSummary, obsKey,
+  }, [style, basemapFor, staticsBy, showCities, showVals, smooth, showContours, fontsOk, showStar, isObs, isLive, showLightning, strikes, showRoads, roadsBy, showGrid, gridSize, obsSummary, obsKey,
     obsStrikes, strikeStyle, riskFor, gridName, wn, warningsAt, msl, bump, calcTick, layerAlpha, palette, hlRings, drawing, drawLayer]);
   useEffect(() => { colourCache.current.clear(); contourCache.current.clear(); smoothCache.current.clear(); }, [asked, scaleKey]);
   useEffect(() => { Object.values(cachesB).forEach((m) => m.clear()); }, [cachesB, dataB?.key, dataB?.asked, scaleB]);
@@ -2210,6 +2213,14 @@ export default function ModelData() {
     return () => clearTimeout(t);
   }, [kindB, stepB, stepsB, framesB, showContours, paneB, mslOnB, ownMslB, fcMslB, msl, gridB, scaleB, modelB, cachesB, exp.busy]);
 
+  /* (they step aside while a sheet is open: the map is drawn again as they come and go) */
+  const overKey = phone ? [varOpen, mapOpen, cmpOpen, regionsOpen, modeOpen, shapeOpen, shareOpen, exp.open, ptool, drawOn, drawing, toolRow].map((x) => (x ? 1 : 0)).join('') : '';
+  /* the ground a phone's buttons take on the map, in the canvas's pixels: no name or number is drawn half under them */
+  const underTools = (c) => {
+    const at = c.getBoundingClientRect(), k = c.width / Math.max(1, at.width);
+    return [...(shellRef.current?.querySelectorAll('.md-over') || [])].map((e) => e.getBoundingClientRect()).filter((b) => b.width)
+      .map((b) => [b.left - 4, b.top - 4, b.right + 4, b.bottom + 4].map((v, i) => Math.round((v - (i % 2 ? at.top : at.left)) * k)));
+  };
   /* draw: the map everywhere, dimmed outside the frame, the finished graphic inside it */
   useEffect(() => {
     const c = canvasRef.current, R = frameRect();
@@ -2219,8 +2230,9 @@ export default function ModelData() {
     const S = twoWin ? windowsFor(frame, R, view, false) : null;
     let L = S ? null : diffOn && paneDiff ? layersFor(paneDiff, diffRaw(frame)) : layersFor(paneA, frame);
     const ins = bleedInset();
-    /* a phone's map: no title on the map (the bars say it), and the key above the dock */
-    if (L?.chrome && ins) L = { ...L, chrome: isLong ? null : { ...L.chrome, head: false, inset: ins } };          // under a card that covers the map its key has nothing to say
+    /* a phone's map: no title on the map (the bars say it), and the key above the dock; under a card that covers the map its words have nothing to say */
+    if (L && isLong && phone) L = { ...L, chrome: null, cities: null, grid: null, arrows: null, star: null };
+    if (L?.chrome && ins) L = { ...L, chrome: { ...L.chrome, head: false, inset: { ...ins, tools: underTools(c) } } };
     ctx.clearRect(0, 0, c.width, c.height);
     // the dimmed map around the frame: map, data and coastlines only (the overlays are for the
     // graphic itself, and drawing them twice doubled the cost of every pan)
@@ -2269,7 +2281,7 @@ export default function ModelData() {
       }
     }
     ctx.restore();
-  }, [view, frame, layersFor, paneA, windowsFor, twoWin, diffOn, paneDiff, diffRaw, gridName, frameRect, bleedInset, interacting, pin, T, isLong]);
+  }, [view, frame, layersFor, paneA, windowsFor, twoWin, diffOn, paneDiff, diffRaw, gridName, frameRect, bleedInset, interacting, pin, T, isLong, overKey]);
 
   /* playback: a beat a step; the radar's five minutes share theirs, so that its loop takes as long with them as without */
   const beat = run?.made?.size && idx + 1 < steps.length ? speed * Math.min(1, (steps[idx + 1] - steps[idx]) / 9e5) : speed;
@@ -2683,7 +2695,9 @@ export default function ModelData() {
   useEffect(() => { setExp((e) => (e.from || e.to != null ? { ...e, from: 0, to: null } : e)); }, [mode, key, liveSrc, obsKey]);
   /* what holds a bar's controls together: a capsule on phones, nothing on the flat page (the bar is a strip) */
   const pill = flat ? { color: T.ink } : T.capsule;
-  const sel = { ...T.glass, appearance: 'none', borderRadius: flat ? 8 : 999, padding: '7px 30px 7px 12px', fontSize: 12.5, fontWeight: 600, fontFamily: FONT, cursor: 'pointer', color: T.ink, background: T.track, boxShadow: T.trackShadow };
+  /* small print: on a phone nothing is under 13 px */
+  const fz = (n) => (phone ? Math.max(13, n + 1.5) : n);
+  const sel = { ...T.glass, appearance: 'none', borderRadius: flat ? 8 : phone ? 14 : 999, padding: phone ? '0 34px 0 14px' : '7px 30px 7px 12px', ...(phone && { minHeight: 44 }), fontSize: phone ? 16 : 12.5, fontWeight: 600, fontFamily: FONT, cursor: 'pointer', color: T.ink, background: T.track, boxShadow: T.trackShadow };
   /* loading notices: under the top bar, or (phones and tablets, where that is the title card) above the bottom bar */
   const room = barRoom();
   const topH = (room.top || 56) + 8, botH = (room.bottom || 66) + 8;
@@ -2771,8 +2785,8 @@ export default function ModelData() {
       textAlign: 'left', background: varOpen ? T.btn : sel.background }}>
       {layerBadge}
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 13.5, fontWeight: 700, color: T.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{layerLabel}</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: err && !cat ? '#fca5a5' : T.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        <span style={{ display: 'block', fontSize: phone ? 15 : 13.5, fontWeight: 700, color: T.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{layerLabel}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: phone ? 12.5 : 11, fontWeight: 600, color: err && !cat ? '#fca5a5' : T.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {isLive && liveTime && <span style={{ width: 6, height: 6, borderRadius: 99, background: '#ff4d4f', boxShadow: '0 0 6px #ff4d4f', flexShrink: 0 }} />}
           {!cat && !err && <Loader2 className="animate-spin" style={{ width: 11, height: 11, flexShrink: 0 }} />}
           <Fit key={`${vw}|${chipSub[0]}`} of={chipSub} />
@@ -2800,15 +2814,15 @@ export default function ModelData() {
     canContours && showContours, canStar && showStar, ovOn, snOn, mslOn && !ownMsl, wn.on].filter(Boolean).length + extras.length;
   const styleSeg = <Seg small items={Object.entries(MAP_STYLES).map(([k, s]) => [k, s.label])} value={style} onChange={setStyle} />;
   const frameSeg = <Seg small items={Object.entries(FRAMES).map(([k, f]) => [k, f.label])} value={frameKey} onChange={setFrameKey} />;
-  const sectionTitle = (t) => <div style={{ fontSize: 10.5, fontWeight: 700, color: T.ink2, textTransform: 'uppercase', letterSpacing: '0.08em', margin: '4px 4px 7px' }}>{t}</div>;
+  const sectionTitle = (t) => <div style={{ fontSize: flat ? 10.5 : 12.5, fontWeight: 700, color: T.ink2, textTransform: 'uppercase', letterSpacing: '0.08em', margin: '4px 4px 7px' }}>{t}</div>;
   /* under the Lightning switch: the strikes' colours and outline */
-  const subRow = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: T.ink2, fontWeight: 650 };
+  const subRow = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: flat ? 11.5 : 14, color: flat ? T.ink2 : T.ink3, fontWeight: 650 };
   const swatch = (value, onChange, title) => (
     <input type="color" value={value} onChange={(e) => onChange(e.target.value)} title={title} aria-label={title}
-      style={{ width: 28, height: 22, padding: 0, border: `1px solid ${T.line}`, borderRadius: 7, background: 'none', cursor: 'pointer' }} />
+      style={{ width: flat ? 28 : 46, height: flat ? 22 : 36, padding: 0, border: `1px solid ${T.line}`, borderRadius: flat ? 7 : 10, background: 'none', cursor: 'pointer' }} />
   );
   const mslControls = (
-    <div style={{ display: 'grid', gap: 8, padding: '0 8px 10px 46px' }}>
+    <div style={{ display: 'grid', gap: 8, padding: phone ? '2px 0 14px 4px' : '0 8px 10px 46px' }}>
       <div style={{ ...subRow, gap: 12 }}>
         {[['isobars', 'Isobars'], ['symbols', 'H and L'], ['centres', 'Centres']].map(([k, l]) => (
           <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }} title={k === 'symbols' ? 'the pressure symbols: H for highs, L for lows' : k === 'centres' ? 'where each high and low is centred, with its pressure' : 'lines of equal pressure, labelled'}>
@@ -2825,7 +2839,7 @@ export default function ModelData() {
     </div>
   );
   const strikeControls = (
-    <div style={{ display: 'grid', gap: 8, padding: '0 8px 10px 46px' }}>
+    <div style={{ display: 'grid', gap: 8, padding: phone ? '2px 0 14px 4px' : '0 8px 10px 46px' }}>
       <div style={subRow}>
         <Seg small items={[['age', 'By age'], ['one', 'One colour']]} value={strikeStyle.colour} onChange={(v) => setStrikeK('colour', v)} />
         {strikeStyle.colour === 'one' && swatch(strikeStyle.fill, (v) => setStrikeK('fill', v), 'Strike colour')}
@@ -2837,7 +2851,7 @@ export default function ModelData() {
         {strikeStyle.outline && swatch(strikeStyle.outlineColour, (v) => setStrikeK('outlineColour', v), 'Outline colour')}
       </div>
       {strikeStyle.colour === 'age' && (
-        <div style={{ ...subRow, gap: 10, fontWeight: 600, fontSize: 11 }}>
+        <div style={{ ...subRow, gap: 10, fontWeight: 600, fontSize: fz(11) }}>
           {[['#ffffff', 'under 5 min'], ['#ffe23c', '15'], ['#ff9628', '30'], ['#eb4632', 'older']].map(([c, l]) => (
             <span key={l} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 99, background: c, border: '1px solid rgba(0,0,0,0.45)' }} />{l}</span>
           ))}
@@ -2857,7 +2871,7 @@ export default function ModelData() {
   const warnNext = wn.on && warnData && validMs != null && !warnNow.length ? shapesOn(gridName).filter((w) => w.fromMs > validMs).sort((a, b) => a.fromMs - b.fromMs)[0] : null;
   const warnFrom = warnData?.recordingSince ? Date.parse(warnData.recordingSince) : null;
   const warnState = (
-    <div style={{ display: 'grid', gap: 3, fontSize: 11, color: T.ink2 }}>
+    <div style={{ display: 'grid', gap: 3, fontSize: fz(11), color: T.ink2 }}>
       {!warnData ? 'Loading the warnings…' : warnNow.length ? warnNow.map((w) => (
         <span key={w.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <i style={{ width: 10, height: 10, borderRadius: 3, background: w.colour, flexShrink: 0 }} />{w.severity} · {w.text} · {warnWhen(w)}
@@ -2871,7 +2885,7 @@ export default function ModelData() {
     </div>
   );
   const warnControls = (
-    <div style={{ display: 'grid', gap: 8, padding: '0 8px 10px 46px' }}>
+    <div style={{ display: 'grid', gap: 8, padding: phone ? '2px 0 14px 4px' : '0 8px 10px 46px' }}>
       <div style={subRow}>
         <Seg small items={[['fill', 'Filled'], ['line', 'Outline']]} value={wn.look} onChange={(v) => setWnK('look', v)} />
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
@@ -2903,7 +2917,7 @@ export default function ModelData() {
   });
   const field = { ...sel, borderRadius: 12, padding: '6px 10px', width: '100%', boxSizing: 'border-box' };
   const ovControls = (
-    <div style={{ display: 'grid', gap: 8, padding: '0 8px 10px 46px' }}>
+    <div style={{ display: 'grid', gap: 8, padding: phone ? '2px 0 14px 4px' : '0 8px 10px 46px' }}>
       <Seg small items={[['nova', 'TCM NOVA'], ['outlook', 'My outlooks']]} value={ov.src} onChange={(v) => { setOvErr(null); setOvK('src', v); }} />
       {ov.src === 'nova' ? (
         <>
@@ -2927,10 +2941,10 @@ export default function ModelData() {
       <label style={subRow}>Strength <input type="range" min={0.3} max={1} step={0.05} value={ov.alpha} onChange={(e) => setOvK('alpha', Number(e.target.value))} style={{ flex: 1, minWidth: 90 }} /></label>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
         {(ov.src === 'nova' ? NOVA_LEVELS : OUTLOOK_KEY).map((k) => (
-          <span key={k.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: T.ink2 }}><i style={{ width: 12, height: 8, borderRadius: 3, background: k.colour }} />{k.short}</span>
+          <span key={k.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: fz(10.5), fontWeight: 800, color: T.ink2 }}><i style={{ width: 12, height: 8, borderRadius: 3, background: k.colour }} />{k.short}</span>
         ))}
       </div>
-      {ovStatus && <div style={{ fontSize: 11, color: ovErr ? '#f59e0b' : T.ink2 }}>{ovStatus}</div>}
+      {ovStatus && <div style={{ fontSize: fz(11), color: ovErr ? '#f59e0b' : T.ink2 }}>{ovStatus}</div>}
     </div>
   );
   /* the snow overlay's controls (everyone) */
@@ -2950,9 +2964,9 @@ export default function ModelData() {
     const cm = a.peakCm >= 0.2 ? `, up to ${cmText(a.peakCm)} expected` : '';
     return `${what}${when}: ${risk}${cm}.`;
   })();
-  const keyChip = { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: T.ink2 };
+  const keyChip = { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: fz(10.5), fontWeight: 800, color: T.ink2 };
   const snControls = (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, padding: '0 8px 10px 46px' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, padding: phone ? '2px 0 14px 4px' : '0 8px 10px 46px' }}>
       <select value={sn.run || ''} onChange={(e) => setSnK('run', e.target.value || null)} style={field} aria-label="MWUK FROST run">
         <option value="" style={{ color: '#111' }}>Latest run{snRuns?.[0] ? ` · ${frostRunName(snRuns[0])}` : ''}</option>
         {(snRuns || []).map((r) => <option key={r.tag} value={r.tag} style={{ color: '#111' }}>{frostRunName(r)} · {r.members} forecasts</option>)}
@@ -2979,7 +2993,7 @@ export default function ModelData() {
         ))}
         {sn.show === 'both' && <span style={keyChip}><i style={{ width: 14, height: 0, borderTop: '2px solid #fff', boxShadow: '0 0 0 1px rgba(8,14,24,0.55)' }} />snow expected (1, 5, 10, 20 cm)</span>}
       </div>
-      {snStatus && <div style={{ fontSize: 11, color: snErr ? '#f59e0b' : T.ink2 }}>{snStatus}</div>}
+      {snStatus && <div style={{ fontSize: fz(11), color: snErr ? '#f59e0b' : T.ink2 }}>{snStatus}</div>}
     </div>
   );
   /* any layer over or under the one on show: everything this view has, grouped as in the picker */
@@ -3015,10 +3029,10 @@ export default function ModelData() {
       {extras.map((x, i) => (
         <div key={`${x.v}${i}`} style={{ display: 'grid', gap: 5, padding: '7px 9px', borderRadius: 12, background: T.chip, boxShadow: T.chipShadow }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={extraLabel(x.v)}>{extraLabel(x.v)}</span>
+            <span style={{ flex: 1, minWidth: 0, fontSize: fz(12), fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={extraLabel(x.v)}>{extraLabel(x.v)}</span>
             <IconBtn title="Remove this layer" onClick={() => dropExtra(i)} style={{ width: 24, height: 24 }}><X size={12} /></IconBtn>
           </div>
-          {!timeSteps && !(model?.variables || model?.fields)?.includes(extraField(x.v)) && <span style={{ fontSize: 11, color: '#f59e0b' }}>{SHORT_NAMES[model?.id] || 'This model'} does not have this layer.</span>}
+          {!timeSteps && !(model?.variables || model?.fields)?.includes(extraField(x.v)) && <span style={{ fontSize: fz(11), color: '#f59e0b' }}>{SHORT_NAMES[model?.id] || 'This model'} does not have this layer.</span>}
           <div style={subRow}>
             <Seg small items={[['over', 'Over'], ['under', 'Under']]} value={x.place} onChange={(v) => setExtraK(i, 'place', v)} />
             <input type="range" min={0.15} max={1} step={0.05} value={x.alpha} onChange={(e) => setExtraK(i, 'alpha', Number(e.target.value))} style={{ flex: 1, minWidth: 70 }} aria-label={`Strength of ${extraLabel(x.v)}`} />
@@ -3031,9 +3045,9 @@ export default function ModelData() {
             <option value="" style={{ color: '#111' }}>Add a layer…</option>
             {extraGroups.map(([g, list]) => <optgroup key={g} label={g} style={{ color: '#111' }}>{list.map(([k, l]) => <option key={k} value={k} style={{ color: '#111' }}>{l}</option>)}</optgroup>)}
           </select>
-          <ChevronDown style={{ position: 'absolute', right: 12, top: 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
+          <ChevronDown style={{ position: 'absolute', right: 12, top: phone ? 15 : 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
         </div>
-      ) : <span style={{ fontSize: 11, color: T.ink2 }}>Three layers is the most: remove one to add another.</span>}
+      ) : <span style={{ fontSize: fz(11), color: T.ink2 }}>Three layers is the most: remove one to add another.</span>}
     </div>
   );
   const layerRows = (
@@ -3051,6 +3065,7 @@ export default function ModelData() {
       {canLightning && showLightning && strikeControls}
       <LayerRow icon={<Route size={14} />} label="Roads" note="motorways; A roads as you zoom in" on={showRoads} onClick={() => setShowRoads((x) => !x)} />
       {canGrid && <LayerRow icon={<Grid3x3 size={14} />} label="Value grid" note="the number at each point" on={showGrid} onClick={() => setShowGrid((x) => !x)} />}
+      {canGrid && showGrid && <div style={{ ...subRow, padding: phone ? '2px 0 14px 4px' : '0 8px 10px 46px' }}><Seg small items={[['s', 'Small'], ['m', 'Medium'], ['l', 'Large']]} value={gridSize} onChange={setGridSize} /></div>}
       {canContours && <LayerRow icon={<Waves size={14} />} label="Contours" note="lines at set values" on={showContours} onClick={() => setShowContours((x) => !x)} />}
       {canStar && <LayerRow icon={<Star size={14} />} label={isObs ? "Star the day's extreme" : 'Star the highest value'} note={isObs ? 'with where it was' : 'in the part of the map you can see'} on={showStar} onClick={() => setShowStar((x) => !x)} />}
       <div style={{ height: 1, background: T.line, margin: '6px 4px' }} />
@@ -3144,7 +3159,7 @@ export default function ModelData() {
       <select value={value} onChange={(e) => onChange(e.target.value)} style={{ ...sel, fontWeight: 700, ...(wide ? { width: '100%' } : {}) }} title={model?.source || 'Model'} aria-label={wide ? "Second window's model" : 'Model'}>
         {modelOptions(list)}
       </select>
-      <ChevronDown style={{ position: 'absolute', right: 10, top: 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
+      <ChevronDown style={{ position: 'absolute', right: 10, top: phone ? 15 : 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
     </div>
   );
   /* desktop: the top bar's labelled fields. Each says what it is (MODEL, RUN) above what it holds,
@@ -3220,7 +3235,7 @@ export default function ModelData() {
   );
   const spec = (label, el) => (
     <div style={{ display: 'grid', gap: 4 }}>
-      <span style={{ fontSize: 11, fontWeight: 650, color: T.ink2 }}>{label}</span>
+      <span style={{ fontSize: fz(11), fontWeight: 650, color: T.ink2 }}>{label}</span>
       {el}
     </div>
   );
@@ -3289,8 +3304,8 @@ export default function ModelData() {
   };
   const shareBody = (
     <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-      {share?.busy && <div style={{ fontSize: 12.5, color: T.ink2, display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />Making the link and its picture…</div>}
-      {share?.err && <div style={{ fontSize: 12.5, color: T.light ? '#b91c1c' : '#fca5a5', lineHeight: 1.4 }}>{share.err}</div>}
+      {share?.busy && <div style={{ fontSize: fz(12.5), color: T.ink2, display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />Making the link and its picture…</div>}
+      {share?.err && <div style={{ fontSize: fz(12.5), color: T.light ? '#b91c1c' : '#fca5a5', lineHeight: 1.4 }}>{share.err}</div>}
       {share?.url && (
         <>
           <img src={share.img} alt="The picture shown with the link" style={{ width: '100%', aspectRatio: '1200 / 630', borderRadius: 12, display: 'block', boxShadow: T.chipShadow }} />
@@ -3301,7 +3316,7 @@ export default function ModelData() {
               <button type="button" className="md-act" onClick={() => navigator.share({ url: share.url, title: share.title }).catch(() => {})}><Share2 size={15} />Share…</button>
             )}
           </div>
-          <div style={{ fontSize: 11.5, color: T.ink2, lineHeight: 1.45 }}>
+          <div style={{ fontSize: fz(11.5), color: T.ink2, lineHeight: 1.45 }}>
             It opens {isLive ? 'this live layer, at its latest' : isObs ? 'this observed day' : 'this model, run, layer and time'}, on this part of the map{hl ? `, with ${hl.name} outlined` : ''}{pin ? ' and the pin' : ''}. Posted or sent in a message, it shows this picture.
           </div>
         </>
@@ -3328,7 +3343,7 @@ export default function ModelData() {
       {cmp.on && (
         <div style={{ display: 'grid', gap: 10, padding: '0 8px 4px', gridTemplateColumns: 'minmax(0, 1fr)' }}>
           {!timeSteps && spec('Second window', <Seg small items={[['run', isProb ? 'Another run' : 'Run or layer'], ['warnings', 'Warnings']]} value={cmp.kind} onChange={(v) => setCmpK('kind', v)} />)}
-          {kindB === 'warnings' && <div style={{ fontSize: 11.5, color: T.ink2, lineHeight: 1.4 }}>The Met Office warnings in force at the time on show, beside {layerLabel.toLowerCase()}.</div>}
+          {kindB === 'warnings' && <div style={{ fontSize: fz(11.5), color: T.ink2, lineHeight: 1.4 }}>The Met Office warnings in force at the time on show, beside {layerLabel.toLowerCase()}.</div>}
           {kindB === 'run' && modelB && (
             <>
               {spec('Model', modelPicker(optionsB, modelB.id, (id) => setCmp((o) => ({ ...o, model: id, run: null })), true))}
@@ -3337,7 +3352,7 @@ export default function ModelData() {
                   <select value={runB?.run || ''} onChange={(e) => setCmpK('run', e.target.value)} style={{ ...sel, width: '100%' }} aria-label="Second window's run">
                     {runOptions(modelB.runs)}
                   </select>
-                  <ChevronDown style={{ position: 'absolute', right: 12, top: 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
+                  <ChevronDown style={{ position: 'absolute', right: 12, top: phone ? 15 : 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
                 </div>
               ))}
               {!isProb && spec('Layer', (
@@ -3349,7 +3364,7 @@ export default function ModelData() {
                       return vs.length ? <optgroup key={g} label={g} style={{ color: '#111' }}>{vs.map((k) => <option key={k} value={k} style={{ color: '#111' }}>{cat.variables[k].label}</option>)}</optgroup> : null;
                     })}
                   </select>
-                  <ChevronDown style={{ position: 'absolute', right: 12, top: 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
+                  <ChevronDown style={{ position: 'absolute', right: 12, top: phone ? 15 : 9, width: 14, height: 14, pointerEvents: 'none', opacity: 0.7 }} />
                 </div>
               ))}
             </>
@@ -3359,9 +3374,9 @@ export default function ModelData() {
               note={canDiff ? 'one map: the first window minus the second (red where the first is higher)' : 'needs the same kind of layer in both windows'} />
           )}
           {!diffOn && spec('Layout', <Seg small items={[['auto', 'Auto'], ['cols', 'Side by side'], ['rows', 'Stacked'], ['swipe', 'Swipe']]} value={cmp.split} onChange={(v) => setCmpK('split', v)} />)}
-          {!diffOn && cmp.split === 'swipe' && <div style={{ fontSize: 11.5, color: T.ink2, lineHeight: 1.4 }}>Drag the white line across the map to show more of one window or the other.</div>}
+          {!diffOn && cmp.split === 'swipe' && <div style={{ fontSize: fz(11.5), color: T.ink2, lineHeight: 1.4 }}>Drag the white line across the map to show more of one window or the other.</div>}
           <button onClick={() => setCmpK('swap', !cmp.swap)} style={{ ...sel, justifySelf: 'start', padding: '7px 12px', display: 'flex', gap: 6, alignItems: 'center', background: T.btn }}><ArrowLeftRight size={13} />Swap the windows</button>
-          {kindB === 'run' && pendingB > 0 && <div style={{ fontSize: 11, color: T.ink2, display: 'flex', gap: 6, alignItems: 'center' }}><Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />Fetching the second window from {fetchedFrom(modelB?.id)} · {pendingB} to go</div>}
+          {kindB === 'run' && pendingB > 0 && <div style={{ fontSize: fz(11), color: T.ink2, display: 'flex', gap: 6, alignItems: 'center' }}><Loader2 className="animate-spin" style={{ width: 12, height: 12 }} />Fetching the second window from {fetchedFrom(modelB?.id)} · {pendingB} to go</div>}
           {cmpSavable && (
             <button onClick={() => updFavs((f) => addCompare(f, cmpNow))} disabled={cmpSaved}
               style={{ ...sel, justifySelf: 'start', padding: '7px 12px', display: 'flex', gap: 6, alignItems: 'center', background: T.btn, opacity: cmpSaved ? 0.7 : 1, cursor: cmpSaved ? 'default' : 'pointer' }}>
@@ -3372,11 +3387,11 @@ export default function ModelData() {
       )}
       {!isProb && !timeSteps && favs.compares.length > 0 && (
         <div style={{ display: 'grid', gap: 4, gridTemplateColumns: 'minmax(0, 1fr)', borderTop: `1px solid ${T.line}`, paddingTop: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 650, color: T.ink2, padding: '0 8px' }}>Your comparisons</span>
+          <span style={{ fontSize: fz(11), fontWeight: 650, color: T.ink2, padding: '0 8px' }}>Your comparisons</span>
           {favs.compares.map((c, i) => (
             <div key={`${c.name}${i}`} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <button type="button" className="md-act" onClick={() => openCompare(c)} title="Open this comparison (latest runs)"
-                style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 'none', cursor: 'pointer', background: 'transparent', color: T.ink, fontFamily: FONT, fontSize: 12.5, fontWeight: 650,
+                style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 'none', cursor: 'pointer', background: 'transparent', color: T.ink, fontFamily: FONT, fontSize: fz(12.5), fontWeight: 650,
                   padding: '7px 8px', borderRadius: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</button>
               <IconBtn title="Forget this comparison" onClick={() => updFavs((f) => removeCompare(f, i))} style={{ width: 26, height: 26 }}><X size={12} /></IconBtn>
             </div>
@@ -3495,10 +3510,10 @@ export default function ModelData() {
   const speedName = SPEEDS.find(([v]) => v === speed)?.[1] || `${speed} ms a step`;
   const speedSelect = (
     <div style={{ position: 'relative' }}>
-      <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} style={{ ...sel, padding: '7px 26px 7px 10px' }} title="Playback speed (GIFs and videos time themselves)" aria-label="Playback speed">
+      <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} style={{ ...sel, ...(!phone && { padding: '7px 26px 7px 10px' }) }} title="Playback speed (GIFs and videos time themselves)" aria-label="Playback speed">
         {speedOptions}
       </select>
-      <ChevronDown style={{ position: 'absolute', right: 8, top: 9, width: 13, height: 13, pointerEvents: 'none', opacity: 0.7 }} />
+      <ChevronDown style={{ position: 'absolute', right: phone ? 13 : 8, top: phone ? 15 : 9, width: 13, height: 13, pointerEvents: 'none', opacity: 0.7 }} />
     </div>
   );
   const speedField = topField('Speed', speedName, (
@@ -3523,10 +3538,10 @@ export default function ModelData() {
   ), 'Where the radar loop starts: it plays from there to the latest');
   const loopRow = isLive && loopTimes.length > 1 && (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-      <span style={{ color: T.ink2, fontSize: 12.5 }}>Loop from</span>
+      <span style={{ color: T.ink2, fontSize: fz(12.5) }}>Loop from</span>
       <div style={{ position: 'relative' }}>
-        <select value={loopFrom ?? ''} onChange={(e) => chooseLoop(e.target.value ? Number(e.target.value) : null)} style={{ ...sel, padding: '7px 26px 7px 10px' }} aria-label="Where the loop starts">{loopOptions}</select>
-        <ChevronDown style={{ position: 'absolute', right: 8, top: 9, width: 13, height: 13, pointerEvents: 'none', opacity: 0.7 }} />
+        <select value={loopFrom ?? ''} onChange={(e) => chooseLoop(e.target.value ? Number(e.target.value) : null)} style={{ ...sel, ...(!phone && { padding: '7px 26px 7px 10px' }) }} aria-label="Where the loop starts">{loopOptions}</select>
+        <ChevronDown style={{ position: 'absolute', right: phone ? 13 : 8, top: phone ? 15 : 9, width: 13, height: 13, pointerEvents: 'none', opacity: 0.7 }} />
       </div>
     </div>
   );
@@ -3546,11 +3561,11 @@ export default function ModelData() {
     );
   };
   const exportBody = exp.open && (
-    <div style={{ display: 'grid', gap: 12, fontSize: 12.5 }}>
+    <div style={{ display: 'grid', gap: 12, fontSize: fz(12.5) }}>
       <div style={{ display: 'grid', gap: 7 }}>
         <span className="md-sec-t">Shape</span>
         <div className="md-noscroll" style={{ overflowX: 'auto' }}>{frameSeg}</div>
-        <span style={{ color: T.ink2, fontSize: 11.5 }}>Saved exactly as the frame on the map shows it{kindB ? ', both windows' : ''}</span>
+        <span style={{ color: T.ink2, fontSize: fz(11.5) }}>Saved exactly as the frame on the map shows it{kindB ? ', both windows' : ''}</span>
       </div>
       <div style={{ height: 1, background: T.line }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -3560,11 +3575,11 @@ export default function ModelData() {
       <div style={{ height: 1, background: T.line }} />
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <span style={{ color: T.ink2 }}>From</span>
-        <select value={exp.from} onChange={(e) => setExp((x) => ({ ...x, from: Number(e.target.value) }))} style={{ ...sel, padding: '6px 10px' }} aria-label="From">
+        <select value={exp.from} onChange={(e) => setExp((x) => ({ ...x, from: Number(e.target.value) }))} style={{ ...sel, padding: phone ? '0 14px' : '6px 10px' }} aria-label="From">
           {steps.map((s, i) => <option key={s} value={i} style={{ color: '#111' }}>{stepLabel(s)}</option>)}
         </select>
         <span style={{ color: T.ink2 }}>to</span>
-        <select value={exp.to ?? steps.length - 1} onChange={(e) => setExp((x) => ({ ...x, to: Number(e.target.value) }))} style={{ ...sel, padding: '6px 10px' }} aria-label="To">
+        <select value={exp.to ?? steps.length - 1} onChange={(e) => setExp((x) => ({ ...x, to: Number(e.target.value) }))} style={{ ...sel, padding: phone ? '0 14px' : '6px 10px' }} aria-label="To">
           {steps.map((s, i) => <option key={s} value={i} style={{ color: '#111' }}>{stepLabel(s)}</option>)}
         </select>
       </div>
@@ -3586,7 +3601,7 @@ export default function ModelData() {
             <Seg small items={[[30, '30 fps'], [60, '60 fps']]} value={exp.fps} onChange={(v) => setExp((x) => ({ ...x, fps: v }))} />
             {motionBtn('video', <Clapperboard size={14} />, `Video of ${motionName}`)}
           </div>
-          <div style={{ fontSize: 11, color: exp.err ? '#f59e0b' : T.ink2 }}>{exp.err || (waiting > 0 ? `Waiting for ${waiting} frames from AWS` : !canMakeVideo() ? 'This browser cannot make video files; Chrome, Edge, Safari and recent Firefox can.' : `Video ${lengthSec('video')} s · GIF ${lengthSec('gif')} s · timed by the clock: ${motionPace('video')}${exp.smooth ? '' : ' (each step held)'}`)}</div>
+          <div style={{ fontSize: fz(11), color: exp.err ? '#f59e0b' : T.ink2 }}>{exp.err || (waiting > 0 ? `Waiting for ${waiting} frames from AWS` : !canMakeVideo() ? 'This browser cannot make video files; Chrome, Edge, Safari and recent Firefox can.' : `Video ${lengthSec('video')} s · GIF ${lengthSec('gif')} s · timed by the clock: ${motionPace('video')}${exp.smooth ? '' : ' (each step held)'}`)}</div>
         </>
       ) : (
         <div style={{ display: 'grid', gap: 6 }}>
@@ -3616,7 +3631,7 @@ export default function ModelData() {
             background: k === obsKey ? T.chip : 'transparent' }}>
             <span style={{ minWidth: 0 }}>
               <span style={{ display: 'block', color: T.ink3, fontWeight: 650 }}>{v.label}</span>
-              <span style={{ display: 'block', color: T.ink2, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.place || ''}</span>
+              <span style={{ display: 'block', color: T.ink2, fontSize: fz(11), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.place || ''}</span>
             </span>
             <span style={{ fontWeight: 800, fontSize: 13.5, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{fmtValue(v.value, v.unit)}</span>
           </button>
@@ -3625,7 +3640,7 @@ export default function ModelData() {
         {(sw || sc || sg) && <div style={{ height: 1, background: T.line, margin: '4px 8px' }} />}
         {(sw || sc || sg) && (
           <div style={{ padding: '2px 8px', display: 'grid', gap: 3, color: T.ink2 }}>
-            <span style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Station reports (METAR)</span>
+            <span style={{ fontSize: fz(10.5), fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Station reports (METAR)</span>
             {sw && <span>Warmest: <b style={{ color: T.ink }}>{sw.tmax}°C</b> {sw.name}</span>}
             {sc && <span>Coldest: <b style={{ color: T.ink }}>{sc.tmin}°C</b> {sc.name}</span>}
             {sg && <span>Strongest gust: <b style={{ color: T.ink }}>{Math.round(sg.gust)} mph</b> {sg.name}</span>}
@@ -3717,24 +3732,24 @@ export default function ModelData() {
           <b style={{ flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{hl.name}</b>
           <IconBtn title="Stop outlining it (Esc)" onClick={() => setHl(null)} style={{ width: narrow ? 30 : 24, height: narrow ? 30 : 24 }}><X size={12} /></IconBtn>
         </div>
-        <div style={{ fontSize: 11.5, color: T.ink2 }}>{vmeta?.label} · {validLabel}</div>
-        {!A ? <div style={{ fontSize: 12, color: T.ink2 }}>This step is still loading.</div>
-          : A.none ? <div style={{ fontSize: 12, color: T.ink2 }}>Pick a layer with numbers (temperature, rain, wind…) to see its highest, lowest and average here.</div>
+        <div style={{ fontSize: fz(11.5), color: T.ink2 }}>{vmeta?.label} · {validLabel}</div>
+        {!A ? <div style={{ fontSize: fz(12), color: T.ink2 }}>This step is still loading.</div>
+          : A.none ? <div style={{ fontSize: fz(12), color: T.ink2 }}>Pick a layer with numbers (temperature, rain, wind…) to see its highest, lowest and average here.</div>
           : A.typed ? (
-            <div style={{ fontSize: 12.5, fontWeight: 650 }}>
+            <div style={{ fontSize: fz(12.5), fontWeight: 650 }}>
               {['Rain', 'Sleet', 'Snow', 'Ice'].map((k, i) => `${k} ${Math.round(A.typed[i] * 100)}%`).join(' · ')}<span style={{ color: T.ink2, fontWeight: 500 }}> of {of}</span>
             </div>
           ) : (
             <>
               <div style={{ fontSize: 13, fontWeight: 750 }}>Highest {fmtValue(A.max, unit)}<span style={{ fontWeight: 550, color: T.ink3 }}>{nearPlace(A.imax)}</span></div>
-              <div style={{ fontSize: 12.5, fontWeight: 650 }}>
+              <div style={{ fontSize: fz(12.5), fontWeight: 650 }}>
                 {A.wetShare != null
                   ? <>{A.wetShare > 0 ? `Falling over ${Math.max(1, Math.round(A.wetShare * 100))}% of ${of}` : `Dry over all of ${of}`}</>
                   : <>Lowest {fmtValue(A.min, unit)}<span style={{ fontWeight: 500, color: T.ink3 }}>{nearPlace(A.imin)}</span></>}
                 <span style={{ fontWeight: 500, color: T.ink2 }}> · average {fmtValue(A.mean, unit)}</span>
               </div>
               {areaRun && (
-                <div style={{ fontSize: 11.5, color: T.ink3, marginTop: 2 }}>
+                <div style={{ fontSize: fz(11.5), color: T.ink3, marginTop: 2 }}>
                   Whole run{areaRun.n < steps.length ? ` (${areaRun.n} of ${steps.length} steps loaded)` : ''}: highest {fmtValue(areaRun.hi.v, unit)} ({whenOf(areaRun.hi.st)})
                   {A.wetShare == null ? `, lowest ${fmtValue(areaRun.lo.v, unit)} (${whenOf(areaRun.lo.st)})` : ''}
                 </div>
@@ -3848,27 +3863,27 @@ export default function ModelData() {
     const savedAt = favs.places.findIndex((p) => Math.hypot(p.lon - plon, p.lat - plat) <= 0.01);
     return (
       <div style={{ ...T.glass, borderRadius: T.rad(20), position: 'absolute', bottom: botH, zIndex: 4, padding: '10px 12px 12px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 6,
-        ...(narrow ? { left: 10, right: 10, maxWidth: 520, margin: '0 auto' } : { right: 58, width: 300 }) }}>
+        ...(narrow ? { left: 10, right: 10, maxWidth: 520, margin: '0 auto', ...(phone && { maxHeight: `calc(100% - ${topH + botH + 58}px)`, overflowY: 'auto', overscrollBehavior: 'contain' }) } : { right: 58, width: 300 }) }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <MapPin size={14} style={{ color: '#ffd23f', flexShrink: 0 }} />
-          <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: fz(12.5), fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {pin.region ? <><span translate="no" style={{ fontSize: 14 }}>{where}</span><span translate="no" style={{ fontWeight: 550, color: T.ink2 }}> {pin.region}</span></> : where}
           </span>
           <IconBtn title={savedAt >= 0 ? 'In your places (Zoom to): press to forget it' : 'Save this place: it shows in Zoom to'}
             onClick={() => updFavs((f) => (savedAt >= 0 ? removePlace(f, savedAt) : addPlace(f, { name: where, lon: Math.round(plon * 1e4) / 1e4, lat: Math.round(plat * 1e4) / 1e4 })))}
-            style={{ width: narrow ? 30 : 24, height: narrow ? 30 : 24, color: savedAt >= 0 ? '#d97706' : undefined }}>
-            <Star size={12} fill={savedAt >= 0 ? '#f59e0b' : 'none'} />
+            style={{ width: phone ? 42 : narrow ? 30 : 24, height: phone ? 42 : narrow ? 30 : 24, color: savedAt >= 0 ? '#d97706' : undefined }}>
+            <Star size={phone ? 18 : 12} fill={savedAt >= 0 ? '#f59e0b' : 'none'} />
           </IconBtn>
-          <IconBtn title="Close (Esc)" onClick={() => setPin(null)} style={{ width: narrow ? 30 : 24, height: narrow ? 30 : 24 }}><X size={12} /></IconBtn>
+          <IconBtn title="Close (Esc)" onClick={() => setPin(null)} style={{ width: phone ? 42 : narrow ? 30 : 24, height: phone ? 42 : narrow ? 30 : 24 }}><X size={phone ? 18 : 12} /></IconBtn>
         </div>
         {isImg
-          ? <span style={{ fontSize: 12, color: T.ink2 }}>Satellite pictures carry no values: choose a radar, model, “now” or observed layer.</span>
+          ? <span style={{ fontSize: fz(12), color: T.ink2 }}>Satellite pictures carry no values: choose a radar, model, “now” or observed layer.</span>
           : <>
               <div>
                 <div style={{ fontSize: isLevelled(scaleKey) ? 18 : 22, lineHeight: 1.25, fontWeight: 800, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{fmtPoint(vals[at])}</div>
-                <div style={{ fontSize: 11.5, color: T.ink2 }}>{vmeta?.label} · {validLabel}</div>
+                <div style={{ fontSize: fz(11.5), color: T.ink2 }}>{vmeta?.label} · {validLabel}</div>
                 {kindB === 'run' && frameB && (
-                  <div style={{ fontSize: 12, color: T.ink3, marginTop: 3 }}>
+                  <div style={{ fontSize: fz(12), color: T.ink3, marginTop: 3 }}>
                     Second window: <b>{fmtPoint(withGrid(gridB, () => {
                       const [bx, by] = gridB === gridName ? [pin.gx, pin.gy] : projection(gridB).toGrid(...projection(gridName).fromGrid(pin.gx, pin.gy));
                       return sampleFrame(frameB, bx, by);
@@ -3880,16 +3895,16 @@ export default function ModelData() {
                 <>
                   <Sparkline values={drawn} at={at} times={run?.made?.size ? steps : null} w={narrow ? Math.min(496, (stageRef.current?.clientWidth || 360) - 44) : 268}
                     onPick={(i) => { setPlaying(false); setIdx(Math.max(0, Math.min(steps.length - 1, i))); }} />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: T.ink2 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: fz(11), color: T.ink2 }}>
                     <span>{stepLabel(steps[0])}</span>
                     <span>{lo === hi ? `${lo} all through` : isLevelled(scaleKey) ? `lowest: ${lo} · highest: ${hi}` : `low ${lo} · high ${hi}`}</span>
                     <span>{stepLabel(steps[steps.length - 1])}</span>
                   </div>
                 </>
               )}
-              {drawn && had <= 1 && steps.length > 1 && <span style={{ fontSize: 11.5, color: T.ink2 }}>The other steps are still loading.</span>}
+              {drawn && had <= 1 && steps.length > 1 && <span style={{ fontSize: fz(11.5), color: T.ink2 }}>The other steps are still loading.</span>}
               <Figures t={T} phone={narrow} got={figs} step={step} shown={varKey} units={cat?.variables} />
-              {pin.exact && <span style={{ fontSize: 11, lineHeight: 1.35, color: T.ink2 }}>{`Read from the ${GRIDS[gridName].dx / 1000} km square of the map this place lies in`}</span>}
+              {pin.exact && <span style={{ fontSize: fz(11), lineHeight: 1.35, color: T.ink2 }}>{`Read from the ${GRIDS[gridName].dx / 1000} km square of the map this place lies in`}</span>}
               {!timeSteps && !STATIC_RUNS.has(model?.id) && (
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', paddingTop: 2 }}>
                   {[...(isProb ? [['plume', 'Members', 'Every member of the ensemble here, through the run']] : [['models', 'Every model', 'This layer from every model\u2019s newest run, here']]),
@@ -3897,7 +3912,7 @@ export default function ModelData() {
                     ['trajectory', 'Where the air came from', 'The air over here traced back three days through the GFS winds'],
                     ['section', 'Cross-section', 'A slice through the air from here to a second point you press on the map']].map(([k, l, title]) => (
                     <button key={k} type="button" title={title} onClick={() => (k === 'section' ? setSectionFrom({ gx: pin.gx, gy: pin.gy, name: where }) : openTool(k, where))}
-                      style={{ border: 'none', cursor: 'pointer', padding: '5px 10px', borderRadius: 999, fontFamily: FONT, fontSize: 11.5, fontWeight: 700,
+                      style={{ border: 'none', cursor: 'pointer', padding: phone ? '0 14px' : '5px 10px', ...(phone && { minHeight: 40 }), borderRadius: 999, fontFamily: FONT, fontSize: fz(11.5), fontWeight: 700,
                         background: ptool?.kind === k || (k === 'section' && sectionFrom) ? T.on : T.track, color: ptool?.kind === k || (k === 'section' && sectionFrom) ? T.onInk : T.ink }}>{l}</button>
                   ))}
                 </div>
@@ -3920,10 +3935,10 @@ export default function ModelData() {
     </div>
   );
   const probBar = isProb && cat && (
-    <div style={{ ...pill, padding: flat ? '2px 4px 8px' : '5px 12px 5px 5px', display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'auto', flexBasis: '100%', maxWidth: 680 }}>
+    <div style={{ ...pill, padding: flat ? '2px 4px 8px' : '5px', ...(phone && { flexWrap: 'wrap', justifyContent: 'space-between', gap: '0 6px', borderRadius: 24 }), display: 'flex', alignItems: 'center', ...(!phone && { gap: 10 }), pointerEvents: 'auto', flexBasis: '100%', maxWidth: 680 }}>
       <Seg small items={[['above', phone ? '≥' : '≥ above'], ['below', phone ? '≤' : '≤ below']]} value={dir} onChange={setDir} />
       <input type="range" className="md-thr" min={Math.min(preset.min, thr)} max={Math.max(preset.max, thr)} step={preset.step} value={thr}
-        onChange={(e) => setThr(Number(e.target.value))} style={{ flex: 1, minWidth: 60, accentColor: T.light ? '#1f6fe0' : '#7cc8ff' }} aria-label="Threshold" />
+        onChange={(e) => setThr(Number(e.target.value))} style={{ ...(phone ? { order: 9, flex: '1 1 100%', margin: '0 10px', height: 34 } : { flex: 1 }), minWidth: 60, accentColor: T.light ? '#1f6fe0' : '#7cc8ff' }} aria-label="Threshold" />
       <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, borderRadius: 999, background: T.track, boxShadow: T.trackShadow, flexShrink: 0 }}>
         <IconBtn title="Lower" onClick={() => nudge(-1)} style={{ width: 26, height: 26, background: 'transparent', boxShadow: 'none' }}><Minus size={13} /></IconBtn>
         <input type="text" inputMode="decimal" value={thrText} aria-label="Threshold value"
@@ -3932,13 +3947,13 @@ export default function ModelData() {
           onKeyDown={(e) => { if (e.key === 'ArrowUp') { e.preventDefault(); nudge(1); } if (e.key === 'ArrowDown') { e.preventDefault(); nudge(-1); } if (e.key === 'Enter') e.currentTarget.blur(); }}
           style={{ width: `${Math.max(3, thrText.length + 1)}ch`, minWidth: 38, textAlign: 'center', border: 'none', outline: 'none', background: 'transparent',
             color: T.ink, fontFamily: FONT, fontSize: phone ? 16 : 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums', padding: '4px 0' }} />
-        <span style={{ fontSize: 12, fontWeight: 600, color: T.ink2, paddingRight: 2 }}>{fmeta?.unit || ''}</span>
+        <span style={{ fontSize: fz(12), fontWeight: 600, color: T.ink2, paddingRight: 2 }}>{fmeta?.unit || ''}</span>
         <IconBtn title="Higher" onClick={() => nudge(1)} style={{ width: 26, height: 26, background: 'transparent', boxShadow: 'none' }}><Plus size={13} /></IconBtn>
       </div>
-      {!narrow && <span style={{ fontSize: 11.5, color: T.ink2, whiteSpace: 'nowrap' }}>{model?.members ? `${model.members} members` : ''}</span>}
+      {!narrow && <span style={{ fontSize: fz(11.5), color: T.ink2, whiteSpace: 'nowrap' }}>{model?.members ? `${model.members} members` : ''}</span>}
       {model?.fields?.includes('mslp') && (
         <button type="button" onClick={() => setPtool((o) => (o?.kind === 'scenarios' ? null : { kind: 'scenarios' }))} title="The ways the members split at this time (their pressure maps grouped)"
-          style={{ border: 'none', cursor: 'pointer', padding: '6px 11px', borderRadius: 999, fontFamily: FONT, fontSize: 12, fontWeight: 700, flexShrink: 0,
+          style={{ border: 'none', cursor: 'pointer', padding: phone ? '0 13px' : '6px 11px', ...(phone && { minHeight: 40 }), borderRadius: 999, fontFamily: FONT, fontSize: fz(12), fontWeight: 700, flexShrink: 0,
             background: ptool?.kind === 'scenarios' ? T.on : T.track, color: ptool?.kind === 'scenarios' ? T.onInk : T.ink }}>Scenarios</button>
       )}
     </div>
@@ -3975,8 +3990,8 @@ export default function ModelData() {
   );
   const playBtn = (
     <button type="button" className="mdt-play" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pause (space)' : 'Play (space)'} aria-label={playing ? 'Pause' : 'Play'}
-      style={phone ? { width: 38, height: 38 } : undefined}>
-      {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: 2 }} />}
+      style={phone ? { width: 48, height: 48 } : undefined}>
+      {playing ? <Pause size={phone ? 22 : 18} fill="currentColor" /> : <Play size={phone ? 22 : 18} fill="currentColor" style={{ marginLeft: 2 }} />}
     </button>
   );
   /* how many steps have loaded, in plain sight: a ring that fills and the count (the marks under the
@@ -4006,14 +4021,14 @@ export default function ModelData() {
   /* a tool in the phone's column: an icon in a finger-sized square, its name for screen readers and on a long press */
   const sideTool = (icon, label, on, onClick, badge) => (
     <button key={label} type="button" onClick={onClick} aria-pressed={!!on} aria-label={label} title={label} className={`md-ptool${on ? ' is-on' : ''}`}>
-      {icon}
+      {icon}<span className="md-ptool-name">{label}</span>
       {badge ? <span className="md-ptool-badge">{badge}</span> : null}
     </button>
   );
   /* a labelled tool on the phone's bottom bar: an icon over a word, a finger's width each */
   const tool = (icon, label, on, onClick, badge) => (
     <button key={label} onClick={onClick} aria-pressed={!!on} style={{ border: 'none', cursor: 'pointer', fontFamily: FONT, flex: 1, minWidth: 0, height: 50, borderRadius: 16,
-      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 11.5, fontWeight: 650, letterSpacing: '-0.005em',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: fz(11.5), fontWeight: 650, letterSpacing: '-0.005em',
       color: on ? T.onInk : T.ink3, background: on ? T.on : 'transparent', boxShadow: on ? T.onShadow : 'none', position: 'relative' }}>
       {icon}<span>{label}</span>
       {badge ? <span style={{ position: 'absolute', top: 3, right: '50%', marginRight: -20, minWidth: 16, height: 16, borderRadius: 99, fontSize: 10, lineHeight: '16px', fontWeight: 760, background: T.accent, color: '#fff' }}>{badge}</span> : null}
@@ -4069,7 +4084,7 @@ export default function ModelData() {
                   {!isLong && varButton}
                 </>
               ) : (
-                <span style={{ padding: '6px 10px', fontSize: 12.5, display: 'flex', gap: 8, alignItems: 'center', color: err ? '#fca5a5' : T.ink2 }}>
+                <span style={{ padding: '6px 10px', fontSize: fz(12.5), display: 'flex', gap: 8, alignItems: 'center', color: err ? '#fca5a5' : T.ink2 }}>
                   {!err && <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />}{err || 'Finding the latest runs…'}
                 </span>
               )}
@@ -4107,7 +4122,7 @@ export default function ModelData() {
       {layout === 'tablet' && mapOpen && card('Map', null, closePanels, mapBody, { right: 10, top: topH, width: 330 })}
       {layout === 'tablet' && cmpOpen && card('Compare', null, closePanels, compareBody, { right: 10, top: topH, width: 320 })}
       {layout === 'tablet' && regionsOpen && card('Zoom to', null, closePanels, regionList, { right: 10, bottom: botH, width: 300 })}
-      {layout === 'tablet' && exp.open && card('Download', null, closePanels, <>{exportBody}<div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}><span style={{ color: T.ink2, fontSize: 12.5 }}>Playback speed</span>{speedSelect}</div>{loopRow}</>,
+      {layout === 'tablet' && exp.open && card('Download', null, closePanels, <>{exportBody}<div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}><span style={{ color: T.ink2, fontSize: fz(12.5) }}>Playback speed</span>{speedSelect}</div>{loopRow}</>,
         { right: 10, bottom: botH, width: 'min(380px, calc(100% - 20px))' })}
 
       <style>{'.md-noscroll::-webkit-scrollbar{display:none}.md-noscroll{scrollbar-width:none}'
@@ -4128,7 +4143,7 @@ export default function ModelData() {
       )}
       {/* find a place: your town, village or postcode, with the model's figures there on the pin's card */}
       {!isLong && cat && !exp.open && !drawing && !drawOn && !sectionFrom && !(phone && (varOpen || mapOpen || cmpOpen || regionsOpen || modeOpen || shapeOpen || shareOpen || ptool)) && (
-        <PlaceFinder t={T} phone={phone} saved={favs.places} note={findNote} onPick={findPlace}
+        <PlaceFinder t={T} phone={phone} tight={toolRow} saved={favs.places} note={findNote} onPick={findPlace}
           style={{ position: 'absolute', zIndex: 5, top: topH, ...(phone ? { left: 8 } : { right: 10, width: 320 }) }} />
       )}
       {layout === 'desktop' && regionsOpen && (
@@ -4137,12 +4152,12 @@ export default function ModelData() {
 
       {hover && layout === 'desktop' && (
         <div style={{ ...T.capsule, position: 'absolute', left: hover.x, top: hover.y + 12, transform: hover.x > hover.w - 200 ? 'translateX(calc(-100% - 14px))' : 'translateX(14px)',
-          pointerEvents: 'none', padding: '5px 11px', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap', borderRadius: hover.warn ? 14 : 999 }}>
-          {hover.text}{hover.warn && <div style={{ fontSize: 11.5, fontWeight: 650, color: T.ink2 }}>{hover.warn}</div>}
+          pointerEvents: 'none', padding: '5px 11px', fontSize: fz(12.5), fontWeight: 700, whiteSpace: 'nowrap', borderRadius: hover.warn ? 14 : 999 }}>
+          {hover.text}{hover.warn && <div style={{ fontSize: fz(11.5), fontWeight: 650, color: T.ink2 }}>{hover.warn}</div>}
         </div>
       )}
       {sectionFrom && (
-        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: topH, zIndex: 7, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: topH, zIndex: 7, padding: '8px 14px', fontSize: fz(12.5), fontWeight: 700, display: 'flex', gap: 10, alignItems: 'center' }}>
           Press the map where the cross-section should end
           <IconBtn title="Cancel (Esc)" onClick={() => setSectionFrom(null)} style={{ width: 24, height: 24 }}><X size={12} /></IconBtn>
         </div>
@@ -4181,17 +4196,17 @@ export default function ModelData() {
           style={{ ...T.glass, position: 'absolute', zIndex: 7, ...(phone ? { left: 10, right: 10, bottom: botH } : { left: '50%', transform: 'translateX(-50%)', top: topH, maxWidth: 'calc(100% - 140px)' }) }} />
       )}
       {newRun && (
-        <div style={{ ...T.capsule, position: 'absolute', left: 10, bottom: botH, padding: '7px 14px', fontSize: 12.5, fontWeight: 700, display: 'flex', gap: 8, alignItems: 'center', zIndex: 3 }}>
+        <div style={{ ...T.capsule, position: 'absolute', left: 10, bottom: botH, padding: '7px 14px', fontSize: fz(12.5), fontWeight: 700, display: 'flex', gap: 8, alignItems: 'center', zIndex: 3 }}>
           <span style={{ width: 8, height: 8, borderRadius: 99, background: '#34d399', boxShadow: '0 0 8px #34d399' }} />{newRun}
         </div>
       )}
       {isObs && (!obsDays || (obsDays.length && !frame)) && (
-        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...noticePos, padding: '6px 14px', fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
+        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...noticePos, padding: '6px 14px', fontSize: fz(12), display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
           <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />Loading the observed days…
         </div>
       )}
       {isObs && obsDays && !obsDays.length && (
-        <div style={{ ...T.capsule, position: 'absolute', left: 10, right: 10, margin: '0 auto', maxWidth: 520, ...noticePos, padding: '7px 14px', fontSize: 12.5, textAlign: 'center' }}>
+        <div style={{ ...T.capsule, position: 'absolute', left: 10, right: 10, margin: '0 auto', maxWidth: 520, ...noticePos, padding: '7px 14px', fontSize: fz(12.5), textAlign: 'center' }}>
           The first observed day is being built from today's radar and station reports — back in a few minutes.
         </div>
       )}
@@ -4204,12 +4219,12 @@ export default function ModelData() {
         </div>
       )}
       {isLive && liveProd && !frame && (
-        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...noticePos, padding: '6px 14px', fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
+        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...noticePos, padding: '6px 14px', fontSize: fz(12), display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
           <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />{liveProd.times?.length ? 'Loading the latest images…' : 'The first images are being fetched…'}
         </div>
       )}
       {!frame && key && !isLong && (
-        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...noticePos, padding: '6px 14px', fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
+        <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...noticePos, padding: '6px 14px', fontSize: fz(12), display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
           <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />
           {!status ? 'Starting…' : `Fetching from ${fetchedFrom(model?.id)} · ${loadedCount}/${steps.length}`}
         </div>
@@ -4221,7 +4236,7 @@ export default function ModelData() {
       {/* drawing an area: how, and Undo, Done and Cancel */}
       {drawing && !isLong && (
         <div style={{ ...T.capsule, position: 'absolute', left: '50%', transform: 'translateX(-50%)', ...noticePos, padding: '5px 6px 5px 14px', display: 'flex', gap: 6,
-          alignItems: 'center', zIndex: 6, fontSize: 12.5, fontWeight: 650, whiteSpace: 'nowrap', maxWidth: 'calc(100% - 20px)' }}>
+          alignItems: 'center', zIndex: 6, fontSize: fz(12.5), fontWeight: 650, whiteSpace: 'nowrap', maxWidth: 'calc(100% - 20px)' }}>
           <PenLine size={14} style={{ flexShrink: 0 }} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{narrow ? 'Tap' : 'Click'} the map for each corner{drawing.pts.length ? ` · ${drawing.pts.length}` : ''}</span>
           <IconBtn title="Take away the last corner" onClick={() => setDrawing((d) => ({ pts: d.pts.slice(0, -1) }))} style={{ width: 28, height: 28 }}><Undo2 size={13} /></IconBtn>
@@ -4233,7 +4248,7 @@ export default function ModelData() {
       {/* Simple mode: questions to start with, and the map in words (screen readers always hear the words) */}
       {simple && caption && !isLong && !drawing && !phone && (
         <div style={{ ...T.capsule, borderRadius: 14, position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: topH, zIndex: 3,
-          maxWidth: 'min(640px, calc(100% - 20px))', padding: '6px 13px', fontSize: 12.5, fontWeight: 600, lineHeight: 1.4, color: T.ink3, textAlign: 'center' }}>{caption}</div>
+          maxWidth: 'min(640px, calc(100% - 20px))', padding: '6px 13px', fontSize: fz(12.5), fontWeight: 600, lineHeight: 1.4, color: T.ink3, textAlign: 'center' }}>{caption}</div>
       )}
       <div aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{caption}</div>
 
@@ -4290,26 +4305,26 @@ export default function ModelData() {
         <>
           {/* the tools, a slim column of glass down the right (17 Nov 2026, at the user's request: smaller controls,
               more map); the frame's shape is in Download */}
-          <div className="md-ptools" style={{ ...T.capsule, position: 'absolute', right: 8, top: topH, zIndex: 3 }}>
-            {sideTool(<Layers size={18} />, 'Map', mapOpen, () => openPanel('layers'), layerCount)}
-            {sideTool(<Columns2 size={18} />, 'Compare', cmpOpen || cmp.on, () => openPanel('compare'))}
-            {sideTool(<MapIcon size={18} />, 'Regions', regionsOpen, () => openPanel('regions'))}
-            {isObs && sideTool(<Star size={18} />, 'The day', obsPanel, () => openPanel('summary'))}
-            {sideTool(<Share2 size={18} />, 'Share', shareOpen, () => openPanel('share'))}
-            {sideTool(<Download size={18} />, 'Download', exp.open, () => openPanel('export'), frameKey === 'screen' ? null : FRAMES[frameKey].label)}
+          <div className={`md-ptools md-over${toolRow ? ' is-row' : ''}`} style={{ ...T.capsule, position: 'absolute', right: 8, top: topH, zIndex: 3 }}>
+            {sideTool(<Layers size={20} />, 'Map', mapOpen, () => openPanel('layers'), layerCount)}
+            {sideTool(<Columns2 size={20} />, 'Compare', cmpOpen || cmp.on, () => openPanel('compare'))}
+            {sideTool(<MapIcon size={20} />, 'Regions', regionsOpen, () => openPanel('regions'))}
+            {isObs && sideTool(<Star size={20} />, 'The day', obsPanel, () => openPanel('summary'))}
+            {sideTool(<Share2 size={20} />, 'Share', shareOpen, () => openPanel('share'))}
+            {sideTool(<Download size={20} />, 'Download', exp.open, () => openPanel('export'), frameKey === 'screen' ? null : FRAMES[frameKey].label)}
           </div>
           {/* the time: play, the time on show with a step either way, and the timeline under them */}
           <div ref={botRef} className="md-phone-bar md-dock" style={{ ...T.glass, position: 'absolute', left: 8, right: 8, bottom: 'calc(var(--app-tabbar-space, 0px) + 8px)', borderRadius: 22, padding: '6px 8px 4px 6px', display: 'grid', gap: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {playBtn}
               <div className="md-dock-time" style={{ flex: 1, minWidth: 0 }}>{timeLabel}</div>
-              <IconBtn title="Previous step" onClick={stepBack} style={{ width: 34, height: 34 }}><ChevronLeft size={18} /></IconBtn>
-              <IconBtn title="Next step" onClick={stepFwd} style={{ width: 34, height: 34 }}><ChevronRight size={18} /></IconBtn>
+              <IconBtn title="Previous step" onClick={stepBack} style={{ width: 46, height: 46 }}><ChevronLeft size={24} /></IconBtn>
+              <IconBtn title="Next step" onClick={stepFwd} style={{ width: 46, height: 46 }}><ChevronRight size={24} /></IconBtn>
             </div>
             <div style={{ display: 'flex', minWidth: 0, padding: '0 2px' }}>{slider}</div>
             {/* Simple mode: the map in words, two lines at most */}
             {simple && caption && !isLong && (
-              <div style={{ fontSize: 12, lineHeight: 1.35, color: T.ink3, textAlign: 'center', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', padding: '0 4px 4px' }}>{caption}</div>
+              <div style={{ fontSize: fz(12), lineHeight: 1.35, color: T.ink3, textAlign: 'center', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', padding: '0 4px 4px' }}>{caption}</div>
             )}
           </div>
         </>
@@ -4323,7 +4338,7 @@ export default function ModelData() {
               <button key={k} onClick={() => setModeTo(k)} style={{ all: 'unset', boxSizing: 'border-box', cursor: 'pointer', padding: '12px 14px', borderRadius: 14,
                 background: k === mode ? T.on : T.chip, boxShadow: k === mode ? T.onShadow : 'none' }} aria-pressed={k === mode}>
                 <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: k === mode ? T.onInk : T.ink }}>{l}</span>
-                <span style={{ display: 'block', fontSize: 12.5, color: k === mode ? T.onInk : T.ink2, opacity: k === mode ? 0.78 : 1, marginTop: 2 }}>{d}</span>
+                <span style={{ display: 'block', fontSize: fz(12.5), color: k === mode ? T.onInk : T.ink2, opacity: k === mode ? 0.78 : 1, marginTop: 2 }}>{d}</span>
               </button>
             ))}
           </div>
@@ -4344,7 +4359,7 @@ export default function ModelData() {
                   </span>
                   <span style={{ minWidth: 0 }}>
                     <b style={{ display: 'block', fontSize: 16, fontWeight: 760 }}>{l}</b>
-                    <span style={{ display: 'block', fontSize: 12, opacity: 0.75, marginTop: 1 }}>{d}</span>
+                    <span style={{ display: 'block', fontSize: fz(12), opacity: 0.75, marginTop: 1 }}>{d}</span>
                   </span>
                 </button>
               );
@@ -4370,7 +4385,7 @@ export default function ModelData() {
       {phone && exp.open && (
         <Sheet title="Download" onClose={closePanels}>
           {exportBody}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}><span style={{ color: T.ink2, fontSize: 12.5 }}>Playback speed</span>{speedSelect}</div>{loopRow}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}><span style={{ color: T.ink2, fontSize: fz(12.5) }}>Playback speed</span>{speedSelect}</div>{loopRow}
         </Sheet>
       )}
       {phone && isObs && obsPanel && summaryBody && <Sheet title={summaryTitle} note={summaryNote} onClose={closePanels} clear>{summaryBody}</Sheet>}

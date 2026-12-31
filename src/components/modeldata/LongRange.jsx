@@ -105,7 +105,7 @@ export default function LongRange({ t, phone, style, onMap }) {
     else if (id === 'mjo') body = <MjoView t={t} phone={phone} m={data.mjo} />;
   }
   return (
-    <div className="md-noscroll" style={{ ...style, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', borderRadius: t.flat ? 0 : 24,
+    <div className="md-noscroll md-long" style={{ ...style, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', borderRadius: t.flat ? 0 : 24,
       background: t.light ? 'rgba(226,235,245,0.94)' : 'rgba(6,11,20,0.94)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' }}>
       {!data && (
         <div style={{ ...card, display: 'flex', gap: 10, alignItems: 'center', fontSize: 13, color: t.ink2 }}>

@@ -221,3 +221,27 @@
   .ensx-seg.is-panel svg { display: none; }
   .ensx-seg.is-panel button { padding: 6px 6px; font-size: 12px; }
 }
+
+/* phones (31 Dec 2026): a finger's size, and nothing to read under 12 px */
+.is-phone .ensx-ib.is-round { width: 46px; height: 46px; }
+.is-phone .ensx-icon, .ensx-sheet .ensx-icon { width: 42px; height: 42px; }
+.is-phone .ensx-btn, .ensx-sheet .ensx-btn { height: 42px; font-size: 14px; }
+.is-phone .ensx-seg button, .ensx-sheet .ensx-seg button { min-height: 40px; font-size: 14px; }
+.ensx.is-phone .ensx-tag b { font-size: 13.5px; }
+.ensx.is-phone .ensx-tag small, .is-phone .ensx-chip small { font-size: 12.5px; }
+.is-phone .ensx-mkey b { font-size: 12.5px; }
+.is-phone .ensx-mkey div { font-size: 12px; }
+.is-phone .ensx-sub, .ensx-sheet .ensx-sub, .ensx-sheet .ensx-top small { font-size: 12.5px; letter-spacing: 0.04em; }
+.ensx-sheet .ensx-row small, .ensx-sheet .ens-sys span, .ensx-sheet .ens-legend, .ensx-sheet .ensx-anom { font-size: 13px; }
+.ensx-sheet .ens-cell small { font-size: 12px; }
+.ensx-sheet .ensx-fine { font-size: 13px !important; }
+.ensx-sheet-head .ensx-ib { width: 44px; height: 44px; }
+.ensx-sheet-head .ensx-ib svg { width: 20px; height: 20px; }
+.ensx-sheet .ens-places button { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.ensx-sheet .ensx-keys button { min-height: 40px; padding: 0 13px 0 11px; font-size: 14px; }
+.ensx-sheet .ensx-row { min-height: 52px; }
+.ensx-sheet .ensx-row b { font-size: 15.5px; }
+.ensx-sheet .ensx-switch { width: 48px; height: 28px; }
+.ensx-sheet .ensx-switch::after { width: 24px; height: 24px; }
+.ensx-sheet .ensx-row.is-on .ensx-switch::after { left: 22px; }
+.ensx-sheet .ensx-line select { min-height: 44px; font-size: 16px; }

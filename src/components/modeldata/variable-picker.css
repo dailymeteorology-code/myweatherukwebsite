@@ -111,3 +111,11 @@
 .vp-here { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--md-accent); }
 @media (max-width: 859.98px) { .vp:not(.is-phone) .vp-side { width: 170px; } .vp:not(.is-phone) .vp-rows { columns: 1; } }
 @media (prefers-reduced-motion: reduce) { .vp, .vp-scrim, .vp-rows, .vp-sec { animation: none !important; } }
+/* phones (31 Dec 2026): larger to read and to press */
+.is-phone .vp-round { width: 44px; height: 44px; }
+.is-phone .vp-tile b { font-size: 14.5px; }
+.is-phone .vp-tile small, .is-phone .vp-main em { font-size: 13px; }
+.is-phone .vp-words small, .is-phone .vp-note, .is-phone .vp-title span { font-size: 13.5px; }
+.is-phone .vp-title span button { padding: 10px; margin: -10px -10px -10px -4px; }
+.is-phone .vp-star { width: 44px; height: 44px; top: 8px; right: 3px; }
+.is-phone .vp-parts button { min-height: 40px; font-size: 14px; }

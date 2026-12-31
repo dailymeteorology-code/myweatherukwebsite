@@ -7000,7 +7000,12 @@
   "Zoom out (−)",
   "Zoom to",
   "Zoom to a region",
-  "Zurich"
+  "Zurich",
+  "Small",
+  "Large",
+  "Patterns",
+  "About",
+  "Tracks"
  ],
  "patterns": [
   "— failing: {0}",
