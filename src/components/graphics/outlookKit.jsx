@@ -482,7 +482,8 @@ export function RiskAreas({ areas, cover = AREA_COVER, s = 1 }) {
   const layers = [...new Set(plain.map((a) => a.rank))].sort((a, b) => a - b).map((rank) => {
     const own = plain.filter((a) => a.rank === rank);
     through *= 1 - alphaOf(own[0].m.fill) * cover;
-    return { rank, own, above: plain.filter((a) => a.rank > rank), alpha: 1 - through };
+    /* `flat` levels (the snow graphics') are each as strong as the next, so an area on the map is the colour it has in the key */
+    return { rank, own, above: plain.filter((a) => a.rank > rank), alpha: own[0].m.flat ? alphaOf(own[0].m.fill) * cover : 1 - through };
   });
   return (
     <>

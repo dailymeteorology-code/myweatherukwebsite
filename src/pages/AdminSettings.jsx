@@ -1760,8 +1760,8 @@ function MapDrawingSection({ logoUrl }) {
 // ─── Graphic Studio ─────────────────────────────────────────────────────────────
 const STUDIO_TOOLS = [
   { id: 'outlook',  label: 'Thunderstorm Outlook', icon: CloudLightning, color: '#eab308', desc: 'Full risk map with timeline & drawing' },
-  { id: 'snow',     label: 'Snow Chance',          icon: Snowflake,      color: '#38bdf8', desc: 'Snow chance map with timeline, drawing & model snowfall' },
-  { id: 'snowacc',  label: 'Snow Accumulation',    icon: Layers,         color: '#60a5fa', desc: 'Snow depth (cm) map with timeline & drawing' },
+  { id: 'snow',     label: 'Winter Hazards',       icon: Snowflake,      color: '#38bdf8', desc: 'Where rain, wintry mix, falling snow and settling snow are expected' },
+  { id: 'snowacc',  label: 'Snow Accumulation',    icon: Layers,         color: '#60a5fa', desc: 'Lying snow (cm) above 150 m, with timeline & drawing' },
   { id: 'snowrisk', label: 'Snow Risk',            icon: CloudSnow,      color: '#a78bfa', desc: 'Snow disruption risk map with timeline & drawing' },
   { id: 'wind',     label: 'Wind Gusts',           icon: Wind,           color: '#fb923c', desc: 'Gust map (mph) with timeline & drawing' },
   { id: 'temp',     label: 'Temperature Map',      icon: Thermometer,    color: '#f59e0b', desc: 'Live UK temperature surface' },
@@ -1786,7 +1786,7 @@ function StormGraphicTab({ logoUrl }) {
         desc="Broadcast-quality graphics for social media: thunderstorm and snow outlooks, wind and temperature maps, hand-drawn charts and more. Draw, then export." />
       <ToolPanel tool={cur} studio>
         {sub === 'outlook'  && <StormOutlookGraphicTool myWeatherLogoUrl={logoUrl} />}
-        {sub === 'snow'     && <SnowOutlookGraphicTool key="chance" variant="chance" myWeatherLogoUrl={logoUrl} />}
+        {sub === 'snow'     && <SnowOutlookGraphicTool key="winter" variant="winter" myWeatherLogoUrl={logoUrl} />}
         {sub === 'snowacc'  && <SnowOutlookGraphicTool key="accumulation" variant="accumulation" myWeatherLogoUrl={logoUrl} />}
         {sub === 'snowrisk' && <SnowOutlookGraphicTool key="risk" variant="risk" myWeatherLogoUrl={logoUrl} />}
         {sub === 'wind'     && <SnowOutlookGraphicTool key="wind" variant="wind" myWeatherLogoUrl={logoUrl} />}

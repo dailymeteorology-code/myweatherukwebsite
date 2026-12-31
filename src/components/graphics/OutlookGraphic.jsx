@@ -38,8 +38,8 @@ const KINDS = {
   },
   /* the Snow Risk graphic drawn by hand: its levels, its colours, its photo */
   snow: {
-    title: SNOW.title, Icon: CloudSnow, photo: SNOW.backgrounds.find((b) => b.id === 'night').url, border: 'rgba(125,190,232,0.55)', caption: SNOW.footer, madeBy: 'MWUK FROST', file: SNOW.file,
-    levels: SNOW.levels.map((l) => ({ ...l, id: l.short })),
+    title: SNOW.title, Icon: CloudSnow, photo: SNOW.backgrounds.find((b) => b.id === 'night').url, border: 'rgba(125,190,232,0.55)', caption: 'Risk of disruption from snow and ice', madeBy: 'MWUK FROST', file: SNOW.file,
+    levels: SNOW.levels.map((l, i) => ({ ...l, id: l.short, range: SNOW.words[i] })),
     hazards: [
       snowHazard('snow'), { ...snowHazard('settle'), label: 'Settling, 1 cm+' },
       { ...snowHazard('heavysnow'), label: 'Heavy, 5 cm+', color: '#818cf8' }, { ...snowHazard('blizzard'), label: 'Drifting' }, snowHazard('freezingrain'),

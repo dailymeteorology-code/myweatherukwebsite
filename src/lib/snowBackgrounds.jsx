@@ -1,5 +1,5 @@
 /**
- * Photo backgrounds for the snow graphics (Snow Chance, Snow Accumulation,
+ * Photo backgrounds for the snow graphics (Winter Hazards, Snow Accumulation,
  * Snow Risk). Served from /uploads so html-to-image / canvas exports stay
  * same-origin. The two Wikimedia Commons photos are CC BY-SA 3.0, so their
  * credit is printed small on the graphic.

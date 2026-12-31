@@ -34,8 +34,8 @@ import { SnowBackgroundPicker, readSnowBgId } from '@/lib/snowBackgrounds';
 import { onMap, variantOf } from '@/lib/graphicVariants';
 import { snowCounts, windCounts } from '@/lib/europeFrame';
 import { RADAR_BANDS, UKRadarLayer } from '@/lib/ukRadar';
-import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, CountyLand, TownLabels } from '@/components/studio/studioGeo';
-import { EuropeLabels, EuropeLand, loadEurope } from '@/components/studio/europeGeo';
+import { VIEW_W, VIEW_H, MAP_BBOX, projectPt, latLonToBox, CountyLand, TownLabels, LandClip } from '@/components/studio/studioGeo';
+import { EuropeClip, EuropeLabels, EuropeLand, loadEurope } from '@/components/studio/europeGeo';
 import { DrawLayer, frameOfAreas, inShape, isEurope, landsUnder, moved, useGraphicMap } from '@/components/studio/graphicMap';
 import { GRANS, defaultTimeline, buildCells, cellLevels, markCells, shiftTimeline, savedTimeline, markedSpan, parseLocal } from '@/components/studio/studioTimeline';
 import { StudioLayout, Section, Btn, Seg, Field, Swatches, SavedList, Popover } from '@/components/studio/StudioUI';
@@ -91,12 +91,12 @@ let HAZARDS = [];
 // The panels' liquid glass, its export backdrop and the footer: studio/graphicGlass.
 
 // --- Variant switch ---
-// One studio renders Snow Chance, Snow Accumulation, Snow Risk and Wind. The variant only
+// One studio renders Winter Hazards, Snow Accumulation, Snow Risk and Wind. The variant only
 // changes labels, colours, hazards, photos and titles; level ids stay the same, so every
 // drawing/timeline/save path below is untouched. Only one studio is mounted at a time and
 // AdminSettings keys it by variant, so these module bindings are set once per mount.
 function applyVariant(V) {
-  GRAPHIC_LEVELS = [...V.levels, ...(V.condSevere === false ? [] : [COND_SEVERE]), { ...SEVERE, ...V.severe }];
+  GRAPHIC_LEVELS = [...V.levels, ...(V.condSevere === false ? [] : [COND_SEVERE]), ...(V.severe === null ? [] : [{ ...SEVERE, ...V.severe }])];
   RISK_BY_ID = Object.fromEntries(GRAPHIC_LEVELS.map((l) => [l.id, l]));
   LEVEL_LOOKUP = { ...RADAR_BY_ID, ...RISK_BY_ID };
   HAZARDS = V.hazards;
@@ -109,7 +109,7 @@ const variantBg = (V, id) => V.backgrounds.find((b) => b.id === id) || V.backgro
    without the admin's data tools (building areas from the models, the UKV field under the
    drawing, the live radar graphic, the WebM film) and without the version; saves go to the
    visitor's own account (studio/studioSaves) and the footer says where it was made. */
-export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant = 'chance', basic = false }) {
+export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant = 'winter', basic = false }) {
   const me = useStudioUser(basic);
   const V = variantOf(variant);
   applyVariant(V);
@@ -128,7 +128,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const [validDate, setValidDate]       = useState(() => new Date().toLocaleDateString('en-CA'));
   const [validDate2, setValidDate2]     = useState(''); // optional second outlook day
   const [activeRisk, setActiveRisk]     = useState('Slight');
-  const [hazards, setHazards]           = useState(['heavysnow', 'ice', 'blizzard']);
+  const [hazards, setHazards]           = useState(V.startHazards || ['heavysnow', 'ice', 'blizzard']);
   // Optional per-hazard probability, keyed by hazard id -> 0..100. A hazard with
   // no entry simply renders without a percentage, so this stays fully optional.
   const [hazardPct, setHazardPct]       = useState({});
@@ -246,7 +246,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   });
 
   /* a name when none is typed: the graphic, its days and when it was saved
-     ("Snow Chance · 22 Oct → 24 Oct · saved 23 Oct 17:52") */
+     ("Winter Hazards · 22 Oct → 24 Oct · saved 23 Oct 17:52") */
   const autoTitle = (what = 'saved') => {
     const day = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     const days = validDate2 && validDate2 !== validDate ? `${day(validDate)} → ${day(validDate2)}` : day(validDate);
@@ -849,7 +849,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   }, [modelSpan, V]);
   /* the model field this graphic shows, in its key's colours: the UKV's, or ICON-EU's on a map of Europe */
   const overlay = useMemo(() => onMap(V.overlay, map.europe), [V, map.europe]);
-  const MODEL_FIELD = useMemo(() => (overlay ? { v: overlay.v, scale: overlay.scale, bands: V.levels.map((l, i) => ({ min: overlay.mins[i], color: l.color })) } : null), [V, overlay]);
+  const MODEL_FIELD = useMemo(() => (overlay ? { v: overlay.v, scale: overlay.scale, bands: overlay.mins.map((min, i) => ({ min, color: overlay.colours?.[i] || V.levels[i].color })) } : null), [V, overlay]);
 
   // --- Lead time -> "Extended" title ---------------------------------------
   // Day-count between today (local) and the outlook day. 3+ days out flips the
@@ -1025,13 +1025,13 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
       </Section>
 
       {!isRadar && (
-        <Section id="snow-areas" icon={Pen} color="#a78bfa" title="Risk areas" sub={`${shapes.length} drawn · ${LEVEL_LOOKUP[activeRisk]?.short || activeRisk} selected`}>
+        <Section id="snow-areas" icon={Pen} color="#a78bfa" title={V.kinds ? 'Areas' : 'Risk areas'} sub={`${shapes.length} drawn · ${LEVEL_LOOKUP[activeRisk]?.short || activeRisk} selected`}>
           <div>
-            <span className="sg-label">Level for areas and the timeline</span>
+            <span className="sg-label">{V.kinds ? 'Weather for areas and the timeline' : 'Level for areas and the timeline'}</span>
             <div className="sg-row">
               {pickLevels.map((r) => (
                 <button key={r.id} type="button" className="sg-level" aria-pressed={activeRisk === r.id} style={{ '--c': r.id === COND_SEVERE_ID ? '#94a3b8' : r.color }} onClick={() => setActiveRisk(r.id)}>
-                  <i />{r.short}<small>{r.range}</small>
+                  <i />{r.short}{r.range && <small>{r.range}</small>}
                 </button>
               ))}
             </div>
@@ -1041,7 +1041,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
             <Seg value={mapTool} color="#a78bfa" onChange={(t) => { setMapTool(t); if (t === 'draw') setDrawMode(true); }}
               options={[['draw', 'Draw', Pen], ['select', 'Select', MousePointer2], ['text', 'Label', Type], ['arrow', 'Arrow', MoveUpRight], ...(V.condSevere === false ? [] : [['cond', 'Conditional', ShieldAlert]])]} />
           </div>
-          {mapTool === 'draw' && <p className="sg-note">Drag anywhere on the graphic to draw an area in the selected level. Areas can run off the map, under the cards or into the corners.</p>}
+          {mapTool === 'draw' && <p className="sg-note">{V.onLand ? 'Drag on the map to draw an area. It is kept to the land: whatever you draw over the sea is cut off at the coast.' : 'Drag anywhere on the graphic to draw an area in the selected level. Areas can run off the map, under the cards or into the corners.'}</p>}
           {mapTool === 'select' && <p className="sg-note">Click an area on the graphic to select it, then change it below or drag it to move it. <b>Delete</b> removes it, <b>Esc</b> lets it go. Give areas live at different times their hours and an outline from white to grey: each gets a dashed ring in that shade on the timeline.</p>}
           {sel != null && (
             <div className="sg-panel" style={{ borderColor: 'color-mix(in srgb, #a78bfa 50%, transparent)' }}>
@@ -1183,18 +1183,18 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
         </Section>
       )}
 
-      <Section id="snow-hazards" icon={AlertTriangle} color="#f97316" title={isRadar ? 'Conditions' : 'Hazards'} sub={`${visibleHazards.length} on the graphic`}>
+      <Section id="snow-hazards" icon={AlertTriangle} color="#f97316" title={isRadar ? 'Conditions' : V.hazardsTitle || 'Hazards'} sub={`${visibleHazards.length} on the graphic`}>
         <div className="sg-row">
           {hazardList.map((h) => {
             const on = hazards.includes(h.id);
             const HIcon = h.Icon;
             return (
               <span key={h.id} className="sg-row" style={{ gap: 0, flexWrap: 'nowrap' }}>
-                <Btn sm on={on} color={h.color} onClick={() => toggleHazard(h.id)} style={on && !isRadar ? { borderTopRightRadius: 0, borderBottomRightRadius: 0 } : undefined}>
+                <Btn sm on={on} color={h.color} onClick={() => toggleHazard(h.id)} style={on && !isRadar && V.hazardPct !== false ? { borderTopRightRadius: 0, borderBottomRightRadius: 0 } : undefined}>
                   {HIcon && <HIcon />}
                   {h.label}
                 </Btn>
-                {on && !isRadar && (
+                {on && !isRadar && V.hazardPct !== false && (
                   <input type="number" className="sg-input" min={0} max={100} step={5} placeholder="%" value={hazardPct[h.id] ?? ''} title={`${h.label}: chance (%), optional`}
                     style={{ width: 56, minHeight: 28, padding: '3px 6px', borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 0 }}
                     onChange={(e) => {
@@ -1210,7 +1210,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
             );
           })}
         </div>
-        {!isRadar && <p className="sg-note">A percentage is optional; left blank, the hazard shows without one.</p>}
+        {!isRadar && V.hazardPct !== false && <p className="sg-note">A percentage is optional; left blank, the hazard shows without one.</p>}
       </Section>
 
       {!isRadar && (
@@ -1253,7 +1253,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
           <Btn sm on={penOn} color="#a78bfa" icon={penOn ? Pen : MousePointer} onClick={() => { if (mapTool !== 'draw') { setMapTool('draw'); setDrawMode(true); } else setDrawMode((d) => !d); }}>{penOn ? 'Drawing' : 'Draw'}</Btn>
           <span className="sg-row" style={{ gap: 3 }}>
             {pickLevels.filter((l) => !isCondSevereId(l.id)).map((r) => (
-              <button key={r.id} type="button" title={sel != null ? `Make the selected area ${r.short}` : `${r.short} · ${r.range}`} aria-pressed={activeRisk === r.id}
+              <button key={r.id} type="button" title={sel != null ? `Make the selected area ${r.short}` : `${r.short}${r.range ? ` · ${r.range}` : ''}`} aria-pressed={activeRisk === r.id}
                 onClick={() => { setActiveRisk(r.id); if (sel != null) patchSelected({ riskLevel: r.id, ...(layerOf(r.id) === 'over' ? { cond: false } : {}) }); }}
                 style={{ width: 22, height: 22, borderRadius: 7, cursor: 'pointer', padding: 0, background: isSevereId(r.id) ? 'repeating-linear-gradient(45deg, #312e81 0 3px, transparent 3px 6px)' : r.color,
                   border: activeRisk === r.id ? '2px solid var(--sg-text)' : '2px solid transparent', boxShadow: '0 0 0 1px rgba(0,0,0,0.25)' }} />
@@ -1416,12 +1416,12 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               </div>
             )}
 
-            <KeyCard levels={levels} title={isRadar ? 'Rain Rate' : 'Risk Key'} radar={isRadar} confidence={confidence} mode={glassMode} unit={V.keyUnit} nowrap
+            <KeyCard levels={levels} title={isRadar ? 'Rain Rate' : V.keyTitle || 'Risk Key'} radar={isRadar} confidence={confidence} mode={glassMode} unit={V.keyUnit} nowrap
               note={isRadar ? 'Source: Met Office radar & lightning' : V.condSevere === false ? V.keyNote : `${V.keyNote} · COND = conditional`} />
 
             {/* Hazards card — hidden while the lightning overlay is active, since
                 lightning mode is a verification view, not a hazard forecast. */}
-            {visibleHazards.length > 0 && <HazardsCard hazards={visibleHazards} pct={hazardPct} title={isRadar ? 'Conditions' : 'Hazards'} width={map.europe ? 170 : undefined} mode={glassMode} />}
+            {visibleHazards.length > 0 && <HazardsCard hazards={visibleHazards} pct={hazardPct} title={isRadar ? 'Conditions' : V.hazardsTitle || 'Hazards'} width={map.europe ? 170 : undefined} mode={glassMode} />}
 
             {/* Forecast discussion card — forecaster narrative, left column.
                 Display-only; inherits the header's pointer-events:none. Width
@@ -1455,15 +1455,18 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
           </div>}
           {showShapes && (
               <DrawLayer map={map} faded>
-                <defs><SevereHatch s={map.s} /></defs>
-                <RiskAreas cover={drawOpacity} s={map.s} areas={shapes.map((s, i) => ({ level: s.riskLevel, rank: SEV[s.riskLevel] ?? -1, m: LEVEL_LOOKUP[s.riskLevel] || activeMeta, d: shapePaths[i], cond: !!s.cond, stroke: s.stroke, holes: !!s.holes, shown: animOpacityFor(s) / drawOpacity }))} />
+                <defs>
+                  <SevereHatch s={map.s} />
+                  {V.onLand && (map.europe ? <EuropeClip id="areas-land" data={map.data} zoom={outlookZoom} /> : <LandClip id="areas-land" data={counties} fine={outlookZoom.k >= 2.2} />)}
+                </defs>
+                <g clipPath={V.onLand ? 'url(#areas-land)' : undefined}><RiskAreas cover={drawOpacity} s={map.s} areas={shapes.map((s, i) => ({ level: s.riskLevel, rank: SEV[s.riskLevel] ?? -1, m: LEVEL_LOOKUP[s.riskLevel] || activeMeta, d: shapePaths[i], cond: !!s.cond, stroke: s.stroke, holes: !!s.holes, shown: animOpacityFor(s) / drawOpacity }))} /></g>
                 {/* the selected area (dashed white) and the one under a chip (dotted), never exported */}
                 {!exportMode && [[hoverShape, false], [sel, true]].map(([idx, main]) => (idx != null && shapes[idx] && (main || idx !== sel) ? (
                   <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={(main ? 4.5 : 3) * map.s}
                     strokeDasharray={main ? dashes(11, 7, map.s) : dashes(3, 6, map.s)} strokeLinejoin="round" strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 3px rgba(0,0,0,0.9))' }} />
                 ) : null))}
                 {currentPath.length > 1 && (
-                  <path d={map.draft(currentPath)}
+                  <path d={map.draft(currentPath)} clipPath={V.onLand ? 'url(#areas-land)' : undefined}
                     fill={activeMeta.fill} stroke={activeMeta.border}
                     strokeWidth={3 * map.s} strokeDasharray={dashes(6, 4, map.s)}
                     strokeLinejoin="round" strokeLinecap="round" opacity={0.85}

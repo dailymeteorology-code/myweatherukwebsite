@@ -156,6 +156,11 @@ export function EuropeLand({ data, zoom, marked = null, context = true }) {
     </svg>
   );
 }
+/** The land of a view as a clip path, so that what is drawn stops at the coast. */
+export function EuropeClip({ id, data, zoom }) {
+  const { land } = useMemo(() => (data && zoom ? landPaths(data, zoom) : { land: {} }), [data, zoom]);
+  return <clipPath id={id}>{Object.keys(land).map((n) => <path key={n} d={land[n]} clipRule="evenodd" />)}</clipPath>;
+}
 /** The coasts and borders alone, heavier, for over a layer that would hide them (the lightning's dots). */
 export function EuropeLines({ data, zoom, marked = null }) {
   const uid = useId().replace(/:/g, '');

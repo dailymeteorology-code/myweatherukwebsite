@@ -1,6 +1,6 @@
 // TimelinePill — the outlook graphics' timeline: a glass pill of time cells, each marked band
 // filled in its level's colour and named underneath in that graphic's own words (TSTM … HIGH on
-// a thunderstorm outlook, FLRY … HIGH on snow chance, 40-50 … 90+ mph on wind).
+// a thunderstorm outlook, V LOW … HIGH on snow risk, 40-50 … 90+ mph on wind).
 //
 // `levels` is the graphic's ladder ({ id, short, color }), lowest first; a band of a higher level
 // paints over a lower one. Without it the pill uses the thunderstorm ladder. Cells may carry
@@ -15,6 +15,15 @@ import { glass, GlassSheen, useGlassMode } from '@/components/studio/graphicGlas
 
 const THUNDER_LEVELS = GRAPHIC_RISK_LEVELS.map((l) => ({ id: l.level, short: l.short, color: l.color }));
 const SEVERE_ID = 'Severe', COND_ID = 'Conditional Severe';
+/* a level's name in its colour, on the dark glass: a deep colour (the snow graphics' blues and purples) is lightened until it can be read */
+const readable = (c) => {
+  const h = /^#([\da-f]{6})$/i.exec(c || '')?.[1];
+  if (!h) return c;
+  const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)), lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  if (lum >= 0.6) return c;
+  const k = (0.68 - lum) / (1 - lum);
+  return `rgb(${rgb.map((v) => Math.round(v + (255 - v) * k)).join(',')})`;
+};
 const DEFAULT_STAMPS = ['06', '09', '12', '15', '18', '21', '00', '03', '06'].map((label) => ({ label }));
 
 // Collapse a per-cell array into runs. A lower level's band reaches under neighbouring higher
@@ -125,7 +134,7 @@ export default function TimelinePill({
       const box = [Math.max(0, x - w / 2), Math.min(W, x + w / 2)];
       if (taken.some(([a, b]) => box[0] < b + 3 && box[1] > a - 3)) continue;
       taken.push(box);
-      names.push({ x: Math.max(w / 2, Math.min(W - w / 2, x)), text, color: r.risk === COND_ID ? '#cbd5e1' : r.meta.color, key: `${r.risk}-${r.start}` });
+      names.push({ x: Math.max(w / 2, Math.min(W - w / 2, x)), text, color: r.risk === COND_ID ? '#cbd5e1' : r.meta.flat ? readable(r.meta.color) : r.meta.color, key: `${r.risk}-${r.start}` });
     }
   }
   const days = stamps.map((s, i) => (s.newDay ? { i, text: s.weekday } : null)).filter(Boolean);

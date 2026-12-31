@@ -18,6 +18,13 @@ const fillOf = (hex, a) => {
 // [id, short, range, colour, fill alpha]
 const lv = (rows) => rows.map(([id, short, range, color, a]) => ({ id, short, range, color, fill: fillOf(color, a), border: color }));
 
+/* Snow's levels, lowest to highest (31 Dec 2026, the user: "it is hard to see some colours as of the risk or accumulation colours"): each step
+   differs from the ones beside it in hue as well as in depth, from light blue through deep blue and purple to pink. */
+const SNOW_STEPS = ['#a3cdf5', '#4b9cf5', '#1d56d8', '#6d2fc9', '#c026b8', '#ff3d8b'];
+/* `flat`: every level's areas are as strong on the map as the next one's (outlookKit RiskAreas) */
+const flat = (rows) => lv(rows.map((r) => [...r, 1])).map((l) => ({ ...l, flat: true }));
+const stepped = (rows) => flat(rows.map((r, i) => [...r, SNOW_STEPS[i]]));
+
 const SNOW_HAZARDS = [
   { id: 'snow',         label: 'Falling Snow',         Icon: CloudSnow,            color: '#e2e8f0', hatched: false },
   { id: 'settle',       label: 'Settling Snow',        Icon: Snowflake,            color: '#38bdf8', hatched: false },
@@ -52,8 +59,8 @@ const cm = (v) => (v < 1 ? `${Math.round(v * 10) / 10} cm` : `${Math.round(v)} c
 const mph = (v) => `${Math.round(v)} mph`;
 const DWD = 'from the German weather service’s open data';
 const SNOWFALL_OVERLAY = {
-  v: 'snow_rate', scale: 1, mins: [0.1, 0.3, 0.6, 1, 2, 4], label: 'UKV snowfall', note: 'Met Office UKV 2 km snowfall rate (cm an hour at 10:1) from the AWS open data.',
-  europe: { label: 'ICON-EU snowfall', note: `DWD ICON-EU 7 km snowfall rate (cm an hour at 10:1) ${DWD}.` },
+  v: 'snow_rate', scale: 1, mins: [0.1, 0.3, 0.6, 1, 2, 4], label: 'UKV snowfall', note: 'Met Office UKV 2 km snowfall rate from the AWS open data.',
+  europe: { label: 'ICON-EU snowfall', note: `DWD ICON-EU 7 km snowfall rate ${DWD}.` },
 };
 const CHANCE_GUIDE = (threshold, title) => ({
   kind: 'chance', threshold, title, fmt: pct, mins: [0.05, 0.12, 0.22, 0.35, 0.5, 0.65],
@@ -61,28 +68,30 @@ const CHANCE_GUIDE = (threshold, title) => ({
 });
 
 export const GRAPHIC_VARIANTS = {
-  chance: {
-    title: 'Snow Chance', Icon: Snowflake, tool: 'snow', file: 'snow-chance', auto: true,
-    footer: 'Risk of snow settling within a 15 mile radius', keyNote: 'SVRE = SEVERE SNOW RISK',
-    backgrounds: SNOW_BACKGROUNDS, hazards: SNOW_HAZARDS,
-    levels: lv([
-      ['Very Low', 'FLRY', '5-11%', '#e2e8f0', 0.32], ['Low', 'LGHT', '12-21%', '#bae6fd', 0.38],
-      ['Marginal', 'MRGL', '22-34%', '#7dd3fc', 0.42], ['Slight', 'SLGT', '35-49%', '#38bdf8', 0.45],
-      ['Moderate', 'MDT', '50-64%', '#818cf8', 0.48], ['High', 'HIGH', '65-100%', '#e879f9', 0.50],
+  /* 31 Dec 2026, the user, of what was the Snow Chance graphic: "falling snow, settling snow, wintry mix as the 3 options", "without the
+     percentages, and rename it to Winter hazards, Also add rain". So its levels are kinds of weather, not steps of a chance: the one that
+     matters most lies on top. No severe tiers, no percentages. */
+  winter: {
+    title: 'Winter Hazards', Icon: Snowflake, tool: 'winter', file: 'winter-hazards', kinds: true, onLand: true, keyTitle: 'Key',
+    footer: 'Where rain, wintry mix and snow are expected', keyNote: null, condSevere: false, severe: null,
+    backgrounds: SNOW_BACKGROUNDS, hazards: SNOW_HAZARDS.filter((h) => !['snow', 'settle', 'severe'].includes(h.id)), hazardsTitle: 'Also expect', startHazards: [], hazardPct: false,
+    levels: flat([
+      ['Very Low', 'Rain', '', '#2f7df6'], ['Low', 'Wintry mix', '', '#12c4b2'],
+      ['Marginal', 'Falling snow', '', '#f58ad8'], ['Slight', 'Settling snow', '', '#9333ea'],
     ]),
-    severe: { short: 'SVRE', range: 'SVR SNOW' },
     radar: true,
-    overlay: SNOWFALL_OVERLAY,
-    guide: CHANCE_GUIDE(1, 'Chance of settling snow.'),
+    /* where the model has snow falling, in the key's own Falling snow */
+    overlay: { v: 'snow_rate', scale: 1, mins: [0.1], colours: ['#f58ad8'], label: 'UKV falling snow', note: 'Where the Met Office UKV 2 km has snow falling, from the AWS open data.',
+      europe: { label: 'ICON-EU falling snow', note: `Where DWD ICON-EU 7 km has snow falling, ${DWD}.` } },
   },
   accumulation: {
     title: 'Snow Accumulation', Icon: Layers, tool: 'snowacc', file: 'snow-accumulation', auto: false,
-    footer: 'Expected depth of lying snow', keyNote: 'SVRE = EXCEPTIONAL SNOWFALL',
+    onLand: true,
+    footer: 'Expected depth of lying snow above 150 m', keyNote: 'SVRE = EXCEPTIONAL SNOWFALL',
     backgrounds: SNOW_BACKGROUNDS, hazards: SNOW_HAZARDS,
-    levels: lv([
-      ['Very Low', 'DUST', '<1 cm', '#cfe8ff', 0.34], ['Low', '1-2', '1-2 cm', '#93c5fd', 0.40],
-      ['Marginal', '2-5', '2-5 cm', '#60a5fa', 0.44], ['Slight', '5-10', '5-10 cm', '#6366f1', 0.46],
-      ['Moderate', '10-20', '10-20 cm', '#9333ea', 0.48], ['High', '20+', '20+ cm', '#d946ef', 0.50],
+    levels: stepped([
+      ['Very Low', 'DUST', '<1 cm'], ['Low', '1-2', '1-2 cm'], ['Marginal', '2-5', '2-5 cm'],
+      ['Slight', '5-10', '5-10 cm'], ['Moderate', '10-20', '10-20 cm'], ['High', '20+', '20+ cm'],
     ]),
     severe: { short: 'SVRE', range: '30+ CM' },
     radar: true,
@@ -100,13 +109,16 @@ export const GRAPHIC_VARIANTS = {
   },
   risk: {
     title: 'Snow Risk', Icon: AlertTriangle, tool: 'snowrisk', file: 'snow-risk', auto: false, outlook: 'snow',   // the automatic outlook it can start from
-    footer: 'Risk of disruption from snow and ice', keyNote: 'SVRE = SEVERE DISRUPTION LIKELY',
+    onLand: true,
+    footer: 'Chance of disruption from snow and ice', keyNote: 'SVRE = SEVERE DISRUPTION LIKELY',
     backgrounds: SNOW_BACKGROUNDS, hazards: SNOW_HAZARDS,
-    levels: lv([
-      ['Very Low', 'V LOW', 'Isolated', '#e2e8f0', 0.32], ['Low', 'LOW', 'Wintry mix', '#bae6fd', 0.38],
-      ['Marginal', 'MRGL', 'Falling snow', '#7dd3fc', 0.42], ['Slight', 'SLGT', 'Some settling', '#38bdf8', 0.45],
-      ['Moderate', 'MOD', 'Disruptive', '#818cf8', 0.48], ['High', 'HIGH', 'Significant', '#e879f9', 0.50],
+    /* each level is a chance (31 Dec 2026, the user: "they should also be percentages"), the same steps "From the models" draws at */
+    levels: stepped([
+      ['Very Low', 'V LOW', '5-11%'], ['Low', 'LOW', '12-21%'], ['Marginal', 'MRGL', '22-34%'],
+      ['Slight', 'SLGT', '35-49%'], ['Moderate', 'MOD', '50-64%'], ['High', 'HIGH', '65-100%'],
     ]),
+    /* the outlooks the server makes by itself have these levels too, but not as steps of one chance (server/snowOutlook.js STEPS): in words there */
+    words: ['Isolated', 'Wintry mix', 'Falling snow', 'Some settling', 'Disruptive', 'Significant'],
     severe: { short: 'SVRE', range: 'SEVERE' },
     radar: true,
     overlay: SNOWFALL_OVERLAY,
@@ -139,6 +151,6 @@ export const GRAPHIC_VARIANTS = {
   },
 };
 
-export const variantOf = (id) => GRAPHIC_VARIANTS[id] || GRAPHIC_VARIANTS.chance;
+export const variantOf = (id) => GRAPHIC_VARIANTS[id] || GRAPHIC_VARIANTS.winter;
 /** A variant's `overlay` or `guide` on a map: the UK's, or with what differs on one of Europe. */
 export const onMap = (what, europe) => (what && europe ? { ...what, ...what.europe } : what);

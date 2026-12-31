@@ -338,3 +338,10 @@ export function TownLabels({ data, view, k = 1, max = 24, zIndex = 4, also = nul
     </svg>
   );
 }
+
+/** The land of the UK and Ireland as a clip path for the drawing layer (outlookKit DRAW_VB), so that what is drawn stops at the coast. */
+export const LandClip = ({ id, data, fine = false }) => (
+  <clipPath id={id}>
+    {(data?.areas || []).map((a) => <path key={a.id} d={fine ? a.fine : a.coarse} clipRule="evenodd" transform={`translate(${(1000 * FIT_X) / BOX_W} ${(1000 * FIT_Y) / BOX_H}) scale(${(1000 * FIT_K) / BOX_W} ${(1000 * FIT_K) / BOX_H})`} />)}
+  </clipPath>
+);
