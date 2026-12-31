@@ -34,7 +34,7 @@ export function drawIsobars(g, m, A, B, u, { alpha = 0.55, thick = 1 } = {}) {
   const thin = new Path2D(), bold = new Path2D();
   for (let j = 0; j < ny - 1; j += 1) for (let i = 0; i < nx - 1; i += 1) {
     const o = j * nx + i, a = P[o], e = P[o + 1], f = P[o + nx + 1], h = P[o + nx], lo = Math.min(a, e, f, h), hi = Math.max(a, e, f, h);
-    for (let v = Math.ceil(lo / 4) * 4; v < hi; v += 4) {
+    for (let v = Math.ceil(lo / 4) * 4; v <= hi; v += 4) {           // (<=: a corner exactly on the line belongs to it)
       const cut = []; const on = (p, q, x0, y0, x1, y1) => { if (p >= v !== q >= v) { const t = (v - p) / (q - p); cut.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]); } };
       on(a, e, X[i], Y[j], X[i + 1], Y[j]); on(e, f, X[i + 1], Y[j], X[i + 1], Y[j + 1]); on(f, h, X[i + 1], Y[j + 1], X[i], Y[j + 1]); on(h, a, X[i], Y[j + 1], X[i], Y[j]);
       const path = v % 20 === 0 ? bold : thin; for (let k = 0; k + 1 < cut.length; k += 2) { path.moveTo(cut[k][0], cut[k][1]); path.lineTo(cut[k + 1][0], cut[k + 1][1]); }

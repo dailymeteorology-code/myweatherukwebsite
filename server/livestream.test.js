@@ -78,7 +78,7 @@ test('a window that no longer answers is let go, and makes room', () => {
 /* ── what plays, the warnings and the away mode (31 Dec 2026) ── */
 import { crossOf, after, awayShow, readSecs, flowing, newest, pairAt, pickRun, played, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
 import { wayNow } from '../src/components/livestream/motion.js';
-import { between, finer } from '../src/components/livestream/isobars.js';
+import { between, drawIsobars, finer } from '../src/components/livestream/isobars.js';
 import { PIECES, heardIn, keepOn, playingNow, wantsMusic } from '../src/components/livestream/music.js';
 const T0 = Date.UTC(2026, 11, 31, 12), M = 6e4, frames = [...Array(20)].map((_, i) => ({ valid: T0 - 90 * M + i * 15 * M, kind: i <= 6 ? 'radar' : 'ahead' }));
 
@@ -108,6 +108,14 @@ test('the way the rain goes is found from two pictures, and between two hours a 
   const low = (la, lo) => finer({ la: 60, lo: -20, d: 0.5, nx: 61, ny: 41, at: [la, lo], q: [...Array(41 * 61)].map((_, i) => Math.round((110 - 40 * Math.exp(-(((60 - Math.floor(i / 61) * 0.5 - la) / 2) ** 2 + ((-20 + (i % 61) * 0.5 - lo) / 3) ** 2))) * 10)) });
   const A = low(52, -9), B = low(51, -5); let best = 1e9, where = null; for (let la = 48; la < 56; la += 0.25) for (let lo = -14; lo < 0; lo += 0.25) { const p = between(A, B, 0.5, la, lo); if (p < best) { best = p; where = [la, lo]; } }
   assert.deepEqual(where, [51.5, -7]); assert.ok(Math.abs(best - 970) < 1.5, String(best)); assert.equal(between(A, B, 0, 52, -9), between(A, null, 0, 52, -9));
+});
+
+test('a pressure line has no gap where the pressure is exactly its own', () => {
+  const lines = []; class P { moveTo(x, y) { this.p = [x, y]; } lineTo(x, y) { lines.push([this.p, [x, y]]); } } const had = globalThis.Path2D; globalThis.Path2D = P;
+  const g = new Proxy({}, { get: () => () => {}, set: () => true }), map = { getSize: () => ({ x: 400, y: 400 }), getZoom: () => 7, getBounds: () => ({ getWest: () => 0, getEast: () => 8, getNorth: () => 58, getSouth: () => 50 }), latLngToContainerPoint: ([la, lo]) => ({ x: lo * 50, y: (58 - la) * 50 }) };
+  drawIsobars(g, map, { la: 58, lo: 0, d: 1, nx: 9, ny: 9, at: [54, 4], p: Float32Array.from({ length: 81 }, (_, i) => 984 + [-3, -1, 0, 0, 0, 0, 1, 3, 3][Math.floor(i / 9)] + (i % 9 === 4 ? 0 : -0.5)) }, null, 0); globalThis.Path2D = had;
+  const ends = new Map(); for (const l of lines) for (const [x, y] of l) { const k = `${x.toFixed(2)} ${y.toFixed(2)}`; ends.set(k, (ends.get(k) || 0) + 1); }
+  assert.ok(lines.length > 8); for (const [k, n] of ends) { const [x, y] = k.split(' ').map(Number); assert.ok(n % 2 === 0 || x < 1 || x > 399 || y < 1 || y > 399, `${k}: ${n}`); }
 });
 
 test('the snow is of the newest run that reaches far enough ahead, not of one much older', () => {
