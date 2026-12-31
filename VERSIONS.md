@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.79.001 | 2026-12-31 | Patch | — | ECMWF 9 km: an hour that waits its turn on a busy line is no longer given up | iPhone app and Admin (Dec) |
+| 1.80.000 | 2026-12-31 | Update | — | Graphic Studio: building areas from the models also fills in the timeline, on the snow and wind graphics | iPhone app and Admin (Dec) |
+| 1.79.001 | 2026-12-31 | Patch | 83c7bbc | ECMWF 9 km: an hour that waits its turn on a busy line is no longer given up | iPhone app and Admin (Dec) |
 | 1.79.000 | 2026-12-31 | Update | 2bd1d1f | Snow Accumulation graphic: several models combined (ICON, ECMWF, GFS or your own choice), main runs only or with their ensembles | iPhone app and Admin (Dec) |
 | 1.78.002 | 2026-12-31 | Patch | a7514a9 | ECMWF 9 km: the hour on screen comes first, and the other models' maps are not held up | iPhone app and Admin (Dec) |
 | 1.78.001 | 2026-12-31 | Patch | d5cb55b | ECMWF 9 km: its maps come in steadily, with fewer downloads at once | iPhone app and Admin (Dec) |

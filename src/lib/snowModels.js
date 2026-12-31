@@ -3,7 +3,7 @@
 import { modelCatalog, stepReady, FINE } from '@/lib/modelGuide';
 import { loadFrame, runTag } from '@/lib/modelViewer';
 import { GRIDS, projection } from '@/lib/modelGrids';
-import { SNOW_MODELS, Rise, blend, depthSteps, runsFor, says, sixHourly, windows } from '@/lib/snowBlend';
+import { SNOW_MODELS, Rise, atStamps, blend, depthSteps, runsFor, says, sixHourly, whileFalling, windows } from '@/lib/snowBlend';
 
 /* the answer's own grid: 4 km over the UK's map, the wide 10 km grid over Europe's */
 const targetOf = (europe) => (europe ? { grid: 'eu', k: 1, nx: GRIDS.eu.nx, ny: GRIDS.eu.ny } : { grid: 'uk', k: 2, nx: FINE.nx / 2, ny: FINE.ny / 2 });
@@ -152,4 +152,78 @@ export async function snowFromModels({ ids, ensembles, how = 'middle', from, to,
     left: got.filter((g) => !g.main && !g.ens).map((g) => g.m.name),
     noEnsemble: ensembles ? with_.filter((g) => !g.ens).map((g) => g.m.name) : [],
   };
+}
+
+/* one run's snow since the period began at every reading, and since the reading before: [{ sum: [..], fell: [..] }] by member */
+async function through(r, v, at, land, every, opts) {
+  const tag = runTag(r.run), days = v === 'snow_24h', times = [];
+  for (let h = r.first + every; h <= r.last; h += every) times.push(h);
+  const need = new Set(days ? [] : [r.first, ...times]);
+  if (days) for (const h of [r.first, ...times]) for (let x = h; x > 0; x -= 24) need.add(x);
+  const steps = [...need].sort((a, b) => a - b), kept = new Map();
+  let read = null, members = null;
+  await inTurn(steps, async (h) => {
+    if (!await stepReady(r.id, tag, v, h, opts)) throw new Error(`${r.id} ${tag} has no ${v} at T+${h}`);
+    return loadFrame(r.id, tag, v, h);
+  }, (f, h) => {
+    read ??= reader(f.head, at, land);
+    members ??= Array.from({ length: f.head.members || 1 }, () => ({ sum: [], fell: [], rise: new Rise(at.length), was: null, first: null }));
+    const now = members.map((_, m) => read(f, m));
+    if (!days) {
+      members.forEach((M, m) => {
+        M.rise.add(now[m]);
+        if (h > r.first) { M.sum.push(M.rise.most.slice()); M.fell.push(now[m].map((x, i) => x - M.was[i])); }
+        M.was = now[m];
+      });
+      return;
+    }
+    /* all the snow up to h: its day and all up to the day before */
+    const before = kept.get(h - 24), all = now.map((d, m) => (before ? d.map((x, i) => x + before[m][i]) : d));
+    kept.set(h, all);
+  });
+  if (days) {
+    const zero = members.map(() => new Float32Array(at.length)), start = kept.get(r.first) || zero;
+    members.forEach((M, m) => { let was = start[m]; for (const h of times) { const x = kept.get(h)[m]; M.sum.push(x.map((y, i) => Math.max(0, y - start[m][i]))); const w = was; M.fell.push(x.map((y, i) => y - w[i])); was = x; } });
+  }
+  return { times: [r.first, ...times].map((h) => r.t0 + h * 3600e3), members: members.map(({ sum, fell }) => ({ sum, fell })) };
+}
+
+/** What a snow graphic's timeline shows at each of its stamps (ms), from the same models as its areas: cm, or with `chance` how likely that many cm
+    are. `forecasts`: [{ main: [{ id, at? }] or null, ens: { id, v } or null }]; `km2`: the least ground that counts. null when none has the period. */
+export async function snowAtStamps({ forecasts, from, to, box, europe = false, how, chance = null, stamps, km2 = 500 }, opts = {}) {
+  const cat = await modelCatalog(), [a, b] = sixHourly(from, to), T = targetOf(europe), all = placesIn(T, box), land = await landOf(cat);
+  /* the land only, and no more places than are needed to know the hours */
+  const G = GRIDS[T.grid], eu = projection('eu');
+  const dry = all.at.filter(([lon, lat]) => {
+    if (!land) return true;
+    const [x, y] = eu.toGrid(lon, lat);
+    return land[Math.floor(y) * GRIDS.eu.nx + Math.floor(x)] !== 255;
+  });
+  const each = Math.max(1, Math.ceil(dry.length / 6000)), at = dry.filter((_, i) => i % each === 0);
+  if (!at.length) return null;
+  const src = (s) => ({ ...s, runs: [...(cat.models || []), ...(cat.ensembles || [])].find((m) => m.id === s.id)?.runs || [] });
+  const every = b - a <= 48 * 3600e3 && forecasts.every((f) => !f.ens) ? 3 : 6;
+  const best = async (sources, v) => {
+    for (const r of runsFor(sources, a, b).slice(0, 3)) {
+      try { return await through(r, v, at, land, r.steps.includes(r.first + 3) && r.steps.includes(r.last - 3) ? every : 6, { alive: opts.alive }); } catch (e) { console.warn('[snow timeline]', e); }
+    }
+    return null;
+  };
+  const got = (await Promise.all(forecasts.map(async (f) => {
+    const [main, ens] = await Promise.all([f.main ? best(f.main.map(src), 'snow_depth') : null, f.ens ? best([src(f.ens)], f.ens.v) : null]);
+    return { main, ens };
+  }))).filter((g) => g.main || g.ens);
+  if (!got.length) return null;
+  /* on the readings they all have (a run that began inside the period has no earlier ones) */
+  const parts = got.flatMap((g) => [g.main, g.ens]).filter(Boolean);
+  const times = parts.map((p) => p.times).reduce((x, y) => x.filter((t) => y.includes(t)));
+  if (times.length < 2) return null;
+  const w = says(got.map((g) => ({ main: g.main ? 1 : 0, members: g.ens?.members.length || 0 }))), list = [];
+  const add = (p, say) => {
+    const at_ = times.slice(1).map((t) => p.times.indexOf(t) - 1);
+    for (const m of p.members) list.push({ say, sum: at_.map((k) => m.sum[k]), fell: at_.map((k, i) => (i && k - at_[i - 1] > 1 ? m.sum[k].map((x, j) => x - m.sum[at_[i - 1]][j]) : m.fell[k])) });
+  };
+  got.forEach((g, i) => { if (g.main) add(g.main, w[i].main); if (g.ens) add(g.ens, w[i].member); });
+  const cellKm2 = ((G.dx * T.k) / 1000) ** 2 * each;
+  return atStamps(times, whileFalling(list, { how, chance }), stamps, Math.max(1, Math.round(km2 / cellKm2)));
 }

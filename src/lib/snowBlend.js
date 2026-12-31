@@ -113,3 +113,41 @@ export function blend(list, how = 'middle') {
   }
   return out;
 }
+
+/* ── the timeline (31 Dec 2026, the user: "when I run the model it auto fills in the timeline as well") ─────────────────────────────────
+   A stamp shows what has settled since the period began (or how likely the graphic's amount has been reached by then), counted only where
+   snow is falling at the time: it climbs through the key as the snow builds up and is empty when it is dry. */
+export const FALLS = 0.1;                            // cm more on the ground from one reading to the next: snow is falling
+const NEED = 0.25;                                   // of the forecasts' say, for snow to count as falling at a place
+
+/** Each forecast's snow put together at every reading. `list`: [{ say, sum: [Float32Array], fell: [Float32Array] }], cm since the beginning and
+    since the reading before. With `chance` (cm) the values are how likely that much is (0 to 1), else the amount by `how`.
+    The answer: [Float32Array], 0 where no snow is falling. */
+export function whileFalling(list, { how = 'middle', chance = null } = {}) {
+  const n = list[0]?.sum.length || 0, out = [];
+  for (let k = 0; k < n; k++) {
+    const P = list[0].sum[k].length, share = (key, least) => {
+      const s = new Float32Array(P);
+      for (let i = 0; i < P; i++) { let a = 0, b = 0; for (const f of list) { const x = f[key][k][i]; if (x === x) { b += f.say; if (x >= least) a += f.say; } } s[i] = b ? a / b : 0; }
+      return s;
+    };
+    const v = chance != null ? share('sum', chance) : blend(list.map((f) => ({ data: f.sum[k], say: f.say })), how), falls = share('fell', FALLS);
+    /* a chance below that needs no more than half of itself: the forecasts that make it are few */
+    for (let i = 0; i < P; i++) if (!(v[i] > 0) || falls[i] < (chance != null ? Math.min(NEED, v[i] / 2) : NEED)) v[i] = 0;
+    out.push(v);
+  }
+  return out;
+}
+
+/** What each stamp (ms) shows: the value that at least `cells` places reach between the readings on either side of it (so one hilltop does not
+    colour the day), or 0 outside them. `times`: the period's beginning and then the readings'. */
+export function atStamps(times, values, stamps, cells = 1) {
+  const kth = (v) => { const s = Float32Array.from(v).sort(); return s.length ? s[Math.max(0, s.length - cells)] : 0; };
+  return stamps.map((t) => {
+    const k = times.findIndex((x, i) => i > 0 && t > times[i - 1] && t <= x) - 1;
+    if (k < 0) return 0;
+    const f = (t - times[k]) / (times[k + 1] - times[k]), now = values[k], was = k ? values[k - 1] : null;
+    /* where it was dry before, it has come down in this time only */
+    return f >= 1 ? kth(now) : kth(now.map((x, i) => (x ? (was?.[i] || 0) + (x - (was?.[i] || 0)) * f : 0)));
+  });
+}

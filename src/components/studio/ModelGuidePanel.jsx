@@ -12,9 +12,10 @@
    and "Fit the map to the event" then frames the part the most of the highest levels is in: the areas and the timeline are that part's.
    Over a day or any period of time, as the peak or the average, in Detailed, Smooth or Broad
    shapes (the same choices as the TCM NOVA import, and remembered with them). With the UKV, the
-   period is picked from the hours its runs on the server cover. A period becomes the graphic's
-   timeline window and its outlook day or days, and for gusts each stamp is marked with the level
-   of the strongest gust near it (inside the view).
+   period is picked from the hours its runs on the server cover. The day or period becomes the
+   graphic's timeline window and its outlook day or days, and each stamp is marked by itself (31 Dec
+   2026): for gusts with the level of the strongest gust near it, for snow with what has settled by
+   then where snow is falling (lib/snowBlend), never higher than the areas.
 
    "Split by time" (lib/areaEvents) gives each area its first and last hours, cuts an area two
    separate spells share, and the graphic orders them first, second… with outlines from white to
@@ -25,7 +26,7 @@ import { DownloadCloud, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Btn, Seg, Field } from '@/components/studio/StudioUI';
 import { MAP_BBOX, latLonToBox } from '@/components/studio/studioGeo';
-import { parseLocal, hourKey, toLocalInput, buildCells, stepHours, marksFromStamps, periodTimeline, periodDays } from '@/components/studio/studioTimeline';
+import { parseLocal, hourKey, toLocalInput, buildCells, stepHours, cellLevels, marksFromStamps, periodTimeline, periodDays } from '@/components/studio/studioTimeline';
 import { EUROPE_WIDE, SHAPES } from '@/lib/novaOutlook';
 import {
   ensChance, ensMedian, detAccum, detStat, maxWithin, contourField, boxMaskOf, peakOf, dayBounds, nearestSynoptic, detTiming, ensTiming,
@@ -33,7 +34,7 @@ import {
 } from '@/lib/modelGuide';
 import { coarsenMax } from '@/lib/areaEvents';
 import { SNOW_FIRST, SNOW_MODELS } from '@/lib/snowBlend';
-import { snowFromModels } from '@/lib/snowModels';
+import { snowAtStamps, snowFromModels } from '@/lib/snowModels';
 
 const HOUR = 3600e3, SIX_H = 6 * HOUR;
 /* the model of each map that goes by the hour, and what it calls the snow that fell, the gusts, and the snow falling */
@@ -134,7 +135,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
   const [custom, setCustom] = useState(() => ({ from: timeline?.from || '', to: timeline?.to || '' }));
   const [source, setSource] = useState(guide.sources?.[0]?.[0] || 'ens');
   const [prefs, setPrefs] = useState(() => ({ stat: 'peak', shape: 'smooth', timed: true, fit: true, snowModels: SNOW_FIRST, snowWith: 'both', snowHow: 'middle', ...readPrefs() }));
-  const [marks, setMarks] = useState(true);       // a period's timeline stamps marked from the gusts
+  const [marks, setMarks] = useState(true);       // the timeline's stamps marked from the same models
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
   const [combined, setCombined] = useState(null);   // what the models of the last combined snow forecast brought
@@ -225,19 +226,37 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
         .map(({ t, ...a }) => a);
       const spells = new Set(areas.filter((a) => a.from).map((a) => `${a.from}|${a.to}`)).size;
       out.areas = areas;
-      /* a period: the graphic's timeline window and day or days, and for gusts each stamp's level */
+      /* the day or period: the graphic's timeline window, its day or days, and each stamp's level */
       let marked = false;
-      if (!isDay) {
-        const tl = periodTimeline(timeline, custom.from, custom.to);
+      if (!isDay || marks) {
+        const tl = isDay ? periodTimeline(timeline, toLocalInput(new Date(from)), toLocalInput(new Date(to))) : periodTimeline(timeline, custom.from, custom.to);
         [out.day, out.day2] = periodDays(from, to);
-        if (guide.kind === 'gust' && marks) {
-          const near = usesDet && europe ? coarsenMax(Float32Array.from(seen), field.nx, field.ny, EACH) : null;
-          const peaks = !usesDet ? steps.map((st) => ({ t: st.t, v: peakOf(st, seen) })) : near ? hourly.map((h) => ({ t: h.t, v: peakOf(h, near) })) : hourly;
-          const cells = buildCells(tl), tol = Math.max(stepHours(tl.gran) / 2, usesDet ? 0.5 : 3) * HOUR;
-          const levelOf = (v) => { let id = null; for (const t of thr) if (v * scale >= t.min) id = t.id; return id; };
-          const lv = cells.map((c) => { const by = peaks.filter((p) => Math.abs(p.t - c.ms) <= tol); return by.length ? levelOf(Math.max(...by.map((p) => p.v))) : null; });
-          tl.risk = marksFromStamps(cells, lv, Object.fromEntries(thr.map((t, i) => [t.id, i])));
+        if (marks) {
+          const cells = buildCells(tl), rank = Object.fromEntries(thr.map((t, i) => [t.id, i]));
+          const top = Math.max(-1, ...areas.map((a) => rank[a.riskLevel] ?? -1));
+          const levelOf = (v) => { let id = null; for (const t of thr) if (v >= t.min && rank[t.id] <= top) id = t.id; return id; };
+          let lv = cells.map(() => null);
+          if (guide.kind === 'gust') {
+            const near = usesDet && europe ? coarsenMax(Float32Array.from(seen), field.nx, field.ny, EACH) : null;
+            const peaks = !usesDet ? steps.map((st) => ({ t: st.t, v: peakOf(st, seen) })) : near ? hourly.map((h) => ({ t: h.t, v: peakOf(h, near) })) : hourly;
+            const tol = Math.max(stepHours(tl.gran) / 2, usesDet ? 0.5 : 3) * HOUR;
+            lv = cells.map((c) => { const by = peaks.filter((p) => Math.abs(p.t - c.ms) <= tol); return by.length ? levelOf(Math.max(...by.map((p) => p.v)) * scale) : null; });
+          } else if (top >= 0) {
+            setStatus('Filling the timeline…');
+            const day = { id: 'ecmwf_ens', v: 'snow_24h' };
+            const forecasts = blends ? SNOW_MODELS.filter((m) => field.models.some((f) => f.id === m.id)).map((m) => ({ main: m.main, ens: prefs.snowWith === 'both' ? m.ens : null }))
+              : usesDet ? [{ main: [{ id: det.id }] }] : guide.kind === 'chance' ? [{ ens: day }, { ens: { id: 'aifs_ens', v: 'snow_24h' } }] : [{ ens: day }];
+            /* the ensemble's amount is of the 24 hours at the end */
+            const since = guide.kind === 'amount' && !blends && !usesDet ? Math.max(from, to - 24 * HOUR) : from;
+            const vals = await snowAtStamps({ forecasts, from: since, to, box: shown, europe: !!europe, how: blends ? prefs.snowHow : 'middle', chance: guide.kind === 'chance' ? guide.threshold : null,
+              stamps: cells.map((c) => c.ms), km2: SHAPES[prefs.shape].minKm2 * wide * wide }).catch((e) => { console.warn('[model guide]', e); return null; });
+            if (vals) lv = vals.map(levelOf);
+          }
           marked = lv.some(Boolean);
+          /* adding to the areas there are: the marks there are stay where they are higher */
+          if (mode === 'append') { const was = cellLevels(cells, timeline?.risk, rank); lv = lv.map((id, i) => ((rank[was[i]] ?? (was[i] ? 99 : -1)) > (rank[id] ?? -1) ? was[i] : id)); }
+          else tl.over = {};
+          tl.risk = marksFromStamps(cells, lv, rank);
         }
         out.timeline = tl;
       }
@@ -247,7 +266,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
       const word = hasStat && how === 'mean' ? 'highest average' : 'peak';
       const timed = !prefs.timed ? '' : spells > 1 ? ` · ${spells} spells, first to last` : timing ? '' : guide.kind === 'gust' ? ' · one time only, nothing to split' : ` · not timed (beyond ${det.name})`;
       setStatus(`${(field.used || []).join(' + ')} · ${word} ${guide.fmt(pk)}${timed}`);
-      toast.success(`${areas.length} area${areas.length === 1 ? '' : 's'} from the models, ${word} ${guide.fmt(pk)}${spells > 1 ? `, in ${spells} spells` : ''}${isDay ? '' : `, timeline set to the period${marked ? ' and marked' : ''}`}`);
+      toast.success(`${areas.length} area${areas.length === 1 ? '' : 's'} from the models, ${word} ${guide.fmt(pk)}${spells > 1 ? `, in ${spells} spells` : ''}${marked ? ', timeline filled in' : marks && areas.length ? ', but its hours could not be found: mark the timeline by hand' : ''}`);
     } catch (e) {
       console.error('[model guide]', e);
       setStatus(null);
@@ -309,7 +328,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
         <div>
           <span className="sg-label">Timing</span>
           <Btn sm on={prefs.timed} color="#38bdf8" onClick={() => pref('timed')(!prefs.timed)} title="Give each area its hours, and split areas two spells share">Split by time</Btn>
-          {guide.kind === 'gust' && !isDay && <Btn sm on={marks} color="#38bdf8" onClick={() => setMarks((v) => !v)} title="Mark each timeline stamp with the level of the strongest gust near it">Timeline</Btn>}
+          <Btn sm on={marks} color="#38bdf8" onClick={() => setMarks((v) => !v)} title={guide.kind === 'gust' ? 'Mark each hour of the timeline with the level of the strongest gust near it' : 'Mark each hour of the timeline with what has settled by then, where snow is falling'}>Fill the timeline</Btn>
         </div>
         {europe && (
           <div>
@@ -338,7 +357,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
         {hasStat ? (prefs.stat === 'mean' ? 'Average shows how long it lasts at each place. ' : 'Peak is the most at any time. ') : ''}
         {prefs.timed ? (guide.kind === 'gust' ? 'Split by time times each area from the same frames. ' : `Split by time times each area by when ${det.name} has snow falling there (within its range). `) : ''}
         Levels follow this graphic's key ({levels.map((l, i) => `${l.short} ${guide.fmt(guide.mins[i])}`).join(', ')}).
-        {isDay ? ' Picking a day moves the outlook day to it.' : ` The period becomes the graphic's timeline and its outlook day or days${guide.kind === 'gust' && marks ? ', each stamp marked at the strongest gust near it' : ''}.`} A field the server has not built yet takes a minute or two the first time.
+        {isDay && !marks ? ' Picking a day moves the outlook day to it.' : ` The ${isDay ? 'day' : 'period'} becomes the graphic's timeline${marks ? (guide.kind === 'gust' ? ', each hour marked at the strongest gust near it' : guide.kind === 'chance' ? ', each hour marked with the chance reached by then, where snow is falling' : ', each hour marked with what has settled by then, where snow is falling') : ''}.`} A field the server has not built yet takes a minute or two the first time.
       </p>
     </div>
   );

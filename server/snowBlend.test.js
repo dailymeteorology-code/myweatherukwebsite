@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Rise, SNOW_FIRST, SNOW_MODELS, blend, depthSteps, runsFor, says, sixHourly, windows } from '../src/lib/snowBlend.js';
+import { Rise, SNOW_FIRST, SNOW_MODELS, atStamps, blend, whileFalling, depthSteps, runsFor, says, sixHourly, windows } from '../src/lib/snowBlend.js';
 
 const H = 3600e3, t = (s) => Date.parse(s), F = (...x) => Float32Array.from(x);
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} is not ${b}`);
@@ -59,4 +59,20 @@ test('the middle and the average of the forecasts', () => {
   const many = Array.from({ length: 40 }, () => ({ data: F(0), say: 0.5 / 40 }));
   assert.deepEqual([...blend([...many, { data: F(8), say: 0.5 }])], [4]);
   assert.ok(Number.isNaN(blend([{ data: F(NaN), say: 1 }])[0]));
+});
+
+test('the timeline climbs while snow falls and is empty when it is dry', () => {
+  /* three readings at two places: snow in the first two at one, in the last at the other */
+  const one = { say: 1, sum: [F(2, 0), F(5, 0), F(5, 1)], fell: [F(2, 0), F(3, 0), F(0, 1)] };
+  const v = whileFalling([one]);
+  assert.deepEqual(v.map((x) => [...x]), [[2, 0], [5, 0], [0, 1]]);
+  assert.deepEqual(atStamps([0, 6, 12, 18], v, [0, 3, 6, 9, 12, 15, 18, 21]), [0, 1, 2, 3.5, 5, 0.5, 1, 0]);
+  /* one place is too little ground when two are asked for */
+  assert.deepEqual(atStamps([0, 6, 12, 18], v, [6, 12], 2), [0, 0]);
+});
+
+test('the chance on the timeline: how many forecasts have reached the amount', () => {
+  const f = (cm) => ({ say: 0.1, sum: [F(cm)], fell: [F(cm)] }), ten = [6, 6, 0, 0, 0, 0, 0, 0, 0, 0].map(f);
+  near(whileFalling(ten, { chance: 5 })[0][0], 0.2);
+  assert.equal(whileFalling(ten)[0][0], 0);                                    // the middle of them has none
 });
