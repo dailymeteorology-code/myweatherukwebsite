@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MODELS, answer, newer, reach, STORM } from './stormtracker/index.js';
+import { FORECASTS, MODELS, answer, farthest, forecasts, newer, reach, STORM, wanted } from './stormtracker/index.js';
 
 const at = (s) => Date.parse(s);
 const END = at('2027-01-03T00:00Z');
@@ -29,6 +29,18 @@ test('the answer: soon without a track, live with one, over at the end; no pictu
   assert.equal(a.state, 'live');
   assert.deepEqual(a.frames.map((f) => f.t), ['a']);
   assert.equal(answer(track, frames, at('2027-01-05T00:00Z')).state, 'over');
+});
+
+test('the forecasts wanted: 00 and 12 UTC since a day before the storm, and of the others only the newest', () => {
+  const now = at('2026-12-31T12:30Z'), from = at('2026-12-30T18:00Z'), hours = (l) => l.map((t) => new Date(t).toISOString().slice(8, 13));
+  assert.deepEqual(hours(wanted(FORECASTS.gfs, [], now, from, END)), ['31T06', '31T00', '30T12', '30T00', '29T12']);
+  assert.deepEqual(hours(wanted(FORECASTS.gdps, [], now, from, END)), ['31T00', '30T12', '30T00', '29T12']);
+  assert.deepEqual(hours(wanted(FORECASTS.gfs, [at('2026-12-31T06:00Z'), at('2026-12-31T00:00Z'), at('2026-12-30T12:00Z')], now, from, END)), ['30T00', '29T12']);
+  assert.deepEqual(hours(wanted(FORECASTS.ec, [at('2026-12-31T00:00Z')], now, from, END)), ['31T06', '30T12', '30T00', '29T12']);
+  assert.equal(farthest(FORECASTS.mo, at('2026-12-31T06:00Z'), END), 66);
+  assert.equal(farthest(FORECASTS.aifs, at('2026-12-31T12:00Z'), END), 60);
+  assert.ok(FORECASTS.arpege.last(at('2026-12-30T12:00Z'), 84)[0].endsWith('/pnt/2026-12-30T12:00:00Z/arpege/025/SP1/arpege__025__SP1__073H102H__2026-12-30T12:00:00Z.grib2'));
+  assert.deepEqual(forecasts({ storm: 'other', models: [1] }), { models: [], score: null });
 });
 
 /* ── the page's numbers (src/lib/stormTracker.js) ── */

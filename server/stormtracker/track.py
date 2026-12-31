@@ -104,13 +104,13 @@ def ec(run, h):
 _hdf = threading.Lock()                                    # HDF5 one thread at a time; the fetching itself side by side
 
 
-def mo(run, h):
+def mo(run, h, names=('pressure_at_mean_sea_level', 'wind_gust_at_10m')):
     """Only the pieces of each file over the North Atlantic, a tenth of it: the server's line brings in some 6 MB a second for everything it does, and
     whole files took it more than ten minutes a run (30 Dec 2026)."""
     import h5py
     from engine import Gone, Web                            # (Snow Watch's reader of a file on the web in pieces)
     out = []
-    for name in ('pressure_at_mean_sea_level', 'wind_gust_at_10m'):
+    for name in names:
         v = run + h * H
         try:
             w = Web('https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/'
@@ -133,7 +133,7 @@ def mo(run, h):
             a = d[y0:y1, x0:x1].astype('f4')
             f.close()
         out.append(on_grid(a, float(la[y0]), float(lo[x0]), float(la[1] - la[0]), float(lo[1] - lo[0])))
-    return out[0] / 100, None if out[1] is None else out[1] * MPH
+    return out[0] / 100, None if len(out) < 2 or out[1] is None else out[1] * MPH
 
 
 #: how a run is read, the hours between two of its steps, how many files at once

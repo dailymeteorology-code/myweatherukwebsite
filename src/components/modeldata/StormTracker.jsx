@@ -12,7 +12,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import L from 'leaflet';
 import '@/lib/leafletFixes';
 import 'leaflet/dist/leaflet.css';
-import { CloudRain, Gauge, Layers, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, Route, Satellite, X } from 'lucide-react';
+import { CloudRain, Gauge, Layers, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, Route, Satellite, Spline, X } from 'lucide-react';
 import { useBackCloses } from '@/lib/appBack';
 import { useSectionActive } from '@/components/app/sectionActive';
 import { ChartHead } from './longrange/LrInfo';
@@ -21,7 +21,8 @@ import { CanvasOverlay } from '@/lib/canvasOverlay';
 import { localPlaces } from '@/lib/location/places';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES, radarTypeOf } from '@/lib/modelViewer';
 import { loadOutlines } from '@/components/modeldata/longrange/lrCommon';
-import { change, linesAt, miles, motion, nearest, reachesUk, round, stampOf, steps, stormAt, toUk } from '@/lib/stormTracker';
+import { change, km, linesAt, miles, motion, nearest, reachesUk, round, stampOf, steps, stormAt, toUk } from '@/lib/stormTracker';
+import StormModels, { COLOURS, madeTimes, shortName, useForecasts } from './StormModels';
 import '@/components/app/liquid-glass.css';
 import './storm-tracker.css';
 
@@ -82,6 +83,8 @@ function image(url) {
 }
 /* asked for with the west side of its box: a picture that was taken again round another place is another picture */
 const satUrl = (s) => `${API}/sat/${stampOf(s.ms)}.webp?w=${s.box[0]}`, rainUrl = (s) => `${API}/rain/${stampOf(s.ms)}.png?w=${s.box[0]}`;
+const PICKED = 'mwuk_storm_models';
+const firstPicked = () => { try { const l = JSON.parse(localStorage.getItem(PICKED) || '[]'); return Array.isArray(l) ? l.filter((x) => COLOURS[x]) : []; } catch { return []; } };
 const boxOf = (b) => [[b[1], b[0]], [b[3], b[2]]];
 
 /* ask: a link asked for the full screen (it is told once that it was heard) */
@@ -95,6 +98,10 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
   const [at, setAt] = useState(null);                    // the moment on show; null: the newest picture, and each newer one as it comes
   const [shown, setShown] = useState(null);              // the picture that is on the map
   useEffect(() => { try { localStorage.setItem(KEPT, JSON.stringify(on)); } catch { /* storage blocked */ } }, [on]);
+  /* the models' own tracks: which are drawn, and of which run (their newest, or the one of a time gone by) */
+  const forecasts = useForecasts(active), [picked, setPicked] = useState(firstPicked), [from, setFrom] = useState('new'), [choosing, setChoosing] = useState(false);
+  useEffect(() => { try { localStorage.setItem(PICKED, JSON.stringify(picked)); } catch { /* storage blocked */ } }, [picked]);
+  useEffect(() => { if (forecasts && from !== 'new' && !madeTimes(forecasts).includes(from)) setFrom('new'); }, [forecasts, from]);
 
   /* the credits and the button over the map stay clear of the panel */
   useEffect(() => {
@@ -133,12 +140,12 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     if (import.meta.env.DEV) el.current.__map = m;
     m.attributionControl.setPrefix(false).addAttribution('satellite © EUMETSAT · radar © Met Office · names © Esri');
     L.control.zoom({ position: 'topright' }).addTo(m);
-    for (const [name, z] of [['land', 205], ['sat', 210], ['coast', 260], ['rain', 300], ['lines', 420], ['path', 440], ['names', 460], ['storm', 640]]) { const p = m.createPane(name); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
+    for (const [name, z] of [['land', 205], ['sat', 210], ['coast', 260], ['rain', 300], ['lines', 420], ['models', 430], ['path', 440], ['names', 460], ['storm', 640]]) { const p = m.createPane(name); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
     L.tileLayer(LABELS, { pane: 'names', opacity: 0.85, maxNativeZoom: 9 }).addTo(m);
     const none = [[54, -41], [55, -40]], blank = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
     const pair = [0, 1].map(() => L.imageOverlay(blank, none, { pane: 'sat', opacity: 0, className: 'st-sat', interactive: false }).addTo(m));
     const cv = document.createElement('canvas'); cv.width = 2; cv.height = 2;
-    layer.current = { sat: pair, front: 0, cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false, className: 'st-rain' }).addTo(m), lines: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
+    layer.current = { sat: pair, front: 0, cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false, className: 'st-rain' }).addTo(m), lines: L.layerGroup().addTo(m), models: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
     map.current = m;
     m.on('dragstart', () => setFollow(false));
     if (L.Browser.mobile) m.on('click', () => setFull(true));
@@ -166,6 +173,13 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     const c = m.project([p.lat, p.lon]).add([0, (low - high) / 2]);
     m.panTo(m.unproject(c), animate ? { animate: true, duration: 0.5, easeLinearity: 0.5 } : { animate: false });
   }, []);
+  /* its whole way at once, in what is free of the panels */
+  const whole = () => {
+    const m = map.current, box = el.current.getBoundingClientRect(), dock = full ? root.current.querySelector('.st-dock')?.getBoundingClientRect() : null;
+    if (!m || !track) return;
+    setFollow(false); setChoosing(false);
+    m.fitBounds(L.latLngBounds(track.map((p) => [p.lat, p.lon])), { paddingTopLeft: [26, 60], paddingBottomRight: [26, dock ? Math.max(20, box.bottom - dock.top + 20) : 26], animate: true, duration: 0.6 });
+  };
   const been = useRef(false), hold = useRef(null);
   hold.current = follow ? storm : null;
   useEffect(() => { const m = map.current, stay = () => { if (hold.current) place(hold.current, true); }; m.on('zoomend', stay); return () => { m.off('zoomend', stay); }; }, [place]);
@@ -255,6 +269,26 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
       L.marker(ll(p), { pane: 'path', interactive: false, keyboard: false, icon: L.divIcon({ className: 'st-hour', iconSize: [0, 0], html: `<span>${h === 0 ? dayOf(p.ms).split(' ').slice(0, 2).join(' ').replace(',', '') : hhmm(p.ms)}</span>` }) }).addTo(g);
     }
   }, [track, storm, on.path]);
+  /* the models that are picked: each its track, where it has the storm at the moment on show, and how far off that is */
+  const drawn = useMemo(() => (forecasts?.models || []).filter((m) => picked.includes(m.id)).map((m) => {
+    const r = from === 'new' ? m.runs.at(-1) : m.runs.find((x) => x.run === from);
+    if (!r) return null;
+    const p = step ? stormAt(r.points, step.ms) : null;
+    return { id: m.id, name: shortName(m), points: r.points, p, off: p && storm && !ahead && step.ms - r.run >= 6 * 36e5 ? km(p, storm) : null };
+  }).filter(Boolean), [forecasts, picked, from, step, storm, ahead]);
+  useEffect(() => {
+    const g = layer.current.models;
+    if (!g) return;
+    g.clearLayers();
+    for (const d of drawn) {
+      const c = COLOURS[d.id], pts = d.points.map((p) => [p.lat, p.lon]);
+      L.polyline(pts, { pane: 'models', color: 'rgba(4,10,20,0.55)', weight: 5, interactive: false }).addTo(g);
+      L.polyline(pts, { pane: 'models', color: c, weight: 2.6, interactive: false }).addTo(g);
+      if (!d.p) continue;
+      if (d.off > 25) L.polyline([[d.p.lat, d.p.lon], [storm.lat, storm.lon]], { pane: 'models', color: c, weight: 1.4, dashArray: '2 5', interactive: false }).addTo(g);
+      L.circleMarker([d.p.lat, d.p.lon], { pane: 'models', radius: 6, weight: 2, color: '#0a1220', fillColor: c, fillOpacity: 1, interactive: false }).addTo(g);
+    }
+  }, [drawn, storm]);
   const lineKey = useMemo(() => (on.lines && step ? linesAt(track, step.ms) : null), [on.lines, step, track]);
   const kept = useRef(new Map());
   useEffect(() => {
@@ -316,6 +350,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     return { near: n && n.km < 800 && n.ms > now ? n : null, first: first > now ? first : null };
   }, [track, home, now, over]);
   const loading = step && !ahead && shown !== step.ms;
+  const pane = forecasts && <StormModels data={forecasts} picked={picked} onPick={setPicked} from={from} onFrom={setFrom} metric={metric} onWhole={whole} />;
   const names = { mo: 'Met Office', ec: 'ECMWF', gfs: 'GFS' };
 
   return (
@@ -328,10 +363,26 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
             {full && <b className="lq-title">{data?.storm?.name || 'Live tracker'}</b>}
             <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier pictures') : 'Live storm tracker'}</p>
           </div>
-          <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Map layers"><Layers /></button>
+          <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => { setOpen((v) => !v); setChoosing(false); }} aria-expanded={open} aria-label="Map layers"><Layers /></button>
           <button type="button" className="lq lq-btn is-round" onClick={() => setFull((v) => !v)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'}>{full ? <Minimize2 /> : <Maximize2 />}</button>
         </div>
 
+        {(drawn.length > 0 || (full && forecasts)) && (
+          <div className="st-left">
+            {full && <button type="button" className={`lq lq-btn st-models-btn${choosing ? ' is-on' : ''}`} aria-expanded={choosing} onClick={() => { setChoosing((v) => !v); setOpen(false); }}><Spline /><span>Models</span></button>}
+            {!(full && choosing) && drawn.length > 0 && (
+              <ul className="st-drawn" aria-label="Model tracks on the map">
+                {drawn.map((d) => <li key={d.id}><i style={{ background: COLOURS[d.id] }} /><b translate="no">{d.name}</b>{d.off != null && <span>{`${Math.round(metric ? d.off : miles(d.off))} ${metric ? 'km' : 'miles'} off`}</span>}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
+        {full && choosing && pane && (
+          <div className="st-choose lq" role="dialog" aria-label="Models">
+            <button type="button" className="st-choose-close" onClick={() => setChoosing(false)} aria-label="Close the models"><X /></button>
+            {pane}
+          </div>
+        )}
         {open && (
           <div className="st-layers lq" role="dialog" aria-label="Map layers">
             <div className="st-layers-head"><b>Map layers</b><button type="button" onClick={() => setOpen(false)} aria-label="Close the layers"><X /></button></div>
@@ -346,7 +397,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
             {data?.models && <p className="st-how" translate="no">{data.models.map((m) => `${names[m.id]} ${m.run.slice(11, 13)}Z`).join(' · ')}</p>}
           </div>
         )}
-        {!open && rainOn && step?.rain ? <Key radar={!!step.radar} /> : null}
+        {!open && !(full && choosing) && rainOn && step?.rain ? <Key radar={!!step.radar} /> : null}
         {!follow && storm && <button type="button" className="lq lq-btn st-follow" onClick={() => { setFollow(true); place(storm, true); }}><LocateFixed /><span>Follow the storm</span></button>}
 
         <div className="st-dock lq">
@@ -379,6 +430,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
             </>
           )}
         </div>
+        {!full && pane}
       </div>
     </div>
   );

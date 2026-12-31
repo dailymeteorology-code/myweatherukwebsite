@@ -6,6 +6,7 @@
  *   GET /api/storm-tracker/sat/<time>.webp        the satellite's picture round the storm
  *   GET /api/storm-tracker/rain/<time>.png        what is falling there (codes, see pictures.py)
  *   GET /api/storm-tracker/lines/<hour>.json      the isobars of an hour
+ *   GET /api/storm-tracker/models                 the storm's track in every run of nine models, and how far each has been from the real one (models.py)
  *
  * The place comes from the newest runs of the Met Office's, ECMWF's and NOAA's global models (track.py), each looked for every three minutes; the
  * pictures are asked for as soon as the satellite's next one can be there (pictures.py). The storm is storm.json; when it is over nothing more is
@@ -51,6 +52,35 @@ export async function newer(m, had, now, ask = there, until = UNTIL) {
   return null;
 }
 
+/* the forecasts that are held against the real track (models.py): the runs of 00 and 12 UTC since a day before the storm, and each model's newest.
+   `last`: what comes last of what is wanted of a run, at its addresses, or files of Model Data's here */
+const EC = ['https://storage.googleapis.com/ecmwf-open-data', 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com'];
+const ecmwf = (kind) => (t, h) => EC.map((b) => `${b}/${day(t)}/${hh(t)}z/${kind}/0p25/oper/${day(t)}${hh(t)}0000-${h}h-oper-fc.index`);
+const frames = (model) => (t, h) => Array.from({ length: Math.floor(h / 3) + 1 }, (_, k) => path.join(MODELDATA, 'frames_eu', model, tight(t), 'mslp', `${k * 3}.bin`));
+export const FORECASTS = {
+  mwuk: { step: 3, soonest: 3, files: frames('mix_eu') },
+  ec: { step: 3, soonest: 5.5, last: ecmwf('ifs') },
+  aifs: { step: 6, soonest: 5, last: ecmwf('aifs-single') },
+  mo: { step: 3, soonest: 2.5, most: (t) => (new Date(t).getUTCHours() % 12 ? 66 : 102), last: (t, h) => [`https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km/${tight(t)}/${tight(t + h * HOUR)}-PT${pn(h, 4)}H00M-pressure_at_mean_sea_level.nc`] },
+  gfs: { step: 3, soonest: 3, last: MODELS.gfs.last },
+  aigfs: { step: 6, soonest: 3.5, last: (t, h) => [`https://nomads.ncep.noaa.gov/pub/data/nccf/com/aigfs/v1.1/aigfs.${day(t)}/${hh(t)}/model/atmos/grib2/aigfs.t${hh(t)}z.sfc.f${pn(h, 3)}.grib2.idx`] },
+  icon: { step: 3, soonest: 2.5, last: (t, h) => [`https://opendata.dwd.de/weather/nwp/v1/m/icon/p/PMSL/r/${iso(t).slice(0, 13)}%3A00/s/PT${pn(h, 3)}H00M.grib2`], files: frames('icon_europe') },
+  arpege: { step: 3, soonest: 3.5, last: (t, h) => [`https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt/${iso(t).slice(0, 13)}:00:00Z/arpege/025/SP1/arpege__025__SP1__${h <= 24 ? '000H024H' : h <= 48 ? '025H048H' : h <= 72 ? '049H072H' : '073H102H'}__${iso(t).slice(0, 13)}:00:00Z.grib2`] },
+  gdps: { step: 3, soonest: 4, every: 12, last: (t, h) => [`https://dd.weather.gc.ca/${day(t)}/WXO-DD/model_gdps/15km/${hh(t)}/${pn(h, 3)}/${day(t)}T${hh(t)}Z_MSC_GDPS_Pressure_MSL_LatLon0.15_PT${pn(h, 3)}H.grib2`] }
+};
+/** The last hour of a run that is held against the storm. */
+export const farthest = (m, t, until = UNTIL) => Math.floor(Math.min(m.most?.(t) ?? 102, (until - t) / HOUR) / m.step) * m.step;
+/** The runs of a model that are wanted and not here, the newest first: 00 and 12 UTC since a day before the storm's first hour, and of the others only one newer than all there is. */
+export function wanted(m, have, now, from = FROM, until = UNTIL) {
+  const out = [], top = Math.max(0, ...have);
+  for (let t = Math.floor(now / (6 * HOUR)) * 6 * HOUR; t >= from - 30 * HOUR && t > now - 72 * HOUR; t -= 6 * HOUR) {
+    const main = new Date(t).getUTCHours() % 12 === 0;
+    if (have.includes(t) || now - t < m.soonest * HOUR || t > until - 9 * HOUR || (!main && (m.every === 12 || t < top || out.length))) continue;
+    out.push(t);
+  }
+  return out;
+}
+
 /* ── the work ── */
 const state = { failed: {}, error: null, joined: 0 };
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -89,6 +119,34 @@ async function lookAtRuns() {
   }
   if (state.joined !== Math.floor(Date.now() / HOUR) && Object.keys(MODELS).some(hadRun)) await join();     // each hour: the isobars of one hour more
 }
+/* the other models' forecasts, one run after another, and the reckoning after each; as time goes by it is made again each hour */
+const runTimes = (sub, id) => {
+  try { return fs.readdirSync(path.join(DIR, sub)).filter((f) => f.startsWith(`${id}-`) && f.endsWith('.json')).map((f) => { const m = /-(\d{4})(\d\d)(\d\d)T(\d\d)Z/.exec(f); return Date.UTC(m[1], m[2] - 1, m[3], m[4]); }); } catch { return []; }
+};
+async function judge() {
+  const r = await python('models.py', ['join', DIR], 3 * MIN);
+  if (r.ok) state.judged = Math.floor(Date.now() / HOUR); else state.error = `models: ${r.err}`;
+  say(r.ok ? r.out : state.error, !r.ok);
+}
+async function lookAtForecasts() {
+  if (!fs.existsSync(path.join(DIR, 'track.json'))) return;                             // first the storm itself
+  let made = 0;
+  for (const [id, m] of Object.entries(FORECASTS)) {
+    for (const t of wanted(m, [...runTimes('models', id), ...runTimes('runs', id)], Date.now())) {
+      const key = `models ${id} ${iso(t)}`, bad = state.failed[key], h = farthest(m, t);
+      if (bad && (bad.n >= 4 || Date.now() - bad.at < 10 * MIN * bad.n)) continue;
+      let ready = false;
+      for (const u of m.last?.(t, h) || []) if (!ready) ready = await there(u);
+      if (!ready && m.files) { const f = m.files(t, h); ready = f.filter((x) => fs.existsSync(x)).length > 0.9 * f.length; }
+      if (!ready) continue;
+      const now = Date.now(), r = await python('models.py', ['run', DIR, id, iso(t), MODELDATA], 6 * MIN);
+      if (r.ok) { delete state.failed[key]; made += 1; say(`${r.out}, ${Math.round((Date.now() - now) / 1000)} s`); }
+      else { state.failed[key] = { n: (bad?.n || 0) + 1, at: Date.now() }; say(`${key}: ${r.err}`, true); }
+    }
+    if (made && !fs.existsSync(path.join(DIR, 'models.json'))) await judge();
+  }
+  if (made || state.judged !== Math.floor(Date.now() / HOUR)) await judge();
+}
 /* the satellite's picture of a time is there about twenty minutes after it: asked for from then on, and at once while older ones are still to come */
 let left = 1;
 async function lookForPictures() {
@@ -119,10 +177,13 @@ export function answer(track, frames, now = Date.now()) {
     frames: (frames || []).filter((f) => f.storm === STORM.id && f.sat).map(({ t, box, rain, radar }) => ({ t, box, rain, radar }))
   };
 }
+/** The models' tracks and their reckoning, of this storm only. */
+export const forecasts = (j) => (j?.storm === STORM.id ? { updated: j.updated, models: j.models, score: j.score } : { models: [], score: null });
 export const stormTrackerHealth = () => ({ on: Date.now() < UNTIL, updated: kept('track.json')?.updated || null, newest: kept('frames.json')?.at(-1)?.t || null, error: state.error });
 
 export function mountStormTracker(app) {
   app.get('/api/storm-tracker', (req, res) => { res.set('Cache-Control', 'no-cache'); res.json(answer(kept('track.json'), kept('frames.json'))); });
+  app.get('/api/storm-tracker/models', (req, res) => { res.set('Cache-Control', 'no-cache'); res.json(forecasts(kept('models.json'))); });
   const file = (re, dir, end) => (req, res) => {
     if (!re.test(req.params.name)) return res.status(400).json({ error: 'Which picture?' });
     return res.sendFile(path.join(DIR, dir, `${req.params.name}.${end}`), { maxAge: '7d', immutable: true, dotfiles: 'allow' }, (e) => { if (e && !res.headersSent) res.status(404).set('Cache-Control', 'no-store').json({ error: 'It is not kept any more.' }); });
@@ -139,5 +200,5 @@ export function mountStormTracker(app) {
     };
     setTimeout(round, first).unref?.();
   };
-  if (Date.now() >= FROM - 6 * HOUR) { every(3 * MIN, 20e3, lookAtRuns); every(MIN, 40e3, lookForPictures); }
+  if (Date.now() >= FROM - 6 * HOUR) { every(3 * MIN, 20e3, lookAtRuns); every(MIN, 40e3, lookForPictures); every(4 * MIN, 75e3, lookAtForecasts); }
 }
