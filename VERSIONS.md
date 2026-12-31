@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.81.000 | 2026-12-31 | Update | — | Drag the bottom edge of an outlook graphic; a smaller storm tracker on phones | iPhone app and Admin (Dec) |
+| 1.81.001 | 2026-12-31 | Patch | — | Snow Accumulation graphic without a timeline; the graphics' video export works | iPhone app and Admin (Dec) |
+| 1.81.000 | 2026-12-31 | Update | 5281b38 | Drag the bottom edge of an outlook graphic; a smaller storm tracker on phones | iPhone app and Admin (Dec) |
 | 1.80.000 | 2026-12-31 | Update | 231bc2f | Graphic Studio: building areas from the models also fills in the timeline, on the snow and wind graphics | iPhone app and Admin (Dec) |
 | 1.79.001 | 2026-12-31 | Patch | 83c7bbc | ECMWF 9 km: an hour that waits its turn on a busy line is no longer given up | iPhone app and Admin (Dec) |
 | 1.79.000 | 2026-12-31 | Update | 2bd1d1f | Snow Accumulation graphic: several models combined (ICON, ECMWF, GFS or your own choice), main runs only or with their ensembles | iPhone app and Admin (Dec) |

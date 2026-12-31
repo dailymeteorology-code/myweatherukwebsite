@@ -124,7 +124,7 @@ export function ModelPeriod({ cover, hours, model = 'ukv', value, onChange, colo
 
 /** `guide`: the variant's recipe (lib/graphicVariants onMap); `levels`: its base ladder ({ id, short }) lowest first.
     `europe`: on a map of Europe, { box (what is seen of it), fit(shapes) -> a promise of the frame of the event they make }. */
-export default function ModelGuidePanel({ guide, levels, view, europe = null, validDate, timeline, onImport }) {
+export default function ModelGuidePanel({ guide, levels, view, europe = null, validDate, timeline, noTimeline = false, onImport }) {
   const det = europe ? DET.icon_europe : DET.ukv;
   const days = useMemo(() => {
     const out = [], d = new Date();
@@ -134,8 +134,9 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
   const [span, setSpan] = useState(days.includes(validDate) ? validDate : days[0]);
   const [custom, setCustom] = useState(() => ({ from: timeline?.from || '', to: timeline?.to || '' }));
   const [source, setSource] = useState(guide.sources?.[0]?.[0] || 'ens');
-  const [prefs, setPrefs] = useState(() => ({ stat: 'peak', shape: 'smooth', timed: true, fit: true, snowModels: SNOW_FIRST, snowWith: 'both', snowHow: 'middle', ...readPrefs() }));
-  const [marks, setMarks] = useState(true);       // the timeline's stamps marked from the same models
+  const [kept, setPrefs] = useState(() => ({ stat: 'peak', shape: 'smooth', timed: true, fit: true, snowModels: SNOW_FIRST, snowWith: 'both', snowHow: 'middle', ...readPrefs() }));
+  const prefs = noTimeline ? { ...kept, timed: false } : kept;       // without a timeline an area's hours show nowhere
+  const [marks, setMarks] = useState(!noTimeline);       // the timeline's stamps marked from the same models
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
   const [combined, setCombined] = useState(null);   // what the models of the last combined snow forecast brought
@@ -325,11 +326,11 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
           <span className="sg-label">Shapes</span>
           <Seg value={prefs.shape} onChange={pref('shape')} color="#38bdf8" options={Object.entries(SHAPES).map(([k, v]) => [k, v.label])} />
         </div>
-        <div>
+        {!noTimeline && <div>
           <span className="sg-label">Timing</span>
           <Btn sm on={prefs.timed} color="#38bdf8" onClick={() => pref('timed')(!prefs.timed)} title="Give each area its hours, and split areas two spells share">Split by time</Btn>
           <Btn sm on={marks} color="#38bdf8" onClick={() => setMarks((v) => !v)} title={guide.kind === 'gust' ? 'Mark each hour of the timeline with the level of the strongest gust near it' : 'Mark each hour of the timeline with what has settled by then, where snow is falling'}>Fill the timeline</Btn>
-        </div>
+        </div>}
         {europe && (
           <div>
             <span className="sg-label">Map</span>
@@ -357,7 +358,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
         {hasStat ? (prefs.stat === 'mean' ? 'Average shows how long it lasts at each place. ' : 'Peak is the most at any time. ') : ''}
         {prefs.timed ? (guide.kind === 'gust' ? 'Split by time times each area from the same frames. ' : `Split by time times each area by when ${det.name} has snow falling there (within its range). `) : ''}
         Levels follow this graphic's key ({levels.map((l, i) => `${l.short} ${guide.fmt(guide.mins[i])}`).join(', ')}).
-        {isDay && !marks ? ' Picking a day moves the outlook day to it.' : ` The ${isDay ? 'day' : 'period'} becomes the graphic's timeline${marks ? (guide.kind === 'gust' ? ', each hour marked at the strongest gust near it' : guide.kind === 'chance' ? ', each hour marked with the chance reached by then, where snow is falling' : ', each hour marked with what has settled by then, where snow is falling') : ''}.`} A field the server has not built yet takes a minute or two the first time.
+        {noTimeline ? ' The outlook day moves to the day or period picked.' : isDay && !marks ? ' Picking a day moves the outlook day to it.' : ` The ${isDay ? 'day' : 'period'} becomes the graphic's timeline${marks ? (guide.kind === 'gust' ? ', each hour marked at the strongest gust near it' : guide.kind === 'chance' ? ', each hour marked with the chance reached by then, where snow is falling' : ', each hour marked with what has settled by then, where snow is falling') : ''}.`} A field the server has not built yet takes a minute or two the first time.
       </p>
     </div>
   );

@@ -599,11 +599,11 @@ async function graphicFont() {
     preview shows. The caller has already switched its panels to their export look; `setBackdrop` hands them the graphic without its
     glass, blurred, to lay in behind each (studio/graphicGlass). `scales`: largest first; a size the browser cannot draw comes back
     blank rather than failing, so each is checked before it is taken. */
-export async function drawGraphic(node, { background, setBackdrop, scales = [8, 6, 4], width = GRAPHIC_W, height = GRAPHIC_H }) {
+export async function drawGraphic(node, { background, setBackdrop, scales = [8, 6, 4], width = GRAPHIC_W, height = GRAPHIC_H, again = false }) {
   const fontEmbedCSS = (await graphicFont()) || undefined;
   await twoFrames();
   await waitForImages(node);
-  try {
+  if (!again) try {                                                              // `again`: a film's next frame, its glass and pictures at hand
     setBackdrop(await captureBackdrop(node, { width, height, backgroundColor: background, fontEmbedCSS }));
     await twoFrames();
     await waitForImages(node);
@@ -616,7 +616,7 @@ export async function drawGraphic(node, { background, setBackdrop, scales = [8, 
         width, height, pixelRatio,
         backgroundColor: background,                                                    // JPEG has no alpha: the corners outside the frame
         style: { transform: 'none', transformOrigin: 'top left', margin: '0' },         // the preview is scaled to fit; the export is not
-        cacheBust: true,                                                                // past any cached picture that lacks CORS headers
+        cacheBust: !again,                                                               // past any cached picture that lacks CORS headers
         fontEmbedCSS,
       });
       if (hasContent(c)) return c;

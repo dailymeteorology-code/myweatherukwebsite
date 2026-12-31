@@ -16,17 +16,14 @@ import {
   CloudDrizzle, Snowflake, CloudSnow, ThermometerSnowflake, Radar, Save, FolderOpen, Check, Loader2,
   Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2, Wand2,
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
 import { toast } from 'sonner';
-// (html2canvas draws the .webm film's frames, where speed matters more than exactness; the still picture is drawn by the
-// browser itself: graphics/outlookKit's drawGraphic.)
 import { glass, GlassSheen, GlassBackdropContext, GraphicFooter, ukZone } from '@/components/studio/graphicGlass';
 /* what the graphic is drawn from, shared with the storm tool and with the outlooks the site makes by itself (graphics/OutlookGraphic) */
 import {
   GRAPHIC_W, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
   COND_SEVERE_ID, COND_SEVERE, isSevereId, isCondSevereId, STORM_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
   GraphicPhoto, GraphicGrain, GraphicTitle, TitleLine, titleSize, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskAreas, AREA_COVER,
-  waitForImages, drawGraphic, jpegOf,
+  drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { mwuk } from '@/api/mwuk';
 import TimelinePill from '@/components/tcm/StormOutlookTimelinePill';
@@ -135,6 +132,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const [hazardPct, setHazardPct]       = useState({});
   /* The timeline: a window from one date and time to another, its cell size, and what is marked,
      kept by the hour (studio/studioTimeline). The cells and each cell's level derive from it. */
+  const timed = V.timeline !== false;      // a graphic without a timeline keeps only the window, for the model's layer
   const [timeline, setTimeline] = useState(() => defaultTimeline(new Date().toLocaleDateString('en-CA')));
   const SEV = useMemo(() => Object.fromEntries(GRAPHIC_LEVELS.map((l, i) => [l.id, i])), []);
   const timelineStamps = useMemo(() => buildCells(timeline), [timeline]);
@@ -346,7 +344,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
 
   const isRadar = graphicMode === 'radar';
   /* the key lists the severe tiers only once something uses them; the level picker always offers them */
-  const usesSevere = shapes.some((sh) => isSevereId(sh.riskLevel) || isCondSevereId(sh.riskLevel) || sh.cond) || stampOverlays.some(Boolean);
+  const usesSevere = shapes.some((sh) => isSevereId(sh.riskLevel) || isCondSevereId(sh.riskLevel) || sh.cond) || (timed && stampOverlays.some(Boolean));
   const levels = isRadar ? RADAR_LEVELS : GRAPHIC_LEVELS.filter((l) => usesSevere || !(isSevereId(l.id) || isCondSevereId(l.id)));
   const pickLevels = isRadar ? RADAR_LEVELS : GRAPHIC_LEVELS;
   const hazardList = isRadar ? RADAR_HAZARDS : HAZARDS;
@@ -449,40 +447,40 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     const chunks = [];
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     const stopped = new Promise((res) => { recorder.onstop = () => res(); });
-    recorder.start();
-    const sandbox = document.createElement('div');
-    sandbox.style.cssText = `position:fixed;top:0;left:-99999px;width:${GRAPHIC_W}px;height:${graphicH}px;overflow:hidden;z-index:-1;pointerEvents:none;`;
-    sandbox.style.pointerEvents = 'none';
-    const framesPerStamp = 6;
+    const frames = [];      // drawn first and recorded after, at an even pace: drawing one takes far longer than it is shown
+    const framesPerStamp = 3;
     const totalFrames = Math.max(2, N * framesPerStamp);
     try {
       for (let f = 0; f < totalFrames; f++) {
         const ph = Math.min(N - 0.0001, (f / Math.max(1, totalFrames - 1)) * N);
         setPlayhead(ph);
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-        await new Promise(r => setTimeout(r, 15));
-        const clone = graphicRef.current.cloneNode(true);
-        clone.style.transform = 'none'; clone.style.transformOrigin = 'top left';
-        clone.style.margin = '0'; clone.style.flexShrink = '0';
-        clone.style.width = GRAPHIC_W + 'px'; clone.style.height = graphicH + 'px';
-        sandbox.appendChild(clone); document.body.appendChild(sandbox);
-        try {
-          await waitForImages(clone);
-          await new Promise(r => requestAnimationFrame(r));
-          const fc = await html2canvas(clone, { backgroundColor: null, scale: 2, useCORS: true, logging: false, width: GRAPHIC_W, height: graphicH, windowWidth: GRAPHIC_W, windowHeight: graphicH });
-          ctx.clearRect(0, 0, EXPORT_W, EXPORT_H);
-          ctx.drawImage(fc.canvas, 0, 0, EXPORT_W, EXPORT_H);
-          if (track.requestFrame) track.requestFrame();
-        } finally { document.body.removeChild(sandbox); sandbox.removeChild(clone); }
+        const fc = await drawGraphic(graphicRef.current, { background: GRAPHIC_BG, setBackdrop, scales: [2], height: graphicH, again: f > 0 });
+        frames.push(await jpegOf(fc, 0.95));
       }
-    } finally { recorder.stop(); }
+      recorder.start();
+      for (const blob of [...frames, ...Array(5).fill(frames.at(-1))]) {      // the last is held for a moment
+        const pic = await createImageBitmap(blob);
+        ctx.drawImage(pic, 0, 0, EXPORT_W, EXPORT_H); pic.close();
+        if (track.requestFrame) track.requestFrame();
+        await new Promise(r => setTimeout(r, 220));
+      }
+    } catch (err) {
+      console.error('[Studio] video export failed:', err);
+      toast.error('The video could not be made.');
+      recorder.onstop = null; if (recorder.state !== 'inactive') recorder.stop();
+      setIsRecording(false); setExportMode(false); setIsExporting(false); setBackdrop(null); setPlayhead(null);
+      if (wasAnimating) setIsAnimating(true);
+      return;
+    }
+    recorder.stop();
     await stopped;
     const blob = new Blob(chunks, { type: 'video/webm' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = `${V.file}-${validDate}.webm`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setIsRecording(false); setExportMode(false); setIsExporting(false); setPlayhead(null);
+    setIsRecording(false); setExportMode(false); setIsExporting(false); setBackdrop(null); setPlayhead(null);
     if (wasAnimating) setIsAnimating(true);
   };
 
@@ -1026,7 +1024,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               <div className="sg-row">
                 <span className="sg-label" style={{ margin: 0 }}>{V.overlay.period ? 'Hour' : 'Shows'}</span>
                 <select className="sg-input" style={{ width: 'auto', flex: 1 }} value={overlayCell ?? ''} onChange={(e) => setOverlayCell(e.target.value === '' ? null : Number(e.target.value))}>
-                  <option value="">The first marked hour{firstMarked >= 0 ? ` (${timelineStamps[firstMarked].weekday} ${timelineStamps[firstMarked].label}:00)` : ''}</option>
+                  <option value="">{timed ? 'The first marked hour' : 'The first hour'}{timed && firstMarked >= 0 ? ` (${timelineStamps[firstMarked].weekday} ${timelineStamps[firstMarked].label}:00)` : ''}</option>
                   {timelineStamps.map((c, i) => <option key={c.ms} value={i}>{c.weekday} {c.label}:00</option>)}
                 </select>
               </div>
@@ -1036,7 +1034,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               <Seg value={modelLook} onChange={setModelLook} color="#38bdf8" options={Object.entries(SHAPES).map(([id, sh]) => [id, sh.label])} />
             </div>
             {modelStatus && <span className="sg-status" style={{ '--c': modelStatus.state === 'ok' ? '#4ade80' : modelStatus.state === 'error' || modelStatus.state === 'none' ? '#f87171' : '#facc15' }}><i />{modelStatus.text}</span>}
-            <p className="sg-note">{overlay.note} In this graphic's key colours, from {overlay.mins[0]} upwards; {modelSpan ? 'a period shows the strongest of all its hours, and stays put while the timeline plays' : 'it follows the timeline while it plays'}. Smooth and Broad round the bands into fewer, bigger areas, the way the TCM NOVA import shapes its areas.</p>
+            <p className="sg-note">{overlay.note} In this graphic's key colours, from {overlay.mins[0]} upwards; {!timed ? 'a period shows the strongest of all its hours' : modelSpan ? 'a period shows the strongest of all its hours, and stays put while the timeline plays' : 'it follows the timeline while it plays'}. Smooth and Broad round the bands into fewer, bigger areas, the way the TCM NOVA import shapes its areas.</p>
           </div>
         )}
       </Section>
@@ -1044,7 +1042,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
       {!isRadar && (
         <Section id="snow-areas" icon={Pen} color="#a78bfa" title={V.kinds ? 'Areas' : 'Risk areas'} sub={`${shapes.length} drawn · ${LEVEL_LOOKUP[activeRisk]?.short || activeRisk} selected`}>
           <div>
-            <span className="sg-label">{V.kinds ? 'Weather for areas and the timeline' : 'Level for areas and the timeline'}</span>
+            <span className="sg-label">{!timed ? 'Level for areas' : V.kinds ? 'Weather for areas and the timeline' : 'Level for areas and the timeline'}</span>
             <div className="sg-row">
               {pickLevels.map((r) => (
                 <button key={r.id} type="button" className="sg-level" aria-pressed={activeRisk === r.id} style={{ '--c': r.id === COND_SEVERE_ID ? '#94a3b8' : r.color }} onClick={() => setActiveRisk(r.id)}>
@@ -1074,7 +1072,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               options={[['draw', 'Draw', Pen], ['select', 'Select', MousePointer2], ['text', 'Label', Type], ['arrow', 'Arrow', MoveUpRight], ...(V.condSevere === false ? [] : [['cond', 'Conditional', ShieldAlert]])]} />
           </div>
           {mapTool === 'draw' && <p className="sg-note">{V.onLand ? 'Drag on the map to draw an area. It is kept to the land: whatever you draw over the sea is cut off at the coast.' : 'Drag anywhere on the graphic to draw an area in the selected level. Areas can run off the map, under the cards or into the corners.'}</p>}
-          {mapTool === 'select' && <p className="sg-note">Click an area on the graphic to select it, then change it below or drag it to move it. <b>Delete</b> removes it, <b>Esc</b> lets it go. Give areas live at different times their hours and an outline from white to grey: each gets a dashed ring in that shade on the timeline.</p>}
+          {mapTool === 'select' && <p className="sg-note">Click an area on the graphic to select it, then change it below or drag it to move it. <b>Delete</b> removes it, <b>Esc</b> lets it go.{timed && <> Give areas live at different times their hours and an outline from white to grey: each gets a dashed ring in that shade on the timeline.</>}</p>}
           {sel != null && (
             <div className="sg-panel" style={{ borderColor: 'color-mix(in srgb, #a78bfa 50%, transparent)' }}>
               <div className="sg-row" style={{ justifyContent: 'space-between' }}>
@@ -1087,8 +1085,8 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                     onClick={() => patchSelected({ riskLevel: r.id, ...(layerOf(r.id) === 'over' ? { cond: false } : {}) })}><i />{r.short}</button>
                 ))}
               </div>
-              <AreaTimingPanel shape={shapes[sel]} cells={timelineStamps} levelColor={strokeOf({ ...shapes[sel], stroke: null })} onPatch={patchSelected}
-                picking={timingPick} onPicking={(on) => { setTimingPick(on); setTimingAnchor(null); }} />
+              {timed && <AreaTimingPanel shape={shapes[sel]} cells={timelineStamps} levelColor={strokeOf({ ...shapes[sel], stroke: null })} onPatch={patchSelected}
+                picking={timingPick} onPicking={(on) => { setTimingPick(on); setTimingAnchor(null); }} />}
               <div className="sg-row">
                 {V.condSevere !== false && !isSevereId(shapes[sel].riskLevel) && !isCondSevereId(shapes[sel].riskLevel) && <Btn sm on={!!shapes[sel].cond} color="#a78bfa" onClick={() => patchSelected({ cond: !shapes[sel].cond })}>Conditional</Btn>}
                 <Btn sm onClick={() => orderSelected(true)}>To front</Btn>
@@ -1146,7 +1144,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
             <Btn sm icon={Redo2} disabled={!history.canRedo} onClick={history.redo} title="Redo (Ctrl+Y)">Redo</Btn>
             <Btn sm danger icon={Eraser} disabled={!shapes.length} onClick={clearShapes}>Clear areas</Btn>
             <Btn sm on={!showShapes} icon={showShapes ? Eye : EyeOff} onClick={() => setShowShapes((v) => !v)}>{showShapes ? 'Hide areas' : 'Areas hidden'}</Btn>
-            {Math.max(0, ...order) > 1 && <Btn sm icon={Clock} onClick={() => setShapes(shadeByTiming)} title="Outline the timed areas from white (first) to grey (last)">Shade by time</Btn>}
+            {timed && Math.max(0, ...order) > 1 && <Btn sm icon={Clock} onClick={() => setShapes(shadeByTiming)} title="Outline the timed areas from white (first) to grey (last)">Shade by time</Btn>}
             <label className="sg-row" style={{ gap: 6 }}>
               <span className="sg-note">Opacity</span>
               <input type="range" className="sg-range" min="20" max="100" step="5" value={Math.round(drawOpacity * 100)} onChange={(e) => setDrawOpacity(Number(e.target.value) / 100)} style={{ width: 80 }} />
@@ -1161,9 +1159,9 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                 return (
                   <span key={i} className="sg-chipx" onMouseEnter={() => setHoverShape(i)} onMouseLeave={() => setHoverShape(null)}
                     style={{ '--c': s.riskLevel === COND_SEVERE_ID ? '#94a3b8' : m.color, borderStyle: s.cond ? 'dashed' : 'solid', ...(sel === i ? { boxShadow: '0 0 0 2px var(--sg-text)' } : {}) }}>
-                    <button type="button" onClick={() => { setSelectedShape(i); setMapTool('select'); }} title={isTimed(s) ? `Select this area · ${order[i]}${['st', 'nd', 'rd'][order[i] - 1] || 'th'} by time` : 'Select this area (it is outlined on the graphic)'}>
+                    <button type="button" onClick={() => { setSelectedShape(i); setMapTool('select'); }} title={timed && isTimed(s) ? `Select this area · ${order[i]}${['st', 'nd', 'rd'][order[i] - 1] || 'th'} by time` : 'Select this area (it is outlined on the graphic)'}>
                       {s.stroke != null && <span style={{ width: 9, height: 9, borderRadius: '50%', border: `2px solid ${shadeColor(s.stroke)}`, marginRight: 4, boxShadow: '0 0 0 1px rgba(0,0,0,0.45)' }} />}
-                      {m.short}{order[i] ? <sup style={{ marginLeft: 2, fontSize: 9 }}>{order[i]}</sup> : null}
+                      {m.short}{timed && order[i] ? <sup style={{ marginLeft: 2, fontSize: 9 }}>{order[i]}</sup> : null}
                     </button>
                     {canCond && <button type="button" onClick={() => setShapes((prev) => prev.map((sh, j) => (j === i ? { ...sh, cond: !sh.cond } : sh)))} title="Conditional" style={s.cond ? { background: 'rgba(0,0,0,0.3)', color: '#fff' } : undefined}>C</button>}
                     <button type="button" onClick={() => setShapes((prev) => prev.filter((_, j) => j !== i))} aria-label="Delete area"><X /></button>
@@ -1179,11 +1177,11 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
             </div>
           )}
           {showAutoPanel && V.outlook && !basic && <AutoOutlookPanel kind={V.outlook} europe={map.europe} onStart={applyAuto} />}
-          {showGuidePanel && V.guide && !basic && <ModelGuidePanel key={map.europe ? 'europe' : 'uk'} guide={onMap(V.guide, map.europe)} levels={V.levels} view={view} europe={map.europe ? { box: map.box, fit: fitFrame } : null} validDate={validDate} timeline={timeline} onImport={applyGuide} />}
+          {showGuidePanel && V.guide && !basic && <ModelGuidePanel key={map.europe ? 'europe' : 'uk'} guide={onMap(V.guide, map.europe)} levels={V.levels} view={view} europe={map.europe ? { box: map.box, fit: fitFrame } : null} validDate={validDate} timeline={timeline} noTimeline={!timed} onImport={applyGuide} />}
         </Section>
       )}
 
-      {!isRadar && (
+      {!isRadar && timed && (
         <Section id="snow-timeline" icon={Clock} color="#22c55e" title="Timeline" sub={timelineValid?.label || 'Nothing marked yet'}>
           <div className="sg-grid2">
             <Field label="From"><input type="datetime-local" className="sg-input" value={timeline.from} onChange={(e) => setWindow({ from: e.target.value })} /></Field>
@@ -1256,7 +1254,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
       <Section id="snow-export" icon={Download} color="#0ea5e9" title="Save & export">
         <div className="sg-row">
           <Btn primary color="#0ea5e9" icon={isExporting ? Loader2 : Download} disabled={isExporting} onClick={handleDownload}>{isExporting ? 'Exporting…' : 'Download JPG'}</Btn>
-          {!isRadar && !basic && <Btn primary color="#7c3aed" icon={Download} disabled={isExporting} onClick={handleExportVideo} title="Render a WebM of the timeline sweep">Export WebM</Btn>}
+          {!isRadar && !basic && timed && <Btn primary color="#7c3aed" icon={Download} disabled={isExporting} onClick={handleExportVideo} title="Render a WebM of the timeline sweep">Export WebM</Btn>}
         </div>
         {basic && !me && (
           <p className="sg-note">Log in to save your graphics to your account and open them again later. <button type="button" className="sg-link" onClick={() => mwuk.auth.redirectToLogin()}>Log in</button></p>
@@ -1293,8 +1291,8 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
           </span>
           <Btn sm on={mapTool === 'select'} color="#a78bfa" icon={MousePointer2} onClick={() => setMapTool('select')} title="Select an area on the graphic">Select</Btn>
           {sel != null && <Btn sm danger icon={Trash2} onClick={deleteSelected} title="Delete the selected area" />}
-          <span className="sg-sep" />
-          <Btn sm on={isAnimating} color="#22c55e" disabled={isExporting} onClick={() => setIsAnimating((v) => !v)} title="Play the timeline hour by hour">{isAnimating ? '❚❚ Pause' : '▶ Play'}</Btn>
+          {timed && <span className="sg-sep" />}
+          {timed && <Btn sm on={isAnimating} color="#22c55e" disabled={isExporting} onClick={() => setIsAnimating((v) => !v)} title="Play the timeline hour by hour">{isAnimating ? '❚❚ Pause' : '▶ Play'}</Btn>}
         </>
       )}
       <Btn sm icon={Undo2} disabled={!history.canUndo} onClick={history.undo} title="Undo (Ctrl+Z)" />
@@ -1413,11 +1411,11 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
 
             </div>
 
-            {!isRadar && <TimelinePill stamps={timelineStamps} stampRisks={stampRisks} stampOverlays={stampOverlays} levels={GRAPHIC_LEVELS} onStampClick={cycleStamp} rangeAnchor={timingAnchor ?? rangeAnchor} validLabel={timelineValid?.label} playhead={playhead} exportMode={exportMode}
+            {!isRadar && timed && <TimelinePill stamps={timelineStamps} stampRisks={stampRisks} stampOverlays={stampOverlays} levels={GRAPHIC_LEVELS} onStampClick={cycleStamp} rangeAnchor={timingAnchor ?? rangeAnchor} validLabel={timelineValid?.label} playhead={playhead} exportMode={exportMode}
               rings={showShapes ? timingRings(shapes, timelineStamps, strokeOf, sel) : []} />}
 
 
-            {!isRadar && overnightEnabled && (
+            {!isRadar && timed && overnightEnabled && (
               <div style={{
                 ...glass({
                   padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 11,

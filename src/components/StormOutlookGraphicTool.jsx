@@ -7,10 +7,7 @@ import {
   CloudRain, CloudDrizzle, CloudRainWind, Radar, Save, FolderOpen, Check, Loader2, Circle, RefreshCw,
   Type, MoveUpRight, MousePointer2, Redo2, DownloadCloud, FileText, Map as MapIcon, Trash2, Target, Wand2,
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
 import { toast } from 'sonner';
-// (html2canvas draws the .webm film's frames, where speed matters more than exactness; the still picture is drawn by the
-// browser itself: graphics/outlookKit's drawGraphic.)
 import { glass, GlassSheen, GlassBackdropContext, GraphicFooter } from '@/components/studio/graphicGlass';
 /* what the graphic is drawn from, shared with the outlooks the site makes by itself (graphics/OutlookGraphic) */
 import {
@@ -18,7 +15,7 @@ import {
   COND_SEVERE_ID, isSevereId, isCondSevereId, STORM_LEVELS as GRAPHIC_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
   STORM_HAZARDS as HAZARDS, STORM_BG_URL, HailIcon, FloodHouseIcon,
   GraphicPhoto, GraphicGrain, GraphicTitle, TitleLine, titleSize, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea, RiskAreas, AREA_COVER,
-  waitForImages, drawGraphic, jpegOf,
+  drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { mwuk } from '@/api/mwuk';
 import { LEVEL_RANGE } from '@/components/tcm/riskConfig';
@@ -490,40 +487,40 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     const chunks = [];
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     const stopped = new Promise((res) => { recorder.onstop = () => res(); });
-    recorder.start();
-    const sandbox = document.createElement('div');
-    sandbox.style.cssText = `position:fixed;top:0;left:-99999px;width:${GRAPHIC_W}px;height:${graphicH}px;overflow:hidden;z-index:-1;pointerEvents:none;`;
-    sandbox.style.pointerEvents = 'none';
-    const framesPerStamp = 6;
+    const frames = [];      // drawn first and recorded after, at an even pace: drawing one takes far longer than it is shown
+    const framesPerStamp = 3;
     const totalFrames = Math.max(2, N * framesPerStamp);
     try {
       for (let f = 0; f < totalFrames; f++) {
         const ph = Math.min(N - 0.0001, (f / Math.max(1, totalFrames - 1)) * N);
         setPlayhead(ph);
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-        await new Promise(r => setTimeout(r, 15));
-        const clone = graphicRef.current.cloneNode(true);
-        clone.style.transform = 'none'; clone.style.transformOrigin = 'top left';
-        clone.style.margin = '0'; clone.style.flexShrink = '0';
-        clone.style.width = GRAPHIC_W + 'px'; clone.style.height = graphicH + 'px';
-        sandbox.appendChild(clone); document.body.appendChild(sandbox);
-        try {
-          await waitForImages(clone);
-          await new Promise(r => requestAnimationFrame(r));
-          const fc = await html2canvas(clone, { backgroundColor: null, scale: 2, useCORS: true, logging: false, width: GRAPHIC_W, height: graphicH, windowWidth: GRAPHIC_W, windowHeight: graphicH });
-          ctx.clearRect(0, 0, EXPORT_W, EXPORT_H);
-          ctx.drawImage(fc.canvas, 0, 0, EXPORT_W, EXPORT_H);
-          if (track.requestFrame) track.requestFrame();
-        } finally { document.body.removeChild(sandbox); sandbox.removeChild(clone); }
+        const fc = await drawGraphic(graphicRef.current, { background: GRAPHIC_BG, setBackdrop, scales: [2], height: graphicH, again: f > 0 });
+        frames.push(await jpegOf(fc, 0.95));
       }
-    } finally { recorder.stop(); }
+      recorder.start();
+      for (const blob of [...frames, ...Array(5).fill(frames.at(-1))]) {      // the last is held for a moment
+        const pic = await createImageBitmap(blob);
+        ctx.drawImage(pic, 0, 0, EXPORT_W, EXPORT_H); pic.close();
+        if (track.requestFrame) track.requestFrame();
+        await new Promise(r => setTimeout(r, 220));
+      }
+    } catch (err) {
+      console.error('[Studio] video export failed:', err);
+      toast.error('The video could not be made.');
+      recorder.onstop = null; if (recorder.state !== 'inactive') recorder.stop();
+      setIsRecording(false); setExportMode(false); setIsExporting(false); setBackdrop(null); setPlayhead(null);
+      if (wasAnimating) setIsAnimating(true);
+      return;
+    }
+    recorder.stop();
     await stopped;
     const blob = new Blob(chunks, { type: 'video/webm' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = `thunderstorm-outlook-${validDate}.webm`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setIsRecording(false); setExportMode(false); setIsExporting(false); setPlayhead(null);
+    setIsRecording(false); setExportMode(false); setIsExporting(false); setBackdrop(null); setPlayhead(null);
     if (wasAnimating) setIsAnimating(true);
   };
 
