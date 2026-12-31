@@ -131,3 +131,34 @@ print('ok')`;
   const r = spawnSync(py.cmd, ['-X', 'utf8', '-B', '-c', code, here], { env: { ...process.env, ...py.env }, encoding: 'utf8' });
   assert.equal(r.stdout?.trim(), 'ok', r.stderr);
 });
+
+/* the pictures of the tracker (31 Dec 2026): a phone ended the page when all of them stayed unpacked */
+test('only the pictures asked for last are kept, and the others are handed back', async () => {
+  const { fewPictures } = await import('../src/lib/fewPictures.js');
+  const was = [globalThis.fetch, globalThis.createImageBitmap], open = new Set(), stopped = [], sizes = [];
+  globalThis.fetch = async (url, { signal }) => { signal.addEventListener('abort', () => stopped.push(url)); if (url === 'none') return { ok: false, status: 404 }; return { ok: true, blob: async () => url }; };
+  globalThis.createImageBitmap = async (file, o) => { sizes.push(o.resizeWidth || 0); const b = { file, close: () => open.delete(file) }; open.add(file); return b; };
+  try {
+    const p = fewPictures(3);
+    for (let i = 0; i < 61; i += 1) assert.equal((await p.get(`a${i}`)).file, `a${i}`);
+    assert.deepEqual([...open].sort(), ['a58', 'a59', 'a60']);
+    assert.equal(p.size, 3);
+    /* asked for again it is the newest, and the same one */
+    assert.equal(await p.get('a58'), await p.get('a58'));
+    await p.get('b');
+    assert.deepEqual([...open].sort(), ['a58', 'a60', 'b']);
+    /* dragged past: what is still on its way is stopped, and does not stay when it comes all the same */
+    const many = Array.from({ length: 20 }, (_, i) => p.get(`c${i}`).then(() => 1, () => 0)), came = await Promise.all(many);
+    assert.equal(came.reduce((a, b) => a + b), 3);
+    assert.deepEqual([...open].sort(), ['c17', 'c18', 'c19']);
+    assert.ok(stopped.includes('c0'));
+    /* one that is not there is asked for again the next time */
+    await assert.rejects(p.get('none'));
+    assert.ok(p.size <= 3);
+    /* a smaller one is another picture */
+    assert.notEqual(await p.get('d'), await p.get('d', 1024));
+    assert.deepEqual(sizes.slice(-2), [0, 1024]);
+    p.clear();
+    assert.equal(open.size, 0);
+  } finally { [globalThis.fetch, globalThis.createImageBitmap] = was; }
+});

@@ -85,7 +85,7 @@ export function loadGround() {
 function boxOf(a) { let w = 1e9, e = -1e9, s = 1e9, n = -1e9; for (let i = 0; i < a.length; i += 2) { w = Math.min(w, a[i]); e = Math.max(e, a[i]); s = Math.min(s, a[i + 1]); n = Math.max(n, a[i + 1]); } return { w, e, s, n }; }
 
 const kept = new Map();
-/** A layer as values on all the squares (NaN over the sea). The last few are kept. */
+/** A layer as values on all the squares (NaN over the sea). The last few are kept, each of them twenty megabytes. */
 export function loadLayer(fine, id) {
   const key = `${fine.stamp} ${id}`;
   if (kept.has(key)) { const p = kept.get(key); kept.delete(key); kept.set(key, p); return p; }
@@ -97,7 +97,7 @@ export function loadLayer(fine, id) {
     return out;
   }).catch((e) => { kept.delete(key); throw e; });
   kept.set(key, p);
-  while (kept.size > 6) kept.delete(kept.keys().next().value);
+  while (kept.size > (globalThis.innerWidth < 768 ? 2 : 4)) kept.delete(kept.keys().next().value);
   return p;
 }
 /** The value of a layer at a place of the map: the square it is on, or the nearest land within 3 km. */
@@ -175,7 +175,7 @@ export function drawFine(ctx, { W, H, view: v, a, id, ground, light = true, q = 
   const w = Math.max(1, Math.round(W * q)), h = Math.max(1, Math.round(H * q)), cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   cv.getContext('2d').putImageData(paint(w, h, { ...v, m: (v.m * W) / w }, { a, shade: ground.shade, scale, light }), 0, 0);
-  ctx.save(); ctx.clip(all, 'nonzero'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(cv, 0, 0, W, H); ctx.restore();
+  ctx.save(); ctx.clip(all, 'nonzero'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(cv, 0, 0, W, H); ctx.restore(); cv.width = 0;
   ctx.globalAlpha = 0.4; ctx.lineWidth = 0.55 * size; ctx.stroke(all); ctx.globalAlpha = 1;                      // the counties, faint; the coast is theirs too
 
   const taken = [...keep], free = (x0, y0, x1, y1) => { if (x0 < 3 || y0 < 3 || x1 > W - 3 || y1 > H - 3) return false; for (const t of taken) if (x0 < t[2] && x1 > t[0] && y0 < t[3] && y1 > t[1]) return false; taken.push([x0, y0, x1, y1]); return true; };

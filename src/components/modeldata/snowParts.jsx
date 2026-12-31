@@ -95,7 +95,9 @@ export async function pictureFile(W, H, draw) {
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   await draw(cv.getContext('2d'));
-  return new Promise((r) => cv.toBlob(r, 'image/png'));
+  const file = await new Promise((r) => cv.toBlob(r, 'image/png'));
+  cv.width = 0;                                                      // (its memory back at once)
+  return file;
 }
 /* the hour of an update, for a file's name */
 export const fileStamp = (iso) => `${iso.slice(0, 16).replace(/[-:]/g, '')}Z`;

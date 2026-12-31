@@ -18,6 +18,7 @@ import { useSectionActive } from '@/components/app/sectionActive';
 import { ChartHead } from './longrange/LrInfo';
 import { useUnits } from '@/components/useUnits';
 import { CanvasOverlay } from '@/lib/canvasOverlay';
+import { emptyCanvases, fewPictures, meltEdges } from '@/lib/fewPictures';
 import { pictureTurn } from '@/lib/pictureTurn';
 import { localPlaces } from '@/lib/location/places';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES, radarTypeOf } from '@/lib/modelViewer';
@@ -75,15 +76,12 @@ const Key = ({ radar }) => (
   </div>
 );
 
-/* pictures already fetched: the next step of the bar is there at once */
-const got = new Map();
-function image(url) {
-  if (got.has(url)) return got.get(url);
-  const p = new Promise((ok, no) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().then(() => ok(i), () => ok(i)) : ok(i)); i.onerror = () => { got.delete(url); no(new Error('no picture')); }; i.src = url; });
-  got.set(url, p);
-  if (got.size > 90) got.delete(got.keys().next().value);
-  return p;
-}
+/* the pictures round the moment on show: the next steps of the bar are there at once, and no more are kept than that (lib/fewPictures.js) */
+const pictures = fewPictures(L.Browser.mobile ? 7 : 12), image = (url, wide) => pictures.get(url, wide);
+/* on a phone a satellite picture is half as large while they play, and whole again as they stop */
+const PLAYED = L.Browser.mobile ? 1024 : 0;
+/* one of its own, for the picture to save: it is drawn again and again while it is framed */
+const own = (url) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('no picture')); i.src = url; });
 /* asked for with the west side of its box: a picture that was taken again round another place is another picture */
 const satUrl = (s) => `${API}/sat/${stampOf(s.ms)}.webp?w=${s.box[0]}`, rainUrl = (s) => `${API}/rain/${stampOf(s.ms)}.png?w=${s.box[0]}`;
 const PICKED = 'mwuk_storm_models';
@@ -128,7 +126,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     document.addEventListener('visibilitychange', seen);
     return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', seen); };
   }, [active]);
-  useEffect(() => { if (!active) setPlay(false); }, [active]);
+  useEffect(() => { if (!active) { setPlay(false); pictures.clear(); } }, [active]);
 
   const track = data?.track, over = data?.state === 'over';
   const bar = useMemo(() => steps(data?.frames, track, over ? data.frames?.at(-1)?.ms : now), [data, track, over, now]);
@@ -147,7 +145,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     L.tileLayer(LABELS, { pane: 'names', opacity: 0.85, maxNativeZoom: 9 }).addTo(m);
     const none = [[54, -41], [55, -40]];
     const cv = document.createElement('canvas'); cv.width = 2; cv.height = 2;
-    layer.current = { sat: pictureTurn(m, { pane: 'sat', className: 'st-sat' }), cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false, className: 'st-rain' }).addTo(m), lines: L.layerGroup().addTo(m), models: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
+    layer.current = { sat: pictureTurn(m, { pane: 'sat', melt: true }), cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false }).addTo(m), lines: L.layerGroup().addTo(m), models: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
     map.current = m;
     m.on('dragstart', () => setFollow(false));
     if (L.Browser.mobile) m.on('click', () => setFull(true));
@@ -158,12 +156,12 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
       const all = (o.land.features || [o.land]).flatMap((f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates));
       const near = all.filter(([r]) => { const x = r.map((p) => p[0]), y = r.map((p) => p[1]); return Math.max(...x.slice(0, 5000)) > -100 && Math.min(...x.slice(0, 5000)) < 50 && Math.max(...y.slice(0, 5000)) > 24; });
       const land = { type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: near } };
-      L.geoJSON(land, { pane: 'land', interactive: false, renderer: L.canvas({ pane: 'land', padding: 0.4 }), style: { stroke: false, fillColor: '#263449', fillOpacity: 1 } }).addTo(m);
-      L.geoJSON(land, { pane: 'coast', interactive: false, renderer: L.canvas({ pane: 'coast', padding: 0.4 }), style: { color: 'rgba(255,255,255,0.62)', weight: 0.9, fill: false } }).addTo(m);
+      L.geoJSON(land, { pane: 'land', interactive: false, renderer: L.canvas({ pane: 'land', padding: 0.25 }), style: { stroke: false, fillColor: '#263449', fillOpacity: 1 } }).addTo(m);
+      L.geoJSON(land, { pane: 'coast', interactive: false, renderer: L.canvas({ pane: 'coast', padding: 0.25 }), style: { color: 'rgba(255,255,255,0.62)', weight: 0.9, fill: false } }).addTo(m);
     }).catch(() => { /* the names and the pictures do without */ });
     const ro = new ResizeObserver(() => m.invalidateSize({ animate: false }));
     ro.observe(el.current);
-    return () => { alive = false; ro.disconnect(); m.remove(); map.current = null; };
+    return () => { alive = false; ro.disconnect(); emptyCanvases(m.getContainer()); m.remove(); map.current = null; pictures.clear(); };
   }, []);
 
   /* ── the storm in the middle of what is free of the panels ── */
@@ -226,18 +224,18 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     const l = layer.current, mine = (turn.current += 1);
     if (!step || !l.sat) return;
     if (ahead) { l.sat.hide(); l.rain.setOpacity(0); setShown(step.ms); return; }
-    Promise.all([satOn ? image(satUrl(step)) : null, rainOn && step.rain ? image(rainUrl(step)).catch(() => null) : null]).then(([sat, rain]) => {
+    Promise.all([satOn ? image(satUrl(step), play ? PLAYED : 0) : null, rainOn && step.rain ? image(rainUrl(step)).catch(() => null) : null]).then(([sat, rain]) => {
       if (turn.current !== mine || !map.current) return;
       const b = boxOf(step.box);
-      if (satOn) l.sat.show(satUrl(step), sat, b); else l.sat.hide();
+      if (satOn) l.sat.show(`${satUrl(step)} ${sat.width}`, sat, b); else l.sat.hide();
       if (rain) {
-        const half = play ? 2 : 1, W = Math.round(rain.naturalWidth / half), H = Math.round(rain.naturalHeight / half), { cv } = l;
+        const half = play ? 2 : 1, W = Math.round((rain.naturalWidth || rain.width) / half), H = Math.round((rain.naturalHeight || rain.height) / half), { cv } = l;
         if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
         const g = cv.getContext('2d', { willReadFrequently: true });
         g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'copy'; g.drawImage(rain, 0, 0, W, H);
         const d = g.getImageData(0, 0, W, H), px = new Uint32Array(d.data.buffer), c = colours();
         for (let i = 0; i < px.length; i += 1) px[i] = c[px[i] & 255];
-        g.putImageData(d, 0, 0);
+        g.putImageData(d, 0, 0); meltEdges(g, W, H);
         l.rain.setBounds(b); l.rain.setOpacity(1);
       } else l.rain.setOpacity(0);
       setShown(step.ms);
@@ -317,7 +315,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     if (shown !== step.ms) return undefined;
     const next = ahead ? (idx + 1 < bar.length ? idx + 1 : 0) : idx + 1 <= last ? idx + 1 : 0;
     const t = setTimeout(() => setAt(bar[next].ms), idx === last ? 1500 : 420);
-    for (let i = 1; i <= 3; i += 1) { const s = bar[idx + i]; if (s?.kind === 'seen') { if (on.sat) image(satUrl(s)).catch(() => {}); if (on.rain && s.rain) image(rainUrl(s)).catch(() => {}); } }
+    for (let i = 1; i <= 2; i += 1) { const s = bar[idx + i]; if (s?.kind === 'seen') { if (on.sat) image(satUrl(s), PLAYED).catch(() => {}); if (on.rain && s.rain) image(rainUrl(s)).catch(() => {}); } }
     return () => clearTimeout(t);
   }, [play, shown, step, idx, bar, last, ahead, on.sat, on.rain]);
   const toggle = () => { if (play) { setPlay(false); if (idx === last) setAt(null); } else { if (idx >= last || ahead) setAt(bar[0].ms); setPlay(true); } };
@@ -360,7 +358,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     setPlay(false); setOpen(false); setChoosing(false);
     const b = el.current.getBoundingClientRect(), dock = full ? root.current.querySelector('.st-dock')?.getBoundingClientRect() : null, top = root.current.querySelector('.st-top')?.getBoundingClientRect();
     const y0 = full && top ? Math.max(0, top.bottom - b.top) : 0, y1 = dock ? Math.max(y0 + 60, dock.top - b.top) : b.height, corner = (x, y) => { const p = m.containerPointToLatLng([x, y]); return world(p.lat, p.lng); }, a = corner(0, y0), z = corner(b.width, y1);
-    const url = lineKey && `${API}/lines/${lineKey.stamp}.json?of=${encodeURIComponent(lineKey.of)}`, [sat, lines] = await Promise.all([satOn ? image(satUrl(step)).catch(() => null) : null, url ? kept.current.get(url) : null]);
+    const url = lineKey && `${API}/lines/${lineKey.stamp}.json?of=${encodeURIComponent(lineKey.of)}`, [sat, lines] = await Promise.all([satOn ? own(satUrl(step)).catch(() => null) : null, url ? kept.current.get(url) : null]);
     let rain = null;
     if (rainOn && step.rain && shown === step.ms) { rain = document.createElement('canvas'); rain.width = l.cv.width; rain.height = l.cv.height; rain.getContext('2d').drawImage(l.cv, 0, 0); }
     const unit = metric ? 'km' : 'miles', first = !over && !ahead ? reachesUk(track) : null;
@@ -387,6 +385,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
       <div ref={root} className={`st${full ? ' is-full' : ''}${t.flat ? ' is-flat' : ''}`} {...(full ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Live tracker, full screen' } : {})}>
         <div ref={el} className="st-map" aria-label={`Live map of ${data?.storm?.name || 'the storm'}`} />
         <div className="st-top">
+          <img className="st-logo" src="/icons/logo-320.webp" alt="MyWeatherUK" draggable={false} />
           <div className="st-name">
             {full && <b className="lq-title">{data?.storm?.name || 'Live tracker'}</b>}
             <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? (data.forecast ? `Forecast: ICON, ${hhmm(Date.parse(data.forecast.run))} run` : 'Forecast: pressure lines and centre') : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier pictures') : 'Live storm tracker'}</p>

@@ -192,8 +192,12 @@ function AppFrame() {
      2026, the user: Radar "basically instant", TCM "much much faster"): the radar's newest scan fetched
      (components/radar/radarFeed.js), then each tab made, hidden, with its map laid out and its picture drawn, so a
      tap only has to show it. One at a time, each when the phone has a moment. */
+  const snow = /^\/snowwatch\/?$/i.test(location.pathname);
   useEffect(() => {
     if (!window.matchMedia?.(PHONE_Q).matches) return undefined;
+    /* Snow Watch has the phone to itself (31 Dec 2026, the user: "the constant crashing on mobile"): nothing is made ready behind it, and what was and has
+       never been opened goes. It is made ready again when Snow Watch is left. */
+    if (snow) { setKept((k) => (Object.values(k).some((l) => l.key === 'ahead') ? Object.fromEntries(Object.entries(k).filter(([, l]) => l.key !== 'ahead')) : k)); return undefined; }
     const timers = [], idles = [];
     const later = (fn) => idles.push(window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 500));
     const ahead = (id, pathname, ms) => timers.push(setTimeout(() => later(() => setKept((k) => (k[id] ? k
@@ -202,7 +206,7 @@ function AppFrame() {
     ahead('radar', '/Radar', 2600);
     ahead('tcm', '/TCMOutlooks', 6000);
     return () => { timers.forEach(clearTimeout); idles.forEach((h) => (window.cancelIdleCallback || clearTimeout)(h)); };
-  }, []);
+  }, [snow]);
   useEffect(() => {
     if (active) setKept((k) => (k[active] === location ? k : { ...k, [active]: location }));
   }, [active, location]);

@@ -1215,8 +1215,9 @@ export default function ModelData() {
   const run = isObs ? obsRun : isLive ? liveRun : model?.runs?.find((r) => r.run === curRunIso) || (model?.runs?.length ? defaultRun(model) : null);
   const fieldKey = isProb ? preset.field : varKey;
   const fmeta = isProb ? cat?.ens_fields?.[preset.field] : null;
-  /* the frames wanted: this model, run and variable (made on demand on the server) */
-  const key = !timeSteps && run && model && !lockedModel(model) && (isProb ? model.fields : model.variables)?.includes(fieldKey)
+  /* the frames wanted: this model, run and variable (made on demand on the server). None under Snow Watch, which covers the map: both at once were too much
+     for a phone (31 Dec 2026) */
+  const key = mode !== 'snow' && !timeSteps && run && model && !lockedModel(model) && (isProb ? model.fields : model.variables)?.includes(fieldKey)
     ? `${model.id}/${runTag(run.run)}/${fieldKey}` : null;                                   // not of a layer this model lacks, on the way to one it has
   /* A chance is counted on the server (29 Dec 2026: a phone used to fetch every member, over 300 MB a run), so another threshold is other
      maps. They are asked for as the slider rests, or every 0.4 s while it moves, the step on screen first; until that one is in the map stays
@@ -1303,7 +1304,7 @@ export default function ModelData() {
   useEffect(() => {
     const again = heldKey.current === key;                  // the same layer, another question: its maps stay until the first of the new is in
     heldKey.current = key;
-    if (!key) return undefined;
+    if (!key) { if (mode === 'snow') { setFrames({}); colourCache.current.clear(); contourCache.current.clear(); } return undefined; }
     const [m, rt, v] = key.split('/');
     const ac = new AbortController();
     let alive = true, timer = 0, asking = false, behindPolls = 0, first = true;

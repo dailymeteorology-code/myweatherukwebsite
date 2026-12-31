@@ -9,12 +9,13 @@
    place somebody looks for (SnowPlace.jsx), which is then a town of the list and a pin on the maps too. The server makes the numbers again whenever an ensemble has a
    new run (server/snowwatch) and this page asks for the newest every two minutes. All the drawing is in lib/snowWatch.js and lib/snowPlace.js,
    the pictures to download included (snowPoster.js). Every amount of snow is the snow that lies. */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, MapPin, Pause, Play, Plus } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
 import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWidth } from './snowParts';
 import { followed } from '@/components/StormTrackerLink';
+import { emptyCanvases } from '@/lib/fewPictures';
 import { lazyPage } from '@/lib/lazyPage';
 import SnowDetail from './SnowDetail';
 import SnowOutlooks from './SnowOutlooks';
@@ -137,7 +138,7 @@ function Swarm({ t, phone, watch, hot, setHot }) {
       ground.current = cv;
       paint();
     }).catch(() => { /* drawn with the next update */ });
-    return () => { on = false; };
+    return () => { on = false; if (ground.current) { ground.current.width = 0; ground.current = null; } };
   }, [width, H, view, watch, t.light, dot, paint]);
   /* it moves only while it can be seen */
   useEffect(() => {
@@ -423,7 +424,10 @@ export default function SnowWatch({ t, phone, style, ask, onAsked }) {
   }, [data?.watch, mine, fine]);
   const lat = useMemo(() => { if (!watch) return null; const r = reach(watch) || [48, 55]; return Math.max(r[0], Math.min(r[1], put ?? Math.round((watch.crosses?.lat ?? 51) * 20) / 20)); }, [watch, put]);
   useEffect(() => { setHot(null); }, [watch]);
-  const card = { ...t.glass, borderRadius: t.flat ? 14 : 22, padding: phone ? '14px 14px 16px' : '16px 20px 20px', minWidth: 0 };
+  const page = useRef(null);
+  useLayoutEffect(() => { const el = page.current; return () => emptyCanvases(el); }, []);
+  /* no frosted glass here: the page is many screens tall, and blurring what is behind all of it took more of a phone's memory than the rest of the site */
+  const card = { ...t.glass, backdropFilter: 'none', WebkitBackdropFilter: 'none', background: t.light ? '#FAFCFF' : '#0C1421', borderRadius: t.flat ? 14 : 22, padding: phone ? '14px 14px 16px' : '16px 20px 20px', minWidth: 0 };
   const two = { display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(min(430px, 100%), 1fr))', gap: phone ? 24 : '26px 34px', alignItems: 'start' };
   const picture = async () => {
     const { POSTER, drawPoster } = await import('@/lib/snowPoster');
@@ -432,8 +436,8 @@ export default function SnowWatch({ t, phone, style, ask, onAsked }) {
   const rule = { borderTop: `1px solid ${t.line}`, paddingTop: phone ? 16 : 18 };
   const silent = watch?.sources.filter((s) => !s.gives.includes('snow')).map((s) => s.name) || [];
   return (
-    <div className="md-noscroll" style={{ ...style, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', borderRadius: t.flat ? 0 : 24,
-      background: t.light ? 'rgba(226,235,245,0.94)' : 'rgba(6,11,20,0.94)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' }}>
+    <div ref={page} className="md-noscroll" style={{ ...style, overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', borderRadius: t.flat ? 0 : 24,
+      background: t.light ? '#DDE7F2' : '#070C15' }}>
       {!watch && (
         <div style={{ ...card, display: 'flex', gap: 10, alignItems: 'center', fontSize: 13, color: t.ink2 }}>
           {!err && <Loader2 className="animate-spin" style={{ width: 16, height: 16 }} />}{err || (data ? 'The forecasts are being put together: back in a few minutes.' : 'Loading Snow Watch…')}
