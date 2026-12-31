@@ -1,8 +1,8 @@
 /* The stream's picture (30 Dec 2026): 1920 by 1080, made smaller or larger to fit its window. Scenes lie under the theme's border, the overlays over both, and
    the weather that takes it from one scene to the next over everything. The control panel's window, an iPad's and this one all show the same show. */
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import LiveMap, { MAPS } from './LiveMap';
-import Overlays, { WARN_ICON, midnight, useLeft } from './Overlays';
+import Overlays, { WARN_ICON, camsOver, midnight, useLeft } from './Overlays';
 import { Backdrop, Edge } from './Theme';
 import { Shape, Shapes, under } from './Draw';
 import WxIcon from '@/components/location/WxIcon';
@@ -17,33 +17,10 @@ import { painter, sway } from './transitions';
 import { moving } from './glide';
 import './live.css';
 import Music from './Player';
+import { Camera, Note, Own } from './Camera';
+import { nowMs } from './clock';
 
 /* ── what stands in a slot ── */
-const Note = ({ icon, children }) => <div className="ls-note"><img src="/logo.png" alt="" /><p>{children}</p>{icon}</div>;
-
-function Camera({ stream, cam = {}, wait, tall, sound, onReady }) {
-  const v = useRef(null), b = useRef(null), [shape, setShape] = useState(null), done = useRef(onReady); done.current = onReady;
-  useEffect(() => {
-    if (!stream) return undefined;
-    const e = v.current; let alive = true;
-    for (const x of [e, b.current]) if (x && x.srcObject !== stream) { x.srcObject = stream; x.play().catch(() => {}); }
-    const size = () => { if (alive && e.videoWidth) { setShape(e.videoWidth / e.videoHeight); done.current?.(); } };
-    e.addEventListener('resize', size); e.addEventListener('loadeddata', size); size();
-    return () => { alive = false; e.removeEventListener('resize', size); e.removeEventListener('loadeddata', size); };
-  }, [stream]);
-  /* the sound may only be on once this window has been touched: it is tried again at each press */
-  useEffect(() => { const e = v.current; if (!e) return undefined; e.muted = !sound; e.volume = Math.max(0, Math.min(1, cam.volume ?? 1)); if (!sound) return undefined; const go = () => e.play().catch(() => { e.muted = true; e.play().catch(() => {}); }); go(); const again = () => { e.muted = false; go(); }; window.addEventListener('pointerdown', again); return () => window.removeEventListener('pointerdown', again); }, [sound, cam.volume, stream]);
-  const turn = cam.turn || 0, side = turn % 180 !== 0, ratio = shape ? (side ? 1 / shape : shape) : 1.78, whole = cam.fit === 'whole' || (cam.fit !== 'fill' && !tall && ratio < 1);
-  const box = useRef(null), [dim, setDim] = useState([16, 9]);
-  useEffect(() => { const ro = new ResizeObserver(() => box.current && setDim([box.current.offsetWidth, box.current.offsetHeight])); ro.observe(box.current); return () => ro.disconnect(); }, []);
-  const size = side ? { width: dim[1], height: dim[0], left: (dim[0] - dim[1]) / 2, top: (dim[1] - dim[0]) / 2 } : { width: dim[0], height: dim[1], left: 0, top: 0 };
-  return (<div className="ls-cam" ref={box}>
-    {whole && <video ref={(e) => { b.current = e; if (e && stream && e.srcObject !== stream) { e.srcObject = stream; e.play().catch(() => {}); } }} muted playsInline autoPlay className="soft" />}
-    <video ref={v} muted playsInline autoPlay style={{ ...size, objectFit: whole ? 'contain' : 'cover', transform: `rotate(${turn}deg) scale(${(cam.mirror ? -1 : 1) * (cam.zoom || 1)},${cam.zoom || 1})`, visibility: stream ? 'visible' : 'hidden' }} />
-    {!stream && <Note>{wait}</Note>}
-  </div>);
-}
-
 /* a page of the website: at the width of a computer or of a phone, made to fit; where it is gone and how far it is scrolled is the show's, so that every window has it */
 const BARE = '.sticky.top-0[class~="md:block"],header.sticky[class~="md:hidden"],.app-tabbar,.atb,[data-app-tabbar]{display:none!important}html,body *{scrollbar-width:none}';
 /* what scrolls: the page itself or, on a page that fills the window, the largest part of it that does */
@@ -61,12 +38,12 @@ function Page({ slot, at, set, canMove, onReady }) {
   const dress = () => { const w = where(); if (!w?.document?.head) return; let s = w.document.getElementById('ls-bare'); if (slot.menu) s?.remove(); else if (!s) { s = w.document.createElement('style'); s.id = 'ls-bare'; s.textContent = BARE; w.document.head.append(s); } };
   useEffect(() => { dress(); }); // eslint-disable-line react-hooks/exhaustive-deps
   /* the panel opened another page, or another window followed a link */
-  useEffect(() => { const w = where(); if (!w || !slot.path || said.current === slot.path) return; said.current = slot.path; if (w.location.pathname + w.location.search + w.location.hash !== slot.path) { held.current = Date.now() + 1500; w.location.assign(slot.path); } }, [slot.path]);
-  useEffect(() => { const w = where(); if (!w || slot.y == null) return; const e = scroller(w), y = (slot.y / 100) * Math.max(1, e.scrollHeight - e.clientHeight); if (Math.abs(e.scrollTop - y) > 6) { held.current = Date.now() + 900; e.scrollTo({ top: y, behavior: 'smooth' }); } }, [slot.y]);
+  useEffect(() => { const w = where(); if (!w || !slot.path || said.current === slot.path) return; said.current = slot.path; if (w.location.pathname + w.location.search + w.location.hash !== slot.path) { held.current = nowMs() + 1500; w.location.assign(slot.path); } }, [slot.path]);
+  useEffect(() => { const w = where(); if (!w || slot.y == null) return; const e = scroller(w), y = (slot.y / 100) * Math.max(1, e.scrollHeight - e.clientHeight); if (Math.abs(e.scrollTop - y) > 6) { held.current = nowMs() + 900; e.scrollTo({ top: y, behavior: 'smooth' }); } }, [slot.y]);
   useEffect(() => {
     if (!canMove) return undefined;
     const t = setInterval(() => {
-      const w = where(); if (!w || Date.now() < held.current || w.document.readyState === 'loading') return;
+      const w = where(); if (!w || nowMs() < held.current || w.document.readyState === 'loading') return;
       dress();
       const p = w.location.pathname + w.location.search + w.location.hash, e = scroller(w), y = +Math.max(0, Math.min(100, (e.scrollTop / Math.max(1, e.scrollHeight - e.clientHeight)) * 100)).toFixed(1), ops = [];
       if (/^\/livestream/i.test(p)) { w.history.back(); return; }
@@ -79,16 +56,6 @@ function Page({ slot, at, set, canMove, onReady }) {
   return (<div className="ls-page" ref={box}>{dim && <iframe ref={fr} title="Website" name="mwuk-on-air" src={first.current} style={{ width: wide, height: dim[1] / k, transform: `scale(${k})` }} onLoad={() => { dress(); setTimeout(() => onReady?.(), 700); }} />}</div>);
 }
 
-/* this computer's own screen or camera: only the window it was chosen in has it */
-const own = { screen: null, webcam: null }, ownSubs = new Set();
-const keepOwn = (k, s) => { own[k]?.getTracks().forEach((t) => t.stop()); own[k] = s; if (s) s.getVideoTracks()[0]?.addEventListener('ended', () => { if (own[k] === s) keepOwn(k, null); }); ownSubs.forEach((f) => f()); };
-function Own({ kind, canMove, cam, tall, onReady }) {
-  const s = useSyncExternalStore((f) => { ownSubs.add(f); return () => ownSubs.delete(f); }, () => own[kind]), [no, setNo] = useState(null);
-  const pick = async () => { setNo(null); try { keepOwn(kind, kind === 'screen' ? await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true }) : await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } } })); } catch (e) { setNo(e?.name === 'NotAllowedError' ? 'Not allowed. Press again and choose Allow.' : 'It could not be opened.'); } };
-  useEffect(() => { if (!s) onReady?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (s) return <Camera stream={s} cam={kind === 'screen' ? { fit: 'whole' } : cam} tall={tall} onReady={onReady} />;
-  return <Note icon={canMove ? <button type="button" className="ls-pick" onClick={pick}>{kind === 'screen' ? 'Choose the window or screen' : "Turn on this computer's camera"}</button> : null}>{no || (kind === 'screen' ? "This computer's screen" : "This computer's camera")}</Note>;
-}
 function Title({ slot }) { return <div className="ls-title"><img src="/logo.png" alt="MyWeatherUK" /><h1>{slot.title || 'MyWeatherUK'}</h1>{slot.text && <p>{slot.text}</p>}</div>; }
 function Count({ slot }) { const left = useLeft(slot.to || midnight()); return <div className="ls-title count"><p>{slot.title || 'Starting in'}</p>{left && (left.over ? <h1>{slot.text || 'Here we go'}</h1> : <h1 className="num">{left.days > 0 && <>{left.days}<small>{left.days === 1 ? 'day' : 'days'}</small></>}{left.text}</h1>)}</div>; }
 function Warned({ show, set, canMove }) {
@@ -134,7 +101,7 @@ function Pen({ show, set, k, root }) {
   const find = (e) => { let best = null; for (const m of MAPS) { const r = m.el.getBoundingClientRect(), s = m.el.closest('.ls-scene'); if (s?.dataset.on === '1' && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom && (!best || r.width < best.r.width)) best = { m, r }; } if (!best) return { on: 'screen', from: (x) => { const [a, b] = spot(x); return [+((a / W) * 100).toFixed(2), +((b / H) * 100).toFixed(2)]; }, to: (p) => [(p[0] / 100) * W, (p[1] / 100) * H], off: [0, 0] };
     const { m } = best, off = () => { const q = m.el.getBoundingClientRect(), z = root.current.getBoundingClientRect(); return [(q.left - z.left) / k, (q.top - z.top) / k]; }, s = best.r.width / m.el.offsetWidth;
     return { on: 'map', from: (x) => { const q = m.el.getBoundingClientRect(), l = m.map.containerPointToLatLng([(x.clientX - q.left) / s, (x.clientY - q.top) / s]); return [+l.lat.toFixed(4), +l.lng.toFixed(4)]; }, to: (p) => { const q = m.map.latLngToContainerPoint([p[0], p[1]]), o = off(), z = s / k; return [q.x * z + o[0], q.y * z + o[1]]; } }; };
-  const put = (o) => set(['draw', space.current.on, newId('d')], { ...o, by: Date.now() });
+  const put = (o) => set(['draw', space.current.on, newId('d')], { ...o, by: nowMs() });
   const style = () => ({ k: tool.k, c: tool.c || '#ffffff', w: tool.w || 6 });
   const down = (e) => {
     if (e.button || !tool?.k) return;
@@ -149,7 +116,7 @@ function Pen({ show, set, k, root }) {
   };
   const rub = (e) => { const s = find(e), q = spot(e); for (const on of s.on === 'map' ? ['map', 'screen'] : ['screen']) { const all = show.draw?.[on], to = on === 'map' ? s.to : (p) => [(p[0] / 100) * W, (p[1] / 100) * H], id = under(all, to, q); if (id) { set(['draw', on, id], null); return; } } };
   const lastAim = useRef(0);
-  const aim = (e) => { const t = performance.now(); if (t - lastAim.current < 35) return; lastAim.current = t; const [x, y] = spot(e); set(['aim'], { x: +x.toFixed(0), y: +y.toFixed(0), t: Date.now() }); };
+  const aim = (e) => { const t = performance.now(); if (t - lastAim.current < 35) return; lastAim.current = t; const [x, y] = spot(e); set(['aim'], { x: +x.toFixed(0), y: +y.toFixed(0), t: nowMs() }); };
   const move = (e) => {
     const g = now.current; if (!g) return; if (g.rub) { rub(e); return; } if (g.point) { aim(e); return; }
     const q = spot(e), p = space.current.from(e); if (['line', 'circle', 'box'].includes(tool.k)) g.pts = [g.pts[0], p]; else if (Math.hypot(q[0] - g.last[0], q[1] - g.last[1]) > 9 && g.pts.length < 600) { g.pts = [...g.pts, p]; g.last = q; } else return;
@@ -220,9 +187,9 @@ export default function Stage({ show: own, set: tell, cams, canMove: may, sound 
   /* a window behind others is not drawn: the change is made at once */
   useEffect(() => { const h = () => { const r = run.current; if (document.hidden && r) { cancelAnimationFrame(r.raf); run.current = null; moving.delete(run); if (cv.current) { paint.current?.clear?.(); cv.current.style.opacity = 0; } Object.values(refs.current).forEach((e) => { if (e) { e.style.transform = ''; e.style.opacity = ''; } }); swap(show.live); } }; document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h); }, [show.live, swap]);
 
-  const both = [...new Set([shown, next, under])].filter(Boolean).sort(), aim = show.aim && Date.now() - show.aim.t < 4000 ? show.aim : null;
+  const both = [...new Set([shown, next, under])].filter(Boolean).sort(), aim = show.aim && nowMs() - show.aim.t < 4000 ? show.aim : null;
   /* someone speaks: a camera whose sound is on, on air now (the same order as Slot's) */
-  const talks = sound && (() => { let nth = 0; const s = of(shown).scenes?.[shown], list = Object.keys(cams || {}).sort(); return lay.slots.some((_, i) => { const q = s?.slots?.[i]; if (q?.type !== 'camera') return false; const d = q.device || list[nth++ % Math.max(1, list.length)]; return !!(cams?.[d]?.stream && show.cams?.[d]?.sound); }); })();
+  const talks = sound && (() => { let nth = 0; const s = of(shown).scenes?.[shown], list = Object.keys(cams || {}).sort(); return lay.slots.some((_, i) => { const q = s?.slots?.[i]; if (q?.type !== 'camera') return false; const d = q.device || list[nth++ % Math.max(1, list.length)]; return !!(cams?.[d]?.stream && show.cams?.[d]?.sound); }) || camsOver(show, shown, cams).some((d) => cams[d].stream && show.cams?.[d]?.sound); })();
   return (
     <div className="ls-window" ref={root}>
       {!still && <Music show={own} mine={music} talks={talks} onHeld={onHeld} />}
@@ -234,7 +201,7 @@ export default function Stage({ show: own, set: tell, cams, canMove: may, sound 
         {!still && <Edge theme={theme} calm={theme.edge === 'slim' || lay.slots.some((_, i) => show.scenes?.[shown]?.slots?.[i]?.type === 'page')} />}
         <svg className="ls-drawn" viewBox={`0 0 ${W} ${H}`}><Shapes all={show.draw?.screen} to={(p) => [(p[0] / 100) * W, (p[1] / 100) * H]} />{aim && <g className="ls-aim"><circle cx={aim.x} cy={aim.y} r="26" /><circle cx={aim.x} cy={aim.y} r="9" /></g>}</svg>
         <Read show={show} set={set} canMove={canMove && !show.tool?.k} />
-        <Overlays show={show} scene={shown} set={set} canMove={canMove && !show.tool?.k} k={k} />
+        <Overlays show={show} scene={shown} set={set} canMove={canMove && !show.tool?.k} k={k} cams={cams} sound={sound} />
         {canMove && <Pen show={show} set={set} k={k} root={frame} />}
         <canvas ref={cv} className="ls-weather" width={1280} height={720} />
       </div>

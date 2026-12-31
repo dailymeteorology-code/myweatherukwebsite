@@ -2,7 +2,8 @@
    just tracks storm Eric live and does stuff for me"). Plain functions with nothing of the page in them (server/livestream.test.js). */
 import { stormAt, toUk, miles, reachesUk } from '../../lib/stormTracker.js';
 import { lastSeen } from '../../lib/radarTimeline.js';
-import { placesNamed, rankOf, spanOf } from '../../lib/warningRules.js';
+import { rankOf, spanOf } from '../../lib/warningRules.js';
+import { nowMs } from './clock.js';
 
 /* ── the time ── */
 const MIN = 60e3, HOUR = 60 * MIN;
@@ -43,16 +44,16 @@ export function warnKey(w) {
   return `w${h.toString(36)}`;
 }
 /** Those the show wants, the most serious first and then the soonest. W = { least: 1 | 2 | 3, when: all | now, off: { key: true } }. */
-export function wanted(warnings, W = {}, now = Date.now()) {
-  return warnings.filter((w) => rankOf(w) >= (W.least || 1) && !(W.when === 'now' && spanOf(w)[0] > now) && !W.off?.[warnKey(w)]).sort((a, b) => rankOf(b) - rankOf(a) || spanOf(a)[0] - spanOf(b)[0]);
+export function wanted(warnings, W = {}, now = nowMs()) {
+  return warnings.filter((w) => rankOf(w) >= (W.least || 1) && spanOf(w)[1] > now && !(W.when === 'now' && spanOf(w)[0] > now) && !W.off?.[warnKey(w)]).sort((a, b) => rankOf(b) - rankOf(a) || spanOf(a)[0] - spanOf(b)[0]);
 }
 
 const lines = (t) => String(t || '').split(/\n+/).map((x) => x.trim()).filter(Boolean);
-/** What a warning says, in its parts: [[heading or null, [paragraphs], [points]], …]. */
+/** What a warning says, in its parts: [[heading or null, [paragraphs], [points]], …]. Not the list of its areas: the map beside it shows them
+    (31 Dec 2026, the user: "remove the where part of the warnings"). */
 export function saysOf(w) {
   const expect = (Array.isArray(w.whatToExpect) ? w.whatToExpect : []).filter(Boolean), full = lines(w.furtherDetails), impacts = !expect.length && w.impacts && w.impacts !== w.description ? lines(w.impacts) : [], todo = lines(w.whatShouldIDo);
-  const areas = (w.areas || []).filter((a) => a?.region), named = areas.length ? areas.map((a) => (a.authorities?.length ? `${a.region}: ${a.authorities.join(', ')}` : a.region)) : [placesNamed(w).join(', ')].filter(Boolean);
-  return [w.description && [null, lines(w.description), []], (expect.length || impacts.length) && ['What to expect', impacts, expect], full.length && ['Further detail', full, []], todo.length && ['What to do', todo, []], named.length && ['Where', named, []]].filter(Boolean);
+  return [w.description && [null, lines(w.description), []], (expect.length || impacts.length) && ['What to expect', impacts, expect], full.length && ['Further detail', full, []], todo.length && ['What to do', todo, []]].filter(Boolean);
 }
 /** How long a warning's words take to read, in seconds: 220 words a minute, and a moment to find one's place. */
 export const readSecs = (w) => Math.max(14, Math.round(saysOf(w).flat(2).filter(Boolean).join(' ').split(/\s+/).length / 3.7) + 4);
@@ -66,6 +67,13 @@ export function viewOf(points, { left = 90, right = 90, top = 130, bottom = 130,
   return [+((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * (180 / Math.PI)).toFixed(3), +lon.toFixed(3), +z.toFixed(2)];
 }
 
+/** The same view, moved and brought nearer only as far as it takes for a w by h picture to lie inside a box [west, south, east, north]: nothing beside what there is. */
+export function within([lat, lon, z], [west, south, east, north], w = 1920, h = 1080) {
+  const a = Y(south), b = Y(north), z2 = Math.max(z, Math.log2((w * 360) / ((east - west) * 256)), Math.log2((h * 2 * Math.PI) / ((b - a) * 256))), px = 256 * 2 ** z2, x = (w / 2 / px) * 360, y = (h / 2 / px) * 2 * Math.PI, mid = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+  const to = mid(Y(lat), a + y, b - y);
+  return [+((2 * Math.atan(Math.exp(to)) - Math.PI / 2) * (180 / Math.PI)).toFixed(3), +mid(lon, west + x, east - x).toFixed(3), Math.ceil(z2 * 100 - 1e-6) / 100];
+}
+
 /* ── the away mode: what comes on, one after another, from what there is to show ── */
 export const PARTS = [
   ['now', 'The storm now'], ['ahead', 'Where it goes next'], ['models', 'Every model’s track'], ['radar', 'Radar and forecast'], ['near', 'Close to the storm, near the UK'],
@@ -77,7 +85,7 @@ const UK = [54.7, -4.2, 5.75];
  * gust (the strongest now, mph), cams (how many are connected) }; skip: { part: true } is what the user left out.
  */
 export function round(W, skip = {}, pace = 1) {
-  const now = W.now ?? Date.now(), here = W.storm ? stormAt(W.storm.track, now) : null, away = here ? miles(toUk(here)) : null, out = [], add = (part, secs, more) => { if (!skip[part]) out.push({ id: more?.key ? `${part}-${more.key}` : part, part, secs: secs / pace, ...more }); };
+  const now = W.now ?? nowMs(), here = W.storm ? stormAt(W.storm.track, now) : null, away = here ? miles(toUk(here)) : null, out = [], add = (part, secs, more) => { if (!skip[part]) out.push({ id: more?.key ? `${part}-${more.key}` : part, part, secs: secs / pace, ...more }); };
   if (here) { add('now', 36); add('ahead', 34); if (W.models) add('models', 32); if (away < 260) add('near', 40); }
   add('radar', 46);
   for (const w of (W.warnings || []).slice(0, 6)) add('warnings', readSecs(w) + 3, { key: warnKey(w) });      // each until it has been read to its end
@@ -100,7 +108,7 @@ const over = (type, x, y, hang, more) => ({ type, on: true, x, y, hang, s: 1, in
 const HM = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }), DHM = new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
 /** What stands on the stream during one part: { scene, slots, map, over, read }. The numbers are read at that moment. */
 export function made(p, W, since) {
-  const now = W.now ?? Date.now(), S = W.storm, here = S ? stormAt(S.track, now) : null, name = S?.name || '', play = (from, to, speed = 1) => ({ mode: 'play', from, to, speed, since }), layers = { radar: true, lightning: true, warnings: false, names: true, storm: !!here, isobars: false, snow: false, models: false, roads: false };
+  const now = W.now ?? nowMs(), S = W.storm, here = S ? stormAt(S.track, now) : null, name = S?.name || '', play = (from, to, speed = 1) => ({ mode: 'play', from, to, speed, since }), layers = { radar: true, lightning: true, warnings: false, names: true, storm: !!here, isobars: false, snow: false, models: false, roads: false };
   const say = (title, text) => ({ words: over('headline', 3, 91.5, 'bl', { title, text, s: 0.8 }) }), side = (type, more) => ({ side: over(type, 97, 50, 'cr', more) });
   const eta = S ? reachesUk(S.track) : null, eta2 = eta == null ? 'forecast to miss the UK' : eta > now + 36e5 ? `reaches the UK ${DHM.format(Math.round(eta / 36e5) * 36e5)}` : eta > now - 36e5 ? 'reaching the UK now' : 'has reached the UK';
   const path = S ? S.track.filter((t) => t.ms >= now - 6 * HOUR && t.ms <= now + 66 * HOUR).map((t) => [t.lat, t.lon]) : [];
@@ -124,7 +132,7 @@ export const nameOf = (p) => (p ? (p.part === 'warnings' && 'Weather warning') |
 /** The show as it stands while the away mode runs one part: the user's own is left as it is, for when they are back. A change has three steps, `phase`:
     leave (the cards of the old part go), move (the camera, or one scene into the next) and say (the new cards come, and the time starts to run). */
 export function awayShow(show, p, W, cut, since, { phase = 'say', next = null, ends = 0 } = {}) {
-  const m = made(p, W, since), id = `away-${m.scene}${p.side || ''}`, says = phase === 'say', keep = Object.fromEntries(Object.entries(show.over || {}).filter(([, o]) => o && ['logo', 'live', 'clock', 'frame', 'qr', 'social'].includes(o.type)).map(([k, o]) => [k, { ...o, in: 'all' }]));
+  const m = made(p, W, since), id = `away-${m.scene}${p.side || ''}`, says = phase === 'say', keep = Object.fromEntries(Object.entries(show.over || {}).filter(([, o]) => o && ['logo', 'live', 'clock', 'frame', 'qr', 'social', 'cam'].includes(o.type)).map(([k, o]) => [k, { ...o, in: 'all' }]));
   const laid = says ? Object.fromEntries(Object.entries(m.over).map(([k, o]) => [`away-${p.part}-${k}`, { ...o, entrance: k === 'side' ? 'come2' : 'come1' }])) : {};
   return { ...show, live: id, cut, phase, trans: { pick: p.cross || 'glide', speed: 1 }, scenes: { ...show.scenes, [id]: { name: '', layout: 'full', slots: m.slots } }, order: [...(show.order || []), id], tool: null, draw: {}, aim: null, read: (says && m.read) || null,
     map: m.map ? { ...show.map, stamp: true, ...m.map, layers: { ...m.map.layers }, view: { ...show.map?.view, ...m.map.view } } : show.map,

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { decodeTable } from '@/lib/chance';
 import { colourAt, loadFrame, runTag, scaleFor } from '@/lib/modelViewer';
 import { toMap } from '@/lib/snowFine';
+import { nowMs, onNews } from './clock';
 
 const MODEL = 'mix', VAR = 'snow_depth', HOUR = 36e5, GRID = { x0: -1158000, yt: 902000, d: 2000, nx: 1042, ny: 970 };
 let snap = { run: null, frames: [] }, timer = null, busy = false; const subs = new Set();
@@ -12,9 +13,9 @@ async function look() {
   clearTimeout(timer); timer = null; if (busy || !subs.size) return; busy = true; let wait = 4 * 60e3;
   try {
     const cat = await json('/api/modeldata/catalog'), m = Array.isArray(cat.models) ? cat.models.find((x) => x.id === MODEL) : cat.models?.[MODEL];
-    const run = (m?.runs || []).find((r) => r.complete !== false && r.steps?.length > 6 && Date.parse(r.run) <= Date.now()) || m?.runs?.[0];
+    const run = (m?.runs || []).find((r) => r.complete !== false && r.steps?.length > 6 && Date.parse(r.run) <= nowMs()) || m?.runs?.[0];
     if (run && run.run !== snap.run) {
-      const tag = runTag(run.run), ms = Date.parse(run.run), first = Math.max(0, Math.floor((Date.now() - ms) / HOUR)), st = await json(`/api/modeldata/frames/${MODEL}/${tag}/${VAR}/status?first=${first}`).catch(() => null);
+      const tag = runTag(run.run), ms = Date.parse(run.run), first = Math.max(0, Math.floor((nowMs() - ms) / HOUR)), st = await json(`/api/modeldata/frames/${MODEL}/${tag}/${VAR}/status?first=${first}`).catch(() => null);
       const steps = run.steps.filter((s) => s >= first - 1 && s <= first + 11);
       if (st && steps.length && steps.every((s) => st.done?.includes(s) || st.missing?.includes(s))) {
         const got = []; for (const s of steps) { if (!st.done.includes(s)) continue; const f = await loadFrame(MODEL, tag, VAR, s); got.push({ ms: ms + s * HOUR, q: f.q, t: f.table || decodeTable(f.head) }); }
@@ -24,6 +25,7 @@ async function look() {
   } catch { wait = 20e3; }
   busy = false; if (subs.size) timer = setTimeout(look, wait);
 }
+onNews('snow', () => { if (subs.size) look(); });
 const nothing = { run: null, frames: [] };
 const join = (f) => { subs.add(f); if (!timer && !busy) look(); return () => { subs.delete(f); if (!subs.size) { clearTimeout(timer); timer = null; } }; }, apart = () => () => {}, now = () => snap, none = () => nothing;
 export const useSnow = (on = true) => useSyncExternalStore(on ? join : apart, on ? now : none);

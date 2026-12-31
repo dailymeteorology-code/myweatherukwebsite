@@ -3,7 +3,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import WxIcon from '@/components/location/WxIcon';
 import { useWarnings } from '@/hooks/useWarnings';
-import { placesNamed, rankOf, spanWords } from '@/lib/warningRules';
+import { rankOf, spanWords } from '@/lib/warningRules';
 import { RADAR_FAMILIES } from '@/lib/modelViewer';
 import { compass, sunTimes, ukDay, hhmm } from '@/lib/ukvLocation';
 import { round } from '@/lib/stormTracker';
@@ -12,6 +12,8 @@ import { wanted, warnKey } from './air';
 import { snowAt, snowFrame, useSnow } from './snow';
 import { H, W, showsIn } from './model';
 import { qr } from './qr';
+import { Camera, Own, useOwn } from './Camera';
+import { nowMs } from './clock';
 
 const FMT = (o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o });
 const HMS = FMT({ hour: '2-digit', minute: '2-digit', second: '2-digit' }), HM = FMT({ hour: '2-digit', minute: '2-digit' }), DAY = FMT({ weekday: 'long', day: 'numeric', month: 'long' }), WHEN = FMT({ weekday: 'long', hour: '2-digit', minute: '2-digit' });
@@ -26,7 +28,7 @@ export function useLeft(to) {
   return { over: ms <= 0, days: d, text: `${s >= 3600 ? `${two(Math.floor((s % 86400) / 3600))}:` : ''}${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` };
 }
 /** The next midnight of a New Year, for a countdown that was given no time. */
-export const midnight = () => { const n = new Date(), y = n.getMonth() > 5 ? n.getFullYear() + 1 : n.getFullYear(); return new Date(y, 0, 1).toISOString(); };
+export const midnight = () => { const n = new Date(nowMs()), y = n.getMonth() > 5 ? n.getFullYear() + 1 : n.getFullYear(); return new Date(y, 0, 1).toISOString(); };
 
 const Two = ({ o, kind }) => <div className={`ls-card ${kind}`}><b>{o.title}</b>{o.text && <span>{o.text}</span>}</div>;
 const List = ({ o, mark }) => (<div className="ls-card list"><b>{o.title}</b><ol>{linesOf(o.text).slice(0, 8).map((x, i) => <li key={i}><i>{mark ? i + 1 : ''}</i>{x}</li>)}</ol></div>);
@@ -51,7 +53,7 @@ function Ticker({ o, show }) {
   const key = items.join('|');
   useEffect(() => { if (box.current) setSecs(Math.max(14, box.current.scrollWidth / 2 / 110)); }, [key]);
   return (<div className="ls-ticker"><strong>{o.tag || 'Latest'}</strong><div><p ref={box} style={{ animationDuration: `${secs}s` }}>{[0, 1].map((k) => <span key={k} aria-hidden={k === 1}>{items.map((x, i) => <em key={i}>{x}</em>)}</span>)}</p></div>
-    {o.next && <div className="next">{o.ends > 0 && <i key={o.ends} style={{ animationDuration: `${o.ends - o.from}ms`, animationDelay: `${Math.min(0, o.from - Date.now())}ms` }} />}<small>Next</small><b>{o.next}</b></div>}</div>);
+    {o.next && <div className="next">{o.ends > 0 && <i key={o.ends} style={{ animationDuration: `${o.ends - o.from}ms`, animationDelay: `${Math.min(0, o.from - nowMs())}ms` }} />}<small>Next</small><b>{o.next}</b></div>}</div>);
 }
 function Clock({ o }) { const now = useClock(1000); return <div className="ls-card clock"><b>{(o.secs ? HMS : HM).format(now)}</b>{o.day && <span>{DAY.format(now)}</span>}</div>; }
 function Countdown({ o }) { const left = useLeft(o.to || midnight()); if (!left) return null; return <div className="ls-card countdown"><span>{o.title}</span><b>{left.days > 0 ? <>{left.days}<small>{left.days === 1 ? 'day' : 'days'}</small></> : null}{left.text}</b></div>; }
@@ -69,15 +71,11 @@ function WarnCount({ show }) {
   const all = useWanted(show), n = [3, 2, 1].map((r) => all.filter((w) => rankOf(w) === r).length);
   return <div className="ls-card counts"><span>Weather warnings</span><p>{[['Red', '#dc2626'], ['Amber', '#f97316'], ['Yellow', '#facc15']].map(([k, c], i) => <i key={k} className={n[i] ? '' : 'nil'}><em style={{ background: c, color: i === 2 ? '#3b2a00' : '#fff' }}>{n[i]}</em>{k}</i>)}</p></div>;
 }
-const areasOf = (w) => { const r = (w.areas || []).map((a) => a?.region).filter(Boolean); const p = r.length ? r : placesNamed(w); return p.join(', '); };
-/* a card's turn: as long as its words take, 9 seconds or more */
-const turnOf = (w) => Math.max(9, areasOf(w).split(/\s+/).length / 3 + 6) * 1000;
 function WarnCard({ o, show, set, canMove }) {
   const all = useWanted(show), now = useClock(1000);
   if (!all.length) return <div className="ls-card"><b>{show?.warn ? 'No warnings to show' : 'No weather warnings in force'}</b></div>;
-  let at = 0; if (o.which !== 'Most serious') { let left = now % all.reduce((n, x) => n + turnOf(x), 0); while (left >= turnOf(all[at]) && at < all.length - 1) { left -= turnOf(all[at]); at += 1; } }
-  const w = all[at], r = rankOf(w);
-  return (<div className={`ls-card warn r${r}`} key={w.id || spanWords(w) + w.type} role={canMove ? 'button' : undefined} data-press={canMove ? '1' : undefined} onClick={canMove ? () => set(['read'], warnKey(w)) : undefined}><header><Badge cond={WARN_ICON(w.type)} size={70} /><div><b>{w.severity} warning</b><span>{w.type}</span></div></header><p>{spanWords(w)}</p><p className="where">{areasOf(w)}</p>{all.length > 1 && o.which !== 'Most serious' && <footer>{all.map((x, i) => <i key={i} className={x === w ? 'on' : ''} />)}</footer>}</div>);
+  const w = all[o.which === 'Most serious' ? 0 : Math.floor(now / 9000) % all.length], r = rankOf(w);
+  return (<div className={`ls-card warn r${r}`} key={w.id || spanWords(w) + w.type} role={canMove ? 'button' : undefined} data-press={canMove ? '1' : undefined} onClick={canMove ? () => set(['read'], warnKey(w)) : undefined}><header><Badge cond={WARN_ICON(w.type)} size={70} /><div><b>{w.severity} warning</b><span>{w.type}</span></div></header><p>{spanWords(w)}</p>{all.length > 1 && o.which !== 'Most serious' && <footer>{all.map((x, i) => <i key={i} className={x === w ? 'on' : ''} />)}</footer>}</div>);
 }
 function Strikes() {
   const s = useStrikes(), last = useRef(null), [hit, setHit] = useState(0);
@@ -128,6 +126,17 @@ function Models() {
   const all = useTracks(), s = useStorm(); if (!all?.length) return null; const j = all.filter((m) => m.off != null), most = Math.max(1, ...j.map((m) => m.off));
   return <div className="ls-card board models"><b>Which model has {s?.name || 'it'} right?</b><span>How far each has been from the real centre, on average</span>{all.map((m, i) => <p key={m.id}><strong>{m.off == null ? '' : i + 1}</strong><u style={{ background: m.colour }} /><span>{m.name}</span>{m.off == null ? <small>too new to judge</small> : <><i style={{ width: `${(m.off / most) * 110}px`, background: m.colour }} /><em>{m.off} miles</em></>}</p>)}</div>;
 }
+/* the camera outside, laid over the map (31 Dec 2026, the user: "add a option to overlay my camera of outside onto this as well"): a phone's or this
+   computer's, the away mode's too. It is left out while the very same camera fills the scene. */
+const deviceOf = (o, cams) => o.device || Object.keys(cams || {}).sort()[0] || null;
+const filled = (show, scene, cams) => Object.values(show.scenes?.[scene]?.slots || {}).filter((s) => s?.type === 'camera').map((s) => deviceOf(s, cams));
+/** The phones whose picture lies over a scene now. */
+export const camsOver = (show, scene, cams) => Object.values(show.over || {}).filter((o) => o?.type === 'cam' && o.device !== 'own' && showsIn(o, scene)).map((o) => deviceOf(o, cams)).filter((d) => cams?.[d] && !filled(show, scene, cams).includes(d));
+function Cam({ o, show, canMove, cams, sound, scene }) {
+  const mine = useOwn('webcam'), own = o.device === 'own', d = own ? null : deviceOf(o, cams), got = own ? mine : cams?.[d]?.stream;
+  if ((!got && !canMove) || (!own && filled(show, scene, cams).includes(d))) return null;
+  return (<div className={`ls-cambox ${(o.shape || 'Wide').toLowerCase()}${show.read ? ' small' : ''}`}><div className="pic">{own ? <Own kind="webcam" canMove={canMove} cam={{ fit: 'fill' }} /> : <Camera stream={got} cam={{ fit: 'fill', ...show.cams?.[d] }} sound={sound && !!show.cams?.[d]?.sound} wait={o.device ? `Waiting for ${show.cams?.[d]?.name || 'the camera'}` : 'Waiting for a camera'} />}</div>{o.title && <p><i />{o.title}</p>}</div>);
+}
 function Towns({ o, show }) {
   const all = useTowns(), areas = Object.values(show.draw?.map || {}).filter((s) => s?.k === 'area' && s.done), key = JSON.stringify(areas.map((a) => a.pts));
   /* the biggest first; what lies within 13 miles of one already named (the boroughs of London) is left out */
@@ -141,16 +150,16 @@ const KINDS = {
   points: ({ o }) => <List o={o} />, upnext: ({ o }) => <List o={o} mark />, comment: ({ o }) => <div className="ls-card comment"><span>{o.title}<em>{o.from}</em></span><p>{o.text}</p></div>, words: ({ o }) => <div className="ls-words">{o.title}</div>,
   live: ({ o }) => <div className="ls-live"><i />{o.title || 'Live'}</div>, logo: () => <img className="ls-logo" src="/logo.png" alt="MyWeatherUK" />, clock: Clock, countdown: Countdown, social: Social,
   qr: ({ o }) => <div className="ls-card qr"><Qr text={o.link} />{o.title && <span>{o.title}</span>}</div>, picture: ({ o }) => (o.url ? <img className="ls-pic" src={o.url} alt="" /> : null), frame: ({ o }) => <div className="ls-frame" style={{ borderColor: o.colour || '#0f2f57' }} />,
-  warncount: WarnCount, warncard: WarnCard, strikes: Strikes, place: Place, cities: Cities, gust: Gust, windiest: () => <Board what="windiest" />, coldest: () => <Board what="coldest" />, storm: StormFacts, stormeta: StormEta, sun: Sun, key: Key, towns: Towns, snow: Snow, models: Models,
+  warncount: WarnCount, warncard: WarnCard, strikes: Strikes, place: Place, cities: Cities, gust: Gust, windiest: () => <Board what="windiest" />, coldest: () => <Board what="coldest" />, storm: StormFacts, stormeta: StormEta, sun: Sun, key: Key, towns: Towns, snow: Snow, models: Models, cam: Cam,
 };
 const HANG = { t: 0, c: 50, b: 100, l: 0, r: 100 };
 
 /** Where an overlay stands clear of all the others, the time on the map and a warning read out: null while its own place is free, else [x, y, hang]:
     down its own side first, then the others. */
-function spotFor(e, o, k, stage) {
+function spotFor(e, o, k, stage, only = null) {
   const all = e.parentElement;
   const at = stage.getBoundingClientRect(), rect = (n) => { const r = n.getBoundingClientRect(); return [(r.left - at.left) / k, (r.top - at.top) / k, (r.right - at.left) / k, (r.bottom - at.top) / k]; };
-  const there = [...all.children].filter((n) => n !== e && !n.classList.contains('t-frame')).concat([...stage.querySelectorAll('.ls-scene[data-on="1"] .ls-stamp, .ls-read')]).map(rect), s = o.s || 1, w = e.offsetWidth * s, h = e.offsetHeight * s;
+  const there = [...all.children].filter((n) => n !== e && !n.classList.contains('t-frame') && (!only || only(n))).concat([...stage.querySelectorAll('.ls-scene[data-on="1"] .ls-stamp, .ls-read')]).map(rect), s = o.s || 1, w = e.offsetWidth * s, h = e.offsetHeight * s;
   const box = (x, y, hang) => { const a = hang === 'cc' ? 'cc' : hang, l = (x / 100) * W - (w * (HANG[a[1]] ?? 0)) / 100, u = (y / 100) * H - (h * (HANG[a[0]] ?? 0)) / 100; return [l, u, l + w, u + h]; }, free = (b) => b[0] >= 0 && b[1] >= 0 && b[2] <= W && b[3] <= H && !there.some((r) => b[0] < r[2] + 16 && b[2] > r[0] - 16 && b[1] < r[3] + 16 && b[3] > r[1] - 16);
   if (free(box(o.x, o.y, o.hang))) return null;
   const side = o.x < 34 ? 'l' : o.x > 66 ? 'r' : 'c', X = { l: 4, c: 50, r: 96 }, down = o.hang?.[0] !== 'b', ys = Array.from({ length: 45 }, (_, i) => 6 + i * 2);
@@ -158,7 +167,7 @@ function spotFor(e, o, k, stage) {
   return null;
 }
 /* one overlay: it stays a moment after it is taken away, for its way out */
-function Laid({ id, o, on, how, show, canMove, set, k }) {
+function Laid({ id, o, on, how, show, canMove, set, k, cams, sound, scene }) {
   const [here, setHere] = useState(on), kept = useRef(o), el = useRef(null), grip = useRef(null);
   if (o) kept.current = o;
   useEffect(() => { if (on) { setHere(true); return undefined; } const t = setTimeout(() => setHere(false), 1050); return () => clearTimeout(t); }, [on]);
@@ -178,9 +187,10 @@ function Laid({ id, o, on, how, show, canMove, set, k }) {
   }, [on, o?.find]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the away mode's own cards make room for what the user has put there, such as the clock (the user: "move the storm Eric info card so it doesnt cover the
      current time"): in each window for itself, before it is painted, and again when a card grows */
-  const [spot, setSpot] = useState(null), clear = useRef(null), own = on && id.startsWith('away-') && o?.type !== 'ticker';
-  clear.current = () => { const e = el.current, stage = e?.closest('.ls-stage'); if (!own || !stage) return; const got = spotFor(e, o, k, stage); setSpot((was) => (String(was) === String(got) ? was : got)); };
+  const [spot, setSpot] = useState(null), clear = useRef(null), away = id.startsWith('away-'), own = on && ((away && o?.type !== 'ticker') || (o?.type === 'cam' && !!show.read));      // (the camera makes room for a warning that is read)
+  clear.current = () => { const e = el.current, stage = e?.closest('.ls-stage'); if (!stage) return; const got = own ? spotFor(e, o, k, stage, away ? null : (n) => !n.dataset.away || n.classList.contains('t-ticker')) : null; setSpot((was) => (String(was) === String(got) ? was : got)); };
   useLayoutEffect(() => { clear.current(); });
+  useEffect(() => { if (o?.type !== 'cam') return undefined; const t = setTimeout(() => clear.current(), 700); return () => clearTimeout(t); }, [show.read, o?.type]);      // (once the warning stands still)
   useEffect(() => { if (!own || !here || !el.current) return undefined; const eye = new ResizeObserver(() => clear.current()); eye.observe(el.current); return () => eye.disconnect(); }, [own, here]);
   const it = spot && kept.current ? { ...kept.current, x: spot[0], y: spot[1], hang: spot[2] } : kept.current, Kind = KINDS[it?.type];
   if (!here || !Kind) return null;
@@ -188,12 +198,12 @@ function Laid({ id, o, on, how, show, canMove, set, k }) {
   const down = (e) => { if (!canMove || fixed || e.button) return; e.preventDefault(); e.stopPropagation(); grip.current = [e.clientX, e.clientY, it.x, it.y]; };
   const move = (e) => { const g = grip.current; if (!g || (!g.far && Math.hypot(e.clientX - g[0], e.clientY - g[1]) < 5)) return; if (!g.far) { g.far = true; e.currentTarget.setPointerCapture(e.pointerId); } const x = Math.max(0, Math.min(100, g[2] + ((e.clientX - g[0]) / k / W) * 100)), y = Math.max(0, Math.min(100, g[3] + ((e.clientY - g[1]) / k / H) * 100)); set([[['over', id, 'x'], +x.toFixed(2)], [['over', id, 'y'], +y.toFixed(2)]]); };
   const wheel = (e) => { if (canMove && !fixed) set(['over', id, 's'], +Math.max(0.4, Math.min(2.6, (it.s || 1) * (e.deltaY < 0 ? 1.05 : 0.952))).toFixed(3)); };
-  return (<div ref={el} className={`ls-laid ${canMove && !fixed ? 'can' : ''} t-${it.type}`} style={fixed ? { left: 0, right: 0, bottom: 0, ...(it.type === 'frame' ? { top: 0 } : {}) } : { left: `${it.x}%`, top: `${it.y}%`, transform: `translate(-${ox}%,-${oy}%) scale(${it.s || 1})`, transformOrigin: `${ox}% ${oy}%` }} onPointerDown={down} onPointerMove={move} onPointerUp={() => { grip.current = null; }} onPointerCancel={() => { grip.current = null; }} onWheel={wheel}>
-    <div className={`ls-come c-${it.entrance || how} ${on ? 'in' : 'out'}`}><Kind o={it} show={show} set={set} canMove={canMove} /></div></div>);
+  return (<div ref={el} data-away={away ? '1' : undefined} className={`ls-laid ${canMove && !fixed ? 'can' : ''} t-${it.type}`} style={fixed ? { left: 0, right: 0, bottom: 0, ...(it.type === 'frame' ? { top: 0 } : {}) } : { left: `${it.x}%`, top: `${it.y}%`, transform: `translate(-${ox}%,-${oy}%) scale(${it.s || 1})`, transformOrigin: `${ox}% ${oy}%` }} onPointerDown={down} onPointerMove={move} onPointerUp={() => { grip.current = null; }} onPointerCancel={() => { grip.current = null; }} onWheel={wheel}>
+    <div className={`ls-come c-${it.entrance || how} ${on ? 'in' : 'out'}`}><Kind o={it} show={show} set={set} canMove={canMove} cams={cams} sound={sound} scene={scene} /></div></div>);
 }
-export default function Overlays({ show, scene, set, canMove, k }) {
+export default function Overlays({ show, scene, set, canMove, k, cams, sound }) {
   /* the logo stands aside while a page of the website fills the picture: it would lie on the page's own title */
   const over = show.over || {}, seen = useRef(new Map()), at = show.scenes?.[scene], paged = (at?.layout || 'full') === 'full' && at?.slots?.[0]?.type === 'page';
   for (const [id, o] of Object.entries(over)) if (o) seen.current.set(id, true);
-  return <div className="ls-overs">{[...seen.current.keys()].map((id) => <Laid key={id} id={id} o={over[id]} on={showsIn(over[id], scene) && !(paged && over[id].type === 'logo')} how={show.entrance || 'frost'} show={show} set={set} canMove={canMove} k={k} />)}</div>;
+  return <div className="ls-overs">{[...seen.current.keys()].map((id) => <Laid key={id} id={id} o={over[id]} on={showsIn(over[id], scene) && !(paged && over[id].type === 'logo')} how={show.entrance || 'frost'} show={show} set={set} canMove={canMove} k={k} cams={cams} sound={sound} scene={scene} />)}</div>;
 }

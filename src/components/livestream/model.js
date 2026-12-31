@@ -72,6 +72,7 @@ export const OVERLAYS = [
   { id: 'comment', name: 'Viewer comment', group: 'Words', at: [4, 84, 'bl'], d: { title: 'Viewer', text: 'Heavy snow here now!', from: 'YouTube' }, f: [['title', 'Who', TEXT], ['text', 'What they said', LONG], ['from', 'From', PICK, ['YouTube', 'TikTok', 'X', 'Facebook', 'Instagram']]] },
   { id: 'words', name: 'Plain words', group: 'Words', at: [50, 50, 'cc'], d: { title: 'Your words' }, f: [['title', 'Words', LONG]] },
 
+  { id: 'cam', name: 'Camera over the map', group: 'Stream', at: [4, 85, 'bl'], d: { device: null, title: 'Live outside', shape: 'Wide' }, f: [['device', 'Camera', 'cam'], ['title', 'Words under it', TEXT], ['shape', 'Shape', PICK, ['Wide', 'Tall', 'Square']]] },
   { id: 'live', name: 'Live badge', group: 'Stream', at: [96, 6, 'tr'], d: { title: 'Live' }, f: [['title', 'Words', TEXT]] },
   { id: 'logo', name: 'Logo', group: 'Stream', at: [4, 6, 'tl'], d: {}, f: [] },
   { id: 'clock', name: 'Clock', group: 'Stream', at: [96, 6, 'tr'], d: { secs: true, day: true }, f: [['secs', 'Show the seconds', YES], ['day', 'Show the day', YES]] },

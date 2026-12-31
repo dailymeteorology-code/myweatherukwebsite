@@ -12,6 +12,7 @@ import { viewOf } from './air';
 import { createReceiver } from './video';
 import { Away, MusicTab, TimeControl, WarnTab } from './PanelParts';
 import './panel.css';
+import { nowMs } from './clock';
 
 const Row = ({ label, children, wide }) => <label className={`lp-row${wide ? ' wide' : ''}`}><span>{label}</span>{children}</label>;
 const Chips = ({ all, on, pick, small }) => <div className={`lp-chips${small ? ' small' : ''}`}>{all.map(([v, name]) => <button key={v} type="button" className={on === v ? 'on' : ''} aria-pressed={on === v} onClick={() => pick(v)}>{name}</button>)}</div>;
@@ -94,11 +95,13 @@ function Scenes({ show, set, go, cams, names }) {
 
 /* ── overlays ── */
 const SPOTS = [['tl', 4, 6], ['tc', 50, 6], ['tr', 96, 6], ['cl', 4, 50], ['cc', 50, 50], ['cr', 96, 50], ['bl', 4, 94], ['bc', 50, 94], ['br', 96, 94]];
-function OverForm({ id, show, set, close }) {
+const CamPick = ({ v, set, names, cams, more }) => <select value={v || ''} onChange={(e) => set(e.target.value || null)}><option value="">Whichever is connected</option>{Object.entries(names).map(([d, x]) => <option key={d} value={d}>{x}{cams[d] ? '' : ' (not connected)'}</option>)}{more}</select>;
+function OverForm({ id, show, set, close, names, cams }) {
   const o = show.over[id], def = overlayOf(o.type), put = (k, v) => set(['over', id, k], v);
   return (<section className="lp-form"><header><button type="button" className="lp-back" onClick={close}><Check size={16} />Done</button><span>{def.name}</span></header>
     <Switch on={o.on} set={(v) => put('on', v)}>On the stream</Switch>
-    {def.f.map(([k, name, kind, more]) => (kind === 'yes' ? <Switch key={k} on={o[k]} set={(v) => put(k, v)}>{name}</Switch> : <Row key={k} label={name}>{kind === 'pick' ? <Chips small all={more.map((x) => [x, x])} on={o[k] || more[0]} pick={(v) => put(k, v)} /> : kind === 'place' ? <PlaceBox v={o[k]} set={(v) => put(k, v)} /> : kind === 'time' ? <TimeBox v={o[k]} set={(v) => put(k, v)} /> : kind === 'picture' ? <PictureBox v={o[k]} set={(v) => put(k, v)} /> : kind === 'colour' ? <input type="color" value={o[k] || '#0f2f57'} onChange={(e) => put(k, e.target.value)} /> : <Text v={o[k]} long={kind === 'long'} set={(v) => put(k, v)} />}</Row>))}
+    {def.f.map(([k, name, kind, more]) => (kind === 'yes' ? <Switch key={k} on={o[k]} set={(v) => put(k, v)}>{name}</Switch> : <Row key={k} label={name}>{kind === 'pick' ? <Chips small all={more.map((x) => [x, x])} on={o[k] || more[0]} pick={(v) => put(k, v)} /> : kind === 'cam' ? <CamPick v={o[k]} set={(v) => put(k, v)} names={names} cams={cams} more={<option value="own">This computer&apos;s camera</option>} /> : kind === 'place' ? <PlaceBox v={o[k]} set={(v) => put(k, v)} /> : kind === 'time' ? <TimeBox v={o[k]} set={(v) => put(k, v)} /> : kind === 'picture' ? <PictureBox v={o[k]} set={(v) => put(k, v)} /> : kind === 'colour' ? <input type="color" value={o[k] || '#0f2f57'} onChange={(e) => put(k, e.target.value)} /> : <Text v={o[k]} long={kind === 'long'} set={(v) => put(k, v)} />}</Row>))}
+    {o.type === 'cam' && <p className="lp-hint">{o.device === 'own' ? "Turn it on in the stream's own window, on this computer, before you switch the away mode on. It does not show through the OBS link." : 'Connect the phone or iPad under Cameras. It stays on in the away mode, and moves aside while a warning is read.'}</p>}
     {o.type === 'logo' && <p className="lp-hint">It stands aside while a page of the website fills the picture.</p>}
     {o.type === 'towns' && <p className="lp-hint">Draw an area on the radar with the Area tool; its towns are listed here by themselves.</p>}
     {o.type === 'countdown' && !o.to && <p className="lp-hint">With no time chosen it counts down to midnight on New Year&apos;s Eve.</p>}
@@ -106,9 +109,9 @@ function OverForm({ id, show, set, close }) {
     <h3>In which scenes</h3><Chips small all={[['all', 'All'], ...(show.order || []).filter((s) => show.scenes?.[s]).map((s) => [s, show.scenes[s].name])]} on={o.in || 'all'} pick={(v) => put('in', v)} />
     <footer><button type="button" className="bad" onClick={() => { set(['over', id], null); close(); }}><Trash2 size={15} />Remove</button></footer></section>);
 }
-function Over({ show, set }) {
+function Over({ show, set, names, cams }) {
   const [edit, setEdit] = useState(null), [adding, setAdding] = useState(false), all = Object.entries(show.over || {}).filter(([, o]) => o && overlayOf(o.type));
-  if (edit && show.over?.[edit]) return <OverForm id={edit} show={show} set={set} close={() => setEdit(null)} />;
+  if (edit && show.over?.[edit]) return <OverForm id={edit} show={show} set={set} close={() => setEdit(null)} names={names} cams={cams} />;
   const add = (type) => { const id = newId('o'), o = { ...newOverlay(type), find: true }; set(['over', id], o); setAdding(false); if (overlayOf(type).f.length) setEdit(id); };
   if (adding) return (<section className="lp-form"><header><button type="button" className="lp-back" onClick={() => setAdding(false)}><X size={16} />Close</button><span>Press one to add it</span></header>{['Weather', 'Words', 'Stream'].map((g) => <div key={g}><h3>{g}</h3><div className="lp-adds">{OVERLAYS.filter((o) => o.group === g).map((o) => <button key={o.id} type="button" onClick={() => add(o.id)}><Plus size={14} />{o.name}</button>)}</div></div>)}</section>);
   const said = (o) => o.title || o.place?.name || o.tag || '';
@@ -121,7 +124,7 @@ function Over({ show, set }) {
 function MapTab({ show, set }) {
   const m = show.map || {}, on = m.layers || {}, layer = (k, v) => set(['map', 'layers', k], v), live = show.scenes?.[show.live], n = layoutOf(live?.layout).slots.length, which = Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('storm') && !Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('radar') ? 'storm' : 'radar', [map, setMap] = useState(which), storm = useStormData();
   /* every track at once, with the whole way in view; off again, the map goes back to following the storm */
-  const allTracks = () => { const path = (storm?.track || []).filter((p) => p.ms > Date.now() - 12 * 36e5).map((p) => [p.lat, p.lon]); set([[['map', 'layers', 'models'], !on.models], [['map', 'view', 'storm'], !on.models && path.length ? viewOf(path, { left: 330, right: 200, top: 170, bottom: 170 }) : null]]); };
+  const allTracks = () => { const path = (storm?.track || []).filter((p) => p.ms > nowMs() - 12 * 36e5).map((p) => [p.lat, p.lon]); set([[['map', 'layers', 'models'], !on.models], [['map', 'view', 'storm'], !on.models && path.length ? viewOf(path, { left: 330, right: 200, top: 170, bottom: 170 }) : null]]); };
   useEffect(() => setMap(which), [which]);
   return (<section><Chips all={[['radar', 'Radar map'], ['storm', 'Storm map']]} on={map} pick={setMap} />
     <TimeControl show={show} set={set} storm={map === 'storm'} />
@@ -151,11 +154,12 @@ function Cams({ show, set, link, who, keys, renew, go }) {
   const rx = useMemo(() => createReceiver(link, false), [link]); useEffect(() => () => rx.stop(), [rx]);
   const got = useSyncExternalStore(rx.subscribe, rx.get), here = who.filter((w) => w.as === 'camera'), [sure, setSure] = useState(false), at = `${window.location.origin}/LiveStream`, cam = `${at}?camera=${keys.camera}`, out = `${at}?show=${keys.screen}`;
   return (<section>
-    {here.map((w) => { const c = show.cams?.[w.device] || {}, put = (k, v) => set(['cams', w.device, k], v); return (<article key={w.id} className="lp-cam"><div className="pic"><Tiny stream={got[w.device]?.stream} cam={c} />{!got[w.device]?.stream && <span>Connecting…</span>}</div><div className="more"><Text v={c.name || w.name || 'Phone'} set={(v) => put('name', v)} /><p>{[w.info?.w && w.info?.h ? `${w.info.w} × ${w.info.h}` : null, w.info?.battery != null ? `battery ${w.info.battery}%` : null].filter(Boolean).join(' · ')}</p>
+    {here.map((w) => { const c = show.cams?.[w.device] || {}, laid = Object.entries(show.over || {}).find(([, o]) => o?.type === 'cam' && o.device === w.device), put = (k, v) => set(['cams', w.device, k], v); return (<article key={w.id} className="lp-cam"><div className="pic"><Tiny stream={got[w.device]?.stream} cam={c} />{!got[w.device]?.stream && <span>Connecting…</span>}</div><div className="more"><Text v={c.name || w.name || 'Phone'} set={(v) => put('name', v)} /><p>{[w.info?.w && w.info?.h ? `${w.info.w} × ${w.info.h}` : null, w.info?.battery != null ? `battery ${w.info.battery}%` : null].filter(Boolean).join(' · ')}</p>
       <div className="row"><button type="button" onClick={() => put('turn', ((c.turn || 0) + 90) % 360)}>Turn</button><button type="button" className={c.mirror ? 'on' : ''} onClick={() => put('mirror', !c.mirror)}>Mirror</button><button type="button" className={c.fit === 'fill' ? 'on' : ''} onClick={() => put('fit', c.fit === 'fill' ? null : 'fill')}>Fill</button><button type="button" className={c.sound ? 'on' : ''} aria-label="Sound" onClick={() => { put('sound', !c.sound); if (!c.sound) link.say(w.id, { mic: true }); }}>{c.sound ? <Volume2 size={15} /> : <VolumeX size={15} />}</button></div></div>
       {w.info?.lenses?.length > 1 && <Chips small all={w.info.lenses.map((l) => [l.id, l.name])} on={w.info.lens} pick={(id) => link.say(w.id, { lens: id })} />}
       <Slide label="Zoom" v={c.zoom || 1} min={1} max={4} step={0.1} set={(v) => put('zoom', v)} say={(v) => `${v.toFixed(1)}×`} />
-      <button type="button" className="lp-btn full" onClick={() => { let id = (show.order || []).find((s) => show.scenes?.[s]?.layout === 'full' && show.scenes[s].slots?.[0]?.type === 'camera' && show.scenes[s].slots[0].device === w.device); if (!id) { id = newId('s'); set([[['scenes', id], { name: c.name || w.name || 'Camera', layout: 'full', slots: { 0: { type: 'camera', device: w.device } } }], [['order'], [...(show.order || []), id]]]); } go(id); }}><MonitorPlay size={15} />Put it on air</button></article>); })}
+      <button type="button" className="lp-btn full" onClick={() => { let id = (show.order || []).find((s) => show.scenes?.[s]?.layout === 'full' && show.scenes[s].slots?.[0]?.type === 'camera' && show.scenes[s].slots[0].device === w.device); if (!id) { id = newId('s'); set([[['scenes', id], { name: c.name || w.name || 'Camera', layout: 'full', slots: { 0: { type: 'camera', device: w.device } } }], [['order'], [...(show.order || []), id]]]); } go(id); }}><MonitorPlay size={15} />Whole screen</button>
+      <button type="button" className={`lp-btn full${laid?.[1].on ? ' on' : ''}`} aria-pressed={!!laid?.[1].on} onClick={() => (laid ? set(['over', laid[0], 'on'], !laid[1].on) : set(['over', newId('o')], { ...newOverlay('cam'), device: w.device, find: true }))}><Layers size={15} />{laid?.[1].on ? 'Take it off the map' : 'Lay it over the map'}</button></article>); })}
     <h3>{here.length ? 'Add another iPhone or iPad' : 'Add an iPhone or iPad'}</h3><div className="lp-qr"><Qr text={cam} size={176} /><div><p>Point its camera at the code, open the link and press Start. Keep it on the same Wi-Fi as this computer.</p><CopyLink text={cam}>Copy the link</CopyLink></div></div>
     <h3>Send the stream to OBS</h3><p className="lp-hint">In OBS add a Browser source with this link, 1920 wide and 1080 high. Anyone with the link can see the stream&apos;s picture, so keep it to yourself.</p><CopyLink text={out}>Copy the OBS link</CopyLink>
     <h3>New links</h3>{sure ? <div className="lp-two"><button type="button" onClick={() => { renew(); setSure(false); }}><RefreshCw size={15} />Yes, change them</button><button type="button" onClick={() => setSure(false)}>Keep them</button></div> : <button type="button" className="lp-btn" onClick={() => setSure(true)}><RefreshCw size={15} />Change both links</button>}{sure && <p className="lp-hint">Phones and OBS then need the new ones.</p>}

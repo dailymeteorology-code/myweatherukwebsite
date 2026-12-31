@@ -146,3 +146,50 @@ test('one window is heard: OBS while it has the stream, otherwise the stream’s
   assert.equal(heardIn([panel], stage), 's'); assert.equal(heardIn([panel, obs], stage), 'o'); assert.equal(heardIn([panel, stage], obs), 'o');
   assert.equal(heardIn([stage], { ...stage, id: 't', since: 7 }), 's');
 });
+
+/* ── at once, by the server's clock, and nothing beside the picture (31 Dec 2026, the user: "auto updates as soon as new data is in") ── */
+import { createNews } from './livestream/news.js';
+import { clockIs, nowMs, onNews, tellNews } from '../src/components/livestream/clock.js';
+import { saysOf, within } from '../src/components/livestream/air.js';
+
+test('news is told when something has changed, once, and nobody is asked while no window is open', async () => {
+  let newest = 1, open = false, t = 0, asked = 0; const told = [];
+  const N = createNews({ sources: { radar: ['/r', 5000, (j) => j.n] }, read: async () => { asked += 1; return { n: newest }; }, tell: (x) => told.push(x), open: () => open, now: () => t });
+  await N.tick(); assert.equal(asked, 0);
+  open = true; await N.tick(); assert.equal(asked, 1); assert.deepEqual(told, []);                 // what there was is not news
+  newest = 2; t += 1000; await N.tick(); assert.equal(asked, 1);
+  t += 5000; await N.tick(); assert.deepEqual(told, [['radar']]);
+  t += 5000; await N.tick(); assert.equal(told.length, 1);
+});
+test('an answer that fails is no news, and the next good one is judged by the last good one', async () => {
+  let t = 0, bad = false; const told = [], N = createNews({ sources: { storm: ['/s', 1, (j) => j.n] }, read: async () => { if (bad) throw new Error('502'); return { n: 1 }; }, tell: (x) => told.push(x), open: () => true, now: () => t });
+  await N.tick(); bad = true; t += 9; await N.tick(); bad = false; t += 9; await N.tick(); assert.deepEqual(told, []);
+});
+test('the windows are told the time and the news, the cameras only the time', () => {
+  const L = fresh(), a = guest(L, 'stage'), cam = guest(L, 'camera'); L.news(['radar']); L.call();
+  assert.deepEqual(a.heard.find((m) => m.k === 'news'), { k: 'news', of: ['radar'] }); assert.ok(!cam.heard.some((m) => m.k === 'news'));
+  assert.ok(Math.abs(a.heard.find((m) => m.k === 'here').now - Date.now()) < 2000);
+});
+test('a computer whose clock is slow goes by the server’s, and a moment on the way is no difference', () => {
+  clockIs(Date.now() + 27 * M); assert.ok(Math.abs(nowMs() - Date.now() - 27 * M) < 50);
+  clockIs(Date.now() + 27 * M - 900); assert.ok(Math.abs(nowMs() - Date.now() - 27 * M) < 50);
+  clockIs(Date.now() + 300); assert.equal(Math.abs(nowMs() - Date.now()) < 5, true);
+  let n = 0; const off = onNews('snow', () => { n += 1; }); tellNews(['radar']); tellNews(['snow']); tellNews(); off(); tellNews(); assert.equal(n, 2);
+});
+test('the storm’s map stays inside the satellite’s picture, however far out it was asked for', () => {
+  const box = [-48, 25, 50, 70], Y = (d) => Math.log(Math.tan(Math.PI / 4 + (d * Math.PI) / 360));
+  for (const v of [[55, -14, 3.6], [66, -40, 5], [30, 45, 6], [54, -6, 8]]) {
+    const [lat, lon, z] = within(v, box), px = 256 * 2 ** z, x = (960 / px) * 360, y = (540 / px) * 2 * Math.PI;
+    assert.ok(lon - x >= -48.02 && lon + x <= 50.02 && Y(lat) - y >= Y(25) - 1e-3 && Y(lat) + y <= Y(70) + 1e-3, String(v)); assert.ok(z >= v[2]);
+  }
+  assert.deepEqual(within([54, -6, 8], box), [54, -6, 8]);
+});
+test('a warning that is over goes, and its words have no list of places', () => {
+  const w = (from, to) => ({ id: `${from}`, level: 'yellow', type: 'snow', start: new Date(from).toISOString(), end: new Date(to).toISOString(), description: 'Snow is likely.', areas: [{ region: 'Wales', authorities: ['Cardiff'] }] });
+  assert.equal(wanted([w(T0 - 9 * M, T0 - M)], {}, T0).length, 0);
+  assert.ok(!JSON.stringify(saysOf(w(T0, T0 + 60 * M))).includes('Cardiff'));
+});
+test('the camera over the map stays on in the away mode', () => {
+  const s = awayShow({ over: { c: { type: 'cam', on: true, in: 'radar' }, t: { type: 'towns', on: true } }, scenes: {}, order: [] }, { part: 'radar', key: '', secs: 20 }, { now: T0, warnings: [] }, 1, T0);
+  assert.equal(s.over.c.in, 'all'); assert.equal(s.over.t, undefined);
+});

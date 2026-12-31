@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireAdmin } from '../auth.js';
 import { clientIp, limited } from '../entityAccess.js';
+import { createNews } from './news.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.LIVESTREAM_DIR
@@ -42,7 +43,7 @@ export function put(show, p, v) {
   return true;
 }
 
-export function createLivestream({ dir = DIR, now = Date.now } = {}) {
+export function createLivestream({ dir = DIR, now = Date.now, site = () => null } = {}) {
   const file = path.join(dir, 'show.json');
   let kept = {};
   try { kept = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* the first time */ }
@@ -72,7 +73,7 @@ export function createLivestream({ dir = DIR, now = Date.now } = {}) {
 
   /* a window that was closed may leave its line behind (a phone out of its Wi-Fi, a proxy that keeps it): one that has not answered for a while is let go */
   function sweep() { let any = false; for (const c of [...all.values()]) if (now() - c.heard > SILENT) { all.delete(c.id); c.end?.(); any = true; } if (any) roll(); return any; }
-  function call() { sweep(); for (const c of [...all.values()]) tell(c, { k: 'here' }); }
+  function call() { sweep(); for (const c of [...all.values()]) tell(c, { k: 'here', now: now(), ...(site() ? { site: site() } : {}) }); }
   function join({ as, device, name, send, end }) {
     /* the same phone back again (it slept, or its page was read again): its old line is let go */
     if (as === 'camera' && device) for (const c of all.values()) if (c.as === 'camera' && c.device === device) { all.delete(c.id); c.end?.(); }
@@ -80,7 +81,7 @@ export function createLivestream({ dir = DIR, now = Date.now } = {}) {
     if ([...all.values()].filter((c) => c.as === as).length >= MOST[as]) return null;
     const c = { id: key(), pass: key(), as, device: words(device, 40), name: words(name, 40), info: {}, since: now(), heard: now(), send, end };
     all.set(c.id, c);
-    tell(c, { k: 'hello', id: c.id, pass: c.pass, now: now(), who: others(c), ...(as === 'camera' ? {} : { show }) });
+    tell(c, { k: 'hello', id: c.id, pass: c.pass, now: now(), ...(site() ? { site: site() } : {}), who: others(c), ...(as === 'camera' ? {} : { show }) });
     roll(c);
     return c;
   }
@@ -112,6 +113,7 @@ export function createLivestream({ dir = DIR, now = Date.now } = {}) {
     roll(c);
     return 200;
   }
+  const news = (of) => { for (const c of all.values()) if (c.as !== 'camera') tell(c, { k: 'news', of }); };
   function renew() {
     keys.screen = key(); keys.camera = key(); save();
     for (const c of [...all.values()]) if (c.as === 'camera' || c.as === 'screen') { tell(c, { k: 'over' }); all.delete(c.id); c.end?.(); }
@@ -119,12 +121,19 @@ export function createLivestream({ dir = DIR, now = Date.now } = {}) {
     return { ...keys };
   }
   const roleOf = (k) => Object.keys(keys).find((r) => { const a = Buffer.from(keys[r]), b = Buffer.from(String(k || '')); return a.length === b.length && crypto.timingSafeEqual(a, b); }) || null;
-  return { keys: () => ({ ...keys }), renew, call, join, leave, from, change, pass, about, roleOf, may: (k, as) => !!DOES[roleOf(k)]?.includes(as), show: () => show, count: () => all.size, save };
+  return { keys: () => ({ ...keys }), renew, call, join, leave, from, change, pass, about, roleOf, may: (k, as) => !!DOES[roleOf(k)]?.includes(as), show: () => show, count: () => all.size, watched: () => [...all.values()].some((c) => c.as !== 'camera'), news, save };
 }
 
-export function mountLivestream(app, opts) {
-  const L = createLivestream(opts);
+/* which build of the site is being given out: the name of its main script */
+const PAGE = path.join(HERE, '..', '..', 'dist', 'index.html'); let page = { m: 0, v: null };
+function build() { try { const m = fs.statSync(PAGE).mtimeMs; if (m !== page.m) page = { m, v: /assets\/index-[\w-]+\.js/.exec(fs.readFileSync(PAGE, 'utf8'))?.[0] || page.v }; } catch { /* being built */ } return page.v; }
+
+export function mountLivestream(app, opts = {}) {
+  const L = createLivestream({ site: build, ...opts });
   setInterval(L.call, CALL).unref?.();
+  const own = opts.own || `http://127.0.0.1:${process.env.API_PORT || 8787}`;
+  const news = createNews({ read: (u) => fetch(own + u, { signal: AbortSignal.timeout(9e3) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))), tell: L.news, open: L.watched });
+  setInterval(news.tick, 1000).unref?.();
   app.get('/api/livestream/keys', requireAdmin, (req, res) => res.set('Cache-Control', 'no-store').json(L.keys()));
   app.post('/api/livestream/keys/new', requireAdmin, (req, res) => res.set('Cache-Control', 'no-store').json(L.renew()));
   app.get('/api/livestream/live', (req, res) => {

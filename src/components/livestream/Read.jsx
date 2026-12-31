@@ -9,13 +9,14 @@ import { areaOf, polygonsOf, rankOf, spanWords } from '@/lib/warningRules';
 import { WARN_ICON } from './Overlays';
 import { outlineFor } from './LiveMap';
 import { readSecs, saysOf, viewOf, warnKey } from './air';
+import { nowMs } from './clock';
 
 export { saysOf };
-/** The map's view that has a warning's area in it, beside the words. */
-export async function warnView(w) {
+/** The map's view that has a warning's area in it, beside the words and, when one lies over the map, the camera. */
+export async function warnView(w, cam = false) {
   const shapes = await outlineFor(w).catch(() => null), pts = []; for (const s of shapes || []) for (const f of s.features || [s]) for (const p of polygonsOf(f.geometry || f)) for (const [lon, lat] of p[0]) pts.push([lat, lon]);
   if (!pts.length) for (const p of polygonsOf(areaOf(w))) for (const [lon, lat] of p[0]) pts.push([lat, lon]);
-  return pts.length ? viewOf(pts, { right: 800, left: 110, top: 150, bottom: 150 }) : null;
+  return pts.length ? viewOf(pts, { right: 800, left: cam ? 440 : 110, top: 150, bottom: 150 }) : null;
 }
 
 export default function Read({ show, set, canMove }) {
@@ -33,11 +34,11 @@ export default function Read({ show, set, canMove }) {
   /* as large as fits, never smaller than can be read on a phone; then it moves */
   useEffect(() => { const b = box.current; if (b && w && px > 25 && b.scrollHeight > b.clientHeight + 2) setPx(px - 1); }, [px, said, here]); // eslint-disable-line react-hooks/exhaustive-deps
   /* by the clock, so that a slow computer reaches the end in time too: the first lines stand still while they are read, then it moves, then the last ones stand */
-  const began = useRef(0); useEffect(() => { began.current = Date.now(); }, [said]);
+  const began = useRef(0); useEffect(() => { began.current = nowMs(); }, [said]);
   useEffect(() => {
     const b = box.current; if (!b || !said) return undefined; let raf = 0;
     const go = () => {
-      const most = b.scrollHeight - b.clientHeight, turn = secs + 4, at = ((Date.now() - began.current) / 1000) % (show.away?.on ? 1e9 : turn), v = (most + b.clientHeight) / secs, first = (0.42 * b.clientHeight) / v;
+      const most = b.scrollHeight - b.clientHeight, turn = secs + 4, at = ((nowMs() - began.current) / 1000) % (show.away?.on ? 1e9 : turn), v = (most + b.clientHeight) / secs, first = (0.42 * b.clientHeight) / v;
       if (most > 4) b.scrollTop = Math.max(0, Math.min(most, (at - first) * v)); raf = requestAnimationFrame(go);
     };
     raf = requestAnimationFrame(go); return () => cancelAnimationFrame(raf);

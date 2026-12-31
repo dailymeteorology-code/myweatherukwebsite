@@ -1,6 +1,7 @@
 /* The live stream's windows and what they share (30 Dec 2026, server/livestream). Each window (the stream itself, the control panel, an iPad) holds a copy of
    the show; set() changes a value here at once, tells this browser's other windows directly, and the server, which tells everyone else. */
 import { useSyncExternalStore } from 'react';
+import { clockIs, tellNews } from './clock';
 
 const API = '/api/livestream';
 const post = (what, body) => fetch(`${API}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -72,7 +73,9 @@ export function createLink({ as, key, name = '' }) {
     if (!timer) timer = setTimeout(flush, 45);
   }
 
-  let again = null;
+  let again = null, met = false, site = null, due = false;
+  /* the picture in OBS takes a new version of the site by itself, between two moves of the camera; a window with someone at it is left alone */
+  function renew(v) { if (!site) { site = v; return; } if (v === site || due || as !== 'screen' || !window.obsstudio) return; due = true; const t = setInterval(() => { if (document.querySelector('.ls-stage')?.dataset.phase !== 'move') { clearInterval(t); window.location.reload(); } }, 1000); }
   function join() {
     clearTimeout(again);
     source?.close();
@@ -82,12 +85,16 @@ export function createLink({ as, key, name = '' }) {
     let greeted = false;
     source.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.now) clockIs(m.now);
+      if (m.site) renew(m.site);
       if (m.k === 'hello') {
+        if (met) tellNews(); met = true;                      // back again: whatever came in meanwhile
         greeted = true; wait = 800; pass = m.pass;
         tell({ state: 'on', me: m.id, since: m.now, who: m.who, clock: m.now - Date.now(), ...(m.show ? { show: [...queue.values()].reduce((s, o) => changed(s, o.p, o.v), m.show) } : {}) });
         ears.forEach((f) => f({ k: 'hello' }));
         if (queue.size) flush();
       } else if (m.k === 'op') take(m.ops);
+      else if (m.k === 'news') tellNews(m.of);
       else if (m.k === 'who') tell({ who: m.who });
       else if (m.k === 'say') ears.forEach((f) => f(m));
       else if (m.k === 'here') post('here', { id: snap.me, pass }).catch(() => {});

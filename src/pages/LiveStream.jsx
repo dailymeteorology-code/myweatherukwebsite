@@ -37,6 +37,7 @@ function useTally(link, snap) {
   useEffect(() => {
     const s = snap.show?.scenes?.[snap.show.live], n = layoutOf(s?.layout).slots.length, list = snap.who.filter((w) => w.as === 'camera'), order = list.map((w) => w.device).sort(), on = new Set(); let k = 0;
     for (let i = 0; i < n; i += 1) { const q = s?.slots?.[i]; if (q?.type === 'camera') on.add(q.device || order[k++ % Math.max(1, order.length)]); } // eslint-disable-line no-plusplus
+    for (const o of Object.values(snap.show?.over || {})) if (o?.type === 'cam' && o.on && (o.in === 'all' || !o.in || o.in === snap.show.live)) on.add(o.device || order[0]);
     for (const w of list) { const a = on.has(w.device); if (last.current.get(w.id) !== a) { last.current.set(w.id, a); link.say(w.id, { air: a }); } }
   }, [link, snap.show, snap.who]);
 }

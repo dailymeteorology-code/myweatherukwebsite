@@ -4,6 +4,7 @@
  *
  *   GET /api/storm-tracker                        the storm, its track (hour by hour, gone and to come) and the pictures there are
  *   GET /api/storm-tracker/sat/<time>.webp        the satellite's picture round the storm
+ *   GET /api/storm-tracker/wide/<time>.webp       the same over the North Atlantic, the UK and Europe, for the last six hours
  *   GET /api/storm-tracker/rain/<time>.png        what is falling there (codes, see pictures.py)
  *   GET /api/storm-tracker/lines/<hour>.json      the isobars of an hour
  *   GET /api/storm-tracker/models                 the storm's track in every run of nine models, and how far each has been from the real one (models.py)
@@ -174,7 +175,7 @@ export function answer(track, frames, now = Date.now()) {
   if (track?.storm !== STORM.id) return { storm: { id: STORM.id, name: STORM.name }, state: now > UNTIL ? 'over' : 'soon', now };
   return {
     storm: { id: STORM.id, name: STORM.name, until: STORM.until }, state: now > UNTIL ? 'over' : 'live', now, updated: track.updated, models: track.models, track: track.track,
-    frames: (frames || []).filter((f) => f.storm === STORM.id && f.sat).map(({ t, box, rain, radar }) => ({ t, box, rain, radar }))
+    frames: (frames || []).filter((f) => f.storm === STORM.id && f.sat).map(({ t, box, wide, rain, radar }) => ({ t, box, wide: wide || 0, rain, radar }))
   };
 }
 /** The models' tracks and their reckoning, of this storm only. */
@@ -189,6 +190,7 @@ export function mountStormTracker(app) {
     return res.sendFile(path.join(DIR, dir, `${req.params.name}.${end}`), { maxAge: '7d', immutable: true, dotfiles: 'allow' }, (e) => { if (e && !res.headersSent) res.status(404).set('Cache-Control', 'no-store').json({ error: 'It is not kept any more.' }); });
   };
   app.get('/api/storm-tracker/sat/:name.webp', file(/^\d{8}T\d{4}$/, 'sat', 'webp'));
+  app.get('/api/storm-tracker/wide/:name.webp', file(/^\d{8}T\d{4}$/, 'wide', 'webp'));
   app.get('/api/storm-tracker/rain/:name.png', file(/^\d{8}T\d{4}$/, 'rain', 'png'));
   app.get('/api/storm-tracker/lines/:name.json', file(/^\d{8}T\d\dZ$/, 'lines', 'json'));       // (asked for with ?of=, which changes with the runs they are made from)
   if (process.env.STORMTRACKER_OFF === '1' || Date.now() > UNTIL) return;

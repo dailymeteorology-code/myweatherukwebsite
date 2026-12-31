@@ -18,6 +18,7 @@ import { useSectionActive } from '@/components/app/sectionActive';
 import { ChartHead } from './longrange/LrInfo';
 import { useUnits } from '@/components/useUnits';
 import { CanvasOverlay } from '@/lib/canvasOverlay';
+import { pictureTurn } from '@/lib/pictureTurn';
 import { localPlaces } from '@/lib/location/places';
 import { familyColour, KIND_ORDER, RADAR_FAMILIES, radarTypeOf } from '@/lib/modelViewer';
 import { loadOutlines } from '@/components/modeldata/longrange/lrCommon';
@@ -144,10 +145,9 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     L.control.zoom({ position: 'topright' }).addTo(m);
     for (const [name, z] of [['land', 205], ['sat', 210], ['coast', 260], ['rain', 300], ['lines', 420], ['models', 430], ['path', 440], ['names', 460], ['storm', 640]]) { const p = m.createPane(name); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
     L.tileLayer(LABELS, { pane: 'names', opacity: 0.85, maxNativeZoom: 9 }).addTo(m);
-    const none = [[54, -41], [55, -40]], blank = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
-    const pair = [0, 1].map(() => L.imageOverlay(blank, none, { pane: 'sat', opacity: 0, className: 'st-sat', interactive: false }).addTo(m));
+    const none = [[54, -41], [55, -40]];
     const cv = document.createElement('canvas'); cv.width = 2; cv.height = 2;
-    layer.current = { sat: pair, front: 0, cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false, className: 'st-rain' }).addTo(m), lines: L.layerGroup().addTo(m), models: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
+    layer.current = { sat: pictureTurn(m, { pane: 'sat', className: 'st-sat' }), cv, rain: new CanvasOverlay(cv, none, { pane: 'rain', opacity: 0, interactive: false, className: 'st-rain' }).addTo(m), lines: L.layerGroup().addTo(m), models: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), storm: L.marker([55, -40], { pane: 'storm', interactive: false, keyboard: false, opacity: 0, icon: L.divIcon({ className: 'st-eye', iconSize: [0, 0], html: '<i></i><span></span>' }) }).addTo(m) };
     map.current = m;
     m.on('dragstart', () => setFollow(false));
     if (L.Browser.mobile) m.on('click', () => setFull(true));
@@ -225,15 +225,11 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
   useEffect(() => {
     const l = layer.current, mine = (turn.current += 1);
     if (!step || !l.sat) return;
-    if (ahead) { l.sat.forEach((x) => x.setOpacity(0)); l.rain.setOpacity(0); setShown(step.ms); return; }
-    Promise.all([satOn ? image(satUrl(step)) : null, rainOn && step.rain ? image(rainUrl(step)).catch(() => null) : null]).then(([, rain]) => {
+    if (ahead) { l.sat.hide(); l.rain.setOpacity(0); setShown(step.ms); return; }
+    Promise.all([satOn ? image(satUrl(step)) : null, rainOn && step.rain ? image(rainUrl(step)).catch(() => null) : null]).then(([sat, rain]) => {
       if (turn.current !== mine || !map.current) return;
       const b = boxOf(step.box);
-      if (satOn) {
-        const next = l.sat[1 - l.front], old = l.sat[l.front];
-        next.setUrl(satUrl(step)); next.setBounds(b); next.setOpacity(1); next.bringToFront(); old.setOpacity(0);
-        l.front = 1 - l.front;
-      } else l.sat.forEach((x) => x.setOpacity(0));
+      if (satOn) l.sat.show(satUrl(step), sat, b); else l.sat.hide();
       if (rain) {
         const half = play ? 2 : 1, W = Math.round(rain.naturalWidth / half), H = Math.round(rain.naturalHeight / half), { cv } = l;
         if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }

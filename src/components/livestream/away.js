@@ -8,28 +8,29 @@ import { moving } from './glide';
 import { useCities, useClock, useStorm, useStrikes, useTowns, useTracks } from './live';
 import { warnView } from './Read';
 import { snowAt, snowFrame, useSnow } from './snow';
+import { nowMs } from './clock';
 
 export function useAway(show, cams, tellPart) {
-  const on = !!show.away?.on, now = useClock(20e3), storm = useStorm(), tracks = useTracks(on), strikes = useStrikes(on), cities = useCities(on), snow = useSnow(on), towns = useTowns(on), { mergedActive, mergedUpcoming } = useWarnings({ poll: 120e3 });
+  const on = !!show.away?.on, now = useClock(20e3), storm = useStorm(), tracks = useTracks(on), strikes = useStrikes(on), cities = useCities(on), snow = useSnow(on), towns = useTowns(on), { mergedActive, mergedUpcoming } = useWarnings({ poll: 45e3 });
   const warnings = useMemo(() => wanted([...mergedActive, ...mergedUpcoming], show.warn, now), [mergedActive, mergedUpcoming, show.warn, now]), [views, setViews] = useState({}), devices = Object.keys(cams || {}).filter((d) => cams[d]?.stream).sort();
-  const keys = warnings.map(warnKey).join();
-  useEffect(() => { if (!on) return undefined; let alive = true; warnings.forEach((w) => { const k = warnKey(w); if (!views[k]) warnView(w).then((v) => { if (alive && v) setViews((s) => ({ ...s, [k]: v })); }); }); return () => { alive = false; }; }, [on, keys]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keys = warnings.map(warnKey).join(), laid = Object.values(show.over || {}).some((o) => o?.type === 'cam' && o.on && (o.device === 'own' || devices.length > 0));
+  useEffect(() => { if (!on) return undefined; let alive = true; warnings.forEach((w) => { const k = warnKey(w); if (!views[k] || views[k].cam !== laid) warnView(w, laid).then((v) => { if (alive && v) setViews((s) => ({ ...s, [k]: Object.assign(v, { cam: laid }) })); }); }); return () => { alive = false; }; }, [on, keys, laid]); // eslint-disable-line react-hooks/exhaustive-deps
   /* where the lightning is: round the strikes of the last hour, asked for when there are some */
   const [bolts, setBolts] = useState(null), some = on && strikes?.lastHour > 0;
-  useEffect(() => { if (!some) { setBolts(null); return undefined; } let alive = true; const go = () => { const n = Date.now(); fetch(`/api/lightning/strikes?from=${n - 36e5}&to=${n}&region=uk&uk=all`).then((r) => r.json()).then((j) => { const p = [], a = j.strikes || []; for (let i = 0; i + 3 < a.length; i += 4) p.push([a[i + 1], a[i + 2]]); if (alive && p.length) setBolts(viewOf(p, { left: 260, right: 620, top: 220, bottom: 260, most: 7.6, least: 5.4 })); }).catch(() => {}); }; go(); const t = setInterval(go, 120e3); return () => { alive = false; clearInterval(t); }; }, [some]);
+  useEffect(() => { if (!some) { setBolts(null); return undefined; } let alive = true; const go = () => { const n = nowMs(); fetch(`/api/lightning/strikes?from=${n - 36e5}&to=${n}&region=uk&uk=all`).then((r) => r.json()).then((j) => { const p = [], a = j.strikes || []; for (let i = 0; i + 3 < a.length; i += 4) p.push([a[i + 1], a[i + 2]]); if (alive && p.length) setBolts(viewOf(p, { left: 260, right: 620, top: 220, bottom: 260, most: 7.6, least: 5.4 })); }).catch(() => {}); }; go(); const t = setInterval(go, 120e3); return () => { alive = false; clearInterval(t); }; }, [some]);
   const lying = useMemo(() => { const f = snowFrame(snow, now); return f ? towns.map((t) => [t.lat, t.lon, snowAt(f, t.lat, t.lon) ?? 0]).filter((t) => t[2] >= 0.5) : []; }, [snow, towns, now]);
   const W = { now, storm, models: tracks?.length || 0, warnings, strikes: strikes?.lastHour || 0, snow: Math.max(0, ...lying.map((t) => Math.round(t[2]))), gust: Math.max(0, ...cities.map((c) => c.now.gust || 0)), cams: devices.length, devices, views: { ...views, lightning: bolts, snow: lying.length ? viewOf(lying, { left: 220, right: 700, top: 200, bottom: 260, most: 7.2, least: 5.75 }) : null } };
   const list = round(W, show.away?.skip, show.away?.pace), known = useRef({}); known.current = { W, list };
   /* a change goes in steps, one after the other: the old cards go, the camera moves, and only once all is still the new ones come and the time runs */
   const [part, setPart] = useState(null), was = useRef([]), side = useRef(''), how = show.away?.cross;
-  const take = (q, n) => { const cross = n > 1 ? crossOf(q.part, how) : null; if (cross) side.current = side.current ? '' : '-b'; setPart({ ...q, cross, side: q.part === 'cameras' ? '' : side.current, n, phase: 'move', since: Date.now() + 6e4, ends: 0 }); };
+  const take = (q, n) => { const cross = n > 1 ? crossOf(q.part, how) : null; if (cross) side.current = side.current ? '' : '-b'; setPart({ ...q, cross, side: q.part === 'cameras' ? '' : side.current, n, phase: 'move', since: nowMs() + 6e4, ends: 0 }); };
   useEffect(() => { if (!on) { setPart(null); was.current = []; return undefined; } const t = setTimeout(() => { was.current = known.current.list; take(known.current.list[0], 1); }, 1500); return () => clearTimeout(t); }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = part?.n, phase = part?.phase, leave = useRef(null); leave.current = () => setPart((p) => (p?.phase === 'say' ? { ...p, phase: 'leave' } : p));
   useEffect(() => {
     if (!n) return undefined;
-    if (phase === 'leave') { const t = setTimeout(() => { const l = known.current.list, q = after(l, part.id, was.current); was.current = l; if (q.id === part.id) setPart({ ...part, phase: 'say', since: Date.now(), ends: Date.now() + part.secs * 1000 }); else take(q, n + 1); }, 620); return () => clearTimeout(t); }
+    if (phase === 'leave') { const t = setTimeout(() => { const l = known.current.list, q = after(l, part.id, was.current); was.current = l; if (q.id === part.id) setPart({ ...part, phase: 'say', since: nowMs(), ends: nowMs() + part.secs * 1000 }); else take(q, n + 1); }, 620); return () => clearTimeout(t); }
     if (phase === 'say') { const t = setTimeout(() => leave.current(), part.secs * 1000); return () => clearTimeout(t); }
-    const t0 = Date.now(), t = setInterval(() => { const d = Date.now() - t0; if (d < 1300 || (moving.size && d < 9000)) return; clearInterval(t); setPart((p) => ({ ...p, phase: 'say', since: Date.now(), ends: Date.now() + p.secs * 1000 })); }, 100);
+    const t0 = nowMs(), t = setInterval(() => { const d = nowMs() - t0; if (d < 1300 || (moving.size && d < 9000)) return; clearInterval(t); setPart((p) => ({ ...p, phase: 'say', since: nowMs(), ends: nowMs() + p.secs * 1000 })); }, 100);
     return () => clearInterval(t);
   }, [n, phase]); // eslint-disable-line react-hooks/exhaustive-deps
   /* "Next" on the panel */

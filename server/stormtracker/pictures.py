@@ -4,10 +4,12 @@
 
 For each ten minutes a view 70 degrees wide round where the storm was then (track.json):
   sat/<time>.webp    Meteosat's GeoColour picture (EUMETSAT: daylight in colour, clouds by their warmth at night)
+  wide/<time>.webp   the same over the North Atlantic, the UK and Europe, always the same place, for the last six hours: the live stream's, whose whole
+                     screen it fills (31 Dec 2026, the user: "not 1 half is a live satellite and the other has no satellite data")
   rain/<time>.png    what is falling, one code a pixel (nova's radar_type: 0 dry, 1 + 63 x kind + level, 255 not known): the Met Office's radar with its
                      kinds of precipitation wherever it sees, and beyond it the rate EUMETSAT works out from the satellite (H SAF h40b). The two are never
                      mixed in a pixel, and the page says which is which.
-  frames.json        [{t, box: [west, south, east, north], sat, rain, radar}]; radar: whether the radar sees anything within reach of the storm
+  frames.json        [{t, box: [west, south, east, north], sat, wide: its own box, rain, radar}]; radar: whether the radar sees anything within reach of the storm
 
 The service gives some old picture when it is not told a time (30 Dec 2026), so each request names one that the service itself lists."""
 from __future__ import annotations
@@ -36,6 +38,7 @@ from mdata.common import GRIDS  # noqa: E402
 WMS = 'https://view.eumetsat.int/geoserver'
 SAT, FALL = 'mtg_fd:rgb_geocolour', 'mtg_fd:h40b'
 W, H, HALF = 2048, 1290, 35
+WIDE, WW, WH = [-48, 25, 50, 70], 2600, 1953              # its north-west corner is as far as the satellite sees
 STEP = timedelta(minutes=10)
 FULL, LONG = 6, 48                                        # hours with every picture, hours with one an hour
 R = 6378137.0
@@ -92,9 +95,9 @@ def newest(layer):
     return datetime.fromisoformat(spec[1 if len(spec) > 1 else 0].replace('Z', '+00:00'))
 
 
-def picture(layer, box, t, kind):
+def picture(layer, box, t, kind, w=W, h=H):
     b = f'{mx(box[0]):.1f},{my(box[1]):.1f},{mx(box[2]):.1f},{my(box[3]):.1f}'
-    raw = get(f'{WMS}/wms?service=WMS&version=1.3.0&request=GetMap&layers={layer}&styles=&crs=EPSG:3857&bbox={b}&width={W}&height={H}'
+    raw = get(f'{WMS}/wms?service=WMS&version=1.3.0&request=GetMap&layers={layer}&styles=&crs=EPSG:3857&bbox={b}&width={w}&height={h}'
               f'&format=image/{kind}&transparent={"true" if kind == "png" else "false"}&time={t:%Y-%m-%dT%H:%M}:00.000Z', tries=3, timeout=60)
     if raw[:1] == b'<' or raw[:5] == b'<?xml':
         raise RuntimeError(re.sub(rb'<[^>]+>|\s+', b' ', raw)[:160].decode('utf8', 'replace').strip())
@@ -186,7 +189,8 @@ def main(folder, live, most):
     todo = []
     for t in want:
         r = have.get(f'{t:%Y-%m-%dT%H:%MZ}')
-        if place(t) and (not r or not r['sat'] or (not r['rain'] and t <= fall and t > now - timedelta(hours=3))):
+        if place(t) and (not r or not r['sat'] or (not r['rain'] and t <= fall and t > now - timedelta(hours=3))
+                         or (not r.get('wide') and t > now - timedelta(hours=FULL))):
             todo.append(t)
 
     def one(t):
@@ -201,6 +205,11 @@ def main(folder, live, most):
                 picture(SAT, r['box'], t, 'jpeg').convert('RGB').save(b, 'WEBP', quality=68, method=4)
                 put(folder / 'sat' / f'{stamp(t)}.webp', b.getvalue())
                 r['sat'] = 1
+            if not r.get('wide') and t > now - timedelta(hours=FULL):
+                b = io.BytesIO()
+                picture(SAT, WIDE, t, 'jpeg', WW, WH).convert('RGB').save(b, 'WEBP', quality=70, method=4)
+                put(folder / 'wide' / f'{stamp(t)}.webp', b.getvalue())
+                r['wide'] = WIDE
             if not r['rain'] and t <= fall:
                 q = falling(picture(FALL, r['box'], t, 'png'))
                 g = radar_file(live, t)
@@ -228,7 +237,12 @@ def main(folder, live, most):
     rows = [have[k] for k in sorted(have) if k in keep]
     put(f, json.dumps(rows))
     names = {stamp(at(r['t'])) for r in rows}
-    for d in ('sat', 'rain'):
+    for r in rows:
+        if r.get('wide') and at(r['t']) <= now - timedelta(hours=FULL + 1):
+            r['wide'] = 0
+            (folder / 'wide' / f"{stamp(at(r['t']))}.webp").unlink(missing_ok=True)
+    put(f, json.dumps(rows))
+    for d in ('sat', 'rain', 'wide'):
         for p in (folder / d).glob('*T*.*'):
             if p.stem[:13] not in names and not p.name.endswith('.tmp'):
                 p.unlink(missing_ok=True)
