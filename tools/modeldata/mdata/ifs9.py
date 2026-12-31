@@ -88,7 +88,7 @@ class _Reader:
                 self.waiting.pop(i, None)
                 self.p = None
                 raise ConnectionResetError('the reader of .om files stopped') from None
-        return f.result(timeout=150)
+        return f.result(timeout=600)              # it may wait its turn on a full line; a download that stands still has limits of its own (read.mjs)
 
     def __call__(self, url, name, lo, hi):
         """Squares lo to hi of a field. FileNotFoundError where there is no such file, or no such field in it."""
