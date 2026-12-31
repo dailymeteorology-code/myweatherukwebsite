@@ -39,6 +39,7 @@ W, H, HALF = 2048, 1290, 35
 STEP = timedelta(minutes=10)
 FULL, LONG = 6, 48                                        # hours with every picture, hours with one an hour
 R = 6378137.0
+MOVED = 250                                               # km: a picture taken round a place that proved this wrong is taken again
 REACH = 750                                               # km: the storm's own rain, for "is it in the radar's range"
 #: the colours of EUMETSAT's picture of the rate, and the middle of what each stands for (mm an hour)
 CLASSES = {0xccffcc: 1, 0x99e699: 3, 0x66cc66: 5.5, 0x33b333: 8.5, 0x3399cc: 12.5, 0x3366ff: 17.5, 0x0000ff: 22.5, 0x6600cc: 27.5, 0x9933cc: 35, 0xcc0099: 45, 0x800080: 60}
@@ -166,6 +167,13 @@ def main(folder, live, most):
                 w = (t - a[0]) / (b[0] - a[0])
                 return a[1] + w * (b[1] - a[1]), a[2] + w * (b[2] - a[2])
         return None
+
+    wrong = [k for k, r in have.items() if (p := place(at(k))) and away(*r['at'], *p) > MOVED]
+    if wrong:                                             # away with them before the new ones take their names
+        for k in wrong:
+            del have[k]
+        put(f, json.dumps([have[k] for k in sorted(have)]))
+        print(f'{len(wrong)} pictures were not round the storm: taken again', file=sys.stderr)
 
     with cf.ThreadPoolExecutor(2) as ex:
         sat, fall = ex.map(newest, (SAT, FALL))

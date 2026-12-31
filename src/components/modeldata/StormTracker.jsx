@@ -80,7 +80,8 @@ function image(url) {
   if (got.size > 90) got.delete(got.keys().next().value);
   return p;
 }
-const satUrl = (ms) => `${API}/sat/${stampOf(ms)}.webp`, rainUrl = (ms) => `${API}/rain/${stampOf(ms)}.png`;
+/* asked for with the west side of its box: a picture that was taken again round another place is another picture */
+const satUrl = (s) => `${API}/sat/${stampOf(s.ms)}.webp?w=${s.box[0]}`, rainUrl = (s) => `${API}/rain/${stampOf(s.ms)}.png?w=${s.box[0]}`;
 const boxOf = (b) => [[b[1], b[0]], [b[3], b[2]]];
 
 /* ask: a link asked for the full screen (it is told once that it was heard) */
@@ -209,12 +210,12 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     const l = layer.current, mine = (turn.current += 1);
     if (!step || !l.sat) return;
     if (ahead) { l.sat.forEach((x) => x.setOpacity(0)); l.rain.setOpacity(0); setShown(step.ms); return; }
-    Promise.all([satOn ? image(satUrl(step.ms)) : null, rainOn && step.rain ? image(rainUrl(step.ms)).catch(() => null) : null]).then(([, rain]) => {
+    Promise.all([satOn ? image(satUrl(step)) : null, rainOn && step.rain ? image(rainUrl(step)).catch(() => null) : null]).then(([, rain]) => {
       if (turn.current !== mine || !map.current) return;
       const b = boxOf(step.box);
       if (satOn) {
         const next = l.sat[1 - l.front], old = l.sat[l.front];
-        next.setUrl(satUrl(step.ms)); next.setBounds(b); next.setOpacity(1); next.bringToFront(); old.setOpacity(0);
+        next.setUrl(satUrl(step)); next.setBounds(b); next.setOpacity(1); next.bringToFront(); old.setOpacity(0);
         l.front = 1 - l.front;
       } else l.sat.forEach((x) => x.setOpacity(0));
       if (rain) {
@@ -229,7 +230,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
       } else l.rain.setOpacity(0);
       setShown(step.ms);
     }).catch(() => { if (turn.current === mine) setShown(null); });
-  }, [step?.ms, step?.rain, satOn, rainOn, ahead, play]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step?.ms, step?.box?.[0], step?.rain, satOn, rainOn, ahead, play]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── its marker, its path, the pressure lines ── */
   useEffect(() => {
@@ -284,7 +285,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
     if (shown !== step.ms) return undefined;
     const next = ahead ? (idx + 1 < bar.length ? idx + 1 : 0) : idx + 1 <= last ? idx + 1 : 0;
     const t = setTimeout(() => setAt(bar[next].ms), idx === last ? 1500 : 420);
-    for (let i = 1; i <= 3; i += 1) { const s = bar[idx + i]; if (s?.kind === 'seen') { if (on.sat) image(satUrl(s.ms)).catch(() => {}); if (on.rain && s.rain) image(rainUrl(s.ms)).catch(() => {}); } }
+    for (let i = 1; i <= 3; i += 1) { const s = bar[idx + i]; if (s?.kind === 'seen') { if (on.sat) image(satUrl(s)).catch(() => {}); if (on.rain && s.rain) image(rainUrl(s)).catch(() => {}); } }
     return () => clearTimeout(t);
   }, [play, shown, step, idx, bar, last, ahead, on.sat, on.rain]);
   const toggle = () => { if (play) { setPlay(false); if (idx === last) setAt(null); } else { if (idx >= last || ahead) setAt(bar[0].ms); setPlay(true); } };
@@ -325,7 +326,7 @@ export default function StormTracker({ t, phone, ask, onAsked }) {
         <div className="st-top">
           <div className="st-name">
             {full && <b className="lq-title">{data?.storm?.name || 'Live tracker'}</b>}
-            <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier today') : 'Live storm tracker'}</p>
+            <p className="lq-sub">{over ? 'The storm is over: its last pictures' : step ? (ahead ? 'Forecast: pressure lines and centre' : idx === last && !play ? <><i className="st-live" />Live</> : 'Earlier pictures') : 'Live storm tracker'}</p>
           </div>
           <button type="button" className={`lq lq-btn is-round${open ? ' is-on' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Map layers"><Layers /></button>
           <button type="button" className="lq lq-btn is-round" onClick={() => setFull((v) => !v)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'}>{full ? <Minimize2 /> : <Maximize2 />}</button>

@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.68.001 | 2026-12-30 | Patch | — | The stream's logo keeps off the website's own titles | The Christmas list (Dec) |
+| 1.68.002 | 2026-12-31 | Patch | — | The storm tracker follows the storm again | The Christmas list (Dec) |
+| 1.68.001 | 2026-12-30 | Patch | 11c109f | The stream's logo keeps off the website's own titles | The Christmas list (Dec) |
 | 1.68.000 | 2026-12-30 | Update | bb20b19 | The live stream, made anew | The Christmas list (Dec) |
 | 1.67.001 | 2026-12-30 | Patch | 606138b | Snow Watch at myweatheruk.com/SnowWatch | The Christmas list (Dec) |
 | 1.67.000 | 2026-12-30 | Update | 18f8e2f | Storm tracker in Snow Watch, with full screen | The Christmas list (Dec) |

@@ -110,9 +110,9 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     if (!storm || !frame?.box) return undefined;
     let alive = true;
     if (!p.sat) { p.sat = [0, 1].map(() => L.imageOverlay(EMPTY, [[54, -41], [55, -40]], { pane: 'sat', opacity: 0, className: 'ls-sat' }).addTo(m)); p.front = 0; }
-    const url = `/api/storm-tracker/sat/${stampOf(frame.ms)}.webp`;
+    const url = `/api/storm-tracker/sat/${stampOf(frame.ms)}.webp?w=${frame.box[0]}`;
     image(url).then(() => { if (!alive || !map.current) return; const next = p.sat[1 - p.front], old = p.sat[p.front], b = frame.box; next.setUrl(url); next.setBounds([[b[1], b[0]], [b[3], b[2]]]); next.setOpacity(1); next.bringToFront(); old.setOpacity(0); p.front = 1 - p.front; }).catch(() => {});
-    if (M.play) sat.forEach((f) => image(`/api/storm-tracker/sat/${stampOf(f.ms)}.webp`).catch(() => {}));
+    if (M.play) sat.forEach((f) => image(`/api/storm-tracker/sat/${stampOf(f.ms)}.webp?w=${f.box[0]}`).catch(() => {}));
     return () => { alive = false; };
   }, [storm, frame, M.play]); // eslint-disable-line react-hooks/exhaustive-deps
   const iso = (storm || on.isobars) && track ? linesAt(track, now) : null, [lines, setLines] = useState(null);

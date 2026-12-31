@@ -58,3 +58,30 @@ test('the time bar: the pictures, then the hours that have isobars', () => {
   assert.equal(S.linesAt(track, track.at(-1).ms), null);
   assert.equal(S.stampOf(now), '20261231T0300');
 });
+
+/* ── whose low is the storm (track.py): a run that has followed another one is not asked (31 Dec 2026) ── */
+test('a run that follows another low is left out, and the storm is found again in it from where it is known to be', async () => {
+  const { resolvePython } = await import('./python.js');
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const code = `
+import sys
+sys.path.insert(0, sys.argv[1])
+import numpy as np
+import track as T
+assert T.rank([(55, -27, 300), (54.9, -26.2, 300), (62, -50, 300)]) == [0, 1]
+assert T.rank([(55, -27, 300), (62, -50, 300)], (55.1, -28)) == [0]          # two that do not agree: the one that goes on as it has gone
+assert T.rank([(62, -50, 300), (55, -27, 300)], (55.1, -28)) == [1]
+assert T.rank([(55, -27, 300)]) == [0]
+t0 = T.at('2026-12-31T06:00Z')
+times = [t0 + k * T.H for k in range(13)]
+# two lows an hour: a weak one that stays off Greenland and the storm on its way east
+found = [np.array([[61, -48, 1016, 9, 1], [55, -34 + 1.4 * k, 1006 - k, 6, 1]], float) for k in range(13)]
+where = {t0 + k * T.H: (55.1, -34.2 + 1.4 * k) for k in range(-6, 13)}
+got = T.the_storm(times, found, where)
+assert len(got) == 13 and all(p[0] == 55 for p in got.values()), got
+print('ok')`;
+  const py = resolvePython(), here = fileURLToPath(new URL('./stormtracker', import.meta.url));
+  const r = spawnSync(py.cmd, ['-X', 'utf8', '-B', '-c', code, here], { env: { ...process.env, ...py.env }, encoding: 'utf8' });
+  assert.equal(r.stdout?.trim(), 'ok', r.stderr);
+});

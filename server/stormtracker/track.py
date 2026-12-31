@@ -227,6 +227,49 @@ def follow(times, found, seed_t, seed):
     return dict(sorted(out.items()))
 
 
+def rank(at_hour, before=None):
+    """Which of the lows that several runs give for one hour are the storm: the one with the most company, and all that are near it. `at_hour`: [(lat, lon,
+    room in km)]; `before`: where the storm should be by the hour before. A run that has followed another low is left out (31 Dec 2026: GFS's 06Z run
+    had taken a weak low off Greenland for the storm, and the average of the three lay in an empty sea)."""
+    la, lo, room = (np.array([p[k] for p in at_hour], float) for k in range(3))
+    D = np.stack([dist(la, lo, a, b) for a, b in zip(la, lo)])
+    cost = np.minimum(D, 900).sum(1)
+    if before is not None:
+        cost = cost + np.minimum(dist(la, lo, *before), 1500) * .6
+    i = int(np.argmin(cost))
+    return [k for k in range(len(la)) if D[i, k] <= room[k]]
+
+
+def known(runs):
+    """Where the storm is at each hour, as the runs that are here have it: {time: (lat, lon)}. `runs`: [(run, points)]."""
+    out, t, end, was = {}, T_FROM - 3 * H, T_END, None
+    while t <= end:
+        got = [s for run, pts in runs if (s := spot(pts, t))]
+        if got:
+            keep = rank([(s[0], s[1], 450) for s in got], was)
+            was = out[t] = tuple(float(np.median([got[k][j] for k in keep])) for j in (0, 1))
+        t += H
+    return out
+
+
+def the_storm(times, found, where):
+    """The storm in a run: followed from several of the places it is known to have been or to go to, and the way that keeps nearest to them all."""
+    first = max(min(times), min(where))
+    best, score = {}, 1e9
+    for t in [first + 6 * k * H for k in range(8)]:
+        if t not in where or t > max(times):
+            continue
+        tr = follow(times, found, t, where[t])
+        off = [float(dist(p[0], p[1], *where[x])) for x, p in tr.items() if x in where]
+        if len(off) < 3:
+            continue
+        both = sum(1 for x in times if x in where)
+        sc = float(np.mean(np.minimum(off, 1500))) + 400 * (1 - len(off) / both)
+        if sc < score:
+            best, score = tr, sc
+    return best
+
+
 def gust_near(g, la, lo):
     if g is None:
         return None
@@ -263,7 +306,11 @@ def run_job(folder, model, run):
     times = [run + h * H for h in have]
     with cf.ThreadPoolExecutor(2) as ex:
         found = list(ex.map(lambda h: lows(P[h]), have))
-    tr = follow(times, found, T_SEED, STORM['seed'][1:])
+    others = [(r, p) for m, rs in here(folder).items() for r, p, _ in rs if (m, r) != (model, run)]
+    where = known(others) if others else {}
+    tr = the_storm(times, found, where) if len(where) >= 3 else follow(times, found, T_SEED, STORM['seed'][1:])
+    if not tr:
+        raise SystemExit('the storm is not in this run')
     d = folder / 'runs'
     d.mkdir(parents=True, exist_ok=True)
     name = f'{model}-{run:%Y%m%dT%HZ}'
@@ -326,12 +373,18 @@ def isobars(p, step=4):
     return out
 
 
-def join_job(folder):
+def here(folder):
+    """The runs that are here: {model: [(run, points, file of its pressure)]}, the oldest first."""
     runs = {}
     for f in sorted((folder / 'runs').glob('*.json')):
         j = json.loads(f.read_text())
         if j['storm'] == STORM['id'] and j['model'] in MODELS and len(j['points']) >= 3 and f.with_suffix('.npz').exists():
             runs.setdefault(j['model'], []).append((at(j['run']), j['points'], f.with_suffix('.npz')))
+    return runs
+
+
+def join_job(folder):
+    runs = here(folder)
     if not runs:
         raise SystemExit('no run has the storm')
     kept = {}
@@ -357,7 +410,7 @@ def join_job(folder):
 
     lines, track, now = folder / 'lines', [], datetime.now(timezone.utc)
     lines.mkdir(exist_ok=True)
-    t, used = T_FROM - 3 * H, {}
+    t, used, way = T_FROM - 3 * H, {}, []
     while t <= T_END:
         got = []
         for m, rs in runs.items():
@@ -368,8 +421,12 @@ def join_job(folder):
                     got.append((m, run, pts, f, s))
                     break
         if got:
+            # near one another, or the one that has gone its own way is not asked; the storm goes on as it has gone
+            next_ = None if not way else way[-1] if len(way) < 2 else tuple(2 * way[-1][k] - way[-2][k] for k in (0, 1))
+            got = [got[k] for k in rank([(g[4][0], g[4][1], 300 + 5 * max(0, (t - g[1]) / H)) for g in got], next_)]
             la, lo, hpa = (float(np.mean([g[4][k] for g in got])) for k in range(3))
             gu = [g[4][3] for g in got if g[4][3] is not None]
+            way.append((la, lo))
             track.append(dict(t=iso(t), lat=round(la, 2), lon=round(lo, 2), hpa=round(hpa, 1), gust=round(float(np.median(gu))) if gu else None,
                               spread=round(float(max(dist(la, lo, g[4][0], g[4][1]) for g in got))), n=len(got)))
             key = '+'.join(f'{g[0]}{g[1]:%d%H}' for g in got)
