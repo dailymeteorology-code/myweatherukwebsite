@@ -236,14 +236,22 @@ export const GraphicGrain = () => (
   }} />
 );
 
-export const GraphicTitle = ({ size = 31, children }) => (
+/* `own`: one the admin typed, which breaks onto a second line before it reaches Shetland */
+export const GraphicTitle = ({ size = 31, own = false, children }) => (
   <span style={{
-    fontSize: size,
+    fontSize: size, maxWidth: own ? 470 : undefined,
     fontWeight: 800, color: '#fff', letterSpacing: '-0.02em',
     lineHeight: 0.98, textTransform: 'uppercase',
     textShadow: '0 2px 8px rgba(0,0,0,0.5)',
     display: 'inline-flex', alignItems: 'center', gap: 12,
   }}>{children}</span>
+);
+/** A title of the admin's own: as large as the graphic's usual one, and smaller when it is longer, so that it keeps to one line for as
+    long as it can be read. */
+export const titleSize = (text, base = 31) => Math.max(19, Math.min(base, Math.round(600 / Math.max(1, text.length))));
+/** The line the admin may add under the title. */
+export const TitleLine = ({ children }) => (
+  <span style={{ fontSize: 15, fontWeight: 650, color: '#e2e8f0', lineHeight: 1.2, maxWidth: 470, textShadow: '0 1px 6px rgba(0,0,0,0.6)' }}>{children}</span>
 );
 const chip = { padding: '2px 9px', borderRadius: 5, fontSize: 9, fontWeight: 800, textTransform: 'uppercase' };
 /** The outlook's day (and second day) under the title, and "Extended" three days or more ahead. */
@@ -447,7 +455,8 @@ export const SevereHatch = ({ s = 1 }) => (
 /** A dash pattern at a line size `s`. */
 export const dashes = (a, b, s = 1) => (s === 1 ? `${a} ${b}` : `${(a * s).toFixed(1)} ${(b * s).toFixed(1)}`);
 /** One risk area in the drawing layer. m: its level ({ fill, border }); d: its path; `s`: the size of its lines, 1 in the units of DRAW_VB
-    (a layer in the graphic's own px takes SHEET_S); `lines`: its outline alone; `holes`: its path has gaps inside it. */
+    (a layer in the graphic's own px takes SHEET_S); `lines`: its outline alone; `holes`: its path has gaps inside it; `stroke`: its outline's
+    colour, or its shade from white (0) to grey (1). */
 export function RiskArea({ level, m, d, cond = false, stroke = null, opacity = 1, s = 1, lines = false, holes = false }) {
   const severe = isSevereId(level), condSevere = isCondSevereId(level), areaCond = cond && !severe && !condSevere;
   return (
@@ -456,7 +465,7 @@ export function RiskArea({ level, m, d, cond = false, stroke = null, opacity = 1
       {severe && !lines && <path d={d} fill="url(#severeHatch)" stroke="none" />}
       <path d={d}
         fill={severe || lines ? 'none' : m.fill} fillRule={holes ? 'evenodd' : undefined}
-        stroke={stroke != null ? shadeColor(stroke) : darkenColor(m.border, areaCond ? 0.4 : 0.2)}
+        stroke={typeof stroke === 'string' ? stroke : stroke != null ? shadeColor(stroke) : darkenColor(m.border, areaCond ? 0.4 : 0.2)}
         strokeWidth={(severe ? 6 : condSevere ? 5.5 : areaCond ? 5 : 4) * s}
         strokeLinejoin="round" strokeLinecap="round"
         strokeDasharray={condSevere ? dashes(12, 9, s) : areaCond ? dashes(13, 8, s) : 'none'} />
@@ -473,8 +482,9 @@ export const AREA_COVER = 0.7;
     on the map Marginal came out teal and the highest level in the colour of the one below it. So what lies under a higher area is cut out of
     the lower ones, and the higher one is filled as densely as the pile of them was.
     areas: [{ level: its id, rank: its place in the key, m: its colours, d: its path, cond, stroke, holes, shown: 0..1 while the timeline
-    plays }], in the order drawn; `cover`: how strong they are, 0..1; `s`: the size of the lines (RiskArea). */
-export function RiskAreas({ areas, cover = AREA_COVER, s = 1 }) {
+    plays }], in the order drawn; `cover`: how strong they are, 0..1; `s`: the size of the lines (RiskArea); `tidy`: an outline stops where
+    another area covers it, instead of running on across it (31 Dec 2026, the user, of the snow graphics). */
+export function RiskAreas({ areas, cover = AREA_COVER, s = 1, tidy = false }) {
   const uid = useId().replace(/:/g, '');
   const plain = areas.filter((a) => !isSevereId(a.level) && !isCondSevereId(a.level));
   const rule = (a) => (a.holes ? 'evenodd' : undefined), seen = (a) => a.shown ?? 1;
@@ -498,7 +508,21 @@ export function RiskAreas({ areas, cover = AREA_COVER, s = 1 }) {
           {own.map((a, i) => <path key={i} d={a.d} fill={solidOf(a.m.fill)} fillRule={rule(a)} opacity={seen(a)} />)}
         </g>
       ))}
-      {areas.map((a, i) => <RiskArea key={i} lines={!isSevereId(a.level) && !isCondSevereId(a.level)} level={a.level} m={a.m} d={a.d} cond={a.cond} stroke={a.stroke} opacity={seen(a) * cover} s={s} holes={a.holes} />)}
+      {areas.map((a, i) => {
+        const lines = !isSevereId(a.level) && !isCondSevereId(a.level);
+        const line = <RiskArea key={i} lines={lines} level={a.level} m={a.m} d={a.d} cond={a.cond} stroke={a.stroke} opacity={seen(a) * (tidy ? 1 : cover)} s={s} holes={a.holes} />;
+        const over = tidy && lines ? plain.filter((b) => b !== a && b.rank >= a.rank) : [];
+        if (!over.length) return line;
+        return (
+          <g key={i} mask={`url(#rl${uid}-${i})`}>
+            <mask id={`rl${uid}-${i}`} maskUnits="userSpaceOnUse" x="-20000" y="-20000" width="40000" height="40000">
+              <rect x="-20000" y="-20000" width="40000" height="40000" fill="#fff" />
+              {over.map((b, k) => <path key={k} d={b.d} fill="#000" fillRule={rule(b)} opacity={seen(b)} />)}
+            </mask>
+            {line}
+          </g>
+        );
+      })}
     </>
   );
 }

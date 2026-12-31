@@ -25,7 +25,7 @@ import { glass, GlassSheen, GlassBackdropContext, GraphicFooter, ukZone } from '
 import {
   GRAPHIC_W, GRAPHIC_H, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
   COND_SEVERE_ID, COND_SEVERE, isSevereId, isCondSevereId, STORM_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
-  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskAreas, AREA_COVER,
+  GraphicPhoto, GraphicGrain, GraphicTitle, TitleLine, titleSize, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskAreas, AREA_COVER,
   waitForImages, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { mwuk } from '@/api/mwuk';
@@ -140,6 +140,9 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const stampRisks = useMemo(() => cellLevels(timelineStamps, timeline.risk, SEV), [timelineStamps, timeline.risk, SEV]);
   const stampOverlays = useMemo(() => cellLevels(timelineStamps, timeline.over, SEV), [timelineStamps, timeline.over, SEV]);
   const [footerText, setFooterText]     = useState(V.footer);
+  const [ownTitle, setOwnTitle]         = useState('');            // the title, where it is not the graphic's usual one
+  const [titleLine, setTitleLine]       = useState('');            // a line under it
+  const [outlines, setOutlines]         = useState({});            // the outline colour of a level's areas, where it is not the usual darker shade
   const [handle, setHandle]             = useState('@MyWeatherUK');
   const [version, setVersion]           = useState('');            // printed in the footer only where one is typed
   // Issue type: 'initial' = Initial Forecast, 'update' = Update #N
@@ -238,7 +241,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
 
   // Capture current state as a serialisable object
   const captureState = () => ({
-    tool: V.tool, validDate, validDate2, activeRisk, hazards, hazardPct, timeline, footerText, handle, version,
+    tool: V.tool, validDate, validDate2, activeRisk, hazards, hazardPct, timeline, footerText, ownTitle, titleLine, outlines, handle, version,
     forecastType, updateNumber, overnightEnabled, overnightStart, overnightEnd,
     drawOpacity, shapes, showShapes, showCities, graphicMode, showModel, modelSpan, modelLook,
     confidence, validUntil, discussionEnabled, discussionText,
@@ -251,7 +254,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     const day = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     const days = validDate2 && validDate2 !== validDate ? `${day(validDate)} → ${day(validDate2)}` : day(validDate);
     const at = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', '');
-    return `${V.title} · ${days} · ${what} ${at}`;
+    return `${ownTitle.trim() || V.title} · ${days} · ${what} ${at}`;
   };
 
   // Save current state to database (`quick`: from the toolbar, named for it when no name is typed)
@@ -307,6 +310,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     if (s.hazardPct !== undefined) setHazardPct(s.hazardPct || {});
     setTimeline(savedTimeline(s, new Date().toLocaleDateString('en-CA'), SEV));
     if (s.footerText !== undefined) setFooterText(s.footerText);
+    setOwnTitle(s.ownTitle || ''); setTitleLine(s.titleLine || ''); setOutlines(s.outlines || {});
     if (s.handle !== undefined) setHandle(s.handle);
     if (s.version !== undefined) setVersion(s.version);
     if (s.forecastType !== undefined) setForecastType(s.forecastType);
@@ -660,9 +664,12 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   const [timingPick, setTimingPick] = useState(false);
   const [timingAnchor, setTimingAnchor] = useState(null);
   useEffect(() => { setTimingPick(false); setTimingAnchor(null); }, [selectedShape]);
+  /* the outline of a level's areas on the snow graphics: the admin's own colour, or a darker shade of the level's */
+  const outlineOf = (m) => outlines[m.id] || darkenColor(m.border, 0.36);
   const strokeOf = (s) => {
     if (s.stroke != null) return shadeColor(s.stroke);
     const m = LEVEL_LOOKUP[s.riskLevel] || GRAPHIC_LEVELS[0];
+    if (V.onLand) return outlineOf(m);
     return s.cond && !isSevereId(s.riskLevel) && !isCondSevereId(s.riskLevel) ? darkenColor(m.border, 0.4) : darkenColor(m.border, 0.2);
   };
   const order = useMemo(() => timingOrder(shapes), [shapes]);
@@ -860,7 +867,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     return Math.round((out - today) / 86400000);
   }, [validDate]);
   const isExtended = leadDays >= 3;
-  const outlookTitle = isExtended ? `Extended ${V.title}` : V.title;
+  const outlookTitle = ownTitle.trim() || (isExtended ? `Extended ${V.title}` : V.title);
 
   // --- Forecast / Update label ---------------------------------------------
   const forecastLabel = forecastType === 'update'
@@ -973,6 +980,10 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               </div>
             </div>
             <div className="sg-grid2">
+              <Field label="Title"><input className="sg-input" value={ownTitle} maxLength={60} placeholder={isExtended ? `Extended ${V.title}` : V.title} onChange={(e) => setOwnTitle(e.target.value)} /></Field>
+              <Field label="Line under the title (optional)"><input className="sg-input" value={titleLine} maxLength={90} onChange={(e) => setTitleLine(e.target.value)} /></Field>
+            </div>
+            <div className="sg-grid2">
               <Field label="Valid until (optional)">
                 <div className="sg-row" style={{ flexWrap: 'nowrap' }}>
                   <input type="datetime-local" className="sg-input" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
@@ -1036,6 +1047,21 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
               ))}
             </div>
           </div>
+          {V.onLand && (
+            <div>
+              <span className="sg-label">Outline colours</span>
+              <div className="sg-row">
+                {pickLevels.filter((r) => !isSevereId(r.id) && !isCondSevereId(r.id)).map((r) => (
+                  <label key={r.id} className="sg-level" style={{ '--c': outlineOf(r), position: 'relative' }} title={`Choose the outline of ${r.short}`}>
+                    <i style={{ background: r.color, boxShadow: `0 0 0 3px ${outlineOf(r)}`, margin: '0 3px' }} />{r.short}
+                    <input type="color" value={outlineOf(r)} aria-label={`Outline of ${r.short}`} onChange={(e) => setOutlines((o) => ({ ...o, [r.id]: e.target.value }))}
+                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer' }} />
+                  </label>
+                ))}
+                {Object.keys(outlines).length > 0 && <Btn sm icon={Undo2} onClick={() => setOutlines({})}>Back to darker shades</Btn>}
+              </div>
+            </div>
+          )}
           <div>
             <span className="sg-label">On the map</span>
             <Seg value={mapTool} color="#a78bfa" onChange={(t) => { setMapTool(t); if (t === 'draw') setDrawMode(true); }}
@@ -1355,9 +1381,10 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
 
               <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <GraphicTitle size={isRadar ? 31 : (isExtended ? 25 : 31)}>{isRadar
+                  <GraphicTitle own={!isRadar && !!ownTitle.trim()} size={isRadar ? 31 : ownTitle.trim() ? titleSize(ownTitle.trim()) : (isExtended ? 25 : 31)}>{isRadar
                     ? <><Radar style={{ width: 28, height: 28, color: '#7dd3fc' }} strokeWidth={2.2} /> Radar</>
-                    : <>{isExtended ? 'Extended ' : ''}<V.Icon style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} /> {V.title}</>}</GraphicTitle>
+                    : <>{isExtended && !ownTitle.trim() ? 'Extended ' : ''}<V.Icon style={{ width: 28, height: 28, color: '#ffffff', flexShrink: 0 }} strokeWidth={2.4} /> {ownTitle.trim() || V.title}</>}</GraphicTitle>
+                  {!isRadar && titleLine.trim() && <TitleLine>{titleLine.trim()}</TitleLine>}
 
                   {!isRadar && <DayChips from={validDate} to={validDate2 || null} extended={isExtended ? leadDays : null}>{map.europe && <EuropeChips />}</DayChips>}
 
@@ -1459,7 +1486,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                   <SevereHatch s={map.s} />
                   {V.onLand && (map.europe ? <EuropeClip id="areas-land" data={map.data} zoom={outlookZoom} /> : <LandClip id="areas-land" data={counties} fine={outlookZoom.k >= 2.2} />)}
                 </defs>
-                <g clipPath={V.onLand ? 'url(#areas-land)' : undefined}><RiskAreas cover={drawOpacity} s={map.s} areas={shapes.map((s, i) => ({ level: s.riskLevel, rank: SEV[s.riskLevel] ?? -1, m: LEVEL_LOOKUP[s.riskLevel] || activeMeta, d: shapePaths[i], cond: !!s.cond, stroke: s.stroke, holes: !!s.holes, shown: animOpacityFor(s) / drawOpacity }))} /></g>
+                <g clipPath={V.onLand ? 'url(#areas-land)' : undefined}><RiskAreas cover={drawOpacity} s={map.s} tidy={!!V.onLand} areas={shapes.map((s, i) => ({ level: s.riskLevel, rank: SEV[s.riskLevel] ?? -1, m: LEVEL_LOOKUP[s.riskLevel] || activeMeta, d: shapePaths[i], cond: !!s.cond, stroke: s.stroke ?? (V.onLand && !isSevereId(s.riskLevel) && !isCondSevereId(s.riskLevel) ? strokeOf(s) : null), holes: !!s.holes, shown: animOpacityFor(s) / drawOpacity }))} /></g>
                 {/* the selected area (dashed white) and the one under a chip (dotted), never exported */}
                 {!exportMode && [[hoverShape, false], [sel, true]].map(([idx, main]) => (idx != null && shapes[idx] && (main || idx !== sel) ? (
                   <path key={main ? 'sel' : 'hov'} d={shapePaths[idx]} fill="none" stroke={main ? '#ffffff' : 'rgba(255,255,255,0.75)'} strokeWidth={(main ? 4.5 : 3) * map.s}
@@ -1467,7 +1494,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
                 ) : null))}
                 {currentPath.length > 1 && (
                   <path d={map.draft(currentPath)} clipPath={V.onLand ? 'url(#areas-land)' : undefined}
-                    fill={activeMeta.fill} stroke={activeMeta.border}
+                    fill={activeMeta.fill} stroke={V.onLand ? outlineOf(activeMeta) : activeMeta.border}
                     strokeWidth={3 * map.s} strokeDasharray={dashes(6, 4, map.s)}
                     strokeLinejoin="round" strokeLinecap="round" opacity={0.85}
                   />

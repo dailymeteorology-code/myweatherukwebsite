@@ -17,7 +17,7 @@ import {
   GRAPHIC_W, GRAPHIC_H, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
   COND_SEVERE_ID, isSevereId, isCondSevereId, STORM_LEVELS as GRAPHIC_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
   STORM_HAZARDS as HAZARDS, STORM_BG_URL, HailIcon, FloodHouseIcon,
-  GraphicPhoto, GraphicGrain, GraphicTitle, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea, RiskAreas, AREA_COVER,
+  GraphicPhoto, GraphicGrain, GraphicTitle, TitleLine, titleSize, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea, RiskAreas, AREA_COVER,
   waitForImages, drawGraphic, jpegOf,
 } from '@/components/graphics/outlookKit';
 import { mwuk } from '@/api/mwuk';
@@ -166,6 +166,8 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const stampRisks = useMemo(() => cellLevels(timelineStamps, timeline.risk, SEV), [timelineStamps, timeline.risk, SEV]);
   const stampOverlays = useMemo(() => cellLevels(timelineStamps, timeline.over, SEV), [timelineStamps, timeline.over, SEV]);
   const [footerText, setFooterText]     = useState(FOOTER_CAPTION);
+  const [ownTitle, setOwnTitle]         = useState('');            // the title, where it is not the graphic's usual one
+  const [titleLine, setTitleLine]       = useState('');            // a line under it
   const [handle, setHandle]             = useState('@MyWeatherUK');
   const [version, setVersion]           = useState('');            // printed in the footer only where one is typed
   // Issue type: 'initial' = Initial Forecast, 'update' = Update #N
@@ -268,7 +270,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
 
   // Capture current state as a serialisable object
   const captureState = () => ({
-    tool: 'outlook', validDate, validDate2, activeRisk, hazards, hazardPct, timeline, footerText, handle, version,
+    tool: 'outlook', validDate, validDate2, activeRisk, hazards, hazardPct, timeline, footerText, ownTitle, titleLine, handle, version,
     forecastType, updateNumber, overnightEnabled, overnightStart, overnightEnd,
     drawOpacity, shapes, showShapes, showCities, graphicMode, showModel,
     lightningColor, lightningOutline, lightningOutlineColor, lightningWindow, windowMinutes,
@@ -282,7 +284,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     const day = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     const days = validDate2 && validDate2 !== validDate ? `${day(validDate)} → ${day(validDate2)}` : day(validDate);
     const at = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', '');
-    return `Thunderstorm Outlook · ${days} · ${what} ${at}`;
+    return `${ownTitle.trim() || 'Thunderstorm Outlook'} · ${days} · ${what} ${at}`;
   };
 
   // Save current state to database (`quick`: from the toolbar, named for it when no name is typed)
@@ -339,6 +341,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     if (s.hazards !== undefined) setHazards(s.hazards);
     if (s.hazardPct !== undefined) setHazardPct(s.hazardPct || {});
     setTimeline(savedTimeline(s, new Date().toLocaleDateString('en-CA'), SEV));
+    setOwnTitle(s.ownTitle || ''); setTitleLine(s.titleLine || '');
     if (s.footerText !== undefined) setFooterText(s.footerText === OLD_FOOTER_CAPTION ? FOOTER_CAPTION : s.footerText);
     if (s.handle !== undefined) setHandle(s.handle);
     if (s.version !== undefined) setVersion(s.version);
@@ -962,7 +965,8 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     return Math.round((out - today) / 86400000);
   }, [validDate]);
   const isExtended = leadDays >= 3;
-  const outlookTitle = isExtended ? 'Extended Thunderstorm Outlook' : 'Thunderstorm Outlook';
+  const usualTitle = isExtended ? 'Extended Thunderstorm Outlook' : 'Thunderstorm Outlook';
+  const outlookTitle = ownTitle.trim() || usualTitle;
 
   // --- Forecast / Update label ---------------------------------------------
   const forecastLabel = forecastType === 'update'
@@ -1107,6 +1111,10 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
                   </Btn>
                 ))}
               </div>
+            </div>
+            <div className="sg-grid2">
+              <Field label="Title"><input className="sg-input" value={ownTitle} maxLength={60} placeholder={usualTitle} onChange={(e) => setOwnTitle(e.target.value)} /></Field>
+              <Field label="Line under the title (optional)"><input className="sg-input" value={titleLine} maxLength={90} onChange={(e) => setTitleLine(e.target.value)} /></Field>
             </div>
             <div className="sg-grid2">
               <Field label="Valid until (optional)">
@@ -1489,10 +1497,11 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
 
               <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <GraphicTitle size={isRadar ? 31 : (showLightning ? 22 : (isExtended ? 25 : 31))}>{isRadar
+                  <GraphicTitle own={!isRadar && !!ownTitle.trim()} size={isRadar ? 31 : (showLightning ? 22 : ownTitle.trim() ? titleSize(ownTitle.trim()) : (isExtended ? 25 : 31))}>{isRadar
                     ? <><Radar style={{ width: 28, height: 28, color: '#7dd3fc' }} strokeWidth={2.2} /> Radar</>
                     : showLightning ? 'Outlook Lightning Verification'
-                    : <>{isExtended ? 'Extended ' : ''}<Zap style={{ width: 28, height: 28, color: '#ffffff' }} strokeWidth={2.4} fill="#ffffff" /> Thunderstorm Outlook</>}</GraphicTitle>
+                    : <>{isExtended && !ownTitle.trim() ? 'Extended ' : ''}<Zap style={{ width: 28, height: 28, color: '#ffffff', flexShrink: 0 }} strokeWidth={2.4} fill="#ffffff" /> {ownTitle.trim() || 'Thunderstorm Outlook'}</>}</GraphicTitle>
+                  {!isRadar && !showLightning && titleLine.trim() && <TitleLine>{titleLine.trim()}</TitleLine>}
 
                   {!isRadar && <DayChips from={validDate} to={validDate2 || null} extended={isExtended ? leadDays : null}>{map.europe && <EuropeChips />}</DayChips>}
 
