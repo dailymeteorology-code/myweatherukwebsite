@@ -37,11 +37,24 @@ const AT = 'mwuk-live-at';
 export const standsAt = () => { try { localStorage.setItem(AT, JSON.stringify([window.screenX + window.outerWidth / 2, window.screenY + window.outerHeight / 2])); } catch { /* not kept */ } };
 /** The monitor for the data: the first one that does not have the point in it. */
 export const otherOf = (screens, [x, y]) => { const has = (s) => x >= s.left && x < s.left + s.width && y >= s.top && y < s.top + s.height; return screens.length > 1 ? screens.find((s) => !has(s)) || null : null; };
+/* Each window by itself (`noopener`): opened by one another they share one processor core, and the stream waited for the panel and the data screen to be drawn
+   (31 Dec 2026, the user: "fix the lag"). One that is opened again closes the one before it, and finds its own place on the screens. */
+export const openAlone = (path, more = '') => window.open(path, '_blank', `noopener${more}`);
+const PLACE = 'mwuk-live-place';
+export function onlyOne(kind) {
+  if (typeof BroadcastChannel !== 'function' || !new URLSearchParams(window.location.search).has('own')) return () => {};
+  const c = new BroadcastChannel('mwuk-live-windows'); c.onmessage = ({ data }) => { if (data === kind) window.close(); }; c.postMessage(kind); return () => c.close();
+}
+/** The data screen goes to the monitor that was found for it. */
+export function takePlace() {
+  const go = () => { try { const v = JSON.parse(localStorage.getItem(PLACE)); if (!v || Math.abs(Date.now() - v[4]) > 6e4) return; localStorage.removeItem(PLACE); window.moveTo(v[0], v[1]); window.resizeTo(v[2], v[3]); } catch { /* where it is */ } }, on = (e) => { if (e.key === PLACE && e.newValue) go(); };
+  go(); window.addEventListener('storage', on); return () => window.removeEventListener('storage', on);
+}
 export function openData() {
-  const w = window.open('/LiveStream?screen=data', 'mwuk-live-data', 'popup=yes,width=1280,height=720'); if (!w) return null;
+  try { localStorage.removeItem(PLACE); } catch { /* not kept */ }
+  openAlone('/LiveStream?screen=data&own=1', ',popup=yes,width=1280,height=720');
   if ('getScreenDetails' in window) window.getScreenDetails().then((d) => {
     let at = null; try { at = JSON.parse(localStorage.getItem(AT)); } catch { /* not known */ }
-    const s = otherOf([...d.screens], at || [window.screenX + 20, window.screenY + 20]); if (s) { w.moveTo(s.availLeft, s.availTop); w.resizeTo(s.availWidth, s.availHeight); }
+    const s = otherOf([...d.screens], at || [window.screenX + 20, window.screenY + 20]); if (s) localStorage.setItem(PLACE, JSON.stringify([s.availLeft, s.availTop, s.availWidth, s.availHeight, Date.now()]));
   }).catch(() => {});
-  return w;
 }

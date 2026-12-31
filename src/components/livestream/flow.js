@@ -6,7 +6,9 @@ import { laea } from '@/lib/ukRadar';
 import { colourAt, familyColour, PTYPE_FAMILY, scaleFor } from '@/lib/modelViewer';
 import { rootOf } from './motion';
 
-const N = 2048, NET = 32, KEEP = 10;
+/* What has been on the card stays there while it is used: a loop has some ninety pictures, and with room for thirty every one of them was put there anew each
+   time round, seven a second (31 Dec 2026, the user: "fix the lag"). */
+const N = 2048, NET = 32, KEEP = 130, IDLE = 24e4, spare = [];
 const VERT = `#version 300 es
 in vec4 v; out highp vec2 p; void main(){ p = v.zw; gl_Position = vec4(v.xy, 0., 1.); }`;
 const FRAG = `#version 300 es
@@ -56,45 +58,71 @@ export const snowOf = (f, grid) => ({ id: f, head: { x0: grid.x0, y0: grid.yt, d
 export const SNOW = { key: 'snow', power: 1, thin: 0, lut: () => { const sc = scaleFor('snow_depth'); return rgba((k) => k / 20, (v, f) => (f ? null : colourAt(sc, v))); } };
 
 export class Flow {
-  constructor(map, pane) {
-    this.map = map; this.cv = document.createElement('canvas'); this.cv.className = 'ls-flow'; this.cv.style.cssText = 'position:absolute;pointer-events:none;display:none'; map.getPane(pane).appendChild(this.cv);
-    this.redo = () => { if (this.now) this.draw(); }; map.on('move zoom resize', this.redo);
-    this.cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.g = null; }); this.cv.addEventListener('webglcontextrestored', () => { this.start(); this.redo(); });
+  constructor() {
+    this.cv = document.createElement('canvas'); this.cv.className = 'ls-flow'; this.cv.style.cssText = 'position:absolute;pointer-events:none;display:none';
+    this.redo = () => { if (this.now) this.draw(); };
+    this.cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.g = null; clearTimeout(this.wait?.t); this.wait = null; }); this.cv.addEventListener('webglcontextrestored', () => { this.start(); this.redo(); });
     this.start();
   }
 
+  /** One for a map's pane: one that another map has done with, with all that is on the card, or a new one. `told`: called when it turns out not to work. */
+  static take(map, pane, told) { const f = spare.pop() || new Flow(); f.map = map; f.told = told; f.seen = ''; f.done = ''; f.now = null; f.cv.style.display = 'none'; map.getPane(pane).appendChild(f.cv); map.on('move zoom resize', f.redo); return f; }
+
   start() {
-    this.kept = new Map(); this.luts = null; this.seen = '';
-    const g = this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'high-performance' }); this.g = null; if (!g) return;
-    const P = g.createProgram(); for (const [t, s] of [[g.VERTEX_SHADER, VERT], [g.FRAGMENT_SHADER, FRAG]]) { const h = g.createShader(t); g.shaderSource(h, s); g.compileShader(h); if (!g.getShaderParameter(h, g.COMPILE_STATUS) && !g.isContextLost()) { console.warn('[stream] smooth layer:', g.getShaderInfoLog(h)); return; } g.attachShader(P, h); }
-    g.bindAttribLocation(P, 0, 'v'); g.linkProgram(P); if (!g.getProgramParameter(P, g.LINK_STATUS)) { console.warn('[stream] smooth layer:', g.getProgramInfoLog(P)); return; }
-    g.useProgram(P); this.at = (n) => (this.uni[n] ??= g.getUniformLocation(P, n)); this.uni = {}; ['qa', 'qb', 'ka', 'kb', 'tab', 'way', 'lut'].forEach((n, i) => g.uniform1i(this.at(n), i));
-    this.net = g.createBuffer(); this.order = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, this.net); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 4, g.FLOAT, false, 0, 0);
-    g.pixelStorei(g.UNPACK_ALIGNMENT, 1); g.clearColor(0, 0, 0, 0); this.tabs = this.tex(); this.none = this.tex(); g.texImage2D(g.TEXTURE_2D, 0, g.RG16F, 1, 1, 0, g.RG, g.FLOAT, new Float32Array(2)); this.g = g;
+    this.kept = new Map(); this.luts = null; this.seen = ''; this.done = ''; this.shape = ''; this.tabA = null; this.tabB = null; this.bad = false;
+    const g = this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'high-performance' }); this.g = null; if (!g) { this.bad = true; return; }
+    const P = g.createProgram(), H = [[g.VERTEX_SHADER, VERT], [g.FRAGMENT_SHADER, FRAG]].map(([t, s]) => { const h = g.createShader(t); g.shaderSource(h, s); g.compileShader(h); g.attachShader(P, h); return h; });
+    g.bindAttribLocation(P, 0, 'v'); g.linkProgram(P); this.wait = { g, P, H, soon: g.getExtension('KHR_parallel_shader_compile') }; this.finish();
   }
 
-  get works() { return !!this.g; }
+  /* the card makes the program meanwhile: asked for before it is done, the page stands still until it is */
+  finish() {
+    const w = this.wait; if (!w) return; const { g, P } = w;
+    if (w.soon && !g.isContextLost() && !g.getProgramParameter(P, w.soon.COMPLETION_STATUS_KHR)) { w.t = setTimeout(() => this.finish(), 40); return; }
+    this.wait = null; if (g.isContextLost()) return; if (!g.getProgramParameter(P, g.LINK_STATUS)) { console.warn('[stream] smooth layer:', w.H.map((h) => g.getShaderInfoLog(h)).join(' '), g.getProgramInfoLog(P)); this.bad = true; this.told?.(); return; }
+    g.useProgram(P); this.at = (n) => (this.uni[n] ??= g.getUniformLocation(P, n)); this.uni = {}; ['qa', 'qb', 'ka', 'kb', 'tab', 'way', 'lut'].forEach((n, i) => g.uniform1i(this.at(n), i));
+    this.net = g.createBuffer(); this.order = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, this.net); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 4, g.FLOAT, false, 0, 0);
+    g.pixelStorei(g.UNPACK_ALIGNMENT, 1); g.clearColor(0, 0, 0, 0); this.tabs = this.tex(); this.none = this.tex(); g.texImage2D(g.TEXTURE_2D, 0, g.RG16F, 1, 1, 0, g.RG, g.FLOAT, new Float32Array(2)); this.g = g; this.redo();
+  }
+
+  get works() { return !this.bad; }
 
   tex(soft) { const g = this.g || this.cv.getContext('webgl2'), t = g.createTexture(); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, t); for (const k of [g.TEXTURE_MIN_FILTER, g.TEXTURE_MAG_FILTER]) g.texParameteri(g.TEXTURE_2D, k, soft ? g.LINEAR : g.NEAREST); for (const k of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, k, g.CLAMP_TO_EDGE); return t; }
 
   /* what is on the card already, the last used kept */
-  of(id, make, soft) { let t = this.kept.get(id); if (t) this.kept.delete(id); else { t = this.tex(soft); make(this.g); } this.kept.set(id, t); while (this.kept.size > KEEP * 3) { const [k, o] = this.kept.entries().next().value; this.kept.delete(k); this.g.deleteTexture(o); } return t; }
+  of(id, make, soft) {
+    const now = performance.now(); let e = this.kept.get(id); if (e) { this.kept.delete(id); e.at = now; this.kept.set(id, e); return e.t; }
+    e = { t: this.tex(soft), at: now }; make(this.g); this.kept.set(id, e);
+    for (const [k, o] of this.kept) { if (this.kept.size <= KEEP && now - o.at < IDLE) break; this.kept.delete(k); this.g.deleteTexture(o.t); }
+    return e.t;
+  }
+
+  /** Puts a picture on the card before it is needed; false when it is there already. */
+  ready(a) { if (!this.g) return true; for (const x of [a, a.kind]) if (x && !this.kept.has(x.id)) { this.load(x); return true; } return false; }
+
+  load(x) { const { nx, ny } = x.head; return this.of(x.id, (g) => g.texImage2D(g.TEXTURE_2D, 0, g.R8, nx, ny, 0, g.RED, g.UNSIGNED_BYTE, x.q())); }
 
   put(unit, t) { this.g.activeTexture(this.g.TEXTURE0 + unit); this.g.bindTexture(this.g.TEXTURE_2D, t); }
 
-  cells(unit, x) { const { nx, ny } = x.head; this.put(unit, this.of(x.id, (g) => g.texImage2D(g.TEXTURE_2D, 0, g.R8, nx, ny, 0, g.RED, g.UNSIGNED_BYTE, x.q()))); }
+  cells(unit, x) { this.put(unit, this.load(x)); }
 
   /** What is on: look (RAIN, SNOW), the picture before `a` and after `b` (or null), how far between them `u`, the way { of, share } or null, and how solid it is. */
-  show(s) { this.now = s; this.draw(); }
+  show(s) {
+    const c = this.map.getCenter(), was = this.now; this.now = s;
+    /* the map draws it as it moves: the same once more is no gain */
+    if (was && this.done === `${c.lat}|${c.lng}|${this.map.getZoom()}` && was.look === s.look && was.a.id === s.a.id && was.a.kind?.id === s.a.kind?.id && was.b?.id === s.b?.id && was.b?.kind?.id === s.b?.kind?.id && was.u === s.u && was.alpha === s.alpha && was.way?.of === s.way?.of) return;
+    this.draw();
+  }
 
-  hide() { this.now = null; this.cv.style.display = 'none'; }
+  hide() { if (!this.now) return; this.now = null; this.cv.style.display = 'none'; }
 
-  remove() { this.map.off('move zoom resize', this.redo); this.now = null; this.g?.getExtension('WEBGL_lose_context')?.loseContext(); this.cv.remove(); }
+  /** Its map has gone: it is kept for the next one, so that nothing has to be made or put on the card again. */
+  remove() { this.map.off('move zoom resize', this.redo); this.now = null; this.told = null; this.map = null; this.cv.remove(); if (!this.bad && spare.length < 3) { spare.push(this); return; } clearTimeout(this.wait?.t); this.wait = null; this.g?.getExtension('WEBGL_lose_context')?.loseContext(); this.g = null; }
 
   draw() {
     const { g, map, now: s, cv } = this; if (!g || !s) return;
     const size = map.getSize(), W0 = size.x, H0 = size.y; if (W0 < 2 || H0 < 2) return; const k = Math.min(window.devicePixelRatio || 1, Math.sqrt(2.4e6 / (W0 * H0))), W = Math.round(W0 * k), H = Math.round(H0 * k);
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; this.done = ''; }
     cv.style.width = `${W0}px`; cv.style.height = `${H0}px`; cv.style.display = ''; L.DomUtil.setPosition(cv, map.containerPointToLayerPoint([0, 0]));
     const c = map.getCenter(), z = map.getZoom(), key = `${c.lat}|${c.lng}|${z}|${W0}|${H0}`;
     if (key !== this.seen) {
@@ -113,6 +141,6 @@ export class Flow {
     this.luts ||= new Map(); if (!this.luts.has(s.look.key)) { const t = this.tex(), d = s.look.lut(); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, N, 4, 0, g.RGBA, g.UNSIGNED_BYTE, d); this.luts.set(s.look.key, t); } this.put(6, this.luts.get(s.look.key));
     g.uniform1f(this.at('u'), two ? s.u : 0); g.uniform1f(this.at('go'), w ? w.share : 0); g.uniform1f(this.at('thin'), s.look.thin); g.uniform1f(this.at('alpha'), s.alpha ?? 1); g.uniform1f(this.at('power'), s.look.power);
     g.uniform1i(this.at('two'), two ? 1 : 0); g.uniform1i(this.at('kinds'), kinds ? 1 : 0); g.uniform1i(this.at('fine'), this.metres < a.head.dx * 0.9 ? 1 : 0);
-    g.drawElements(g.TRIANGLES, this.count, g.UNSIGNED_SHORT, 0);
+    g.drawElements(g.TRIANGLES, this.count, g.UNSIGNED_SHORT, 0); this.done = `${c.lat}|${c.lng}|${z}`;
   }
 }

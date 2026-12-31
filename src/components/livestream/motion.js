@@ -61,18 +61,3 @@ export function* wayBetween(A, B, hours) {
 }
 /** Run to its end at once. */
 export function wayNow(A, B, hours) { const g = wayBetween(A, B, hours); for (;;) { const r = g.next(); if (r.done) return r.value; } }
-
-/* ── found ahead of its being needed, a few milliseconds at a time ── */
-const found = new WeakMap(), line = []; let running = false;
-/** The way between two pictures, or null while it is not known yet (it is then found before the others). */
-export function way(A, B, hours) {
-  let m = found.get(A); if (!m) found.set(A, m = new WeakMap());
-  const had = m.get(B); if (had) { if (!had.way && line[0] !== had) { const i = line.indexOf(had); if (i > 0) { line.splice(i, 1); line.unshift(had); } } return had.way; }
-  const job = { gen: wayBetween(A, B, hours), way: null }; m.set(B, job); line.push(job); if (!running) { running = true; setTimeout(work, 0); }
-  return null;
-}
-function work() {
-  const t = performance.now();
-  while (line.length && performance.now() - t < 5) { const job = line[0]; try { const r = job.gen.next(); if (!r.done) continue; job.way = r.value; } catch { job.way = null; } line.splice(line.indexOf(job), 1); }
-  if (line.length) setTimeout(work, 11); else running = false;
-}

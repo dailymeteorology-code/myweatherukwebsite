@@ -153,7 +153,7 @@ export default function Second({ show }) {
     let gl; const get = () => { if (gl === undefined && cv.current) gl = painter(cv.current); return gl && !gl.lost() ? gl : null; }, warm = setTimeout(() => TRANSITIONS.forEach((x) => ['flakes', 'strike', 'gust'].includes(x.id) && get()?.warm(x.n)), 1500), rest = () => { get()?.clear(); if (cv.current) cv.current.style.opacity = 0; if (body.current) { body.current.style.transform = ''; body.current.style.opacity = ''; } };
     let idle = null; const un = onWeather((w) => {
       clearTimeout(idle); if (!w) { rest(); return; } if (w.over) { over.current?.(); over.current = null; }
-      const g = get(); if (g && w.n != null) { g.draw(w.n, w.P, w.T, w.seed); cv.current.style.opacity = 1; } else if (body.current) body.current.style.opacity = Math.abs(1 - 2 * w.P); if (body.current) body.current.style.transform = sway(w.id, w.P, w.T); idle = setTimeout(rest, 1500);
+      const g = get(); if (g && w.n != null && g.draw(w.n, w.P, w.T, w.seed)) cv.current.style.opacity = 1; else if (body.current) body.current.style.opacity = Math.abs(1 - 2 * w.P); if (body.current) body.current.style.transform = sway(w.id, w.P, w.T); idle = setTimeout(rest, 1500);
     });
     return () => { un(); clearTimeout(warm); clearTimeout(idle); };
   }, []);

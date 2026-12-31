@@ -12,7 +12,7 @@ export function glide(m, to, zoom, secs, done) {
   const P = (ll) => m.project(ll, 0), a = P(m.getCenter()), b = P(L.latLng(to)), z0 = m.getZoom(), dz = zoom - z0, me = {}, t0 = performance.now();
   if (secs <= 0 || (Math.abs(dz) < 0.002 && a.distanceTo(b) * 2 ** zoom < 1)) { m.setView(to, zoom, { animate: false }); done?.(); return () => {}; }
   let over = false; const end = () => { if (over) return; over = true; moving.delete(me); m.off('unload', end); done?.(); };
-  moving.add(me); m.on('unload', end); m._moveStart(true, false);
+  m.fire('towards', { to: L.latLng(to), zoom }); moving.add(me); m.on('unload', end); m._moveStart(true, false);
   const step = () => {
     if (over) return;
     const t = Math.min(1, (performance.now() - t0) / (secs * 1000)), e = ease(t), z = z0 + dz * e, k = Math.abs(dz) < 0.03 ? e : (1 - 2 ** -(dz * e)) / (1 - 2 ** -dz);

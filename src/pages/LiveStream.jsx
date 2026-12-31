@@ -11,7 +11,7 @@ import { createLink, useLink } from '@/components/livestream/link';
 import { createReceiver } from '@/components/livestream/video';
 import { layoutOf } from '@/components/livestream/model';
 import { heardIn } from '@/components/livestream/music';
-import { DATA, dataOpen, openData, standsAt } from '@/components/livestream/two';
+import { DATA, dataOpen, onlyOne, openAlone, openData, standsAt, takePlace } from '@/components/livestream/two';
 import { followAir } from '@/components/livestream/live';
 import '@/components/livestream/live.css';
 
@@ -54,7 +54,7 @@ function Output({ showKey }) {
   return <div className="ls-page-root"><Stage show={snap.show} set={() => {}} cams={cams} canMove={false} music={music} /></div>;
 }
 
-const popup = () => window.open('/LiveStream?panel=1', 'mwuk-live-panel', `popup=yes,width=440,height=820,left=${Math.max(0, window.screenX + window.outerWidth - 470)},top=${window.screenY + 70}`);
+const popup = () => openAlone('/LiveStream?panel=1&own=1', `,popup=yes,width=440,height=820,left=${Math.max(0, window.screenX + window.outerWidth - 470)},top=${window.screenY + 70}`);
 function Studio({ keys }) {
   const link = useMade('stage', keys.hub), snap = useLink(link), cams = useCams(link, true), [ask, setAsk] = useState(false), [bar, setBar] = useState(false), t = useRef(null), pip = useRef(null), panel = snap.who.some((w) => w.as === 'panel'), music = useHeard('stage', snap);
   if (import.meta.env.DEV) window.__live = link;             // for trying things by hand, on a computer that builds the site only
@@ -63,7 +63,7 @@ function Studio({ keys }) {
   useEffect(() => { const k = (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '')) return; if (e.key === 'f' || e.key === 'F') full(); if (e.key === 'Escape' && link.get().show?.tool?.k) link.set(['tool', 'k'], null); const n = Number(e.key); if (n >= 1 && n <= 9 && !e.ctrlKey && !e.metaKey && !e.altKey) panelParts().then((m) => { const s = link.get().show, id = (s?.order || []).filter((x) => s.scenes?.[x])[n - 1]; if (id) m.goLive(link, id); }); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [link]);
   /* the panel opens by itself; a browser that wants a press first gets one: a press anywhere */
   const tried = useRef(false), touch = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
-  useEffect(() => { if (snap.state !== 'on' || tried.current) return; tried.current = true; if (snap.who.some((w) => w.as === 'panel') || touch) return; const w = popup(); if (!w || w.closed) setAsk(true); }, [snap.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (snap.state !== 'on' || tried.current) return; tried.current = true; if (snap.who.some((w) => w.as === 'panel') || touch) return; popup(); setTimeout(() => { if (!link.get().who.some((w) => w.as === 'panel')) setAsk(true); }, 7000); }, [snap.state]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (panel) setAsk(false); }, [panel]);
   const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {});
   /* always on top of the other windows: Chrome and Edge can keep a small window there */
@@ -88,6 +88,7 @@ function Data({ keys }) {
   const link = useMade('stage', keys.hub, DATA), snap = useLink(link), [bar, setBar] = useState(true), t = useRef(null), was = useRef(false), on = !!snap.show?.two?.on, [idle, setIdle] = useState(false);
   const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {});
   const move = () => { setBar(true); clearTimeout(t.current); t.current = setTimeout(() => setBar(false), 2600); };
+  useEffect(() => { const a = onlyOne('data'), b = takePlace(); return () => { a(); b(); }; }, []);
   useEffect(() => { followAir(); document.title = 'Live stream, data screen'; document.documentElement.style.background = '#0a1526'; t.current = setTimeout(() => setBar(false), 9000); const k = (e) => { if (e.key === 'f' || e.key === 'F') full(); }; window.addEventListener('keydown', k); return () => { window.removeEventListener('keydown', k); clearTimeout(t.current); }; }, []);
   useEffect(() => { if (snap.state !== 'on' || !snap.show) return; if (on) { was.current = true; setIdle(false); } else if (was.current) { window.close(); setIdle(true); } else { was.current = true; link.set(['two', 'on'], true); } }, [on, snap.state]); // eslint-disable-line react-hooks/exhaustive-deps
   if (snap.state === 'full') return <Wait>The stream is open in too many windows. Close one and read this page again.</Wait>;
@@ -97,11 +98,12 @@ function Data({ keys }) {
 }
 function PanelPage({ keys, renew }) {
   const link = useMade('panel', keys.hub), snap = useLink(link);
+  useEffect(() => onlyOne('panel'), []);
   useEffect(() => { document.title = 'Live stream control'; const k = (e) => { if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '')) return; const n = Number(e.key); if (n >= 1 && n <= 9) panelParts().then((m) => { const s = link.get().show, id = (s?.order || []).filter((x) => s.scenes?.[x])[n - 1]; if (id) m.goLive(link, id); }); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [link]);
   useEffect(() => { if (snap.state === 'on' && !link.get().show?.scenes) panelParts().then((m) => link.set(Object.entries(m.firstShow()).map(([k, v]) => [[k], v]))); }, [link, snap.state]);
   if (snap.state === 'full') return <Wait>The control panel is open in too many windows. Close one and read this page again.</Wait>;
   if (!snap.show?.scenes) return <Wait>Opening the control panel…</Wait>;
-  return <Panel link={link} snap={snap} keys={keys} renew={renew} openStage={() => window.open('/LiveStream', '_blank')} />;
+  return <Panel link={link} snap={snap} keys={keys} renew={renew} openStage={() => openAlone('/LiveStream')} />;
 }
 function Signed({ panel, data }) {
   const [keys, setKeys] = useState(null), [no, setNo] = useState(false);

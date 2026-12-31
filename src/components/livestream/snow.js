@@ -57,10 +57,11 @@ function places(W, H) {                                        // which square e
 }
 export const KEY = [1, 3, 6, 12, 25, 50].map((v) => ({ v, c: colourAt({ ...scaleFor('snow_depth'), floor: null }, v) }));
 /** The 2 km squares q (a byte each, 255 none; t: what the bytes stand for, themselves without it) painted W pixels wide in the colours of col(value). */
-export function paintGrid(cv, W, q, col, t = null) {
+export function* gridRows(cv, W, q, col, t = null) {
   const H = Math.round((W * (TOP - LOW)) / (((BOX[1][1] - BOX[0][1]) * Math.PI) / 180)); if (cv.width !== W) { cv.width = W; cv.height = H; }
   const g = cv.getContext('2d'), im = g.createImageData(W, H), o = im.data, { a, nx } = places(W, H);
   for (let y = 0; y < H; y += 1) {
+    if (y % 24 === 23) yield;
     const j = Math.floor(y / N), v = (y % N) / N;
     for (let x = 0; x < W; x += 1) {
       const i = Math.floor(x / N), u = (x % N) / N, k = (j * nx + i) * 2, l = k + nx * 2, e = 1 - u, h = 1 - v, gx = (a[k] * e + a[k + 2] * u) * h + (a[l] * e + a[l + 2] * u) * v, gy = (a[k + 1] * e + a[k + 3] * u) * h + (a[l + 1] * e + a[l + 3] * u) * v, c = Math.floor(gx), r = Math.floor(gy);
@@ -72,6 +73,8 @@ export function paintGrid(cv, W, q, col, t = null) {
   }
   g.putImageData(im, 0, 0);
 }
+/** All of it at once. */
+export function paintGrid(...a) { const g = gridRows(...a); while (!g.next().done); }
 export function paintSnow(cv, f) {
   const sc = scaleFor('snow_depth'), had = new Map(), col = (v) => { const k = Math.round(v * 10); if (!had.has(k)) had.set(k, colourAt(sc, v)); return had.get(k); };
   paintGrid(cv, 1000, f.q, col, f.t);

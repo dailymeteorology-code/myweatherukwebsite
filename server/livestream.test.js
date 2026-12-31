@@ -78,7 +78,7 @@ test('a window that no longer answers is let go, and makes room', () => {
 /* ── what plays, the warnings and the away mode (31 Dec 2026) ── */
 import { crossOf, after, awayShow, readSecs, flowing, newest, pairAt, pickRun, played, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
 import { wayNow } from '../src/components/livestream/motion.js';
-import { between, drawIsobars, finer } from '../src/components/livestream/isobars.js';
+import { between, drawIsobars, finer, net } from '../src/components/livestream/isobars.js';
 import { PIECES, heardIn, keepOn, playingNow, wantsMusic } from '../src/components/livestream/music.js';
 const T0 = Date.UTC(2026, 11, 31, 12), M = 6e4, frames = [...Array(20)].map((_, i) => ({ valid: T0 - 90 * M + i * 15 * M, kind: i <= 6 ? 'radar' : 'ahead' }));
 
@@ -280,4 +280,24 @@ test('two monitors: in the away mode the map has its whole screen and no cards o
 
 test('the music is never given to the data screen', () => {
   assert.equal(heardIn([{ id: 'd', as: 'stage', device: 'data', since: 1 }], { id: 'm', as: 'stage', since: 5 }), 'm');
+});
+
+test('the isobars of a net of places are those of its places one by one', () => {
+  const field = (la, lo, k) => ({ at: [la, lo], la: 65, lo: -30, d: 0.5, nx: 81, ny: 61, p: Float32Array.from({ length: 81 * 61 }, (_, n) => 1010 - 40 * Math.exp(-(((65 - Math.floor(n / 81) * 0.5 - la) / 5) ** 2 + ((-30 + (n % 81) * 0.5 - lo) / k) ** 2))) }), A = field(50, -14, 8), B = field(51, -10, 7);
+  const la = (j) => 60 - j * 0.7, lo = (i) => -25 + i * 0.9, f = net(A, B, 0.37, la, 20, lo, 30);
+  for (let j = 0; j < 20; j += 1) for (let i = 0; i < 30; i += 1) assert.ok(Math.abs(f(la(j), lo(i), j, i) - between(A, B, 0.37, la(j), lo(i))) < 1e-6);
+});
+
+test('work done a piece at a time gives what it gives at once, and without a helper there is none to ask', async () => {
+  const { inTurns, beside } = await import('../src/components/livestream/side.js');
+  assert.equal(await inTurns((function* go() { let s = 0; for (let i = 0; i < 40; i += 1) { s += i; yield; } return s; })(), 0.01), 780); assert.equal(beside('way', {}), null);
+});
+
+test('the ground of the map: the tiles that are seen and no others, and its colours those of the filters', async () => {
+  const { tilesOf, TONES } = await import('../src/components/livestream/land.js');
+  const l = tilesOf(256 * 30, 256 * 20, 512, 256, 6, 6); assert.deepEqual(l.map((t) => t.join()).sort(), ['30,20', '31,20']);
+  const all = tilesOf(7812, 5211, 1920, 1080, 6.4, 6), k = 256 * 2 ** 0.4; assert.equal(new Set(all.map(String)).size, all.length);
+  for (const [x, y] of all) assert.ok(x * k < 7812 + 1920 && (x + 1) * k > 7812 && y * k < 5211 + 1080 && (y + 1) * k > 5211);
+  for (const m of [TONES.hue(178), TONES.full(2.6), TONES.hue(0), TONES.full(1)]) for (let r = 0; r < 3; r += 1) assert.ok(Math.abs(m[r * 3] + m[r * 3 + 1] + m[r * 3 + 2] - 1) < 0.002);      // (grey stays grey)
+  assert.ok(TONES.hue(0).every((v, i) => Math.abs(v - (i % 4 === 0 ? 1 : 0)) < 1e-9));
 });

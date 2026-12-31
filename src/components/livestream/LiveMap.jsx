@@ -18,10 +18,12 @@ import { Shapes } from './Draw';
 import { airAt, useClock, useStormData, useTowns, useTracks } from './live';
 import { flowing, nearestTo, newest, pairAt, played, timeOf, wanted, warnKey, within } from './air';
 import { glide, moving } from './glide';
-import { CHANCES, chanceAt, paintChance, stepOf, useFrost, wordsOf } from './frost';
+import { CHANCES, chanceAt, pictureOf, stepOf, useFrost, wordsOf } from './frost';
 import { BOX, GRID, KEY, paintSnow, snowAt, snowFrame, snowMix, useSnow } from './snow';
 import { Flow, RAIN, SNOW, rainOf, snowOf } from './flow';
-import { way } from './motion';
+import { way } from './ways';
+import { beside } from './side';
+import { canTint, ground as layer } from './tiles';
 import { drawIsobars, pressureAt } from './isobars';
 import { nowMs, onNews } from './clock';
 import { ofUk } from './model';
@@ -43,14 +45,16 @@ function image(url) {
    picture stands, and the loop then ran on without any */
 const loop = new Map();
 async function unpacked(url) {
-  if (!loop.has(url)) { const i = await image(url), w = Math.min(1600, i.naturalWidth), b = await createImageBitmap(i, { resizeWidth: w, resizeHeight: Math.round((i.naturalHeight * w) / i.naturalWidth), resizeQuality: 'medium' }); if (loop.has(url)) b.close(); else loop.set(url, b); while (loop.size > 40) { const k = loop.keys().next().value; loop.get(k).close(); loop.delete(k); } }
+  const got = loop.has(url) ? null : await beside('picture', { url, max: 1600 })?.catch(() => null); if (got) { if (loop.has(url)) got.close(); else loop.set(url, got); }
+  if (!loop.has(url)) { const i = await image(url), w = Math.min(1600, i.naturalWidth), b = await createImageBitmap(i, { resizeWidth: w, resizeHeight: Math.round((i.naturalHeight * w) / i.naturalWidth), resizeQuality: 'medium' }); if (loop.has(url)) b.close(); else loop.set(url, b); }
+  while (loop.size > 40) { const k = loop.keys().next().value; loop.get(k).close(); loop.delete(k); }
   return loop.get(url);
 }
 let warnedOutlines = new Map();
 export const outlineFor = (w) => { const own = areaOf(w); if (own) return Promise.resolve(own); const names = placesNamed(w), key = names.join('|'); if (!warnedOutlines.has(key)) warnedOutlines.set(key, outlinesOf(names).catch(() => { warnedOutlines.delete(key); return null; })); return warnedOutlines.get(key); };
 
 /* how wide some words are at the size of a town's sign */
-let ruler = null; const wideAs = (t) => { if (!ruler) { ruler = document.createElement('canvas').getContext('2d'); ruler.font = `700 21px ${getComputedStyle(document.body).fontFamily}`; } return ruler.measureText(t).width; };
+let ruler = null; const widths = new Map(), wideAs = (t) => { if (!widths.has(t)) { if (widths.size > 4000) widths.clear(); widths.set(t, measured(t)); } return widths.get(t); }, measured = (t) => { if (!ruler) { ruler = document.createElement('canvas').getContext('2d'); ruler.font = `700 21px ${getComputedStyle(document.body).fontFamily}`; } return ruler.measureText(t).width; };
 
 export default function LiveMap({ what, show, set, canMove, onReady }) {
   const el = useRef(null), map = useRef(null), put = useRef({}), [size, setSize] = useState([0, 0]), [, turn] = useState(0);
@@ -59,7 +63,7 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const now = useClock(30e3);
 
   /* a layer that moves on the graphics card, made when it is first wanted; false where the browser has none */
-  const smooth = (k, pane) => { const p = put.current; if (!map.current) return true; p[k] ||= new Flow(map.current, pane); return p[k].works; };
+  const smooth = (k, pane) => { const p = put.current; if (!map.current) return true; p[k] ||= Flow.take(map.current, pane, () => turn((x) => x + 1)); return p[k].works; };
 
   useEffect(() => {
     const m = L.map(el.current, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 140, wheelDebounceTime: 16, zoomAnimation: false, fadeAnimation: true, minZoom: 2, maxZoom: 13, keyboard: false, doubleClickZoom: false, inertia: true, dragging: !!canMove, scrollWheelZoom: !!canMove, touchZoom: !!canMove, boxZoom: false }).setView([54.9, -4.2], 5);
@@ -77,10 +81,9 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   /* ── the ground and its names ── */
   useEffect(() => {
     const m = map.current, [ground, names] = BASES[base] || BASES.dark, told = () => ready.current?.();
-    const a = L.tileLayer(`${ESRI}/${ground}/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: base === 'photo' ? 17 : 14, className: 'ls-tile', keepBuffer: 3 }).addTo(m);
-    a.once('load', told);
+    const a = layer(m, `${ESRI}/${ground}/MapServer/tile/{z}/{y}/{x}`, 'ground', base, { maxNativeZoom: base === 'photo' ? 17 : 14, className: 'ls-tile', keepBuffer: 3, load: told });
     const t = setTimeout(told, 1800);
-    const b = on.names !== false && !on.risk ? L.tileLayer(`${ESRI}/${names}/MapServer/tile/{z}/{y}/{x}`, { pane: 'names', maxNativeZoom: base === 'photo' ? 13 : 14, className: 'ls-tile' }).addTo(m) : null;
+    const b = on.names !== false && !on.risk ? layer(m, `${ESRI}/${names}/MapServer/tile/{z}/{y}/{x}`, 'names', base, { pane: 'names', maxNativeZoom: base === 'photo' ? 13 : 14, className: 'ls-tile' }) : null;
     return () => { clearTimeout(t); if (map.current) { a.remove(); b?.remove(); } };
   }, [base, on.names, on.risk]);
 
@@ -129,7 +132,8 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   /* ── the radar ── */
   const [radar, setRadar] = useState({ frames: [] }), radarOn = !storm && on.radar !== false;
   useEffect(() => { if (!radarOn) return undefined; const un = subscribeRadar(setRadar); loadRadar(); const t = setInterval(() => loadRadar(true), 60e3), un2 = onNews('radar', () => loadRadar(true)); return () => { un(); un2(); clearInterval(t); }; }, [radarOn]);
-  const seen = useMemo(() => radar.frames.filter((f) => f.ready), [radar.frames]), T = timeOf(M);
+  /* (the panel's small map plays from scan to scan: what is worked out between them is not to be seen at its size) */
+  const T = timeOf(M), few = T.mode === 'play' && size[0] < 900, seen = useMemo(() => radar.frames.filter((f) => f.ready && !(few && f.kind === 'between')), [radar.frames, few]);
   const sat = useMemo(() => { if (!storm) return []; const all = (data?.frames || []).filter((f) => f.ms > now - 6 * 36e5), wide = all.filter((f) => f.wide); return wide.length > 2 ? wide : all; }, [storm, data, now]), whole = sat.length > 0 && sat.every((f) => f.wide);
   /* pictures play once they are here, so that what is on the map is always the time it says */
   const [ripe, setRipe] = useState({}), satUrl = (f) => (whole ? `/api/storm-tracker/wide/${stampOf(f.ms)}.webp?w=${f.wide.join('_')}` : `/api/storm-tracker/sat/${stampOf(f.ms)}.webp?w=${f.box[0]}`);
@@ -151,7 +155,8 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const solid = snowOn ? 0.34 : 0.86;                       // under the snow on the ground the rain stands back
   useEffect(() => {
     const m = map.current, p = put.current;
-    if (!radarOn || (moves && smooth('rain', 'radar2'))) { p.radar?.setOpacity(0); p.sharp?.setFrame(null); return; }
+    /* the graphics card draws it, whether it plays or stands; the pictures below are for a browser without */
+    if (!radarOn || smooth('rain', 'radar2')) { p.radar?.setOpacity(0); p.sharp?.setFrame(null); return; }
     if (!frame?.crop) { if (frame?.kind === 'ahead') { p.radar?.setOpacity(0); p.sharp?.setFrame(null); } return; }
     const box = p.box || (p.box = radarBox(UK_RADAR_VIEW.lat, UK_RADAR_VIEW.lon, UK_RADAR_VIEW.halfKm));
     if (!p.cv) { p.cv = document.createElement('canvas'); p.cv.width = 1300; p.cv.height = mercHeight(box, 1300); p.radar = new CanvasOverlay(p.cv, [[box.latMin, box.lonMin], [box.latMax, box.lonMax]], { pane: 'radar', opacity: 0.86, interactive: false }).addTo(m); p.g = p.cv.getContext('2d'); p.px = p.g.createImageData(p.cv.width, p.cv.height); }
@@ -160,7 +165,7 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     /* close up: drawn at the screen's own pixels over the stretched one, as on the Radar page (31 Dec 2026, the user: "very poor quality when zoomed in") */
     p.sharp ||= new SharpRadar({ pane: 'radar2', clip: m.getPane('radar'), opacity: 0.86, padding: 0.04, maxPixels: 4e6, quickPixels: 2.4e6 }).addTo(m);
     p.sharp.setOpacity(solid); p.sharp.setFrame(frame.crop, frame.tcrop);
-  }, [radarOn, solid, moves ? (put.current.rain?.works === false ? frame : 'moves') : frame]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [radarOn, solid, put.current.rain?.works === false ? frame : 'card']); // eslint-disable-line react-hooks/exhaustive-deps
   /* playing: the rain goes along its way from one picture to the next (motion.js); a quarter of an hour of the radar has one way, whatever is worked out in it */
   const quarter = (t) => Math.floor(t / 9e5) * 9e5, wayOf = (A, B) => {
     if (!A || !B) return null; let a = A, b = B; if (B.kind !== 'ahead') { const x = list.findLast((f) => f.valid <= quarter(A.valid)) || list[0], y = list.find((f) => f.kind !== 'ahead' && f.valid >= quarter(A.valid) + 9e5), w = y ? x : list.findLast((f) => f.valid <= x.valid - 9e5); if (w && (y || x).valid > w.valid) { a = w; b = y || x; } }
@@ -168,10 +173,17 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   };
   useEffect(() => { if (plays && radarOn) for (let i = at; i < at + list.length - 1; i += 1) { const k = i % list.length; wayOf(list[k], list[k + 1]); } }, [plays, radarOn, list]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const p = put.current; if (!radarOn || !moves || !p.rain?.works) { p.rain?.hide(); return; }
-    const a = list[at], b = part > 0 ? list[at + 1] : null; if (!a?.crop) { p.rain.hide(); return; }
+    const p = put.current; if (!radarOn || !p.rain?.works) { p.rain?.hide(); return; }
+    const a = moves ? list[at] : frame, b = moves && part > 0 ? list[at + 1] : null; if (!a?.crop) { if (moves || !a || a.kind === 'ahead') p.rain.hide(); return; }
     p.rain.show({ look: RAIN, a: rainOf(a), b: b?.crop ? rainOf(b) : null, u: part, way: b ? wayOf(a, b) : null, alpha: solid * fade * (b && !b.crop ? 1 - part : 1) });
   }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* the pictures of a loop are put on the card one by one before it comes to them */
+  useEffect(() => {
+    if (!plays || !radarOn) return undefined; let i = at, n = 0;
+    const t = setInterval(() => { const f = put.current.rain; if (!f?.works || n > list.length) { clearInterval(t); return; } while (n <= list.length) { const x = list[i % list.length]; if (x.crop && f.ready(rainOf(x))) return; i += 1; n += 1; } }, 70);
+    return () => clearInterval(t);
+  }, [plays, radarOn, list]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the satellite, the isobars and the track of the storm ── */
   useEffect(() => {
@@ -182,7 +194,7 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     p.sat ||= pictureTurn(m, { pane: 'sat', className: 'ls-sat' });
     const url = satUrl(frame);
     const b = whole ? frame.wide : frame.box, on2 = (pic) => { if (alive && map.current) p.sat.show(`${url}${pic.close ? 'p' : ''}`, pic, [[b[1], b[0]], [b[3], b[2]]]); };
-    if (T.mode === 'play' && loop.has(url)) on2(loop.get(url)); else image(url).then(on2).catch(() => {});
+    if (T.mode === 'play' && loop.has(url)) on2(loop.get(url)); else (T.mode === 'play' ? unpacked(url) : image(url)).then(on2).catch(() => {});
     return () => { alive = false; };
   }, [storm, frame?.ms, T.mode, whole]); // eslint-disable-line react-hooks/exhaustive-deps
   /* close up and not playing: the satellite's own detail, from EUMETSAT's map service, of the very same time */
@@ -199,11 +211,15 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   useEffect(() => { if (!isoOn || !plays) return; const a = list[0].valid - 36e5, b = list.at(-1).valid + 36e5; hours.forEach((p) => { if (p.ms >= a && p.ms <= b) pressureAt(p); }); }, [isoOn, plays, hours, list]);
   const [, came] = useState(0), hA = isoOn ? hours.findLast((p) => p.ms <= when) : null, hB = isoOn ? hours.find((p) => p.ms > when) : null, near2 = [hA, hB].filter((p) => p && Math.abs(p.ms - when) < 36e5 + 1);
   useEffect(() => { let alive = true; for (const p of near2) { const e = pressureAt(p); if (!e.v) e.on.then(() => alive && came((x) => x + 1)); } return () => { alive = false; }; }, [near2.map((p) => `${p.ms}${p.lines}`).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* what stands on the map is worked out again when the map has moved or it has changed, not for every picture of the screen */
+  const c0 = map.current?.getCenter(), sight = c0 ? `${c0.lat}|${c0.lng}|${map.current.getZoom()}|${size}` : '', isoWas = useRef('');
   useEffect(() => {
-    const c = isoCv.current, mm = map.current; if (!c || !mm) return; if (c.width !== size[0] || c.height !== size[1]) { c.width = size[0]; c.height = size[1]; }
+    const c = isoCv.current, mm = map.current; if (!c || !mm) return; c.style.opacity = fade;
+    const key = `${sight}|${near2.map((p) => `${p.ms}${pressureAt(p).v ? 'y' : 'n'}`)}|${near2.length > 1 ? Math.round(when / 9e4) : ''}`; if (key === isoWas.current) return; isoWas.current = key;      // (a minute and a half: less than a point of the screen)
+    if (c.width !== size[0] || c.height !== size[1]) { c.width = size[0]; c.height = size[1]; }
     const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); if (!near2.length || !size[0]) return;
     const [p, q] = near2, A = pressureAt(p).v, B = q && pressureAt(q).v; if (!A && !B) return; g.globalAlpha = 1;
-    drawIsobars(g, mm, A || B, A && B ? B : null, A && B ? (when - p.ms) / (q.ms - p.ms) : 0, { alpha: 0.55 * fade, thick: size[0] < 900 ? 0.7 : 1 });
+    drawIsobars(g, mm, A || B, A && B ? B : null, A && B ? (when - p.ms) / (q.ms - p.ms) : 0, { alpha: 0.55, thick: size[0] < 900 ? 0.7 : 1 });
   });
 
   /* ── the warnings ── */
@@ -213,7 +229,8 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     if (!on.warnings) return undefined;
     const m = map.current, g = L.layerGroup().addTo(m), pane = m.getPane('warn'); let alive = true;
     pane.classList.toggle('fresh', !hadWarn.current); hadWarn.current = true;
-    const render = L.svg({ pane: 'warn', padding: 0.5 });
+    /* one drawing for all of them, kept: one was left behind on the map by every warning that was read out, and each was moved along with it from then on */
+    const render = put.current.warnings ||= L.svg({ pane: 'warn', padding: 0.5 });
     [...warns].sort((a, b) => rankOf(a) - rankOf(b)).forEach((w) => outlineFor(w).then((shapes) => { if (!alive || !shapes) return; const c = SEV[rankOf(w)] || SEV[1]; const key = warnKey(w), read = show.read === key; shapes.forEach((s) => { if (read) L.geoJSON(s, { pane: 'warn', renderer: render, interactive: false, style: { color: '#fff', weight: 9, opacity: 1, fill: false } }).addTo(g); const a = L.geoJSON(s, { pane: 'warn', renderer: render, interactive: !!press, style: { color: c, weight: read ? 5 : 3, opacity: 0.95, fillColor: c, fillOpacity: read ? 0.3 : 0.16 } }).addTo(g); if (press) a.on('click', () => set(['read'], read ? null : key)); }); }));
     return () => { alive = false; if (!map.current) return; if (wantsWarn.current) { g.remove(); return; } hadWarn.current = false; pane.classList.add('going'); setTimeout(() => { if (map.current) g.remove(); pane.classList.remove('going'); }, 480); };
   }, [on.warnings, warnKeys, show.read, press]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -232,16 +249,21 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const riskOn = !storm && !!on.risk, risk = useFrost(riskOn), cities = useTowns(riskOn);
   useEffect(() => {
     const p = put.current; if (!risk) { p.risk?.setOpacity(0); return; }
-    if (p.riskOf !== risk) { p.riskCv ||= document.createElement('canvas'); paintChance(p.riskCv, risk); p.riskOf = risk; }
-    if (!p.risk) p.risk = new CanvasOverlay(p.riskCv, BOX, { pane: 'risk', opacity: 0.92, interactive: false }).addTo(map.current);
-    p.risk.setOpacity(0.92);
+    let alive = true;
+    pictureOf(risk).then((pic) => {
+      if (!alive || !map.current) return; p.riskCv ||= document.createElement('canvas');
+      if (p.riskOf !== risk) { if (p.riskCv.width !== pic.width) { p.riskCv.width = pic.width; p.riskCv.height = pic.height; } const g = p.riskCv.getContext('2d'); g.clearRect(0, 0, pic.width, pic.height); g.drawImage(pic, 0, 0); p.riskOf = risk; }
+      if (!p.risk) p.risk = new CanvasOverlay(p.riskCv, BOX, { pane: 'risk', opacity: 0.92, interactive: false }).addTo(map.current);
+      p.risk.setOpacity(0.92);
+    });
+    return () => { alive = false; };
   }, [risk]);
   const odds = useMemo(() => (risk ? cities.filter(ofUk).map((t) => ({ ...t, p: chanceAt(risk, t.lat, t.lon)?.p })).filter((t) => t.p != null).sort((a, b) => b.n - a.n) : []), [risk, cities]);
 
   /* ── main roads ── */
   useEffect(() => {
     if (!on.roads) return undefined;
-    const m = map.current, g = L.layerGroup().addTo(m), r = L.canvas({ pane: 'roads', padding: 0.3 }); let alive = true;
+    const m = map.current, g = L.layerGroup().addTo(m), r = put.current.roads ||= L.canvas({ pane: 'roads', padding: 0.3 }); let alive = true;
     fetch('/geo/main-roads.json').then((x) => x.json()).then((j) => { if (!alive) return; for (const road of j.roads) { const p = []; for (let i = 0; i < road.line.length; i += 2) p.push([road.line[i + 1], road.line[i]]); const big = /^M\d|\(M\)/.test(road.name); L.polyline(p, { pane: 'roads', renderer: r, interactive: false, color: big ? '#3b82f6' : '#94a3b8', weight: big ? 2.4 : 1.2, opacity: 0.8 }).addTo(g); } }).catch(() => {});
     return () => { alive = false; if (map.current) g.remove(); };
   }, [on.roads]);
@@ -266,9 +288,10 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     go();
     return () => { alive = false; clearTimeout(t); seq.current = 0; };
   }, [on.lightning]);
-  const m = map.current, dot = size[0] < 900 ? 0.62 : 1;
+  const m = map.current, dot = size[0] < 900 ? 0.62 : 1, dotsWas = useRef([]);
   useEffect(() => {
     const c = spark.current; if (!c || !m) return;
+    const key = `${sight}|${Math.floor((T.mode === 'live' ? nowMs() : when) / 12e4)}`; if (key === dotsWas.current[0] && bolts.current === dotsWas.current[1]) return; dotsWas.current = [key, bolts.current];
     if (c.width !== size[0] || c.height !== size[1]) { c.width = size[0]; c.height = size[1]; }
     const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
     const clock = T.mode === 'live' ? nowMs() : when; if (clock > nowMs() + 6e5) return;      // none are known of the hours ahead
@@ -285,14 +308,14 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   const tracks = useTracks(!!on.models), ways = on.models && tracks && m ? tracks : [], ranked = Object.values(show.over || {}).some((o) => o?.on && o.type === 'models');
   const path = (list) => `M${list.map((p) => to([p.lat, p.lon]).map((x) => x.toFixed(1)).join(' ')).join('L')}`;
   const every = next.filter((p) => new Date(p.ms).getUTCHours() % 6 === 0), hp = showStorm ? to([spot.lat, spot.lon]) : null, small = size[0] < 900;
-  const shots = []; if (deep.length && m) for (const t of [...deep].sort((a, b) => (b.n || 0) - (a.n || 0))) { const [x, y] = to([t.lat, t.lon]); if (x > 40 && y > 40 && x < size[0] - 40 && y < size[1] - 40 && !shots.some((s) => Math.abs(s.x - x) < 104 && Math.abs(s.y - y) < 46)) shots.push({ x, y, cm: t.cm, name: t.name }); if (shots.length > 44) break; }
+  const shots = useMemo(() => { const shots = []; if (deep.length && m) for (const t of [...deep].sort((a, b) => (b.n || 0) - (a.n || 0))) { const [x, y] = to([t.lat, t.lon]); if (x > 40 && y > 40 && x < size[0] - 40 && y < size[1] - 40 && !shots.some((s) => Math.abs(s.x - x) < 104 && Math.abs(s.y - y) < 46)) shots.push({ x, y, cm: t.cm, name: t.name }); if (shots.length > 44) break; } return shots; }, [deep, sight]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the largest towns first, none over another, and no more than leave the map to be seen */
-  const signs = [], far = want[2] < 7; if (odds.length && m) for (const t of odds) { const [x, y] = to([t.lat, t.lon]), h = small ? 20 : 38, w = wideAs(`${t.name} ${t.p}%`) * (small ? 0.55 : 1) + (small ? 26 : 62), gap = small ? 6 : far ? 30 : 22; if (x > w / 2 + 12 && y > 30 && x < size[0] - w / 2 - 12 && y < size[1] - (small ? 14 : 90) && (small || x - w / 2 > 610 || y < size[1] - 400) && !signs.some((s) => Math.abs(s.x - x) < (s.w + w) / 2 + gap && Math.abs(s.y - y) < h + gap)) signs.push({ x, y, w, p: t.p, name: t.name }); if (signs.length >= (far ? 16 : 24)) break; }
+  const far = want[2] < 7, signs = useMemo(() => { const signs = []; if (odds.length && m) for (const t of odds) { const [x, y] = to([t.lat, t.lon]), h = small ? 20 : 38, w = wideAs(`${t.name} ${t.p}%`) * (small ? 0.55 : 1) + (small ? 26 : 62), gap = small ? 6 : far ? 30 : 22; if (x > w / 2 + 12 && y > 30 && x < size[0] - w / 2 - 12 && y < size[1] - (small ? 14 : 90) && (small || x - w / 2 > 880 || y < size[1] - 400) && !signs.some((s) => Math.abs(s.x - x) < (s.w + w) / 2 + gap && Math.abs(s.y - y) < h + gap)) signs.push({ x, y, w, p: t.p, name: t.name }); if (signs.length >= (far ? 16 : 24)) break; } return signs; }, [odds, sight, far]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = moves ? said5 : step?.valid, fc = step?.kind === 'ahead' || (moves && part > 0 && list[at + 1].kind === 'ahead'), label = step && (radarOn || storm) ? `${fc ? 'Forecast' : storm ? 'Satellite' : 'Radar'} ${(storm || Math.abs(shown - now) > 6 * 36e5 ? DAYTIME : TIME).format(shown)}` : null;
   const bar = T.mode !== 'live' && list.length > 1 && M.bar !== false ? list : null, places = bar ? radarPlaces(bar) : [], on2 = bar ? (moves ? places[at] + ((places[at + 1] ?? places[at]) - places[at]) * part : places[Math.max(0, bar.indexOf(step))]) : 0, turnAt = bar ? places[newest(bar)] ?? 1 : 1;
   const grab = (e) => { if (!canMove || !bar || (e.type === 'pointermove' && !e.buttons)) return; const r = e.currentTarget.getBoundingClientRect(), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), i = places.reduce((b, p, n) => (Math.abs(p - x) < Math.abs(places[b] - x) ? n : b), 0); set(['map', 'time'], { ...T, mode: 'still', at: bar[i].valid }); };
   return (
-    <div className={`ls-map g-${base}${canMove ? ' can' : ''}${show.phase === 'leave' ? ' leaving' : ''}`}>
+    <div className={`ls-map g-${base}${canTint ? '' : ' tints'}${canMove ? ' can' : ''}${show.phase === 'leave' ? ' leaving' : ''}`}>
       <div ref={el} className="ls-leaf" />
       <canvas ref={isoCv} className="ls-over" />
       <canvas ref={spark} className="ls-over" />

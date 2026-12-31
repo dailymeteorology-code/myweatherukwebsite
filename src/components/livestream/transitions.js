@@ -91,19 +91,29 @@ const VERT = '#version 300 es\nin vec2 q;out vec2 v;void main(){v=q*.5+.5;gl_Pos
 export function painter(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   if (!gl) return null;
-  const made = new Map(), part = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  /* The card makes a program while the page goes on: asked how it went before it is done, the page stood still until it was, up to five seconds for all of them
+     (31 Dec 2026, the user: "fix the lag"). So each is begun, one after the other, and used once the card says that it is there. */
+  const made = new Map(), begun = new Map(), line = [], soon = gl.getExtension('KHR_parallel_shader_compile'), part = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }; let t = null;
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  function program(n) {
-    if (made.has(n)) return made.get(n);
+  function begin(n) {
+    if (begun.has(n) || gl.isContextLost()) return;
     const p = gl.createProgram(), vs = part(gl.VERTEX_SHADER, VERT), fs = part(gl.FRAGMENT_SHADER, HEAD + BODY[n] + TAIL);
-    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.bindAttribLocation(p, 0, 'q'); gl.linkProgram(p);
+    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.bindAttribLocation(p, 0, 'q'); gl.linkProgram(p); begun.set(n, { p, fs });
+  }
+  /* the program of a transition; null: it does not work here; undefined: not there yet */
+  function program(n) {
+    if (made.has(n)) return made.get(n); begin(n); const { p, fs } = begun.get(n) || {}; if (!p || (soon && !gl.getProgramParameter(p, soon.COMPLETION_STATUS_KHR))) return undefined;
     const ok = gl.getProgramParameter(p, gl.LINK_STATUS);
     if (!ok) console.warn('[live stream] transition', n, gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(p));
     const got = ok ? { p, u: Object.fromEntries(['P', 'T', 'S', 'R'].map((k) => [k, gl.getUniformLocation(p, k)])) } : null;
     made.set(n, got); return got;
   }
+  const next = () => { t = null; while (line.length && program(line[0]) !== undefined) line.shift(); if (line.length && !gl.isContextLost()) t = setTimeout(next, 90); };
   return {
-    warm: (n) => !!program(n),
+    /** Made ready while there is time. */
+    warm(n) { if (made.has(n) || line.includes(n)) return; line.push(n); if (!t) t = setTimeout(next, 0); },
+    /** Whether it can be drawn now. */
+    ready: (n) => !!program(n),
     draw(n, P, T, S) { const g = program(n); if (!g) return false; gl.viewport(0, 0, canvas.width, canvas.height); gl.useProgram(g.p); gl.uniform1f(g.u.P, P); gl.uniform1f(g.u.T, T); gl.uniform1f(g.u.S, S); gl.uniform2f(g.u.R, canvas.width, canvas.height); gl.drawArrays(gl.TRIANGLES, 0, 3); return true; },
     clear() { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); },
     lost: () => gl.isContextLost(),

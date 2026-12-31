@@ -172,7 +172,8 @@ export default function Stage({ show: own, set: tell, cams, canMove: may, sound 
       me.raf = requestAnimationFrame(look); return;
     }
     if (paint.current === undefined && cv.current) paint.current = painter(cv.current);
-    const from = shown, to = live, gl = it && paint.current && !paint.current.lost() ? paint.current : null, secs = (it?.secs || 1.1) / (show.trans?.speed || 1), seed = ((cut * 0.6180339 + 0.31) % 1);
+    const from = shown, to = live, gl = it && paint.current && !paint.current.lost() && paint.current.ready(it.n) ? paint.current : null,     // (not made yet: the scenes fade this once)
+       secs = (it?.secs || 1.1) / (show.trans?.speed || 1), seed = ((cut * 0.6180339 + 0.31) % 1);
     const me = { P: 0, T: 0, last: performance.now(), held: 0, swapped: false, raf: 0 }; run.current = me; moving.add(run);
     const style = (id, t, o) => { const e = refs.current[id]; if (e) { e.style.transform = t || ''; e.style.opacity = o ?? ''; } };
     const step = (at) => {

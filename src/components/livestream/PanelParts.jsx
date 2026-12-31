@@ -70,11 +70,13 @@ export function Away({ show, set }) {
 /* ── two monitors: the map on one, the numbers on the other (31 Dec 2026, two.js) ── */
 export function Two({ show, set, who }) {
   const t = show.two || {}, on = !!t.on, open = dataOpen(who), [no, setNo] = useState(false), touch = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
-  const go = () => setNo(!openData());
+  /* whether the browser stopped it is seen by its not joining */
+  const there = useRef(open), late = useRef(null); there.current = open; useEffect(() => () => clearTimeout(late.current), []);
+  const go = () => { setNo(false); openData(); clearTimeout(late.current); late.current = setTimeout(() => setNo(!there.current), 7000); };
   return (<div className={`lp-away${on ? ' on two' : ''}`}><header><Monitor size={22} /><p><b>Two monitors</b><span>{!on ? 'The map on one, the numbers on the other' : open ? 'The map on one, the numbers on the other' : 'The data screen is not open'}</span></p>{on && !open && !touch && <button type="button" className="next" onClick={go}><ExternalLink size={16} />Open it</button>}</header>
     <div className="lp-two"><button type="button" className="go" onClick={() => { set(['two', 'on'], !on); if (!on && !touch) go(); }}>{on ? 'Back to one' : 'Use two'}</button></div>
     {on && <><h3>The data screen shows</h3><div className="lp-chips small">{SHOWS.map(([k, n]) => <button key={k} type="button" className={(t.shows || 'follow') === k ? 'on' : ''} aria-pressed={(t.shows || 'follow') === k} onClick={() => set(['two', 'shows'], k)}>{n}</button>)}</div>
-      <p className="lp-hint">{no ? 'The browser stopped the new window. Allow pop-ups for myweatheruk.com, then press Open it.' : touch ? 'Open the data screen on the computer: press “Two monitors” at the top of the stream’s window.' : 'If the data screen is on the wrong monitor, drag it to the other one. Press F in each window for full screen.'}</p></>}</div>);
+      <p className="lp-hint">{no && !open ? 'The browser stopped the new window. Allow pop-ups for myweatheruk.com, then press Open it.' : touch ? 'Open the data screen on the computer: press “Two monitors” at the top of the stream’s window.' : 'If the data screen is on the wrong monitor, drag it to the other one. Press F in each window for full screen.'}</p></>}</div>);
 }
 
 /* ── the music ── */

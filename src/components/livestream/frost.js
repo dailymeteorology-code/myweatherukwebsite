@@ -9,7 +9,8 @@ import { useSyncExternalStore } from 'react';
 import { LAYERS } from '@/components/frost/frostLayers';
 import { nowMs, onNews } from './clock';
 import { squareAt as fineAt } from '@/lib/snowLand';
-import { GRID, paintGrid, squareAt } from './snow';
+import { GRID, gridRows, squareAt } from './snow';
+import { inTurns } from './side';
 
 const HOUR = 36e5, V = 'snow_chance', DAY = 24 * HOUR;
 let snap = null, timer = null, busy = false; const subs = new Set(), kept = new Map();
@@ -41,12 +42,12 @@ async function watched(now) {
   if (!f?.stamp || !(ends > now) || now - Date.parse(f.updated) > FROM) return null;
   const key = `watch ${f.stamp}`; if (snap?.key === key) return snap;
   land ||= await bytes('/geo/isles-land.bin').then((b) => new Uint16Array(b)); const [p1, first, last] = await Promise.all(['snow_1', 'first', 'last'].map((id) => bytes(`/api/snow-watch/map/${f.stamp}/${id}`).then((b) => new Uint8Array(b))));
-  return { key, watch: true, name: j.watch.event.name, days: j.watch.event.days, updated: Date.parse(f.updated), members: f.forecasts?.snow || null, from: Date.parse(f.from_), until: ends, fine: { land, p1, first, last }, p: onGrid(land, p1) };
+  return { key, watch: true, name: j.watch.event.name, days: j.watch.event.days, updated: Date.parse(f.updated), members: f.forecasts?.snow || null, from: Date.parse(f.from_), until: ends, fine: { land, p1, first, last }, p: await inTurns(onGrid(land, p1)) };
 }
-/** The land squares of 500 m as the mean of each 2 km square; 255 where there is no land. */
-export function onGrid(runs, v) {
-  const sum = new Float32Array(GRID.nx * GRID.ny), n = new Uint8Array(sum.length), out = new Uint8Array(sum.length).fill(255); let at = 0, k = 0;
-  runs.forEach((m, r) => { if (r % 2) for (let i = 0; i < m; i += 1, k += 1) { if (v[k] === 255) continue; const [x, y] = fineAt.metres(at + i), c = Math.floor((x - GRID.x0) / GRID.d + 0.5), q = Math.floor((GRID.yt - y) / GRID.d + 0.5); if (c < 0 || q < 0 || c >= GRID.nx || q >= GRID.ny) continue; sum[q * GRID.nx + c] += v[k]; n[q * GRID.nx + c] += 1; } at += m; });
+/* the land squares of 500 m as the mean of each 2 km square; 255 where there is no land. Over a million of them: a piece at a time */
+function* onGrid(runs, v) {
+  const sum = new Float32Array(GRID.nx * GRID.ny), n = new Uint8Array(sum.length), out = new Uint8Array(sum.length).fill(255); let at = 0, k = 0, r = 0;
+  for (const m of runs) { if (r % 2) for (let i = 0; i < m; i += 1, k += 1) { if (k % 8192 === 0) yield; if (v[k] === 255) continue; const [x, y] = fineAt.metres(at + i), c = Math.floor((x - GRID.x0) / GRID.d + 0.5), q = Math.floor((GRID.yt - y) / GRID.d + 0.5); if (c < 0 || q < 0 || c >= GRID.nx || q >= GRID.ny) continue; sum[q * GRID.nx + c] += v[k]; n[q * GRID.nx + c] += 1; } at += m; r += 1; }
   for (let i = 0; i < out.length; i += 1) if (n[i]) out[i] = Math.round(sum[i] / n[i]);
   return out;
 }
@@ -74,4 +75,6 @@ export function chanceAt(f, lat, lon) {
 const STEPS = LAYERS.chance.dark.map(([v, c, a]) => ({ v, c: [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).concat(a) }));
 export const CHANCES = STEPS.map((s) => ({ v: s.v, c: `rgb(${s.c.slice(0, 3)})` }));
 export const stepOf = (p) => STEPS.findLast((s) => p >= s.v) || null;
-export const paintChance = (cv, f) => paintGrid(cv, 1900, f.p, (v) => stepOf(v)?.c || null);
+const painted = new WeakMap();
+/** The picture of a chance, made once however many maps show it, a few rows at a time. */
+export function pictureOf(f) { if (!painted.has(f)) { const cv = document.createElement('canvas'); painted.set(f, inTurns(gridRows(cv, 1900, f.p, (v) => stepOf(v)?.c || null)).then(() => cv)); } return painted.get(f); }

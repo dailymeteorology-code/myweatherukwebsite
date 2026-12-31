@@ -24,13 +24,19 @@ export function between(A, B, u, la, lo) {
   const dy = B.at[0] - A.at[0], dx = B.at[1] - A.at[1], cy = A.at[0] + dy * u, cx = A.at[1] + dx * u, w = Math.exp(-(((la - cy) * 111) ** 2 + ((lo - cx) * 111 * Math.cos((cy * Math.PI) / 180)) ** 2) / 810000);
   return read(A, la - u * dy * w, lo - u * dx * w) * (1 - u) + read(B, la + (1 - u) * dy * w, lo + (1 - u) * dx * w) * u;
 }
+/** The same for a net of places, row by row: how far each is taken along is a share of its row times one of its column, so that it is worked out once for each. */
+export function net(A, B, u, laOf, ny, loOf, nx) {
+  const dy = B.at[0] - A.at[0], dx = B.at[1] - A.at[1], cy = A.at[0] + dy * u, cx = A.at[1] + dx * u, east = 111 * Math.cos((cy * Math.PI) / 180), R = Float64Array.from({ length: ny }, (_, j) => Math.exp(-(((laOf(j) - cy) * 111) ** 2) / 810000)), C = Float64Array.from({ length: nx }, (_, i) => Math.exp(-(((loOf(i) - cx) * east) ** 2) / 810000));
+  return (la, lo, j, i) => { const w = R[j] * C[i]; return read(A, la - u * dy * w, lo - u * dx * w) * (1 - u) + read(B, la + (1 - u) * dy * w, lo + (1 - u) * dx * w) * u; };
+}
 /** The lines every 4 hPa on a canvas over the map m. */
 export function drawIsobars(g, m, A, B, u, { alpha = 0.55, thick = 1 } = {}) {
   const { x: W, y: H } = m.getSize(), b = m.getBounds(), step = m.getZoom() < 5 ? 2 : 1, d = A.d * step, i0 = Math.max(0, Math.floor((b.getWest() - A.lo) / d) - 1), i1 = Math.min(Math.floor((A.nx - 1) / step), Math.ceil((b.getEast() - A.lo) / d) + 1), j0 = Math.max(0, Math.floor((A.la - b.getNorth()) / d) - 1), j1 = Math.min(Math.floor((A.ny - 1) / step), Math.ceil((A.la - b.getSouth()) / d) + 1), nx = i1 - i0 + 1, ny = j1 - j0 + 1;
   if (nx < 2 || ny < 2) return;
+  const at = B && u > 0 ? net(A, B, u, (j) => A.la - (j0 + j) * d, ny, (i) => A.lo + (i0 + i) * d, nx) : (la, lo) => read(A, la, lo);
   const P = new Float32Array(nx * ny), X = new Float32Array(nx), Y = new Float32Array(ny);
   for (let i = 0; i < nx; i += 1) X[i] = m.latLngToContainerPoint([55, A.lo + (i0 + i) * d]).x;
-  for (let j = 0; j < ny; j += 1) { const la = A.la - (j0 + j) * d; Y[j] = m.latLngToContainerPoint([la, 0]).y; for (let i = 0; i < nx; i += 1) P[j * nx + i] = between(A, B, u, la, A.lo + (i0 + i) * d); }
+  for (let j = 0; j < ny; j += 1) { const la = A.la - (j0 + j) * d; Y[j] = m.latLngToContainerPoint([la, 0]).y; for (let i = 0; i < nx; i += 1) P[j * nx + i] = at(la, A.lo + (i0 + i) * d, j, i); }
   const thin = new Path2D(), bold = new Path2D();
   for (let j = 0; j < ny - 1; j += 1) for (let i = 0; i < nx - 1; i += 1) {
     const o = j * nx + i, a = P[o], e = P[o + 1], f = P[o + nx + 1], h = P[o + nx], lo = Math.min(a, e, f, h), hi = Math.max(a, e, f, h);
