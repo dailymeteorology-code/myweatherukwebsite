@@ -59,11 +59,12 @@ function Studio({ keys }) {
   const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {});
   /* always on top of the other windows: Chrome and Edge can keep a small window there */
   const top = async () => { try { const w = await window.documentPictureInPicture.requestWindow({ width: 420, height: 760 }); pip.current = w; w.document.body.style.margin = '0'; const f = w.document.createElement('iframe'); f.src = `${window.location.origin}/LiveStream?panel=1`; f.allow = 'clipboard-write'; f.style.cssText = 'border:0;width:100vw;height:100vh;display:block'; w.document.body.append(f); } catch { popup(); } };
+  const tellPart = useCallback((p) => { if ((link.get().show?.away?.part || null) !== p) link.set(['away', 'part'], p); }, [link]);
   const move = (e) => { if (e.clientY < 90) { setBar(true); clearTimeout(t.current); t.current = setTimeout(() => setBar(false), 2600); } };
   if (snap.state === 'full') return <Wait>The stream is open in too many windows. Close one and read this page again.</Wait>;
   if (!snap.show?.scenes) return <Wait>Opening the stream…</Wait>;
   return (<div className="ls-page-root" onPointerMove={move}>
-    <Stage show={snap.show} set={link.set} cams={cams} canMove />
+    <Stage show={snap.show} set={link.set} cams={cams} canMove tellPart={tellPart} />
     <div className={`ls-bar${bar ? ' on' : ''}`}><button type="button" onClick={popup}>Control panel</button>{'documentPictureInPicture' in window && <button type="button" onClick={top}>Panel on top of everything</button>}<button type="button" onClick={full}>Full screen</button></div>
     {ask && <button type="button" className="ls-ask" onClick={() => { setAsk(false); popup(); }}><div><h2>Open the control panel</h2><p>It is a small window of its own, to put anywhere on your screen. To have it open by itself, allow pop-ups for myweatheruk.com.</p><span className="go">Open it</span></div></button>}
   </div>);

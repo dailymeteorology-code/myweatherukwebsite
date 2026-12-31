@@ -74,3 +74,37 @@ test('a window that no longer answers is let go, and makes room', () => {
   assert.equal(L.count(), 1); assert.equal(old[0].heard.at(-1), 'ended');
   assert.ok(guest(L, 'stage').c);
 });
+
+/* ── what plays, the warnings and the away mode (31 Dec 2026) ── */
+import { after, awayShow, newest, played, playing, round, timeOf, wanted, warnKey } from '../src/components/livestream/air.js';
+const T0 = Date.UTC(2026, 11, 31, 12), M = 6e4, frames = [...Array(20)].map((_, i) => ({ valid: T0 - 90 * M + i * 15 * M, kind: i <= 6 ? 'radar' : 'ahead' }));
+
+test('an old show without a time is live, and what plays keeps to its two ends', () => {
+  assert.equal(timeOf({ play: true }).mode, 'live');
+  const T = timeOf({ time: { mode: 'play', from: -60, to: 0, speed: 1, since: T0 } }), l = played(frames, T, T0);
+  assert.ok(l.length >= 4 && l.every((f) => f.valid >= T0 - 61 * M && f.valid <= T0 + 1), JSON.stringify(l.map((f) => (f.valid - T0) / M)));
+  assert.equal(newest(frames), 6);
+  assert.deepEqual(playing(l, T, T0 + 4000), playing(l, T, T0 + 4000));
+});
+
+const warn = (id, severity, a, b) => ({ id, severity, type: 'Wind', validFrom: new Date(T0 + a * 60 * M).toISOString(), validTo: new Date(T0 + b * 60 * M).toISOString() });
+test('only the warnings that were asked for', () => {
+  const all = [warn('a', 'Yellow', -1, 5), warn('b', 'Amber', 6, 9)];
+  assert.equal(wanted(all, {}, T0).length, 2);
+  assert.deepEqual(wanted(all, { least: 2 }, T0).map((w) => w.id), ['b']);
+  assert.deepEqual(wanted(all, { when: 'now' }, T0).map((w) => w.id), ['a']);
+  assert.deepEqual(wanted(all, { off: { [warnKey(all[0])]: true } }, T0).map((w) => w.id), ['b']);
+});
+
+test('the away mode shows only what there is, goes round, and leaves the user’s own show as it is', () => {
+  const quiet = { now: T0, storm: null, models: 0, warnings: [], strikes: 0, snow: 0, gust: 0, cams: 0 };
+  assert.deepEqual(round(quiet).map((p) => p.id), ['radar']);
+  assert.deepEqual(round(quiet, { radar: true }).map((p) => p.id), ['radar']);
+  const W = { ...quiet, warnings: [warn('a', 'Yellow', -1, 5)], strikes: 3, snow: 2, cams: 1, devices: ['d1'] }, l = round(W);
+  assert.deepEqual(l.map((p) => p.part), ['radar', 'warnings', 'lightning', 'snow', 'cameras']);
+  assert.equal(after(l, l.at(-1).id).id, 'radar');
+  assert.equal(after(round(quiet), l[1].id, l).id, 'radar');
+  const show = { live: 'x', scenes: { x: { name: 'Mine', layout: 'full', slots: {} } }, order: ['x'], over: { a: { type: 'logo', on: true }, b: { type: 'headline', on: true } }, map: { view: { radar: [54, -3, 7] }, layers: {} } }, was = JSON.stringify(show);
+  for (const p of l) { const s = awayShow(show, p, W, 1, T0); assert.ok(s.scenes[s.live] && s.over.a && !s.over.b); }
+  assert.equal(JSON.stringify(show), was);
+});

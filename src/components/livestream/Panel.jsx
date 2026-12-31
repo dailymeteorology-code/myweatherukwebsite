@@ -2,12 +2,15 @@
    my PC, with me being able to open any page on my website which loads onto the preview, change scenes, add, change or remove a overlay"). A small window of its
    own; opened on a phone or an iPad it does the same there. */
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowDown, ArrowUp, Camera, Check, Copy, Eraser, ExternalLink, Eye, EyeOff, Layers, LayoutGrid, Map as MapIcon, MonitorPlay, Palette, Pause, Pencil, PenLine, Play, Plus, RefreshCw, Search, Trash2, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Check, Copy, Eraser, ExternalLink, Eye, EyeOff, Layers, LayoutGrid, Map as MapIcon, MonitorPlay, Palette, Pencil, PenLine, Plus, RefreshCw, Search, Trash2, TriangleAlert, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
 import { ENTRANCES, FESTIVE, LAYOUTS, MAP_VIEWS, OVERLAYS, PAGES, PLAIN, SOURCES, START, TRANSITIONS, WEATHER, layoutOf, newId, newOverlay, overlayOf, sitePath } from './model';
 import { INKS, MARKS, TOOLS } from './Draw';
 import { Qr } from './Overlays';
+import { useStormData } from './live';
+import { viewOf } from './air';
 import { createReceiver } from './video';
+import { Away, TimeControl, WarnTab } from './PanelParts';
 import './panel.css';
 
 const Row = ({ label, children, wide }) => <label className={`lp-row${wide ? ' wide' : ''}`}><span>{label}</span>{children}</label>;
@@ -77,7 +80,7 @@ function Scenes({ show, set, go, cams, names }) {
     const i = has(id); set([[['scenes', id, 'slots', String(i), 'path'], p], [['scenes', id, 'slots', String(i), 'y'], 0]]); go(id);
   };
   const pick = show.trans?.pick || 'strike', groups = [...new Set(TRANSITIONS.map((t) => t.group))];
-  return (<section>
+  return (<section><Away show={show} set={set} />
     <div className="lp-scenes">{order.map((id, i) => <div key={id} className={id === show.live ? 'on' : ''}><button type="button" className="go" onClick={() => go(id)} aria-pressed={id === show.live}><Mini layout={show.scenes[id].layout} slots={show.scenes[id].slots} /><span>{i < 9 && <kbd>{i + 1}</kbd>}{show.scenes[id].name}</span>{id === show.live && <em>On air</em>}</button><button type="button" className="edit" aria-label={`Change ${show.scenes[id].name}`} onClick={() => setEdit(id)}><Pencil size={14} /></button></div>)}
       <button type="button" className="add" onClick={() => { const id = newId('s'); set([[['scenes', id], { name: `Scene ${order.length + 1}`, layout: 'pipbr', slots: { 0: { type: 'radar' }, 1: { type: 'camera' } } }], [['order'], [...order, id]]]); setEdit(id); }}><Plus size={20} />New scene</button></div>
     <h3>Open a page of the website</h3>
@@ -116,13 +119,16 @@ function Over({ show, set }) {
 
 /* ── the map and drawing ── */
 function MapTab({ show, set }) {
-  const m = show.map || {}, on = m.layers || {}, layer = (k, v) => set(['map', 'layers', k], v), live = show.scenes?.[show.live], n = layoutOf(live?.layout).slots.length, which = Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('storm') && !Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('radar') ? 'storm' : 'radar', [map, setMap] = useState(which);
+  const m = show.map || {}, on = m.layers || {}, layer = (k, v) => set(['map', 'layers', k], v), live = show.scenes?.[show.live], n = layoutOf(live?.layout).slots.length, which = Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('storm') && !Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('radar') ? 'storm' : 'radar', [map, setMap] = useState(which), storm = useStormData();
+  /* every track at once, with the whole way in view; off again, the map goes back to following the storm */
+  const allTracks = () => { const path = (storm?.track || []).filter((p) => p.ms > Date.now() - 12 * 36e5).map((p) => [p.lat, p.lon]); set([[['map', 'layers', 'models'], !on.models], [['map', 'view', 'storm'], !on.models && path.length ? viewOf(path, { left: 330, right: 200, top: 170, bottom: 170 }) : null]]); };
   useEffect(() => setMap(which), [which]);
   return (<section><Chips all={[['radar', 'Radar map'], ['storm', 'Storm map']]} on={map} pick={setMap} />
+    <TimeControl show={show} set={set} storm={map === 'storm'} />
+    {map === 'storm' && <button type="button" className={`lp-main${on.models ? ' on' : ''}`} aria-pressed={!!on.models} onClick={allTracks}>{on.models ? 'Hide the model tracks' : "Show every model's track"}</button>}
     <h3>Go to</h3><div className="lp-chips small">{map === 'storm' && <button type="button" className={m.view?.storm ? '' : 'on'} onClick={() => set(['map', 'view', 'storm'], null)}>Follow the storm</button>}{MAP_VIEWS.map(([name, la, lo, z]) => <button key={name} type="button" onClick={() => set(['map', 'view', map], [la, lo, z])}>{name}</button>)}</div>
     <PlaceBox set={(p) => set(['map', 'view', map], [p.lat, p.lon, 9.6])} hint="Go to a town or postcode" /><p className="lp-hint">Or drag and scroll the map on the stream itself.</p>
-    <button type="button" className={`lp-main${m.play ? ' on' : ''}`} onClick={() => set(['map', 'play'], !m.play)}>{m.play ? <Pause size={18} /> : <Play size={18} />}{m.play ? 'Stop on the newest picture' : 'Play the last hours'}</button>
-    <h3>On the map</h3>{(map === 'radar' ? [['radar', 'Radar'], ['lightning', 'Lightning, last hour'], ['warnings', 'Weather warnings'], ['storm', 'Track of the storm'], ['isobars', 'Isobars round the storm'], ['roads', 'Main roads'], ['names', 'Place names']] : [['lightning', 'Lightning, last hour'], ['warnings', 'Weather warnings'], ['roads', 'Main roads'], ['names', 'Place names']]).map(([k, n2]) => <Switch key={k} on={k === 'names' || k === 'radar' ? on[k] !== false : on[k]} set={(v) => layer(k, v)}>{n2}</Switch>)}
+    <h3>On the map</h3>{(map === 'radar' ? [['radar', 'Radar'], ['snow', 'Snow on the ground'], ['lightning', 'Lightning, last hour'], ['warnings', 'Weather warnings'], ['storm', 'Track of the storm'], ['models', "Every model's track"], ['isobars', 'Isobars round the storm'], ['roads', 'Main roads'], ['names', 'Place names']] : [['lightning', 'Lightning, last hour'], ['warnings', 'Weather warnings'], ['roads', 'Main roads'], ['names', 'Place names']]).map(([k, n2]) => <Switch key={k} on={k === 'names' || k === 'radar' ? on[k] !== false : on[k]} set={(v) => layer(k, v)}>{n2}</Switch>)}
     {map === 'radar' && <><h3>Ground</h3><Chips small all={[['dark', 'Dark'], ['light', 'Light'], ['photo', 'Satellite photo']]} on={m.base || 'dark'} pick={(v) => set(['map', 'base'], v)} /></>}
   </section>);
 }
@@ -159,12 +165,12 @@ function Cams({ show, set, link, who, keys, renew, go }) {
 /* ── the look ── */
 function Look({ show, set }) {
   const t = show.theme || {}, put = (k, v) => set(['theme', k], v);
-  return (<section><h3>Festive theme</h3><Chips all={FESTIVE} on={t.festive || 'none'} pick={(v) => put('festive', v)} /><h3>Weather theme</h3><Chips all={WEATHER} on={t.weather || 'none'} pick={(v) => put('weather', v)} /><p className="lp-hint">One of each can be on at the same time.</p>
-    <h3>Border</h3><Chips small all={[['wide', 'Wide'], ['slim', 'Slim'], ['none', 'None']]} on={t.edge || 'wide'} pick={(v) => put('edge', v)} /><Slide label="How much in the air" v={t.strength || 1} min={0.3} max={2} step={0.1} set={(v) => put('strength', v)} say={(v) => `${Math.round(v * 100)}%`} />
+  return (<section><h3>Festive theme</h3><Chips all={FESTIVE} on={t.festive || 'none'} pick={(v) => put('festive', v)} /><h3>Weather theme</h3><Chips all={WEATHER} on={t.weather || 'none'} pick={(v) => put('weather', v)} /><p className="lp-hint">One of each can be on at the same time. Nothing moves in them.</p>
+    <h3>Border</h3><Chips small all={[['wide', 'Wide'], ['slim', 'Slim'], ['none', 'None']]} on={t.edge || 'wide'} pick={(v) => put('edge', v)} />
     <h3>Overlays and cards</h3><Chips small all={[['light', 'Light'], ['dark', 'Dark']]} on={t.look || 'light'} pick={(v) => put('look', v)} /></section>);
 }
 
-const TABS = [['scenes', 'Scenes', LayoutGrid], ['over', 'Overlays', Layers], ['map', 'Map', MapIcon], ['draw', 'Draw', PenLine], ['cams', 'Cameras', Camera], ['look', 'Look', Palette]];
+const TABS = [['scenes', 'Scenes', LayoutGrid], ['over', 'Overlays', Layers], ['map', 'Map', MapIcon], ['warn', 'Warnings', TriangleAlert], ['draw', 'Draw', PenLine], ['cams', 'Cameras', Camera], ['look', 'Look', Palette]];
 export default function Panel({ link, snap, keys, renew, openStage }) {
   const { show, who, state } = snap, [tab, setTab] = useState('scenes'), set = link.set;
   const names = useMemo(() => { const n = {}; for (const [d, c] of Object.entries(show.cams || {})) if (c?.name) n[d] = c.name; for (const w of who) if (w.as === 'camera' && !n[w.device]) n[w.device] = w.name || 'Phone'; return n; }, [show.cams, who]), cams = useMemo(() => Object.fromEntries(who.filter((w) => w.as === 'camera').map((w) => [w.device, w])), [who]);
@@ -172,10 +178,10 @@ export default function Panel({ link, snap, keys, renew, openStage }) {
   const P = { show, set, link, who, keys, renew, go, cams, names };
   return (<div className="lp"><header className="lp-top"><img src="/logo.png" alt="" /><b>Live stream</b><span className={state === 'on' ? (stage ? 'ok' : 'idle') : 'bad'}>{state !== 'on' ? 'Joining again…' : stage ? 'Connected' : 'Stream window closed'}</span>{!stage && <button type="button" onClick={openStage} aria-label="Open the stream's window"><ExternalLink size={16} /></button>}</header>
     <nav className="lp-tabs">{TABS.map(([k, n, Icon]) => <button key={k} type="button" className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}><Icon size={18} />{n}{k === 'cams' && Object.keys(cams).length > 0 && <i>{Object.keys(cams).length}</i>}{k === 'draw' && show.tool?.k && <i className="dot" />}</button>)}</nav>
-    <main>{tab === 'scenes' && <Scenes {...P} />}{tab === 'over' && <Over {...P} />}{tab === 'map' && <MapTab {...P} />}{tab === 'draw' && <DrawTab {...P} />}{tab === 'cams' && <Cams {...P} />}{tab === 'look' && <Look {...P} />}</main></div>);
+    <main>{tab === 'scenes' && <Scenes {...P} />}{tab === 'over' && <Over {...P} />}{tab === 'map' && <MapTab {...P} />}{tab === 'warn' && <WarnTab {...P} />}{tab === 'draw' && <DrawTab {...P} />}{tab === 'cams' && <Cams {...P} />}{tab === 'look' && <Look {...P} />}</main></div>);
 }
 /** A scene goes on air, with the next number for its transition. */
-export function goLive(link, id) { const s = link.get().show; if (!s?.scenes?.[id] || s.live === id) return; link.set([[['cut'], (Number(s.cut) || 0) + 1], [['live'], id]]); }
+export function goLive(link, id) { const s = link.get().show; if (!s?.scenes?.[id]) return; const back = s.away?.on ? [[['away', 'on'], false], [['read'], null]] : []; if (s.live !== id) back.push([['cut'], (Number(s.cut) || 0) + 1], [['live'], id]); if (back.length) link.set(back); }
 /** Keys 1 to 9 put the first nine scenes on air. */
 export function useSceneKeys(link) {
   useEffect(() => { const k = (e) => { if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '')) return; const n = Number(e.key); if (n >= 1 && n <= 9) { const s = link.get().show, id = (s?.order || []).filter((x) => s.scenes?.[x])[n - 1]; if (id) goLive(link, id); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [link]);

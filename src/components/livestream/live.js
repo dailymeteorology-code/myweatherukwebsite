@@ -3,16 +3,31 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { classify, skyNow, sunElevation, windyOf } from '@/lib/ukvLocation';
 import { useNowAt } from '@/lib/location/nowAt';
 import { reachesUk, stormAt, motion, change, toUk, miles } from '@/lib/stormTracker';
+import { radarFrames, wantsBetween } from '@/lib/radarTimeline';
+import { COLOURS } from '@/components/modeldata/StormModels';
 
 /* a feed: asked for while anything shows it, kept, asked again every `ms` */
 function feed(url, ms, shape = (j) => j) {
   let snap = null, timer = null; const subs = new Set();
   const go = async () => { try { const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(25e3) }); if (r.ok) { snap = shape(await r.json()); subs.forEach((f) => f()); } } catch { /* the last answer stays */ } };
   const on = (f) => { subs.add(f); if (!timer) { go(); timer = setInterval(go, ms); } return () => { subs.delete(f); if (!subs.size) { clearInterval(timer); timer = null; } }; };
-  return () => useSyncExternalStore(on, () => snap);
+  const off = () => () => {};
+  return (wants = true) => useSyncExternalStore(wants ? on : off, () => (wants ? snap : null));
 }
 const at = (x) => ({ ...x, ms: Date.parse(x.t) });
 export const useStrikes = feed('/api/lightning/summary?uk=all', 20e3, (j) => j.regions?.uk || null);
+export const useRadarList = feed('/api/location/radar', 60e3, (j) => radarFrames(j, 'scope=uk', '&km=1').filter((f) => f.kind !== 'between' || wantsBetween()));
+const shorts = { ec: 'ECMWF', aifs: 'ECMWF AIFS', mo: 'Met Office', gfs: 'GFS', aigfs: 'AIGFS', icon: 'ICON', arpege: 'ARPEGE', gdps: 'GDPS', mwuk: 'MWUK' };
+/* the newest track of every model, with how far each has been from the storm so far, the most accurate first */
+export const useTracks = feed('/api/storm-tracker/models', 180e3, (j) => {
+  const far = Object.fromEntries((j.score?.rows || []).map((r) => [r.id, r.km]));
+  return j.models.filter((m) => m.runs?.length).map((m) => { const r = m.runs.reduce((a, b) => (Date.parse(b.run) > Date.parse(a.run) ? b : a)); return { id: m.id, name: shorts[m.id] || m.name, colour: COLOURS[m.id] || '#fff', off: far[m.id] == null ? null : Math.round(miles(far[m.id])), run: Date.parse(r.run), points: r.points.map(([t, lat, lon, hpa]) => ({ ms: Date.parse(t), lat, lon, hpa })) }; })
+    .sort((a, b) => (a.off ?? 1e9) - (b.off ?? 1e9));
+});
+/* the moment the map on show is at, for what stands beside it; null: now */
+let air = null; const airs = new Set();
+export const airAt = (ms) => { if (ms !== air) { air = ms; airs.forEach((f) => f()); } };
+export const useAir = () => useSyncExternalStore((f) => { airs.add(f); return () => airs.delete(f); }, () => air);
 export const useStormData = feed('/api/storm-tracker', 60e3, (j) => ({ ...j, track: j.track?.map(at), frames: j.frames?.map(at) }));
 
 export function useClock(ms = 1000) {
@@ -39,12 +54,13 @@ export function skyOf(n, p) {
 export function usePlaceNow(place) { const list = useMemo(() => (place?.lat != null ? [{ lat: place.lat, lon: place.lon }] : []), [place?.lat, place?.lon]); const [n] = useNowAt(list); return place ? skyOf(n, place) : null; }
 
 export const CITIES = [['London', 51.507, -0.128], ['Birmingham', 52.48, -1.9], ['Manchester', 53.48, -2.24], ['Cardiff', 51.48, -3.18], ['Belfast', 54.6, -5.93], ['Edinburgh', 55.95, -3.19], ['Newcastle', 54.98, -1.61], ['Plymouth', 50.37, -4.14], ['Norwich', 52.63, 1.3], ['Inverness', 57.48, -4.22], ['Aberdeen', 57.15, -2.1], ['Leeds', 53.8, -1.55]].map(([name, lat, lon]) => ({ name, lat, lon }));
-export function useCities() { const now = useNowAt(CITIES); return useMemo(() => CITIES.map((c, i) => ({ ...c, now: skyOf(now[i], c) })).filter((c) => c.now), [now]); }
+const NO = [];
+export function useCities(wants = true) { const now = useNowAt(wants ? CITIES : NO); return useMemo(() => CITIES.map((c, i) => ({ ...c, now: skyOf(now[i], c) })).filter((c) => c.now), [now]); }
 
 let towns = null;
-export function useTowns() {
+export function useTowns(wants = true) {
   const [t, set] = useState([]);
-  useEffect(() => { let on = true; towns ||= fetch('/geo/uk-ie-towns.json').then((r) => r.json()).then((j) => j.rows.map(([name, lon, lat, n]) => ({ name, lon, lat, n }))).catch(() => { towns = null; return []; }); towns.then((x) => on && set(x)); return () => { on = false; }; }, []);
+  useEffect(() => { if (!wants) return undefined; let on = true; towns ||= fetch('/geo/uk-ie-towns.json').then((r) => r.json()).then((j) => j.rows.map(([name, lon, lat, n]) => ({ name, lon, lat, n }))).catch(() => { towns = null; return []; }); towns.then((x) => on && set(x)); return () => { on = false; }; }, [wants]);
   return t;
 }
 export function inside(ring, lat, lon) {

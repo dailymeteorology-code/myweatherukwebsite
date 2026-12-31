@@ -9,10 +9,13 @@ import { UK_EDGE, UK_RADAR_VIEW, drawRadarFrame, mercHeight, radarBox } from '@/
 import { loadRadar, subscribeRadar } from '@/components/radar/radarFeed';
 import { useWarnings } from '@/hooks/useWarnings';
 import { areaOf, placesNamed, rankOf } from '@/lib/warningRules';
+import { radarPlaces } from '@/lib/radarTimeline';
 import { outlinesOf } from '@/lib/ukWarningAreas';
 import { linesAt, stampOf, stormAt } from '@/lib/stormTracker';
 import { Shapes } from './Draw';
-import { useClock, useStormData } from './live';
+import { airAt, useClock, useStormData, useTowns, useTracks } from './live';
+import { nearestTo, newest, played, playing, timeOf, wanted, warnKey } from './air';
+import { BOX, KEY, paintSnow, snowAt, snowFrame, useSnow } from './snow';
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
 const BASES = { dark: ['Canvas/World_Dark_Gray_Base', 'Canvas/World_Dark_Gray_Reference'], light: ['Canvas/World_Light_Gray_Base', 'Canvas/World_Light_Gray_Reference'], photo: ['World_Imagery', 'Reference/World_Boundaries_and_Places'] };
@@ -29,7 +32,7 @@ function image(url) {
   return pictures.get(url);
 }
 let warnedOutlines = new Map();
-const outlineFor = (w) => { const own = areaOf(w); if (own) return Promise.resolve(own); const names = placesNamed(w), key = names.join('|'); if (!warnedOutlines.has(key)) warnedOutlines.set(key, outlinesOf(names).catch(() => { warnedOutlines.delete(key); return null; })); return warnedOutlines.get(key); };
+export const outlineFor = (w) => { const own = areaOf(w); if (own) return Promise.resolve(own); const names = placesNamed(w), key = names.join('|'); if (!warnedOutlines.has(key)) warnedOutlines.set(key, outlinesOf(names).catch(() => { warnedOutlines.delete(key); return null; })); return warnedOutlines.get(key); };
 
 export default function LiveMap({ what, show, set, canMove, onReady }) {
   const el = useRef(null), map = useRef(null), put = useRef({}), [size, setSize] = useState([0, 0]), [, turn] = useState(0);
@@ -40,7 +43,7 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   useEffect(() => {
     const m = L.map(el.current, { zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 140, wheelDebounceTime: 16, zoomAnimation: false, fadeAnimation: true, minZoom: 2, maxZoom: 13, keyboard: false, doubleClickZoom: false, inertia: true, dragging: !!canMove, scrollWheelZoom: !!canMove, touchZoom: !!canMove, boxZoom: false }).setView([54.9, -4.2], 5);
     if (import.meta.env.DEV) el.current.__map = m;
-    for (const [n, z] of [['sat', 210], ['warn', 280], ['radar', 300], ['iso', 420], ['roads', 330], ['track', 440], ['names', 460]]) { const p = m.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
+    for (const [n, z] of [['sat', 210], ['snow', 270], ['radar', 300], ['warn', 320], ['iso', 420], ['roads', 330], ['track', 440], ['names', 460]]) { const p = m.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; }
     map.current = m;
     let raf = 0; const draw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; turn((x) => x + 1); }); };
     m.on('move zoom resize viewreset', draw);
@@ -89,11 +92,20 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   /* ── the radar ── */
   const [radar, setRadar] = useState({ frames: [] }), radarOn = !storm && on.radar !== false;
   useEffect(() => { if (!radarOn) return undefined; const un = subscribeRadar(setRadar); loadRadar(); const t = setInterval(() => loadRadar(), 60e3); return () => { un(); clearInterval(t); }; }, [radarOn]);
-  const seen = useMemo(() => radar.frames.filter((f) => f.kind !== 'ahead' && f.ready), [radar.frames]);
+  const seen = useMemo(() => radar.frames.filter((f) => f.ready), [radar.frames]), T = timeOf(M);
   const sat = useMemo(() => (storm ? (data?.frames || []).filter((f) => f.ms > now - 6 * 36e5) : []), [storm, data, now]);
-  const reel = storm ? sat : seen, [at, setAt] = useState(null);
-  useEffect(() => { if (!M.play || reel.length < 2) { setAt(null); return undefined; } let i = 0, t; const go = () => { setAt(i); const end = i === reel.length - 1; i = end ? 0 : i + 1; t = setTimeout(go, end ? 2200 : 260); }; go(); return () => clearTimeout(t); }, [M.play, reel.length]);
-  const frame = reel[at ?? reel.length - 1] || reel.at(-1) || null;
+  /* pictures play once they are here, so that what is on the map is always the time it says */
+  const [got, setGot] = useState({}), satUrl = (f) => `/api/storm-tracker/sat/${stampOf(f.ms)}.webp?w=${f.box[0]}`;
+  useEffect(() => { if (!storm || T.mode === 'live') return undefined; let alive = true; for (const f of sat) if (!got[f.ms]) image(satUrl(f)).then(() => { if (alive) setGot((g) => (g[f.ms] ? g : { ...g, [f.ms]: true })); }).catch(() => {}); return () => { alive = false; }; }, [storm, T.mode, sat.length, sat.at(-1)?.ms]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* the storm's hours ahead have no picture: its isobars and its centre go on over the plain map */
+  const ahead = useMemo(() => (storm ? (track || []).filter((p) => p.lines && p.ms > (sat.at(-1)?.ms ?? now)).map((p) => ({ kind: 'ahead', valid: p.ms })) : []), [storm, track, sat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reel = useMemo(() => (storm ? [...sat.filter((f) => T.mode !== 'play' || got[f.ms] || f === sat.at(-1)).map((f) => ({ ...f, kind: 'radar', valid: f.ms })), ...ahead] : seen), [storm, sat, ahead, seen, got, T.mode]), farAhead = storm && T.to >= 540 ? 36 * 60 : T.to;
+  const list = useMemo(() => (T.mode === 'live' || !reel.length ? reel : played(reel, { ...T, to: farAhead }, Date.now())), [reel, T.mode, T.from, farAhead]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [at, setAt] = useState(null);
+  useEffect(() => { if (T.mode !== 'play' || list.length < 2) { setAt(null); return undefined; } let t; const go = () => { const [i, left] = playing(list, T, Date.now()); setAt(i); t = setTimeout(go, Math.max(40, left)); }; go(); return () => clearTimeout(t); }, [T.mode, T.speed, T.since, list]); // eslint-disable-line react-hooks/exhaustive-deps
+  const step = !reel.length ? null : T.mode === 'play' && at != null ? list[at] || list.at(-1) : T.mode === 'still' && T.at ? reel[nearestTo(reel, T.at)] : reel[newest(reel)];
+  const frame = storm && step?.kind === 'ahead' ? null : step, when = T.mode === 'live' || !step ? now : step.valid;
+  useEffect(() => { if (size[0] < 900) return undefined; airAt(T.mode === 'live' ? null : when); return () => airAt(null); }, [T.mode, when, size[0]]);
   useEffect(() => {
     const m = map.current, p = put.current;
     if (!radarOn) { p.radar?.setOpacity(0); return; }
@@ -107,27 +119,36 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   /* ── the satellite, the isobars and the track of the storm ── */
   useEffect(() => {
     const m = map.current, p = put.current;
+    if (storm && !frame) p.sat?.forEach((x) => x.setOpacity(0));
     if (!storm || !frame?.box) return undefined;
     let alive = true;
     if (!p.sat) { p.sat = [0, 1].map(() => L.imageOverlay(EMPTY, [[54, -41], [55, -40]], { pane: 'sat', opacity: 0, className: 'ls-sat' }).addTo(m)); p.front = 0; }
-    const url = `/api/storm-tracker/sat/${stampOf(frame.ms)}.webp?w=${frame.box[0]}`;
+    const url = satUrl(frame);
     image(url).then(() => { if (!alive || !map.current) return; const next = p.sat[1 - p.front], old = p.sat[p.front], b = frame.box; next.setUrl(url); next.setBounds([[b[1], b[0]], [b[3], b[2]]]); next.setOpacity(1); next.bringToFront(); old.setOpacity(0); p.front = 1 - p.front; }).catch(() => {});
-    if (M.play) sat.forEach((f) => image(`/api/storm-tracker/sat/${stampOf(f.ms)}.webp?w=${f.box[0]}`).catch(() => {}));
     return () => { alive = false; };
-  }, [storm, frame, M.play]); // eslint-disable-line react-hooks/exhaustive-deps
-  const iso = (storm || on.isobars) && track ? linesAt(track, now) : null, [lines, setLines] = useState(null);
+  }, [storm, frame?.ms, T.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const iso = (storm || on.isobars) && track ? linesAt(track, when) : null, [lines, setLines] = useState(null);
   useEffect(() => { if (!iso) { setLines(null); return undefined; } let alive = true; fetch(`/api/storm-tracker/lines/${iso.stamp}.json?of=${encodeURIComponent(iso.of)}`).then((r) => (r.ok ? r.json() : null)).then((j) => alive && setLines(j?.lines || null)).catch(() => {}); return () => { alive = false; }; }, [iso?.stamp, iso?.of]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── the warnings ── */
-  const { mergedActive, mergedUpcoming } = useWarnings({ poll: 120e3 }), warns = useMemo(() => [...mergedActive, ...mergedUpcoming], [mergedActive, mergedUpcoming]);
-  const warnKey = warns.map((w) => w.id || `${w.type}${w.validFrom}`).join('|');
+  const { mergedActive, mergedUpcoming } = useWarnings({ poll: 120e3 }), minute = Math.floor(now / 6e4), warns = useMemo(() => wanted([...mergedActive, ...mergedUpcoming], show.warn, now), [mergedActive, mergedUpcoming, show.warn, minute]); // eslint-disable-line react-hooks/exhaustive-deps
+  const warnKeys = warns.map(warnKey).join('|'), press = canMove && !show.tool?.k;
   useEffect(() => {
     if (!on.warnings) return undefined;
     const m = map.current, g = L.layerGroup().addTo(m); let alive = true;
     const render = L.svg({ pane: 'warn', padding: 0.5 });
-    [...warns].sort((a, b) => rankOf(a) - rankOf(b)).forEach((w) => outlineFor(w).then((shapes) => { if (!alive || !shapes) return; const c = SEV[rankOf(w)] || SEV[1]; shapes.forEach((s) => L.geoJSON(s, { pane: 'warn', renderer: render, interactive: false, style: { color: c, weight: 3, opacity: 0.95, fillColor: c, fillOpacity: 0.16 } }).addTo(g)); }));
+    [...warns].sort((a, b) => rankOf(a) - rankOf(b)).forEach((w) => outlineFor(w).then((shapes) => { if (!alive || !shapes) return; const c = SEV[rankOf(w)] || SEV[1]; const key = warnKey(w), read = show.read === key; shapes.forEach((s) => { if (read) L.geoJSON(s, { pane: 'warn', renderer: render, interactive: false, style: { color: '#fff', weight: 9, opacity: 1, fill: false } }).addTo(g); const a = L.geoJSON(s, { pane: 'warn', renderer: render, interactive: !!press, style: { color: c, weight: read ? 5 : 3, opacity: 0.95, fillColor: c, fillOpacity: read ? 0.3 : 0.16 } }).addTo(g); if (press) a.on('click', () => set(['read'], read ? null : key)); }); }));
     return () => { alive = false; if (map.current) g.remove(); };
-  }, [on.warnings, warnKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on.warnings, warnKeys, show.read, press]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ── the snow on the ground ── */
+  const snowOn = !storm && !!on.snow, snow = useSnow(snowOn), lying = snowOn ? snowFrame(snow, when) : null, towns = useTowns(snowOn);
+  useEffect(() => {
+    const p = put.current; if (!lying) { p.snow?.setOpacity(0); return; }
+    if (!p.snow) { p.snowCv = document.createElement('canvas'); paintSnow(p.snowCv, lying); p.snow = new CanvasOverlay(p.snowCv, BOX, { pane: 'snow', opacity: 0.92, interactive: false }).addTo(map.current); } else paintSnow(p.snowCv, lying);
+    p.snow.setOpacity(0.92);
+  }, [lying]);
+  const deep = useMemo(() => (lying ? towns.map((t) => ({ ...t, cm: Math.round(snowAt(lying, t.lat, t.lon) ?? 0) })).filter((t) => t.cm >= 1) : []), [lying, towns]);
 
   /* ── main roads ── */
   useEffect(() => {
@@ -138,17 +159,18 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
   }, [on.roads]);
 
   /* ── lightning: the last hour, the newest brightest, each new one with a ring ── */
+  const live = useRef(true); live.current = T.mode === 'live';
   const bolts = useRef([]), seq = useRef(0), spark = useRef(null), [rings, setRings] = useState([]);
   useEffect(() => {
     if (!on.lightning) { bolts.current = []; setRings([]); turn((x) => x + 1); return undefined; }
     let alive = true, t;
     const add = (a) => { const out = []; for (let i = 0; i + 3 < a.length; i += 4) out.push([a[i], a[i + 1], a[i + 2]]); return out; };
-    const start = async () => { const n = Date.now(), j = await fetch(`/api/lightning/strikes?from=${n - 36e5}&to=${n + 6e4}&region=uk&uk=all`).then((r) => r.json()); if (!alive) return; bolts.current = add(j.strikes || []); seq.current = j.seq || 0; turn((x) => x + 1); };
+    const start = async () => { const n = Date.now(), j = await fetch(`/api/lightning/strikes?from=${n - 4 * 36e5}&to=${n + 6e4}&region=uk&uk=all`).then((r) => r.json()); if (!alive) return; bolts.current = add(j.strikes || []); seq.current = j.seq || 0; turn((x) => x + 1); };
     const go = async () => {
       try {
         if (!seq.current) await start(); else {
           const j = await fetch(`/api/lightning/live?after=${seq.current}&region=uk&uk=all`).then((r) => r.json()); if (!alive) return;
-          if (j.reset) await start(); else { seq.current = j.seq; const fresh = add(j.strikes || []).filter((s) => s[0] > Date.now() - 3e5); const old = Date.now() - 36e5; bolts.current = bolts.current.filter((s) => s[0] > old).concat(fresh); if (fresh.length) { setRings(fresh.slice(-40).map((s, i) => ({ k: `${s[0]}${i}${j.seq}`, s }))); turn((x) => x + 1); } }
+          if (j.reset) await start(); else { seq.current = j.seq; const fresh = add(j.strikes || []).filter((s) => s[0] > Date.now() - 3e5); const old = Date.now() - 4 * 36e5; bolts.current = bolts.current.filter((s) => s[0] > old).concat(fresh); if (fresh.length && live.current) { setRings(fresh.slice(-40).map((s, i) => ({ k: `${s[0]}${i}${j.seq}`, s }))); turn((x) => x + 1); } }
         }
       } catch { /* the next time */ }
       if (alive) t = setTimeout(go, 8000);
@@ -161,18 +183,24 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     const c = spark.current; if (!c || !m) return;
     if (c.width !== size[0] || c.height !== size[1]) { c.width = size[0]; c.height = size[1]; }
     const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+    const clock = T.mode === 'live' ? Date.now() : when; if (clock > Date.now() + 6e5) return;      // none are known of the hours ahead
     for (const [ms, la, lo] of bolts.current) {
+      if (ms > clock + 3e5 || ms < clock - 36e5) continue;
       const { x, y } = m.latLngToContainerPoint([la, lo]); if (x < -20 || y < -20 || x > c.width + 20 || y > c.height + 20) continue;
-      const age = (Date.now() - ms) / 6e4, r = (age < 5 ? 7 : age < 15 ? 5.5 : 4) * dot;
+      const age = Math.max(0, clock - ms) / 6e4, r = (age < 5 ? 10 : age < 15 ? 8 : 6.5) * dot * Math.min(2, 1 + Math.max(0, m.getZoom() - dz - 5.6) * 0.4);
       g.fillStyle = age < 5 ? '#ffffff' : age < 15 ? '#fde047' : age < 30 ? '#fb923c' : '#e11d48'; g.globalAlpha = age < 30 ? 1 : 0.75; g.strokeStyle = 'rgba(8,20,40,.75)'; g.lineWidth = 1.6 * dot;
       g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); g.stroke();
     }
   });
   const to = (p) => { const q = m.latLngToContainerPoint([p[0], p[1]]); return [q.x, q.y]; };
-  const showStorm = (storm || on.storm) && here && m, past = showStorm ? track.filter((p) => p.ms <= now) : [], next = showStorm ? track.filter((p) => p.ms > now) : [];
+  const spot = track ? stormAt(track, when) : null, showStorm = (storm || on.storm) && spot && m, past = showStorm ? track.filter((p) => p.ms <= when) : [], next = showStorm ? track.filter((p) => p.ms > when) : [];
+  const tracks = useTracks(!!on.models), ways = on.models && tracks && m ? tracks : [], ranked = Object.values(show.over || {}).some((o) => o?.on && o.type === 'models');
   const path = (list) => `M${list.map((p) => to([p.lat, p.lon]).map((x) => x.toFixed(1)).join(' ')).join('L')}`;
-  const every = next.filter((p) => new Date(p.ms).getUTCHours() % 6 === 0), hp = showStorm ? to([here.lat, here.lon]) : null, small = size[0] < 900;
-  const label = frame ? (storm ? `Satellite ${DAYTIME.format(frame.ms)}` : `Radar ${TIME.format(new Date(frame.valid))}`) : null;
+  const every = next.filter((p) => new Date(p.ms).getUTCHours() % 6 === 0), hp = showStorm ? to([spot.lat, spot.lon]) : null, small = size[0] < 900;
+  const shots = []; if (deep.length && m) for (const t of [...deep].sort((a, b) => (b.n || 0) - (a.n || 0))) { const [x, y] = to([t.lat, t.lon]); if (x > 40 && y > 40 && x < size[0] - 40 && y < size[1] - 40 && !shots.some((s) => Math.abs(s.x - x) < 104 && Math.abs(s.y - y) < 46)) shots.push({ x, y, cm: t.cm, name: t.name }); if (shots.length > 44) break; }
+  const fc = step?.kind === 'ahead', label = step && (radarOn || storm) ? `${fc ? 'Forecast' : storm ? 'Satellite' : 'Radar'} ${(storm || Math.abs(step.valid - now) > 6 * 36e5 ? DAYTIME : TIME).format(step.valid)}` : null;
+  const bar = T.mode !== 'live' && list.length > 1 && M.bar !== false ? list : null, places = bar ? radarPlaces(bar) : [], on2 = bar ? Math.max(0, bar.indexOf(step)) : 0, turnAt = bar ? places[newest(bar)] ?? 1 : 1;
+  const grab = (e) => { if (!canMove || !bar || (e.type === 'pointermove' && !e.buttons)) return; const r = e.currentTarget.getBoundingClientRect(), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), i = places.reduce((b, p, n) => (Math.abs(p - x) < Math.abs(places[b] - x) ? n : b), 0); set(['map', 'time'], { ...T, mode: 'still', at: bar[i].valid }); };
   return (
     <div className={`ls-map g-${base}${canMove ? ' can' : ''}`}>
       <div ref={el} className="ls-leaf" />
@@ -180,18 +208,23 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
       {m && size[0] > 0 && (
         <svg className="ls-over" width={size[0]} height={size[1]} viewBox={`0 0 ${size[0]} ${size[1]}`}>
           {lines && (storm || on.isobars) && lines.map(([v, xy], i) => { const p = []; for (let k = 0; k < xy.length; k += 2) p.push(to([xy[k + 1], xy[k]])); return <path key={i} d={`M${p.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L')}`} fill="none" stroke="#fff" strokeOpacity="0.55" strokeWidth={v % 20 === 0 ? 2.4 : 1.2} />; })}
+          {ways.map((w) => <g key={w.id} className="ls-way"><path d={path(w.points)} stroke="#081528" strokeOpacity="0.55" strokeWidth={small ? 5 : 9} /><path d={path(w.points)} stroke={w.colour} strokeWidth={small ? 2.4 : 4.5} /></g>)}
+          {shots.map((s) => <g key={s.name + s.x.toFixed(0)} className="ls-cm" transform={`translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`}><rect x={-37} y="-17" width="74" height="34" rx="17" /><text>{s.cm} cm</text></g>)}
           {showStorm && (<g className="ls-track">
-            {past.length > 1 && <path d={path([...past, here])} fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />}
-            {next.length > 0 && (<><path d={path([here, ...next])} fill="none" stroke="#0b2341" strokeOpacity="0.6" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" /><path d={path([here, ...next])} fill="none" stroke="#f472b6" strokeWidth="6" strokeDasharray="2 14" strokeLinecap="round" /></>)}
+            {past.length > 1 && <path d={path([...past, spot])} fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />}
+            {next.length > 0 && (<><path d={path([spot, ...next])} fill="none" stroke="#0b2341" strokeOpacity="0.6" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" /><path d={path([spot, ...next])} fill="none" stroke="#f472b6" strokeWidth="6" strokeDasharray="2 14" strokeLinecap="round" /></>)}
             {!small && every.map((p) => { const [x, y] = to([p.lat, p.lon]); if (Math.hypot(x - hp[0], y - hp[1]) < 90) return null; return <g key={p.ms}><circle cx={x} cy={y} r="8" fill="#fff" stroke="#0b2341" strokeWidth="3" /><text x={x} y={y + 34} className="ls-hour">{DAYTIME.format(p.ms)}</text></g>; })}
             <g transform={`translate(${hp[0]} ${hp[1]})`}><circle r="30" className="ls-ping" /><g className="ls-spin"><path d="M0-34A34 34 0 0 1 34 0A30 30 0 0 0 0-19ZM0 34A34 34 0 0 1-34 0A30 30 0 0 0 0 19Z" fill="#fff" stroke="#0b2341" strokeWidth="2" /></g><circle r="19" fill="#e11d48" stroke="#fff" strokeWidth="4" /></g>
-            {!small && <g transform={`translate(${hp[0]} ${hp[1] - 60})`}><text className="ls-storm-name">{data.storm.name}</text><text className="ls-storm-hpa" y="-44">{Math.round(here.hpa)} hPa</text></g>}
+            {!small && <g transform={`translate(${hp[0]} ${hp[1] - 60})`}><text className="ls-storm-name">{data.storm.name}</text><text className="ls-storm-hpa" y="-44">{Math.round(spot.hpa)} hPa</text></g>}
           </g>)}
           {rings.map((r) => { const [x, y] = to([r.s[1], r.s[2]]); return <circle key={r.k} cx={x} cy={y} r="8" className="ls-ring" />; })}
           <Shapes all={show.draw?.map} to={to} size={small ? 0.6 : 1} />
         </svg>
       )}
-      {label && !small && M.stamp !== false && <div className="ls-stamp">{label}{frame.kind === 'between' ? <i>Estimated</i> : null}</div>}
+      {label && !small && M.stamp !== false && (<div className={`ls-stamp ls-fix${fc ? ' fc' : ''}`} data-at="tc tl tr bc" data-near="220"><p>{label}{step.kind === 'between' ? <i>Estimated</i> : null}</p>
+        {bar && <div className="ls-time" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab(e); }} onPointerMove={grab}><span style={{ width: `${turnAt * 100}%` }} /><u style={{ left: `${turnAt * 100}%` }} /><b style={{ left: `${places[on2] * 100}%` }} /></div>}</div>)}
+      {lying && !small && <div className="ls-key2 ls-fix" data-at="bl br tl tr"><p>Snow on the ground, {TIME.format(lying.ms)}</p><div>{KEY.map((x) => <span key={x.v}><i style={{ background: `rgb(${x.c.slice(0, 3).join(',')})` }} />{x.v}</span>)}<em>cm</em></div><small>MWUK SHORT, from the run of {TIME.format(Date.parse(snow.run))}</small></div>}
+      {ways.length > 0 && !small && !ranked && <div className="ls-key2 ls-fix ways" data-at="bl br tl tr"><p>Model tracks</p>{ways.map((w) => <span key={w.id}><i style={{ background: w.colour }} />{w.name}</span>)}</div>}
       {storm && data && !here && <div className="ls-nothing">No named storm to follow at the moment</div>}
       <div className="ls-credit">{storm ? 'Satellite © EUMETSAT · ' : 'Radar © Met Office · '}Map © Esri</div>
     </div>

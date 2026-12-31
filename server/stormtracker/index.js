@@ -143,9 +143,9 @@ async function lookAtForecasts() {
       if (r.ok) { delete state.failed[key]; made += 1; say(`${r.out}, ${Math.round((Date.now() - now) / 1000)} s`); }
       else { state.failed[key] = { n: (bad?.n || 0) + 1, at: Date.now() }; say(`${key}: ${r.err}`, true); }
     }
-    if (made && !fs.existsSync(path.join(DIR, 'models.json'))) await judge();
+    if (made) { made = 0; await judge(); }                                             // each model as soon as it is in
   }
-  if (made || state.judged !== Math.floor(Date.now() / HOUR)) await judge();
+  if (state.judged !== Math.floor(Date.now() / HOUR)) await judge();
 }
 /* the satellite's picture of a time is there about twenty minutes after it: asked for from then on, and at once while older ones are still to come */
 let left = 1;

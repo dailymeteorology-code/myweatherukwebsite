@@ -6,8 +6,12 @@ import Overlays, { WARN_ICON, midnight, useLeft } from './Overlays';
 import { Backdrop, Edge } from './Theme';
 import { Shape, Shapes, under } from './Draw';
 import WxIcon from '@/components/location/WxIcon';
+import Read from './Read';
 import { useWarnings } from '@/hooks/useWarnings';
 import { rankOf, spanWords } from '@/lib/warningRules';
+import { wanted, warnKey } from './air';
+import { useAway } from './away';
+import { useRoom } from './room';
 import { H, TRANSITIONS, W, layoutOf, newId, showsIn, sitePath } from './model';
 import { painter, sway } from './transitions';
 import './live.css';
@@ -85,9 +89,9 @@ function Own({ kind, canMove, cam, tall, onReady }) {
 }
 function Title({ slot }) { return <div className="ls-title"><img src="/logo.png" alt="MyWeatherUK" /><h1>{slot.title || 'MyWeatherUK'}</h1>{slot.text && <p>{slot.text}</p>}</div>; }
 function Count({ slot }) { const left = useLeft(slot.to || midnight()); return <div className="ls-title count"><p>{slot.title || 'Starting in'}</p>{left && (left.over ? <h1>{slot.text || 'Here we go'}</h1> : <h1 className="num">{left.days > 0 && <>{left.days}<small>{left.days === 1 ? 'day' : 'days'}</small></>}{left.text}</h1>)}</div>; }
-function Warned() {
-  const { mergedActive, mergedUpcoming } = useWarnings({ poll: 120e3 }), all = [...mergedActive, ...mergedUpcoming].sort((a, b) => rankOf(b) - rankOf(a)).slice(0, 6);
-  return <div className="ls-warned"><h2>Weather warnings</h2>{all.length ? all.map((w, i) => <div key={i} className={`r${rankOf(w)}`}><span className="ls-badge"><WxIcon cond={WARN_ICON(w.type)} size={58} /></span><p><b>{w.severity} · {w.type}</b><em>{spanWords(w)}</em></p></div>) : <p className="none">No weather warnings in force</p>}</div>;
+function Warned({ show, set, canMove }) {
+  const { mergedActive, mergedUpcoming } = useWarnings({ poll: 120e3 }), all = wanted([...mergedActive, ...mergedUpcoming], show.warn).slice(0, 6);
+  return <div className="ls-warned"><h2>Weather warnings</h2>{all.length ? all.map((w) => <div key={warnKey(w)} className={`r${rankOf(w)}`} role={canMove ? 'button' : undefined} data-press={canMove ? '1' : undefined} onClick={canMove ? () => set(['read'], warnKey(w)) : undefined}><span className="ls-badge"><WxIcon cond={WARN_ICON(w.type)} size={58} /></span><p><b>{w.severity} · {w.type}</b><em>{spanWords(w)}</em></p></div>) : <p className="none">{show.warn ? 'No warnings to show' : 'No weather warnings in force'}</p>}</div>;
 }
 
 const Slot = React.memo(function Slot({ slot, i, scene, show, set, canMove, cams, nth, tall, sound, ready }) {
@@ -101,7 +105,7 @@ const Slot = React.memo(function Slot({ slot, i, scene, show, set, canMove, cams
   if (type === 'picture') return slot.url ? <img className="ls-still" src={slot.url} alt="" style={{ objectFit: slot.fit === 'whole' ? 'contain' : 'cover' }} /> : <Note>No picture chosen yet</Note>;
   if (type === 'title') return <Title slot={slot} />;
   if (type === 'countdown') return <Count slot={slot} />;
-  if (type === 'warnings') return <Warned />;
+  if (type === 'warnings') return <Warned show={show} set={set} canMove={canMove} />;
   return null;
 });
 
@@ -160,9 +164,12 @@ function Pen({ show, set, k, root }) {
 }
 
 const EDGES = { none: 0, slim: 34, wide: 62 };
-export default function Stage({ show, set, cams, canMove, sound = true, still = false }) {
+const none = () => {};
+export default function Stage({ show: own, set: tell, cams, canMove: may, sound = true, still = false, tellPart }) {
+  const show = useAway(own, cams, tellPart), away = show !== own, canMove = may && !away, set = away ? none : tell;
   const root = useRef(null), frame = useRef(null), cv = useRef(null), paint = useRef(undefined), [k, setK] = useState(0.5), [shown, setShown] = useState(show.live), [next, setNext] = useState(null), refs = useRef({}), run = useRef(null), readies = useRef(new Set());
   useLayoutEffect(() => { const e = root.current, fit = () => setK(Math.min(e.clientWidth / W, e.clientHeight / H) || 0.1), ro = new ResizeObserver(fit); ro.observe(e); fit(); return () => ro.disconnect(); }, []);
+  useRoom(frame, k);
   const theme = show.theme || {}, dressed = (theme.festive && theme.festive !== 'none') || (theme.weather && theme.weather !== 'none'), edge = theme.edge === 'none' ? 0 : dressed ? EDGES[theme.edge || 'wide'] : 0;
   const lay = layoutOf(show.scenes?.[shown]?.layout), pad = edge || (lay.slots.length > 1 && !lay.over ? 22 : 0), inner = [W - pad * 2, H - pad * 2];
 
@@ -207,6 +214,7 @@ export default function Stage({ show, set, cams, canMove, sound = true, still = 
         </div>
         {!still && <Edge theme={theme} calm={theme.edge === 'slim' || lay.slots.some((_, i) => show.scenes?.[shown]?.slots?.[i]?.type === 'page')} />}
         <svg className="ls-drawn" viewBox={`0 0 ${W} ${H}`}><Shapes all={show.draw?.screen} to={(p) => [(p[0] / 100) * W, (p[1] / 100) * H]} />{aim && <g className="ls-aim"><circle cx={aim.x} cy={aim.y} r="26" /><circle cx={aim.x} cy={aim.y} r="9" /></g>}</svg>
+        <Read show={show} set={set} canMove={canMove && !show.tool?.k} />
         <Overlays show={show} scene={shown} set={set} canMove={canMove && !show.tool?.k} k={k} />
         {canMove && <Pen show={show} set={set} k={k} root={frame} />}
         <canvas ref={cv} className="ls-weather" width={1280} height={720} />

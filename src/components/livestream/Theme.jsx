@@ -1,11 +1,11 @@
 /* The stream's themes (30 Dec 2026, the user: "themes for the stream which impact what you see around the whole thing, which is new years, Christmas and Easter
    with the additional theme (so I can have 2), being snow, snow storm, thunderstorm, severe winds"). A festive one dresses the border, a weather one blows
-   through it; the middle, where the maps are, is left nearly clear. */
-import React, { useEffect, useMemo, useRef } from 'react';
+   through it; the middle, where the maps are, is left clear. Since 31 Dec 2026 (the user: "remove the effects … just have the standard overlay") nothing moves or falls: the
+   border alone, and no year in it. */
+import React, { useMemo } from 'react';
 import { H, W } from './model';
 
 const rnd = (seed) => { let s = seed * 7919 + 13; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; };
-export const yearAhead = (now = new Date()) => (now.getMonth() > 5 ? now.getFullYear() + 1 : now.getFullYear());
 
 /* ── behind the picture ── */
 export function Backdrop({ theme, look }) {
@@ -47,13 +47,11 @@ function Christmas() {
 const star = (x, y, r, n = 5, k = 0.42) => `M${Array.from({ length: n * 2 }, (_, i) => { const a = (i / (n * 2)) * Math.PI * 2 - Math.PI / 2, q = i % 2 ? r * k : r; return `${(x + Math.cos(a) * q).toFixed(1)} ${(y + Math.sin(a) * q).toFixed(1)}`; }).join('L')}Z`;
 function NewYear() {
   const hung = useMemo(() => { const r = rnd(21); return Array.from({ length: 22 }, (_, i) => { const t = i / 21, x = 40 + t * (W - 80), side = Math.abs(t - 0.5) * 2; return [x, 26 + side ** 2.2 * 150 + r() * 40, 9 + r() * 12 * (0.5 + side), i % 3]; }); }, []);
-  const year = yearAhead();
   return (
     <svg className="ls-edge newyear" viewBox={`0 0 ${W} ${H}`}>
       <defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff3c4" /><stop offset="0.35" stopColor="#e7b73c" /><stop offset="0.6" stopColor="#fff0b0" /><stop offset="1" stopColor="#b57e12" /></linearGradient></defs>
       {hung.map(([x, y, r, k], i) => <g key={i} className="ls-hang" style={{ transformOrigin: `${x}px -20px`, animationDelay: `${-i * 0.7}s` }}><path d={`M${x} -20V${y - r}`} stroke="#e7c873" strokeOpacity="0.75" strokeWidth="1.8" /><path d={star(x, y, r, k === 2 ? 4 : 5, k === 2 ? 0.28 : 0.42)} fill="url(#gold)" className={`ls-twinkle b${i % 5}`} /></g>)}
       {[[0, 1], [W, -1]].map(([x, s]) => <g key={x} fill="none" stroke="url(#gold)" strokeLinecap="round"><path d={`M${x} ${H - 210}C${x + s * 90} ${H - 180} ${x + s * 20} ${H - 90} ${x + s * 120} ${H - 70}S${x + s * 210} ${H - 6} ${x + s * 380} ${H - 24}S${x + s * 520} ${H + 10} ${x + s * 640} ${H - 8}`} strokeWidth="13" /><path d={`M${x} ${H - 130}C${x + s * 60} ${H - 150} ${x + s * 70} ${H - 30} ${x + s * 190} ${H - 44}S${x + s * 340} ${H + 4} ${x + s * 470} ${H - 12}`} strokeWidth="6" opacity="0.8" /></g>)}
-      <g className="ls-year"><rect x={W / 2 - 104} y={H - 62} width="208" height="58" rx="29" fill="#0b1b3a" stroke="url(#gold)" strokeWidth="3" /><text x={W / 2} y={H - 31} textAnchor="middle" dominantBaseline="central" fill="url(#gold)">{year}</text></g>
     </svg>
   );
 }
@@ -106,52 +104,5 @@ export function Edge({ theme, calm }) {
   return (<div className={`ls-dress w-${weather}${calm ? ' calm' : ''}`}>
     {festive === 'christmas' && <Christmas />}{festive === 'easter' && <Easter />}
     {weather === 'snow' && <Lying deep={64} />}{weather === 'snowstorm' && <Lying deep={112} ice />}{festive === 'newyear' && <NewYear />}
-    <Air theme={theme} />
   </div>);
-}
-
-/* ── what is in the air: snow, rain and lightning, leaves, fireworks. Thin over the middle, so that the maps stay readable ── */
-function Air({ theme }) {
-  const cv = useRef(null), { festive = 'none', weather = 'none', strength = 1 } = theme || {}, any = weather !== 'none' || festive === 'newyear';
-  useEffect(() => {
-    if (!any) return undefined;
-    const c = cv.current, g = c.getContext('2d'), r = Math.random, N = Math.round, clear = (x, y) => { const d = Math.min(x, W - x, y, H - y); return d < 90 ? 1 : d < 330 ? 1 - ((d - 90) / 240) * 0.78 : 0.22; };
-    const kinds = { snow: 190, snowstorm: 420, thunder: 330, wind: 90 }, n = N((kinds[weather] || 0) * strength), P = [];
-    const born = (p, any0) => { const s = r(); Object.assign(p, { x: r() * W, y: any0 ? r() * H : -20, s, k: r() * 6.28, z: 0.4 + s * s }); if (weather === 'wind') { p.x = any0 ? r() * W : -60; p.y = r() * H; } if (weather === 'snowstorm' && !any0 && r() < 0.6) { p.x = -30; p.y = r() * H; } return p; };
-    for (let i = 0; i < n; i += 1) P.push(born({}, true));
-    const streaks = weather === 'wind' || weather === 'snowstorm' ? Array.from({ length: N(16 * strength) }, () => ({ x: r() * W * 1.4 - W * 0.4, y: r() * H, l: 200 + r() * 460, v: 1500 + r() * 1500, a: 0.1 + r() * 0.28, b: r() * 26 })) : [];
-    let bolt = null, nextBolt = 1.2 + r() * 2, flash = 0; const sparks = []; let nextShell = 0.4, raf, last = performance.now(), t = 0;
-    const dot = document.createElement('canvas'); dot.width = dot.height = 48; { const q = dot.getContext('2d'), h = q.createRadialGradient(24, 24, 0, 24, 24, 24); h.addColorStop(0, '#fff'); h.addColorStop(0.45, 'rgba(255,255,255,.9)'); h.addColorStop(1, 'rgba(255,255,255,0)'); q.fillStyle = h; q.fillRect(0, 0, 48, 48); }
-    const makeBolt = () => { const left = r() < 0.5, x0 = left ? 30 + r() * 210 : W - 30 - r() * 210, main = [], arms = []; let x = x0, y = 0; while (y < H * (0.5 + r() * 0.5) && main.length < 60) { main.push([x, y]); y += 16 + r() * 26; x += (r() - 0.5) * 58; if (r() < 0.16) { const arm = [[x, y]]; let ax = x, ay = y; const s = r() < 0.5 ? -1 : 1; for (let i = 0; i < 4 + r() * 5; i += 1) { ax += s * (12 + r() * 26); ay += 12 + r() * 24; arm.push([ax, ay]); } arms.push(arm); } } return { main, arms, t: 0.42 }; };
-    const line = (p, w, col) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
-    const shell = () => { const side = r(), x = side < 0.4 ? 60 + r() * 330 : side < 0.8 ? W - 60 - r() * 330 : W * (0.25 + r() * 0.5), y = side < 0.8 ? 90 + r() * 340 : 40 + r() * 70, hue = [44, 44, 350, 200, 285, 140][Math.floor(r() * 6)], m = 70 + r() * 60, big = 150 + r() * 190; for (let i = 0; i < m; i += 1) { const a = (i / m) * 6.283 + r() * 0.1, v = big * (0.55 + r() * 0.5); sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1, d: 0.55 + r() * 0.3, h: hue + r() * 14, w: r() < 0.16 }); } };
-    const go = (now) => {
-      raf = requestAnimationFrame(go); const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
-      g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H);
-      if (weather === 'snow' || weather === 'snowstorm') {
-        const storm = weather === 'snowstorm', gust = storm ? 1 + 0.35 * Math.sin(t * 0.9) + 0.2 * Math.sin(t * 2.3) : 0;
-        for (const p of P) { p.x += (storm ? 760 * gust * p.z : Math.sin(t * 0.8 + p.k) * 26 + 14) * dt; p.y += (storm ? 250 : 70) * (0.55 + p.z) * dt; if (p.y > H + 20 || p.x > W + 60) born(p); const q = (storm ? 3 : 4) + p.z * (storm ? 9 : 13); g.globalAlpha = clear(p.x, p.y) * (0.65 + 0.35 * p.s); if (storm) { g.save(); g.translate(p.x, p.y); g.rotate(0.32); g.drawImage(dot, -q * 2, -q / 2, q * 4, q); g.restore(); } else g.drawImage(dot, p.x - q / 2, p.y - q / 2, q, q); }
-      } else if (weather === 'thunder') {
-        g.lineCap = 'round'; g.strokeStyle = '#cfe3ff';
-        for (const p of P) { const v = 1300 * (0.7 + p.z * 0.5); p.y += v * dt; p.x += v * 0.16 * dt; if (p.y > H + 30) born(p); const l = 22 + p.z * 34; g.globalAlpha = clear(p.x, p.y) * (0.24 + 0.4 * p.s); g.lineWidth = 1 + p.z * 1.4; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - l * 0.16, p.y - l); g.stroke(); }
-        nextBolt -= dt; if (nextBolt < 0) { bolt = makeBolt(); flash = 0.55; nextBolt = (2.2 + r() * 6) / Math.max(0.4, strength); }
-        flash = Math.max(0, flash - dt * 1.9);
-        if (bolt) { bolt.t -= dt; const a = bolt.t > 0.3 ? 1 : Math.max(0, bolt.t / 0.3) * (0.6 + 0.4 * r()); if (bolt.t < 0) bolt = null; else { g.globalAlpha = a; g.lineJoin = 'round'; g.shadowColor = '#8fb8ff'; g.shadowBlur = 34; line(bolt.main, 6.5, '#e8f1ff'); bolt.arms.forEach((q) => line(q, 2.6, '#dbe8ff')); g.shadowBlur = 0; line(bolt.main, 2.6, '#fff'); } }
-        if (flash > 0) { const f = g.createRadialGradient(W / 2, H / 2, 420, W / 2, H / 2, 1150); f.addColorStop(0, 'rgba(210,226,255,0)'); f.addColorStop(1, `rgba(214,228,255,${(flash * 0.85).toFixed(3)})`); g.globalAlpha = 1; g.fillStyle = f; g.fillRect(0, 0, W, H); }
-      } else if (weather === 'wind') {
-        const gust = 1 + 0.4 * Math.sin(t * 1.1) + 0.25 * Math.sin(t * 2.7);
-        for (const p of P) { p.x += (620 + 620 * p.z) * gust * dt; p.y += Math.sin(t * 3 + p.k) * 90 * dt + 34 * dt; if (p.x > W + 60 || p.y > H + 60) born(p); const q = 9 + p.z * 13; g.globalAlpha = Math.min(1, clear(p.x, p.y) * 1.1); g.save(); g.translate(p.x, p.y); g.rotate(p.k + t * (3 + p.s * 7)); g.scale(1, 0.35 + 0.65 * Math.abs(Math.sin(t * 5 + p.k))); g.fillStyle = ['#b45309', '#d97706', '#92400e', '#ca8a04', '#7c2d12'][N(p.s * 4)]; g.beginPath(); g.moveTo(-q, 0); g.quadraticCurveTo(0, -q * 0.85, q, 0); g.quadraticCurveTo(0, q * 0.85, -q, 0); g.fill(); g.strokeStyle = 'rgba(60,25,5,.5)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(-q, 0); g.lineTo(q, 0); g.stroke(); g.restore(); }
-      }
-      if (streaks.length) { g.lineCap = 'round'; for (const s of streaks) { s.x += s.v * dt; if (s.x - s.l > W) { s.x = -r() * 700; s.y = r() * H; } const f = g.createLinearGradient(s.x - s.l, 0, s.x, 0); f.addColorStop(0, 'rgba(255,255,255,0)'); f.addColorStop(0.7, 'rgba(255,255,255,1)'); f.addColorStop(1, 'rgba(255,255,255,0)'); g.globalAlpha = s.a * clear(Math.max(0, Math.min(W, s.x - s.l / 2)), s.y) * 1.5; g.strokeStyle = f; g.lineWidth = 2.4; g.beginPath(); g.moveTo(s.x - s.l, s.y + s.b); g.quadraticCurveTo(s.x - s.l / 2, s.y - s.b, s.x, s.y + s.b * 0.4); g.stroke(); } }
-      if (festive === 'newyear') {
-        nextShell -= dt; if (nextShell < 0 && sparks.length < 700) { shell(); nextShell = 0.55 + r() * 1.5; }
-        g.globalCompositeOperation = 'lighter';
-        for (let i = sparks.length - 1; i >= 0; i -= 1) { const p = sparks[i]; p.l -= dt * p.d; if (p.l <= 0) { sparks.splice(i, 1); continue; } const x0 = p.x, y0 = p.y; p.vx *= 1 - 1.5 * dt; p.vy = p.vy * (1 - 1.5 * dt) + 70 * dt; p.x += p.vx * dt; p.y += p.vy * dt; g.globalAlpha = clear(p.x, p.y) * p.l * (p.w ? 0.5 + 0.5 * r() : 1); g.strokeStyle = `hsl(${p.h} 95% ${(55 + p.l * 30).toFixed(0)}%)`; g.lineWidth = 1.4 + p.l * 2.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(x0 - p.vx * 0.045, y0 - p.vy * 0.045); g.lineTo(p.x, p.y); g.stroke(); }
-      }
-      g.globalAlpha = 1;
-    };
-    raf = requestAnimationFrame(go);
-    return () => { cancelAnimationFrame(raf); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); };
-  }, [any, festive, weather, strength]);
-  return any ? <canvas ref={cv} className="ls-air" width={W} height={H} /> : null;
 }

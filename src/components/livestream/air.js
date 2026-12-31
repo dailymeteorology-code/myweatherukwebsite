@@ -1,0 +1,117 @@
+/* What is on the stream at a moment (31 Dec 2026, the user: "control the time and what plays on the live radar … control what warnings show … a mode where it
+   just tracks storm Eric live and does stuff for me"). Plain functions with nothing of the page in them (server/livestream.test.js). */
+import { stormAt, toUk, miles, reachesUk } from '../../lib/stormTracker.js';
+import { lastSeen } from '../../lib/radarTimeline.js';
+import { rankOf, spanOf } from '../../lib/warningRules.js';
+
+/* ── the time ── */
+const MIN = 60e3, HOUR = 60 * MIN;
+/** What can play: the name, and from when to when, in minutes from now. */
+export const SPANS = [['Last hour', -60, 0], ['Last 3 hours', -180, 0], ['Forecast', 0, 540], ['Radar and forecast', -180, 540]];
+export const EARLIEST = -180, LATEST = 540;
+/** The show's time, whatever was kept: { mode: live | play | still, at, from, to, speed }. */
+export function timeOf(map) {
+  const t = map?.time || {}, from = Number.isFinite(t.from) ? t.from : -180, to = Number.isFinite(t.to) ? t.to : 0;
+  return { mode: ['play', 'still'].includes(t.mode) ? t.mode : 'live', at: Number(t.at) || null, from: Math.min(from, to - 5), to: Math.max(to, from + 5), speed: Number(t.speed) || 1, since: Number(t.since) || 0 };
+}
+/** The frames (each with its time, `valid`) that play. A span nothing falls in shows all there is. */
+export function played(frames, T, now) {
+  const got = frames.filter((f) => f.valid >= now + T.from * MIN - 8 * MIN && f.valid <= now + T.to * MIN + 8 * MIN);
+  return got.length > 1 ? got : frames;
+}
+const BEAT = 420;
+const gapOf = (a, b) => (b.kind === 'ahead' ? 1.5 : Math.max(0.34, Math.min(1, (b.valid - a.valid) / (15 * MIN))));
+/** How long each is held while playing: longer where the radar ends and at the end. */
+export function holds(list, speed = 1) { const last = lastSeen(list); return list.map((f, i) => (i === list.length - 1 ? 2400 : i === last ? 1500 : BEAT * gapOf(f, list[i + 1])) / speed); }
+/** Which is on, by the clock, so that every window shows the same: its number and how long it still stays (ms). */
+export function playing(list, T, now) {
+  if (list.length < 2) return [0, 1e4];
+  const h = holds(list, T.speed), all = h.reduce((a, b) => a + b, 0); let left = (((now - T.since) % all) + all) % all;
+  for (let i = 0; i < h.length; i += 1) { if (left < h[i]) return [i, h[i] - left]; left -= h[i]; }
+  return [list.length - 1, 100];
+}
+/** The newest that has been seen: what "live" is. */
+export const newest = (frames) => Math.max(0, lastSeen(frames));
+export const nearestTo = (frames, ms) => frames.reduce((b, f, i) => (Math.abs(f.valid - ms) < Math.abs(frames[b].valid - ms) ? i : b), 0);
+
+/* ── the warnings ── */
+/** A warning's name in the show: short, and the same in every window. */
+export function warnKey(w) {
+  const s = String(w?.id || `${w?.type}|${w?.severity}|${w?.validFrom}|${w?.validTo}|${(w?.regions || []).slice(0, 3).join()}`); let h = 5381;
+  for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return `w${h.toString(36)}`;
+}
+/** Those the show wants, the most serious first and then the soonest. W = { least: 1 | 2 | 3, when: all | now, off: { key: true } }. */
+export function wanted(warnings, W = {}, now = Date.now()) {
+  return warnings.filter((w) => rankOf(w) >= (W.least || 1) && !(W.when === 'now' && spanOf(w)[0] > now) && !W.off?.[warnKey(w)]).sort((a, b) => rankOf(b) - rankOf(a) || spanOf(a)[0] - spanOf(b)[0]);
+}
+
+/* ── a view of the map that has these places in it: [lat, lon, zoom] for the 1920 by 1080 picture, with room kept free (px) at its sides ── */
+const Y = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+export function viewOf(points, { left = 90, right = 90, top = 130, bottom = 130, most = 8.6, least = 3.6 } = {}) {
+  const la = points.map((p) => p[0]), lo = points.map((p) => p[1]), a = Y(Math.min(...la)), b = Y(Math.max(...la)), w = Math.min(...lo), e = Math.max(...lo);
+  const world = Math.min((1920 - left - right) / Math.max(1e-4, (e - w) / 360), (1080 - top - bottom) / Math.max(1e-4, (b - a) / (2 * Math.PI)));
+  const z = Math.max(least, Math.min(most, Math.log2(world / 256))), px = 256 * 2 ** z, lon = (w + e) / 2 + (((right - left) / 2) / px) * 360, y = (a + b) / 2 - (((bottom - top) / 2) / px) * 2 * Math.PI;
+  return [+((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * (180 / Math.PI)).toFixed(3), +lon.toFixed(3), +z.toFixed(2)];
+}
+
+/* ── the away mode: what comes on, one after another, from what there is to show ── */
+export const PARTS = [
+  ['now', 'The storm now'], ['ahead', 'Where it goes next'], ['models', 'Every model’s track'], ['radar', 'Radar and forecast'], ['near', 'Close to the storm, near the UK'],
+  ['warnings', 'Each weather warning'], ['lightning', 'Lightning'], ['snow', 'Snow on the ground'], ['wind', 'Strongest winds'], ['cameras', 'Your cameras'],
+];
+const UK = [54.7, -4.2, 5.75];
+/**
+ * The round, from what there is now: [{ id, part, secs }]. W is what is known: { storm: { track, name } | null, models, warnings, strikes, snow (deepest at a town, cm),
+ * gust (the strongest now, mph), cams (how many are connected) }; skip: { part: true } is what the user left out.
+ */
+export function round(W, skip = {}, pace = 1) {
+  const now = W.now ?? Date.now(), here = W.storm ? stormAt(W.storm.track, now) : null, away = here ? miles(toUk(here)) : null, out = [], add = (part, secs, more) => { if (!skip[part]) out.push({ id: more?.key ? `${part}-${more.key}` : part, part, secs: secs / pace, ...more }); };
+  if (here) { add('now', 36); add('ahead', 34); if (W.models) add('models', 32); if (away < 260) add('near', 40); }
+  add('radar', 46);
+  for (const w of (W.warnings || []).slice(0, 6)) add('warnings', 24, { key: warnKey(w) });
+  if (W.strikes > 0) add('lightning', 26);
+  if (W.snow >= 1) add('snow', 34);
+  if (W.gust >= 35) add('wind', 24);
+  for (let i = 0; i < Math.min(3, W.cams || 0); i += 1) add('cameras', 26, { key: String(i), cam: i });
+  if (!out.length) out.push({ id: 'radar', part: 'radar', secs: 46 / pace });
+  return out;
+}
+/** The one after `id` in a round that may have changed since. `was` is the round it was in. */
+export function after(list, id, was = []) {
+  const at = list.findIndex((p) => p.id === id);
+  if (at >= 0) return list[(at + 1) % list.length];
+  for (let i = was.findIndex((p) => p.id === id) + 1; i > 0 && i < was.length; i += 1) { const p = list.find((x) => x.id === was[i].id); if (p) return p; }
+  return list[0];
+}
+
+const over = (type, x, y, hang, more) => ({ type, on: true, x, y, hang, s: 1, in: 'all', entrance: 'fade', ...more });
+const HM = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }), DHM = new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+/** What stands on the stream during one part: { scene, slots, map, over, read }. The numbers are read at that moment. */
+export function made(p, W, since) {
+  const now = W.now ?? Date.now(), S = W.storm, here = S ? stormAt(S.track, now) : null, name = S?.name || '', play = (from, to, speed = 1) => ({ mode: 'play', from, to, speed, since }), layers = { radar: true, lightning: true, warnings: false, names: true, storm: !!here, isobars: false, snow: false, models: false, roads: false };
+  const say = (title, text) => ({ words: over('headline', 3, 91.5, 'bl', { title, text, s: 0.8 }) }), side = (type, more) => ({ side: over(type, 97, 50, 'cr', more) });
+  const eta = S ? reachesUk(S.track) : null, eta2 = eta == null ? 'forecast to miss the UK' : eta > now + 36e5 ? `reaches the UK ${DHM.format(Math.round(eta / 36e5) * 36e5)}` : eta > now - 36e5 ? 'reaching the UK now' : 'has reached the UK';
+  const path = S ? S.track.filter((t) => t.ms >= now - 6 * HOUR && t.ms <= now + 66 * HOUR).map((t) => [t.lat, t.lon]) : [];
+  const storm = (map, o) => ({ scene: 'storm', slots: { 0: { type: 'storm' } }, map: { layers, ...map }, over: o }), radar = (map, o, read = null) => ({ scene: 'radar', slots: { 0: { type: 'radar' } }, map: { base: 'dark', layers, ...map }, over: o, read });
+  switch (p.part) {
+    case 'now': return storm({ view: { storm: null }, time: play(-360, 0, 1.6) }, { ...say(`${name}, live`, here ? `${Math.round(here.hpa)} hPa at ${HM.format(now)}, ${eta2}` : ''), side: over('storm', 97.5, 5, 'tr') });
+    case 'ahead': return storm({ view: { storm: viewOf(path, { right: 160, bottom: 260 }) }, time: play(0, 540, 1) }, { ...say(`Where ${name} goes next`, `${eta2[0].toUpperCase()}${eta2.slice(1)}`) });
+    case 'models': return storm({ view: { storm: viewOf(path, { right: 640, bottom: 240 }) }, time: { mode: 'live' }, layers: { ...layers, models: true } }, { ...say('Every model’s track', `${W.models} forecasts of the same storm`), ...side('models') });
+    case 'near': return radar({ view: { radar: [here.lat, here.lon, 7] }, time: play(-120, 0, 1), layers: { ...layers, isobars: true } }, { ...say(`${name} on the radar`, here ? `${Math.round(here.hpa)} hPa, ${eta2}` : ''), ...side('storm') });
+    case 'warnings': return radar({ view: { radar: W.views?.[p.key] || UK }, time: { mode: 'live' }, layers: { ...layers, warnings: true, storm: false } }, {}, p.key);
+    case 'lightning': return radar({ view: { radar: W.views?.lightning || UK }, time: { mode: 'live' }, layers }, { ...say('Lightning now', 'Every strike of the last hour, the newest in white'), ...side('strikes') });
+    case 'snow': return radar({ view: { radar: W.views?.snow || UK }, time: play(0, 540, 0.8), layers: { ...layers, radar: true, snow: true, storm: false } }, { ...say('Snow on the ground', 'Now, and over the next hours'), ...side('snow') });
+    case 'wind': return radar({ view: { radar: UK }, time: { mode: 'live' }, layers: { ...layers, isobars: !!here } }, { ...say('The strongest winds now', 'Gusts in the largest cities'), ...side('windiest') });
+    case 'cameras': return { scene: `cam${p.cam}`, slots: { 0: { type: 'camera', device: W.devices?.[p.cam] || null } }, map: null, over: {} };
+    default: return radar({ view: { radar: UK }, time: play(-180, 540, 1) }, { ...say('Radar and forecast', 'The last three hours, then the hours ahead') });
+  }
+}
+/** The show as it stands while the away mode runs one part: the user's own is left as it is, for when they are back. */
+export function awayShow(show, p, W, cut, since) {
+  const m = made(p, W, since), id = `away-${m.scene}`, keep = Object.fromEntries(Object.entries(show.over || {}).filter(([, o]) => o && ['logo', 'live', 'clock', 'frame', 'qr', 'social'].includes(o.type)).map(([k, o]) => [k, { ...o, in: 'all' }]));
+  const laid = Object.fromEntries(Object.entries(m.over).map(([k, o]) => [`away-${p.part}-${k}`, o]));
+  return { ...show, live: id, cut, scenes: { ...show.scenes, [id]: { name: '', layout: 'full', slots: m.slots } }, order: [...(show.order || []), id], tool: null, draw: {}, aim: null, read: m.read || null,
+    map: m.map ? { ...show.map, stamp: true, ...m.map, layers: { ...m.map.layers }, view: { ...show.map?.view, ...m.map.view } } : show.map,
+    over: { ...keep, ...laid, 'away-ticker': over('ticker', 0, 100, 'bl', { tag: 'Latest', auto: true, text: '', entrance: 'slide' }) } };
+}

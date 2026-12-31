@@ -93,6 +93,8 @@ export const OVERLAYS = [
   { id: 'stormeta', name: 'Storm arrival', group: 'Weather', at: [50, 12, 'tc'], d: {}, f: [] },
   { id: 'sun', name: 'Sunrise and sunset', group: 'Weather', at: [4, 88, 'bl'], d: { place: { name: 'Dunstable', lat: 51.886, lon: -0.521 } }, f: [['place', 'Place', PLACE]] },
   { id: 'key', name: 'Radar colours', group: 'Weather', at: [4, 94, 'bl'], d: {}, f: [] },
+  { id: 'snow', name: 'Snow on the ground', group: 'Weather', at: [96, 50, 'cr'], d: {}, f: [] },
+  { id: 'models', name: 'Which model has it right', group: 'Weather', at: [96, 50, 'cr'], d: {}, f: [] },
   { id: 'towns', name: 'Towns in your area', group: 'Weather', at: [4, 50, 'cl'], d: { title: 'In this area' }, f: [['title', 'Heading', TEXT]] },
 ];
 export const overlayOf = (id) => OVERLAYS.find((o) => o.id === id);
@@ -125,9 +127,9 @@ export const START = {
     break: { name: 'Back soon', layout: 'full', slots: { 0: { type: 'title', title: 'Back soon', text: 'Stay with us' } } },
   },
   over: { logo: { type: 'logo', on: true, x: 4, y: 6, hang: 'tl', s: 1, in: 'all' }, live: { type: 'live', on: true, x: 96, y: 6, hang: 'tr', s: 1, in: 'all', title: 'Live' }, clock: { type: 'clock', on: false, x: 88, y: 6, hang: 'tr', s: 1, in: 'all', secs: true, day: true } },
-  theme: { festive: 'none', weather: 'none', edge: 'wide', strength: 1, look: 'light' },
+  theme: { festive: 'none', weather: 'none', edge: 'wide', look: 'light' },
   entrance: 'frost',
-  map: { base: 'dark', layers: { radar: true, lightning: true, warnings: true, names: true, storm: false, roads: false }, play: false, view: { radar: [54.9, -4.2, 5.9], storm: null } },
+  map: { base: 'dark', layers: { radar: true, lightning: true, warnings: true, names: true, storm: false, roads: false, snow: false, models: false }, time: { mode: 'live', from: -180, to: 0, speed: 1 }, view: { radar: [54.9, -4.2, 5.9], storm: null } },
   draw: {}, cams: {},
 };
 let count = 0;
