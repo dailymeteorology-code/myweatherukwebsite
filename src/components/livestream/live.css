@@ -37,7 +37,7 @@
 .ls-dress.calm .ls-edge{transform:scale(1.055,1.045);transform-origin:50% 100%}.ls-dress.calm .ls-hang,.ls-dress.calm .ls-drop{display:none}
 .ls-stage.dressed{--low:44px}
 .ls-credit{position:absolute;z-index:600;right:10px;bottom:7px;font-size:13px;color:#fff;text-shadow:0 1px 3px #000;opacity:.75}.ls-stage.dressed .ls-credit{bottom:calc(var(--low,0px) + 7px)}.ls-nothing{position:absolute;z-index:600;left:50%;top:50%;transform:translate(-50%,-50%);padding:20px 34px;border-radius:20px;background:var(--plate);color:var(--ink);font-size:30px;font-weight:650;box-shadow:var(--shade);white-space:nowrap}
-.ls-ring{fill:none;stroke:#fff;stroke-width:4;transform-box:fill-box;transform-origin:center;animation:ls-ring 1.6s ease-out 2 both}@keyframes ls-ring{from{transform:scale(1);opacity:1}to{transform:scale(6.5);opacity:0}}
+.ls-ring{fill:none;stroke:#fff;stroke-width:2.5;transform-box:fill-box;transform-origin:center;animation:ls-ring 1.6s ease-out 2 both}@keyframes ls-ring{from{transform:scale(1);opacity:1}to{transform:scale(6.5);opacity:0}}
 .ls-ping{fill:none;stroke:#fff;stroke-width:4;transform-box:fill-box;transform-origin:center;animation:ls-ping 2.6s ease-out infinite}@keyframes ls-ping{from{transform:scale(1);opacity:.9}to{transform:scale(2.9);opacity:0}}.ls-spin{animation:ls-spin 5s linear infinite reverse}@keyframes ls-spin{to{transform:rotate(360deg)}}
 .ls-hour{font-size:21px;font-weight:700;text-anchor:middle;fill:#fff;stroke:#0b2341;stroke-width:5;paint-order:stroke}.ls-storm-name,.ls-storm-hpa{text-anchor:middle;fill:#fff;stroke:#0b2341;paint-order:stroke;font-weight:800}.ls-storm-name{font-size:42px;stroke-width:9}.ls-storm-hpa{font-size:27px;stroke-width:7}
 .ls-letter{font-weight:900}.ls-drawn-words{font-weight:800}

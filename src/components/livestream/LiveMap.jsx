@@ -187,7 +187,7 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     for (const [ms, la, lo] of bolts.current) {
       if (ms > clock + 3e5 || ms < clock - 36e5) continue;
       const { x, y } = m.latLngToContainerPoint([la, lo]); if (x < -20 || y < -20 || x > c.width + 20 || y > c.height + 20) continue;
-      const age = Math.max(0, clock - ms) / 6e4, r = (age < 5 ? 5 : age < 15 ? 4 : 3.2) * dot * Math.min(1.35, 1 + Math.max(0, m.getZoom() - dz - 5.6) * 0.15);
+      const age = Math.max(0, clock - ms) / 6e4, r = (age < 5 ? 4 : age < 15 ? 3.4 : 2.8) * dot;
       g.fillStyle = age < 5 ? '#ffffff' : age < 15 ? '#fde047' : age < 30 ? '#fb923c' : '#e11d48'; g.globalAlpha = age < 30 ? 1 : 0.75; g.strokeStyle = 'rgba(8,20,40,.75)'; g.lineWidth = 1.2 * dot;
       g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); g.stroke();
     }
@@ -217,7 +217,7 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
             <g transform={`translate(${hp[0]} ${hp[1]})`}><circle r="30" className="ls-ping" /><g className="ls-spin"><path d="M0-34A34 34 0 0 1 34 0A30 30 0 0 0 0-19ZM0 34A34 34 0 0 1-34 0A30 30 0 0 0 0 19Z" fill="#fff" stroke="#0b2341" strokeWidth="2" /></g><circle r="19" fill="#e11d48" stroke="#fff" strokeWidth="4" /></g>
             {!small && <g transform={`translate(${hp[0]} ${hp[1] - 60})`}><text className="ls-storm-name">{data.storm.name}</text><text className="ls-storm-hpa" y="-44">{Math.round(spot.hpa)} hPa</text></g>}
           </g>)}
-          {rings.map((r) => { const [x, y] = to([r.s[1], r.s[2]]); return <circle key={r.k} cx={x} cy={y} r="8" className="ls-ring" />; })}
+          {rings.map((r) => { const [x, y] = to([r.s[1], r.s[2]]); return <circle key={r.k} cx={x} cy={y} r="5" className="ls-ring" />; })}
           <Shapes all={show.draw?.map} to={to} size={small ? 0.6 : 1} />
         </svg>
       )}
