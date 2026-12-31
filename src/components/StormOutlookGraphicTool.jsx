@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import { glass, GlassSheen, GlassBackdropContext, GraphicFooter } from '@/components/studio/graphicGlass';
 /* what the graphic is drawn from, shared with the outlooks the site makes by itself (graphics/OutlookGraphic) */
 import {
-  GRAPHIC_W, GRAPHIC_H, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
+  GRAPHIC_W, EUROPE_NOTICE, mapBox, dayDiff, darkenColor, dashes,
   COND_SEVERE_ID, isSevereId, isCondSevereId, STORM_LEVELS as GRAPHIC_LEVELS, CONFIDENCE_LEVELS, CONFIDENCE_STEPS,
   STORM_HAZARDS as HAZARDS, STORM_BG_URL, HailIcon, FloodHouseIcon,
   GraphicPhoto, GraphicGrain, GraphicTitle, TitleLine, titleSize, DayChips, EuropeChips, KeyCard, HazardsCard, DiscussionCard, SevereHatch, RiskArea, RiskAreas, AREA_COVER,
@@ -32,6 +32,7 @@ import { StudioLayout, Section, Btn, Seg, Field, Swatches, SavedList, Popover } 
 import MapViewPicker from '@/components/studio/MapViewPicker';
 import ModelOverlay, { EuropeOverlay } from '@/components/studio/ModelOverlay';
 import useHistory from '@/components/studio/useHistory';
+import BottomEdge, { BottomShade, EDGE_H, heightOf } from '@/components/studio/BottomEdge';
 import NovaImportPanel from '@/components/studio/NovaImportPanel';
 import AutoOutlookPanel, { fromOutlook } from '@/components/studio/AutoOutlookPanel';
 import { useStudioUser, saveStudioGraphic, listStudioGraphics, deleteStudioGraphic } from '@/components/studio/studioSaves';
@@ -220,6 +221,8 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   // Europe ('eu…'), with its white countries and the frame it is seen in when it has its own ---
   const [outlookRegion, setOutlookRegion] = useState('uk');
   const [mapAreas, setMapAreas] = useState([]);
+  const [bottomAt, setBottomAt] = useState(null);   // where the graphic ends (studio/BottomEdge): its height, null the usual
+  const [cardsH, setCardsH] = useState(0);          // the cards on its left at full size
   const [mapFrame, setMapFrame] = useState(null);
   const [mapContext, setMapContext] = useState(true);
   const setMapView = ({ region, areas, frame = null }) => { setOutlookRegion(region); setMapAreas(areas); setMapFrame(frame); };
@@ -255,12 +258,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   const [showAutoPanel, setShowAutoPanel] = useState(false);
 
   // --- Undo / redo (studio/useHistory): what the graphic is made of, a step per settled change ---
-  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, mapContext, confidence, keyWords, discussionEnabled, discussionText }),
-    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, mapContext, confidence, keyWords, discussionEnabled, discussionText]);
+  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, confidence, keyWords, discussionEnabled, discussionText }),
+    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, confidence, keyWords, discussionEnabled, discussionText]);
   const history = useHistory(docSnap, (d) => {
     setShapes(d.shapes); setAnnotations(d.annotations); setArrows(d.arrows); setTimeline(d.timeline);
     setHazards(d.hazards); setHazardPct(d.hazardPct); setValidDate(d.validDate); setOutlookRegion(d.outlookRegion);
-    setMapAreas(d.mapAreas); setMapFrame(d.mapFrame); setMapContext(d.mapContext); setConfidence(d.confidence);
+    setMapAreas(d.mapAreas); setMapFrame(d.mapFrame); setBottomAt(d.bottomAt); setMapContext(d.mapContext); setConfidence(d.confidence);
     setKeyWords(d.keyWords); setDiscussionEnabled(d.discussionEnabled); setDiscussionText(d.discussionText);
   });
   /* the area picked with the Select tool (an index into shapes), the one under a chip, and a drag */
@@ -275,7 +278,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     drawOpacity, shapes, showShapes, showCities, graphicMode, showModel,
     lightningColor, lightningOutline, lightningOutlineColor, lightningWindow, windowMinutes,
     confidence, validUntil, discussionEnabled, discussionText,
-    outlookRegion, mapAreas, mapFrame, mapContext, keyWords, annotations, arrows,
+    outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, keyWords, annotations, arrows,
   });
 
   /* a name when none is typed: the outlook's days and when it was saved
@@ -369,6 +372,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     setMapAreas(Array.isArray(s.mapAreas) ? s.mapAreas : []);
     setMapFrame(Array.isArray(s.mapFrame) && s.mapFrame.length === 4 ? s.mapFrame : null);
     setMapContext(s.mapContext !== false);
+    setBottomAt(Number.isFinite(s.bottomAt) ? s.bottomAt : null);
     setKeyWords(!!s.keyWords);
     if (s.annotations !== undefined) setAnnotations(s.annotations);
     if (s.arrows !== undefined) setArrows(s.arrows);
@@ -387,6 +391,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   // The UK's zooms to the chosen counties, Europe's lies on the whole graphic; what is drawn, the
   // pointer and the strikes all go through it, so everything stays on its ground at any zoom.
   const map = useGraphicMap({ region: outlookRegion, areas: mapAreas, frame: mapFrame, ukOnly: isRadar });
+  const graphicH = heightOf(bottomAt, cardsH, map.europe);
   const { counties, view, zoom: outlookZoom, box: viewBox } = map;       // box: what is on screen, for the radar and the model's rain
   const mapRef = useRef(map);
   mapRef.current = map;                                                    // for the handlers of a drag that is under way
@@ -467,7 +472,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     setIsAnimating(false); setIsRecording(true); setExportMode(true); setIsExporting(true);
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     await new Promise(r => setTimeout(r, 80));
-    const EXPORT_W = GRAPHIC_W * 2, EXPORT_H = GRAPHIC_H * 2;
+    const EXPORT_W = GRAPHIC_W * 2, EXPORT_H = graphicH * 2;
     const canvas = document.createElement('canvas');
     canvas.width = EXPORT_W; canvas.height = EXPORT_H;
     const ctx = canvas.getContext('2d');
@@ -487,7 +492,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     const stopped = new Promise((res) => { recorder.onstop = () => res(); });
     recorder.start();
     const sandbox = document.createElement('div');
-    sandbox.style.cssText = `position:fixed;top:0;left:-99999px;width:${GRAPHIC_W}px;height:${GRAPHIC_H}px;overflow:hidden;z-index:-1;pointerEvents:none;`;
+    sandbox.style.cssText = `position:fixed;top:0;left:-99999px;width:${GRAPHIC_W}px;height:${graphicH}px;overflow:hidden;z-index:-1;pointerEvents:none;`;
     sandbox.style.pointerEvents = 'none';
     const framesPerStamp = 6;
     const totalFrames = Math.max(2, N * framesPerStamp);
@@ -500,12 +505,12 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
         const clone = graphicRef.current.cloneNode(true);
         clone.style.transform = 'none'; clone.style.transformOrigin = 'top left';
         clone.style.margin = '0'; clone.style.flexShrink = '0';
-        clone.style.width = GRAPHIC_W + 'px'; clone.style.height = GRAPHIC_H + 'px';
+        clone.style.width = GRAPHIC_W + 'px'; clone.style.height = graphicH + 'px';
         sandbox.appendChild(clone); document.body.appendChild(sandbox);
         try {
           await waitForImages(clone);
           await new Promise(r => requestAnimationFrame(r));
-          const fc = await html2canvas(clone, { backgroundColor: null, scale: 2, useCORS: true, logging: false, width: GRAPHIC_W, height: GRAPHIC_H, windowWidth: GRAPHIC_W, windowHeight: GRAPHIC_H });
+          const fc = await html2canvas(clone, { backgroundColor: null, scale: 2, useCORS: true, logging: false, width: GRAPHIC_W, height: graphicH, windowWidth: GRAPHIC_W, windowHeight: graphicH });
           ctx.clearRect(0, 0, EXPORT_W, EXPORT_H);
           ctx.drawImage(fc.canvas, 0, 0, EXPORT_W, EXPORT_H);
           if (track.requestFrame) track.requestFrame();
@@ -872,7 +877,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     setIsExporting(true);
     setExportMode(true);
     try {
-      const canvas = await drawGraphic(node, { background: GRAPHIC_BG, setBackdrop });
+      const canvas = await drawGraphic(node, { background: GRAPHIC_BG, setBackdrop, height: graphicH });
       const blob = await jpegOf(canvas);
 
       const url = URL.createObjectURL(blob);
@@ -998,7 +1003,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   // they'd overflow the space above the footer, so every overlay stays visible.
   const headerScaleRef = useRef(null);
   const [headerScale, setHeaderScale] = useState(1);
-  const HEADER_AVAIL_H = GRAPHIC_H - 14 - 54; // top inset + room for the logo in the corner
+  const HEADER_AVAIL_H = graphicH - 14 - 54; // top inset + room for the logo in the corner
   /* The preview fills its column (up to 1.7x), re-measured whenever the column changes size,
      not only when the window does. */
   useEffect(() => {
@@ -1024,6 +1029,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
     if (!el) return undefined;
     const measure = () => {
       const natural = el.scrollHeight;
+      setCardsH(natural);
       const next = natural > HEADER_AVAIL_H ? Math.max(0.62, HEADER_AVAIL_H / natural) : 1;
       setHeaderScale(prev => (Math.abs(next - prev) > 0.005 ? next : prev));
     };
@@ -1421,7 +1427,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
   return (
     <StudioLayout controls={controls} toolbar={toolbar} preview={(
       <div ref={scaleWrapRef} style={{
-        width: '100%', height: GRAPHIC_H * scale, overflow: 'hidden',
+        width: '100%', height: graphicH * scale + EDGE_H, overflow: 'hidden', position: 'relative',
         display: 'flex', justifyContent: 'center',
       }}>
         <GlassBackdropContext.Provider value={backdrop}>
@@ -1432,7 +1438,7 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           cursor: mapTool === 'text' ? 'text' : mapTool === 'arrow' ? 'crosshair' : mapTool === 'cond' || mapTool === 'select' ? 'pointer' : (drawMode ? 'crosshair' : 'default'),
           userSelect: 'none',
           touchAction: (surfaceActive && (drawMode || mapTool === 'arrow')) ? 'none' : 'auto',
-          width: GRAPHIC_W, height: GRAPHIC_H, position: 'relative', overflow: 'hidden',
+          width: GRAPHIC_W, height: graphicH, position: 'relative', overflow: 'hidden',
           borderRadius: 24, fontFamily: "'Archivo','DM Sans',system-ui,sans-serif",
           background: '#06040f', flexShrink: 0,
           transform: `scale(${scale})`, transformOrigin: 'top center',
@@ -1813,11 +1819,13 @@ export default function StormOutlookGraphicTool({ myWeatherLogoUrl = '', basic =
           )}
 
           {/* -- FOOTER: the logo in the bottom-left corner, a glass card in the bottom-right -- */}
+          <BottomShade height={graphicH} />
           <GraphicFooter logoUrl={siteLogoUrl} FallbackIcon={CloudLightning} handle={handle} version={basic ? null : version} madeWith={basic} radar={isRadar}
             caption={footerText} forecastLabel={forecastLabel} update={forecastType === 'update'} validDate={validDate} validUntil={validUntil}
             tzAbbr={tzAbbr} regionLabel={map.label} notice={map.europe ? EUROPE_NOTICE : undefined} />
         </div>
         </GlassBackdropContext.Provider>
+        {!isExporting && <BottomEdge height={graphicH} scale={scale} limit={(h) => heightOf(h, cardsH, map.europe)} onChange={setBottomAt} />}
       </div>
     )} />
   );

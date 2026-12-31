@@ -151,3 +151,72 @@ html.st-open, html.st-open body { overflow: hidden; }
 /* in the page the list of models stands under the panel: the button keeps to the foot of the map */
 .st:not(.is-full) .st-follow { bottom: auto; top: calc(clamp(300px, 44vh, 470px) - 58px); }
 @media (max-width: 480px) { .st-key { width: 150px; padding: 8px 9px; } .st-drawn { padding: 6px 8px; font-size: 0.66rem; } }
+
+/* on phones everything over the map is small, so that the storm has the screen (31 Dec 2026, the user: "minimize the UI on this page on mobile as it is
+   too big"): the play button, the time and the slider share a line, and the list of models leaves half the map free */
+@media (max-width: 767.98px) {
+  .st-top { gap: 6px; }
+  .st-name .lq-title { font-size: 1.24rem; line-height: 1.15; }
+  .st-name .lq-sub { margin-top: 2px; font-size: 0.72rem; }
+  .st:not(.is-full) .st-name .lq-sub { margin-top: 4px; padding: 4px 9px; }
+  .st .lq-btn { height: 34px; min-height: 34px; padding: 0 11px; font-size: 0.78rem; }
+  .st .lq-btn.is-round { width: 34px; padding: 0; }
+  .st .lq-btn svg { width: 16px; height: 16px; }
+  .st .st-models-btn { height: 30px !important; margin-top: 0; padding: 0 10px; gap: 5px; font-size: 0.74rem; }
+  .st .st-models-btn svg { width: 14px !important; height: 14px !important; }
+  .st-left { top: calc(var(--head) + 43px); gap: 6px; }
+  .st-key { top: calc(var(--head) + 42px); width: 128px; padding: 6px 8px; border-radius: 11px; }
+  .st-key p { margin-top: 3px; font-size: 0.55rem; }
+
+  .st-choose { top: calc(var(--head) + 79px); width: min(286px, calc(100% - 24px)); max-height: min(43vh, calc(100% - var(--head) - var(--low) - var(--dock, 118px) - 92px)); border-radius: 17px; }
+  .st-choose-close, .st-layers-head button { right: 7px; top: 7px; width: 26px; height: 26px; }
+  .st-choose-close svg, .st-layers-head svg { width: 13px; height: 13px; }
+  .sm { padding: 10px 10px 9px; }
+  .sm h3 { font-size: 0.86rem; }
+  .sm-lede { margin-top: 2px; font-size: 0.7rem; line-height: 1.35; }
+  .sm-from { margin: 7px 0 6px; gap: 4px 7px; }
+  .sm-from small { font-size: 0.64rem; }
+  .sm-from > span { gap: 4px; }
+  .sm-from button, .sm-all button { min-height: 26px; padding: 0 7px; font-size: 0.64rem; }
+  .sm-row { grid-template-columns: 12px 16px minmax(0, 1fr) auto; gap: 7px; min-height: 34px; padding: 3px 8px 7px 5px; border-radius: 9px; }
+  .sm-rank { font-size: 0.7rem; }
+  .sm-tick { width: 16px; height: 16px; border-radius: 5px; border-width: 2px; }
+  .sm-tick svg { width: 11px; height: 11px; }
+  .sm-name { font-size: 0.75rem; }
+  .sm-far { font-size: 0.66rem; }
+  .sm-far b { font-size: 0.8rem; }
+  .sm-none { font-size: 0.64rem; }
+  .sm-bar { left: 40px; right: 8px; bottom: 3px; height: 2px; }
+  .sm-all { margin-top: 7px; }
+  .sm-how { margin-top: 7px; font-size: 0.62rem; }
+
+  .st-layers { top: calc(var(--head) + 42px); width: min(270px, calc(100% - 24px)); padding: 9px 11px; border-radius: 18px; }
+  .st-layer { gap: 9px; padding: 6px 0; }
+  .st-layer-icon { width: 25px; height: 25px; border-radius: 7px; }
+  .st-layer-icon svg { width: 14px; height: 14px; }
+  .st-layer-text b { font-size: 0.78rem; }
+  .st-layer-text small, .st-how { font-size: 0.63rem; }
+
+  .st .st-dock, .st:not(.is-full) .st-dock { padding: 9px 12px 8px; }
+  .st.is-full .st-dock { border-radius: 18px; }
+  .st-dock:has(.st-now) { display: grid; grid-template-columns: 30px 122px minmax(0, 1fr); column-gap: 8px; align-items: center; }
+  .st-facts, .st-next { grid-column: 1 / -1; }
+  .st-facts > div { gap: 0; }
+  .st-facts small { font-size: 0.58rem; }
+  .st-facts b { font-size: 0.82rem; line-height: 1.25; }
+  .st-facts span { font-size: 0.6rem; }
+  .st-next { margin-top: 5px; padding: 7px 52px 2px 0; font-size: 0.68rem; grid-row: 2; }
+  .st-now { display: contents; }
+  .st-play { grid-area: 3 / 1 / span 2; width: 30px; height: 30px; margin-top: 4px; }
+  .st-play svg { width: 12px; height: 12px; }
+  .st-now > b { grid-area: 3 / 2; margin-top: 4px; font-size: 0.92rem; line-height: 1.15; align-self: end; }
+  .st-now > small { grid-area: 4 / 2; font-size: 0.6rem; line-height: 1.2; white-space: normal; overflow: hidden; }
+  .st-tolive { grid-area: 2 / 3; justify-self: end; align-self: end; min-height: 20px; padding: 0 10px; font-size: 0.66rem; }
+  .st-track { grid-area: 3 / 3; margin: 4px 0 0; padding: 9px 9px 6px; }
+  .st-rail { height: 5px; }
+  .st-rail span { width: 16px; height: 16px; margin: -8px 0 0 -8px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5), 0 0 0 2.5px #ff453a; }
+  .st-rail span.is-ahead { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5), 0 0 0 2.5px #ffd23f; }
+  .st-ends { grid-area: 4 / 3; font-size: 0.58rem; white-space: nowrap; }
+  .st-eye i { left: -20px; top: -20px; width: 40px; height: 40px; border-width: 2px; }
+  .st-eye span { font-size: 0.78rem; }
+}
