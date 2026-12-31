@@ -187,8 +187,8 @@ export default function LiveMap({ what, show, set, canMove, onReady }) {
     for (const [ms, la, lo] of bolts.current) {
       if (ms > clock + 3e5 || ms < clock - 36e5) continue;
       const { x, y } = m.latLngToContainerPoint([la, lo]); if (x < -20 || y < -20 || x > c.width + 20 || y > c.height + 20) continue;
-      const age = Math.max(0, clock - ms) / 6e4, r = (age < 5 ? 10 : age < 15 ? 8 : 6.5) * dot * Math.min(2, 1 + Math.max(0, m.getZoom() - dz - 5.6) * 0.4);
-      g.fillStyle = age < 5 ? '#ffffff' : age < 15 ? '#fde047' : age < 30 ? '#fb923c' : '#e11d48'; g.globalAlpha = age < 30 ? 1 : 0.75; g.strokeStyle = 'rgba(8,20,40,.75)'; g.lineWidth = 1.6 * dot;
+      const age = Math.max(0, clock - ms) / 6e4, r = (age < 5 ? 5 : age < 15 ? 4 : 3.2) * dot * Math.min(1.35, 1 + Math.max(0, m.getZoom() - dz - 5.6) * 0.15);
+      g.fillStyle = age < 5 ? '#ffffff' : age < 15 ? '#fde047' : age < 30 ? '#fb923c' : '#e11d48'; g.globalAlpha = age < 30 ? 1 : 0.75; g.strokeStyle = 'rgba(8,20,40,.75)'; g.lineWidth = 1.2 * dot;
       g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); g.stroke();
     }
   });

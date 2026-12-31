@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.71.001 | 2026-12-31 | Patch | — | ICON is ranked with the other models | The Christmas list (Dec) |
-| 1.71.000 | 2026-12-31 | Update | — | Save the storm map as a picture, framed any way | The Christmas list (Dec) |
+| 1.71.002 | 2026-12-31 | Patch | — | Smaller lightning dots on the live stream | The Christmas list (Dec) |
+| 1.71.001 | 2026-12-31 | Patch | 557c0d2 | ICON is ranked with the other models | The Christmas list (Dec) |
+| 1.71.000 | 2026-12-31 | Update | 94fb6c1 | Save the storm map as a picture, framed any way | The Christmas list (Dec) |
 | 1.70.000 | 2026-12-31 | Update | ec49516 | Live stream: control of time, warnings, snow, model tracks and an away mode | The Christmas list (Dec) |
 | 1.69.000 | 2026-12-31 | Update | cc0eb47 | See which model has the storm right | The Christmas list (Dec) |
 | 1.68.002 | 2026-12-31 | Patch | 6917451 | The storm tracker follows the storm again | The Christmas list (Dec) |
