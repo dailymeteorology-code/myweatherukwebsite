@@ -117,7 +117,7 @@ export { ukZone };
    `issuedAt`: when an outlook that is kept was made (the drawing tools' graphics: now) */
 export function GraphicFooter({
   logoUrl, FallbackIcon, handle, version, radar = false, caption, forecastLabel, update = false,
-  validDate, validUntil, tzAbbr, regionLabel, madeWith = false, issuedAt = null, credit = '',
+  validDate, validUntil, tzAbbr, regionLabel, madeWith = false, issuedAt = null, credit = '', runs = [],
   notice = 'Not official · Guidance only · Refer to Met Office warnings',
 }) {
   const seg ={ padding: '0 7px', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' };
@@ -148,6 +148,12 @@ export function GraphicFooter({
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
           {!radar && caption && (
             <span style={{ fontSize: 9.5, fontWeight: 650, color: 'rgba(226,232,240,0.92)', letterSpacing: '0.03em', lineHeight: 1.2, textAlign: 'right' }}>{caption}</span>
+          )}
+          {/* the model runs the areas were made from, each model and its run kept on one line */}
+          {!radar && runs.length > 0 && (
+            <span style={{ fontSize: 8, fontWeight: 650, color: 'rgba(203,213,225,0.95)', lineHeight: 1.3, textAlign: 'right' }}>
+              {runs.map((r, i) => <React.Fragment key={r}>{i > 0 && ' · '}<span style={{ whiteSpace: 'nowrap' }}>{r}</span></React.Fragment>)}
+            </span>
           )}
           <div style={{
             display: 'flex', alignItems: 'center', minHeight: 17, borderRadius: 999, padding: '0 2px',

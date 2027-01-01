@@ -225,15 +225,18 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   // --- "From the models" panel (studio/ModelGuidePanel), or the automatic outlook's (AutoOutlookPanel) ---
   const [showGuidePanel, setShowGuidePanel] = useState(false);
   const [showAutoPanel, setShowAutoPanel] = useState(false);
+  /* the model runs the areas came from, printed in the footer where the graphic has them (V.runs) until switched off; gone with the last area */
+  const [modelRuns, setModelRuns] = useState([]), [showRuns, setShowRuns] = useState(true);
+  useEffect(() => { if (!shapes.length) setModelRuns((r) => (r.length ? [] : r)); }, [shapes]);
 
   // --- Undo / redo (studio/useHistory): what the graphic is made of, a step per settled change ---
-  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, confidence, discussionEnabled, discussionText }),
-    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, confidence, discussionEnabled, discussionText]);
+  const docSnap = useMemo(() => ({ shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, confidence, discussionEnabled, discussionText, modelRuns }),
+    [shapes, annotations, arrows, timeline, hazards, hazardPct, validDate, outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, confidence, discussionEnabled, discussionText, modelRuns]);
   const history = useHistory(docSnap, (d) => {
     setShapes(d.shapes); setAnnotations(d.annotations); setArrows(d.arrows); setTimeline(d.timeline);
     setHazards(d.hazards); setHazardPct(d.hazardPct); setValidDate(d.validDate); setOutlookRegion(d.outlookRegion);
     setMapAreas(d.mapAreas); setMapFrame(d.mapFrame); setBottomAt(d.bottomAt); setMapContext(d.mapContext); setConfidence(d.confidence);
-    setDiscussionEnabled(d.discussionEnabled); setDiscussionText(d.discussionText);
+    setDiscussionEnabled(d.discussionEnabled); setDiscussionText(d.discussionText); setModelRuns(d.modelRuns || []);
   });
   /* the area picked with the Select tool (an index into shapes), the one under a chip, and a drag */
   const [selectedShape, setSelectedShape] = useState(null);
@@ -246,7 +249,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     forecastType, updateNumber, overnightEnabled, overnightStart, overnightEnd,
     drawOpacity, shapes, showShapes, showCities, graphicMode, showModel, modelSpan, modelLook,
     confidence, validUntil, discussionEnabled, discussionText,
-    outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, annotations, arrows, bgId,
+    outlookRegion, mapAreas, mapFrame, bottomAt, mapContext, annotations, arrows, bgId, modelRuns, showRuns,
   });
 
   /* a name when none is typed: the graphic, its days and when it was saved
@@ -321,6 +324,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
     if (s.overnightEnd !== undefined) setOvernightEnd(s.overnightEnd);
     if (s.drawOpacity !== undefined) setDrawOpacity(s.drawOpacity);
     if (s.shapes !== undefined) setShapes(s.shapes);
+    setModelRuns(Array.isArray(s.modelRuns) ? s.modelRuns : []); setShowRuns(s.showRuns !== false);
     if (s.showShapes !== undefined) setShowShapes(s.showShapes);
     if (s.showCities !== undefined) setShowCities(s.showCities);
     setShowModel(!!s.showModel);
@@ -698,11 +702,12 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   // their hours, and get outline shades from white (first) to grey (last). A period of time comes
   // with its own timeline window (and, for gusts, each stamp's level) and its day or days. On a map
   // of Europe: `frame`, the part of it the event is in.
-  const applyGuide = ({ mode, day, day2, timeline: tl, areas, frame }) => {
+  const applyGuide = ({ mode, day, day2, timeline: tl, areas, frame, runs = [] }) => {
     if (tl) { setValidDate(day); setValidDate2(day2); setTimeline(tl); }
     else if (day && day !== validDate) changeDay(day);
     const mapped = areas.map(({ riskLevel, ring, from, to }) => ({ riskLevel, points: ring.map(([lat, lon]) => latLonToBox(lat, lon)), ...(map.europe ? { fine: true } : {}), ...(from ? { from, to } : {}) }))
       .filter((s) => s.points.length >= 3);
+    setModelRuns((was) => (mode === 'append' ? [...new Set([...was, ...runs])] : runs));
     if (frame) showFrame(frame, mapped).catch(() => setMapView({ region: 'eu', areas: [], frame }));
     setShapes((prev) => {
       const next = mode === 'append' ? [...prev, ...mapped] : mapped;
@@ -712,7 +717,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
   /* the outlook the site made by itself for a day (AutoOutlookPanel; server/snowOutlook.js `doc`), as the start of one by hand */
   const applyAuto = (doc) => {
     const s = fromOutlook(doc, { levels: GRAPHIC_LEVELS, severity: SEV });
-    setTimeline(s.timeline); setShapes(s.shapes); setValidDate(doc.date); setValidDate2('');
+    setTimeline(s.timeline); setShapes(s.shapes); setModelRuns([]); setValidDate(doc.date); setValidDate2('');
     setSelectedShape(null); setAnnotations([]); setArrows([]);
     setHazards(s.hazards); setHazardPct(s.hazardPct);
     setConfidence(doc.confidence || null);
@@ -1178,6 +1183,12 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
           )}
           {showAutoPanel && V.outlook && !basic && <AutoOutlookPanel kind={V.outlook} europe={map.europe} onStart={applyAuto} />}
           {showGuidePanel && V.guide && !basic && <ModelGuidePanel key={map.europe ? 'europe' : 'uk'} guide={onMap(V.guide, map.europe)} levels={V.levels} view={view} europe={map.europe ? { box: map.box, fit: fitFrame } : null} validDate={validDate} timeline={timeline} noTimeline={!timed} onImport={applyGuide} />}
+          {V.runs && modelRuns.length > 0 && (
+            <div className="sg-row">
+              <Btn sm on={showRuns} color="#38bdf8" onClick={() => setShowRuns((v) => !v)} title="Print which run of each model the areas were made from, at the bottom of the graphic">Model runs on the graphic</Btn>
+              <span className="sg-note">{modelRuns.join(' · ')}</span>
+            </div>
+          )}
         </Section>
       )}
 
@@ -1628,7 +1639,7 @@ export default function SnowOutlookGraphicTool({ myWeatherLogoUrl = '', variant 
           <BottomShade height={graphicH} />
           <GraphicFooter logoUrl={siteLogoUrl} FallbackIcon={CloudLightning} handle={handle} version={basic ? null : version} madeWith={basic} radar={isRadar}
             caption={V.caption === false ? '' : footerText} forecastLabel={forecastLabel} update={forecastType === 'update'} validDate={validDate} validUntil={validUntil}
-            tzAbbr={tzAbbr} regionLabel={map.label} notice={map.europe ? EUROPE_NOTICE : undefined} credit={isRadar ? '' : variantBg(V, bgId).credit} />
+            tzAbbr={tzAbbr} regionLabel={map.label} notice={map.europe ? EUROPE_NOTICE : undefined} credit={isRadar ? '' : variantBg(V, bgId).credit} runs={V.runs && showRuns ? modelRuns : undefined} />
         </div>
         </GlassBackdropContext.Provider>
         {!isExporting && <BottomEdge height={graphicH} scale={scale} limit={(h) => heightOf(h, cardsH, map.europe)} onChange={setBottomAt} />}

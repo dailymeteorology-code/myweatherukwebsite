@@ -87,6 +87,7 @@ export const GRAPHIC_VARIANTS = {
   accumulation: {
     title: 'Snow Accumulation', Icon: Layers, tool: 'snowacc', file: 'snow-accumulation', auto: false,
     onLand: true, timeline: false,                     // the user, 31 Dec 2026: "remove the timeline on the snow accumulation graphic"
+    runs: true,                                        // the model runs its areas were made from, in the footer
     footer: 'Expected depth of lying snow above 150 m', keyNote: 'SVRE = EXCEPTIONAL SNOWFALL',
     backgrounds: SNOW_BACKGROUNDS, hazards: SNOW_HAZARDS,
     levels: stepped([

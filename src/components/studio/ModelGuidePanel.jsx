@@ -33,8 +33,8 @@ import {
   detCoverage, FINE,
 } from '@/lib/modelGuide';
 import { coarsenMax } from '@/lib/areaEvents';
-import { SNOW_FIRST, SNOW_MODELS } from '@/lib/snowBlend';
-import { snowAtStamps, snowFromModels } from '@/lib/snowModels';
+import { SNOW_FIRST, SNOW_MODELS, runWords, runsOfModels } from '@/lib/snowBlend';
+import { snowAtStamps, snowFromModels, snowRuns } from '@/lib/snowModels';
 
 const HOUR = 3600e3, SIX_H = 6 * HOUR;
 /* the model of each map that goes by the hour, and what it calls the snow that fell, the gusts, and the snow falling */
@@ -56,8 +56,7 @@ const synopticIn = (from, to) => {
   return out.length ? out : [nearestSynoptic(to)];
 };
 /* "Fri 1 Jan, 00:00 to Sat 2 Jan, 00:00" and what each model of a combined snow forecast brought, in words */
-const runName = (iso) => `${iso.slice(11, 13)}Z`;
-const brought = (m) => [m.main && `main run ${runName(m.main)}`, m.ens && `${m.members} ensemble forecasts ${runName(m.ens)}`].filter(Boolean).join(' and ');
+const brought = (m) => [m.main && `main run ${runWords(m.main)}`, m.ens && `${m.members} ensemble forecasts ${runWords(m.ens)}`].filter(Boolean).join(' and ');
 const PREF_KEY = 'mwuk_studio_import';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } };
 
@@ -149,6 +148,20 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
   const offered = SNOW_MODELS.filter((m) => !(europe && m.uk)), picked = offered.filter((m) => prefs.snowModels.includes(m.id));
   const pickModel = (id) => { const on = prefs.snowModels.includes(id); if (!on || picked.length > 1) pref('snowModels')(on ? prefs.snowModels.filter((x) => x !== id) : [...prefs.snowModels, id]); };
 
+  /* the run of each of them that is the newest for the time picked, looked at again every minute */
+  const [runs, setRuns] = useState(null), ids = picked.map((m) => m.id).join();
+  useEffect(() => {
+    setRuns(null);
+    if (!blends) return undefined;
+    const [from, to] = isDay ? dayBounds(span) : [parseLocal(custom.from)?.getTime(), parseLocal(custom.to)?.getTime()];
+    if (!(from < to)) return undefined;
+    let live = true;
+    const look = () => snowRuns({ ids: ids.split(','), ensembles: prefs.snowWith === 'both', from, to, europe: !!europe }).then((r) => live && setRuns(r)).catch(() => {});
+    look();
+    const t = setInterval(look, 60e3);
+    return () => { live = false; clearInterval(t); };
+  }, [blends, ids, prefs.snowWith, span, custom.from, custom.to, !!europe]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const { cover, hours } = useModelHours(usesDet, det.id);
   /* with the hourly model, only the days it reaches */
   const shownDays = usesDet && cover ? days.filter((d) => dayBounds(d)[0] < cover.end && dayBounds(d)[1] > cover.start) : days;
@@ -184,6 +197,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
         }, opts);
         if (!field) throw new Error('None of these models reaches that time yet.');
         field.used = [`${field.models.map((m) => m.name).join(', ')} combined`];
+        field.runs = runsOfModels(field.models);
       } else if (guide.kind === 'amount') {
         field = usesDet
           ? await detAccum(det.id, det.fell, from, to, opts)
@@ -197,7 +211,7 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
       const scale = guide.scale ?? 1;
       if (scale !== 1) field = { ...field, data: field.data.map((v) => v * scale) };
       const thr = levels.map((l, i) => ({ id: l.id, min: guide.mins[i] }));
-      const out = { mode, day: isDay ? span : null }, wide = europe ? EUROPE_WIDE : 1;
+      const out = { mode, day: isDay ? span : null, runs: field.runs || field.used || [] }, wide = europe ? EUROPE_WIDE : 1;
       /* `mask`: the ground the areas may lie on; `seen`: the ground that is on the graphic, which the highest value and the timeline are
          of (on a map of Europe the areas may run on past it) */
       let mask, seen, shown = box;
@@ -302,6 +316,14 @@ export default function ModelGuidePanel({ guide, levels, view, europe = null, va
           <div>
             <span className="sg-label">Models to combine</span>
             <div className="sg-row">{offered.map((m) => <Btn key={m.id} sm on={picked.includes(m)} color="#38bdf8" onClick={() => pickModel(m.id)}>{m.name}</Btn>)}</div>
+          </div>
+          <div>
+            <span className="sg-label">Model runs for this time</span>
+            <div className="sg-runs">
+              {!runs ? <span>Looking at the newest runs…</span> : runs.map((m) => (
+                <span key={m.id}><b>{m.name}</b> {m.main || m.ens ? [m.main && `main run ${runWords(m.main)}`, m.ens && `ensemble ${runWords(m.ens)}`].filter(Boolean).join(', ') : 'no run reaches this time yet'}</span>
+              ))}
+            </div>
           </div>
           <div className="sg-row">
             <div>

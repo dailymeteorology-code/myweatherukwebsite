@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Rise, SNOW_FIRST, SNOW_MODELS, atStamps, blend, whileFalling, depthSteps, runsFor, says, sixHourly, windows } from '../src/lib/snowBlend.js';
+import { Rise, SNOW_FIRST, SNOW_MODELS, atStamps, blend, whileFalling, depthSteps, runsFor, runsOfModels, says, sixHourly, windows } from '../src/lib/snowBlend.js';
 
 const H = 3600e3, t = (s) => Date.parse(s), F = (...x) => Float32Array.from(x);
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} is not ${b}`);
@@ -8,6 +8,14 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} is not ${b}`);
 test('ICON, ECMWF and GFS are the models it begins with, each with an ensemble', () => {
   assert.deepEqual(SNOW_FIRST, ['icon', 'ecmwf', 'gfs']);
   for (const id of SNOW_FIRST) assert.ok(SNOW_MODELS.find((m) => m.id === id).ens);
+});
+
+test('the runs a combined forecast is made of, in words', () => {
+  const run = (d, h) => `2026-12-${d}T${h}:00:00+00:00`;
+  assert.deepEqual(runsOfModels([
+    { name: 'ICON', main: run(31, 18), ens: run(31, 18) }, { name: 'ECMWF', main: run(31, 18), ens: run(31, 12) },
+    { name: 'GFS', main: '2027-01-01T00:00:00+00:00', ens: run(31, 18) }, { name: 'UKV', main: run(31, 21), ens: null }, { name: 'AIFS', main: null, ens: run(31, 12) }, { name: 'GDPS', main: null, ens: null },
+  ]), ['ICON Thu 18Z', 'ECMWF Thu 18Z (ensemble 12Z)', 'GFS Fri 00Z (ensemble Thu 18Z)', 'UKV Thu 21Z', 'AIFS ensemble Thu 12Z']);
 });
 
 test('snow that comes after a thaw is counted, old snow is not', () => {

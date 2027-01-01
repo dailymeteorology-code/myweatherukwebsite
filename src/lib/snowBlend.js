@@ -47,6 +47,15 @@ export function runsFor(sources, from, to) {
   return out.sort((a, b) => b.whole - a.whole || b.t0 - a.t0 || a.order - b.order);
 }
 
+/** A model's run in words, "Thu 18Z", and the runs a combined forecast is made of, a piece for each model (1 Jan 2027, the user: "so I can see what
+    model run each model is using (like the time)"): "ICON Thu 18Z", "GFS Thu 18Z (ensemble 12Z)". `models`: [{ name, main, ens }], runs as ISO times. */
+export const runWords = (iso) => `${new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${new Date(iso).toISOString().slice(11, 13)}Z`;
+export const runsOfModels = (models) => models.filter((m) => m.main || m.ens).map(({ name, main, ens }) => {
+  if (!main) return `${name} ensemble ${runWords(ens)}`;
+  const [a, b] = [runWords(main), ens && runWords(ens)];
+  return `${name} ${a}${!ens || Date.parse(ens) === Date.parse(main) ? '' : ` (ensemble ${a.slice(0, 3) === b.slice(0, 3) ? b.slice(4) : b})`}`;
+});
+
 /** The steps a depth is read at from `first` to `last`: every three hours over up to two days, else every six. */
 export function depthSteps({ steps, first, last }, every = last - first > 48 ? 6 : 3) {
   return steps.filter((h) => h === first || h === last || (h > first && h < last && h % every === 0));

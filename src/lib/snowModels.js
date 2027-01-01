@@ -115,6 +115,16 @@ async function fromBest(sources, v, from, to, at, land, opts) {
   return null;
 }
 
+/** The run each model would be read from now, for a period: [{ id, name, main: the run or null, ens: its ensemble's or null }]. Nothing is read but the
+    list of runs. */
+export async function snowRuns({ ids, ensembles, from, to, europe = false }) {
+  const cat = await modelCatalog(), [a, b] = sixHourly(from, to);
+  const src = (s) => ({ ...s, runs: [...(cat.models || []), ...(cat.ensembles || [])].find((m) => m.id === s.id)?.runs || [] });
+  return SNOW_MODELS.filter((m) => ids.includes(m.id) && !(europe && m.uk)).map((m) => ({
+    id: m.id, name: m.name, main: runsFor(m.main.map(src), a, b)[0]?.run || null, ens: ensembles && m.ens ? runsFor([src(m.ens)], a, b)[0]?.run || null : null,
+  }));
+}
+
 /** New snow that settles between two times (ms), from the models of `ids`, with their ensembles or without, inside `box`.
     { nx, ny, k, grid, data (cm), from, to, models: [{ id, name, main: 'the run' or null, ens, members }], left: [names without the period], mostIn(box): the most each
     model itself has anywhere in a box }, or null when none has it. */
