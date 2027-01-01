@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.85.001 | 2026-12-31 | Patch | — | Snow Watch and the storm tracker no longer crash phones | The Christmas list (Dec) |
+| 1.85.002 | 2027-01-01 | Patch | — | Snow depth for ECMWF 9 km's 06Z and 18Z runs | The Christmas list (Dec) |
+| 1.85.001 | 2026-12-31 | Patch | e8a84c4 | Snow Watch and the storm tracker no longer crash phones | The Christmas list (Dec) |
 | 1.85.000 | 2026-12-31 | Update | b93b5ee | The live stream runs smoothly | The Christmas list (Dec) |
 | 1.84.000 | 2026-12-31 | Update | 828cd7c | Live stream: two monitors, the map on one and the data on the other | The Christmas list (Dec) |
 | 1.83.003 | 2026-12-31 | Patch | 1f37175 | Live stream: snow amounts from the newest ICON | The Christmas list (Dec) |

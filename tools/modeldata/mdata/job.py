@@ -314,14 +314,17 @@ def lying_snow(model, run_s, var, steps, d, status, first=None):
     import threading
     from . import lying
     from .common import NX, NY, STATIC, read_frame
-    run = _utc(run_s)
+    run, M = _utc(run_s), MODELS[model]
     deps = [ALIASES[var]] if var in ALIASES else ['snow_swe' if model in lying.BY_WATER else 'snow_total', 't2']
     makers = [threading.Thread(target=main, args=(model, run_s, v, first), daemon=True) for v in deps if not covers(model, run, v, steps)]
     for m in makers:
         m.start()
     status['source'] = deps
     land = None
-    if model in lying.BY_FALL:
+    begun, fit = None, None
+    if var == 'snow_depth' and hasattr(M, 'lying_from'):       # a run without a depth, going on from the run before it (mdata/ifs9.py)
+        begun, fit = M.lying_from(run)
+    if model in lying.BY_FALL or fit:
         try:
             land = np.load(STATIC / 'land_mask.npy') > 0
             land = land if land.shape == (NY, NX) else None
@@ -349,7 +352,8 @@ def lying_snow(model, run_s, var, steps, d, status, first=None):
                 out, water = lying.by_water(before and before[2], before and before[1][0], f[0], t, hours), None
             else:
                 zero = np.zeros_like(f[0])
-                out, water = lying.by_fall(before[2] if before else zero, before[3] if before else zero, f[0] - (before[1][0] if before else 0), t, hours, land)
+                d0 = zero if begun is None else np.nan_to_num(begun)
+                out, water = lying.by_fall(before[2] if before else d0, before[3] if before else d0 / (fit or {}).get('settled', 1), f[0] - (before[1][0] if before else 0), t, hours, land, fit)
             before = h, f, out, water
         if not (d / f'{h}.bin').exists():
             vt = run + timedelta(hours=h)
@@ -404,7 +408,8 @@ def main(model, run_s, var, first=None, threads=None):
             was = json.loads((d / 'status.json').read_text()).get('made')
         except Exception:
             was = None
-        if was != made:
+        own = var == 'snow_depth' and model == 'ifs9' and run.hour % 12 == 0      # a depth of the model's own, which nothing has changed (mdata/lying.py)
+        if was != made and not own:
             for p in d.glob('*.bin'):
                 p.unlink(missing_ok=True)
         status['made'] = made
@@ -415,7 +420,7 @@ def main(model, run_s, var, first=None, threads=None):
         status['seconds'] = round(time.time() - status['started'], 1)
         write_json(d / 'status.json', status)
         return
-    if var in ALIASES or (var == 'snow_depth' and model in BY_WATER | BY_FALL):       # the snow that lies and settles, step after step
+    if var in ALIASES or (var == 'snow_depth' and (model in BY_WATER | BY_FALL or (model == 'ifs9' and run.hour % 12))):       # the snow that lies and settles, step after step
         lying_snow(model, run_s, var, steps, d, status, first)
         status['state'] = 'complete'
         status['seconds'] = round(time.time() - status['started'], 1)

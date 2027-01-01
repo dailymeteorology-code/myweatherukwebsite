@@ -59,9 +59,9 @@ def test_every_model_with_new_snow_has_the_depth_it_is_made_from_and_its_number(
     for m in MODELS.values():
         if 'snow_acc' in m.variables:
             assert 'snow_depth' in m.variables, m.id
-            assert job.made_now(m.id, 'snow_acc') == lying.MADE, m.id
+            assert job.made_now(m.id, 'snow_acc') == lying.MADE + (m.id == 'ifs9'), m.id
         for v in ('snow_acc6', 'snow_acc24'):                                # the last hours' too, of a model whose depth is its own as well
-            assert v not in m.variables or job.made_now(m.id, v) == lying.MADE, (m.id, v)
+            assert v not in m.variables or job.made_now(m.id, v) == lying.MADE + (m.id == 'ifs9'), (m.id, v)
     for mid in ('mix', 'mix_eu', 'consensus', 'consensus_eu', 'ukv', 'arpege', 'aifs'):
         assert job.made_now(mid, 'snow_depth') == lying.MADE, mid
     assert job.made_now('icon', 'snow_depth') is None                        # its own, as it was
@@ -93,6 +93,36 @@ def test_the_layers_are_made_step_after_step(monkeypatch, tmp_path):
     a, b = got['snow_depth'], got['snow_acc']
     assert a[0] == 0 and 2 < a[1] < 2.6 and 5 < a[2] < 6 and 4.5 < a[3] <= a[2]
     assert b == pytest.approx([0, a[1], a[2], a[2]], abs=0.15)
+
+
+def test_ecmwfs_9km_runs_without_a_depth_go_on_from_the_run_before(monkeypatch, tmp_path):
+    """1 January 2027: the 18 UTC run had no snow depth at all on the page. 10 cm lie as it begins, more falls in frost, then it thaws."""
+    from mdata import ifs9
+    monkeypatch.setattr(job, 'FRAMES', tmp_path)
+    monkeypatch.setattr(job, 'covers', lambda *a: True)
+    monkeypatch.setattr(job, 'steps_for', lambda m, r: [0, 1, 2, 3])
+    asked = []
+
+    def get(self, run, h, name):
+        asked.append((run.hour, h, name))
+        if run.hour == 12:
+            raise FileNotFoundError('not there')
+        return np.full((NY, NX), 0.10, np.float32)
+    monkeypatch.setattr(ifs9.IFS9, '_get', get)
+    for var, values in (('snow_total', {0: 0, 1: 5, 2: 5, 3: 5}), ('t2', {0: -2, 1: -2, 2: 6, 3: 30})):
+        d = tmp_path / 'ifs9' / '20261230T1800Z' / var
+        d.mkdir(parents=True)
+        for h, x in values.items():
+            write_frame(d / f'{h}.bin', np.full((NY, NX), x, np.float32), VARIABLES[var], {'step': h})
+    monkeypatch.setattr(lying, 'ECMWF9', {**lying.ECMWF9, 'thaw': 2.0})
+    job.main('ifs9', '2026-12-30T18:00:00+00:00', 'snow_depth')
+    d = tmp_path / 'ifs9' / '20261230T1800Z' / 'snow_depth'
+    st = json.loads((d / 'status.json').read_text())
+    assert st['done'] == [0, 1, 2, 3] and st['missing'] == [] and st['made'] == job.made_now('ifs9', 'snow_depth')
+    a = [float(np.nanmax(read_frame(d / f'{h}.bin')[0])) for h in st['done']]
+    assert a[0] == pytest.approx(10, abs=0.3) and 13 < a[1] < 15 and a[3] < a[2] < a[1]
+    assert asked == [(12, 6, 'snow_depth'), (0, 18, 'snow_depth')]
+    assert ifs9.IFS9().lying_from(datetime(2026, 12, 30, 12, tzinfo=timezone.utc)) is None
 
 
 def test_an_ensembles_day_of_snow_is_as_deep_as_new_snow_lies(monkeypatch, tmp_path):

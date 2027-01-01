@@ -176,12 +176,23 @@ class IFS9:
 
     def never(self, run, var, steps):
         """The steps of a layer that will never come: what is of the time before an hour has none as the run begins, the warmest and coldest of the past hour
-        none once the steps are longer, and the store has no lying snow in the 06 and 18 UTC runs."""
-        if var == 'snow_depth' and run.hour % 12:
-            return list(steps)
+        none once the steps are longer."""
         if var in self.HOURLY:
             return [h for h in steps if h == 0 or self._span(h) != 1]
         return [h for h in steps if h == 0 and var in ('gust10', 'sw_down', 'sw_direct')]
+
+    def lying_from(self, run):
+        """The store has no lying snow in the 06 and 18 UTC runs: for those, (the depth in cm as the run begins, by the run before it that has one; the numbers
+        for going on from there by what falls), mdata/lying.py. None for a run with a depth of its own."""
+        if run.hour % 12 == 0:
+            return None
+        from .lying import ECMWF9
+        for back in (6, 18):
+            try:
+                return self._get(run - timedelta(hours=back), back, 'snow_depth') * 100.0, ECMWF9
+            except FileNotFoundError:
+                continue
+        raise FileNotFoundError(f'no lying snow to begin {run:%d %HZ} from')
 
     def _get(self, run, h, name):
         with self._making:

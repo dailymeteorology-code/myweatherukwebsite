@@ -83,5 +83,5 @@ def test_a_total_adds_up_and_what_never_comes(monkeypatch):
     assert got == pytest.approx([0, 1, 3, 6], abs=0.05)
     every = M.schedule(NOON)
     assert M.never(NOON, 'gust10', every) == [0] and M.never(NOON, 'snow_depth', every) == [] and M.never(NOON, 't2', every) == []
-    assert M.never(SIX, 'snow_depth', M.schedule(SIX)) == M.schedule(SIX)
+    assert M.never(SIX, 'snow_depth', M.schedule(SIX)) == []
     assert M.never(NOON, 't2max', every) == [0] + [h for h in every if h > 90]

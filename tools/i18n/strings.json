@@ -5917,7 +5917,7 @@
   "The runs could not be listed",
   "The same day:",
   "The same DWD ICON-EU over the whole of Europe, North Africa and the eastern Atlantic.",
-  "The same ECMWF model in its own 9 km squares, and about two hours sooner: a new run fills in hour by hour while ECMWF is still working it out. It shows the weather near the ground, hourly for almost four days. For the maps higher up in the air, pick ECMWF IFS.",
+  "The same ECMWF model in its own 9 km squares, and about two hours sooner: a new run fills in hour by hour while ECMWF is still working it out. It shows the weather near the ground, hourly for almost four days. For the maps higher up in the air, pick ECMWF IFS. Its 06Z and 18Z runs come without a snow depth, so we work it out from the depth before the run and the snow that falls in it.",
   "The same for Europe and North Africa, every hour",
   "The same forecast as MWUK, across the whole of Europe on a 10 km grid",
   "The same pattern gives different weather by season, moisture and track.",

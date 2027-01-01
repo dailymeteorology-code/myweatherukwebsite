@@ -22,6 +22,11 @@ What settles of what falls (`by_fall`): the part of the falling snow that stays,
 out of it in an hour for each degree above FROM; it lies and packs as above. The middle of the same two models' fits, from their snowfall
 to their own depth, on ground that was bare: over ICON-EU's places 3.8 cm settled by it where 3.5 did, wrong by 0.7 cm on average (the
 snowfall as it was drawn before said 10.9), over ECMWF's 4.6 where 5.8 did, wrong by 2.3.
+
+1 Jan 2027, the user: "the snow depth not loading in on the ECMWF 18z on the 9km one". ECMWF's 9 km files of 06 and 18 UTC have what falls and no depth, so
+those two runs take the depth the run before them has for the hour they begin, and go on from it by what falls in them (`by_fall` with ECMWF9, job.py).
+ECMWF9 is fitted to ECMWF's own 9 km depth in its run of 31 December 2026, 12 UTC, over Europe without the UK. On the UK, a day on, 3 to 10 cm are wrong by
+0.4 cm on average (1.4 by the two models' middle) and 88 in 100 of the places with 1 cm have it, 4 in 100 of those it gives are false.
 """
 from __future__ import annotations
 
@@ -36,6 +41,7 @@ SETTLED, PACKS = 0.35, 72.0                          # cm a mm, hours
 FIRST = (0.36, 0.010)                                # what lies as a run begins: cm a mm, the less the more water there is
 KNOTS, LIES = (-1.0, 0.0, 1.0, 2.0), (0.95, 0.90, 0.54, 0.50)      # C; how much of the falling snow stays
 THAW, FROM = 0.057, 0.4                              # mm of its water an hour for each degree above so many
+ECMWF9 = {'knots': (-1.0, 0.0, 1.0, 2.0), 'lies': (0.91, 1.0, 0.66, 0.66), 'thaw': 0.070, 'from': 0.27, 'fresh': ((-3.0, 0.0), (0.97, 0.69)), 'settled': 0.313, 'packs': 71.0}
 LEAST = 0.02                                         # mm: less water than that is no snow
 
 
@@ -46,6 +52,8 @@ def made(model, variables):
     if 'snow_24h' in variables:                      # an ensemble's mean (mdata/ensmean.py)
         return {'snow_24h': MADE}
     ours = {'snow_acc', 'snow_acc6', 'snow_acc24'} | ({'snow_depth'} if model in BY_WATER | BY_FALL or model.startswith(('mix', 'consensus')) else set())
+    if model == 'ifs9':
+        return made_of(variables, {'snow_depth'}, MADE + 1)        # those of 06 and 18 UTC had none until 1 January 2027
     return made_of(variables, ours | ({'snow_swe'} if model in BY_WATER or model.startswith('mix') else set()), MADE)
 
 
@@ -63,18 +71,19 @@ def by_water(d, was, now, t, hours):
     return np.where(now > LEAST, r * now, np.where(np.isfinite(now), 0, np.nan)).astype(np.float32)
 
 
-def by_fall(d, w, fell, t, hours, land=None):
+def by_fall(d, w, fell, t, hours, land=None, fit=None):
     """(the depth in cm, its water in mm) `hours` after they were `d` and `w`, when `fell` mm of melted snow came down in air of `t` C on
-    average. The sea keeps none."""
+    average. The sea keeps none. `fit`: the numbers of one model (ECMWF9) in place of everyone's."""
+    f = fit or {'knots': KNOTS, 'lies': LIES, 'thaw': THAW, 'from': FROM, 'fresh': FRESH, 'settled': SETTLED, 'packs': PACKS}
     d, w = np.nan_to_num(d), np.nan_to_num(w)
-    stays = np.maximum(fell, 0) * np.interp(np.nan_to_num(t), KNOTS, LIES)
+    stays = np.maximum(fell, 0) * np.interp(np.nan_to_num(t), f['knots'], f['lies'])
     if land is not None:
         stays = np.where(land, stays, 0)
-    now = np.maximum(w + stays - THAW * hours * np.maximum(t - FROM, 0), 0)
+    now = np.maximum(w + stays - f['thaw'] * hours * np.maximum(t - f['from'], 0), 0)
     share = now / np.maximum(w + stays, 1e-6)
-    d = (d + stays * np.interp(np.nan_to_num(t), *FRESH)) * share
+    d = (d + stays * np.interp(np.nan_to_num(t), *f['fresh'])) * share
     r = d / np.maximum(now, 1e-3)
-    r = np.where(r > SETTLED, SETTLED + (r - SETTLED) * np.exp(-hours / PACKS), r)
+    r = np.where(r > f['settled'], f['settled'] + (r - f['settled']) * np.exp(-hours / f['packs']), r)
     return np.where(now > LEAST, r * now, now * 0).astype(np.float32), now.astype(np.float32)
 
 
