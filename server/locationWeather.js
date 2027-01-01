@@ -1085,7 +1085,14 @@ async function radarIndex() {
   const past = radar.slice(-12);                                             // the last three hours, every 15 min
   /* which of them have their precipitation type (mdata/now.py now_ptype) */
   const typed = new Set(liveIndex('now_ptype')?.times || []);
-  const seen = { past, pastTyped: past.filter((t) => typed.has(t)), between: betweenImages(liveIndex('radar_mid')?.names, past) };
+  const pastTyped = past.filter((t) => typed.has(t)), between = betweenImages(liveIndex('radar_mid')?.names, past);
+  /* when each one's kinds were told: they are told again as the analysis comes in, and when somebody reports what is falling
+     (mdata/now.py told_since), and their address has to change with them, since browsers keep a picture for a day */
+  const told = {};
+  await Promise.all([...pastTyped.map((t) => ['now_ptype', stampOf(t)]), ...between.map((b) => ['now_ptype_mid', b.t])].map(async ([layer, t]) => {
+    try { told[t] = Math.round((await fs.promises.stat(path.join(LIVE, layer, `${t}.bin`))).mtimeMs / 1000).toString(36); } catch { /* not there: without */ }
+  }));
+  const seen = { past, pastTyped, between, told };
   /* the next hours: MWUK SHORT's newest run with its rain made (server/modelData.js radarAhead). Should it have none, or
      nothing newer than six hours (ICON-EU not arriving), the newest UKV cube's run, and the page says so */
   const from = past.length ? Date.parse(past[past.length - 1]) : Date.now();
@@ -1496,8 +1503,8 @@ export function mountLocationWeather(app, { lightning = null } = {}) {
     if (!body) return res.status(404).end();
     /* an hour of MWUK SHORT's that has the radar in it is made again as newer images come in, and its address says which it has (r=);
        asked for without (the iPhone app's builds before 28 Dec 2026), it is kept for ten minutes only */
-    const lasts = req.query.src !== 'mix' || /^\d{10}$/.test(String(req.query.r));
-    res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': lasts ? 'public, max-age=86400, immutable' : 'public, max-age=600' });
+    const lasts = req.query.src === 'mix' ? /^\d{10}$/.test(String(req.query.r)) : req.query.src !== 'radar' || !type || /^[0-9a-z]{5,8}$/.test(String(req.query.v));
+    res.set({ 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': lasts ? 'public, max-age=86400, immutable' : `public, max-age=${req.query.src === 'mix' ? 600 : 60}` });
     res.end(body);
   });
 }

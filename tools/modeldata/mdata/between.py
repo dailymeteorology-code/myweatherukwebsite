@@ -220,12 +220,19 @@ def listed():
         return []
 
 
+def newer(name, dated):
+    """Whether the picture was made after the kinds of both its images were told (one told anew has its pictures made again)."""
+    t, (a, b) = images_of(name)[0], images_of(name)[1:3]
+    return (LIVE / 'radar_type_mid' / f'{name}.bin').stat().st_mtime >= max([dated.get(x, 0) for x in (a, b) if x is not None], default=0)
+
+
 def update(now=None):
     """The pictures that have come due made, the newest first, as many as fit in a cycle."""
     now = now or datetime.now(timezone.utc)
     t0 = time.time()
     images = _images()
-    have = set(names())
+    dated = {t: (LIVE / 'now_ptype' / f'{_stamp(t)}.bin').stat().st_mtime for t in images}
+    have = {n for n in names() if newer(n, dated)}
     made, kept, late = 0, {}, 0
 
     def image(t):

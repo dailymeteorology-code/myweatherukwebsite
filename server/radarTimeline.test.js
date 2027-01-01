@@ -80,3 +80,11 @@ test('a picture kept folded up reads back the same, cell for cell', () => {
   assert.equal(same.q, noise);                                          // nothing to gain: left as it was
   assert.equal(same.cellAt, undefined);
 });
+
+test('a picture whose kinds were told again has another address (1 Jan 2027: a browser keeps one for a day)', () => {
+  const index = { past: ['2027-01-01T09:00:00+00:00'], pastTyped: ['2027-01-01T09:00:00+00:00'], between: [{ t: '20270101T0905-5', valid: '2027-01-01T09:05:00+00:00', from: '2027-01-01T09:00:00+00:00', to: null }] };
+  const of = (told) => radarFrames({ ...index, told }, 'scope=uk').map((f) => f.typeUrl);
+  const a = of({ '20270101T0900': 'tkab12', '20270101T0905-5': 'tkab13' }), b = of({ '20270101T0900': 'tkab99', '20270101T0905-5': 'tkab13' });
+  assert.ok(a[0].endsWith('&v=tkab12') && b[0].endsWith('&v=tkab99') && a[1] === b[1] && a[1].endsWith('&v=tkab13'));
+  assert.ok(of(undefined).every((u) => u && !u.includes('&v=')));
+});

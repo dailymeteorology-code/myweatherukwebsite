@@ -4,7 +4,7 @@
  * changes, the windows are told and ask for it at once instead of waiting for their next turn.
  */
 export const SOURCES = {
-  radar: ['/api/location/radar', 5e3, (j) => [j.past?.at(-1), j.pastTyped?.at?.(-1) ?? j.pastTyped, j.between?.length, j.between?.at(-1)?.t, j.forecast?.run]],
+  radar: ['/api/location/radar', 5e3, (j) => [j.past?.at(-1), j.pastTyped?.at?.(-1) ?? j.pastTyped, j.between?.length, j.between?.at(-1)?.t, j.forecast?.run, j.told && Object.values(j.told).join()]],
   storm: ['/api/storm-tracker', 5e3, (j) => [j.updated, j.frames?.length, j.frames?.at(-1)]],
   tracks: ['/api/storm-tracker/models', 20e3, (j) => j.updated],
   frost: ['/api/frost/runs', 20e3, (j) => [j.runs?.[0]?.tag, j.runs?.[0]?.created]],

@@ -166,12 +166,12 @@ class Lane:
         radar = self.seen(t)
         self.done.append((f'{t:%H%M}', radar))
         A = {p[4:]: np.full(SMALL, 5, np.float32) for p in W.NOW if radar or p != 'now_ptype'}
-        return A, {'radar': radar}, {}, ({'radar_type': np.zeros(SMALL, np.float32)} if radar else {})
+        return A, {'radar': radar, 'type_made': W.PHASE_MADE}, {}, ({'radar_type': np.zeros(SMALL, np.float32)} if radar else {})
 
     def type_frames(self, t, model_ok=False, reports=None):
         assert self.seen(t)
         for p in W.RADARS:
-            write_frame(self.live / p / f'{t:%Y%m%dT%H%M}.bin', np.zeros(SMALL, np.float32), W.RADAR_TYPE_ENC, {})
+            write_frame(self.live / p / f'{t:%Y%m%dT%H%M}.bin', np.zeros(SMALL, np.float32), W.RADAR_TYPE_ENC, {'type_made': W.PHASE_MADE})
         return True
 
     def update_day(self, t, A, near):

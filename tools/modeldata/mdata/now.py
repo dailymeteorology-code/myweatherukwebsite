@@ -15,8 +15,8 @@ does: without the image it is MWUK's (rain_at). A time done without its image is
          field = background + sum(w_i r_i) / (sum(w_i) + 0.25),   w_i = exp(-(d_i / L)^2)
      so a station pulls its own cell 80 % of the way to what it measured.
   3. Rain is the Met Office 1 km radar composite at t (observed). Its type (rain, sleet, snow,
-     freezing rain) is half the UKV's own snow share and half the analysed wet bulb's
-     (derived.radar_phase); now_ptype is that type wherever the radar has an echo, and radar_type
+     freezing rain) is half the height of the UKV's snow line and half the analysed wet bulb, then
+     what airports and people report (derived.radar_phase); now_ptype is that type wherever the radar has an echo, and radar_type
      the 1 km radar by kind and strength (derived.typed_rate). The weather type adds LEELA lightning
      (strikes within 15 km in the past 20 minutes), the same snow share, and the analysed visibility.
   4. Cloud is half what Meteosat saw (sat_cloud below, within half an hour of t) and half the
@@ -46,7 +46,7 @@ import numpy as np
 
 from . import fog
 from .common import DATA, DX, NX, NY, PROJ, STATIC, X0, Y_TOP, frames_root, read_frame, write_frame, write_json
-from .derived import RT_HI, radar_phase, typed_rate, weather_type
+from .derived import PHASE_MADE, RT_HI, radar_phase, typed_rate, weather_type
 from .models import UKV, _feels, _windchill
 from .motion import midway, motion
 
@@ -82,7 +82,7 @@ NOW = {
 }
 # the radar by type, 1 km: one code a cell (derived.radar_type), so its bytes are the codes themselves
 RADAR_TYPE_ENC = dict(lo=0, hi=254)
-UKV_VARS = ('t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'precip_rate', 'snow_rate')
+UKV_VARS = ('t2', 'td2', 'wind10', 'gust10', 'mslp', 'tcc', 'vis', 'precip_rate', 'snow_rate', 'wbfz')
 # residual spreading: field, length scale (km), largest believable station-minus-model difference
 SPREAD = {'t2': (45, 8), 'td2': (45, 8), 'wind10': (40, 25), 'gust10': (35, 30), 'mslp': (120, 6)}
 SECOND_KM = {'t2': 15, 'td2': 15}                # a second, closer pass for these (analyse)
@@ -244,7 +244,7 @@ def metars(hours=3):
                     'elev': r.get('elev') or 0, 't': r['obsTime'], 'temp': num('temp'), 'dewp': num('dewp'),
                     'wspd': num('wspd') * KT if num('wspd') is not None else None,
                     'wgst': num('wgst') * KT if num('wgst') is not None else None,
-                    'wdir': num('wdir'), 'pres': num('altim'), 'vis': vis_km, 'wx': r.get('wxString') or '',
+                    'wdir': num('wdir'), 'pres': num('altim'), 'vis': vis_km, 'wx': r.get('wxString') or '', 'auto': ' AUTO ' in (r.get('rawOb') or ''),
                     'cloud': metar_cloud(r), 'sees': metar_sees(r)})
     if out:
         gx, gy = to_grid([o['lon'] for o in out], [o['lat'] for o in out])
@@ -297,13 +297,38 @@ def in_time(A, obs, rng, L_km, close_km):
     return np.clip(A, lo + more, hi + more)
 
 
-TYPE_L_KM = 35                                   # how far an airport's report of what is falling is felt
+TYPE_KM = (15, 5)                                # how far a report of what is falling is felt, and the second pass close round it
+SEEN_MIN = (10, 45)                              # what somebody saw counts from this long before they said so to this long after
 
 
 def _type_nudge(field, st):
-    """derived.radar_phase's pull towards what the airports see falling: their residuals spread as
-    the temperature's are (the station's own cell 80 % of the way, fading over ~35 km)."""
-    return spread(st, field, TYPE_L_KM, 0.25)
+    """derived.radar_phase's pull towards the reports of what is falling, st = [(gx, gy, report - field)]. In two
+    passes, so that each has its say close round itself however near the next one is: Dunstable is 10 km from the
+    airport at Luton."""
+    return two_passes([(x, y, r + float(field[int(y), int(x)])) for x, y, r in st], field, *TYPE_KM)
+
+
+def seen(t):
+    """What people say is falling where they are, at t, as reports for radar_phase: live/seen.json,
+    [{"t": ISO time, "lat", "lon", "wx": "SN" | "RASN" | "RA" | "FZRA", "place"}]. None of it there: none."""
+    try:
+        rows = json.loads((LIVE / 'seen.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for r in rows:
+        try:
+            late = (t - _utc(r['t'])).total_seconds() / 60
+            if -SEEN_MIN[0] <= late <= SEEN_MIN[1]:
+                x, y = to_grid([float(r['lon'])], [float(r['lat'])])
+                if 0 <= x[0] < NX and 0 <= y[0] < NY:
+                    out.append({'id': r.get('place') or 'seen', 'wx': str(r['wx']), 'gx': float(x[0]), 'gy': float(y[0]), 'late': abs(late)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    last = {}                                          # of one place, what was said nearest the time
+    for o in sorted(out, key=lambda o: -o['late']):
+        last[o['id']] = o
+    return list(last.values())
 
 
 # ── visibility ───────────────────────────────────────────────────────────────
@@ -722,7 +747,7 @@ def analyse(t, reports):
     # what is falling: rain, sleet, snow or freezing rain (derived.radar_phase), for the weather
     # symbols (as a snow rate, its share of what falls; freezing rain shows as rain there) and as
     # now_ptype, wherever the radar has any echo in the cell
-    code, share = radar_phase(B, t2, td2, reports=list(near.values()), nudge=_type_nudge)
+    code, share = radar_phase(B, t2, td2, reports=[*near.values(), *seen(t)], nudge=_type_nudge)
     prn = np.nan_to_num(pr)
     wx = weather_type({'precip_rate': pr, 'snow_rate': np.where(code == 3, 0, share) * prn, 'tcc': A['tcc'], 't2': t2, 'td2': td2,
                        'vis': A['vis']})
@@ -733,7 +758,7 @@ def analyse(t, reports):
         top = np.nanmax(blocks, axis=(1, 3))
         A['ptype'] = np.where(np.isfinite(top), np.where(top >= 0.05, code, 0), np.nan).astype(np.float32)
         extra['radar_type'] = typed_rate(r1, np.repeat(np.repeat(code, 2, axis=0), 2, axis=1))
-    return A, {'stations': len(near), 'used': used, 'radar': r2 is not None, 'cloud': 'satellite' if sat is not None else 'ukv', 'fog': in_fog(near)}, near, extra
+    return A, {'stations': len(near), 'used': used, 'radar': r2 is not None, 'cloud': 'satellite' if sat is not None else 'ukv', 'fog': in_fog(near), 'type_made': PHASE_MADE, 'said': said(t)}, near, extra
 
 
 TYPE_BACKFILL = 12                               # type-only fills per cycle
@@ -766,14 +791,29 @@ def type_frames(t, model_ok=False, reports=None):
         t2, td2, source = B['t2'], B['td2'], 'ukv'
     else:
         return False
-    code, _ = radar_phase(B, t2, td2, reports=list(near_reports(reports, t).values()), nudge=_type_nudge)
+    code, _ = radar_phase(B, t2, td2, reports=[*near_reports(reports, t).values(), *seen(t)], nudge=_type_nudge)
     top = np.nanmax(r1.reshape(NY, 2, NX, 2), axis=(1, 3))
-    meta = {'valid': t.isoformat(), 'radar': True, 'backfill': True, 'type_from': source}
+    meta = {'valid': t.isoformat(), 'radar': True, 'backfill': True, 'type_from': source, 'type_made': PHASE_MADE, 'said': said(t)}
     write_frame(LIVE / 'now_ptype' / f'{stamp}.bin', np.where(np.isfinite(top), np.where(top >= 0.05, code, 0), np.nan).astype(np.float32),
                 NOW['now_ptype'][2], {'product': 'now_ptype', 'k': 1, **meta})
     write_frame(LIVE / 'radar_type' / f'{stamp}.bin', typed_rate(r1, np.repeat(np.repeat(code, 2, axis=0), 2, axis=1)), RADAR_TYPE_ENC,
                 {'product': 'radar_type', 'k': 0.5, 'rate_hi': RT_HI, **meta})
     return True
+
+
+def said(t):
+    """What people's reports gave radar_phase at t, for the frames' header."""
+    return sorted([o['id'], o['wx']] for o in seen(t))
+
+
+def told_since(stamp, t):
+    """Whether the type there is was told by an older rule, or without what people have said since."""
+    try:
+        with gzip.open(LIVE / 'now_ptype' / f'{stamp}.bin') as g:
+            head = json.loads(g.read(struct.unpack('<I', g.read(4))[0]))
+    except (OSError, EOFError, ValueError, struct.error):
+        return False                                   # being replaced: next time
+    return head.get('type_made') != PHASE_MADE or head.get('said', []) != said(t)
 
 
 def without_radar():
@@ -1144,10 +1184,12 @@ def update():
     except Exception:
         recent = []
     for t in sorted(times, reverse=True)[:QUICK_TYPES]:
-        if t < old or f'{t:%Y%m%dT%H%M}' in typed:
+        stamp = f'{t:%Y%m%dT%H%M}'
+        # ... and again when the rule has changed, or somebody has said since what is falling
+        if t < old or (stamp in typed and not told_since(stamp, t)):
             continue
         try:
-            quick += bool(type_frames(t, model_ok=True, reports=recent))
+            quick += bool(type_frames(t, model_ok=stamp not in typed, reports=recent))
         except Exception as e:
             print(f'[now] type of {t:%H:%M}: {type(e).__name__}: {e}', flush=True)
     if quick:

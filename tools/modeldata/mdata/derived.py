@@ -203,50 +203,57 @@ def metar_phase(wx):
     return (0.5 if sn and ra else 1.0 if sn else 0.0), fz
 
 
+WARM_SNOW = 4.0                    # C: snow that a machine reports in air this warm is not believed (eight such at 5 C in eight weeks)
+# radar_phase's two views of what falls, each 1 where it is snow and 0 where it is rain
+LINE_M = 500.0                     # the model's snow line (the height where its wet bulb passes 0 C) this far or more above the ground: rain; at the ground: snow
+WARM_TW = 2.0                      # a measured wet bulb of this or more: rain; of 0 C or less: snow
+# ... and their mean to a share of snow, so that sleet begins at a mean of 0.5 and snow at 0.7
+PHASE_X, PHASE_Y = (0, 0.5, 0.7, 1), (0, SLEET_SHARE, SNOW_SHARE, 1)
+PHASE_MADE = 2                     # raise it when the rule changes: the radar's last hours are typed again (mdata/now.py)
+
+
 def radar_phase(model, t2, td2, reach_cells=15, reports=None, nudge=None):
     """What would fall at each cell now, as ECMWF codes (1 rain, 3 freezing rain, 5 snow, 7 sleet),
-    and the snow share behind it. model: the UKV at the time ({'precip_rate', 'snow_rate'}, any
+    and the snow share behind it. model: the UKV at the time ({'wbfz', 'precip_rate', 'snow_rate'}, any
     missing); t2, td2: the analysed screen temperature and dew point (the stations' correction of the
     model's air).
 
-    Two views of the phase, averaged: the UKV's own snow share (it has the melting layer aloft, which
-    no surface reading sees), carried ~15 cells (30 km) beyond its precipitation so that radar echoes
-    the model has a little out of place still take it; and the wet bulb's share from the analysis
-    (all snow at -0.2 C or below, all rain from +1.2 C, as in weather_type), which keeps the stations'
-    say where they are warmer or colder than the model. Where the model has no precipitation near,
-    the wet bulb alone. Rain from the model where the analysed air is at or below freezing is
-    freezing rain (the melting layer aloft, the ground below zero), whatever the wet bulb says.
+    Two views, averaged: how far above the ground the model's snow line is (wbfz: where the wet bulb
+    passes 0 C; it has the melting layer, which nothing at the ground sees), and the wet bulb at the
+    ground as it is measured. Where the model has no snow line, the wet bulb alone. Rain from the
+    model where the analysed air is at or below freezing is freezing rain.
 
-    Then the airports (15 Nov 2026): every report of what is falling (metar_phase) pulls the share
-    round it towards what was seen, the way the analysis treats their temperatures (`nudge`, the
-    station residuals spread over ~35 km, the station's own cell most of the way). The ground truth
-    wins near the stations; between them the model and the wet bulb. Checked against 24 h of UK and
-    Irish METARs: sleet and snow were reported at wet bulbs of 1.7 C and rain at 0-2 C, so no surface
-    threshold separates them (the air aloft decides); before this every wintry report was typed rain.
-    The wet bulb's half of the share is half snow at 0.8 C (it was 0.5 C)."""
+    Until 1 Jan 2027 the first view was the snow the model itself has falling within 30 km. It had none
+    over Dunstable that morning, with its snow line coming down from 500 m at 08:00 to 50 m at 11:00,
+    and the radar showed rain while it snowed. Held against 600 reports written by people at British and
+    Irish airports (124 hours from 11 Nov 2026 to 1 Jan 2027, 60 of them cold hours with rain only; each
+    airport left out of the analysis in turn): of the 39 of sleet and snow 14 are found instead of 8, with
+    rain called wintry 20 times instead of 19. Most are still missed: rain at 0 to 2 C is common here, and
+    neither the ground nor the model tells it from sleet for sure. What somebody sees does (below).
+
+    Then the reports of what is falling, from the airports (metar_phase) and from people (now.seen):
+    each pulls the share round it towards what was seen (`nudge`), the ground truth close by."""
     from scipy import ndimage
     t2 = np.nan_to_num(t2, nan=10.0)
     tw = wet_bulb(t2, np.nan_to_num(td2, nan=10.0))
-    sf_wb = np.clip((1.6 - tw) / 1.6, 0, 1)
-    pr = np.nan_to_num(model.get('precip_rate', np.zeros_like(t2)))
+    air = np.clip((WARM_TW - tw) / WARM_TW, 0, 1)
+    line = np.asarray(model['wbfz'], np.float32) if 'wbfz' in model else np.full(t2.shape, np.nan, np.float32)
+    low = np.clip((LINE_M - np.nan_to_num(line)) / LINE_M, 0, 1)
+    sf = np.interp(np.where(np.isfinite(line), 0.5 * low + 0.5 * air, air), PHASE_X, PHASE_Y)
     frz = np.zeros(t2.shape, bool)
-    if 'snow_rate' in model:
+    if 'snow_rate' in model and 'precip_rate' in model:
+        pr = np.nan_to_num(model['precip_rate'])
         wet = (pr >= 0.05).astype(np.float32)
         share = np.clip(np.nan_to_num(model['snow_rate']) / np.maximum(pr, 1e-6), 0, 1) * wet
         size = 2 * reach_cells + 1
         w = ndimage.uniform_filter(wet, size=size, mode='nearest')
         s = ndimage.uniform_filter(share, size=size, mode='nearest')
-        near = w > 1e-3
-        sf_model = np.where(near, s / np.maximum(w, 1e-6), 0)
-        sf = np.where(near, 0.5 * sf_model + 0.5 * sf_wb, sf_wb)
-        frz = near & (sf_model < 0.2) & (t2 <= 0)
-    else:
-        sf = sf_wb
+        frz = (w > 1e-3) & (s / np.maximum(w, 1e-6) < 0.2) & (t2 <= 0)
     if reports and nudge is not None:                     # what the airports see falling
         st, fz_st = [], []
         for o in reports:
             share, fz = metar_phase(o.get('wx'))
-            if share is None or 'gx' not in o:
+            if share is None or 'gx' not in o or (share > 0 and o.get('auto') and (o.get('temp') or 0) >= WARM_SNOW):
                 continue
             gy, gx = int(o['gy']), int(o['gx'])
             if 0 <= gy < sf.shape[0] and 0 <= gx < sf.shape[1]:

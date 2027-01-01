@@ -16,13 +16,14 @@ const stamp = (iso) => iso.replace(/[-:]/g, '').slice(0, 13);            // lib/
 export function radarFrames(index, at, km = '') {
   const typed = new Set(index?.pastTyped || []);
   const cut = (q) => `/api/location/radar/frame?${q}&${at}`;
+  const kinds = (t) => cut(`src=radar&t=${t}&kind=type`) + (index?.told?.[t] ? `&v=${index.told[t]}` : '');      // (told again: another address)
   const images = (index?.past || []).map((t) => ({
-    kind: 'radar', valid: Date.parse(t), url: cut(`src=radar&t=${stamp(t)}`) + km, typeUrl: typed.has(t) ? cut(`src=radar&t=${stamp(t)}&kind=type`) : null,
+    kind: 'radar', valid: Date.parse(t), url: cut(`src=radar&t=${stamp(t)}`) + km, typeUrl: typed.has(t) ? kinds(stamp(t)) : null,
   }));
   const real = new Set(images.map((f) => f.valid));
   const between = (index?.between || []).map((b) => ({
     kind: 'between', valid: Date.parse(b.valid), from: Date.parse(b.from), to: b.to ? Date.parse(b.to) : null,
-    url: cut(`src=radar&t=${b.t}`) + km, typeUrl: cut(`src=radar&t=${b.t}&kind=type`),
+    url: cut(`src=radar&t=${b.t}`) + km, typeUrl: kinds(b.t),
   })).filter((f) => !real.has(f.valid));
   /* MWUK SHORT's first hours have the radar in them and are made again as newer images come in: `r`, the image's time, gives them
      another address then */

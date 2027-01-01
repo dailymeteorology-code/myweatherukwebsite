@@ -1371,6 +1371,9 @@ export function mountModelData(app) {
     'now_t2', 'now_td2', 'now_rh2', 'now_wind10', 'now_wdir10', 'now_gust10', 'now_mslp', 'now_windchill', 'now_feels', 'now_tcc', 'now_vis', 'now_wx',
     'now_ptype', 'radar_type']);
 
+  /* the radar's kinds are told again as the analysis comes in and when somebody reports what is falling: kept by a browser for two minutes only */
+  const TOLD = 'public, max-age=120', TOLD_AGAIN = new Set(['now_ptype', 'radar_type']);
+
   /* observed days (mdata/now.py): each day's extremes, rainfall total and lightning, kept for good */
   const OBS_DIR = path.join(DATA, 'observed');
   const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -1421,10 +1424,10 @@ export function mountModelData(app) {
   app.get('/api/modeldata/live/:product/:time', (req, res) => {
     const { product, time } = req.params;
     const f = path.join(DATA, 'live', product, time);
-    if (BETWEEN.has(product) && /\.bin$/.test(time) && BETWEEN_RE.test(time.slice(0, -4))) return sendGz(res, f);
+    if (BETWEEN.has(product) && /\.bin$/.test(time) && BETWEEN_RE.test(time.slice(0, -4))) return sendGz(res, f, product === 'radar_mid' ? IMMUTABLE : TOLD);
     const m = /^(\d{8}T\d{4})\.(jpg|png|bin)$/.exec(time);
     if (!LIVE_PRODUCTS.has(product) || !m) return res.status(400).end();
-    if (m[2] === 'bin') return sendGz(res, f, product.startsWith('now_') && madeAgain(m[1]) ? 'no-cache' : IMMUTABLE);
+    if (m[2] === 'bin') return sendGz(res, f, TOLD_AGAIN.has(product) ? TOLD : product.startsWith('now_') && madeAgain(m[1]) ? 'no-cache' : IMMUTABLE);
     res.sendFile(f, { headers: { 'Cache-Control': IMMUTABLE } }, (e) => { if (e && !res.headersSent) res.status(404).end(); });
   });
 

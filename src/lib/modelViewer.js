@@ -935,7 +935,8 @@ function imageCanvas(frame, varKey, cache) {
     (lib/radarTimeline), which says so in its head (`made`). */
 export async function loadLive(product, t, ext, signal) {
   const between = betweenTime(t);
-  const url = between ? `${API}/live/${product}_mid/${t}.${ext}` : `${API}/live/${product}/${t.replace(/[-:]/g, '').slice(0, 13)}.${ext}`;
+  const told = product === 'radar_type' ? '?v=2' : '';                       // (browsers were told to keep the kinds for a day until 1 Jan 2027: another address)
+  const url = between ? `${API}/live/${product}_mid/${t}.${ext}${told}` : `${API}/live/${product}/${t.replace(/[-:]/g, '').slice(0, 13)}.${ext}${told}`;
   const valid = new Date(between ?? t).toISOString();
   if (ext === 'bin') {
     const f = await loadBin(url, signal, { valid, live: product });

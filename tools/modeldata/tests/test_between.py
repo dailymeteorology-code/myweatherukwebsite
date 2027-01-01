@@ -108,6 +108,10 @@ def test_the_pictures_between_and_after(live):
         assert h['rate_hi'] == B.RT_HI
         assert ((typed > 0) == (np.nan_to_num(r) >= 0.05))[ok].mean() > 0.9999      # the same rain in each of the layers
     assert B.update(now).startswith('0 pictures')                        # none is made twice
+    f = live / 'now_ptype' / f'{B._stamp(T0 + 15 * MIN)}.bin'
+    later = f.stat().st_mtime + 60
+    os.utime(f, (later, later))                                          # its kinds told again (a report of snow): so are those of the pictures made from it
+    assert B.update(now).startswith('3 pictures')
 
 
 def test_the_next_image_replaces_what_was_carried_on(live, monkeypatch):
