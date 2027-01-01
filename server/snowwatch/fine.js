@@ -16,7 +16,7 @@ import { projection } from '../../src/lib/modelGrids.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), GEO = path.join(HERE, '..', '..', 'public', 'geo');
 const HOUR = 3600e3, gzip = promisify(zlib.gzip);
-const [F, RUNS] = ['F', 'RUNS'].map((k) => Number(new RegExp(`^${k} = (\\d+)`, 'm').exec(fs.readFileSync(path.join(HERE, 'fine.py'), 'utf8'))[1]));
+const numberIn = (k, file) => Number(new RegExp(`^${k} = (\\d+)`, 'm').exec(fs.readFileSync(path.join(HERE, file), 'utf8'))[1]), RUNS = numberIn('RUNS', 'fine.py');
 const BASE = 'https://met-office-uk-ensemble-model-data.s3.eu-west-2.amazonaws.com/uk-ensemble', REACH = 126 * HOUR, WHOLE = 2.6 * HOUR;
 const FIELDS = ['snow_depth_water_equivalent', 'temperature_at_screen_level', 'wind_gust_at_10m_max-PT01H', 'snowfall_accumulation-PT01H'];
 const tag = (t) => `${new Date(t).toISOString().slice(0, 16).replace(/[-:]/g, '')}Z`;
@@ -73,9 +73,26 @@ export function valuesOf(meta, bytes) {
   };
 }
 
-/** Everything about the detailed maps of one watch. `run(args)`: fine.py with them; `whole(files)`: are they all there? */
-export function detailed({ dir, event, first, last, end, places, run, whole, state, say }) {
-  const file = path.join(dir, 'fine.json'), uk = path.join(dir, 'uk'), failed = {};
+/** The same of a watch of days (days_fine.py), whose layers are each day's own (d0_snow, d1_snow …): { updated, days: [{ date, snow, most, p1, p5, p10, from, to, when }] },
+    `when` the chance that snow falls in each three hours of the day. */
+export function daysOf(meta, bytes) {
+  const t0 = Date.parse(meta.from_), at = (h) => (h == null ? null : new Date(t0 + h * HOUR).toISOString());
+  return { updated: meta.updated, days: meta.days.map(({ date }, d) => {
+    const v = {};
+    meta.layers.forEach((l, i) => { if (l.day === d) v[l.id.slice(`d${d}_`.length)] = bytes[i] === 255 ? null : l.unit === 'cm' ? meta.cm[bytes[i]] ?? null : bytes[i]; });
+    return { date, snow: v.snow, most: v.snow_most, p1: v.snow_1, p5: v.snow_5, p10: v.snow_10, from: at(v.first), to: at(v.last), when: Array.from({ length: 8 }, (_, q) => v[`fall_${q}`]) };
+  }) };
+}
+/** Such a place with one day's numbers as its own: the likeliest of the days not over yet, the later of two that are alike. */
+export function dayOf(v, now) {
+  const left = v.days.filter((x) => now < Date.parse(`${x.date}T00:00:00Z`) + 24 * HOUR && x.p1 != null);
+  const one = left.reduce((a, x) => (!a || x.p1 >= a.p1 ? x : a), null);
+  return one ? { updated: v.updated, ...one, days: left } : null;
+}
+
+/** Everything about the detailed maps of one watch. `run(args)`: its engine with them (`file`: fine.py, or days_fine.py for a watch of days); `whole(files)`: are they all there? */
+export function detailed({ dir, event, first, last, end, places, file: engine = 'fine.py', run, whole, state, say }) {
+  const F = numberIn('F', engine), file = path.join(dir, 'fine.json'), uk = path.join(dir, 'uk'), failed = {};
   let had = null;
   /* its numbers as they are now; those of another event, or made another way, do not count */
   function meta() {
@@ -94,7 +111,7 @@ export function detailed({ dir, event, first, last, end, places, run, whole, sta
     if (k < 0) return null;
     const fh = await fs.promises.open(path.join(dir, m.file), 'r'), n = squares().n, b = Buffer.alloc(m.layers.length);
     try { await Promise.all(m.layers.map((_, i) => fh.read(b, i, 1, i * n + k))); } finally { await fh.close(); }
-    return valuesOf(m, b);
+    return m.kind === 'days' ? daysOf(m, b) : valuesOf(m, b);
   }
   /* what the page needs of it, with the towns' values */
   let page = { of: null, text: 'null' };

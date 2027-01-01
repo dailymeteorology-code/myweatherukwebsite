@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENSEMBLES, cellsRound, newest, placeOf, runsOf, waiting } from './snowwatch/index.js';
-import { SQ as FINE_SQ, squareAt, ukLast, ukRuns, valuesOf } from './snowwatch/fine.js';
+import { SQ as FINE_SQ, dayOf, daysOf, squareAt, ukLast, ukRuns, valuesOf } from './snowwatch/fine.js';
 import { outlookOf } from './snowwatch/outlook.js';
 import { scenariosOf, trendOf } from './snowwatch/scenarios.js';
 import { SQ as PAGE_SQ, toLonLat, toMap } from '../src/lib/snowFine.js';
 import { KINDS, SURE, VOTES, chanceAt, chanceField, fieldAt, inOrder, lowAt, nearPlace, passing, piecesOf, reach, seatPlan, snowShare, stripOf, townOrder, valueAt, voteLayout, voters, wayOf, withPlace, yesOf } from '../src/lib/snowWatch.js';
+import { byChance, firstDay, hoursOf, movedOf, regionsOf } from '../src/lib/snowDays.js';
 import { apart, bandsOf, columnAt, columnsOf, driftLayout, ifItSnows, modelsOf, reached, seriesOf, sureWord, wayWords, waysOf, windowLayout } from '../src/lib/snowPlace.js';
 
 const at = Date.parse, H = 3600e3, SPAN = { first: at('2026-12-28T00:00Z'), last: at('2027-01-01T12:00Z') };
@@ -226,9 +227,59 @@ test('the scenarios: gaining and losing by more than chance, the snow by the nam
   assert.deepEqual(a.by, [{ id: 'ifs', n: 41, of: 51 }, { id: 'gefs', n: 0, of: 31 }]);
 });
 
-test('the event on file is whole: its days, the runs it takes, the places and the parts of the map', () => {
-  const e = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'snowwatch', 'event.json'), 'utf8'));
+const eventOf = (file) => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'snowwatch', file), 'utf8'));
+test('the event on file is whole: its days, the runs it takes and its places', () => {
+  const e = eventOf('event.json');
   assert.ok(e.runs.map(at).every(Number.isFinite) && at(e.runs[0]) < at(e.runs[1]) && at(e.ends) > at(e.runs[1]));
+  assert.ok(e.places.length >= 10 && e.places.every(([n, la, lo]) => n && la > 49 && la < 61 && lo > -11 && lo < 3));
+  assert.equal(new Set(e.places.map(([n]) => n)).size, e.places.length);
+  if (e.kind !== 'days') return;
+  assert.ok(e.dates.includes(e.main) && e.dates.every((d, i) => at(`${d}T00:00Z`) === at(e.totals[0]) + 24 * i * H) && at(e.totals[1]) === at(e.totals[0]) + 24 * e.dates.length * H, 'day after day, and the totals over just them');
+});
+
+test('a watch of days: each day has its own numbers, and a place speaks with the likeliest of the days left', () => {
+  const layers = [0, 1].flatMap((day) => [['snow', 'cm'], ['snow_most', 'cm'], ['snow_1', '%'], ['snow_5', '%'], ['snow_10', '%'], ...Array.from({ length: 8 }, (_, q) => [`fall_${q}`, '%']), ['first', 'h'], ['last', 'h']].map(([id, unit]) => ({ id: `d${day}_${id}`, unit, day })));
+  const meta = { updated: 'u', from_: '2027-01-02T00:00Z', cm: [0, 1, 2, 3], layers, days: [{ date: '2027-01-02' }, { date: '2027-01-03' }] };
+  const v = daysOf(meta, [1, 2, 40, 5, 0, 0, 0, 0, 0, 30, 60, 10, 0, 255, 255, 2, 3, 40, 20, 5, 0, 10, 70, 80, 20, 0, 0, 0, 30, 39]);
+  assert.deepEqual(v.days.map((d) => [d.date, d.snow, d.most, d.p1, d.from, d.to]), [['2027-01-02', 1, 2, 40, null, null], ['2027-01-03', 2, 3, 40, '2027-01-03T06:00:00.000Z', '2027-01-03T15:00:00.000Z']]);
+  assert.deepEqual(v.days[1].when, [0, 10, 70, 80, 20, 0, 0, 0]);
+  assert.equal(dayOf(v, at('2027-01-02T09:00Z')).date, '2027-01-03', 'alike: the later one');
+  v.days[0].p1 = 60;
+  assert.equal(dayOf(v, at('2027-01-02T09:00Z')).date, '2027-01-02');
+  assert.equal(dayOf(v, at('2027-01-03T00:30Z')).date, '2027-01-03', 'a day that is over says nothing more');
+  assert.equal(dayOf(v, at('2027-01-04T00:30Z')), null);
+});
+
+test('a watch of days: every forecast at a place, day by day', () => {
+  const of = [['snow', 2, 0.01], ['rain', 2, 0.1], ['ice', 2, 1], ['gust', 2, 0.1], ['deep', 8, 0.1], ['fall', 8, 0.1], ['rain6', 8, 0.1], ['ice6', 8, 1], ['gust6', 8, 0.1], ['t2', 8, 0.1]], many = of.reduce((s, [, n]) => s + n, 0), a = new Int16Array(2 * many);
+  const put = (f, k, i, v) => { let o = 0; for (const [id, n] of of) { if (id === k) { a[f * many + o + i] = v; return; } o += n; } };
+  put(0, 'snow', 1, 320); put(0, 'fall', 6, 20); put(1, 'snow', 0, -32768);
+  const dates = ['2027-01-02', '2027-01-03'], hours = Array.from({ length: 8 }, (_, k) => new Date(at('2027-01-02T00:00Z') + 6 * k * H).toISOString());
+  const p = placeOf({ of, forecasts: 2, dates, hours, updated: 'u', history: [{ at: 'x', cells: [[10], [40]] }] }, [{ w: 1, k: 0, a }], 52, -1);
+  assert.deepEqual(p.days.map((d) => d.date), dates);
+  assert.deepEqual([p.days[0].snow, p.days[1].snow], [[0, null], [3.2, 0]], 'a forecast without that day has nothing for it');
+  assert.equal(p.days[1].six.length, 4);
+  assert.deepEqual(p.days[1].six.map((s) => s.snow), [0, 0, 50, 0]);
+  assert.equal(p.days[1].six[0].at, hours[4]);
+  assert.deepEqual(p.days.map((d) => d.history[0].pct), [10, 40]);
+});
+
+test('a watch of days on the page: the regions from north to south, how likely in words, the change, and the hours', () => {
+  const day = { regions: [{ id: 'wales', pct: [5, 40, 55], when: [] }, { id: 'n-scotland', pct: [20, 60, 20], when: [] }, { id: 'southeast', pct: [0, 3, 97], when: [] }] }, rows = regionsOf(day), by = byChance(rows);
+  assert.deepEqual(rows.map((r) => [r.id, r.chance]), [['n-scotland', 80], ['wales', 45], ['southeast', 3]]);
+  assert.deepEqual([by.likely, by.possible, by.rest].map((l) => l.map((r) => r.id)), [['n-scotland'], ['wales'], ['southeast']]);
+  const history = [['2027-01-01T06:00:00Z', [0, 20]], ['2027-01-01T14:00:00Z', [0, 30]], ['2027-01-01T18:00:00Z', [5, 40]]].map(([t, v]) => ({ at: t, days: [{ wales: v }] }));
+  assert.deepEqual(movedOf(history, 0, 'wales', '2027-01-01T18:00:00Z'), { by: 25, at: '2027-01-01T06:00:00Z' });
+  assert.equal(movedOf(history.slice(1), 0, 'wales', '2027-01-01T18:00:00Z'), null, 'nothing old enough to compare with');
+  assert.equal(hoursOf([0, 10, 60, 70, 45, 10, 0, 0]), '06:00–15:00');
+  assert.equal(hoursOf([5, 5, 5, 5, 5, 5, 5, 5]), null);
+  assert.equal(hoursOf([50, 60, 60, 60, 60, 60, 60, 60]), 'All day');
+  const e = { dates: ['2027-01-02', '2027-01-03'], main: '2027-01-03' };
+  assert.deepEqual(['2027-01-01T20:00Z', '2027-01-02T12:00Z', '2027-01-04T02:00Z'].map((t) => firstDay(e, at(t))), Array(3).fill('2027-01-03'));
+});
+
+test('a storm’s event is whole: its days, its paths and the parts of the map', () => {
+  const e = eventOf('storm-eric.json');
   assert.ok(at(e.track[0]) < at(e.track[1]) && at(e.totals[0]) < at(e.totals[1]));
   assert.ok(e.places.length >= 10 && e.places.every(([n, la, lo]) => n && la > 49 && la < 61 && lo > -11 && lo < 3));
   assert.ok(e.paths.every((p) => p.id && p.name && p.short));

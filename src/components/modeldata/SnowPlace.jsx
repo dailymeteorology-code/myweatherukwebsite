@@ -26,7 +26,7 @@ export function usePlace(watch, again) {
       try {
         const r = await fetch(`/api/snow-watch/place?lat=${lat}&lon=${lon}`, { cache: 'no-store', signal: ac.signal }), j = await r.json().catch(() => ({}));
         if (ac.signal.aborted) return;
-        if (r.ok && j.updated === watch.updated && j.snow.length === watch.lines.length) { setGot({ watch, place: { name, region, lat, lon }, data: j }); return; }
+        if (r.ok && j.updated === watch.updated && (j.days ? j.days[0] : j).snow.length === watch.lines.length) { setGot({ watch, place: { name, region, lat, lon }, data: j }); return; }
         if (r.ok && j.updated > watch.updated) { again(); return; }                 // the page asks for the newer numbers, and this is asked again with them
         if (r.status === 404) { setGot({ watch, place: { name, region, lat, lon }, err: j.error || 'Snow Watch covers the UK and Ireland.' }); return; }
         throw new Error(`HTTP ${r.status}`);
@@ -154,7 +154,7 @@ function Drift({ t, phone, watch, cols, kinds, hot, setHot }) {
 /* a pane for every six hours, with snow in it as high as the chance of some */
 const IN_PANE = { rain: 'Rain', ice: 'Ice', gust: 'Gusts of 50 mph or more' };
 function Panes({ t, phone, six, kinds, simple }) {
-  const [ref, W] = useWidth(), k = phone ? 0.94 : 1.08, foot = simple ? 0 : 19 * k, H = (phone ? 262 : 292) + 2 * foot, others = kinds.filter((q) => q !== 'snow');
+  const [ref, W] = useWidth(), k = phone ? 0.94 : 1.08, foot = simple ? 0 : 19 * k, rows = Math.ceil(six.length / 4), H = Math.round(rows > 1 ? (phone ? 262 : 292) * (rows / 2) + rows * foot : (phone ? 170 : 196) + foot), others = kinds.filter((q) => q !== 'snow');
   const lay = useMemo(() => (W ? windowLayout(six, W, H, k, foot) : null), [six, W, H, k, foot]);
   const draw = useMemo(() => () => (ctx) => drawWindow(ctx, { W, H, six, kinds, light: t.light, k, lay }), [W, H, six, kinds, t.light, k, lay]);
   return (
@@ -266,16 +266,17 @@ export default function SnowPlace({ t, phone, spot, watch, kinds, simple, hot, s
           <div style={part}>
             <Numbers t={t} phone={phone} simple={simple} cols={cols} pct={pct} fine={fine} />
             {!simple && <Drift t={t} phone={phone} watch={watch} cols={cols} kinds={kinds} hot={hot} setHot={setHot} />}
-            {!simple && <Models t={t} phone={phone} watch={watch} cols={cols} />}
+            {!simple && watch.paths && <Models t={t} phone={phone} watch={watch} cols={cols} />}
             {!simple && <Moved t={t} phone={phone} rows={got.data.history} />}
           </div>
           <div style={part}>
             <Panes t={t} phone={phone} six={got.data.six} kinds={kinds} simple={simple} />
-            {!simple && <Ways t={t} phone={phone} watch={watch} place={got.place} cols={cols} />}
+            {!simple && watch.paths && <Ways t={t} phone={phone} watch={watch} place={got.place} cols={cols} />}
+            {!simple && !watch.paths && <Models t={t} phone={phone} watch={watch} cols={cols} />}
           </div>
         </div>
       )}
-      {cols && <p style={{ margin: '14px 0 0', fontSize: 12, lineHeight: 1.45, color: t.ink2 }}>{fine ? 'The large number comes from the detailed maps above. The columns, the panes and the paths are the global forecasts, which work in boxes of about 25 km.' : 'The forecasts work in boxes of about 25 km. Hills inside such a box get more snow than it says, and coasts and towns often less.'}</p>}
+      {cols && <p style={{ margin: '14px 0 0', fontSize: 12, lineHeight: 1.45, color: t.ink2 }}>{fine && !watch.paths ? 'The large number comes from the detailed map. The columns and the panes are the global forecasts, which work in boxes of about 25 km.' : fine ? 'The large number comes from the detailed maps above. The columns, the panes and the paths are the global forecasts, which work in boxes of about 25 km.' : 'The forecasts work in boxes of about 25 km. Hills inside such a box get more snow than it says, and coasts and towns often less.'}</p>}
     </section>
   );
 }

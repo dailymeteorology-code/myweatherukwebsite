@@ -59,8 +59,10 @@ def at(s):
 
 
 T0, T1 = map(at, EVENT['totals'])                                  # the days whose gusts and snow are counted
-A0, A1 = map(at, EVENT['track'])                                   # the hours in which the low is followed
-TM = [A0 + 3 * k * H for k in range(int((A1 - A0) / H) // 3 + 1)]
+A0, A1 = map(at, EVENT.get('track') or EVENT['totals'])            # the hours in which the low is followed
+# a watch of days (days.py) follows no low: no pressure is fetched for it, and the gusts only where they cost little
+TM = [A0 + 3 * k * H for k in range(int((A1 - A0) / H) // 3 + 1)] if EVENT.get('track') else []
+GUSTY = {'ifs', 'mogreps', 'gefs', 'icon'} if TM else {'ifs', 'gefs'}
 HRS = np.array([(t - A0) / H for t in TM])
 SIX = [T0 + 6 * k * H for k in range(int((T1 - T0) / H) // 6 + 1)]    # the hours at which rain so far and the temperature are taken
 WET = .2                                                            # mm in the 12 hours before: the ground is wet
@@ -68,7 +70,7 @@ LA, NA = np.arange(68, 35.9, -.25), np.arange(-62, 30.1, .25)      # the Atlanti
 LB, NB = np.arange(61.5, 48.4, -.25), np.arange(-12, 4.1, .25)     # the British Isles: gusts, snow, rain and ice
 CELLS = json.loads((HERE / 'cells.json').read_text(encoding='utf-8'))
 SOUTH, ISLES = np.array(CELLS['south']), np.array(CELLS['isles'])
-GUIDE = np.array([[(at(t) - A0) / H, la, lo] for t, la, lo in EVENT['guide']])
+GUIDE = np.array([[(at(t) - A0) / H, la, lo] for t, la, lo in EVENT.get('guide', [])])
 MPH = 2.236936
 R, KM = 6371.0, 111.195
 
@@ -237,7 +239,7 @@ class Part:
 
     def hours(self, every):
         """The ends of the stretches of `every` hours that make up the days watched."""
-        return [T0 + every * (k + 1) * H for k in range(int((T1 - T0) / H) // every)]
+        return [t for t in (T0 + every * (k + 1) * H for k in range(int((T1 - T0) / H) // every)) if t > self.run]
 
     def blow(self, m, g, t):                                       # m/s, in the hours to t
         k = next(k for k, s in enumerate(SIX) if t <= s) - 1
@@ -458,7 +460,7 @@ def icon(p):
     far = np.full((p.n, len(TM), int(west.sum())), np.nan, 'f4')
     part = {}
     jobs = [(eu, 'PMSL', t, e) for t in ts for e in range(1, 41)] + [(gl, 'PS', t, e) for t in p.times(6) for e in range(1, 41)]
-    jobs += [(eu, 'VMAX_10M', t, e) for t in p.hours(1) for e in range(1, 41)]
+    jobs += [(eu, 'VMAX_10M', t, e) for t in p.hours(1) for e in range(1, 41) if 'icon' in GUSTY]
     jobs += [(eu, f, t, e) for f in ('SNOW_GSP', 'SNOW_CON', 'TOT_PREC', 'T_2M') for t in six for e in range(1, 41)]
 
     def use(j, raw):
@@ -591,7 +593,7 @@ def mogreps(p):
     base = f'https://met-office-global-ensemble-model-data.s3.eu-west-2.amazonaws.com/global-ensemble/{p.run:%Y/%m/%d}/T{p.run:%H}00Z/'
     P, S, G, M = 'pressure_at_mean_sea_level', 'snowfall_accumulation-PT01H', 'wind_gust_at_10m_max-PT01H', 'landsea_mask'
     L, C, D = 'rainfall_accumulation-PT01H', 'temperature_at_screen_level', 'snow_depth_water_equivalent'
-    jobs = [(t, P) for t in p.times(3)] + [(t, f) for f in (S, L, G) for t in p.hours(1)] + [(t, f) for f in (C, D) for t in p.look()]
+    jobs = [(t, P) for t in p.times(3)] + [(t, f) for f in ((S, L, G) if 'mogreps' in GUSTY else (S, L)) for t in p.hours(1)] + [(t, f) for f in (C, D) for t in p.look()]
     lock = threading.Lock()                                        # HDF5 one thread at a time; the fetching itself side by side
     seen, six, flakes = np.zeros(p.n, int), np.zeros_like(p.fell), np.zeros_like(p.fell)
     where = {}
@@ -920,7 +922,7 @@ def path_of(lat):
     return len(EVENT['paths']) - 1
 
 
-EDGES = [q['below'] for q in EVENT['paths'] if 'below' in q]
+EDGES = [q['below'] for q in EVENT.get('paths', []) if 'below' in q]
 
 
 def share(n):
@@ -963,14 +965,14 @@ SHORE = [np.where(_km <= 60, q, own) for q, own in zip(_near, np.indices(_km.sha
 
 
 def lying(ens, z):
-    """The snow on the ground in cm at each of SIX [member, hour, lat, lon]."""
+    """The snow on the ground in cm at each of the hours given, of SIX or a part of them [member, hour, lat, lon]."""
     deep, water, T = z['deep'], z['water'], (z['t2'][:, 1:] + z['t2'][:, :-1]) / 2
     fall, own = np.maximum(np.diff(z['flakes'], axis=1), 0), bool(np.isfinite(deep).any())
     if own and ens not in STEP:
         return deep
     out = np.zeros_like(z['flakes'])
     if np.isfinite(water).any():                                   # more water in it is new snow; when some has gone, as much of the depth has
-        for k in range(1, len(SIX)):
+        for k in range(1, out.shape[1]):
             was, now = water[:, k - 1], water[:, k]
             out[:, k] = np.where(now >= was, out[:, k - 1] + (now - was) * np.interp(T[:, k - 1], *DENSE), out[:, k - 1] * now / np.maximum(was, 1e-6))
         return np.where(np.isfinite(water).all(1, keepdims=True), out, np.nan)
@@ -979,7 +981,7 @@ def lying(ens, z):
     r, thaw, off = LIES[ens]
     if own:
         out[:, 0] = deep[:, 0]
-    for k in range(1, len(SIX)):
+    for k in range(1, out.shape[1]):
         d = np.maximum(out[:, k - 1] + fall[:, k - 1] * np.interp(T[:, k - 1], KNOTS, r) - thaw * np.maximum(T[:, k - 1] - off, 0), 0)
         out[:, k] = np.clip(d, np.where(deep[:, k] > 0, deep[:, k] - STEP[ens], 0), deep[:, k] + STEP[ens]) if own else d
     return np.where(np.isfinite(T).all(1, keepdims=True) & np.isfinite(z['flakes']).all(1, keepdims=True), out, np.nan)

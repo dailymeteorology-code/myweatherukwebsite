@@ -40,9 +40,12 @@ const bytes = (u) => fetch(u, { signal: AbortSignal.timeout(25e3) }).then((r) =>
 async function watched(now) {
   const j = await fetch('/api/snow-watch', { cache: 'no-cache', signal: AbortSignal.timeout(25e3) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))), f = j.fine, ends = Date.parse(j.watch?.event?.ends);
   if (!f?.stamp || !(ends > now) || now - Date.parse(f.updated) > FROM) return null;
-  const key = `watch ${f.stamp}`; if (snap?.key === key) return snap;
-  land ||= await bytes('/geo/isles-land.bin').then((b) => new Uint16Array(b)); const [p1, first, last] = await Promise.all(['snow_1', 'first', 'last'].map((id) => bytes(`/api/snow-watch/map/${f.stamp}/${id}`).then((b) => new Uint8Array(b))));
-  return { key, watch: true, name: j.watch.event.name, days: j.watch.event.days, updated: Date.parse(f.updated), members: f.forecasts?.snow || null, from: Date.parse(f.from_), until: ends, fine: { land, p1, first, last }, p: await inTurns(onGrid(land, p1)) };
+  /* a watch of chosen days (1 Jan 2027): the day it is, while that is one of them, or else the day the watch is for */
+  const today = new Date(now).toISOString().slice(0, 10), d = f.kind === 'days' ? Math.max(0, f.days.findIndex((x) => x.date === (f.days.some((y) => y.date === today) ? today : j.watch.event.main))) : -1, on = d >= 0 ? `d${d}_` : '';
+  const days = d >= 0 ? new Date(`${f.days[d].date}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' }) : j.watch.event.days;
+  const key = `watch ${f.stamp} ${on}`; if (snap?.key === key) return snap;
+  land ||= await bytes('/geo/isles-land.bin').then((b) => new Uint16Array(b)); const [p1, first, last] = await Promise.all(['snow_1', 'first', 'last'].map((id) => bytes(`/api/snow-watch/map/${f.stamp}/${on}${id}`).then((b) => new Uint8Array(b))));
+  return { key, watch: true, name: j.watch.event.name, days, updated: Date.parse(f.updated), members: (d >= 0 ? f.days[d].forecasts : f.forecasts?.snow) || null, from: Date.parse(f.from_), until: ends, fine: { land, p1, first, last }, p: await inTurns(onGrid(land, p1)) };
 }
 /* the land squares of 500 m as the mean of each 2 km square; 255 where there is no land. Over a million of them: a piece at a time */
 function* onGrid(runs, v) {

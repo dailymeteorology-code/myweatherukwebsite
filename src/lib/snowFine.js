@@ -38,6 +38,7 @@ export const THEMES = {
 };
 /* the thunderstorm outlook's own levels and colours (lib/stormRisk.js), 36 to a level */
 export const STORMS = { at: [1, 2, 3, 4, 5, 6], words: ['Low', 'Marginal', 'Slight', 'Enhanced', 'Moderate', 'High'], colours: ['#7DD3FC', '#4ADE80', '#FACC15', '#FB923C', '#EF4444', '#C026D3'] };
+/* (a watch of days has each day's own layers: d0_snow, d1_snow_5 …) */
 export const isChance = (id) => /_\d+$|^way_/.test(id);
 export const themeOf = (id) => (id === 'storms' ? 'storms' : id.startsWith('gust') ? 'gust' : 'snow');
 /** The steps and colours a layer is drawn in. */
@@ -192,12 +193,12 @@ export function drawFine(ctx, { W, H, view: v, a, id, ground, light = true, q = 
   ctx.textBaseline = 'alphabetic';
   if (pin) { const [mx, my] = toMap(pin.lon, pin.lat), x = X(mx), y = Y(my); if (x > 0 && x < W && y > 0 && y < H) { taken.push([x - 9 * size, y - 26 * size, x + 9 * size, y + 1]); drawPin(ctx, x, y, 7 * size, light); town(ctx, { name: pin.name, x: mx, y: my }, 1); } }
   const [lx, ly] = toMap(-0.128, 51.507);
-  for (const t of ground.towns) { if (t.pop < least_) break; if (v.m > 130 && t.name !== 'London' && Math.hypot(t.x - lx, t.y - ly) < 24000) continue;      // a borough before its city: only from close by
+  for (const t of ground.towns) { if (t.pop < least_) break; if (v.m > 130 && ((t.name !== 'London' && Math.hypot(t.x - lx, t.y - ly) < 24000) || t.name === 'Milton Keynes')) continue;      // a borough before its city: only from close by
     if (!pin || t.name !== pin.name) town(ctx, t); }
   function town(g, t, own = 0) {
     const x = X(t.x), y = Y(t.y);
     if (x < 6 || x > W - 6 || y < 6 || y > H - 6) return;
-    const s = z * (own || t.pop > 300000 ? 1.12 : t.pop > 80000 ? 1 : 0.92), worth = values && a ? valueAtMap(a, t.x, t.y) : null, val = worth == null || (!isChance(id) && ((id.startsWith('snow') && worth < 0.1) || (id === 'storms' && worth < 1))) ? '' : valueText(id, worth, false);      // (no snow: the name alone)
+    const s = z * (own || t.pop > 300000 ? 1.12 : t.pop > 80000 ? 1 : 0.92), worth = values && a ? valueAtMap(a, t.x, t.y) : null, val = worth == null || (!isChance(id) && ((/^(?:d\d_)?snow/.test(id) && worth < 0.1) || (id === 'storms' && worth < 1))) ? '' : valueText(id, worth, false);      // (no snow: the name alone)
     g.font = `750 ${s}px ${FONT}`;
     const tw = g.measureText(t.name).width; g.font = `850 ${s * 1.08}px ${FONT}`;
     const vw = val ? g.measureText(val).width : 0, half = Math.max(tw, vw) / 2 + 2, tall = s * (val ? 2.25 : 1.1);

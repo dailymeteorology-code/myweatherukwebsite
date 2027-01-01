@@ -77,7 +77,7 @@ export default function LocationSnow({ model }) {
     d = new Date(Date.parse(`${d}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
   }
   /* while Snow Watch follows a low, its finer numbers lead: one place never has two chances for the same snow */
-  const ev = eventSay(model.event), head = ev?.snow && ev.day ? `${ev.title} ${onDay(ev.day, today)}. ${ev.more}, by Snow Watch.` : headline(days, today);
+  const ev = eventSay(model.event), head = ev?.snow && ev.day ? `${ev.title}${ev.days ? '' : ` ${onDay(ev.day, today)}`}. ${ev.more}, by Snow Watch.` : headline(days, today);
 
   return (
     <div className="lw-glass lw-card lw-snow">

@@ -14,6 +14,25 @@ export default function EventCard({ event }) {
   const s = eventSay(event);
   if (!s) return null;
   const e = event;
+  if (s.days) {
+    return (
+      <div id="lw-card-event" className="lw-glass lw-card lx-ev">
+        <div className="lw-title"><Snowflake />{e.name}<span className="lw-title-aside">Snow Watch</span></div>
+        <div className="lx-ev-grid">
+          {s.days.map((x) => (
+            <div key={x.date}>
+              <span>{`${x.name}: chance of 1 cm of snow lying`}</span>
+              <strong>{s.pct(x.p1)}</strong>
+              <small>{x.snow >= 0.95 ? `best estimate ${Math.round(x.snow)} cm, could reach ${s.reach(x.most)} cm` : x.most >= 0.95 ? `could reach ${s.reach(x.most)} cm` : x.most >= 0.5 ? 'under 1 cm at most' : 'none in nearly every forecast'}</small>
+              <Bars rows={[['5 cm', x.p5], ['10 cm', x.p10]]} colour="#c450cf" pct={s.pct} />
+              {x.hours && x.p1 >= 10 && <small>{`Most likely ${x.hours}`}</small>}
+            </div>
+          ))}
+        </div>
+        <div className="lx-ev-ways"><Link className="lx-ev-go" to="/SnowWatch">Open Snow Watch<ChevronRight size={15} /></Link></div>
+      </div>
+    );
+  }
   return (
     <div id="lw-card-event" className="lw-glass lw-card lx-ev">
       <div className="lw-title"><Snowflake />{e.name}<span className="lw-title-aside">Snow Watch</span></div>

@@ -235,7 +235,7 @@ export function mountStatus(app, {
       if (!snow.ok) j = unreachable('Snow Watch');
       else if (!Number.isFinite(at)) j = { state: DEG, text: 'The first one is being made' };
       else { const state = snow.json.wait?.next?.length === 0 ? OK : byAge(now - at, 9 * H, 24 * H); j = { state, text: state === OK ? 'Up to date' : `Last made ${span(now - at)} ago` }; }
-      mwuk.push({ id: 'snowwatch', name: 'Snow Watch', blurb: 'One low in every ensemble: who gets snow, rain, ice and wind', ...j, at: iso(at), atLabel: 'Last made', next: null });
+      mwuk.push({ id: 'snowwatch', name: 'Snow Watch', blurb: 'The chance of snow on the days it watches, from every ensemble', ...j, at: iso(at), atLabel: 'Last made', next: null });
     }
     {
       let j; let at = NaN;

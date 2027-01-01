@@ -512,7 +512,7 @@ const notify = mountNotify(app, { lightning, nowcastFor });
 mountWorldConditions(app);
 mountPatterns(app);
 mountConfidence(app);             // the Forecast Confidence Index, worked out after every patterns run (17 Dec 2026)
-mountSnowWatch(app);              // Snow Watch: one low in every open ensemble, made again with each new run (29 Dec 2026)
+mountSnowWatch(app);              // Snow Watch: the chance of snow in every open ensemble, made again with each new run (29 Dec 2026)
 mountStormTracker(app);           // the live tracker of a named storm: its place, the satellite and the radar round it (30 Dec 2026)
 mountLivestream(app);             // the live stream's show, shared by its windows, and the phones that film for it (30 Dec 2026)
 registerSkyline(app);                                  // the hills round a place, for the picture behind its weather

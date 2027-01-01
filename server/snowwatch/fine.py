@@ -37,7 +37,7 @@ RUNS = 12                                                          # how many of
 WEIGHT = dict(mogreps_uk=.5, detailed=.15, coarse=.35)
 BASE = 'https://met-office-uk-ensemble-model-data.s3.eu-west-2.amazonaws.com/uk-ensemble/'
 T0, T1, H = E.T0, E.T1, E.H
-STORM = E.at(E.EVENT['storm'][0]) + 15 * H                          # a detailed run counts when it goes on until the storm is through the south
+STORM = E.at(E.EVENT['storm'][0]) + 15 * H if 'storm' in E.EVENT else T1                          # a detailed run counts when it goes on until the storm is through the south
 # the UK grid's rows and columns that these maps take, and the ground on squares of 500 m
 J0, I0 = 106, 296
 G = np.load(E.HERE / 'ground.npz')

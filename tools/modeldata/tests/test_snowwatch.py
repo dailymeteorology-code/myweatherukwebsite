@@ -1,14 +1,18 @@
 """Snow Watch's engine (server/snowwatch/engine.py): the snow that lies on the ground in each forecast, how much of it is new, and what it votes."""
 import importlib.util
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+# a storm's watch, whatever event is being watched now
+os.environ['SNOWWATCH_EVENT'] = str(Path(__file__).resolve().parents[3] / 'server' / 'snowwatch' / 'storm-eric.json')
 spec = importlib.util.spec_from_file_location('snowwatch_engine', Path(__file__).resolve().parents[3] / 'server' / 'snowwatch' / 'engine.py')
 E = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(E)
+del os.environ['SNOWWATCH_EVENT']
 N = len(E.SIX)
 
 

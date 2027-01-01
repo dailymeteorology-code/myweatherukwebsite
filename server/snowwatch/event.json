@@ -1,35 +1,19 @@
 {
-  "id": "new-year-2027",
-  "name": "Storm Éric",
-  "about": "Where Storm Éric could go, and the snow and wind it could bring",
-  "question": "Will it snow in the south?",
-  "south": "southern England and Wales",
-  "days": "1 and 2 January",
-  "totals": ["2027-01-01T00:00Z", "2027-01-03T00:00Z"],
-  "track": ["2026-12-31T00:00Z", "2027-01-03T00:00Z"],
-  "storm": ["2027-01-01T00:00Z", "2027-01-02T06:00Z"],
-  "runs": ["2026-12-29T00:00Z", "2027-01-01T00:00Z"],
-  "ends": "2027-01-03T00:00Z",
-  "meridian": -2,
-  "along": [
-    ["Saint-Malo", 48.65], ["Cherbourg", 49.64], ["Bournemouth", 50.72], ["Salisbury", 51.07], ["Swindon", 51.56], ["Cheltenham", 51.9], ["Birmingham", 52.48], ["Stoke", 53.0],
-    ["Manchester", 53.48], ["Skipton", 53.96], ["Hexham", 54.97], ["Berwick", 55.77], ["Aberdeen", 57.15]
-  ],
-  "guide": [
-    ["2026-12-31T00:00Z", 55.5, -45.8], ["2026-12-31T06:00Z", 56.0, -36.5], ["2026-12-31T12:00Z", 55.8, -29.5], ["2026-12-31T18:00Z", 54.8, -21.5],
-    ["2027-01-01T00:00Z", 53.0, -14.0], ["2027-01-01T06:00Z", 51.2, -6.5], ["2027-01-01T12:00Z", 50.0, -0.2], ["2027-01-01T18:00Z", 50.0, 5.5],
-    ["2027-01-02T00:00Z", 50.5, 10.2], ["2027-01-02T06:00Z", 51.5, 15.0], ["2027-01-02T12:00Z", 52.5, 18.2], ["2027-01-03T00:00Z", 54.0, 24.0]
-  ],
-  "paths": [
-    { "id": "france", "name": "Across northern France", "short": "France", "below": 49.9 },
-    { "id": "coast", "name": "Along the south coast", "short": "South coast", "below": 51.4 },
-    { "id": "midlands", "name": "Across Wales and the Midlands", "short": "Midlands", "below": 53.2 },
-    { "id": "north", "name": "Across northern Britain", "short": "The north", "below": 90 },
-    { "id": "none", "name": "No clear low", "short": "None" }
-  ],
+  "id": "weekend-2027-01-03",
+  "kind": "days",
+  "name": "Weekend snow",
+  "about": "The chance of snow on Saturday and Sunday, for every region and town",
+  "days": "Saturday 2 and Sunday 3 January",
+  "dates": ["2027-01-02", "2027-01-03"],
+  "main": "2027-01-03",
+  "totals": ["2027-01-02T00:00Z", "2027-01-04T00:00Z"],
+  "runs": ["2027-01-01T00:00Z", "2027-01-03T00:00Z"],
+  "ends": "2027-01-04T00:00Z",
   "places": [
-    ["London", 51.507, -0.128], ["Brighton", 50.822, -0.137], ["Canterbury", 51.280, 1.079], ["Southampton", 50.910, -1.404], ["Exeter", 50.726, -3.527], ["Plymouth", 50.376, -4.143],
-    ["Bristol", 51.455, -2.588], ["Cardiff", 51.482, -3.179], ["Brecon", 51.947, -3.391], ["Oxford", 51.752, -1.258], ["Dunstable", 51.886, -0.521], ["Cambridge", 52.205, 0.119],
-    ["Norwich", 52.630, 1.297], ["Birmingham", 52.480, -1.903]
+    ["Buxton", 53.259, -1.911], ["Inverness", 57.478, -4.225], ["Aviemore", 57.195, -3.826], ["Aberdeen", 57.149, -2.094], ["Dundee", 56.462, -2.971], ["Edinburgh", 55.953, -3.188],
+    ["Glasgow", 55.861, -4.250], ["Dumfries", 55.070, -3.605], ["Belfast", 54.597, -5.930], ["Omagh", 54.598, -7.309], ["Newcastle", 54.978, -1.613], ["Carlisle", 54.895, -2.934],
+    ["Leeds", 53.801, -1.549], ["Manchester", 53.481, -2.242], ["Sheffield", 53.381, -1.470], ["Birmingham", 52.480, -1.903], ["Wrexham", 53.046, -2.993], ["Brecon", 51.947, -3.391],
+    ["Cardiff", 51.482, -3.179], ["Nottingham", 52.954, -1.158], ["Lincoln", 53.231, -0.541], ["Dunstable", 51.886, -0.521], ["Cambridge", 52.205, 0.119], ["Norwich", 52.630, 1.297],
+    ["Oxford", 51.752, -1.258], ["London", 51.507, -0.128], ["Bristol", 51.455, -2.588], ["Exeter", 50.726, -3.527]
   ]
 }

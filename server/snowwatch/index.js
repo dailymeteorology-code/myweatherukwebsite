@@ -16,6 +16,9 @@
  *
  * The event (its days, its paths, the runs it takes) is server/snowwatch/event.json. After its last run nothing more is
  * fetched, and the page says that the watch is over.
+ *
+ * An event of the kind "days" (1 Jan 2027, the user: "focused on the snow risk for Tomorrow and especially Sunday") follows no low: each of its `dates`
+ * stands for itself. days.py and days_fine.py put those together in place of engine.py and fine.py, in a folder of their own (d3).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,7 +27,7 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolvePython } from '../python.js';
-import { detailed } from './fine.js';
+import { dayOf, detailed } from './fine.js';
 import { V as OUTLOOK, inThread as outlookOf } from './outlook.js';
 import { V as SCENARIOS, inThread as scenariosOf } from './scenarios.js';
 
@@ -41,9 +44,11 @@ const day = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}${p2(d.
 const hh = (t) => p2(new Date(t).getUTCHours());
 const iso = (t) => `${new Date(t).toISOString().slice(0, 16)}Z`;
 const [RUN0, RUN1] = EVENT.runs.map(Date.parse);
-const [V, J] = ['V', 'J'].map((k) => Number(new RegExp(`^${k} = (\\d+)`, 'm').exec(fs.readFileSync(path.join(HERE, 'engine.py'), 'utf8'))[1]));    // what an older engine fetched is fetched again; what it only put together another way (J) is put together again
-const DIR = path.join(DATA, `v${V}`);
-const LAST = Math.max(Date.parse(EVENT.track[1]), Date.parse(EVENT.totals[1]));       // the last hour that a run must have reached
+const DAYS = EVENT.kind === 'days', ENGINE = DAYS ? 'days.py' : 'engine.py', FINER = DAYS ? 'days_fine.py' : 'fine.py';
+const numberIn = (k, file) => Number(new RegExp(`^${k} = (\\d+)`, 'm').exec(fs.readFileSync(path.join(HERE, file), 'utf8'))[1]);
+const V = numberIn('V', 'engine.py'), J = numberIn('J', ENGINE);    // what an older engine fetched is fetched again; what it only put together another way (J) is put together again
+const DIR = path.join(DATA, `${DAYS ? 'd' : 'v'}${V}`);
+const LAST = Math.max(...[EVENT.track, EVENT.totals].filter(Boolean).map((s) => Date.parse(s[1])));       // the last hour that a run must have reached
 
 const GOOGLE = 'https://storage.googleapis.com/ecmwf-open-data', ECAWS = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com';
 const MOGREPS = 'https://met-office-global-ensemble-model-data.s3.eu-west-2.amazonaws.com/global-ensemble';
@@ -100,7 +105,7 @@ const state = { busy: null, since: null, failed: {}, lastError: null, lastJoin: 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const partOf = (id) => { const j = readJson(path.join(DIR, 'parts', `${id}.json`)); return j && j.event === EVENT.id && j.v === V ? j : null; };
 
-function python(args, file = 'engine.py') {
+function python(args, file = ENGINE) {
   return new Promise((done) => {
     const py = resolvePython();
     let out = '', err = '';
@@ -144,10 +149,11 @@ async function inWords() {
 }
 
 /* the detailed maps: the Met Office's UK ensemble, the UKV, ICON-EU and these ensembles on squares of 500 m */
-const FINE = detailed({ dir: DIR, event: EVENT.id, first: RUN0, last: RUN1, end: Date.parse(EVENT.totals[1]), places: EVENT.places, run: (args) => python(args, 'fine.py'), whole, state,
+const FINE = detailed({ dir: DIR, event: EVENT.id, first: RUN0, last: DAYS ? RUN1 - HOUR : RUN1, end: Date.parse(EVENT.totals[1]), places: EVENT.places, file: FINER, run: (args) => python(args, FINER), whole, state,
   say: (s, bad = false) => (bad ? console.warn : console.log)(`  [snow watch] ${s}`) });
-/** What the detailed maps have for a place (the page of a place's weather asks too), or null where or while there is nothing. `days`: those the watch is about. */
-export const snowWatchAt = async (lat, lon) => { try { return Date.now() < Date.parse(EVENT.ends) ? await FINE.at(lat, lon) : null; } catch { return null; } };
+/** What the detailed maps have for a place (the page of a place's weather asks too), or null where or while there is nothing. Of a watch of days: every day's
+    numbers (`days`), and as its own those of the day that matters most there of the ones not over yet (fine.js, dayOf). */
+export const snowWatchAt = async (lat, lon) => { try { const now = Date.now(), v = now < Date.parse(EVENT.ends) ? await FINE.at(lat, lon) : null; return v?.days ? dayOf(v, now) : v; } catch { return null; } };
 export const WATCHED = { name: EVENT.name, from: Date.parse(EVENT.totals[0]), to: Date.parse(EVENT.totals[1]) };
 
 let looking = false;
@@ -157,6 +163,7 @@ async function look() {
   try {
     const now = Date.now();
     for (const [id, e] of Object.entries(ENSEMBLES)) {
+      if (DAYS && id === 'aigefs') continue;                             // it gives the lows alone, no snow
       const had = partOf(id);
       const t = await newest(e, had ? Date.parse(had.run) : 0, now);
       if (!t) continue;
@@ -213,9 +220,13 @@ export function cellsRound({ grid: { lat0, lon0, d, ny, nx }, cells }, lat, lon)
   const sum = out.reduce((s, [, w]) => s + w, 0);
   return sum > 0.5 ? out.map(([k, w]) => [k, w / sum]) : null;       // more than half of it the sea of a map's edge: not on this map
 }
-/** Every forecast at a place, from the cells round it. `rows`: [{ w, a (Int16Array: forecast after forecast, the values of `of`) }] */
+/** Every forecast at a place, from the cells round it. `rows`: [{ w, a (Int16Array: forecast after forecast, the values of `of`) }]. Of a watch of days each day by itself. */
 export function placeOf(meta, rows, lat, lon) {
-  const { of, forecasts: n, hours } = meta, many = of.reduce((s, [, m]) => s + m, 0), at = {};
+  if (meta.dates) return { updated: meta.updated, lat, lon, days: meta.dates.map((date, d) => ({ date, ...placeIn({ ...meta, hours: meta.hours.slice(4 * d, 4 * d + 4) }, rows, d) })) };
+  return { updated: meta.updated, lat, lon, ...placeIn(meta, rows) };
+}
+function placeIn(meta, rows, d = null) {
+  const { of, forecasts: n } = meta, hours = d == null ? meta.hours.slice(0, -1) : meta.hours, from6 = d == null ? 0 : 4 * d, many = of.reduce((s, [, m]) => s + m, 0), at = {};
   let from = 0;
   for (const [k, m, one] of of) { at[k] = { from, m, one }; from += m; }
   const value = (k, f, q = 0) => {
@@ -226,14 +237,14 @@ export function placeOf(meta, rows, lat, lon) {
   const every = (k, put, q = 0) => Array.from({ length: n }, (_, f) => { const v = value(k, f, q); return v == null ? null : put(v); });
   const share = (a, yes) => { const got = a.filter((v) => v != null); return got.length ? Math.round((100 * got.filter(yes).length) / got.length) : null; };
   const tenth = (v) => Math.round(v * 10) / 10, middle = (a) => { const got = a.filter((v) => v != null).sort((p, q) => p - q); return got.length ? [0.1, 0.5, 0.9].map((q) => tenth(got[Math.round(q * (got.length - 1))])) : null; };
-  const now = (a) => share(a, (v) => v >= 0.95), all = { snow: every('snow', tenth), rain: every('rain', Math.round), ice: every('ice', Math.round), gust: every('gust', Math.round) };
+  const now = (a) => share(a, (v) => v >= 0.95), all = { snow: every('snow', tenth, d || 0), rain: every('rain', Math.round, d || 0), ice: every('ice', Math.round, d || 0), gust: every('gust', Math.round, d || 0) };
   return {
-    updated: meta.updated, lat, lon, ...all,
+    ...all,
     /* the six hours one by one: in how many of the forecasts snow falls, rain falls, it is icy, or gusts reach 50 mph; and the temperature as they begin */
-    six: hours.slice(0, -1).map((h, q) => ({ at: h, snow: share(every('fall', tenth, q), (v) => v >= 0.2), rain: share(every('rain6', tenth, q), (v) => v >= 0.5), ice: share(every('ice6', Math.round, q), (v) => v >= 1), gust: share(every('gust6', Math.round, q), (v) => v >= 50),
-      lying: share(every('deep', tenth, q + 1), (v) => v >= 0.95), t: middle(every('t2', tenth, q)) })),
+    six: hours.map((h, i) => [h, i + from6]).map(([h, q]) => ({ at: h, snow: share(every('fall', tenth, q), (v) => v >= 0.2), rain: share(every('rain6', tenth, q), (v) => v >= 0.5), ice: share(every('ice6', Math.round, q), (v) => v >= 1), gust: share(every('gust6', Math.round, q), (v) => v >= 50),
+      lying: share(every('deep', tenth, d == null ? q + 1 : q), (v) => v >= 0.95), t: middle(every('t2', tenth, q)) })),
     /* the chance at every update: from the cells' own chances; the newest is the one above, so that both say the same */
-    history: (meta.history || []).map((x) => ({ at: x.at, pct: x.at === meta.updated ? now(all.snow) : Math.round(rows.reduce((s, { w, k }) => s + x.cells[k] * w, 0)) })),
+    history: (meta.history || []).map((x) => ({ at: x.at, pct: x.at === meta.updated ? now(all.snow) : Math.round(rows.reduce((s, { w, k }) => s + (d == null ? x.cells : x.cells[d])[k] * w, 0)) })),
   };
 }
 /* the file is read where the place is, and nowhere else */
@@ -245,13 +256,14 @@ async function place(lat, lon) {
   const size = meta.forecasts * meta.of.reduce((s, [, m]) => s + m, 0), fh = await fs.promises.open(path.join(DIR, meta.file), 'r');
   try {
     const rows = await Promise.all(round.map(async ([k, w]) => { const b = Buffer.alloc(size * 2); await fh.read(b, 0, b.length, k * size * 2); return { k, w, a: new Int16Array(b.buffer, b.byteOffset, size) }; }));
-    return { status: 200, body: { ...placeOf(meta, rows, lat, lon), fine: await snowWatchAt(lat, lon) } };
+    const body = placeOf(meta, rows, lat, lon), fine = await FINE.at(lat, lon).catch(() => null);
+    return { status: 200, body: body.days ? { ...body, days: body.days.map((x) => ({ ...x, fine: fine?.days?.find((q) => q.date === x.date) || null })) } : { ...body, fine } };
   } finally { await fh.close(); }
 }
 
 /** What the page says about the next runs: which are being worked through, and when each is usually here. */
 export function waiting(now, parts, busy, { first = RUN0, last = RUN1 } = {}) {
-  const next = Object.entries(ENSEMBLES).map(([id, e]) => {
+  const next = Object.entries(ENSEMBLES).filter(([id]) => !(DAYS && id === 'aigefs')).map(([id, e]) => {
     const had = parts[id] ? Date.parse(parts[id].run) : 0, step = e.every * HOUR;
     const t = had ? had + step : Math.floor(now / step) * step;
     const run = busy?.id === id ? Date.parse(busy.run) : t;

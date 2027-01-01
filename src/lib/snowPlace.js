@@ -252,7 +252,7 @@ export async function drawPlacePoster(ctx, { watch, place, data, kinds = ['snow'
   let right = W - PAD;
   if (logo) { const lh = 180, lw = (logo.width / logo.height) * lh; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(logo, W - PAD - lw, 48, lw, lh); right = W - PAD - lw - 40; }
   text(ctx, `Will it snow in ${place.name}?`, PAD, 146, { size: 112, weight: 850, colour: INK, width: right - PAD });
-  text(ctx, `${watch.event.name}, ${watch.event.days}: what ${cols.length} forecasts say`, PAD, 212, { size: 42, weight: 650, colour: SUB, width: right - PAD });
+  text(ctx, `${watch.paths ? `${watch.event.name}, ` : ''}${watch.event.days}: what ${cols.length} forecasts say`, PAD, 212, { size: 42, weight: 650, colour: SUB, width: right - PAD });
 
   /* the drift, with what it comes to over its lower side */
   const top = 258, full = W - 2 * PAD, h1 = simple ? 640 : 1010 + others.length * 58, dw = full - 80;
@@ -282,18 +282,18 @@ export async function drawPlacePoster(ctx, { watch, place, data, kinds = ['snow'
   }
 
   /* the window, and beside it the ways of the low, or below each other in the simple one */
-  const y2 = top + h1 + GAP, trend = !simple && data.history?.length > 1 ? 190 : 0, h2 = H - FOOT - y2 - (trend ? trend + GAP : 0), ways = waysOf(watch, cols), w2 = simple ? full : 1080, w3 = full - w2 - GAP;
+  const y2 = top + h1 + GAP, trend = !simple && data.history?.length > 1 ? 190 : 0, h2 = H - FOOT - y2 - (trend ? trend + GAP : 0), paths = !simple && !!watch.paths, ways = paths ? waysOf(watch, cols) : null, w2 = paths ? 1080 : full, w3 = full - w2 - GAP;
   sheet(ctx, PAD, y2, w2, h2, 'When could it fall?', 'The higher the snow in a pane, the likelier it is to snow in those six hours');
   const wk = 2.35, wh = h2 - 150 - (others.length ? 96 : 40), ww = w2 - 80, wl = windowLayout(data.six, ww, wh, wk);
   moved(ctx, PAD + 40, y2 + 146, (c) => {
-    drawWindow(c, { W: ww, H: wh, six: data.six, kinds, k: wk, size: simple ? 1.7 : 1, lay: wl });
+    drawWindow(c, { W: ww, H: wh, six: data.six, kinds, k: wk, size: paths ? 1 : 1.7, lay: wl });
     wl.panes.forEach((p, i) => text(c, `${i % 4 ? '' : `${paneDay(p.s)} `}${paneHours(p.s)}`, p.x + p.w / 2, p.y - wl.bar - 13, { size: 31, weight: 750, colour: INK, align: 'center', width: p.w }));
   });
   if (others.length) {
     let x = PAD + 40;
     others.forEach((q) => { ctx.fillStyle = KINDS[q].dot; ctx.beginPath(); ctx.arc(x + 12, y2 + h2 - 44, 12, 0, 2 * Math.PI); ctx.fill(); x += 34 + text(ctx, { rain: 'Rain', ice: 'Ice', gust: 'Gusts of 50 mph' }[q], x + 34, y2 + h2 - 33, { size: 32, weight: 700, colour: INK }) + 44; });
   }
-  if (!simple) {
+  if (paths) {
     const x3 = PAD + w2 + GAP;
     sheet(ctx, x3, y2, w3, h2, `Where must ${watch.event.name} go?`, `Snow in ${place.name}, by the low’s path`);
     const mh = h2 - 190, mw = Math.min(w3 * 0.47, mh / TALL), hh = mw * TALL, view = islesProjection(mw, hh), land = await islesLand(Math.round(mw), Math.round(hh), view), bands = bandsOf(watch, ways, view, hh), y0 = y2 + 150 + (mh - hh) / 2;

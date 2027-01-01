@@ -35,7 +35,7 @@ function useLayer(fine, id) {
 }
 
 /* the colours with their numbers, under a map */
-function Key({ t, id }) {
+export function Key({ t, id }) {
   const s = scaleOf(id, t.light);
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${s.at.length}, minmax(0, 1fr))`, gap: 2, marginTop: 7 }}>
@@ -52,7 +52,7 @@ function Key({ t, id }) {
 const round = (t, on) => ({ border: 'none', cursor: on ? 'pointer' : 'default', width: 38, height: 38, display: 'grid', placeItems: 'center', borderRadius: t.flat ? 9 : 999, background: t.light ? 'rgba(255,255,255,0.95)' : 'rgba(20,30,48,0.95)', color: t.ink, opacity: on ? 1 : 0.45, boxShadow: '0 1px 5px rgba(4,12,28,0.35)' });
 
 /* one map. The frame is the parent's, so that two of them move as one */
-function Map_({ t, W, H, fine, id, view, setView, watch, pin, at, setAt, hover, setHover, home, big, onBig, label }) {
+export function Map_({ t, W, H, fine, id, view, setView, watch, pin, at, setAt, hover, setHover, home, big, onBig, label }) {
   const { ground, a, id: drawn, err } = useLayer(fine, id), canvas = useRef(null), soon = useRef(0), late = useRef(0), touch = useRef(new Map()), moved = useRef(0), was = useRef(view);
   was.current = view;
   const inside = Math.max(fit(W, H, home).m, 1), zoomed = view.m < inside * 0.92;

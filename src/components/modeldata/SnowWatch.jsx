@@ -17,6 +17,7 @@ import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWid
 import { followed } from '@/components/StormTrackerLink';
 import { emptyCanvases } from '@/lib/fewPictures';
 import { lazyPage } from '@/lib/lazyPage';
+import SnowDays from './SnowDays';
 import SnowDetail from './SnowDetail';
 import SnowOutlooks from './SnowOutlooks';
 import SnowPlace, { usePlace } from './SnowPlace';
@@ -410,8 +411,12 @@ const INFO = [
     'Ice means that the air is at 0 °C or below within 12 hours of rain, sleet or snow, looked at every six hours.', 'Not every ensemble gives snow and gusts: one without snow has no vote, and is a ring in the swarm.']],
 ];
 
-export default function SnowWatch({ t, phone, style, ask, onAsked }) {
-  const [data, err, again, fine] = useWatch();
+/* a watch of chosen days has a page of its own (SnowDays.jsx); this is the one of a storm with a name */
+export default function SnowWatch(props) {
+  const got = useWatch(), [data, , again, fine] = got;
+  return data?.watch?.kind === 'days' ? <SnowDays {...props} data={data} again={again} fine={fine?.kind === 'days' ? fine : null} /> : <StormWatch {...props} got={got} />;
+}
+function StormWatch({ t, phone, style, ask, onAsked, got: [data, err, again, fine] }) {
   const [info, setInfo] = useState(false), [kinds, setKinds] = useState(['snow']), [hot, setHot] = useState(null), [put, setPut] = useState(null);
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem('snowwatch.simple') === '1'; } catch { return false; } });
   const plain = (v) => { setSimple(v === 'simple'); setHot(null); try { localStorage.setItem('snowwatch.simple', v === 'simple' ? '1' : '0'); } catch { /* not kept: no matter */ } };

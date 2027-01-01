@@ -13,7 +13,7 @@ const PAGES = {
   '/Warnings': { title: 'Warnings', description: 'Met Office and MyWeatherUK warnings in force and upcoming, on a map and in the archive.' },
   '/Radar': { title: 'Radar', description: 'The live rain radar with lightning and warnings, and where the rain is heading in the hours ahead.' },
   '/ModelData': { title: 'Model Data', description: 'Maps from MWUK, the Met Office, ECMWF, GFS and more, with live radar and satellite, and outlooks for the weeks and months ahead.' },
-  '/SnowWatch': { title: 'Snow Watch', description: 'Where the next storm could go, the snow and wind it could bring, and the storm itself, live.' },
+  '/SnowWatch': { title: 'Snow Watch', description: 'The chance of snow for every region, town and postcode, hour by hour, from more than two hundred forecasts.' },
   '/Lightning': { title: 'Lightning', description: 'Live strikes worldwide, past days to replay, and AI lightning warnings.' },
   '/TCMOutlooks': { title: 'TCM & MWUK', description: 'Our own models: thunderstorms from TCM NOVA and TCM V3, the next 24 hours from Hyper-Short, and snow for the next ten days from MWUK FROST.' },
   '/TCMNova': { title: 'TCM NOVA', description: 'Our thunderstorm model for the UK, Europe and North Africa: the risk hour by hour and day by day.' },
