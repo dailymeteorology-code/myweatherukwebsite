@@ -79,9 +79,9 @@ function infoFor(k, data) {
 /* the five weeks as tiles: the place's own number on the map's colour; the one picked is outlined.
    at: { d, nothing } by week; col(d) its colour, fmt(d) how it is written (the NAO and AO use them too) */
 export function WeekTiles({ t, phone, weeks, at, value, onChange, col, fmt, label = 'Which week', head = (w) => `Week ${w.week}`, sub = weekDates }) {
-  const grey = greyOf(t.light);
+  const grey = greyOf(t.light), six = phone && weeks.length > 5;      // six tiles on a phone: closer, and their dates a little smaller
   return (
-    <div role="group" aria-label={label} style={{ display: 'grid', gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`, gap: phone ? 5 : 8, margin: '4px 0 12px' }}>
+    <div role="group" aria-label={label} style={{ display: 'grid', gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`, gap: six ? 4 : phone ? 5 : 8, margin: '4px 0 12px' }}>
       {weeks.map((w, i) => {
         const c = at[i], off = !c || c.nothing, bg = off ? grey : col(c.d), on = i === value;
         return (
@@ -89,9 +89,9 @@ export function WeekTiles({ t, phone, weeks, at, value, onChange, col, fmt, labe
             border: 'none', cursor: 'pointer', padding: 0, textAlign: 'center', overflow: 'hidden', borderRadius: t.flat ? 8 : 14, background: t.track, color: t.ink,
             display: 'grid', gridTemplateRows: '1fr auto', boxShadow: on ? `0 0 0 2.5px ${t.accent}` : 'none',
           }}>
-            <span style={{ padding: phone ? '7px 2px 5px' : '8px 6px 7px', minWidth: 0 }}>
+            <span style={{ padding: six ? '7px 0 5px' : phone ? '7px 2px 5px' : '8px 6px 7px', minWidth: 0 }}>
               <span style={{ display: 'block', fontSize: phone ? 11.5 : 13, fontWeight: 800 }}>{head(w)}</span>
-              <span style={{ display: 'block', fontSize: phone ? 10.5 : 12, fontWeight: 600, color: t.ink2, lineHeight: 1.25, marginTop: 1 }}>{sub(w).map((d) => <span key={d} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{d}</span>)}</span>
+              <span style={{ display: 'block', fontSize: six ? 9.5 : phone ? 10.5 : 12, letterSpacing: six ? '-0.02em' : undefined, fontWeight: 600, color: t.ink2, lineHeight: 1.25, marginTop: 1 }}>{sub(w).map((d) => <span key={d} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{d}</span>)}</span>
             </span>
             <span style={{ display: 'grid', placeItems: 'center', minHeight: phone ? 30 : 36, fontSize: phone ? 12.5 : 16, fontWeight: 850, background: rgb(bg), color: inkOn(bg), whiteSpace: 'nowrap' }}
               title={off ? GREY_TEXT : undefined}>{off ? '–' : fmt(c.d)}</span>

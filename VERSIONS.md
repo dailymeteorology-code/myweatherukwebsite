@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.85.005 | 2027-01-01 | Patch | — | Rain or snow under the radar by the snow line, and by what people see | The Christmas list (Dec) |
+| 1.86.000 | 2027-01-01 | Update | — | The polar vortex from ECMWF, 46 days ahead; the month day by day, and what cold means | The Christmas list (Dec) |
+| 1.85.005 | 2027-01-01 | Patch | 68ffcfb | Rain or snow under the radar by the snow line, and by what people see | The Christmas list (Dec) |
 | 1.85.004 | 2027-01-01 | Patch | c3b0fb3 | The snow accumulation graphic shows each model's run | The Christmas list (Dec) |
 | 1.85.003 | 2027-01-01 | Patch | d15b376 | The radar opens steady on phones | The Christmas list (Dec) |
 | 1.85.002 | 2027-01-01 | Patch | eaef54a | Snow depth for ECMWF 9 km's 06Z and 18Z runs | The Christmas list (Dec) |

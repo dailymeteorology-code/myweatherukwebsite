@@ -1,9 +1,12 @@
 /* Long range, the polar vortex (15 Nov 2026; remade 26 Dec 2026 at the user's request: "make each Long Range forecast and
    model much much better"). Its strength is the westerly wind all the way round the Arctic at 60N and 10 hPa, about 30 km up.
 
-   The five weeks are tiles, as in the other views; the week picked says in words how strong the vortex looks against normal,
+   Since 1 Jan 2027 the forecast is ECMWF's, 100 members 46 days ahead (the user: "extend the polar vortex forecast as far as
+   possible and use the ECMWF"; mdata/lr_ecvortex.py), with GEFS's mean beside it; without it the page is GEFS's, as before.
+
+   The weeks are tiles, as in the other views; the week picked says in words how strong the vortex looks against normal,
    the chance that it breaks down (the winds reversed), and how often such forecasts have been right. The chart has what has
-   been measured (GFS's analyses), the newest GFS run to 16 days, every GEFS member to 35 days with their mean, and the
+   been measured (GFS's analyses), the newest GFS run to 16 days, every member with their mean, and the
    1991-2020 normal; pointing at a line, or pressing on it, picks it out (the user's wish of 15 Nov 2026). GEFS keeps the
    vortex too strong: the server takes that out (tools/modeldata/mdata/lr_vortex.py). What is said is worked out in vortex.js. */
 import React, { useMemo, useRef, useState } from 'react';
@@ -14,10 +17,10 @@ import { useWidth } from './MapViews';
 import { WeekTiles, TrackRecord } from './WeeklyView';
 import { weekLabel } from './weekly';
 import { DAY, dayMs, fmtDay, issuedText, MON3, drawChart, chartWidth, CHART_H, diverging } from './lrCommon';
-import { ready, wind, normalAt, vortexWords, fiveWords, nowWords } from './vortex';
+import { ready, shownOf, wind, normalAt, vortexWords, fiveWords, nowWords } from './vortex';
 
 const FONT = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-const GEFS_C = '#2F7FE0', GFS_C = '#E8862A', REV_C = '#DC2626', PICK_C = '#9333EA';   // picked out: purple, apart from every other line
+const ENS_C = '#2F7FE0', GEFS_C = '#0E9F8E', GFS_C = '#E8862A', REV_C = '#DC2626', PICK_C = '#9333EA';   // picked out: purple, apart from every other line
 const TILE = diverging(['#F6C9A8', '#DD5A35', '#8E1B1B'], ['#BCD0F2', '#4A74CE', '#1E3A8A']);   // weaker: towards the red of a breakdown; stronger: blue
 const FULL = 25;                                           // m/s from normal at a tile's full colour
 
@@ -43,8 +46,9 @@ function pointNear(pts, ms) {
 }
 const runOf = (iso) => (iso ? ` ${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 13)}Z` : '');
 
-/* the newest forecast there is: the corrected members, or, until the server has made them, GEFS's own */
-export const gefsOf = (v) => (ready(v) ? v.outlook : v?.gefs || {});
+/* the forecast whose members are drawn: ECMWF's, GEFS's corrected ones, or, until the server has made those, GEFS's own */
+export const ensOf = (v) => shownOf(v) || v?.gefs || {};
+const isEc = (v) => ensOf(v).model === 'ECMWF';
 
 /* Drawn as wide as the place it stands in (`width`, in pixels), so its lettering is 11 pixels at any width. Point at a line
    (or press on it, on a phone or tablet) to pick it out: that member's whole path in purple, the others faded, and a label
@@ -52,12 +56,12 @@ export const gefsOf = (v) => (ready(v) ? v.outlook : v?.gefs || {});
 export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode }) {
   const W = width, H = exportMode ? CHART_H : Math.round(Math.max(290, Math.min(360, W * 0.5))), L = exportMode ? 44 : 30, R = 10, TOP = exportMode ? 24 : 20, B = exportMode ? 74 : 26;
   const now = useMemo(() => Date.now(), [v]);
-  const back = W < 480 ? 30 : 60, g = gefsOf(v), gfs = v?.gfs;
+  const back = W < 480 ? 30 : 60, g = ensOf(v), ec = isEc(v), gfs = v?.gfs;
   const series = useMemo(() => {
-    const G = gefsOf(v), days = (G.days || []).map(dayMs), line = (m) => (m || []).map((u, i) => [days[i], u]).filter(([, u]) => u != null);
+    const G = ensOf(v), O = isEc(v) ? v?.outlook : null, days = (G.days || []).map(dayMs), line = (m) => (m || []).map((u, i) => [days[i], u]).filter(([, u]) => u != null);
     return {
       an: (v?.analysis || []).map(([d, u]) => [dayMs(d), u]), gf: (v?.gfs?.points || []).map(([d, u]) => [dayMs(d), u]),
-      days, members: (G.members || []).map(line), mean: line(G.mean),
+      days, members: (G.members || []).map(line), mean: line(G.mean), gefs: (O?.mean || []).map((u, i) => [dayMs(O.days[i]), u]).filter(([, u]) => u != null),
     };
   }, [v]);
   const x0 = now - back * DAY, x1 = Math.max(now + 16 * DAY, ...series.days, ...series.gf.map(([x]) => x));
@@ -66,7 +70,7 @@ export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode 
     if (v?.normal?.length) for (let ms = Math.ceil(x0 / DAY) * DAY; ms <= x1; ms += DAY) out.push([ms, normalAt(v.normal, ms)]);
     return out;
   }, [v, x0, x1]);
-  const all = [...series.an.filter(([x]) => x >= x0), ...series.gf, ...series.mean, ...normal, ...series.members.flat()].map(([, u]) => u);
+  const all = [...series.an.filter(([x]) => x >= x0), ...series.gf, ...series.mean, ...series.gefs, ...normal, ...series.members.flat()].map(([, u]) => u);
   const lo = Math.min(-10, ...all), hi = Math.max(40, ...all), step = hi - lo > 75 ? 20 : 10, yMin = Math.floor(lo / step) * step, yMax = Math.ceil(hi / step) * step;   // so that 0 is always a line of the scale
   const X = (ms) => L + ((ms - x0) / (x1 - x0)) * (W - L - R);
   const Y = (u) => TOP + ((yMax - u) / (yMax - yMin)) * (H - TOP - B);
@@ -79,7 +83,8 @@ export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode 
 
   const lines = useMemo(() => [
     ...series.members.map((pts, i) => ({ key: `m${i}`, kind: 'member', n: i + 1, pts, colour: PICK_C })),
-    { key: 'mean', kind: 'mean', pts: series.mean, colour: GEFS_C },
+    { key: 'mean', kind: 'mean', pts: series.mean, colour: ENS_C },
+    ...(series.gefs.length ? [{ key: 'gefs', kind: 'gefs', pts: series.gefs, colour: GEFS_C }] : []),
     { key: 'gfs', kind: 'gfs', pts: series.gf, colour: GFS_C },
     { key: 'an', kind: 'an', pts: series.an, colour: t.ink },
     { key: 'normal', kind: 'normal', pts: normal, colour: t.ink2 },
@@ -104,12 +109,13 @@ export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode 
   const picked = pick ? lines.find((l) => l.key === pick.key) : null;
   const label = useMemo(() => {
     if (!picked) return null;
-    const name = picked.kind === 'member' ? `GEFS member ${picked.n} of ${series.members.length}`
-      : picked.kind === 'mean' ? 'GEFS mean (the average of the members)'
+    const name = picked.kind === 'member' ? (ec ? `ECMWF member ${picked.n} of ${series.members.length}` : `GEFS member ${picked.n} of ${series.members.length}`)
+      : picked.kind === 'mean' && ec ? 'ECMWF mean (the average of the members)'
+        : picked.kind !== 'an' && picked.kind !== 'gfs' && picked.kind !== 'normal' ? 'GEFS mean (the average of the members)'
         : picked.kind === 'gfs' ? `GFS${runOf(gfs?.run)}`
           : picked.kind === 'an' ? 'Measured (GFS analysis)' : 'Normal (the 1991–2020 average)';
     const rows = [];
-    if (picked.kind === 'member' || picked.kind === 'mean' || picked.kind === 'gfs') {
+    if (['member', 'mean', 'gfs', 'gefs'].includes(picked.kind)) {
       const pts = picked.pts.filter(([x]) => x > now - DAY);
       if (pts.length) {
         const lo = pts.reduce((a, b) => (b[1] < a[1] ? b : a)), hi = pts.reduce((a, b) => (b[1] > a[1] ? b : a));
@@ -118,12 +124,12 @@ export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode 
         rows.push(rev ? `Reverses the winds on ${fmtDay(rev[0])}` : `Keeps the winds westerly to ${fmtDay(pts[pts.length - 1][0])}`);
       }
     }
-    const same = [['mean', 'GEFS mean', series.mean], ['gfs', 'GFS', series.gf], ['an', 'Measured', series.an], ['normal', 'Normal', normal]]
+    const same = [['mean', ec ? 'ECMWF mean' : 'GEFS mean', series.mean], ['gefs', 'GEFS mean', series.gefs], ['gfs', 'GFS', series.gf], ['an', 'Measured', series.an], ['normal', 'Normal', normal]]
       .filter(([k]) => k !== picked.key)
       .map(([, l, pts]) => { const p = pts.find(([x]) => Math.abs(x - pick.ms) < 3600e3) || (l === 'Normal' ? pointNear(pts, pick.ms) : null); return p ? [l, tenth(p[1])] : null; })
       .filter(Boolean);
     return { name, when: fmtWhen(pick.ms), rows, same };
-  }, [picked, pick, series, normal, gfs, now]);
+  }, [picked, pick, series, normal, gfs, now, ec]);
 
   const fade = picked?.kind === 'member', fs = exportMode ? 15 : 11, bottom = H - B, bg = t.light ? '#fff' : '#0E1624';
   const wx = week ? [X(Math.max(x0, dayMs(week.from.slice(0, 10)))), X(Math.min(x1, dayMs(week.to.slice(0, 10))))] : null;
@@ -156,16 +162,17 @@ export function VortexChart({ v, t, width = 1000, touch, week, upto, exportMode 
         <line x1={L} x2={W - R} y1={Y(0)} y2={Y(0)} stroke={REV_C} strokeWidth={1.5} strokeDasharray="6 4" />
         <text x={L + 6} y={bottom - (exportMode ? 10 : 7)} fontSize={fs} fontWeight="700" fill={REV_C} stroke={bg} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Below 0: winds reversed, a breakdown</text>
         <path d={path(normal)} fill="none" stroke={t.ink2} strokeWidth={1.6} strokeDasharray="5 4" />
-        {series.members.map((m, i) => <path key={i} d={path(m, cut)} fill="none" stroke={GEFS_C} strokeWidth={1} opacity={fade ? 0.14 : 0.28} />)}
-        <path d={path(series.mean, cut)} fill="none" stroke={GEFS_C} strokeWidth={3} opacity={fade ? 0.55 : 1} strokeLinejoin="round" />
+        {series.members.map((m, i) => <path key={i} d={path(m, cut)} fill="none" stroke={ENS_C} strokeWidth={1} opacity={(fade ? 0.5 : 1) * (ec ? 0.17 : 0.28)} />)}
+        <path d={path(series.gefs, cut)} fill="none" stroke={GEFS_C} strokeWidth={2.2} opacity={fade ? 0.55 : 1} strokeLinejoin="round" />
+        <path d={path(series.mean, cut)} fill="none" stroke={ENS_C} strokeWidth={3} opacity={fade ? 0.55 : 1} strokeLinejoin="round" />
         <path d={path(series.gf, cut)} fill="none" stroke={GFS_C} strokeWidth={2.2} opacity={fade ? 0.55 : 1} strokeLinejoin="round" />
         <path d={path(series.an)} fill="none" stroke={t.ink} strokeWidth={2.6} strokeLinejoin="round" />
         <line x1={X(now)} x2={X(now)} y1={TOP} y2={bottom} stroke={t.ink} strokeWidth={1} opacity={0.5} />
         <text x={X(now) - 5} y={TOP + (exportMode ? 14 : 10)} textAnchor="end" fontSize={fs} fontWeight="700" fill={t.ink}>Today</text>
         <text x={2} y={exportMode ? 15 : 11} fontSize={fs} fill={t.ink2}>m/s</text>
         {exportMode && [
-          keyItem(L, 'Measured', dash(t.ink, 3)), keyItem(L + 125, 'GFS', dash(GFS_C, 3)), keyItem(L + 215, 'GEFS members', dash(GEFS_C, 1.3)),
-          keyItem(L + 370, 'Their mean', dash(GEFS_C, 3.6)), keyItem(L + 505, 'Normal (1991–2020)', dash(t.ink2, 2, '5 4')),
+          keyItem(L, 'Measured', dash(t.ink, 3)), keyItem(L + 125, 'GFS', dash(GFS_C, 3)), keyItem(L + 215, ec ? 'ECMWF members' : 'GEFS members', dash(ENS_C, 1.3)),
+          keyItem(L + 385, 'Their mean', dash(ENS_C, 3.6)), keyItem(L + 520, 'Normal (1991–2020)', dash(t.ink2, 2, '5 4')), ec && series.gefs.length > 0 && keyItem(L + 715, 'GEFS mean', dash(GEFS_C, 3)),
         ]}
         {picked && !exportMode && (
           <g pointerEvents="none">
@@ -212,7 +219,7 @@ const swatch = (c, { dash, thin, band } = {}) => (
 );
 
 function infoFor(t, v) {
-  const O = v?.outlook, n = gefsOf(v).members?.length || 30, R = O?.record, S = R?.seen, F = R?.five, U = O?.uk;
+  const O = shownOf(v), ec = isEc(v), n = ensOf(v).members?.length || 30, R = O?.record, S = R?.seen, F = R?.five, U = O?.uk;
   return [
     ['What it is', [
       'Every winter a ring of strong west-to-east winds forms 15 to 50 km above the Arctic, in the stratosphere, around a huge pool of very cold air over the pole. That is the stratospheric polar vortex. While it is strong it keeps the cold air locked up over the Arctic.',
@@ -223,8 +230,10 @@ function infoFor(t, v) {
       'On the chart each line is the speed of the west-to-east wind all the way round the 60°N circle, about 30 km up (10 hPa), day by day; 10 m/s is 22 mph. Everything left of "Today" has happened; everything right of it is forecast.',
       [swatch(t.ink), 'What has been measured (the GFS model\'s analyses).'],
       [swatch(GFS_C), 'The newest GFS forecast, 16 days ahead.'],
-      [swatch(GEFS_C, { thin: true }), `Each of the ${n} GEFS ensemble members: the same model run ${n} times with slightly different starts, 35 days ahead. Where they fan out, the forecast is unsure; where they stay together, it is confident.`],
-      [swatch(GEFS_C), 'The average of the members.'],
+      ec ? [swatch(ENS_C, { thin: true }), `Each of ECMWF's ${n} forecasts: the same model run ${n} times with slightly different starts, 46 days ahead. Where they fan out, the forecast is unsure; where they stay together, it is confident.`]
+        : [swatch(ENS_C, { thin: true }), `Each of the ${n} GEFS ensemble members: the same model run ${n} times with slightly different starts, 35 days ahead. Where they fan out, the forecast is unsure; where they stay together, it is confident.`],
+      [swatch(ENS_C), 'The average of the members.'],
+      ec && v?.outlook?.mean && [swatch(GEFS_C), 'The average of NOAA\'s GEFS, 30 forecasts 35 days ahead, to compare.'],
       [swatch(t.ink2, { dash: true }), 'The normal for each date (the 1991–2020 average). Below it the vortex is weaker than usual, above it stronger.'],
       [swatch(REV_C, { band: true }), 'Below 0 the winds have reversed. From November to March that is a breakdown, also called a major warming.'],
       [swatch(PICK_C), 'Point at any line, or press on it on a phone or tablet, to pick it out: one member\'s whole path turns purple, with what it says that day.'],
@@ -234,21 +243,22 @@ function infoFor(t, v) {
       U && `It tilts the odds and no more. In the three weeks after a breakdown the chance of a very cold week in the next six has been ${U.after.cold}%; at the same time of year it is usually ${U.usual.cold}%. With a strong vortex it has been ${U.strong.cold}%. Not every breakdown reaches the ground.`,
     ]],
     ['How good it has been', [
+      ec && `The chances are the share of ECMWF's ${n} forecasts, as they come. ECMWF does not give out its past forecasts of this wind, so they cannot be tested here yet. Each day's run is kept, so that they can be later.`,
       R && `Tested on ${R.starts} past forecasts, ${R.from.slice(0, 4)} to ${R.to.slice(0, 4)}: each winter was forecast by a version that had never seen it.`,
       R && 'The bars show how often the forecast had the vortex on the right side of normal for the week. The tick is what a guess would get: always picking the side that was the more common in recent years.',
       S && `Of the breakdowns in those winters it had given a chance of ${S.at}% or more to ${S.weeks[0][0]} of ${S.weeks[0][1]} a week ahead, ${S.weeks[1][0]} of ${S.weeks[1][1]} two weeks ahead and ${S.weeks[2][0]} of ${S.weeks[2][1]} three weeks ahead.`,
       F && `When it gave a breakdown within five weeks a chance of 50% or more, one came in ${F.high[1]} of ${F.high[0]} forecasts; when it gave under 10%, in ${F.low[1]} of ${F.low[0]}.`,
     ]],
     ['How it is made', [
-      'NOAA\'s GEFS makes 30 forecasts from slightly different starts, to 35 days. From the third week on it keeps the vortex too strong, by 3 to 4 m/s on average. That is measured on its past forecasts and taken out of every line, and what is left is believed only as far as it has come true before.',
+      ec ? 'ECMWF, the European weather centre, runs its model 100 times a day out to 46 days. The lines are the ones of its own chart, read to 0.1 m/s.' : 'NOAA\'s GEFS makes 30 forecasts from slightly different starts, to 35 days. From the third week on it keeps the vortex too strong, by 3 to 4 m/s on average. That is measured on its past forecasts and taken out of every line, and what is left is believed only as far as it has come true before.',
       'The measured record since 1979 that it is held against, the normal and the usual chance of a breakdown are from NASA\'s MERRA-2, as given on its Ozone Watch pages.',
     ]],
   ].map(([h, items]) => [h, items.filter(Boolean)]);
 }
 
-function Key({ t, n }) {
+function Key({ t, n, ec, gefs }) {
   const line = (c, { h = 3, dash, o = 1 } = {}) => <span aria-hidden="true" style={{ width: 20, height: 0, borderTop: `${h}px ${dash ? 'dashed' : 'solid'} ${c}`, opacity: o, flexShrink: 0 }} />;
-  const items = [[line(t.ink), 'Measured'], [line(GFS_C), 'GFS'], [line(GEFS_C, { h: 1.5, o: 0.7 }), `GEFS members (${n})`], [line(GEFS_C), 'Their mean'], [line(t.ink2, { h: 2, dash: true }), 'Normal (1991–2020)']];
+  const items = [[line(t.ink), 'Measured'], [line(GFS_C), 'GFS'], [line(ENS_C, { h: 1.5, o: 0.7 }), ec ? `ECMWF members (${n})` : `GEFS members (${n})`], [line(ENS_C), 'Their mean'], ...(gefs ? [[line(GEFS_C), 'GEFS mean']] : []), [line(t.ink2, { h: 2, dash: true }), 'Normal (1991–2020)']];
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px 14px', margin: '6px 0 0' }}>
       {items.map(([el, label]) => <span key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600, color: t.ink3 }}>{el}<span>{label}</span></span>)}
@@ -283,20 +293,21 @@ export function VortexView({ t, phone, touch, v, onMap }) {
   const [info, setInfo] = useState(false);
   const [w, setW] = useState(0);
   const chart = useRef(null), width = Math.max(260, useWidth(chart, phone ? 340 : 600));
-  const g = gefsOf(v), good = ready(v), O = v?.outlook, weeks = good ? O.weeks : [], wk = weeks[w], n = g.members?.length || 0;
+  const g = ensOf(v), ec = isEc(v), good = ready(v), O = shownOf(v), weeks = good ? O.weeks : [], wk = weeks[w], n = g.members?.length || 0;
   const say = wk && vortexWords(wk, O.record), now = nowWords(v), all = good ? fiveWords(O.five) : null;
   const at = weeks.map((x, i) => ({ d: x, nothing: false, hit: O.record?.hit?.[i], base: O.record?.base?.[i] }));
-  const runs = [v?.gfs?.run && `GFS${runOf(v.gfs.run)}`, g.run && `GEFS${runOf(g.run)}`].filter(Boolean).join(', ');
-  const source = good ? `${runs} (NOAA, via AWS); GEFS corrected on its past forecasts. Normal: MERRA-2 (NASA Ozone Watch).` : `${runs} (NOAA, via AWS).`;
+  const gefsRun = ec ? v?.outlook?.run : g.run, runs = [v?.gfs?.run && `GFS${runOf(v.gfs.run)}`, gefsRun && `GEFS${runOf(gefsRun)}`].filter(Boolean).join(', ');
+  const source = ec ? `ECMWF${runOf(g.run)}, extended range (CC BY 4.0). ${runs} (NOAA, via AWS); GEFS corrected on its past forecasts. Normal: MERRA-2 (NASA Ozone Watch).` : good ? `${runs} (NOAA, via AWS); GEFS corrected on its past forecasts. Normal: MERRA-2 (NASA Ozone Watch).` : `${runs} (NOAA, via AWS).`;
   const getSpec = () => {
     const days = g.days, k = days.length;
     const readout = (i) => {
       const m = g.mean?.[i], under = g.members.filter((x) => x[i] != null && x[i] < 0).length;
-      return `${fmtDay(dayMs(days[i]))}: GEFS mean ${m != null ? `${tenth(m)} m/s` : '–'}; ${under} of ${n} members with the winds reversed`;
+      return ec ? `${fmtDay(dayMs(days[i]))}: ECMWF mean ${m != null ? `${tenth(m)} m/s` : '–'}; ${under} of ${n} members with the winds reversed`
+        : `${fmtDay(dayMs(days[i]))}: GEFS mean ${m != null ? `${tenth(m)} m/s` : '–'}; ${under} of ${n} members with the winds reversed`;
     };
     return {
       name: `Polar_vortex_${(g.run || '').slice(0, 10)}`, W: 1600, H: 1000, light: t.light, count: k, current: k - 1, delay: (i) => (i === k - 1 ? 2500 : 250),
-      title: 'The polar vortex: the westerly wind at 60°N, 10 hPa', label: readout, source, issued: issuedText(g.run ? g.run.replace('Z', ':00Z') : null),
+      title: 'The polar vortex: the westerly wind at 60°N, 10 hPa', label: (i) => (ec && all && i === k - 1 ? all.split(': 8 in 10')[0].replace(/\.?$/, '.') : readout(i)), source, issued: issuedText(g.run ? g.run.replace('Z', ':00Z') : null),
       body: (ctx, i, b) => drawChart(ctx, b, <VortexChart v={v} t={t} upto={dayMs(days[i]) + 3600e3} width={chartWidth(b)} exportMode />),
     };
   };
@@ -316,7 +327,8 @@ export function VortexView({ t, phone, touch, v, onMap }) {
   return (
     <div>
       <ChartHead t={t} phone={phone} title="The polar vortex" info infoOpen={info} onInfo={() => setInfo((x) => !x)}
-        sub="How strong the winds round the Arctic look, about 30 km up, in each of the next five weeks, and the chance that they reverse: a breakdown."
+        sub={ec ? 'How strong the winds round the Arctic look, about 30 km up, in each of the next six weeks, and the chance that they reverse: a breakdown.'
+          : 'How strong the winds round the Arctic look, about 30 km up, in each of the next five weeks, and the chance that they reverse: a breakdown.'}
         right={<>
           {onMap && <button type="button" onClick={onMap} title="The 10 hPa winds on the map (GFS)" style={act}><MapIcon size={14} />See it on the map</button>}
           {g.days?.length > 0 && <LrDownload t={t} getSpec={getSpec} />}
@@ -334,7 +346,7 @@ export function VortexView({ t, phone, touch, v, onMap }) {
         {phone && answer}
         <div style={{ minWidth: 0 }}>
           <div ref={chart}><VortexChart v={v} t={t} width={width} touch={touch} week={wk} /></div>
-          <Key t={t} n={n} />
+          <Key t={t} n={n} ec={ec} gefs={ec && v?.outlook?.mean?.length > 0} />
           <p style={{ margin: '6px 0 0', fontSize: 12, fontWeight: 650, color: t.accent }}>{touch ? 'Press on any line to see what that member (or line) says.' : 'Point at any line to see what that member (or line) says.'}</p>
           {under && uk}
         </div>

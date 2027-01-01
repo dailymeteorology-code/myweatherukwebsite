@@ -71,6 +71,7 @@ Z20 = 0.8416                                             # the 20th and 80th per
 LON = np.arange(-25.0, 45.0 + 0.5, 1.0)
 LAT = np.arange(72.0, 34.0 - 0.5, -1.0)
 RANGES = {'t': (-6, 6), 'p': (-100, 150), 'w': (-60, 60)}
+DAILY = (-12, 12)                                        # degrees C from normal: the days' bars
 KEEP_DAYS = 40
 FAR = 62                                                 # days ahead that temperature is made for: to the end of any month that is shown
 
@@ -401,6 +402,22 @@ def written(v, f, typical, rec, honest, gain, share=0.0):
             'skill_uk': rec['uk']['rpss'], 'record': rec, 'honest': honest, 'gain': gain, **({'share': round(share, 2)} if share else {})}
 
 
+def day_by_day(start: date, t, over, last: date):
+    """How far each day's expected temperature is from its own normal, for the page's bars: from the first of `over` (days gone,
+    {day: the first day of its run}) to `last`, on every second place of the page's grid. t: the days from `start` on."""
+    past = sorted(d for d in over if d < start)
+    while past and (past[-1] - past[0]).days >= len(past):                   # a day is missing: from the one after it
+        past.pop(0)
+    if past and past[-1] != start - timedelta(days=1):
+        past = []
+    rows = [(d, gone('t', d, over[d])) for d in past]
+    rows += [(start + timedelta(days=i), t[i]) for i in range(min(len(t), (last - start).days + 1))]
+    lo, hi = DAILY
+    b = [enc(np.clip(to_grid(x - waves(phase(d), calibration('t')['normal']))[::2, ::2], lo, hi), lo, hi) for d, x in rows]
+    return {'from': rows[0][0].isoformat(), 'range': [lo, hi], 't': b,
+            'grid': {'lon0': float(LON[0]), 'lat0': float(LAT[0]), 'd': 2.0, 'nx': len(LON[::2]), 'ny': len(LAT[::2]), 'scale': 250, 'none': 255}}
+
+
 def _day(s):
     return date(int(s[:4]), int(s[5:7]), int(s[8:10]))
 
@@ -475,6 +492,10 @@ def run(seasonal, weekly, read=True):
             i = [(d - start).days for d in span]
             info['month'] = {'ym': ym, 'days': nd, 'lead': lead, 'gone': sum(k < 0 for k in i), 'near': sum(0 <= k < 14 for k in i),
                              'far': sum(14 <= k < 35 for k in i), 'beyond': sum(k >= 35 for k in i), 'share': round(share, 2)}
+    # the temperature day by day, for the days of both
+    end = start + timedelta(days=29)
+    shown = ym and 'month' in info
+    out['daily'] = day_by_day(start, days['t'], over if shown else {}, max(end, span[-1]) if shown else end)
     info['record'] = {v: C['vars'][v]['month']['record'] for v in VARS}
     info['against_old'] = {v: C['vars'][v]['month']['against_old'] for v in 'tp'}
     info['seconds'] = round(time.time() - t0, 1)
@@ -488,7 +509,7 @@ def keep_last(seasonal, old, now=None):
     d = (old or {}).get('days') or {}
     if not seasonal or not d.get('run') or (now.date() - _day(d['run'])).days > 3:
         return seasonal
-    out = {**seasonal, 'days': d, **({'next30': old['next30']} if old.get('next30') else {})}
+    out = {**seasonal, 'days': d, **{k: old[k] for k in ('next30', 'daily') if old.get(k)}}
     ym = (d.get('month') or {}).get('ym')
     made = lambda q: any(r.get('made') == 'days' for r in q['vars'].values())  # noqa: E731
     for k in ('periods', 'months'):

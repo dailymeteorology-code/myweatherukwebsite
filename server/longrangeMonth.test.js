@@ -1,7 +1,7 @@
 /* What the 1-month and the 3-month outlook say (src/components/modeldata/longrange/monthly.js), worked out from what the server sends. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areaOf, shownNothing, leansOneWay, sideOf, monthSays, monthRecord, seasonSignals, longTest, skillLevel, knownDays, rangeLabel, seasonLabel, skillRows, changeRows } from '../src/components/modeldata/longrange/monthly.js';
+import { areaOf, shownNothing, leansOneWay, sideOf, monthSays, monthRecord, seasonSignals, longTest, skillLevel, knownDays, rangeLabel, seasonLabel, skillRows, changeRows, daysOf, spells, halves } from '../src/components/modeldata/longrange/monthly.js';
 import { threeChances, showsGrey, NOTHING } from '../src/components/modeldata/longrange/weekly.js';
 
 const rec = (uk, eu = uk) => ({ n: 183, uk, eu });
@@ -146,4 +146,28 @@ test('the grey key is shown only when the map has grey in it, its corners too', 
   /* a map drawn on the land alone: grey over the sea is not on it */
   const land = { value: () => NOTHING, landOnly: true };
   assert.deepEqual([() => false, () => true, (x, y) => x > 20 && y > 20, null].map((of) => showsGrey('uk', land, 1, () => of)), [false, true, true, true]);
+});
+
+/* 1 Jan 2027, the user: "January looks to be a quite cold month and it says only 5% chance": the 5% was of a month among the coldest fifth */
+const D = (d) => Date.parse(`2027-01-${String(d).padStart(2, '0')}T00:00Z`);
+test('the days of a period are found in the server\'s, whatever day those begin on', () => {
+  const daily = { from: '2026-12-30', t: ['a', 'b', 'c', 'd', 'e'] }, at = (b) => (b === 'd' ? null : b.charCodeAt(0));
+  assert.deepEqual(daysOf(daily, '2027-01-01', '2027-01-09', at), [[D(1), 99], [D(3), 101]]);      // a day without a value is left out
+  assert.deepEqual(daysOf(null, '2027-01-01', '2027-01-09', at), []);
+});
+
+test('the cold and the mild stretch are named with their days and their mean', () => {
+  const days = [-2, -2, -3, -1, 2.5, 0.2, -0.6, 1, 1, 1, 1].map((v, i) => [D(i + 1), v]);
+  const s = spells(days);
+  assert.deepEqual(s.lo, [D(1), D(4), -2]);
+  assert.deepEqual(s.hi, [D(8), D(11), 1]);
+  assert.deepEqual(spells([[D(1), 0.3], [D(2), -0.4]]), { lo: null, hi: null });                  // near normal: nothing to name
+  assert.deepEqual(spells([[D(1), -2], [D(5), -2]]).lo, [D(1), D(1), -2]);                         // not across days that are missing
+});
+
+test('the chance of each side of normal adds up, and is never none or all', () => {
+  assert.equal(halves('t', { up: 80.4 }), 'Colder than normal: 20%. Warmer: 80%.');
+  assert.equal(halves('w', { up: 99.9 }), 'Calmer than normal: 1%. Windier: 99%.');
+  assert.equal(halves('p', { up: 60, nothing: true }), null);
+  assert.equal(halves('p', { lo: 20, hi: 30 }), null);
 });

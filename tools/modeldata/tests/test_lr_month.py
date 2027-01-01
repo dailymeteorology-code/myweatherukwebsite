@@ -302,6 +302,12 @@ def test_what_the_page_gets(kept):
     assert grid(o['next30']['vars']['t'])[AT] > grid(month['vars']['t'])[AT]  # a month a week off knows less
     assert {k: o['months'][0]['vars']['t'][k] for k in ('lo', 'hi', 'up')} == {k: month['vars']['t'][k] for k in ('lo', 'hi', 'up')}
     assert o['months'][1:] == s['months'][1:] and o['periods'][1] == s['periods'][1]
+    d = o['daily']                                                          # the bars of the page: each day against its own normal
+    bars = [np.frombuffer(base64.b64decode(b), np.uint8) for b in d['t']]
+    assert d['from'] == '2026-12-25' and len(bars) >= 30 and {len(b) for b in bars} == {d['grid']['nx'] * d['grid']['ny']}
+    here = [-12 + 24 * float(b.reshape(d['grid']['ny'], -1)[AT[0] // 2, AT[1] // 2]) / 250 for b in bars]
+    assert np.mean(here[:30]) == pytest.approx(grid(o['next30']['vars']['t'])[AT], abs=0.35)
+    assert np.mean(here[:5]) > np.mean(here[20:28]) > 0                    # less is believed the further ahead
     assert len(json.dumps(o)) < 3e5 and (M.STORE / 'day_20261225.npz').exists()
 
 

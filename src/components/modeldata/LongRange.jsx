@@ -65,7 +65,7 @@ function groupsFor(data) {
       { id: 'week-z', label: 'Upper air (500 hPa) week by week', hint: 'The next five weeks: ridges and troughs', disabled: !has(data?.weekly) },
     ] },
     { label: 'Drivers', items: [
-      { id: 'vortex', label: 'The polar vortex', hint: 'Strong or weak, and the chance it breaks down: the next five weeks', disabled: !data?.vortex },
+      { id: 'vortex', label: 'The polar vortex', hint: 'Strong or weak, and the chance it breaks down: the next six weeks', disabled: !data?.vortex },
       { id: 'mjo', label: 'The MJO', hint: 'The tropics\' storms, and where they are heading: the next five weeks', disabled: !data?.mjo?.days?.length },
       { id: 'enso', label: 'El Niño and La Niña', hint: 'The Pacific sea temperature, eight months ahead', disabled: !data?.drivers?.enso },
       { id: 'sst', label: 'Sea temperatures', hint: 'Now and the next six months', disabled: !data?.drivers?.sst },
@@ -94,7 +94,7 @@ export default function LongRange({ t, phone, style, onMap }) {
   const sea = data?.seasonal;
   let body = null;
   if (data) {
-    if (id === 'month' || id === 'season') body = <OutlookView sea={sea} t={t} phone={phone} span={id} place={place.id === 'pt' ? place : place} setPlace={setPlace} places={places} />;
+    if (id === 'month' || id === 'season') body = <OutlookView sea={sea} t={t} phone={phone} span={id} place={place} setPlace={setPlace} places={places} vortex={v} />;
     else if (id === 'skill') body = <SkillView sea={sea} t={t} phone={phone} />;
     else if (id?.startsWith('map-')) body = <ChanceMapsView sea={sea} t={t} phone={phone} varKey={id.slice(4)} place={place} setPlace={setPlace} />;
     else if (id?.startsWith('week-')) body = <WeeklyMaps key={id} t={t} phone={phone} data={data.weekly} varKey={id.slice(5)} place={place} setPlace={setPlace} places={places} />;

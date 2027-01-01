@@ -2,7 +2,7 @@
    26 Dec 2026, the user: "Make each Long Range forecast and model much much better." */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ready, wind, pct, normalAt, vortexWords, fiveWords, nowWords } from '../src/components/modeldata/longrange/vortex.js';
+import { ready, shownOf, wind, pct, normalAt, vortexWords, fiveWords, nowWords, breakdownNews } from '../src/components/modeldata/longrange/vortex.js';
 
 const rec = { hit: [97, 93, 83, 74, 69], base: [56, 50, 57, 50, 58] };
 const plain = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && v.replace(/\u00a0/g, ' ')]));   // a number and its unit stay on one line
@@ -12,7 +12,7 @@ test('a week in plain words: how strong, how sure, the chance of a breakdown, an
   assert.deepEqual(plain(vortexWords(wk(), rec)), {
     title: 'Likely weaker than normal, around 19 m/s',
     chance: 'Normal for the week is 29 m/s. The chance it is weaker than that: 79%.',
-    breakdown: 'Chance of a breakdown in the week: 16%. Usual at this time of year: 10%.',
+    breakdown: 'Chance that the winds are reversed in the week: 16%. Usual at this time of year: 10%.',
     record: 'Right about weaker or stronger than normal in 7 of 10 past weeks; a guess from recent years, in 5.' });
 });
 
@@ -60,4 +60,31 @@ test('data without the new outlook is known as such', () => {
   assert.equal(ready({ gefs: { members: [[1]] } }), false);
   assert.equal(ready(undefined), false);
   assert.equal(ready({ outlook: { weeks: [wk()], members: [[1]] } }), true);
+});
+
+/* 1 Jan 2027, the user: "extend the polar vortex forecast as far as possible and use the ECMWF" */
+const ec = (o = {}) => ({ model: 'ECMWF', weeks: [1], members: [[1]], five: { to: '2027-02-15T00:00Z', rev: 93, below: 93, when: ['2027-01-16', '2027-01-18', '2027-01-30'] }, uk: { after: { cold: 60 }, usual: { cold: 47 } }, ...o });
+
+test('ECMWF\'s forecast is the one shown, and GEFS\'s stands in for it', () => {
+  const gefs = { weeks: [1], members: [[2]] };
+  assert.equal(shownOf({ ecmwf: ec(), outlook: gefs }).model, 'ECMWF');
+  assert.equal(shownOf({ ecmwf: null, outlook: gefs }), gefs);
+  assert.equal(shownOf({ ecmwf: { weeks: [], members: [] }, outlook: gefs }), gefs);
+  assert.equal(shownOf({ gefs: { members: [[1]] } }), null);
+  assert.equal(ready({ ecmwf: ec() }), true);
+});
+
+test('ECMWF\'s 46 days in two sentences: how likely a breakdown is, and when', () => {
+  assert.equal(fiveWords(ec().five), 'Chance of a breakdown by 14 Feb: 93%. Most likely around 18 Jan: 8 in 10 of the forecasts that have one put it between 16 Jan and 30 Jan.');
+  assert.equal(fiveWords({ to: '2027-02-15T00:00Z', rev: 4, below: 4 }), 'Chance of a breakdown by 14 Feb: 4%.');   // too few to say when
+  assert.equal(fiveWords({ ...ec().five, when: ['2027-01-18', '2027-01-18', '2027-01-18'] }), 'Chance of a breakdown by 14 Feb: 93%. Most likely around 18 Jan.');
+});
+
+test('the outlooks point to the vortex when a breakdown is likely, and only then', () => {
+  const s = breakdownNews({ ecmwf: ec() });
+  assert.match(s[0], /^ECMWF gives a 93% chance .* by 14 Feb: a breakdown of the polar vortex\. Most likely around 18 Jan\.$/);
+  assert.match(s[1], /very cold week within six weeks 6 times in 10; usually it is 5 in 10/);
+  assert.equal(breakdownNews({ ecmwf: ec({ five: { ...ec().five, rev: 59 } }) }), null);
+  assert.equal(breakdownNews({ ecmwf: ec({ five: null }) }), null);
+  assert.equal(breakdownNews(undefined), null);
 });

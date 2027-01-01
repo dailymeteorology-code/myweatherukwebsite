@@ -13,6 +13,8 @@ the models' own global fields, the mean of the wind all the way round the 60°N 
     outlook    since 26 Dec 2026: the GEFS members with GEFS's own drift taken out, and week by week the wind
                against normal, the chance that the vortex breaks down and the record of past forecasts
                (mdata/lr_vortex.py)
+    ecmwf      since 1 Jan 2027, and what the page shows when it is there: ECMWF's 100 forecasts, daily to 46 days, week by week
+               in the same shape (mdata/lr_ecvortex.py)
     normal     the 1991-2020 average for each day of the year (NASA's MERRA-2; mdata/lr_vortex.json)
 The MJO: the Bureau of Meteorology's real-time RMM index (RMM1, RMM2, its phase and amplitude), the
 past 90 days, and the MJO forecast from the same GEFS run as the vortex's: no centre publishes its own as
@@ -189,12 +191,17 @@ def main():
         from .lr_vortex import run as vortex_run
         return vortex_run(v.get('gefs'))
 
+    def ecmwf():
+        from .lr_ecvortex import newest, outlook as shown
+        r = newest()
+        return shown(r) if r else None
+
     def normals():
         from .lr_vortex import normals as vortex_normals
         return vortex_normals()
 
     for name, fn in (('normal', normals), ('analysis', lambda: analysis(ov.get('analysis'))),
-                     ('gfs', lambda: gfs() or ov.get('gfs')), ('gefs', lambda: gefs(ov.get('gefs'))), ('outlook', outlook)):
+                     ('gfs', lambda: gfs() or ov.get('gfs')), ('gefs', lambda: gefs(ov.get('gefs'))), ('outlook', outlook), ('ecmwf', ecmwf)):
         try:
             v[name] = fn()
         except Exception as e:                              # noqa: BLE001  (one source down: keep what we had)
@@ -242,7 +249,7 @@ def main():
     made_of = lambda o: [(o.get('weekly') or {}).get('run'), ((o.get('seasonal') or {}).get('days') or {}).get('run'),  # noqa: E731
                          ((o.get('seasonal') or {}).get('three') or {}).get('fit'),
                          *((o.get('indices') or {}).get(k) for k in ('run', 'run_late', 'ecmwf', 'fit')),
-                         *(((o.get('vortex') or {}).get('outlook') or {}).get(k) for k in ('run', 'fit'))]
+                         *(((o.get('vortex') or {}).get('outlook') or {}).get(k) for k in ('run', 'fit')), ((o.get('vortex') or {}).get('ecmwf') or {}).get('run')]
     if made_of(out) != made_of(old):
         out['seconds'] = round(time.time() - t0, 1)
         write_json(OUT, out)

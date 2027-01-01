@@ -85,6 +85,41 @@ export function longTest(L) {
     `For Europe as a whole it was ${per(L.eu.new)} better, against ${per(L.eu.recent)} for a guess from recent years and ${per(L.eu.old)} for the outlook as it was.`];
 }
 
+/* each day of a period as the page's bars have it: [[day ms, degrees from normal]], from the server's `daily`. at: (base64) => the
+   value at the place, or null */
+export function daysOf(daily, from, to, at) {
+  const t0 = Date.parse(`${daily?.from}T00:00Z`), out = [];
+  for (let ms = Date.parse(`${from}T00:00Z`); ms <= Date.parse(`${to}T00:00Z`); ms += 864e5) {
+    const b = daily?.t?.[Math.round((ms - t0) / 864e5)], v = b ? at(b) : null;
+    if (v != null) out.push([ms, v]);
+  }
+  return out;
+}
+
+/* the coldest and the mildest stretch of the bars, to be named: the longest-lasting side of normal at least half a degree away
+   -> { lo: [first, last, mean] or null, hi } */
+export function spells(days, least = 0.5) {
+  const out = { lo: null, hi: null }, size = { lo: 0, hi: 0 };
+  for (let i = 0; i < days.length;) {
+    const s = days[i][1] <= -least ? 'lo' : days[i][1] >= least ? 'hi' : null;
+    let j = i;
+    while (s && j + 1 < days.length && days[j + 1][0] - days[j][0] < 1.5 * 864e5 && (s === 'lo' ? days[j + 1][1] <= -least : days[j + 1][1] >= least)) j++;
+    if (s) {
+      const sum = days.slice(i, j + 1).reduce((a, d) => a + Math.abs(d[1]), 0);
+      if (sum > size[s]) { size[s] = sum; out[s] = [days[i][0], days[j][0], (s === 'lo' ? -1 : 1) * (sum / (j - i + 1))]; }
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+/* the chance of the colder (drier, calmer) side of normal, and of the other, to the whole per cent; never none or all */
+export function halves(k, c) {
+  if (c?.up == null || c.nothing) return null;
+  const hi = Math.min(99, Math.max(1, Math.round(c.up)));
+  return `${SIDES[k][1][0].toUpperCase()}${SIDES[k][1].slice(1)} than normal: ${100 - hi}%. ${SIDES[k][0][0].toUpperCase()}${SIDES[k][0].slice(1)}: ${hi}%.`;
+}
+
 /* the skill of the chances (0 = no better than always giving the normal ones, 1 = perfect) as a level and a word */
 export function skillLevel(r) {
   if (r == null) return { level: 0, word: 'Not tested yet' };
