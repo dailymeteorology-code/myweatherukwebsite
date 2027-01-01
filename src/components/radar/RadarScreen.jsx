@@ -141,6 +141,18 @@ function newestScan(frames) {
   return last;
 }
 
+/* Where the map opens: the place the phone last gave here, else Home. Known at once, where the phone's own answer takes up to seconds and used to
+   throw the map from the whole UK onto you after it had opened (1 Jan 2027). Kept in this browser only. */
+const AT_KEY = 'mwuk_radar_at';
+const isPlace = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+const homePlace = () => { try { const h = localPlaces().places.find((p) => p.label === 'home'); return h && isPlace([h.lat, h.lon]) ? [h.lat, h.lon] : null; } catch { return null; } };
+const lastPlace = () => { try { const p = JSON.parse(localStorage.getItem(AT_KEY) || 'null'); return isPlace(p) ? p : null; } catch { return null; } };
+const keepPlace = (p) => { try { if (p) localStorage.setItem(AT_KEY, JSON.stringify(p)); else localStorage.removeItem(AT_KEY); } catch { /* storage blocked */ } };
+const NEAR_M = 15e3;                                      // a place this near the last is the same view: the dot moves, the map does not
+
+/* the frame of a time, or the nearest to it */
+const nearestFrame = (frames, at) => frames.reduce((best, fr, i) => (Math.abs(fr.valid - at) < Math.abs(frames[best].valid - at) ? i : best), 0);
+
 export default function RadarScreen() {
   const { isDark } = useTheme();
   const active = useSectionActive();
@@ -182,14 +194,15 @@ export default function RadarScreen() {
   /* where you are (17 Nov 2026, at the user's request: "a red dot on the person's location, the radar slightly zoomed
      onto it"): the phone's own position when the app may already use it (it never asks here), else the place saved as
      Home on the home page */
-  const [me, setMe] = useState(null);
-  const meRef = useRef(null);
+  const [me, setMe] = useState(() => lastPlace() || homePlace());
+  const meRef = useRef(null), framedAt = useRef(null);   // and the place the map was last put onto
   const movedRef = useRef(false);
   useEffect(() => {
     let alive = true;
-    const use = (lat, lon) => { if (alive && Number.isFinite(lat) && Number.isFinite(lon)) setMe([lat, lon]); };
-    const fromHome = () => { try { const h = localPlaces().places.find((p) => p.label === 'home'); if (h) use(h.lat, h.lon); } catch { /* none */ } };
-    const locate = () => navigator.geolocation.getCurrentPosition((p) => use(p.coords.latitude, p.coords.longitude), fromHome,
+    const fromHome = () => { if (alive) { keepPlace(null); setMe(homePlace()); } };
+    const locate = () => navigator.geolocation.getCurrentPosition(
+      (p) => { const at = [p.coords.latitude, p.coords.longitude]; if (alive && isPlace(at)) { keepPlace(at); setMe(at); } },
+      (e) => { if (e?.code === 1) fromHome(); },           // may not be asked any more; an answer that did not come leaves the last one
       { maximumAge: 10 * 60e3, timeout: 12000, enableHighAccuracy: false });
     if (!navigator.geolocation) fromHome();
     /* in the iPhone app the app answers (its bridge); the page's own permission says "denied" there */
@@ -214,7 +227,8 @@ export default function RadarScreen() {
   }, [active]);
 
   /* the map, made once, with the canvas the radar is drawn into */
-  const frameRef = useRef(null);
+  const frameRef = useRef(null), activeRef = useRef(active);
+  activeRef.current = active;
   useEffect(() => {
     const el = mapEl.current;
     const m = L.map(el, { zoomControl: false, attributionControl: true, minZoom: 5, maxZoom: 12, zoomSnap: 0.25 });
@@ -234,7 +248,7 @@ export default function RadarScreen() {
     overlay.current = new CanvasOverlay(cv, bounds, { pane: 'radar', opacity: 0, interactive: false, className: 'rs-frame' }).addTo(m);
     sharp.current = new SharpRadar({ pane: 'radarSharp', clip: m.getPane('radar'), opacity: 0 }).addTo(m);
     mapRef.current = m;
-    const frame = () => {
+    const frame = (glide = false) => {
       const r = rootRef.current?.getBoundingClientRect();
       const dock = rootRef.current?.querySelector('.rs-dock')?.getBoundingClientRect();
       const head = rootRef.current?.querySelector('.rs-top')?.getBoundingClientRect();
@@ -243,8 +257,10 @@ export default function RadarScreen() {
       try {
         const at = meRef.current;
         if (at && at[0] > 49 && at[0] < 61.5 && at[1] > -11.5 && at[1] < 3) {
-          m.setView(at, 7, { animate: false });
-          m.panBy([0, (padBottom - padTop) / 2], { animate: false });     // in the middle of the map you can see
+          framedAt.current = at;
+          /* in the middle of the map you can see; moved there smoothly when someone is looking */
+          const c = m.unproject(m.project(at, 7).add([0, (padBottom - padTop) / 2]), 7);
+          m.setView(c, 7, { animate: glide && !!m._loaded });
         } else m.fitBounds(FIT, { animate: false, paddingTopLeft: [4, padTop], paddingBottomRight: [4, padBottom] });
       } catch { /* not laid out */ }
     };
@@ -255,7 +271,7 @@ export default function RadarScreen() {
     ['mousedown', 'touchstart', 'wheel'].forEach((ev) => el.addEventListener(ev, mine, { passive: true }));
     const ro = new ResizeObserver(() => { m.invalidateSize({ animate: false }); if (!movedRef.current && !chaseRef.current) frame(); });
     ro.observe(el);
-    requestAnimationFrame(frame);
+    requestAnimationFrame(() => frame());
     return () => { ro.disconnect(); ['mousedown', 'touchstart', 'wheel'].forEach((ev) => el.removeEventListener(ev, mine)); m.remove(); mapRef.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -264,7 +280,8 @@ export default function RadarScreen() {
     const m = mapRef.current;
     if (!m || !me) return undefined;
     const dot = L.marker(me, { icon: L.divIcon({ className: 'rs-me', iconSize: [20, 20], html: '<i></i>' }), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(m);
-    if (!movedRef.current && !chaseRef.current) frameRef.current?.();
+    const near = framedAt.current && m.distance(framedAt.current, me) < NEAR_M;
+    if (!movedRef.current && !chaseRef.current && !near) frameRef.current?.(activeRef.current);
     return () => dot.remove();
   }, [me]);
 
@@ -292,16 +309,16 @@ export default function RadarScreen() {
   }, [active]);
 
   /* Which frame is on show as the frames change: the newest scan while following it (from the start, and whenever
-     left on it), else the same time as before. Nothing moves on its own. */
+     left on it), else the same time as before. Nothing moves on its own.
+     Found in the same go as the new frames are taken in, never after they have been drawn (1 Jan 2027, the user: "the radar jitter when going onto
+     the radar on mobile"): as the tab opens, pictures come in before the one on show, each moves it on by one, and its old number drew its
+     neighbour's time first and its own straight after, over and over: 00:30, 00:25, 00:30, 00:20, 00:30. */
   const lastPast = frames.map((f) => f.kind).lastIndexOf('radar');
-  useEffect(() => {
-    if (!frames.length) return;
-    if (follow.current) { setIdx(Math.max(0, newestScan(frames))); return; }
-    const at = shownAt.current;
-    let best = 0;
-    frames.forEach((fr, i) => { if (Math.abs(fr.valid - at) < Math.abs(frames[best].valid - at)) best = i; });
-    setIdx(best);
-  }, [frames]);
+  const [placed, setPlaced] = useState(null);             // the frames the number on show belongs to
+  if (feed !== placed) {
+    setPlaced(feed);
+    if (frames.length) setIdx(follow.current ? Math.max(0, newestScan(frames)) : nearestFrame(frames, shownAt.current));
+  }
   useEffect(() => { if (frames[idx]) shownAt.current = frames[idx].valid; }, [idx, frames]);
   /* moved by hand: following the newest scan again only when left on it */
   const pick = (i, play = false) => {

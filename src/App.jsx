@@ -193,6 +193,7 @@ function AppFrame() {
      (components/radar/radarFeed.js), then each tab made, hidden, with its map laid out and its picture drawn, so a
      tap only has to show it. One at a time, each when the phone has a moment. */
   const snow = /^\/snowwatch\/?$/i.test(location.pathname);
+  const movedAt = useRef(0);                              // when another screen was last opened
   useEffect(() => {
     if (!window.matchMedia?.(PHONE_Q).matches) return undefined;
     /* Snow Watch has the phone to itself (31 Dec 2026, the user: "the constant crashing on mobile"): nothing is made ready behind it, and what was and has
@@ -200,8 +201,13 @@ function AppFrame() {
     if (snow) { setKept((k) => (Object.values(k).some((l) => l.key === 'ahead') ? Object.fromEntries(Object.entries(k).filter(([, l]) => l.key !== 'ahead')) : k)); return undefined; }
     const timers = [], idles = [];
     const later = (fn) => idles.push(window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 500));
-    const ahead = (id, pathname, ms) => timers.push(setTimeout(() => later(() => setKept((k) => (k[id] ? k
-      : { ...k, [id]: { pathname, search: '', hash: '', state: null, key: 'ahead' } }))), ms));
+    /* never while a screen has only just been opened (1 Jan 2027, the user: "the radar jitter when going onto the radar on mobile"): the TCM tab was
+       being made behind the Radar as it opened, and held the phone up */
+    const ahead = (id, pathname, ms) => timers.push(setTimeout(() => later(() => {
+      const quiet = movedAt.current ? performance.now() - movedAt.current : Infinity;
+      if (quiet < 5000) { ahead(id, pathname, 5000 - quiet); return; }
+      setKept((k) => (k[id] ? k : { ...k, [id]: { pathname, search: '', hash: '', state: null, key: 'ahead' } }));
+    }), ms));
     timers.push(setTimeout(prefetchRadar, 2500));
     ahead('radar', '/Radar', 2600);
     ahead('tcm', '/TCMOutlooks', 6000);
@@ -225,6 +231,7 @@ function AppFrame() {
     const key = active || location.pathname;
     if (showing.current === key) return;
     showing.current = key;
+    movedAt.current = performance.now();
     window.scrollTo(0, active ? (scrolls.current[key] || 0) : 0);
   }, [active, location.pathname]);
 
