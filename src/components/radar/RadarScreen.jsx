@@ -40,6 +40,7 @@
    (src/components/sounding, built separately). It does nothing yet, and nothing in Storm chase, where pressing
    and holding the map picks where to go.
    ════════════════════════════════════════════════════════════════════════════ */
+import { useImmersive } from '@/components/app/immersive';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
@@ -176,6 +177,7 @@ export default function RadarScreen() {
   const [strikes, setStrikes] = useState(null);
   const [layers, setLayers] = useState(readLayers);
   const [layersOpen, setLayersOpen] = useState(false);
+  useImmersive(layersOpen);                               // the phone's tab bar steps away while the menu is open
   /* Storm chase mode (chase/StormChase.jsx) */
   const [chase, setChase] = useState(false);
   const chaseRef = useRef(false);

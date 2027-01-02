@@ -2,6 +2,7 @@
    same list on computers, in a panel under the run button, and on phones, in a sheet (TCMScreen). The latest run first, then a
    row a day with the time of each. It knows no model: runs are [{ id, at }], newest first; `value` is the one on show, null
    while the latest is followed; `older` (if there is an archive) gives the runs from before these. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, History, Loader2 } from 'lucide-react';
 import { runWhen } from '@/lib/runWords';
@@ -67,6 +68,7 @@ export function RunList({ runs, value = null, onPick, older = null, foot = null 
     show was made, for one that is not among `runs`. */
 export function RunButton({ runs, value = null, at: made = null, onPick, older = null, foot = null }) {
   const [open, setOpen] = useState(false);
+  useImmersive(open); // the phone's tab bar steps away meanwhile
   const box = useRef(null), button = useRef(null);
   const past = value != null && value !== runs[0]?.id, at = past ? runs.find((r) => r.id === value)?.at ?? made : runs[0]?.at;
   useEffect(() => {

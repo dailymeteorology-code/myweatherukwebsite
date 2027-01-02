@@ -2,6 +2,7 @@
    picture (src/lib/location/sharePicture.js), shown in a sheet with Share (the phone's own share sheet,
    where the browser can share a picture) and Save. The picture is of the forecast as it was when the
    sheet opened, so it does not change under the reader while they look at it. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Share2, Download, Loader2 } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
@@ -10,6 +11,7 @@ import { drawForecastPicture, pictureName } from '@/lib/location/sharePicture';
 const PHONE = '(max-width: 640px)';
 
 export default function ShareSheet({ model, warnings, onClose }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const U = useUnits();
   const [snap] = useState(() => ({ model, warnings }));
   const [pic, setPic] = useState({ busy: true });

@@ -4,6 +4,7 @@
  * history, climate, safety, sources) for one record. Opens as a dialog over
  * the page; the URL carries ?s=<id> so every scenario has a shareable link.
  */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useRef } from 'react';
 import { X, MapPin, Activity, AlertTriangle, History, Thermometer, Shield, BookOpen, Link2, Layers, CalendarDays, Scale, Loader2 } from 'lucide-react';
 import { useItem } from './scenarioApi';
@@ -25,6 +26,7 @@ function Block({ id, icon: I, title, children }) {
 const List = ({ items }) => (items?.length ? <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>{items.map((x, i) => <li key={i}>{x}</li>)}</ul> : null);
 
 export default function ScenarioDetail({ id, cat: catalog, onClose, onOpen, onMonth, onCompare, isDark }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const { data: s, error, loading } = useItem(id);
   const ref = useRef(null);
   const opener = useRef(typeof document !== 'undefined' ? document.activeElement : null);

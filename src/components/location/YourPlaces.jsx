@@ -5,6 +5,7 @@
      • CompareSheet: two to four places side by side, the days and the next two days' temperature
      • CommuteCard: Home to Work and back at your times, the weather at both ends and half way
    Kept by src/lib/location/places.js (this browser, and the account when signed in). */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Star, Home, Briefcase, X, GitCompareArrows, Pencil, Check, Route } from 'lucide-react';
 import WxIcon from '@/components/location/WxIcon';
@@ -100,6 +101,7 @@ function useForecasts(places) {
 
 const LINE = ['#7cc9ff', '#ffb347', '#7cf2b3', '#f78fb3'];
 export function CompareSheet({ data, current, onClose }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const U = useUnits();
   const pool = useMemo(() => {
     const list = [...data.places];

@@ -5,6 +5,7 @@
 
    It knows no model: pages/TCMNova.jsx (TCM NOVA and Hyper-Short), pages/TCMFrost.jsx (MWUK FROST) and pages/TCMOutlooksV3.jsx fill it in,
    and pages/TCMOutlooks.jsx says which of them is on show. Its look is storm-frame.css. Phones have components/tcm/TCMScreen.jsx. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
@@ -82,6 +83,7 @@ export function Areas({ areas, area, onPick }) {
 /** A choice behind a labelled field: what it is above what it holds now. children: (close) → the list. */
 export function Field({ label, value, kind = '', list = false, children }) {
   const [open, setOpen] = useState(false), box = useRef(null), button = useRef(null);
+  useImmersive(open); // the phone's tab bar steps away meanwhile
   useEffect(() => {
     if (!open) return undefined;
     const out = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };

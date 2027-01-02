@@ -30,6 +30,7 @@ import { attachPlaceLabels, readPlaceLabelsOn, writePlaceLabelsOn } from '@/lib/
    warning's own sheet, which slides in from the side (up from the bottom on a
    phone). Light or dark with the site.
    ════════════════════════════════════════════════════════════════════════════ */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 /* Leaflet from the site's own bundle (the home page's radar already ships it), not the unpkg
    CDN: a blocked or slow CDN left this map blank. */
@@ -79,6 +80,7 @@ const dayLabel = (d, i) => {
 /* `focus`: a warning to open the map on (a home-page warning card): its day, its area framed, its
    details open beside it. Without it the map opens on today, framed on all of the day's warnings. */
 export default function WarningsMapModal({ isOpen, onClose, warnings = [], focus = null }) {
+  useImmersive(isOpen); // the phone's tab bar steps away meanwhile
   /* The map, the panel behind it and the ground under it all followed the dark
      basemap regardless of the site theme, so this opened as a black sheet over
      a white page. */

@@ -1,6 +1,7 @@
 /* What MWUK FROST's view shows beside its map, the same on a computer (pages/TCMFrost.jsx) and on a phone
    (components/tcm/TCMScreen.jsx): a spot's ten days, snow by place, how the model works and what went into the run.
    Their look is frost.css: put them inside .fr-vars (with .fr-light on a light page). */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -177,6 +178,7 @@ export function SourcesList({ run }) {
 
 /* a phone's sheet, up from the foot of the screen */
 export function Sheet({ title, sub, light, onClose, children }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   useEffect(() => {
     const key = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', key);

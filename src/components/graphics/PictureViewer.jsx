@@ -3,6 +3,7 @@
 
    live(width): the graphic as the page draws it, shown at once; make(): the finished picture (a blob), which takes a few seconds
    and then takes its place. A phone lets a page share only straight after a tap, so the picture is made first and shared then. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Loader2, Share2, X } from 'lucide-react';
@@ -33,6 +34,7 @@ const CSS = `
 const MOST = 6;
 
 export default function PictureViewer({ label, live, make, name, title, ratio, onClose }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const [pic, setPic] = useState({ busy: true }), [box, setBox] = useState(null), [at, setAt] = useState({ k: 1, x: 0, y: 0 }), [moving, setMoving] = useState(false);
   const stage = useRef(null), shut = useRef(null), touch = useRef({ on: new Map(), tap: 0 });
 

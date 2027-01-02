@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.97.000 | 2027-01-02 | Update | — | Realistic skies, moon, rain and snow | The list of 2 January (Jan) |
+| 1.97.001 | 2027-01-02 | Patch | — | The phone's bar steps away while a menu is open | The list of 2 January (Jan) |
+| 1.97.000 | 2027-01-02 | Update | 4da970c | Realistic skies, moon, rain and snow | The list of 2 January (Jan) |
 | 1.96.000 | 2027-01-02 | Update | 6a764f6 | Better radar estimates, and the radar of Europe | The list of 2 January (Jan) |
 | 1.95.000 | 2027-01-02 | Update | d95897f | Detailed temperature | The list of 2 January (Jan) |
 | 1.94.000 | 2027-01-02 | Update | 5f1887c | Europe on TCM Verification | The list of 2 January (Jan) |

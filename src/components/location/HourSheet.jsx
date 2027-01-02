@@ -3,6 +3,7 @@
    "Copy link"). A side sheet on a computer; on a phone a sheet from the bottom, which drags down to
    close like the warning map's (WarningsMapModal.jsx dragSheet). It renders inside .lw-page, whose
    colours it uses, as a fixed layer over the page. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X, ChevronLeft, ChevronRight, Link2, Check, Droplets, Wind, Cloud, Eye, Sun, Gauge, Thermometer, Snowflake, Zap, Moon, Mountain, Umbrella,
@@ -49,6 +50,7 @@ function Row({ icon: Icon, label, value, sub, children }) {
 }
 
 export default function HourSheet({ model, t, onClose, onMove, linkFor }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const U = useUnits();
   const hs = useMemo(() => sheetHours(model), [model]);
   const i = hs.findIndex((h) => h.t === t);

@@ -1,6 +1,7 @@
 /* The parts of a phone's page, in one menu (30 Dec 2026, the user: "make the top 5 options into a drop down menu to select"): a button that says
    which part is on show, and the list of them under it. What is in force at the place is counted on Risks, and on the button while Risks is
    not the part on show. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, CloudSun, History, LayoutGrid, Radar, TriangleAlert } from 'lucide-react';
 
@@ -8,6 +9,7 @@ const LOOK = { forecast: [CloudSun, 'The next hours and ten days'], radar: [Rada
 
 export default function PartMenu({ parts, value, onChange, alerts = [], barRef }) {
   const [open, setOpen] = useState(false), box = useRef(null);
+  useImmersive(open); // the phone's tab bar steps away meanwhile
   useEffect(() => {
     if (!open) return undefined;
     const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); }, esc = (e) => { if (e.key === 'Escape') setOpen(false); };

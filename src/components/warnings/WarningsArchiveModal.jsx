@@ -18,6 +18,7 @@
    "nothing was being recorded yet" are different claims, and a blank square
    makes the second look like the first.
    ════════════════════════════════════════════════════════════════════════════ */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react';
@@ -102,6 +103,7 @@ function ArchiveCard({ w, open, onToggle }) {
 }
 
 export default function WarningsArchiveModal({ isOpen, onClose }) {
+  useImmersive(isOpen); // the phone's tab bar steps away meanwhile
   const { isDark } = useTheme();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);

@@ -9,6 +9,7 @@
    2D: a skew-T (skewtDraw.js) and a hodograph. 3D: Sounding3D (soundingGL.js, raw WebGL2). Both: the key numbers,
    each with a one-line meaning, and a plain summary. An 'i' explains what a sounding is. Downloads: the 2D chart as a
    PNG; the 3D view as a PNG, a GIF or an MP4 of one turn. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, Loader2, X } from 'lucide-react';
@@ -113,6 +114,7 @@ function Hodo({ snd, dark, size }) {
 }
 
 export default function SoundingSheet({ lat, lon, t, onClose, top }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const dark = useDark(), phone = usePhoneLayout(), U = useUnits();
   const T = useMemo(() => theme(dark, phone), [dark, phone]);
   const [mode, setMode] = useState(() => { try { return localStorage.getItem(MODE_KEY) === '3d' ? '3d' : '2d'; } catch { return '2d'; } });

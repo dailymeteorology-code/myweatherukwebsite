@@ -14,6 +14,7 @@
    clock; what only the UK has (the radar, the warnings, floods, the days so far) is left out there.
    The route key stays "LocationWeather" (pages.config.js), so every old link still works;
    ?location=Name opens a place directly. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/components/useUnits';
 import { usePreferences } from '@/lib/preferences';
@@ -476,6 +477,7 @@ function BarMenu({ link, isAdmin, previewOn, onPreview, moves, onMoves, more = [
   const { isF, updateUnit } = useUnits();
   const { prefs, setPref } = usePreferences();
   const [open, setOpen] = useState(false);
+  useImmersive(open);                                     // the phone's tab bar steps away meanwhile
   const [copied, setCopied] = useState(false);
   /* add to your home screen (src/lib/location/app.js): the browser's own offer where it has one, else
      (Safari) the two taps that do it */
@@ -705,6 +707,7 @@ export default function LocationForecast() {
   const wide = useWide();
   const [hasRisks, setHasRisks] = useState(false);
   const [tab, setTab] = useState('forecast'), [ground, setGround] = useState('#0d1728'), [placesOpen, setPlacesOpen] = useState(false);
+  useImmersive(placesOpen);
   const [moves, setMoves] = useState(skyMoves);
   const changeMoves = useCallback((on) => { setSkyMoves(on); setMoves(on); }, []);
   const tabsRef = useRef(null);

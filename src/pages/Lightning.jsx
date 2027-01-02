@@ -17,6 +17,7 @@
    uses it), AI warnings and their 30-minute track, Met Office warnings, worldwide alerts. Click a
    strike for its time and place; right-click (or long-press) anywhere for what is happening there;
    draw a box to count the strikes in it. Liquid glass, in the site's light and dark themes. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@/lib/leafletFixes';
@@ -180,6 +181,7 @@ export default function Lightning() {
   const [boxMode, setBoxMode] = useState(false);
   const [boxResult, setBoxResult] = useState(null);
   const [panel, setPanel] = useState(null);
+  useImmersive(!!panel);                                  // the phone's tab bar steps away while a menu is open
   const [world, setWorld] = useState(null);
   const [worldLoading, setWorldLoading] = useState(false);
   const [worldDetail, setWorldDetail] = useState(null);

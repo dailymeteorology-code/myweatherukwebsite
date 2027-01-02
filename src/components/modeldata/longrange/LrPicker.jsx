@@ -1,11 +1,13 @@
 /* Long range: the one picker for every chart and map (1.10 update, 10 Dec 2026, at the user's request: "make it a
    pull down menu to select the map or graph the person wants to see"). One labelled control, "Show", grouped
    (Outlooks, Maps, Drivers, Indices): on computers a plain drop-down list, on phones a sheet from the bottom. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, X } from 'lucide-react';
 
 export default function LrPicker({ t, phone, groups, value, onChange, open, setOpen }) {
+  useImmersive(open); // the phone's tab bar steps away meanwhile
   const all = groups.flatMap((g) => g.items);
   const cur = all.find((i) => i.id === value) || all[0];
   useEffect(() => {

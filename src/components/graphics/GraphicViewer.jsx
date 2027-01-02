@@ -1,6 +1,7 @@
 /* A MyWeatherUK graphic full screen (the home page and the graphics archive share it): fitted to
    the screen from a web-sized copy first, the full-resolution upload once you tap to zoom.
    Escape or a tap on the backdrop closes it; ← and → step through a list when one is given. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
@@ -30,6 +31,7 @@ const CSS = `
 `;
 
 export default function GraphicViewer({ graphic, onClose, onPrev = null, onNext = null }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const [zoom, setZoom] = useState(false);
   useEffect(() => { setZoom(false); }, [graphic?.id]);
   useEffect(() => {

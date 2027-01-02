@@ -4,6 +4,7 @@
 
    Several warnings in one picture (2 Jan 2027, at the user's request): with more than one in force or on the way (`all`), each is a button here, and
    the picture is of those that are on: a card for each, up to four, or all of them on one map, up to eight. Opened from a warning, that one is on; opened from the map, those on the map are (`start`). */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, LayoutList, Loader2, Map as MapIcon, Moon, Sun, X } from 'lucide-react';
@@ -110,6 +111,7 @@ function SaveWindow({ warning, all, start, dark, logoUrl, onClose }) {
 
 export default function SavePicture({ warning = null, all = [], start = null, dark, logoUrl, className, words }) {
   const [open, setOpen] = useState(false), close = useRef(() => setOpen(false)).current;
+  useImmersive(open); // the phone's tab bar steps away meanwhile
   const mine = warning ? warningKey(warning) : '', says = warning ? 'Save this warning as a picture' : 'Save the warnings as a picture';
   useEffect(() => { setOpen(false); }, [mine]);
   return (

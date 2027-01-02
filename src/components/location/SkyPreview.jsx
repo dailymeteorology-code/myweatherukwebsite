@@ -3,6 +3,7 @@
    picture of its own sky at the time of day chosen, so that one can be found by looking. With the page back, the rain, snow and frost on
    the cards can be seen as well. The panel has a small size, only the name and the arrows, which a phone starts with, and can be put away
    altogether: an arrow at the edge of the screen brings it back. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Palette, Pause, Play, X } from 'lucide-react';
 import { condLabel } from '@/lib/ukvLocation';
@@ -43,6 +44,7 @@ function onwards(p) {
 }
 
 export default function SkyPreview({ value, onChange, onClose, hidePage, onHidePage }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const [playing, setPlaying] = useState(false), [pictures, setPictures] = useState({});
   const [small, setSmall] = useState(() => window.innerWidth < 768), [away, setAway] = useState(false);
   useEffect(() => {

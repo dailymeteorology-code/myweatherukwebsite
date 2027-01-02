@@ -2,6 +2,7 @@
    like the 9:16 download option and scrolling down having the Further detail, what to expect bullet point, what to do and affected areas, and issued
    and updated times (don't show updated if not updated)"). The top is that very picture (warningImage.js), drawn in the page's own light or dark;
    below it, in this order, what the Met Office wrote. It has an address of its own (/Warnings?w=…), so going back closes it. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -27,6 +28,7 @@ export function advice(text) {
 const List = ({ items }) => <ul>{items.map((t) => <li key={t}>{t}</li>)}</ul>;
 
 export default function WarningPage({ warning: w, all, dark, logoUrl, onClose }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const stage = useRef(null), page = useRef(null), [state, setState] = useState('drawing'), [down, setDown] = useState(false), look = dark ? 'dark' : 'light';
   useEffect(() => {
     let gone = false;

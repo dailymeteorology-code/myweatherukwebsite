@@ -4,6 +4,7 @@
    whole (the logo, the title, the frame's own date, the chart, the key, the source and when it was issued), so a
    paused frame never shows a number that belongs to another. The GIF and MP4 makers are the Model Data page's own
    (src/lib/modelViewer.js). */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, X } from 'lucide-react';
 
@@ -91,6 +92,7 @@ export async function composeFrame(ctx, spec, i, logo) {
 /* the button: getSpec() is asked at the moment of the download, so it is always the chart as it is now */
 export default function LrDownload({ t, getSpec, frames = true, style }) {
   const [open, setOpen] = useState(false);
+  useImmersive(open); // the phone's tab bar steps away meanwhile
   const [busy, setBusy] = useState(null);                 // { job, p }
   const [err, setErr] = useState(null);
   const cancel = useRef(false);

@@ -1,6 +1,7 @@
 /* A warning on a place's page, in short (30 Dec 2026, the user: "make it so when pressing on the warning card it only shows the map, a short
    description, start and end time and then a button which says Further Detail, which takes the person to the warnings page with the warning open").
    The same few things wherever it is pressed: inside its card, and, from its bar on the hourly forecast or its chip on a day, in a small sheet. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -32,6 +33,7 @@ export function WarningShort({ warning: w, place, onGo }) {
 
 /** The sheet over the page. `head`: the warning's own head (its symbol, colour, type and where it stands). */
 export default function WarningPeek({ warning, place, head, fill, onClose }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const box = useRef(null);
   useEffect(() => {
     const before = document.activeElement;

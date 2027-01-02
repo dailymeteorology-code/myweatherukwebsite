@@ -23,6 +23,7 @@
    TCM NOVA is made again every hour, for every half hour of the next twelve and every hour after them (24 Dec 2026): the slider's
    own rail has the colour of the risk at each time of the day, and a step for each.
    ════════════════════════════════════════════════════════════════════════════ */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
@@ -111,6 +112,7 @@ function Key({ items, unit, onPress }) {
 
 /* "What to show": the lower part of the screen, the map still in sight above it. A press on the map closes it */
 function Choices({ light, onClose, children }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   useEffect(() => {
     const key = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', key);

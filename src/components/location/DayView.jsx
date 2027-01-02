@@ -21,6 +21,7 @@
    30 Dec 2026, made anew (the user: "Make the card when pressing on a day much much better"): the day's own sky moves over the head of it, with
    its name, its weather and its high and low; under it the days with their weather, the parts of the day side by side (glance/DayDetails.jsx),
    the graph, the sun and the moon. A press on a part shows that part's sky. */
+import { useImmersive } from '@/components/app/immersive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Umbrella, Wind } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
@@ -34,6 +35,7 @@ import { atClock, condLabel, dayLead, longDay } from '@/lib/ukvLocation';
 const PHONE = '(max-width: 640px)';
 
 export default function DayView({ model, day, onDay, onClose, T, layer = null, moves = true, event = null, warnings = [], onWarning }) {
+  useImmersive(); // the phone's tab bar steps away meanwhile
   const U = useUnits();
   /* yesterday first, from what was observed (9 Dec 2026, the user: "also show the day before with observed data") */
   const days = model.pastDay ? [model.pastDay, ...model.days] : model.days;
