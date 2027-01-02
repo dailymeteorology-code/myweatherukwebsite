@@ -20,9 +20,9 @@ function Inline({ text }) {
 /* a picture that takes itself away if its address is broken, rather than leaving a broken icon */
 function Figure({ src, caption }) {
   const [failed, setFailed] = useState(false);
-  if (!src || failed) return caption ? <figure className="nw-fig"><figcaption>{caption}</figcaption></figure> : null;
+  if (!src || failed) return caption ? <figure className="ns-fig"><figcaption>{caption}</figcaption></figure> : null;
   return (
-    <figure className="nw-fig">
+    <figure className="ns-fig">
       <a href={src} target="_blank" rel="noopener noreferrer" aria-label="Open the picture full size">
         <img src={src} alt={caption || ''} loading="lazy" onError={() => setFailed(true)} />
       </a>
@@ -34,7 +34,7 @@ function Figure({ src, caption }) {
 export default function ArticleBody({ text }) {
   const blocks = useMemo(() => parseArticle(text), [text]);
   return (
-    <div className="nw-prose">
+    <div className="ns-prose">
       {blocks.map((b, i) => {
         if (b.kind === 'img') return <Figure key={i} src={b.src} caption={b.caption} />;
         if (b.kind === 'h') return <h2 key={i} id={b.id}>{b.text}</h2>;

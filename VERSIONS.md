@@ -21,8 +21,9 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.89.000 | 2027-01-02 | Update | — | Chosen warnings all on one map | The Christmas list (Dec) |
-| 1.88.000 | 2027-01-02 | Update | — | Several warnings in one picture, and small keys on Model Data's graphics | The Christmas list (Dec) |
+| 1.90.000 | 2027-01-02 | Update | — | News, made anew | The Christmas list (Dec) |
+| 1.89.000 | 2027-01-02 | Update | d29bb53 | Chosen warnings all on one map | The Christmas list (Dec) |
+| 1.88.000 | 2027-01-02 | Update | e3ede28 | Several warnings in one picture, and small keys on Model Data's graphics | The Christmas list (Dec) |
 | 1.87.000 | 2027-01-01 | Update | 7660d56 | Snow Watch: the snow risk of Saturday and, above all, Sunday | The Christmas list (Dec) |
 | 1.86.000 | 2027-01-01 | Update | 837c935 | The polar vortex from ECMWF, 46 days ahead; the month day by day, and what cold means | The Christmas list (Dec) |
 | 1.85.005 | 2027-01-01 | Patch | 68ffcfb | Rain or snow under the radar by the snow line, and by what people see | The Christmas list (Dec) |
