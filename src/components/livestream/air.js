@@ -1,6 +1,5 @@
-/* What is on the stream at a moment (31 Dec 2026, the user: "control the time and what plays on the live radar … control what warnings show … a mode where it
-   just tracks storm Eric live and does stuff for me"). Plain functions with nothing of the page in them (server/livestream.test.js). */
-import { stormAt, toUk, miles, reachesUk } from '../../lib/stormTracker.js';
+/* What is on the stream at a moment (31 Dec 2026, the user: "control the time and what plays on the live radar … control what warnings show … a mode [that]
+   does stuff for me"). Plain functions with nothing of the page in them (server/livestream.test.js). */
 import { lastSeen } from '../../lib/radarTimeline.js';
 import { rankOf, spanOf } from '../../lib/warningRules.js';
 import { AREAS, PART } from './model.js';
@@ -70,37 +69,27 @@ export function viewOf(points, { left = 90, right = 90, top = 130, bottom = 130,
   return [+((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * (180 / Math.PI)).toFixed(3), +lon.toFixed(3), +z.toFixed(2)];
 }
 
-/** The same view, moved and brought nearer only as far as it takes for a w by h picture to lie inside a box [west, south, east, north]: nothing beside what there is. */
-export function within([lat, lon, z], [west, south, east, north], w = 1920, h = 1080) {
-  const a = Y(south), b = Y(north), z2 = Math.max(z, Math.log2((w * 360) / ((east - west) * 256)), Math.log2((h * 2 * Math.PI) / ((b - a) * 256))), px = 256 * 2 ** z2, x = (w / 2 / px) * 360, y = (h / 2 / px) * 2 * Math.PI, mid = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
-  const to = mid(Y(lat), a + y, b - y);
-  return [+((2 * Math.atan(Math.exp(to)) - Math.PI / 2) * (180 / Math.PI)).toFixed(3), +mid(lon, west + x, east - x).toFixed(3), Math.ceil(z2 * 100 - 1e-6) / 100];
-}
-
 /* ── the away mode: what comes on, one after another, from what there is to show ── */
 export const PARTS = [
-  ['now', 'The storm now'], ['ahead', 'Where it goes next'], ['models', 'Every model’s track'], ['radar', 'Radar and forecast'], ['near', 'Close to the storm, near the UK'],
-  ['warnings', 'Each weather warning'], ['lightning', 'Lightning'], ['snowrisk', 'Chance of snow'], ['snow', 'Snow on the ground'], ['wind', 'Strongest winds'], ['cameras', 'Your cameras'],
+  ['radar', 'Radar and forecast'], ['warnings', 'Each weather warning'], ['lightning', 'Lightning'], ['snowrisk', 'Chance of snow'], ['snow', 'Snow on the ground'], ['wind', 'Strongest winds'], ['cameras', 'Your cameras'],
 ];
 const UK = [54.7, -4.2, 5.75];
 /**
- * The round, from what there is now: [{ id, part, secs }]. W is what is known: { storm: { track, name } | null, models, warnings, strikes, snow (deepest at a town, cm),
+ * The round, from what there is now: [{ id, part, secs }]. W is what is known: { warnings, strikes, snow (deepest at a town, cm), coming (the most new snow to come in the south, cm),
  * odds: { uk, part, until } (the highest chance of snow at a town in the next 24 hours, %, and at one in the Midlands, the south and Wales),
  * gust (the strongest now, mph), cams (how many are connected) }; skip: { part: true } is what the user left out.
  */
 export function round(W, skip = {}, pace = 1) {
-  const now = W.now ?? nowMs(), here = W.storm ? stormAt(W.storm.track, now) : null, away = here ? miles(toUk(here)) : null, out = [], add = (part, secs, more) => { if (!skip[part]) out.push({ id: more?.key ? `${part}-${more.key}` : part, part, secs: secs / pace, ...more }); };
-  if (here) { add('now', 36); add('ahead', 34); if (W.models) add('models', 32); if (away < 260) add('near', 40); }
+  const out = [], add = (part, secs, more) => { if (!skip[part]) out.push({ id: more?.key ? `${part}-${more.key}` : part, part, secs: secs / pace, ...more }); };
   add('radar', 46);
   for (const w of (W.warnings || []).slice(0, 6)) add('warnings', readSecs(w) + 3, { key: warnKey(w) });      // each until it has been read to its end
   if (W.strikes > 0) add('lightning', 26);
   if (W.odds?.uk >= 5) add('snowrisk', 26, { key: 'uk' });
   if (W.odds?.part >= 5) add('snowrisk', 32, { key: 'part' });         // (from the whole UK the map goes closer to them)
-  /* the snow lying: where it lies, and where the low brings it. Once the low is in, only there (31 Dec 2026, the user: "move to wales and southern England when
-     the low arrives, as it is only focusing on Scotland") */
-  const eta = W.storm ? reachesUk(W.storm.track) : null, isIn = eta != null && now > eta - 3 * HOUR && now < eta + 24 * HOUR;
-  if (W.snow >= 1 && !isIn) add('snow', 34);
-  if (isIn || W.coming >= 0.5) add('snow', 40, { key: 'south' });
+  /* the snow lying: where it lies, and where more of it comes in the south (31 Dec 2026, the user: "move to wales and southern England when the low arrives, as it
+     is only focusing on Scotland") */
+  if (W.snow >= 1) add('snow', 34);
+  if (W.coming >= 0.5) add('snow', 40, { key: 'south' });
   if (W.gust >= 35) add('wind', 24);
   for (let i = 0; i < Math.min(3, W.cams || 0); i += 1) add('cameras', 26, { key: String(i), cam: i });
   if (!out.length) out.push({ id: 'radar', part: 'radar', secs: 46 / pace });
@@ -115,25 +104,19 @@ export function after(list, id, was = []) {
 }
 
 const over = (type, x, y, hang, more) => ({ type, on: true, x, y, hang, s: 1, in: 'all', entrance: 'fade', ...more });
-const HM = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }), DHM = new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+const DHM = new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
 /** What stands on the stream during one part: { scene, slots, map, over, read }. The numbers are read at that moment. */
 export function made(p, W, since) {
-  const now = W.now ?? nowMs(), S = W.storm, here = S ? stormAt(S.track, now) : null, name = S?.name || '', play = (from, to, speed = 1) => ({ mode: 'play', from, to, speed, since }), layers = { radar: true, lightning: true, warnings: false, names: true, storm: !!here, isobars: false, snow: false, models: false, roads: false };
+  const play = (from, to, speed = 1) => ({ mode: 'play', from, to, speed, since }), layers = { radar: true, lightning: true, warnings: false, names: true, snow: false, roads: false };
   const say = (title, text) => ({ words: over('headline', 3, 91.5, 'bl', { title, text, s: 0.8 }) }), side = (type, more) => (W.two ? {} : { side: over(type, 97, 50, 'cr', more) }), room = (px) => (W.two ? 110 : px);      // (with two monitors the numbers are on the other one)
-  const eta = S ? reachesUk(S.track) : null, eta2 = eta == null ? 'forecast to miss the UK' : eta > now + 36e5 ? `reaches the UK ${DHM.format(Math.round(eta / 36e5) * 36e5)}` : eta > now - 36e5 ? 'reaching the UK now' : 'has reached the UK';
-  const path = S ? S.track.filter((t) => t.ms >= now - 6 * HOUR && t.ms <= now + 66 * HOUR).map((t) => [t.lat, t.lon]) : [];
-  const storm = (map, o) => ({ scene: 'storm', slots: { 0: { type: 'storm' } }, map: { layers, ...map }, over: o }), radar = (map, o, read = null) => ({ scene: 'radar', slots: { 0: { type: 'radar' } }, map: { base: 'dark', layers, ...map }, over: o, read });
+  const radar = (map, o, read = null) => ({ scene: 'radar', slots: { 0: { type: 'radar' } }, map: { base: 'dark', layers, ...map }, over: o, read });
   switch (p.part) {
-    case 'now': return storm({ view: { storm: null }, time: play(-360, 0, 1.6) }, { ...say(`${name}, live`, here ? `${Math.round(here.hpa)} hPa at ${HM.format(now)}, ${eta2}` : ''), ...(W.two ? {} : { side: over('storm', 97.5, 5, 'tr') }) });
-    case 'ahead': return storm({ view: { storm: viewOf(path, { right: 160, bottom: 260 }) }, time: play(0, 540, 1) }, { ...say(`Where ${name} goes next`, `${eta2[0].toUpperCase()}${eta2.slice(1)}`) });
-    case 'models': return storm({ view: { storm: viewOf(path, { right: room(640), bottom: 240 }) }, time: { mode: 'live' }, layers: { ...layers, models: true } }, { ...say('Every model’s track', `${W.models} forecasts of the same storm`), ...side('models') });
-    case 'near': return radar({ view: { radar: [here.lat, here.lon, 7] }, time: play(-120, 0, 1), layers: { ...layers, isobars: true } }, { ...say(`${name} on the radar`, here ? `${Math.round(here.hpa)} hPa, ${eta2}` : ''), ...side('storm') });
-    case 'warnings': return radar({ view: { radar: W.views?.[p.key] || UK }, time: { mode: 'live' }, layers: { ...layers, warnings: true, storm: false } }, {}, p.key);
+    case 'warnings': return radar({ view: { radar: W.views?.[p.key] || UK }, time: { mode: 'live' }, layers: { ...layers, warnings: true } }, {}, p.key);
     case 'lightning': return radar({ view: { radar: W.views?.lightning || UK }, time: { mode: 'live' }, layers }, { ...say('Lightning now', 'Every strike of the last hour, the newest in white'), ...side('strikes') });
-    case 'snowrisk': { const near = p.key === 'part', by = W.odds?.days ? `on ${W.odds.days}` : W.odds?.until ? `until ${DHM.format(W.odds.until)}` : 'over the next 24 hours'; return radar({ view: { radar: near ? viewOf(PART, { left: 70, right: room(620), top: 110, bottom: 190 }) : viewOf([[50, -7.8], [59.2, 1.8]], { left: 120, right: room(620), top: 90, bottom: 120 }) }, time: { mode: 'live' }, layers: { ...layers, radar: false, lightning: false, storm: false, risk: true } }, { ...say(W.odds?.days ? 'Chance of 1 cm of snow or more' : 'Chance of snow', near ? `The Midlands, the south and Wales, ${by}` : `Across the UK, ${by}`), ...side('odds', { area: AREAS[near ? 1 : 0] }) }); }
-    case 'snow': if (p.key === 'south') return radar({ view: { radar: viewOf(PART, { left: 70, right: room(560), top: 110, bottom: 190 }) }, time: play(0, 540, 1), layers: { ...layers, snow: true } }, { ...say(name ? `Snow from ${name}` : 'Snow on the ground', 'Wales, the Midlands and southern England, over the next hours'), ...side('snow', { area: AREAS[1] }) });
-      return radar({ view: { radar: W.views?.snow || UK }, time: play(0, 540, 0.8), layers: { ...layers, radar: true, snow: true, storm: false } }, { ...say('Snow on the ground', 'Now, and over the next hours'), ...side('snow', { view: W.views?.snow || null }) });
-    case 'wind': return radar({ view: { radar: UK }, time: { mode: 'live' }, layers: { ...layers, isobars: !!here } }, { ...say('The strongest winds now', 'Gusts in the largest cities'), ...side('windiest') });
+    case 'snowrisk': { const near = p.key === 'part', by = W.odds?.days ? `on ${W.odds.days}` : W.odds?.until ? `until ${DHM.format(W.odds.until)}` : 'over the next 24 hours'; return radar({ view: { radar: near ? viewOf(PART, { left: 70, right: room(620), top: 110, bottom: 190 }) : viewOf([[50, -7.8], [59.2, 1.8]], { left: 120, right: room(620), top: 90, bottom: 120 }) }, time: { mode: 'live' }, layers: { ...layers, radar: false, lightning: false, risk: true } }, { ...say(W.odds?.days ? 'Chance of 1 cm of snow or more' : 'Chance of snow', near ? `The Midlands, the south and Wales, ${by}` : `Across the UK, ${by}`), ...side('odds', { area: AREAS[near ? 1 : 0] }) }); }
+    case 'snow': if (p.key === 'south') return radar({ view: { radar: viewOf(PART, { left: 70, right: room(560), top: 110, bottom: 190 }) }, time: play(0, 540, 1), layers: { ...layers, snow: true } }, { ...say('Snow on the ground', 'Wales, the Midlands and southern England, over the next hours'), ...side('snow', { area: AREAS[1] }) });
+      return radar({ view: { radar: W.views?.snow || UK }, time: play(0, 540, 0.8), layers: { ...layers, snow: true } }, { ...say('Snow on the ground', 'Now, and over the next hours'), ...side('snow', { view: W.views?.snow || null }) });
+    case 'wind': return radar({ view: { radar: UK }, time: { mode: 'live' } }, { ...say('The strongest winds now', 'Gusts in the largest cities'), ...side('windiest') });
     case 'cameras': return { scene: `cam${p.cam}`, slots: { 0: { type: 'camera', device: W.devices?.[p.cam] || null } }, map: null, over: {} };
     default: return radar({ view: { radar: UK }, time: play(-180, 540, 1) }, { ...say('Radar and forecast', 'The last three hours, then the hours ahead') });
   }
@@ -142,8 +125,8 @@ export function made(p, W, since) {
 export const crossOf = (part, how) => (how === 'smooth' ? null : { snow: 'flakes', lightning: 'strike', wind: 'gust' }[part] || null);
 export const nameOf = (p) => (p ? (p.part === 'warnings' && 'Weather warning') || PARTS.find(([k]) => k === p.part)?.[1] || '' : '');
 /* the camera over the map in the away mode: smaller, and from the lower left, where the words and the keys stand, to where the part's own map has sea: over the
-   Atlantic when it is the whole UK, in the lower middle when it is closer or the storm's */
-const LOW = ['now', 'ahead', 'models', 'snow'], dock = (o, p) => ({ mid: true, ...(p.part === 'warnings' || o.x >= 40 || o.y <= 45 ? {} : LOW.includes(p.part) || p.key === 'part' ? { x: 53, y: 91.5, hang: 'bc' } : { x: 4, y: 41, hang: 'cl' }) });
+   Atlantic when it is the whole UK, in the lower middle when it is closer */
+const dock = (o, p) => ({ mid: true, ...(p.part === 'warnings' || o.x >= 40 || o.y <= 45 ? {} : p.part === 'snow' || p.key === 'part' ? { x: 53, y: 91.5, hang: 'bc' } : { x: 4, y: 41, hang: 'cl' }) });
 /** The show as it stands while the away mode runs one part: the user's own is left as it is, for when they are back. A change has three steps, `phase`:
     leave (the cards of the old part go), move (the camera, or one scene into the next) and say (the new cards come, and the time starts to run). */
 export function awayShow(show, p, W, cut, since, { phase = 'say', next = null, ends = 0 } = {}) {

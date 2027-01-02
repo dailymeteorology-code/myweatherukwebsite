@@ -13,6 +13,7 @@
 import { ICE_STEPS, RADAR_STEPS, SLEET_STEPS, SNOW_STEPS } from '@/lib/rainColours';
 import { ukZone } from '@/lib/ukZone';
 import { GRIDS, projection } from '@/lib/modelGrids';
+import { AROUND, AROUND_BOX, aroundCities, aroundLines, aroundPic, reachesOut, ringOf } from '@/lib/modelAround';
 import { drawDrawings } from '@/lib/mapDrawings';
 import { CALC } from '@/lib/modelCalc';
 import { canDrawCells, drawCells, lutSize } from '@/lib/modelGL';
@@ -98,11 +99,11 @@ export const staticUrl = (file, grid = GRID.name) => `${API}/static/${grid === '
     grid is kept per grid, so two windows on two grids can take turns on every draw. */
 let wideCache = null;
 export function setGrid(name) {
-  const g = GRIDS[name] || GRIDS.uk;
+  const g = name === 'around' ? AROUND : GRIDS[name] || GRIDS.uk;            // (around: the map beyond the UK grid, lib/modelAround)
   if (g === GRID) return false;
   GRID = g; NX = g.nx; NY = g.ny;
-  REGIONS = g.name === 'uk' ? UK_REGIONS : (wideCache ||= wideRegions());
-  BW = NX * 2; BH = NY * 2;
+  REGIONS = g.name !== 'eu' ? UK_REGIONS : (wideCache ||= wideRegions());
+  BW = Math.round(NX * (g.bs || 2)); BH = Math.round(NY * (g.bs || 2));
   return true;
 }
 /** Run `fn` on another grid, and come back. */
@@ -1209,7 +1210,7 @@ function coarseLonLat() {
   const P = projection(GRID);
   for (let j = 0; j < ch; j++) {
     for (let i = 0; i < cw; i++) {
-      const [lo, la] = P.fromGrid((i * CS) / 2, (j * CS) / 2);
+      const [lo, la] = P.fromGrid((i * CS) / (GRID.bs || 2), (j * CS) / (GRID.bs || 2));
       lon[j * cw + i] = lo; lat[j * cw + i] = la;
     }
   }
@@ -1314,6 +1315,7 @@ export function realtimeBasemap(day, night, utcMs) {
   t.globalCompositeOperation = 'destination-in'; stretch(t, darkC);
   o.drawImage(S.tmp, 0, 0);                                    // city lights, by darkness
   o.globalCompositeOperation = 'source-over'; t.globalCompositeOperation = 'source-over';
+  out.utcMs = Math.round(utcMs / 600000) * 600000;
   rtCache.set(key, out);
   if (rtCache.size > 12) rtCache.delete(rtCache.keys().next().value);
   return out;
@@ -1489,6 +1491,19 @@ function drawPyramid(ctx, img, x, y, w, h, coarse) {
   ctx.imageSmoothingQuality = 'high';
 }
 
+/* What lies beyond the UK grid (lib/modelAround.js): its picture for a map style, and its lines; null while they load,
+   on the wide grid, and where the view does not reach the grid's rim. */
+function beyond(L, gx0, gy0, gx1, gy1) {
+  if (GRID.name !== 'uk' || !L.basemap || !reachesOut(gx0, gy0, gx1, gy1)) return null;
+  const at = L.basemap.utcMs;
+  let img;
+  if (L.style === 'realtime' && at != null) {
+    const day = aroundPic('photo', satChanged), night = aroundPic('lights', satChanged);
+    img = day && night ? withGrid('around', () => realtimeBasemap(day, night, at)) : null;
+  } else img = aroundPic(L.style === 'light' ? 'light' : L.style === 'satellite' || L.style === 'realtime' ? 'photo' : 'dark', satChanged);
+  return { ring: img && ringOf(img), lines: L.lines ? aroundLines(satChanged) : null, cities: L.cities ? aroundCities(L.cities, satChanged) : null };
+}
+
 /* ── the scene: one renderer for the screen preview and every export ───────── */
 export const fmtValue = (v, unit) => {
   if (v == null || Number.isNaN(v)) return '—';
@@ -1627,6 +1642,13 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
   /* the grid box in view (2 km cells), for culling roads, grid and arrows */
   const gx0 = (clip.x - ox) / s + cx, gx1 = (clip.x + clip.w - ox) / s + cx;
   const gy0 = (clip.y - oy) / s + cy, gy1 = (clip.y + clip.h - oy) / s + cy;
+  const Bd = beyond(L, gx0, gy0, gx1, gy1);
+  const places = Bd?.cities || L.cities;
+  if (Bd?.ring) {                                         // the map beyond the grid, the layer melting into it
+    ctx.imageSmoothingQuality = 'medium';
+    ctx.drawImage(Bd.ring, X(AROUND_BOX.x), Y(AROUND_BOX.y), AROUND_BOX.w * s, AROUND_BOX.h * s);
+    ctx.imageSmoothingQuality = 'high';
+  }
   /* the zoom as screen px per 2 km (the UK grid's cell), so roads and places come and go at the
      same map scale on either grid */
   const zk = (s / u) * (2000 / GRID.dx);
@@ -1649,7 +1671,21 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
     });
   }
   if (L.lines) {
-    layer('lines', [L.lines, L.style], (c) => {
+    layer('lines', [L.lines, L.style, Bd?.lines], (c) => {
+      if (Bd?.lines) {
+        c.save();
+        c.beginPath();
+        c.rect(clip.x - 4, clip.y - 4, clip.w + 8, clip.h + 8);
+        c.rect(X(0), Y(0), NX * s, NY * s);
+        c.clip('evenodd');                                 // outside the grid only
+        c.lineWidth = 1.5 * u;
+        c.strokeStyle = st.coast;
+        strokeLines(c, Bd.lines.coast, X, Y);
+        c.setLineDash([6 * u, 4 * u]);
+        c.strokeStyle = st.border;
+        strokeLines(c, Bd.lines.border, X, Y);
+        c.restore();
+      }
       c.save();
       c.beginPath();
       c.rect(X(0), Y(0), NX * s, NY * s);                // the model domain only
@@ -1663,16 +1699,16 @@ export function drawScene(ctx, rect, view, L, opts = {}) {
       c.restore();
     });
   }
-  edgeFade(ctx, X(0), Y(0), NX * s, NY * s, 30 * s, 8 * s, st.bg);
+  if (!Bd?.ring) edgeFade(ctx, X(0), Y(0), NX * s, NY * s, 30 * s, 8 * s, st.bg);
   const box = [Math.max(0, gx0), Math.max(0, gy0), Math.min(gx1, NX), Math.min(gy1, NY)];
   const G = L.grid, A = L.arrows, K = L.risk, P = L.pressure, T = L.star, Wx = L.wx, Wn = L.warnings;
   const labels = L.contours && L.contourLabels ? L.contours : null;
   const Hl = L.highlight, keep = L.cities || T || labels || P || G ? marksBox(rect, u, L.chrome, st) : null, over = L.chrome?.inset?.tools || [];   // (the source and the site's mark come last, over all)
   if (G?.frame || A?.frame || K?.areas?.length || Wn?.areas?.length || L.strikes?.length || labels || P || L.cities || T || Hl?.rings?.length) {
     layer('over', [G?.frame, G?.varKey, G?.unit, A?.frame, K?.areas, K?.alpha, Wn?.areas, Wn?.alpha, Wn?.look, Wn?.labels, L.strikes, L.strikesDaily, L.strikeStyle, labels, Hl?.rings,
-      P?.lines, P?.list, P?.symbols, P?.centres, L.cities, L.cityValues?.frame, L.cityValues?.varKey, L.cityValues?.unit, Wx?.frame, Wx?.utcMs, T?.frame, T?.varKey, T?.unit, T?.floor,
+      P?.lines, P?.list, P?.symbols, P?.centres, places, L.cityValues?.frame, L.cityValues?.varKey, L.cityValues?.unit, Wx?.frame, Wx?.utcMs, T?.frame, T?.varKey, T?.unit, T?.floor,
       T?.at?.gx, T?.at?.gy, T?.at?.v, T?.at?.place, !!L.chrome, L.chrome?.sub ? 1 : 0, (L.chrome?.extras || []).length, L.chrome?.brand, L.chrome?.time, L.chrome?.head, L.chrome?.inset?.top, L.chrome?.inset?.bottom, over.join(), keep?.join(), keep?.key?.join(), L.style, KEY_SCALE, KEY_FADE, MAP_SCALE, GRID_TEXT, G?.size], (c) => {
-      const m = u * MAP_SCALE, towns = L.cities && [L.cities, X, Y, rect, zk, m, st, L.chrome ? chromeTop(rect, u, L.chrome) : rect.y, L.chrome ? chromeFoot(u, L.chrome) : 0, Wx, L.cityValues, [...(keep ? [keep] : []), ...over]];
+      const m = u * MAP_SCALE, towns = L.cities && [places, X, Y, rect, zk, m, st, L.chrome ? chromeTop(rect, u, L.chrome) : rect.y, L.chrome ? chromeFoot(u, L.chrome) : 0, Wx, L.cityValues, [...(keep ? [keep] : []), ...over]];
       const taken = (G?.frame || (A?.frame && L.chrome?.inset)) && [...(towns ? drawCities(c, ...towns, true) : []), ...(keep ? [keep, keep.key] : []), ...over,
         ...(L.chrome?.inset ? [[rect.x, rect.y, rect.x + rect.w, rect.y + L.chrome.inset.top]] : [])];
       const under = G?.frame ? drawValueGrid(c, G, X, Y, ...box, s, u, st, taken, rect) : null;

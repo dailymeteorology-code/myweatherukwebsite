@@ -2,6 +2,7 @@
    the show; set() changes a value here at once, tells this browser's other windows directly, and the server, which tells everyone else. */
 import { useSyncExternalStore } from 'react';
 import { clockIs, tellNews } from './clock';
+import { withoutStorm } from './model';
 
 const API = '/api/livestream';
 const post = (what, body) => fetch(`${API}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -90,7 +91,7 @@ export function createLink({ as, key, name = '', device = null }) {
       if (m.k === 'hello') {
         if (met) tellNews(); met = true;                      // back again: whatever came in meanwhile
         greeted = true; wait = 800; pass = m.pass;
-        tell({ state: 'on', me: m.id, since: m.now, who: m.who, clock: m.now - Date.now(), ...(m.show ? { show: [...queue.values()].reduce((s, o) => changed(s, o.p, o.v), m.show) } : {}) });
+        tell({ state: 'on', me: m.id, since: m.now, who: m.who, clock: m.now - Date.now(), ...(m.show ? { show: withoutStorm([...queue.values()].reduce((s, o) => changed(s, o.p, o.v), m.show)) } : {}) });
         ears.forEach((f) => f({ k: 'hello' }));
         if (queue.size) flush();
       } else if (m.k === 'op') take(m.ops);

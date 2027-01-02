@@ -7,13 +7,10 @@ import { mwuk } from '@/api/mwuk';
 import { ENTRANCES, FESTIVE, LAYOUTS, MAP_VIEWS, OVERLAYS, PAGES, PLAIN, SOURCES, START, TRANSITIONS, WEATHER, layoutOf, newId, newOverlay, overlayOf, sitePath } from './model';
 import { INKS, MARKS, TOOLS } from './Draw';
 import { Qr } from './Overlays';
-import { useStormData } from './live';
-import { viewOf } from './air';
 import { createReceiver } from './video';
 import { Away, MusicTab, TimeControl, Two, WarnTab } from './PanelParts';
 import { DATA } from './two';
 import './panel.css';
-import { nowMs } from './clock';
 
 const Row = ({ label, children, wide }) => <label className={`lp-row${wide ? ' wide' : ''}`}><span>{label}</span>{children}</label>;
 const Chips = ({ all, on, pick, small }) => <div className={`lp-chips${small ? ' small' : ''}`}>{all.map(([v, name]) => <button key={v} type="button" className={on === v ? 'on' : ''} aria-pressed={on === v} onClick={() => pick(v)}>{name}</button>)}</div>;
@@ -40,7 +37,7 @@ const local = (iso) => { if (!iso) return ''; const d = new Date(iso); return Nu
 const TimeBox = ({ v, set }) => <input type="datetime-local" value={local(v)} onChange={(e) => set(e.target.value ? new Date(e.target.value).toISOString() : '')} />;
 
 /* a layout drawn small, with what stands in it */
-const SRC = { camera: '#0ea5e9', page: '#0f2f57', radar: '#16a34a', storm: '#db2777', screen: '#7c3aed', webcam: '#0891b2', picture: '#d97706', title: '#64748b', countdown: '#b45309', warnings: '#eab308', none: '#cbd5e1' };
+const SRC = { camera: '#0ea5e9', page: '#0f2f57', radar: '#16a34a', screen: '#7c3aed', webcam: '#0891b2', picture: '#d97706', title: '#64748b', countdown: '#b45309', warnings: '#eab308', none: '#cbd5e1' };
 export function Mini({ layout, slots = {} }) {
   const l = layoutOf(layout);
   return <div className="lp-mini">{l.slots.map(([x, y, w, h], i) => <i key={i} style={{ left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%`, background: SRC[slots[i]?.type || 'none'], clipPath: l.clip?.[i], borderRadius: l.round?.includes(i) ? '50%' : undefined, zIndex: i }} />)}</div>;
@@ -123,17 +120,12 @@ function Over({ show, set, names, cams }) {
 
 /* ── the map and drawing ── */
 function MapTab({ show, set }) {
-  const m = show.map || {}, on = m.layers || {}, layer = (k, v) => set(['map', 'layers', k], v), live = show.scenes?.[show.live], n = layoutOf(live?.layout).slots.length, which = Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('storm') && !Array.from({ length: n }, (_, i) => live?.slots?.[i]?.type).includes('radar') ? 'storm' : 'radar', [map, setMap] = useState(which), storm = useStormData();
-  /* every track at once, with the whole way in view; off again, the map goes back to following the storm */
-  const allTracks = () => { const path = (storm?.track || []).filter((p) => p.ms > nowMs() - 12 * 36e5).map((p) => [p.lat, p.lon]); set([[['map', 'layers', 'models'], !on.models], [['map', 'view', 'storm'], !on.models && path.length ? viewOf(path, { left: 330, right: 200, top: 170, bottom: 170 }) : null]]); };
-  useEffect(() => setMap(which), [which]);
-  return (<section><Chips all={[['radar', 'Radar map'], ['storm', 'Storm map']]} on={map} pick={setMap} />
-    <TimeControl show={show} set={set} storm={map === 'storm'} />
-    {map === 'storm' && <button type="button" className={`lp-main${on.models ? ' on' : ''}`} aria-pressed={!!on.models} onClick={allTracks}>{on.models ? 'Hide the model tracks' : "Show every model's track"}</button>}
-    <h3>Go to</h3><div className="lp-chips small">{map === 'storm' && <button type="button" className={m.view?.storm ? '' : 'on'} onClick={() => set(['map', 'view', 'storm'], null)}>Follow the storm</button>}{MAP_VIEWS.map(([name, la, lo, z]) => <button key={name} type="button" onClick={() => set(['map', 'view', map], [la, lo, z])}>{name}</button>)}</div>
-    <PlaceBox set={(p) => set(['map', 'view', map], [p.lat, p.lon, 9.6])} hint="Go to a town or postcode" /><p className="lp-hint">Or drag and scroll the map on the stream itself.</p>
-    <h3>On the map</h3>{(map === 'radar' ? [['radar', 'Radar'], ['snow', 'Snow on the ground'], ['risk', 'Chance of snow, next 24 hours'], ['lightning', 'Lightning, last hour'], ['warnings', 'Weather warnings'], ['storm', 'Track of the storm'], ['models', "Every model's track"], ['isobars', 'Isobars round the storm'], ['roads', 'Main roads'], ['names', 'Place names']] : [['lightning', 'Lightning, last hour'], ['warnings', 'Weather warnings'], ['roads', 'Main roads'], ['names', 'Place names']]).map(([k, n2]) => <Switch key={k} on={k === 'names' || k === 'radar' ? on[k] !== false : on[k]} set={(v) => layer(k, v)}>{n2}</Switch>)}
-    {map === 'radar' && <><h3>Ground</h3><Chips small all={[['dark', 'Dark'], ['light', 'Light'], ['photo', 'Satellite photo']]} on={m.base || 'dark'} pick={(v) => set(['map', 'base'], v)} /></>}
+  const m = show.map || {}, on = m.layers || {}, layer = (k, v) => set(['map', 'layers', k], v), go = (v) => set(['map', 'view', 'radar'], v);
+  return (<section><TimeControl show={show} set={set} />
+    <h3>Go to</h3><div className="lp-chips small">{MAP_VIEWS.map(([name, la, lo, z]) => <button key={name} type="button" onClick={() => go([la, lo, z])}>{name}</button>)}</div>
+    <PlaceBox set={(p) => go([p.lat, p.lon, 9.6])} hint="Go to a town or postcode" /><p className="lp-hint">Or drag and scroll the map on the stream itself.</p>
+    <h3>On the map</h3>{[['radar', 'Radar'], ['snow', 'Snow on the ground'], ['risk', 'Chance of snow, next 24 hours'], ['lightning', 'Lightning, last hour'], ['warnings', 'Weather warnings'], ['roads', 'Main roads'], ['names', 'Place names']].map(([k, n]) => <Switch key={k} on={k === 'names' || k === 'radar' ? on[k] !== false : on[k]} set={(v) => layer(k, v)}>{n}</Switch>)}
+    <h3>Ground</h3><Chips small all={[['dark', 'Dark'], ['light', 'Light'], ['photo', 'Satellite photo']]} on={m.base || 'dark'} pick={(v) => set(['map', 'base'], v)} />
   </section>);
 }
 function DrawTab({ show, set }) {

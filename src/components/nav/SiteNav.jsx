@@ -12,7 +12,7 @@ import { useTheme } from '@/components/ThemeContext';
 import { useLogo } from '@/components/MobileHeaderLogo';
 import { sized } from '@/lib/sizedImage';
 import BannerMarks from '@/components/nav/BannerMarks';
-import { season, winterBar, WinterBarDecor, FestiveWordmark } from '@/components/nav/WinterTheme';
+import { isWinter, winterBar, WinterBarDecor, WinterWordmark } from '@/components/nav/WinterTheme';
 
 /**
  * Site-wide navigation: a grouped top bar with mega-menu panels on desktop,
@@ -249,8 +249,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
   };
 
   /* winter dress, December to February (components/nav/WinterTheme.jsx): the bar's own colours while it lasts */
-  const { winter, christmas } = season();
-  const W = winter ? winterBar(isDark) : null;
+  const W = isWinter() ? winterBar(isDark) : null;
   const border = W ? W.border : isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid #e2e8f0';
   const ink = W ? W.sub : isDark ? '#cbd5e1' : '#475569';
   const accent = W ? W.accent : isDark ? '#38bdf8' : '#0284c7';
@@ -290,8 +289,7 @@ function DesktopBar({ roles, siteName, logoUrl }) {
             />
           )}
           {W ? (
-            <FestiveWordmark name={siteName} christmas={christmas} ink={W.ink} accent={W.accent}
-              style={{ fontSize: 15, fontWeight: 800, letterSpacing: '-0.01em', marginLeft: christmas ? 2 : 0 }} />
+            <WinterWordmark name={siteName} ink={W.ink} accent={W.accent} style={{ fontSize: 15, fontWeight: 800, letterSpacing: '-0.01em' }} />
           ) : (
           <span
             style={{
@@ -311,6 +309,16 @@ function DesktopBar({ roles, siteName, logoUrl }) {
         {groups.map((group) => {
           const isOpen = openId === group.id;
           const hasActive = groupHasActive(group.items);
+          /* a menu of one page is not a menu: its button goes straight there (News, 2 Jan 2027) */
+          if (group.items.length === 1) {
+            return (
+              <Link key={group.id} to={group.items[0].path} onMouseEnter={close} title={group.items[0].blurb} aria-current={hasActive ? 'page' : undefined}
+                style={{ display: 'flex', alignItems: 'center', padding: '7px 12px', borderRadius: 9, fontSize: 13.5, fontWeight: hasActive ? 700 : 600, textDecoration: 'none',
+                  position: 'relative', zIndex: 1, color: hasActive ? accent : ink }}>
+                {group.label}
+              </Link>
+            );
+          }
           return (
             <button
               key={group.id}

@@ -5,7 +5,7 @@
    A bar for each period (three hours for five days, then six), as tall as the chance of snow
    falling in it and coloured by the snow risk of the 24 hours to its end; then each day: its risk,
    the snow expected and the chance of a centimetre or more. Amounts are the new snow that settles
-   in the day. Out of the snow season, with no snow anywhere in sight, the card stays away. */
+   in the day. With no snow in sight, the card stays away. */
 import React, { useState } from 'react';
 import { Snowflake } from 'lucide-react';
 import { atClock, hhmm, ukDay, dayLabel } from '@/lib/ukvLocation';
@@ -59,8 +59,8 @@ export default function LocationSnow({ model }) {
     .filter((p) => p.t > now);
   const days = (fr.days || []).filter((d) => d.date >= today);
   const signal = days.some((d) => d.risk >= 1 || d.p0 >= 5) || periods.some((p) => p.chance >= 5);
-  const month = Number(today.slice(5, 7));
-  if (!periods.length || (!signal && month >= 5 && month <= 9)) return null;
+  /* no snow in sight: no card (2 Jan 2027, the user: no risks where there are none) */
+  if (!periods.length || !signal) return null;
 
   const t0 = Math.max(periods[0].t0, now), t1 = periods[periods.length - 1].t, span = t1 - t0;
   const top = Math.max(30, ...periods.map((p) => p.chance * 1.12));
@@ -86,7 +86,7 @@ export default function LocationSnow({ model }) {
         <span className="lw-frost-badge" title="MyWeatherUK's own snow model"><Snowflake size={11} strokeWidth={2.6} />MWUK FROST</span>
       </div>
       <p className="lw-summary lw-psum">{head}</p>
-      {signal && (
+      {(
         <>
           <RiskSlider at={at} onAt={(k) => setPicked(periods[k].t)} top={top} guides={[25, 50, 75].filter((v) => v < top)}
             label={`The chance of snow falling here in each period for the next ten days, from MWUK FROST. ${head}`}
@@ -101,7 +101,7 @@ export default function LocationSnow({ model }) {
               level: hlv && { word: `${hlv.name} risk`, colour: hlv.colour }, more: hp.acc_cm >= 0.2 ? `${cmText(hp.acc_cm)} expected by then` : '' }} />
         </>
       )}
-      {days.length > 0 && signal && (
+      {days.length > 0 && (
         <div className="lw-tdays lw-sdays" aria-label="Each day's snow">
           {days.map((d) => {
             const lv = snowRiskLevel(d.risk);
@@ -116,7 +116,7 @@ export default function LocationSnow({ model }) {
           })}
         </div>
       )}
-      {signal && (
+      {(
         <div className="lw-tlegend">
           {[...SNOW_RISK_LEVELS].reverse().map((l) => <span key={l.level} title={`${l.rule} in 24 hours`}><i style={{ background: l.colour }} />{l.name}: {l.rule}</span>)}
         </div>

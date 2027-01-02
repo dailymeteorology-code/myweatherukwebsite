@@ -1,9 +1,9 @@
 /* Model Data's timeline, as the STRATA graphics show time (UiDays: a story-style progress bar of the
    days). The run's span is cut into days (hours for the live last few hours, months for a long
-   observed record), each with its name over a slim bar; what is behind the time on show is filled,
-   the day it is in with the accent. A tick marks every step (faint while it is still loading), the
-   playhead sits on the step on show, and a press or drag anywhere picks the nearest step, with the
-   time it lands on above the finger. */
+   observed record), each with its name over one slim line; what is behind the time on show is filled,
+   and the dot is the end of that line. A tick marks every step (faint while it is still loading). A
+   press or drag anywhere picks the nearest step, with the time it lands on above; while dragging, the
+   dot is under the mouse or finger itself and settles on the step when let go (2 Jan 2027). */
 import React, { useMemo, useRef, useState } from 'react';
 import { dateWords, dateTimeWords, timeWords } from '@/lib/dateFmt';
 
@@ -60,13 +60,13 @@ export default function Timeline({ times, idx, onPick, loaded, label, minor = nu
      every move, a time beside it growing a character (T+99 to T+100) narrowed the bar under the
      finger, the same place became another step, its time another width, and the screen jittered. */
   const nearest = (clientX, r = held.current || ref.current.getBoundingClientRect()) => {
-    const t = t0 + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * span;
+    const f = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width))), t = t0 + f * span;
     let best = -1;
     for (let i = 0; i < times.length; i++) {
       if (loaded(i) && (best < 0 || Math.abs(times[i] - t) < Math.abs(times[best] - t))) best = i;
     }
     if (best < 0) best = cur;                                    // nothing has loaded yet: stay
-    return { i: best, x: ((times[best] - t0) / span) * r.width };
+    return { i: best, x: ((times[best] - t0) / span) * 100, at: f * 100 };
   };
   const down = (e) => {
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -79,7 +79,7 @@ export default function Timeline({ times, idx, onPick, loaded, label, minor = nu
   const move = (e) => {
     const n = nearest(e.clientX);
     if (drag && n.i !== cur) onPick(n.i);
-    setTip((o) => (o && o.i === n.i && o.x === n.x ? o : n));
+    setTip((o) => (o && o.i === n.i && (!drag || o.at === n.at) ? o : n));
   };
   const up = () => { setDrag(false); held.current = null; };
   /* the arrow keys, Home and End also go only to loaded steps */
@@ -114,7 +114,7 @@ export default function Timeline({ times, idx, onPick, loaded, label, minor = nu
   /* the first piece is seldom a whole one (from 05:45, say): with too little room before the next label the labels begin one piece on */
   const first = stride > 1 && segs[stride] && (pos(segs[stride].a) / 100) * width < need - 4 ? 1 : 0;
   return (
-    <div ref={ref} className={`mdt${drag ? ' is-drag' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+    <div className={`mdt${drag ? ' is-drag' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onPointerLeave={() => { if (!drag) setTip(null); }} role="slider" aria-label="Time" aria-valuemin={0} aria-valuemax={times.length - 1} aria-valuenow={idx}
       aria-valuetext={label(now)} tabIndex={0}
       onKeyDown={(e) => {
@@ -127,26 +127,29 @@ export default function Timeline({ times, idx, onPick, loaded, label, minor = nu
         const go = day ? dayFrom(day) : loadedFrom(...dirs);
         if (go != null && go !== cur) onPick(go);
       }}>
-      {segs.map((s, k) => {
-        const left = pos(s.a), w = pos(s.b) - left, on = now >= s.a && (now < s.b || (k === segs.length - 1 && now <= s.b));
-        const fill = now >= s.b ? 100 : now <= s.a ? 0 : ((now - s.a) / (s.b - s.a)) * 100;
-        const px = (w / 100) * width, x0 = (left / 100) * width;
-        const labelled = (stride === 1 ? px >= need - 12 : k >= first && (k - first) % stride === 0) && x0 + need - 12 <= width;
-        return (
-          <div key={s.key} className="mdt-seg" style={{ left: `${left}%`, width: `calc(${w}% - ${k < segs.length - 1 ? gap : 0}px)` }}>
-            {labelled && <span className={`mdt-lab${on ? ' is-on' : ''}`}>{s.label}</span>}
-            <div className="mdt-track"><div className={`mdt-fill${on ? ' is-on' : ''}`} style={{ width: `${fill}%` }} /></div>
-          </div>
-        );
-      })}
-      {times.length <= 240 && times.map((t, i) => (minor?.(i)
-        ? ((t - times[i - 1]) / span) * width >= 3 && <i key={t} className="mdt-tick is-minor" style={{ left: `calc(${pos(t)}% - 0.5px)` }} />      // (left out where there is no room)
-        : <i key={t} className={`mdt-tick${loaded(i) ? '' : ' is-wait'}`} style={{ left: `calc(${pos(t)}% - 1px)` }} />))}
-      {changes.map((c) => (
-        <span key={c.t} className="mdt-every" style={{ left: `${pos(c.t)}%` }} title={`Every ${c.h} hours from ${label(c.t)}`}><b>{c.h}h</b></span>
-      ))}
-      <span className="mdt-head" style={{ left: `${pos(now)}%` }} />
-      {tip && <span className="mdt-tip" style={{ left: tip.x }}>{tipText(tip.i)}</span>}
+      <div ref={ref} className="mdt-in">
+        {segs.map((s, k) => {
+          const left = pos(s.a), w = pos(s.b) - left, on = now >= s.a && (now < s.b || (k === segs.length - 1 && now <= s.b));
+          const px = (w / 100) * width, x0 = (left / 100) * width;
+          const labelled = (stride === 1 ? px >= need - 12 : k >= first && (k - first) % stride === 0) && x0 + need - 12 <= width;
+          return (
+            <React.Fragment key={s.key}>
+              {k > 0 && px >= 3 && <i className="mdt-day" style={{ left: `${left}%` }} />}
+              {labelled && <span className={`mdt-lab${on ? ' is-on' : ''}`} style={{ left: k ? `calc(${left}% + 5px)` : 0 }}>{s.label}</span>}
+            </React.Fragment>
+          );
+        })}
+        {times.length <= 240 && times.map((t, i) => (minor?.(i)
+          ? ((t - times[i - 1]) / span) * width >= 3 && <i key={t} className="mdt-tick is-minor" style={{ left: `calc(${pos(t)}% - 0.5px)` }} />      // (left out where there is no room)
+          : <i key={t} className={`mdt-tick${loaded(i) ? '' : ' is-wait'}`} style={{ left: `calc(${pos(t)}% - 1px)` }} />))}
+        {changes.map((c) => (
+          <span key={c.t} className="mdt-every" style={{ left: `${pos(c.t)}%` }} title={`Every ${c.h} hours from ${label(c.t)}`}><b>{c.h}h</b></span>
+        ))}
+        {/* one line from the start to the dot, and the dot is the end of it: they cannot come apart (2 Jan 2027) */}
+        <div className="mdt-track" />
+        <div className="mdt-run" style={{ width: `${drag && tip ? tip.at : pos(now)}%` }}><span className="mdt-head" /></div>
+        {tip && <span className="mdt-tip" style={{ left: `${drag ? tip.at : tip.x}%` }}>{tipText(tip.i)}</span>}
+      </div>
     </div>
   );
 }

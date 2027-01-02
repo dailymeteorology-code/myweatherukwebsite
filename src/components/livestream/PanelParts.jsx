@@ -6,7 +6,7 @@ import { rankOf, spanOf, spanWords } from '@/lib/warningRules';
 import { EARLIEST, LATEST, PARTS, SPANS, flowing, newest, played, timeOf, warnKey, wanted } from './air';
 import { mwuk } from '@/api/mwuk';
 import { MOODS, allOf, keepOn, listOf, playingNow, putOn, urlOf, wantsMusic } from './music';
-import { useClock, useRadarList, useStorm } from './live';
+import { useClock, useRadarList } from './live';
 import { saysOf, warnView } from './Read';
 import { nowMs } from './clock';
 import { DATA, SHOWS, dataOpen, openData } from './two';
@@ -14,7 +14,7 @@ import { DATA, SHOWS, dataOpen, openData } from './two';
 const MIN = 6e4, HM = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }), DHM = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
 
 /* ── the time: one bar from three hours back to nine ahead. The knob is the moment on show, the two ends are what plays ── */
-export function TimeControl({ show, set, storm }) {
+export function TimeControl({ show, set }) {
   const T = timeOf(show.map), now = useClock(20e3), frames = useRadarList() || [], bar = useRef(null), drag = useRef(null), live = frames.length ? frames[newest(frames)].valid : now;
   const put = (more) => set(['map', 'time'], { ...T, ...more }), x = (m) => ((Math.max(EARLIEST, Math.min(LATEST, m)) - EARLIEST) / (LATEST - EARLIEST)) * 100, at = T.mode === 'still' && T.at ? T.at : live;
   const ahead = at > live + 7 * MIN, kind = frames.length ? frames.reduce((b, f) => (Math.abs(f.valid - at) < Math.abs(b.valid - at) ? f : b)) : null;
@@ -26,7 +26,7 @@ export function TimeControl({ show, set, storm }) {
   const key = (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); } };
   const span = SPANS.find(([, a, b]) => a === T.from && b === T.to)?.[0];
   return (<div className="lp-time"><header><button type="button" className="play" aria-label={T.mode === 'play' ? 'Pause' : 'Play'} onClick={() => put(T.mode === 'play' ? { mode: 'still', at: shownNow() } : { mode: 'play', since: nowMs() })}>{T.mode === 'play' ? <Pause size={20} /> : <Play size={20} />}</button>
-      <p><b>{T.mode === 'play' ? 'Playing' : T.mode === 'live' ? 'Live' : (ahead ? DHM : HM).format(at)}</b><span>{T.mode === 'play' ? `${HM.format(now + T.from * MIN)} to ${HM.format(now + T.to * MIN)}` : T.mode === 'live' ? `${storm ? 'Now' : `Radar ${HM.format(live)}`}` : ahead ? 'Forecast' : kind?.kind === 'between' ? 'Radar, estimated' : 'Radar'}</span></p>
+      <p><b>{T.mode === 'play' ? 'Playing' : T.mode === 'live' ? 'Live' : (ahead ? DHM : HM).format(at)}</b><span>{T.mode === 'play' ? `${HM.format(now + T.from * MIN)} to ${HM.format(now + T.to * MIN)}` : T.mode === 'live' ? `Radar ${HM.format(live)}` : ahead ? 'Forecast' : kind?.kind === 'between' ? 'Radar, estimated' : 'Radar'}</span></p>
       <button type="button" className={`live${T.mode === 'live' ? ' on' : ''}`} aria-pressed={T.mode === 'live'} onClick={() => put({ mode: 'live' })}><Radio size={16} />Live</button></header>
     <div ref={bar} className="bar" role="slider" tabIndex={0} aria-label="Time on show" aria-valuemin={EARLIEST} aria-valuemax={LATEST} aria-valuenow={Math.round((at - now) / MIN)} aria-valuetext={DHM.format(at)} onKeyDown={key} onPointerDown={down} onPointerMove={(e) => { if (drag.current) go(e); }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
       <i className="seen" style={{ width: `${x(0)}%` }} /><i className="fc" style={{ left: `${x(0)}%` }} /><i className="span" style={{ left: `${x(T.from)}%`, width: `${x(T.to) - x(T.from)}%` }} /><s data-end="from" style={{ left: `${x(T.from)}%` }} /><s data-end="to" style={{ left: `${x(T.to)}%` }} />{T.mode !== 'play' && <b style={{ left: `${x((at - now) / MIN)}%` }} />}</div>
@@ -57,9 +57,9 @@ export function WarnTab({ show, set }) {
 
 /* ── away ── */
 export function Away({ show, set }) {
-  const a = show.away || {}, storm = useStorm(), name = storm?.name || 'the storm', [more, setMore] = useState(false), on = !!a.on, skip = a.skip || {}, left = PARTS.filter(([k]) => !skip[k]);
+  const a = show.away || {}, [more, setMore] = useState(false), on = !!a.on, skip = a.skip || {}, left = PARTS.filter(([k]) => !skip[k]);
   useEffect(() => { if (on) setMore(false); }, [on]);
-  return (<div className={`lp-away${on ? ' on' : ''}`}><header><Footprints size={22} /><p><b>{on ? 'Away mode is on' : 'Away mode'}</b><span>{on ? `${PARTS.find(([k]) => k === a.part)?.[1] || 'Starting…'}${wantsMusic(show) ? ', with music' : ''}` : `Follows ${name} and changes the scenes by itself`}</span></p>{on && <button type="button" className="next" onClick={() => set(['away', 'next'], (Number(a.next) || 0) + 1)}><SkipForward size={16} />Next</button>}</header>
+  return (<div className={`lp-away${on ? ' on' : ''}`}><header><Footprints size={22} /><p><b>{on ? 'Away mode is on' : 'Away mode'}</b><span>{on ? `${PARTS.find(([k]) => k === a.part)?.[1] || 'Starting…'}${wantsMusic(show) ? ', with music' : ''}` : 'Follows the weather and changes the scenes by itself'}</span></p>{on && <button type="button" className="next" onClick={() => set(['away', 'next'], (Number(a.next) || 0) + 1)}><SkipForward size={16} />Next</button>}</header>
     <div className="lp-two"><button type="button" className="go" onClick={() => set([[['away', 'on'], !on], [['read'], null], ...(!on && (show.music?.when || 'away') === 'away' ? [[['music', 'since'], nowMs()], [['music', 'first'], null]] : [])])}>{on ? "I'm back" : 'Start it'}</button><button type="button" aria-expanded={more} onClick={() => setMore(!more)}>What it shows</button></div>
     {more && <><div className="picks">{PARTS.map(([k, n]) => <button key={k} type="button" className={skip[k] ? '' : 'on'} aria-pressed={!skip[k]} disabled={!skip[k] && left.length < 2} onClick={() => set(['away', 'skip', k], skip[k] ? null : true)}>{n}</button>)}</div>
       <div className="lp-chips small">{[[0.7, 'Slow'], [1, 'Normal'], [1.5, 'Fast']].map(([v, n]) => <button key={v} type="button" className={(a.pace || 1) === v ? 'on' : ''} aria-pressed={(a.pace || 1) === v} onClick={() => set(['away', 'pace'], v)}>{n}</button>)}</div>

@@ -50,20 +50,9 @@ export default function LocationThunder({ model }) {
   /* each day as the list of the days has it, its night with it ("Today: low, tomorrow: marginal" stood here, today marginal and tomorrow
      nothing there: these were counted from midnight to midnight) */
   const byDay = (model.outlook?.days ? model.outlook.days.map((d) => ({ day: d.day, label: d.label, risk: d.thunder })) : model.days.map((d) => ({ day: d.day, label: d.label, risk: d.thunderPeak }))).filter((d) => d.risk);
-  /* nothing in sight: only the sentence, as the snow card does (22 Dec 2026, the user: "have the Thunderstorm outlook
-     show the same as the snow risk outlook ... if there is no risk") */
-  if (!ahead.some(thunderRisk) && !byDay.some((d) => thunderRisk(d.risk))) {
-    const days = Math.max(1, Math.round((ahead[ahead.length - 1].t - ahead[0].t) / 864e5));
-    return (
-      <div className="lw-glass lw-card lw-thunder">
-        <div className="lw-title">
-          <CloudLightning />Thunderstorm risk
-          <span className="lw-nova-badge" title="MyWeatherUK's own thunderstorm model"><Zap size={11} strokeWidth={2.6} />TCM NOVA</span>
-        </div>
-        <p className="lw-summary lw-psum">{days > 1 ? `No thunderstorms expected in the next ${['', '', 'two', 'three', 'four', 'five', 'six', 'seven'][days] || days} days.` : 'No thunderstorms expected in the next 24 hours.'}</p>
-      </div>
-    );
-  }
+  /* nothing in sight: no card (2 Jan 2027, the user: "in locations which the risks section is not covered or there are none dont have the risk
+     section show"); until then one sentence said so */
+  if (!ahead.some(thunderRisk) && !byDay.some((d) => thunderRisk(d.risk))) return null;
   const at = Math.max(0, hs.findIndex((h) => h.t === picked) + 1 || likeliest(hs.map((h) => h.p)) + 1) - 1;
   const hh = hs[at], hlv = thunderRisk(hh), n = hs.length;
   /* a day's chip goes to its likeliest hour, where the bars reach it */

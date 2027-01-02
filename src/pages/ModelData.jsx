@@ -57,6 +57,7 @@ import SnowWatch from '@/components/modeldata/SnowWatch';
 import EnsembleView from '@/components/modeldata/EnsembleView';
 import { tweenFrame } from '@/lib/modelTween';
 import { EUROPE_OF, GRIDS, gridOfModel, projection, UK_OF } from '@/lib/modelGrids';
+import { AROUND_BOX } from '@/lib/modelAround';
 import { useAuth } from '@/lib/AuthContext';
 import { novaRecentRuns, novaRun, runName, riskAreas, NOVA_LEVELS, OUTLOOK_KEY, londonDay } from '@/lib/novaOutlook';
 import LiveOutage from '@/components/LiveOutage';
@@ -113,19 +114,19 @@ const fetchedFrom = (id) => MODEL_INFO[id]?.[3] || (MODEL_INFO[id]?.[0] === 'DWD
 /* the viewer's settings, remembered in this browser between visits */
 const PREFS_KEY = 'md-prefs-v1';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
-const MODES = ['forecast', 'prob', 'ens', 'live', 'observed', 'long', 'snow'];
+const MODES = ['forecast', 'ens', 'prob', 'live', 'observed', 'long', 'snow'];
 const OBS_PANEL_W = 320;                                    // the observed side panel, CSS px
 /* the views: [key, name, what it is] (the phone's view menu says what each one is for) */
 const MODE_INFO = [
   ['forecast', 'Forecast', 'Every model and every layer, run by run'],
-  ['prob', 'Chances', 'The chance of rain, wind, frost and more, from ensembles'],
   ['ens', 'Ensemble', 'Every member of an ensemble: Lows and Highs and their tracks, spaghetti lines and graphs'],
+  ['prob', 'Chances', 'The chance of rain, wind, frost and more, from ensembles'],
   ['live', 'Live', 'Radar, satellite, lightning and the weather now'],
   ['observed', 'Observed', 'Each day’s highs, lows and totals, kept day by day'],
-  ['long', 'Long range', 'MWUK Long Range: the month and three months ahead, and the polar vortex and the MJO'],
+  ['long', 'Long Range', 'MWUK Long Range: the month and three months ahead, and the polar vortex and the MJO'],
   ['snow', 'Snow Watch', 'Where the next low could go, and the snow and wind it could bring, from seven ensembles'],
 ];
-const MODE_SHORT = { forecast: 'Forecast', prob: 'Chances', ens: 'Ensemble', live: 'Live', observed: 'Observed', long: 'Long range', snow: 'Snow Watch' };
+const MODE_SHORT = { forecast: 'Forecast', prob: 'Chances', ens: 'Ensemble', live: 'Live', observed: 'Observed', long: 'Long Range', snow: 'Snow Watch' };
 /* playback speeds, in words (ms per step) */
 const SPEEDS = [[2000, 'Very slow'], [1300, 'Slower'], [900, 'Slow'], [650, 'Steady'], [450, 'Normal'], [300, 'Fast'], [200, 'Faster'], [120, 'Fastest']];
 const londonToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
@@ -764,17 +765,12 @@ export default function ModelData() {
   const sectionActive = useSectionActive();
   useEffect(() => { if (!sectionActive) setPlaying(false); }, [sectionActive]);
   /* Snow Watch has an address of its own (30 Dec 2026, the user: "make the link on the Snow Watch page myweatheruk.com/SnowWatch"): that address opens it
-     and /ModelData the maps, also when this page was already kept open behind another tab. Its old one (?mode=snow) leads there, and ?storm=full opens the
-     storm's tracker over the whole screen. */
-  const address = useLocation(), navigate = useNavigate(), [stormAsk, setStormAsk] = useState(null), lastMaps = useRef('forecast');
+     and /ModelData the maps, also when this page was already kept open behind another tab. Its old one (?mode=snow) leads there. */
+  const address = useLocation(), navigate = useNavigate(), lastMaps = useRef('forecast');
   useEffect(() => {
-    const q = new URLSearchParams(address.search), here = address.pathname === '/SnowWatch', full = q.get('storm') === 'full';
-    if (!here && q.get('mode') === 'snow') { setMode('snow'); navigate(`/SnowWatch${full ? '?storm=full' : ''}`, { replace: true }); return; }
+    const q = new URLSearchParams(address.search), here = address.pathname === '/SnowWatch';
+    if (!here && q.get('mode') === 'snow') { setMode('snow'); navigate('/SnowWatch', { replace: true }); return; }
     setMode((m) => (here ? 'snow' : m !== 'snow' ? m : MODES.includes(q.get('mode')) ? q.get('mode') : lastMaps.current));
-    if (here && full) {
-      setStormAsk(address.key);
-      window.history.replaceState(window.history.state, '', '/SnowWatch');      // asked once: closed, or the page loaded again, it stays closed
-    }
   }, [address.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [speed, setSpeed] = useState(prefs.speed || 450);
   const [loopFrom, setLoopFrom] = useState(null);            // Live: the time the loop starts from (16 Nov 2026; null: the whole of it)
@@ -988,7 +984,7 @@ export default function ModelData() {
   const phone = layout === 'phone', narrow = layout !== 'desktop';
   /* keys: on a phone small and on a soft fade rather than a patch (17 Nov 2026, at the user's request: "much
      smaller on mobile, with the fade thing, not a box"); a tablet's a little bigger to read (downloads match) */
-  if (frameKey === 'screen') setKeyScale(phone ? 1.5 : layout === 'tablet' ? 1.2 : 1); else setKeyScale(phone ? 0.84 : 0.72, true);
+  if (frameKey === 'screen') setKeyScale(phone ? 1.68 : layout === 'tablet' ? 1.36 : 1.15); else setKeyScale(phone ? 0.94 : 0.82, true);
   setKeyFade(phone);
   setMapScale(phone ? 1.75 : layout === 'tablet' ? 1.25 : 1, phone ? 41 : layout === 'tablet' ? 20 : 0);
   const [modeOpen, setModeOpen] = useState(false);            // phones: the view menu
@@ -1743,7 +1739,10 @@ export default function ModelData() {
     const ins = bleedInset();
     const I = ins ? { x: R.x, y: R.y + ins.top, w: R.w, h: Math.max(80, R.h - ins.top - ins.bottom) } : R;
     /* a square or a tall picture is always full of map, with no empty band above and below it (22 Dec 2026) */
-    const whole = ['square', 'portrait', 'story'].includes(frameKey) ? Math.max(I.w / NX, I.h / NY) : Math.min(I.w / NX, I.h / NY);
+    /* so is a phone's screen, edge to edge under its bars: the layer's colours used to stop in a hard line above and below them (2 Jan 2027).
+       A wide window never shows past the map round the UK grid (lib/modelAround) */
+    const whole = ins ? Math.max(R.w / NX, R.h / NY) : ['square', 'portrait', 'story'].includes(frameKey) ? Math.max(I.w / NX, I.h / NY)
+      : Math.max(Math.min(I.w / NX, I.h / NY), gridName === 'uk' ? Math.max(R.w / (AROUND_BOX.w - 40), R.h / (AROUND_BOX.h - 40)) : 0);
     const s = Math.max(whole, Math.min(30, v.s));
     /* along one side: a map longer than the view moves until its edge meets the view's edge; a shorter one sits
        in the middle of the view (`o` is the frame's middle, where the view's centre is drawn) */
@@ -1753,7 +1752,7 @@ export default function ModelData() {
     const cx = along(v.cx, NX, I.x, I.w, R.x + R.w / 2);
     const cy = along(v.cy, NY, I.y, I.h, R.y + R.h / 2);
     return cx === v.cx && cy === v.cy && s === v.s ? v : { cx, cy, s };
-  }, [windowRects, bleedInset, frameKey]);
+  }, [windowRects, bleedInset, frameKey, gridName]);
   /* fit a grid box into the frame; `tight` fills it (a re-framing), otherwise leaves room
      for the title card and the key (on a bled phone map, between the bars) */
   const fit = useCallback((box, tight) => {
@@ -2698,7 +2697,7 @@ export default function ModelData() {
   const pill = flat ? { color: T.ink } : T.capsule;
   /* small print: on a phone nothing is under 13 px */
   const fz = (n) => (phone ? Math.max(13, n + 1.5) : n);
-  const sel = { ...T.glass, appearance: 'none', borderRadius: flat ? 8 : phone ? 14 : 999, padding: phone ? '0 34px 0 14px' : '7px 30px 7px 12px', ...(phone && { minHeight: 44 }), fontSize: phone ? 16 : 12.5, fontWeight: 600, fontFamily: FONT, cursor: 'pointer', color: T.ink, background: T.track, boxShadow: T.trackShadow };
+  const sel = { ...T.glass, appearance: 'none', borderRadius: flat ? 8 : phone ? 16 : 999, padding: phone ? '0 34px 0 14px' : '7px 30px 7px 12px', ...(phone && { minHeight: 44 }), fontSize: phone ? 16 : 12.5, fontWeight: 600, fontFamily: FONT, cursor: 'pointer', color: T.ink, background: T.track, boxShadow: T.trackShadow };
   /* loading notices: under the top bar, or (phones and tablets, where that is the title card) above the bottom bar */
   const room = barRoom();
   const topH = (room.top || 56) + 8, botH = (room.bottom || 66) + 8;
@@ -2768,7 +2767,7 @@ export default function ModelData() {
   const layerBadge = <span className="mdb-badge" aria-hidden="true"><img src={`/icons/wx/${layerIcon}.svg`} alt="" draggable={false} /></span>;
   /* desktop: the layer as the top bar's last field, in navy: LAYER above its name, its icon beside */
   const varButton = (
-    <button className="md-layer-btn md-field-layer" onClick={() => { setVarOpen((o) => !o); setQ(''); setMapOpen(false); setCmpOpen(false); }} aria-expanded={varOpen}
+    <button className="md-layer-btn md-field-layer" onClick={() => { setVarOpen((o) => !o); setQ(''); setMapOpen(false); setCmpOpen(false); setShapeOpen(false); }} aria-expanded={varOpen}
       aria-label={`Layer: ${layerLabel}. Choose another`} title="Choose what the map shows">
       {layerBadge}
       <span style={{ minWidth: 0 }}>
@@ -2814,7 +2813,27 @@ export default function ModelData() {
   const layerCount = [showCities || wxOn, wxOn, arrowsOn, cloudsOn, canLightning && showLightning, showRoads, canGrid && showGrid,
     canContours && showContours, canStar && showStar, ovOn, snOn, mslOn && !ownMsl, wn.on].filter(Boolean).length + extras.length;
   const styleSeg = <Seg small items={Object.entries(MAP_STYLES).map(([k, s]) => [k, s.label])} value={style} onChange={setStyle} />;
-  const frameSeg = <Seg small items={Object.entries(FRAMES).map(([k, f]) => [k, f.label])} value={frameKey} onChange={setFrameKey} />;
+  /* the shape of the frame on the map, and of what is downloaded: a button in the top bar; on phones in Map (2 Jan 2027, the user's request) */
+  const shapeTiles = (
+    <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(5, 1fr)' : '1fr 1fr', gap: phone ? 6 : 8 }}>
+      {[['screen', 'Screen', 'fills the screen'], ['square', '1:1', 'square post'], ['portrait', '4:5', 'portrait post'], ['story', '9:16', 'story, reel'], ['wide', '16:9', 'landscape']].map(([k, l, d]) => {
+        const on = frameKey === k, a = FRAMES[k].a || (phone ? 0.5 : 1.9), m = phone ? 24 : 26;
+        return (
+          <button key={k} type="button" aria-pressed={on} title={d} onClick={() => setFrameKey(k)}
+            style={{ all: 'unset', boxSizing: 'border-box', cursor: 'pointer', padding: phone ? '10px 2px 8px' : '9px 11px', borderRadius: flat ? 9 : 14, display: 'flex', flexDirection: phone ? 'column' : 'row',
+              alignItems: 'center', gap: phone ? 7 : 10, minWidth: 0, background: on ? T.on : T.chip, color: on ? T.onInk : T.ink, boxShadow: on ? T.onShadow : 'none' }}>
+            <span style={{ width: 30, height: m, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+              <i style={{ width: a >= 1 ? 28 : m * a, height: a >= 1 ? 28 / a : m, borderRadius: 4, border: '2px solid currentColor', boxSizing: 'border-box', borderStyle: k === 'screen' ? 'dashed' : 'solid' }} />
+            </span>
+            <span style={{ minWidth: 0 }}>
+              <b style={{ display: 'block', fontSize: 13.5, fontWeight: 760 }}>{l}</b>
+              {!phone && <span style={{ display: 'block', fontSize: 11, opacity: 0.75, marginTop: 1, whiteSpace: 'nowrap' }}>{d}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
   const sectionTitle = (t) => <div style={{ fontSize: flat ? 10.5 : 12.5, fontWeight: 700, color: T.ink2, textTransform: 'uppercase', letterSpacing: '0.08em', margin: '4px 4px 7px' }}>{t}</div>;
   /* under the Lightning switch: the strikes' colours and outline */
   const subRow = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: flat ? 11.5 : 14, color: flat ? T.ink2 : T.ink3, fontWeight: 650 };
@@ -3090,6 +3109,13 @@ export default function ModelData() {
         <div className="md-noscroll" style={{ overflowX: 'auto' }}>{styleSeg}</div>
         {style === 'satellite' && <span className="md-sec-n" style={{ marginTop: 0 }}>{SAT_CREDIT}</span>}
       </div>
+      {phone && (
+        <div className="md-sec">
+          <span className="md-sec-t">Shape</span>
+          {shapeTiles}
+          <span className="md-sec-n" style={{ marginTop: 0 }}>The frame on the map, and of what you download</span>
+        </div>
+      )}
       <div className="md-sec">
         <LayerRow icon={<Star size={14} />} label="Simple mode" note="questions to start with, the main layers only, and the map in words" on={simple} onClick={() => setSimple((x) => !x)} />
         {narrow && !timeSteps && (
@@ -3120,13 +3146,19 @@ export default function ModelData() {
      plainly so it is never confused with the layer picker */
   const layersBtn = (
     <button type="button" className="md-act" aria-pressed={mapOpen} title="The map: its style, and what is drawn on it (places, warnings, lightning, roads…)"
-      onClick={() => { if (narrow) openPanel('layers'); else { setCmpOpen(false); setVarOpen(false); setMapOpen((o) => !o); } }}>
+      onClick={() => { if (narrow) openPanel('layers'); else { setCmpOpen(false); setVarOpen(false); setShapeOpen(false); setMapOpen((o) => !o); } }}>
       <Layers size={16} />Map{layerCount ? <span className="md-act-count" aria-label={`${layerCount} on`}>{layerCount}</span> : null}
+    </button>
+  );
+  const shapeBtn = (
+    <button type="button" className="md-act" aria-pressed={shapeOpen || frameKey !== 'screen'} title="The shape of the frame on the map, and of what you download: the whole screen, 1:1, 4:5, 9:16 or 16:9"
+      onClick={() => { const was = shapeOpen; closePanels(); setShapeOpen(!was); }}>
+      <Ratio size={16} />Shape{frameKey !== 'screen' ? <span className="md-act-count">{FRAMES[frameKey].label}</span> : null}
     </button>
   );
   const compareBtn = (
     <button type="button" className="md-act" aria-pressed={cmpOpen || cmp.on} title="Two windows side by side: two runs, two models, or the warnings beside a layer"
-      onClick={() => { if (narrow) openPanel('compare'); else { setMapOpen(false); setVarOpen(false); setCmpOpen((o) => !o); } }}>
+      onClick={() => { if (narrow) openPanel('compare'); else { setMapOpen(false); setVarOpen(false); setShapeOpen(false); setCmpOpen((o) => !o); } }}>
       <Columns2 size={16} />Compare
     </button>
   );
@@ -3563,12 +3595,7 @@ export default function ModelData() {
   };
   const exportBody = exp.open && (
     <div style={{ display: 'grid', gap: 12, fontSize: fz(12.5) }}>
-      <div style={{ display: 'grid', gap: 7 }}>
-        <span className="md-sec-t">Shape</span>
-        <div className="md-noscroll" style={{ overflowX: 'auto' }}>{frameSeg}</div>
-        <span style={{ color: T.ink2, fontSize: fz(11.5) }}>Saved exactly as the frame on the map shows it{kindB ? ', both windows' : ''}</span>
-      </div>
-      <div style={{ height: 1, background: T.line }} />
+      <span style={{ color: T.ink2, fontSize: fz(11.5) }}>{frameKey === 'screen' ? 'Saved as the screen shows it' : `Saved in the shape you chose, ${FRAMES[frameKey].label}`}{kindB ? ', both windows' : ''}. {phone ? 'Shapes are in Map.' : 'Shapes are behind the Shape button at the top.'}</span>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <Seg small items={[[1080, '1080p'], [2160, '4K']]} value={exp.png} onChange={(v) => setExp((x) => ({ ...x, png: v }))} />
         <button onClick={exportPng} disabled={!frame} style={{ ...sel, padding: '9px 14px', display: 'flex', gap: 6, alignItems: 'center', background: T.btn }}><ImageIcon size={14} />PNG of this step</button>
@@ -4091,14 +4118,15 @@ export default function ModelData() {
               )}
             </div>
             <div style={{ flex: 1 }} />
-            {!isLong && <div style={{ ...pill, padding: flat ? 0 : 7, display: 'flex', alignItems: 'center', gap: flat ? 2 : 6, pointerEvents: 'auto', flexShrink: 0 }}>{compareBtn}{layersBtn}</div>}
+            {!isLong && <div style={{ ...pill, padding: flat ? 0 : 7, display: 'flex', alignItems: 'center', gap: flat ? 2 : 6, pointerEvents: 'auto', flexShrink: 0 }}>{shapeBtn}{compareBtn}{layersBtn}</div>}
           </>
         ) : (
-          <div style={{ ...pill, padding: flat ? '5px 0' : phone ? 4 : 5, display: 'flex', flexWrap: chipRow ? 'wrap' : 'nowrap', alignItems: 'center', gap: 6, pointerEvents: 'auto', flex: 1, minWidth: 0 }}>
+          <div style={{ ...pill, ...(phone && { borderRadius: 20 }), padding: flat ? '5px 0' : phone ? 4 : 5, display: 'flex', flexWrap: chipRow ? 'wrap' : 'nowrap', alignItems: 'center', gap: 6, pointerEvents: 'auto', flex: 1, minWidth: 0 }}>
             {phone ? modeBtn : modeSeg}
             {isEns && <div ref={setEnsHead} style={{ display: 'contents' }} />}
             {!isLong && dataChip}
             {chipRow && <span style={{ flex: 1 }} />}
+            {!phone && !isLong && shapeBtn}
             {!phone && !isLong && compareBtn}
             {!phone && !isLong && layersBtn}
           </div>
@@ -4116,6 +4144,7 @@ export default function ModelData() {
 
       {/* desktop: the layer picker and the layers, as cards under the top bar */}
       {layout === 'desktop' && mapOpen && card('Map', null, () => setMapOpen(false), mapBody, { right: 10, top: topH, width: 330 })}
+      {!phone && shapeOpen && !isLong && card('Shape', null, closePanels, shapeTiles, { right: 10, top: topH, width: 320 })}
       {layout === 'desktop' && cmpOpen && card('Compare', null, () => setCmpOpen(false), compareBody, { right: 10, top: topH, width: 320 })}
       {layout === 'desktop' && varOpen && cat && !mapOpen && browser({ left: 10, top: topH, width: 'min(980px, calc(100% - 20px))', height: `min(680px, calc(100% - ${topH + botH + 4}px))` })}
       {/* tablet: the picker with the model and run above its layers; the layers, as a card */}
@@ -4255,7 +4284,7 @@ export default function ModelData() {
 
       {/* Long range: the polar vortex and the MJO, over the map */}
       {mode === 'long' && <LongRange t={T} phone={phone} onMap={showVortex} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
-      {mode === 'snow' && <SnowWatch t={T} phone={phone} ask={stormAsk} onAsked={() => setStormAsk(null)} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
+      {mode === 'snow' && <SnowWatch t={T} phone={phone} style={{ position: 'absolute', left: 10, right: 10, top: topH, bottom: phone ? 'calc(var(--app-tabbar-space, 0px) + 10px)' : 10, zIndex: 5 }} />}
       {isEns && <EnsembleView t={T} phone={phone} cat={cat} mapStyle={style} active={sectionActive} headSlot={ensHead} top={topH}
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: phone ? 0 : topH - 8, zIndex: 5 }} />}
 
@@ -4305,14 +4334,14 @@ export default function ModelData() {
       ) : (
         <>
           {/* the tools, a slim column of glass down the right (17 Nov 2026, at the user's request: smaller controls,
-              more map); the frame's shape is in Download */}
+              more map); the frame's shape is in Map */}
           <div className={`md-ptools md-over${toolRow ? ' is-row' : ''}`} style={{ ...T.capsule, position: 'absolute', right: 8, top: topH, zIndex: 3 }}>
             {sideTool(<Layers size={20} />, 'Map', mapOpen, () => openPanel('layers'), layerCount)}
             {sideTool(<Columns2 size={20} />, 'Compare', cmpOpen || cmp.on, () => openPanel('compare'))}
             {sideTool(<MapIcon size={20} />, 'Regions', regionsOpen, () => openPanel('regions'))}
             {isObs && sideTool(<Star size={20} />, 'The day', obsPanel, () => openPanel('summary'))}
             {sideTool(<Share2 size={20} />, 'Share', shareOpen, () => openPanel('share'))}
-            {sideTool(<Download size={20} />, 'Download', exp.open, () => openPanel('export'), frameKey === 'screen' ? null : FRAMES[frameKey].label)}
+            {sideTool(<Download size={20} />, 'Download', exp.open, () => openPanel('export'))}
           </div>
           {/* the time: play, the time on show with a step either way, and the timeline under them */}
           <div ref={botRef} className="md-phone-bar md-dock" style={{ ...T.glass, position: 'absolute', left: 8, right: 8, bottom: 'calc(var(--app-tabbar-space, 0px) + 8px)', borderRadius: 22, padding: '6px 8px 4px 6px', display: 'grid', gap: 0 }}>
@@ -4342,29 +4371,6 @@ export default function ModelData() {
                 <span style={{ display: 'block', fontSize: fz(12.5), color: k === mode ? T.onInk : T.ink2, opacity: k === mode ? 0.78 : 1, marginTop: 2 }}>{d}</span>
               </button>
             ))}
-          </div>
-        </Sheet>
-      )}
-      {phone && shapeOpen && (
-        <Sheet title="Shape" note="the frame on the map, and its downloads" onClose={closePanels} clear>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            {[['screen', 'Screen', 'fills the screen'], ['square', '1:1', 'square post'], ['story', '9:16', 'story, full screen'], ['portrait', '4:5', 'portrait post']].map(([k, l, d]) => {
-              const on = frameKey === k, a = FRAMES[k].a || 0.62;
-              const w = a >= 1 ? 30 : 30 * a, h = a >= 1 ? 30 / a : 30;
-              return (
-                <button key={k} type="button" aria-pressed={on} onClick={() => { setFrameKey(k); setShapeOpen(false); }}
-                  style={{ all: 'unset', boxSizing: 'border-box', cursor: 'pointer', padding: 14, borderRadius: 16, display: 'flex', alignItems: 'center', gap: 12,
-                    background: on ? T.on : T.chip, color: on ? T.onInk : T.ink, boxShadow: on ? T.onShadow : 'none' }}>
-                  <span style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                    <i style={{ width: w, height: h, borderRadius: 4, border: '2px solid currentColor' }} />
-                  </span>
-                  <span style={{ minWidth: 0 }}>
-                    <b style={{ display: 'block', fontSize: 16, fontWeight: 760 }}>{l}</b>
-                    <span style={{ display: 'block', fontSize: fz(12), opacity: 0.75, marginTop: 1 }}>{d}</span>
-                  </span>
-                </button>
-              );
-            })}
           </div>
         </Sheet>
       )}

@@ -36,6 +36,7 @@ import { setSkyMoves, skyMoves } from '@/components/location/scene/moving';
 import TenDays from '@/components/location/glance/TenDays';
 import Numbers from '@/components/location/glance/Numbers';
 import Balanced from '@/components/location/glance/Balanced';
+import RisksPart from '@/components/location/glance/RisksPart';
 import { fallen, inHour, perHour } from '@/lib/location/fall';
 import PartMenu from '@/components/location/glance/PartMenu';
 import { alertsOf } from '@/components/location/glance/AlertLine';
@@ -43,7 +44,7 @@ import EventCard from '@/components/location/EventCard';
 import { eventSay } from '@/lib/location/event';
 import SkyPreview, { PREVIEW_START, previewSky } from '@/components/location/SkyPreview';
 import TodayCard from '@/components/location/TodayCard';
-import SituationCards, { NightSkyCard } from '@/components/location/SituationCards';
+import SituationCards, { EventsCard, NightSkyCard } from '@/components/location/SituationCards';
 import { useSectionActive } from '@/components/app/sectionActive';
 import StormWatch from '@/components/location/StormWatch';
 import { SaveStar, PlacesStrip, CompareSheet, CommuteCard } from '@/components/location/YourPlaces';
@@ -551,6 +552,7 @@ const SnowMemo = React.memo(LocationSnow);
 const ThunderMemo = React.memo(LocationThunder);
 const StormMemo = React.memo(StormWatch);
 const SituationsMemo = React.memo(SituationCards);
+const EventsMemo = React.memo(EventsCard);
 const TodayMemo = React.memo(TodayCard);
 const CommuteMemo = React.memo(CommuteCard);
 const TilesMemo = React.memo(LocationTiles);
@@ -604,7 +606,7 @@ function savedWhen(at) {
 }
 
 /* which part of a phone's page each card is in */
-const PART = { warnings: 'risks', event: 'risks', alerts: 'risks', storm: 'risks', changes: 'risks', thunder: 'risks', snow: 'risks', settle: 'risks', roads: 'risks', events: 'risks', situations: 'risks', radar: 'radar',
+const PART = { warnings: 'risks', event: 'risks', alerts: 'risks', storm: 'risks', changes: 'risks', thunder: 'risks', snow: 'risks', settle: 'risks', roads: 'risks', events: 'details', situations: 'risks', radar: 'radar',
   tiles: 'details', trend: 'details', nightsky: 'details', coast: 'details', commute: 'details', month: 'past' };
 const WIDE = '(min-width: 1024px)';
 function useWide() {
@@ -692,6 +694,7 @@ export default function LocationForecast() {
   const stripRef = useRef(null);
   /* a computer's page, or a phone's with its row of parts; the ground colour the sky runs out into */
   const wide = useWide();
+  const [hasRisks, setHasRisks] = useState(false);
   const [tab, setTab] = useState('forecast'), [ground, setGround] = useState('#0d1728'), [placesOpen, setPlacesOpen] = useState(false);
   const [moves, setMoves] = useState(skyMoves);
   const changeMoves = useCallback((on) => { setSkyMoves(on); setMoves(on); }, []);
@@ -1166,6 +1169,7 @@ export default function LocationForecast() {
   const details = model && (
     <>
       <div id="lw-card-tiles" className="lw-slot">{lateTravel && (wide ? <TilesMemo model={lateTravel} outside={feeds} onOpen={openTile} /> : <Numbers model={lateTravel} outside={feeds} onOpen={openTile} />)}</div>
+      {late && <EventsMemo model={late} />}
       <div id="lw-card-trend" className="lw-slot">
         {late && !late.world && <TrendMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null}
           fromDay={late.outlook?.days?.[late.outlook.days.length - 1]?.day || late.days[late.days.length - 1]?.day || null} />}
@@ -1176,7 +1180,8 @@ export default function LocationForecast() {
     </>
   );
   const past = late && !late.world && <PastMemo lat={late.lat} lon={late.lon} normal={feeds?.normal || null} />;
-  const tabs = model?.world ? [['forecast', 'Forecast'], ['risks', 'Risks'], ['details', 'Details']] : [['forecast', 'Forecast'], ['radar', 'Radar'], ['risks', 'Risks'], ['details', 'Details'], ['past', 'Past']];
+  const tabs = (model?.world ? [['forecast', 'Forecast'], ['risks', 'Risks'], ['details', 'Details']] : [['forecast', 'Forecast'], ['radar', 'Radar'], ['risks', 'Risks'], ['details', 'Details'], ['past', 'Past']])
+    .filter(([k]) => k !== 'risks' || hasRisks || tab === 'risks');
   /* story mode shows the sky alone behind its cards */
   const pageHidden = hidePage || story;
 
@@ -1299,8 +1304,8 @@ export default function LocationForecast() {
                   <div className="lx-stack">{hero}{hours}{precip}{words}</div>
                   <div className="lx-stack">{days}{model.world ? thunder : radar}</div>
                 </div>
-                <h2 className="lx-h">Risks</h2>
-                <Balanced>{risks}{!model.world && thunder}</Balanced>
+                {hasRisks && <h2 className="lx-h">Risks</h2>}
+                <RisksPart onHas={setHasRisks}><Balanced>{risks}{!model.world && thunder}</Balanced></RisksPart>
                 <h2 className="lx-h">Details</h2>
                 <div className="lx-stack">{details}{past}</div>
               </>
@@ -1310,7 +1315,7 @@ export default function LocationForecast() {
                 <PartMenu parts={tabs} value={tab} onChange={goTab} alerts={items} barRef={tabsRef} />
                 {tab === 'forecast' && <div className="lx-stack">{precip}{hours}{days}{!model.world && radar}{words}</div>}
                 {tab === 'radar' && <div className="lx-stack lx-part is-tall">{radar}</div>}
-                {tab === 'risks' && <div className="lx-stack lx-part">{risks}</div>}
+                <RisksPart onHas={setHasRisks} className="lx-stack lx-part" hidden={tab !== 'risks'}>{risks}</RisksPart>
                 {tab === 'details' && <div className="lx-stack lx-part">{details}</div>}
                 {tab === 'past' && <div className="lx-stack lx-part">{past}</div>}
               </>

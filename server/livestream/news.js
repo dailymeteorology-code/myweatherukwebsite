@@ -5,8 +5,6 @@
  */
 export const SOURCES = {
   radar: ['/api/location/radar', 5e3, (j) => [j.past?.at(-1), j.pastTyped?.at?.(-1) ?? j.pastTyped, j.between?.length, j.between?.at(-1)?.t, j.forecast?.run, j.told && Object.values(j.told).join()]],
-  storm: ['/api/storm-tracker', 5e3, (j) => [j.updated, j.frames?.length, j.frames?.at(-1)]],
-  tracks: ['/api/storm-tracker/models', 20e3, (j) => j.updated],
   frost: ['/api/frost/runs', 20e3, (j) => [j.runs?.[0]?.tag, j.runs?.[0]?.created]],
   watch: ['/api/snow-watch', 45e3, (j) => [j.fine?.stamp, j.outlook?.updated]],
   snow: ['/api/modeldata/catalog', 30e3, (j) => ['icon', 'mix'].flatMap((id) => ((Array.isArray(j.models) ? j.models.find((x) => x.id === id) : j.models?.[id])?.runs || []).slice(0, 2).map((r) => [id, r.run, r.complete, r.steps?.length]))],

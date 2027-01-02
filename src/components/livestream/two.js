@@ -2,8 +2,8 @@
    thing)"): the map fills the one, the numbers that belong to it the other. Each is a whole picture of its own, and nothing runs from one to the other. */
 
 /** What the data screen can show, for the panel. */
-export const SHOWS = [['follow', 'Follow the map'], ['storm', 'The storm'], ['ahead', 'Where it goes next'], ['models', 'Every model'], ['warnings', 'Warnings'], ['snow', 'Snow on the ground'], ['snowrisk', 'Chance of snow'], ['lightning', 'Lightning'], ['wind', 'Strongest winds'], ['cities', 'Cities now']];
-const BY_PART = { now: 'storm', near: 'storm', ahead: 'ahead', models: 'models', lightning: 'lightning', snowrisk: 'snowrisk', snow: 'snow', wind: 'wind' };
+export const SHOWS = [['follow', 'Follow the map'], ['warnings', 'Warnings'], ['snow', 'Snow on the ground'], ['snowrisk', 'Chance of snow'], ['lightning', 'Lightning'], ['wind', 'Strongest winds'], ['cities', 'Cities now']];
+const BY_PART = { lightning: 'lightning', snowrisk: 'snowrisk', snow: 'snow', wind: 'wind' };
 
 /** What the data screen shows now: { page, key, view: the part of the map whose towns it is about }. It goes with the map: with the away mode's part, a warning that is read, or what lies on the map. */
 export function secondOf(show) {
@@ -11,7 +11,6 @@ export function secondOf(show) {
   if (pick && pick !== 'follow' && SHOWS.some(([k]) => k === pick)) return { page: pick, key: null };
   if (a.on) { const n = a.now; return n?.part === 'warnings' && n.key ? { page: 'warning', key: n.key } : { page: BY_PART[n?.part] || 'cities', key: n?.key || null, view: n?.view || null }; }
   if (show?.read) return { page: 'warning', key: show.read };
-  if (types.includes('storm')) return { page: on.models ? 'models' : 'storm', key: null };
   if (types.includes('radar')) return { page: on.risk ? 'snowrisk' : on.snow ? 'snow' : 'cities', key: null, view: seen };
   return { page: types.includes('warnings') ? 'warnings' : 'cities', key: null };
 }
@@ -22,7 +21,7 @@ export const phaseOf = (show) => (show?.away?.on && (!show.two?.shows || show.tw
 export const crossed = (show, from) => (show?.away?.on ? !!show.away.now?.cross : from != null && from !== show?.live && !['cut', 'glide'].includes(show?.trans?.pick || 'strike'));
 
 /* the cards that say the same as a page of the data screen: they are left off the map while it is open */
-const SAME = { storm: ['storm', 'stormeta'], ahead: ['storm', 'stormeta'], models: ['models'], warnings: ['warncard', 'warncount'], warning: ['warncard'], snow: ['snow'], snowrisk: ['odds'], lightning: ['strikes'], wind: ['windiest', 'cities'], cities: ['cities', 'windiest', 'coldest'] };
+const SAME = { warnings: ['warncard', 'warncount'], warning: ['warncard'], snow: ['snow'], snowrisk: ['odds'], lightning: ['strikes'], wind: ['windiest', 'cities'], cities: ['cities', 'windiest', 'coldest'] };
 /** The show for the map's own screen: without what the other one has. */
 export function mapOnly(show) {
   const no = SAME[secondOf(show).page] || [], over = show.over || {}; if (!Object.values(over).some((o) => no.includes(o?.type))) return show;

@@ -257,8 +257,8 @@ function AppFrame() {
                 /TCMFrost, the snow model, is a view of the TCM & MWUK section above since 17 Dec 2026, which holds to the same list */}
             <Route path="/WeatherPatterns" element={<WeatherPatterns />} />
             <Route path="/Status" element={<Status />} />
-            {/* the live tracker of a named storm is a part of Snow Watch (30 Dec 2026, components/modeldata/StormTracker.jsx) */}
-            <Route path="/StormTracker" element={<Navigate to="/SnowWatch?storm=full" replace />} />
+            {/* the live storm tracker was taken away on 2 Jan 2027; links to it lead to Snow Watch */}
+            <Route path="/StormTracker" element={<Navigate to="/SnowWatch" replace />} />
             {/* Snow Watch is a view of the Model Data section above; this is its address typed in small letters */}
             <Route path="/SnowWatch" element={<Navigate to="/SnowWatch" replace />} />
             <Route path="/TCMArchive" element={<RequireAccount what={ACCOUNT_PAGES.tcmarchive}><TCMArchive /></RequireAccount>} />

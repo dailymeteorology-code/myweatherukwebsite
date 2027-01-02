@@ -4,9 +4,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import WxIcon from '@/components/location/WxIcon';
 import { useWarnings } from '@/hooks/useWarnings';
 import { rankOf, spanWords } from '@/lib/warningRules';
-import { miles, motion, reachesUk, round, stormAt, toUk } from '@/lib/stormTracker';
 import { compass } from '@/lib/ukvLocation';
-import { onWeather, useAir, useCities, useClock, useStorm, useStrikes, useTowns, useTracks } from './live';
+import { onWeather, useAir, useCities, useClock, useStrikes, useTowns } from './live';
 import { saysOf, sees, wanted, warnKey } from './air';
 import { chanceAt, useFrost } from './frost';
 import { snowAt, snowMix, useSnow } from './snow';
@@ -21,55 +20,12 @@ import './second.css';
 const F = (o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o }), HM = F({ hour: '2-digit', minute: '2-digit' }), HMS = F({ hour: '2-digit', minute: '2-digit', second: '2-digit' }), DAY = F({ weekday: 'long', day: 'numeric', month: 'long' }), WHM = F({ weekday: 'short', hour: '2-digit', minute: '2-digit' });
 /* from one time to another, the day said again where it is another one */
 const span = (a, b) => `${WHM.format(a)} to ${(DAY.format(a) === DAY.format(b) ? HM : WHM).format(b)}`;
-const HOUR = 36e5, mph = (k) => Math.round(k / 1.609344), rise = (i) => ({ animationDelay: `${120 + i * 45}ms` });
+const HOUR = 36e5, rise = (i) => ({ animationDelay: `${120 + i * 45}ms` });
 const Icon = ({ cond, day = true, size = 84 }) => <span className="ls-badge" style={{ width: size, height: size }}><WxIcon cond={cond} day={day} size={size * 0.78} /></span>;
 const Head = ({ title, sub, icon }) => <header className="l2-head"><img src="/logo.png" alt="MyWeatherUK" />{icon}<div><h1>{title}</h1>{sub && <p>{sub}</p>}</div></header>;
 const Clock = () => { const now = useClock(1000); return <div className="l2-clock"><b>{HMS.format(now)}</b><span>{DAY.format(now)}</span></div>; };
 /* the moment the map is at, or now; and how it is said */
 function useMoment() { const air = useAir(), now = useClock(60e3), at = air ?? Math.round(now / 6e4) * 6e4; return { at, now, says: Math.abs(at - now) < 8 * 6e4 ? `Now, ${HM.format(at)}` : at > now ? `Forecast, ${WHM.format(at)}` : `At ${HM.format(at)}` }; }
-
-/* ── the storm ── */
-/** The pressure at its centre, from a day ago to two days ahead, and where on it the map is. */
-function Curve({ track, at, now, w = 1700, h }) {
-  const L = 92, R = 30, T = 42, B = 46, list = track.filter((p) => p.ms >= now - 24 * HOUR && p.ms <= now + 48 * HOUR); if (list.length < 3) return null;
-  const a = list[0].ms, b = list.at(-1).ms, lo = Math.floor((Math.min(...list.map((p) => p.hpa)) - 3) / 10) * 10, hi = Math.ceil((Math.max(...list.map((p) => p.hpa)) + 3) / 10) * 10, x = (ms) => L + ((ms - a) / (b - a)) * (w - L - R), y = (v) => T + ((hi - v) / (hi - lo)) * (h - T - B);
-  const path = (l) => `M${l.map((p) => `${x(p.ms).toFixed(1)} ${y(p.hpa).toFixed(1)}`).join('L')}`, mid = stormAt(track, now), here = stormAt(track, Math.max(a, Math.min(b, at))), uk = reachesUk(track);
-  const every = (hi - lo) / 10 > 5 ? 20 : 10, lines = []; for (let v = lo; v <= hi; v += every) lines.push(v); const hours = []; for (let t = Math.ceil(a / (6 * HOUR)) * 6 * HOUR; t <= b; t += 6 * HOUR) hours.push(t);
-  const X = x(here.ms), said = Math.max(L + 80, Math.min(w - R - 80, X));
-  return (<svg className="l2-curve" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ aspectRatio: `${w}/${h}` }}>
-    {lines.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className="grid" /><text x={L - 14} y={y(v)} className="v">{v}</text></g>)}
-    {hours.map((t) => <text key={t} x={x(t)} y={h - 10} className="t">{new Date(t).getUTCHours() % 12 === 0 || hours.length < 9 ? WHM.format(t) : HM.format(t)}</text>)}
-    {uk != null && uk > a && uk < b && <g><line x1={x(uk)} x2={x(uk)} y1={T - 8} y2={h - B} className="uk" /><text x={x(uk) + 12} y={T + 18} className="ukt">Reaches the UK</text></g>}
-    <path d={path([...list.filter((p) => p.ms < now), ...(mid ? [mid] : [])])} className="was" /><path d={path([...(mid ? [mid] : []), ...list.filter((p) => p.ms > now)])} className="will" />
-    <line x1={X} x2={X} y1={T - 4} y2={h - B} className="at" /><circle cx={X} cy={y(here.hpa)} r="13" className="dot" /><text x={said} y={T - 14} className="says">{Math.round(here.hpa)} hPa</text>
-  </svg>);
-}
-const Fact = ({ k, v, i }) => <div className="l2-fact" style={rise(i)}><span>{k}</span><b>{v}</b></div>;
-function arrival(track, now) { const t = reachesUk(track); return t == null ? 'Forecast to miss it' : t > now + HOUR ? WHM.format(Math.round(t / HOUR) * HOUR) : t > now - HOUR ? 'Now' : 'Already has'; }
-function Storm() {
-  const s = useStorm(), { at, now, says } = useMoment(); if (!s) return <Cities />;
-  const p = stormAt(s.track, at) || s.here, go = motion(s.track, p.ms), then = stormAt(s.track, p.ms + 6 * HOUR), change = then ? Math.round(then.hpa) - Math.round(p.hpa) : null, far = miles(toUk(p));
-  return (<><Head title={s.name} sub={says} />
-    <div className="l2-storm"><div className="l2-big"><b>{Math.round(p.hpa)}<small>hPa</small></b><span>Pressure at its centre</span></div>
-      <div className="l2-facts"><Fact i={0} k="Moving" v={go ? `${go.toward}, ${mph(go.kmh)} mph` : 'Hardly at all'} /><Fact i={1} k="From the UK" v={far < 25 ? 'Over or beside it' : `${round(far)} miles`} /><Fact i={2} k="Six hours later" v={change == null ? 'Not known' : change < 0 ? `${-change} hPa deeper` : change > 0 ? `${change} hPa weaker` : 'The same depth'} />
-        <Fact i={3} k="Reaches the UK" v={arrival(s.track, now)} /><Fact i={4} k="Strongest gusts then" v={p.gust > 0 ? `${Math.round(p.gust)} mph` : 'Not known'} /><Fact i={5} k="Strongest forecast" v={s.gust > 0 ? `${Math.round(s.gust)} mph` : 'Not known'} /></div></div>
-    <section className="l2-plot"><h2>Pressure at its centre, hPa</h2><Curve track={s.track} at={at} now={now} h={430} /></section></>);
-}
-function Ahead() {
-  const s = useStorm(), { at, now } = useMoment(); if (!s) return <Cities />;
-  const list = []; for (let t = Math.ceil(now / (6 * HOUR)) * 6 * HOUR; list.length < 7; t += 6 * HOUR) { const p = stormAt(s.track, t); if (!p) break; list.push(p); }
-  const near = list.reduce((b, p, i) => (Math.abs(p.ms - at) < Math.abs(list[b].ms - at) ? i : b), 0), on = at > now + 8 * 6e4 && list[near] && Math.abs(list[near].ms - at) <= 3 * HOUR ? near : -1;
-  return (<><Head title={`Where ${s.name} goes next`} sub="Its centre, every six hours" />
-    <div className="l2-steps">{list.map((p, i) => { const go = motion(s.track, p.ms), far = miles(toUk(p)); return <div key={p.ms} className={i === on ? 'on' : ''} style={rise(i)}><h3>{WHM.format(p.ms)}</h3><b>{Math.round(p.hpa)}<small>hPa</small></b><p>{far < 25 ? 'Over or beside the UK' : `${round(far)} miles from the UK`}</p><p>{p.gust > 0 ? `Gusts to ${Math.round(p.gust)} mph` : ''}</p><p>{go ? `Moving ${go.toward}` : ''}</p></div>; })}</div>
-    <section className="l2-plot"><h2>Pressure at its centre, hPa</h2><Curve track={s.track} at={at} now={now} h={390} /></section></>);
-}
-function Models() {
-  const all = useTracks(), s = useStorm(), now = useClock(60e3); if (!s || !all?.length) return <Storm />;
-  const most = Math.max(1, ...all.map((m) => m.off || 0));
-  return (<><Head title={`Which model has ${s.name} right?`} sub="How far each has been from the real centre so far, on average" />
-    <div className="l2-table models"><div className="top"><span>Model</span><span>Miles off, on average</span><span>Centre now</span><span>Reaches the UK</span><span>Newest run</span></div>
-      {all.slice(0, 10).map((m, i) => { const p = stormAt(m.points, now); return (<div key={m.id} style={rise(i)}><strong><i>{m.off == null ? '' : i + 1}</i><u style={{ background: m.colour }} />{m.name}</strong><span className="bar">{m.off == null ? <em>Too new to judge</em> : <><i style={{ width: `${(m.off / most) * 74}%`, background: m.colour }} /><b>{m.off}</b></>}</span><span>{p ? `${Math.round(p.hpa)} hPa` : ''}</span><span>{arrival(m.points, now)}</span><span>{WHM.format(m.run)}</span></div>); })}</div></>);
-}
 
 /* ── the warnings ── */
 function useAllWarnings() { const { mergedActive, mergedUpcoming } = useWarnings({ poll: 60e3 }); return useMemo(() => [...mergedActive, ...mergedUpcoming], [mergedActive, mergedUpcoming]); }
@@ -93,7 +49,7 @@ function Warnings({ show, all }) {
 
 /* ── the snow ── */
 function Snow({ area, view }) {
-  const s = useSnow(), all = useTowns(), storm = useStorm(), { at, now, says } = useMoment(), f = useMemo(() => snowMix(s, at), [s, at]), part = area === 'south';
+  const s = useSnow(), all = useTowns(), { at, now, says } = useMoment(), f = useMemo(() => snowMix(s, at), [s, at]), part = area === 'south';
   /* the towns with the most to come or lying, in the order of their most: the order stands while the clock runs */
   const top = useMemo(() => {
     const l = s.frames.filter((x) => x.ms >= now - HOUR); if (!l.length) return [];
@@ -101,7 +57,7 @@ function Snow({ area, view }) {
     return apart(list, 14).sort((a, b) => b.most - a.most || (b.n || 0) - (a.n || 0));
   }, [s, all, part, String(view), Math.floor(now / 6e5)]); // eslint-disable-line react-hooks/exhaustive-deps
   const most = Math.max(4, ...top.map((t) => t.most));
-  return (<><Head title={part && storm ? `Snow from ${storm.name}` : 'Snow on the ground'} sub={f ? `The deepest it is forecast to lie. The bright part: ${says[0].toLowerCase()}${says.slice(1)}` : 'Being fetched'} />
+  return (<><Head title="Snow on the ground" sub={f ? `The deepest it is forecast to lie. The bright part: ${says[0].toLowerCase()}${says.slice(1)}` : 'Being fetched'} />
     <div className={`l2-towns${top.length < 8 ? ' one' : ''}`}>{top.map((t, i) => { const cm = f ? Math.round(snowAt(f, t.lat, t.lon) ?? 0) : null; return (<div key={t.name + t.lat} style={rise(i)}><strong>{t.name}</strong><span className="bar"><i className="most" style={{ width: `${(t.most / most) * 100}%` }} /><i className="snow" style={{ width: `${(Math.min(cm || 0, most) / most) * 100}%` }} /></span><b>{t.most}<small>cm</small></b><em>{t.when ? `Deepest ${WHM.format(t.when)}. ` : ''}{cm == null ? '' : `${Math.abs(at - now) < 8 * 6e4 ? 'Now' : WHM.format(at)}: ${cm} cm`}</em></div>); })}{f && !top.length && <p className="l2-none">No snow of 1 cm or more in any town there</p>}</div>
     <footer className="l2-foot">{s.run ? `Snow lying, ${s.name}, from the run of ${HM.format(Date.parse(s.run))}` : ''}</footer></>);
 }
@@ -133,8 +89,8 @@ function Cities() {
 }
 
 /* what every page needs is kept here all the time, so that a page is whole the moment it comes on */
-function useAll() { useStorm(); useTracks(); useStrikes(); useCities(); useTowns(); useSnow(); useFrost(); return useAllWarnings(); }
-const PAGES = { storm: Storm, ahead: Ahead, models: Models, warning: Warning, warnings: Warnings, snow: ({ k, view }) => <Snow area={k} view={view} />, snowrisk: ({ k }) => <Odds area={k} />, lightning: Lightning, wind: Wind, cities: Cities };
+function useAll() { useStrikes(); useCities(); useTowns(); useSnow(); useFrost(); return useAllWarnings(); }
+const PAGES = { warning: Warning, warnings: Warnings, snow: ({ k, view }) => <Snow area={k} view={view} />, snowrisk: ({ k }) => <Odds area={k} />, lightning: Lightning, wind: Wind, cities: Cities };
 export default function Second({ show }) {
   const all = useAll(), root = useRef(null), [k, setK] = useState(0.5), want = secondOf(show), id = `${want.page} ${want.key || ''}`, phase = phaseOf(show), [on, setOn] = useState({ ...want, id }), [out, setOut] = useState(false), cv = useRef(null), body = useRef(null), gone = useRef(0), live = useRef(show.live), over = useRef(null);
   useLayoutEffect(() => { const e = root.current, fit = () => setK(Math.min(e.clientWidth / 1920, e.clientHeight / 1080) || 0.1), eye = new ResizeObserver(fit); eye.observe(e); fit(); return () => eye.disconnect(); }, []);

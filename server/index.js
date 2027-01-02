@@ -51,7 +51,6 @@ import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
 import { mountConfidence } from './confidence/index.js';
 import { mountSnowWatch } from './snowwatch/index.js';
-import { mountStormTracker } from './stormtracker/index.js';
 import { mountLivestream } from './livestream/index.js';
 import { registerSkyline } from './skyline.js';
 import { mountStormChase } from './stormChase.js';
@@ -515,7 +514,6 @@ mountWorldConditions(app);
 mountPatterns(app);
 mountConfidence(app);             // the Forecast Confidence Index, worked out after every patterns run (17 Dec 2026)
 mountSnowWatch(app);              // Snow Watch: the chance of snow in every open ensemble, made again with each new run (29 Dec 2026)
-mountStormTracker(app);           // the live tracker of a named storm: its place, the satellite and the radar round it (30 Dec 2026)
 mountLivestream(app);             // the live stream's show, shared by its windows, and the phones that film for it (30 Dec 2026)
 registerSkyline(app);                                  // the hills round a place, for the picture behind its weather
 mountStormChase(app);            // the Radar's Storm chase: TomTom directions and traffic, key from TOMTOM_KEY (server/stormChase.js)

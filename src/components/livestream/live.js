@@ -2,9 +2,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { classify, skyNow, sunElevation, windyOf } from '@/lib/ukvLocation';
 import { useNowAt } from '@/lib/location/nowAt';
-import { reachesUk, stormAt, motion, change, toUk, miles } from '@/lib/stormTracker';
 import { radarFrames, wantsBetween } from '@/lib/radarTimeline';
-import { COLOURS } from '@/components/modeldata/StormModels';
 import { nowMs, onClock, onNews } from './clock';
 
 /* a feed: asked for while anything shows it, kept, asked again every `ms` */
@@ -15,16 +13,8 @@ function feed(url, ms, shape = (j) => j, news = null) {
   const off = () => () => {};
   return (wants = true) => useSyncExternalStore(wants ? on : off, () => (wants ? snap : null));
 }
-const at = (x) => ({ ...x, ms: Date.parse(x.t) });
 export const useStrikes = feed('/api/lightning/summary?uk=all', 20e3, (j) => (j.regions?.uk ? { ...j.regions.uk, from: j.binStart, mins: j.binMinutes } : null));
 export const useRadarList = feed('/api/location/radar', 60e3, (j) => radarFrames(j, 'scope=uk', '&km=1').filter((f) => f.kind !== 'between' || wantsBetween()), 'radar');
-const shorts = { ec: 'ECMWF', aifs: 'ECMWF AIFS', mo: 'Met Office', gfs: 'GFS', aigfs: 'AIGFS', icon: 'ICON', arpege: 'ARPEGE', gdps: 'GDPS', mwuk: 'MWUK' };
-/* the newest track of every model, with how far each has been from the storm so far, the most accurate first */
-export const useTracks = feed('/api/storm-tracker/models', 180e3, (j) => {
-  const far = Object.fromEntries((j.score?.rows || []).map((r) => [r.id, r.km]));
-  return j.models.filter((m) => m.runs?.length).map((m) => { const r = m.runs.reduce((a, b) => (Date.parse(b.run) > Date.parse(a.run) ? b : a)); return { id: m.id, name: shorts[m.id] || m.name, colour: COLOURS[m.id] || '#fff', off: far[m.id] == null ? null : Math.round(miles(far[m.id])), run: Date.parse(r.run), points: r.points.map(([t, lat, lon, hpa]) => ({ ms: Date.parse(t), lat, lon, hpa })) }; })
-    .sort((a, b) => (a.off ?? 1e9) - (b.off ?? 1e9));
-}, 'tracks');
 /* the moment the map on show is at, for what stands beside it; null: now */
 let air = null, leads = false, follows = false; const airs = new Set(), sky = typeof document !== 'undefined' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('mwuk-live-air') : null;
 const airIs = (ms) => { if (ms !== air) { air = ms; airs.forEach((f) => f()); } };
@@ -35,23 +25,11 @@ export const followAir = () => { follows = true; sky?.postMessage('?'); };
 const seers = new Set(); export const tellWeather = (w) => sky?.postMessage({ weather: w }), onWeather = (f) => { seers.add(f); return () => seers.delete(f); };
 if (sky) sky.onmessage = ({ data }) => { if (data === '?') { if (leads) sky.postMessage({ at: air }); } else if (follows && data) { if ('weather' in data) seers.forEach((f) => f(data.weather)); else airIs(data.at ?? null); } };
 export const useAir = () => useSyncExternalStore((f) => { airs.add(f); return () => airs.delete(f); }, () => air);
-export const useStormData = feed('/api/storm-tracker', 60e3, (j) => ({ ...j, track: j.track?.map(at), frames: j.frames?.map(at) }), 'storm');
 
 export function useClock(ms = 1000) {
   const [now, set] = useState(() => nowMs());
   useEffect(() => { let t; const go = () => { set(nowMs()); t = setTimeout(go, ms - (nowMs() % ms) + 5); }; t = setTimeout(go, ms - (nowMs() % ms) + 5); const un = onClock(() => { clearTimeout(t); go(); }); return () => { un(); clearTimeout(t); }; }, [ms]);
   return now;
-}
-/** The storm now, in the numbers people ask for; null while there is none to follow. */
-export function useStorm() {
-  const d = useStormData(), now = useClock(60e3);
-  return useMemo(() => {
-    if (!d?.track?.length || d.state === 'over') return null;
-    const here = stormAt(d.track, now);
-    if (!here) return null;
-    const go = motion(d.track, now), arrives = reachesUk(d.track);
-    return { name: d.storm.name, here, go, change: change(d.track, now), away: miles(toUk(here)), arrives, gust: Math.max(...d.track.map((p) => p.gust || 0)), track: d.track, frames: d.frames };
-  }, [d, now]);
 }
 export function skyOf(n, p) {
   if (!n || n.t2 == null) return null;

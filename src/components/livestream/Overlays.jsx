@@ -6,8 +6,7 @@ import { useWarnings } from '@/hooks/useWarnings';
 import { rankOf, spanWords } from '@/lib/warningRules';
 import { RADAR_FAMILIES } from '@/lib/modelViewer';
 import { compass, sunTimes, ukDay, hhmm } from '@/lib/ukvLocation';
-import { round } from '@/lib/stormTracker';
-import { inside, useAir, useCities, useClock, usePlaceNow, useStorm, useStrikes, useTowns, useTracks } from './live';
+import { inside, useAir, useCities, useClock, usePlaceNow, useStrikes, useTowns } from './live';
 import { sees, wanted, warnKey } from './air';
 import { chanceAt, useFrost } from './frost';
 import { snowAt, snowMix, useSnow } from './snow';
@@ -17,7 +16,7 @@ import { Camera, Own, useOwn } from './Camera';
 import { nowMs } from './clock';
 
 const FMT = (o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o });
-const HMS = FMT({ hour: '2-digit', minute: '2-digit', second: '2-digit' }), HM = FMT({ hour: '2-digit', minute: '2-digit' }), DAY = FMT({ weekday: 'long', day: 'numeric', month: 'long' }), WHEN = FMT({ weekday: 'long', hour: '2-digit', minute: '2-digit' });
+const HMS = FMT({ hour: '2-digit', minute: '2-digit', second: '2-digit' }), HM = FMT({ hour: '2-digit', minute: '2-digit' }), DAY = FMT({ weekday: 'long', day: 'numeric', month: 'long' });
 const linesOf = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean);
 export const WARN_ICON = (t) => { const k = String(t || '').toLowerCase(); return /thunder/.test(k) ? 'thunder' : /snow/.test(k) ? 'heavySnow' : /ice/.test(k) ? 'freezingRain' : /rain/.test(k) ? 'heavyRain' : /wind/.test(k) ? 'windy' : /fog/.test(k) ? 'fog' : /heat/.test(k) ? 'hot' : 'overcast'; };
 const Badge = ({ cond, day = true, size = 58 }) => <span className="ls-badge" style={{ width: size, height: size }}><WxIcon cond={cond} day={day} size={size * 0.78} /></span>;
@@ -40,17 +39,16 @@ function useWanted(show) {
   return useMemo(() => wanted([...mergedActive, ...mergedUpcoming], show?.warn, now), [mergedActive, mergedUpcoming, show?.warn, now]);
 }
 function Ticker({ o, show }) {
-  const warns = useWanted(show), s = useStrikes(), storm = useStorm(), box = useRef(null), [secs, setSecs] = useState(40);
+  const warns = useWanted(show), s = useStrikes(), box = useRef(null), [secs, setSecs] = useState(40);
   const items = useMemo(() => {
     const own = linesOf(o.text);
     if (!o.auto) return own;
     const auto = [];
-    if (storm) auto.push(`${storm.name}: ${Math.round(storm.here.hpa)} hPa${storm.go ? `, moving ${storm.go.toward} at ${Math.round(storm.go.kmh / 1.609)} mph` : ''}`);
     for (const w of warns.slice(0, 12)) auto.push(`${w.severity} warning of ${String(w.type || '').toLowerCase()}: ${spanWords(w)}`);
     if (s) auto.push(`Lightning in and around the UK and Ireland: ${s.lastHour} in the last hour, ${s.today} today`);
     if (!warns.length && !show?.warn) auto.push('No weather warnings in force');
     return [...own, ...auto];
-  }, [o.text, o.auto, warns, s?.lastHour, s?.today, storm]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [o.text, o.auto, warns, s?.lastHour, s?.today]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = items.join('|');
   useEffect(() => { if (box.current) setSecs(Math.max(14, box.current.scrollWidth / 2 / 110)); }, [key]);
   return (<div className="ls-ticker"><strong>{o.tag || 'Latest'}</strong><div><p ref={box} style={{ animationDuration: `${secs}s` }}>{[0, 1].map((k) => <span key={k} aria-hidden={k === 1}>{items.map((x, i) => <em key={i}>{x}</em>)}</span>)}</p></div>
@@ -101,14 +99,6 @@ function Gust({ o }) {
   const n = usePlaceNow(o.place); if (!n) return null; const f = Math.min(1, n.gust / 100), a = (x) => Math.PI * (0.8 + 1.4 * x), P = (x, r) => `${(100 + Math.cos(a(x)) * r).toFixed(1)} ${(100 + Math.sin(a(x)) * r).toFixed(1)}`, arc = (u, v) => `M${P(u, 78)}A78 78 0 ${v - u > 0.714 ? 1 : 0} 1 ${P(v, 78)}`;
   return <div className="ls-card gust"><span>{o.place.name}</span><svg viewBox="0 0 200 170" width="250"><path d={arc(0, 1)} className="rail" /><path d={arc(0, Math.max(0.01, f))} stroke={n.gust >= 70 ? '#dc2626' : n.gust >= 50 ? '#f97316' : n.gust >= 35 ? '#eab308' : '#0ea5e9'} /><path d="M100 46L107 62 100 58 93 62Z" transform={`rotate(${(n.dir || 0) + 180} 100 100)`} className="dir" /><text x="100" y="104">{n.gust}</text><text x="100" y="130" className="u">mph gusts</text><text x="100" y="158" className="u">Wind {n.wind} mph {compass(n.dir)}</text></svg></div>;
 }
-function StormFacts() {
-  const s = useStorm(); if (!s) return null;
-  return <div className="ls-card facts"><b>{s.name}</b><dl><dt>Central pressure</dt><dd>{Math.round(s.here.hpa)} hPa</dd>{s.go && <><dt>Moving</dt><dd>{s.go.toward}, {Math.round(s.go.kmh / 1.609)} mph</dd></>}{s.change != null && <><dt>Next six hours</dt><dd>{s.change < 0 ? `${-s.change} hPa deeper` : s.change > 0 ? `${s.change} hPa weaker` : 'Holding steady'}</dd></>}<dt>From the UK</dt><dd>{s.away < 25 ? 'Over or beside it' : `${round(s.away)} miles`}</dd>{s.gust > 0 && <><dt>Strongest gust forecast</dt><dd>{Math.round(s.gust)} mph</dd></>}</dl></div>;
-}
-function StormEta() {
-  const s = useStorm(), now = useClock(60e3); if (!s) return null; const h = s.arrives ? (s.arrives - now) / 36e5 : null;
-  return <div className="ls-card eta"><span>{s.name}</span><b>{h == null ? 'Forecast to miss the UK' : h > 1 ? `Reaches the UK in about ${Math.round(h)} hours` : h > -1 ? 'Reaching the UK now' : s.away < 60 ? 'Over the UK' : 'Has crossed the UK'}</b>{h > 1 && <em>Around {WHEN.format(Math.round(s.arrives / 36e5) * 36e5)}</em>}</div>;
-}
 function Sun({ o }) {
   const now = useClock(60e3), t = o.place?.lat != null ? sunTimes(ukDay(now), o.place.lat, o.place.lon) : null; if (!t?.rise || !t?.set) return null;
   return <div className="ls-card sun"><span>{o.place.name}</span><p><Badge cond="sunrise" size={64} /><b>{hhmm(+t.rise)}</b><Badge cond="sunset" size={64} /><b>{hhmm(+t.set)}</b></p></div>;
@@ -122,10 +112,6 @@ function Snow({ o }) {
   const top = useMemo(() => (f ? all.filter((t) => (part ? inPart(t.lat, t.lon) : !o.view || sees(o.view, t.lat, t.lon))).map((t) => ({ ...t, cm: Math.round(snowAt(f, t.lat, t.lon) ?? 0) })).filter((t) => t.cm >= 1).sort((a, b) => b.cm - a.cm || (b.n || 0) - (a.n || 0)).slice(0, 8) : []), [f, all, part, o.view]);
   if (!f || !all.length) return null; const most = Math.max(5, top[0]?.cm || 0);
   return <div className="ls-card board snow"><b>Snow on the ground</b><span>Towns, {f.ms > now + 36e5 ? 'forecast for ' : ''}{HM.format(Math.round(f.ms / 3e5) * 3e5)}</span>{top.length ? top.map((t) => <p key={t.name + t.lat}><span>{t.name}</span><i style={{ width: `${(t.cm / most) * 150}px` }} /><em>{t.cm} cm</em></p>) : <p className="none">None of 1 cm or more in any town</p>}</div>;
-}
-function Models() {
-  const all = useTracks(), s = useStorm(); if (!all?.length) return null; const j = all.filter((m) => m.off != null), most = Math.max(1, ...j.map((m) => m.off));
-  return <div className="ls-card board models"><b>Which model has {s?.name || 'it'} right?</b><span>How far each has been from the real centre, on average</span>{all.map((m, i) => <p key={m.id}><strong>{m.off == null ? '' : i + 1}</strong><u style={{ background: m.colour }} /><span>{m.name}</span>{m.off == null ? <small>too new to judge</small> : <><i style={{ width: `${(m.off / most) * 110}px`, background: m.colour }} /><em>{m.off} miles</em></>}</p>)}</div>;
 }
 /* the towns likeliest to see snow in the next 24 hours, each with its likeliest three hours */
 const H3 = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
@@ -162,7 +148,7 @@ const KINDS = {
   points: ({ o }) => <List o={o} />, upnext: ({ o }) => <List o={o} mark />, comment: ({ o }) => <div className="ls-card comment"><span>{o.title}<em>{o.from}</em></span><p>{o.text}</p></div>, words: ({ o }) => <div className="ls-words">{o.title}</div>,
   live: ({ o }) => <div className="ls-live"><i />{o.title || 'Live'}</div>, logo: () => <img className="ls-logo" src="/logo.png" alt="MyWeatherUK" />, clock: Clock, countdown: Countdown, social: Social,
   qr: ({ o }) => <div className="ls-card qr"><Qr text={o.link} />{o.title && <span>{o.title}</span>}</div>, picture: ({ o }) => (o.url ? <img className="ls-pic" src={o.url} alt="" /> : null), frame: ({ o }) => <div className="ls-frame" style={{ borderColor: o.colour || '#0f2f57' }} />,
-  warncount: WarnCount, warncard: WarnCard, strikes: Strikes, place: Place, cities: Cities, gust: Gust, windiest: () => <Board what="windiest" />, coldest: () => <Board what="coldest" />, storm: StormFacts, stormeta: StormEta, sun: Sun, key: Key, towns: Towns, snow: Snow, odds: Odds, models: Models, cam: Cam,
+  warncount: WarnCount, warncard: WarnCard, strikes: Strikes, place: Place, cities: Cities, gust: Gust, windiest: () => <Board what="windiest" />, coldest: () => <Board what="coldest" />, sun: Sun, key: Key, towns: Towns, snow: Snow, odds: Odds, cam: Cam,
 };
 const HANG = { t: 0, c: 50, b: 100, l: 0, r: 100 };
 

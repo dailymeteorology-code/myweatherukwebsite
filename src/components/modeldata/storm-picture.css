@@ -1,7 +1,0 @@
-/* what the storm's picture window has besides the warning's (StormPicture.jsx) */
-.spm { touch-action: none; cursor: grab; outline-offset: 3px; }
-.spm:active { cursor: grabbing; }
-.spm-how { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--soft); }
-.spm-to { display: grid; grid-template-columns: 46px 1fr 1fr 46px; gap: 8px; }
-.spm-to button { display: grid; place-items: center; padding: 0 6px; min-height: 42px; border: 0; border-radius: 12px; background: var(--band); color: var(--ink); font: inherit; font-size: 14px; font-weight: 680; cursor: pointer; }
-@media (max-width: 767px) { .sp-box:has(.spm) .sp-stage { height: calc(100dvh - 398px); } .spm-how { text-align: center; } }

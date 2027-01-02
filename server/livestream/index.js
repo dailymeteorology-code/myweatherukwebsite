@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { requireAdmin } from '../auth.js';
 import { clientIp, limited } from '../entityAccess.js';
 import { createNews } from './news.js';
+import { withoutStorm } from '../../src/components/livestream/model.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.LIVESTREAM_DIR
@@ -48,7 +49,7 @@ export function createLivestream({ dir = DIR, now = Date.now, site = () => null 
   let kept = {};
   try { kept = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* the first time */ }
   const keys = { hub: kept.keys?.hub || key(), screen: kept.keys?.screen || key(), camera: kept.keys?.camera || key() };
-  let show = kept.show && typeof kept.show === 'object' ? kept.show : {}, size = JSON.stringify(show).length, timer = null;
+  let show = withoutStorm(kept.show && typeof kept.show === 'object' ? kept.show : {}), size = JSON.stringify(show).length, timer = null;
   const all = new Map();                                      // id -> { id, pass, as, device, name, info, send, end }
 
   function save() {

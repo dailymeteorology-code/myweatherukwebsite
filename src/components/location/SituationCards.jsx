@@ -143,9 +143,6 @@ export default function SituationCards({ model }) {
     <>
       <RoadsCard model={model} />
       <SettleCard model={model} />
-      {/* "Since the last run" taken off the page, and the night sky moved into the card swiped with the
-          thunderstorms and snow (17 Nov 2026, the user's layout) */}
-      <EventsCard model={model} />
     </>
   );
 }

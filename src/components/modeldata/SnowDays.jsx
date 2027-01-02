@@ -4,23 +4,18 @@
    (server/snowwatch/days.py and days_fine.py); a storm with a name has its own page (SnowWatch.jsx). Every amount of snow is the snow that lies. */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Pause, Play } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
 import { Canvas, Head, Save, fileStamp, pictureFile, useWidth } from './snowParts';
 import { Key, Map_ as FineMap } from './SnowDetail';
 import SnowOutlooks from './SnowOutlooks';
 import SnowPlace, { usePlace } from './SnowPlace';
-import { followed } from '@/components/StormTrackerLink';
-import STORM from '../../../server/stormtracker/storm.json';
-import { lazyPage } from '@/lib/lazyPage';
 import { emptyCanvases } from '@/lib/fewPictures';
 import { PLACES, fit, loadGround, loadLayer, toMap, within } from '@/lib/snowFine';
 import { PARTS, PINK, SPLIT, amount, boxOf, byChance, bytesOf, chanceColour, dayAndMonth, drawMini, firstDay, hoursOf, inkOn, longDay, miniHeight, movedOf, overAt, regionsOf, runOn, weekday } from '@/lib/snowDays';
 import { clock, runText, updatedText } from '@/lib/snowWatch';
 
-/* a storm that is followed live keeps its tracker, at the end of the page and only when it is asked for (with its map library) */
-const StormTracker = lazyPage(() => import('./StormTracker'), { fallback: <div style={{ height: 560 }} /> });
 const VIEWS = [['snow', 'How much'], ['snow_most', 'Could reach'], ['snow_1', '1 cm chance'], ['snow_5', '5 cm chance'], ['snow_10', '10 cm chance'], ['fall', 'Hour by hour']];
 const SAYS = { snow: 'The likeliest amount of new snow lying on the ground at its deepest, cm', snow_most: 'One forecast in ten has more than this, cm', snow_1: 'Chance of 1 cm of snow or more lying, %', snow_5: 'Chance of 5 cm of snow or more lying, %', snow_10: 'Chance of 10 cm of snow or more lying, %', fall: 'Chance that snow falls in these three hours, %' };
 const SIMPLE = new Set(['snow', 'snow_1', 'fall']);
@@ -279,7 +274,7 @@ const INFO = [
     'Snow showers are small. One town can have several centimetres and the next one none, so look at the chance as well as at the amount.']],
 ];
 
-export default function SnowDays({ t, phone, style, ask, onAsked, data, again, fine }) {
+export default function SnowDays({ t, phone, style, data, again, fine }) {
   const watch = data.watch, dates = watch.event.dates, [chosen, setDate] = useState(null), date = chosen || firstDay(watch.event), d = dates.indexOf(date);
   const [info, setInfo] = useState(false), [hot, setHot] = useState(null), [frame, setFrame] = useState(null), [at, setAt] = useState(null), goRef = useRef(() => {}), top = useRef(null);
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem('snowwatch.simple') === '1'; } catch { return false; } });
@@ -289,8 +284,7 @@ export default function SnowDays({ t, phone, style, ask, onAsked, data, again, f
   const own = useMemo(() => { const x = spot.got?.data?.days?.[d]; return { ...spot, got: spot.got && { ...spot.got, watch: ofDay, data: x ? { ...x, updated: spot.got.data.updated } : spot.got.data && null } }; }, [spot, ofDay, d]);   // eslint-disable-line react-hooks/exhaustive-deps
   const mine = spot.own && spot.got?.data ? spot.got.place : null, pin = useMemo(() => (mine ? { lat: mine.lat, lon: mine.lon, name: mine.name } : null), [mine?.lat, mine?.lon, mine?.name]);    // eslint-disable-line react-hooks/exhaustive-deps
   const day = fine?.days[d], rows = useMemo(() => (day ? regionsOf(day) : []), [day]), outlook = useMemo(() => data.outlook && { ...data.outlook, days: data.outlook.days.filter((x) => x.date === date) }, [data.outlook, date]);
-  const page = useRef(null), [storm, setStorm] = useState(false);
-  useEffect(() => { if (ask && followed()) setStorm(true); else if (ask) onAsked?.(); }, [ask]);       // eslint-disable-line react-hooks/exhaustive-deps
+  const page = useRef(null);
   useLayoutEffect(() => { const el = page.current; return () => emptyCanvases(el); }, []);
   const show = () => top.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   const region = (id) => { goRef.current(boxOf(id)); setAt(null); show(); };
@@ -330,11 +324,6 @@ export default function SnowDays({ t, phone, style, ask, onAsked, data, again, f
         {day && !simple && <div style={rule}><Towns t={t} phone={phone} fine={fine} watch={watch} date={date} place={null} simple={simple} go={near} /></div>}
         {day && !simple && phone && <div style={rule}><Roads t={t} phone={phone} day={day} go={near} /></div>}
         {(outlook?.days.length > 0 || day) && <div style={{ ...rule, ...two }}>{outlook?.days.length > 0 && <SnowOutlooks t={t} phone={phone} outlook={outlook} />}{day && (simple ? <Towns t={t} phone fine={fine} watch={watch} date={date} place={null} simple={simple} go={near} /> : <Models t={t} phone={phone} day={day} small={fine.small} />)}</div>}
-        {followed() && (
-          <div style={rule}>
-            {storm ? <StormTracker t={t} phone={phone} ask onAsked={onAsked} /> : <button type="button" onClick={() => setStorm(true)} style={{ border: 'none', cursor: 'pointer', display: 'inline-flex', gap: 6, alignItems: 'center', padding: '9px 14px', borderRadius: t.flat ? 9 : 999, background: t.track, color: t.ink, fontSize: 13.5, fontWeight: 750 }}>{`Follow ${STORM.name} live`}<ChevronRight size={15} aria-hidden="true" /></button>}
-          </div>
-        )}
         {day && (
           <div style={{ fontSize: 12, lineHeight: 1.5, color: t.ink2, borderTop: `1px solid ${t.line}`, paddingTop: 10 }}>
             <p style={{ margin: 0 }}>{`${day.forecasts} forecasts for ${longDay(date)}. Snow lying on the ground, new on that day.`}</p>

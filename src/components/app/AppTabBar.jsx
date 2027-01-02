@@ -13,6 +13,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { House, Layers, Zap, TriangleAlert, Radar, Ellipsis } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import { useWhatIsUnder } from '@/components/app/sectionActive';
+import { isWinter } from '@/components/nav/WinterTheme';
 import './app-tabbar.css';
 
 /* Every page belongs to one tab: the first whose test it passes, so More takes everything the others don't. */
@@ -113,7 +114,7 @@ export default function AppTabBar() {
   return createPortal(
     <nav
       ref={bar}
-      className={`atb${light ? ' is-light' : ''}${lift ? ' is-lifted' : ''}${dragX != null ? ' is-dragging' : ''}`}
+      className={`atb${light ? ' is-light' : ''}${lift ? ' is-lifted' : ''}${dragX != null ? ' is-dragging' : ''}${isWinter() ? ' is-winter' : ''}`}
       aria-label="Sections"
       style={{ '--atb-n': APP_TABS.length, '--atb-i': index, '--atb-stretch': stretch }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>

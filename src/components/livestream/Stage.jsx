@@ -71,7 +71,7 @@ const Slot = React.memo(function Slot({ slot, i, scene, show, set, canMove, cams
   const ok = useCallback(() => ready?.(i), [ready, i]);
   if (type === 'camera') { const list = Object.keys(cams).sort(), d = slot.device || list[nth % Math.max(1, list.length)], c = cams[d]; return <Camera stream={c?.stream} cam={show.cams?.[d]} tall={tall} sound={sound && !!show.cams?.[d]?.sound} onReady={ok} wait={slot.device ? `Waiting for ${show.cams?.[d]?.name || 'the camera'}` : 'Waiting for a camera'} />; }
   if (type === 'page') return <Page slot={slot} at={at} set={set} canMove={canMove} onReady={ok} />;
-  if (type === 'radar' || type === 'storm') return <LiveMap what={type} show={show} set={set} canMove={canMove} onReady={ok} />;
+  if (type === 'radar') return <LiveMap what={type} show={show} set={set} canMove={canMove} onReady={ok} />;
   if (type === 'screen' || type === 'webcam') return <Own kind={type} canMove={canMove} cam={slot} tall={tall} onReady={ok} />;
   if (type === 'picture') return slot.url ? <img className="ls-still" src={slot.url} alt="" style={{ objectFit: slot.fit === 'whole' ? 'contain' : 'cover' }} /> : <Note>No picture chosen yet</Note>;
   if (type === 'title') return <Title slot={slot} />;

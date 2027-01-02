@@ -34,15 +34,16 @@
 .md-layer-btn .mdb-badge img { width: 26px; height: 26px; }
 /* phones: one column, the categories as a row of chips */
 
-/* ── the timeline: the days as a story-style bar ── */
+/* ── the timeline: one line from the start to the dot, the days marked along it ── */
 .mdt { position: relative; flex: 1; min-width: 80px; height: 46px; cursor: pointer; touch-action: none; user-select: none; }
-.mdt-seg { position: absolute; top: 0; height: 100%; }
-.mdt-lab { position: absolute; top: 6px; left: 2px; font-size: 10.5px; font-weight: 720; letter-spacing: 0.09em; text-transform: uppercase; color: var(--md-faint);
+.mdt-in { position: absolute; left: 9px; right: 9px; top: 0; bottom: 0; }      /* (room for the dot at both ends) */
+.mdt-day { position: absolute; top: 7px; width: 1px; height: 22px; margin-left: -0.5px; background: var(--md-sub); opacity: 0.38; pointer-events: none; }
+.mdt-lab { position: absolute; top: 6px; font-size: 10.5px; font-weight: 720; letter-spacing: 0.09em; text-transform: uppercase; color: var(--md-faint);
   white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
 .mdt-lab.is-on { color: var(--md-ink); }
-.mdt-track { position: absolute; left: 0; right: 0; top: 25px; height: 5px; border-radius: 99px; background: var(--md-track-strong); overflow: hidden; }
-.mdt-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--md-past); }
-.mdt-fill.is-on { background: var(--md-accent); }
+.mdt-track { position: absolute; left: 0; right: 0; top: 25px; height: 5px; border-radius: 99px; background: var(--md-track-strong); }
+.mdt-run { position: absolute; left: 0; top: 25px; height: 5px; border-radius: 99px; background: var(--md-accent); pointer-events: none; transition: width 0.12s ease; }
+.mdt.is-drag .mdt-run { transition: none; }
 /* a mark for every step: solid once its data has loaded, a faint stub while it is still coming */
 .mdt-tick { position: absolute; top: 34px; width: 2px; height: 7px; border-radius: 1px; background: var(--md-sub); opacity: 0.78; pointer-events: none;
   transition: opacity 0.25s ease, height 0.25s ease, top 0.25s ease; }
@@ -67,10 +68,9 @@
 .mdt-time .mdt-load { display: inline-flex; gap: 4px; padding: 0 0 0 7px; vertical-align: -2px; }
 .mdt-time .mdt-load svg { width: 12px; height: 12px; }
 .mdt-time .mdt-load b { font-size: 11.5px; }
-/* the dot: smaller (17 Nov 2026, at the user's request), still centred on the track */
-.mdt-head { position: absolute; top: 22px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 99px; background: #fff;
-  box-shadow: 0 0 0 2.5px var(--md-accent), 0 1px 5px rgba(11, 26, 49, 0.35); pointer-events: none; transition: left 0.12s ease; }
-.mdt.is-drag .mdt-head { transition: none; }
+/* the dot: smaller (17 Nov 2026, at the user's request); the end of the line itself (2 Jan 2027) */
+.mdt-head { position: absolute; right: -5.5px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 99px; background: #fff;
+  box-shadow: 0 0 0 2.5px var(--md-accent), 0 1px 5px rgba(11, 26, 49, 0.35); pointer-events: none; }
 .mdt-tip { position: absolute; bottom: 52px; transform: translateX(-50%); padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap;
   color: var(--md-on-ink); background: var(--md-on); pointer-events: none; box-shadow: 0 6px 16px rgba(11, 26, 49, 0.25); font-variant-numeric: tabular-nums; }
 .mdt-play { border: none; cursor: pointer; flex-shrink: 0; width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; color: #fff;
@@ -299,8 +299,9 @@
 .is-phone .mdt { height: 52px; }
 .is-phone .mdt-lab { font-size: 12.5px; letter-spacing: 0.03em; top: 5px; color: var(--md-muted); }
 .is-phone .mdt-lab.is-on { color: var(--md-ink); }
-.is-phone .mdt-track { top: 27px; height: 7px; }
-.is-phone .mdt-head { top: 21px; width: 19px; height: 19px; margin-left: -9.5px; }
+.is-phone .mdt-in { left: 12px; right: 12px; }
+.is-phone .mdt-track, .is-phone .mdt-run { top: 27px; height: 7px; }
+.is-phone .mdt-head { right: -9.5px; width: 19px; height: 19px; margin-top: -9.5px; }
 .is-phone .mdt-tick { top: 39px; } .is-phone .mdt-tick.is-wait { top: 41px; }
 .is-phone .mdt-tip { font-size: 14px; bottom: 58px; }
 .is-phone .mdt-time .mdt-load b { font-size: 12.5px; } .is-phone .mdt-load i { font-size: 12px; }

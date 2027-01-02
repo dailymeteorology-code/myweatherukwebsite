@@ -1,6 +1,6 @@
 /* The winter dress of the top bar and the site's name (components/nav/WinterTheme.jsx): kept simple. */
 
-/* ── the site's name: its own plain letters; the hat is placed against it ── */
+/* ── the site's name: its own plain letters ── */
 .wx-mark { position: relative; display: inline-block; white-space: nowrap; line-height: 1; }
 
 /* ── what the bar wears: a little snow ───────────────────────────────────── */

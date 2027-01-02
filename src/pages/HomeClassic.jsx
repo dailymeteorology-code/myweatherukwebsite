@@ -27,7 +27,6 @@ import CityConditions from '@/components/home/CityConditions';
 import WarningsRefreshBadge from '@/components/home/WarningsRefreshBadge';
 import { ConditionChips, ThunderstormRisks } from '@/components/graphics/GraphicMeta';
 import { useTheme } from '@/components/ThemeContext';
-import { season, FestiveWordmark } from '@/components/nav/WinterTheme';
 
 // ─── Theme CSS injection ──────────────────────────────────────────────────────
 const THEME_STYLES = `
@@ -681,9 +680,6 @@ export default function HomeClassic() {
             <h1 className="lg-display" translate="no" style={{ margin: 0 }}>
               {(() => {
                 const name = settings?.site_name || 'MyWeatherUK';
-                /* December to February the name wears its winter dress, as it does in the top bar */
-                const dress = season();
-                if (dress.christmas) return <FestiveWordmark name={name} christmas />;
                 if (!/UK$/.test(name) || name.length < 3) return name;
                 return (
                   <>

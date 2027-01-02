@@ -136,3 +136,11 @@ html[lang='pl'] .atb-item[data-tab='warnings'] span { font-size: 0.95em; letter-
   .atb { background: rgba(24, 29, 40, 0.96); }
   .atb.is-light { background: rgba(250, 251, 253, 0.97); }
 }
+
+/* the winter dress (1 December to the end of February, nav/WinterTheme.jsx): a little snow lying along the top of the glass. A still picture, so it
+   costs an old phone nothing (2 Jan 2027, the user: "keep the winter theme / add it if not there") */
+.atb.is-winter::after {
+  content: ""; position: absolute; left: 30px; right: 30px; top: -5px; height: 9px; pointer-events: none; z-index: 1;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 12' preserveAspectRatio='none'%3E%3Cpath d='M0 9C14 8 20 4 38 4.2C58 4.4 66 7 88 6.4C112 5.6 120 2 146 2.2C170 2.4 178 6 202 5.6C224 5.2 232 2.6 254 3.2C276 3.8 284 7.6 320 9C300 11 284 9.4 262 9.2C236 9 226 11.4 198 11C172 10.6 160 8 134 8.4C108 8.8 98 11.6 72 11C48 10.4 26 10.6 0 9Z' fill='%23ffffff'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(40, 80, 130, 0.35));
+}

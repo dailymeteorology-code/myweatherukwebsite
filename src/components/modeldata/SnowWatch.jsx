@@ -14,9 +14,7 @@ import { Check, Loader2, MapPin, Pause, Play, Plus } from 'lucide-react';
 import { ChartHead, Choice, Explainer } from './longrange/LrInfo';
 import { loadLogo } from './ensemble/save';
 import { Canvas, Head, Save, Steps, Strip, fileStamp, pictureFile, sharp, useWidth } from './snowParts';
-import { followed } from '@/components/StormTrackerLink';
 import { emptyCanvases } from '@/lib/fewPictures';
-import { lazyPage } from '@/lib/lazyPage';
 import SnowDays from './SnowDays';
 import SnowDetail from './SnowDetail';
 import SnowOutlooks from './SnowOutlooks';
@@ -28,7 +26,6 @@ import {
   islesProjection, look, nearPlace, passing, piecesOf, reach, runText, seatAt, snowShare, stripOf, sureScale, townOrder, updatedText, valueAt, voteColour, voteLayout, wayOf, wideLand, wideProjection, withPlace,
 } from '@/lib/snowWatch';
 
-const StormTracker = lazyPage(() => import('./StormTracker'), { fallback: <div style={{ height: 560 }} /> });   // (with its map library: only for those who open Snow Watch)
 const EVERY = 120e3;
 const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -416,7 +413,7 @@ export default function SnowWatch(props) {
   const got = useWatch(), [data, , again, fine] = got;
   return data?.watch?.kind === 'days' ? <SnowDays {...props} data={data} again={again} fine={fine?.kind === 'days' ? fine : null} /> : <StormWatch {...props} got={got} />;
 }
-function StormWatch({ t, phone, style, ask, onAsked, got: [data, err, again, fine] }) {
+function StormWatch({ t, phone, style, got: [data, err, again, fine] }) {
   const [info, setInfo] = useState(false), [kinds, setKinds] = useState(['snow']), [hot, setHot] = useState(null), [put, setPut] = useState(null);
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem('snowwatch.simple') === '1'; } catch { return false; } });
   const plain = (v) => { setSimple(v === 'simple'); setHot(null); try { localStorage.setItem('snowwatch.simple', v === 'simple' ? '1' : '0'); } catch { /* not kept: no matter */ } };
@@ -455,8 +452,7 @@ function StormWatch({ t, phone, style, ask, onAsked, got: [data, err, again, fin
             {info && <Explainer t={t} sections={INFO} onClose={() => setInfo(false)} />}
             <p style={{ margin: '4px 0 0', fontSize: 12.5, lineHeight: 1.45, color: t.ink2, display: 'flex', gap: '2px 14px', flexWrap: 'wrap' }}><b style={{ color: t.ink3 }}>{`Updated ${updatedText(watch.updated)}`}</b><span>{waitText(data.wait)}</span></p>
           </div>
-          {followed() && <StormTracker t={t} phone={phone} ask={ask} onAsked={onAsked} />}
-          {fine && <div style={followed() ? rule : undefined}><SnowDetail t={t} phone={phone} fine={fine} watch={watch} place={mine?.place || null} simple={simple} /></div>}
+          {fine && <div><SnowDetail t={t} phone={phone} fine={fine} watch={watch} place={mine?.place || null} simple={simple} /></div>}
           <div style={fine ? { ...two, ...rule } : two}>
             <Vote t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} simple={simple} />
             {simple ? <Way t={t} phone={phone} watch={watch} /> : <Swarm t={t} phone={phone} watch={watch} hot={hot} setHot={setHot} />}
