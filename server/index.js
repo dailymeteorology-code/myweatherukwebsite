@@ -44,6 +44,7 @@ import { startLiveScenarios } from './scenarios/live/index.js';
 import { mountPastFuture } from './pastFuture/index.js';
 import { mountClimateMap } from './climate/index.js';
 import { mountModelData } from './modelData.js';
+import { mountLiveData } from './livedata/index.js';
 import { mountStudioTemperature } from './studioTemperature.js';
 import { mountLocationWeather, nowcastFor } from './locationWeather.js';
 import { mountNotify } from './notify/index.js';
@@ -505,6 +506,7 @@ mountScenarios(app);
 mountPastFuture(app);
 mountClimateMap(app);
 mountModelData(app);
+mountLiveData(app);               // the Live Data page: Europe's radar, the satellite's pieces (2 Jan 2027)
 mountStudioTemperature(app);
 mountLocationWeather(app, { lightning });
 /* notifications on computers and phones: the forecast at chosen times, rain starting and stopping, lightning

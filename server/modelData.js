@@ -248,7 +248,7 @@ const frameDir = (model, run, v) => (model === 'frost' ? path.join(FROST_RUNS, r
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 /* A picture worked out between the radar's images (tools/modeldata/mdata/between.py, 28 Dec 2026): its time, the minutes since the image
    before it and, unless it is that one carried on alone, the minutes to the one after. The same picture always has the same name. */
-export const BETWEEN_RE = /^(\d{8}T\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/;
+export const BETWEEN_RE = /^(\d{8}T\d{4})-(\d{1,2})(?:-(\d{1,2}))?[sc]?$/;
 /* The maps of now that were made without the radar's image are made again when it comes in after all (mdata/now.py), so a browser
    does not keep those (28 Dec 2026). */
 let bare = { at: null, of: new Set() };

@@ -21,13 +21,25 @@ the radar's own at that time. The share of the ground with so many mm/h in eithe
     both carried                        .739    .678    .611    .348     1.13  1.07  1.02  0.79           .0787
     both carried, with their own rates  .734    .674    .608    .363     1.00  1.00  0.99  0.99           .0811
 
+Since 2 January 2027 (the user: "make the estimates better and more realistic, with precip dissipating, and moving and becoming more intense")
+they also know what the radars of Europe saw at that very moment: EUMETNET's composite has a scan every five minutes (mdata/eradar.py). It measures rain less
+well than the Met Office's, but it knows where it has grown, faded and turned. So (`shaped`) half of a picture is what is worked out from the images, each place
+made stronger or weaker by as much as the scans have changed there beyond what moved (over GROWN_KM), and half is the scan itself, put to the level of the
+images round about; then the rates are those of the images again. At eight times of 2 January 2027, quarter of an hour from the images used, as above:
+
+    between two images, as it was       .671    .635    .592    .365     1.00  1.01  1.01  1.03           .0841
+    with the scan of its moment         .698    .665    .619    .402     1.00  1.01  1.01  1.03           .0766
+    the newest image carried on         .628    .565    .506    .279     1.00  0.99  0.99  1.00           .1017
+    with the scan of its moment         .672    .628    .577    .341     0.99  0.99  1.00  1.01           .0864
+    with the one of 5 minutes before    .638    .594    .540    .314     0.99  0.99  1.00  1.01           .0941
+
 A second, finer look at the motion, from what the two images still differ by once both are carried, gained 1 to 3 % for four times
 the work, and was left out.
 
 They are pictures for the maps only and say of themselves what they are made from: they are kept apart from the images (live/<layer>_mid),
 and nothing counts, sums or forecasts from them. A picture's name tells its images: 20261228T1620-5-10 is the one for 16:20 between the
 image 5 minutes before it and the one 10 minutes after, 20261228T1620-5 the same time carried on from 16:15 alone. The one takes the
-other's place when the next image is in, under another name, so a browser may keep either for good.
+other's place when the next image is in, under another name, so a browser may keep either for good. An s at the end: with the scan of its moment; a c: carried on from one that has it.
 """
 from __future__ import annotations
 
@@ -53,7 +65,9 @@ PER_CYCLE_S = 25                                 # of each two minutes' cycle, a
 OLD_S = 1800                                     # a picture off the list goes from the disk when it is this old
 RATE_ENC = {k: PRODUCTS['radar'][k] for k in ('lo', 'hi', 'scale')}
 LAYERS = {'radar_mid': RATE_ENC, 'radar_type_mid': RADAR_TYPE_ENC, 'now_ptype_mid': NOW['now_ptype'][2]}      # the rate and the kind at 1 km, the kind at 2 km
-NAME = re.compile(r'^(\d{8}T\d{4})-(\d{1,2})(?:-(\d{1,2}))?$')
+NAME = re.compile(r'^(\d{8}T\d{4})-(\d{1,2})(?:-(\d{1,2}))?([sc]?)$')
+GROWN_KM = (3, 4)                                # over how far the scans' change is taken: between two images, after the newest
+MOST = 4                                         # how many times stronger they can make a place
 
 
 def _stamp(t):
@@ -64,9 +78,18 @@ def _time(stamp):
     return datetime.strptime(stamp, '%Y%m%dT%H%M').replace(tzinfo=timezone.utc)
 
 
-def name_of(t, a, b=None):
-    """The name of the picture for t between the images at a and b, or carried on from a."""
-    return f'{_stamp(t)}-{round((t - a).total_seconds() / 60)}' + ('' if b is None else f'-{round((b - t).total_seconds() / 60)}')
+def name_of(t, a, b=None, by=''):
+    """The name of the picture for t between the images at a and b, or carried on from a; by: 's' with the scan of its moment, 'c' from one that has it."""
+    return f'{_stamp(t)}-{round((t - a).total_seconds() / 60)}' + ('' if b is None else f'-{round((b - t).total_seconds() / 60)}') + by
+
+
+def by_scan(t, a, b, there):
+    """What the scans that are there can do for a picture: 's', 'c' or ''."""
+    if a not in there or (b is not None and b not in there):
+        return ''
+    if t in there:
+        return 's'
+    return 'c' if b is None and any(a < x < t for x in there) else ''
 
 
 def images_of(name):
@@ -153,15 +176,36 @@ def in_steps(rate):
     return (np.rint(np.sqrt(np.clip(rate, 0, RATE_ENC['hi'])) * top) / top) ** 2
 
 
-def picture(t, A, B, moves):
-    """(rate at 1 km, kind at 2 km) at time t from the images A and B (None: from A alone)."""
+def shaped(rate, scan, was, km):
+    """A worked-out map grown and faded as the scans say: `scan` at its moment, `was` what they would show had the rain only moved."""
+    from scipy.ndimage import gaussian_filter
+    ok = np.isfinite(rate) & np.isfinite(scan) & np.isfinite(was)
+    r, s, w = (np.where(ok, x, 0).astype(np.float32) for x in (rate, scan, was))
+    R, S, W = (gaussian_filter(x, km, truncate=3) + np.float32(0.05) for x in (r, s, w))
+    return np.where(ok, 0.5 * r * np.clip(S / W, 0, MOST) + 0.5 * s * np.clip(R / S, 0, MOST), rate).astype(np.float32)
+
+
+def picture(t, A, B, moves, scans=None):
+    """(rate at 1 km, kind at 2 km) at time t from the images A and B (None: from A alone), and with the European scans {time: rate}, where there are any."""
+    scans = scans or {}
+    here = scans.get(t)
+    along = lambda m, a, b: m if moves is None or a == b else taken(m, whence(m.shape, moves, (b - a).total_seconds() / 3600))      # noqa: E731
+    if B is None and here is None and A.t in scans:                                # carried on from the last moment that has a scan
+        last = max((x for x in scans if A.t < x < t), default=None)
+        if last is not None:
+            p, k = picture(last, A, None, moves, scans)
+            return along(p, last, t), A.at(t, moves)[1]
     a, ka = A.at(t, moves)
     if B is None:
+        if here is not None and A.t in scans:
+            a = in_steps(own_rates(shaped(a, here, along(scans[A.t], A.t, t), GROWN_KM[1]), (a,), (1,)))
         return a, ka
     b, kb = B.at(t, moves)
     f = np.float32((t - A.t) / (B.t - A.t))
     mix = (1 - f) * a + f * b
     mix = np.where(np.isfinite(mix), mix, np.where(np.isfinite(a), a, b)).astype(np.float32)
+    if here is not None and A.t in scans and B.t in scans:
+        mix = shaped(mix, here, (1 - f) * along(scans[A.t], A.t, t) + f * along(scans[B.t], B.t, t), GROWN_KM[0])
     rate = in_steps(own_rates(mix, (A.rate, B.rate), (1 - f, f)))
     near, far, kn, kf = (a, b, ka, kb) if f <= 0.5 else (b, a, kb, ka)
     rains = lambda r: np.nan_to_num(r).reshape(NY, 2, NX, 2).max(axis=(1, 3)) >= 0.05      # noqa: E731
@@ -171,7 +215,7 @@ def picture(t, A, B, moves):
 def write(name, rate, kind, a, b):
     """The picture's three frames: its rate, its kind and rate in one (as radar_type), and its kind at 2 km (as now_ptype)."""
     t = images_of(name)[0]
-    meta = {'valid': t.isoformat(), 'made': True, 'of': [x.isoformat() for x in (a, b) if x is not None]}
+    meta = {'valid': t.isoformat(), 'made': True, 'scan': name[-1] in 'sc', 'of': [x.isoformat() for x in (a, b) if x is not None]}
     top = np.nan_to_num(rate, nan=-1).reshape(NY, 2, NX, 2).max(axis=(1, 3))
     code = np.where(top < 0, np.nan, np.where(top >= 0.05, kind, 0)).astype(np.float32)
     typed = typed_rate(rate, np.repeat(np.repeat(kind, 2, axis=0), 2, axis=1))
@@ -197,10 +241,17 @@ def _images():
 def tidy(images, now):
     """The index of the pictures that are to be shown: those wanted, and the newest image carried on until the picture between it
     and the next is there. Any other goes from it at once, and from the disk when no page can still have it on its list."""
-    want = {t: name_of(t, a, b) for a, b, ts in wanted(images, now) for t in ts}
+    want = {t: (a, b) for a, b, ts in wanted(images, now) for t in ts}
     got = set(names())
     cut = min(now, max(images, default=now)) - timedelta(hours=KEEP_H)
-    show = [n for n in sorted(got) if (t := images_of(n)[0]) >= cut and t in want and (want[t] == n or want[t] not in got)]
+    best = {}
+    for n in got:                                                                  # of a time's pictures the one from both its images, and with its scan, first
+        t, a, b = images_of(n)
+        if t >= cut and t in want:
+            rank = ((a, b) == want[t], b is not None, '_cs'.find(n[-1]))
+            if t not in best or rank > best[t][0]:
+                best[t] = (rank, n)
+    show = sorted(n for _, n in best.values())
     for p in LAYERS:
         d = LIVE / p
         if not d.exists():
@@ -230,7 +281,9 @@ def update(now=None):
     """The pictures that have come due made, the newest first, as many as fit in a cycle."""
     now = now or datetime.now(timezone.utc)
     t0 = time.time()
+    from . import eradar
     images = _images()
+    there = {_time(f.stem) for f in (eradar.OUT / 'uk').glob('*.npz') if len(f.stem) == 13} if (eradar.OUT / 'uk').exists() else set()
     dated = {t: (LIVE / 'now_ptype' / f'{_stamp(t)}.bin').stat().st_mtime for t in images}
     have = {n for n in names() if newer(n, dated)}
     made, kept, late = 0, {}, 0
@@ -240,7 +293,7 @@ def update(now=None):
             kept[t] = Image(t)
         return kept[t]
     for a, b, ts in wanted(images, now):
-        todo = [t for t in ts if name_of(t, a, b) not in have]
+        todo = [t for t in ts if name_of(t, a, b, by_scan(t, a, b, there)) not in have]
         if not todo:
             continue
         if made and time.time() - t0 > PER_CYCLE_S:
@@ -253,8 +306,10 @@ def update(now=None):
             before = a - timedelta(minutes=IMAGE_MIN)
             maps = ([image(before)] if before in images else []) + [A] + ([B] if B is not None else [])
             moves = motion([m.rate for m in maps], [(m.t - a).total_seconds() / 3600 for m in maps], 1.0) if len(maps) > 1 else None
+            use = {x for x in there if a <= x <= (b or todo[-1])} if a in there else set()
+            scans = {x: s for x in sorted(use) if (s := eradar.scan_uk(x)) is not None}
             for t in todo:
-                write(name_of(t, a, b), *picture(t, A, B, moves), a, b)
+                write(name_of(t, a, b, by_scan(t, a, b, set(scans))), *picture(t, A, B, moves, scans), a, b)
                 made += 1
         except Exception as e:                                                    # one that fails holds up none of the others
             print(f'[between] {a:%H:%M}: {type(e).__name__}: {e}', flush=True)
