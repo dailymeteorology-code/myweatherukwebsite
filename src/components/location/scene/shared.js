@@ -1,6 +1,5 @@
 /* One engine for all the small skies of a page (2 Jan 2027): the home page's city cards and the sky preview's list. A browser allows only some
    sixteen drawings on the graphics chip at once, so none of them has its own: each is drawn here in its turn and copied to where it is shown. */
-import { isWeakDevice } from '@/lib/weakDevice';
 import { facing, lookOf } from './look';
 import { leafOf, motion, skyNumbers } from './frame';
 import { makeEngine } from './engine';
@@ -33,7 +32,7 @@ export async function smallSky({ lat = 52, lon = -1, hz = 0.74, wide = 110, seed
       go.step(cur, first ? 0.02 : Math.min(0.12, dt), W, H);
       const px = Math.max(0.7, H / 230), n = skyNumbers(cur, go, { W, H, hz, view: facing(cur, wide), wide, px, less: 1.5, summer: leafOf(t, lat) });
       if (room && n.MUP > 0) n.MOON = [Math.max(room[0], Math.min(room[1], n.MOON[0])), 1 - Math.max(room[2], Math.min(room[3] + (1 - n.MUP) * (hz - room[3]), 1 - n.MOON[1]))];
-      if (!view.draw(n, { W, H, share: 0.62, steps: first ? 18 : 11, times: first ? 14 : 1, clouds: true })) return false;
+      if (!view.draw(n, { W, H, share: 0.62, steps: first ? 16 : 10, times: first ? 10 : 1, clouds: true })) return false;
       to.getContext('2d').drawImage(c, 0, c.height - H, W, H, 0, 0, W, H);
       return true;
     },
@@ -54,20 +53,26 @@ export function stills(weathers, t, { W = 208, H = 116, lat = 52, lon = -1 } = {
   return (queue = queue.then(work, work));
 }
 
-/* ── the cards: all that can be seen, in turn ── */
-const cards = new Set(); let raf = 0, last = 0, late = 0, tired = isWeakDevice(), turn = 0;
+/* ── the cards: still pictures, and the one under the pointer moves (2 Jan 2027, the user: "fix the lag as it is so bad on PC": fifteen of them moving at once
+   took the whole of a good graphics card) ── */
+const cards = new Set(); let raf = 0;
 function run(now) {
   raf = 0;
-  const list = [...cards].filter((c) => c.seen && c.sky && (c.over || (c.moves && !tired)));
-  if (!list.length || document.hidden) { last = 0; return; }
+  const c = [...cards].find((x) => x.over && x.seen && x.sky);
+  if (!c || document.hidden) return;
   raf = requestAnimationFrame(run);
-  const gap = last ? now - last : 16; last = now;
-  if (gap < 400) late = late * 0.96 + gap * 0.04;
-  if (late > 30) { tired = true; late = 0; }                         // too much for this device: from now on only the one under the pointer moves
-  /* about twenty-four pictures a second each, shared out over the frames */
-  const many = Math.max(1, Math.ceil(list.length * 0.4));
-  for (let i = 0; i < many; i += 1) { const c = list[(turn += 1) % list.length]; if (now - c.at > 34) c.draw(now); }
+  if (now - c.at > 33) c.draw(now);
 }
+/* the stills are drawn one at a time, when the page has nothing else to do, never in one go */
+const waiting = []; let busy = false;
+const quiet = (f) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 900 }) : setTimeout(f, 60));
+function next() {
+  const job = waiting.shift();
+  if (!job) { busy = false; return; }
+  busy = true;
+  quiet(async () => { try { await job(); } catch { /* that card keeps its plain sky */ } setTimeout(next, 45); });
+}
+export function inTurn(job) { if (!waiting.includes(job)) waiting.push(job); if (!busy) next(); }
 export const wakeCards = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(run); };
 export function addCard(c) { cards.add(c); wakeCards(); return () => cards.delete(c); }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', wakeCards);

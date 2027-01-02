@@ -1,11 +1,11 @@
 /* The live sky on a small card (2 Jan 2027, the user: "update the cards on the home page on PC to have the new backgrounds"): the same picture as Location
-   Weather's, drawn by the one engine all cards share (shared.js). Each is first drawn as a still; those in sight then move, unless the device is a slow
-   one, where only the card under the pointer does. `weather`, `t`, `lat`, `lon` as in Scene.jsx. */
+   Weather's, drawn by the one engine all cards share (shared.js). Each is a still picture; the card under the pointer
+   moves. `weather`, `t`, `lat`, `lon` as in Scene.jsx. */
 import React, { useEffect, useRef, useState } from 'react';
 import SkyBackdrop from '@/components/location/SkyBackdrop';
 import { css, lookOf, paleOf } from './look';
 import { skyMoves } from './moving';
-import { addCard, smallSky, wakeCards } from './shared';
+import { addCard, inTurn, smallSky, wakeCards } from './shared';
 
 export default function CardSky({ weather, t, lat, lon, horizon = 0.8 }) {
   const ref = useRef(null), [state, setState] = useState('wait'), l = lookOf(weather, t, lat, lon), pale = paleOf(l), live = useRef({});
@@ -29,7 +29,8 @@ export default function CardSky({ weather, t, lat, lon, horizon = 0.8 }) {
       if (gone) { sky?.end(); return; }
       if (!sky) { setState('plain'); return; }
       card.sky = sky;
-      card.again = async () => { await sky.moon(live.current.weather, live.current.t); if (gone) return; if (card.seen) { card.at = 0; card.draw(performance.now()); card.first = null; } else card.first = card.again; };
+      const make = async () => { if (gone) return; await sky.moon(live.current.weather, live.current.t); if (gone) return; if (card.seen) { card.at = 0; card.draw(performance.now()); card.first = null; } else card.first = card.again; };
+      card.again = () => inTurn(make);
       card.again(); off = addCard(card);
     });
     live.current.card = card;

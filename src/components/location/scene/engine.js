@@ -104,5 +104,7 @@ export async function makeEngine(canvas) {
       end() { dead = true; clear(); if (land) { gl.deleteTexture(land.t); gl.deleteFramebuffer(land.f); } for (const t of [airT, ridge, moon, bolt]) if (t) gl.deleteTexture(t); gl.deleteFramebuffer(airF); },
     };
   }
-  return { gl, view, get lost() { return lost; }, end() { canvas.removeEventListener('webglcontextlost', gone); gl.getExtension('WEBGL_lose_context')?.loseContext(); } };
+  /** waits until all asked of the graphics chip is done: to time a picture with */
+  const dot = new Uint8Array(4), finish = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); };
+  return { gl, view, finish, get lost() { return lost; }, end() { canvas.removeEventListener('webglcontextlost', gone); gl.getExtension('WEBGL_lose_context')?.loseContext(); } };
 }

@@ -40,9 +40,13 @@ export function useSkyline(lat, lon) {
 /* how finely it is drawn, best first: dots for one of the page's (computer, phone), the clouds' dots for one of the picture's, strides through a cloud,
    the clouds on every how manieth picture, the share of the drops, the longest time between two pictures (ms) */
 const FINE = [
-  { pc: 1.25, phone: 1.6, share: 0.5, steps: 22, every: 2, less: 1, rest: 0 }, { pc: 1, phone: 1.35, share: 0.5, steps: 16, every: 2, less: 1, rest: 0 }, { pc: 1, phone: 1.15, share: 0.4, steps: 12, every: 3, less: 0.8, rest: 0 },
-  { pc: 0.8, phone: 1, share: 0.4, steps: 10, every: 4, less: 0.6, rest: 30 }, { pc: 0.62, phone: 0.85, share: 0.38, steps: 9, every: 5, less: 0.45, rest: 30 },
+  { pc: 1.25, phone: 1.6, share: 0.5, steps: 22, every: 2, less: 1, rest: 0 }, { pc: 1, phone: 1.35, share: 0.5, steps: 16, every: 2, less: 1, rest: 0 }, { pc: 1, phone: 1.15, share: 0.4, steps: 12, every: 2, less: 0.8, rest: 30 },
+  { pc: 0.8, phone: 1, share: 0.4, steps: 10, every: 2, less: 0.6, rest: 30 }, { pc: 0.62, phone: 0.85, share: 0.38, steps: 9, every: 2, less: 0.45, rest: 30 }, { pc: 0.5, phone: 0.7, share: 0.36, steps: 8, every: 3, less: 0.35, rest: 40 },
 ];
+/* What a picture may cost the graphics chip (ms). The sky is the page's background: it may never take so much that the page itself no longer glides (2 Jan
+   2027, the user: "fix the lag as it is so bad on PC"). It starts modestly, times its own pictures, and goes finer only where there is plenty of room;
+   where even the lightest is too much it is a still picture, drawn again when the weather or the hour changes. */
+const MAY = 4.5, EASY = 1.6, STILL = 11;
 
 export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = true, className = '', style, onGround }) {
   const box = useRef(null), skyRef = useRef(null), [plain, setPlain] = useState(false), [ready, setReady] = useState(false);
@@ -57,7 +61,7 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
 
   useEffect(() => {
     const el = box.current, canvas = skyRef.current, lightning = new Lightning(), go = motion();
-    let engine = null, sky = null, moon = null, W = 0, H = 0, px = 1, raf = 0, last = 0, drawn = 0, seen = true, over = false, cur = null, goal = null, from = 0, view = null, had = null, n = 0, sum = 0, count = 0, fine = isWeakDevice() ? 4 : 1;
+    let engine = null, sky = null, moon = null, W = 0, H = 0, px = 1, raf = 0, last = 0, drawn = 0, seen = true, over = false, cur = null, goal = null, from = 0, view = null, had = null, n = 0, sum = 0, count = 0, fine = isWeakDevice() ? 5 : 3, top = 0, tries = [], timed = 0, rests = false;
     const wide = () => (W > 820 ? 170 : 120);
     /* the moon, where the page leaves the sky open */
     let spot = null, looked = -1e9;
@@ -82,17 +86,17 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
     const frame = (now) => {
       raf = 0;
       if (!seen || document.hidden || !W || !sky) return;
-      const { target: to, t: ms, land: ground, horizon: hz, still } = live.current, q = FINE[fine], gap = last ? now - last : 16;
+      const { target: to, t: ms, land: ground, horizon: hz } = live.current, still = live.current.still || rests, q = FINE[fine], gap = last ? now - last : 16;
       last = now;
       if (!still) {
         raf = requestAnimationFrame(frame);
         /* a slow device: a coarser sky, step by step */
-        if (drawn && gap < 400) { sum += gap; count += 1; if (count >= 50) { const mean = sum / count; sum = 0; count = 0; if (mean > 23 && fine < FINE.length - 1) { fine += 1; size(); } else if (fine === FINE.length - 1) noteFrames(mean); } }
+        if (drawn && gap < 400) { sum += gap; count += 1; if (count >= 50) { const mean = sum / count; sum = 0; count = 0; if (mean > 23 && fine < FINE.length - 1) { fine += 1; top = Math.max(top, fine); size(); } else if (fine === FINE.length - 1) noteFrames(mean); } }
       }
-      /* clouds alone need no more than thirty pictures a second */
+      /* clouds alone need no more than twenty-odd pictures a second, and what falls thirty */
       if (to !== goal) { goal = to; from = now; }
       const busy = cur && (cur.rain > 0.02 || cur.snow > 0.02 || cur.hail > 0.05 || cur.storm > 0.05 || cur !== to), since = drawn ? now - drawn : 1000;
-      if (!still && since < Math.max(q.rest, busy ? 0 : 30)) return;
+      if (!still && since < Math.max(q.rest, busy ? 15 : 42)) return;
       drawn = now; n += 1;
       const first = !cur, dt = Math.min(0.1, since / 1000);
       cur = first || still || now - from > 4000 ? to : ease(cur, to, 1 - Math.exp(-dt / 0.55));
@@ -108,6 +112,19 @@ export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = tru
       openFor(nums, now, still ? 9 : dt);
       const ok = sky.draw(nums, { W: canvas.width, H: canvas.height, share: q.share, steps: q.steps, times: still ? 14 : first ? 8 : 1, clouds: still || turning || n % q.every === 0 });
       if (ok && first) setReady(true);
+      /* timed: three pictures together soon after the start and after each change, and now and then later on */
+      if (ok && !still && !first && !turning && n > 6 && (tries.length || now - timed > 12e3 || !timed)) {
+        engine.finish();
+        const a = performance.now();
+        sky.draw(nums, { W: canvas.width, H: canvas.height, share: q.share, steps: q.steps, times: 1, clouds: true }); engine.finish();
+        tries.push(performance.now() - a);
+        if (tries.length === 3) {
+          const cost = Math.min(...tries); tries = []; timed = now;
+          if (cost > MAY && fine < FINE.length - 1) { fine = Math.min(FINE.length - 1, fine + (cost > 3 * MAY ? 2 : 1)); top = fine; timed = 0; n = 0; size(); }
+          else if (cost > STILL) rests = true;
+          else if (cost < EASY && fine > top && !isWeakDevice()) { fine -= 1; timed = 0; n = 0; size(); }
+        }
+      }
     };
     const start = () => { if (!raf && seen && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
     wake.current = start;
