@@ -21,6 +21,13 @@ export function sunAt(ms, lat, lon) {
 /** the moon's height and bearing, as seen from there (moon.js has the whole of it) */
 export function moonAt(ms, lat, lon) { const m = moonState(ms, lat, lon); return { el: m.el, az: m.az, lit: m.lit }; }
 
+/** Where the moon stands in the picture (degrees): its true place while it is well up. Every night sky has a moon (2 Jan 2027, the user: "there is still no
+    moon"): while the real one is low or below the horizon it stands part of the way up, as much of it lit as there really is that night. */
+export function moonShown(m, az, sunEl) {
+  const night = step(-2, -7, sunEl), under = Math.max(0, 16 - m.el), side = 95 - 50 * step(-6, 8, m.el);
+  return under && night ? { el: m.el + (Math.min(30, 16 + under * 0.22) - m.el) * night, az: night > 0.5 ? Math.max(side, Math.min(360 - side, az)) : az } : { el: m.el, az };
+}
+
 export const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
 export const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 export const css = (c, a = 1) => `rgba(${c.map((v) => Math.round(Math.max(0, Math.min(255, v)))).join(',')},${a})`;
@@ -53,7 +60,7 @@ const PUFF = { mostlyClear: 1.7, partly: 1.2, mostlyCloudy: 1.05 };       // sin
 /** everything the picture is drawn from. w: { cond, sun (its height), rate (mm/h), snow (mm/h of it as snow), cloud, low, high, wind, wdir, vis, lying (cm), aurora, rainbow, meteors }, t, lat, lon */
 export function lookOf(w, t, lat = 52, lon = -1) {
   const south = lat < 0, s = sunAt(t, lat, lon), m = moonAt(t, lat, lon), el = w.sun ?? s.el, turn = (az) => (south ? (az + 180) % 360 : az);
-  const day = step(-7, 9, el), c = w.cond;
+  const day = step(-7, 9, el), c = w.cond, moon = moonShown(m, turn(m.az), el);
   const cloud = w.cloud ?? 60, deck = SHUT[c], full = deck ? 1 : c in MOST ? 0 : step(86, 97, cloud), [lump, size, tone] = deck || [c === 'windy' ? 0.9 : 0.6, 0.9, 1];
   const cover = deck ? 1 : Math.max(LEAST[c] ?? 0, Math.min(MOST[c] ?? 100, cloud)) / 100, thick = Math.min(1.15, THICK[c] ?? (cover > 0.85 ? 0.3 : c === 'mostlyCloudy' ? 0.3 : 0.12));
   const mixed = c === 'sleet' || c === 'mix';
@@ -66,11 +73,11 @@ export function lookOf(w, t, lat = 52, lon = -1) {
   zenith = mix(zenith, grey[0], shut * 0.9).map((v) => v * deep); horizon = mix(horizon, grey[1], shut * 0.82).map((v) => v * (1 - 0.3 * Math.min(1, thick) * shut));
   if (snow > 0) { zenith = mix(zenith, mix(hex('#1e2939'), hex('#93a3b5'), day), 0.6); horizon = mix(horizon, mix(hex('#333f52'), hex('#c3ced9'), day), 0.65); }
   const low = step(-6, 1, el) * (1 - step(4, 14, el));                // the warm light of the hour about sunrise and sunset
-  const dim = el < -4 && !full ? 1 - 0.42 * step(-4, -12, el) * (1 - 0.55 * m.lit * step(-1, 12, m.el)) : 1;       // single clouds at night: dark, unless the moon is on them
+  const dim = el < -4 && !full ? 1 - 0.42 * step(-4, -12, el) * (1 - 0.55 * m.lit * step(-1, 12, moon.el)) : 1;       // single clouds at night: dark, unless the moon is on them
   const cool = full ? [0.955, 0.995, 1.05] : [1, 1, 1], snowy = snow > 0 ? 0.5 : 1;                 // a wet ceiling is slate, not brown; a snow sky is pale and even
   const light = mix(mix(hex('#4f5d79'), hex('#ffffff'), day), hex('#ffc79c'), low * 0.62 * (1 - 0.45 * full)).map((v, i) => Math.min(255, v * (1 - 0.34 * Math.min(1, thick)) * tone * dim * cool[i]));
   const shade = mix(mix(mix(hex('#131b2b'), hex('#8a9cb6'), day), hex('#7b5f7c'), low * 0.5 * (1 - 0.35 * full)).map((v, i) => v * (1 - 0.45 * Math.min(1, thick)) * tone * dim * cool[i]), light, 1 - snowy);
-  const wind = Math.min(1.2, (w.wind ?? 8) / 50), to = turn((w.wdir ?? 240) + 180), stands = { sunEl: el, sunAz: turn(s.az), moonEl: m.el, moonAz: turn(m.az), rainbow: el > 0 ? w.rainbow || 0 : 0 };
+  const wind = Math.min(1.2, (w.wind ?? 8) / 50), to = turn((w.wdir ?? 240) + 180), stands = { sunEl: el, sunAz: turn(s.az), moonEl: moon.el, moonAz: moon.az, rainbow: el > 0 ? w.rainbow || 0 : 0 };
   /* which way the wind blows across the picture, which looks to where the sun or the moon stands: straight at it or away, a little to the side it leans to */
   const over = Math.sin((to - facing(stands, 150)) * R), across = (over >= 0 ? 1 : -1) * Math.max(0.3, Math.abs(over)), gale = Math.min(1, wind);
   return {

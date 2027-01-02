@@ -21,6 +21,7 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
+| 1.97.003 | 2027-01-02 | Patch | — | A moon in every night sky | The list of 2 January (Jan) |
 | 1.97.002 | 2027-01-02 | Patch | — | The home page no longer lags on computers | The list of 2 January (Jan) |
 | 1.97.001 | 2027-01-02 | Patch | — | The phone's bar steps away while a menu is open | The list of 2 January (Jan) |
 | 1.97.000 | 2027-01-02 | Update | 4da970c | Realistic skies, moon, rain and snow | The list of 2 January (Jan) |

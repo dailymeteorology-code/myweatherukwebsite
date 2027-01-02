@@ -1,6 +1,6 @@
 /* One moment of the picture in the numbers the graphics chip draws from (engine.js): where things stand on it, seen towards `view` (degrees from north)
    with `wide` degrees across, how far the clouds have been blown, and the rain, snow or hail in the air. */
-import { moonImage, moonMaps, moonState } from './moon';
+import { moonImage, moonMaps, moonState } from './moon.js';
 
 const R = Math.PI / 180, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), soft = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const part = (c) => c.map((v) => v / 255), MS = 0.44704;
@@ -47,19 +47,24 @@ export function skyNumbers(l, go, { W, H, hz, view, wide, px = 1, less = 1, flas
     LAG: moving ? clamp(0.9 - l.wind * 0.12, 0.7, 0.92) : 0.92, FOG: l.fog, STARS: l.stars, AUR: l.aurora, BOW: l.rainbow, FLASH: flash * l.storm, FX: flashAt, BOLTA: bolt * l.storm, LOW: l.low, DAY: l.day, SEL: l.sunEl, NIGHT: night ? 1 : 0, FINE: clamp(H / px / 850, 0.34, 1.25),
     RAIN: Math.min(1.1, l.rain), SNOW: Math.min(1.1, l.snow * 0.9 + l.blow * 0.3), BLOW: l.blow, WHITE: l.white, SEA: sea ? 1 : 0, SUMMER: summer, LEFT: left, WIDE: wide, METEOR: go.star,
     SLOPE: l.snow > 0.02 ? clamp(Math.sign(go.snow.tan) / Math.max(1.2, Math.abs(go.snow.tan)), -0.5, 0.5) * l.blow : 0, L: [Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el)], ROT: [Math.cos(view * R), Math.sin(view * R)], DR: [go.e, go.n], DRIFT: [go.x, 0],
-    SUN: [X(l.sunAz), up(l.sunEl)], MOON: [X(l.moonAz), up(l.moonEl)], MR: H / px < 330 ? 0.05 : 0.033, MUP: soft(-0.4, 1.6, l.moonEl), MLIT: l.moonLit ** 1.6,
+    SUN: [X(l.sunAz), up(l.sunEl)], MOON: [X(l.moonAz), up(l.moonEl)], MR: H / px < 330 ? 0.078 : 0.042, MUP: soft(-0.4, 1.6, l.moonEl), MLIT: 0.3 + 0.7 * l.moonLit ** 1.6,
     BC: [X(l.sunAz + 180), 1 - sky - (l.sunEl / wide) * (W / H), 42 / wide], Z: part(l.zenith), H: part(l.horizon), G: part(l.glow), CL: part(l.light), CS: part(l.shade), FT: part(l.fogTone), falls,
   };
 }
+
+/** the moon in a night sky: the thinner it is the brighter its lit edge, as the eye sees it against the dark, and the more of the Earth's light on the rest */
+export const inSky = (m) => { const thin = Math.max(0, 1 - m.lit / 0.7); return { light: 1.3 + 2.6 * thin, glow: 1.2 + 1.6 * thin }; };
+/** whether a moon is to be seen in a sky: never by full day, nor behind what rain or snow falls from; behind a dry grey sky only as a soft light */
+export const moonSeen = (l) => l.moonEl > -1 && l.day < 0.97 && !(l.cover > 0.985 && (l.rain > 0.02 || l.snow > 0.02 || l.storm || l.fog > 0.4));
 
 /** Keeps a view's moon right: its phase, its tilt and the shadows on it, drawn again when they have changed. `after`: called when it is there */
 export function keepMoon(sky, after) {
   let had = '', busy = false;
   return (ms, lat, lon, l) => {
-    if (busy || l.moonEl < -1 || l.day > 0.97 || l.cover > 0.985) return;
+    if (busy || !moonSeen(l)) return;
     const m = moonState(ms, lat, lon), key = [m.lit * 60, m.tilt / 3, m.earth[0], m.earth[1]].map(Math.round).join();
     if (key === had) return;
     busy = true;
-    moonMaps().then((maps) => { sky.moon(moonImage(m, maps, 192)); had = key; after?.(); }).catch(() => { had = key; }).finally(() => { busy = false; });
+    moonMaps().then((maps) => { sky.moon(moonImage(m, maps, 192, inSky(m))); had = key; after?.(); }).catch(() => { had = key; }).finally(() => { busy = false; });
   };
 }

@@ -1,7 +1,7 @@
 /* One engine for all the small skies of a page (2 Jan 2027): the home page's city cards and the sky preview's list. A browser allows only some
    sixteen drawings on the graphics chip at once, so none of them has its own: each is drawn here in its turn and copied to where it is shown. */
 import { facing, lookOf } from './look';
-import { leafOf, motion, skyNumbers } from './frame';
+import { inSky, leafOf, moonSeen, motion, skyNumbers } from './frame';
 import { makeEngine } from './engine';
 import { madeUp, ridgeMap } from './land';
 import { moonImage, moonMaps, moonState } from './moon';
@@ -19,9 +19,9 @@ export async function smallSky({ lat = 52, lon = -1, hz = 0.74, wide = 110, seed
   return {
     async moon(weather, t) {
       const m = moonState(t, lat, lon), l = lookOf(weather, t, lat, lon), key = Math.round(t / 36e5);
-      if (moonOf === key || m.el < -1 || l.day > 0.97 || l.cover > 0.985) return;
+      if (moonOf === key || !moonSeen(l)) return;
       moonOf = key;
-      await moonMaps().then((maps) => view.moon(moonImage(m, maps, 128))).catch(() => {});
+      await moonMaps().then((maps) => view.moon(moonImage(m, maps, 128, inSky(m)))).catch(() => {});
     },
     /** `dt`: how long since the picture before (s), 0 for a still one */
     draw(weather, t, to, dt = 0) {

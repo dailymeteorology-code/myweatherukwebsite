@@ -40,3 +40,20 @@ test('the picture has a number for everything in every weather, and glides betwe
 test('ridges of a real and of a made-up place can be drawn', () => {
   for (const s of [madeUp(48.85, 2.35), skylineAt(50.82, -0.14)]) { const r = ridgeMap(s, 3, 512); assert.ok(r.length === 512 * 4 * 2 && r.every((v, i) => (i % 2 ? v === 0 || v === 1 : v > -0.9 && v < 0.6)), 'heights within the picture'); }
 });
+
+test('every night sky has a moon in the picture, as much of it lit as there is that night; the day keeps the real one', async () => {
+  const { lookOf, facing, moonAt, sunAt } = await import('../src/components/location/scene/look.js'), { moonSeen } = await import('../src/components/location/scene/frame.js');
+  let nights = 0, days = 0;
+  for (const [lat, lon] of [[51.88, -0.42], [57.1, -2.1], [-33.9, 151.2]]) for (let k = 0; k < 30 * 24; k += 1) {
+    const t = Date.UTC(2027, 0, 2) + k * 36e5, l = lookOf({ cond: 'clear', cloud: 5, wind: 6 }, t, lat, lon), sun = sunAt(t, lat, lon).el, real = moonAt(t, lat, lon);
+    if (sun < -7) {
+      nights += 1;
+      const wide = 104, x = 0.5 + (((l.moonAz - facing(l, wide) + 540) % 360) - 180) / wide;
+      assert.ok(l.moonEl > 10 && moonSeen(l), `a moon at ${new Date(t).toISOString()}`);
+      assert.ok(x > 0 && x < 1, `in the picture at ${new Date(t).toISOString()}: ${x.toFixed(2)}`);
+      assert.equal(l.moonLit, real.lit);
+    } else if (sun > 0) { days += 1; assert.equal(l.moonEl, real.el); }
+  }
+  assert.ok(nights > 700 && days > 700);
+  assert.equal(moonSeen(lookOf({ cond: 'rain', cloud: 100, rate: 2 }, Date.UTC(2027, 0, 2, 20), 51.88, -0.42)), false);
+});

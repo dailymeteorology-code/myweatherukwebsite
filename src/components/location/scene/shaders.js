@@ -160,9 +160,9 @@ void main(){
     float al=dot(r,-v),ac=abs(dot(r,vec2(v.y,-v.x)));c+=vec3(.9,.95,1.)*smoothstep(.0022,0.,ac)*pow(smoothstep(.15,0.,al),2.)*step(0.,al)*smoothstep(1.,.5,p)*smoothstep(0.,.1,p)*STARS*.9;}
   /* the sun's own disc and the glare about it */
   if(SEL>-1.5){float see=1.-SHUT;c+=gl*(smoothstep(.0175,.0135,ds)*6.*gone+exp(-ds*17.)*1.05*DAY+exp(-ds*5.2)*.2)*see;}
-  if(MUP>.01){vec2 mu=(q-vec2(MOON.x*ASP,MOON.y))/MR;vec3 disc=vec3(0.);if(inM>0.){vec4 m=textureLod(MOONT,vec2(mu.x,-mu.y)*.5+.5,MOOND);disc=m.rgb*m.rgb*m.a;}
+  if(MUP>.01){vec2 mu=(q-vec2(MOON.x*ASP,MOON.y))/MR;vec3 disc=vec3(0.);if(inM>0.){vec4 m=textureLod(MOONT,vec2(mu.x,-mu.y)*.5+.5,MOOND+3.*FULL);disc=m.rgb*m.rgb*m.a;}
     float low=1.-smoothstep(0.,.22,MOON.y-HZ);vec3 through=mix(vec3(1.),vec3(1.,.72,.42),low);
-    c+=disc*1.2*(.3+.7*gone)*through*MUP*(1.-.45*DAY);c+=vec3(.3,.46,.82)*through*MUP*(1.-DAY)*MLIT*(exp(-max(0.,dm-MR)*30.)*.085+exp(-dm*5.)*.05);
+    c+=disc*1.25*mix(.45+.55*gone,.16,FULL)*through*MUP*(1.-.45*DAY);c+=vec3(.3,.46,.82)*through*MUP*(1.-DAY)*MLIT*(1.+1.6*FULL)*(exp(-max(0.,dm-MR)*30.)*.1+exp(-max(0.,dm-MR)*9.)*.06+exp(-dm*3.5)*.045);
     /* seen through thin cloud: a pale ring, brown at its edge */
     float thin=(1.-gone)*gone*4.*(1.-DAY),r=dm/MR;c+=thin*MUP*MLIT*(vec3(.55,.62,.74)*exp(-max(0.,r-1.)*.85)*.42+vec3(.5,.3,.16)*exp(-pow((r-2.9)*1.7,2.))*.09+vec3(.16,.26,.36)*exp(-pow((r-2.1)*1.9,2.))*.06);}
   if(AUR>.01&&e>0.){float x=q.x*1.15,bend=n2(vec2(x*.16,T*.0021),.3)*.5+n2(vec2(x*.05+.5,T*.0013),.8)*.5,b=.13+.34*bend,ray=w1(vec2(x*.9+bend*.7,T*.008),.25)*.6+w1(vec2(x*2.6+bend,T*.013),.6)*.4,fold=smoothstep(.25,.8,n2(vec2(x*.24-T*.003,.4),.5));
