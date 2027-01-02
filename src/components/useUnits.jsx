@@ -25,6 +25,13 @@ export function useUnits() {
     /** °C in the chosen scale (a number), and with its unit. */
     const temp = (c) => (c == null ? null : F ? (c * 9) / 5 + 32 : c);
     const fmtTemp = (c) => (c == null ? 'N/A' : `${Math.round(temp(c))}${F ? '°F' : '°C'}`);
+    /** The temperature now as it is shown large, in two parts: the whole number, and, where the visitor has chosen the detailed one, its tenths. */
+    const nowTemp = (c) => {
+      if (c == null) return ['—', ''];
+      if (prefs.tempDetail !== 'detailed') return [`${Math.round(temp(c)) || 0}°`, ''];
+      const t = Math.round(temp(c) * 10) / 10, [whole, tenths] = Math.abs(t).toFixed(1).split('.');
+      return [`${t < 0 ? '-' : ''}${whole}`, `.${tenths}°`];
+    };
     /** mph in the chosen speed unit (a number), and with its unit. */
     const windSpeed = (mph) => (mph == null ? null : mph * wind.f);
     const fmtWind = (mph) => (mph == null ? 'N/A' : `${Math.round(windSpeed(mph))} ${wind.unit}`);
@@ -43,10 +50,10 @@ export function useUnits() {
 
     return {
       units, updateUnit,
-      temp, fmtTemp, tempUnit: F ? '°F' : '°C', isF: F,
+      temp, fmtTemp, nowTemp, tempDetail: prefs.tempDetail, tempUnit: F ? '°F' : '°C', isF: F,
       windSpeed, fmtWind, windUnit: wind.unit,
       precip, fmtPrecip, fmtRain, fmtRate, fmtSnow, precipUnit: inches ? 'in' : 'mm',
       fmtHail, hailUnit: hailInches ? 'in' : 'mm', hailToMm, hailFromMm,
     };
-  }, [units, updateUnit]);
+  }, [units, updateUnit, prefs.tempDetail]);
 }

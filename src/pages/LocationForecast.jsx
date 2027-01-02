@@ -16,10 +16,11 @@
    ?location=Name opens a place directly. */
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/components/useUnits';
+import { usePreferences } from '@/lib/preferences';
 import { useLocation } from 'react-router-dom';
 import { useBack, useBackCloses } from '@/lib/appBack';
 import {
-  Clock3, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, Check,
+  Clock3, AlertTriangle, CloudRain, ChevronLeft, ChevronRight, ChevronDown, Loader2, Palette, LocateFixed, MoreHorizontal, Link2, Thermometer, ThermometerSun, Check,
   Umbrella, Zap, Wind, Play, Share2, Share, Smartphone, WifiOff, CloudSun, Gauge, Star, X,
 } from 'lucide-react';
 import LocationThunder from '@/components/location/LocationThunder';
@@ -473,6 +474,7 @@ function PrecipCard({ model }) {
 /* ── the top bar's "more" menu: units, a link to this place, and (admins) the sky preview ── */
 function BarMenu({ link, isAdmin, previewOn, onPreview, moves, onMoves, more = [] }) {
   const { isF, updateUnit } = useUnits();
+  const { prefs, setPref } = usePreferences();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   /* add to your home screen (src/lib/location/app.js): the browser's own offer where it has one, else
@@ -504,6 +506,13 @@ function BarMenu({ link, isAdmin, previewOn, onPreview, moves, onMoves, more = [
             <div className="lw-seg" role="group" aria-label="Temperature unit" style={{ marginLeft: 'auto' }}>
               <button type="button" aria-pressed={!isF} onClick={() => updateUnit('temperature', 'celsius')}>°C</button>
               <button type="button" aria-pressed={isF} onClick={() => updateUnit('temperature', 'fahrenheit')}>°F</button>
+            </div>
+          </div>
+          <div className="lw-menu-row is-static">
+            <ThermometerSun size={16} />Temperature now
+            <div className="lw-seg" role="group" aria-label="Temperature now" style={{ marginLeft: 'auto' }}>
+              <button type="button" aria-pressed={prefs.tempDetail !== 'detailed'} onClick={() => setPref('tempDetail', 'standard')}>Standard</button>
+              <button type="button" aria-pressed={prefs.tempDetail === 'detailed'} onClick={() => setPref('tempDetail', 'detailed')}>Detailed</button>
             </div>
           </div>
           <div className="lw-menu-row is-static">
@@ -1113,7 +1122,7 @@ export default function LocationForecast() {
   const hero = model && (
     <header className="lx-hero" aria-live={travelT == null ? 'polite' : 'off'}>
       <div className="lx-hero-row">
-        <div className="lx-temp">{deg(travel.now.t2)}</div>
+        <div className="lx-temp">{U.nowTemp(travel.now.t2)[0]}{U.nowTemp(travel.now.t2)[1] && <i>{U.nowTemp(travel.now.t2)[1]}</i>}</div>
         <div className="lx-hero-say">
           <b>{wxWords(travel.now)}</b>
           <span>{'High '}<em>{deg(heroRange?.hi)}</em>{', low '}<em>{deg(heroRange?.lo)}</em>{', '}</span>

@@ -1,6 +1,6 @@
 {
- "made": "2027-01-02T15:43:35.915Z",
- "files": 387,
+ "made": "2027-01-02T16:02:18.993Z",
+ "files": 388,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
   "— options",
@@ -1282,6 +1282,7 @@
   "Description…",
   "Destination",
   "Detailed",
+  "Detailed (12.3°)",
   "Detailed explanation",
   "Detailed forecast",
   "details",
@@ -5103,6 +5104,8 @@
   "Stable: the air has no energy for thunderstorms.",
   "Stable: the rising air ends up colder than its surroundings.",
   "Stacked",
+  "Standard",
+  "Standard (12°)",
   "Star the day's extreme",
   "Star the highest value",
   "Stargazing (clear, dark sky)",
@@ -5364,6 +5367,7 @@
   "Temperature inversion",
   "Temperature is shown over land only: the observed record it is judged against is a land record.",
   "Temperature is shown over land only.",
+  "Temperature now",
   "Temperature over the next 48 hours at each place",
   "Temperature range",
   "Temperature regime",

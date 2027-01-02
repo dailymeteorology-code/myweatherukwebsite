@@ -38,6 +38,8 @@
 .lx-hero::before { content: ""; position: absolute; z-index: -1; left: -8%; right: 12%; top: 0; bottom: -14px; background: radial-gradient(closest-side, rgba(8, 16, 34, 0.42), rgba(8, 16, 34, 0.24) 55%, transparent); pointer-events: none; }
 .lx-hero-row { display: flex; align-items: center; gap: 14px; }
 .lx-temp { font-size: 76px; font-weight: 250; line-height: 0.95; letter-spacing: -0.05em; margin-left: -3px; }
+.lx-temp { white-space: nowrap; }
+.lx-temp i { font-style: normal; font-size: 0.56em; font-weight: 300; letter-spacing: -0.03em; }
 .lx-hero-say { min-width: 0; font-size: 13.5px; font-weight: 500; line-height: 1.4; color: rgba(255, 255, 255, 0.95); }
 .lx-hero-say b { display: block; font-size: 19px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; color: #fff; }
 .lx-hero-say span { white-space: nowrap; }

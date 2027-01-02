@@ -355,6 +355,15 @@ export default function Settings() {
                     </div>
                   </div>
                 ))}
+                <div className="st-unit">
+                  <span>Temperature now</span>
+                  <div className="st-seg" role="radiogroup" aria-label="Temperature now">
+                    {[['standard', 'Standard (12°)'], ['detailed', 'Detailed (12.3°)']].map(([value, label]) => (
+                      <button key={value} type="button" role="radio" aria-checked={prefs.tempDetail === value} className={prefs.tempDetail === value ? 'on' : ''}
+                        onClick={() => setPref('tempDetail', value)}>{label}</button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <div className="st-example">For example: <b>{U.fmtTemp(18)}</b>, wind <b>{U.fmtWind(12)}</b> gusting <b>{U.fmtWind(31)}</b>, <b>{U.fmtRain(4.6)}</b> of rain and hail up to <b>{U.fmtHail(25)}</b>.</div>
             </Section>

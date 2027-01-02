@@ -182,7 +182,7 @@ const NO_SIGN_UP = 'New accounts with an email address are on hold: the site can
 export const NO_EMAIL = 'The site cannot send emails at the moment. If your address is also a Google account, continue with Google: it opens the same account.';
 
 /* what a user's preferences may hold (src/lib/preferences.jsx keeps the same lists) */
-const PREF_CHOICES = { language: ['en', 'es', 'pl', 'zh', 'fr', 'de'], theme: ['system', 'light', 'dark'], radar: ['type', 'rate'] };
+const PREF_CHOICES = { language: ['en', 'es', 'pl', 'zh', 'fr', 'de'], theme: ['system', 'light', 'dark'], radar: ['type', 'rate'], tempDetail: ['standard', 'detailed'] };
 const UNIT_CHOICES = {
   temperature: ['celsius', 'fahrenheit'], windSpeed: ['mph', 'kmh', 'knots', 'ms'],
   precipitation: ['mm', 'inches'], hail: ['mm', 'inches'],
