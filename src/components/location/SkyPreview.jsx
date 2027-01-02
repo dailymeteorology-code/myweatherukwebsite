@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Palette, Pause, Play, X } from 'lucide-react';
 import { condLabel } from '@/lib/ukvLocation';
-import { stills } from './scene/frame';
+import { stills } from './scene/shared';
 
 const GROUPS = [
   ['Sun and cloud', ['clear', 'mostlyClear', 'partly', 'mostlyCloudy', 'cloudy', 'overcast', 'hot', 'windy']],
@@ -56,9 +56,10 @@ export default function SkyPreview({ value, onChange, onClose, hidePage, onHideP
   useEffect(() => {
     if (small || away) return undefined;                            // drawn only when they are to be seen
     let i = 0, on = true;
-    const some = () => {
+    const some = async () => {
       if (!on || i >= CONDS.length) return;
-      const got = stills(list.slice(i, i + 4), Date.now()), at = i;
+      const at = i, got = await stills(list.slice(i, i + 4), Date.now());
+      if (!on) return;
       setPictures((had) => ({ ...had, ...Object.fromEntries(got.map((src, q) => [CONDS[at + q], src])) }));
       i += 4; setTimeout(some, 30);
     };

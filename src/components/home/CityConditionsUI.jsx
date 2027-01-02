@@ -21,7 +21,7 @@ import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Zap, Wind, Droplets, ArrowUpRight } from 'lucide-react';
-import SkyBackdrop from '@/components/location/SkyBackdrop';
+import CardSky from '@/components/location/scene/CardSky';
 import WxIcon from '@/components/location/WxIcon';
 import { useUnits } from '@/components/useUnits';
 
@@ -229,7 +229,9 @@ export function BandHeading({ group, cities }) {
    there now) under its Apple-style symbol. Every card opens the city's forecast. */
 export function CityCard({ city, index, bandId, isWarmest }) {
   const { fmtTemp, fmtWind } = useUnits();
-  const { name, current, localTime, error, cond, day, sun, morning, rate, cloud, desc, href, windy } = city;
+  const { name, current, localTime, error, cond, day, sun, morning, rate, cloud, desc, href, windy, at } = city;
+  /* what falls there now (mm an hour, from the radar) is what falls on the card */
+  const sky = useMemo(() => ({ cond: cond || 'cloudy', sun: sun ?? 30, morning, wind: current?.wind_speed_10m ?? 8, wdir: current?.wind_direction_10m ?? 240, rate: rate ?? 0, snow: /snow|blizzard/i.test(cond || '') ? rate ?? 0 : 0, cloud: cloud ?? 60, lying: 0 }), [cond, sun, morning, current, rate, cloud]);
   const accent = BAND_ACCENT[bandId];
   const Shell = href ? Link : 'div';
   const shellProps = href
@@ -252,8 +254,7 @@ export function CityCard({ city, index, bandId, isWarmest }) {
       >
         {/* the sky, drifting very slightly closer on hover */}
         <div className="absolute inset-0 transition-transform [transition-duration:900ms] ease-out group-hover:scale-[1.06]" aria-hidden="true">
-          <SkyBackdrop contained cond={cond || 'cloudy'} sun={sun ?? 30} morning={morning}
-            wind={current?.wind_speed_10m ?? 8} wdir={current?.wind_direction_10m ?? 240} rate={rate ?? 0} cloud={cloud ?? 60} />
+          <CardSky weather={sky} t={at ?? Date.now()} lat={city.lat} lon={city.lon} />
         </div>
 
         {/* Bottom-weighted scrim: the sky stays visible up top, the numbers get

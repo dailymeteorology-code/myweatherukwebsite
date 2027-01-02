@@ -33,25 +33,26 @@ function draw(g, W, H, x, ground) {
 }
 
 export class Lightning {
-  constructor(canvas) { this.canvas = canvas; this.wait = 1.1; this.age = 9; this.x = 0.6; this.light = 0; }
+  /* `strength`: how bright the bolt itself is; `fresh`: a new one has been drawn on `canvas` */
+  constructor() { this.canvas = document.createElement('canvas'); this.strength = 0; this.fresh = false; this.wait = 1.1; this.age = 9; this.x = 0.6; this.light = 0; }
 
   /** one frame on: how bright the cloud is lit now (0 to 1), and `x`, where (0 to 1 across the picture) */
   step(dt, on, { W, H, hz }) {
-    if (!on) { if (this.light) { this.light = 0; this.canvas.style.opacity = 0; } return 0; }
+    if (!on) { this.light = 0; this.strength = 0; return 0; }
     this.wait -= dt; this.age += dt;
     if (this.wait <= 0) {
       this.age = 0; this.wait = 2.6 + r() * 5.4; this.x = 0.12 + r() * 0.76; this.power = 0.7 + r() * 0.3; this.again = r() < 0.55 ? 0.34 + r() * 0.12 : 0;
       this.bolt = r() < 0.5;
       if (this.bolt) {
-        const c = this.canvas, d = Math.min(1.5, window.devicePixelRatio || 1);
+        const c = this.canvas, d = 1; this.fresh = true;
         c.width = Math.round(W * d); c.height = Math.round(H * d);
-        const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); draw(g, W, H, this.x * W, hz * H);
+        const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); draw(g, W, H, this.x * W, hz * H);
       }
     }
     const pulse = (t, fall) => (t < 0 ? 0 : t < 0.05 ? t / 0.05 : t < 0.1 ? 1 : Math.exp(-(t - 0.1) * fall));
     const a = this.age, second = this.again ? pulse(a - this.again, 6.5) * 0.6 : 0;
     this.light = a > 2 ? 0 : Math.max(pulse(a, 6.5), second) * this.power;
-    this.canvas.style.opacity = this.bolt && a < 1.2 ? Math.min(1, Math.max(pulse(a, 8), this.again ? pulse(a - this.again, 9) * 0.75 : 0)).toFixed(3) : 0;
+    this.strength = this.bolt && a < 1.2 ? Math.min(1, Math.max(pulse(a, 8), this.again ? pulse(a - this.again, 9) * 0.75 : 0)) : 0;
     return this.light;
   }
 }

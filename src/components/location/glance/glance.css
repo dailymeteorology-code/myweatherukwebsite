@@ -3,12 +3,11 @@
 .lx { --ground: #0d1728; --hair: rgba(255, 255, 255, 0.1); --ink2: rgba(255, 255, 255, 0.84); --ink3: rgba(255, 255, 255, 0.64); --warm: #ffd08a; background: var(--ground); transition: background-color 0.8s ease; font-variant-numeric: tabular-nums; }
 .lx-scene { position: absolute; z-index: 0; top: 0; left: 0; right: 0; height: 330px; overflow: hidden; pointer-events: none; background: #10203a; contain: strict; }
 .lx-scene canvas { position: absolute; top: 0; left: 0; height: 100%; display: block; }
-.lx-sky, .lx-fall, .lx-bolt { width: 100%; }
-.lx-land { transform-origin: 0 0; will-change: transform; }
+.lx-sky { width: 100%; transition: opacity 0.6s ease; }
 .lx-fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6, 12, 24, 0.3) 0, rgba(6, 12, 24, 0.12) 26%, rgba(6, 12, 24, 0) 48%), linear-gradient(180deg, transparent 58%, var(--ground) 97%), linear-gradient(180deg, transparent 58%, var(--ground) 97%); /* the same twice: it runs out softly, without a line where the picture ends */ }
 .lx-scene.is-full { position: fixed; inset: 0 0 auto; height: 100vh; height: 100lvh; }      /* (the tallest the screen gets, so that a phone's address bar coming and going does not stretch it) */
 .lx-scene.is-behind .lx-fade { background: linear-gradient(180deg, rgba(6, 12, 24, 0.42) 0, rgba(6, 12, 24, 0.12) 46%, rgba(6, 12, 24, 0.34) 100%); }
-.lx-scene.is-full .lx-fade { background: linear-gradient(180deg, rgba(6, 12, 24, 0.22), transparent 30%); }
+.lx-scene.is-full .lx-fade { background: linear-gradient(180deg, rgba(8, 15, 30, calc(0.22 + 0.16 * var(--pale, 0))), rgba(8, 15, 30, calc(0.25 * var(--pale, 0))) 36%, rgba(8, 15, 30, calc(0.08 * var(--pale, 0))) 74%, transparent); }
 
 /* (the canvases over a card's edge are wider than it: they must not widen the page) */
 .lx { overflow-x: clip; }
@@ -35,7 +34,7 @@
 
 .lx h2 { margin: 0; font-size: 14px; font-weight: 650; color: #fff; letter-spacing: -0.005em; }
 .lx-hero { position: relative; isolation: isolate; padding: 12px 18px 10px; min-height: 126px; display: flex; flex-direction: column; justify-content: flex-end; text-shadow: 0 1px 3px rgba(4, 10, 22, 0.6), 0 0 14px rgba(4, 10, 22, 0.55); }
-.lx-hero::before { content: ""; position: absolute; z-index: -1; left: -8%; right: 12%; top: 0; bottom: -14px; background: radial-gradient(closest-side, rgba(8, 16, 34, 0.42), rgba(8, 16, 34, 0.24) 55%, transparent); pointer-events: none; }
+.lx-hero::before { content: ""; position: absolute; z-index: -1; left: -8%; right: 12%; top: -12px; bottom: -26px; background: radial-gradient(closest-side, rgba(8, 16, 34, 0.34), rgba(8, 16, 34, 0.26) 34%, rgba(8, 16, 34, 0.12) 66%, rgba(8, 16, 34, 0.03) 88%, transparent); pointer-events: none; }
 .lx-hero-row { display: flex; align-items: center; gap: 14px; }
 .lx-temp { font-size: 76px; font-weight: 250; line-height: 0.95; letter-spacing: -0.05em; margin-left: -3px; }
 .lx-temp { white-space: nowrap; }
@@ -233,7 +232,7 @@
 .lx-dc-parts .is-on { background: rgba(255, 255, 255, 0.09); } .lx-dc-parts tr:last-child .is-on { border-radius: 0 0 12px 12px; } .lx-dc-parts thead .is-on { border-radius: 12px 12px 0 0; }
 .lx-dc-sky { display: flex; align-items: center; gap: 10px; } .lx-dc-sun { flex: 1.5; display: grid; grid-template-columns: 1fr 1fr; gap: 1px 8px; } .lx-dc-sun svg { grid-column: 1 / -1; max-width: 150px; margin: 0 auto; } .lx-dc-sun p { margin: 0; } .lx-dc-sun p + p { text-align: right; } .lx-dc-sun small { grid-column: 1 / -1; text-align: center; font-size: 11.5px; color: var(--ink3); }
 .lx-dc-sky span { display: block; font-size: 12px; color: var(--ink3); } .lx-dc-sky b { font-size: 14.5px; font-weight: 650; }
-.lx-dc-moon, .lx-dc-uv { flex: 1; min-width: 0; text-align: center; } .lx-dc-moon svg { max-width: 84px !important; } .lx-dc-moon b { font-size: 13px; } .lx-dc-uv strong { display: block; font-size: 32px; font-weight: 500; line-height: 1.15; }
+.lx-dc-moon, .lx-dc-uv { flex: 1; min-width: 0; text-align: center; } .lx-dc-moon b { font-size: 13px; } .lx-dc-uv strong { display: block; font-size: 32px; font-weight: 500; line-height: 1.15; }
 .lx-dc-sure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; } .lx-dc-sure h4 { flex: 1 1 100%; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink2); } .lx-dc-sure p { display: flex; gap: 7px; margin: 0; font-size: 14px; } .lx-dc-sure span { color: var(--ink3); } .lx-dc-sure b { font-weight: 650; }
 .lx-dc-src { margin: 0; text-align: center; font-size: 11.5px; color: var(--ink3); }
 @media (min-width: 900px) {

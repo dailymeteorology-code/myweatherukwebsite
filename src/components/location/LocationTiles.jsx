@@ -14,6 +14,7 @@ import {
   Thermometer, Wind, Sun, Sunset, Droplets, Eye, Gauge, Cloud, CloudLightning, Snowflake, Moon, SunMedium, History, ChevronRight,
 } from 'lucide-react';
 import { fallText, fallen, inPart } from '@/lib/location/fall';
+import MoonPicture from '@/components/location/scene/MoonPicture';
 import { amountOf, snowIn, newLying, beaufort, classify, compass, condLabel, feelsLike, fogLikely, hhmm, inFog, moonPhase, stormsAhead, sunTimes, thunderRisk, ukDay, uvWord, visWord } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
 
@@ -88,17 +89,6 @@ export function SunArc({ rise, set, now }) {
       <path d="M8 46 Q50 -22 92 46" fill="url(#lwArc)" stroke="rgba(255,255,255,0.5)" strokeWidth="1.4" />
       <line x1="2" x2="98" y1="46" y2="46" stroke="rgba(255,255,255,0.45)" strokeWidth="1" />
       <circle cx={x} cy={y} r="4.5" fill={up ? '#FFD84D' : 'rgba(255,255,255,0.5)'} stroke={up ? '#fff6c7' : 'none'} strokeWidth="1.5" />
-    </svg>
-  );
-}
-
-export function MoonDisc({ phase }) {
-  const r = 30, cx = 50, cy = 36, k = Math.cos(2 * Math.PI * phase), right = phase < 0.5;
-  const lit = `M${cx},${cy - r} A${r},${r} 0 0 ${right ? 1 : 0} ${cx},${cy + r} A${Math.abs(k) * r},${r} 0 0 ${right ? (k > 0 ? 0 : 1) : (k > 0 ? 1 : 0)} ${cx},${cy - r}Z`;
-  return (
-    <svg viewBox="0 0 100 72" width="100%" style={{ display: 'block', maxWidth: 110, margin: '0 auto' }} aria-hidden="true">
-      <circle cx={cx} cy={cy} r={r} fill="rgba(20,28,44,0.7)" stroke="rgba(255,255,255,0.18)" />
-      <path d={lit} fill="#f3f1e6" />
     </svg>
   );
 }
@@ -281,7 +271,7 @@ export default function LocationTiles({ model, outside = null, onOpen = null }) 
       )}
 
       <Tile icon={Moon} label="Moon">
-        <MoonDisc phase={model.lat < 0 ? 1 - moon.phase : moon.phase} />{/* lit from the other side, seen from south of the equator */}
+        <MoonPicture t={nowMs} lat={model.lat} lon={model.lon} size={124} style={{ margin: '2px auto 8px' }} />
         <div className="lw-word" style={{ textAlign: 'center' }}>{moon.name}</div>
         <div className="lw-foot" style={{ textAlign: 'center' }}>{Math.round(moon.lit * 100)}% lit</div>
       </Tile>

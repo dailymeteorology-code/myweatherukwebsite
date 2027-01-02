@@ -1,6 +1,7 @@
 /* The weather on the cards (glass.js): which of them it falls on, and how much of it there is. The top edge is one card's only: the first
    of the page (30 Dec 2026, the user: "always on the top card"). The glass is every card in sight. It rests out of sight; with the sky set to stand still, snow, drops and frost are there but do not move. */
 import { useEffect, useRef } from 'react';
+import { isWeakDevice } from '@/lib/weakDevice';
 import { Edge, Pane } from './glass';
 import { lookOf } from './look';
 
@@ -25,7 +26,7 @@ export default function OnCards({ weather, t, lat, lon, moves = true, off = fals
     const find = () => {
       const page = here.current?.closest('.lx'); if (!page) return;
       const s = live.current, tall = window.innerHeight, inSight = (el) => { const r = el.getBoundingClientRect(); return r.bottom > -80 && r.top < tall + 80; };
-      const tops = s.off ? [] : edgesNow(page), cards = s.off ? [] : [...page.querySelectorAll('.lw-wrap .lw-card')].filter((el) => shown(el) && inSight(el)).slice(0, 12);
+      const tops = s.off ? [] : edgesNow(page), cards = s.off ? [] : [...page.querySelectorAll('.lw-wrap .lw-card')].filter((el) => shown(el) && inSight(el)).slice(0, isWeakDevice() ? 4 : 12);
       for (const [m, keep] of [[edges, tops], [panes, new Set([...cards, ...[...panes.keys()].filter((el) => el.isConnected && !s.off)])]]) for (const [el, q] of m) if (!(keep.includes ? keep.includes(el) : keep.has(el))) { q.end(); m.delete(el); }
       const need = s.rain > 0 || s.snow > 0;
       for (const el of tops) if (!edges.has(el) && need) edges.set(el, new Edge(el));
@@ -35,6 +36,7 @@ export default function OnCards({ weather, t, lat, lon, moves = true, off = fals
     };
     const frame = (now) => {
       raf = 0;
+      if (last && now - last < 30 && isWeakDevice()) { raf = requestAnimationFrame(frame); return; }          // (a slow device: half as often, on fewer cards)
       const s = live.current, dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016), still = !s.moves;
       last = now; s.deep = window.innerWidth > 820 ? 23 : 15;
       const key = [s.rain, s.snow, s.frost, s.day, seen.length, glass.length, window.innerWidth].join();

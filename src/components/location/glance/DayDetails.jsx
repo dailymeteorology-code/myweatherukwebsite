@@ -8,7 +8,8 @@ import React from 'react';
 import { ArrowDown, Droplets, Eye, Snowflake, Thermometer, Waves, Umbrella, Wind, Zap } from 'lucide-react';
 import { useUnits } from '@/components/useUnits';
 import WxIcon from '@/components/location/WxIcon';
-import { MoonDisc, SunArc } from '@/components/location/LocationTiles';
+import { SunArc } from '@/components/location/LocationTiles';
+import MoonPicture from '@/components/location/scene/MoonPicture';
 import { severityFill, severityInk, warningIcon, warningName } from '@/components/location/LocationWarnings';
 import { eventIn } from '@/lib/location/event';
 import { cmText, snowRiskLevel } from '@/lib/frostKey';
@@ -117,7 +118,7 @@ export function DaySky({ model, d, od, nowMs = Date.now() }) {
         <div className="lx-dc-sun"><SunArc rise={sun.rise} set={sun.set} now={d.isToday ? nowMs : (sun.rise + sun.set) / 2} />
           <p><span>Sunrise</span><b>{hhmm(sun.rise)}</b></p><p><span>Sunset</span><b>{hhmm(sun.set)}</b></p><small>{`${Math.floor(long / 60)} h ${long % 60} min of daylight`}</small></div>
       )}
-      <div className="lx-dc-moon"><MoonDisc phase={moon.phase} /><b>{moon.name}</b></div>
+      <div className="lx-dc-moon"><MoonPicture t={atClock(d.day, 23)} lat={model.lat} lon={model.lon} size={88} style={{ margin: '0 auto 6px' }} /><b>{moon.name}</b></div>
       {uvi != null && <div className="lx-dc-uv"><span>UV index</span><strong>{Math.round(uvi)}</strong><b>{uvWord(uvi)}</b></div>}
     </div>
   );

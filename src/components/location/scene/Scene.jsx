@@ -1,19 +1,21 @@
-/* The live picture behind a place's weather (30 Dec 2026): its own sky over its own hills. The sun and the moon stand where they really
-   are, the clouds are lit by them and close up with the forecast's cover, the land is the real skyline of the place, white once snow lies,
-   and rain, snow and hail fall down the wind. Moving to another hour glides everything there, the view turning with the sun.
+/* The live picture behind a place's weather (30 Dec 2026; drawn anew on 2 Jan 2027, the user: "update any background to make them look more ultra
+   realistic"): its own sky over its own hills. The sun and the moon stand where they really are, the moon in its true phase; the clouds are lit by
+   them, close up with the forecast's cover and go where the wind goes, and so do the rain and snow, as thick and as fast as they fall there. The land
+   is the real skyline of the place, white once snow lies. Moving to another hour glides everything there, the view turning with the sun.
 
-   Three layers: the sky on the graphics chip at a part of the full size (a clouded sky has no sharp edges, so nothing is lost), the land
-   drawn only when it changes, and what falls. It rests while it is out of sight, and steps down by itself on a slow device. Where there is
-   no graphics chip to draw the sky, a plain one takes its place (SkyBackdrop).
+   One canvas on the graphics chip (engine.js). It rests while it is out of sight, draws no more often than it has to, and steps down by itself on a slow
+   device (weakDevice.js); until its programs are ready, and where there is no graphics chip to draw it, a plain sky stands there (SkyBackdrop).
 
    `horizon`: how far down the picture the land begins; `moves`: false for one still picture (moving.js). */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SkyBackdrop from '@/components/location/SkyBackdrop';
-import { css, ease, facing, groundOf, lookOf } from './look';
-import { skyNumbers } from './frame';
+import { isWeakDevice, noteFrames } from '@/lib/weakDevice';
+import { css, ease, facing, groundOf, lookOf, paleOf } from './look';
+import { keepMoon, leafOf, motion, skyNumbers } from './frame';
 import { Lightning } from './bolts';
-import { makeSky } from './glSky';
-import { drawLand, madeUp, ridgesOf, seesSea } from './land';
+import { makeEngine } from './engine';
+import { madeUp, ridgeMap, seesSea } from './land';
+import { boxesOf, nearestOpen } from './openSky';
 
 const kept = new Map();                                             // the skylines read, by place
 export function useSkyline(lat, lon) {
@@ -35,125 +37,99 @@ export function useSkyline(lat, lon) {
   return v;
 }
 
-function Falling() { /* the pools of drops, flakes and stones, made once: more of the weather is more of them */
-  const r = Math.random;
-  return {
-    drops: Array.from({ length: 1500 }, () => ({ x: r(), y: r(), v: 0.7 + r() * 0.6, l: 0.6 + r() * 0.8, near: r() < 0.3 })),
-    flakes: Array.from({ length: 900 }, () => ({ x: r(), y: r(), s: 0.7 + r() ** 2 * 2.6, v: 0.6 + r() * 0.7, p: r() * 6.3 })),
-    stones: Array.from({ length: 90 }, () => ({ x: r(), y: r(), v: 0.8 + r() * 0.5, s: 1 + r() * 1.3 })),
-  };
-}
+/* how finely it is drawn, best first: dots for one of the page's (computer, phone), the clouds' dots for one of the picture's, strides through a cloud,
+   the clouds on every how manieth picture, the share of the drops, the longest time between two pictures (ms) */
+const FINE = [
+  { pc: 1.25, phone: 1.6, share: 0.5, steps: 22, every: 2, less: 1, rest: 0 }, { pc: 1, phone: 1.35, share: 0.5, steps: 16, every: 2, less: 1, rest: 0 }, { pc: 1, phone: 1.15, share: 0.4, steps: 12, every: 3, less: 0.8, rest: 0 },
+  { pc: 0.8, phone: 1, share: 0.4, steps: 10, every: 4, less: 0.6, rest: 30 }, { pc: 0.62, phone: 0.85, share: 0.38, steps: 9, every: 5, less: 0.45, rest: 30 },
+];
 
 export default function Scene({ weather, t, lat, lon, horizon = 0.7, moves = true, className = '', style, onGround }) {
-  const box = useRef(null), skyRef = useRef(null), boltRef = useRef(null), landRef = useRef(null), fallRef = useRef(null);
-  const skyline = useSkyline(lat, lon), [plain, setPlain] = useState(false);
+  const box = useRef(null), skyRef = useRef(null), [plain, setPlain] = useState(false), [ready, setReady] = useState(false);
+  const skyline = useSkyline(lat, lon);
   const target = useMemo(() => lookOf(weather, t, lat ?? 52, lon ?? -1.5), [weather, t, lat, lon]);
-  const live = useRef({}); Object.assign(live.current, { target, t, horizon, still: !moves });
+  const live = useRef({}); Object.assign(live.current, { target, t, horizon, lat: lat ?? 52, lon: lon ?? -1.5, still: !moves, behind: className.includes('is-behind') });
   const wake = useRef(() => {});
-  const ridges = useMemo(() => (skyline ? { list: ridgesOf(skyline, Math.round((lat + 90) * 977 + (lon + 180) * 331)), sea: seesSea(skyline) } : null), [skyline, lat, lon]);
-  live.current.ridges = ridges;
+  const land = useMemo(() => (skyline ? { map: ridgeMap(skyline, Math.round(((lat ?? 52) + 90) * 977 + ((lon ?? -1.5) + 180) * 331)), sea: seesSea(skyline) } : null), [skyline, lat, lon]);
+  live.current.land = land;
   useEffect(() => { onGround?.(css(groundOf(target))); }, [target, onGround]);
-  useEffect(() => { wake.current(); }, [target, ridges, horizon, moves]);
+  useEffect(() => { wake.current(); }, [target, land, horizon, moves]);
 
   useEffect(() => {
-    const el = box.current, sky = makeSky(skyRef.current);
-    if (!sky) { setPlain(true); return undefined; }
-    const land = landRef.current, lg = land.getContext('2d'), fall = fallRef.current, fg = fall.getContext('2d'), pool = Falling();
-    let W = 0, H = 0, dpr = 1, share = 1, raf = 0, last = 0, clock = Math.random() * 500, seen = true, cur = null, view = null, drift = Math.random() * 40, landKey = '', n = 0, slow = 16;
-    const lightning = new Lightning(boltRef.current);
+    const el = box.current, canvas = skyRef.current, lightning = new Lightning(), go = motion();
+    let engine = null, sky = null, moon = null, W = 0, H = 0, px = 1, raf = 0, last = 0, drawn = 0, seen = true, over = false, cur = null, goal = null, from = 0, view = null, had = null, n = 0, sum = 0, count = 0, fine = isWeakDevice() ? 4 : 1;
     const wide = () => (W > 820 ? 170 : 120);
+    /* the moon, where the page leaves the sky open */
+    let spot = null, looked = -1e9;
+    const openFor = (nums, now, dt) => {
+      const el2 = live.current.target.moonEl, part = Math.max(0, Math.min(1, (el2 - 1) / 5)), real = nums.MOON;
+      if (!live.current.behind || !nums.MUP || nums.DAY > 0.9 || !part) { spot = null; return; }
+      if (now - looked > 1500 || !spot) {
+        looked = now;
+        const page = el.closest('.lx'), want = [real[0] * W, (1 - real[1]) * H], boxes = page ? boxesOf(page) : [], low = (1 - nums.HZ) * H, to = page && [2.1, 1.5, 1.08].reduce((had, k) => had || nearestOpen(boxes, want, nums.MR * H * k, { W, H, low }), null);       // with room about it where there is some
+        spot = { to: to || want, at: spot?.at || to || want };
+      }
+      const near = 1 - Math.exp(-dt / 0.7); spot.at = spot.at.map((v, i) => v + (spot.to[i] - v) * near);
+      nums.MOON = [real[0] + (spot.at[0] / W - real[0]) * part, real[1] + (1 - spot.at[1] / H - real[1]) * part];
+    };
     const size = () => {
-      const b = el.getBoundingClientRect();
+      const b = el.getBoundingClientRect(), q = FINE[fine];
       if (!b.width || !b.height) return;
-      W = b.width; H = b.height; dpr = Math.min(2, window.devicePixelRatio || 1);
-      const px = Math.min(1, Math.sqrt(420000 / (W * H))) * share;
-      skyRef.current.width = Math.round(W * px); skyRef.current.height = Math.round(H * px);
-      const fd = Math.min(W > 820 ? 1 : 1.5, dpr);
-      fall.width = Math.round(W * fd); fall.height = Math.round(H * fd);
-      land.width = Math.round(W * (180 / wide()) * dpr); land.height = Math.round(H * dpr);
-      land.style.width = `${W * (180 / wide())}px`; landKey = '';
+      W = b.width; H = b.height; px = Math.min(W > 820 ? q.pc : q.phone, Math.max(1, window.devicePixelRatio || 1), Math.sqrt(2.3e6 / (W * H)));
+      const w = Math.round(W * px), h = Math.round(H * px);
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     };
     const frame = (now) => {
       raf = 0;
-      if (!seen || document.hidden || !W) return;
-      const { target: to, t: ms, ridges: rd, horizon: hz, still } = live.current, gap = last ? now - last : 16, dt = Math.min(0.06, gap / 1000);
-      last = now; n += 1; clock += dt;
-      const first = !cur;
-      cur = first || still ? to : ease(cur, to, 1 - Math.exp(-dt / 0.55));
-      const want = facing(to, wide());
+      if (!seen || document.hidden || !W || !sky) return;
+      const { target: to, t: ms, land: ground, horizon: hz, still } = live.current, q = FINE[fine], gap = last ? now - last : 16;
+      last = now;
+      if (!still) {
+        raf = requestAnimationFrame(frame);
+        /* a slow device: a coarser sky, step by step */
+        if (drawn && gap < 400) { sum += gap; count += 1; if (count >= 50) { const mean = sum / count; sum = 0; count = 0; if (mean > 23 && fine < FINE.length - 1) { fine += 1; size(); } else if (fine === FINE.length - 1) noteFrames(mean); } }
+      }
+      /* clouds alone need no more than thirty pictures a second */
+      if (to !== goal) { goal = to; from = now; }
+      const busy = cur && (cur.rain > 0.02 || cur.snow > 0.02 || cur.hail > 0.05 || cur.storm > 0.05 || cur !== to), since = drawn ? now - drawn : 1000;
+      if (!still && since < Math.max(q.rest, busy ? 0 : 30)) return;
+      drawn = now; n += 1;
+      const first = !cur, dt = Math.min(0.1, since / 1000);
+      cur = first || still || now - from > 4000 ? to : ease(cur, to, 1 - Math.exp(-dt / 0.55));
+      const want = facing(to, wide()), turning = view != null && Math.abs(want - view) > 0.3;
       view = view == null || still ? want : view + (want - view) * (1 - Math.exp(-dt / 0.8));
-      drift += cur.drift * dt * 0.13;
-      /* a slow device: a coarser sky, step by step */
-      if (!first && gap < 400) { slow = slow * 0.97 + gap * 0.03; if (n > 90 && slow > 27 && share > 0.5) { share *= 0.8; n = 0; slow = 16; size(); } }
-      const left = view - wide() / 2;
-      const flash = lightning.step(dt, cur.storm > 0.4 && !still, { W, H, hz });
-      /* every frame where the device has the time for it, every other one on a phone or a slow one */
-      if (first || still || (W > 820 && slow < 19) || flash > 0.02 || n % 2 === 0) sky.draw(skyNumbers(cur, { W, H, hz, view, wide: wide(), clock, drift, ms, flash, flashAt: lightning.x }));
-      if (rd) {
-        const key = [W, H, hz, rd.list === live.current.drawn ? 1 : 0, cur.day, cur.low, cur.thick, cur.fog, cur.white, cur.cover, cur.horizon[0], cur.zenith[2]].map((v) => Math.round(v * 40)).join();
-        if (key !== landKey && (!landKey || n % 3 === 0)) {                  // not on every frame while it glides
-          lg.setTransform(dpr, 0, 0, dpr, 0, 0);
-          drawLand(lg, { W: W * (180 / wide()), H, hz, look: cur, ridges: rd.list, sea: rd.sea, month: new Date(ms).getMonth() });
-          live.current.drawn = rd.list; landKey = key; land.style.opacity = 1;
-        }
-        land.style.transform = `translate3d(${(-(left - 90) / wide()) * W}px,0,0)`;
-      } else land.style.opacity = 0;
-      const fd = fall.width / W;
-      fg.setTransform(fd, 0, 0, fd, 0, 0); fg.clearRect(0, 0, W, H);
-      if (flash > 0.02) { fg.fillStyle = `rgba(196,210,255,${(flash * 0.1).toFixed(3)})`; fg.fillRect(0, 0, W, H); }          // the land lights up as well
-      const near = Math.min(1, (W * H) / 900000) * 0.72 + 0.28;                // as thick on a small picture as on a great one
-      if (cur.rain > 0.02) {
-        const amount = Math.min(1, 0.14 + cur.rain * 0.8) * near, sl = cur.slant * (1 + 0.2 * Math.sin(clock * 0.8)), sp = 1.7 + cur.rain * 0.6;
-        for (const close of [false, true]) {
-          fg.strokeStyle = close ? `rgba(222,234,248,${0.24 + 0.2 * Math.min(1, cur.rain)})` : 'rgba(205,220,238,0.17)'; fg.lineWidth = close ? 1.15 : 0.8; fg.beginPath();
-          pool.drops.forEach((d, i) => {
-            if (d.near !== close || i > pool.drops.length * amount) return;
-            if (!still) { d.y += sp * d.v * (close ? 1.25 : 0.85) * dt; d.x += sp * d.v * sl * dt * (H / W); if (d.y > 1.05) { d.y = -0.05; d.x = Math.random(); } d.x = (d.x + 1) % 1; }
-            const len = (close ? 15 : 9) * d.l * (0.6 + cur.rain * 0.6), x = d.x * W, y = d.y * H;
-            fg.moveTo(x, y); fg.lineTo(x - len * sl, y - len);
-          });
-          fg.stroke();
-        }
-      }
-      if (cur.snow > 0.02) {
-        const amount = Math.min(1, 0.12 + cur.snow * 0.75) * near;
-        for (const [lo, hi, a] of [[0, 1.3, 0.5], [1.3, 9, 0.88]]) {
-          fg.fillStyle = `rgba(255,255,255,${a})`; fg.beginPath();
-          pool.flakes.forEach((f, i) => {
-            if (f.s < lo || f.s >= hi || i > pool.flakes.length * amount) return;
-            if (!still) { f.y += (18 + 26 * f.s) * f.v * dt / H; f.x += (Math.sin(clock * 0.9 + f.p) * 7 + cur.drift * 34 * (0.4 + f.s * 0.4)) * dt / W; if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); } f.x = (f.x + 1) % 1; }
-            const x = f.x * W, y = f.y * H; fg.moveTo(x + f.s, y); fg.arc(x, y, f.s, 0, 6.3);
-          });
-          fg.fill();
-        }
-      }
-      if (cur.hail > 0.05) { fg.fillStyle = 'rgba(244,249,255,0.92)'; for (const s of pool.stones) { if (!still) { s.y += 1.9 * s.v * dt; if (s.y > 1) { s.y = -0.03; s.x = Math.random(); } } fg.fillRect(s.x * W, s.y * H, s.s * 1.5, s.s * 1.5); } }
-      if (!still) raf = requestAnimationFrame(frame);
+      if (!first || !still) go.step(cur, first ? 0.016 : dt, W, H);
+      const flash = lightning.step(dt, cur.storm > 0.4 && !still, { W: Math.round(W), H: Math.round(H), hz });
+      if (lightning.fresh) { lightning.fresh = false; sky.bolt(lightning.canvas); }
+      if (ground && ground !== had) { had = ground; sky.land(ground.map, 1024); }
+      moon(ms, live.current.lat, live.current.lon, to);
+      const nums = skyNumbers(cur, go, { W: canvas.width, H: canvas.height, hz, view, wide: wide(), px, less: q.less, flash, flashAt: lightning.x, bolt: lightning.strength, sea: had?.sea, summer: leafOf(ms, live.current.lat) });
+      if (turning) nums.LAG = 0.55;
+      openFor(nums, now, still ? 9 : dt);
+      const ok = sky.draw(nums, { W: canvas.width, H: canvas.height, share: q.share, steps: q.steps, times: still ? 14 : first ? 8 : 1, clouds: still || turning || n % q.every === 0 });
+      if (ok && first) setReady(true);
     };
-    const go = () => { if (!raf && seen && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
-    wake.current = go;
+    const start = () => { if (!raf && seen && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
+    wake.current = start;
     size();
-    const ro = new ResizeObserver(() => { size(); go(); }), io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; go(); });
+    const ro = new ResizeObserver(() => { size(); start(); }), io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; start(); });
     ro.observe(el); io.observe(el);
-    document.addEventListener('visibilitychange', go);
-    const lost = () => setPlain(true);
-    skyRef.current.addEventListener('webglcontextlost', lost);
-    go();
-    return () => { skyRef.current?.removeEventListener('webglcontextlost', lost); sky.end(); cancelAnimationFrame(raf); wake.current = () => {}; ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', go); };
+    document.addEventListener('visibilitychange', start);
+    const lost = () => { if (!over) setPlain(true); };
+    canvas.addEventListener('webglcontextlost', lost);
+    makeEngine(canvas).catch(() => null).then((e) => {
+      if (over) { e?.end(); return; }
+      if (!e) { setPlain(true); return; }
+      engine = e; sky = e.view(); moon = keepMoon(sky, start); start();
+    });
+    return () => { over = true; canvas.removeEventListener('webglcontextlost', lost); cancelAnimationFrame(raf); wake.current = () => {}; sky?.end(); engine?.end(); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', start); };
   }, []);
 
-  const morning = new Date(t).getHours() < 12;
+  const morning = new Date(t).getHours() < 12, at = `${Math.round(horizon * 100)}%`;
   return (
-    <div ref={box} className={`lx-scene ${className}`} style={style} aria-hidden="true">
-      {plain ? <SkyBackdrop contained {...weather} morning={morning} /> : (
-        <>
-          <canvas ref={skyRef} className="lx-sky" />
-          <canvas ref={boltRef} className="lx-bolt" style={{ opacity: 0 }} />
-          <canvas ref={landRef} className="lx-land" />
-          <canvas ref={fallRef} className="lx-fall" />
-        </>
-      )}
-      <i className="lx-fade" />
+    <div ref={box} className={`lx-scene ${className}`} style={{ ...style, background: `linear-gradient(180deg, ${css(target.zenith)}, ${css(target.horizon)} ${at}, ${css(target.horizon.map((v) => v * 0.62))} ${Math.round(horizon * 100) + 4}%, ${css(groundOf(target))})` }} aria-hidden="true">
+      {plain ? <SkyBackdrop contained {...weather} morning={morning} /> : <canvas ref={skyRef} className="lx-sky" style={{ opacity: ready ? 1 : 0 }} />}
+      <i className="lx-fade" style={{ '--pale': paleOf(target) }} />
     </div>
   );
 }

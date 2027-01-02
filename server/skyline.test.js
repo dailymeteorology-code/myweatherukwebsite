@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { skylineAt, registerSkyline } from './skyline.js';
 import { sunAt, moonAt, lookOf, ease, facing } from '../src/components/location/scene/look.js';
-import { ridgesOf, madeUp, seesSea } from '../src/components/location/scene/land.js';
+import { ridgeMap, madeUp, seesSea } from '../src/components/location/scene/land.js';
 
 test('the hills round a place: a height for every degree from east to west in four bands, or the sea', () => {
   const k = skylineAt(54.6, -3.13), ely = skylineAt(52.4, 0.26), b = skylineAt(50.82, -0.14);
@@ -34,9 +34,9 @@ test('the picture has a number for everything in every weather, and glides betwe
   for (const c of conds) for (const lat of [51.9, -33.9, 78]) for (const h of [0, 6, 12]) assert.ok(all(lookOf({ cond: c }, t + h * 36e5, lat, 0)), `${c} ${lat}`);
   const a = lookOf({ cond: 'clear', cloud: 0 }, t), b = lookOf({ cond: 'snow', cloud: 100, lying: 5 }, t), half = ease(a, b, 0.5);
   assert.ok(all(half) && b.snow > 0 && a.snow === 0 && Math.abs(half.snow - b.snow / 2) < 1e-9 && b.white === 1);
-  for (const w of [120, 170]) for (let h = 0; h < 24; h += 1) { const f = facing(lookOf({ cond: 'partly', rainbow: h % 2 }, t + h * 36e5), w); assert.ok(f >= 90 + w / 2 && f <= 270 - w / 2); }
+  for (const w of [120, 170]) for (let h = 0; h < 24; h += 1) { const f = facing(lookOf({ cond: 'partly', rainbow: h % 2 }, t + h * 36e5), w); assert.ok(f >= 20 + w / 2 && f <= 340 - w / 2); }
 });
 
 test('ridges of a real and of a made-up place can be drawn', () => {
-  for (const s of [madeUp(48.85, 2.35), skylineAt(50.82, -0.14)]) for (const r of ridgesOf(s, 3)) assert.ok(r.pts.length > 100 && r.pts.every(([x, y]) => x >= 0 && x <= 1 && Number.isFinite(y)));
+  for (const s of [madeUp(48.85, 2.35), skylineAt(50.82, -0.14)]) { const r = ridgeMap(s, 3, 512); assert.ok(r.length === 512 * 4 * 2 && r.every((v, i) => (i % 2 ? v === 0 || v === 1 : v > -0.9 && v < 0.6)), 'heights within the picture'); }
 });

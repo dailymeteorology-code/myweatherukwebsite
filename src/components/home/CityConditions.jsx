@@ -16,7 +16,7 @@ import { LightningBanner, BandHeading, CityCard } from '@/components/home/CityCo
  * Every card opens its city's page: Location Weather has the whole world since 25 Dec 2026.
  *
  * Each card is the Location page's own live sky (clouds, sun or moon, rain, snow, hail, fog and
- * lightning on a canvas, for that city's weather and the sun's height there now) under its Apple-
+ * lightning on one shared canvas, for that city's weather and the sun's or the moon's place there now) under its Apple-
  * style symbol, so the home page and Location Weather draw weather the same way.
  */
 
@@ -198,7 +198,7 @@ export default function CityConditions({ ukOnly = false }) {
     const localTime = CLOCKS[c.id].format(new Date(tick));
     const day = sun > -0.833;
     return {
-      ...c, ...r, sun, day, localTime,
+      ...c, ...r, sun, day, localTime, at: tick,
       morning: Number(localTime.slice(0, 2)) < 12,
       desc: r.cond ? wxWords(r, day, r.windy) : null,
       href: `/LocationWeather?lat=${c.lat}&lon=${c.lon}&name=${encodeURIComponent(c.name)}`,

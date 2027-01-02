@@ -14,6 +14,7 @@
 
 import { RISKS, levelOfChances } from './stormRisk.js';
 import { chanceIn, chanceOver } from './rainChance.js';
+import { moonState } from './moonState.js';
 import { condLabel } from './condLabel.js';
 
 export { condLabel };
@@ -131,8 +132,8 @@ export function sunTimes(day, lat, lon) {
 const MOON_NAMES = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
 /** The moon's phase (0 new … 0.5 full … 1), lit fraction and name. */
 export function moonPhase(ms) {
-  const p = ((((ms / 864e5 + 2440587.5) - 2451550.1) / 29.530588853) % 1 + 1) % 1;
-  return { phase: p, lit: (1 - Math.cos(2 * Math.PI * p)) / 2, name: MOON_NAMES[Math.round(p * 8) % 8] };
+  const { phase, lit } = moonState(ms);
+  return { phase, lit, name: MOON_NAMES[Math.round(phase * 8) % 8] };
 }
 
 /* ── derived quantities ──────────────────────────────────────────────────── */

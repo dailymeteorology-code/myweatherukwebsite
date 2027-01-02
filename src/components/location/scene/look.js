@@ -1,6 +1,8 @@
 /* What the picture behind a place's weather looks like at a moment: where the sun and the moon stand, the colours of the sky, the clouds
    and the land, and how much of each kind of weather there is. Numbers only, so that they can glide from one moment to the next
-   (Scene.jsx) and be tested (scene.test.js); glSky.js and land.js draw them. */
+   (Scene.jsx) and be tested (server/skyline.test.js); engine.js draws them (shaders.js). */
+import { moonState } from '../../../lib/moonState.js';
+
 const R = Math.PI / 180;
 const days = (ms) => ms / 864e5 - 10957.5;                          // since noon on 1 January 2000
 const EPS = 23.4397 * R;
@@ -16,10 +18,8 @@ export function sunAt(ms, lat, lon) {
   const d = days(ms), M = (357.5291 + 0.98560028 * d) * R, l = M + (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M) + 102.9372 + 180) * R;
   return place(toEquator(l, 0), d, lat, lon);
 }
-export function moonAt(ms, lat, lon) {
-  const d = days(ms), L = (218.316 + 13.176396 * d) * R, M = (134.963 + 13.064993 * d) * R, F = (93.272 + 13.22935 * d) * R;
-  return place(toEquator(L + 6.289 * R * Math.sin(M), 5.128 * R * Math.sin(F)), d, lat, lon);
-}
+/** the moon's height and bearing, as seen from there (moon.js has the whole of it) */
+export function moonAt(ms, lat, lon) { const m = moonState(ms, lat, lon); return { el: m.el, az: m.az, lit: m.lit }; }
 
 export const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
 export const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -46,8 +46,8 @@ const MOST = { clear: 0, hot: 0, mostlyClear: 26, partly: 50, mostlyCloudy: 80 }
 /* The skies closed from edge to edge: [how lumpy the ceiling is, 0 a smooth sheet … 1 heaped; how small its lumps; how much darker than the
    light allows]. Anything that falls comes out of a closed sky. */
 const SHUT = { cloudy: [0.95, 1, 1], overcast: [0.5, 0.7, 0.97], drizzle: [0.45, 0.8, 0.98], lightRain: [0.58, 0.85, 0.97], rain: [0.72, 0.9, 0.92], heavyRain: [0.75, 0.85, 0.8], torrentialRain: [0.8, 0.8, 0.68], freezingRain: [0.35, 0.8, 0.98],
-  showers: [1, 1.15, 1.04], heavyShowers: [1, 1, 0.86], thunder: [1, 0.72, 0.6], thunderShowers: [1, 0.8, 0.7], hail: [1, 0.95, 0.8], sleet: [0.42, 0.85, 1.02], mix: [0.4, 0.85, 1.03],
-  snowShowers: [0.8, 1.05, 1.1], snow: [0.55, 0.8, 1.08], heavySnow: [0.4, 0.7, 1.06], blizzard: [0.14, 0.7, 1.08], fog: [0.12, 0.7, 1] };
+  showers: [1, 1.15, 1.04], heavyShowers: [1, 1, 0.86], thunder: [1, 0.72, 0.6], thunderShowers: [1, 0.8, 0.7], hail: [1, 0.95, 0.8], sleet: [0.6, 0.85, 0.84], mix: [0.6, 0.85, 0.86],
+  snowShowers: [0.9, 1.05, 0.98], snow: [0.7, 0.8, 0.93], heavySnow: [0.6, 0.7, 0.86], blizzard: [0.4, 0.7, 0.84], fog: [0.12, 0.7, 1] };
 const PUFF = { mostlyClear: 1.7, partly: 1.2, mostlyCloudy: 1.05 };       // single clouds: small ones on a sunny day, great ones on a cloudy one
 
 /** everything the picture is drawn from. w: { cond, sun (its height), rate (mm/h), snow (mm/h of it as snow), cloud, low, high, wind, wdir, vis, lying (cm), aurora, rainbow, meteors }, t, lat, lon */
@@ -64,20 +64,26 @@ export function lookOf(w, t, lat = 52, lon = -1) {
   const grey = [mix(hex('#0b111b'), hex('#8496ab'), day), mix(hex('#1a2331'), hex('#c9d5e0'), day)];
   const shut = step(0.55, 1, cover), deep = 1 - 0.42 * Math.min(1, thick) * shut;
   zenith = mix(zenith, grey[0], shut * 0.9).map((v) => v * deep); horizon = mix(horizon, grey[1], shut * 0.82).map((v) => v * (1 - 0.3 * Math.min(1, thick) * shut));
-  if (snow > 0) { zenith = mix(zenith, mix(hex('#1e2939'), hex('#a5b3c3'), day), 0.6); horizon = mix(horizon, mix(hex('#3b485d'), hex('#dfe7ee'), day), 0.65); }
+  if (snow > 0) { zenith = mix(zenith, mix(hex('#1e2939'), hex('#93a3b5'), day), 0.6); horizon = mix(horizon, mix(hex('#333f52'), hex('#c3ced9'), day), 0.65); }
   const low = step(-6, 1, el) * (1 - step(4, 14, el));                // the warm light of the hour about sunrise and sunset
+  const dim = el < -4 && !full ? 1 - 0.42 * step(-4, -12, el) * (1 - 0.55 * m.lit * step(-1, 12, m.el)) : 1;       // single clouds at night: dark, unless the moon is on them
   const cool = full ? [0.955, 0.995, 1.05] : [1, 1, 1], snowy = snow > 0 ? 0.5 : 1;                 // a wet ceiling is slate, not brown; a snow sky is pale and even
-  const light = mix(mix(hex('#4f5d79'), hex('#ffffff'), day), hex('#ffc79c'), low * 0.62 * (1 - 0.45 * full)).map((v, i) => Math.min(255, v * (1 - 0.34 * Math.min(1, thick)) * tone * cool[i]));
-  const shade = mix(mix(mix(hex('#131b2b'), hex('#8a9cb6'), day), hex('#7b5f7c'), low * 0.5 * (1 - 0.35 * full)).map((v, i) => v * (1 - 0.45 * Math.min(1, thick)) * tone * cool[i]), light, 1 - snowy);
-  const wind = Math.min(1, (w.wind ?? 8) / 50), way = Math.sin(((w.wdir ?? 240) + 180) * R) >= 0 ? 1 : -1;
+  const light = mix(mix(hex('#4f5d79'), hex('#ffffff'), day), hex('#ffc79c'), low * 0.62 * (1 - 0.45 * full)).map((v, i) => Math.min(255, v * (1 - 0.34 * Math.min(1, thick)) * tone * dim * cool[i]));
+  const shade = mix(mix(mix(hex('#131b2b'), hex('#8a9cb6'), day), hex('#7b5f7c'), low * 0.5 * (1 - 0.35 * full)).map((v, i) => v * (1 - 0.45 * Math.min(1, thick)) * tone * dim * cool[i]), light, 1 - snowy);
+  const wind = Math.min(1.2, (w.wind ?? 8) / 50), to = turn((w.wdir ?? 240) + 180), stands = { sunEl: el, sunAz: turn(s.az), moonEl: m.el, moonAz: turn(m.az), rainbow: el > 0 ? w.rainbow || 0 : 0 };
+  /* which way the wind blows across the picture, which looks to where the sun or the moon stands: straight at it or away, a little to the side it leans to */
+  const over = Math.sin((to - facing(stands, 150)) * R), across = (over >= 0 ? 1 : -1) * Math.max(0.3, Math.abs(over)), gale = Math.min(1, wind);
   return {
-    zenith, horizon, glow, light, shade, fogTone: mix(hex('#2a3444'), hex('#d2dae1'), day),
-    sunEl: el, sunAz: turn(s.az), moonEl: m.el, moonAz: turn(m.az), day, low,
+    ...stands, goE: (w.wind ?? 8) * Math.sin(to * R), goN: (w.wind ?? 8) * Math.cos(to * R), across,
+    hazy: 1 + (c === 'hot' ? 1.2 : 0) + (c === 'mist' || c === 'fog' ? 2.5 : 0) + Math.max(0, Math.min(2, (14 - (w.vis ?? 20)) / 6)), blow: c === 'blizzard' ? Math.max(0.7, gale) : snow > 0 ? step(0.45, 1, gale) * Math.min(1, snow / 2) : 0,
+    mm: rain, flakes: snow, moonLit: m.lit, wetCold: mixed ? 1 : 0,
+    zenith, horizon, glow, light, shade, fogTone: mix(hex('#2a3444'), c === 'fog' || c === 'mist' ? hex('#d2dae1') : hex('#bcc8d3'), day),
+    day, low,
     cover, full, lump, size: deck ? size : PUFF[c] ?? 1, streak: c === 'windy' ? 1 : Math.min(0.7, Math.max(0, wind - 0.45) * 1.6), haze: c === 'hot' ? 1 : c === 'mist' ? 0.7 : 0,
     high: Math.min(1, (w.high ?? cloud * 0.5) / 100) * (1 - shut), thick,
     rain: Math.min(1.3, Math.sqrt(rain / 14)), snow: Math.min(1.2, Math.sqrt(snow / 4)), fog, hail: c === 'hail' ? 1 : 0, storm: c === 'thunder' || c === 'thunderShowers' ? 1 : 0,
-    wind, slant: wind * 1.05 * way, drift: (0.25 + wind * 1.9) * way,
-    white: Math.max(0, Math.min(1, (w.lying ?? 0) / 2.5)), aurora: el < -8 ? w.aurora || 0 : 0, rainbow: el > 0 ? w.rainbow || 0 : 0, stars: step(-5, -13, el) * (1 - shut),
+    wind: gale, slant: gale * 1.15 * across, drift: (0.25 + gale * 1.9) * across,
+    white: Math.max(0, Math.min(1, (w.lying ?? 0) / 2.5)), aurora: el < -8 ? w.aurora || 0 : 0, meteors: el < -10 ? w.meteors || 0 : 0, stars: step(-5, -13, el) * (1 - shut),
   };
 }
 /** eases every number of `from` towards `to`; `k` 0…1 */
@@ -93,9 +99,14 @@ export function ease(from, to, k) {
 }
 /** the page's ground under the picture: the deep colour the sky runs out into */
 export const groundOf = (l) => mix(mix(hex('#0a111e'), hex('#12233c'), l.day), l.zenith, 0.06);
-/** which way it looks (degrees from north): the sun by day, the moon at night, a little right of the middle so that the words stand clear of it */
+/** how much a bright grey sky (fog, falling snow) has to be dimmed for the white words on it, 0 to 1 */
+export const paleOf = (l) => Math.min(1, Math.max(Math.max(0, (l.zenith[1] + l.horizon[1]) / 2 - 128) / 62 * l.cover * l.cover, l.fog * 1.15 * l.day));
+
+/** which way it looks (degrees from north): the sun by day, the moon at night, a little right of the middle so that the words stand clear of it. South when
+    there is neither; never so far round that the land behind the place is needed for more than the picture's edge. */
 export function facing(l, wide) {
-  if (l.rainbow > 0.05) { const away = (l.sunAz + 180) % 360; return Math.max(90 + wide / 2, Math.min(270 - wide / 2, away < 45 ? away + 360 : away)); }       // a rainbow stands opposite the sun
-  const at = l.sunEl > -7 ? l.sunAz : l.moonEl > 2 ? l.moonAz : 180, from = 90 + wide / 2, to = 270 - wide / 2;
-  return Math.max(from, Math.min(to, at - wide * 0.2));
+  const from = Math.min(178, 20 + wide / 2), to = 360 - from;
+  if (l.rainbow > 0.05) { const away = (l.sunAz + 180) % 360; return Math.max(from, Math.min(to, away < 45 ? away + 360 : away)); }       // a rainbow stands opposite the sun
+  const at = l.sunEl > -7 ? l.sunAz : l.moonEl > 0 ? l.moonAz : 180;
+  return Math.max(from, Math.min(to, at - wide * (wide > 140 ? 0.02 : 0.16)));
 }

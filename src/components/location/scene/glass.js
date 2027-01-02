@@ -9,6 +9,7 @@
    and leave beads behind; they hang along the bottom edge and fall. In frost, ferns of ice grow in from the edges, further the colder it is.
 
    Everything lies behind the card's own words. OnCards.jsx says which cards, and what the weather is. */
+import { isWeakDevice } from '@/lib/weakDevice';
 import { css, hex, mix } from './look';
 import { Snowballs } from './snowballs';
 
@@ -17,7 +18,7 @@ const h1 = (i) => { const s = Math.sin(i * 127.1) * 43758.5453; return s - Math.
 const n1 = (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return h1(i) * (1 - u) + h1(i + 1) * u; };
 const canvasIn = (el, name) => { const c = document.createElement('canvas'); c.className = name; c.setAttribute('aria-hidden', 'true'); el.append(c); return c; };
 const fit = (c, w, h, d) => { c.width = Math.round(w * d); c.height = Math.round(h * d); c.style.width = `${w}px`; c.style.height = `${h}px`; const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return g; };
-const dpr = () => Math.min(2, window.devicePixelRatio || 1);
+const dpr = () => (isWeakDevice() ? 1 : Math.min(2, window.devicePixelRatio || 1));
 
 let grainOf = null;
 function grain(g) {
