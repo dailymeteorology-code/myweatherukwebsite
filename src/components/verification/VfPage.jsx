@@ -84,6 +84,8 @@ textarea.vf-input { resize: vertical; min-height: 70px; line-height: 1.45; }
 .vf-leaflet .leaflet-control-zoom a { background: var(--ad-surface2); color: var(--ad-text); border-color: var(--ad-border2); backdrop-filter: blur(10px); }
 .vf-leaflet .leaflet-control-attribution { background: color-mix(in srgb, var(--ad-bg) 70%, transparent); color: var(--ad-text-dim); font-size: 10px; }
 .vf-leaflet .leaflet-control-attribution a { color: var(--ad-text-mid); }
+.vf-edge span { position: absolute; top: 4px; left: 0; transform: translateX(-50%); white-space: nowrap; font: 650 11px/1.3 ${ADMIN_FONT}; color: var(--ad-text);
+  text-shadow: 0 0 3px var(--ad-bg), 0 0 3px var(--ad-bg), 0 0 5px var(--ad-bg); }
 .vf-read { position: absolute; left: 12px; bottom: 12px; z-index: 700; pointer-events: none; padding: 7px 11px; border-radius: 12px; font-size: 12.5px; font-weight: 650;
   background: color-mix(in srgb, var(--ad-bg) 78%, transparent); border: 1px solid var(--ad-border2); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .vf-busy { position: absolute; right: 12px; top: 12px; z-index: 700; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; font-size: 12px;
@@ -104,6 +106,9 @@ textarea.vf-input { resize: vertical; min-height: 70px; line-height: 1.45; }
 .vf-error { padding: 12px 14px; border-radius: 14px; font-size: 13px; color: var(--ad-red); background: var(--ad-red-low); border: 1px solid color-mix(in srgb, var(--ad-red) 30%, transparent); }
 @media (max-width: 640px) {
   .vf-head { padding: 12px 14px; }
+  .vf-head.is-day { flex-wrap: nowrap; gap: 8px; }
+  .vf-head.is-day h2 { min-width: 0; font-size: 14px; line-height: 1.25; }
+  .vf-head.is-day > :not(h2):not(.vf-sp) { flex-shrink: 0; }
   .vf-body { padding: 12px 12px; }
   .vf-stat b { font-size: 18px; }
   .vf-tab { padding: 6px 11px; font-size: 12px; }

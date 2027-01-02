@@ -1,34 +1,58 @@
-/* TCM Verification: each finished day, the TCM NOVA Main Run's thunderstorm risk for the whole day
-   with the lightning recorded that day on top.
+/* TCM Verification: each finished day, the thunderstorm risk TCM NOVA gave for the whole day with the
+   lightning recorded that day on top: for the UK & Ireland (the Main Run) or for Europe (?area=europe).
 
    The forecast is the run made the evening before (the first run of the day where there is none);
    any other Main Run that covered the day can be picked instead. server/tcmArchive/verify.js works
    out, per risk level, the area it covered, the strikes that fell inside it and how much of it saw
    lightning near by. What a run's day map says, and so what it is checked against, changed on 23
    December 2026: a result carries its `field`, `near_km`, which strikes counted (`strikes.net`), and
-   whether its levels are the risk's (`risk`) or those of the older chance of lightning within 10 km. */
+   whether its levels are the risk's (`risk`) or those of the older chance of lightning within 10 km.
+
+   Europe (2 January 2027) is checked the same way, by server/tcmArchive/verifyEurope.js: its run's map north of 34 N. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Target, Zap, ChevronLeft, ChevronRight, Loader2, CloudLightning, Info } from 'lucide-react';
 import { useTheme } from '@/components/ThemeContext';
 import VfPage, { Stat } from '@/components/verification/VfPage';
 import VfMap, { strikeColour } from '@/components/verification/VfMap';
-import { loadLand, mercator, traceRings } from '@/components/verification/landOutline';
-import { archiveJson, checkedLook, fetchField, valueAt, LEVEL, levelColour, fetchStrikes, london, hhmm, dayShort, dayLong } from '@/components/verification/novaMaps';
+import { loadEurope, loadLand, mercator, traceRings } from '@/components/verification/landOutline';
+import { archiveJson, checkedLook, europeOnly, europeStrikes, fetchField, valueAt, LEVEL, levelColour, fetchStrikes, london, hhmm, dayShort, dayLong } from '@/components/verification/novaMaps';
 import { useMapStyle } from '@/components/tcm/mapStyle';
 import { STYLES, boxAt, paint, ready } from '@/lib/outlookPaint';
 import { AREAS } from '@/lib/stormArea';
 import { levelOfRisk } from '@/lib/stormRisk';
-import { tally } from '@/lib/novaRuns';
+import { readField, tally } from '@/lib/novaRuns';
+import { partOf } from '@/lib/novaAreas';
 
 /* the map a result was worked out from: the risk, or for a run from before 23 December 2026 its chance of lightning within 10 km */
 const mapOf = (v) => (v.risk ? 'risk' : v.field || 'p_lightning');
-const dayMap = (v) => fetchField({ run_id: v.run.run_id, product: 'main', archive: true, grid: v.run.grid, fields: { risk: v.risk } }, mapOf(v), { day: v.date });
+const inEurope = (v) => v.area === 'europe';
+const runOf = (v) => ({ run_id: v.run.run_id, product: inEurope(v) ? 'europe' : 'main', archive: true, grid: v.run.grid, fields: { risk: v.risk } });
+const dayMap = (v) => fetchField(runOf(v), mapOf(v), { day: v.date }).then((d) => (inEurope(v) ? europeOnly(d, v.run.grid) : d));
 const netOf = (v) => v?.strikes?.net || 'mo';
 const near = (km) => (km === 40 ? '25 miles' : `${km} km`);
-/* a day's small map */
-const [[south, west], [north, east]] = AREAS.uk.box, BOX = { west, east, north, south };
-const TW = 228, { at: THUMB, h: TH } = boxAt(AREAS.uk.box, TW);
+/* the lightning drawn on a day's map, or its small one */
+const dayStrikes = (v, size) => (inEurope(v) ? europeStrikes(v.date, size) : fetchStrikes(v.date, undefined, netOf(v)));
+
+/* a day's small map: TW pixels wide. Of Europe's run only the part that is on it is made ready (metres on the run's own map) */
+const TW = 228;
+const small = (box, more) => {
+  const [[south, west], [north, east]] = box, { at, h } = boxAt(box, TW);
+  return { at, h, P: mercator({ west, east, north, south }, TW, h), ...more };
+};
+const SMALL = {
+  uk: small(AREAS.uk.box, { land: loadLand, map: async (v) => [await dayMap(v), v.run.grid] }),
+  europe: small([[33.5, -25], [71.5, 45]], {
+    land: loadEurope,
+    map: async (v) => {
+      const { grid, cut } = partOf(v.run.grid, { x0: 1150000, y0: 1160000, nx: 635, ny: 454 });
+      return [cut(europeOnly(await readField(runOf(v), mapOf(v), { day: v.date }), v.run.grid)), grid];          // (not kept: a month of whole maps would be 100 MB)
+    },
+  }),
+};
+
+/* Europe's map, and the line its check ends at: a little of the land south of it shows that it goes on */
+const EUROPE_VIEW = [[32.3, -11], [66.5, 33]], EUROPE_EDGE = { lat: 34, west: -46, east: 62, lon: -4, text: 'Checked north of this line' };
 
 const CSS = `
 .tv-detail { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 16px; padding: 14px; }
@@ -47,7 +71,7 @@ const CSS = `
   background: var(--ad-surface3); border: 1px solid var(--ad-border); transition: border-color .15s, transform .15s, box-shadow .15s; }
 .tv-card:hover { transform: translateY(-1px); border-color: var(--ad-border3); }
 .tv-card.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
-.tv-card canvas { display: block; width: 100%; height: auto; aspect-ratio: ${TW} / ${TH}; background: var(--ad-surface3); }
+.tv-card canvas { display: block; width: 100%; height: auto; background: var(--ad-surface3); }
 .tv-card > div { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
 .tv-card b { font-size: 14px; }
 .tv-card small { font-size: 12px; color: var(--ad-text-dim); }
@@ -55,8 +79,11 @@ const CSS = `
 .tv-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; flex: none; }
 .tv-split { display: flex; height: 6px; border-radius: 4px; overflow: hidden; background: var(--ad-surface2); }
 .tv-split i { display: block; height: 100%; }
+.tv-areas { margin-top: 16px; }
+.tv-areas button { padding: 8px 16px; font-size: 13.5px; }
 @media (max-width: 1050px) { .tv-detail { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 640px) { .tv-detail, .tv-grid { padding: 8px; } .tv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .tv-card > div { padding: 8px 9px 10px; } }
+@media (max-width: 640px) { .tv-detail, .tv-grid { padding: 8px; } .tv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .tv-card > div { padding: 8px 9px 10px; }
+  .tv-table th { padding: 0 5px 8px; letter-spacing: .04em; } .tv-table td { padding: 8px 5px; } .tv-table :is(th, td):last-child { padding-right: 0; } .tv-bar { min-width: 56px; } }
 `;
 
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
@@ -64,7 +91,9 @@ const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 const dayMonth = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 /* a share that is not quite all, or not quite none, is not rounded to it */
 const share = (x) => (x == null ? '—' : x < 1 && x >= 0.995 ? 'over 99%' : x > 0 && x < 0.005 ? 'under 1%' : pct(x));
-const km2 = (a) => (a >= 1e4 ? `${Math.round(a / 1000).toLocaleString()}k km²` : `${a.toLocaleString()} km²`);
+const km2 = (a) => (a >= 1e6 ? `${(a / 1e6).toFixed(1)} million km²` : a >= 1e4 ? `${Math.round(a / 1000).toLocaleString()}k km²` : `${a.toLocaleString()} km²`);
+/* whether a run was made on a day itself, not before it */
+const madeOn = (c, date) => new Date(c.init_utc).toLocaleDateString('en-CA', { timeZone: 'Europe/London' }) === date;
 const runName = (c) => `${london(c.init_utc, { weekday: 'short', day: 'numeric', month: 'short' })} ${hhmm(c.init_utc)}`;
 
 /** What the day's numbers say, in a sentence or two. */
@@ -87,7 +116,7 @@ function summary(v) {
 
 /* a day's small map: land, the combined risk in levels, the strikes */
 function Thumb({ v, dark }) {
-  const ref = useRef(null);
+  const ref = useRef(null), S = SMALL[inEurope(v) ? 'europe' : 'uk'], TH = S.h;
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } }, { rootMargin: '300px' });
@@ -98,19 +127,19 @@ function Thumb({ v, dark }) {
     if (!seen || !v.run) return undefined;
     let alive = true;
     Promise.all([
-      loadLand(),
-      dayMap(v),
-      v.strikes.on_grid ? fetchStrikes(v.date, undefined, netOf(v)) : Promise.resolve({ strikes: [] }),
-    ]).then(([land, data, s]) => {
+      S.land(),
+      S.map(v),
+      v.strikes.on_grid ? dayStrikes(v, 'small') : Promise.resolve({ strikes: [] }),
+    ]).then(([land, [data, grid], s]) => {
       if (!alive || !ref.current) return;
       const cv = ref.current, ctx = cv.getContext('2d');
-      const P = mercator(BOX, TW, TH);
+      const { P } = S;
       ctx.fillStyle = dark ? '#0c1524' : '#dde7f2';
       ctx.fillRect(0, 0, TW, TH);
       ctx.fillStyle = dark ? '#1b2637' : '#ffffff';
       traceRings(ctx, land.context, P, 0.8); ctx.fill();
       traceRings(ctx, land.counties, P, 0.8); ctx.fill();
-      ctx.drawImage(paint(ready(data, v.run.grid, checkedLook(v), { style: 'outlook' }), THUMB, TW, TH, { line: 1.1 }), 0, 0);
+      ctx.drawImage(paint(ready(data, grid, checkedLook(v), { style: 'outlook' }), S.at, TW, TH, { line: 1.1 }), 0, 0);
       ctx.strokeStyle = dark ? 'rgba(226,232,240,.35)' : 'rgba(15,23,42,.3)';
       ctx.lineWidth = 0.5;
       traceRings(ctx, land.counties, P, 0.8); ctx.stroke();
@@ -122,13 +151,13 @@ function Thumb({ v, dark }) {
       }
     }).catch(() => {});
     return () => { alive = false; };
-  }, [seen, v, dark]);
-  return <canvas ref={ref} width={TW} height={TH} aria-hidden="true" />;
+  }, [seen, v, dark]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <canvas ref={ref} width={TW} height={TH} style={{ aspectRatio: `${TW} / ${TH}` }} aria-hidden="true" />;
 }
 
-function DayCard({ v, on, onPick, dark }) {
+function DayCard({ v, area, on, onPick, dark }) {
   if (v.pending) {
-    return <div className="tv-card"><div className="vf-skel" style={{ aspectRatio: `${TW} / ${TH}`, borderRadius: 0 }} /><div><b>{dayShort(v.date)}</b><small>Being worked out…</small></div></div>;
+    return <div className="tv-card"><div className="vf-skel" style={{ aspectRatio: `${TW} / ${SMALL[area].h}`, borderRadius: 0 }} /><div><b>{dayShort(v.date)}</b><small>Being worked out…</small></div></div>;
   }
   const L = LEVEL[v.peak.level], n = v.strikes.on_grid;
   const mr = v.levels[1].strikes, ts = v.levels[0].strikes;
@@ -149,8 +178,10 @@ function DayCard({ v, on, onPick, dark }) {
   );
 }
 
-function DayDetail({ date, run, setRun, dark, prev, next, go }) {
+function DayDetail({ date, area, run, setRun, dark, prev, next, go }) {
+  const europe = area === 'europe';
   const [v, setV] = useState(null);
+  const [waiting, setWaiting] = useState(false);            // the server is still working this run's day out
   const [err, setErr] = useState(null);
   const [data, setData] = useState(null);
   const [strikes, setStrikes] = useState(null);
@@ -159,11 +190,17 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
   const [hover, setHover] = useState(null);
 
   useEffect(() => {
-    let alive = true;
-    setV(null); setErr(null); setData(null);
-    archiveJson(`/api/tcm-archive/verification/${date}${run ? `?run=${run}` : ''}`).then((x) => { if (alive) setV(x); }).catch(() => { if (alive) setErr('This day could not be loaded.'); });
-    return () => { alive = false; };
-  }, [date, run]);
+    let alive = true, timer = null;
+    setV(null); setErr(null); setData(null); setWaiting(false);
+    const q = new URLSearchParams({ ...(europe && { area }), ...(run && { run }) }).toString();
+    const load = () => archiveJson(`/api/tcm-archive/verification/${date}${q ? `?${q}` : ''}`).then((x) => {
+      if (!alive) return;
+      setWaiting(!!x.pending);
+      if (x.pending) timer = setTimeout(load, 2500); else setV(x);
+    }).catch(() => { if (alive) setErr('This day could not be loaded.'); });
+    load();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [date, area, run]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!v) return undefined;
     let alive = true;
@@ -171,14 +208,14 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
       .then((d) => { if (alive) setData(d); }).catch(() => { if (alive) setErr('The forecast map could not be loaded.'); });
     return () => { alive = false; };
   }, [v, date]);
-  const net = v ? netOf(v) : null;
+  const net = v ? netOf(v) : null, settled = v?.final;
   useEffect(() => {
     if (!net) return undefined;
     let alive = true;
     setStrikes(null);
-    fetchStrikes(date, undefined, net).then((s) => { if (alive) setStrikes(s.strikes); }).catch(() => { if (alive) setStrikes([]); });
+    dayStrikes({ date, area, strikes: { net } }, 'map').then((s) => { if (alive) setStrikes(s); }).catch(() => { if (alive) setStrikes({ strikes: [], total: 0 }); });
     return () => { alive = false; };
-  }, [date, net]);
+  }, [date, area, net, settled]);
 
   const grid = v?.run.grid;
   const field = useMemo(() => (data && grid ? ready(data, grid, checkedLook(v), { style }) : null), [data, grid, style, v]);
@@ -187,7 +224,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
 
   return (
     <section className="vf-glass vf-card">
-      <div className="vf-head"><CloudLightning />
+      <div className="vf-head is-day"><CloudLightning />
         <h2>{dayLong(date)}</h2>
         {v && <span className="vf-chip"><i className="tv-dot" style={{ background: levelColour(L, L ? 1 : 0.4) }} />{L ? `${L.word} risk` : 'No risk'}</span>}
         <span className="vf-sp" />
@@ -198,16 +235,16 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
       {!err && (
         <div className="tv-detail">
           <div style={{ position: 'relative', minWidth: 0 }}>
-            <VfMap dark={dark} style={style} field={field} strikes={show ? strikes : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(70vh, 660px)" />
+            <VfMap dark={dark} style={style} field={field} strikes={show ? strikes?.strikes : null} fit={europe ? EUROPE_VIEW : undefined} edge={europe ? EUROPE_EDGE : null} onHover={(la, lo) => setHover(la == null ? null : [la, lo])} height="min(70vh, 660px)" />
             {hover && read != null && <div className="vf-read"><b>{levelAt(read) ? `${levelAt(read).word} risk` : 'No risk'}</b>{v.risk ? '' : ` · chance of lightning ${pct(read)}`}</div>}
-            {(!field || strikes === null) && <div className="vf-busy"><Loader2 className="vf-spin" />Loading</div>}
+            {(!field || strikes === null) && <div className="vf-busy"><Loader2 className="vf-spin" />{waiting ? 'Being worked out…' : 'Loading'}</div>}
           </div>
           <div className="tv-side">
             <div>
               <label className="vf-label" htmlFor="tv-run">Forecast from the run made</label>
               <select id="tv-run" className="vf-input" value={v?.run.run_id || ''} onChange={(e) => setRun(e.target.value === v?.default_run ? null : e.target.value)} disabled={!v}>
                 {(v?.choices || []).map((c) => (
-                  <option key={c.run_id} value={c.run_id}>{runName(c)}{c.run_id === v.default_run ? ' · the day before (default)' : ''}{c.complete ? '' : ' · part of the day'}</option>
+                  <option key={c.run_id} value={c.run_id}>{runName(c)}{c.run_id !== v.default_run ? '' : madeOn(c, date) ? ' · the first of the day (default)' : ' · the day before (default)'}{c.complete ? '' : ' · part of the day'}</option>
                 ))}
               </select>
             </div>
@@ -215,7 +252,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
               <div className="vf-seg" role="radiogroup" aria-label="Style">
                 {STYLES.map((s) => <button key={s.id} type="button" role="radio" aria-checked={style === s.id} title={s.note} className={style === s.id ? 'on' : ''} onClick={() => setStyle(s.id)}>{s.name}</button>)}
               </div>
-              <button type="button" className={`vf-btn${show ? ' is-on' : ''}`} style={{ '--c': '#facc15' }} onClick={() => setShow((s) => !s)} aria-pressed={show}><Zap />Strikes{strikes ? ` · ${strikes.length.toLocaleString()}` : ''}</button>
+              <button type="button" className={`vf-btn${show ? ' is-on' : ''}`} style={{ '--c': '#facc15' }} onClick={() => setShow((s) => !s)} aria-pressed={show}><Zap />Strikes{strikes ? ` · ${(europe ? strikes.total : strikes.strikes.length).toLocaleString()}` : ''}</button>
             </div>
             {!v && <div className="vf-skel" style={{ height: 240 }} />}
             {v && (
@@ -224,7 +261,7 @@ function DayDetail({ date, run, setRun, dark, prev, next, go }) {
                   <Stat label="In the forecast area" value={v.strikes.data ? v.strikes.on_grid.toLocaleString() : '—'} note={v.strikes.total !== v.strikes.on_grid ? `strikes; ${v.strikes.total.toLocaleString()} recorded in all` : `strikes · ${v.strikes.source}`} />
                   <Stat label="Inside Marginal+" value={pct(v.levels[1].strikes_frac)} note={`${v.levels[1].strikes.toLocaleString()} strikes`} />
                 </div>
-                <div className="tv-sum">{summary(v)}</div>
+                <div className="tv-sum">{summary(v)}{v.strikes.data && v.strikes.gap_h > 0 && ` No lightning could be recorded in ${v.strikes.gap_h} hour${v.strikes.gap_h === 1 ? '' : 's'} of this day, so some strikes are missing.`}</div>
                 <table className="tv-table">
                   <thead><tr><th>Level</th><th>Area</th><th>Strikes inside</th><th>Saw lightning</th></tr></thead>
                   <tbody>
@@ -261,19 +298,21 @@ export default function TCMVerification() {
   const [days, setDays] = useState(null);
   const [err, setErr] = useState(null);
   const top = useRef(null);
+  const area = params.get('area') === 'europe' ? 'europe' : 'uk', europe = area === 'europe';
   const date = params.get('date');
   const run = params.get('run');
 
   useEffect(() => {
     let alive = true, timer = null;
-    const load = () => archiveJson('/api/tcm-archive/verification').then((r) => {
+    setDays(null); setErr(null);
+    const load = () => archiveJson(`/api/tcm-archive/verification${europe ? '?area=europe' : ''}`).then((r) => {
       if (!alive) return;
       setDays(r.days);
       if (r.days.some((d) => d.pending)) timer = setTimeout(load, 8000);
     }).catch(() => { if (alive) setErr('Verification could not be loaded.'); });
     load();
     return () => { alive = false; clearTimeout(timer); };
-  }, []);
+  }, [europe]);
 
   const ready = useMemo(() => (days || []).filter((d) => !d.pending), [days]);
   const current = date && days?.some((d) => d.date === date) ? date : ready[0]?.date || null;
@@ -282,11 +321,12 @@ export default function TCMVerification() {
     setParams((p) => { const n = new URLSearchParams(p); n.set('date', d); n.delete('run'); return n; }, { replace: true });
     if (scroll) top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+  const setArea = (a) => setParams((p) => { const n = new URLSearchParams(p); if (a === 'uk') n.delete('area'); else n.set('area', a); n.delete('run'); return n; }, { replace: true });
   const setRun = (r) => setParams((p) => { const n = new URLSearchParams(p); if (r) n.set('run', r); else n.delete('run'); return n; }, { replace: true });
 
   const T = useMemo(() => tally(ready), [ready]);
 
-  const hero = days && ready.length > 0 && (
+  const numbers = days && ready.length > 0 && (
     <>
       <div className="vf-stats">
         <Stat label="Days checked" value={T.all.days} note={`${T.all.lit} with lightning`} />
@@ -300,6 +340,19 @@ export default function TCMVerification() {
       </p>
     </>
   );
+  const hero = (
+    <>
+      <div className="vf-seg tv-areas" role="radiogroup" aria-label="Area">
+        {['uk', 'europe'].map((a) => <button key={a} type="button" role="radio" aria-checked={area === a} className={area === a ? 'on' : ''} onClick={() => setArea(a)}>{AREAS[a].name}</button>)}
+      </div>
+      {numbers}
+      {europe && (
+        <p className="vf-note" style={{ margin: '10px 0 0' }}>
+          Europe here is everything north of 34° north, with the Atlantic beside it. Less lightning is picked up over the far Atlantic, North Africa and east of the Black Sea, so some strikes there are missing. TCM NOVA’s maps for Europe began on 22 December 2026.
+        </p>
+      )}
+    </>
+  );
 
   return (
     <VfPage title="TCM Verification" accent="#facc15" accent2="#f97316" css={CSS} hero={hero}
@@ -311,7 +364,7 @@ export default function TCMVerification() {
       )}
       {current && (
         <div ref={top} style={{ scrollMarginTop: 80 }}>
-          <DayDetail key={current} date={current} run={run} setRun={setRun} dark={isDark}
+          <DayDetail key={`${area}|${current}`} date={current} area={area} run={run} setRun={setRun} dark={isDark}
             prev={days[i + 1]?.date} next={i > 0 ? days[i - 1].date : null} go={(d) => go(d)} />
         </div>
       )}
@@ -319,7 +372,7 @@ export default function TCMVerification() {
         <section className="vf-glass vf-card">
           <div className="vf-head"><Target /><h2>Every day</h2><small>{days.length} day{days.length === 1 ? '' : 's'}, newest first</small></div>
           <div className="tv-grid">
-            {days.map((d) => <DayCard key={d.date} v={d} on={d.date === current} dark={isDark} onPick={() => go(d.date, true)} />)}
+            {days.map((d) => <DayCard key={`${area}|${d.date}`} v={d} area={area} on={d.date === current} dark={isDark} onPick={() => go(d.date, true)} />)}
           </div>
         </section>
       )}

@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.93.000 | 2027-01-02 | Update | — | Model Data tidied, the storm tracker and Christmas taken out | The Christmas list (Dec) |
+| 1.94.000 | 2027-01-02 | Update | — | Europe on TCM Verification | The list of 2 January (Jan) |
+| 1.93.000 | 2027-01-02 | Update | b9e84dd | Model Data tidied, the storm tracker and Christmas taken out | The Christmas list (Dec) |
 | 1.92.001 | 2027-01-02 | Patch | 5b720e4 | News: a cover for the story of 2026 | The Christmas list (Dec) |
 | 1.92.000 | 2027-01-02 | Update | 063257b | News: the whole of 2026 | The Christmas list (Dec) |
 | 1.91.001 | 2027-01-02 | Patch | 57118e1 | Climate maps: Shetland's rain | The Christmas list (Dec) |

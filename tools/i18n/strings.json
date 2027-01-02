@@ -1,5 +1,5 @@
 {
- "made": "2027-01-02T15:31:54.197Z",
+ "made": "2027-01-02T15:43:35.915Z",
  "files": 387,
  "strings": [
   "– means that past forecasts this far ahead were not clearly better than the average.",
@@ -933,6 +933,7 @@
   "Check your email",
   "Check your email for your access code once approved.",
   "Check your inbox",
+  "Checked north of this line",
   "Checked with the Met Office every 10 minutes",
   "Checking every system",
   "Checking for storms more slowly than usual",
@@ -1582,7 +1583,7 @@
   "Europe",
   "Europe and Hyper-Short have models of their own. For these it learns how far to raise, lower or sharpen the chances. In Europe it also learns this for North Africa, the Mediterranean and the north.",
   "Europe and North Africa",
-  "Europe here is everything north of 34° north, with the Atlantic beside it. Its lightning comes from the Blitzortung network, and around the UK and Ireland from the Met Office too. Less of it is picked up over the far Atlantic, North Africa and east of the Black Sea, so some strikes there are missing. TCM NOVA’s maps for Europe began on 22 December 2026.",
+  "Europe here is everything north of 34° north, with the Atlantic beside it. Less lightning is picked up over the far Atlantic, North Africa and east of the Black Sea, so some strikes there are missing. TCM NOVA’s maps for Europe began on 22 December 2026.",
   "Europe, every hour",
   "Europe, four times a day",
   "Europe, from new data of every model",

@@ -1,6 +1,7 @@
 /* The NOVA grids, read on the server: a stored field (zlib-compressed float16, row 0 = south) as
-   numbers, and a strike's lat/lon as a cell of the British National Grid the runs are made on. */
+   numbers, and a strike's lat/lon as a cell of the grid a run is made on: the British National Grid, or Europe's equal areas. */
 import zlib from 'node:zlib';
+import { toETRS } from '../../src/lib/stormArea.js';
 
 /** What one stored half float (its 16 bits) comes to. */
 export function halfOf(u) {
@@ -50,7 +51,7 @@ export function toBNG(lat, lon) {
 
 /** The cell index a lat/lon falls in on `grid` (a manifest's grid), or -1 off the grid. */
 export function cellOf(grid, lat, lon) {
-  const [x, y] = toBNG(lat, lon);
+  const [x, y] = grid.crs === 'EPSG:3035' ? toETRS(lat, lon) : toBNG(lat, lon);
   const i = Math.floor((x - grid.x0) / grid.dx_m), j = Math.floor((y - grid.y0) / grid.dx_m);
   if (i < 0 || j < 0 || i >= grid.nx || j >= grid.ny) return -1;
   return j * grid.nx + i;

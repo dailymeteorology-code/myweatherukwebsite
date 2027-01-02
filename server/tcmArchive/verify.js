@@ -15,15 +15,17 @@
    What a run's day map says (`wayOf`): since 23 December 2026 (its manifest has `chance`) the chances of
    lightning and of severe storms within 40 km at any time in the day, which the levels are made of. Older
    runs kept the likeliest three hours' chance of lightning within 10 km, read against levels of its own
-   (OLD_LEVELS) and checked against the Met Office's strikes alone: they are still checked by that. */
+   (OLD_LEVELS) and checked against the Met Office's strikes alone: they are still checked by that.
+
+   This is the UK's. Europe's map is checked by the same sums (`check`, below) in verifyEurope.js. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { NAMES_DAY_KM2, PER_LEVEL, RISKS } from '../../src/lib/stormRisk.js';
 import { riskFrom } from '../novaRisk.js';
 import { decodeField, cellOf } from './grid.js';
 
-const LEVELS = RISKS.map((r) => ({ key: r.key, label: r.name }));
-const OLD_LEVELS = [
+export const LEVELS = RISKS.map((r) => ({ key: r.key, label: r.name }));
+export const OLD_LEVELS = [
   { key: 'TSTM', label: 'General thunder', p: 0.02 },
   { key: 'MRGL', label: 'Marginal', p: 0.05 },
   { key: 'SLGT', label: 'Slight', p: 0.15 },
@@ -34,12 +36,12 @@ const OLD_LEVELS = [
 export const wayOf = (m) => (m?.chance?.day
   ? { field: 'p_thunder', km: m.chance.km || 40, net: 'all', source: 'Met Office and Blitzortung', risk: true }
   : { field: 'p_lightning', km: 10, net: 'mo', source: 'Met Office (LEELA)' });
-const SETTLE_MS = 3 * 3600e3;
-const LIVE_MS = 10 * 60e3;                       // how long an unsettled day's result is reused
+export const SETTLE_MS = 3 * 3600e3;
+export const LIVE_MS = 10 * 60e3;                       // how long an unsettled day's result is reused
 const VERSION = 3;
 
 /* how many levels each cell of a day's map reaches, 0 to 6; null when the run did not keep it */
-function levelsOf(way, dir) {
+export function levelsOf(way, dir) {
   if (way.risk) {
     const r = riskFrom(dir);
     return r && r.bytes.map((b) => (b === 255 ? 0 : Math.min(RISKS.length, Math.floor(b / PER_LEVEL))));
@@ -64,6 +66,35 @@ export function dilate(mask, nx, ny, r) {
   return out;
 }
 
+/** How a map did. reach: how many levels each of its cells reaches; flat: the strikes, [t, lat, lon, …] of `step` numbers each; km: how near
+    lightning has to come. Of a map that is looked at by areas `place` says which strikes count (lat, lon) and `cell` which cells do (i); lightning
+    just outside still comes near. Gives { on_grid: the strikes on the map, cellKm2, area: cells at each level or above, levels: what the page shows }. */
+export function check(reach, g, names, flat, km, { place = null, cell = null, step = 4 } = {}) {
+  const N = g.nx * g.ny;
+  const hit = new Uint8Array(N);
+  const inside = new Array(names.length).fill(0);
+  let onGrid = 0;
+  for (let k = 0; k < flat.length; k += step) {
+    const c = cellOf(g, flat[k + 1], flat[k + 2]);
+    if (c < 0) continue;
+    hit[c] = 1;
+    if (place && !place(flat[k + 1], flat[k + 2])) continue;
+    onGrid += 1;
+    for (let q = 0; q < reach[c]; q += 1) inside[q] += 1;
+  }
+  const near = dilate(hit, g.nx, g.ny, Math.max(1, Math.round(km * 1000 / g.dx_m)));
+  const area = new Array(names.length).fill(0), lit = new Array(names.length).fill(0);
+  for (let c = 0; c < N; c += 1) if (reach[c] && (!cell || cell(c))) for (let q = 0; q < reach[c]; q += 1) { area[q] += 1; if (near[c]) lit[q] += 1; }
+  const cellKm2 = g.cell_area_km2 || (g.dx_m / 1000) ** 2;
+  return {
+    on_grid: onGrid, cellKm2, area,
+    levels: names.map((L, q) => ({
+      ...L, area_km2: Math.round(area[q] * cellKm2), strikes: inside[q],
+      strikes_frac: onGrid ? inside[q] / onGrid : null, lit_frac: area[q] ? lit[q] / area[q] : null,
+    })),
+  };
+}
+
 export function createVerifier({ root, lightning, dayAheadRun, archivedRuns, archivedManifest, londonDayBounds }) {
   const dir = path.join(root, 'verify');
   fs.mkdirSync(dir, { recursive: true });
@@ -82,34 +113,16 @@ export function createVerifier({ root, lightning, dayAheadRun, archivedRuns, arc
     const g = m.grid;
     const [t0, t1] = londonDayBounds(date), from = way.risk ? Math.max(t0, Date.parse(m.init_utc)) : t0;
     const strikes = lightning ? lightning.collect(from, t1, 'uk', way.net, 5e6) : { strikes: [], total: 0 };
-    const flat = strikes.strikes;
-    const N = g.nx * g.ny;
-    const hit = new Uint8Array(N);
-    const inside = new Array(names.length).fill(0);
-    let onGrid = 0;
-    for (let k = 0; k < flat.length; k += 4) {
-      const c = cellOf(g, flat[k + 1], flat[k + 2]);
-      if (c < 0) continue;
-      onGrid += 1;
-      hit[c] = 1;
-      for (let q = 0; q < reach[c]; q += 1) inside[q] += 1;
-    }
-    const near = dilate(hit, g.nx, g.ny, Math.max(1, Math.round(way.km * 1000 / g.dx_m)));
-    const area = new Array(names.length).fill(0), lit = new Array(names.length).fill(0);
-    for (let c = 0; c < N; c += 1) for (let q = 0; q < reach[c]; q += 1) { area[q] += 1; if (near[c]) lit[q] += 1; }
-    const cellKm2 = g.cell_area_km2 || (g.dx_m / 1000) ** 2;
+    const { on_grid, cellKm2, area, levels } = check(reach, g, names, strikes.strikes, way.km);
     /* the day's own level: the highest that covers some ground, not a few cells (as the days are named everywhere) */
     const peak = d.stats?.[way.field]?.max ?? 0, named = area.filter((n) => n * cellKm2 >= (way.risk ? NAMES_DAY_KM2.main : 1e-9)).length;
     return {
       v: VERSION, date, final: Date.now() > t1 + SETTLE_MS, computed_utc: new Date().toISOString(),
       run: { run_id: runId, init_utc: m.init_utc, init_local: m.init_local, lead_h: Math.round((t0 - Date.parse(m.init_utc)) / 3600e3), engine_version: m.engine_version, grid: g },
-      strikes: { total: strikes.total, on_grid: onGrid, data: hasStrikeData(date), source: way.source, net: way.net, from_utc: from > t0 ? new Date(from).toISOString() : null },
+      strikes: { total: strikes.total, on_grid, data: hasStrikeData(date), source: way.source, net: way.net, from_utc: from > t0 ? new Date(from).toISOString() : null },
       peak: { p: peak, level: named ? names[named - 1].key : null },
       near_km: way.km, field: way.field, risk: !!way.risk,
-      levels: names.map((L, q) => ({
-        ...L, area_km2: Math.round(area[q] * cellKm2), strikes: inside[q],
-        strikes_frac: onGrid ? inside[q] / onGrid : null, lit_frac: area[q] ? lit[q] / area[q] : null,
-      })),
+      levels,
     };
   }
 

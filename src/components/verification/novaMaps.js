@@ -5,7 +5,9 @@ import { RISKS } from '@/lib/stormRisk';
 import { RISK_LOOK, look, steps } from '@/lib/stormLooks';
 import { novaAt, novaField, withRisk } from '@/lib/tcmApp';
 import { runKey } from '@/lib/novaRuns';
+import { within } from '@/lib/novaAreas';
 import { authHeaders } from '@/lib/session';
+import { HEAD, LAT, LON, columns, degrees, headOf } from './dayStrikes';
 
 /* the session goes with every archive request: an admin also gets runs under a day old */
 export async function archiveJson(url) {
@@ -30,6 +32,12 @@ export function fetchField(run, field, at) {
 }
 /** The field's value at a point, or null off the map. */
 export const valueAt = (data, grid, lat, lon) => { const v = novaAt(data, grid, lat, lon); return Number.isFinite(v) ? v : null; };
+
+/** A map of Europe as far as it is checked (server/tcmArchive/verifyEurope.js): the cells south of 34 N, the Sahara's, say nothing. */
+export function europeOnly(data, grid) {
+  const is = within(grid, 'europe');
+  return is ? data.map((v, i) => (is(i) ? v : NaN)) : data;
+}
 
 /* ── levels ── */
 /** The risk's levels by their codes (TSTM … HIGH). */
@@ -58,4 +66,14 @@ export async function fetchStrikes(from, to, net = 'all', region = 'uk') {
   const out = [];
   for (let k = 0; k < j.strikes.length; k += 4) out.push([j.strikes[k], j.strikes[k + 1], j.strikes[k + 2]]);
   return { strikes: out, total: j.total, thinned: j.thinned };
+}
+/** The strikes of one of Europe's days to be drawn, [t, lat, lon] in the order they came, and how many there were: the day's own file, kept with its
+    result. size: 'map', or 'small' for the day's card. */
+export async function europeStrikes(date, size = 'map') {
+  const r = await fetch(`/api/tcm-archive/verification/${date}/strikes?area=europe&size=${size}`, { headers: authHeaders() });
+  if (!r.ok) throw new Error(`${r.status}`);
+  const buf = await r.arrayBuffer(), h = headOf(new Uint8Array(buf));
+  if (!h) throw new Error('the strikes could not be read');
+  const s = columns(await new Response(new Blob([buf.slice(4 * HEAD)]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(), h.n);
+  return { strikes: Array.from(s.t, (t, i) => [t, degrees(s.la[i], LAT), degrees(s.lo[i], LON)]), total: h.of };
 }

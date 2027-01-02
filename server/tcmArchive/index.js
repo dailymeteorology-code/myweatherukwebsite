@@ -16,7 +16,8 @@
  * drive gets low the oldest Hyper-Short runs go first, then Europe's, then the oldest Main Runs.
  *
  * Runs are listed here once they are a day old. The archive also verifies each finished day: the
- * Main Run's whole-day thunderstorm risk against the strikes recorded that day (verify.js).
+ * Main Run's whole-day thunderstorm risk against the strikes recorded that day (verify.js), and that
+ * of the run for Europe (verifyEurope.js).
  *
  * The archive is open to everyone while TCM NOVA's own page stays admin-only, so a visitor only
  * ever gets what is no longer a forecast: runs a day old or more (the ones the TCM page has let
@@ -32,6 +33,7 @@ import { placeOf } from '../hyperPlace.js';
 import { NAMES_DAY_KM2 } from '../../src/lib/stormRisk.js';
 import { inArea } from '../../src/lib/novaAreas.js';
 import { createVerifier } from './verify.js';
+import { createEuropeVerifier } from './verifyEurope.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOVA = process.env.NOVA_DATA || (fs.existsSync('D:/') ? 'D:/TCM-NOVA/data' : path.join(here, '..', 'data', 'tcm-nova'));
@@ -213,11 +215,11 @@ export function archivedRuns(product, { all = false } = {}) {
 export const archivedManifest = (product, id) => (SAFE_ID.test(id) && id.startsWith(`${product}-`) && index[product].has(id)
   ? readJson(path.join(ROOT, product, id, 'manifest.json')) : null);
 
-/** The Main Run that forecast `day` a day ahead: the newest initialised before the day began with
-    the whole day in it; failing that, the first one made on the day itself. */
-export function dayAheadRun(day) {
+/** The Main Run (or the run of another product) that forecast `day` a day ahead: the newest initialised before
+    the day began with the whole day in it; failing that, the first one made on the day itself. */
+export function dayAheadRun(day, product = 'main') {
   const [t0, t1] = londonDayBounds(day);
-  const covering = archivedRuns('main', { all: true }).filter((r) => r.days.some((d) => d.date === day && d.has_lightning));
+  const covering = archivedRuns(product, { all: true }).filter((r) => r.days.some((d) => d.date === day && d.has_lightning));
   const before = covering.find((r) => Date.parse(r.init_utc) <= t0 && r.days.find((d) => d.date === day).complete);
   if (before) return { run: before, same_day: false };
   const during = covering.filter((r) => Date.parse(r.init_utc) < t1).sort((a, b) => a.init_utc.localeCompare(b.init_utc))[0];
@@ -262,7 +264,7 @@ async function makeRoom() {
 
 let state = { last: null, error: null, added: 0, running: false };
 let passing = null;
-async function pass(verifier) {
+async function pass(verifiers) {
   state.running = true;
   let added = 0;
   try {
@@ -281,7 +283,7 @@ async function pass(verifier) {
       }
     }
     await makeRoom();
-    await verifier.warm();
+    for (const v of verifiers) await v.warm();
     state = { last: new Date().toISOString(), error: null, added, running: false };
     if (added) console.log(`[tcm-archive] archived ${added} run${added > 1 ? 's' : ''}`);
   } catch (e) {
@@ -289,7 +291,7 @@ async function pass(verifier) {
     console.warn(`[tcm-archive] pass failed: ${e.message}`);
   }
 }
-const runPass = (verifier) => { if (!passing) passing = pass(verifier).finally(() => { passing = null; }); return passing; };
+const runPass = (verifiers) => { if (!passing) passing = pass(verifiers).finally(() => { passing = null; }); return passing; };
 
 /* ── HTTP ── */
 function sendBin(res, file, dtype) {
@@ -302,6 +304,8 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
   fs.mkdirSync(ROOT, { recursive: true });
   indexReady = loadIndex().catch((e) => console.warn(`[tcm-archive] could not read the archive: ${e.message}`));
   const verifier = createVerifier({ root: ROOT, lightning, dayAheadRun, archivedRuns, archivedManifest, londonDayBounds });
+  const forEurope = createEuropeVerifier({ root: ROOT, lightning, dayAheadRun, archivedRuns, londonDayBounds });
+  const verifiers = [verifier, forEurope];
   const isAdmin = (req) => userFromRequest(req)?.role === 'admin';
   /* a run a visitor may open: a day old, or anything for an admin */
   const openTo = (req, m) => !!m && (isOld(m) || isAdmin(req));
@@ -399,23 +403,41 @@ export function mountTcmArchive(app, { lightning, schedule = true } = {}) {
     return sendBin(res, path.join(ROOT, p, id, 'days', date, `${field}.bin`), 'float16');
   });
 
-  /* verification: every finished day, and one day in full */
-  app.get('/api/tcm-archive/verification', (req, res) => {
+  /* verification: every finished day, and one day in full; of the UK, or of Europe (?area=europe) */
+  const ofEurope = (req) => req.query.area === 'europe';
+  /* the day asked for, once it is over */
+  const overDay = (req, res) => {
+    const { date } = req.params;
+    if (!SAFE_DAY.test(date)) res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+    else if (londonDayBounds(date)[1] > Date.now()) res.status(404).json({ error: 'that day has not finished' });
+    else return date;
+    return null;
+  };
+  const answer = (fn) => (req, res, next) => { fn(req, res).catch(next); };
+  app.get('/api/tcm-archive/verification', answer(async (req, res) => {
+    const days = ofEurope(req) ? await forEurope.list() : verifier.list();
     res.set('Cache-Control', 'no-cache');
-    res.json({ days: verifier.list() });
-  });
-  app.get('/api/tcm-archive/verification/:date', (req, res) => {
-    if (!SAFE_DAY.test(req.params.date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
-    if (londonDayBounds(req.params.date)[1] > Date.now()) return res.status(404).json({ error: 'that day has not finished' });
+    res.json({ days });
+  }));
+  app.get('/api/tcm-archive/verification/:date', answer(async (req, res) => {
+    const date = overDay(req, res); if (!date) return undefined;
     const run = SAFE_ID.test(req.query.run || '') ? req.query.run : null;
-    const v = verifier.day(req.params.date, run);
+    const v = ofEurope(req) ? await forEurope.day(date, run) : verifier.day(date, run);
     return v ? res.json(v) : res.status(404).json({ error: 'no run in the archive forecast that day' });
-  });
+  }));
+  /* the lightning of one of Europe's days as it is drawn (?size=small: on the day's card) */
+  app.get('/api/tcm-archive/verification/:date/strikes', answer(async (req, res) => {
+    const date = overDay(req, res); if (!date) return undefined;
+    const s = ofEurope(req) ? await forEurope.strikes(date, req.query.size) : null;
+    if (!s) return res.status(404).json({ error: 'no strikes kept for that day' });
+    res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': `private, max-age=${s.settled ? 86400 : 300}` });
+    return res.end(s.buf);
+  }));
 
   if (schedule) {
-    setTimeout(() => runPass(verifier), 20e3);
-    setInterval(() => runPass(verifier), PASS_MS);
+    setTimeout(() => runPass(verifiers), 20e3);
+    setInterval(() => runPass(verifiers), PASS_MS);
     indexReady.then(() => console.log(`[tcm-archive] keeping TCM NOVA runs in ${ROOT} (${index.main.size} Main, ${index.europe.size} for Europe, ${index.hyper.size} Hyper-Short so far)`));
   }
-  return { pass: () => runPass(verifier) };
+  return { pass: () => runPass(verifiers) };
 }

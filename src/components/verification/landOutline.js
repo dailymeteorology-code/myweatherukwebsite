@@ -1,7 +1,8 @@
-/* The land of the UK & Ireland (and the coasts around them) for drawing on a canvas in Web
-   Mercator: the day thumbnails on TCM Verification, and the outline a graphic is lined up against
+/* The land of the UK & Ireland (and the coasts around them), or of Europe, for drawing on a canvas in
+   Web Mercator: the day thumbnails on TCM Verification, and the outline a graphic is lined up against
    on Forecast Verification. Read from the counties file the Graphic Studio's maps are drawn from
-   (public/geo/uk-ie-counties.json: [lon, lat, lon, lat, …] rings). */
+   (public/geo/uk-ie-counties.json: [lon, lat, lon, lat, …] rings), Europe's from its countries' (lib/countryOutlines.js). */
+import { loadCountries } from '@/lib/countryOutlines';
 
 let loading = null;
 /** { counties: rings, context: rings }, each ring a flat [lon, lat, …] array. */
@@ -16,6 +17,15 @@ export function loadLand() {
       .catch((e) => { loading = null; throw e; });
   }
   return loading;
+}
+
+let europe = null;
+/** The same for Europe: each of its countries whole, with its neighbours all round. */
+export function loadEurope() {
+  europe ||= loadCountries()
+    .then((all) => ({ counties: Object.values(all).flat(2).map((ring) => ring.flat()), context: [] }))
+    .catch((e) => { europe = null; throw e; });
+  return europe;
 }
 
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));

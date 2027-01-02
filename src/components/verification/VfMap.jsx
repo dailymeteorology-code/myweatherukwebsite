@@ -61,8 +61,9 @@ const StrikeLayer = L.Layer.extend({
  * strikes   [[t, lat, lon], …] in time order
  * onHover   (lat, lon) | null, as the pointer moves
  * fit       the bounds shown at first; other ones move the map (give the same array for the same area)
+ * edge      { lat, west, east, lon, text }: a dashed line along a latitude, where what is drawn ends, and what it says under it at `lon`
  */
-export default function VfMap({ dark, field = null, style = 'hires', strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK }) {
+export default function VfMap({ dark, field = null, style = 'hires', strikes = null, byTime = true, onHover, height = 560, interactive = true, fit = UK, edge = null }) {
   const el = useRef(null), map = useRef(null), base = useRef([]), img = useRef(null), sl = useRef(null), hover = useRef(onHover), fitted = useRef(fit);
   hover.current = onHover;
   const [hint, setHint] = useState(false);
@@ -114,6 +115,18 @@ export default function VfMap({ dark, field = null, style = 'hires', strikes = n
   useEffect(() => { if (fitted.current !== fit) { fitted.current = fit; map.current?.fitBounds(fit); } }, [fit]);
 
   useEffect(() => { showOn(img, map.current, field); }, [field, interactive]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !edge) return undefined;
+    const said = document.createElement('span');
+    said.textContent = edge.text;
+    const line = L.layerGroup([
+      L.polyline([[edge.lat, edge.west], [edge.lat, edge.east]], { color: dark ? '#e2e8f0' : '#334155', weight: 1.2, opacity: 0.8, dashArray: '5 5', interactive: false }),
+      L.marker([edge.lat, edge.lon], { icon: L.divIcon({ className: 'vf-edge', html: said, iconSize: [0, 0] }), pane: 'labels', interactive: false, keyboard: false }),
+    ]).addTo(m);
+    return () => { if (map.current === m) line.remove(); };
+  }, [edge, dark, interactive]);
 
   useEffect(() => {
     const m = map.current;
