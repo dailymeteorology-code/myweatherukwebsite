@@ -576,8 +576,10 @@ let TONE = 'dark';
 export function setTone(t) { TONE = t === 'light' ? 'light' : 'dark'; }
 /* how big the keys are drawn against the rest of the graphic: the page makes them bigger on phones,
    where at the graphic's own size their words would be ~5 px (its downloads match what it shows) */
-let KEY_SCALE = 1;
-export function setKeyScale(k) { KEY_SCALE = Math.max(1, Math.min(2, Number(k) || 1)); }
+let KEY_SCALE = 1, GRAPHIC = false;
+/* `graphic`: the frame is a picture to download (1:1, 16:9, 9:16, 4:5). Its keys are small and narrow, and the source is stacked in the
+   bottom right corner over the site's mark (2 Jan 2027, the user: the key "is still massive", the text "actually in the bottom right") */
+export function setKeyScale(k, graphic = false) { KEY_SCALE = Math.max(0.5, Math.min(2, Number(k) || 1)); GRAPHIC = !!graphic; }
 /* the keys on a soft fade up from the foot of the map instead of each on its own patch (17 Nov 2026, at the
    user's request, on phones: "the fade thing, not a box around it") */
 let KEY_FADE = false;
@@ -2640,13 +2642,13 @@ function keyHeight(K, u) {
 /* a key of named classes (the snow conditions index, MWUK FROST's snow risk, the weather type): a swatch
    and its name for every class, in rows that wrap, so every name shows (on one shared bar each class had
    66 units, and most of the names were dropped to stop them overlapping) */
-const KEY_W = 620;
+const keyW = () => (GRAPHIC ? 430 : 620);
 const isCatKey = (sc) => !!(sc.discrete && sc.keyLabel && (sc.keySteps || sc.ticks || []).length > 1);
 let measureCtx = null;
 function catRows(sc, u) {
   measureCtx ||= document.createElement('canvas').getContext('2d');
   measureCtx.font = `650 ${18 * u}px ${FONT}`;
-  const sw = 22 * u, gap = 8 * u, pad = 20 * u, maxW = KEY_W * u;
+  const sw = 22 * u, gap = 8 * u, pad = 20 * u, maxW = keyW() * u;
   const rows = [[]];
   let at = 0;
   for (const v of sc.keySteps || sc.ticks) {
@@ -2665,7 +2667,7 @@ function drawCatKey(ctx, R, u, K, foot, M, th) {
   ctx.font = `720 ${20 * u}px ${FONT}`;
   const headW = ctx.measureText(`${K.keyTitle || K.variable || ''}  ${K.unit || ''}`).width;
   const rowsW = Math.max(0, ...rows.map((r) => (r.length ? r[r.length - 1].x + r[r.length - 1].w : 0)));
-  const w = Math.min(Math.min(R.w - 2 * M, KEY_W * u), Math.max(rowsW, headW));
+  const w = Math.min(Math.min(R.w - 2 * M, keyW() * u), Math.max(rowsW, headW));
   const x = R.x + M, top = foot - kh, tb = top + 16 * u;
   clearing(ctx, x - 10 * u, top - 6 * u, w + 20 * u, kh + 12 * u, u, th);
   keyHead(ctx, K, x, tb, w, u, th);
@@ -2887,18 +2889,23 @@ function drawChrome(ctx, R, u, C, st) {
     ctx.fillStyle = g2;
     ctx.fillRect(R.x, top, R.w, R.y + R.h - top);
   }
-  const marks = marksAt(ctx, R, u, C, drawKeys(ctx, R, u, C, M, th));
+  const marks = marksAt(ctx, R, u, C, drawKeys(ctx, R, u, lifted(C, marksBox(R, u, C, st)?.lift), M, th));
   if (marks) {
-    const { source, via, base, right, sw, vw, viaW, X, k } = marks;
-    if (source) {
+    const { source, via, base, right, sw, vw, viaW, X, k, lines, ks } = marks;
+    if (lines) {                                            // a graphic's corner: short lines, one over the other, ending at its edge
+      ctx.font = `600 ${14 * ks}px ${FONT}`;
+      ctx.textAlign = 'right';
+      lines.forEach((t, i) => inkText(ctx, t, right, base - (via ? MARK_UP * X + 11 * ks : 0) - (lines.length - 1 - i) * 18 * ks, th.muted, th.halo, 4 * ks));
+      ctx.textAlign = 'left';
+    } else if (source) {
       ctx.font = `600 ${14 * k}px ${FONT}`;
       inkText(ctx, fitText(ctx, source, W), Math.max(R.x + M, right - sw), via ? base - 25 * k : base, th.muted, th.halo, 4 * k);
     }
     if (via) {
       const x = Math.max(R.x + M, right - viaW);
-      ctx.font = `700 ${13 * k}px ${FONT}`;
-      spacing(ctx, 0.08 * 13 * k);
-      inkText(ctx, 'VIA', x, base, th.muted, th.halo, 4 * k);
+      ctx.font = `700 ${13 * ks}px ${FONT}`;
+      spacing(ctx, 0.08 * 13 * ks);
+      if (vw) inkText(ctx, 'VIA', x, base, th.muted, th.halo, 4 * ks);
       spacing(ctx, 0);
       drawSiteMark(ctx, x + vw, base, X, th, 4 * k);
     }
@@ -2921,22 +2928,48 @@ function drawKeys(ctx, R, u, C, M, th) {
   }
   return { footY, top: foot + 16 * uk, right };
 }
+/* words in lines no wider than `w`, broken at their dots where that is enough, else at a space */
+function stacked(ctx, text, w) {
+  const out = [];
+  const fits = (t) => ctx.measureText(t).width <= w;
+  for (const part of text.split(' · ')) {
+    if (out.length && fits(`${out.at(-1)} · ${part}`)) { out[out.length - 1] += ` · ${part}`; continue; }
+    let line = '';
+    for (const word of part.split(/\s+/)) { if (line && !fits(`${line} ${word}`)) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word; }
+    out.push(line);
+  }
+  return out.map((t) => fitText(ctx, t, w));
+}
+const MARK_UP = 1.45;                                       // how high its tallest letters stand, in x-heights
 /* low on the right, where the data is from and under it the site's own mark: beside the keys where there is room, else above them.
    `box` [left, top, right, bottom] is the ground they take */
 function marksAt(ctx, R, u, C, keys) {
   const source = C.source || '', via = C.via !== false && C.head !== false && C.brand !== false;   // once a graphic: in the window with the brand
   if (!source && !via) return null;
   const k = u * MAP_SCALE, M = 40 * u, right = R.x + R.w - M, X = 9.6 * k;       // X: the lettering's x-height
-  ctx.font = `700 ${13 * k}px ${FONT}`;
-  spacing(ctx, 0.08 * 13 * k);
-  const vw = ctx.measureText('VIA').width + 8 * k;
+  const ks = GRAPHIC ? u * (MAP_SCALE > 1 ? 1.2 : 0.9) : k;                      // the small words beside it
+  ctx.font = `700 ${13 * ks}px ${FONT}`;
+  spacing(ctx, 0.08 * 13 * ks);
+  const vw = ctx.measureText('VIA').width + 8 * ks;
   spacing(ctx, 0);
   const viaW = via ? vw + siteMarkWidth(X) : 0;
+  if (GRAPHIC) {
+    /* always in the corner. Beside the keys where there is room, "VIA" on a line of its own if that is what it takes; else the keys stand above it (`lift`) */
+    const site = via ? siteMarkWidth(X) : 0, room = right - keys.right - 24 * u, over = via && room < viaW, least = over ? site : viaW, beside = room >= Math.max(least, source ? 130 * u : 0);
+    ctx.font = `600 ${14 * ks}px ${FONT}`;
+    const lines = source ? stacked(ctx, source, Math.min(beside ? room : R.w - 2 * M, Math.max(viaW, 300 * u))) : [];
+    if (over && beside) lines.push('VIA');
+    const w = Math.max(beside ? least : viaW, 0, ...lines.map((t) => ctx.measureText(t).width)), base = R.y + R.h - M - (C.inset?.bottom || 0);
+    const top = base - (via ? MARK_UP * X + 11 * ks : 0) - Math.max(0, lines.length - 1) * 18 * ks - 14 * ks;
+    return { source, via, base, right, sw: w, vw: over && beside ? 0 : vw, viaW: over && beside ? site : viaW, X, k, ks, lines, lift: beside ? 0 : base - top + 14 * u, box: [right - w, top, right, base + 6 * k] };
+  }
   ctx.font = `600 ${14 * k}px ${FONT}`;
   const sw = source ? Math.min(ctx.measureText(source).width, R.w - 2 * M) : 0, w = Math.max(sw, viaW);
   const base = right - w > keys.right + 20 * u ? keys.footY : keys.top - 14 * u;
-  return { source, via, base, right, sw, vw, viaW, X, k, box: [right - w, base - (source && via ? 25 : 0) * k - 14 * k, right, base + 6 * k] };
+  return { source, via, base, right, sw, vw, viaW, X, k, ks, box: [right - w, base - (source && via ? 25 : 0) * k - 14 * k, right, base + 6 * k] };
 }
+/* the keys' own chrome, standing `by` higher */
+const lifted = (C, by) => (by ? { ...C, inset: { ...C.inset, bottom: (C.inset?.bottom || 0) + by } } : C);
 /** The ground the source and the site's mark take in a graphic, for what is drawn before them (place names, labels, the star): worked out as
     they will be drawn, on a canvas nobody sees, and kept (every frame of a loop asks). */
 const marksKept = new Map(), scaleIds = new WeakMap();
@@ -2944,12 +2977,14 @@ let scaleN = 0;
 function marksBox(R, u, C, st) {
   if (!C) return null;
   const idOf = (s) => { if (!s) return 0; if (!scaleIds.has(s)) scaleIds.set(s, ++scaleN); return scaleIds.get(s); };
-  const key = [R.x, R.y, R.w, R.h, u, KEY_SCALE, MAP_SCALE, st.glass, C.source, C.via, C.head, C.brand, C.badge, C.inset?.bottom, C.warnList?.length,
+  const key = [R.x, R.y, R.w, R.h, u, KEY_SCALE, MAP_SCALE, st.glass, C.source, C.via, C.head, C.brand, C.badge, C.inset?.bottom, C.warnList?.length, GRAPHIC,
     ...[C, ...(C.extras || [])].map((K) => `${K.keyTitle}~${K.variable}~${K.unit}~${idOf(K.scale)}`)].join('|');
   if (!marksKept.has(key)) {
     measureCtx ||= document.createElement('canvas').getContext('2d');
     measureCtx.save();
-    const keys = drawKeys(measureCtx, R, u, C, 40 * u, themeOf(st)), m = marksAt(measureCtx, R, u, C, keys), box = m && m.box.map(Math.round);
+    let keys = drawKeys(measureCtx, R, u, C, 40 * u, themeOf(st));
+    const m = marksAt(measureCtx, R, u, C, keys), box = m && m.box.map(Math.round);
+    if (m?.lift) { box.lift = m.lift; keys = drawKeys(measureCtx, R, u, lifted(C, m.lift), 40 * u, themeOf(st)); }
     if (box) box.key = [R.x, Math.round(keys.top - 8 * u), Math.round(keys.right + 14 * u), R.y + R.h];      // and the ground of the keys themselves
     measureCtx.restore();
     if (marksKept.size > 40) marksKept.delete(marksKept.keys().next().value);
@@ -3003,8 +3038,8 @@ function drawKey(ctx, R, u, K, foot, M, th) {
   if (sc.families) return drawFamiliesKey(ctx, R, u, K, foot, M, th);
   if (isCatKey(sc)) return drawCatKey(ctx, R, u, K, foot, M, th);
   const ticks = sc.ticks || [], steps = sc.keySteps || ticks, hasBar = steps.length > 1, kh = keyHeight(K, u);
-  const maxW = Math.min(R.w - 2 * M, KEY_W * u);
-  const barW = hasBar ? Math.min(maxW, Math.max(400 * u, steps.length * (sc.keySteps ? 28 : 62) * u)) : 0;
+  const maxW = Math.min(R.w - 2 * M, keyW() * u);
+  const barW = hasBar ? Math.min(maxW, Math.max((GRAPHIC ? 320 : 400) * u, steps.length * (sc.keySteps ? 28 : GRAPHIC ? 46 : 62) * u)) : 0;
   ctx.font = `720 ${20 * u}px ${FONT}`;
   const w = Math.max(barW, Math.min(maxW, ctx.measureText(`${K.keyTitle || K.variable || ''}  ${K.unit || ''}`).width));
   const x = R.x + M, top = foot - kh, tb = top + 16 * u;
@@ -3066,7 +3101,7 @@ function drawFamiliesKey(ctx, R, u, K, foot, M, th) {
   ctx.font = `620 ${15 * u}px ${FONT}`;
   const unitW = Math.max(...fams.map((f) => ctx.measureText(FAMILY_UNITS[f.short] || 'mm/h').width));
   const labW = nameW + 8 * u + unitW + 14 * u;
-  const barW = Math.max(160 * u, Math.min(R.w - 2 * M - labW, 400 * u));
+  const barW = Math.max(160 * u, Math.min(R.w - 2 * M - labW, (GRAPHIC ? 236 : 400) * u));
   const x = R.x + M, top = foot - kh, w = labW + barW, tb = top + 16 * u, bx = x + labW;
   clearing(ctx, x - 10 * u, top - 6 * u, w + 20 * u, kh + 12 * u, u, th);
   keyHead(ctx, { ...K, unit: '' }, x, tb, w, u, th);

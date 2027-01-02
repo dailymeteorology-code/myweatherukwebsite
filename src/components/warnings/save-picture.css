@@ -9,6 +9,23 @@
 .sp-picture canvas { display: block; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 10px 30px rgba(2, 8, 20, 0.22); }
 .sp-note { position: absolute; display: grid; place-items: center; min-width: 46px; min-height: 46px; padding: 0 12px; border-radius: 14px; background: var(--page); box-shadow: 0 6px 20px rgba(2, 8, 20, 0.25); font-size: 14px; text-align: center; }
 .sp-choose { grid-area: choose; align-self: center; display: grid; gap: 14px; }
+.sp-which p { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 7px; font-size: 14px; }
+.sp-which p b { font-weight: 720; }
+.sp-which p span { font-size: 12.5px; color: var(--soft); }
+.sp-which > div { display: grid; gap: 6px; max-height: 272px; overflow-y: auto; }
+.sp-which button { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 6px 10px 6px 7px; border: 0; border-radius: 13px; background: var(--band); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sp-which button.is-on { box-shadow: inset 0 0 0 2.5px #1d74c4; }
+.sp.is-dark .sp-which button.is-on { box-shadow: inset 0 0 0 2.5px #56b6f5; }
+.sp-which button:disabled { opacity: 0.45; cursor: default; }
+.sp-which i { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 10px; background: #ffd21a; color: #221a00; }
+.sp-which i.is-amber { background: #ff9416; color: #241000; }
+.sp-which i.is-red { background: #dc2341; color: #ffffff; }
+.sp-which i svg { width: 23px; height: 23px; }
+.sp-which button > span { flex: 1; min-width: 0; }
+.sp-which button b { display: block; font-size: 14.5px; font-weight: 720; }
+.sp-which button small { display: block; font-size: 12px; color: var(--soft); white-space: nowrap; }
+.sp-which em { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px var(--soft); color: #ffffff; }
+.sp-which button.is-on em { background: #1d74c4; box-shadow: none; }
 .sp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sp-row button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 48px; padding: 12px 8px; border: 0; border-radius: 14px; background: var(--band); box-shadow: inset 0 0 0 1px transparent; color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
 .sp-row + .sp-row button { flex-direction: row; }
@@ -27,7 +44,13 @@
   .sp { padding: 8px; }
   .sp-box { grid-template: "head" auto "stage" 1fr "choose" auto / 1fr; gap: 10px; width: 100%; padding: 12px 14px 14px; }
   .sp-stage { width: 100%; height: calc(100dvh - 330px); min-height: 200px; }
-  .sp-choose { align-self: end; gap: 8px; }
+  .sp-choose { align-self: end; gap: 8px; min-width: 0; }
+  /* the warnings to choose from, in one row that scrolls sideways */
+  .sp-box:has(.sp-which) .sp-stage { height: calc(100dvh - 424px); }
+  .sp-which { min-width: 0; }
+  .sp-which > div { display: flex; gap: 7px; margin: 0 -14px; padding: 2px 14px; max-height: none; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .sp-which > div::-webkit-scrollbar { display: none; }
+  .sp-which button { flex: 0 0 auto; }
   .sp-row button { flex-direction: row; gap: 10px; padding: 8px 10px; text-align: left; }
   .sp-row i.is-tall { width: 15px; height: 26px; flex-shrink: 0; }
   .sp-row i.is-wide { width: 26px; height: 15px; margin: 0; flex-shrink: 0; }

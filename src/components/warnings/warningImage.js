@@ -239,7 +239,7 @@ function drawFacts(ctx, facts, x, y, width, s, c, sev) {
   return h;
 }
 /* how likely and how bad: the Met Office's matrix, the warning's own square standing out, and what it says in words */
-function drawMatrix(ctx, L, I, x, y, s, c) {
+function drawMatrix(ctx, L, I, x, y, s, c, width = Infinity) {
   const cell = 58 * s, gap = 5 * s, all = cell * 4 + gap * 3;
   ctx.fillStyle = c.soft; ctx.font = font(23 * s, 700); ctx.fillText('LIKELIHOOD ↑', x, y + 18 * s);
   const top = y + 34 * s;
@@ -255,8 +255,9 @@ function drawMatrix(ctx, L, I, x, y, s, c) {
   ctx.beginPath(); ctx.moveTo(cx + cell * 0.26, cy + cell * 0.54); ctx.lineTo(cx + cell * 0.44, cy + cell * 0.71); ctx.lineTo(cx + cell * 0.76, cy + cell * 0.31); ctx.stroke();
   ctx.fillStyle = c.soft; ctx.font = font(23 * s, 700); ctx.fillText('IMPACT →', x, top + all + 34 * s);
   const tx = x + all + 52 * s, my = top + all / 2;
-  [[`${LIKELIHOOD[L][0].replace('Very High', 'Very high')} likelihood`, `${LIKELIHOOD[L][1].replace('-', '–')} chance`, my - 88 * s], [`${IMPACT[I]} impact`, 'if it happens', my + 24 * s]].forEach(([say, more, yy]) => {
-    ctx.fillStyle = c.ink; ctx.font = font(42 * s, 780); ctx.fillText(say, tx, yy + 38 * s);
+  const words = [`${LIKELIHOOD[L][0].replace('Very High', 'Very high')} likelihood`, `${IMPACT[I]} impact`], big = Math.min(...words.map((t) => fitted(ctx, t, 42 * s, 780, width - all - 52 * s, 12)));
+  [[words[0], `${LIKELIHOOD[L][1].replace('-', '–')} chance`, my - 88 * s], [words[1], 'if it happens', my + 24 * s]].forEach(([say, more, yy]) => {
+    ctx.fillStyle = c.ink; ctx.font = font(big, 780); ctx.fillText(say, tx, yy + 38 * s);
     ctx.fillStyle = c.soft; ctx.font = font(27 * s, 600); ctx.fillText(more, tx, yy + 74 * s);
   });
 }
@@ -316,6 +317,90 @@ async function draw(w, { shape, look, logo }) {
   return canvas;
 }
 
+/* ── several warnings in one picture ────────────────────────────────────────
+   2 Jan 2027, at the user's request: "pick lets say 3 warnings, and the 3 warnings will show all in 1 pick with the times, small description and their
+   impact matrix". A heading, then a card for each: its own map (two warnings often cover the same ground), what it is, when, a short description and
+   its matrix. In the tall picture the cards are rows, in the wide one columns, and every card has the same sizes. */
+export const MOST = 4;
+/** In the order they begin, the more severe first where two begin together. */
+export const inOrder = (list) => [...list].sort((a, b) => (Date.parse(a.validFrom) || 0) - (Date.parse(b.validFrom) || 0) || ['Red', 'Amber', 'Yellow'].indexOf(a.severity) - ['Red', 'Amber', 'Yellow'].indexOf(b.severity));
+const COUNT = ['', 'One', 'Two', 'Three', 'Four'];
+/* the days they cover, "Saturday 2 to Monday 4 January" */
+function spanOf(list) {
+  const from = Math.min(...list.map((w) => Date.parse(w.validFrom)).filter(Number.isFinite)), to = Math.max(...list.map((w) => Date.parse(w.validTo)).filter(Number.isFinite));
+  if (!Number.isFinite(from)) return '';
+  /* a warning that ends at midnight does not reach into the next day */
+  const a = dayLong.format(from), b = Number.isFinite(to) ? dayLong.format(Math.max(from, to - 60e3)) : a;
+  return a === b ? a : a.split(' ').pop() === b.split(' ').pop() ? `${a.replace(/ \S+$/, '')} to ${b}` : `${a} to ${b}`;
+}
+const ratedOf = (w) => { const L = Number(w.likelihood), I = Number(w.impactLevel); return L >= 1 && L <= 4 && I >= 1 && I <= 4; };
+const sayOf = (w) => String(w.description || w.headline || factsOf(w).map((f) => f.value).slice(0, 2).join(' · ') || '');
+/* the largest letters, one size for every card, at which each description is whole in `room` */
+function sayAll(ctx, list, width, room, s) {
+  let size = Math.round(38 * s);
+  const least = Math.round(28 * s), whole = (w) => { ctx.font = font(size, 620); return wrap(ctx, sayOf(w), width).length * size * 1.3 <= room; };
+  while (size > least && !list.every(whole)) size -= 1;
+  return size;
+}
+const WORDS = 158 + 118, MATRIX_H = 318;                     // the height of the heading and the times, and of the matrix, at size 1
+/* a card's heading, its times and its description, from the top down */
+function drawSays(ctx, w, x, y, width, room, s, c, say) {
+  const sev = SEV[w.severity] || SEV.Yellow;
+  drawHead(ctx, w, x, y, width, s, c, sev);
+  drawTimes(ctx, w, x, y + 158 * s, width, s, c, sev);
+  ctx.textAlign = 'left';
+  block(ctx, sayOf(w), x, y + WORDS * s, width, room, { size: say, least: say, weight: 620, colour: c.ink });
+}
+async function drawSeveral(list, { shape, look, logo }) {
+  const canvas = document.createElement('canvas'), [W, H] = SIZE[shape], n = list.length, c = LOOK[look], ctx = canvas.getContext('2d'), tall = shape === 'tall';
+  canvas.width = W; canvas.height = H;
+  ctx.fillStyle = c.page; ctx.fillRect(0, 0, W, H);
+  const head = `${COUNT[n] || n} weather warnings`, span = spanOf(list), M = 40, gap = tall ? 18 : 20, top = tall ? 250 : 142, foot = tall ? 1812 : 984;
+  ctx.fillStyle = c.ink;
+  if (tall) { fitted(ctx, head, 72, 820, W - 112, 40); ctx.fillText(head, 56, 168); ctx.fillStyle = c.soft; ctx.font = font(34, 620); ctx.fillText(span, 56, 218); }
+  else { ctx.font = font(60, 820); ctx.fillText(head, M, 88); const hw = ctx.measureText(head).width; ctx.fillStyle = c.soft; ctx.font = font(32, 620); ctx.fillText(span, M + hw + 28, 88); }
+  /* rows with the map at the side, or columns with it on top: whichever leaves the words the more room */
+  const rows = tall ? n < 4 : n < 3, across = rows ? 1 : tall ? 2 : n, down = rows ? n : tall ? 2 : 1;
+  const cw = (W - 2 * M - gap * (across - 1)) / across, h = (foot - top - gap * (down - 1)) / down;
+  const s = rows ? (tall ? { 2: 0.84, 3: 0.64 }[n] : 0.78) : (n === 3 ? 0.7 : 0.58), pad = rows ? 26 * Math.max(s, 0.6) : 24 * s + 6, rated = list.some(ratedOf);
+  /* in a wide row the matrix stands beside the words, else under them */
+  const beside = rows && !tall, side = rows ? (tall ? (n === 2 ? 400 : 380) : 560) : 0, matrixW = beside && rated ? 490 : 0;
+  const wide = cw - (rows ? side + 34 + 28 : pad * 2) - (matrixW ? matrixW + 30 : 0), under = rated && !beside ? (MATRIX_H + 20) * s : 0;
+  let room, mapH = h;
+  if (rows) room = h - pad * 2 - WORDS * s - under;
+  else {
+    /* as much map as the longest description leaves */
+    ctx.font = font(Math.round(32 * s), 620);
+    room = Math.max(...list.map((w) => wrap(ctx, sayOf(w), wide).length)) * Math.round(32 * s) * 1.3 + 2;
+    mapH = Math.max(h * 0.3, h - 8 - pad * 2 - WORDS * s - under - room);
+    room = h - mapH - 8 - pad * 2 - WORDS * s - under;
+  }
+  const say = sayAll(ctx, list, wide, room, s);
+  for (let i = 0; i < n; i += 1) {
+    const w = list[i], x = M + (i % across) * (cw + gap), y = top + Math.floor(i / across) * (h + gap), colour = (SEV[w.severity] || SEV.Yellow).fill;
+    ctx.save(); rounded(ctx, x, y, cw, h, 34); ctx.clip();
+    ctx.fillStyle = c.band; ctx.fillRect(x, y, cw, h);
+    await drawMap(ctx, w, { look, at: { x, y, w: rows ? side : cw, h: mapH }, pad: [28, 28, 28, 28], big: 0.86, most: 5 });   // eslint-disable-line no-await-in-loop
+    ctx.fillStyle = colour; if (rows) ctx.fillRect(x + side, y, 8, h); else ctx.fillRect(x, y + mapH, cw, 8);
+    ctx.restore();
+    const tx = rows ? x + side + 34 : x + pad, ty = rows ? y + pad : y + mapH + 8 + pad;
+    drawSays(ctx, w, tx, ty, wide, room, s, c, say);
+    if (ratedOf(w)) {
+      const L = Number(w.likelihood), I = Number(w.impactLevel);
+      if (beside) drawMatrix(ctx, L, I, x + cw - matrixW - 24, y + (h - MATRIX_H * 0.84) / 2, 0.84, c, matrixW);
+      else drawMatrix(ctx, L, I, tx, y + h - pad - MATRIX_H * s, s, c, wide);
+    }
+  }
+  drawBrand(ctx, logo, tall ? 56 : M, tall ? 1836 : 1006, tall ? 0.95 : 0.84, c);
+  ctx.fillStyle = c.soft; ctx.textAlign = 'right'; ctx.font = font(tall ? 25 : 22, 600); ctx.fillText(sourceFor(list), W - (tall ? 56 : M), tall ? 1874 : 1039); ctx.textAlign = 'left';
+  return canvas;
+}
+/* who issued them: one name where it is one */
+function sourceFor(list) {
+  const own = list.filter((w) => w.isManual).length;
+  return own === list.length ? 'Issued by MyWeatherUK' : own ? 'Issued by the Met Office and MyWeatherUK' : 'Issued by the Met Office';
+}
+
 const fontsReady = async () => { try { await document.fonts?.ready; } catch { /* system fonts */ } };
 
 /** The warning as a picture, on a canvas: `shape` tall or wide, `look` light or dark. */
@@ -323,6 +408,13 @@ export async function drawWarningPicture(w, { shape = 'tall', look = 'light', lo
   await fontsReady();
   const logo = (logoUrl ? await loadImage(logoUrl) : null) || await loadImage('/logo.png');
   return draw(w, { shape, look, logo });
+}
+/** Two to four warnings in one picture; one alone is the picture of it above. */
+export async function drawWarningsPicture(list, { shape = 'tall', look = 'light', logoUrl = '' } = {}) {
+  if (list.length < 2) return drawWarningPicture(list[0], { shape, look, logoUrl });
+  await fontsReady();
+  const logo = (logoUrl ? await loadImage(logoUrl) : null) || await loadImage('/logo.png');
+  return drawSeveral(inOrder(list).slice(0, MOST), { shape, look, logo });
 }
 
 /** Only the map of a warning's area, `width` × `height` on the page, with a place marked: for Location Weather. Gives a canvas. */
@@ -335,11 +427,11 @@ export async function drawWarningArea(w, { width, height, dpr = 2, look = 'dark'
 }
 
 /** Save a drawn picture as a JPG. Resolves when the download has been handed over. */
-export async function saveWarningPicture(canvas, w, { shape, look }) {
+export async function saveWarningPicture(canvas, w, { shape, look, count = 1 }) {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
   if (!blob) throw new Error('The picture could not be made.');
   const day = w.validFrom ? new Date(w.validFrom).toISOString().slice(0, 10) : 'warning';
-  const name = `MyWeatherUK ${w.severity} ${w.type} warning ${day} ${shape} ${look}.jpg`.replace(/[\\/:*?"<>|]+/g, '');
+  const name = `MyWeatherUK ${count > 1 ? `${count} warnings` : `${w.severity} ${w.type} warning`} ${day} ${shape} ${look}.jpg`.replace(/[\\/:*?"<>|]+/g, '');
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

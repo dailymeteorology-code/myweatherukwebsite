@@ -26,7 +26,7 @@ export function advice(text) {
 }
 const List = ({ items }) => <ul>{items.map((t) => <li key={t}>{t}</li>)}</ul>;
 
-export default function WarningPage({ warning: w, dark, logoUrl, onClose }) {
+export default function WarningPage({ warning: w, all, dark, logoUrl, onClose }) {
   const stage = useRef(null), page = useRef(null), [state, setState] = useState('drawing'), [down, setDown] = useState(false), look = dark ? 'dark' : 'light';
   useEffect(() => {
     let gone = false;
@@ -55,7 +55,7 @@ export default function WarningPage({ warning: w, dark, logoUrl, onClose }) {
       <div className={`wp-bar${down ? ' is-down' : ''}`}>
         <button type="button" onClick={onClose} aria-label="Back"><ArrowLeft /></button>
         <b aria-hidden="true">{`${w.severity} · ${w.type}`}</b>
-        <SavePicture className="wp-save" warning={w} dark={dark} logoUrl={logoUrl} />
+        <SavePicture className="wp-save" warning={w} all={all} dark={dark} logoUrl={logoUrl} />
       </div>
       <div className="wp-scroll" onScroll={(e) => setDown(e.currentTarget.scrollTop > 24)}>
         <div className="wp-top">

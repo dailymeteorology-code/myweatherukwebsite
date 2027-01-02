@@ -302,3 +302,5 @@
 .ws-region > b svg { width: 14px; height: 14px; color: var(--ws-sev); }
 .ws-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .ws-chips span { padding: 4px 10px; border-radius: 99px; font-size: 0.76rem; color: var(--wm-ink2); background: var(--wm-chip); border: 1px solid var(--wm-hair); }
+/* three buttons beside the title (2 Jan 2027): on a phone the archive is its clock alone, so the title is never under them */
+@media (max-width: 480px) { .wm-top-row .lq-btn:has(> svg + span:not(.lq-badge)) { width: 44px; min-width: 44px; padding: 0; justify-content: center; } .wm-top-row .lq-btn > svg + span:not(.lq-badge) { display: none; } }

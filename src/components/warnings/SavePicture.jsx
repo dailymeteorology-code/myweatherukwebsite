@@ -1,27 +1,42 @@
 /* "Save picture" of a warning (30 Dec 2026, at the user's request: "export the warning photos in a 9:16 format also, I can choose … choose if it
    exports in light or dark mode"). The button opens a small window: the shape, light or dark, and the picture itself as it will be saved, drawn
-   again with every choice (warningImage.js). What was chosen last is there the next time. */
-import React, { useEffect, useRef, useState } from 'react';
+   again with every choice (warningImage.js). What was chosen last is there the next time.
+
+   Several warnings in one picture (2 Jan 2027, at the user's request): with more than one in force or on the way (`all`), each is a button here, and
+   the picture is of those that are on, up to four. Opened from a warning, that one is on; opened from the map, those on the map are (`start`). */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Loader2, Moon, Sun, X } from 'lucide-react';
-import { SHAPES, drawWarningPicture, saveWarningPicture } from './warningImage';
+import { Check, Download, Loader2, Moon, Sun, X } from 'lucide-react';
+import { MOST, SHAPES, drawWarningsPicture, inOrder, saveWarningPicture } from './warningImage';
+import { warningSymbol } from './WarningSymbols';
+import { warningKey } from './warningState';
 import './save-picture.css';
 
 const KEY = 'mwuk_warning_picture';
 const last = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 
-function SaveWindow({ warning, dark, logoUrl, onClose }) {
+const at = (v, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o }).format(new Date(v));
+const hour = (v) => at(v, { hour: '2-digit', minute: '2-digit' }), day = (v) => at(v, { weekday: 'short' });
+const spell = (w) => (!w.validFrom ? 'In force' : !w.validTo ? `From ${day(w.validFrom)} ${hour(w.validFrom)}`
+  : `${day(w.validFrom)} ${hour(w.validFrom)} – ${day(w.validTo) === day(w.validFrom) ? '' : `${day(w.validTo)} `}${hour(w.validTo)}`);
+
+function SaveWindow({ warning, all, start, dark, logoUrl, onClose }) {
+  /* the warnings as they were when this opened: the page's own list is made again every minute */
+  const [list] = useState(() => inOrder(warning && !all.some((w) => warningKey(w) === warningKey(warning)) ? [warning, ...all] : all));
+  const [on, setOn] = useState(() => (warning ? [warningKey(warning)] : inOrder(start?.length ? start : list).slice(0, MOST).map(warningKey)));
+  const chosen = useMemo(() => list.filter((w) => on.includes(warningKey(w))), [list, on]);
+  const turn = (key) => setOn((was) => (!was.includes(key) ? (was.length < MOST ? [...was, key] : was) : was.length > 1 ? was.filter((k) => k !== key) : was));
   const [shape, setShape] = useState(() => (last().shape === 'wide' ? 'wide' : 'tall')), [look, setLook] = useState(() => (last().look === 'dark' ? 'dark' : 'light'));
   const [picture, setPicture] = useState(null), [state, setState] = useState('drawing'), box = useRef(null), stage = useRef(null);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ shape, look })); } catch { /* storage blocked */ } }, [shape, look]);
   useEffect(() => {
     let gone = false;
     setState('drawing');
-    drawWarningPicture(warning, { shape, look, logoUrl })
+    drawWarningsPicture(chosen, { shape, look, logoUrl })
       .then((canvas) => { if (!gone) { setPicture(canvas); setState('ready'); } })
       .catch(() => { if (!gone) { setPicture(null); setState('failed'); } });
     return () => { gone = true; };
-  }, [warning, shape, look, logoUrl]);
+  }, [chosen, shape, look, logoUrl]);
   /* the drawn canvas itself is the preview: what is seen is what is saved */
   useEffect(() => { const el = stage.current; if (!el) return; el.replaceChildren(...(picture ? [picture] : [])); }, [picture]);
   useEffect(() => {
@@ -38,12 +53,12 @@ function SaveWindow({ warning, dark, logoUrl, onClose }) {
   }, [onClose]);
   const save = async () => {
     setState('saving');
-    try { await saveWarningPicture(picture, warning, { shape, look }); setState('saved'); } catch { setState('failed'); }
+    try { await saveWarningPicture(picture, chosen[0], { shape, look, count: chosen.length }); setState('saved'); } catch { setState('failed'); }
   };
   const pick = (value, set) => ({ 'aria-pressed': value, className: value ? 'is-on' : '', onClick: set });
   return createPortal(
     <div className={`sp${dark ? ' is-dark' : ''}`} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={box} className="sp-box" role="dialog" aria-modal="true" aria-label="Save this warning as a picture" tabIndex={-1}>
+      <div ref={box} className="sp-box" role="dialog" aria-modal="true" aria-label="Save picture" tabIndex={-1}>
         <header><b>Save picture</b><button type="button" className="sp-x" onClick={onClose} aria-label="Close"><X size={20} /></button></header>
         <div className={`sp-stage is-${shape}`}>
           <div ref={stage} className="sp-picture" role="img" aria-label="The picture as it will be saved" />
@@ -51,6 +66,23 @@ function SaveWindow({ warning, dark, logoUrl, onClose }) {
           {state === 'failed' && <span className="sp-note" role="alert">The picture could not be made. Please try again.</span>}
         </div>
         <div className="sp-choose">
+          {list.length > 1 && (
+            <div className="sp-which">
+              <p><b>Warnings in the picture</b><span>{list.length > MOST ? `${on.length} of ${MOST} at most` : `${on.length}/${list.length}`}</span></p>
+              <div role="group" aria-label="Warnings in the picture">
+                {list.map((w) => {
+                  const key = warningKey(w), is = on.includes(key), Symbol = warningSymbol(w.type);
+                  return (
+                    <button key={key} type="button" aria-pressed={is} className={is ? 'is-on' : ''} disabled={!is && on.length >= MOST} onClick={() => turn(key)}>
+                      <i className={`is-${String(w.severity || 'Yellow').toLowerCase()}`} aria-hidden="true"><Symbol /></i>
+                      <span><b>{w.type}</b><small>{spell(w)}</small></span>
+                      <em aria-hidden="true">{is && <Check size={13} strokeWidth={3.4} />}</em>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="sp-row" role="group" aria-label="Shape">
             {SHAPES.map((s) => (
               <button key={s.id} type="button" {...pick(shape === s.id, () => setShape(s.id))}>
@@ -68,15 +100,16 @@ function SaveWindow({ warning, dark, logoUrl, onClose }) {
     </div>, document.body);
 }
 
-export default function SavePicture({ warning, dark, logoUrl, className, words }) {
+export default function SavePicture({ warning = null, all = [], start = null, dark, logoUrl, className, words }) {
   const [open, setOpen] = useState(false), close = useRef(() => setOpen(false)).current;
-  useEffect(() => { setOpen(false); }, [warning]);
+  const mine = warning ? warningKey(warning) : '', says = warning ? 'Save this warning as a picture' : 'Save the warnings as a picture';
+  useEffect(() => { setOpen(false); }, [mine]);
   return (
     <>
-      <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Save this warning as a picture" title="Save this warning as a picture">
+      <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={says} title={says}>
         <Download />{words && <span className="wg-txt">Save picture</span>}
       </button>
-      {open && <SaveWindow warning={warning} dark={dark} logoUrl={logoUrl} onClose={close} />}
+      {open && <SaveWindow warning={warning} all={all} start={start} dark={dark} logoUrl={logoUrl} onClose={close} />}
     </>
   );
 }

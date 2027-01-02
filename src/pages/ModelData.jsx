@@ -988,7 +988,7 @@ export default function ModelData() {
   const phone = layout === 'phone', narrow = layout !== 'desktop';
   /* keys: on a phone small and on a soft fade rather than a patch (17 Nov 2026, at the user's request: "much
      smaller on mobile, with the fade thing, not a box"); a tablet's a little bigger to read (downloads match) */
-  setKeyScale(phone ? 1.5 : layout === 'tablet' ? 1.2 : 1);
+  if (frameKey === 'screen') setKeyScale(phone ? 1.5 : layout === 'tablet' ? 1.2 : 1); else setKeyScale(phone ? 0.84 : 0.72, true);
   setKeyFade(phone);
   setMapScale(phone ? 1.75 : layout === 'tablet' ? 1.25 : 1, phone ? 41 : layout === 'tablet' ? 20 : 0);
   const [modeOpen, setModeOpen] = useState(false);            // phones: the view menu

@@ -395,7 +395,8 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
             aria-label={extraFilters ? `Filters, ${extraFilters} on` : 'Filters'} onClick={() => setFiltersOpen((v) => !v)}>
             <SlidersHorizontal />{extraFilters > 0 && <span className="lq-badge">{extraFilters}</span>}
           </button>
-          <button type="button" className="lq lq-btn" onClick={() => setArchiveOpen(true)} title="Every past warning">
+          {mappable.length > 0 && <SavePicture className="lq lq-btn is-round" all={mappable} start={visible} dark={isDark} logoUrl={logoUrl} />}
+          <button type="button" className="lq lq-btn" onClick={() => setArchiveOpen(true)} title="Every past warning" aria-label="Archive">
             <History /><span>Archive</span>
           </button>
         </div>
@@ -458,12 +459,12 @@ export default function WarningsMapScreen({ warnings = [], loading = false, unre
           <div className="wm-grab" aria-hidden="true"><i /></div>
           <WarningSheet warning={selected} now={now} onClose={() => setSelectedKey(null)}
             actions={(
-              <SavePicture className="wm-btn wm-icon" warning={selected} dark={isDark} logoUrl={logoUrl} />
+              <SavePicture className="wm-btn wm-icon" warning={selected} all={mappable} dark={isDark} logoUrl={logoUrl} />
             )} />
         </div>
       )}
 
-      {active && phone && paged && <WarningPage warning={paged} dark={isDark} logoUrl={logoUrl} onClose={closePage} />}
+      {active && phone && paged && <WarningPage warning={paged} all={mappable} dark={isDark} logoUrl={logoUrl} onClose={closePage} />}
 
       <WarningsArchiveModal isOpen={archiveOpen} onClose={() => setArchiveOpen(false)} />
     </div>

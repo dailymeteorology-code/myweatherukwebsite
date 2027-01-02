@@ -399,6 +399,7 @@ export default function WarningsMapModal({ isOpen, onClose, warnings = [], focus
           <button type="button" className={`wg-btn${labelsOn ? ' is-on' : ''}`} onClick={() => setLabelsOn((v) => !v)} aria-pressed={labelsOn} title="Names of places inside the warning areas">
             <MapPin /><span className="wg-txt">Places</span>
           </button>
+          {mappable.length > 0 && <SavePicture className="wg-btn" words all={mappable} start={visible} dark={isDark} logoUrl={logoUrl} />}
           <button type="button" className={`wg-btn${showFilters || filtersOn ? ' is-on' : ''}`} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters} title="Filter by severity and type">
             <SlidersHorizontal /><span className="wg-txt">Filters{filtersOn ? ` · ${filtersOn}` : ''}</span>
           </button>
@@ -480,7 +481,7 @@ export default function WarningsMapModal({ isOpen, onClose, warnings = [], focus
             <div className="wg-grab" aria-hidden="true"><i /></div>
             <WarningDetailPanel warning={selected} onClose={() => setSelected(null)} style={{ flex: 1, minHeight: 0 }}
               actions={(
-                <SavePicture className="wg-btn" words warning={selected} dark={isDark} logoUrl={logoUrl} />
+                <SavePicture className="wg-btn" words warning={selected} all={mappable} dark={isDark} logoUrl={logoUrl} />
               )} />
           </div>
         )}
