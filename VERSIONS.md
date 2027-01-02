@@ -21,7 +21,8 @@ update, `node scripts/version.mjs patch "What changed"` for a patch, then after 
 
 | Version | Date | Kind | Saved as | What changed | Chat |
 |---|---|---|---|---|---|
-| 1.91.001 | 2027-01-02 | Patch | — | Climate maps: Shetland's rain | The Christmas list (Dec) |
+| 1.92.000 | 2027-01-02 | Update | — | News: the whole of 2026 | The Christmas list (Dec) |
+| 1.91.001 | 2027-01-02 | Patch | 57118e1 | Climate maps: Shetland's rain | The Christmas list (Dec) |
 | 1.91.000 | 2027-01-02 | Update | e3bc8b0 | Monthly and yearly climate maps on 2 km squares | The Christmas list (Dec) |
 | 1.90.000 | 2027-01-02 | Update | 61f2d2d | News, made anew | The Christmas list (Dec) |
 | 1.89.000 | 2027-01-02 | Update | d29bb53 | Chosen warnings all on one map | The Christmas list (Dec) |
