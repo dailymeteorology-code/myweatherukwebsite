@@ -24,6 +24,8 @@ const HINT = {
   month: 'Each day of the month: its high, its low and its rain.', year: 'The twelve months of a year, each with its average high and low and its rain.',
   years: 'The same month in every year, or whole years, one beside the other.', period: 'Any run of days, from 1 January 2025.', all: 'Every day of the year side by side.',
 };
+/* the countries the Monthly Climate map has its own figures for: a whole month or year shows the same ones */
+const COUNTRIES = ['UK', 'England', 'Wales', 'Scotland', 'Northern_Ireland'];
 const MEASURED = 'Measured by MyWeatherUK: the Met Office 2 km analysis with airport reports, and the radar’s rain';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const plus = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -51,19 +53,29 @@ async function figuresFor(q, signal) {
     if (!bars.length) throw new Error('There is nothing for those years');
     return { kind: 'years', bars, month, title: month == null ? 'Year by year' : `${MONTHS[month]}, year by year`, place: `${areaName(area)}, ${bars[0].id} to ${bars.at(-1).id}`, name: '', going: false, source: `Met Office monthly figures for ${areaName(area)}, from 1884` };
   }
-  const going = to >= now;
+  const going = to >= now, same = !byPlace && COUNTRIES.includes(q.area);
+  let given = null, own = {};
+  if (same && !going && kind !== 'period') {
+    const f = await json(`/api/climate/map/figures?from=${from.slice(0, 7)}&months=${kind === 'month' ? 1 : 12}`, signal).catch(() => null), T = f?.Tmean?.[q.area], R = f?.Rainfall?.[q.area];
+    if (T && R) given = { temp: { value: T.value, off: T.anom }, rain: { value: R.value, share: R.anom } };
+  }
   if (kind === 'year') {
+    /* a month the Met Office has not given yet, as the map has it: our own record, held to their figures */
+    if (same && series?.years?.[q.year] && !going) {
+      const about = await json('/api/climate/map/about', signal).catch(() => null), s = series.years[q.year] = { ...series.years[q.year] };
+      for (const [k, v] of [['tmax', 'Tmax'], ['tmin', 'Tmin'], ['rain', 'Rainfall']]) { s[k] = [...s[k]]; for (const [id, x] of Object.entries(about?.[v]?.own || {})) if (id.startsWith(String(q.year)) && s[k][+id.slice(5) - 1] == null) { s[k][+id.slice(5) - 1] = x[q.area]; own[id] = 1; } }
+    }
     const bars = monthBars(q.year, { days, series: byPlace ? null : series?.years, usual });
     if (!bars.some((b) => b.hi != null)) throw new Error(byPlace && q.year < 2025 ? 'A place has figures from 2025. Choose a region for earlier years.' : 'There is nothing for that year yet');
-    const own = byPlace || !series?.years?.[q.year];
-    return { kind: 'months', bars, title: going ? `${q.year} so far` : String(q.year), place: `${name}, month by month`, name: String(q.year), going, source: own ? MEASURED : `Met Office monthly figures for ${name}${going ? '. The last month so far: measured by MyWeatherUK' : ''}` };
+    const ours = byPlace || !series?.years?.[q.year], late = Object.keys(own).map((k) => MONTHS[+k.slice(5) - 1]);
+    return { kind: 'months', bars, given, title: going ? `${q.year} so far` : String(q.year), place: `${name}, month by month`, name: String(q.year), going, source: ours ? MEASURED : `Met Office monthly figures for ${q.area === 'UK' ? 'the ' : ''}${name}${going ? '. The last month so far: measured by MyWeatherUK' : late.length ? `. ${late.join(' and ')}: our own record, provisional` : ''}` };
   }
   const bars = dayBars(days, usual, from, to);
   if (!bars.length) throw new Error('There is nothing for those days yet');
   const m = kind === 'month' ? MONTHS[Number(q.month.slice(5)) - 1] : '';
   const words = kind === 'month' ? { title: `${m} ${q.month.slice(0, 4)}`, place: `${name}, day by day${going ? ' so far' : ''}`, name: going ? m : `${m} ${q.month.slice(0, 4)}` }
     : kind === 'all' ? { title: `Every day of ${q.year}`, place: `${name}${going ? ', so far' : ''}`, name: String(q.year) } : { title: range(bars[0].id, bars.at(-1).id), place: `${name}, day by day`, name: '' };
-  return { kind: 'days', bars, going, source: MEASURED, ...words };
+  return { kind: 'days', bars, given: kind === 'period' ? null : given, going, source: MEASURED, ...words };
 }
 
 /** A town or postcode, with suggestions from the site's own search. */
@@ -96,8 +108,8 @@ const Pick = ({ value, onChange, options, label }) => (
 );
 
 export default function ClimateGraphTool({ siteLogoUrl }) {
-  const now = today(), thisYear = Number(now.slice(0, 4));
-  const [q, setQ] = useState(() => ({ where: 'area', area: 'UK', place: { name: 'London', lat: 51.507, lon: -0.128 }, kind: 'month', month: now.slice(0, 7), year: thisYear, yearsOf: String(Number(now.slice(5, 7)) - 1), y0: 1960, y1: thisYear, from: plus(now, -30), to: plus(now, -1) }));
+  const now = today(), thisYear = Number(now.slice(0, 4)), lately = plus(now, -7), lastYear = Number(plus(now, -40).slice(0, 4));   // in its first days a month or a year has nothing to show yet
+  const [q, setQ] = useState(() => ({ where: 'area', area: 'UK', place: { name: 'London', lat: 51.507, lon: -0.128 }, kind: 'month', month: lately.slice(0, 7), year: lastYear, yearsOf: String(Number(lately.slice(5, 7)) - 1), y0: 1960, y1: thisYear, from: plus(now, -30), to: plus(now, -1) }));
   const [fig, setFig] = useState(null), [status, setStatus] = useState({ busy: true, text: 'Loading…' });
   const [saved, setSaved] = useState(null);              // a graphic opened from Saved keeps its own figures until a choice changes
   const [show, setShow] = useState({ temp: true, rain: true }), [look, setLook] = useState('dark'), [safe, setSafe] = useState(true);
@@ -116,8 +128,8 @@ export default function ClimateGraphTool({ siteLogoUrl }) {
     return () => { clearTimeout(t); ac.abort(); };
   }, [q, saved]);
 
-  const auto = fig ? climateSentence({ ...fig, show }) : '';
-  const opts = useMemo(() => (fig ? { kind: fig.kind, bars: fig.bars, show, look, safe, logo, title: title.trim() || fig.title, place: fig.place, sentence: words.trim() || auto, source: fig.source } : null), [fig, show, look, safe, logo, title, words, auto]);
+  const auto = fig ? climateSentence({ ...fig, show, brief: true }) : '';
+  const opts = useMemo(() => (fig ? { kind: fig.kind, bars: fig.bars, given: fig.given || null, show, look, safe, logo, title: title.trim() || fig.title, place: fig.place, sentence: words.trim() || auto, source: fig.source } : null), [fig, show, look, safe, logo, title, words, auto]);
   const paint = useCallback((t = 1) => { const c = cv.current?.getContext('2d'); if (c && opts) drawClimate(c, { ...opts, t }); }, [opts]);
   useEffect(() => {
     cancelAnimationFrame(anim.current);

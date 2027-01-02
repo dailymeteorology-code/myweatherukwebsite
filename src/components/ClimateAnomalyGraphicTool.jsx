@@ -1,326 +1,171 @@
-/* ═════════════════════════════════════════════════════════════════════════
-   ClimateAnomalyGraphicTool — "Monthly Climate": how a month (or a run of
-   months) turned out across the UK, as a simple map + key, 1080×1920 JPG,
-   light or dark.
+/* ═════════════════════════════════════════════════════════════════════
+   ClimateAnomalyGraphicTool — "Monthly Climate": how a month, a season, a
+   year or any run of months turned out across the UK, as one map and its
+   key, or a year as twelve small maps. Light or dark, 2160 × 3840.
 
-   DATA (no Open-Meteo): the Met Office's own monthly statistics, via the server
-   (/api/pastfuture/climate, server/pastFuture/index.js) — the HadUK-Grid areal
-   series for the 10 UK climate districts and the UK, and the 37 historic
-   stations, all back to the 19th century.
+   The figures (no Open-Meteo): the Met Office's monthly statistics and its
+   1991–2020 averages on 2 km squares, with the site's own day record for the
+   detail from 2025 on (/api/climate/map, server/climate). A month the Met
+   Office has not given yet comes from that record, and says so.
 
-   MAP: one continuous field across the UK. The anomaly (difference, or % of
-   average) is known at every station and as an area-average for every district;
-   those anchors are blended with a Gaussian weight (≈70 km) onto a grid,
-   interpolated per pixel and banded with the colour key, then clipped to the UK
-   (the district outlines, so the Republic of Ireland, which has no Met Office
-   data, stays plain). Anomalies vary smoothly in space, which is what makes
-   interpolating them sound; the absolute values would not be.
-
-   PERIODS: one month or up to twelve in a row. Temperatures are averaged over
-   the period, rainfall / sunshine / day counts are summed, and each is compared
-   with the same period's 1991-2020 average.
-   ═════════════════════════════════════════════════════════════════════════ */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Loader2, RefreshCw, Thermometer, CloudRain, Sun, Snowflake, Droplets, Moon } from 'lucide-react';
+   The drawing is src/components/climate/climateMap.js.
+   ═════════════════════════════════════════════════════════════════════ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Loader2, Thermometer, CloudRain, Sun, Snowflake, Droplets, Moon, CalendarRange } from 'lucide-react';
 import { mwuk } from '@/api/mwuk';
-import { loadLand, makeProjector, makeInverseProjector, UK_AND_IRELAND } from '@/lib/synopticGeo';
-import { FONT, roundRect, fitFont, loadImage, downloadCanvas } from '@/lib/canvasGraphic';
+import { loadImage } from '@/lib/canvasGraphic';
 import { StudioSplit, Section, Btn, Seg, Field } from '@/components/studio/StudioUI';
+import { KINDS, MONTHS, SEASONS, MAP_W, MAP_H, periodName, headline, loadClimateMap, loadGridLand, drawClimateMap, drawYearMaps } from '@/components/climate/climateMap';
 
-const W = 1080, H = 1920;
-const BBOX = { lonMin: -10.7, lonMax: 2.2, latMin: 49.8, latMax: 60.95 };
-const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
-const MAP_W = 900;
-const MAP_H = Math.round((MAP_W * (mercY(BBOX.latMax) - mercY(BBOX.latMin))) / (((BBOX.lonMax - BBOX.lonMin) * Math.PI) / 180));
-const MAP_X = (W - MAP_W) / 2, MAP_Y = 236;
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const MON = MONTHS.map((m) => m.slice(0, 3));
+const ICONS = { Tmean: Thermometer, Tmax: Thermometer, Tmin: Thermometer, Rainfall: CloudRain, Sunshine: Sun, Raindays1mm: Droplets, AirFrost: Snowflake };
+const SHORT = { Tmean: 'Mean temp', Tmax: 'Max temp', Tmin: 'Min temp', Rainfall: 'Rainfall', Sunshine: 'Sunshine', Raindays1mm: 'Rain days', AirFrost: 'Air frosts' };
+const PERIODS = [['month', 'A month'], ['season', 'A season'], ['year', 'A year'], ['twelve', '12 maps'], ['months', 'Any months']];
+const count = (id) => +id.slice(0, 4) * 12 + +id.slice(5) - 1;
 
-const TEMP = {
-  steps: [-3, -2.5, -2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 2.5, 3],
-  colors: ['#08306b', '#1f5aa6', '#3a7fc4', '#6aa8d8', '#9cc9e6', '#cde3f1', '#f1f1ef', '#fbd9c6', '#f5ad8e', '#ea7c5c', '#d24a3a', '#b01e2a', '#7a0b1e'],
-};
-const VARS = {
-  Tmean: { label: 'Mean temperature', short: 'Mean temp', mode: 'diff', agg: 'mean', pal: TEMP, hi: 'warmest', lo: 'coldest', st: (r) => (r.tmax != null && r.tmin != null ? (r.tmax + r.tmin) / 2 : null), icon: Thermometer, accent: '#e11d48' },
-  Tmax: { label: 'Maximum temperature', short: 'Max temp', mode: 'diff', agg: 'mean', pal: TEMP, hi: 'warmest', lo: 'coldest', st: (r) => r.tmax, icon: Thermometer, accent: '#ea580c' },
-  Tmin: { label: 'Minimum temperature', short: 'Min temp', mode: 'diff', agg: 'mean', pal: TEMP, hi: 'mildest', lo: 'coldest', st: (r) => r.tmin, icon: Thermometer, accent: '#2563eb' },
-  Rainfall: {
-    label: 'Rainfall', short: 'Rainfall', unit: 'mm', mode: 'pct', agg: 'sum', hi: 'wettest', lo: 'driest', st: (r) => r.rain, icon: CloudRain, accent: '#0284c7',
-    pal: { steps: [30, 50, 70, 90, 110, 130, 150, 175, 200], colors: ['#5c3310', '#8c5520', '#c08a4a', '#e3c38e', '#f1f1ef', '#bfe3d6', '#7ccabd', '#3fa2b5', '#2b6fb3', '#2a3c94'] },
-  },
-  Sunshine: {
-    label: 'Sunshine', short: 'Sunshine', unit: 'hrs', mode: 'pct', agg: 'sum', hi: 'sunniest', lo: 'dullest', st: (r) => r.sun, icon: Sun, accent: '#d97706',
-    pal: { steps: [60, 70, 80, 90, 110, 120, 130, 140], colors: ['#3a4150', '#566072', '#7a8396', '#a6adbb', '#f1f1ef', '#f8e3a0', '#f5c84f', '#eda21f', '#d97706'] },
-  },
-  Raindays1mm: {
-    label: 'Rain days', short: 'Rain days', unit: 'days', mode: 'days', agg: 'sum', hi: 'most rain days', lo: 'fewest rain days', st: null, icon: Droplets, accent: '#0891b2',
-    pal: { steps: [-8, -6, -4, -2, 2, 4, 6, 8], colors: ['#8c5520', '#c08a4a', '#e3c38e', '#f2e6c9', '#f1f1ef', '#bfe3d6', '#7ccabd', '#3fa2b5', '#2a3c94'] },
-  },
-  AirFrost: {
-    label: 'Air frost days', short: 'Air frosts', unit: 'days', mode: 'days', agg: 'sum', hi: 'most frosts', lo: 'fewest frosts', st: (r) => r.af, icon: Snowflake, accent: '#3b82f6',
-    pal: { steps: [-6, -4, -2, -1, 1, 2, 4, 6], colors: ['#b45309', '#d97706', '#f59e0b', '#fcd34d', '#f1f1ef', '#bfdbfe', '#93c5fd', '#3b82f6', '#1e3a8a'] },
-  },
-};
-const THEMES = {
-  light: { bg: '#f7f9fc', bg2: '#eaf0f7', ink: '#0f172a', ink2: '#475569', ink3: '#94a3b8', sea: '#dce7f2', other: '#c9d3df', coast: 'rgba(15,23,42,0.55)', panel: '#ffffff', line: '#e2e8f0' },
-  dark: { bg: '#081022', bg2: '#0d1a36', ink: '#ffffff', ink2: '#cbd5e1', ink3: '#94a3b8', sea: '#0f2142', other: '#2a3a55', coast: 'rgba(226,232,240,0.6)', panel: 'rgba(15,28,56,0.85)', line: 'rgba(148,163,184,0.25)' },
-};
-
-const ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
-const hexRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-
-/** The months of a period starting (y, m) and n long, as [year, monthIndex]. */
-const periodMonths = (y, m, n) => Array.from({ length: n }, (_, k) => [y + Math.floor((m + k) / 12), (m + k) % 12]);
-
-/** One value for a period from a series lookup get(y, m); null if any month is missing. */
-function periodValue(get, y, m, n, agg) {
-  let t = 0;
-  for (const [yy, mm] of periodMonths(y, m, n)) { const v = get(yy, mm); if (v == null) return null; t += v; }
-  return agg === 'mean' ? t / n : t;
+/** The period a choice stands for: [year, first month, how many]. */
+export function periodOf(p) {
+  if (p.kind === 'month') return [p.y, p.m, 1];
+  if (p.kind === 'season') return [p.s === 11 ? p.y - 1 : p.y, p.s, 3];
+  if (p.kind === 'months') return [p.y, p.m, (p.y2 - p.y) * 12 + p.m2 - p.m + 1];
+  return [p.y, 0, 12];
 }
-/** Same period's 1991-2020 average (periods STARTING in 1991..2020; needs 20+). */
-function periodNormal(get, m, n, agg) {
-  const v = [];
-  for (let y = 1991; y <= 2020; y++) { const x = periodValue(get, y, m, n, agg); if (x != null) v.push(x); }
-  return v.length >= 20 ? v.reduce((a, b) => a + b, 0) / v.length : null;
-}
-const anomaly = (meta, value, normal) => (value == null || normal == null ? null : meta.mode === 'pct' ? (100 * value) / normal : value - normal);
-function fmtAnom(meta, a) {
-  if (a == null) return '–';
-  if (meta.mode === 'pct') return `${Math.round(a)}%`;
-  const s = a > 0 ? '+' : a < 0 ? '−' : '±';
-  return meta.mode === 'days' ? `${s}${Math.abs(Math.round(a))} days` : `${s}${Math.abs(a).toFixed(1)}°C`;
-}
-const fmtVal = (meta, v) => (v == null ? '–' : meta.mode === 'diff' ? `${v.toFixed(1)} °C` : `${Math.round(v)} ${meta.unit}`);
-function periodLabel(y, m, n) {
-  if (n === 1) return `${MONTHS[m]} ${y}`;
-  const [ey, em] = periodMonths(y, m, n)[n - 1];
-  return ey === y ? `${MON[m]}–${MON[em]} ${y}` : `${MON[m]} ${y} – ${MON[em]} ${ey}`;
-}
+
+const Pick = ({ value, onChange, options, label, width }) => (
+  <select className="sg-input" style={width ? { width } : undefined} value={value} aria-label={label} onChange={(e) => onChange(+e.target.value)}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+);
 
 export default function ClimateAnomalyGraphicTool({ siteLogoUrl = '' }) {
   const canvasRef = useRef(null);
-  const [logoUrl, setLogoUrl] = useState(siteLogoUrl || '');
-  const [variable, setVariable] = useState('Tmean');
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [geo, setGeo] = useState(null);
-  const [coast, setCoast] = useState(null);
-  const [start, setStart] = useState(null);      // { y, m }
-  const [end, setEnd] = useState(null);          // { y, m }
-  const [theme, setTheme] = useState('light');
-  const [handle, setHandle] = useState('@MyWeatherUK');
-  const meta = VARS[variable];
-  const T = THEMES[theme];
+  const [logo, setLogo] = useState(null), [geo, setGeo] = useState(null), [about, setAbout] = useState(null);
+  const [variable, setVariable] = useState('Tmean'), [show, setShow] = useState('anomaly'), [theme, setTheme] = useState('light'), [handle, setHandle] = useState('myweatheruk.com');
+  const [p, setP] = useState(null);                   // { kind, y, m, s, y2, m2 }
+  const [got, setGot] = useState(null), [busy, setBusy] = useState(true), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  const kind = KINDS[variable], span = about?.[variable];
 
   useEffect(() => {
-    if (siteLogoUrl) return;
-    mwuk.entities.SiteSettings.list().then((l) => { if (l[0]?.logo_url) setLogoUrl(l[0].logo_url); }).catch(() => {});
+    let live = true;
+    (async () => {
+      const url = siteLogoUrl || (await mwuk.entities.SiteSettings.list().catch(() => []))[0]?.logo_url;
+      const i = (url && await loadImage(url)) || await loadImage('/logo.png');
+      if (live) setLogo(i);
+    })();
+    loadGridLand().then((g) => live && setGeo(g)).catch((e) => live && setError(e.message));
+    fetch('/api/climate/map/about').then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }).then((j) => {
+      if (!live) return;
+      setAbout(j);
+      const last = j.Tmean.last, y = +last.slice(0, 4), m = +last.slice(5) - 1;
+      setP((c) => c || { kind: 'month', y, m, s: 5, y2: y, m2: m });
+    }).catch((e) => { if (live) { setError(`The Met Office's figures could not be loaded: ${e.message}`); setBusy(false); } });
+    return () => { live = false; };
   }, [siteLogoUrl]);
+
+  const period = p && periodOf(p), [y, m, n] = period || [], valid = !!p && n >= 1 && n <= 12;
+  const ends = span && valid && p.kind !== 'twelve' && y * 12 + m + n - 1 > count(span.last);
   useEffect(() => {
-    fetch('/static-data/uk-climate-districts.geo.json').then((r) => r.json()).then(setGeo).catch(() => setError('District outlines missing'));
-    loadLand({ bbox: BBOX, viewW: MAP_W, viewH: MAP_H }, UK_AND_IRELAND).then((land) => setCoast(land.paths));
-  }, []);
+    if (!p || !span) return undefined;
+    let live = true;
+    setError('');
+    if (!valid) { setBusy(false); return undefined; }
+    setBusy(true);
+    const t = setTimeout(async () => {
+      try {
+        if (p.kind !== 'twelve') { const map = await loadClimateMap(variable, y, m, n); if (live) setGot({ map, key: `${variable}|${y}|${m}|${n}` }); } else {
+          const maps = Array(12).fill(null), at = [...Array(12).keys()].filter((i) => y * 12 + i <= count(span.last) && y * 12 + i >= count(span.first));
+          if (!at.length) throw new Error('There are no figures for that year.');
+          for (let i = 0; i < at.length && live; i += 3) { const part = await Promise.all(at.slice(i, i + 3).map((k) => loadClimateMap(variable, y, k, 1))); part.forEach((x, k) => { maps[at[i + k]] = x; }); }
+          const whole = at.length === 12 ? await loadClimateMap(variable, y, 0, 12).catch(() => null) : null;
+          if (live) setGot({ maps, whole, year: y, key: `${variable}|${y}|12maps` });
+        }
+      } catch (e) { if (live) { setGot(null); setError(e.message); } } finally { if (live) setBusy(false); }
+    }, 150);
+    return () => { live = false; clearTimeout(t); };
+  }, [variable, p, span, valid, y, m, n]);
 
-  const load = useCallback(async (v) => {
-    setLoading(true); setError('');
-    try {
-      const r = await fetch(`/api/pastfuture/climate?var=${v}`);
-      const j = await r.json();
-      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
-      setData(j);
-      const ys = Object.keys(j.regions.UK).map(Number).sort((a, b) => b - a);
-      for (const y of ys) {
-        const m = j.regions.UK[y].map((x) => x != null).lastIndexOf(true);
-        if (m >= 0) { setStart((c) => c ?? { y, m }); setEnd((c) => c ?? { y, m }); break; }
-      }
-    } catch (e) { setError(`Could not load Met Office data: ${e.message}`); } finally { setLoading(false); }
-  }, []);
-  useEffect(() => { load(variable); }, [variable, load]);
-
-  const n = start && end ? (end.y - start.y) * 12 + (end.m - start.m) + 1 : 0;
-  const nValid = n >= 1 && n <= 12;
-
-  /* Anchors (stations + district area-averages) and the UK headline for the period. */
-  const stats = useMemo(() => {
-    if (!data || data.variable !== variable || !geo || !nValid) return null;   // the figures of the one picked before are not this one's
-    const { y, m } = start;
-    const R = data.regions;
-    const regionAnom = (id) => {
-      const get = (yy, mm) => R[id]?.[yy]?.[mm] ?? null;
-      const value = periodValue(get, y, m, n, meta.agg), normal = periodNormal(get, m, n, meta.agg);
-      return { value, normal, anom: anomaly(meta, value, normal), get };
-    };
-    const uk = regionAnom('UK');
-    if (uk.value == null) return { empty: true };
-    const series = Object.keys(R.UK).map(Number).map((yy) => periodValue(uk.get, yy, m, n, meta.agg)).filter((v) => v != null);
-    const high = uk.anom >= (meta.mode === 'pct' ? 100 : 0);
-    const rank = 1 + series.filter((v) => (high ? v > uk.value : v < uk.value)).length;
-    const since = Math.min(...Object.keys(R.UK).map(Number).filter((yy) => periodValue(uk.get, yy, m, n, meta.agg) != null));
-    const anchors = [];
-    for (const f of geo.features) {
-      const a = regionAnom(f.properties.id).anom;
-      if (a != null && f.properties.label) anchors.push({ lon: f.properties.label[0], lat: f.properties.label[1], a, w: 1.4 });
-    }
-    if (meta.st) for (const s of data.stations || []) {
-      const by = {};
-      for (const r of s.rows) (by[r.y] ||= [])[r.m - 1] = meta.st(r);
-      const get = (yy, mm) => by[yy]?.[mm] ?? null;
-      const a = anomaly(meta, periodValue(get, y, m, n, meta.agg), periodNormal(get, m, n, meta.agg));
-      if (a != null) anchors.push({ lon: s.lon, lat: s.lat, a, w: 1 });
-    }
-    return { uk, rank, high, since, total: series.length, anchors };
-  }, [data, variable, geo, start, n, nValid, meta]);
-
-  const draw = useCallback(async () => {
-    const cv = canvasRef.current;
-    if (!cv) return;
+  const look = useMemo(() => ({ geo, show: kind.actual ? show : 'anomaly', look: theme, logo, handle }), [geo, show, theme, logo, handle, kind]);
+  const fits = got && (got.map || got.maps.find(Boolean))?.var === variable;
+  const draw = (cv, scale) => {
     const ctx = cv.getContext('2d');
-    const logo = await loadImage(logoUrl);
-    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, T.bg); g.addColorStop(1, T.bg2);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    if (!stats || stats.empty) {
-      ctx.fillStyle = T.ink2; ctx.font = `700 36px ${FONT}`; ctx.textAlign = 'center';
-      ctx.fillText(loading ? 'Loading Met Office data…' : !nValid ? 'Pick 1 to 12 months' : 'No Met Office data for that period yet', W / 2, H / 2);
-      ctx.textAlign = 'left';
-      return;
-    }
+    if (got.maps) drawYearMaps(ctx, { ...got, ...look, scale }); else drawClimateMap(ctx, { map: got.map, ...look, scale });
+  };
+  useEffect(() => {
+    if (!fits || !geo || !canvasRef.current) return undefined;
+    let live = true;
+    (document.fonts?.ready || Promise.resolve()).then(() => live && canvasRef.current && draw(canvasRef.current, 1));
+    return () => { live = false; };
+  }, [got, look, fits]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-    // ── Title ──
-    ctx.textBaseline = 'alphabetic';
-    ctx.font = `900 24px ${FONT}`; ctx.fillStyle = meta.accent;
-    ctx.fillText(periodLabel(start.y, start.m, n).toUpperCase(), 56, 86);
-    fitFont(ctx, meta.label, 900, 72, logo ? W - 260 : W - 112); ctx.fillStyle = T.ink;
-    ctx.fillText(meta.label, 56, 160);
-    const { uk } = stats;
-    const rankTxt = stats.rank <= 25 ? ` · ${stats.rank === 1 ? 'the' : ordinal(stats.rank)} ${stats.high ? meta.hi : meta.lo} since ${stats.since}` : '';
-    ctx.font = `700 26px ${FONT}`; ctx.fillStyle = T.ink2;
-    ctx.fillText(`UK ${fmtVal(meta, uk.value)} · ${fmtAnom(meta, uk.anom)}${meta.mode === 'pct' ? ' of average' : ''}${rankTxt}`, 56, 206);
-    if (logo) { const s = 136; ctx.save(); ctx.beginPath(); ctx.arc(W - 56 - s / 2, 48 + s / 2, s / 2, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(logo, W - 56 - s, 48, s, s); ctx.restore(); }
+  const name = !p || !valid ? '…' : p.kind === 'twelve' ? `${y}, month by month` : periodName(y, m, n);
+  const download = async () => {
+    setSaving(true);
+    await new Promise((r) => { setTimeout(r, 30); });
+    try {
+      const c = document.createElement('canvas');
+      c.width = MAP_W * 2; c.height = MAP_H * 2;
+      draw(c, 2);
+      const blob = await new Promise((r) => { c.toBlob(r, 'image/jpeg', 0.94); });
+      if (!blob) throw new Error('the picture could not be made');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `MyWeatherUK_${variable.toLowerCase()}_${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}${show === 'actual' && kind.actual ? '_actual' : ''}.jpg`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (e) { setError(e.message); } finally { setSaving(false); }
+  };
 
-    // ── Map ──
-    ctx.save(); ctx.translate(MAP_X, MAP_Y);
-    roundRect(ctx, 0, 0, MAP_W, MAP_H, 28); ctx.fillStyle = T.sea; ctx.fill(); ctx.clip();
-    const project = makeProjector({ bbox: BBOX, viewW: MAP_W, viewH: MAP_H });
-    const land = new Path2D(); for (const d of coast || []) land.addPath(new Path2D(d));
-    ctx.fillStyle = T.other; ctx.fill(land);
-    const ukShape = new Path2D();
-    for (const f of geo.features) {
-      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
-      for (const poly of polys) for (const ring of poly) ring.forEach(([lo, la], i) => { const [x, y] = project(lo, la); if (i) ukShape.lineTo(x, y); else ukShape.moveTo(x, y); });
-    }
-    // Gaussian blend of the anchors onto a coarse grid, then bilinear per pixel and banded.
-    {
-      const S = 5, gw = Math.ceil(MAP_W / S) + 1, gh = Math.ceil(MAP_H / S) + 1;
-      const inv = makeInverseProjector({ bbox: BBOX, viewW: MAP_W, viewH: MAP_H });
-      const A = stats.anchors.map((a) => ({ ...a, x: Math.cos((a.lat * Math.PI) / 180) * a.lon * 111, y: a.lat * 111 }));
-      const L2 = 70 * 70, field = new Float32Array(gw * gh);
-      for (let j = 0; j < gh; j++) {
-        const lat = inv(0, j * S)[1], ky = lat * 111, kc = Math.cos((lat * Math.PI) / 180) * 111;
-        for (let i = 0; i < gw; i++) {
-          const kx = inv(i * S, 0)[0] * kc;
-          let sw = 0, sv = 0, best = Infinity, bestA = 0;
-          for (const a of A) {
-            const d2 = (a.x - kx) ** 2 + (a.y - ky) ** 2, w = a.w * Math.exp(-d2 / L2);
-            sw += w; sv += w * a.a;
-            if (d2 < best) { best = d2; bestA = a.a; }
-          }
-          field[j * gw + i] = sw > 1e-6 ? sv / sw : bestA;
-        }
-      }
-      const off = document.createElement('canvas'); off.width = MAP_W; off.height = MAP_H;
-      const octx = off.getContext('2d'), img = octx.createImageData(MAP_W, MAP_H), px = img.data;
-      const cols = meta.pal.colors.map(hexRgb);
-      for (let y = 0; y < MAP_H; y++) {
-        const fy = y / S, j0 = Math.min(gh - 2, Math.floor(fy)), v = fy - j0;
-        for (let x = 0; x < MAP_W; x++) {
-          const fx = x / S, i0 = Math.min(gw - 2, Math.floor(fx)), u = fx - i0, k = j0 * gw + i0;
-          const val = (field[k] * (1 - u) + field[k + 1] * u) * (1 - v) + (field[k + gw] * (1 - u) + field[k + gw + 1] * u) * v;
-          let b = 0; while (b < meta.pal.steps.length && val >= meta.pal.steps[b]) b++;
-          const c = cols[b], o = (y * MAP_W + x) * 4; px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
-        }
-      }
-      octx.putImageData(img, 0, 0);
-      ctx.save(); ctx.clip(ukShape, 'nonzero'); ctx.drawImage(off, 0, 0); ctx.restore();
-    }
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = T.coast; ctx.lineWidth = 1.4; ctx.stroke(land);
-    ctx.restore();
-
-    // ── Key ──
-    const KY = MAP_Y + MAP_H + 40;
-    ctx.font = `900 19px ${FONT}`; ctx.fillStyle = T.ink3;
-    ctx.fillText(meta.mode === 'pct' ? 'PERCENTAGE OF THE 1991–2020 AVERAGE' : meta.mode === 'days' ? 'DAYS ABOVE OR BELOW THE 1991–2020 AVERAGE' : '°C ABOVE OR BELOW THE 1991–2020 AVERAGE', 56, KY);
-    {
-      const nC = meta.pal.colors.length, lx = 56, lw = W - 112, bw = lw / nC;
-      meta.pal.colors.forEach((c, i) => {
-        ctx.fillStyle = c;
-        if (i === 0) { roundRect(ctx, lx, KY + 18, bw + 10, 30, 8); ctx.fill(); }
-        else if (i === nC - 1) { roundRect(ctx, lx + i * bw - 10, KY + 18, bw + 10, 30, 8); ctx.fill(); }
-        else ctx.fillRect(lx + i * bw, KY + 18, bw, 30);
-      });
-      ctx.strokeStyle = T.line; ctx.lineWidth = 1; roundRect(ctx, lx, KY + 18, lw, 30, 8); ctx.stroke();
-      ctx.font = `800 18px ${FONT}`; ctx.fillStyle = T.ink2; ctx.textAlign = 'center';
-      meta.pal.steps.forEach((s, i) => ctx.fillText(meta.mode === 'pct' ? `${s}%` : `${s > 0 ? '+' : ''}${s}`, lx + (i + 1) * bw, KY + 76));
-      ctx.textAlign = 'left';
-    }
-
-    // ── Footer ──
-    ctx.font = `900 28px ${FONT}`; ctx.fillStyle = T.ink; ctx.fillText(handle, 56, H - 44);
-    ctx.textAlign = 'right'; ctx.font = `600 16px ${FONT}`; ctx.fillStyle = T.ink3;
-    ctx.fillText(`Contains Met Office data © Crown copyright ${new Date().getFullYear()}`, W - 56, H - 64);
-    ctx.fillText('HadUK-Grid district series and station records · average 1991–2020', W - 56, H - 40);
-    ctx.textAlign = 'left';
-  }, [stats, meta, coast, geo, logoUrl, handle, start, n, nValid, loading, T]);
-
-  useEffect(() => { draw(); }, [draw]);
-
-  const years = useMemo(() => (data ? Object.keys(data.regions.UK).map(Number).sort((a, b) => b - a) : []), [data]);
-  const MonthPick = ({ value, onChange, title }) => (
-    <Field label={title}>
-      <div className="sg-row" style={{ flexWrap: 'nowrap' }}>
-        <select className="sg-input" value={value?.m ?? ''} onChange={(e) => onChange({ ...value, m: +e.target.value })}>{MONTHS.map((mm, i) => <option key={mm} value={i}>{mm}</option>)}</select>
-        <select className="sg-input" style={{ width: 96 }} value={value?.y ?? ''} onChange={(e) => onChange({ ...value, y: +e.target.value })}>{years.map((yy) => <option key={yy} value={yy}>{yy}</option>)}</select>
-      </div>
-    </Field>
-  );
+  const years = useMemo(() => { if (!span) return []; const a = +span.first.slice(0, 4), z = +span.last.slice(0, 4); return Array.from({ length: z - a + 1 }, (_, i) => [z - i, String(z - i)]); }, [span]);
+  const set = (o) => setP((c) => ({ ...c, ...o }));
+  const settled = fits && !busy, words = settled && got.map ? headline(got.map) : null, own = (!settled ? [] : got.map?.own || got.maps?.flatMap((x) => x?.own || []) || []).map((k) => MONTHS[+k.slice(5) - 1]);
+  const monthOpts = MONTHS.map((t, i) => [i, t]);
 
   const controls = (
     <>
-      <Section id="climate-what" icon={meta.icon} color={meta.accent} title="What" sub={`${meta.label} · ${start ? periodLabel(start.y, start.m, Math.max(1, n)) : '…'}`}>
+      <Section id="climate-what" icon={ICONS[variable]} color={kind.accent} title="What" sub={`${kind.label} · ${name}`}>
         <div className="sg-row">
-          {Object.entries(VARS).map(([id, v]) => <Btn key={id} sm on={variable === id} color={v.accent} icon={v.icon} onClick={() => setVariable(id)}>{v.short}</Btn>)}
+          {Object.entries(KINDS).map(([id, v]) => <Btn key={id} sm on={variable === id} color={v.accent} icon={ICONS[id]} onClick={() => setVariable(id)}>{SHORT[id]}</Btn>)}
         </div>
-        <div className="sg-grid2">
-          <MonthPick title="From" value={start} onChange={setStart} />
-          <MonthPick title="To" value={end} onChange={setEnd} />
-        </div>
-        <div className="sg-row">
-          <Btn sm onClick={() => setEnd(start)}>Single month</Btn>
-          <Btn sm icon={loading ? Loader2 : RefreshCw} disabled={loading} onClick={() => load(variable)}>Refresh</Btn>
-        </div>
-        {!nValid && start && <p className="sg-note" style={{ color: 'var(--sg-amber)' }}>"To" must be the same month as "From" or up to 11 months after it.</p>}
-        {stats?.empty && <p className="sg-note" style={{ color: 'var(--sg-amber)' }}>The Met Office hasn't published every month of that period yet. Figures appear early the following month.</p>}
-        {error && <p className="sg-note" style={{ color: 'var(--sg-red)' }}>{error}</p>}
+        {kind.actual && <div><span className="sg-label">Show</span><Seg value={show} onChange={setShow} color={kind.accent} options={[['anomaly', 'Against average'], ['actual', kind.ratio ? 'How much fell' : 'The temperature']]} /></div>}
       </Section>
+      {p && (
+        <Section id="climate-when" icon={CalendarRange} color="#0ea5e9" title="When" sub={name}>
+          <Seg value={p.kind} onChange={(k) => set({ kind: k })} color="#0ea5e9" options={PERIODS} />
+          <div className="sg-grid2">
+            {p.kind === 'month' && <Field label="Month"><Pick label="Month" value={p.m} options={monthOpts} onChange={(v) => set({ m: v })} /></Field>}
+            {p.kind === 'season' && <Field label="Season"><Pick label="Season" value={p.s} options={[2, 5, 8, 11].map((k) => [k, SEASONS[k]])} onChange={(v) => set({ s: v })} /></Field>}
+            {p.kind !== 'months' && <Field label="Year"><Pick label="Year" value={p.y} options={years} onChange={(v) => set({ y: v })} /></Field>}
+          </div>
+          {p.kind === 'months' && (
+            <div className="sg-grid2">
+              <Field label="From"><div className="sg-row" style={{ flexWrap: 'nowrap' }}><Pick label="From month" value={p.m} options={monthOpts} onChange={(v) => set({ m: v })} /><Pick label="From year" width={92} value={p.y} options={years} onChange={(v) => set({ y: v })} /></div></Field>
+              <Field label="To"><div className="sg-row" style={{ flexWrap: 'nowrap' }}><Pick label="To month" value={p.m2} options={monthOpts} onChange={(v) => set({ m2: v })} /><Pick label="To year" width={92} value={p.y2} options={years} onChange={(v) => set({ y2: v })} /></div></Field>
+            </div>
+          )}
+          {p.kind === 'season' && p.s === 11 && <p className="sg-note">Winter {p.y} is December {p.y - 1} to February {p.y}.</p>}
+          {!valid && <p className="sg-note" style={{ color: 'var(--sg-amber)' }}>The last month must be the first one or up to 11 months after it.</p>}
+          {ends && <p className="sg-note" style={{ color: 'var(--sg-amber)' }}>The figures go up to {periodName(+span.last.slice(0, 4), +span.last.slice(5) - 1, 1)}.</p>}
+          {words && <p className="sg-note">UK {words.value}. {[words.from, words.place].filter(Boolean).join('. ')}.</p>}
+          {own.length > 0 && <p className="sg-note">{[...new Set(own)].join(' and ')}: from MyWeatherUK&apos;s own day record, until the Met Office&apos;s figures are out. The map then follows them by itself.</p>}
+          {error && <p className="sg-note" style={{ color: 'var(--sg-red)' }}>{error}</p>}
+        </Section>
+      )}
       <Section id="climate-look" icon={Sun} color="#f59e0b" title="Look" sub={`${theme === 'light' ? 'Light' : 'Dark'} · ${handle}`}>
-        <div className="sg-row">
-          <Seg value={theme} onChange={setTheme} options={[['light', 'Light', Sun], ['dark', 'Dark', Moon]]} />
-        </div>
-        <Field label="Handle"><input className="sg-input" value={handle} onChange={(e) => setHandle(e.target.value)} /></Field>
+        <Seg value={theme} onChange={setTheme} options={[['light', 'Light', Sun], ['dark', 'Dark', Moon]]} />
+        <Field label="Name at the bottom"><input className="sg-input" value={handle} maxLength={40} onChange={(e) => setHandle(e.target.value)} /></Field>
       </Section>
-      <Section id="climate-export" icon={Download} color="#0284c7" title="Export">
-        <Btn primary color="#0284c7" icon={Download} disabled={!stats || stats.empty}
-          onClick={() => downloadCanvas(canvasRef.current, `uk-climate-${variable.toLowerCase()}-${start.y}-${String(start.m + 1).padStart(2, '0')}${n > 1 ? `-${n}m` : ''}-${theme}.jpg`)}>
-          Download JPG (1080×1920)
-        </Btn>
+      <Section id="climate-export" icon={Download} color="#0284c7" title="Download" sub={`${MAP_W * 2} × ${MAP_H * 2}`}>
+        <Btn primary color="#0284c7" icon={saving ? Loader2 : Download} disabled={!fits || busy || saving} onClick={download}>{saving ? 'Making the picture…' : 'Download JPG'}</Btn>
         <p className="sg-note">
-          Met Office HadUK-Grid monthly series (10 climate districts) and the 37 historic stations, back to the 1800s. The map blends their differences from the 1991–2020 average into one smooth field across the UK.
+          Met Office monthly figures since 1884 (rain since 1836, sunshine since 1910) and its 1991–2020 averages, on 2 km squares. From January 2025 the detail of temperature and rain
+          comes from MyWeatherUK&apos;s own day record, held to the Met Office&apos;s figures for every region. Earlier years, sunshine, rain days and frosts are drawn from the regions and stations alone.
         </p>
       </Section>
     </>
   );
-
-  return <StudioSplit controls={controls} preview={<canvas ref={canvasRef} width={W} height={H} className="sg-canvas" style={{ width: 405, height: 720 }} />} />;
+  return (
+    <StudioSplit controls={controls} preview={(
+      <div style={{ position: 'relative', width: 405, maxWidth: '100%' }}>
+        <canvas ref={canvasRef} width={MAP_W} height={MAP_H} className="sg-canvas" role="img" aria-label={`${kind.label}, ${name}`} style={{ width: '100%', aspectRatio: `${MAP_W} / ${MAP_H}`, opacity: busy || !fits ? 0.45 : 1, transition: 'opacity .15s' }} />
+        {(busy || (!fits && !error)) && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}><Loader2 className="animate-spin" size={28} /></div>}
+      </div>
+    )} />
+  );
 }

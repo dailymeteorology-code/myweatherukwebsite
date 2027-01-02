@@ -51,7 +51,7 @@ export function parseSeries(text) {
   const lines = text.split(/\r?\n/);
   const h = lines.findIndex((l) => /^year\s+jan\s+feb/.test(l));
   if (h < 0) throw new Error('not a Met Office series file');
-  const rows = {};
+  const rows = {}, seasons = {};
   for (const l of lines.slice(h + 1)) {
     if (!/^\d{4}/.test(l)) continue;
     const vals = [];
@@ -61,9 +61,12 @@ export function parseSeries(text) {
       vals.push(cell === '' || cell === '---' || !Number.isFinite(v) ? null : v);
     }
     rows[+l.slice(0, 4)] = vals;
+    /* then the seasons and the year, eight columns each (winter: with the December before) */
+    const last = ['win', 'spr', 'sum', 'aut', 'ann'].map((k, i) => [k, parseFloat(l.slice(88 + 8 * i, 96 + 8 * i))]).filter(([, v]) => Number.isFinite(v));
+    if (last.length) seasons[+l.slice(0, 4)] = Object.fromEntries(last);
   }
   const updated = (text.match(/Last updated\s+([^\r\n]+)/) || [])[1] || null;
-  return { rows, updated };
+  return { rows, seasons, updated };
 }
 
 /** A historic station file: whitespace columns yyyy mm tmax tmin af rain sun, flags * # --- Provisional. */
@@ -105,19 +108,19 @@ async function getText(url) {
   } finally { clearTimeout(t); }
 }
 
-async function climate(variable) {
+export async function climate(variable) {
   return cached(`climate:${variable}`, 6 * 3600e3, async () => {
-    const regions = {};
+    const regions = {}, seasons = {};
     let updated = null;
     await Promise.all([...DISTRICTS, ...NATIONS.filter((n) => !DISTRICTS.includes(n))].map(async (r) => {
       const s = parseSeries(await getText(`${MO}/datasets/${variable}/date/${r}.txt`));
-      regions[r] = s.rows; updated = updated || s.updated;
+      regions[r] = s.rows; seasons[r] = s.seasons; updated = updated || s.updated;
     }));
-    return { variable, updated, regions };
+    return { variable, updated, regions, seasons };
   });
 }
 
-async function stations() {
+export async function stations() {
   return cached('stations', 12 * 3600e3, async () => {
     const out = [];
     // a few at a time: 37 files from one host

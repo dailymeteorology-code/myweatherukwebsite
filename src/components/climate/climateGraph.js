@@ -71,8 +71,8 @@ const mm = (x) => `${x < 10 ? Number(x.toFixed(1)) : Math.round(x)} mm`;
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
 const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 
-/** What most people will read: how it compared with the average, and what stood out. show: { temp, rain }. */
-export function climateSentence({ kind, bars, show = { temp: true, rain: true }, name = '', going = false, month = null }) {
+/** What most people will read: how it compared with the average (left out where `brief`: the figures stand above it), and what stood out. show: { temp, rain }. */
+export function climateSentence({ kind, bars, show = { temp: true, rain: true }, name = '', going = false, month = null, brief = false }) {
   if (!bars.some((b) => b.hi != null || b.rain != null)) return '';
   const x = extremes(bars);
   if (kind === 'years') {
@@ -92,7 +92,7 @@ export function climateSentence({ kind, bars, show = { temp: true, rain: true },
   const temp = show.temp && a.off != null ? (Number(off) < 0.3 ? `close to average for temperature` : `${off}°C ${cold ? 'colder' : 'warmer'} than average`) : null;
   const pct = a.share == null ? null : Math.round(a.share * 100);
   const rain = show.rain && a.rain != null ? `${mm(a.rain)} of rain${pct == null ? '' : `, ${pct}% of the usual amount${going ? ' by now' : ''}`}` : null;
-  if (temp || rain) out.push(temp ? `${head} ${was} ${temp}${rain ? `, with ${rain}` : ''}.` : `${head} ${going ? 'has had' : 'had'} ${rain}.`);
+  if ((temp || rain) && !brief) out.push(temp ? `${head} ${was} ${temp}${rain ? `, with ${rain}` : ''}.` : `${head} ${going ? 'has had' : 'had'} ${rain}.`);
   if (kind === 'months') {
     const nm = (b) => MONTHS[Number(b.id.slice(5)) - 1], bits = [];
     if (show.temp) { const n = bars.filter((b) => b.hi != null && b.lo != null && b.nHi != null); const w = n.filter((b) => b.hi + b.lo > b.nHi + b.nLo).length; if (n.length > 2) bits.push(`${w} of ${n.length} months ${going ? 'have been' : 'were'} warmer than average`); }
