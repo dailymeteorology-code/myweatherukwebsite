@@ -3,11 +3,11 @@
    again with every choice (warningImage.js). What was chosen last is there the next time.
 
    Several warnings in one picture (2 Jan 2027, at the user's request): with more than one in force or on the way (`all`), each is a button here, and
-   the picture is of those that are on, up to four. Opened from a warning, that one is on; opened from the map, those on the map are (`start`). */
+   the picture is of those that are on: a card for each, up to four, or all of them on one map, up to eight. Opened from a warning, that one is on; opened from the map, those on the map are (`start`). */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Download, Loader2, Moon, Sun, X } from 'lucide-react';
-import { MOST, SHAPES, drawWarningsPicture, inOrder, saveWarningPicture } from './warningImage';
+import { Check, Download, LayoutList, Loader2, Map as MapIcon, Moon, Sun, X } from 'lucide-react';
+import { MOST, MOST_ON_MAP, SHAPES, drawWarningsPicture, inOrder, saveWarningPicture } from './warningImage';
 import { warningSymbol } from './WarningSymbols';
 import { warningKey } from './warningState';
 import './save-picture.css';
@@ -23,20 +23,22 @@ const spell = (w) => (!w.validFrom ? 'In force' : !w.validTo ? `From ${day(w.val
 function SaveWindow({ warning, all, start, dark, logoUrl, onClose }) {
   /* the warnings as they were when this opened: the page's own list is made again every minute */
   const [list] = useState(() => inOrder(warning && !all.some((w) => warningKey(w) === warningKey(warning)) ? [warning, ...all] : all));
-  const [on, setOn] = useState(() => (warning ? [warningKey(warning)] : inOrder(start?.length ? start : list).slice(0, MOST).map(warningKey)));
-  const chosen = useMemo(() => list.filter((w) => on.includes(warningKey(w))), [list, on]);
-  const turn = (key) => setOn((was) => (!was.includes(key) ? (was.length < MOST ? [...was, key] : was) : was.length > 1 ? was.filter((k) => k !== key) : was));
+  const [on, setOn] = useState(() => (warning ? [warningKey(warning)] : inOrder(start?.length ? start : list).slice(0, last().onMap ? MOST_ON_MAP : MOST).map(warningKey)));
+  const [onMap, setOnMap] = useState(() => !!last().onMap), most = onMap ? MOST_ON_MAP : MOST;
+  const chosen = useMemo(() => list.filter((w) => on.includes(warningKey(w))).slice(0, most), [list, on, most]);
+  const lay = (v) => { setOnMap(v); if (!v) setOn(list.map(warningKey).filter((k) => on.includes(k)).slice(0, MOST)); };
+  const turn = (key) => setOn((was) => (!was.includes(key) ? (was.length < most ? [...was, key] : was) : was.length > 1 ? was.filter((k) => k !== key) : was));
   const [shape, setShape] = useState(() => (last().shape === 'wide' ? 'wide' : 'tall')), [look, setLook] = useState(() => (last().look === 'dark' ? 'dark' : 'light'));
   const [picture, setPicture] = useState(null), [state, setState] = useState('drawing'), box = useRef(null), stage = useRef(null);
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ shape, look })); } catch { /* storage blocked */ } }, [shape, look]);
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ shape, look, onMap })); } catch { /* storage blocked */ } }, [shape, look, onMap]);
   useEffect(() => {
     let gone = false;
     setState('drawing');
-    drawWarningsPicture(chosen, { shape, look, logoUrl })
+    drawWarningsPicture(chosen, { shape, look, logoUrl, onMap })
       .then((canvas) => { if (!gone) { setPicture(canvas); setState('ready'); } })
       .catch(() => { if (!gone) { setPicture(null); setState('failed'); } });
     return () => { gone = true; };
-  }, [chosen, shape, look, logoUrl]);
+  }, [chosen, shape, look, logoUrl, onMap]);
   /* the drawn canvas itself is the preview: what is seen is what is saved */
   useEffect(() => { const el = stage.current; if (!el) return; el.replaceChildren(...(picture ? [picture] : [])); }, [picture]);
   useEffect(() => {
@@ -68,12 +70,12 @@ function SaveWindow({ warning, all, start, dark, logoUrl, onClose }) {
         <div className="sp-choose">
           {list.length > 1 && (
             <div className="sp-which">
-              <p><b>Warnings in the picture</b><span>{list.length > MOST ? `${on.length} of ${MOST} at most` : `${on.length}/${list.length}`}</span></p>
+              <p><b>Warnings in the picture</b><span>{list.length > most ? `${on.length} of ${most} at most` : `${on.length}/${list.length}`}</span></p>
               <div role="group" aria-label="Warnings in the picture">
                 {list.map((w) => {
                   const key = warningKey(w), is = on.includes(key), Symbol = warningSymbol(w.type);
                   return (
-                    <button key={key} type="button" aria-pressed={is} className={is ? 'is-on' : ''} disabled={!is && on.length >= MOST} onClick={() => turn(key)}>
+                    <button key={key} type="button" aria-pressed={is} className={is ? 'is-on' : ''} disabled={!is && on.length >= most} onClick={() => turn(key)}>
                       <i className={`is-${String(w.severity || 'Yellow').toLowerCase()}`} aria-hidden="true"><Symbol /></i>
                       <span><b>{w.type}</b><small>{spell(w)}</small></span>
                       <em aria-hidden="true">{is && <Check size={13} strokeWidth={3.4} />}</em>
@@ -83,6 +85,12 @@ function SaveWindow({ warning, all, start, dark, logoUrl, onClose }) {
               </div>
             </div>
           )}
+          {chosen.length > 1 && (
+            <div className="sp-row sp-lay" role="group" aria-label="How they are shown">
+              <button type="button" {...pick(!onMap, () => lay(false))}><LayoutList size={18} /><span><b>A card each</b></span></button>
+              <button type="button" {...pick(onMap, () => lay(true))}><MapIcon size={18} /><span><b>All on one map</b></span></button>
+            </div>
+          )}
           <div className="sp-row" role="group" aria-label="Shape">
             {SHAPES.map((s) => (
               <button key={s.id} type="button" {...pick(shape === s.id, () => setShape(s.id))}>
@@ -90,7 +98,7 @@ function SaveWindow({ warning, all, start, dark, logoUrl, onClose }) {
               </button>
             ))}
           </div>
-          <div className="sp-row" role="group" aria-label="Light or dark">
+          <div className="sp-row is-plain" role="group" aria-label="Light or dark">
             <button type="button" {...pick(look === 'light', () => setLook('light'))}><Sun size={18} /><span><b>Light</b></span></button>
             <button type="button" {...pick(look === 'dark', () => setLook('dark'))}><Moon size={18} /><span><b>Dark</b></span></button>
           </div>

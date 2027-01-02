@@ -113,15 +113,17 @@ let placesP = null;
 const loadPlaces = () => (placesP ||= fetch('/data/uk-places.json').then((r) => r.json()).then((d) => d.places || []).catch(() => { placesP = null; return []; }));
 
 /* A flat map in the rectangle `at`, framed on the warning's area inside `pad` (left, top, right, bottom). `big`: how large its letters are;
-   `taken`: boxes nothing may be named in; `most`: how many places at the most are named; `place`: one to mark, always named. */
-async function drawMap(ctx, w, { look, at, pad, big, taken = [], most = 9, place = null }) {
-  const c = LOOK[look], sev = SEV[w.severity] || SEV.Yellow, polys = polygonsIn(w), [land, places] = await Promise.all([loadLand(), loadPlaces()]);
+   `taken`: boxes nothing may be named in; `most`: how many places at the most are named; `place`: one to mark, always named. `w` can be several
+   warnings on the one map; `tags` then says what stands on it, once it is known where everything is: { boxes, paint }. */
+async function drawMap(ctx, w, { look, at, pad, big, taken = [], most = 9, place = null, close = Math.max(at.w, at.h) / 2.4, tags = null }) {
+  const c = LOOK[look], [land, places] = await Promise.all([loadLand(), loadPlaces()]), rank = (x) => ['Yellow', 'Amber', 'Red'].indexOf(x.severity);
+  const list = (Array.isArray(w) ? [...w] : [w]).sort((a, b) => rank(a) - rank(b)), polys = list.flatMap(polygonsIn);
   let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
   for (const poly of polys) for (const [lon, lat] of poly[0] || []) { west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat); }
   if (west > east) { west = -8.6; east = 2; south = 49.9; north = 60.9; }                                 // no area: the UK
   /* the scale that fits the area, not so close that a small warning loses the country round it */
   const room = [at.w - pad[0] - pad[2], at.h - pad[1] - pad[3]], spanX = worldX(east) - worldX(west), spanY = worldY(south) - worldY(north);
-  const k = Math.min(room[0] / Math.max(spanX, 1e-6), room[1] / Math.max(spanY, 1e-6), Math.max(at.w, at.h) / 2.4);
+  const k = Math.min(room[0] / Math.max(spanX, 1e-6), room[1] / Math.max(spanY, 1e-6), close);
   const ox = at.x + pad[0] + room[0] / 2 - ((worldX(west) + worldX(east)) / 2) * k, oy = at.y + pad[1] + room[1] / 2 - ((worldY(north) + worldY(south)) / 2) * k;
   const px = (lon, lat) => [worldX(lon) * k + ox, worldY(lat) * k + oy];
   ctx.save();
@@ -132,18 +134,24 @@ async function drawMap(ctx, w, { look, at, pad, big, taken = [], most = 9, place
   const layers = [land.context, land.counties].filter((r) => r.length);
   for (const rings of layers) { traceRings(ctx, rings, px); ctx.strokeStyle = c.coast; ctx.lineWidth = 3.2 * big; ctx.stroke(); }
   for (const rings of layers) { traceRings(ctx, rings, px); ctx.fillStyle = c.land; ctx.strokeStyle = c.land; ctx.lineWidth = 2; ctx.fill('evenodd'); ctx.stroke(); }
-  /* the area */
-  ctx.beginPath();
-  for (const poly of polys) for (const ring of poly) { ring.forEach(([lon, lat], i) => { const [x, y] = px(lon, lat); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
-  ctx.fillStyle = sev.fill; ctx.globalAlpha = c.wash; ctx.fill('evenodd'); ctx.globalAlpha = 1;
-  ctx.strokeStyle = look === 'dark' ? 'rgba(6,10,20,0.75)' : sev.edge; ctx.lineWidth = 6.5 * big; ctx.stroke();
-  ctx.strokeStyle = sev.fill; ctx.lineWidth = 3.6 * big; ctx.stroke();
+  /* the areas: every one's colour, then every one's line, so that where two share the ground both can still be followed */
+  const shapes = list.map((x) => {
+    const path = new Path2D();
+    for (const poly of polygonsIn(x)) for (const ring of poly) { ring.forEach(([lon, lat], i) => { const [X, Y] = px(lon, lat); if (i) path.lineTo(X, Y); else path.moveTo(X, Y); }); path.closePath(); }
+    return [path, SEV[x.severity] || SEV.Yellow];
+  });
+  for (const [path, sev] of shapes) { ctx.fillStyle = sev.fill; ctx.globalAlpha = list.length > 1 ? c.wash * 0.8 : c.wash; ctx.fill(path, 'evenodd'); ctx.globalAlpha = 1; }
+  for (const [path, sev] of shapes) {
+    ctx.strokeStyle = look === 'dark' ? 'rgba(6,10,20,0.75)' : sev.edge; ctx.lineWidth = 6.5 * big; ctx.stroke(path);
+    ctx.strokeStyle = sev.fill; ctx.lineWidth = 3.6 * big; ctx.stroke(path);
+  }
+  const over = tags?.(px, at);
   /* names: the place asked for, then the largest inside the area, then the great cities outside it, faintly, to say where one is */
-  const used = [...taken], right = at.x + at.w - 12 * big, meets = (b) => used.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  const used = [...taken, ...(over?.boxes || [])], right = at.x + at.w - 12 * big, meets = (b) => used.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
   if (place) used.push(markPlace(ctx, place, px(place.lon, place.lat), { look, big, right }));
   let named = 0;
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-  const inside = (p) => insideGeometries(w.polygons, p[1], p[2]);
+  const inside = (p) => list.some((x) => insideGeometries(x.polygons, p[1], p[2]));
   const inIt = places.filter(inside).sort((a, b) => a[3] - b[3]), others = places.filter((p) => p[3] === 1 && !inside(p));
   for (const [list, faint] of [[inIt, false], [others, true]]) {
     for (const [name, lat, lon, tier] of list) {
@@ -159,6 +167,7 @@ async function drawMap(ctx, w, { look, at, pad, big, taken = [], most = 9, place
       ctx.lineWidth = 5.5 * big; ctx.strokeText(name, tx, y); ctx.fillText(name, tx, y); ctx.globalAlpha = 1;
     }
   }
+  over?.paint();
   ctx.restore();
 }
 /* a place marked on the map: a dot in the site's blue and its name on a plate. Gives the box it takes. */
@@ -321,10 +330,10 @@ async function draw(w, { shape, look, logo }) {
    2 Jan 2027, at the user's request: "pick lets say 3 warnings, and the 3 warnings will show all in 1 pick with the times, small description and their
    impact matrix". A heading, then a card for each: its own map (two warnings often cover the same ground), what it is, when, a short description and
    its matrix. In the tall picture the cards are rows, in the wide one columns, and every card has the same sizes. */
-export const MOST = 4;
+export const MOST = 4, MOST_ON_MAP = 8;
 /** In the order they begin, the more severe first where two begin together. */
 export const inOrder = (list) => [...list].sort((a, b) => (Date.parse(a.validFrom) || 0) - (Date.parse(b.validFrom) || 0) || ['Red', 'Amber', 'Yellow'].indexOf(a.severity) - ['Red', 'Amber', 'Yellow'].indexOf(b.severity));
-const COUNT = ['', 'One', 'Two', 'Three', 'Four'];
+const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
 /* the days they cover, "Saturday 2 to Monday 4 January" */
 function spanOf(list) {
   const from = Math.min(...list.map((w) => Date.parse(w.validFrom)).filter(Number.isFinite)), to = Math.max(...list.map((w) => Date.parse(w.validTo)).filter(Number.isFinite));
@@ -395,6 +404,121 @@ async function drawSeveral(list, { shape, look, logo }) {
   ctx.fillStyle = c.soft; ctx.textAlign = 'right'; ctx.font = font(tall ? 25 : 22, 600); ctx.fillText(sourceFor(list), W - (tall ? 56 : M), tall ? 1874 : 1039); ctx.textAlign = 'left';
   return canvas;
 }
+/* ── all of them on one map ─────────────────────────────────────────────────
+   2 Jan 2027, at the user's request: "have the warnings I select all in 1 map, with their names, and live times and severity". One large map with every
+   area on it, and for each warning a plate that says what it is, how severe and when, tied by a line to its own ground. The plates are placed on a
+   grid of 10 px: off the warned ground and near their own where there is room, never over one another or over where another one's line ends. */
+const G = 10;
+/* when it is in force, "Sat 18:00 – Sun 12:00"; the day once where it is one */
+const dayOnly = fmt({ weekday: 'short' });
+function spell(w) {
+  const a = w.validFrom ? new Date(w.validFrom) : null, b = w.validTo ? new Date(w.validTo) : null;
+  if (!a) return b ? `Until ${dayOnly.format(b)} ${hm.format(b)}` : 'In force';
+  return b ? `${dayOnly.format(a)} ${hm.format(a)} – ${dayLong.format(a) === dayLong.format(b) ? '' : `${dayOnly.format(b)} `}${hm.format(b)}` : `From ${dayOnly.format(a)} ${hm.format(a)}`;
+}
+/* the plates: where each goes and how it is drawn */
+function platesFor(ctx, list, c, s) {
+  const H = 128 * s, mark = 96 * s, sizes = list.map((w) => {
+    ctx.font = font(38 * s, 800); let wide = ctx.measureText(String(w.type || 'Weather')).width;
+    ctx.font = font(25 * s, 680); wide = Math.max(wide, ctx.measureText([`${w.severity || 'Yellow'} warning`, stormOf(w)].filter(Boolean).join(' · ')).width);
+    ctx.font = font(27 * s, 720); return [mark + 22 * s + Math.max(wide, ctx.measureText(spell(w)).width) + 26 * s, H];
+  });
+  return (px, at) => {
+    const gw = Math.ceil(at.w / G), gh = Math.ceil(at.h / G), owner = new Uint8Array(gw * gh);
+    /* which ground is warned, and by how many */
+    const cells = list.map((w) => {
+      const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.beginPath();
+      for (const poly of polygonsIn(w)) for (const ring of poly) { ring.forEach(([lon, lat], i) => { const [x, y] = px(lon, lat); if (i) g.lineTo((x - at.x) / G, (y - at.y) / G); else g.moveTo((x - at.x) / G, (y - at.y) / G); }); g.closePath(); }
+      g.fill('evenodd');
+      const d = g.getImageData(0, 0, gw, gh).data, on = new Uint8Array(gw * gh);
+      for (let i = 0; i < on.length; i += 1) if (d[i * 4 + 3] > 127) { on[i] = 1; owner[i] += 1; }
+      return on;
+    });
+    /* the middle of a warning's own ground: the cell furthest from its edge, on ground no other warning has if it has enough of that */
+    const middle = (on) => {
+      const deepest = (ok) => {
+        const d = new Float32Array(gw * gh); let best = 0, where = -1;
+        for (let i = 0; i < d.length; i += 1) d[i] = ok(i) ? 1e6 : 0;
+        for (let y = 0; y < gh; y += 1) for (let x = 0; x < gw; x += 1) { const i = y * gw + x; if (d[i]) d[i] = Math.min(d[i], (x ? d[i - 1] : 0) + 1, (y ? d[i - gw] : 0) + 1, (x && y ? d[i - gw - 1] : 0) + 1.4, (y && x < gw - 1 ? d[i - gw + 1] : 0) + 1.4); }
+        for (let y = gh - 1; y >= 0; y -= 1) for (let x = gw - 1; x >= 0; x -= 1) {
+          const i = y * gw + x; if (!d[i]) continue;
+          d[i] = Math.min(d[i], (x < gw - 1 ? d[i + 1] : 0) + 1, (y < gh - 1 ? d[i + gw] : 0) + 1, (x < gw - 1 && y < gh - 1 ? d[i + gw + 1] : 0) + 1.4, (y < gh - 1 && x ? d[i + gw - 1] : 0) + 1.4);
+          if (d[i] > best) { best = d[i]; where = i; }
+        }
+        return [best, where];
+      };
+      const own = deepest((i) => on[i] && owner[i] === 1), [, i] = own[0] >= 2.5 ? own : deepest((k) => on[k] === 1);
+      return i < 0 ? null : [at.x + ((i % gw) + 0.5) * G, at.y + (Math.floor(i / gw) + 0.5) * G];
+    };
+    const ends = cells.map(middle);
+    /* how much warned ground lies under a box: a table of sums */
+    const sum = new Float64Array((gw + 1) * (gh + 1));
+    for (let y = 0; y < gh; y += 1) for (let x = 0; x < gw; x += 1) sum[(y + 1) * (gw + 1) + x + 1] = (owner[y * gw + x] ? 1 : 0) + sum[y * (gw + 1) + x + 1] + sum[(y + 1) * (gw + 1) + x] - sum[y * (gw + 1) + x];
+    const under = (b) => { const X0 = Math.max(0, Math.floor((b[0] - at.x) / G)), Y0 = Math.max(0, Math.floor((b[1] - at.y) / G)), X1 = Math.min(gw, Math.ceil((b[2] - at.x) / G)), Y1 = Math.min(gh, Math.ceil((b[3] - at.y) / G)), q = gw + 1; return sum[Y1 * q + X1] - sum[Y0 * q + X1] - sum[Y1 * q + X0] + sum[Y0 * q + X0]; };
+    const hit = (p, q, gap) => p[0] - gap < q[2] && p[2] + gap > q[0] && p[1] - gap < q[3] && p[3] + gap > q[1], has = (b, [x, y], gap) => x > b[0] - gap && x < b[2] + gap && y > b[1] - gap && y < b[3] + gap;
+    const cross = (a, b, p, q) => { const o = (u, v, w) => Math.sign((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])); return o(a, b, p) !== o(a, b, q) && o(p, q, a) !== o(p, q, b); };
+    const through = (b, p, q) => has(b, p, 0) || has(b, q, 0) || cross([b[0], b[1]], [b[2], b[3]], p, q) || cross([b[2], b[1]], [b[0], b[3]], p, q);
+    const tie = (b, [x, y]) => [Math.max(b[0], Math.min(b[2], x)), Math.max(b[1], Math.min(b[3], y))], edge = 20 * s;
+    const put = (i, done) => {
+      const [w, h] = sizes[i], end = ends[i] || [at.x + at.w / 2, at.y + at.h / 2]; let best = null;
+      for (let y = at.y + edge; y + h <= at.y + at.h - edge; y += 20) for (let x = at.x + edge; x + w <= at.x + at.w - edge; x += 20) {
+        const b = [x, y, x + w, y + h], t = tie(b, end);
+        if (done.some((o) => hit(b, o.b, 14 * s) || through(b, o.t, o.end) || through(o.b, t, end) || cross(t, end, o.t, o.end)) || ends.some((e, k) => e && k !== i && has(b, e, 16 * s))) continue;
+        const cost = Math.hypot(t[0] - end[0], t[1] - end[1]) + under(b) * 2.2 / s ** 2 + (has(b, end, 0) ? 60 : 0);
+        if (!best || cost < best.cost) best = { b, t, end, cost, i, tied: !has(b, end, 10 * s) && !!ends[i] };
+      }
+      return best;
+    };
+    /* the order they are placed in decides who gets the good spots: every turn of the list is tried both ways, and the best whole is kept */
+    let plan = null;
+    for (let turn = 0; turn < list.length * 2; turn += 1) {
+      const order = list.map((_, i) => (i + turn) % list.length); if (turn >= list.length) order.reverse();
+      const done = []; let cost = 0;
+      for (const i of order) { const one = put(i, done); if (one) { done.push(one); cost += one.cost; } else cost += 1e5; }
+      if (!plan || cost < plan.cost) plan = { done, cost };
+    }
+    const paint = () => {
+      for (const { t, end, tied, i } of plan.done) {
+        if (!tied) continue;
+        const sev = SEV[list[i].severity] || SEV.Yellow;
+        ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...t); ctx.lineTo(...end); ctx.strokeStyle = c.halo; ctx.lineWidth = 9 * s; ctx.stroke(); ctx.strokeStyle = c.ink; ctx.lineWidth = 4 * s; ctx.stroke();
+        ctx.beginPath(); ctx.arc(end[0], end[1], 10 * s, 0, Math.PI * 2); ctx.fillStyle = sev.fill; ctx.fill(); ctx.lineWidth = 4.5 * s; ctx.strokeStyle = c.ink; ctx.stroke();
+      }
+      for (const { b: [x, y, x1, y1], i } of plan.done) {
+        const w = list[i], sev = SEV[w.severity] || SEV.Yellow, W = x1 - x, h = y1 - y, tx = x + mark + 20 * s;
+        ctx.save(); ctx.shadowColor = 'rgba(4,10,24,0.34)'; ctx.shadowBlur = 24 * s; ctx.shadowOffsetY = 7 * s; box(ctx, x, y, W, h, 24 * s, c.cell); ctx.restore();
+        ctx.save(); rounded(ctx, x, y, W, h, 24 * s); ctx.clip(); ctx.fillStyle = sev.fill; ctx.fillRect(x, y, mark, h); ctx.restore();
+        symbol(ctx, w.type, x + mark * 0.16, y + (h - mark * 0.68) / 2, mark * 0.68, sev.ink);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = c.ink; ctx.font = font(38 * s, 800); ctx.fillText(String(w.type || 'Weather'), tx, y + 45 * s);
+        ctx.fillStyle = c.soft; ctx.font = font(25 * s, 680); ctx.fillText([`${w.severity || 'Yellow'} warning`, stormOf(w)].filter(Boolean).join(' · '), tx, y + 76 * s);
+        ctx.fillStyle = c.ink; ctx.font = font(27 * s, 720); ctx.fillText(spell(w), tx, y + 110 * s);
+      }
+    };
+    /* nothing is named under a plate, or along its line */
+    const along = ({ t, end }) => { const n = Math.ceil(Math.hypot(end[0] - t[0], end[1] - t[1]) / 14) + 1, half = 15 * s; return Array.from({ length: n + 1 }, (_, k) => [t[0] + ((end[0] - t[0]) * k) / n, t[1] + ((end[1] - t[1]) * k) / n]).map(([x, y]) => [x - half, y - half, x + half, y + half]); };
+    return { boxes: [...plan.done.map((d) => d.b), ...plan.done.filter((d) => d.tied).flatMap(along)], paint };
+  };
+}
+async function drawOneMap(list, { shape, look, logo }) {
+  const canvas = document.createElement('canvas'), [W, H] = SIZE[shape], n = list.length, c = LOOK[look], ctx = canvas.getContext('2d'), tall = shape === 'tall';
+  canvas.width = W; canvas.height = H;
+  ctx.fillStyle = c.page; ctx.fillRect(0, 0, W, H);
+  const head = `${COUNT[n] || n} weather warnings`, zone = list.find((w) => w.validFrom), under = [spanOf(list), zone && `times in ${ukZone(new Date(zone.validFrom))}`].filter(Boolean).join(' · ');
+  const top = tall ? 250 : 124, foot = tall ? 1812 : 990, at = { x: 0, y: top, w: W, h: foot - top };
+  ctx.fillStyle = c.ink;
+  if (tall) { fitted(ctx, head, 72, 820, W - 112, 40); ctx.fillText(head, 56, 168); ctx.fillStyle = c.soft; ctx.font = font(33, 620); ctx.fillText(under, 56, 218); }
+  else { ctx.font = font(58, 820); ctx.fillText(head, 48, 84); const hw = ctx.measureText(head).width; ctx.fillStyle = c.soft; ctx.font = font(31, 620); ctx.fillText(under, 48 + hw + 26, 84); }
+  const s = tall ? (n > 5 ? 0.84 : n > 3 ? 1 : 1.16) : n > 5 ? 0.8 : n > 3 ? 0.92 : 1.02;
+  /* not so close that the country is lost: at least about six degrees of latitude from top to bottom */
+  await drawMap(ctx, list, { look, at, pad: tall ? [110, 120, 110, 120] : [60, 60, 60, 60], big: 1, most: n > 3 ? 6 : 8, close: at.h / 7.4, tags: platesFor(ctx, list, c, s) });
+  ctx.fillStyle = c.line; ctx.fillRect(0, top - 1, W, 2); ctx.fillRect(0, foot - 1, W, 2);
+  drawBrand(ctx, logo, tall ? 56 : 48, tall ? 1836 : 1010, tall ? 0.95 : 0.84, c);
+  ctx.fillStyle = c.soft; ctx.textAlign = 'right'; ctx.font = font(tall ? 25 : 22, 600); ctx.fillText(sourceFor(list), W - (tall ? 56 : 48), tall ? 1874 : 1043); ctx.textAlign = 'left';
+  return canvas;
+}
 /* who issued them: one name where it is one */
 function sourceFor(list) {
   const own = list.filter((w) => w.isManual).length;
@@ -409,12 +533,12 @@ export async function drawWarningPicture(w, { shape = 'tall', look = 'light', lo
   const logo = (logoUrl ? await loadImage(logoUrl) : null) || await loadImage('/logo.png');
   return draw(w, { shape, look, logo });
 }
-/** Two to four warnings in one picture; one alone is the picture of it above. */
-export async function drawWarningsPicture(list, { shape = 'tall', look = 'light', logoUrl = '' } = {}) {
+/** Several warnings in one picture: a card for each (two to four), or `onMap` all on one map (up to eight); one alone is the picture of it above. */
+export async function drawWarningsPicture(list, { shape = 'tall', look = 'light', logoUrl = '', onMap = false } = {}) {
   if (list.length < 2) return drawWarningPicture(list[0], { shape, look, logoUrl });
   await fontsReady();
   const logo = (logoUrl ? await loadImage(logoUrl) : null) || await loadImage('/logo.png');
-  return drawSeveral(inOrder(list).slice(0, MOST), { shape, look, logo });
+  return onMap ? drawOneMap(inOrder(list).slice(0, MOST_ON_MAP), { shape, look, logo }) : drawSeveral(inOrder(list).slice(0, MOST), { shape, look, logo });
 }
 
 /** Only the map of a warning's area, `width` × `height` on the page, with a place marked: for Location Weather. Gives a canvas. */

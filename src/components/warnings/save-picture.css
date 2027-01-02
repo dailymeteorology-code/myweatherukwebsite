@@ -28,7 +28,9 @@
 .sp-which button.is-on em { background: #1d74c4; box-shadow: none; }
 .sp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sp-row button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 48px; padding: 12px 8px; border: 0; border-radius: 14px; background: var(--band); box-shadow: inset 0 0 0 1px transparent; color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
-.sp-row + .sp-row button { flex-direction: row; }
+.sp-row.is-plain button, .sp-lay button { flex-direction: row; }
+.sp-lay button { padding-inline: 6px; gap: 8px; }
+.sp-lay b { font-size: 14px; white-space: nowrap; }
 .sp-row button.is-on { box-shadow: inset 0 0 0 2.5px #1d74c4; }
 .sp.is-dark .sp-row button.is-on { box-shadow: inset 0 0 0 2.5px #56b6f5; }
 .sp-row b { display: block; font-size: 15px; font-weight: 720; }
@@ -47,6 +49,8 @@
   .sp-choose { align-self: end; gap: 8px; min-width: 0; }
   /* the warnings to choose from, in one row that scrolls sideways */
   .sp-box:has(.sp-which) .sp-stage { height: calc(100dvh - 424px); }
+  .sp-box:has(.sp-lay) .sp-stage { height: calc(100dvh - 480px); }
+  .sp-lay button { min-height: 46px; }
   .sp-which { min-width: 0; }
   .sp-which > div { display: flex; gap: 7px; margin: 0 -14px; padding: 2px 14px; max-height: none; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
   .sp-which > div::-webkit-scrollbar { display: none; }
