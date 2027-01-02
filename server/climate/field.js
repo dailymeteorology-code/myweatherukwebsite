@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = 2;                                            // raise when the fields are made another way
+const VERSION = 3;                                            // raise when the fields are made another way
 export const MAP_VARS = {
   Tmean: { ratio: false, normal: 0, st: (r) => (r.tmax != null && r.tmin != null ? (r.tmax + r.tmin) / 2 : null) },
   Tmax: { ratio: false, normal: 1, st: (r) => r.tmax },
@@ -169,7 +169,27 @@ function stationAnomalies(stations, v, y, m) {
 
 /* ── the day record ── */
 const fileOf = (dir, y, m) => path.join(dir, `days-${y}-${String(m + 1).padStart(2, '0')}.bin`);
-/** A month's mean high, mean low and rain on the squares, or null unless every day of it is there. */
+const beside = new Map();                                     // square -> the nearest one that had a value, last time
+/** Fills the squares without a value (NaN) from the nearest one that has: { square: that one } for those more than 12 km from any. */
+function fill(q) {
+  const { xy, n } = grid(), far = new Map(), gaps = [];
+  for (let i = 0; i < n; i++) if (Number.isNaN(q[i])) gaps.push(i);
+  if (gaps.length === n) return null;
+  const from = gaps.map((i) => {
+    let at = beside.get(i);
+    if (at == null || Number.isNaN(q[at])) {
+      let best = Infinity;
+      for (let k = 0; k < n; k++) { if (Number.isNaN(q[k])) continue; const d = (xy[2 * i] - xy[2 * k]) ** 2 + (xy[2 * i + 1] - xy[2 * k + 1]) ** 2; if (d < best) { best = d; at = k; } }
+      beside.set(i, at);
+    }
+    return at;
+  });
+  gaps.forEach((i, g) => { const k = from[g]; if ((xy[2 * i] - xy[2 * k]) ** 2 + (xy[2 * i + 1] - xy[2 * k + 1]) ** 2 > 144) far.set(i, k); });
+  const v = from.map((k) => q[k]);
+  gaps.forEach((i, g) => { q[i] = v[g]; });
+  return far;
+}
+/** A month's mean high, mean low and rain on the squares, or null unless every day of it is there. `far`: where it has no rain at all (the radar does not reach Shetland). */
 export function recordMonth(dir, y, m) {
   let b;
   try { b = fs.readFileSync(fileOf(dir, y, m)); } catch { return null; }
@@ -187,8 +207,8 @@ export function recordMonth(dir, y, m) {
     }
   }
   if (days < D) return null;                                   // a month still going on has its days, but not all filled
-  for (const q of out) for (let i = 0; i < n; i++) if (Number.isNaN(q[i])) q[i] = i ? q[i - 1] : 0;   // a few specks of coast: the square next to it
-  return Object.fromEntries(h.fields.map((f, i) => [f, out[i]]));
+  const far = out.map(fill);
+  return far.includes(null) ? null : { ...Object.fromEntries(h.fields.map((f, i) => [f, out[i]])), far: far[h.fields.indexOf('rain')] };
 }
 const ofVar = (rec, v) => { if (v === 'Tmax') return rec.tmax; if (v === 'Tmin') return rec.tmin; if (v === 'Rainfall') return rec.rain; return rec.tmax.map((x, i) => (x + rec.tmin[i]) / 2); };
 const recordFiles = (dir) => { try { return fs.readdirSync(dir).filter((f) => /^days-\d{4}-\d{2}\.bin$/.test(f)).sort(); } catch { return []; } };
@@ -220,7 +240,7 @@ export function recordPack(v, { regions, stations, recordDir, keepDir }) {
     const rec = recordMonth(recordDir, y, m);
     if (!rec) continue;
     const target = districtAnomalies(regions, v, y, m), q = ofVar(rec, v), N = normals[normal][m];
-    all.push({ y, m, target, sm: target && official(v, target, null, m), p: q, N });
+    all.push({ y, m, target, sm: target && official(v, target, null, m), p: q, N, far: v === 'Rainfall' ? rec.far : new Map() });
   }
   const full = all.filter((x) => x.sm), lean = new Float32Array(n);
   for (let i = 0; i < n; i++) {                                // what the record always has too much or too little of
@@ -232,12 +252,15 @@ export function recordPack(v, { regions, stations, recordDir, keepDir }) {
   for (const x of all) {
     const f = new Float32Array(n);
     for (let i = 0; i < n; i++) f[i] = ratio ? Math.max(x.p[i] / lean[i] / x.N[i], 0.003) : x.p[i] - x.N[i] - lean[i];
+    for (const [i, k] of x.far) f[i] = f[k];                   // where the radar does not reach: as wet for the place as the nearest square that is measured
     /* the record by itself is as smooth as the other months are */
     let a = ratio ? blur(f.map((q) => Math.log(q)), 5).map((q) => Math.exp(q)) : blur(f, 6);
     if (x.sm) {
       const d = blur(f.map((q, i) => (ratio ? Math.log(q / Math.max(x.sm[i], 0.003)) : q - x.sm[i])), ratio ? 5 : 8);
       a = x.sm.map((q, i) => (ratio ? q * Math.exp(0.85 * d[i]) : q + 0.8 * d[i]));
-      heedStations(a, stationAnomalies(stations, v, x.y, x.m), ratio ? 30 : 40, ratio, ratio ? 0.4 : 0.8);
+      const seen = stationAnomalies(stations, v, x.y, x.m);
+      if (x.far.size) { const o = official(v, x.target, seen, x.m); for (const i of x.far.keys()) a[i] = o[i]; }   // or, once they are out, as the official figures and the stations have it
+      heedStations(a, seen, ratio ? 30 : 40, ratio, ratio ? 0.4 : 0.8);
       settle(a, x.target, ratio, ratio ? x.N : null, 8);
     }
     out[`${x.y}-${String(x.m + 1).padStart(2, '0')}`] = { a, done: !!x.sm };

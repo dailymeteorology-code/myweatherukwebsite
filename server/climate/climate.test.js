@@ -46,10 +46,10 @@ test('each district’s mean on the map is the Met Office’s', () => {
 
 test('a month of the day record, and the figures it stands in for', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'climate-')), cells = 94622;
-  const write = (month, hi, lo, rain, days) => {
+  const write = (month, hi, lo, rain, days, unseen = () => false) => {
     const h0 = Buffer.from(JSON.stringify({ cells, fields: ['tmax', 'tmin', 'rain'], days: Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`) })), l = Buffer.alloc(4), a = new Int16Array(cells * 3 * days);
     l.writeUInt32LE(h0.length);
-    for (let c = 0; c < cells; c++) for (let d = 0; d < days; d++) { a[(c * 3) * days + d] = hi * 10; a[(c * 3 + 1) * days + d] = lo * 10; a[(c * 3 + 2) * days + d] = rain * 10; }
+    for (let c = 0; c < cells; c++) for (let d = 0; d < days; d++) { a[(c * 3) * days + d] = hi * 10; a[(c * 3 + 1) * days + d] = lo * 10; a[(c * 3 + 2) * days + d] = unseen(c) ? -32768 : rain * 10; }
     fs.writeFileSync(path.join(dir, `days-${month}.bin`), Buffer.concat([l, h0, Buffer.from(a.buffer)]));
   };
   try {
@@ -64,6 +64,18 @@ test('a month of the day record, and the figures it stands in for', () => {
     near(own['2026-02'].UK, 8, 0.3);
     assert.ok(fs.existsSync(path.join(dir, 'keep', 'months-Tmean.bin')), 'kept for the next time');
     assert.deepEqual(unofficialFigures('Tmean', { regions, stations: [], recordDir: dir, keepDir: path.join(dir, 'keep') }), own, 'and the same when read back');
+    /* where the radar does not reach there is no rain in the record: that is not a dry month */
+    const g = grid(), far = new Set();
+    for (let i = 0; i < g.n; i++) if (g.head.north / 1000 - g.xy[2 * i + 1] > 1100) far.add(g.near[i]);
+    write('2026-02', 12, 4, 3, 28, (c) => far.has(c));
+    const wet = regionsWith(84, () => Array(12).fill(84)), some = [...Array(g.n).keys()].filter((i) => far.has(g.near[i]));
+    assert.ok(some.length > 400);
+    const r2 = periodMap('Rainfall', 2026, 1, 1, { regions: wet, stations: [], recordDir: dir, keepDir: null });
+    assert.deepEqual(r2.from, ['both']);
+    some.forEach((i) => near(r2.a[i], 1, 0.15, 'Shetland'));
+    const r3 = periodMap('Rainfall', 2026, 1, 1, { regions: regionsWith(84, () => Array(12).fill(null)), stations: [], recordDir: dir, keepDir: null });
+    assert.deepEqual(r3.from, ['record']);
+    some.forEach((i) => assert.ok(r3.a[i] > 0.3, 'nor in a month the official figures are not in'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
