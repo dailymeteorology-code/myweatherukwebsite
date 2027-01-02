@@ -1,0 +1,747 @@
+{
+ "year": 2026,
+ "source": "The airports' own reports (METAR), from Iowa State University's archive",
+ "airports": [
+  {
+   "id": "EGAA",
+   "name": "Belfast International Airport",
+   "lat": 54.663,
+   "lon": -6.226,
+   "hours": 0.998,
+   "gust": {
+    "mph": 61,
+    "day": "2026-10-25",
+    "time": "00:20"
+   },
+   "snow": 7
+  },
+  {
+   "id": "EGAC",
+   "name": "Belfast City Airport",
+   "lat": 54.614,
+   "lon": -5.873,
+   "hours": 0.999,
+   "gust": {
+    "mph": 55,
+    "day": "2026-04-04",
+    "time": "20:50"
+   },
+   "snow": 8
+  },
+  {
+   "id": "EGAE",
+   "name": "City of Derry Airport",
+   "lat": 55.043,
+   "lon": -7.161,
+   "hours": 0.646,
+   "gust": {
+    "mph": 60,
+    "day": "2026-10-25",
+    "time": "12:20"
+   },
+   "snow": 7
+  },
+  {
+   "id": "EGBB",
+   "name": "Birmingham Airport",
+   "lat": 52.46,
+   "lon": -1.758,
+   "hours": 0.999,
+   "gust": {
+    "mph": 43,
+    "day": "2026-05-13",
+    "time": "13:20"
+   },
+   "snow": 10
+  },
+  {
+   "id": "EGCC",
+   "name": "Manchester Airport",
+   "lat": 53.354,
+   "lon": -2.275,
+   "hours": 1.0,
+   "gust": {
+    "mph": 47,
+    "day": "2026-03-29",
+    "time": "20:20"
+   },
+   "snow": 7
+  },
+  {
+   "id": "EGDM",
+   "name": "Boscombe Down",
+   "lat": 51.162,
+   "lon": -1.755,
+   "hours": 1.0,
+   "gust": {
+    "mph": 51,
+    "day": "2026-10-23",
+    "time": "12:20"
+   },
+   "snow": 6
+  },
+  {
+   "id": "EGDR",
+   "name": "Culdrose",
+   "lat": 50.084,
+   "lon": -5.257,
+   "hours": 0.999,
+   "gust": {
+    "mph": 90,
+    "day": "2026-01-08",
+    "time": "18:50"
+   },
+   "snow": 1
+  },
+  {
+   "id": "EGDY",
+   "name": "Yeovilton",
+   "lat": 51.006,
+   "lon": -2.643,
+   "hours": 0.997,
+   "gust": {
+    "mph": 56,
+    "day": "2026-10-23",
+    "time": "13:50"
+   },
+   "snow": 0
+  },
+  {
+   "id": "EGFF",
+   "name": "Cardiff Airport",
+   "lat": 51.397,
+   "lon": -3.343,
+   "hours": 1.0,
+   "gust": {
+    "mph": 49,
+    "day": "2026-03-25",
+    "time": "04:50"
+   },
+   "snow": 1
+  },
+  {
+   "id": "EGGD",
+   "name": "Bristol Airport",
+   "lat": 51.383,
+   "lon": -2.719,
+   "hours": 0.999,
+   "gust": {
+    "mph": 49,
+    "day": "2026-12-26",
+    "time": "13:20"
+   },
+   "snow": 5
+  },
+  {
+   "id": "EGGP",
+   "name": "Liverpool Airport",
+   "lat": 53.333,
+   "lon": -2.85,
+   "hours": 0.995,
+   "gust": {
+    "mph": 59,
+    "day": "2026-10-25",
+    "time": "01:50"
+   },
+   "snow": 4
+  },
+  {
+   "id": "EGGW",
+   "name": "Luton Airport",
+   "lat": 51.875,
+   "lon": -0.368,
+   "hours": 1.0,
+   "gust": {
+    "mph": 52,
+    "day": "2026-10-24",
+    "time": "22:20"
+   },
+   "snow": 8
+  },
+  {
+   "id": "EGHH",
+   "name": "Bournemouth Airport",
+   "lat": 50.779,
+   "lon": -1.836,
+   "hours": 0.772,
+   "gust": {
+    "mph": 58,
+    "day": "2026-10-23",
+    "time": "16:20"
+   },
+   "snow": 1
+  },
+  {
+   "id": "EGHI",
+   "name": "Southampton Airport",
+   "lat": 50.955,
+   "lon": -1.356,
+   "hours": 1.0,
+   "gust": {
+    "mph": 52,
+    "day": "2026-04-05",
+    "time": "00:20"
+   },
+   "snow": 1
+  },
+  {
+   "id": "EGHQ",
+   "name": "Newquay Airport",
+   "lat": 50.441,
+   "lon": -4.995,
+   "hours": 0.998,
+   "gust": {
+    "mph": 84,
+    "day": "2026-01-08",
+    "time": "19:20"
+   },
+   "snow": 2
+  },
+  {
+   "id": "EGKB",
+   "name": "Biggin Hill Airport",
+   "lat": 51.329,
+   "lon": 0.032,
+   "hours": 0.997,
+   "gust": {
+    "mph": 52,
+    "day": "2026-03-12",
+    "time": "20:20"
+   },
+   "snow": 5
+  },
+  {
+   "id": "EGKK",
+   "name": "Gatwick Airport",
+   "lat": 51.148,
+   "lon": -0.19,
+   "hours": 1.0,
+   "gust": {
+    "mph": 44,
+    "day": "2026-10-23",
+    "time": "15:20"
+   },
+   "snow": 4
+  },
+  {
+   "id": "EGLC",
+   "name": "London City Airport",
+   "lat": 51.505,
+   "lon": 0.055,
+   "hours": 1.0,
+   "gust": {
+    "mph": 49,
+    "day": "2026-10-24",
+    "time": "23:50"
+   },
+   "snow": 2
+  },
+  {
+   "id": "EGLL",
+   "name": "Heathrow Airport",
+   "lat": 51.478,
+   "lon": -0.461,
+   "hours": 1.0,
+   "gust": {
+    "mph": 47,
+    "day": "2026-04-04",
+    "time": "23:20"
+   },
+   "snow": 2
+  },
+  {
+   "id": "EGMC",
+   "name": "Southend Airport",
+   "lat": 51.571,
+   "lon": 0.696,
+   "hours": 0.795,
+   "gust": {
+    "mph": 47,
+    "day": "2026-03-12",
+    "time": "15:20"
+   },
+   "snow": 1
+  },
+  {
+   "id": "EGMD",
+   "name": "Lydd Airport",
+   "lat": 50.956,
+   "lon": 0.939,
+   "hours": 0.993,
+   "gust": {
+    "mph": 60,
+    "day": "2026-10-24",
+    "time": "19:50"
+   },
+   "snow": 2
+  },
+  {
+   "id": "EGNH",
+   "name": "Blackpool Airport",
+   "lat": 53.774,
+   "lon": -3.039,
+   "hours": 0.597,
+   "gust": {
+    "mph": 59,
+    "day": "2026-10-25",
+    "time": "06:50"
+   },
+   "snow": 1
+  },
+  {
+   "id": "EGNJ",
+   "name": "Humberside Airport",
+   "lat": 53.574,
+   "lon": -0.351,
+   "hours": 0.998,
+   "gust": {
+    "mph": 58,
+    "day": "2026-10-25",
+    "time": "11:20"
+   },
+   "snow": 5
+  },
+  {
+   "id": "EGNM",
+   "name": "Leeds Bradford Airport",
+   "lat": 53.862,
+   "lon": -1.665,
+   "hours": 0.904,
+   "gust": {
+    "mph": 66,
+    "day": "2026-10-25",
+    "time": "15:20"
+   },
+   "snow": 12
+  },
+  {
+   "id": "EGNT",
+   "name": "Newcastle Airport",
+   "lat": 55.038,
+   "lon": -1.692,
+   "hours": 0.999,
+   "gust": {
+    "mph": 66,
+    "day": "2026-04-05",
+    "time": "01:20"
+   },
+   "snow": 9
+  },
+  {
+   "id": "EGNV",
+   "name": "Teesside Airport",
+   "lat": 54.509,
+   "lon": -1.429,
+   "hours": 0.993,
+   "gust": {
+    "mph": 61,
+    "day": "2026-10-25",
+    "time": "12:20"
+   },
+   "snow": 7
+  },
+  {
+   "id": "EGNX",
+   "name": "East Midlands Airport",
+   "lat": 52.831,
+   "lon": -1.328,
+   "hours": 0.998,
+   "gust": {
+    "mph": 53,
+    "day": "2026-10-25",
+    "time": "15:20"
+   },
+   "snow": 7
+  },
+  {
+   "id": "EGOS",
+   "name": "Shawbury",
+   "lat": 52.795,
+   "lon": -2.665,
+   "hours": 0.999,
+   "gust": {
+    "mph": 54,
+    "day": "2026-04-04",
+    "time": "23:20"
+   },
+   "snow": 9
+  },
+  {
+   "id": "EGOV",
+   "name": "Valley on Anglesey",
+   "lat": 53.253,
+   "lon": -4.537,
+   "hours": 1.0,
+   "gust": {
+    "mph": 64,
+    "day": "2026-04-11",
+    "time": "17:20"
+   },
+   "snow": 3
+  },
+  {
+   "id": "EGPA",
+   "name": "Kirkwall Airport",
+   "lat": 58.954,
+   "lon": -2.901,
+   "hours": 0.996,
+   "gust": {
+    "mph": 68,
+    "day": "2026-10-25",
+    "time": "15:20"
+   },
+   "snow": 39
+  },
+  {
+   "id": "EGPB",
+   "name": "Sumburgh Airport",
+   "lat": 59.879,
+   "lon": -1.296,
+   "hours": 0.997,
+   "gust": {
+    "mph": 64,
+    "day": "2026-03-24",
+    "time": "03:20"
+   },
+   "snow": 25
+  },
+  {
+   "id": "EGPC",
+   "name": "Wick Airport",
+   "lat": 58.459,
+   "lon": -3.093,
+   "hours": 0.993,
+   "gust": {
+    "mph": 75,
+    "day": "2026-10-25",
+    "time": "13:20"
+   },
+   "snow": 15
+  },
+  {
+   "id": "EGPD",
+   "name": "Aberdeen Airport",
+   "lat": 57.205,
+   "lon": -2.205,
+   "hours": 1.0,
+   "gust": {
+    "mph": 66,
+    "day": "2026-10-25",
+    "time": "11:50"
+   },
+   "snow": 18
+  },
+  {
+   "id": "EGPE",
+   "name": "Inverness Airport",
+   "lat": 57.542,
+   "lon": -4.048,
+   "hours": 0.996,
+   "gust": {
+    "mph": 61,
+    "day": "2026-10-25",
+    "time": "10:50"
+   },
+   "snow": 15
+  },
+  {
+   "id": "EGPF",
+   "name": "Glasgow Airport",
+   "lat": 55.872,
+   "lon": -4.433,
+   "hours": 1.0,
+   "gust": {
+    "mph": 62,
+    "day": "2026-10-24",
+    "time": "22:50"
+   },
+   "snow": 12
+  },
+  {
+   "id": "EGPH",
+   "name": "Edinburgh Airport",
+   "lat": 55.95,
+   "lon": -3.35,
+   "hours": 1.0,
+   "gust": {
+    "mph": 56,
+    "day": "2026-10-24",
+    "time": "21:50"
+   },
+   "snow": 9
+  },
+  {
+   "id": "EGPI",
+   "name": "Islay Airport",
+   "lat": 55.682,
+   "lon": -6.257,
+   "hours": 0.748,
+   "gust": {
+    "mph": 63,
+    "day": "2026-10-25",
+    "time": "13:20"
+   },
+   "snow": 7
+  },
+  {
+   "id": "EGPK",
+   "name": "Prestwick Airport",
+   "lat": 55.509,
+   "lon": -4.587,
+   "hours": 0.999,
+   "gust": {
+    "mph": 69,
+    "day": "2026-10-25",
+    "time": "02:20"
+   },
+   "snow": 2
+  },
+  {
+   "id": "EGPL",
+   "name": "Benbecula Airport",
+   "lat": 57.481,
+   "lon": -7.363,
+   "hours": 0.989,
+   "gust": {
+    "mph": 76,
+    "day": "2026-10-25",
+    "time": "03:20"
+   },
+   "snow": 13
+  },
+  {
+   "id": "EGPN",
+   "name": "Dundee Airport",
+   "lat": 56.453,
+   "lon": -3.026,
+   "hours": 0.552,
+   "gust": {
+    "mph": 70,
+    "day": "2026-10-25",
+    "time": "10:50"
+   },
+   "snow": 4
+  },
+  {
+   "id": "EGPO",
+   "name": "Stornoway Airport",
+   "lat": 58.216,
+   "lon": -6.331,
+   "hours": 0.992,
+   "gust": {
+    "mph": 84,
+    "day": "2026-10-25",
+    "time": "08:20"
+   },
+   "snow": 36
+  },
+  {
+   "id": "EGPU",
+   "name": "Tiree Airport",
+   "lat": 56.5,
+   "lon": -6.881,
+   "hours": 0.828,
+   "gust": {
+    "mph": 72,
+    "day": "2026-10-24",
+    "time": "22:50"
+   },
+   "snow": 4
+  },
+  {
+   "id": "EGQL",
+   "name": "Leuchars",
+   "lat": 56.377,
+   "lon": -2.862,
+   "hours": 0.999,
+   "gust": {
+    "mph": 60,
+    "day": "2026-10-25",
+    "time": "13:50"
+   },
+   "snow": 6
+  },
+  {
+   "id": "EGQS",
+   "name": "Lossiemouth",
+   "lat": 57.711,
+   "lon": -3.324,
+   "hours": 1.0,
+   "gust": {
+    "mph": 64,
+    "day": "2026-10-25",
+    "time": "09:50"
+   },
+   "snow": 17
+  },
+  {
+   "id": "EGSH",
+   "name": "Norwich Airport",
+   "lat": 52.676,
+   "lon": 1.283,
+   "hours": 1.0,
+   "gust": {
+    "mph": 53,
+    "day": "2026-10-25",
+    "time": "13:20"
+   },
+   "snow": 7
+  },
+  {
+   "id": "EGSS",
+   "name": "Stansted Airport",
+   "lat": 51.881,
+   "lon": 0.223,
+   "hours": 1.0,
+   "gust": {
+    "mph": 44,
+    "day": "2026-03-12",
+    "time": "17:50"
+   },
+   "snow": 13
+  },
+  {
+   "id": "EGTE",
+   "name": "Exeter Airport",
+   "lat": 50.737,
+   "lon": -3.406,
+   "hours": 0.7,
+   "gust": {
+    "mph": 51,
+    "day": "2026-01-23",
+    "time": "16:50"
+   },
+   "snow": 1
+  },
+  {
+   "id": "EGTK",
+   "name": "Oxford Airport",
+   "lat": 51.837,
+   "lon": -1.32,
+   "hours": 0.723,
+   "gust": {
+    "mph": 49,
+    "day": "2026-03-12",
+    "time": "18:20"
+   },
+   "snow": 2
+  },
+  {
+   "id": "EGUB",
+   "name": "Benson",
+   "lat": 51.62,
+   "lon": -1.099,
+   "hours": 0.999,
+   "gust": {
+    "mph": 52,
+    "day": "2026-12-26",
+    "time": "14:50"
+   },
+   "snow": 4
+  },
+  {
+   "id": "EGUL",
+   "name": "Lakenheath",
+   "lat": 52.409,
+   "lon": 0.561,
+   "hours": 0.965,
+   "gust": {
+    "mph": 58,
+    "day": "2026-03-24",
+    "time": "22:17"
+   },
+   "snow": 5
+  },
+  {
+   "id": "EGUN",
+   "name": "Mildenhall",
+   "lat": 52.362,
+   "lon": 0.486,
+   "hours": 0.965,
+   "gust": {
+    "mph": 51,
+    "day": "2026-12-26",
+    "time": "16:15"
+   },
+   "snow": 3
+  },
+  {
+   "id": "EGVN",
+   "name": "Brize Norton",
+   "lat": 51.758,
+   "lon": -1.578,
+   "hours": 0.999,
+   "gust": {
+    "mph": 46,
+    "day": "2026-03-12",
+    "time": "12:50"
+   },
+   "snow": 5
+  },
+  {
+   "id": "EGVO",
+   "name": "Odiham",
+   "lat": 51.239,
+   "lon": -0.945,
+   "hours": 0.999,
+   "gust": {
+    "mph": 55,
+    "day": "2026-03-12",
+    "time": "20:50"
+   },
+   "snow": 4
+  },
+  {
+   "id": "EGWU",
+   "name": "Northolt",
+   "lat": 51.552,
+   "lon": -0.417,
+   "hours": 1.0,
+   "gust": {
+    "mph": 54,
+    "day": "2026-10-25",
+    "time": "13:20"
+   },
+   "snow": 6
+  },
+  {
+   "id": "EGXC",
+   "name": "Coningsby",
+   "lat": 53.094,
+   "lon": -0.173,
+   "hours": 1.0,
+   "gust": {
+    "mph": 52,
+    "day": "2026-03-12",
+    "time": "13:50"
+   },
+   "snow": 5
+  },
+  {
+   "id": "EGXE",
+   "name": "Leeming",
+   "lat": 54.297,
+   "lon": -1.533,
+   "hours": 0.999,
+   "gust": {
+    "mph": 60,
+    "day": "2026-04-04",
+    "time": "22:50"
+   },
+   "snow": 13
+  },
+  {
+   "id": "EGXW",
+   "name": "Waddington",
+   "lat": 53.175,
+   "lon": -0.523,
+   "hours": 0.999,
+   "gust": {
+    "mph": 54,
+    "day": "2026-03-12",
+    "time": "13:20"
+   },
+   "snow": 6
+  }
+ ]
+}

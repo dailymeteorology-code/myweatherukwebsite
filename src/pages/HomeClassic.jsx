@@ -27,6 +27,7 @@ import CityConditions from '@/components/home/CityConditions';
 import WarningsRefreshBadge from '@/components/home/WarningsRefreshBadge';
 import { ConditionChips, ThunderstormRisks } from '@/components/graphics/GraphicMeta';
 import { useTheme } from '@/components/ThemeContext';
+import { WrappedButton } from '@/components/wrapped/Entry';
 
 // ─── Theme CSS injection ──────────────────────────────────────────────────────
 const THEME_STYLES = `
@@ -738,6 +739,8 @@ export default function HomeClassic() {
                 </motion.button>
               )}
             </AnimatePresence>
+            {/* MyWeather Wrapped again, after it has opened by itself (components/wrapped) */}
+            <WrappedButton />
           </motion.div>
         </header>
 

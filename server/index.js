@@ -43,10 +43,12 @@ import { mountScenarios } from './scenarios/api.js';
 import { startLiveScenarios } from './scenarios/live/index.js';
 import { mountPastFuture } from './pastFuture/index.js';
 import { mountClimateMap } from './climate/index.js';
+import { mountYear } from './climate/year.js';
+import { startStory } from './climate/story2026.js';
 import { mountModelData } from './modelData.js';
 import { mountLiveData } from './livedata/index.js';
 import { mountStudioTemperature } from './studioTemperature.js';
-import { mountLocationWeather, nowcastFor } from './locationWeather.js';
+import { cellOf, mountLocationWeather, nowcastFor } from './locationWeather.js';
 import { mountNotify } from './notify/index.js';
 import { mountWorldConditions } from './worldConditions.js';
 import { mountPatterns } from './patterns/index.js';
@@ -505,6 +507,8 @@ mountTcmArchive(app, { lightning });
 mountScenarios(app);
 mountPastFuture(app);
 mountClimateMap(app);
+mountYear(app, { cellOf });       // a place's own look back at 2026, for the News story and MyWeather Wrapped (2 Jan 2027)
+startStory(db);                   // ... and that story follows the Met Office's December figures by itself
 mountModelData(app);
 mountLiveData(app);               // the Live Data page: Europe's radar, the satellite's pieces (2 Jan 2027)
 mountStudioTemperature(app);

@@ -1,0 +1,9 @@
+/* Entry.jsx: the button on the home page and the card on a phone's Location Weather */
+.ywe-button { display: inline-flex; align-items: center; gap: 10px; min-height: 42px; margin: clamp(18px, 3.5vw, 28px) 0 0 10px; padding: 0 20px 0 8px; border: 0; border-radius: 99px; background: #141033; color: #fff; font-size: 0.9rem; font-weight: 660; line-height: 1.2; font-family: inherit; cursor: pointer; vertical-align: top; transition: background 0.15s; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+.ywe-button:hover { background: #2b1f78; } .ywe-button:focus-visible, .ywe-card:focus-visible { outline: 3px solid #8a5cff; outline-offset: 3px; }
+.ywe-mark { width: 28px; height: 28px; }
+.ywe-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 152px; padding: 18px 20px; overflow: hidden; border: 0; border-radius: 26px; background: #141033; color: #fff; font-family: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.ywe-rings { position: absolute; right: -92px; bottom: -118px; width: 320px; height: 320px; }
+.ywe-card > :not(.ywe-rings) { position: relative; } .ywe-kicker { font-size: 15px; font-weight: 660; line-height: 1.3; }
+.ywe-card b { max-width: 78%; margin: 2px 0 auto; font-size: 27px; font-weight: 840; letter-spacing: -0.042em; line-height: 1.08; text-wrap: balance; overflow-wrap: break-word; }
+.ywe-go { display: inline-flex; align-items: center; gap: 8px; height: 40px; margin-top: 16px; padding: 0 18px 0 15px; border-radius: 20px; background: #fff; color: #1a1246; font-size: 15.5px; font-weight: 740; } .ywe-go svg { width: 15px; height: 15px; fill: currentColor; }

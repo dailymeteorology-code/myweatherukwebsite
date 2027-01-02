@@ -21,7 +21,7 @@ import { DAYREC_DATA } from '../dayRecord.js';
 import { climate, stations, CLIMATE_VARS } from '../pastFuture/index.js';
 import { MAP_VARS, SUMMED, COUNTRIES, grid, periodMonths, daysIn } from './field.js';
 
-const KEEP = process.env.CLIMATE_DATA || path.join(path.dirname(DAYREC_DATA), 'climate');
+export const KEEP = process.env.CLIMATE_DATA || path.join(path.dirname(DAYREC_DATA), 'climate');
 const id = (y, m) => `${y}-${String(m + 1).padStart(2, '0')}`;
 const SEASON = { 11: 'win', 2: 'spr', 5: 'sum', 8: 'aut' };
 
@@ -65,7 +65,7 @@ const stamp = () => { try { return fs.readdirSync(DAYREC_DATA).filter((f) => /^d
 
 /* the series with the months the Met Office has still to give put in from the day record, kept until either changes */
 const series = new Map();
-async function seriesOf(v) {
+export async function seriesOf(v) {
   const [c, st] = await Promise.all([climate(v), stations().catch(() => [])]), key = `${c.updated}|${st.length}|${MAP_VARS[v].normal == null ? '' : `${new Date().toISOString().slice(0, 7)}${stamp()}`}`;
   const hit = series.get(v);
   if (hit?.key === key) return hit.value;

@@ -294,6 +294,9 @@ function doTitle() {
   if (titleSrc) document.title = out;
 }
 
+/** A piece of English in the language on the page, for words drawn in a picture, which the observer never sees. */
+export const said = (s) => translate(dict, s) ?? s;
+
 /** Put the language `raw` (a dictionary, or null for English) on the page and keep it there. */
 export function applyLanguage(raw, code) {
   observer?.disconnect();

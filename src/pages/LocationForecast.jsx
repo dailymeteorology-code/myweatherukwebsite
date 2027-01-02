@@ -77,6 +77,7 @@ import {
   FRESH_CM,
 } from '@/lib/ukvLocation';
 import { inPct } from '@/lib/stormRisk';
+import { WrappedCard } from '@/components/wrapped/Entry';
 
 const REFRESH_MS = 5 * 60e3;                       // a new radar scan every 15 minutes: the next hour follows each one
 
@@ -1325,7 +1326,7 @@ export default function LocationForecast() {
               <>
                 {hero}
                 <PartMenu parts={tabs} value={tab} onChange={goTab} alerts={items} barRef={tabsRef} />
-                {tab === 'forecast' && <div className="lx-stack">{precip}{hours}{days}{!model.world && radar}{words}</div>}
+                {tab === 'forecast' && <div className="lx-stack">{!model.world && <WrappedCard place={model.location} first />}{precip}{hours}{days}{!model.world && <WrappedCard place={model.location} />}{!model.world && radar}{words}</div>}
                 {tab === 'radar' && <div className="lx-stack lx-part is-tall">{radar}</div>}
                 <RisksPart onHas={setHasRisks} className="lx-stack lx-part" hidden={tab !== 'risks'}>{risks}</RisksPart>
                 {tab === 'details' && <div className="lx-stack lx-part">{details}</div>}

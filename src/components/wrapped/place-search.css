@@ -1,0 +1,19 @@
+/* PlaceSearch.jsx. The colours are the page's: --ps-ink, --ps-soft, --ps-field, --ps-line, --ps-list, --ps-on. */
+.psx { width: 100%; text-align: left; color: var(--ps-ink); }
+.psx-box { display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 6px 0 18px; border-radius: 27px; background: var(--ps-field); box-shadow: inset 0 0 0 1.5px var(--ps-line); cursor: text; }
+.psx-box:focus-within { box-shadow: inset 0 0 0 2.5px var(--ps-on); }
+.psx-box > svg { flex: none; width: 20px; height: 20px; color: var(--ps-soft); }
+.psx-box input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: inherit; font-size: 17px; font-weight: 560; line-height: 1.2; font-family: inherit; }
+.psx .psx-box input:focus-visible { outline: 0; }
+.psx-box input::placeholder { color: var(--ps-soft); opacity: 1; }
+.psx-box button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--ps-soft); cursor: pointer; }
+.psx-box button svg { width: 18px; height: 18px; }
+.psx-box .psx-spin { margin-right: 14px; animation: psx-turn 0.9s linear infinite; }
+@keyframes psx-turn { to { transform: rotate(360deg); } }
+.psx ul { margin: 8px 0 0; padding: 6px; list-style: none; border-radius: 22px; background: var(--ps-list); box-shadow: inset 0 0 0 1px var(--ps-line); }
+.psx li { display: flex; align-items: baseline; gap: 10px; min-height: 46px; padding: 12px 14px; border-radius: 16px; cursor: pointer; }
+.psx li[aria-selected="true"] { background: var(--ps-field); }
+.psx li b { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16.5px; font-weight: 700; }
+.psx li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; color: var(--ps-soft); }
+.psx-none { margin: 12px 18px 0 !important; font-size: 15px; line-height: 1.45; color: var(--ps-soft); }
+@media (prefers-reduced-motion: reduce) { .psx-box .psx-spin { animation: none; } }

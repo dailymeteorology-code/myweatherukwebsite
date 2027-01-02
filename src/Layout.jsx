@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import AppTabBar from '@/components/app/AppTabBar';
 import FirstVisitNotices from '@/components/app/FirstVisitNotices';
 import WhatsNew from '@/components/app/WhatsNew';
+import WrappedHost from '@/components/wrapped/WrappedHost';
 import SiteNav from '@/components/nav/SiteNav';
 import MobileHeader from '@/components/MobileHeader';
 import { useTheme } from '@/components/ThemeContext';
@@ -52,6 +53,8 @@ function LayoutContent({ children, currentPageName }) {
         </div>
       <AppTabBar />
       {isHome && window.name !== 'mwuk-on-air' && <FirstVisitNotices />}
+      {/* MyWeather Wrapped: a place's 2026 as a story, by itself on a computer's home page in January 2027 (components/wrapped) */}
+      <WrappedHost />
       {/* the update's news, on the first three visits after it (WhatsNew.jsx) */}
       <WhatsNew />
     </div>

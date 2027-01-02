@@ -10,6 +10,7 @@
    own series, 1.13.###: with several updates a day nobody saw a card for long), until the next card is written. */
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { seen as wrapped } from '@/components/wrapped/when';
 import './whats-new.css';
 import { X, Globe, CloudRain, Umbrella, CloudFog, Map as MapIcon, MoonStar, CalendarDays, Timer } from 'lucide-react';
 
@@ -54,7 +55,7 @@ export default function WhatsNew() {
   const [open, setOpen] = useState(false);
   const btn = useRef(null);
   useEffect(() => {
-    if (!shouldShow()) return undefined;
+    if (wrapped.now || !shouldShow()) return undefined;       // MyWeather Wrapped has this visit: its card comes with the next one
     const id = setTimeout(() => { setOpen(true); noteShown(); }, 900);     // after the page has drawn itself
     return () => clearTimeout(id);
   }, []);

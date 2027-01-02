@@ -107,8 +107,10 @@ function Share({ a, glass }) {
   return <button type="button" className={glass ? 'lq lq-btn' : 'ns-btn'} onClick={share}>{copied ? <><Check /><span>Link copied</span></> : <><Share2 /><span>Share</span></>}</button>;
 }
 
+const YEAR_STORY = '6afe9d5e7b6d51e2948a7b44';
 function Story({ a, articles, skies }) {
-  const sections = useMemo(() => parseArticle(a.body).filter((b) => b.kind === 'h'), [a.body]), many = sections.length >= 3;
+  /* the story of 2026 has a section of its own, which its text does not hold (components/news/PlaceYear.jsx) */
+  const sections = useMemo(() => [...(a.id === YEAR_STORY ? [{ id: 'your-place', text: 'Your place in 2026' }] : []), ...parseArticle(a.body).filter((b) => b.kind === 'h')], [a.id, a.body]), many = sections.length >= 3;
   const others = articles.filter((o) => o !== a).slice(0, 3);
   const [here, setHere] = useState('');
   const jump = (e, id) => { e.preventDefault(); e.currentTarget.closest('details')?.removeAttribute('open'); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -133,7 +135,7 @@ function Story({ a, articles, skies }) {
         {many && <aside className="ns-list" aria-label="In this story"><b>In this story</b>{list}</aside>}
         <div className="ns-text">
           {many && <details className="ns-fold"><summary>In this story<ChevronDown /></summary><div>{list}</div></details>}
-          <ArticleBody text={a.body} />
+          <ArticleBody text={a.body} id={a.id} />
           <footer className="ns-end">
             {a.link_url && <a className="ns-btn is-main" href={a.link_url} target="_blank" rel="noopener noreferrer">{a.link_label || 'Read more'}<ExternalLink /></a>}
             <Share a={a} />

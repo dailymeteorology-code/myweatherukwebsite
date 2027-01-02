@@ -28,6 +28,7 @@ const traverse = require(path.join(ROOT, 'node_modules/@babel/traverse')).defaul
 const SKIP = new Set([
   'pages/AdminSettings.jsx', 'pages/LiveStream.jsx',
   'components/tcm/cityDB.jsx', 'components/tcm/ukIrelandMask.jsx', 'lib/pageMeta.js',
+  'components/news/yearStory.js',                             // the year's story's pictures: drawn in English, as its text is
 ]);
 const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'aria-valuetext', 'alt', 'label', 'blurb', 'desc', 'description', 'text',
   'tooltip', 'subtitle', 'heading', 'caption', 'hint', 'note', 'message', 'empty', 'what', 'dayWords', 'lede', 'busyText', 'backLabel',
