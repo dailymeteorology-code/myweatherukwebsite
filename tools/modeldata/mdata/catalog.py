@@ -12,6 +12,7 @@ import time
 import warnings
 from datetime import datetime, timedelta, timezone
 
+from . import ens_own
 from .common import DATA, GRIDS, frames_root, grid_meta, grid_of, write_json
 from .models import MODELS, SOURCES, VARIABLES
 
@@ -141,6 +142,17 @@ def short_entries(models, before=None):
     return out
 
 
+def own_ensembles(ensembles, models, before):
+    """The ensembles with our own two, MWUK's ten and MWUK SHORT's, listed from MWUK's runs over Europe (mdata/ens_own.py). `before`: the ensembles of the
+    last catalogue: should the listing fail, they stay as they were."""
+    try:
+        own = ens_own.entries(models, before)
+    except Exception as e:                                # noqa: BLE001
+        print('listing our own ensembles failed:', e)
+        own = [e for e in before if e['id'] in ens_own.OF]
+    return [e for e in ensembles if e['id'] not in ens_own.OF] + own
+
+
 def mwuk_entries(models):
     """MWUK's runs, from its members' (mdata/consensus.py), and the same over the whole of Europe (mdata/europe.py)."""
     out = []
@@ -166,6 +178,7 @@ def mwuk_entries(models):
 
 
 KEEP_ALL = {'replay'}
+KEEP_LESS = {e: ens_own.KEEP_H for e in ens_own.OF}         # hours: MWUK's and MWUK SHORT's own ten, a new run of each every three
 OURS = ('mix', 'consensus', 'mix_eu', 'consensus_eu')       # our own blends: listed from the other models' runs
 
 
@@ -193,7 +206,7 @@ def prune(keep_hours=36):
             continue
         newest = datetime.strptime(runs[-1].name, '%Y%m%dT%H%MZ')
         for p in runs:
-            if (newest - datetime.strptime(p.name, '%Y%m%dT%H%MZ')).total_seconds() > keep_hours * 3600:
+            if (newest - datetime.strptime(p.name, '%Y%m%dT%H%MZ')).total_seconds() > KEEP_LESS.get(md.name, keep_hours) * 3600:
                 shutil.rmtree(p, ignore_errors=True)
 
 
@@ -207,7 +220,7 @@ def only(ids):
     t = time.time()
     cat = json.loads((DATA / 'catalog.json').read_text())
     read = [(i, lambda m=MODELS[i]: model_entry(m)) for i in ids if i in MODELS and i not in OURS]
-    read += [(i, lambda m=ens.ENSEMBLES[i]: dict(ens.entry(m), grid=grid_of(m.id))) for i in ids if i in ens.ENSEMBLES]
+    read += [(i, lambda m=ens.ENSEMBLES[i]: dict(ens.entry(m), grid=grid_of(m.id))) for i in ids if i in ens.ENSEMBLES and i not in ens_own.OF]
     if not read:
         return []
     with cf.ThreadPoolExecutor(len(read)) as ex:
@@ -218,6 +231,7 @@ def only(ids):
         short = short_entries(cat['models'], next((m for m in cat['models'] if m['id'] == 'mix'), None)) if 'mix' in ids and 'ukv' in new else []
         ours = {m['id']: m for m in short + mwuk_entries(cat['models'])}
         cat['models'] = [ours.pop(m['id'], m) for m in cat['models']] + list(ours.values())
+        cat['ensembles'] = own_ensembles(cat['ensembles'], cat['models'], cat['ensembles'])
     cat['generated'] = datetime.now(timezone.utc).isoformat()
     write_json(DATA / 'catalog.json', cat)
     print(f'catalog: {[(i, e["runs"][0]["run"][:13], len(e["runs"][0]["steps"])) for i, e in new.items()]} in {time.time() - t:.1f} s')
@@ -253,6 +267,7 @@ def main():
     short = short_entries(models, old.get('mix'))          # MWUK SHORT's runs, MWUK's, and both over the whole of Europe
     models += short[:1]
     models += mwuk_entries(models) + short[1:]
+    ensembles = own_ensembles(ensembles, models, list(old_ens.values()))
     write_json(DATA / 'catalog.json', {
         'generated': datetime.now(timezone.utc).isoformat(), 'grid': grid_meta('uk'), 'grids': {g: grid_meta(g) for g in GRIDS},
         'variables': VARIABLES, 'models': models, 'ensembles': ensembles, 'ens_fields': ens.FIELDS})

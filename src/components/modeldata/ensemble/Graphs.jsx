@@ -13,7 +13,7 @@ import { dayWords, drawChance, drawExportFrame, drawPlume, drawReadout, fmtNum, 
 
 const HOUR = 3600e3;
 export const PLACES = [['London', 51.51, -0.13], ['Cardiff', 51.48, -3.18], ['Birmingham', 52.48, -1.9], ['Manchester', 53.48, -2.24], ['Belfast', 54.6, -5.93], ['Edinburgh', 55.95, -3.19], ['Aberdeen', 57.15, -2.1]];
-export const SOURCE = { ecmwf_ens: 'ECMWF open data', aifs_ens: 'ECMWF open data', gefs: 'NOAA open data on AWS', icon_eps: 'DWD open data' };
+export const SOURCE = { mwuk_ens: 'MyWeatherUK', short_ens: 'MyWeatherUK', ecmwf_ens: 'ECMWF open data', aifs_ens: 'ECMWF open data', gefs: 'NOAA open data on AWS', icon_eps: 'DWD open data' };
 const TREND_COLOURS = ['#0A6FDB', '#E4572E', '#2BAE66', '#8E44AD', '#F2A81D', '#17A2B8', '#D6336C', '#6C757D'];
 export const placeName = (pin) => (pin.name === 'The place pressed' ? `${Math.abs(pin.lat).toFixed(2)}°${pin.lat >= 0 ? 'N' : 'S'} ${Math.abs(pin.lon).toFixed(2)}°${pin.lon >= 0 ? 'E' : 'W'}` : pin.name);
 

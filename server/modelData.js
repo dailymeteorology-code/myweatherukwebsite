@@ -91,7 +91,11 @@ const REPLAY_WARM = ['mslp', 'gust10', 'gust_peak'];
 /* TCM FROST, MyWeatherUK's snow model: its runs come from its own mirror (server/tcmFrost.js),
    already made, on the 2 km grid; nothing is ever fetched for it here */
 const MIRRORED = new Set(['frost']);
-const ENS_MODELS = new Set(['ecmwf_ens', 'aifs_ens', 'gefs', 'icon_eps']);   // icon_eps: DWD ICON-EU-EPS (9 Dec 2026)
+/* MWUK's and MWUK SHORT's own ensembles, ten forecasts each (2 Jan 2027, tools/modeldata/mdata/ens_own.py): made round MWUK's own frames over Europe,
+   which are made first (the catalogue's `of` and `needs`) */
+const OWN_ENS = { mwuk_ens: 'consensus_eu', short_ens: 'mix_eu' };
+const OWN_ENS_WARM = ['t2', 'wind', 'precip_6h', 'mslp'];             // made ahead, for the run on show: what the line graphs open on and go to first
+const ENS_MODELS = new Set(['ecmwf_ens', 'aifs_ens', 'gefs', 'icon_eps', ...Object.keys(OWN_ENS)]);   // icon_eps: DWD ICON-EU-EPS (9 Dec 2026)
 /* each model's grid (mdata/common.py MODEL_GRID): its frames are kept apart, per grid */
 export const gridOf = (model) => (model === 'ukv' || model === 'frost' || model === 'icon' || model === 'mix' || model === 'arome' || model === 'consensus' ? 'uk' : 'eu');
 const GRIDS = new Set(['uk', 'eu']);
@@ -459,8 +463,21 @@ function ensureJob(model, run, v, prefetch = false, first = null, known = undefi
   }
   const st = known !== undefined ? known : readJson(path.join(frameDir(model, run, v), 'status.json'));
   if (st?.state === 'complete' && !grown(model, run, st)) return;
+  if (OWN_ENS[model] && !roundsOwn(model, run, v, prefetch, first)) return;
   queue.push({ key, args: [model, runIso(run), v, ...(first != null ? [String(first)] : [])], prefetch, rank: rankOf(model, run, v, prefetch), seq: seq++, at: Date.now() });
   pump();
+}
+
+/* The frames of MWUK that its own ten are made round: whether they are all there. Those that are not are asked for, and the ten with the next question
+   (a page asks every few seconds, the warming with every catalogue); a job of the ten never waits for another one in a worker's place. */
+function roundsOwn(model, run, v, prefetch, first) {
+  const of = OWN_ENS[model], need = catalogNow()?.ensembles?.find((e) => e.id === model)?.needs?.[v] || [];
+  const lacking = need.filter((layer) => {
+    const st = readJson(path.join(frameDir(of, run, layer), 'status.json'));
+    return !(st?.state === 'complete' && !grown(of, run, st));
+  });
+  for (const layer of lacking) ensureJob(of, run, layer, prefetch, first);
+  return !lacking.length;
 }
 
 /* A layer one of our own models' background jobs is waiting for (bg=1: mdata/consensus.py _subjob). That job holds its
@@ -583,6 +600,8 @@ async function pickShown(cat) {
     shown.set(m.id, show);
   }
 }
+/** The run one of MWUK's own ensembles opens on: the one MWUK over Europe does (its time, as the catalogue has it), or the newest listed. */
+const ownShow = (e) => { const run = shown.get(OWN_ENS[e.id]); return e.runs?.some((r) => r.run === run) ? run : e.runs?.[0]?.run; };
 /* looked at again as soon as a much-used layer is in, not with the next catalogue (29 Dec 2026) */
 let showTimer = null;
 function showSoon() {
@@ -922,6 +941,10 @@ function refreshCatalog(only = null) {
         const rest = WARM === 'all' && r.complete && !WARM_FIRST_ONLY.has(m.id) && !only ? (m.variables || []).filter((x) => !first.includes(x) && !popular.includes(x)) : [];
         for (const v of [...first, ...popular, ...rest]) warm.push([m.id, tag, v]);
       }
+      for (const e of WARM === 'off' ? [] : (cat?.ensembles || []).filter((x) => OWN_ENS[x.id])) {          // MWUK's own ten, of the run MWUK shows
+        const r = ownShow(e);
+        if (r) for (const f of OWN_ENS_WARM) if (e.fields.includes(f)) warm.push([e.id, runTag(r), f]);
+      }
       for (const m of WARM === 'off' ? [] : (cat?.models || []).filter((x) => STATIC_RUNS.has(x.id))) {
         for (const r of m.runs || []) for (const v of REPLAY_WARM.filter((x) => m.variables?.includes(x))) warm.push([m.id, runTag(r.run), v]);
       }
@@ -1160,7 +1183,7 @@ export function mountModelData(app) {
   fs.mkdirSync(DATA, { recursive: true });
   mountPlaceFigures(app, { DATA });                // the main figures at a place, from the map's own frames
   mountModelExtras(app, { DATA });                 // every model at a pin, soundings, cross-sections, the air's path, scenarios, roads (16 Nov 2026)
-  mountEnsemble(app, { frameDir, ensureJob: (m, r, v) => ensureJob(m, r, v), catalog: catalogNow });   // the Ensemble view: Lows and Highs, the control run, every member at a place (9 Dec 2026)
+  mountEnsemble(app, { frameDir, ensureJob: (m, r, v) => ensureJob(m, r, v), catalog: catalogNow, defaultRun });   // the Ensemble view: Lows and Highs, the control run, every member at a place (9 Dec 2026)
   if (!fs.existsSync(path.join(DATA, 'static', 'sat_day.jpg'))) python(['mdata.static'], (c, e) => c && console.warn(`[modeldata] static build failed: ${e.slice(-300)}`));
   if (!fs.existsSync(path.join(DATA, 'static', 'eu', 'sat_day.jpg'))) {
     python(['mdata.static'], (c, e) => c && console.warn(`[modeldata] wide static build failed: ${e.slice(-300)}`), { MDATA_GRID: 'eu' });
@@ -1284,7 +1307,8 @@ export function mountModelData(app) {
     const show = `${[...shown].join('|')}|${radarStart.raw}`;                     // the run each much-used model opens on (pickShown), and the radar in MWUK's first hours
     if (catWire.cat !== cat || catWire.show !== show) {
       const held = (m) => shown.has(m.id) && m.runs?.some((r) => r.run === shown.get(m.id));
-      const raw = Buffer.from(JSON.stringify({ ...cat, ens_chances: true, models: withRadarStart(cat.models, radarStart.of).map((m) => (held(m) ? { ...m, show: shown.get(m.id) } : m)) }));
+      const raw = Buffer.from(JSON.stringify({ ...cat, ens_chances: true, models: withRadarStart(cat.models, radarStart.of).map((m) => (held(m) ? { ...m, show: shown.get(m.id) } : m)),
+        ensembles: (cat.ensembles || []).map((e) => (OWN_ENS[e.id] ? { ...e, show: ownShow(e) } : e)) }));
       catWire = { cat, show, raw, gz: zlib.gzipSync(raw, { level: 6 }), tag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` };
     }
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: catWire.tag, Vary: 'Accept-Encoding' });

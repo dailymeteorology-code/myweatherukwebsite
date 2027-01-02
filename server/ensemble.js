@@ -12,6 +12,7 @@
    GET /api/modeldata/ens/point?ens=&run=&f=&lat=&lon=  every member's value at a place through the run, with
        the control's, read from the frames already made (asking starts the field if it is not), to a tenth;
        with &exact=1 as the frames have them, so that counting them past a threshold gives the Chances map's share.
+   GET /api/modeldata/ens/line   the line graph's: any ensemble or any single model at a place (server/ensemblePlace.js, 2 Jan 2027).
 
    GET /api/modeldata/ens/regimes?src=all|ecmwf_ens|aifs_ens|gefs[&run=]   (10 Dec 2026) the weather patterns: each
        member's day matched to one of seven North Atlantic-European patterns (mdata/regimes.py), day by day, with the
@@ -31,6 +32,7 @@ import { fileURLToPath } from 'url';
 import { resolveEnsPython } from './pastFuture/index.js';
 import { GRIDS, projection } from '../src/lib/modelGrids.js';
 import { BIG } from './chances.js';
+import { mountEnsemblePlace } from './ensemblePlace.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..', 'tools', 'modeldata');
@@ -40,6 +42,7 @@ const FIELD_RE = /^[a-z0-9_]{2,20}$/;
 const TRACKS_V = 2;                                 // mdata/tracks.py V
 const CONTROL_IN_FRAME = new Set(['gefs']);         // its control is the members' first row
 const HAS_CONTROL_FILE = new Set(['ecmwf_ens', 'aifs_ens']);
+const IS_OWN = new Set(['mwuk_ens', 'short_ens']);   // MWUK's and MWUK SHORT's ten (mdata/ens_own.py)
 const REGIMES_V = 1;                                // mdata/regimes.py V
 const REGIME_ENS = ['ecmwf_ens', 'aifs_ens', 'gefs'];
 /* AIFS ENS's patterns read about 1.4 GB of 500 hPa height a run and were not seen to finish in testing: off unless
@@ -109,7 +112,7 @@ const tagOf = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').slice(0,
 
 /** frameDir(model, runTag, field) and ensureJob(model, runTag, field) are Model Data's own (server/modelData.js);
     catalog() its catalogue as it stands. */
-export function mountEnsemble(app, { frameDir, ensureJob, catalog }) {
+export function mountEnsemble(app, { frameDir, ensureJob, catalog, defaultRun = (m) => m.runs[0] }) {
   /* an ensemble, one of its runs and one of its fields, as the catalogue lists them */
   const known = (ens, run, f) => {
     if (!RUN_RE.test(String(run || '')) || (f != null && !FIELD_RE.test(String(f)))) return null;
@@ -177,34 +180,29 @@ export function mountEnsemble(app, { frameDir, ensureJob, catalog }) {
   /* ── every member at a place ── */
   const kept = new Map();                           // key -> { at, body }
   let reading = 0;
-  app.get('/api/modeldata/ens/point', async (req, res) => {
-    const ens = String(req.query.ens || ''), run = String(req.query.run || ''), f = String(req.query.f || '');
-    const lat = Number(req.query.lat), lon = Number(req.query.lon);
-    const k = known(ens, run, f);
-    if (!k || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 89 || Math.abs(lon) > 180) {
-      return res.status(400).json({ error: 'That place, ensemble or layer is not one the page can ask for.' });
-    }
-    if (limited(req)) return res.status(429).json({ error: 'Too many asked for just now: try again in a minute.' });
-    const [gx, gy] = projection('eu').toGrid(lon, lat);
-    if (gx < 0 || gy < 0 || gx >= GRIDS.eu.nx || gy >= GRIDS.eu.ny) return res.status(400).json({ error: 'That place is off this map.' });
-    const dir = frameDir(ens, run, f);
-    const st = await status(ens, run, f);
-    const steps = [...(st?.done || [])].sort((a, b) => a - b);
-    res.set('Cache-Control', 'no-cache');
-    const total = st?.steps?.length || k.r.steps?.length || 0;
-    if (!steps.length) return res.json({ state: 'making', done: 0, total });
+  const inLine = [];
+  /* two readings at a time, each of them some tens of maps to unpack; the next ones wait their turn (the line graph asks for several at once) */
+  const slot = async (fn) => {
+    if (reading >= 2) {
+      if (inLine.length >= 30) throw Object.assign(new Error('busy'), { busy: true });
+      await new Promise((go) => { inLine.push(go); });
+    } else reading += 1;
+    try { return await fn(); } finally { const next = inLine.shift(); if (next) next(); else reading -= 1; }
+  };
+  /** Every member of an ensemble's run at a place, by the frames that are made (to `places`: 10 for a tenth). */
+  const members = async (ens, r, f, lat, lon, places = 10) => {
+    const run = tagOf(r.run), dir = frameDir(ens, run, f), st = await status(ens, run, f), [gx, gy] = projection('eu').toGrid(lon, lat);
+    const steps = [...(st?.done || [])].sort((a, b) => a - b), total = st?.steps?.length || r.steps?.length || 0;
+    if (!steps.length) return { state: 'making', ens, run: r.run, f, steps: [], times: [], members: [], control: null, done: 0, total };
     if (HAS_CONTROL_FILE.has(ens) && !fs.existsSync(path.join(dir, `${steps[0]}.ctl`)) && !fs.existsSync(path.join(dir, `${steps[0]}.noctl`))) {
       once(`ctl/${ens}/${run}/${f}`, 'mdata.ensctl', [ens, runIso(run), f]);
     }
-    const places = req.query.exact === '1' ? 1e4 : 10;
     const key = `${ens}/${run}/${f}/${Math.floor(gx / 3)}/${Math.floor(gy / 3)}/${steps.length}/${places}`;
     const hit = kept.get(key);
-    if (hit && Date.now() - hit.at < 10 * 60e3) return res.json(hit.body);
-    if (reading >= 2) return res.status(503).json({ error: 'Busy reading another place: try again in a moment.' });
-    reading += 1;
-    try {
-      const t0 = Date.parse(k.r.run);
-      let members = null, n = 0;
+    if (hit && Date.now() - hit.at < 10 * 60e3) return hit.body;
+    return slot(async () => {
+      const t0 = Date.parse(r.run);
+      let rows = null, n = 0;
       const control = [];
       let anyControl = false;
       const value = (head, q) => {
@@ -229,8 +227,8 @@ export function mountEnsemble(app, { frameDir, ensureJob, catalog }) {
         if (!fr) continue;
         const inFrame = CONTROL_IN_FRAME.has(ens) ? 1 : 0;
         const count = fr.head.members - inFrame;
-        if (!members) { n = count; members = Array.from({ length: n }, () => []); }
-        for (let m = 0; m < n; m++) members[m].push(m < count ? value(fr.head, fr.at(m + inFrame)) : null);
+        if (!rows) { n = count; rows = Array.from({ length: n }, () => []); }
+        for (let m = 0; m < n; m++) rows[m].push(m < count ? value(fr.head, fr.at(m + inFrame)) : null);
         let c = inFrame ? value(fr.head, fr.at(0)) : null;
         if (!inFrame && HAS_CONTROL_FILE.has(ens)) {
           try { const cf = await open(path.join(dir, `${s}.ctl`)); c = value(cf.head, cf.at(0)); } catch { /* not made (yet) */ }
@@ -240,13 +238,34 @@ export function mountEnsemble(app, { frameDir, ensureJob, catalog }) {
         times.push(t0 + s * 3600e3);
         used.push(s);
       }
-      const body = { state: st.state === 'complete' ? 'complete' : 'partial', ens, run: k.r.run, f, lat, lon, steps: used, times,
-        members: members || [], control: anyControl ? control : null, done: used.length, total };
+      const body = { state: st.state === 'complete' ? 'complete' : 'partial', ens, run: r.run, f, steps: used, times,
+        members: rows || [], control: anyControl ? control : null, done: used.length, total };
       if (anyControl || !HAS_CONTROL_FILE.has(ens)) { kept.set(key, { at: Date.now(), body }); if (kept.size > 120) kept.delete(kept.keys().next().value); }
-      res.json(body);
+      return body;
+    });
+  };
+  const place = mountEnsemblePlace(app, { frameDir, ensureJob, catalog, defaultRun, limited, members: (ens, r, f, lat, lon) => members(ens, r, f, lat, lon, IS_OWN.has(ens) ? 1e4 : 10), slot });
+  app.get('/api/modeldata/ens/point', async (req, res) => {
+    const ens = String(req.query.ens || ''), run = String(req.query.run || ''), f = String(req.query.f || '');
+    const lat = Number(req.query.lat), lon = Number(req.query.lon);
+    const k = known(ens, run, f);
+    if (!k || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 89 || Math.abs(lon) > 180) {
+      return res.status(400).json({ error: 'That place, ensemble or layer is not one the page can ask for.' });
+    }
+    if (limited(req)) return res.status(429).json({ error: 'Too many asked for just now: try again in a minute.' });
+    const [gx, gy] = projection('eu').toGrid(lon, lat);
+    if (gx < 0 || gy < 0 || gx >= GRIDS.eu.nx || gy >= GRIDS.eu.ny) return res.status(400).json({ error: 'That place is off this map.' });
+    res.set('Cache-Control', 'no-cache');
+    const exact = req.query.exact === '1', own = IS_OWN.has(ens) && !exact;
+    try {
+      let body = await members(ens, k.r, f, lat, lon, exact || own ? 1e4 : 10);
+      if (!body.steps.length) return res.json({ state: 'making', done: 0, total: body.total });
+      if (own) body = await place.centred(k.e, body, lat, lon);          // MWUK's own ten: about MWUK's own value at the place
+      res.json({ ...body, lat, lon });
     } catch (e) {
+      if (e.busy) return res.status(503).json({ error: 'Busy reading other places: try again in a moment.' });
       res.status(500).json({ error: `Could not read the members here (${String(e.message || e).slice(0, 120)}).` });
-    } finally { reading -= 1; }
+    }
   });
 
   /* ── the weather patterns ── */

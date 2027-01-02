@@ -1,0 +1,123 @@
+/* The Ensemble view's line graph (ensemble/LineGraph.jsx, 2 Jan 2027): flat on computers, the app's rounded look on phones. Colours from the page's --md-* variables. */
+.lgx { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 352px; }
+.lgx.is-narrow { grid-template-columns: minmax(0, 1fr); }
+.lgx-main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 12px; background: var(--md-plate); overflow-y: auto; scrollbar-width: thin; }
+.lgx-head { display: flex; align-items: center; gap: 8px; }
+.lgx-head h3 { flex: 1; min-width: 0; margin: 0; display: flex; align-items: center; gap: 7px; font-size: 18px; font-weight: 760; letter-spacing: -0.015em; line-height: 1.25; }
+.lgx-head h3 svg { color: var(--md-accent); flex: none; }
+.lgx-plot { position: relative; flex: 1 1 320px; min-height: 260px; }
+.lgx-graph { position: absolute; inset: 0; }
+.lgx-graph canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: crosshair; outline: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.lgx-graph canvas:focus-visible { outline: 2px solid var(--md-accent); outline-offset: 3px; border-radius: 6px; }
+.lgx-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 0 24px; text-align: center; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--md-sub); }
+.lgx-empty span { max-width: 340px; }
+
+/* the values at a time */
+.lgx-read { min-width: 0; }
+.lgx-when { display: flex; align-items: center; gap: 4px; min-height: 34px; }
+.lgx-when b { flex: 1; font-size: 15px; font-weight: 760; font-variant-numeric: tabular-nums; }
+.lgx-read table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.lgx-read th { text-align: left; font-size: 11.5px; font-weight: 650; color: var(--md-muted); padding: 5px 12px 5px 0; white-space: nowrap; }
+.lgx-read td { padding: 6px 12px 6px 0; border-top: 1px solid var(--md-line); color: var(--md-ink); white-space: nowrap; }
+.lgx-read td:first-child { font-weight: 680; }
+.lgx-read td:first-child .lgx-mark { display: inline-block; margin-right: 9px; vertical-align: 3px; }
+.lgx-read td strong { font-size: 14px; font-weight: 780; }
+.lgx-read td.is-dim { color: var(--md-muted); }
+.lgx-mark { flex: none; width: 22px; height: 0; border-top: 4px solid currentColor; border-radius: 2px; }
+.lgx-mark.is-model { border-top: 3px dashed currentColor; border-radius: 0; }
+
+/* choosing the forecasts */
+.lgx-choose { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
+.lgx-side-h { margin: 0; font-size: 15.5px; font-weight: 760; }
+.lgx-side .ensx-side-body { gap: 4px; }
+.lgx-count, .lgx-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--md-muted); }
+.lgx-picks { display: grid; gap: 3px; grid-template-columns: minmax(0, 1fr); }
+.lgx-picks.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* (on a computer one line each, so that the whole list is in sight) */
+.lgx-side .lgx-pick > span, .lgx-pop .lgx-pick > span { display: flex; align-items: baseline; gap: 6px; }
+.lgx-side .lgx-pick small, .lgx-pop .lgx-pick small { margin: 0 0 0 auto; white-space: nowrap; font-size: 11px; }
+.lgx-side .lgx-picks.is-two .lgx-pick, .lgx-pop .lgx-picks.is-two .lgx-pick { padding: 5px 8px 5px 5px; gap: 5px; }
+.lgx-side .lgx-picks.is-two b, .lgx-pop .lgx-picks.is-two b { font-size: 12px; }
+.lgx-side .lgx-picks.is-two .lgx-tick, .lgx-pop .lgx-picks.is-two .lgx-tick { display: none; }
+.lgx-pick { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 9px; border-radius: 8px; background: transparent; box-shadow: inset 0 0 0 1px var(--md-line); }
+.lgx-pick:hover:not(:disabled) { background: var(--md-hover); }
+.lgx-pick:focus-visible { outline: 2px solid var(--md-accent); outline-offset: 1px; }
+.lgx-pick.is-on { background: var(--md-track); box-shadow: inset 0 0 0 1px var(--md-stroke); }
+.lgx-pick.is-off { opacity: 0.55; }
+.lgx-pick:disabled { cursor: default; opacity: 0.4; }
+.lgx-pick > span { flex: 1; min-width: 0; }
+.lgx-pick b { display: block; font-size: 13px; font-weight: 680; line-height: 1.25; }
+.lgx-pick small { display: block; font-size: 11.5px; color: var(--md-muted); margin-top: 1px; }
+.lgx-plus { width: 22px; display: grid; place-items: center; color: var(--md-muted); flex: none; }
+.lgx-tick { color: var(--md-accent); flex: none; }
+
+/* choosing the place */
+.lgx-places { display: grid; gap: 3px; }
+.lgx-search { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 12px; margin-bottom: 5px; border-radius: 10px; background: var(--md-track); box-shadow: inset 0 0 0 1px var(--md-stroke); color: var(--md-muted); }
+.lgx-search:focus-within { box-shadow: inset 0 0 0 2px var(--md-accent); }
+.lgx-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0; color: var(--md-ink); font: 600 14px Inter, -apple-system, sans-serif; }
+.lgx-search input::placeholder { color: var(--md-muted); }
+.lgx-search button { all: unset; cursor: pointer; display: grid; place-items: center; width: 30px; height: 30px; margin-right: -6px; }
+.lgx-place { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--md-muted); }
+.lgx-place:hover { background: var(--md-hover); }
+.lgx-place:focus-visible { outline: 2px solid var(--md-accent); outline-offset: -2px; }
+.lgx-place.is-on { background: var(--md-track); }
+.lgx-place b { display: block; font-size: 14px; font-weight: 680; color: var(--md-ink); }
+.lgx-place small { display: block; font-size: 12px; margin-top: 1px; }
+.lgx-places .lgx-note { padding: 4px 10px 8px; }
+
+/* computers: the top bar's place, and the cards over the graph */
+button.lgx-btnfield { border: 0; cursor: pointer; text-align: left; font: inherit; color: inherit; padding: 0 34px 0 10px; }
+.lgx-btnfield .md-field-size { visibility: visible !important; padding-top: 22px !important; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+.lgx-btnfield:focus-visible { outline: 2px solid var(--md-accent); outline-offset: 2px; }
+.lgx-pop { top: 54px; right: 16px; width: 360px; max-height: calc(100% - 70px); }
+.lgx-pop.is-place { top: 10px; left: 16px; right: auto; max-height: calc(100% - 20px); }
+.lgx-pop.is-info { width: 420px; }
+.lgx-pop.is-picks { top: 10px; max-height: calc(100% - 20px); }
+.lgx-pop .ensx-head { margin-bottom: 6px; }
+.lgx-pop .ensx-head h3 { margin: 0; font-size: 15.5px; font-weight: 760; }
+.lgx-save .ensx-btns { margin-top: 10px; }
+.ens-tabs { flex: none; margin: 0 !important; }
+.ens-tabs button { padding: 7px 13px; }
+
+/* phones */
+.lgx.is-phone { overflow: hidden; }
+.lgx-scroll { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; box-sizing: border-box; padding: 0 10px calc(var(--app-tabbar-space, 0px) + 16px); display: grid; gap: 10px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.lgx-top { display: flex; align-items: center; gap: 6px; }
+.lgx-top .ens-tabs { flex: 1; display: flex; background: var(--md-plate); box-shadow: inset 0 0 0 1px var(--md-stroke); }
+.lgx-top .ens-tabs button.is-on { background: var(--md-on); color: var(--md-on-ink); }
+.lgx-top .ensx-icon { width: 46px; height: 46px; background: var(--md-plate); box-shadow: inset 0 0 0 1px var(--md-stroke); color: var(--md-ink); }
+.lgx-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lgx-field { all: unset; box-sizing: border-box; cursor: pointer; position: relative; padding: 9px 34px 9px 16px; min-height: 54px; border-radius: 18px; background: var(--md-plate); box-shadow: inset 0 0 0 1px var(--md-stroke); }
+.lgx-field small { display: block; font-size: 12.5px; font-weight: 600; color: var(--md-muted); }
+.lgx-field b { display: block; margin-top: 1px; font-size: 15px; font-weight: 720; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lgx-field svg { position: absolute; right: 13px; top: 50%; margin-top: -8px; color: var(--md-muted); }
+.is-phone .lgx-card { padding: 13px 12px 12px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.is-phone .lgx-head h3 { font-size: 17px; font-weight: 780; }
+.is-phone .lgx-days { display: flex; }
+.lgx-row { display: flex; align-items: flex-start; gap: 11px; padding: 10px 0; border-top: 1px solid var(--md-line); }
+.lgx-row > .lgx-mark { margin-top: 8px; }
+.lgx-row > div { flex: 1; min-width: 0; }
+.lgx-row b { display: block; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.lgx-row small { display: block; font-size: 13px; line-height: 1.4; color: var(--md-muted); font-variant-numeric: tabular-nums; }
+.lgx-row strong { font-size: 18px; font-weight: 780; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.is-phone .lgx-when b { font-size: 16px; }
+.is-phone .lgx-when .ensx-ib { width: 44px; height: 40px; border-radius: 999px; background: var(--md-track); color: var(--md-ink); }
+.ensx-sheet .lgx-count, .ensx-sheet .lgx-note { font-size: 14px; }
+.ensx-sheet .lgx-pick { min-height: 54px; padding: 8px 12px; border-radius: 16px; }
+.ensx-sheet .lgx-pick b { font-size: 15px; }
+.ensx-sheet .lgx-pick small { font-size: 13px; }
+.ensx-sheet .lgx-picks { gap: 6px; }
+.ensx-sheet .lgx-search { height: 50px; border-radius: 999px; padding: 0 16px; }
+.ensx-sheet .lgx-search input { font-size: 16px; }
+.ensx-sheet .lgx-place { min-height: 50px; padding: 8px 14px; border-radius: 16px; }
+.ensx-sheet .lgx-place b { font-size: 16px; }
+.ensx-sheet .lgx-place small { font-size: 13.5px; }
+.ensx-sheet .ens-info p, .ensx-sheet .ens-info h4 { font-size: 15px; }
+.ensx-layers button span small { display: block; font-size: 12px; font-weight: 560; opacity: 0.72; margin-top: 1px; }
+@media (max-width: 359px) { .ensx-sheet .lgx-picks.is-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* the maps' way back to the line graph, on phones: where the line graph has it */
+.ens-tabs-over { position: absolute; left: 8px; z-index: 3; width: 218px; }
+.ens-tabs-over .ens-tabs { display: flex; background: var(--md-plate); box-shadow: inset 0 0 0 1px var(--md-stroke), 0 2px 10px rgba(11, 26, 49, 0.12); }
+.ens-tabs-over .ens-tabs button.is-on { background: var(--md-on); color: var(--md-on-ink); }

@@ -23,7 +23,7 @@
 
    The map draws with the page's own drawing (lib/modelViewer drawScene) on the wide grid; the tracks and lines
    are this file's, handed to it as `extraDraw`. */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BarChart3, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Info, Layers, LineChart, Loader2, Maximize, Pause, Play, Wind, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { MAP_STYLES, drawScene, fieldLayer, fmtValue, scaleFor, scaleRamp, staticUrl, withGrid } from '@/lib/modelViewer';
@@ -31,10 +31,13 @@ import { GRIDS } from '@/lib/modelGrids';
 import { dateTimeWords } from '@/lib/dateFmt';
 import { useImmersive } from '@/components/app/immersive';
 import Timeline from '@/components/modeldata/Timeline';
+import { ENS_ORDER } from '@/lib/ensembleSums';
 import { ENS_FIELDS, ENS_INFO, FIRST_GRAPHS, ensStatus, fromGrid, loadEnsStep, loadTracks, memberColour, spaghetti, toGrid } from '@/lib/ensembleData';
 import Graphs, { SOURCE } from './ensemble/Graphs';
 import Patterns from './ensemble/Patterns';
 import GraphCanvas from './ensemble/GraphCanvas';
+import LineGraph from './ensemble/LineGraph';
+import Sheet from './ensemble/Sheet';
 import { SaveButton, SaveRow, loadLogo } from './ensemble/save';
 import { dayWords, drawExportFrame, drawPlume, drawReadout, fmtNum, palette, whenWords } from './ensemble/draw';
 import './ensemble.css';
@@ -46,45 +49,34 @@ const runWords = (iso) => `${dateTimeWords(iso, 'en-GB', { timeZone: 'UTC', week
 const runHourZ = (iso) => `${String(new Date(iso).getUTCHours()).padStart(2, '0')}Z`;
 const LOW_C = '#d63b3b', HIGH_C = '#2f6fe0';
 /* the units, where the catalogue (made by mdata/ens.py) has not named them yet */
-const UNITS = { mslp: 'hPa', t2: '°C', tmin: '°C', tmax: '°C', td2: '°C', t850: '°C', z500: 'dam', frzl: 'm', wind: 'mph', gust: 'mph', precip_6h: 'mm', precip_24h: 'mm',
+const UNITS = { mslp: 'hPa', t2: '°C', feels: '°C', tmin: '°C', tmax: '°C', td2: '°C', t850: '°C', z500: 'dam', frzl: 'm', wind: 'mph', gust: 'mph', precip_rate: 'mm/h', precip_6h: 'mm', precip_24h: 'mm', precip_total: 'mm',
   snow_24h: 'cm', snow_depth: 'cm', cape: 'J/kg', tcc: '%', lcc: '%', vis: 'km', pw: 'mm' };
 const imgs = {};
 const image = (src) => (imgs[src] ||= new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { delete imgs[src]; rej(new Error('image')); }; i.src = src; }));
 const whoName = (who) => (who === 'avg' ? 'Average of all members' : who === 'ctl' ? 'Control run' : `Member ${who}`);
 const PANELS = [['graphs', 'Graphs', LineChart], ['patterns', 'Weather patterns', BarChart3], ['lows', 'Lows and Highs', Wind]];
 
-/* a panel rising from the bottom of the screen (phones), as Forecast's are: drag the handle down or tap outside to
-   close. Drawn into the page's own frame, so it covers its top bar as theirs do. */
-function Sheet({ t, host, title, onClose, children, tall }) {
-  const [dy, setDy] = useState(0);
-  const start = useRef(null);
-  const down = (e) => { if (e.target.closest('button')) return; start.current = e.clientY; e.currentTarget.setPointerCapture?.(e.pointerId); };
-  const move = (e) => { if (start.current != null) setDy(Math.max(0, e.clientY - start.current)); };
-  const up = () => { if (start.current == null) return; start.current = null; if (dy > 70) onClose(); setDy(0); };
-  const body = (
-    <>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 44, background: 'rgba(2,6,14,0.45)' }} />
-      <div role="dialog" aria-modal="true" aria-label={title} className="ensx-sheet" style={{ ...t.glass, backdropFilter: 'none', WebkitBackdropFilter: 'none', background: t.solid,
-        maxHeight: tall ? '86%' : '64%', transform: `translateY(${dy}px)`, transition: start.current == null ? 'transform .2s ease' : 'none' }}>
-        <div className="ensx-sheet-head" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-          <i aria-hidden="true" />
-          <div><span>{title}</span><button type="button" className="ensx-ib" aria-label="Close" title="Close" onClick={onClose}><X size={15} /></button></div>
-        </div>
-        <div className="ensx-sheet-body">{children}</div>
-      </div>
-    </>
+/* the view's two tabs (2 Jan 2027, the user: "With the first thing open being a line graph"): the line graph of a place first, then the maps with their
+   graphs, weather patterns and tracks */
+const TABS = [['line', 'Line graph'], ['maps', 'Maps']];
+export default function EnsembleView(props) {
+  const [tab, setTab] = useState('line');
+  const tabs = (
+    <div className="ensx-seg ens-tabs" role="tablist" aria-label="Ensemble">
+      {TABS.map(([k, text]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} onClick={() => setTab(k)}>{text}</button>)}
+    </div>
   );
-  return host ? createPortal(body, host) : body;
+  return tab === 'maps' ? <EnsembleMaps {...props} tabs={tabs} /> : <LineGraph {...props} tabs={tabs} />;
 }
 
-export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active = true, style, headSlot, top = 64 }) {
+function EnsembleMaps({ t, phone, cat, mapStyle = 'dark', active = true, style, headSlot, top = 64, tabs }) {
   const light = !!t.light;
   const sty = MAP_STYLES[mapStyle]?.base ? mapStyle : light ? 'light' : 'dark';
-  const list = useMemo(() => (cat?.ensembles || []).filter((e) => ENS_INFO[e.id] && e.runs?.length), [cat]);
+  const list = useMemo(() => (cat?.ensembles || []).filter((e) => ENS_INFO[e.id] && e.runs?.length).sort((a, b) => ENS_ORDER.indexOf(a.id) - ENS_ORDER.indexOf(b.id)), [cat]);
   const [ensId, setEnsId] = useState('ecmwf_ens');
   const E = list.find((e) => e.id === ensId) || list[0] || null;
   const [runIso, setRunIso] = useState(null);
-  const run = E ? E.runs.find((r) => r.run === runIso) || E.runs.find((r) => r.steps?.length > 20) || E.runs[0] : null;
+  const run = E ? E.runs.find((r) => r.run === runIso) || E.runs.find((r) => r.run === E.show) || E.runs.find((r) => r.steps?.length > 20) || E.runs[0] : null;
   const steps = useMemo(() => run?.steps || [], [run]);
   const runMs = run ? Date.parse(run.run) : 0;
   const times = useMemo(() => steps.map((h) => runMs + h * HOUR), [steps, runMs]);
@@ -108,9 +100,14 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   const [panel, setPanel] = useState('graphs');            // the computer's side panel
   const [sheet, setSheet] = useState(null);                // a phone's open panel: 'choose' | 'map' | 'graphs' | 'patterns' | 'lows' | 'save' | 'info'
   const [pop, setPop] = useState(null);                    // a computer's card over the map: 'choose' | 'map' | 'save'
-  /* a tablet (under 1180 wide, as Forecast's): one chip in the top bar for the choices, as on a phone */
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1180);
-  useEffect(() => { const f = () => setNarrow(window.innerWidth < 1180); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  /* a tablet (under 1180 wide, as Forecast's), or names too long for the row: one chip in the top bar for the choices, as on a phone */
+  const [width, setWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1440)), [over, setOver] = useState(null);
+  useEffect(() => { const f = () => setWidth(window.innerWidth); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  const names = `${ensId}|${field}|${who}|${runIso}`, narrow = width < 1180 || (over?.names === names && width <= over.width);
+  useLayoutEffect(() => {
+    if (phone || narrow || !headSlot?.lastElementChild) return;
+    if (headSlot.lastElementChild.getBoundingClientRect().right > width - 10) setOver({ names, width });
+  });
   const [info, setInfo] = useState(false);
   const [shown, setShown] = useState(() => [...FIRST_GRAPHS]);
   const [setts, setSetts] = useState({});
@@ -605,6 +602,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   );
   const topFields = (
     <>
+      {tabs}
       {t.flat && <span className="md-sep" aria-hidden="true" />}
       {field_('Ensemble', name, <select className="md-field-sel" value={E.id} onChange={(e) => chooseEns(e.target.value)} aria-label="Ensemble">
         {list.map((e) => <option key={e.id} value={e.id}>{ENS_INFO[e.id].name}</option>)}</select>, ENS_INFO[E.id].about)}
@@ -694,7 +692,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
       <p>Our weather turns on where Atlantic Lows track and how deep they get. A Low that passes north of Scotland in most members but crosses England in a few is a storm risk worth watching, days before any single forecast can settle it.</p>
       <h4>Which ensembles are here</h4>
       <p>{`${name}: ${ENS_INFO[E.id].about}`}</p>
-      <p style={{ marginTop: 6 }}>Shown: ECMWF ENS, ECMWF AIFS ENS, NOAA GEFS and DWD ICON-EU-EPS, all from their open data. Each publishes its own list of fields, so some graphs are only for some of them. The Met Office’s ensemble (MOGREPS) is not published as open data, so it cannot be shown.</p>
+      <p style={{ marginTop: 6 }}>Shown: MyWeatherUK’s own two, MWUK and MWUK SHORT, and ECMWF ENS, ECMWF AIFS ENS, NOAA GEFS and DWD ICON-EU-EPS from their open data. Each has its own list of fields, so some graphs are only for some of them. The Met Office’s ensemble (MOGREPS) is not part of Model Data yet.</p>
       <h4>How the Lows and Highs are found</h4>
       <p>In every member, a Low is a place where the pressure is lower than everywhere within about 200 km and at least 3 hPa lower than 300 km away. Centres are joined through time into tracks, and tracks that stay close to each other in different members are counted as the same Low. One that fewer than a fifth of the members have is left out.</p>
     </div>
@@ -779,12 +777,12 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   const mapBits = (
     <>
       <canvas ref={canvasRef} className={dragging ? 'is-drag' : ''} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-      <div className="ensx-tag" style={phone ? { top: top + 4, right: 76 } : null}>
+      <div className="ensx-tag" style={phone ? { top: top + 56, right: 76 } : null}>
         <b>{`${whoName(who)} · ${F.name}`}</b>
         <small>{tagText}</small>
       </div>
       {(wait || noControl) && (
-        <div className="ensx-wait-map" style={phone ? { top: top + 64 } : null}>
+        <div className="ensx-wait-map" style={phone ? { top: top + 116 } : null}>
           {!(wait?.stuck) && <Loader2 size={13} className="animate-spin" />}
           {noControl ? (esNow.controlComing ? 'The server is fetching the control run' : 'The control run is not held for this time') : wait.text}
         </div>
@@ -823,6 +821,7 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
       <div ref={rootRef} className="ensx is-phone" style={shell}>
         {head(phoneChip)}
         <div className="ensx-map" ref={boxRef}>{mapBits}</div>
+        <div className="ens-tabs-over" style={{ top }}>{tabs}</div>
         <div className="md-ptools" style={{ ...t.capsule, position: 'absolute', right: 8, top, zIndex: 3 }}>
           {tool(<Layers size={20} />, 'Map', 'map')}
           {tool(<LineChart size={20} />, 'Graphs', 'graphs')}
@@ -849,8 +848,8 @@ export default function EnsembleView({ t, phone, cat, mapStyle = 'dark', active 
   const ib = (title, onClick, icon) => <button type="button" className="ensx-ib" title={title} aria-label={title} onClick={onClick}>{icon}</button>;
   return (
     <div ref={rootRef} className={`ensx${t.flat ? ' is-flat' : ''}`} style={shell}>
-      {head(narrow ? phoneChip : topFields)}
-      {!headSlot && <div className="ensx-bar" style={{ ...t.strip }}>{narrow ? phoneChip : topFields}</div>}
+      {head(narrow ? <>{tabs}{phoneChip}</> : topFields)}
+      {!headSlot && <div className="ensx-bar" style={{ ...t.strip }}>{narrow ? <>{tabs}{phoneChip}</> : topFields}</div>}
       <div className="ensx-map" ref={boxRef}>
         {mapBits}
         <div className="ensx-zoom" style={{ ...t.strip }}>

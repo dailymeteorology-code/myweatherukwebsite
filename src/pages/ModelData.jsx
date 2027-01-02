@@ -73,7 +73,7 @@ import { SNOW_RISK_LEVELS, SNOW_RISK_NAMES, SNOW_AMOUNT_LEVELS, cmText } from '@
 
 const GROUP_ORDER = ['Precipitation', 'Snow & ice', 'Temperature', 'Wind & pressure', 'Cloud & visibility', 'Convection', 'Sea & waves', 'Air quality', 'Upper air', 'Radiation & surface'];
 const FRAMES = { screen: { label: 'Screen', a: null }, square: { label: '1:1', a: 1 }, wide: { label: '16:9', a: 16 / 9 }, story: { label: '9:16', a: 9 / 16 }, portrait: { label: '4:5', a: 4 / 5 } };
-const SHORT_NAMES = { consensus: 'MWUK', consensus_eu: 'MWUK Europe', mix_eu: 'MWUK SHORT Europe', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', ifs9: 'ECMWF 9 km', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
+const SHORT_NAMES = { consensus: 'MWUK', consensus_eu: 'MWUK Europe', mix_eu: 'MWUK SHORT Europe', frost: 'MWUK FROST', ukv: 'UKV', mo_global: 'MO Global', ifs: 'ECMWF', ifs9: 'ECMWF 9 km', aifs: 'AIFS', gfs: 'GFS', gefs_mean: 'GEFS mean', gefs_aer: 'Dust & air', ecmwf_ens: 'ECMWF ENS', aifs_ens: 'AIFS ENS', gefs: 'GEFS', mwuk_ens: 'MWUK ENS', short_ens: 'SHORT ENS', icon: 'ICON-EU', icon_europe: 'ICON-EU Europe', mix: 'MWUK SHORT', aigfs: 'AIGFS', gdps: 'GDPS', meps: 'HARMONIE', arpege: 'ARPEGE', arome: 'AROME', ecmwf_ensm: 'ECMWF ENS mean', aifs_ensm: 'AIFS ENS mean', icon_eps: 'ICON-EU EPS', icon_epsm: 'ICON-EU EPS mean', replay: 'Storm replays' };
 /* models whose runs are fixed moments in the past (the Storm replays: each run is a storm, mdata/replays.py):
    never "newer" or "next", and the tools that read today's GFS are not offered */
 const STATIC_RUNS = new Set(['replay']);
@@ -103,6 +103,8 @@ const MODEL_INFO = {
   ecmwf_ensm: ['ECMWF', '0.25°', 'ECMWF open data, the mean of 50 members', 'ECMWF'], aifs_ensm: ['ECMWF', '0.25°', 'ECMWF open data, the mean of 50 members', 'ECMWF'],
   /* 9 Dec 2026: DWD's ICON-EU-EPS, 40 members over Europe (tools/modeldata/mdata/ens_icon.py), and its mean */
   icon_eps: ['DWD', '20 km', 'Source: Deutscher Wetterdienst'], icon_epsm: ['DWD', '20 km', 'Source: Deutscher Wetterdienst, the mean of 40 members', 'DWD'],
+  /* 2 Jan 2027: MWUK's and MWUK SHORT's own ensembles, ten members each (tools/modeldata/mdata/ens_own.py) */
+  mwuk_ens: ['MyWeatherUK', '30 km', 'MyWeatherUK, from ten forecasts of six weather centres'], short_ens: ['MyWeatherUK', '30 km', 'MyWeatherUK, from ten detailed forecasts'],
   /* 16 Nov 2026: the GFS runs from just before famous storms, from NOAA's archive on AWS */
   replay: ['Past storms', '0.25°', 'NOAA GFS archive via AWS', 'AWS'],
 };

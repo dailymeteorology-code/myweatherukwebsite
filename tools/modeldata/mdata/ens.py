@@ -75,6 +75,10 @@ FIELDS = {
     't850':       dict(label='Temperature at 850 hPa', unit='°C', lo=-45, hi=35),
     'frzl':       dict(label='Freezing level', unit='m', lo=0, hi=6000),
     'lcc':        dict(label='Low cloud', unit='%', lo=0, hi=100),
+    # added 2 Jan 2027 for MWUK's and MWUK SHORT's own ten (mdata/ens_own.py)
+    'feels':      dict(label='Feels like', unit='°C', lo=-45, hi=45),
+    'precip_rate': dict(label='Rain rate', unit='mm/h', lo=0, hi=100, scale='sqrt'),
+    'precip_total': dict(label='Rain/precipitation since the start', unit='mm', lo=0, hi=400, scale='sqrt'),
 }
 
 
@@ -361,6 +365,8 @@ try:                                                 # DWD ICON-EU-EPS, 40 membe
     ENSEMBLES[ICONEUEps.id] = ICONEUEps()
 except Exception:                                    # noqa: BLE001  (its reader needs ecCodes: without it the others still work)
     pass
+from . import ens_own                                # noqa: E402  MWUK's and MWUK SHORT's own ten, made from the frames there are (2 Jan 2027)
+ENSEMBLES.update(ens_own.all_())
 
 
 def encode_members(a, enc):
@@ -392,15 +398,16 @@ def main(model, run_s, f, first=None):
     d.mkdir(parents=True, exist_ok=True)
     status = {'model': model, 'run': run.isoformat(), 'var': f, 'steps': steps, 'done': [], 'missing': [], 'state': 'running',
               'members': M.members, 'started': time.time()}
-    if enc.get('made') is not None:                      # frames made another way than now: thrown away, and made again (as job.py)
+    way = getattr(M, 'made', {}).get(f, enc.get('made'))
+    if way is not None:                                  # frames made another way than now: thrown away, and made again (as job.py)
         try:
             was = json.loads((d / 'status.json').read_text()).get('made')
         except Exception:
             was = None
-        if was != enc['made']:
+        if was != way:
             for p in d.glob('*.bin'):
                 p.unlink(missing_ok=True)
-        status['made'] = enc['made']
+        status['made'] = way
     write_json(d / 'status.json', status)
     cache, lock = {}, __import__('threading').Lock()
 
@@ -432,7 +439,7 @@ def main(model, run_s, f, first=None):
                            'scale': enc.get('scale', 'lin')}).encode()
         raw = struct.pack('<I', len(head)) + head + encode_members(a, enc).tobytes()
         tmp = out.with_suffix('.tmp')
-        tmp.write_bytes(gzip.compress(raw, 5))
+        tmp.write_bytes(gzip.compress(raw, getattr(M, 'pack', 5)))
         tmp.replace(out)
         return h, None
     import threading
@@ -484,6 +491,8 @@ def main(model, run_s, f, first=None):
     status['state'] = 'complete'
     status['seconds'] = round(time.time() - status['started'], 1)
     write_json(d / 'status.json', status)
+    if hasattr(M, 'end'):
+        M.end()
     print(f'{model} {run:%d %HZ} {f}: {len(status["done"])} frames, {len(status["missing"])} missing, {status["seconds"]} s')
 
 
@@ -497,7 +506,8 @@ def entry(m):
 
 
 def catalog_entries():
-    return [entry(m) for m in ENSEMBLES.values()]
+    """Those that are fetched; our own two come from MWUK's runs (ens_own.entries, in mdata/catalog.py)."""
+    return [entry(m) for m in ENSEMBLES.values() if m.id not in ens_own.OF]
 
 
 if __name__ == '__main__':

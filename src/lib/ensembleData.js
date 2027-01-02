@@ -10,6 +10,11 @@ import { projection } from '@/lib/modelGrids';
 
 /** What the site holds of each ensemble, in plain words. `row`: its control is the members' first row. */
 export const ENS_INFO = {
+  /* MyWeatherUK's own two (2 Jan 2027, tools/modeldata/mdata/ens_own.py): ten members each, every one the run of a real model about the blend's own forecast */
+  mwuk_ens: { name: 'MWUK ensemble', short: 'MWUK ENS', control: null,
+    about: "MyWeatherUK's own ensemble: 10 members, every three hours, to 15 days. Each member follows one real forecast (the Met Office, ECMWF, NOAA, DWD, Météo-France or Environment Canada); where that one ends, another run carries it on. They are set about MWUK's own forecast, as far from it as MWUK has been wrong before." },
+  short_ens: { name: 'MWUK SHORT ensemble', short: 'SHORT ENS', control: null,
+    about: "MyWeatherUK's own short-range ensemble: 10 members, every three hours, to almost five days. Each member follows one run of the UKV, ICON-EU, the Met Office's global model or ARPEGE, older runs among them, set about MWUK SHORT's own forecast." },
   ecmwf_ens: { name: 'ECMWF ENS', short: 'ECMWF', control: 'file',
     about: "The European centre's ensemble: 50 members at 18 km, four times a day, to 15 days at midnight and midday. Its control is the main ECMWF run of the same hour, which since 2023 is the same model at the same detail." },
   aifs_ens: { name: 'ECMWF AIFS ENS', short: 'AIFS', control: 'file',
@@ -29,6 +34,8 @@ export const ENS_FIELDS = {
     chance: { dir: 'below', thr: 990, step: 5, min: 940, max: 1050, word: 'a deep low' } },
   t2: { scale: 't2', name: 'Temperature', levels: [-15, -10, -5, 0, 5, 10, 15, 20, 25, 30], level: 0, digits: 1, icon: 'hot',
     chance: { dir: 'below', thr: 0, step: 1, min: -20, max: 35, word: 'an air frost', at: 0 } },
+  feels: { scale: 'feels', name: 'Feels like', levels: [-15, -10, -5, 0, 5, 10, 15, 20, 25, 30], level: 0, digits: 1, icon: 'clear-windy',
+    chance: { dir: 'below', thr: -5, step: 1, min: -30, max: 40, word: 'bitter cold', at: -5 } },
   tmin: { scale: 't2min6', name: 'Lowest temperature (6 hours)', levels: [-15, -10, -5, 0, 5, 10, 15, 20], level: 0, digits: 1, icon: 'clear-night',
     chance: { dir: 'below', thr: 0, step: 1, min: -20, max: 25, word: 'an air frost', at: 0 } },
   tmax: { scale: 't2max6', name: 'Highest temperature (6 hours)', levels: [-10, -5, 0, 5, 10, 15, 20, 25, 30], level: 0, digits: 1, icon: 'hot',
@@ -45,10 +52,14 @@ export const ENS_FIELDS = {
     chance: { dir: 'above', thr: 30, step: 5, min: 5, max: 90, word: 'strong winds' } },
   gust: { scale: 'gust10', name: 'Wind gusts', levels: [30, 40, 50, 60, 70, 80], level: 50, digits: 0, icon: 'cloudy-windy',
     chance: { dir: 'above', thr: 50, step: 5, min: 10, max: 120, word: 'damaging gusts', at: 50 } },
+  precip_rate: { scale: 'precip_rate', name: 'Rain rate', levels: [0.5, 1, 2, 4, 8], level: 1, digits: 1, icon: 'drizzle',
+    chance: { dir: 'above', thr: 0.5, step: 0.5, min: 0.1, max: 30, word: 'steady rain' } },
   precip_6h: { scale: 'precip_6h', name: 'Rain in 6 hours', levels: [1, 5, 10, 20], level: 5, digits: 1, icon: 'rain',
     chance: { dir: 'above', thr: 5, step: 1, min: 0.2, max: 60, word: 'heavy rain' } },
   precip_24h: { scale: 'precip_24h', name: 'Rain in 24 hours', levels: [5, 10, 25, 50], level: 10, digits: 1, icon: 'heavyRain',
     chance: { dir: 'above', thr: 10, step: 1, min: 0.5, max: 100, word: 'a wet day', at: 10 } },
+  precip_total: { scale: 'precip_total', name: 'Total rain', levels: [5, 10, 25, 50, 100], level: 25, digits: 1, icon: 'heavyRain',
+    chance: { dir: 'above', thr: 25, step: 5, min: 1, max: 300, word: 'that much rain' } },
   snow_24h: { scale: 'snow_24h', name: 'New snow in 24 hours', levels: [1, 5, 10, 20], level: 5, digits: 1, icon: 'snow',
     chance: { dir: 'above', thr: 1, step: 1, min: 0.5, max: 50, word: 'snow falling', at: 1 } },
   snow_depth: { scale: 'snow_depth', name: 'Snow depth', levels: [1, 5, 10, 20], level: 5, digits: 0, icon: 'heavySnow',
@@ -75,18 +86,8 @@ export function chanceWords(f, thr, dir, unit) {
   const what = `${(F?.short || F?.name || f).toLowerCase()} ${sign} ${thr}${unit ? ` ${unit}` : ''}`;
   return c && c.word && (c.at == null || (c.at === thr && c.dir === dir)) ? `Chance of ${c.word} (${what})` : `Chance of ${what}`;
 }
-/** The members' spread at each time: { lo, q25, mid, q75, hi } (10th, 25th, 50th, 75th, 90th percentiles). */
-export function spread(members, n) {
-  const out = { p10: [], p25: [], p50: [], p75: [], p90: [] };
-  for (let i = 0; i < n; i++) {
-    const v = [];
-    for (const m of members) { const x = m[i]; if (x != null) v.push(x); }
-    v.sort((a, b) => a - b);
-    const q = (p) => { if (!v.length) return null; const k = (v.length - 1) * p, a = Math.floor(k), b = Math.ceil(k); return v[a] + (v[b] - v[a]) * (k - a); };
-    out.p10.push(q(0.1)); out.p25.push(q(0.25)); out.p50.push(q(0.5)); out.p75.push(q(0.75)); out.p90.push(q(0.9));
-  }
-  return out;
-}
+/** The members' spread at each time. */
+export { spread } from '@/lib/ensembleSums';
 /** The share of members (and the control) past a threshold at each time, 0-100 (null where none has a value). */
 export function chanceOf(members, control, n, thr, dir) {
   const out = [];
